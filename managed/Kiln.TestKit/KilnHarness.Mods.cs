@@ -136,6 +136,9 @@ public sealed partial class KilnHarness
     /// snapshot validation, dependency resolver, activation and reload path as the host.
     /// The original file stays untouched. Set <see cref="KilnHarnessOptions.CommunityLibraries"/> first.</summary>
     /// <param name="path">Path of the .kiln file, outside the harness's mod directory.</param>
+    /// <returns>A handle to the copy. Before startup, the first step checks its dependencies.</returns>
+    /// <exception cref="ModLoadException">The running host refused the package. For a missing dependency,
+    /// use <see cref="Mod(string)"/> to follow the failed handle while you supply its provider.</exception>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
     public ModHandle LoadLibraryPackage(string path)
     {
@@ -206,8 +209,8 @@ public sealed partial class KilnHarness
     }
 
     /// <summary>
-    /// Reloads <paramref name="mod"/> from its folder with its dependents (they unload first and load again after it), as
-    /// the control command <c>reload</c> does; <see cref="ModReloadedEvent"/> follows. With
+    /// Reloads <paramref name="mod"/> from the harness's folder or archive with its dependents (they unload first
+    /// and load again after it), as the control command <c>reload</c> does. <see cref="ModReloadedEvent"/> follows. With
     /// <paramref name="checkCollected"/> (default) the old instances' load contexts must be gone afterwards, else
     /// <see cref="ModLeakException"/>. Returns the same handle, which now reads the new instance.
     /// </summary>

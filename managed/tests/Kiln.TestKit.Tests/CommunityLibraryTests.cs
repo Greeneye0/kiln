@@ -1,12 +1,83 @@
 // SPDX-License-Identifier: MIT
 #pragma warning disable KILNX036
 using System.IO.Compression;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace Kiln.TestKit.Tests;
 
 public sealed class CommunityLibraryTests
 {
+    [Theory]
+    [InlineData(HarnessSide.DedicatedServer, "cold")]
+    [InlineData(HarnessSide.HostingClient, "cold")]
+    [InlineData(HarnessSide.DedicatedServer, "late")]
+    [InlineData(HarnessSide.HostingClient, "late")]
+    [InlineData(HarnessSide.DedicatedServer, "update")]
+    [InlineData(HarnessSide.HostingClient, "update")]
+    public void AFailedArchiveHandleFollowsTheSelectedRecovery(HarnessSide side, string scenario)
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, Side = side });
+        var shopPath = MakePackage(kiln, "Shop");
+        var marketPath = MakePackage(kiln, "Market");
+        var source = File.ReadAllBytes(marketPath);
+        ModHandle? market = null;
+        if (scenario == "update")
+        {
+            // Simulate the old package in a disposable copy. Shop already
+            // requires ^2.3 and the original Market supplies 2.3.1.
+            var old = Path.Combine(kiln.KilnDirectory, "old-market.kiln");
+            File.Copy(marketPath, old);
+            using (var package = ZipFile.Open(old, ZipArchiveMode.Update))
+            {
+                var file = package.GetEntry("kiln.mod.json")!;
+                JsonObject manifest;
+                using (var input = file.Open()) manifest = JsonNode.Parse(input)!.AsObject();
+                manifest["version"] = "2.2.9";
+                file.Delete();
+                using var output = new StreamWriter(package.CreateEntry("kiln.mod.json").Open());
+                output.Write(manifest.ToJsonString());
+            }
+            market = kiln.LoadLibraryPackage(old);
+        }
+        ModHandle shop;
+        if (scenario == "cold")
+        {
+            shop = kiln.LoadLibraryPackage(shopPath);
+            Assert.Throws<ModLoadException>(() => kiln.Step());
+            Assert.Contains("preflight", shop.Error);
+        }
+        else
+        {
+            kiln.Step(3);
+            Assert.Throws<ModLoadException>(() => kiln.LoadLibraryPackage(shopPath));
+            shop = kiln.Mod("shop");
+        }
+        Assert.Equal(ModState.Failed, shop.State);
+        Assert.Contains("market", shop.Error);
+        Assert.Empty(kiln.FindLogs("Shop quote", "shop"));
+        if (market is null)
+            market = kiln.LoadLibraryPackage(marketPath);
+        else
+        {
+            File.Copy(marketPath, market.Folder, overwrite: true);
+            Assert.Same(market, kiln.Reload(market));
+        }
+        if (scenario == "cold")
+        {
+            // An initial preflight refusal never authorized an automatic retry.
+            Assert.False(shop.IsLoaded);
+            Assert.Same(shop, kiln.Reload(shop));
+        }
+        kiln.Step(3);
+        Assert.Same(shop, kiln.Mod("shop"));
+        Assert.True(shop.IsLoaded, shop.Error);
+        Assert.Null(shop.Error);
+        Assert.True(market.IsLoaded, market.Error);
+        Assert.Single(kiln.FindLogs("Shop quote = 100 gold", "shop"));
+        Assert.Equal(source, File.ReadAllBytes(marketPath));
+    }
+
     [Theory]
     [InlineData(HarnessSide.DedicatedServer)]
     [InlineData(HarnessSide.HostingClient)]

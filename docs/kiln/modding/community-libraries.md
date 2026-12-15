@@ -334,6 +334,21 @@ Each `ModHandle` follows its package through reloads in that harness only.
 In a fresh harness, get the new handle from `LoadLibraryPackage` or
 `kiln.Mod("market")` before using it.
 
+When a required provider is missing, check where the failure happened.
+
+* **First step.** If `kiln.Step()` reports a preflight refusal, keep the
+  handle you received from `LoadLibraryPackage`. After adding Market,
+  call `kiln.Reload(shop)` to request a fresh check of Shop.
+* **After startup.** If `LoadLibraryPackage` throws `ModLoadException`
+  because Shop needs Market, get the failed handle with `kiln.Mod("shop")`.
+  Loading a compatible Market retries Shop. For a version mismatch, copy
+  the compatible Market archive over `market.Folder` in this disposable
+  harness and call `kiln.Reload(market)`.
+
+The same Shop handle reports `IsLoaded` and clears `Error` after a successful
+retry. Inspect `kiln.FindLogs("Shop quote = 100 gold", "shop")` after a few
+steps to confirm that Shop used the provider.
+
 To test a consumer before you have the provider DLL, create a separate SDK project like [MarketDouble](../../../managed/tests/LibraryFixtures/MarketDouble/MarketDouble.csproj). Give it the provider's `KilnModId`, set `Version` to the package version you want to simulate, and point `KilnLibraryTestContract` at the pinned public JSON. Leave out the manifest, dependencies and import items. The SDK checks the public member set and hashes, then generates the keys, manifest and a partial `Kiln.Contracts.ProviderDouble`. Build the project and pass its output directory to `LoadFolder`. Keep the real provider out of that harness.
 
 Unconfigured queries reject the request. To supply answers, implement `partial void Configure()` in the [partial class](../../../managed/tests/LibraryFixtures/MarketDouble/MarketDouble.cs). The SDK defines the rule sources before calling `Configure`. Assign synchronous replies there and use the sources from inside a reply. The example starts with 50 gold, applies Guild's five-gold discount and publishes the final quote. [The test harness](../../../managed/tests/LibraryFixtures/DoubleHarness/Program.cs) checks both 45 gold and an explicit rejection with unchanged Shop and Guild archives.
