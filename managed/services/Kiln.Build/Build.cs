@@ -622,6 +622,9 @@ public static partial class Build
             throw new ArgumentException($"cell box {box} is empty or too big (at most 4096 per axis, 4194304 cells)", nameof(box));
     }
 
+    internal static string NotOnServerWorld(string api) =>
+        $"{api} requires a local server world (dedicated server or hosted world); it cannot run on a joined client or in the main menu. Check Game.IsHost or Mods.Side == ModSide.Server first.";
+
     internal static void Check(int rc, string what)
     {
         switch (rc)
@@ -630,7 +633,7 @@ public static partial class Build
             case BuildNative.InvalidArgument: throw new ArgumentException($"kiln.build {what}: invalid argument");
             case BuildNative.NotFound: throw new BuildException($"kiln.build {what}: not found", rc);
             case BuildNative.Unavailable: throw new BuildException($"kiln.build {what}: unavailable (world not running, or a tile not loaded)", rc);
-            case BuildNative.WrongThread: throw new InvalidOperationException($"kiln.build {what} must run on the tick thread");
+            case BuildNative.WrongThread: throw new InvalidOperationException(ServerWorldLinks.MustWait ? NotOnServerWorld($"kiln.build {what}") : $"kiln.build {what} must run on the tick thread");
             case BuildNative.Revoked: throw new BuildException($"kiln.build {what}: refused (zone or base)", rc);
             default: throw new BuildException($"kiln.build {what} failed ({rc}); see kiln.log", rc);
         }
@@ -826,7 +829,9 @@ public static partial class Build
 
     // ---- bases, items, regions ----
 
-    /// <summary>Player bases (the game's base build zones, rebuilt every step).</summary>
+    /// <summary>Player bases (the game's base build zones, rebuilt every step). Requires a local server world
+    /// (dedicated server or hosted world; throws <see cref="InvalidOperationException"/> on a joined client or in the
+    /// main menu).</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe IReadOnlyList<PlayerBase> Bases
@@ -834,6 +839,7 @@ public static partial class Build
         get
         {
             var t = Require("Build.Bases");
+            if (ServerWorldLinks.MustWait) throw new InvalidOperationException(NotOnServerWorld("Build.Bases"));
             var buf = new BuildNative.Base[64];
             for (var i = 0; i < buf.Length; i++) buf[i].Size = (uint)sizeof(BuildNative.Base);
             nuint n = 0;

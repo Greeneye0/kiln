@@ -234,6 +234,19 @@ internal static class NetEngine
         lock (Lock) return Open_.Select(c => new Wire.ChannelEntry(c.ServerId, c.Name, c.Version, c.Required)).ToList();
     }
 
+    /// <summary>Currently loaded server-visible mods (<c>side: both</c>) for one consistent handshake evaluation.</summary>
+    private static List<ModEntry> LoadedServerModEntries()
+    {
+        try
+        {
+            return Mods.All.Where(m => m.IsLoaded && m.Side == ModSide.Both).ToList();
+        }
+        catch (Exception)
+        {
+            return [];
+        }
+    }
+
     /// <summary>Mods this side reports: loaded mods with side both (and client mods, from a client).</summary>
     private static List<Wire.ModEntry> LocalMods(bool client)
     {
@@ -543,6 +556,9 @@ internal static class NetEngine
         }
         if (p.State == NetPeerState.Rejected) return;
 
+        var serverModEntries = LoadedServerModEntries();
+        var serverWireMods = serverModEntries.Select(m => new Wire.ModEntry(m.Id, m.Version, m.Side)).ToList();
+        var requiredServerMods = serverWireMods.Where(m => !_config.OptionalMods.Contains(m.Id, StringComparer.Ordinal)).ToList();
         var missing = new List<string>();
         var extra = new List<string>();
         var clientMods = hello.Mods.GroupBy(m => m.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
@@ -558,7 +574,7 @@ internal static class NetEngine
         var serverBoot = boot.Server;
         var clientBoot = boot.Client;
         var bootDiffers = new Dictionary<string, (string Id, string Version, string Name, bool Personal)>(StringComparer.Ordinal);
-        foreach (var m in RequiredServerMods())
+        foreach (var m in requiredServerMods)
         {
             if (!clientMods.TryGetValue(m.Id, out var cm) || cm.Side == ModSide.Client) missing.Add($"{m.Id} {m.Version} (missing)");
             else if (!_config.VersionsMatch(m.Version, cm.Version)) missing.Add($"{m.Id} {m.Version} (client has {cm.Version})");
@@ -570,7 +586,7 @@ internal static class NetEngine
                 bootDiffers[detail] = (m.Id, m.Version, ModName(m.Id), personal);
             }
         }
-        var registryDifference = BootGate.RegistryDifference(hello.Properties, LocalMods(client: false), hello.Mods, out var registryNote);
+        var registryDifference = BootGate.RegistryDifference(hello.Properties, serverWireMods, hello.Mods, out var registryNote);
         // Effect replay (ReplayGate): a package one side replays from its recorded effect and the other does not is named for the
         // player; a registry boot values difference it explains names it too (never a refusal of its own)
         var replayLines = ReplayGate.Differences(ReplayGate.Own(), hello.Properties.GetValueOrDefault(ReplayGate.Key), ReplaySyncOn);
@@ -580,7 +596,7 @@ internal static class NetEngine
         if (registryNote is not null) bootNotes.Add(registryNote);  // the log only: same values, nothing to refuse or warn about
         bootNotes.AddRange(replayLines);
         var bootNote = bootNotes.Count > 0 ? " (boot: " + string.Join("; ", bootNotes.Take(4)) + ")" : "";
-        var serverIds = LocalMods(client: false).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        var serverIds = serverWireMods.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var cm in hello.Mods)
             if (cm.Side == ModSide.Both && !serverIds.Contains(cm.Id)) extra.Add($"{cm.Id} {cm.Version}");
         foreach (var ch in AllChannels())
@@ -610,7 +626,7 @@ internal static class NetEngine
             welcomeProperties = PropertyValues();
             welcomeProperties[BootGate.SharedKey] = BootGate.Selected;
             var confirmation = new Wire.Welcome(Wire.Protocol, Game.KilnVersion, hello.Nonce, _config.ModSync.ToString().ToLowerInvariant(),
-                (uint)_config.MaxMessageBytes, LocalMods(client: false), ChannelTable(), WelcomeWarnings(), welcomeProperties);
+                (uint)_config.MaxMessageBytes, serverWireMods, ChannelTable(), WelcomeWarnings(), welcomeProperties);
             if (welcomeProperties.Count > Wire.MaxProperties || Wire.EncodeWelcome(confirmation).Length > MaxFrameBytes)
             {
                 Log(LogLevel.Warn, $"{p.Name}: boot content: the welcome cannot confirm the comparison without personal resource patches within its " +
@@ -625,13 +641,16 @@ internal static class NetEngine
         var refusedFor = missing;
         if (!refuse)
         {
-            // The default policy: a mod that states clients: "mod" is one this client can't do without.
+            // The default policy: a currently loaded mod that states clients: "mod" is one this client can't do without.
+            // Derived from the same loaded-mod snapshot as requiredServerMods so disable/unload/reload stays consistent
+            // with LocalMods with no stale window between NetAdvertise ticks.
             var clientHas = hello.Mods.Where(m => m.Side != ModSide.Client).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
-            var lacking = VanillaGate.MissingStatedMods(_config, NetAdvertise.StatedModClients, clientHas);
+            var statedModClients = NetAdvertise.StatedModClientsFor(serverModEntries);
+            var lacking = VanillaGate.MissingStatedMods(_config, statedModClients, clientHas);
             if (lacking.Count > 0)
             {
                 refuse = true;
-                refusedFor = missing.Where(m => lacking.Any(id => m.StartsWith(id + " ", StringComparison.Ordinal))).ToList();
+                refusedFor = StatedRefusalDetails(lacking, missing, serverModEntries);
             }
         }
         var reason = refuse ? RefusalReason(refusedFor, bootDiffers, registryDifference) : "";
@@ -720,12 +739,12 @@ internal static class NetEngine
             p.State = NetPeerState.Rejected;
             SendFrame(p.Id, EncodeRejectAdvertised(new Wire.Reject(reason, refusedFor)), p);
             p.KickAt = DateTime.UtcNow.AddSeconds(1.5);
-            Log(LogLevel.Warn, $"refusing {p.Name} (Kiln {hello.KilnVersion}): {string.Join("; ", refusedFor)}{bootNote}");
+            Log(LogLevel.Warn, $"refusing {p.Name} (Kiln {hello.KilnVersion}): {(refusedFor.Count > 0 ? string.Join("; ", refusedFor) : reason)}{bootNote}");
             return;
         }
         p.State = NetPeerState.Ready;
         var reach = RemapServerChannels(p);
-        SendWelcome(p, hello.Nonce, warnings, welcomeProperties);
+        SendWelcome(p, hello.Nonce, warnings, welcomeProperties, serverWireMods);
         if (libraries is not null && NetAdmission.IsLocalMachine(p)) libraries.Begin(p);
         NetAdmission.Joined(p);  // OnJoin deciders, before it is let in (under "hold all")
         if (p.State != NetPeerState.Ready) return;
@@ -739,24 +758,61 @@ internal static class NetEngine
         NetChannelReady.Raise(p, reach);
     }
 
+    internal const string MissingModsPrefix = "This server requires mods you do not have: ";
+    internal const string DefaultRefusalReason = "Refused by the server.";
+
+    /// <summary>Builds the refusal detail lines for stated <c>clients: "mod"</c> ids that the client lacks. Uses the
+    /// matching entries already computed in <paramref name="missing"/> (preserving version and reason details) and
+    /// synthesizes <c>&lt;id&gt; [version] (missing)</c> for any lacking id absent from <paramref name="missing"/> so a
+    /// refusal never drops mod identities or emits an empty detail list.</summary>
+    internal static List<string> StatedRefusalDetails(
+        IReadOnlyList<string> lacking,
+        IReadOnlyList<string> missing,
+        IEnumerable<ModEntry> serverMods)
+    {
+        var versions = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var m in serverMods)
+            if (!string.IsNullOrWhiteSpace(m.Version) && m.Version != "?")
+                versions.TryAdd(m.Id, m.Version);
+
+        var details = new List<string>(lacking.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in lacking)
+        {
+            if (string.IsNullOrWhiteSpace(id) || !seen.Add(id)) continue;
+            var matched = false;
+            foreach (var entry in missing)
+                if (entry.StartsWith(id + " ", StringComparison.Ordinal))
+                {
+                    details.Add(entry);
+                    matched = true;
+                }
+            if (!matched)
+                details.Add(versions.TryGetValue(id, out var ver) ? $"{id} {ver} (missing)" : $"{id} (missing)");
+        }
+        return details;
+    }
+
     /// <summary>A refused hello's reason: the mods it lacks as before, then, for a mod whose boot content differs, what to do about it
     /// (BootGate.Reason, or BootGate.PersonalReason for one whose personal resource patches could not be left out). Without such a mod
-    /// the text is the one it always was.</summary>
-    private static string RefusalReason(IReadOnlyList<string> refusedFor, IReadOnlyDictionary<string, (string Id, string Version, string Name, bool Personal)> boot, string? registry = null)
+    /// the text is the one it always was, falling back to <see cref="DefaultRefusalReason"/> rather than emitting an empty list.</summary>
+    internal static string RefusalReason(IReadOnlyList<string> refusedFor, IReadOnlyDictionary<string, (string Id, string Version, string Name, bool Personal)> boot, string? registry = null)
     {
         if (registry is not null && refusedFor.Contains(registry))
         {
             var rest = refusedFor.Where(d => d != registry).ToList();
             return (rest.Count > 0 ? RefusalReason(rest, boot) + ". " : "") + registry;
         }
-        if (!refusedFor.Any(boot.ContainsKey)) return "This server requires mods you do not have: " + string.Join(", ", refusedFor.Take(8));
-        var lacking = refusedFor.Where(d => !boot.ContainsKey(d)).ToList();
-        var differ = refusedFor.Where(boot.ContainsKey).Select(d => boot[d]).ToList();
+        var items = refusedFor.Where(d => !string.IsNullOrWhiteSpace(d)).ToList();
+        if (items.Count == 0) return DefaultRefusalReason;
+        if (!items.Any(boot.ContainsKey)) return MissingModsPrefix + string.Join(", ", items.Take(8));
+        var lacking = items.Where(d => !boot.ContainsKey(d)).ToList();
+        var differ = items.Where(boot.ContainsKey).Select(d => boot[d]).ToList();
         var parts = new List<string>();
         if (differ.Where(b => !b.Personal).Select(b => b.Name).ToList() is { Count: > 0 } settings) parts.Add(BootGate.Reason(settings));
         if (differ.Where(b => b.Personal).Select(b => b.Name).ToList() is { Count: > 0 } personal) parts.Add(BootGate.PersonalReason(personal));
         var text = string.Join(" ", parts);
-        return lacking.Count > 0 ? "This server requires mods you do not have: " + string.Join(", ", lacking.Take(8)) + ". " + text : text;
+        return lacking.Count > 0 ? MissingModsPrefix + string.Join(", ", lacking.Take(8)) + ". " + text : text;
     }
 
     /// <summary>A loaded mod's name for a player (its id when it has none).</summary>
@@ -814,12 +870,13 @@ internal static class NetEngine
     /// <summary>Server role: <paramref name="p"/> is the game of the player hosting this world (its machine slot 0, this process).</summary>
     internal static bool IsHostsOwnGame(NetPeer p) => !p.IsLab && !p.IsServer && (p.Id & 0x7F) == 0 && HostingHere;
 
-    private static void SendWelcome(NetPeer p, uint nonce, IReadOnlyList<string> warnings, Dictionary<string, string>? properties = null)
+    private static void SendWelcome(NetPeer p, uint nonce, IReadOnlyList<string> warnings, Dictionary<string, string>? properties = null,
+        IReadOnlyList<Wire.ModEntry>? serverMods = null)
     {
         properties ??= PropertyValues();
         if (p.BootShared) properties[BootGate.SharedKey] = BootGate.Selected;  // its HELLO's offer was compared (EMBER #11)
         var w = new Wire.Welcome(Wire.Protocol, Game.KilnVersion, nonce, _config.ModSync.ToString().ToLowerInvariant(),
-            (uint)_config.MaxMessageBytes, LocalMods(client: false), ChannelTable(), warnings, properties);
+            (uint)_config.MaxMessageBytes, serverMods ?? LocalMods(client: false), ChannelTable(), warnings, properties);
         var plain = Wire.EncodeWelcome(w);
         var frame = plain;
         if (_config.Advertise && Advertise(w.Properties, plain.Length, "welcome") is { } props)

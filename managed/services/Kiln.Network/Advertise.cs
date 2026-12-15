@@ -206,7 +206,11 @@ internal static partial class NetAdvertise
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 
-    public static void Reset() => _generatedId = null;
+    public static void Reset()
+    {
+        _generatedId = null;
+        lock (DeclaredCache) DeclaredCache.Clear();
+    }
 
     // ------------------------------------------------------------------------------------------------ required mods
 
@@ -220,18 +224,21 @@ internal static partial class NetAdvertise
     private static string _lastSignature = "";
     private static long _lastFull;
     private static readonly Dictionary<string, (string Sig, string Hash)> HashCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<(string Dir, long Load), (string? Declared, bool DisabledFile)> DeclaredCache = new();
     private static readonly HashSet<string> Warned = new(StringComparer.Ordinal);
 
     public static IReadOnlyList<NetRequiredMod> Required => _required;
 
-    /// <summary>Loaded mods whose manifest says <c>clients: "kiln"</c> or <c>"mod"</c> out loud: what they add can't be
-    /// shown by a vanilla client, so vanilla clients are refused (see <see cref="VanillaGate.ShouldRefuse"/>). A
-    /// default from <c>side</c> doesn't count: many <c>side: both</c> mods work with vanilla clients.</summary>
+    /// <summary>Mods whose manifest says <c>clients: "kiln"</c> or <c>"mod"</c> out loud (loaded, temporarily
+    /// fault-disabled, or client-side skipped on a dedicated server): what they add can't be shown by a vanilla client,
+    /// so vanilla clients are refused (see <see cref="VanillaGate.ShouldRefuse"/>). A default from <c>side</c> doesn't
+    /// count: many <c>side: both</c> mods work with vanilla clients.</summary>
     public static IReadOnlyList<string> KilnClientMods => _kilnClientMods;
 
-    /// <summary>Loaded Kiln mods with <c>side: both</c> whose manifest says <c>clients: "mod"</c> out loud: a Kiln client
-    /// without one is refused under the default policy. Native mods and other sides aren't here: the handshake doesn't list
-    /// them, so a client that has one couldn't show it.</summary>
+    /// <summary>Currently loaded Kiln mods with <c>side: both</c> whose manifest says <c>clients: "mod"</c> out loud:
+    /// a Kiln client without one is refused under the default policy. Native mods, other sides, and fault-disabled or
+    /// unloaded mods aren't here: the handshake lists only currently loaded <c>side: both</c> mods, so requiring a mod
+    /// the server itself does not have loaded would refuse even a local host.</summary>
     public static IReadOnlyList<string> StatedModClients => _statedModClients;
     public static bool RequiredReady => _ready;
 
@@ -297,15 +304,38 @@ internal static partial class NetAdvertise
         var candidates = new List<Candidate>();
         var kilnClient = new List<string>();
         var statedMod = new List<string>();
+        var liveDeclared = new HashSet<(string Dir, long Load)>();
         foreach (var m in mods)
         {
-            if (!Counts(m.State, m.Error, m.Directory)) continue;
-            var declared = DeclaredClients(Path.Combine(ModFiles.ContentDirectory(m.Directory), "kiln.mod.json"));
+            var load = ModFolders.LoadNumber(m);
+            if (!Counts(m.State, m.Error, m.Directory))
+            {
+                if (m.State == ModState.Loaded && load > 0 && !string.IsNullOrEmpty(m.Directory)
+                    && File.Exists(Path.Combine(m.Directory, ".disabled")))
+                {
+                    var key = (m.Directory, load);
+                    liveDeclared.Add(key);
+                    lock (DeclaredCache) DeclaredCache[key] = (null, true);
+                }
+                continue;
+            }
+            var manifest = Path.Combine(ModFiles.ContentDirectory(m.Directory), "kiln.mod.json");
+            var declared = DeclaredClients(manifest);
+            if (m.State == ModState.Loaded && load > 0)
+            {
+                var key = (m.Directory, load);
+                liveDeclared.Add(key);
+                lock (DeclaredCache) DeclaredCache[key] = (declared, false);
+            }
             if (declared is "kiln" or "mod") kilnClient.Add(m.Id);
-            if (declared == "mod" && m.Side == ModSide.Both) statedMod.Add(m.Id);
-            if (ClientsOf(Path.Combine(ModFiles.ContentDirectory(m.Directory), "kiln.mod.json"), "server") == "mod")
+            // CountsStatedClient: only currently loaded side: both mods are advertised in the Kiln-client handshake.
+            if (m.State == ModState.Loaded && declared == "mod" && m.Side == ModSide.Both) statedMod.Add(m.Id);
+            if (ClientsOf(manifest, "server") == "mod")
                 candidates.Add(new Candidate("kiln", m.Id, m.Version, m.Name, m.Directory));
         }
+        lock (DeclaredCache)
+            foreach (var key in DeclaredCache.Keys.ToList())
+                if (!liveDeclared.Contains(key)) DeclaredCache.Remove(key);
         var nativeRoot = Path.Combine(kilnRoot, "native");
         if (Directory.Exists(nativeRoot))
             foreach (var dir in Directory.GetDirectories(nativeRoot))
@@ -375,15 +405,68 @@ internal static partial class NetAdvertise
     /// <summary>Kiln.Host's reason for a mod whose profile entry is off (Mods.cs, "disabled in profile").</summary>
     internal const string DisabledInProfile = "disabled in profile";
 
-    /// <summary>Whether a mod of the host's list counts for what players need: not a failed one, and not one switched off
-    /// (a <c>.disabled</c> file, or its profile entry off: Skipped "disabled in profile"; until 0.2.0-dev.29.11 such a mod
-    /// was still advertised, and a game hosting its world refused its own player, who had it off too). A mod skipped for
-    /// its side (a client mod on a server) still counts: players need it.</summary>
+    /// <summary>Kiln.Host's reason prefix for a client-only mod skipped on a server (Resolver.cs, "side 'client': ...").</summary>
+    internal const string ClientSideSkipped = "side 'client':";
+
+    /// <summary>Whether a mod of the host's list counts for stable server declarations (vanilla-client protection and
+    /// modpack advertisement): a loaded mod, a mod temporarily switched off by the fault policy (so transient faults do
+    /// not drop vanilla-client refusal or strip an installed mod from the server's modpack), or a client-side mod skipped
+    /// on a dedicated server (players still need it). Excludes failed, pending, unloaded, profile-disabled or otherwise
+    /// skipped mods (duplicate/clashed packages, waiting hosted server mods), and folders with a <c>.disabled</c> file.</summary>
     internal static bool Counts(ModState state, string? error, string? directory) =>
-        !string.IsNullOrEmpty(directory) && state != ModState.Failed
-        && !(state == ModState.Skipped && error is { } e && e.StartsWith(DisabledInProfile, StringComparison.Ordinal))
+        !string.IsNullOrEmpty(directory)
+        && (state is ModState.Loaded or ModState.Disabled
+            || (state == ModState.Skipped && error is { } e && e.StartsWith(ClientSideSkipped, StringComparison.Ordinal)))
         // Match host discovery: this switch belongs to an installed folder, never to ZIP contents.
         && !File.Exists(Path.Combine(directory, ".disabled"));
+
+    /// <summary>Whether a mod counts for the Kiln-client handshake's stated <c>clients: "mod"</c> requirement: only a
+    /// currently <see cref="ModState.Loaded"/> mod that also passes <see cref="Counts"/>. Keeping this aligned with
+    /// <see cref="NetEngine.LocalMods"/> prevents a host whose own mod was fault-disabled or unloaded from refusing
+    /// itself while preserving fail-closed enforcement once the mod is loaded or reloaded.</summary>
+    internal static bool CountsStatedClient(ModState state, string? error, string? directory) =>
+        state == ModState.Loaded && Counts(state, error, directory);
+
+    /// <summary>Stated <c>clients: "mod"</c> ids for the server's current <see cref="ModState.Loaded"/> <c>side: both</c>
+    /// snapshot. Uses <see cref="DeclaredCache"/> (populated off the tick thread by <see cref="Compute"/>) so steady-state
+    /// joins do no disk I/O while disables, unloads and reloads (new <see cref="ModFolders.LoadNumber"/>) take effect on
+    /// the very next <c>HELLO</c> without waiting for the periodic <see cref="Tick"/>.</summary>
+    internal static IReadOnlyList<string> StatedModClientsFor(IEnumerable<ModEntry> loadedBothMods)
+    {
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var m in loadedBothMods)
+        {
+            if (m.Side != ModSide.Both || m.State != ModState.Loaded || string.IsNullOrEmpty(m.Directory)) continue;
+            var load = ModFolders.LoadNumber(m);
+            string? declared;
+            bool disabledFile;
+            if (load > 0)
+            {
+                var key = (m.Directory, load);
+                (string? Declared, bool DisabledFile) cached;
+                bool hit;
+                lock (DeclaredCache) hit = DeclaredCache.TryGetValue(key, out cached);
+                if (hit)
+                {
+                    (declared, disabledFile) = cached;
+                }
+                else
+                {
+                    disabledFile = File.Exists(Path.Combine(m.Directory, ".disabled"));
+                    declared = disabledFile ? null : DeclaredClients(Path.Combine(ModFiles.ContentDirectory(m.Directory), "kiln.mod.json"));
+                    lock (DeclaredCache) DeclaredCache[key] = (declared, disabledFile);
+                }
+            }
+            else
+            {
+                disabledFile = File.Exists(Path.Combine(m.Directory, ".disabled"));
+                declared = disabledFile ? null : DeclaredClients(Path.Combine(ModFiles.ContentDirectory(m.Directory), "kiln.mod.json"));
+            }
+            if (!disabledFile && declared == "mod" && seen.Add(m.Id)) list.Add(m.Id);
+        }
+        return list;
+    }
 
     /// <summary>The <c>clients</c> a manifest states itself, without a default; null when it says nothing.</summary>
     internal static string? DeclaredClients(string manifest)
