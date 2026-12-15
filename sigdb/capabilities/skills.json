@@ -747,11 +747,11 @@
       "evidence": [
         "sigdb/symbols/client.d/skills-look.json:1-5",
         "native/services/skills/look.cpp:274-332",
-        "native/services/skills/look_logic.h:536-600",
+        "native/services/skills/look_logic.h:528-592",
         "native/services/skills/skills.cpp:395-439"
       ],
       "confidence": "checked",
-      "note": "kiln#283 (cykel-far): the page's spec labels are the UI bundle's menu.skilltree.classHints, read only by skills/ClassHints; a mod label is one more row whose LocaTagReference's tag Kiln's loca answers (kc_nc_set_texts). Client look only: a vanilla client and a server never see it. Qualified (static) on clients 27054636, 27063612, 27093864 and 27234833: measured on 27093864, the same code on the other three. Host-tested on the game's own twelve labels (test_look.cpp), not run in a game here."
+      "note": "kiln#283 (cykel-far): the page's spec labels are the UI bundle's menu.skilltree.classHints, read only by skills/ClassHints; a mod label is one more row whose LocaTagReference's tag Kiln's loca answers (kc_nc_set_texts). Client look only: a vanilla client and a server never see it. Qualified (static) on clients 27054636, 27063612, 27093864, 27234833 and 27410447: measured on 27093864, the same code on the other four. Host-tested on the game's own twelve labels (test_look.cpp), not run in a game here."
     },
     "skills.node_colors": {
       "kind": "sigdb-feature",
@@ -815,7 +815,7 @@
         "native/services/skills/skills.cpp:446-477"
       ],
       "confidence": "checked",
-      "note": "kiln#283 (cykel-far): the page picks a node's glow ({idle, activated}) and its hover card's key colour by the class of its page record; Kiln puts the node's own colour (or its section entry's) in that class's slot for the one call. The frame textures are per node type and links are coloured by link state (linkConfigs), not class: neither changes. Client look only. Qualified (static) on clients 27054636, 27063612, 27093864 and 27234833. Host-tested (test_look.cpp), not run in a game here."
+      "note": "kiln#283 (cykel-far): the page picks a node's glow ({idle, activated}) and its hover card's key colour by the class of its page record; Kiln puts the node's own colour (or its section entry's) in that class's slot for the one call. The frame textures are per node type and links are coloured by link state (linkConfigs), not class: neither changes. Client look only. Qualified (static) on clients 27054636, 27063612, 27093864, 27234833 and 27410447. Host-tested (test_look.cpp), not run in a game here."
     },
     "skills.link_colors": {
       "kind": "sigdb-feature",
@@ -858,7 +858,7 @@
             "skills/ui.link_core",
             "skills/ui.link_glow"
           ],
-          "at": "native/services/skills/look_logic.h:256"
+          "at": "native/services/skills/look_logic.h:248"
         }
       ],
       "api": [
@@ -869,11 +869,11 @@
       "evidence": [
         "sigdb/symbols/client.d/skills-look.json:23-45",
         "native/services/skills/look.cpp:348-360",
-        "native/services/skills/look_logic.h:233-258",
+        "native/services/skills/look_logic.h:225-250",
         "native/services/skills/skills.cpp:446-483"
       ],
       "confidence": "checked",
-      "note": "kiln#283. The checked tap inside TreePageDrawLink runs after the page selects its destination and link state, including the overflow page's stand-in entries. Static on clients 27054636, 27063612, 27093864 and 27234833. Host-tested in test_look.cpp. Live drawing unverified."
+      "note": "kiln#283. The checked tap inside TreePageDrawLink runs after the page selects its destination and link state, including the overflow page's stand-in entries. Static on clients 27054636, 27063612, 27093864, 27234833 and 27410447. Host-tested in test_look.cpp. Live drawing unverified."
     }
   }
 }

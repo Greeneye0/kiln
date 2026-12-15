@@ -234,9 +234,14 @@ void link_draw() {
     // LinkTapState lifecycle regressions (early disable before ready, race before mark_hooked, single lower).
     {
         LinkTapState st;
+        check(!st.ready() && !st.is_on(), "ready before installation leaves the tap off");
         st.mark_hooked();
         check(!st.is_on() && st.ready() && st.is_on() && !st.ready(), "tap enables once at ready()");
+        st.mark_hooked();
+        check(st.is_on() && !st.ready(), "repeated installation cannot reset an active tap");
         check(st.disable() && !st.is_on() && !st.disable(), "tap disables and lowers exactly once");
+        st.mark_hooked();
+        check(!st.ready() && !st.is_on(), "late installation and ready cannot revive a retired tap");
     }
     {
         LinkTapState st;

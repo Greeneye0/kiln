@@ -198,32 +198,24 @@ struct LinkLayout {
 // Lifecycle of the checked link-style tap: init -> mark_hooked -> ready -> on. disable() from any phase
 // (including before ready() or racing with init/ready) keeps it off permanently and returns true exactly once
 // so the caller logs and lowers the capability once.
-struct LinkTapState {
-    std::atomic<bool> hooked{false};
-    std::atomic<bool> on{false};
-    std::atomic<bool> disabled{false};
-    std::atomic<bool> lowered{false};
+class LinkTapState {
+    // Make Disabled terminal even if ready() was interrupted before publishing On.
+    enum class Phase : uint8_t { Initial, Hooked, On, Disabled };
+    std::atomic<Phase> phase{Phase::Initial};
 
+public:
     void mark_hooked() {
-        hooked.store(true);
-        if (disabled.load()) hooked.store(false);
+        auto expected = Phase::Initial;
+        phase.compare_exchange_strong(expected, Phase::Hooked);
     }
     bool ready() {
-        if (!hooked.load() || disabled.load()) return false;
-        if (on.exchange(true)) return false;
-        if (disabled.load()) {
-            on.store(false);
-            return false;
-        }
-        return true;
+        auto expected = Phase::Hooked;
+        return phase.compare_exchange_strong(expected, Phase::On);
     }
     bool disable() {
-        disabled.store(true);
-        hooked.store(false);
-        on.store(false);
-        return !lowered.exchange(true);
+        return phase.exchange(Phase::Disabled) != Phase::Disabled;
     }
-    bool is_on() const { return on.load(std::memory_order_acquire); }
+    bool is_on() const { return phase.load(std::memory_order_acquire) == Phase::On; }
 };
 
 using LinkColors = std::unordered_map<uint32_t, Paint>;
