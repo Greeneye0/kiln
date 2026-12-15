@@ -16,6 +16,10 @@ pub struct Libraries {
     pub binding: u32,
     pub provides: BTreeMap<String, Member>,
     pub uses: BTreeMap<String, Member>,
+    /// Available only from the source document. A public reference or cached summary cannot
+    /// substitute for the selected file when validating an advanced contribution.
+    #[serde(skip)]
+    mappings: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -356,11 +360,14 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, advanced: bool,
     let value = section.to_value();
     keys(&value, &["format", "binding", "provides", "uses"])?;
     if value["format"] != 1 || value["binding"] != 1 { return Err(bad("unsupported format or binding revision")); }
-    let mut result = Libraries { binding: 1, provides: BTreeMap::new(), uses: BTreeMap::new() };
+    let mut result = Libraries { binding: 1, provides: BTreeMap::new(), uses: BTreeMap::new(), mappings: BTreeMap::new() };
     for (key, into) in [("provides", &mut result.provides), ("uses", &mut result.uses)] {
         let Some(array) = value.get(key) else { continue };
         for row in array.as_array().filter(|a| a.len() <= 128).ok_or_else(|| bad(format!("{key} must have at most 128 entries")))? {
             let m = member(row, id, key == "provides", side, advanced, deps)?;
+            if key == "provides" && m.kind == "function" {
+                result.mappings.insert(m.id.clone(), text(row, "mapping")?.to_owned());
+            }
             if let Some(old) = into.insert(m.id.clone(), m) {
                 return Err(bad(format!("duplicate member '{}' across kinds", old.id)));
             }
@@ -382,11 +389,11 @@ pub(crate) fn folder_inventory(m: &KilnManifest, dir: &std::path::Path) -> Resul
             }
         }
     }
-    inventory(m, &files)
+    inventory(m, &files, |name| descriptor(std::fs::File::open(dir.join(name))?, name))
 }
 
 /// Reject an incomplete inventory even during a static preview. Presence is not a binding attestation.
-pub(crate) fn inventory(m: &KilnManifest, names: &BTreeSet<String>) -> Result<()> {
+pub(crate) fn inventory(m: &KilnManifest, names: &BTreeSet<String>, mut read: impl FnMut(&str) -> Result<Value>) -> Result<()> {
     let Some(libraries) = &m.libraries else { return Ok(()); };
     let require = |file: &str| if names.contains(file) { Ok(()) } else {
         Err(bad(format!("{} {} missing {file}. Include it in the final package with this exact spelling.", m.id, m.version)))
@@ -403,6 +410,67 @@ pub(crate) fn inventory(m: &KilnManifest, names: &BTreeSet<String>) -> Result<()
     }
     if let Some(extra) = names.iter().find(|f| !f.contains('/') && f.to_ascii_lowercase().ends_with(".dll") && **f != m.entry_assembly) {
         return Err(bad(format!("AmbiguousExport: additional DLL {extra}. Binding 1 uses one entry assembly. Move CLR integrations to a required adapter.")));
+    }
+    if !libraries.mappings.is_empty() {
+        require("sigdb/server.json")?;
+        observations(m, libraries, read("gameFunctions.json")?, read("sigdb/server.json")?)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn descriptor(input: impl std::io::Read, name: &str) -> Result<Value> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    const MAX: usize = 256 * 1024;
+    input.take(MAX as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > MAX { return Err(bad(format!("{name} exceeds 256 KiB"))); }
+    let invalid = || bad(format!("{name}: malformed or ambiguous private descriptor"));
+    let source = std::str::from_utf8(&bytes).map_err(|_| invalid())?;
+    unique(&crate::jsonc::parse_tree(source).map_err(|_| invalid())?).map_err(|_| invalid())?;
+    // Private files are strict JSON. JSONC remains supported in the manifest itself.
+    serde_json::from_str(source).map_err(|_| invalid())
+}
+
+/// Match LibraryFunctionMap.Read's deliberately narrow, descriptor-only observation shape.
+/// No address search, installation or authority can result from passing a static inventory.
+fn observations(m: &KilnManifest, libraries: &Libraries, registry: Value, fragment: Value) -> Result<()> {
+    use serde_json::json;
+    let mismatch = || bad(format!("{} {} gameFunctions.json: expected an advanced server observation matching its contract", m.id, m.version));
+    let entries = registry["entries"].as_array().filter(|a| a.len() == libraries.mappings.len()).ok_or_else(mismatch)?;
+    if registry["registrySchema"] != 1 || registry.as_object().is_none_or(|r| r.len() != 2) { return Err(mismatch()); }
+    let mut seen = BTreeSet::new();
+    let mut sigs = BTreeMap::new();
+    for row in entries {
+        let local = row["id"].as_str().filter(|s| s.matches('.').count() == 1).ok_or_else(mismatch)?;
+        if !seen.insert(local) { return Err(mismatch()); }
+        let id = format!("{}:{local}", m.id);
+        let private = libraries.mappings.get(&id).ok_or_else(mismatch)?;
+        let symbol = format!("{}/{private}", m.id);
+        let shape: Value = serde_json::from_str(&libraries.provides.get(&id).ok_or_else(mismatch)?.canonical).map_err(bad)?;
+        if shape["input"] != "u32" || shape["role"] != "authority" || shape["sides"] != json!(["server"])
+            || shape["capabilities"].as_array().is_none_or(|a| a.len() != 1) { return Err(mismatch()); }
+        let units = &shape["units"];
+        let mut expected = json!({
+            "id": local, "side": "server", "thread": "serverTick", "stability": "advanced",
+            "symbol": symbol, "capability": format!("sig/{symbol}"), "callingConvention": "win64",
+            "modes": ["observe"], "params": [{"name": units, "type": "u32", "reg": "rcx"}], "returns": "void",
+        });
+        if let Some(display) = row.get("displayName") {
+            let name = display.as_str().ok_or_else(mismatch)?;
+            if name.trim().is_empty() || name.encode_utf16().count() > 128 || name.chars().any(char::is_control) {
+                return Err(mismatch());
+            }
+            expected["displayName"] = display.clone();
+        }
+        if row != &expected { return Err(mismatch()); }
+        let sig = json!({
+            "conv": "win64", "ret": "void", "invoke": "none", "args": [{"name": units, "type": "u32"}],
+            "abi": {"reads": ["rcx"], "stack": [], "ret": "none"},
+        });
+        if sigs.insert(symbol, sig.clone()).is_some_and(|other| other != sig) { return Err(mismatch()); }
+    }
+    if fragment != json!({"format":1, "side":"server", "sigs":sigs}) {
+        return Err(bad(format!("{} {} sigdb/server.json: missing or mismatched private descriptor", m.id, m.version)));
     }
     Ok(())
 }

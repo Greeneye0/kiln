@@ -18,3 +18,17 @@ for (const row of JSON.parse(fixture("contract-cases")).cases) {
   assert.equal(validate(input), row.accept, JSON.stringify(row) + JSON.stringify(validate.errors));
 }
 console.log("Library editor schema accepts all six packages and rejects malformed contract shapes.");
+
+ajv.addSchema(JSON.parse(read("registry-function.schema.json")));
+const functions = ajv.compile(JSON.parse(read("library-functions.schema.json")));
+const valid = JSON.parse(fixture("observation/gameFunctions"));
+assert(functions(valid), JSON.stringify(functions.errors));
+for (const invalid of [
+  { stableId: 1 }, { order: {} }, { trusted: true }, { stability: "internal" },
+  { side: "both" }, { modes: ["observe", "cancel"] }, { taps: [] }, { thread: "any" },
+  { address: 4 }, { returns: "opaquePtr" }, { displayName: "line\nbreak" },
+  { params: [{ name: "destination", type: "u32", reg: "rdx" }] },
+]) {
+  assert.equal(functions({ ...valid, entries: [{ ...valid.entries[0], ...invalid }] }), false, JSON.stringify(invalid));
+}
+console.log("Private observation mapping follows the restricted registry schema.");

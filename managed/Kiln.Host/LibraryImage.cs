@@ -12,6 +12,7 @@ internal sealed class LibraryImage
     private readonly byte[] _bytes;
     private readonly string _name;
     public string Hash { get; }
+    internal LibraryFunctionMap? Functions { get; private set; }
 
     private LibraryImage(string name, byte[] bytes)
     {
@@ -30,10 +31,11 @@ internal sealed class LibraryImage
         var fragments = Path.Combine(root, "sigdb");
         if (Directory.Exists(fragments))
             files = files.Concat(Directory.EnumerateFiles(fragments).Select(f => "sigdb/" + Path.GetFileName(f)));
-        return Read(manifest, files, name => File.ReadAllBytes(Path.Combine(root, name)));
+        return Read(manifest, files, name => File.ReadAllBytes(Path.Combine(root, name)),
+            name => File.OpenRead(Path.Combine(root, name)));
     }
 
-    public static LibraryImage Read(Manifest manifest, IEnumerable<string> files, Func<string, byte[]> read)
+    public static LibraryImage Read(Manifest manifest, IEnumerable<string> files, Func<string, byte[]> read, Func<string, Stream> open)
     {
         var libraries = manifest.Libraries!;
         var names = files.ToHashSet(StringComparer.Ordinal);
@@ -54,7 +56,11 @@ internal sealed class LibraryImage
         foreach (var file in names.Order(StringComparer.Ordinal))
             if (!file.Contains('/') && file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && file != manifest.EntryAssembly)
                 throw Bad(manifest, $"AmbiguousExport: additional DLL {file}. Binding 1 uses one entry assembly. Move CLR integrations to a required adapter.");
-        return VerifyEntry(manifest, read(manifest.EntryAssembly));
+        var functions = libraries.Provides.Values.Any(m => m.Kind == "function")
+            ? LibraryFunctionMap.Read(manifest, open) : null;
+        var image = VerifyEntry(manifest, read(manifest.EntryAssembly));
+        image.Functions = functions;
+        return image;
     }
 
     public static LibraryImage VerifyEntry(Manifest manifest, byte[] bytes)

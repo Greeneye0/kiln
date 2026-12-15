@@ -487,3 +487,44 @@ fn library_migration_uses_the_frozen_generation_and_never_edits_the_input() {
         assert!(migrate(&m, None, None).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn community_observation_needs_a_private_matching_fragment_in_every_source() {
+    let dir = scratch("function-inventory");
+    let m = include_str!("../../../schema/fixtures/libraries/voyager.json");
+    let registry = include_str!("../../../schema/fixtures/libraries/observation/gameFunctions.json");
+    let fragment = include_str!("../../../schema/fixtures/libraries/observation/sigdb/server.json");
+    let root = dir.0.join("voyager");
+    std::fs::create_dir_all(root.join("sigdb")).unwrap();
+    std::fs::write(root.join("kiln.mod.json"), m).unwrap();
+    std::fs::write(root.join("Voyager.dll"), b"metadata-only").unwrap();
+    let path = dir.0.join("voyager.kiln");
+    let check = |reg: &str, sig: &str, valid: bool| {
+        std::fs::write(root.join("gameFunctions.json"), reg).unwrap();
+        std::fs::write(root.join("sigdb/server.json"), sig).unwrap();
+        zip(&path, &[("kiln.mod.json", m.as_bytes()), ("Voyager.dll", b"metadata-only"),
+            ("gameFunctions.json", reg.as_bytes()), ("sigdb/server.json", sig.as_bytes())]);
+        for source in [&root, &path] {
+            let result = kiln_manage::library_tools::inspect(source);
+            assert_eq!(result.is_ok(), valid, "{source:?} {result:?}");
+            if let Ok(artifact) = result {
+                assert!(!serde_json::to_string(&artifact).unwrap().contains("voyager/depart"));
+            }
+        }
+        assert_eq!(kiln_manage::mod_package::stage(&path, &dir.0).is_ok(), valid);
+    };
+    check(registry, fragment, true);
+    for bad in [
+        registry.replace("observe", "cancel"), registry.replace("u32", "opaquePtr"),
+        registry.replace("advanced", "service"), registry.replace("sig/voyager/", "sig/other/"),
+        registry.replace("\"id\"", "\"order\":{},\"id\""), registry.replace("\"id\"", "\"trusted\":true,\"id\""),
+        registry.replace("\"id\"", "\"stableId\":1,\"id\""), registry.replace("rcx", "rdx"),
+        registry.replace("\"entries\"", "\"entries\":[], \"entries\""),
+    ] { check(&bad, fragment, false); }
+    for bad in [
+        fragment.replace("voyager/depart", "other/depart"), fragment.replace("u32", "u64"),
+        fragment.replace("rcx", "rdx"), fragment.replace("none", "any"), fragment.replace("server", "client"),
+        fragment.replace("\"format\"", "\"format\":1, \"format\""), fragment.replace("\"sigs\"", "\"address\":4, \"sigs\""),
+        format!("{fragment}{}", " ".repeat(256 * 1024)),
+    ] { check(registry, &bad, false); }
+}
