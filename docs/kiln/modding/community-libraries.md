@@ -4,6 +4,11 @@
 
 Start with [the five-mod pricing example](../../../mods/samples/Community/README.md). Market publishes an API, Shop calls it, Loyalty and Guild modify a price, and Guild and Ledger observe the answer. The consumer builds from a JSON pin without a copy of the provider's DLL. A second provider can independently publish its own `api.quote`.
 
+The examples use the experimental API. In the fixture projects alone, add
+`<NoWarn>$(NoWarn);KILNX036</NoWarn>` to a property group, as in
+[Shop.csproj](../../../mods/samples/Community/Shop/Shop.csproj).
+Import `Kiln` and `Kiln.Contracts` for the mod snippets.
+
 ## Give a package a public name
 
 The loader takes the owner from the selected manifest. In [Market's manifest](../../../schema/fixtures/libraries/market.json) the local name `api.quote` becomes `market:api.quote`. The SDK generates `Kiln.Contracts.Market.Api.Quote` inside each authorized project. A C# namespace grants no rights. The contract carries the kind, member version, input and output, units, effect, role, scope and legal thread.
@@ -23,7 +28,8 @@ Context.Libraries.Provide(Market.Api.Quote, Quote);
 A setup failure revokes the staged members together. Keep world work out of setup. Queries must return synchronously. Validate both the request and domain limits before producing a result. A quote in this fixture never debits a player. For an unpredictable or failed effect, inspect the recorded status and avoid automatic retries.
 
 Keep `OnLoad` and `OnUnload` synchronous. Kiln publishes a complete set of
-bindings after setup returns and releases registrations when teardown returns.
+bindings after setup returns. When retirement starts, Kiln closes admission
+to new callbacks and lets active callbacks finish before releasing the owner.
 An `async void` override returns control on the first incomplete await. The SDK
 reports `KILN042` for that override, even when inherited from a library base class.
 Bind in `OnLoad`, then start world-dependent work on an eligible tick.
@@ -300,7 +306,9 @@ In the launcher, open a mod and expand **Declared integrations**. Compare the re
 Create a `KilnHarness` with `CommunityLibraries = true`. Load each separate archive with `LoadLibraryPackage`. If you set `WaitForWorldRunning = true`, check that requests stay unavailable before `ReportWorldRunning()` and wait for the next world proof before asserting replies. [The TestKit tests](../../../managed/tests/Kiln.TestKit.Tests/CommunityLibraryTests.cs) exercise dedicated and hosted roles using the production loader.
 
 To test a late installation, start Ledger on its own. Use the local archive
-paths you built for each project. This xUnit example uses `Kiln.TestKit`.
+paths you built for each project. Import `System`, `Kiln.TestKit` and
+`Xunit` in your test file. The first argument to `FindLogs` is the text
+to match. The second limits the results to one mod.
 
 ```csharp
 using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true });
@@ -309,10 +317,10 @@ kiln.Step(3);
 var market = kiln.LoadLibraryPackage(marketPath);
 var shop = kiln.LoadLibraryPackage(shopPath);
 kiln.Step(2);
-Assert.Empty(kiln.Lines("ledger", "Ledger saw"));
+Assert.Empty(kiln.FindLogs("Ledger saw", "ledger"));
 kiln.Reload(ledger);
 kiln.Step(2);
-Assert.Single(kiln.Lines("ledger", "Ledger saw 100 gold"));
+Assert.Single(kiln.FindLogs("Ledger saw 100 gold", "ledger"));
 Assert.Throws<InvalidOperationException>(() => kiln.Unload(market));
 kiln.Unload(shop);
 kiln.Unload(market);

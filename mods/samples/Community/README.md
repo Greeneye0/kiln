@@ -11,7 +11,7 @@ Use this example with the private library fixture host. The exact API `=0.2.63-l
 | [Guild](Guild/GuildMod.cs) | Requests priority 0 **after Loyalty**. That constraint puts it second. Reduces 90 to 85 and observes the final result. |
 | [Ledger](Ledger/LedgerMod.cs) | Observes the same final price. Keeps its own tick when Market is absent. |
 
-The test starts with no world. Shop cannot get a price then. On the first eligible tick the log contains `Shop quote = 85 gold`, `Guild saw 85 gold` and `Ledger saw 85 gold`. The quote never spends money. Try removing Guild to get 90. Removing Market disables its required consumers. Ledger still prints `Ledger tick active` and explains why its price feature is unavailable.
+The test starts with no world. Shop cannot get a price then. On the first eligible tick the log contains `Shop quote = 85 gold`, `Guild saw 85 gold` and `Ledger saw 85 gold`. The quote never spends money. Try removing Guild to get 90. Starting without Market leaves its required consumers blocked. Ledger still prints `Ledger tick active` and explains why its price feature is unavailable. During a session, unload required consumers before unloading Market.
 
 Use `kiln library status path/to/state/mods.json` to inspect the last host report. The discount order shows the requested priorities and the effective positions. A static `library validate` describes the package graph only. See the [ordered report fixture](../../../schema/fixtures/libraries/state/ordered.json).
 
@@ -26,6 +26,25 @@ The [managed package test](../../../managed/tests/Kiln.Host.Tests/LibraryFirstQu
 exercises the folder and archive forms in a disposable host. It checks the listener
 counts directly because Guild and Ledger skip duplicate log lines. This additional
 project is independent of the five-package installation example.
+
+To see the difference in your logs, follow
+[the TestKit example](../../../managed/tests/Kiln.TestKit.Tests/CommunityLibraryTests.cs)
+with separate archives. Start with Market, Shop, Ledger and FirstQuote.
+Give the harness a few steps after each change.
+
+| Change | Ledger's next logged price | FirstQuote's next log |
+| --- | --- | --- |
+| Start | 100 gold | 100 gold |
+| Load Guild | 95 gold | None |
+| Load Loyalty | 85 gold | None |
+| Reload FirstQuote | No change | 85 gold |
+| Unload Guild | 90 gold | None |
+| Unload Loyalty | 100 gold | None |
+| Reload Market and its consumers | 100 gold | 100 gold |
+
+Guild loads first in this sequence. Once both modifiers are present, its
+`After` rule puts Loyalty first. Ledger keeps listening across those price
+changes. Reloading FirstQuote creates a fresh instance and one new listener.
 
 ## Try the packages offline
 

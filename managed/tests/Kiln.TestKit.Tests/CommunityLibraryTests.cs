@@ -85,7 +85,9 @@ public sealed class CommunityLibraryTests
     private static string MakePackage(KilnHarness kiln, string project)
     {
         var path = Path.Combine(kiln.KilnDirectory, $"test-{project}.kiln");
-        if (Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir)
+        // FirstQuote is an additional consumer built alongside these tests,
+        // outside the five independently supplied pricing archives.
+        if (project != "FirstQuote" && Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES") is { Length: > 0 } dir)
             File.Copy(Assert.Single(Directory.GetFiles(dir, project.ToLowerInvariant() + "-*.kiln")), path);
         else
         {
@@ -99,23 +101,65 @@ public sealed class CommunityLibraryTests
     [Theory]
     [InlineData(HarnessSide.DedicatedServer)]
     [InlineData(HarnessSide.HostingClient)]
+    public void FirstQuoteListensOncePerInstanceWhileLedgerTracksEveryPriceChange(HarnessSide side)
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, Side = side });
+        IEnumerable<string> Messages(string id, string text) => kiln.FindLogs(text, id).Select(line => line.Text);
+        var market = kiln.LoadLibraryPackage(MakePackage(kiln, "Market"));
+        kiln.LoadLibraryPackage(MakePackage(kiln, "Shop"));
+        kiln.LoadLibraryPackage(MakePackage(kiln, "Ledger"));
+        var first = kiln.LoadLibraryPackage(MakePackage(kiln, "FirstQuote"));
+        kiln.Step(3);
+
+        // Guild joins first. Its declared order puts Loyalty first once
+        // both are present, so Guild takes five gold off ninety.
+        var guild = kiln.LoadLibraryPackage(MakePackage(kiln, "Guild"));
+        kiln.Step(2);
+        var loyalty = kiln.LoadLibraryPackage(MakePackage(kiln, "Loyalty"));
+        kiln.Step(2);
+        Assert.Equal(["First quote = 100 gold"], Messages("firstquote", "First quote ="));
+        Assert.Equal(["Guild saw 95 gold", "Guild saw 85 gold"], Messages("guild", "Guild saw"));
+        Assert.Equal(["Ledger saw 100 gold", "Ledger saw 95 gold", "Ledger saw 85 gold"], Messages("ledger", "Ledger saw"));
+
+        Assert.Same(first, kiln.Reload(first));
+        kiln.Step(2);
+        kiln.Unload(guild);
+        kiln.Step(2);
+        kiln.Unload(loyalty);
+        kiln.Step(2);
+        Assert.Equal(["First quote = 100 gold", "First quote = 85 gold"], Messages("firstquote", "First quote ="));
+        int[] prices = [100, 95, 85, 90, 100];
+        Assert.Equal(prices.Select(p => $"Ledger saw {p} gold"), Messages("ledger", "Ledger saw"));
+        Assert.Equal(prices.Select(p => $"Shop quote = {p} gold"), Messages("shop", "Shop quote ="));
+
+        // The provider cascade gives both listeners fresh instances.
+        kiln.Reload(market);
+        kiln.Step(3);
+        Assert.Equal(["First quote = 100 gold", "First quote = 85 gold", "First quote = 100 gold"],
+            Messages("firstquote", "First quote ="));
+        Assert.Equal(3, kiln.FindLogs("Ledger saw 100 gold", "ledger").Count);
+    }
+
+    [Theory]
+    [InlineData(HarnessSide.DedicatedServer)]
+    [InlineData(HarnessSide.HostingClient)]
     public void AnOptionalListenerSelectsItsProviderOnExplicitReloadAndSurvivesWithdrawal(HarnessSide side)
     {
         using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = true, Side = side });
         var ledger = kiln.LoadLibraryPackage(MakePackage(kiln, "Ledger"));
         kiln.Step(3);
         Assert.True(ledger.IsLoaded, ledger.Error);
-        Assert.Single(kiln.Lines("ledger", "Ledger tick active"));
+        Assert.Single(kiln.FindLogs("Ledger tick active", "ledger"));
         Assert.True(kiln.HasLog("Ledger works without prices. MissingDependency"));
 
         var market = kiln.LoadLibraryPackage(MakePackage(kiln, "Market"));
         var shop = kiln.LoadLibraryPackage(MakePackage(kiln, "Shop"));
         kiln.Step(2);
-        Assert.Single(kiln.Lines("shop", "Shop quote = 100 gold"));
-        Assert.Empty(kiln.Lines("ledger", "Ledger saw"));
+        Assert.Single(kiln.FindLogs("Shop quote = 100 gold", "shop"));
+        Assert.Empty(kiln.FindLogs("Ledger saw", "ledger"));
         kiln.Reload(ledger);
         kiln.Step(2);
-        Assert.Single(kiln.Lines("ledger", "Ledger saw 100 gold"));
+        Assert.Single(kiln.FindLogs("Ledger saw 100 gold", "ledger"));
 
         var refusal = Assert.Throws<InvalidOperationException>(() => kiln.Unload(market));
         Assert.Contains("shop", refusal.Message);
@@ -129,11 +173,11 @@ public sealed class CommunityLibraryTests
         kiln.Reload(market);
         kiln.Reload(shop);
         kiln.Step(2);
-        Assert.Equal(2, kiln.Lines("shop", "Shop quote = 100 gold").Count);
-        Assert.Single(kiln.Lines("ledger", "Ledger saw 100 gold"));
+        Assert.Equal(2, kiln.FindLogs("Shop quote = 100 gold", "shop").Count);
+        Assert.Single(kiln.FindLogs("Ledger saw 100 gold", "ledger"));
         kiln.Reload(ledger);
         kiln.Step(2);
-        Assert.Equal(2, kiln.Lines("ledger", "Ledger saw 100 gold").Count);
+        Assert.Equal(2, kiln.FindLogs("Ledger saw 100 gold", "ledger").Count);
     }
 
     [Fact]

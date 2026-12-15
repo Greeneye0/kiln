@@ -125,6 +125,80 @@ public sealed partial class LibraryKeysTests
         Assert.Contains("duplicate contract reference", build.Output);
     }
 
+    [Fact]
+    public void TestKitGuideCompilesWithOnlyItsPublicImports()
+    {
+        var snippet = GuideSnippet("Test a consumer with or without its provider");
+        File.WriteAllText(Path.Combine(_dir, "Demo.cs"), $$"""
+            using System;
+            using Kiln.TestKit;
+            using Xunit;
+
+            public static class PricingExample
+            {
+                public static void LateInstallation(string ledgerPath, string marketPath, string shopPath)
+                {
+                    {{snippet}}
+                }
+            }
+            """);
+        CompileExample("Demo.cs", typeof(global::Kiln.TestKit.KilnHarness), typeof(Assert));
+    }
+
+    [Theory]
+    [InlineData("market", "Give a package a public name")]
+    [InlineData("shop", "Import only what you use")]
+    [InlineData("firstquote", "Withdraw a listener")]
+    public void AuthorGuideUsesKeysFromTheExamplesOwnManifest(string id, string heading)
+    {
+        var provider = Generate(Fixture("market"), "market");
+        Assert.True(provider.Code == 0, provider.Output);
+        var snippet = GuideSnippet(heading);
+        if (id == "market")
+        {
+            // The provider excerpt shows only the body of OnLoad.
+            snippet = $$"""
+                private LibraryModifierSource<string, long> _discount;
+                private LibraryNoticeSource<long> _quoted;
+                public override void OnLoad()
+                {
+                    {{snippet}}
+                }
+                private static LibraryAnswer<long> Quote((string currency, long amount) request) =>
+                    LibraryAnswer<long>.Reject();
+                """;
+        }
+        else
+        {
+            var json = id == "shop" ? Fixture(id) : ExampleFile("mods/samples/Community/FirstQuote/kiln.mod.json");
+            var consumer = Generate(json, id, Path.Combine(_dir, "market.contract.json"));
+            Assert.True(consumer.Code == 0, consumer.Output);
+        }
+        File.WriteAllText(Path.Combine(_dir, "Demo.cs"), $$"""
+            #nullable enable
+            using Kiln;
+            using Kiln.Contracts;
+
+            public sealed class PricingExample : Mod
+            {
+                {{snippet}}
+            }
+            """);
+        CompileExample($"{id}.g.cs;Demo.cs");
+    }
+
+    private static string ExampleFile(string file, [System.Runtime.CompilerServices.CallerFilePath] string self = "") =>
+        File.ReadAllText(Path.Combine(Path.GetDirectoryName(self)!, "../../..", file)).ReplaceLineEndings("\n");
+
+    private static string GuideSnippet(string heading)
+    {
+        var guide = ExampleFile("docs/kiln/modding/community-libraries.md");
+        var section = Assert.Single(guide.Split("## " + heading + "\n").Skip(1));
+        var block = section.Split("\n## ")[0].Split("```csharp\n");
+        Assert.Equal(2, block.Length);
+        return block[1][..block[1].IndexOf("\n```", StringComparison.Ordinal)];
+    }
+
     private void CompileConsumer(string statements)
     {
         File.WriteAllText(Path.Combine(_dir, "Demo.cs"), $$"""
@@ -138,6 +212,13 @@ public sealed partial class LibraryKeysTests
                 }
             }
             """);
+        CompileExample("shop.g.cs;Demo.cs");
+    }
+
+    private void CompileExample(string files, params Type[] references)
+    {
+        var extra = string.Join("\n", references.Select(t =>
+            $"<Reference Include=\"{t.Assembly.GetName().Name}\" HintPath=\"{SecurityElement.Escape(t.Assembly.Location)}\" />"));
         var project = Path.Combine(_dir, "Demo.csproj");
         File.WriteAllText(project, $"""
             <Project Sdk="Microsoft.NET.Sdk">
@@ -151,8 +232,9 @@ public sealed partial class LibraryKeysTests
                 <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
               </PropertyGroup>
               <ItemGroup>
-                <Compile Include="shop.g.cs;Demo.cs" />
+                <Compile Include="{files}" />
                 <Reference Include="Kiln.Api" HintPath="{SecurityElement.Escape(typeof(global::Kiln.Mod).Assembly.Location)}" />
+                {extra}
               </ItemGroup>
             </Project>
             """);
