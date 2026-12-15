@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localUi (the SKILLS page's look on the client: the UI bundle's classHints header pointed at Kiln's copy of
-// the spec labels, a node's class glow and hover-card colours swapped for its own around its draw, and a checked tap at
-// skills/TreePageLinkStyle redirecting incoming link draws to a thread-local style copy; kiln#283)
+// the spec labels, a node's class glow and hover-card colours swapped for its own around its draw, a checked tap at
+// skills/TreePageLinkStyle redirecting incoming link draws to a thread-local style copy, and a checked tap at
+// skills/TreePageDescriptionTag selecting prepared level-scaled description tags; kiln#283, kiln#289)
 // gate: raw-function hooks three internal SKILLS-page UI helpers (skills/ClassHints, skills/TreePageDrawNodeVisual,
 // skills/TreePageDrawTooltip) and reads preview/UiContext and skills/TreeCanvasW / TreeCanvasH / TreeCanvasHalf (not public
 // kiln.gate.functions; every address and layout constant is instruction-captured per build in
@@ -21,6 +22,8 @@
 //                       colour, and the game's comes back right after (the UI thread: nothing else reads them meanwhile).
 //   skills.link_colors  At the call to DrawLinkStyle, redirect the selected style to a thread-local copy with the
 //                       destination node's link colour. No bundle write, including when only this row is enabled.
+//   skills.tooltip_values  At the description lookup call inside TreePageDescription, swap EDX to the prepared tag for
+//                       the node's current level. No bundle or page write.
 // The bundle's few bytes Kiln writes (one page) are made writable once if the game loaded them plain read-only (private
 // PAGE_READONLY); any other protection turns the row off.
 #include "look.h"
@@ -79,7 +82,7 @@ kiln::RawHook g_hk_tooltip;
 std::atomic<bool> g_labels_hooked{false}, g_colors_hooked{false};
 std::atomic<bool> g_labels_on{false}, g_colors_on{false};
 LinkTapState g_links_state;
-std::atomic<bool> g_descriptions_hooked{false}, g_descriptions_on{false};
+LinkTapState g_descriptions_state;
 
 KilnStr str(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
@@ -137,6 +140,14 @@ void disable_links(const char* what) {
     std::snprintf(why, sizeof why, "%s: %s; the SKILLS page draws the game's own until the game restarts", kLinks, what);
     logf(KILN_LOG_WARN, "skills: %s", why);
     lower(kLinks, KILN_CAP_REASON_FAULTED, why);
+}
+
+void disable_descriptions(const char* what) {
+    if (!g_descriptions_state.disable()) return;
+    char why[240];
+    std::snprintf(why, sizeof why, "%s: %s; level-scaled descriptions stay at level one until the game restarts", kDescriptions, what);
+    logf(KILN_LOG_WARN, "skills: %s", why);
+    lower(kDescriptions, KILN_CAP_REASON_FAULTED, why);
 }
 
 // ---- the bundle's bytes Kiln writes: made writable once per bundle ----
@@ -344,15 +355,19 @@ void hk_hints(void* state) {
 
 // ---- level-scaled descriptions ----
 
-tooltip::Descriptions g_descriptions;
+std::shared_ptr<const tooltip::Descriptions> g_descriptions;
+std::atomic<bool> g_has_descriptions{false};
 
 void on_description(DescriptionTap::ModifyEvent& ev) {
-    if (!g_descriptions_on.load(std::memory_order_relaxed)) return;
+    if (!g_descriptions_state.is_on() || !g_has_descriptions.load(std::memory_order_acquire)) return;
+    std::shared_ptr<const tooltip::Descriptions> descriptions;
     {
         std::lock_guard lock(g_mu);
-        if (tooltip::select(ev, L.description, g_descriptions, rdn)) return;
+        descriptions = g_descriptions;
     }
-    turn_off(kDescriptions, g_descriptions_on, KILN_CAP_REASON_FAULTED, "the skill level could not be read");
+    if (!descriptions || descriptions->empty()) return;
+    if (tooltip::select(ev, L.description, *descriptions, rdn)) return;
+    disable_descriptions("the skill level could not be read");
 }
 
 // ---- node colours ----
@@ -570,16 +585,19 @@ void init(const KilnApi* api, KilnOwner owner) {
         if (!cst("skills/page.entry_id", &d.id) || !cst("skills/page.entry_record", &d.record) ||
             !cst("skills/page.rec_max_level", &d.max_level) || !cst("skills/ui.rec_level", &d.level) ||
             !cst("skills/ui.rec_low", &d.low) || !cst("skills/ui.rec_unlocked", &d.unlocked) || !d.ok()) {
+            logf(KILN_LOG_WARN, "skills: the SKILLS page's level-scaled descriptions stay at level one: the SKILLS level layout is missing or invalid");
             lower(kDescriptions, KILN_CAP_REASON_SYMBOL_MISSING, "the SKILLS level layout is missing or invalid");
         } else {
             auto sub = DescriptionTap::modify(owner, &on_description, 0, KILN_GF_SUB_CHECKED, "skills/TreePageDescriptionTag", [](KilnHandle) {
-                g_descriptions_hooked = false;
-                turn_off(kDescriptions, g_descriptions_on, KILN_CAP_REASON_FAULTED, "the checked description tap was disabled");
+                disable_descriptions("the checked description tap was disabled");
             });
             if (sub.ok()) {
                 (void)sub.detach();
-                g_descriptions_hooked = true;
-            } else lower(kDescriptions, KILN_CAP_REASON_FAULTED, "the checked description tap did not install");
+                g_descriptions_state.mark_hooked();
+            } else {
+                logf(KILN_LOG_WARN, "skills: the SKILLS page's level-scaled descriptions stay at level one: the checked description tap did not install");
+                lower(kDescriptions, KILN_CAP_REASON_FAULTED, "the checked description tap did not install");
+            }
         }
     }
     if (!want_labels && !want_colors && !want_links) return;
@@ -643,10 +661,14 @@ void init(const KilnApi* api, KilnOwner owner) {
 }
 
 void ready(bool node_texts) {
-    if (g_descriptions_hooked && !node_texts)
-        lower(kDescriptions, KILN_CAP_REASON_SERVICE_MISSING, "the client cannot register skill descriptions");
-    else if (g_descriptions_hooked && !g_descriptions_on.exchange(true))
+    if (!node_texts) {
+        if (g_descriptions_state.retire_hooked()) {
+            logf(KILN_LOG_WARN, "skills: the SKILLS page's level-scaled descriptions stay at level one: the client cannot register skill descriptions");
+            lower(kDescriptions, KILN_CAP_REASON_SERVICE_MISSING, "the client cannot register skill descriptions");
+        }
+    } else if (g_descriptions_state.ready()) {
         logf(KILN_LOG_INFO, "skills: node descriptions can show level-scaled values (skills.tooltip_values)");
+    }
     if (g_labels_hooked && !g_labels_on.exchange(true))
         logf(KILN_LOG_INFO, "skills: mods can move, recolour, retext and hide the SKILLS page's labels and add their own (skills.labels)");
     if (g_colors_hooked && !g_colors_on.exchange(true))
@@ -659,8 +681,11 @@ bool labels_on() { return g_labels_on.load(); }
 bool colors_on() { return g_colors_on.load(); }
 
 void set_descriptions(tooltip::Descriptions descriptions) {
+    const bool any = !descriptions.empty();
+    auto next = std::make_shared<const tooltip::Descriptions>(std::move(descriptions));
     std::lock_guard lock(g_mu);
-    g_descriptions = std::move(descriptions);
+    g_descriptions = std::move(next);
+    g_has_descriptions.store(any, std::memory_order_release);
 }
 
 void set_labels(std::vector<LabelDef> defs) {

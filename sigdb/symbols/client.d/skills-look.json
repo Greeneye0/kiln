@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.skills page look (kiln-skills.dll, kiln#283): the SKILLS page's spec labels, node colours and incoming link tints, as the game keeps them in its UI bundle (FbUiBundle, [[preview/UiContext] + preview/ui.bundle]). Labels: menu.skilltree.classHints, a BlobArray<keen::UiSkillTreeClassHint> (36 B: label UiLocaTagReference +0, isPrimary +0x10, color UiColor +0x14, directionDegrees +0x1c, distanceFromRing +0x20), drawn by skills/ClassHints once per frame from skills/TreePage; a hint sits at the tree's centre (skills/TreeCanvasW, skills/TreeCanvasH times skills/TreeCanvasHalf) plus (centerRingRadius + distanceFromRing) in its direction. skills.labels points the bundle's classHints header at Kiln's copy while skills/ClassHints runs. Node colours: menu.skilltree.glowColors (mage, warrior, ranger, neutral: {idle, activated} UiColors) tint a node's glow in skills/TreePageDrawNodeVisual by the node record's class; the class key colours (mageKeyColor ...) tint the hover card in skills/TreePageDrawTooltip. skills.node_colors swaps the node's class slot for Kiln's colour while those two run. Incoming link tints: skills/TreePageDrawLink selects one of three 80-byte linkConfigs (bundle+0xf248: coreTint +0x18, glowTint +0x40) in RDX with destination entry in RSI; skills.link_colors installs a checked mid-function tap at skills/TreePageLinkStyle (the movss immediately before DrawLinkStyle) to redirect RDX to a thread-local copy for that draw without writing to the bundle. Static proofs: native/services/skills/tests/look_sigdb_test.py (clients 27054636, 27063612, 27093864, 27234833, 27410447; off on 26430625). Labels and nodes measured on 27093864, links on 27234833 (RE: docs/re/game-ui.md, 'The SKILLS page's spec labels and node colours').",
+  "comment": "kiln.skills page look (kiln-skills.dll, kiln#283, kiln#289): the SKILLS page's spec labels, node colours, incoming link tints and level-scaled tooltip descriptions, as the game keeps them in its UI bundle (FbUiBundle, [[preview/UiContext] + preview/ui.bundle]) and page records. Labels: menu.skilltree.classHints, a BlobArray<keen::UiSkillTreeClassHint> (36 B: label UiLocaTagReference +0, isPrimary +0x10, color UiColor +0x14, directionDegrees +0x1c, distanceFromRing +0x20), drawn by skills/ClassHints once per frame from skills/TreePage; a hint sits at the tree's centre (skills/TreeCanvasW, skills/TreeCanvasH times skills/TreeCanvasHalf) plus (centerRingRadius + distanceFromRing) in its direction. skills.labels points the bundle's classHints header at Kiln's copy while skills/ClassHints runs. Node colours: menu.skilltree.glowColors (mage, warrior, ranger, neutral: {idle, activated} UiColors) tint a node's glow in skills/TreePageDrawNodeVisual by the node record's class; the class key colours (mageKeyColor ...) tint the hover card in skills/TreePageDrawTooltip. skills.node_colors swaps the node's class slot for Kiln's colour while those two run. Incoming link tints: skills/TreePageDrawLink selects one of three 80-byte linkConfigs (bundle+0xf248: coreTint +0x18, glowTint +0x40) in RDX with destination entry in RSI; skills.link_colors installs a checked mid-function tap at skills/TreePageLinkStyle (the movss immediately before DrawLinkStyle) to redirect RDX to a thread-local copy for that draw without writing to the bundle. Tooltip values: skills/TreePageDrawTooltip measures and draws the description via skills/TreePageDescription, which loads EDX from record+0xc and calls the loca lookup at skills/TreePageDescriptionTag with the page entry in R14; skills.tooltip_values installs a checked mid-function tap there to pass the prepared tag for the node's current level. Static proofs: native/services/skills/tests/look_sigdb_test.py (clients 27054636, 27063612, 27093864, 27234833, 27410447; off on 26430625). Labels and nodes measured on 27093864, links and tooltip values on 27234833 (RE: docs/re/game-ui.md, 'The SKILLS page's spec labels and node colours').",
   "symbols": {
     "@skills/TreePageDrawTooltip.description": {
       "comment": "The page measures and draws the description through the same helper, passing the entry in RCX and the result address in RDX.",
@@ -331,6 +331,18 @@
           {
             "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
             "steam_build": 27234833,
+            "constants": {
+              "skills/page.entry_id": 0,
+              "skills/page.entry_record": 72,
+              "skills/page.rec_max_level": 64,
+              "skills/ui.rec_level": 65,
+              "skills/ui.rec_low": 66,
+              "skills/ui.rec_unlocked": 67
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
             "constants": {
               "skills/page.entry_id": 0,
               "skills/page.entry_record": 72,

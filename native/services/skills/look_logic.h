@@ -195,9 +195,10 @@ struct LinkLayout {
     }
 };
 
-// Lifecycle of the checked link-style tap: init -> mark_hooked -> ready -> on. disable() from any phase
+// Lifecycle of a checked SKILLS tap: init -> mark_hooked -> ready -> on. disable() from any phase
 // (including before ready() or racing with init/ready) keeps it off permanently and returns true exactly once
-// so the caller logs and lowers the capability once.
+// so the caller logs and lowers the capability once. retire_hooked() transitions Hooked -> Disabled when a
+// prerequisite is absent at ready() without colliding with an earlier disable() or an unhooked Initial state.
 class LinkTapState {
     // Make Disabled terminal even if ready() was interrupted before publishing On.
     enum class Phase : uint8_t { Initial, Hooked, On, Disabled };
@@ -211,6 +212,10 @@ public:
     bool ready() {
         auto expected = Phase::Hooked;
         return phase.compare_exchange_strong(expected, Phase::On);
+    }
+    bool retire_hooked() {
+        auto expected = Phase::Hooked;
+        return phase.compare_exchange_strong(expected, Phase::Disabled);
     }
     bool disable() {
         return phase.exchange(Phase::Disabled) != Phase::Disabled;

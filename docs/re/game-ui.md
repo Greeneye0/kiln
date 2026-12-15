@@ -1601,6 +1601,8 @@ not covered.
 | `skills/ClassHints` (draws the labels) | `0xb7ccb0` | `0xb7cc60` | `0xb7d1c0` | `0xb7d430` | `0xb7d500` |
 | `skills/TreePageDrawNodeVisual` | `0xd21940` | `0xd217d0` | `0xd21e20` | `0xd220a0` | `0xd22170` |
 | `skills/TreePageDrawTooltip` | `0xccec20` | `0xcceab0` | `0xccf0f0` | `0xccf370` | `0xccf440` |
+| `skills/TreePageDescription` | `0xd4a570` | `0xd4a420` | `0xd4aab0` | `0xd4ad30` | `0xd4ae00` |
+| `skills/TreePageDescriptionTag` (tap site) | `0xd4a624` | `0xd4a4d4` | `0xd4ab64` | `0xd4ade4` | `0xd4aeb4` |
 | `skills/TreePageDrawLink` | `0xd22590` | `0xd22420` | `0xd22a70` | `0xd22cf0` | `0xd22dc0` |
 | `skills/TreePageLinkStyle` (tap site) | `0xd22894` | `0xd22724` | `0xd22d74` | `0xd22ff4` | `0xd230c4` |
 | `skills/DrawLinkStyle` | `0xd1fe90` | `0xd1fd20` | `0xd20370` | `0xd205f0` | `0xd206c0` |
@@ -1671,18 +1673,24 @@ not covered.
 - Unconfirmed: none of this has run in a game. Whether the bundle's pages are read-only on a real client, and how the
   labels, glows and link tints look, are still to be seen.
 
-### SKILLS description values (kiln#289, client 27234833) [dis]
+### SKILLS description values (kiln#289; clients 27054636, 27063612, 27093864, 27234833, 27410447) [dis]
 
-- The resource has separate description and per-level tags at node +0x10 and +0x14. TreeUi (0x31bc30)
-  puts them at +0xc and +0x10 of the page record. TreePageDrawTooltip (0xccf370) calls the same description
-  helper (0xd4ad30) for measurement (0xccffc9) and drawing (0xcd1beb). R14 holds the entry throughout the
-  lookup. At 0xd4ade1 the game loads EDX from record +0xc and calls 0xb05590 at 0xd4ade4.
-- The argument path at 0xd31c98..0xd31ccf uses level one for a locked or single-unlock node and for
-  the per-level line (separate lookup near 0xcd1c96). An unlocked levelled description uses record +0x41
-  plus the pending byte at +0x42. The config lookup follows at 0xd31d10. The game's Healer node
-  (`0xab7d6537`) has a scaled percentage config `0x0a0c87e7` with factor 0.15 and an empty `uiValues` list.
-  That predicts 15% at 0/3 and 30% at 2/3.
+- The resource has separate description and per-level tags at node +0x10 and +0x14. TreeUi (0x31bc30 on 27234833)
+  puts them at +0xc and +0x10 of the page record. TreePageDrawTooltip (0xccf370 on 27234833; 0xccf440 on 27410447) calls
+  the same description helper (`skills/TreePageDescription`: 0xd4ad30 on 27234833; 0xd4ae00 on 27410447) for measurement
+  (0xccffc9) and drawing (0xcd1beb). R14 holds the entry throughout the lookup. At +0xb1 (0xd4ade1 / 0xd4aeb1) the game
+  loads EDX from record +0xc and calls the loca wrapper (`0xb05590` on 27234833) at `skills/TreePageDescriptionTag`
+  (+0xb4: 0xd4ade4 / 0xd4aeb4).
+- The skill argument formatter (`0xd31ae0` on 27234833; `0xd31bb0` on 27410447; level check at +0x1b8, 0xd31c98..0xd31ccf
+  on 27234833) uses level one for a locked or single-unlock node and for the per-level line (separate lookup near
+  0xcd1c96). An unlocked levelled description uses record +0x41 plus the pending byte at +0x42. The config lookup follows
+  at 0xd31d10. The game's Healer node (`0xab7d6537`) has a scaled percentage config `0x0a0c87e7` with factor 0.15 and an
+  empty `uiValues` list. That predicts 15% at 0/3 and 30% at 2/3.
 - Kiln's custom localization records carry plain text. The service prepares one tag per level and changes
   only the description lookup's EDX when both the entry id and original tag match. The per-level lookup
   uses its original tag. See [the author example](../kiln/services/skills.md#showing-a-level-total-without-adding-an-effect).
-  The signatures and register flow were checked statically on four clients. Rendering still needs a client check.
+  All five qualified builds (27054636, 27063612, 27093864, 27234833 and Hotfix 9 27410447) resolve identically, pass the
+  `fptool` register-site check (`r14` read, `rdx` read/written), agree on all six constants (`entry_id=0`,
+  `entry_record=72`, `rec_max_level=64`, `rec_level=65`, `rec_low=66`, `rec_unlocked=67`), and have identical
+  instructions (relocations aside) in `TreePageDescription` and the argument formatter; `26404966` and `26430625` stay
+  off. Rendering still needs a client check.

@@ -295,11 +295,34 @@ public sealed class SkillTreeCanvasTests : IDisposable
         Assert.Null(j["like"]);
         Assert.Null(j["configs"]);
         Assert.Equal("skills.tooltip_values", SkillTreeCanvas.TooltipValuesCapability);
+        SkillTreeCanvas.Rows.Ensure();
+        Assert.False(Capabilities.Is(SkillTreeCanvas.TooltipValuesCapability));
+        var perLevelOnly = new GameNodeDefinition
+        {
+            Guid = Guid.NewGuid(), Name = "rune_per_level", Entry = true, Position = (7000, 4300), MaxLevel = 3,
+            Texts = new Dictionary<string, (string, string, string?)>
+                { ["*"] = ("Rune Edge", "Static text.", "%k damage per level") },
+            TooltipValues = [(0.04, GameNodeTooltipFormat.Percent)],
+        }.ToJson();
+        Assert.Equal("percent", (string?)perLevelOnly["tooltipValues"]![0]!["format"]);
         Assert.Throws<ArgumentException>(() => Make().ToJson());
         Assert.Throws<ArgumentException>(() => Make((1, GameNodeTooltipFormat.Integer)).ToJson());
         Assert.Throws<ArgumentException>(() => Make((1.5, GameNodeTooltipFormat.Integer)).ToJson());
         Assert.Throws<ArgumentException>(() => Make((double.NaN, GameNodeTooltipFormat.Percent)).ToJson());
+        Assert.Throws<ArgumentException>(() => Make((1e307, GameNodeTooltipFormat.Percent), (1, GameNodeTooltipFormat.Integer)).ToJson());
+        Assert.Throws<ArgumentException>(() => Make((0.04, GameNodeTooltipFormat.Percent), (double.PositiveInfinity, GameNodeTooltipFormat.Integer)).ToJson());
         Assert.Throws<ArgumentException>(() => Make((1, (GameNodeTooltipFormat)123)).ToJson());
+        Assert.Throws<ArgumentException>(() => new GameNodeDefinition
+        {
+            Guid = Guid.NewGuid(), Name = "no_texts", Entry = true, Position = (7000, 4300), MaxLevel = 3,
+            TooltipValues = [(0.04, GameNodeTooltipFormat.Percent)],
+        }.ToJson());
+        Assert.Throws<ArgumentException>(() => new GameNodeDefinition
+        {
+            Guid = Guid.NewGuid(), Name = "no_placeholder", Entry = true, Position = (7000, 4300), MaxLevel = 3,
+            Texts = new Dictionary<string, (string, string, string?)> { ["*"] = ("Plain", "No placeholder.", null) },
+            TooltipValues = [(0.04, GameNodeTooltipFormat.Percent)],
+        }.ToJson());
     }
 
     [Fact]

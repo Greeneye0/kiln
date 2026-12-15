@@ -216,8 +216,10 @@ int main() {
           "tooltipValues":[{"perLevel":0.04,"format":"percent"},{"perLevel":1,"format":"integer"}]
         })");
         for (const auto& bad : {R"([])", R"({})", R"([{"perLevel":1}])", R"([{"format":"integer","perLevel":1.5}])",
-                                R"([{"format":"percent","perLevel":"4"}])", R"([{"format":"double","perLevel":4}])",
-                                R"([{"format":"integer","perLevel":1,"extra":true}])", R"([{"format":"percent","perLevel":0.04}])"}) {
+                                R"([{"format":"integer","perLevel":1.0000000001}])", R"([{"format":"percent","perLevel":1e307}])",
+                                R"([{"format":"integer","perLevel":1e308}])", R"([{"format":"percent","perLevel":"4"}])",
+                                R"([{"format":"double","perLevel":4}])", R"([{"format":"integer","perLevel":1,"extra":true}])",
+                                R"([{"format":"percent","perLevel":0.04}])"}) {
             NodeDef d;
             auto j = sample;
             j["tooltipValues"] = json::parse(bad);
@@ -273,7 +275,69 @@ int main() {
         check(draw(2, 0, true, tags[1]) == tags[2] && draw(2, 1, true, tags[1]) == tags[3] &&
               draw(1, 0, true, tags[1]) == tags[1], "shadow level, pending level and refund");
         check(draw(2, 0, true, 999) == 999 && draw(2, 0, true, tags[1], true) == tags[1] &&
-              draw(3, 1, true, tags[1]) == tags[1], "an unrelated tag, an unreadable or invalid level pass through");
+              draw(3, 1, true, tags[1]) == tags[1] && draw(0, 0, true, tags[1]) == tags[1],
+              "an unrelated tag, an unreadable, zero or over-max level pass through");
+        // Null record pointer on a matching node reports fault and leaves ev.tag unchanged.
+        {
+            uint8_t null_entry[80]{};
+            std::memcpy(null_entry, &custom.node.id, 4);
+            KilnRegisters regs{};
+            regs.r14 = reinterpret_cast<uintptr_t>(null_entry), regs.rdx = tags[1];
+            auto ev = Tap::ModifyEvent::from_regs_(&regs, 0);
+            auto read_mem = [](uintptr_t at, void* out, size_t len) {
+                std::memcpy(out, reinterpret_cast<void*>(at), len);
+                return true;
+            };
+            check(!tooltip::select(ev, layout, map, read_mem) && ev.tag == tags[1],
+                  "null page record on a tracked node faults without changing the tag");
+        }
+        // Non-overlapping entry layout with id after record is accepted and still guards pointer wrap.
+        {
+            const tooltip::Layout swapped{16, 0, 64, 65, 66, 67};
+            const tooltip::Layout overlap{4, 0, 64, 65, 66, 67};
+            check(swapped.ok() && !overlap.ok(), "accept non-overlapping id after record and reject overlap");
+            uint8_t swapped_entry[32]{};
+            std::memcpy(swapped_entry + 16, &custom.node.id, 4);
+            std::memcpy(swapped_entry, &rec, sizeof rec);
+            record[64] = 3, record[65] = 2, record[66] = 0, record[67] = 1;
+            KilnRegisters regs{};
+            regs.r14 = reinterpret_cast<uintptr_t>(swapped_entry), regs.rdx = tags[1];
+            auto ev = Tap::ModifyEvent::from_regs_(&regs, 0);
+            auto read_mem = [](uintptr_t at, void* out, size_t len) {
+                std::memcpy(out, reinterpret_cast<void*>(at), len);
+                return true;
+            };
+            check(tooltip::select(ev, swapped, map, read_mem) && ev.tag == tags[2],
+                  "swapped id/record layout reads level and selects the matching description tag");
+            KilnRegisters wrap{};
+            wrap.r14 = UINTPTR_MAX - 18, wrap.rdx = tags[1];
+            auto wrap_ev = Tap::ModifyEvent::from_regs_(&wrap, 0);
+            check(!tooltip::select(wrap_ev, swapped, map, [](uintptr_t, void*, size_t) { return true; }),
+                  "reject wrapped entry pointer against id span when id follows record");
+        }
+        // Static description (placeholders only in perLevel) and single-level nodes publish level-one text without tap overrides.
+        {
+            auto static_desc = sample;
+            static_desc["guid"] = "b659ac6b-7ab5-448a-be69-df13151e07fd";
+            static_desc["name"] = "rune_static_desc";
+            static_desc["texts"] = json{{"*", {{"name", "Static Desc"}, {"description", "Unlocks Spellblade."}, {"perLevel", "+%k and +%k per level"}}}};
+            Def sd = node(static_desc.dump(), "tester");
+            auto single_lvl = sample;
+            single_lvl["guid"] = "b659ac6b-7ab5-448a-be69-df13151e07fc";
+            single_lvl["name"] = "rune_one_level";
+            single_lvl["maxLevel"] = 1;
+            Def sl = node(single_lvl.dump(), "tester");
+            std::vector<Def*> extra{&sd, &sl};
+            (void)build(v.data(), v.size(), extra, false, true, true);
+            std::map<uint32_t, json> sd_texts, sl_texts;
+            const auto sd_tags = tooltip::publish(sd, [&](uint32_t id, const json& per) { sd_texts[id] = per; });
+            const auto sl_tags = tooltip::publish(sl, [&](uint32_t id, const json& per) { sl_texts[id] = per; });
+            check(!sd_tags[1] && sd_texts.size() == 3 && sd_texts[sd.tag[1]]["*"] == "Unlocks Spellblade." &&
+                      sd_texts[sd.tag[2]]["*"] == "+4% and +1 per level",
+                  "static description with perLevel %k publishes once without activating a tap entry");
+            check(!sl_tags[1] && sl_texts.size() == 3 && sl_texts[sl.tag[1]]["*"] == "<b>4%</b> damage, 1 mana.",
+                  "single-level node expands level one without activating a tap entry");
+        }
         map.clear();
         check(draw(2, 0, true, tags[1]) == tags[1], "the next tree has no override");
         auto beside = sample;

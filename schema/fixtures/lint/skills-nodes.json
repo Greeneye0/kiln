@@ -36,6 +36,18 @@
   "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain %k.","tooltipValues":[{"format":"integer","perLevel":1,"id":1}]}
  },
  {
+  "case": "tooltip with static description and per-level placeholder",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Static text.","perLevel":"%k per level","tooltipValues":[{"format":"percent","perLevel":0.04}]}
+ },
+ {
+  "case": "tooltip overflowing percent total",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain %k.","tooltipValues":[{"format":"percent","perLevel":1e307}]}
+ },
+ {
+  "case": "tooltip near-integer fraction",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain %k.","tooltipValues":[{"format":"integer","perLevel":1.0000000001}]}
+ },
+ {
   "case": "non-numeric percent",
   "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","description":"Gain %k.","tooltipValues":[{"format":"percent","perLevel":"0.04"}]}
  },

@@ -147,8 +147,8 @@ internal static partial class PlayerStorageMirror
     {
         var previous = Sheet;
         if (next != null && previous?.View == next.View && previous.Seq >= next.Seq) return;
-        Volatile.Write(ref _sheet, next);
-        // Replacing a populated sheet also retires the panel's active input.
+        Interlocked.Exchange(ref _sheet, next);
+        // An empty, cleared or cross-view sheet also retires the panel's active visit.
         if (previous?.Slots.Length > 0 || next?.Slots.Length > 0) SheetChanged?.Invoke();
     }
 

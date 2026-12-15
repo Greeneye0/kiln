@@ -1,48 +1,61 @@
 // SPDX-License-Identifier: MIT
-// The character screen and the character tab of the in-game menu. Both ends of
-// a drag belong to Kiln so the game never starts a second inventory transaction.
+// The Character tab of the shared in-game menu, regardless of which menu key opened it.
+// Both ends of a drag belong to Kiln so the game never starts a second inventory transaction.
 namespace Kiln;
 
 internal static class EquipmentPanel
 {
-    // Kiln.Map owns the tab reader and already references Kiln.Ui. Zero means
+    // Kiln.Map owns the tab reader and already references Kiln.Ui. Default means
     // no confirmed Character tab. A new menu has a new generation.
-    internal static Func<ulong, bool, ulong>? CharacterTab;
+    internal enum MenuCheck { Closed, InFlight, Confirmed }
+
+    internal static Func<(ulong Generation, ulong Frame)>? CharacterTab;
+    internal static Func<GameScreen> CurrentScreen = static () => Ui.Screens.Current;
     private static Visit? _current;
     private static long _visits;
 
-    // The UI tick and the render callback can run on different threads. Retire
-    // all render state together, including focus requests and unfinished drags.
-    internal sealed class Visit(EquipmentSheet sheet, ulong generation)
+    // The UI tick and the render callback can run on different threads. A visit owns
+    // one menu generation and storage view, retiring focus, selection and drags when
+    // the player leaves Character, the menu reopens, or the sheet empties/changes view.
+    internal sealed class Visit(uint view, ulong generation)
     {
-        internal readonly EquipmentSheet Sheet = sheet;
+        internal readonly uint View = view;
         internal readonly ulong Generation = generation;
         private readonly long _id = Interlocked.Increment(ref _visits);
-        private bool _stick, _neutral;
+        private bool _stick, _neutral, _mouseWas;
         internal bool Armed { get; private set; }
         internal volatile bool Focused;
         internal int FocusFrames;
         internal string? Selected;
 
-        internal string DragKind(bool backpack) =>
-            $"equipment.{_id}.{Sheet.View}.{Sheet.Seq}.{(backpack ? "pack" : "slot")}";
+        internal string DragKind(EquipmentSheet sheet, bool backpack) =>
+            $"equipment.{_id}.{sheet.View}.{sheet.Seq}.{(backpack ? "pack" : "slot")}";
 
-        internal void Input(PadButtons pad, bool mouseDown)
+        internal bool Input(PadButtons pad, bool mouseDown, bool confirmed = true)
         {
+            var mousePressed = mouseDown && !_mouseWas;
+            _mouseWas = mouseDown;
+            var stick = (pad & PadButtons.RightStick) != 0;
+            if (!confirmed)
+            {
+                if (!stick) _stick = false;
+                return mousePressed;
+            }
             // Ignore a press carried across tabs and its release frame.
             if (!_neutral)
             {
                 _neutral = !mouseDown && (pad & (PadButtons.RightStick | PadButtons.A)) == 0;
-                return;
+                return false;
             }
             Armed = true;
-            var stick = (pad & PadButtons.RightStick) != 0;
             if (stick && !_stick) Focus(!Focused);
             _stick = stick;
+            return mousePressed;
         }
 
         internal void Focus(bool take)
         {
+            if (take && !ReferenceEquals(this, Current)) return;
             Focused = take;
             FocusFrames = take ? 2 : 0;
             UiEngine.Recount();
@@ -50,8 +63,10 @@ internal static class EquipmentPanel
     }
 
     internal static Visit? Current => Volatile.Read(ref _current);
-    internal static uint Demand => Current is { } v && ReferenceEquals(PlayerStorageMirror.Sheet, v.Sheet) ? 1u : 0u;
-    internal static uint Capture => Current is { Focused: true } v && ReferenceEquals(PlayerStorageMirror.Sheet, v.Sheet) ? 1u : 0u;
+    private static EquipmentSheet? ValidSheet(Visit visit) =>
+        PlayerStorageMirror.Sheet is { Slots.Length: > 0 } s && s.View == visit.View ? s : null;
+    internal static uint Demand => Current is { } v && ValidSheet(v) != null ? 1u : 0u;
+    internal static uint Capture => Current is { Focused: true } v && ValidSheet(v) != null ? 1u : 0u;
     private static bool SharedMenu(GameScreen screen) =>
         screen.State == GameUiState.Play && !screen.PopupOpen && screen.Crafting == null &&
         screen.Hud is HudScreen.InGameMenu or HudScreen.Map or HudScreen.Journal or HudScreen.Character
@@ -62,7 +77,7 @@ internal static class EquipmentPanel
         if (!UiNative.HasGameUi) return;
         PlayerStorageMirror.SheetChanged = SheetChanged;
         Ui.Screens.UiTick += OnTick;
-        OnTick(Ui.Screens.Current);
+        OnTick(CurrentScreen());
     }
 
     private static void Close(Visit? visit)
@@ -74,14 +89,21 @@ internal static class EquipmentPanel
     internal static void SheetChanged()
     {
         var visit = Current;
-        if (!ReferenceEquals(visit?.Sheet, PlayerStorageMirror.Sheet)) Close(visit);
+        if (visit != null && ValidSheet(visit) == null) Close(visit);
     }
 
-    private static ulong Menu(GameScreen screen, bool tick)
+    private static (ulong Generation, ulong Frame) ReadMenu()
     {
-        if (!SharedMenu(screen)) return 0;
-        try { return CharacterTab?.Invoke(screen.Frame, tick) ?? 0; }
-        catch { return 0; }
+        try { return CharacterTab?.Invoke() ?? default; }
+        catch { return default; }
+    }
+
+    private static ulong TickMenu(GameScreen screen)
+    {
+        if (!SharedMenu(screen) || screen.Frame == 0) return 0;
+        var menu = ReadMenu();
+        if (menu.Generation == 0 || menu.Frame == 0) return 0;
+        return menu.Frame == screen.Frame || menu.Frame == screen.Frame - 1 ? menu.Generation : 0;
     }
 
     private static unsafe void OnTick(GameScreen screen) =>
@@ -92,31 +114,119 @@ internal static class EquipmentPanel
     {
         var visit = Current;
         var sheet = PlayerStorageMirror.Sheet;
-        var generation = available && sheet is { Slots.Length: > 0 } ? Menu(screen, tick: true) : 0;
+        var generation = available && sheet is { Slots.Length: > 0 } ? TickMenu(screen) : 0;
         if (generation == 0 || sheet == null)
         {
             Close(visit);
             return;
         }
-        if (visit?.Generation == generation && ReferenceEquals(visit.Sheet, sheet)) return;
-        var next = new Visit(sheet, generation);
+        if (visit?.Generation == generation && visit.View == sheet.View) return;
+        var next = new Visit(sheet.View, generation);
         Interlocked.Exchange(ref _current, next);
-        if (!ReferenceEquals(sheet, PlayerStorageMirror.Sheet)) Close(next);
+        if (ValidSheet(next) == null) Close(next);
         else UiEngine.Recount();
     }
 
-    internal static bool Ready(Visit visit, GameScreen screen, bool available)
+    internal static MenuCheck Check(Visit visit, GameScreen screen, bool available, out EquipmentSheet? sheet)
     {
-        if (!ReferenceEquals(visit, Current)) return false;
-        if (available && ReferenceEquals(visit.Sheet, PlayerStorageMirror.Sheet) &&
-            Menu(screen, tick: false) == visit.Generation && ReferenceEquals(visit, Current)) return true;
+        sheet = null;
+        if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
+        var live = ValidSheet(visit);
+        if (!available || live == null || !SharedMenu(screen) || screen.Frame == 0)
+        {
+            Close(visit);
+            return MenuCheck.Closed;
+        }
+        var menu = ReadMenu();
+        if (menu.Generation != visit.Generation || menu.Frame == 0)
+        {
+            Close(visit);
+            return MenuCheck.Closed;
+        }
+        if (menu.Frame == screen.Frame)
+        {
+            if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
+            sheet = live;
+            return MenuCheck.Confirmed;
+        }
+        if (menu.Frame == screen.Frame - 1)
+        {
+            if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
+            sheet = live;
+            return MenuCheck.InFlight;
+        }
         Close(visit);
-        return false;
+        return MenuCheck.Closed;
     }
 
-    internal static bool TryPick(Visit visit, int slot, int choice, GameScreen screen, bool available) =>
-        Ready(visit, screen, available) && visit.Armed &&
-        PlayerStorageMirror.PickEquipment(visit.Sheet, slot, choice);
+    internal static MenuCheck CheckLive(Visit visit, bool available, out EquipmentSheet? sheet)
+    {
+        sheet = null;
+        if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
+        var live = ValidSheet(visit);
+        var screen = CurrentScreen();
+        if (!available || live == null || !SharedMenu(screen) || screen.Frame == 0)
+        {
+            Close(visit);
+            return MenuCheck.Closed;
+        }
+        var menu = ReadMenu();
+        if (menu.Generation == visit.Generation && menu.Frame > screen.Frame)
+        {
+            // A UI frame finished between reading screen and map state; refresh screen so
+            // its HUD, popup and crafting fields are at least as new as menu.Frame.
+            screen = CurrentScreen();
+            if (!SharedMenu(screen) || screen.Frame == 0)
+            {
+                Close(visit);
+                return MenuCheck.Closed;
+            }
+        }
+        if (menu.Generation == visit.Generation && menu.Frame == screen.Frame - 1)
+        {
+            // Priority 0 published screen.Frame ahead of priority 90; retry once in case
+            // map publication just completed.
+            menu = ReadMenu();
+            if (menu.Generation == visit.Generation && menu.Frame > screen.Frame)
+            {
+                screen = CurrentScreen();
+                if (!SharedMenu(screen) || screen.Frame == 0)
+                {
+                    Close(visit);
+                    return MenuCheck.Closed;
+                }
+            }
+        }
+        if (menu.Generation != visit.Generation || menu.Frame == 0)
+        {
+            Close(visit);
+            return MenuCheck.Closed;
+        }
+        if (menu.Frame == screen.Frame)
+        {
+            if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
+            sheet = live;
+            return MenuCheck.Confirmed;
+        }
+        if (menu.Frame == screen.Frame - 1)
+        {
+            if (!ReferenceEquals(visit, Current)) return MenuCheck.Closed;
+            sheet = live;
+            return MenuCheck.InFlight;
+        }
+        Close(visit);
+        return MenuCheck.Closed;
+    }
+
+    internal static bool TryPick(Visit visit, EquipmentSheet shown, int slot, int choice, GameScreen screen, bool available) =>
+        Check(visit, screen, available, out var live) == MenuCheck.Confirmed &&
+        ReferenceEquals(live, shown) && visit.Armed &&
+        PlayerStorageMirror.PickEquipment(shown, slot, choice);
+
+    internal static bool TryPickLive(Visit visit, EquipmentSheet shown, int slot, int choice, bool available) =>
+        CheckLive(visit, available, out var live) == MenuCheck.Confirmed &&
+        ReferenceEquals(live, shown) && visit.Armed &&
+        PlayerStorageMirror.PickEquipment(shown, slot, choice);
 
     private static bool Available(UiDraw ui) => !ui.MenuOpen && !Ui.MenuOpen && UiWidgets.Available && ui.HasLayout;
 
@@ -134,10 +244,14 @@ internal static class EquipmentPanel
 
     internal static void Draw(UiDraw ui)
     {
-        if (Current is not { } visit || !Ready(visit, Ui.Screens.Current, Available(ui))) return;
-        var sheet = visit.Sheet;
+        if (Current is not { } visit) return;
+        var check = CheckLive(visit, Available(ui), out var sheet);
+        if (check == MenuCheck.Closed || sheet == null) return;
+        var confirmed = check == MenuCheck.Confirmed;
         var input = UiWidgets.Input;
-        visit.Input(input.PadHeld, ui.ButtonHeld() || ui.ButtonHeld(UiMouseButton.Right));
+        var mouseDown = ui.ButtonHeld() || ui.ButtonHeld(UiMouseButton.Right);
+        var mousePressed = visit.Input(input.PadHeld, mouseDown, confirmed);
+        var focused = visit.Focused && ReferenceEquals(visit, Current);
         var depth = ui.LookDepth;
         ui.PushWindowLook(null, UiStyle.Player, null);
         try
@@ -148,17 +262,18 @@ internal static class EquipmentPanel
             ui.NextWindowPos(ui.Width - 18 * scale, ui.Height * .5f, 1, 1, .5f);
             ui.NextWindowSize(width, height, 1);
             var flags = ImGuiFlags.NoResize | ImGuiFlags.NoMove | ImGuiFlags.NoCollapse;
-            if (!visit.Focused) flags |= ImGuiFlags.NoFocusOnAppearing;
-            if (visit.FocusFrames == 2) ui.FocusNextWindow();
+            if (!focused) flags |= ImGuiFlags.NoFocusOnAppearing | ImGuiFlags.NoNav;
+            if (focused && visit.FocusFrames == 2) ui.FocusNextWindow();
             var show = ui.BeginWindowNoClose("Equipment###kiln.extra-equipment", flags);
             try
             {
-                if (show) Contents(ui, visit, height, input.PadConnected);
+                if (show) Contents(ui, visit, sheet, height, input.PadConnected, confirmed);
                 if (visit.Focused && ReferenceEquals(visit, Current))
                 {
-                    if (visit.FocusFrames > 0 && --visit.FocusFrames == 0) ui.ShowFocus();
-                    if (ui.KeyPressed(UiKey.Escape) || ui.KeyPressed(UiKey.GamepadB, claim: true) ||
-                        (ui.ButtonHeld() && ui.Pointer is { } at && !Ui.Crafting.Inside(ui.WindowRect, at.X, at.Y))) visit.Focus(false);
+                    if (show && visit.FocusFrames > 0 && --visit.FocusFrames == 0) ui.ShowFocus();
+                    var back = ui.KeyPressed(UiKey.Escape) | ui.KeyPressed(UiKey.GamepadB, claim: true) | ui.MouseBackPressed();
+                    var clickedOut = mousePressed && ui.Pointer is { } at && !Ui.Crafting.Inside(ui.WindowRect, at.X, at.Y);
+                    if ((back && !UiWidgets.HeldBack(ui.FrameNumber)) || clickedOut) visit.Focus(false);
                 }
             }
             finally { ui.EndWindow(); }
@@ -169,13 +284,15 @@ internal static class EquipmentPanel
     private static string ItemText(ItemId item, int count, int level) =>
         Items.DisplayName(Items.ShownAs(item)) + (level > 0 ? $" · Lv {level}" : "") + (count > 1 ? $" ×{count}" : "");
 
-    private static void Contents(UiDraw ui, Visit visit, float height, bool pad)
+    private static void Contents(UiDraw ui, Visit visit, EquipmentSheet sheet, float height, bool pad, bool confirmed)
     {
-        var sheet = visit.Sheet;
-        var pack = visit.DragKind(true);
-        var slot = visit.DragKind(false);
+        var active = visit.Armed && confirmed;
+        var pack = visit.DragKind(sheet, true);
+        var slot = visit.DragKind(sheet, false);
+        if (visit.Selected != null && !Array.Exists(sheet.Slots, s => s.FullId == visit.Selected))
+            visit.Selected = null;
         // A tab, popup or sheet can change even after this draw was admitted.
-        void Pick(int i, int choice) => TryPick(visit, i, choice, Ui.Screens.Current, Available(ui));
+        void Pick(int i, int choice) => TryPickLive(visit, sheet, i, choice, Available(ui));
 
         if (pad) ui.TextDisabled(visit.Focused ? "D-pad   Move     A   Select     B   Back" : "Press right stick to focus");
         else
@@ -204,13 +321,13 @@ internal static class EquipmentPanel
                 var right = ui.ItemClicked(UiMouseButton.Right);
                 if (empty)
                 {
-                    if (int.TryParse(ui.DropTarget(pack), out var choice)) Pick(i, choice);
-                    if (visit.Armed && (hit || right)) visit.Selected = s.FullId;
+                    if (active && int.TryParse(ui.DropTarget(pack), out var choice)) Pick(i, choice);
+                    if (active && (hit || right)) visit.Selected = s.FullId;
                 }
                 else
                 {
-                    if (visit.Armed) ui.DragSource(slot, i.ToString(), name);
-                    if (hit || right) Pick(i, -1);
+                    if (active) ui.DragSource(slot, i.ToString(), name);
+                    if (active && (hit || right)) Pick(i, -1);
                 }
                 ui.Tooltip($"{s.DisplayName} · {name}\n{s.FullId}");
                 ui.SameLine();
@@ -221,8 +338,8 @@ internal static class EquipmentPanel
         ui.Separator("Backpack");
         var back = Array.FindIndex(sheet.Slots, s => !s.Item.IsNone && s.FullId == visit.Selected);
         if (back < 0) back = Array.FindIndex(sheet.Slots, s => !s.Item.IsNone);
-        if (ui.Button($"Return to backpack##{slot}", -1) && back >= 0) Pick(back, -1);
-        if (int.TryParse(ui.DropTarget(slot), out var source)) Pick(source, -1);
+        if (ui.Button($"Return to backpack##{slot}", -1) && active && back >= 0) Pick(back, -1);
+        if (active && int.TryParse(ui.DropTarget(slot), out var source)) Pick(source, -1);
         ui.Tooltip(back < 0 ? "Drop equipment here" : $"Drop equipment here or click to return {sheet.Slots[back].DisplayName}");
         if (ui.BeginChild("equipment.pack", 0, 0, UiChildFlags.NavFlattened))
         {
@@ -234,10 +351,10 @@ internal static class EquipmentPanel
                 var name = ItemText(p.Item, p.Count, p.Level);
                 var hit = ui.ItemSlotTile($"{pack}.{j}", Ui.ItemImageAsShown(p.Item));
                 var right = ui.ItemClicked(UiMouseButton.Right);
-                if (int.TryParse(ui.DropTarget(slot), out var from)) Pick(from, -1);
-                if (visit.Armed) ui.DragSource(pack, j.ToString(), name);
+                if (active && int.TryParse(ui.DropTarget(slot), out var from)) Pick(from, -1);
+                if (active) ui.DragSource(pack, j.ToString(), name);
                 ui.Tooltip(to == -1 ? $"{name}\nUnequip first" : $"{name}\nEquip in {sheet.Slots[to].DisplayName}");
-                if (hit || right) Pick(to, j);
+                if (active && (hit || right)) Pick(to, j);
                 ui.SameLine();
                 ui.TextWrapped(name);
             }

@@ -686,7 +686,10 @@ private void RegisterCharm(ItemId charm)
 - A restored slot can still refuse a move. Check `_charm.Status(player)`. An unpaired restore from a saved copy
   or any parked or quarantined records for this slot give `ItemsStatus.Refused`. A new empty storage
   (`PlayerStorageSource.New`) needs no previous pair. Keep the item where it is and surface the reason.
-- On a Kiln client, `Items.LocalExtraEquipment` lists the local character's last server update. Drag between the
+- On a Kiln client, `Items.LocalExtraEquipment` lists the local character's last server update. The panel follows
+  the selected Character tab regardless of which menu key opened the in-game menu, releases focus and input and
+  cancels unfinished drags when leaving Character, and requires the client's `map.tabs` capability (hiding when tab
+  state is unavailable rather than guessing from the opening key). Drag between the
   matching backpack tiles and the extra slots, or right-click an item to equip or return it. Select an empty
   slot first when several fit. With a controller, press the right stick to focus, use the D-pad and A, then B
   to leave. Both ends of a drag are in Kiln's panel. The vanilla inventory grid has its own drag handler.

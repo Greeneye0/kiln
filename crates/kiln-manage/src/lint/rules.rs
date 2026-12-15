@@ -4024,6 +4024,27 @@ fn skills(out: &mut Out, f: &LFile) {
     for n in nodes.into_iter().flatten() {
         let Some(values) = n.get("tooltipValues") else { continue };
         let Some(rows) = values.as_array().filter(|a| !a.is_empty()) else { continue };
+        for row in rows {
+            let Some(per_node) = row.get("perLevel") else { continue };
+            let Some(per) = per_node.as_f64() else { continue };
+            let Some(fmt) = row.str_of("format") else { continue };
+            let scale = match fmt {
+                "percent" => 100.0,
+                "integer" => {
+                    if per.fract() != 0.0 && (per.round() - per).abs() <= 1e-9 * per.abs().max(1.0) {
+                        out.push(Diagnostic::new(&f.display, codes::SCHEMA_RULE, per_node.span,
+                            "integer tooltipValues perLevel must be a whole number"));
+                        continue;
+                    }
+                    1.0
+                }
+                _ => continue,
+            };
+            if !(per * scale * 7.0).is_finite() {
+                out.push(Diagnostic::new(&f.display, codes::SCHEMA_RULE, per_node.span,
+                    "tooltipValues totals must be finite"));
+            }
+        }
         let mut any = false;
         let mut check = |text: &Node| {
             for field in ["description", "perLevel"] {
