@@ -184,6 +184,9 @@ pub struct InstallState {
     /// None when healthy or there is no installation to repair.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub greeneye: Option<GreeneyeIssue>,
+    /// True only when a narrow GreenEye-only install/repair can safely run from the matching installed bundle.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub greeneye_can_apply: bool,
     pub receipt: Option<InstallReceipt>,
     /// What `dinput8.dll` is now.
     pub proxy: Option<ProxyClass>,
@@ -388,13 +391,11 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
         let b = bundles.as_ref()?.iter().find(|b| b.version == r.runtime.version)?;
         Some((b, crate::bundle::read(&b.file).ok()?))
     });
-    let greeneye = receipt.as_ref().and_then(|r| {
-        let issue = greeneye_problem(&install.path, r, true)?;
-        Some(match &installed {
-            Some((b, m)) if r.side == side && greeneye_matches(r, m, Some(&b.sha256))
-                && modified.iter().all(|p| p.eq_ignore_ascii_case(GREENEYE_DLL)) => issue,
-            _ => GreeneyeIssue::Unverified,
-        })
+    let greeneye = receipt.as_ref().and_then(|r| greeneye_problem(&install.path, r, true));
+    let greeneye_can_apply = receipt.as_ref().is_some_and(|r| {
+        matches!(greeneye, Some(GreeneyeIssue::Off | GreeneyeIssue::Missing | GreeneyeIssue::Modified))
+            && installed.as_ref().is_some_and(|(b, m)| r.side == side && greeneye_matches(r, m, Some(&b.sha256)))
+            && modified.iter().all(|p| p.eq_ignore_ascii_case(GREENEYE_DLL))
     });
     let missing_parts = receipt
         .as_ref()
@@ -425,7 +426,7 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     });
     crate::filecache::flush();
     let core_version = core_version(&install.path, receipt.as_ref(), &modified);
-    Ok(InstallState { installed: receipt.is_some(), greeneye, receipt, proxy, modified, missing_files, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version })
+    Ok(InstallState { installed: receipt.is_some(), greeneye, greeneye_can_apply, receipt, proxy, modified, missing_files, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version })
 }
 
 /// The components `requested` (None: defaults) for `side`, with everything they require.
@@ -606,11 +607,17 @@ impl GreeneyeIssue {
 }
 
 pub(crate) fn greeneye_problem(game: &Path, receipt: &InstallReceipt, hash: bool) -> Option<GreeneyeIssue> {
+    greeneye_problem_with(game, receipt, hash, false)
+}
+
+fn greeneye_problem_with(game: &Path, receipt: &InstallReceipt, hash: bool, uncached: bool) -> Option<GreeneyeIssue> {
     use GreeneyeIssue::*;
     let path = game.join(GREENEYE_DLL);
-    let file = receipt.files.iter().find(|f| f.path.eq_ignore_ascii_case(GREENEYE_DLL));
+    let mut matches = receipt.files.iter().filter(|f| f.path.eq_ignore_ascii_case(GREENEYE_DLL));
+    let file = matches.next();
     let selected = receipt.runtime.components.iter().any(|c| c == GREENEYE_PART);
-    if refuse_symlinks(game, GREENEYE_DLL).is_err()
+    if matches.next().is_some()
+        || refuse_symlinks(game, GREENEYE_DLL).is_err()
         || (selected && receipt.runtime.deselected.iter().flatten().any(|c| c == GREENEYE_PART)) {
         return Some(Unverified);
     }
@@ -620,12 +627,19 @@ pub(crate) fn greeneye_problem(game: &Path, receipt: &InstallReceipt, hash: bool
         _ => return Some(Unverified),
     };
     let absent = size.is_none();
+    let sha_matches = |expected: &str| {
+        if uncached {
+            crate::hash::sha256_file(&path).ok().map(|(h, _)| h).as_deref() == Some(expected)
+        } else {
+            cached_sha(&path).as_deref() == Some(expected)
+        }
+    };
     match file {
         None if selected || !absent => Some(Unverified),
         None => Some(Off),
         Some(f) if f.config || (f.component.as_deref() == Some(GREENEYE_PART) && !selected) => Some(Unverified),
         Some(_) if absent => Some(Missing),
-        Some(f) if hash && (f.size.is_some_and(|n| Some(n) != size) || cached_sha(&path).as_deref() != Some(&f.sha256)) => Some(Modified),
+        Some(f) if hash && (f.size.is_some_and(|n| Some(n) != size) || !sha_matches(&f.sha256)) => Some(Modified),
         _ => None,
     }
 }
@@ -662,7 +676,7 @@ fn greeneye_matches(r: &InstallReceipt, m: &RuntimeManifest, sha: Option<&str>) 
 fn greeneye_choice(game: &Path, r: Option<&InstallReceipt>, m: &RuntimeManifest, sha: Option<&str>, issue: GreeneyeIssue) -> Result<ComponentChoice> {
     let conflict = || Error::new(ErrorCode::Conflict, "GreenEye support or the matching runtime changed. Check Runtime and try again.");
     let r = r.ok_or_else(conflict)?;
-    if issue == GreeneyeIssue::Unverified || !greeneye_matches(r, m, sha) || greeneye_problem(game, r, true) != Some(issue)
+    if issue == GreeneyeIssue::Unverified || !greeneye_matches(r, m, sha) || greeneye_problem_with(game, r, true, true) != Some(issue)
         || modified_files(game, r).iter().any(|p| !p.eq_ignore_ascii_case(GREENEYE_DLL)) {
         return Err(conflict());
     }
@@ -675,6 +689,11 @@ fn greeneye_choice(game: &Path, r: Option<&InstallReceipt>, m: &RuntimeManifest,
     want.sort();
     let components = select_components(m, r.side, Some(&want))?;
     if components != want { return Err(conflict()); }
+    // Never let a narrow GreenEye-only action add or recreate user-editable config files.
+    let planned = plan(m, r.side, Some(&components))?;
+    if planned.iter().any(|f| f.component == GREENEYE_PART && f.config) {
+        return Err(conflict());
+    }
     Ok(ComponentChoice { components, deselected })
 }
 
@@ -1319,15 +1338,23 @@ fn install_report_adding(dirs: &DataDirs, install: &GameInstall, bundle: &Path, 
     let kiln = game_dir.join(crate::paths::game::KILN);
     std::fs::create_dir_all(&kiln).map_err(io_at(&kiln, "creating"))?;
     clean_stale_staging(&kiln);
-    // engine profiles a build pack landed in Kiln's catalogs go first, so the release never meets one as a foreign
-    // file, and come back after it when the pack still stands in (buildpacks::land; since 0.2.0-dev.32.15)
-    for l in crate::buildpacks::unland_all(game_dir) { progress.report(None, &l); }
     let staging = kiln.join(format!(".staging-{}", rand_suffix()?));
-    let result = install_staged(dirs, install, bundle, bundle_sha.as_deref(), &manifest, &choice, &files, old, options, &staging, progress);
-    if result.is_ok() || !has_previous(&staging) { let _ = std::fs::remove_dir_all(&staging); }
-    if let (Ok(Some(r)), Ok(sha)) = (read_receipt(game_dir), crate::filecache::sha256(&exe)) {
-        for l in crate::buildpacks::land(game_dir, side_name(side), &sha.to_ascii_lowercase(), &r.runtime.version) { progress.report(None, &l); }
-    }
+    let result = if let Some(issue) = options.greeneye {
+        let old = old.ok_or_else(|| Error::new(ErrorCode::Conflict, "GreenEye support or the matching runtime changed. Check Runtime and try again."))?;
+        let res = install_greeneye_staged(dirs, install, bundle, &manifest, &choice, &files, old, issue, &staging, progress);
+        if res.is_ok() || !has_previous(&staging) { let _ = std::fs::remove_dir_all(&staging); }
+        res
+    } else {
+        // engine profiles a build pack landed in Kiln's catalogs go first, so the release never meets one as a foreign
+        // file, and come back after it when the pack still stands in (buildpacks::land; since 0.2.0-dev.32.15)
+        for l in crate::buildpacks::unland_all(game_dir) { progress.report(None, &l); }
+        let res = install_staged(dirs, install, bundle, bundle_sha.as_deref(), &manifest, &choice, &files, old, options, &staging, progress);
+        if res.is_ok() || !has_previous(&staging) { let _ = std::fs::remove_dir_all(&staging); }
+        if let (Ok(Some(r)), Ok(sha)) = (read_receipt(game_dir), crate::filecache::sha256(&exe)) {
+            for l in crate::buildpacks::land(game_dir, side_name(side), &sha.to_ascii_lowercase(), &r.runtime.version) { progress.report(None, &l); }
+        }
+        res
+    };
     result.map_err(|e| offer_without(started_meanwhile(install, e), &files))
 }
 
@@ -1339,6 +1366,121 @@ fn started_meanwhile(install: &GameInstall, e: Error) -> Error {
         Ok(Some(p)) => Error::new(ErrorCode::GameRunning, format!("{} started during the install and may hold {}; quit it and install again ({})", install.exe, b.path, e.message))
             .with_detail(serde_json::json!({ "pid": p.pid })),
         _ => e,
+    }
+}
+
+/// Narrow transaction for a confirmed GreenEye-only install/repair. Extracts, places and verifies only the
+/// GreenEye support file(s), never mutating configs, chain.ini, EMF settings, ShroudForge helpers or other parts.
+#[allow(clippy::too_many_arguments)]
+fn install_greeneye_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, manifest: &RuntimeManifest,
+                           choice: &ComponentChoice, files: &[RuntimeFile], old: InstallReceipt, issue: GreeneyeIssue,
+                           staging: &Path, progress: &mut dyn Progress) -> Result<(InstallReceipt, InstallReport)> {
+    let game_dir = install.path.as_path();
+    let target_files: Vec<RuntimeFile> = files
+        .iter()
+        .filter(|f| !f.config && (f.path.eq_ignore_ascii_case(GREENEYE_DLL) || f.component == GREENEYE_PART))
+        .cloned()
+        .collect();
+    if !target_files.iter().any(|f| f.path.eq_ignore_ascii_case(GREENEYE_DLL)) {
+        return Err(Error::new(ErrorCode::Conflict, "GreenEye support or the matching runtime changed. Check Runtime and try again."));
+    }
+    let new_dir = staging.join("new");
+    let prev_dir = staging.join("previous");
+    progress.report(Some(0.3), "staging GreenEye support");
+    crate::bundle::extract(bundle, &target_files, &new_dir, progress)?;
+    if progress.canceled() {
+        return Err(Error::new(ErrorCode::Canceled, "canceled"));
+    }
+    let now = now_unix();
+    let backup_name = format!("install-{}-{}", ts_compact(now), rand_suffix()?);
+    let backup_rel = format!("{}/{backup_name}", crate::paths::game::BACKUPS);
+    let mirror = dirs.backups().join("install").join(&old.install_id).join(&backup_name);
+    let old_files: std::collections::BTreeMap<&str, &ReceiptFile> =
+        old.files.iter().map(|f| (f.path.as_str(), f)).collect();
+    let mut steps: Vec<Step> = Vec::new();
+    let mut changed_backed_up: Vec<String> = Vec::new();
+
+    let outcome: Result<()> = (|| {
+        for f in &target_files {
+            if progress.canceled() {
+                return Err(Error::new(ErrorCode::Canceled, "canceled"));
+            }
+            let target = game_dir.join(&f.path);
+            let current = match crate::hash::sha256_file_io(&target) {
+                Ok(bytes) => Some(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(crate::blocked::io_at(&target, "reading", &f.path)(e)),
+            };
+            if let Some((h, _)) = &current {
+                let ours = old_files.contains_key(f.path.as_str());
+                if !ours {
+                    return Err(Error::new(ErrorCode::Conflict, "GreenEye support or the matching runtime changed. Check Runtime and try again."));
+                }
+                if *h != f.sha256 {
+                    let b = copy_into_backup(game_dir, &backup_rel, &f.path, Some(&mirror))?;
+                    progress.report(None, &format!("{} was changed since the last install; the changed file is in {b}", f.path));
+                    changed_backed_up.push(f.path.clone());
+                } else {
+                    continue;
+                }
+            }
+            if let Some(p) = target.parent() {
+                std::fs::create_dir_all(p).map_err(io_at(p, "creating"))?;
+            }
+            let previous = if current.is_some() {
+                let hold = prev_dir.join(&f.path);
+                if let Some(p) = hold.parent() {
+                    std::fs::create_dir_all(p).map_err(io_at(p, "creating"))?;
+                }
+                std::fs::rename(&target, &hold).map_err(crate::blocked::io_at(&target, "moving aside", &f.path))?;
+                Some(hold)
+            } else {
+                None
+            };
+            let src = new_dir.join(&f.path);
+            if let Err(e) = std::fs::rename(&src, &target) {
+                if let Some(p) = &previous {
+                    let _ = std::fs::rename(p, &target);
+                }
+                return Err(crate::blocked::io_at(&target, "installing", &f.path)(e));
+            }
+            steps.push(Step::Placed { target, previous });
+            progress.report(Some(0.8), &format!("installed {}", f.path));
+        }
+        progress.report(Some(0.9), "checking GreenEye support");
+        verify_tree(game_dir, &target_files)
+    })();
+    if let Err(e) = outcome {
+        return Err(rollback_error(steps, e, staging));
+    }
+
+    let finish = (|| {
+        let mut receipt = old.clone();
+        receipt.updated = Some(rfc3339(now));
+        if issue == GreeneyeIssue::Off {
+            receipt.runtime.components = choice.components.clone();
+            receipt.runtime.deselected = Some(choice.deselected.clone());
+            for f in &target_files {
+                if !old_files.contains_key(f.path.as_str()) {
+                    receipt.files.push(ReceiptFile {
+                        path: f.path.clone(),
+                        sha256: f.sha256.clone(),
+                        size: Some(f.size),
+                        component: Some(f.component.clone()),
+                        config: false,
+                    });
+                }
+            }
+        }
+        crate::util::write_json_atomic(&game_dir.join(crate::paths::game::RECEIPT), &receipt)?;
+        write_record(dirs, install, &receipt);
+        progress.report(Some(1.0), &format!("GreenEye support is ready for Kiln {}", manifest.version));
+        let backup = mirror.is_dir().then(|| mirror.to_string_lossy().into_owned());
+        Ok((receipt, InstallReport { changed_backed_up, backup, restored_shroudforge: Vec::new(), warnings: Vec::new() }))
+    })();
+    match finish {
+        Ok(r) => Ok(r),
+        Err(e) => Err(rollback_error(steps, e, staging)),
     }
 }
 

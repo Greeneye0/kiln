@@ -694,10 +694,10 @@ pub(crate) fn merge(dirs: &DataDirs, mods: &mut ProfileMods, refs: &[LibraryRef]
     let name = |r: &LibraryRef| library::record(dirs, r).ok().and_then(|x| x.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| r.id.clone());
     let lref = |kind: ModKind, m: &ProfileMod| LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
     let mut expanded = refs.to_vec();
-    let paired = crate::companions::expand(dirs, mods, &mut expanded);
+    let exp = crate::companions::expand(dirs, mods, &mut expanded);
     for r in &expanded {
         let list = mods_of(mods, r.kind);
-        let keep_off = paired.contains(&(r.kind, r.id.clone())) && list.iter().any(|m| m.id == r.id && !m.enabled);
+        let keep_off = exp.keep_off.contains(&(r.kind, r.id.clone())) && list.iter().any(|m| m.id == r.id && !m.enabled);
         let after = ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: !keep_off };
         if keep_off {
             notices.push(format!("{}:{} stays switched off in this profile. Turn it on in Mods when you want it.", r.kind.as_str(), r.id));
@@ -765,7 +765,7 @@ pub(crate) fn merge(dirs: &DataDirs, mods: &mut ProfileMods, refs: &[LibraryRef]
             });
         }
     }
-    if !paired.is_empty() {
+    if exp.warn {
         notices.extend(crate::companions::warnings(dirs, mods));
     }
     (changes, already, notices)

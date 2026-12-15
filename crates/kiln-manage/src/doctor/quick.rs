@@ -198,6 +198,7 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Option<D
     let st = InstallState {
         installed: true,
         greeneye: crate::install::greeneye_problem(game, &receipt, false),
+        greeneye_can_apply: false,
         receipt: Some(receipt),
         proxy,
         modified: missing.clone(),

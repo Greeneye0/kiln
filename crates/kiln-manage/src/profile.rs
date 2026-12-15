@@ -1253,7 +1253,7 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
         }
         match crate::manifest::read_kiln(&folder) {
             Ok(man) => {
-                if let Some(t) = &man.settings_for {
+                if side == RunSide::Client && man.id == m.id && let Some(t) = &man.settings_for {
                     warnings.extend(crate::companions::warning(dirs, &profile.mods, &m.id, t));
                 }
                 candidates.push(Candidate { dir, manifest: Some(man), error: None });
@@ -2380,7 +2380,11 @@ fn prepare(dirs: &DataDirs, profile: &Profile, install: &GameInstall, route: &cr
         Err(e) => return Err(e),
     };
     let mut copied = 0;
-    let mut warnings = crate::companions::warnings(dirs, &profile.mods);
+    let mut warnings = if install.kind == crate::game::GameKind::Client {
+        crate::companions::warnings(dirs, &profile.mods)
+    } else {
+        Vec::new()
+    };
     warnings.extend(greeneye_warning(&install.path, &profile.mods, false));
     if mode == PathMode::Copy {
         // the game's config copy of another data folder's profile with this id is that folder's: kept aside, not

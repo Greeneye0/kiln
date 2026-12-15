@@ -116,14 +116,13 @@ pub fn add(profile: &str, mods: &[String], disabled: bool) -> Result<i32> {
         refs.push(kiln_manage::library::LibraryRef { kind, id: id.into(), version: v.version.clone(), hash: v.hash.clone() });
     }
     let explicit = refs.len();
-    let paired = if disabled { Default::default() } else { kiln_manage::companions::expand(&dirs, &before.mods, &mut refs) };
+    let exp = if disabled { Default::default() } else { kiln_manage::companions::expand(&dirs, &before.mods, &mut refs) };
     for r in &refs {
         let kind = r.kind;
         let list = p.mods.list_mut(kind);
-        // An explicit add of one unchanged entry still switches that entry on. Paired updates keep opt-outs.
+        // Paired updates keep opt-outs; an explicit add of a single entry switches it on.
         let current = list.iter_mut().find(|m| m.id == r.id);
-        let keep_off = paired.contains(&(kind, r.id.clone())) && current.as_ref().is_some_and(|m|
-            !m.enabled && (explicit != 1 || m.version != r.version || m.hash != r.hash));
+        let keep_off = exp.keep_off.contains(&(kind, r.id.clone())) && current.as_ref().is_some_and(|m| !m.enabled);
         let m = ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: !disabled && !keep_off };
         if let Some(slot) = current { *slot = m; } else { list.push(m); }
     }

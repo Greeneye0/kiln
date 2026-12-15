@@ -33,26 +33,32 @@ fn reference(entry: &LibraryEntry, v: &LibraryVersion) -> LibraryRef {
 pub(crate) fn link(entries: &mut [LibraryEntry]) {
     let mut defaults = BTreeMap::new();
     let mut reverse: BTreeMap<Key, Option<LibraryRef>> = BTreeMap::new();
+    let mut settings_entries: BTreeSet<Key> = BTreeSet::new();
     for e in entries.iter() {
         if e.kind == ModKind::Ember { continue; } // held in the Library until there is a loader
         let Some(v) = pick(e) else { continue };
         let r = reference(e, v);
         if let Some(t) = &v.settings_for {
+            settings_entries.insert((e.kind, e.id.clone()));
             reverse.entry((t.engine, t.id.clone())).and_modify(|slot| *slot = None).or_insert(Some(r));
         } else if v.manifest.as_ref().is_none_or(|m| e.kind != ModKind::Kiln || m.get("settingsFor").is_none()) {
             defaults.insert((e.kind, e.id.clone()), r);
+        } else {
+            settings_entries.insert((e.kind, e.id.clone()));
         }
     }
     // A settings mod targeted by another declaration cannot safely be either half of an automatic pair.
     let targets: BTreeSet<_> = reverse.keys().cloned().collect();
     reverse.retain(|_, owner| !owner.as_ref().is_some_and(|r| targets.contains(&(r.kind, r.id.clone()))));
     for e in entries {
+        if e.kind == ModKind::Ember { continue; }
         let key = (e.kind, e.id.clone());
         for v in e.versions.iter_mut().filter(|v| usable(v)) {
             v.companion = match &v.settings_for {
                 // Another settings package cannot be a gameplay target. This also cuts cycles.
                 Some(t) if !targets.contains(&key) => defaults.get(&(t.engine, t.id.clone())).cloned(),
-                None if defaults.contains_key(&key) && (e.kind != ModKind::Kiln || v.manifest.as_ref().is_none_or(|m| m.get("settingsFor").is_none())) =>
+                None if !settings_entries.contains(&key)
+                    && (e.kind != ModKind::Kiln || v.manifest.as_ref().is_none_or(|m| m.get("settingsFor").is_none())) =>
                     reverse.get(&key).cloned().flatten(),
                 _ => None,
             };
@@ -60,25 +66,34 @@ pub(crate) fn link(entries: &mut [LibraryEntry]) {
     }
 }
 
+#[derive(Debug, Default)]
+pub struct Expand {
+    /// Entries whose validated companion is also in this explicit batch, so paired updates keep opt-outs.
+    pub keep_off: BTreeSet<(ModKind, String)>,
+    /// True when any entry in this batch has or is targeted by a settingsFor declaration.
+    pub warn: bool,
+}
+
 /// Adds the other half only if both entries are new to this profile. Explicit selections always win, including
-/// versions supplied in the same batch. Return the identities whose switches must survive a paired update.
-pub fn expand(dirs: &DataDirs, before: &ProfileMods, refs: &mut Vec<LibraryRef>) -> BTreeSet<(ModKind, String)> {
-    let mut paired = BTreeSet::new();
-    if refs.is_empty() { return paired; }
-    let mut covered: BTreeSet<Key> = refs.iter().map(|r| (r.kind, r.id.clone())).collect();
+/// versions supplied in the same batch. Returns which entries belong to a paired batch update and whether to emit
+/// companion warnings.
+pub fn expand(dirs: &DataDirs, before: &ProfileMods, refs: &mut Vec<LibraryRef>) -> Expand {
+    let mut out = Expand::default();
+    if refs.is_empty() { return out; }
+    let input_keys: BTreeSet<Key> = refs.iter().map(|r| (r.kind, r.id.clone())).collect();
+    let mut covered = input_keys.clone();
     // Only Kiln manifests can declare companions. Avoid traversing unrelated engines on each import.
-    let Ok(mut entries) = library::list(dirs, Some(ModKind::Kiln)) else { return paired };
+    let Ok(mut entries) = library::list(dirs, Some(ModKind::Kiln)) else { return out };
     let mut kinds = BTreeSet::new();
     for e in &entries {
         for t in e.versions.iter().filter_map(|v| v.settings_for.as_ref()) {
-            if covered.contains(&(e.kind, e.id.clone())) || covered.contains(&(t.engine, t.id.clone())) {
-                paired.insert((e.kind, e.id.clone()));
-                paired.insert((t.engine, t.id.clone()));
+            if input_keys.contains(&(e.kind, e.id.clone())) || input_keys.contains(&(t.engine, t.id.clone())) {
+                out.warn = true;
                 kinds.insert(t.engine);
             }
         }
     }
-    if paired.is_empty() { return paired; }
+    if !out.warn { return out; }
     for kind in kinds.into_iter().filter(|k| *k != ModKind::Kiln) {
         if let Ok(mut more) = library::list(dirs, Some(kind)) { entries.append(&mut more); }
     }
@@ -89,11 +104,16 @@ pub fn expand(dirs: &DataDirs, before: &ProfileMods, refs: &mut Vec<LibraryRef>)
         let Some(v) = entries.iter().find(|e| e.kind == r.kind && e.id == r.id)
             .and_then(|e| e.versions.iter().find(|v| v.version == r.version && v.hash == r.hash)) else { continue };
         let Some(other) = &v.companion else { continue };
+        if input_keys.contains(&(other.kind, other.id.clone())) {
+            out.keep_off.insert((r.kind, r.id.clone()));
+            out.keep_off.insert((other.kind, other.id.clone()));
+            continue;
+        }
         if present(r.kind, &r.id) || present(other.kind, &other.id) || !covered.insert((other.kind, other.id.clone())) { continue; }
         if library::record(dirs, other).is_ok() { additions.push(other.clone()); }
     }
     refs.extend(additions);
-    paired
+    out
 }
 
 /// Missing, switched off or unavailable gameplay must stay visible even though the settings mod can load.
@@ -115,7 +135,7 @@ fn available(dirs: &DataDirs, kind: ModKind, m: &ProfileMod) -> bool {
     kind != ModKind::Ember && rec.addon_for.is_none() && rec.side != Some(Side::Server)
         && rec.source.as_ref().and_then(|s| s.packaged_for) != Some(crate::manifest::RunSide::Server)
         && !library::changed_on_disk(&folder, &rec)
-        && (kind != ModKind::Kiln || crate::manifest::read_kiln(&folder).is_ok_and(|m| m.settings_for.is_none()))
+        && (kind != ModKind::Kiln || crate::manifest::read_kiln(&folder).is_ok_and(|man| man.id == m.id && man.settings_for.is_none()))
 }
 
 pub fn warnings(dirs: &DataDirs, mods: &ProfileMods) -> Vec<String> {

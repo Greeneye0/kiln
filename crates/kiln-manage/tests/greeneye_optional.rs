@@ -430,49 +430,57 @@ fn greeneye_offer_is_explicit_retriable_and_bound_to_the_installed_bundle() {
     let (dirs, inst) = game(&t.0);
     let b = bundle::create(&stage(&t.0, "first", true), &t.0.join("out"), &opts(1_793_880_000, "1234567")).unwrap();
     let b = bundle::import(&dirs, &b).unwrap().file;
-    let check = || install::status(&dirs, &inst).unwrap().greeneye;
-    assert_eq!(check(), None);
+    let check = || {
+        let st = install::status(&dirs, &inst).unwrap();
+        (st.greeneye, st.greeneye_can_apply)
+    };
+    assert_eq!(check(), (None, false));
     let opt_out = picked_without_greeneye(&["core", "sigdb-client"]);
     let original = install::install(&dirs, &inst, &b, &opt_out, &mut NoProgress).unwrap();
     put(&inst.path, "kiln/kiln.json", b"{\"mySettings\":true}");
-    assert_eq!(check(), Some(Off));
+    assert_eq!(check(), (Some(Off), true));
     // Dismissal and a second check change nothing.
-    assert_eq!(check(), Some(Off));
+    assert_eq!(check(), (Some(Off), true));
     assert_eq!(install::read_receipt(&inst.path).unwrap().unwrap(), original);
     let accept = |file: &Path, issue| install::install(&dirs, &inst, file, &InstallOptions { greeneye: Some(issue), ..Default::default() }, &mut NoProgress);
     let other = bundle::create(&stage(&t.0, "second", true), &t.0.join("other"), &opts(1_793_880_000, "1234567")).unwrap();
     assert!(accept(&other, Off).is_err(), "same version but different SHA");
-    assert_eq!(check(), Some(Off));
+    assert_eq!(check(), (Some(Off), true));
+    // An unowned DLL on disk while opted out is genuinely unverified.
+    put(&inst.path, GREENEYE_DLL, b"unowned dll");
+    assert_eq!(check(), (Some(Unverified), false));
+    assert!(accept(&b, Off).is_err());
+    std::fs::remove_file(inst.path.join(GREENEYE_DLL)).unwrap();
     let flame = "kiln/plugins/kiln-flame.dll";
     put(&inst.path, flame, b"personal change");
-    assert_eq!(check(), Some(Unverified));
+    assert_eq!(check(), (Some(Off), false));
     assert!(accept(&b, Off).is_err());
     assert_eq!(std::fs::read(inst.path.join(flame)).unwrap(), b"personal change");
     put(&inst.path, flame, b"flame plugin");
     let installed = accept(&b, Off).unwrap();
     assert_eq!(comps(&installed), ["core", GREENEYE_PART, "sigdb-client"]);
     assert_eq!(installed.runtime.deselected, Some(vec!["emf".into()]));
-    assert_eq!(check(), None);
+    assert_eq!(check(), (None, false));
     assert!(accept(&b, Off).is_err(), "the prompt is stale");
     for _ in 0..2 {
         std::fs::remove_file(inst.path.join(GREENEYE_DLL)).unwrap();
-        assert_eq!(check(), Some(Missing));
+        assert_eq!(check(), (Some(Missing), true));
         assert!(accept(&other, Missing).is_err());
-        assert_eq!(check(), Some(Missing));
+        assert_eq!(check(), (Some(Missing), true));
         assert_eq!(accept(&b, Missing).unwrap().runtime, installed.runtime);
         assert_eq!(std::fs::read(inst.path.join(GREENEYE_DLL)).unwrap(), b"greeneye plugin");
-        assert_eq!(check(), None);
+        assert_eq!(check(), (None, false));
     }
     put(&inst.path, GREENEYE_DLL, b"changed  plugin");
-    assert_eq!(check(), Some(Modified));
+    assert_eq!(check(), (Some(Modified), true));
     assert_eq!(accept(&b, Modified).unwrap().runtime, installed.runtime);
-    assert_eq!(check(), None);
+    assert_eq!(check(), (None, false));
     assert_eq!(std::fs::read(inst.path.join("kiln/kiln.json")).unwrap(), b"{\"mySettings\":true}");
     let mut stale = installed;
     stale.runtime.sha256 = Some("0".repeat(64));
     put(&inst.path, "kiln/.install.json", &serde_json::to_vec(&stale).unwrap());
     std::fs::remove_file(inst.path.join(GREENEYE_DLL)).unwrap();
-    assert_eq!(check(), Some(Unverified));
+    assert_eq!(check(), (Some(Missing), false));
     assert!(accept(&b, Missing).is_err());
     assert!(!inst.path.join(GREENEYE_DLL).exists());
 }
@@ -590,4 +598,155 @@ fn greeneye_zip_with_two_same_named_packages_adds_each_once_and_preserves_opt_ou
     assert_eq!(p.mods.greeneye[0].version, "2.0.0");
     assert!(!p.mods.greeneye[0].enabled);
     assert!(updated.notices.iter().any(|n| n.contains("turn on greeneye:unlock-map-markers")));
+}
+
+#[test]
+fn greeneye_narrow_action_keeps_configs_chain_and_emf_ini_untouched() {
+    use install::GreeneyeIssue::*;
+    let t = tmp("narrow-cfg");
+    let (dirs, inst) = game(&t.0);
+    let b = bundle::create(&stage(&t.0, "narrow", true), &t.0.join("out"), &opts(1_793_880_000, "2345678")).unwrap();
+    let b = bundle::import(&dirs, &b).unwrap().file;
+    let mut opt_out = picked_without_greeneye(&["core", "sigdb-client"]);
+    opt_out.installer = Some("kiln-launcher 0.2.0-dev beta 3".into());
+    install::install(&dirs, &inst, &b, &opt_out, &mut NoProgress).unwrap();
+
+    // User-deleted config, custom chain.ini with an EMF loader entry, and EMF content mod.ini must not change.
+    std::fs::remove_file(inst.path.join("kiln/kiln.json")).unwrap();
+    let emf = build_test_dll(&["DirectInput8Create", "emf_loader_identity"], b"EMF");
+    put(&inst.path, "emf-loader.dll", &emf);
+    let chain_bytes = b"[chain]\n..\\emf-loader.dll\n";
+    put(&inst.path, "kiln/chain.ini", chain_bytes);
+    let shared_chain = b"[emf]\nemf-loader.dll\n";
+    put(&inst.path, "dinput8-chain.ini", shared_chain);
+    let emf_ini = b"[mod]\nenabled=1\n";
+    put(&inst.path, "emf/mods/content/mod.ini", emf_ini);
+
+    let accept = |issue| install::install(&dirs, &inst, &b, &InstallOptions {
+        greeneye: Some(issue),
+        installer: Some("kiln-launcher 0.2.0-dev".into()),
+        ..Default::default()
+    }, &mut NoProgress).unwrap();
+
+    let installed = accept(Off);
+    assert_eq!(installed.installer.as_deref(), Some("kiln-launcher 0.2.0-dev beta 3"));
+    assert!(!inst.path.join("kiln/kiln.json").exists(), "deleted config must not be recreated");
+    assert_eq!(std::fs::read(inst.path.join("kiln/chain.ini")).unwrap(), chain_bytes);
+    assert_eq!(std::fs::read(inst.path.join("dinput8-chain.ini")).unwrap(), shared_chain);
+    assert_eq!(std::fs::read(inst.path.join("emf/mods/content/mod.ini")).unwrap(), emf_ini);
+
+    // Missing and modified repairs keep the exact same boundary and preserve None deselected.
+    std::fs::remove_file(inst.path.join(GREENEYE_DLL)).unwrap();
+    let repaired = accept(Missing);
+    assert_eq!(repaired.runtime, installed.runtime);
+    assert_eq!(repaired.installer.as_deref(), Some("kiln-launcher 0.2.0-dev beta 3"));
+    assert!(!inst.path.join("kiln/kiln.json").exists());
+    assert_eq!(std::fs::read(inst.path.join("kiln/chain.ini")).unwrap(), chain_bytes);
+    assert_eq!(std::fs::read(inst.path.join("emf/mods/content/mod.ini")).unwrap(), emf_ini);
+
+    put(&inst.path, GREENEYE_DLL, b"changed  plugin");
+    let (_, report) = install::install_report(&dirs, &inst, &b, &InstallOptions {
+        greeneye: Some(Modified),
+        ..Default::default()
+    }, &mut NoProgress).unwrap();
+    assert_eq!(report.changed_backed_up, [GREENEYE_DLL]);
+    assert_eq!(std::fs::read(inst.path.join(GREENEYE_DLL)).unwrap(), b"greeneye plugin");
+    assert!(!inst.path.join("kiln/kiln.json").exists());
+    assert_eq!(std::fs::read(inst.path.join("kiln/chain.ini")).unwrap(), chain_bytes);
+    assert_eq!(std::fs::read(inst.path.join("emf/mods/content/mod.ini")).unwrap(), emf_ini);
+}
+
+#[test]
+fn greeneye_diagnosis_stays_accurate_without_bundle_or_with_other_missing_files() {
+    use install::GreeneyeIssue::*;
+    let t = tmp("diag");
+    let (dirs, inst) = game(&t.0);
+    // Bundle stays outside <data>/runtime/, as after a direct kilnctl install.
+    let b = bundle::create(&stage(&t.0, "nobundle", true), &t.0.join("out"), &opts(1_793_880_000, "3456789")).unwrap();
+    install::install(&dirs, &inst, &b, &picked_without_greeneye(&["core", "sigdb-client"]), &mut NoProgress).unwrap();
+    let [_, gameplay] = pair_files(&t.0, "1.0.0");
+    let imp = kiln_manage::library::import(&dirs, &[gameplay], &mut NoProgress).unwrap();
+    let mut p = profile::create(&dirs, "Diag", None).unwrap();
+    p.mods.greeneye.push(profile::ProfileMod {
+        id: imp.imported[0].id.clone(), version: imp.imported[0].version.clone(), hash: imp.imported[0].hash.clone(), enabled: true,
+    });
+    let p = profile::save(&dirs, &p).unwrap();
+    profile::activate(&dirs, &p.id, &inst).unwrap();
+
+    let st = install::status(&dirs, &inst).unwrap();
+    assert_eq!(st.greeneye, Some(Off));
+    assert!(!st.greeneye_can_apply);
+    let doctor = || kiln_manage::doctor::scan(&kiln_manage::doctor::ScanInput {
+        dirs: &dirs, install: &inst, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+    }).findings.into_iter().find(|f| f.check == kiln_manage::doctor::Check::KilnFiles).unwrap();
+    let off = doctor();
+    assert_eq!(off.id, "greeneye-support");
+    assert_eq!(off.args.get("support").map(String::as_str), Some("off"));
+    assert!(off.fix.is_none());
+
+    // Selected, then antivirus deletes both kiln-greeneye.dll and kiln-flame.dll.
+    let imported = bundle::import(&dirs, &b).unwrap().file;
+    install::install(&dirs, &inst, &imported, &InstallOptions { greeneye: Some(Off), ..Default::default() }, &mut NoProgress).unwrap();
+    std::fs::remove_file(inst.path.join(GREENEYE_DLL)).unwrap();
+    std::fs::remove_file(inst.path.join("kiln/plugins/kiln-flame.dll")).unwrap();
+    let st = install::status(&dirs, &inst).unwrap();
+    assert_eq!(st.greeneye, Some(Missing));
+    assert!(!st.greeneye_can_apply);
+    let missing = doctor();
+    assert_eq!(missing.id, "kiln-files");
+    assert_eq!(missing.args.get("greeneye").map(String::as_str), Some("unlock-map-markers"));
+    assert_eq!(missing.args.get("greeneyeMissing").map(String::as_str), Some("true"));
+    assert!(missing.text.contains("quarantined"), "{}", missing.text);
+}
+
+#[test]
+fn single_mod_drop_re_enables_disabled_pair_member_and_kept_only_gameplay_pairs_explicitly() {
+    use kiln_manage::{kept, library, quick};
+    let t = tmp("single-and-kept");
+    let (dirs, inst) = game(&t.0);
+    let p = profile::create(&dirs, "Single", None).unwrap();
+    let [settings, gameplay] = pair_files(&t.0, "1.0.0");
+    let imp = library::import(&dirs, &[settings, gameplay], &mut NoProgress).unwrap();
+    let by = |id: &str| imp.imported.iter().find(|r| r.id == id).unwrap().clone();
+    let (s1, g1) = (by("worst-map-controls"), by("unlock-map-markers"));
+    quick::add_to_profile_with(&dirs, &inst, &p.id, std::slice::from_ref(&s1), true, &mut NoProgress).unwrap();
+    let mut prof = profile::get(&dirs, &p.id).unwrap();
+    prof.mods.greeneye[0].enabled = false;
+    profile::save(&dirs, &prof).unwrap();
+
+    // Explicitly adding only the disabled gameplay mod must switch it back on (not treat it as a paired update).
+    let single = quick::add_to_profile_with(&dirs, &inst, &p.id, std::slice::from_ref(&g1), true, &mut NoProgress).unwrap();
+    assert_eq!(single.added.len(), 1, "{single:?}");
+    assert!(profile::get(&dirs, &p.id).unwrap().mods.greeneye[0].enabled);
+
+    // Server preview must not warn about a client-only settings companion.
+    let mut srv = profile::create(&dirs, "Srv", None).unwrap();
+    srv.mods.kiln.push(profile::ProfileMod { id: s1.id.clone(), version: s1.version.clone(), hash: s1.hash.clone(), enabled: true });
+    let srv = profile::save(&dirs, &srv).unwrap();
+    let preview = profile::resolve_preview_in(&dirs, &srv, RunSide::Server, None).unwrap();
+    assert!(preview.warnings.iter().all(|w| !w.contains("provides settings only")), "{:?}", preview.warnings);
+
+    // A gameplay mod that has only a kept version is never auto-added, but explicitly picking it still pairs.
+    let p2 = profile::create(&dirs, "KeptOnly", None).unwrap();
+    let p3 = profile::create(&dirs, "KeptExplicit", None).unwrap();
+    let [_, g2_dir] = pair_files(&t.0, "2.0.0");
+    let imp2 = library::import(&dirs, &[g2_dir], &mut NoProgress).unwrap();
+    let g2 = imp2.imported[0].clone();
+    // Replace g1 -> g2 in p so g1 becomes kept, then delete g2 from Library so only kept g1 remains.
+    quick::add_to_profile_with(&dirs, &inst, &p.id, std::slice::from_ref(&g2), true, &mut NoProgress).unwrap();
+    let mut prof = profile::get(&dirs, &p.id).unwrap();
+    prof.mods.greeneye.clear();
+    profile::save(&dirs, &prof).unwrap();
+    library::remove(&dirs, &g2, false).unwrap();
+    assert!(!kept::kept_versions(&dirs, ModKind::Greeneye, &g1.id).is_empty());
+
+    // Auto-add from settings must NOT pick kept g1.
+    let from_settings = quick::add_to_profile_with(&dirs, &inst, &p2.id, std::slice::from_ref(&s1), true, &mut NoProgress).unwrap();
+    assert_eq!(from_settings.added.len(), 1, "{from_settings:?}");
+    assert!(profile::get(&dirs, &p2.id).unwrap().mods.greeneye.is_empty());
+
+    // Explicit add of kept g1 MUST still bring non-kept s1.
+    let from_kept = quick::add_to_profile_with(&dirs, &inst, &p3.id, std::slice::from_ref(&g1), true, &mut NoProgress).unwrap();
+    assert_eq!(from_kept.added.len(), 2, "{from_kept:?}");
+    assert_eq!(profile::get(&dirs, &p3.id).unwrap().mods.kiln[0].id, "worst-map-controls");
 }
