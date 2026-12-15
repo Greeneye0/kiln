@@ -871,6 +871,17 @@
               "ui/entity_npc.prev": 204688,
               "ui/entity_npc.tracked_prev": 204672
             }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "ui/entity_npc.hud": 7384,
+              "ui/entity_npc.npc": 27,
+              "ui/entity_npc.dialog": 26,
+              "ui/entity_npc.prev": 204688,
+              "ui/entity_npc.tracked_prev": 204672
+            }
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified) opens an NPC's crafting screen only on one of these exact client SHAs with that build's measured values (constants, decimal), every anchor of this feature and of ui.entity_screens, ui/EntityNpcWindowCallee equal to ui/EntityScreenDispatch, ui/entity_npc.hud equal to ui/entity_screens.hud and ui/entity_npc.npc equal to its NpcCrafting, kiln.ui's crafting view (ui.crafting), and its mid hook at ui/EntityNpcGate; ui_entity_screens_npc_sigdb_test.py checks each entry against its exe. Elsewhere only NPC_CRAFTING is off (kiln.log says why). kiln#179: static analysis of clients 26430625, 27054636 and 27063612 (out/npc-craft-179/ROOT-CAUSE.md); no runtime behaviour is claimed by it."
@@ -951,6 +962,17 @@
               "ui/entity_chest.stride": 36720,
               "ui/entity_chest.entity": 32
             }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "ui/entity_chest.target": 11344,
+              "ui/entity_chest.models": 12384,
+              "ui/entity_chest.count": 12392,
+              "ui/entity_chest.stride": 36720,
+              "ui/entity_chest.entity": 32
+            }
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens opens a storage chest (HUD 22) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
@@ -1007,6 +1029,14 @@
           {
             "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
             "steam_build": 27234833,
+            "constants": {
+              "ui/entity_factory.row": 11456,
+              "ui/entity_factory.base_valid": 2116
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
             "constants": {
               "ui/entity_factory.row": 11456,
               "ui/entity_factory.base_valid": 2116
@@ -1077,6 +1107,15 @@
               "ui/entity_altar.level": 11440,
               "ui/entity_altar.base": 11368
             }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "ui/entity_altar.hud": 7384,
+              "ui/entity_altar.level": 11440,
+              "ui/entity_altar.base": 11368
+            }
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens opens a Flame Altar (HUD 12) only on this exact client SHA, with ui.entity_screens (the v1 seam) and this feature resolved, the measured field values, and the server's yes (ui.entity_check on the server). ui_entity_screens_sigdb_test.py checks the two agree."
@@ -1134,6 +1173,14 @@
               "ui/entity_altar.pages_from": 243,
               "ui/entity_altar.pages_span": 4
             }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "ui/entity_altar.pages_from": 243,
+              "ui/entity_altar.pages_span": 4
+            }
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.17) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_v2_sigdb_test.py checks each entry against its exe. kiln.ui.entityscreens opens a Flame Altar subpage (ALTAR_UPGRADE, FLAME_UPGRADE, ALTAR_DEACTIVATE, ALTAR_RESKILL, ALTAR_ITEM_PICKUP) only with ui.entity_screens.altar and this feature resolved on this exact client SHA, each page's HudScreenType (kiln.types, by name) inside the range measured here, and the server's yes (ui.entity_check on the server: the altar's press opens the altar screen)."
@@ -1169,6 +1216,10 @@
           {
             "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
             "steam_build": 27234833
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447
           }
         ],
         "runtime_requirement": "kiln.ui.entityscreens (sigdb::qualified, since 0.2.0-dev.32.6) requires one of these exact client SHAs and that build's measured values (constants, decimal) as well as every anchor; ui_entity_screens_sigdb_test.py / ui_entity_screens_v2_sigdb_test.py check each entry against its exe. kiln.ui.entityscreens opens a chest, factory or Flame Altar only with this feature resolved on this exact client SHA (and the server's yes): at the open it checks the press rules the client sees itself (ClientInteractionOffer.isOffered +8, the InteractionLock template's requiredItem +0x10 and requiredPermission +0x14, ClientInteractionLock.itemUsed +0, PlayerPermissions with the client's BasicPlayerInfos). ui_entity_screens_v2_sigdb_test.py checks the layouts against the reflection catalog, the program catalog (player_ui reads them) and the adapter."
