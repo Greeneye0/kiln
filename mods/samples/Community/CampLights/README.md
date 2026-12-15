@@ -29,7 +29,11 @@ two archives. The script compares Wick's generated API and contract, checks inst
 refusals and loads the packages on a dedicated and a hosted test server. The normal harness
 cannot simulate block application on its own.
 
-Expect `Camp Lights estimated 30 seconds for camp-lights.kind-camp.light`. The registration
-sink records a recipe and a torch in memory. The example has no game renderer, fuel debit,
+Expect `Camp Lights estimated 30 seconds for camp-lights.kind-camp.light`. Check the
+application status before comparing generation numbers. A failed replay retains the
+last successful generation and withdraws the lamp. The sample logs the refusal once
+and makes no further query for that plan. Discard the earlier estimate.
+
+The fixture records a recipe and a torch in memory. It has no game renderer, fuel debit,
 save writer or remote player. Reloading the provider together with this content requires
 a restart.

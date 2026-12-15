@@ -100,6 +100,45 @@ public sealed class LocalBlocksLibraryTests
         Assert.Equal("camp-lights.kind-camp.light", inert!.GameName);
     }
 
+    [Theory]
+    [InlineData(HarnessSide.DedicatedServer)]
+    [InlineData(HarnessSide.HostingClient)]
+    public void RefusedReplayIsReportedOnceEvenAfterASuccessfulEstimate(HarnessSide side)
+    {
+        using var kiln = new KilnHarness(new() { CommunityLibraries = true, CommunityBlockQueries = true, Side = side });
+        using var application = new ApplicationWorld(kiln);
+        var world = application.World;
+        LoadLocal(kiln);
+        kiln.Step(3);
+        Assert.Single(kiln.FindLogs("Camp Lights Pending", "camp-lights"));
+        Assert.False(kiln.HasLog("Wick received"));
+
+        kiln.Run(() => { world.Generation = 1; KindApply.PumpAll(); });
+        kiln.Step();
+        Assert.Single(kiln.FindLogs("Camp Lights estimated 30 seconds", "camp-lights"));
+        Assert.Single(kiln.FindLogs("Wick received", "wick"));
+
+        // A failed replay does not get a fresh successful generation. Checking
+        // only that generation would silently keep displaying the old result.
+        const string lamp = "camp-lights.kind-camp.light";
+        kiln.Run(() =>
+        {
+            world.Ready.Items.Add(new ContentDefinition(ContentKind.Items, Guid.NewGuid(), 1,
+                lamp, "failed", [], "owner", "lamp definition unavailable") { Mod = "camp-lights" });
+            world.Generation = 2;
+            KindApply.PumpAll();
+            world.Ready.Tick();
+        });
+        Assert.Single(world.Revoked);
+        kiln.Step(4);
+        const string refusal = "Camp Lights Refused: ContentReadyFailed: " + lamp + ": lamp definition unavailable";
+        Assert.True(kiln.HasLog(refusal, "camp-lights"), "Missing replay refusal. " + kiln.DumpLogs());
+        Assert.Single(kiln.FindLogs(refusal, "camp-lights"));
+        Assert.Single(kiln.FindLogs("Camp Lights estimated", "camp-lights"));
+        Assert.Single(kiln.FindLogs("Wick received", "wick"));
+        Assert.False(kiln.HasLog("Wick confirmed"));
+    }
+
     [Fact]
     public void LocalProductPackagesDoNotActivateOnJoinedClient()
     {
