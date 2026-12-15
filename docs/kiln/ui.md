@@ -3857,10 +3857,12 @@ rows `ui.player_bar_edits` and `ui.player_bar_panel` are off, the rows say "Not 
 gives the reason: the capability's sentence, or what the table's status says after an edit went in. The two rows are separate: the panel's
 colour can be off while the rest works. Nothing throws, and a saved `bars` section is kept as it is.
 
-**Seen in a game, and not.** Seen on client 27234833, single player: the page and its picker with the mouse; a moved, recoloured
-and reordered health bar, a hidden one, the panel's colour and the status list's direction applied by **Apply**, written to `_hud-layout.json`
-and drawn in play; **Reset all bars**; the **Esc** question; the saved layout applied again when the game is started anew. Not seen: dragging the bars in the arrange mode, the stamina bar
-(the test character shows stamina as a ring), the picker and the list with a controller, other
+**Seen in a game, and not.** Seen on client 27234833, single player, 2560x1440: the page and its picker with the mouse; a moved,
+recoloured and reordered health bar, a hidden one, the panel's colour and the status list's direction applied by **Apply**,
+written to `_hud-layout.json` and drawn in play; **Reset all bars**; the **Esc** question; the saved layout applied again when
+the game is started anew. In the arrange mode: the outlines on the health and mana bars, the mana bar dragged with the mouse and
+following the pointer, nudged with the arrow keys, saved by **Apply** and put back by **Reset selected**. Not seen: the stamina
+bar (the test character shows stamina as a ring), a controller on the page, in the picker and in the arrange mode, other
 resolutions, Kiln sizes and languages, a profile switch, a mod's own bar edits next to the player's (the table's merge was seen
 through the debug bridge), and the unavailable states on an older core or game build.
 
