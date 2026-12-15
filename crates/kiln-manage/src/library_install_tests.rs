@@ -3,6 +3,21 @@ use super::*;
 use serde_json::json;
 use std::io::Write;
 
+#[path = "library_install_selection_tests.rs"]
+mod selection;
+
+// Only storage and interruption tests use placeholders for the images. The packaged
+// CLI tests require the real companion even when every public declaration matches.
+fn storage_only(_: &DataDirs, _: &Profile, _: Mode, _: &[String], _: Option<&Prepared>) -> Result<()> { Ok(()) }
+
+fn apply(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String], confirmation: &str) -> Result<Receipt> {
+    apply_at(dirs, id, lock, labels, confirmation, storage_only, |_| {})
+}
+
+fn verify(dirs: &DataDirs, id: &str, mode: Mode) -> Result<Receipt> {
+    verify_with(dirs, id, mode, storage_only)
+}
+
 const PROFILE: &str = "KILN_OFFLINE_CHILD_PROFILE";
 const SOURCES: [&str; 2] = ["market", "shop"];
 fn labels() -> Vec<String> { SOURCES.map(str::to_string).to_vec() }
@@ -40,7 +55,7 @@ fn interrupted_switch() {
         let root = PathBuf::from(std::env::var_os("KILN_OFFLINE_CHILD_ROOT").unwrap());
         let stop = std::env::var("KILN_OFFLINE_CHILD_STOP").unwrap();
         let confirm = std::env::var("KILN_OFFLINE_CHILD_TOKEN").unwrap();
-        apply_at(&DataDirs::at(root.join("data")), &id, &root.join("inputs/review-2.json"), &labels(), &confirm, |point| {
+        apply_at(&DataDirs::at(root.join("data")), &id, &root.join("inputs/review-2.json"), &labels(), &confirm, storage_only, |point| {
             if interrupt_name(point) == stop { std::process::exit(73); }
         }).unwrap();
         panic!("missed interruption at {stop}");

@@ -4,7 +4,11 @@ use std::path::Path;
 use std::process::Command;
 
 fn kiln(args: &[&str], expected: i32) -> Value {
-    let result = Command::new(env!("CARGO_BIN_EXE_kiln"))
+    kiln_at(Path::new(env!("CARGO_BIN_EXE_kiln")), args, expected)
+}
+
+fn kiln_at(executable: &Path, args: &[&str], expected: i32) -> Value {
+    let result = Command::new(executable)
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .args(["library", "--json"]).args(args).output().unwrap();
     assert_eq!(result.status.code(), Some(expected), "{}\n{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
@@ -23,8 +27,17 @@ fn discover_diff_and_preview_without_installing() {
     let shown = kiln(&["show", reference, "market:api.quote"], 0);
     assert_eq!(shown["shape"]["units"], "goldMinor");
     assert_eq!(shown["source"], "reference");
+    assert_eq!(shown["bindings"], serde_json::json!(["csharp"]));
     assert_eq!(kiln(&["diff", old, next], 0)["added"][0], "market:api.accepts");
     assert_eq!(kiln(&["diff", old, broken], 1)["breaking"][0], "market:api.quote");
+    let history = kiln(&["history", "market:api.quote", old, reference, next, broken], 0);
+    assert_eq!(history["history"][0]["version"], "1.1.0");
+    assert_eq!(history["history"][1]["change"], "unchanged");
+    assert_eq!(history["history"][2]["change"], "version changed");
+    assert_eq!(history["history"][2]["version"], "1.2.0");
+    assert_eq!(history["history"][3]["change"], "breaking");
+    assert_eq!(kiln(&["history", "market:api.accepts", old, next, old], 0)["history"][2]["change"], "removed");
+    assert_eq!(kiln(&["history", "market:api.quote", old, shop], 1)["ok"], false);
     let compatible = kiln(&["validate", next, shop], 0);
     assert_eq!(compatible["status"], "Unknown");
     assert_eq!(compatible["canSwitch"], false);
@@ -84,11 +97,17 @@ fn offer_prints_exact_roles_without_promising_runtime_readiness() {
     assert!(!preview.to_string().contains("cli-offer"));
 }
 
-fn select_files(root: &Path, files: &[(&str, &str)]) -> (kiln_manage::paths::DataDirs, String) {
+fn select_files(root: &Path, files: &[(&str, &str)], cli: &Path, refusal: Option<&str>) -> (kiln_manage::paths::DataDirs, String) {
     use kiln_manage::{hash, paths::DataDirs, profile};
+    let kiln = |args: &[&str], code| kiln_at(cli, args, code);
     let dirs = DataDirs::at(root.join("workspace"));
     let workspace = dirs.root.to_str().unwrap();
-    let p = profile::create(&dirs, "Offline", None).unwrap();
+    let init = ["init", "--workspace", workspace, "--name", "Offline"];
+    let made = kiln(&init, 0);
+    assert_eq!(made["mode"], "offline");
+    assert_eq!(kiln(&init, 1)["ok"], false);
+    let p = profile::get(&dirs, made["profile"].as_str().unwrap()).unwrap();
+    assert!(p.mods.kiln.is_empty());
     let lock = root.join("libraries.lock.json");
     let sources: Vec<_> = files.iter().map(|(id, version)| {
         let path = format!("{id}-{version}.kiln");
@@ -102,6 +121,7 @@ fn select_files(root: &Path, files: &[(&str, &str)]) -> (kiln_manage::paths::Dat
     for (id, _) in files { args.extend(["--source", *id]); }
     let plan = kiln(&args, 0);
     assert_eq!(plan["runtimeVerified"], false);
+    assert_eq!(plan["imagesChecked"], false);
     assert_eq!(plan["layer"], "local");
     assert_eq!(plan["restartRequired"], true);
     assert_eq!(plan["selection"].as_array().unwrap().len(), files.len());
@@ -112,20 +132,29 @@ fn select_files(root: &Path, files: &[(&str, &str)]) -> (kiln_manage::paths::Dat
     assert!(refused["error"]["message"].as_str().unwrap().contains("confirmation"));
     assert!(!dirs.library().exists());
     *args.last_mut().unwrap() = plan["confirmation"].as_str().unwrap();
+    if let Some(why) = refusal {
+        let error = kiln(&args, 1);
+        assert!(error["error"]["message"].as_str().unwrap().contains(why), "{error}");
+        assert_eq!(profile::get(&dirs, &p.id).unwrap(), p);
+        assert!(!dirs.library().exists());
+        return (dirs, p.id);
+    }
     let receipt = kiln(&args, 0);
     assert_eq!(receipt["generation"], p.generation + 1);
     assert_eq!(receipt["runtimeVerified"], false);
+    assert_eq!(receipt["imagesChecked"], true);
     assert_eq!(receipt["order"], plan["order"]);
     assert_eq!(kiln(&args, 1)["ok"], false);
     let verified = kiln(&["verify", "--mode", "server", "--workspace", workspace, "--profile", &p.id], 0);
     assert_eq!(verified["generation"], receipt["generation"]);
     assert_eq!(verified["order"], receipt["order"]);
     assert_eq!(verified["runtimeVerified"], false);
+    assert_eq!(verified["imagesChecked"], true);
     (dirs, p.id)
 }
 
 #[test]
-fn profile_installer_requires_the_exact_confirmation_and_rechecks_the_bytes() {
+fn no_profile_switch_without_the_managed_image_checker() {
     use std::io::Write;
     let scratch = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cli-selection").unwrap();
     let mut zip = zip::ZipWriter::new(std::fs::File::create(scratch.path().join("market-2.3.1.kiln")).unwrap());
@@ -135,7 +164,9 @@ fn profile_installer_requires_the_exact_confirmation_and_rechecks_the_bytes() {
     zip.start_file("Market.dll", options).unwrap();
     zip.write_all(b"metadata only").unwrap();
     zip.finish().unwrap();
-    select_files(scratch.path(), &[("market", "2.3.1")]);
+    let cli = scratch.path().join(format!("kiln{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(env!("CARGO_BIN_EXE_kiln"), &cli).unwrap();
+    select_files(scratch.path(), &[("market", "2.3.1")], &cli, Some("Kiln.LibraryCheck"));
 }
 
 #[test]
@@ -145,7 +176,42 @@ fn install_sdk_selection_into_a_clean_fixture_profile() {
     let root = std::path::PathBuf::from(std::env::var_os("KILN_INSTALL_PACKAGES").unwrap());
     let files = [("guild", "1.0.0"), ("ledger", "1.0.0"), ("shop", "1.0.0"),
         ("loyalty", "1.0.0"), ("market", "2.3.1")];
-    let (dirs, id) = select_files(&root, &files);
+    let tools = std::path::PathBuf::from(std::env::var_os("KILN_INSTALL_TOOLS").unwrap());
+    let cli = tools.join(format!("kiln{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(env!("CARGO_BIN_EXE_kiln"), &cli).unwrap();
+    for (id, version) in [("market", "2.3.1"), ("travel", "1.0.0")] {
+        let path = root.join(format!("{id}-{version}.kiln"));
+        let pin = root.join(format!("{id}-cli.contract.json"));
+        let archive_hash = hash::sha256_file(&path).unwrap().0;
+        let added = kiln_at(&cli, &["add", path.to_str().unwrap(), "--out", pin.to_str().unwrap(), "--sha256", &archive_hash], 0);
+        assert_eq!(added["owner"], id);
+        assert_eq!(std::fs::read(&pin).unwrap(), std::fs::read(root.join(format!("{id}.contract.json"))).unwrap());
+    }
+    // Rewrite both sides of the *public* contract and pin the new archive hashes.
+    // The static graph is coherent. The old assemblies must still refuse before import.
+    let tampered = tools.join("altered");
+    std::fs::create_dir(&tampered).unwrap();
+    for name in ["market-2.3.1.kiln", "shop-1.0.0.kiln"] {
+        use std::io::{Read, Write};
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(root.join(name)).unwrap()).unwrap();
+        let mut out = zip::ZipWriter::new(std::fs::File::create(tampered.join(name)).unwrap());
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).unwrap();
+            if entry.name().unwrap() == "kiln.mod.json" {
+                let mut text = String::new();
+                entry.read_to_string(&mut text).unwrap();
+                assert!(text.contains("goldMinor"));
+                out.start_file("kiln.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+                out.write_all(text.replace("goldMinor", "silverMinor").as_bytes()).unwrap();
+            } else {
+                out.raw_copy_file(entry).unwrap();
+            }
+        }
+        out.finish().unwrap();
+    }
+    select_files(&tampered, &[("market", "2.3.1"), ("shop", "1.0.0")], &cli, Some("contract pin"));
+    println!("Refused the rewritten public selection against stale provider and consumer assemblies");
+    let (dirs, id) = select_files(&root, &files, &cli, None);
     let fake = root.join("fixture");
     std::fs::create_dir_all(fake.join("kiln")).unwrap();
     let install = GameInstall { id: "test".into(), kind: GameKind::Server, path: fake.clone(),
@@ -183,6 +249,11 @@ fn add_exports_the_same_public_reference_as_the_sdk_and_never_overwrites_a_pin()
     zip.write_all(b"consumer should never receive this code").unwrap();
     zip.finish().unwrap();
     let hash = kiln_manage::hash::sha256_file(&archive).unwrap().0;
+    for language in ["c", "lua", "unknown"] {
+        let error = kiln(&["add", archive.to_str().unwrap(), "--out", pin.to_str().unwrap(), "--language", language], 1);
+        assert!(error["error"]["message"].as_str().unwrap().contains("adapters are unavailable"));
+        assert!(!pin.exists());
+    }
     let mut args = ["add", archive.to_str().unwrap(), "--out", pin.to_str().unwrap(), "--sha256", "wrong"];
     assert_eq!(kiln(&args, 1)["ok"], false);
     assert!(!pin.exists());

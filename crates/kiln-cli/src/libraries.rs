@@ -28,9 +28,16 @@ enum Command {
         #[arg(long)] out: PathBuf,
         /// Require these exact archive bytes, as a lowercase SHA-256.
         #[arg(long)] sha256: Option<String>,
+        /// The current host provides the C# binding only.
+        #[arg(long, default_value = "csharp")] language: String,
     },
     /// Explain the last recorded library bindings in a host's state/mods.json file.
     Status { input: PathBuf },
+    /// Create a new isolated data folder with one empty profile. No launcher pointer or game changes.
+    Init {
+        #[arg(long)] workspace: PathBuf,
+        #[arg(long, default_value = "Library review")] name: String,
+    },
     /// Preview explicit files in an offline workspace. Only a matching --confirm writes the profile.
     Install {
         /// Explicit data folder containing the profile to edit. Never inferred from an installation.
@@ -64,6 +71,8 @@ enum Command {
     },
     /// Check a provider update. Returns 1 if an original member is missing or incompatible.
     Diff { before: PathBuf, after: PathBuf },
+    /// Show a member's history in the supplied order, oldest first. Reads local snapshots only.
+    History { member: String, #[arg(required = true)] inputs: Vec<PathBuf> },
     /// Print a preview of a manifest with a pinned Gate generation. Writes no files.
     Migrate {
         input: PathBuf,
@@ -82,7 +91,11 @@ fn read(paths: &[PathBuf]) -> Result<Vec<Artifact>> {
 pub fn run(args: Args, machine: bool) -> Result<i32> {
     let mut exit = 0;
     let value = match args.command {
-        Command::Add { input, out, sha256 } => {
+        Command::Add { input, out, sha256, language } => {
+            if language != "csharp" {
+                return Err(kiln_manage::Error::new(kiln_manage::ErrorCode::Unsupported,
+                    "Only the C# binding is available for these contracts. C and Lua adapters are unavailable.").into());
+            }
             let pin = tools::add_reference(&input, &out, sha256.as_deref())?;
             if !machine {
                 println!("Wrote {} public members from {} {} to {:?}.", pin.members, pin.owner, pin.version, out);
@@ -91,6 +104,11 @@ pub fn run(args: Args, machine: bool) -> Result<i32> {
                 println!("Check the reference into your project. Add a KilnLibraryReference item and declare the package and members you use in kiln.mod.json.");
             }
             serde_json::to_value(pin)?
+        }
+        Command::Init { workspace, name } => {
+            let p = install::new_workspace(&workspace, &name)?;
+            if !machine { println!("Created offline profile {} in {:?}.", p.id, workspace); }
+            json!({"profile":p.id, "generation":p.generation, "mode":"offline"})
         }
         Command::Install { workspace, profile, lock, source, confirm } => {
             let dirs = DataDirs::at(workspace);
@@ -203,7 +221,7 @@ pub fn run(args: Args, machine: bool) -> Result<i32> {
                 .with_context(|| format!("{} does not declare {member}", a.id))?;
             let shape: Value = serde_json::from_str(&m.canonical)?;
             let doc = json!({"source":a.source, "id":m.id, "version":m.version, "range":m.range,
-                "shape":shape, "sha256":m.fingerprint, "scope":"static"});
+                "shape":shape, "sha256":m.fingerprint, "scope":"static", "bindings":["csharp"]});
             if !machine { println!("{}", serde_json::to_string_pretty(&doc)?); }
             doc
         }
@@ -218,6 +236,42 @@ pub fn run(args: Args, machine: bool) -> Result<i32> {
                 for why in &result.optional { println!("  optional  {why}"); }
             }
             serde_json::to_value(result)?
+        }
+        Command::History { member, inputs } => {
+            let artifacts = read(&inputs)?;
+            let owner = &artifacts[0].id;
+            anyhow::ensure!(artifacts.iter().all(|a| &a.id == owner), "Choose snapshots of a single owner");
+            anyhow::ensure!(artifacts.iter().any(|a| a.provides.contains_key(&member)),
+                "No supplied snapshot declares {member}");
+            let mut history = Vec::new();
+            if !machine {
+                println!("## `{member}`");
+                println!();
+                println!("| Package | Member | Kind | Change |");
+                println!("| --- | --- | --- | --- |");
+            }
+            for (index, item) in artifacts.iter().enumerate() {
+                let current = item.provides.get(&member);
+                let prior = index.checked_sub(1).and_then(|i| artifacts[i].provides.get(&member));
+                let change = match (prior, current) {
+                    (None, None) => "absent",
+                    (None, Some(_)) if index == 0 => "baseline",
+                    (None, Some(_)) => "added",
+                    (Some(_), None) => "removed",
+                    (Some(before), Some(after)) if before.canonical != after.canonical => "breaking",
+                    (Some(before), Some(after)) if before.version != after.version => "version changed",
+                    _ => "unchanged",
+                };
+                let version = current.and_then(|m| m.version.as_deref());
+                let kind = current.map(|m| &*m.kind);
+                if !machine {
+                    println!("| {} | {} | {} | {change} |", item.version.as_deref().unwrap_or("reference"),
+                        version.unwrap_or("—"), kind.unwrap_or("—"));
+                }
+                history.push(json!({"package":item.version, "version":version, "kind":kind,
+                    "shapeSha256":current.map(|m| &m.fingerprint), "change":change}));
+            }
+            json!({"owner":owner, "member":member, "history":history})
         }
         Command::Diff { before, after } => {
             let result = tools::diff(&tools::inspect(&before)?, &tools::inspect(&after)?)?;

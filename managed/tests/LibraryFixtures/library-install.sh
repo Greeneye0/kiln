@@ -5,8 +5,13 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here/../../.."
 export KILN_INSTALL_PACKAGES=${1:?"usage: library-install.sh <new absolute output directory>"}
+KILN_INSTALL_TOOLS=$(mktemp -d)
+export KILN_INSTALL_TOOLS
+trap 'rm -rf -- "$KILN_INSTALL_TOOLS"' EXIT
+dotnet build managed/Kiln.LibraryCheck -c Release -m:4 --nologo -v quiet -o "$KILN_INSTALL_TOOLS/library-check"
 bash mods/samples/Community/pack.sh "$KILN_INSTALL_PACKAGES"
 cargo test -j 4 -p kiln-cli --test libraries -- --include-ignored --nocapture
+cargo test -j 4 -p kiln-manage --features zip --lib library_install::
 export KILN_LIBRARY_PACKAGES="$KILN_INSTALL_PACKAGES/installed"
 # Reject a missing copy before allowing any sample assembly fallback.
 for id in ledger guild shop loyalty market; do

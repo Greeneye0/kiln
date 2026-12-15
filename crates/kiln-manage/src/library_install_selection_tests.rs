@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #![cfg(feature = "zip")]
-use kiln_manage::{hash, library::{self, TempDir}, library_install as install,
+use crate as kiln_manage;
+use super as install;
+use crate::{hash, library::{self, TempDir},
     manifest::{self, ModKind}, paths::DataDirs, profile::{self, Profile, ProfileMod}};
 use serde_json::{json, Value};
 use std::fs;

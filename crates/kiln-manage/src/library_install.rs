@@ -16,6 +16,9 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+mod images;
+type ImageCheck = fn(&DataDirs, &Profile, Mode, &[String], Option<&Prepared>) -> Result<()>;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode { Server, Client, Hosted }
@@ -65,6 +68,7 @@ pub struct Preview {
     pub order: Vec<String>,
     pub warnings: Vec<String>,
     pub restart_required: bool,
+    pub images_checked: bool,
     pub runtime_verified: bool,
     pub confirmation: String,
 }
@@ -77,6 +81,7 @@ pub struct Receipt {
     pub mode: Mode,
     pub order: Vec<String>,
     pub restart_required: bool,
+    pub images_checked: bool,
     pub runtime_verified: bool,
 }
 
@@ -89,6 +94,23 @@ struct Prepared {
 }
 
 fn conflict(reason: impl Into<String>) -> Error { Error::new(ErrorCode::Conflict, reason.into()) }
+
+/// Create an isolated profile under a brand new data root without touching a launcher's
+/// pointer, game records or settings. The name becomes visible only after profile creation.
+pub fn new_workspace(path: &Path, name: &str) -> Result<Profile> {
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    if path.file_name().is_none() || path.try_exists()? {
+        return Err(conflict("Choose a new folder for this offline workspace."));
+    }
+    let temp = TempDir::create_new(parent.join(format!(".kiln-workspace-{}",
+        hash::hex(&crate::util::random_bytes::<16>()?))))?;
+    let p = profile::create(&DataDirs::at(temp.path().to_path_buf()), name, None)?;
+    if !crate::util::rename_no_replace(temp.path(), path)? {
+        return Err(conflict("The workspace already exists. Choose a new folder."));
+    }
+    temp.keep();
+    Ok(p)
+}
 
 fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let info = fs::symlink_metadata(path)?;
@@ -273,7 +295,8 @@ fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<
     }
     let mut preview = Preview {
         profile: id.to_owned(), generation: before.generation, mode, layer: "local", selection,
-        order: closure.order, warnings: closure.warnings, restart_required: before != after, runtime_verified: false,
+        order: closure.order, warnings: closure.warnings, restart_required: before != after,
+        images_checked: false, runtime_verified: false,
         confirmation: String::new(),
     };
     // Include the exact metadata and absolute root so a token never authorizes another
@@ -288,14 +311,20 @@ pub fn preview(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Res
 }
 
 fn receipt(profile: &Profile, mode: Mode, order: Vec<String>, restart_required: bool) -> Receipt {
-    Receipt { profile: profile.id.clone(), generation: profile.generation, mode, order, restart_required, runtime_verified: false }
+    Receipt { profile: profile.id.clone(), generation: profile.generation, mode, order, restart_required,
+        images_checked: true, runtime_verified: false }
 }
 
 /// Works after restart with no original files or network. Validate the entire enabled
 /// managed closure, including entries that were already installed before the switch.
 pub fn verify(dirs: &DataDirs, id: &str, mode: Mode) -> Result<Receipt> {
+    verify_with(dirs, id, mode, images::check)
+}
+
+fn verify_with(dirs: &DataDirs, id: &str, mode: Mode, images: ImageCheck) -> Result<Receipt> {
     let (profile, metadata) = base(dirs, id)?;
     let closure = resolve(dirs, &profile, mode, &BTreeMap::new())?;
+    images(dirs, &profile, mode, &closure.order, None)?;
     if base(dirs, id)?.1 != metadata { return Err(conflict("The profile changed while verifying. Check it again.")); }
     Ok(receipt(&profile, mode, closure.order, false))
 }
@@ -350,17 +379,20 @@ fn publish_file(dirs: &DataDirs, index: usize, item: &Selection, copy: &Path, po
 /// the installed bytes before the sole profile switch. Cached files are immutable and
 /// may be reused after interruption. The old profile never references a partial set.
 pub fn apply(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String], confirmation: &str) -> Result<Receipt> {
-    apply_at(dirs, id, lock, labels, confirmation, |_| {})
+    apply_at(dirs, id, lock, labels, confirmation, images::check, |_| {})
 }
 
 fn apply_at(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String], confirmation: &str,
-    mut point: impl FnMut(Point)) -> Result<Receipt> {
+    images: ImageCheck, mut point: impl FnMut(Point)) -> Result<Receipt> {
     let plan = prepare(dirs, id, lock, labels)?;
     if confirmation != plan.preview.confirmation {
         return Err(conflict("This selection has no matching confirmation. Review the exact files and profile again."));
     }
     point(Point::Approved);
     let mode = plan.preview.mode;
+    // Keep the bounded external check out of the shared reference lock. Each input
+    // is checked again by immutable storage hash under that lock before publication.
+    images(dirs, &plan.after, mode, &plan.preview.order, Some(&plan))?;
     refuse_symlink_path(&dirs.root, &dirs.root.join("library-usage.lock"))?;
     let saved = profile::save_checked(dirs, &plan.after, |stored| {
         if stored != &plan.before || base(dirs, id)?.1 != plan.metadata {
