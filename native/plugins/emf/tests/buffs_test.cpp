@@ -533,6 +533,14 @@ static void watch_cb(EmfWorld*, const EmfBuffEvent* e, void*) {
     watched.mods.push_back(t_ctx.mod);
 }
 
+// api_markers.cpp is not linked here: the minimap's followed markers are stubs that ask where the entity is
+static bool follow_on = false, follow_ok = false;
+static double follow_x = 0, follow_z = 0;
+namespace kemf {
+bool minimap_markers_follow() { return follow_on; }
+void minimap_follow_step(const std::function<bool(uint32_t, double*, double*)>& where) { follow_ok = where(local, &follow_x, &follow_z); }
+}  // namespace kemf
+
 // ---------------------------------------------------------------------------------------------- model ------------
 static void test_model() {
     // a record where the game build keeps its fields (kiln.types): EMF's offsets on every build Kiln has a record of
@@ -1120,6 +1128,32 @@ static void test_text_and_view(bool joined) {
     CHECK(!t.player_view(&v));
     client_post();
     CHECK(t.player_view(&v));
+    // a minimap marker that follows an entity is where the client world has it after each step
+    t_thread = 1;
+    follow_on = true;
+    follow_ok = false;
+    client_post();
+    CHECK(follow_ok && follow_x == 100.5 && follow_z == -30);
+    follow_on = false;
+    // canvas_set / canvas_draw: the calling mod's canvases (the client step also looks at kiln.map, which these fakes lack)
+    mod_a.id = "a";
+    mod_b.id = "b";
+    EmfCanvas cv{};
+    cv.size = sizeof cv;
+    cv.w = cv.h = 100;
+    EmfCanvasCmd cm{};
+    cm.kind = EMF_CANVAS_MAP;
+    cm.a[2] = 2;
+    const int unsupported_before = unsupported_calls;
+    active_mod = &mod_a;
+    CHECK(t.canvas_set("map", &cv) && t.canvas_draw("map", &cm, 1));
+    active_mod = &mod_b;
+    CHECK(!t.canvas_set("map", &cv) && !t.canvas_draw("map", &cm, 1) && !t.canvas_set("map", nullptr));
+    active_mod = &mod_a;
+    client_post();
+    CHECK(unsupported_calls == unsupported_before);
+    CHECK(t.canvas_set("map", nullptr) && !t.canvas_draw("map", &cm, 1));
+    active_mod = &mod_a;
     local = 0;  // the main menu, or before the player is known
     t_thread = 1;
     CHECK(!t.player_view(&v));

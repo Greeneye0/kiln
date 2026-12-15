@@ -9,6 +9,9 @@
 #include <cmath>
 #include <memory>
 
+#include <functional>
+
+#include "canvas_host.h"
 #include "map_services.h"
 
 namespace kemf {
@@ -158,29 +161,41 @@ std::mutex g_fog_mu;
 std::shared_ptr<const FogSnapshot> g_fog;
 std::atomic<uint64_t> g_fog_asked{0};
 
-bool api_fog_at(double x, double z, float* explored) {
-    note_call("fog_at");
-    if (g_side == KILN_SIDE_SERVER) return false;
+// The fog copy of this moment for this client world and session, null without one. Asking keeps the copy fresh.
+std::shared_ptr<const FogSnapshot> current_fog() {
     g_fog_asked.store(now_ms());
-    if (!explored) return false;
     KilnClientState st{};
-    if (!current_client(&st)) return false;
+    if (!current_client(&st)) return nullptr;
     std::shared_ptr<const FogSnapshot> snap;
     {
         std::lock_guard lock(g_fog_mu);
         snap = g_fog;
     }
-    if (!snap || snap->generation != st.generation || snap->info.session != st.client_session) return false;
-    const auto& f = snap->info;
-    float value = 0;
-    const double width = snap->world_width;
+    if (!snap || snap->generation != st.generation || snap->info.session != st.client_session) return nullptr;
+    return snap;
+}
+
+// 0 unexplored .. 1 explored at a world point; outside the map 0.
+float fog_value(const FogSnapshot& snap, double x, double z) {
+    const auto& f = snap.info;
+    const double width = snap.world_width;
     if (std::isfinite(x) && std::isfinite(z) && x >= 0 && z >= 0 && x < width && z <= f.world_depth) {
         const double row = (f.world_depth - z) / f.texel_metres;
         const double col = x / f.texel_metres;
         if (row >= 0 && row < f.height && col < f.width)
-            value = snap->bytes[static_cast<size_t>(row) * f.width + static_cast<size_t>(col)] / 255.0f;
+            return snap.bytes[static_cast<size_t>(row) * f.width + static_cast<size_t>(col)] / 255.0f;
     }
-    *explored = value;
+    return 0;
+}
+
+bool api_fog_at(double x, double z, float* explored) {
+    note_call("fog_at");
+    if (g_side == KILN_SIDE_SERVER) return false;
+    g_fog_asked.store(now_ms());
+    if (!explored) return false;
+    const auto snap = current_fog();
+    if (!snap) return false;
+    *explored = fog_value(*snap, x, z);
     return true;
 }
 
@@ -206,6 +221,15 @@ uint32_t api_map_markers(EmfGameMarker* out, uint32_t cap) {
     return count;
 }
 }  // namespace
+
+// A canvas's FOG command (canvas_host.cpp): the copy of this moment, kept by the sampler for as long as it is used.
+bool fog_source(std::function<float(double, double)>* out) {
+    if (g_side == KILN_SIDE_SERVER) return false;
+    const auto snap = current_fog();
+    if (!snap) return false;
+    *out = [snap](double x, double z) { return fog_value(*snap, x, z); };
+    return true;
+}
 
 void fill_map(EmfApi* t) {
     t->map_cursor = &api_map_cursor;
