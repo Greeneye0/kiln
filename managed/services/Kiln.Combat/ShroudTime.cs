@@ -5,6 +5,7 @@ namespace Kiln;
 [Flags]
 public enum ShroudTimeAreas : uint
 {
+    /// <summary>No area permits a grant.</summary>
     None = 0,
     /// <summary>Ordinary dangerous Shroud.</summary>
     Dangerous = 1,
@@ -15,17 +16,29 @@ public enum ShroudTimeAreas : uint
 /// <summary>Only Applied confirms an increase. Indeterminate may have changed the timer.</summary>
 public enum ShroudTimeOutcome : uint
 {
+    /// <summary>The server could not obtain the services or readings needed for this request.</summary>
     Unavailable = 0,
+    /// <summary>The server read back a positive increase within the requested amount.</summary>
     Applied = 1,
+    /// <summary>The requested number of seconds was zero or negative.</summary>
     InvalidAmount = 2,
+    /// <summary>The call was outside the server Post phase.</summary>
     WrongPhase = 3,
+    /// <summary>The supplied player session is no longer current.</summary>
     SessionChanged = 4,
+    /// <summary>The player was dead or still spawning.</summary>
     Dead = 5,
+    /// <summary>The area reading was unavailable or inconsistent, or the player was underwater.</summary>
     UnknownFog = 6,
+    /// <summary>The player was in deadly Shroud.</summary>
     DeathFog = 7,
+    /// <summary>The area flags were invalid or excluded the current area.</summary>
     AreaDenied = 8,
+    /// <summary>The timer had already run out.</summary>
     Expired = 9,
+    /// <summary>The current timer or its modifiers failed validation.</summary>
     InvalidRange = 10,
+    /// <summary>The timer was already at or above its limit.</summary>
     Full = 11,
     /// <summary>A write was attempted and its effect is uncertain. Do not retry or award the same pickup again.</summary>
     Indeterminate = 12
@@ -33,6 +46,11 @@ public enum ShroudTimeOutcome : uint
 
 /// <summary>A synchronous server result, in whole seconds. The readings are zero if unavailable.
 /// On Indeterminate, After is zero if readback failed. Only AppliedSeconds is a confirmed gain.</summary>
+/// <param name="Outcome">Whether the server confirmed a gain, refused the request or could not verify a write.</param>
+/// <param name="Before">Seconds remaining when the server first read the timer, or zero if unavailable.</param>
+/// <param name="After">Seconds remaining on readback. A refusal keeps the initial reading. A failed readback gives zero.</param>
+/// <param name="Maximum">The time limit in seconds at the initial reading, or zero if unavailable.</param>
+/// <param name="AppliedSeconds">The confirmed increase in seconds. Zero for any outcome other than <see cref="ShroudTimeOutcome.Applied"/>.</param>
 public readonly record struct ShroudTimeGain(ShroudTimeOutcome Outcome, int Before, int After, int Maximum, int AppliedSeconds);
 
 public static unsafe partial class Attributes
