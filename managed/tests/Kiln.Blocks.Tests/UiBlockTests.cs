@@ -1205,6 +1205,46 @@ public sealed class UiBlockTests : IDisposable
     }
 
     [Fact]
+    public void Key_binding_block_compilation_preserves_localized_help_and_omits_blank_help_from_lowered_json()
+    {
+        var withHelp = new KeyBindingBlock
+        {
+            Key = "F", Description = "Highlight nearby",
+            Help = UiText.Of(("en", "Double-tap during gameplay to reveal nearby objects for 14 seconds."), ("de", "Im Spiel doppelt tippen.")),
+            Does = new UiAction { Toast = "ping" },
+        };
+        var deOnly = new KeyBindingBlock
+        {
+            Key = "G", Description = "Highlight nearby DE",
+            Help = UiText.Of(("de", "Nur Deutsch.")),
+            Does = new UiAction { Toast = "ping" },
+        };
+        var blankHelp = new KeyBindingBlock
+        {
+            Key = "H", Description = "No help",
+            Help = "   ",
+            Does = new UiAction { Toast = "ping" },
+        };
+
+        var mod = NewMod();
+        var (_, withLow) = Lower(mod, "with-help", withHelp);
+        var (_, deLow) = Lower(mod, "de-only-help", deOnly);
+        var (_, blankLow) = Lower(mod, "blank-help", blankHelp);
+        Assert.Equal("Double-tap during gameplay to reveal nearby objects for 14 seconds.",
+            (string?)withLow.Json["keyBinding"]!["help"]);
+        Assert.Equal("Nur Deutsch.", (string?)deLow.Json["keyBinding"]!["help"]);
+        Assert.Null(blankLow.Json["keyBinding"]!["help"]);
+
+        var defined = Define("with-help", withHelp);
+        Define("de-only-help", deOnly, defined);
+        Define("blank-help", blankHelp, defined);
+        Assert.Equal(3, _game.Keys.Count);
+        Assert.Equal("Im Spiel doppelt tippen.", _game.Keys[0].Plan.Block.Help!.For("de-de"));
+        Assert.Equal("Nur Deutsch.", _game.Keys[1].Plan.Block.Help!.For("de-de"));
+        Assert.Equal("   ", _game.Keys[2].Plan.Block.Help!.For("en-us"));
+    }
+
+    [Fact]
     public void A_key_that_toggles_a_config_value_writes_it_on_the_tick()
     {
         Define("flip", new KeyBindingBlock { Key = "Ctrl+K", Does = new UiAction { Toggle = "config.clock.show" } });
