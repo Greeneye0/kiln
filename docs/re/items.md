@@ -1566,7 +1566,8 @@ contracts. That covers six server and seven client images. It does not establish
 - The simple config worker at `0x99ea40` walks 24-byte descriptors. ID, type hash and data offset are at
   +4, +8 and +14. The instance owns a pointer and byte count at +24 and +32. The numeric kinds here are
   Sint32, Uint32, Float, Bool and signed 64-bit nanosecond Time. The managed API sends seconds for Time.
-  The worker validates the bound type and extent before writing. A flat value unlinks only matching scaled
+  The worker checks the shared ImpactVariable descriptor's size at +12 against the bound type and
+  verifies the extent in the data buffer before writing. A flat value unlinks only matching scaled
   entries from the four 32-byte records at +0x168 (ID +12, count at +0x1e8, see `0x99e0b3`).
   Overriding an absent ID does not add a variable to a program or start another program.
 - The equipped slot check at `0x1483bf` (`0x38b12f` hosted) compares the current and desired PIDE after

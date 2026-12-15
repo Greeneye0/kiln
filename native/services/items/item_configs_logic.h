@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <iterator>
 
+#include "../abilities/engine.h"
 #include "services/kiln_items.h"
 
 namespace kitems::cfg {
@@ -28,14 +29,9 @@ inline constexpr uint32_t kTypeHashBool   = 0xc894953du;  // 1 byte
 // Game BuffDuration config ID read directly by applyBuffCore (0x161024 / 0x3b851d).
 inline constexpr uint32_t kConfigBuffDuration = 0xbee6d4a9u;
 
-// Impact program variable descriptor layout (stride 0x18 bytes; applySimpleConfig 0x99eb02..0x99ec58).
-inline constexpr size_t kImpactVarStride = 0x18;
-inline constexpr size_t kImpactVarConfigId = 0x04;
-inline constexpr size_t kImpactVarTypeHash = 0x08;
-inline constexpr size_t kImpactVarOffset = 0x0e;
-
 // Scaled config array in ImpactInstance (applyScaledConfig 0x99e0b3..0x99e1e2): max 4 entries of 0x20 bytes.
 inline constexpr uint32_t kScaledMax = 4;
+// kiln-game-value: sigdb items/CfgInst.scaledCount - items/CfgInst.scaledBase must equal kScaledMax times this stride.
 inline constexpr size_t kScaledStride = 0x20;
 
 inline constexpr size_t kMaxItems = 16384;
@@ -241,17 +237,13 @@ inline uint32_t apply_to_instance(uint8_t* instance_bytes, uint8_t* data, size_t
     for (uint32_t e = 0; e < count; ++e) {
         const auto& ov = entries[e];
         for (uint32_t v = 0; v < var_count; ++v) {
-            const uint8_t* desc = vars + static_cast<size_t>(v) * kImpactVarStride;
-            uint32_t cid = 0, th = 0;
-            uint16_t off = 0;
-            std::memcpy(&cid, desc + kImpactVarConfigId, 4);
-            if (cid != ov.config_id) continue;
-            std::memcpy(&th, desc + kImpactVarTypeHash, 4);
-            std::memcpy(&off, desc + kImpactVarOffset, 2);
-            if (write_var_value(data, data_size, off, th, ov)) {
+            kab::ImpactVariable desc{};
+            std::memcpy(&desc, vars + static_cast<size_t>(v) * sizeof desc, sizeof desc);
+            if (desc.config_id != ov.config_id) continue;
+            if (desc.size == type_hash_width(desc.type) && write_var_value(data, data_size, desc.offset, desc.type, ov)) {
                 ++applied;
                 if (instance_bytes)
-                    remove_scaled_entry(instance_bytes, scaled_base_off, scaled_id_off, scaled_count_off, cid);
+                    remove_scaled_entry(instance_bytes, scaled_base_off, scaled_id_off, scaled_count_off, desc.config_id);
             }
             break;
         }

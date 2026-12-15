@@ -298,13 +298,15 @@ bool addresses(uint32_t side) {
     if (g_l.entry_pide != g_l.entry_item + 4 || ammo_info <= 0x18 || vars_off == 0 ||
         g_l.inst_scaled_id < g_l.inst_scaled_base || g_l.inst_scaled_id - g_l.inst_scaled_base + 4 > cfg::kScaledStride)
         return false;
-    g_l.entry_ammo_stride = ammo_info - 0x18;  // usedItemInfo at +0x18, ammoItemInfo at +0x40 => stride 0x28
+    // kiln-game-value: sigdb items/CfgEntry.ammoInfo is checked against the used ItemInfo pointer at +0x18 and the measured 40-byte stride below.
+    g_l.entry_ammo_stride = ammo_info - 0x18;
     g_l.buff_pide = g_l.buff_item + 4;         // ItemInstanceInfo: item at +0x08, pide at +0x0c => +4 in BuffCtx
     // Accept only the layouts measured in item_configs_sigdb_test.py. The two earliest
     // images on each side have a different ItemInfo offset, but identical instance fields.
-    if ((info_impact_values != 1528 && info_impact_values != 1532) || vars_off != 0x28 ||
+    if ((info_impact_values != 1528 && info_impact_values != 1532) || vars_off != offsetof(kab::ProgramHeader, layout) ||
         g_l.init_impact != 0x70 || g_l.init_system != 0xe0 || g_l.impact_id != 0x14 ||
-        g_l.inst_owner != 8 || g_l.inst_data != 0x18 || g_l.inst_data_size != 0x20 || g_l.inst_flags != 0x1f2 ||
+        g_l.inst_owner != 8 || g_l.inst_data != kab::Engine::inst_data || g_l.inst_data_size != kab::Engine::inst_data_size ||
+        g_l.inst_flags != 0x1f2 ||
         g_l.inst_scaled_base != 0x168 || g_l.inst_scaled_count != g_l.inst_scaled_base + cfg::kScaledStride * cfg::kScaledMax ||
         g_l.inst_scaled_id != g_l.inst_scaled_base + 12 || g_l.slot_registry != 0x78 ||
         g_l.slot_pide != 12 || g_l.slot_impact != 20 || g_l.entry_ammo_stride != 40 || g_l.entry_item != 8 ||

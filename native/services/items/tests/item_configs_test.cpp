@@ -114,6 +114,8 @@ struct FakeVarsBlob {
         std::memset(p, 0, 0x18);
         std::memcpy(p + 0x04, &config_id, 4);
         std::memcpy(p + 0x08, &type_hash, 4);
+        const auto width = static_cast<uint16_t>(cfg::type_hash_width(type_hash));
+        std::memcpy(p + 0x0c, &width, 2);
         std::memcpy(p + 0x0e, &off, 2);
         ++count;
     }
@@ -485,6 +487,15 @@ int main(int argc, char** argv) {
     CHECK(rem_scaled == 0x9999aaaau);
     // Sibling SwordB untouched!
     CHECK(hpB == 10 && clB == 99);
+
+    // The backing allocation may fit four bytes even though this particular
+    // descriptor owns only two. Leave both it and the neighboring bytes intact.
+    auto narrow = vars;
+    const uint16_t short_field = 2;
+    std::memcpy(narrow.raw + 0x0c, &short_field, sizeof short_field);
+    run_apply(kSwordType, kSwordA, 0, 0, 12, narrow);
+    std::memcpy(&hpB, instB.data, 4);
+    CHECK(hpB == 10);
 
     // Wrong ImpactSystem (e.g. client world on hosted client) does nothing!
     FakeImpactInstance instWrong{};
