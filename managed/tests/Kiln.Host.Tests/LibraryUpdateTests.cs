@@ -219,12 +219,19 @@ public sealed partial class LibraryIntegrationTests
     [Fact]
     public void TheOptionalClrGetterInAMethodBodyIsRefusedEvenWithTheProviderInstalled()
     {
-        var source = Path.Combine(Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES")!, "rejected");
+        var packages = Environment.GetEnvironmentVariable("KILN_LIBRARY_PACKAGES")!;
+        var source = Path.Combine(packages, "rejected");
+        var controls = Path.Combine(packages, "controls");
         var bad = Directory.CreateDirectory(Path.Combine(ModsDir, "clr-optional")).FullName;
         foreach (var name in new[] { Manifest.FileName, "ClrOptional.dll" })
             File.Copy(Path.Combine(source, name), Path.Combine(bad, name));
-        Install("SampleLib", "sample-lib");
+        var provider = Assert.Single(Directory.EnumerateFiles(controls, "sample-lib-*.kiln"));
+        var folder = Path.Combine(ModsDir, "sample-lib");
+        ZipFile.ExtractToDirectory(provider, folder);
+        Assert.True(File.Exists(Path.Combine(folder, "SampleLib.Api.dll")));
+        Assert.Equal("=" + LibraryManifest.FixtureApi, ModCandidate.Read(folder).Manifest!.ApiVersion);
         Sample("Market", true);
+        var options = new ModManagerOptions { Libraries = LibraryTarget.Fixture, KilnVersion = "0.2.62" };
         foreach (var packed in new[] { false, true })
         {
             if (packed)
@@ -235,7 +242,7 @@ public sealed partial class LibraryIntegrationTests
             var candidate = ModCandidate.Read(packed ? bad + ".kiln" : bad);
             Assert.Contains("cannot reference CLR assembly SampleLib.Api", candidate.Error);
             var host = new FakeHost();
-            using var manager = NewManager(host, new ModManagerOptions { Libraries = LibraryTarget.Fixture, KilnVersion = "0.2.62" });
+            using var manager = NewManager(host, options);
             manager.PreparePackageFiles();
             manager.LoadAll();
             Assert.True(manager.Find("sample-lib") is not null, host.Dump());
@@ -244,6 +251,17 @@ public sealed partial class LibraryIntegrationTests
             Assert.DoesNotContain("mod:clr-optional", host.OwnerIds.Values);
             manager.UnloadAll("done");
         }
+        // The same manifest, optional dependencies and provider exports must
+        // succeed when only the method body with the CLR reference is absent.
+        var clean = Assert.Single(Directory.EnumerateFiles(controls, "clr-optional-*.kiln"));
+        File.Copy(clean, bad + ".kiln", overwrite: true);
+        var accepted = new FakeHost();
+        using var control = NewManager(accepted, options);
+        control.PreparePackageFiles();
+        control.LoadAll();
+        foreach (var id in new[] { "sample-lib", "market", "clr-optional" })
+            Assert.True(control.Find(id) is not null, accepted.Dump());
+        control.UnloadAll("done");
     }
 #endif
 

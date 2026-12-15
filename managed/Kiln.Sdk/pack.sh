@@ -95,6 +95,7 @@ dotnet build "$repo/managed/Kiln.TestKit/Kiln.TestKit.csproj" -c Release -o "$tk
 # Kiln.TestKit depends on Kiln.Api [this version]. That restore uses a NuGet config of its own (RestoreConfigFile): the feed
 # being built and nuget.org, with every Kiln.* id mapped to the feed only, so a package a stranger published on nuget.org
 # under a Kiln id and this version can never be taken (kiln#205). Everything else comes from nuget.org.
+upstream=${KILN_NUGET_UPSTREAM:-https://api.nuget.org/v3/index.json}
 restore_cfg=$out/mdk-pack.nuget.config
 {
   echo '<?xml version="1.0" encoding="utf-8"?>'
@@ -102,7 +103,7 @@ restore_cfg=$out/mdk-pack.nuget.config
   echo '  <packageSources>'
   echo '    <clear />'
   printf '    <add key="kiln-local" value="%s" />\n' "${feed//&/&amp;}"
-  echo '    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />'
+  printf '    <add key="nuget.org" value="%s" />\n' "${upstream//&/&amp;}"
   echo '  </packageSources>'
   echo '  <packageSourceMapping>'
   echo '    <packageSource key="kiln-local"><package pattern="Kiln.*" /></packageSource>'

@@ -1,0 +1,191 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Kiln contributors",
+  "classifications": [
+    "Kiln",
+    "Enshrouded",
+    "Mod",
+    "Library"
+  ],
+  "identity": "Kiln.Templates.Library",
+  "groupIdentity": "Kiln.Templates.Library",
+  "name": "Kiln mod: community library",
+  "description": "A Kiln community library mod (C# binding 1): declares a versioned public contract in kiln.mod.json, generates typed keys, a consumer contract pin and API docs, and packs to a .kiln archive.",
+  "shortName": "kiln-library",
+  "sourceName": "KilnLibrary1",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project",
+    "kiln.kind": "code"
+  },
+  "forms": {
+    "kebab": {
+      "identifier": "kebabCase"
+    },
+    "escUnderscore": {
+      "identifier": "replace",
+      "pattern": "_",
+      "replacement": "_5F"
+    },
+    "escDash": {
+      "identifier": "replace",
+      "pattern": "-",
+      "replacement": "_2D"
+    },
+    "escDot": {
+      "identifier": "replace",
+      "pattern": "\\.",
+      "replacement": "_2E"
+    },
+    "escDigit": {
+      "identifier": "replace",
+      "pattern": "^([0-9])",
+      "replacement": "_$1"
+    },
+    "upA": { "identifier": "replace", "pattern": "^a", "replacement": "A" },
+    "upB": { "identifier": "replace", "pattern": "^b", "replacement": "B" },
+    "upC": { "identifier": "replace", "pattern": "^c", "replacement": "C" },
+    "upD": { "identifier": "replace", "pattern": "^d", "replacement": "D" },
+    "upE": { "identifier": "replace", "pattern": "^e", "replacement": "E" },
+    "upF": { "identifier": "replace", "pattern": "^f", "replacement": "F" },
+    "upG": { "identifier": "replace", "pattern": "^g", "replacement": "G" },
+    "upH": { "identifier": "replace", "pattern": "^h", "replacement": "H" },
+    "upI": { "identifier": "replace", "pattern": "^i", "replacement": "I" },
+    "upJ": { "identifier": "replace", "pattern": "^j", "replacement": "J" },
+    "upK": { "identifier": "replace", "pattern": "^k", "replacement": "K" },
+    "upL": { "identifier": "replace", "pattern": "^l", "replacement": "L" },
+    "upM": { "identifier": "replace", "pattern": "^m", "replacement": "M" },
+    "upN": { "identifier": "replace", "pattern": "^n", "replacement": "N" },
+    "upO": { "identifier": "replace", "pattern": "^o", "replacement": "O" },
+    "upP": { "identifier": "replace", "pattern": "^p", "replacement": "P" },
+    "upQ": { "identifier": "replace", "pattern": "^q", "replacement": "Q" },
+    "upR": { "identifier": "replace", "pattern": "^r", "replacement": "R" },
+    "upS": { "identifier": "replace", "pattern": "^s", "replacement": "S" },
+    "upT": { "identifier": "replace", "pattern": "^t", "replacement": "T" },
+    "upU": { "identifier": "replace", "pattern": "^u", "replacement": "U" },
+    "upV": { "identifier": "replace", "pattern": "^v", "replacement": "V" },
+    "upW": { "identifier": "replace", "pattern": "^w", "replacement": "W" },
+    "upX": { "identifier": "replace", "pattern": "^x", "replacement": "X" },
+    "upY": { "identifier": "replace", "pattern": "^y", "replacement": "Y" },
+    "upZ": { "identifier": "replace", "pattern": "^z", "replacement": "Z" },
+    "contractOwner": {
+      "identifier": "chain",
+      "steps": [
+        "escUnderscore",
+        "escDash",
+        "escDot",
+        "escDigit",
+        "upA", "upB", "upC", "upD", "upE", "upF", "upG", "upH", "upI", "upJ", "upK", "upL", "upM",
+        "upN", "upO", "upP", "upQ", "upR", "upS", "upT", "upU", "upV", "upW", "upX", "upY", "upZ"
+      ]
+    },
+    "areaExactApi": {
+      "identifier": "replace",
+      "pattern": "^api$",
+      "replacement": "_Api"
+    },
+    "areaOther": {
+      "identifier": "replace",
+      "pattern": "^(?!_Api$).+$",
+      "replacement": "Api"
+    },
+    "contractArea": {
+      "identifier": "chain",
+      "steps": [
+        "areaExactApi",
+        "areaOther"
+      ]
+    }
+  },
+  "symbols": {
+    "modId": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "",
+      "description": "Mod id ([a-z0-9][a-z0-9._-]*); default: the name in kebab-case"
+    },
+    "modIdDefault": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "kebab"
+    },
+    "modIdValue": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": {
+        "sourceVariableName": "modId",
+        "fallbackVariableName": "modIdDefault"
+      },
+      "replaces": "kiln-mod-id"
+    },
+    "contractOwnerFromModId": {
+      "type": "derived",
+      "valueSource": "modId",
+      "valueTransform": "contractOwner"
+    },
+    "contractOwnerFromDefault": {
+      "type": "derived",
+      "valueSource": "modIdDefault",
+      "valueTransform": "contractOwner"
+    },
+    "contractOwnerValue": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": {
+        "sourceVariableName": "contractOwnerFromModId",
+        "fallbackVariableName": "contractOwnerFromDefault"
+      },
+      "replaces": "KILN_CONTRACT_OWNER"
+    },
+    "contractAreaFromModId": {
+      "type": "derived",
+      "valueSource": "modId",
+      "valueTransform": "contractArea"
+    },
+    "contractAreaFromDefault": {
+      "type": "derived",
+      "valueSource": "modIdDefault",
+      "valueTransform": "contractArea"
+    },
+    "contractAreaValue": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": {
+        "sourceVariableName": "contractAreaFromModId",
+        "fallbackVariableName": "contractAreaFromDefault"
+      },
+      "replaces": "KILN_CONTRACT_AREA"
+    },
+    "kilnSdkVersion": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "0.2.0",
+      "replaces": "KILN_SDK_VERSION",
+      "description": "Kiln.Sdk version (the MDK this template came with)"
+    },
+    "feed": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "",
+      "replaces": "KILN_FEED",
+      "description": "Local NuGet feed holding Kiln.Sdk/Kiln.Api (writes a nuget.config next to the project)"
+    },
+    "hasFeed": {
+      "type": "computed",
+      "value": "(feed != \"\")"
+    },
+    "server": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "",
+      "replaces": "KILN_SERVER",
+      "description": "Server folder (with enshrouded_server.exe) for dotnet build -t:KilnDeploy"
+    },
+    "hasServer": {
+      "type": "computed",
+      "value": "(server != \"\")"
+    }
+  },
+  "postActions": []
+}

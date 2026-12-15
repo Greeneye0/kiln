@@ -41,7 +41,8 @@ public sealed partial class LibraryKeysTests : IDisposable
         Assert.Contains("1.1.0", page);
         Assert.Contains("goldMinor", page);
         Assert.Contains("RangeMismatch", page);
-        Assert.Contains("C and Lua", page);
+        Assert.Contains("Check each language adapter separately.", page);
+        Assert.DoesNotContain("C and Lua adapters are unavailable", page);
         Assert.DoesNotContain("Market.dll", page);
         Assert.DoesNotContain(_dir, page);
         var reference = JsonNode.Parse(File.ReadAllText(Path.Combine(_dir, "market.contract.json")))!;
