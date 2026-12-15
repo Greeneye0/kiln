@@ -21,7 +21,7 @@ internal static partial class KilnShell
 internal readonly record struct HudPageData(IReadOnlyList<HudEntry> Entries, HudInputs Inputs);
 
 /// <summary>The HUD page.</summary>
-internal sealed class PageHud : IKilnPage
+internal sealed partial class PageHud : IKilnPage
 {
     /// <summary>Whether HUD is on the rail: the game is in a world (there is no HUD to arrange elsewhere). Tests set it.</summary>
     internal static Func<bool> Listed = static () => Client.InGame;
@@ -85,23 +85,39 @@ internal sealed class PageHud : IKilnPage
         }
         var d = _d.Begin(ui, ctx);
         var data = Read();
+        data = data with { Inputs = data.Inputs with { BarsDraft = Bars.Dirty } };
         var avail = PageHudModel.Assess(data.Inputs);
         var groups = HudList.Groups(data.Entries);
         var flat = HudList.Flat(groups);
-        if (_chosen is null || flat.All(e => e.Key != _chosen)) _chosen = flat.FirstOrDefault()?.Key;
+        if (_chosen is null || (!IsBarKey(_chosen) && flat.All(e => e.Key != _chosen))) _chosen = flat.FirstOrDefault()?.Key ?? BarKeys[0];
         if (ctx.WantsFocus(FocusList) || ctx.WantsDefaultFocus()) _focusRow = true;
         var chosen = flat.FirstOrDefault(e => e.Key == _chosen);
         _canArrange = avail.CanArrange;
-        _canToggle = chosen is not null && PageHudModel.CanToggle(chosen, avail);
+        _canToggle = chosen is not null ? PageHudModel.CanToggle(chosen, avail) : BarOf(_chosen) is not null && PageHudModel.CanEditBars(data.Inputs, avail) && Bars.Support.Bars;
 
         var split = SystemSplit.Of(ctx.Content, d.S);
         DrawBook(d, ctx, split.Book, groups, flat, avail, data);
-        DrawInfo(d, ctx, split.Info, chosen, flat, avail);
+        if (IsBarKey(_chosen)) DrawBarsInfo(d, ctx, split.Info, _chosen!, avail, data);
+        else DrawInfo(d, ctx, split.Info, chosen, flat, avail);
         HotKeys(ui, ctx, chosen, avail);
     }
 
-    // Nothing of the page's own is open for Back to close.
-    public bool Back(ShellPageContext ctx) => !UiWidgets.Available && Legacy.Back(ctx);
+    // The colour picker, then the question about unsaved changes to the bars, are the page's own layers for Back to close.
+    public bool Back(ShellPageContext ctx)
+    {
+        if (!UiWidgets.Available) return Legacy.Back(ctx);
+        if (_pick is not null)
+        {
+            _pick = null;
+            return true;
+        }
+        if (_bars is { Dirty: true })
+        {
+            AskDiscardBars();
+            return true;
+        }
+        return false;
+    }
 
     public void Hints(ShellHintList hints, ShellPageContext ctx)
     {
@@ -116,7 +132,13 @@ internal sealed class PageHud : IKilnPage
 
     public bool Open(string target, ShellPageContext ctx) => false;
 
-    public void Hidden() => _status = "";
+    // Leaving the page (another section, the menu closing) drops what was not applied: the lease is let go and the saved bars come back.
+    public void Hidden()
+    {
+        _status = "";
+        _pick = null;
+        _bars?.Discard();
+    }
 
     // H / X: hide or show the chosen entry; A / Y: Arrange on screen. Letters and buttons the shell hands the page only while no
     // text field has the keyboard and no confirmation is up.
@@ -124,6 +146,8 @@ internal sealed class PageHud : IKilnPage
     {
         if (ctx.ModalUp) return;
         if (chosen is not null && PageHudModel.CanToggle(chosen, avail) && (ctx.Letter('H') || ui.KeyPressed(UiKey.GamepadX))) Edit(chosen, PageHudModel.ToggleHidden);
+        else if (chosen is null && _canToggle && BarOf(_chosen) is { } bar && (ctx.Letter('H') || ui.KeyPressed(UiKey.GamepadX)))
+            ChangeBars(l => BarsOps.SetHidden(l, bar, l.Of(bar).Hidden != true));
         if (avail.CanArrange && (ctx.Letter('A') || ui.KeyPressed(UiKey.GamepadY))) StartArranging(ctx);
     }
 
@@ -214,6 +238,7 @@ internal sealed class PageHud : IKilnPage
         HudReason.PausedMenu => KilnText.T("hudpage.note.paused", ("how", HowToStart())),
         HudReason.OtherScreen => KilnText.T("hudpage.note.other", ("how", HowToStart())),
         HudReason.EditorBusy => KilnText.T("hudpage.note.busy"),
+        HudReason.BarsPending => KilnText.T("hudpage.note.bars_pending"),
         _ => "",
     };
 
@@ -225,28 +250,58 @@ internal sealed class PageHud : IKilnPage
     private void Rows(SystemDraw d, ShellPageContext ctx, IReadOnlyList<HudGroup> groups, IReadOnlyList<HudEntry> flat)
     {
         var ui = d.Ui;
-        // one list of captions and entries: a caption row for each group, then its entries
-        var rows = new List<(HudGroup? Group, HudEntry? Entry)>(flat.Count + groups.Count);
-        var captions = new List<int>(groups.Count);
+        // one list of captions and entries: a caption row for each group, then its entries; the player's bars are a group of their
+        // own after the game's parts (they are drawn by the game's HUD, but are not parts of Hud.Panels)
+        var rows = new List<(HudGroup? Group, HudEntry? Entry, string? Bar)>(flat.Count + groups.Count + BarKeys.Length + 1);
+        var captions = new List<int>(groups.Count + 1);
+        var barsAdded = false;
+        void AddBars()
+        {
+            barsAdded = true;
+            captions.Add(rows.Count);
+            rows.Add((null, null, BarCaptionKey));
+            foreach (var k in BarKeys) rows.Add((null, null, k));
+        }
         foreach (var g in groups)
         {
+            if (!barsAdded && g.Kind != HudGroupKind.Game) AddBars();
             captions.Add(rows.Count);
-            rows.Add((g, null));
-            foreach (var e in g.Entries) rows.Add((null, e));
+            rows.Add((g, null, null));
+            foreach (var e in g.Entries) rows.Add((null, e, null));
         }
+        if (!barsAdded) AddBars();
         _list.SetCaptions(captions);
-        var selected = rows.FindIndex(r => r.Entry is { } e && e.Key == _chosen);
+        var selected = rows.FindIndex(r => r.Entry is { } e && e.Key == _chosen || r.Bar is { } b && b == _chosen);
         _list.Selected = selected;
         if (_focusRow || _chosen != _listed) _list.Reveal();
         if (!_list.Begin(ui, "kiln.hud.list", rows.Count, d.T.Metric(UiMetric.LibraryRow))) return;
         var focused = false;
+        var layout = Bars.Layout;
+        var support = Bars.Support;
         foreach (var i in _list.Visible)
         {
             if ((uint)i >= (uint)rows.Count) break;
-            var (group, entry) = rows[i];
+            var (group, entry, bar) = rows[i];
             if (group is not null)
             {
                 ui.ListCaption(HudNames.Of(group), group.Entries.Count.ToString(System.Globalization.CultureInfo.CurrentCulture));
+                continue;
+            }
+            if (bar == BarCaptionKey)
+            {
+                ui.ListCaption(KilnText.T("hudbars.group"), BarKeys.Length.ToString(System.Globalization.CultureInfo.CurrentCulture));
+                continue;
+            }
+            if (bar is not null)
+            {
+                if (_focusRow && i == _list.Selected)
+                {
+                    ui.FocusKeyboardHere();
+                    _focusRow = false;
+                }
+                if (ui.ListRow("##kiln.hud.r" + bar, BarRowOf(bar, layout, support), new UiWidgetOptions { Selected = i == _list.Selected }))
+                    _list.Selected = i;
+                if (ui.LastWidget.Focused) focused = true;
                 continue;
             }
             var e = entry!;
@@ -260,7 +315,12 @@ internal sealed class PageHud : IKilnPage
             if (ui.LastWidget.Focused) focused = true;
         }
         _list.End();
-        if (_list.Selected >= 0 && _list.Selected < rows.Count && rows[_list.Selected].Entry is { } now) _chosen = now.Key;
+        if (_list.Selected >= 0 && _list.Selected < rows.Count)
+        {
+            var now = rows[_list.Selected];
+            if (now.Entry is { } ne) _chosen = ne.Key;
+            else if (now.Bar is { } nb && nb != BarCaptionKey) _chosen = nb;
+        }
         _listed = _chosen;
         if (focused || _list.Focused) ctx.Focused(FocusList);
     }
