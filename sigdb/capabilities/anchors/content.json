@@ -4,8 +4,8 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/content.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "managed/services/Kiln.Content/Content.cs:67": "public static bool Ready",
-    "managed/services/Kiln.Content/Content.cs:946-968": "/// (<c>equipment.visualEntity",
-    "managed/services/Kiln.Content/Content.cs:953-968": {"text": "public IReadOnlyList<string> SetRef(", "offset": 1},
+    "managed/services/Kiln.Content/Content.cs:947-969": "/// (<c>equipment.visualEntity",
+    "managed/services/Kiln.Content/Content.cs:954-969": {"text": "public IReadOnlyList<string> SetRef(", "offset": 1},
     "managed/services/Kiln.Content/ContentCapabilities.cs:20-21": {"text": "/// <summary>Kiln.Content's own row: this", "offset": 1},
     "managed/services/Kiln.Content/ContentCapabilities.cs:23-26": {"text": "/// <summary>Kiln.Content's own row: typed", "offset": 1},
     "managed/services/Kiln.Content/ContentCapabilities.cs:28-30": "/// <summary>Kiln.Content's session",
