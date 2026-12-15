@@ -103,7 +103,7 @@ fn bad(why: impl std::fmt::Display) -> Error {
     Error::new(ErrorCode::Schema, format!("kiln.mod.json: libraries: {why}"))
 }
 
-fn valid_owner(id: &str) -> bool {
+pub(crate) fn valid_owner(id: &str) -> bool {
     is_mod_id(id) && !id.ends_with('\n') && !matches!(id, "kiln" | "native" | "game" | "permissions" | "enshrouded")
         && !id.starts_with("kiln.") && !id.starts_with("native.")
 }

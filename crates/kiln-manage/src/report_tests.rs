@@ -4948,3 +4948,29 @@ fn prefer_system32_status_appears_in_support_report_summary_and_findings() {
     let n_srv = finding(&r_srv, "not-loaded");
     assert!(n_srv.text.contains("enshrouded_server.exe") && !n_srv.text.contains("Steam > Exit"), "{}", n_srv.text);
 }
+
+#[test]
+fn library_diagnostics_follow_the_same_boot_and_never_export_raw_report_fields() {
+    let f = Fx::healthy("library-report");
+    let mut snapshot: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/mismatch.json")).unwrap();
+    snapshot["pid"] = 412.into();
+    snapshot["written"] = "2026-11-10T11:00:01Z".into();
+    let shop = snapshot["mods"].as_array().unwrap().iter().position(|m| m["id"] == "shop").unwrap();
+    let note = snapshot["mods"][shop]["library"]["members"][0]["summary"].as_str().unwrap().to_string();
+    let read = |v: &serde_json::Value| {
+        f.w("kiln/state/mods.json", v.to_string());
+        build(&f.input())
+    };
+    let valid = read(&snapshot);
+    assert!(valid.summary.contains(&note), "{}", valid.summary);
+    assert!(valid.summary.contains("shop > market"));
+    snapshot["pid"] = 999.into();
+    assert!(!read(&snapshot).summary.contains(&note));
+    snapshot["pid"] = 412.into();
+    snapshot["mods"][shop]["library"]["members"][0]["summary"] = "unverified-private-payload".into();
+    let invalid = read(&snapshot);
+    assert!(!invalid.summary.contains("unverified-private-payload"));
+    let raw = file(&invalid, "game/kiln/state/mods.json").unwrap();
+    assert!(raw.contains("shop") && !raw.contains("unverified-private-payload"));
+}

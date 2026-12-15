@@ -35,3 +35,22 @@ fn discover_diff_and_preview_without_installing() {
     assert_eq!(pinned["proposed"], 0);
     assert!(pinned["manifest"].as_str().unwrap().contains("\"gate\": 0"));
 }
+
+#[test]
+fn show_the_host_snapshot_without_describing_it_as_live_or_exporting_paths() {
+    let state = "schema/fixtures/libraries/state/ordered.json";
+    let snapshot = kiln(&["status", state], 0);
+    assert_eq!(snapshot["scope"], "snapshot");
+    assert_eq!(snapshot["generation"], 1);
+    let market = snapshot["libraries"].as_array().unwrap().iter().find(|p| p["owner"] == "market").unwrap();
+    let discount = market["members"].as_array().unwrap().iter().find(|m| m["id"] == "market:api.discount").unwrap();
+    assert_eq!(discount["order"][0]["owner"], "loyalty");
+    assert_eq!(discount["order"][1]["after"][0], "loyalty");
+    assert!(!snapshot.to_string().contains("folder"));
+    let out = Command::new(env!("CARGO_BIN_EXE_kiln"))
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .args(["library", "status", state]).output().unwrap();
+    let output = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success() && output.contains("snapshot"));
+    assert!(output.contains("loyalty > guild") && output.contains("priority 0") && output.contains("after loyalty"), "{output}");
+}

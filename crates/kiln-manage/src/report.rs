@@ -2468,9 +2468,21 @@ impl Ctx<'_> {
                 let parsed = (json && !cut).then(|| serde_json::from_str::<serde_json::Value>(&text).ok()).flatten();
                 let body = match parsed {
                     Some(mut v) => {
+                        if name == "game/kiln/state/mods.json" {
+                            // Do not add a path for unverified prose, arguments or private fields
+                            // through the raw attachment after filtering the structured report.
+                            for row in v.get_mut("mods").and_then(|v| v.as_array_mut()).into_iter().flatten() {
+                                if row.get("library").is_none() { continue; }
+                                let valid = serde_json::from_value::<crate::state::ManagedMod>(row.clone())
+                                    .is_ok_and(|m| m.library_report().is_some());
+                                if !valid && let Some(obj) = row.as_object_mut() { obj.remove("library"); }
+                            }
+                        }
                         redact_json(&mut v);
                         serde_json::to_string_pretty(&v).unwrap_or_default()
                     }
+                    None if name == "game/kiln/state/mods.json" && text.contains("\"library\"") =>
+                        "Incomplete managed library state omitted.".to_string(),
                     None if json => redact_json_lines(&text),
                     None => text,
                 };
@@ -2994,6 +3006,13 @@ pub fn build(input: &ReportInput) -> Report {
             for x in &m.mods {
                 let st = format!("{:?}", x.state).to_lowercase();
                 let _ = writeln!(ls, "  {:<32} {:<16} {:<9}{}", x.id, x.version.as_deref().unwrap_or("-"), st, x.reason.as_deref().map(|r| format!(" {r}")).unwrap_or_default());
+                if let Some(report) = x.library_report() {
+                    for fact in &report.members {
+                        let _ = writeln!(ls, "    {} [{} {}]  {}", fact.chain.join(" > "), report.side,
+                            if fact.optional { "optional" } else { fact.direction.as_str() }, fact.summary);
+                    }
+                    if report.truncated { let _ = writeln!(ls, "    Additional library members omitted."); }
+                }
                 if x.state == crate::state::ManagedState::Skipped {
                     match x.reason.as_deref() {
                         Some(crate::profile::GAME_HOSTED_WAITING) => hosted.push(&x.id),

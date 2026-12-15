@@ -19,6 +19,8 @@ enum Command {
     List { #[arg(required = true)] inputs: Vec<PathBuf> },
     /// Explain a declared member, e.g. market:api.quote.
     Show { input: PathBuf, member: String },
+    /// Explain the last recorded library bindings in a host's state/mods.json file.
+    Status { input: PathBuf },
     /// Check static dependency edges in the supplied order. This cannot authorize a switch.
     Validate {
         #[arg(required = true)] inputs: Vec<PathBuf>,
@@ -47,6 +49,41 @@ fn read(paths: &[PathBuf]) -> Result<Vec<Artifact>> {
 pub fn run(args: Args, machine: bool) -> Result<i32> {
     let mut exit = 0;
     let value = match args.command {
+        Command::Status { input } => {
+            use std::io::Read;
+            const MAX: u64 = 16 * 1024 * 1024;
+            let mut bytes = Vec::new();
+            let file = std::fs::File::open(input).context("Could not open state/mods.json")?;
+            anyhow::ensure!(file.metadata()?.is_file(), "Expected a regular state/mods.json file");
+            file.take(MAX + 1).read_to_end(&mut bytes)?;
+            anyhow::ensure!(bytes.len() as u64 <= MAX, "State file exceeds 16 MiB");
+            let state: kiln_manage::state::ModsJson = serde_json::from_slice(&bytes).context("Invalid managed mod state")?;
+            anyhow::ensure!(state.format == 1, "Unknown managed state format");
+            let reports: Vec<_> = state.mods.iter().filter_map(|p| p.library_report()).collect();
+            if !machine {
+                println!("Host snapshot, generation {}. Current availability is unverified.", state.generation);
+                if reports.is_empty() { println!("No supported library reports in this snapshot."); }
+                for report in &reports {
+                    println!("{} {} on {} (Kiln {}, API {}, generation {})", report.owner, report.version,
+                        report.side, report.build, report.api, report.generation);
+                    for fact in &report.members {
+                        println!("  {}{}", if fact.optional { "optional  " } else { "" }, fact.summary);
+                        println!("    {}  {} {}  caller {}  executes as {}  calls {}  refusals {}  last {}",
+                            fact.chain.join(" > "), fact.kind, fact.stage, fact.caller.as_deref().unwrap_or("-"),
+                            fact.execution_owner, fact.calls, fact.refusals, fact.last_result.as_deref().unwrap_or("-"));
+                        for row in &fact.order {
+                            println!("    {}. {} {}  priority {}  before {}  after {}  {}  calls {}",
+                                row.position, row.owner, row.version, row.priority,
+                                row.before.join(", "), row.after.join(", "), row.status, row.calls);
+                        }
+                        if !fact.aliases.is_empty() { println!("    Shared with {}", fact.aliases.join(", ")); }
+                        if fact.truncated { println!("    Some order details omitted."); }
+                    }
+                    if report.truncated { println!("  Some members omitted."); }
+                }
+            }
+            json!({"scope":"snapshot", "generation":state.generation, "libraries":reports})
+        }
         Command::List { inputs } => {
             let artifacts = read(&inputs)?;
             if !machine {

@@ -187,3 +187,42 @@ fn an_operation_can_depend_only_on_an_imported_observation() {
         assert!(parse_kiln(&malformed).is_err(), "{malformed}");
     }
 }
+
+#[test]
+fn library_snapshot_is_optional_scoped_and_redacted() {
+    use kiln_manage::state::ModsJson;
+    let mut fixture: serde_json::Value = serde_json::from_str(
+        include_str!("../../../schema/fixtures/libraries/state/ordered.json")).unwrap();
+    let parse = |v: &serde_json::Value| serde_json::from_value::<ModsJson>(v.clone()).unwrap();
+    let state = parse(&fixture);
+    let (index, package) = state.mods.iter().enumerate().find(|(_, entry)| entry.id == "market").unwrap();
+    let report = package.library_report().unwrap();
+    let discount = report.members.iter().find(|m| m.id == "market:api.discount").unwrap();
+    assert_eq!(discount.order[0].priority, 10);
+    assert_eq!(discount.order[1].after, ["loyalty"]);
+    let value = fixture["mods"][index]["library"].clone();
+    for (field, bad) in [
+        ("format", serde_json::json!(999)),
+        ("version", serde_json::json!("0.1.0")),
+        ("owner", serde_json::json!("another-mod")),
+        ("secret", serde_json::json!("raw-payload")),
+        ("members", serde_json::json!(vec![value["members"][0].clone(); 65])),
+    ] {
+        fixture["mods"][index]["library"] = value.clone();
+        fixture["mods"][index]["library"][field] = bad;
+        let filtered = parse(&fixture);
+        assert_eq!(filtered.mods[index].id, "market");
+        assert!(filtered.mods[index].library_report().is_none(), "{field}");
+    }
+    for (field, bad) in [
+        ("caller", "bad\nid"), ("summary", "log from /private/root"), ("summary", "unrelated untrusted text"),
+        ("lastResult", "0x1234"), ("remedy", "install a different tool"), ("status", "unknown"),
+        ("provider", "unrelated"), ("conflictField", "/path"), ("id", "unqualified"),
+    ] {
+        fixture["mods"][index]["library"] = value.clone();
+        fixture["mods"][index]["library"]["members"][0][field] = serde_json::json!(bad);
+        assert!(parse(&fixture).mods[index].library_report().is_none(), "{field}");
+    }
+    fixture["mods"][index].as_object_mut().unwrap().remove("library");
+    assert!(parse(&fixture).mods[index].library_report().is_none());
+}

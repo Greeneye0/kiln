@@ -124,6 +124,7 @@ pub mod addons;
 pub mod mod_package;
 pub mod manifest;
 pub mod community_libraries;
+pub mod library_state;
 pub mod library_tools;
 pub mod mod_age;
 pub mod mod_icons;
