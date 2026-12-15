@@ -13,7 +13,32 @@
     "retry": "Tentar de novo",
     "inactive": "Apenas configurações. Importe ou ative {id} para usar o mod no jogo.",
     "controls": "Configurações de {id}",
-    "label": "Configurações · {name}"
+    "label": "Configurações · {name}",
+    "engineId": "{engine} · {id}",
+    "sameName": "{name} ({engine} · {id})",
+    "turnBackOn": "Ativar de novo",
+    "turnOnTarget": "Ativar {name}",
+    "switchedOffTitle": "{name} está desativado",
+    "switchedOffDetail": {
+      "one": "{settings} continua ativado apenas para configurações e não trará funções no jogo sem {gameplay}.",
+      "other": "{settings} continuam ativados apenas para configurações e não trarão funções no jogo sem {gameplay}."
+    },
+    "removeLeavesOn": {
+      "one": "{settings} continuará ativado apenas para configurações e não trará funções no jogo após remover {gameplay}.",
+      "other": "{settings} continuarão ativados apenas para configurações e não trarão funções no jogo após remover {gameplay}."
+    },
+    "removeLeavesOff": {
+      "one": "{settings} continuará na sua lista apenas para configurações e ficará sem o mod de jogo após remover {gameplay}.",
+      "other": "{settings} continuarão na sua lista apenas para configurações e ficarão sem o mod de jogo após remover {gameplay}."
+    },
+    "removeSameName": {
+      "one": "Outro mod com este nome usa outro motor e continua na sua lista: {others}. Somente {target} será removido.",
+      "other": "Outros mods com este nome usam outro motor e continuam na sua lista: {others}. Somente {target} será removido."
+    },
+    "removeSameNameMany": {
+      "one": "Outro mod com o mesmo nome usa outro motor e continua na sua lista: {others}. Somente os mods listados serão removidos.",
+      "other": "Outros mods com o mesmo nome usam outro motor e continuam na sua lista: {others}. Somente os mods listados serão removidos."
+    }
   },
   "updates": {
     "crucible": {

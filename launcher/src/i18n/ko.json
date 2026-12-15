@@ -13,7 +13,32 @@
     "retry": "다시 시도",
     "inactive": "설정만 있습니다. 게임에서 사용하려면 {id} 모드를 가져오거나 켜세요.",
     "controls": "{id} 설정",
-    "label": "설정 · {name}"
+    "label": "설정 · {name}",
+    "engineId": "{engine} · {id}",
+    "sameName": "{name} ({engine} · {id})",
+    "turnBackOn": "다시 켜기",
+    "turnOnTarget": "{name} 켜기",
+    "switchedOffTitle": "{name} 꺼짐",
+    "switchedOffDetail": {
+      "one": "{settings} 모드는 설정 전용으로 켜져 있지만 {gameplay} 없이는 게임 기능이 동작하지 않습니다.",
+      "other": "{settings} 모드는 설정 전용으로 켜져 있지만 {gameplay} 없이는 게임 기능이 동작하지 않습니다."
+    },
+    "removeLeavesOn": {
+      "one": "{gameplay} 모드를 제거하면 {settings} 모드는 설정 전용으로 켜진 채 남아 게임 기능이 동작하지 않습니다.",
+      "other": "{gameplay} 모드를 제거하면 {settings} 모드는 설정 전용으로 켜진 채 남아 게임 기능이 동작하지 않습니다."
+    },
+    "removeLeavesOff": {
+      "one": "{gameplay} 모드를 제거하면 {settings} 모드는 설정 전용으로 목록에 남고 대응하는 게임플레이 모드가 없어집니다.",
+      "other": "{gameplay} 모드를 제거하면 {settings} 모드는 설정 전용으로 목록에 남고 대응하는 게임플레이 모드가 없어집니다."
+    },
+    "removeSameName": {
+      "one": "같은 이름이지만 다른 엔진을 쓰는 모드가 목록에 남아 있습니다: {others}. {target} 항목만 제거됩니다.",
+      "other": "같은 이름이지만 다른 엔진을 쓰는 모드가 목록에 남아 있습니다: {others}. {target} 항목만 제거됩니다."
+    },
+    "removeSameNameMany": {
+      "one": "같은 이름이지만 다른 엔진을 쓰는 모드가 목록에 남아 있습니다: {others}. 나열된 모드만 제거됩니다.",
+      "other": "같은 이름이지만 다른 엔진을 쓰는 모드가 목록에 남아 있습니다: {others}. 나열된 모드만 제거됩니다."
+    }
   },
   "updates": {
     "crucible": {

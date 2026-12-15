@@ -148,7 +148,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const status = useGameStatus(game.id);
   const state = useLaunchState(game.id);
   const profiles = useProfiles();
-  const mods = useMods(game);
+  const mods = useMods(game, { companionOffMode: "inline" });
   useEnsureProfile(game);
   useEffect(() => {
     if (!ctl.preferSystem32) clearPreferSystem32Dismissed(game.id);

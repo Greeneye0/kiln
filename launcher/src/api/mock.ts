@@ -299,6 +299,35 @@ if (KEPT_SEED) {
   }
 }
 
+/** `?companions=1`: #317 field fixtures (declared pair with pinned gameplay, undeclared older same-name entries, and an
+ *  already-installed off pair). Off by default so existing specs keep their exact mod counts. */
+const COMPANIONS_SEED = !FRESH && typeof location !== "undefined" && new URLSearchParams(location.search).has("companions");
+if (COMPANIONS_SEED) {
+  const addVer = (kind: ModKind, id: string, version: string, extra: Partial<LibraryVersion> = {}): LibraryVersion => {
+    const hash = kdh(kind + id + version);
+    return {
+      version, hash, folder: `library/${kind}/${id}/${version}+${hash.slice(5, 13)}`, imported: "2026-12-15T09:00:00Z",
+      side: "client", clients: "none", size: 1024, source: null, manifestId: null, manifest: { id, version } as unknown as Json,
+      ...extra,
+    };
+  };
+  const geMapV2 = addVer("greeneye", "unlock-map-markers", "2.0.0");
+  const geMapV1 = addVer("greeneye", "unlock-map-markers", "1.0.0");
+  const kilnMapCtrl = addVer("kiln", "worst-map-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "unlock-map-markers" } });
+  const geRad = addVer("greeneye", "radiance", "1.0.0");
+  const kilnRadCtrl = addVer("kiln", "radiance-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "radiance" } });
+  const geLegacy = addVer("greeneye", "legacy-map-core", "1.0.0");
+  const kilnLegacy = addVer("kiln", "legacy-map-ui", "1.0.0");
+  library.push(
+    { kind: "greeneye", id: "unlock-map-markers", name: "Map", versions: [geMapV2, geMapV1] },
+    { kind: "kiln", id: "worst-map-controls", name: "Map", versions: [kilnMapCtrl] },
+    { kind: "greeneye", id: "radiance", name: "Radiance", versions: [geRad] },
+    { kind: "kiln", id: "radiance-controls", name: "Radiance", versions: [kilnRadCtrl] },
+    { kind: "greeneye", id: "legacy-map-core", name: "Legacy Map", versions: [geLegacy] },
+    { kind: "kiln", id: "legacy-map-ui", name: "Legacy Map", versions: [kilnLegacy] },
+  );
+}
+
 /** library_rollback and an Undo of one (profile_revert): the version left is kept, a kept one that comes back is not;
  *  kept versions after the others (kiln_manage::kept::follow). */
 function followKept(profileId: string, kind: ModKind, id: string, from: VersionRef, to: VersionRef) {
@@ -369,11 +398,24 @@ const profiles = new Map<string, Profile>(FRESH ? [] : [
   ["ember-run", {
     format: 1, id: "ember-run", name: "Ember run", created: "2026-11-01T10:00:00Z", updated: "2026-11-04T12:00:00Z", generation: 7, notes: "",
     mods: {
-      kiln: [pm("kiln", "new-items"), pm("kiln", "big-stacks", false), pm("kiln", "more-hotbars"), pm("kiln", "night-sky"), pm("kiln", "weather-plus")],
+      kiln: [
+        pm("kiln", "new-items"), pm("kiln", "big-stacks", false), pm("kiln", "more-hotbars"), pm("kiln", "night-sky"), pm("kiln", "weather-plus"),
+        ...(COMPANIONS_SEED ? [
+          { id: "worst-map-controls", version: "1.0.0", hash: kdh("kilnworst-map-controls1.0.0"), enabled: true },
+          { id: "legacy-map-ui", version: "1.0.0", hash: kdh("kilnlegacy-map-ui1.0.0"), enabled: true },
+        ] : []),
+      ],
       native: [pm("native", "fps-unlock"), pm("native", "creative-mode"), pm("native", "hud-tweaks"), pm("native", "free-cam", false)],
       plugin: [],
       emf: [pm("emf", "beastmaster"), ...(EMF_DEPS_SEED ? [pm("emf", "mage_skills"), pm("emf", "pet-tricks")] : [])],
-      xhl: [], eml: [pm("eml", "loot-tables-x", false)], shroudforge: [pm("shroudforge", "better-chests")], set: [], greeneye: [pm("greeneye", "zoom-out")],
+      xhl: [], eml: [pm("eml", "loot-tables-x", false)], shroudforge: [pm("shroudforge", "better-chests")], set: [],
+      greeneye: [
+        pm("greeneye", "zoom-out"),
+        ...(COMPANIONS_SEED ? [
+          { id: "unlock-map-markers", version: "1.0.0", hash: kdh("greeneyeunlock-map-markers1.0.0"), enabled: true },
+          { id: "legacy-map-core", version: "1.0.0", hash: kdh("greeneyelegacy-map-core1.0.0"), enabled: true },
+        ] : []),
+      ],
       flame: [], shroudtopia: [pm("shroudtopia", "fly-mode")], enshwick: [], shroudlink: [], ember: [], dllmod: [],
     },
     // made by a dev.22 launcher: the list names every kind that is on (none). "Vanilla plus" is from before dev.22.

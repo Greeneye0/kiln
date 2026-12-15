@@ -32,15 +32,23 @@ import { cookAgain } from "../../shell/cook";
 import { useAddMods } from "../../shell/drop";
 import { changedFilesLabel, takeOver } from "../../shell/libraryChanged";
 import { MOD_FILE_FILTERS, modFileWords } from "../../shell/modFiles";
-import { bulkPlan, filterRows, groupMods, kindsOf, modSetsOf, restorePlan, sideCounts, sideNow as sideAsShown, sidesOf, type BulkPlan, type ModRow, type RowSide } from "../../shell/mods";
+import {
+  bulkPlan, crossEngineNames, engineIdLabel, filterRows, groupMods, isCrossEngineSameName, kindsOf,
+  modSetsOf, restorePlan, rowBaseLabel, rowKind, rowLabel, sideCounts, sideNow as sideAsShown, sidesOf,
+  switchOffCompanionMessage, type BulkPlan, type ModRow, type RowSide,
+} from "../../shell/mods";
 import { SideChips } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
 import { checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
-import { notRemovableText, removable, removeMany, removeMod, settingsNotes, useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget } from "../../shell/removeMod";
+import {
+  isUnusedVersionRemoval, leftBehindSettings, notRemovableText, removable, removalCompanionNotes,
+  removalCompanionsForTarget, removalSameNameNote, removeMany, removeMod, settingsNotes,
+  useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget,
+} from "../../shell/removeMod";
 import { canReplaceDll, replacementLabel } from "../../shell/replaceDll";
 import { otherVersions, rollBack, rollbackTargets } from "../../shell/rollback";
 import { NONE, all as selectAll, ownerOf, pick as pickSelected, pruneSelection, range as selectRange, setSelection, toggle as toggleSelected, useOwnedSelection } from "../../shell/selection";
-import type { BulkUndo, useMods } from "../../shell/useMods";
+import { companionOffStillApplies, getCompanionOff, setCompanionOff, subscribeCompanionOff, type BulkUndo, type useMods } from "../../shell/useMods";
 import { withDropin } from "../profiles/dropins";
 import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
 import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
@@ -67,7 +75,7 @@ const RESTORE_SHOWN = 3;
 /** The last bulk switch, for the Undo under the bar: kept outside the list (like the selection), so the list shown
  *  again within its time (back from another page, a start's bar) has it too. No toast: the strip is the one place it
  *  says what the switch did (and what it left out) and offers its Undo (HadToRegister 12-01). */
-interface LastBulk { rec: BulkUndo; text: string; detail?: string }
+interface LastBulk { rec: BulkUndo; text: string; detail?: string; warn?: boolean }
 let lastBulk: LastBulk | null = null;
 const lastBulkSubs = new Set<() => void>();
 function setLastBulk(next: LastBulk | null) {
@@ -83,6 +91,7 @@ onProfileSwitch((gameId, profileId) => {
 /** Undo of a bulk switch, from under the bar: the strip goes, and the list as it is now undoes it. */
 async function undoBulk(rec: BulkUndo, t: ReturnType<typeof useT>) {
   if (lastBulk?.rec === rec) setLastBulk(null);
+  if (getCompanionOff()?.rec === rec) setCompanionOff(null);
   const res = liveList ? await liveList.mods.undoAll(rec) : { ok: false as const, why: t("mods.list.listNotOpen") };
   if (!res.ok) toast.info(t("mods.list.cantUndo"), t("mods.list.cantUndoDetail", { why: `${res.why[0].toUpperCase()}${res.why.slice(1)}` }));
   else if (res.kept) toast.info(t("mods.list.undoKept"), t("mods.list.undoKeptDetail", { count: res.kept }));
@@ -269,20 +278,27 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     liveList = me;
     return () => { if (liveList === me) liveList = null; };
   }, []);
+  const sharedNames = useMemo(() => crossEngineNames(mods.rows), [mods.rows]);
+  const labelOf = (r: ModRow) => rowLabel(r, sharedNames);
   /** A bulk switch done: what it did and its Undo at once, under the bar, for BULK_UNDO_MS or until the next one. */
-  const offerUndo = (undo: BulkUndo, text: string, detail?: string) => {
-    const mine: LastBulk = { rec: undo, text, detail };
+  const offerUndo = (undo: BulkUndo, text: string, detail?: string, opts?: { warn?: boolean; persist?: boolean }) => {
+    const mine: LastBulk = { rec: undo, text, detail, warn: opts?.warn };
     setLastBulk(mine);
-    setTimeout(() => { if (lastBulk === mine) setLastBulk(null); }, BULK_UNDO_MS);
+    if (!opts?.persist) setTimeout(() => { if (lastBulk === mine) setLastBulk(null); }, BULK_UNDO_MS);
   };
   /** All on / All off, and the selection's Switch on / Switch off: the same plan, one save, the same Undo. */
   const switchRows = (rows: ModRow[], on: boolean, scope: "all" | "shown" | "selected") => {
     const r = mods.setAll(rows, on, scope);
     if (!r?.undo) return;
-    const { plan, undo } = r;
+    const { plan, undo, companionOff: leftBehind } = r;
     const n = plan.change.length;
     const left = plan.left.length ? t("mods.list.leftOut", { count: plan.left.length, why: [...new Set(plan.left.map((l) => l.why))].join("; ") }) : undefined;
-    offerUndo(undo, on ? t("mods.list.switchedOn", { count: n }) : t("mods.list.switchedOff", { count: n }), left);
+    if (!on && leftBehind.length) {
+      const msg = switchOffCompanionMessage(leftBehind, sharedNames);
+      offerUndo(undo, t("mods.list.switchedOff", { count: n }), [msg.detail, left].filter(Boolean).join(" "), { warn: true, persist: true });
+    } else {
+      offerUndo(undo, on ? t("mods.list.switchedOn", { count: n }) : t("mods.list.switchedOff", { count: n }), left);
+    }
   };
   const setAll = (on: boolean) => switchRows(shown, on, filtered ? "shown" : "all");
   /** "Restore the mod set from before …" (the More menu). */
@@ -292,8 +308,16 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const gone = r.plan.gone ? t("mods.list.restoreGone", { count: r.plan.gone }) : undefined;
     offerUndo(r.undo, t("mods.list.restored", { count: r.plan.change.length }), gone);
   };
-  const bulk = useSyncExternalStore(subscribeLastBulk, () => lastBulk);
+  const bulk = useSyncExternalStore(subscribeLastBulk, () => lastBulk, () => lastBulk);
   const undoHere = bulk && pid && bulk.rec.gameId === game.id && bulk.rec.profileId === pid && !bulk.rec.over ? bulk : null;
+  const companionOff = useSyncExternalStore(subscribeCompanionOff, getCompanionOff, getCompanionOff);
+  const companionOffHere = companionOff && pid && companionOff.rec.gameId === game.id && companionOff.rec.profileId === pid && !companionOff.rec.over
+    ? companionOff : null;
+  useEffect(() => {
+    if (!mods.loading && mods.rows.length > 0 && companionOffHere && !companionOffStillApplies(companionOffHere, mods.rows)) {
+      setCompanionOff(null);
+    }
+  }, [mods.loading, mods.rows, companionOffHere]);
 
   // ---- the selection (shell/selection.ts): one loaded profile's in one game, kept outside the list, so a hidden list
   // (a start's bar) gets it back; another profile loaded meanwhile (or one made again under the same id) has none ----
@@ -618,11 +642,19 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       </div>
       {many && <SideChips present={sides} counts={sideCount} total={named.length} value={sideNow} onChange={(v) => setSide(v as RowSide | "")} />}
       {undoHere && (
-        <div className="k-mods-undo" role="status">
+        <div className={"k-mods-undo" + (undoHere.warn ? " k-mods-companion" : "")} role="status" data-testid={undoHere.warn ? "companion-off-notice" : undefined}>
           <span className="k-mods-undo-text">{undoHere.text}</span>
           {undoHere.detail && <span className="k-hint">{undoHere.detail}</span>}
-          <button type="button" className="k-link" onClick={() => void undoBulk(undoHere.rec, t)}>{t("common.undo")}</button>
-          <button type="button" className="k-link k-mods-undo-close" onClick={() => setLastBulk(null)}>{t("common.ok")}</button>
+          <button type="button" className="k-link" data-testid={undoHere.warn ? "companion-off-restore" : undefined} onClick={() => void undoBulk(undoHere.rec, t)}>{t("common.undo")}</button>
+          <button type="button" className="k-link k-mods-undo-close" data-testid={undoHere.warn ? "companion-off-dismiss" : undefined} onClick={() => setLastBulk(null)}>{t("common.ok")}</button>
+        </div>
+      )}
+      {companionOffHere && (
+        <div className="k-mods-undo k-mods-companion" role="status" data-testid="companion-off-notice">
+          <span className="k-mods-undo-text">{companionOffHere.title}</span>
+          <span className="k-hint">{companionOffHere.detail}</span>
+          <button type="button" className="k-link" data-testid="companion-off-restore" onClick={() => void undoBulk(companionOffHere.rec, t)}>{t("companions.turnBackOn")}</button>
+          <button type="button" className="k-link k-mods-undo-close" data-testid="companion-off-dismiss" onClick={() => setCompanionOff(null)}>{t("common.ok")}</button>
         </div>
       )}
       <Modal open={!!replaceConfirm} title={t("mods.list.replaceDllConfirm")} onClose={() => setReplaceConfirm(null)}
@@ -654,7 +686,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           <ul ref={listEl} className="k-mods-list" aria-label={t("mods.list.mods")}>
             {groupMods(shown).map((group) => {
               const items = group.map((r) => {
-              const label = r.settingsFor ? t("companions.label", { name: r.name }) : r.name;
+              const base = rowBaseLabel(r);
+              const label = labelOf(r);
+              const kindOf = rowKind(r);
+              const disambig = kindOf && isCrossEngineSameName(r, sharedNames) ? engineIdLabel(kindOf, r.id) : null;
+              const restoreTarget = r.restoreTarget && loaded ? mods.rows.find((x) => x.key === r.restoreTarget!.key && !x.on) ?? null : null;
               return (
               <li key={r.key}
                 className={"k-mod" + (r.on ? " on" : "") + (r.found ? " found" : "") + (r === shown[foundStart] && foundStart > 0 ? " first-found" : "") + (sel.keys.includes(r.key) ? " picked" : "") + (detailMod?.key === r.key ? " inspected" : "")}
@@ -677,18 +713,23 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                     title={loaded ? undefined : t("mods.list.loadProfileFirst")} onChange={(on) => mods.toggle(r, on)} />
                 )}
                 <span className="k-mod-text">
-                  <button type="button" className="k-mod-name"
+                  <button type="button" className={"k-mod-name" + (disambig ? " same-name" : "")}
                     data-mod-key={r.key}
                     aria-expanded={detailMod?.key === r.key}
                     aria-controls={detailMod?.key === r.key ? MOD_DETAILS_ID : undefined}
-                    title={r.name !== r.id ? t("mods.list.nameWithId", { name: r.name, id: r.id }) : r.name}
+                    title={disambig ? label : r.name !== r.id ? t("mods.list.nameWithId", { name: r.name, id: r.id }) : r.name}
                     // Enter or Space (a click with no pointer, detail 0): the focus goes into the panel, as from the More
                     // menu's Details, so the keyboard need not Tab past every row after it to reach it (Escape comes back);
                     // a pointer's click leaves the focus on the name
                     onClick={(e) => { if (e.detail === 0 && detailMod?.key !== r.key) openDetails(r.key); else toggleDetail(r.key); }}>
-                    {label}
+                    {disambig ? (
+                      <>
+                        <span className="k-mod-name-label">{base}</span>
+                        <span className="k-mod-disambig k-mono" data-testid="mod-disambig"> ({disambig})</span>
+                      </>
+                    ) : base}
                   </button>
-                  {(r.found || r.note || r.age || (r.lib && noticeable(statusOf(updates.data, r.kind, r.id), r.entry?.version))) && (
+                  {(r.found || r.note || r.age || restoreTarget || (r.lib && noticeable(statusOf(updates.data, r.kind, r.id), r.entry?.version))) && (
                     <span className="k-mod-note">
                       {r.lib && <UpdateBadge status={statusOf(updates.data, r.kind, r.id)} installed={r.entry?.version}
                         onUse={loaded ? (ref) => mods.setVersion(r, ref.version, ref.hash) : undefined} />}
@@ -702,6 +743,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                           {r.note.link.label}
                         </button>
                       )}
+                      {restoreTarget && (
+                        <button type="button" className="k-link" data-testid="companion-restore" onClick={() => mods.toggle(restoreTarget, true)}>
+                          {t("companions.turnOnTarget", { name: labelOf(restoreTarget) })}
+                        </button>
+                      )}
                       {r.greeneye && r.greeneye !== "unverified" && (
                         <button type="button" className="k-link" onClick={() => void offerGreeneye(qc, game, [{ kind: "greeneye", id: r.id, name: r.name }])}>
                           {t("companions.retry")}
@@ -709,13 +755,13 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                       )}
                       {r.changed && (
                         <button type="button" className="k-link" disabled={!!busy || running} onClick={() => void takeChanged(r)}
-                          aria-label={t("mods.list.useChangedOf", { action: changedFilesLabel(), name: r.name })} title={t("mods.list.useChangedHint")}>
+                          aria-label={t("mods.list.useChangedOf", { action: changedFilesLabel(), name: label })} title={t("mods.list.useChangedHint")}>
                           {busy === r.key ? t("mods.list.takingOver") : changedFilesLabel()}
                         </button>
                       )}
                       {r.found?.fix && (
                         <button type="button" className="k-link" disabled={!!busy || !loaded} onClick={() => void fixFound(r)}
-                          aria-label={r.found.fix === "dropins" && r.found.kind ? t("mods.list.loadDropins", { kind: KIND_SHORT[r.found.kind] }) : t("mods.list.addNamed", { name: r.name })}
+                          aria-label={r.found.fix === "dropins" && r.found.kind ? t("mods.list.loadDropins", { kind: KIND_SHORT[r.found.kind] }) : t("mods.list.addNamed", { name: label })}
                           title={r.found.fix === "dropins" && r.found.kind ? t("mods.list.loadDropinsHint", { kind: KIND_SHORT[r.found.kind] }) : t("mods.list.addHint")}>
                           {busy === r.key ? t("mods.list.adding") : r.found.fix === "dropins" ? t("mods.list.loadThem") : t("mods.list.addIt")}
                         </button>
@@ -731,7 +777,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               });
               return group.length === 1 ? items[0] : (
                 <li key={group[0].key} className="k-mod-pair">
-                  <ul aria-label={group[0].name}>{items}</ul>
+                  <ul aria-label={labelOf(group[0])}>{items}</ul>
                 </li>
               );
             })}
@@ -758,25 +804,36 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       </Modal>
       <ConfirmDanger open={!!removing} onClose={() => setRemoving(null)} relaxable word={String(removing?.length ?? 0)} action={t("mods.list.removeCount", { count: removing?.length ?? 0 })}
         title={removing ? t("mods.list.removeManyTitle", { count: removing.length }) : ""} disabled={!check2.ready || running}
-        message={removing && (
-          <>
-            <span>{!check2.ready ? t("mods.list.checkingUsers") : check2.error ? t("mods.list.checkUsersFailed", { error: check2.error }) : t("mods.list.filesLeave")}</span>
-            <ul className="k-remove-list" aria-label={t("mods.list.modsToRemove")}>
-              {removing.map((r) => {
-                const o = check2.others.get(r.key) ?? [];
-                return (
-                  <li key={r.key}>{r.name}{!r.lib ? <span className="k-muted"> · {t("mods.list.filesGone")}</span>
-                    : o.length ? <span className="k-muted"> · {t("mods.list.alsoListed", { count: o.length, names: o.join(", ") })}</span> : null}</li>
-                );
-              })}
-            </ul>
-            <SettingsCheck many checked={rmSettings} onChange={setRmSettings} />
-          </>
-        )}
+        message={removing && (() => {
+          const manyCompanions = leftBehindSettings(removing, mods.rows);
+          const manyCompanionNotes = removalCompanionNotes(manyCompanions, sharedNames);
+          const manySameName = removalSameNameNote(removing, mods.rows, manyCompanions, sharedNames);
+          return (
+            <>
+              <span>{!check2.ready ? t("mods.list.checkingUsers") : check2.error ? t("mods.list.checkUsersFailed", { error: check2.error }) : t("mods.list.filesLeave")}</span>
+              <ul className="k-remove-list" aria-label={t("mods.list.modsToRemove")}>
+                {removing.map((r) => {
+                  const o = check2.others.get(r.key) ?? [];
+                  return (
+                    <li key={r.key}>{labelOf(r)}{!r.lib ? <span className="k-muted"> · {t("mods.list.filesGone")}</span>
+                      : o.length ? <span className="k-muted"> · {t("mods.list.alsoListed", { count: o.length, names: o.join(", ") })}</span> : null}</li>
+                  );
+                })}
+              </ul>
+              {manyCompanionNotes.length > 0 && (
+                <div className="k-remove-warn" role="note" data-testid="remove-companion-warning">
+                  {manyCompanionNotes.map((line, i) => <p key={i}>{line}</p>)}
+                </div>
+              )}
+              {manySameName && <p className="k-remove-note" data-testid="remove-same-name-note">{manySameName}</p>}
+              <SettingsCheck many checked={rmSettings} onChange={setRmSettings} />
+            </>
+          );
+        })()}
         onConfirm={async () => {
           const rows = removing!;
           try {
-            const r = await removeMany(qc, rows, check2.users, async () => { mods.edit.update((p) => withoutRows(p, rows)); return mods.edit.flush(); }, rmSettings);
+            const r = await removeMany(qc, rows, check2.users, async () => { mods.edit.update((p) => withoutRows(p, rows)); return mods.edit.flush(); }, rmSettings, labelOf);
             clearSel();
             if (r.settingsNotes.length) toast.info(t("shell.removeMod.settingsLeft"), r.settingsNotes.join(" "), { ms: 0 });
             if (!r.left.length) toast.ok(t("mods.list.removedMany", { count: r.removed.length }));
@@ -785,14 +842,31 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           } catch (e) { toast.error(e); throw e; }
         }} />
       <ConfirmDanger open={!!rm} onClose={() => setRm(null)} relaxable word={rm?.row.id ?? ""} action={t("common.remove")}
-        title={rm ? (rm.version ? t("mods.list.removeVersionTitle", { name: rm.row.name, version: rm.version }) : t("mods.list.removeTitle", { name: rm.row.name })) : ""} disabled={!check.ready || check.users.isFetching}
-        message={<>{check.message}{wholeMod(rm) && <SettingsCheck checked={rmSettings} onChange={setRmSettings} />}</>}
+        title={rm ? (rm.version ? t("mods.list.removeVersionTitle", { name: labelOf(rm.row), version: rm.version }) : t("mods.list.removeTitle", { name: labelOf(rm.row) })) : ""} disabled={!check.ready || check.users.isFetching}
+        message={rm && (() => {
+          const rmCompanions = removalCompanionsForTarget(rm, mods.rows);
+          const rmCompanionNotes = removalCompanionNotes(rmCompanions, sharedNames);
+          const rmSameName = removalSameNameNote([rm.row], mods.rows, rmCompanions, sharedNames, isUnusedVersionRemoval(rm));
+          return (
+            <>
+              {check.message}
+              {rmCompanionNotes.length > 0 && (
+                <div className="k-remove-warn" role="note" data-testid="remove-companion-warning">
+                  {rmCompanionNotes.map((line, i) => <p key={i}>{line}</p>)}
+                </div>
+              )}
+              {rmSameName && <p className="k-remove-note" data-testid="remove-same-name-note">{rmSameName}</p>}
+              {wholeMod(rm) && <SettingsCheck checked={rmSettings} onChange={setRmSettings} />}
+            </>
+          );
+        })()}
         onConfirm={async () => {
           const target = rm!;
+          const label = labelOf(target.row);
           try {
             const s = await removeMod(qc, target, check.users.data, async () => { mods.drop(target.row); return mods.edit.flush(); }, rmSettings);
             if (!target.version) refocusAfterRemove.current = { removed: target.row.key, next: neighbourKey(shown, target.row.key) };
-            toast.ok(target.version ? t("mods.list.removedVersion", { name: target.row.name, version: target.version }) : t("mods.list.removed", { name: target.row.name }));
+            toast.ok(target.version ? t("mods.list.removedVersion", { name: label, version: target.version }) : t("mods.list.removed", { name: label }));
             const notes = settingsNotes(s);
             if (notes) toast.info(t("shell.removeMod.settingsLeft"), notes, { ms: 0 });
           } catch (e) { toast.error(e); void check.users.refetch(); throw e; }

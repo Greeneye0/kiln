@@ -13,7 +13,32 @@
     "retry": "Erneut versuchen",
     "inactive": "Nur Einstellungen. Importiere oder aktiviere {id} für die Spielfunktionen.",
     "controls": "Einstellungen für {id}",
-    "label": "Einstellungen · {name}"
+    "label": "Einstellungen · {name}",
+    "engineId": "{engine} · {id}",
+    "sameName": "{name} ({engine} · {id})",
+    "turnBackOn": "Wieder einschalten",
+    "turnOnTarget": "{name} einschalten",
+    "switchedOffTitle": "{name} ist aus",
+    "switchedOffDetail": {
+      "one": "{settings} bleibt nur für Einstellungen eingeschaltet und bietet ohne {gameplay} keine Spielfunktionen.",
+      "other": "{settings} bleiben nur für Einstellungen eingeschaltet und bieten ohne {gameplay} keine Spielfunktionen."
+    },
+    "removeLeavesOn": {
+      "one": "{settings} bleibt nur für Einstellungen eingeschaltet und bietet keine Spielfunktionen, nachdem {gameplay} entfernt wurde.",
+      "other": "{settings} bleiben nur für Einstellungen eingeschaltet und bieten keine Spielfunktionen, nachdem {gameplay} entfernt wurde."
+    },
+    "removeLeavesOff": {
+      "one": "{settings} bleibt nur für Einstellungen in deiner Liste und hat keine Gameplay-Mod, nachdem {gameplay} entfernt wurde.",
+      "other": "{settings} bleiben nur für Einstellungen in deiner Liste und haben keine Gameplay-Mod, nachdem {gameplay} entfernt wurde."
+    },
+    "removeSameName": {
+      "one": "Eine weitere Mod mit diesem Namen nutzt eine andere Engine und bleibt in deiner Liste: {others}. Nur {target} wird entfernt.",
+      "other": "Weitere Mods mit diesem Namen nutzen eine andere Engine und bleiben in deiner Liste: {others}. Nur {target} wird entfernt."
+    },
+    "removeSameNameMany": {
+      "one": "Eine weitere Mod mit demselben Namen nutzt eine andere Engine und bleibt in deiner Liste: {others}. Nur die aufgeführten Mods werden entfernt.",
+      "other": "Weitere Mods mit demselben Namen nutzen eine andere Engine und bleiben in deiner Liste: {others}. Nur die aufgeführten Mods werden entfernt."
+    }
   },
   "updates": {
     "crucible": {

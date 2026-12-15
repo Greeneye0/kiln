@@ -18,10 +18,17 @@ import { qk, useGame, useGameStatus } from "../../api/hooks";
 import { KIND_SHORT } from "../../api/kinds";
 import { cookAgain } from "../../shell/cook";
 import { useEnsureProfile } from "../../shell/firstRun";
-import { filterRows, bulkPlan, sideCounts, sideNow as sideAsShown, sidesOf, type ModRow, type RowSide } from "../../shell/mods";
+import {
+  bulkPlan, crossEngineNames, filterRows, rowLabel, sideCounts, sideNow as sideAsShown, sidesOf,
+  switchOffCompanionMessage, type ModRow, type RowSide,
+} from "../../shell/mods";
 import { SIDE_TIP, SIDE_WORD, choiceCount, sideChoices } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
-import { notRemovableText, removable, removeMany, removeMod, settingsNotes, useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget } from "../../shell/removeMod";
+import {
+  isUnusedVersionRemoval, leftBehindSettings, notRemovableText, removable, removalCompanionNotes,
+  removalCompanionsForTarget, removalSameNameNote, removeMany, removeMod, settingsNotes,
+  useRemoveCheck, useRemoveMany, wholeMod, withoutRows, type RemoveTarget,
+} from "../../shell/removeMod";
 import { NONE, ownerOf, pick as pickSelected, pruneSelection, setSelection, toggle as toggleSelected, useOwnedSelection } from "../../shell/selection";
 import { useMods } from "../../shell/useMods";
 import { withDropin } from "../../pages/profiles/dropins";
@@ -121,24 +128,41 @@ export default function Mods() {
   }, [gid, mods.profileId]);
   const live = useRef(mods);
   live.current = mods;
+  const sharedNames = useMemo(() => crossEngineNames(mods.rows), [mods.rows]);
+  const labelOf = (r: ModRow) => rowLabel(r, sharedNames);
   const switchPicked = (on: boolean) => {
     const r = mods.setAll(picked, on, "selected");
     setSelMenu(false);
     if (!r?.undo) return;
-    const { plan, undo } = r;
+    const { plan, undo, companionOff: leftBehind } = r;
     const n = plan.change.length;
-    toast.ok(on ? t("deck.mods.switchedOn", { count: n }) : t("deck.mods.switchedOff", { count: n }),
-      plan.left.length ? t("deck.mods.skippedWhy", { count: plan.left.length, why: [...new Set(plan.left.map((l) => l.why))].join("; ") }) : undefined,
-      { ms: 20_000, actions: [{ label: t("common.undo"), onClick: async () => {
-        const res = await live.current.undoAll(undo);
-        if (!res.ok) toast.info(t("deck.mods.cantUndo"), `${res.why[0].toUpperCase()}${res.why.slice(1)}.`);
-        else if (res.kept) toast.info(t("deck.mods.undoKept"), t("deck.mods.undoKeptDetail", { count: res.kept }));
-      } }] });
+    const skipped = plan.left.length ? t("deck.mods.skippedWhy", { count: plan.left.length, why: [...new Set(plan.left.map((l) => l.why))].join("; ") }) : undefined;
+    const undoAction = async () => {
+      const res = await live.current.undoAll(undo);
+      if (!res.ok) toast.info(t("deck.mods.cantUndo"), `${res.why[0].toUpperCase()}${res.why.slice(1)}.`);
+      else if (res.kept) toast.info(t("deck.mods.undoKept"), t("deck.mods.undoKeptDetail", { count: res.kept }));
+    };
+    if (!on && leftBehind.length) {
+      const msg = switchOffCompanionMessage(leftBehind, sharedNames);
+      toast.info(t("deck.mods.switchedOff", { count: n }), [msg.detail, skipped].filter(Boolean).join(" "), {
+        ms: 0,
+        actions: [{ label: t("common.undo"), onClick: undoAction }],
+      });
+      return;
+    }
+    toast.ok(on ? t("deck.mods.switchedOn", { count: n }) : t("deck.mods.switchedOff", { count: n }), skipped,
+      { ms: 20_000, actions: [{ label: t("common.undo"), onClick: undoAction }] });
   };
   const selOn = bulkPlan(picked, true);
   const selOff = bulkPlan(picked, false);
   const toRemove = picked.filter(removable);
   const retry = listed.filter((r) => r.greeneye && r.greeneye !== "unverified");
+  const restoreTargets = [...new Map(
+    listed.filter((r) => r.restoreTarget).map((r) => {
+      const target = mods.rows.find((x) => x.key === r.restoreTarget!.key);
+      return target && !target.on ? [target.key, target] as const : null;
+    }).filter((x): x is readonly [string, ModRow] => !!x),
+  ).values()];
 
   const actions: DeckAction[] = [];
   if (focus && gid) {
@@ -187,6 +211,11 @@ export default function Mods() {
           {retry[0].greeneye === "off" ? t("companions.install") : t("companions.repair")}
         </DeckButton>
       )}
+      {loaded && restoreTargets.map((target) => (
+        <DeckButton key={target.key} id={`restore-${target.kind}-${target.id}`} onClick={() => mods.toggle(target, true)}>
+          {t("companions.turnOnTarget", { name: labelOf(target) })}
+        </DeckButton>
+      ))}
       <ForeignClashNotice game={game} mods={mods} deck />
       {(params.has("filter") || ackedClashes.length > 0) && (
         <div className="deck-places">
@@ -221,18 +250,18 @@ export default function Mods() {
         )}
         <div className="deck-list deck-scroll" role="list" aria-label={t("deck.app.tabs.mods")}>
           {!listed.length && <p className="deck-say">{t("mods.list.noMatch")}</p>}
-          {listed.map((r, i) => r.found ? (
-            <Row key={r.key} id={`found-${r.found.path}`} autoFocus={i === first} title={sel.keys.includes(r.key) ? `✓ ${r.name}` : r.name} sub={sub(r)} end={word(r)} dim={r.found.state !== "loads"}
-              a={r.found.fix === "dropins" && r.found.kind ? t("deck.mods.loadKind", { kind: KIND_SHORT[r.found.kind] }) : r.found.fix === "add" ? t("common.add") : "-"}
-              disabled={!r.found.fix || !loaded || !!busy} onFocus={() => setFocus(r)} onClick={() => void fix(r)}
-              aria-label={sel.keys.includes(r.key) ? t("deck.mods.foundAriaSelected", { name: r.name, note: r.note?.text ?? "" }) : t("deck.mods.foundAria", { name: r.name, note: r.note?.text ?? "" })} />
-          ) : (() => {
-            const label = r.settingsFor ? t("companions.label", { name: r.name }) : r.name;
-            return (
-            <Row key={r.key} id={`mod-${r.kind}-${r.id}`} autoFocus={i === first} lit={r.on} a={r.on ? t("deck.mods.turnOff") : t("deck.mods.turnOn")} title={sel.keys.includes(r.key) ? `✓ ${label}` : label} sub={sub(r)} end={word(r)}
-              disabled={!loaded} onFocus={() => setFocus(r)} onClick={() => mods.toggle(r, !r.on)} aria-label={sel.keys.includes(r.key) ? (r.on ? t("deck.mods.ariaOnSelected", { name: label }) : t("deck.mods.ariaOffSelected", { name: label })) : r.on ? t("deck.mods.ariaOn", { name: label }) : t("deck.mods.ariaOff", { name: label })} />
+          {listed.map((r, i) => {
+            const label = labelOf(r);
+            return r.found ? (
+              <Row key={r.key} id={`found-${r.found.path}`} autoFocus={i === first} title={sel.keys.includes(r.key) ? `✓ ${label}` : label} sub={sub(r)} end={word(r)} dim={r.found.state !== "loads"}
+                a={r.found.fix === "dropins" && r.found.kind ? t("deck.mods.loadKind", { kind: KIND_SHORT[r.found.kind] }) : r.found.fix === "add" ? t("common.add") : "-"}
+                disabled={!r.found.fix || !loaded || !!busy} onFocus={() => setFocus(r)} onClick={() => void fix(r)}
+                aria-label={sel.keys.includes(r.key) ? t("deck.mods.foundAriaSelected", { name: label, note: r.note?.text ?? "" }) : t("deck.mods.foundAria", { name: label, note: r.note?.text ?? "" })} />
+            ) : (
+              <Row key={r.key} id={`mod-${r.kind}-${r.id}`} autoFocus={i === first} lit={r.on} a={r.on ? t("deck.mods.turnOff") : t("deck.mods.turnOn")} title={sel.keys.includes(r.key) ? `✓ ${label}` : label} sub={sub(r)} end={word(r)}
+                disabled={!loaded} onFocus={() => setFocus(r)} onClick={() => mods.toggle(r, !r.on)} aria-label={sel.keys.includes(r.key) ? (r.on ? t("deck.mods.ariaOnSelected", { name: label }) : t("deck.mods.ariaOffSelected", { name: label })) : r.on ? t("deck.mods.ariaOn", { name: label }) : t("deck.mods.ariaOff", { name: label })} />
             );
-          })())}
+          })}
         </div>
         </>
       )}
@@ -249,7 +278,11 @@ export default function Mods() {
           </div>
         </Dialog>
       )}
-      {removingMany && (
+      {removingMany && (() => {
+        const manyCompanions = leftBehindSettings(removingMany, mods.rows);
+        const manyCompanionNotes = removalCompanionNotes(manyCompanions, sharedNames);
+        const manySameName = removalSameNameNote(removingMany, mods.rows, manyCompanions, sharedNames);
+        return (
         <Dialog name="remove-many" title={t("deck.mods.removeManyTitle", { count: removingMany.length })} onClose={() => setRemovingMany(null)} wide
           buttons={<>
             <DeckButton onClick={() => setRemovingMany(null)}>{t("common.cancel")}</DeckButton>
@@ -258,7 +291,7 @@ export default function Mods() {
               setRemovingMany(null);
               setFocus(null);
               try {
-                const r = await removeMany(qc, rows, many.users, async () => { mods.edit.update((p) => withoutRows(p, rows)); return mods.edit.flush(); }, rmSettings);
+                const r = await removeMany(qc, rows, many.users, async () => { mods.edit.update((p) => withoutRows(p, rows)); return mods.edit.flush(); }, rmSettings, labelOf);
                 setSelection(gid, owner, NONE);
                 if (r.settingsNotes.length) toast.info(t("shell.removeMod.settingsLeft"), r.settingsNotes.join(" "), { ms: 0 });
                 if (!r.left.length) toast.ok(t("deck.mods.removedMany", { count: r.removed.length }));
@@ -271,14 +304,26 @@ export default function Mods() {
           <ul className="deck-remove-list deck-scroll" aria-label={t("deck.mods.toRemoveAria")}>
             {removingMany.map((r) => {
               const o = many.others.get(r.key) ?? [];
-              return <li key={r.key}>{r.name}{o.length ? <span className="deck-dim"> {t("deck.mods.listsItToo", { count: o.length, names: o.join(", ") })}</span> : null}</li>;
+              return <li key={r.key}>{labelOf(r)}{o.length ? <span className="deck-dim"> {t("deck.mods.listsItToo", { count: o.length, names: o.join(", ") })}</span> : null}</li>;
             })}
           </ul>
+          {manyCompanionNotes.length > 0 && (
+            <div className="deck-remove-warn" role="note" data-testid="remove-companion-warning">
+              {manyCompanionNotes.map((line, i) => <p key={i} className="deck-note">{line}</p>)}
+            </div>
+          )}
+          {manySameName && <p className="deck-note deck-remove-note" data-testid="remove-same-name-note">{manySameName}</p>}
           {settingsRow(true)}
         </Dialog>
-      )}
-      {removing && (
-        <Dialog name="remove" title={t("deck.mods.removeTitle", { name: removing.row.name })} onClose={() => setRemoving(null)}
+        );
+      })()}
+      {removing && (() => {
+        const rmCompanions = removalCompanionsForTarget(removing, mods.rows);
+        const rmCompanionNotes = removalCompanionNotes(rmCompanions, sharedNames);
+        const rmSameName = removalSameNameNote([removing.row], mods.rows, rmCompanions, sharedNames, isUnusedVersionRemoval(removing));
+        const rmLabel = labelOf(removing.row);
+        return (
+        <Dialog name="remove" title={t("deck.mods.removeTitle", { name: rmLabel })} onClose={() => setRemoving(null)}
           buttons={<>
             <DeckButton onClick={() => setRemoving(null)}>{t("common.cancel")}</DeckButton>
             <DeckButton id="remove-confirm" primary disabled={!checked} onClick={async () => {
@@ -287,16 +332,23 @@ export default function Mods() {
               setFocus(null);
               try {
                 const s = await removeMod(qc, target, check.users.data, async () => { mods.drop(target.row); return mods.edit.flush(); }, rmSettings);
-                toast.ok(t("deck.mods.removed", { name: target.row.name }));
+                toast.ok(t("deck.mods.removed", { name: rmLabel }));
                 const notes = settingsNotes(s);
                 if (notes) toast.info(t("shell.removeMod.settingsLeft"), notes, { ms: 0 });
               } catch (e) { toast.error(e); }
             }}>{t("common.remove")}</DeckButton>
           </>}>
           <p className="deck-note">{check.message}</p>
+          {rmCompanionNotes.length > 0 && (
+            <div className="deck-remove-warn" role="note" data-testid="remove-companion-warning">
+              {rmCompanionNotes.map((line, i) => <p key={i} className="deck-note">{line}</p>)}
+            </div>
+          )}
+          {rmSameName && <p className="deck-note deck-remove-note" data-testid="remove-same-name-note">{rmSameName}</p>}
           {wholeMod(removing) && settingsRow(false)}
         </Dialog>
-      )}
+        );
+      })()}
       <AcknowledgedClashesModal open={ackedClashesOpen} onClose={() => setAckedClashesOpen(false)} game={game} mods={mods} deck />
     </Screen>
   );

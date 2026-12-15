@@ -1,11 +1,11 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import * as api from "../../api/commands";
 import { KIND_NAME, KIND_SHORT, KIND_TONE } from "../../api/kinds";
 import type { ModUpdateStatus } from "../../api/updates";
 import { useT } from "../../i18n";
 import { ModIcon, iconRef } from "../../shell/modIcons";
-import type { ModRow } from "../../shell/mods";
+import { crossEngineNames, rowLabel, type ModRow } from "../../shell/mods";
 import { UpdateBadge } from "../../shell/modUpdates";
 import { Badge, Button, IconButton, toast } from "../../ui";
 import { extractModDetails, hostOfUrl, safeExternalUrl } from "./details";
@@ -61,6 +61,8 @@ export function ModDetails({
   }, [row.key]);
 
   const info = extractModDetails(row, updateStatus, nexusEnabled);
+  const sharedNames = useMemo(() => crossEngineNames(rows ?? []), [rows]);
+  const displayTitle = rowLabel(row, sharedNames);
   const sideText = sideLabel(t, info.side);
 
   const openSafe = (rawUrl: string) => {
@@ -76,7 +78,7 @@ export function ModDetails({
     <aside
       id={MOD_DETAILS_ID}
       className="k-mod-detail"
-      aria-label={t("mods.details.label", { name: info.title })}
+      aria-label={t("mods.details.label", { name: displayTitle })}
       data-testid="mod-details"
       data-mod-key={row.key}>
       <IconButton
@@ -91,7 +93,7 @@ export function ModDetails({
       <div className="k-mod-detail-head">
         <ModIcon kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} />
         <div className="k-mod-detail-titlewrap">
-          <h3 className="k-mod-detail-title" id={titleId}>{info.title}</h3>
+          <h3 className="k-mod-detail-title" id={titleId}>{displayTitle}</h3>
           <div className="k-mod-detail-sub">
             {info.kind && (
               <Badge tone={KIND_TONE[info.kind]} title={KIND_NAME[info.kind]}>

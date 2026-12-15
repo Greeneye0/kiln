@@ -6,7 +6,7 @@ import type { GreeneyeIssue, LibraryReport } from "../api/commands";
 // enabled; a game-folder row has no switch (only its state and fix). One short note per row, only when there is
 // something to say. Pure: shell/useMods.ts reads the queries and the edits.
 import type { BootState, EmfDepProblem, FoundMod, Json, LibraryEntry, LibraryRef, LibraryVersion, ModAge, ModAgeView, ModKind, ModSet, NativePlanEntry, Profile, ProfileMod, ResolvePreview, RetainedPlacement, Side } from "../api/commands";
-import { MOD_KINDS, NOT_RUNNING_KINDS } from "../api/kinds";
+import { KIND_SHORT, MOD_KINDS, NOT_RUNNING_KINDS } from "../api/kinds";
 import { formatLocale, t } from "../i18n";
 
 export type NoteTone = "info" | "warn" | "err" | "idle";
@@ -58,6 +58,8 @@ export interface ModRow {
   lastLibrary?: LibraryReport;
   /** Validated, exact-version link to the gameplay row. */
   settingsFor?: string;
+  /** Installed, eligible gameplay row that is currently off while this declared settings row is on. */
+  restoreTarget?: { key: string; kind: ModKind; id: string; name: string };
   /** The other package a first add would bring into this profile. */
   firstAdd?: LibraryRef;
   greeneye?: GreeneyeIssue;
@@ -97,6 +99,119 @@ export function greeneyeText(issue: GreeneyeIssue) {
 }
 
 const lower = (s: string) => s.toLowerCase();
+const normName = (s: string) => s.trim().toLowerCase();
+
+/** Real engine of a row (Library/profile kind, or game-folder detected kind). */
+export function rowKind(r: Pick<ModRow, "kind" | "found">): ModKind | null {
+  return r.kind ?? r.found?.kind ?? null;
+}
+
+/** Normalized display names shared across more than one real engine in `rows`. */
+export function crossEngineNames(rows: readonly Pick<ModRow, "name" | "kind" | "found">[]): Set<string> {
+  const kindsByName = new Map<string, Set<ModKind>>();
+  for (const r of rows) {
+    const kind = rowKind(r);
+    const norm = normName(r.name);
+    if (!kind || !norm) continue;
+    let set = kindsByName.get(norm);
+    if (!set) { set = new Set(); kindsByName.set(norm, set); }
+    set.add(kind);
+  }
+  const shared = new Set<string>();
+  for (const [norm, kinds] of kindsByName) if (kinds.size > 1) shared.add(norm);
+  return shared;
+}
+
+/** True when `r` shares its display name with another entry on a different real engine. */
+export function isCrossEngineSameName(r: Pick<ModRow, "name" | "kind" | "found">, shared: ReadonlySet<string>): boolean {
+  return !!rowKind(r) && shared.has(normName(r.name));
+}
+
+/** Real engine and id tag ("Greeneye · unlock-map-markers"). */
+export function engineIdLabel(kind: ModKind, id: string): string {
+  return t("companions.engineId", { engine: KIND_SHORT[kind], id });
+}
+
+/** Base label: prefixes declared settings packages only; never infers roles from names. */
+export function rowBaseLabel(r: Pick<ModRow, "name" | "settingsFor">): string {
+  return r.settingsFor ? t("companions.label", { name: r.name }) : r.name;
+}
+
+/** Display/accessible label: adds real engine and id when another engine shares this display name. */
+export function rowLabel(
+  r: Pick<ModRow, "name" | "id" | "kind" | "found" | "settingsFor">,
+  shared: ReadonlySet<string>,
+): string {
+  const base = rowBaseLabel(r);
+  const kind = rowKind(r);
+  return kind && shared.has(normName(r.name))
+    ? t("companions.sameName", { name: base, engine: KIND_SHORT[kind], id: r.id })
+    : base;
+}
+
+/** Remaining rows that share a display name with one of `removing` on a different real engine.
+ *  States only known engine/id identity — never infers a dependency or role. */
+export function sameNameCounterparts(
+  removing: readonly ModRow[],
+  allRows: readonly ModRow[],
+  excludedKeys: ReadonlySet<string> = new Set(),
+): ModRow[] {
+  const removingKeys = new Set(removing.map((r) => r.key));
+  const kindsByName = new Map<string, Set<ModKind>>();
+  for (const r of removing) {
+    const kind = rowKind(r);
+    const norm = normName(r.name);
+    if (!kind || !norm) continue;
+    let set = kindsByName.get(norm);
+    if (!set) { set = new Set(); kindsByName.set(norm, set); }
+    set.add(kind);
+  }
+  if (!kindsByName.size) return [];
+  return allRows.filter((other) => {
+    if (removingKeys.has(other.key) || excludedKeys.has(other.key)) return false;
+    const otherKind = rowKind(other);
+    const norm = normName(other.name);
+    if (!otherKind || !norm) return false;
+    const removedKinds = kindsByName.get(norm);
+    return !!removedKinds && [...removedKinds].some((k) => k !== otherKind);
+  });
+}
+
+export interface CompanionPair {
+  gameplay: ModRow;
+  settings: ModRow[];
+}
+
+/** Declared settings companions that are currently enabled and would stay on without gameplay when `switchingOff` turn off. */
+export function enabledSettingsLeftBehind(switchingOff: readonly ModRow[], allRows: readonly ModRow[]): CompanionPair[] {
+  const activeOff = switchingOff.filter((r) => !r.found && r.on && !!r.entry);
+  if (!activeOff.length) return [];
+  const offKeys = new Set(activeOff.map((r) => r.key));
+  const seen = new Set<string>();
+  const out: CompanionPair[] = [];
+  for (const gameplay of activeOff) {
+    if (gameplay.settingsFor || gameplay.kind === "ember" || seen.has(gameplay.key)) continue;
+    seen.add(gameplay.key);
+    const settings = allRows.filter(
+      (s) => s.kind === "kiln" && !s.found && s.on && s.settingsFor === gameplay.key && !offKeys.has(s.key),
+    );
+    if (settings.length) out.push({ gameplay, settings });
+  }
+  return out;
+}
+
+/** Plain explanation for switching gameplay off while declared settings stay enabled. */
+export function switchOffCompanionMessage(pairs: readonly CompanionPair[], shared: ReadonlySet<string>): { title: string; detail: string } {
+  const title = pairs.length === 1
+    ? t("companions.switchedOffTitle", { name: rowLabel(pairs[0].gameplay, shared) })
+    : t("mods.list.switchedOff", { count: pairs.length });
+  const detail = pairs.map((p) => t("companions.switchedOffDetail", {
+    count: p.settings.length,
+    settings: names(p.settings.map((s) => rowLabel(s, shared))),
+    gameplay: rowLabel(p.gameplay, shared),
+  })).join(" ");
+  return { title, detail };
+}
 
 /** The version the launcher picks by itself for a mod (the row's version when the profile lacks it, a switch, All on,
  *  the server's sync dialog): the Library's newest that is not kept for a roll back. A kept version is only ever
@@ -416,13 +531,20 @@ export function buildRows(x: ModInputs): ModRow[] {
     const id = r.settingsFor.replace("/", ":");
     const selected = game?.entry;
     const installed = game?.lib?.versions.find((v) => v.hash === selected?.hash && v.version === selected.version);
-    const ready = installed && installed.side !== "server" && installed.source?.packagedFor !== "server" && !installed.addonFor
+    const usableGameVersion = (v: LibraryVersion | undefined) =>
+      !!v && !v.changed && v.side !== "server" && v.source?.packagedFor !== "server" && !v.addonFor;
+    const ready = usableGameVersion(installed)
       && game?.on && !game.settingsFor && !game.wontRun && !game.changed && !game.staysOff;
     if (r.on && !ready) {
       const inactive = t("companions.inactive", { id });
       if (!r.wontRun) {
         r.wontRun = inactive;
-        if (!r.changed && r.note?.tone !== "err") r.note = { text: inactive, tone: "warn", title: game?.wontRun ?? inactive };
+        if (!r.changed && r.note?.tone !== "err") {
+          r.note = { text: inactive, tone: "warn", title: game?.wontRun ?? inactive };
+          const canRestore = !!game && !game.on && !game.found && !game.settingsFor && game.kind !== "ember" && !!game.kind
+            && (selected ? usableGameVersion(installed) : usableGameVersion(defaultVersion(game.lib)));
+          if (canRestore && game.kind) r.restoreTarget = { key: game.key, kind: game.kind, id: game.id, name: game.name };
+        }
       }
     } else r.note ??= { text: t("companions.controls", { id }), tone: "info" };
     if (game?.settingsFor) delete r.firstAdd;
@@ -497,19 +619,21 @@ export function names(list: string[]): string {
 /** The count over every kind, then only the exceptions a player must know: "12 mods on, 3 off. Big Stacks starts with
  *  your world. More Hotbars will not run: it needs ui-lib ^1.0." */
 export function countLine(rows: ModRow[]): { on: number; off: number; text: string } {
+  const shared = crossEngineNames(rows);
+  const label = (r: ModRow) => rowLabel(r, shared);
   const on = rows.filter(isOn).length;
   const off = rows.filter(isOff).length;
   const head = off ? t("shell.mods.countOnOff", { count: on, off }) : t("shell.mods.countOn", { count: on });
   const parts = [head];
-  const world = rows.filter((r) => r.withWorld).map((r) => r.name);
+  const world = rows.filter((r) => r.withWorld).map(label);
   if (world.length) parts.push(t("shell.mods.countWorld", { names: names(world), count: world.length }));
-  const stays = rows.filter((r) => r.staysOff).map((r) => r.name);
+  const stays = rows.filter((r) => r.staysOff).map(label);
   if (stays.length) parts.push(t("shell.mods.countStays", { names: names(stays), count: stays.length }));
   const yet = rows.filter((r) => r.on && r.kind && NOT_RUNNING_KINDS.includes(r.kind));
-  if (yet.length) parts.push(t("shell.mods.countYet", { names: names(yet.map((r) => r.name)), count: yet.length, why: yet[0].wontRun }));
+  if (yet.length) parts.push(t("shell.mods.countYet", { names: names(yet.map(label)), count: yet.length, why: yet[0].wontRun }));
   const wont = rows.filter((r) => r.wontRun && !(r.kind && NOT_RUNNING_KINDS.includes(r.kind)));
-  if (wont.length === 1) parts.push(t("shell.mods.countWontOne", { name: wont[0].name, why: wont[0].wontRun }));
-  else if (wont.length > 1) parts.push(t("shell.mods.countWontMany", { names: names(wont.map((r) => r.name)) }));
+  if (wont.length === 1) parts.push(t("shell.mods.countWontOne", { name: label(wont[0]), why: wont[0].wontRun }));
+  else if (wont.length > 1) parts.push(t("shell.mods.countWontMany", { names: names(wont.map(label)) }));
   return { on, off, text: parts.join(" ") };
 }
 

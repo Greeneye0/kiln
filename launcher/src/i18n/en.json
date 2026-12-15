@@ -13,7 +13,32 @@
     "retry": "Retry",
     "inactive": "Settings only. Import or enable {id} for gameplay.",
     "controls": "Settings for {id}",
-    "label": "Settings · {name}"
+    "label": "Settings · {name}",
+    "engineId": "{engine} · {id}",
+    "sameName": "{name} ({engine} · {id})",
+    "turnBackOn": "Turn back on",
+    "turnOnTarget": "Turn on {name}",
+    "switchedOffTitle": "{name} is off",
+    "switchedOffDetail": {
+      "one": "{settings} is still on as settings only and will not provide gameplay without {gameplay}.",
+      "other": "{settings} are still on as settings only and will not provide gameplay without {gameplay}."
+    },
+    "removeLeavesOn": {
+      "one": "{settings} stays switched on as settings only and will not provide gameplay after {gameplay} is removed.",
+      "other": "{settings} stay switched on as settings only and will not provide gameplay after {gameplay} is removed."
+    },
+    "removeLeavesOff": {
+      "one": "{settings} stays in your list as settings only and will have no gameplay mod after {gameplay} is removed.",
+      "other": "{settings} stay in your list as settings only and will have no gameplay mod after {gameplay} is removed."
+    },
+    "removeSameName": {
+      "one": "Another mod with this name uses a different engine and stays in your list: {others}. Only {target} is removed.",
+      "other": "Other mods with this name use a different engine and stay in your list: {others}. Only {target} is removed."
+    },
+    "removeSameNameMany": {
+      "one": "Another mod with the same name uses a different engine and stays in your list: {others}. Only the listed mods are removed.",
+      "other": "Other mods with the same name use a different engine and stay in your list: {others}. Only the listed mods are removed."
+    }
   },
   "updates": {
     "crucible": {
@@ -99,10 +124,23 @@
     "moreSections": "{count} more in the JSON below",
     "viewJson": "View data pack JSON",
     "section": {
-      "items": "Items", "recipes": "Recipes", "loot": "Random loot", "drops": "Drop tables",
-      "gear": "Gear", "gearRules": "Gear rules", "templates": "Templates", "creatures": "Creatures",
-      "buffs": "Buffs", "perks": "Perks", "skills": "Skills", "sequences": "Sequences", "arsenals": "Arsenals",
-      "itemdata": "Item data", "registry": "Progression and other registry settings", "abilities": "Abilities", "options": "Pack options"
+      "items": "Items",
+      "recipes": "Recipes",
+      "loot": "Random loot",
+      "drops": "Drop tables",
+      "gear": "Gear",
+      "gearRules": "Gear rules",
+      "templates": "Templates",
+      "creatures": "Creatures",
+      "buffs": "Buffs",
+      "perks": "Perks",
+      "skills": "Skills",
+      "sequences": "Sequences",
+      "arsenals": "Arsenals",
+      "itemdata": "Item data",
+      "registry": "Progression and other registry settings",
+      "abilities": "Abilities",
+      "options": "Pack options"
     },
     "findGame": "Set up Enshrouded in Kiln before adding this pack.",
     "installKiln": "Install Kiln in Enshrouded before adding this pack.",
@@ -749,8 +787,17 @@
       "labelSize": "Label text size",
       "iconSize": "Icon size",
       "labelFont": "Label font",
-      "size": {"s": "Small", "m": "Medium", "l": "Large", "xl": "Extra large"},
-      "font": {"original": "Original", "sans": "Sans", "system": "System"},
+      "size": {
+        "s": "Small",
+        "m": "Medium",
+        "l": "Large",
+        "xl": "Extra large"
+      },
+      "font": {
+        "original": "Original",
+        "sans": "Sans",
+        "system": "System"
+      },
       "chestGold": "Gold chest",
       "chestSilver": "Silver chest",
       "chestWood": "Wooden chest",
@@ -1439,8 +1486,8 @@
       "rulesHint": "A dead creature comes back after {respawn} while a player is within {radius} m. Its creatures go 2 minutes after the last player is more than {keep} m away. They are never saved.",
       "saved": "Spawner {name} saved",
       "outOfRange": "{field}: {min} to {max}",
-    "atLeast": "{field}: {min} or more",
-    "above": "{field}: more than {min}",
+      "atLeast": "{field}: {min} or more",
+      "above": "{field}: more than {min}",
       "nameRule": "{field}: 1 to {max} characters",
       "fieldMissing": "Give a {field}",
       "playerGone": "That player is not in the world any more",
