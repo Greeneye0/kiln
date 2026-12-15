@@ -161,12 +161,41 @@ A line whose condition is false, or whose text is empty, is **not on the screen 
 |---|---|
 | `key` | required; the default: `F8`, `Ctrl+K`, `Shift+Alt+F2`, `Numpad5`, a mouse input (dev.27+: `Shift+Mouse4`, `Ctrl+WheelUp`, [ui.md](../ui.md#key-bindings)), or `None` to bind it once the player chooses |
 | `description`, `category` | what the Keys tab says; the group (default: the mod's name) |
+| `help` | optional help text shown in the Keys page's Binding Inspector while the binding is selected: a plain string or per-language `UiText` object (`{ "en": "...", "de": "..." }`) |
 | `does` | required; an action |
 | `onGameScreens`, `whileCapturing` | as `KeyBinding`: a key that types fires in play only, unless true; also fire while the Kiln menu is open |
 | `was` | the name this block had before a rename |
 
 The id is `<mod>:<name>`, so the player's choice in the Kiln menu's Keys tab, kept in `kiln/config/keybinds.json`, survives a restart. Rename the
 block and say `was`, or the rebinding is lost.
+
+```csharp
+Blocks.Define("highlight", new KeyBindingBlock
+{
+    Key = "F",
+    Description = "Highlight nearby",
+    Help = UiText.Of(
+        ("en", "Double-tap during gameplay to reveal nearby objects for 14 seconds."),
+        ("de", "Im Spiel doppelt tippen, um Objekte 14 Sekunden lang anzuzeigen.")),
+    Does = new UiAction { Command = "map-highlight" },
+});
+```
+```jsonc
+{
+  "format": 1,
+  "keyBindings": {
+    "highlight": {
+      "key": "F",
+      "description": "Highlight nearby",
+      "help": {
+        "en": "Double-tap during gameplay to reveal nearby objects for 14 seconds.",
+        "de": "Im Spiel doppelt tippen, um Objekte 14 Sekunden lang anzuzeigen."
+      },
+      "does": { "command": "map-highlight" }
+    }
+  }
+}
+```
 
 ## Richer windows (since 0.2.0-dev.31)
 

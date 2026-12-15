@@ -383,6 +383,20 @@ public sealed partial class KeyBinding : IDisposable
     /// Kiln's texts changes (internal set, any thread).</summary>
     public string Description { get; internal set; }
 
+    private UiText? _help;
+
+    /// <summary>Optional help text shown in the Keys page's Binding Inspector while this binding is selected (for example,
+    /// explaining a double tap, a hold, or when the shortcut works). A plain string converts to a text for every language;
+    /// use <see cref="UiText.Of"/> for per-language text. Set it again when settings change, or set it to <c>null</c> (or
+    /// empty/whitespace text) to omit it. The list row and inspector heading still show <see cref="Description"/>. Any
+    /// thread.</summary>
+    [AnyThread]
+    public UiText? Help
+    {
+        get => Volatile.Read(ref _help);
+        set => Volatile.Write(ref _help, value);
+    }
+
     /// <summary>Groups bindings in the Kiln menu (default: the mod's name).</summary>
     public string Category { get; internal set; }
 
@@ -466,6 +480,8 @@ public sealed partial class KeyBinding : IDisposable
     /// <summary>Presses since the last call (Forge: consumeClick()); counts even without <see cref="OnPress"/>.</summary>
     public int TakePresses() => Interlocked.Exchange(ref _presses, 0);
 
+    private static long _nextToken;
+    internal readonly long Token = Interlocked.Increment(ref _nextToken);
     internal int _presses;
     internal ModContext? Owner { get; }
     internal bool Disposed;
@@ -696,7 +712,12 @@ public static partial class KeyBindings
 
     internal static void RemoveOwnedBy(ModContext mod)
     {
-        lock (Lock) _all = _all.Where(x => !ReferenceEquals(x.Owner, mod)).ToArray();
+        lock (Lock)
+        {
+            foreach (var x in _all)
+                if (ReferenceEquals(x.Owner, mod)) x.Disposed = true;
+            _all = _all.Where(x => !ReferenceEquals(x.Owner, mod)).ToArray();
+        }
     }
 
     /// <summary>The path of keybinds.json (the profile's config folder when one is active, else kiln/config); null when it cannot be worked out.</summary>

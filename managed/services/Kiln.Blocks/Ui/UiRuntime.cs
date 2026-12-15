@@ -537,6 +537,7 @@ internal sealed class KilnUiBackend : IUiBackend
     {
         var description = plan.Block.Description?.ToString() ?? plan.Name;
         var b = KeyBindings.Register(plan.Id, plan.Block.Key.Trim(), onPress, description, category);
+        b.Help = plan.Block.Help;
         b.OnGameScreens = plan.Block.OnGameScreens;
         b.WhileCapturing = plan.Block.WhileCapturing;
         return b;

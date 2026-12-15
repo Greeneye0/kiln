@@ -437,6 +437,9 @@ public sealed record KeyBindingBlock : IUiBlock
     /// <summary>What the Keys tab says. Default: the block's name.</summary>
     [JsonConverter(typeof(UiBlockTextConverter))]
     public UiText? Description { get; init; }
+    /// <summary>Optional help text shown in the Keys page's Binding Inspector while this binding is selected. Plain text or per-language (<see cref="UiText"/>).</summary>
+    [JsonConverter(typeof(UiBlockTextConverter))]
+    public UiText? Help { get; init; }
     /// <summary>The group in the Keys tab. Default: the mod's name.</summary>
     public string? Category { get; init; }
     /// <summary>What the key does. Required.</summary>
