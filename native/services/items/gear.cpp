@@ -1868,7 +1868,7 @@ KilnResult gear_read(KilnEntity entity, uint32_t stamp, KilnItemsGearState* out)
 KilnResult gear_read_with_defaults(KilnEntity entity, uint32_t stamp, KilnItemsGearState* out, uint32_t* defaults) {
     if (!out || entity == 0) return KILN_ERR_INVALID_ARGUMENT;
     *out = KilnItemsGearState{};
-    if (!F.sym || !F.layout || !E.read_ok) return KILN_ERR_UNAVAILABLE;
+    if (!gear_read_ready()) return KILN_ERR_UNAVAILABLE;
     const uintptr_t world = items_server_world();
     if (!world) return KILN_ERR_UNAVAILABLE;
     ReadCall c{};
@@ -1938,8 +1938,8 @@ KilnResult gear_status(KilnItemsGearStatus* out) {
     return KILN_OK;
 }
 
-bool gear_perk_layout(uint32_t offset) {
-    return F.sym && F.layout && E.read_ok && F.info_perk_ids == offset;
-}
+bool gear_read_ready() { return F.sym && F.layout && E.read_ok; }
+
+bool gear_perk_layout(uint32_t offset) { return gear_read_ready() && F.info_perk_ids == offset; }
 
 }  // namespace kitems

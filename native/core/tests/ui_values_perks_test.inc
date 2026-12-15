@@ -539,6 +539,33 @@ void copy_stats_test() {
     put(model, 20, 80.0f);
     show(0x5000, 0, 0xAA, 900);
     CHECK(!shown && get<float>(model, 20) == 80.0f, "base bonus does not replace a calculated shield comparison");
+    patch = {17, 83, 0, 3};
+    put(model, 9, uint8_t{2});
+    put(model, 16, patch.label);
+    put(model, 760, uint32_t{19});
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(!shown && raw(88) == 150 && get<float>(model, 20) == 80.0f,
+          "a matching comparison label cannot be overwritten by a flat stat");
+    put(model, 16, uint32_t{45});
+    put(model, 24, patch.label);
+    put(model, 32, uint8_t{1});
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(!shown && raw(88) == 150, "secondary comparison operands also keep their own rows");
+    put(model, 32, uint8_t{0});
+    put(model, 9, uint8_t{0});
+    put(model, 16, uint32_t{0});
+    patch = {0xc5da2855, 65, 0, 3};
+    put(model, 80, patch.label);
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(shown && raw(88) == 65, "an ordinary flat block row outside the shield comparison is editable");
+    put(model, 80, uint32_t{17});
+    for (auto derived : {0x3ec16e84u, 0xbe5b2600u}) {
+        patch = {derived, 5, 0, 3};
+        put(model, 760, patch.label);
+        show(0x5000, 0, 0xAA, 900);
+        CHECK(!shown && raw(768) == 44, "pre-evaluated buff values keep the game's world multiplier");
+    }
+    put(model, 760, uint32_t{19});
     patch = {19, 5, 0, 3};
     put(model, 720, uintptr_t{1});
     show(0x5000, 0, 0xAA, 900);
@@ -548,6 +575,10 @@ void copy_stats_test() {
     show(0x5000, 0, 0xAA, 900);
     CHECK(!shown && raw(2016) == 0, "duration needs an applied buff");
     put(model, 2008, addr(g_info));
+    put(model, 1400, uint8_t{0});
+    show(0x5000, 0, 0xAA, 900);
+    CHECK(!shown && raw(2016) == 0, "a stale pointer in an absent buff section cannot hide the timer fallback");
+    put(model, 1400, uint8_t{1});
     show(0x5000, 0, 0xAA, 900);
     CHECK(shown && raw(2016) == 1250000000, "buff model duration is in nanoseconds");
     patch = {21, 10, 0, 3};

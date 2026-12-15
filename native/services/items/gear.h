@@ -30,6 +30,7 @@ bool gear_publish_internal(const KilnApi* api, KilnOwner owner);
 KilnResult gear_write(KilnOwner owner, const KilnItemsGearRequest* request, KilnItemsGearDoneFn done, void* user,
                       uint64_t* out_ticket, bool* caller_pending = nullptr);
 KilnResult gear_read(KilnEntity entity, uint32_t stamp, KilnItemsGearState* out);
+bool gear_read_ready();
 // The live gear reader must agree with the offset read by the three perk consumers.
 bool gear_perk_layout(uint32_t offset);
 // Same guarded lookup, also copying the live ItemInfo.perkIds[5] for the perk overlay.

@@ -148,7 +148,7 @@ void on_apply_item_configs(KilnRegisters& r) {
     KilnItemsConfigState used_state{}, ammo_state{};
     const bool have_used = used_pide != 0 && g_table.lookup_live(used_pide, used_item, cur_epoch, &instances_peek, used_state);
     const bool have_ammo = ammo_pide != 0 && g_table.lookup_live(ammo_pide, ammo_item, cur_epoch, &instances_peek, ammo_state);
-    const bool check_buff = (used_pide == 0 && used_item != 0);
+    const bool check_buff = g_table.has_pending_buffs();
     if (!have_used && !have_ammo && !check_buff) return;
 
     uintptr_t impact_comp = 0;
@@ -167,15 +167,15 @@ void on_apply_item_configs(KilnRegisters& r) {
     if (!load_safe(inst_addr, g_l.inst_owner, owner_entity)) return;
     if (!load_safe(inst_addr, g_l.inst_data, data_ptr) || !load_safe(inst_addr, g_l.inst_data_size, data_size)) return;
 
-    if (have_used && owner_entity != 0 && used_state.revision != 0)
-        g_table.record_impact_applied(owner_entity, used_pide, used_state.revision, used_state.stamp, cur_epoch);
-
     KilnItemsConfigState buff_state{};
     const bool have_buff =
         check_buff && owner_entity != 0 &&
-        g_table.lookup_buff_overrides(owner_entity, used_item, cur_epoch, &instances_peek, buff_state);
+        g_table.lookup_buff_overrides(owner_entity, used_item, used_pide, cur_epoch, &instances_peek, buff_state);
+    if (sys != g_impact_system.load(std::memory_order_acquire) || cur_epoch != instances_epoch()) return;
+    if (!have_buff && have_used && owner_entity != 0 && used_state.revision != 0)
+        g_table.record_impact_applied(owner_entity, used_pide, used_state.revision, used_state.stamp, cur_epoch);
 
-    const bool apply_used = have_used && used_state.count > 0;
+    const bool apply_used = !have_buff && have_used && used_state.count > 0;
     const bool apply_ammo = have_ammo && ammo_state.count > 0;
     const bool apply_buff = have_buff && buff_state.count > 0;
     if ((!apply_used && !apply_ammo && !apply_buff) || !data_ptr || data_size == 0 || data_size > 1048576u) return;
@@ -300,9 +300,15 @@ bool addresses(uint32_t side) {
         return false;
     g_l.entry_ammo_stride = ammo_info - 0x18;  // usedItemInfo at +0x18, ammoItemInfo at +0x40 => stride 0x28
     g_l.buff_pide = g_l.buff_item + 4;         // ItemInstanceInfo: item at +0x08, pide at +0x0c => +4 in BuffCtx
-    if (g_l.inst_scaled_count != g_l.inst_scaled_base + cfg::kScaledStride * cfg::kScaledMax ||
-        g_l.inst_scaled_id != g_l.inst_scaled_base + 12 || g_l.inst_data_size != g_l.inst_data + sizeof(uintptr_t) ||
-        g_l.entry_ammo_stride != 40 || g_l.entry_item != 8 || g_l.buff_item != 16) return false;
+    // Accept only the layouts measured in item_configs_sigdb_test.py. The two earliest
+    // images on each side have a different ItemInfo offset, but identical instance fields.
+    if ((info_impact_values != 1528 && info_impact_values != 1532) || vars_off != 0x28 ||
+        g_l.init_impact != 0x70 || g_l.init_system != 0xe0 || g_l.impact_id != 0x14 ||
+        g_l.inst_owner != 8 || g_l.inst_data != 0x18 || g_l.inst_data_size != 0x20 || g_l.inst_flags != 0x1f2 ||
+        g_l.inst_scaled_base != 0x168 || g_l.inst_scaled_count != g_l.inst_scaled_base + cfg::kScaledStride * cfg::kScaledMax ||
+        g_l.inst_scaled_id != g_l.inst_scaled_base + 12 || g_l.slot_registry != 0x78 ||
+        g_l.slot_pide != 12 || g_l.slot_impact != 20 || g_l.entry_ammo_stride != 40 || g_l.entry_item != 8 ||
+        g_l.buff_item != 16 || g_l.buff_item_reg != 0xc8) return false;
     if (side == KILN_SIDE_CLIENT) {
         if (!cst("items/BuffDur.stack", g_l.buff_dur_stack, 512) || g_l.buff_dur_stack != 88) return false;
     } else if (side != KILN_SIDE_SERVER) return false;
@@ -322,7 +328,7 @@ enum class Access { Read, Write, Probe };
 KilnResult ready(Context& ctx, Access access) {
     if (!g_lookup || !g_api || !g_api->on_tick_thread || !g_api->singleton) return KILN_ERR_UNAVAILABLE;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
-    if (!instances_on()) return KILN_ERR_UNAVAILABLE;
+    if (!instances_on() || !gear_read_ready()) return KILN_ERR_UNAVAILABLE;
     if (access != Access::Read && !g_installed) {
         const auto* hooks = kiln::hooks_v2(g_api);
         if (g_install_failed || !hooks ||
@@ -345,6 +351,17 @@ void clear_singletons() {
     g_impact_system.store(0, std::memory_order_release);
     g_perk_registry.store(0, std::memory_order_release);
     g_item_registry.store(0, std::memory_order_release);
+}
+
+// A registry can be replaced before the world-reset notification. Invalidate on
+// reads too, or the keeper can mistake the old snapshot for a completed restore.
+void invalidate_replaced_context(const Context& ctx) {
+    const auto sys = g_impact_system.load(std::memory_order_acquire);
+    if (sys && (sys != ctx.impact_sys || g_perk_registry.load(std::memory_order_relaxed) != ctx.perk_reg ||
+                g_item_registry.load(std::memory_order_relaxed) != ctx.item_reg)) {
+        clear_singletons();
+        g_table.reset(instances_epoch());
+    }
 }
 
 void publish_singletons(const Context& ctx) {
@@ -407,6 +424,7 @@ KilnResult KILN_CALL item_configs_read(KilnEntity entity, uint32_t stamp, KilnIt
     Context ctx{};
     const KilnResult rc = ready(ctx, Access::Read);
     if (rc != KILN_OK) return rc;
+    invalidate_replaced_context(ctx);
     if (instances_peek(entity) != stamp) return KILN_ERR_NOT_FOUND;
     KilnItemsGearState gs{};
     const KilnResult gr = gear_read(entity, stamp, &gs);
@@ -453,11 +471,7 @@ KilnResult KILN_CALL item_configs_write(KilnOwner, const KilnItemsConfigState* i
     if (instances_peek(req.entity) != req.stamp) return KILN_ERR_NOT_FOUND;
 
     const uint64_t cur_epoch = instances_epoch();
-    if (g_impact_system.load(std::memory_order_relaxed) != ctx.impact_sys ||
-        g_perk_registry.load(std::memory_order_relaxed) != ctx.perk_reg ||
-        g_item_registry.load(std::memory_order_relaxed) != ctx.item_reg) {
-        g_table.reset(cur_epoch);
-    }
+    invalidate_replaced_context(ctx);
     const KilnResult wr = g_table.write(req, cur_epoch);
     if (wr != KILN_OK) return wr;
     if (g_table.empty()) clear_singletons();

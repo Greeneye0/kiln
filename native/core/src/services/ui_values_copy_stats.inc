@@ -64,26 +64,38 @@ struct Rows {
 
 bool replace(uintptr_t model, const KilnUiStatRow& row) {
     const auto& l = layout;
-    uint8_t has_stats = 0;
-    if (!env().write || !game_read(model + l.has_stats, &has_stats) || has_stats > 1) return false;
+    uint8_t has_stats = 0, has_buff = 0;
+    if (!env().write || !game_read(model + l.has_stats, &has_stats) || has_stats > 1 ||
+        !game_read(model + l.has_buff, &has_buff) || has_buff > 1) return false;
     if (row.label == kDuration) {
         uintptr_t applied = 0;
-        if (!has_stats || row.format != 2 || row.value < 0 || !game_read(model + l.applied_buff, &applied) || !applied) return false;
+        if (!has_stats || !has_buff || row.format != 2 || row.value < 0 ||
+            !game_read(model + l.applied_buff, &applied) || !applied) return false;
         const int64_t ns = static_cast<int64_t>(row.value) * 1000000;
         return env().write(model + l.duration, &ns, sizeof ns);
     }
     // These labels can be level-derived totals. The primary/secondary floats are the
     // comparison operands only. Changing one would create a spurious upgrade arrow.
-    if (row.label == kBlock || row.label == kParry) return false;
+    uint8_t primary_type = 0, has_secondary = 0;
+    uint32_t label = 0;
+    if (!game_read(model + l.primary_type, &primary_type) || primary_type > 4 ||
+        !game_read(model + l.has_secondary, &has_secondary) || has_secondary > 1 ||
+        (primary_type && (!game_read(model + l.primary, &label) || label == row.label)) ||
+        (has_secondary && (!game_read(model + l.secondary, &label) || label == row.label))) return false;
+    // Shield comparison values come from level formulas. Other equipment can have
+    // ordinary flat block and parry rows, but only replace a row the game actually built.
+    const bool shield_stat = row.label == kBlock || row.label == kParry;
+    if (shield_stat && primary_type == 4) return false;
     Rows stats, buffs;
     uintptr_t match = 0;
-    uint8_t has_buff = 0;
     if (!stats.read(model, l.stats, l.stats_count, l.stats_cap, l.stats_inline) ||
         !buffs.read(model, l.buffs, l.buffs_count, l.buffs_cap, l.buffs_inline) ||
-        !game_read(model + l.has_buff, &has_buff) || !stats.find(row, match) ||
-        (has_buff && !buffs.find(row, match))) return false;
+        !stats.find(row, match) || (has_buff && !buffs.find(row, match))) return false;
+    // The buff builder has already evaluated these rows against the world. The
+    // ordinary stat list evaluates at draw time and still accepts raw values here.
+    if (match >= buffs.start && (row.label == 0x3ec16e84u || row.label == 0xbe5b2600u)) return false;
     if (match) return has_stats && env().write(match, &row.value, sizeof row.value);
-    if (!has_stats && stats.count != 0) return false;
+    if (shield_stat || (!has_stats && stats.count != 0)) return false;
     if (!(row.flags & 2) || has_buff || stats.count >= kInline || row.value == 0) return false;
     Value value{};
     value.label = row.label;
