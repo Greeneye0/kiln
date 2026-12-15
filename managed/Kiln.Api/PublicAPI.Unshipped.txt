@@ -1,1 +1,43 @@
 #nullable enable
+[KILNX036]Kiln.LibraryAnswer<T>
+[KILNX036]Kiln.LibraryAnswer<T>.LibraryAnswer() -> void
+[KILNX036]Kiln.LibraryBytes
+[KILNX036]Kiln.LibraryBytes.Length.get -> int
+[KILNX036]Kiln.LibraryBytes.LibraryBytes(System.ReadOnlySpan<byte> bytes) -> void
+[KILNX036]Kiln.LibraryBytes.Span.get -> System.ReadOnlySpan<byte>
+[KILNX036]Kiln.LibraryOptional<T>
+[KILNX036]Kiln.LibraryOptional<T>.HasValue.get -> bool
+[KILNX036]Kiln.LibraryOptional<T>.LibraryOptional() -> void
+[KILNX036]Kiln.LibraryOptional<T>.LibraryOptional(T value) -> void
+[KILNX036]Kiln.LibraryOptional<T>.Value.get -> T
+[KILNX036]Kiln.LibraryOutcome
+[KILNX036]Kiln.LibraryOutcome.Completed = 1 -> Kiln.LibraryOutcome
+[KILNX036]Kiln.LibraryOutcome.NeverEntered = 0 -> Kiln.LibraryOutcome
+[KILNX036]Kiln.LibraryOutcome.Uncertain = 2 -> Kiln.LibraryOutcome
+[KILNX036]Kiln.LibraryResult<T>
+[KILNX036]Kiln.LibraryResult<T>.LibraryResult() -> void
+[KILNX036]Kiln.LibraryResult<T>.Outcome.get -> Kiln.LibraryOutcome
+[KILNX036]Kiln.LibraryResult<T>.Reason.get -> string!
+[KILNX036]Kiln.LibraryResult<T>.Remedy.get -> string!
+[KILNX036]Kiln.LibraryResult<T>.Status.get -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryResult<T>.Succeeded.get -> bool
+[KILNX036]Kiln.LibraryResult<T>.Value.get -> T
+[KILNX036]Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.ContractMismatch = 14 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.DepthExceeded = 10 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.EffectViolation = 5 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.InvalidRequest = 11 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.InvalidResponse = 12 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.Pending = 3 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.ProviderFault = 13 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.QueueFull = 15 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.Reentrant = 9 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.Rejected = 2 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.StaleGeneration = 8 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.Success = 1 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.UnauthorizedOrigin = 4 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.Unavailable = 0 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.WrongRole = 6 -> Kiln.LibraryStatus
+[KILNX036]Kiln.LibraryStatus.WrongThread = 7 -> Kiln.LibraryStatus
+[KILNX036]static Kiln.LibraryAnswer<T>.Accept(T value) -> Kiln.LibraryAnswer<T>
+[KILNX036]static Kiln.LibraryAnswer<T>.Reject() -> Kiln.LibraryAnswer<T>
