@@ -53,7 +53,7 @@ struct Replication {
     uint8_t cursor[8];
     Buffer wire;
 };
-// kiln-game-value: kept: Save2 spans reviewed by the server character lane on all five qualified server SHAs, anchored by labbot/save.upload and tested by server_characters_sigdb_test.py
+// kiln-game-value: kept: Save2 spans reviewed by the server character lane on all six qualified server SHAs, anchored by labbot/save.upload and tested by server_characters_sigdb_test.py
 static_assert(offsetof(Replication, entity) == 24 && offsetof(Replication, mode) == 64 &&
               offsetof(Replication, ids) == 160 && offsetof(Replication, values) == 200 &&
               offsetof(Replication, full) == 248 && offsetof(Replication, version) == 260 &&
@@ -67,7 +67,7 @@ struct Result {
 };
 
 // The upload always contains isNewCharacter. The inversion that yields R.has_entity
-// moved from the caller into ParseUpload on 27235125. Preserve the raw result for the caller.
+// moved from the caller into ParseUpload on 27235125 and stayed there on 27410843. Preserve the raw result for the caller.
 enum class UploadResult { Unknown, IsNew, HasEntity };
 
 constexpr UploadResult upload_result(std::string_view sha) {

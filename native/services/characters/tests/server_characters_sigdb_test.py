@@ -74,31 +74,73 @@ def verify_knowledge(build, img, syms, call):
     assert bytes.fromhex('44 88 6F 12 44 89 7F 08 44 89 77 0C') in img[builder:builder + 448], build
 
 
-HAS_ENTITY_BUILDS = {27235125, 27410843}
+# The upload parser's result at +8 on each qualified build: isNewCharacter, or hasEntity where ParseUpload inverts it
+# itself. Name a new build here only after reading both functions in its executable.
+PARSER_RESULT = {26404334: 'IsNew', 26430253: 'IsNew', 27054986: 'IsNew', 27094742: 'IsNew',
+                 27235125: 'HasEntity', 27410843: 'HasEntity'}
+# ParseUpload's store of the result, then how Reassemble turns it into R+0x14c.
+PARSER_CODE = {'IsNew': ('0F B6 85 D8 00 01 00 41 88 47 08', '0F 94 45 9F'),
+               'HasEntity': ('44 39 A5 D8 00 01 00 45 88 27 0F 94 C0 41 88 47 08', '88 45 9F')}
+HAS_ENTITY = ' 8B 4D 9F F2 0F 11 87 44 01 00 00 89 8F 4C 01 00 00'
+WIRE = ROOT / 'native/services/characters/server_wire.h'
+BRANCH = re.compile(r'if \((sha == "[0-9a-f]{64}"(?: \|\| sha == "[0-9a-f]{64}")*)\) return UploadResult::(HasEntity|IsNew); ')
 
 
-def wire_upload_results():
-    """Return {sha256: 'HasEntity'|'IsNew'} parsed from native/services/characters/server_wire.h."""
-    src = (ROOT / 'native/services/characters/server_wire.h').read_text(encoding='utf-8')
-    m = re.search(r'constexpr UploadResult upload_result\(std::string_view sha\)\s*\{(?P<body>.*?)\n\}', src, re.S)
+def wire_upload_results(src):
+    """server_wire.h's upload_result(): exe SHA-256 -> 'HasEntity' or 'IsNew'. Any other code in it is refused."""
+    m = re.search(r'constexpr UploadResult upload_result\(std::string_view sha\) \{(.*?)\n\}', src, re.S)
     assert m, 'upload_result not found in server_wire.h'
-    body = re.sub(r'//[^\n]*', '', m.group('body'))
-    assert re.search(r'return\s+UploadResult::Unknown\s*;\s*$', body), 'upload_result must default to UploadResult::Unknown'
-    classified = {}
-    for branch in re.finditer(r'if\s*\((?P<cond>[^)]+)\)\s*return\s+UploadResult::(?P<kind>HasEntity|IsNew)\s*;', body, re.S):
-        shas = re.findall(r'sha\s*==\s*"([0-9a-f]{64})"', branch.group('cond'))
-        assert shas, branch.group(0)
-        for sha in shas:
-            assert sha not in classified, f'duplicate sha in upload_result: {sha}'
-            classified[sha] = branch.group('kind')
-    return classified
+    body = ' '.join(re.sub(r'//[^\n]*', '', m[1]).split())
+    results = {}
+    while branch := BRANCH.match(body):
+        for sha in re.findall(r'"([0-9a-f]{64})"', branch[1]):
+            assert sha not in results, ('server_wire.h names a build twice', sha)
+            results[sha] = branch[2]
+        body = body[branch.end():]
+    assert body == 'return UploadResult::Unknown;', (
+        'upload_result() may only compare whole SHA-256 values, then return UploadResult::Unknown', body)
+    return results
 
 
-def verify(build, path, qualification, doc, wire_formats):
+def check_upload_results(src, builds):
+    """The transport names every qualified build, no other, and each with its measured result. Needs no executable."""
+    named = wire_upload_results(src)
+    measured = {b['exe_sha256']: PARSER_RESULT[b['steam_build']] for b in builds}
+    steam = {b['exe_sha256']: b['steam_build'] for b in builds}
+    wrong = [f'{steam.get(sha, "not qualified")} ({sha[:12]}): named {named.get(sha)}, measured {measured.get(sha)}'
+             for sha in sorted(named.keys() | measured.keys()) if named.get(sha) != measured.get(sha)]
+    assert not wrong, ('server_wire.h upload_result()', wrong)
+
+
+def check_refusals(src, builds):
+    """Each of these edits would refuse every join on a qualified server, or read an unknown parser as a known one."""
+    sha = next(b['exe_sha256'] for b in builds if b['steam_build'] == 27410843)
+    first, last = 'upload_result(std::string_view sha) {\n', '    return UploadResult::Unknown;\n}'
+    has_entity = ' return UploadResult::HasEntity;\n'
+    edits = {
+        'a qualified build is missing': (f' ||\n        sha == "{sha}"', ''),
+        'a build has the other result': ('return UploadResult::HasEntity;', 'return UploadResult::IsNew;'),
+        'one character of a SHA-256 differs': (sha, sha[:-1] + '8'),
+        'a build is named twice': (first, f'{first}    if (sha == "{sha}"){has_entity}'),
+        'a build is refused first': (first, f'{first}    if (sha == "{sha}") return UploadResult::Unknown;\n'),
+        'no executable can match': ('" ||\n', '" &&\n'),
+        'an unqualified build is named': (first, f'{first}    if (sha == "{"0" * 64}"){has_entity}'),
+        'a prefix is enough': (first, f'{first}    if (sha.starts_with("{sha[:12]}")){has_entity}'),
+        'every other build is accepted': (last, f'   {has_entity}{last}'),
+        'the default is a known result': (last, f'   {has_entity}}}'),
+    }
+    for name, (old, new) in edits.items():
+        edited = src.replace(old, new)
+        assert edited != src, (name, 'edit no longer applies to server_wire.h')
+        try:
+            check_upload_results(edited, builds)
+        except AssertionError:
+            continue
+        raise AssertionError(('accepted a wrong upload_result()', name))
+
+
+def verify(build, path, qualification, doc):
     assert hashlib.sha256(path.read_bytes()).hexdigest() == qualification['exe_sha256'], path
-    expected_kind = 'HasEntity' if build in HAS_ENTITY_BUILDS else 'IsNew'
-    assert wire_formats.get(qualification['exe_sha256']) == expected_kind, (
-        build, qualification['exe_sha256'], wire_formats.get(qualification['exe_sha256']), expected_kind)
     image = Image(path)
     syms, consts, features = Resolver(image, doc).run()
     gate = doc['features'][FEATURE]
@@ -134,15 +176,10 @@ def verify(build, path, qualification, doc, wire_formats):
     parse = syms[PREFIX + 'ParseUpload']['rva']
     # The inversion moved into the parser on 27235125. Verify both sides of the return.
     receive = syms[PREFIX + 'Reassemble']['rva']
-    if build in HAS_ENTITY_BUILDS:
-        result = '44 39 A5 D8 00 01 00 45 88 27 0F 94 C0 41 88 47 08'
-        use = '88 45 9F'
-    else:
-        result = '0F B6 85 D8 00 01 00 41 88 47 08'
-        use = '0F 94 45 9F'
-    assert bytes.fromhex(result) in img[parse:parse + 1664], (build, 'parser result')
-    use += ' 8B 4D 9F F2 0F 11 87 44 01 00 00 89 8F 4C 01 00 00'
-    assert bytes.fromhex(use) in img[receive:receive + 1344], (build, 'has entity')
+    found = {kind: (bytes.fromhex(store) in img[parse:parse + 1664],
+                    bytes.fromhex(use + HAS_ENTITY) in img[receive:receive + 1344])
+             for kind, (store, use) in PARSER_CODE.items()}
+    assert found == {kind: (kind == PARSER_RESULT[build],) * 2 for kind in PARSER_CODE}, (build, 'parser result', found)
     for pattern in ['49 8B 55 18', '48 8B 96 A0 00 00 00', '48 8B 96 C8 00 00 00', '3D F8 2A 00 00']:
         assert bytes.fromhex(pattern) in img[parse:parse + 1584], (build, pattern)
     for pattern in ['48 8B 57 18', '48 8B 97 A0 00 00 00', '48 8B 97 C8 00 00 00']:
@@ -162,14 +199,13 @@ def main():
         assert '@characters/' + name in gate['symbols']
     builds = gate['qualification']['builds']
     assert {b['steam_build'] for b in builds} == set(EXPECTED)
+    assert set(PARSER_RESULT) == set(EXPECTED)
     # A qualified executable omitted from the transport refuses every join.
     # Check the full set even when an archived executable is unavailable.
-    wire_formats = wire_upload_results()
-    expected_wire = {
-        b['exe_sha256']: ('HasEntity' if b['steam_build'] in HAS_ENTITY_BUILDS else 'IsNew')
-        for b in builds
-    }
-    assert wire_formats == expected_wire, ('server_wire.h upload_result mismatch', wire_formats, expected_wire)
+    src = WIRE.read_text(encoding='utf-8')
+    check_upload_results(src, builds)
+    check_refusals(src, builds)
+    print(f'PASS upload_result() names the {len(builds)} qualified servers and refuses any other', flush=True)
     cache = Path(os.environ.get('KILN_GAME_EXES_CACHE', Path.home() / '.local/state/kiln/exe-cache'))
     for entry in builds:
         build = entry['steam_build']
@@ -179,7 +215,7 @@ def main():
         if not path.is_file() and '--require-all' not in sys.argv:
             print(f'SKIP server {build}, archived executable absent')
             continue
-        verify(build, path, entry, doc, wire_formats)
+        verify(build, path, entry, doc)
 
 
 if __name__ == '__main__':
