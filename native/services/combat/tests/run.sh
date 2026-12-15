@@ -63,11 +63,11 @@ fi
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" -I"$here/../../../plugins/emf/include" "$here/attr_test.cpp" -o "$out/attr-test"
 "$out/attr-test"
-# Exercise the actual ABI entry point and all six checked slot reads over fake game leaves.
+# Exercise the actual ABI entry points (including owner writes) and all six checked slot reads over fake game leaves.
 {
-    sed -n '/^struct AttrPair {/,/^};/p' "$here/../combat.cpp"
-    echo 'AttrPair g_shroud;'
-    sed -n '/^struct AttrLoaded {/,/^};/p; /^bool attr_slot(/p; /^uint8_t KILN_CALL t_shroud_time_available()/,/^void attr_fill(/{ /^void attr_fill(/!p; }' "$here/../combat.cpp"
+    sed -n '/^struct AttrPair {/,/^ShroudEnv g_shroud_env/p' "$here/../combat.cpp"
+    sed -n '/^const AttrPair\* attr_pair_of(/,/^\/\/ ====\+ max health/{ /^\/\/ ====\+ max health/!p; }' "$here/../combat.cpp"
+    sed -n '/^KilnResult attr_by(/,/^KilnResult t_attribute_add_by(/p' "$here/../combat.cpp"
 } > "$out/shroud_under_test.h"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
     -I"$here/../../../core/abi" -I"$out" "$here/shroud_test.cpp" -o "$out/shroud-test"

@@ -37,7 +37,8 @@ public readonly record struct ShroudTimeGain(ShroudTimeOutcome Outcome, int Befo
 
 public static unsafe partial class Attributes
 {
-    /// <summary>True when checked restore is supported in this server world. Independent of the five ordinary pairs.
+    /// <summary>True when checked restore is supported in this server world. For the regular pair use
+    /// <c>Ids(GameAttribute.ShroudTime)</c>, which does not require the session or fog readers.
     /// Does not check the phase of the tick or any particular player.</summary>
     [AnyThread]
     public static bool ShroudTimeRestoreAvailable
@@ -67,7 +68,7 @@ public static unsafe partial class Attributes
         var session = collector.Native;
         CombatNative.ShroudGain gain = default;
         var rc = t->RestoreShroudTimeBy(Services.CallerOwner, &session, seconds, (uint)areas, &gain);
-        if (rc is CombatNative.ErrInvalidArgument or CombatNative.ErrRevoked) return default; // before any write
+        if (CombatNative.RefusedBeforeWrite(rc)) return default;
         if (rc != CombatNative.Ok || gain.Size != sizeof(CombatNative.ShroudGain) || gain.Outcome > ShroudTimeOutcome.Indeterminate ||
             (gain.Outcome == ShroudTimeOutcome.Applied
                 ? gain.Before <= 0 || gain.After > gain.Maximum || gain.AppliedSeconds <= 0 ||

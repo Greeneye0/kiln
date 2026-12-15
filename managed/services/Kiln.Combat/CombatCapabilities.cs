@@ -34,20 +34,21 @@ internal static unsafe class CombatCaps
         ServiceCaps.Static(HoldFilter, CombatNative.V3 != null, CapabilityReason.ServiceOlder,
             "this kiln-combat.dll has no hold filter (update Kiln): filtered handlers still get only their entities' hits, but every hit waits a step",
             Service);
+        var attributesReady = global::Kiln.Attributes.Available && WorldReady(t);
         if (t != null && CombatNative.V2 == null)
             ServiceCaps.Report(Attributes, CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
                 "this Kiln runtime's kiln.combat has no attribute functions (update Kiln)");
         else
-            ServiceCaps.Session(Attributes, global::Kiln.Attributes.Available && WorldReady(t),
+            ServiceCaps.Session(Attributes, attributesReady,
                 "the game's attribute resource is read once a server world runs", Service);
         if (t != null && CombatNative.V7 == null)
             ServiceCaps.Report(ShroudRestore, CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
                 "this Kiln runtime has no checked Shroud time restore");
-        else if (WorldReady(t) && !global::Kiln.Attributes.ShroudTimeRestoreAvailable)
+        else if (attributesReady && !global::Kiln.Attributes.ShroudTimeRestoreAvailable)
             ServiceCaps.Report(ShroudRestore, CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
                 "checked Shroud time restore needs the timer, fog, world clock and player session readers");
         else
-            ServiceCaps.Session(ShroudRestore, global::Kiln.Attributes.ShroudTimeRestoreAvailable,
+            ServiceCaps.Session(ShroudRestore, attributesReady,
                 "the timer is resolved once a server world runs", Service);
         // max health (since 0.2.0-dev.32.11): get(0, 0) answers UNAVAILABLE while it is off (no world yet, or no modifier
         // slot on this build: then kiln.log says why) and INVALID_ARGUMENT (entity 0) while it works

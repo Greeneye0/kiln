@@ -121,7 +121,7 @@ Combat.SetInvulnerable(player, false);
 
 ### Attributes: stamina, mana, body heat, oxygen (and health)
 
-`Attributes` reads and writes the five attribute pairs of any entity that carries them: creatures and players alike.
+`Attributes` reads and writes five core attribute pairs and optional Shroud time on entities that carry them.
 To read any other of the game's attributes (crit chance, damage against the Hollow, a regeneration delay...), use
 `Player.Attribute(GameAttributes.CritChance)` or `AttributeValues.Read(entity, id)` ([attributes.md](attributes.md)).
 The game's attribute ids are not built in: Kiln reads them from the game's attribute resource when the first server
@@ -137,15 +137,16 @@ if (Attributes.TryAdd(entity, GameAttribute.BodyHeat, 25, out var r)) Log.Info($
 AttributeIds? ids = Attributes.Ids(GameAttribute.Stamina);              // the game's ids: CurrentId, MinId, MaxId
 ```
 
-- `GameAttribute`: `Health`, `Stamina`, `Mana`, `BodyHeat`, `Oxygen`. A creature has the ones its template carries: a
+- `GameAttribute` includes `Health`, `Stamina`, `Mana`, `BodyHeat`, `Oxygen` and `ShroudTime`. A
   Vukah has health, stamina and oxygen; mana and body heat belong to players (`Player_Vukah_Melee` has mana too). `Get`
   returns null and `Set`/`Add` throw (`TrySet`/`TryAdd` return false) for an attribute the entity lacks.
-- `Set` and `Add` clamp to the pair's minimum and maximum. The game computes the maximum from level, gear and buffs, so
-  it is not writable. A write is silent: no hit, no event, no heal number. Health goes through `Combat.SetHealth`
+- `Set` and `Add` clamp to the pair's minimum and maximum. A nonnegative `Add` leaves over-cap Shroud time
+  untouched. The game computes the read-only maximum from level, gear and buffs.
+  A write creates no hit or heal number. Health goes through `Combat.SetHealth`
   (god mode keeps 1); use `Combat.Heal`/`Damage` when you want events.
-- By id: `Attributes.Get(entity, 0x04B6AA8B)` reads any attribute of the five components (current, minimum, maximum,
-  recharge, base...) together with its pair; `Set`/`Add` by id accept only a pair's current-value id. An id outside the
-  five components throws. These are the ids EMF's `attribute_get` and `attribute_add` use.
+- `Attributes.Get(entity, 0x04B6AA8B)` reads Stamina by id. Any id of a resolved component can be read with
+  its pair's bounds. Only the current id is writable. Unknown ids throw. EMF's `attribute_get` and `attribute_add`
+  use these ids too.
 - Tick thread only (except `Ids`). The game copies a creature's stamina into `NetworkStamina` and a player's values into
   `NetworkPlayerAttributes` itself; its own regeneration keeps running, so a value you set can move on the next step.
 - `Kiln.Abilities.Attributes` (health, mana, stamina, special ability by built-in ids, `Add` without a clamp of its own)
@@ -153,6 +154,47 @@ AttributeIds? ids = Attributes.Ids(GameAttribute.Stamina);              // the g
 
 ### Restore remaining Shroud time
 
+Use `Attributes.Ids(GameAttribute.ShroudTime)` to check support after the first server world starts. It returns
+null on older runtimes or if the pair could not be verified. `Attributes.Available` still probes Stamina.
+`Attributes.Get` reads **whole seconds** from the collector's live timer. Its `Max` already includes the Flame
+base, equipment, buffs and reductions such as Shroud Fatigue. Subtracting the reduction again would undercount it.
+A bonus to `Stat.ShroudTime` changes the maximum. Use `TryAdd` to change the remaining time.
+
+Run both calls together on the server in Pre or Post. For a pickup, use **Post** so this step's drain and
+expiry checks have already run. The mod checks the live session, health, fog and other eligibility rules.
+Reserve each pickup before writing because a change listener can run before `TryAdd` returns.
+
+```csharp
+// One instance per pickup. Call only for an eligible collector in the same server Post callback.
+bool open = true;
+int CollectSeconds(EntityId collector)
+{
+    const GameAttribute timer = GameAttribute.ShroudTime;
+    if (!open || Attributes.Get(collector, timer) is not { Current: > 0, Max: int cap } before ||
+        before.Current >= cap) return 0;
+
+    open = false;
+    if (Attributes.TryAdd(collector, timer, 10, out var after) && after.Current > before.Current)
+        return after.Current - before.Current; // retire the pickup once
+    open = true;
+    return 0;
+}
+```
+
+`TryAdd` returns the final reading synchronously. Adding 10 to 45/300 returns 55/300. At 296/300 it returns
+300/300, a gain of four. At 300/300 or 310/300 the call succeeds with the original reading and no write.
+A positive add cannot lower Shroud time after gear removal. The original five pairs still clamp down when
+over their maximum, so check `Current >= Max` before awarding those resources too.
+
+For Shroud time, `false` means no write. If the game call or readback leaves the result uncertain, `TryAdd`
+and `TrySet` throw `InvalidOperationException`. Keep the claim closed, log the exception and avoid automatic
+retries. Off-thread calls also throw. There is no queued effect or change to drain, immunity or the maximum.
+The game copies vitals to the HUD on its own schedule. A player snapshot can lag the live timer.
+
+#### Optional session and hazard checks
+
+The regular pair applies the mod's requested change without deciding who may receive it. For a pickup that
+must verify a live connection and hazards together with the write, use the checked helper.
 On the **server** in `Context.Tick.Post`, check `Attributes.ShroudTimeRestoreAvailable` (capability
 `combat.shroud_restore`). Keep the `PlayerInputSession` from `PlayerStates.InputSessionOf(player)` when
 selecting the collector. A reconnect can reuse the player id. Never save a token across processes.
@@ -185,9 +227,9 @@ Readings default to zero if unavailable. Only `AppliedSeconds` counts as confirm
 held or replayed. The next step drains normally. The game copies vitals to the HUD on its own schedule.
 A snapshot, a buff to the maximum and a change notification cannot confirm a pickup.
 
-The five `GameAttribute` pairs and their numeric setters stay unchanged. A confirmed grant posts
-`CombatChangedEvent` with `What` equal to `Attribute.ShroudTime` and records an action under the caller
-on `creatureState.attributes.shroudTime`. Unloading the mod leaves the countdown alone.
+A confirmed change through either managed path posts `CombatChangedEvent` with `What` equal to
+`Attribute.ShroudTime`. The Gate records owned changes as actions on `creatureState.attributes.shroudTime`.
+That field is read-only in the Gate. Unloading the mod leaves the countdown alone.
 
 ### Maximum health (since 0.2.0-dev.32.11)
 
@@ -563,29 +605,38 @@ service accepts the older size). Sigdb features `combat.falls`, `combat.regen`, 
 log `mid hooks: fall_damage_infliction on, health_recharge on, changeAttributeValue on`).
 
 **Attributes (v2, appended after `status`; check `header.size >= offsetof(KilnCombatApi, attribute_add) + sizeof(void*)`):**
-`attribute_ids(kind, KilnAttributeIds*)` (any thread; `KILN_ATTR_HEALTH/STAMINA/MANA/BODY_HEAT/OXYGEN` to the game's
-current, minimum and maximum ids, the component hash and whether the game's own formula clamps),
-`attribute_get(entity, id, KilnAttributeValue*)`, `attribute_set(entity, id, value, out)` and
-`attribute_add(entity, id, delta, out)` (tick thread). `id` is the game's attribute id (EMF's `EMF_ATTR_*` numbers are
-the same ids), any id of the five components for `get`, a pair's current id for `set`/`add`. `out` (optional on
-set/add) = the pair after the write: `value`, `current`, `min`/`max` with `has_min`/`has_max`, `current_id`, `max_id`.
-Results: `INVALID_ARGUMENT` (an id Kiln does not know, or set/add on a minimum, maximum or computed id), `NOT_FOUND`
-(no such entity, or no such component or not set up), `UNAVAILABLE` (the resource, kiln.types or kiln.assets was not
-found on this build, or no world), `WRONG_THREAD`. Writes clamp to `[min, max]` (min: the pair's minimum attribute, else
-0) and go through the game's attrAdd, whose formulas re-run. Health delegates to `set_health`. Boot log:
+`attribute_ids(kind, KilnAttributeIds*)` runs on any thread. It maps `KILN_ATTR_HEALTH/STAMINA/MANA/BODY_HEAT/OXYGEN`
+and optional `KILN_ATTR_SHROUD_TIME` to the game's current, minimum and maximum ids, the component hash and whether
+the game's own formula clamps.
+
+Call `attribute_get(entity, id, KilnAttributeValue*)`, `attribute_set(entity, id, value, out)` and
+`attribute_add(entity, id, delta, out)` on the server tick thread. Use any id of a resolved component for
+`get` and a pair's current id for `set` or `add`. EMF's `EMF_ATTR_*` numbers use the same ids.
+The result in `out` (optional for writes) includes `value`, `current`, `min`/`max` with `has_min`/`has_max`,
+`current_id` and `max_id`. An unknown id or a write to a computed id returns `INVALID_ARGUMENT`. A missing
+entity or uninitialized component returns `NOT_FOUND`. Missing services, resources or world return
+`UNAVAILABLE`. The wrong thread returns `WRONG_THREAD`. Writes clamp to the pair's bounds (minimum defaults
+to zero) and go through the game's attrAdd, whose formulas re-run. Health delegates to `set_health`. The boot log shows
 `attributes: Stamina: component keen::ecs::Stamina (0x92410664), current 0x04B6AA8B, min 0x519C89A1, max 0xF443C410,
-8 slots, the game's formula clamps current to [min, max]` for each pair, then `attributes: on (5 pairs ...)`. Evidence and
-how the ids are found: `docs/re/combat.md` "Attributes". Host test: `native/services/combat/tests/run.sh`.
+8 slots, the game's formula clamps current to [min, max]` for Stamina and reports five or six resolved pairs.
+See `docs/re/combat.md` and the host tests in `native/services/combat/tests/run.sh`.
+
+For Shroud time, `attribute_ids` returns `UNAVAILABLE` when the pair fails qualification. Use server Pre or
+Post for reads and writes. A nonnegative add at or above the effective maximum returns the original seconds.
+On a Shroud write, `INTERNAL` means the result is uncertain. Do not retry automatically. Other errors leave the
+timer alone. To check the live session and hazards together with a grant, check the table size through
+`restore_shroud_time_by`, then use `shroud_time_available` and call `restore_shroud_time_by` in Post.
 
 **The Gate (since 0.2.0-dev.32 round 3; check `header.size >= offsetof(KilnCombatApi, attribute_add_by) + sizeof(void*)`):**
 kiln.combat registers the Gate's `creatureState` kind (`docs/kiln/modding/registries/creatureState.md`, `docs/kiln/services/gate.md`):
-health, healthMax, dead, the four attribute pairs, invulnerable, kiln.creatures' per-entity values (one Gate layer above every
+health, healthMax, dead, four writable attribute pairs, read-only Shroud time, invulnerable, kiln.creatures' per-entity values (one Gate layer above every
 owner's layer of `set`), kiln.npcai's relations, and the actions damage, kill and heal (G10's actions framework). Its keys are
 `e:<id>` (the entity with that id now), `e:<id>.<generation>` and `e:<id>.<serial>` (`GateKey.Of(EntityRef)`: the entity while
 it carries that Kiln identity stamp, `gate:stale_key` after; gate.md "Entity keys"). The old members keep their writes, results and timing:
 `set_health_by(owner, ...)`, `heal_by`, `attribute_set_by` and `attribute_add_by` are the same writes with the caller's owner,
-journaled by the Gate as that owner's ONCE (a heal: a counted action, never reverted); pass your own `KilnOwner` (a hosted
-loader passes its package's `bind_foreign` sub-owner). The owner-less members are not journaled. `damage()`'s hits are counted
+journaled by the Gate as that owner's ONCE. Heals and Shroud time changes count as actions and are never reverted.
+Pass your own `KilnOwner` (a hosted loader passes its package's `bind_foreign` sub-owner).
+The owner-less members are not journaled. `damage()`'s hits are counted
 per owner when they conclude; `set_invulnerable(owner, ...)` takes the owner's session-only Gate pin with its holder entry (the report's row; the holder
 still decides, so `set_invulnerable(owner, e, false)` and `release_owner` end god mode at once, as before), and
 a pin of the Gate's (a mod's `Gate.Hold(CreatureState.Invulnerable, ...)`) sits above every holder: on or off. A hold of
@@ -670,8 +721,8 @@ with the game's resource when `KILN_GAME_DIR` and `KILN_SERVER_EXE` are set): `n
 
 - **Capabilities.** `kiln.combat` and its sigdb features (`combat.actor_states`, `attr_heals`, `deaths`, `falls`,
   `health`, `hits`, `regen`), lowered by Kiln.Combat at its start when the service is not loaded; `combat.hold_filter`
-  (static) and `combat.attributes` (session: the attribute functions and the game's attribute resource), both reported
-  at Kiln.Combat's start, the first service tick, before a mod calls anything.
+  (static), `combat.attributes` (core pairs) and `combat.shroud_restore` (checked helper) are reported on
+  the first service tick. Check `Attributes.Ids(GameAttribute.ShroudTime)` for the optional pair itself.
 - **Errors.** Without the service every call throws `KilnUnavailableException` naming `kiln.combat` (a
   `NotSupportedException`, as before); `Attributes` by attribute id on an older kiln.combat names `combat.attributes`.
   **Not changed:** a refusal of the native call (`SetHealth`, `Heal`, `Damage` on an entity without health, no world)

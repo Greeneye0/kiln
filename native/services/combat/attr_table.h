@@ -34,6 +34,9 @@ struct Layout {
     // since 0.2.0-dev.32.11 (max health): LoadRef, Add, ScaleToNewMax; max_ops_known false = kiln.types did not name them
     uint32_t op_loadref = 3, op_add = 6, op_scale = 13;
     bool max_ops_known = true;
+    // Optional Shroud time requires Push, Substract, Max and Add, independently of max health.
+    uint32_t op_push = 5, op_sub = 7, op_max = 15;
+    bool shroud_ops_known = true;
 };
 
 struct Attr {
@@ -218,7 +221,7 @@ inline const IndexEntry* find_in_index(const std::vector<IndexEntry>& index, uin
     return it != index.end() && it->id == id ? &*it : nullptr;
 }
 
-// What kiln.combat exposes: one pair per kind. The names are the attribute resource's debug names.
+// Required pairs. The optional Shroud pair qualifies independently (shroud_time.h). The names are the attribute resource's debug names.
 struct KindSpec {
     uint32_t kind;
     const char* root;  // the group's first attribute, which is also the component's name (keen::ecs::<root>)

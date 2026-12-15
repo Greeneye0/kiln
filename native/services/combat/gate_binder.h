@@ -42,6 +42,7 @@ void note_value(KilnOwner owner, uint32_t field, const KilnGateKey& key, const K
 void note_hit(KilnOwner owner, uint64_t id, uint32_t target, bool kill, int32_t amount, const char* source);
 void note_heal(KilnOwner owner, uint32_t e, int32_t amount, int32_t healed, int32_t health, const char* source);
 void note_shroud(KilnOwner owner, uint32_t e, const KilnShroudTimeGain& gain);
+void note_shroud_change(KilnOwner owner, uint32_t e, int32_t before, int32_t after, const char* source);
 // Combat.SetInvulnerable: the holder's Gate pin (session only), taken and released with its god-mode entry
 void god_hold(KilnOwner owner, uint32_t e, bool on);
 void owner_released(KilnOwner owner);

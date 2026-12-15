@@ -284,12 +284,18 @@ internal static unsafe class CombatNative
             : CombatCaps.Off(CombatCaps.Attributes, $"{api}: this Kiln runtime's kiln.combat has no attribute functions (update Kiln)");
     }
 
+    // The Shroud pair and checked restore reserve all other errors for an uncertain write.
+    internal static bool RefusedBeforeWrite(int rc) =>
+        rc is ErrInvalidArgument or ErrNotFound or ErrUnavailable or ErrWrongThread or ErrRevoked;
+
     public static string DescribeAttribute(int rc) => rc switch
     {
-        1 => "not an attribute id of health, stamina, mana, body heat or oxygen, or not a current value (the maximum and computed values are the game's to change)",
-        2 => "no such entity, or it has no such attribute (a creature has no mana; players have all five)",
-        3 => "unavailable: the game's attribute resource was not found on this build, or no world is running",
-        4 => "not on the tick thread",
+        1 => "unknown attribute id, or not a current value (the maximum and computed values are the game's to change)",
+        2 => "no such entity, or it has no such attribute",
+        3 => "the attribute pair is unavailable or no server world is running",
+        4 => "outside a safe server tick callback",
+        6 => "the calling owner was revoked",
+        7 => "attribute access failed. A write may be indeterminate. Do not retry it automatically",
         _ => $"error {rc}",
     };
 

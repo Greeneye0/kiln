@@ -199,19 +199,24 @@ typedef struct KilnCombatStatus {
 } KilnCombatStatus;
 
 /* ---- v2: attributes ----
- * An attribute is a number the game keeps in an ECS component of the entity (Health, Stamina, Mana, BodyHeat, Oxygen:
- * one component each, 40 or 32 bytes). Every attribute has an id (a 32-bit hash the game's attribute registry maps to a
- * component and a slot). A "pair" is a current value with its minimum and maximum, which the game computes from other
- * attributes (level, gear, buffs) and uses to clamp the current value after every write. Kiln resolves the ids of the
- * five pairs below from the game's attribute resource at run time (kiln.types gives the layout); the table is the same
- * on every entity. Values are the engine's integers (a player's stamina and mana are in the hundreds). */
+ * An attribute is a number the game keeps in an ECS component of the entity (Health, Stamina, Mana, BodyHeat, Oxygen,
+ * and optional ShroudTime / FogResistance: one component each, 40 or 32 bytes). Every attribute has an id (a 32-bit hash
+ * the game's attribute registry maps to a component and a slot). A "pair" is a current value with its minimum and maximum,
+ * which the game computes from other attributes (level, gear, buffs, and Shroud Fatigue for ShroudTime) and uses to clamp
+ * the current value after every write. Kiln resolves the five core pairs from the game's attribute resource at run time
+ * (kiln.types gives the layout), and resolves ShroudTime independently so its absence never disables the five core pairs.
+ * Values are the engine's integers. ShroudTime is measured in whole seconds. */
 enum {
     KILN_ATTR_NONE = 0,
-    KILN_ATTR_HEALTH = 1,    /* component keen::ecs::Health. Writes go through set_health (god mode keeps 1) */
-    KILN_ATTR_STAMINA = 2,   /* keen::ecs::Stamina (creatures and players) */
-    KILN_ATTR_MANA = 3,      /* keen::ecs::Mana (players, and a few creatures such as Player_Vukah_Melee) */
-    KILN_ATTR_BODY_HEAT = 4, /* keen::ecs::BodyHeat (players) */
-    KILN_ATTR_OXYGEN = 5,    /* keen::ecs::Oxygen (players and most creatures) */
+    KILN_ATTR_HEALTH = 1,      /* component keen::ecs::Health. Writes go through set_health (god mode keeps 1) */
+    KILN_ATTR_STAMINA = 2,     /* keen::ecs::Stamina (creatures and players) */
+    KILN_ATTR_MANA = 3,        /* keen::ecs::Mana (players, and a few creatures such as Player_Vukah_Melee) */
+    KILN_ATTR_BODY_HEAT = 4,   /* keen::ecs::BodyHeat (players) */
+    KILN_ATTR_OXYGEN = 5,      /* keen::ecs::Oxygen (players and most creatures) */
+    KILN_ATTR_SHROUD_TIME = 6, /* keen::ecs::FogResistance (players; optional 6th pair, whole seconds; effective max
+                                  includes Flame Altar base, gear, buffs and penalties such as Shroud Fatigue, floored at
+                                  60 s. Positive/zero attribute_add on a full or over-cap timer leaves it untouched; check
+                                  attribute_ids(KILN_ATTR_SHROUD_TIME) for build support) */
 };
 
 typedef struct KilnAttributeIds {
@@ -370,24 +375,33 @@ typedef struct KilnCombatApi {
 
     /* ---- v2: attributes (appended; check header.size >= offsetof(KilnCombatApi, attribute_add) + sizeof(void*)) ----
      * Server world, tick thread (Pre or Post) except attribute_ids (any thread). Results:
-     *   INVALID_ARGUMENT  a bad `out`, a kind or an attribute id Kiln does not know (an id of the five pairs' components
-     *                     only), or set/add on an id that is not a pair's current value: the minimum, the maximum and the
-     *                     computed values are recomputed by the game, so a write would not last
-     *   NOT_FOUND         no such entity, or it has no such component (a Vukah has no Mana) or it is not set up yet
+     *   INVALID_ARGUMENT  a bad `out`, a kind or an attribute id Kiln does not know (an id of the resolved pairs'
+     *                     components only), or set/add on an id that is not a pair's current value: the minimum, the
+     *                     maximum and the computed values are recomputed by the game, so a write would not last
+     *   NOT_FOUND         no such entity, or it has no such component (a Vukah has no Mana or FogResistance) or it is
+     *                     not set up yet
      *   UNAVAILABLE       attributes are off on this build (the attribute resource, kiln.types, kiln.assets or the
-     *                     registry was not found; logged at boot), or no server world yet
-     *   WRONG_THREAD      not on the tick thread */
-    /* The ids of a pair, as resolved from the game. UNAVAILABLE until the first server world runs. */
+     *                     registry was not found; logged at boot), no server world yet, or KILN_ATTR_SHROUD_TIME did not
+     *                     qualify on this build
+     *   WRONG_THREAD      outside the tick thread (ShroudTime requires server Pre or Post)
+     *   INTERNAL          a slot read or engine call failed. For ShroudTime set/add only, INTERNAL means the write was
+     *                     attempted but its effect is indeterminate. Never retry it blindly. A failed preflight read or
+     *                     inconsistent ShroudTime bounds return UNAVAILABLE. All ShroudTime errors except INTERNAL
+     *                     leave the timer untouched. */
+    /* The ids of a pair, as resolved from the game. UNAVAILABLE until the first server world runs, or when optional
+     * KILN_ATTR_SHROUD_TIME did not qualify on this build. */
     KilnResult(KILN_CALL* attribute_ids)(uint32_t kind, KilnAttributeIds* out);
-    /* Reads attribute `attribute_id` of `entity`, with its pair's current value and bounds. Any id of the five
-     * components is readable (current, minimum, maximum, recharge, base...). Works on non-players. */
+    /* Reads attribute `attribute_id` of `entity`, with its pair's current value and bounds. Any id of the resolved
+     * pairs' components is readable (current, minimum, maximum, recharge, base...). Works on non-players. */
     KilnResult(KILN_CALL* attribute_get)(KilnEntity entity, uint32_t attribute_id, KilnAttributeValue* out);
     /* Sets a pair's current value, clamped to [min, max] (min: the pair's minimum attribute, else 0), through the
      * game's attribute code (its formulas re-run; the game copies players' values to the replicated
      * NetworkPlayerAttributes and creatures' to NetworkStamina/NetworkHealth itself). `out` (optional) = the pair
      * after the write. Health: Combat.SetHealth semantics (silent, god mode keeps 1). */
     KilnResult(KILN_CALL* attribute_set)(KilnEntity entity, uint32_t attribute_id, int32_t value, KilnAttributeValue* out);
-    /* Adds `delta` (negative to spend) to a pair's current value, clamped like attribute_set. */
+    /* Adds `delta` (negative to spend) to a pair's current value, clamped like attribute_set. Exception: for
+     * KILN_ATTR_SHROUD_TIME, a positive or zero delta when current >= max (full or over-cap) performs no write and
+     * leaves current unchanged. */
     KilnResult(KILN_CALL* attribute_add)(KilnEntity entity, uint32_t attribute_id, int32_t delta, KilnAttributeValue* out);
 
     /* ---- since 0.2.0-dev.27 (appended; check header.size >= offsetof(KilnCombatApi, hold_filter) + sizeof(void*)) ----
@@ -404,10 +418,10 @@ typedef struct KilnCombatApi {
      * sizeof(void*)) ----
      * set_health, heal, attribute_set and attribute_add with the caller's owner: the same write at the same point, with the
      * same results and threads as the members above (a mod built before the Gate keeps its numbers), and the Gate's
-     * creatureState journals it under `owner` (docs/kiln/services/gate.md): a value write as a ONCE of that owner (reverted
-     * on its removal when the field still holds the value written, else kept and reported drifted), a heal as a counted
-     * action (never reverted). `owner` is the caller's own KilnOwner: a mod's (Kiln.Combat passes the calling mod's), a
-     * native mod's or plugin's, or a hosted package's sub-owner from kiln.gate bind_foreign (EMF passes its emf:<mod>
+     * creatureState journals it under `owner` (docs/kiln/services/gate.md): a value write of the five core pairs as a
+     * ONCE of that owner (reverted on its removal when the field still holds the value written, else kept and reported
+     * drifted), a heal or a ShroudTime change as a counted action (never reverted). `owner` is the caller's own KilnOwner: a mod's
+     * (Kiln.Combat passes the calling mod's), a native mod's or plugin's, or a hosted package's sub-owner from kiln.gate bind_foreign (EMF passes its emf:<mod>
      * owners, so Conflicts names the package). Owner 0 is INVALID_ARGUMENT; a revoked owner is REVOKED and nothing is
      * written. The owner-less members above keep working and are not journaled. */
     KilnResult(KILN_CALL* set_health_by)(KilnOwner owner, KilnEntity entity, int32_t value, int32_t* out_applied);
@@ -469,6 +483,7 @@ typedef struct KilnCombatApi {
     KilnResult(KILN_CALL* drop_claim)(KilnEntity container, KilnCombatEvent* out);
 
     /* Optional tail. Check the table size through restore_shroud_time_by. Server Post only, synchronous.
+     * shroud_time_available checks this helper. Use attribute_ids for the regular pair's availability.
      * Pass an input_session token, seconds > 0 and a mask of permitted areas. The callee fills all of out.
      * Only APPLIED confirms an increase. INDETERMINATE means a write was attempted, never retry blindly.
      * All other outcomes did nothing. Readings are zero before a timer is obtained and after is zero if unknown. */

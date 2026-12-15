@@ -1,4 +1,5 @@
 #nullable enable
+Kiln.GameAttribute.ShroudTime = 6 -> Kiln.GameAttribute
 Kiln.ShroudTimeAreas
 Kiln.ShroudTimeAreas.Dangerous = 1 -> Kiln.ShroudTimeAreas
 Kiln.ShroudTimeAreas.None = 0 -> Kiln.ShroudTimeAreas

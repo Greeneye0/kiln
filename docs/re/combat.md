@@ -106,8 +106,8 @@ values of `keen::AttributeOps` Load and Clamp) and refuses a shape it does not k
 `resource_read` give the bytes; the five groups are found by the debug name of their first attribute (`Stamina` ...) and
 their `<name>_Min` / `<name>_Max` neighbours; every id is then checked against the registry's own `AttrFind` (same root,
 slot equal to its index) and the component type against kiln.types (`keen::ecs::<name>`, a struct deriving from
-`keen::ecs::AttributeComponent`, big enough for its slots). Only the five names are fixed. At boot (first server world):
-`attributes: on (5 pairs resolved from the game's attribute resource)` and one line per pair.
+`keen::ecs::AttributeComponent`, big enough for its slots). The first server world logs one line per pair and
+a total of five, or six when the optional Shroud timer below qualifies.
 
 **Who carries what (templates, `kfc.py find-templates --components`).** Stamina: 600 templates with Health (all creatures);
 Oxygen: 288 (most creatures: `Enemy_Vukah_Melee` has Health, Stamina, Oxygen); Mana: `1_Player`, `1_Player_AG2`,
@@ -151,9 +151,10 @@ value that the game does not re-derive at login may not be saved; Kiln's only ma
 Health), and whether the game's recharge programs for body heat
 and oxygen fight a set value on a real player (client checklist).
 
-## Remaining Shroud time (client 27234833, server 27235125)
+## Remaining Shroud time
 
-The sole `AttributeContainerResource` on each build has a signed 32-bit `FogResistance` group.
+The resource and reflected storage match on clients 27093864, 27234833 and 27410447 and servers
+27054986, 27094742, 27235125 and 27410843. These checks used offline copies. The sole `AttributeContainerResource` on each build has a signed 32-bit `FogResistance` group.
 The initialized 32-byte attribute component stores six whole-second slots at +8. The game carries
 fractions separately in `FogResistanceState`. See [the drain and HUD path](rules.md#5-the-shroud-timer-dis-dec-cap).
 
@@ -168,11 +169,36 @@ fractions separately in `FogResistanceState`. See [the drain and HUD path](rules
 
 The two resource formulas are `Load 0, Load 2, Load 1, Clamp` and
 `Push 60, Load 4, Load 3, Load 5, Substract, Add, Max`. The game spells both names with “Substract”.
-Read back slot 1 itself and check agreement, including the fatigue subtraction. A positive request
-must stop at or above that maximum. The usual setter's clamp could lower an over-cap timer.
+The signed interpreter on server 27410843 subtracts the last operand from the previous one at
+`3e8f1`, adds at `3e877` and selects the greater signed value at `3edc8`. Both Hotfix 9 Shroud Fatigue
+buffs (`51098401` and `513d7d7d`) refer to Impact program `07d4ce76-4466-4935-a378-c93411780d3b`
+with a −240-second configuration. The program targets slot 5. Gear and buff adders use slot 3.
+Slot 1 is already effective. Kiln checks it against the formula using widened arithmetic and refuses
+inconsistent inputs or a signed overflow. Slot 0 may still exceed a newly reduced cap.
 
-The `rules/ShroudDrain` dispatch is at server RVA `c39e5` and client RVA `2d9095` on the server world.
-The server program clears Actor bit 13 at `c3866`, checks Dead and UnderWater, reads EnvironmentSensor
+The ordinary `GameAttribute.ShroudTime` pair qualifies independently of the five required groups. It needs
+the reflected operations, exact signed formulas and slots, matching component storage, registry mappings
+and the server clock. Only the current id is writable. An Add of zero or a positive Add at or above max
+returns the original reading without calling the game. Otherwise a change uses one AttrAdd and verifies
+the same component, expected current and all five other slots. The native write reserves
+`KILN_ERR_INTERNAL` for an uncertain outcome. A managed Try call throws in that case so a false result
+always means the timer was untouched. The other pairs retain their ordinary downward clamp.
+
+The server tick opens Pre before running the simulation. Post follows WaitWorldJobs and the end of the
+world windows. Without that wait, the core skips Post. Thus back-to-back Get and TryAdd in the same
+server callback see the live component without a simulation step between them. Pre precedes that step's
+drain. A caller checking expiry should use Post and avoid intervening callbacks or writes.
+
+On client 27410447 the server world's network copy looks up current, effective maximum and reduction
+separately (`27d611`, `27d62f`, `27d64d`) and saturates each to a 16-bit unsigned value in
+`NetworkPlayerAttributes` at +AC, +AE and +B0. UI data copies those fields at `2bbc6d`, `2bbc81` and
+`2bbc95`. The player service reads the replicated values on a vitals scan (`playerstate.cpp`,
+`t_scan` → `read_vitals`), even on the server. A Post write can follow the network copy for that step.
+Neither that copy nor a snapshot establishes what the next HUD frame will show.
+
+The `rules/ShroudDrain` dispatch is at server RVA `c39e5` on 27235125 and `c3a35` on 27410843.
+On clients 27234833 and 27410447 hosting a server world it is at `2d9095`. On 27235125,
+the server program clears Actor bit 13 at `c3866`, checks Dead and UnderWater, reads EnvironmentSensor
 and treats a safe zone as temporarily clear. Dangerous and Death drain at different rates and set
 InFog (`c3ce1`) before the lethal checks. The player snapshot reads the separate, 16-bit
 `NetworkPlayerAttributes` copy. A mod cannot infer a gain from the next observation of that copy.

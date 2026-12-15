@@ -15,6 +15,9 @@ public enum GameAttribute
     BodyHeat = 4,
     /// <summary>Oxygen (players and most creatures).</summary>
     Oxygen = 5,
+    /// <summary>Remaining Shroud time in whole seconds. Max includes current gear, buffs and Shroud Fatigue.
+    /// Check <see cref="Attributes.Ids"/> for support. The mod decides who may receive time.</summary>
+    ShroudTime = 6,
 }
 
 /// <summary>The game's attribute ids of one pair, read from its attribute resource when the first world starts.</summary>
@@ -47,16 +50,18 @@ public readonly record struct AttributeReading(uint Id, GameAttribute Kind, int 
 }
 
 /// <summary>
-/// Health, stamina, mana, body heat and oxygen of any entity on the server world, by the game's own attribute ids
+/// Health, stamina, mana, body heat, oxygen and optional Shroud time on the server, by the game's attribute ids
 /// (<see cref="Ids"/>: resolved from the game's attribute resource, not built in). Reading works on creatures and
 /// players alike; <see cref="Set(EntityId, GameAttribute, int)"/> and <see cref="Add(EntityId, GameAttribute, int)"/>
 /// clamp to the pair's minimum and maximum and go through the game's attribute code (its formulas re-run, and its
 /// own programs copy the values into what players are sent). A write is silent in game (no hit); on Kiln's bus it posts
 /// <see cref="CombatChangedEvent"/> when the value changed.
-/// Tick thread only (except <see cref="Ids"/>).
+/// Tick thread only (except <see cref="Ids"/>). For Shroud time use server Pre or Post. A nonnegative Add
+/// leaves a full or over-cap timer untouched. Get and TryAdd read live seconds within the same callback.
+/// For a pickup, check eligibility and reserve the claim before the write. A change event can run before return.
 /// </summary>
 /// <remarks>The ids are also accepted as numbers (the game's attribute hash), which is how EMF's attribute_get and
-/// attribute_add name them; any id of the five components can be read, only a pair's current value can be written.
+/// attribute_add name them; any id of the resolved components can be read, only a pair's current value can be written.
 /// <para><c>Abilities.Attributes</c> (Kiln.Abilities) is the older, narrower API over the same game function: health,
 /// mana, stamina and the special-ability charge by built-in ids, <c>Add</c> only, returning false on a missing attribute.
 /// Both write through the game's attribute add, so a value written by one reads back the same in the other; this class
@@ -66,19 +71,19 @@ public readonly record struct AttributeReading(uint Id, GameAttribute Kind, int 
 [ServerOnly]
 public static unsafe partial class Attributes
 {
-    /// <summary>True when the attribute functions work on this build and a world has started (capability
-    /// <c>combat.attributes</c>).</summary>
+    /// <summary>True when the five core pairs resolved (capability <c>combat.attributes</c>).
+    /// Check <c>Ids(GameAttribute.ShroudTime)</c> separately.</summary>
     [AnyThread]
     public static bool Available => Ids(GameAttribute.Stamina) is not null;
 
     /// <summary>The game's ids of a pair, or null before the first server world runs or when this build has no
-    /// attribute resource Kiln understands.</summary>
+    /// attribute resource Kiln understands or the optional pair did not qualify.</summary>
     [AnyThread]
     public static AttributeIds? Ids(GameAttribute attribute)
     {
         Combat.Used();
         var t = CombatNative.V2;
-        if (t == null) return null;
+        if (t == null || t->AttributeIdsFn == null || (attribute == GameAttribute.ShroudTime && t->AttributeGet == null)) return null;
         CombatNative.AttributeIds ids = default;
         ids.Size = (uint)sizeof(CombatNative.AttributeIds);
         if (t->AttributeIdsFn((uint)attribute, &ids) != CombatNative.Ok) return null;
@@ -94,7 +99,7 @@ public static unsafe partial class Attributes
         return ids is null ? null : Get(entity, ids.Value.CurrentId);
     }
 
-    /// <summary>Any attribute of the five components by its id (current, minimum, maximum, recharge...), with its pair's
+    /// <summary>Any attribute of the resolved components by its id (current, minimum, maximum, recharge...), with its pair's
     /// current value and bounds; null when the entity lacks it. An id Kiln does not know throws.</summary>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.Attributes)]
@@ -103,6 +108,7 @@ public static unsafe partial class Attributes
         Combat.Used();
         var t = CombatNative.RequireV2("Attributes.Get");
         Services.RequireTickThread("Attributes.Get");
+        if (t->AttributeGet == null) return null;
         CombatNative.AttributeValue v = default;
         v.Size = (uint)sizeof(CombatNative.AttributeValue);
         var rc = t->AttributeGet(entity.Value, attributeId, &v);
@@ -133,12 +139,16 @@ public static unsafe partial class Attributes
 
     /// <summary>Like <see cref="Set(EntityId, GameAttribute, int)"/>, false instead of throwing when the entity lacks the
     /// attribute or attributes are unavailable.</summary>
+    /// <exception cref="InvalidOperationException">Off the tick thread, or the game may have changed Shroud time
+    /// but the result could not be verified. Do not retry an uncertain write.</exception>
     [TickThreadOnly]
     public static bool TrySet(EntityId entity, GameAttribute attribute, int value, out AttributeReading result) =>
         TryWrite(entity, attribute, value, add: false, out result);
 
     /// <summary>Like <see cref="Add(EntityId, GameAttribute, int)"/>, false instead of throwing when the entity lacks
     /// the attribute or attributes are unavailable.</summary>
+    /// <exception cref="InvalidOperationException">Off the tick thread, or the game may have changed Shroud time
+    /// but the result could not be verified. Do not retry an uncertain write.</exception>
     [TickThreadOnly]
     public static bool TryAdd(EntityId entity, GameAttribute attribute, int delta, out AttributeReading result) =>
         TryWrite(entity, attribute, delta, add: true, out result);
@@ -154,7 +164,13 @@ public static unsafe partial class Attributes
         CombatNative.AttributeValue v = default;
         v.Size = (uint)sizeof(CombatNative.AttributeValue);
         var rc = Native(t, entity, ids.Value.CurrentId, value, add, &v);
-        if (rc != CombatNative.Ok) return false;
+        if (rc != CombatNative.Ok)
+        {
+            // For Shroud time false promises no write. The engine call or readback may have failed after changing it.
+            if (attribute == GameAttribute.ShroudTime && !CombatNative.RefusedBeforeWrite(rc))
+                throw new InvalidOperationException($"Shroud time change for {entity} is indeterminate (error {rc}). Do not retry automatically.");
+            return false;
+        }
         result = Reading(v);
         Posted(entity, result, before);
         return true;
@@ -167,15 +183,18 @@ public static unsafe partial class Attributes
         var v4 = CombatNative.V4;
         var owner = Services.CallerOwner;  // 0 outside mod code: Kiln's own writes are not a mod's
         if (v4 != null && owner != 0)
-            return add ? v4->AttributeAddBy(owner, entity.Value, attributeId, value, v)
-                       : v4->AttributeSetBy(owner, entity.Value, attributeId, value, v);
-        return add ? t->AttributeAdd(entity.Value, attributeId, value, v) : t->AttributeSet(entity.Value, attributeId, value, v);
+        {
+            var writeBy = add ? v4->AttributeAddBy : v4->AttributeSetBy;
+            return writeBy == null ? CombatNative.ErrUnavailable : writeBy(owner, entity.Value, attributeId, value, v);
+        }
+        var write = add ? t->AttributeAdd : t->AttributeSet;
+        return write == null ? CombatNative.ErrUnavailable : write(entity.Value, attributeId, value, v);
     }
 
     // The current value before a write, read only while someone listens for CombatChangedEvent.
     private static int? Before(CombatNative.TableV2* t, EntityId entity, uint attributeId)
     {
-        if (!Events.HasSubscribers<CombatChangedEvent>()) return null;
+        if (t->AttributeGet == null || !Events.HasSubscribers<CombatChangedEvent>()) return null;
         CombatNative.AttributeValue v = default;
         v.Size = (uint)sizeof(CombatNative.AttributeValue);
         return t->AttributeGet(entity.Value, attributeId, &v) == CombatNative.Ok ? v.Current : null;
