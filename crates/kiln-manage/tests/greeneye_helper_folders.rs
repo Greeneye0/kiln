@@ -47,8 +47,12 @@ fn put(root: &Path, rel: &str, data: &[u8]) {
 fn zip_of(entries: &[(String, Vec<u8>)], out: &Path) {
     let mut w = zip::ZipWriter::new(std::fs::File::create(out).unwrap());
     for (name, data) in entries {
-        w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
-        w.write_all(data).unwrap();
+        if name.ends_with('/') {
+            w.add_directory(name, zip::write::SimpleFileOptions::default()).unwrap();
+        } else {
+            w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            w.write_all(data).unwrap();
+        }
     }
     w.finish().unwrap();
 }
@@ -254,10 +258,12 @@ fn helper_folder_is_not_misclassified_as_addon_even_when_a_real_mod_named_linux_
     assert_eq!(first.imported.len(), 1);
     assert_eq!(first.imported[0].id, "linux");
 
-    // Importing a ZIP that carries `greeneye/linux/{LINUX.txt, dinput8-chain.ini.example}` beside another mod
-    // must NOT import `greeneye/linux` as an add-on for the `linux` mod.
+    // Importing a ZIP that carries `greeneye/linux/{LINUX.txt, dinput8-chain.ini.example, .DS_Store}` beside another
+    // mod must NOT import `greeneye/linux` as an add-on for the `linux` mod.
     let zip_path = t.0.join("worst-map-with-helper.zip");
-    zip_of(&wmm_with_linux_helper_entries(true), &zip_path);
+    let mut entries = wmm_with_linux_helper_entries(true);
+    entries.push(("greeneye/linux/.DS_Store".into(), b"macos-meta".to_vec()));
+    zip_of(&entries, &zip_path);
     let imp = library::import(&dirs, &[zip_path], &mut NoProgress).unwrap();
     assert_eq!(
         imp.imported.iter().map(|r| (r.kind, r.id.as_str())).collect::<Vec<_>>(),
@@ -270,6 +276,22 @@ fn helper_folder_is_not_misclassified_as_addon_even_when_a_real_mod_named_linux_
         !listed.iter().any(|e| e.id.starts_with("linux-addon-")),
         "helper folder must never be imported as an add-on: {listed:#?}"
     );
+
+    // Wrapped ZIP with `greeneye/linux/` must also import cleanly with zero skipped entries.
+    let wrapped_zip = t.0.join("wrapped-worst-map.zip");
+    let wrapped_entries: Vec<(String, Vec<u8>)> = entries
+        .into_iter()
+        .map(|(k, v)| (format!("WorstMapMod-1.3.71/{k}"), v))
+        .collect();
+    zip_of(&wrapped_entries, &wrapped_zip);
+    let wrapped_dirs = DataDirs::at(t.0.join("data-wrapped"));
+    let wrapped_imp = library::import(&wrapped_dirs, &[wrapped_zip], &mut NoProgress).unwrap();
+    assert_eq!(
+        wrapped_imp.imported.iter().map(|r| (r.kind, r.id.as_str())).collect::<Vec<_>>(),
+        [(ModKind::Greeneye, "unlock-map-markers")],
+        "{wrapped_imp:#?}"
+    );
+    assert!(wrapped_imp.skipped.is_empty(), "{wrapped_imp:#?}");
 }
 
 #[test]
@@ -334,6 +356,12 @@ fn real_mod_named_linux_and_nested_valid_mods_remain_visible() {
         "{imp:#?}"
     );
     assert!(imp.skipped.is_empty(), "{imp:#?}");
+
+    // Removing mod.json from `greeneye/linux/` leaves a DLL-only Greeneye mod beside helper docs; it stays visible.
+    std::fs::remove_file(g.path.join("greeneye/linux/mod.json")).unwrap();
+    let dll_only_rep = found::scan(&dirs, &g, &blank_profile(&[]));
+    let dll_linux = require_mod(&dll_only_rep, "greeneye/linux");
+    assert_eq!((dll_linux.kind, dll_linux.state), (Some(ModKind::Greeneye), FoundState::Off));
 }
 
 #[test]
@@ -368,9 +396,28 @@ fn broken_manifests_dll_only_folders_addons_and_lua_keep_diagnostics() {
     put(&g.path, "greeneye/unlock-map-markers/hdworld.pak", b"hd tiles");
     put(&g.path, "greeneye/unlock-map-markers/hdzones.bin", b"hd zones");
 
-    // Helper-only folder for contrast.
+    // Empty / damaged / metadata-only / doc-prefixed-non-doc / real-config folders must NOT be silently hidden.
+    std::fs::create_dir_all(g.path.join("greeneye/empty-mod")).unwrap();
+    put(&g.path, "greeneye/damaged-empty-subdir/README.txt", LINUX_TXT);
+    std::fs::create_dir_all(g.path.join("greeneye/damaged-empty-subdir/src")).unwrap();
+    put(&g.path, "greeneye/os-meta-only/.DS_Store", b"meta");
+    put(&g.path, "greeneye/doc-prefix-disabled/readme.dll.disabled", b"disabled dll");
+    put(&g.path, "greeneye/doc-prefix-jsonc/readme.jsonc", b"{}");
+    put(&g.path, "greeneye/doc-prefix-xml/readme.xml", b"<x/>");
+    put(&g.path, "greeneye/doc-prefix-kfc/notice.kfc_resources", b"res");
+    put(&g.path, "greeneye/doc-prefix-word/noticeboard", b"data");
+    put(&g.path, "greeneye/real-ini/LINUX.txt", LINUX_TXT);
+    put(&g.path, "greeneye/real-ini/dinput8-chain.ini", CHAIN_EXAMPLE);
+    put(&g.path, "greeneye/hidden-doc/.notes.txt", LINUX_TXT);
+    put(&g.path, "greeneye/hidden-dir/README.txt", LINUX_TXT);
+    put(&g.path, "greeneye/hidden-dir/.git/notes.txt", LINUX_TXT);
+
+    // Helper-only folders (including with OS metadata alongside docs) for contrast.
     put(&g.path, "greeneye/linux/LINUX.txt", LINUX_TXT);
     put(&g.path, "greeneye/linux/dinput8-chain.ini.example", CHAIN_EXAMPLE);
+    put(&g.path, "greeneye/linux-ds/LINUX.txt", LINUX_TXT);
+    put(&g.path, "greeneye/linux-ds/dinput8-chain.ini.example", CHAIN_EXAMPLE);
+    put(&g.path, "greeneye/linux-ds/.DS_Store", b"meta");
 
     let rep = found::scan(&dirs, &g, &blank_profile(&[]));
 
@@ -386,6 +433,17 @@ fn broken_manifests_dll_only_folders_addons_and_lua_keep_diagnostics() {
         "greeneye/dll-proxy",
         "greeneye/lua-only",
         "greeneye/unlock-map-markers",
+        "greeneye/empty-mod",
+        "greeneye/damaged-empty-subdir",
+        "greeneye/os-meta-only",
+        "greeneye/doc-prefix-disabled",
+        "greeneye/doc-prefix-jsonc",
+        "greeneye/doc-prefix-xml",
+        "greeneye/doc-prefix-kfc",
+        "greeneye/doc-prefix-word",
+        "greeneye/real-ini",
+        "greeneye/hidden-doc",
+        "greeneye/hidden-dir",
     ] {
         let m = require_mod(&rep, path);
         assert_eq!(m.state, FoundState::CannotRun, "{path}: {m:#?}");
@@ -397,7 +455,9 @@ fn broken_manifests_dll_only_folders_addons_and_lua_keep_diagnostics() {
     assert_eq!((plain.state, plain.fix), (FoundState::Off, Some(FoundFix::Add)));
 
     assert!(find_mod(&rep, "greeneye/linux").is_none(), "{rep:#?}");
+    assert!(find_mod(&rep, "greeneye/linux-ds").is_none(), "{rep:#?}");
     assert_eq!(library::detect(&g.path.join("greeneye/unlock-map-markers")).unwrap().kind, DetectKind::Addon);
+    assert_eq!(library::detect(&g.path.join("greeneye/os-meta-only")).unwrap().kind, DetectKind::Unknown);
 
     // Dropping a helper-only ZIP by itself must still report skipped (not silent empty success).
     let helper_only_zip = t.0.join("helper-only.zip");
@@ -412,11 +472,12 @@ fn broken_manifests_dll_only_folders_addons_and_lua_keep_diagnostics() {
     assert!(imp.imported.is_empty() && imp.existing.is_empty());
     assert_eq!(imp.skipped.len(), 1, "{imp:#?}");
 
-    // A ZIP carrying a valid mod, a helper-only folder AND a broken manifest folder must import the valid mod,
-    // omit the helper folder, and still report the broken manifest in `skipped`.
+    // A ZIP carrying a valid mod, a helper-only folder, a broken manifest folder AND an empty broken folder must
+    // import the valid mod, omit the helper folder, and report both the broken manifest and empty folder in `skipped`.
     let mixed_zip = t.0.join("mixed-valid-helper-broken.zip");
     let mut mixed_entries = wmm_with_linux_helper_entries(true);
     mixed_entries.push(("greeneye/broken/mod.json".into(), b"{not valid json".to_vec()));
+    mixed_entries.push(("greeneye/empty-broken/".into(), Vec::new()));
     zip_of(&mixed_entries, &mixed_zip);
     let mixed_dirs = DataDirs::at(t.0.join("data-mixed"));
     let mixed_imp = library::import(&mixed_dirs, &[mixed_zip], &mut NoProgress).unwrap();
@@ -425,12 +486,15 @@ fn broken_manifests_dll_only_folders_addons_and_lua_keep_diagnostics() {
         [(ModKind::Greeneye, "unlock-map-markers")],
         "{mixed_imp:#?}"
     );
-    assert_eq!(mixed_imp.skipped.len(), 1, "only broken manifest should be skipped: {mixed_imp:#?}");
+    assert_eq!(mixed_imp.skipped.len(), 2, "broken manifest and empty folder should be skipped: {mixed_imp:#?}");
     assert!(
-        mixed_imp.skipped[0].path.replace('\\', "/").ends_with("/greeneye/broken"),
+        mixed_imp.skipped.iter().any(|s| s.path.replace('\\', "/").ends_with("/greeneye/broken") && s.reason.contains("mod.json")),
         "{mixed_imp:#?}"
     );
-    assert!(mixed_imp.skipped[0].reason.contains("mod.json"), "{mixed_imp:#?}");
+    assert!(
+        mixed_imp.skipped.iter().any(|s| s.path.replace('\\', "/").ends_with("/greeneye/empty-broken")),
+        "{mixed_imp:#?}"
+    );
 }
 
 #[cfg(unix)]
@@ -484,10 +548,6 @@ fn doctor_reports_no_false_issue_for_helper_only_folders_but_still_flags_real_un
     profile::save(&dirs, &prof).unwrap();
     profile::activate(&dirs, &pid, &g).unwrap();
 
-    // Place the helper-only folder on disk alongside Kiln's placed mod.
-    put(&g.path, "greeneye/linux/LINUX.txt", LINUX_TXT);
-    put(&g.path, "greeneye/linux/dinput8-chain.ini.example", CHAIN_EXAMPLE);
-
     let input = ScanInput {
         dirs: &dirs,
         install: &g,
@@ -495,6 +555,21 @@ fn doctor_reports_no_false_issue_for_helper_only_folders_but_still_flags_real_un
         install_state: None,
         steam_prefers_system32: None,
     };
+
+    // Baseline healthy install (no helper folder): both full Doctor scan and quick check are clean.
+    assert!(doctor::scan(&input).findings.is_empty());
+    assert!(doctor::quick::check(&input, Duration::from_secs(5)).findings.is_empty());
+
+    // Place the helper-only folder on disk alongside Kiln's placed mod (including macOS .DS_Store).
+    put(&g.path, "greeneye/linux/LINUX.txt", LINUX_TXT);
+    put(&g.path, "greeneye/linux/dinput8-chain.ini.example", CHAIN_EXAMPLE);
+    put(&g.path, "greeneye/linux/.DS_Store", b"meta");
+
+    // Game-folder scan must also omit the helper folder when macOS metadata sits beside docs.
+    assert!(
+        find_mod(&found::scan(&dirs, &g, &profile::get(&dirs, &pid).unwrap()), "greeneye/linux").is_none(),
+        "greeneye/linux with .DS_Store must stay omitted from found::scan"
+    );
 
     // Full Doctor scan: no unlisted-mods and no false findings; helper files remain on disk.
     let scan = doctor::scan(&input);
@@ -520,15 +595,24 @@ fn doctor_reports_no_false_issue_for_helper_only_folders_but_still_flags_real_un
         .unwrap_or_else(|| panic!("expected outside-loader-greeneye: {with_loader:#?}"));
     assert_eq!(loader_finding.args.get("onlyThere").map(String::as_str), Some(""));
     assert!(with_loader.findings.iter().all(|f| f.check != Check::UnlistedMods));
-    std::fs::remove_file(g.path.join("dbgcore.dll")).unwrap();
 
-    // Replacing greeneye/linux with a genuine unlisted mod named `linux` MUST trigger Doctor's `unlisted-mods`.
+    // Replacing greeneye/linux with a genuine unlisted mod named `linux` MUST populate `onlyThere` while dbgcore.dll
+    // is present, and MUST trigger Doctor's `unlisted-mods` once dbgcore.dll is removed.
     put(
         &g.path,
         "greeneye/linux/mod.json",
         br#"{"id":"linux","name":"Linux Real Mod","version":"1.0.0","dll":"linux.dll","side":"client","api":2}"#,
     );
     put(&g.path, "greeneye/linux/linux.dll", &build_test_dll(&["GreeneyeModStart"], b""));
+    let with_loader_and_real = doctor::scan(&input);
+    let loader_with_real = with_loader_and_real
+        .findings
+        .iter()
+        .find(|f| f.id == "outside-loader-greeneye")
+        .unwrap_or_else(|| panic!("expected outside-loader-greeneye: {with_loader_and_real:#?}"));
+    assert_eq!(loader_with_real.args.get("onlyThere").map(String::as_str), Some("Linux Real Mod"));
+    std::fs::remove_file(g.path.join("dbgcore.dll")).unwrap();
+
     let with_real = doctor::scan(&input);
     let unlisted = with_real
         .findings
@@ -536,6 +620,15 @@ fn doctor_reports_no_false_issue_for_helper_only_folders_but_still_flags_real_un
         .find(|f| f.check == Check::UnlistedMods)
         .unwrap_or_else(|| panic!("expected unlisted-mods for real linux mod: {with_real:#?}"));
     assert!(unlisted.text.contains("Linux Real Mod"), "{}", unlisted.text);
+
+    // A broken manifest in `greeneye/broken-manifest/` stays diagnosed in `found::scan` as CannotRun with its
+    // `mod.json` error (Doctor's `unlisted-mods` intentionally checks only `FoundState::Off` entries).
+    put(&g.path, "greeneye/broken-manifest/mod.json", b"{not valid json");
+    let broken_found = found::scan(&dirs, &g, &profile::get(&dirs, &pid).unwrap());
+    let broken = require_mod(&broken_found, "greeneye/broken-manifest");
+    assert_eq!(broken.state, FoundState::CannotRun, "{broken:#?}");
+    assert!(broken.reason.contains("mod.json"), "{}", broken.reason);
+    std::fs::remove_dir_all(g.path.join("greeneye/broken-manifest")).unwrap();
 
     // Replacing it with a wrapper folder holding a valid nested mod MUST also trigger `unlisted-mods`.
     std::fs::remove_dir_all(g.path.join("greeneye/linux")).unwrap();
