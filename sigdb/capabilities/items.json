@@ -47,14 +47,14 @@
         "kiln.combat get_health"
       ],
       "evidence": [
-        "native/services/combat/combat.cpp:3433",
-        "native/services/combat/combat.cpp:2791-2817",
+        "native/services/combat/combat.cpp:3570",
+        "native/services/combat/combat.cpp:2927-2953",
         "native/services/combat/engine.cpp:55-99",
         "native/services/combat/combat_internal.h:26-27",
-        "native/services/combat/combat.cpp:3433",
-        "native/services/combat/combat.cpp:2791-2817",
-        "native/services/combat/combat.cpp:3433",
-        "native/services/combat/combat.cpp:2791-2817"
+        "native/services/combat/combat.cpp:3570",
+        "native/services/combat/combat.cpp:2927-2953",
+        "native/services/combat/combat.cpp:3570",
+        "native/services/combat/combat.cpp:2927-2953"
       ],
       "confidence": "checked",
       "note": "class 3, not 4: the write goes through the game's AttrAdd. Since 0.2.0-dev.32.16 the AttributeComponent header offsets and the descriptor's value index come from @combat/AttrAdd.layout (the game's own attribute add); they only read the current value that sizes the delta, and without them this row is off. Lives in items.json only because the skeleton counted its symbol refs; its code is kiln.combat's."

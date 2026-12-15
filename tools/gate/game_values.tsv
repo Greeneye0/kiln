@@ -578,7 +578,6 @@ native/services/chat/chat.cpp	layout	[0x60]	1	pending kiln.types sizes of the ch
 native/services/chat/chat.cpp	layout	sizeof(ChatResult)==8	1	pending kiln.types sizes of the chat structs (chat call ABI structs (ChatResult 8, StrView 16, OptTime 16), record 0x60, header 0x17; write; GV-0166)
 native/services/chat/chat.cpp	offset	+0x17	1	pending kiln.types sizes of the chat structs (chat call ABI structs (ChatResult 8, StrView 16, OptTime 16), record 0x60, header 0x17; write; GV-0166)
 native/services/combat/action_speed.cpp	offset	-0x100	1	not a game value: the x86-64 encoding (disp8 sign extension; GV-0167)
-native/services/combat/combat.cpp	enum	2	1	not a game value: a count (count of matched attribute ops; GV-0168)
 native/services/combat/combat.cpp	offset	-0x100	1	not a game value: the x86-64 encoding (rbp disp8 decode; GV-0170)
 native/services/combat/hostility.cpp	layout	kCtxIter=0x30	1	kept: pinned by the combat-pvp sigdb patterns (mov rcx, [r8 + 0x30]) (NativeCtx.iter_ctx +0x30; GV-0175)
 native/services/combat/sampler_bind.h	layout	kBoxSize=0x60	1	pending kiln.types sizes of the sampler structs (box shape data 0x60, WorldXform/CastPair/NativeList sizes; read; GV-0178)

@@ -11,6 +11,7 @@ pub const KILN_ATTR_HEALTH: i32 = 1;
 pub const KILN_ATTR_MANA: i32 = 3;
 pub const KILN_ATTR_NONE: i32 = 0;
 pub const KILN_ATTR_OXYGEN: i32 = 5;
+pub const KILN_ATTR_SHROUD_TIME: i32 = 6;
 pub const KILN_ATTR_STAMINA: i32 = 2;
 pub const KILN_COMBAT_DAMAGED: i32 = 3;
 pub const KILN_COMBAT_DIED: i32 = 4;

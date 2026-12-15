@@ -124,7 +124,7 @@
             "combat/FallCheck",
             "combat/FallStore"
           ],
-          "at": "native/services/combat/combat.cpp:3783-3786"
+          "at": "native/services/combat/combat.cpp:3920-3923"
         }
       ]
     }

@@ -26,7 +26,7 @@ public static class CreatureState
         public static readonly global::Kiln.GateField<int> BodyHeat = new("creatureState", "attributes.bodyHeat");
         /// <summary>Oxygen now (players and most creatures). A write goes through the game's attribute code, clamped to the pair's minimum and maximum; the game replicates it. (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<int> Oxygen = new("creatureState", "attributes.oxygen");
-        /// <summary>Remaining whole seconds on the server. Attributes.RestoreShroudTime reports each confirmed gain as an action. There is no generic set or hold. (read-only)</summary>
+        /// <summary>Remaining whole seconds on the server. The Gate records confirmed changes by owned Attributes calls, including RestoreShroudTime, as actions. This field cannot be set or held through the Gate. (read-only)</summary>
         public static readonly global::Kiln.GateField<int> ShroudTime = new("creatureState", "attributes.shroudTime");
     }
     /// <summary>Kiln's god mode: damage hits on it are dropped before they apply and other health losses are restored before the game's death check. A pin is enforced in kiln.combat's hit path (inline); with no Gate hold, Combat.SetInvulnerable's holders decide as before. (holds pin (inline))</summary>

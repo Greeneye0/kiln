@@ -126,7 +126,7 @@
           "min": -2147483648,
           "max": 2147483647,
           "readOnly": true,
-          "doc": "Remaining whole seconds on the server. Attributes.RestoreShroudTime reports each confirmed gain as an action. There is no generic set or hold.",
+          "doc": "Remaining whole seconds on the server. The Gate records confirmed changes by owned Attributes calls, including RestoreShroudTime, as actions. This field cannot be set or held through the Gate.",
           "state": "unproven",
           "reason": "Host-tested. HUD replication and live countdown after a gain still need a client check.",
           "joinedClient": "unknown"
