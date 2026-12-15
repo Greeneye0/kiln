@@ -153,6 +153,9 @@ holds up the server's step; a Pre of kiln.spawn over 100 ms is logged with the p
   template that no other record holds: props, pickups and other static templates at the exact saved position (0.3 m),
   creatures and villagers within 8 m of the last known position (nearest). Lab: `re-found tracked #3
   (Prop_Deco_Steppeprops_Barrel_01) as entity 1311 by template + exact position`.
+- Placed pets and farm animals can trade places. Kiln only reconnects their placement-helper records when
+  the original spawn marker survives. The game can replace that marker on load. In that case the record stays
+  missing and `CleanupTracked` leaves the animal alone, even when it stands at the saved position.
 - A record is dropped when its entity disappears during a session (killed, collected, despawned), when it cannot come
   back after a restart (Transient, or a NeverSaved template; logged as "is not in the world: ..."), or after it was not
   found in 3 sessions. `CleanupTracked` destroys live records and drops missing ones; it re-checks the world first.

@@ -60,6 +60,13 @@ std::vector<kspawn::TemplateRow> g_engine;  // the engine's template list
 std::atomic<int> g_engine_ms{0};            // what one read of it costs
 std::atomic<int> g_engine_reads{0};
 uint32_t g_next_entity = 5000;
+struct Reloaded {
+    uint32_t id;
+    double x;
+    int64_t spawn_time;
+};
+std::vector<Reloaded> g_reloaded;
+std::vector<uint32_t> g_destroyed;
 
 kspawn::Guid guid_of(uint32_t n) {
     kspawn::Guid g;
@@ -90,12 +97,28 @@ uint32_t create(const Guid&, const SpawnComponent* comps, size_t n, unsigned lon
     }
     return ++g_next_entity;
 }
-bool destroy(uint32_t, unsigned long* fault) {
+bool destroy(uint32_t id, unsigned long* fault) {
+    g_destroyed.push_back(id);
     *fault = 0;
     return true;
 }
-bool transform(uint32_t, WorldTransform*) { return false; }
-bool component(uint32_t, uint32_t, void**, uint64_t*) { return false; }
+bool transform(uint32_t id, WorldTransform* out) {
+    for (const auto& row : g_reloaded) if (row.id == id) {
+        *out = {};
+        out->pos[0] = m_to_fixed(row.x);
+        return true;
+    }
+    return false;
+}
+bool component(uint32_t id, uint32_t hash, void** data, uint64_t* size) {
+    if (hash != kSpawnTime) return false;
+    for (auto& row : g_reloaded) if (row.id == id && row.spawn_time) {
+        *data = &row.spawn_time;
+        *size = sizeof row.spawn_time;
+        return true;
+    }
+    return false;
+}
 bool entity_template(uint32_t, Guid*, uint32_t*) { return false; }
 bool templates(std::vector<TemplateRow>& out) {
     ++g_engine_reads;
@@ -105,7 +128,8 @@ bool templates(std::vector<TemplateRow>& out) {
 }
 bool entities(std::vector<EntityRow>& out) {
     out.clear();
-    return false;
+    for (const auto& row : g_reloaded) out.push_back({row.id, 0, guid_of(50001), true});
+    return !out.empty();
 }
 bool entities_by_template(const Guid&, std::vector<uint32_t>& out) {
     out.clear();
@@ -470,6 +494,37 @@ void test_item_pickup_ex() {
     }
 }
 
+void test_cleanup_after_reload() {
+    // The untracked goat can be closer to the recorded position than the tracked one.
+    constexpr int64_t original = 14316666958, reset = 12050000241;
+    auto cleanup = [&](const char* name, std::vector<Reloaded> rows, uint32_t expected) {
+        g_destroyed.clear();
+        g_reloaded = std::move(rows);
+        tracker::Record r{};
+        r.serial = 4;
+        r.tmpl = guid_of(50001);
+        r.name = name;
+        r.spawn_time = original;
+        tracker::replace({r}, false);
+        KilnSpawnCleanup result{};
+        result.size = sizeof result;
+        const auto rc = i_cleanup({}, {}, &result);
+        const auto wanted = expected ? std::vector<uint32_t>{expected} : std::vector<uint32_t>{};
+        check(rc == KILN_OK && result.missing == (expected ? 0u : 1u) &&
+              result.destroyed == wanted.size() && g_destroyed == wanted && tracker::count() == 0,
+              std::string("cleanup after reload: ") + name + " expected entity " + std::to_string(expected));
+    };
+    const char* goat = "PLACEMENT_HELPER_T1_Animal_Farm_Goat";
+    cleanup(goat, {{1026, 4.25, reset}, {1027, 5.16, reset}}, 0);
+    cleanup(goat, {{1026, 0.0, 0}, {1027, 5.16, 0}}, 0);
+    cleanup("Z_PLACEMENT_HELPER__Pet_Cat_01_dark", {{1026, 0.1, 0}}, 0);
+    cleanup(goat, {{1026, 0.0, 0}, {1027, 5.16, original}}, 1027);
+    cleanup("Prop_Deco_Steppeprops_Barrel_01", {{1028, 0.1, 0}}, 1028);
+    cleanup("Prop_Deco_Steppeprops_Barrel_01", {{1028, 0.31, 0}}, 0);
+    cleanup("NPC_Townsfolk", {{1029, 7.5, 0}, {1030, 4.0, 0}}, 1030);
+    g_reloaded.clear();
+}
+
 }  // namespace gst
 
 int main() {
@@ -494,6 +549,7 @@ int main() {
     test_ownerless_old_calls();
     test_item_pickup_per_build();
     test_item_pickup_ex();
+    test_cleanup_after_reload();
     tracker::flush(2000);
     std::error_code ec;
     std::filesystem::remove_all(g_data_dir, ec);

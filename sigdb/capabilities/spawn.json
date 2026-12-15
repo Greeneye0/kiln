@@ -49,7 +49,7 @@
           "native/services/spawn/game.cpp:323 entity map hash (0x45d9f3b mix, game function 0x650c50)",
           "native/services/spawn/game.cpp:80 defaults when sigdb lacks the optional constants: record.parent 0x14, template.family 0x20, template.components 0x28, storage.kind 8",
           "native/services/spawn/game.cpp:461 template name length at template.name + 8",
-          "native/services/spawn/spawn.cpp:691 game log line 'Switching state from LoadEcsScene to Run' = world running",
+          "native/services/spawn/spawn.cpp:700 game log line 'Switching state from LoadEcsScene to Run' = world running",
           "native/services/spawn/spawn.cpp:231 without that line: running after 5900 / 2200 world steps"
         ]
       },
@@ -103,7 +103,7 @@
           "literals": [
             "native/services/spawn/spawn.cpp:53 generic pickup template GUID a56d2777-daf1-4164-90d4-b7b12749c723 (when the catalog lacks it)"
           ],
-          "at": "native/services/spawn/spawn.cpp:937-965"
+          "at": "native/services/spawn/spawn.cpp:946-974"
         },
         {
           "what": "destroys an entity (Spawn.Destroy, CleanupTracked, Gate worldState destroy) through the game's DestroyEntity",
@@ -115,7 +115,7 @@
           ],
           "literals": [
             "native/services/spawn/game.cpp:644 DestroyEntity(storage, id, mode 1, skip_culled 0)",
-            "native/services/spawn/spawn.cpp:975 ids 1..1023 refused as reserved"
+            "native/services/spawn/spawn.cpp:984 ids 1..1023 refused as reserved"
           ],
           "at": "native/services/spawn/game.cpp:135-136"
         }
@@ -136,9 +136,9 @@
       "evidence": [
         "native/services/spawn/game.cpp:552-590",
         "native/services/spawn/spawn.cpp:423-493",
-        "native/services/spawn/spawn.cpp:937-983",
+        "native/services/spawn/spawn.cpp:946-992",
         "native/services/spawn/pickup.h:95-108",
-        "native/services/spawn/spawn.cpp:1146-1188"
+        "native/services/spawn/spawn.cpp:1155-1197"
       ],
       "confidence": "checked",
       "note": "The pickup component comes from reflection only (pickup.h): keen::ecs::PickupItem lost itemId on 27054986 and the engine refuses it as a spawn component there; DynamicRuntimePickupItem { PickupItemData data } is taken first. Kiln's own components' sizes are compiled in (no reflection check). The SimStep hook exists only with an old core without server_world. kiln.types is only needed for item pickups."
@@ -172,7 +172,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Spawn/SpawnCapabilities.cs:48-49",
-        "native/services/spawn/spawn.cpp:1736",
+        "native/services/spawn/spawn.cpp:1745",
         "native/services/spawn/spawn.cpp:430-436"
       ],
       "confidence": "checked",
@@ -238,7 +238,7 @@
       ],
       "evidence": [
         "native/services/spawn/game.cpp:510-525",
-        "native/services/spawn/spawn.cpp:1734",
+        "native/services/spawn/spawn.cpp:1743",
         "native/services/spawn/tests/spawn_owner_sigdb_test.py:26-27"
       ],
       "confidence": "checked",
@@ -257,7 +257,7 @@
           "kiln.spawn"
         ],
         "literals": [
-          "native/services/spawn/spawn.cpp:691 game log line 'Switching state from LoadEcsScene to Run' = world running",
+          "native/services/spawn/spawn.cpp:700 game log line 'Switching state from LoadEcsScene to Run' = world running",
           "native/services/spawn/spawn.cpp:231 without that line: running after 5900 / 2200 world steps"
         ]
       },
@@ -268,7 +268,7 @@
         "managed/services/Kiln.Spawn/SpawnCapabilities.cs:50",
         "managed/services/Kiln.Spawn/Spawn.cs:941",
         "native/services/spawn/spawn.cpp:225-233",
-        "native/services/spawn/spawn.cpp:690-695"
+        "native/services/spawn/spawn.cpp:699-704"
       ],
       "confidence": "checked",
       "note": "A session row: the server world runs; it gates when kiln.spawn's writes may run, not which."

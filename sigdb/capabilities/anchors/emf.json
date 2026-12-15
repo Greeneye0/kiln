@@ -28,7 +28,7 @@
     "native/services/gameplay/gameplay.cpp:557": "if (feat(\"gameplay.emit",
     "native/services/queries/queries.cpp:305": "if (!g_world || !g_transform_hash ||",
     "native/services/saves/saves.cpp:1123": "g_can_wait_jobs = feat",
-    "native/services/spawn/spawn.cpp:1778": "if (!api->feature(KilnStr",
+    "native/services/spawn/spawn.cpp:1787": "if (!api->feature(KilnStr",
     "native/services/tools/hooks/presentation.cpp:404-413": "if(!brush_frames.empty",
     "native/services/world/world.cpp:80": "F.entities = feature",
     "sigdb/symbols/client.d/emf-net.json:56": "\"emf.net_client\": {",

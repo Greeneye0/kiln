@@ -544,14 +544,23 @@ uint32_t template_flags(const Guid& g) {
 //    despawned, culled) and the entity map is authoritative for the running world;
 //  - after a restart records are re-found among entities of the same template that no other record holds: static
 //    templates (props, pickups, other) at the exact saved position (0.3 m), creatures and villagers near the last
-//    known position (8 m, nearest);
+//    known position (8 m, nearest). A placed pet or farm animal requires its original marker;
 //  - records that cannot come back (TRANSIENT, or a template carrying DoNotSave) are dropped once the world runs;
 //  - other missing records are kept (cleanup drops them); a record missing for 3 whole sessions is dropped.
 // A candidate carrying a SpawnTime that is not this record's marker is not ours (the game's own value, or another
-// record's marker); entities loaded from the save have no SpawnTime.
+// record's marker). A loaded entity can lack SpawnTime or receive the same new time as others in its batch.
 bool foreign_marker(uint32_t id, const tracker::Record& r) {
     int64_t st = 0;
     return spawn_time_of(id, &st) && st != r.spawn_time;
+}
+
+// A placement helper looks static to kind_of, but a player's pet or farm animal can walk
+// onto another's old position. Never use that position to authorize its removal by cleanup.
+bool needs_animal_marker(std::string_view name) {
+    constexpr std::string_view prefix = "placement_helper_";
+    constexpr std::string_view alternate = "z_placement_helper_";
+    const auto start = lower(name.substr(0, alternate.size()));
+    return start.starts_with(prefix) || start == alternate;
 }
 
 uint32_t refresh_impl(bool full_scan) {
@@ -623,7 +632,7 @@ uint32_t refresh_impl(bool full_scan) {
                             break;
                         }
                     }
-                    if (!match) {
+                    if (!match && !needs_animal_marker(r.name)) {
                         const uint32_t kind = catalog::kind_of(r.name);
                         const bool moves = kind == KILN_TEMPLATE_CREATURE || kind == KILN_TEMPLATE_NPC;
                         const double radius = moves ? 8.0 : 0.3;

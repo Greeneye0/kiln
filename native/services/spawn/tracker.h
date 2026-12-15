@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.spawn tracker: what Kiln spawned, per world, in <kiln>/data/spawn/<world-guid>.json. Spawned entities can be
-// written to the save and come back with new ids after a restart; the tracker finds them again by template and an
-// exact SpawnTime marker (see docs/kiln/services/spawn.md), so cleanup also works across restarts.
+// written to the save and come back with new ids after a restart. Matching uses a SpawnTime marker or, for
+// eligible templates, a position check (see docs/kiln/services/spawn.md).
 #pragma once
 #include <cstdint>
 #include <filesystem>
