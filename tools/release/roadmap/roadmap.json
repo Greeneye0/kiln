@@ -7448,8 +7448,19 @@
         },
         {
           "title": "Arrange your HUD",
-          "text": "Move, hide and scale HUD elements in the game. Preview the layout and apply it or cancel the changes. Thanks to Maskinen for the editor and player bar controls.",
+          "text": "Move, hide and scale HUD elements in the game. Preview the layout and apply it or cancel the changes. Move EMF text with the other lines in its corner. Thanks to Maskinen for the editor, player bars and EMF support.",
           "area": "content"
+        },
+        {
+          "title": "Return to your last setting",
+          "text": "Reopen the menu where you left it during the same game session. Mouse 4 and Mouse 5 step through earlier and later pages. Mods can explain shortcuts in the Keys inspector.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Reading long resource lists",
+          "text": "Mod authors can now search a list or read a whole column in one pass. The log names slow mods during content setup.",
+          "area": "core"
         },
         {
           "title": "World saves and custom buffs",
