@@ -344,6 +344,118 @@ void original_unwind(bool fail) {
            (after.final.flags & KILN_GF_CALL_UNWINDING) && after.final.value == 0, "unwind after only");
 }
 
+struct PairProbe {
+    struct Side {
+        PairProbe* pair = nullptr;
+        unsigned entered{}, exited{}, released{};
+        bool deny{};
+        Site::Lease lease() {
+            return {this, [](void* c) noexcept {
+                auto& side = *static_cast<Side*>(c);
+                if (side.deny) return false;
+                ++side.entered;
+                return true;
+            }, [](void* c) noexcept { ++static_cast<Side*>(c)->exited; }, [](void* c) noexcept {
+                auto& side = *static_cast<Side*>(c);
+                if (side.exited != side.entered || ++side.released != 1) std::abort();
+            }};
+        }
+    } before, after;
+    unsigned starts{}, finishes{}, disabled{}, flags{};
+    bool fail_before{}, fail_after{};
+    KilnHandle ticket{};
+    static void disable(void* ctx) { ++static_cast<Side*>(ctx)->pair->disabled; }
+    static int32_t start(void* ctx, Site::Edit*) {
+        auto& self = *static_cast<Side*>(ctx)->pair;
+        ++self.starts;
+        return self.fail_before ? 0 : 1;
+    }
+    static int32_t finish(void* ctx, const Site::Outcome* outcome) {
+        auto& self = *static_cast<Side*>(ctx)->pair;
+        ++self.finishes;
+        self.flags = outcome->flags;
+        expect(self.before.entered == self.before.exited + 1 && self.after.entered == self.after.exited + 1 &&
+               self.starts == self.finishes, "both leases held until matching cleanup");
+        return self.fail_after ? 0 : 1;
+    }
+    void stage(Site& site, int priority) {
+        before.pair = after.pair = this;
+        ticket = site.stage_pair(8, priority,
+            {before.lease(), disable, start, nullptr, KILN_GF_MODE_BEFORE},
+            {after.lease(), nullptr, nullptr, finish, KILN_GF_MODE_AFTER});
+        expect(ticket && !site.ready(8, ticket), "both halves stage together");
+    }
+};
+
+void pair_cancellation() {
+    unsigned serial = 0;
+    Phase deny{Phase::Deny, 44, &serial};
+    Right caller;
+    PairProbe outer, inner;
+    Host host(editing);
+    caller.stage(host.site, 1);
+    outer.stage(host.site, 30);
+    expect(deny.attach(host.site, 7, 20, KILN_GF_MODE_CANCEL), "cancel between two pairs from a single owner");
+    inner.stage(host.site, 10);
+    host.site.publish();
+    auto result = host.site.call(1, caller.token, {12, 7});
+    expect(result.status == Code::Cancelled && !host.original && outer.starts == 1 && outer.finishes == 1 &&
+           (outer.flags & KILN_GF_CALL_CANCELLED), "exact pair reached");
+    expect(!inner.starts && !inner.finishes && !inner.before.entered && !inner.after.entered, "unreached pair does nothing");
+    outer.after.deny = true;
+    host.site.call(1, caller.token, {12, 7});
+    expect(outer.starts == 1 && outer.finishes == 1 && outer.before.entered == 2 && outer.before.exited == 2 &&
+           outer.after.entered == 1 && outer.after.exited == 1, "refused cleanup prevents entry");
+}
+
+void pair_retire(bool unwind, bool fallback) {
+    Right caller;
+    PairProbe pair;
+    Host host(editing);
+    caller.stage(host.site, 1);
+    pair.stage(host.site, 10);
+    host.site.publish();
+    Block block;
+    host.block = &block;
+    host.unwind = unwind;
+    bool closed{};
+    std::thread remover([&] {
+        block.in.wait();
+        closed = host.site.close(8, pair.ticket);
+        host.site.publish();
+        if (pair.before.released || pair.after.released || pair.before.exited || pair.after.exited ||
+            host.site.ready(8, pair.ticket)) std::abort();
+        block.resume.count_down();
+    });
+    try { host.site.call(1, caller.token, {12, 7}, fallback); expect(!unwind, "expected unwind"); }
+    catch (uint32_t item) { expect(unwind && item == 12, "original unwind retained"); }
+    remover.join();
+    host.block = nullptr;
+    host.unwind = false;
+    expect(closed && pair.starts == 1 && pair.finishes == 1 && pair.before.exited == 1 && pair.after.exited == 1,
+           "closing cannot skip cleanup");
+    expect(bool(pair.flags & KILN_GF_CALL_UNWINDING) == unwind, "exact cleanup outcome");
+    host.site.publish();
+    host.site.call(1, caller.token, {12, 7});
+    expect(pair.finishes == 1 && pair.before.released == 1 && pair.after.released == 1, "one cleanup then release");
+}
+
+void pair_fault(bool before) {
+    PairProbe pair;
+    Right caller;
+    Host host(editing);
+    caller.stage(host.site, 1);
+    pair.fail_before = before;
+    pair.fail_after = !before;
+    pair.stage(host.site, 5);
+    host.site.publish();
+    host.site.call(1, caller.token, {12, 7});
+    expect(pair.starts == 1 && pair.finishes == 1 && pair.disabled == 1 && host.faults == 1 &&
+           pair.before.exited == 1 && pair.after.exited == 1, "fault closes both once without forgetting cleanup");
+    host.site.call(1, caller.token, {12, 7});
+    expect(host.original == 2 && pair.starts == 1 && pair.finishes == 1 && !host.site.ready(8, pair.ticket), "fault is terminal");
+}
+
 void churn() {
     Host host;
     for (unsigned i = 0; i < 1000; ++i) {
@@ -366,5 +478,10 @@ void community_actions() {
     explicit_permissions();
     for (auto mode : {Replacement::Use, Replacement::FailBefore, Replacement::FailAfter}) original_rights(mode);
     for (bool fail : {true, false}) original_unwind(fail);
+    pair_cancellation();
+    for (bool flag : {true, false}) {
+        pair_fault(flag);
+        for (bool fallback : {true, false}) pair_retire(flag, fallback);
+    }
     std::printf("community actions: %u checks passed\n", checks);
 }

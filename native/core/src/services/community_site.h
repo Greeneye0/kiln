@@ -61,6 +61,7 @@ public:
     // never grants readiness. Closing a right always takes effect before publication.
     KilnHandle stage(KilnOwner owner, int32_t priority, Observer observer);
     KilnHandle stage_handler(KilnOwner owner, int32_t priority, Handler handler);
+    KilnHandle stage_pair(KilnOwner owner, int32_t priority, Handler before, Handler cleanup);
     KilnHandle stage_call(KilnOwner owner, Lease lease);
     bool close(KilnOwner owner, KilnHandle ticket);
     uint64_t publish();
@@ -72,7 +73,8 @@ public:
                 Capture after_capture = nullptr);
     Result original(KilnOwner owner, KilnHandle token) noexcept;
 private:
-    KilnHandle stage_entry(KilnOwner owner, int32_t priority, uint32_t phase, Observer observer, Handler handler);
+    KilnHandle stage_entry(KilnOwner owner, int32_t priority, uint32_t phase, Observer observer, Handler handler,
+                           const Handler* cleanup = nullptr);
     Result execute(KilnOwner owner, KilnHandle ticket, Input input, bool no_slot, void* context, Capture after_capture);
     struct State;
     std::unique_ptr<State> state_;

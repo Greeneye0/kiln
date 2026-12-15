@@ -314,6 +314,9 @@ enum class PlanKind : uint8_t {
 // retains its original storage and reachability policy.
 struct CommunityTrace {
     uint64_t reached[(CommunitySite::before_limit + 63) / 64]{};
+    uint64_t entered[(CommunitySite::before_limit + 63) / 64]{};
+    const uint32_t* pair_before = nullptr;
+    uint32_t before = 0;
     bool skipped = false;
     bool (*admit_override)(void*) = nullptr;
 };
@@ -1834,7 +1837,7 @@ struct GameFunctionsCore::Impl {
         call.caller = caller;
 
         // Specialized AfterOnly fast path: no BEFORE, no cancel tracking, no OVERRIDE, no OBSERVE.
-        if (plan->kind == PlanKind::AfterOnly) {
+        if (!community && plan->kind == PlanKind::AfterOnly) {
             const uint32_t an = plan->after_n;
             const HotSub* asubs = plan->after_subs();
             const SubMeta* ameta = plan->after_meta();
@@ -2023,7 +2026,10 @@ struct GameFunctionsCore::Impl {
 
         // 1. BEFORE: priority DESC, seq ASC
         for (uint32_t bi = 0; bi < bn; ++bi) {
-            if constexpr (community) trace->skipped = false;
+            if constexpr (community) {
+                trace->skipped = false;
+                trace->before = bi;
+            }
             if ((filter_priority && bmeta[bi].priority >= below_priority) || !sub_is_active(hf, plan, bmeta[bi]))
                 continue;
             const HotSub& sub = bsubs[bi];
@@ -2096,9 +2102,21 @@ struct GameFunctionsCore::Impl {
             if (an == 0) return;
             if (unwinding) call.flags |= KILN_GF_CALL_UNWINDING;
             for (uint32_t ai = 0; ai < an; ++ai) {
-                if ((filter_priority && ameta[ai].priority >= below_priority) || !sub_is_active(hf, plan, ameta[ai]))
-                    continue;
-                if (canceller && !reached_by_cancel(ameta[ai])) continue;
+                bool owed = false;
+                if constexpr (community) {
+                    // A scoped pair is reached by its own BEFORE registration. Once
+                    // entered it owns its cleanup, even after close, fault or unwind.
+                    if (trace->pair_before && trace->pair_before[ai] != kNoIndex) {
+                        const uint32_t bi = trace->pair_before[ai];
+                        if (bi >= bn || !(trace->entered[bi / 64] & (uint64_t{1} << (bi % 64)))) continue;
+                        owed = true;
+                    }
+                }
+                if (!owed) {
+                    if ((filter_priority && ameta[ai].priority >= below_priority) || !sub_is_active(hf, plan, ameta[ai]))
+                        continue;
+                    if (canceller && !reached_by_cancel(ameta[ai])) continue;
+                }
                 const HotSub& sub = asubs[ai];
                 call.handle = sub.handle;
                 call.reserved = nullptr;
@@ -3710,11 +3728,38 @@ struct CommunitySite::State {
         while (id && !next.compare_exchange_weak(id, id + 1, std::memory_order_relaxed)) {}
         return id; // Permanent refusal on wraparound.
     }
+    struct Pair {
+        Lease before, cleanup;
+        void (*disabled)(void*);
+        bool owned = false;
+        std::atomic<bool> open{false};
+        Pair(const Handler& a, const Handler& b) : before(a.lease), cleanup(b.lease), disabled(a.disabled) {}
+        ~Pair() {
+            if (!owned) return;
+            if (cleanup.destroy) cleanup.destroy(cleanup.context);
+            if (before.destroy) before.destroy(before.context);
+        }
+        bool enter() {
+            if (!open.load(std::memory_order_acquire) || !before.enter(before.context)) return false;
+            if (!cleanup.enter(cleanup.context)) {
+                before.exit(before.context);
+                return false;
+            }
+            if (open.load(std::memory_order_acquire)) return true;
+            exit();
+            return false;
+        }
+        void exit() {
+            cleanup.exit(cleanup.context);
+            before.exit(before.context);
+        }
+    };
     struct Subscription {
         KilnHandle ticket;
         KilnOwner owner;
         Observer observer;
         Handler handler;
+        std::shared_ptr<Pair> pair;
     };
     // Never registered in the generated catalog. The stable id is private to this one-row view.
     inline static constexpr functions_schema::FuncDesc observation{
@@ -3744,6 +3789,20 @@ struct CommunitySite::State {
         uint64_t generation = 0;
         std::shared_ptr<const EntryPlan> plan;
         std::vector<std::shared_ptr<Caller>> callers;
+        std::vector<uint32_t> pair_before;
+        void index_pairs() {
+            for (uint32_t ai = 0; ai < plan->after_n; ++ai) {
+                const auto& pair = static_cast<Subscription*>(plan->after_subs()[ai].user)->pair;
+                if (!pair) continue;
+                if (pair_before.empty()) pair_before.resize(plan->after_n, kNoIndex);
+                pair_before[ai] = plan->before_n; // A closing half can never qualify alone.
+                for (uint32_t bi = 0; bi < plan->before_n; ++bi) {
+                    if (static_cast<Subscription*>(plan->before_subs()[bi].user)->pair != pair) continue;
+                    pair_before[ai] = bi;
+                    break;
+                }
+            }
+        }
     };
     struct Invocation {
         inline static thread_local Invocation* top = nullptr;
@@ -3796,14 +3855,22 @@ struct CommunitySite::State {
         const auto& lease = handler.lease;
         // The latest eligible override has already acquired its lease in the
         // winner walk. A held replacement must not shadow an earlier live one.
-        if (!handler.replace && !lease.enter(lease.context)) {
+        if (link.pair && handler.before) {
+            auto& trace = Invocation::top->trace;
+            if (!link.pair->enter()) { trace.skipped = true; return; }
+            trace.entered[trace.before / 64] |= uint64_t{1} << (trace.before % 64);
+        } else if (!link.pair && !handler.replace && !lease.enter(lease.context)) {
             Invocation::top->trace.skipped = true;
             return;
         }
         struct Exit {
-            const Lease& lease;
-            ~Exit() { lease.exit(lease.context); }
-        } exit{lease};
+            const Subscription& link;
+            ~Exit() {
+                if (link.pair) {
+                    if (link.handler.finish) link.pair->exit();
+                } else link.handler.lease.exit(link.handler.lease.context);
+            }
+        } exit{link};
         if (handler.replace) {
             auto& current = *Invocation::top;
             current.original = issue();
@@ -3838,15 +3905,22 @@ struct CommunitySite::State {
     }
     static void KILN_CALL destroy(void* user) {
         std::unique_ptr<Subscription> sub(static_cast<Subscription*>(user));
+        if (sub->pair) return;
         const auto& observer = sub->observer;
         if (observer.destroy) observer.destroy(observer.context);
         const auto& lease = sub->handler.lease;
         if (lease.destroy) lease.destroy(lease.context);
     }
     static void KILN_CALL disabled(KilnHandle, void* user) {
-        const auto& observer = static_cast<const Subscription*>(user)->observer;
+        const auto& link = *static_cast<const Subscription*>(user);
+        if (link.pair) {
+            if (link.pair->open.exchange(false, std::memory_order_acq_rel) && link.pair->disabled)
+                link.pair->disabled(link.pair->before.context);
+            return;
+        }
+        const auto& observer = link.observer;
         if (observer.disabled) observer.disabled(observer.context);
-        const auto& handler = static_cast<const Subscription*>(user)->handler;
+        const auto& handler = link.handler;
         if (handler.disabled) handler.disabled(handler.lease.context);
     }
     GameFunctionsEnv environment() {
@@ -3921,7 +3995,19 @@ KilnHandle CommunitySite::stage_handler(KilnOwner owner, int32_t priority, Handl
     return stage_entry(owner, priority, phase, {}, handler);
 }
 
-KilnHandle CommunitySite::stage_entry(KilnOwner owner, int32_t priority, uint32_t phase, Observer observer, Handler handler) {
+KilnHandle CommunitySite::stage_pair(KilnOwner owner, int32_t priority, Handler before, Handler cleanup) {
+    const auto allowed = state_->descriptor.modes | (state_->editable ? edit_arguments : 0u);
+    if (!owner || !state_->function || !before.before || before.replace || before.finish ||
+        !before.lease.enter || !before.lease.exit || !cleanup.lease.enter || !cleanup.lease.exit ||
+        cleanup.before || cleanup.replace || !cleanup.finish || cleanup.disabled ||
+        cleanup.rights != KILN_GF_MODE_AFTER || !(before.rights & KILN_GF_MODE_BEFORE) ||
+        (before.rights & ~(KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL | edit_arguments)) ||
+        ((before.rights | cleanup.rights) & ~allowed)) return 0;
+    return stage_entry(owner, priority, KILN_GF_PHASE_BEFORE, {}, before, &cleanup);
+}
+
+KilnHandle CommunitySite::stage_entry(KilnOwner owner, int32_t priority, uint32_t phase, Observer observer,
+                                      Handler handler, const Handler* cleanup) {
     if (state_->staging.test_and_set(std::memory_order_acquire)) return 0;
     struct Reset {
         std::atomic_flag& busy;
@@ -3934,7 +4020,8 @@ KilnHandle CommunitySite::stage_entry(KilnOwner owner, int32_t priority, uint32_
     }
     const auto ticket = State::issue();
     if (!ticket) return 0;
-    auto copy = std::make_unique<State::Subscription>(State::Subscription{ticket, owner, observer, handler});
+    auto pair = cleanup ? std::make_shared<State::Pair>(handler, *cleanup) : nullptr;
+    auto copy = std::make_unique<State::Subscription>(State::Subscription{ticket, owner, observer, handler, pair});
     KilnGameFuncSubDesc spec{};
     spec.size = sizeof(spec);
     spec.func_id = state_->descriptor.stable_id;
@@ -3946,6 +4033,32 @@ KilnHandle CommunitySite::stage_entry(KilnOwner owner, int32_t priority, uint32_
     KilnHandle local = 0;
     if (state_->core.subscribe(owner, &spec, State::invoke, copy.get(), &local) != KILN_OK) return 0;
     copy.release();
+    if (cleanup) {
+        // No publication can capture the half-built pair. Both contexts remain
+        // owned by the submitter on rollback, including concurrent owner fault.
+        KilnHandle after = 0;
+        try {
+            auto other = std::make_unique<State::Subscription>(State::Subscription{ticket, owner, {}, *cleanup, pair});
+            spec.phase = KILN_GF_PHASE_AFTER;
+            if (state_->core.subscribe(owner, &spec, State::invoke, other.get(), &after) == KILN_OK) {
+                other.release();
+                auto& engine = *state_->core.impl_;
+                std::lock_guard lock(engine.mu);
+                if (engine.handles.contains(local) && engine.handles.contains(after)) {
+                    pair->owned = true;
+                    pair->open.store(true, std::memory_order_release);
+                    return ticket;
+                }
+            }
+        } catch (...) {
+            state_->core.unsubscribe(local);
+            if (after) state_->core.unsubscribe(after);
+            throw;
+        }
+        state_->core.unsubscribe(local);
+        if (after) state_->core.unsubscribe(after);
+        return 0;
+    }
     return ticket;
 }
 
@@ -3976,19 +4089,22 @@ bool CommunitySite::close(KilnOwner owner, KilnHandle ticket) {
         }
     }
     auto& engine = *state_->core.impl_;
-    KilnHandle local = 0;
+    KilnHandle local = 0, second = 0;
     {
         std::lock_guard l(engine.mu);
         const auto& subs = engine.cold_funcs[0].subs;
         for (const auto& sub : subs) {
-            if (sub->owner == owner && static_cast<const State::Subscription*>(sub->user)->ticket == ticket) {
-                local = sub->handle;
-                break;
-            }
+            const auto& link = *static_cast<const State::Subscription*>(sub->user);
+            if (sub->owner != owner || link.ticket != ticket) continue;
+            if (link.pair) link.pair->open.store(false, std::memory_order_release);
+            if (!local) local = sub->handle;
+            else second = sub->handle;
         }
     }
     // Core tickets never rebind. The last reference can run the user destructor outside mu.
-    return local && state_->core.unsubscribe(local) == KILN_OK;
+    const bool removed = local && state_->core.unsubscribe(local) == KILN_OK;
+    if (second) state_->core.unsubscribe(second);
+    return removed;
 }
 
 uint64_t CommunitySite::publish() {
@@ -3999,7 +4115,9 @@ uint64_t CommunitySite::publish() {
     {
         std::lock_guard lock(s.writer);
         std::lock_guard l(engine.mu);
+        if (s.staging.test(std::memory_order_acquire)) return 0;
         next->plan = engine.cold_funcs[0].plan;
+        next->index_pairs();
         next->callers = s.callers;
         next->generation = s.published ? s.published->generation + 1 : 1;
         prior = std::move(s.published);
@@ -4014,9 +4132,12 @@ bool CommunitySite::ready(KilnOwner owner, KilnHandle ticket) const {
     std::lock_guard lock(state_->writer);
     for (const auto& link : state_->published->callers)
         if (link->owner == owner && link->ticket == ticket) return link->active.load(std::memory_order_acquire);
-    for (const auto& sub : state_->published->plan->keep)
-        if (sub->owner == owner && static_cast<const State::Subscription*>(sub->user)->ticket == ticket)
-            return sub->active.load(std::memory_order_acquire);
+    for (const auto& sub : state_->published->plan->keep) {
+        const auto& link = *static_cast<const State::Subscription*>(sub->user);
+        if (sub->owner == owner && link.ticket == ticket)
+            return (!link.pair || link.pair->open.load(std::memory_order_acquire))
+                && sub->active.load(std::memory_order_acquire);
+    }
     return false;
 }
 
@@ -4062,6 +4183,7 @@ CommunitySite::Result CommunitySite::execute(KilnOwner owner, KilnHandle ticket,
     }
     if (after_capture) after_capture(context);
     State::Invocation current(s);
+    current.trace.pair_before = captured->pair_before.empty() ? nullptr : captured->pair_before.data();
     struct Exit {
         State::Caller* caller = nullptr;
         ~Exit() { if (caller) caller->lease.exit(caller->lease.context); }
