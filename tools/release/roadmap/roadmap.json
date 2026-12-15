@@ -7482,8 +7482,21 @@
           "gamePending": true
         },
         {
+          "title": "Startup help",
+          "text": "If a start stops during graphics setup, Doctor can suggest testing without Ultimate ASI Loader and its plugins. Doctor also names a standalone EML loader when it can confirm that loader changed the game files.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Settings sliders",
+          "text": "Once you start adjusting a slider with the wheel, small pointer movements within it keep adjusting the same slider. Move off the slider to scroll the page.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Pets and farm animals",
-          "text": "Schematic capture and prop clearing now leave animals in place, including those placed from an item.",
+          "text": "Schematic capture and prop clearing now leave animals in place, including those placed from an item. After a world reload, cleanup skips a placed animal if its original marker is missing.",
           "area": "content",
           "kind": "fix",
           "gamePending": true
