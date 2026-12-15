@@ -41,14 +41,17 @@ constexpr uint32_t kCurrentTransform = ecs_hash_ct("CurrentTransform"), kUsedIte
                    kDisableLoot = ecs_hash_ct("DisableRandomLootOnDestroy"), kBaseId = ecs_hash_ct("BaseIdComponent"),
                    kIsTame = ecs_hash_ct("IsTame"), kDynamicWildlife = ecs_hash_ct("DynamicWildlife"),
                    kAnimalSaved = ecs_hash_ct("AnimalSaved"), kAnimal = ecs_hash_ct("Animal"),
-                   kWildlife = ecs_hash_ct("Wildlife"), kProjectile = ecs_hash_ct("Projectile"),
+                   kWildlife = ecs_hash_ct("Wildlife"), kActiveNpcState = ecs_hash_ct("ActiveNpcState"),
+                   kActiveNpcStateSaved = ecs_hash_ct("ActiveNpcStateSaved"),
+                   kNewCharacterSetup = ecs_hash_ct("NewCharacterSetup"), kProjectile = ecs_hash_ct("Projectile"),
                    kFoodBait = ecs_hash_ct("FoodBait"), kDoNotSave = ecs_hash_ct("DoNotSave"),
                    kLifeTime = ecs_hash_ct("LifeTime");
 static_assert(kCurrentTransform == 0x027ac564u && kUsedItem == 0x0b02361du && kDisableLoot == 0x72462ce1u &&
               kBaseId == 0x4927f4e2u && kIsTame == 0x1399e0bau && kDynamicWildlife == 0x7c2144bau &&
               kAnimalSaved == 0x8360521eu && kAnimal == 0x8fb61d93u && kWildlife == 0x5409de31u &&
-              kProjectile == 0x47c27a9cu && kFoodBait == 0xfb877d0fu && kDoNotSave == 0x41e678eau &&
-              kLifeTime == 0xf22c253cu);
+              kActiveNpcState == 0x1a8b5909u && kActiveNpcStateSaved == 0x1e9f0a88u &&
+              kNewCharacterSetup == 0xaf17b8abu && kProjectile == 0x47c27a9cu && kFoodBait == 0xfb877d0fu &&
+              kDoNotSave == 0x41e678eau && kLifeTime == 0xf22c253cu);
 
 #ifndef KILN_BUILD_PROP_BOUNDS_TEST
 #pragma pack(push, 1)
@@ -133,15 +136,24 @@ struct RootPose {
 
 // Non-prop classification (33.5+, build prop filtering):
 // Living entities (creatures, pets, farm animals, NPCs/villagers) and active projectiles/animal bait are never props.
-// Some of these (PLACEMENT_HELPER_* pets and farm animals, Projectile_Player_*, FoodBait_*) carry UsedItem and have
-// kind KILN_TEMPLATE_OTHER in kiln.spawn's name heuristic, so filtering uses the build's reflected
-// keen::ecs::TemplateFamily (never hard-coded enum numbers) together with live/template ECS components and
-// DoNotSave/LifeTime flags. Legitimate props such as Flame Altars (Actor + NpcCommon), wall dart traps (Actor +
-// Faction), windmills/watermills (Faction), and workstations/training dummies (Health) are preserved.
+// Some of these (PLACEMENT_HELPER_* pets and farm animals, Base_NPC_*, Projectile_Player_*, FoodBait_*) carry
+// UsedItem and have kind KILN_TEMPLATE_OTHER in kiln.spawn's name heuristic, while some real props
+// (Animal_Feeding_Feeder_* in Container, Enemy_Corpse_* in Prop, NPC_unlock_Soul_knowledge* in Prop/Switch) match
+// kiln.spawn's creature/NPC prefixes. Filtering resolves keen::ecs::TemplateFamily by name (never hard-coded enum
+// numbers) together with live/template ECS components and DoNotSave/LifeTime flags. Legitimate props such as animal
+// feeders, Flame Altars (Actor + NpcCommon), wall dart traps (Actor + Faction), windmills/watermills (Faction), and
+// workstations/training dummies (Health) are preserved.
+constexpr std::array<std::string_view, 10> kPropFamilyNames = {
+    "Altar", "Container", "Factory", "Plant", "Prop", "Sign", "Switch", "Teleporter", "Tombstone", "Water",
+};
+
 struct FamilyView {
     const KilnTypesApi* source = nullptr;
     bool loaded = false;
     int64_t animal = -1, npc = -1, townsfolk = -1, loot_pickup = -1;
+    // Concrete non-living TemplateFamily values resolved by name. Intentionally excludes None so family=None
+    // creatures/NPCs (and any renamed/unknown future living family) still fail closed via ti.kind.
+    std::array<int64_t, kPropFamilyNames.size()> non_living_props = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 };
 FamilyView g_families;
 
@@ -152,13 +164,22 @@ const FamilyView& family_view() {
         return g_families;
     }
     if (g_families.loaded && g_families.source == t) return g_families;
+    if (!t->type_by_name(kstr("keen::ecs::TemplateFamily"))) {
+        g_families = FamilyView{};
+        return g_families;
+    }
     FamilyView v{};
     v.source = t;
     v.animal = kiln::game_enum::value(t, "keen::ecs::TemplateFamily", "Animal");
     v.npc = kiln::game_enum::value(t, "keen::ecs::TemplateFamily", "Npc");
     v.townsfolk = kiln::game_enum::value(t, "keen::ecs::TemplateFamily", "Npc_Townsfolk");
     v.loot_pickup = kiln::game_enum::value(t, "keen::ecs::TemplateFamily", "LootPickup");
-    v.loaded = v.animal >= 0 || v.npc >= 0 || v.townsfolk >= 0 || v.loot_pickup >= 0;
+    bool any = v.animal >= 0 || v.npc >= 0 || v.townsfolk >= 0 || v.loot_pickup >= 0;
+    for (size_t i = 0; i < kPropFamilyNames.size(); ++i) {
+        v.non_living_props[i] = kiln::game_enum::value(t, "keen::ecs::TemplateFamily", kPropFamilyNames[i]);
+        any = any || v.non_living_props[i] >= 0;
+    }
+    v.loaded = any;
     g_families = v;
     return g_families;
 }
@@ -167,20 +188,70 @@ bool family_eq(const KilnTemplateInfo& ti, int64_t expected) {
     return (ti.flags & KILN_TEMPLATE_FLAG_FAMILY) && expected >= 0 && static_cast<int64_t>(ti.family) == expected;
 }
 
-bool has_component(KilnEntity e, uint32_t hash) {
-    if (!g_world) return false;
-    uint32_t sz = 0;
-    if (g_world->component && g_world->component(e, hash, &sz)) return true;
-    if (g_world->header.size >= offsetof(KilnWorldApi, template_component) + sizeof(g_world->template_component) &&
-        g_world->template_component && g_world->template_component(e, hash, &sz))
-        return true;
+bool template_is_known_prop_family(const KilnTemplateInfo& ti, const FamilyView& fv) {
+    if (!(ti.flags & KILN_TEMPLATE_FLAG_FAMILY)) return false;
+    for (int64_t f : fv.non_living_props)
+        if (f >= 0 && static_cast<int64_t>(ti.family) == f) return true;
     return false;
 }
 
-bool template_is_living(const KilnTemplateInfo& ti) {
-    if (ti.kind == KILN_TEMPLATE_CREATURE || ti.kind == KILN_TEMPLATE_NPC) return true;
+std::string_view tpl_name(const KilnTemplateInfo& ti) {
+    const void* nul = std::memchr(ti.name, 0, sizeof ti.name);
+    return {ti.name, nul ? static_cast<size_t>(static_cast<const char*>(nul) - ti.name) : sizeof ti.name};
+}
+
+bool starts_icase(std::string_view s, std::string_view prefix) {
+    if (s.size() < prefix.size()) return false;
+    for (size_t i = 0; i < prefix.size(); ++i) {
+        const unsigned char a = static_cast<unsigned char>(s[i]);
+        const unsigned char b = static_cast<unsigned char>(prefix[i]);
+        const unsigned char la = (a >= 'A' && a <= 'Z') ? static_cast<unsigned char>(a - 'A' + 'a') : a;
+        const unsigned char lb = (b >= 'A' && b <= 'Z') ? static_cast<unsigned char>(b - 'A' + 'a') : b;
+        if (la != lb) return false;
+    }
+    return true;
+}
+
+// All PLACEMENT_HELPER_* / Z_PLACEMENT_HELPER_* templates in the game are animal/pet placement helpers
+// (TemplateFamily::Animal) whose names do not match kiln.spawn's creature prefixes. Guarding them when
+// TemplateFamily is absent (or not a concrete non-living prop family) protects prop_place (including DRY_RUN)
+// even without kiln.types or spawn/template.family.
+bool name_is_animal_placement_helper(const KilnTemplateInfo& ti) {
+    const std::string_view name = tpl_name(ti);
+    return starts_icase(name, "placement_helper_") || starts_icase(name, "z_placement_helper_");
+}
+
+bool has_live_component(KilnEntity e, uint32_t hash) {
+    if (!g_world || !g_world->component) return false;
+    uint32_t sz = 0;
+    return g_world->component(e, hash, &sz) != nullptr;
+}
+
+bool has_template_component(KilnEntity e, uint32_t hash) {
+    if (!g_world ||
+        g_world->header.size < offsetof(KilnWorldApi, template_component) + sizeof(g_world->template_component) ||
+        !g_world->template_component)
+        return false;
+    uint32_t sz = 0;
+    return g_world->template_component(e, hash, &sz) != nullptr;
+}
+
+bool has_component(KilnEntity e, uint32_t hash) {
+    return has_live_component(e, hash) || has_template_component(e, hash);
+}
+
+bool template_is_living_npc(const KilnTemplateInfo& ti) {
     const FamilyView& fv = family_view();
-    return family_eq(ti, fv.animal) || family_eq(ti, fv.npc) || family_eq(ti, fv.townsfolk);
+    if (family_eq(ti, fv.npc) || family_eq(ti, fv.townsfolk)) return true;
+    if (family_eq(ti, fv.animal) || template_is_known_prop_family(ti, fv)) return false;
+    return ti.kind == KILN_TEMPLATE_NPC;
+}
+
+bool template_is_living(const KilnTemplateInfo& ti) {
+    const FamilyView& fv = family_view();
+    if (family_eq(ti, fv.animal) || family_eq(ti, fv.npc) || family_eq(ti, fv.townsfolk)) return true;
+    if (template_is_known_prop_family(ti, fv)) return false;
+    return ti.kind == KILN_TEMPLATE_CREATURE || ti.kind == KILN_TEMPLATE_NPC || name_is_animal_placement_helper(ti);
 }
 
 bool template_is_pickup(const KilnTemplateInfo& ti) {
@@ -191,6 +262,7 @@ bool template_is_pickup(const KilnTemplateInfo& ti) {
 
 struct EntityClass {
     bool living = false;      // creature, pet, farm animal, NPC/villager
+    bool living_npc = false;  // living entity is an NPC/villager (for kind normalization)
     bool pickup = false;      // loose pickup (kind PICKUP or family LootPickup)
     bool non_prop = false;    // active projectile or animal food bait
     bool never_saved = false; // template or entity carries DoNotSave
@@ -199,18 +271,74 @@ struct EntityClass {
 
 void classify_entity(KilnEntity e, const KilnTemplateInfo& ti, EntityClass* out) {
     EntityClass c{};
-    c.living = template_is_living(ti);
-    if (!c.living)
-        c.living = has_component(e, kIsTame) || has_component(e, kDynamicWildlife) || has_component(e, kAnimalSaved) ||
-                   has_component(e, kAnimal) || has_component(e, kWildlife);
+    c.living_npc = template_is_living_npc(ti);
+    c.living = c.living_npc || template_is_living(ti);
+    if (!c.living) {
+        if (has_component(e, kActiveNpcStateSaved) || has_component(e, kActiveNpcState) ||
+            has_component(e, kNewCharacterSetup)) {
+            c.living = true;
+            c.living_npc = true;
+        } else if (has_component(e, kIsTame) || has_component(e, kDynamicWildlife) || has_component(e, kAnimalSaved) ||
+                   has_component(e, kAnimal) || has_component(e, kWildlife)) {
+            c.living = true;
+        }
+    }
     c.pickup = template_is_pickup(ti);
     c.non_prop = has_component(e, kProjectile) || has_component(e, kFoodBait);
-    c.never_saved = ((ti.flags & KILN_TEMPLATE_FLAG_KNOWN) && (ti.flags & KILN_TEMPLATE_FLAG_DO_NOT_SAVE)) ||
-                    has_component(e, kDoNotSave);
-    c.expires =
-        ((ti.flags & KILN_TEMPLATE_FLAG_KNOWN) && (ti.flags & KILN_TEMPLATE_FLAG_LIFETIME)) || has_component(e, kLifeTime);
+    const bool tpl_known = (ti.flags & KILN_TEMPLATE_FLAG_KNOWN) != 0;
+    c.never_saved = (tpl_known && (ti.flags & KILN_TEMPLATE_FLAG_DO_NOT_SAVE)) ||
+                    (tpl_known ? has_live_component(e, kDoNotSave) : has_component(e, kDoNotSave));
+    c.expires = (tpl_known && (ti.flags & KILN_TEMPLATE_FLAG_LIFETIME)) ||
+                (tpl_known ? has_live_component(e, kLifeTime) : has_component(e, kLifeTime));
     *out = c;
 }
+
+// Rejects child entities/attachments belonging to a player or a living/non-prop ancestor (e.g. creature attachments).
+// Walks bounded parent links (including box-less helper links whose entity_info returns NOT_FOUND with snap.parent
+// filled); stops safely on cycles so callers can still diagnose malformed graphs.
+bool ancestor_is_excluded(KilnEntity self, KilnEntity parent) {
+    if (!parent || !g_spawn || !g_spawn->entity_info) return false;
+    std::array<KilnEntity, 16> seen{};
+    size_t depth = 0;
+    KilnEntity cur = parent;
+    while (cur && depth < seen.size()) {
+        if (cur == self) return false;
+        for (size_t i = 0; i < depth; ++i)
+            if (seen[i] == cur) return false;
+        seen[depth++] = cur;
+        if (cur >= 1 && cur <= 1023) return true;
+        KilnEntitySnapshot psnap{};
+        psnap.size = sizeof psnap;
+        if (g_spawn->entity_info(cur, &psnap) == KILN_OK) {
+            KilnTemplateInfo pti{};
+            pti.size = sizeof pti;
+            if (psnap.has_template && g_spawn->template_get) g_spawn->template_get(&psnap.template_guid, &pti);
+            EntityClass pcls{};
+            classify_entity(cur, pti, &pcls);
+            if (pcls.living || pcls.non_prop) return true;
+        }
+        cur = psnap.parent;
+    }
+    return false;
+}
+
+#if !defined(KILN_BUILD_PROP_BOUNDS_TEST) || defined(KILN_BUILD_PROP_FILTER_TEST)
+// Post-spawn guard for prop_place: immediately undoes any spawned living entity (e.g. without TemplateFamily) or
+// active projectile/bait before any engine program runs.
+KilnResult reject_spawned_non_prop(KilnEntity id, const KilnTemplateInfo& ti) {
+    EntityClass spawned_cls{};
+    classify_entity(id, ti, &spawned_cls);
+    if (!spawned_cls.living && !spawned_cls.non_prop) return KILN_OK;
+    const char* what = spawned_cls.living ? "living creature, animal or NPC" : "projectile or bait";
+    const KilnResult drc = g_spawn && g_spawn->destroy ? g_spawn->destroy(id) : KILN_ERR_UNAVAILABLE;
+    if (drc != KILN_OK) {
+        KB_E("prop %s (%u) is a %s and undo destroy failed (%d)", ti.name, id, what, static_cast<int>(drc));
+        return KILN_ERR_INTERNAL;
+    }
+    KB_W("prop %s is a %s: refused", ti.name, what);
+    return KILN_ERR_INVALID_ARGUMENT;
+}
+#endif
 
 bool candidate_kind(const KilnBuildPropInfo& info, const EntityClass& cls, uint32_t filter) {
     if (cls.living || cls.non_prop) return false;
@@ -264,6 +392,17 @@ bool fill_info(KilnEntity e, KilnBuildPropInfo* out, const KilnEntitySnapshot* c
     EntityClass cls{};
     classify_entity(e, ti, &cls);
     if (cls_out) *cls_out = cls;
+    // Normalize out->kind so downstream guards (such as Kiln.Build PropGeometry) see classified reality rather than
+    // kiln.spawn's name-prefix heuristic alone (e.g. Animal_Feeding_Feeder_* in Container is PROP, not CREATURE;
+    // PLACEMENT_HELPER_* is CREATURE; Base_NPC_* is NPC; family=LootPickup is PICKUP).
+    if (cls.living) {
+        if (out->kind != KILN_TEMPLATE_CREATURE && out->kind != KILN_TEMPLATE_NPC)
+            out->kind = cls.living_npc ? KILN_TEMPLATE_NPC : KILN_TEMPLATE_CREATURE;
+    } else if (cls.pickup) {
+        if (out->kind != KILN_TEMPLATE_PICKUP) out->kind = KILN_TEMPLATE_PICKUP;
+    } else if (out->kind == KILN_TEMPLATE_CREATURE || out->kind == KILN_TEMPLATE_NPC) {
+        out->kind = KILN_TEMPLATE_PROP;
+    }
     if (save_known) *save_known = (ti.flags & KILN_TEMPLATE_FLAG_KNOWN) != 0 || cls.never_saved;
     if (out->item_id && !cls.living && !cls.pickup && !cls.non_prop && !cls.never_saved && !cls.expires)
         out->flags |= KILN_BUILD_PROP_PLACED;
@@ -427,13 +566,7 @@ KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out) {
         return KILN_ERR_INTERNAL;
     }
     // a living entity (e.g. without TemplateFamily) or active projectile/bait: undo at once (no program ran in between)
-    EntityClass spawned_cls{};
-    classify_entity(id, ti, &spawned_cls);
-    if (spawned_cls.living || spawned_cls.non_prop) {
-        g_spawn->destroy(id);
-        KB_W("prop %s is a %s: refused", ti.name, spawned_cls.living ? "living creature, animal or NPC" : "projectile or bait");
-        return KILN_ERR_INVALID_ARGUMENT;
-    }
+    if (const KilnResult rc = reject_spawned_non_prop(id, ti); rc != KILN_OK) return rc;
     // a template that founds a base: undo at once unless asked for (no program ran in between)
     uint32_t sz = 0;
     if (!(p->flags & KILN_BUILD_F_ALLOW_ALTARS) && g_world->component(id, kBaseId, &sz)) {
@@ -479,11 +612,14 @@ KilnResult prop_remove(KilnEntity e) {
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!g_spawn) return KILN_ERR_UNAVAILABLE;
     if (e >= 1 && e <= 1023) return KILN_ERR_INVALID_ARGUMENT;
+    KilnEntitySnapshot snap{};
+    snap.size = sizeof snap;
+    if (g_spawn->entity_info(e, &snap) != KILN_OK) return KILN_ERR_NOT_FOUND;
     KilnBuildPropInfo info{};
     info.size = sizeof info;
     EntityClass cls{};
-    if (!fill_info(e, &info, nullptr, nullptr, nullptr, nullptr, nullptr, &cls)) return KILN_ERR_NOT_FOUND;
-    if (cls.living || cls.non_prop) return KILN_ERR_INVALID_ARGUMENT;
+    if (!fill_info(e, &info, &snap, nullptr, nullptr, nullptr, nullptr, &cls)) return KILN_ERR_NOT_FOUND;
+    if (cls.living || cls.non_prop || ancestor_is_excluded(e, snap.parent)) return KILN_ERR_INVALID_ARGUMENT;
     const KilnResult rc = g_spawn->destroy(e);
     if (rc == KILN_OK) S.props_removed.fetch_add(1, std::memory_order_relaxed);
     return rc;
@@ -508,19 +644,26 @@ KilnResult props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildProp
     }
     if (rc != KILN_OK) return rc;
     n = std::min(n, ids.size());
+    const bool placed_only = (filter & KILN_BUILD_PROPS_PLACED) != 0;
     size_t hits = 0;
     for (size_t i = 0; i < n; ++i) {
         const KilnEntity e = ids[i];
         if (e >= 1 && e <= 1023) continue;
-        KilnBuildPropInfo info{};
-        info.size = sizeof info;
         KilnEntitySnapshot snap{};
         snap.size = sizeof snap;
         if (g_spawn->entity_info(e, &snap) != KILN_OK || snap.parent) continue;  // children come with their parent
-        EntityClass cls{};
-        if (!fill_info(e, &info, &snap, nullptr, nullptr, nullptr, nullptr, &cls)) continue;
-        const KilnVec3& p = info.position;
+        const KilnVec3& p = snap.position;
         if (p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y || p.z < lo.z || p.z > hi.z) continue;
+        uint32_t item = 0;
+        if (placed_only) {
+            uint32_t sz = 0;
+            const void* used = g_world && g_world->component ? g_world->component(e, kUsedItem, &sz) : nullptr;
+            if (!used || sz < sizeof item || !seh_copy(&item, used, sizeof item) || !item) continue;
+        }
+        KilnBuildPropInfo info{};
+        info.size = sizeof info;
+        EntityClass cls{};
+        if (!fill_info(e, &info, &snap, nullptr, nullptr, nullptr, placed_only ? &item : nullptr, &cls)) continue;
         if (!candidate_kind(info, cls, filter)) continue;
         if ((filter & KILN_BUILD_PROPS_SAVED) && !(info.flags & KILN_BUILD_PROP_SAVED)) continue;
         if (out && hits < capacity) {
@@ -935,7 +1078,7 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out, bool collider
     EntityClass cls{};
     if (!fill_info(e, &out->prop, &snapshot, &classified, nullptr, &pose, nullptr, &cls)) return KILN_ERR_UNAVAILABLE;
     out->prop.size = sizeof out->prop;
-    if (cls.living || cls.non_prop) return KILN_ERR_INVALID_ARGUMENT;
+    if (cls.living || cls.non_prop || ancestor_is_excluded(e, snapshot.parent)) return KILN_ERR_INVALID_ARGUMENT;
     const auto* mr = collider ? nullptr : model_ref_api();
     const auto* gd = collider ? collider_data() : nullptr;
     out->model_reason = collider ? uint32_t(gd ? KILN_BUILD_GEO_REASON_NONE : KILN_BUILD_GEO_REASON_COLLIDER) : model_readiness(mr);
@@ -996,6 +1139,7 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
                 incomplete |= KILN_BUILD_OVERLAP_PARTS;
                 continue;
             }
+            if (!item) continue;
         }
         bool classified = false, save_known = false;
         RootPose pose;
@@ -1006,6 +1150,7 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
         }
         g.prop.size = sizeof g.prop;
         if (!candidate_kind(g.prop, cls, q->filter)) continue;
+        if ((q->filter & KILN_BUILD_PROPS_SAVED) && save_known && !(g.prop.flags & KILN_BUILD_PROP_SAVED)) continue;
         if (!classified) {
             incomplete |= unknown;
             continue;

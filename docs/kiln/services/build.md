@@ -90,10 +90,13 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   those from entities every step. `Build.Props`, `Build.PropsOverlapping`, `Build.PropBounds`, `Build.RemoveProp`,
   `Build.PlaceProp`, `Schematic.Capture` and `ClearProps` exclude living entities (creatures, pets, farm animals such as
   `PLACEMENT_HELPER_*`, NPCs and villagers), active projectiles and animal food bait (using the build's reflected
-  `TemplateFamily` and ECS components). Under `PropFilter.Placed` (the default for `Build.Props`, capture and `ClearProps`),
-  loose pickups and transient/expiring entities carrying `DoNotSave` or `LifeTime` (such as combat spell totems and
-  consumable firework shooters) are also excluded, while legitimate building props (storage chests, Flame Altars,
-  workstations, wall dart traps, windmills/watermills, plants, signs and water props) are preserved.
+  `TemplateFamily` and ECS components, including child attachments of players or excluded entities on direct
+  `RemoveProp`/`PropBounds` calls). Loose pickups and expiring `LifeTime` entities (such as combat spell totems and
+  consumable firework shooters) are excluded under every filter except `PropFilter.All`, and `PropFilter.Placed` (the
+  default for `Build.Props`, capture and `ClearProps`) also requires `UsedItem` and excludes `DoNotSave` entities.
+  Legitimate building props — including animal feeders (`Animal_Feeding_Feeder_*`, `TemplateFamily.Container`), storage
+  chests, Flame Altars, workstations, wall dart traps, windmills/watermills, plants, signs and water props — are
+  preserved.
 - **Ownership.** Voxels have no owner in the engine. A Kiln edit names an actor (the player it is for, or none) and its
   mod; neither is written into the world. Kiln's edits never pass the game's building programs, so
   `Gameplay.Protect` zones do not stop them unless the edit says `BuildFlags.RespectZones` (then the actor is checked
@@ -335,7 +338,7 @@ PlaceOnceResult once = await Build.PlaceOnce("my-outpost", s, new WorldPosition(
 | `Write(box, cells, options, mask)` / `await WriteAsync` | exact cells; mask: false = keep the world's cell |
 | `WriteIfUnchanged(box, cells, expected, options, mask)` | compare-and-write (since dev.28): writes only if the cells it sets still hold `expected` when it commits, else `BuildRefusal.Changed` and nothing is written ([below](#compare-and-write-since-dev28)) |
 | `await Dig / Add / Flatten / Smooth / Paint / Replace(shape, …)`, `ShapeBox(op, shape)` | `BuildShape.Box/Sphere/Cylinder` in metres; a one-cell smooth edge like the game's brushes |
-| `PlaceProp(template|guid, pos, rotation, itemId)`, `RemoveProp(e)`, `Prop(e)`, `Props(min, max | box, filter)` | `PropFilter.Placed` (default: placed building props, excluding living animals/pets/NPCs, projectiles, bait, pickups and transient `DoNotSave`/`LifeTime` entities), `Saved`, `All`, `Static`. Living entities, active projectiles and animal bait are never returned by `Props` or accepted by `PlaceProp`/`RemoveProp`. A template is a game template, a clone (kiln.gamedata), or the item that places one. `BuildOptions.Scale` places it at a size ([below](#prop-scale-since-020-dev3217)) |
+| `PlaceProp(template|guid, pos, rotation, itemId)`, `RemoveProp(e)`, `Prop(e)`, `Props(min, max | box, filter)` | `PropFilter.Placed` (default: placed building props with `UsedItem`, excluding living animals/pets/NPCs, projectiles, bait, pickups and `DoNotSave`/`LifeTime` entities), `Saved`, `Static` (also exclude pickups and `LifeTime` entities), `All`. Living entities, active projectiles and animal bait (and their child attachments on `RemoveProp`) are never returned by `Props` or accepted by `PlaceProp`/`RemoveProp`; legitimate props such as animal feeders (`TemplateFamily.Container`) stay included. A template is a game template, a clone (kiln.gamedata), or the item that places one. `BuildOptions.Scale` places it at a size ([below](#prop-scale-since-020-dev3217)) |
 | `PropScaleAvailable` | whether props can be placed at a scale (`build.prop_scale`, since 0.2.0-dev.32.17) |
 | `TryRemoveProp(e, options)` | `RemoveProp` with the reason when it does not remove: a `PropRemoveResult` (`Ok`, `Refusal`, `Reason`, `Prop`, `FilledSlots`, `DisplayName`); since 0.2.0-dev.32.18 ([below](#keeping-items-since-020-dev3218)) |
 | `Bases` | `PlayerBase` (altar, build-zone centre and half size) |

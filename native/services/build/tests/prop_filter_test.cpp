@@ -38,6 +38,8 @@ struct FakeEntity {
     std::set<uint32_t> comps;
     std::set<uint32_t> tpl_comps;
     bool missing_template = false;
+    bool zero_used_item = false;
+    bool helper_link = false;
 };
 
 struct FakeEnumEntry {
@@ -58,6 +60,10 @@ std::vector<FakeEnumEntry> g_family_enum_renumbered;
 std::unordered_map<KilnEntity, FakeEntity> g_entities;
 std::unordered_map<uint8_t, FakeEntity> g_templates;
 std::vector<KilnEntity> g_destroyed;
+std::unordered_map<KilnEntity, uint32_t> g_comp_reads;
+std::unordered_map<KilnEntity, uint32_t> g_tpl_comp_reads;
+bool g_fail_destroy = false;
+int g_last_log_level = -1;
 
 int g_family_type_default_tag = 1;
 int g_family_type_renumbered_tag = 2;
@@ -83,6 +89,10 @@ void clear_world() {
     g_entities.clear();
     g_templates.clear();
     g_destroyed.clear();
+    g_comp_reads.clear();
+    g_tpl_comp_reads.clear();
+    g_fail_destroy = false;
+    g_last_log_level = -1;
     g_test_world.header = {sizeof g_test_world, KILN_WORLD_VERSION};
     g_active_types = &g_test_types_default;
 }
@@ -156,11 +166,13 @@ void init_fakes() {
     };
     g_test_world.component = [](KilnEntity id, uint32_t hash, uint32_t* sz) -> const void* {
         static uint8_t tag = 1;
+        static uint32_t zero_item = 0;
+        ++g_comp_reads[id];
         auto it = g_entities.find(id);
         if (it == g_entities.end()) return nullptr;
-        if (hash == kb::kUsedItem && it->second.used_item) {
+        if (hash == kb::kUsedItem && (it->second.used_item || it->second.zero_used_item)) {
             if (sz) *sz = sizeof(uint32_t);
-            return &it->second.used_item;
+            return it->second.used_item ? &it->second.used_item : &zero_item;
         }
         if (it->second.comps.count(hash)) {
             if (sz) *sz = 1;
@@ -170,6 +182,10 @@ void init_fakes() {
     };
     g_test_world.template_component = [](KilnEntity id, uint32_t hash, uint32_t* sz) -> const void* {
         static uint8_t tag = 1;
+        ++g_tpl_comp_reads[id];
+        // Real native/services/world/entities.cpp looks up reflected_size(hash) via kiln.types and returns nullptr when
+        // kiln.types is unavailable.
+        if (!g_active_types) return nullptr;
         auto it = g_entities.find(id);
         if (it == g_entities.end()) return nullptr;
         if (it->second.tpl_comps.count(hash)) {
@@ -193,6 +209,10 @@ void init_fakes() {
     g_test_spawn.entity_info = [](KilnEntity id, KilnEntitySnapshot* s) -> KilnResult {
         auto it = g_entities.find(id);
         if (it == g_entities.end()) return KILN_ERR_NOT_FOUND;
+        if (it->second.helper_link) {
+            s->parent = it->second.parent;
+            return KILN_ERR_NOT_FOUND;
+        }
         s->has_template = 1;
         std::memset(s->template_guid.b, 0, sizeof s->template_guid.b);
         s->template_guid.b[0] = it->second.tpl_id;
@@ -212,6 +232,7 @@ void init_fakes() {
         return KILN_OK;
     };
     g_test_spawn.destroy = [](KilnEntity id) -> KilnResult {
+        if (g_fail_destroy) return KILN_ERR_INTERNAL;
         auto it = g_entities.find(id);
         if (it == g_entities.end()) return KILN_ERR_NOT_FOUND;
         g_destroyed.push_back(id);
@@ -298,6 +319,7 @@ uint32_t fnv1a(std::string_view s, uint32_t h) {
     for (unsigned char c : s) h = (h ^ c) * 0x01000193u;
     return h;
 }
+void logf(int level, const char*, ...) { g_last_log_level = level; }
 bool seh_copy(void* dst, const void* src, size_t n) { std::memcpy(dst, src, n); return true; }
 }  // namespace kb
 
@@ -310,6 +332,9 @@ int main() {
     const uint32_t kAnimalSaved = h_ecs("AnimalSaved");
     const uint32_t kAnimal = h_ecs("Animal");
     const uint32_t kWildlife = h_ecs("Wildlife");
+    const uint32_t kActiveNpcState = h_ecs("ActiveNpcState");
+    const uint32_t kActiveNpcStateSaved = h_ecs("ActiveNpcStateSaved");
+    const uint32_t kNewCharacterSetup = h_ecs("NewCharacterSetup");
     const uint32_t kActor = h_ecs("Actor");
     const uint32_t kNpcCommon = h_ecs("NpcCommon");
     const uint32_t kFaction = h_ecs("Faction");
@@ -385,10 +410,34 @@ int main() {
     add_entity({2016, 0, 17, "Animal_wildlife_Fish_T1_common_01_tame", KILN_TEMPLATE_CREATURE,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 1 /*Animal*/, {5, 5, 5}, 0x1010u,
                 {kIsTame, kActor}, {kWildlife}});
+    // Modded pet with concrete prop family=Prop + IsTame MUST STILL be excluded as living!
+    add_entity({2017, 0, 18, "Mod_PropFamily_Pet", KILN_TEMPLATE_OTHER,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x1011u, {kIsTame}, {}});
+    // Living enemy with family=None (must NOT be misclassified as non-living prop)
+    add_entity({2018, 0, 19, "Enemy_Fell_Warrior", KILN_TEMPLATE_CREATURE,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 0 /*None*/, {5, 5, 5}, 0, {kActor}, {}});
+    // Child attachment of living farm goat (2001) and of player (7): must be refused by prop_remove / prop_geometry
+    add_entity({2019, 2001, 20, "Prop_Goat_Bell_Attachment", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x1012u, {}, {}});
+    add_entity({2020, 7, 38, "Prop_Player_Held_Lantern", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x1013u, {}, {}});
     // Player-planted fruit tree (family=Container, saved, UsedItem -> MUST be preserved)
     add_entity({3012, 0, 32, "Scatter_Loot_Desert_Above_Datepalm_01_e_fruits_harvest_PlayerPlanted_Refill",
                 KILN_TEMPLATE_OTHER, KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 3 /*Container*/, {5, 5, 5},
                 0x200cu, {}, {}});
+    // Player-placed animal feeders (Hotfix 9 exact profile: name starts with "Animal_" -> kind=CREATURE in kiln.spawn,
+    // but TemplateFamily=Container and zero living components -> MUST be preserved as props with normalized kind=PROP!)
+    add_entity({3013, 0, 33, "Animal_Feeding_Feeder_Farming_Goat", KILN_TEMPLATE_CREATURE,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 3 /*Container*/, {5, 5, 5}, 0x200du, {}, {}});
+    add_entity({3014, 0, 34, "Animal_Feeding_Feeder_Cat", KILN_TEMPLATE_CREATURE,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 3 /*Container*/, {5, 5, 5}, 0x200eu, {}, {}});
+    // Static POI props whose names trigger kiln.spawn's CREATURE/NPC prefixes but have concrete Prop/Switch families:
+    add_entity({3015, 0, 35, "Enemy_Corpse_Scavenger_01_a", KILN_TEMPLATE_CREATURE,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0, {kHealth}, {}});
+    add_entity({3016, 0, 36, "NPC_unlock_Soul_knowledge_SpawnStatue", KILN_TEMPLATE_NPC,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0, {}, {}});
+    add_entity({3017, 0, 37, "NPC_unlock_Soul_knowledge", KILN_TEMPLATE_NPC,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 11 /*Switch*/, {5, 5, 5}, 0, {}, {}});
 
     // Legitimate placed props (MUST ALL be preserved):
     add_entity({3001, 0, 21, "Prop_Decoration_T1_Storage_24", KILN_TEMPLATE_PROP,
@@ -409,7 +458,7 @@ int main() {
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 14 /*Water*/, {5, 5, 5}, 0x2007u, {}, {}});
     add_entity({3008, 0, 28, "Animated_Watermill_01_small", KILN_TEMPLATE_OTHER,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x2008u, {kFaction}, {}});
-    // Legitimate child entity of 3001 (must be skipped because parent != 0)
+    // Legitimate child entity of 3001 (must be skipped in root queries because parent != 0, but allowed in direct calls)
     add_entity({3009, 3001, 29, "Prop_Child_Lantern", KILN_TEMPLATE_PROP,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x2009u, {}, {}});
     // Legitimate static POI prop (no UsedItem, saved)
@@ -420,12 +469,13 @@ int main() {
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_DO_NOT_SAVE | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/,
                 {5, 5, 5}, 0, {}, {}});
 
-    const std::set<KilnEntity> want_placed = {3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3012};
-    const std::set<KilnEntity> want_saved = {3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3010, 3012};
+    const std::set<KilnEntity> want_placed = {3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3012, 3013, 3014};
+    const std::set<KilnEntity> want_saved = {3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3010, 3012, 3013, 3014,
+                                             3015, 3016, 3017};
     const std::set<KilnEntity> want_static = {2011, 2012, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3010, 3011,
-                                              3012};
+                                              3012, 3013, 3014, 3015, 3016, 3017};
     const std::set<KilnEntity> want_all = {2009, 2010, 2011, 2012, 2013, 2014, 3001, 3002, 3003, 3004, 3005, 3006, 3007,
-                                           3008, 3010, 3011, 3012};
+                                           3008, 3010, 3011, 3012, 3013, 3014, 3015, 3016, 3017};
 
     // props_in_box and props_overlapping must agree on every filter!
     assert_eq_set("box(PLACED)", box_ids(KILN_BUILD_PROPS_PLACED), want_placed);
@@ -448,9 +498,9 @@ int main() {
     assert(res.complete && res.undecided == 0 && res.scanned == want_all.size());
 
     // prop_info: KILN_BUILD_PROP_PLACED must be clear on every living/pickup/projectile/bait/transient entity,
-    // and set on every legitimate placed prop.
+    // and set on every legitimate placed prop; out->kind must reflect classified reality so managed guards agree.
     for (KilnEntity id : {2001u, 2002u, 2003u, 2004u, 2005u, 2006u, 2007u, 2008u, 2009u, 2010u, 2011u, 2012u, 2013u,
-                          2014u, 2015u, 2016u, 3010u, 3011u}) {
+                          2014u, 2015u, 2016u, 2017u, 2018u, 3010u, 3011u, 3015u, 3016u, 3017u}) {
         KilnBuildPropInfo info{};
         info.size = sizeof info;
         assert(kb::prop_info(id, &info) == KILN_OK);
@@ -462,6 +512,20 @@ int main() {
         assert(kb::prop_info(id, &info) == KILN_OK);
         assert((info.flags & KILN_BUILD_PROP_PLACED) != 0);
         assert((info.flags & KILN_BUILD_PROP_SAVED) != 0);
+        assert(info.kind != KILN_TEMPLATE_CREATURE && info.kind != KILN_TEMPLATE_NPC &&
+               info.kind != KILN_TEMPLATE_PICKUP);
+    }
+    // Check normalized kind on feeders/corpses/statues (PROP), PLACEMENT_HELPER (CREATURE), Base_NPC (NPC), LootPickup
+    {
+        KilnBuildPropInfo info{};
+        info.size = sizeof info;
+        for (KilnEntity id : {3013u, 3014u, 3015u, 3016u, 3017u}) {
+            assert(kb::prop_info(id, &info) == KILN_OK && info.kind == KILN_TEMPLATE_PROP);
+        }
+        assert(kb::prop_info(2001, &info) == KILN_OK && info.kind == KILN_TEMPLATE_CREATURE);
+        assert(kb::prop_info(2005, &info) == KILN_OK && info.kind == KILN_TEMPLATE_NPC);
+        assert(kb::prop_info(2006, &info) == KILN_OK && info.kind == KILN_TEMPLATE_NPC);
+        assert(kb::prop_info(2014, &info) == KILN_OK && info.kind == KILN_TEMPLATE_PICKUP);
     }
     // Per-entity DoNotSave (2012) must also clear KILN_BUILD_PROP_SAVED
     {
@@ -470,18 +534,23 @@ int main() {
         assert(kb::prop_info(2012, &info) == KILN_OK && (info.flags & KILN_BUILD_PROP_SAVED) == 0);
     }
 
-    // prop_geometry (Build.PropBounds) and prop_remove must refuse players, living animals/pets/NPCs, projectiles, bait
-    for (KilnEntity id : {7u, 2001u, 2002u, 2003u, 2004u, 2005u, 2006u, 2007u, 2008u, 2015u, 2016u}) {
+    // prop_geometry (Build.PropBounds) and prop_remove must refuse players, living animals/pets/NPCs, projectiles,
+    // bait, and child attachments of living entities or players.
+    for (KilnEntity id :
+         {7u, 2001u, 2002u, 2003u, 2004u, 2005u, 2006u, 2007u, 2008u, 2015u, 2016u, 2017u, 2018u, 2019u, 2020u}) {
         KilnBuildPropGeometry geo{};
         geo.size = sizeof geo;
         assert(kb::prop_geometry(id, &geo) == KILN_ERR_INVALID_ARGUMENT);
         assert(kb::prop_remove(id) == KILN_ERR_INVALID_ARGUMENT);
         assert(g_entities.count(id) == 1);  // never destroyed!
     }
-    for (KilnEntity id : {3001u, 3002u, 3003u, 3004u, 3005u, 3006u, 3007u, 3008u, 3010u, 3011u}) {
+    for (KilnEntity id :
+         {3001u, 3002u, 3003u, 3004u, 3005u, 3006u, 3007u, 3008u, 3009u, 3010u, 3011u, 3012u, 3013u, 3014u, 3015u,
+          3016u, 3017u}) {
         KilnBuildPropGeometry geo{};
         geo.size = sizeof geo;
         assert(kb::prop_geometry(id, &geo) == KILN_OK && (geo.flags & KILN_BUILD_GEO_MODEL));
+        assert(geo.prop.kind != KILN_TEMPLATE_CREATURE && geo.prop.kind != KILN_TEMPLATE_NPC);
     }
 
     // template_is_living (used by prop_place before spawning)
@@ -496,14 +565,46 @@ int main() {
         assert(kb::template_is_living(ti));
         ti.family = 7;  // Npc_Townsfolk
         assert(kb::template_is_living(ti));
-        for (uint32_t ok_fam : {0u, 2u, 3u, 4u, 8u, 9u, 10u, 11u, 14u}) {
+        for (uint32_t ok_fam : {0u, 2u, 3u, 4u, 8u, 9u, 10u, 11u, 12u, 13u, 14u}) {
             ti.family = ok_fam;
             assert(!kb::template_is_living(ti));
         }
+        // Animal feeder (kind=CREATURE, family=Container) and static NPC statue (kind=NPC, family=Prop): NOT living
+        ti.kind = KILN_TEMPLATE_CREATURE;
+        ti.family = 3;  // Container
+        std::snprintf(ti.name, sizeof ti.name, "Animal_Feeding_Feeder_Farming_Goat");
+        assert(!kb::template_is_living(ti));
+        ti.kind = KILN_TEMPLATE_NPC;
+        ti.family = 9;  // Prop
+        std::snprintf(ti.name, sizeof ti.name, "NPC_unlock_Soul_knowledge_SpawnStatue");
+        assert(!kb::template_is_living(ti));
+        // Concrete prop family overrides PLACEMENT_HELPER_ prefix too
+        ti.kind = KILN_TEMPLATE_OTHER;
+        ti.family = 9;  // Prop
+        std::snprintf(ti.name, sizeof ti.name, "PLACEMENT_HELPER_Future_WorkBench");
+        assert(!kb::template_is_living(ti));
+        // family=None or unknown/future renamed family with kind=CREATURE/NPC MUST fail closed as living
+        ti.kind = KILN_TEMPLATE_CREATURE;
+        ti.family = 0;  // None
+        std::snprintf(ti.name, sizeof ti.name, "Enemy_Fell_Warrior");
+        assert(kb::template_is_living(ti));
+        ti.kind = KILN_TEMPLATE_NPC;
+        ti.family = 99;  // unknown/renamed future living family
+        std::snprintf(ti.name, sizeof ti.name, "NPC_Future_Villager");
+        assert(kb::template_is_living(ti));
+        // PLACEMENT_HELPER_* / Z_PLACEMENT_HELPER_* with FLAG_FAMILY unset MUST still be refused pre-spawn
+        ti.kind = KILN_TEMPLATE_OTHER;
+        ti.flags = KILN_TEMPLATE_FLAG_KNOWN;
+        ti.family = 0;
+        std::snprintf(ti.name, sizeof ti.name, "PLACEMENT_HELPER_T1_Animal_Farm_Goat");
+        assert(kb::template_is_living(ti));
+        std::snprintf(ti.name, sizeof ti.name, "Z_PLACEMENT_HELPER_Animal_Farm_Yak_NOTFINISHED_DONOTUSE");
+        assert(kb::template_is_living(ti));
     }
 
     // Simulate Schematic.PasteAt(ClearProps: true): list Placed, skip Altar, prop_remove each hit.
-    // Every animal, pet, NPC, projectile, bait, totem, firework, pickup, Flame Altar, and POI prop MUST survive!
+    // Every animal, pet, NPC, projectile, bait, totem, firework, pickup, Flame Altar, and POI prop MUST survive,
+    // while legitimate placed props (including animal feeders 3013/3014) are cleared!
     {
         std::vector<KilnBuildPropInfo> to_clear(64);
         for (auto& p : to_clear) p.size = sizeof p;
@@ -520,35 +621,63 @@ int main() {
         assert(cleared == want_placed.size() - 1);  // all placed props except Flame Altar
         assert(g_entities.count(3002) == 1);        // Flame Altar kept
         for (KilnEntity id : {7u, 2001u, 2002u, 2003u, 2004u, 2005u, 2006u, 2007u, 2008u, 2009u, 2010u, 2011u, 2012u,
-                              2013u, 2014u, 2015u, 2016u, 3010u, 3011u})
+                              2013u, 2014u, 2015u, 2016u, 2017u, 2018u, 2019u, 2020u, 3010u, 3011u, 3015u, 3016u,
+                              3017u})
             assert(g_entities.count(id) == 1);
-        for (KilnEntity id : {3001u, 3003u, 3004u, 3005u, 3006u, 3007u, 3008u, 3012u}) assert(g_entities.count(id) == 0);
+        for (KilnEntity id : {3001u, 3003u, 3004u, 3005u, 3006u, 3007u, 3008u, 3012u, 3013u, 3014u})
+            assert(g_entities.count(id) == 0);
     }
 
-    // ---- 2. Resilience: kiln.types unavailable & KILN_TEMPLATE_FLAG_FAMILY unset -> ECS fallback still catches all ----
+    // ---- 2a. Resilience: kiln.types unavailable (template_component ALSO returns nullptr) ----
     clear_world();
     g_active_types = nullptr;
     add_entity({4001, 0, 1, "PLACEMENT_HELPER_T1_Animal_Farm_Goat", KILN_TEMPLATE_OTHER, KILN_TEMPLATE_FLAG_KNOWN, 0,
-                {5, 5, 5}, 3759274245u, {kIsTame}, {}});
+                {5, 5, 5}, 3759274245u, {kIsTame}, {kAnimal, kWildlife}});
     add_entity({4002, 0, 2, "Wild_Animal_NoFamily", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3002u, {kDynamicWildlife},
                 {}});
     add_entity({4003, 0, 3, "Baby_Animal_NoFamily", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3003u, {kAnimalSaved}, {}});
-    add_entity({4004, 0, 4, "TemplateOnly_Animal", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3004u, {}, {kAnimal}});
-    add_entity({4005, 0, 5, "TemplateOnly_Wildlife", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3005u, {}, {kWildlife}});
+    add_entity({4004, 0, 4, "Base_NPC_Workshop", KILN_TEMPLATE_OTHER, KILN_TEMPLATE_FLAG_KNOWN, 0, {5, 5, 5}, 0x3004u,
+                {kActiveNpcStateSaved, kActor, kNpcCommon}, {kActiveNpcState, kNewCharacterSetup}});
+    add_entity({4005, 0, 5, "Base_NPC_Townfolk", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3005u, {kActiveNpcState}, {}});
     add_entity({4006, 0, 6, "Projectile_NoFlags", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3006u, {kProjectile}, {}});
     add_entity({4007, 0, 7, "FoodBait_NoFlags", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3007u, {kFoodBait}, {}});
     add_entity({4008, 0, 8, "Transient_NoTemplateFlags", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3008u, {kDoNotSave},
                 {}});
     add_entity({4009, 0, 9, "Expiring_NoTemplateFlags", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3009u, {kLifeTime}, {}});
+    // Feeder fails closed when kiln.types is unavailable (cannot prove TemplateFamily=Container)
+    add_entity({4011, 0, 11, "Animal_Feeding_Feeder_Farming_Goat", KILN_TEMPLATE_CREATURE, KILN_TEMPLATE_FLAG_KNOWN, 0,
+                {5, 5, 5}, 0x300bu, {}, {}});
     // Legitimate prop with template flags 0 (no FLAG_KNOWN, no FLAG_FAMILY) MUST still match PLACED
     add_entity({4010, 0, 10, "Legit_Prop_NoFlags", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x300au, {kActor, kFaction},
                 {}});
-    assert_eq_set("fallback box(PLACED)", box_ids(KILN_BUILD_PROPS_PLACED), {4010});
-    assert_eq_set("fallback overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), {4010});
+    assert_eq_set("fallback(no-types) box(PLACED)", box_ids(KILN_BUILD_PROPS_PLACED), {4010});
+    assert_eq_set("fallback(no-types) overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), {4010});
     assert(res.complete && res.scanned == 1);
-    for (KilnEntity id : {4001u, 4002u, 4003u, 4004u, 4005u, 4006u, 4007u})
+    for (KilnEntity id : {4001u, 4002u, 4003u, 4004u, 4005u, 4006u, 4007u, 4011u})
         assert(kb::prop_remove(id) == KILN_ERR_INVALID_ARGUMENT);
+    {
+        KilnBuildPropInfo info{};
+        info.size = sizeof info;
+        assert(kb::prop_info(4004, &info) == KILN_OK && info.kind == KILN_TEMPLATE_NPC);
+        KilnTemplateInfo ph{};
+        ph.size = sizeof ph;
+        ph.kind = KILN_TEMPLATE_OTHER;
+        std::snprintf(ph.name, sizeof ph.name, "PLACEMENT_HELPER_T1_Animal_Farm_Goat");
+        assert(kb::template_is_living(ph));
+    }
     assert(kb::prop_remove(4010) == KILN_OK);
+
+    // ---- 2b. Resilience: kiln.types available, KILN_TEMPLATE_FLAG_FAMILY unset -> template_component fallback ----
+    clear_world();
+    add_entity({4101, 0, 1, "TemplateOnly_Animal", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3101u, {}, {kAnimal}});
+    add_entity({4102, 0, 2, "TemplateOnly_Wildlife", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3102u, {}, {kWildlife}});
+    add_entity({4103, 0, 3, "TemplateOnly_Npc", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3103u, {},
+                {kNewCharacterSetup}});
+    add_entity({4104, 0, 4, "Legit_Prop_NoFamily", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x3104u, {kActor}, {}});
+    assert_eq_set("fallback(no-family) box(PLACED)", box_ids(KILN_BUILD_PROPS_PLACED), {4104});
+    assert_eq_set("fallback(no-family) overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), {4104});
+    for (KilnEntity id : {4101u, 4102u, 4103u}) assert(kb::prop_remove(id) == KILN_ERR_INVALID_ARGUMENT);
+    assert(kb::prop_remove(4104) == KILN_OK);
 
     // ---- 3. Resilience: renumbered TemplateFamily enum (no ECS components at all) ----
     clear_world();
@@ -562,17 +691,21 @@ int main() {
                 {}});
     add_entity({5004, 0, 4, "Renumbered_LootPickup", KILN_TEMPLATE_OTHER,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 15 /*LootPickup*/, {5, 5, 5}, 0x4004u, {}, {}});
-    // Value 1 is now Prop (NOT Animal!) in the renumbered table -> must NOT be excluded!
+    // Value 1 is now Prop (NOT Animal!) and value 2 is Container in the renumbered table -> must NOT be excluded!
     add_entity({5005, 0, 5, "Renumbered_Prop_At_Value_1", KILN_TEMPLATE_OTHER,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 1 /*Prop in renumbered*/, {5, 5, 5}, 0x4005u, {},
                 {}});
-    assert_eq_set("renumbered box(PLACED)", box_ids(KILN_BUILD_PROPS_PLACED), {5005});
-    assert_eq_set("renumbered overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), {5005});
-    assert_eq_set("renumbered box(ALL)", box_ids(KILN_BUILD_PROPS_ALL), {5004, 5005});
+    add_entity({5006, 0, 6, "Animal_Feeding_Feeder_Farming_Goat", KILN_TEMPLATE_CREATURE,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 2 /*Container in renumbered*/, {5, 5, 5},
+                0x4006u, {}, {}});
+    assert_eq_set("renumbered box(PLACED)", box_ids(KILN_BUILD_PROPS_PLACED), {5005, 5006});
+    assert_eq_set("renumbered overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), {5005, 5006});
+    assert_eq_set("renumbered box(ALL)", box_ids(KILN_BUILD_PROPS_ALL), {5004, 5005, 5006});
     assert(kb::prop_remove(5001) == KILN_ERR_INVALID_ARGUMENT);
     assert(kb::prop_remove(5002) == KILN_ERR_INVALID_ARGUMENT);
     assert(kb::prop_remove(5003) == KILN_ERR_INVALID_ARGUMENT);
     assert(kb::prop_remove(5005) == KILN_OK);
+    assert(kb::prop_remove(5006) == KILN_OK);
 
     // ---- 4. Older KilnWorldApi (header.size before template_component) + unclassified entity completeness ----
     clear_world();
@@ -585,13 +718,105 @@ int main() {
     // Legitimate placed prop
     add_entity({6003, 0, 3, "Legit_Chest", KILN_TEMPLATE_PROP, KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY,
                 3 /*Container*/, {5, 5, 5}, 0x5003u, {}, {}});
+    // Unclassified entity (template_get fails) that carries live DoNotSave: ruled out cleanly under SAVED!
+    add_entity({6005, 0, 5, "Unregistered_DoNotSave", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0, {kDoNotSave}, {}, true});
+    assert_eq_set("older-world overlap(SAVED)", overlap_ids(KILN_BUILD_PROPS_SAVED, &res), {6003});
+    assert(res.complete && res.undecided == 0 && res.scanned == 1);
+
+    // Unclassified entity with zero UsedItem component: ruled out cleanly under PLACED, but fails closed under SAVED
+    {
+        FakeEntity z{6006, 0, 6, "Unregistered_ZeroUsedItem", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0, {}, {}, true};
+        z.zero_used_item = true;
+        add_entity(std::move(z));
+    }
     assert_eq_set("older-world overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), {6003});
     assert(res.complete && res.undecided == 0 && res.scanned == 1);
+    assert_eq_set("zero-used-item overlap(SAVED)", overlap_ids(KILN_BUILD_PROPS_SAVED, &res), {6003});
+    assert(!res.complete && (res.incomplete & KILN_BUILD_OVERLAP_MODEL_UNKNOWN));
 
     // Unclassified entity WITHOUT any non-prop marker MUST still fail closed (incomplete = MODEL_UNKNOWN)
     add_entity({6004, 0, 4, "Unknown_Prop", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0x5004u, {}, {}, true});
     assert_eq_set("unknown-prop overlap(PLACED)", overlap_ids(KILN_BUILD_PROPS_PLACED, &res), {6003});
     assert(!res.complete && (res.incomplete & KILN_BUILD_OVERLAP_MODEL_UNKNOWN));
+
+    // ---- 5. Hot-path checks: props_in_box skips out-of-box & non-placed entities before ECS classification ----
+    clear_world();
+    add_entity({7001, 0, 1, "Out_Of_Box_Prop", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {50, 50, 50}, 0x6001u, {}, {}});
+    add_entity({7002, 0, 2, "In_Box_No_UsedItem", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0, {}, {}});
+    add_entity({7003, 0, 3, "In_Box_Placed_Prop", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x6003u, {}, {}});
+    g_comp_reads.clear();
+    g_tpl_comp_reads.clear();
+    assert_eq_set("hotpath box(PLACED)", box_ids(KILN_BUILD_PROPS_PLACED), {7003});
+    assert(g_comp_reads[7001] == 0 && g_tpl_comp_reads[7001] == 0);
+    assert(g_comp_reads[7002] == 1 && g_tpl_comp_reads[7002] == 0);  // only UsedItem check, no full classify!
+
+    // ---- 6. Post-spawn prop_place undo guard (reject_spawned_non_prop) & helper-link/cycle parent checks ----
+    clear_world();
+    add_entity({8001, 0, 1, "Animal_Feeding_Feeder_Cat", KILN_TEMPLATE_CREATURE,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 3 /*Container*/, {5, 5, 5}, 0x7001u, {}, {}});
+    add_entity({8002, 0, 2, "Base_NPC_Workshop", KILN_TEMPLATE_OTHER, KILN_TEMPLATE_FLAG_KNOWN, 0, {5, 5, 5}, 0x7002u,
+                {kActiveNpcStateSaved}, {}});
+    add_entity({8003, 0, 3, "Projectile_Player_Arrow", KILN_TEMPLATE_OTHER, KILN_TEMPLATE_FLAG_KNOWN, 0, {5, 5, 5},
+                0x7003u, {kProjectile}, {}});
+    add_entity({8004, 0, 4, "FoodBait_T1_Goat", KILN_TEMPLATE_OTHER, KILN_TEMPLATE_FLAG_KNOWN, 0, {5, 5, 5}, 0x7004u,
+                {kFoodBait}, {}});
+    add_entity({8005, 0, 5, "Undo_Destroy_Fail_Animal", KILN_TEMPLATE_OTHER, KILN_TEMPLATE_FLAG_KNOWN, 0, {5, 5, 5},
+                0x7005u, {kIsTame}, {}});
+    auto make_ti = [](const FakeEntity& fe) {
+        KilnTemplateInfo ti{};
+        ti.size = sizeof ti;
+        ti.kind = fe.kind;
+        ti.flags = fe.tpl_flags;
+        ti.family = (fe.tpl_flags & KILN_TEMPLATE_FLAG_FAMILY) ? fe.family : 0;
+        std::snprintf(ti.name, sizeof ti.name, "%s", fe.name.c_str());
+        return ti;
+    };
+    assert(kb::reject_spawned_non_prop(8001, make_ti(g_entities.at(8001))) == KILN_OK);
+    assert(g_entities.count(8001) == 1);  // valid feeder kept
+    g_last_log_level = -1;
+    assert(kb::reject_spawned_non_prop(8002, make_ti(g_entities.at(8002))) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_entities.count(8002) == 0 && g_last_log_level == KILN_LOG_WARN);
+    assert(kb::reject_spawned_non_prop(8003, make_ti(g_entities.at(8003))) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_entities.count(8003) == 0);
+    assert(kb::reject_spawned_non_prop(8004, make_ti(g_entities.at(8004))) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_entities.count(8004) == 0);
+    g_fail_destroy = true;
+    g_last_log_level = -1;
+    assert(kb::reject_spawned_non_prop(8005, make_ti(g_entities.at(8005))) == KILN_ERR_INTERNAL);
+    assert(g_entities.count(8005) == 1 && g_last_log_level == KILN_LOG_ERROR);
+    g_fail_destroy = false;
+
+    // Grandchild of living goat via a box-less helper link (entity_info returns NOT_FOUND with snap.parent filled)
+    add_entity({8100, 0, 10, "PLACEMENT_HELPER_T1_Animal_Farm_Goat", KILN_TEMPLATE_OTHER,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 1 /*Animal*/, {5, 5, 5}, 0x7100u, {kIsTame},
+                {}});
+    {
+        FakeEntity link{8101, 8100, 11, "Helper_Link", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0, {}, {}};
+        link.helper_link = true;
+        add_entity(std::move(link));
+    }
+    add_entity({8102, 8101, 12, "Prop_Grandchild_Attachment", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x7102u, {}, {}});
+    {
+        KilnBuildPropGeometry geo{};
+        geo.size = sizeof geo;
+        assert(kb::prop_geometry(8102, &geo) == KILN_ERR_INVALID_ARGUMENT);
+        assert(kb::prop_remove(8102) == KILN_ERR_INVALID_ARGUMENT);
+        assert(g_entities.count(8102) == 1);
+    }
+    // Cyclic parent graph terminates cleanly (returns PARTS in prop_geometry, does not hang or falsely reject as living)
+    add_entity({8201, 8202, 21, "Prop_Cycle_A", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x7201u, {}, {}});
+    add_entity({8202, 8201, 22, "Prop_Cycle_B", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x7202u, {}, {}});
+    {
+        KilnBuildPropGeometry geo{};
+        geo.size = sizeof geo;
+        assert(kb::prop_geometry(8201, &geo) == KILN_OK && geo.model_reason == KILN_BUILD_GEO_REASON_PARTS);
+    }
 
     std::puts("prop filter: ALL PASS");
     return 0;
