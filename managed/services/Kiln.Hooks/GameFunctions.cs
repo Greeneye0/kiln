@@ -273,6 +273,8 @@ internal unsafe struct EntryCallState
     public int OrigCalled;
     public ulong OrigRax;
     public fixed byte OrigXmm0R[16];
+    public uint StackSavedMask;
+    public fixed ulong SavedStack[16];
 }
 
 /// <summary>An active entry hook call passed to a <see cref="GameFunctionHandler"/>. Valid only during the callback.</summary>
@@ -359,6 +361,18 @@ public readonly unsafe ref struct GameFunctionCall
         return (byte*)IntSlot(pos);
     }
 
+    private void SaveStackSlotBeforeWrite(int pos, ulong* slot)
+    {
+        if (pos < 4 || _state == null) return;
+        var idx = pos - 4;
+        var bit = 1u << idx;
+        if ((_state->StackSavedMask & bit) == 0)
+        {
+            _state->SavedStack[idx] = *slot;
+            _state->StackSavedMask |= bit;
+        }
+    }
+
     /// <summary>Reads the 64-bit integer or pointer argument at position <paramref name="pos"/> (0..19).</summary>
     /// <param name="pos">Zero-based Win64 argument position.</param>
     /// <returns>The raw 64-bit signed integer value.</returns>
@@ -367,7 +381,12 @@ public readonly unsafe ref struct GameFunctionCall
     /// <summary>Writes the 64-bit integer or pointer argument at position <paramref name="pos"/> (0..19).</summary>
     /// <param name="pos">Zero-based Win64 argument position.</param>
     /// <param name="v">Value to write.</param>
-    public void SetArgInt(int pos, long v) => *IntSlot(pos) = unchecked((ulong)v);
+    public void SetArgInt(int pos, long v)
+    {
+        var slot = IntSlot(pos);
+        SaveStackSlotBeforeWrite(pos, slot);
+        *slot = unchecked((ulong)v);
+    }
 
     /// <summary>Reads the 32-bit floating-point argument at position <paramref name="pos"/> (0..19).</summary>
     /// <param name="pos">Zero-based Win64 argument position.</param>
@@ -377,7 +396,12 @@ public readonly unsafe ref struct GameFunctionCall
     /// <summary>Writes the 32-bit floating-point argument at position <paramref name="pos"/> (0..19).</summary>
     /// <param name="pos">Zero-based Win64 argument position.</param>
     /// <param name="v">Value to write.</param>
-    public void SetArgF32(int pos, float v) => *(float*)FloatSlot(pos) = v;
+    public void SetArgF32(int pos, float v)
+    {
+        var slot = FloatSlot(pos);
+        if (pos >= 4) SaveStackSlotBeforeWrite(pos, (ulong*)slot);
+        *(float*)slot = v;
+    }
 
     /// <summary>Reads the 64-bit floating-point argument at position <paramref name="pos"/> (0..19).</summary>
     /// <param name="pos">Zero-based Win64 argument position.</param>
@@ -387,7 +411,12 @@ public readonly unsafe ref struct GameFunctionCall
     /// <summary>Writes the 64-bit floating-point argument at position <paramref name="pos"/> (0..19).</summary>
     /// <param name="pos">Zero-based Win64 argument position.</param>
     /// <param name="v">Value to write.</param>
-    public void SetArgF64(int pos, double v) => *(double*)FloatSlot(pos) = v;
+    public void SetArgF64(int pos, double v)
+    {
+        var slot = FloatSlot(pos);
+        if (pos >= 4) SaveStackSlotBeforeWrite(pos, (ulong*)slot);
+        *(double*)slot = v;
+    }
 
     /// <summary>Reads the integer or pointer return register (<c>rax</c>).</summary>
     /// <returns>The 64-bit return value.</returns>
@@ -475,33 +504,25 @@ public static unsafe partial class GameFunctions
     public static IReadOnlyList<GameFunctionInfo> All()
     {
         var t = GameFunctionsNative.T;
-        var hasNative = t != null && t->Count != null && t->At != null;
-        var community = LibraryGameCatalog.Snapshot();
-        if (!hasNative && community.Length == 0) return [];
-
-        var nativeCount = hasNative ? t->Count() : 0u;
-        var list = new List<GameFunctionInfo>((int)Math.Min(nativeCount, 65536u) + community.Length);
-        HashSet<string>? nativeIds = community.Length > 0 && hasNative ? new(StringComparer.Ordinal) : null;
-
-        if (hasNative && nativeCount > 0)
+        if (t != null && t->Count != null && t->At != null)
         {
+            var nativeCount = t->Count();
+            if (nativeCount == 0) return [];
+            var list = new List<GameFunctionInfo>((int)Math.Min(nativeCount, 65536u));
             for (uint i = 0; i < nativeCount; i++)
             {
-                if (!GameFunctionsNative.TryAt(i, out var raw)) continue;
-                var info = ToInfo(ref raw);
-                nativeIds?.Add(info.Id);
-                list.Add(info);
+                if (GameFunctionsNative.TryAt(i, out var raw))
+                    list.Add(ToInfo(ref raw));
             }
+            return list;
         }
 
+        var community = LibraryGameCatalog.Snapshot();
+        if (community.Length == 0) return [];
+        var fallback = new List<GameFunctionInfo>(community.Length);
         foreach (var row in community)
-        {
-            if (nativeIds is not null && nativeIds.Contains(row.Id)) continue;
-            if (GameFunctionsNative.TryFind(row.Id, out _)) continue;
-            list.Add(ToCommunityInfo(row));
-        }
-
-        return list;
+            fallback.Add(ToCommunityInfo(row));
+        return fallback;
     }
 
     /// <summary>Looks up a cataloged game function by its canonical id.</summary>
@@ -511,7 +532,8 @@ public static unsafe partial class GameFunctions
     public static GameFunctionInfo? Find(string id)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
-        if (GameFunctionsNative.TryFind(id, out var raw)) return ToInfo(ref raw);
+        if (GameFunctionsNative.T != null)
+            return GameFunctionsNative.TryFind(id, out var raw) ? ToInfo(ref raw) : null;
 
         return LibraryGameCatalog.TryFind(id, out var row) ? ToCommunityInfo(row) : null;
     }
@@ -555,11 +577,11 @@ public static unsafe partial class GameFunctions
     public static bool IsResolved(GameFunctionDescriptor descriptor)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
-        if (descriptor.StableId != 0)
-            return IsResolvedState(GameFunctionsNative.StateOf(descriptor.StableId));
-        if (GameFunctionsNative.TryFind(descriptor.Id, out _))
-            return false;
-        return IsCommunityResolved(descriptor.Id);
+        if (GameFunctionsNative.T != null)
+            return descriptor.StableId != 0 && IsResolvedState(GameFunctionsNative.StateOf(descriptor.StableId));
+        return LibraryGameCatalog.TryFind(descriptor.Id, out var row) &&
+            (descriptor.StableId == 0 || descriptor.StableId == LibraryGameCatalog.DeriveStableId(row.Id)) &&
+            IsResolvedState((uint)ToCommunityState(row.State));
     }
 
     /// <summary>True when the function <paramref name="id"/> resolved on this game build (or is hooked).</summary>
@@ -570,8 +592,8 @@ public static unsafe partial class GameFunctions
     public static bool IsResolved(string id)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
-        if (GameFunctionsNative.TryFind(id, out var raw))
-            return IsResolvedState(GameFunctionsNative.StateOf(raw.StableId));
+        if (GameFunctionsNative.T != null)
+            return GameFunctionsNative.TryFind(id, out var raw) && IsResolvedState(GameFunctionsNative.StateOf(raw.StableId));
         return IsCommunityResolved(id);
     }
 
@@ -583,15 +605,11 @@ public static unsafe partial class GameFunctions
     /// <returns>Active override conflicts, or an empty list when none exist or the service is unavailable.</returns>
     public static IReadOnlyList<GameFunctionConflict> Conflicts()
     {
-        var json = GameFunctionsNative.ReadReportJson();
-        var community = LibraryGameCatalog.Snapshot();
-        if (string.IsNullOrEmpty(json) && community.Length == 0) return [];
-
-        List<GameFunctionConflict>? result = null;
-        HashSet<string>? nativeConflictIds = community.Length > 0 && !string.IsNullOrEmpty(json) ? new(StringComparer.Ordinal) : null;
-
-        if (!string.IsNullOrEmpty(json))
+        if (GameFunctionsNative.T != null)
         {
+            var json = GameFunctionsNative.ReadReportJson();
+            if (string.IsNullOrEmpty(json)) return [];
+            List<GameFunctionConflict>? nativeResult = null;
             try
             {
                 using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
@@ -630,23 +648,23 @@ public static unsafe partial class GameFunctions
                                 }
                             }
                         }
-                        nativeConflictIds?.Add(funcId);
-                        (result ??= []).Add(new GameFunctionConflict(funcId, displayName, symbol, kind, winner, winnerLabel, losers));
+                        (nativeResult ??= []).Add(new GameFunctionConflict(funcId, displayName, symbol, kind, winner, winnerLabel, losers));
                     }
                 }
             }
             catch (JsonException)
             {
-                // Keep any community conflicts visible even if the native report JSON is malformed.
+                return [];
             }
+            return nativeResult ?? (IReadOnlyList<GameFunctionConflict>)[];
         }
 
+        var community = LibraryGameCatalog.Snapshot();
+        if (community.Length == 0) return [];
+        List<GameFunctionConflict>? result = null;
         foreach (var row in community)
         {
             if (row.Overrides.Length < 2 || row.State is not ("resolved" or "hooked")) continue;
-            if (GameFunctionsNative.TryFind(row.Id, out _)) continue;
-            if (nativeConflictIds is not null && nativeConflictIds.Contains(row.Id)) continue;
-
             var displayName = DisplayNames.FromKilnName(row.Id);
             var winner = row.Overrides[^1];
             var losers = row.Overrides[..^1];
@@ -678,7 +696,7 @@ public static unsafe partial class GameFunctions
         var overrides = row.Overrides.Length;
         return new GameFunctionInfo(
             row.Id,
-            0u,
+            LibraryGameCatalog.DeriveStableId(row.Id),
             "",
             DisplayNames.FromKilnName(row.Id),
             "",
@@ -1292,6 +1310,14 @@ public static unsafe partial class GameFunctions
                         call->Flags = prevFlags;
                         Unsafe.CopyBlockUnaligned(frame->Gpr, savedFrame.Gpr, 4 * sizeof(ulong));
                         Unsafe.CopyBlockUnaligned(frame->Xmm, savedFrame.Xmm, 64);
+                        if (entryState.StackSavedMask != 0 && frame->Stack != null)
+                        {
+                            for (var si = 0; si < 16; si++)
+                            {
+                                if ((entryState.StackSavedMask & (1u << si)) != 0)
+                                    frame->Stack[si] = entryState.SavedStack[si];
+                            }
+                        }
                         frame->Rax = savedFrame.Rax;
                         Unsafe.CopyBlockUnaligned(frame->Xmm0R, savedFrame.Xmm0R, 16);
                         break;
@@ -1453,13 +1479,27 @@ public static unsafe partial class GameFunctions
 
     internal static ulong OwnerOf(ModContext mod) => mod.Owner != 0 ? mod.Owner : HookCookies.Owner(mod);
 
+    private static string ResolveEntryId(GameFunctionsNative.InfoRaw* p)
+    {
+        var inlineId = GameFunctionsNative.ReadCString(p->Id, 96);
+        if ((p->Flags & GameFunctionsNative.InfoIdOmitted) != 0 ||
+            ((p->Flags & GameFunctionsNative.InfoDynamic) != 0 && inlineId.Length == 0))
+        {
+            return LibraryGameCatalog.TryReadEntryText(p->StableId, LibraryGameTextField.Id, out var fullId)
+                ? fullId
+                : "";
+        }
+        return inlineId;
+    }
+
     private static bool TryResolveFunction(string id, uint stableHint, out GameFunctionsNative.InfoRaw info)
     {
         if (stableHint != 0 && GameFunctionsNative.TryInfo(stableHint, out info))
         {
             fixed (GameFunctionsNative.InfoRaw* p = &info)
             {
-                if (string.Equals(GameFunctionsNative.ReadCString(p->Id, 96), id, StringComparison.Ordinal))
+                var actualId = ResolveEntryId(p);
+                if (actualId.Length > 0 && string.Equals(actualId, id, StringComparison.Ordinal))
                     return true;
             }
         }
@@ -1493,11 +1533,15 @@ public static unsafe partial class GameFunctions
     {
         fixed (GameFunctionsNative.InfoRaw* p = &raw)
         {
-            var id = GameFunctionsNative.ReadCString(p->Id, 96);
+            var id = ResolveEntryId(p);
             var symbol = GameFunctionsNative.ReadCString(p->Symbol, 96);
             var cap = GameFunctionsNative.ReadCString(p->Capability, 64);
-            var dn = GameFunctionsNative.ReadCString(p->DisplayName, 96);
-            if (dn.Length == 0) dn = DisplayNames.FromKilnName(id);
+            var dn = (p->Flags & GameFunctionsNative.InfoDynamic) != 0 &&
+                LibraryGameCatalog.TryReadEntryText(p->StableId, LibraryGameTextField.DisplayName, out var fullDn) &&
+                fullDn.Length > 0
+                ? fullDn
+                : GameFunctionsNative.ReadCString(p->DisplayName, 96);
+            if (dn.Length == 0 && id.Length > 0) dn = DisplayNames.FromKilnName(id);
             var state = (GameFunctionState)p->State;
             var resolved = p->Address != 0 || state is GameFunctionState.Resolved or GameFunctionState.Hooked;
             return new GameFunctionInfo(

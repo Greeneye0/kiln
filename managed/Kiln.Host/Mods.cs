@@ -35,6 +35,7 @@ internal sealed class ModManagerOptions
     internal Func<LibraryRole, ulong, bool>? GameSession { get; init; }
     internal ILibraryNumberSource? Numbers { get; init; }
     internal LibraryPeerHost? PeerHost { get; init; }
+    internal ILibraryGameRegistry? GameRegistry { get; init; }
     public ManifestSide Side { get; init; } = ManifestSide.Server;
 
     /// <summary>Client: load <c>side: "server"</c> mods while this client hosts a world (kiln.json
@@ -272,7 +273,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             _options.Libraries?.BindingPin == LibraryManifest.LocalPin && _options.Probation?.IdleForLibraryReload() == true;
         if (_options.Libraries is not null)
             _libraries = new LibraryRuntime(OnLibraryFault,
-                _options.Side == ManifestSide.Server ? _options.Observations : null, _options.Numbers, Find, _options.PeerHost)
+                _options.Side == ManifestSide.Server ? _options.Observations : null, _options.Numbers, Find, _options.PeerHost, _options.GameRegistry)
                 { GameSession = _options.GameSession };
         Events.HandlerFaulted += OnHandlerFaulted;
     }
@@ -2066,6 +2067,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         var policy = _options.Faults;
         mod.Disabled = true;
+        _libraries?.NotifyModDisabled(mod);
         if (!WaitsForQuiet(mod, () => { mod.ModContext.Retire(); _host.OwnerRevoke(mod.Owner); }, "disable"))
         {
             mod.ModContext.Retire();

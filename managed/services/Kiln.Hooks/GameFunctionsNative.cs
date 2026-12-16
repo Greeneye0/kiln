@@ -27,6 +27,12 @@ internal static unsafe class GameFunctionsNative
     public const int ErrWrongSide = 202;
     public const int ErrStabilityDenied = 203;
     public const int ErrUseSlowCall = 204;
+    public const int ErrIncompatibleSignature = 205;
+
+    // KilnGameFuncInfo.flags
+    public const uint InfoDynamic = 1u << 0;
+    public const uint InfoIdOmitted = 1u << 1;
+    public const uint InfoNativeCallable = 1u << 2;
 
     // KilnGameFuncCall.flags
     public const uint CallCancelled = 1u << 0;
@@ -367,6 +373,7 @@ internal static unsafe class GameFunctionsNative
         ErrWrongSide => "function is not available on this process side",
         ErrStabilityDenied => "stability denied (only advanced functions can be hooked by mods)",
         ErrUseSlowCall => "use slow call path",
+        ErrIncompatibleSignature => "function signature is not supported for native call or subscription",
         _ => $"error {rc}",
     };
 }

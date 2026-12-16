@@ -33,9 +33,9 @@ public sealed class CommunityGameRegistryTests : IDisposable
         FakeGameFunctions.Uninstall();
     }
 
-    private ModContext MakeMod(string id, bool advanced = true)
+    private ModContext MakeMod(string id, bool advanced = true, ulong owner = 0)
     {
-        var mod = TestMods.Make(id, advanced);
+        var mod = TestMods.Make(id, advanced, owner);
         _created.Add(mod);
         return mod;
     }
@@ -100,10 +100,13 @@ public sealed class CommunityGameRegistryTests : IDisposable
 
         Assert.True(GameFunctions.Available);
 
+        var expectedStableId = LibraryGameCatalog.DeriveStableId("orchard:api.harvest");
+        Assert.InRange(expectedStableId, LibraryGameCatalog.DynamicIdMin, LibraryGameCatalog.DynamicIdMax);
+
         var info = GameFunctions.Find("orchard:api.harvest");
         Assert.NotNull(info);
         Assert.Equal("orchard:api.harvest", info.Id);
-        Assert.Equal(0u, info.StableId);
+        Assert.Equal(expectedStableId, info.StableId);
         Assert.Equal("", info.Symbol);
         Assert.Equal("Orchard Api Harvest", info.DisplayName);
         Assert.Equal("", info.Capability);
@@ -124,9 +127,17 @@ public sealed class CommunityGameRegistryTests : IDisposable
         Assert.Equal([info], GameFunctions.All());
         Assert.True(GameFunctions.IsResolved("orchard:api.harvest"));
         var communityDesc = new GameFunctionDescriptor(
-            "orchard:api.harvest", 0u, "", GameFunctionSide.Server, GameFunctionThread.ServerTick,
+            "orchard:api.harvest", expectedStableId, "", GameFunctionSide.Server, GameFunctionThread.ServerTick,
             GameFunctionStability.Advanced, info.Modes);
         Assert.True(GameFunctions.IsResolved(communityDesc));
+        var legacyZeroDesc = new GameFunctionDescriptor(
+            "orchard:api.harvest", 0u, "", GameFunctionSide.Server, GameFunctionThread.ServerTick,
+            GameFunctionStability.Advanced, info.Modes);
+        Assert.True(GameFunctions.IsResolved(legacyZeroDesc));
+        var forgedStandaloneDesc = new GameFunctionDescriptor(
+            "orchard:api.harvest", 0x001A0001u, "", GameFunctionSide.Server, GameFunctionThread.ServerTick,
+            GameFunctionStability.Advanced, info.Modes);
+        Assert.False(GameFunctions.IsResolved(forgedStandaloneDesc));
         Assert.Null(GameFunctions.FindBySymbol("orchard:api.harvest"));
         Assert.Null(GameFunctions.FindTap("orchard:api.harvest", "entry"));
 
@@ -235,7 +246,7 @@ public sealed class CommunityGameRegistryTests : IDisposable
     }
 
     [Fact]
-    public void CoexistsWithNativeCatalogAndBuiltInAlwaysTakesPrecedence()
+    public void UnifiedNativeViewUsesSingleBackendResolvesLongIdsAndDoesNotMergeSideCatalog()
     {
         FakeGameFunctions.Install();
         FakeGameFunctions.Add(new FakeGameFunctions.FuncEntry
@@ -246,63 +257,63 @@ public sealed class CommunityGameRegistryTests : IDisposable
             DisplayName = "Apply Damage",
             State = (uint)GameFunctionState.Resolved,
         });
+        var dynamicSid = LibraryGameCatalog.DeriveStableId("orchard:api.harvest");
         FakeGameFunctions.Add(new FakeGameFunctions.FuncEntry
         {
-            StableId = 0x001A0002,
-            Id = "orchard:native.reserved",
-            Symbol = "orchard/NativeReserved",
-            DisplayName = "Native Reserved",
-            State = (uint)GameFunctionState.Unavailable,
+            StableId = dynamicSid,
+            Id = "orchard:api.harvest",
+            Symbol = "",
+            DisplayName = "Orchard Api Harvest",
+            State = (uint)GameFunctionState.Resolved,
+            Flags = GameFunctionsNative.InfoDynamic | GameFunctionsNative.InfoNativeCallable,
         });
 
-        var modA = MakeMod("modA", advanced: true);
-        var modB = MakeMod("modB", advanced: true);
+        var modA = MakeMod("modA", advanced: true, owner: 101);
+        var modB = MakeMod("modB", advanced: true, owner: 102);
         FakeGameFunctions.SetOwnerName(GameFunctions.OwnerOf(modA), "modA");
         FakeGameFunctions.SetOwnerName(GameFunctions.OwnerOf(modB), "modB");
         TestMods.As(modA, () => Assert.True(GameFunctions.Override("combat.applyDamage", (ref GameFunctionCall c) => c.CallOriginal()).Ok));
         TestMods.As(modB, () => Assert.True(GameFunctions.Override("combat.applyDamage", (ref GameFunctionCall c) => c.CallOriginal()).Ok));
+        TestMods.As(modA, () => Assert.True(GameFunctions.Override("orchard:api.harvest", (ref GameFunctionCall c) => c.CallOriginal()).Ok));
+        TestMods.As(modB, () => Assert.True(GameFunctions.Override("orchard:api.harvest", (ref GameFunctionCall c) => c.CallOriginal()).Ok));
 
+        // Attaching standalone catalog entries while the native backend is live must NOT merge or double-count.
         var orchard = MakeMod("orchard");
         Attach(orchard, () =>
         [
             MakeRow(id: "orchard:api.harvest", state: "hooked", subscribers: ["c1", "c2"], overrides: ["c1", "c2"]),
-            MakeRow(id: "orchard:native.reserved", state: "resolved", subscribers: ["s1", "s2"], overrides: ["s1", "s2"]),
+            MakeRow(id: "orchard:only.sidecatalog", state: "resolved", subscribers: ["s1", "s2"], overrides: ["s1", "s2"]),
         ]);
 
         var all = GameFunctions.All();
-        Assert.Equal(3, all.Count);
-        var builtInReserved = Assert.Single(all, f => f.Id == "orchard:native.reserved");
-        Assert.Equal(0x001A0002u, builtInReserved.StableId);
-        Assert.Equal(GameFunctionState.Unavailable, builtInReserved.State);
-
+        Assert.Equal(2, all.Count);
         var community = Assert.Single(all, f => f.Id == "orchard:api.harvest");
-        Assert.Equal(0u, community.StableId);
+        Assert.Equal(dynamicSid, community.StableId);
         Assert.Equal("", community.Symbol);
+        Assert.Null(GameFunctions.Find("orchard:only.sidecatalog"));
+        Assert.False(GameFunctions.IsResolved("orchard:only.sidecatalog"));
 
-        Assert.Equal(0x001A0002u, GameFunctions.Find("orchard:native.reserved")!.StableId);
-        Assert.False(GameFunctions.IsResolved("orchard:native.reserved"));
-        Assert.False(GameFunctions.IsResolved(new GameFunctionDescriptor(
-            "orchard:native.reserved", 0u, "", GameFunctionSide.Server, GameFunctionThread.ServerTick,
-            GameFunctionStability.Advanced, GameFunctionModes.Call)));
-
-        // Built-in descriptor lock-free StateOf path stays untouched.
+        // Dynamic entry resolves through the lock-free StateOf path using its deterministic nonzero StableId.
         FakeGameFunctions.StateCalls = 0;
-        var builtInDesc = new GameFunctionDescriptor(
-            "combat.applyDamage", 0x001A0001u, "combat/ApplyDamage", GameFunctionSide.Both,
-            GameFunctionThread.Any, GameFunctionStability.Advanced, GameFunctionModes.Override);
-        Assert.True(GameFunctions.IsResolved(builtInDesc));
+        var dynamicDesc = new GameFunctionDescriptor(
+            "orchard:api.harvest", dynamicSid, "", GameFunctionSide.Server, GameFunctionThread.ServerTick,
+            GameFunctionStability.Advanced, GameFunctionModes.Override);
+        Assert.True(GameFunctions.IsResolved(dynamicDesc));
         Assert.True(FakeGameFunctions.StateCalls > 0);
+        // Zero StableId is refused when native backend is present.
+        Assert.False(GameFunctions.IsResolved(new GameFunctionDescriptor(
+            "orchard:api.harvest", 0u, "", GameFunctionSide.Server, GameFunctionThread.ServerTick,
+            GameFunctionStability.Advanced, GameFunctionModes.Call)));
 
         var conflicts = GameFunctions.Conflicts();
         Assert.Equal(2, conflicts.Count);
         Assert.Contains(conflicts, c => c.FunctionId == "combat.applyDamage" && c.Winner == "modB");
-        Assert.Contains(conflicts, c => c.FunctionId == "orchard:api.harvest" && c.Winner == "c2" && c.Losers.SequenceEqual(["c1"]));
-        Assert.DoesNotContain(conflicts, c => c.FunctionId == "orchard:native.reserved");
+        Assert.Contains(conflicts, c => c.FunctionId == "orchard:api.harvest" && c.Winner == "modB" && c.Losers.SequenceEqual(["modA"]));
+        Assert.DoesNotContain(conflicts, c => c.FunctionId == "orchard:only.sidecatalog");
 
-        // Malformed native report JSON must still surface live community conflicts.
+        // Malformed native report JSON returns empty without falling back to the side catalog.
         FakeGameFunctions.ForceReportJson = "{truncated";
-        var communityOnly = Assert.Single(GameFunctions.Conflicts());
-        Assert.Equal("orchard:api.harvest", communityOnly.FunctionId);
+        Assert.Empty(GameFunctions.Conflicts());
         FakeGameFunctions.ForceReportJson = null;
     }
 

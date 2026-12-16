@@ -16,6 +16,7 @@
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <!-- the generated types over a fake store of cells, and the catalog against schema/registry/*.json -->
     <InternalsVisibleTo Include="Kiln.Registry.Tests" />
+    <InternalsVisibleTo Include="Kiln.Host.Tests" />
     <!-- INT3: the kit's fake of kiln.registry.view (RegistryViews.Override) -->
     <InternalsVisibleTo Include="Kiln.TestKit" />
     <!-- Kiln's own declared registries (kiln:*): the services that are their binders (KilnDeclared, G13) -->

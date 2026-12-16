@@ -24,8 +24,13 @@ internal sealed partial class LibraryRuntime
         internal LibraryStatus AdapterStatus => Adapter?.RegistrationStatus ?? LibraryStatus.Success;
         internal readonly HashSet<Right> Rights = [];
         internal readonly List<Link> Links = [];
+        internal readonly List<NativeGameLink> NativeLinks = [];
         internal Link[] Chain = [];
-        internal Link[] GameBefore = [], GameOverrides = [], GameAfter = [], GameObserve = [];
+        internal GamePlanItem[] GameBefore = [], GameOverrides = [], GameAfter = [], GameObserve = [];
+        internal uint NativeStableId;
+        internal ulong NativeGeneration;
+        internal bool NativeFrozen;
+        internal bool NativeRetired;
         internal bool Cycle;
         // Later refusals update LastStatus. Keep the original reason until replacement.
         internal LibraryStatus? Failure;
@@ -51,21 +56,59 @@ internal sealed partial class LibraryRuntime
         }
 
         internal bool HasMode(GameModes mode) => (Modes & mode) == mode;
+        internal abstract bool NativeCallable { get; }
+        internal abstract int NativeArgCount { get; }
+        internal abstract int NativeStackArgCount { get; }
+        internal abstract IDynamicGameFunctionTarget? DynamicTarget { get; }
         internal abstract void Release();
 
         internal void Reorder()
         {
             if (GameFunction)
             {
-                GameBefore = Links.Where(static l => l.Phase == GamePhase.Before)
-                    .OrderByDescending(static l => l.Order.Priority).ThenBy(static l => l.Serial).ToArray();
-                GameOverrides = Links.Where(static l => l.Phase == GamePhase.Override)
-                    .OrderBy(static l => l.Serial).ToArray();
-                GameAfter = Links.Where(static l => l.Phase == GamePhase.After)
-                    .OrderBy(static l => l.Order.Priority).ThenByDescending(static l => l.Serial).ToArray();
-                GameObserve = Links.Where(static l => l.Phase == GamePhase.Observe)
-                    .OrderByDescending(static l => l.Order.Priority).ThenBy(static l => l.Serial).ToArray();
-                Chain = [.. GameBefore, .. GameOverrides, .. GameAfter, .. GameObserve];
+                var total = Links.Count + NativeLinks.Count;
+                var before = new List<GamePlanItem>(total);
+                var overrides = new List<GamePlanItem>(total);
+                var after = new List<GamePlanItem>(total);
+                var observe = new List<GamePlanItem>(total);
+                foreach (var link in Links)
+                {
+                    var item = new GamePlanItem(link, null);
+                    switch (link.Phase)
+                    {
+                        case GamePhase.Before: before.Add(item); break;
+                        case GamePhase.Override: overrides.Add(item); break;
+                        case GamePhase.After: after.Add(item); break;
+                        case GamePhase.Observe: observe.Add(item); break;
+                    }
+                }
+                foreach (var nat in NativeLinks)
+                {
+                    if (nat.Removed || nat.Faulted) continue;
+                    var item = new GamePlanItem(null, nat);
+                    switch (nat.Phase)
+                    {
+                        case GamePhase.Before: before.Add(item); break;
+                        case GamePhase.Override: overrides.Add(item); break;
+                        case GamePhase.After: after.Add(item); break;
+                        case GamePhase.Observe: observe.Add(item); break;
+                    }
+                }
+                if (before.Count > 1) before.Sort(CompareBeforeOrObserve);
+                if (overrides.Count > 1) overrides.Sort(CompareOverride);
+                if (after.Count > 1) after.Sort(CompareAfter);
+                if (observe.Count > 1) observe.Sort(CompareBeforeOrObserve);
+                GameBefore = before.Count == 0 ? [] : before.ToArray();
+                GameOverrides = overrides.Count == 0 ? [] : overrides.ToArray();
+                GameAfter = after.Count == 0 ? [] : after.ToArray();
+                GameObserve = observe.Count == 0 ? [] : observe.ToArray();
+
+                var chain = new List<Link>(Links.Count);
+                foreach (var item in GameBefore) if (item.Typed is { } t) chain.Add(t);
+                foreach (var item in GameOverrides) if (item.Typed is { } t) chain.Add(t);
+                foreach (var item in GameAfter) if (item.Typed is { } t) chain.Add(t);
+                foreach (var item in GameObserve) if (item.Typed is { } t) chain.Add(t);
+                Chain = chain.Count == 0 ? [] : chain.ToArray();
                 Cycle = false;
             }
             else Chain = PointRegistry.OrderLinks(Links, l => l.Order, l => l.User.Id, l => l.Serial, out Cycle);
@@ -73,12 +116,13 @@ internal sealed partial class LibraryRuntime
         }
     }
 
-    internal sealed class Member<T, R> : Member
+    internal sealed unsafe class Member<T, R> : Member, IDynamicGameFunctionTarget
     {
         internal Func<T, LibraryAnswer<R>>? Call;
         internal Func<T, int, LibraryAnswer<R>>? NumberCall;
         internal readonly Func<T, bool> ValidInput;
         internal readonly Func<R, bool>? ValidValue;
+        internal readonly LibraryGameFrameCodec<T, R>? FrameCodec;
         internal readonly bool DefaultAllow, FaultAllow;
 
         internal Member(Participant owner, LibraryMember declaration, Delegate? implementation) : base(owner, declaration)
@@ -97,6 +141,7 @@ internal sealed partial class LibraryRuntime
             else
             {
                 ValidValue = LibraryProjection.Compile<R>(shape.GetProperty("output"));
+                if (GameFunction) FrameCodec = LibraryGameFrameCodec<T, R>.TryCreate(shape);
                 if (owner.Declarations.Numbers.ContainsKey(declaration.Id))
                     NumberCall = implementation as Func<T, int, LibraryAnswer<R>> ??
                         throw new InvalidDataException("ContractMismatch: use ProvideFromNumber with this declared field.");
@@ -105,11 +150,32 @@ internal sealed partial class LibraryRuntime
             }
         }
 
+        internal override bool NativeCallable => FrameCodec is not null;
+        internal override int NativeArgCount => FrameCodec?.ArgCount ?? 0;
+        internal override int NativeStackArgCount => FrameCodec?.StackArgCount ?? 0;
+        internal override IDynamicGameFunctionTarget? DynamicTarget => GameFunction ? this : null;
+
+        int IDynamicGameFunctionTarget.InvokeFromNative(ulong callerOwner, uint stableId, ulong generation, KilnNativeCallFrame* frame) =>
+            Provider.Runtime.InvokeFromNative(this, callerOwner, stableId, generation, frame);
+
+        int IDynamicGameFunctionTarget.OnNativeSubscribe(ulong generation, ulong subHandle, ulong subOwner, uint phase,
+            int priority, uint boundary, ulong seq, string ownerName, string label) =>
+            Provider.Runtime.HandleNativeSubscribe(this, generation, subHandle, subOwner, phase, priority, boundary, seq, ownerName, label);
+
+        void IDynamicGameFunctionTarget.OnNativeUnsubscribe(ulong generation, ulong subHandle) =>
+            Provider.Runtime.HandleNativeUnsubscribe(this, generation, subHandle);
+
+        void IDynamicGameFunctionTarget.OnNativeReleased() =>
+            Provider.Runtime.HandleNativeReleased(this);
+
         internal override void Release()
         {
+            if (Adapter is ILibraryGameAdapterNotifier notifier) notifier.SetStateObserver(null);
             Call = null; NumberCall = null; Number = null; Source = null; Adapter = null;
             Chain = []; GameBefore = []; GameOverrides = []; GameAfter = []; GameObserve = [];
             Links.Clear();
+            foreach (var nat in NativeLinks) nat.Removed = true;
+            NativeLinks.Clear();
         }
     }
 
@@ -174,6 +240,7 @@ internal sealed partial class LibraryRuntime
 
         public void Dispose()
         {
+            bool syncNative = false;
             lock (User.Runtime._gate)
             {
                 if (Removed) return;
@@ -182,7 +249,9 @@ internal sealed partial class LibraryRuntime
                 if (!Target.Links.Any(link => link.User == User))
                     (User.LastRemoval ??= new(StringComparer.Ordinal))[Target.Declaration.Id] =
                         new(Target.Provider.Generation, Serial, failed);
+                syncNative = Target.GameFunction && Target.NativeGeneration != 0 && !Target.NativeRetired;
             }
+            if (syncNative) User.Runtime.SyncDynamicMember(Target);
         }
 
         internal void Disable(LibraryStatus failed)
@@ -312,6 +381,8 @@ internal sealed partial class LibraryRuntime
         }
 
         var start = Stopwatch.GetTimestamp();
+        uint recordStableId = 0;
+        ulong recordGen = 0;
         var work = new MemberWork<T, R>(right, member, input, initial, inputs, implementation, numberCall, snapshot, gameSnapshot);
         try
         {
@@ -343,18 +414,29 @@ internal sealed partial class LibraryRuntime
                 member.LastCaller = right.User.Id;
                 member.LastStatus = answer.Status;
                 member.Elapsed += Stopwatch.GetTimestamp() - start;
+                if (member.GameFunction && member.NativeGeneration != 0 && !member.NativeRetired)
+                {
+                    recordStableId = member.NativeStableId;
+                    recordGen = member.NativeGeneration;
+                }
                 source?.Exit();
                 member.Inside--;
                 provider.Inside--;
                 right.User.Inside--;
             }
         }
+        if (recordGen != 0 && _gameRegistry is { } reg)
+        {
+            reg.RecordCall(recordStableId, recordGen,
+                work.Answer.Status is LibraryStatus.ProviderFault or LibraryStatus.InvalidResponse);
+        }
         return work.Answer;
     }
 
-    private struct MemberWork<T, R>(Invocation<T, R> right, Member<T, R> member, T input, R initial,
+    private struct MemberWork<T, R>(Invocation<T, R>? right, Member<T, R> member, T input, R initial,
         InputPass? inputs, Func<T, LibraryAnswer<R>>? implementation, Func<T, int, LibraryAnswer<R>>? numberCall,
-        Link[] snapshot, GameSnapshot gameSnapshot) : IOwnedWork
+        Link[] snapshot, GameSnapshot gameSnapshot, Participant? explicitCaller = null, string? explicitOrigin = null,
+        LibraryRole? explicitRole = null, long? explicitEpoch = null) : IOwnedWork
     {
         internal LibraryResult<R> Answer = new(LibraryStatus.ProviderFault);
         internal bool Entered;
@@ -364,8 +446,16 @@ internal sealed partial class LibraryRuntime
         {
             using var entry = new FrameScope(t_frame with
             {
-                Owner = member.Provider, Caller = right.User, ReadOnly = t_frame.ReadOnly || LibraryExecution.ReadOnly || member.Query,
-                Depth = t_frame.Depth + 1, Active = member, Admission = right, Inputs = inputs,
+                Owner = member.Provider,
+                Caller = right?.User ?? explicitCaller,
+                Origin = explicitOrigin ?? t_frame.Origin,
+                Role = explicitRole ?? t_frame.Role,
+                Epoch = explicitEpoch ?? t_frame.Epoch,
+                ReadOnly = t_frame.ReadOnly || LibraryExecution.ReadOnly || member.Query,
+                Depth = t_frame.Depth + 1,
+                Active = member,
+                Admission = right,
+                Inputs = inputs,
             });
             if (inputs is { Current: false }) { Answer = new(LibraryStatus.Unavailable); return; }
             if (member.GameFunction)
@@ -407,13 +497,22 @@ internal sealed partial class LibraryRuntime
 
     private void Fail(Member member, LibraryStatus status)
     {
+        uint freezeSid = 0;
+        ulong freezeGen = 0;
         lock (_gate)
         {
             member.Failure = status;
+            if (member.GameFunction && member.NativeGeneration != 0 && !member.NativeRetired)
+            {
+                member.NativeFrozen = true;
+                freezeSid = member.NativeStableId;
+                freezeGen = member.NativeGeneration;
+            }
             CancelCaptures(member);
             member.Release();
             Changed();
         }
+        if (freezeGen != 0) _gameRegistry?.Freeze(freezeSid, freezeGen, NativeLibraryGameRegistry.StateFaulted);
         ReportManagedFault(member.Provider.Mod, member.Declaration.Id, status);
     }
 

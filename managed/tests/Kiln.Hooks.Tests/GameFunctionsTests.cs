@@ -42,6 +42,7 @@ internal static unsafe class FakeGameFunctions
         public uint Modes = (uint)(GameFunctionModes.Call | GameFunctionModes.Observe | GameFunctionModes.Before |
                                    GameFunctionModes.After | GameFunctionModes.Cancel | GameFunctionModes.Override);
         public uint State = (uint)GameFunctionState.Resolved;
+        public uint Flags;
         public nuint Address = unchecked((nuint)0x140008000UL);
         public nuint Rva = 0x8000;
         public readonly List<EntrySub> Subs = [];
@@ -380,6 +381,7 @@ internal static unsafe class FakeGameFunctions
         var ov = fn.Subs.Count(s => s.Phase == (uint)GameFunctionPhase.Override);
         outInfo->OverrideCount = (uint)ov;
         outInfo->ConflictCount = ov >= 2 ? 1u : 0u;
+        outInfo->Flags = fn.Flags;
         outInfo->Address = fn.Address;
         outInfo->Rva = fn.Rva;
         CopyStr(outInfo->Id, 96, fn.Id);

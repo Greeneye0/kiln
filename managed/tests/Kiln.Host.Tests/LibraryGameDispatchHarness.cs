@@ -24,6 +24,7 @@ public abstract class LibraryGameDispatchHarness : ModsFixture
     internal readonly FakeHost Host = new();
     internal readonly List<(string Owner, string Id, LibraryStatus Status)> Faults = [];
     internal Action? ReportingFault;
+    internal Action<ulong, string>? OnOwnerCreated;
     internal readonly LibraryRuntime Runtime;
     private readonly List<LoadedMod> _created = [];
     private readonly Dictionary<string, LibraryRuntime.Participant> _active = new(StringComparer.Ordinal);
@@ -31,13 +32,15 @@ public abstract class LibraryGameDispatchHarness : ModsFixture
     private Dictionary<string, LibraryRuntime.Publication> _sets = new(StringComparer.Ordinal);
     private ulong _step;
 
-    protected LibraryGameDispatchHarness()
+    protected LibraryGameDispatchHarness() : this(null) { }
+
+    internal LibraryGameDispatchHarness(ILibraryGameRegistry? gameRegistry)
     {
         Runtime = new((owner, id, status) =>
         {
             Faults.Add((owner.Id, id, status));
             ReportingFault?.Invoke();
-        }, find: id => _active.GetValueOrDefault(id)?.Mod);
+        }, find: id => _active.GetValueOrDefault(id)?.Mod, gameRegistry: gameRegistry);
         Runtime.WorldChanged(LibraryRole.Authority, 1, "world-a");
     }
 
@@ -196,11 +199,13 @@ public abstract class LibraryGameDispatchHarness : ModsFixture
         foreach (var c in result.Order) _sources[c.Id] = c;
     }
 
-    internal LibraryRuntime.Participant Stage(string id, Action<ModLibraries> setup, string? packageHash = null)
+    internal LibraryRuntime.Participant Stage(string id, Action<ModLibraries> setup, string? packageHash = null, bool advanced = false)
     {
         var manifest = _sources[id].Manifest!;
         var owner = Host.OwnerCreate(id);
-        var context = HostAccess.CreateContext(new ModInfo(id, id, manifest.Version, Root), owner, DataDir);
+        OnOwnerCreated?.Invoke(owner, id);
+        var info = new ModInfo(id, id, manifest.Version, Root) { Advanced = advanced };
+        var context = HostAccess.CreateContext(info, owner, DataDir);
         var mod = new LoadedMod
         {
             Owner = owner,

@@ -77,6 +77,9 @@ public sealed unsafe class GameFunctionsView
     private const uint StateFaulted = 3;
     private const uint StateUnavailable = 4;
 
+    private const uint InfoDynamic = 1u << 0;
+    private const uint InfoIdOmitted = 1u << 1;
+
     internal GameFunctionsView() { }
 
     /// <summary>True when <c>kiln.gate.functions</c> is available on this build (or faked in tests),
@@ -91,32 +94,25 @@ public sealed unsafe class GameFunctionsView
     public IReadOnlyList<GameFunctionStatus> All()
     {
         var b = Backend();
-        var community = LibraryGameCatalog.Snapshot();
-        if (b is null && community.Length == 0) return [];
-
-        var nativeCount = b is null ? 0 : Math.Max(0, b.Count());
-        var list = new List<GameFunctionStatus>(Math.Min(nativeCount, 65536) + community.Length);
-        HashSet<string>? nativeIds = community.Length > 0 && b is not null ? new(StringComparer.Ordinal) : null;
-
-        if (b is not null && nativeCount > 0)
+        if (b is not null)
         {
+            var nativeCount = Math.Max(0, b.Count());
+            if (nativeCount == 0) return [];
+            var list = new List<GameFunctionStatus>(Math.Min(nativeCount, 65536));
             for (uint i = 0; i < (uint)nativeCount; i++)
             {
-                if (!b.TryAt(i, out var raw)) continue;
-                nativeIds?.Add(raw.Id);
-                if (IsPublicTier(raw.Stability))
+                if (b.TryAt(i, out var raw) && IsPublicTier(in raw))
                     list.Add(ToStatus(in raw));
             }
+            return list;
         }
 
+        var community = LibraryGameCatalog.Snapshot();
+        if (community.Length == 0) return [];
+        var fallback = new List<GameFunctionStatus>(community.Length);
         foreach (var row in community)
-        {
-            if (nativeIds is not null && nativeIds.Contains(row.Id)) continue;
-            if (b is not null && b.TryFind(row.Id, out _)) continue;
-            list.Add(ToCommunityStatus(row));
-        }
-
-        return list;
+            fallback.Add(ToCommunityStatus(row));
+        return fallback;
     }
 
     /// <summary>Looks up a <c>service</c>, <c>advanced</c>, or published community game function by its canonical Kiln id.</summary>
@@ -128,8 +124,8 @@ public sealed unsafe class GameFunctionsView
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
         var b = Backend();
-        if (b is not null && b.TryFind(id, out var raw))
-            return IsPublicTier(raw.Stability) ? ToStatus(in raw) : null;
+        if (b is not null)
+            return b.TryFind(id, out var raw) && IsPublicTier(in raw) ? ToStatus(in raw) : null;
 
         return LibraryGameCatalog.TryFind(id, out var row) ? ToCommunityStatus(row) : null;
     }
@@ -140,15 +136,11 @@ public sealed unsafe class GameFunctionsView
     public IReadOnlyList<GameFunctionConflictInfo> Conflicts()
     {
         var b = Backend();
-        var community = LibraryGameCatalog.Snapshot();
-        if (b is null && community.Length == 0) return [];
-
-        List<GameFunctionConflictInfo>? result = null;
-        HashSet<string>? nativeConflictIds = community.Length > 0 && b is not null ? new(StringComparer.Ordinal) : null;
-
-        var json = b?.ReportJson();
-        if (b is not null && !string.IsNullOrEmpty(json))
+        if (b is not null)
         {
+            var json = b.ReportJson();
+            if (string.IsNullOrEmpty(json)) return [];
+            List<GameFunctionConflictInfo>? nativeResult = null;
             try
             {
                 using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
@@ -164,7 +156,7 @@ public sealed unsafe class GameFunctionsView
                         if (funcId.Length == 0) continue;
                         var hasEntry = b.TryFind(funcId, out var fn);
                         // Hide conflicts belonging to internal-tier functions.
-                        if (hasEntry && !IsPublicTier(fn.Stability)) continue;
+                        if (hasEntry && !IsPublicTier(in fn)) continue;
                         if (string.Equals(GetStr(item, "stability"), "internal", StringComparison.OrdinalIgnoreCase)) continue;
 
                         var winner = GetStr(item, "winner");
@@ -194,23 +186,23 @@ public sealed unsafe class GameFunctionsView
                         var summary = losers.Count > 0
                             ? $"{displayName}: {winner} overrides {string.Join(", ", losers)} (later wins)"
                             : $"{displayName}: {winner} is the active override";
-                        nativeConflictIds?.Add(funcId);
-                        (result ??= []).Add(new GameFunctionConflictInfo(funcId, displayName, winner, losers, summary));
+                        (nativeResult ??= []).Add(new GameFunctionConflictInfo(funcId, displayName, winner, losers, summary));
                     }
                 }
             }
             catch (JsonException)
             {
-                // Keep any community conflicts visible even if the native report JSON is malformed.
+                return [];
             }
+            return nativeResult ?? (IReadOnlyList<GameFunctionConflictInfo>)[];
         }
 
+        var community = LibraryGameCatalog.Snapshot();
+        if (community.Length == 0) return [];
+        List<GameFunctionConflictInfo>? result = null;
         foreach (var row in community)
         {
             if (row.Overrides.Length < 2 || row.State is not ("resolved" or "hooked")) continue;
-            if (b is not null && b.TryFind(row.Id, out _)) continue;
-            if (nativeConflictIds is not null && nativeConflictIds.Contains(row.Id)) continue;
-
             var displayName = DisplayNames.FromKilnName(row.Id);
             var winner = row.Overrides[^1];
             var losers = row.Overrides[..^1];
@@ -246,16 +238,18 @@ public sealed unsafe class GameFunctionsView
             available);
     }
 
-    private static bool IsPublicTier(uint stability) => stability is StabilityService or StabilityAdvanced;
+    private static bool IsPublicTier(in EntryRaw raw) =>
+        (raw.Flags & InfoDynamic) != 0 || raw.Stability is StabilityService or StabilityAdvanced;
 
     private static GameFunctionStatus ToStatus(in EntryRaw raw)
     {
         var dn = !string.IsNullOrWhiteSpace(raw.DisplayName) ? raw.DisplayName.Trim() : DisplayNames.FromKilnName(raw.Id);
         var available = raw.State is StateResolved or StateHooked;
+        var stability = (raw.Flags & InfoDynamic) != 0 ? "community" : StabilityName(raw.Stability);
         return new GameFunctionStatus(
             raw.Id,
             dn,
-            StabilityName(raw.Stability),
+            stability,
             SideName(raw.Side),
             StateName(raw.State),
             raw.Capability,
@@ -305,7 +299,8 @@ public sealed unsafe class GameFunctionsView
         string Capability,
         int SubscriberCount,
         int OverrideCount,
-        int ConflictCount);
+        int ConflictCount,
+        uint Flags = 0);
 
     internal interface IBackend
     {
@@ -317,6 +312,9 @@ public sealed unsafe class GameFunctionsView
 
     /// <summary>Test/TestKit backend override (null uses the native <c>kiln.gate.functions</c> table).</summary>
     internal static volatile IBackend? Override;
+
+    internal static void UseNativeForTests(NativeTable* table) =>
+        Override = table == null ? null : new NativeBackend(table);
 
     internal static IBackend? Backend() => Override ?? NativeBackend.Instance;
 
@@ -376,7 +374,7 @@ public sealed unsafe class GameFunctionsView
         private static volatile NativeBackend? _instance;
         private readonly NativeTable* _t;
 
-        private NativeBackend(NativeTable* t) => _t = t;
+        internal NativeBackend(NativeTable* t) => _t = t;
 
         internal static NativeBackend? Instance
         {
@@ -446,16 +444,29 @@ public sealed unsafe class GameFunctionsView
         {
             fixed (NativeInfo* p = &raw)
             {
+                var id = ReadCString(p->Id, 96);
+                if ((p->Flags & InfoIdOmitted) != 0 || ((p->Flags & InfoDynamic) != 0 && id.Length == 0))
+                {
+                    id = LibraryGameCatalog.TryReadEntryText(p->StableId, LibraryGameTextField.Id, out var fullId)
+                        ? fullId
+                        : "";
+                }
+                var displayName = (p->Flags & InfoDynamic) != 0 &&
+                    LibraryGameCatalog.TryReadEntryText(p->StableId, LibraryGameTextField.DisplayName, out var fullDn) &&
+                    fullDn.Length > 0
+                    ? fullDn
+                    : ReadCString(p->DisplayName, 96);
                 return new EntryRaw(
-                    ReadCString(p->Id, 96),
-                    ReadCString(p->DisplayName, 96),
+                    id,
+                    displayName,
                     p->Stability,
                     p->Side,
                     p->State,
                     ReadCString(p->Capability, 64),
                     (int)p->SubscriberCount,
                     (int)p->OverrideCount,
-                    (int)p->ConflictCount);
+                    (int)p->ConflictCount,
+                    p->Flags);
             }
         }
 

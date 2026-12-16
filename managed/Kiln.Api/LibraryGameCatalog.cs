@@ -1,8 +1,29 @@
 // SPDX-License-Identifier: MIT
+using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Kiln;
+
+internal enum LibraryGameTextField : uint
+{
+    Id = 1,
+    DisplayName = 2,
+    Owner = 3,
+    Version = 4,
+}
+
+internal interface ILibraryGameNameResolver
+{
+    bool TryReadText(uint stableId, LibraryGameTextField field, out string text);
+}
+
+internal interface ILibraryGameAdapterNotifier : ILibraryGameAdapterState
+{
+    void SetStateObserver(Action? onStateChanged);
+}
 
 internal sealed record LibraryGameRow(
     string Id,
@@ -17,11 +38,46 @@ internal sealed record LibraryGameRow(
 internal static class LibraryGameCatalog
 {
     private const int MaxIdLength = 256;
+    internal const uint DynamicIdMin = 0x80000000u;
+    internal const uint DynamicIdMax = 0xFFFFFFFEu;
 
     private static readonly object Gate = new();
     private static readonly ConditionalWeakTable<ModContext, Entry> Entries = new();
     private static long _sequence;
     private static int _attached;
+    private static ILibraryGameNameResolver? _nameResolver;
+
+    /// <summary>Deterministic nonzero uint32 stable_id in [0x80000000, 0xFFFFFFFE] matching C++
+    /// GameFunctionsCore::derive_dynamic_stable_id bit-for-bit.</summary>
+    internal static uint DeriveStableId(string? id)
+    {
+        if (string.IsNullOrEmpty(id)) return 0u;
+        var utf8Len = Encoding.UTF8.GetByteCount(id);
+        if (utf8Len == 0 || utf8Len > MaxIdLength) return 0u;
+        Span<byte> buf = stackalloc byte[21 + utf8Len];
+        "kiln.gameFunction.v1\0"u8.CopyTo(buf);
+        Encoding.UTF8.GetBytes(id, buf[21..]);
+        Span<byte> digest = stackalloc byte[32];
+        SHA256.HashData(buf, digest);
+        var raw = BinaryPrimitives.ReadUInt32LittleEndian(digest);
+        var sid = DynamicIdMin | (raw & 0x7FFFFFFFu);
+        return sid > DynamicIdMax ? DynamicIdMin : sid;
+    }
+
+    internal static void SetNameResolver(ILibraryGameNameResolver? resolver) =>
+        Volatile.Write(ref _nameResolver, resolver);
+
+    internal static void ClearNameResolver(ILibraryGameNameResolver expected) =>
+        Interlocked.CompareExchange(ref _nameResolver, null, expected);
+
+    internal static bool TryReadEntryText(uint stableId, LibraryGameTextField field, out string text)
+    {
+        var resolver = Volatile.Read(ref _nameResolver);
+        if (resolver is not null && stableId != 0 && resolver.TryReadText(stableId, field, out text))
+            return true;
+        text = "";
+        return false;
+    }
 
     private sealed class Entry(long sequence, Func<LibraryGameRow[]> snapshot, Func<string?> onUnload, Action onRetire)
     {

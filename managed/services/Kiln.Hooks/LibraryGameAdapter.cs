@@ -527,7 +527,7 @@ internal static class LibraryGameThreadState
 /// </summary>
 /// <typeparam name="TRequest">Portable by-value request type.</typeparam>
 /// <typeparam name="TReply">Portable by-value reply type.</typeparam>
-public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable, ILibraryGameAdapterState
+public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable, ILibraryGameAdapterNotifier
 {
     private readonly ModContext _mod;
     private readonly SigDescriptor _sig;
@@ -537,6 +537,7 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable, I
     private readonly Action _onRetire;
     private HookHandle? _hook;
     private LibraryGameSource<TRequest, TReply> _source;
+    private Action? _stateObserver;
     private int _ready;
     private int _closed;
     private int _unavailableLogged;
@@ -577,6 +578,13 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable, I
     public string? HookReason => _hook?.Reason;
 
     LibraryStatus ILibraryGameAdapterState.RegistrationStatus => RegistrationStatus;
+    void ILibraryGameAdapterNotifier.SetStateObserver(Action? observer) => Volatile.Write(ref _stateObserver, observer);
+
+    private void NotifyStateChanged()
+    {
+        try { Volatile.Read(ref _stateObserver)?.Invoke(); }
+        catch { /* observer must not disrupt adapter lifecycle */ }
+    }
 
     private LibraryStatus RegistrationStatus => HookState switch
     {
@@ -660,6 +668,7 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable, I
             return new(false, hookResult.Reason ?? $"typed hook on '{sig.Symbol}' was refused", null);
 
         adapter._hook = hookResult.Handle;
+        adapter._hook?.SetStateChanged(adapter.NotifyStateChanged);
         try
         {
             adapter._source = libraries.DefineGameAdapter(key, adapter.InvokeOriginal);
@@ -697,7 +706,11 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable, I
         _mod.UnloadStarting -= _onUnloadStarting;
         _mod.Retiring -= _onRetire;
         var hook = Interlocked.Exchange(ref _hook, null);
+        hook?.SetStateChanged(null);
         hook?.Remove();
+        var observer = Interlocked.Exchange(ref _stateObserver, null);
+        try { observer?.Invoke(); }
+        catch { /* observer must not disrupt adapter teardown */ }
     }
 
     // Real game-originated invocation entering through TypedHooks.Detour (and direct-call passthrough).
@@ -843,7 +856,7 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable, I
 /// </summary>
 /// <typeparam name="TRequest">Portable request shape declared in the member contract.</typeparam>
 /// <typeparam name="TReply">Portable reply shape declared in the member contract.</typeparam>
-public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable, ILibraryGameAdapterState
+public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable, ILibraryGameAdapterNotifier
 {
     private const int InitialScopeCapacity = 8;
 
@@ -870,6 +883,7 @@ public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable, ILibraryG
     private Func<TRequest, LibraryAnswer<TReply>>? _directOriginal;
     private VerifiedCallback? _lastVerified;
     private LibraryGameSource<TRequest, TReply> _source;
+    private Action? _stateObserver;
     private int _ready;
     private int _closed;
 
@@ -1021,10 +1035,14 @@ public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable, ILibraryG
         _mod.Retiring -= _onRetire;
         Volatile.Write(ref _directOriginal, null);
         Volatile.Write(ref _lastVerified, null);
+        var observer = Interlocked.Exchange(ref _stateObserver, null);
+        try { observer?.Invoke(); }
+        catch { /* observer must not disrupt bridge teardown */ }
     }
 
     LibraryStatus ILibraryGameAdapterState.RegistrationStatus => Volatile.Read(ref _closed) != 0
         ? LibraryStatus.StaleGeneration : LibraryStatus.Success;
+    void ILibraryGameAdapterNotifier.SetStateObserver(Action? observer) => Volatile.Write(ref _stateObserver, observer);
 
     private bool IsOwnedCallbackFast(Func<TRequest, LibraryAnswer<TReply>> callback)
     {

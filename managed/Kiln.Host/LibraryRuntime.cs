@@ -7,13 +7,14 @@ namespace Kiln.Host;
 /// epochs. No delegate supplied by a mod runs under it. Resolution, activation and dispatch have separate lifetimes.</summary>
 internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibraryStatus> fault,
     LibraryObservationHost? observations = null, ILibraryNumberSource? numbers = null, Func<string, LoadedMod?>? find = null,
-    LibraryPeerHost? peers = null)
+    LibraryPeerHost? peers = null, ILibraryGameRegistry? gameRegistry = null)
 {
     private readonly object _gate = new();
     private readonly LibraryObservationHost? _observations = observations;
     private readonly ILibraryNumberSource? _numberSource = numbers;
     private readonly Func<string, LoadedMod?>? _find = find;
     private readonly LibraryPeerHost? _peerHost = peers;
+    private readonly ILibraryGameRegistry? _gameRegistry = gameRegistry;
     private readonly Dictionary<string, Participant> _owners = new(StringComparer.Ordinal);
     private long _generation;
     private long _serial;
@@ -128,6 +129,11 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
         var failed = new List<string>();
         List<Participant>? toAttach = null;
         List<ModContext>? toDetach = null;
+        List<(Publication Set, List<(Member Member, DynamicPublishSpec Spec)> Items)>? toPublishNative = null;
+        List<(uint Sid, ulong Gen)>? toRetireNative = null;
+        List<(uint Sid, ulong Gen)>? toFreezeNative = null;
+        List<Member>? toSyncNative = null;
+
         lock (_gate)
         {
             foreach (var set in sets.Values.Distinct())
@@ -135,38 +141,182 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                 if (set.Refusal is null && set.Ids.All(id => _owners.TryGetValue(id, out var mod)
                     && mod.Set == set && mod.Configured && !mod.Closing) && PublishObservations(set))
                 {
-                    set.Open = true;
-                    foreach (var id in set.Ids)
-                        if (_owners.TryGetValue(id, out var owner) && owner.HasGameFunctions)
+                    if (_gameRegistry is not null)
+                    {
+                        List<(Member Member, DynamicPublishSpec Spec)>? items = null;
+                        foreach (var id in set.Ids)
                         {
-                            owner.CatalogAttached = true;
-                            (toAttach ??= []).Add(owner);
+                            if (!_owners.TryGetValue(id, out var owner)) continue;
+                            foreach (var member in owner.Members.Values)
+                            {
+                                if (!member.GameFunction) continue;
+                                (items ??= []).Add((member, BuildPublishSpecLocked(member)));
+                            }
                         }
+                        if (items is not null)
+                        {
+                            (toPublishNative ??= []).Add((set, items));
+                            continue;
+                        }
+                    }
+
+                    set.Open = true;
+                    if (_gameRegistry is null)
+                    {
+                        foreach (var id in set.Ids)
+                            if (_owners.TryGetValue(id, out var owner) && owner.HasGameFunctions)
+                            {
+                                owner.CatalogAttached = true;
+                                (toAttach ??= []).Add(owner);
+                            }
+                    }
+                    else
+                    {
+                        // A set without new providers may still have subscribed to an already-published provider's gameFunction.
+                        CollectSubscribedGameMembersLocked(set, ref toSyncNative);
+                    }
                 }
                 else
                 {
                     failed.AddRange(set.Ids);
                     // Do not let another alias publish a ticket left behind by a failed candidate.
                     foreach (var id in set.Ids)
-                        if (_owners.TryGetValue(id, out var owner) && owner.Set == set && owner.CloseLocked())
+                        if (_owners.TryGetValue(id, out var owner) && owner.Set == set &&
+                            owner.CloseLocked(ref toRetireNative, ref toSyncNative))
                             (toDetach ??= []).Add(owner.Mod.ModContext);
                     foreach (var group in set.Functions.Values)
                         foreach (var grant in group) grant.Close();
                 }
             }
         }
+
+        if (toPublishNative is not null && _gameRegistry is { } reg)
+        {
+            foreach (var (set, items) in toPublishNative)
+            {
+                var published = new List<(Member Member, uint Sid, ulong Gen)>(items.Count);
+                var ok = true;
+                foreach (var (member, spec) in items)
+                {
+                    Interlocked.Increment(ref member.Provider.Outstanding);
+                    if (reg.TryPublish(in spec, out var sid, out var gen, out _))
+                    {
+                        published.Add((member, sid, gen));
+                    }
+                    else
+                    {
+                        Interlocked.Decrement(ref member.Provider.Outstanding);
+                        ok = false;
+                        break;
+                    }
+                }
+
+                if (ok)
+                {
+                    var committed = false;
+                    lock (_gate)
+                    {
+                        if (set.Refusal is null && set.Ids.All(id => _owners.TryGetValue(id, out var mod)
+                            && mod.Set == set && mod.Configured && !mod.Closing))
+                        {
+                            foreach (var (member, sid, gen) in published)
+                            {
+                                member.NativeStableId = sid;
+                                member.NativeGeneration = gen;
+                                member.NativeFrozen = false;
+                                member.NativeRetired = false;
+                                if (member.Adapter is ILibraryGameAdapterNotifier notifier)
+                                {
+                                    var captured = member;
+                                    notifier.SetStateObserver(() => OnAdapterStateChanged(captured));
+                                }
+                                if (member.AdapterStatus is LibraryStatus.Unavailable or LibraryStatus.StaleGeneration)
+                                {
+                                    member.NativeFrozen = true;
+                                    (toFreezeNative ??= []).Add((sid, gen));
+                                }
+                                else
+                                {
+                                    (toSyncNative ??= []).Add(member);
+                                }
+                            }
+                            set.Open = true;
+                            CollectSubscribedGameMembersLocked(set, ref toSyncNative);
+                            committed = true;
+                        }
+                        else
+                        {
+                            failed.AddRange(set.Ids);
+                            foreach (var id in set.Ids)
+                                if (_owners.TryGetValue(id, out var owner) && owner.Set == set &&
+                                    owner.CloseLocked(ref toRetireNative, ref toSyncNative))
+                                    (toDetach ??= []).Add(owner.Mod.ModContext);
+                            foreach (var group in set.Functions.Values)
+                                foreach (var grant in group) grant.Close();
+                        }
+                    }
+                    if (!committed)
+                    {
+                        foreach (var (_, sid, gen) in published)
+                            reg.Retire(sid, gen);
+                    }
+                }
+                else
+                {
+                    foreach (var (_, sid, gen) in published)
+                        reg.Retire(sid, gen);
+                    lock (_gate)
+                    {
+                        set.Refusal ??= "Unavailable: community game function publication was refused by the core registry.";
+                        failed.AddRange(set.Ids);
+                        foreach (var id in set.Ids)
+                            if (_owners.TryGetValue(id, out var owner) && owner.Set == set &&
+                                owner.CloseLocked(ref toRetireNative, ref toSyncNative))
+                                (toDetach ??= []).Add(owner.Mod.ModContext);
+                        foreach (var group in set.Functions.Values)
+                            foreach (var grant in group) grant.Close();
+                    }
+                }
+            }
+        }
+
+        if (toRetireNative is not null && _gameRegistry is { } retireReg)
+            foreach (var (sid, gen) in toRetireNative) retireReg.Retire(sid, gen);
+        if (toFreezeNative is not null && _gameRegistry is { } freezeReg)
+            foreach (var (sid, gen) in toFreezeNative) freezeReg.Freeze(sid, gen, NativeLibraryGameRegistry.StateUnavailable);
         if (toDetach is not null)
             foreach (var context in toDetach) DetachCatalog(context);
         if (toAttach is not null) PublishCatalog(toAttach);
+        if (toSyncNative is not null)
+        {
+            var seen = new HashSet<Member>();
+            foreach (var member in toSyncNative)
+                if (seen.Add(member)) SyncDynamicMember(member);
+        }
         return failed.ToArray();
+    }
+
+    private void CollectSubscribedGameMembersLocked(Publication set, ref List<Member>? toSync)
+    {
+        foreach (var id in set.Ids)
+        {
+            if (!_owners.TryGetValue(id, out var owner)) continue;
+            foreach (var right in owner.Rights)
+                if (right is Link && right.Target.GameFunction && right.Target.NativeGeneration != 0 && !right.Target.NativeRetired)
+                    (toSync ??= []).Add(right.Target);
+        }
     }
 
     internal void Stop()
     {
         List<ModContext>? toDetach = null;
+        List<(uint Sid, ulong Gen)>? toRetire = null;
+        List<Member>? toSync = null;
         lock (_gate)
             foreach (var owner in _owners.Values.ToArray())
-                if (owner.CloseLocked()) (toDetach ??= []).Add(owner.Mod.ModContext);
+                if (owner.CloseLocked(ref toRetire, ref toSync)) (toDetach ??= []).Add(owner.Mod.ModContext);
+        if (toRetire is not null && _gameRegistry is { } reg)
+            foreach (var (sid, gen) in toRetire) reg.Retire(sid, gen);
         if (toDetach is not null)
             foreach (var context in toDetach) DetachCatalog(context);
     }
@@ -236,20 +386,31 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
 
         internal string? Close()
         {
-            string? barrier;
             bool detach;
+            List<(uint Sid, ulong Gen)>? toRetire = null;
+            List<Member>? toSync = null;
             lock (runtime._gate)
             {
-                detach = CloseLocked();
-                var pending = Volatile.Read(ref Outstanding);
-                barrier = Inside == 0 && pending == 0 ? null :
-                    $"library generation {Generation} has {Inside} active admissions and {pending} retiring observations";
+                detach = CloseLocked(ref toRetire, ref toSync);
+            }
+            if (toRetire is not null && runtime._gameRegistry is { } reg)
+                foreach (var (sid, gen) in toRetire) reg.Retire(sid, gen);
+            if (toSync is not null)
+            {
+                var seen = new HashSet<Member>();
+                foreach (var m in toSync)
+                    if (seen.Add(m)) runtime.SyncDynamicMember(m);
             }
             if (detach) DetachCatalog(Mod.ModContext);
-            return barrier;
+            lock (runtime._gate)
+            {
+                var pending = Volatile.Read(ref Outstanding);
+                return Inside == 0 && pending == 0 ? null :
+                    $"library generation {Generation} has {Inside} active admissions and {pending} retiring observations";
+            }
         }
 
-        internal bool CloseLocked()
+        internal bool CloseLocked(ref List<(uint Sid, ulong Gen)>? toRetire, ref List<Member>? toSync)
         {
             var detach = CatalogAttached;
             CatalogAttached = false;
@@ -257,9 +418,23 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
             Closing = true;
             if (runtime._owners.GetValueOrDefault(Id) == this) runtime._owners.Remove(Id);
             PeerPump?.Retire();
-            foreach (var right in Rights.ToArray()) right.Detach();
+            foreach (var right in Rights.ToArray())
+            {
+                if (right is Link && right.Target.GameFunction && right.Target.Provider != this &&
+                    right.Target.NativeGeneration != 0 && !right.Target.NativeRetired)
+                    (toSync ??= []).Add(right.Target);
+                right.Detach();
+            }
             foreach (var member in Members.Values)
             {
+                if (member.Adapter is ILibraryGameAdapterNotifier notifier)
+                    notifier.SetStateObserver(null);
+                if (member.GameFunction && member.NativeGeneration != 0 && !member.NativeRetired)
+                {
+                    member.NativeFrozen = true;
+                    member.NativeRetired = true;
+                    (toRetire ??= []).Add((member.NativeStableId, member.NativeGeneration));
+                }
                 foreach (var right in member.Rights.ToArray()) right.Detach();
                 member.Grant?.Close();
                 member.Release();
@@ -367,6 +542,8 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
         {
             if (!Authenticated(this) || !Owns(handler)) return new(LibraryStatus.UnauthorizedOrigin);
             var requested = new PointOrder { Priority = order.Priority, Before = order.Before.ToArray(), After = order.After.ToArray() };
+            Member? syncTarget = null;
+            LibrarySubscription result;
             lock (runtime._gate)
             {
                 if (!Setup && runtime.CaptureLocked(this).Status != LibraryStatus.Success)
@@ -392,9 +569,10 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                     LastRemoval?.Remove(member.Declaration.Id);
                     member.Links.Add(hook);
                     member.Reorder();
-                    return new(hook);
+                    if (member.NativeGeneration != 0 && !member.NativeRetired) syncTarget = member;
+                    result = new(hook);
                 }
-                if (member.Grant is { } grant)
+                else if (member.Grant is { } grant)
                 {
                     if (!Setup || runtime._observations is not { } host || grant.Closed)
                         return new(LibraryStatus.UnauthorizedOrigin);
@@ -409,12 +587,17 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                     return new(new Observation(this, member, grant, host.Driver, value => receive(checked((uint)value)),
                         requested.Priority, ++runtime._serial));
                 }
-                var row = new Link(this, member, handler, requested, ++runtime._serial);
-                LastRemoval?.Remove(member.Declaration.Id);
-                member.Links.Add(row);
-                member.Reorder();
-                return new(row);
+                else
+                {
+                    var row = new Link(this, member, handler, requested, ++runtime._serial);
+                    LastRemoval?.Remove(member.Declaration.Id);
+                    member.Links.Add(row);
+                    member.Reorder();
+                    return new(row);
+                }
             }
+            if (syncTarget is not null) runtime.SyncDynamicMember(syncTarget);
+            return result;
         }
     }
 }

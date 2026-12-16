@@ -97,20 +97,30 @@ public sealed class HookHandle : IDisposable
     private int _state = (int)HookRegistrationState.Installed;
     private HookHandle? _deferred;
     private string? _reason;
+    private Action? _stateChanged;
     /// <summary>Pending until the next safe tick; Installed, Refused, or Removed afterwards.</summary>
     public HookRegistrationState State => (HookRegistrationState)Volatile.Read(ref _state);
     /// <summary>The late installation refusal, or null.</summary>
     public string? Reason => Volatile.Read(ref _reason);
     internal static HookHandle NewPending() => new(0, 0) { _state = (int)HookRegistrationState.Pending };
+    internal void SetStateChanged(Action? callback) => Volatile.Write(ref _stateChanged, callback);
+    private void NotifyStateChanged()
+    {
+        try { Volatile.Read(ref _stateChanged)?.Invoke(); }
+        catch { /* observer must not disrupt hook lifecycle */ }
+    }
     internal void Complete(HookResult result)
     {
+        var notify = false;
         lock (this)
         {
             if (State == HookRegistrationState.Removed) { result.Handle?.Remove(); return; }
             _deferred = result.Handle;
             _reason = result.Reason;
             Volatile.Write(ref _state, (int)(result.Ok ? HookRegistrationState.Installed : HookRegistrationState.Refused));
+            notify = true;
         }
+        if (notify) NotifyStateChanged();
     }
     private long _cookie;
     internal ulong Native;
@@ -130,8 +140,10 @@ public sealed class HookHandle : IDisposable
     /// owner's handler simply leaves the chain.</summary>
     public void Remove()
     {
+        bool notify;
         lock (this)
         {
+            notify = Volatile.Read(ref _state) != (int)HookRegistrationState.Removed;
             Volatile.Write(ref _state, (int)HookRegistrationState.Removed);
             _deferred?.Remove(); _deferred = null;
             if (_isGameFunction)
@@ -145,6 +157,7 @@ public sealed class HookHandle : IDisposable
                 Hooks.Remove(this, ref _cookie);
             }
         }
+        if (notify) NotifyStateChanged();
     }
     /// <summary>Removes the hook or patch, like <see cref="Remove"/>. Calling it again does nothing.</summary>
     public void Dispose() => Remove();

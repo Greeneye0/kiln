@@ -188,7 +188,7 @@ public sealed class CommunityGameRegistryTests : IDisposable
     }
 
     [Fact]
-    public void BuiltInFunctionsStayUnchangedAndTakePrecedenceOverCommunityCollisions()
+    public void UnifiedNativeBackendSurfacesDynamicCommunityEntriesWithoutMergingSideCatalog()
     {
         var fake = new FakeBackend();
         fake.Entries.Add(new GameFunctionsView.EntryRaw(
@@ -200,6 +200,9 @@ public sealed class CommunityGameRegistryTests : IDisposable
         fake.Entries.Add(new GameFunctionsView.EntryRaw(
             "combat.applyDamage", "Apply Damage", Stability: 3, Side: 1, State: 2,
             Capability: "combat.damage", SubscriberCount: 2, OverrideCount: 2, ConflictCount: 1));
+        fake.Entries.Add(new GameFunctionsView.EntryRaw(
+            "orchard:api.harvest", "Orchard Api Harvest", Stability: 3, Side: 1, State: 2,
+            Capability: "", SubscriberCount: 2, OverrideCount: 2, ConflictCount: 1, Flags: 1u));
         fake.Report = JsonSerializer.Serialize(new
         {
             format = 1,
@@ -212,16 +215,24 @@ public sealed class CommunityGameRegistryTests : IDisposable
                     winner = "mod:beta",
                     losers = new[] { new { owner = "mod:alpha", label = "0xDEADBEEF" } },
                 },
+                new
+                {
+                    function = "orchard:api.harvest",
+                    displayName = "Orchard Api Harvest",
+                    stability = "community",
+                    winner = "mod:b",
+                    losers = new[] { new { owner = "mod:a", label = "orchard:api.harvest" } },
+                },
             },
         });
         GameFunctionsView.Override = fake;
 
+        // Side catalog entries must NOT be merged or double-counted while a native backend is live.
         var orchard = MakeMod("orchard");
         LibraryGameCatalog.Attach(orchard, () =>
         [
             MakeRow(id: "orchard:api.harvest", state: "hooked", subscribers: ["a", "b"], overrides: ["a", "b"]),
-            // Attempts to shadow an internal built-in entry with the same ID must never succeed.
-            MakeRow(id: "orchard:secret.internal", state: "resolved", subscribers: ["x", "y"], overrides: ["x", "y"]),
+            MakeRow(id: "orchard:only.sidecatalog", state: "resolved", subscribers: ["x", "y"], overrides: ["x", "y"]),
         ]);
 
         var all = Registries.GameFunctions.All();
@@ -230,22 +241,26 @@ public sealed class CommunityGameRegistryTests : IDisposable
         Assert.Contains(all, f => f.Id == "orchard:api.harvest" && f.Stability == "community");
         Assert.DoesNotContain(all, f => f.Id == "engine.internalLoop");
         Assert.DoesNotContain(all, f => f.Id == "orchard:secret.internal");
+        Assert.DoesNotContain(all, f => f.Id == "orchard:only.sidecatalog");
 
         Assert.Null(Registries.GameFunctions.Find("engine.internalLoop"));
         Assert.Null(Registries.GameFunctions.Find("orchard:secret.internal"));
+        Assert.Null(Registries.GameFunctions.Find("orchard:only.sidecatalog"));
         Assert.Equal("Apply Damage", Registries.GameFunctions.Find("combat.applyDamage")!.DisplayName);
-        Assert.Equal("Orchard Api Harvest", Registries.GameFunctions.Find("orchard:api.harvest")!.DisplayName);
+        var comm = Registries.GameFunctions.Find("orchard:api.harvest");
+        Assert.NotNull(comm);
+        Assert.Equal("community", comm.Stability);
+        Assert.Equal("Orchard Api Harvest", comm.DisplayName);
 
         var conflicts = Registries.GameFunctions.Conflicts();
         Assert.Equal(2, conflicts.Count);
         Assert.Contains(conflicts, c => c.FunctionId == "combat.applyDamage" && c.Winner == "mod:beta");
-        Assert.Contains(conflicts, c => c.FunctionId == "orchard:api.harvest" && c.Winner == "b" && c.Losers.SequenceEqual(["a"]));
-        Assert.DoesNotContain(conflicts, c => c.FunctionId == "orchard:secret.internal");
+        Assert.Contains(conflicts, c => c.FunctionId == "orchard:api.harvest" && c.Winner == "mod:b" && c.Losers.SequenceEqual(["mod:a"]));
+        Assert.DoesNotContain(conflicts, c => c.FunctionId == "orchard:only.sidecatalog");
 
-        // Malformed native JSON must still surface community conflicts.
+        // Malformed native JSON returns empty cleanly without merging the side catalog.
         fake.Report = "{not-valid-json";
-        var onlyCommunity = Assert.Single(Registries.GameFunctions.Conflicts());
-        Assert.Equal("orchard:api.harvest", onlyCommunity.FunctionId);
+        Assert.Empty(Registries.GameFunctions.Conflicts());
     }
 
     [Fact]
