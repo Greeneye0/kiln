@@ -192,13 +192,12 @@ Direct builds only (the Nexus Mods build has none, above).
   exits while it runs, so the folder stays. The next start removes folders with exactly that name shape, 20 s after
   the start and only when no update of its own is downloading or waiting; a folder still in use stays for the start
   after (`selfupdate/cleanup.rs`).
-- **The notice** (header word Update, Updating, Restart, Updated; the notice under it is one line and its buttons):
-  "Kiln <version>" Skip / Update (Download for an install that can't update itself), "Updating…" with a bar,
-  "Ready to restart" Later / Restart (held, with the reason as its tooltip, while another task runs). From 0.2.0-dev.30.5
-  an update the player started restarts the launcher by itself after a 5 s countdown ("Restarting by itself in 5 s";
-  closing the notice, by Later, its dismiss, Escape or the header word, stops it). It does not while the game runs or
-  Pack Studio or an editor (the save editor, a mod's settings file, a server's settings) has unsaved work: the notice
-  says why it waited and the player restarts (`shell/updateApply.ts`, `shell/unsaved.ts`). A start of the game under
+- The header shows **Update**, **Updating**, **Restart** or **Updated**. The offer has Skip and Update
+  (Download for an install that cannot update itself). A progress bar tracks the download.
+  When the update is ready, the update bar shows the five-second restart countdown or explains why the launcher is
+  waiting. Select **Restart** in the header for details. The details open automatically only when the bar is hidden.
+  **Later** on the bar or closing the details stops the countdown. If the game is running or Pack Studio or an editor
+  has unsaved work, the launcher waits for the player to restart it (`shell/updateApply.ts`, `shell/unsaved.ts`). A start of the game under
   way (Play pressed, the warning before Play, Steam asked and no game yet) and a running task are waited for, then the
   countdown starts. Restart is held while the game starts, and `update_restart` refuses then too (a start this launcher
   tracks that has no game process yet), also for a channel switch's Restart now and the Deck's. A running game does not

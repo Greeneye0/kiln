@@ -39,9 +39,22 @@ async function updateNow(page: Page) {
   // Click the live strip's Update action rather than the transient offer popover so heavy worker load cannot lose the
   // click to the 2 s offer-absorption flight.
   await page.getByTestId("live-update-action").click();
-  const ready = page.getByRole("dialog", { name: "Ready to restart" });
-  await expect(ready).toBeVisible({ timeout: 8000 });
-  return ready;
+  return expectReadyStrip(page);
+}
+
+async function expectReadyStrip(page: Page) {
+  const strip = page.getByTestId("live-update-strip").filter({ has: page.getByRole("button", { name: "Update & Restart" }) });
+  await expect(strip).toBeVisible({ timeout: 8000 });
+  await expect(page.getByRole("dialog", { name: "Ready to restart" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Launcher update: Restart" })).toHaveAttribute("aria-expanded", "false");
+  return strip;
+}
+
+async function showRestartDetails(page: Page) {
+  await page.getByRole("button", { name: "Launcher update: Restart", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Ready to restart" });
+  await expect(dialog).toBeVisible();
+  return dialog;
 }
 
 test("one click: Update, the launcher restarts by itself, and its Kiln goes into the closed game", async ({ page }) => {
@@ -61,16 +74,54 @@ test("one click: Update, the launcher restarts by itself, and its Kiln goes into
   expect((await calls(page)).filter((c) => ["update_install", "update_restart", "update_ack"].includes(c))).toEqual(["update_install", "update_restart", "update_ack"]);
 });
 
-test("Later stops the restart by itself; Restart still restarts", async ({ page }) => {
-  await open(page);
-  const ready = await updateNow(page);
-  await expect(ready.getByTestId("update-restart-in")).toBeVisible();
-  await ready.getByRole("button", { name: "Later" }).click();
-  await page.waitForTimeout(2500);
+// Freeze time before the ready event so a slow worker can never run out the clock mid-click.
+async function readyWithClock(page: Page) {
+  await open(page, "", 5000);
+  const start = Date.now();
+  await page.clock.install({ time: new Date(start) });
+  await page.clock.pauseAt(new Date(start + 60_000));
+  await mock(page, "set", { phase: "ready", ready: { version: "0.2.0-dev.43", source: "frostdev.io", installed: true } });
+  const strip = await expectReadyStrip(page);
+  await expect(strip.getByTestId("update-restart-in")).toHaveText("Restarting by itself in 5 s");
+  return strip;
+}
+
+test("a task pauses both restart controls and the bar shows a fresh countdown when it completes", async ({ page }) => {
+  const ready = await readyWithClock(page);
+  const action = ready.getByRole("button", { name: "Update & Restart" });
+  const task = (state: "running" | "done") => page.evaluate(async (state) => {
+    const { useTasks } = await import("/src/ui/TaskProgress.tsx");
+    useTasks.getState().upsert({
+      id: "restart-test", kind: "pack_build", title: "Save pack", state, progress: null,
+      message: null, started: new Date().toISOString(), finished: state === "done" ? new Date().toISOString() : null,
+    });
+  }, state);
+  await page.clock.fastForward(2000);
+  await expect(ready.getByTestId("update-restart-in")).toHaveText("Restarting by itself in 3 s");
+  await task("running");
+  await expect(ready.getByTestId("update-restart-why")).toHaveText("Waiting for Save pack");
+  await expect(action).toBeDisabled();
+  await page.clock.runFor(7000);
   expect(await restarts(page)).toBe(0);
-  await page.getByRole("button", { name: "Launcher update: Restart", exact: true }).click();
-  await expect(ready.getByTestId("update-restart-in")).toHaveCount(0);
-  await ready.getByRole("button", { name: "Restart", exact: true }).click();
+  await task("done");
+  await expect(action).toBeEnabled();
+  await expect(ready.getByTestId("update-restart-why")).toHaveCount(0);
+  await expect(ready.getByTestId("update-restart-in")).toHaveText("Restarting by itself in 5 s");
+  // The mock dispatches the restart through a 30 ms IPC timer after the five seconds.
+  await page.clock.runFor(5100);
+  await expect.poll(() => restarts(page)).toBe(1);
+});
+
+test("Later stops the restart by itself; Restart still restarts", async ({ page }) => {
+  const ready = await readyWithClock(page);
+  await ready.getByRole("button", { name: "Later" }).click();
+  await page.clock.runFor(7000);
+  expect(await restarts(page)).toBe(0);
+  await expect(ready).toHaveCount(0);
+  const details = await showRestartDetails(page);
+  await expect(details.getByTestId("update-restart-in")).toHaveCount(0);
+  await page.clock.resume();
+  await details.getByRole("button", { name: "Restart", exact: true }).click();
   await expectSuccessStrip(page, "0.2.0-dev.43");
 });
 
@@ -82,7 +133,7 @@ test("while the game runs the launcher does not restart by itself and says why",
   await expect(ready.getByTestId("update-restart-why")).toHaveText("The game is running, so the launcher does not restart by itself. Restart when you like: the new Kiln goes into the game once it closes.");
   await expect(ready.getByTestId("update-restart-in")).toHaveCount(0);
   // the player may still restart: a running game does not hold Restart (the next launcher's install waits for it)
-  const restart = ready.getByRole("button", { name: "Restart", exact: true });
+  const restart = ready.getByRole("button", { name: "Update & Restart" });
   await expect(restart).toBeEnabled();
   await page.waitForTimeout(2500);
   expect(await restarts(page)).toBe(0);
@@ -107,7 +158,7 @@ test("a start of the game during the countdown holds it: Play pressed, then the 
   const why = ready.getByTestId("update-restart-why");
   await expect(why).toHaveText("The game is starting, so the launcher waits.");
   await expect(ready.getByTestId("update-restart-in")).toHaveCount(0);
-  const restart = ready.getByRole("button", { name: "Restart", exact: true });
+  const restart = ready.getByRole("button", { name: "Update & Restart" });
   await expect(restart).toBeDisabled();
   await expect(restart).toHaveAttribute("title", "The game is starting, so the launcher waits.");
   // the backend refuses it too while the start has no game process yet
@@ -127,7 +178,8 @@ test("a start of the game during the countdown holds it: Play pressed, then the 
 test("Escape or the header word closes the notice and stops the restart by itself", async ({ page }) => {
   test.slow();
   await open(page, "", 4000);
-  let ready = await updateNow(page);
+  await updateNow(page);
+  let ready = await showRestartDetails(page);
   await expect(ready.getByTestId("update-restart-in")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(ready).toHaveCount(0);
@@ -141,7 +193,8 @@ test("Escape or the header word closes the notice and stops the restart by itsel
   // (0.2.0-dev.31.13) the page loaded again in the same run of the launcher (its web process ended): Later still holds
   await page.reload();
   await page.locator(".k-splash").waitFor({ state: "detached" });
-  ready = await updateNow(page);
+  await updateNow(page);
+  ready = await showRestartDetails(page);
   await expect(ready.getByRole("button", { name: "Restart", exact: true })).toBeEnabled();
   await page.waitForTimeout(5000);
   await expect(ready.getByTestId("update-restart-in")).toHaveCount(0);
@@ -151,11 +204,30 @@ test("Escape or the header word closes the notice and stops the restart by itsel
   await page.evaluate(() => sessionStorage.clear());
   await page.reload();
   await page.locator(".k-splash").waitFor({ state: "detached" });
-  ready = await updateNow(page);
+  await updateNow(page);
+  ready = await showRestartDetails(page);
   await expect(ready.getByTestId("update-restart-in")).toBeVisible();
   await page.getByRole("button", { name: "Launcher update: Restart", exact: true }).click();
   await expect(ready).toHaveCount(0);
   await page.waitForTimeout(5000);
+  expect(await restarts(page)).toBe(0);
+});
+
+test("a hidden restart strip falls back to details and a visible strip takes over the same countdown", async ({ page }) => {
+  await open(page, "", 12000);
+  const strip = await updateNow(page);
+  const details = page.getByRole("dialog", { name: "Ready to restart" });
+  const hide = await page.addStyleTag({ content: ".k-notice-dock { display: none !important }" });
+  await expect(details.getByTestId("update-restart-in")).toBeVisible();
+  await hide.evaluate((el) => el.remove());
+  await expect(strip.getByTestId("update-restart-in")).toBeVisible();
+  await expect(details).toHaveCount(0);
+  await showRestartDetails(page);
+  await page.setViewportSize({ width: 960, height: 600 });
+  await expect(details).toBeVisible();
+  await details.getByRole("button", { name: "Later" }).click();
+  await expect(strip.getByTestId("update-restart-in")).toHaveCount(0);
+  await expect(details).toHaveCount(0);
   expect(await restarts(page)).toBe(0);
 });
 

@@ -197,26 +197,27 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
       syncNoticeHeight(root, null, false);
       return;
     }
+    const strip = dock.querySelector<HTMLElement>("[data-updated-version], [data-restart-version]");
+    const ready = strip?.dataset.restartVersion;
     const updateHeight = () => {
       syncNoticeHeight(root, dock, true);
-      // Only a visible success strip counts. The offer's Update button is absent on success.
-      const success = dock.querySelector<HTMLElement>("[data-updated-version]");
-      if (success?.dataset.updatedVersion && isStripTargetShowing(success) && isMeasurableRect(success.getBoundingClientRect())) {
-        useUpdateStore.getState().announceSuccess(success.dataset.updatedVersion, "strip");
+      if (!strip) return;
+      const visible = isStripTargetShowing(strip) && isMeasurableRect(strip.getBoundingClientRect());
+      if (visible && strip.dataset.updatedVersion) {
+        useUpdateStore.getState().announceSuccess(strip.dataset.updatedVersion, "strip");
+      }
+      if (ready) {
+        const readyStrip = visible ? ready : null;
+        if (useUpdateStore.getState().readyStrip !== readyStrip) useUpdateStore.setState({ readyStrip });
       }
     };
     updateHeight();
-    if (typeof ResizeObserver === "undefined") {
-      return () => {
-        syncNoticeHeight(root, null, false);
-      };
-    }
-    const ro = new ResizeObserver(updateHeight);
-    ro.observe(dock);
-    const success = dock.querySelector<HTMLElement>("[data-updated-version]");
-    if (success) ro.observe(success);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateHeight);
+    ro?.observe(dock);
+    if (strip) ro?.observe(strip);
     return () => {
-      ro.disconnect();
+      ro?.disconnect();
+      if (ready && useUpdateStore.getState().readyStrip === ready) useUpdateStore.setState({ readyStrip: null });
       syncNoticeHeight(root, null, false);
     };
   }, [rootRef, hasContent, updateStrip, primaryAnn, extraAnns.length]);
@@ -238,6 +239,8 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
   };
 
   const handleDirectRestart = async () => {
+    // A manual restart takes ownership from the countdown, including when the request fails.
+    window.dispatchEvent(new CustomEvent("k-update-later"));
     setBusyAction("restart");
     try {
       await api.updateRestart();
@@ -486,6 +489,8 @@ function DirectUpdateStrip({
 }) {
   const t = useT();
   const isOk = strip.phase === "justUpdated";
+  const ready = strip.phase === "ready" ? strip.version : null;
+  const restart = useUpdateStore((state) => ready && state.restart?.version === ready ? state.restart : null);
   const pill =
     strip.phase === "ready"
       ? t("liveNotice.pillUpdateReady")
@@ -507,7 +512,7 @@ function DirectUpdateStrip({
 
   return (
     <div className={`k-strip ${isOk ? "sev-ok" : "sev-update-direct"}`} data-testid="live-update-strip"
-      data-updated-version={isOk ? strip.version : undefined}>
+      data-updated-version={isOk ? strip.version : undefined} data-restart-version={ready ?? undefined}>
       <span className="k-strip-lead">
         <span className="k-strip-ico">{icon}</span>
         <span className="k-strip-pill">{pill}</span>
@@ -527,7 +532,9 @@ function DirectUpdateStrip({
               : t("liveNotice.downloading", { version: strip.version })}
           </strong>
         )}
-        {strip.phase === "ready" && <strong>{t("liveNotice.updateReady", { version: strip.version })}</strong>}
+        {ready && <strong>{t("liveNotice.updateReady", { version: ready })}</strong>}
+        {restart && restart.left !== null && <span role="timer" data-testid="update-restart-in">{t("shell.updateNotice.restartingIn", { seconds: restart.left })}</span>}
+        {restart?.why && <span role="status" data-testid="update-restart-why">{restart.why}</span>}
         {strip.phase === "justUpdated" && <strong>{t("liveNotice.justUpdated", { version: strip.version })}</strong>}
       </span>
 
@@ -574,7 +581,7 @@ function DirectUpdateStrip({
             <button type="button" className="k-strip-btn" onClick={onLater}>
               {t("liveNotice.later")}
             </button>
-            <button type="button" className="k-strip-btn primary" disabled={busy === "restart"} onClick={onRestart}>
+            <button type="button" className="k-strip-btn primary" disabled={busy === "restart" || !!restart?.blocked} title={restart?.blocked ?? undefined} onClick={onRestart}>
               {t("liveNotice.restartNow")}
             </button>
           </>

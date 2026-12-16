@@ -1,5 +1,5 @@
 // The launcher update in the header: a word beside the tasks (Update, Updating, Restart, Updated) and its notice,
-// which drops under the header by itself when an update is found, is ready or was just installed. Each state is one line
+// which opens for a new offer or when the bar cannot show a ready or installed update. Each state is one line
 // and its buttons; sources, fallbacks and failures go to launcher.log, and a failed download is a short toast.
 //   available     "Kiln <version>"        Skip, Update (or Download for a .deb or development build)
 //   downloading   "Updating…" and a bar
@@ -23,7 +23,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import * as api from "../api/commands";
 import type { UpdateStatus } from "../api/commands";
 import { useDistribution, useGame, useGameStatus, useRuntimeChanges } from "../api/hooks";
-import { useUpdate, useUpdateFeed, useUpdateStore } from "../api/update";
+import { readyVersion, useUpdate, useUpdateFeed, useUpdateStore } from "../api/update";
 import { buildLabel } from "../api/channel";
 import { Button, IconButton, ProgressBar, toast, useTasks, waitTask } from "../ui";
 import { updateGame } from "./runtimeChange";
@@ -123,8 +123,18 @@ function SelfUpdateTray() {
   const holdVersionRef = useRef<string | null>(null);
   const holdRemainingRef = useRef<number>(ABSORB_HOLD_MS);
   const holdStartedAtRef = useRef<number | null>(null);
-  // both run whether the notice is open or not: closing it (Later) does not stop them
+  // Keep the restart clock alive when the strip takes over from the automatic card.
   const plan = useRestartAfterUpdate(s);
+  const ready = readyVersion(s);
+  const readyStrip = useUpdateStore((x) => x.readyStrip);
+  const { left, why, blocked } = plan;
+  useLayoutEffect(() => {
+    useUpdateStore.setState({ restart: ready ? { version: ready, left, why, blocked } : null });
+  }, [ready, left, why, blocked]);
+  useEffect(() => {
+    // Read the latest measurement after the bar's layout effect, including late mounts and hidden bars.
+    if (ready) useUpdateStore.getState().syncReady();
+  }, [ready, readyStrip]);
   const apply = useApplyAfterUpdate(s);
   const updatedTo = s?.justUpdated?.to;
   useEffect(() => {
@@ -418,7 +428,7 @@ function useRestartAfterUpdate(s: UpdateStatus | null): RestartPlan {
   // (0.2.0-dev.32.9) no countdown out of sight: a window hidden in the tray (or minimised) never restarts by itself into
   // the update and comes back up on its own; the countdown starts once the window is shown again
   const away = usePageHidden();
-  const version = s?.phase === "ready" && s.ready && !s.switching ? s.ready.version : null;
+  const version = readyVersion(s);
   // per ready version: held (the game or unsaved work held it: it stays with the player) or stopped (Later, a failure);
   // kept for this run of the launcher, so a page loaded again after its web process ended keeps them (updateApply.ts)
   const [decided, setDecided] = useState<Partial<Record<string, RestartDecision>>>(() => loadDecided(sessionStore()));
@@ -435,11 +445,15 @@ function useRestartAfterUpdate(s: UpdateStatus | null): RestartPlan {
     if (version && mode === "auto" && (holdKind === "game" || holdKind === "unsaved")) setDecided((d) => ({ ...d, [version]: "held" }));
   }, [version, mode, holdKind]);
   const counting = !!version && mode === "auto" && !hold && !unknown && !away;
-  const [deadline, setDeadline] = useState<number | null>(null);
-  useEffect(() => { setDeadline(counting ? Date.now() + restartDelay() : null); }, [counting, version]);
   const [now, setNow] = useState(() => Date.now());
+  const [deadline, setDeadline] = useState<number | null>(null);
   useEffect(() => {
-    if (deadline === null || !version) return;
+    const start = Date.now();
+    setNow(start);
+    setDeadline(counting ? start + restartDelay() : null);
+  }, [counting, version]);
+  useEffect(() => {
+    if (deadline === null || !version || !counting) return;
     const tick = setInterval(() => setNow(Date.now()), 250);
     const go = setTimeout(() => {
       api.updateRestart().catch((e) => {
@@ -448,7 +462,7 @@ function useRestartAfterUpdate(s: UpdateStatus | null): RestartPlan {
       });
     }, Math.max(0, deadline - Date.now()));
     return () => { clearInterval(tick); clearTimeout(go); };
-  }, [deadline, version]);
+  }, [deadline, version, counting]);
   const why = !version || mode === "stopped" ? null
     : hold?.kind === "game" ? t("shell.updateNotice.holdGame")
     : hold?.kind === "launch" ? t("shell.updateNotice.holdLaunch")
@@ -456,7 +470,7 @@ function useRestartAfterUpdate(s: UpdateStatus | null): RestartPlan {
     : hold?.kind === "unsaved" ? (hold.who === "studio" ? t("shell.updateNotice.holdStudio") : t("shell.updateNotice.holdEditor"))
     : hold?.kind === "task" ? t("shell.updateNotice.waitingFor", { task: hold.title }) : null;
   return {
-    left: deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null,
+    left: counting && deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null,
     why,
     blocked: launching ? t("shell.updateNotice.holdLaunch")
       : writing ? t("shell.updateNotice.holdWriting")
@@ -614,6 +628,7 @@ function ReadyCard({ plan, onClose }: { plan: RestartPlan; onClose: () => void }
   const [busy, setBusy] = useState(false);
   const later = () => { plan.stop(); onClose(); };
   const restart = async () => {
+    plan.stop();
     setBusy(true);
     try { await api.updateRestart(); } catch (e) { toast.error(e, t("shell.channelSwitch.restartFailed")); setBusy(false); }
   };
