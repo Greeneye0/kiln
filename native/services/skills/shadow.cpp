@@ -1017,8 +1017,8 @@ void disarm_shadow_subs_locked(ShadowSubs& s) {
     if (s.is_before) g_disarms.fetch_add(1, std::memory_order_acq_rel);  // the threads' notes are stale from here
     // Unsubscribe before before after on every paired hook.
     s.ui_after.reset();
-    s.conn_before.reset();
     g_bridges_on.store(false, std::memory_order_release);
+    s.conn_before.reset();
     s.reset_before.reset();
     s.reset_after.reset();
     s.spent_after.reset();
@@ -1126,8 +1126,8 @@ void sync_shadow_hooks_locked() {
             logf(KILN_LOG_WARN, "skills: the TreeConnected hook did not install; shadow-to-native bridges are one-way (native -> shadow only)");
         }
     } else if (!want_conn) {
-        if (s.conn_before) s.conn_before.reset();
         g_bridges_on.store(false, std::memory_order_release);
+        if (s.conn_before) s.conn_before.reset();
     }
 }
 
@@ -1343,13 +1343,12 @@ bool shadow_login_waits(const void* unlocked, const uint32_t* ids, const uint8_t
         if (it->second.key && key != it->second.key) {
             // Another player entity (or a freshly spawned unmapped entity) reused this ECS component slot: start fresh.
             it->second = ShadowWait{now, key, now};
+        } else if (!it->second.key && now >= it->second.last_seen && now - it->second.last_seen > kUnmappedMs) {
+            // Stale unmapped entry (abandoned mid-wait or timed out) from an earlier entity at this slot: start fresh.
+            it->second = ShadowWait{now, key, now};
         } else if (!it->second.key && key) {
             if (it->second.since == kGaveUp) it->second = ShadowWait{now, key, now};
             else it->second.key = key, it->second.last_seen = now;
-        } else if (!it->second.key && !key && it->second.since == kGaveUp && now >= it->second.last_seen &&
-                   now - it->second.last_seen > kUnmappedMs) {
-            // Stale unmapped timeout from an earlier entity at this slot: a new unmapped entity starts fresh.
-            it->second = ShadowWait{now, 0, now};
         }
     }
     if (it != g_shadow_waiting.end() && it->second.since == kGaveUp) {
@@ -1366,7 +1365,7 @@ bool shadow_login_waits(const void* unlocked, const uint32_t* ids, const uint8_t
         it = g_shadow_waiting.emplace(a, ShadowWait{now, key, now}).first;
     }
     it->second.last_seen = now;
-    const uint64_t waited = now - it->second.since;
+    const uint64_t waited = now >= it->second.since ? now - it->second.since : 0;
     if (waited < (key ? kShadowWaitMs : kUnmappedMs)) return true;
     it->second.since = kGaveUp;
     logf(KILN_LOG_INFO, "skills: the game's join check of %s waited %llu ms for carried shadow data and now repairs the tree against what is loaded",
@@ -1432,7 +1431,7 @@ void pre_server() {
             const uint64_t now = GetTickCount64();
             std::erase_if(g_shadow_waiting, [&](const auto& kv) {
                 if (kv.second.key != 0) return !g_recorded.count(kv.second.key);
-                return kv.second.since == ~0ull && now >= kv.second.last_seen && now - kv.second.last_seen > kUnmappedMs;
+                return now >= kv.second.last_seen && now - kv.second.last_seen > kUnmappedMs;
             });
         }
     }

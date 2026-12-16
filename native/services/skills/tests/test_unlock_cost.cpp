@@ -1343,16 +1343,29 @@ void kiln323_login_check_native_only_and_wait() {
         g_fake_tick_ms = 53000;                                    // > kUnmappedMs gap: new entity at reused slot!
         CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));
 
-        // Mapped kGaveUp slot reused by a freshly spawned unmapped entity (key == 0) also starts fresh.
+        // Abandoned mid-wait unmapped entry (key == 0, since != kGaveUp) expires after > kUnmappedMs idle so a later
+        // unmapped entity OR newly mapped entity reusing the slot gets a fresh wait instead of an immediate timeout.
+        g_fake_tick_ms = 55000;                                    // > kUnmappedMs idle since 53000
+        CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));   // fresh unmapped wait (not immediate kGaveUp!)
+        g_fake_tick_ms = 55999;
+        CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));
+        g_fake_tick_ms = 58000;                                    // > kUnmappedMs idle since 55999 -> fresh unmapped wait
+        CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));
         map_player(reuse, kOther, /*recorded=*/true);
-        g_fake_tick_ms = 60000;
-        CHECK(!shadow_login_waits(reuse.list, r_ids, r_lv, 256));  // mapped kOther times out
+        g_fake_tick_ms = 60000;                                    // > kUnmappedMs idle since 58000 -> fresh mapped wait!
+        CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));
+        g_fake_tick_ms = 64999;
+        CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));
+        g_fake_tick_ms = 65000;
+        CHECK(!shadow_login_waits(reuse.list, r_ids, r_lv, 256));  // mapped kOther times out after full kShadowWaitMs
+
+        // Mapped kGaveUp slot reused by a freshly spawned unmapped entity (key == 0) also starts fresh.
         {
             std::lock_guard lock(g_mu);
             g_server_addrs.clear();
             publish_owners_locked();  // reuse.list is now unmapped (key == 0)
         }
-        g_fake_tick_ms = 60050;
+        g_fake_tick_ms = 65050;
         CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));  // fresh unmapped wait
 
         map_player(p, kPlayer, /*recorded=*/true);

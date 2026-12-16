@@ -119,7 +119,33 @@ internal static unsafe class GameShadow
     {
         ++_ticks;
         var t = SkillsNative.T;
-        if (t == null || t->ShadowOn() == 0) return;
+        if (t == null) return;
+        if (t->ShadowOn() == 0)
+        {
+            if (!TalentNet.ServerSide)
+            {
+                if (Loaded.Count > 0 || Effects.Count > 0 || _lastBridgesActive.HasValue) ForgetServerSide();
+                return;
+            }
+            if (_lastBridgesActive == true && SkillsNative.BridgesActive() == false)
+            {
+                _lastBridgesActive = false;
+                SentTo.Clear();
+            }
+            if (_lastBridgesActive == false && Loaded.Count > 0 && Players.Available)
+            {
+                foreach (var p in Players.All)
+                {
+                    if (!p.InGame || p.Entity.IsNone) continue;
+                    var e = p.Entity.Value;
+                    if (!Loaded.ContainsKey(e)) continue;
+                    if (Network.PeerOf(p.Entity) is not { State: NetPeerState.Ready } peer || !peer.HasChannel(TalentNet.ChannelName)) continue;
+                    if (SentTo.TryGetValue(e, out var sent) && sent == peer.Id) continue;
+                    if (Send(p.Entity, Get(0, p.Entity))) SentTo[e] = peer.Id;
+                }
+            }
+            return;
+        }
         if (!TalentNet.ServerSide)
         {
             // this process stopped hosting (or never did): nothing here may keep a hosted world's players

@@ -1645,6 +1645,42 @@ void test_bridge_policy() {
         CHECK(!k.pager->faulted() && k.faults.empty());
     }
 
+    // Concurrent world clear() during inline filter_inline_reachable / root_walk_inline defers cleanly without faulting Pager.
+    {
+        bool blocked = true;
+        BridgePolicy policy{[&blocked]() { return blocked; }, is_shadow};
+        Tree t = make_bridge_tree(/*sidecar_size=*/false);
+        World k(t, &l, true, policy);
+        k.in.view_half = 1e9f;
+        put<uint8_t>(k.rec_of(kGuardian) + G::R_UNL, 1);
+        put<uint8_t>(k.rec_of(kGuardian) + G::R_LVL, 1);
+        k.frame();  // prime inline page
+
+        // 1. Interrupted during filter_inline_reachable
+        k.mem.clear_at = k.rec_of(kGuardian) + G::R_UNL;
+        k.mem.clear_on_read = k.pager.get();
+        k.mem.bad_read = k.rec_of(kGuardian) + G::R_UNL;
+        k.d_update(k.page);
+        CHECK(!k.pager->faulted() && k.faults.empty());
+        k.mem.bad_read = 0;
+        k.mem.clear_at = 0;
+        k.frame();  // recovers cleanly
+
+        // 2. Interrupted during root_walk_inline
+        k.in.respec = true;
+        k.frame();
+        k.mem.clear_at = k.rec_of(kGuardian) + G::R_UNL;
+        k.mem.clear_on_read = k.pager.get();
+        k.mem.bad_read = k.rec_of(kGuardian) + G::R_UNL;
+        k.d_root_walk(k.page, get<uintptr_t>(k.page + G::ROOTS), 0, 0);
+        CHECK(!k.pager->faulted() && k.faults.empty());
+        k.mem.bad_read = 0;
+        k.mem.clear_at = 0;
+        k.in.respec = false;
+        k.frame();
+        CHECK(!k.pager->faulted() && k.faults.empty());
+    }
+
     // Fault inside filter_inline_reachable cleanly faults Pager and falls back to ops_.update on the same frame.
     {
         bool blocked = true;

@@ -1038,7 +1038,7 @@ public:
                 ops_.init(state, records);
                 if (!project_inline(m_, state, L_)) return fail_update(state, "projecting the page's nodes");
                 if (!adopt_picks_inline(m_, state, L_, picks)) return fail_update(state, "restoring the page's picks");
-                return run_inline_update(state);
+                return run_inline_update(state, generation);
             }
             adopt_picks(*rebuilt, picks);
             rebuilt->slot0_id = sc->slot0_id;
@@ -1046,11 +1046,11 @@ public:
             if (!store(state, sc, generation)) return empty_page(state);
         } else if (!sc) {
             // the game's Init saw a tree that fit; one that grew past the page's caps since gets a sidecar now
-            if (sig == last_fit_) return run_inline_update(state);
+            if (sig == last_fit_) return run_inline_update(state, generation);
             auto built = std::make_shared<Sidecar>();
             if (!inspect_and_build(sig, L_, nullptr, built.get())) {
                 last_fit_ = sig;
-                return run_inline_update(state);
+                return run_inline_update(state, generation);
             }
             Picks picks{};
             if (!read_picks(m_, state, L_, [&](uint64_t i) { return inline_id(m_, state, L_, i); }, &picks))
@@ -1076,7 +1076,9 @@ public:
         if (!sc) {
             if (serving() && state && policy_.blocked()) {
                 if (depth != 0) return;
-                if (!root_walk_inline(m_, state, entry, skip_id, L_, policy_)) fail("walking the skill tree's roots");
+                const auto generation = generation_.load();
+                const bool walked = root_walk_inline(m_, state, entry, skip_id, L_, policy_);
+                if (!interrupted(state, generation) && !walked) fail("walking the skill tree's roots");
                 return;
             }
             return ops_.root_walk(state, entry, skip_id, depth);
@@ -1295,10 +1297,13 @@ private:
         return true;
     }
 
-    void run_inline_update(uintptr_t state) {
+    void run_inline_update(uintptr_t state, uint64_t generation) {
         ops_.update(state);
-        if (policy_.blocked() && !filter_inline_reachable(m_, state, L_, policy_))
-            fail_update(state, "filtering the page's reachable nodes");
+        if (policy_.blocked()) {
+            const bool ok = filter_inline_reachable(m_, state, L_, policy_);
+            if (interrupted(state, generation)) return;
+            if (!ok) fail_update(state, "filtering the page's reachable nodes");
+        }
     }
 
     Mem& m_;
