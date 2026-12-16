@@ -277,7 +277,27 @@ public sealed unsafe class GameTreeEditTests
     private static int _lastRemoteBridgeSet = -99;
     private static int _remoteBridgeCalls;
     private static uint[] _fakeDisconnected = [];
+    private static readonly Dictionary<uint, Dictionary<uint, int>> FakeShadowTable = new();
     private static readonly List<(uint World, uint Entity, Dictionary<uint, int> Levels)> ShadowSets = new();
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeShadowGet(uint world, uint entity, SkillsNative.ShadowEntry* outEntries, uint cap, uint* outCount)
+    {
+        if (outCount == null) return 1;
+        if (!FakeShadowTable.TryGetValue(entity, out var map))
+        {
+            *outCount = 0;
+            return SkillsNative.Ok;
+        }
+        uint i = 0;
+        foreach (var (node, level) in map)
+        {
+            if (outEntries != null && i < cap) outEntries[i] = new SkillsNative.ShadowEntry { Node = node, Level = (byte)level };
+            ++i;
+        }
+        *outCount = i;
+        return outEntries != null && i > cap ? SkillsNative.BufferTooSmall : SkillsNative.Ok;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeShadowSet(uint world, uint entity, SkillsNative.ShadowEntry* entries, uint count)
@@ -316,9 +336,11 @@ public sealed unsafe class GameTreeEditTests
         table->Base.TableVersion = SkillsNative.Version;
         table->Base.GetStatus = &FakeStatus;
         table->Base.Resource = &FakeResource;
+        table->Base.ShadowGet = &FakeShadowGet;
         table->Base.ShadowSet = &FakeShadowSet;
         table->DisconnectedNative = &FakeDisconnectedNative;
         table->BridgeState = &FakeBridgeState;
+        FakeShadowTable.Clear();
         ShadowSets.Clear();
         _remoteBridgeCalls = 0;
         try
@@ -329,6 +351,8 @@ public sealed unsafe class GameTreeEditTests
         finally
         {
             GameShadow.ForgetClientSide();
+            GameShadow.ForgetServerSide();
+            FakeShadowTable.Clear();
             SkillsNative.UseForTests(null);
             NativeMemory.Free(table);
         }
@@ -412,6 +436,62 @@ public sealed unsafe class GameTreeEditTests
         var callsAfterClear = _remoteBridgeCalls;
         GameShadow.ClientTickCore(true, true, p2, false, false, null);
         Assert.Equal(callsAfterClear, _remoteBridgeCalls);
+    });
+
+    [Fact]
+    public void Mid_session_shadow_off_fault_pushes_bridge_off_to_loaded_and_mid_join_peers_then_cleans_up_on_stop() => WithFakeEx(() =>
+    {
+        var p1 = new EntityId(10);
+        var p2 = new EntityId(20);
+        FakeShadowTable[10u] = new Dictionary<uint, int> { [0x6001u] = 1 };
+        var sent = new List<(uint Entity, Dictionary<uint, int> Levels)>();
+        var peerQueries = 0;
+        IEnumerable<(EntityId, uint)> Peers((EntityId, uint)[] list)
+        {
+            peerQueries++;
+            return list;
+        }
+
+        // 1. Shadow never armed (_lastBridgesActive == null): TickShadowOffCore does zero work and never enumerates peers.
+        GameShadow.TickShadowOffCore(true, false, () => Peers([(p1, 100u)]), (e, lv) => { sent.Add((e.Value, lv)); return true; });
+        Assert.Equal(0, peerQueries);
+        Assert.Empty(sent);
+
+        // 2. Core shadow hook faults mid-session after bridges were active (p1 was already sent under peer 100; p2 finished
+        //    handshake before the fault and enters InGame afterward without ever being in Loaded): BOTH receive the update.
+        GameShadow.SetServerBridgesForTests(true, p1, 100u);
+        GameShadow.TickShadowOffCore(true, false, () => Peers([(p1, 100u), (p2, 200u)]), (e, lv) =>
+        {
+            sent.Add((e.Value, lv));
+            return e != p2;  // simulate transient send failure for p2 on the first tick
+        });
+        Assert.Equal(2, sent.Count);
+        Assert.Equal(10u, sent[0].Entity);
+        Assert.Equal(1, sent[0].Levels[0x6001u]);
+        Assert.Equal(20u, sent[1].Entity);
+        Assert.Empty(sent[1].Levels);
+
+        // 3. Next tick: p1 is deduplicated (already sent for peer 100); p2 retries and succeeds; third tick sends nothing.
+        sent.Clear();
+        GameShadow.TickShadowOffCore(true, false, () => Peers([(p1, 100u), (p2, 200u)]), (e, lv) => { sent.Add((e.Value, lv)); return true; });
+        Assert.Single(sent);
+        Assert.Equal(20u, sent[0].Entity);
+        sent.Clear();
+        GameShadow.TickShadowOffCore(true, false, () => Peers([(p1, 100u), (p2, 200u)]), (e, lv) => { sent.Add((e.Value, lv)); return true; });
+        Assert.Empty(sent);
+
+        // 4. Reconnect with a new peer id on the same entity still gets the bridge-off update.
+        GameShadow.TickShadowOffCore(true, false, () => Peers([(p2, 201u)]), (e, lv) => { sent.Add((e.Value, lv)); return true; });
+        Assert.Single(sent);
+        Assert.Equal(20u, sent[0].Entity);
+
+        // 5. Host stops while ShadowOn() == 0: ForgetServerSide() clears _lastBridgesActive and SentTo so idle ticks stop.
+        sent.Clear();
+        peerQueries = 0;
+        GameShadow.TickShadowOffCore(false, false, () => Peers([(p1, 100u)]), (e, lv) => { sent.Add((e.Value, lv)); return true; });
+        GameShadow.TickShadowOffCore(true, false, () => Peers([(p1, 100u)]), (e, lv) => { sent.Add((e.Value, lv)); return true; });
+        Assert.Equal(0, peerQueries);
+        Assert.Empty(sent);
     });
 
     [Fact]

@@ -120,37 +120,17 @@ internal static unsafe class GameShadow
         ++_ticks;
         var t = SkillsNative.T;
         if (t == null) return;
-        if (t->ShadowOn() == 0)
-        {
-            if (!TalentNet.ServerSide)
-            {
-                if (Loaded.Count > 0 || Effects.Count > 0 || _lastBridgesActive.HasValue) ForgetServerSide();
-                return;
-            }
-            if (_lastBridgesActive == true && SkillsNative.BridgesActive() == false)
-            {
-                _lastBridgesActive = false;
-                SentTo.Clear();
-            }
-            if (_lastBridgesActive == false && Loaded.Count > 0 && Players.Available)
-            {
-                foreach (var p in Players.All)
-                {
-                    if (!p.InGame || p.Entity.IsNone) continue;
-                    var e = p.Entity.Value;
-                    if (!Loaded.ContainsKey(e)) continue;
-                    if (Network.PeerOf(p.Entity) is not { State: NetPeerState.Ready } peer || !peer.HasChannel(TalentNet.ChannelName)) continue;
-                    if (SentTo.TryGetValue(e, out var sent) && sent == peer.Id) continue;
-                    if (Send(p.Entity, Get(0, p.Entity))) SentTo[e] = peer.Id;
-                }
-            }
-            return;
-        }
         if (!TalentNet.ServerSide)
         {
             // this process stopped hosting (or never did): nothing here may keep a hosted world's players
             Skills.ForgetInGameHolders();
             if (Loaded.Count > 0 || Effects.Count > 0 || _lastBridgesActive.HasValue) ForgetServerSide();
+            return;
+        }
+        if (t->ShadowOn() == 0)
+        {
+            TickShadowOffCore(serverSide: true, _lastBridgesActive == true ? SkillsNative.BridgesActive() : null,
+                Players.Available ? ReadyShadowPeers : null, Send);
             return;
         }
         if (!Players.Available) return;
@@ -569,7 +549,46 @@ internal static unsafe class GameShadow
         }
     }
 
-    private static void ForgetServerSide()
+    private static IEnumerable<(EntityId Entity, uint PeerId)> ReadyShadowPeers()
+    {
+        foreach (var p in Players.All)
+        {
+            if (!p.InGame || p.Entity.IsNone) continue;
+            if (Network.PeerOf(p.Entity) is not { State: NetPeerState.Ready } peer || !peer.HasChannel(TalentNet.ChannelName)) continue;
+            yield return (p.Entity, peer.Id);
+        }
+    }
+
+    internal static void SetServerBridgesForTests(bool? active, EntityId sentEntity = default, uint sentPeer = 0)
+    {
+        _lastBridgesActive = active;
+        if (!sentEntity.IsNone) SentTo[sentEntity.Value] = sentPeer;
+    }
+
+    internal static void TickShadowOffCore(bool serverSide, bool? bridgesActive,
+        Func<IEnumerable<(EntityId Entity, uint PeerId)>>? readyPeers, Func<EntityId, Dictionary<uint, int>, bool> send)
+    {
+        if (!serverSide)
+        {
+            Skills.ForgetInGameHolders();
+            if (Loaded.Count > 0 || Effects.Count > 0 || _lastBridgesActive.HasValue) ForgetServerSide();
+            return;
+        }
+        if (_lastBridgesActive == true && bridgesActive == false)
+        {
+            _lastBridgesActive = false;
+            SentTo.Clear();
+        }
+        if (_lastBridgesActive != false || readyPeers is null) return;
+        foreach (var (entity, peerId) in readyPeers())
+        {
+            var e = entity.Value;
+            if (SentTo.TryGetValue(e, out var sent) && sent == peerId) continue;
+            if (send(entity, Get(0, entity))) SentTo[e] = peerId;
+        }
+    }
+
+    internal static void ForgetServerSide()
     {
         Skills.ForgetInGameHolders();
         foreach (var e in Loaded.Keys.ToArray()) Set(0, new EntityId(e), new Dictionary<uint, int>());

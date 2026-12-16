@@ -205,7 +205,10 @@ KilnResult KILN_CALL fake_gf_call(KilnOwner, uint32_t id, KilnCallFrame* f) {
     }
     return KILN_OK;
 }
-void KILN_CALL fake_log(KilnOwner, int32_t, KilnStr) {}
+std::vector<std::string>* g_capture_logs = nullptr;
+void KILN_CALL fake_log(KilnOwner, int32_t, KilnStr msg) {
+    if (g_capture_logs && msg.ptr) g_capture_logs->emplace_back(msg.ptr, msg.len);
+}
 const void* KILN_CALL fake_service(KilnStr name, uint32_t) {
     return std::strncmp(name.ptr, KILN_GATE_FUNCTIONS_SERVICE, name.len) == 0 ? &gf_api : nullptr;
 }
@@ -1160,6 +1163,23 @@ void kiln323_bidirectional_bridge_unlock_and_unlearn() {
     // Once EvasionAttack is already unlocked, Reachable returns false (never re-offers Unlock).
     CHECK(!hk_reach(kEvasion, p.ui, TREE));
 
+    // Unwinding Reachable call never overrides result to true on a shadow bridge.
+    {
+        KilnCallFrame f{};
+        f.gpr[0] = kMultiNative;
+        f.gpr[1] = reinterpret_cast<uintptr_t>(p.ui);
+        f.gpr[2] = reinterpret_cast<uintptr_t>(TREE);
+        f.rax = 0;
+        KilnGameFuncCall c{};
+        c.size = sizeof c;
+        c.func_id = gf::skills::reachable::kStableId;
+        c.flags = KILN_GF_CALL_UNWINDING;
+        c.frame = &f;
+        gf::skills::reachable::AfterEvent ev(&c);
+        on_reach_after(ev);
+        CHECK(!ev.result());
+    }
+
     // Multi-level native node bridged from shadow: locked -> reachable, level 1 < max -> reachable, maxed -> false.
     CHECK(hk_reach(kMultiNative, p.ui, TREE));
     CHECK(hk_set(kMultiNative, p.list, true, TREE));
@@ -1367,6 +1387,41 @@ void kiln323_login_check_native_only_and_wait() {
         }
         g_fake_tick_ms = 65050;
         CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));  // fresh unmapped wait
+
+        // Reused slot arriving with !needs_wait must NOT attribute an earlier entity's abandoned wait, and
+        // non-monotonic timestamps clamp elapsed wait time to 0 ms instead of underflowing.
+        std::vector<std::string> logs;
+        g_capture_logs = &logs;
+        reuse.set_native(kGuardian, true);  // now natively connected -> !needs_wait
+        reuse.read_arrays(r_ids, r_lv);
+        map_player(reuse, kOther, /*recorded=*/true);
+        g_fake_tick_ms = 67000;  // > kUnmappedMs after 65050 -> stale unmapped entry must not log for kOther
+        CHECK(!shadow_login_waits(reuse.list, r_ids, r_lv, 256));
+        CHECK(logs.empty());
+
+        // Different mapped entity's abandoned wait at the same slot must not log for kPlayer.
+        reuse.set_native(kGuardian, false);
+        reuse.read_arrays(r_ids, r_lv);
+        g_fake_tick_ms = 68000;
+        CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));  // kOther starts waiting
+        reuse.set_native(kGuardian, true);
+        reuse.read_arrays(r_ids, r_lv);
+        map_player(reuse, kPlayer, /*recorded=*/true);
+        g_fake_tick_ms = 68100;
+        CHECK(!shadow_login_waits(reuse.list, r_ids, r_lv, 256));
+        CHECK(logs.empty());
+
+        // Same entity with non-monotonic clock jump (now < since) clamps waited time to 0 ms.
+        reuse.set_native(kGuardian, false);
+        reuse.read_arrays(r_ids, r_lv);
+        g_fake_tick_ms = 70000;
+        CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));
+        reuse.set_native(kGuardian, true);
+        reuse.read_arrays(r_ids, r_lv);
+        g_fake_tick_ms = 69900;  // clock moved backwards
+        CHECK(!shadow_login_waits(reuse.list, r_ids, r_lv, 256));
+        CHECK(logs.size() == 1 && logs[0].find("waited 0 ms") != std::string::npos);
+        g_capture_logs = nullptr;
 
         map_player(p, kPlayer, /*recorded=*/true);
     }

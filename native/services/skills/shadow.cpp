@@ -551,7 +551,7 @@ void on_reach_after(gf::skills::reachable::AfterEvent& ev) {
     drop_stale_notes();
     // kiln#323: bidirectional shadow <-> native bridges. When the game's Reachable answered false for a locked native
     // node (not already unlocked/maxed) and a linked shadow node is learned, mark it reachable while TreeConnected is on.
-    if (!ev.cancelled() && !ev.result() && g_any.load(std::memory_order_relaxed) &&
+    if (!ev.cancelled() && !ev.unwinding() && !ev.result() && g_any.load(std::memory_order_relaxed) &&
         g_bridges_on.load(std::memory_order_acquire)) {
         const NodesSnap* ns = g_nodes.get();
         if (ns) {
@@ -1230,14 +1230,16 @@ void set_tree(const std::vector<ShadowNode>& nodes, const std::vector<RepairNode
     ns->sg = repair::make_shadow_graph(nodes, ng->nodes.empty() ? nullptr : ng.get());
     bool was_server = false;
     bool was_client = false;
+    const bool has_shadow = !ns->m.empty();
     {
         std::lock_guard lock(g_mu);
         was_server = g_shadow_active.server();
         was_client = g_shadow_active.client();
-        g_any.store(!ns->m.empty(), std::memory_order_release);
-        sync_shadow_active_locked();
+        if (!has_shadow) g_any.store(false, std::memory_order_release);
         g_native_graph.publish(std::move(ng));
         g_nodes.publish(std::move(ns));
+        if (has_shadow) g_any.store(true, std::memory_order_release);
+        sync_shadow_active_locked();
     }
     {
         std::lock_guard lock(g_subs_mu);
@@ -1332,9 +1334,13 @@ bool shadow_login_waits(const void* unlocked, const uint32_t* ids, const uint8_t
     auto it = g_shadow_waiting.find(a);
     if (!needs_wait) {
         if (it != g_shadow_waiting.end()) {
-            if (it->second.since != kGaveUp && key)
+            const bool same_wait = it->second.key ? it->second.key == key
+                                                  : !(now >= it->second.last_seen && now - it->second.last_seen > kUnmappedMs);
+            if (it->second.since != kGaveUp && key && same_wait) {
+                const uint64_t waited = now >= it->second.since ? now - it->second.since : 0;
                 logf(KILN_LOG_INFO, "skills: the game's join check of entity %u waited %llu ms for carried shadow data",
-                     static_cast<unsigned>(key & 0xffffffffu), static_cast<unsigned long long>(now - it->second.since));
+                     static_cast<unsigned>(key & 0xffffffffu), static_cast<unsigned long long>(waited));
+            }
             g_shadow_waiting.erase(it);
         }
         return false;
