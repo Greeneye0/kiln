@@ -57,7 +57,7 @@ enum: Region, Dungeon, PointOfInterest
 - `Colliders { get; init; } -> IReadOnlyList<BoxCollider>?` — Several boxes in place of one: a table's top and its legs, a doorway's two posts.
 - `Comfort { get; init; } -> PartRef<ComfortBlock>?` — The comfort it gives to whoever rests within range, as a block or the name of one defined once.
 - `Description { get; init; } -> string?` — The description of the item that places it.
-- `Light { get; init; } -> VfxRef?` — A VFX on what stands there, which is where the game's lamps have their light.
+- `Light { get; init; } -> VfxRef?` — A client-side effect on the placed object.
 - `Loot { get; init; } -> LootBlock?` — Where else the item that places it is found: chests, world pickups and drop tables.
 - `Name { get; init; } -> string` — The name of the item that places it, as players read it.
 - `OnInteract { get; init; } -> PartRef<InteractBlock>?` — What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects.

@@ -16,6 +16,12 @@ The provider owns the checked game integration. Other mods import the typed cont
 list the same live entry as `kiln.gate.functions`. Typed subscriptions and compatible numeric
 hooks share one execution order and one override winner.
 
+A community function must allow `edit` for a before hook to change its arguments.
+After hooks receive a read-only copy of the final result. To replace a result, use an
+override if the contract allows it. If a before hook cancels the call, Kiln skips typed
+after handlers. Numeric after hooks that the call reached can still clean up. Check
+`KILN_GF_CALL_CANCELLED` or `GameFunctionCall.Cancelled` before using the result.
+
 For C and C++ callers, look up the provider-qualified name and inspect the entry flags.
 `KILN_GF_INFO_DYNAMIC` identifies a community entry. Check `KILN_GF_INFO_NATIVE_CALLABLE`
 before passing a `KilnCallFrame`, then check the advertised modes for the operation you need.

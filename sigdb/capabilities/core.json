@@ -1693,13 +1693,13 @@
         {
           "site": "cataloged gameFunctions entries and mid-function taps (schema/registry/gameFunctions.json) via kiln.hooks typed and mid chains",
           "mode": "steer",
-          "at": "native/core/src/services/game_functions_service.cpp:199-232"
+          "at": "native/core/src/services/game_functions_service.cpp:200-233"
         }
       ],
       "writes": [
         {
           "what": "invokes cataloged game functions via SEH frame dispatch and allows subscribers to modify call arguments, return values, or tap registers within declared write_mask",
-          "at": "native/core/src/services/game_functions_service.cpp:308-319"
+          "at": "native/core/src/services/game_functions_service.cpp:311-322"
         }
       ],
       "api": [
@@ -1709,9 +1709,9 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_gate_functions.h:75",
-        "native/core/src/services/game_functions_service.cpp:199-257",
-        "native/core/src/services/game_functions_service.cpp:562-594",
-        "native/core/src/services/game_functions_service.cpp:656"
+        "native/core/src/services/game_functions_service.cpp:200-258",
+        "native/core/src/services/game_functions_service.cpp:565-597",
+        "native/core/src/services/game_functions_service.cpp:666"
       ],
       "confidence": "checked",
       "note": "canonical single-hook multiplexer and SEH call gateway for cataloged game functions (schema/registry/gameFunctions.json); each function and tap checks its own sigdb symbol and capability row before resolving or subscribing"
@@ -1945,7 +1945,7 @@
       "evidence": [
         "native/core/src/tasks_host.h:37-61",
         "native/core/src/services/tasks.cpp:236-264",
-        "native/core/src/api.cpp:387"
+        "native/core/src/api.cpp:388"
       ],
       "confidence": "checked",
       "note": "the managed host's lease/hop table over the same pool (tick hops, menu frame); no game memory of its own"
@@ -1979,7 +1979,7 @@
         "native/core/src/tickstats_internal.h:18-24",
         "native/core/src/tickstats_internal.h:47",
         "native/core/src/api.cpp:300",
-        "native/core/src/api.cpp:435",
+        "native/core/src/api.cpp:438",
         "native/core/src/tick.cpp:326-331"
       ],
       "confidence": "checked",

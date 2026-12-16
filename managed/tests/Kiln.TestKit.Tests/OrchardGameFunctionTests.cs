@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX031
-#pragma warning disable KILNX035
 using System.IO.Compression;
 using System.Text.Json;
 using Kiln.Registry;

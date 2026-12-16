@@ -413,14 +413,23 @@ public class RegistryTests
     }
 
     [Fact]
-    public void EveryPublicTypeIsExperimental()
+    public void GameFunctionsAreStableAndDataRegistryMembersKeepTheirOptIn()
     {
         foreach (var t in Asm.GetExportedTypes())
         {
             var a = t.GetCustomAttribute<System.Diagnostics.CodeAnalysis.ExperimentalAttribute>();
-            Assert.True(a is not null, $"{t.FullName} is not [Experimental]");
-            var expected = t.Name.StartsWith("GameFunction", StringComparison.Ordinal) ? "KILNX035" : "KILNX031";
-            Assert.Equal(expected, a!.DiagnosticId);
+            if (t == typeof(Registries) || t.Name.StartsWith("GameFunction", StringComparison.Ordinal))
+                Assert.Null(a);
+            else
+                Assert.Equal("KILNX031", a?.DiagnosticId);
+        }
+        const BindingFlags declared = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.Static;
+        foreach (var m in typeof(Registries).GetMembers(declared))
+        {
+            if (m is MethodInfo { IsSpecialName: true }) continue;
+            var attr = m.GetCustomAttribute<System.Diagnostics.CodeAnalysis.ExperimentalAttribute>();
+            if (m.Name == nameof(Registries.GameFunctions)) Assert.Null(attr);
+            else Assert.Equal("KILNX031", attr?.DiagnosticId);
         }
     }
 

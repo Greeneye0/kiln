@@ -6,10 +6,13 @@
  * sigdb lookups, function-pointer casts, and physical hooks.
  *
  * Functions and taps:
- *  - Each cataloged function has a permanent stable_id ((registry_id << 16) | entry_id from schema/registry/ids.lock.json),
+ *  - Each built-in function has a permanent stable_id ((registry_id << 16) | entry_id from schema/registry/ids.lock.json),
  *    canonical id ("<area>.<name>"), sigdb symbol, side (server, client, or both), expected thread, stability tier
  *    (internal, service, or advanced), allowed entry modes (call, observe, before, after, cancel, override), and zero
  *    or more mid-function taps (observe or modify, with explicit register read_mask and write_mask).
+ *  - Community functions use a provider-qualified id and a derived stable_id in the dynamic range below. Check
+ *    KILN_GF_INFO_NATIVE_CALLABLE before calling or subscribing. Community entries require the provider's edit
+ *    permission for argument changes. AFTER receives a copy of the final result and cannot change the reply.
  *  - Entry subscriptions run in phase order: BEFORE (priority DESC; may mutate args or cancel when allowed) ->
  *    OVERRIDE (later-wins; may call call_original at most once) / ORIGINAL (real function or active fake) ->
  *    AFTER (priority ASC, LIFO nesting) -> OBSERVE (priority DESC on a read-only snapshot copy of the call frame).

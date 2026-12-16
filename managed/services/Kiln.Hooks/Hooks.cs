@@ -148,9 +148,7 @@ public sealed class HookHandle : IDisposable
             _deferred?.Remove(); _deferred = null;
             if (_isGameFunction)
             {
-#pragma warning disable KILNX035
                 GameFunctions.Remove(this, ref _cookie);
-#pragma warning restore KILNX035
             }
             else
             {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX031, KILNX035
+#pragma warning disable KILNX031
 using Kiln.Registry;
 using Xunit;
 

@@ -1,1 +1,117 @@
 #nullable enable
+*REMOVED*[KILNX031]Kiln.Registry.Registries
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.<Clone>$() -> Kiln.Registry.GameFunctionConflictInfo!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.Deconstruct(out string! FunctionId, out string! DisplayName, out string! Winner, out System.Collections.Generic.IReadOnlyList<string!>! Losers, out string! Summary) -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.DisplayName.get -> string!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.DisplayName.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.Equals(Kiln.Registry.GameFunctionConflictInfo? other) -> bool
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.FunctionId.get -> string!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.FunctionId.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.GameFunctionConflictInfo(string! FunctionId, string! DisplayName, string! Winner, System.Collections.Generic.IReadOnlyList<string!>! Losers, string! Summary) -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.Losers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.Losers.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.Summary.get -> string!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.Summary.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.Winner.get -> string!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionConflictInfo.Winner.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.<Clone>$() -> Kiln.Registry.GameFunctionStatus!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Available.get -> bool
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Available.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Capability.get -> string!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Capability.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.ConflictCount.get -> int
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.ConflictCount.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Deconstruct(out string! Id, out string! DisplayName, out string! Stability, out string! Side, out string! State, out string! Capability, out int SubscriberCount, out int OverrideCount, out int ConflictCount, out bool Available) -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.DisplayName.get -> string!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.DisplayName.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Equals(Kiln.Registry.GameFunctionStatus? other) -> bool
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.GameFunctionStatus(string! Id, string! DisplayName, string! Stability, string! Side, string! State, string! Capability, int SubscriberCount, int OverrideCount, int ConflictCount, bool Available) -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Id.get -> string!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Id.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.OverrideCount.get -> int
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.OverrideCount.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Side.get -> string!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Side.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Stability.get -> string!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.Stability.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.State.get -> string!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.State.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.SubscriberCount.get -> int
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionStatus.SubscriberCount.init -> void
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionsView
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionsView.All() -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.GameFunctionStatus!>!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionsView.Available.get -> bool
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionsView.Conflicts() -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.GameFunctionConflictInfo!>!
+*REMOVED*[KILNX035]Kiln.Registry.GameFunctionsView.Find(string! id) -> Kiln.Registry.GameFunctionStatus?
+*REMOVED*[KILNX035]const Kiln.Registry.GameFunctionsView.Service = "kiln.gate.functions" -> string!
+*REMOVED*[KILNX035]override Kiln.Registry.GameFunctionConflictInfo.Equals(object? obj) -> bool
+*REMOVED*[KILNX035]override Kiln.Registry.GameFunctionConflictInfo.GetHashCode() -> int
+*REMOVED*[KILNX035]override Kiln.Registry.GameFunctionConflictInfo.ToString() -> string!
+*REMOVED*[KILNX035]override Kiln.Registry.GameFunctionStatus.Equals(object? obj) -> bool
+*REMOVED*[KILNX035]override Kiln.Registry.GameFunctionStatus.GetHashCode() -> int
+*REMOVED*[KILNX035]override Kiln.Registry.GameFunctionStatus.ToString() -> string!
+*REMOVED*[KILNX035]static Kiln.Registry.GameFunctionConflictInfo.operator !=(Kiln.Registry.GameFunctionConflictInfo? left, Kiln.Registry.GameFunctionConflictInfo? right) -> bool
+*REMOVED*[KILNX035]static Kiln.Registry.GameFunctionConflictInfo.operator ==(Kiln.Registry.GameFunctionConflictInfo? left, Kiln.Registry.GameFunctionConflictInfo? right) -> bool
+*REMOVED*[KILNX035]static Kiln.Registry.GameFunctionStatus.operator !=(Kiln.Registry.GameFunctionStatus? left, Kiln.Registry.GameFunctionStatus? right) -> bool
+*REMOVED*[KILNX035]static Kiln.Registry.GameFunctionStatus.operator ==(Kiln.Registry.GameFunctionStatus? left, Kiln.Registry.GameFunctionStatus? right) -> bool
+*REMOVED*[KILNX035]static Kiln.Registry.Registries.GameFunctions.get -> Kiln.Registry.GameFunctionsView!
+Kiln.Registry.GameFunctionConflictInfo
+Kiln.Registry.GameFunctionConflictInfo.<Clone>$() -> Kiln.Registry.GameFunctionConflictInfo!
+Kiln.Registry.GameFunctionConflictInfo.Deconstruct(out string! FunctionId, out string! DisplayName, out string! Winner, out System.Collections.Generic.IReadOnlyList<string!>! Losers, out string! Summary) -> void
+Kiln.Registry.GameFunctionConflictInfo.DisplayName.get -> string!
+Kiln.Registry.GameFunctionConflictInfo.DisplayName.init -> void
+Kiln.Registry.GameFunctionConflictInfo.Equals(Kiln.Registry.GameFunctionConflictInfo? other) -> bool
+Kiln.Registry.GameFunctionConflictInfo.FunctionId.get -> string!
+Kiln.Registry.GameFunctionConflictInfo.FunctionId.init -> void
+Kiln.Registry.GameFunctionConflictInfo.GameFunctionConflictInfo(string! FunctionId, string! DisplayName, string! Winner, System.Collections.Generic.IReadOnlyList<string!>! Losers, string! Summary) -> void
+Kiln.Registry.GameFunctionConflictInfo.Losers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.Registry.GameFunctionConflictInfo.Losers.init -> void
+Kiln.Registry.GameFunctionConflictInfo.Summary.get -> string!
+Kiln.Registry.GameFunctionConflictInfo.Summary.init -> void
+Kiln.Registry.GameFunctionConflictInfo.Winner.get -> string!
+Kiln.Registry.GameFunctionConflictInfo.Winner.init -> void
+Kiln.Registry.GameFunctionStatus
+Kiln.Registry.GameFunctionStatus.<Clone>$() -> Kiln.Registry.GameFunctionStatus!
+Kiln.Registry.GameFunctionStatus.Available.get -> bool
+Kiln.Registry.GameFunctionStatus.Available.init -> void
+Kiln.Registry.GameFunctionStatus.Capability.get -> string!
+Kiln.Registry.GameFunctionStatus.Capability.init -> void
+Kiln.Registry.GameFunctionStatus.ConflictCount.get -> int
+Kiln.Registry.GameFunctionStatus.ConflictCount.init -> void
+Kiln.Registry.GameFunctionStatus.Deconstruct(out string! Id, out string! DisplayName, out string! Stability, out string! Side, out string! State, out string! Capability, out int SubscriberCount, out int OverrideCount, out int ConflictCount, out bool Available) -> void
+Kiln.Registry.GameFunctionStatus.DisplayName.get -> string!
+Kiln.Registry.GameFunctionStatus.DisplayName.init -> void
+Kiln.Registry.GameFunctionStatus.Equals(Kiln.Registry.GameFunctionStatus? other) -> bool
+Kiln.Registry.GameFunctionStatus.GameFunctionStatus(string! Id, string! DisplayName, string! Stability, string! Side, string! State, string! Capability, int SubscriberCount, int OverrideCount, int ConflictCount, bool Available) -> void
+Kiln.Registry.GameFunctionStatus.Id.get -> string!
+Kiln.Registry.GameFunctionStatus.Id.init -> void
+Kiln.Registry.GameFunctionStatus.OverrideCount.get -> int
+Kiln.Registry.GameFunctionStatus.OverrideCount.init -> void
+Kiln.Registry.GameFunctionStatus.Side.get -> string!
+Kiln.Registry.GameFunctionStatus.Side.init -> void
+Kiln.Registry.GameFunctionStatus.Stability.get -> string!
+Kiln.Registry.GameFunctionStatus.Stability.init -> void
+Kiln.Registry.GameFunctionStatus.State.get -> string!
+Kiln.Registry.GameFunctionStatus.State.init -> void
+Kiln.Registry.GameFunctionStatus.SubscriberCount.get -> int
+Kiln.Registry.GameFunctionStatus.SubscriberCount.init -> void
+Kiln.Registry.GameFunctionsView
+Kiln.Registry.GameFunctionsView.All() -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.GameFunctionStatus!>!
+Kiln.Registry.GameFunctionsView.Available.get -> bool
+Kiln.Registry.GameFunctionsView.Conflicts() -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.GameFunctionConflictInfo!>!
+Kiln.Registry.GameFunctionsView.Find(string! id) -> Kiln.Registry.GameFunctionStatus?
+Kiln.Registry.Registries
+const Kiln.Registry.GameFunctionsView.Service = "kiln.gate.functions" -> string!
+override Kiln.Registry.GameFunctionConflictInfo.Equals(object? obj) -> bool
+override Kiln.Registry.GameFunctionConflictInfo.GetHashCode() -> int
+override Kiln.Registry.GameFunctionConflictInfo.ToString() -> string!
+override Kiln.Registry.GameFunctionStatus.Equals(object? obj) -> bool
+override Kiln.Registry.GameFunctionStatus.GetHashCode() -> int
+override Kiln.Registry.GameFunctionStatus.ToString() -> string!
+static Kiln.Registry.GameFunctionConflictInfo.operator !=(Kiln.Registry.GameFunctionConflictInfo? left, Kiln.Registry.GameFunctionConflictInfo? right) -> bool
+static Kiln.Registry.GameFunctionConflictInfo.operator ==(Kiln.Registry.GameFunctionConflictInfo? left, Kiln.Registry.GameFunctionConflictInfo? right) -> bool
+static Kiln.Registry.GameFunctionStatus.operator !=(Kiln.Registry.GameFunctionStatus? left, Kiln.Registry.GameFunctionStatus? right) -> bool
+static Kiln.Registry.GameFunctionStatus.operator ==(Kiln.Registry.GameFunctionStatus? left, Kiln.Registry.GameFunctionStatus? right) -> bool
+static Kiln.Registry.Registries.GameFunctions.get -> Kiln.Registry.GameFunctionsView!

@@ -174,9 +174,9 @@ the provider's assembly nor its game mapping.
 | `call` | [Harvester](../../../mods/samples/Community/Local/Harvester/HarvesterMod.cs) binds once in `OnLoad` and uses `TryCall` on the current world tick. Omit this mode to offer hooks only. |
 | `before` | Inspect or pass the request. The highest priority runs first. Equal priorities follow registration order. |
 | `edit` | A `Before` handler can return `Edit` to pass a replacement request to the next handler. |
-| `cancel` | A `Before` handler can return `Cancel` with the final reply. Kiln skips the remaining before handlers, the original, overrides and after handlers. |
+| `cancel` | A `Before` handler can return `Cancel` with the final reply. Kiln skips the remaining before handlers, the original, overrides and typed after handlers. [Numeric hooks](../services/hooks.md#share-a-hook-with-another-mod) can still clean up after cancellation. |
 | `override` | The most recently registered eligible override wins. It may call `original.Invoke` once, synchronously, during that invocation. The next eligible override takes over when the winner leaves. |
-| `after` | Receive the input and successful result after the original or override. Lower priorities run first, with the latest registration first on a tie. |
+| `after` | Read the input and successful result after the original or override. The result is final. Lower priorities run first, with the latest registration first on a tie. |
 | `observe` | Read the final input and reply, including a cancelled action. The observer cannot change the outcome. |
 
 Use `effect: "query"` for a read and `effect: "mutation"` for a change to the world. A query

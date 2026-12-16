@@ -54,9 +54,7 @@ internal static class HooksGate
         // Removing registrations closes typed dispatch admission (increment, then dictionary recheck). Installs
         // share Forget's lifecycle lock and refuse ModContext.Unloading, even for a mod's first hook.
         Hooks.Forget(mod);
-#pragma warning disable KILNX035
         GameFunctions.Forget(mod);
-#pragma warning restore KILNX035
         var left = Interlocked.Read(ref mh.InFlight.Value);
         return left == 0 ? null : $"{left} call(s) still inside hook handlers (kiln.hooks)";
     }
@@ -72,9 +70,7 @@ internal static class HooksGate
         // Clear the mod's registrations so no new dispatch enters its handlers, and revoke their links (they are under
         // the mod id's own hooks owner, HookCookies.Owner, so RevokeOwner above does not take them).
         Hooks.Forget(mod);
-#pragma warning disable KILNX035
         GameFunctions.Forget(mod);
-#pragma warning restore KILNX035
         Tracked.TryRemove(mod, out _);
         // Use the tracker captured by this cleanup: an install racing retirement may have already untracked it.
         // Wait for any game thread still inside this mod's handlers to leave before its context is unloaded. New calls

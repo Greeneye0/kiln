@@ -618,3 +618,17 @@ enum: Entity, Item, Destroy, Cleanup
 
 ## TestKit.FakeVisualsCallKind `0.2.51` — Which native `kiln.visuals` call was recorded by `HarnessVisuals`.
 enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner
+
+## TestKit.FakeVitals `0.2.17` — The local player's health, stamina and mana and their maxima, as the game has them.
+- `FakeVitals()`
+- `FakeVitals(uint Health, uint HealthMax, uint Stamina = 0, uint StaminaMax = 0, uint Mana = 0, uint ManaMax = 0)`
+- `Deconstruct(out uint Health, out uint HealthMax, out uint Stamina, out uint StaminaMax, out uint Mana, out uint ManaMax) -> void`
+- `Equals(TestKit.FakeVitals other) -> bool`
+- `Health { get; init; } -> uint` — Current health.
+- `HealthMax { get; init; } -> uint` — Maximum health.
+- `Mana { get; init; } -> uint` — Current mana.
+- `ManaMax { get; init; } -> uint` — Maximum mana.
+- `static operator !=(TestKit.FakeVitals left, TestKit.FakeVitals right) -> bool`
+- `static operator ==(TestKit.FakeVitals left, TestKit.FakeVitals right) -> bool`
+- `Stamina { get; init; } -> uint` — Current stamina.
+- `StaminaMax { get; init; } -> uint` — Maximum stamina.

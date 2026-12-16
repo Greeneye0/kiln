@@ -421,7 +421,7 @@
         "native/services/ui/ui.cpp:1118-1120",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
-        "native/core/src/api.cpp:418-421",
+        "native/core/src/api.cpp:419-422",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:74-82"
       ],
       "confidence": "checked",

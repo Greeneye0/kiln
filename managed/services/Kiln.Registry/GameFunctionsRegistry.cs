@@ -3,8 +3,6 @@
 // Preserves Kiln's registry principle: exposes only Kiln canonical ids, display names, stability, side, state, capability,
 // subscriber/override/conflict counts, and plain-English override conflict summaries. Raw addresses, RVAs, sigdb symbols,
 // and internal-tier implementation details are never exposed.
-#pragma warning disable KILNX035
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -14,7 +12,6 @@ namespace Kiln.Registry;
 public static partial class Registries
 {
     /// <summary>Read-only status and conflict view of Kiln's <c>gameFunctions</c> registry.</summary>
-    [Experimental("KILNX035")]
     public static GameFunctionsView GameFunctions { get; } = new();
 }
 
@@ -29,7 +26,6 @@ public static partial class Registries
 /// <param name="OverrideCount">Active override subscribers.</param>
 /// <param name="ConflictCount">Recorded override conflict count.</param>
 /// <param name="Available">True when the function is resolved or hooked on this build.</param>
-[Experimental("KILNX035")]
 public sealed record GameFunctionStatus(
     string Id,
     string DisplayName,
@@ -48,7 +44,6 @@ public sealed record GameFunctionStatus(
 /// <param name="Winner">Owner of the effective (latest) override.</param>
 /// <param name="Losers">Owners of earlier overrides superseded by <paramref name="Winner"/>.</param>
 /// <param name="Summary">Plain-English summary naming the function, winner, and overridden owners.</param>
-[Experimental("KILNX035")]
 public sealed record GameFunctionConflictInfo(
     string FunctionId,
     string DisplayName,
@@ -57,7 +52,6 @@ public sealed record GameFunctionConflictInfo(
     string Summary);
 
 /// <summary>Read-only view of Kiln's <c>gameFunctions</c> registry (<see cref="Registries.GameFunctions"/>).</summary>
-[Experimental("KILNX035")]
 public sealed unsafe class GameFunctionsView
 {
     /// <summary>Native service name (<c>kiln.gate.functions</c>).</summary>

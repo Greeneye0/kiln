@@ -5321,7 +5321,7 @@ def _gf_cs_summary(entry):
 
 def render_hooks_game_functions_cs(reg, lock):
     """Emit managed/services/Kiln.Hooks/Generated/GameFunctions.gen.cs with descriptors for 'advanced' functions only."""
-    xid = reg.doc.get("experimentalId") or "KILNX035"
+    xid = reg.doc.get("experimentalId") if reg.doc.get("stability") == "experimental" else None
     by_area = {}
     for r in reg.rows:
         entry = r.spec
@@ -5333,7 +5333,7 @@ def render_hooks_game_functions_cs(reg, lock):
     lines = [
         CS_HEADER.format(src=reg.src).rstrip("\n"),
         "#nullable enable",
-        f"#pragma warning disable {xid}",
+        *([f"#pragma warning disable {xid}"] if xid else []),
         "namespace Kiln;",
         "",
         f"public static partial class {reg.type_name}",
@@ -5516,10 +5516,12 @@ def render_gate_functions_doc(reg, lock, public=True):
         "This page lists the built-in game functions a mod may call or hook, and the points inside them (taps) it may "
         "observe or change. Kiln identifies each one by a stable name and finds it on supported game builds.",
         "",
-        "From mod API 0.2.64, both C# views also list "
+        "From mod API 0.2.64, both C# views and the native registry also list "
         "[community game functions](../community-libraries.md#share-a-game-function) while their providers are loaded. "
         f"Look them up by provider and member ID, such as {q}orchard:api.harvest{q}. Use the provider's typed "
-        f"contract with {q}Context.Libraries{q} to call or hook the function. The table below covers built-in entries.",
+        f"contract with {q}Context.Libraries{q} to call or hook the function. Compatible "
+        "[numeric hooks](../../services/hooks.md#share-a-hook-with-another-mod) share the same "
+        "subscription order and override winner. The table below covers built-in entries.",
         "",
         f"- Version: {reg.version}"
         + (f", experimental ({reg.doc.get('experimentalId')})" if reg.doc.get("stability") == "experimental" else ", stable"),

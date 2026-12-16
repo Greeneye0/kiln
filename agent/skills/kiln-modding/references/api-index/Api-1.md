@@ -1,4 +1,4 @@
-# Api (Kiln.Api): part 1 of 3
+# Api (Kiln.Api): part 1 of 4
 
 ## ActionKind `0.2.28` — What an action speed applies to (`Kiln.ActionSpeed`, in Kiln.Combat), and the kind of a held item (`GameInputSample.HeldKind`, in Kiln.Client).
 enum: Melee, Bow, Tool, Staff `0.2.56`, Wand `0.2.56`
@@ -427,6 +427,13 @@ enum: Derived, Game, Catalog, Mod
 - `static SupportsOtherWrites { get; } -> bool` — Whether tracked other-entity writes work on this build.
 - `static TryBind(string key, EcsProgramCallback callback, WorldKind world) -> EcsProgramBinding` `0.2.4` — Binds the calling mod's declaration `key` of its kiln.programs.json to `callback` for the world of `world`.
 
+## EmfLua `upcoming` — Versioned functions and notifications this mod shares with installed EMF Lua scripts.
+- `Hook(string member, int major, LibraryRole role = LibraryRole.Authority) -> EmfLuaHook` — Declares a notification channel.
+- `Provide(string member, int major, Func<string, Json.JsonElement, Json.JsonElement> handler, LibraryRole role = LibraryRole.Authority) -> void` — Exposes a function to local Lua mods.
+
+## EmfLuaHook `upcoming` — One explicitly published, versioned notification for the bundled EMF Lua host.
+- `Publish(Json.JsonElement value) -> bool` — Queues a copy for local Lua listeners on the same world.
+
 ## EntityId — A server-world entity id.
 - `EntityId()`
 - `EntityId(uint Value)`
@@ -517,12 +524,3 @@ enum: Default, Allow, Deny
 - `ReceiveCanceled { get; } -> bool` — Whether it also runs for events an earlier handler canceled.
 - `Stats { get; } -> EventHandlerStats` — The time this handler has used.
 - `Type { get; } -> Type` — The event type the handler subscribed to; a handler of a base class also receives derived events.
-
-## Game — Process-wide facts about the running server and Kiln.
-- `static AssertTickThread() -> void` — Throws unless this is the tick thread.
-- `static HasFeature(string name) -> bool` — Whether a Kiln capability (e.g. `"tick"`, `"log.mirror"`, `"items.fuel"`) works here: `Capabilities.Is`, which also...
-- `static IsHost { get; } -> bool` `0.2.39` — True when this code runs on the world's host: a game client that runs the world's server for a player of its own...
-- `static IsHostPlayer(EntityId player) -> bool` `0.2.39` — True when `player` is the hosting player: the character of the game that runs this world on a host (`Game.IsHost`).
-- `static IsTickThread { get; } -> bool` — True on the server-world tick thread, where game state may be touched.
-- `static KilnVersion { get; } -> string` — The version of the Kiln that is running.
-- `static Language { get; } -> string` — The language mod texts are shown in, as a lower-case tag: `"en-us"`, `"de-de"`, `"pt-br"` (the game's own language...

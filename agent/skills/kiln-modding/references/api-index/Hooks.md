@@ -10,6 +10,161 @@
 ## DetourHandler — A detour handler: returns the value the hooked function should yield.
 - `Invoke(HookCall call) -> nuint`
 
+## GameFunctionCall `upcoming` — An active entry hook call passed to a `GameFunctionHandler`.
+- `ArgF32(int pos) -> float` — Reads the 32-bit floating-point argument at position `pos` (0..19).
+- `ArgF64(int pos) -> double` — Reads the 64-bit floating-point argument at position `pos` (0..19).
+- `ArgInt(int pos) -> long` — Reads the 64-bit integer or pointer argument at position `pos` (0..19).
+- `Caller { get; } -> nuint` — Return address of the native caller, or 0 if unknown.
+- `CallOriginal() -> void` — Invokes the underlying original function (or active test fake) at most once during an `GameFunctionPhase.Override`...
+- `Cancel() -> void` — Marks this call cancelled (honoured during `GameFunctionPhase.Before` when the function permits...
+- `Cancelled { get; } -> bool` — True if a `GameFunctionPhase.Before` handler cancelled the call.
+- `FunctionId { get; } -> uint` — Stable numeric id of the game function being called.
+- `OriginalCalled { get; } -> bool` — True once `GameFunctionCall.CallOriginal` has invoked the underlying function.
+- `Overridden { get; } -> bool` — True if an `GameFunctionPhase.Override` handler is active on this call.
+- `RetF32() -> float` — Reads the 32-bit floating-point return register (low 4 bytes of `xmm0`).
+- `RetF64() -> double` — Reads the 64-bit floating-point return register (low 8 bytes of `xmm0`).
+- `RetInt() -> long` — Reads the integer or pointer return register (`rax`).
+- `SetArgF32(int pos, float v) -> void` — Writes the 32-bit floating-point argument at position `pos` (0..19).
+- `SetArgF64(int pos, double v) -> void` — Writes the 64-bit floating-point argument at position `pos` (0..19).
+- `SetArgInt(int pos, long v) -> void` — Writes the 64-bit integer or pointer argument at position `pos` (0..19).
+- `SetRetF32(float v) -> void` — Writes the 32-bit floating-point return register (low 4 bytes of `xmm0`).
+- `SetRetF64(double v) -> void` — Writes the 64-bit floating-point return register (low 8 bytes of `xmm0`).
+- `SetRetInt(long v) -> void` — Writes the integer or pointer return register (`rax`).
+- `Unwinding { get; } -> bool` — True in an `GameFunctionPhase.After` handler while the call is unwinding (the original or an override threw or...
+
+## GameFunctionConflict `upcoming` — An active override conflict reported by `kiln.gate.functions`.
+- `GameFunctionConflict(string FunctionId, string DisplayName, string Symbol, string Kind, string Winner, string WinnerLabel, IReadOnlyList<string> Losers)`
+- `DisplayName { get; init; } -> string` — Human-readable function name, never null or empty.
+- `FunctionId { get; init; } -> string` — Canonical function id with competing overrides.
+- `Kind { get; init; } -> string` — Conflict kind (for example `"override"`).
+- `Losers { get; init; } -> IReadOnlyList<string>` — Owners of earlier overrides superseded by `Winner`.
+- `Symbol { get; init; } -> string` — Backing sigdb symbol name.
+- `Winner { get; init; } -> string` — Owner of the effective (latest) override.
+- `WinnerLabel { get; init; } -> string` — Diagnostic label of the winning override.
+
+## GameFunctionDescriptor `upcoming` — Immutable descriptor of a cataloged game function, carried by generated bindings or manual callers.
+- `GameFunctionDescriptor(string id, uint stableId, string symbol, GameFunctionSide side, GameFunctionThread thread, GameFunctionStability stability, GameFunctionModes modes, string capability = "", string? displayName = null)` — Creates a descriptor for a cataloged game function.
+- `Capability { get; } -> string` — Capability row gating this function, or empty when ungated.
+- `DisplayName { get; } -> string` — Human-readable display name, never null or empty.
+- `Id { get; } -> string` — Canonical Kiln function identifier.
+- `Modes { get; } -> GameFunctionModes` — Allowed entry hook and call modes.
+- `Side { get; } -> GameFunctionSide` — Process side on which this function exists.
+- `Stability { get; } -> GameFunctionStability` — Access and stability tier.
+- `StableId { get; } -> uint` — Permanent numeric id from `ids.lock.json`.
+- `Symbol { get; } -> string` — Backing sigdb symbol name.
+- `Thread { get; } -> GameFunctionThread` — Expected execution thread.
+
+## GameFunctionHandler `upcoming` — Entry hook handler invoked by `GameFunctions`.
+- `Invoke(ref GameFunctionCall call) -> void`
+
+## GameFunctionInfo `upcoming` — Runtime metadata for a built-in or community game function.
+- `GameFunctionInfo(string Id, uint StableId, string Symbol, string DisplayName, string Capability, GameFunctionSide Side, GameFunctionThread Thread, GameFunctionStability Stability, GameFunctionModes Modes, int TapCount, GameFunctionState State, int SubscriberCount, int OverrideCount, int ConflictCount, bool Resolved)`
+- `Capability { get; init; } -> string` — Capability row gating this function, or empty if ungated.
+- `ConflictCount { get; init; } -> int` — Recorded override conflict count.
+- `DisplayName { get; init; } -> string` — Human-readable name, never null or empty.
+- `Id { get; init; } -> string` — Canonical Kiln function identifier (for example `"combat.applyDamage"`).
+- `Modes { get; init; } -> GameFunctionModes` — Allowed entry hook and call modes.
+- `OverrideCount { get; init; } -> int` — Active override subscribers.
+- `Resolved { get; init; } -> bool` — True when the function resolved on this build.
+- `Side { get; init; } -> GameFunctionSide` — Process side on which the function exists.
+- `Stability { get; init; } -> GameFunctionStability` — Access tier.
+- `StableId { get; init; } -> uint` — Permanent ID from `ids.lock.json` for a built-in function.
+- `State { get; init; } -> GameFunctionState` — Current runtime state.
+- `SubscriberCount { get; init; } -> int` — Active hook registrations.
+- `Symbol { get; init; } -> string` — Backing symbol for a built-in function.
+- `TapCount { get; init; } -> int` — Number of declared mid-function taps.
+- `Thread { get; init; } -> GameFunctionThread` — Expected execution thread.
+
+## GameFunctionModes `upcoming` — Allowed entry hook and direct-call modes on a cataloged game function.
+enum: None, Call, Observe, Before, After, Cancel, Override
+
+## GameFunctionPhase `upcoming` — Entry hook subscription phase on a cataloged game function.
+enum: Observe, Before, After, Override
+
+## GameFunctions `upcoming` — Managed interface to Kiln's canonical `gameFunctions` registry (`kiln.gate.functions` v1): inspect cataloged game functions and override conflicts, and subscribe to...
+- `static After(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes an `GameFunctionPhase.After` handler using `descriptor`.
+- `static After(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.After`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+- `static After(string id, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes an `GameFunctionPhase.After` handler to `id`.
+- `static After(string id, GameFunctionHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.After`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+- `static All() -> IReadOnlyList<GameFunctionInfo>` — Returns metadata and live status for every cataloged game function.
+- `static Available { get; } -> bool` — True when the native `kiln.gate.functions` v1 service is loaded on this build or at least one community library game...
+- `static Before(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes a `GameFunctionPhase.Before` handler using `descriptor`.
+- `static Before(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.Before`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+- `static Before(string id, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes a `GameFunctionPhase.Before` handler to `id`.
+- `static Before(string id, GameFunctionHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.Before`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+- `static Conflicts() -> IReadOnlyList<GameFunctionConflict>` — Returns all active override conflicts currently reported by `kiln.gate.functions` and published community library...
+- `static Find(string id) -> GameFunctionInfo?` — Looks up a cataloged game function by its canonical id.
+- `static FindBySymbol(string symbol) -> GameFunctionInfo?` — Looks up a cataloged game function by its backing sigdb symbol name.
+- `static FindTap(string id, string tapName) -> GameFunctionTapInfo?` — Looks up a declared mid-function tap by parent function id and tap name.
+- `static IsResolved(GameFunctionDescriptor descriptor) -> bool` — True when `descriptor`'s function resolved on this game build (or is hooked): one lock-free read, cheap enough to...
+- `static IsResolved(string id) -> bool` — True when the function `id` resolved on this game build (or is hooked).
+- `static Observe(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes a read-only `GameFunctionPhase.Observe` handler using `descriptor`.
+- `static Observe(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.Observe`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+- `static Observe(string id, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes a read-only `GameFunctionPhase.Observe` handler to `id`.
+- `static Observe(string id, GameFunctionHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.Observe`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+- `static Override(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes an `GameFunctionPhase.Override` handler using `descriptor`.
+- `static Override(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.Override`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+- `static Override(string id, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes an `GameFunctionPhase.Override` handler to `id`.
+- `static Override(string id, GameFunctionHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.Override`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+- `static TapModify(GameFunctionDescriptor descriptor, string tapName, GameFunctionTapHandler handler, int priority = 0) -> HookResult` — Subscribes a writable `GameFunctionTapMode.Modify` handler to a mid-function tap using `descriptor`.
+- `static TapModify(GameFunctionDescriptor descriptor, string tapName, GameFunctionTapHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.TapModify`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+- `static TapModify(string id, string tapName, GameFunctionTapHandler handler, int priority = 0) -> HookResult` — Subscribes a writable `GameFunctionTapMode.Modify` handler to a mid-function tap.
+- `static TapModify(string id, string tapName, GameFunctionTapHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.TapModify`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+- `static TapObserve(GameFunctionDescriptor descriptor, string tapName, GameFunctionTapHandler handler, int priority = 0) -> HookResult` — Subscribes a read-only `GameFunctionTapMode.Observe` handler to a mid-function tap using `descriptor`.
+- `static TapObserve(GameFunctionDescriptor descriptor, string tapName, GameFunctionTapHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.TapObserve`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+- `static TapObserve(string id, string tapName, GameFunctionTapHandler handler, int priority = 0) -> HookResult` — Subscribes a read-only `GameFunctionTapMode.Observe` handler to a mid-function tap.
+- `static TapObserve(string id, string tapName, GameFunctionTapHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.TapObserve`, with `onDisabled` run if Kiln switches the subscription off after a fault.
+
+## GameFunctions.Items `upcoming` — Advanced game-function descriptors in the `items` area.
+- `static readonly AttrFind -> GameFunctionDescriptor` — Attribute Find (items.attrFind).
+- `static readonly EquipItem -> GameFunctionDescriptor` — Equip Item (items.equipItem).
+- `static readonly GetItemVolume -> GameFunctionDescriptor` — Get Item Volume (items.getItemVolume).
+
+## GameFunctions.Rules `upcoming` — Advanced game-function descriptors in the `rules` area.
+- `static readonly QuatRotate -> GameFunctionDescriptor` — Quaternion Rotate Vector (rules.quatRotate).
+
+## GameFunctions.Weather `upcoming` — Advanced game-function descriptors in the `weather` area.
+- `static readonly SampleAt -> GameFunctionDescriptor` — Weather Sample At (weather.sampleAt).
+
+## GameFunctions.World `upcoming` — Advanced game-function descriptors in the `world` area.
+- `static readonly GetComponent -> GameFunctionDescriptor` — Get Component (world.getComponent).
+- `static readonly GetEntityTransform -> GameFunctionDescriptor` — Get Entity Transform (world.getEntityTransform).
+- `static readonly GetTemplateComponent -> GameFunctionDescriptor` — Get Template Component (world.getTemplateComponent).
+
+## GameFunctionSide `upcoming` — Process side on which a cataloged game function exists.
+enum: Server, Client, Both
+
+## GameFunctionStability `upcoming` — Stability and access tier of a cataloged game function.
+enum: Internal, Service, Advanced
+
+## GameFunctionState `upcoming` — Runtime resolution and hook state of a cataloged game function or tap.
+enum: Unresolved, Resolved, Hooked, Faulted, Unavailable
+
+## GameFunctionTapHandler `upcoming` — Mid-function tap handler invoked by `GameFunctions`.
+- `Invoke(ref Registers regs, nuint caller) -> void`
+
+## GameFunctionTapInfo `upcoming` — Runtime metadata and status of one mid-function register tap.
+- `GameFunctionTapInfo(uint FunctionId, int TapIndex, string Name, string Symbol, string Capability, GameFunctionTapMode Mode, bool Checked, GameFunctionState State, int SubscriberCount, ulong ReadMask, ulong WriteMask, bool Resolved)`
+- `Capability { get; init; } -> string` — Effective capability row gating this tap.
+- `Checked { get; init; } -> bool` — True when checked hook installation is required.
+- `DisplayName { get; } -> string` — The tap's readable name, made from `GameFunctionTapInfo.Name` (`"damageFinal"` reads "Damage Final"); never null or...
+- `FunctionId { get; init; } -> uint` — Stable id of the parent game function.
+- `Mode { get; init; } -> GameFunctionTapMode` — Maximum mode allowed by this tap.
+- `Name { get; init; } -> string` — Tap name within the parent function.
+- `ReadMask { get; init; } -> ulong` — Bitmask of registers declared readable at this tap.
+- `Resolved { get; init; } -> bool` — True when the tap resolved on this build.
+- `State { get; init; } -> GameFunctionState` — Current runtime state.
+- `SubscriberCount { get; init; } -> int` — Active subscribers on this tap.
+- `Symbol { get; init; } -> string` — Backing sigdb symbol name.
+- `TapIndex { get; init; } -> int` — Zero-based index of this tap within its parent function.
+- `WriteMask { get; init; } -> ulong` — Bitmask of registers declared writable at this tap.
+
+## GameFunctionTapMode `upcoming` — Subscription mode for a mid-function register tap.
+enum: Observe, Modify
+
+## GameFunctionThread `upcoming` — Expected execution thread of a cataloged game function.
+enum: Any, ServerTick, ClientMain, Render, JobWorker
+
 ## HookCall — A detour call in progress.
 - `ArgCount { get; } -> int` — Number of valid argument slots (4 on x64).
 - `CallOriginal() -> nuint` — Runs the rest of the detour chain and then the real function, with the current argument values, and returns what it...
@@ -74,6 +229,54 @@ enum: Pending, Installed, Refused, Removed
 ## Keep — Zeroed native memory that outlives a mod's reload: the same block for the same key for the life of the process (the first call with a key decides the size).
 - `static Block(string key, int size) -> nint` — The block for `key` of `size` bytes, zeroed on first use.
 - `static Span<T>(string key, int count) -> Span<T>` — The block as a span of `T` (its first-use size, in whole T).
+
+## LibraryGameAdapter `upcoming` — Author-friendly high-level C# adapters that connect a provider's checked Kiln typed game operation (`TypedHooks` / `SigDescriptor` or a manually adapted checked game...
+- `static Attach<TRequest, TReply>(ModLibraries libraries, LibraryGameFunction<TRequest, TReply> key, SigDescriptor descriptor, int priority = 0, TReply declinedReturn = default(TReply)) -> LibraryGameAttachResult<TRequest, TReply>` — Attaches a mod-owned, named, checked `SigDescriptor` (from the provider's shipped sigdb fragment) to a declared...
+- `static Create<TRequest, TReply>(ModLibraries libraries, LibraryGameFunction<TRequest, TReply> key, Func<TRequest, LibraryAnswer<TReply>>? directOriginal = null) -> LibraryGameBridge<TRequest, TReply>` — Creates a checked callback bridge for a provider-owned `LibraryGameFunction` whose engine-originated callback is...
+
+## `LibraryGameAdapter<TRequest, TReply>` `upcoming` — Live adapter linking a mod-owned checked `SigDescriptor` (`TypedHooks`) to a `LibraryGameSource`.
+- `Dispatch(LibraryWorld world, TRequest request) -> LibraryResult<TReply>` — Dispatches an owner-initiated call through the shared `LibraryGameSource` chain.
+- `Dispose() -> void` — Closes this adapter and removes its underlying typed hook.
+- `HookReason { get; } -> string?` — Refusal reason if a pending checked typed hook installation was refused at a later safe tick.
+- `HookState { get; } -> HookRegistrationState` — Current installation state of the underlying checked typed hook.
+- `Id { get; } -> string` — Provider-qualified community library member ID (for example `"orchard:api.harvest"`).
+- `Reason { get; } -> string` — Human-readable explanation of `LibraryGameAdapter.Status`.
+- `Role { get; } -> LibraryRole` — Declared execution role for this game function (`LibraryRole.Authority` or `LibraryRole.Client`).
+- `Status { get; } -> LibraryStatus` — Current availability of this adapter and its underlying `LibraryGameSource`.
+- `Symbol { get; } -> string` — Mod-owned sigdb symbol backing this adapter (for example `"orchard/Harvest"`).
+
+## `LibraryGameAttachResult<TRequest, TReply>` `upcoming` — Outcome of attaching a checked `SigDescriptor` to a `LibraryGameFunction`.
+- `LibraryGameAttachResult(bool Ok, string? Reason, LibraryGameAdapter<TRequest, TReply>? Adapter)`
+- `Adapter { get; init; } -> LibraryGameAdapter<TRequest, TReply>?` — Live adapter handle when `Ok` is true; otherwise null.
+- `Ok { get; init; } -> bool` — True when attached (or accepted pending installation at the next safe tick).
+- `Pending { get; } -> bool` — True while the underlying checked typed hook is pending installation at the next safe tick.
+- `Reason { get; init; } -> string?` — Refusal explanation when `Ok` is false; otherwise null.
+
+## `LibraryGameBridge<TRequest, TReply>` `upcoming` — Checked callback bridge connecting a manually adapted or synthetic provider-owned game callback to a `LibraryGameSource`.
+- `Dispatch(LibraryWorld world, TRequest request) -> LibraryResult<TReply>` — Dispatches an owner-initiated call through the shared `LibraryGameSource` chain.
+- `DispatchFromGame(TRequest request, Func<TRequest, LibraryAnswer<TReply>> invokeOriginal) -> LibraryGameOutcome<TReply>` — Routes a game-originated invocation through the shared `LibraryGameSource` chain once, invoking `invokeOriginal` at...
+- `Dispose() -> void` — Closes this bridge and releases its callback references.
+- `Id { get; } -> string` — Provider-qualified community library member ID.
+- `Reason { get; } -> string` — Human-readable explanation of `LibraryGameBridge.Status`.
+- `Role { get; } -> LibraryRole` — Declared execution role for this game function.
+- `Status { get; } -> LibraryStatus` — Current availability of the underlying `LibraryGameSource`.
+
+## LibraryGameDisposition `upcoming` — High-level outcome of dispatching a game-originated invocation through a `LibraryGameSource`.
+enum: Ignored, Granted, Declined
+
+## `LibraryGameOutcome<TReply>` `upcoming` — Outcome of routing a game-originated invocation through `LibraryGameBridge`.
+- `Declined { get; } -> bool` — True when `LibraryGameOutcome.Disposition` is `LibraryGameDisposition.Declined`.
+- `Disposition { get; } -> LibraryGameDisposition` — Whether the library dispatch granted a value, declined the call, or ignored/did not apply.
+- `Granted { get; } -> bool` — True when `LibraryGameOutcome.Disposition` is `LibraryGameDisposition.Granted`.
+- `Ignored { get; } -> bool` — True when `LibraryGameOutcome.Disposition` is `LibraryGameDisposition.Ignored`.
+- `OriginalAnswer { get; } -> LibraryAnswer<TReply>` — Validated answer returned by the underlying game original if it ran; default otherwise.
+- `OriginalInvoked { get; } -> bool` — True when the underlying game original ran once during this invocation.
+- `Passthrough { get; } -> bool` — True when this invocation was a direct-call passthrough on the same thread (already inside the adapter's dispatch...
+- `Result { get; } -> LibraryResult<TReply>` — Full underlying library dispatch result (or a synthesized success/refusal for a passthrough).
+- `Status { get; } -> LibraryStatus` — Stable status code of `LibraryGameOutcome.Result`.
+- `TryGetOriginalValue(out TReply value) -> bool` — Reads the accepted reply produced by the underlying game original when it already ran once.
+- `TryGetValue(out TReply value) -> bool` — Reads the granted reply when `LibraryGameOutcome.Granted` is true.
+- `Value { get; } -> TReply` — The validated reply when `LibraryGameOutcome.Granted` is true; throws otherwise.
 
 ## Memory — Reads and writes the game process's memory, and applies byte patches (access transformers) that are restored automatically when the mod unloads.
 - `static Patch(nuint address, params byte[] bytes) -> HookHandle` — Overwrites bytes at `address`, remembering the originals; restored when the handle is removed or the mod unloads.

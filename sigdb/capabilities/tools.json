@@ -139,7 +139,7 @@
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "steer",
-          "at": "native/services/tools/impact_binding.cpp:457"
+          "at": "native/services/tools/impact_binding.cpp:472"
         },
         {
           "symbol": "tools/TerrainCarveKernel",
@@ -189,11 +189,11 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/tools/impact_binding.cpp:97 refusal result: byte 0 = 0x18, +4..+7 = 0, +8 = 0",
+            "native/services/tools/impact_binding.cpp:108 refusal result: byte 0 = 0x18, +4..+7 = 0, +8 = 0",
             "native/services/tools/impact_entry.h:11-30 TerraformImpact entry shape (mov [rsp+18],r8; mov [rsp+8],rcx; push rbp/rbx/rsi, then any callee-saved pushes; the exe file bytes, checked at impact_binding.cpp:333)",
             "native/services/tools/impact_args.h:38 impact argument variable hashes and sizes (0x737c8f86/4, 0x9493a8c5/56, 0x4835c9e9/1, 0xc4b5300b/20, 0xe89f7410/4, UsedItem 0x220e6b10)"
           ],
-          "at": "native/services/tools/impact_binding.cpp:294-311"
+          "at": "native/services/tools/impact_binding.cpp:306-323"
         },
         {
           "what": "the carve kernel runs on Kiln's copy of the brush whose coefficient array is replaced by the family's allowed cells",
@@ -285,7 +285,7 @@
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "steer",
-          "at": "native/services/tools/impact_binding.cpp:457"
+          "at": "native/services/tools/impact_binding.cpp:472"
         }
       ],
       "writes": [
@@ -300,16 +300,16 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/tools/impact_binding.cpp:97 refusal result: byte 0 = 0x18, +4..+7 = 0, +8 = 0",
+            "native/services/tools/impact_binding.cpp:108 refusal result: byte 0 = 0x18, +4..+7 = 0, +8 = 0",
             "native/services/tools/impact_entry.h:11-30 TerraformImpact entry shape (mov [rsp+18],r8; mov [rsp+8],rcx; push rbp/rbx/rsi, then any callee-saved pushes; the exe file bytes, checked at impact_binding.cpp:333)",
             "native/services/tools/impact_args.h:38 impact argument variable hashes and sizes (0x737c8f86/4, 0x9493a8c5/56, 0x4835c9e9/1, 0xc4b5300b/20, 0xe89f7410/4, UsedItem 0x220e6b10)"
           ],
-          "at": "native/services/tools/impact_binding.cpp:294-311"
+          "at": "native/services/tools/impact_binding.cpp:306-323"
         }
       ],
       "evidence": [
         "native/services/tools/tools.cpp:160-166",
-        "native/services/tools/impact_binding.cpp:216-312"
+        "native/services/tools/impact_binding.cpp:227-323"
       ],
       "confidence": "checked",
       "note": "the better state of tools.actions.remove and tools.actions.add (either suffices, not both)"
@@ -335,7 +335,7 @@
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "steer",
-          "at": "native/services/tools/impact_binding.cpp:457"
+          "at": "native/services/tools/impact_binding.cpp:472"
         }
       ],
       "writes": [
@@ -350,17 +350,17 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/tools/impact_binding.cpp:97 refusal result: byte 0 = 0x18, +4..+7 = 0, +8 = 0",
+            "native/services/tools/impact_binding.cpp:108 refusal result: byte 0 = 0x18, +4..+7 = 0, +8 = 0",
             "native/services/tools/impact_entry.h:11-30 TerraformImpact entry shape (mov [rsp+18],r8; mov [rsp+8],rcx; push rbp/rbx/rsi, then any callee-saved pushes; the exe file bytes, checked at impact_binding.cpp:333)",
             "native/services/tools/impact_args.h:38 impact argument variable hashes and sizes (0x737c8f86/4, 0x9493a8c5/56, 0x4835c9e9/1, 0xc4b5300b/20, 0xe89f7410/4, UsedItem 0x220e6b10)"
           ],
-          "at": "native/services/tools/impact_binding.cpp:294-311"
+          "at": "native/services/tools/impact_binding.cpp:306-323"
         }
       ],
       "evidence": [
         "native/services/tools/tools.cpp:154-161",
-        "native/services/tools/impact_binding.cpp:387-395",
-        "native/services/tools/impact_binding.cpp:431-457"
+        "native/services/tools/impact_binding.cpp:399-407",
+        "native/services/tools/impact_binding.cpp:443-469"
       ],
       "confidence": "checked"
     },
@@ -384,7 +384,7 @@
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "steer",
-          "at": "native/services/tools/impact_binding.cpp:457"
+          "at": "native/services/tools/impact_binding.cpp:472"
         }
       ],
       "writes": [
@@ -399,17 +399,17 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/tools/impact_binding.cpp:97 refusal result: byte 0 = 0x18, +4..+7 = 0, +8 = 0",
+            "native/services/tools/impact_binding.cpp:108 refusal result: byte 0 = 0x18, +4..+7 = 0, +8 = 0",
             "native/services/tools/impact_entry.h:11-30 TerraformImpact entry shape (mov [rsp+18],r8; mov [rsp+8],rcx; push rbp/rbx/rsi, then any callee-saved pushes; the exe file bytes, checked at impact_binding.cpp:333)",
             "native/services/tools/impact_args.h:38 impact argument variable hashes and sizes (0x737c8f86/4, 0x9493a8c5/56, 0x4835c9e9/1, 0xc4b5300b/20, 0xe89f7410/4, UsedItem 0x220e6b10)"
           ],
-          "at": "native/services/tools/impact_binding.cpp:294-311"
+          "at": "native/services/tools/impact_binding.cpp:306-323"
         }
       ],
       "evidence": [
         "native/services/tools/tools.cpp:154-160",
-        "native/services/tools/impact_binding.cpp:387-395",
-        "native/services/tools/impact_binding.cpp:431-457"
+        "native/services/tools/impact_binding.cpp:399-407",
+        "native/services/tools/impact_binding.cpp:443-469"
       ],
       "confidence": "checked"
     },
@@ -423,7 +423,7 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/services/tools/hooks/build_area.cpp:114 tools/area.* and build/zone.* must equal compiled values (access_zones 0x88, bases 0x10, count 0x18, shape 0x44, owner_kind 0x45, abandoned 0x46, zone.stride 0x48, zone.entity 0x40)",
+          "native/services/tools/hooks/build_area.cpp:120 tools/area.* and build/zone.* must equal compiled values (access_zones 0x88, bases 0x10, count 0x18, shape 0x44, owner_kind 0x45, abandoned 0x46, zone.stride 0x48, zone.entity 0x40)",
           "native/services/tools/hooks/build_area.cpp:60 base list at zones + 0x10 read as {data, count}",
           "native/services/tools/hooks/build_area.h:27 Base is 0x48 bytes, altar at +0x40, abandoned at +0x46"
         ]
@@ -432,7 +432,7 @@
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "steer",
-          "at": "native/services/tools/impact_binding.cpp:457"
+          "at": "native/services/tools/impact_binding.cpp:472"
         }
       ],
       "writes": [
@@ -452,16 +452,16 @@
             "build/zone.entity"
           ],
           "literals": [
-            "native/services/tools/hooks/build_area.cpp:114 tools/area.* and build/zone.* must equal compiled values (access_zones 0x88, bases 0x10, count 0x18, shape 0x44, owner_kind 0x45, abandoned 0x46, zone.stride 0x48, zone.entity 0x40)",
+            "native/services/tools/hooks/build_area.cpp:120 tools/area.* and build/zone.* must equal compiled values (access_zones 0x88, bases 0x10, count 0x18, shape 0x44, owner_kind 0x45, abandoned 0x46, zone.stride 0x48, zone.entity 0x40)",
             "native/services/tools/hooks/build_area.cpp:60 base list at zones + 0x10 read as {data, count}",
             "native/services/tools/hooks/build_area.h:27 Base is 0x48 bytes, altar at +0x40, abandoned at +0x46",
-            "native/services/tools/impact_binding.cpp:97 refusal result code 0x18"
+            "native/services/tools/impact_binding.cpp:108 refusal result code 0x18"
           ],
-          "at": "native/services/tools/impact_binding.cpp:273"
+          "at": "native/services/tools/impact_binding.cpp:284"
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/build_area.cpp:111-130",
+        "native/services/tools/hooks/build_area.cpp:117-136",
         "native/services/tools/hooks/build_area.cpp:55-82",
         "native/services/tools/tools.cpp:168-172"
       ],

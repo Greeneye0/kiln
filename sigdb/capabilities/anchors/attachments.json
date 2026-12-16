@@ -8,7 +8,7 @@
     "managed/services/Kiln.Blocks/Bodies/CreatureVisuals.cs:43-96": "private static CreatureVisualHandle",
     "native/core/abi/services/kiln_attachments.h:1-11": "/* SPDX-License-Identifier",
     "native/core/abi/services/kiln_attachments.h:126-130": "KilnResult(KILN_CALL* unwatch",
-    "native/core/src/api.cpp:417-424": "constexpr std::string_view kCreatureVisualsHostService",
+    "native/core/src/api.cpp:418-425": "constexpr std::string_view kCreatureVisualsHostService",
     "native/services/world/attachment_lab_rider.h:21-45": "inline bool lab_rider",
     "native/services/world/attachments.cpp:225-253": "Identity rig(Key key, VisualRig",
     "native/services/world/attachments.cpp:270": "const auto rc = gf::",

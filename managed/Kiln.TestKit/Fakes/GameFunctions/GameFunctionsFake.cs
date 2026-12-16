@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Offline TestKit fake of kiln.gate.functions v1 (Fakes/GameFunctions/): backs both Kiln.Hooks' GameFunctions
 // (via GameFunctionsNative.UseForTests) and Kiln.Registry's Registries.GameFunctions (via GameFunctionsView.Override).
-#pragma warning disable KILNX031, KILNX035
+#pragma warning disable KILNX031
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;

@@ -1,5 +1,9 @@
 # Blocks (Kiln.Blocks): core, part 2 of 2
 
+## NpcCombat `0.2.63` — A combat body for one `NpcBlock` clone.
+- `Brain { get; init; } -> string` — The tuning premade his enemy brain comes from (`AIs`): `"companion"` (the default: the game's own player-ally...
+- `Styles { get; init; } -> IReadOnlyList<VillagerFightStyle>` — The move sets his graph gets (kiln.playeranim's villager merge); a fight order picks one of them.
+
 ## PlaceAt `0.2.56` — Where an effect's place, a zone or a summon is (`EffectBlock.At`, `ZoneBlock.At`, `SummonBlock.At`).
 enum: Here, Aim
 

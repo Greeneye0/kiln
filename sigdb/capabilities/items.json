@@ -927,7 +927,7 @@
             "gameplay/record.size"
           ],
           "literals": [
-            "native/services/gameplay/gameplay.cpp:546 record.size must be 6, buffer.used 0x10, stride >= 0x18"
+            "native/services/gameplay/gameplay.cpp:549 record.size must be 6, buffer.used 0x10, stride >= 0x18"
           ],
           "at": "native/services/gameplay/intercept.cpp:181-216"
         }
@@ -936,7 +936,7 @@
         "Gameplay.Intercept"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:542-550",
+        "native/services/gameplay/gameplay.cpp:545-553",
         "native/services/gameplay/intercept.cpp:1-6",
         "native/services/gameplay/intercept.cpp:181-216"
       ],

@@ -89,6 +89,7 @@ public static partial class Registries
     /// </code></example>
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod's code that calls it
+    [Experimental("KILNX031")]
     public static IReadOnlyList<RegistryFieldOutcome> Outcomes() => OutcomesFor(Backend.Current, OutcomesCaller(Assembly.GetCallingAssembly()));
 
     /// <summary><see cref="Outcomes"/> through a given backend (tests: never the process-wide one).</summary>

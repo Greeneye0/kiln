@@ -27,8 +27,8 @@ namespace Kiln.Registry;
 /// <para>The name: since 0.2.0-dev.32 this class is <c>Registries</c>. Before it, <see cref="Registry"/>, which is also its
 /// namespace's name, so code inside a <c>Kiln.*</c> namespace needed an alias; that name still works, with an obsolete
 /// warning, and goes no earlier than 1.0.</para>
-/// <para>Stability: these types are experimental (<c>KILNX031</c>) until each registry is marked stable; a mod opts in with
-/// <c>NoWarn</c> for the id (<c>#pragma warning disable KILNX031</c>). The registries' fields and ids are listed in
+/// <para>Reading <see cref="GameFunctions"/> requires no experimental opt-in. Data registry APIs marked
+/// <c>KILNX031</c> still require an opt-in. The registries' fields and ids are listed in
 /// <c>docs/kiln/modding/registries</c>.</para>
 /// </remarks>
 /// <example><code>
@@ -49,7 +49,6 @@ namespace Kiln.Registry;
 /// <seealso cref="RegistryStage"/>
 /// <seealso cref="RegistrySchema"/>
 /// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md">Registries: the modder's guide</seealso>
-[Experimental("KILNX031")]
 public static partial class Registries
 {
     /// <summary>The typed adapter of this callback. Retaining it or its entries does not extend the context's lifetime.</summary>
@@ -60,6 +59,7 @@ public static partial class Registries
     /// <exception cref="RegistryContextException">The callback has returned or the mod unloaded (the context expired).</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.registry</c> is off.</exception>
     [RegistryThreadOnly, RequiresCapability("kiln.registry")]
+    [Experimental("KILNX031")]
     public static RegistryStage For(RegistryContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

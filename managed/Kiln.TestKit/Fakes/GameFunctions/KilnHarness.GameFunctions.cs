@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Offline TestKit facade for kiln.gate.functions (KilnHarness.GameFunctions): installs one in-memory fake backing both
 // Kiln.Hooks' GameFunctions and Kiln.Registry's Registries.GameFunctions, cleaned up on KilnHarness.Dispose().
-#pragma warning disable KILNX031, KILNX035
-using System.Diagnostics.CodeAnalysis;
+#pragma warning disable KILNX031
 using Kiln.Registry;
 
 namespace Kiln.TestKit;
@@ -14,7 +13,6 @@ public sealed partial class KilnHarness
     /// <summary>The fake of <c>kiln.gate.functions</c> (created and installed on first use, gone with the harness):
     /// seeds cataloged game functions and mid-function taps for both <see cref="Kiln.GameFunctions"/> and
     /// <see cref="Registries.GameFunctions"/>.</summary>
-    [Experimental("KILNX035")]
     public HarnessGameFunctions GameFunctions => _gameFunctions ??= new HarnessGameFunctions(this);
 
     internal HarnessGameFunctions? GameFunctionsIfUsed => _gameFunctions;
@@ -22,7 +20,6 @@ public sealed partial class KilnHarness
 
 /// <summary>Offline scripting, dispatch, and conflict inspection facade for <c>kiln.gate.functions</c> inside
 /// <see cref="KilnHarness"/>.</summary>
-[Experimental("KILNX035")]
 public sealed unsafe class HarnessGameFunctions
 {
     private readonly KitGameFunctions _fake = new();

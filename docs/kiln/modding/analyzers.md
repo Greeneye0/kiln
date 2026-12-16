@@ -1010,29 +1010,14 @@ today (zones, channels, ticks of periodic damage), which can change what a membe
 
 <a id="kilnx035"></a>
 ## KILNX035: the gameFunctions registry
-**What.** The code uses Kiln's registry of game functions (`kiln.gate.functions`, the catalog:
-[registries/gameFunctions.md](registries/gameFunctions.md)): `GameFunctions` (`All`, `Find`, `FindBySymbol`, `FindTap`,
-`IsResolved`, `Conflicts`, the entry hooks `Observe`, `Before`, `After` and `Override`, the mid-function taps `TapObserve` and
-`TapModify`, and the generated descriptors such as `GameFunctions.Items.GetItemVolume`) with `GameFunctionCall`,
-`GameFunctionDescriptor`, `GameFunctionInfo`, `GameFunctionTapInfo` and `GameFunctionConflict`; the read-only view
-`Registries.GameFunctions` (`GameFunctionStatus`, `GameFunctionConflictInfo`); and the test kit's fake
-`KilnHarness.GameFunctions`. Mods can hook functions classified as `advanced`. Anything
-else is refused with a reason (`HookResult.Ok` false and a `HookRefusedEvent`). Overrides of one function do not chain:
-the latest one runs and the others are listed as a conflict (the launcher's Registry conflicts page shows it). A mod's
-subscriptions go when their handle is removed or the mod unloads. The typed hooks of `Kiln.Sigs`
-([hooks.md](../services/hooks.md#typed-hooks-and-calls-detour_typed-kilnsigs-since-020-dev29)) are not behind the id
-and keep their priority chain. They are `[Experimental("KILNX035")]` for their first releases: none of it has run in a
-real game yet.
 
-**Since when.** The game-functions migration of 0.2.0-dev.32.
+From API `0.2.64`, `GameFunctions`, `Registries.GameFunctions` and their TestKit helpers
+need no experimental opt-in. Projects targeting earlier APIs can keep `KILNX035` in
+`NoWarn` while they still target those versions. Data registry editing has its own
+`KILNX031` opt-in.
 
-**Fix.** Opt in once in the mod's project file (and its test project):
-
-```xml
-<PropertyGroup>
-  <NoWarn>$(NoWarn);KILNX035</NoWarn>
-</PropertyGroup>
-```
+See the [game functions catalog](registries/gameFunctions.md) for built-in entries and
+[sharing a game function](community-libraries.md#share-a-game-function) for provider contracts.
 
 ---
 

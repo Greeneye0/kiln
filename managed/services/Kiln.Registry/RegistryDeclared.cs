@@ -139,6 +139,7 @@ public static partial class Registries
     /// same way without code. Other mods edit it from then on as they edit the game's registries. Since 0.2.0-dev.32.</summary>
     /// <param name="schemaJson">The schema document.</param>
     [AnyThread, RequiresCapability("kiln.registry")]
+    [Experimental("KILNX031")]
     public static RegistryDeclareResult Declare(string schemaJson)
     {
         ArgumentException.ThrowIfNullOrEmpty(schemaJson);
@@ -151,6 +152,7 @@ public static partial class Registries
     /// no registry of that name is declared. Before the stage it holds the declaration's and its binder's entries.</summary>
     /// <param name="registry">The registry's name (<c>"busy-hands:workshops"</c>, <c>"kiln:rarityRolls"</c>).</param>
     [AnyThread]
+    [Experimental("KILNX031")]
     public static DeclaredRegistryValues? Declared(string registry)
     {
         ArgumentException.ThrowIfNullOrEmpty(registry);
@@ -167,6 +169,7 @@ public static partial class Registries
     /// <param name="registry">The registry's name.</param>
     /// <param name="entries">The entries.</param>
     [AnyThread, RequiresCapability("kiln.registry")]
+    [Experimental("KILNX031")]
     public static RegistryDeclareResult SetDeclaredEntries(string registry, JsonObject entries)
     {
         ArgumentException.ThrowIfNullOrEmpty(registry); ArgumentNullException.ThrowIfNull(entries);
@@ -180,6 +183,7 @@ public static partial class Registries
     /// <param name="registry">The registry's name.</param>
     /// <param name="changed">The handler.</param>
     [AnyThread, RequiresCapability("kiln.registry")]
+    [Experimental("KILNX031")]
     public static IDisposable WatchDeclared(string registry, Action<DeclaredRegistryValues> changed)
     {
         ArgumentException.ThrowIfNullOrEmpty(registry); ArgumentNullException.ThrowIfNull(changed);
@@ -192,6 +196,7 @@ public static partial class Registries
     /// the mod's unload; the result names the edits Kiln refused and why.</summary>
     /// <param name="edits">The edits, as an IR "edits" array.</param>
     [AnyThread, RequiresCapability("kiln.registry")]
+    [Experimental("KILNX031")]
     public static DeclaredChange ChangeDeclared(JsonArray edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
@@ -238,6 +243,7 @@ public static partial class Registries
     /// <summary>Takes back a live change of declared registries this mod made.</summary>
     /// <param name="handle">What <see cref="ChangeDeclared"/> gave.</param>
     [AnyThread, RequiresCapability("kiln.registry")]
+    [Experimental("KILNX031")]
     public static bool RevertDeclared(ulong handle) => handle != 0 && DeclaredNative.Require().Revert(CallingMod().Owner, handle) == DeclaredNative.Ok;
 
     private static RegistryDeclareResult Result(int rc, string text)

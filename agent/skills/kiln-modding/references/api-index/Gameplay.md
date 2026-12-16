@@ -17,7 +17,7 @@ enum: Abandon, Reclaim, RemoveWater, SetAsSpawn
 - `Kind { get; } -> BuildKind` — What the operation was.
 - `Outcome { get; } -> BuildOutcome` — How it ended.
 - `Player { get; } -> EntityId` — The player who did it.
-- `Position { get; } -> WorldPosition` — Where it happened.
+- `Position { get; } -> WorldPosition` — Where the operation happened.
 - `Target { get; } -> EntityId` — The prop entity (`BuildKind.PickUpProp`).
 - `TerraformType { get; } -> int` — Terraform: 0 remove (dig), 1 add, 2-3 flatten, 4-5 overgrowth, 6-7 decay.
 - `ZoneName { get; } -> string` — The name of that zone (empty when none or unknown).

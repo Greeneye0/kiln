@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Managed surface for kiln.gate.functions v1: canonical game-function registry, multiplexed entry/tap hooks,
 // descriptor types ready for generated bindings, and conflict inspection.
-#pragma warning disable KILNX035
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -12,7 +10,6 @@ using System.Text.Json;
 namespace Kiln;
 
 /// <summary>Process side on which a cataloged game function exists.</summary>
-[Experimental("KILNX035")]
 public enum GameFunctionSide : uint
 {
     /// <summary>Dedicated server or hosting server world only.</summary>
@@ -24,7 +21,6 @@ public enum GameFunctionSide : uint
 }
 
 /// <summary>Expected execution thread of a cataloged game function.</summary>
-[Experimental("KILNX035")]
 public enum GameFunctionThread : uint
 {
     /// <summary>May run on any thread.</summary>
@@ -41,7 +37,6 @@ public enum GameFunctionThread : uint
 }
 
 /// <summary>Stability and access tier of a cataloged game function.</summary>
-[Experimental("KILNX035")]
 public enum GameFunctionStability : uint
 {
     /// <summary>Internal Kiln core implementation detail; mods cannot hook or call it.</summary>
@@ -54,7 +49,6 @@ public enum GameFunctionStability : uint
 
 /// <summary>Allowed entry hook and direct-call modes on a cataloged game function.</summary>
 [Flags]
-[Experimental("KILNX035")]
 public enum GameFunctionModes : uint
 {
     /// <summary>No entry hook or direct-call modes are permitted.</summary>
@@ -63,9 +57,9 @@ public enum GameFunctionModes : uint
     Call = 1u << 0,
     /// <summary>Read-only observation after the call completes.</summary>
     Observe = 1u << 1,
-    /// <summary>Pre-call hook allowed to inspect and mutate arguments.</summary>
+    /// <summary>Pre-call hook. Community functions require the <c>edit</c> mode to change arguments.</summary>
     Before = 1u << 2,
-    /// <summary>Post-call hook allowed to inspect and mutate return values.</summary>
+    /// <summary>Post-call hook. Built-in functions allow return edits. Community functions expose a read-only result.</summary>
     After = 1u << 3,
     /// <summary>Pre-call cancellation skipping original/override execution.</summary>
     Cancel = 1u << 4,
@@ -74,21 +68,19 @@ public enum GameFunctionModes : uint
 }
 
 /// <summary>Entry hook subscription phase on a cataloged game function.</summary>
-[Experimental("KILNX035")]
 public enum GameFunctionPhase : uint
 {
     /// <summary>Read-only observation on a snapshot copy after the call completes.</summary>
     Observe = 1,
     /// <summary>Runs before the original or override; may mutate arguments or cancel when allowed.</summary>
     Before = 2,
-    /// <summary>Runs after the original or override; may inspect or adjust return values.</summary>
+    /// <summary>Runs after the original or override. Only built-in functions allow return edits.</summary>
     After = 3,
     /// <summary>Replaces or wraps the original call (later registration wins on conflict).</summary>
     Override = 4,
 }
 
 /// <summary>Subscription mode for a mid-function register tap.</summary>
-[Experimental("KILNX035")]
 public enum GameFunctionTapMode : uint
 {
     /// <summary>Read-only snapshot of registers at the tap point.</summary>
@@ -98,7 +90,6 @@ public enum GameFunctionTapMode : uint
 }
 
 /// <summary>Runtime resolution and hook state of a cataloged game function or tap.</summary>
-[Experimental("KILNX035")]
 public enum GameFunctionState : uint
 {
     /// <summary>Symbol has not resolved on this game build.</summary>
@@ -116,7 +107,7 @@ public enum GameFunctionState : uint
 /// <summary>Runtime metadata for a built-in or community game function.
 /// Call or hook a library function through <see cref="ModLibraries"/> using its imported contract key.</summary>
 /// <param name="Id">Canonical Kiln function identifier (for example <c>"combat.applyDamage"</c>).</param>
-/// <param name="StableId">Permanent ID from <c>ids.lock.json</c> for a built-in function. Community functions use zero.</param>
+/// <param name="StableId">Permanent ID from <c>ids.lock.json</c> for a built-in function. Kiln derives a community function’s ID from its provider-qualified name. Reacquire hooks after a reload.</param>
 /// <param name="Symbol">Backing symbol for a built-in function. Community functions leave this empty.</param>
 /// <param name="DisplayName">Human-readable name, never null or empty.</param>
 /// <param name="Capability">Capability row gating this function, or empty if ungated.</param>
@@ -130,7 +121,6 @@ public enum GameFunctionState : uint
 /// <param name="OverrideCount">Active override subscribers.</param>
 /// <param name="ConflictCount">Recorded override conflict count.</param>
 /// <param name="Resolved">True when the function resolved on this build.</param>
-[Experimental("KILNX035")]
 public sealed record GameFunctionInfo(
     string Id,
     uint StableId,
@@ -161,7 +151,6 @@ public sealed record GameFunctionInfo(
 /// <param name="ReadMask">Bitmask of registers declared readable at this tap.</param>
 /// <param name="WriteMask">Bitmask of registers declared writable at this tap.</param>
 /// <param name="Resolved">True when the tap resolved on this build.</param>
-[Experimental("KILNX035")]
 public sealed record GameFunctionTapInfo(
     uint FunctionId,
     int TapIndex,
@@ -189,7 +178,6 @@ public sealed record GameFunctionTapInfo(
 /// <param name="Winner">Owner of the effective (latest) override.</param>
 /// <param name="WinnerLabel">Diagnostic label of the winning override.</param>
 /// <param name="Losers">Owners of earlier overrides superseded by <paramref name="Winner"/>.</param>
-[Experimental("KILNX035")]
 public sealed record GameFunctionConflict(
     string FunctionId,
     string DisplayName,
@@ -200,7 +188,6 @@ public sealed record GameFunctionConflict(
     IReadOnlyList<string> Losers);
 
 /// <summary>Immutable descriptor of a cataloged game function, carried by generated bindings or manual callers.</summary>
-[Experimental("KILNX035")]
 public sealed class GameFunctionDescriptor
 {
     /// <summary>Creates a descriptor for a cataloged game function.</summary>
@@ -278,7 +265,6 @@ internal unsafe struct EntryCallState
 }
 
 /// <summary>An active entry hook call passed to a <see cref="GameFunctionHandler"/>. Valid only during the callback.</summary>
-[Experimental("KILNX035")]
 public readonly unsafe ref struct GameFunctionCall
 {
     private readonly GameFunctionsNative.CallRaw* _call;
@@ -445,13 +431,11 @@ public readonly unsafe ref struct GameFunctionCall
 
 /// <summary>Entry hook handler invoked by <see cref="GameFunctions"/>.</summary>
 /// <param name="call">Active call context valid for the duration of the handler.</param>
-[Experimental("KILNX035")]
 public delegate void GameFunctionHandler(ref GameFunctionCall call);
 
 /// <summary>Mid-function tap handler invoked by <see cref="GameFunctions"/>.</summary>
 /// <param name="regs">Register snapshot at the tap point; writes outside the tap's write mask are discarded.</param>
 /// <param name="caller">Return address of the native caller, or 0 if unknown.</param>
-[Experimental("KILNX035")]
 public delegate void GameFunctionTapHandler(ref Registers regs, nuint caller);
 
 /// <summary>
@@ -459,7 +443,6 @@ public delegate void GameFunctionTapHandler(ref Registers regs, nuint caller);
 /// cataloged game functions and override conflicts, and subscribe to mod entry hooks and mid-function register
 /// taps with single-hook multiplexing and automatic unload cleanup.
 /// </summary>
-[Experimental("KILNX035")]
 public static unsafe partial class GameFunctions
 {
     internal sealed class EntryReg(

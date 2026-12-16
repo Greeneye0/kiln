@@ -1,19 +1,5 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
-## TestKit.FakeVitals `0.2.17` — The local player's health, stamina and mana and their maxima, as the game has them.
-- `FakeVitals()`
-- `FakeVitals(uint Health, uint HealthMax, uint Stamina = 0, uint StaminaMax = 0, uint Mana = 0, uint ManaMax = 0)`
-- `Deconstruct(out uint Health, out uint HealthMax, out uint Stamina, out uint StaminaMax, out uint Mana, out uint ManaMax) -> void`
-- `Equals(TestKit.FakeVitals other) -> bool`
-- `Health { get; init; } -> uint` — Current health.
-- `HealthMax { get; init; } -> uint` — Maximum health.
-- `Mana { get; init; } -> uint` — Current mana.
-- `ManaMax { get; init; } -> uint` — Maximum mana.
-- `static operator !=(TestKit.FakeVitals left, TestKit.FakeVitals right) -> bool`
-- `static operator ==(TestKit.FakeVitals left, TestKit.FakeVitals right) -> bool`
-- `Stamina { get; init; } -> uint` — Current stamina.
-- `StaminaMax { get; init; } -> uint` — Maximum stamina.
-
 ## TestKit.FakeVoxelAnswer `0.2.3` — What the fake answers a voxel ray: `FakeVoxelAnswer.Clear`, `FakeVoxelAnswer.Hit`, or `FakeVoxelAnswer.Refused` with one of the service's reasons (`NotLoaded`...
 - `static Clear { get; } -> TestKit.FakeVoxelAnswer` — Loaded, and nothing on the segment.
 - `Equals(TestKit.FakeVoxelAnswer other) -> bool`
@@ -227,6 +213,17 @@
 - `DisplayName { get; } -> string` — A name for logs, never null or empty.
 - `GuardCarrier { get; set; } -> bool` — As `HarnessExplosions.GuardExact`, for the carrier path (row `abilities.explosion_guard.carrier`).
 - `GuardExact { get; set; } -> bool` — The exact path's guard input is there (row `abilities.explosion_guard.exact`).
+
+## TestKit.HarnessGameFunctions `upcoming` — Offline scripting, dispatch, and conflict inspection facade for `kiln.gate.functions` inside `KilnHarness`.
+- `Add(string id, GameFunctionStability stability = GameFunctionStability.Advanced, GameFunctionModes modes = GameFunctionModes.Call | GameFunctionModes.Observe | GameFunctionModes.Before | GameFunctionModes.After | GameFunctionModes.Cancel | GameFunctionModes.Override, string? symbol = null, string? displayName = null, GameFunctionSide side = GameFunctionSide.Both, GameFunctionThread thread = GameFunctionThread.Any, string capability = "", GameFunctionState state = GameFunctionState.Resolved, uint stableId = 0) -> TestKit.HarnessGameFunctions` — Seeds a cataloged game function into the offline fake registry.
+- `AddTap(string functionId, string tapName, GameFunctionTapMode mode = GameFunctionTapMode.Observe, ulong readMask = 18446744073709551615, ulong writeMask = 0, string? symbol = null, string capability = "", bool checkInstall = false) -> TestKit.HarnessGameFunctions` — Seeds a mid-function register tap on an already-seeded game function.
+- `Conflicts() -> IReadOnlyList<GameFunctionConflict>` — Returns all active override conflicts currently recorded in the fake.
+- `Invoke(string id, Func<long[], long>? original, params long[] args) -> long` — Drives the full entry dispatch chain (`Before`, winning `Override` or original, `After`, and `Observe`) on `id`.
+- `Invoke(string id, params long[] args) -> long` — Drives the full entry dispatch chain on `id` using its configured call handler.
+- `OverrideCount(string id) -> int` — Returns the count of active override subscribers on `id`.
+- `SetCallHandler(string id, Func<long[], long>? handler) -> TestKit.HarnessGameFunctions` — Sets or clears the default original / direct-call handler for a seeded game function.
+- `SubscriberCount(string id) -> int` — Returns the count of active entry subscribers on `id`.
+- `TriggerTap(string functionId, string tapName, Registers initial = default(Registers), nuint caller = 0) -> Registers` — Drives all active tap subscribers on (`functionId`, `tapName`), enforcing the tap's write mask.
 
 ## TestKit.HarnessGameTexts `0.2.22` — The game's text tables and the items' text tags of a harness (`KilnHarness.GameTexts`).
 - `Add(string language, uint locaId, string text) -> TestKit.HarnessGameTexts` — Adds (or replaces) a text of `language` (`"de-de"`; `"De_De"` works too), with the game's markup if you like.

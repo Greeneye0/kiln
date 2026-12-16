@@ -1,7 +1,29 @@
 #nullable enable
+*REMOVED*[KILNX035]Kiln.TestKit.HarnessGameFunctions
+*REMOVED*[KILNX035]Kiln.TestKit.HarnessGameFunctions.Add(string! id, Kiln.GameFunctionStability stability = Kiln.GameFunctionStability.Advanced, Kiln.GameFunctionModes modes = Kiln.GameFunctionModes.Call | Kiln.GameFunctionModes.Observe | Kiln.GameFunctionModes.Before | Kiln.GameFunctionModes.After | Kiln.GameFunctionModes.Cancel | Kiln.GameFunctionModes.Override, string? symbol = null, string? displayName = null, Kiln.GameFunctionSide side = Kiln.GameFunctionSide.Both, Kiln.GameFunctionThread thread = Kiln.GameFunctionThread.Any, string! capability = "", Kiln.GameFunctionState state = Kiln.GameFunctionState.Resolved, uint stableId = 0) -> Kiln.TestKit.HarnessGameFunctions!
+*REMOVED*[KILNX035]Kiln.TestKit.HarnessGameFunctions.AddTap(string! functionId, string! tapName, Kiln.GameFunctionTapMode mode = Kiln.GameFunctionTapMode.Observe, ulong readMask = 18446744073709551615, ulong writeMask = 0, string? symbol = null, string! capability = "", bool checkInstall = false) -> Kiln.TestKit.HarnessGameFunctions!
+*REMOVED*[KILNX035]Kiln.TestKit.HarnessGameFunctions.Conflicts() -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionConflict!>!
+*REMOVED*[KILNX035]Kiln.TestKit.HarnessGameFunctions.Invoke(string! id, System.Func<long[]!, long>? original, params long[]! args) -> long
+*REMOVED*[KILNX035]Kiln.TestKit.HarnessGameFunctions.Invoke(string! id, params long[]! args) -> long
+*REMOVED*[KILNX035]Kiln.TestKit.HarnessGameFunctions.OverrideCount(string! id) -> int
+*REMOVED*[KILNX035]Kiln.TestKit.HarnessGameFunctions.SetCallHandler(string! id, System.Func<long[]!, long>? handler) -> Kiln.TestKit.HarnessGameFunctions!
+*REMOVED*[KILNX035]Kiln.TestKit.HarnessGameFunctions.SubscriberCount(string! id) -> int
+*REMOVED*[KILNX035]Kiln.TestKit.HarnessGameFunctions.TriggerTap(string! functionId, string! tapName, Kiln.Registers initial = default(Kiln.Registers), nuint caller = 0) -> Kiln.Registers
+*REMOVED*[KILNX035]Kiln.TestKit.KilnHarness.GameFunctions.get -> Kiln.TestKit.HarnessGameFunctions!
 *REMOVED*[KILNX036]Kiln.TestKit.KilnHarness.LoadLibraryPackage(string! path) -> Kiln.TestKit.ModHandle!
 *REMOVED*[KILNX036]Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.get -> bool
 *REMOVED*[KILNX036]Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.init -> void
+Kiln.TestKit.HarnessGameFunctions
+Kiln.TestKit.HarnessGameFunctions.Add(string! id, Kiln.GameFunctionStability stability = Kiln.GameFunctionStability.Advanced, Kiln.GameFunctionModes modes = Kiln.GameFunctionModes.Call | Kiln.GameFunctionModes.Observe | Kiln.GameFunctionModes.Before | Kiln.GameFunctionModes.After | Kiln.GameFunctionModes.Cancel | Kiln.GameFunctionModes.Override, string? symbol = null, string? displayName = null, Kiln.GameFunctionSide side = Kiln.GameFunctionSide.Both, Kiln.GameFunctionThread thread = Kiln.GameFunctionThread.Any, string! capability = "", Kiln.GameFunctionState state = Kiln.GameFunctionState.Resolved, uint stableId = 0) -> Kiln.TestKit.HarnessGameFunctions!
+Kiln.TestKit.HarnessGameFunctions.AddTap(string! functionId, string! tapName, Kiln.GameFunctionTapMode mode = Kiln.GameFunctionTapMode.Observe, ulong readMask = 18446744073709551615, ulong writeMask = 0, string? symbol = null, string! capability = "", bool checkInstall = false) -> Kiln.TestKit.HarnessGameFunctions!
+Kiln.TestKit.HarnessGameFunctions.Conflicts() -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionConflict!>!
+Kiln.TestKit.HarnessGameFunctions.Invoke(string! id, System.Func<long[]!, long>? original, params long[]! args) -> long
+Kiln.TestKit.HarnessGameFunctions.Invoke(string! id, params long[]! args) -> long
+Kiln.TestKit.HarnessGameFunctions.OverrideCount(string! id) -> int
+Kiln.TestKit.HarnessGameFunctions.SetCallHandler(string! id, System.Func<long[]!, long>? handler) -> Kiln.TestKit.HarnessGameFunctions!
+Kiln.TestKit.HarnessGameFunctions.SubscriberCount(string! id) -> int
+Kiln.TestKit.HarnessGameFunctions.TriggerTap(string! functionId, string! tapName, Kiln.Registers initial = default(Kiln.Registers), nuint caller = 0) -> Kiln.Registers
+Kiln.TestKit.KilnHarness.GameFunctions.get -> Kiln.TestKit.HarnessGameFunctions!
 Kiln.TestKit.KilnHarness.LoadLibraryPackage(string! path) -> Kiln.TestKit.ModHandle!
 Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.get -> bool
 Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.init -> void

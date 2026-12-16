@@ -117,6 +117,7 @@ public static partial class Registries
     /// capabilities. Any thread.</summary>
     /// <returns>True when the registry back-end is there; false on a client without it, or before the host is up.</returns>
     [AnyThread, CapabilityGuard("kiln.registry", "kiln.registry.live")]
+    [Experimental("KILNX031")]
     public static bool Available => RegistryRuntime.Available?.Invoke() == true;
     /// <summary>Raised after a complete stage/live application. A late subscriber gets a copied notification on its next tick.</summary>
     /// <remarks>Subscribe in <c>OnLoad</c> (a handler added from a game-start author throws <see cref="RegistryContextException"/>). The
@@ -126,6 +127,7 @@ public static partial class Registries
     /// Registries.Ready += ready =&gt; Log.Info($"registry generation {ready.Generation} is in force ({ready.Phase})");
     /// </code></example>
     [TickThreadOnly]
+    [Experimental("KILNX031")]
     public static event Action<RegistryReady> Ready
     {
         add
@@ -187,6 +189,7 @@ public static partial class Registries
     /// <seealso cref="Reauthor"/>
     /// <seealso cref="Read"/>
     [TickThreadOnly, RequiresCapability("kiln.registry.live")]
+    [Experimental("KILNX031")]
     public static RegistryChange Change(Action<RegistryStage> edits)
     {
         ArgumentNullException.ThrowIfNull(edits); var owner = CallingMod();
@@ -232,6 +235,7 @@ public static partial class Registries
     /// <seealso cref="RegistryEntryPointsAttribute"/>
     /// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md">Registries: the modder's guide</seealso>
     [TickThreadOnly, RequiresCapability("kiln.registry.live")]
+    [Experimental("KILNX031")]
     public static RegistryReauthorResult Reauthor()
     {
         var owner = CallingMod();
@@ -256,6 +260,7 @@ public static partial class Registries
     /// Registries.Read(stage =&gt; stack = stage.Items["game:material_t1_wood_logs"].MaxStack);
     /// </code></example>
     [TickThreadOnly, RequiresCapability("kiln.registry")]
+    [Experimental("KILNX031")]
     public static void Read(Action<RegistryStage> read)
     {
         ArgumentNullException.ThrowIfNull(read);
