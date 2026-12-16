@@ -85,21 +85,9 @@ internal static partial class Compiler
             // a station has these (except manual benches and Loom), a prop mostly doesn't. Added ones start zeroed, so the rotation is said.
             EnsureVfxComponents(p, stationKind);
             foreach (var (k, v) in VfxData.Component(p.Item.Ctx, VfxData.Lower(p.Item.Ctx, light, field), p.Template, p.Add)) p.Fields[k] = v?.DeepClone();
+            // A placed light stays on when the station stops, including on Loom's newly added component.
             if (stationKind is { Timed: true })
-            {
-                var (mod, block, kindKey) = (p.Item.Ctx.Mod, p.Item.Ctx.Block, stationKind.Key);
-                var text = $"block {block}, {field}: {kindKey} works on its own and its crafting toggle drives its single VFX slot, so {field} is not guaranteed to stay steadily lit. Use processing.running.vfx for a running effect, or a manual station (workbench, carpenter, kitchen) or separate prop for a steady light";
-                p.Item.Low.AfterCommit(() =>
-                {
-                    lock (mod.Warnings)
-                    {
-                        if (mod.Warnings.Contains(text)) return;
-                        mod.Warnings.Add(text);
-                    }
-                    mod.ReportDirty = true;
-                    BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
-                });
-            }
+                p.Fields["VfxComponent.toggleModifier"] = new JsonArray("IgnoreToggle");
         }
     }
 
@@ -615,6 +603,9 @@ internal static partial class Compiler
             // Most timed starters carry VfxComponent + VfxComponentResource (with IgnoreToggle), while Loom
             // (T4_Loom_Factory) has neither. addComponents is idempotent and leaves existing starter components intact.
             EnsureVfxComponents(p, kind);
+            // Stock factory effects also take a running parameter. A substituted torch has no such
+            // parameter and needs the component to follow ClientToggleState directly.
+            p.Fields["VfxComponent.toggleModifier"] = new JsonArray();
             foreach (var (k, v) in VfxData.Component(ctx, VfxData.Lower(ctx, QualifyVfx(vfx, owner, ctx.Mod.Id), "processing.running.vfx"), p.Template, p.Add)) p.Fields[k] = v?.DeepClone();
         }
         if (running.Sound is { } sound) p.Fields["FactoryStationClient.soundLoopRunning"] = RunningSound(ctx, QualifySound(sound, owner, ctx.Mod.Id)).ToString();

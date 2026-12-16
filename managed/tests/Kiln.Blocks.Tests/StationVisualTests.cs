@@ -399,7 +399,7 @@ public sealed class StationVisualTests : IDisposable
     }
 
     [Fact]
-    public void Timed_station_single_light_or_visual_vfx_keeps_working_with_actionable_warning_and_manual_benches_stay_clean()
+    public void Timed_station_light_or_visual_vfx_ignores_the_running_toggle_and_manual_benches_stay_clean()
     {
         var mod = Ledger("vfx-warn");
         var (glowLook, _) = Lower(mod, "glow-look", new VisualBlock { Vfx = LanternVfx.ToString() });
@@ -435,7 +435,7 @@ public sealed class StationVisualTests : IDisposable
         propLow.RunAfterCommitForTests();
         Assert.Empty(mod.Warnings);
 
-        // Timed station (DryingRack, including Nova's kind with slots=12) with Light alone STILL lowers cleanly AND warns.
+        // Timed station (DryingRack, including Nova's kind with slots=12) with Light alone is steady.
         var (_, timedLight, _) = Compiler.Lower(mod, "essence-forge", new StationBlock
         {
             Name = "Essence Forge", Kind = StationKind.DryingRack,
@@ -444,31 +444,20 @@ public sealed class StationVisualTests : IDisposable
         });
         Assert.Equal("none", timedLight.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
         Assert.Single(timedLight.VfxLates);
-        Assert.Empty(mod.Warnings); // not emitted until commit
         timedLight.RunAfterCommitForTests();
-        var wLight = Assert.Single(mod.Warnings);
-        Assert.Contains("station essence-forge", wLight, StringComparison.Ordinal);
-        Assert.Contains("light", wLight, StringComparison.Ordinal);
-        Assert.Contains("drying-rack", wLight, StringComparison.Ordinal);
-        Assert.Contains("processing.running.vfx", wLight, StringComparison.Ordinal);
+        Assert.Empty(mod.Warnings);
+        Assert.Equal("IgnoreToggle", Assert.Single(timedLight.Json["templates"]![0]!["fields"]!["VfxComponent.toggleModifier"]!.AsArray())!.GetValue<string>());
 
-        // Deduplicated on repeat commit.
-        timedLight.RunAfterCommitForTests();
-        Assert.Single(mod.Warnings);
-
-        // Timed station with Visual.Vfx alone (via reusable VisualBlock part) STILL lowers cleanly AND warns.
         var (_, timedVisual, _) = Compiler.Lower(mod, "glowing-forge", new StationBlock
         {
             Name = "Glowing Forge", Kind = StationKind.Forge,
             Visual = "glow-look",
         });
         timedVisual.RunAfterCommitForTests();
-        Assert.Equal(2, mod.Warnings.Count);
-        Assert.Contains("station glowing-forge", mod.Warnings[1], StringComparison.Ordinal);
-        Assert.Contains("visual.vfx", mod.Warnings[1], StringComparison.Ordinal);
-        Assert.Contains("forge", mod.Warnings[1], StringComparison.Ordinal);
+        Assert.Empty(mod.Warnings);
+        Assert.Equal("IgnoreToggle", Assert.Single(timedVisual.Json["templates"]![0]!["fields"]!["VfxComponent.toggleModifier"]!.AsArray())!.GetValue<string>());
 
-        // Default Kind=null with Processing (defaults to DryingRack) + Running.Sound alone + Light: no error, keeps sound + light, warns once.
+        // Sound alone can accompany a steady light.
         var (_, soundAndLight, _) = Compiler.Lower(mod, "humming-rack", new StationBlock
         {
             Name = "Humming Rack",
@@ -478,7 +467,7 @@ public sealed class StationVisualTests : IDisposable
         Assert.Equal(RunningSoundGuid.ToString(), soundAndLight.Json["templates"]![0]!["fields"]!["FactoryStationClient.soundLoopRunning"]!.GetValue<string>());
         Assert.Equal(LanternVfx.ToString(), soundAndLight.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
         soundAndLight.RunAfterCommitForTests();
-        Assert.Equal(3, mod.Warnings.Count);
+        Assert.Empty(mod.Warnings);
 
         // Refused timed station (invalid recipe) leaves NO warning behind.
         var before = mod.Warnings.Count;
@@ -718,7 +707,7 @@ public sealed class StationVisualTests : IDisposable
     }
 
     [Fact]
-    public void Every_timed_station_kind_warns_on_light_and_every_manual_kind_stays_clean()
+    public void Every_timed_station_gates_running_effects_and_leaves_lights_on()
     {
         var mod = Ledger("all-kinds-light");
         var timedCount = 0;
@@ -726,12 +715,19 @@ public sealed class StationVisualTests : IDisposable
         {
             var (_, low, _) = Compiler.Lower(mod, "s-" + kind.Key, new StationBlock { Name = kind.Key, Kind = kind, Light = LanternVfx.ToString() });
             low.RunAfterCommitForTests();
-            if (kind.Timed) timedCount++;
+            var flags = low.Json["templates"]![0]!["fields"]!["VfxComponent.toggleModifier"];
+            if (!kind.Timed) { Assert.Null(flags); continue; }
+            timedCount++;
+            Assert.Equal("IgnoreToggle", Assert.Single(flags!.AsArray())!.GetValue<string>());
+            var (_, run, _) = Compiler.Lower(mod, "r-" + kind.Key, new StationBlock
+            {
+                Name = kind.Key, Kind = kind,
+                Processing = new ProcessingBlock { Running = new RunningBlock { Vfx = VfxRef.Game("Prop_Torch01_Wall_On_Craftable") } },
+            });
+            Assert.Empty(run.Json["templates"]![0]!["fields"]!["VfxComponent.toggleModifier"]!.AsArray());
         }
         Assert.Equal(12, timedCount);
-        Assert.Equal(timedCount, mod.Warnings.Count);
-        Assert.All(StationKind.All.Where(k => !k.Timed),
-            manual => Assert.DoesNotContain(mod.Warnings, w => w.Contains($"station s-{manual.Key}", StringComparison.Ordinal)));
+        Assert.Empty(mod.Warnings);
     }
 
     [Fact]
@@ -907,9 +903,8 @@ public sealed class StationVisualTests : IDisposable
         humAndGlow.RunAfterCommitForTests();
         Assert.Equal(customSoundGuid.ToString(), humAndGlow.Json["templates"]![0]!["fields"]!["FactoryStationClient.soundLoopRunning"]!.GetValue<string>());
         Assert.Equal(ember.Guid.ToString(), humAndGlow.Json["templates"]![0]!["fields"]!["VfxComponentResource.vfx"]!.GetValue<string>());
-        var warn = Assert.Single(consumer.Warnings);
-        Assert.Contains("visual.vfx", warn, StringComparison.Ordinal);
-        Assert.Contains("forge", warn, StringComparison.Ordinal);
+        Assert.Equal("IgnoreToggle", Assert.Single(humAndGlow.Json["templates"]![0]!["fields"]!["VfxComponent.toggleModifier"]!.AsArray())!.GetValue<string>());
+        Assert.Empty(consumer.Warnings);
     }
 
     [Fact]
@@ -941,7 +936,7 @@ public sealed class StationVisualTests : IDisposable
         });
         litLow.RunAfterCommitForTests();
         Assert.Contains(Vfx.TemplateParametersComponent, Removed(litLow.Json));
-        Assert.Single(mod.Warnings);
+        Assert.Empty(mod.Warnings);
 
         var tinted = Lower(mod, "fp-tinted", new StationBlock
         {
@@ -1005,7 +1000,7 @@ public sealed class StationVisualTests : IDisposable
     }
 
     [Fact]
-    public void Timed_station_warning_repeat_commit_does_not_redirty_report()
+    public void Timed_station_light_never_dirties_the_warning_report()
     {
         var mod = Ledger("warn-once");
         var (_, low, _) = Compiler.Lower(mod, "lit-forge", new StationBlock
@@ -1014,12 +1009,11 @@ public sealed class StationVisualTests : IDisposable
         });
         mod.ReportDirty = false;
         low.RunAfterCommitForTests();
-        Assert.Single(mod.Warnings);
-        Assert.True(mod.ReportDirty);
+        Assert.Empty(mod.Warnings);
+        Assert.False(mod.ReportDirty);
 
-        mod.ReportDirty = false;
         low.RunAfterCommitForTests();
-        Assert.Single(mod.Warnings);
+        Assert.Empty(mod.Warnings);
         Assert.False(mod.ReportDirty);
     }
 

@@ -144,13 +144,10 @@ public record PropBlock : IBlock, ITweakable
     public bool Provides { get; init; }
     /// <summary>What happens when a player uses it: the prompt, what they play, a toggle, what it takes, effects. Furniture has its kind's; this changes what it says.</summary>
     public PartRef<InteractBlock>? OnInteract { get; init; }
-    /// <summary>A VFX on what stands there, which is where the game's lamps have their light. On props and manual
-    /// stations (<see cref="StationKind.Workbench"/>, <see cref="StationKind.Carpenter"/>, <see cref="StationKind.Kitchen"/>)
-    /// it plays steadily for as long as the thing stands. On timed stations (such as <see cref="StationKind.Forge"/>,
-    /// <see cref="StationKind.DryingRack"/> and <see cref="StationKind.Loom"/>) the starter's single VFX slot is shared with
-    /// its crafting-state toggle, so a steady glow is not guaranteed and <see cref="Light"/> cannot be combined with
-    /// <see cref="RunningBlock.Vfx"/> or <see cref="VisualBlock.Vfx"/>: use <see cref="RunningBlock.Vfx"/> for a running
-    /// effect, or a manual station or separate prop for a steady light. A client check: nothing on a server draws it.</summary>
+    /// <summary>A client-side effect on the placed object. On a timed station the light ignores the crafting
+    /// toggle. Use a lamp or torch for a steady glow. For an effect that plays only while crafting, set
+    /// <see cref="RunningBlock.Vfx"/> instead. A station has one effect slot shared by <see cref="Light"/>,
+    /// <see cref="RunningBlock.Vfx"/> and <see cref="VisualBlock.Vfx"/>.</summary>
     [ClientsModWhen(VfxRef.OwnName)]
     public VfxRef? Light { get; init; }
     /// <summary>How the item that places it is made.</summary>
