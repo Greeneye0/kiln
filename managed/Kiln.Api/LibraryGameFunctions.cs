@@ -153,6 +153,13 @@ internal interface ILibraryOwnedCallback
     void Invoke(LibraryWorld world);
 }
 
+// Only host-owned adapters implement this. The broker reads it under its own lock, so implementations
+// must read the local registration flags without calling into the source, the game or user code.
+internal interface ILibraryGameAdapterState
+{
+    LibraryStatus RegistrationStatus { get; }
+}
+
 internal interface ILibraryGameCallbackClient
 {
     LibraryStatus RunGameCallback<TCallback>(LibraryRole role, ref TCallback callback)

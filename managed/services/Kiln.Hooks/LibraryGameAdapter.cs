@@ -533,7 +533,7 @@ internal static class LibraryGameThreadState
 /// <typeparam name="TRequest">Portable by-value request type.</typeparam>
 /// <typeparam name="TReply">Portable by-value reply type.</typeparam>
 [Experimental("KILNX036")]
-public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
+public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable, ILibraryGameAdapterState
 {
     private readonly ModContext _mod;
     private readonly SigDescriptor _sig;
@@ -582,6 +582,16 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
     /// <summary>Refusal reason if a pending checked typed hook installation was refused at a later safe tick.</summary>
     public string? HookReason => _hook?.Reason;
 
+    LibraryStatus ILibraryGameAdapterState.RegistrationStatus => RegistrationStatus;
+
+    private LibraryStatus RegistrationStatus => HookState switch
+    {
+        HookRegistrationState.Installed => LibraryStatus.Success,
+        HookRegistrationState.Pending => LibraryStatus.Pending,
+        HookRegistrationState.Removed => LibraryStatus.StaleGeneration,
+        _ => LibraryStatus.Unavailable,
+    };
+
     /// <summary>Current availability of this adapter and its underlying <see cref="LibraryGameSource{TRequest, TReply}"/>.</summary>
     public LibraryStatus Status
     {
@@ -592,13 +602,8 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
             var sourceStatus = _source.Status;
             if (sourceStatus is LibraryStatus.StaleGeneration or LibraryStatus.Unavailable)
                 return sourceStatus;
-            return HookState switch
-            {
-                HookRegistrationState.Removed => LibraryStatus.StaleGeneration,
-                HookRegistrationState.Refused => LibraryStatus.Unavailable,
-                HookRegistrationState.Pending => LibraryStatus.Pending,
-                _ => sourceStatus,
-            };
+            var registration = RegistrationStatus;
+            return registration == LibraryStatus.Success ? sourceStatus : registration;
         }
     }
 
@@ -610,7 +615,7 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
             if (Volatile.Read(ref _closed) != 0)
                 return LibraryReasons.Text(LibraryStatus.StaleGeneration);
             var sourceStatus = _source.Status;
-            if (sourceStatus is LibraryStatus.StaleGeneration or LibraryStatus.Unavailable)
+            if (sourceStatus == LibraryStatus.StaleGeneration)
                 return _source.Reason;
             return HookState switch
             {
@@ -845,7 +850,7 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
 /// <typeparam name="TRequest">Portable request shape declared in the member contract.</typeparam>
 /// <typeparam name="TReply">Portable reply shape declared in the member contract.</typeparam>
 [Experimental("KILNX036")]
-public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable
+public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable, ILibraryGameAdapterState
 {
     private const int InitialScopeCapacity = 8;
 
@@ -1024,6 +1029,9 @@ public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable
         Volatile.Write(ref _directOriginal, null);
         Volatile.Write(ref _lastVerified, null);
     }
+
+    LibraryStatus ILibraryGameAdapterState.RegistrationStatus => Volatile.Read(ref _closed) != 0
+        ? LibraryStatus.StaleGeneration : LibraryStatus.Success;
 
     private bool IsOwnedCallbackFast(Func<TRequest, LibraryAnswer<TReply>> callback)
     {
