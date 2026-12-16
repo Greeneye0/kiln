@@ -21,7 +21,7 @@
 - `DisplayNameSource { get; } -> DisplayNameSource` `0.2.32` — Where `EntityInfo.DisplayName` comes from.
 - `Entity { get; init; } -> EntityId` — The entity that was inspected.
 - `IsTracked { get; init; } -> bool` — True when it is a live record in Kiln's per-world list of spawned entities.
-- `ItemId { get; init; } -> uint` `upcoming` — The item its UsedItem component names - for a building prop the item that placed it (dismantling gives that item...
+- `ItemId { get; init; } -> uint` `0.2.63` — The item its UsedItem component names - for a building prop the item that placed it (dismantling gives that item...
 - `Parent { get; init; } -> EntityId` — Its parent in the engine's entity record; `EntityId.None` when it has none.
 - `Position { get; init; } -> WorldPosition` — Where it is now.
 - `Serial { get; init; } -> ulong` — Its tracker record's serial (`TrackedEntity.Serial`) when `IsTracked`, else 0.

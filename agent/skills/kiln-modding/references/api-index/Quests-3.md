@@ -153,7 +153,7 @@ enum: Kill, Collect, Deliver, Reach, Talk, Craft, Build, Knowledge, Custom
 - `static Complete(string quest, QuestHolder holder) -> QuestResult` — Completes a quest for a holder now (rewards paid; past the remaining steps).
 - `static Define(QuestDefinition quest) -> QuestDefinition` — Registers a quest as the calling mod's (it goes away when the mod unloads; states stay).
 - `static DefineNpc(QuestNpcDefinition npc) -> QuestNpcDefinition` — Registers an NPC a quest or conversation can refer to, as the calling mod's.
-- `static DefineNpcCopies(string id, string template, int count) -> NpcCopies` `upcoming` — Reserve independent, persistent villager copies of one active NPC template.
+- `static DefineNpcCopies(string id, string template, int count) -> NpcCopies` `0.2.63` — Reserve independent, persistent villager copies of one active NPC template.
 - `static Definitions { get; } -> IReadOnlyList<QuestDefinition>` — Every quest defined now.
 - `static EnsureStarted() -> void` — Starts the engine (Kiln does this at its first service tick; a mod may call it earlier).
 - `static Evaluate(QuestCondition condition, QuestContext context) -> bool` — Evaluates a condition the way the engine does.
@@ -385,10 +385,10 @@ enum: None, KnowledgeWritten, RegistryConfirmed, ToolGiven, EntityCreated, HomeM
 - `static RecruitWorld(SurvivorId id, SurvivorRecruitOptions? options = null) -> Task<SurvivorResult>` — Recruits a survivor for the world, as its rescue does: its unlock is written, the game's NPC registry must confirm...
 - `static Summon(SurvivorId id, Guid baseId, WorldPosition position, float yawDegrees = 0) -> Task<SurvivorResult>` — Brings a survivor to a point in a base: a survivor already in the world is moved there and that becomes its home...
 - `const SummonCapability = "survivors.summon" -> string` — The capability of `Survivors.Summon`.
-- `const SummoningCapability = "survivors.summoning" -> string` `upcoming` — The game's server-side Summoning Staff decisions.
+- `const SummoningCapability = "survivors.summoning" -> string` `0.2.63` — The game's server-side Summoning Staff decisions.
 - `static UnassignBed(SurvivorId id, SurvivorAssignmentOptions options) -> Task<SurvivorResult>` — Takes a survivor's bed away: both ends are cleared (and any stale bed that still names it).
 
-## SurvivorSummonAcceptedEvent `upcoming` — The server accepted a player's placement or move.
+## SurvivorSummonAcceptedEvent `0.2.63` — The server accepted a player's placement or move.
 - `Involves(EntityId entity) -> bool` — True when `entity` is `SurvivorSummonAcceptedEvent.Player`.
 - `Player { get; } -> EntityId` — The player who used the staff.
 - `Position { get; } -> WorldPosition` — The requested placement point in metres.
@@ -396,7 +396,7 @@ enum: None, KnowledgeWritten, RegistryConfirmed, ToolGiven, EntityCreated, HomeM
 
 ## SurvivorSummonedEvent `0.2.17` — A survivor was brought into a base (`Survivors.Summon`).
 
-## SurvivorSummoningEvent `upcoming` — A player's Summoning Staff is about to place, move or assign a roster survivor.
+## SurvivorSummoningEvent `0.2.63` — A player's Summoning Staff is about to place, move or assign a roster survivor.
 - `Bed { get; } -> EntityId` — The target bed, or `EntityId.None` when placing or moving.
 - `Involves(EntityId entity) -> bool` — True when `entity` is `SurvivorSummoningEvent.Player` or the target `SurvivorSummoningEvent.Bed`.
 - `Player { get; } -> EntityId` — The player using the tool on the server.

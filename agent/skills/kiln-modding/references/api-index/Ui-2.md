@@ -11,7 +11,7 @@
 - `static TryParse(string? text, out KeyChord chord) -> bool` — Parses "Ctrl+Shift+F8"; false for an unknown key name.
 - `VirtualKey { get; init; } -> uint` — The Windows virtual-key code of the key (the mouse buttons and the wheel have codes too, described above); 0 for none.
 
-## KeyContext `upcoming` — One mutually exclusive choice, such as which map tool is active.
+## KeyContext `0.2.63` — One mutually exclusive choice, such as which map tool is active.
 - `Active { get; set; } -> string?` — Which value can fire now, or null to activate none.
 
 ## KeyInput `0.2.11` — Key and mouse presses as they come, for a mod that reads them itself (its own "press a key" field, a key it handles by state, a shortcut layer of its own).
@@ -33,7 +33,7 @@
 enum: None, Mouse, Pad `0.2.14`, Own `0.2.22`, Pointer `0.2.22`
 
 ## KeyMods — Modifier keys of a binding.
-enum: None, Ctrl, Shift, Alt, PadLB `0.2.14`, PadRB `0.2.14`, PadLT `0.2.14`, PadRT `0.2.14`, PadLS `upcoming`, PadRS `upcoming`
+enum: None, Ctrl, Shift, Alt, PadLB `0.2.14`, PadRB `0.2.14`, PadLT `0.2.14`, PadRT `0.2.14`, PadLS `0.2.63`, PadRS `0.2.63`
 
 ## KeyOwnEnd `0.2.22` — Why a press a listener owned (`KeyListenFlags.Own`) ended without its release (`KeyPress.Ended`).
 enum: None, Focus, World, Lost

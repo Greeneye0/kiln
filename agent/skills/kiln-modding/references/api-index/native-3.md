@@ -123,7 +123,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_preview.h `KilnPreviewApi.image` @40 `0.2.35`
 - kiln_preview.h `KilnPreviewApi.status` @48 `0.2.35`
 - kiln_preview.h `KilnPreviewApi.set_rotation` @56 `0.2.51` — Queues a yaw rotation in radians (0 = default front view); last value wins on the next frame. v2...
-- kiln_preview.h `KilnPreviewApi.create_entity` @64 `upcoming` — Optional v2 tail (0.2.0-dev.33.7).
+- kiln_preview.h `KilnPreviewApi.create_entity` @64 `0.2.63` — Optional v2 tail (0.2.0-dev.33.7).
 
 ## services/kiln_profile.h — service `kiln.profile`
 ### KilnProfileApi — 88 bytes
@@ -172,8 +172,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.placement_origins_by` @176 `0.2.58` — Since dev.33.
 - kiln_queries.h `KilnQueriesApi.placement_volume_by` @184 `0.2.58` — Checked overworld body volume. checks bit 0 requests all intersecting voxel cells and bit 1 the live...
 - kiln_queries.h `KilnQueriesApi.coverage` @192 `0.2.61` — Tick thread, between steps (as ray_voxels).
-- kiln_queries.h `KilnQueriesApi.water_lakes` @200 `upcoming` — since 0.2.0-dev.33.7 at offset 200 (check header.size; queries.water_lakes). ---- water_lakes: tick...
-- kiln_queries.h `KilnQueriesApi.water_lake_set` @208 `upcoming`
+- kiln_queries.h `KilnQueriesApi.water_lakes` @200 `0.2.63` — since 0.2.0-dev.33.7 at offset 200 (check header.size; queries.water_lakes). ---- water_lakes: tick...
+- kiln_queries.h `KilnQueriesApi.water_lake_set` @208 `0.2.63`
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes
@@ -506,7 +506,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_survivors.h `KilnSurvivorsApi.result` @72 `0.2.17` — KILN_ERR_NOT_FOUND while it runs, and after it was forgotten (10 minutes, the last 256).
 - kiln_survivors.h `KilnSurvivorsApi.progress` @80 `0.2.17`
 - kiln_survivors.h `KilnSurvivorsApi.events` @88 `0.2.17` — Events with sequence > after, oldest first; *out_count written.
-- kiln_survivors.h `KilnSurvivorsApi.set_staff` @96 `upcoming` — Optional v1 tail.
+- kiln_survivors.h `KilnSurvivorsApi.set_staff` @96 `0.2.63` — Optional v1 tail.
 
 ## services/kiln_tasks.h — service `kiln.tasks`
 ### KilnTasksApi — 56 bytes

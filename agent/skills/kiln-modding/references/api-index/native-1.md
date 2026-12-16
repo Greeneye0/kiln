@@ -242,7 +242,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.kept_chunks` @240 `0.2.60` — since 0.2.0-dev.33.2 at offset 240 (check header.size): the 16 m chunks Kiln keeps in its save regions...
 - kiln_build.h `KilnBuildApi.prop_geometry` @248 `0.2.61` — since 0.2.0-dev.33.3 at offset 248 (check header.size; api-geometry): prop extents ("Prop extents" above).
 - kiln_build.h `KilnBuildApi.props_overlapping` @256 `0.2.61`
-- kiln_build.h `KilnBuildApi.prop_collider_bounds` @264 `upcoming` — Appended at 264.
+- kiln_build.h `KilnBuildApi.prop_collider_bounds` @264 `0.2.63` — Appended at 264.
 
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 88 bytes
@@ -357,8 +357,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_combat.h `KilnCombatApi.environment_unsubscribe` @208 `0.2.47`
 - kiln_combat.h `KilnCombatApi.environment_status` @216 `0.2.47`
 - kiln_combat.h `KilnCombatApi.drop_claim` @224 `0.2.56` — since 0.2.0-dev.32.37 (kiln#244; appended: check header.size >= offsetof(KilnCombatApi, drop_claim) +...
-- kiln_combat.h `KilnCombatApi.shroud_time_available` @232 `upcoming` — Optional tail.
-- kiln_combat.h `KilnCombatApi.restore_shroud_time_by` @240 `upcoming`
+- kiln_combat.h `KilnCombatApi.shroud_time_available` @232 `0.2.63` — Optional tail.
+- kiln_combat.h `KilnCombatApi.restore_shroud_time_by` @240 `0.2.63`
 
 ## services/kiln_combat_cast.h — service `kiln.combat.cast`
 ### KilnCombatCastApi — 32 bytes
@@ -481,9 +481,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_content.h `KilnContentApi.item_name` @296 `0.2.45` — item_name: the name of an item of the client world's item registry (its ItemInfo.name tag's text) as the...
 - kiln_content.h `KilnContentApi.own_text` @304 `0.2.56` — own_text: the text Kiln itself gives a loca tag id: the names and descriptions of new content...
 - kiln_content.h `KilnContentApi.replace_offer_texts` @312 `0.2.58` — dev.33: replace the active custom-offer text snapshot in the client process (thread-safe).
-- kiln_content.h `KilnContentApi.game_item_text` @320 `upcoming` — Stock text overrides.
-- kiln_content.h `KilnContentApi.export_game_texts` @328 `upcoming` — Content sync.
-- kiln_content.h `KilnContentApi.replace_game_texts` @336 `upcoming`
+- kiln_content.h `KilnContentApi.game_item_text` @320 `0.2.63` — Stock text overrides.
+- kiln_content.h `KilnContentApi.export_game_texts` @328 `0.2.63` — Content sync.
+- kiln_content.h `KilnContentApi.replace_game_texts` @336 `0.2.63`
 
 ## services/kiln_creature_control.h — service `kiln.creature_control`
 ### KilnCreatureControlApi — 152 bytes

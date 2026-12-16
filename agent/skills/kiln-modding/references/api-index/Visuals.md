@@ -2,19 +2,19 @@
 
 ## CreatureAttachment `0.2.61` — A snapshot of an independent attachment on a creature's rig.
 - `DisplayName { get; } -> string` — "Visuals_Sword_01 on HandR": the child's template and its slot.
-- `Hide(TimeSpan duration) -> IDisposable` `upcoming` — Asks matching Kiln clients to hide this attachment for the given real time.
+- `Hide(TimeSpan duration) -> IDisposable` `0.2.63` — Asks matching Kiln clients to hide this attachment for the given real time.
 - `Model { get; } -> GameModelRef` — The attachment's look: a live model reference bound to this child incarnation (not portable, never saved).
 - `Parent { get; } -> EntityRef` — The creature the attachment hangs on (the reference `CreatureAttachments.List` was given).
 - `Point { get; } -> string` — The game's slot label on the creature's rig, such as "HandR" or "Generic03".
-- `TemplateName { get; } -> string` `upcoming` — The child's template name when the game supplies it, otherwise an empty string.
+- `TemplateName { get; } -> string` `0.2.63` — The child's template name when the game supplies it, otherwise an empty string.
 
 ## CreatureAttachments `0.2.61` — Lists a creature's existing visual attachments (since 0.2.0-dev.33.3).
 - `static DisplayName { get; } -> string` — "Creature attachments".
 - `static List(EntityRef creature) -> IReadOnlyList<CreatureAttachment>` — Independent rigid attachments in ascending child order, on the hosted server world's tick thread.
 - `const ListCapability = "visuals.creature_attachments" -> string` — The capability row of `CreatureAttachments.List`.
-- `static ListForHiding(EntityRef creature) -> IReadOnlyList<CreatureAttachment>` `upcoming` — Independent slot children with a dynamic model, including children with their own animation.
+- `static ListForHiding(EntityRef creature) -> IReadOnlyList<CreatureAttachment>` `0.2.63` — Independent slot children with a dynamic model, including children with their own animation.
 - `static TryList(EntityRef creature, out IReadOnlyList<CreatureAttachment> attachments, out string reason) -> bool` — `CreatureAttachments.List` without exceptions for an unsupported or absent creature: false with the reason instead...
-- `const VisibilityCapability = "visuals.attachment_visibility" -> string` `upcoming` — Server discovery and timed visibility requests for independent attachment models.
+- `const VisibilityCapability = "visuals.attachment_visibility" -> string` `0.2.63` — Server discovery and timed visibility requests for independent attachment models.
 
 ## VisualColors `0.2.54` — The three tint colours a dye gives an armour piece, shield or weapon: the same three values a vanilla dye carries (its `itemColorCombinationSetup`), which the game...
 - `VisualColors()`
@@ -67,7 +67,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static SetLocalPreview(VisualOverride entry) -> void` — Sets or clears a client-only local preview override for one slot on the local player.
 - `static SetLocalPreview(ReadOnlySpan<VisualOverride> entries) -> void` — Atomically sets or clears a batch of client-only local preview overrides on the local player.
 - `const SyncCapability = "visuals.sync" -> string` — Capability row for server-to-client visual synchronization (`kiln:visuals` v1).
-- `static TryGetModelBounds(GameModelRef model, out Vector3 min, out Vector3 max) -> bool` `upcoming` — Reads the local bounding box of a prop template's model or an item's icon model before placement.
+- `static TryGetModelBounds(GameModelRef model, out Vector3 min, out Vector3 max) -> bool` `0.2.63` — Reads the local bounding box of a prop template's model or an item's icon model before placement.
 
 ## VisualSlot `0.2.51` — Equipment or glider slot targeted by a visual override (`Visuals`).
 enum: Head, UpperBody, Arms, LowerBody, Feet, Shield, MainHand, Glider

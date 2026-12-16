@@ -328,8 +328,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items.h `KilnItemsApi.read_marked` @400 `0.2.40` — since 0.2.0-dev.32.12 (check header.size: a table without it ends at 400): read() with the move mark of...
 - kiln_items.h `KilnItemsApi.perk_slots_read` @408 `0.2.57` — Since 0.2.0-dev.32.38, still v9.
 - kiln_items.h `KilnItemsApi.perk_slots_write` @416 `0.2.57`
-- kiln_items.h `KilnItemsApi.item_configs_read` @424 `upcoming` — Appended to v9 after perk_slots_write (offsets 424 and 432; check header.size >= 440).
-- kiln_items.h `KilnItemsApi.item_configs_write` @432 `upcoming`
+- kiln_items.h `KilnItemsApi.item_configs_read` @424 `0.2.63` — Appended to v9 after perk_slots_write (offsets 424 and 432; check header.size >= 440).
+- kiln_items.h `KilnItemsApi.item_configs_write` @432 `0.2.63`
 
 ## services/kiln_items_client.h — service `kiln.items.client`
 ### KilnItemsClientApi — 104 bytes

@@ -285,7 +285,7 @@ enum: Bool, Counter, Flags, Unknown `0.2.42`, None
 - `Name { get; init; } -> string` — The knowledge object's name.
 - `Value { get; init; } -> uint` — The value wanted.
 
-## NpcCopies `upcoming` — Independent slots created by `Quests.DefineNpcCopies`.
+## NpcCopies `0.2.63` — Independent slots created by `Quests.DefineNpcCopies`.
 - `Capacity { get; } -> int` — Number of distinct copies declared at boot.
 - `DisplayName { get; } -> string` — The source template's readable name.
 - `Id { get; } -> string` — Mod and group ID, separated by a colon.
@@ -293,7 +293,7 @@ enum: Bool, Counter, Flags, Unknown `0.2.42`, None
 - `Remove(int slot) -> bool` — Remove the current copy in a zero-based slot.
 - `Spawn(int count, WorldPosition at, float wanderRadius, float yawDegrees = 0) -> NpcCopyResult` — Place copies at a ground point in the first free slots.
 
-## NpcCopy `upcoming` — A snapshot of a villager in a group.
+## NpcCopy `0.2.63` — A snapshot of a villager in a group.
 - `DisplayName { get; } -> string` — A label for this copy.
 - `Entity { get; } -> EntityId` — Current server entity.
 - `Position { get; } -> WorldPosition` — Spawn position on placement, current position on a subsequent list.
@@ -301,7 +301,7 @@ enum: Bool, Counter, Flags, Unknown `0.2.42`, None
 - `Template { get; } -> Guid` — The unique clone, distinct from the source and every other slot.
 - `WanderRadius { get; } -> float?` — Requested roaming radius on placement, saved override on a list.
 
-## NpcCopyResult `upcoming` — A placement may succeed for only part of a group.
+## NpcCopyResult `0.2.63` — A placement may succeed for only part of a group.
 - `Copies { get; } -> IReadOnlyList<NpcCopy>` — Only the copies created by this call, including a partial success.
 - `Ok { get; } -> bool` — The game accepted the entire request.
 - `Reason { get; } -> string?` — First refusal, or null on success.

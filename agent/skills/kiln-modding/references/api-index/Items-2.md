@@ -3,7 +3,7 @@
 ## GearState `0.2.12` — One item's rarity, enhancements, level and durability as the server's world has them now (`Items.GearOf`).
 - `GearState(ItemInstanceRef Item, ItemId Type, ItemRarity Rarity, ItemRarity TypeRarity, ItemRarity MaxRarity, int Level, int BaseLevel, int Enhancements, int Unlocked, int MaxLevel, bool HasSocket, int? Durability, int? DurabilityMax, IReadOnlyList<PerkSlot> Perks)`
 - `BaseLevel { get; init; } -> int` — `GearState.Level` without the unlocked enhancements: the level it was made at, inside the type's level range.
-- `ConfigOverrides { get; } -> IReadOnlyDictionary<uint, double>?` `upcoming` — This copy's numeric impact config overrides in game units, by config ID.
+- `ConfigOverrides { get; } -> IReadOnlyDictionary<uint, double>?` `0.2.63` — This copy's numeric impact config overrides in game units, by config ID.
 - `Durability { get; init; } -> int?` — Its durability now; null when it has none.
 - `DurabilityMax { get; init; } -> int?` — Its max durability; null when it has none.
 - `Enhancements { get; init; } -> int` — How many enhancement slots it has (rarity + 1; 0 when it has none).
@@ -248,7 +248,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static CaptureSet(EntityId player) -> EquipmentSetCaptureResult` `0.2.4` — Reads all 20 equipment slots of `player` as an `EquipmentSet`: the item worn in each (`InstanceEquipment` for an...
 - `static CheckedMovesAvailable { get; } -> bool` `0.2.28` — True when `Items.MoveChecked` works right now: moves work (capability `items.move`, and the kiln_items program runs...
 - `static CheckedTakesAvailable { get; } -> bool` `0.2.39` — True when `Items.TakeChecked` works here: kiln.items (capability `kiln.items`), and this runtime's kiln.items takes...
-- `static ConfigWriteAvailable { get; } -> bool` `upcoming` — True when the server can keep per-copy numeric impact configs.
+- `static ConfigWriteAvailable { get; } -> bool` `0.2.63` — True when the server can keep per-copy numeric impact configs.
 - `static ContainerName(EntityId entity) -> string?` — The name a player gave an object with the Rename button (a chest, a station), or null when it has none.
 - `const ContainerNameMaxBytes = 64 -> int` `0.2.13` — The most bytes of UTF-8 `Items.SetContainerName` takes: what the game's Rename field holds (64).
 - `const ContainerNameMaxChars = 48 -> int` `0.2.13` — The most characters (Unicode code points) `Items.SetContainerName` takes: the game's Rename field's limit (48).
@@ -307,12 +307,12 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static Search(string text, int max = 25) -> IReadOnlyList<ItemInfo>` — Items whose debug or display name contains `text` (ignoring case).
 - `static SelectedCell(EntityId player, EquipmentSlot slot) -> SlotId` `0.2.56` — The inventory slot an equipment slot of `player` selects now: the page and index of what the game uses for it, for a...
 - `static SetArmor(ItemInstanceRef item, double scale) -> GearValuesResult` `0.2.12` — Multiplies the armour one worn item adds to its wearer (its type's armour at its level and that of its unlocked...
-- `static SetBuffDuration(ItemInstanceRef item, double? seconds) -> Task<GearResult>` `upcoming` — Set the base buff duration in seconds for subsequent uses of a stamped item.
+- `static SetBuffDuration(ItemInstanceRef item, double? seconds) -> Task<GearResult>` `0.2.63` — Set the base buff duration in seconds for subsequent uses of a stamped item.
 - `static SetContainerName(EntityId entity, string name) -> Task<bool>` `0.2.13` — Renames a container the way a player's Rename button does, through the game's own rename on the server: the name...
 - `static SetDurabilityMax(ItemInstanceRef item, int? max, GearWriteOptions? options = null) -> Task<GearResult>` `0.2.12` — Sets one item's max durability in place, keeping its current durability at the same share (a half-worn item stays...
 - `static SetEnhancements(ItemInstanceRef item, int unlocked, GearWriteOptions? options = null) -> Task<GearResult>` `0.2.12` — Sets how many of an item's enhancement slots are unlocked, as the workbench does without its cost: each unlocked...
-- `static SetItemConfig(ItemInstanceRef item, uint configId, double? value) -> Task<GearResult>` `upcoming` — Set or remove one numeric game impact config on a stamped copy.
-- `static SetItemConfigs(ItemInstanceRef item, IReadOnlyDictionary<uint, double?> changes) -> Task<GearResult>` `upcoming` — Patch one stamped item's impact configs together.
+- `static SetItemConfig(ItemInstanceRef item, uint configId, double? value) -> Task<GearResult>` `0.2.63` — Set or remove one numeric game impact config on a stamped copy.
+- `static SetItemConfigs(ItemInstanceRef item, IReadOnlyDictionary<uint, double?> changes) -> Task<GearResult>` `0.2.63` — Patch one stamped item's impact configs together.
 - `static SetLevel(ItemInstanceRef item, int level, GearWriteOptions? options = null) -> Task<GearResult>` `0.2.12` — Sets an item's level, the unlocked enhancements included (the level the game shows).
 - `static SetPower(ItemInstanceRef item, double scale) -> GearValuesResult` `0.2.12` — Multiplies one item's power: the damage of its swings, shots and casts (the game computes an item's power when an...
 - `static SetRarity(ItemInstanceRef item, ItemRarity rarity, GearWriteOptions? options = null) -> Task<GearResult>` `0.2.12` — Sets an item's rarity in place: the same item entity, its item data and affixes stay on it.
@@ -341,7 +341,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static FillAll(EntityId holder, IEnumerable<ItemId> items, bool dryRun = false) -> Task<FuelResult>` — Fills every water container of the given items in `holder`'s inventories, one request per item (an empty list: every...
 - `static KeepFull(EntityId entity, ItemId item = default(ItemId), bool inventories = true) -> FuelKeep` — Keeps water containers full (`Fuel.Refill` with `FuelRefill.Full`).
 - `static Read(EntityId container) -> FuelLevel?` — The water `container` holds (an item entity, a barrel, a well), or null when it holds none.
-- `static ReadUnitsPerCharge() -> uint?` `upcoming` — Read the current balancing table's water units per charge after boot.
+- `static ReadUnitsPerCharge() -> uint?` `0.2.63` — Read the current balancing table's water units per charge after boot.
 - `static Refill(EntityId entity, FuelRefill policy, ItemId item = default(ItemId), bool inventories = true) -> FuelKeep` — A refill policy: every sim step, after the game's own fill and pour, the containers get water back as `policy` says...
 - `static Set(EntityId container, int units, bool dryRun = false) -> Task<FuelResult>` — Sets `container`'s water to `units` (clamped to 0..max).
 - `static SetAll(EntityId holder, int units, ItemId item = default(ItemId), bool dryRun = false) -> Task<FuelResult>` — Sets every water container in `holder`'s inventories to `units` (each clamped to its max), only those of `item` when...

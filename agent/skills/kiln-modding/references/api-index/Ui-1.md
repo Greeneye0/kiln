@@ -527,7 +527,7 @@ enum: Backpack, Chest
 ## InventoryScreens `0.2.12` — The inventory screens a panel shows on.
 enum: Backpack, Chest, All
 
-## KeyAssignment `upcoming` — One slot in a binding's immutable `KeyBinding.Assignments` snapshot.
+## KeyAssignment `0.2.63` — One slot in a binding's immutable `KeyBinding.Assignments` snapshot.
 - `Default { get; } -> KeyChord` — The mod's current default.
 - `Id { get; } -> string` — Stable slot ID, e.g. "keyboard", "keyboard.num" or "controller".
 - `IsController { get; } -> bool` — The pad column, even when the slot is empty.
@@ -535,14 +535,14 @@ enum: Backpack, Chest, All
 - `Key { get; } -> KeyChord` — The effective chord, including `KeyChord.None` for a cleared slot.
 
 ## KeyBinding — One registered key binding (Forge: a KeyMapping).
-- `Assignments { get; } -> IReadOnlyList<KeyAssignment>` `upcoming` — Read-only snapshot in column order, primary first in each column.
+- `Assignments { get; } -> IReadOnlyList<KeyAssignment>` `0.2.63` — Read-only snapshot in column order, primary first in each column.
 - `Category { get; } -> string` — Groups bindings in the Kiln menu (default: the mod's name).
 - `Consume { get; set; } -> bool` — Keep the key from the game when it matches (default true).
 - `Default { get; } -> KeyChord` — The key the binding was registered with: its default on that key's device (a "Pad:" chord the controller's, any...
 - `Description { get; } -> string` — What the key does, as the Keys page shows it.
 - `Dispose() -> void` — Removes the binding.
 - `Enabled { get; set; } -> bool` — False: the binding does not fire.
-- `Help { get; set; } -> UiText?` `upcoming` — Optional help text shown in the Keys page's Binding Inspector while this binding is selected (for example...
+- `Help { get; set; } -> UiText?` `0.2.63` — Optional help text shown in the Keys page's Binding Inspector while this binding is selected (for example...
 - `Id { get; } -> string` — The id the binding was registered under ("mymod.toggle").
 - `IsDown { get; } -> bool` — Held right now (Forge: isDown()): its keyboard key or mouse input, or its controller button (either one).
 - `Key { get; } -> KeyChord` — The key in use (the player's choice from keybinds.json, else `KeyBinding.Default`): its keyboard key or mouse input...
@@ -551,7 +551,7 @@ enum: Backpack, Chest, All
 - `OnPress { get; set; } -> Action?` — Runs on key press (the game's main thread).
 - `OnRelease { get; set; } -> Action?` — Runs on key release.
 - `PadKey { get; } -> KeyChord` `0.2.59` — The first assigned controller button in column order; None when there is none.
-- `SetContext(KeyContext? context, string? value = null) -> void` `upcoming` — Restrict this action to one value of a shared selector.
+- `SetContext(KeyContext? context, string? value = null) -> void` `0.2.63` — Restrict this action to one value of a shared selector.
 - `TakePresses() -> int` — Presses since the last call (Forge: consumeClick()); counts even without `KeyBinding.OnPress`.
 - `WhileCapturing { get; set; } -> bool` — Also fire while the Kiln menu is open (default false).
 
@@ -561,9 +561,9 @@ enum: Backpack, Chest, All
 - `static Find(string id) -> KeyBinding?` — The binding with this id, or null.
 - `static Rebind(string id, KeyChord key) -> bool` — Sets the key of `id` and saves keybinds.json, like `KeyBindings.Rebind` with a chord already parsed.
 - `static Rebind(string id, string key) -> bool` — Sets the key of `id` and saves keybinds.json.
-- `static RebindSlot(string id, string slot, string key) -> bool` `upcoming` — Set one registered slot.
+- `static RebindSlot(string id, string slot, string key) -> bool` `0.2.63` — Set one registered slot.
 - `static Register(string id, string defaultKey, Action? onPress, string? description = null, string? category = null) -> KeyBinding` — Registers `id` ("mymod.toggle") with `defaultKey` ("F8", "Ctrl+K").
-- `static RegisterClickModifier(string id, string defaultKey, string? description = null, string? category = null) -> KeyBinding` `upcoming` — Register just the held part of a fixed left-click gesture.
-- `static RegisterSlots(string id, string defaultKey, IReadOnlyDictionary<string, string> additionalKeys, Action? onPress, string? description = null, string? category = null) -> KeyBinding` `upcoming` — Register one action with extra defaults.
+- `static RegisterClickModifier(string id, string defaultKey, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register just the held part of a fixed left-click gesture.
+- `static RegisterSlots(string id, string defaultKey, IReadOnlyDictionary<string, string> additionalKeys, Action? onPress, string? description = null, string? category = null) -> KeyBinding` `0.2.63` — Register one action with extra defaults.
 - `static Reset(string id) -> void` — Puts `id` back on all its current defaults and saves keybinds.json.
-- `static ResetSlot(string id, string slot) -> bool` `upcoming` — Inherit this slot's current and future defaults again.
+- `static ResetSlot(string id, string slot) -> bool` `0.2.63` — Inherit this slot's current and future defaults again.

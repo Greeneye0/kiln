@@ -312,7 +312,7 @@ enum: None, Female, Hat, Hood, Jaw01, Jaw02, Jaw03, Jaw04, Jaw05, Jaw06, Jaw07, 
 - `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
-## ItemConfigs `upcoming` — Equipment bonuses in the same units as an item block, on a single stamped copy.
+## ItemConfigs `0.2.63` — Equipment bonuses in the same units as an item block, on a single stamped copy.
 Extension members (C# 14): call them on the receiver (`GearState.X`, `Items.X`), not on `ItemConfigs`.
 - `GearState.BonusOverride(EquipBonus bonus) -> double?` — The explicit choice in the bonus's units, or null for an inherited or unread value.
 - `Items.SetBonus(ItemInstanceRef item, EquipBonus bonus, double? value) -> Task<GearResult>` — Set an absolute equipment bonus on a single copy.
@@ -334,9 +334,9 @@ Extension members (C# 14): call them on the receiver (`Items.X`, `PerkSlot.X`), 
 - `PerkSlot.Perk { get; } -> PerkRef?`
 - `Items.SetPerk(ItemInstanceRef item, int slot, PerkRef? perk) -> Task<GearResult>` — Change one perk of this gear copy and keep it through saves.
 - `Items.SetPerks(ItemInstanceRef item, IReadOnlyList<PerkRef?> perks) -> Task<GearResult>` — Change several perks on one gear copy in a single write.
-- `Items.SetPerkValue(ItemInstanceRef item, int slot, PerkRef perk, double value) -> Task<GearResult>` `upcoming` — Give one copy a game perk with its own numeric effect and game tooltip value.
-- `PerkSlot.ValueOverride { get; } -> float?` `upcoming`
-- `PerkSlot.ValueSource { get; } -> PerkRef?` `upcoming`
+- `Items.SetPerkValue(ItemInstanceRef item, int slot, PerkRef perk, double value) -> Task<GearResult>` `0.2.63` — Give one copy a game perk with its own numeric effect and game tooltip value.
+- `PerkSlot.ValueOverride { get; } -> float?` `0.2.63`
+- `PerkSlot.ValueSource { get; } -> PerkRef?` `0.2.63`
 
 ## ItemSource `0.2.12` — Which creations of an item a `RarityRollBlock` rolls.
 enum: None, Craft, Loot, Give

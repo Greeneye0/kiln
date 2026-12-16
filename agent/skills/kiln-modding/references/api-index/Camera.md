@@ -91,7 +91,7 @@ enum: EntityCamera, PlayerCameraSpawning, PlayerCameraSpawningDolly, PlayerCamer
 - `CameraPath(IReadOnlyList<CameraKey> Keys)`
 - `Keys { get; init; } -> IReadOnlyList<CameraKey>` — 1 to 256 keys with rising times, anywhere within +/-1,000,000 metres on each axis (no distance from the player).
 
-## CameraPickRay `upcoming` — A ray from a perspective camera through a pixel of the rendered frame.
+## CameraPickRay `0.2.63` — A ray from a perspective camera through a pixel of the rendered frame.
 - `CameraPickRay(WorldPosition Origin, WorldPosition Direction, double NearMetres, double FarMetres, ulong Frame, uint SessionGeneration)`
 - `At(double metres) -> WorldPosition` — The world point `metres` along the ray from the camera, without clipping.
 - `Direction { get; init; } -> WorldPosition` — Unit offset in world axes per metre along the ray, kept in double precision.
@@ -171,7 +171,7 @@ enum: Preserve, Restart
 - `FieldOfViewDegrees { get; init; } -> float` — The frame's vertical field of view, in degrees.
 - `Frame { get; init; } -> ulong` — Counts the frames this was taken from.
 - `NearPlane { get; init; } -> float` — The distance of the near clipping plane in front of the camera, in metres.
-- `PickRay(Vector2 pixel, Vector2 viewportOrigin, Vector2 viewportSize) -> CameraPickRay?` `upcoming` — The world ray through a pixel of this frame's logical perspective view, the inverse of `CameraVisualSnapshot.Project`.
+- `PickRay(Vector2 pixel, Vector2 viewportOrigin, Vector2 viewportSize) -> CameraPickRay?` `0.2.63` — The world ray through a pixel of this frame's logical perspective view, the inverse of `CameraVisualSnapshot.Project`.
 - `Pose { get; init; } -> CameraPose` — Where the drawn camera was and where it looked.
 - `Project(WorldPosition point, Vector2 viewportOrigin, Vector2 viewportSize) -> CameraProjection` — Where `point` appears in this frame's logical view, without jitter or lens distortion.
 - `SessionGeneration { get; init; } -> uint` — The client world it belongs to.

@@ -386,7 +386,7 @@ enum: None, DryRun, InPlace `0.2.51`
 - `Changed { get; } -> GearChanges` — What changed between `GearEvent.Before` and `GearEvent.After`.
 
 ## GearChanges `0.2.12` — What a gear write changed (`GearResult.Changed`).
-enum: None, Enhancements, Level, Durability, DurabilityRefresh, DurabilityMax, Perks `0.2.57`, Configs `upcoming`
+enum: None, Enhancements, Level, Durability, DurabilityRefresh, DurabilityMax, Perks `0.2.57`, Configs `0.2.63`
 
 ## GearChangeSource `0.2.12` — What wrote a gear change (`GearEvent.Source`).
 enum: Code, Upgrade, Game

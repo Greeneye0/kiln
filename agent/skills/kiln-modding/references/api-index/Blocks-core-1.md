@@ -427,6 +427,6 @@ enum: None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal
 - `Mana { get; init; } -> float` — Share given back as mana.
 - `Stamina { get; init; } -> float` — Share given back as stamina.
 
-## NpcCombat `upcoming` — A combat body for one `NpcBlock` clone.
+## NpcCombat `0.2.63` — A combat body for one `NpcBlock` clone.
 - `Brain { get; init; } -> string` — The tuning premade his enemy brain comes from (`AIs`): `"companion"` (the default: the game's own player-ally...
 - `Styles { get; init; } -> IReadOnlyList<VillagerFightStyle>` — The move sets his graph gets (kiln.playeranim's villager merge); a fight order picks one of them.

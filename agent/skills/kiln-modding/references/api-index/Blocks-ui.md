@@ -35,12 +35,12 @@
 ## IUiBlock — A block a player's game draws or binds with Kiln.Ui: `WindowBlock`, `HudLineBlock`, `KeyBindingBlock`.
 
 ## KeyBindingBlock — A key that runs an action.
-- `AdditionalKeys { get; init; } -> IReadOnlyDictionary<string, string>?` `upcoming` — Other default shortcuts by stable slot ID.
+- `AdditionalKeys { get; init; } -> IReadOnlyDictionary<string, string>?` `0.2.63` — Other default shortcuts by stable slot ID.
 - `Category { get; init; } -> string?` — The group in the Keys tab.
 - `Comment { init; }` — A note in a data file, ignored.
 - `Description { get; init; } -> UiText?` — What the Keys tab says.
 - `Does { get; init; } -> UiAction` — What the key does.
-- `Help { get; init; } -> UiText?` `upcoming` — Optional help text shown in the Keys page's Binding Inspector while this binding is selected.
+- `Help { get; init; } -> UiText?` `0.2.63` — Optional help text shown in the Keys page's Binding Inspector while this binding is selected.
 - `Key { get; init; } -> string` — The default key: "F8", "Ctrl+K", "Shift+Alt+F2", "Numpad5", or "None" to bind it only once the player chooses.
 - `OnGameScreens { get; init; } -> bool` — A key that types something (a letter, a digit) fires in play only; true fires on every game screen too, chat included.
 - `Was { get; init; } -> string?` — The name this block had before a rename: the player's rebinding follows it.

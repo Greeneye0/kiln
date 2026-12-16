@@ -47,12 +47,12 @@ enum: End, AfterStats
 - `static CanConfirm { get; } -> bool` `0.2.35` — The game's own confirmation dialog can ask the player now (capability `ui.confirm`): a game client on the build Kiln...
 - `static CanOpenEntityScreen(EntityScreenKind screen) -> bool` `0.2.35` — True when `Ui.OpenEntityScreen` can ask the game for `screen` now (capability `ui.entity_screens`): a game client on...
 - `const CharacterPreviewCapability = "ui.character_preview" -> string` `0.2.35` — The local-character preview's capability: available on a game client whose build has every engine site the preview...
-- `const CharacterPreviewEntityCapability = "ui.character_preview.entity" -> string` `upcoming` — Client support for previews of equipped characters.
+- `const CharacterPreviewEntityCapability = "ui.character_preview.entity" -> string` `0.2.63` — Client support for previews of equipped characters.
 - `static Confirm(string title, string body, string yes, string no, CancellationToken cancellationToken = default(CancellationToken)) -> Task<bool>` `0.2.35` — Asks the player a yes/no question in the game's own confirmation dialog (the window the game uses for its...
 - `const ConfirmCapability = "ui.confirm" -> string` `0.2.35` — The game's own confirmation dialog for a mod's question (`Ui.Confirm`).
 - `static ConfirmUnavailableReason { get; } -> string` `0.2.35` — Why `Ui.CanConfirm` is false, in plain words; empty when it is true.
 - `static CreateCharacterPreview(int width, int height) -> UiCharacterPreview` `0.2.35` — Creates a session/local-player-bound character preview (each dimension 1..4096).
-- `static CreateEntityPreview(EntityId subject, int width, int height) -> UiCharacterPreview` `upcoming` — Preview a live client entity with its resolved equipment.
+- `static CreateEntityPreview(EntityId subject, int width, int height) -> UiCharacterPreview` `0.2.63` — Preview a live client entity with its resolved equipment.
 - `static EntityScreenNavAvailable { get; } -> bool` `0.2.44` — True when `Ui.OpenEntityScreenSession` can open a session now (capability `ui.entity_screens.nav`): a game client on...
 - `const EntityScreenNavCapability = "ui.entity_screens.nav" -> string` `0.2.44` — The capability of `Ui.OpenEntityScreenSession`: a navigation session over an NPC's or a station's crafting screen.
 - `static EntityScreenNavUnavailableReason { get; } -> string` `0.2.44` — Why `Ui.EntityScreenNavAvailable` is false, in plain words; empty when it is true.
@@ -298,7 +298,7 @@ enum: End, AfterStats
 - `Rotation { get; set; } -> float` `0.2.51` — The character's yaw rotation in radians (0 = default front-facing view).
 - `Session { get; } -> ulong` — The client session this preview was created in; never rebinds.
 - `State { get; } -> UiCharacterPreviewState` — The current state, also after disposal.
-- `Subject { get; } -> EntityId?` `upcoming` — The requested client entity, or null for a local preview.
+- `Subject { get; } -> EntityId?` `0.2.63` — The requested client entity, or null for a local preview.
 - `Width { get; } -> int` — The latest requested width in pixels, 1..4096.
 
 ## UiCharacterPreviewState `0.2.35` — A character preview's state.

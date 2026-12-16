@@ -97,7 +97,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `IconFile { get; init; } -> string?` — A PNG for the icon (absolute, or relative to the kiln folder); kiln.assets serves it on clients.
 - `Id { get; } -> uint` — This node's id in the game (FNV-1a of the GUID's bytes).
 - `Like { get; init; } -> string?` — A node whose effect (program, config values, tooltip values), icon and texts to copy.
-- `LinkColor { get; init; } -> Color?` `upcoming` — Tint the SKILLS page links leading to this node (`GameNodeDefinition.From`).
+- `LinkColor { get; init; } -> Color?` `0.2.63` — Tint the SKILLS page links leading to this node (`GameNodeDefinition.From`).
 - `MaxLevel { get; init; } -> int?` — 0 = one unlock; 1..7 = levels (default: the like node's).
 - `Name { get; init; } -> string` — A debug name (also how other Kiln nodes refer to this one).
 - `Near { get; init; } -> string?` — A node to place this one near, written like the entries of `GameNodeDefinition.From`; used when...
@@ -108,7 +108,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Scales { get; init; } -> IReadOnlyDictionary<uint, double>?` — Scale factors of the like node's scaled configs.
 - `Texts { get; init; } -> IReadOnlyDictionary<string, (string Name, string Description, string? PerLevel)>?` — language ("en", "de", "*") -> (name, description, perLevel).
 - `To { get; init; } -> IReadOnlyList<string>` — Nodes this one leads to, written like the entries of `GameNodeDefinition.From`.
-- `TooltipValues { get; init; } -> IReadOnlyList<(double PerLevel, GameNodeTooltipFormat Format)>?` `upcoming` — One entry per `%k`, in order, in each translated description or per-level line that uses them.
+- `TooltipValues { get; init; } -> IReadOnlyList<(double PerLevel, GameNodeTooltipFormat Format)>?` `0.2.63` — One entry per `%k`, in order, in each translated description or per-level line that uses them.
 - `Type { get; init; } -> string?` — "PassiveSkill" (default: the like node's), "Attribute" or "ActiveSkill".
 - `UnlocksAbility { get; init; } -> Guid?` — The Ability_* item the node unlocks (its activeSkillUnlockRef).
 
@@ -126,7 +126,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Icon { get; set; } -> Guid?` — A UiTexture GUID for its icon.
 - `IconFile { get; set; } -> string?` — A PNG for its icon (absolute, or relative to the kiln folder; a data file's: to the mod folder).
 - `Like { get; set; } -> GameNodeRef?` — Another node whose effect to take: its program, config values, tooltip values, icon and (without...
-- `LinkColor { get; set; } -> Color?` `upcoming` — Tint the links leading to this node on the SKILLS page.
+- `LinkColor { get; set; } -> Color?` `0.2.63` — Tint the links leading to this node on the SKILLS page.
 - `Links { get; set; } -> IReadOnlyList<GameNodeRef>?` — The node's links in the game's tree become exactly these (each one linked to this node); an empty list cuts them all.
 - `MaxLevel { get; set; } -> int?` — 0 = one unlock, 1..7 = levels.
 - `Move { get; set; } -> (float X, float Y)?` — Moves it by this much (after `GameNodeEdit.Position`, and after other mods' moves).
@@ -184,7 +184,7 @@ enum: Unknown, Queued, Sent, Consumed, Applied, Delivered, Superseded, TimedOut,
 - `Player { get; } -> EntityId` — The player (None when Kiln could not tell which player it was).
 - `Step { get; } -> ulong` — The server world's step the removal happened in; 0 when unknown.
 
-## GameNodeTooltipFormat `upcoming` — How a `%k` on a game-tree node is displayed.
+## GameNodeTooltipFormat `0.2.63` — How a `%k` on a game-tree node is displayed.
 enum: Integer, Percent
 
 ## GameShadowMessage — Server to client: the local player's shadow levels.
@@ -280,11 +280,11 @@ enum: Integer, Percent
 - `static IsOpen { get; } -> bool` — The game's skill-tree page is open now (it drew in the last quarter second).
 - `static Labels { get; } -> IReadOnlyList<SkillTreeCanvasLabel>` `0.2.62` — The page's spec labels as it draws them (Survivor, Beastmaster, ..., Athlete and the mods' own): the game's labels...
 - `const LabelsCapability = "skills.labels" -> string` `0.2.62` — The capability row of `SkillTreeCanvas.Labels` and of the labels mods define (`"gameTree": {"labels"}`): the page's...
-- `const LinkColorsCapability = "skills.link_colors" -> string` `upcoming` — The client can tint incoming links with `GameNodeDefinition.LinkColor` or `GameNodeEdit.LinkColor`.
+- `const LinkColorsCapability = "skills.link_colors" -> string` `0.2.63` — The client can tint incoming links with `GameNodeDefinition.LinkColor` or `GameNodeEdit.LinkColor`.
 - `const NodeColorsCapability = "skills.node_colors" -> string` `0.2.62` — The capability row of a node's `"color"` (`GameNodeDefinition.Color`, `GameNodeEdit.Color`): the page draws a node's...
 - `static Nodes { get; } -> IReadOnlyList<SkillTreeCanvasNode>` — The nodes the open page shows, with their places on the screen; empty when the page is not open.
 - `static PanBy(Vector2 pixels) -> SkillTreeCanvasResult` — Moves the open page's view by client pixels (positive X shows more of the right, positive Y more of the bottom)...
-- `const TooltipValuesCapability = "skills.tooltip_values" -> string` `upcoming` — The SKILLS page can show `GameNodeDefinition.TooltipValues` at the node's current level.
+- `const TooltipValuesCapability = "skills.tooltip_values" -> string` `0.2.63` — The SKILLS page can show `GameNodeDefinition.TooltipValues` at the node's current level.
 - `static Unhighlight(SkillTreeHighlight highlight) -> void` — Removes a highlight (the same as `SkillTreeHighlight.Remove`).
 - `static View { get; } -> SkillTreeView?` — The page's view of its last draw, or null when the page is not open (or not drawn since the first read).
 
