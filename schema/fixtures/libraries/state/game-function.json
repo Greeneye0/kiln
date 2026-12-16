@@ -1,0 +1,122 @@
+{
+  "format": 1,
+  "pid": 88,
+  "written": "2026-12-15T21:00:00Z",
+  "generation": 1,
+  "side": "server",
+  "api": "0.2.64",
+  "mods": [
+    {
+      "id": "orchard",
+      "version": "1.0.0",
+      "state": "loaded",
+      "side": "server",
+      "library": {
+        "format": 1,
+        "api": "0.2.64",
+        "build": "0.2.0-dev",
+        "owner": "orchard",
+        "version": "1.0.0",
+        "side": "server",
+        "generation": 1,
+        "truncated": false,
+        "members": [
+          {
+            "id": "orchard:api.harvest",
+            "kind": "gameFunction",
+            "direction": "provides",
+            "stage": "dispatch",
+            "role": "authority",
+            "scope": "world",
+            "provider": "orchard",
+            "providerVersion": "1.0.0",
+            "packageRange": null,
+            "contractRange": null,
+            "contractVersion": "1.0.0",
+            "optional": false,
+            "chain": [
+              "orchard"
+            ],
+            "generation": 1,
+            "status": "Ready",
+            "conflictField": null,
+            "caller": "harvester",
+            "executionOwner": "orchard",
+            "lastResult": "Success",
+            "calls": 2,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [
+              {
+                "position": 1,
+                "owner": "harvester",
+                "version": "1.0.0",
+                "generation": 2,
+                "member": "orchard:api.harvest",
+                "priority": 0,
+                "before": [],
+                "after": [],
+                "calls": 2,
+                "status": "Success"
+              }
+            ],
+            "remedy": "",
+            "summary": "orchard 1.0.0 provides orchard:api.harvest. authority/world Ready. Order harvester."
+          }
+        ]
+      }
+    },
+    {
+      "id": "harvester",
+      "version": "1.0.0",
+      "state": "loaded",
+      "side": "server",
+      "library": {
+        "format": 1,
+        "api": "0.2.64",
+        "build": "0.2.0-dev",
+        "owner": "harvester",
+        "version": "1.0.0",
+        "side": "server",
+        "generation": 2,
+        "truncated": false,
+        "members": [
+          {
+            "id": "orchard:api.harvest",
+            "kind": "gameFunction",
+            "direction": "uses",
+            "stage": "dispatch",
+            "role": "authority",
+            "scope": "world",
+            "provider": "orchard",
+            "providerVersion": "1.0.0",
+            "packageRange": "^1.0",
+            "contractRange": "^1.0",
+            "contractVersion": "1.0.0",
+            "optional": false,
+            "chain": [
+              "harvester",
+              "orchard"
+            ],
+            "generation": 1,
+            "status": "Ready",
+            "conflictField": null,
+            "caller": "harvester",
+            "executionOwner": "harvester",
+            "lastResult": "Success",
+            "calls": 2,
+            "refusals": 0,
+            "cycle": false,
+            "truncated": false,
+            "aliases": [],
+            "order": [],
+            "remedy": "",
+            "summary": "harvester 1.0.0 uses orchard:api.harvest (package ^1.0, contract ^1.0). Found 1.0.0, contract 1.0.0. authority/world Ready."
+          }
+        ]
+      }
+    }
+  ]
+}

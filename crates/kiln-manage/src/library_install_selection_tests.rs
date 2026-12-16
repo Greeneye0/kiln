@@ -230,3 +230,36 @@ fn an_existing_folder_can_have_an_opaque_same_named_package_file() {
     let receipt = case.apply(&plan.confirmation).unwrap();
     assert_eq!(receipt.order, plan.order);
 }
+
+#[test]
+fn local_game_function_packages_preview_apply_and_verify_on_api_0264() {
+    let temp = TempDir::new(&std::env::temp_dir(), "kiln-gf-select").unwrap();
+    let root = temp.path();
+    let dirs = DataDirs::at(root.join("workspace"));
+    let p = profile::create(&dirs, "Orchard profile", None).unwrap();
+    let orchard = include_str!("../../../schema/fixtures/libraries/game-functions/orchard.json");
+    let harvester = include_str!("../../../schema/fixtures/libraries/game-functions/harvester.json");
+    let market = include_str!("../../../mods/samples/Community/Local/Market/kiln.mod.json");
+    let lock = root.join("libraries.lock.json");
+    let doc = json!({
+        "format": 1,
+        "mode": "server",
+        "sources": [
+            package(root, "orchard", orchard, b"orchard dll"),
+            package(root, "harvester", harvester, b"harvester dll"),
+            package(root, "market", market, b"market 0.2.63 dll"),
+        ]
+    });
+    fs::write(&lock, doc.to_string()).unwrap();
+    let labels: Vec<String> = ["harvester", "market", "orchard"].into_iter().map(str::to_owned).collect();
+    let plan = install::preview(&dirs, &p.id, &lock, &labels).unwrap();
+    assert_eq!(plan.target.api, crate::profile::KILN_API);
+    assert_eq!(plan.order, ["market", "orchard", "harvester"]);
+    assert!(!plan.warnings.iter().any(|w| w.contains("Test binding")));
+    let receipt = install::apply(&dirs, &p.id, &lock, &labels, &plan.confirmation).unwrap();
+    assert_eq!(receipt.order, ["market", "orchard", "harvester"]);
+    assert_eq!(receipt.target.api, crate::profile::KILN_API);
+    let verified = install::verify(&dirs, &p.id, install::Mode::Server).unwrap();
+    assert_eq!(verified.order, ["market", "orchard", "harvester"]);
+    assert_eq!(verified.target.api, crate::profile::KILN_API);
+}

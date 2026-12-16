@@ -3,7 +3,7 @@
 //! A package or profile cannot select the verifier. Release builds require a complete hash
 //! manifest. A source build may also use an unpackaged companion with matching live identity.
 
-use crate::community_libraries::{LOCAL_API, LOCAL_PIN};
+use crate::community_libraries::{GAME_FUNCTION_API, LOCAL_API, LOCAL_PIN};
 use crate::library::TempDir;
 use crate::profile::KILN_API;
 use crate::semver::SemVersion;
@@ -32,6 +32,7 @@ const REQUIRED_PAYLOAD: &[&str] = &[
     "Kiln.Blocks.dll",
     "Kiln.Libraries.json",
 ];
+const GAME_FUNCTION_PAYLOAD: &[&str] = &["Kiln.Hooks.dll"];
 
 #[derive(Clone, Debug)]
 struct Expected<'a> {
@@ -262,7 +263,16 @@ fn verify_manifest(dir: &Path, expected: &Expected<'_>) -> Result<usize> {
             )));
         }
     }
-    for required in REQUIRED_PAYLOAD.iter().copied().chain(std::iter::once(expected.executable)) {
+    let needs_hooks = SemVersion::try_parse(&manifest.api)
+        .zip(SemVersion::try_parse(GAME_FUNCTION_API))
+        .is_some_and(|(actual, floor)| actual.compare(&floor).is_ge());
+    let extra_payload: &[&str] = if needs_hooks { GAME_FUNCTION_PAYLOAD } else { &[] };
+    for required in REQUIRED_PAYLOAD
+        .iter()
+        .chain(extra_payload.iter())
+        .copied()
+        .chain(std::iter::once(expected.executable))
+    {
         if !manifest.files.contains_key(required) {
             return Err(conflict(format!(
                 "Kiln.LibraryCheck manifest {} is missing required file {required}. Restore the matching {archive} beside kiln.",
@@ -551,12 +561,25 @@ mod tests {
         let exe_path = dir.join(exe_name);
         fs::write(&exe_path, script.as_bytes()).unwrap();
         fs::set_permissions(&exe_path, fs::Permissions::from_mode(0o755)).unwrap();
-        for name in REQUIRED_PAYLOAD {
+        let extra_payload: &[&str] = if SemVersion::try_parse(api)
+            .zip(SemVersion::try_parse(GAME_FUNCTION_API))
+            .is_some_and(|(actual, floor)| actual.compare(&floor).is_ge())
+        {
+            GAME_FUNCTION_PAYLOAD
+        } else {
+            &[]
+        };
+        for name in REQUIRED_PAYLOAD.iter().chain(extra_payload.iter()).copied() {
             fs::write(dir.join(name), format!("fixture {name}")).unwrap();
         }
         if with_manifest {
             let mut files = BTreeMap::new();
-            for name in REQUIRED_PAYLOAD.iter().copied().chain(std::iter::once(exe_name)) {
+            for name in REQUIRED_PAYLOAD
+                .iter()
+                .chain(extra_payload.iter())
+                .copied()
+                .chain(std::iter::once(exe_name))
+            {
                 files.insert(name, hash::sha256_file(&dir.join(name)).unwrap().0);
             }
             let manifest = json!({
@@ -592,7 +615,7 @@ mod tests {
         let ok = verify_in(root, &exp, true).unwrap();
         assert!(ok.manifest_verified);
         assert!(ok.blocks_available);
-        assert_eq!(ok.files_verified, REQUIRED_PAYLOAD.len() + 1);
+        assert_eq!(ok.files_verified, REQUIRED_PAYLOAD.len() + GAME_FUNCTION_PAYLOAD.len() + 1);
 
         let unsupported = Expected { platform: "other-os", ..exp.clone() };
         let err = verify_in(root, &unsupported, false).unwrap_err();
@@ -656,6 +679,17 @@ mod tests {
         let ok = verify_in(root, &exp_64, true).unwrap();
         assert_eq!(ok.api, "0.2.64");
         assert_eq!(ok.binding_pin, LOCAL_PIN);
+
+        // Missing Kiln.Hooks.dll in a 0.2.64 companion manifest is refused; 0.2.63 does not require it.
+        let mut no_hooks: serde_json::Value = serde_json::from_slice(&fs::read(dir.join(MANIFEST_NAME)).unwrap()).unwrap();
+        no_hooks["files"].as_object_mut().unwrap().remove("Kiln.Hooks.dll");
+        fs::remove_file(dir.join("Kiln.Hooks.dll")).unwrap();
+        fs::write(dir.join(MANIFEST_NAME), serde_json::to_vec_pretty(&no_hooks).unwrap()).unwrap();
+        let err = verify_in(root, &exp_64, true).unwrap_err();
+        assert!(err.message.contains("Kiln.Hooks.dll"), "{}", err.message);
+        let exp_63 = expected_with_api("0.2.0-dev.33.7", "0.2.63", true);
+        write_fake_checker(&dir, exp_63.kiln, "0.2.63", LOCAL_PIN, true, true);
+        assert_eq!(verify_in(root, &exp_63, true).unwrap().api, "0.2.63");
 
         // Exact API mismatch (0.2.63 or 0.2.65 companion against 0.2.64 CLI) is refused both with and without manifest.
         for wrong_api in ["0.2.63", "0.2.65"] {

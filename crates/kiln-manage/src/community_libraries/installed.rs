@@ -224,4 +224,95 @@ mod tests {
             assert!(Target::matching_files(game, &receipt, &manifest).is_none());
         }
     }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn installed_api_0264_enables_both_0263_and_game_function_while_0263_flags_0264_in_doctor_and_preview() {
+        use crate::{bundle, game::{GameInstall, GameKind, PathMode, Platform}, install, task::NoProgress};
+        let orchard_raw = include_str!("../../../../schema/fixtures/libraries/game-functions/orchard.json");
+        let harvester_raw = include_str!("../../../../schema/fixtures/libraries/game-functions/harvester.json");
+        let market_raw = include_str!("../../../../mods/samples/Community/Local/Market/kiln.mod.json");
+
+        let setup = |api: &str| {
+            let temp = TempDir::new(&std::env::temp_dir(), "kiln-gf-installed").unwrap();
+            let root = temp.path();
+            let stage = root.join("stage");
+            let game = root.join("game");
+            let dirs = DataDirs::at(root.join("data"));
+            fs::create_dir_all(stage.join("core/kiln/host")).unwrap();
+            fs::create_dir_all(&game).unwrap();
+            fs::write(game.join("enshrouded_server.exe"), b"MZ fixture").unwrap();
+            let server = GameInstall {
+                id: "gf-server".into(), kind: GameKind::Server, path: game.clone(),
+                exe: "enshrouded_server.exe".into(), app_id: crate::SERVER_APP_ID, library: None,
+                platform: Platform::Proton, prefix: None, build_id: None, exe_sha256: None,
+                steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+            };
+            fs::write(stage.join(bundle::MANIFEST), json!({
+                "format":1, "kiln":crate::VERSION, "abi":1, "api":api, "dotnet":"10.0.14",
+                "components":{"core":{"sides":["server","client"],"default":true}},
+                "config":["kiln/kiln.json"]
+            }).to_string()).unwrap();
+            let proxy = crate::pe::build_test_dll(&["DirectInput8Create", "GetdfDIJoystick", "KilnProxyInfo"],
+                b"KilnProxy/2 0.2.0-dev+libraries\0");
+            fs::write(stage.join("core/dinput8.dll"), proxy).unwrap();
+            for name in ["kiln/kiln-core.dll", "kiln/host/Kiln.Host.dll", "kiln/host/Kiln.Api.dll"] {
+                fs::write(stage.join("core").join(name), name).unwrap();
+            }
+            fs::write(stage.join("core").join(MARKER), include_bytes!("../../../../managed/Kiln.Host/Kiln.Libraries.json")).unwrap();
+            fs::write(stage.join("core/kiln/kiln.json"), r#"{"mods":{"community_libraries":true}}"#).unwrap();
+            let zip = bundle::create(&stage, &root.join("out"), &bundle::CreateOptions {
+                source_date_epoch: 1_793_793_600, git: "abcdef2".into(),
+            }).unwrap();
+            let selected = bundle::import(&dirs, &zip).unwrap();
+            install::install(&dirs, &server, &selected.file, &install::InstallOptions::default(), &mut NoProgress).unwrap();
+            fs::write(game.join("kiln/kiln.json"), r#"{"mods":{"community_libraries":true}}"#).unwrap();
+
+            let mut profile = crate::profile::create(&dirs, "Server GF", None).unwrap();
+            for (folder, raw, dll) in [
+                ("market", market_raw, "Market.dll"),
+                ("orchard", orchard_raw, "Orchard.dll"),
+                ("harvester", harvester_raw, "Harvester.dll"),
+            ] {
+                let src = root.join(folder);
+                fs::create_dir(&src).unwrap();
+                fs::write(src.join("kiln.mod.json"), raw).unwrap();
+                fs::write(src.join(dll), b"managed fixture").unwrap();
+                let imported = crate::library::import(&dirs, &[src], &mut NoProgress).unwrap();
+                let entry = &imported.imported[0];
+                profile.mods.kiln.push(crate::profile::ProfileMod {
+                    id: entry.id.clone(), version: entry.version.clone(), hash: entry.hash.clone(), enabled: true,
+                });
+                let drop_dir = game.join("kiln/mods").join(folder);
+                fs::create_dir_all(&drop_dir).unwrap();
+                fs::write(drop_dir.join("kiln.mod.json"), raw).unwrap();
+                fs::write(drop_dir.join(dll), b"managed fixture").unwrap();
+            }
+            (temp, dirs, game, server, profile)
+        };
+
+        // 0.2.64 installed runtime admits both 0.2.63 (market) and 0.2.64 gameFunction (orchard, harvester) with clean Doctor.
+        let (_t64, dirs64, game64, server64, profile64) = setup("0.2.64");
+        assert_eq!(Target::installed(&dirs64, &game64, RunSide::Server).unwrap().api, "0.2.64");
+        let preview64 = crate::profile::resolve_preview_in(&dirs64, &profile64, RunSide::Server, Some(&game64)).unwrap().kiln;
+        assert_eq!(preview64.order, ["market", "orchard", "harvester"], "{:?}", preview64.rejected);
+        let findings64: Vec<_> = crate::doctor::scan(&crate::doctor::ScanInput {
+            dirs: &dirs64, install: &server64, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+        }).findings.into_iter().filter(|f| f.id.starts_with("community-libraries")).collect();
+        assert!(findings64.is_empty(), "{findings64:#?}");
+
+        // 0.2.63 installed runtime still admits 0.2.63 (market), refuses 0.2.64 gameFunction in preview,
+        // and Doctor reports community-libraries reason="api" naming only the 0.2.64 mods.
+        let (_t63, dirs63, game63, server63, profile63) = setup("0.2.63");
+        assert_eq!(Target::installed(&dirs63, &game63, RunSide::Server).unwrap().api, "0.2.63");
+        let preview63 = crate::profile::resolve_preview_in(&dirs63, &profile63, RunSide::Server, Some(&game63)).unwrap().kiln;
+        assert_eq!(preview63.order, ["market"]);
+        assert!(preview63.rejected.iter().any(|r| r.id == "orchard"));
+        assert!(preview63.rejected.iter().any(|r| r.id == "harvester"));
+        let finding63 = crate::doctor::scan(&crate::doctor::ScanInput {
+            dirs: &dirs63, install: &server63, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+        }).findings.into_iter().find(|f| f.id == "community-libraries").expect("0.2.63 runtime must warn on 0.2.64 mods");
+        assert_eq!(finding63.args["reason"], "api");
+        assert_eq!(finding63.args["mods"], "harvester, orchard");
+    }
 }

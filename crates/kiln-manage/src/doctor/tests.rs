@@ -226,6 +226,34 @@ fn library_installation_distinguishes_a_hosted_client_from_a_dedicated_server_an
 }
 
 #[test]
+fn library_doctor_treats_game_function_0264_as_local_not_fixture_or_dedicated() {
+    let mut f = Fx::new("library-game-function", Platform::Proton);
+    let orchard = include_str!("../../../../schema/fixtures/libraries/game-functions/orchard.json");
+    let banner = include_str!("../../../../schema/fixtures/libraries/game-functions/banner.json");
+    // Hosted client with server-side authority gameFunction: NOT dedicated-only and NOT fixture!
+    f.write("kiln/mods/orchard/kiln.mod.json", orchard.as_bytes());
+    f.write("kiln/mods/orchard/Orchard.dll", b"managed fixture");
+    f.write("kiln/kiln.json", b"{}");
+    assert!(f.finding("community-libraries-fixture").is_none());
+    assert!(f.finding("community-libraries-dedicated").is_none());
+    let finding = f.finding("community-libraries").expect("local 0.2.64 gameFunction needs setting");
+    assert_eq!(finding.args["mods"], "orchard");
+    assert_eq!(finding.args["reason"], "off");
+
+    // Client-side gameFunction on client: also local, never fixture/dedicated.
+    std::fs::remove_dir_all(f.game.join("kiln/mods/orchard")).unwrap();
+    f.write("kiln/mods/banner/kiln.mod.json", banner.as_bytes());
+    f.write("kiln/mods/banner/OrchardClient.dll", b"managed fixture");
+    assert!(f.finding("community-libraries-fixture").is_none());
+    assert!(f.finding("community-libraries-dedicated").is_none());
+    assert_eq!(f.finding("community-libraries").unwrap().args["mods"], "orchard");
+
+    // Server install ignores client-side gameFunction.
+    f.install.kind = GameKind::Server;
+    assert!(f.finding("community-libraries").is_none());
+}
+
+#[test]
 fn installed_depots_reads_the_appmanifest() {
     let acf = "\"AppState\"\n{\n\"appid\" \"1203620\"\n\"InstalledDepots\"\n{\n\"1203621\"\n{\n\"manifest\" \"42\"\n}\n\"1203622\"\n{\n\"manifest\" \"x9\"\n}\n}\n}\n";
     assert_eq!(depot::installed_depots(acf), vec![("1203621".to_string(), "42".to_string())]);

@@ -13,8 +13,22 @@ pub(crate) mod installed;
 
 pub const FIXTURE_API: &str = "0.2.63-libraries.1";
 pub const LOCAL_API: &str = "0.2.63";
+pub const GAME_FUNCTION_API: &str = "0.2.64";
 pub const LOCAL_PIN: &str = "csharp/1/1/0.2.63";
 const MAX_MEMBERS: usize = 128;
+
+pub(crate) fn is_local_api(api: &str) -> bool {
+    api == LOCAL_API || api == GAME_FUNCTION_API
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemberMode {
+    Fixture,
+    Local63,
+    Local64,
+    Reference,
+    Peer,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Libraries {
@@ -100,7 +114,7 @@ impl Target {
         let mut fixture = false;
         for m in manifests {
             if m.libraries.is_none() { continue; }
-            if m.api_version == LOCAL_API { fixture = false; break; }
+            if is_local_api(&m.api_version) { fixture = false; break; }
             fixture = true;
         }
         if fixture { Self::fixture() } else { Self { api: crate::profile::KILN_API.into(), format: 1, binding: 1 } }
@@ -108,19 +122,23 @@ impl Target {
 
     pub(crate) fn refusal(m: &KilnManifest, actual: &SemVersion, target: Option<&Self>, checking_offer: bool, process: RunSide) -> Option<String> {
         let libraries = m.libraries.as_ref()?;
+        let local = is_local_api(&m.api_version);
+        let has_game_function = libraries.provides.values().chain(libraries.uses.values()).any(|m| m.kind == "gameFunction");
+        let required_floor = if has_game_function { GAME_FUNCTION_API } else { LOCAL_API };
         if !target.is_some_and(|t| t.format == 1 && t.binding == libraries.binding && t.api == actual.to_string()
-            && if m.api_version == LOCAL_API {
+            && if local {
                 !actual.is_prerelease() && actual.major == 0 && actual.build.is_empty()
-                    && SemVersion::try_parse(LOCAL_API).is_some_and(|floor| actual.compare(&floor).is_ge())
-            } else { t.api == FIXTURE_API && m.api_version == format!("={FIXTURE_API}") }) {
+                    && SemVersion::try_parse(&m.api_version).is_some_and(|declared| actual.compare(&declared).is_ge())
+                    && SemVersion::try_parse(required_floor).is_some_and(|floor| actual.compare(&floor).is_ge())
+            } else { !has_game_function && t.api == FIXTURE_API && m.api_version == format!("={FIXTURE_API}") }) {
             return Some(format!("Unavailable: {} {} needs library format 1 binding {}. Verify the target runtime before loading.",
                 m.id, m.version, libraries.binding));
         }
-        if libraries.provides.values().chain(libraries.uses.values()).any(|m| m.effect != "query") {
+        if libraries.provides.values().chain(libraries.uses.values()).any(|m| m.effect != "query" && m.kind != "gameFunction") {
             return Some(format!("Unavailable: {} requires an unqualified mutation. Use a query-only integration.", m.id));
         }
         if libraries.provides.values().chain(libraries.uses.values()).any(|m| m.kind == "function") {
-            if m.api_version != LOCAL_API {
+            if !local {
                 return Some(format!("Unavailable: {} requires a shared function binding. Use a target with a qualified mapping.", m.id));
             }
             if process != RunSide::Server {
@@ -129,7 +147,7 @@ impl Target {
         }
         // Static file selection for the local binding precedes registry staging.
         // Live admission always requires the content service and an applied revision.
-        if !libraries.numbers.is_empty() && m.api_version != LOCAL_API {
+        if !libraries.numbers.is_empty() && !local {
             return Some(format!("Unavailable: {} requires applied declared data. Use a target with verified data support.", m.id));
         }
         if !checking_offer && !libraries.peers.is_empty() {
@@ -365,7 +383,11 @@ fn list(obj: &Value, key: &str, valid: fn(&str) -> bool) -> Result<()> {
     Ok(())
 }
 
-fn member(entry: &Value, owner: &str, provides: bool, side: Side, deps: &[Dependency], local: bool) -> Result<Member> {
+fn valid_game_function_mode(s: &str) -> bool {
+    matches!(s, "after" | "before" | "call" | "cancel" | "edit" | "observe" | "override")
+}
+
+fn member(entry: &Value, owner: &str, provides: bool, side: Side, deps: &[Dependency], mode: MemberMode) -> Result<Member> {
     let mut allowed = vec!["kind", "role", "thread", "scope", "effect", "input", "units"];
     let (owner, name, version, range, major, optional) = if provides {
         allowed.extend(["name", "version"]);
@@ -396,7 +418,7 @@ fn member(entry: &Value, owner: &str, provides: bool, side: Side, deps: &[Depend
     one_of(entry, "scope", &["world"])?;
     if !identifier(text(entry, "units")?) { return Err(bad(format!("invalid units for {id}"))); }
     let kind = text(entry, "kind")?;
-    let effect = one_of(entry, "effect", if kind == "call" { &["query", "mutation"] } else { &["query"] })?;
+    let effect = one_of(entry, "effect", if matches!(kind, "call" | "gameFunction") { &["query", "mutation"] } else { &["query"] })?;
     shape(&entry["input"])?;
     match kind {
         "call" => {
@@ -420,7 +442,7 @@ fn member(entry: &Value, owner: &str, provides: bool, side: Side, deps: &[Depend
             one_of(entry, "phase", &["final"])?;
             allowed.extend(["order", "phase"]);
         }
-        "function" if local => {
+        "function" if matches!(mode, MemberMode::Local63 | MemberMode::Local64) => {
             if side != Side::Server || role != "authority" || entry["input"] != "i64" ||
                 entry["units"] != "sampleTimestamp" || entry["stage"] != "observe" ||
                 entry["sides"] != serde_json::json!(["server"]) ||
@@ -433,7 +455,7 @@ fn member(entry: &Value, owner: &str, provides: bool, side: Side, deps: &[Depend
                 allowed.push("mapping");
             }
         }
-        "function" => {
+        "function" if matches!(mode, MemberMode::Fixture | MemberMode::Reference) => {
             one_of(entry, "stage", &["observe"])?;
             list(entry, "sides", |s| matches!(s, "client" | "server"))?;
             list(entry, "capabilities", identifier)?;
@@ -442,6 +464,19 @@ fn member(entry: &Value, owner: &str, provides: bool, side: Side, deps: &[Depend
                 if !identifier(text(entry, "mapping")?) { return Err(bad(format!("invalid mapping for {id}"))); }
                 allowed.push("mapping");
             }
+        }
+        "gameFunction" if matches!(mode, MemberMode::Local64 | MemberMode::Reference) => {
+            shape(&entry["output"])?;
+            list(entry, "modes", valid_game_function_mode)?;
+            let modes = entry["modes"].as_array().ok_or_else(|| bad("invalid modes"))?;
+            let has = |m: &str| modes.iter().any(|v| v.as_str() == Some(m));
+            if (has("cancel") || has("edit")) && !has("before") {
+                return Err(bad(format!("{id}: cancel and edit modes require before")));
+            }
+            allowed.extend(["output", "modes"]);
+        }
+        "gameFunction" => {
+            return Err(bad(format!("{id} requires apiVersion {GAME_FUNCTION_API}")));
         }
         _ => return Err(bad(format!("unsupported kind '{kind}'"))),
     }
@@ -484,7 +519,7 @@ pub(crate) fn reference(root: &Node) -> Result<(String, BTreeMap<String, Member>
         map.insert("version".into(), row["version"].clone());
         // Private mappings are deliberately absent from a reference.
         if original["kind"] == "function" { map.insert("mapping".into(), "private".into()); }
-        let parsed = member(&entry, owner, true, Side::Both, &[], false)?;
+        let parsed = member(&entry, owner, true, Side::Both, &[], MemberMode::Reference)?;
         if parsed.fingerprint != text(row, "sha256")? || serde_json::from_str::<Value>(&parsed.canonical).map_err(bad)? != *original {
             return Err(bad(format!("reference shape changed for {id}. Regenerate it from the provider.")));
         }
@@ -524,7 +559,7 @@ fn peer(row: &Value, owner: &str, side: Side) -> Result<Peer> {
     let items = row["members"].as_array().filter(|v| (1..=8).contains(&v.len()))
         .ok_or_else(|| bad(format!("{name} needs 1 to 8 client members")))?;
     for item in items {
-        let m = member(item, owner, false, Side::Client, &client, false)?;
+        let m = member(item, owner, false, Side::Client, &client, MemberMode::Peer)?;
         if m.effect != "query" || members.iter().any(|other| other.id == m.id) {
             return Err(bad(format!("{name} requires distinct query members")));
         }
@@ -539,9 +574,15 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, deps: &[Depende
         return Err(bad("duplicate libraries selector"));
     }
     if !valid_owner(id) { return Err(bad(format!("reserved or invalid owner '{id}'"))); }
-    if api != LOCAL_API && api != format!("={FIXTURE_API}") {
-        return Err(bad(format!("binding 1 requires apiVersion {LOCAL_API} and an explicit Gate generation")));
-    }
+    let mode = if api == LOCAL_API {
+        MemberMode::Local63
+    } else if api == GAME_FUNCTION_API {
+        MemberMode::Local64
+    } else if api == format!("={FIXTURE_API}") {
+        MemberMode::Fixture
+    } else {
+        return Err(bad(format!("binding 1 requires apiVersion {LOCAL_API} (or {GAME_FUNCTION_API} for gameFunction) and an explicit Gate generation")));
+    };
     if !matches!(root.get("gate").and_then(Node::as_number), Some("0" | "1")) {
         return Err(bad("record the existing Gate generation explicitly before changing apiVersion"));
     }
@@ -557,7 +598,7 @@ pub(crate) fn read(root: &Node, id: &str, api: &str, side: Side, deps: &[Depende
     for (key, into) in [("provides", &mut result.provides), ("uses", &mut result.uses)] {
         let Some(array) = value.get(key) else { continue };
         for row in array.as_array().filter(|a| a.len() <= MAX_MEMBERS).ok_or_else(|| bad(format!("{key} must have at most {MAX_MEMBERS} entries")))? {
-            let m = member(row, id, key == "provides", side, deps, api == LOCAL_API)?;
+            let m = member(row, id, key == "provides", side, deps, mode)?;
             if key == "provides" && m.kind == "function" {
                 result.mappings.insert(m.id.clone(), text(row, "mapping")?.to_owned());
             }
@@ -646,7 +687,7 @@ pub(crate) fn inventory(m: &KilnManifest, names: &BTreeSet<String>, mut read: im
     for export in &m.exports { require(export)?; }
     for f in libraries.provides.values().filter(|f| f.kind == "function") {
         require("gameFunctions.json")?;
-        if m.api_version == LOCAL_API { continue; }
+        if is_local_api(&m.api_version) { continue; }
         let shape: Value = serde_json::from_str(&f.canonical).map_err(bad)?;
         for side in shape["sides"].as_array().ok_or_else(|| bad("missing executable sides"))? {
             require(&format!("sigdb/{}.json", side.as_str().ok_or_else(|| bad("invalid executable side"))?))?;
@@ -655,7 +696,7 @@ pub(crate) fn inventory(m: &KilnManifest, names: &BTreeSet<String>, mut read: im
     if let Some(extra) = names.iter().find(|f| !f.contains('/') && f.to_ascii_lowercase().ends_with(".dll") && **f != m.entry_assembly) {
         return Err(bad(format!("AmbiguousExport: additional DLL {extra}. Binding 1 uses one entry assembly. Move CLR integrations to a required adapter.")));
     }
-    if !libraries.mappings.is_empty() && m.api_version == LOCAL_API {
+    if !libraries.mappings.is_empty() && is_local_api(&m.api_version) {
         if names.iter().any(|s| s.get(..6).is_some_and(|prefix| prefix.eq_ignore_ascii_case("sigdb/"))) {
             return Err(bad("a catalog contribution cannot also supply a private sigdb fragment. Keep it in a separate package."));
         }

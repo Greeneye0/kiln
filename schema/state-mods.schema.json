@@ -33,9 +33,9 @@
         "executionOwner", "lastResult", "calls", "refusals", "cycle", "truncated", "aliases", "order", "remedy", "summary"],
       "properties": {
         "id": { "$ref": "#/$defs/qualified" },
-        "kind": { "enum": ["call", "modifier", "decision", "notice", "function"] },
+        "kind": { "enum": ["call", "modifier", "decision", "notice", "function", "gameFunction"] },
         "direction": { "enum": ["provides", "uses"] },
-        "stage": { "enum": ["invoke", "compose", "final", "observe"] },
+        "stage": { "enum": ["invoke", "compose", "final", "observe", "dispatch"] },
         "role": { "enum": ["authority", "client"] },
         "scope": { "const": "world" },
         "provider": { "$ref": "common.schema.json#/$defs/modId" },

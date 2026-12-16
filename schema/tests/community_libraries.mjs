@@ -144,4 +144,43 @@ for (const change of JSON.parse(fixture("peers/changes"))) {
   assert.notEqual(input, proposed);
   if (!change.parserOnly) assert.equal(validate(JSON.parse(proposed)), false, JSON.stringify(change));
 }
+// Peer protocol members must not declare gameFunction either.
+{
+  const peerOrchard = JSON.parse(fixture("peers/orchard"));
+  peerOrchard.apiVersion = "0.2.64";
+  peerOrchard.libraries.peers[0].members[0] = {
+    id: "stall:api.display", major: 1, range: "^1", kind: "gameFunction",
+    role: "client", thread: "clientTick", scope: "world", effect: "query",
+    input: "u32", output: { type: "text", maxBytes: 32 }, units: "priceLabel", modes: ["call"]
+  };
+  assert.equal(validate(peerOrchard), false, "peers must reject gameFunction");
+}
 console.log("Companion package declarations and local client requirements follow the peer vectors.");
+
+for (const name of ["game-functions/orchard", "game-functions/harvester", "game-functions/banner"]) {
+  assert(validate(JSON.parse(fixture(name))), name + JSON.stringify(validate.errors));
+}
+const gfBase = fixture("game-functions/orchard");
+for (const row of JSON.parse(fixture("game-functions/cases")).cases) {
+  if (row.parserOnly) continue;
+  const proposed = gfBase.replace(row.replace, row.with);
+  assert.notEqual(proposed, gfBase, "unused gameFunction case " + row.id);
+  assert.equal(validate(JSON.parse(proposed)), row.accept, row.id + ": " + JSON.stringify(validate.errors));
+}
+// Consumer uses must also enforce the 0.2.64 API floor and modes rules.
+{
+  const harvester = JSON.parse(fixture("game-functions/harvester"));
+  assert.equal(validate({ ...harvester, apiVersion: "0.2.63" }), false, "uses gameFunction on 0.2.63");
+  assert.equal(validate({ ...harvester, apiVersion: "=0.2.63-libraries.1" }), false, "uses gameFunction on fixture");
+}
+// Weather observation rules remain enforced when declared on apiVersion 0.2.64.
+{
+  const sky64 = { ...sample("Skytime"), apiVersion: "0.2.64" };
+  assert(validate(sky64), "Skytime on 0.2.64: " + JSON.stringify(validate.errors));
+  const badSky64 = structuredClone(sky64);
+  badSky64.libraries.provides[0].input = "u32";
+  assert.equal(validate(badSky64), false, "non-weather function on 0.2.64 must fail");
+  assert.equal(validate({ ...sky64, side: "both" }), false, "weather function on side both with 0.2.64 must fail");
+}
+assert(state(JSON.parse(fixture("state/game-function"))), "state/game-function: " + JSON.stringify(state.errors));
+console.log("Game-function contracts, 0.2.64 floor, weather preservation and state diagnostics validated.");

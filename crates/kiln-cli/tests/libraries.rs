@@ -312,6 +312,73 @@ fn add_exports_the_same_public_reference_as_the_sdk_and_never_overwrites_a_pin()
     assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 2);
 }
 
+#[test]
+fn cli_list_show_add_diff_validate_migrate_status_and_install_preview_support_game_function() {
+    use std::io::Write;
+    let orchard = "schema/fixtures/libraries/game-functions/orchard.json";
+    let harvester = "schema/fixtures/libraries/game-functions/harvester.json";
+    let expected_ref = "schema/fixtures/libraries/game-functions/orchard.contract.json";
+    let state_file = "schema/fixtures/libraries/state/game-function.json";
+
+    // list + show on manifest and reference JSON
+    let listed = kiln(&["list", orchard, harvester], 0);
+    assert_eq!(listed["packages"][0]["id"], "orchard");
+    assert_eq!(listed["packages"][0]["provides"]["orchard:api.harvest"]["kind"], "gameFunction");
+    assert_eq!(listed["packages"][1]["uses"]["orchard:api.harvest"]["kind"], "gameFunction");
+
+    let shown = kiln(&["show", orchard, "orchard:api.harvest"], 0);
+    assert_eq!(shown["sha256"], "b6701af9e19d8254c9b79f7180fc8872e19d363e29525ea4430a754f45237c78");
+    assert_eq!(shown["shape"]["kind"], "gameFunction");
+    assert_eq!(shown["shape"]["effect"], "mutation");
+    assert_eq!(shown["shape"]["modes"], serde_json::json!(["after", "before", "call", "cancel", "edit", "observe", "override"]));
+    assert_eq!(kiln(&["show", expected_ref, "orchard:api.harvest"], 0)["sha256"], shown["sha256"]);
+    let shown_banner = kiln(&["show", "schema/fixtures/libraries/game-functions/banner.json", "orchard:hud.banner"], 0);
+    assert_eq!(shown_banner["sha256"], "de0148ecab4d63832f92c3367e5b4ed9f31d0b2bb7015410a4d2917c57571b68");
+    assert_eq!(shown_banner["shape"]["modes"], serde_json::json!(["before", "edit", "observe"]));
+
+    // validate, diff, migrate, status
+    let validated = kiln(&["validate", orchard, harvester], 0);
+    assert_eq!(validated["status"], "Unknown");
+    assert_eq!(validated["order"], serde_json::json!(["orchard", "harvester"]));
+    let hosted_valid = kiln(&["validate", "--hosted", orchard, harvester], 0);
+    assert_eq!(hosted_valid["status"], "Unknown");
+    assert_eq!(hosted_valid["order"], serde_json::json!(["orchard", "harvester"]));
+    let migrated = kiln(&["migrate", orchard, "--frozen", "1"], 0);
+    assert!(migrated["manifest"].as_str().unwrap().contains("\"apiVersion\": \"0.2.64\""));
+    let snapshot = kiln(&["status", state_file], 0);
+    assert_eq!(snapshot["libraries"][0]["members"][0]["kind"], "gameFunction");
+
+    // add (export portable reference from .kiln) matches exact SDK bytes and install preview works offline
+    let scratch = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cli-gf-export").unwrap();
+    for (name, raw, dll) in [
+        ("orchard-1.0.0.kiln", include_str!("../../../schema/fixtures/libraries/game-functions/orchard.json"), "Orchard.dll"),
+        ("harvester-1.0.0.kiln", include_str!("../../../schema/fixtures/libraries/game-functions/harvester.json"), "Harvester.dll"),
+    ] {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(scratch.path().join(name)).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file("kiln.mod.json", opts).unwrap();
+        zip.write_all(raw.as_bytes()).unwrap();
+        zip.start_file(dll, opts).unwrap();
+        zip.write_all(b"metadata only").unwrap();
+        zip.finish().unwrap();
+    }
+    let archive = scratch.path().join("orchard-1.0.0.kiln");
+    let out_ref = scratch.path().join("orchard.contract.json");
+    let archive_sha = kiln_manage::hash::sha256_file(&archive).unwrap().0;
+    let added = kiln(&["add", archive.to_str().unwrap(), "--out", out_ref.to_str().unwrap(), "--sha256", &archive_sha], 0);
+    assert_eq!(added["owner"], "orchard");
+    assert_eq!(added["members"], 1);
+    assert_eq!(
+        std::fs::read(&out_ref).unwrap(),
+        include_bytes!("../../../schema/fixtures/libraries/game-functions/orchard.contract.json"),
+    );
+
+    // Offline install preview (fails closed on confirm without Kiln.LibraryCheck beside standalone CLI)
+    let cli = scratch.path().join(format!("kiln{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(env!("CARGO_BIN_EXE_kiln"), &cli).unwrap();
+    select_files(scratch.path(), &[("orchard", "1.0.0"), ("harvester", "1.0.0")], &cli, Some("Kiln.LibraryCheck"));
+}
+
 #[cfg(unix)]
 #[test]
 fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_version() {
@@ -341,6 +408,7 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
         "Kiln.Host.dll",
         "Kiln.Api.dll",
         "Kiln.Blocks.dll",
+        "Kiln.Hooks.dll",
         "Kiln.Libraries.json",
     ];
     let dir = scratch.path().join("library-check");

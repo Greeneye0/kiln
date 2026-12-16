@@ -12,8 +12,8 @@
         "required": ["gate"],
         "properties": {
           "apiVersion": {
-            "description": "Use the bare 0.2.63 mod API floor for C# binding 1. The exact prerelease is reserved for isolated compatibility fixtures.",
-            "enum": ["0.2.63", "=0.2.63-libraries.1"]
+            "description": "Use the bare 0.2.63 mod API floor for C# binding 1, or 0.2.64 when declaring or importing gameFunction members. The exact prerelease is reserved for isolated compatibility fixtures.",
+            "enum": ["0.2.63", "0.2.64", "=0.2.63-libraries.1"]
           },
           "id": { "not": { "pattern": "^(kiln|native)\\." } }
         }
@@ -22,7 +22,7 @@
     {
       "if": {
         "required": ["libraries"],
-        "properties": { "apiVersion": { "const": "0.2.63" } }
+        "properties": { "apiVersion": { "enum": ["0.2.63", "0.2.64"] } }
       },
       "then": {
         "properties": {
@@ -44,6 +44,22 @@
           }
         },
         "then": { "properties": { "side": { "const": "server" } } }
+      }
+    },
+    {
+      "if": {
+        "required": ["libraries"],
+        "properties": { "apiVersion": { "not": { "const": "0.2.64" } } }
+      },
+      "then": {
+        "properties": {
+          "libraries": {
+            "properties": {
+              "uses": { "items": { "properties": { "kind": { "not": { "const": "gameFunction" } } } } },
+              "provides": { "items": { "properties": { "kind": { "not": { "const": "gameFunction" } } } } }
+            }
+          }
+        }
       }
     }
   ],
@@ -133,7 +149,7 @@
       "type": "object",
       "required": ["kind", "role", "thread", "scope", "effect", "input", "units"],
       "properties": {
-        "kind": { "enum": ["call", "modifier", "decision", "notice", "function"] },
+        "kind": { "enum": ["call", "modifier", "decision", "notice", "function", "gameFunction"] },
         "role": { "enum": ["authority", "client"] },
         "thread": { "enum": ["serverTick", "clientTick"] },
         "scope": { "const": "world" },
@@ -148,7 +164,7 @@
           "else": { "properties": { "thread": { "const": "clientTick" } } }
         },
         {
-          "if": { "properties": { "kind": { "not": { "const": "call" } } } },
+          "if": { "properties": { "kind": { "not": { "enum": ["call", "gameFunction"] } } } },
           "then": { "properties": { "effect": { "const": "query" } } }
         }
       ],
@@ -182,6 +198,31 @@
             "sides": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["client", "server"] } },
             "capabilities": { "type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true, "items": { "$ref": "#/$defs/libraryIdentifier" } }
           }
+        },
+        {
+          "required": ["output", "modes"],
+          "properties": {
+            "kind": { "const": "gameFunction" },
+            "output": { "$ref": "#/$defs/libraryShape" },
+            "modes": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 7,
+              "uniqueItems": true,
+              "items": { "enum": ["after", "before", "call", "cancel", "edit", "observe", "override"] },
+              "allOf": [
+                {
+                  "if": {
+                    "anyOf": [
+                      { "contains": { "const": "cancel" } },
+                      { "contains": { "const": "edit" } }
+                    ]
+                  },
+                  "then": { "contains": { "const": "before" } }
+                }
+              ]
+            }
+          }
         }
       ]
     },
@@ -200,7 +241,7 @@
             "$ref": "#/$defs/libraryUse",
             "properties": {
               "role": { "const": "client" }, "thread": { "const": "clientTick" },
-              "effect": { "const": "query" }, "kind": { "not": { "const": "function" } }
+              "effect": { "const": "query" }, "kind": { "not": { "enum": ["function", "gameFunction"] } }
             }
           }
         }

@@ -2,7 +2,7 @@
 //! A registry dependency can be an ordinary mod. Only the exact input named by the
 //! provider is selectable here. Review never grants an edit or proves it has applied.
 use super::*;
-use crate::community_libraries::{self, DeclaredNumber, LOCAL_API};
+use crate::community_libraries::{self, DeclaredNumber, is_local_api};
 use crate::manifest::{Clients, Side};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -20,14 +20,14 @@ pub(super) fn review(selection: &[Selection], staged: &BTreeMap<String, Staged>,
     for item in selection {
         let Some(input) = &item.registry_input else { continue };
         let m = &staged[&item.id].manifest;
-        if mode != Mode::Server || m.side != Side::Server || m.clients != Clients::None || m.api_version != LOCAL_API ||
+        if mode != Mode::Server || m.side != Side::Server || m.clients != Clients::None || !is_local_api(&m.api_version) ||
             m.boot || m.libraries.is_some() || !m.exports.is_empty() || m.steam_messages {
             return Err(conflict(format!("{} is not a standalone server registry input. Check its manifest and role.", m.id)));
         }
         let missing = || conflict(format!("{} needs a matching registry input in {}. Select that provider in this review.",
             m.id, input.provider));
         let provider = staged.get(&input.provider).map(|s| &s.manifest)
-            .filter(|p| p.api_version == LOCAL_API && p.side == Side::Server)
+            .filter(|p| is_local_api(&p.api_version) && p.side == Side::Server)
             .ok_or_else(missing)?;
         let library = provider.libraries.as_ref().ok_or_else(missing)?;
         match input.kind {
@@ -54,7 +54,7 @@ pub(super) fn review(selection: &[Selection], staged: &BTreeMap<String, Staged>,
 pub(super) fn declarations(dirs: &DataDirs, profile: &Profile, staged: &BTreeMap<String, Staged>,
     candidates: &[Candidate]) -> Result<()> {
     let mut required = BTreeMap::<&str, Vec<&DeclaredNumber>>::new();
-    for m in candidates.iter().filter_map(|c| c.manifest.as_ref()).filter(|m| m.api_version == LOCAL_API) {
+    for m in candidates.iter().filter_map(|c| c.manifest.as_ref()).filter(|m| is_local_api(&m.api_version)) {
         let Some(library) = &m.libraries else { continue };
         for number in library.numbers.values() {
             if let Some(id) = &number.data_pack { required.entry(id).or_default().push(number); }

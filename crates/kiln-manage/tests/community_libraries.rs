@@ -555,3 +555,166 @@ fn public_reference_vectors_match_the_sdk() {
     std::fs::write(&path, pin.to_string()).unwrap();
     assert!(inspect(&path).unwrap_err().to_string().contains("128 members"));
 }
+
+#[test]
+fn game_function_vectors_match_canonical_hashes_and_reject_invalid_modes_or_legacy_targets() {
+    use kiln_manage::community_libraries::LOCAL_API;
+    use kiln_manage::{library::TempDir, library_tools::{diff, inspect, migrate, preview}};
+    let orchard_raw = include_str!("../../../schema/fixtures/libraries/game-functions/orchard.json");
+    let harvester_raw = include_str!("../../../schema/fixtures/libraries/game-functions/harvester.json");
+    let banner_raw = include_str!("../../../schema/fixtures/libraries/game-functions/banner.json");
+    let contract_raw = include_str!("../../../schema/fixtures/libraries/game-functions/orchard.contract.json").replace("\r\n", "\n");
+    let vectors: Value = serde_json::from_str(include_str!("../../../schema/fixtures/libraries/game-functions/cases.json")).unwrap();
+
+    // Exact canonical JSON and SHA-256 parity with Managed SDK (sdk/CANONICAL.md Vectors 1 & 2).
+    let orchard = parse_kiln(orchard_raw).unwrap();
+    let harvester = parse_kiln(harvester_raw).unwrap();
+    let banner = parse_kiln(banner_raw).unwrap();
+    let provided = &orchard.libraries.as_ref().unwrap().provides["orchard:api.harvest"];
+    let used = &harvester.libraries.as_ref().unwrap().uses["orchard:api.harvest"];
+    let hud = &banner.libraries.as_ref().unwrap().provides["orchard:hud.banner"];
+    assert_eq!(provided.kind, "gameFunction");
+    assert_eq!(provided.effect, "mutation");
+    assert_eq!(provided.canonical, vectors["canonicalHarvest"]);
+    assert_eq!(provided.fingerprint, vectors["harvestSha256"]);
+    assert_eq!(provided.canonical, used.canonical);
+    assert_eq!(provided.fingerprint, used.fingerprint);
+    assert_eq!(hud.canonical, vectors["canonicalBanner"]);
+    assert_eq!(hud.fingerprint, vectors["bannerSha256"]);
+
+    // Target gating: 0.2.64+ admits gameFunction (query & mutation, server/hosted/client),
+    // while 0.2.63, fixture, prerelease, 1.0.0 and missing targets refuse it.
+    let pair = [candidate(harvester_raw), candidate(orchard_raw)];
+    for api in ["0.2.62", "0.2.63-libraries.1", LOCAL_API, "0.2.64", "0.2.65", "0.2.64-alpha", "1.0.0"] {
+        let env = Environment { api: api.into(), ..environment() };
+        assert!(resolve_with_target(&pair, &env, None).unwrap().order.is_empty());
+        let target = Target { api: api.into(), format: 1, binding: 1 };
+        let res = resolve_with_target(&pair, &env, Some(&target)).unwrap();
+        if api == "0.2.64" || api == "0.2.65" {
+            assert_eq!(res.order, ["orchard", "harvester"], "{api}: {:?}", res.rejected);
+        } else {
+            assert!(res.order.is_empty(), "{api} unexpectedly admitted gameFunction: {:?}", res.order);
+        }
+    }
+    // Hosted client and standalone client roles both work on 0.2.64.
+    let t64 = Target { api: "0.2.64".into(), format: 1, binding: 1 };
+    let hosted_env = Environment { api: "0.2.64".into(), side: RunSide::Client, hosting: true, ..environment() };
+    assert_eq!(resolve_with_target(&pair, &hosted_env, Some(&t64)).unwrap().order, ["orchard", "harvester"]);
+    let client_env = Environment { api: "0.2.64".into(), side: RunSide::Client, hosting: false, ..environment() };
+    assert_eq!(resolve_with_target(&[candidate(banner_raw)], &client_env, Some(&t64)).unwrap().order, ["orchard"]);
+
+    // Existing 0.2.63 packages continue loading alongside 0.2.64 gameFunction packages on a 0.2.64 target,
+    // while call with effect:"mutation" remains refused (no global mutation enablement).
+    let market63 = include_str!("../../../mods/samples/Community/Local/Market/kiln.mod.json");
+    let shop63 = include_str!("../../../mods/samples/Community/Local/Shop/kiln.mod.json");
+    let env64 = Environment { api: "0.2.64".into(), ..environment() };
+    let mixed = resolve_with_target(&[candidate(shop63), candidate(market63), candidate(harvester_raw), candidate(orchard_raw)], &env64, Some(&t64)).unwrap();
+    assert_eq!(mixed.order, ["market", "orchard", "harvester", "shop"]);
+    let mutating_call = market63.replacen("\"effect\":\"query\"", "\"effect\":\"mutation\"", 1).replace("0.2.63", "0.2.64");
+    assert_ne!(mutating_call, market63);
+    let refused_mut = resolve_with_target(&[candidate(&mutating_call)], &env64, Some(&t64)).unwrap();
+    assert!(refused_mut.order.is_empty());
+    assert!(refused_mut.rejected[0].reason.contains("unqualified mutation"), "{:?}", refused_mut.rejected);
+
+    // Portable valid/invalid cases and mode mismatch reporting.
+    for row in vectors["cases"].as_array().unwrap() {
+        let input = orchard_raw.replacen(row["replace"].as_str().unwrap(), row["with"].as_str().unwrap(), 1);
+        assert_ne!(input, orchard_raw, "unused vector {row}");
+        if row["accept"] == false {
+            assert!(parse_kiln(&input).is_err(), "accepted invalid {row}");
+        } else {
+            let res = resolve_with_target(&[candidate(harvester_raw), candidate(&input)], &env64, Some(&t64)).unwrap();
+            assert_eq!(res.order.iter().any(|id| id == "harvester"), row["bind"], "{row}");
+            if row["bind"] == false {
+                let reason = &res.rejected[0].reason;
+                assert!(reason.contains("orchard:api.harvest"), "{row}: {reason}");
+                if row["id"].as_str().unwrap().ends_with("-mode") {
+                    assert!(reason.contains("different modes"), "{row}: {reason}");
+                }
+            }
+        }
+    }
+
+    // Consumer without direct dependency, consumer on 0.2.63 / fixture, and peer gameFunction are rejected.
+    assert!(parse_kiln(&harvester_raw.replace("\"orchard\": \"^1.0\"", "\"other\": \"^1.0\"")).is_err());
+    assert!(parse_kiln(&harvester_raw.replace("0.2.64", "0.2.63")).is_err());
+    assert!(parse_kiln(&harvester_raw.replace("0.2.64", "=0.2.63-libraries.1")).is_err());
+    let mut peer_gf: Value = serde_json::from_str(include_str!("../../../schema/fixtures/libraries/peers/orchard.json")).unwrap();
+    peer_gf["apiVersion"] = "0.2.64".into();
+    peer_gf["libraries"]["peers"][0]["members"][0] = serde_json::json!({
+        "id": "stall:api.display", "major": 1, "range": "^1", "kind": "gameFunction",
+        "role": "client", "thread": "clientTick", "scope": "world", "effect": "query",
+        "input": "u32", "output": {"type": "text", "maxBytes": 32}, "units": "priceLabel", "modes": ["call"]
+    });
+    assert!(parse_kiln(&peer_gf.to_string()).is_err());
+
+    // Folder inventory requires only entryAssembly (no gameFunctions.json or sigdb needed).
+    // Shipped sigdb/*.json is permitted for a gameFunction provider, while bundled Kiln.Hooks.dll is rejected.
+    // Public .contract.json round-trips cleanly and rejects tampering.
+    let scratch = TempDir::new(&std::env::temp_dir(), "kiln-gf-inspect").unwrap();
+    let dir = scratch.path().join("orchard");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("kiln.mod.json"), orchard_raw).unwrap();
+    std::fs::write(dir.join("Orchard.dll"), b"managed fixture").unwrap();
+    let inspected_folder = inspect(&dir).unwrap();
+    assert_eq!(inspected_folder.provides["orchard:api.harvest"].fingerprint, vectors["harvestSha256"]);
+    std::fs::create_dir(dir.join("sigdb")).unwrap();
+    std::fs::write(dir.join("sigdb/server.json"), r#"{"format":1,"side":"server","sigs":{}}"#).unwrap();
+    assert_eq!(inspect(&dir).unwrap().provides, inspected_folder.provides);
+    std::fs::remove_dir_all(dir.join("sigdb")).unwrap();
+    std::fs::write(dir.join("Kiln.Hooks.dll"), b"bundled host dll").unwrap();
+    assert!(inspect(&dir).unwrap_err().to_string().contains("AmbiguousExport"));
+    std::fs::remove_file(dir.join("Kiln.Hooks.dll")).unwrap();
+
+    let ref_path = scratch.path().join("orchard.contract.json");
+    std::fs::write(&ref_path, &contract_raw).unwrap();
+    let inspected_ref = inspect(&ref_path).unwrap();
+    assert_eq!(inspected_ref.source, "reference");
+    assert_eq!(inspected_ref.provides, inspected_folder.provides);
+    for bad_ref in [
+        contract_raw.replace("b6701af9", "06701af9"),
+        contract_raw.replace("\"before\",\n          ", ""),
+        contract_raw.replace("\"kind\": \"gameFunction\"", "\"kind\": \"gameFunction\", \"mapping\": \"bad\""),
+    ] {
+        std::fs::write(&ref_path, bad_ref).unwrap();
+        assert!(inspect(&ref_path).is_err());
+    }
+
+    // Offline preview, diff and migrate preserve 0.2.64 for gameFunction packages.
+    let harvester_path = scratch.path().join("harvester.json");
+    std::fs::write(&harvester_path, harvester_raw).unwrap();
+    let harvester_art = inspect(&harvester_path).unwrap();
+    let ok_preview = preview(&[inspected_folder.clone(), harvester_art.clone()], RunSide::Server, false).unwrap();
+    assert_eq!(ok_preview.status, "Unknown");
+    assert_eq!(ok_preview.order, ["orchard", "harvester"]);
+    let narrow_path = scratch.path().join("narrow.json");
+    std::fs::write(&narrow_path, orchard_raw.replace("\"override\"", "\"observe\"").replace("\"observe\", \"observe\"", "\"observe\"")).unwrap();
+    let narrow = inspect(&narrow_path).unwrap();
+    assert_eq!(diff(&inspected_folder, &narrow).unwrap().breaking, ["orchard:api.harvest"]);
+    let migrated = migrate(&dir.join("kiln.mod.json"), Some(1), Some(1)).unwrap();
+    assert!(migrated.manifest.contains("\"apiVersion\": \"0.2.64\""), "{}", migrated.manifest);
+
+    // Optional gameFunction consumer survives absent or mismatched provider with a warning.
+    let optional_raw = harvester_raw
+        .replace("\"harvester\"", "\"tally\"")
+        .replace("\"orchard\": \"^1.0\"", r#""orchard": {"version": "^1.0", "optional": true}"#);
+    let absent_opt = resolve_with_target(&[candidate(&optional_raw)], &env64, Some(&t64)).unwrap();
+    assert_eq!(absent_opt.order, ["tally"]);
+    assert_eq!(absent_opt.optional_libraries.len(), 1);
+    assert!(absent_opt.optional_libraries[0].contains("orchard:api.harvest"));
+    let mismatch_opt = resolve_with_target(
+        &[candidate(&optional_raw), candidate(&orchard_raw.replace("\"override\"", "\"observe\"").replace("\"observe\", \"observe\"", "\"observe\""))],
+        &env64,
+        Some(&t64),
+    ).unwrap();
+    assert_eq!(mismatch_opt.order, ["orchard", "tally"]);
+    assert_eq!(mismatch_opt.optional_libraries.len(), 1);
+    assert!(mismatch_opt.optional_libraries[0].contains("different modes"));
+
+    // Weather 33.7 `function` observation stays preserved on apiVersion 0.2.64 (server-only, no sigdb).
+    let sky64 = include_str!("../../../mods/samples/Community/Local/Skytime/kiln.mod.json").replace("0.2.63", "0.2.64");
+    let weather64 = include_str!("../../../mods/samples/Community/Local/Weatherlog/kiln.mod.json").replace("0.2.63", "0.2.64");
+    let sky_pair = [candidate(&weather64), candidate(&sky64)];
+    assert_eq!(resolve_with_target(&sky_pair, &env64, Some(&t64)).unwrap().order, ["skytime", "weatherlog"]);
+    assert!(resolve_with_target(&sky_pair, &hosted_env, Some(&t64)).unwrap().order.is_empty());
+}

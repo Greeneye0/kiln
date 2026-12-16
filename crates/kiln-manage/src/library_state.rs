@@ -254,7 +254,11 @@ impl Member {
             || self.conflict_field.as_deref().is_some_and(|s| s.is_empty() || s.len() > 32 || !s.bytes().all(|b| b.is_ascii_alphabetic()))
         { return false; }
         match (self.kind.as_str(), self.stage.as_str()) {
-            ("call", "invoke") | ("modifier" | "decision", "compose") | ("notice", "final") | ("function", "observe") => {}
+            ("call", "invoke")
+            | ("modifier" | "decision", "compose")
+            | ("notice", "final")
+            | ("function", "observe")
+            | ("gameFunction", "dispatch") => {}
             _ => return false,
         }
         // Neither a local state file nor a package may supply prose to a support attachment.
@@ -291,7 +295,7 @@ impl Member {
             "Ready" => "",
             _ => return false,
         };
-        let listener_kind = matches!(self.kind.as_str(), "modifier" | "decision" | "notice");
+        let listener_kind = matches!(self.kind.as_str(), "modifier" | "decision" | "notice" | "gameFunction");
         let remedy_ok = self.remedy == advice
             || (self.status == "Unsupported" && field.is_none() && self.remedy == UNSUPPORTED_LOCAL_REMEDY)
             || (self.status == "Unbound" && importing && field.is_none() && listener_kind

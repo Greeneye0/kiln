@@ -2,30 +2,31 @@
 //! Read the selected packages and the same installation evidence as preview.
 //! A matching installation cannot establish live operation availability.
 use super::{Check, DoctorFinding, Fix, FixKind, GameKind, Level, ModKind, ScanInput, token_of};
-use crate::community_libraries::{LOCAL_API, Target, installed::InstallIssue};
+use crate::community_libraries::{Target, installed::InstallIssue, is_local_api};
 use crate::manifest::{KilnManifest, RunSide, Side};
 use crate::profile::ProfileFile;
-use std::collections::BTreeSet;
+use crate::semver::SemVersion;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn check(input: &ScanInput<'_>, profile: Option<&ProfileFile>) -> Vec<DoctorFinding> {
     let game = &input.install.path;
     let side = if input.install.kind == GameKind::Server { RunSide::Server } else { RunSide::Client };
     let hosted = side == RunSide::Client && crate::profile::hosted_server_mods(game);
     let drops = crate::profile::managed_dropins(game, profile.is_none_or(|p| p.dropins.names(ModKind::Kiln)));
-    let mut selected = BTreeSet::new();
+    let mut selected = BTreeMap::new();
     let mut fixture = BTreeSet::new();
     let mut dedicated = BTreeSet::new();
     let mut include = |m: KilnManifest| {
         let Some(libraries) = m.libraries else { return };
         if matches!((side, m.side), (RunSide::Server, Side::Client)) ||
             (side == RunSide::Client && m.side == Side::Server && !hosted) { return; }
-        if m.api_version != LOCAL_API {
+        if !is_local_api(&m.api_version) {
             fixture.insert(m.id);
         } else if side == RunSide::Client &&
             libraries.provides.values().chain(libraries.uses.values()).any(|member| member.kind == "function") {
             dedicated.insert(m.id);
         } else {
-            selected.insert(m.id);
+            selected.insert(m.id, m.api_version);
         }
     };
     let mut listed = BTreeSet::new();
@@ -60,25 +61,42 @@ pub(super) fn check(input: &ScanInput<'_>, profile: Option<&ProfileFile>) -> Vec
             "These game-function observations are available only on a dedicated server.",
             "Keep these packages and their required consumers in the dedicated server profile. Disable them in a client or hosted profile."));
     }
-    if !selected.is_empty() && let Err(issue) = Target::installation(input.dirs, game, side) {
-        use InstallIssue::*;
-        let (reason, text, step) = match issue {
-            Off => ("off", "Community libraries are switched off in this game's Kiln settings.",
-                "To use these mods with a compatible runtime, set mods.community_libraries to true in kiln/kiln.json. Otherwise disable the listed mods."),
-            Settings => ("settings", "Kiln could not read the community library setting.",
-                "Check kiln/kiln.json for a valid mods object. Use true or false for mods.community_libraries without quotation marks."),
-            Receipt => ("receipt", "Kiln could not verify this game's installation receipt.",
-                "Use Runtime to install a complete compatible Kiln bundle for this game. Keep your profile and mod data."),
-            Side => ("side", "The installed runtime belongs to a different game side.",
-                "Select this game on Runtime and install its client or dedicated server bundle."),
-            Bundle => ("bundle", "The launcher could not match the installation with its original runtime bundle.",
-                "Import the matching runtime bundle or use Runtime to reinstall a complete compatible bundle. A missing local copy alone does not prove a running mod failed."),
-            Binding => ("binding", "This runtime does not advertise a compatible community library binding.",
-                "Select a runtime that includes the matching library support, or disable these mods until one is available."),
-            Files => ("files", "The installed core, host, API or library marker could not be matched to the selected bundle.",
-                "Review Runtime and repair the complete installation. Keep the core, host and API together from the same bundle."),
-        };
-        results.push(advice(selected, reason, text, step));
+    if !selected.is_empty() {
+        match Target::installation(input.dirs, game, side) {
+            Err(issue) => {
+                use InstallIssue::*;
+                let (reason, text, step) = match issue {
+                    Off => ("off", "Community libraries are switched off in this game's Kiln settings.",
+                        "To use these mods with a compatible runtime, set mods.community_libraries to true in kiln/kiln.json. Otherwise disable the listed mods."),
+                    Settings => ("settings", "Kiln could not read the community library setting.",
+                        "Check kiln/kiln.json for a valid mods object. Use true or false for mods.community_libraries without quotation marks."),
+                    Receipt => ("receipt", "Kiln could not verify this game's installation receipt.",
+                        "Use Runtime to install a complete compatible Kiln bundle for this game. Keep your profile and mod data."),
+                    Side => ("side", "The installed runtime belongs to a different game side.",
+                        "Select this game on Runtime and install its client or dedicated server bundle."),
+                    Bundle => ("bundle", "The launcher could not match the installation with its original runtime bundle.",
+                        "Import the matching runtime bundle or use Runtime to reinstall a complete compatible bundle. A missing local copy alone does not prove a running mod failed."),
+                    Binding => ("binding", "This runtime does not advertise a compatible community library binding.",
+                        "Select a runtime that includes the matching library support, or disable these mods until one is available."),
+                    Files => ("files", "The installed core, host, API or library marker could not be matched to the selected bundle.",
+                        "Review Runtime and repair the complete installation. Keep the core, host and API together from the same bundle."),
+                };
+                results.push(advice(selected.into_keys().collect(), reason, text, step));
+            }
+            Ok(target) => {
+                let actual = SemVersion::try_parse(&target.api);
+                let incompatible: BTreeSet<String> = selected.into_iter()
+                    .filter(|(_, required)| actual.as_ref().zip(SemVersion::try_parse(required).as_ref())
+                        .is_none_or(|(have, need)| have.compare(need).is_lt()))
+                    .map(|(id, _)| id)
+                    .collect();
+                if !incompatible.is_empty() {
+                    results.push(advice(incompatible, "api",
+                        "The installed runtime API is older than what these community library packages require.",
+                        "Use Runtime to install a newer compatible Kiln bundle for this game, or disable these mods until one is available."));
+                }
+            }
+        }
     }
     results
 }

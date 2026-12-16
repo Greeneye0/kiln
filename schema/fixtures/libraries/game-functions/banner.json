@@ -1,0 +1,32 @@
+{
+  "id": "orchard",
+  "version": "1.0.0",
+  "apiVersion": "0.2.64",
+  "side": "client",
+  "gate": 1,
+  "entryAssembly": "OrchardClient.dll",
+  "libraries": {
+    "format": 1,
+    "binding": 1,
+    "provides": [
+      {
+        "name": "hud.banner",
+        "version": "1.0.0",
+        "kind": "gameFunction",
+        "role": "client",
+        "thread": "clientTick",
+        "scope": "world",
+        "effect": "query",
+        "input": {
+          "fields": [
+            { "name": "label", "type": "text", "maxBytes": 64 },
+            { "name": "count", "type": "u32" }
+          ]
+        },
+        "output": "bool",
+        "units": "bannerShown",
+        "modes": ["before", "edit", "observe"]
+      }
+    ]
+  }
+}

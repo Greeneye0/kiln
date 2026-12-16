@@ -374,3 +374,45 @@ fn support_report_surfaces_unsupported_local_binding_and_operator_setting_status
     assert_eq!(finding.level, Level::Warning);
     assert!(finding.text.contains("shop") && finding.text.contains("mods.community_libraries"), "{}", finding.text);
 }
+
+#[test]
+fn game_function_state_reports_round_trip_and_support_withdrawal_and_partial_listener_remedies() {
+    let parse = |v: &Value| serde_json::from_value::<ModsJson>(v.clone()).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../schema/fixtures/libraries/state/game-function.json"
+    ))
+    .unwrap();
+    let parsed = parse(&fixture);
+    let orchard = parsed.mods[0].library_report().expect("gameFunction provider accepted");
+    assert_eq!(orchard.members[0].kind, "gameFunction");
+    assert_eq!(orchard.members[0].stage, "dispatch");
+    assert!(!orchard.members[0].is_issue());
+    let harvester = parsed.mods[1].library_report().expect("gameFunction consumer accepted");
+    assert_eq!(harvester.members[0].kind, "gameFunction");
+    assert_eq!(harvester.members[0].stage, "dispatch");
+    assert!(!harvester.members[0].is_issue());
+
+    // Listener withdrawal and partial-failure remedies are valid for gameFunction (stage "dispatch").
+    let withdrawn_gf = member_json(
+        "harvester", "1.0.0", "orchard:api.harvest", "gameFunction", "uses", "dispatch", "authority",
+        "Unbound", WITHDRAWN_REMEDY, json!({ "providerVersion": "1.0.0", "packageRange": "^1.0", "executionOwner": "harvester" }),
+    );
+    let partial_gf = member_json(
+        "harvester", "1.0.0", "orchard:api.harvest", "gameFunction", "uses", "dispatch", "authority",
+        "Ready", PARTIAL_ACTIVE_PREFIX, json!({ "providerVersion": "1.0.0", "packageRange": "^1.0", "executionOwner": "harvester" }),
+    );
+    let doc = mods_doc("server", "0.2.64", json!([
+        mod_entry("harvester", "1.0.0", "loaded", "server", "0.2.64", 2, vec![withdrawn_gf, partial_gf]),
+    ]));
+    let checked = parse(&doc);
+    let hr = checked.mods[0].library_report().expect("gameFunction withdrawal and partial failure accepted");
+    assert!(hr.members[0].is_withdrawn() && !hr.members[0].is_issue());
+    assert!(hr.members[1].has_partial_failure() && hr.members[1].is_issue());
+
+    // Non-dispatch stages for gameFunction (e.g. compose, invoke, final) must be rejected.
+    for bad in ["compose", "invoke", "final"] {
+        let mut bad_stage = fixture.clone();
+        bad_stage["mods"][0]["library"]["members"][0]["stage"] = bad.into();
+        assert!(parse(&bad_stage).mods[0].library_report().is_none(), "accepted stage {bad}");
+    }
+}

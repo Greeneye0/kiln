@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Offline library discovery, compatibility, contract export and Gate migration.
 //! No assembly execution, network, target grants or profile changes.
-use crate::community_libraries::{self, FIXTURE_API, LOCAL_API, Member, Target};
+use crate::community_libraries::{self, FIXTURE_API, GAME_FUNCTION_API, LOCAL_API, Member, Target};
 use crate::manifest::{self, KILN_MANIFEST, KilnManifest, RunSide};
 use crate::resolver::{self, Candidate, Environment, ModState, Rejection};
 use crate::semver::{SemVersion, VersionRange};
@@ -232,7 +232,11 @@ pub fn migrate(path: &Path, frozen: Option<u8>, proposed: Option<u8>) -> Result<
     };
     // Migrating an existing fixture never turns its prerelease binary into
     // a local package. A local package must be rebuilt by the new SDK.
-    let requested = if old.api_version == format!("={FIXTURE_API}") { old.api_version.clone() } else { LOCAL_API.to_string() };
+    let requested = if old.api_version == format!("={FIXTURE_API}") || old.api_version == GAME_FUNCTION_API {
+        old.api_version.clone()
+    } else {
+        LOCAL_API.to_string()
+    };
     if !api.satisfies(&SemVersion::parse(requested.trim_start_matches('='))?) {
         return Err(Error::invalid("The existing API requirement excludes this preview. Review compatibility before migrating."));
     }
