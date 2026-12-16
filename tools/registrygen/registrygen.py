@@ -5513,9 +5513,13 @@ def render_gate_functions_doc(reg, lock, public=True):
         "",
         f"<!-- Generated from schema/registry/{reg.src} by tools/registrygen/registrygen.py. Do not edit. -->",
         "",
-        "Kiln's catalog of the game functions a mod may call or hook, and of the points inside them (taps) it may observe "
-        "or change. Each has a stable Kiln id; Kiln finds the function on every game build, so a mod never names the "
-        "game's own functions, addresses or types.",
+        "This page lists the built-in game functions a mod may call or hook, and the points inside them (taps) it may "
+        "observe or change. Kiln identifies each one by a stable name and finds it on supported game builds.",
+        "",
+        "From mod API 0.2.64, both C# views also list "
+        "[community game functions](../community-libraries.md#share-a-game-function) while their providers are loaded. "
+        f"Look them up by provider and member ID, such as {q}orchard:api.harvest{q}. Use the provider's typed "
+        f"contract with {q}Context.Libraries{q} to call or hook the function. The table below covers built-in entries.",
         "",
         f"- Version: {reg.version}"
         + (f", experimental ({reg.doc.get('experimentalId')})" if reg.doc.get("stability") == "experimental" else ", stable"),

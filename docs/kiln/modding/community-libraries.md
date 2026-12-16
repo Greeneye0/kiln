@@ -4,7 +4,10 @@ A community library gives other mods a stable name for something your mod does. 
 its pricing code while Shop keeps asking `market:api.quote` for a price. Each mod ships separately.
 The SDK builds Shop from a small JSON contract, so its author never needs Market's DLL.
 
-**C# community libraries are experimental and off by default in 0.2.0-dev.33.7.**
+**Community libraries are experimental and off by default.** Kiln 33.7 ships mod API `0.2.63`.
+The next patch adds [game functions and hooks](#share-a-game-function) in API `0.2.64`.
+Use the matching host, SDK and checker. A 33.7 host cannot load a `gameFunction` package.
+
 [Enable a library](#enable-a-library), [build a provider](#build-your-first-provider),
 [use a provider from C#](#import-only-what-you-use) or [export an API to Lua](#publish-an-api-for-emf-lua).
 For a walkthrough with the release downloads, see [Community libraries on the wiki](https://frostdev.io/kiln/wiki/community-libraries).
@@ -32,19 +35,17 @@ doesn't make it callable from a remote client or download it for guests.
 
 ## What can another mod do?
 
-| What the author wants | How to do it in 33.7 |
+| What the author wants | How to do it |
 | --- | --- |
 | Return a value to C# during the current tick | Declare a query with `Provide`. The caller uses `Bind` and `TryCall`. |
 | Let mods vote or change a value | Define a decision or modifier. Run it at a point in your own logic and use its result. |
 | Publish a fact after something happens | Define a notice. Subscribers get a copy and cannot change the completed event. |
 | Get a request from a local EMF Lua script | Explicitly export the function with `Context.EmfLua.Provide`. The script gets its reply on a later tick. |
-| Use a build-specific game operation | Keep the [game hook](https://frostdev.io/kiln/wiki/hooks) in the mod that owns it. For example, cache a reading for the current world and expose a query on the next eligible tick. |
+| Read the existing weather sample in 33.7 | [Observe its timestamp](#observe-a-shared-game-operation) on a qualified dedicated server. This is the only game operation that 33.7 shares directly through `Context.Libraries`. |
+| Offer a new game operation to other mods | From API `0.2.64`, publish a `gameFunction` and choose the actions other mods may take. |
+| Intercept calls from the game itself | From API `0.2.64`, the provider connects a checked game callback. Consumers subscribe by contract. |
 
-In 33.7 the only direct game observation through `Context.Libraries` is the
-[weather sample timestamp](#observe-a-shared-game-operation) on a qualified dedicated server.
-A library event and a Lua `Hook` are notifications chosen by the publisher. This release has no
-public registration path for a new game function that other mods can intercept, cancel or invoke.
-The test-only action examples exercise a separate host.
+Lua `Hook` callbacks receive notifications from their publisher. The synchronous game function stages below use C#.
 
 ## How the pieces fit
 
@@ -63,7 +64,8 @@ world. They cannot establish that a particular server produces samples in play.
 ## Try the C# examples
 
 Start with a matching SDK, host, API and CLI. The [installed examples](../../../mods/samples/Community/Local/README.md)
-declare `"apiVersion": "0.2.63"`, library format 1, binding 1 and an explicit Gate generation.
+use library format 1, binding 1 and an explicit Gate generation. Orchard and its consumers declare
+`"apiVersion": "0.2.64"`. The earlier examples keep their `0.2.63` minimum.
 The SDK records the binding in the assembly. The exact prerelease `=0.2.63-libraries.1` is for isolated
 tests. Rebuild that source with the matching SDK. Editing the manifest alone cannot retarget it.
 
@@ -99,6 +101,82 @@ Choose the example that matches your process. Each generated page gives the exac
 | `mint` | [Mint](libraries/mint.api.md) and [Market 2.3.1](libraries/market.api.md) | Combine a data-only currency declaration with another provider's quote. |
 | `weather` | [Skytime](libraries/skytime.api.md), [Barometer](libraries/barometer.api.md) and [Weatherlog](libraries/weatherlog.api.md) | Observe one qualified dedicated-server operation under two names, then query the latest timestamp. |
 | `blocks` | [Wick](libraries/wick.api.md) | Resolve a typed query against an applied block plan. |
+| `orchard` (API `0.2.64`) | [Orchard](libraries/orchard.api.md) | Call, edit, cancel, override and observe a harvest across six independent packages. |
+
+## Share a game function
+
+Suppose the game has an action that Kiln doesn't yet expose. One author can supply the integration
+in a provider mod. Other authors can call it or change what happens when the **game itself** runs it.
+Kiln tracks the name in its function registry, orders the hooks, reports conflicting overrides and
+removes registrations when their owner unloads. This works without adding each new function to Kiln's
+built-in catalog.
+
+### Choose where the action comes from
+
+* **Your own C# logic.** In `OnLoad`, call `Context.Libraries.Define(Orchard.Api.Harvest, HarvestOriginal)`.
+  Keep the returned source. On the world tick, `source.Dispatch(Context.Libraries.World, 3u)` runs the
+  registered hooks around your original. Calling `HarvestOriginal` directly skips those hooks.
+  [Orchard](../../../mods/samples/Community/Local/Orchard/OrchardMod.cs) uses this approach.
+* **An existing game action.** In `OnLoad`, use `LibraryGameAdapter.Attach` in place of `Define`.
+  Load the provider's shipped mapping with `Symbols.LoadShipped()` first. Pass `Context.Libraries`,
+  the generated key and a checked, provider-owned `SigDescriptor` to `Attach`.
+  Check `Ok` and report `Reason` if attachment fails. If installation is pending, follow
+  `Adapter.HookState` and `Adapter.HookReason`. The adapter routes game calls and mod calls
+  through the same chain. The [test provider](../../../managed/tests/LibraryFixtures/OrchardEngine/OrchardEngine.cs)
+  shows the entire registration against a simulated harvest action. Its game symbol is fictional.
+* **An existing checked callback with a different shape.** Use `LibraryGameAdapter.Create` and call
+  `DispatchFromGame` from the provider's callback. Convert to the declared portable values there.
+  Supply a direct original if you advertise `call`. Check `Disposition` and `OriginalInvoked` before
+  applying the result. Never repeat an action that already ran.
+
+Only a provider using an adapter needs the `Hooks` service for this integration.
+[The test provider project](../../../managed/tests/LibraryFixtures/OrchardEngine/OrchardEngine.csproj)
+uses `<KilnServices>Hooks</KilnServices>` and its [manifest](../../../managed/tests/LibraryFixtures/OrchardEngine/kiln.mod.json)
+declares `"advanced": true` for `Attach`. Reference the host's service through the SDK. Leave
+`Kiln.Hooks.dll` out of your archive. The provider maintains the checked mapping for each game build it
+supports. The direct adapter accepts one to seven by-value scalar arguments and one scalar result
+on the matching world tick. A function with a different calling convention needs its own integration.
+World, role and thread checks still apply when the game initiates the call.
+
+### Decide what others may do
+
+Declare a `gameFunction` in [`libraries.provides`](../../../mods/samples/Community/Local/Orchard/kiln.mod.json).
+Give other authors your generated `.contract.json` and [API page](libraries/orchard.api.md).
+They declare the dependency and import the same member in `libraries.uses`. Consumers need neither
+the provider's assembly nor its game mapping.
+
+| Mode | What the consumer does |
+| --- | --- |
+| `call` | [Harvester](../../../mods/samples/Community/Local/Harvester/HarvesterMod.cs) binds once in `OnLoad` and uses `TryCall` on the current world tick. Omit this mode to offer hooks only. |
+| `before` | Inspect or pass the request. The highest priority runs first. Equal priorities follow registration order. |
+| `edit` | A `Before` handler can return `Edit` to pass a replacement request to the next handler. |
+| `cancel` | A `Before` handler can return `Cancel` with the final reply. Kiln skips the remaining before handlers, the original, overrides and after handlers. |
+| `override` | The most recently registered eligible override wins. It may call `original.Invoke` once, synchronously, during that invocation. The next eligible override takes over when the winner leaves. |
+| `after` | Receive the input and successful result after the original or override. Lower priorities run first, with the latest registration first on a tie. |
+| `observe` | Read the final input and reply, including a cancelled action. The observer cannot change the outcome. |
+
+Use `effect: "query"` for a read and `effect: "mutation"` for a change to the world. A query
+cannot start a mutation through a nested call. An interrupted action may already have
+affected the world. Check the [outcome](#handle-a-failed-reply) before deciding what to do next.
+
+### Try the chain with six mods
+
+From the matching examples ZIP, run `python3 -I selection.py build orchard ./orchard-packages`.
+[Review the selection](library-install.md) and enable all six mods in a disposable server or hosted
+profile. The example simulates fruit counts and leaves actual trees alone.
+
+* **Orchard starts with 3 trees.** Fertilizer adds 2, CiderPress doubles 5 to 10 and invokes the
+  original. Orchard returns 2 fruit per tree. Expect `Orchard dispatch = 20 fruit`.
+* **Harvester asks for 10 trees.** Fertilizer raises that to 12. FrostGuard cancels at 10 or more.
+  Expect `Harvester yield = 0 fruit`. Tally observes the zero even though its after handler did not run.
+* **Remove FrostGuard.** Harvester now gets 48. Remove CiderPress as well and it gets 24.
+  Remove Fertilizer and it gets the original 20. Leave Orchard enabled while Harvester needs it.
+
+Look up `orchard:api.harvest` with `Registries.GameFunctions.Find` or `GameFunctions.Find`.
+The live entry has community stability. Inspect **Tools** for status and subscriber counts and
+**Conflicts** for competing overrides. A registry lookup describes what is present.
+Use `Context.Libraries` and the imported key to call or subscribe. Knowing the public name
+alone does not grant access to the underlying game binding.
 
 ## Publish an API for EMF Lua
 
@@ -519,7 +597,7 @@ In a fresh harness, get the new handle from `LoadLibraryPackage` or
 `kiln.Mod("market")` before using it.
 
 The starter's root `mod-icon.png` is menu metadata. Keep it there if
-you plan to reload a stateless query library. Replacement checks both
+you plan to reload a stateless query library or a code-only `gameFunction` package. Reloading replaces handlers. It never replays earlier calls or reverses their world effects. Replacement checks both
 the old and new packages and the required dependents. Extra assets,
 including images in a content folder, can require a restart even if the
 manifest calls the image an icon. If you see `RestartRequired`, keep the
@@ -553,6 +631,6 @@ To test a consumer before you have the provider DLL, create a separate SDK proje
 
 Unconfigured queries reject the request. To supply answers, implement `partial void Configure()` in the [partial class](../../../managed/tests/LibraryFixtures/MarketDouble/MarketDouble.cs). The SDK defines the rule sources before calling `Configure`. Assign synchronous replies there and use the sources from inside a reply. The example starts with 50 gold, applies Guild's five-gold discount and publishes the final quote. [The test harness](../../../managed/tests/LibraryFixtures/DoubleHarness/Program.cs) checks both 45 gold and an explicit rejection with unchanged Shop and Guild archives.
 
-The double accepts one role and local queries, decisions, notices and modifiers only. It cannot simulate a verified registry, peer, native mapping or mutation grant. It stays in a loose TestKit folder. The SDK blocks packaging and deployment, and the loader rejects a manually zipped double. Test again with the actual provider to verify its behavior.
+The double accepts one role and models local queries, decisions, notices, modifiers and `gameFunction` originals. A double cannot verify a real game mapping, a peer or a world effect. It stays in a loose TestKit folder. The SDK blocks packaging and deployment, and the loader rejects a manually zipped double. Test again with the actual provider to verify its behavior.
 
 [Offline profile review](library-install.md) covers selecting, confirming and recovering local packages. The portable JSON describes the contracts. Language adapters, coordinated runtime upgrades and mandatory peer admission require their own support checks. For EMF Lua, use [the explicit exports above](#publish-an-api-for-emf-lua). There is no automatic download or public C adapter.

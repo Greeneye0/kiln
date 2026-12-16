@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_README_1
 {
-#line 342 "docs/kiln/modding/registries/README.md"
+#line 346 "docs/kiln/modding/registries/README.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
 public sealed class Stacks : Mod
 {
@@ -27,7 +27,7 @@ namespace DocSnippets.docs_modding_registries_README_2
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 450 "docs/kiln/modding/registries/README.md"
+#line 454 "docs/kiln/modding/registries/README.md"
 if (context.EntryPoint == RegistryEntryPoint.GameStart)
 {
     if (Capabilities.Is("registry.items.add"))                                // adding and removing have their own rows
@@ -50,7 +50,7 @@ namespace DocSnippets.docs_modding_registries_README_3
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 538 "docs/kiln/modding/registries/README.md"
+#line 542 "docs/kiln/modding/registries/README.md"
 if (Capabilities.Is("registry.items.add"))
     registry.Add(stage => stage.Items.AddLike(new("my-mod:frost_lance"), new("game:ammo_t1_spell_ice_bolt_lvl5"),
         new RegistryTexts { Name = new("Frost Lance") { ["de"] = "Frostlanze" }, Description = "A lance of ice that slows what it hits." },
@@ -67,7 +67,7 @@ namespace DocSnippets.docs_modding_registries_README_4
     {
         public async Task Run()
         {
-#line 602 "docs/kiln/modding/registries/README.md"
+#line 606 "docs/kiln/modding/registries/README.md"
 if (!Kiln.Registry.Registries.Available) return;                              // kiln.registry.live: the host's back-end
 var change = Kiln.Registry.Registries.Change(stage =>
     stage.Items["game:material_t1_wood_logs"].MaxStack = 500);
@@ -83,7 +83,7 @@ if (!reverted.Ok) Log.Warn(reverted.Reason ?? "registry revert not applied");
 namespace DocSnippets.docs_modding_registries_README_5
 {
     public sealed class Settings { public int Level { get; set; } = 1; }
-#line 692 "docs/kiln/modding/registries/README.md"
+#line 696 "docs/kiln/modding/registries/README.md"
 [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
 public sealed class Leveler : Mod
 {
@@ -110,7 +110,7 @@ namespace DocSnippets.docs_modding_registries_README_6
     {
         public override void OnLoad()
         {
-#line 1039 "docs/kiln/modding/registries/README.md"
+#line 1043 "docs/kiln/modding/registries/README.md"
 Registries.Ready += _ =>
 {
     foreach (var o in Registries.Outcomes().Where(o => !o.Won))

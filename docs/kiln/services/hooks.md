@@ -8,6 +8,15 @@ its own detours with safetyhook too). For each game address the registry install
 physical detour. Every handler on that address is a **link** in an ordered chain. Links of different kinds, from
 different owners, share the detour instead of layering on top of each other.
 
+## Share a hook with another mod
+
+From mod API `0.2.64`, a provider can publish a [named game function](../modding/community-libraries.md#share-a-game-function).
+The provider owns the checked game integration. Other mods import the typed contract and use
+`Context.Libraries` for calls and hook stages. Both `GameFunctions` and `Registries.GameFunctions`
+list the active community entry. The existing numeric hook API remains for built-in entries.
+
+## Hook ownership
+
 Why this matters:
 
 - Two Kiln components on one function used to stack two safetyhook detours. A handler that tells call sites apart

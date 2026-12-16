@@ -6,7 +6,7 @@ generated [../status.generated.md](../status.generated.md) (a snapshot of 2026-1
 
 | Page | What |
 |---|---|
-| [community-libraries.md](community-libraries.md) | C# package APIs, contract pins, decisions, modifiers, final notices and checked observations |
+| [community-libraries.md](community-libraries.md) | C# package APIs, [shared game functions and hooks](community-libraries.md#share-a-game-function), contract pins, decisions, modifiers, final notices and checked observations |
 | [library-install.md](library-install.md) | Offline review of exact local archives in a disposable workspace and recovery after interruption |
 | [mdk.md](mdk.md) | The MDK: `dotnet new kiln-mod`, Kiln.Sdk, build, deploy, pack, local NuGet feed |
 | [packages.md](packages.md) | Read-only `.kiln` mod packages, release ZIPs, install/update, `deploy --package`, and migrating own-file reads to `Context.Files` |

@@ -93,7 +93,7 @@ Author guides (pages in the repository's `docs/kiln/`; use these when a wiki sum
 | Question | Page |
 |---|---|
 | Start here; the SDK, packages and templates | `modding/README.md`, `modding/mdk.md` |
-| Community library providers, C# consumers and offline profile review | `modding/community-libraries.md`, `modding/libraries-contract.md`, `modding/library-install.md` |
+| Community library providers, C# consumers, game functions and hook stages, offline profile review | `modding/community-libraries.md`, `modding/libraries-contract.md`, `modding/library-install.md` |
 | CLI, lint, catalogs and editor setup | `modding/cli.md`, `modding/lint.md`, `modding/catalogs.md`, `modding/vscode.md` |
 | Blocks, including windows, HUD lines and key bindings | `modding/blocks.md`, `modding/ui-blocks.md` |
 | Quests and dialogue | `modding/quests.md` |

@@ -63,6 +63,11 @@ Review each exact source, previous selection, version, archive hash, consumer re
 
 Read the offline target as well. The preview, applied receipt and verification result report the modeled API, format and C# binding in `target`, with any compatibility warnings in `warnings`. An exact `0.2.63-libraries.1` target identifies a test fixture. Those packages can be checked in a disposable workspace but the installed host cannot load them. Get the author's current build before testing in a game. A matching target still requires Doctor and a fresh runtime check.
 
+A provider or consumer of `gameFunction` needs API `0.2.64` and the matching checker bundle.
+An operator running 33.7 needs the newer framework before selecting those packages. Keep the
+host's `Kiln.Hooks.dll` in the checker bundle. A mod archive that includes its own copy is invalid.
+Checking the archive cannot prove that the provider's game mapping works on your build.
+
 To apply, repeat the same command with `--confirm` and its full confirmation value. A different workspace, profile edit, source, archive or mode requires a new review. The confirmation identifies a selection. It supplies no publisher authentication.
 
 The checker validates the staged assembly metadata and public pins without loading mod code. Both readers must agree on the active order. The installer stores immutable versions first and verifies the resulting complete set. One durable profile replacement makes the selection visible. No automatic activation, live reload or deletion of the old versions follows. A matching existing selection is rechecked without another profile edit.

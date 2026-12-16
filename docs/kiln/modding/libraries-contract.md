@@ -1,6 +1,6 @@
 # Community library contracts
 
-The experimental C# binding uses format 1, binding 1 and the mod API floor `0.2.63`. The package, compiled assembly and installed host must agree. The exact constraint `=0.2.63-libraries.1` names the older test host only. Rebuild the project for the installed SDK without changing the package's Gate generation. Use one copy per ID.
+The experimental C# binding uses format 1, binding 1 and the mod API floor `0.2.63`. Declaring or importing a [`gameFunction`](community-libraries.md#share-a-game-function) requires `0.2.64`. The package, compiled assembly and installed host must agree. The exact constraint `=0.2.63-libraries.1` names the older test host only. Rebuild the project for the installed SDK without changing the package's Gate generation. Use one copy per ID.
 
 The [installed examples](../../../mods/samples/Community/Local/README.md) use ordinary manifests. The [contract vectors](../../../schema/fixtures/libraries/) also cover the older binding. The public ID is the admitted package ID, a colon and a case-sensitive local name with at least two lower-camel segments. The package resolver supplies the owner. A C# namespace is just a spelling aid.
 
@@ -11,6 +11,7 @@ The [installed examples](../../../mods/samples/Community/Local/README.md) use or
 | Clockbook 1.0.0 | Client, current world, client tick | `clockbook:api.seconds` converts the supplied clock reading without crossing the network. |
 | Skytime 1.0.0 | Dedicated server, qualified observation | `skytime:api.sample` publishes the signed `now` timestamp of the existing `weather.sampleAt` catalog operation. Only a current, admitted subscription can receive it. |
 | Mint 1.0.0 | Authority, applied number | `mint:api.quote` uses the selected Amber schema and the current registry revision before consulting Market. |
+| Orchard 1.0.0 | Authority, world tick | `orchard:api.harvest` accepts a count and returns a yield. Its declared modes let another package call, edit, cancel, override or observe it. |
 | Voyager 1.0.0 | Game function, dedicated server fixture only | `voyager:api.depart` describes a copied observation. Only a qualified mapping and subscription can supply it. Retain ordinary queries if the optional observation is unavailable. |
 
 A hosting client runs authority work on its hosted server tick. A joined client has no authority grant. A client binding needs an independent client callback, including while hosting. Menu, boot, GameStart, compilation, arbitrary tasks, render, raw hooks, replayed public events and unaudited continuations cannot initiate a world action. A fresh host entry is necessary after stop, identity loss or replacement. Local contracts do not imply RPC.

@@ -567,7 +567,7 @@ The refusal is in `kiln/state/mods.json`, `Mods.All` and kiln.log. Works on a te
 
 ## Community library contracts
 
-C# libraries are off by default in 33.7. The operator [enables support](community-libraries.md#enable-a-library)
+C# libraries are off by default. The operator [enables support](community-libraries.md#enable-a-library)
 in `kiln/kiln.json` on each process that runs the packages. A mod manifest cannot turn on that setting.
 
 Use [`libraries`](community-libraries.md) for a versioned C# call, rule or notification between
@@ -576,6 +576,11 @@ the provider in `dependencies` and declares its imports in `libraries.uses`. Kil
 package version, member versions, shapes, roles and matching binding. Making the package dependency
 optional makes its imported members optional. Check the [contract rules](libraries-contract.md) before
 changing a public member.
+
+From API `0.2.64`, use [`gameFunction`](community-libraries.md#share-a-game-function) for an
+author-defined operation that other packages can call or hook. Both sides declare the same
+`modes` in alphabetical order. Each mode may appear once. Include `before` if you grant `edit`
+or `cancel`. The `function` kind used by Skytime keeps its existing observation-only contract.
 
 Portable binding 1 uses generated keys and a JSON pin. Keep the provider's .NET types out of
 the consumer, including private methods. The CLR export mechanism below is a separate way

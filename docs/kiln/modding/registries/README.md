@@ -6,7 +6,11 @@ Kiln's registries are the game's data as **Kiln-owned names**: `items.maxStack`,
 onto the game for every game build it supports, so a game update breaks Kiln's mapping (which a Kiln update fixes), not
 your mod.
 
-Registries hold **data only**. Services and events (Kiln.Content, Kiln.Items, Kiln.World, ...) stay as they are: a
+For callable game operations, see the [function registry](gameFunctions.md) and
+[sharing a game function with other mods](../community-libraries.md#share-a-game-function).
+You can discover community functions alongside Kiln's built-in entries on mod API `0.2.64`.
+
+The editable registries on this page hold **data only**. Services and events (Kiln.Content, Kiln.Items, Kiln.World, ...) stay as they are: a
 registry replaces raw data paths, not services.
 
 **Status: experimental (`KILNX031`), schema version 0.1.x.** The schemas, the generated C# types (`Kiln.Registry`), the field
