@@ -102,39 +102,48 @@ uint32_t session_state() {
 }
 struct ActionUnavailable {uint32_t reason;const char* why;};
 bool find_unavailable_cap(const char* name,uint32_t* reason) {
-    if(!caps||!caps->find)return false;
+    if(!caps||caps->header.size<offsetof(KilnCapsApi,find)+sizeof(caps->find)||!caps->find)return false;
     KilnCapRow row{};row.size=sizeof row;
     if(caps->find(text(name),&row)!=KILN_OK||row.state!=KILN_CAP_UNAVAILABLE)return false;
     *reason=row.reason;return true;
 }
 ActionUnavailable unavailable_why(uint32_t mode) {
     KilnBuildInfo build{};build.size=sizeof build;
-    if(api&&api->build_info&&api->build_info(&build)==KILN_OK&&(!build.verified||!build.hooks_enabled))
+    if(!api||!api->build_info||api->build_info(&build)!=KILN_OK)
+        return {KILN_CAP_REASON_OFFLINE,"no game build information is available for terrain actions"};
+    if(!build.verified||!build.hooks_enabled)
         return {KILN_CAP_REASON_POLICY,"terrain actions require a verified executable with game hooks enabled"};
     uint32_t cap_reason=KILN_CAP_REASON_NONE;
     if(mode==KILN_TOOL_POLICY_REMOVE&&
        !(kiln_tools_hook_installed(KILN_TOOL_HOOK_KERNEL_FILTER)&&kiln_tools_hook_installed(KILN_TOOL_HOOK_BUILDING_SUPPRESS))) {
+        const bool qualified=api->feature&&api->feature(str("qualified/build.filtered_terrain"));
         if(find_unavailable_cap("build.filtered_terrain",&cap_reason)) {
-            if(cap_reason==KILN_CAP_REASON_POLICY)return {KILN_CAP_REASON_POLICY,"this game build is not qualified for build.filtered_terrain"};
+            if(cap_reason==KILN_CAP_REASON_OFFLINE)return {KILN_CAP_REASON_OFFLINE,"no game build information is available for terrain actions"};
+            if(cap_reason==KILN_CAP_REASON_POLICY)
+                return {KILN_CAP_REASON_POLICY,qualified?"build.filtered_terrain is disabled by policy":"this game build is not qualified for build.filtered_terrain"};
             if(cap_reason==KILN_CAP_REASON_CONFLICT)return {KILN_CAP_REASON_CONFLICT,"a required terrain removal hook conflicts with another module (see build.filtered_terrain)"};
             if(cap_reason==KILN_CAP_REASON_FAULTED)return {KILN_CAP_REASON_FAULTED,"a required terrain removal hook was refused or faulted (see build.filtered_terrain)"};
             if(cap_reason==KILN_CAP_REASON_SERVICE_MISSING||cap_reason==KILN_CAP_REASON_SERVICE_OLDER)
                 return {cap_reason,"required hook provenance APIs are unavailable (see build.filtered_terrain)"};
         }
-        if(api&&(!api->feature||!api->feature(str("qualified/build.filtered_terrain"))))
+        if(!qualified)
             return {KILN_CAP_REASON_POLICY,"this game build is not qualified for build.filtered_terrain"};
     }
     if(mode==KILN_TOOL_POLICY_ADD) {
         if(!kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP)) {
+            const bool qualified=api->feature&&api->feature(str("qualified/tools.presentation"));
             if(find_unavailable_cap("tools.material_lookup",&cap_reason)) {
-                if(cap_reason==KILN_CAP_REASON_POLICY)return {KILN_CAP_REASON_POLICY,"this game build is not qualified for tools.presentation"};
+                if(cap_reason==KILN_CAP_REASON_OFFLINE)return {KILN_CAP_REASON_OFFLINE,"no game build information is available for terrain actions"};
+                if(cap_reason==KILN_CAP_REASON_POLICY)
+                    return {KILN_CAP_REASON_POLICY,qualified?"tools.material_lookup is disabled by policy":"this game build is not qualified for tools.presentation"};
                 if(cap_reason==KILN_CAP_REASON_CONFLICT)return {KILN_CAP_REASON_CONFLICT,"tools.material_lookup conflicts with another module"};
                 if(cap_reason==KILN_CAP_REASON_FAULTED)return {KILN_CAP_REASON_FAULTED,"tools.material_lookup hook was refused or faulted"};
             }
-            if(api&&(!api->feature||!api->feature(str("qualified/tools.presentation"))))
+            if(!qualified)
                 return {KILN_CAP_REASON_POLICY,"this game build is not qualified for tools.presentation"};
         }
         if(!kiln_tools_hook_installed(KILN_TOOL_HOOK_COST)&&find_unavailable_cap("build.paid_terrain",&cap_reason)) {
+            if(cap_reason==KILN_CAP_REASON_OFFLINE)return {KILN_CAP_REASON_OFFLINE,"no game build information is available for terrain actions"};
             if(cap_reason==KILN_CAP_REASON_CONFLICT)return {KILN_CAP_REASON_CONFLICT,"build.paid_terrain conflicts with another module"};
             if(cap_reason==KILN_CAP_REASON_FAULTED)return {KILN_CAP_REASON_FAULTED,"build.paid_terrain hook was refused or faulted"};
             if(cap_reason==KILN_CAP_REASON_POLICY)return {KILN_CAP_REASON_POLICY,"build.paid_terrain is disabled by policy"};
@@ -158,9 +167,22 @@ void report_caps() {
     report("tools.callbacks",KILN_CAP_UNAVAILABLE,KILN_CAP_REASON_POLICY,"declarative tool actions only in this release");
     // tools.build_area is also a static sigdb feature; do not mark that static name pending for a missing session.
     const bool area=impact_ready.load() && kiln_tools_hook_installed(KILN_TOOL_HOOK_EDGE_CHECK);
-    report("tools.build_area",area?KILN_CAP_AVAILABLE:KILN_CAP_UNAVAILABLE,
-        area?KILN_CAP_REASON_NONE:KILN_CAP_REASON_SYMBOL_MISSING,
-        area?"":"whole-brush building-area mapping or impact binding is not installed");
+    uint32_t area_reason=KILN_CAP_REASON_NONE;
+    const char* area_why="";
+    if(!area) {
+        KilnBuildInfo build{};build.size=sizeof build;
+        if(!api||!api->build_info||api->build_info(&build)!=KILN_OK) {
+            area_reason=KILN_CAP_REASON_OFFLINE;
+            area_why="no game build information is available for building-area mapping";
+        } else if(!build.verified||!build.hooks_enabled) {
+            area_reason=KILN_CAP_REASON_POLICY;
+            area_why="whole-brush building-area mapping requires a verified executable with game hooks enabled";
+        } else {
+            area_reason=KILN_CAP_REASON_SYMBOL_MISSING;
+            area_why="whole-brush building-area mapping or impact binding is not installed";
+        }
+    }
+    report("tools.build_area",area?KILN_CAP_AVAILABLE:KILN_CAP_UNAVAILABLE,area_reason,area_why);
 }
 bool install_impact(const KilnApi* a,KilnOwner owner) {
     const bool on=kiln_tools_impact_install(a,owner,&kiln_tools_check_build_area);
@@ -254,7 +276,9 @@ KilnResult KILN_CALL status(KilnToolsStatus* out) {
     out->actions=lifecycle.load() && (kiln_tools_actions_ready(KILN_TOOL_POLICY_REMOVE) || kiln_tools_actions_ready(KILN_TOOL_POLICY_ADD));
     out->session=world.load()!=0;
     const auto a=availability(KILN_TOOL_POLICY_REMOVE),b=availability(KILN_TOOL_POLICY_ADD);
-    out->reason=a.state==KILN_CAP_AVAILABLE?0:b.state==KILN_CAP_AVAILABLE?0:a.reason;
+    const auto any=a.state==KILN_CAP_AVAILABLE ? a : b.state==KILN_CAP_AVAILABLE ? b :
+        a.state==KILN_CAP_PENDING ? a : b.state==KILN_CAP_PENDING ? b : a;
+    out->reason=any.state==KILN_CAP_AVAILABLE?0:any.reason;
     out->dispatched=kiln_tools_actions_dispatched();out->refused=kiln_tools_actions_refused();
     return KILN_OK;
 }

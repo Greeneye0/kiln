@@ -181,7 +181,7 @@ inline bool pool_contains(const std::vector<Material>& pool, uint32_t item) {
 inline bool filter_selector(SelectorGroup& group, const std::vector<Material>& pool, size_t selected_offset, size_t valid_offset) {
     auto* bytes = reinterpret_cast<uint8_t*>(&group);
     const bool offsets_ok = selected_offset >= offsetof(SelectorGroup, inline_rows) &&
-                            valid_offset >= selected_offset + sizeof(uint64_t);
+                            valid_offset >= selected_offset && valid_offset - selected_offset >= sizeof(uint64_t);
     const uint64_t zero_selected = 0;
     const uint8_t zero_valid = 0;
     if (!offsets_ok || pool.size() > material_capacity || group.count > selector_row_limit || group.count > group.capacity || (group.count && !group.data)) {

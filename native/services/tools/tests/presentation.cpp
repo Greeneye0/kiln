@@ -112,6 +112,10 @@ int main() {
         std::memcpy(&sel, expanded_bytes.data() + 0xa00, sizeof sel);
         std::memcpy(&valid, expanded_bytes.data() + 0xa08, sizeof valid);
         CHECK(expanded.count == 0 && sel == 0 && valid == 0);
+        // Overflowing selected_offset must fail closed without wrapping unsigned addition.
+        expanded.count = 1;
+        CHECK(!filter_selector(expanded, family().materials, SIZE_MAX - 3, 8));
+        CHECK(expanded.count == 0);
     }
 
     PreviewRow expired_stack[2]{}; expired_stack[0].item = 999; expired_stack[1].item = 11;

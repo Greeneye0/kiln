@@ -55,7 +55,7 @@ bool drained=false,observer_tick=false,observer_world=false;
 constexpr char sha_26430625[]="5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77";
 constexpr char sha_27410447[]="189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478";
 const char* reported_sha=sha_26430625;
-bool expanded=false,pres_qualified=true,refuse_tool_hooks=false;
+bool expanded=false,pres_qualified=true,refuse_tool_hooks=false,offline_build=false,hooks_off=false,carve_stopped=false,ready_add_only=false;
 unsigned hook_retirements=0,owner_retirements=0;
 std::string text(KilnStr s) {return {s.ptr,s.len};}
 void record(const char* s) {events.emplace_back(s);}
@@ -67,7 +67,8 @@ void bytes(const char* name,uintptr_t address,const char* pattern) {
     }
 }
 KilnResult KILN_CALL build(KilnBuildInfo* out) {
-    *out={};out->size=sizeof *out;out->side=KILN_SIDE_CLIENT;out->verified=1;out->hooks_enabled=1;
+    if(offline_build)return KILN_ERR_UNAVAILABLE;
+    *out={};out->size=sizeof *out;out->side=KILN_SIDE_CLIENT;out->verified=1;out->hooks_enabled=hooks_off?0:1;
     std::strcpy(out->exe_sha256,reported_sha);return KILN_OK;
 }
 const void* KILN_CALL service(KilnStr name,uint32_t) {
@@ -255,7 +256,7 @@ bool kiln_tools_impact_install(const KilnApi*,KilnOwner owner,KilnToolAreaCheck)
 void kiln_tools_impact_world(uintptr_t) noexcept {}
 bool kiln_tools_impact_close() noexcept {fixture::record("close and drain");return fixture::drained;}
 void kiln_tools_impact_uninstall() noexcept {CHECK(fixture::drained);fixture::record("stop impact");}
-bool kiln_tools_actions_ready(uint32_t) noexcept {return false;}
+bool kiln_tools_actions_ready(uint32_t mode) noexcept {return fixture::ready_add_only&&mode==KILN_TOOL_POLICY_ADD;}
 bool kiln_tools_actions_faulted() noexcept {return false;}
 uint64_t kiln_tools_actions_dispatched() noexcept {return 0;}
 uint64_t kiln_tools_actions_refused() noexcept {return 0;}
@@ -266,7 +267,10 @@ bool kiln_tools_bind_programs(KilnOwner,const KilnToolFamilyDef&) noexcept {retu
 void kiln_tools_unbind_programs(KilnOwner,uint32_t) noexcept {}
 bool kiln_tools_build_area_init(const KilnApi*) {fixture::record("area");return true;}
 bool kiln_tools_check_build_area(uintptr_t,uint32_t,const double[3],double) {return false;}
-void kiln_tools_carve_install(const KilnApi*,KilnOwner) {fixture::record("carve");}
+void kiln_tools_carve_install(const KilnApi*,KilnOwner owner) {
+    fixture::record("carve");
+    if(fixture::carve_stopped)fixture::capture(owner,{"build.filtered_terrain",22},KILN_CAP_UNAVAILABLE,KILN_CAP_REASON_POLICY,{"terrain removal hooks are not installed",39});
+}
 void kiln_tools_carve_uninstall() {CHECK(fixture::drained);fixture::record("stop carve");}
 extern "C" bool kiln_tools_payment_install(const KilnApi*,KilnOwner) {fixture::record("payment");return true;}
 extern "C" void kiln_tools_payment_uninstall() {CHECK(fixture::drained);fixture::record("stop payment");}
@@ -284,9 +288,13 @@ int main(int argc,char** argv) {
     const std::string scenario=argc>2?argv[2]:"";
     fail_call_read=scenario=="foreign-call-unreadable";
     refuse_tool_hooks=scenario=="refuse-hooks";
+    offline_build=scenario=="offline";
+    hooks_off=scenario=="safe-idle";
+    carve_stopped=scenario=="carve-stopped";
     const bool ammo_refused=scenario=="foreign-mismatch"||scenario=="unknown"||scenario=="foreign-wrong-target"||fail_call_read;
     if(!scenario.empty())CHECK(!pres_qualified?(scenario=="foreign"||scenario=="foreign-late"||ammo_refused):
-        (scenario=="brush-query-foreign"||scenario=="brush-site-foreign"||scenario=="entry-foreign"||scenario=="refuse-hooks"||scenario=="missing-bytes"));
+        (scenario=="brush-query-foreign"||scenario=="brush-site-foreign"||scenario=="entry-foreign"||scenario=="selector-foreign"||
+         scenario=="refuse-hooks"||scenario=="missing-bytes"||scenario=="safe-idle"||scenario=="offline"||scenario=="carve-stopped"));
     bytes("tools/TerrainConfigLookup",0x10000,"4C 8B 51 38 4D 85 D2 74 ?? 45 8B 5A 04 33 C9 4D 85 DB 74 ?? 4D 63 0A 45 33 C0 66 0F 1F 44 00 00 45 85 C9 75 ?? 33 C0 EB ?? 4B 8D 04 0A 49 03 C0 38 10 74 ?? 48 FF C1 49 81 C0 B8 00 00 00");
     bytes("tools/MaterialPreview",0x20000,expanded
         ?"48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 D0 F5 FF FF 48 81 EC 30 0B 00 00"
@@ -317,6 +325,7 @@ int main(int argc,char** argv) {
     if(scenario=="brush-query-foreign")live_state[0x60000]=KILN_CODE_FOREIGN;
     if(scenario=="brush-site-foreign")live_state[0x50000]=KILN_CODE_FOREIGN;
     if(scenario=="entry-foreign")live_state[0x10000]=live_state[0x20000]=live_state[0x30000]=KILN_CODE_FOREIGN;
+    if(scenario=="selector-foreign")live_state[0x40a8a]=KILN_CODE_FOREIGN;
     if(scenario=="missing-bytes"){originals[0x20000][0]^=1;originals[0x30000][0]^=1;originals[0x50000][0]^=1;}
     bytes("ui/AmmoFinalizer",0xa0000,"48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50 4C 8B 6D 50 49 8B F1 4C 8B 65 58");
     bytes("ui/AmmoPick",0xb0000,"4C 8B D9 41 80 F8 07 0F 83 91 00 00 00 48 8D 0D ?? ?? ?? ?? 41 0F B6 C0 8B 84 81 F0 C1 40 00 48 03 C1 FF E0");
@@ -337,27 +346,54 @@ int main(int argc,char** argv) {
     host.constant=&constant;host.feature=&feature;host.subscribe_world=&fixture::world;host.subscribe_tick=&tick;host.unsubscribe=&unsubscribe;
     KilnPluginInfo info{};CHECK(kiln_plugin_main(&host,fixture::parent,&info)==KILN_OK);CHECK(events.empty());CHECK(info.on_ready&&info.on_unload);
     info.on_ready(nullptr);
-    CHECK(proof_reads==(scenario=="foreign-mismatch"||scenario=="unknown"?0u:1u));
+    if(scenario=="safe-idle"||scenario=="offline") {
+        const uint32_t expected_reason=scenario=="offline"?KILN_CAP_REASON_OFFLINE:KILN_CAP_REASON_POLICY;
+        for(const char* name:{"tools.actions.remove","tools.actions.add","tools.actions","tools.build_area",
+                              "tools.material_lookup","tools.material_picker","tools.preview","tools.brush_families","tools.identity"}) {
+            CHECK(rows.at(name).state==KILN_CAP_UNAVAILABLE&&rows.at(name).reason==expected_reason);
+            CHECK(rows.at(name).text.find("not qualified")==std::string::npos);
+        }
+        drained=true;info.on_unload(nullptr);
+        std::cout<<"service presentation lifecycle ("<<scenario<<"): "<<checks<<" checks passed\n";
+        return 0;
+    }
+    if(scenario=="carve-stopped") {
+        CHECK(rows.at("tools.actions.remove").reason==KILN_CAP_REASON_POLICY);
+        CHECK(rows.at("tools.actions.remove").text.find("not qualified")==std::string::npos);
+        // status().reason must agree with tools.actions when Add is pending while Remove is unavailable.
+        ready_add_only=true;
+        KilnToolsStatus st{};st.size=sizeof st;
+        CHECK(table.status(&st)==KILN_OK&&st.actions&&st.reason==KILN_CAP_REASON_SESSION);
+        ready_add_only=false;
+        drained=true;info.on_unload(nullptr);
+        std::cout<<"service presentation lifecycle (carve-stopped): "<<checks<<" checks passed\n";
+        return 0;
+    }
+    CHECK(proof_reads==(scenario=="foreign-mismatch"||scenario=="unknown"||scenario=="selector-foreign"?0u:1u));
     // kiln-greeneye starts Find after ammo installed. Exercise the context call below with the new live state.
     if(scenario=="foreign-late") {
         live_state[addresses["ui/AmmoItemLookup"]]=KILN_CODE_FOREIGN;
         fail_call_read=true; // the installed adapter must never need to repeat the proof
     }
     for(const char* name:{"ui.ammo.list","ui.ammo.pick"}) {
-        CHECK(rows.at(name).state==(ammo_refused?KILN_CAP_UNAVAILABLE:KILN_CAP_AVAILABLE));
-        CHECK(rows.at(name).reason==(ammo_refused?KILN_CAP_REASON_SYMBOL_MISSING:KILN_CAP_REASON_NONE));
+        CHECK(rows.at(name).state==(ammo_refused||scenario=="selector-foreign"?KILN_CAP_UNAVAILABLE:KILN_CAP_AVAILABLE));
+        CHECK(rows.at(name).reason==(ammo_refused||scenario=="selector-foreign"?KILN_CAP_REASON_SYMBOL_MISSING:KILN_CAP_REASON_NONE));
     }
     const bool entries_on=scenario!="entry-foreign"&&scenario!="refuse-hooks";
     const bool lookup_on=entries_on;
     const bool preview_identity_on=entries_on&&scenario!="missing-bytes";
     const bool brush_on=scenario!="brush-site-foreign"&&scenario!="brush-query-foreign"&&scenario!="refuse-hooks"&&scenario!="missing-bytes";
+    const bool selector_on=scenario!="selector-foreign";
     CHECK(rows.at("tools.material_lookup").reason==(!pres_qualified?KILN_CAP_REASON_POLICY:lookup_on?KILN_CAP_REASON_NONE:scenario=="entry-foreign"?KILN_CAP_REASON_CONFLICT:KILN_CAP_REASON_FAULTED));
     for(const char* name:{"tools.preview","tools.identity"})
         CHECK(rows.at(name).reason==(!pres_qualified?KILN_CAP_REASON_POLICY:preview_identity_on?KILN_CAP_REASON_NONE:
             scenario=="entry-foreign"?KILN_CAP_REASON_CONFLICT:scenario=="refuse-hooks"?KILN_CAP_REASON_FAULTED:KILN_CAP_REASON_SYMBOL_MISSING));
     CHECK(rows.at("tools.brush_families").reason==(!pres_qualified?KILN_CAP_REASON_POLICY:brush_on?KILN_CAP_REASON_NONE:
         scenario=="refuse-hooks"?KILN_CAP_REASON_FAULTED:scenario=="missing-bytes"?KILN_CAP_REASON_SYMBOL_MISSING:KILN_CAP_REASON_CONFLICT));
-    CHECK(rows.at("tools.material_picker").reason==(!pres_qualified?KILN_CAP_REASON_POLICY:KILN_CAP_REASON_NONE));
+    CHECK(rows.at("tools.material_picker").reason==(!pres_qualified?KILN_CAP_REASON_POLICY:selector_on?KILN_CAP_REASON_NONE:KILN_CAP_REASON_CONFLICT));
+    if(pres_qualified&&scenario=="selector-foreign") {
+        CHECK(rows.at("tools.material_picker").text.starts_with("symbol tools/MaterialSelectorDone: changed by "));
+    }
     if(!pres_qualified) {
         for(const char* name:{"tools.material_lookup","tools.preview","tools.identity","tools.brush_families","tools.material_picker"})
             CHECK(rows.at(name).text.find("not qualified for tools.presentation")!=std::string::npos);
@@ -372,7 +408,7 @@ int main(int argc,char** argv) {
         CHECK(brush.state==KILN_CAP_UNAVAILABLE);
         CHECK(brush.text.starts_with(scenario=="brush-site-foreign"?"symbol tools/BrushQueryFrame: changed by ":"symbol tools/BrushQuery: changed by "));
     }
-    CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER)==pres_qualified);
+    CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER)==(pres_qualified&&selector_on));
     CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP)==(pres_qualified&&lookup_on));
     CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_PREVIEW)==(pres_qualified&&preview_identity_on));
     CHECK(kiln_tools_hook_installed(KILN_TOOL_HOOK_IDENTITY)==(pres_qualified&&preview_identity_on));
@@ -389,7 +425,7 @@ int main(int argc,char** argv) {
         CHECK(subscribed("tools/TerrainConfigLookup")==lookup_on&&subscribed("tools/MaterialPreview")==preview_identity_on&&subscribed("tools/RootIdentity")==preview_identity_on);
         CHECK((std::find(hooked.begin(),hooked.end(),addresses["tools/BrushQueryFrame"])!=hooked.end())==brush_on);
         CHECK(std::find(hooked.begin(),hooked.end(),addresses["tools/BrushQuery"])==hooked.end()); // read, never hooked
-        CHECK(subscribed("ui/AmmoFinalizer")&&subscribed("ui/AmmoPick")); // ammo is not touched by these scenarios
+        CHECK(subscribed("ui/AmmoFinalizer")==selector_on&&subscribed("ui/AmmoPick")==selector_on); // ammo follows selector in selector-foreign
     } else if(pres_qualified) {
         CHECK(position("retiring subscription")<position("tools/TerrainConfigLookup"));
         CHECK(position("tools/TerrainConfigLookup")<position("tools/MaterialPreview"));

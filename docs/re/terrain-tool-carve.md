@@ -136,12 +136,12 @@ happened yet.
 
 | Function | Client 27410447 RVA | Server 27410843 RVA | Static verification |
 |---|---:|---:|---|
-| `gameplay/TerraformImpact` | `0x3f2840` | `0x192320` | Matches `impact_entry.h` (`r12 r13 r15`, unique across `.pdata`); identical ABI, `{0x18, 0, 0}` refusal, and synchronous direct-call reachability to all 7 hooked functions. |
-| `tools/TerrainCarveKernel` | `0xa96740` | `0xa3fa90` | Guarded prologue matches; 671 instructions match client 26430625 and server 27410843 apart from relocations; `@tools/TerrainCarveKernel.report` captures `0x80` / `0x18` (2 captures agree each). |
-| `tools/TerrainCarveDispatch` | `0xa8f210` | `0xa38500` | Guarded prologue matches; 519 instructions across 3 chained `.pdata` ranges match client 26430625 and server 27410843 apart from relocations; directly calls `TerrainCarveKernel` at `0xa8f6f3`. |
-| `tools/RemoveBuildingVoxels` | `0x496760` | `0x22c8e0` | Guarded prologue matches; 205 instructions match server 27410843 apart from relocations (and differ from client 26430625 only in 5 untouched operation offsets `-0x10`). |
-| `tools/TerrainCostBuild` / `Scale` / `MaterialListAppend` | `0x497a20` / `0x4980a0` / `0x49d360` | `0x22dba0` / `0x22e220` / `0x233380` | Guarded prologues match; `tools/cost.cell = 0x28`; builder has exact 2 callers at `Scale+0x34` and `Scale+0x8d`. |
-| `tools/HistoryBegin` / `Discard` | `0x49eb70` / `0x49f510` | `0x234dc0` / `0x235760` | Guarded prologues match; bodies match apart from relocations; `tools/history.materials = 0x110`. |
+| `gameplay/TerraformImpact` | `0x3f2840` | `0x191930` | Matches `impact_entry.h` (`r12 r13 r15`, unique across `.pdata`); identical ABI, `{0x18, 0, 0}` refusal, and synchronous direct-call reachability to all 7 hooked functions. |
+| `tools/TerrainCarveKernel` | `0xa96740` | `0xa4c430` | Guarded prologue matches; 671 instructions match client 26430625 and server 27410843 apart from relocations; `@tools/TerrainCarveKernel.report` captures `0x80` / `0x18` (2 captures agree each). |
+| `tools/TerrainCarveDispatch` | `0xa8f210` | `0xa44ea0` | Guarded prologue matches; 519 instructions across 3 chained `.pdata` ranges match client 26430625 and server 27410843 apart from relocations; directly calls `TerrainCarveKernel` at `0xa8f6f3`. |
+| `tools/RemoveBuildingVoxels` | `0x496760` | `0x22b480` | Guarded prologue matches; 205 instructions match server 27410843 apart from relocations (and differ from client 26430625 only in 5 untouched operation offsets `-0x10`). |
+| `tools/TerrainCostBuild` / `Scale` / `MaterialListAppend` | `0x497a20` / `0x4980a0` / `0x49d360` | `0x22c740` / `0x22cdc0` / `0x2320c0` | Guarded prologues match; `tools/cost.cell = 0x28`; builder has exact 2 callers at `Scale+0x34` and `Scale+0x8d`. |
+| `tools/HistoryBegin` / `Discard` | `0x49eb70` / `0x49f510` | `0x233b90` / `0x234530` | Guarded prologues match; bodies match apart from relocations; `tools/history.materials = 0x110`. |
 | `tools/TerrainConfigLookup` | `0xec02d0` | `0x957ec0` | Leaf function (70 bytes, 24 instructions) byte-for-byte identical to client 26430625. |
 | `tools/MaterialSelector` (`Body` / `Done`) | `0x413a10` (`+0x23` / `+0xa8a`) | — | Inline array capacity expanded `64 -> 105` (`stride = 0xa20`, `selected = +0xa00`, `valid = +0xa08`, `active = +0x46e0`, `held_info = +0x78`); halves and `kiln-fptool` site contracts verified. |
 | `tools/MaterialPreview` | `0xb20e90` | — | Same 449 instructions and `PreviewOwner` header offsets (`+0x20..+0x68`), inline capacity expanded `64 -> 105` (`0xb30` stack frame; guarded by `kPreviewPatternExpanded`). |
