@@ -7657,8 +7657,8 @@
           "gamePending": true
         },
         {
-          "title": "Building tools and protection",
-          "text": "Custom tools respect permission to build outside a base. Dismantling uses the block’s bounds for protection checks. Hosted worlds filter client predictions from placement events.",
+          "title": "Building tools, props and protection",
+          "text": "Custom tools respect permission to build outside a base. Mods can remove, measure and find freshly placed props without reloading the world while keeping player attachments and animals protected. Dismantling uses the block’s bounds for protection checks, and hosted worlds filter client predictions from placement events.",
           "area": "core",
           "kind": "fix",
           "gamePending": true
