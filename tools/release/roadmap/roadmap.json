@@ -1,6 +1,221 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.7",
+      "date": "2026-12-15",
+      "title": "Community libraries and the HUD editor",
+      "summary": "Arrange the HUD as you play. Mod authors can share features between C# mods and make selected functions and notifications available to EMF Lua scripts.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Community libraries",
+          "text": "C# mods can publish named functions, let other mods adjust values in order and notify listeners of the result. The SDK checks whether the provider and consumer agree on the version and data.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "C# and Lua together",
+          "text": "A C# author can offer a function or notification to scripts in Kiln’s bundled EMF Lua host. Scripts receive a copy of the result in the same world.",
+          "area": "compat",
+          "gamePending": true
+        },
+        {
+          "title": "Server Characters on Hotfix 9",
+          "text": "Dedicated servers on build 27410843 accept players again with Server Characters enabled. Thanks to Maskinen for the fix and for testing a join and a return visit.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Reopening your own world",
+          "text": "A mod stopped after repeated errors no longer locks you out of your own world. When a server requires a missing mod, the refusal tells you which one.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Character Editor",
+          "text": "The editor reads backpacks with up to 128 slots and verifies the inventory before saving. This fixes a risk of damaging the character when adding or removing items in larger backpacks. Thanks to Kenne0610 for the report.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Custom building tools",
+          "text": "Kiln recognizes the material picker, brush preview and terrain filter on game client 27410447 again. Authors get a specific reason when a tool cannot run. Thanks to Aeve for the report.",
+          "area": "tools",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Editors with their own loader",
+          "text": "The launcher checks an editor’s files together before import. Doctor explains which loader files conflict and what repairing Kiln can restore.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Game files after a Steam update",
+          "text": "Doctor warns before Play if an update leaves old modded files behind. It offers a repair when it can verify the original files and Kiln’s changes. Otherwise it names the affected mods and directs you to Steam’s file check.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Arrange your HUD",
+          "text": "Move, hide and scale HUD elements in the game. Preview the layout and apply it or cancel the changes. Move EMF text with the other lines in its corner. Thanks to Maskinen for the editor, player bars and EMF support.",
+          "area": "content"
+        },
+        {
+          "title": "Minimap and EMF canvases",
+          "text": "EMF mods can draw pictures, text and markers on the HUD. Minimap can use the game map under its own frame. Thanks to Maskinen for the canvas support.",
+          "area": "compat",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Return to your last setting",
+          "text": "Reopen the menu where you left it during the same game session. Mouse 4 and Mouse 5 step through earlier and later pages. Mods can explain shortcuts in the Keys inspector.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Installed Mods",
+          "text": "While open, Installed Mods checks every two seconds for new descriptions and author names. Copy the full folder path under View installation. Thanks to Maskinen and Greeneye0.",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
+          "title": "Refresh mod details without reloading code",
+          "text": "Use kiln refresh-metadata to check the details of one mod or every mod. The local MCP tool kiln_refresh_metadata also reports which entries changed or failed.",
+          "area": "core"
+        },
+        {
+          "title": "Custom effects on Enshrouded 1.0.2.5",
+          "text": "Mods can once again change the colour, size and other parameters of the game’s own visual effects. The game update check now verifies the effects catalog.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Reading long resource lists",
+          "text": "Mod authors can now search a list or read a whole column in one pass. The log names slow mods during content setup.",
+          "area": "core"
+        },
+        {
+          "title": "World saves and custom buffs",
+          "text": "EMF mods receive completed saves as a world closes. Windows dedicated servers reserve space earlier for custom buffs and report when space runs out.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Controller feedback",
+          "text": "Repeated sounds after an attack or a landing no longer keep the controller vibrating. Adjust Rumble repeat delay in Kiln settings.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Startup help",
+          "text": "If a start stops during graphics setup, Doctor can suggest testing without Ultimate ASI Loader and its plugins. Doctor also names a standalone EML loader when it can confirm that loader changed the game files.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Settings sliders",
+          "text": "Once you start adjusting a slider with the wheel, small pointer movements within it keep adjusting the same slider. Move off the slider to scroll the page.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Pets and farm animals",
+          "text": "Schematic capture and prop clearing now leave animals in place, including those placed from an item. After a world reload, cleanup skips a placed animal if its original marker is missing.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Greeneye support",
+          "text": "The launcher offers to install or repair Greeneye support when a mod needs it. You can also install it again from Runtime if the file goes missing or you turned support off.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Settings and gameplay mods",
+          "text": "A mod can name its gameplay partner by engine and ID. If you have both installed, the launcher adds them together the first time and keeps their switches independent. It warns you before removing the gameplay mod if its settings would stay behind.",
+          "area": "launcher",
+          "kind": "new"
+        },
+        {
+          "title": "Finding a mod",
+          "text": "Open a mod’s homepage from its details. Sort Installed Mods by name, author, load order or date added. Entries without a Library date appear last.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Find a setting",
+          "text": "Filter the settings inside a mod, or search across mods by setting name. Reset tells you how many hidden values it will change.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Preview a setting",
+          "text": "Highlight a choice to see the picture or animation its author supplied. Reduced motion keeps the first frame still.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Multiple shortcuts",
+          "text": "Bind several shortcuts to the same action, use a stick click as a modifier or reset one binding at a time.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Per-item equipment changes",
+          "text": "Mods can apply bonuses, numeric effects and buff durations to an individual copy of an item. The values follow it through saves and transfers.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Names and descriptions",
+          "text": "Mods can give stock items, perks and buffs their own names and descriptions in each language, even when several entries share a translation.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Villagers and equipment previews",
+          "text": "Authors can place multiple copies of a villager and show an equipped NPC in a client window.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Preparing a building site",
+          "text": "A mod can preview which cells a schematic will clear and how far its supports will reach. The server rechecks the site before placing it and records one undo entry.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Camera picking",
+          "text": "Find the world ray under the cursor using the view that drew the frame. This also works when a mod moves the camera overhead.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Water and lakes",
+          "text": "Set water behaviour by material and change dispenser and drain volumes at startup. Server mods can list active lakes and change or release a refill target.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.6",
       "date": "2026-12-15",
       "title": "Support for Enshrouded Hotfix 9",
@@ -7420,223 +7635,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.7",
-      "status": "next",
-      "title": "Community libraries and the HUD editor",
-      "summary": "Arrange the HUD as you play. Mod authors can share features between C# mods and make selected functions and notifications available to EMF Lua scripts.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Community libraries",
-          "text": "C# mods can publish named functions, let other mods adjust values in order and notify listeners of the result. The SDK checks whether the provider and consumer agree on the version and data.",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "C# and Lua together",
-          "text": "A C# author can offer a function or notification to scripts in Kiln’s bundled EMF Lua host. Scripts receive a copy of the result in the same world.",
-          "area": "compat",
-          "gamePending": true
-        },
-        {
-          "title": "Server Characters on Hotfix 9",
-          "text": "Dedicated servers on build 27410843 accept players again with Server Characters enabled. Thanks to Maskinen for the fix and for testing a join and a return visit.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Reopening your own world",
-          "text": "A mod stopped after repeated errors no longer locks you out of your own world. When a server requires a missing mod, the refusal tells you which one.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Character Editor",
-          "text": "The editor reads backpacks with up to 128 slots and verifies the inventory before saving. This fixes a risk of damaging the character when adding or removing items in larger backpacks. Thanks to Kenne0610 for the report.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Custom building tools",
-          "text": "Kiln recognizes the material picker, brush preview and terrain filter on game client 27410447 again. Authors get a specific reason when a tool cannot run. Thanks to Aeve for the report.",
-          "area": "tools",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Editors with their own loader",
-          "text": "The launcher checks an editor’s files together before import. Doctor explains which loader files conflict and what repairing Kiln can restore.",
-          "area": "launcher",
-          "kind": "improved"
-        },
-        {
-          "title": "Game files after a Steam update",
-          "text": "Doctor warns before Play if an update leaves old modded files behind. It offers a repair when it can verify the original files and Kiln’s changes. Otherwise it names the affected mods and directs you to Steam’s file check.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Arrange your HUD",
-          "text": "Move, hide and scale HUD elements in the game. Preview the layout and apply it or cancel the changes. Move EMF text with the other lines in its corner. Thanks to Maskinen for the editor, player bars and EMF support.",
-          "area": "content"
-        },
-        {
-          "title": "Minimap and EMF canvases",
-          "text": "EMF mods can draw pictures, text and markers on the HUD. Minimap can use the game map under its own frame. Thanks to Maskinen for the canvas support.",
-          "area": "compat",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Return to your last setting",
-          "text": "Reopen the menu where you left it during the same game session. Mouse 4 and Mouse 5 step through earlier and later pages. Mods can explain shortcuts in the Keys inspector.",
-          "area": "content",
-          "gamePending": true
-        },
-        {
-          "title": "Installed Mods",
-          "text": "While open, Installed Mods checks every two seconds for new descriptions and author names. Copy the full folder path under View installation. Thanks to Maskinen and Greeneye0.",
-          "area": "content",
-          "kind": "fix"
-        },
-        {
-          "title": "Refresh mod details without reloading code",
-          "text": "Use kiln refresh-metadata to check the details of one mod or every mod. The local MCP tool kiln_refresh_metadata also reports which entries changed or failed.",
-          "area": "core"
-        },
-        {
-          "title": "Custom effects on Enshrouded 1.0.2.5",
-          "text": "Mods can once again change the colour, size and other parameters of the game’s own visual effects. The game update check now verifies the effects catalog.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Reading long resource lists",
-          "text": "Mod authors can now search a list or read a whole column in one pass. The log names slow mods during content setup.",
-          "area": "core"
-        },
-        {
-          "title": "World saves and custom buffs",
-          "text": "EMF mods receive completed saves as a world closes. Windows dedicated servers reserve space earlier for custom buffs and report when space runs out.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "Controller feedback",
-          "text": "Repeated sounds after an attack or a landing no longer keep the controller vibrating. Adjust Rumble repeat delay in Kiln settings.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Startup help",
-          "text": "If a start stops during graphics setup, Doctor can suggest testing without Ultimate ASI Loader and its plugins. Doctor also names a standalone EML loader when it can confirm that loader changed the game files.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Settings sliders",
-          "text": "Once you start adjusting a slider with the wheel, small pointer movements within it keep adjusting the same slider. Move off the slider to scroll the page.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Pets and farm animals",
-          "text": "Schematic capture and prop clearing now leave animals in place, including those placed from an item. After a world reload, cleanup skips a placed animal if its original marker is missing.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Greeneye support",
-          "text": "The launcher offers to install or repair Greeneye support when a mod needs it. You can also install it again from Runtime if the file goes missing or you turned support off.",
-          "area": "launcher",
-          "kind": "improved"
-        },
-        {
-          "title": "Settings and gameplay mods",
-          "text": "A mod can name its gameplay partner by engine and ID. If you have both installed, the launcher adds them together the first time and keeps their switches independent. It warns you before removing the gameplay mod if its settings would stay behind.",
-          "area": "launcher",
-          "kind": "new"
-        },
-        {
-          "title": "Finding a mod",
-          "text": "Open a mod’s homepage from its details. Sort Installed Mods by name, author, load order or date added. Entries without a Library date appear last.",
-          "area": "content",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Find a setting",
-          "text": "Filter the settings inside a mod, or search across mods by setting name. Reset tells you how many hidden values it will change.",
-          "area": "content",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Preview a setting",
-          "text": "Highlight a choice to see the picture or animation its author supplied. Reduced motion keeps the first frame still.",
-          "area": "content",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Multiple shortcuts",
-          "text": "Bind several shortcuts to the same action, use a stick click as a modifier or reset one binding at a time.",
-          "area": "content",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Per-item equipment changes",
-          "text": "Mods can apply bonuses, numeric effects and buff durations to an individual copy of an item. The values follow it through saves and transfers.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Names and descriptions",
-          "text": "Mods can give stock items, perks and buffs their own names and descriptions in each language, even when several entries share a translation.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Villagers and equipment previews",
-          "text": "Authors can place multiple copies of a villager and show an equipped NPC in a client window.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Preparing a building site",
-          "text": "A mod can preview which cells a schematic will clear and how far its supports will reach. The server rechecks the site before placing it and records one undo entry.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Camera picking",
-          "text": "Find the world ray under the cursor using the view that drew the frame. This also works when a mod moves the camera overhead.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Water and lakes",
-          "text": "Set water behaviour by material and change dispenser and drain volumes at startup. Server mods can list active lakes and change or release a refill target.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "Nexus catalog back",
