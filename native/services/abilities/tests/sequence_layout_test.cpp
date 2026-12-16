@@ -83,7 +83,7 @@ void real_builds(const char* root) {
             std::printf("PASS %s: actor state and playback historical values unchanged; missing fields have independent scope\n", path.path().stem().c_str());
             ++builds;
         }
-    assert(builds == 9);  // every type dump but c5c9fe50: 7 + the 27234833 client and 27235125 server ports
+    assert(builds == 11);  // every type dump except c5c9fe50, including client 27410447 and server 27410843
 }
 }
 int main(int argc, char** argv) {
@@ -112,5 +112,5 @@ int main(int argc, char** argv) {
     size_t changed = 0; for (size_t i = 0; i < actor.size(); ++i) changed += actor[i] != before[i];
     assert(changed == 1);
     real_builds(argv[1]);
-    std::puts("sequence layout: 45 checks passed across nine reflected builds; held writes and state reads fail independently");
+    std::puts("sequence layout: checks passed across eleven reflected builds; held writes and state reads fail independently");
 }
