@@ -217,6 +217,8 @@ fn library_installation_distinguishes_a_hosted_client_from_a_dedicated_server_an
     f.write("kiln/kiln.json", br#"{"mods":{"hosted":false}}"#);
     assert!(f.finding("community-libraries-dedicated").is_none());
     f.install.kind = GameKind::Server;
+    assert_eq!(f.finding("community-libraries").unwrap().args["reason"], "receipt");
+    f.write("kiln/kiln.json", br#"{"mods":{"hosted":false,"community_libraries":false}}"#);
     assert_eq!(f.finding("community-libraries").unwrap().args["reason"], "off");
     f.install.kind = GameKind::Client;
     let fixture = CHIME.replace("0.2.63", "=0.2.63-libraries.1");
@@ -239,9 +241,11 @@ fn library_doctor_treats_game_function_0264_as_local_not_fixture_or_dedicated() 
     f.write("kiln/kiln.json", b"{}");
     assert!(f.finding("community-libraries-fixture").is_none());
     assert!(f.finding("community-libraries-dedicated").is_none());
-    let finding = f.finding("community-libraries").expect("local 0.2.64 gameFunction needs setting");
+    let finding = f.finding("community-libraries").expect("default-on 0.2.64 gameFunction checks the installation");
     assert_eq!(finding.args["mods"], "orchard");
-    assert_eq!(finding.args["reason"], "off");
+    assert_eq!(finding.args["reason"], "receipt");
+    f.write("kiln/kiln.json", br#"{"mods":{"community_libraries":false}}"#);
+    assert_eq!(f.finding("community-libraries").unwrap().args["reason"], "off");
 
     // Client-side gameFunction on client: also local, never fixture/dedicated.
     std::fs::remove_dir_all(f.game.join("kiln/mods/orchard")).unwrap();
