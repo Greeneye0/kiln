@@ -207,6 +207,31 @@ public sealed class ToolPublishDiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public void Tools_service_disabled_by_policy_or_faulted_reports_service_reason()
+    {
+        var (mod, id, block, brushes, actions) = MakeTool(withAdd: false);
+        ToolFamilyRuntime.TestDefine = (_, _) => (3, 0);
+        ToolFamilyRuntime.TestCapability = Map(
+            Off("kiln.tools", CapabilityReason.Policy, "disabled by kiln.json"));
+
+        ToolFamilyRuntime.Publish(mod, "rubble-tool", id, null, block, brushes, [], actions, _problems.Add);
+
+        var policyMsg = Assert.Single(_problems);
+        Assert.Contains("disabled by policy", policyMsg, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("kiln.tools", policyMsg, StringComparison.Ordinal);
+
+        _problems.Clear();
+        ToolFamilyRuntime.TestCapability = Map(
+            Off("kiln.tools", CapabilityReason.Faulted, "service init failed"));
+
+        ToolFamilyRuntime.Publish(mod, "rubble-tool", id, null, block, brushes, [], actions, _problems.Add);
+
+        var faultedMsg = Assert.Single(_problems);
+        Assert.Contains("refused or faulted", faultedMsg, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("kiln.tools", faultedMsg, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Invalid_argument_and_revoked_owner_report_distinct_errors()
     {
         var (mod, id, block, brushes, actions) = MakeTool(withAdd: false);

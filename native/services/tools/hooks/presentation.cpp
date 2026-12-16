@@ -144,7 +144,7 @@ void clear_selector_view(SelectorGroup* group,size_t selected_offset,size_t vali
     __try {
 #endif
         group->count=0;
-        if(selected_offset>=offsetof(SelectorGroup,inline_rows)&&valid_offset>=selected_offset+sizeof(uint64_t)) {
+        if(selected_offset>=offsetof(SelectorGroup,inline_rows)&&valid_offset>=selected_offset&&valid_offset-selected_offset>=sizeof(uint64_t)) {
             const uint64_t zero_selected=0;const uint8_t zero_valid=0;
             auto* bytes=reinterpret_cast<uint8_t*>(group);
             std::memcpy(bytes+selected_offset,&zero_selected,sizeof zero_selected);
@@ -453,12 +453,15 @@ void report_caps() {
 constexpr char kLookupPattern[]="4C 8B 51 38 4D 85 D2 74 ?? 45 8B 5A 04 33 C9 4D 85 DB 74 ?? 4D 63 0A 45 33 C0 66 0F 1F 44 00 00 45 85 C9 75 ?? 33 C0 EB ?? 4B 8D 04 0A 49 03 C0 38 10 74 ?? 48 FF C1 49 81 C0 B8 00 00 00";
 // Legacy client 26430625 (64 inline rows, 0x750 stack) and expanded client 27410447 (105 inline rows, 0xb30 stack).
 constexpr char kPreviewPattern[]="48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 B0 F9 FF FF 48 81 EC 50 07 00 00";
+// kiln-game-value: kept: client 27410447 tools/MaterialPreview entry bytes (105 inline rows, 0xb30 stack), checked against original bytes under qualified/tools.presentation and presentation_sigdb_test.py
 constexpr char kPreviewPatternExpanded[]="48 89 5C 24 20 4C 89 44 24 18 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 D0 F5 FF FF 48 81 EC 30 0B 00 00";
 // Legacy client 26430625 (+0x5d8) and expanded client 27410447 (+0x5dc).
 constexpr char kIdentityPattern[]="48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 D8 05 00 00";
+// kiln-game-value: kept: client 27410447 tools/RootIdentity entry bytes (+0x5dc), checked against original bytes under qualified/tools.presentation and presentation_sigdb_test.py
 constexpr char kIdentityPatternExpanded[]="48 89 5C 24 20 56 48 83 EC 20 48 8B F1 48 85 D2 0F 84 ?? ?? ?? ?? 8B 82 DC 05 00 00";
 // Caller site-7 patterns for tools/BrushQueryFrame: legacy client 26430625 (0xc3fe11) and expanded client 27410447 (0xc4db45).
 constexpr char kBrushSitePatternLegacy[]="0F 29 85 00 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 E0 A7 00 00 E8 ?? ?? ?? ?? 89 45 74";
+// kiln-game-value: kept: client 27410447 tools/BrushQueryFrame site-7 bytes (0xc4db45), checked against original bytes under qualified/tools.presentation and presentation_sigdb_test.py
 constexpr char kBrushSitePatternExpanded[]="0F 29 85 10 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 30 AC 00 00 E8 ?? ?? ?? ?? 89 85 84 00 00 00";
 constexpr char kBrushQueryPattern[]="4C 89 44 24 18 48 89 54 24 10 55 53 56 41 54 41 55 41 57 48 8D 6C 24 D1 48 81 EC C8 00 00 00";
 #include "../ammo_runtime.inl"
@@ -471,6 +474,19 @@ bool install_selector() {
     if(!gf_api||!api->feature||!api->feature({"qualified/ui.ammo.list",22}))return false;
     const uintptr_t fn=ms::address(gf_api),body=ms::tap_body::address(gf_api),done=ms::tap_done::address(gf_api);
     if(!fn||!body||!done||body<=fn||done<=body)return false;
+    auto check_foreign=[&](const char* symbol,uintptr_t addr,size_t len) -> bool {
+        uint32_t state=KILN_CODE_UNKNOWN;uint64_t gen=0;
+        if(hooks&&hooks->code_state&&hooks->code_state(addr,len,&state,&gen)==KILN_OK&&state==KILN_CODE_FOREIGN) {
+            try {
+                const std::string text=kt::CodeConflict{symbol,addr,len}.describe(api);
+                {std::lock_guard lock(conflict_lock);hook_conflicts[KILN_TOOL_HOOK_SELECTOR_BUILDER]=text;}
+                if(api&&api->log){const std::string line="tools: "+text;api->log(parent_owner,KILN_LOG_WARN,{line.data(),line.size()});}
+            } catch(...) {}
+            return true;
+        }
+        return false;
+    };
+    if(check_foreign(done_symbol,done,8)||check_foreign(body_symbol,body,7))return false;
     selector_done_sub.assign(gf_api,ms::tap_done::observe(gf_api,child,&on_selector_done,0,KILN_GF_SUB_CHECKED,done_symbol));
     if(!selector_done_sub){mark_refused(KILN_TOOL_HOOK_SELECTOR_BUILDER);return false;}
     selector_body_sub.assign(gf_api,ms::tap_body::observe(gf_api,child,&on_selector_body,0,KILN_GF_SUB_CHECKED,body_symbol));
@@ -685,7 +701,6 @@ void kiln_tools_presentation_uninstall() {
     KilnOwner retiring_child=0;
     {std::lock_guard lock(gate);retiring_child=child;child=0;retiring=0;} // Close family admission before stopping producers.
     ammo::stop();
-    ammo::reset_layout();
     brush_frame_sub.reset();
     selector_body_sub.reset();selector_done_sub.reset();
     identity_before_sub.reset();identity_after_sub.reset();
@@ -699,6 +714,7 @@ void kiln_tools_presentation_uninstall() {
     {std::lock_guard lock(gate);for(const auto& [_,registration]:registrations)remove_locked(registration);registrations.clear();}
     if(retiring_child&&hooks&&hooks->revoke_owner)hooks->revoke_owner(retiring_child);
     if(retiring_child&&api&&api->owner_revoke)api->owner_revoke(retiring_child);
+    ammo::reset_layout();
     gf_api=nullptr;
     brush_query_resume.store(0,std::memory_order_release);
     brush_frame_layout.store(&kBrushFrameLegacy,std::memory_order_release);

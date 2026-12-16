@@ -61,20 +61,21 @@ std::atomic<bool> holding{}; // any hold: the sync hook's one load while none is
 // Defaults support the old-layout host fixtures. Production must load the qualified build's captures before hooking.
 struct Layout {
     size_t stride{sizeof(SelectorGroup)},selected{offsetof(SelectorGroup,selected)},valid{offsetof(SelectorGroup,has_selected)},
-        active{sizeof(SelectorGroup)*7};
+        active{sizeof(SelectorGroup)*7},held_info{0x78};
 } layout;
 bool legacy_layout() {return layout.stride==sizeof(SelectorGroup);}
-void reset_layout() {layout={};}
 bool setup_layout() {
     if(!api||!api->constant||!api->feature||!api->feature({"qualified/ui.ammo.list",22})||
        !api->feature({"qualified/ui.ammo.pick",22}))return false;
-    int64_t stride=0,selected=0,valid=0,active=0;
+    int64_t stride=0,selected=0,valid=0,active=0,held_info=0;
     if(api->constant({"ui/ammo.group_stride",20},&stride)!=KILN_OK||
        api->constant({"ui/ammo.group_selected",22},&selected)!=KILN_OK||
        api->constant({"ui/ammo.group_valid",19},&valid)!=KILN_OK||
-       api->constant({"ui/ammo.group_active",20},&active)!=KILN_OK||stride<=0||selected<0||
+       api->constant({"ui/ammo.group_active",20},&active)!=KILN_OK||stride<=0||
+       selected<int64_t(offsetof(SelectorGroup,inline_rows))||
        valid<selected+int64_t(sizeof(uint64_t))||valid>=stride||active/7!=stride||active%7)return false;
-    layout={size_t(stride),size_t(selected),size_t(valid),size_t(active)};return true;
+    const size_t held=ammo_held_info_offset(api,held_info)?size_t(held_info):size_t(0x78);
+    layout={size_t(stride),size_t(selected),size_t(valid),size_t(active),held};return true;
 }
 SelectorGroup* group_at(SelectorGroup* groups,unsigned i) {
     return reinterpret_cast<SelectorGroup*>(reinterpret_cast<uint8_t*>(groups)+i*layout.stride);
@@ -113,7 +114,8 @@ int (*backpack_probe)(uint32_t,uint32_t){}; // private fixture seam; production 
 // A reader whose layout is missing refuses alone: no catalog (KUA_REASON_CATALOG), no context, or an unreadable backpack.
 struct Readers {AmmoCatalogLayout catalog{};int64_t held_info{};AmmoInventoryLayout inventory{};bool catalog_ok{},context_ok{},inventory_ok{};};
 Readers readers;
-size_t held_info_offset() {return readers.context_ok?size_t(readers.held_info):size_t(0x78);}
+size_t held_info_offset() {return layout.held_info;}
+void reset_layout() {layout={};readers={};}
 void load_readers() {
     Readers next{};
     next.catalog_ok=ammo_catalog_layout(api,next.catalog);

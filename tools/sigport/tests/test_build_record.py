@@ -530,6 +530,19 @@ class Qualified(Fixture):
         self.edit(lambda r: r.update(qualified={"tools.carve": good}))
         self.assertNotIn("warning: qualification", self.check()[1])
 
+    def test_lost_qualifications_tolerates_non_int_current_steam_build(self):
+        good = {"level": "static", "date": "2026-12-15", "evidence": "measured"}
+        verified = [
+            (Path("a.json"), {"steam_build": None, "qualified": {}}),
+            (Path("b.json"), {"steam_build": 50, "qualified": {"tools.carve": good}}),
+        ]
+        self.assertEqual(br.lost_qualifications(verified), {})
+        all_none = [
+            (Path("a.json"), {"steam_build": None, "qualified": {}}),
+            (Path("b.json"), {"steam_build": None, "qualified": {"tools.carve": good}}),
+        ]
+        self.assertEqual(br.lost_qualifications(all_none), {})
+
     def test_qualify_adds_replaces_and_drops_entries(self):
         self.new("--verified", "--note", "ran things", "--hold", "feature:thing=why")
         pair = "c" * 64 + "/" + "d" * 64
@@ -801,6 +814,17 @@ class ProductionAllowlists(unittest.TestCase):
             with patch.dict(br.SERVER_CHARACTER_RESULTS, {100: "HasEntity"}, clear=True):
                 self.assertIn("no measured parser result",
                               br.server_character_upload_result_problem(self.SHA_A, 100, wire, defs))
+            # Even without defs_path (or before server-characters.json lists the build), require_sha must verify
+            # the running server's measured parser result instead of accepting any known-SHA branch.
+            with patch.dict(br.SERVER_CHARACTER_RESULTS, {100: "IsNew"}):
+                mismatch = br.server_character_upload_result_problem(self.SHA_A, 100, wire, defs_path=None)
+                self.assertIsNotNone(mismatch)
+                self.assertIn("HasEntity", mismatch)
+                self.assertIn("IsNew", mismatch)
+            with patch.dict(br.SERVER_CHARACTER_RESULTS, {}, clear=True):
+                unmeasured = br.server_character_upload_result_problem(self.SHA_A, 100, wire, defs_path=None)
+                self.assertIsNotNone(unmeasured)
+                self.assertIn("no measured parser result", unmeasured)
             # Qualified in sigdb but missing from server_wire.h (the 27410843 dev.33.6 failure mode).
             defs.write_text(json.dumps({
                 "features": {"characters.server": {"qualification": {"builds": [

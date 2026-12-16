@@ -140,8 +140,8 @@ brushes (runtime items) are never in it, whatever their tags. On admission the a
 (item, ratio i+1 over 1) into that call's fresh, empty output and replaces its include/ratio GUID values with the family
 identity, which no listed item carries: the native query appends nothing and sorts the rows by ratio, which keeps the
 declared order. Brushes carry no family tag. Other query sites, vanilla tools, callbacks and nested unrelated frames
-inherit no admission. The query's three other call sites (`0xd180a0`, `0xd20190`, `0xd6aa05` on client 26430625; `0xd306a0`, `0xd389b0`,
-`0xd83fe0` on client 27410447) sit in functions that no code reaches, so the frame drawer's list is the only list of
+inherit no admission. The query's three other call sites (`0xd180a0`, `0xd20190`, `0xd6aa05` on client 26430625; `0xd306d0`, `0xd389e0`,
+`0xd84375` inside functions `0xd306a0`, `0xd389b0`, `0xd83fe0` on client 27410447) sit in functions that no code reaches, so the frame drawer's list is the only list of
 brushes the player sees or picks from.
 If this capability is unavailable, the ordinary picker has no established route to the tool's own brushes; do not assume
 that Add/Remove is usable through the normal menu.
