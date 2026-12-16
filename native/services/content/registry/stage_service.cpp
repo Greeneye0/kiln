@@ -205,6 +205,14 @@ ReportWriter& base_worker() {
     return worker;
 }
 
+// The thread that builds live registry reports off the world tick (RegistryLive::post_live_report: late drop tables,
+// late writes, overdue turn reports). Separate from report_writer() (which writes state/registry.json) and base_worker()
+// (which prepares deferred bases), so neither blocks the other. Never destroyed, as report_writer(): flushed at exit.
+ReportWriter& live_report_builder() {
+    static ReportWriter& builder = *new ReportWriter([](const char* what) { LOGW("registry: the live report builder stopped: %s", what); });
+    return builder;
+}
+
 bool pin_definition(const EntryRef& ref, const json& body, std::string* why);
 // G6 (registry_entries.h): every mod-made entry's back-end (the registry's adds: kiln.content, kiln.gamedata, kiln.skills), its
 // registration in a world and its copied values, and the older front-ends' definitions adopted as registry entries.
@@ -1301,6 +1309,8 @@ void hooks_tick() {
 }
 
 void flush_reports() {
+    if (!live_report_builder().flush(std::chrono::milliseconds(1000)))
+        LOGW("registry: a live report was still being built at exit (gave up after 1 s)");
     if (!report_writer().flush(std::chrono::milliseconds(2000)))
         LOGW("registry: the newest report was still being written to state/registry.json at exit (gave up after 2 s)");
 }
@@ -1458,6 +1468,7 @@ void bind_service() {
         in.check = h.check;
         in.report = h.report;
         in.changed = h.changed;
+        in.post_live_report = [](std::function<void()> fn) { live_report_builder().post(std::move(fn)); };
         in.prepare = h.prepare;
         in.rollback = h.rollback;
         in.left_out = h.left_out;

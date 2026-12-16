@@ -113,8 +113,12 @@ std::string guid_text(const uint8_t g[16]) {
                   g[6], g[7], g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
     return b;
 }
+size_t g_walk_drop_calls = 0;  // test-only: walk_drop_table calls
+std::function<bool(uintptr_t, std::vector<DropStackRef>*)> g_walk_drop_hook;
 bool walk_drop_table(uintptr_t resource, std::vector<DropStackRef>* out) {
+    ++g_walk_drop_calls;
     out->clear();
+    if (g_walk_drop_hook && g_walk_drop_hook(resource, out)) return true;
     if (resource == A(0x34000)) return drop_walk(resource, out), true;  // G6b: a table in the made-up memory, walked as registries.cpp walks it
     if (resource != A(0x30000)) return false;
     out->push_back({A(0x31000), 0});
@@ -465,7 +469,7 @@ void world() {
     g_generations.clear();
     g_gd_slot_paths.clear();
     g_write_limits.clear(); g_before_write = {}; g_after_each_write = {}; g_fail_addrs.clear(); g_integer_impacts.clear();
-    g_fake_added.clear(), g_config_adds = 0, g_item_slot_hook = {};
+    g_fake_added.clear(), g_config_adds = 0, g_item_slot_hook = {}, g_walk_drop_hook = {}, g_walk_drop_calls = 0;
     g.list_copies.clear(), g.row_cells.clear(), g.row_lists.clear();  // attr-gear R1: the made-up memory starts over below
     g_registry_type_size = [](const char* q) -> uint32_t { return std::string(q) == "keen::KnowledgeQueryData" ? 12u : 0u; };
     std::string e;
@@ -4132,6 +4136,476 @@ void tool_wear_cells() {
     g_tool_wear_cell = &heap_tool_wear_cell;
     g_tool_wear.clear();
 }
+// KR-WV6T: bind_drops shares one epoch-validated evaluation cache across all 4*bound slots, pre-resolves item values,
+// stacks band 0 + band 1 cleanly in O(m) instead of O(m^3), invalidates on below-band mutation or foreign mark,
+// does not poison the cache on synthetic/stand-in overrides, and handles appended stacks (i >= m).
+void bind_drops_cache_and_invalidation() {
+    constexpr size_t kStacks = 120;
+    constexpr size_t kBigRoot = 0x60000, kBigStacks = 0x60100;
+    constexpr uint32_t kBigId = 0x777;
+    const uint8_t G6[16] = {6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6};
+
+    auto setup_big = [&](bool with_band1) {
+        world();
+        for (size_t i = 0; i < kStacks; ++i) {
+            const size_t s = kBigStacks + i * DL.stack_size;
+            mem<uint32_t>(s + 0x10, WOOD);
+            mem<uint32_t>(s + 0x14, 1);
+            mem<uint32_t>(s + 0x18, static_cast<uint32_t>(2 + (i % 5)));
+            mem<float>(s + 0x1C, 0.5f);
+            mem<float>(s + 0x20, 1.0f);
+        }
+        g_walk_drop_hook = [](uintptr_t res, std::vector<DropStackRef>* out) {
+            if (res != A(kBigRoot)) return false;
+            out->reserve(kStacks);
+            for (size_t i = 0; i < kStacks; ++i) out->push_back({A(kBigStacks + i * DL.stack_size), 0});
+            return true;
+        };
+        g_stage_extra = [&](RegistryLive& in) {
+            registry::BaseModel::Entry dt;
+            dt.id = "game:dt_big";
+            std::vector<registry::Value> list;
+            list.reserve(kStacks);
+            for (size_t i = 0; i < kStacks; ++i) {
+                registry::Value x;
+                x.kind = registry::Value::Struct;
+                x.keys = {"chance", "count.max", "count.min", "item", "weight"};
+                x.list = {registry::Value::number(0.5), registry::Value::integer(static_cast<int64_t>(2 + (i % 5))),
+                          registry::Value::integer(1), registry::Value::text("game:material_t1_wood_logs"), registry::Value::number(1)};
+                list.push_back(std::move(x));
+            }
+            dt.fields["entries"] = registry::Value::of_list(std::move(list));
+            in.base.registries["drops"].push_back(std::move(dt));
+            in.ids["drops|game:dt_big"] = guid_text(G6);
+            in.nums["drops|game:dt_big"] = kBigId;
+        };
+        g_files = {{"m0/content/a.json", R"({"registry":{"alter":[{"registry":"drops","select":{"id":"game:dt_big"},"field":"entries[*].count.max","op":{"mul":2}}]}})"}};
+        std::vector<std::pair<std::string, std::string>> list{{"m0", "m0/content/a.json"}};
+        if (with_band1) {
+            g_generations = {{"m1", 1}};
+            g_files["m1/content/b.json"] = R"({"registry":{"alter":[{"registry":"drops","select":{"id":"game:dt_big"},"field":"entries[*].count.max","op":{"mul":3}}]}})";
+            list.push_back({"m1", "m1/content/b.json"});
+        }
+        const auto files = files_of(list);
+        stage(files);
+        g_stage_extra = {};
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_registry_files(files);
+    };
+
+    struct Cleanup { ~Cleanup() { g_stage_extra = {}; g_walk_drop_hook = {}; g_generations.clear(); } } cleanup;
+
+    // 1. 120-stack table (480 slots): band 0 evaluates ONCE on flush (not 480 times).
+    setup_big(false);
+    add_entry(g_regs[KILN_CONTENT_DROPS], kBigId, "DT_Big", kBigRoot, G6);
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries.back());
+    g_drop_eval_runs = 0;
+    {
+        std::string err;
+        store_flush(&err);
+        check(err.empty(), "120-stack flush clean: " + err);
+    }
+    check(g_drop_eval_runs == 1, "band 0 120-stack flush runs evaluate_binding ONCE (got " + std::to_string(g_drop_eval_runs) + ")");
+    for (size_t i = 0; i < kStacks; ++i)
+        check(at<uint32_t>(kBigStacks + i * DL.stack_size + 0x18) == static_cast<uint32_t>((2 + (i % 5)) * 2),
+              "band 0 stack " + std::to_string(i) + " doubled");
+
+    // 2. Band 0 + Band 1 stacking on 120 stacks: 1 eval per band (2 total, not O(m^3)).
+    setup_big(true);
+    add_entry(g_regs[KILN_CONTENT_DROPS], kBigId, "DT_Big", kBigRoot, G6);
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries.back());
+    g_drop_eval_runs = 0;
+    {
+        std::string err;
+        store_flush(&err);
+        check(err.empty(), "band0+band1 flush clean: " + err);
+    }
+    check(g_drop_eval_runs == 2, "band 0 + band 1 120-stack flush runs 2 evaluations total (got " + std::to_string(g_drop_eval_runs) + ")");
+    for (size_t i = 0; i < kStacks; ++i)
+        check(at<uint32_t>(kBigStacks + i * DL.stack_size + 0x18) == static_cast<uint32_t>((2 + (i % 5)) * 6),
+              "band 0 + band 1 stack " + std::to_string(i) + " multiplied x6");
+
+    // 3. Cache invalidation when a below-band layer changes.
+    {
+        const uint32_t pack_val = 10;
+        const size_t s5_max = kBigStacks + 5 * DL.stack_size + 0x18;
+        store_put(PACK, kPackSeq, KILN_CONTENT_DROPS, kBigId, 1, 5, A(s5_max), 4, reinterpret_cast<const uint8_t*>(&pack_val), "old: pack");
+        g_drop_eval_runs = 0;
+        std::string err;
+        store_flush(&err);
+        check(g_drop_eval_runs >= 2, "below-band pack put invalidates cache and re-evaluates both bands (got " + std::to_string(g_drop_eval_runs) + ")");
+        check(at<uint32_t>(s5_max) == 60, "stack 5 recomputed over pack 10 -> 10*2*3=60 (got " + std::to_string(at<uint32_t>(s5_max)) + ")");
+        check(at<uint32_t>(kBigStacks + 4 * DL.stack_size + 0x18) == 36, "adjacent stack 4 keeps 6*6=36");
+    }
+
+    // 4. Synthetic/override below (exclude_mod pass read via store_effective_without_registry) does NOT poison cache.
+    {
+        const size_t s10_max = kBigStacks + 10 * DL.stack_size + 0x18;  // orig 2, band0=4, band1=12
+        uint32_t eff = 0;
+        g_drop_eval_runs = 0;
+        check(store_effective(A(s10_max), 4, reinterpret_cast<uint8_t*>(&eff)) && eff == 12 && g_drop_eval_runs == 0,
+              "warm cache hit on store_effective without re-evaluating");
+        std::string without_m0;
+        check(registry_live_read("drops", "game:dt_big", "entries[10].count.max", &without_m0, "m0") == KILN_OK && without_m0 == "6",
+              "exclude_mod=m0 read gives 2*3=6: " + without_m0);
+        // Also invoke the live band-1 LayerEval directly via store_effective_without_registry with synthetic below (m0 skipped):
+        Slot sl;
+        check(store_slot_copy(A(s10_max), &sl), "slot copy exists");
+        const LayerEval* live_stack_eval = nullptr;
+        for (const Layer& l : sl.layers)
+            if (is_stack_seq(l.seq) && l.eval) live_stack_eval = l.eval.get();
+        check(live_stack_eval != nullptr, "band 1 LayerEval present on slot");
+        uint32_t synth_out = 0;
+        check(store_effective_without_registry(A(s10_max), 4, nullptr, reinterpret_cast<uint8_t*>(&synth_out), live_stack_eval) && synth_out == 6,
+              "synthetic below on live band-1 LayerEval returns 6 (got " + std::to_string(synth_out) + ")");
+        // Verify the cached result of live_stack_eval was NOT poisoned by the synthetic evaluation:
+        g_drop_eval_runs = 0;
+        eff = 0;
+        check(store_effective(A(s10_max), 4, reinterpret_cast<uint8_t*>(&eff)) && eff == 12 && g_drop_eval_runs == 0,
+              "cache untouched after synthetic override: still 12 with 0 re-evals (got " + std::to_string(eff) + ", runs " + std::to_string(g_drop_eval_runs) + ")");
+    }
+
+    // 5. Cache invalidation when a slot is marked foreign mid-flush.
+    {
+        const size_t s0_max = kBigStacks + 0 * DL.stack_size + 0x18;
+        mem<uint32_t>(s0_max, 777);  // another writer overwrote stack 0's countMax outside the store
+        store_mark_evals();          // mark all 480 evaluated slots dirty
+        const uint64_t ep_before = store_eval_epoch();
+        g_drop_eval_runs = 0;
+        std::string err;
+        store_flush(&err);
+        check(store_eval_epoch() > ep_before, "marking a slot foreign mid-flush increments store_eval_epoch");
+        check(at<uint32_t>(s0_max) == 777, "foreign slot keeps the other writer's bytes");
+        // Stack 0 countMin ran before countMax (2 evals at ep_before), then countMax became foreign (ep_before+1),
+        // invalidating the cache so subsequent slots re-evaluated (at least 4 evals total across the flush).
+        check(g_drop_eval_runs >= 4 && g_drop_eval_runs < 10,
+              "foreign mark invalidates cache once without falling back to O(m) evals (got " + std::to_string(g_drop_eval_runs) + ")");
+    }
+
+    // 6. Appended stacks (i >= m) with band 0 + band 1 stacking.
+    {
+        world();
+        drop_extended_reset();
+        g_nc_drops.clear(), g_nc_refreshes = 0;
+        nc_drop_appends = &fake_nc_drop_appends, nc_drop_appends_refresh = &fake_nc_drop_appends_refresh;
+        struct Unhook { ~Unhook() { nc_drop_appends = nullptr, nc_drop_appends_refresh = nullptr, drop_extended_reset(); } } unhook;
+        boar_table();
+        add_entry(g_regs[KILN_CONTENT_DROPS], BOAR, "DT_Boar", BOAR_AT, G5);
+        g_generations = {{"m1", 1}};
+        g_files = {
+            {"m0/content/a.json", R"({"registry":{"alter":[
+                {"registry":"drops","select":{"id":"game:dt_boar"},"field":"entries","list":{"append":[{"item":"game:sword_t2","count.min":1,"count.max":2,"chance":0.25,"weight":1}]}},
+                {"registry":"drops","select":{"id":"game:dt_boar"},"field":"entries[*].count.max","op":{"mul":2}}
+            ]}})" },
+            {"m1/content/b.json", R"({"registry":{"alter":[
+                {"registry":"drops","select":{"id":"game:dt_boar"},"field":"entries[*].count.max","op":{"mul":3}}
+            ]}})" },
+        };
+        const auto files = files_of({{"m0", "m0/content/a.json"}, {"m1", "m1/content/b.json"}});
+        stage(files);
+        g_stage_extra = {};
+        apply_registry_files(files);
+        const size_t list = boar_stacks_at();
+        const size_t sw = list + 2 * DL.stack_size;
+        check(at<uint32_t>(list + 0x18) == 18 && at<uint32_t>(list + DL.stack_size + 0x18) == 24 && at<uint32_t>(BOAR_C0 + 0x18) == 12,
+              "game stacks stacked across band 0 + band 1 with append");
+        check(at<uint32_t>(sw + 0x18) == 12, "appended stack (i >= m in band 0, i < m in band 1) got 2*2*3=12 (got " + std::to_string(at<uint32_t>(sw + 0x18)) + ")");
+        // Verify a single re-flush of all 16 slots runs exactly 2 evaluations (1 per band).
+        store_mark_evals();
+        g_drop_eval_runs = 0;
+        std::string err;
+        store_flush(&err);
+        check(g_drop_eval_runs == 2, "appended table flush runs 2 evaluations total across 16 slots (got " + std::to_string(g_drop_eval_runs) + ")");
+    }
+}
+
+// KR-WV6T: drop_appends_wanted skips walking the table and evaluating drop_tail for element-only edits,
+// while still finding list appends.
+void drop_appends_wanted_fast_path() {
+    world();
+    add_drop_table();
+    g_files = {{"m/content/a.json", R"({"registry":{"alter":[{"registry":"drops","select":{"id":"game:dt_wolf"},"field":"entries[*].count.max","op":{"mul":2}}]}})"}};
+    auto files = files_of({{"m", "m/content/a.json"}});
+    stage(files);
+    apply_registry_files(files);
+    std::vector<DropAppendItem> wanted;
+    g_walk_drop_calls = 0;
+    check(!drop_appends_wanted(g_regs[KILN_CONTENT_DROPS].entries[0], &wanted) && wanted.empty(),
+          "element-only edit wants no appended stacks");
+    check(g_walk_drop_calls == 0, "element-only edit skips walk_drop_table completely (calls=" + std::to_string(g_walk_drop_calls) + ")");
+
+    // List append edit: must walk and return the appended item.
+    world();
+    boar_table();
+    add_entry(g_regs[KILN_CONTENT_DROPS], BOAR, "DT_Boar", BOAR_AT, G5);
+    g_files = {{"boar/content/a.json", R"({"registry":{"alter":[{"registry":"drops","select":{"id":"game:dt_boar"},"field":"entries","list":{"append":[{"item":"game:sword_t2","chance":0.25}]}}]}})"}};
+    files = files_of({{"boar", "boar/content/a.json"}});
+    stage(files);
+    g_stage_extra = {};
+    g_walk_drop_calls = 0;
+    check(drop_appends_wanted(g_regs[KILN_CONTENT_DROPS].entries[0], &wanted) && wanted.size() == 1 && wanted[0].item == SWORD,
+          "list append edit still resolves appended item");
+    check(g_walk_drop_calls > 0, "list append edit walks the drop table as needed");
+}
+
+// KR-WV6T: failed_drop_exclusions skips reading/decoding drop-table slots when no removal: Check row exists,
+// while still detecting actual removal failures.
+void failed_drop_exclusions_fast_path() {
+    world();
+    add_drop_table();
+    g_files = {{"m/content/a.json", R"({"registry":{"alter":[{"registry":"drops","select":{"id":"game:dt_wolf"},"field":"entries[*].count.max","op":{"mul":2}}]}})"}};
+    const auto files = files_of({{"m", "m/content/a.json"}});
+    stage(files);
+    apply_registry_files(files);
+
+    g_rd_calls = 0;
+    {
+        std::lock_guard lock(store_mutex());
+        const auto failed = failed_drop_exclusions(true);
+        check(failed.empty(), "no removals means no failed exclusions");
+    }
+    check(g_rd_calls == 0, "failed_drop_exclusions does 0 memory reads when no removal: checks exist (got " + std::to_string(g_rd_calls) + ")");
+
+    // Now add an actual removal: Check row targeting entries[0].chance.
+    {
+        std::lock_guard lock(store_mutex());
+        ChainRow chk;
+        chk.kind = registry::WriterKind::Check;
+        chk.source = "removal:game:material_t1_wood_logs";
+        chk.element.on = true;
+        chk.element.list = "entries";
+        chk.element.index = 0;
+        chk.element.leaf = "chance";
+        chk.op.set = true;
+        chk.op.value = Value::number(0);
+        g.in->result.fields[{"drops", "game:dt_wolf", "entries"}].chain.push_back(chk);
+
+        g_rd_calls = 0;
+        const auto failed = failed_drop_exclusions(true);
+        check(g_rd_calls > 0 && failed.count({"items", "game:material_t1_wood_logs"}) == 1,
+              "non-zero chance with removal: Check row is caught as a failed drop exclusion");
+
+        mem<float>(0x31000 + 0x1C, 0.0f);
+        const auto ok = failed_drop_exclusions(true);
+        check(ok.empty(), "zeroed chance satisfies the removal: Check row");
+    }
+}
+
+// KR-WV6T: off-thread coalesced tables_changed, immediate late_check, overdue report_owed via post_live_report,
+// retry on moved(), application=false / generation unchanged, and parity for game_texts / standin_* / waiting.
+void async_coalesced_live_reports() {
+    static uint64_t now = 10'000;
+    struct Restore {
+        ~Restore() {
+            g_registry_now_ms = &steady_ms;
+            g_report_slice_gap = nullptr;
+            g_stage_extra = {};
+        }
+    } restore;
+    g_registry_now_ms = [] { return now; };
+
+    world();
+    boar_table();
+    g_files = {{"m/content/a.json", R"({"registry":{"alter":[
+        {"registry":"items","select":{"id":"game:material_t1_wood_logs"},"field":"maxStack","op":20},
+        {"registry":"drops","select":{"id":"game:dt_wolf"},"field":"entries[*].count.max","op":{"mul":2}},
+        {"registry":"drops","select":{"id":"game:dt_boar"},"field":"entries[*].count.max","op":{"mul":3}}
+    ]}})"}};
+    const auto files = files_of({{"m", "m/content/a.json"}});
+    stage(files);
+    g_stage_extra = {};
+
+    std::vector<std::function<void()>> posted;
+    int report_calls = 0, changed_calls = 0;
+    bool last_application = true;
+    registry::Result last_result;
+    {
+        std::lock_guard lock(store_mutex());
+        g.in->post_live_report = [&](std::function<void()> fn) { posted.push_back(std::move(fn)); };
+        g.in->report = [&](registry::Result r, bool app) {
+            ++report_calls;
+            last_application = app;
+            last_result = std::move(r);
+        };
+        g.in->changed = [&](registry::Result r, bool) {
+            ++changed_calls;
+            last_result = std::move(r);
+        };
+        // Seed parity fields: game_texts, standin_out, standin_partial, standin-only field, and a waiting field.
+        registry::GameTexts gt;
+        gt.texts["name"]["en"] = "Custom Wood";
+        gt.by["name"]["en"] = "m";
+        gt.mods = {"m"};
+        g.in->result.game_texts[{"items", "game:material_t1_wood_logs"}] = gt;
+        g.stage_result = std::make_shared<const registry::Result>(g.in->result);
+    }
+
+    auto run_posted = [&] {
+        check(!posted.empty(), "expected a posted off-tick job");
+        auto fn = std::move(posted.front());
+        posted.erase(posted.begin());
+        std::thread worker(std::move(fn));
+        worker.join();
+    };
+
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files(files);
+    check(report_calls == 1 && last_application && posted.empty(), "initial world load delivers application=true synchronously");
+    report_calls = 0, changed_calls = 0, last_application = true;
+
+    // Seed standin_out, standin_partial, standin_fields (standin-only), and a waiting field for parity checks.
+    const registry::FieldRef wait_ref{"items", "game:material_stone", "maxStack"};
+    const registry::FieldRef st_ref{"items", "game:sword_t2", "maxStack"};
+    {
+        std::lock_guard lock(store_mutex());
+        g.standin_out["replay.sf.bad"] = "incompatible layout";
+        g.standin_partial["replay.sf.part"] = "table kept out";
+        registry::FieldOutcome wfo;
+        wfo.base = Value::integer(50);
+        wfo.result = Value::integer(99);
+        wfo.winner = "other";
+        g.in->result.fields[wait_ref] = wfo;
+        LiveField wf;
+        wf.spec.type = FieldType::Int;
+        wf.decode = [](const std::vector<SlotBytes>&, std::vector<double>*) -> std::optional<Value> { return std::nullopt; };
+        wf.waiting = "every event of this moment is set by listmod";
+        wf.waiting_by = "listmod";
+        wf.waiting_of = "other";
+        g.fields[wait_ref] = std::move(wf);
+
+        registry::FieldOutcome sfo;
+        sfo.base = Value::integer(1);
+        sfo.result = Value::integer(1);
+        g.in->result.fields[st_ref] = sfo;
+        LiveField sf;
+        sf.spec.type = FieldType::Int;
+        sf.slots = {{A(SWORD_AT), 4}};
+        sf.decode = [](const std::vector<SlotBytes>& bytes, std::vector<double>*) -> std::optional<Value> {
+            uint32_t v = 0;
+            std::memcpy(&v, bytes[0].data(), 4);
+            return Value::integer(v);
+        };
+        g.standin_fields[st_ref] = std::move(sf);
+        mem<uint32_t>(SWORD_AT, 7);
+    }
+
+    // 1. Coalesce two rapid drop-table loads within kTableReportDebounceMs (2500 ms).
+    add_drop_table();
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries.back());
+    { std::string err; store_flush(&err); }
+    registry_live_publish();
+    check(report_calls == 0 && changed_calls == 0 && posted.empty(), "table 1 load does not build synchronously or post before debounce");
+
+    now += 1500;
+    add_entry(g_regs[KILN_CONTENT_DROPS], BOAR, "DT_Boar", BOAR_AT, G5);
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries.back());
+    { std::string err; store_flush(&err); }
+    registry_live_publish();
+    check(report_calls == 0 && posted.empty(), "table 2 load resets debounce window without building on tick");
+
+    now += kTableReportDebounceMs - 1;
+    registry_live_publish();
+    check(posted.empty(), "still coalescing 1 ms before debounce expires");
+
+    now += 1;
+    registry_live_publish();
+    check(report_calls == 0 && changed_calls == 0 && posted.size() == 1, "debounce expiry posts ONE coalesced job off-tick");
+
+    run_posted();
+    check(report_calls == 1 && changed_calls == 0 && !last_application,
+          "coalesced job delivers report(application=false) without bumping generation");
+    check(last_result.fields.at({"drops", "game:dt_wolf", "entries"}).result.list[0].leaf("count.max")->as_double() == 6 &&
+              last_result.fields.at({"drops", "game:dt_boar", "entries"}).result.list[0].leaf("count.max")->as_double() == 9,
+          "coalesced report contains both loaded drop tables");
+    check(last_result.game_texts.count({"items", "game:material_t1_wood_logs"}) == 1 &&
+              last_result.game_texts.at({"items", "game:material_t1_wood_logs"}).texts.at("name").at("en") == "Custom Wood",
+          "sliced report preserves game_texts");
+    check(last_result.stand_ins_out.count("replay.sf.bad") == 1 && last_result.stand_ins_partial.count("replay.sf.part") == 1,
+          "sliced report preserves standin_out and standin_partial");
+    check(last_result.fields.at(st_ref).result.as_double() == 7,
+          "sliced report evaluates standin-only fields");
+    check(last_result.fields.at(wait_ref).result.kind == Value::None && last_result.fields.at(wait_ref).winner == "listmod" &&
+              std::any_of(last_result.lines.begin(), last_result.lines.end(), [&](const registry::Line& l) {
+                  return l.field == wait_ref && l.winner == "listmod" && l.loser == "other" && l.text.find("waits and writes nothing") != std::string::npos;
+              }),
+          "sliced report preserves waiting field null result and line");
+
+    // 2. Max-wait bound (kTableReportMaxWaitMs): continuous loads every 1500 ms still flush at 10 s.
+    report_calls = 0;
+    const uint64_t burst_start = now;
+    while (now - burst_start < kTableReportMaxWaitMs) {
+        registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+        registry_live_publish();
+        check(posted.empty(), "continuous burst coalesced before kTableReportMaxWaitMs");
+        now += 1500;
+    }
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+    registry_live_publish();
+    check(posted.size() == 1 && report_calls == 0, "continuous burst posts once kTableReportMaxWaitMs elapses");
+    run_posted();
+    check(report_calls == 1 && !last_application, "max-wait report delivered off-tick");
+
+    // 3. Retry on moved() when another table loads mid-build.
+    report_calls = 0;
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+    registry_live_publish();
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "job posted for mid-build move test");
+    static bool injected = false;
+    injected = false;
+    g_report_slice_gap = [] {
+        if (!injected) {
+            injected = true;
+            registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+        }
+    };
+    run_posted();
+    g_report_slice_gap = nullptr;
+    check(report_calls == 0 && injected, "mid-build table load aborts via moved() without delivering stale report");
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.bg_report_running && g.bg_report_dirty, "aborted job clears bg_report_running and re-marks bg_report_dirty");
+    }
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "retry job posted after next debounce window");
+    run_posted();
+    check(report_calls == 1 && !last_application, "retry job succeeds and delivers");
+
+    // 4. Immediate off-thread late_check() (no synchronous tick report, no duplicate post while running).
+    report_calls = 0, changed_calls = 0;
+    mem<uint32_t>(WOOD_AT, 77);  // external write outside store
+    now += kLateScanMs + 1;
+    registry_live_publish();
+    check(report_calls == 0 && changed_calls == 0 && posted.size() == 1,
+          "late_check posts immediately off-tick without building on world thread");
+    registry_live_publish();
+    check(posted.size() == 1, "second tick while background job is pending does not post a duplicate");
+    run_posted();
+    check(report_calls == 1 && changed_calls == 0 && !last_application, "late_check job delivers report(application=false)");
+    check(last_result.fields.at({"items", "game:material_t1_wood_logs", "maxStack"}).result.as_double() == 77,
+          "late_check off-tick report reflects the external memory write");
+
+    // 5. Overdue g.report_owed posts off-tick (as_change=true -> changed()) instead of blocking world tick.
+    report_calls = 0, changed_calls = 0;
+    {
+        std::lock_guard lock(store_mutex());
+        g.report_owed = true;
+        g.report_owed_at = now;
+    }
+    now += kReportOwedMs;
+    registry_live_publish();
+    check(report_calls == 0 && changed_calls == 0 && posted.size() == 1,
+          "overdue report_owed posts off-tick instead of running synchronously on tick");
+    run_posted();
+    check(changed_calls == 1 && report_calls == 0, "overdue report_owed off-tick job delivers via changed()");
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.report_owed && !g.bg_report_running, "report_owed and bg_report_running cleared after delivery");
+    }
+}
+
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -4208,6 +4682,10 @@ int main() {
         {"review-gate-g6b old_wildcards_reach_new_item_stacks", old_wildcards_reach_new_item_stacks},
         {"review-gate-g6b skills_links_one_row_at_a_time", skills_links_one_row_at_a_time},
         {"G11b tool_wear_cells", tool_wear_cells},
+        {"KR-WV6T bind_drops_cache_and_invalidation", bind_drops_cache_and_invalidation},
+        {"KR-WV6T drop_appends_wanted_fast_path", drop_appends_wanted_fast_path},
+        {"KR-WV6T failed_drop_exclusions_fast_path", failed_drop_exclusions_fast_path},
+        {"KR-WV6T async_coalesced_live_reports", async_coalesced_live_reports},
     };
     int failed = 0;
     const char* only = std::getenv("KILN_TEST_ONLY");  // one case by name (gate_writes_cost_test.sh)

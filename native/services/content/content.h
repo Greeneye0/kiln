@@ -351,6 +351,9 @@ size_t store_put_prepared_many(KilnOwner owner, std::vector<PreparedLayer>& laye
 // or taken off a slot, a slot found written by another writer, a reset. A registry turn prepared off the world thread is written
 // only when it has not moved since the turn was evaluated (registry_live.cpp).
 uint64_t store_below_generation();
+// Moves on every store layer mutation (any band), foreign mark, rollback, mark_evals or reset: invalidates cached
+// multi-slot evaluations such as drop-table bindings (bind_drops in registry_live.cpp). Any thread (atomic load).
+uint64_t store_eval_epoch();
 uint8_t store_slot_size(uintptr_t addr);  // the slot's size; 0: no slot there
 // store_below_registry's value, and whether another writer owns the slot for this world (its registry layers are left out).
 bool store_registry_input(uintptr_t addr, uint8_t n, uint8_t* out, bool* foreign);

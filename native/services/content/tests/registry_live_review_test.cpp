@@ -403,11 +403,14 @@ void nc_drops_table(const Entry& table) {
     g_repoint = false;
     std::vector<size_t> moved;
     for (size_t s : g_stack_at) {
-        std::memcpy(g_arena + s + 0x1000, g_arena + s, 0x40);
-        store_originals(A(s), 0x40, g_arena + s + 0x1000);  // as newcontent copies a group: the game's values, not Kiln's layers
+        std::memcpy(g_arena + s + 0x1000, g_arena + s, DL.stack_size);
+        store_originals(A(s), DL.stack_size, g_arena + s + 0x1000);  // as newcontent copies a group: the game's values, not Kiln's layers
         moved.push_back(s + 0x1000);
     }
     g_stack_at = moved;
+    // If the table has a real root BlobArray header (at +4/+8), repoint it too so packs.cpp's drop_walk_legacy sees the moved stacks.
+    if (at<uint32_t>(0x30008) == moved.size() && !moved.empty())
+        mem<int32_t>(0x30004, static_cast<int32_t>(moved[0] - 0x30004));
     drops_apply_rules(table);
 }
 // content.cpp note_table: the acquire path
@@ -805,6 +808,63 @@ void stand_in_is_no_store_conflict() {
     }
 }
 
+// KR-WV6T: drops_table_loaded runs old drop rules and nc_drops_table first and invokes registry_live_table ONCE at the end,
+// instead of binding, dropping, and re-binding registry layers 2-3 times per acquired drop table.
+void drops_table_loaded_binds_registry_once() {
+    KilnApi api{};
+    api.owner_create = [](KilnStr) -> KilnOwner { static KilnOwner next = 600; return ++next; };
+    struct Restore { ~Restore() { g_api = nullptr; drops_clear_rules(); g_stack_at = {0x31000, 0x31040}; } } restore;
+    auto run_case = [&](bool repoint) {
+        world();
+        g_api = &api;
+        drops_clear_rules();
+        // Real contiguous stacks + root BlobArray header at 0x30004 so packs.cpp's drop_walk_legacy and walk_drop_table agree.
+        const size_t s0 = 0x31000, s1 = 0x31000 + DL.stack_size;
+        g_stack_at = {s0, s1};
+        for (size_t s : g_stack_at) {
+            mem<uint32_t>(s + 0x10, WOOD), mem<uint32_t>(s + 0x14, 1), mem<uint32_t>(s + 0x18, 3), mem<float>(s + 0x1C, 0.5f), mem<float>(s + 0x20, 1.0f);
+        }
+        mem<int32_t>(0x30004, static_cast<int32_t>(s0 - 0x30004));
+        mem<uint32_t>(0x30008, 2);
+        g_files = {
+            {"oldrules/content/a.json", R"({"drops": {"*": {"count": {"add": 2}}}})" },
+            {"m/content/b.json", R"({"registry": {"alter": [{"registry": "drops", "select": {"id": "game:dt_wolf"}, "field": "entries[*].count.max", "op": {"mul": 2}}]}})" },
+        };
+        const auto files = files_of({{"oldrules", "oldrules/content/a.json"}, {"m", "m/content/b.json"}});
+        stage(files);
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_all_packs(files);
+        registry_live_publish();
+        check(drops_have_rules(), "old drop rule is active");
+        add_drop_table();
+        const Entry& table = g_regs[KILN_CONTENT_DROPS].entries.back();
+        g_repoint = repoint;
+        const uint64_t bind_before = g.bind_epoch;
+        g_drop_eval_runs = 0;
+        note_table_as_content_cpp(table);
+        const std::string tag = repoint ? "with repoint: " : "without repoint: ";
+        check(g.bind_epoch == bind_before + 1,
+              tag + "drops_table_loaded calls registry_live_table ONCE (bind_epoch delta " + std::to_string(g.bind_epoch - bind_before) + ")");
+        check(g_drop_eval_runs == 1,
+              tag + "drop table evaluates ONCE on flush (got " + std::to_string(g_drop_eval_runs) + ")");
+        if (repoint) {
+            check(at<uint32_t>(s0 + 0x1000 + 0x18) == 10 && at<uint32_t>(s1 + 0x1000 + 0x18) == 10,
+                  tag + "repointed stacks get (3+2)*2=10 (got " + std::to_string(at<uint32_t>(s0 + 0x1000 + 0x18)) + ")");
+        } else {
+            check(at<uint32_t>(s0 + 0x18) == 10 && at<uint32_t>(s1 + 0x18) == 10,
+                  tag + "original stacks get (3+2)*2=10 (got " + std::to_string(at<uint32_t>(s0 + 0x18)) + ")");
+        }
+        // Direct drops_apply_rules (e.g. drops_sync / drop_appends_rebuild) still rebinds registry layers.
+        const uint64_t bind_direct = g.bind_epoch;
+        drops_apply_rules(table);
+        check(g.bind_epoch == bind_direct + 1, tag + "direct drops_apply_rules still calls registry_live_table");
+        drops_clear_rules();
+        g_stack_at = {0x31000, 0x31040};
+    };
+    run_case(false);
+    run_case(true);
+}
+
 int main() {
     g_registry_stack_guard = [](std::string*) { return true; };  // the host has no game code to patch: the guard as on a build that has it
     g_pack_root = std::filesystem::path(std::getenv("KILN_OUT")) / "content-tests/registry-live-review-packs";
@@ -825,7 +885,8 @@ int main() {
                                                          {"NS1 lazy_decode_reads_pristine_bytes", &lazy_decode_reads_pristine_bytes},
                                                          {"INT3 lazy_decode_reads_pinned_bytes", &lazy_decode_reads_pinned_bytes},
                                                          {"J3c stand_in_below_data_packs", &stand_in_below_data_packs},
-                                                         {"review-j3c stand_in_is_no_store_conflict", &stand_in_is_no_store_conflict}};
+                                                         {"review-j3c stand_in_is_no_store_conflict", &stand_in_is_no_store_conflict},
+                                                         {"KR-WV6T drops_table_loaded_binds_registry_once", &drops_table_loaded_binds_registry_once}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();

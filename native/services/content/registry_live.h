@@ -89,6 +89,9 @@ struct RegistryLive {
     std::function<void(registry::Result, bool application)> report;
     // A deferred transaction snapshot: generation +1, but never WORLDLOAD. The bool says whether a world exists.
     std::function<void(registry::Result, bool world)> changed;
+    // Optional off-tick worker for building live reports (late drop tables, late writes, overdue turn reports).
+    // Unset (host tests): registry_live_publish builds synchronously as before.
+    std::function<void(std::function<void()>)> post_live_report;
     // Checked under store_mutex against the token/kind that gates all live accesses; false/missing fails closed.
     std::function<bool(uint32_t kind)> on_world_thread;
     std::function<bool(registry::stage::LiveData*, std::string*)> prepare; // optional copied-base preparation on first use

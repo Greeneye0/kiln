@@ -124,7 +124,26 @@ struct LiveState {
         registry::FieldRef field;
         std::string guid;
     };
-    std::vector<Pending> pending_tables;  // drop-table fields whose table the world has not loaded yet
+    struct PendingTables {
+        std::unordered_map<std::string, std::vector<registry::FieldRef>> by_guid;  // lowercase GUID -> pending fields
+        std::set<registry::FieldRef> fields;                                      // O(log N) membership check
+        void add(const registry::FieldRef& field, const std::string& guid) {
+            if (fields.insert(field).second) by_guid[lower(guid)].push_back(field);
+        }
+        void clear() { by_guid.clear(), fields.clear(); }
+        bool empty() const { return fields.empty(); }
+        bool contains(const registry::FieldRef& field) const { return fields.count(field) != 0; }
+        std::vector<registry::FieldRef> take(const std::string& lower_guid) {
+            std::vector<registry::FieldRef> out;
+            if (const auto it = by_guid.find(lower_guid); it != by_guid.end()) {
+                out = std::move(it->second);
+                by_guid.erase(it);
+                for (const auto& f : out) fields.erase(f);
+            }
+            return out;
+        }
+    };
+    PendingTables pending_tables;  // drop-table fields whose table the world has not loaded yet
     // drop tables bound: the fields and the stack slots their layers are on, by the table's GUID (lower case), so a table
     // newcontent repoints (selector stacks copied to near memory) is bound again over the stacks the game reads now
     std::map<std::string, std::vector<registry::FieldRef>> table_fields;
@@ -177,6 +196,14 @@ struct LiveState {
     std::map<std::pair<uintptr_t, uint32_t>, uintptr_t> row_cells;  // (rows header, loca id) -> a tooltipRow's own cell (int32)
     std::map<registry::FieldRef, LiveField> fields;  // bound world fields and their report readers
     bool tables_changed = false;
+    uint64_t tables_changed_at = 0;  // timestamp when tables_changed last became true
+    bool defer_table_bind = false;  // scoped inside drops_table_loaded: avoids redundant registry_live_table calls
+    bool bg_report_dirty = false;
+    bool bg_report_immediate = false;
+    bool bg_report_running = false;
+    uint64_t bg_report_first_at = 0;
+    uint64_t bg_report_last_at = 0;
+    uint64_t bg_report_token = 0;
     registry::Result pending;  // the last application's report, waiting for registry_live_publish
     bool pending_set = false;
     bool pending_application = false;
@@ -254,7 +281,7 @@ struct LiveState {
     // live state, and puts no layer in the store: the turn puts them when it lands (registry_live_install_turn).
     struct Planning {
         std::map<registry::FieldRef, LiveField> fields;
-        std::vector<Pending> pending_tables;
+        PendingTables pending_tables;
         std::map<std::string, std::vector<registry::FieldRef>> table_fields;
         std::map<std::string, std::vector<uintptr_t>> table_addrs;
         std::vector<registry::Refusal> refused;
@@ -1356,6 +1383,12 @@ bool drop_appends_wanted(const Entry& table, std::vector<DropAppendItem>* out) {
     const registry::RegistrySpec* rs = g.in->schema->registry("drops");
     const FieldSpec* spec = rs ? rs->field("entries") : nullptr;
     if (fo == g.in->result.fields.end() || !spec) return false;
+    // Fast-path: element-only edits (e.g. entries[*].count.max) can never append stacks; skip walking the table and drop_tail.
+    const bool may_append = std::any_of(fo->second.chain.begin(), fo->second.chain.end(), [](const ChainRow& r) {
+        return (r.kind == registry::WriterKind::Registry || r.kind == registry::WriterKind::Check) && !r.stand_in && !r.element.on &&
+               (r.list == registry::ListOp::Append || r.list == registry::ListOp::Replace || r.op.set);
+    });
+    if (!may_append) return false;
     std::vector<const Field*> fp;
     std::string why;
     if (!drop_fields(&fp, &why)) return false;
@@ -1378,20 +1411,39 @@ bool drop_table_guid_of(const std::string& id, uint8_t out[16], std::string* why
 }
 [[maybe_unused]] const bool g_drop_table_guid_hooked = (registry_drop_table_guid = &drop_table_guid_of, true);
 
+uint64_t g_drop_eval_runs = 0;  // diagnostic/test counter: full evaluate_binding runs performed by bind_drops' LayerEval
+
 void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome& fo) {
     std::vector<const Field*> fields;
     std::string missing;
     if (!drop_fields(&fields, &missing)) return (void)fail(b, std::string("the drop-table member ") + missing + " is missing on this game build");
     std::vector<Field> fs;
+    fs.reserve(fields.size());
     for (const Field* f : fields) fs.push_back(*f);
     const std::vector<DropStackRef> refs = game_stacks(b->entry.addr);
     const size_t n = refs.size();
     const std::string tg = lower(guid_text(b->entry.guid));
+    // Pre-resolve game stack item values once per bind instead of re-reading and looking them up on every slot evaluation.
+    std::vector<Value> game_items;
+    game_items.reserve(n);
+    for (const DropStackRef& r : refs) game_items.push_back(game_item(r));
+    Value game;
+    {
+        std::vector<Value> list;
+        list.reserve(n);
+        for (size_t j = 0; j < n; ++j)
+            list.push_back(drop_entry(game_items[j], fs, [&](size_t k) {
+                SlotBytes bytes{};
+                below_band(0, refs[j].addr + fs[k].offset, fs[k].bytes, bytes.data());
+                return bytes;
+            }));
+        game = Value::of_list(std::move(list));
+    }
     // G6b: what the registry appends past the game's stacks, and where kiln.content made those stacks
     DropTail tail;
     std::string why;
     const ChainRow* bad = nullptr;
-    if (!drop_tail(fo, b->spec, game_list(refs, fs, 0), &tail, &why, b->band == 0, &bad)) {
+    if (!drop_tail(fo, b->spec, game, &tail, &why, b->band == 0, &bad)) {
         // a read binds its placeholder row (no edit) where no other mod's row is left (registry_live_read): it appends nothing,
         // and its slots' evaluations fall back to the value below as before the drop-stack add
         if (!g.reading) {
@@ -1400,7 +1452,7 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
             return;
         }
         tail = DropTail{};
-        tail.v0 = game_list(refs, fs, 0);
+        tail.v0 = game;
     }
     std::vector<uintptr_t> added;
     DropAppendState built;
@@ -1430,50 +1482,133 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
     const size_t r0 = tail.band0, rall = tail.items.size();
     const size_t m = b->band ? n + r0 : n;          // the list this band's rows are evaluated over
     const size_t size = n + (b->band ? rall : r0);  // and what they make of it
-    std::vector<DropStackRef> all = refs;           // the stacks of the list: the game's, then the appended ones made so far
-    for (uintptr_t a : added) all.push_back(DropStackRef{a, 0, kDropAddedRegistry});
-    std::vector<Value> items = tail.items;
-    // the list below this band, the slot being evaluated taken from its own value below; an appended stack not made yet is
-    // what the generation-0 rows make of it
-    auto list_at = [all, fs, n, m, items, v0 = tail.v0, band = b->band](size_t mine_stack, size_t mine_leaf, const uint8_t* below) {
-        std::vector<Value> list;
-        for (size_t j = 0; j < m; ++j) {
-            if (j >= all.size()) {
-                list.push_back(v0.list[j]);
-                continue;
-            }
-            list.push_back(drop_entry(j < n ? game_item(all[j]) : items[j - n], fs, [&](size_t k) {
-                SlotBytes bytes{};
-                if (j == mine_stack && k == mine_leaf) std::memcpy(bytes.data(), below, fs[k].bytes);
-                else below_band(band, all[j].addr + fs[k].offset, fs[k].bytes, bytes.data());
-                return bytes;
-            }));
-        }
-        return Value::of_list(std::move(list));
-    };
     const registry::RegistrySpec* drops = g.in->schema->registry("drops");
-    const size_t bound = std::min(all.size(), size);  // the stacks this band writes: its list's and those it appends, made so far
+
+    // Share drop-table evaluation state and an epoch-validated result cache across all 4 * bound slot lambdas,
+    // turning a single flush from O(m^2 * E) (or O(m^3) across band 0 + band 1) into O(m * E).
+    struct DropEvalShared {
+        std::shared_ptr<Binding> b;
+        std::vector<DropStackRef> all;
+        std::vector<Field> fs;
+        std::vector<FieldSpec> lspecs;
+        size_t n = 0, m = 0, size = 0;
+        std::vector<Value> item_values;  // size == all.size(): pre-resolved item values for game and appended stacks
+        Value v0;
+        uint8_t band = 0;
+        struct Cache {
+            uint64_t epoch = 0;
+            bool valid = false;
+            bool ok = false;
+            Value result;
+            std::string why;
+            std::vector<SlotBytes> inputs;  // m * fs.size()
+        } cache;
+
+        Value build_list(const std::vector<SlotBytes>& inputs) const {
+            std::vector<Value> list;
+            list.reserve(m);
+            const size_t nf = fs.size();
+            for (size_t j = 0; j < m; ++j) {
+                if (j >= all.size()) {
+                    list.push_back(v0.list[j]);
+                    continue;
+                }
+                list.push_back(drop_entry(item_values[j], fs, [&](size_t k) -> const SlotBytes& { return inputs[j * nf + k]; }));
+            }
+            return Value::of_list(std::move(list));
+        }
+
+        const Value* eval_for(size_t i, size_t k, const uint8_t* below, Value* local_out, std::string* why) {
+            std::unique_lock<StoreMutex> lock(store_mutex(), std::defer_lock);
+            if (!store_locked_here()) lock.lock();
+            const size_t nf = fs.size();
+            const uint64_t cur_epoch = store_eval_epoch();
+            if (cache.valid && cache.epoch == cur_epoch &&
+                (i >= m || std::memcmp(below, cache.inputs[i * nf + k].data(), fs[k].bytes) == 0)) {
+                if (!cache.ok) {
+                    if (why) *why = cache.why;
+                    return nullptr;
+                }
+                return &cache.result;
+            }
+            std::vector<SlotBytes> cur_inputs(m * nf);
+            const size_t snap_stacks = std::min(m, all.size());
+            for (size_t j = 0; j < snap_stacks; ++j)
+                for (size_t l = 0; l < nf; ++l)
+                    below_band(band, all[j].addr + fs[l].offset, fs[l].bytes, cur_inputs[j * nf + l].data());
+            const bool synthetic = i < m && std::memcmp(below, cur_inputs[i * nf + k].data(), fs[k].bytes) != 0;
+            if (synthetic) std::memcpy(cur_inputs[i * nf + k].data(), below, fs[k].bytes);
+            const Value before = build_list(cur_inputs);
+            Value v;
+            std::string eval_why;
+            ++g_drop_eval_runs;
+            bool ok = evaluate_binding(b, before, &v, &eval_why);
+            if (ok && !keeps_stacks(v, before, m, size, &eval_why)) ok = fail(b, eval_why);
+            if (synthetic) {
+                if (!ok) {
+                    if (why) *why = eval_why;
+                    return nullptr;
+                }
+                *local_out = std::move(v);
+                return local_out;
+            }
+            cache.epoch = cur_epoch;
+            cache.valid = true;
+            cache.ok = ok;
+            cache.why = eval_why;
+            cache.inputs = std::move(cur_inputs);
+            if (!ok) {
+                cache.result = Value{};
+                if (why) *why = cache.why;
+                return nullptr;
+            }
+            cache.result = std::move(v);
+            return &cache.result;
+        }
+    };
+
+    auto shared = std::make_shared<DropEvalShared>();
+    shared->b = b;
+    shared->all = refs;  // the stacks of the list: the game's, then the appended ones made so far
+    shared->all.reserve(n + added.size());
+    for (uintptr_t a : added) shared->all.push_back(DropStackRef{a, 0, kDropAddedRegistry});
+    shared->fs = fs;
+    shared->lspecs.reserve(fs.size());
+    for (size_t k = 0; k < fs.size(); ++k) {
+        const FieldSpec* leaf_spec = drops ? drops->field(std::string("entries[].") + kDropLeaves[k].leaf) : nullptr;
+        shared->lspecs.push_back(leaf_spec ? *leaf_spec : FieldSpec{});
+    }
+    shared->n = n;
+    shared->m = m;
+    shared->size = size;
+    shared->v0 = std::move(tail.v0);
+    shared->band = b->band;
+    shared->item_values.reserve(shared->all.size());
+    for (size_t j = 0; j < shared->all.size(); ++j)
+        shared->item_values.push_back(j < n ? game_items[j] : tail.items[j - n]);
+
+    const size_t bound = std::min(shared->all.size(), size);  // the stacks this band writes: its list's and those it appends, made so far
     for (size_t i = 0; i < bound; ++i)
         for (size_t k = 0; k < fs.size(); ++k) {
-            const FieldSpec* leaf_spec = drops ? drops->field(std::string("entries[].") + kDropLeaves[k].leaf) : nullptr;
-            const FieldSpec lspec = leaf_spec ? *leaf_spec : FieldSpec{};
-            const Field fk = fs[k];
-            LayerEval ev = [b, list_at, i, k, fk, lspec, n, m, size](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
-                const Value before = list_at(i, k, below);
-                Value v;
-                if (!evaluate_binding(b, before, &v, why)) return false;
-                if (!keeps_stacks(v, before, m, size, why)) return fail(b, *why);
-                const Value* given = v.list[i].leaf(kDropLeaves[k].leaf);
-                if (!given && i < n) return fail(b, *why = std::string("no ") + kDropLeaves[k].leaf);
-                const Value x = given ? *given : appended_default(k, v.list[i]);
-                if (!in_range(lspec, x, why)) return fail(b, *why);
+            LayerEval ev = [shared, i, k](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+                std::string local_why;
+                std::string* w = why ? why : &local_why;
+                Value local;
+                const Value* res = shared->eval_for(i, k, below, &local, w);
+                if (!res) return false;
+                const Field& fk = shared->fs[k];
+                const FieldSpec& lspec = shared->lspecs[k];
+                const Value* given = res->list[i].leaf(kDropLeaves[k].leaf);
+                if (!given && i < shared->n) return fail(shared->b, *w = std::string("no ") + kDropLeaves[k].leaf);
+                const Value x = given ? *given : appended_default(k, res->list[i]);
+                if (!in_range(lspec, x, w)) return fail(shared->b, *w);
                 KilnContentValue kv{};
                 if (fk.vt == KILN_CV_FLOAT) kv.type = KILN_CV_FLOAT, kv.f = x.as_double();
                 else kv.type = KILN_CV_INT, kv.i = std::llround(x.as_double());
-                if (!encode_kiln(fk, kv, out, why, kiln_field_name(b->ref) + "[]." + kDropLeaves[k].leaf)) return fail(b, *why);
+                if (!encode_kiln(fk, kv, out, w, kiln_field_name(shared->b->ref) + "[]." + kDropLeaves[k].leaf)) return fail(shared->b, *w);
                 return true;
             };
-            const uintptr_t at = all[i].addr + fields[k]->offset;
+            const uintptr_t at = shared->all[i].addr + fields[k]->offset;
             if (!put(b, index_of(KILN_CONTENT_DROPS, fields[k]), static_cast<int32_t>(i), at, fields[k]->bytes, std::move(ev)))
                 fail(b, "a stack of the table is not readable");
             else
@@ -1494,8 +1629,7 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
             if (walk[w].added != kDropAddedContent) continue;
             const DropStackRef c = walk[w];
             for (size_t k = 0; k < fs.size(); ++k) {
-                const FieldSpec* leaf_spec = drops ? drops->field(std::string("entries[].") + kDropLeaves[k].leaf) : nullptr;
-                const FieldSpec lspec = leaf_spec ? *leaf_spec : FieldSpec{};
+                const FieldSpec lspec = shared->lspecs[k];
                 const Field fk = fs[k];
                 LayerEval ev = [b, every, c, fs, k, fk, lspec](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
                     const Value element = drop_entry(game_item(c), fs, [&](size_t j) {
@@ -1527,20 +1661,22 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
     auto& tf = g.reading ? read_only_fields : (g.planning ? g.planning->table_fields : g.table_fields)[tg];
     if (std::find(tf.begin(), tf.end(), b->ref) == tf.end()) tf.push_back(b->ref);
     std::vector<LiveSlot> slots;
-    for (const DropStackRef& ref : all)
+    slots.reserve(shared->all.size() * fs.size());
+    for (const DropStackRef& ref : shared->all)
         for (const Field& f : fs) slots.push_back({ref.addr + f.offset, f.bytes});
     // an appended stack whose leaves are all zero is not there yet (made inert, the registry's layers not on it): no element
     fields_target().insert_or_assign(b->ref, LiveField{b->spec, std::move(slots),
-        [all, fs, n, items](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
+        [count = shared->all.size(), fs = std::move(fs), n, item_values = shared->item_values](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
             std::vector<Value> list;
-            for (size_t i = 0; i < all.size(); ++i) {
+            list.reserve(count);
+            for (size_t i = 0; i < count; ++i) {
                 const auto leaf = [&](size_t k) -> const SlotBytes& { return bytes[i * fs.size() + k]; };
                 if (i >= n) {
                     bool inert = true;
                     for (size_t k = 0; k < fs.size(); ++k) inert = inert && zero_bytes(leaf(k).data(), fs[k].bytes);
                     if (inert) continue;
                 }
-                list.push_back(drop_entry(i < n ? game_item(all[i]) : items[i - n], fs, leaf));
+                list.push_back(drop_entry(item_values[i], fs, leaf));
             }
             return Value::of_list(std::move(list));
         }});
@@ -3698,7 +3834,7 @@ void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, c
         if (b->kind == KILN_CONTENT_DROPS && !guid.empty()) {  // the game loads drop tables as it needs them
             if (g.reading) g.read_reason = "the drop table has not loaded in this world";
             else if (g.standin_mode) g.standin_tables.push_back({g.standin_mod, {fr, guid}});  // put when it loads, before its old rules
-            else (g.planning ? g.planning->pending_tables : g.pending_tables).push_back({fr, guid});
+            else (g.planning ? g.planning->pending_tables : g.pending_tables).add(fr, guid);
             return;
         }
         return refuse(fr, rows, "the entry is not in this world");
@@ -3893,10 +4029,13 @@ void refresh_drop_appends() {
 // review-j3c: a package taken out of a world keeps its restart fields as the start's boot back-end wrote them, until the next start
 // (the documented limit): whether a field is one, and the words kiln.log, the refusal row and registry.json "replay" give for a
 // package taken out (Result::stand_ins_out), which say what of it stays
-bool restart_field(const registry::FieldRef& ref, const registry::FieldOutcome& fo) {
-    const registry::RegistrySpec* rs = g.in->schema->registry(ref.registry);
+bool restart_field(const registry::Schema& schema, const registry::FieldRef& ref, const registry::FieldOutcome& fo) {
+    const registry::RegistrySpec* rs = schema.registry(ref.registry);
     const registry::FieldSpec* f = registry::is_raw_field(ref.field) ? (fo.raw_spec ? &*fo.raw_spec : nullptr) : rs ? rs->field(ref.field) : nullptr;
     return f && f->applies == registry::Applies::Restart;
+}
+bool restart_field(const registry::FieldRef& ref, const registry::FieldOutcome& fo) {
+    return restart_field(*g.in->schema, ref, fo);
 }
 std::string standin_out_text(const std::string& mod, const std::string& why) {
     size_t restart = 0;
@@ -4449,22 +4588,17 @@ std::string skipped_text(const StoreSkipped& s) {
     }
     return place + " was written by " + who + " after Kiln's layer: Kiln's " + (s.revert ? "revert" : "edit") + " not applied";
 }
-void report(bool application = true) {
-    g.report_owed = false;
-    g.tables_changed = false;
-    g.runtime_asked = false;  // this report asks kiln.assets' records again when a row needs a name (sfi R3)
-    g.runtime = {};
-    registry::Result r = g.in->result;
-    g.boot_written.clear();
-    for (const registry::OldWrite& w : g.in->old)
-        if (w.kind == registry::WriterKind::OldPatch) g.boot_written.insert({w.field.registry, w.field.id});
+void apply_standin_report(registry::Result& r, const registry::Schema& schema,
+                          const std::map<std::string, std::string>& standin_out,
+                          const std::set<std::pair<std::string, registry::FieldRef>>& standin_kept_out,
+                          const std::map<std::string, std::string>& standin_partial) {
     // J3c: a replayed package out of this world has no rows on its live fields (its stand-in layers came off); the field's value is
     // what lies below the registry there, unless a registry row the live rows rebuild says otherwise. Its restart fields keep their
     // rows and values: the start's boot back-end wrote them, and they stay until the next start (review-j3c)
-    for (const auto& [mod, why] : g.standin_out) {
+    for (const auto& [mod, why] : standin_out) {
         r.stand_ins_out[mod] = why;
         for (auto& [ref, fo] : r.fields) {
-            if (restart_field(ref, fo)) continue;
+            if (restart_field(schema, ref, fo)) continue;
             const size_t before = fo.chain.size();
             std::erase_if(fo.chain, [&](const ChainRow& c) { return c.stand_in && c.mod == mod; });
             if (fo.chain.size() == before) continue;
@@ -4478,20 +4612,34 @@ void report(bool application = true) {
     }
     // review-j3c: a package that stays in this world though a drop table loaded later refused it: that table's fields have no rows of
     // it (its layers there came off), one refusal row says why, registry.json "replay" says so
-    for (const auto& [mod, ref] : g.standin_kept_out) {
+    for (const auto& [mod, ref] : standin_kept_out) {
         const auto fo = r.fields.find(ref);
         if (fo == r.fields.end()) continue;
         std::erase_if(fo->second.chain, [&](const ChainRow& c) { return c.stand_in && c.mod == mod; });
         if (std::none_of(fo->second.chain.begin(), fo->second.chain.end(), [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; }))
             fo->second.result = registry::saves::before_registry(fo->second), fo->second.winner.clear();
     }
-    for (const auto& [mod, why] : g.standin_partial) {
+    for (const auto& [mod, why] : standin_partial) {
         r.stand_ins_partial[mod] = why;
         registry::Refusal x;
         x.mod = mod, x.source = "replay/" + mod + ".json";
         x.reason = "effect replay: " + mod + ": " + why;
         r.refused.push_back(std::move(x));
     }
+}
+void report(bool application = true) {
+    g.report_owed = false;
+    g.tables_changed = false;
+    g.tables_changed_at = 0;
+    g.bg_report_dirty = false;
+    g.bg_report_immediate = false;
+    g.runtime_asked = false;  // this report asks kiln.assets' records again when a row needs a name (sfi R3)
+    g.runtime = {};
+    registry::Result r = g.in->result;
+    g.boot_written.clear();
+    for (const registry::OldWrite& w : g.in->old)
+        if (w.kind == registry::WriterKind::OldPatch) g.boot_written.insert({w.field.registry, w.field.id});
+    apply_standin_report(r, *g.in->schema, g.standin_out, g.standin_kept_out, g.standin_partial);
     for (const auto& [ref, field] : g.fields) live_row(r, ref, field);
     for (const auto& [ref, field] : g.standin_fields)
         if (!g.fields.count(ref)) live_row(r, ref, field);  // J3c: a field only a replayed package's stand-in writes
@@ -4567,7 +4715,11 @@ void queue_change_report() {
 // stacks or drops binds that many), every 10 s.
 constexpr uint64_t kLateWaitMs = 2000, kLateScanMs = 10000, kLateWaitMaxMs = 60000;
 constexpr uint64_t kReportOwedMs = 3000;  // a landed turn's report the tick builds when no worker did (registry_live_build_report)
+constexpr uint64_t kTableReportDebounceMs = 2500;  // coalesce bursts of late drop-table loads before off-tick report rebuild
+constexpr uint64_t kTableReportMaxWaitMs = 10000;  // upper bound on coalescing continuous drop-table loads
+constexpr size_t kReportSlice = 256;               // fields/slots per store_mutex slice in build_report_sliced
 constexpr size_t kLateBatch = 1024;
+void (*g_report_slice_gap)() = nullptr;  // test-only: called between slices of build_report_sliced, outside store_mutex
 
 uint64_t late_signature(uintptr_t addr, uint8_t size) {
     uint8_t b[kSlotBytes] = {};
@@ -4596,7 +4748,7 @@ void late_seen() {  // what the report just built saw (report() calls it last); 
 }
 
 void late_check() {
-    if (!g.in || !g.applied || !g.have_report || g.pending_set || g.report_owed || g.late_slots.empty()) return;
+    if (!g.in || !g.applied || !g.have_report || g.pending_set || g.report_owed || g.bg_report_dirty || g.bg_report_running || g.late_slots.empty()) return;
     if (g.late_next >= g.late_slots.size()) {  // no look going on: one starts when it is due
         const uint64_t now = g_registry_now_ms();
         const bool moved = store_generation() != g.late_gen;
@@ -4617,6 +4769,16 @@ void late_check() {
                  static_cast<unsigned long long>(kLateWaitMaxMs / 1000));
         else
             LOGD("registry (live): a later write changed a field the registry writes: state/registry.json updated (%zu)", g.late_rebuilds);
+        if (g.in->post_live_report) {
+            const uint64_t now = g_registry_now_ms();
+            if (!g.bg_report_dirty) g.bg_report_first_at = now;
+            g.bg_report_last_at = now;
+            g.bg_report_dirty = true;
+            g.bg_report_immediate = true;
+            g.late_next = g.late_slots.size();
+            g.late_wait = std::min(wait * 2, kLateWaitMaxMs);
+            return;
+        }
         report(false);  // late_seen: what this report saw, no look going on
         g.late_wait = std::min(wait * 2, kLateWaitMaxMs);
         return;
@@ -4694,9 +4856,16 @@ bool refuse_removals(const std::map<registry::EntryRef, std::string>& failures) 
 }
 std::map<registry::EntryRef, std::string> failed_drop_exclusions(bool written) {
     std::map<registry::EntryRef, std::string> failed;
-    for (const auto& [ref, outcome] : g.in->result.fields) {
-        if (ref.registry != "drops" || ref.field != "entries") continue;
-        if (std::any_of(g.pending_tables.begin(), g.pending_tables.end(), [&](const auto& pending) { return pending.field == ref; })) continue;
+    for (auto it = g.in->result.fields.lower_bound({"drops", "", ""});
+         it != g.in->result.fields.end() && it->first.registry == "drops"; ++it) {
+        const auto& [ref, outcome] = *it;
+        if (ref.field != "entries") continue;
+        // Fast-path: check whether this drop table has any item-removal check row before touching pending_tables or decoding slots.
+        const bool has_removal = std::any_of(outcome.chain.begin(), outcome.chain.end(), [](const ChainRow& row) {
+            return row.kind == registry::WriterKind::Check && row.source.starts_with("removal:") && row.element.on;
+        });
+        if (!has_removal) continue;
+        if (g.pending_tables.contains(ref)) continue;
         const auto field = g.fields.find(ref);
         bool bound = field != g.fields.end();
         std::optional<Value> actual;
@@ -5305,6 +5474,14 @@ void registry_live_install(RegistryLive in) {
     g.pending_application = false;
     g.pending_change = false;
     g.tables_changed = false;
+    g.tables_changed_at = 0;
+    g.defer_table_bind = false;
+    g.bg_report_dirty = false;
+    g.bg_report_immediate = false;
+    g.bg_report_running = false;
+    g.bg_report_first_at = 0;
+    g.bg_report_last_at = 0;
+    ++g.bg_report_token;
     g.skipped_logged = 0;
     g.slot_places.clear();
     g.late_gen = g.late_at = g.late_wait = 0;
@@ -5378,19 +5555,220 @@ namespace {
 // (the world tick's publish, or the off-tick builder of a landed turn's report): a report older than one delivered is dropped.
 std::mutex g_deliver_mu;  // held while one report goes to the stage, never with store_mutex
 uint64_t g_delivered_seq = 0;
+// In-flight synchronous deliver() calls popped from g.pending on the tick with application=true (WORLDLOAD):
+// prevents a concurrent off-tick report from acquiring a higher seq and suppressing a pending WORLDLOAD delivery.
+std::atomic<uint32_t> g_pending_app_deliver{0};
 void deliver(uint64_t seq, const decltype(RegistryLive::report)& fn, registry::Result&& r, bool application) {
     std::lock_guard lock(g_deliver_mu);
     if (seq <= g_delivered_seq) return;
     g_delivered_seq = seq;
     fn(std::move(r), application);
 }
+
+// Sliced off-tick report builder shared by registry_live_build_report() (as_change=true, bumps generation via changed())
+// and background table/late-write refreshes posted through RegistryLive::post_live_report (as_change=false, report(..., false)).
+// Holds store_mutex() only for kReportSlice items at a time and yields between slices so neither DefaultInventoryAcquire
+// nor client Pre stalls on the lock. Returns false if the live state moved mid-build.
+bool build_report_sliced(bool as_change) {
+    uint64_t epoch = 0, bind = 0, gen = 0, start_seq = 0;
+    registry::Result r;
+    std::shared_ptr<const registry::Schema> schema;
+    std::map<std::string, std::string> standin_out, standin_partial;
+    std::set<std::pair<std::string, registry::FieldRef>> standin_kept_out;
+    {
+        std::lock_guard lock(store_mutex());
+        if (as_change) {
+            if (!g.in || !g.report_owed) return true;
+        } else {
+            if (!g.in || !g.have_report) return true;
+        }
+        if ((g.pending_set && g.pending_application) || g_pending_app_deliver.load(std::memory_order_acquire) != 0) return false;
+        // as report(): this report asks kiln.assets' run-time write records again when a row needs a name (sfi R3), never the
+        // last report's (emptied after it, or taken before the writes this report shows) (review-int)
+        g.runtime_asked = false, g.runtime = {};
+        epoch = g.epoch, bind = g.bind_epoch, gen = store_generation(), start_seq = g.report_seq;
+        schema = g.in->schema;
+        r.lines = g.in->result.lines, r.refused = g.in->result.refused, r.added = g.in->result.added, r.removed = g.in->result.removed;
+        r.definitions = g.in->result.definitions, r.removals = g.in->result.removals, r.game_texts = g.in->result.game_texts;
+        standin_out = g.standin_out;
+        standin_kept_out = g.standin_kept_out;
+        standin_partial = g.standin_partial;
+        g.boot_written.clear();
+        for (const registry::OldWrite& w : g.in->old)
+            if (w.kind == registry::WriterKind::OldPatch) g.boot_written.insert({w.field.registry, w.field.id});
+    }
+    auto moved = [&] {
+        if (!g.in || g.epoch != epoch || g.bind_epoch != bind || store_generation() != gen) return true;
+        if ((g.pending_set && g.pending_application) || g.report_seq != start_seq ||
+            g_pending_app_deliver.load(std::memory_order_acquire) != 0) return true;
+        return as_change ? !g.report_owed : !g.have_report;
+    };
+    // 1. Copy composed fields in slices.
+    {
+        std::map<registry::FieldRef, registry::FieldOutcome>::const_iterator it;
+        bool first = true;
+        for (;;) {
+            if (!first) std::this_thread::yield();
+            std::lock_guard lock(store_mutex());
+            if (moved()) return false;
+            if (first) it = g.in->result.fields.begin(), first = false;
+            for (size_t n = 0; it != g.in->result.fields.end() && n < kReportSlice; ++it, ++n)
+                r.fields.emplace_hint(r.fields.end(), *it);
+            if (it == g.in->result.fields.end()) break;
+        }
+    }
+    // 2. Apply stand-in refusal/partial adjustments off-lock (parity with report()).
+    if (schema) apply_standin_report(r, *schema, standin_out, standin_kept_out, standin_partial);
+    if (g_report_slice_gap) g_report_slice_gap();
+
+    struct WaitingField {
+        registry::FieldRef ref;
+        std::string waiting, waiting_by, waiting_of;
+    };
+    std::vector<WaitingField> waiting;
+    std::vector<LateSlot> late;
+    std::unordered_map<uintptr_t, std::string> places;
+
+    // 3. Evaluate live_row() over g.fields in slices.
+    {
+        std::map<registry::FieldRef, LiveField>::const_iterator f;
+        bool first = true;
+        for (;;) {
+            if (!first) {
+                if (g_report_slice_gap) g_report_slice_gap();
+                std::this_thread::yield();
+            }
+            std::lock_guard lock(store_mutex());
+            if (moved()) return false;
+            if (first) f = g.fields.begin(), first = false;
+            for (size_t n = 0; f != g.fields.end() && n < kReportSlice; ++f, ++n) {
+                live_row(r, f->first, f->second);
+                const std::string text = f->first.text();
+                for (const LiveSlot& slot : f->second.slots) {
+                    late.push_back({slot.addr, slot.size, 0});
+                    places.insert_or_assign(slot.addr, text);
+                }
+                if (!f->second.waiting.empty())
+                    waiting.push_back({f->first, f->second.waiting, f->second.waiting_by, f->second.waiting_of});
+            }
+            if (f == g.fields.end()) break;
+        }
+    }
+    // 4. Evaluate live_row() over stand-in-only fields in slices (parity with report()).
+    {
+        std::map<registry::FieldRef, LiveField>::const_iterator sf;
+        bool first = true;
+        for (;;) {
+            if (!first) std::this_thread::yield();
+            std::lock_guard lock(store_mutex());
+            if (moved()) return false;
+            if (first) sf = g.standin_fields.begin(), first = false;
+            for (size_t n = 0; sf != g.standin_fields.end() && n < kReportSlice; ++sf, ++n) {
+                if (!g.fields.count(sf->first)) live_row(r, sf->first, sf->second);
+                const std::string text = sf->first.text();
+                for (const LiveSlot& slot : sf->second.slots) places.insert_or_assign(slot.addr, text);
+            }
+            if (sf == g.standin_fields.end()) break;
+        }
+    }
+    // 5. late_seen's look, a slice at a time.
+    std::sort(late.begin(), late.end(), [](const LateSlot& a, const LateSlot& b) { return a.addr != b.addr ? a.addr < b.addr : a.size < b.size; });
+    late.erase(std::unique(late.begin(), late.end(), [](const LateSlot& a, const LateSlot& b) { return a.addr == b.addr && a.size == b.size; }), late.end());
+    for (size_t i = 0; i < late.size(); i += kReportSlice) {
+        if (i > 0) std::this_thread::yield();
+        std::lock_guard lock(store_mutex());
+        if (moved()) return false;
+        for (size_t j = i; j < std::min(late.size(), i + kReportSlice); ++j) late[j].sig = late_signature(late[j].addr, late[j].size);
+    }
+    // 6. report()'s tail under the lock; the copy registry_live_result keeps is made outside it.
+    std::vector<StoreSkipped> skipped;
+    size_t first = 0, live_end = 0;
+    {
+        std::lock_guard lock(store_mutex());
+        if (moved()) return false;
+        if (g.world && g.in->record_entry) for (const auto& [entry, body] : g.in->entry_bodies) {
+            auto values = body.value("registryFields", registry::json::object());
+            for (auto it = r.fields.lower_bound({entry.registry, entry.id, ""}); it != r.fields.end() && it->first.registry == entry.registry && it->first.id == entry.id; ++it)
+                if (!registry::is_raw_field(it->first.field) && values.contains(it->first.field)) values[it->first.field] = it->second.result.to_json();
+            g.in->record_entry(entry, values);
+        }
+        // review-abil: waiting timing moments (parity with report()).
+        for (const WaitingField& w : waiting) {
+            const auto fo = r.fields.find(w.ref);
+            if (fo == r.fields.end()) continue;
+            fo->second.result = Value{}, fo->second.winner = w.waiting_by;
+            registry::Line line;
+            line.field = w.ref, line.kind = registry::LineKind::Overridden, line.winner = w.waiting_by, line.loser = w.waiting_of;
+            line.text = w.ref.text() + ": " + w.waiting + "; " + (w.waiting_of.empty() ? std::string("its edit") : w.waiting_of + "'s edit") +
+                        " waits and writes nothing until one of the moment's events is free again";
+            r.lines.push_back(std::move(line));
+        }
+        first = r.refused.size();
+        for (const registry::Refusal& x : g.refused) r.refused.push_back(x);
+        live_end = r.refused.size();
+        skipped = store_skipped();
+        for (auto& [addr, place] : places) g.slot_places.insert_or_assign(addr, std::move(place));
+        for (const StoreSkipped& s : skipped) {
+            registry::Refusal x;
+            x.mod = s.mod, x.source = s.source, x.reason = skipped_text(s);
+            r.refused.push_back(std::move(x));
+        }
+    }
+    registry::Result reported = r;
+    uint64_t seq = 0;
+    decltype(RegistryLive::report) fn;
+    bool application = false;
+    {
+        std::lock_guard lock(store_mutex());
+        if (moved() || store_skipped_count() != skipped.size()) return false;
+        size_t logged = 0;
+        const size_t from_skipped = live_end + std::min(g.skipped_logged, skipped.size());
+        for (size_t i = first; i < r.refused.size() && logged < 50; ++i) {
+            if (i >= live_end && i < from_skipped) continue;
+            logf(registry::client_only_skip(r.refused[i]) ? KILN_LOG_INFO : KILN_LOG_WARN,
+                 "registry (live): %s%s", r.refused[i].mod.empty() ? "" : (r.refused[i].mod + ": ").c_str(), r.refused[i].reason.c_str());
+            ++logged;
+        }
+        const size_t to_log = (live_end - first) + (skipped.size() - std::min(g.skipped_logged, skipped.size()));
+        if (to_log > 50) logf(std::all_of(r.refused.begin() + first, r.refused.end(), registry::client_only_skip) ? KILN_LOG_INFO : KILN_LOG_WARN,
+                             "registry (live): ... and %zu more (state/registry.json)", to_log - 50);
+        g.skipped_logged = skipped.size();
+        g.tables_changed = false;
+        g.tables_changed_at = 0;
+        g.bg_report_dirty = false;
+        g.bg_report_immediate = false;
+        g.reported = std::move(reported);
+        g.have_report = true;
+        g.late_slots = std::move(late);
+        g.late_next = g.late_slots.size();
+        g.late_gen = store_generation();
+        g.late_at = g_registry_now_ms();
+        g.runtime_asked = false;
+        g.runtime = {};  // the records this report asked for go with it, as report()'s
+        seq = ++g.report_seq;
+        if (as_change) {
+            g.report_owed = false;
+            const bool change = bool(g.in->changed);
+            fn = change ? g.in->changed : g.in->report;
+            application = change && g.world != 0;
+        } else {
+            fn = g.in->report;
+            application = false;
+        }
+    }
+    if (fn) deliver(seq, fn, std::move(r), application);
+    return true;
+}
 }  // namespace
 
 void registry_live_publish() {
     decltype(RegistryLive::report) fn;
     registry::Result r;
-    bool application;
+    bool application = false;
     uint64_t seq = 0;
+    bool delivering_app = false;
+    decltype(RegistryLive::post_live_report) post_bg;
+    std::function<void()> bg_job;
     {
         std::lock_guard lock(store_mutex());
         if (!on_live_thread()) return; // keep retirement and publication queued for the world's next tick
@@ -5420,47 +5798,131 @@ void registry_live_publish() {
         }
         if (g.in) refresh_drop_appends();  // G6b: before the report below, which then lists the appended stacks
         application = g.pending_set && g.pending_application;
+        const bool async_reports = g.in && bool(g.in->post_live_report);
         if (g.tables_changed && g.have_report) {
             if (refuse_removals(failed_drop_exclusions(true))) {
                 const bool changed = g.pending_change;
                 const auto rollback = apply_changes(0, true, false, false);
                 g.pending_change = changed; // a late table refresh never emits another world event/generation
                 if (!rollback.error.empty()) LOGW("registry (live): drop exclusion rollback unverified: %s", rollback.error.c_str());
-            } else report(false);
+            } else if (async_reports) {
+                const uint64_t now = g_registry_now_ms();
+                const uint64_t changed_at = g.tables_changed_at ? g.tables_changed_at : now;
+                g.tables_changed = false;
+                g.tables_changed_at = 0;
+                if (!g.bg_report_dirty) {
+                    g.bg_report_first_at = changed_at;
+                    g.bg_report_last_at = changed_at;
+                } else {
+                    g.bg_report_last_at = std::max(g.bg_report_last_at, changed_at);
+                }
+                g.bg_report_dirty = true;
+            } else {
+                report(false);
+            }
         }
-        // a landed turn's report not built off the world thread in time (no worker asked for it): built here
+        // a landed turn's report not built off the world thread in time (no worker asked for it): built off-tick when
+        // post_live_report is wired, else synchronously on the tick
+        bool post_owed = false;
         if (g.report_owed && g.in && g_registry_now_ms() - g.report_owed_at >= kReportOwedMs) {
-            LOGI("registry (live): a landed turn's registry.json was not built off the world thread in %llu s: built on the world tick",
-                 static_cast<unsigned long long>(kReportOwedMs / 1000));
-            queue_change_report();
+            if (async_reports) {
+                if (!g.bg_report_running && !g.pending_set) {
+                    g.report_owed_at = g_registry_now_ms();
+                    post_owed = true;
+                }
+            } else {
+                LOGI("registry (live): a landed turn's registry.json was not built off the world thread in %llu s: built on the world tick",
+                     static_cast<unsigned long long>(kReportOwedMs / 1000));
+                queue_change_report();
+            }
         }
         late_check();  // writes made after the last report (registry-followups 1): a look every 2-10 s, a batch of slots a tick
         if (g_tool_wear_due) tool_wear_written();  // G11b: a hand-over to kiln.items that waited for the tick thread
         if (g_action_speed_due) action_speed_written();  // attr-gear: a hand-over to kiln.combat that waited for the tick thread
         if (g_mod_bonus_due) mod_bonus_written();        // lane modattr-equip: the same for mod attribute bonuses
-        if (!g.in || !g.pending_set) return;
-        r = std::move(g.pending);
-        seq = g.pending_seq;
-        const bool change = !application && g.pending_change && bool(g.in->changed);
-        fn = change ? g.in->changed : g.in->report;
-        if (change) application = g.world != 0; // changed() receives world presence, never a ready-event request
-        g.pending_set = false;
-        g.pending_application = false;
-        g.pending_change = false;
+
+        if (async_reports && !g.bg_report_running && !g.pending_set) {
+            bool launch_change = post_owed;
+            bool launch_refresh = false;
+            if (!launch_change && g.bg_report_dirty && !g.report_owed) {
+                const uint64_t now = g_registry_now_ms();
+                const bool quiet = now >= g.bg_report_last_at && (now - g.bg_report_last_at >= kTableReportDebounceMs);
+                const bool maxed = now >= g.bg_report_first_at && (now - g.bg_report_first_at >= kTableReportMaxWaitMs);
+                if (g.bg_report_immediate || quiet || maxed) launch_refresh = true;
+            }
+            if (launch_change || launch_refresh) {
+                g.bg_report_running = true;
+                const uint64_t token = ++g.bg_report_token;
+                if (launch_refresh) {
+                    g.bg_report_dirty = false;
+                    g.bg_report_immediate = false;
+                }
+                post_bg = g.in->post_live_report;
+                struct BgGuard {
+                    uint64_t token = 0;
+                    bool done = false;
+                    void finish(bool retry) {
+                        if (done) return;
+                        done = true;
+                        std::lock_guard lock(store_mutex());
+                        if (g.bg_report_token != token) return;
+                        g.bg_report_running = false;
+                        if (retry && g.in && g.have_report) {
+                            const uint64_t now = g_registry_now_ms();
+                            if (!g.bg_report_dirty) g.bg_report_first_at = now;
+                            g.bg_report_last_at = now;
+                            g.bg_report_dirty = true;
+                        }
+                    }
+                    ~BgGuard() { finish(false); }
+                };
+                auto guard = std::make_shared<BgGuard>();
+                guard->token = token;
+                bg_job = [guard = std::move(guard), launch_change]() mutable {
+                    bool ok = false;
+                    try {
+                        ok = build_report_sliced(launch_change);
+                    } catch (...) {
+                        guard->finish(false);
+                        throw;
+                    }
+                    guard->finish(!launch_change && !ok);
+                };
+            }
+        }
+
+        if (g.in && g.pending_set) {
+            r = std::move(g.pending);
+            seq = g.pending_seq;
+            const bool change = !application && g.pending_change && bool(g.in->changed);
+            fn = change ? g.in->changed : g.in->report;
+            if (change) application = g.world != 0; // changed() receives world presence, never a ready-event request
+            g.pending_set = false;
+            g.pending_application = false;
+            g.pending_change = false;
+            if (fn && application && !change) {
+                g_pending_app_deliver.fetch_add(1, std::memory_order_acq_rel);
+                delivering_app = true;
+            }
+        }
     }
-    if (fn) deliver(seq, fn, std::move(r), application);  // registry.json: the stage runner's writer makes it, with no lock of kiln.content's held
+    if (fn) {
+        struct AppGuard {
+            bool active;
+            ~AppGuard() {
+                if (active) g_pending_app_deliver.fetch_sub(1, std::memory_order_acq_rel);
+            }
+        } app_guard{delivering_app};
+        deliver(seq, fn, std::move(r), application);  // registry.json: the stage runner's writer makes it, with no lock of kiln.content's held
+    }
+    if (post_bg && bg_job) post_bg(std::move(bg_job));
 }
 
 void registry_live_table(const Entry& table) {
     std::lock_guard lock(store_mutex());
-    if (!g.in) return;
+    if (!g.in || g.defer_table_bind) return;
     const std::string guid = lower(guid_text(table.guid));
-    std::vector<registry::FieldRef> fields;
-    std::erase_if(g.pending_tables, [&](const LiveState::Pending& p) {
-        if (lower(p.guid) != guid) return false;
-        fields.push_back(p.field);
-        return true;
-    });
+    std::vector<registry::FieldRef> fields = g.pending_tables.take(guid);
     // bound before: its layers come off the stacks they are on (the game may read other stacks now) and go on again
     if (auto it = g.table_fields.find(guid); it != g.table_fields.end()) {
         for (const registry::FieldRef& f : it->second)
@@ -5475,8 +5937,11 @@ void registry_live_table(const Entry& table) {
         g.fields.erase(f);
         if (auto it = g.in->result.fields.find(f); it != g.in->result.fields.end()) bind(f, it->second);
     }
-    if (!fields.empty()) ++g.bind_epoch;
-    g.tables_changed |= !fields.empty();
+    if (!fields.empty()) {
+        ++g.bind_epoch;
+        g.tables_changed = true;
+        g.tables_changed_at = g_registry_now_ms();
+    }
 }
 
 // J3c: the stand-ins of a drop table the world loads now, before its old rules apply (a rule's op is computed on them)
@@ -5489,15 +5954,24 @@ void registry_live_table_stand_ins(const Entry& table) {
         by[p.first].push_back(p.second.field);
         return true;
     });
+    if (by.empty()) return;
     for (const std::string& mod : plan_order(by)) put_package(mod, by[mod], true);
+    ++g.bind_epoch;
 }
 
 void drops_table_loaded(const Entry& table) {
     std::lock_guard lock(store_mutex());
     registry_live_table_stand_ins(table);
-    if (drops_have_rules()) drops_apply_rules(table);  // the old packs' drop rules (they rebind the registry's too)
-    nc_drops_table(table);                             // new items' stacks; a repointed table gets the rules (and the registry) again
-    registry_live_table(table);                        // the registry's layers over the stacks the game reads now, rules or not
+    {
+        struct Defer {
+            bool prev;
+            Defer() : prev(g.defer_table_bind) { g.defer_table_bind = true; }
+            ~Defer() { g.defer_table_bind = prev; }
+        } defer;
+        if (drops_have_rules()) drops_apply_rules(table);  // the old packs' drop rules (registry rebind deferred until after nc_drops_table)
+        nc_drops_table(table);                             // new items' stacks; a repointed table gets the rules again (registry rebind deferred)
+    }
+    registry_live_table(table);                        // bind the registry's layers ONCE over the stacks the game reads now
 }
 
 std::optional<registry::Result> registry_live_result() {
@@ -6026,8 +6500,8 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
         const std::string& prefix = c.admit.prefix;
         // pending only for this change's own fields: a drop table another change or a GameStart item removal's
         // disabled slots wait for leaves an unrelated change Applied (registry-proof, 31.x)
-        const bool own_pending = std::any_of(g.pending_tables.begin(), g.pending_tables.end(), [&](const LiveState::Pending& p) {
-            const auto it = g.in->result.fields.find(p.field);
+        const bool own_pending = std::any_of(g.pending_tables.fields.begin(), g.pending_tables.fields.end(), [&](const registry::FieldRef& field) {
+            const auto it = g.in->result.fields.find(field);
             return it != g.in->result.fields.end() && std::any_of(it->second.chain.begin(), it->second.chain.end(),
                 [&](const ChainRow& row) { return row.source.rfind(prefix, 0) == 0; });
         });
@@ -6432,8 +6906,8 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
             if (std::none_of(p->result.fields.begin(), p->result.fields.end(), [&](const auto& kv) { return has_prefix(kv.second, prefix); }))
                 p->classic = "a call has nothing left in this world";
         }
-        for (const auto& pend : p->out.pending_tables)
-            if (const auto it = p->result.fields.find(pend.field); it != p->result.fields.end() && has_prefix(it->second, prefix)) c.pending = true;
+        for (const auto& field : p->out.pending_tables.fields)
+            if (const auto it = p->result.fields.find(field); it != p->result.fields.end() && has_prefix(it->second, prefix)) c.pending = true;
         for (const auto& [ref, field] : p->out.fields)
             if (const auto it = p->result.fields.find(ref); it != p->result.fields.end() && has_prefix(it->second, prefix))
                 for (const LiveSlot& slot : field.slots) c.slots.push_back(slot.addr);
@@ -6512,8 +6986,8 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     // review of LOOT-2: a drop table the preparation found unloaded that the game has loaded since. With no live field waiting
     // for it (the pass is the first to edit it) its load moved no epoch, and the plan would leave its fields waiting for a load
     // that has happened: never written in this world. Stale in the bindings, as a load of a table the live state waits for is.
-    const bool table_loaded = std::any_of(p->out.pending_tables.begin(), p->out.pending_tables.end(),
-                                          [](const LiveState::Pending& t) { return reg(KILN_CONTENT_DROPS).lookup(t.guid) != nullptr; });
+    const bool table_loaded = std::any_of(p->out.pending_tables.by_guid.begin(), p->out.pending_tables.by_guid.end(),
+                                          [](const auto& kv) { return reg(KILN_CONTENT_DROPS).lookup(kv.first) != nullptr; });
     if (g.bind_epoch != p->bind_epoch || table_loaded || !p->classic.empty()) {
         // stale only in its bindings: prepared again unless asked; a turn the preparation does not cover lands the classic way
         if (p->classic.empty() && !(flags & kRegistryInstallAnyway)) return free_later(std::move(p)), *stale = 2, KILN_ERR_UNAVAILABLE;
@@ -6616,123 +7090,7 @@ void registry_live_discard(uint64_t ticket) {
 }
 
 bool registry_live_build_report() {
-    // report()'s steps, the store's lock held a slice at a time: the composition copied, each bound field's live row, each slot
-    // the later-writes look watches; then, if nothing moved, published as report(false) and queue_change_report() would
-    uint64_t epoch = 0, bind = 0, gen = 0;
-    registry::Result r;
-    std::vector<std::pair<registry::FieldRef, LiveField>> fields;
-    {
-        std::lock_guard lock(store_mutex());
-        if (!g.in || !g.report_owed) return true;
-        // as report(): this report asks kiln.assets' run-time write records again when a row needs a name (sfi R3), never the
-        // last report's (emptied after it, or taken before the writes this report shows) (review-int)
-        g.runtime_asked = false, g.runtime = {};
-        epoch = g.epoch, bind = g.bind_epoch, gen = store_generation();
-        r.lines = g.in->result.lines, r.refused = g.in->result.refused, r.added = g.in->result.added, r.removed = g.in->result.removed;
-        r.definitions = g.in->result.definitions, r.removals = g.in->result.removals;
-        g.boot_written.clear();
-        for (const registry::OldWrite& w : g.in->old)
-            if (w.kind == registry::WriterKind::OldPatch) g.boot_written.insert({w.field.registry, w.field.id});
-    }
-    auto moved = [&] { return !g.in || !g.report_owed || g.epoch != epoch || g.bind_epoch != bind || store_generation() != gen; };
-    // the composition and the bindings, a slice at a time (unchanged epochs: the maps did not change, the iterators hold)
-    {
-        std::map<registry::FieldRef, registry::FieldOutcome>::const_iterator it;
-        bool first = true;
-        for (;;) {
-            std::lock_guard lock(store_mutex());
-            if (moved()) return false;
-            if (first) it = g.in->result.fields.begin(), first = false;
-            for (size_t n = 0; it != g.in->result.fields.end() && n < kPlanSlice; ++it, ++n) r.fields.emplace_hint(r.fields.end(), *it);
-            if (it == g.in->result.fields.end()) break;
-        }
-        std::map<registry::FieldRef, LiveField>::const_iterator f;
-        first = true;
-        for (;;) {
-            std::lock_guard lock(store_mutex());
-            if (moved()) return false;
-            if (first) f = g.fields.begin(), first = false;
-            for (size_t n = 0; f != g.fields.end() && n < kPlanSlice; ++f, ++n) {
-                fields.emplace_back(f->first, f->second);
-                live_row(r, f->first, f->second);
-            }
-            if (f == g.fields.end()) break;
-        }
-    }
-    // late_seen's look, a slice at a time
-    std::vector<LateSlot> late;
-    for (const auto& [ref, field] : fields)
-        for (const LiveSlot& slot : field.slots) late.push_back({slot.addr, slot.size, 0});
-    std::sort(late.begin(), late.end(), [](const LateSlot& a, const LateSlot& b) { return a.addr != b.addr ? a.addr < b.addr : a.size < b.size; });
-    late.erase(std::unique(late.begin(), late.end(), [](const LateSlot& a, const LateSlot& b) { return a.addr == b.addr && a.size == b.size; }), late.end());
-    for (size_t i = 0; i < late.size(); i += kPlanSlice) {
-        std::lock_guard lock(store_mutex());
-        if (moved()) return false;
-        for (size_t j = i; j < std::min(late.size(), i + kPlanSlice); ++j) late[j].sig = late_signature(late[j].addr, late[j].size);
-    }
-    std::unordered_map<uintptr_t, std::string> places;
-    for (const auto& [ref, field] : fields)
-        for (const LiveSlot& slot : field.slots) places.insert_or_assign(slot.addr, ref.text());
-    // report()'s tail under the lock; the copy registry_live_result keeps is made outside it
-    std::vector<StoreSkipped> skipped;
-    size_t first = 0, live_end = 0;
-    {
-        std::lock_guard lock(store_mutex());
-        if (moved()) return false;
-        if (g.world && g.in->record_entry) for (const auto& [entry, body] : g.in->entry_bodies) {
-            auto values = body.value("registryFields", registry::json::object());
-            for (auto it = r.fields.lower_bound({entry.registry, entry.id, ""}); it != r.fields.end() && it->first.registry == entry.registry && it->first.id == entry.id; ++it)
-                if (!registry::is_raw_field(it->first.field) && values.contains(it->first.field)) values[it->first.field] = it->second.result.to_json();
-            g.in->record_entry(entry, values);
-        }
-        first = r.refused.size();
-        for (const registry::Refusal& x : g.refused) r.refused.push_back(x);
-        live_end = r.refused.size();
-        skipped = store_skipped();
-        for (auto& [addr, place] : places) g.slot_places.insert_or_assign(addr, std::move(place));
-        for (const StoreSkipped& s : skipped) {
-            registry::Refusal x;
-            x.mod = s.mod, x.source = s.source, x.reason = skipped_text(s);
-            r.refused.push_back(std::move(x));
-        }
-    }
-    registry::Result reported = r;
-    uint64_t seq = 0;
-    decltype(RegistryLive::report) fn;
-    bool application = false;
-    {
-        std::lock_guard lock(store_mutex());
-        if (moved() || store_skipped_count() != skipped.size()) return false;
-        size_t logged = 0;
-        const size_t from_skipped = live_end + std::min(g.skipped_logged, skipped.size());
-        for (size_t i = first; i < r.refused.size() && logged < 50; ++i) {
-            if (i >= live_end && i < from_skipped) continue;
-            logf(registry::client_only_skip(r.refused[i]) ? KILN_LOG_INFO : KILN_LOG_WARN,
-                 "registry (live): %s%s", r.refused[i].mod.empty() ? "" : (r.refused[i].mod + ": ").c_str(), r.refused[i].reason.c_str());
-            ++logged;
-        }
-        const size_t to_log = (live_end - first) + (skipped.size() - std::min(g.skipped_logged, skipped.size()));
-        if (to_log > 50) logf(std::all_of(r.refused.begin() + first, r.refused.end(), registry::client_only_skip) ? KILN_LOG_INFO : KILN_LOG_WARN,
-                             "registry (live): ... and %zu more (state/registry.json)", to_log - 50);
-        g.skipped_logged = skipped.size();
-        g.tables_changed = false;
-        g.reported = std::move(reported);
-        g.have_report = true;
-        g.late_slots = std::move(late);
-        g.late_next = g.late_slots.size();
-        g.late_gen = store_generation();
-        g.late_at = g_registry_now_ms();
-        g.report_owed = false;
-        g.runtime = {};  // the records this report asked for go with it, as report()'s
-        // delivered from here, as registry_live_publish would deliver queue_change_report's (a change: the generation moves,
-        // never a ready event), so the stage's own copy of the report is made off the tick too
-        seq = ++g.report_seq;
-        const bool change = bool(g.in->changed);
-        fn = change ? g.in->changed : g.in->report;
-        application = change && g.world != 0;
-    }
-    if (fn) deliver(seq, fn, std::move(r), application);
-    return true;
+    return build_report_sliced(true);
 }
 
 KilnResult registry_live_revert(KilnOwner owner, uint64_t handle, RegistryLiveReply* out) {
@@ -6820,6 +7178,9 @@ void registry_live_world_stop() {
     g.drop_refresh.clear(); g.drop_appended.clear();  // G6b: kiln.content forgets the world's appended stacks too (drops_world_reset)
     g.link_removed.clear(); g.link_drops.clear(); g.link_layered.clear(); g.link_copies.clear();
     g.standin_partial.clear(); g.standin_kept_out.clear();
+    g.bg_report_dirty = false; g.bg_report_immediate = false; g.bg_report_running = false;
+    g.bg_report_first_at = 0; g.bg_report_last_at = 0; ++g.bg_report_token;
+    g.tables_changed = false; g.tables_changed_at = 0; g.report_owed = false;
     if (g.in) {
         compose_changes();
         queue_change_report();  // review2 N4: registry.json drops the ended world's live rows at the next pump
