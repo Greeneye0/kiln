@@ -11,6 +11,12 @@ const { parseCharacter, buildCharacter } = ch;
 import items from "../src/editor/data/items.json";
 import skills from "../src/editor/data/skills.json";
 
+// @ts-ignore: the editor is plain JavaScript
+import { readExactCharacter, writeExactCharacter } from "../src/editor/shared/character-exact.mjs";
+// @ts-ignore: the editor is plain JavaScript
+import { inventoryLayout } from "../src/editor/shared/inventory.mjs";
+import capacities from "../src/editor/data/backpack-capacities.json";
+
 const isItem = (id: number) => Object.hasOwn(items, id);
 const isSkill = (id: number) => Object.hasOwn(skills.nodes, id);
 const WORN = new Set(["Armour_Head", "Armour_UpperBody", "Armour_Arms", "Armour_LowerBody", "Armour_Feet", "Armour_Ring", "Shield", "HookShot", "Glider", "Backpack"]);
@@ -142,4 +148,45 @@ describe("the inventory header", () => {
     expect([c.main.length, c.extra.length, c._invUnsure]).toEqual([40, 32, false]);
     expect(Buffer.compare(buildCharacter(c), p)).toBe(0);
   });
+});
+
+// #320. The independent reader walks the equipment mask and references before the page counts.
+function largeBag(pages: number, stacks: number) {
+  const equipment: (E | null)[] = Array(16).fill(null);
+  for (const [slot, itemId] of [I.helm, I.shirt, I.gloves, I.pants, I.boots, I.glider, I.backpack].entries()) {
+    equipment[slot < 5 ? slot + 5 : slot + 9] = { slot, itemId, count: 1, level: 10 };
+  }
+  const prefix = Buffer.alloc(0x46 + 4);
+  prefix.writeUInt32LE(25, 0x3a);
+  prefix.writeUInt32LE(100, 0x3e);
+  return writeExactCharacter({
+    version: 6, equipment, references: [0, 1, null, null], mainPages: 5, backpackPages: pages,
+    main: Array.from({ length: 24 }, (_, slot) => ({ slot, itemId: I.diamond, count: slot + 1 })),
+    extra: Array.from({ length: stacks }, (_, slot) => ({ slot, itemId: I.mana, count: 1 })),
+    _prefix: prefix, _tail: Buffer.alloc(30), _legacyReferences: [],
+  });
+}
+
+for (const pages of [4, 8, 9, 16]) {
+  test(`#320 reads the full ${pages * 8}-slot backpack and edits both containers`, () => {
+    const n = Math.min(pages * 8 - 1, 60);
+    const bytes = largeBag(pages, n);
+    const c = read(bytes).character;
+    expect([c.main.length, c.extra.length, c._invUnsure]).toEqual([24, n, false]);
+    expect(inventoryLayout(c, items, capacities).all).toHaveLength(40 + pages * 8);
+    const edit = { ...c, main: c.main.slice(1), extra: [...c.extra, { ...EXTRA[0], slot: pages * 8 - 1 }] };
+    const after = buildCharacter(edit);
+    const exact = readExactCharacter(after, 6);
+    expect([exact.main.length, exact.extra.length, exact.extra.at(-1).slot]).toEqual([23, n + 1, pages * 8 - 1]);
+    expect(ch.inventoryMatches(after, 6, edit)).toBe(true);
+    expect(ch.inventoryMatches(bytes, 6, edit)).toBe(false);
+  });
+}
+test("#320 refuses unreadable blocks and differing stacks before writing", () => {
+  const bytes = largeBag(16, 0);
+  const c = read(bytes).character;
+  expect(inventoryLayout(c, items, capacities).all).toHaveLength(168);
+  expect(ch.inventoryMatches(bytes, 6, c)).toBe(true);
+  expect(ch.inventoryMatches(bytes.subarray(0, -1), 6, c)).toBe(false);
+  expect(ch.inventoryMatches(bytes, 6, { ...c, main: [{ ...c.main[0], count: 99 }, ...c.main.slice(1)] })).toBe(false);
 });

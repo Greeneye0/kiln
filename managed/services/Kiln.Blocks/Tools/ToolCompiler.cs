@@ -141,8 +141,14 @@ internal static class ToolFamilyRuntime
         if(result==6)return $"{name}: the mod owner is no longer active (error {result}); no tool action is admitted";
         var cap=getCapability??Capabilities.Get;
         var service=cap("kiln.tools");
-        if(service.State==CapabilityState.Unavailable&&service.Reason is CapabilityReason.ServiceMissing or CapabilityReason.ServiceOlder or CapabilityReason.Offline)
-            return $"{name}: the native building-tool service is unavailable ({FormatCap(service)}); no tool action is admitted (error {result})";
+        if(service.State==CapabilityState.Unavailable) {
+            if(service.Reason is CapabilityReason.ServiceMissing or CapabilityReason.ServiceOlder or CapabilityReason.Offline)
+                return $"{name}: the native building-tool service is unavailable ({FormatCap(service)}); no tool action is admitted (error {result})";
+            if(service.Reason==CapabilityReason.Policy)
+                return $"{name}: the native building-tool service is disabled by policy ({FormatCap(service)}); no tool action is admitted (error {result})";
+            if(service.Reason==CapabilityReason.Faulted)
+                return $"{name}: the native building-tool service was refused or faulted ({FormatCap(service)}); no tool action is admitted (error {result})";
+        }
         var hasRemove=block.Primary.Mode==TerrainToolMode.Remove||block.Secondary.Mode==TerrainToolMode.Remove;
         var hasAdd=block.Primary.Mode==TerrainToolMode.Add||block.Secondary.Mode==TerrainToolMode.Add;
         var concrete=new List<string>();

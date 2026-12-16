@@ -6,7 +6,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../ui';
 import { items, itemName } from '../src/gamedata.js';
 import capacities from '../data/backpack-capacities.json';
-import { inventoryLayout, entryAt, replaceSlots, keyOf } from '../shared/inventory.mjs';
+import { inventoryLayout, inventoryPlace, slotNumber, entryAt, replaceSlots, keyOf } from '../shared/inventory.mjs';
 import { t } from '../../i18n';
 import { Inspector } from './Inspector.jsx';
 import { Catalog } from './Catalog.jsx';
@@ -124,14 +124,8 @@ export default function Inventory({ model, setModel }) {
     if (scroller.current) ro.observe(scroller.current);
     return () => ro.disconnect();
   }, [layout.bag.length]);
-  const slotNo = (key) => (layout.bag.indexOf(key) >= 0 ? layout.bag.indexOf(key) + 1 : Number(key.split(':')[1]) + 1);
-  // The same container-aware names label slots, pending moves and catalog destinations.
-  const placeOf = (key) => {
-    const [c, s] = key.split(':'); const i = Number(s);
-    if (c === 'main' && i >= 16 && i < 24) return t('editor.inventory.place.swap', { n: i - 15 });
-    if (c === 'main' && i >= 24 && i < 32) return t('editor.inventory.place.action', { n: i - 23 });
-    return t('editor.inventory.place.backpack', { n: slotNo(key) });
-  };
+  const slotNo = (key) => slotNumber(layout, key);
+  const placeOf = (key) => inventoryPlace(layout, key, t);
   const modItems = layout.all.filter((k) => isModItem(bySlot.get(k)));
 
   return (

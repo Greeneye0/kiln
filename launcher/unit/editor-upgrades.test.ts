@@ -9,7 +9,7 @@ import { EditorEnv } from "../src/editor/kiln/env.jsx";
 // @ts-ignore
 import { Stepper, UpgradePick, RarityPick } from "../src/editor/kiln/parts.jsx";
 // @ts-ignore
-import { newEntry } from "../src/editor/src/gamedata.js";
+import { newEntry, itemName } from "../src/editor/src/gamedata.js";
 // @ts-ignore: a namespace, so a rule missing from the module fails its own tests
 import * as levels from "../src/editor/kiln/levels.js";
 // @ts-ignore
@@ -419,4 +419,22 @@ test("the real save API refuses non-byte levels and upgrades before serializatio
     const changed = { ...model, main: model.main.map((e: Entry, i: number) => i === 0 ? { ...e, [key]: value } : e) };
     await expect(api.writeSave(file.path, changed)).rejects.toThrow("Item levels and upgrades must be whole numbers from 0 to 255.");
   }
+});
+
+test("#320 the save API identifies both items and the displayed slot in each container", async () => {
+  const [file] = await api.listSaves();
+  const model = await api.openSave(file.path);
+  const [a, b] = model.main;
+  for (const [container, n] of [["main", 1], ["extra", 25]] as const) {
+    const changed = { ...model, [container]: [{ ...a, slot: 0 }, { ...b, slot: 0 }] };
+    await expect(api.writeSave(file.path, changed)).rejects.toThrow(`${n} · ${itemName(a.itemId)} / ${itemName(b.itemId)}`);
+  }
+});
+
+test("#320 the save API rejects a stack outside the saved backpack even with an edited page count", async () => {
+  const [file] = await api.listSaves();
+  const model = await api.openSave(file.path);
+  const changed = { ...model, backpackPages: 16, extra: [{ ...model.main[0], slot: 127 }] };
+  await expect(api.writeSave(file.path, changed)).rejects.toThrow();
+  expect((await api.openSave(file.path)).extra).toEqual(model.extra);
 });

@@ -7454,6 +7454,19 @@
           "gamePending": true
         },
         {
+          "title": "Character Editor",
+          "text": "The editor reads backpacks with up to 128 slots and verifies the inventory before saving. This fixes a risk of damaging the character when adding or removing items in larger backpacks. Thanks to Kenne0610 for the report.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Custom building tools",
+          "text": "Kiln recognizes the material picker, brush preview and terrain filter on game client 27410447 again. Authors get a specific reason when a tool cannot run. Thanks to Aeve for the report.",
+          "area": "tools",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Editors with their own loader",
           "text": "The launcher checks an editor’s files together before import. Doctor explains which loader files conflict and what repairing Kiln can restore.",
           "area": "launcher",

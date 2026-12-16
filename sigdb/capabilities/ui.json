@@ -1153,11 +1153,11 @@
       "writes": [
         {
           "what": "the ammo list's selection and reveal driven by Kiln",
-          "at": "native/services/tools/ammo_runtime.inl:479-489"
+          "at": "native/services/tools/ammo_runtime.inl:481-491"
         }
       ],
       "evidence": [
-        "native/services/tools/ammo_runtime.inl:479-489",
+        "native/services/tools/ammo_runtime.inl:481-491",
         "sigdb/symbols/client.d/tools-presentation.json:553-570"
       ],
       "confidence": "guess",
@@ -1178,11 +1178,11 @@
       "writes": [
         {
           "what": "the ammo list's selection and reveal driven by Kiln",
-          "at": "native/services/tools/ammo_runtime.inl:479-489"
+          "at": "native/services/tools/ammo_runtime.inl:481-491"
         }
       ],
       "evidence": [
-        "native/services/tools/ammo_runtime.inl:479-489",
+        "native/services/tools/ammo_runtime.inl:481-491",
         "sigdb/symbols/client.d/tools-presentation.json:553-570"
       ],
       "confidence": "guess",
@@ -1203,11 +1203,11 @@
       "writes": [
         {
           "what": "the ammo list's selection and reveal driven by Kiln",
-          "at": "native/services/tools/ammo_runtime.inl:479-489"
+          "at": "native/services/tools/ammo_runtime.inl:481-491"
         }
       ],
       "evidence": [
-        "native/services/tools/ammo_runtime.inl:479-489",
+        "native/services/tools/ammo_runtime.inl:481-491",
         "sigdb/symbols/client.d/tools-presentation.json:553-570"
       ],
       "confidence": "guess",

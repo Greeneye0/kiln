@@ -873,9 +873,14 @@ def main_qualify(argv):
 
 # ---- check ----
 
+def _steam_build_key(record):
+    build = record.get("steam_build")
+    return build if type(build) is int else 0
+
+
 def newest(records):
     """The record of the newest build: highest steam_build (a record without one counts as oldest)."""
-    return max(records, key=lambda r: (r[1].get("steam_build", 0), r[0].name))
+    return max(records, key=lambda r: (_steam_build_key(r[1]), r[0].name))
 
 
 def lost_qualifications(verified):
@@ -883,14 +888,15 @@ def lost_qualifications(verified):
     if len(verified) < 2:
         return {}
     _, current = newest(verified)
+    current_build = current.get("steam_build")
     names = current.get("qualified", {})
-    if not isinstance(names, dict):
+    if type(current_build) is not int or not isinstance(names, dict):
         return {}  # qualified_problems reports the malformed record.
     last = {}
     for _, record in verified:
         build = record.get("steam_build")
         prior = record.get("qualified", {})
-        if type(build) is not int or build >= current.get("steam_build", 0) or not isinstance(prior, dict):
+        if type(build) is not int or build >= current_build or not isinstance(prior, dict):
             continue
         for name in prior.keys() - names.keys():
             last[name] = max(last.get(name, 0), build)
@@ -1001,11 +1007,21 @@ def server_character_upload_result_problem(sha, steam_build, wire_path, defs_pat
     if head[pos:].strip():
         return (f"server character wire classifier {wire_path.name} upload_result must contain exact SHA-256 "
                 "classification branches followed only by return UploadResult::Unknown.")
-    if require_sha and (not isinstance(sha, str) or len(sha) != 64 or sha not in classified):
-        tag = f"{steam_build} ({sha[:12]}...)" if isinstance(sha, str) and len(sha) >= 12 else str(steam_build)
-        return (f"server character upload_result allowlist (native/services/characters/server_wire.h) does not classify "
-                f"server build {tag}. Verify ParseUpload/Reassemble HasEntity vs IsNew semantics on the archived exe "
-                "and update upload_result and native/services/characters/tests/server_characters_sigdb_test.py.")
+    if require_sha:
+        if not isinstance(sha, str) or len(sha) != 64 or sha not in classified:
+            tag = f"{steam_build} ({sha[:12]}...)" if isinstance(sha, str) and len(sha) >= 12 else str(steam_build)
+            return (f"server character upload_result allowlist (native/services/characters/server_wire.h) does not classify "
+                    f"server build {tag}. Verify ParseUpload/Reassemble HasEntity vs IsNew semantics on the archived exe "
+                    "and update upload_result, SERVER_CHARACTER_RESULTS in tools/sigport/build_record.py, and "
+                    "native/services/characters/tests/server_characters_sigdb_test.py.")
+        measured = SERVER_CHARACTER_RESULTS.get(steam_build)
+        actual = classified[sha]
+        if measured is None:
+            return (f"server {steam_build}: no measured parser result. Check ParseUpload and Reassemble and add "
+                    "the result to SERVER_CHARACTER_RESULTS in tools/sigport/build_record.py before qualifying this build.")
+        if actual != measured:
+            return (f"server {steam_build}: upload_result in {wire_path.name} returns {actual}, "
+                    f"but ParseUpload and Reassemble require {measured}.")
     if defs_path is not None and Path(defs_path).is_file():
         try:
             doc = json.loads(Path(defs_path).read_text(encoding="utf-8"))
@@ -1020,14 +1036,15 @@ def server_character_upload_result_problem(sha, steam_build, wire_path, defs_pat
         if missing:
             return (f"server character upload_result allowlist (native/services/characters/server_wire.h) is missing "
                     f"qualified server build(s) {', '.join(missing)}. Verify ParseUpload/Reassemble semantics and "
-                    "update upload_result and native/services/characters/tests/server_characters_sigdb_test.py.")
+                    "update upload_result, SERVER_CHARACTER_RESULTS in tools/sigport/build_record.py, and "
+                    "native/services/characters/tests/server_characters_sigdb_test.py.")
         for b in builds:
             build = b.get("steam_build")
             measured = SERVER_CHARACTER_RESULTS.get(build)
             actual = classified[b["exe_sha256"]]
             if measured is None:
                 return (f"server {build}: no measured parser result. Check ParseUpload and Reassemble and add "
-                        "the result to SERVER_CHARACTER_RESULTS before qualifying this build.")
+                        "the result to SERVER_CHARACTER_RESULTS in tools/sigport/build_record.py before qualifying this build.")
             if actual != measured:
                 return (f"server {build}: upload_result in {wire_path.name} returns {actual}, "
                         f"but ParseUpload and Reassemble require {measured}.")

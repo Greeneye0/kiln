@@ -134,6 +134,7 @@ static KilnResult KILN_CALL describe_difference(uintptr_t at,size_t size,char* n
 static KilnGateFunctionsApi fake_gf_api{};
 static KilnOwner revoked_owner{};
 static bool statuses_closed{};
+static bool layout_preserved_during_revoke{};
 static KilnCapsApi fake_caps{};
 struct Capability {uint32_t state,reason;std::string text;};
 static std::map<std::string,Capability> capabilities;
@@ -162,7 +163,9 @@ static KilnResult KILN_CALL raw(KilnOwner,uintptr_t target,const KilnHookOrder*,
 static KilnResult KILN_CALL revoke(KilnHandle) {return KILN_OK;}
 static KilnResult KILN_CALL revoke_owner(KilnOwner owner) {
     revoked_owner=owner;statuses_closed=!kiln_tools_hook_installed(KILN_TOOL_HOOK_IDENTITY)&&
-        (!fake_caps.report||capabilities["tools.identity"].state==KILN_CAP_UNAVAILABLE);return KILN_OK;
+        (!fake_caps.report||capabilities["tools.identity"].state==KILN_CAP_UNAVAILABLE);
+    layout_preserved_during_revoke=!ammo::legacy_layout()&&ammo::selected_offset()==0xa00&&ammo::valid_offset()==0xa08;
+    return KILN_OK;
 }
 static void KILN_CALL owner_revoke(KilnOwner owner) {revoked_owner=owner;}
 // the core's answer: the build record of the reported client qualifies tools.presentation (no other name here)
@@ -373,7 +376,35 @@ int main() {
     report_caps();CHECK(capabilities["tools.identity"].reason==KILN_CAP_REASON_CONFLICT&&capabilities["tools.identity"].text.find("tools/RootIdentity")!=std::string::npos);
     clear_conflicts();CHECK(conflict_of(KILN_TOOL_HOOK_IDENTITY).empty()&&conflict_of(KILN_TOOL_HOOK_COUNT).empty());
     report_caps();CHECK(capabilities["tools.identity"].reason==KILN_CAP_REASON_SYMBOL_MISSING);
-    fake.feature=&catalog_fixture_feature;fake_caps.report=nullptr;qualification_state=KILN_CODE_ORIGINAL;
+    // Review regression: setup_layout() captures ui/ammo.held_info before selector taps install, rejects selected inside
+    // the 40-byte header, and uninstall keeps the expanded layout intact until after hooks are revoked.
+    {
+        static int64_t reg_selected=0xa00,reg_held_info=0x80;
+        auto reg_feature=[](KilnStr name)->bool {
+            const std::string s(name.ptr,name.len);
+            return s=="qualified/ui.ammo.list"||s=="qualified/ui.ammo.pick"||s=="ui.ammo.context";
+        };
+        auto reg_constant=[](KilnStr name,int64_t* out)->KilnResult {
+            const std::string s(name.ptr,name.len);
+            if(s=="ui/ammo.group_stride"){*out=0xa20;return KILN_OK;}
+            if(s=="ui/ammo.group_selected"){*out=reg_selected;return KILN_OK;}
+            if(s=="ui/ammo.group_valid"){*out=0xa08;return KILN_OK;}
+            if(s=="ui/ammo.group_active"){*out=0x46e0;return KILN_OK;}
+            if(s=="ui/ammo.held_info"){*out=reg_held_info;return KILN_OK;}
+            return KILN_ERR_NOT_FOUND;
+        };
+        fake.feature=+reg_feature;fake.constant=+reg_constant;
+        reg_selected=0x10;
+        CHECK(!ammo::setup_layout());
+        reg_selected=0xa00;
+        CHECK(ammo::setup_layout());
+        CHECK(!ammo::legacy_layout()&&ammo::selected_offset()==0xa00&&ammo::valid_offset()==0xa08&&ammo::held_info_offset()==0x80);
+        child=88;retiring=99;layout_preserved_during_revoke=false;
+        kiln_tools_presentation_uninstall();
+        CHECK(layout_preserved_during_revoke);
+        CHECK(ammo::legacy_layout()&&ammo::held_info_offset()==0x78);
+    }
+    fake.feature=&catalog_fixture_feature;fake.constant=&catalog_fixture_constant;fake_caps.report=nullptr;qualification_state=KILN_CODE_ORIGINAL;
     std::cout<<"presentation API: "<<checks<<" checks passed\n";
     return 0;
 }

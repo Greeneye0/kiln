@@ -174,7 +174,7 @@
         {
           "symbol": "tools/TerrainConfigLookup",
           "mode": "steer",
-          "at": "native/services/tools/hooks/presentation.cpp:639"
+          "at": "native/services/tools/hooks/presentation.cpp:655"
         }
       ],
       "writes": [
@@ -260,8 +260,8 @@
         }
       ],
       "evidence": [
-        "native/services/tools/tools.cpp:213-220",
-        "native/services/tools/tools.cpp:265-272",
+        "native/services/tools/tools.cpp:235-242",
+        "native/services/tools/tools.cpp:289-296",
         "native/core/abi/services/kiln_tools.h:15"
       ],
       "confidence": "checked",
@@ -308,7 +308,7 @@
         }
       ],
       "evidence": [
-        "native/services/tools/tools.cpp:151-157",
+        "native/services/tools/tools.cpp:160-166",
         "native/services/tools/impact_binding.cpp:216-312"
       ],
       "confidence": "checked",
@@ -358,7 +358,7 @@
         }
       ],
       "evidence": [
-        "native/services/tools/tools.cpp:145-152",
+        "native/services/tools/tools.cpp:154-161",
         "native/services/tools/impact_binding.cpp:387-395",
         "native/services/tools/impact_binding.cpp:431-457"
       ],
@@ -407,7 +407,7 @@
         }
       ],
       "evidence": [
-        "native/services/tools/tools.cpp:145-151",
+        "native/services/tools/tools.cpp:154-160",
         "native/services/tools/impact_binding.cpp:387-395",
         "native/services/tools/impact_binding.cpp:431-457"
       ],
@@ -463,7 +463,7 @@
       "evidence": [
         "native/services/tools/hooks/build_area.cpp:111-130",
         "native/services/tools/hooks/build_area.cpp:55-82",
-        "native/services/tools/tools.cpp:159-163"
+        "native/services/tools/tools.cpp:168-172"
       ],
       "confidence": "checked",
       "note": "tools/BuildAreaAccessCall, tools/BuildAreaIntersects and the @ derived symbols are declared but not called; the base list is only read"
@@ -478,8 +478,8 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/tools/tools.cpp:158",
-        "native/services/tools/tools.cpp:261-263"
+        "native/services/tools/tools.cpp:167",
+        "native/services/tools/tools.cpp:285-287"
       ],
       "confidence": "checked",
       "note": "always unavailable (policy): register_action returns KILN_ERR_UNAVAILABLE"
@@ -537,7 +537,7 @@
         {
           "symbol": "tools/RootIdentity",
           "mode": "steer",
-          "at": "native/services/tools/hooks/presentation.cpp:667"
+          "at": "native/services/tools/hooks/presentation.cpp:683"
         }
       ],
       "writes": [
@@ -554,7 +554,7 @@
       ],
       "evidence": [
         "native/services/tools/hooks/presentation.cpp:451",
-        "native/services/tools/hooks/presentation.cpp:667",
+        "native/services/tools/hooks/presentation.cpp:683",
         "native/services/tools/hooks/presentation.cpp:290-306"
       ],
       "confidence": "checked",
@@ -572,7 +572,7 @@
         {
           "symbol": "tools/TerrainConfigLookup",
           "mode": "steer",
-          "at": "native/services/tools/hooks/presentation.cpp:639"
+          "at": "native/services/tools/hooks/presentation.cpp:655"
         }
       ],
       "writes": [
@@ -586,7 +586,7 @@
       ],
       "evidence": [
         "native/services/tools/hooks/presentation.cpp:446",
-        "native/services/tools/hooks/presentation.cpp:636-642",
+        "native/services/tools/hooks/presentation.cpp:652-658",
         "native/services/tools/hooks/presentation.cpp:167-174"
       ],
       "confidence": "checked",
@@ -612,12 +612,12 @@
         {
           "symbol": "tools/MaterialSelectorBody",
           "mode": "observe",
-          "at": "native/services/tools/hooks/presentation.cpp:476"
+          "at": "native/services/tools/hooks/presentation.cpp:492"
         },
         {
           "symbol": "tools/MaterialSelectorDone",
           "mode": "steer",
-          "at": "native/services/tools/hooks/presentation.cpp:474"
+          "at": "native/services/tools/hooks/presentation.cpp:490"
         }
       ],
       "writes": [
@@ -630,14 +630,14 @@
           ],
           "literals": [
             "native/services/tools/presentation.h:174 SelectorGroup 0x648 bytes, SelectorRow 24, selected at +0x628, has_selected at +0x630 (presentation.h:173)",
-            "native/services/tools/hooks/presentation.cpp:476 MaterialSelector/Body/Done byte patterns and site distances (body - fn < 0x40, done - fn < 0xb3c)"
+            "native/services/tools/hooks/presentation.cpp:492 MaterialSelector/Body/Done byte patterns and site distances (body - fn < 0x40, done - fn < 0xb3c)"
           ],
           "at": "native/services/tools/hooks/presentation.cpp:213"
         }
       ],
       "evidence": [
         "native/services/tools/hooks/presentation.cpp:447",
-        "native/services/tools/hooks/presentation.cpp:468-477",
+        "native/services/tools/hooks/presentation.cpp:471-480",
         "native/services/tools/hooks/presentation.cpp:182-220",
         "native/services/tools/presentation.h:148-176"
       ],
@@ -659,7 +659,7 @@
       ],
       "evidence": [
         "native/services/tools/hooks/presentation.cpp:448",
-        "native/services/tools/hooks/presentation.cpp:581-587",
+        "native/services/tools/hooks/presentation.cpp:597-603",
         "managed/services/Kiln.Tools/ToolMaterials.cs:43"
       ],
       "confidence": "checked",
@@ -721,7 +721,7 @@
         {
           "symbol": "tools/MaterialPreview",
           "mode": "steer",
-          "at": "native/services/tools/hooks/presentation.cpp:655"
+          "at": "native/services/tools/hooks/presentation.cpp:671"
         }
       ],
       "writes": [
@@ -738,7 +738,7 @@
       ],
       "evidence": [
         "native/services/tools/hooks/presentation.cpp:449",
-        "native/services/tools/hooks/presentation.cpp:655",
+        "native/services/tools/hooks/presentation.cpp:671",
         "native/services/tools/hooks/presentation.cpp:256-281"
       ],
       "confidence": "checked",
@@ -777,17 +777,17 @@
         {
           "symbol": "ui/AmmoFinalizer",
           "mode": "steer",
-          "at": "native/services/tools/ammo_runtime.inl:830"
+          "at": "native/services/tools/ammo_runtime.inl:832"
         },
         {
           "symbol": "ui/AmmoPick",
           "mode": "steer",
-          "at": "native/services/tools/ammo_runtime.inl:837"
+          "at": "native/services/tools/ammo_runtime.inl:839"
         },
         {
           "symbol": "ui/AmmoSelectAction",
           "mode": "steer",
-          "at": "native/services/tools/ammo_runtime.inl:857"
+          "at": "native/services/tools/ammo_runtime.inl:859"
         }
       ],
       "writes": [
@@ -801,10 +801,10 @@
           ],
           "literals": [
             "native/services/tools/presentation.h:174 SelectorGroup 0x648 bytes, SelectorRow 24, selected at +0x628, has_selected at +0x630 (presentation.h:173)",
-            "native/services/tools/ammo_runtime.inl:231 active group byte at groups + 0x2bf8",
-            "native/services/tools/ammo_runtime.inl:392 component hashes 0xc24df82a (setup) and 0xb19528a9 (stacks)"
+            "native/services/tools/ammo_runtime.inl:233 active group byte at groups + 0x2bf8",
+            "native/services/tools/ammo_runtime.inl:394 component hashes 0xc24df82a (setup) and 0xb19528a9 (stacks)"
           ],
-          "at": "native/services/tools/ammo_runtime.inl:363"
+          "at": "native/services/tools/ammo_runtime.inl:365"
         }
       ],
       "api": [
@@ -812,10 +812,10 @@
       ],
       "evidence": [
         "native/services/tools/hooks/presentation.cpp:444",
-        "native/services/tools/ammo_runtime.inl:147",
-        "native/services/tools/ammo_runtime.inl:169",
-        "native/services/tools/ammo_runtime.inl:823-844",
-        "native/services/tools/hooks/presentation.cpp:671"
+        "native/services/tools/ammo_runtime.inl:149",
+        "native/services/tools/ammo_runtime.inl:171",
+        "native/services/tools/ammo_runtime.inl:825-846",
+        "native/services/tools/hooks/presentation.cpp:687"
       ],
       "confidence": "checked",
       "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair; the shared selector qualification does not depend on the catalog or held-context reader captures. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
@@ -853,17 +853,17 @@
         {
           "symbol": "ui/AmmoFinalizer",
           "mode": "steer",
-          "at": "native/services/tools/ammo_runtime.inl:830"
+          "at": "native/services/tools/ammo_runtime.inl:832"
         },
         {
           "symbol": "ui/AmmoPick",
           "mode": "steer",
-          "at": "native/services/tools/ammo_runtime.inl:837"
+          "at": "native/services/tools/ammo_runtime.inl:839"
         },
         {
           "symbol": "ui/AmmoSelectAction",
           "mode": "steer",
-          "at": "native/services/tools/ammo_runtime.inl:857"
+          "at": "native/services/tools/ammo_runtime.inl:859"
         }
       ],
       "writes": [
@@ -877,10 +877,10 @@
           ],
           "literals": [
             "native/services/tools/presentation.h:174 SelectorGroup 0x648 bytes, SelectorRow 24, selected at +0x628, has_selected at +0x630 (presentation.h:173)",
-            "native/services/tools/ammo_runtime.inl:231 active group byte at groups + 0x2bf8",
-            "native/services/tools/ammo_runtime.inl:392 component hashes 0xc24df82a (setup) and 0xb19528a9 (stacks)"
+            "native/services/tools/ammo_runtime.inl:233 active group byte at groups + 0x2bf8",
+            "native/services/tools/ammo_runtime.inl:394 component hashes 0xc24df82a (setup) and 0xb19528a9 (stacks)"
           ],
-          "at": "native/services/tools/ammo_runtime.inl:363"
+          "at": "native/services/tools/ammo_runtime.inl:365"
         }
       ],
       "api": [
@@ -888,10 +888,10 @@
       ],
       "evidence": [
         "native/services/tools/hooks/presentation.cpp:445",
-        "native/services/tools/ammo_runtime.inl:147",
-        "native/services/tools/ammo_runtime.inl:169",
-        "native/services/tools/ammo_runtime.inl:823-844",
-        "native/services/tools/hooks/presentation.cpp:671"
+        "native/services/tools/ammo_runtime.inl:149",
+        "native/services/tools/ammo_runtime.inl:171",
+        "native/services/tools/ammo_runtime.inl:825-846",
+        "native/services/tools/hooks/presentation.cpp:687"
       ],
       "confidence": "checked",
       "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair; the shared selector qualification does not depend on the catalog or held-context reader captures. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
@@ -922,7 +922,7 @@
       },
       "evidence": [
         "native/services/tools/catalog_layout.h:1",
-        "native/services/tools/ammo_runtime.inl:205"
+        "native/services/tools/ammo_runtime.inl:207"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.16. A data reader only, not an input of the shared selector installer. Missing captures refuse the reader with a core feature reason; existing list/pick/tool feature states are unchanged."
@@ -941,7 +941,7 @@
       },
       "evidence": [
         "native/services/tools/catalog_layout.h:1",
-        "native/services/tools/ammo_runtime.inl:286"
+        "native/services/tools/ammo_runtime.inl:288"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.32.16. A data reader only, not an input of the shared selector installer. Missing captures refuse the reader with a core feature reason; existing list/pick/tool feature states are unchanged."
