@@ -975,3 +975,50 @@ us whether a given placement reached one, which cells persisted or how many mate
   vs `0xee03e0`, 193 instructions), `VoxelMeshing_init`, and `worldCapacityTooltip` showed no relevant change in the
   inspected paths. The comparison does not rule out a game or mod regression elsewhere. A matched comparison would
   need separate controls for game version, Kiln version, zone count, zone size and reload.
+
+## 18. Dynamic uncapped Solid VoxelStore expansion and client mip smearing (33.10)
+
+Binary inspection across all 11 cached builds (`client-26430625`..`27410447`, `server-26430253`..`27410843`) plus
+`renderer/bricks/brick_renderer.gpc` and `renderer/renderer.gpc` SPIR-V proved that both silent block drops and
+client "hall-of-mirrors" texture smearing share the exact same root cause in Solid `VoxelStore` (`38 MiB` `"Terraforming"`
+TLSF arena + `32,768`-chunk initial map).
+
+- **Client mip-rebuild overflow and hall-of-mirrors shading failure.**
+  - `VoxelStore::buildSyncPacket` (`C:0x10dfb40`, `0x10dfd43: cmp eax, 6`) replicates only level-6 chunks. The client
+    generates coarse mip levels `5 -> 4 -> 3 -> 2 -> 1 -> 0` locally in `VoxelStore::updateMips` (`C:0x10f7050`) and
+    inserts them into the **same** `store + 0x120` chunk HashMap and `store + 8` 38 MiB TLSF arena.
+  - The pending mip-rebuild `HashSet` (`store + 0x5300`, count at `+0x5338`) allocates from the same 38 MiB arena and
+    never shrinks after draining (`1.0-4.1 MiB` permanently retained).
+  - When total L0..L6 chunks cross `32,768` (`~26k-29k` level-6 chunks plus `~4k-7k` L5..L0 mip chunks), `HashMap::grow`
+    attempts a 4x allocation (`4.03125 MiB` alongside the old `1.008 MiB` table) and silently drops remaining L5..L0
+    mip chunks on OOM.
+  - Close-range `VoxelMeshing` LOD 0 (`<= 32 m`) reads level 6 directly and writes depth + visibility (`vis >> 27 == 3`).
+    `BrickTree` traverses top-down from L0..L5: missing L4/L5 mip chunks fall back to baked terrain (air above ground),
+    setting `atlasIndex = 0`. `BrickCollectFeedback` requires `atlasIndex != 0` to subdivide to L6, and
+    `BrickMaterialCount` skips shading pixels whose `BrickTree` leaf has `atlasIndex == 0`. Without `ClearGBuffer` in
+    release, GBuffer targets retain stale previous-frame pixels while depth occludes behind them.
+- **Per-instance 5-slot vtable override (Approach A / Variant A1).**
+  - Embedded `TlsfAllocator` at `[VoxelStore + 0x08]` (`sizeof == 0x110`) exposes a 5-slot vtable (`C:0x14013e8`:
+    `dtor`, `alloc`, `free`, `slot3`, `getFlags`). Every `alloc` and `free` in the Voxel module dispatches virtually
+    through this vtable (`0` direct non-virtual calls on client or server).
+  - `TlsfAllocator::freeInternal` (`C:0x8c6280` / `S:0x59c8b0`) enforces a single-pool primary range check
+    (`ptr in [primary_ptr, primary_ptr + primary_size)`) and triggers `int3` for any pointer from an added pool when
+    `flags & 4` is set. `TlsfAllocator::destroy` (`C:0x8c5d10` / `S:0x59c340`) only frees the primary pool.
+  - Kiln hooks `build/VoxelStoreCreate` (`After`), `build/TlsfAllocatorDestroy` (`Before`), and `build/VoxelUsedBudget`
+    (`After`), verifying all 5 vtable slots lie in the main executable image before overriding only `vtable[1]` (`alloc`)
+    and `vtable[2]` (`free`) on Solid `VoxelStore` (`params->terraformingSize == 0x2600000`) instances.
+  - On OOM, `VirtualAlloc` runs outside `[self + tlsf.spinlock]` (`0xf8`, lock word `0x80000000`), then attaches the
+    slab via `build/TlsfAddPool` under spinlock and updates the sigdb-captured `TlsfHeap` stats offsets (`pool_count`,
+    `peak_pools`, `committed`, `peak_committed`, `capacity`). Extra-pool frees validate membership in `extraPools`,
+    read exact `tlsf_block_size` (`[ptr - 8] & ~3`, verified at `C:0x4c2040` / `S:0x24dc10`), poison with `0x7f800bad`
+    when `flags & 0x10`, call `build/TlsfFree`, and decrement `liveAllocCount` and `usedBytes`.
+  - `TlsfAllocator::destroy` `Before` restores the original vtable, adjusts stats back, and `VirtualFree(MEM_RELEASE)`s
+    every extra pool cleanly.
+- **Verified RVAs (`1.0.2.4` and `1.0.2.5`, 11/11 unique):**
+
+| Build | `VoxelStoreCreate` | `TlsfAllocatorDestroy` | `TlsfAddPool` | `TlsfFree` | `AllocatorGetStats` | `VoxelUsedBudget` |
+|---|---:|---:|---:|---:|---:|---:|
+| Client `27234833` | `0x10d8960` | `0x8c5c80` | `0x4c1f00` | `0x4c2710` | `0x8c70f0` | `0x10e1a90` |
+| Client `27410447` | `0x10d8ae0` | `0x8c5d10` | `0x4c1f70` | `0x4c2780` | `0x8c7180` | `0x10e1c10` |
+| Server `27235125` | `0x83f520` | `0x59c2e0` | `0x24daf0` | `0x24e1f0` | `0x59d750` | `0x8486b0` |
+| Server `27410843` | `0x83f630` | `0x59c340` | `0x24db40` | `0x24e240` | `0x59d7b0` | `0x8487c0` |

@@ -766,6 +766,7 @@ internal static class NetAdmission
     internal static void ResetForTests()
     {
         NetLibrarySession.Reserved?.ResetForTests();
+        VoxelStoreGate.OnAdmissionResetForTests();
         lock (Lock)
         {
             Protocols.Clear();

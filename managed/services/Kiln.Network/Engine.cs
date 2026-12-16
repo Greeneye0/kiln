@@ -999,6 +999,7 @@ internal static class NetEngine
         }
         if (tick.Step % 25 != 0 && !AdmissionChanged) return;  // ~1 s on a dedicated server
         AdmissionChanged = false;
+        VoxelStoreGate.ServerTick();
         NetAdvertise.Tick();
         var now = DateTime.UtcNow;
         var requiredExist = RequiredServerMods().Count > 0 || AllChannels().Any(c => c.Required);
@@ -1654,5 +1655,6 @@ internal static class NetworkStartup
         SteamGuardRelay.Start();  // both sides, before any hello: a client's hello lists its channels
         GateNet.Start();  // kiln:gate (the Gate in multiplayer), both sides, before any hello as well
         PlayerHoldProjection.Start();
+        VoxelStoreGate.Start();  // dynamic Solid VoxelStore handshake & vanilla-envelope admission (0.2.0-dev.33.10)
     }
 }

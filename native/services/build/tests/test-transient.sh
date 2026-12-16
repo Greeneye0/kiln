@@ -42,3 +42,4 @@ cxx=${CXX:-$(command -v clang++ || command -v g++)}
 "$out/terrain_budget_test"
 
 bash "$here/test-voxel-save.sh"
+bash "$here/test-voxel-store-dynamic.sh"

@@ -441,6 +441,9 @@ KilnResult KILN_CALL t_props_overlapping(const KilnBuildOverlapQuery* q, KilnBui
     if (tick_thread()) props_scale_caps();
     return guarded("props_overlapping", [&] { return props_overlapping(q, out, cap, r); });
 }
+KilnResult KILN_CALL t_voxel_store_stats(KilnBuildVoxelStoreStats* out) {
+    return guarded("voxel_store_stats", [&] { return voxel_store_stats_snapshot(out); });
+}
 KilnResult KILN_CALL t_bases(KilnBuildBase* out, size_t cap, size_t* count) {
     return guarded("bases", [&] { return bases_list(out, cap, count); });
 }
@@ -644,6 +647,7 @@ const KilnBuildApi kTable = {
     &t_prop_geometry,
     &t_props_overlapping,
     &t_prop_collider_bounds,
+    &t_voxel_store_stats,
 };
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
@@ -775,6 +779,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
          L.base_size, static_cast<unsigned long long>(L.world_store), d[0] ? "; " : "", d);
     if (!F.read) return KILN_ERR_UNAVAILABLE;
     regions_install();  // says in kiln.log when build.persist is off
+    voxel_store_dynamic_install();  // dynamic uncapped Solid VoxelStore expansion (0.2.0-dev.33.10)
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &g_pre) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     selftest_init();
     return api->register_service(owner, KilnStr{KILN_BUILD_SERVICE, sizeof(KILN_BUILD_SERVICE) - 1}, &kTable);

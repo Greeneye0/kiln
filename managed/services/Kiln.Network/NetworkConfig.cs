@@ -50,6 +50,11 @@ public sealed record NetworkConfig
     /// <summary>Refuse every client without Kiln, whatever <see cref="ModSync"/> says. Default: false.</summary>
     public bool RequireKiln { get; init; }
 
+    /// <summary>Allow vanilla clients to join even when the world exceeds vanilla Enshrouded's 38 MiB / 32,768-chunk
+    /// VoxelStore envelope (<c>network.json</c> <c>"allowVanillaOverVoxelCap"</c>). Default: false (unsafe for vanilla
+    /// clients: they silently drop chunks and smear textures past vanilla's ceiling).</summary>
+    internal bool AllowVanillaOverVoxelCap { get; init; }
+
     /// <summary>Effect replay sync (0.2.0-dev.32): a joining Kiln client opts in, in its own opt-in file, every ShroudForge or EML
     /// package this server replays from its recorded effect that the client has a record of (also one the player opted out of: the
     /// server's sync wins), and is told a restart applies it (docs/kiln/network.md, "Effect replay at
@@ -164,6 +169,7 @@ public sealed record NetworkConfig
                     c = c with { VersionMatch = p.Value.GetString()?.ToLowerInvariant() switch { "major" => ModVersionMatch.Major, "any" => ModVersionMatch.Any, _ => ModVersionMatch.Exact } };
                     break;
                 case "requireKiln": c = c with { RequireKiln = p.Value.ValueKind == JsonValueKind.True }; break;
+                case "allowVanillaOverVoxelCap": c = c with { AllowVanillaOverVoxelCap = p.Value.ValueKind == JsonValueKind.True }; break;
                 case "replaySync": c = c with { ReplaySync = p.Value.ValueKind == JsonValueKind.True }; break;
                 case "optionalMods":
                     c = c with { OptionalMods = p.Value.ValueKind == JsonValueKind.Array ? p.Value.EnumerateArray().Select(e => e.GetString() ?? "").Where(s => s.Length > 0).ToArray() : [] };

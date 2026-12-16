@@ -223,6 +223,31 @@ internal static unsafe class BuildNative
         public delegate* unmanaged[Cdecl]<ZoneQuery*, int> ZoneQuery;
     }
 
+    // KilnBuildVoxelStoreStats (120 bytes): live Solid VoxelStore dynamic-expansion telemetry (since 0.2.0-dev.33.10)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct VoxelStoreStats
+    {
+        public uint Size, DynamicEnabled, ServerChunks, ServerPoolCount, ServerPendingMips;
+        public uint ClientChunks, ClientPoolCount, ClientPendingMips;
+        public ulong ServerUsedPayload, ServerTruePhysical, ServerCapacityBytes;
+        public ulong ClientUsedPayload, ClientTruePhysical, ClientCapacityBytes;
+        public ulong OsSafeHeadroom, ConfiguredMaxBytes, OsTotalPhys, OsAvailPhys;
+        public uint ServerActive, ClientActive;
+    }
+
+    // since 0.2.0-dev.33.10: voxel_store_stats at offset 272 (table size 280 bytes)
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableVoxelStore
+    {
+        public TableZones Zones;
+        public nint WriteBlocks, KeptChunks, PropGeometry, PropsOverlapping, PropColliderBounds;
+        public delegate* unmanaged[Cdecl]<VoxelStoreStats*, int> VoxelStoreStats;
+    }
+
+    /// <summary>The table with voxel_store_stats when this kiln.build has it, else null.</summary>
+    public static TableVoxelStore* VoxelStore(Table* t) =>
+        t != null && t->Header.Size >= (uint)sizeof(TableVoxelStore) && sizeof(VoxelStoreStats) == 120 ? (TableVoxelStore*)t : null;
+
     /// <summary>The table with zone_query when this kiln.build has it, else null.</summary>
     public static TableZones* Zones(Table* t) =>
         t != null && t->Header.Size >= (uint)sizeof(TableZones) && sizeof(ZoneQuery) == 104 ? (TableZones*)t : null;

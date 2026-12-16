@@ -263,6 +263,172 @@
           "pattern": "4C 8B 99 ?? ?? ?? ?? 4C 8B D2 4D 85 DB 74 ?? 45 33 C0 4D 85 DB 74 ?? 4C 8B 0A 48 8B 81 ?? ?? ?? ?? 4C 3B 08 7C ?? 49 8B 4A 08 48 3B 48 08"
         }
       ]
+    },
+    "build/VoxelStoreCreate": {
+      "comment": "VoxelStore* (const VoxelStoreParams* params): allocates and initializes a Solid (38 MiB) or Fog (20 MiB) VoxelStore and its embedded TlsfAllocator ('Terraforming'). After-hook for dynamic uncapped Solid VoxelStore expansion (0.2.0-dev.33.10; docs/re/build.md §18).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 40 4C 8B F1 C6 44 24 20 00 48 8B 09 41 B1 08 BA 40 53 00 00 41 B8 10 00 00 00"
+        }
+      ]
+    },
+    "build/TlsfAllocatorDestroy": {
+      "comment": "void* (TlsfAllocator* self, void* outSlice): tears down a TlsfAllocator (calls TlsfHeap::destroyFixed and frees primary pool to parentAllocator). Before-hook restores original vtable and VirtualFrees all Kiln-added pools with zero leaks across world reloads (0.2.0-dev.33.10; docs/re/build.md §18).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 30 48 8B DA 48 8B F9 48 83 C1 {build/tlsf.heap:d8} 48 8D 54 24 20 E8 ?? ?? ?? ?? 48 8B 8F {build/tlsf.parent_alloc:d32} 48 85 C9 74 36 48 8B 54 24 20"
+        }
+      ]
+    },
+    "build/VoxelUsedBudget": {
+      "comment": "float (VoxelWorld* world): returns Voxels % occupancy ratio (HUD yellow at 0.90, red at 1.00). After-hook computes OS-relative truePhysical / effectiveBudget for dynamically expanded Solid VoxelStore instances (0.2.0-dev.33.10; docs/re/build.md §18).",
+      "find": [
+        {
+          "pattern": "4C 8B DC 48 81 EC 88 00 00 00 48 8B 89 {build/world.store:d32} 49 8D 53 98 33 C0 48 83 C1 08"
+        }
+      ]
+    },
+    "build/TlsfAddPool": {
+      "comment": "void* (void* control, void* mem, uint64_t bytes): TLSF 3.1 tlsf_add_pool. Attaches a new VirtualAlloc slab to Solid VoxelStore's embedded TlsfAllocator control_t on demand (0.2.0-dev.33.10).",
+      "find": [
+        {
+          "pattern": "40 57 48 83 EC 20 48 8B C2 48 8B FA 48 99 49 83 C0 F0 83 E2 07 49 83 E0 F8 48 03 C2 83 E0 07 48 3B C2 74 19 BA 08 00 00 00"
+        }
+      ]
+    },
+    "build/TlsfAllocatorFreeInternal": {
+      "comment": "Anchor for build/TlsfFree and TlsfAllocator spinlock, primary pool, control, and stats field captures (0.2.0-dev.33.10).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 4C 89 44 24 18 56 57 41 56 48 83 EC 40 41 0F B6 D9 4D 8B F0 48 8B FA 48 8B F1 4D 85 C0 75 1E 33 DB 48 8B C2 48 89 1A 48 89 5A 08"
+        }
+      ]
+    },
+    "build/TlsfAllocatorAllocInternal": {
+      "comment": "Anchor for TlsfAllocator flags and is_frozen field captures (0.2.0-dev.33.10).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 20 4C 89 44 24 18 57 41 56 41 57 48 83 EC 60 48 8D A9 F8 00 00 00 48 8B F9 48 8B CD 4D 8B F9 4C 8B F2"
+        }
+      ]
+    },
+    "build/TlsfHeapAddPool": {
+      "comment": "Anchor for TlsfHeap pool stats (pool_count, peak_pools, committed, peak_committed, capacity) field captures (0.2.0-dev.33.10).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 30 48 8B 02 49 8D 68 20 48 8B F2 C6 44 24 20 00 4D 8B F0 48 8B D9 41 B1 04 41 B8 10 00 00 00"
+        }
+      ]
+    },
+    "build/AllocatorGetStats": {
+      "comment": "void (void* alloc, void* outStats): lockless 88-byte copy of AllocatorStats ([alloc + 0xa0..+0xf7]) (0.2.0-dev.33.10).",
+      "find": [
+        {
+          "pattern": "0F 10 81 A0 00 00 00 0F 11 02 0F 10 89 B0 00 00 00 0F 11 4A 10 0F 10 81 C0 00 00 00 0F 11 42 20 0F 10 89 D0 00 00 00 0F 11 4A 30 0F 10 81 E0 00 00 00 0F 11 42 40 F2 0F 10 89 F0 00 00 00 F2 0F 11 4A 50 C3"
+        }
+      ]
+    },
+    "@build/VoxelStoreCreate.fields": {
+      "comment": "Scoped captures inside build/VoxelStoreCreate: embedded TlsfAllocator offset, VoxelStoreParams::terraformingSize, chunk HashMap offset, and pending-mip HashSet + count offsets.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/VoxelStoreCreate",
+            "size": 144
+          },
+          "pattern": "48 8D 73 {build/vstore.alloc:d8} 4D 8B 46 {build/vstore_params.terraforming_size:d8} ?? ?? ?? 49 8B 16 48 8B CE"
+        },
+        {
+          "scope": {
+            "symbol": "build/VoxelStoreCreate",
+            "size": 320
+          },
+          "pattern": "48 8D 8B {build/vstore.chunk_map:d32} 48 89 71 58 48 89 69 60 48 89 69 68 0F 11 41 70 E8 ?? ?? ?? ??"
+        },
+        {
+          "scope": {
+            "symbol": "build/VoxelStoreCreate",
+            "size": 576
+          },
+          "pattern": "48 8D BB {build/vstore.mip_set:d32} 48 39 37 74 08 48 8B CF E8 ?? ?? ?? ?? 48 89 37 39 6F {build/mip_set.count:d8} 74"
+        }
+      ]
+    },
+    "@build/TlsfAllocatorFreeInternal.fields": {
+      "comment": "Scoped captures inside build/TlsfAllocatorFreeInternal: spinlock, primary pool bounds, tlsf_control, build/TlsfFree call target, stats_live_count, stats_used, and TlsfHeapGetName call target.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/TlsfAllocatorFreeInternal",
+            "size": 256
+          },
+          "pattern": "48 8D A9 {build/tlsf.spinlock:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "build/TlsfAllocatorFreeInternal",
+            "size": 256
+          },
+          "pattern": "48 8B 4E {build/tlsf.primary_ptr:d8} 4C 3B F1 72 61 49 8B C6 48 2B C1 48 3B 86 {build/tlsf.primary_size:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "build/TlsfAllocatorFreeInternal",
+            "size": 256
+          },
+          "pattern": "48 8B 4E {build/tlsf.control:d8} 49 8B D6 E8 {build/TlsfFree:rel32} 48 8B 47 08 FF 8E {build/tlsf.stats_live_count:d32} 48 29 86 {build/tlsf.stats_used:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "build/TlsfAllocatorFreeInternal",
+            "size": 448
+          },
+          "pattern": "48 8D 4E 08 48 8D 54 24 20 E8 {build/TlsfHeapGetName:rel32}"
+        }
+      ]
+    },
+    "@build/TlsfHeapGetName.fields": {
+      "comment": "Scoped captures inside build/TlsfHeapGetName: InlineString<64> name ptr and len offsets inside TlsfHeap.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/TlsfHeapGetName",
+            "size": 32
+          },
+          "pattern": "48 8B 41 {build/heap.name_ptr:d8} 48 89 02 48 8B 41 {build/heap.name_len:d8} 48 89 42 08 48 8B C2 C3"
+        }
+      ]
+    },
+    "@build/TlsfAllocatorAllocInternal.fields": {
+      "comment": "Scoped captures inside build/TlsfAllocatorAllocInternal: is_frozen and flags field offsets.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/TlsfAllocatorAllocInternal",
+            "size": 256
+          },
+          "pattern": "38 87 {build/tlsf.is_frozen:d32} 75"
+        },
+        {
+          "scope": {
+            "symbol": "build/TlsfAllocatorAllocInternal",
+            "size": 256
+          },
+          "pattern": "44 0F B6 47 {build/tlsf.flags:d8} 41 F6 C0 04"
+        }
+      ]
+    },
+    "@build/TlsfHeapAddPool.fields": {
+      "comment": "Scoped captures inside build/TlsfHeapAddPool: TlsfHeap stats offsets for pool_count, peak_pools, committed, peak_committed, and capacity.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/TlsfHeapAddPool",
+            "size": 256
+          },
+          "pattern": "8B 83 {build/heap.pool_count:d32} FF C0 89 83 ?? ?? 00 00 3B 83 {build/heap.peak_pools:d32} 76 06 89 83 ?? ?? 00 00 48 8B 8B {build/heap.committed:d32} 48 03 CD 48 89 8B ?? ?? 00 00 48 3B 8B {build/heap.peak_committed:d32} 76 07 48 89 8B ?? ?? 00 00 48 01 AB {build/heap.capacity:d32}"
+        }
+      ]
     }
   },
   "constants": {
@@ -361,6 +527,72 @@
     },
     "build/cursor.no_build_kinds": {
       "min_votes": 1
+    },
+    "build/vstore.alloc": {
+      "min_votes": 1
+    },
+    "build/vstore_params.terraforming_size": {
+      "min_votes": 1
+    },
+    "build/vstore.chunk_map": {
+      "min_votes": 1
+    },
+    "build/vstore.mip_set": {
+      "min_votes": 1
+    },
+    "build/mip_set.count": {
+      "min_votes": 1
+    },
+    "build/tlsf.heap": {
+      "min_votes": 1
+    },
+    "build/tlsf.parent_alloc": {
+      "min_votes": 1
+    },
+    "build/tlsf.spinlock": {
+      "min_votes": 1
+    },
+    "build/tlsf.primary_ptr": {
+      "min_votes": 1
+    },
+    "build/tlsf.primary_size": {
+      "min_votes": 1
+    },
+    "build/tlsf.control": {
+      "min_votes": 1
+    },
+    "build/tlsf.stats_live_count": {
+      "min_votes": 1
+    },
+    "build/tlsf.stats_used": {
+      "min_votes": 1
+    },
+    "build/tlsf.is_frozen": {
+      "min_votes": 1
+    },
+    "build/tlsf.flags": {
+      "min_votes": 1
+    },
+    "build/heap.name_ptr": {
+      "min_votes": 1
+    },
+    "build/heap.name_len": {
+      "min_votes": 1
+    },
+    "build/heap.pool_count": {
+      "min_votes": 1
+    },
+    "build/heap.peak_pools": {
+      "min_votes": 1
+    },
+    "build/heap.committed": {
+      "min_votes": 1
+    },
+    "build/heap.peak_committed": {
+      "min_votes": 1
+    },
+    "build/heap.capacity": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -445,6 +677,44 @@
         "build/nobuild.strict",
         "build/nobuild.lenient",
         "build/cursor.no_build_kinds"
+      ]
+    },
+    "build.voxel_store_dynamic": {
+      "symbols": [
+        "build/VoxelStoreCreate",
+        "build/TlsfAllocatorDestroy",
+        "build/VoxelUsedBudget",
+        "build/TlsfAddPool",
+        "build/TlsfFree",
+        "build/AllocatorGetStats",
+        "build/TlsfAllocatorFreeInternal",
+        "build/TlsfAllocatorAllocInternal",
+        "build/TlsfHeapAddPool"
+      ],
+      "constants": [
+        "build/world.store",
+        "build/vstore.alloc",
+        "build/vstore_params.terraforming_size",
+        "build/vstore.chunk_map",
+        "build/vstore.mip_set",
+        "build/mip_set.count",
+        "build/tlsf.heap",
+        "build/tlsf.parent_alloc",
+        "build/tlsf.spinlock",
+        "build/tlsf.primary_ptr",
+        "build/tlsf.primary_size",
+        "build/tlsf.control",
+        "build/tlsf.stats_live_count",
+        "build/tlsf.stats_used",
+        "build/tlsf.is_frozen",
+        "build/tlsf.flags",
+        "build/heap.name_ptr",
+        "build/heap.name_len",
+        "build/heap.pool_count",
+        "build/heap.peak_pools",
+        "build/heap.committed",
+        "build/heap.peak_committed",
+        "build/heap.capacity"
       ]
     }
   }

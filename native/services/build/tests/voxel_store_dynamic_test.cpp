@@ -1,0 +1,735 @@
+// SPDX-License-Identifier: MIT
+// Host unit tests for dynamic uncapped Solid VoxelStore expansion (voxel_store_dynamic.h):
+//   1. Pure policy & sizing math (doubling curve, 2*req floor, tight-RAM clamping, 4 GiB single-alloc guard,
+//      voxelStoreMaxMiB ceiling, OS reserve across 4/8/16/32/128 GB profiles, truePhysical & HUD ratio,
+//      mip-aware vanilla envelope predicate).
+//   2. Synthetic multi-pool TLSF 3.1 allocator + 5-slot TlsfVtable + real spinlock protocol + concurrent
+//      multi-threaded OOM stress + primary/extra free + debug poison + wild-pointer safety guard + is_frozen +
+//      world-reload destroy leak check (0 leaked mappings, liveAllocCount == 0, usedBytes == 0).
+#include "../voxel_store_dynamic.h"
+
+#include <sys/mman.h>
+
+#include <atomic>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+using namespace kb::vstore_dyn;
+
+namespace {
+
+int g_checks = 0;
+
+#define CHECK(cond)                                                                                   \
+    do {                                                                                              \
+        ++g_checks;                                                                                   \
+        if (!(cond)) {                                                                                \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                      \
+            std::exit(1);                                                                             \
+        }                                                                                             \
+    } while (0)
+
+// =========================================================================
+// Part 1: Pure Policy & Math Tests
+// =========================================================================
+
+void test_config_normalization() {
+    const Config def = normalize_config(true, 0);
+    CHECK(def.enabled);
+    CHECK(def.max_bytes == 0);
+
+    const Config off = normalize_config(false, 256);
+    CHECK(!off.enabled);
+    CHECK(off.max_bytes == 256ULL * kMiB);
+
+    // Non-zero maxMiB below 38 clamps up to primary 38 MiB.
+    const Config low = normalize_config(true, 10);
+    CHECK(low.enabled);
+    CHECK(low.max_bytes == 38ULL * kMiB);
+
+    const Config exact38 = normalize_config(true, 38);
+    CHECK(exact38.max_bytes == 38ULL * kMiB);
+
+    const Config cap512 = normalize_config(true, 512);
+    CHECK(cap512.max_bytes == 512ULL * kMiB);
+}
+
+void test_os_budget_profiles() {
+    // 4 GB Linux Docker VPS: 1.2 GiB free phys, 1.5 GiB commit -> reserve = 512 MiB,
+    // effectiveAvail = min(1536 MiB, 1228+512 = 1740 MiB) = 1536 MiB -> safeHeadroom = 1024 MiB.
+    {
+        const auto b = compute_os_budget(4ULL << 30, 1228ULL << 20, 1536ULL << 20);
+        CHECK(b.reserve == 512ULL << 20);
+        CHECK(b.safe_headroom == 1024ULL << 20);
+    }
+    // 8 GB Windows PC (pagefile OFF): 2.5 GiB commit & phys free -> reserve = 1 GiB -> safeHeadroom = 1.5 GiB.
+    {
+        const auto b = compute_os_budget(8ULL << 30, 2560ULL << 20, 2560ULL << 20);
+        CHECK(b.reserve == 1024ULL << 20);
+        CHECK(b.safe_headroom == 1536ULL << 20);
+    }
+    // 16 GB Steam Deck (Proton 11): 6 GiB free -> reserve = 2 GiB -> safeHeadroom = 4.5 GiB (capped by commit if 6 GiB).
+    {
+        const auto b = compute_os_budget(16ULL << 30, 6ULL << 30, 6ULL << 30);
+        CHECK(b.reserve == 2048ULL << 20);
+        CHECK(b.safe_headroom == 4ULL << 30);
+    }
+    // 32 GB Gaming PC: 20 GiB free phys, 24 GiB commit -> reserve = 2 GiB (clamped from 4 GiB) -> safeHeadroom = 18.5 GiB.
+    {
+        const auto b = compute_os_budget(32ULL << 30, 20ULL << 30, 24ULL << 30);
+        CHECK(b.reserve == 2048ULL << 20);
+        CHECK(b.safe_headroom == (20ULL << 30) + (512ULL << 20) - (2048ULL << 20));
+    }
+    // 128 GB Dedicated Server: 96 GiB free -> reserve = 2 GiB -> safeHeadroom = 94.5 GiB (capped by commit).
+    {
+        const auto b = compute_os_budget(128ULL << 30, 96ULL << 30, 120ULL << 30);
+        CHECK(b.reserve == 2048ULL << 20);
+        CHECK(b.safe_headroom == (96ULL << 30) + (512ULL << 20) - (2048ULL << 20));
+    }
+    // Near-exhaustion: avail below reserve -> 0 headroom (never underflows).
+    {
+        const auto b = compute_os_budget(16ULL << 30, 256ULL << 20, 400ULL << 20);
+        CHECK(b.reserve == 2048ULL << 20);
+        CHECK(b.safe_headroom == 0);
+    }
+    // Zero total phys (GlobalMemoryStatusEx failed) -> 0 headroom.
+    {
+        const auto b = compute_os_budget(0, 10ULL << 30, 10ULL << 30);
+        CHECK(b.safe_headroom == 0);
+    }
+}
+
+void test_pool_sizing_curve_and_clamps() {
+    const uint64_t plenty = 16ULL << 30;
+    uint64_t cap = kVanillaSolidSize;
+    uint64_t step = kMinStepBytes;
+
+    // Doubling schedule: 32 -> 64 -> 128 -> 256 -> 256 MiB
+    const uint64_t expected_steps[] = {32ULL * kMiB, 64ULL * kMiB, 128ULL * kMiB, 256ULL * kMiB, 256ULL * kMiB};
+    for (uint64_t exp : expected_steps) {
+        const auto p = plan_next_pool(4ULL * kMiB, 16, cap, step, plenty, 0);
+        CHECK(p.deny == PoolDeny::None);
+        CHECK(p.pool_bytes == exp);
+        CHECK((p.pool_bytes % kGranularity) == 0);
+        cap += p.pool_bytes;
+        step = p.next_step_after;
+    }
+
+    // Large-request 2*req floor: e.g. 32 MiB HashMap keys grow -> roundUp64k(64 MiB + 16 + 64 KiB) = 64 MiB + 128 KiB.
+    {
+        const auto p = plan_next_pool(32ULL * kMiB, 16, kVanillaSolidSize, kMinStepBytes, plenty, 0);
+        CHECK(p.deny == PoolDeny::None);
+        CHECK(p.pool_bytes == (64ULL * kMiB) + 2ULL * kGranularity);
+    }
+    // Extreme-world 256 MiB request -> roundUp64k(512 MiB + 16 + 64 KiB) = 512 MiB + 128 KiB (< 4 GiB single-pool max).
+    {
+        const auto p = plan_next_pool(256ULL * kMiB, 16, 2ULL << 30, kMaxStepBytes, plenty, 0);
+        CHECK(p.deny == PoolDeny::None);
+        CHECK(p.pool_bytes == (512ULL * kMiB) + 2ULL * kGranularity);
+    }
+
+    // Tight-RAM clamping: desired step 128 MiB, OS headroom 48 MiB + 12345 B -> clamps to exact 48 MiB!
+    {
+        const auto p = plan_next_pool(4ULL * kMiB, 16, 102ULL * kMiB, 128ULL * kMiB, (48ULL * kMiB) + 12345ULL, 0);
+        CHECK(p.deny == PoolDeny::None);
+        CHECK(p.pool_bytes == 48ULL * kMiB);
+    }
+    // Tight-RAM below minPoolForReq (req 4 MiB, only 3 MiB left) -> OsHeadroomExhausted.
+    {
+        const auto p = plan_next_pool(4ULL * kMiB, 16, 102ULL * kMiB, 128ULL * kMiB, 3ULL * kMiB, 0);
+        CHECK(p.pool_bytes == 0);
+        CHECK(p.deny == PoolDeny::OsHeadroomExhausted);
+    }
+
+    // voxelStoreMaxMiB ceiling enforcement: cap = 100 MiB, current = 70 MiB -> clamps 64 MiB step down to 30 MiB.
+    {
+        const auto p = plan_next_pool(4ULL * kMiB, 16, 70ULL * kMiB, 64ULL * kMiB, plenty, 100ULL * kMiB);
+        CHECK(p.deny == PoolDeny::None);
+        CHECK(p.pool_bytes == 30ULL * kMiB);
+    }
+    // Cap reached (current == cap) -> CapReached.
+    {
+        const auto p = plan_next_pool(4ULL * kMiB, 16, 100ULL * kMiB, 64ULL * kMiB, plenty, 100ULL * kMiB);
+        CHECK(p.pool_bytes == 0);
+        CHECK(p.deny == PoolDeny::CapReached);
+    }
+
+    // > 4 GiB single-allocation guard -> RequestTooLarge (and overflow-safe).
+    {
+        const auto p1 = plan_next_pool(kTlsfSinglePoolMax, 16, kVanillaSolidSize, kMinStepBytes, 32ULL << 30, 0);
+        CHECK(p1.pool_bytes == 0);
+        CHECK(p1.deny == PoolDeny::RequestTooLarge);
+        const auto p2 = plan_next_pool(UINT64_MAX, 16, kVanillaSolidSize, kMinStepBytes, 32ULL << 30, 0);
+        CHECK(p2.pool_bytes == 0);
+        CHECK(p2.deny == PoolDeny::RequestTooLarge);
+        const auto p3 = plan_next_pool(0, 16, kVanillaSolidSize, kMinStepBytes, 32ULL << 30, 0);
+        CHECK(p3.pool_bytes == 0);
+        CHECK(p3.deny == PoolDeny::RequestTooLarge);
+    }
+}
+
+void test_hud_ratio_and_vanilla_envelope() {
+    // True physical adds liveAllocCount * 8 + 0x1988 + poolCount * 0x10.
+    const uint64_t tp = compute_true_physical(30ULL * kMiB, 50000u, 2u);
+    CHECK(tp == (30ULL * kMiB) + (50000ULL * 8ULL) + 0x1988ULL + 0x20ULL);
+
+    // Plentiful RAM (18 GiB headroom): 200 MiB world displays ~1% (no sawtooth yellow/red alarm!).
+    const float plenty_ratio = compute_hud_ratio(200ULL * kMiB, 262ULL * kMiB, 18ULL << 30, 0);
+    CHECK(plenty_ratio > 0.005f && plenty_ratio < 0.02f);
+
+    // Approaching OS headroom exhaustion: 240 MiB used, 262 MiB capacity, 0 headroom -> 0.916 (>= 0.90 yellow!).
+    const float tight_ratio = compute_hud_ratio(240ULL * kMiB, 262ULL * kMiB, 0, 0);
+    CHECK(tight_ratio >= 0.90f && tight_ratio < 1.0f);
+
+    // Capped via voxelStoreMaxMiB (256 MiB): 240 MiB used with 18 GiB OS RAM -> 240/256 = 0.9375 (>= 0.90 yellow!).
+    const float cap_ratio = compute_hud_ratio(240ULL * kMiB, 256ULL * kMiB, 18ULL << 30, 256ULL * kMiB);
+    CHECK(std::fabs(cap_ratio - (240.0f / 256.0f)) < 1e-4f);
+
+    // Over 100% clamps cleanly to 1.0f.
+    CHECK(compute_hud_ratio(300ULL * kMiB, 256ULL * kMiB, 0, 256ULL * kMiB) == 1.0f);
+
+    // Mip-aware vanilla envelope checks:
+    CHECK(!is_over_vanilla_envelope(1u, 20000u, 22ULL * kMiB, 0u));
+    CHECK(!is_over_vanilla_envelope(1u, 24999u, 28ULL * kMiB, 500u));
+    CHECK(!is_over_vanilla_envelope(1u, 29999u, (32ULL * kMiB) - 1ULL, 0u));
+    // Trigger 1: pool_count > 1
+    CHECK(is_over_vanilla_envelope(2u, 10000u, 10ULL * kMiB, 0u));
+    // Trigger 2: chunks >= 30,000
+    CHECK(is_over_vanilla_envelope(1u, 30000u, 20ULL * kMiB, 0u));
+    // Trigger 3: true_physical >= 32 MiB
+    CHECK(is_over_vanilla_envelope(1u, 10000u, 32ULL * kMiB, 0u));
+    // Trigger 4: early pending-mip guard (pending_mips > 0 && chunks >= 25,000)
+    CHECK(is_over_vanilla_envelope(1u, 25000u, 25ULL * kMiB, 1u));
+}
+
+// =========================================================================
+// Part 2: Real Multi-Pool TLSF-Header Mock + Fake 5-Slot Vtable + Stress
+// =========================================================================
+
+// Minimal faithful multi-pool TLSF 3.1-compatible allocator mock:
+//   - Stores exact TLSF 3.1 8-byte block header right before payload ([ptr - 8] = size | busy_bits),
+//     matching Enshrouded's tlsf_block_size(ptr) == (*(uint64_t*)(ptr - 8)) & ~3ULL!
+//   - Supports multiple arbitrary non-contiguous pools added via mock_tlsf_add_pool.
+//   - Coalesces adjacent free blocks within each pool; pool-agnostic mock_tlsf_free.
+struct MockTlsfBlock {
+    uint64_t prev_phys_unused;
+    uint64_t size_and_flags;  // bit 0 = FREE, bit 1 = PREV_FREE; size = size_and_flags & ~3ULL
+    MockTlsfBlock* next_free;
+    MockTlsfBlock* prev_free;
+};
+
+constexpr uint64_t kBlockFreeBit = 1ULL;
+constexpr uint64_t kBlockPrevFreeBit = 2ULL;
+constexpr uint64_t kBlockMinSize = 32ULL;
+
+struct MockTlsfControl {
+    MockTlsfBlock* free_head = nullptr;
+
+    static void* block_to_ptr(MockTlsfBlock* b) noexcept {
+        return reinterpret_cast<uint8_t*>(b) + 16;  // [ptr - 8] == &b->size_and_flags!
+    }
+    static MockTlsfBlock* ptr_to_block(void* p) noexcept {
+        return reinterpret_cast<MockTlsfBlock*>(static_cast<uint8_t*>(p) - 16);
+    }
+    static uint64_t block_size(const MockTlsfBlock* b) noexcept { return b->size_and_flags & ~3ULL; }
+    static bool is_free(const MockTlsfBlock* b) noexcept { return (b->size_and_flags & kBlockFreeBit) != 0; }
+    static MockTlsfBlock* next_phys(MockTlsfBlock* b) noexcept {
+        return reinterpret_cast<MockTlsfBlock*>(reinterpret_cast<uint8_t*>(block_to_ptr(b)) + block_size(b) - 8);
+    }
+
+    void list_insert(MockTlsfBlock* b) noexcept {
+        b->size_and_flags |= kBlockFreeBit;
+        b->prev_free = nullptr;
+        b->next_free = free_head;
+        if (free_head) free_head->prev_free = b;
+        free_head = b;
+    }
+
+    void list_remove(MockTlsfBlock* b) noexcept {
+        if (b->prev_free) b->prev_free->next_free = b->next_free;
+        else free_head = b->next_free;
+        if (b->next_free) b->next_free->prev_free = b->prev_free;
+        b->prev_free = b->next_free = nullptr;
+        b->size_and_flags &= ~kBlockFreeBit;
+    }
+
+    void* add_pool(void* mem, uint64_t bytes) noexcept {
+        if (!mem || bytes < 64) return nullptr;
+        // Reserve 16 B pool overhead (initial header + tail sentinel), matching tlsf_add_pool.
+        const uint64_t usable = (bytes - 24ULL) & ~7ULL;
+        auto* first = reinterpret_cast<MockTlsfBlock*>(static_cast<uint8_t*>(mem));
+        first->prev_phys_unused = 0;
+        first->size_and_flags = usable | kBlockFreeBit;
+        // Tail sentinel: size == 0, busy (not free).
+        auto* sentinel = next_phys(first);
+        sentinel->prev_phys_unused = reinterpret_cast<uintptr_t>(first);
+        sentinel->size_and_flags = kBlockPrevFreeBit;
+        list_insert(first);
+        return mem;
+    }
+
+    void* alloc(size_t size, size_t align) noexcept {
+        if (size == 0) return nullptr;
+        const size_t req = std::max<size_t>((size + 7ULL) & ~7ULL, kBlockMinSize);
+        const size_t a = std::max<size_t>(align, 8ULL);
+        for (MockTlsfBlock* cur = free_head; cur != nullptr; cur = cur->next_free) {
+            const uint64_t avail = block_size(cur);
+            const uintptr_t raw_ptr = reinterpret_cast<uintptr_t>(block_to_ptr(cur));
+            // Align upward if needed (note: pool blocks are 8-byte aligned; for >8 align, require space).
+            if (avail < req) continue;
+            if ((raw_ptr % a) != 0) {
+                // Keep mock simple: skip misaligned blocks if any (all blocks here are 16-byte aligned when req is 16-aligned).
+                if (avail < req + a + 32) continue;
+            }
+            list_remove(cur);
+            // Split if enough remainder for a free block + 8-byte header.
+            const uint64_t rem = avail - req;
+            if (rem >= kBlockMinSize + 8ULL) {
+                cur->size_and_flags = (cur->size_and_flags & kBlockPrevFreeBit) | req;
+                auto* tail = next_phys(cur);
+                tail->prev_phys_unused = 0;
+                tail->size_and_flags = (rem - 8ULL) | kBlockFreeBit;
+                auto* after = next_phys(tail);
+                after->prev_phys_unused = reinterpret_cast<uintptr_t>(tail);
+                after->size_and_flags |= kBlockPrevFreeBit;
+                list_insert(tail);
+            } else {
+                auto* after = next_phys(cur);
+                after->size_and_flags &= ~kBlockPrevFreeBit;
+            }
+            return block_to_ptr(cur);
+        }
+        return nullptr;
+    }
+
+    void free(void* ptr) noexcept {
+        if (!ptr) return;
+        MockTlsfBlock* b = ptr_to_block(ptr);
+        CHECK(!is_free(b));
+        // Coalesce with next physical block if free.
+        MockTlsfBlock* nxt = next_phys(b);
+        if (is_free(nxt)) {
+            list_remove(nxt);
+            b->size_and_flags = (b->size_and_flags & kBlockPrevFreeBit) | (block_size(b) + block_size(nxt) + 8ULL);
+        }
+        // Coalesce with previous physical block if free.
+        if ((b->size_and_flags & kBlockPrevFreeBit) != 0) {
+            auto* prev = reinterpret_cast<MockTlsfBlock*>(b->prev_phys_unused);
+            CHECK(prev && is_free(prev));
+            list_remove(prev);
+            prev->size_and_flags = (prev->size_and_flags & kBlockPrevFreeBit) | (block_size(prev) + block_size(b) + 8ULL);
+            b = prev;
+        }
+        MockTlsfBlock* after = next_phys(b);
+        after->prev_phys_unused = reinterpret_cast<uintptr_t>(b);
+        after->size_and_flags |= kBlockPrevFreeBit;
+        list_insert(b);
+    }
+};
+
+// Exact 0x110-byte FakeTlsfAllocator matching VOXELSTORE-DYNAMIC.md §1.1 layout!
+struct FakeTlsfAllocator {
+    void* vtable = nullptr;                // +0x000
+    MockTlsfControl* control = nullptr;    // +0x008 (heap+0x00)
+    char name_storage[0x60]{};             // +0x010 (heap+0x08)
+    uint8_t flags = kFlagAllowNull;        // +0x070
+    uint8_t pad71[7]{};                    // +0x071
+    void* primary_ptr = nullptr;           // +0x078
+    uint64_t primary_size = 0;             // +0x080
+    void* grow_alloc = nullptr;            // +0x088
+    uint64_t grow_chunk_size = 0;          // +0x090
+    void* extra_head = nullptr;            // +0x098
+    AllocatorStatsSnapshot stats{};        // +0x0a0..+0x0f7
+    uint32_t spinlock = 0;                 // +0x0f8
+    uint32_t padfc = 0;                    // +0x0fc
+    void* parent_alloc = nullptr;          // +0x100
+    uint8_t is_frozen = 0;                 // +0x108
+    uint8_t pad109[7]{};                   // +0x109
+};
+static_assert(sizeof(FakeTlsfAllocator) == 0x110);
+
+Offsets make_mock_offsets() noexcept {
+    Offsets o{};
+    o.world_store = 0x1220;
+    o.vstore_alloc = 0x08;
+    o.vstore_params_terraforming_size = 0x18;
+    o.vstore_chunk_map = 0x120;
+    o.hmap_count = 0x54;
+    o.vstore_mip_set = 0x5300;
+    o.mip_set_count = 0x38;
+    o.tlsf_heap = 0x08;
+    o.tlsf_parent_alloc = static_cast<int64_t>(offsetof(FakeTlsfAllocator, parent_alloc));
+    o.tlsf_spinlock = static_cast<int64_t>(offsetof(FakeTlsfAllocator, spinlock));
+    o.tlsf_primary_ptr = static_cast<int64_t>(offsetof(FakeTlsfAllocator, primary_ptr));
+    o.tlsf_primary_size = static_cast<int64_t>(offsetof(FakeTlsfAllocator, primary_size));
+    o.tlsf_control = static_cast<int64_t>(offsetof(FakeTlsfAllocator, control));
+    o.tlsf_stats_used = static_cast<int64_t>(offsetof(FakeTlsfAllocator, stats) + offsetof(AllocatorStatsSnapshot, used_bytes));
+    o.tlsf_stats_live_count = static_cast<int64_t>(offsetof(FakeTlsfAllocator, stats) + offsetof(AllocatorStatsSnapshot, live_alloc_count));
+    o.tlsf_is_frozen = static_cast<int64_t>(offsetof(FakeTlsfAllocator, is_frozen));
+    o.tlsf_flags = static_cast<int64_t>(offsetof(FakeTlsfAllocator, flags));
+    o.heap_name_ptr = 0x08;
+    o.heap_name_len = 0x10;
+    o.heap_pool_count = static_cast<int64_t>(offsetof(FakeTlsfAllocator, stats) + offsetof(AllocatorStatsSnapshot, pool_count)) - o.tlsf_heap;
+    o.heap_peak_pools = static_cast<int64_t>(offsetof(FakeTlsfAllocator, stats) + offsetof(AllocatorStatsSnapshot, peak_pool_count)) - o.tlsf_heap;
+    o.heap_committed = static_cast<int64_t>(offsetof(FakeTlsfAllocator, stats) + offsetof(AllocatorStatsSnapshot, committed_pool_bytes)) - o.tlsf_heap;
+    o.heap_peak_committed = static_cast<int64_t>(offsetof(FakeTlsfAllocator, stats) + offsetof(AllocatorStatsSnapshot, peak_committed_bytes)) - o.tlsf_heap;
+    o.heap_capacity = static_cast<int64_t>(offsetof(FakeTlsfAllocator, stats) + offsetof(AllocatorStatsSnapshot, total_capacity_bytes)) - o.tlsf_heap;
+    return o;
+}
+
+std::atomic<int> g_wild_free_forwarded{0};
+std::atomic<int> g_slot3_calls{0};
+std::atomic<int> g_dtor_calls{0};
+
+void mock_yield() noexcept { std::this_thread::yield(); }
+
+void* mock_dtor(void* self, uint32_t) {
+    ++g_dtor_calls;
+    return self;
+}
+
+void* mock_orig_alloc(void* self, size_t size, size_t align, uint8_t flags, uint8_t) {
+    auto* a = static_cast<FakeTlsfAllocator*>(self);
+    // Verify our wrapper ALWAYS sets AllowNull (bit 2).
+    CHECK((flags & kFlagAllowNull) != 0);
+    if (size == 0) return nullptr;
+    acquire_tlsf_spinlock(&a->spinlock, &mock_yield);
+    ++a->stats.total_alloc_calls;
+    void* ptr = a->control->alloc(size, align);
+    if (ptr) {
+        uint64_t hdr = 0;
+        std::memcpy(&hdr, static_cast<const uint8_t*>(ptr) - 8, sizeof(hdr));
+        const uint64_t blk = hdr & ~3ULL;
+        a->stats.used_bytes += blk;
+        if (a->stats.used_bytes > a->stats.peak_used_bytes) a->stats.peak_used_bytes = a->stats.used_bytes;
+        ++a->stats.live_alloc_count;
+        if (a->stats.live_alloc_count > a->stats.peak_alloc_count) a->stats.peak_alloc_count = a->stats.live_alloc_count;
+    }
+    release_tlsf_spinlock(&a->spinlock);
+    return ptr;
+}
+
+// Reproduces Keen's exact single-pool primary check trap from C:0x8c62f1..0x8c6307!
+void mock_orig_free(void* self, void* ptr, uint8_t) {
+    if (!ptr) return;
+    auto* a = static_cast<FakeTlsfAllocator*>(self);
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(ptr);
+    const uintptr_t pbase = reinterpret_cast<uintptr_t>(a->primary_ptr);
+    if (!(addr >= pbase && (addr - pbase) < a->primary_size)) {
+        // Only wild pointers intentionally forwarded by wild-pointer test may land here!
+        ++g_wild_free_forwarded;
+        return;
+    }
+    acquire_tlsf_spinlock(&a->spinlock, &mock_yield);
+    uint64_t hdr = 0;
+    std::memcpy(&hdr, static_cast<const uint8_t*>(ptr) - 8, sizeof(hdr));
+    const uint64_t blk = hdr & ~3ULL;
+    a->control->free(ptr);
+    CHECK(a->stats.live_alloc_count > 0);
+    --a->stats.live_alloc_count;
+    CHECK(a->stats.used_bytes >= blk);
+    a->stats.used_bytes -= blk;
+    release_tlsf_spinlock(&a->spinlock);
+}
+
+void* mock_slot3(void*, void* out) {
+    ++g_slot3_calls;
+    if (out) *static_cast<uint8_t*>(out) = 0;
+    return out;
+}
+
+void* mock_get_flags(void* self, void* out) {
+    auto* a = static_cast<FakeTlsfAllocator*>(self);
+    if (out) *static_cast<uint8_t*>(out) = a->flags;
+    return out;
+}
+
+TlsfVtable g_mock_orig_vt{&mock_dtor, &mock_orig_alloc, &mock_orig_free, &mock_slot3, &mock_get_flags};
+
+struct MockHostOps {
+    std::mutex map_mu;
+    std::unordered_map<void*, uint64_t> live_mappings;
+    std::atomic<uint64_t> total_allocs{0};
+    std::atomic<uint64_t> total_frees{0};
+    OsMemBudget budget = compute_os_budget(32ULL << 30, 20ULL << 30, 24ULL << 30);
+    bool fail_valloc = false;
+
+    OsMemBudget query_os_budget() noexcept { return budget; }
+
+    void* virtual_alloc(uint64_t bytes) noexcept {
+        if (fail_valloc) return nullptr;
+        void* p = ::mmap(nullptr, static_cast<size_t>(bytes), PROT_READ | PROT_WRITE,
+                         MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (p == MAP_FAILED) return nullptr;
+        {
+            std::lock_guard<std::mutex> l(map_mu);
+            live_mappings[p] = bytes;
+        }
+        ++total_allocs;
+        return p;
+    }
+
+    void virtual_free(void* base) noexcept {
+        uint64_t sz = 0;
+        {
+            std::lock_guard<std::mutex> l(map_mu);
+            auto it = live_mappings.find(base);
+            CHECK(it != live_mappings.end());
+            sz = it->second;
+            live_mappings.erase(it);
+        }
+        CHECK(::munmap(base, static_cast<size_t>(sz)) == 0);
+        ++total_frees;
+    }
+
+    void* tlsf_add_pool(void* control, void* mem, uint64_t bytes) noexcept {
+        return static_cast<MockTlsfControl*>(control)->add_pool(mem, bytes);
+    }
+
+    void tlsf_free(void* control, void* ptr) noexcept {
+        static_cast<MockTlsfControl*>(control)->free(ptr);
+    }
+
+    void (*yield_thread)() noexcept = &mock_yield;
+};
+
+struct Harness {
+    Offsets off = make_mock_offsets();
+    Config cfg = normalize_config(true, 0);
+    MockHostOps ops;
+    MockTlsfControl ctrl;
+    FakeTlsfAllocator alloc;
+    InstanceSlot slot;
+    TlsfVtable dyn_vt;
+    void* primary_mem = nullptr;
+
+    void init(uint64_t primary_bytes = kVanillaSolidSize, uint8_t alloc_flags = kFlagAllowNull) {
+        CHECK(off.valid());
+        primary_mem = ::mmap(nullptr, static_cast<size_t>(primary_bytes), PROT_READ | PROT_WRITE,
+                             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        CHECK(primary_mem != MAP_FAILED);
+        ctrl = MockTlsfControl{};
+        CHECK(ctrl.add_pool(primary_mem, primary_bytes) != nullptr);
+
+        alloc = FakeTlsfAllocator{};
+        alloc.vtable = &g_mock_orig_vt;
+        alloc.control = &ctrl;
+        alloc.flags = alloc_flags;
+        alloc.primary_ptr = primary_mem;
+        alloc.primary_size = primary_bytes;
+        alloc.stats.pool_count = 1;
+        alloc.stats.peak_pool_count = 1;
+        alloc.stats.committed_pool_bytes = primary_bytes;
+        alloc.stats.peak_committed_bytes = primary_bytes;
+        alloc.stats.total_capacity_bytes = primary_bytes;
+
+        slot.orig_vtable_ptr = &g_mock_orig_vt;
+        slot.orig_vt = g_mock_orig_vt;
+        slot.primary_base = reinterpret_cast<uintptr_t>(primary_mem);
+        slot.primary_size = primary_bytes;
+        slot.side = StoreSide::Server;
+        slot.destroying = false;
+        slot.next_step = kMinStepBytes;
+        slot.extra_pools.clear();
+        slot.extra_pool_count.store(0);
+        slot.extra_pool_bytes.store(0);
+        slot.alloc_ptr.store(&alloc);
+
+        // Preserve slots 0, 3, 4 verbatim; override only 1 and 2 via wrapper call.
+        dyn_vt = g_mock_orig_vt;
+        alloc.vtable = &dyn_vt;
+    }
+
+    ExpandOutcome do_alloc(size_t sz, size_t align = 16, uint8_t flags = 0) {
+        return dynamic_alloc_impl(slot, &alloc, sz, align, flags, 0, off, cfg, ops);
+    }
+
+    void do_free(void* p) { dynamic_free_impl(slot, &alloc, p, 0, off, ops); }
+
+    DestroyOutcome do_destroy() {
+        const auto d = dynamic_destroy_impl(slot, &alloc, off, ops);
+        CHECK(alloc.vtable == &g_mock_orig_vt);
+        CHECK(alloc.stats.pool_count == 1);
+        CHECK(alloc.stats.committed_pool_bytes == alloc.primary_size);
+        CHECK(alloc.stats.total_capacity_bytes == alloc.primary_size);
+        CHECK(ops.live_mappings.empty());
+        CHECK(::munmap(primary_mem, static_cast<size_t>(alloc.primary_size)) == 0);
+        primary_mem = nullptr;
+        return d;
+    }
+};
+
+void test_single_thread_expand_free_poison_and_reload() {
+    Harness h;
+    // Test 3 consecutive world reload cycles with zero leaked mappings!
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        const uint8_t flags = (cycle == 1) ? static_cast<uint8_t>(kFlagAllowNull | kFlagDebugPoison) : kFlagAllowNull;
+        h.init(kVanillaSolidSize, flags);
+
+        // Verify untouched vtable slots 0, 3, 4 still forward verbatim.
+        uint8_t slot3_out = 1, flags_out = 0;
+        CHECK(h.dyn_vt.slot3(&h.alloc, &slot3_out) == &slot3_out && slot3_out == 0);
+        CHECK(h.dyn_vt.get_flags(&h.alloc, &flags_out) == &flags_out && flags_out == flags);
+        CHECK(h.dyn_vt.dtor(&h.alloc, 0) == &h.alloc);
+
+        // Zero-size alloc must return nullptr without expanding.
+        const auto z = h.do_alloc(0);
+        CHECK(z.ptr == nullptr && !z.expanded);
+        CHECK(h.alloc.stats.pool_count == 1);
+
+        // Fill primary 38 MiB + expand into Pool #1 (+32 MiB) + Pool #2 (+64 MiB) -> 134 MiB total!
+        std::vector<void*> ptrs;
+        for (int i = 0; i < 45; ++i) {
+            auto r = h.do_alloc(2ULL * kMiB);
+            CHECK(r.ptr != nullptr);
+            std::memset(r.ptr, static_cast<int>(0xA0 + (i & 0x0F)), 4096);
+            ptrs.push_back(r.ptr);
+        }
+        CHECK(h.alloc.stats.pool_count == 3);  // 38 + 32 + 64 = 134 MiB!
+        CHECK(h.alloc.stats.total_capacity_bytes == (38ULL + 32ULL + 64ULL) * kMiB);
+        CHECK(h.alloc.stats.live_alloc_count == ptrs.size());
+        CHECK(h.ops.live_mappings.size() == 2);
+
+        // Verify wild-pointer guard does NOT call tlsf_free on an unrecognized stack address.
+        const int before_wild = g_wild_free_forwarded.load();
+        alignas(16) uint8_t stack_buf[64]{};
+        h.do_free(stack_buf + 16);
+        CHECK(g_wild_free_forwarded.load() == before_wild + 1);
+        CHECK(h.alloc.stats.live_alloc_count == ptrs.size());
+
+        // Verify is_frozen blocks expansion cleanly.
+        h.alloc.is_frozen = 1;
+        // Allocate something larger than remaining space in current pools:
+        const auto frz = h.do_alloc(64ULL * kMiB);
+        CHECK(frz.ptr == nullptr && !frz.expanded);
+        h.alloc.is_frozen = 0;
+
+        // Free all allocations across primary + extra pools; verify exact poison on cycle 1 and zero leaks.
+        for (void* p : ptrs) {
+            const bool in_extra = !(reinterpret_cast<uintptr_t>(p) >= h.slot.primary_base &&
+                                    (reinterpret_cast<uintptr_t>(p) - h.slot.primary_base) < h.slot.primary_size);
+            h.do_free(p);
+            if (cycle == 1 && in_extra) {
+                // First payload word of freed extra-pool block was debug-poisoned with 0x7f800bad (note: next/prev free
+                // links overwrite offsets 0..15 during tlsf_free, so inspect offset +16!).
+                uint32_t word = 0;
+                std::memcpy(&word, static_cast<const uint8_t*>(p) + 16, sizeof(word));
+                CHECK(word == kDebugPoisonWord);
+            }
+        }
+        CHECK(h.alloc.stats.live_alloc_count == 0);
+        CHECK(h.alloc.stats.used_bytes == 0);
+
+        const auto d = h.do_destroy();
+        CHECK(d.released_pools == 2);
+        CHECK(d.released_bytes == (32ULL + 64ULL) * kMiB);
+    }
+    CHECK(h.ops.total_allocs.load() == 6);
+    CHECK(h.ops.total_frees.load() == 6);
+}
+
+void test_multithreaded_concurrent_oom_stress() {
+    Harness h;
+    h.init(kVanillaSolidSize, kFlagAllowNull);
+
+    constexpr int kThreads = 8;
+    constexpr int kAllocsPerThread = 24;  // 8 * ~20 live * ~384 KiB ~= 60+ MiB simultaneous -> guaranteed concurrent OOM!
+    std::atomic<bool> start{false};
+    std::atomic<int> phase1_done{0};
+    std::vector<std::thread> workers;
+    workers.reserve(kThreads);
+
+    for (int t = 0; t < kThreads; ++t) {
+        workers.emplace_back([&, t]() {
+            while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+            std::vector<void*> mine;
+            mine.reserve(kAllocsPerThread);
+            for (int i = 0; i < kAllocsPerThread; ++i) {
+                const size_t sz = ((i % 3 == 0) ? 512ULL : 320ULL) << 10;
+                auto r = h.do_alloc(sz, 16);
+                CHECK(r.ptr != nullptr);
+                // Touch first and last page of allocation to verify valid writable backing memory.
+                auto* bytes = static_cast<uint8_t*>(r.ptr);
+                bytes[0] = static_cast<uint8_t>(t);
+                bytes[sz - 1] = static_cast<uint8_t>(i);
+                mine.push_back(r.ptr);
+                if (i % 5 == 4 && !mine.empty()) {
+                    void* victim = mine.back();
+                    mine.pop_back();
+                    h.do_free(victim);
+                }
+            }
+            // Hold all live allocations across all threads until every worker finishes phase 1 so peak > 38 MiB.
+            phase1_done.fetch_add(1, std::memory_order_acq_rel);
+            while (phase1_done.load(std::memory_order_acquire) < kThreads) std::this_thread::yield();
+            for (void* p : mine) h.do_free(p);
+        });
+    }
+
+    start.store(true, std::memory_order_release);
+    for (auto& w : workers) w.join();
+
+    CHECK(h.alloc.stats.pool_count >= 2);
+    CHECK(h.alloc.stats.live_alloc_count == 0);
+    CHECK(h.alloc.stats.used_bytes == 0);
+
+    const auto d = h.do_destroy();
+    CHECK(d.released_pools >= 1);
+    CHECK(h.ops.live_mappings.empty());
+}
+
+void test_cap_and_virtual_alloc_failure_cleanly_return_null() {
+    Harness h;
+    h.cfg = normalize_config(true, 70);  // cap at 70 MiB (38 primary + 32 extra)
+    h.init(kVanillaSolidSize, kFlagAllowNull);
+
+    std::vector<void*> ptrs;
+    for (int i = 0; i < 32; ++i) {
+        auto r = h.do_alloc(2ULL * kMiB);
+        CHECK(r.ptr != nullptr);
+        ptrs.push_back(r.ptr);
+    }
+    CHECK(h.alloc.stats.pool_count == 2);
+    CHECK(h.alloc.stats.total_capacity_bytes == 70ULL * kMiB);
+
+    // Next large alloc exceeds 70 MiB cap -> returns nullptr with PoolDeny::CapReached!
+    const auto capped = h.do_alloc(10ULL * kMiB);
+    CHECK(capped.ptr == nullptr && !capped.expanded);
+    CHECK(capped.deny == PoolDeny::CapReached);
+
+    for (void* p : ptrs) h.do_free(p);
+    CHECK(h.alloc.stats.live_alloc_count == 0);
+    CHECK(h.alloc.stats.used_bytes == 0);
+    (void)h.do_destroy();
+
+    // Also test VirtualAlloc failure returning nullptr cleanly with 0 leaks.
+    h.cfg = normalize_config(true, 0);
+    h.ops.fail_valloc = true;
+    h.init(kVanillaSolidSize, kFlagAllowNull);
+    const auto vf = h.do_alloc(40ULL * kMiB);
+    CHECK(vf.ptr == nullptr && vf.virtual_alloc_failed);
+    CHECK(h.alloc.stats.pool_count == 1);
+    (void)h.do_destroy();
+}
+
+}  // namespace
+
+int main() {
+    test_config_normalization();
+    test_os_budget_profiles();
+    test_pool_sizing_curve_and_clamps();
+    test_hud_ratio_and_vanilla_envelope();
+    test_single_thread_expand_free_poison_and_reload();
+    test_multithreaded_concurrent_oom_stress();
+    test_cap_and_virtual_alloc_failure_cleanly_return_null();
+    std::printf("voxel_store_dynamic_test: PASS (%d checks)\n", g_checks);
+    return 0;
+}
