@@ -62,7 +62,6 @@ public sealed class TablesTests
     [InlineData("P:Kiln.ItemCosts.WearAvailable", "items.costs.wear")]
     [InlineData("P:Kiln.Taming.Available", "taming.steps")]                // => TamingCaps.StepsOn() => Is(Capability)
     [InlineData("P:Kiln.NativeTaming.Available", "taming.native")]
-    [InlineData("P:Kiln.GameFunctions.Available", "kiln.gate.functions")]  // => GameFunctionsNative.Available
     public void Capability_guards(string property, string row) =>
         Assert.Contains(KilnApis.CapabilityGuards, g => g.StartsWith(property + "=", StringComparison.Ordinal) && g.Substring(property.Length + 1).Split(',').Contains(row));
 
@@ -70,6 +69,7 @@ public sealed class TablesTests
     [InlineData("P:Kiln.Time.Ready")]           // the world's clock, not the service
     [InlineData("P:Kiln.Players.Count")]
     [InlineData("P:Kiln.Sound.Available")]      // ServerSide ? the relay : the local player: no row on both sides
+    [InlineData("P:Kiln.GameFunctions.Available")]
     [InlineData("P:Kiln.Vfx.Available")]
     [InlineData("P:Kiln.ScreenEffects.Available")]
     [InlineData("P:Kiln.NewContent.Available")] // its summary names content.new; its code does not ask it
@@ -107,6 +107,7 @@ public sealed class TablesTests
         ["P:Kiln.Sound.Available"] = "one row on one side, another on the other (ServerSide ? relay : local)",
         ["P:Kiln.Voiceover.Available"] = "one row on one side, another on the other",
         ["P:Kiln.Voiceover.NarrationAvailable"] = "one row on one side, another on the other",
+        ["P:Kiln.GameFunctions.Available"] = "a published community function can make the catalog available without the native service",
         ["P:Kiln.Vfx.Available"] = "one row on one side, another on the other",
         ["P:Kiln.ScreenEffects.Available"] = "one row on one side, another on the other",
         ["P:Kiln.NewContent.Available"] = "its summary names content.new; its code asks a table version, no row",
