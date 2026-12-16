@@ -18,7 +18,13 @@ internal static unsafe class PackageContentBootstrap
     {
         using var manager = new ModManager(host, mods, profile.DataDirectory ?? data, options ?? new ModManagerOptions { Profile = profile });
         manager.PreparePackageFiles();
-        if (pin) _prepared = manager.TakePackages();
+        if (pin && Interlocked.Exchange(ref _prepared, manager.TakePackages()) is { } previous)
+        {
+            foreach (var files in previous.Files.Values) files.RetirePackage();
+            previous.Files.Clear();
+            foreach (var lease in previous.Leases.Values) lease.Dispose();
+            previous.Leases.Clear();
+        }
     }
 
     internal static void Prepare(KilnApi* api)
@@ -52,7 +58,7 @@ internal static unsafe class PackageContentBootstrap
         finally { context.Resolving -= Resolve; }
     }
 
-    private sealed class PreflightHost : IHostServices
+    internal sealed class PreflightHost : IHostServices
     {
         private const uint CapFlagSession = 1; // KILN_CAP_FLAG_SESSION (kiln_caps.h)
         private readonly nint _pointer;
@@ -77,8 +83,9 @@ internal static unsafe class PackageContentBootstrap
         // Preflight runs after caps::core_rows() but before boot_svc::decide() and load_plugins().
         // Reject only capabilities already registered in kiln.caps as fixed-unavailable or session-dependent;
         // defer unregistered service/boot rows (and missing/erroring kiln.caps) to HostRuntime.Start.
-        internal bool HasFeature(string name)
+        internal bool HasFeature(string? name)
         {
+            if (string.IsNullOrEmpty(name)) return false;
             if (_caps == null) return true;
             Capabilities.CapRow row = default;
             row.Size = (uint)sizeof(Capabilities.CapRow);

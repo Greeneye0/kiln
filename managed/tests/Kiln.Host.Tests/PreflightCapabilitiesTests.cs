@@ -26,6 +26,8 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
     private static void DrainPrepared()
     {
         if (PackageContentBootstrap.TakePrepared() is not { } prepared) return;
+        foreach (var files in prepared.Files.Values) files.RetirePackage();
+        prepared.Files.Clear();
         foreach (var lease in prepared.Leases.Values) lease.Dispose();
         prepared.Leases.Clear();
     }
@@ -84,6 +86,8 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
         public readonly Dictionary<string, FakeCapRow> Rows = new(StringComparer.Ordinal);
         public readonly List<string> Logs = [];
         public bool ExposeCaps = true;
+        public bool BypassServiceVersionCheck;
+        public byte HooksEnabled = 1;
         public uint Side = KilnAbi.SideClient;
         public int? FindErrorRc;
         public int FeatureCalls;
@@ -168,7 +172,7 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
             if (info == null || info->Size < (uint)sizeof(KilnBuildInfo)) return KilnAbi.ErrInvalidArgument;
             info->Side = self.Side;
             info->Verified = 1;
-            info->HooksEnabled = 1;
+            info->HooksEnabled = self.HooksEnabled;
             info->KilnVersion = new KilnStr { Ptr = self._versionUtf8, Len = self._versionLen };
             return KilnAbi.Ok;
         }
@@ -177,7 +181,7 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
         private static byte OnFeature(KilnStr name)
         {
             // Simulate native api_feature (sigdb-only) returning false for plugin/service capabilities.
-            s_active!.FeatureCalls++;
+            Interlocked.Increment(ref s_active!.FeatureCalls);
             return 0;
         }
 
@@ -213,7 +217,8 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
         private static void* GetService(KilnStr name, uint minVersion)
         {
             var self = s_active!;
-            if (self.ExposeCaps && name.ToString() == Capabilities.ServiceName && minVersion <= self._caps->Header.Version)
+            if (self.ExposeCaps && name.ToString() == Capabilities.ServiceName &&
+                (self.BypassServiceVersionCheck || minVersion <= self._caps->Header.Version))
                 return self._caps;
             return null;
         }
@@ -227,7 +232,7 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
             if (outRow == null || outRow->Size < (uint)sizeof(Capabilities.CapRow))
                 return KilnAbi.ErrInvalidArgument;
             var self = s_active!;
-            self.CapsFindCalls++;
+            Interlocked.Increment(ref self.CapsFindCalls);
             if (self.FindErrorRc is { } err) return err;
             if (!self.Rows.TryGetValue(name.ToString(), out var row))
                 return KilnAbi.ErrNotFound;
@@ -406,6 +411,7 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
                 manager.LoadAll();
                 Assert.NotNull(manager.Find("tally"));
                 Assert.Equal("tally", Assert.Single(ReadModFilesIndex()).Id);
+                manager.UnloadAll("done");
             }
             else
             {
@@ -429,6 +435,7 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
     [Theory]
     [InlineData("absent")]
     [InlineData("small-table")]
+    [InlineData("old-version")]
     [InlineData("null-find")]
     [InlineData("find-error")]
     public void Missing_invalid_or_erroring_kiln_caps_defers_service_capabilities_without_falling_back_to_api_feature(string mode)
@@ -439,10 +446,12 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
         using var native = mode switch
         {
             "small-table" => CreateNativeApi(capsSizeOverride: (uint)sizeof(ServiceHeader)),
+            "old-version" => CreateNativeApi(capsVersion: 0),
             "null-find" => CreateNativeApi(nullFind: true),
             _ => CreateNativeApi(),
         };
         if (mode == "absent") native.ExposeCaps = false;
+        if (mode == "old-version") native.BypassServiceVersionCheck = true;
         if (mode == "find-error") native.FindErrorRc = KilnAbi.ErrInternal;
 
         try
@@ -453,6 +462,138 @@ public sealed unsafe class PreflightCapabilitiesTests : ModsFixture
             Assert.Equal("grounding-hook", row.Id);
             Assert.Equal(package, row.Source);
             Assert.Equal(0, native.FeatureCalls);
+        }
+        finally
+        {
+            DrainPrepared();
+        }
+    }
+
+    [Fact]
+    public void Preflight_host_handles_null_api_edge_feature_names_and_concurrent_queries()
+    {
+        var nullHost = new PackageContentBootstrap.PreflightHost(0);
+        Assert.False(nullHost.HasFeature(null));
+        Assert.False(nullHost.HasFeature(""));
+        Assert.True(nullHost.HasFeature("mods.boot.resource_patches"));
+        nullHost.Log(LogLevel.Info, "no-op with null api");
+
+        using var native = CreateNativeApi();
+        native.Rows["tick"] = new(CapabilityState.Available, CapabilityReason.None);
+        native.Rows["items.fuel"] = new(CapabilityState.Unavailable, CapabilityReason.SymbolMissing);
+        native.Rows["tasks.pool"] = new(CapabilityState.Unavailable, CapabilityReason.Faulted);
+
+        var host = new PackageContentBootstrap.PreflightHost((nint)native.Api);
+        Assert.False(host.HasFeature(null));
+        Assert.False(host.HasFeature(""));
+        Assert.Equal(0, native.CapsFindCalls);
+
+        var nonAscii = "mods.café.λ";
+        var longName = new string('a', 200);
+        Assert.True(host.HasFeature(nonAscii));
+        Assert.True(host.HasFeature(longName));
+        Assert.Equal(2, native.CapsFindCalls);
+
+        Parallel.For(0, 64, i =>
+        {
+            switch (i % 6)
+            {
+                case 0: Assert.True(host.HasFeature("tick")); break;
+                case 1: Assert.False(host.HasFeature("items.fuel")); break;
+                case 2: Assert.True(host.HasFeature("tasks.pool")); break;
+                case 3: Assert.True(host.HasFeature("mods.boot.resource_patches")); break;
+                case 4: Assert.True(host.HasFeature(nonAscii)); break;
+                default: Assert.False(host.HasFeature("")); break;
+            }
+        });
+        Assert.Equal(0, native.FeatureCalls);
+    }
+
+    [Fact]
+    public void Duplicate_boot_packages_where_first_needs_unavailable_service_capability_fall_back_to_second_at_host_start()
+    {
+        var first = PackManifest("a-missing-service",
+            """{"id":"boot-dup","version":"1.0.0","apiVersion":"0.2","side":"both","boot":true,"features":["mods.boot.resource_patches"]}""");
+        var second = PackManifest("b-valid-fallback",
+            """{"id":"boot-dup","version":"2.0.0","apiVersion":"0.2","side":"both","boot":true}""");
+
+        using var native = CreateNativeApi();
+        native.Side = KilnAbi.SideServer;
+        try
+        {
+            PackageContentBootstrap.Prepare(native.Api);
+            var preflightRow = Assert.Single(ReadModFilesIndex());
+            Assert.Equal("boot-dup", preflightRow.Id);
+            Assert.Equal(first, preflightRow.Source);
+
+            var host = new FakeHost();
+            using var manager = NewManager(host, new ModManagerOptions
+            {
+                Side = ManifestSide.Server,
+                KilnVersion = "0.2.0-dev.33.9",
+                HasFeature = _ => false,
+                Capability = name => name == "mods.boot.resource_patches"
+                    ? new Capability(name, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
+                        "kiln-content did not load", "kiln-content")
+                    : new Capability(name, CapabilityState.Unavailable, CapabilityReason.Unknown,
+                        "no capability of this name is registered", ""),
+            });
+
+            manager.PrepareGameplayHooks();
+            var hostRow = Assert.Single(ReadModFilesIndex());
+            Assert.Equal("boot-dup", hostRow.Id);
+            Assert.Equal(second, hostRow.Source);
+
+            var bootCandidates = manager.BootCandidates();
+            var roles = manager.ResolveBootRoles(bootCandidates, out var rejected);
+            var admitted = Assert.Single(roles);
+            Assert.Equal(hostRow.Directory, admitted.Key);
+            Assert.Equal(BootRoles.DedicatedServer, admitted.Value);
+            Assert.Contains(first, rejected.Keys);
+            Assert.Contains("mods.boot.resource_patches", rejected[first]);
+            Assert.Contains("\"2.0.0\"", File.ReadAllText(Path.Combine(admitted.Key, Manifest.FileName)));
+        }
+        finally
+        {
+            DrainPrepared();
+        }
+    }
+
+    [Fact]
+    public void Safe_idle_rejects_core_capabilities_and_defers_unregistered_service_capabilities()
+    {
+        PackManifest("core-mod",
+            """{"id":"core-mod","version":"1.0.0","apiVersion":"0.2","side":"both","features":["tick"]}""");
+        PackManifest("tasks-mod",
+            """{"id":"tasks-mod","version":"1.0.0","apiVersion":"0.2","side":"both","features":["tasks.pool"]}""");
+        var servicePkg = PackManifest("service-mod",
+            """{"id":"service-mod","version":"1.0.0","apiVersion":"0.2","side":"both","boot":true,"features":["mods.boot.resource_patches"]}""");
+
+        using var native = CreateNativeApi();
+        native.HooksEnabled = 0;
+        native.Rows["tick"] = new(CapabilityState.Unavailable, CapabilityReason.Policy);
+        native.Rows["tasks.pool"] = new(CapabilityState.Unavailable, CapabilityReason.Policy);
+        try
+        {
+            PackageContentBootstrap.Prepare(native.Api);
+
+            var row = Assert.Single(ReadModFilesIndex());
+            Assert.Equal("service-mod", row.Id);
+            Assert.Equal(servicePkg, row.Source);
+            Assert.Equal(0, native.FeatureCalls);
+
+            var host = new FakeHost();
+            using var manager = NewManager(host, new ModManagerOptions
+            {
+                Side = ManifestSide.Client,
+                KilnVersion = "0.2.0-dev.33.9",
+                HasFeature = _ => false,
+                Capability = name => new Capability(name, CapabilityState.Unavailable, CapabilityReason.Unknown,
+                    "no capability of this name is registered", ""),
+            });
+
+            manager.PrepareGameplayHooks();
+            Assert.Empty(ReadModFilesIndex());
         }
         finally
         {
