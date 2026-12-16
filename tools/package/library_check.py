@@ -205,7 +205,7 @@ def parse_platforms(raw: str | None, checker_dir: Path) -> list[str]:
     return found
 
 
-def validate_directory_files(checker_dir: Path, platforms: list[str], expected_pin: str, max_glibc: str, *, fix_modes: bool) -> dict[str, str]:
+def validate_directory_files(checker_dir: Path, platforms: list[str], expected_pin: str, max_glibc: str, *, api: str, fix_modes: bool) -> dict[str, str]:
     try:
         st = os.lstat(checker_dir)
     except FileNotFoundError:
@@ -256,6 +256,9 @@ def validate_directory_files(checker_dir: Path, platforms: list[str], expected_p
         files[name] = sha256_file(p)
 
     required = list(REQUIRED_PAYLOAD) + [PLATFORMS[p] for p in platforms]
+    # The library binding stays at 1. API 0.2.64 adds providers using the host Hooks service.
+    if tuple(map(int, api.split("."))) >= (0, 2, 64):
+        required.append("Kiln.Hooks.dll")
     missing = [n for n in required if n not in files]
     if missing:
         raise Fail(f"{checker_dir}: missing required files: {', '.join(missing)}")
@@ -333,7 +336,7 @@ def cmd_finalize(a) -> int:
         manifest_path.unlink()
 
     platforms = parse_platforms(a.platforms, checker_dir)
-    files = validate_directory_files(checker_dir, platforms, pin, a.max_glibc, fix_modes=True)
+    files = validate_directory_files(checker_dir, platforms, pin, a.max_glibc, api=api, fix_modes=True)
     manifest = {
         "format": FORMAT,
         "tool": TOOL_NAME,
@@ -386,7 +389,7 @@ def cmd_check(a) -> int:
     if manifest["platforms"] != want_platforms:
         raise Fail(f"{manifest_path}: platforms {manifest['platforms']!r}, expected {want_platforms!r}")
 
-    actual_files = validate_directory_files(checker_dir, platforms, pin, a.max_glibc, fix_modes=False)
+    actual_files = validate_directory_files(checker_dir, platforms, pin, a.max_glibc, api=api, fix_modes=False)
     if manifest["files"] != actual_files:
         want_names = set(manifest["files"].keys())
         got_names = set(actual_files.keys())

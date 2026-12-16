@@ -62,9 +62,11 @@ def fake_pe64_exe(is_dll=False):
     return bytes(buf)
 
 
-def populate_checker_dir(checker_dir: Path, platforms=("linux-x86_64", "windows-x86_64"), deps_target=".NETCoreApp,Version=v10.0"):
+def populate_checker_dir(checker_dir: Path, platforms=("linux-x86_64", "windows-x86_64"), deps_target=".NETCoreApp,Version=v10.0", *, include_hooks=True):
     checker_dir.mkdir(parents=True, exist_ok=True)
     runtime_dlls = ["Kiln.LibraryCheck.dll", "Kiln.Host.dll", "Kiln.Api.dll", "Kiln.Blocks.dll", "Kiln.Testing.dll"]
+    if include_hooks:
+        runtime_dlls.append("Kiln.Hooks.dll")
     for dll in runtime_dlls:
         (checker_dir / dll).write_bytes(b"MZ" + dll.encode("ascii") + b"\0" * 64)
     (checker_dir / "Kiln.Libraries.json").write_text('{"binding":"csharp/1/1/0.2.63"}\n', encoding="utf-8")
@@ -178,13 +180,14 @@ printf 'publish' > "$2/Kiln.LibraryCheck"
         self.assertEqual(manifest["format"], 1)
         self.assertEqual(manifest["tool"], "Kiln.LibraryCheck")
         self.assertEqual(manifest["kiln"], v)
-        self.assertEqual(manifest["api"], "0.2.63")
+        self.assertEqual(manifest["api"], "0.2.64")
         self.assertEqual(manifest["bindingPin"], "csharp/1/1/0.2.63")
         self.assertEqual(manifest["platforms"], {
             "linux-x86_64": "Kiln.LibraryCheck",
             "windows-x86_64": "Kiln.LibraryCheck.exe",
         })
         self.assertIn("Kiln.Blocks.dll", manifest["files"])
+        self.assertIn("Kiln.Hooks.dll", manifest["files"])
         self.assertIn("Kiln.LibraryCheck", manifest["files"])
         self.assertIn("Kiln.LibraryCheck.exe", manifest["files"])
 
@@ -294,6 +297,13 @@ printf 'publish' > "$2/Kiln.LibraryCheck"
             return repo
 
         repo64 = fake_repo("repo-64", "0.2.64")
+        # A stale payload may still have a self-consistent deps file. 0.2.64 ships
+        # support for providers that reference the host's installed Kiln.Hooks.
+        previous = self.root / "sdk-63"
+        populate_checker_dir(previous / "library-check", include_hooks=False)
+        repo63 = fake_repo("repo-63", "0.2.63")
+        self.assertEqual(self.run_lc("finalize", "--repo", str(repo63), "--sdk", str(previous), "--version", v), 0)
+        self.assertEqual(self.run_lc("finalize", "--repo", str(repo64), "--sdk", str(previous), "--version", v), 1)
         sdk64 = self.root / "sdk-64"
         populate_checker_dir(sdk64 / "library-check")
         self.assertEqual(self.run_lc("finalize", "--repo", str(repo64), "--sdk", str(sdk64), "--version", v), 0)
@@ -380,6 +390,7 @@ class ReleaseIntegrationTests(unittest.TestCase):
             self.assertIn("library-check/Kiln.LibraryCheck", names)
             self.assertIn("library-check/Kiln.LibraryCheck.exe", names)
             self.assertIn("library-check/Kiln.Blocks.dll", names)
+            self.assertIn("library-check/Kiln.Hooks.dll", names)
             self.assertNotIn(f"kiln-library-check-{v}.zip", names)
             self.assertNotIn(f"kiln-library-examples-{v}.zip", names)
             lin_mode = (z.getinfo("library-check/Kiln.LibraryCheck").external_attr >> 16) & 0o777
