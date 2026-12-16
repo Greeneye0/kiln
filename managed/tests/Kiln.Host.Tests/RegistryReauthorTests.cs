@@ -669,4 +669,97 @@ public sealed class RegistryReauthorTests : ModsFixture
         }
         finally { WorldConfigs.Reset(); }
     }
+    // Round 2 review fix: save adoption must NOT skip when native Epoch moved during OnRegistry (e.g. a native/Gate
+    // write that did not bump RegistryDispatch._commitSeq), even if OnRegistry produced identical IR.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionDoesNotSkipWhenNativeEpochMovedDuringPass()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add)
+                {
+                    if (c.World?.Id is not null) ++rig.Native.Epoch;  // native mutation during adoption OnRegistry
+                    Edit(c, 25);
+                }
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-native-epoch-moved"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, rig.Native.Installs);  // replaced in one batched turn, NOT skipped
+            Assert.Equal(0, rig.Native.Reverts);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // Round 2 review fix: multi-mod id-less WorldLoad boots must NOT cache WorldIr per mod, so if one mod is later
+    // held (e.g. Free(records) during an off-tick Reauthor) when save adoption runs for the other mod alone, that mod
+    // does not falsely skip adoption and stay buried beneath the held mod's id-less layer.
+    [Fact(Timeout = 30_000)]
+    public async Task MultiModIdLessBootDoesNotCacheWorldIrForSingleModAdoption()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var a = Owner(rig.Native, "mod-a");
+            var b = Owner(rig.Native, "mod-b");
+            using var hold = new ManualResetEventSlim(true);
+            using var entered = new ManualResetEventSlim(false);
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add) Edit(c, 15);
+                else if (c.Phase == RegistryPhase.Final) Edit(c, 21);
+            }), a, Root, false);
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Pass == RegistryPassKind.ReauthoredOffTick && c.Phase == RegistryPhase.Alter)
+                {
+                    entered.Set();
+                    hold.Wait();
+                }
+                if (c.Phase == RegistryPhase.Final) Edit(c, 22);
+            }), b, Root, false);
+
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(3, rig.Native.LayerCount);
+            Assert.Equal(22, rig.Native.Value);  // mod-b Final is on top
+
+            // Start an off-tick Reauthor on mod-b and hold its worker so Free(records) holds mod-b during save adoption.
+            hold.Reset();
+            Assert.Null(RegistryRuntime.Reauthor!(b, RegistryEntryPoint.WorldLoad));
+            rig.Dispatch.FlushLoads();
+            Assert.True(entered.Wait(10_000), "mod-b's re-authored pass is running on the worker");
+
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-partial-multi"));
+            rig.Dispatch.ReauthorWait = TimeSpan.FromMilliseconds(20);
+            try
+            {
+                rig.Dispatch.FlushLoads();  // only mod-a is free: must NOT falsely skip via stale multi-mod WorldIr!
+                Assert.Equal(2, rig.Native.Installs);
+                Assert.Equal(21, rig.Native.Value);  // mod-a's adopted Final now sits above mod-b's earlier layer
+            }
+            finally { hold.Set(); }
+            Settle(rig.Dispatch);
+            for (var i = 0; i < 5; ++i) rig.Dispatch.FlushLoads();
+            Assert.Equal(22, rig.Native.Value);
+            a.Retire();
+            b.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
 }

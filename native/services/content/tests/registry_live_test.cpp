@@ -4980,6 +4980,72 @@ void live_row_added_parity_and_async_change_report() {
     registry_live_revert(92, h, &reply);
     registry_live_publish();
     for (auto& fn : std::exchange(posted, {})) fn();
+
+    // Round 2 review fix: a queued or in-flight lower-priority refresh job (launch_change=false) must yield to a
+    // newer g.report_owed queued by queue_change_report() without delivering a stale report(false) or re-marking dirty.
+    report_calls = 0, changed_calls = 0;
+    {
+        std::lock_guard lock(store_mutex());
+        g.bg_report_dirty = true;
+        g.bg_report_immediate = true;
+    }
+    registry_live_publish();  // posts launch_change=false refresh job
+    check(posted.size() == 1 && report_calls == 0 && changed_calls == 0, "refresh job posted before live change");
+    check(registry_live_begin(92, "live", KILN_REGISTRY_LIVE_MANUAL, &h) == KILN_OK, "begin live change while refresh queued");
+    check(registry_live_submit(92, h, R"({"ir":1,"mod":"live","stage":"alter","edits":[{"registry":"items","select":"game:material_stone","field":"maxStack","op":155}]})",
+                               &reply, nullptr) == KILN_OK, "submit live change while refresh queued");
+    check(registry_live_commit(92, h, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Applied, "commit live change while refresh queued");
+    // Run the already-queued refresh job: stale_before_run() must see g.report_owed and skip building report(false).
+    for (auto& fn : std::exchange(posted, {})) fn();
+    check(report_calls == 0 && changed_calls == 0, "stale refresh job yielded to owed change report without delivering report(false)");
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.bg_report_running && !g.bg_report_dirty && g.report_owed && g.change_report_immediate,
+              "yielded refresh clears bg_report_running without re-marking bg_report_dirty while change report remains owed");
+    }
+    registry_live_publish();  // posts immediate change report
+    check(posted.size() == 1 && report_calls == 0 && changed_calls == 0, "immediate change report posted right after yielded refresh");
+    for (auto& fn : std::exchange(posted, {})) fn();
+    check(changed_calls == 1 && report_calls == 0 && last_changed.fields.at({"items", "game:material_stone", "maxStack"}).result.as_double() == 155,
+          "immediate change report delivered committed value 155 via changed()");
+
+    // Also test mid-slice arrival of g.report_owed during an in-flight refresh job: moved() aborts without report(false)
+    // and BgGuard::finish(true) does not re-mark bg_report_dirty when g.report_owed supersedes it.
+    report_calls = 0, changed_calls = 0;
+    {
+        std::lock_guard lock(store_mutex());
+        g.bg_report_dirty = true;
+        g.bg_report_immediate = true;
+    }
+    registry_live_publish();
+    check(posted.size() == 1, "refresh job posted before mid-slice report_owed");
+    static bool owed_mid_refresh = false;
+    owed_mid_refresh = false;
+    g_report_slice_gap = [] {
+        if (!owed_mid_refresh) {
+            owed_mid_refresh = true;
+            std::lock_guard lock(store_mutex());
+            g.report_owed = true;
+            g.report_owed_at = now;
+            g.change_report_immediate = true;
+        }
+    };
+    for (auto& fn : std::exchange(posted, {})) fn();
+    g_report_slice_gap = nullptr;
+    check(owed_mid_refresh && report_calls == 0 && changed_calls == 0, "mid-slice report_owed aborted refresh without report(false)");
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.bg_report_running && !g.bg_report_dirty && g.report_owed && g.change_report_immediate,
+              "aborted refresh does not re-mark bg_report_dirty when superseded by report_owed");
+    }
+    registry_live_publish();
+    check(posted.size() == 1, "superseding change report posted on next tick");
+    for (auto& fn : std::exchange(posted, {})) fn();
+    check(changed_calls == 1 && report_calls == 0, "superseding change report delivered via changed()");
+
+    registry_live_revert(92, h, &reply);
+    registry_live_publish();
+    for (auto& fn : std::exchange(posted, {})) fn();
 }
 
 int main() {

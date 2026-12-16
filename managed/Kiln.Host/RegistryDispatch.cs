@@ -766,13 +766,16 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
             var record = records[0];
             var adoption = record.World == world.Token && record.WorldId is null && world.Id is not null;
             var earlier = record.WorldChanges.Select(h => (Record: record, Handle: h)).ToList();
+            ulong curEpoch = 0;
             var earlierIr = adoption && record.WorldIr is { } saved && earlier.Count == saved.Length &&
-                record.WorldIrCommitSeq == _commitSeq && TryCurrentEpoch(out var curEpoch) && curEpoch == record.WorldIrEpoch
+                record.WorldIrCommitSeq == _commitSeq && TryCurrentEpoch(out curEpoch) && curEpoch == record.WorldIrEpoch
                 ? saved : null;
             var adoptionCommitSeq = record.WorldIrCommitSeq;
+            var adoptionEpoch = curEpoch;
             record.World = world.Token; record.WorldId = world.Id; record.WorldIr = null; // our own notifications cannot recurse
             var retry = Apply(records, RegistryEntryPoint.WorldLoad, static _ => true,
-                replaceEarlier: earlier, adoptionEarlierIr: earlierIr, adoptionCommitSeq: adoptionCommitSeq, recordWorldIr: world.Id is null);
+                replaceEarlier: earlier, adoptionEarlierIr: earlierIr, adoptionCommitSeq: adoptionCommitSeq,
+                adoptionEpoch: adoptionEpoch, recordWorldIr: world.Id is null);
             foreach (var r in retry) { r.World = 0; r.WorldId = null; r.WorldIr = null; }
             record.ReauthorWorld = false;
             return;
@@ -793,7 +796,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         foreach (var record in records) { record.World = world.Token; record.WorldId = world.Id; record.WorldIr = null; }
         var committedAny = false;
         foreach (var record in Apply(records, RegistryEntryPoint.WorldLoad, static _ => true,
-            recordWorldIr: world.Id is null, onBatchedLand: () => committedAny = true))
+            onBatchedLand: () => committedAny = true))
         {
             record.World = 0; record.WorldId = null; record.WorldIr = null;
         }
@@ -856,6 +859,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         List<(Runtime Record, ulong Handle)>? replaceEarlier = null,
         (RegistryPhase Phase, byte[] Hash)[]? adoptionEarlierIr = null,
         long adoptionCommitSeq = 0,
+        ulong adoptionEpoch = 0,
         bool recordWorldIr = false,
         Action? onBatchedLand = null)
     {
@@ -936,7 +940,8 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         {
             var single = ordered[0];
             if (!single.Faulted && !retry.Contains(single) && single.Context.Alive &&
-                SameWorldIr(adoptionEarlierIr, captured[single]))
+                SameWorldIr(adoptionEarlierIr, captured[single]) &&
+                TryCurrentEpoch(out var nowEpoch) && nowEpoch == adoptionEpoch)
             {
                 single.Retries = 0; single.RetryAt = 0;
                 return retry;
@@ -988,7 +993,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         foreach (var record in ordered)
         {
             if (!retry.Contains(record)) { record.Retries = 0; record.RetryAt = 0; }
-            if (recordWorldIr && !record.Faulted && !retry.Contains(record) && record.Context.Alive &&
+            if (recordWorldIr && ordered.Length == 1 && !record.Faulted && !retry.Contains(record) && record.Context.Alive &&
                 captured[record].Count > 0 && committed[record].Count == captured[record].Count &&
                 record.WorldChanges.Count == captured[record].Count && TryCurrentEpoch(out var worldIrEpoch))
             {

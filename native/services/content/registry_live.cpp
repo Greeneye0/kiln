@@ -5888,7 +5888,7 @@ bool build_report_sliced(bool as_change) {
             if ((g.pending_set && g.pending_application) || g_pending_app_deliver.load(std::memory_order_acquire) != 0) return false;
         } else {
             if (!g.in || !g.have_report) return true;
-            if (g.pending_set || g_pending_app_deliver.load(std::memory_order_acquire) != 0 ||
+            if (g.pending_set || g.report_owed || g_pending_app_deliver.load(std::memory_order_acquire) != 0 ||
                 g_pending_change_deliver.load(std::memory_order_acquire) != 0) return false;
         }
         // as report(): this report asks kiln.assets' run-time write records again when a row needs a name (sfi R3), never the
@@ -5909,7 +5909,7 @@ bool build_report_sliced(bool as_change) {
         if (!g.in || g.epoch != epoch || g.bind_epoch != bind || store_generation() != gen) return true;
         if (g.report_seq != start_seq || g_pending_app_deliver.load(std::memory_order_acquire) != 0) return true;
         if (as_change) return !g.report_owed || (g.pending_set && g.pending_application);
-        return !g.have_report || g.pending_set || g_pending_change_deliver.load(std::memory_order_acquire) != 0;
+        return !g.have_report || g.pending_set || g.report_owed || g_pending_change_deliver.load(std::memory_order_acquire) != 0;
     };
     // 1. Copy composed fields in slices.
     {
@@ -6196,7 +6196,7 @@ void registry_live_publish() {
                         std::lock_guard lock(store_mutex());
                         if (g.bg_report_token != token) return true;
                         if (launch_change) return !g.report_owed;
-                        return g.report_seq != launch_seq;
+                        return g.report_seq != launch_seq || g.report_owed;
                     }
                     void finish(bool retry) {
                         if (done) return;
@@ -6211,8 +6211,8 @@ void registry_live_publish() {
                             if (g.report_owed) g.change_report_immediate = true;
                             return;
                         }
-                        // Skip re-queuing if a newer report already landed while this job was unwinding.
-                        if (g.have_report && g.report_seq == launch_seq) {
+                        // Skip re-queuing if a newer report already landed or a higher-priority change report is owed.
+                        if (g.have_report && g.report_seq == launch_seq && !g.report_owed) {
                             const uint64_t now = g_registry_now_ms();
                             if (!g.bg_report_dirty) g.bg_report_first_at = now;
                             g.bg_report_last_at = now;
