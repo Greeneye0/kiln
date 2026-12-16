@@ -226,11 +226,12 @@ public sealed record AnimalTargetInfo
     /// <see cref="AnimalKind.Pet"/> every pet.</summary>
     public IReadOnlyList<AnimalKind> Kinds { get; init; } = [];
 
-    /// <summary>The item a feeder takes: the first of the items its template's collection lists — the game's own
-    /// feeder-to-feed link (since 0.2.0-dev.33.9). <see cref="ItemId.None"/> on a bed, when the template's collection
-    /// lists none (a slot naming a collection category instead of an item, as the DLC piglet trough does), and when Kiln
-    /// could not read it. Name it with the Items service's <c>Lookup</c>; a taming bait (what a wild animal eats;
-    /// Kiln.Taming) is never this.</summary>
+    /// <summary>The first nonzero <c>itemId</c> in slot order in the feeder template's first
+    /// <c>ItemCollectionComponent</c> (since 0.2.0-dev.33.10). Kiln skips category-only slots and returns
+    /// <see cref="ItemId.None"/> for non-feeders, unreadable templates and collections with no explicit item
+    /// (including the Cozy Winter piglet trough). Use the Items service's <c>Lookup</c> to name it.</summary>
+    /// <remarks>This describes the template. At meal time the game takes one item by the first occupied
+    /// inventory slot's id, which can differ on a multi-slot feeder.</remarks>
     public ItemId FoodItem { get; init; }
 
     /// <summary>The game counts it usable (false while it stands in water).</summary>

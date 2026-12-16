@@ -361,6 +361,20 @@ public sealed class AnimalsTests : IDisposable
     }
 
     [Fact]
+    public void FoodItem_ignores_an_unrelated_collection_on_a_non_feeder()
+    {
+        var template = Guid.NewGuid();
+        _g.FoodItems[template] = new ItemId(42);
+        _g.TemplateOf[101] = _g.TemplateOf[202] = template;
+        var feeder = _g.Target(101, bed: false);
+        var bed = _g.Target(202, bed: true);
+
+        Assert.Equal(ItemId.None, Animals.Target(bed)!.FoodItem);
+        Assert.Equal(new ItemId(42), Animals.Target(feeder)!.FoodItem);
+        Assert.Equal([new ItemId(42), ItemId.None], Animals.Targets().Select(t => t.FoodItem));
+    }
+
+    [Fact]
     public void A_target_without_a_template_or_a_listed_item_reads_no_food_item()
     {
         _g.Target(103, bed: false);                                           // no template at all

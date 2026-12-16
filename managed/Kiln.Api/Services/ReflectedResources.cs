@@ -521,14 +521,15 @@ internal static unsafe class ResourceStore
     }
 
     /// <summary>The kiln.assets table as far as texture_rgba: the slots after resource_list that these reads call (blob_read,
-    /// resource_is_new, texture_rgba); the others are placeholders.</summary>
+    /// resource_data, resource_is_new, texture_rgba); the others are placeholders.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct TableReads
     {
         public Table Front;
         public void* BlobAdd, BlobOverride, BlobRemove;
         public delegate* unmanaged[Cdecl]<ContentHash*, void*, nuint, nuint*, int> BlobRead;
-        public void* TextureOverridePng, Dump, Status, RevertOwner, LoadManifest, ResourceData;
+        public void* TextureOverridePng, Dump, Status, RevertOwner, LoadManifest;
+        public delegate* unmanaged[Cdecl]<Key*, void**, nuint*, int> ResourceData;
         public delegate* unmanaged[Cdecl]<Key*, int> ResourceIsNew;
         public void* ResourceNewCount, WhenResourcesReady, BlobAddEx, BlobOverrideEx, BlobCatalogOpen, BlobCatalogRead, BlobCatalogClose;
         public delegate* unmanaged[Cdecl]<Key*, uint, byte*, nuint, uint*, uint*, int> TextureRgba;
@@ -542,6 +543,21 @@ internal static unsafe class ResourceStore
     }
 
     private static int EndOf(string slot) => (int)Marshal.OffsetOf<TableReads>(slot) + sizeof(nint);
+
+    private static readonly int ResourceDataEnd = EndOf(nameof(TableReads.ResourceData));
+
+    // For caches of resident templates only. kiln.assets keeps a distinct copy per put (store.cpp), so a
+    // replacement, removal or owner revoke changes the identity without copying the template on every hit.
+    // Compare only, never dereference. This cannot detect an in-place write to the same copy.
+    internal static nuint CopyIdentity(ResourceId id)
+    {
+        var r = Reads(ResourceDataEnd);
+        if (r == null || r->ResourceData == null) return 0;
+        var k = MakeKey(id);
+        void* data = null;
+        nuint length = 0;
+        return r->ResourceData(&k, &data, &length) == Ok && length != 0 ? (nuint)data : 0;
+    }
 
     /// <summary>Whether kiln.assets has texture_rgba (0.2.0-dev.29.15 and later).</summary>
     public static bool HasTextureRgba

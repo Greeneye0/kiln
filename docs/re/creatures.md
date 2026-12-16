@@ -1604,3 +1604,27 @@ forget, the new feeder search) the game's search links the pillow within the sam
 30 to 60 steps a second under load.
 **Not seen yet:** what makes a query never answer in a player's world (unloaded chunks around a fast travel are the
 likely cause); the lab makes the stuck states with a query id the table does not know.
+
+### Feeder inventory at meal time
+
+Static trace of server 27410843 (`8fbc801b`, RVAs). The `animal_food_consumption` descriptor at `0x13650b0`
+(contract `0x306a1c2b`) points to `0x4d990`. Its range query helper `0x494b0` checks `AnimalTarget.setup.isFood`,
+the kind mask and a nonzero inventory ID. The program has no `ItemCollectionComponent` accessor.
+
+- The call at `0x4dc86` passes a feeder from `foodTargets` to `0x47a30`. It scans the eight 12-byte `Inventory.slots`
+  in order (`0x47a91`), stops at the first nonzero ID and requests one of that ID via `0x1b3fe0` →
+  `items/InventoryRemoveItems` (`0x1b4010`). The slot helper `0x1b42f0` matches the ID. Available quantity
+  (`0x94be70`) is the stack count, or one for a stack with an item entity (`pide`). An error or a nonzero
+  remainder triggers rollback. Success commits and clears the Food need (`0x4defe`).
+- `items/InventoryCommit` (`0x1b2ae0`) looks up the operation's ID via `items/ItemRegistryFind`
+  (`0x1b2be9` → `0x94ceb0`, map at `g38_items::ItemRegistry + 0x38`). When a take empties a stack with an
+  item entity, cleanup can test `ItemInfo.flags & 4` (`IsContainer`, `0x1b2cbe`). The inventory empty-state
+  update (`0x1b2f6f` → `0x93de00`) checks remaining stacks for nonzero count and ID and a map hit
+  (`0x93dfd0`–`0x93dff5`). Neither lookup selects a food.
+  No meal-time comparison with a collection item or category, food tag, nutrition or durability was found.
+
+The server archive (game 1326332) has nine feeder templates with an explicit item, including
+`Animal_Feeding_Feeder_Cat` → `Material_T2_Cat_Feeding` (1175242603). `Animal_Feeding_Feeder_Piglet` has
+`itemId = 0` and `collectionCategoryId = 1608474576`. Only `Material_T2_Piglet_Feeding_CozyWinter_DLC`
+(1140666474) lists that category in `ItemInfo.collectionInfo.categories` on this build. The six beds and 62
+other non-feeder `AnimalTarget` templates in this archive have no collection.

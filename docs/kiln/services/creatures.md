@@ -215,6 +215,20 @@ Errors (unknown base, missing id, unknown variant in a rule) and warnings (unkno
 
 ## Behaviour
 
+### Feeders and meals
+
+[`Animals.Target(entity)` and `Animals.Targets()`](animals.md) expose `AnimalTargetInfo.FoodItem` (since 0.2.0-dev.33.10).
+It describes the feeder template's first `ItemCollectionComponent`. Kiln skips category-only slots and returns the
+first nonzero `slots[].itemId` in order. A non-feeder, an unreadable template or a collection with no explicit item
+gives `ItemId.None`. The Cozy Winter piglet trough has `IsFood == true` and `FoodItem.IsNone == true`. Its slot
+names a collection category. Only Piglet Food belongs to that category on server build 27410843, but mods can
+change membership. Kiln leaves the category unresolved.
+
+At meal time the server looks for the first nonzero item ID in the feeder's **live inventory** and tries to remove
+one of that ID. On a multi-slot feeder this can differ from `FoodItem`. If your mod fills a feeder directly, check
+that each item belongs there before adding it. The [meal code](../../re/creatures.md#feeder-inventory-at-meal-time)
+does not check the template's slots again or test for a food tag, nutrition or durability.
+
 ### Events (observe only, tick thread, Pre)
 
 | Event | When | Fields |

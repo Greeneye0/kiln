@@ -302,8 +302,8 @@ internal interface IAnimalGame
     /// watch's allocation-free reads); false when it has no such component or the bytes lie outside it.</summary>
     bool Peek(EntityId entity, string component, int offset, Span<byte> into);
     (Guid? Template, string? TemplateName, string DisplayName, DisplayNameSource Source) Names(EntityId entity);
-    /// <summary>The item a feeder with this template takes (the first of its template's collection slots that names
-    /// one); <see cref="ItemId.None"/> when the template lists none or Kiln cannot read it (a bed does).</summary>
+    /// <summary>The first explicit item in the feeder template's collection, or <see cref="ItemId.None"/>
+    /// when no slot names an item or the template cannot be read.</summary>
     ItemId FoodItem(Guid? template);
     /// <summary>A tracked write that runs <paramref name="edit"/> on the live component (at least <paramref name="size"/> bytes).</summary>
     Task<WorldWriteResult> Edit(EntityId entity, string component, int size, AnimalEdit edit);
@@ -330,7 +330,7 @@ internal static class AnimalReads
         // with none, or nothing naming its item, the template chain above answers
         if (GameAnimals.PlacedItemName(g, e) is { } placed) (display, source) = (placed.Name, placed.Source);
         return l.ReadTarget(e, dyn, tpl, g.Read(e, AnimalComponents.Shelter) ?? [], g.Position(e), display, source, template, name,
-            g.FoodItem(template));
+            AnimalLayout.U8(tpl, l.IsFood) != 0 ? g.FoodItem(template) : ItemId.None);
     }
 
     /// <summary>Every bed and feeder now, with the animal linked to it (0: none).</summary>
@@ -517,36 +517,64 @@ internal sealed unsafe class GameAnimals : IAnimalGame
 
     public ItemId FoodItem(Guid? template) => template is { } t && t != Guid.Empty ? FoodItemOf(t) : ItemId.None;
 
-    /// <summary>The item a feeder takes: the first of its template's <c>ItemCollectionComponent</c> slots that names one
-    /// (the game's own feeder-to-feed link, docs/re/creatures.md "Tamed animals"). The slots live past the component's
-    /// reflected size, in the template resource itself: they are read through the reflected view kiln.assets keeps (the
-    /// way Kiln.Queries reads a template's Upgrade levels), not the component bytes kiln.world copies. A bed has no such
-    /// component, and a slot may name a collection category instead of an item (the DLC piglet trough): both read
-    /// <see cref="ItemId.None"/>. Any thread the caller is on (ReflectedResources reads).</summary>
+    // Like CropWorld.Levels, keep a result per template, including a successful read of no item. Hosted worlds
+    // can change without a ServiceTick reset. Within a world the same GUID can acquire or lose a mod override.
+    // Keep only values here. A ReflectedResource handle would retain the mod that asked.
+    private static readonly Dictionary<Guid, (ResourceId Id, nuint Copy, ItemId Food)> FoodByTemplate = [];
+    private static (long Session, int Generation) _foodWorld;
+
     internal static ItemId FoodItemOf(Guid template)
     {
         try
         {
-            if (ReflectedResources.Get(template, "keen::ecs::TemplateResource") is not { } resource) return ItemId.None;
-            for (var i = 0; i < resource.Count("components"); i++)
+            lock (FoodByTemplate)
             {
-                var part = $"components[{i}]";
-                if (resource.VariantType(part)?.QualifiedName != "keen::ecs::ItemCollectionComponent") continue;
-                var slots = resource.Count($"{part}.slots");
-                for (var j = 0; j < slots; j++)
+                var world = (Lifecycle.ServerSession, ServiceTick.Generation);
+                if (_foodWorld != world)
                 {
-                    var value = resource.Get<uint>($"{part}.slots[{j}].itemId");
-                    if (value != 0) return new ItemId(value);
+                    FoodByTemplate.Clear();
+                    _foodWorld = world;
                 }
-                return ItemId.None;  // it has the component, but no slot names an item (a category slot: the DLC piglet trough)
+                if (!ReflectedResources.Available) return ItemId.None;
+                if (FoodByTemplate.TryGetValue(template, out var cached))
+                {
+                    if (ResourceStore.CopyIdentity(cached.Id) == cached.Copy) return cached.Food;
+                    FoodByTemplate.Remove(template);
+                }
+                if (ReflectedResources.Get(template, "keen::ecs::TemplateResource") is not { } resource) return ItemId.None;
+                var copy = ResourceStore.CopyIdentity(resource.Id);
+                var food = ReadFoodItem(resource);
+                // Older tables without resource_data still support the read. Never cache a failed or changing read.
+                if (copy != 0 && copy == ResourceStore.CopyIdentity(resource.Id))
+                    FoodByTemplate[template] = (resource.Id, copy, food);
+                return food;
             }
-            return ItemId.None;  // no ItemCollectionComponent (a bed)
         }
         catch (Exception e) when (e is ArgumentException or InvalidDataException or KeyNotFoundException or InvalidCastException
-                                      or FormatException or OverflowException or ResourcePathMiss or InvalidOperationException or NotSupportedException)
+                                      or FormatException or OverflowException or InvalidOperationException or NotSupportedException)
         {
             return ItemId.None;  // no such resource on this build, or a path it does not have
         }
+    }
+
+    // The slot array lives beyond the component bytes kiln.world copies. Walk the first collection in the
+    // reflected template in slot order, skipping category-only slots (itemId == 0).
+    private static ItemId ReadFoodItem(ReflectedResource resource)
+    {
+        var components = resource.Count("components");
+        for (var i = 0; i < components; i++)
+        {
+            var part = $"components[{i}]";
+            if (resource.VariantType(part)?.QualifiedName != "keen::ecs::ItemCollectionComponent") continue;
+            var slots = resource.Count($"{part}.slots");
+            for (var j = 0; j < slots; j++)
+            {
+                var value = resource.Get<uint>($"{part}.slots[{j}].itemId");
+                if (value != 0) return new ItemId(value);
+            }
+            break;
+        }
+        return ItemId.None;
     }
 
     /// <summary>The name of a placed prop's placing item: the game's text of the item on a game client, its English
