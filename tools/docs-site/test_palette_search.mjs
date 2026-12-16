@@ -8,11 +8,11 @@ import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 
 const script = readFileSync(new URL('template/static/kiln-docs.js', import.meta.url), 'utf8')
-function page(search = '') {
+function page(search = '', pages) {
   const location = new URL('https://frostdev.io/kiln/api/' + search)
-  const calls = [], requests = [], frames = []
+  const calls = [], requests = [], signals = [], frames = []
   const input = Object.assign(new EventTarget(), {
-    value: '', setAttribute() {}, select() {}, blur() { document.activeElement = null },
+    value: '', setAttribute() {}, select() {}, blur() { document.activeElement = null; this.dispatchEvent(new Event('blur')) },
     focus() { document.activeElement = this; this.dispatchEvent(new Event('focus')) },
   })
   const box = Object.assign(new EventTarget(), { hidden: true })
@@ -24,15 +24,20 @@ function page(search = '') {
   })
   const window = {}
   runInNewContext(script, {
-    window, document, location, URL, URLSearchParams, matchMedia: () => ({}),
-    fetch: url => { requests.push(url); return new Promise(() => {}) },
+    window, document, location, URL, URLSearchParams, AbortController, matchMedia: () => ({}),
+    fetch: (url, options) => {
+      requests.push(url); signals.push(options?.signal)
+      if (pages && url.endsWith('/pages.json')) return Promise.resolve({ ok: true, json: () => pages })
+      return new Promise(() => {})
+    },
     requestAnimationFrame: callback => frames.push(callback),
+    cancelAnimationFrame: id => { frames[id - 1] = () => {} },
   })
-  function ready() {
-    window.kilnPalette = { open: options => calls.push(options.query) }
+  function ready(open = options => { calls.push(options.query); input.blur() }) {
+    window.kilnPalette = { open }
     document.dispatchEvent(new Event('kiln-palette:ready'))
   }
-  return { input, trigger, box, requests, calls, frames, ids, ready, location }
+  return { input, trigger, box, requests, signals, calls, frames, ids, ready, location, document }
 }
 
 test('the header still focuses local search without the palette', () => {
@@ -49,6 +54,67 @@ test('the palette takes pasted text without fetching both search indexes', () =>
   p.input.dispatchEvent(new Event('input'))
   assert.deepEqual(p.calls, ['Build.BlockAt'])
   assert.deepEqual(p.requests, [])
+})
+
+test('edits while boot.ts imports the dialog reach a single open', () => {
+  for (const click of [false, true]) {
+    const p = page(), pending = []
+    p.ready(options => pending.push(options))
+    if (click) p.input.dispatchEvent(Object.assign(new Event('pointerdown', { cancelable: true }), { button: 0 }))
+    else p.input.focus()
+    for (const value of ['B', 'Build.BlockAt']) {
+      assert.ok(p.document.activeElement === p.input)
+      p.input.value = value
+      p.input.dispatchEvent(new Event('input'))
+    }
+    assert.deepEqual(pending.map(o => o.query), ['Build.BlockAt'])
+    p.input.blur()
+    p.input.focus()
+    p.input.value = 'Blocks'
+    p.input.dispatchEvent(new Event('input'))
+    assert.deepEqual(pending.map(o => o.query), ['Build.BlockAt', 'Blocks'])
+  }
+})
+
+test('a late ready event waits for an active IME conversion', () => {
+  const p = page()
+  p.input.focus()
+  p.input.dispatchEvent(new Event('compositionstart'))
+  p.input.value = 'けん'
+  p.input.dispatchEvent(Object.assign(new Event('input'), { isComposing: true }))
+  p.ready()
+  assert.deepEqual(p.calls, [])
+  p.input.value = '建築'
+  p.input.dispatchEvent(new Event('compositionend'))
+  for (const draw of p.frames) draw()
+  assert.deepEqual(p.calls, ['建築'])
+})
+
+test('Escape dismisses a local query through late frames and palette startup', () => {
+  const p = page('?q=Build')
+  p.input.focus()
+  p.frames.shift()()
+  p.input.dispatchEvent(new Event('input'))
+  p.input.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }))
+  for (const draw of p.frames) draw()
+  assert.ok(p.box.hidden)
+  p.ready()
+  assert.deepEqual(p.calls, [])
+})
+
+test('local Enter uses the current query even before the next frame', async () => {
+  const t = ['Build', 'Blocks'].map(name => [name, `Kiln.${name}.html`, 'c', 0, '', 0])
+  for (const replacement of ['', 'Blocks']) {
+    const p = page('?q=Build', { asm: ['Kiln'], g: [], t })
+    await new Promise(resolve => setImmediate(resolve))
+    p.frames.shift()()
+    assert.match(p.box.innerHTML, /Kiln\.Build\.html/)
+    p.ids['sr-0'] = { href: new URL('api/Kiln.Build.html', p.location).href }
+    p.input.value = replacement
+    p.input.dispatchEvent(new Event('input'))
+    p.input.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' }))
+    assert.equal(p.location.pathname, replacement ? '/kiln/api/api/Kiln.Blocks.html' : '/kiln/api/')
+  }
 })
 
 test('composition commits once with or without a trailing input event', () => {
@@ -72,9 +138,11 @@ test('late palette startup retires pending local results and takes Enter only on
   p.input.dispatchEvent(new Event('input'))
   p.ready()
   assert.deepEqual(p.calls, ['Build.BlockAt'])
+  assert.equal(p.signals.length, 2)
+  assert.ok(p.signals.every(signal => signal?.aborted))
   for (const draw of p.frames) draw()
   assert.ok(p.box.hidden)
-  p.ids['sr-0'] = { href: '/stale-result' }
+  p.ids['sr-0'] = { href: new URL('/stale-result', p.location).href }
   p.input.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' }))
   assert.deepEqual(p.calls, ['Build.BlockAt', 'Build.BlockAt'])
   assert.equal(p.location.search, '?q=Build')

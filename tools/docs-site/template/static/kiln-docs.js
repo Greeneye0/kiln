@@ -11,7 +11,11 @@
   const norm = h => { h = h.split('#')[0].split('?')[0]; return h.endsWith('/') ? h + 'index.html' : h }
   const here = norm(location.href)
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
-  const json = p => fetch(url(p)).then(r => { if (!r.ok) throw new Error(`${r.status} ${p}`); return r.json() })
+  const json = (p, signal) => fetch(url(p), { signal }).then(r => {
+    if (signal?.aborted) return
+    if (!r.ok) throw new Error(`${r.status} ${p}`)
+    return r.json()
+  })
   const hid = s => s.replace(/\W/g, '_')
   const idle = window.requestIdleCallback || (f => setTimeout(f, 1))
   const phone = matchMedia('(max-width: 760px)')
@@ -290,7 +294,7 @@
   if (!input || !box) return
   const palette = () => window.kilnPalette
   const S = { e: [], ready: 0, error: null, loading: null }
-  let shown = [], sel = 0, query = ''
+  let shown = [], sel = 0, query = '', searching = false
 
   // an entry: n name, l lower-case name, f lower-case qualified name (build.blockat), k kind, c context, h href, s summary,
   // t lower-case text (context and summary), r rank bonus
@@ -317,9 +321,16 @@
   }
   function load() {
     if (S.loading) return S.loading
-    const pages = json('search/pages.json').then(doc => { addPages(doc); S.ready |= 1; refresh() })
-    S.loading = Promise.all([pages, json('search/members.json')]).then(([, doc]) => { addMembers(doc); S.ready |= 2; refresh() })
-      .catch(e => { S.error = e; console.error(e); refresh() })
+    S.controller = new AbortController()
+    const { signal } = S.controller
+    const pages = json('search/pages.json', signal).then(doc => {
+      if (!signal.aborted) { addPages(doc); S.ready |= 1; refresh() }
+    })
+    S.loading = Promise.all([pages, json('search/members.json', signal)]).then(([, doc]) => {
+      if (!signal.aborted) { addMembers(doc); S.ready |= 2; refresh() }
+    }).catch(e => {
+      if (!signal.aborted) { S.error = e; console.error(e); refresh() }
+    })
     return S.loading
   }
 
@@ -368,11 +379,12 @@
     return esc(name.slice(0, i)) + '<mark>' + esc(name.slice(i, i + len)) + '</mark>' + esc(name.slice(i + len))
   }
   function show(on) {
+    searching = on
     box.hidden = !on
     input.setAttribute('aria-expanded', on)
+    if (!on) input.setAttribute('aria-activedescendant', '')
   }
   function render() {
-    if (!query.trim()) { show(false); return }
     const q = query.trim().toLowerCase()
     let html = shown.map((e, i) => `<a class="sr-item" role="option" id="sr-${i}" aria-selected="${i === sel}" href="${esc(url(e.h))}">` +
       `<span class="sr-kind" data-k="${e.k}">${KIND[e.k] || ''}</span><span class="sr-name">${mark(e.n, q)}${e.c ? ` <span>${esc(e.c)}</span>` : ''}</span>` +
@@ -386,13 +398,20 @@
     show(true)
   }
   let frame = 0
+  function drawResults() {
+    frame = 0
+    if (!searching || palette()) return
+    shown = S.ready ? find(query) : []; sel = 0; render()
+  }
   function refresh() {
-    if (frame || palette()) return
-    frame = requestAnimationFrame(() => {
-      frame = 0
-      if (palette()) return // the module may have loaded while the local index was on its way
-      shown = S.ready ? find(query) : []; sel = 0; render()
-    })
+    if (searching && !frame && !palette()) frame = requestAnimationFrame(drawResults)
+  }
+  function localSearch() {
+    query = input.value
+    load()
+    if (!query.trim()) { show(false); return }
+    searching = true
+    refresh()
   }
   function move(by) {
     if (!shown.length) return
@@ -406,30 +425,48 @@
   // frostdev.io's search and command palette (window.kilnPalette, from /kiln/palette/palette.js; frostdev.io's src/palette)
   // takes over when it is there: a click or a key in this box opens it with what was typed, and it owns "/" and Ctrl+K.
   // Without it (an offline copy, a site that does not serve it) this search works on its own.
-  const handoff = () => { show(false); input.blur(); palette().open({ query: input.value, returnFocus: input }) }
-  input.addEventListener('pointerdown', e => { if (palette() && e.button === 0) { e.preventDefault(); handoff() } })
+  // boot.ts passes the options to the dialog after importing it. Keep focus and update that same request
+  // while it loads, until the dialog itself takes focus.
+  let pending = null, composing = false
+  function handoff() {
+    show(false)
+    if (composing) return
+    if (pending) { pending.query = input.value; return }
+    const options = { query: input.value, returnFocus: input }
+    if (d.activeElement === input) pending = options
+    palette().open(options)
+  }
+  input.addEventListener('blur', () => { pending = null })
+  input.addEventListener('pointerdown', e => {
+    if (palette() && e.button === 0 && !composing) { e.preventDefault(); input.focus(); handoff() }
+  })
   for (const b of d.querySelectorAll('[data-kiln-palette]')) b.addEventListener('click', () => { if (!palette()) { input.focus(); input.select() } })
-  input.addEventListener('focus', () => { if (palette()) return; load(); if (query.trim()) refresh() })
+  input.addEventListener('focus', () => { if (!palette()) localSearch() })
   input.addEventListener('pointerenter', () => { if (!palette()) load() }, { once: true })
   // Use the edited value so pasting, replacing a selection and typing with an IME all hand over the same text.
   input.addEventListener('input', e => {
     if (palette()) { if (!e.isComposing) handoff(); return }
-    query = input.value; load(); refresh()
+    localSearch()
   })
-  // Some IMEs send the final input before compositionend. A later input will already have moved focus away.
+  // The palette can become ready between compositionstart and the final input, in either event order.
+  input.addEventListener('compositionstart', () => { composing = true })
   input.addEventListener('compositionend', () => {
+    composing = false
     if (palette()) requestAnimationFrame(() => { if (d.activeElement === input && input.value) handoff() })
   })
   input.addEventListener('keydown', e => {
-    if (e.isComposing) return
+    if (composing || e.isComposing) return
     if (palette()) {
       if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); handoff() }
       return
     }
-    if (e.key === 'ArrowDown') { e.preventDefault(); move(1) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1) }
-    else if (e.key === 'Enter') { e.preventDefault(); const a = d.getElementById(`sr-${sel}`); if (a) location.href = a.href }
-    else if (e.key === 'Escape') { if (!box.hidden) { e.preventDefault(); show(false) } else input.blur() }
+    if (e.key === 'Escape') { if (searching) { e.preventDefault(); show(false) } else input.blur(); return }
+    if (!searching || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
+    e.preventDefault()
+    // An edit and Enter can arrive in the same frame. Never follow a previous query's result.
+    if (frame) { cancelAnimationFrame(frame); drawResults() }
+    if (e.key === 'Enter') { if (shown[sel]) location.href = url(shown[sel].h) }
+    else move(e.key === 'ArrowDown' ? 1 : -1)
   })
   d.getElementById('search').addEventListener('submit', e => e.preventDefault())
   d.addEventListener('pointerdown', e => { if (!e.target.closest('.kd-search')) show(false) })
@@ -441,12 +478,15 @@
   })
   const q = new URLSearchParams(location.search).get('q')
   if (q) {
-    input.value = query = q
+    input.value = q
     if (palette()) handoff()
-    else { load(); refresh() }
+    else localSearch()
   }
   if (!palette()) d.addEventListener('kiln-palette:ready', () => {
-    if (input.value && (q || d.activeElement === input)) handoff()
+    // A deep link can start both local downloads before the module runs. Retire the fallback index too.
+    S.controller?.abort()
+    S.e = []; S.types = null; shown = []
+    if (searching && (q || d.activeElement === input)) handoff()
     else show(false)
   }, { once: true })
 })()
