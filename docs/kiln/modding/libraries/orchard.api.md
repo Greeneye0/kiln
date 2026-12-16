@@ -20,7 +20,14 @@ Use the full key in `OnLoad`. When the owner name is unambiguous, you can import
 
 The input type is `uint`. The output type is `uint`.
 
-Allowed modes: `after`, `before`, `call`, `cancel`, `edit`, `observe`, `override`. Requires Kiln API 0.2.64. Consumers may bind and call or subscribe to the declared hook stages; the provider registers and dispatches the implementation in code. `Before` handlers may pass, edit the request or cancel with a validated reply. Mutation effect; read-only callers cannot escalate, and never retry an uncertain result automatically.
+Kiln API `0.2.64` or later is required. The provider allows `after`, `before`, `call`, `cancel`, `edit`, `observe`, `override`.
+
+Bind in `OnLoad` and keep the binding. On the declared tick, call `binding.TryCall(Context.Libraries.World, request)` and check `Succeeded` before reading `Value`.
+`Before` handlers may pass, edit the request or cancel with a validated reply.
+Register an override only if you intend to replace the action. The last eligible override wins and can call the original once.
+This action can change game state. Call it only from a writable context. If the outcome is uncertain, check what happened before retrying.
+
+Choose the lines your mod needs for `OnLoad`.
 
 ```csharp
 var binding = Context.Libraries.Bind(global::Kiln.Contracts.Orchard.Api.Harvest);

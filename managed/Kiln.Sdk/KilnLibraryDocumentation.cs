@@ -72,22 +72,26 @@ public sealed partial class KilnLibraryKeys
                 case "gameFunction":
                 {
                     var modeList = string.Join(", ", m.Modes.Select(mode => $"`{mode}`"));
-                    var access = m.HasMode("call")
-                        ? "Requires Kiln API 0.2.64. Consumers may bind and call or subscribe to the declared hook stages; the provider registers and dispatches the implementation in code."
-                        : "Requires Kiln API 0.2.64. Hook-only for consumers (`call` mode is not declared); only the owning provider can dispatch.";
-                    var beforeDetail = m.HasMode("before")
-                        ? (m.HasMode("edit"), m.HasMode("cancel")) switch
+                    page.AppendLine($"Kiln API `0.2.64` or later is required. The provider allows {modeList}.");
+                    page.AppendLine();
+                    page.AppendLine(m.HasMode("call")
+                        ? "Bind in `OnLoad` and keep the binding. On the declared tick, call `binding.TryCall(Context.Libraries.World, request)` and check `Succeeded` before reading `Value`."
+                        : "Hook-only access. Register handlers in `OnLoad`. Kiln runs them when the provider dispatches this action. They cannot initiate a call.");
+                    if (m.HasMode("before"))
+                        page.AppendLine((m.HasMode("edit"), m.HasMode("cancel")) switch
                         {
-                            (true, true) => " `Before` handlers may pass, edit the request or cancel with a validated reply.",
-                            (true, false) => " `Before` handlers may pass or edit the request.",
-                            (false, true) => " `Before` handlers may pass or cancel with a validated reply.",
-                            (false, false) => " `Before` handlers are read-only (`Pass` only).",
-                        }
-                        : "";
-                    var effectDetail = m.Effect == "mutation"
-                        ? " Mutation effect; read-only callers cannot escalate, and never retry an uncertain result automatically."
-                        : " Query effect; executes read-only.";
-                    page.AppendLine($"Allowed modes: {modeList}. {access}{beforeDetail}{effectDetail}");
+                            (true, true) => "`Before` handlers may pass, edit the request or cancel with a validated reply.",
+                            (true, false) => "`Before` handlers may pass or edit the request.",
+                            (false, true) => "`Before` handlers may pass or cancel with a validated reply.",
+                            (false, false) => "`Before` handlers must return `Pass()`.",
+                        });
+                    if (m.HasMode("override"))
+                        page.AppendLine("Register an override only if you intend to replace the action. The last eligible override wins and can call the original once.");
+                    page.AppendLine(m.Effect == "mutation"
+                        ? "This action can change game state. Call it only from a writable context. If the outcome is uncertain, check what happened before retrying."
+                        : "This action runs in a read-only context.");
+                    page.AppendLine();
+                    page.AppendLine("Choose the lines your mod needs for `OnLoad`.");
                     break;
                 }
                 default:

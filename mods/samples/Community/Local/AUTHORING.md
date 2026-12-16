@@ -2,6 +2,19 @@
 
 These projects target `Kiln.Sdk/KILN_SDK_VERSION`. Use .NET 10 and put the matching MDK packages in a folder named `sdk` beside the extracted `examples` folder. The included NuGet configuration reads only that local feed. If your MDK is elsewhere, change the `kiln-local` path. Start a terminal inside `examples`.
 
+## What is Orchard?
+
+Orchard is an example library. Its fictional harvest returns two fruit per tree. You can see the
+entire interaction in the log without changing a save or finding a tree in the game.
+
+Build the `orchard` group below. Harvester calls the function with 10 trees. Fertilizer adds two
+and FrostGuard cancels the request at 12, so Tally observes zero fruit. Disable FrostGuard and
+restart. CiderPress now doubles the 12 trees before calling the original, producing 48 fruit.
+Look up `orchard:api.harvest` in Kiln's Game Functions registry to see the active hooks.
+
+This example uses a C# implementation. For an existing game action, the provider author supplies
+a game mapping and connects it to the same contract. The five consumer mods can stay unchanged.
+
 ## Try a price quote
 
 Keep `nuget.config` and `Directory.Build.props` at the root of the extracted examples. The projects need the .NET 10 SDK and core targeting pack. On systems that package ASP.NET separately, the shared build settings keep the offline restore from requesting unused web targeting packs.
