@@ -53,30 +53,34 @@ public:
         if (!yes) {
             if (!active_.load(std::memory_order_acquire) && !needs_unfocus_clear_.load(std::memory_order_acquire))
                 return;
-            active_.store(false, std::memory_order_release);
+            active_.store(false, std::memory_order_seq_cst);
             std::lock_guard lock(mu_);
+            // Clear the dirty flag BEFORE wiping lock-free atomics (all seq_cst-ordered with DirtyGuard /
+            // completion / search) so any concurrent write that lands after our clear leaves
+            // needs_unfocus_clear_ true for the next unfocus pass.
+            needs_unfocus_clear_.store(false, std::memory_order_seq_cst);
             pending_.clear();
-            tab_character_.store(false, std::memory_order_release);
-            tab_down_.store(false, std::memory_order_release);
-            completion_.store(0, std::memory_order_release);
-            searching_.store(false, std::memory_order_release);
-            ctrl_r_down_.store(false, std::memory_order_release);
-            enter_down_.store(false, std::memory_order_release);
-            enter_char_pending_.store(false, std::memory_order_release);
-            escape_char_pending_.store(false, std::memory_order_release);
-            choice_enter_held_.store(false, std::memory_order_release);
-            choice_escape_held_.store(false, std::memory_order_release);
-            keyboard_.store(false, std::memory_order_release);  // a pad keyboard request belongs to this focus
-            for (auto& held : search_keys_down_) held.store(false, std::memory_order_release);
-            log_open_.store(false, std::memory_order_release);  // the chat closed: so did its log panel
-            log_chord_down_.store(false, std::memory_order_release);
-            log_char_guard_.store(false, std::memory_order_release);
+            tab_character_.store(false, std::memory_order_seq_cst);
+            tab_down_.store(false, std::memory_order_seq_cst);
+            completion_.store(0, std::memory_order_seq_cst);
+            searching_.store(false, std::memory_order_seq_cst);
+            ctrl_r_down_.store(false, std::memory_order_seq_cst);
+            enter_down_.store(false, std::memory_order_seq_cst);
+            enter_char_pending_.store(false, std::memory_order_seq_cst);
+            escape_char_pending_.store(false, std::memory_order_seq_cst);
+            choice_enter_held_.store(false, std::memory_order_seq_cst);
+            choice_escape_held_.store(false, std::memory_order_seq_cst);
+            keyboard_.store(false, std::memory_order_seq_cst);  // a pad keyboard request belongs to this focus
+            for (auto& held : search_keys_down_) held.store(false, std::memory_order_seq_cst);
+            log_open_.store(false, std::memory_order_seq_cst);  // the chat closed: so did its log panel
+            log_chord_down_.store(false, std::memory_order_seq_cst);
+            log_char_guard_.store(false, std::memory_order_seq_cst);
             log_pending_.clear();
-            if (!active_.load(std::memory_order_acquire))
-                needs_unfocus_clear_.store(false, std::memory_order_release);
+            if (active_.load(std::memory_order_seq_cst))
+                needs_unfocus_clear_.store(true, std::memory_order_seq_cst);
         } else {
-            needs_unfocus_clear_.store(true, std::memory_order_release);
-            active_.store(true, std::memory_order_release);
+            active_.store(true, std::memory_order_seq_cst);
+            needs_unfocus_clear_.store(true, std::memory_order_seq_cst);
         }
     }
 
@@ -93,8 +97,8 @@ public:
         const uint8_t bits = enabled ? static_cast<uint8_t>(kEnabled |
                                 (suggestions ? kSuggestions : 0) | (list_open ? kList : 0) |
                                 (choices ? kChoices : 0)) : 0;
-        if (bits != 0) needs_unfocus_clear_.store(true, std::memory_order_release);
-        completion_.store(bits, std::memory_order_release);
+        completion_.store(bits, std::memory_order_seq_cst);
+        if (bits != 0) needs_unfocus_clear_.store(true, std::memory_order_seq_cst);
         if (!enabled) tab_character_.store(false, std::memory_order_release);
     }
 
@@ -112,8 +116,8 @@ public:
     bool searching() const { return searching_.load(std::memory_order_acquire); }
     // The UI thread closes search after an accept/cancel. No game input is changed here.
     void search(bool active) {
-        if (active) needs_unfocus_clear_.store(true, std::memory_order_release);
-        searching_.store(active, std::memory_order_release);
+        searching_.store(active, std::memory_order_seq_cst);
+        if (active) needs_unfocus_clear_.store(true, std::memory_order_seq_cst);
         // Keep the paired Enter WM_CHAR guarded until it arrives, even after accept.
     }
     // IME owns the keyboard once a composition starts; native search fails closed.
@@ -198,7 +202,7 @@ public:
         // line (with the text a "suggest" choice just put in the field) or closes the chat.
         if ((vk == kReturn && choice_enter_held_.load(std::memory_order_acquire)) ||
             (vk == kEscape && choice_escape_held_.load(std::memory_order_acquire))) {
-            (vk == kReturn ? enter_char_pending_ : escape_char_pending_).store(true, std::memory_order_release);
+            (vk == kReturn ? enter_char_pending_ : escape_char_pending_).store(true, std::memory_order_seq_cst);
             return true;
         }
         // A previous accepted Enter may not have produced WM_CHAR. Disarm
@@ -397,7 +401,7 @@ public:
         if (mods != 0) return false;
         if (vk == kPadY) {
             if (!pad_keyboard_.load(std::memory_order_acquire)) return false;
-            keyboard_.store(true, std::memory_order_release);
+            keyboard_.store(true, std::memory_order_seq_cst);
             return true;
         }
         constexpr uint8_t kEnabled = 1, kSuggestions = 2, kList = 4;
@@ -498,7 +502,7 @@ public:
 private:
     struct DirtyGuard {
         std::atomic<bool>& flag;
-        ~DirtyGuard() { flag.store(true, std::memory_order_release); }
+        ~DirtyGuard() { flag.store(true, std::memory_order_seq_cst); }
     };
     static constexpr size_t kLogQueue = 32;
 
@@ -542,9 +546,9 @@ private:
         if (action == Action{} && chord) {
             // the binding: opens, or closes an open panel; its held auto-repeat does nothing more, and a key that types
             // keeps its character out of the field and the search
-            const bool first = !log_chord_down_.exchange(true, std::memory_order_acq_rel);
-            if (vk < search_keys_down_.size()) search_keys_down_[vk].store(true, std::memory_order_release);
-            if (types_character(vk, mods)) log_char_guard_.store(true, std::memory_order_release);
+            const bool first = !log_chord_down_.exchange(true, std::memory_order_seq_cst);
+            if (vk < search_keys_down_.size()) search_keys_down_[vk].store(true, std::memory_order_seq_cst);
+            if (types_character(vk, mods)) log_char_guard_.store(true, std::memory_order_seq_cst);
             if (first) log_push(open ? Action::LogClose : Action::LogOpen, 0);
             return true;
         }
@@ -553,15 +557,15 @@ private:
             return !((mods & kAlt) && !(mods & kCtrl));  // the rest stays out of the hidden field
         }
         if (vk == kReturn) {
-            enter_char_pending_.store(true, std::memory_order_release);
-            choice_enter_held_.store(true, std::memory_order_release);  // its auto-repeat after a close: not the game's
+            enter_char_pending_.store(true, std::memory_order_seq_cst);
+            choice_enter_held_.store(true, std::memory_order_seq_cst);  // its auto-repeat after a close: not the game's
         } else if (vk == kEscape) {
-            escape_char_pending_.store(true, std::memory_order_release);
-            choice_escape_held_.store(true, std::memory_order_release);
+            escape_char_pending_.store(true, std::memory_order_seq_cst);
+            choice_escape_held_.store(true, std::memory_order_seq_cst);
         } else if (vk == kTab) {
-            tab_character_.store(true, std::memory_order_release);
+            tab_character_.store(true, std::memory_order_seq_cst);
         }
-        if (vk >= search_keys_down_.size() || !search_keys_down_[vk].exchange(true, std::memory_order_acq_rel))
+        if (vk >= search_keys_down_.size() || !search_keys_down_[vk].exchange(true, std::memory_order_seq_cst))
             log_push(action, 0);
         return true;
     }

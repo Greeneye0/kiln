@@ -466,9 +466,10 @@ struct Provider {
 };
 using ProviderList = std::vector<std::shared_ptr<Provider>>;
 
-// Non-copyable RAII view over an immutable ProviderList snapshot from the calling thread's generation cache:
-// zero mutex locks and zero shared_ptr refcount RMWs on steady calls, falling back to an owning shared_ptr
-// if a nested re-entrant call observes a revision bump while an outer frame on the same thread pinned the slot.
+// Non-copyable, thread-affine RAII view over an immutable ProviderList snapshot from the calling thread's
+// generation cache (must be destroyed on the thread that acquired it): zero mutex locks and zero shared_ptr
+// refcount RMWs on steady calls, falling back to an owning shared_ptr if a nested re-entrant call observes a
+// revision bump while an outer frame on the same thread pinned the slot.
 class ProviderSnapshot {
 public:
     ProviderSnapshot() noexcept = default;

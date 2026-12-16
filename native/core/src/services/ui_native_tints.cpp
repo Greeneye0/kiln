@@ -205,6 +205,10 @@ KilnResult KILN_CALL tint_subscribe(KilnOwner owner, uint32_t item, KilnUiTintFn
                 remove(h);
                 return KILN_ERR_UNAVAILABLE;
             }
+        } else {
+            // A first-time install_tints() inside register_list() may have subscribed ui.slotAppearance before add()
+            // failed (revoked owner or registration budget); drop the hook if no tint providers exist.
+            tints_check_unsubscribe();
         }
         return rc;
     } catch (...) {
@@ -213,9 +217,8 @@ KilnResult KILN_CALL tint_subscribe(KilnOwner owner, uint32_t item, KilnUiTintFn
 }
 KilnResult KILN_CALL tint_unsubscribe(KilnHandle h) {
     try {
-        const KilnResult rc = remove(h);
-        if (rc == KILN_OK) tints_check_unsubscribe();
-        return rc;
+        // remove(h) calls tints_check_unsubscribe() outside g_reg->mu whenever kListTints empties.
+        return remove(h);
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }

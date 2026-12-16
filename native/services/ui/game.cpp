@@ -166,8 +166,8 @@ struct TrackedVec {
 
 private:
     void publish() noexcept {
-        size_.store(data_.size(), std::memory_order_release);
         gen_.fetch_add(1, std::memory_order_release);
+        size_.store(data_.size(), std::memory_order_release);
     }
     std::vector<T> data_;
     std::atomic<uint64_t> gen_{0};

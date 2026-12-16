@@ -26,10 +26,11 @@ std::atomic<int> g_resolved{0};  // 0 not yet, 1 on, 2 off on this build
 
 struct ScaleSnap {
     uiscale::Metrics metrics{};
+    uint32_t have = 0;
     uint64_t read_ms = 0;
     uint64_t read_frame = 0;
-    uint8_t have = 0;
 };
+static_assert(sizeof(ScaleSnap) == 48, "ScaleSnap stays tightly packed with zero padding bytes");  // kiln-game-value: not a game value: Kiln's private SeqSnap payload layout
 SeqSnap<ScaleSnap> g_scale_snap;
 
 bool read_metrics(uintptr_t sys, uiscale::Metrics* m) {

@@ -658,4 +658,31 @@ int main() {
         assert(!r.key(kX1, 0, false));
         r.search(false);
     }
+
+    // Concurrent focus(false) vs lock-free pad(kPadY)/completion/search writes must never lose needs_unfocus_clear_
+    // and leave stale keyboard/completion/search state stuck after a subsequent focus(false).
+    {
+        kui::chat_keys::Router r;
+        r.pad_keyboard(true);
+        constexpr uint32_t kPadY = kui::pad::kVkFirst + 15;
+        for (int round = 0; round < 200; ++round) {
+            r.focus(true);
+            std::barrier sync(2);
+            std::thread t_pad([&] {
+                sync.arrive_and_wait();
+                r.pad(kPadY, 0, true);
+                r.completion(true, true, true, true);
+                r.search(true);
+            });
+            sync.arrive_and_wait();
+            r.focus(false);
+            t_pad.join();
+            // A subsequent steady-state focus(false) MUST clear any flag written concurrently with the first focus(false).
+            r.focus(false);
+            assert(!r.focused());
+            assert(!r.keyboard_pending());
+            assert(!r.choices_open());
+            assert(!r.searching());
+        }
+    }
 }

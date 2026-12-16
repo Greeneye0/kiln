@@ -27,6 +27,10 @@ internal interface IItemColorHost
     /// <summary>Whether any saved/parked item in this session has colours waiting for its holder to bind.</summary>
     bool AnyParkedColored() => false;
 
+    /// <summary>Monotonic revision bumped whenever saved/restored item colours enter the store outside
+    /// <see cref="Set"/> (world/character load, late attach, claim, or Build journal restore).</summary>
+    long DataVersion => 0;
+
     bool TryGet(ItemInstanceRef item, out VisualColors colors);
     void Set(ItemInstanceRef item, VisualColors colors);
     bool Remove(ItemInstanceRef item);
@@ -122,9 +126,19 @@ internal sealed class LiveItemColorHost : IItemColorHost
         return v.IsNone ? Items.Equipped(player, armour) : v;
     }
 
-    public bool AnyColored() => InstanceData.All(Key()).Count > 0;
+    public bool AnyColored()
+    {
+        var key = Key();
+        return InstanceData.Use("Visuals.ItemColors", key).HasLive(key.Info);
+    }
 
-    public bool AnyParkedColored() => InstanceData.Parked(Key()).Count > 0;
+    public bool AnyParkedColored()
+    {
+        var key = Key();
+        return InstanceData.Use("Visuals.ItemColors", key).HasParked(key.Info);
+    }
+
+    public long DataVersion => SavesRuntime.Store.Instances.VisualsVersion;
 
     public bool TryGet(ItemInstanceRef item, out VisualColors colors)
     {
@@ -159,6 +173,7 @@ internal static class VisualsItemColors
     private static bool _dirty;
     private static bool _hasColored;
     private static int _probeRemaining;
+    private static long _seenDataVersion;
     private static ulong _steps;
     private static uint _session;
     private static bool _faultLogged;
@@ -167,6 +182,8 @@ internal static class VisualsItemColors
 
     internal static void Reset(IItemColorHost? host = null)
     {
+        var nextHost = host ?? LiveItemColorHost.Instance;
+        var dataVersion = nextHost.DataVersion;
         lock (Gate)
         {
             Applied.Clear();
@@ -174,10 +191,11 @@ internal static class VisualsItemColors
             _dirty = false;
             _hasColored = false;
             _probeRemaining = 0;
+            _seenDataVersion = dataVersion;
             _steps = 0;
             _session = 0;
             _faultLogged = false;
-            _host = host ?? LiveItemColorHost.Instance;
+            _host = nextHost;
         }
     }
 
@@ -260,12 +278,20 @@ internal static class VisualsItemColors
         bool run;
         lock (Gate)
         {
+            var dataVersion = _host.DataVersion;
             if (serverSession != _session)
             {
                 Applied.Clear();  // VisualsRuntime purged every entry with the old world
                 _session = serverSession;
                 _hasColored = false;
                 if (_probeRemaining < 1) _probeRemaining = 1;
+                _seenDataVersion = dataVersion;
+                _dirty = true;
+            }
+            else if (dataVersion != _seenDataVersion)
+            {
+                _seenDataVersion = dataVersion;
+                _hasColored = true;
                 _dirty = true;
             }
             if (!_dirty && !_hasColored && _probeRemaining == 0 && Applied.Count == 0)

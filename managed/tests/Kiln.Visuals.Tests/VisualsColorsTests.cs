@@ -19,6 +19,7 @@ public sealed class VisualsColorsTests : IDisposable
         public readonly Dictionary<ItemInstanceRef, VisualColors> Store = new();
         public readonly List<string> Logs = [];
         public bool ParkedColors;
+        public long Version;
         public int AnyColoredCalls;
         public int AnyParkedCalls;
         public int PlayersCalls;
@@ -28,6 +29,7 @@ public sealed class VisualsColorsTests : IDisposable
             Worn.TryGetValue((player.Value, slot), out var r) ? r : ItemInstanceRef.None;
         public bool AnyColored() { AnyColoredCalls++; return Store.Count > 0; }
         public bool AnyParkedColored() { AnyParkedCalls++; return ParkedColors; }
+        public long DataVersion => Version;
         // As InstanceData: a none ref is refused (ArgumentException), never read as "no colours".
         public bool TryGet(ItemInstanceRef item, out VisualColors colors) =>
             item.IsNone ? throw new ArgumentException("no item", nameof(item)) : Store.TryGetValue(item, out colors);
@@ -607,5 +609,31 @@ public sealed class VisualsColorsTests : IDisposable
         _items.Worn[(a.Value, VisualSlot.Feet)] = boots;
         for (var i = 0; i < VisualsItemColors.SweepSteps; i++) VisualsItemColors.Pump(1);
         Assert.Equal(Gold, Visuals.Effective(a, VisualSlot.Feet)!.Value.Colors);
+    }
+
+    [Fact]
+    public void Data_version_bump_wakes_idle_pump_for_journal_restore_or_late_attach()
+    {
+        var a = new EntityId(10);
+        _items.Online.Add(a);
+
+        // Settle into zero-scan idle state (even after a player join probe window expires).
+        VisualsItemColors.Pump(1);
+        VisualsItemColors.NotifyPlayerJoined();
+        for (var i = 0; i < VisualsItemColors.SweepSteps * (VisualsItemColors.JoinProbeSweeps + 2); i++)
+            VisualsItemColors.Pump(1);
+        var settledCalls = _items.AnyColoredCalls;
+        for (var i = 0; i < VisualsItemColors.SweepSteps * 5; i++) VisualsItemColors.Pump(1);
+        Assert.Equal(settledCalls, _items.AnyColoredCalls);
+
+        // A colored item arrives via Build journal undo or late character/storage attach after idle:
+        // InstanceStore bumps DataVersion and the very next Pump wakes and reconciles immediately.
+        var cloak = Item(981, 0xbeef);
+        _items.Store[cloak] = Teal;
+        _items.Worn[(a.Value, VisualSlot.UpperBody)] = cloak;
+        _items.Version++;
+
+        VisualsItemColors.Pump(1);
+        Assert.Equal(Teal, Visuals.Effective(a, VisualSlot.UpperBody)!.Value.Colors);
     }
 }

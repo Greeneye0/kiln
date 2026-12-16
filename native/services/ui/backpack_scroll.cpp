@@ -1326,6 +1326,7 @@ void backpack_scroll_exit() {
     std::lock_guard lk(g_bp.guard_mu);
     const bool clear = menu_scroll::guard_exit(g_bp.guard);
     if (clear || g_bp.clear_marker) clear_marker("the game exits normally");
+    if (!g_bp.clear_marker.load(std::memory_order_relaxed)) g_bp.guard_active.store(false, std::memory_order_release);
 }
 
 }  // namespace kui

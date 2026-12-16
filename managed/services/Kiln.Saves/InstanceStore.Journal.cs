@@ -85,6 +85,7 @@ internal sealed partial class InstanceStore
             _pending.RemoveAll(p => p.Item.RecordId == data.RecordId);
             foreach (var holder in _holders) holder.Records.RemoveAll(r => r.Id == data.RecordId);
             _live[item.Entity.Id.Value] = live;
+            if (live.Values.ByMod.ContainsKey(VisualsOwner)) BumpVisualsVersion();
             Returned(data.RecordId, live.Values, item);
             if (UidIn(live.Values) is { } uid)  // its item id is the recreated item's (InstanceStore.Uid.cs)
             {

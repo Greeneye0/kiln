@@ -2301,6 +2301,30 @@ void test_tints_lazy_sub_and_noop_skip_gf() {
     CHECK(fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
           "tints GF: fault-removing the last tint provider lazily unsubscribes ui.slotAppearance");
 
+    // Unsubscribing a tint handle through the generic ui.values table (remove()) also lazily unsubscribes ui.slotAppearance.
+    KilnUiRegistration r4{};
+    r4.size = sizeof r4;
+    CHECK(T->subscribe(704, 0, +edit_fn, nullptr, &r4) == KILN_OK && r4.ok &&
+              fn_subs(api, gf::ui::slotAppearance::kStableId) == 1,
+          "tints GF: subscribe for generic ui.values unsubscribe check");
+    CHECK(kiln::uivalues::table()->unsubscribe(r4.handle) == KILN_OK &&
+              fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
+          "tints GF: generic ui.values unsubscribe of the last tint provider lazily unsubscribes ui.slotAppearance");
+
+    // A first-time tint_subscribe() whose owner revokes during install_tints() (before add() succeeds)
+    // must not leave ui.slotAppearance subscribed with 0 tint providers.
+    reset_for_tests();
+    set_installer(kListTints, &install_tints);
+    static int s_alive_probes = 0;
+    s_alive_probes = 0;
+    env().owner_alive = [](KilnOwner) { return ++s_alive_probes == 1; };
+    KilnUiRegistration r_rev{};
+    r_rev.size = sizeof r_rev;
+    CHECK(T->subscribe(705, 0, +edit_fn, nullptr, &r_rev) == KILN_ERR_REVOKED && !r_rev.ok &&
+              fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
+          "tints GF: first-time tint_subscribe failing add() does not leave ui.slotAppearance subscribed");
+    env().owner_alive = [](KilnOwner) { return true; };
+
     reset_for_tests();
     gf::bind(nullptr);
 }

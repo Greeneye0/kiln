@@ -125,12 +125,13 @@ bool drop_locked(const std::shared_ptr<Provider>& p) {
 // Drops the registrations of owners the core no longer knows, when its owner registry moved since the last look.
 void prune_if_moved() {
     if (!env().registry_version || !env().owner_alive) return;
-    const uint64_t v = env().registry_version();
-    if (v == g_reg_seen.load(std::memory_order_acquire)) return;
+    if (env().registry_version() == g_reg_seen.load(std::memory_order_acquire)) return;
     size_t removed = 0;
     bool tints_emptied = false;
     {
         std::lock_guard lk(g_reg->mu);
+        const uint64_t v = env().registry_version();
+        if (v == g_reg_seen.load(std::memory_order_relaxed)) return;
         g_reg_seen.store(v, std::memory_order_release);
         for (uint32_t idx = 0; idx < kLists; ++idx) {
             auto& list = g_reg->all[idx];
@@ -534,15 +535,23 @@ uint32_t live_providers() {
 KilnResult remove(KilnHandle h) {
     if ((h & ~kHandleMask) != kHandleTag) return KILN_ERR_NOT_FOUND;
     prune_if_moved();
-    std::lock_guard lk(g_reg->mu);
-    for (auto& list : g_reg->all)
-        for (const auto& p : list)
-            if (p->handle == h) {
-                const auto keep = p;  // drop_locked erases the list's reference
-                drop_locked(keep);
-                return KILN_OK;
-            }
-    return KILN_ERR_NOT_FOUND;
+    bool removed = false;
+    bool tints_emptied = false;
+    {
+        std::lock_guard lk(g_reg->mu);
+        for (uint32_t idx = 0; idx < kLists && !removed; ++idx) {
+            auto& list = g_reg->all[idx];
+            for (const auto& p : list)
+                if (p->handle == h) {
+                    const auto keep = p;  // drop_locked erases the list's reference
+                    removed = drop_locked(keep);
+                    if (removed && idx == kListTints && list.empty()) tints_emptied = true;
+                    break;
+                }
+        }
+    }
+    if (tints_emptied) tints_check_unsubscribe();
+    return removed ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
 std::shared_ptr<const ProviderList> providers(uint32_t list) {
@@ -554,16 +563,25 @@ std::shared_ptr<const ProviderList> providers(uint32_t list) {
     ThreadSnapSlot& slot = thread_snap_slot(list);
     if (slot.epoch == epoch && slot.rev == rev && slot.snap && !slot.snap->empty()) return slot.snap;
     std::shared_ptr<const ProviderList> snap;
+    uint64_t live_epoch = 0;
     uint64_t live_rev = 0;
     {
         std::lock_guard lk(g_reg->mu);
         snap = g_reg->snap[list] ? g_reg->snap[list] : empty_list();
+        live_epoch = g_reset_epoch.load(std::memory_order_relaxed);
         live_rev = g_revision[list].load(std::memory_order_relaxed);
     }
-    if (snap->empty()) return empty_list();
+    if (snap->empty()) {
+        if (slot.pin == 0) {
+            slot.snap.reset();
+            slot.epoch = live_epoch;
+            slot.rev = ~uint64_t{0};
+        }
+        return empty_list();
+    }
     if (slot.pin == 0) {
         slot.snap = snap;
-        slot.epoch = epoch;
+        slot.epoch = live_epoch;
         slot.rev = live_rev;
     }
     return snap;
@@ -583,16 +601,25 @@ ProviderSnapshot providers_fast(uint32_t list) {
         return ProviderSnapshot(slot.snap.get(), &slot.pin);
     }
     std::shared_ptr<const ProviderList> snap;
+    uint64_t live_epoch = 0;
     uint64_t live_rev = 0;
     {
         std::lock_guard lk(g_reg->mu);
         snap = g_reg->snap[list] ? g_reg->snap[list] : empty_list();
+        live_epoch = g_reset_epoch.load(std::memory_order_relaxed);
         live_rev = g_revision[list].load(std::memory_order_relaxed);
     }
-    if (snap->empty()) return ProviderSnapshot(empty_list().get(), nullptr);
+    if (snap->empty()) {
+        if (slot.pin == 0) {
+            slot.snap.reset();
+            slot.epoch = live_epoch;
+            slot.rev = ~uint64_t{0};
+        }
+        return ProviderSnapshot(empty_list().get(), nullptr);
+    }
     if (slot.pin == 0) {
         slot.snap = std::move(snap);
-        slot.epoch = epoch;
+        slot.epoch = live_epoch;
         slot.rev = live_rev;
         ++slot.pin;
         return ProviderSnapshot(slot.snap.get(), &slot.pin);

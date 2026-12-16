@@ -732,6 +732,7 @@ void scroll_exit() {
     std::lock_guard lk(g_guard_mu);
     const bool clear = menu_scroll::guard_exit(g_guard);
     if (clear || g_clear_marker) clear_marker("the game exits normally");
+    if (!g_clear_marker.load(std::memory_order_relaxed)) g_guard_active.store(false, std::memory_order_release);
 }
 
 }  // namespace kui

@@ -19,7 +19,7 @@
 // marks are drawn as before. A panel whose rectangle is not readable or not plausible (its first frame: the node has no
 // layout yet), and more than KILN_UI_POPUPS_MAX panels, set KILN_UI_POPUP_UNKNOWN: Kiln.Ui then hides every mark while
 // it lasts. Threads: the builder and the after-frame on the game's UI thread (a builder call outside a UI frame is not
-// counted); popups() on any (a mutex around a copy). popups_install runs while the UI frame link is already in (game_install
+// counted); popups() on any (lock-free seqlock copy). popups_install runs while the UI frame link is already in (game_install
 // hooks GameUiFrame first), so the layout is filled in before g_on says so (release / acquire): a UI frame never reads a
 // half-written layout.
 #include <windows.h>
@@ -28,7 +28,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <mutex>
 
 #include "game_functions/ui.g.h"
 #include "seq_snap.h"

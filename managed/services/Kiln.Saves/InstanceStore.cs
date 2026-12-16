@@ -193,6 +193,8 @@ internal sealed partial class InstanceStore
 
     /// <summary>Kiln's own owner of the Gate's item marks (InstanceStore.Gate.cs): no mod id has a ':'.</summary>
     internal const string GateOwner = "kiln:gate", GateKeyName = "key";
+    /// <summary>Kiln's own owner of per-item colours (Kiln.Visuals/VisualsItemColors.cs): no mod id has a ':'.</summary>
+    internal const string VisualsOwner = "kiln:visuals";
     internal const string WorldPrefix = "instances/", CharacterPrefix = "character-instances/";
     internal const int Format = 1;
     internal const int MaxRecordsPerHolderPerMod = 256;
@@ -246,7 +248,15 @@ internal sealed partial class InstanceStore
     private ulong _windowEnd;
     private int _resolveCursor;
     private ulong _resolvePass;
+    private long _visualsVersion;
     private Dictionary<uint, (HolderIdentity Identity, KilnUnavailableException? Error)>? _stagingHolders;
+
+    /// <summary>Monotonic counter bumped whenever <see cref="VisualsOwner"/> data enters live or parked storage
+    /// (world/character load, parked-record attach, claim, or Build journal restore) so Kiln.Visuals can wake from
+    /// zero-scan idle state without polling.</summary>
+    internal long VisualsVersion => Volatile.Read(ref _visualsVersion);
+
+    private void BumpVisualsVersion() => Interlocked.Increment(ref _visualsVersion);
 
     private bool TrackPlayerInventories => _keys.Count != 0 || _holders.Any(h => h.Records.Count != 0);
 
@@ -561,6 +571,26 @@ internal sealed partial class InstanceStore
                 yield return (l, s);
     }
 
+    internal bool HasLive(InstanceKeyInfo info)
+    {
+        foreach (var l in _live.Values)
+            if (l.Values.ByMod.TryGetValue(info.ModId, out var keys) && keys.ContainsKey(info.Name))
+                return true;
+        return false;
+    }
+
+    internal bool HasParked(InstanceKeyInfo info)
+    {
+        foreach (var h in _holders)
+            foreach (var r in h.Records)
+                if (r.Values.ByMod.TryGetValue(info.ModId, out var keys) && keys.ContainsKey(info.Name))
+                    return true;
+        foreach (var p in _pending)
+            if (p.Item.Values.ByMod.TryGetValue(info.ModId, out var keys) && keys.ContainsKey(info.Name))
+                return true;
+        return false;
+    }
+
     internal IEnumerable<(HolderEntry? Holder, SavedRecord? Record, LiveItem? Pending, InstanceSlot Slot)> ParkedOf(InstanceKeyInfo info)
     {
         foreach (var h in _holders)
@@ -632,6 +662,7 @@ internal sealed partial class InstanceStore
                 live.Values.ByMod[m] = mine = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);
             foreach (var (k, slot) in keys) mine[k] = slot;
             r.Values.ByMod.Remove(m);
+            if (m == VisualsOwner) BumpVisualsVersion();
         }
         var detail = $"claimed by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})";
         if (MoveUid(r, live, detail) && (mod is null || mod == UidOwner)) names.Add(mod is null ? $"{UidOwner}:{UidKeyName}" : UidKeyName);
@@ -1439,6 +1470,7 @@ internal sealed partial class InstanceStore
         PaidChanges.OnAttached(live.Values, item.Ref);  // a paid change's intent or recovered mark (kiln#248)
         live.Follow = w.Follow(item.Ref);
         _live[item.Ref.Entity.Id.Value] = live;
+        if (live.Values.ByMod.ContainsKey(VisualsOwner)) BumpVisualsVersion();
         Returned(r.Id, live.Values, item.Ref);  // an item its player carried away is back: the Gate follows it (InstanceStore.Gate.cs)
         AdoptUid(h, r, live, match, reason);    // its item id is this item's now (InstanceStore.Uid.cs)
         if (!Events.HasSubscribers<InstanceDataRestoredEvent>()) return;
@@ -1510,6 +1542,7 @@ internal sealed partial class InstanceStore
                 SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: {scope}: a holder entry is unusable ({e.Message}); it is skipped");
             }
         }
+        if (mod == VisualsOwner) BumpVisualsVersion();
     }
 
     // Only the wire structure is examined here. Character ownership and matching

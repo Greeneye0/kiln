@@ -209,4 +209,57 @@ public sealed class InstanceJournalTests : IDisposable
         Assert.All(Store.Instances.Holders, h => Assert.Empty(h.Records));
         Assert.Equal(3, Store.Instances.LiveCount);
     }
+
+    [Fact]
+    public void VisualsColorPresenceAndVersionTrackRestoreAbsorbAndAttach()
+    {
+        var w = _h.World;
+        var visualsMod = HostAccess.CreateContext(
+            new ModInfo(InstanceStore.VisualsOwner, "Kiln Visuals", "1", AppContext.BaseDirectory), 0, AppContext.BaseDirectory);
+        var colorKey = Store.Instances.Declare<Kills>(visualsMod, "colors", new InstanceKeyOptions()).Info;
+        var v0 = Store.Instances.VisualsVersion;
+        Assert.False(Store.Instances.HasLive(colorKey));
+        Assert.False(Store.Instances.HasParked(colorKey));
+
+        // Non-visuals mod journal restore does NOT bump VisualsVersion.
+        var chest = w.Chest(ChestTemplate, A);
+        var plain = w.Give(chest, 0, Rec.Of(Rec.Sword));
+        _h.Tag(plain, 7);
+        var plainData = Store.Instances.CaptureJournal(plain)!;
+        w.Destroy(plain);
+        var plainBack = w.Give(chest, 0, Rec.Of(Rec.Sword));
+        Assert.Null(Store.Instances.RestoreJournal(plainData, plainBack));
+        Assert.Equal(v0, Store.Instances.VisualsVersion);
+        Assert.False(Store.Instances.HasLive(colorKey));
+
+        // Colored item: HasLive flips true, Destroy clears it, RestoreJournal bumps VisualsVersion and restores HasLive.
+        var colored = w.Give(chest, 2, Rec.Of(Rec.Sword));
+        var live = Store.Instances.Lookup(colored, colorKey, create: true)!;
+        InstanceStore.SlotOf(live, colorKey, create: true)!.Json = "{\"Color0\":1,\"Color1\":2,\"Color2\":3}";
+        Assert.True(Store.Instances.HasLive(colorKey));
+        var colorData = Store.Instances.CaptureJournal(colored)!;
+        w.Destroy(colored);
+        Assert.False(Store.Instances.HasLive(colorKey));
+        Assert.False(Store.Instances.HasParked(colorKey));
+
+        var vBeforeRestore = Store.Instances.VisualsVersion;
+        var coloredBack = w.Give(chest, 2, Rec.Of(Rec.Sword));
+        Assert.Null(Store.Instances.RestoreJournal(colorData, coloredBack));
+        Assert.True(Store.Instances.VisualsVersion > vBeforeRestore);
+        Assert.True(Store.Instances.HasLive(colorKey));
+
+        // Save + restart (without matching yet): Absorb bumps VisualsVersion and HasParked is true; matching Attach bumps again and flips HasLive.
+        _h.Save(1);
+        var vBeforeRestart = Store.Instances.VisualsVersion;
+        _h.Restart(1, FakeInstanceWorld.Load(w.SaveGame()), tick: false);
+        Assert.True(Store.Instances.VisualsVersion > vBeforeRestart);
+        colorKey = Store.Instances.Declare<Kills>(visualsMod, "colors", new InstanceKeyOptions()).Info;
+        Assert.False(Store.Instances.HasLive(colorKey));
+        Assert.True(Store.Instances.HasParked(colorKey));
+        var vBeforeAttach = Store.Instances.VisualsVersion;
+        Store.Instances.Tick();
+        Assert.True(Store.Instances.VisualsVersion > vBeforeAttach);
+        Assert.True(Store.Instances.HasLive(colorKey));
+        Assert.False(Store.Instances.HasParked(colorKey));
+    }
 }
