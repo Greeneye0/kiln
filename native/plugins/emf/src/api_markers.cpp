@@ -53,8 +53,8 @@
 
 #include "canvas_host.h"
 #include "emf_internal.h"
-#include "map_services.h"
 #include "services/kiln_markers.h"
+#include "services/kiln_markers_map.h"
 
 namespace kemf {
 
@@ -65,6 +65,7 @@ constexpr size_t kTextMax = 64;         // EMF cuts the text at 64 bytes
 constexpr uint32_t kPerSend = 256;      // EMF: at most 256 per marker_send
 constexpr double kCoordMax = 100000.0;  // EMF: finite, within 100 km of the origin
 constexpr uint64_t kRetryMs = 1000;     // a followed entity the world does not know yet: tried again once a second
+constexpr uint64_t kTypesPollMs = 1000;  // keep kiln.markers' lazy snapshot alive (< 2 s keep) without 60 Hz polling
 constexpr int kBarCells = 10;
 constexpr const char* kNoService = "kiln.markers is not available";
 
@@ -113,6 +114,8 @@ struct Icon {
 std::mutex g_mu;  // everything below. Held across kiln.markers calls: none of them calls back on the calling thread.
 bool g_looked = false;
 const KilnMarkersApi* g_km = nullptr;
+bool g_kmap_looked = false;
+const KilnMarkersMapApi* g_kmap = nullptr;
 std::map<Mod*, ModMarkers> g_state;  // a mod is here once its owner is bound
 std::deque<Op> g_ops;
 KilnHandle g_sub = 0;
@@ -120,18 +123,65 @@ uint64_t g_icons_gen = ~0ull;
 std::vector<Icon> g_icons;           // the catalog's rows, by id
 std::set<uint32_t> g_seen_types;     // this client world's own map, not the icon catalog
 bool g_types_stopped = false;
+uint64_t g_types_step = 0;                           // last non-zero snapshot step sampled by remember_types()
+std::vector<KilnMarkerGameRowDetail> g_type_rows;    // reusable scratch buffer (g_mu)
 std::atomic<bool> g_capture_types{false};
+std::atomic<bool> g_types_full{false};               // g_seen_types reached 256 cap for this world
+std::atomic<uint64_t> g_types_next_ms{0};            // next client-step timestamp eligible to poll remember_types()
+
+const KilnMarkersMapApi* kmap() {  // g_mu held. Looked up once: services are published before any mod loads.
+    if (!g_kmap_looked) {
+        g_kmap_looked = true;
+        const auto* t = g_api && g_api->service
+                            ? static_cast<const KilnMarkersMapApi*>(
+                                  g_api->service(kstr(KILN_MARKERS_MAP_SERVICE), KILN_MARKERS_MAP_VERSION))
+                            : nullptr;
+        g_kmap = t && t->header.size >= offsetof(KilnMarkersMapApi, game_rows_detail) + sizeof(t->game_rows_detail) &&
+                         t->game_rows_detail
+                     ? t
+                     : nullptr;
+    }
+    return g_kmap;
+}
 
 void remember_types() {  // g_mu held; native snapshot, never an engine read
-    if (g_types_stopped || g_side == KILN_SIDE_SERVER) return;
-    std::vector<KilnMarkerGameRowDetail> rows;
-    if (!map_services::game_rows(&rows)) return;
+    if (g_types_stopped || g_side == KILN_SIDE_SERVER || g_types_full.load(std::memory_order_relaxed)) return;
+    const KilnMarkersMapApi* api = kmap();
+    if (!api) return;
+    uint32_t count = 0;
+    uint64_t step = 0;
+    const KilnResult probe = api->game_rows_detail(nullptr, 0, &count, &step);
+    if (probe != KILN_OK && probe != KILN_ERR_BUFFER_TOO_SMALL) return;
+    if (count == 0) {
+        if (step != 0) g_types_step = step;
+        return;
+    }
+    if (step != 0 && step == g_types_step) return;
+    uint32_t got = 0;
+    uint64_t copy_step = 0;
+    KilnResult rc = KILN_ERR_BUFFER_TOO_SMALL;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        g_type_rows.resize(count);
+        got = 0;
+        copy_step = 0;
+        rc = api->game_rows_detail(g_type_rows.data(), count, &got, &copy_step);
+        if (rc != KILN_ERR_BUFFER_TOO_SMALL || got <= count) break;
+        count = got;
+    }
+    if (rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) return;
+    const uint32_t n = std::min(got, static_cast<uint32_t>(g_type_rows.size()));
+    if (rc == KILN_OK) {
+        if (copy_step != 0) g_types_step = copy_step;
+        else if (step != 0) g_types_step = step;
+    }
     size_t sampled = 0;
-    for (const auto& row : rows) {
+    for (uint32_t i = 0; i < n; ++i) {
+        const auto& row = g_type_rows[i];
         if (!row.entity || !row.marker.type) continue;
-        if (sampled++ == 256 || g_seen_types.size() == 256) break; // upstream caps rows before deduplicating
+        if (sampled++ == 256 || g_seen_types.size() == 256) break;  // upstream caps rows before deduplicating
         g_seen_types.insert(row.marker.type);
     }
+    if (g_seen_types.size() >= 256) g_types_full.store(true, std::memory_order_release);
 }
 std::atomic<bool> g_work{false};     // retries or queued calls exist: markers_after_step has something to do
 
@@ -777,8 +827,12 @@ uint32_t api_marker_unsend(uint32_t player, const char* id) {
 
 }  // namespace
 
+void markers_on_ready(bool any_mod_loaded) {
+    g_capture_types.store(any_mod_loaded, std::memory_order_release);
+}
+
 void fill_markers(EmfApi* t) {
-    g_capture_types.store(true);
+    g_capture_types.store(true, std::memory_order_release);
     t->marker_set = &api_marker_set;
     t->marker_remove = &api_marker_remove;
     t->marker_clear = &api_marker_clear;
@@ -790,12 +844,19 @@ void fill_markers(EmfApi* t) {
 // After each step of a world, on its thread: the server's queued calls and the retries of that world's markers
 // (a followed entity that was not known yet, the map once the icon catalog is ready).
 void markers_after_step(EmfWorld*, uint8_t kind) {
-    // Keep the game's lazy native snapshot alive from the first client step. Upstream remembers types even before
-    // marker_types is first called, and never reads the dedicated server's catalog for it.
-    if (kind == KILN_WORLD_CLIENT && g_side != KILN_SIDE_SERVER && g_capture_types.load()) {
-        std::lock_guard lock(g_mu);
-        g_types_stopped = false;
-        remember_types();
+    // Keep the game's lazy native snapshot alive from the first client step when an EMF mod is loaded. Upstream
+    // remembers types even before marker_types is first called, and never reads the dedicated server's catalog for it.
+    // Poll at a modest 1 Hz cadence (< kiln.markers' 2 s keep window) instead of twice per 60 Hz client tick.
+    if (kind == KILN_WORLD_CLIENT && g_side != KILN_SIDE_SERVER &&
+        g_capture_types.load(std::memory_order_relaxed) && !g_types_full.load(std::memory_order_relaxed)) {
+        const uint64_t now = now_ms();
+        const uint64_t next = g_types_next_ms.load(std::memory_order_relaxed);
+        if (next == 0 || now >= next) {
+            std::lock_guard lock(g_mu);
+            g_types_stopped = false;
+            remember_types();
+            g_types_next_ms.store(now + kTypesPollMs, std::memory_order_relaxed);
+        }
     }
     if (!g_work.load(std::memory_order_relaxed)) return;
     std::lock_guard lock(g_mu);
@@ -844,6 +905,10 @@ void markers_world_stopping(uint8_t kind) {
     if (kind == KILN_WORLD_CLIENT) {
         g_seen_types.clear();
         g_types_stopped = true;
+        g_types_step = 0;
+        g_type_rows.clear();
+        g_types_full.store(false, std::memory_order_release);
+        g_types_next_ms.store(0, std::memory_order_relaxed);
     }
     if (kind == EMF_WORLD_CLIENT) mini_clear_all();
     for (auto& [mod, st] : g_state) {
@@ -896,7 +961,11 @@ void markers_shutdown() {
         mini_clear_all();
         g_seen_types.clear();
         g_types_stopped = false;
-        g_capture_types.store(false);
+        g_types_step = 0;
+        g_type_rows.clear();
+        g_capture_types.store(false, std::memory_order_release);
+        g_types_full.store(false, std::memory_order_release);
+        g_types_next_ms.store(0, std::memory_order_relaxed);
         g_ops.clear();
         sub = g_sub;
         g_sub = 0;

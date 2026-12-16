@@ -919,13 +919,39 @@ bool read_game_entries(const GameArray& head, std::vector<RegionBounds>* out) {
     return true;
 }
 
+struct SaveRegionsActions {
+    bool reset_voxel_save = false;
+    bool compact_transient = false;
+    bool begin_voxel_save = false;
+    bool append_boxes = false;
+};
+
+// Decide which save-time side effects run for a SaveRegions caller. BaseZones/BaseQuery (~140/sec) never trigger a
+// world save and must not reset the voxel-save plan or lock/compact the transient journal.
+SaveRegionsActions save_regions_actions(const CallerVerdict& who) {
+    SaveRegionsActions a{};
+    if (who.kind == Caller::WorldSave) {
+        a.reset_voxel_save = true;
+        a.compact_transient = true;
+        a.begin_voxel_save = true;
+        a.append_boxes = who.boxes;
+    } else if (who.kind == Caller::Unknown && who.boxes) {
+        a.reset_voxel_save = true;
+        a.compact_transient = true;
+        a.append_boxes = true;
+    } else {
+        a.append_boxes = who.boxes;
+    }
+    return a;
+}
+
 // After the game's builder returned `r` and `list`: into the world save's list (into every caller's when the world
 // save's call site did not resolve), after the game's entries, Kiln's boxes for the kept chunks the game's entries do
 // not save whole. Lists for anyone else stay untouched.
 // `frames`: the stack from `ret` down (walk_from); null when it was not walked.
 void after_save_regions(uintptr_t ret, const uint8_t* r, GameArray* list, const CallSites& sites,
-                        const std::vector<Frame>* frames = nullptr) {
-    const CallerVerdict who = judge_caller(ret, frames ? *frames : std::vector<Frame>{}, sites);
+                        const std::vector<Frame>* frames = nullptr, const CallerVerdict* judged = nullptr) {
+    const CallerVerdict who = judged ? *judged : judge_caller(ret, frames ? *frames : std::vector<Frame>{}, sites);
     if (who.kind == Caller::Unknown && sites.world_save && F.persist) {
         const unsigned long long at = ret;
         if (who.how == Found::Foreign && !g_foreign_told.exchange(true))
@@ -1021,28 +1047,34 @@ void after_save_regions(uintptr_t ret, const uint8_t* r, GameArray* list, const 
 #ifndef KILN_REGIONS_HOST_TEST
 void on_save_regions_after(kiln::gate::functions::build::saveRegions::AfterEvent& ev) {
     const uintptr_t ret = ev.caller();
-    uint8_t status = 1;
-    const auto* r = !ev.unwinding() && !ev.cancelled() && ev.result() && guarded_copy(&status, ev.result(), 1)
-                        ? &status : nullptr;
-    auto* list = static_cast<GameArray*>(ev.list);
     g_saves_seen.fetch_add(1, std::memory_order_relaxed);
-    voxel_save_reset(); // a failed save can leave an unconsumed list, even on this same step
-    // Transient cells are journaled before commit. Compact the journal whoever called.
-    try {
-        transient_before_save();
-    } catch (...) {
-    }
+    // Fast path: direct BaseZones / BaseQuery calls (~140/sec) are read-only queries, not world saves.
+    const Caller direct = classify_caller(ret, g_sites);
+    if (g_sites.world_save && (direct == Caller::BaseZones || direct == Caller::BaseQuery)) return;
     try {
         // the stack is walked only for a return address that is no known site (another mod's detour in front of Kiln's),
         // and only while the world save's site is known (without it every call gets the boxes anyway)
         std::vector<Frame> frames;
-        const bool walk = g_sites.world_save && classify_caller(ret, g_sites) == Caller::Unknown;
+        const bool walk = g_sites.world_save && direct == Caller::Unknown;
         if (walk) frames = walk_from(ret);
-        // Snapshot only the game's active bases, before any Kiln boxes are appended.
-        if (judge_caller(ret, frames, g_sites).kind == Caller::WorldSave) {
-            voxel_save_begin(r && !status ? list : nullptr, ev.zones);
+        const CallerVerdict who = judge_caller(ret, frames, g_sites);
+        const SaveRegionsActions act = save_regions_actions(who);
+        uint8_t status = 1;
+        const auto* r = (act.begin_voxel_save || act.append_boxes) && !ev.unwinding() && !ev.cancelled() &&
+                                ev.result() && guarded_copy(&status, ev.result(), 1)
+                            ? &status
+                            : nullptr;
+        auto* list = static_cast<GameArray*>(ev.list);
+        if (act.reset_voxel_save) voxel_save_reset();  // a failed save can leave an unconsumed list, even on this same step
+        if (act.compact_transient) {
+            try {
+                transient_before_save();
+            } catch (...) {
+            }
         }
-        after_save_regions(ret, r, list, g_sites, walk ? &frames : nullptr);
+        // Snapshot only the game's active bases, before any Kiln boxes are appended.
+        if (act.begin_voxel_save) voxel_save_begin(r && !status ? list : nullptr, ev.zones);
+        after_save_regions(ret, r, list, g_sites, walk ? &frames : nullptr, &who);
     } catch (...) {
         // nothing may escape into the game's save
     }

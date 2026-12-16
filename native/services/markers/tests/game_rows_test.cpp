@@ -4,9 +4,13 @@
 // kiln.markers' own rows behind the game's, and the snapshot's copy.
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <string>
 #include <vector>
 
 #include "game_rows.h"
+#define KILN_MARKERS_SURFACES_CACHE_ONLY
+#include "surfaces.cpp"
 
 using namespace kmk;
 
@@ -228,11 +232,144 @@ static void test_translation_and_refresh() {
           "lifetime: a reset cannot reuse the previous world's remembered source rows");
 }
 
+struct FakeContent {
+    uint64_t content_gen = 1;
+    uint64_t lang_gen = 1;
+    uint32_t effective_lang = 1;
+    uint32_t lang_state = KILN_CAP_AVAILABLE;
+    bool unavailable = false;
+    uint32_t text_calls = 0;
+    std::map<uint32_t, std::string> texts;
+};
+static FakeContent* g_fake_content = nullptr;
+
+static KilnResult KILN_CALL fake_content_status(KilnContentStatus* out) {
+    out->generation = g_fake_content->content_gen;
+    return KILN_OK;
+}
+static KilnResult KILN_CALL fake_content_lang(KilnContentTextLanguage* out) {
+    out->state = g_fake_content->lang_state;
+    out->effective = g_fake_content->effective_lang;
+    out->selected = g_fake_content->effective_lang;
+    out->generation = g_fake_content->lang_gen;
+    return KILN_OK;
+}
+static KilnResult KILN_CALL fake_content_text(uint32_t loca_id, char* buf, size_t cap, size_t* out_len) {
+    ++g_fake_content->text_calls;
+    if (g_fake_content->unavailable) return KILN_ERR_UNAVAILABLE;
+    const auto it = g_fake_content->texts.find(loca_id);
+    if (it == g_fake_content->texts.end()) return KILN_ERR_NOT_FOUND;
+    const std::string& s = it->second;
+    if (out_len) *out_len = s.size();
+    if (buf && cap) {
+        const size_t n = std::min(cap - 1, s.size());
+        std::memcpy(buf, s.data(), n);
+        buf[n] = 0;
+    }
+    return s.size() >= cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+static void test_loca_cache_and_snapshot_republish() {
+    FakeContent fc;
+    fc.texts[100] = "Ancient Spire";
+    g_fake_content = &fc;
+
+    KilnContentApi content{};
+    content.header = {sizeof content, KILN_CONTENT_VERSION};
+    content.status = &fake_content_status;
+    content.text_language = &fake_content_lang;
+    content.text = &fake_content_text;
+
+    std::vector<GameRowInfo> raw(3);
+    raw[0].type = 10; raw[0].shown_type = 10; raw[0].entity = 1; raw[0].name_loca = 100; raw[0].x = 10.0; raw[0].identity_known = true;
+    raw[1].type = 10; raw[1].shown_type = 10; raw[1].entity = 2; raw[1].name_loca = 100; raw[1].x = 20.0; raw[1].identity_known = true;
+    raw[2].type = 11; raw[2].shown_type = 11; raw[2].entity = 3; raw[2].name_loca = 200; raw[2].x = 30.0; raw[2].identity_known = true;
+
+    std::string alias11 = "well_plant";
+    auto alias_of = [&](uint32_t type) -> std::string_view { return type == 11 ? std::string_view(alias11) : std::string_view{}; };
+
+    detail::GameSnapshotUpdater updater;
+    GameRowsSnapshot snap;
+    uint64_t step = 0;
+
+    // 1. First publish resolves each unique loca_id once (100 hit + 200 NOT_FOUND cached as "").
+    CHECK(updater.update(raw, &content, 1, alias_of, &snap, &step) && step == 1 && fc.text_calls == 2,
+          "cache: initial publish resolves unique loca ids once (calls=%u)", fc.text_calls);
+    KilnMarkerGameRowDetail details[4]{};
+    details[0].size = sizeof details[0];
+    uint32_t count = 0;
+    uint64_t got_step = 0;
+    CHECK(snap.copy_detail(details, 4, &count, &got_step) == KILN_OK && count == 3 && got_step == 1 &&
+              std::string(details[0].display_name) == "Ancient Spire" &&
+              std::string(details[1].display_name) == "Ancient Spire" &&
+              std::string(details[2].display_name) == "Well Plant",
+          "cache: initial snapshot names resolved correctly");
+
+    // 2. Unchanged SimStep: no republish, zero content->text calls.
+    fc.text_calls = 0;
+    CHECK(!updater.update(raw, &content, 1, alias_of, &snap, &step) && step == 1 && fc.text_calls == 0,
+          "cache: unchanged step skips republish and text lookups");
+
+    // 3. Position change republishes snapshot with zero content->text calls (100% cache hit).
+    raw[0].x = 15.0;
+    CHECK(updater.update(raw, &content, 1, alias_of, &snap, &step) && step == 2 && fc.text_calls == 0,
+          "cache: position update republishes from cache without calling content->text (calls=%u)", fc.text_calls);
+    CHECK(snap.copy_detail(details, 4, &count, &got_step) == KILN_OK && got_step == 2 && details[0].marker.position.x == 15.0,
+          "cache: updated position visible in snapshot");
+
+    // 4. Language change invalidates cache, re-queries unique loca ids, and republishes.
+    fc.lang_gen = 2;
+    fc.effective_lang = 3;
+    fc.texts[100] = "Uralter Turm";
+    CHECK(updater.update(raw, &content, 1, alias_of, &snap, &step) && step == 3 && fc.text_calls == 2,
+          "cache: language generation change invalidates cache (calls=%u)", fc.text_calls);
+    CHECK(snap.copy_detail(details, 4, &count, &got_step) == KILN_OK && std::string(details[0].display_name) == "Uralter Turm",
+          "cache: translated name published after language change");
+
+    // 5. Content generation change invalidates cache too.
+    fc.text_calls = 0;
+    fc.content_gen = 2;
+    fc.texts[100] = "Custom Spire";
+    CHECK(updater.update(raw, &content, 1, alias_of, &snap, &step) && step == 4 && fc.text_calls == 2,
+          "cache: content generation change invalidates cache (calls=%u)", fc.text_calls);
+    CHECK(snap.copy_detail(details, 4, &count, &got_step) == KILN_OK && std::string(details[0].display_name) == "Custom Spire",
+          "cache: updated pack text published");
+
+    // 6. Catalog change republishes with updated alias and zero content->text calls.
+    fc.text_calls = 0;
+    alias11 = "flame_shrine";
+    CHECK(updater.update(raw, &content, 2, alias_of, &snap, &step) && step == 5 && fc.text_calls == 0,
+          "cache: catalog change republishes without re-querying content->text");
+    CHECK(snap.copy_detail(details, 4, &count, &got_step) == KILN_OK && std::string(details[2].display_name) == "Flame Shrine",
+          "cache: new catalog alias applied");
+
+    // 7. Transient UNAVAILABLE stops after first failing call on the step and retries on the next step without caching.
+    updater.clear();
+    fc.text_calls = 0;
+    fc.unavailable = true;
+    CHECK(updater.update(raw, &content, 2, alias_of, &snap, &step) && step == 6 && fc.text_calls == 1,
+          "cache: UNAVAILABLE short-circuits remaining rows on the same step (calls=%u)", fc.text_calls);
+    fc.unavailable = false;
+    fc.text_calls = 0;
+    CHECK(updater.update(raw, &content, 2, alias_of, &snap, &step) && step == 7 && fc.text_calls == 2,
+          "cache: transient UNAVAILABLE was not cached and recovers next step (calls=%u)", fc.text_calls);
+    CHECK(snap.copy_detail(details, 4, &count, &got_step) == KILN_OK && std::string(details[0].display_name) == "Custom Spire",
+          "cache: recovered text published after UNAVAILABLE");
+
+    // 8. Steady state again after recovery.
+    fc.text_calls = 0;
+    CHECK(!updater.update(raw, &content, 2, alias_of, &snap, &step) && step == 7 && fc.text_calls == 0,
+          "cache: steady state resumes after recovery");
+
+    g_fake_content = nullptr;
+}
+
 int main() {
     test_checks();
     test_owners();
     test_apply();
     test_translation_and_refresh();
+    test_loca_cache_and_snapshot_republish();
     std::printf("game_rows_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

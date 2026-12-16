@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "player_scan.h"
+#define KILN_SKILLS_SHADOW_ACTIVE_ONLY
+#include "shadow.cpp"
 
 using kiln::skills::shadow::PlayerScan;
 
@@ -245,6 +247,20 @@ void random_worlds() {
     }
     std::printf("PASS 200 random worlds of 600 steps: never more than a walk, never without a recorded player\n");
 }
+
+void shadow_active_flags_gate_idle_pre() {
+    kiln::skills::shadow::detail::ShadowActiveFlags flags;
+    check(!flags.server() && !flags.client(), "shadow active flags start false when unused");
+    flags.sync(true, false, false);
+    check(flags.server() && flags.client(), "shadow nodes enable both server and client Pre scans");
+    flags.sync(false, true, false);
+    check(flags.server() && flags.client(), "skill-cost rules enable both server and client Pre scans");
+    flags.sync(false, false, true);
+    check(flags.server() && !flags.client(), "cost_wait enables server Pre scan while keeping client Pre idle");
+    flags.sync(false, false, false);
+    check(!flags.server() && !flags.client(), "clearing all shadow/cost state returns both gates to idle");
+    std::printf("PASS shadow active flags gate idle pre_server / pre_client ticks\n");
+}
 }  // namespace
 
 int main() {
@@ -256,6 +272,7 @@ int main() {
     at_most_64_and_a_reset();
     walks_in_a_minute();
     random_worlds();
+    shadow_active_flags_gate_idle_pre();
     if (g_fail) {
         std::printf("%d check(s) failed\n", g_fail);
         return 1;

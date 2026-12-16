@@ -117,15 +117,31 @@ tj::Journal g_j(g_store, [](int level, const std::string& text) {
 uint64_t g_restored_at = UINT64_MAX;  // kiln.saves' written count when the put-back finished
 uint64_t g_put_back = 0, g_left = 0;  // cells put back / left (changed since) in this session's put-back
 bool g_logged_start = false, g_logged_fault = false;
+bool g_maintenance_needed = false;    // set on any journal write/failure; cleared once maintain() succeeds durably
+// Fast relaxed gates for idle Pre ticks: skip locking g_mu and calling regions_world() when bound and clean.
+std::atomic<bool> g_transient_bound{false};
+std::atomic<bool> g_transient_tried{false};
+std::atomic<bool> g_transient_active{false};
+
+void sync_active_locked() {
+    const bool bound = !g_j.world().empty();
+    const bool active = g_j.pending_blocks() > 0 || g_restored_at != UINT64_MAX ||
+                        !g_j.durable() || g_maintenance_needed;
+    g_transient_bound.store(bound, std::memory_order_release);
+    g_transient_active.store(active, std::memory_order_release);
+}
 
 // Binds the journal to the running world (kiln.saves' GUID); a new world resets this session's put-back counters.
 void bind_locked() {
     const std::string before = g_j.world();
     g_j.bind(regions_world());
-    if (g_j.world() == before) return;
-    g_restored_at = UINT64_MAX;
-    g_put_back = g_left = 0;
-    g_logged_start = g_logged_fault = false;
+    if (g_j.world() != before) {
+        g_restored_at = UINT64_MAX;
+        g_put_back = g_left = 0;
+        g_logged_start = g_logged_fault = false;
+        g_maintenance_needed = !g_j.world().empty() && !g_j.durable();
+    }
+    sync_active_locked();
 }
 
 using PutBack = tj::Journal::Outcome;
@@ -166,7 +182,13 @@ KilnResult transient_note_before(const int32_t wo[3], const uint32_t wd[3], cons
     std::lock_guard lock(g_mu);
     bind_locked();
     std::string why;
-    if (g_j.note_transient(wo, wd, old, cur, addressed, &why)) return KILN_OK;
+    if (g_j.note_transient(wo, wd, old, cur, addressed, &why)) {
+        g_maintenance_needed = true;
+        sync_active_locked();
+        return KILN_OK;
+    }
+    g_maintenance_needed = !g_j.durable();
+    sync_active_locked();
     transient_refusal(std::move(why));
     return KILN_ERR_UNAVAILABLE;
 }
@@ -181,7 +203,13 @@ KilnResult transient_kept_before(const int32_t wo[3], const uint32_t wd[3], cons
     if (g_j.entries().empty() && !g_j.world().empty()) return KILN_OK;  // the ordinary kept write: nothing journaled
     bind_locked();
     std::string why;
-    if (g_j.note_kept_before(wo, wd, addressed, &g_write_undo, &why)) return KILN_OK;
+    if (g_j.note_kept_before(wo, wd, addressed, &g_write_undo, &why)) {
+        if (!g_write_undo.empty()) g_maintenance_needed = true;
+        sync_active_locked();
+        return KILN_OK;
+    }
+    g_maintenance_needed = !g_j.durable();
+    sync_active_locked();
     // refused rather than committed: a kept edit the next start's put-back could undo must not exist
     set_detail("edit refused: %s", why.c_str());
     KB_E("kiln.build: an edit of journaled transient cells was refused: %s", why.c_str());
@@ -194,6 +222,8 @@ void transient_write_failed(const std::vector<std::array<int32_t, 3>>& uncommitt
     std::vector<tj::Key> keys(uncommitted.begin(), uncommitted.end());
     g_j.undo_write(g_write_undo, std::move(keys));
     g_write_undo.clear();
+    g_maintenance_needed = true;
+    sync_active_locked();
 }
 
 // Stage the whole batch before appending any journal states. The first disk or capacity refusal leaves all blocks alone.
@@ -203,7 +233,13 @@ KilnResult transient_note_before_blocks(const std::vector<std::array<int32_t, 3>
     g_write_undo.clear();
     bind_locked();
     std::string why;
-    if (g_j.note_transient(nullptr, nullptr, old, cur, addressed, &why, &blocks, &g_write_undo)) return KILN_OK;
+    if (g_j.note_transient(nullptr, nullptr, old, cur, addressed, &why, &blocks, &g_write_undo)) {
+        g_maintenance_needed = true;
+        sync_active_locked();
+        return KILN_OK;
+    }
+    g_maintenance_needed = !g_j.durable();
+    sync_active_locked();
     transient_refusal(std::move(why));
     return KILN_ERR_UNAVAILABLE;
 }
@@ -214,7 +250,13 @@ KilnResult transient_kept_before_blocks(const std::vector<std::array<int32_t, 3>
     if (g_j.entries().empty() && !g_j.world().empty()) return KILN_OK;
     bind_locked();
     std::string why;
-    if (g_j.note_kept_before(nullptr, nullptr, addressed, &g_write_undo, &why, &blocks)) return KILN_OK;
+    if (g_j.note_kept_before(nullptr, nullptr, addressed, &g_write_undo, &why, &blocks)) {
+        if (!g_write_undo.empty()) g_maintenance_needed = true;
+        sync_active_locked();
+        return KILN_OK;
+    }
+    g_maintenance_needed = !g_j.durable();
+    sync_active_locked();
     set_detail("edit refused: %s", why.c_str());
     KB_E("kiln.build: an edit of journaled transient cells was refused: %s", why.c_str());
     return KILN_ERR_UNAVAILABLE;
@@ -227,14 +269,22 @@ void transient_world_closed() {
     g_restored_at = UINT64_MAX;
     g_put_back = g_left = 0;
     g_logged_start = g_logged_fault = false;
+    g_maintenance_needed = false;
+    g_transient_tried.store(false, std::memory_order_release);
+    sync_active_locked();
 }
 
 void transient_pre(uint64_t step) {
+    if (!g_transient_active.load(std::memory_order_relaxed)) {
+        if (g_transient_bound.load(std::memory_order_relaxed)) return;
+        if (g_transient_tried.load(std::memory_order_relaxed) && step % 24 != 0) return;
+    }
     // 1. under the lock: the blocks to look at this step (copies)
     std::vector<std::pair<tj::Key, tj::Entry>> work;
     {
         std::lock_guard lock(g_mu);
         bind_locked();
+        g_transient_tried.store(true, std::memory_order_release);
         if (g_j.world().empty()) return;
         if (step % 2 == 0 && g_j.pending_blocks() && regions_lifecycle_safe() && world_running() && F.write) {
             if (!g_logged_start) {
@@ -243,6 +293,7 @@ void transient_pre(uint64_t step) {
             }
             work = g_j.pending_work(kBlocksPerStep);
         }
+        if (work.empty() && g_restored_at == UINT64_MAX && step % 24 != 0) return;
     }
     // 2. without it: read, put back, commit
     std::vector<std::pair<tj::Bits, tj::Bits>> done(work.size());
@@ -258,26 +309,29 @@ void transient_pre(uint64_t step) {
     }
     // 3. under the lock again: settle what was done (only the tick thread changes entries, so the copies are current)
     std::lock_guard lock(g_mu);
-    bool settled = false;
-    for (size_t n = 0; n < work.size(); ++n) {
-        settled |= how[n] == PutBack::Done;
-        if (how[n] == PutBack::Failed && !g_logged_fault) {
-            // the commit faulted (voxel writes are off now): the block stays pending, in memory and on disk; a later
-            // start reads it again and decides cell by cell (a cell the commit did write holds "before" by then)
-            g_logged_fault = true;
-            KB_E("transient edits: putting block %d,%d,%d back faulted; it stays journaled for the next start",
-                 work[n].first[0], work[n].first[1], work[n].first[2]);
+    if (!work.empty()) {
+        bool settled = false;
+        for (size_t n = 0; n < work.size(); ++n) {
+            settled |= how[n] == PutBack::Done;
+            if (how[n] == PutBack::Failed && !g_logged_fault) {
+                // the commit faulted (voxel writes are off now): the block stays pending, in memory and on disk; a later
+                // start reads it again and decides cell by cell (a cell the commit did write holds "before" by then)
+                g_logged_fault = true;
+                KB_E("transient edits: putting block %d,%d,%d back faulted; it stays journaled for the next start",
+                     work[n].first[0], work[n].first[1], work[n].first[2]);
+            }
         }
-    }
-    const auto [b, l] = g_j.finish(work, how, done);
-    g_put_back += b, g_left += l;
-    if (settled && !g_j.pending_blocks()) {
-        uint64_t written = 0;
-        g_restored_at = regions_saves_written(&written) ? written : 0;
-        KB_I("transient edits: put back %llu cell(s) that an earlier session's transient edits left in the save; %llu "
-             "cell(s) were changed since and kept as they are",
-             static_cast<unsigned long long>(g_put_back), static_cast<unsigned long long>(g_left));
-        g_j.maintain();
+        const auto [b, l] = g_j.finish(work, how, done);
+        g_put_back += b, g_left += l;
+        g_maintenance_needed = true;
+        if (settled && !g_j.pending_blocks()) {
+            uint64_t written = 0;
+            g_restored_at = regions_saves_written(&written) ? written : 0;
+            KB_I("transient edits: put back %llu cell(s) that an earlier session's transient edits left in the save; %llu "
+                 "cell(s) were changed since and kept as they are",
+                 static_cast<unsigned long long>(g_put_back), static_cast<unsigned long long>(g_left));
+            if (g_j.maintain() && g_j.durable()) g_maintenance_needed = false;
+        }
     }
     // put-back cells leave the journal once two world files were written after the put-back
     if (g_restored_at != UINT64_MAX && !g_j.pending_blocks()) {
@@ -285,17 +339,21 @@ void transient_pre(uint64_t step) {
         if (regions_saves_written(&written) && written >= g_restored_at + 2) {
             g_j.retire_restored();
             g_restored_at = UINT64_MAX;
+            g_maintenance_needed = true;
             KB_I("transient edits: the put-back cells are in two saves now; %zu block(s) stay journaled", g_j.entries().size());
         }
     }
-    if (step % 24 == 0) g_j.maintain();
+    if (step % 24 == 0 && g_j.maintain() && g_j.durable()) g_maintenance_needed = false;
+    sync_active_locked();
 }
 
 void transient_before_save() {
     // Every transient cell in the store is on disk already (appended before its commit); this only compacts the log.
+    if (!g_transient_active.load(std::memory_order_relaxed) && g_transient_bound.load(std::memory_order_relaxed)) return;
     std::lock_guard lock(g_mu);
     bind_locked();
-    g_j.maintain();
+    if (g_j.maintain() && g_j.durable()) g_maintenance_needed = false;
+    sync_active_locked();
 }
 
 }  // namespace kb

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "../completed_results.h"
 #include "../../../core/abi/services/kiln_items.h"
+#define KILN_ITEMS_IDLE_GATES_ONLY
+#include "../items.cpp"
 #include <cstdio>
 #include <cstring>
 
@@ -54,5 +56,29 @@ int main() {
     check(queue.begin_delivery().size() == 1 && queue.peek(3, &out), "the next batch delivers a result committed during callbacks");
     queue.end_delivery();
     check(queue.empty() && !queue.peek(3, &out), "no completed-result history grows after delivery");
+
+    // P1-8: QueueIdleFlags mirrors all request/result/keep states so idle ticks and program updates avoid g_mu.
+    kitems::detail::QueueIdleFlags flags;
+    check(!flags.has_pending() && !flags.has_program_work() && !flags.has_fuel_work() && !flags.has_move_pending() &&
+              !flags.has_done() && !flags.has_fuel_done() && !flags.has_move_done() && !flags.has_refill_changes(),
+          "idle flags start clear");
+    flags.sync(true, false, false, false, false, false, false, false);
+    check(flags.has_pending() && flags.has_program_work() && !flags.has_fuel_work() && !flags.has_move_pending() &&
+              !flags.has_done(),
+          "give/take pending wakes expire and program_body only");
+    flags.sync(false, false, false, true, false, false, false, false);
+    check(!flags.has_pending() && flags.has_program_work() && flags.has_fuel_work() && !flags.has_refill_changes(),
+          "keep-full wakes program_body and run_fuel_jobs without waking expire or deliver_refills");
+    flags.sync(false, false, true, false, false, false, false, false);
+    check(flags.has_pending() && flags.has_program_work() && flags.has_move_pending() && !flags.has_fuel_work(),
+          "move pending wakes expire, program_body, and run_move_jobs");
+    flags.sync(false, false, false, true, true, true, true, true);
+    check(!flags.has_pending() && flags.has_done() && flags.has_fuel_done() && flags.has_move_done() &&
+              flags.has_refill_changes(),
+          "completed batches and refill changes wake each delivery path independently");
+    flags.sync(false, false, false, false, false, false, false, false);
+    check(!flags.has_pending() && !flags.has_program_work() && !flags.has_fuel_work() && !flags.has_move_pending() &&
+              !flags.has_done() && !flags.has_fuel_done() && !flags.has_move_done() && !flags.has_refill_changes(),
+          "clearing all queues returns every idle gate to false");
     return failures ? 1 : 0;
 }

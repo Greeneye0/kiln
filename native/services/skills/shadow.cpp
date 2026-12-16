@@ -15,12 +15,34 @@
 // writers take a mutex. Unknown addresses (scratch copies) see no shadow levels and cannot change them, unless the
 // calling thread named their player with shadow_scope (kiln.progression's sums work on scratch copies).
 // Inside the game's join check PointsSpent counts native nodes only: a shadow cost must never reset a native tree.
+#include <atomic>
+
+namespace kiln::skills::shadow::detail {
+
+// Fast relaxed gates for pre_server() and pre_client(): skip player scans, component lookups, mutex locks, and vector
+// allocations on every tick when 0 shadow skill nodes and 0 skill-cost rules/waits are active.
+struct ShadowActiveFlags {
+    std::atomic<bool> server_active{false};  // g_any || g_cost_any || g_cost_wait
+    std::atomic<bool> client_active{false};  // g_any || g_cost_any
+
+    void sync(bool any_shadow_nodes, bool any_cost_rules, bool cost_wait) {
+        server_active.store(any_shadow_nodes || any_cost_rules || cost_wait, std::memory_order_release);
+        client_active.store(any_shadow_nodes || any_cost_rules, std::memory_order_release);
+    }
+
+    bool server() const { return server_active.load(std::memory_order_relaxed); }
+    bool client() const { return client_active.load(std::memory_order_relaxed); }
+};
+
+}  // namespace kiln::skills::shadow::detail
+
+#ifndef KILN_SKILLS_SHADOW_ACTIVE_ONLY
+
 #include "shadow.h"
 
 #include <windows.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -125,6 +147,7 @@ Pub<LevelsSnap> g_levels;
 std::atomic<bool> g_any{false};  // the tree has shadow nodes
 void sync_shadow_hooks();
 std::vector<std::pair<uintptr_t, uint64_t>> g_server_addrs, g_client_addrs;
+std::vector<std::pair<uintptr_t, uint64_t>> g_server_addrs_scratch, g_client_addrs_scratch;
 
 std::vector<KilnSkillsShadowChange> g_ring;
 uint64_t g_seq = 0;
@@ -148,6 +171,11 @@ std::atomic<bool> g_cost_any{false};      // a factor or a record exists (one lo
 // The game's join check waits for a player's record (login_waits): Kiln.Rules turns it on (cost_wait), and so does any
 // factor or saved record given. Keys whose record was given since their player joined; join checks waiting, by list.
 std::atomic<bool> g_cost_wait{false};
+detail::ShadowActiveFlags g_shadow_active;  // fast relaxed gate for pre_server() and pre_client()
+void sync_shadow_active_locked() {
+    g_shadow_active.sync(g_any.load(std::memory_order_relaxed), g_cost_any.load(std::memory_order_relaxed),
+                         g_cost_wait.load(std::memory_order_relaxed));
+}
 std::mutex g_wait_mu;
 std::unordered_set<uint64_t> g_given;
 std::unordered_set<uint64_t> g_recorded;            // the players' records' entities (pre_server): joined players
@@ -248,6 +276,7 @@ bool cost_edit_locked(uint64_t key, F&& f) {
     const bool any = !next->m.empty() || g_client_factor.load() < 1.0f || g_client_fixed.load() != 0;
     g_cost.publish(std::move(next));
     g_cost_any.store(any, std::memory_order_release);
+    sync_shadow_active_locked();
     g_cost_seq.fetch_add(1);
     return true;
 }
@@ -926,6 +955,10 @@ bool init(const KilnApi* api, KilnOwner owner) {
         disarm_shadow_subs_locked(subs());
         g_tree_hold = false;
     }
+    {
+        std::lock_guard lock(g_mu);
+        sync_shadow_active_locked();
+    }
     g_lazy_hooks_ready.store(false, std::memory_order_release);
     g_faulted.store(false, std::memory_order_release);
     g_level.store(0, std::memory_order_release);
@@ -999,6 +1032,7 @@ void set_tree(const std::vector<ShadowNode>& nodes) {
     {
         std::lock_guard lock(g_mu);
         g_any.store(!ns->m.empty(), std::memory_order_release);
+        sync_shadow_active_locked();
         g_nodes.publish(std::move(ns));
     }
     std::lock_guard lock(g_subs_mu);
@@ -1037,7 +1071,7 @@ struct WorldOps {
 }  // namespace
 
 void pre_server() {
-    if (!g_level || !W) return;
+    if (!g_shadow_active.server() || !g_level.load(std::memory_order_relaxed) || !W) return;
     WorldOps ops;
     std::vector<KilnEntity> players, recorded;
     {
@@ -1050,7 +1084,9 @@ void pre_server() {
         g_recorded.clear();
         for (KilnEntity e : recorded) g_recorded.insert(key_of(KILN_WORLD_SERVER, e));
     }
-    std::vector<std::pair<uintptr_t, uint64_t>> addrs;
+    auto& addrs = g_server_addrs_scratch;
+    addrs.clear();
+    addrs.reserve(players.size() * 2);
     for (KilnEntity e : players) {
         uint32_t sz = 0;
         const uint64_t k = key_of(KILN_WORLD_SERVER, e);
@@ -1060,7 +1096,7 @@ void pre_server() {
     std::sort(addrs.begin(), addrs.end());
     std::lock_guard lock(g_mu);
     if (addrs == g_server_addrs) return;
-    g_server_addrs = std::move(addrs);
+    g_server_addrs = addrs;
     publish_owners_locked();
 }
 
@@ -1126,7 +1162,7 @@ bool get_component(uintptr_t world, uint32_t hash, uint32_t e, const void** out)
 }  // namespace
 
 void pre_client() {
-    if (!g_level || !C || !g_has_get_component) return;
+    if (!g_shadow_active.client() || !g_level.load(std::memory_order_relaxed) || !C || !g_has_get_component) return;
     KilnClientState st{sizeof st};
     if (C->state(&st) != KILN_OK || !st.local_player) return;
     const uintptr_t w = g_api->world(KILN_WORLD_CLIENT);
@@ -1135,7 +1171,8 @@ void pre_client() {
     const uint32_t kind = st.session == KILN_SESSION_HOST ? KILN_WORLD_SERVER : KILN_WORLD_CLIENT;
     const uint64_t k = key_of(kind, st.local_player);
     g_client_key = k;
-    std::vector<std::pair<uintptr_t, uint64_t>> addrs;
+    auto& addrs = g_client_addrs_scratch;
+    addrs.clear();
     const void* p = nullptr;
     if (get_component(w, H_UI, st.local_player, &p) && p) addrs.emplace_back(reinterpret_cast<uintptr_t>(p), k);
     if (get_component(w, H_UNLOCKED, st.local_player, &p) && p) addrs.emplace_back(reinterpret_cast<uintptr_t>(p), k);
@@ -1144,7 +1181,7 @@ void pre_client() {
     std::sort(addrs.begin(), addrs.end());
     std::lock_guard lock(g_mu);
     if (addrs == g_client_addrs) return;
-    g_client_addrs = std::move(addrs);
+    g_client_addrs = addrs;
     publish_owners_locked();
 }
 
@@ -1308,7 +1345,16 @@ KilnResult t_spent(KilnEntity e, int32_t* out) {
 void set_native_cost(bool (*fn)(uint32_t id, void* tree, NativeNode* out)) { g_native_node = fn; }
 
 KilnResult t_cost_wait(int32_t on) {
-    g_cost_wait.store(on != 0);  // login_waits also needs the shadow hooks (g_level)
+    bool was_active = false;
+    {
+        std::lock_guard lock(g_mu);
+        was_active = g_shadow_active.server();
+        g_cost_wait.store(on != 0, std::memory_order_release);  // login_waits also needs the shadow hooks (g_level)
+        sync_shadow_active_locked();
+    }
+    if (!was_active && on != 0 && g_api && g_api->on_tick_thread && g_api->on_tick_thread() && g_api->server_world &&
+        g_api->server_world())
+        pre_server();
     return KILN_OK;
 }
 
@@ -1333,17 +1379,23 @@ KilnResult t_cost_forget(uint32_t world, KilnEntity e) {
 KilnResult t_cost_set(uint32_t world, KilnEntity e, float factor) {
     if (!e || !std::isfinite(factor) || factor < 0.0f || factor > 1.0f) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_level) return KILN_ERR_UNAVAILABLE;
-    if (factor < 1.0f) g_cost_wait.store(true);  // records will exist: every later join check waits for its player's
+    bool was_active = false;
     {
         std::lock_guard lock(g_mu);
+        was_active = g_shadow_active.server();
+        if (factor < 1.0f) g_cost_wait.store(true, std::memory_order_release);  // records will exist: every later join check waits for its player's
         cost_edit_locked(key_of(world, e), [&](CostEntry& c) {
             if (c.factor == factor) return false;
             c.factor = factor;
             return true;
         });
+        sync_shadow_active_locked();
     }
     sync_shadow_hooks();
     if (!g_level.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;  // the hooks did not arm (why_off)
+    if (!was_active && g_shadow_active.server() && g_api && g_api->on_tick_thread && g_api->on_tick_thread() &&
+        g_api->server_world && g_api->server_world())
+        pre_server();
     return KILN_OK;
 }
 
@@ -1361,19 +1413,27 @@ KilnResult t_cost_paid_set(uint32_t world, KilnEntity e, const KilnSkillsPaid* i
     std::vector<std::pair<uint32_t, uint16_t>> rows;
     rows.reserve(n);
     for (uint32_t i = 0; i < n; ++i) rows.emplace_back(in[i].node, in[i].discount);
-    if (n) g_cost_wait.store(true);
+    bool was_active = false;
     {
         std::lock_guard lock(g_mu);
+        was_active = g_shadow_active.server();
+        if (n) g_cost_wait.store(true, std::memory_order_release);
         cost_edit_locked(key_of(world, e), [&](CostEntry& c) {
             c.ledger.assign(rows.data(), rows.size());
             return true;
         });
+        sync_shadow_active_locked();
     }
     sync_shadow_hooks();
     if (!g_level.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;  // the hooks did not arm (why_off)
     // the player's record is in: their join check may judge the tree (login_waits)
-    std::lock_guard wait(g_wait_mu);
-    g_given.insert(key_of(world, e));
+    {
+        std::lock_guard wait(g_wait_mu);
+        g_given.insert(key_of(world, e));
+    }
+    if (!was_active && g_shadow_active.server() && g_api && g_api->on_tick_thread && g_api->on_tick_thread() &&
+        g_api->server_world && g_api->server_world())
+        pre_server();
     return KILN_OK;
 }
 
@@ -1410,6 +1470,7 @@ KilnResult t_cost_client(float factor, int32_t discount) {
         });
         const CostSnap* s = g_cost.get();
         g_cost_any.store((s && !s->m.empty()) || factor < 1.0f || discount != 0, std::memory_order_release);
+        sync_shadow_active_locked();
     }
     sync_shadow_hooks();
     return KILN_OK;
@@ -1454,3 +1515,4 @@ KilnResult t_is_unlocked(KilnEntity e, uint32_t node, int32_t* unlocked, int32_t
 }
 
 }  // namespace kiln::skills::shadow
+#endif  // KILN_SKILLS_SHADOW_ACTIVE_ONLY

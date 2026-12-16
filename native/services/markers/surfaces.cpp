@@ -12,33 +12,208 @@
 // Threads: everything here runs on the client world's thread (its Post, its lifecycle, the link after its SimStep, the
 // mid at the map's Remove, which acts only there), except the frame callback of the drawn surfaces, which only reads an
 // immutable snapshot, and the replicate's hidden-test mid (one atomic load).
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "services/kiln_caps.h"
+#include "services/kiln_content.h"
+
+#include "game_rows.h"
+
+namespace kmk::detail {
+
+struct TextCacheKey {
+    bool valid = false;
+    uint64_t lang_gen = 0;     // content->text_language().generation (language, table, or Kiln text changes)
+    uint32_t language = 0;     // effective language id (or text_info().language fallback)
+    uint64_t content_gen = 0;  // content->status().generation (world load / pack reload)
+    bool operator==(const TextCacheKey&) const = default;
+};
+
+inline TextCacheKey read_text_cache_key(const KilnContentApi* content) {
+    TextCacheKey key{};
+    if (!content) return key;
+    if (content->header.size >= offsetof(KilnContentApi, status) + sizeof content->status && content->status) {
+        KilnContentStatus st{};
+        st.size = sizeof st;
+        if (content->status(&st) == KILN_OK) key.content_gen = st.generation;
+    }
+    if (content->header.size >= offsetof(KilnContentApi, text_language) + sizeof content->text_language &&
+        content->text_language) {
+        KilnContentTextLanguage tl{};
+        tl.size = sizeof tl;
+        if (content->text_language(&tl) == KILN_OK && tl.state == KILN_CAP_AVAILABLE && tl.generation != 0) {
+            key.valid = true;
+            key.lang_gen = tl.generation;
+            key.language = tl.effective ? tl.effective : tl.selected;
+            return key;
+        }
+    }
+    if (content->header.size >= offsetof(KilnContentApi, text_info) + sizeof content->text_info && content->text_info) {
+        KilnContentTextInfo ti{};
+        ti.size = sizeof ti;
+        if (content->text_info(&ti) == KILN_OK && ti.state == KILN_CAP_AVAILABLE && ti.language != 0) {
+            key.valid = true;
+            key.language = ti.language;
+        }
+    }
+    return key;
+}
+
+struct LocaTextCache {
+    static constexpr size_t kMaxEntries = 4096;
+    TextCacheKey key{};
+    std::unordered_map<uint32_t, std::string> entries;
+
+    void clear() {
+        key = {};
+        entries.clear();
+        scratch_.clear();
+    }
+
+    // Resolves loca_id using cached translations keyed by (loca_id, lang_gen/language/content_gen).
+    // Caches hits and NOT_FOUND when cur.valid; never caches transient UNAVAILABLE failures.
+    std::string_view resolve(const KilnContentApi* content, const TextCacheKey& cur, uint32_t loca_id,
+                             bool* unavailable, bool* retry) {
+        if (!loca_id || !content || content->header.size < offsetof(KilnContentApi, text) + sizeof content->text ||
+            !content->text)
+            return {};
+        if (cur.valid) {
+            if (cur != key) {
+                entries.clear();
+                key = cur;
+            }
+            if (const auto it = entries.find(loca_id); it != entries.end()) return it->second;
+        } else if (!entries.empty()) {
+            entries.clear();
+            key = {};
+        }
+        if (*unavailable) {
+            *retry = true;
+            return {};
+        }
+        char name[256]{};
+        size_t needed = 0;
+        const KilnResult rc = content->text(loca_id, name, sizeof name, &needed);
+        name[sizeof name - 1] = 0;
+        if (rc == KILN_OK || rc == KILN_ERR_BUFFER_TOO_SMALL) {
+            if (cur.valid) {
+                if (entries.size() >= kMaxEntries) entries.clear();
+                auto [it, _] = entries.emplace(loca_id, std::string(name));
+                return it->second;
+            }
+            scratch_.assign(name);
+            return scratch_;
+        }
+        if (rc == KILN_ERR_NOT_FOUND) {
+            if (cur.valid) {
+                if (entries.size() >= kMaxEntries) entries.clear();
+                auto [it, _] = entries.emplace(loca_id, std::string{});
+                return it->second;
+            }
+            return {};
+        }
+        if (rc == KILN_ERR_UNAVAILABLE) *unavailable = true;
+        *retry = true;
+        return {};
+    }
+
+private:
+    std::string scratch_;
+};
+
+inline bool same_raw_row(const GameRowInfo& a, const GameRowInfo& b) {
+    return a.type == b.type && a.shown_type == b.shown_type && a.visibility == b.visibility &&
+           a.flags == b.flags && a.loca_id == b.loca_id && a.x == b.x && a.y == b.y && a.z == b.z &&
+           a.entity == b.entity && a.name_loca == b.name_loca && a.identity_known == b.identity_known;
+}
+
+inline bool same_raw_rows(const std::vector<GameRowInfo>& a, const std::vector<GameRowInfo>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (!same_raw_row(a[i], b[i])) return false;
+    return true;
+}
+
+struct GameSnapshotUpdater {
+    LocaTextCache texts;
+    std::vector<GameRowInfo> last_raw;
+    TextCacheKey last_text_key{};
+    uint64_t last_catalog_id = 0;
+    bool published = false;
+    bool last_retry = false;
+
+    void clear() {
+        texts.clear();
+        last_raw.clear();
+        last_text_key = {};
+        last_catalog_id = 0;
+        published = false;
+        last_retry = false;
+    }
+
+    // Republishes the detailed snapshot only when raw rows, text cache key, or catalog changed (or the prior step hit a
+    // transient content->text failure). Returns true when a new snapshot was published.
+    template <class AliasFn>
+    bool update(const std::vector<GameRowInfo>& raw, const KilnContentApi* content, uint64_t catalog_id,
+                AliasFn&& alias_of, GameRowsSnapshot* snap, uint64_t* step) {
+        const TextCacheKey cur_key = read_text_cache_key(content);
+        if (published && !last_retry && cur_key == last_text_key && catalog_id == last_catalog_id &&
+            same_raw_rows(raw, last_raw))
+            return false;
+
+        std::vector<GameRowInfo> resolved = raw;
+        const bool has_text_fn = content && content->header.size >= offsetof(KilnContentApi, text) + sizeof content->text &&
+                                 content->text;
+        bool unavailable = false;
+        bool retry = false;
+        bool any_name_loca = false;
+        for (auto& row : resolved) {
+            if (row.name_loca) any_name_loca = true;
+            const std::string_view name = texts.resolve(content, cur_key, row.name_loca, &unavailable, &retry);
+            row.display_name = game_row_display_name(row.type, name, alias_of(row.type));
+        }
+        last_raw = raw;
+        last_text_key = cur_key;
+        last_catalog_id = catalog_id;
+        last_retry = retry || (has_text_fn && any_name_loca && !cur_key.valid);
+        published = true;
+        snap->publish(std::move(resolved), ++(*step));
+        return true;
+    }
+};
+
+}  // namespace kmk::detail
+
+#ifndef KILN_MARKERS_SURFACES_CACHE_ONLY
+
 #include <windows.h>
 
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
-#include <algorithm>
-#include <array>
 #include <map>
 #include <memory>
 #include <mutex>
-#include <string>
 #include <tuple>
-#include <vector>
 
 #include "game_functions/core.g.h"
 #include "game_functions/markers.g.h"
 #include "services/kiln_client.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_map.h"
-#include "services/kiln_content.h"
 #include "services/kiln_render.h"
 #include "services/kiln_ui.h"
 
 #include "compass.h"
-#include "game_rows.h"
 #include "glue.h"
 #include "map_hits.h"
 #include "map_list.h"
@@ -554,7 +729,14 @@ uint64_t g_game_step = 0;
 GameRowPass g_game_pass;
 bool g_had_game_rules = false;      // one more pass after the last rule goes, so the cached looks are restored
 const KilnMapApi* g_map_cache = nullptr;
+const KilnContentApi* g_content = nullptr;
+bool g_map_refresh_feature = false;
 std::atomic<bool> g_game_rules_on{false};
+std::atomic<uint64_t> g_rules_gen{0};
+std::shared_ptr<const RuleSet> g_rules_cached;
+uint64_t g_rules_seen = ~0ull;
+uint32_t g_rules_check_ticks = 0;
+detail::GameSnapshotUpdater g_snap_updater;
 bool g_game_retirement = false;
 int g_game_rules_reported = -1;
 std::string g_game_rules_text;
@@ -562,6 +744,7 @@ std::string g_game_rules_text;
 void reset_game_rows() {
     g_game_pass.clear();
     g_had_game_rules = false;
+    g_snap_updater.clear();
     game_snapshot().clear();
 }
 bool g_hidden_ok = false;  // markers.game_hidden resolved and qualified for this build
@@ -581,27 +764,28 @@ void on_hidden_test(gf::markers::replicateHiddenTest::tap_hiddenTest::ModifyEven
 
 void KILN_CALL game_owner_retiring(KilnOwner owner, void*) {
     game_rules().drop(owner); // GameRules atomically marks retired and drops, under the same mutex as set
+    g_rules_gen.fetch_add(1, std::memory_order_release);
 }
 
 void update_game_rules_row() {
-    std::string why;
-    if (!g_game_on.load() || g_map_latched)
+    const char* why = "";
+    if (!g_game_on.load(std::memory_order_relaxed) || g_map_latched)
         why = "needs markers.game_rows with its measured visibility translation and healthy map list";
     else if (!g_game_retirement)
         why = "kiln.hooks could not subscribe owner retirement: rules are refused instead of outliving a mod";
     else if (!g_map_cache)
         why = "needs kiln.map's shared marker-cache invalidation (map.markers.refresh, since 0.2.0-dev.32.13)";
     else if (g_map_cache->invalidate_markers(0) != KILN_OK)
-        why = g.api->feature(str("map.markers.refresh"))
+        why = g_map_refresh_feature
             ? "map.markers.refresh: its UI-thread hook is not ready (or went off); try after a completed UI frame"
             : "map.markers.refresh is unavailable on this build: Retype, Hide and Show rules are refused (kiln.log says why)";
-    const bool on = why.empty();
-    g_game_rules_on = on;
+    const bool on = why[0] == '\0';
+    g_game_rules_on.store(on, std::memory_order_release);
     if (g_game_rules_reported == static_cast<int>(on) && g_game_rules_text == why) return;
     g_game_rules_reported = on;
     g_game_rules_text = why;
     report(kGameRules, on ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
-           on ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SERVICE_MISSING, why.c_str());
+           on ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SERVICE_MISSING, why);
 }
 
 // surfaces_ready, after steps_setup: markers.game_rows' row, the hidden test's site, the owners' retirement.
@@ -653,6 +837,8 @@ void game_setup(bool steps) {
     if (map && map->header.version >= 3 &&
         map->header.size >= offsetof(KilnMapApi, invalidate_markers) + sizeof map->invalidate_markers && map->invalidate_markers)
         g_map_cache = map;
+    g_map_refresh_feature = g.api->feature(str("map.markers.refresh"));
+    g_content = static_cast<const KilnContentApi*>(g.api->service(str(KILN_CONTENT_SERVICE), 1));
     g_game_on = true;
     report(kGameRows, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
     update_game_rules_row(); // plans the core's hook; rule writes wait for the first completed UI tick
@@ -674,14 +860,34 @@ void game_setup(bool steps) {
 
 // step_end: whether the game's rows are wanted at this step (rules set, or a reader asked for the snapshot).
 bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot) {
-    update_game_rules_row();
-    if (!g_game_on.load() || g_map_latched) {
+    if (!g_game_on.load(std::memory_order_relaxed) || g_map_latched) {
         g_show_on = false;
         return false;
     }
     static const auto none = std::make_shared<const RuleSet>();
-    *rules = g_game_rules_on.load() ? game_rules().get() : none;
-    *snapshot = !(*rules)->rules.empty() || steady_ms() < g_game_asked_ms.load() + kSnapshotKeepMs;
+    if (g_game_rules_on.load(std::memory_order_relaxed)) {
+        const uint64_t gen = g_rules_gen.load(std::memory_order_acquire);
+        if (gen != g_rules_seen || !g_rules_cached) {
+            g_rules_cached = game_rules().get();
+            g_rules_seen = gen;
+        }
+        *rules = g_rules_cached;
+    } else {
+        *rules = none;
+    }
+    bool want_snap = !(*rules)->rules.empty();
+    if (!want_snap) {
+        const uint64_t asked = g_game_asked_ms.load(std::memory_order_relaxed);
+        if (asked != 0) {
+            if (steady_ms() < asked + kSnapshotKeepMs) {
+                want_snap = true;
+            } else {
+                uint64_t expected = asked;
+                g_game_asked_ms.compare_exchange_strong(expected, 0, std::memory_order_relaxed);
+            }
+        }
+    }
+    *snapshot = want_snap;
     if ((*rules)->show && g_hidden_ok && g_hidden_state == 0) {
         auto sub = gf::markers::replicateHiddenTest::tap_hiddenTest::modify(g.owner, &on_hidden_test, 0, 0,
                                                                             "markers/ReplicateHiddenTest");
@@ -760,21 +966,15 @@ void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot) {
     }
     g_had_game_rules = !rules.rules.empty();
     if (c.done && snapshot) {
-        auto rows = g_game_pass.info();
-        const auto* content = static_cast<const KilnContentApi*>(g.api->service(str(KILN_CONTENT_SERVICE), 1));
         const auto catalog = g.catalog ? g.catalog->get() : nullptr;
-        for (auto& row : rows) {
-            char name[256]{};
-            size_t needed = 0;
-            if (row.name_loca && content && content->header.size >= offsetof(KilnContentApi, text) + sizeof content->text &&
-                content->text) {
-                const KilnResult rc = content->text(row.name_loca, name, sizeof name, &needed);
-                if (rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) name[0] = 0;
-            }
-            const auto* icon = catalog ? catalog->by_id(row.type) : nullptr;
-            row.display_name = game_row_display_name(row.type, name, icon ? icon->alias : std::string_view{});
-        }
-        game_snapshot().publish(std::move(rows), ++g_game_step);
+        const uint64_t catalog_id = catalog ? reinterpret_cast<uintptr_t>(catalog.get()) : 0;
+        g_snap_updater.update(
+            g_game_pass.info(), g_content, catalog_id,
+            [&](uint32_t type) -> std::string_view {
+                const auto* icon = catalog ? catalog->by_id(type) : nullptr;
+                return icon ? std::string_view(icon->alias) : std::string_view{};
+            },
+            &game_snapshot(), &g_game_step);
     }
 }
 
@@ -1178,7 +1378,10 @@ void surfaces_client_post(std::vector<Note>* notes) {
     uint64_t epoch = 0;
     g.store->world_epoch(KILN_WORLD_CLIENT, &epoch);
     update_map_row();
-    update_game_rules_row();
+    if (g_game_on.load(std::memory_order_relaxed) && !g_map_latched && g_game_retirement && g_map_cache &&
+        g_map_refresh_feature &&
+        (!g_game_rules_on.load(std::memory_order_relaxed) || (++g_rules_check_ticks & 63) == 0))
+        update_game_rules_row();
     update_nameplates_row();
     g.store->snapshot_client(&g_rows);
     if (g_rows.empty() && !g_vis.size() && !g_appended.n) {
@@ -1255,8 +1458,9 @@ KilnResult game_rules_set(KilnOwner owner, const KilnMarkerGameRule* rules, uint
                "map.markers.refresh went off: nonempty rules, including Retype, are refused");
         return KILN_ERR_UNAVAILABLE;
     }
-    return game_rules().set(owner, rules, count); // retired check and publication share the retirement/drop mutex
-
+    const KilnResult set_rc = game_rules().set(owner, rules, count); // retired check and publication share the retirement/drop mutex
+    if (set_rc == KILN_OK) g_rules_gen.fetch_add(1, std::memory_order_release);
+    return set_rc;
 }
 
 KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail* rows, uint32_t capacity, uint32_t* count, uint64_t* step) {
@@ -1273,3 +1477,4 @@ KilnResult game_rows_copy(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* 
 }
 
 }  // namespace kmk
+#endif  // KILN_MARKERS_SURFACES_CACHE_ONLY
