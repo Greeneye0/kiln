@@ -467,6 +467,7 @@ internal sealed partial class LibraryRuntime
                 var pathStatus = CheckCallPath(member);
                 if (pathStatus != LibraryStatus.Success)
                 {
+                    if (member.LastStatus != pathStatus || member.Refusals == 0) Changed();
                     member.Refusals++;
                     Counted();
                     member.LastCaller = callerLabel;
@@ -488,6 +489,7 @@ internal sealed partial class LibraryRuntime
 
             if (!member.ValidInput(input))
             {
+                if (member.LastStatus != LibraryStatus.InvalidRequest || member.Refusals == 0) Changed();
                 member.Refusals++;
                 Counted();
                 member.LastCaller = callerLabel;

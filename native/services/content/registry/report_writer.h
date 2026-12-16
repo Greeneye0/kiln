@@ -35,12 +35,15 @@ public:
     }
     // Coalesce jobs of the same kind in arrival order, so a busy stage cannot starve plans or refreshes.
     void post(std::function<void()> fn, Job job = Job::Stage) {
-        std::lock_guard lock(mu_);
-        const auto queued = std::find_if(pending_.begin(), pending_.end(), [job](const auto& item) { return item.kind == job; });
-        if (queued == pending_.end()) pending_.push_back({job, std::move(fn)});
-        else queued->fn = std::move(fn);
-        if (!thread_.joinable()) thread_ = std::thread([this] { run(); });
-        cv_.notify_all();
+        std::function<void()> displaced;
+        {
+            std::lock_guard lock(mu_);
+            const auto queued = std::find_if(pending_.begin(), pending_.end(), [job](const auto& item) { return item.kind == job; });
+            if (queued == pending_.end()) pending_.push_back({job, std::move(fn)});
+            else displaced = std::exchange(queued->fn, std::move(fn));
+            if (!thread_.joinable()) thread_ = std::thread([this] { run(); });
+            cv_.notify_all();
+        }
     }
     // Waits until nothing is pending or running (tests).
     void wait_idle() {

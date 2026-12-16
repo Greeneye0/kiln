@@ -225,6 +225,26 @@ public sealed partial class LibraryIntegrationTests
         Assert.Equal(initial, Generation());
         manager.UnloadAll("done");
     }
+
+    [Fact]
+    public void IdleHostWithLoadedLibraryModsDoesNotRedundantlyRewriteOnFirstTickBeforeWorldLoad()
+    {
+        foreach (var project in new[] { "Market", "Guild" }) Sample(project, true);
+        var host = new FakeHost();
+        var file = Path.Combine(LogsDir, "mods.json");
+        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, ModsJsonFile = file });
+        manager.LoadAll();
+        long Generation()
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            return doc.RootElement.GetProperty("generation").GetInt64();
+        }
+        var initial = Generation();
+        for (ulong step = 1; step <= 600; step++)
+            manager.Pre(Tick(step), []);
+        Assert.Equal(initial, Generation());
+        manager.UnloadAll("done");
+    }
 }
 
 public sealed class LibraryDiagnosticsCadenceTests : LibraryHarness

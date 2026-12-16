@@ -49,6 +49,11 @@ internal sealed partial class LibraryRuntime
 
     private void Changed() => Volatile.Write(ref _reportChanged, 1);
     private void Counted() => Volatile.Write(ref _countersMoved, 1);
+    internal void ClearPendingReport()
+    {
+        Interlocked.Exchange(ref _reportChanged, 0);
+        Interlocked.Exchange(ref _countersMoved, 0);
+    }
 
     // Called only on a depth or recursion refusal. Subscriber entry repeats its parent's
     // active member. Show that hop once, and keep the failed attempt even for self calls.
@@ -357,6 +362,7 @@ internal sealed partial class ModManager
     {
         var previous = _libraryReports;
         if (previous is null && !_records.Exists(static r => r.Manifest?.Libraries is not null)) return;
+        _libraries?.ClearPendingReport();
         var next = LibraryRuntime.Reports(_libraries, _records, _apiVersion.ToString(), _options.KilnVersion, _options.Side);
         _libraryReports = next;
         var remaining = 64;

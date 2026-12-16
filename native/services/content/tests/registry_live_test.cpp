@@ -4263,6 +4263,13 @@ void bind_drops_cache_and_invalidation() {
         eff = 0;
         check(store_effective(A(s10_max), 4, reinterpret_cast<uint8_t*>(&eff)) && eff == 12 && g_drop_eval_runs == 0,
               "cache untouched after synthetic override: still 12 with 0 re-evals (got " + std::to_string(eff) + ", runs " + std::to_string(g_drop_eval_runs) + ")");
+        // Calling a LayerEval directly without holding store_mutex() must acquire the lock across eval_for + decode.
+        uint32_t unlocked_below = 4, unlocked_out = 0;
+        std::string unlocked_why;
+        check(!store_locked_here() && (*live_stack_eval)(reinterpret_cast<const uint8_t*>(&unlocked_below), 4,
+                                                         reinterpret_cast<uint8_t*>(&unlocked_out), &unlocked_why) &&
+                  unlocked_out == 12,
+              "unlocked LayerEval call evaluates cleanly under store_mutex (got " + std::to_string(unlocked_out) + ")");
     }
 
     // 5. Cache invalidation when a slot is marked foreign mid-flush.
@@ -4603,6 +4610,51 @@ void async_coalesced_live_reports() {
     {
         std::lock_guard lock(store_mutex());
         check(!g.report_owed && !g.bg_report_running, "report_owed and bg_report_running cleared after delivery");
+    }
+
+    // 6. build_report_sliced(true) must NOT clear g.tables_changed so failed_drop_exclusions(true) still runs on tick.
+    {
+        std::lock_guard lock(store_mutex());
+        g.tables_changed = true;
+        g.tables_changed_at = now;
+        g.report_owed = true;
+        g.report_owed_at = now;
+    }
+    check(registry_live_build_report(), "build_report_sliced(true) succeeds with pending tables_changed");
+    {
+        std::lock_guard lock(store_mutex());
+        check(g.tables_changed, "build_report_sliced(true) preserves g.tables_changed for tick drop-exclusion check");
+        g.tables_changed = false;
+        g.tables_changed_at = 0;
+    }
+
+    // 7. In-flight changed() delivery blocks a lower-priority report(false) refresh from overtaking its seq.
+    {
+        report_calls = 0;
+        g_pending_change_deliver.fetch_add(1, std::memory_order_acq_rel);
+        const bool ran = build_report_sliced(false);
+        g_pending_change_deliver.fetch_sub(1, std::memory_order_acq_rel);
+        check(!ran && report_calls == 0, "build_report_sliced(false) defers while a changed() delivery is in flight");
+    }
+
+    // 8. BgGuard does NOT spuriously re-mark bg_report_dirty when a newer report superseded the aborted job.
+    report_calls = 0, changed_calls = 0;
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+    registry_live_publish();
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "job posted before superseding synchronous report");
+    {
+        std::lock_guard lock(store_mutex());
+        report(false);  // bumps g.report_seq and queues g.pending
+    }
+    registry_live_publish();
+    check(report_calls == 1, "synchronous report delivered before stale bg job ran");
+    run_posted();
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.bg_report_running && !g.bg_report_dirty,
+              "aborted bg job superseded by a newer report clears bg_report_running without re-marking bg_report_dirty");
     }
 }
 
