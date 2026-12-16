@@ -29,6 +29,45 @@
 // Cells a transient write sets again in the new session become that session's (an earlier copy is not put back over
 // them). Tick thread, except transient_before_save (the game's save thread); one mutex. The engine's reads and commits
 // run outside it.
+#include <atomic>
+#include <cstdint>
+
+namespace kb::detail {
+
+// Packed single-atomic gate for idle Pre ticks and save-thread compaction: prevents torn reads between bound and active.
+struct TransientGate {
+    static constexpr uint8_t kBound = 1u << 0;
+    static constexpr uint8_t kTried = 1u << 1;
+    static constexpr uint8_t kActive = 1u << 2;
+
+    std::atomic<uint8_t> state{0};
+
+    void sync(bool bound, bool tried, bool pending_blocks, bool waiting_saves, bool durable, bool maintenance_needed) {
+        uint8_t bits = 0;
+        if (bound) bits |= kBound;
+        if (tried) bits |= kTried;
+        // Journal::durable() is always false while unbound; only treat !durable as active when bound to a world.
+        if (pending_blocks || waiting_saves || (bound && !durable) || maintenance_needed) bits |= kActive;
+        state.store(bits, std::memory_order_release);
+    }
+
+    bool should_run_pre(uint64_t step) const {
+        const uint8_t s = state.load(std::memory_order_acquire);
+        if (s & kActive) return true;
+        if (s & kBound) return false;
+        return !(s & kTried) || step % 24 == 0;
+    }
+
+    bool should_run_before_save() const {
+        const uint8_t s = state.load(std::memory_order_acquire);
+        return !(s & kBound) || (s & kActive);
+    }
+};
+
+}  // namespace kb::detail
+
+#ifndef KILN_BUILD_TRANSIENT_GATE_ONLY
+
 #include <windows.h>
 
 #include <chrono>
@@ -119,19 +158,11 @@ uint64_t g_put_back = 0, g_left = 0;  // cells put back / left (changed since) i
 bool g_logged_start = false, g_logged_fault = false;
 bool g_maintenance_needed = false;    // set on any journal write/failure; cleared once maintain() succeeds durably
 bool g_transient_tried = false;       // guarded by g_mu: bind_locked() has been tried at least once since world open
-// Packed single-atomic gate for idle Pre ticks and save-thread compaction: prevents torn reads between bound and active.
-constexpr uint8_t kTransientBound = 1u << 0;
-constexpr uint8_t kTransientTried = 1u << 1;
-constexpr uint8_t kTransientActive = 1u << 2;
-std::atomic<uint8_t> g_transient_state{0};
+detail::TransientGate g_transient_gate;
 
 void sync_active_locked() {
-    uint8_t bits = 0;
-    if (!g_j.world().empty()) bits |= kTransientBound;
-    if (g_transient_tried) bits |= kTransientTried;
-    if (g_j.pending_blocks() > 0 || g_restored_at != UINT64_MAX || !g_j.durable() || g_maintenance_needed)
-        bits |= kTransientActive;
-    g_transient_state.store(bits, std::memory_order_release);
+    g_transient_gate.sync(!g_j.world().empty(), g_transient_tried, g_j.pending_blocks() > 0, g_restored_at != UINT64_MAX,
+                          g_j.durable(), g_maintenance_needed);
 }
 
 // Binds the journal to the running world (kiln.saves' GUID); a new world resets this session's put-back counters.
@@ -190,7 +221,7 @@ KilnResult transient_note_before(const int32_t wo[3], const uint32_t wd[3], cons
         sync_active_locked();
         return KILN_OK;
     }
-    if (!g_j.durable()) g_maintenance_needed = true;
+    if (!g_j.world().empty() && !g_j.durable()) g_maintenance_needed = true;
     sync_active_locked();
     transient_refusal(std::move(why));
     return KILN_ERR_UNAVAILABLE;
@@ -211,7 +242,7 @@ KilnResult transient_kept_before(const int32_t wo[3], const uint32_t wd[3], cons
         sync_active_locked();
         return KILN_OK;
     }
-    if (!g_j.durable()) g_maintenance_needed = true;
+    if (!g_j.world().empty() && !g_j.durable()) g_maintenance_needed = true;
     sync_active_locked();
     // refused rather than committed: a kept edit the next start's put-back could undo must not exist
     set_detail("edit refused: %s", why.c_str());
@@ -241,7 +272,7 @@ KilnResult transient_note_before_blocks(const std::vector<std::array<int32_t, 3>
         sync_active_locked();
         return KILN_OK;
     }
-    if (!g_j.durable()) g_maintenance_needed = true;
+    if (!g_j.world().empty() && !g_j.durable()) g_maintenance_needed = true;
     sync_active_locked();
     transient_refusal(std::move(why));
     return KILN_ERR_UNAVAILABLE;
@@ -258,7 +289,7 @@ KilnResult transient_kept_before_blocks(const std::vector<std::array<int32_t, 3>
         sync_active_locked();
         return KILN_OK;
     }
-    if (!g_j.durable()) g_maintenance_needed = true;
+    if (!g_j.world().empty() && !g_j.durable()) g_maintenance_needed = true;
     sync_active_locked();
     set_detail("edit refused: %s", why.c_str());
     KB_E("kiln.build: an edit of journaled transient cells was refused: %s", why.c_str());
@@ -278,11 +309,7 @@ void transient_world_closed() {
 }
 
 void transient_pre(uint64_t step) {
-    const uint8_t s = g_transient_state.load(std::memory_order_acquire);
-    if (!(s & kTransientActive)) {
-        if (s & kTransientBound) return;
-        if ((s & kTransientTried) && step % 24 != 0) return;
-    }
+    if (!g_transient_gate.should_run_pre(step)) return;
     // 1. under the lock: the blocks to look at this step (copies)
     std::vector<std::pair<tj::Key, tj::Entry>> work;
     {
@@ -353,8 +380,7 @@ void transient_pre(uint64_t step) {
 
 void transient_before_save() {
     // Every transient cell in the store is on disk already (appended before its commit); this only compacts the log.
-    const uint8_t s = g_transient_state.load(std::memory_order_acquire);
-    if ((s & kTransientBound) && !(s & kTransientActive)) return;
+    if (!g_transient_gate.should_run_before_save()) return;
     std::lock_guard lock(g_mu);
     bind_locked();
     if (g_j.maintain() && g_j.durable()) g_maintenance_needed = false;
@@ -362,3 +388,4 @@ void transient_before_save() {
 }
 
 }  // namespace kb
+#endif  // KILN_BUILD_TRANSIENT_GATE_ONLY
