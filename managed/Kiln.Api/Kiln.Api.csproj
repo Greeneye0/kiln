@@ -40,6 +40,7 @@
     <InternalsVisibleTo Include="Kiln.Data" />
     <InternalsVisibleTo Include="Kiln.Content" />
     <InternalsVisibleTo Include="Kiln.Hooks" />
+    <InternalsVisibleTo Include="Kiln.Hooks.Tests" />
     <InternalsVisibleTo Include="Kiln.Game" />
     <InternalsVisibleTo Include="Kiln.Permissions" />
     <InternalsVisibleTo Include="Kiln.Testing" />
