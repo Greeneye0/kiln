@@ -68,6 +68,33 @@ public sealed class ExtraEquipmentTests : IDisposable
     }
 
     [Fact]
+    public void EquipmentSheetStaysCappedAt32SlotsToProtectFitsBitmask()
+    {
+        Assert.Equal(32, EquipmentSheet.MaxSlots);
+        var second = HostAccess.CreateContext(new ModInfo("moreacc", "More", "1.0", Path.GetTempPath()),
+            Backend.Current.OwnerCreate("mod:moreacc"), Path.GetTempPath());
+        for (var i = 0; i < 32; i++) Register($"s{i:D2}", $"Slot {i}");
+        _kit.Run(() =>
+        {
+            var outer = HostAccess.Current;
+            HostAccess.Current = second;
+            try
+            {
+                Items.RegisterEquipmentSlot("extra", "Extra", _ring, StorageFilter.Categories(ItemCategory.Equipment));
+            }
+            finally { HostAccess.Current = outer; }
+        });
+        _kit.PlayerStorage.JoinAndRestore(_player);
+        _kit.Step();
+        _player.Inventory.Put(_ring);
+        var link = Connect(false);
+        var sheet = Assert.Single(link.Updates);
+        Assert.Equal(32, sheet.Slots.Length);
+        Assert.Single(sheet.Pack);
+        Assert.Equal(uint.MaxValue, sheet.Pack[0].Fits);
+    }
+
+    [Fact]
     public async Task CarriedRestoreAndDeathPreserveEquipmentAndPostOnlyChanges()
     {
         var slot = Register();

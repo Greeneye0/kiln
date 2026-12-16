@@ -502,7 +502,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
                 var band = Enumerable.Range(0, MaxBands).FirstOrDefault(b => !used.Contains(b), -1);
                 if (band < 0)
                 {
-                    // Not reachable within the document (32 keys) and registration (32 pages) limits; never a reason
+                    // Not reachable within the document (128 keys) and registration (128 pages) limits; never a reason
                     // to stop a join or a save. The key's items are then kept with their holder, not the character.
                     SavesRuntime.Log(LogLevel.Warn, $"player-storage: {visit.Character}: no InstanceData band left for {key}");
                     continue;
@@ -514,7 +514,7 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         bundle.Keys["instanceBands"] = new WorldStore.Slot { Json = System.Text.Json.JsonSerializer.Serialize(assigned) };
     }
 
-    internal const int BandBase = 1024, BandWidth = 128, MaxBands = 64;
+    internal const int BandBase = 1024, BandWidth = 128, MaxBands = 256;
 
     /// <summary>Whether a character's InstanceData record in a storage band belongs to an item whose game record still
     /// waits in the storage document: parked (its mod is off, a hold) or quarantined. Such metadata must not age out

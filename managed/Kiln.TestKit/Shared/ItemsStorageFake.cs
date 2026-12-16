@@ -497,6 +497,7 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
         {
             if (_registrations.Any(r => r.Key == key)) return StorageNative.InvalidArgument;
             if (_registrations.Count(r => r.Owner == owner) >= StorageNative.MaxPerMod) return StorageNative.Unavailable;
+            if (_registrations.Count >= StorageNative.MaxStorages) return StorageNative.Unavailable;
             if (_registrations.Sum(r => (r.Slots + 7) / 8 * 8) + ((int)def->Slots + 7) / 8 * 8 > StorageNative.MaxSlotsPlayer)
                 return StorageNative.Unavailable;
             var reg = new Registration
@@ -1172,7 +1173,7 @@ internal sealed unsafe class ItemsStorageFake : IDisposable
         StorageNative.SetText(e.Key, StorageNative.KeyMax, key);
         fill?.Invoke(ref e);
         _events.Add(e);
-        if (_events.Count > 256) _events.RemoveAt(0);
+        if (_events.Count > StorageNative.MaxEvents) _events.RemoveAt(0);
     }
 
     private static StorageFakeRecord ReadRecord(StorageNative.Record* r)

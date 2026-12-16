@@ -73,7 +73,7 @@ internal sealed unsafe class PlayerStorageNative : IPlayerStoragePersistence
         ModContext.CurrentMod = null;
         try
         {
-            for (var n = 0; n < 256; n++)
+            for (var n = 0; n < StorageNative.MaxEvents; n++)
             {
                 var ev = new StorageNative.Event { Size = (uint)sizeof(StorageNative.Event) };
                 if (_table->NextEvent(_seq, &ev) != StorageNative.Ok) break;

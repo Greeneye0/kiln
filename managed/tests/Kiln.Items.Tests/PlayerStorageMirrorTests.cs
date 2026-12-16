@@ -182,14 +182,96 @@ public sealed class PlayerStorageMirrorTests
             ("a slot twice", new(7, 3, [E("a:b", 8, R(2, 0x10, 1), R(2, 0x11, 1))])),
             ("item 0", new(7, 3, [E("a:b", 8, R(0, 0, 1))])),
             ("a count of 0", new(7, 3, [E("a:b", 8, R(0, 0x10, 0))])),
-            ("33 storages", new(7, 3, [.. Enumerable.Range(0, 33).Select(i => E($"m:s{i}", 1))])),
-            ("257 rows", new(7, 3, [.. Enumerable.Range(0, 5).Select(i => E($"m:s{i}", 64, [.. Enumerable.Range(0, 64).Select(j => R((byte)j, 0x10, 1))]))])),
+            ("129 storages", new(7, 3, [.. Enumerable.Range(0, 129).Select(i => E($"m:s{i}", 1))])),
+            ("1025 rows", new(7, 3, [.. Enumerable.Range(0, 17).Select(i => E($"m:s{i}", 64, [.. Enumerable.Range(0, i == 16 ? 1 : 64).Select(j => R((byte)j, 0x10, 1))]))])),
         };
         foreach (var (why, bad) in broken)
             Assert.True(Throws(Encode(bad)), why);
         Assert.True(Throws([.. Encode(u), 1]), "a trailing byte");
         Assert.True(Throws([.. Encode(u), 0, 0, 0, 0]), "more than kiln.net's padding");
         Assert.True(Throws(Encode(u)[..^3]), "a cut message");
+    }
+
+    [Fact]
+    public void LargeUpdatesPast256RowsUpToCapRoundTripWithinMaxBytes()
+    {
+        // 16 storages x 64 rows = 1024 rows
+        var fullRows = new StorageMirrorUpdate(7, 4, [.. Enumerable.Range(0, 16)
+            .Select(i => E($"bigmod:bag{i}", 64, [.. Enumerable.Range(0, 64).Select(j => R((byte)j, (uint)(0x100 + i), (uint)(j + 1)))]))]);
+        var bytes = Encode(fullRows);
+        Assert.True(bytes.Length <= StorageMirrorUpdate.MaxBytes, $"encoded {bytes.Length} > {StorageMirrorUpdate.MaxBytes}");
+        var back = Decode(bytes);
+        Assert.Equal(16, back.Storages.Length);
+        Assert.Equal(1024, back.Storages.Sum(s => s.Rows.Length));
+        Assert.True(back.Storages[15].SameAs(fullRows.Storages[15]));
+
+        // 128 storages with 8 rows each = 1024 rows across max storages
+        var maxStorages = new StorageMirrorUpdate(7, 5, [.. Enumerable.Range(0, 128)
+            .Select(i => E($"mod{i / 32}:s{i}", 8, [.. Enumerable.Range(0, 8).Select(j => R((byte)j, (uint)(0x200 + i), 1))]))]);
+        var maxBytes = Encode(maxStorages);
+        Assert.True(maxBytes.Length <= StorageMirrorUpdate.MaxBytes, $"encoded {maxBytes.Length} > {StorageMirrorUpdate.MaxBytes}");
+        var maxBack = Decode(maxBytes);
+        Assert.Equal(128, maxBack.Storages.Length);
+        Assert.Equal(1024, maxBack.Storages.Sum(s => s.Rows.Length));
+    }
+
+    [Theory]
+    [InlineData(1024)]
+    [InlineData(4096)]
+    public void ChunkedUpdatesStayWithinChannelMaxMessageBytesAndReassembleWhole(int maxMessageBytes)
+    {
+        using var r = new Run();
+        // 400 rows across 7 storages (> 6 KiB encoded, exceeds both 1024 and 4096 limits)
+        var update = new StorageMirrorUpdate(42, 3, [.. Enumerable.Range(0, 7)
+            .Select(i => E($"alicerce:bag{i}", 64, [.. Enumerable.Range(0, i == 6 ? 16 : 64).Select(j => R((byte)j, (uint)(0x300 + i), (uint)(j + 1)))]))]);
+        var parts = StorageMirrorChunk.Split(update, maxMessageBytes);
+        Assert.NotNull(parts);
+        Assert.True(parts!.Length >= 2);
+
+        // Every encoded chunk must stay strictly within maxMessageBytes and round-trip with kiln.net zero padding.
+        var wireParts = new List<StorageMirrorChunk>(parts.Length);
+        foreach (var part in parts)
+        {
+            var w = new NetWriter();
+            StorageMirrorChunk.Encode(part, w);
+            Assert.True(w.Length <= maxMessageBytes, $"chunk {part.PartIndex} was {w.Length} bytes > {maxMessageBytes}");
+            var reader = new NetReader([.. w.ToArray(), 0, 0, 0]);
+            wireParts.Add(StorageMirrorChunk.Decode(ref reader));
+        }
+
+        // Feed out-of-order plus a duplicate on the tick thread: nothing applies until the final missing chunk arrives.
+        r.Kiln.Run(() =>
+        {
+            PlayerStorageMirror.OnChunk(wireParts[^1]);
+            PlayerStorageMirror.OnChunk(wireParts[^1]); // duplicate
+            Assert.Empty(PlayerStorageMirror.Store.Keys());
+            for (var i = 0; i < wireParts.Count - 1; i++)
+                PlayerStorageMirror.OnChunk(wireParts[i]);
+        });
+
+        Assert.Equal(7, PlayerStorageMirror.Store.Keys().Count);
+        Assert.Equal(7, r.Changes.Count);
+        Assert.Equal(400, PlayerStorageMirror.Store.Keys().Sum(k => PlayerStorageMirror.Store.Rows(k).Count));
+        Assert.Equal(64, PlayerStorageMirror.Store.Rows("alicerce:bag0").Count);
+        Assert.Equal(16, PlayerStorageMirror.Store.Rows("alicerce:bag6").Count);
+    }
+
+    [Fact]
+    public void BrokenOrMismatchedChunksAreDroppedWholeWithoutPoisoningLaterUpdates()
+    {
+        var assembler = new StorageMirrorChunkAssembler();
+        // Envelope claims view 9 / seq 2, inner payload encodes view 9 / seq 1 -> refused.
+        var inner = Encode(new StorageMirrorUpdate(9, 1, [E("a:b", 8, R(0, 0x10, 1))]));
+        Assert.Throws<NetFormatException>(() => assembler.Add(new StorageMirrorChunk(9, 2, 0, 1, inner)));
+        // Too-small channel limit returns null from Split instead of throwing.
+        Assert.Null(StorageMirrorChunk.Split(new StorageMirrorUpdate(9, 3, [E("a:b", 8)]), StorageMirrorChunk.HeaderBytes));
+        // A valid later seq still reassembles cleanly.
+        var good = new StorageMirrorUpdate(9, 4, [E("a:b", 8, R(0, 0x10, 5))]);
+        var parts = StorageMirrorChunk.Split(good, 24)!;
+        StorageMirrorUpdate? assembled = null;
+        foreach (var part in parts) assembled = assembler.Add(part);
+        Assert.NotNull(assembled);
+        Assert.True(assembled!.Storages[0].SameAs(good.Storages[0]));
     }
 
     private static bool Throws(byte[] bytes)

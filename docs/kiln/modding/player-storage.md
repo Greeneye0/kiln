@@ -26,9 +26,11 @@ public override void OnLoad()
 
 Kiln prefixes the key with your mod id: a mod named `example-quiver` gets `example-quiver:quiver`. A key has 1–32
 lowercase letters, digits, `.`, `_`, or `-`, starting with a letter or digit. Changing the full key makes the old key an
-orphan, not an empty replacement for the same save. A storage has 1–64 logical slots; a mod may register 8 storages,
-with a 256-slot page-rounded budget across all registrations per player: each registration counts its slots rounded
-up to 8, for at most 32 physical pages. Its logical slot count stays unchanged.
+orphan, not an empty replacement for the same save. A storage has 1–64 logical slots; a mod may register 32 storages,
+with a 1024-slot page-rounded budget across all registrations per player (up to 128 storages): each registration counts
+its slots rounded up to 8, for at most 128 physical pages. Its logical slot count stays unchanged. If a registration
+exceeds the shared budget, the refusal message lists each mod's currently allocated page-rounded slots and the requested
+slots.
 
 Registration can happen on any thread. It does not mean a player's storage is ready yet: wait for
 `PlayerStorageRestoredEvent`, or check readiness on each operation. A registration after a player joined can restore
@@ -168,7 +170,7 @@ Do not implement a second save file for these item records. Kiln.Saves pairs sto
 the same capture. If a restore rejects every record, Kiln keeps the resulting empty carried copy from replacing
 the destination's storage. A deliberate unequip still travels. Among eligible copies a matching pair wins. When no witness
 matches, the newest copy is used and `PlayerStorageStatus.Paired` is false. Warn rather than promising exact restoration
-from a very old backup or an edited character. Histories are bounded (8 carried/32 server pairs, also 64 KiB/256 KiB).
+from a very old backup or an edited character. Histories are bounded (8 carried/32 server pairs, also 128 KiB/1 MiB).
 Save failures or timeouts can leave an older durable copy; readiness does not prove the latest save reached disk.
 
 Servers accept the carried copy by default, with the same trust as the character save. Server owners can set

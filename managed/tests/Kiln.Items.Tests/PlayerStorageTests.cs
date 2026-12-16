@@ -85,13 +85,83 @@ public sealed class PlayerStorageTests
     }
 
     [Fact]
-    public void AModHasEightStoragesAtMost()
+    public void AModHasThirtyTwoStoragesAtMost()
     {
         using var r = new Run();
-        for (var i = 0; i < 8; i++) r.Register($"bag{i}", 8);
-        var ninth = Assert.Throws<InvalidOperationException>(() => r.Register("bag8", 8));
-        Assert.Contains("8", ninth.Message);
+        for (var i = 0; i < StorageNative.MaxPerMod; i++) r.Register($"bag{i}", 8);
+        var over = Assert.Throws<InvalidOperationException>(() => r.Register("bag_over", 8));
+        Assert.Contains($"{StorageNative.MaxPerMod}", over.Message);
         r.Register("bag0", 8, mod: Mod("other"));  // another mod's key of the same name is its own
+    }
+
+    [Fact]
+    public void MultipleModsCanExceedOld256SlotBudgetUpToNew1024Cap()
+    {
+        using var r = new Run();
+        var alicerce = Mod("alicerce");
+        var grimoire = Mod("grimoire");
+        var extra = Mod("extra");
+        // Alicerce takes 256 page-rounded slots (the old ceiling), Grimoire adds 16 on top, and more fit up to 1024.
+        for (var i = 0; i < 4; i++) r.Register($"bag{i}", 64, mod: alicerce);
+        var spells = r.Register("spells", 16, mod: grimoire);
+        Assert.Equal("grimoire:spells", spells.FullKey);
+        for (var i = 0; i < 11; i++) r.Register($"vault{i}", 64, mod: extra); // 256 + 16 + 704 = 976
+        r.Register("pouch", 48, mod: extra); // 976 + 48 = 1024 (exact cap)
+    }
+
+    [Fact]
+    public void RefusalAboveCapIncludesPerModUsageBreakdownAndRequestedSlots()
+    {
+        using var r = new Run();
+        var alicerce = Mod("alicerce");
+        var beta = Mod("beta");
+        var grimoire = Mod("grimoire");
+        for (var i = 0; i < 15; i++) r.Register($"bag{i}", 64, mod: alicerce); // 960
+        r.Register("stash", 56, mod: beta); // + 56 = 1016 (8 slots left)
+
+        var ex = Assert.Throws<InvalidOperationException>(() => r.Register("spells", 16, mod: grimoire));
+        Assert.Contains("1024 slots", ex.Message);
+        Assert.Contains("128 pages", ex.Message);
+        Assert.Contains("in use: alicerce 960, beta 56, grimoire 0; requested 16", ex.Message);
+
+        // Non-page-aligned request shows both page-rounded charge and logical slot count.
+        var unaligned = Assert.Throws<InvalidOperationException>(() => r.Register("tome", 9, mod: grimoire));
+        Assert.Contains("in use: alicerce 960, beta 56, grimoire 0; requested 16 (9 logical)", unaligned.Message);
+    }
+
+    [Fact]
+    public unsafe void RefusalBreakdownReportsNativePluginRegistrationsWithAndWithoutConnectedPlayers()
+    {
+        using var r = new Run();
+        var alicerce = Mod("alicerce");
+        var grimoire = Mod("grimoire");
+        for (var i = 0; i < 15; i++) r.Register($"bag{i}", 64, mod: alicerce); // 960
+
+        // Register a 64-slot storage directly via the native table (as a native/C++ plugin would).
+        var nativeKey = System.Text.Encoding.UTF8.GetBytes("nativeplug:vault");
+        uint handle = 0;
+        fixed (byte* pk = nativeKey)
+        {
+            var def = new StorageNative.Def
+            {
+                Size = (uint)sizeof(StorageNative.Def), Slots = 64,
+                Key = new NativeStr { Ptr = pk, Len = (nuint)nativeKey.Length },
+                Filter = new StorageNative.Filter { Size = (uint)sizeof(StorageNative.Filter) },
+            };
+            Assert.Equal(StorageNative.Ok, StorageNative.T->RegisterStorage(9999, &def, &handle));
+        }
+
+        // Before any player has joined storage, managed fallback notes the extra native registration from GetStatus.
+        var beforeJoin = Assert.Throws<InvalidOperationException>(() => r.Register("spells", 16, mod: grimoire));
+        Assert.Contains("alicerce 960", beforeJoin.Message);
+        Assert.Contains("+1 native/plugin registration", beforeJoin.Message);
+        Assert.Contains("requested 16", beforeJoin.Message);
+
+        // Once a player has joined storage, t->List reveals the native plugin's mod id and exact slot count.
+        r.Kiln.PlayerStorage.JoinAndRestore(r.Ada);
+        r.Kiln.Step();
+        var afterJoin = Assert.Throws<InvalidOperationException>(() => r.Register("spells", 16, mod: grimoire));
+        Assert.Contains("in use: alicerce 960, nativeplug 64, grimoire 0; requested 16", afterJoin.Message);
     }
 
     [Fact]
@@ -260,6 +330,42 @@ public sealed class PlayerStorageTests
         e->Target = after == 0 ? 900 : _ordinaryTarget;
         e->Reason = StorageNative.ParkRequested;
         StorageNative.SetText(e->Key, StorageNative.KeyMax, "quivers:visible");
+        return StorageNative.Ok;
+    }
+
+    private static uint _burstPlayer;
+
+    [Fact]
+    public unsafe void SingleStepDrainsMoreThan256StorageEvents()
+    {
+        using var r = new Run();
+        r.Register("burst", 8);
+        r.Kiln.Step();
+        r.Seen.Clear();
+        _burstPlayer = r.Ada.Entity.Value;
+        var table = *StorageNative.T;
+        table.NextEvent = &ThreeHundredRestoredEvents;
+        StorageNative.UseForTests(&table);
+        try
+        {
+            r.Kiln.Step();
+            Assert.Equal(300, r.Seen.OfType<PlayerStorageRestoredEvent>().Count());
+        }
+        finally { StorageNative.ResetForTests(); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int ThreeHundredRestoredEvents(ulong after, StorageNative.Event* e)
+    {
+        if (after >= 300) return StorageNative.NotFound;
+        *e = default;
+        e->Size = (uint)sizeof(StorageNative.Event);
+        e->Seq = after + 1;
+        e->Kind = StorageNative.EventRestored;
+        e->Player = _burstPlayer;
+        e->Handle = 1;
+        e->Target = 800;
+        StorageNative.SetText(e->Key, StorageNative.KeyMax, "quivers:burst");
         return StorageNative.Ok;
     }
 

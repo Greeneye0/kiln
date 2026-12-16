@@ -202,8 +202,8 @@ KILN_TEST_ASSERT(KILN_ITEMS_STORAGE_VERSION == 1u, "kiln.items.storage v1");
 KILN_TEST_ASSERT(sizeof(((KilnStorageState*)0)->key) == KIS_KEY_MAX && sizeof(((KilnStorageEntry*)0)->key) == KIS_KEY_MAX &&
                      sizeof(((KilnStorageEvent*)0)->key) == KIS_KEY_MAX && KIS_KEY_MAX == 128u, "key buffers");
 KILN_TEST_ASSERT(sizeof(((KilnStorageRecord*)0)->data) == KIS_RECORD_MAX && KIS_RECORD_MAX == 64u, "record bytes");
-KILN_TEST_ASSERT(KIS_MAX_SLOTS == 64u && KIS_MAX_PER_MOD == 8u && KIS_MAX_SLOTS_PLAYER == 256u && KIS_MAX_FILTER_IDS == 1024u &&
-                     KIS_MAX_STORAGES == 32u && KIS_MAX_ENTRIES == 128u && KIS_MAX_RECORDS == 2048u, "limits");
+KILN_TEST_ASSERT(KIS_MAX_SLOTS == 64u && KIS_MAX_PER_MOD == 32u && KIS_MAX_SLOTS_PLAYER == 1024u && KIS_MAX_FILTER_IDS == 1024u &&
+                     KIS_MAX_STORAGES == 128u && KIS_MAX_ENTRIES == 512u && KIS_MAX_RECORDS == 8192u, "limits");
 KILN_TEST_ASSERT(KIS_DEATH_KEEP == 0 && KIS_DEATH_GRAVE == 1 && KIS_DEATH_FOLLOW_GAME == 2, "death rules");
 KILN_TEST_ASSERT(KIS_FILTER_AMMO_ARROW == 1u && KIS_FILTER_AMMO_SPELL == 2u && KIS_FILTER_NO_PIDE == 4u, "filter flags");
 KILN_TEST_ASSERT(KIS_STATE_NONE == 0 && KIS_STATE_WAITING == 1 && KIS_STATE_READY == 2 && KIS_STATE_PARKED == 3 &&

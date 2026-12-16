@@ -15,7 +15,7 @@ internal sealed record StorageChoice(JsonObject Pair, long Revision, bool Paired
 /// are isolated with their original JSON, and unsupported future documents are never rewritten.</summary>
 internal sealed class PlayerStorageDocument
 {
-    internal const int MaxBytes = 64 * 1024, ServerMaxBytes = 256 * 1024, MaxStorages = 32, MaxReturns = 8;
+    internal const int MaxBytes = 128 * 1024, ServerMaxBytes = 1024 * 1024, MaxStorages = StorageNative.MaxStorages, MaxReturns = 8;
     internal JsonObject Data { get; }
     internal bool ReadOnly { get; }
     internal string? Original { get; }
@@ -196,7 +196,7 @@ internal sealed class PlayerStorageDocument
         var hadRows = personal && !EmptyBags(storages, parked);
         if (storages.Select(x => x.Key).Union(parked.Select(x => x.Key)).Count() > MaxStorages)
         {
-            Quarantine("pair", pair, "more than 32 storages before decode");
+            Quarantine("pair", pair, $"more than {MaxStorages} storages before decode");
             pair["storages"] = new JsonObject();
             pair["parked"] = new JsonObject();
         }
