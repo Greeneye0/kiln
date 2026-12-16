@@ -729,10 +729,13 @@ internal sealed class RegistryRows
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static uint HashSpan(ReadOnlySpan<byte> span)
         {
-            var h = 2166136261u;
-            for (var i = 0; i < span.Length; i++)
-                h = (h ^ span[i]) * 16777619u;
-            return h;
+            unchecked
+            {
+                var h = 2166136261u;
+                for (var i = 0; i < span.Length; i++)
+                    h = (h ^ span[i]) * 16777619u;
+                return h;
+            }
         }
     }
 }
@@ -1694,6 +1697,7 @@ internal static unsafe class RegistryReads
 
         private static int With(string a, Func<NativeStr, int> call)
         {
+            ArgumentNullException.ThrowIfNull(a);
             if (a.Length <= 169)
             {
                 Span<byte> buf = stackalloc byte[Encoding.UTF8.GetMaxByteCount(a.Length)];

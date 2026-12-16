@@ -474,13 +474,27 @@ public sealed unsafe class RegistryReadsBackendTests : IDisposable
         Assert.Contains("too large", why, StringComparison.Ordinal);
         Assert.Equal(1, Volatile.Read(ref _guardCalls));
 
-        // 7. With(): long inputs (> 169 chars) use pooled ArrayPool<byte> path and pass exact UTF-8 byte lengths
+        // 7. With(): long inputs (> 169 chars, including multi-byte UTF-8) use pooled ArrayPool<byte> path and pass exact byte lengths;
+        //    null arguments throw ArgumentNullException (caught as Unavailable by Read/Select, never NullReferenceException).
         Volatile.Write(ref _guardMode, GuardModeEchoLen);
         var longView = new string('v', 300);
         var longId = new string('i', 400);
         var longField = new string('f', 500);
         Assert.Equal(RegistryReads.Ok, RegistryReads.Advanced(longView, longId, longField, out var echoed, out why));
         Assert.Equal(1200, echoed!.GetValue<int>());
+
+        var multiByteField = new string('ä', 200); // 200 chars -> 400 UTF-8 bytes
+        Assert.Equal(RegistryReads.Ok, RegistryReads.Advanced("items", "game:a", multiByteField, out var mbEchoed, out why));
+        Assert.Equal(5 + 6 + 400, mbEchoed!.GetValue<int>());
+
+        Assert.Equal(RegistryReads.Unavailable, RegistryReads.Advanced(null!, "game:a", "x", out _, out why));
+        Assert.NotEmpty(why);
+        Assert.Equal(RegistryReads.Unavailable, RegistryReads.Advanced("items", null!, "x", out _, out why));
+        Assert.NotEmpty(why);
+        Assert.Equal(RegistryReads.Unavailable, RegistryReads.Advanced("items", "game:a", null!, out _, out why));
+        Assert.NotEmpty(why);
+        Assert.Null(RegistryReads.Select("items", null!, out why));
+        Assert.NotEmpty(why);
 
         // 8. ReadManyUtf8: growing BufferTooSmall terminates in 8 calls; high-bit bogus Ok returns null in 1 call
         Volatile.Write(ref _guardMode, GuardModeGrowing);
