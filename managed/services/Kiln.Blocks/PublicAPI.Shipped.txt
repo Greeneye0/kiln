@@ -2500,6 +2500,10 @@ Kiln.ItemBlock.Visual.get -> Kiln.PartRef<Kiln.VisualBlock!>?
 Kiln.ItemBlock.Visual.init -> void
 Kiln.ItemBlock.Was.get -> string?
 Kiln.ItemBlock.Was.init -> void
+Kiln.ItemConfigs
+Kiln.ItemConfigs.extension(Kiln.GearState!)
+Kiln.ItemConfigs.extension(Kiln.GearState!).BonusOverride(Kiln.EquipBonus! bonus) -> double?
+Kiln.ItemConfigs.extension(Kiln.Items!)
 Kiln.ItemKind
 Kiln.ItemKind.<Clone>$() -> Kiln.ItemKind!
 Kiln.ItemKind.Equals(Kiln.ItemKind? other) -> bool
@@ -2509,6 +2513,8 @@ Kiln.ItemPerksApi
 Kiln.ItemPerksApi.extension(Kiln.Items!)
 Kiln.ItemPerksApi.extension(Kiln.PerkSlot!)
 Kiln.ItemPerksApi.extension(Kiln.PerkSlot!).Perk.get -> Kiln.PerkRef?
+Kiln.ItemPerksApi.extension(Kiln.PerkSlot!).ValueOverride.get -> float?
+Kiln.ItemPerksApi.extension(Kiln.PerkSlot!).ValueSource.get -> Kiln.PerkRef?
 Kiln.ItemRef
 Kiln.ItemRef.Deconstruct(out string! Value) -> void
 Kiln.ItemRef.Equals(Kiln.ItemRef other) -> bool
@@ -2523,6 +2529,8 @@ Kiln.ItemSource.Loot = 2 -> Kiln.ItemSource
 Kiln.ItemSource.None = 0 -> Kiln.ItemSource
 Kiln.KeyBindingBlock
 Kiln.KeyBindingBlock.<Clone>$() -> Kiln.KeyBindingBlock!
+Kiln.KeyBindingBlock.AdditionalKeys.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+Kiln.KeyBindingBlock.AdditionalKeys.init -> void
 Kiln.KeyBindingBlock.Category.get -> string?
 Kiln.KeyBindingBlock.Category.init -> void
 Kiln.KeyBindingBlock.Comment.init -> void
@@ -2531,6 +2539,8 @@ Kiln.KeyBindingBlock.Description.init -> void
 Kiln.KeyBindingBlock.Does.get -> Kiln.UiAction!
 Kiln.KeyBindingBlock.Does.init -> void
 Kiln.KeyBindingBlock.Equals(Kiln.KeyBindingBlock? other) -> bool
+Kiln.KeyBindingBlock.Help.get -> Kiln.UiText?
+Kiln.KeyBindingBlock.Help.init -> void
 Kiln.KeyBindingBlock.Key.get -> string!
 Kiln.KeyBindingBlock.Key.init -> void
 Kiln.KeyBindingBlock.KeyBindingBlock() -> void
@@ -3101,6 +3111,8 @@ Kiln.NpcBlock.Behaviour.get -> Kiln.PartRef<Kiln.BehaviourBlock!>?
 Kiln.NpcBlock.Behaviour.init -> void
 Kiln.NpcBlock.Body.get -> Kiln.PartRef<Kiln.BodyBlock!>!
 Kiln.NpcBlock.Body.init -> void
+Kiln.NpcBlock.Combat.get -> Kiln.NpcCombat?
+Kiln.NpcBlock.Combat.init -> void
 Kiln.NpcBlock.Equals(Kiln.NpcBlock? other) -> bool
 Kiln.NpcBlock.Motions.get -> Kiln.PartRef<Kiln.NpcMotionsBlock!>?
 Kiln.NpcBlock.Motions.init -> void
@@ -3162,6 +3174,14 @@ Kiln.NpcBodyBuildState.RemovalPendingRestart = 3 -> Kiln.NpcBodyBuildState
 Kiln.NpcBodyBuildState.Removed = 4 -> Kiln.NpcBodyBuildState
 Kiln.NpcBrain
 Kiln.NpcBrain.NpcBrain() -> void
+Kiln.NpcCombat
+Kiln.NpcCombat.<Clone>$() -> Kiln.NpcCombat!
+Kiln.NpcCombat.Brain.get -> string!
+Kiln.NpcCombat.Brain.init -> void
+Kiln.NpcCombat.Equals(Kiln.NpcCombat? other) -> bool
+Kiln.NpcCombat.NpcCombat() -> void
+Kiln.NpcCombat.Styles.get -> System.Collections.Generic.IReadOnlyList<Kiln.VillagerFightStyle>!
+Kiln.NpcCombat.Styles.init -> void
 Kiln.NpcControl
 Kiln.NpcControl.Alive.get -> bool
 Kiln.NpcControl.Attack(string! name) -> bool
@@ -3462,6 +3482,8 @@ Kiln.ParticleBlock.Emissive.init -> void
 Kiln.ParticleBlock.Equals(Kiln.ParticleBlock? other) -> bool
 Kiln.ParticleBlock.FaceCamera.get -> bool?
 Kiln.ParticleBlock.FaceCamera.init -> void
+Kiln.ParticleBlock.FallbackTexture.get -> Kiln.VfxTexture?
+Kiln.ParticleBlock.FallbackTexture.init -> void
 Kiln.ParticleBlock.Flipbook.get -> Kiln.Flipbook?
 Kiln.ParticleBlock.Flipbook.init -> void
 Kiln.ParticleBlock.Gravity.get -> float?
@@ -6497,6 +6519,7 @@ Kiln.WandMoves.Shots.init -> void
 Kiln.WandMoves.Silenced.get -> int[]!
 Kiln.WandMoves.Silenced.init -> void
 Kiln.WandMoves.WandMoves(string! Key, string! Sequence, double ReleaseSeconds, int[]! Fires, int[]! Silenced) -> void
+Kiln.WaterPatches
 Kiln.WeaponBlock
 Kiln.WeaponBlock.<Clone>$() -> Kiln.WeaponBlock!
 Kiln.WeaponBlock.Class.get -> Kiln.PartRef<Kiln.WeaponClass!>!
@@ -6796,6 +6819,9 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX031]static Kiln.EquipBonusRegistry.Bonus(this Kiln.Registry.ItemEntry! item, Kiln.EquipBonus! bonus) -> double?
 [KILNX031]static Kiln.EquipBonusRegistry.Bonus(this Kiln.Registry.ItemEntry! item, Kiln.EquipBonus! bonus, double value) -> void
 [KILNX031]static Kiln.EquipBonusRegistry.KeyOf(Kiln.EquipBonus! bonus) -> uint
+[KILNX036]Kiln.BlockCompileContext.PlanQuery(string! primaryKey, System.Collections.Generic.IReadOnlyList<Kiln.BlockProduct!>! products, Kiln.LibraryCall<int, int> query, int request) -> Kiln.BlockPlan!
+[KILNX036]Kiln.BlockPlan.QueryId.get -> string?
+[KILNX036]static Kiln.Blocks.Query(Kiln.BlockHandle! block, Kiln.LibraryBinding<int, int> binding, Kiln.LibraryWorld world) -> Kiln.LibraryResult<int>
 abstract Kiln.ClothColliderBlock.<Clone>$() -> Kiln.ClothColliderBlock!
 abstract Kiln.NpcBrain.Tick(Kiln.NpcControl! npc) -> void
 abstract Kiln.PlacedDelivery.<Clone>$() -> Kiln.PlacedDelivery!
@@ -7371,6 +7397,9 @@ override Kiln.NpcBodyBuildChangedEvent.ToString() -> string!
 override Kiln.NpcBodyBuildResult.Equals(object? obj) -> bool
 override Kiln.NpcBodyBuildResult.GetHashCode() -> int
 override Kiln.NpcBodyBuildResult.ToString() -> string!
+override Kiln.NpcCombat.Equals(object? obj) -> bool
+override Kiln.NpcCombat.GetHashCode() -> int
+override Kiln.NpcCombat.ToString() -> string!
 override Kiln.NpcLineContext.Equals(object? obj) -> bool
 override Kiln.NpcLineContext.GetHashCode() -> int
 override Kiln.NpcLineContext.ToString() -> string!
@@ -8604,13 +8633,22 @@ static Kiln.InteractVerb.operator !=(Kiln.InteractVerb? left, Kiln.InteractVerb?
 static Kiln.InteractVerb.operator ==(Kiln.InteractVerb? left, Kiln.InteractVerb? right) -> bool
 static Kiln.ItemBlock.operator !=(Kiln.ItemBlock? left, Kiln.ItemBlock? right) -> bool
 static Kiln.ItemBlock.operator ==(Kiln.ItemBlock? left, Kiln.ItemBlock? right) -> bool
+static Kiln.ItemConfigs.BonusOverride(this Kiln.GearState! state, Kiln.EquipBonus! bonus) -> double?
+static Kiln.ItemConfigs.SetBonus(Kiln.ItemInstanceRef item, Kiln.EquipBonus! bonus, double? value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemConfigs.SetBonuses(Kiln.ItemInstanceRef item, System.Collections.Generic.IReadOnlyDictionary<Kiln.EquipBonus!, double?>! changes) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemConfigs.extension(Kiln.Items!).SetBonus(Kiln.ItemInstanceRef item, Kiln.EquipBonus! bonus, double? value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemConfigs.extension(Kiln.Items!).SetBonuses(Kiln.ItemInstanceRef item, System.Collections.Generic.IReadOnlyDictionary<Kiln.EquipBonus!, double?>! changes) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
 static Kiln.ItemKind.operator !=(Kiln.ItemKind? left, Kiln.ItemKind? right) -> bool
 static Kiln.ItemKind.operator ==(Kiln.ItemKind? left, Kiln.ItemKind? right) -> bool
 static Kiln.ItemPerksApi.SetPerk(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef? perk) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemPerksApi.SetPerkValue(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef perk, double value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
 static Kiln.ItemPerksApi.SetPerks(Kiln.ItemInstanceRef item, System.Collections.Generic.IReadOnlyList<Kiln.PerkRef?>! perks) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
 static Kiln.ItemPerksApi.extension(Kiln.Items!).SetPerk(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef? perk) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
+static Kiln.ItemPerksApi.extension(Kiln.Items!).SetPerkValue(Kiln.ItemInstanceRef item, int slot, Kiln.PerkRef perk, double value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
 static Kiln.ItemPerksApi.extension(Kiln.Items!).SetPerks(Kiln.ItemInstanceRef item, System.Collections.Generic.IReadOnlyList<Kiln.PerkRef?>! perks) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
 static Kiln.ItemPerksApi.get_Perk(Kiln.PerkSlot! slot) -> Kiln.PerkRef?
+static Kiln.ItemPerksApi.get_ValueOverride(Kiln.PerkSlot! slot) -> float?
+static Kiln.ItemPerksApi.get_ValueSource(Kiln.PerkSlot! slot) -> Kiln.PerkRef?
 static Kiln.ItemRef.implicit operator Kiln.ItemRef(Kiln.BlockHandle! handle) -> Kiln.ItemRef
 static Kiln.ItemRef.implicit operator Kiln.ItemRef(string! value) -> Kiln.ItemRef
 static Kiln.ItemRef.operator !=(Kiln.ItemRef left, Kiln.ItemRef right) -> bool
@@ -8728,6 +8766,8 @@ static Kiln.NpcBodies.Status(Kiln.BlockHandle<Kiln.NpcBlock!>! npc) -> Kiln.NpcB
 static Kiln.NpcBodies.Status(string! qualifiedBlockKey) -> Kiln.NpcBodyBuildResult!
 static Kiln.NpcBodyBuildResult.operator !=(Kiln.NpcBodyBuildResult? left, Kiln.NpcBodyBuildResult? right) -> bool
 static Kiln.NpcBodyBuildResult.operator ==(Kiln.NpcBodyBuildResult? left, Kiln.NpcBodyBuildResult? right) -> bool
+static Kiln.NpcCombat.operator !=(Kiln.NpcCombat? left, Kiln.NpcCombat? right) -> bool
+static Kiln.NpcCombat.operator ==(Kiln.NpcCombat? left, Kiln.NpcCombat? right) -> bool
 static Kiln.NpcLineContext.operator !=(Kiln.NpcLineContext? left, Kiln.NpcLineContext? right) -> bool
 static Kiln.NpcLineContext.operator ==(Kiln.NpcLineContext? left, Kiln.NpcLineContext? right) -> bool
 static Kiln.NpcMotionBinding.operator !=(Kiln.NpcMotionBinding? left, Kiln.NpcMotionBinding? right) -> bool
@@ -9283,6 +9323,10 @@ static Kiln.WandBlock.operator !=(Kiln.WandBlock? left, Kiln.WandBlock? right) -
 static Kiln.WandBlock.operator ==(Kiln.WandBlock? left, Kiln.WandBlock? right) -> bool
 static Kiln.WandMoves.operator !=(Kiln.WandMoves? left, Kiln.WandMoves? right) -> bool
 static Kiln.WandMoves.operator ==(Kiln.WandMoves? left, Kiln.WandMoves? right) -> bool
+static Kiln.WaterPatches.ChargeAmount(System.Guid table, int units) -> Kiln.ResourcePatchBlock!
+static Kiln.WaterPatches.Dispenser(System.Guid template, uint sourceVolume) -> Kiln.ResourcePatchBlock!
+static Kiln.WaterPatches.Drain(System.Guid template, uint drainVolume) -> Kiln.ResourcePatchBlock!
+static Kiln.WaterPatches.Materials(System.Guid world, System.Collections.Generic.IReadOnlyDictionary<byte, Kiln.WaterBehaviour>! changes) -> Kiln.ResourcePatchBlock!
 static Kiln.WeaponBlock.operator !=(Kiln.WeaponBlock? left, Kiln.WeaponBlock? right) -> bool
 static Kiln.WeaponBlock.operator ==(Kiln.WeaponBlock? left, Kiln.WeaponBlock? right) -> bool
 static Kiln.WeaponClass.operator !=(Kiln.WeaponClass? left, Kiln.WeaponClass? right) -> bool

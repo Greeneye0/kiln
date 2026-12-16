@@ -485,6 +485,7 @@
 [KILNX032]static readonly Kiln.CreatureState.Attributes.BodyHeat -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.CreatureState.Attributes.Mana -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.CreatureState.Attributes.Oxygen -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CreatureState.Attributes.ShroudTime -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.CreatureState.Attributes.Stamina -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.CreatureState.DamageFactor -> Kiln.GateField<double>!
 [KILNX032]static readonly Kiln.CreatureState.Dead -> Kiln.GateField<bool>!

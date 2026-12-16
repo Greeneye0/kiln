@@ -138,6 +138,8 @@ Kiln.GameNodeDefinition.IconFile.init -> void
 Kiln.GameNodeDefinition.Id.get -> uint
 Kiln.GameNodeDefinition.Like.get -> string?
 Kiln.GameNodeDefinition.Like.init -> void
+Kiln.GameNodeDefinition.LinkColor.get -> Kiln.Color?
+Kiln.GameNodeDefinition.LinkColor.init -> void
 Kiln.GameNodeDefinition.MaxLevel.get -> int?
 Kiln.GameNodeDefinition.MaxLevel.init -> void
 Kiln.GameNodeDefinition.Name.get -> string!
@@ -158,6 +160,8 @@ Kiln.GameNodeDefinition.Texts.get -> System.Collections.Generic.IReadOnlyDiction
 Kiln.GameNodeDefinition.Texts.init -> void
 Kiln.GameNodeDefinition.To.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.GameNodeDefinition.To.init -> void
+Kiln.GameNodeDefinition.TooltipValues.get -> System.Collections.Generic.IReadOnlyList<(double PerLevel, Kiln.GameNodeTooltipFormat Format)>?
+Kiln.GameNodeDefinition.TooltipValues.init -> void
 Kiln.GameNodeDefinition.Type.get -> string?
 Kiln.GameNodeDefinition.Type.init -> void
 Kiln.GameNodeDefinition.UnlocksAbility.get -> System.Guid?
@@ -187,6 +191,8 @@ Kiln.GameNodeEdit.IconFile.get -> string?
 Kiln.GameNodeEdit.IconFile.set -> void
 Kiln.GameNodeEdit.Like.get -> Kiln.GameNodeRef?
 Kiln.GameNodeEdit.Like.set -> void
+Kiln.GameNodeEdit.LinkColor.get -> Kiln.Color?
+Kiln.GameNodeEdit.LinkColor.set -> void
 Kiln.GameNodeEdit.Links.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameNodeRef>?
 Kiln.GameNodeEdit.Links.set -> void
 Kiln.GameNodeEdit.MaxLevel.get -> int?
@@ -269,6 +275,9 @@ Kiln.GameNodeRef.GameNodeRef(string! Value) -> void
 Kiln.GameNodeRef.Id.get -> uint?
 Kiln.GameNodeRef.Value.get -> string!
 Kiln.GameNodeRef.Value.init -> void
+Kiln.GameNodeTooltipFormat
+Kiln.GameNodeTooltipFormat.Integer = 0 -> Kiln.GameNodeTooltipFormat
+Kiln.GameNodeTooltipFormat.Percent = 1 -> Kiln.GameNodeTooltipFormat
 Kiln.GameNodesRefundedEvent
 Kiln.GameNodesRefundedEvent.Nodes.get -> System.Collections.Generic.IReadOnlyList<(uint Id, int Level)>!
 Kiln.GameNodesRefundedEvent.Player.get -> Kiln.EntityId
@@ -695,7 +704,9 @@ const Kiln.ClientSkills.RequestHoldMessages = 60 -> int
 const Kiln.ClientSkills.RequestQueueMilliseconds = 10000 -> int
 const Kiln.SkillTreeCanvas.Capability = "skills.canvas" -> string!
 const Kiln.SkillTreeCanvas.LabelsCapability = "skills.labels" -> string!
+const Kiln.SkillTreeCanvas.LinkColorsCapability = "skills.link_colors" -> string!
 const Kiln.SkillTreeCanvas.NodeColorsCapability = "skills.node_colors" -> string!
+const Kiln.SkillTreeCanvas.TooltipValuesCapability = "skills.tooltip_values" -> string!
 override Kiln.ClientSkillLink.GetHashCode() -> int
 override Kiln.ClientSkillNode.GetHashCode() -> int
 override Kiln.ClientSkillNode.ToString() -> string!

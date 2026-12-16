@@ -408,6 +408,7 @@ Kiln.MapOperation
 Kiln.MapOperation.CenterOn = 4 -> Kiln.MapOperation
 Kiln.MapOperation.Close = 1 -> Kiln.MapOperation
 Kiln.MapOperation.Open = 2 -> Kiln.MapOperation
+Kiln.MapOperation.OpenMenu = 6 -> Kiln.MapOperation
 Kiln.MapOperation.SwitchTab = 3 -> Kiln.MapOperation
 Kiln.MapPermission
 Kiln.MapPermission.MapPermission(Kiln.MapPermission! original) -> void
@@ -662,6 +663,7 @@ static Kiln.Map.LayersAvailable.get -> bool
 static Kiln.Map.LayersUnavailableReason.get -> string!
 static Kiln.Map.LimitPan(Kiln.MapWorldBounds bounds) -> System.IDisposable!
 static Kiln.Map.Open(Kiln.MapScreenKind kind = Kiln.MapScreenKind.Standalone) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
+static Kiln.Map.OpenMenu(Kiln.MapMenuTab tab) -> System.Threading.Tasks.Task<Kiln.MapControlResult!>!
 static Kiln.Map.PanBounds.get -> Kiln.MapWorldBounds?
 static Kiln.Map.PanLimitsAvailable.get -> bool
 static Kiln.Map.PanLimitsUnavailableReason.get -> string!

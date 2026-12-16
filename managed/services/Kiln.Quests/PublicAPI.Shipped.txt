@@ -1090,6 +1090,24 @@ Kiln.NativeWanted.NativeWanted() -> void
 Kiln.NativeWanted.NativeWanted(string! Name, uint Id, uint Value) -> void
 Kiln.NativeWanted.Value.get -> uint
 Kiln.NativeWanted.Value.init -> void
+Kiln.NpcCopies
+Kiln.NpcCopies.Capacity.get -> int
+Kiln.NpcCopies.DisplayName.get -> string!
+Kiln.NpcCopies.Id.get -> string!
+Kiln.NpcCopies.List() -> System.Collections.Generic.IReadOnlyList<Kiln.NpcCopy!>!
+Kiln.NpcCopies.Remove(int slot) -> bool
+Kiln.NpcCopies.Spawn(int count, Kiln.WorldPosition at, float wanderRadius, float yawDegrees = 0) -> Kiln.NpcCopyResult!
+Kiln.NpcCopy
+Kiln.NpcCopy.DisplayName.get -> string!
+Kiln.NpcCopy.Entity.get -> Kiln.EntityId
+Kiln.NpcCopy.Position.get -> Kiln.WorldPosition
+Kiln.NpcCopy.Slot.get -> int
+Kiln.NpcCopy.Template.get -> System.Guid
+Kiln.NpcCopy.WanderRadius.get -> float?
+Kiln.NpcCopyResult
+Kiln.NpcCopyResult.Copies.get -> System.Collections.Generic.IReadOnlyList<Kiln.NpcCopy!>!
+Kiln.NpcCopyResult.Ok.get -> bool
+Kiln.NpcCopyResult.Reason.get -> string?
 Kiln.NpcUnlockResult
 Kiln.NpcUnlockResult.<Clone>$() -> Kiln.NpcUnlockResult!
 Kiln.NpcUnlockResult.Deconstruct(out bool Ok, out string? Reason, out uint NpcId, out bool? Unlocked, out ushort? KnowledgeVersion, out Kiln.CapacityWorldToken World, out ulong SnapshotRevision) -> void
@@ -1865,7 +1883,18 @@ Kiln.SurvivorResult.Reason.init -> void
 Kiln.SurvivorResult.Steps.get -> int
 Kiln.SurvivorResult.Steps.init -> void
 Kiln.SurvivorResult.SurvivorResult(bool Ok, string? Reason, Kiln.SurvivorInfo! Before, Kiln.SurvivorInfo! After, bool AfterKnown, Kiln.SurvivorEffects Effects, Kiln.SurvivorCompletion Completion, Kiln.EntityId DisplacedNpc, int Steps) -> void
+Kiln.SurvivorSummonAcceptedEvent
+Kiln.SurvivorSummonAcceptedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.SurvivorSummonAcceptedEvent.Player.get -> Kiln.EntityId
+Kiln.SurvivorSummonAcceptedEvent.Position.get -> Kiln.WorldPosition
+Kiln.SurvivorSummonAcceptedEvent.Survivor.get -> Kiln.SurvivorId
 Kiln.SurvivorSummonedEvent
+Kiln.SurvivorSummoningEvent
+Kiln.SurvivorSummoningEvent.Bed.get -> Kiln.EntityId
+Kiln.SurvivorSummoningEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.SurvivorSummoningEvent.Player.get -> Kiln.EntityId
+Kiln.SurvivorSummoningEvent.Position.get -> Kiln.WorldPosition?
+Kiln.SurvivorSummoningEvent.Survivor.get -> Kiln.SurvivorId
 Kiln.SurvivorToolGivenEvent
 Kiln.Survivors
 Kiln.WithheldExperienceKind
@@ -1946,6 +1975,7 @@ const Kiln.Survivors.MaxBedSearch = 16 -> double
 const Kiln.Survivors.ReadCapability = "survivors.read" -> string!
 const Kiln.Survivors.RecruitCapability = "survivors.recruit" -> string!
 const Kiln.Survivors.SummonCapability = "survivors.summon" -> string!
+const Kiln.Survivors.SummoningCapability = "survivors.summoning" -> string!
 override Kiln.Boss.Equals(object? obj) -> bool
 override Kiln.Boss.GetHashCode() -> int
 override Kiln.Boss.ToString() -> string!
@@ -2139,7 +2169,9 @@ override Kiln.SurvivorRecruitedEvent.ToString() -> string!
 override Kiln.SurvivorResult.Equals(object? obj) -> bool
 override Kiln.SurvivorResult.GetHashCode() -> int
 override Kiln.SurvivorResult.ToString() -> string!
+override Kiln.SurvivorSummonAcceptedEvent.ToString() -> string!
 override Kiln.SurvivorSummonedEvent.ToString() -> string!
+override Kiln.SurvivorSummoningEvent.ToString() -> string!
 override Kiln.SurvivorToolGivenEvent.ToString() -> string!
 override Kiln.WorldDifficulty.Equals(object? obj) -> bool
 override Kiln.WorldDifficulty.GetHashCode() -> int
@@ -2356,6 +2388,7 @@ static Kiln.Quests.ChatLanguage.set -> void
 static Kiln.Quests.Complete(string! quest, Kiln.QuestHolder holder) -> Kiln.QuestResult!
 static Kiln.Quests.Define(Kiln.QuestDefinition! quest) -> Kiln.QuestDefinition!
 static Kiln.Quests.DefineNpc(Kiln.QuestNpcDefinition! npc) -> Kiln.QuestNpcDefinition!
+static Kiln.Quests.DefineNpcCopies(string! id, string! template, int count) -> Kiln.NpcCopies!
 static Kiln.Quests.Definitions.get -> System.Collections.Generic.IReadOnlyList<Kiln.QuestDefinition!>!
 static Kiln.Quests.EnsureStarted() -> void
 static Kiln.Quests.Evaluate(Kiln.QuestCondition! condition, Kiln.QuestContext! context) -> bool

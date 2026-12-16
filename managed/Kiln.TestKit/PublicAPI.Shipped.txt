@@ -1571,6 +1571,7 @@ Kiln.TestKit.KilnHarness.HasLog(string! text, string? modId = null) -> bool
 Kiln.TestKit.KilnHarness.ImpactNatives.get -> Kiln.TestKit.HarnessImpactNatives!
 Kiln.TestKit.KilnHarness.Impacts.get -> Kiln.TestKit.HarnessImpacts!
 Kiln.TestKit.KilnHarness.Input.get -> Kiln.TestKit.HarnessInput!
+Kiln.TestKit.KilnHarness.IsAttachmentHidden(Kiln.CreatureAttachment! attachment) -> bool
 Kiln.TestKit.KilnHarness.Items.get -> Kiln.TestKit.HarnessItems!
 Kiln.TestKit.KilnHarness.Kill() -> void
 Kiln.TestKit.KilnHarness.KilnDirectory.get -> string!
@@ -1852,6 +1853,9 @@ Kiln.TestKit.Xunit.KilnTestSuite<TMod>.KilnTestSuite() -> void
 [KILNX035]Kiln.TestKit.HarnessGameFunctions.SubscriberCount(string! id) -> int
 [KILNX035]Kiln.TestKit.HarnessGameFunctions.TriggerTap(string! functionId, string! tapName, Kiln.Registers initial = default(Kiln.Registers), nuint caller = 0) -> Kiln.Registers
 [KILNX035]Kiln.TestKit.KilnHarness.GameFunctions.get -> Kiln.TestKit.HarnessGameFunctions!
+[KILNX036]Kiln.TestKit.KilnHarness.LoadLibraryPackage(string! path) -> Kiln.TestKit.ModHandle!
+[KILNX036]Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.get -> bool
+[KILNX036]Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.init -> void
 const Kiln.TestKit.FakeCrosshair.Session = 1 -> uint
 const Kiln.TestKit.FakePhysicsCookHost.PendingReason = "game test pending: 16e-cc16e" -> string!
 const Kiln.TestKit.HarnessSpawn.PickupTemplate = "Base_LootPickup_Generic_Gravity" -> string!

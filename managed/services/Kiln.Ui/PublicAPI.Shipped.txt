@@ -777,7 +777,14 @@ Kiln.InventoryScreens
 Kiln.InventoryScreens.All = Kiln.InventoryScreens.Backpack | Kiln.InventoryScreens.Chest -> Kiln.InventoryScreens
 Kiln.InventoryScreens.Backpack = 1 -> Kiln.InventoryScreens
 Kiln.InventoryScreens.Chest = 2 -> Kiln.InventoryScreens
+Kiln.KeyAssignment
+Kiln.KeyAssignment.Default.get -> Kiln.KeyChord
+Kiln.KeyAssignment.Id.get -> string!
+Kiln.KeyAssignment.IsController.get -> bool
+Kiln.KeyAssignment.IsOverridden.get -> bool
+Kiln.KeyAssignment.Key.get -> Kiln.KeyChord
 Kiln.KeyBinding
+Kiln.KeyBinding.Assignments.get -> System.Collections.Generic.IReadOnlyList<Kiln.KeyAssignment!>!
 Kiln.KeyBinding.Category.get -> string!
 Kiln.KeyBinding.Consume.get -> bool
 Kiln.KeyBinding.Consume.set -> void
@@ -786,6 +793,8 @@ Kiln.KeyBinding.Description.get -> string!
 Kiln.KeyBinding.Dispose() -> void
 Kiln.KeyBinding.Enabled.get -> bool
 Kiln.KeyBinding.Enabled.set -> void
+Kiln.KeyBinding.Help.get -> Kiln.UiText?
+Kiln.KeyBinding.Help.set -> void
 Kiln.KeyBinding.Id.get -> string!
 Kiln.KeyBinding.IsDown.get -> bool
 Kiln.KeyBinding.Key.get -> Kiln.KeyChord
@@ -797,6 +806,7 @@ Kiln.KeyBinding.OnPress.set -> void
 Kiln.KeyBinding.OnRelease.get -> System.Action?
 Kiln.KeyBinding.OnRelease.set -> void
 Kiln.KeyBinding.PadKey.get -> Kiln.KeyChord
+Kiln.KeyBinding.SetContext(Kiln.KeyContext? context, string? value = null) -> void
 Kiln.KeyBinding.TakePresses() -> int
 Kiln.KeyBinding.WhileCapturing.get -> bool
 Kiln.KeyBinding.WhileCapturing.set -> void
@@ -812,6 +822,10 @@ Kiln.KeyChord.Mods.get -> Kiln.KeyMods
 Kiln.KeyChord.Mods.init -> void
 Kiln.KeyChord.VirtualKey.get -> uint
 Kiln.KeyChord.VirtualKey.init -> void
+Kiln.KeyContext
+Kiln.KeyContext.Active.get -> string?
+Kiln.KeyContext.Active.set -> void
+Kiln.KeyContext.KeyContext() -> void
 Kiln.KeyInput
 Kiln.KeyListenFlags
 Kiln.KeyListenFlags.Mouse = 1 -> Kiln.KeyListenFlags
@@ -834,8 +848,10 @@ Kiln.KeyMods.Alt = 4 -> Kiln.KeyMods
 Kiln.KeyMods.Ctrl = 1 -> Kiln.KeyMods
 Kiln.KeyMods.None = 0 -> Kiln.KeyMods
 Kiln.KeyMods.PadLB = 8 -> Kiln.KeyMods
+Kiln.KeyMods.PadLS = 128 -> Kiln.KeyMods
 Kiln.KeyMods.PadLT = 32 -> Kiln.KeyMods
 Kiln.KeyMods.PadRB = 16 -> Kiln.KeyMods
+Kiln.KeyMods.PadRS = 256 -> Kiln.KeyMods
 Kiln.KeyMods.PadRT = 64 -> Kiln.KeyMods
 Kiln.KeyMods.Shift = 2 -> Kiln.KeyMods
 Kiln.KeyOwnEnd
@@ -1652,6 +1668,7 @@ Kiln.UiCharacterPreview.Rotation.get -> float
 Kiln.UiCharacterPreview.Rotation.set -> void
 Kiln.UiCharacterPreview.Session.get -> ulong
 Kiln.UiCharacterPreview.State.get -> Kiln.UiCharacterPreviewState
+Kiln.UiCharacterPreview.Subject.get -> Kiln.EntityId?
 Kiln.UiCharacterPreview.Width.get -> int
 Kiln.UiCharacterPreviewState
 Kiln.UiCharacterPreviewState.Ended = 2 -> Kiln.UiCharacterPreviewState
@@ -3526,6 +3543,8 @@ Kiln.WorldOutline.State.get -> Kiln.OutlineState
 [KILNX033]Kiln.UiWidgetState.GestureBegin.get -> bool
 [KILNX033]Kiln.UiWidgetState.GestureEnd.get -> bool
 [KILNX033]Kiln.UiWidgetState.Height.get -> float
+[KILNX033]Kiln.UiWidgetState.HighlightedChoice.get -> int?
+[KILNX033]Kiln.UiWidgetState.HighlightedChoice.init -> void
 [KILNX033]Kiln.UiWidgetState.Hovered.get -> bool
 [KILNX033]Kiln.UiWidgetState.Id.get -> uint
 [KILNX033]Kiln.UiWidgetState.Id.init -> void
@@ -3634,6 +3653,7 @@ const Kiln.Render.WorldImageCapability = "ui.world_image" -> string!
 const Kiln.Ui.AmmoList.ListCapability = "ui.ammo.list" -> string!
 const Kiln.Ui.AmmoList.PickCapability = "ui.ammo.pick" -> string!
 const Kiln.Ui.CharacterPreviewCapability = "ui.character_preview" -> string!
+const Kiln.Ui.CharacterPreviewEntityCapability = "ui.character_preview.entity" -> string!
 const Kiln.Ui.ConfirmCapability = "ui.confirm" -> string!
 const Kiln.Ui.DamageNumbers.Capability = "ui.damage_numbers" -> string!
 const Kiln.Ui.DamageNumbers.MaxLabelTextBytes = 128 -> int
@@ -3898,8 +3918,12 @@ static Kiln.KeyBindings.FilePath.get -> string?
 static Kiln.KeyBindings.Find(string! id) -> Kiln.KeyBinding?
 static Kiln.KeyBindings.Rebind(string! id, Kiln.KeyChord key) -> bool
 static Kiln.KeyBindings.Rebind(string! id, string! key) -> bool
+static Kiln.KeyBindings.RebindSlot(string! id, string! slot, string! key) -> bool
 static Kiln.KeyBindings.Register(string! id, string! defaultKey, System.Action? onPress, string? description = null, string? category = null) -> Kiln.KeyBinding!
+static Kiln.KeyBindings.RegisterClickModifier(string! id, string! defaultKey, string? description = null, string? category = null) -> Kiln.KeyBinding!
+static Kiln.KeyBindings.RegisterSlots(string! id, string! defaultKey, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! additionalKeys, System.Action? onPress, string? description = null, string? category = null) -> Kiln.KeyBinding!
 static Kiln.KeyBindings.Reset(string! id) -> void
+static Kiln.KeyBindings.ResetSlot(string! id, string! slot) -> bool
 static Kiln.KeyChord.Parse(string! text) -> Kiln.KeyChord
 static Kiln.KeyChord.TryParse(string? text, out Kiln.KeyChord chord) -> bool
 static Kiln.KeyChord.operator !=(Kiln.KeyChord left, Kiln.KeyChord right) -> bool
@@ -4017,6 +4041,7 @@ static Kiln.Ui.Crafting.Current.get -> Kiln.CraftingScreen?
 static Kiln.Ui.Crafting.Describe(uint workshop = 0) -> string!
 static Kiln.Ui.Crafting.MenuAvailable.get -> bool
 static Kiln.Ui.CreateCharacterPreview(int width, int height) -> Kiln.UiCharacterPreview!
+static Kiln.Ui.CreateEntityPreview(Kiln.EntityId subject, int width, int height) -> Kiln.UiCharacterPreview!
 static Kiln.Ui.DamageNumbers.Available.get -> bool
 static Kiln.Ui.DamageNumbers.CopyLive(System.Collections.Generic.List<Kiln.DamageNumberSnapshot!>! destination) -> ulong
 static Kiln.Ui.DamageNumbers.Hidden.get -> bool

@@ -189,6 +189,24 @@ Kiln.CameraPath.Deconstruct(out System.Collections.Generic.IReadOnlyList<Kiln.Ca
 Kiln.CameraPath.Equals(Kiln.CameraPath? other) -> bool
 Kiln.CameraPath.Keys.get -> System.Collections.Generic.IReadOnlyList<Kiln.CameraKey!>!
 Kiln.CameraPath.Keys.init -> void
+Kiln.CameraPickRay
+Kiln.CameraPickRay.<Clone>$() -> Kiln.CameraPickRay!
+Kiln.CameraPickRay.At(double metres) -> Kiln.WorldPosition
+Kiln.CameraPickRay.CameraPickRay(Kiln.WorldPosition Origin, Kiln.WorldPosition Direction, double NearMetres, double FarMetres, ulong Frame, uint SessionGeneration) -> void
+Kiln.CameraPickRay.Deconstruct(out Kiln.WorldPosition Origin, out Kiln.WorldPosition Direction, out double NearMetres, out double FarMetres, out ulong Frame, out uint SessionGeneration) -> void
+Kiln.CameraPickRay.Direction.get -> Kiln.WorldPosition
+Kiln.CameraPickRay.Direction.init -> void
+Kiln.CameraPickRay.Equals(Kiln.CameraPickRay? other) -> bool
+Kiln.CameraPickRay.FarMetres.get -> double
+Kiln.CameraPickRay.FarMetres.init -> void
+Kiln.CameraPickRay.Frame.get -> ulong
+Kiln.CameraPickRay.Frame.init -> void
+Kiln.CameraPickRay.NearMetres.get -> double
+Kiln.CameraPickRay.NearMetres.init -> void
+Kiln.CameraPickRay.Origin.get -> Kiln.WorldPosition
+Kiln.CameraPickRay.Origin.init -> void
+Kiln.CameraPickRay.SessionGeneration.get -> uint
+Kiln.CameraPickRay.SessionGeneration.init -> void
 Kiln.CameraPose
 Kiln.CameraPose.<Clone>$() -> Kiln.CameraPose!
 Kiln.CameraPose.CameraPose(Kiln.WorldPosition Position, System.Numerics.Quaternion Rotation) -> void
@@ -337,6 +355,7 @@ Kiln.CameraVisualSnapshot.Frame.get -> ulong
 Kiln.CameraVisualSnapshot.Frame.init -> void
 Kiln.CameraVisualSnapshot.NearPlane.get -> float
 Kiln.CameraVisualSnapshot.NearPlane.init -> void
+Kiln.CameraVisualSnapshot.PickRay(System.Numerics.Vector2 pixel, System.Numerics.Vector2 viewportOrigin, System.Numerics.Vector2 viewportSize) -> Kiln.CameraPickRay?
 Kiln.CameraVisualSnapshot.Pose.get -> Kiln.CameraPose!
 Kiln.CameraVisualSnapshot.Pose.init -> void
 Kiln.CameraVisualSnapshot.Project(Kiln.WorldPosition point, System.Numerics.Vector2 viewportOrigin, System.Numerics.Vector2 viewportSize) -> Kiln.CameraProjection!
@@ -366,6 +385,9 @@ override Kiln.CameraOverride.ToString() -> string!
 override Kiln.CameraPath.Equals(object? obj) -> bool
 override Kiln.CameraPath.GetHashCode() -> int
 override Kiln.CameraPath.ToString() -> string!
+override Kiln.CameraPickRay.Equals(object? obj) -> bool
+override Kiln.CameraPickRay.GetHashCode() -> int
+override Kiln.CameraPickRay.ToString() -> string!
 override Kiln.CameraPose.Equals(object? obj) -> bool
 override Kiln.CameraPose.GetHashCode() -> int
 override Kiln.CameraPose.ToString() -> string!
@@ -413,6 +435,8 @@ static Kiln.CameraOverride.operator !=(Kiln.CameraOverride? left, Kiln.CameraOve
 static Kiln.CameraOverride.operator ==(Kiln.CameraOverride? left, Kiln.CameraOverride? right) -> bool
 static Kiln.CameraPath.operator !=(Kiln.CameraPath? left, Kiln.CameraPath? right) -> bool
 static Kiln.CameraPath.operator ==(Kiln.CameraPath? left, Kiln.CameraPath? right) -> bool
+static Kiln.CameraPickRay.operator !=(Kiln.CameraPickRay? left, Kiln.CameraPickRay? right) -> bool
+static Kiln.CameraPickRay.operator ==(Kiln.CameraPickRay? left, Kiln.CameraPickRay? right) -> bool
 static Kiln.CameraPose.LookAt(Kiln.WorldPosition position, Kiln.WorldPosition target, System.Numerics.Vector3 up) -> Kiln.CameraPose!
 static Kiln.CameraPose.operator !=(Kiln.CameraPose? left, Kiln.CameraPose? right) -> bool
 static Kiln.CameraPose.operator ==(Kiln.CameraPose? left, Kiln.CameraPose? right) -> bool

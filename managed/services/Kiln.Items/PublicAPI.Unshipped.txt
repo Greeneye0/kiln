@@ -1,8 +1,1 @@
 #nullable enable
-static Kiln.Items.Fuel.ReadUnitsPerCharge() -> uint?
-Kiln.GearChanges.Configs = 64 -> Kiln.GearChanges
-Kiln.GearState.ConfigOverrides.get -> System.Collections.Generic.IReadOnlyDictionary<uint, double>?
-static Kiln.Items.ConfigWriteAvailable.get -> bool
-static Kiln.Items.SetBuffDuration(Kiln.ItemInstanceRef item, double? seconds) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
-static Kiln.Items.SetItemConfig(Kiln.ItemInstanceRef item, uint configId, double? value) -> System.Threading.Tasks.Task<Kiln.GearResult!>!
-static Kiln.Items.SetItemConfigs(Kiln.ItemInstanceRef item, System.Collections.Generic.IReadOnlyDictionary<uint, double?>! changes) -> System.Threading.Tasks.Task<Kiln.GearResult!>!

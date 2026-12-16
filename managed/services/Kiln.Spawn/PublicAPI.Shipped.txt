@@ -28,6 +28,8 @@ Kiln.EntityInfo.EntityInfo(Kiln.EntityId Entity, System.Guid? Template, string? 
 Kiln.EntityInfo.Equals(Kiln.EntityInfo? other) -> bool
 Kiln.EntityInfo.IsTracked.get -> bool
 Kiln.EntityInfo.IsTracked.init -> void
+Kiln.EntityInfo.ItemId.get -> uint
+Kiln.EntityInfo.ItemId.init -> void
 Kiln.EntityInfo.Parent.get -> Kiln.EntityId
 Kiln.EntityInfo.Parent.init -> void
 Kiln.EntityInfo.Position.get -> Kiln.WorldPosition

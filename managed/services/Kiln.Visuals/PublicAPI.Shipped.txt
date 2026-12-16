@@ -1,9 +1,11 @@
 #nullable enable
 Kiln.CreatureAttachment
 Kiln.CreatureAttachment.DisplayName.get -> string!
+Kiln.CreatureAttachment.Hide(System.TimeSpan duration) -> System.IDisposable!
 Kiln.CreatureAttachment.Model.get -> Kiln.GameModelRef
 Kiln.CreatureAttachment.Parent.get -> Kiln.EntityRef
 Kiln.CreatureAttachment.Point.get -> string!
+Kiln.CreatureAttachment.TemplateName.get -> string!
 Kiln.CreatureAttachments
 Kiln.VisualColors
 Kiln.VisualColors.Color0.get -> Kiln.Color
@@ -51,6 +53,7 @@ Kiln.VisualSlot.Shield = 5 -> Kiln.VisualSlot
 Kiln.VisualSlot.UpperBody = 1 -> Kiln.VisualSlot
 Kiln.Visuals
 const Kiln.CreatureAttachments.ListCapability = "visuals.creature_attachments" -> string!
+const Kiln.CreatureAttachments.VisibilityCapability = "visuals.attachment_visibility" -> string!
 const Kiln.Visuals.ColorsCapability = "visuals.colors" -> string!
 const Kiln.Visuals.EquipmentCapability = "visuals.equipment" -> string!
 const Kiln.Visuals.GliderCapability = "visuals.glider" -> string!
@@ -60,6 +63,7 @@ override Kiln.VisualColors.GetHashCode() -> int
 override Kiln.VisualOverride.GetHashCode() -> int
 static Kiln.CreatureAttachments.DisplayName.get -> string!
 static Kiln.CreatureAttachments.List(Kiln.EntityRef creature) -> System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>!
+static Kiln.CreatureAttachments.ListForHiding(Kiln.EntityRef creature) -> System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>!
 static Kiln.CreatureAttachments.TryList(Kiln.EntityRef creature, out System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>! attachments, out string! reason) -> bool
 static Kiln.VisualColors.All(Kiln.Color color) -> Kiln.VisualColors
 static Kiln.VisualColors.operator !=(Kiln.VisualColors left, Kiln.VisualColors right) -> bool
@@ -86,6 +90,7 @@ static Kiln.Visuals.Set(Kiln.EntityId entity, System.ReadOnlySpan<Kiln.VisualOve
 static Kiln.Visuals.SetItemColors(Kiln.ItemInstanceRef item, Kiln.VisualColors colors) -> void
 static Kiln.Visuals.SetLocalPreview(Kiln.VisualOverride entry) -> void
 static Kiln.Visuals.SetLocalPreview(System.ReadOnlySpan<Kiln.VisualOverride> entries) -> void
+static Kiln.Visuals.TryGetModelBounds(Kiln.GameModelRef model, out System.Numerics.Vector3 min, out System.Numerics.Vector3 max) -> bool
 ~override Kiln.VisualColors.Equals(object obj) -> bool
 ~override Kiln.VisualColors.ToString() -> string
 ~override Kiln.VisualOverride.Equals(object obj) -> bool

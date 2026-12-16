@@ -414,6 +414,7 @@ Kiln.GameAttribute.BodyHeat = 4 -> Kiln.GameAttribute
 Kiln.GameAttribute.Health = 1 -> Kiln.GameAttribute
 Kiln.GameAttribute.Mana = 3 -> Kiln.GameAttribute
 Kiln.GameAttribute.Oxygen = 5 -> Kiln.GameAttribute
+Kiln.GameAttribute.ShroudTime = 6 -> Kiln.GameAttribute
 Kiln.GameAttribute.Stamina = 2 -> Kiln.GameAttribute
 Kiln.GameComboSpeed
 Kiln.GameComboSpeed.Combo.get -> System.TimeSpan
@@ -709,6 +710,39 @@ Kiln.ReleaseEvent.Spread.get -> float
 Kiln.ReleaseEvent.Spread.set -> void
 Kiln.ReleaseEvent.Weapon.get -> Kiln.ItemId
 Kiln.ReleaseHandler
+Kiln.ShroudTimeAreas
+Kiln.ShroudTimeAreas.Dangerous = 1 -> Kiln.ShroudTimeAreas
+Kiln.ShroudTimeAreas.None = 0 -> Kiln.ShroudTimeAreas
+Kiln.ShroudTimeAreas.Outside = 2 -> Kiln.ShroudTimeAreas
+Kiln.ShroudTimeGain
+Kiln.ShroudTimeGain.After.get -> int
+Kiln.ShroudTimeGain.After.init -> void
+Kiln.ShroudTimeGain.AppliedSeconds.get -> int
+Kiln.ShroudTimeGain.AppliedSeconds.init -> void
+Kiln.ShroudTimeGain.Before.get -> int
+Kiln.ShroudTimeGain.Before.init -> void
+Kiln.ShroudTimeGain.Deconstruct(out Kiln.ShroudTimeOutcome Outcome, out int Before, out int After, out int Maximum, out int AppliedSeconds) -> void
+Kiln.ShroudTimeGain.Equals(Kiln.ShroudTimeGain other) -> bool
+Kiln.ShroudTimeGain.Maximum.get -> int
+Kiln.ShroudTimeGain.Maximum.init -> void
+Kiln.ShroudTimeGain.Outcome.get -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeGain.Outcome.init -> void
+Kiln.ShroudTimeGain.ShroudTimeGain() -> void
+Kiln.ShroudTimeGain.ShroudTimeGain(Kiln.ShroudTimeOutcome Outcome, int Before, int After, int Maximum, int AppliedSeconds) -> void
+Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Applied = 1 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.AreaDenied = 8 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Dead = 5 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.DeathFog = 7 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Expired = 9 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Full = 11 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Indeterminate = 12 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.InvalidAmount = 2 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.InvalidRange = 10 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.SessionChanged = 4 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.Unavailable = 0 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.UnknownFog = 6 -> Kiln.ShroudTimeOutcome
+Kiln.ShroudTimeOutcome.WrongPhase = 3 -> Kiln.ShroudTimeOutcome
 Kiln.WeaponCategory
 Kiln.WeaponCategory.DisplayName.get -> string!
 Kiln.WeaponCategory.Equals(Kiln.WeaponCategory other) -> bool
@@ -764,6 +798,7 @@ override Kiln.PlayerHostilityStatus.GetHashCode() -> int
 override Kiln.PlayerHostilityStatus.ToString() -> string!
 override Kiln.RegenEvent.ToString() -> string!
 override Kiln.ReleaseEvent.ToString() -> string!
+override Kiln.ShroudTimeGain.GetHashCode() -> int
 override Kiln.WeaponCategory.GetHashCode() -> int
 override Kiln.WeaponCategory.ToString() -> string!
 static Kiln.ActionSpeed.Available.get -> bool
@@ -812,8 +847,10 @@ static Kiln.Attributes.Ids(Kiln.GameAttribute attribute) -> Kiln.AttributeIds?
 static Kiln.Attributes.ItemBonuses(Kiln.ItemId item) -> System.Collections.Generic.IReadOnlyList<Kiln.ModAttributeBonus>!
 static Kiln.Attributes.ModValue(Kiln.EntityId entity, Kiln.AttributeId id) -> double?
 static Kiln.Attributes.Mods.get -> System.Collections.Generic.IReadOnlyList<Kiln.ModAttribute!>!
+static Kiln.Attributes.RestoreShroudTime(Kiln.PlayerInputSession collector, int seconds, Kiln.ShroudTimeAreas areas = Kiln.ShroudTimeAreas.Dangerous) -> Kiln.ShroudTimeGain
 static Kiln.Attributes.Set(Kiln.EntityId entity, Kiln.GameAttribute attribute, int value) -> int
 static Kiln.Attributes.Set(Kiln.EntityId entity, uint attributeId, int value) -> int
+static Kiln.Attributes.ShroudTimeRestoreAvailable.get -> bool
 static Kiln.Attributes.TryAdd(Kiln.EntityId entity, Kiln.GameAttribute attribute, int delta, out Kiln.AttributeReading result) -> bool
 static Kiln.Attributes.TrySet(Kiln.EntityId entity, Kiln.GameAttribute attribute, int value, out Kiln.AttributeReading result) -> bool
 static Kiln.Combat.AddHealingReceived(Kiln.EntityId entity, double share) -> System.IDisposable!
@@ -882,6 +919,8 @@ static Kiln.RegenPools.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.
 static Kiln.RegenPools.DisplayNameOf(Kiln.RegenPool pool) -> string!
 static Kiln.RegenPools.get_DisplayName(Kiln.RegenPool pool) -> string!
 static Kiln.ReleaseEvent.SequenceIdOf(System.Guid sequence) -> uint
+static Kiln.ShroudTimeGain.operator !=(Kiln.ShroudTimeGain left, Kiln.ShroudTimeGain right) -> bool
+static Kiln.ShroudTimeGain.operator ==(Kiln.ShroudTimeGain left, Kiln.ShroudTimeGain right) -> bool
 static Kiln.WeaponCategory.operator !=(Kiln.WeaponCategory left, Kiln.WeaponCategory right) -> bool
 static Kiln.WeaponCategory.operator ==(Kiln.WeaponCategory left, Kiln.WeaponCategory right) -> bool
 static readonly Kiln.DamageOptions.Default -> Kiln.DamageOptions!
@@ -899,4 +938,6 @@ virtual Kiln.ReleaseHandler.Invoke(ref Kiln.ReleaseEvent release) -> void
 ~override Kiln.ModAttributeBonus.Equals(object obj) -> bool
 ~override Kiln.ModAttributeValues.Equals(object obj) -> bool
 ~override Kiln.ModAttributeValues.ToString() -> string
+~override Kiln.ShroudTimeGain.Equals(object obj) -> bool
+~override Kiln.ShroudTimeGain.ToString() -> string
 ~override Kiln.WeaponCategory.Equals(object obj) -> bool

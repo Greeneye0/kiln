@@ -116,6 +116,16 @@ Kiln.IconState.Failed = 3 -> Kiln.IconState
 Kiln.IconState.None = 0 -> Kiln.IconState
 Kiln.IconState.Pending = 1 -> Kiln.IconState
 Kiln.IconState.Served = 2 -> Kiln.IconState
+Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.Caustics = 1 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.FlowMask = 4 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.FlowNormal = 3 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.ShorelineMask = 8 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.ShorelineNormal = 7 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.ShorelineWave = 9 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.WaterfallMask = 6 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.WaterfallNormal = 5 -> Kiln.WaterTextureSlot
+Kiln.WaterTextureSlot.WaveNormal = 2 -> Kiln.WaterTextureSlot
 [KILNX032]Kiln.AssetLayer
 [KILNX032]Kiln.AssetLayer.<Clone>$() -> Kiln.AssetLayer!
 [KILNX032]Kiln.AssetLayer.AssetLayer(string! Who, string? Mod, int Generation, string! Via, string! Origin, string! Source, bool Served, string? State) -> void
@@ -198,6 +208,7 @@ static Kiln.Assets.OpenBlobCatalog(Kiln.BlobCatalogMode mode = Kiln.BlobCatalogM
 static Kiln.Assets.Override(Kiln.AssetKey key, byte[]! bytes) -> void
 static Kiln.Assets.OverrideBlob(Kiln.ContentHash hash, byte[]! bytes) -> void
 static Kiln.Assets.OverrideTexture(Kiln.AssetKey key, byte[]! png) -> void
+static Kiln.Assets.OverrideWaterTexture(Kiln.WaterTextureSlot slot, byte[]! png) -> void
 static Kiln.Assets.ReadBlob(Kiln.ContentHash hash) -> byte[]?
 static Kiln.Assets.ReadResidentBlob(Kiln.ContentHash hash) -> byte[]?
 static Kiln.Assets.ReadResource(Kiln.AssetKey key) -> byte[]?
