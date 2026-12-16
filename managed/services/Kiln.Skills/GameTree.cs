@@ -74,6 +74,17 @@ internal static unsafe class SkillsNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct TableEx
+    {
+        public Table Base;
+        public IntPtr ShadowScope, ShadowLevel, ShadowReset, ShadowLinked;
+        public IntPtr CostSet, CostPaid, CostPaidSet, CostDiscount, CostClient, CostSeq, CostWait, CostForget;
+        public IntPtr CostUnlock;
+        public delegate* unmanaged[Cdecl]<uint, uint*, uint, uint*, int> DisconnectedNative;
+        public delegate* unmanaged[Cdecl]<int, int*, int> BridgeState;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct ShadowEntry
     {
         public uint Node;
@@ -127,6 +138,48 @@ internal static unsafe class SkillsNative
     }
 
     public const int Ok = 0, BufferTooSmall = 5, WrongThread = 4, Unavailable = 3, NotFound = 2;
+
+    /// <summary>Native nodes in <paramref name="e"/>'s UnlockedSkillNodes not reached from any root under the current
+    /// tree and shadow table (kiln#323: used after an over-budget shadow reset so bridged native nodes do not stay
+    /// stranded). Tick thread.</summary>
+    public static uint[] DisconnectedNative(EntityId e)
+    {
+        var t = T;
+        if (t == null || t->Size < (uint)sizeof(TableEx)) return [];
+        var ex = (TableEx*)t;
+        if (ex->DisconnectedNative == null) return [];
+        uint n = 0;
+        var rc = ex->DisconnectedNative(e.Value, null, 0, &n);
+        if (rc != Ok || n == 0) return [];
+        var buf = new uint[n];
+        fixed (uint* p = buf) rc = ex->DisconnectedNative(e.Value, p, n, &n);
+        if (rc != Ok && rc != BufferTooSmall) return [];
+        var count = (int)Math.Min(n, (uint)buf.Length);
+        return count == buf.Length ? buf : buf[..count];
+    }
+
+    /// <summary>True when this process's <c>skills/TreeConnected</c> hook is active, false when off, null on older
+    /// native builds that do not expose <c>bridge_state</c> (kiln#323).</summary>
+    public static bool? BridgesActive()
+    {
+        var t = T;
+        if (t == null || t->Size < (uint)sizeof(TableEx)) return null;
+        var ex = (TableEx*)t;
+        if (ex->BridgeState == null) return null;
+        int active = 0;
+        return ex->BridgeState(-1, &active) == Ok ? active != 0 : null;
+    }
+
+    /// <summary>Remote client: sets the server's shadow-to-native bridge state (null clears the override back to local
+    /// <c>TreeConnected</c> state for solo hosting or disconnection; kiln#323).</summary>
+    public static void SetRemoteBridges(bool? enabled)
+    {
+        var t = T;
+        if (t == null || t->Size < (uint)sizeof(TableEx)) return;
+        var ex = (TableEx*)t;
+        if (ex->BridgeState == null) return;
+        ex->BridgeState(enabled switch { true => 1, false => 0, null => 2 }, null);
+    }
 
     /// <summary>Calls a "fill a text buffer" function until the buffer is big enough.</summary>
     public static string Text(Func<IntPtr, nuint, IntPtr, int> call, out int rc)

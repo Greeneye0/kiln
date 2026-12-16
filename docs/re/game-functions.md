@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.33, stable
+- Version: 0.1.34, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -409,7 +409,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `skills.nodeSet` | Players: Skill Node Set | both | any | service | call, observe, before, after, cancel, override | `-` | `skills/NodeSet` | - |
 | `skills.pointsSpent` | Players: Skill Points Spent | both | any | service | call, observe, before, after | `-` | `skills/PointsSpent` | - |
 | `skills.reachable` | Players: Skill Reachable | both | any | service | call, observe, before, after, cancel, override | `-` | `skills/Reachable` | - |
-| `skills.treeConnected` | Players: Skill Tree Connected | both | any | service | call | `skills.functions` | `skills/TreeConnected` | - |
+| `skills.treeConnected` | Players: Skill Tree Connected | both | any | service | call, observe, before, after, cancel, override | `skills.functions` | `skills/TreeConnected` | - |
 | `skills.uiRebuild` | Players: Skill Ui Rebuild | both | any | service | call | `skills.functions` | `skills/UiRebuild` | - |
 | `players.updatePlayerLevelStats` | Players: Update Player Level Stats | both | jobWorker | internal | observe, before, after | `players.xp_gained` | `players/UpdatePlayerLevelStats` | - |
 | `quests.blockStore` | Quests: Block Store | both | any | service | call | `quests.knowledge` | `quests/BlockStore` | - |

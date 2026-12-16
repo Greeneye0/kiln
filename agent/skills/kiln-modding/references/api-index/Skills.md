@@ -190,7 +190,7 @@ enum: Integer, Percent
 ## GameShadowMessage — Server to client: the local player's shadow levels.
 - `GameShadowMessage(Dictionary<string, int> Levels, long Revision)`
 - `Levels { get; init; } -> Dictionary<string, int>` — The player's shadow levels: `"0x<node id>"` to level.
-- `Revision { get; init; } -> long` — Reserved: the server sends 0 and the client does not read it.
+- `Revision { get; init; } -> long` — Bridge-state marker since 0.2.0-dev.33.9 (kiln#323): 1 = server shadow-to-native bridges on, 2 = server bridges off...
 
 ## GameShadowState — A character's levels of shadow nodes (carried character data "gameShadow" of Kiln.Skills' data owner).
 - `Levels { get; set; } -> Dictionary<string, int>` — "0x\<node id>" -> level.

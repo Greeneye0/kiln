@@ -6,7 +6,7 @@ This page lists the built-in game functions a mod may call or hook, and the poin
 
 From mod API 0.2.64, both C# views and the native registry also list [community game functions](../community-libraries.md#share-a-game-function) while their providers are loaded. Look them up by provider and member ID, such as `orchard:api.harvest`. Use the provider's typed contract with `Context.Libraries` to call or hook the function. Compatible [numeric hooks](../../services/hooks.md#share-a-hook-with-another-mod) share the same subscription order and override winner. The table below covers built-in entries.
 
-- Version: 0.1.33, stable
+- Version: 0.1.34, stable
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)
@@ -242,7 +242,7 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `skills.nodeSet` | Players: Skill Node Set | both | any | service | call, observe, before, after, cancel, override | `-` | - |
 | `skills.pointsSpent` | Players: Skill Points Spent | both | any | service | call, observe, before, after | `-` | - |
 | `skills.reachable` | Players: Skill Reachable | both | any | service | call, observe, before, after, cancel, override | `-` | - |
-| `skills.treeConnected` | Players: Skill Tree Connected | both | any | service | call | `skills.functions` | - |
+| `skills.treeConnected` | Players: Skill Tree Connected | both | any | service | call, observe, before, after, cancel, override | `skills.functions` | - |
 | `skills.uiRebuild` | Players: Skill Ui Rebuild | both | any | service | call | `skills.functions` | - |
 | `quests.blockStore` | Quests: Block Store | both | any | service | call | `quests.knowledge` | - |
 | `quests.changeListAppend` | Quests: Change List Append | both | any | service | call | `quests.changes` | - |
@@ -2838,7 +2838,7 @@ Game function.
 - Stable id: `0x0036017a`
 - Side and thread: both, any
 - Tier: service; capability: `skills.functions`
-- Stages: call
+- Stages: call, observe, before, after, cancel, override
 - Arguments: 0 `ui`: pointer (ArgInt), 1 `tree`: pointer (ArgInt)
 - Returns: bool
 

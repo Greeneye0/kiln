@@ -171,6 +171,7 @@ struct ShadowNode {
 struct RepairNode {
     uint32_t id = 0;
     uint8_t type = 0, max_level = 0;
+    uint32_t index = 0;  // tree index (< 256 for native nodes: bit in PlayerSkillsUi.skillUnlockMasks)
     std::vector<uint32_t> links;
 };
 

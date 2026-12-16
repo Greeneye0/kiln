@@ -324,7 +324,7 @@ struct World {
     std::unique_ptr<Pager> pager;
     std::vector<std::string> faults;
 
-    World(const Tree& t, const PageLayout* kiln, bool enabled = true) : tree(t) {
+    World(const Tree& t, const PageLayout* kiln, bool enabled = true, BridgePolicy policy = {}) : tree(t) {
         mem.a = &arena;
         records = arena.alloc(0x80);
         const size_t nwords = (t.map_cap + 63) / 64;
@@ -349,7 +349,8 @@ struct World {
         hud = arena.alloc(G::STATE_SIZE);
         ops.w = this;
         if (kiln && !g_vanilla_only) {
-            pager = std::make_unique<Pager>(mem, ops, *kiln, [this](const char* what) { faults.emplace_back(what); });
+            pager = std::make_unique<Pager>(mem, ops, *kiln, [this](const char* what) { faults.emplace_back(what); },
+                                            std::move(policy));
             if (enabled) pager->enable();
         }
     }
@@ -1498,6 +1499,210 @@ void test_changes() {
     }
 }
 
+void test_bridge_policy() {
+    if (g_vanilla_only) return;
+    std::puts("== kiln#323: client SKILLS page bridge policy (inline and sidecar)");
+    const PageLayout l = client_layout();
+
+    // Build either an inline tree (<= 256 nodes) or a sidecar tree (> 256 nodes) containing:
+    //   Root -> Guardian -> EvasionAttack (native)
+    //   Root -> sb_start -> spellblade (shadow) -> EvasionAttack
+    auto make_bridge_tree = [](bool sidecar_size) {
+        Tree t;
+        t.map_cap = sidecar_size ? 512 : 64;
+        const uint32_t kRoot = 0x100u, kGuardian = 0x101u, kEvasion = 0x102u;
+        const uint32_t kSbStart = 0x201u, kSpellblade = 0x202u;
+        auto add = [&](uint32_t id, uint32_t slot, uint8_t type, uint16_t cost, bool unlocked, float x, float y) {
+            Node nd;
+            nd.id = id;
+            nd.slot = slot;
+            nd.type = type;
+            nd.cost = cost;
+            nd.unlocked = unlocked ? 1 : 0;
+            nd.level = unlocked ? 1 : 0;
+            nd.x = x;
+            nd.y = y;
+            t.nodes.push_back(nd);
+        };
+        add(kRoot, 0, 0, 0, false, 100.0f, 100.0f);
+        add(kGuardian, 1, 1, 2, false, 200.0f, 100.0f);
+        add(kEvasion, 2, 1, 4, false, 300.0f, 100.0f);
+        add(kSbStart, 3, 1, 1, false, 100.0f, 250.0f);
+        add(kSpellblade, 4, 1, 2, false, 250.0f, 250.0f);
+        t.links = {{kRoot, kGuardian}, {kGuardian, kEvasion}, {kRoot, kSbStart}, {kSbStart, kSpellblade},
+                   {kSpellblade, kEvasion}};
+        if (sidecar_size) {
+            for (uint32_t i = 5; i < 264; ++i) {
+                add(0x300u + i, i, 1, 1, false, 600.0f + static_cast<float>(i % 20) * 30.0f,
+                    100.0f + static_cast<float>(i / 20) * 30.0f);
+                t.links.emplace_back(i == 5 ? kGuardian : 0x300u + i - 1, 0x300u + i);
+            }
+        }
+        return t;
+    };
+
+    constexpr uint32_t kGuardian = 0x101u, kEvasion = 0x102u, kSbStart = 0x201u, kSpellblade = 0x202u;
+    auto is_shadow = [](uint32_t id) { return id == kSbStart || id == kSpellblade; };
+
+    for (bool sidecar_size : {false, true}) {
+        bool blocked = false;
+        BridgePolicy policy{[&blocked]() { return blocked; }, is_shadow};
+        Tree t = make_bridge_tree(sidecar_size);
+        World k(t, &l, true, policy);
+        k.in.view_half = 1e9f;
+
+        auto set_unlocked = [&](uint32_t id, bool on) {
+            const uintptr_t r = k.rec_of(id);
+            put<uint8_t>(r + G::R_UNL, on ? 1 : 0);
+            put<uint8_t>(r + G::R_LVL, on ? 1 : 0);
+        };
+        auto hover = [&](uint32_t id) {
+            k.in.mouse = id;
+            k.frame();
+            k.frame();
+        };
+
+        // Case 1: Bridges enabled (!blocked) -> learning sb_start + spellblade makes EvasionAttack learnable!
+        blocked = false;
+        set_unlocked(kSbStart, true);
+        set_unlocked(kSpellblade, true);
+        hover(kEvasion);
+        CHECK(k.pager->served() == (sidecar_size ? 1u : 0u));
+        k.in.learn = true;
+        CHECK(k.frame().learned == kEvasion);
+
+        // Respec with bridges enabled (!blocked): spellblade cannot be unlearned while EvasionAttack has no Guardian
+        // path; once Guardian is learned, Guardian can be unlearned via spellblade, and spellblade can be unlearned
+        // once Guardian provides an alternate native path (both inline <= 256 and sidecar > 256).
+        k.in.respec = true;
+        hover(kSpellblade);
+        k.in.unlearn = true;
+        CHECK(k.frame().unlearned == 0);  // EvasionAttack hangs solely on spellblade!
+        set_unlocked(kGuardian, true);
+        hover(kGuardian);
+        k.in.unlearn = true;
+        CHECK(k.frame().unlearned == kGuardian);  // EvasionAttack stays anchored via spellblade!
+        set_unlocked(kGuardian, true);
+        hover(kSpellblade);
+        k.in.unlearn = true;
+        CHECK(k.frame().unlearned == kSpellblade);  // Guardian provides alternate native path!
+        k.in.respec = false;
+
+        // Case 2: Fallback (TreeConnected unavailable -> blocked == true):
+        // With only sb_start + spellblade learned, EvasionAttack is NOT learnable (no broken Unlock button!).
+        blocked = true;
+        set_unlocked(kGuardian, false);
+        set_unlocked(kEvasion, false);
+        set_unlocked(kSbStart, true);
+        set_unlocked(kSpellblade, true);
+        hover(kEvasion);
+        k.in.learn = true;
+        CHECK(k.frame().learned == 0);  // shadow -> native blocked on BOTH inline and sidecar!
+
+        // A native node adjacent to BOTH a learned vanilla node (Guardian) AND a learned shadow node (spellblade)
+        // MUST remain learnable when blocked == true (filter_inline_reachable / update_sidecar must never hide it!).
+        set_unlocked(kGuardian, true);
+        hover(kEvasion);
+        k.in.learn = true;
+        CHECK(k.frame().learned == kEvasion);
+
+        // Native -> shadow (#286) STILL works when blocked == true!
+        set_unlocked(kSbStart, false);
+        set_unlocked(kSpellblade, false);
+        set_unlocked(kGuardian, true);
+        set_unlocked(kEvasion, true);
+        hover(kSpellblade);
+        k.in.learn = true;
+        CHECK(k.frame().learned == kSpellblade);
+
+        // Respec with blocked == true (BOTH inline <= 256 and sidecar > 256): neither root_walk_inline nor
+        // root_walk_sidecar walks shadow -> native, so Guardian cannot be unlearned even if sb_start + spellblade are unlocked.
+        set_unlocked(kSbStart, true);
+        set_unlocked(kSpellblade, true);
+        k.in.respec = true;
+        hover(kGuardian);
+        k.in.unlearn = true;
+        CHECK(k.frame().unlearned == 0);
+        k.in.respec = false;
+        CHECK(!k.pager->faulted() && k.faults.empty());
+    }
+
+    // Reversed {shadow, root} link order (LinkDef {"from": "shadow", "to": "root"}) stays reachable and unlearnable
+    // under both blocked == false and blocked == true, on inline and sidecar trees.
+    for (bool sidecar_size : {false, true}) {
+        bool blocked = true;
+        BridgePolicy policy{[&blocked]() { return blocked; }, is_shadow};
+        Tree t = make_bridge_tree(sidecar_size);
+        for (auto& lk : t.links)
+            if (lk.first == 0x100u && lk.second == kSbStart) std::swap(lk.first, lk.second);
+        World k(t, &l, true, policy);
+        k.in.view_half = 1e9f;
+        k.in.mouse = kSbStart;
+        k.frame();
+        k.frame();
+        k.in.learn = true;
+        CHECK(k.frame().learned == kSbStart);  // root -> shadow still works when stored as {shadow, root}
+        CHECK(!k.pager->faulted() && k.faults.empty());
+    }
+
+    // Concurrent world clear() during inline filter_inline_reachable / root_walk_inline defers cleanly without faulting Pager.
+    {
+        bool blocked = true;
+        BridgePolicy policy{[&blocked]() { return blocked; }, is_shadow};
+        Tree t = make_bridge_tree(/*sidecar_size=*/false);
+        World k(t, &l, true, policy);
+        k.in.view_half = 1e9f;
+        put<uint8_t>(k.rec_of(kGuardian) + G::R_UNL, 1);
+        put<uint8_t>(k.rec_of(kGuardian) + G::R_LVL, 1);
+        k.frame();  // prime inline page
+
+        // 1. Interrupted during filter_inline_reachable
+        k.mem.clear_at = k.rec_of(kGuardian) + G::R_UNL;
+        k.mem.clear_on_read = k.pager.get();
+        k.mem.bad_read = k.rec_of(kGuardian) + G::R_UNL;
+        k.d_update(k.page);
+        CHECK(!k.pager->faulted() && k.faults.empty());
+        k.mem.bad_read = 0;
+        k.mem.clear_at = 0;
+        k.frame();  // recovers cleanly
+
+        // 2. Interrupted during root_walk_inline
+        k.in.respec = true;
+        k.frame();
+        k.mem.clear_at = k.rec_of(kGuardian) + G::R_UNL;
+        k.mem.clear_on_read = k.pager.get();
+        k.mem.bad_read = k.rec_of(kGuardian) + G::R_UNL;
+        k.d_root_walk(k.page, get<uintptr_t>(k.page + G::ROOTS), 0, 0);
+        CHECK(!k.pager->faulted() && k.faults.empty());
+        k.mem.bad_read = 0;
+        k.mem.clear_at = 0;
+        k.in.respec = false;
+        k.frame();
+        CHECK(!k.pager->faulted() && k.faults.empty());
+    }
+
+    // Fault inside filter_inline_reachable cleanly faults Pager and falls back to ops_.update on the same frame.
+    {
+        bool blocked = true;
+        BridgePolicy policy{[&blocked]() { return blocked; }, is_shadow};
+        Tree t = make_bridge_tree(/*sidecar_size=*/false);
+        World k(t, &l, true, policy);
+        k.in.view_half = 1e9f;
+        put<uint8_t>(k.rec_of(kGuardian) + G::R_UNL, 1);
+        put<uint8_t>(k.rec_of(kGuardian) + G::R_LVL, 1);
+        k.frame();  // prime inline page
+        k.mem.bad_write = k.page + G::ENT + G::E_REACH;
+        k.frame();
+        CHECK(k.pager->faulted() && k.faults.size() == 1);
+        k.mem.bad_write = 0;
+        k.in.mouse = kEvasion;
+        k.frame();
+        k.frame();
+        k.in.learn = true;
+        CHECK(k.frame().learned == kEvasion);
+    }
+}
+
 void test_layout() {
     std::puts("== the layout's checks");
     const PageLayout l = client_layout();
@@ -1533,6 +1738,7 @@ int main(int argc, char** argv) {
     test_equivalence();
     test_274();
     test_changes();
+    test_bridge_policy();
     if (g_failed) {
         std::printf("FAIL test_page_overflow%s: %d of %d checks failed\n", g_vanilla_only ? " --vanilla" : "", g_failed,
                     g_checks);
