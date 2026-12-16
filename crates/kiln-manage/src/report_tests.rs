@@ -6999,3 +6999,39 @@ fn review_shroudforge_log_chronological_cap_redaction_cap_and_privacy_filter_pre
         }
     }
 }
+
+#[test]
+fn kr_2sxv_report_unlisted_wording_for_shroudforge_switched_off_hand_eml() {
+    let _sf_env = crate::own_loaders::test_shroudforge_env(None);
+    // Client: hand-placed EML folders switched off by ShroudForge must direct to MODS > Mods > ShroudForge, not Library/drop-ins.
+    let f = Fx::healthy("kr-2sxv-report");
+    f.w("kiln/plugins/kiln-shroudforge.dll", b"x");
+    f.w("kiln/plugins/shroudforge/shroudforge-runtime.dll", b"x");
+    f.w("mods/rusty_core/mod.json", br#"{"id":"rusty_core","name":"Rusty Core","version":"1.0.0"}"#);
+    f.w("mods/rusty_core/src/mod.lua", b"return {}");
+    f.w("mods/rusty_city/mod.json", br#"{"id":"rusty_city","name":"Rusty City","version":"1.0.0"}"#);
+    f.w("mods/rusty_city/src/mod.lua", b"return {}");
+    f.profile(
+        serde_json::json!(true),
+        serde_json::json!({"shroudforge": [{"id": "unifiedemltweaks", "version": "2.1.8", "path": "mods/unifiedemltweaks"}]}),
+    );
+    let r = build(&f.input());
+    let u = finding(&r, "unlisted-mods");
+    assert!(u.text.contains("mods/rusty_core") && u.text.contains("mods/rusty_city"), "{}", u.text);
+    assert!(u.text.contains("MODS > Mods > ShroudForge"), "{}", u.text);
+    assert!(u.text.contains("no Add button"), "{}", u.text);
+    assert!(!u.text.contains("turn on drop-ins for EML"), "must not tell player to turn on EML drop-ins: {}", u.text);
+
+    // Mixed: ShroudForge-switched-off EML folders + regular unlisted Kiln mod.
+    f.w("kiln/mods/extra-mod/kiln.mod.json", br#"{"id":"extra-mod","version":"1.0.0","apiVersion":"0.2"}"#);
+    f.profile(
+        serde_json::json!(false),
+        serde_json::json!({"shroudforge": [{"id": "unifiedemltweaks", "version": "2.1.8", "path": "mods/unifiedemltweaks"}]}),
+    );
+    let r_mixed = build(&f.input());
+    let u_mixed = finding(&r_mixed, "unlisted-mods");
+    assert!(u_mixed.text.contains("kiln/mods/extra-mod"), "{}", u_mixed.text);
+    assert!(u_mixed.text.contains("mods/rusty_core") && u_mixed.text.contains("mods/rusty_city"), "{}", u_mixed.text);
+    assert!(u_mixed.text.contains("MODS > Mods > ShroudForge"), "{}", u_mixed.text);
+    assert!(u_mixed.text.contains("Add it to the profile in the Library") || u_mixed.text.contains("add it to the profile in the Library"), "{}", u_mixed.text);
+}

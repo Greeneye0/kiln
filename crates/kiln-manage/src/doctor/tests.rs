@@ -2705,3 +2705,87 @@ fn review_stale_backup_chain_precision_proton_case_dinput8_hint_and_mod_sanitiza
         assert!(fix.lines.iter().any(|l| l.contains("enshrouded.kfc.bak")), "fix.lines must warn about stale backup: {:?}", fix.lines);
     }
 }
+
+#[test]
+fn kr_2sxv_shroudforge_switched_off_hand_eml_folders_point_to_ingame_menu_not_play() {
+    let _sf_env = crate::own_loaders::test_shroudforge_env(None);
+
+    // 1. Client with active ShroudForge mod + hand-placed EML folders (rusty_core, rusty_city) switched off by ShroudForge.
+    {
+        let fx = Fx::new("kr-2sxv-client", Platform::Windows);
+        fx.write("dinput8.dll", &kiln_proxy_dll());
+        fx.write("kiln/plugins/kiln-shroudforge.dll", b"x");
+        fx.write("kiln/plugins/shroudforge/shroudforge-runtime.dll", b"x");
+        fx.write("mods/rusty_core/mod.json", br#"{"id":"rusty_core","name":"Rusty Core","version":"1.0.0"}"#);
+        fx.write("mods/rusty_core/src/mod.lua", b"return {}");
+        fx.write("mods/rusty_city/mod.json", br#"{"id":"rusty_city","name":"Rusty City","version":"1.0.0"}"#);
+        fx.write("mods/rusty_city/src/mod.lua", b"return {}");
+        fx.write(
+            "kiln/profile.json",
+            br#"{"format":1,"id":"my-mods","name":"My mods","generation":1,"dropins":true,"mods":{"shroudforge":[{"id":"unifiedemltweaks","version":"2.1.8","path":"mods/unifiedemltweaks"}]}}"#,
+        );
+
+        let s = fx.scan();
+        let f = s.findings.iter().find(|f| f.id == "unlisted-mods").expect("unlisted-mods finding");
+        assert_eq!(f.check, Check::UnlistedMods);
+        assert_eq!(f.args.get("reason").map(String::as_str), Some("shroudforgeOff"));
+        assert_eq!(f.args["count"], "2");
+        assert!(f.args["mods"].contains("Rusty Core") && f.args["mods"].contains("Rusty City"), "{:?}", f.args);
+        assert!(f.text.contains("MODS > Mods > ShroudForge"), "{}", f.text);
+        assert!(f.text.contains("no Add button"), "{}", f.text);
+        assert!(!f.text.contains("each one has its own button to add it"), "{}", f.text);
+        let fix = f.fix.as_ref().expect("advice fix");
+        assert_eq!(fix.kind, FixKind::Advice, "must not offer bogus Open Play button: {fix:#?}");
+        assert!(fix.steps.iter().any(|s| s.contains("MODS > Mods > ShroudForge")), "{:?}", fix.steps);
+        assert!(report_finding(&s).is_none(), "advice finding must not surface as a doctor-offers repair");
+    }
+
+    // 2. Dedicated server: no in-game menu, directs player to remove hand-placed folder and add with Add mods.
+    {
+        let mut fx = Fx::new("kr-2sxv-server", Platform::Windows);
+        fx.install.kind = GameKind::Server;
+        fx.install.exe = crate::game::SERVER_EXE.into();
+        fx.write("dinput8.dll", &kiln_proxy_dll());
+        fx.write("kiln/plugins/kiln-shroudforge.dll", b"x");
+        fx.write("kiln/plugins/shroudforge/shroudforge-runtime.dll", b"x");
+        fx.write("mods/rusty_core/mod.json", br#"{"id":"rusty_core","name":"Rusty Core","version":"1.0.0"}"#);
+        fx.write("mods/rusty_core/src/mod.lua", b"return {}");
+        fx.write(
+            "kiln/profile.json",
+            br#"{"format":1,"id":"srv","name":"Server","generation":1,"dropins":true,"mods":{"shroudforge":[{"id":"unifiedemltweaks","version":"2.1.8","path":"mods/unifiedemltweaks"}]}}"#,
+        );
+
+        let s = fx.scan();
+        let f = s.findings.iter().find(|f| f.id == "unlisted-mods").expect("unlisted-mods finding");
+        assert_eq!(f.args.get("reason").map(String::as_str), Some("shroudforgeOffServer"));
+        assert!(f.text.contains("no in-game menu"), "{}", f.text);
+        assert_eq!(f.fix.as_ref().unwrap().kind, FixKind::Advice);
+    }
+
+    // 3. Mixed: both a ShroudForge-managed switched-off EML folder AND a regular unlisted Kiln mod.
+    {
+        let fx = Fx::new("kr-2sxv-mixed", Platform::Windows);
+        fx.write("dinput8.dll", &kiln_proxy_dll());
+        fx.write("kiln/plugins/kiln-shroudforge.dll", b"x");
+        fx.write("kiln/plugins/shroudforge/shroudforge-runtime.dll", b"x");
+        fx.write("mods/rusty_core/mod.json", br#"{"id":"rusty_core","name":"Rusty Core","version":"1.0.0"}"#);
+        fx.write("mods/rusty_core/src/mod.lua", b"return {}");
+        fx.write(
+            "kiln/mods/extra-mod/kiln.mod.json",
+            br#"{"id":"extra-mod","name":"Extra Mod","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Extra.dll","side":"both"}"#,
+        );
+        fx.write(
+            "kiln/profile.json",
+            br#"{"format":1,"id":"my-mods","name":"My mods","generation":1,"dropins":false,"mods":{"shroudforge":[{"id":"unifiedemltweaks","version":"2.1.8","path":"mods/unifiedemltweaks"}]}}"#,
+        );
+
+        let s = fx.scan();
+        let f = s.findings.iter().find(|f| f.id == "unlisted-mods").expect("unlisted-mods finding");
+        assert_eq!(f.args.get("reason").map(String::as_str), Some("mixedShroudforgeOff"));
+        assert_eq!(f.args["mods"], "Extra Mod");
+        assert_eq!(f.args["sfMods"], "Rusty Core");
+        assert_eq!(f.args["count"], "2");
+        assert!(f.text.contains("MODS > Mods > ShroudForge"), "{}", f.text);
+        assert_eq!(f.fix.as_ref().unwrap().kind, FixKind::Page, "Play page link stays for the regular unlisted mod");
+    }
+}

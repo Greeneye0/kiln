@@ -48,7 +48,7 @@ import beastmasterSchema from "../../../schema/examples/config-schema-emf.json";
 import kilnJsonSnapshot from "../data/kiln-json.snapshot.json";
 import { MOD_KINDS, emptyMods } from "./kinds";
 import { DROPIN_KINDS, dropinKinds } from "../pages/profiles/dropins";
-import { deselectedFor, partRows, resolveParts, selectParts } from "../shell/parts";
+import { deselectedFor, partRows, partsFor, resolveParts, selectParts } from "../shell/parts";
 
 /** Kiln's own four kinds (the drop-in folders); MOD_KINDS (./kinds.ts) has every kind. */
 const KINDS: ModKind[] = ["kiln", "native", "plugin", "emf"];
@@ -2258,7 +2258,7 @@ const handlers: Record<string, Handler> = {
     const g = gameOf(gameId);
     if (running[gameId]) reject("game_running", "Close the game first.");
     const b = bundles.find((x) => x.version === version) ?? reject("not_found", `No bundle ${version}.`);
-    const opts = (a.options ?? {}) as { switchFromShroudforge?: boolean; components?: string[] | null; greeneye?: "off" | "missing" | "modified" | "unverified" };
+    const opts = (a.options ?? {}) as { switchFromShroudforge?: boolean; components?: string[] | null; without?: string[]; greeneye?: "off" | "missing" | "modified" | "unverified" };
     // like the backend: a part this side cannot take is refused before the task starts
     if (opts.components) {
       try { selectParts(b, g.kind, opts.components); }
@@ -2302,7 +2302,17 @@ const handlers: Record<string, Handler> = {
       // like the backend: Kiln files changed by hand are replaced, their copies kept in the install's backup; missing
       // ones are put back (there is nothing to keep)
       const changed = (st?.modified ?? []).filter((f) => !(st?.missingFiles ?? []).includes(f));
-      runtime[gameId] = { installed: true, receipt, proxy: kilnProxy, modified: [], upgradeAvailable: null };
+      const hasGePart = partsFor(b, g.kind).some((p) => p.name === "greeneye");
+      const geOff = hasGePart && !components.includes("greeneye") && deselected.includes("greeneye");
+      runtime[gameId] = {
+        installed: true,
+        receipt,
+        proxy: kilnProxy,
+        modified: [],
+        missingFiles: [],
+        upgradeAvailable: null,
+        ...(geOff ? { greeneye: "off" as const, greeneyeCanApply: true } : {}),
+      };
       emitGame(g.id, "status");
       const backup = changed.length ? `/home/player/.local/share/kiln/backups/install/${receipt.installId}/install-${now().replace(/[-:]/g, "").slice(0, 15)}Z` : null;
       // the active profile, written again for this runtime (quick::resume_active): a planned report stands for what it kept

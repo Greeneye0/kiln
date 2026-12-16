@@ -86,10 +86,10 @@ export function notifyRuntimeRepair(e: unknown, open: () => void): boolean {
   return true;
 }
 
-/** Install (or update to, or roll back to) `b` in the game, as Runtime's buttons do. */
-export function installBundle(qc: QueryClient, game: GameInstall, b: RuntimeBundle, bundles: RuntimeBundle[], current: string | null, opts: api.InstallOptions = {}) {
+/** Install (or update to, roll back to, or change parts of) `b` in the game, as Runtime's buttons do. */
+export function installBundle(qc: QueryClient, game: GameInstall, b: RuntimeBundle, bundles: RuntimeBundle[], current: string | null, opts: api.InstallOptions = {}, whatOverride?: string) {
   const back = !!current && b.version !== current && isOlder(b.version, current, bundles);
-  const what = !current ? t("shell.runtimeChange.installOf", { version: b.version }) : back ? t("shell.runtimeChange.rollbackTo", { version: b.version }) : t("shell.runtimeChange.updateTo", { version: b.version });
+  const what = whatOverride ?? (!current ? t("shell.runtimeChange.installOf", { version: b.version }) : back ? t("shell.runtimeChange.rollbackTo", { version: b.version }) : t("shell.runtimeChange.updateTo", { version: b.version }));
   return runRuntimeChange(qc, game, what, b.version, t("shell.play.kilnInstalled", { version: b.version }),
     () => (back && opts.components == null && !opts.switchFromShroudforge
       ? api.runtimeRollback(game.id, b.version) : api.runtimeInstall(game.id, b.version, opts)));

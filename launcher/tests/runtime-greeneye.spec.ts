@@ -199,3 +199,73 @@ test("open confirmation dialog reacts to steamUpdating/idle/unavailable/issue-ch
   ]);
   await expect(page.getByTestId("runtime-greeneye-action")).toHaveCount(0);
 });
+
+test("Change parts lets players re-enable turned-off parts (greeneye or eml) and toggle parts off on the installed version while keeping other choices intact", async ({ page }) => {
+  // Seed the bundle with the greeneye part before RuntimePage queries runtime_list.
+  await page.goto("/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await page.evaluate(() => {
+    const m = (window as unknown as Mock).__kilnMock;
+    m.clearInstallCalls();
+    // Both greeneye and eml are turned off, and greeneyeCanApply is false (no narrow GreenEye shortcut).
+    m.setGreeneyeRuntime({
+      components: ["core", "emf"],
+      deselected: ["greeneye", "eml"],
+      greeneye: "off",
+      greeneyeCanApply: false,
+    });
+    location.hash = "#/runtime";
+  });
+  await expect(page.getByRole("row").filter({ hasText: INSTALLED })).toBeVisible();
+
+  const partsList = page.getByRole("list", { name: "Parts" });
+  await expect(partsList.getByRole("listitem", { name: "greeneye: Turned off" })).toBeVisible();
+  await expect(partsList.getByRole("listitem", { name: "eml: Turned off" })).toBeVisible();
+  await expect(page.getByTestId("runtime-greeneye-action")).toHaveCount(0);
+
+  const changeBtn = page.getByTestId("runtime-change-parts");
+  await expect(changeBtn).toBeEnabled();
+  await expect(changeBtn).toHaveText("Change parts");
+  await changeBtn.click();
+
+  const dialog = page.getByRole("dialog", { name: "Change parts of Kiln 0.2.0-dev" });
+  await expect(dialog).toBeVisible();
+  const applyBtn = dialog.getByTestId("runtime-parts-apply");
+  // Nothing changed yet -> Apply disabled.
+  await expect(applyBtn).toBeDisabled();
+
+  // Checkboxes reflect actual installed parts (core/emf checked, greeneye/eml unchecked).
+  const geSwitch = dialog.getByRole("switch", { name: /^greeneye\b/ });
+  const emlSwitch = dialog.getByRole("switch", { name: /^eml\b/ });
+  const emfSwitch = dialog.getByRole("switch", { name: /^emf\b/ });
+  await expect(geSwitch).not.toBeChecked();
+  await expect(emlSwitch).not.toBeChecked();
+  await expect(emfSwitch).toBeChecked();
+
+  // Turn greeneye ON while keeping eml OFF -> Apply enables and updates only greeneye.
+  await dialog.getByText("greeneye", { exact: true }).click();
+  await expect(geSwitch).toBeChecked();
+  await expect(applyBtn).toBeEnabled();
+  await applyBtn.click();
+
+  await expect(page.locator(".k-toast").filter({ hasText: `Kiln ${INSTALLED} installed` })).toBeVisible({ timeout: 8000 });
+  const calls = await page.evaluate(() => (window as unknown as Mock).__kilnMock.installCalls());
+  expect(calls).toHaveLength(1);
+  expect(calls[0].version).toBe(INSTALLED);
+  expect(calls[0].options.components).toEqual(["core", "emf", "greeneye"]);
+  expect(calls[0].options.without).toContain("eml");
+  expect(calls[0].options.without).not.toContain("greeneye");
+
+  await expect(partsList.getByRole("listitem", { name: "greeneye: Installed" })).toBeVisible();
+  await expect(partsList.getByRole("listitem", { name: "eml: Turned off" })).toBeVisible();
+
+  // Now turn greeneye OFF via Change parts -> greeneye becomes Turned off again, emf stays Installed.
+  await page.evaluate(() => (window as unknown as Mock).__kilnMock.clearInstallCalls());
+  await changeBtn.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByText("greeneye", { exact: true }).click();
+  await dialog.getByTestId("runtime-parts-apply").click();
+  await expect(partsList.getByRole("listitem", { name: "greeneye: Turned off" })).toBeVisible({ timeout: 8000 });
+  await expect(partsList.getByRole("listitem", { name: "emf: Installed" })).toBeVisible();
+  await expect(partsList.getByRole("listitem", { name: "eml: Turned off" })).toBeVisible();
+});

@@ -87,6 +87,8 @@ pub enum Check {
     StartupLoader,
     /// Unified component inventory findings (mixed replacement proxies, unverified chaining, missing companions, unresolved loader names).
     MixedComponents,
+    /// Kiln runtime or .NET runtime DLLs mistakenly imported into the mod Library (KR-ZY7P).
+    RuntimeInLibrary,
 }
 
 /// Who carries a fix out.
@@ -380,9 +382,10 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
     findings.extend(check_mixed_components(&inv));
     let found = scan_found();
     if profile_file.is_some() {
-        findings.extend(unlisted_mods_finding(found));
+        findings.extend(unlisted_mods_finding(found, install.kind == GameKind::Server));
     }
     findings.extend(incomplete_emf_finding(found));
+    findings.extend(check_runtime_in_library(input.dirs));
     if !running && install.kind == GameKind::Client {
         findings.extend(check_startup_loader(input, log_boot.as_ref()));
     }
@@ -1346,7 +1349,7 @@ fn blank_profile() -> crate::profile::Profile {
     crate::report::profile_view(&file)
 }
 
-fn unlisted_mods_finding(found: &crate::found::FoundReport) -> Option<DoctorFinding> {
+fn unlisted_mods_finding(found: &crate::found::FoundReport, server: bool) -> Option<DoctorFinding> {
     if !found.kiln_installed {
         return None;
     }
@@ -1354,21 +1357,147 @@ fn unlisted_mods_finding(found: &crate::found::FoundReport) -> Option<DoctorFind
     if off.is_empty() {
         return None;
     }
-    let names: Vec<&str> = off.iter().map(|m| m.name.as_str()).collect();
+    let (sf_off, other): (Vec<&crate::found::FoundMod>, Vec<&crate::found::FoundMod>) =
+        off.iter().copied().partition(|m| m.is_shroudforge_switched_off());
+
+    if sf_off.is_empty() {
+        let names: Vec<&str> = other.iter().map(|m| m.name.as_str()).collect();
+        let mut args = BTreeMap::new();
+        args.insert("mods".into(), names.join(", "));
+        args.insert("count".into(), names.len().to_string());
+        return Some(DoctorFinding {
+            id: "unlisted-mods".into(),
+            check: Check::UnlistedMods,
+            level: Level::Warning,
+            title: format!(
+                "{} {} in the game folder {} load with your profile.",
+                names.len(),
+                if names.len() == 1 { "mod" } else { "mods" },
+                if names.len() == 1 { "doesn't" } else { "don't" }
+            ),
+            text: format!(
+                "{}. They're in the game folder, but your profile doesn't load them. On Play, each one has its own button to add it, \
+                 or leave a leftover out.",
+                names.join(", ")
+            ),
+            args,
+            fix: Some(Fix {
+                kind: FixKind::Page,
+                action: None,
+                changes: Vec::new(),
+                lines: Vec::new(),
+                undo: false,
+                game_closed: false,
+                version: None,
+                page: Some("/".into()),
+                steps: Vec::new(),
+                token: token_of(&["unlisted".into(), names.join(",")]),
+                blocked: None,
+            }),
+        });
+    }
+
+    if other.is_empty() {
+        let sf_names: Vec<&str> = sf_off.iter().map(|m| m.name.as_str()).collect();
+        let sf_list = sf_names.join(", ");
+        let one = sf_names.len() == 1;
+        let reason = if server { "shroudforgeOffServer" } else { "shroudforgeOff" };
+        let mut args = BTreeMap::new();
+        args.insert("mods".into(), sf_list.clone());
+        args.insert("count".into(), sf_names.len().to_string());
+        args.insert("reason".into(), reason.into());
+        let (text, steps) = if server {
+            (
+                format!(
+                    "{sf_list}. ShroudForge manages hand-placed EML folders while ShroudForge mods are active, and {} switched off. \
+                     A server has no in-game menu: remove the hand-placed folder from mods/ and add the mod with Add mods so Kiln places its own copy switched on.",
+                    if one { "it is" } else { "they are" }
+                ),
+                vec![
+                    format!("Remove the hand-placed folder for {sf_list} from mods/ on the server."),
+                    "Add the mod with Add mods so Kiln places its own copy, switched on, then restart the server.".into(),
+                ],
+            )
+        } else {
+            (
+                format!(
+                    "{sf_list}. ShroudForge manages hand-placed EML folders while ShroudForge mods are active, and {} switched off. \
+                     Play has no Add button for {}. Switch {} on in-game (MODS > Mods > ShroudForge) and restart, or remove the folder from mods/ and add the mod with Add mods.",
+                    if one { "it is" } else { "they are" },
+                    if one { "it" } else { "them" },
+                    if one { "it" } else { "them" }
+                ),
+                vec![
+                    "Start the game and open MODS > Mods > ShroudForge.".into(),
+                    format!("Switch on {sf_list}, then restart the game."),
+                    "Or, to let Kiln manage the mod instead, remove its hand-placed folder from mods/ and add the mod with Add mods.".into(),
+                ],
+            )
+        };
+        return Some(DoctorFinding {
+            id: "unlisted-mods".into(),
+            check: Check::UnlistedMods,
+            level: Level::Warning,
+            title: format!(
+                "{} {} in ShroudForge's folder {} switched off.",
+                sf_names.len(),
+                if one { "mod" } else { "mods" },
+                if one { "is" } else { "are" }
+            ),
+            text,
+            args,
+            fix: Some(Fix {
+                kind: FixKind::Advice,
+                action: None,
+                changes: Vec::new(),
+                lines: Vec::new(),
+                undo: false,
+                game_closed: false,
+                version: None,
+                page: None,
+                steps,
+                token: token_of(&["unlisted".into(), reason.into(), sf_names.join(",")]),
+                blocked: None,
+            }),
+        });
+    }
+
+    let other_names: Vec<&str> = other.iter().map(|m| m.name.as_str()).collect();
+    let sf_names: Vec<&str> = sf_off.iter().map(|m| m.name.as_str()).collect();
+    let other_list = other_names.join(", ");
+    let sf_list = sf_names.join(", ");
+    let reason = if server { "mixedShroudforgeOffServer" } else { "mixedShroudforgeOff" };
     let mut args = BTreeMap::new();
-    args.insert("mods".into(), names.join(", "));
-    args.insert("count".into(), names.len().to_string());
+    args.insert("mods".into(), other_list.clone());
+    args.insert("sfMods".into(), sf_list.clone());
+    args.insert("count".into(), off.len().to_string());
+    args.insert("reason".into(), reason.into());
+    let text = if server {
+        format!(
+            "On Play, you can add {other_list} to your profile. {sf_list} {} hand-placed in ShroudForge's folder and switched off \
+             (a server has no in-game menu): remove the folder from mods/ and add with Add mods so Kiln places its own copy switched on.",
+            if sf_names.len() == 1 { "is" } else { "are" }
+        )
+    } else {
+        format!(
+            "On Play, you can add {other_list} to your profile. {sf_list} {} hand-placed in ShroudForge's folder and switched off \
+             (Play has no Add button for {}): switch {} on in-game (MODS > Mods > ShroudForge) and restart, or remove the folder from mods/ and add with Add mods.",
+            if sf_names.len() == 1 { "is" } else { "are" },
+            if sf_names.len() == 1 { "it" } else { "them" },
+            if sf_names.len() == 1 { "it" } else { "them" }
+        )
+    };
     Some(DoctorFinding {
         id: "unlisted-mods".into(),
         check: Check::UnlistedMods,
         level: Level::Warning,
-        title: format!("{} {} in the game folder {} load with your profile.", names.len(), if names.len() == 1 { "mod" } else { "mods" },
-            if names.len() == 1 { "doesn't" } else { "don't" }),
-        text: format!(
-            "{}. They're in the game folder, but your profile doesn't load them. On Play, each one has its own button to add it, \
-             or leave a leftover out.",
-            names.join(", ")
+        title: format!(
+            "{} {} in the game folder {} load with your profile.",
+            off.len(),
+            if off.len() == 1 { "mod" } else { "mods" },
+            if off.len() == 1 { "doesn't" } else { "don't" }
         ),
+        text,
         args,
         fix: Some(Fix {
             kind: FixKind::Page,
@@ -1380,7 +1509,58 @@ fn unlisted_mods_finding(found: &crate::found::FoundReport) -> Option<DoctorFind
             version: None,
             page: Some("/".into()),
             steps: Vec::new(),
-            token: token_of(&["unlisted".into(), names.join(",")]),
+            token: token_of(&["unlisted".into(), reason.into(), other_names.join(","), sf_names.join(",")]),
+            blocked: None,
+        }),
+    })
+}
+
+fn check_runtime_in_library(dirs: &DataDirs) -> Option<DoctorFinding> {
+    let entries = crate::library::runtime_dll_entries(dirs);
+    if entries.is_empty() {
+        return None;
+    }
+    let count = entries.len();
+    let shown: Vec<&str> = entries.iter().take(5).map(|(_, name)| name.as_str()).collect();
+    let files = if count > shown.len() {
+        format!("{}, ...", shown.join(", "))
+    } else {
+        shown.join(", ")
+    };
+    let mut args = BTreeMap::new();
+    args.insert("count".into(), count.to_string());
+    args.insert("files".into(), files.clone());
+    let one = count == 1;
+    Some(DoctorFinding {
+        id: "runtime-in-library".into(),
+        check: Check::RuntimeInLibrary,
+        level: Level::Warning,
+        title: format!(
+            "{count} Kiln or .NET runtime {} in your Library.",
+            if one { "DLL is" } else { "DLLs are" }
+        ),
+        text: format!(
+            "Your Library holds {count} Kiln or .NET runtime {} imported as {} ({files}). {} not mods and can clutter your mod list. \
+             Close the game, remove any that were added to a profile, then open Settings > Mods & profiles > Library > Clean up.",
+            if one { "file" } else { "files" },
+            if one { "a mod" } else { "mods" },
+            if one { "It is" } else { "They are" }
+        ),
+        args,
+        fix: Some(Fix {
+            kind: FixKind::Advice,
+            action: None,
+            changes: Vec::new(),
+            lines: Vec::new(),
+            undo: false,
+            game_closed: false,
+            version: None,
+            page: None,
+            steps: vec![
+                "If any of those runtime DLLs were added to a profile, remove them from the profile first.".into(),
+                "Close Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.".into(),
+            ],
+            token: token_of(&["runtime-in-library".into(), count.to_string(), files]),
             blocked: None,
         }),
     })
@@ -2300,6 +2480,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::IncompleteEmfMods => "replace incomplete EMF mods",
                 Check::StartupLoader => "check startup loader",
                 Check::MixedComponents => "review mixed loader components",
+                Check::RuntimeInLibrary => "clean up runtime DLLs in Library",
             };
             format!("{label} ({})", f.id)
         })

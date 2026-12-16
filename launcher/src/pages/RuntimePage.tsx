@@ -9,7 +9,7 @@ import type { BootJson, InstallReceipt, InstallState, RunSide, RuntimeBundle } f
 import { qk, useGame, useGameStatus, useLaunchState, useRuntimeChanges, type RuntimeChange } from "../api/hooks";
 import { coreStep } from "../shell/chainCore";
 import { applyRuntimeGreeneye, runtimeGreeneyeAction, type RuntimeGreeneyeAction } from "../shell/greeneye";
-import { GREENEYE_DLL, GREENEYE_PART, isDefault, partRows, partsFor, resolveParts, selectParts, type PartState } from "../shell/parts";
+import { GREENEYE_DLL, GREENEYE_PART, installedParts, isDefault, partRows, partsFor, resolveParts, selectParts, type PartState } from "../shell/parts";
 import { installBundle, isOlder, runRuntimeChange } from "../shell/runtimeChange";
 import { ANTIVIRUS_DOCS, fewPaths, fileProblems } from "../shell/runtimeFiles";
 import { RuntimeFailure, WithoutPart } from "../shell/RuntimeFailure";
@@ -35,7 +35,7 @@ export default function RuntimePage() {
   const fresh = useQuery({ queryKey: qk.runtimeStatus(game?.id ?? ""), queryFn: () => api.runtimeStatus(game!.id), enabled: !!game });
   const [uninstall, setUninstall] = useState(false);
   const [switchSf, setSwitchSf] = useState<RuntimeBundle | null>(null);
-  const [pick, setPick] = useState<RuntimeBundle | null>(null);
+  const [pick, setPick] = useState<{ bundle: RuntimeBundle; mode: "install" | "parts" } | null>(null);
   const [confirmGreeneye, setConfirmGreeneye] = useState(false);
   const change = useRuntimeChanges((s) => (game ? s.last[game.id] : undefined));
   const { clear } = useRuntimeChanges.getState();
@@ -71,11 +71,14 @@ export default function RuntimePage() {
     setConfirmGreeneye(false);
   }, [game?.id, greeneyeKey]);
   useEffect(() => {
+    setPick(null);
+  }, [game?.id]);
+  useEffect(() => {
     if (!wantInstall || !rt || !bundles.data) return;
     setParams({}, { replace: true });
-    if (!rt.receipt && rt.proxy?.kind !== "shroudforge" && bundles.data[0]) setPick(bundles.data[0]);
+    if (!rt.receipt && rt.proxy?.kind !== "shroudforge" && bundles.data[0]) setPick({ bundle: bundles.data[0], mode: "install" });
     // after a launcher update: the runtime it brought
-    else if (rt.receipt && rt.upgradeAvailable) { const b = bundles.data.find((x) => x.version === rt.upgradeAvailable); if (b) setPick(b); }
+    else if (rt.receipt && rt.upgradeAvailable) { const b = bundles.data.find((x) => x.version === rt.upgradeAvailable); if (b) setPick({ bundle: b, mode: "install" }); }
   }, [wantInstall, rt, bundles.data, setParams]);
 
   if (!game) return <Page><PageHeader title={t("runtime.title")} sub={t("runtime.noGame")} /></Page>;
@@ -88,12 +91,16 @@ export default function RuntimePage() {
   // receipt files that are gone (an antivirus took one) apart from files there with other bytes (29.18, inbox 85)
   const files = fileProblems(st);
   const openGreeneye = confirmGreeneye && greeneyeAct ? greeneyeAct : null;
+  const canChangeParts = !!st?.installed && !!st.receipt && !sf && !st.repairBlocked
+    && !!installedBundle && partsFor(installedBundle, game.kind).some((p) => p.name !== "core");
+  const openPick = pick && (pick.mode !== "parts" || canChangeParts) ? pick : null;
 
   // the change is kept per game (useRuntimeChanges): its outcome outlives this page, and Play shows a failure
   // (shell/runtimeChange.ts, shared with Play's Install Kiln)
   const go = (what: string, version: string | null, label: string, start: () => Promise<string>) =>
     runRuntimeChange(qc, game, what, version, label, start).then(() => undefined);
-  const install = (b: RuntimeBundle, opts: api.InstallOptions = {}) => installBundle(qc, game, b, bundles.data ?? [], current, opts).then(() => undefined);
+  const install = (b: RuntimeBundle, opts: api.InstallOptions = {}, whatOverride?: string) =>
+    installBundle(qc, game, b, bundles.data ?? [], current, opts, whatOverride).then(() => undefined);
 
   const cols: Column<RuntimeBundle>[] = [
     { key: "v", header: t("runtime.version"), width: "minmax(0, 1.3fr)", render: (b) => (
@@ -111,7 +118,7 @@ export default function RuntimePage() {
       const repair = !st?.repairBlocked && b.version === current && (missing.length > 0 || damaged);
       const word = repair ? t(damaged ? "runtime.repair" : "runtime.reinstall") : b.version === current ? t("runtime.installed") : !current ? t("common.install") : older ? t("runtime.rollBack") : t("common.update");
       return (
-        <Button size="s" disabled={(b.version === current && !repair) || running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(b) : setPick(b))}>{word}</Button>
+        <Button size="s" disabled={(b.version === current && !repair) || running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(b) : setPick({ bundle: b, mode: "install" }))}>{word}</Button>
       );
     } },
   ];
@@ -130,7 +137,7 @@ export default function RuntimePage() {
       <PageHeader title={t("runtime.title")} sub={say} actions={st?.installed ? (
         <Button variant="danger" disabled={running || busy} onClick={() => setUninstall(true)}>{t("runtime.uninstall")}</Button>
       ) : newest && !sf ? (
-        <Button variant="primary" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick(newest)}>{t("common.install")}</Button>
+        <Button variant="primary" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick({ bundle: newest, mode: "install" })}>{t("common.install")}</Button>
       ) : undefined} />
       {running && <Banner tone="warn" title={t("runtime.running")}>{t("runtime.runningText")}</Banner>}
       {status.data?.steamUpdating && <Banner tone="warn" title={t("runtime.updating")}>{t("runtime.updatingText")}</Banner>}
@@ -142,7 +149,7 @@ export default function RuntimePage() {
       )}
       {files.missing.length > 0 && change?.state !== "running" && (
         <Banner tone="err" title={t("runtime.filesMissing")} actions={!st?.repairBlocked && installedBundle && (
-          <Button ref={files.changed.length === 0 ? repairButton : undefined} size="s" autoFocus={focusRepair && files.changed.length === 0} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick(installedBundle))}>{t("runtime.repair")}</Button>
+          <Button ref={files.changed.length === 0 ? repairButton : undefined} size="s" autoFocus={focusRepair && files.changed.length === 0} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick({ bundle: installedBundle, mode: "install" }))}>{t("runtime.repair")}</Button>
         )}>
           <div data-testid="runtime-missing-files">{rich("runtime.filesMissingText", { count: files.missing.length, files: <span className="k-mono">{fewPaths(files.missing, game.platform)}</span> })}</div>
           <div>
@@ -156,12 +163,12 @@ export default function RuntimePage() {
         </Banner>
       )}
       {files.changed.length > 0 && <Banner tone="warn" title={t("runtime.changed")} actions={!st?.repairBlocked && installedBundle && (
-        <Button ref={repairButton} size="s" autoFocus={focusRepair} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick(installedBundle))}>{t("runtime.repair")}</Button>
+        <Button ref={repairButton} size="s" autoFocus={focusRepair} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick({ bundle: installedBundle, mode: "install" }))}>{t("runtime.repair")}</Button>
       )}>{rich("runtime.changedText", { count: files.changed.length, files: <span className="k-mono">{fewPaths(files.changed, game.platform)}</span> })}{!installedBundle && bundles.isSuccess && !files.missing.length && <div>{t("runtime.filesMissingNoBundle", { count: files.changed.length, version: current ?? "" })}</div>}</Banner>}
       {st?.repairBlocked && <Banner tone="warn" title={t("runtime.repair")}>{st.repairBlocked}</Banner>}
       {st?.installed && coreStep(st, null).differs && (
         <Banner tone="warn" title={t("runtime.versionsDiffer")} actions={!st.repairBlocked && installedBundle && (
-          <Button size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick(installedBundle)}>{t("runtime.repair")}</Button>
+          <Button size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick({ bundle: installedBundle, mode: "install" })}>{t("runtime.repair")}</Button>
         )}>
           <span data-testid="runtime-versions-differ">{t("runtime.versionsDifferText", { proxy: st.proxy?.version ?? "", core: st.coreVersion ?? "" })}</span>
         </Banner>
@@ -169,7 +176,7 @@ export default function RuntimePage() {
       {change && <ChangeOutcome change={change} installed={current} game={game} onDismiss={() => clear(game.id)} />}
       {missing.length > 0 && change?.state !== "running" && (
         <Banner tone="warn" title={t("runtime.partsMissing")} actions={!st?.repairBlocked && installedBundle && (
-          <Button size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick(installedBundle)}>{t("runtime.reinstall")}</Button>
+          <Button size="s" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick({ bundle: installedBundle, mode: "install" })}>{t("runtime.reinstall")}</Button>
         )}>
           {rich("runtime.partsMissingText", { version: current, parts: <span className="k-mono">{missing.join(", ")}</span> })}
         </Banner>
@@ -180,7 +187,20 @@ export default function RuntimePage() {
       </Card>
 
       {st?.receipt && (
-        <Card title={t("runtime.parts")} sub={installedBundle ? t("runtime.partsSub", { version: current }) : t("runtime.partsSubNoBundle")}>
+        <Card
+          title={t("runtime.parts")}
+          sub={installedBundle ? t("runtime.partsSub", { version: current }) : t("runtime.partsSubNoBundle")}
+          actions={canChangeParts ? (
+            <Button
+              size="s"
+              data-testid="runtime-change-parts"
+              disabled={running || busy || !!status.data?.steamUpdating}
+              onClick={() => setPick({ bundle: installedBundle!, mode: "parts" })}
+            >
+              {t("runtime.changeParts")}
+            </Button>
+          ) : undefined}
+        >
           <PartsList rows={partRows(installedBundle, game.kind, st.receipt)} greeneyeAction={greeneyeAct} onGreeneye={() => setConfirmGreeneye(true)} />
         </Card>
       )}
@@ -193,8 +213,20 @@ export default function RuntimePage() {
         <DropZone variant="row" onPaths={(p) => p.forEach((x) => importB.mutate(x))} title={t("runtime.addBundle")} hint={importB.isPending ? t("runtime.readingBundle") : "kiln-runtime-<version>.zip"} pick={{ filters: [{ name: t("runtime.bundleFilter"), extensions: ["zip"] }], kind: "runtimeBundle" }} />
       </Card>
 
-      <InstallModal bundle={pick} side={game.kind} receipt={st?.receipt ?? null} onClose={() => setPick(null)}
-        onInstall={(b, components) => { setPick(null); install(b, components ? { components, without: partsFor(b, game.kind).map((p) => p.name).filter((p) => !components.includes(p)) } : { components }); }} />
+      <InstallModal
+        pick={openPick}
+        side={game.kind}
+        receipt={st?.receipt ?? null}
+        disabled={running || busy || !!status.data?.steamUpdating}
+        onClose={() => setPick(null)}
+        onInstall={(b, components, mode) => {
+          setPick(null);
+          const opts = components
+            ? { components, without: partsFor(b, game.kind).map((p) => p.name).filter((p) => !components.includes(p)) }
+            : { components };
+          void install(b, opts, mode === "parts" ? t("shell.runtimeChange.changeParts", { version: b.version }) : undefined);
+        }}
+      />
       <Modal
         open={!!openGreeneye}
         onClose={() => setConfirmGreeneye(false)}
@@ -310,33 +342,56 @@ function planWord(c: string, plan: string[], receipt: InstallReceipt | null, isD
   return inGame ? [t("runtime.plan.removes"), "k-tone-warn"] : isDefault ? [t("runtime.plan.off"), "k-tone-idle"] : [t("runtime.state.optional"), "k-tone-idle"];
 }
 
-function InstallModal({ bundle, side, receipt, onClose, onInstall }: {
-  bundle: RuntimeBundle | null; side: RunSide; receipt: InstallReceipt | null; onClose: () => void; onInstall: (b: RuntimeBundle, components: string[] | null) => void;
+function InstallModal({ pick, side, receipt, disabled, onClose, onInstall }: {
+  pick: { bundle: RuntimeBundle; mode: "install" | "parts" } | null;
+  side: RunSide;
+  receipt: InstallReceipt | null;
+  disabled?: boolean;
+  onClose: () => void;
+  onInstall: (b: RuntimeBundle, components: string[] | null, mode: "install" | "parts") => void;
 }) {
   const t = useT();
   const [custom, setCustom] = useState(false);
   const [parts, setParts] = useState<string[]>([]);
-  const [seen, setSeen] = useState<RuntimeBundle | null>(null);
+  const [seen, setSeen] = useState<{ bundle: RuntimeBundle; mode: "install" | "parts" } | null>(null);
+  const bundle = pick?.bundle ?? null;
+  const mode = pick?.mode ?? "install";
   // no choice: what the backend installs (a first install: the defaults; an update: the player's parts plus every
   // part that is new or became a default, unless they turned it off)
   const plan = bundle ? resolveParts(bundle, side, receipt) : [];
-  if (bundle !== seen) {
-    setSeen(bundle);
-    if (bundle) {
-      setCustom(false);
-      setParts(plan);
+  const currentInstalled = bundle && mode === "parts" ? installedParts(bundle, side, receipt) : [];
+  if (pick !== seen) {
+    setSeen(pick);
+    if (pick) {
+      setCustom(pick.mode === "parts");
+      setParts(pick.mode === "parts" ? installedParts(pick.bundle, side, receipt) : resolveParts(pick.bundle, side, receipt));
     }
   }
   if (!bundle) return null;
   const offered = partsFor(bundle, side);
   const toggle = (c: string, on: boolean) => setParts(on ? selectParts(bundle, side, [...parts, c]) : parts.filter((x) => x !== c));
+  const sortedParts = [...parts].sort();
+  const unchanged = mode === "parts"
+    && sortedParts.length === currentInstalled.length
+    && sortedParts.every((c, i) => c === currentInstalled[i]);
   return (
-    <Modal open onClose={onClose} title={t("runtime.installTitle", { version: bundle.kiln })} width={480}
+    <Modal open onClose={onClose} title={t(mode === "parts" ? "runtime.changePartsTitle" : "runtime.installTitle", { version: bundle.kiln })} width={480}
       footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
-        <Button variant="primary" disabled={custom && !parts.includes("core")} onClick={() => onInstall(bundle, custom ? parts : null)}>{t("common.install")}</Button></>}>
+        <Button
+          variant="primary"
+          data-testid={mode === "parts" ? "runtime-parts-apply" : undefined}
+          disabled={disabled || (custom && !parts.includes("core")) || unchanged}
+          onClick={() => onInstall(bundle, custom ? parts : null, mode)}
+        >
+          {t(mode === "parts" ? "runtime.applyParts" : "common.install")}
+        </Button></>}>
       <span className="k-mono k-muted">{bundle.version}</span>
-      <Toggle checked={!custom} onChange={(on) => setCustom(!on)} label={receipt ? t("runtime.keepParts") : t("runtime.defaultParts")}
-        hint={receipt ? t("runtime.keepPartsHint") : t("runtime.defaultPartsHint")} />
+      {mode === "parts" ? (
+        <p className="k-hint" style={{ margin: 0 }}>{t("runtime.changePartsHint")}</p>
+      ) : (
+        <Toggle checked={!custom} onChange={(on) => setCustom(!on)} label={receipt ? t("runtime.keepParts") : t("runtime.defaultParts")}
+          hint={receipt ? t("runtime.keepPartsHint") : t("runtime.defaultPartsHint")} />
+      )}
       {custom ? (
         <div className="k-stack">
           {offered.map((p) => (

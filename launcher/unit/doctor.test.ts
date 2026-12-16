@@ -6,7 +6,7 @@ import en from "../src/i18n/en.json";
 import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -338,6 +338,96 @@ describe("Kiln Doctor", () => {
       expect(renderedEmptyA.title, name).toBe(localTable["doctor.finding.game-data.title"]);
       expect(renderedEmptyA.text, name).toContain("some-eml-mod");
       expect(renderedEmptyA.text, name).not.toContain("{");
+    }
+  });
+
+  test("KR-2SXV unlisted-mods ShroudForge wording and KR-ZY7P runtime-in-library render cleanly in every locale", () => {
+    const dir = new URL("../src/i18n/", import.meta.url);
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+      const table = flatten(JSON.parse(readFileSync(new URL(name, dir), "utf8")));
+      const tag = name.slice(0, -5);
+      const rules = new Intl.PluralRules(tag);
+      const tLocal = (key: string, ...values: unknown[]) => {
+        const c = Number((values[0] as Record<string, unknown> | undefined)?.count);
+        const resolved = table[key] ?? table[`${key}.${rules.select(c)}`] ?? table[`${key}.other`];
+        return fill(resolved, values, tag);
+      };
+
+      for (const reason of ["shroudforgeOff", "shroudforgeOffServer"] as const) {
+        const finding = {
+          id: "unlisted-mods",
+          check: "unlisted-mods" as const,
+          level: "warning" as const,
+          title: "Backend title",
+          text: "Backend text",
+          args: { reason, count: "2", mods: "Rusty Core, Rusty City" },
+          fix: {
+            kind: "advice" as const,
+            changes: [],
+            lines: [],
+            undo: false,
+            gameClosed: false,
+            steps: ["Backend step"],
+            token: "tok",
+          },
+        };
+        const rendered = doctorWords(tLocal, finding);
+        expect(rendered.title, `${name} ${reason}`).toContain("2");
+        expect(rendered.title, `${name} ${reason}`).not.toContain("Backend title");
+        expect(rendered.title, `${name} ${reason}`).not.toContain("{");
+        expect(rendered.text, `${name} ${reason}`).toContain("Rusty Core, Rusty City");
+        expect(rendered.text, `${name} ${reason}`).not.toContain("Backend text");
+        expect(rendered.text, `${name} ${reason}`).not.toContain("{");
+        if (reason === "shroudforgeOff") {
+          expect(rendered.text, `${name} ${reason}`).toContain("MODS > Mods > ShroudForge");
+        }
+        const steps = doctorSteps(tLocal, finding);
+        expect(steps.length, `${name} ${reason} steps`).toBeGreaterThanOrEqual(2);
+        expect(steps.join("\n"), `${name} ${reason} steps`).toContain("Rusty Core, Rusty City");
+        expect(steps.join("\n"), `${name} ${reason} steps`).not.toContain("Backend step");
+        expect(steps.join("\n"), `${name} ${reason} steps`).not.toContain("{");
+      }
+
+      for (const reason of ["mixedShroudforgeOff", "mixedShroudforgeOffServer"] as const) {
+        const rendered = doctorWords(tLocal, {
+          id: "unlisted-mods",
+          check: "unlisted-mods",
+          level: "warning",
+          title: "Backend title",
+          text: "Backend text",
+          args: { reason, count: "3", mods: "Extra Mod", sfMods: "Rusty Core, Rusty City" },
+        });
+        expect(rendered.title, `${name} ${reason}`).toContain("3");
+        expect(rendered.text, `${name} ${reason}`).toContain("Extra Mod");
+        expect(rendered.text, `${name} ${reason}`).toContain("Rusty Core, Rusty City");
+        expect(rendered.text, `${name} ${reason}`).not.toContain("{");
+      }
+
+      const rtLibFinding = {
+        id: "runtime-in-library",
+        check: "runtime-in-library" as const,
+        level: "warning" as const,
+        title: "Backend title",
+        text: "Backend text",
+        args: { count: "162", files: "coreclr.dll, clrjit.dll, kiln-abilities.dll" },
+        fix: {
+          kind: "advice" as const,
+          changes: [],
+          lines: [],
+          undo: false,
+          gameClosed: false,
+          steps: ["Backend step"],
+          token: "tok",
+        },
+      };
+      const rtLib = doctorWords(tLocal, rtLibFinding);
+      expect(rtLib.title, `${name} runtime-in-library`).toContain("162");
+      expect(rtLib.title, `${name} runtime-in-library`).not.toContain("{");
+      expect(rtLib.text, `${name} runtime-in-library`).toContain("coreclr.dll, clrjit.dll, kiln-abilities.dll");
+      expect(rtLib.text, `${name} runtime-in-library`).not.toContain("{");
+      const rtSteps = doctorSteps(tLocal, rtLibFinding);
+      expect(rtSteps.length, `${name} runtime-in-library steps`).toBe(2);
+      expect(rtSteps.join("\n"), `${name} runtime-in-library steps`).not.toContain("Backend step");
     }
   });
 });

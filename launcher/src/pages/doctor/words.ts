@@ -40,6 +40,12 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
       : "";
     return { title: rTitle, text: [kilnOk, rText].filter(Boolean).join(" ") };
   }
+  if (f.check === "unlisted-mods") {
+    const reason = f.args.reason;
+    const rTitle = reason && hasKey(`${base}.${reason}Title`) ? t(`${base}.${reason}Title`, args) : title;
+    const rText = reason && hasKey(`${base}.${reason}`) ? t(`${base}.${reason}`, args) : text;
+    return { title: rTitle, text: rText };
+  }
   if (f.check === "startup-loader") {
     const plugins = f.args.plugins && hasKey(`${base}.plugins`) ? t(`${base}.plugins`, args) : "";
     return { title, text: [text, plugins].filter(Boolean).join(" ") };

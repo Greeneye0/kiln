@@ -5143,7 +5143,11 @@
       "services": "usługi, Kiln.Host",
       "mods": "Potem twoje mody",
       "backedUp": "W kopii, poza łańcuchem: {files}"
-    }
+    },
+    "changeParts": "Zmień składniki",
+    "changePartsTitle": "Zmień składniki Kiln {version}",
+    "changePartsHint": "Włącz lub wyłącz składniki środowiska uruchomieniowego dla tej wersji. Istniejące ustawienia, konfiguracje i mody pozostaną nienaruszone.",
+    "applyParts": "Zastosuj składniki"
   },
   "settings": {
     "title": "Ustawienia",
@@ -6965,7 +6969,8 @@
       "alreadyRunning": "Zmiana środowiska już trwa",
       "installOf": "Instalacja {version}",
       "rollbackTo": "Powrót do {version}",
-      "updateTo": "Aktualizacja do {version}"
+      "updateTo": "Aktualizacja do {version}",
+      "changeParts": "Zmiana składników {version}"
     },
     "selection": {
       "dropped": "Elementy już niewidoczne opuściły zaznaczenie: {count}"
@@ -10208,7 +10213,23 @@
           "many": "{count} modów w folderze gry nie jest wczytywanych",
           "other": "{count} moda w folderze gry nie jest wczytywane"
         },
-        "text": "Profil pomija mody w folderze gry. Na stronie „Graj” możesz dodawać je pojedynczo. Pominięte mody – {mods}."
+        "text": "Profil pomija mody w folderze gry. Na stronie „Graj” możesz dodawać je pojedynczo. Pominięte mody – {mods}.",
+        "shroudforgeOffTitle": {
+          "one": "{count} mod w folderze ShroudForge jest wyłączony",
+          "few": "{count} mody w folderze ShroudForge są wyłączone",
+          "many": "{count} modów w folderze ShroudForge jest wyłączonych",
+          "other": "{count} moda w folderze ShroudForge jest wyłączone"
+        },
+        "shroudforgeOff": "Gdy aktywne są mody ShroudForge, ShroudForge zarządza ręcznie umieszczonymi folderami EML, a te są wyłączone – {mods}. Na stronie „Graj” nie ma dla nich przycisku Dodaj. Włącz je w grze (MODS > Mods > ShroudForge) i uruchom grę ponownie, albo usuń folder z mods/ i dodaj mod przez „Dodaj mody”.",
+        "shroudforgeOffServerTitle": {
+          "one": "{count} mod w folderze ShroudForge jest wyłączony",
+          "few": "{count} mody w folderze ShroudForge są wyłączone",
+          "many": "{count} modów w folderze ShroudForge jest wyłączonych",
+          "other": "{count} moda w folderze ShroudForge jest wyłączone"
+        },
+        "shroudforgeOffServer": "Gdy aktywne są mody ShroudForge, ShroudForge zarządza ręcznie umieszczonymi folderami EML, a te są wyłączone – {mods}. Serwer nie ma menu w grze: usuń ręcznie umieszczony folder z mods/ i dodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię.",
+        "mixedShroudforgeOff": "Na stronie „Graj” możesz dodać {mods} do profilu. {sfMods} zostały umieszczone ręcznie w folderze ShroudForge i są wyłączone (na stronie „Graj” nie ma dla nich przycisku Dodaj): włącz je w grze (MODS > Mods > ShroudForge) i uruchom grę ponownie, albo usuń folder z mods/ i dodaj przez „Dodaj mody”.",
+        "mixedShroudforgeOffServer": "Na stronie „Graj” możesz dodać {mods} do profilu. {sfMods} zostały umieszczone ręcznie w folderze ShroudForge i są wyłączone (serwer nie ma menu w grze): usuń folder z mods/ i dodaj przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię."
       },
       "kiln-update": {
         "title": "Niektóre mody potrzebują nowszego Kiln",
@@ -10251,6 +10272,15 @@
         "unresolvedBinaryTitle": "Nierozpoznany plik używa nazwy loadera lub proxy",
         "unresolvedBinary": "{files} (właściciel: {owner}) używa znanej nazwy loadera lub proxy, ale nie pasuje do żadnego rozpoznanego loadera. Kiln pozostawia plik bez zmian zamiast traktować go jak standardowy loader.",
         "kilnHealthyNote": "Własny loader Kiln (dinput8.dll) jest sprawny."
+      },
+      "runtime-in-library": {
+        "title": {
+          "one": "{count} biblioteka DLL środowiska uruchomieniowego Kiln lub .NET znajduje się w bibliotece",
+          "few": "{count} biblioteki DLL środowiska uruchomieniowego Kiln lub .NET znajdują się w bibliotece",
+          "many": "{count} bibliotek DLL środowiska uruchomieniowego Kiln lub .NET znajduje się w bibliotece",
+          "other": "{count} biblioteki DLL środowiska uruchomieniowego Kiln lub .NET znajduje się w bibliotece"
+        },
+        "text": "Twoja biblioteka zawiera {count} plików środowiska uruchomieniowego Kiln lub .NET zaimportowanych jako mody ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść."
       }
     },
     "steps": {
@@ -10262,7 +10292,12 @@
         "caseCollision": "Przy zamkniętej grze przenieś lub usuń dodatkową kopię spośród {files}, aby w tym slocie pozostał jeden plik.\nJeśli dinput8.dll Kiln został zastąpiony, uruchom następnie Napraw na stronie Runtime.",
         "incomplete": "Zainstaluj kompletny pakiet pasujący do Twojej konfiguracji albo usuń pliki niekompletnego komponentu (zachowując pliki Kiln i swoje projekty).",
         "unresolvedBinary": "Kiln pozostawił {files} bez zmian, ponieważ jego zawartość nie pasuje do żadnego rozpoznanego loadera.\nSprawdź przed usunięciem lub podmianą, który instalator go umieścił."
-      }
+      },
+      "unlisted-mods": {
+        "shroudforgeOff": "Uruchom grę i otwórz MODS > Mods > ShroudForge.\nWłącz {mods}, a następnie uruchom grę ponownie.\nMożesz też usunąć ręcznie umieszczony folder z mods/ i dodać mod przez „Dodaj mody”, aby zarządzał nim Kiln.",
+        "shroudforgeOffServer": "Usuń ręcznie umieszczony folder dla {mods} z mods/ na serwerze.\nDodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię, a następnie uruchom serwer ponownie."
+      },
+      "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie."
     },
     "change": {
       "move": "Przenosi {file} do kopii zapasowych Kiln Doctor.",

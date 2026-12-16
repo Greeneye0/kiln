@@ -125,10 +125,23 @@
     "moreSections": "{count} more in the JSON below",
     "viewJson": "View data pack JSON",
     "section": {
-      "items": "Items", "recipes": "Recipes", "loot": "Random loot", "drops": "Drop tables",
-      "gear": "Gear", "gearRules": "Gear rules", "templates": "Templates", "creatures": "Creatures",
-      "buffs": "Buffs", "perks": "Perks", "skills": "Skills", "sequences": "Sequences", "arsenals": "Arsenals",
-      "itemdata": "Item data", "registry": "Progression and other registry settings", "abilities": "Abilities", "options": "Pack options"
+      "items": "Items",
+      "recipes": "Recipes",
+      "loot": "Random loot",
+      "drops": "Drop tables",
+      "gear": "Gear",
+      "gearRules": "Gear rules",
+      "templates": "Templates",
+      "creatures": "Creatures",
+      "buffs": "Buffs",
+      "perks": "Perks",
+      "skills": "Skills",
+      "sequences": "Sequences",
+      "arsenals": "Arsenals",
+      "itemdata": "Item data",
+      "registry": "Progression and other registry settings",
+      "abilities": "Abilities",
+      "options": "Pack options"
     },
     "findGame": "Set up Enshrouded in Kiln before adding this pack.",
     "installKiln": "Install Kiln in Enshrouded before adding this pack.",
@@ -775,8 +788,17 @@
       "labelSize": "Label text size",
       "iconSize": "Icon size",
       "labelFont": "Label font",
-      "size": {"s": "Small", "m": "Medium", "l": "Large", "xl": "Extra large"},
-      "font": {"original": "Original", "sans": "Sans", "system": "System"},
+      "size": {
+        "s": "Small",
+        "m": "Medium",
+        "l": "Large",
+        "xl": "Extra large"
+      },
+      "font": {
+        "original": "Original",
+        "sans": "Sans",
+        "system": "System"
+      },
       "chestGold": "Gold chest",
       "chestSilver": "Silver chest",
       "chestWood": "Wooden chest",
@@ -1465,8 +1487,8 @@
       "rulesHint": "A dead creature comes back after {respawn} while a player is within {radius} m. Its creatures go 2 minutes after the last player is more than {keep} m away. They are never saved.",
       "saved": "Spawner {name} saved",
       "outOfRange": "{field}: {min} to {max}",
-    "atLeast": "{field}: {min} or more",
-    "above": "{field}: more than {min}",
+      "atLeast": "{field}: {min} or more",
+      "above": "{field}: more than {min}",
       "nameRule": "{field}: 1 to {max} characters",
       "fieldMissing": "Give a {field}",
       "playerGone": "That player is not in the world any more",
@@ -5191,7 +5213,11 @@
       "services": "services, Kiln.Host",
       "mods": "Then your mods",
       "backedUp": "Backed up, not chained: {files}"
-    }
+    },
+    "changeParts": "Change parts",
+    "changePartsTitle": "Change parts of Kiln {version}",
+    "changePartsHint": "Turn runtime parts on or off for this version. Existing settings, configs and mods stay intact.",
+    "applyParts": "Apply parts"
   },
   "settings": {
     "title": "Settings",
@@ -6956,7 +6982,8 @@
       "alreadyRunning": "A runtime change is already running",
       "installOf": "Install of {version}",
       "rollbackTo": "Rollback to {version}",
-      "updateTo": "Update to {version}"
+      "updateTo": "Update to {version}",
+      "changeParts": "Change parts of {version}"
     },
     "selection": {
       "dropped": "{count} not shown any more left the selection"
@@ -10043,7 +10070,19 @@
           "one": "{count} mod in the game folder doesn't load",
           "other": "{count} mods in the game folder don't load"
         },
-        "text": "On Play, you can add the following to your profile from the game folder – {mods}."
+        "text": "On Play, you can add the following to your profile from the game folder – {mods}.",
+        "shroudforgeOffTitle": {
+          "one": "{count} mod in ShroudForge's folder is switched off",
+          "other": "{count} mods in ShroudForge's folder are switched off"
+        },
+        "shroudforgeOff": "ShroudForge manages hand-placed EML folders while ShroudForge mods are active, and these are switched off – {mods}. Play has no Add button for them. Switch them on in-game (MODS > Mods > ShroudForge) and restart, or remove the folder from mods/ and add the mod with Add mods.",
+        "shroudforgeOffServerTitle": {
+          "one": "{count} mod in ShroudForge's folder is switched off",
+          "other": "{count} mods in ShroudForge's folder are switched off"
+        },
+        "shroudforgeOffServer": "ShroudForge manages hand-placed EML folders while ShroudForge mods are active, and these are switched off – {mods}. A server has no in-game menu: remove the hand-placed folder from mods/ and add the mod with Add mods so Kiln places its own copy switched on.",
+        "mixedShroudforgeOff": "On Play, you can add {mods} to your profile. {sfMods} are hand-placed in ShroudForge's folder and switched off (Play has no Add button for them): switch them on in-game (MODS > Mods > ShroudForge) and restart, or remove the folder from mods/ and add with Add mods.",
+        "mixedShroudforgeOffServer": "On Play, you can add {mods} to your profile. {sfMods} are hand-placed in ShroudForge's folder and switched off (a server has no in-game menu): remove the folder from mods/ and add with Add mods so Kiln places its own copy switched on."
       },
       "kiln-update": {
         "title": "Some mods need a newer Kiln",
@@ -10084,6 +10123,13 @@
         "unresolvedBinaryTitle": "An unrecognized file uses a loader or proxy filename",
         "unresolvedBinary": "{files} (owner: {owner}) uses a known loader or proxy filename without matching a recognized loader. Kiln leaves the file untouched rather than treating it as a stock loader.",
         "kilnHealthyNote": "Kiln's own loader (dinput8.dll) is healthy."
+      },
+      "runtime-in-library": {
+        "title": {
+          "one": "{count} Kiln or .NET runtime DLL is in your Library",
+          "other": "{count} Kiln or .NET runtime DLLs are in your Library"
+        },
+        "text": "Your Library holds {count} Kiln or .NET runtime files imported as mods ({files}). They are not mods and clutter your mod list. Close the game, remove any that were added to a profile, then open Settings > Mods & profiles > Library > Clean up."
       }
     },
     "steps": {
@@ -10095,7 +10141,12 @@
         "caseCollision": "With the game closed, move or remove the extra copy among {files} so only one file occupies that slot.\nIf Kiln's dinput8.dll was replaced, run Repair on the Runtime page afterward.",
         "incomplete": "Install the complete package that matches your setup, or remove the incomplete component's files (keeping Kiln's files and your blueprints).",
         "unresolvedBinary": "Kiln left {files} untouched because its bytes do not match a recognized loader.\nCheck which installer placed it before removing or replacing it."
-      }
+      },
+      "unlisted-mods": {
+        "shroudforgeOff": "Start the game and open MODS > Mods > ShroudForge.\nSwitch on {mods}, then restart the game.\nOr, to let Kiln manage the mod instead, remove its hand-placed folder from mods/ and add the mod with Add mods.",
+        "shroudforgeOffServer": "Remove the hand-placed folder for {mods} from mods/ on the server.\nAdd the mod with Add mods so Kiln places its own copy, switched on, then restart the server."
+      },
+      "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies."
     },
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",

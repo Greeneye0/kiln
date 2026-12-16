@@ -4223,7 +4223,11 @@
     "filesMissingNoBundle": {
       "other": "下方没有 Kiln {version} 的安装包。请更新 Kiln，或添加这个版本的安装包来补齐文件。"
     },
-    "antivirusHelp": "查看杀毒软件误报处理方法"
+    "antivirusHelp": "查看杀毒软件误报处理方法",
+    "changeParts": "更改组件",
+    "changePartsTitle": "更改 Kiln {version} 的组件",
+    "changePartsHint": "为此版本开启或关闭运行时组件。现有设置、配置文件与模组都会保持原样。",
+    "applyParts": "应用组件"
   },
   "settings": {
     "title": "设置",
@@ -5839,7 +5843,8 @@
       "alreadyRunning": "正在更改运行时，请等待当前操作完成。",
       "installOf": "安装 {version}",
       "rollbackTo": "回退到 {version}",
-      "updateTo": "更新至 {version}"
+      "updateTo": "更新至 {version}",
+      "changeParts": "更改 {version} 的组件"
     },
     "selection": {
       "dropped": "已取消选中不再显示的 {count} 项"
@@ -8746,7 +8751,17 @@
         "title": {
           "other": "游戏目录里有 {count} 个模组未被加载"
         },
-        "text": "配置方案没有加载游戏文件夹中的这些模组（{mods}）。你可以在「开始游戏」页面逐个添加。"
+        "text": "配置方案没有加载游戏文件夹中的这些模组（{mods}）。你可以在「开始游戏」页面逐个添加。",
+        "shroudforgeOffTitle": {
+          "other": "ShroudForge 目录中有 {count} 个模组已关闭"
+        },
+        "shroudforgeOff": "当 ShroudForge 模组启用时，手动放入的 EML 目录由 ShroudForge 管理，且当前已关闭：{mods}。「开始游戏」页面不会为它们提供添加按钮。请在游戏内打开 MODS > Mods > ShroudForge 将其开启并重启，或从 mods/ 移除手动目录后通过「添加模组」重新添加。",
+        "shroudforgeOffServerTitle": {
+          "other": "ShroudForge 目录中有 {count} 个模组已关闭"
+        },
+        "shroudforgeOffServer": "当 ShroudForge 模组启用时，手动放入的 EML 目录由 ShroudForge 管理，且当前已关闭：{mods}。服务器没有游戏内菜单：请从 mods/ 移除手动目录，再通过「添加模组」添加，让 Kiln 放置自己开启的副本。",
+        "mixedShroudforgeOff": "你可以在「开始游戏」页面将 {mods} 添加到配置方案。{sfMods} 是手动放入 ShroudForge 目录且已关闭的模组（「开始游戏」没有添加按钮）：请在游戏内打开 MODS > Mods > ShroudForge 开启并重启，或从 mods/ 移除目录后通过「添加模组」添加。",
+        "mixedShroudforgeOffServer": "你可以在「开始游戏」页面将 {mods} 添加到配置方案。{sfMods} 是手动放入 ShroudForge 目录且已关闭的模组（服务器没有游戏内菜单）：请从 mods/ 移除目录后通过「添加模组」添加，让 Kiln 放置自己开启的副本。"
       },
       "kiln-update": {
         "title": "部分模组需要更新的 Kiln",
@@ -8786,6 +8801,12 @@
         "unresolvedBinaryTitle": "未识别的文件使用了加载器或代理文件名",
         "unresolvedBinary": "{files}（归属：{owner}）使用了已知的加载器或代理文件名，但内容不匹配任何已识别的加载器。Kiln 会保留该文件不动，不会将其误认为标准加载器。",
         "kilnHealthyNote": "Kiln 自身的加载器（dinput8.dll）正常。"
+      },
+      "runtime-in-library": {
+        "title": {
+          "other": "模组库中有 {count} 个 Kiln 或 .NET 运行时 DLL"
+        },
+        "text": "你的模组库中有 {count} 个被当作模组导入的 Kiln 或 .NET 运行时文件（{files}）。它们不是模组，会使模组列表杂乱。请关闭游戏，先从配置方案中移除已添加的条目，然后打开 设置 > 模组与配置方案 > 模组库 > 清理。"
       }
     },
     "steps": {
@@ -8797,7 +8818,12 @@
         "caseCollision": "请先关闭游戏，然后移走或删除 {files} 中多余的副本，让该槽位只保留一个文件。\n如果 Kiln 的 dinput8.dll 曾被替换，随后请在「运行时」页面运行修复。",
         "incomplete": "请安装匹配你环境的完整下载包，或在保留 Kiln 文件和你的蓝图的前提下移除不完整组件的文件。",
         "unresolvedBinary": "Kiln 保留了 {files} 未作改动，因为其内容不匹配任何已识别的加载器。\n在删除或替换前，请先确认是哪个安装程序放入了该文件。"
-      }
+      },
+      "unlisted-mods": {
+        "shroudforgeOff": "启动游戏并打开 MODS > Mods > ShroudForge。\n开启 {mods}，然后重启游戏。\n或者，若想改由 Kiln 管理该模组，请从 mods/ 移除手动目录并通过「添加模组」重新添加。",
+        "shroudforgeOffServer": "从服务器的 mods/ 中移除 {mods} 的手动目录。\n通过「添加模组」添加该模组，让 Kiln 放置自己开启的副本，然后重启服务器。"
+      },
+      "runtime-in-library": "如果这些运行时 DLL 中有被添加到配置方案的，请先将其从配置方案中移除。\n关闭 Enshrouded，然后打开 设置 > 模组与配置方案 > 模组库，点击「清理」移除未使用的副本。"
     },
     "change": {
       "move": "把 {file} 移到 Kiln Doctor 的备份中。",
