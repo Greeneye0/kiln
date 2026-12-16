@@ -11,6 +11,7 @@ internal sealed class ModCandidate
     public LibraryImage? LibraryImage { get; init; }
     // The offline checker keeps metadata without retaining every DLL in the selection.
     public Version? RequiredBlocks { get; init; }
+    public Version? RequiredHooks { get; init; }
     public string? LibraryDigest { get; init; }
     public string? Error { get; init; }
     public string Folder => System.IO.Path.GetFileName(Directory.TrimEnd('/', '\\'));
@@ -179,7 +180,8 @@ internal static class Resolver
                 continue;
             }
             if ((LibraryTarget.Refusal(m, env.ApiVersion, env.Libraries, env.SelectingLibraryFiles, env.Side) ??
-                LibraryTarget.BlockRefusal(c.LibraryImage?.BlocksVersion ?? c.RequiredBlocks, env.Libraries)) is { } refusal)
+                LibraryTarget.BlockRefusal(c.LibraryImage?.BlocksVersion ?? c.RequiredBlocks, env.Libraries) ??
+                LibraryTarget.HooksRefusal(c.LibraryImage?.HooksVersion ?? c.RequiredHooks, env.Libraries)) is { } refusal)
             {
                 Reject(c, ModState.Failed, refusal);
                 continue;

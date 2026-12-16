@@ -42,6 +42,14 @@
     <KilnSample Include="../../../mods/samples/Community/*/*.csproj" />
     <KilnSample Include="../LibraryFixtures/LateFailure/LateFailure.csproj" />
     <KilnSample Include="../LibraryFixtures/Compass/Compass.csproj" />
+    <!-- A provider in its own collectible assembly, with the same typed hook fixture as the Hooks tests. -->
+    <ProjectReference Include="../../services/Kiln.Hooks/Kiln.Hooks.csproj" />
+    <ProjectReference Include="../../services/Kiln.Registry/Kiln.Registry.csproj" />
+    <Compile Include="../Kiln.Hooks.Tests/FakeRegistry.cs;../Kiln.Hooks.Tests/FakeModules.cs;../Kiln.Hooks.Tests/FakeTyped.cs" Link="Hooks/%(Filename)%(Extension)" />
+    <KilnSample Include="../LibraryFixtures/OrchardEngine/OrchardEngine.csproj" />
+    <KilnSample Include="../../../mods/samples/Community/Local/Harvester/Harvester.csproj" />
+    <KilnSample Include="../../../mods/samples/Community/Local/Fertilizer/Fertilizer.csproj" />
+    <KilnSample Include="../../../mods/samples/Community/Local/FrostGuard/FrostGuard.csproj" />
     <KilnSample Include="../LibraryFixtures/MarketNext/MarketNext.csproj" />
     <KilnSample Include="../LibraryFixtures/ChangedQuote/ChangedQuote.csproj" />
     <KilnSample Include="../LibraryFixtures/EntrySelection/EntrySelection.csproj" />

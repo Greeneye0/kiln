@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Hooks.Tests" />
+    <InternalsVisibleTo Include="Kiln.Host.Tests" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
   </ItemGroup>

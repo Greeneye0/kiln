@@ -305,6 +305,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
             HostedServerMods = _config.Hosted,
             Libraries = libraries,
             Numbers = _libraryNumbers,
+            GameSession = libraries is null ? null : (role, token) => _libraryWorld?.InCurrentWorld(_api, role, token) == true,
             Observations = libraries is null || _client ? null :
                 NativeLibraryObservations.FromHost(api, in _build, () => _libraryWorld?.InDedicatedWorld(_api) == true),
             KilnVersion = _version,

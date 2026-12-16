@@ -32,6 +32,7 @@ internal sealed class ModManagerOptions
     // A host must supply binding evidence separately from per-operation services.
     internal LibraryTarget? Libraries { get; init; }
     internal LibraryObservationHost? Observations { get; init; }
+    internal Func<LibraryRole, ulong, bool>? GameSession { get; init; }
     internal ILibraryNumberSource? Numbers { get; init; }
     internal LibraryPeerHost? PeerHost { get; init; }
     public ManifestSide Side { get; init; } = ManifestSide.Server;
@@ -142,6 +143,13 @@ internal sealed class ModLoadContext(string id, string directory, Func<AssemblyN
                 string.IsNullOrEmpty(name.CultureName) && name.GetPublicKeyToken() is not { Length: > 0 } &&
                 LibraryTarget.BlockRefusal(required, target) is null) return target!.BlockService;
             throw new FileNotFoundException("Kiln.Blocks is unavailable for this library package.");
+        }
+        if (library is not null && n.Equals("Kiln.Hooks", StringComparison.OrdinalIgnoreCase))
+        {
+            if (n == "Kiln.Hooks" && library.HooksVersion is { } required && name.Version == required &&
+                string.IsNullOrEmpty(name.CultureName) && name.GetPublicKeyToken() is not { Length: > 0 } &&
+                LibraryTarget.HooksRefusal(required, target) is null) return target!.HooksService;
+            throw new FileNotFoundException("Kiln.Hooks is unavailable for this library package.");
         }
         if (library is not null) return null; // portable binding 1 resolves framework types from the runtime
         // Kiln.Game: the build's own kiln/host/game/<side>-<sha12>/Kiln.Game.dll, else kiln/host's (GameTypes).
@@ -264,7 +272,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             _options.Libraries?.BindingPin == LibraryManifest.LocalPin && _options.Probation?.IdleForLibraryReload() == true;
         if (_options.Libraries is not null)
             _libraries = new LibraryRuntime(OnLibraryFault,
-                _options.Side == ManifestSide.Server ? _options.Observations : null, _options.Numbers, Find, _options.PeerHost);
+                _options.Side == ManifestSide.Server ? _options.Observations : null, _options.Numbers, Find, _options.PeerHost)
+                { GameSession = _options.GameSession };
         Events.HandlerFaulted += OnHandlerFaulted;
     }
 
@@ -819,6 +828,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             return false;
         }
         if ((LibraryTarget.BlockRefusal(candidate.LibraryImage?.BlocksVersion, _options.Libraries) ??
+            LibraryTarget.HooksRefusal(candidate.LibraryImage?.HooksVersion, _options.Libraries) ??
             publication?.Refusal ?? _libraries?.Preflight(manifest)) is { } missing)
         {
             _host.Log(LogLevel.Error, missing);
@@ -1543,7 +1553,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private string? ProcessRefusal(Manifest m)
     {
         if (SideRefusal(m) is { } side) return side;
-        if ((m.ApiVersion == "=" + LibraryManifest.FixtureApi || m.ApiVersion == LibraryManifest.LocalApi)
+        if ((m.ApiVersion == "=" + LibraryManifest.FixtureApi || LibraryManifest.IsLocalApi(m.ApiVersion))
             && _startGenerations.TryGetValue(m.Id, out var start)
             && GateGeneration.Of(m) is var next && start != next)
             return $"RestartRequired: {m.Id} changes Gate generation {start} to {next}. Check the composition diff and restart.";

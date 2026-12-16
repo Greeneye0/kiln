@@ -141,7 +141,12 @@ internal static class Program
                 read.Package?.Hash != file.ArchiveSha256 || (manifest.Libraries is not null && read.LibraryImage is null))
                 throw new InvalidDataException($"{file.Id} changed during approval. Review the new bytes.");
             // Keep only metadata for resolution. The reader checks one immutable archive at a time.
-            candidates.Add(new ModCandidate { Directory = file.Path, Manifest = manifest, RequiredBlocks = read.LibraryImage?.BlocksVersion });
+            candidates.Add(new ModCandidate
+            {
+                Directory = file.Path, Manifest = manifest,
+                RequiredBlocks = read.LibraryImage?.BlocksVersion,
+                RequiredHooks = read.LibraryImage?.HooksVersion,
+            });
         }
         LibraryImage.VerifyRegistryContributors(candidates, id => request.Files.Single(f => f.Id == id).ArchiveSha256);
         // Both tools derive this version from the same tree's build stamp.
@@ -155,6 +160,9 @@ internal static class Program
             var blocks = ResolveMatchingBlocks(kiln, out _);
             if (blocks is not null) target = target with { BlockService = blocks };
         }
+        if (local && candidates.Any(c => c.RequiredHooks is not null) &&
+            (target.HooksService is not { } hooks || ReadVersion(hooks).ToString() != kiln.ToString()))
+            throw new InvalidDataException("Restore a checker with a matching Kiln.Hooks service version.");
         var env = new ResolveEnvironment(kiln, target.Api,
             request.Mode == "server" ? ManifestSide.Server : ManifestSide.Client, _ => false, ResolveEnvironment.NoneLoaded)
             { Libraries = target, SelectingLibraryFiles = true, ShareHostedSources = request.Mode == "hosted" };
