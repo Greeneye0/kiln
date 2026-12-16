@@ -13,6 +13,10 @@ internal static partial class PerkKeepRuntime
 {
     internal const string DataKey = "perk-overrides";
     internal static InstanceKey<PerkKeptData> Key => GearKeepRuntime.Declare<PerkKeptData>(DataKey);
+    private static readonly Dictionary<ItemInstanceRef, (int Hash, ulong Step)> Confirmed = new();
+
+    internal static void Invalidate(ItemInstanceRef item) => Confirmed.Remove(item);
+    internal static void ResetConfirmed() => Confirmed.Clear();
 
     internal static void Start()
     {
@@ -37,10 +41,14 @@ internal static partial class PerkKeepRuntime
                 var key = Key;
                 if (!GearKeepRuntime.Current(item, key)) return false;
                 if (overrides is null || Array.TrueForAll(overrides, s => s is null))
+                {
                     item.Remove(key);
+                    Invalidate(item);
+                }
                 else
                 {
                     item.Set(key, new PerkKeptData { Item = item.Item.Value, Slots = (string?[])overrides.Clone() });
+                    Invalidate(item);
                     GearKeepRuntime.MarkUsed();
                 }
                 return true;
@@ -62,9 +70,8 @@ internal static partial class PerkKeepRuntime
     // temporarily unavailable tables retry next pass.
     internal static void Restore()
     {
-        // One lookup per distinct value per pass, even if a whole chest rolled the same perk.
-        var pass = new PerkValues.RestorePass();
-        Restore((item, slots) => Items.ReapplyPerks(item, slots, pass.Prepare));
+        PerkValues.RestorePass? pass = null;
+        Restore((item, slots) => Items.ReapplyPerks(item, slots, (pass ??= new PerkValues.RestorePass()).Prepare));
     }
 
     internal static void Restore(Func<ItemInstanceRef, string?[], bool> apply)
@@ -72,6 +79,7 @@ internal static partial class PerkKeepRuntime
         IReadOnlyList<(ItemInstanceRef Item, PerkKeptData Data)> rows;
         try { rows = GearKeepRuntime.Readable(Key); }
         catch (KilnUnavailableException) { return; }
+        if (rows.Count == 0) return;
         foreach (var (item, data) in rows)
         {
             if (!Matches(item, data)) continue;
@@ -81,5 +89,55 @@ internal static partial class PerkKeepRuntime
                 // One item can lose its table or catalog during the pass.
             }
         }
+    }
+
+    // Periodic tick pass: applies newly restored/changed items immediately on the next pass, skips redundant native
+    // reapplies for confirmed unchanged items between conservative safety sweeps (SafetySweepSteps).
+    internal static void TickRestore(ulong step)
+    {
+        PerkValues.RestorePass? pass = null;
+        TickRestore(step, (item, slots) => Items.ReapplyPerks(item, slots, (pass ??= new PerkValues.RestorePass()).Prepare));
+    }
+
+    internal static void TickRestore(ulong step, Func<ItemInstanceRef, string?[], bool> apply)
+    {
+        IReadOnlyList<(ItemInstanceRef Item, PerkKeptData Data)> rows;
+        try { rows = GearKeepRuntime.Readable(Key); }
+        catch (KilnUnavailableException) { return; }
+        if (rows.Count == 0)
+        {
+            if (Confirmed.Count > 0) Confirmed.Clear();
+            return;
+        }
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var (item, data) = rows[i];
+            if (!Matches(item, data)) continue;
+            var hash = HashOf(data);
+            if (Confirmed.TryGetValue(item, out var seen) && seen.Hash == hash &&
+                step >= seen.Step && step - seen.Step < GearKeepRuntime.SafetySweepSteps)
+                continue;
+            try
+            {
+                if (apply(item, data.Slots)) Confirmed[item] = (hash, step);
+                else Confirmed.Remove(item);
+            }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidDataException)
+            {
+                Confirmed.Remove(item);
+            }
+        }
+        if (Confirmed.Count > rows.Count + 64)
+            foreach (var k in Confirmed.Keys.ToArray())
+                if (step < Confirmed[k].Step || step - Confirmed[k].Step >= GearKeepRuntime.SafetySweepSteps)
+                    Confirmed.Remove(k);
+    }
+
+    private static int HashOf(PerkKeptData data)
+    {
+        var h = new HashCode();
+        h.Add(data.Item);
+        for (var i = 0; i < data.Slots.Length; i++) h.Add(data.Slots[i], StringComparer.Ordinal);
+        return h.ToHashCode();
     }
 }

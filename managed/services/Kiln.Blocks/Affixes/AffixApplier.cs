@@ -2,6 +2,7 @@
 // The acting half of the affix engine (AffixRuntime.cs has the rest): the two stat-change programs, the pass that keeps
 // what Kiln holds on each player equal to what the player wears, the stat read, and the capability rows.
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
@@ -352,6 +353,9 @@ internal static partial class AffixRuntime
 
     // ---------------------------------------------------------------------------------------------- the pass ----
 
+    private static readonly Dictionary<Slot, (Stat Stat, double Value)> EmptyDesired = new();
+    private static readonly ConditionalWeakTable<AffixData, IReadOnlyList<RolledAffix>> RolledCache = new();
+
     private static void Tick(in TickInfo tick)
     {
         _step = tick.Step;
@@ -363,8 +367,8 @@ internal static partial class AffixRuntime
             Orphans.Clear();
             return;
         }
-        if (tick.Step % CapsEverySteps == 0) RefreshCapabilities();
-        if (!_dirty && tick.Step % PollEverySteps != 0) return;
+        if (tick.Step % CapsEverySteps == 11) RefreshCapabilities();
+        if (!_dirty && tick.Step % PollEverySteps != 3) return;
         _dirty = false;
         try
         {
@@ -395,11 +399,17 @@ internal static partial class AffixRuntime
     private static Dictionary<Slot, (Stat Stat, double Value)> Desired(IAffixGame game, EntityId wearer,
         Dictionary<uint, (ItemInstanceRef Ref, IReadOnlyList<RolledAffix> Rolls)> affixed)
     {
-        var want = new Dictionary<Slot, (Stat, double)>();
-        if (affixed.Count == 0) return want;
+        if (affixed.Count == 0) return EmptyDesired;
         // one read says whether the wearer carries anything with affixes at all; only then are the slots asked
-        if (game.Carried(wearer) is not { } carried) return want;
-        if (!carried.Any(r => affixed.TryGetValue(r.Entity.Id.Value, out var a) && a.Ref == r)) return want;
+        if (game.Carried(wearer) is not { } carried) return EmptyDesired;
+        var carriesAny = false;
+        for (var i = 0; i < carried.Count; i++)
+        {
+            var r = carried[i];
+            if (affixed.TryGetValue(r.Entity.Id.Value, out var a) && a.Ref == r) { carriesAny = true; break; }
+        }
+        if (!carriesAny) return EmptyDesired;
+        var want = new Dictionary<Slot, (Stat, double)>();
         foreach (var item in game.Acting(wearer))
         {
             if (!affixed.TryGetValue(item.Entity.Id.Value, out var found) || found.Ref != item) continue;
@@ -442,7 +452,10 @@ internal static partial class AffixRuntime
     private static void Pass()
     {
         if (!ProgramsReady()) return;
-        Pass(Real, Affixed());
+        var key = Key;
+        var store = InstanceData.Use("Affixes.Pass", key);
+        if (Wearers.Count == 0 && Orphans.Count == 0 && !store.HasAnyOf(key.Info)) return;
+        Pass(Real, Affixed(store, key));
     }
 
     /// <summary>Every item with rolls, as the pass takes them. Stored data is not trusted: what of an item's data does not
@@ -450,19 +463,29 @@ internal static partial class AffixRuntime
     /// in stored order), and an exception costs that item; each is said once per item.</summary>
     internal static Dictionary<uint, (ItemInstanceRef Ref, IReadOnlyList<RolledAffix> Rolls)> Affixed()
     {
+        var key = Key;
+        return Affixed(InstanceData.Use("Affixes.Pass", key), key);
+    }
+
+    private static Dictionary<uint, (ItemInstanceRef Ref, IReadOnlyList<RolledAffix> Rolls)> Affixed(InstanceStore store, InstanceKey<AffixData> key)
+    {
         var affixed = new Dictionary<uint, (ItemInstanceRef, IReadOnlyList<RolledAffix>)>();
-        foreach (var (item, data) in InstanceData.All(Key))
+        if (!store.HasAnyOf(key.Info)) return affixed;
+        foreach (var (live, slot) in store.AllOf(key.Info))
         {
+            var item = live.Ref;
             try
             {
+                var data = store.Materialize<AffixData>(slot, key.Info, live.RecordId, create: true, markDirty: false);
                 if (data.Problem is { } problem) NoteItem(item, "shape", $"its stored affix data is not all rolls ({problem}): those are left out, the rest acts, and the data is kept as it is");
                 if (data.Rolls.Count == 0) continue;
-                var rolls = ToRolled(data);
-                if (rolls.Count > Affixes.MaxPerItem)
+                if (data.Rolls.Count > Affixes.MaxPerItem)
+                    NoteItem(item, "count", $"it carries {data.Rolls.Count} rolls, more than {Affixes.MaxPerItem}: the first {Affixes.MaxPerItem} act");
+                var rolls = RolledCache.GetValue(data, static d =>
                 {
-                    NoteItem(item, "count", $"it carries {rolls.Count} rolls, more than {Affixes.MaxPerItem}: the first {Affixes.MaxPerItem} act");
-                    rolls = rolls.Take(Affixes.MaxPerItem).ToList();
-                }
+                    var list = ToRolled(d);
+                    return list.Count > Affixes.MaxPerItem ? list.Take(Affixes.MaxPerItem).ToList() : list;
+                });
                 affixed[item.Entity.Id.Value] = (item, rolls);
             }
             catch (Exception e)
@@ -481,23 +504,27 @@ internal static partial class AffixRuntime
     internal static void Pass(IAffixGame game, Dictionary<uint, (ItemInstanceRef Ref, IReadOnlyList<RolledAffix> Rolls)> affixed)
     {
         _passes++;
+        if (affixed.Count == 0 && Wearers.Count == 0 && Orphans.Count == 0) return;
         var wearers = game.Wearers();
-        var present = new HashSet<EntityRef>(wearers);
         // a session that is over holds nothing: its changes end (their revert finds no entity and does nothing), never while
         // its id is another session's (the revert would take the value from that one): they wait as orphans
-        foreach (var who in Wearers.Keys.Where(k => !present.Contains(k)).ToArray())
+        if (Wearers.Count > 0)
         {
-            var gone = Wearers[who];
-            Wearers.Remove(who);
-            var before = Snapshot(gone);
-            foreach (var a in gone.Held.Values.Concat(gone.Stuck.Values))
+            var present = new HashSet<EntityRef>(wearers);
+            foreach (var who in Wearers.Keys.Where(k => !present.Contains(k)).ToArray())
             {
-                a.NextTry = _passes;
-                Orphans.Add(a);
+                var gone = Wearers[who];
+                Wearers.Remove(who);
+                var before = Snapshot(gone);
+                foreach (var a in gone.Held.Values.Concat(gone.Stuck.Values))
+                {
+                    a.NextTry = _passes;
+                    Orphans.Add(a);
+                }
+                Announce(who.Id, before, []);
             }
-            Announce(who.Id, before, []);
         }
-        Orphans.RemoveAll(a => Settle(game, a, orphan: true));
+        if (Orphans.Count > 0) Orphans.RemoveAll(a => Settle(game, a, orphan: true));
         var canEnd = game.CanEnd;
         if (!canEnd && !_noEndNoted)
         {
@@ -510,53 +537,70 @@ internal static partial class AffixRuntime
             Wearers.TryGetValue(wearer, out var state);
             if (want.Count == 0 && state is null) continue;
             state ??= Wearers[wearer] = new Wearer();
-            var before = Snapshot(state);
+            IReadOnlyList<ActiveAffix>? before = null;
             var changed = false;
-            foreach (var (at, a) in state.Stuck.ToArray())
-            {
-                if (want.TryGetValue(at, out var w) && w.Value == a.Value && ReferenceEquals(w.Stat, a.Stat) && game.IsHelper(a.Helper))
+            if (state.Stuck.Count > 0)
+                foreach (var (at, a) in state.Stuck.ToArray())
                 {
-                    state.Stuck.Remove(at);  // wanted again as it is and still Kiln's: it acts, so it is held again (never a second one)
-                    state.Held[at] = a;
-                    changed = true;
+                    if (want.TryGetValue(at, out var w) && w.Value == a.Value && ReferenceEquals(w.Stat, a.Stat) && game.IsHelper(a.Helper))
+                    {
+                        before ??= Snapshot(state);
+                        state.Stuck.Remove(at);  // wanted again as it is and still Kiln's: it acts, so it is held again (never a second one)
+                        state.Held[at] = a;
+                        changed = true;
+                    }
+                    else if (Settle(game, a, orphan: false))
+                    {
+                        before ??= Snapshot(state);
+                        state.Stuck.Remove(at);
+                        changed = true;
+                    }
                 }
-                else if (Settle(game, a, orphan: false))
+            if (state.Held.Count > 0)
+                foreach (var (at, a) in state.Held.ToArray())
                 {
-                    state.Stuck.Remove(at);
-                    changed = true;
-                }
-            }
-            foreach (var (at, a) in state.Held.ToArray())
-            {
-                if (!game.IsHelper(a.Helper))
-                {
-                    // the game ended the entity (and with it ran the revert), or its id is another entity's now: Kiln has
-                    // nothing of its own there to end; if it is still wanted it starts again below
+                    if (!game.IsHelper(a.Helper))
+                    {
+                        // the game ended the entity (and with it ran the revert), or its id is another entity's now: Kiln has
+                        // nothing of its own there to end; if it is still wanted it starts again below
+                        before ??= Snapshot(state);
+                        state.Held.Remove(at);
+                        _restarted++;
+                        changed = true;
+                        continue;
+                    }
+                    if (want.TryGetValue(at, out var w) && w.Value == a.Value && ReferenceEquals(w.Stat, a.Stat)) continue;
+                    before ??= Snapshot(state);
                     state.Held.Remove(at);
-                    _restarted++;
+                    a.NextTry = _passes;
+                    if (!Settle(game, a, orphan: false)) state.Stuck[at] = a;  // it still acts: kept, tried again
                     changed = true;
-                    continue;
                 }
-                if (want.TryGetValue(at, out var w) && w.Value == a.Value && ReferenceEquals(w.Stat, a.Stat)) continue;
-                state.Held.Remove(at);
-                a.NextTry = _passes;
-                if (!Settle(game, a, orphan: false)) state.Stuck[at] = a;  // it still acts: kept, tried again
-                changed = true;
-            }
-            if (want.Keys.Any(k => !state.Held.ContainsKey(k)) && Admits(canEnd, state, wearer))
+            if (HasUnheld(want, state.Held) && Admits(canEnd, state, wearer))
                 foreach (var (at, w) in want)
                 {
                     if (state.Held.ContainsKey(at)) continue;
                     if (game.Start(wearer, w.Stat, w.Value) is not { } helper) continue;
+                    before ??= Snapshot(state);
                     _started_++;
                     state.Held[at] = new Applied { Affix = at.Affix, Stat = w.Stat, Value = w.Value, Item = at.Item, Wearer = wearer, Helper = helper };
                     changed = true;
                 }
             if (state.Stuck.Count == 0) state.Noted = false;
-            var now = Snapshot(state);
             if (state.Held.Count == 0 && state.Stuck.Count == 0) Wearers.Remove(wearer);
-            if (changed && !before.SequenceEqual(now)) Announce(wearer.Id, before, now);
+            if (changed)
+            {
+                var now = Snapshot(state);
+                if (!before!.SequenceEqual(now)) Announce(wearer.Id, before!, now);
+            }
         }
+    }
+
+    private static bool HasUnheld(Dictionary<Slot, (Stat Stat, double Value)> want, Dictionary<Slot, Applied> held)
+    {
+        foreach (var k in want.Keys)
+            if (!held.ContainsKey(k)) return true;
+        return false;
     }
 
     /// <summary>Whether a new stat change may start on <paramref name="wearer"/>: one can be ended here, none of the

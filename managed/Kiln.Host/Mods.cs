@@ -208,6 +208,11 @@ internal sealed class LoadedMod
 
     /// <summary>The mod's Pre in the host's per-handler timing (PreTiming): "mod &lt;id&gt;", made once.</summary>
     public PreTiming.Label PreLabel => _preLabel ??= new PreTiming.Label("mod " + Id);
+
+    private ModAttribution.FlowToken? _flowToken;
+
+    /// <summary>Cached weak attribution token for per-tick <see cref="ModAttribution.EnterToken"/>.</summary>
+    internal ModAttribution.FlowToken FlowToken => _flowToken ??= ModAttribution.TokenOf(ModContext);
 }
 
 /// <summary>Kiln's record of one mod folder: what the manifest says and what happened to it.</summary>
@@ -1863,7 +1868,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             using var ordinary = new LibraryExecution.Suspension();
             var previous = SynchronizationContext.Current;
             var prior = ModContext.CurrentMod;
-            var token = ModAttribution.Enter(mod.ModContext);
+            var token = ModAttribution.EnterToken(mod.FlowToken);
             SynchronizationContext.SetSynchronizationContext(mod.ModContext.Scheduler.SynchronizationContext);
             ModContext.CurrentMod = mod.ModContext;
             try
@@ -2359,6 +2364,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             state, r.Error, deps, index, r.Mod?.ModContext.Info ?? (m is null ? null : Info(m, r.Directory)));
     }
 
+    private static readonly System.Text.Json.JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+
     /// <summary>The mod list as text (crash reports, mods.txt).</summary>
     /// <summary>state/mods.json (schema/state-mods.schema.json): the same records as mods.txt, for the launcher.</summary>
     private void WriteModsJson()
@@ -2408,7 +2415,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             };
             if (!string.IsNullOrEmpty(_options.BootId)) doc["bootId"] = _options.BootId;
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
-            File.WriteAllText(file + ".tmp", doc.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n");
+            File.WriteAllText(file + ".tmp", doc.ToJsonString(IndentedJson) + "\n");
             File.Move(file + ".tmp", file, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

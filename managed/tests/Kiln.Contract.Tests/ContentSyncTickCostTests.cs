@@ -20,7 +20,7 @@ namespace Kiln.Contract.Tests;
 /// as ContentSyncDeliveryTests do.</summary>
 public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
 {
-    private const uint Peer = 0x81;
+    private const uint Peer = 0x81, RemotePeer = 0x82;
 
     private readonly Loop _loop = new();
     private readonly Gate _gate = new();
@@ -35,6 +35,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private static string _definitions = "[]";
     private static Action? _duringExport;
     private static uint _hostPlayer;
+    private static bool _hostingSession = true;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct ClientStateMirror
@@ -54,7 +55,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private static int FakeHostingState(ClientStateMirror* state)
     {
         state->Side = 1;
-        state->Session = (uint)ClientState.Hosting;
+        state->Session = (uint)(_hostingSession ? ClientState.Hosting : ClientState.Remote);
         state->LocalPlayer = _hostPlayer;
         state->ServerSession = 1;
         return 0;
@@ -174,17 +175,18 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private sealed class Loop : INetTransport
     {
         public readonly ConcurrentQueue<(uint From, byte[] Frame)> Inbox = new();
+        public uint ClientPeer = Peer;
 
         public int Send(uint peer, byte[] frame)
         {
-            if (peer == NetNative.PeerServer) Inbox.Enqueue((Peer, frame));
-            else if (peer == Peer) Inbox.Enqueue((NetNative.PeerServer, frame));
+            if (peer == NetNative.PeerServer) Inbox.Enqueue((ClientPeer, frame));
+            else if (peer == ClientPeer) Inbox.Enqueue((NetNative.PeerServer, frame));
             return NetNative.Ok;
         }
 
         public NetNative.Status Status() => new() { Roles = NetNative.RoleServer | NetNative.RoleClient, MaxFrame = 60000 };
-        public NetNative.PeerInfo? Info(uint peer) => new NetNative.PeerInfo { Peer = peer, Entity = peer == Peer ? _hostPlayer : 0,
-            Flags = peer == Peer ? NetNative.PeerProved | (_hostPlayer != 0 ? NetNative.PeerHasPlayer : 0u) : 0 };
+        public NetNative.PeerInfo? Info(uint peer) => new NetNative.PeerInfo { Peer = peer, Entity = peer == Peer ? _hostPlayer : peer == RemotePeer ? 0x92u : 0u,
+            Flags = peer is Peer or RemotePeer ? NetNative.PeerProved | ((peer == Peer ? _hostPlayer : 0x92u) != 0 ? NetNative.PeerHasPlayer : 0u) : 0 };
         public int Kick(uint peer, uint reason) => NetNative.Ok;
 
         public void Pump()
@@ -199,7 +201,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private void Setup(uint version)
     {
         _registryExport = null; _exports = 0; _exportRevision = 1; _balanceRevision = 0; AppliedDocuments.Clear();
-        _definitions = "[]"; _programNew = _changeProgramDuringRead = false; _program = _nextProgram = _programForRead = 0; _duringExport = null; _hostPlayer = 0;
+        _definitions = "[]"; _programNew = _changeProgramDuringRead = false; _program = _nextProgram = _programForRead = 0; _duringExport = null; _hostPlayer = 0; _hostingSession = true;
         Swap(typeof(SyncPrograms), "_named", Array.Empty<SyncPrograms.Key>());
         Swap(typeof(SyncPrograms), "_namedSignature", 0UL);
         NetNative.TestTransport = _loop;
@@ -259,6 +261,8 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     {
         NetEngine.OnPeer(NetNative.PeerServer, false);
         NetEngine.OnPeer(Peer, false);
+        NetEngine.OnPeer(RemotePeer, false);
+        _loop.ClientPeer = Peer;
         typeof(ContentSync).GetMethod("ResetServer", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, ["tick cost test ended"]);
         typeof(ContentSync).GetField("Clock", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, (Func<DateTime>)(static () => DateTime.UtcNow));
         _registryExport = null;
@@ -272,10 +276,11 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         base.Dispose();
     }
 
-    private NetPeer Join()
+    private NetPeer Join(uint peerId = Peer)
     {
-        NetEngine.OnPeer(Peer, true);
-        var p = NetEngine.ServerPeers().Single(x => x.Id == Peer);
+        _loop.ClientPeer = peerId;
+        NetEngine.OnPeer(peerId, true);
+        var p = NetEngine.ServerPeers().Single(x => x.Id == peerId);
         NetEngine.RefreshInfo(p);
         NetEngine.OnPeer(NetNative.PeerServer, true);
         NetEngine.ServerLink!.NextHelloAt = DateTime.UtcNow.AddSeconds(-1);
@@ -622,7 +627,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     }
 
     [Fact]
-    public void The_hosts_own_peer_is_answered_without_sending_or_applying_the_document()
+    public void Solo_hosting_skips_building_the_export_and_multiplayer_hosting_syncs_remote_peers_only()
     {
         Setup(6);
         _hostPlayer = 0x91;
@@ -631,18 +636,46 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         client->State = &FakeHostingState;
         var field = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
         Swap(typeof(Client), "_table", Pointer.Box(client, field.FieldType));
-        var peer = Join();
+        var hostPeer = Join(Peer);
         Assert.True(Client.IsHosting);
-        Assert.Equal(Client.LocalPlayer, peer.Player);
+        Assert.Equal(Client.LocalPlayer, hostPeer.Player);
         _registryExport = ModsDocument(18);
+        // Solo-hosting: zero export / deflate work when only the host's own peer is connected.
         Look(25);
-        Assert.Equal(1, _exports);
+        Assert.Equal(0, _exports);
+        Assert.Null(ContentSync.Serving);
         Assert.Empty(AppliedDocuments);
+        Later(10.5); Look(50);
+        Assert.Equal(0, _exports);
+
+        // Multiplayer hosting: once a remote peer joins, build once, deliver to the remote peer,
+        // and mark the host's own peer answered without sending or applying to it.
+        var remote = Join(RemotePeer);
+        Assert.NotEqual(Client.LocalPlayer, remote.Player);
+        Tick(75);  // server ticks while hosting
+        _hostingSession = false;  // remote peer's client receives and applies as a joined client
+        try
+        {
+            _loop.Pump();
+            ClientTick();
+            _loop.Pump();
+        }
+        finally { _hostingSession = true; }
+        Assert.Equal(1, _exports);
+        Assert.NotNull(ContentSync.Serving);
+        Assert.NotEmpty(AppliedDocuments);
         var deliveries = (Dictionary<uint, ContentSync.Delivery>)typeof(ContentSync).GetField("Deliveries", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         Assert.True(deliveries[Peer].Answered);
         Assert.Equal(0, deliveries[Peer].Sends);
-        Later(10.5); Look(50);
+        Assert.Equal(ContentSync.Serving!.Value.StateId, ContentSync.AckedStateOf(remote));
+
+        // Remote peer disconnects -> back to solo-hosting: no further rebuilds even if export revision moves.
+        NetEngine.OnPeer(RemotePeer, false);
+        _exportRevision++;
+        Later(10.5); Look(100);
         Assert.Equal(1, _exports);
+        Assert.True(deliveries[Peer].Answered);
+        Assert.DoesNotContain(RemotePeer, deliveries.Keys);
     }
 
     [Fact]
@@ -655,6 +688,8 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         var applied = AppliedDocuments.Count;
         NetEngine.OnPeer(NetNative.PeerServer, false);
         NetEngine.OnPeer(Peer, false);
+        NetEngine.OnPeer(RemotePeer, false);
+        _loop.ClientPeer = Peer;
         var returning = Join();
         Assert.Null(ContentSync.AckedStateOf(returning));
         Later(10.5); Look(50);
@@ -781,6 +816,8 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     {
         NetEngine.OnPeer(NetNative.PeerServer, false);
         NetEngine.OnPeer(Peer, false);
+        NetEngine.OnPeer(RemotePeer, false);
+        _loop.ClientPeer = Peer;
         typeof(ContentSync).GetMethod("ResetServer", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, ["tick cost sub-run ended"]);
         _loop.Pump();
     }

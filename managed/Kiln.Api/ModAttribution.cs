@@ -48,10 +48,12 @@ internal static class ModAttribution
     private static readonly AsyncLocal<FlowToken?> Flowed = new();
     // A Kiln handler inside a mod's entry has no owner. A mod it calls still needs the active entry.
     private static readonly FlowToken KilnHandler = new(null);
+    // Sentinel dictionary key inside VariantGroup representing Flowed.Value == null (never stored into Flowed.Value).
+    private static readonly FlowToken NoFlow = new(null);
 
-    // Changing an AsyncLocal allocates a new execution context. Spell and combat handlers can run thousands of
-    // times under the same entry. Share only contexts that differ by this one token, keyed by the exact immutable
-    // context, never by thread or by mod alone. Any other AsyncLocal write starts a different group.
+    // Changing an AsyncLocal allocates a new execution context. Spell and combat handlers (and per-mod ticks) can run
+    // thousands of times under the same baseline context. Share only contexts that differ by this one token, keyed by
+    // the exact immutable context, never by thread or by mod alone. Any other AsyncLocal write starts a different group.
     // The group must die with the last context. A nested weak table keyed by a live mod's token (or the
     // permanent Kiln token) would keep the group's contexts and all their other AsyncLocal values alive.
     private static readonly ConditionalWeakTable<ExecutionContext, VariantGroup> Variants = new();
@@ -72,21 +74,27 @@ internal static class ModAttribution
             {
                 // A long-running worker may see many reloads. Prune on a miss, never on the hot path.
                 foreach (var token in _contexts.Keys)
-                    if (!ReferenceEquals(token, KilnHandler) && token.Mod is null) _contexts.Remove(token);
+                    if (!ReferenceEquals(token, KilnHandler) && !ReferenceEquals(token, NoFlow) && token.Mod is null) _contexts.Remove(token);
                 _contexts.TryAdd(previous, current);
                 _contexts.TryAdd(next, updated);
             }
         }
     }
 
+    /// <summary>The cached weak flow token for <paramref name="mod"/> (callers on hot paths like DeliverTick may cache it).</summary>
+    internal static FlowToken TokenOf(ModContext mod) => Tokens.GetValue(mod, static m => new FlowToken(m));
+
     /// <summary>Makes <paramref name="mod"/> the mod this logical thread descends from (null: none: Kiln's own code), for work it
     /// starts (<c>Task.Run</c>, threads, timers, await continuations). Returns what was there; pass it to <see cref="Restore"/>
     /// in a <c>finally</c>. Call it where Kiln enters a mod, beside <c>ModContext.CurrentMod = mod</c>.</summary>
-    internal static FlowToken? Enter(ModContext? mod)
+    internal static FlowToken? Enter(ModContext? mod) => EnterToken(mod is null ? null : TokenOf(mod));
+
+    /// <summary>Same as <see cref="Enter"/> using a pre-resolved <see cref="FlowToken"/> to skip table lookup.</summary>
+    internal static FlowToken? EnterToken(FlowToken? next)
     {
         var previous = Flowed.Value;
-        var next = mod is null ? null : Tokens.GetValue(mod, static m => new FlowToken(m));
-        if (!ReferenceEquals(previous, next)) Flowed.Value = next;
+        if (ReferenceEquals(previous, next)) return previous;
+        SwitchFlow(previous, next);
         return previous;
     }
 
@@ -94,11 +102,32 @@ internal static class ModAttribution
     internal static void Restore(FlowToken? previous)
     {
         if (ReferenceEquals(Flowed.Value, previous)) return;
-        if (previous is not null && ExecutionContext.Capture() is { } current &&
-            Variants.TryGetValue(current, out var group) && group.TryGet(previous, out var original))
+        var target = previous ?? NoFlow;
+        if (ExecutionContext.Capture() is { } current &&
+            Variants.TryGetValue(current, out var group) && group.TryGet(target, out var original))
             ExecutionContext.Restore(original);
         else
             Flowed.Value = previous;
+    }
+
+    private static void SwitchFlow(FlowToken? previous, FlowToken? next)
+    {
+        if (ExecutionContext.Capture() is not { } current)  // flow suppressed
+        {
+            Flowed.Value = next;
+            return;
+        }
+        var nextKey = next ?? NoFlow;
+        var group = Variants.GetOrCreateValue(current);
+        if (group.TryGet(nextKey, out var cached))
+        {
+            ExecutionContext.Restore(cached);
+            return;
+        }
+        Flowed.Value = next;
+        if (ExecutionContext.Capture() is not { } updated) return;
+        Variants.AddOrUpdate(updated, group);
+        group.Cache(previous ?? NoFlow, current, nextKey, updated);
     }
 
     /// <summary>The entry this logical thread runs in, as <see cref="Enter"/> wrote it (null: none). A dispatcher reads it once
@@ -114,24 +143,10 @@ internal static class ModAttribution
     internal static void Within(FlowToken? outer, ModContext? mod)
     {
         if (outer is null) return;
-        var next = mod is null ? KilnHandler : Tokens.GetValue(mod, static m => new FlowToken(m));
+        var next = mod is null ? KilnHandler : TokenOf(mod);
         var previous = Flowed.Value;
         if (ReferenceEquals(previous, next)) return;
-        if (previous is null || ExecutionContext.Capture() is not { } current)  // flow suppressed
-        {
-            Flowed.Value = next;
-            return;
-        }
-        var group = Variants.GetOrCreateValue(current);
-        if (group.TryGet(next, out var cached))
-        {
-            ExecutionContext.Restore(cached);
-            return;
-        }
-        Flowed.Value = next;
-        var updated = ExecutionContext.Capture()!;
-        Variants.AddOrUpdate(updated, group);
-        group.Cache(previous, current, next, updated);
+        SwitchFlow(previous, next);
     }
 
     /// <summary>Hold a published library owner until its synchronous callback returns. For an ordinary

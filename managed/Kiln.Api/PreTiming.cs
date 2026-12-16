@@ -48,24 +48,26 @@ internal static class PreTiming
     public static long Now() => Clock is null ? Stopwatch.GetTimestamp() : Clock();
 
     /// <summary>Accounts the call that began at <paramref name="start"/> to <paramref name="label"/> and returns now (the
-    /// next call's start).</summary>
+    /// next call's start). Re-reads the clock only when a warning was written so warning output is never charged to the next
+    /// handler while steady calls cost a single timestamp read.</summary>
     public static long Lap(Label label, long start)
     {
         var now = Now();
-        Account(label, now - start);
-        return Now(); // warning output can block: never charge its time to the next handler
+        return AccountCore(label, now - start) ? Now() : now;
     }
 
     /// <summary>One call of <paramref name="label"/> that took <paramref name="ticks"/> Stopwatch ticks.</summary>
-    public static void Account(Label label, long ticks)
+    public static void Account(Label label, long ticks) => _ = AccountCore(label, ticks);
+
+    private static bool AccountCore(Label label, long ticks)
     {
-        if (ticks < NoteTicks) return;
+        if (ticks < NoteTicks) return false;
         if (ticks > _worstTicks)
         {
             _worstTicks = ticks;
             _worst = label;
         }
-        if (ticks <= WarnTicks || label.WarnedIn == _session) return;
+        if (ticks <= WarnTicks || label.WarnedIn == _session) return false;
         label.WarnedIn = _session;
         try
         {
@@ -75,6 +77,7 @@ internal static class PreTiming
         {
             // a log that cannot be written never stops the step
         }
+        return true;
     }
 
     /// <summary>A step of the mods begins: the last step's worst is forgotten.</summary>
@@ -118,9 +121,12 @@ internal static class PreTiming
     }
 
     /// <summary>A timed call begins (a service tick handler, a mod's Pre); <see cref="Leave"/> when it returns.</summary>
-    public static void Enter(Label label)
+    public static void Enter(Label label) => Enter(label, Now());
+
+    /// <summary>A timed call begins at an already-read timestamp <paramref name="now"/>; <see cref="Leave"/> when it returns.</summary>
+    public static void Enter(Label label, long now)
     {
-        Volatile.Write(ref _currentSince, Now());
+        Volatile.Write(ref _currentSince, now);
         Volatile.Write(ref _current, label);
     }
 

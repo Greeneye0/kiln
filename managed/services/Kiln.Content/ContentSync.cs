@@ -678,23 +678,55 @@ public static unsafe class ContentSync
             }
         }
         _serving = true;
-        // A balance change seen at this step is due now, at most once a second (armed here: an early return below waits too)
-        var balanceDue = BalanceTable() != null && _balanceSeen != _balanceExported && Clock() >= _balancePromptAt;
-        if (balanceDue) _balancePromptAt = Clock().AddSeconds(1);
         EnsureContentAdmission();
         var peers = Network.Peers;
         MissingItems.Prune(peers);  // what a connection said it lacks ends with the connection
-        foreach (var entry in ContentHolds.ToArray())
-            if (entry.Value.Ended || !peers.Any(p => p.Id == entry.Key))
-            {
-                ContentHolds.Remove(entry.Key);
-                entry.Value.End();
-            }
-        if (_channel is null || peers.Count == 0 || !peers.Any(p => p.State is NetPeerState.Ready or NetPeerState.Vanilla))
+        if (ContentHolds.Count > 0)
+            foreach (var entry in ContentHolds.ToArray())
+                if (entry.Value.Ended || !peers.Any(p => p.Id == entry.Key))
+                {
+                    ContentHolds.Remove(entry.Key);
+                    entry.Value.End();
+                }
+        var host = Kiln.Client.IsClient && Kiln.Client.IsHosting ? Kiln.Client.LocalPlayer : EntityId.None;
+        var hasRemote = false;
+        NetPeer? hostPeer = null;
+        for (var i = 0; i < peers.Count; i++)
         {
-            lock (Sent) ClearPeersLocked();
+            var p = peers[i];
+            if (p.State is not (NetPeerState.Ready or NetPeerState.Vanilla)) continue;
+            if (IsLocalHostPeer(p, host))
+            {
+                hostPeer = p;
+                continue;
+            }
+            hasRemote = true;
+            break;
+        }
+        if (_channel is null || !hasRemote)
+        {
+            lock (Sent)
+            {
+                if (hostPeer is null || _export is null)
+                {
+                    if (Sent.Count > 0 || Sending.Count > 0 || Deliveries.Count > 0 || BalanceUnsynced.Count > 0 || BalanceWarned.Count > 0)
+                        ClearPeersLocked();
+                    else
+                        MissingItems.Clear();
+                }
+                else
+                {
+                    PruneRemotePeersLocked(hostPeer);
+                    BalanceUnsynced.Remove(hostPeer.Id);
+                    Sent[hostPeer.Id] = _export.StateId;
+                    DeliveryLocked(hostPeer, _export, Clock()).Answered = true;
+                }
+            }
             return;
         }
+        // A balance change seen at this step is due now, at most once a second (armed here: an early return below waits too)
+        var balanceDue = BalanceTable() != null && _balanceSeen != _balanceExported && Clock() >= _balancePromptAt;
+        if (balanceDue) _balancePromptAt = Clock().AddSeconds(1);
         if (!Content.Available || !HasExport) return;
         var st = Content.Status();
         if (st is not { Ready: true }) return;  // the registries are not loaded yet (players cannot be in game either)
@@ -730,18 +762,17 @@ public static unsafe class ContentSync
         }
         var e = _export;
         if (e is null) return;
-        var host = Kiln.Client.IsClient && Kiln.Client.IsHosting ? Kiln.Client.LocalPlayer : EntityId.None;
         var now = Clock();
         lock (Sent)
         {
             foreach (var p in peers)
             {
                 if (p.State is not (NetPeerState.Ready or NetPeerState.Vanilla)) continue;
-                if (!host.IsNone && p.Player == host)
+                if (IsLocalHostPeer(p, host))
                 {
                     BalanceUnsynced.Remove(p.Id);
                     Sent[p.Id] = e.StateId;  // the host's own client shares this process's registries
-                    DeliveryLocked(p, e, Clock()).Answered = true;
+                    DeliveryLocked(p, e, now).Answered = true;
                     continue;
                 }
                 if (BalanceUnsupported(p))
@@ -752,12 +783,58 @@ public static unsafe class ContentSync
                 else BalanceUnsynced.Remove(p.Id);
                 if (p.State == NetPeerState.Ready && p.HasChannel(ChannelName) && ExportFor(p) is { } served) DeliverLocked(p, served, now);
             }
-            foreach (var gone in Sent.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Sent.Remove(gone);
-            foreach (var gone in Sending.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Sending.Remove(gone);
-            foreach (var gone in Deliveries.Keys.Where(k => !peers.Any(p => p.Id == k)).ToList()) Deliveries.Remove(gone);
-            foreach (var gone in BalanceUnsynced.Keys.Where(k => !peers.Any(p => p.Id == k && ReferenceEquals(p, BalanceUnsynced[k]))).ToList()) BalanceUnsynced.Remove(gone);
-            BalanceWarned.RemoveWhere(p => !peers.Any(current => ReferenceEquals(current, p)));
+            PruneGonePeersLocked(peers);
         }
+    }
+
+    private static bool IsLocalHostPeer(NetPeer p, EntityId host) =>
+        (!host.IsNone && p.Player == host) || (Kiln.Client.IsClient && Kiln.Client.IsHosting && NetAdmission.IsLocalMachine(p));
+
+    private static void PruneRemotePeersLocked(NetPeer hostPeer)
+    {
+        if (Sent.Count > 1 || (Sent.Count == 1 && !Sent.ContainsKey(hostPeer.Id)))
+            foreach (var id in Sent.Keys.Where(k => k != hostPeer.Id).ToList()) Sent.Remove(id);
+        if (Sending.Count > 1 || (Sending.Count == 1 && !Sending.ContainsKey(hostPeer.Id)))
+            foreach (var id in Sending.Keys.Where(k => k != hostPeer.Id).ToList()) Sending.Remove(id);
+        if (Deliveries.Count > 1 || (Deliveries.Count == 1 && !Deliveries.ContainsKey(hostPeer.Id)))
+            foreach (var id in Deliveries.Keys.Where(k => k != hostPeer.Id).ToList()) Deliveries.Remove(id);
+        if (BalanceUnsynced.Count > 0) BalanceUnsynced.Clear();
+        if (BalanceWarned.Count > 0) BalanceWarned.Clear();
+    }
+
+    private static void PruneGonePeersLocked(IReadOnlyList<NetPeer> peers)
+    {
+        if (Sent.Count > 0)
+            foreach (var gone in Sent.Keys.Where(k => !HasPeerId(peers, k)).ToList()) Sent.Remove(gone);
+        if (Sending.Count > 0)
+            foreach (var gone in Sending.Keys.Where(k => !HasPeerId(peers, k)).ToList()) Sending.Remove(gone);
+        if (Deliveries.Count > 0)
+            foreach (var gone in Deliveries.Keys.Where(k => !HasPeerId(peers, k)).ToList()) Deliveries.Remove(gone);
+        if (BalanceUnsynced.Count > 0)
+            foreach (var gone in BalanceUnsynced.Keys.Where(k => !HasPeerInstance(peers, k, BalanceUnsynced[k])).ToList()) BalanceUnsynced.Remove(gone);
+        if (BalanceWarned.Count > 0)
+            BalanceWarned.RemoveWhere(p => !HasPeerRef(peers, p));
+    }
+
+    private static bool HasPeerId(IReadOnlyList<NetPeer> peers, uint id)
+    {
+        for (var i = 0; i < peers.Count; i++)
+            if (peers[i].Id == id) return true;
+        return false;
+    }
+
+    private static bool HasPeerInstance(IReadOnlyList<NetPeer> peers, uint id, NetPeer expected)
+    {
+        for (var i = 0; i < peers.Count; i++)
+            if (peers[i].Id == id && ReferenceEquals(peers[i], expected)) return true;
+        return false;
+    }
+
+    private static bool HasPeerRef(IReadOnlyList<NetPeer> peers, NetPeer expected)
+    {
+        for (var i = 0; i < peers.Count; i++)
+            if (ReferenceEquals(peers[i], expected)) return true;
+        return false;
     }
 
     private static void ClearPeersLocked()

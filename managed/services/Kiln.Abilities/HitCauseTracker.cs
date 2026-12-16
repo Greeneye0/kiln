@@ -288,7 +288,7 @@ internal static class HitCauseTracker
         FlushPendingBuffs(tick);
         bool hasEquip;
         lock (Lock) hasEquip = EquipByEntity.Count > 0;
-        if (_lastEquipStep == step || (step % 25 != 0 && hasEquip)) return;
+        if (_lastEquipStep == step || (step % 25 != 19 && hasEquip)) return;
         _lastEquipStep = step;
         RefreshEquipmentSnapshots();
     }
@@ -448,58 +448,77 @@ internal static class HitCauseTracker
         }
     }
 
+    private static readonly List<PendingBuff> PendingSnapshotScratch = [];
+    private static readonly List<PendingBuff> PendingRemoveScratch = [];
+    private static bool _flushingPending;
+
     private static void FlushPendingBuffs(ulong currentTick, EntityId targetFilter = default,
         EntityId hintEntity = default, uint hintImpactId = 0)
     {
         if (Volatile.Read(ref _hasPendingBuffs) == 0 || !IsTickThread()) return;
-        PendingBuff[] snapshot;
-        lock (Lock)
+        var useScratch = !_flushingPending;
+        var snapshot = useScratch ? PendingSnapshotScratch : new List<PendingBuff>();
+        var remove = useScratch ? PendingRemoveScratch : null;
+        if (useScratch) _flushingPending = true;
+        try
         {
-            if (PendingBuffs.Count == 0)
-            {
-                Volatile.Write(ref _hasPendingBuffs, 0);
-                return;
-            }
-            if (targetFilter.IsNone)
-            {
-                snapshot = PendingBuffs.ToArray();
-            }
-            else
-            {
-                List<PendingBuff>? matching = null;
-                for (var i = 0; i < PendingBuffs.Count; i++)
-                    if (PendingBuffs[i].Target == targetFilter) (matching ??= new()).Add(PendingBuffs[i]);
-                if (matching is null) return;
-                snapshot = matching.ToArray();
-            }
-        }
-
-        List<PendingBuff>? remove = null;
-        foreach (var p in snapshot)
-        {
-            var buff = GemDamageTracker.ResolveBuffEntityHook(p.Target, p.BuffId);
-            if (!buff.IsNone)
-            {
-                if (!buff.IsPlayer && buff != p.Target && buff != p.Applier.Self)
-                {
-                    var impId = GemDamageTracker.ResolveImpactOfHook(buff);
-                    if (impId == 0 && !hintEntity.IsNone && buff == hintEntity) impId = hintImpactId;
-                    RecordBuffSource(p.Applier, buff, impId);
-                }
-                (remove ??= new()).Add(p);
-            }
-            else if (currentTick > p.CreatedTick + PendingBuffWindowTicks)
-            {
-                (remove ??= new()).Add(p);
-            }
-        }
-
-        if (remove is not null)
-        {
+            snapshot.Clear();
+            remove?.Clear();
             lock (Lock)
             {
-                foreach (var r in remove) PendingBuffs.Remove(r);
-                Volatile.Write(ref _hasPendingBuffs, PendingBuffs.Count > 0 ? 1 : 0);
+                if (PendingBuffs.Count == 0)
+                {
+                    Volatile.Write(ref _hasPendingBuffs, 0);
+                    return;
+                }
+                if (targetFilter.IsNone)
+                {
+                    for (var i = 0; i < PendingBuffs.Count; i++) snapshot.Add(PendingBuffs[i]);
+                }
+                else
+                {
+                    for (var i = 0; i < PendingBuffs.Count; i++)
+                        if (PendingBuffs[i].Target == targetFilter) snapshot.Add(PendingBuffs[i]);
+                    if (snapshot.Count == 0) return;
+                }
+            }
+
+            for (var i = 0; i < snapshot.Count; i++)
+            {
+                var p = snapshot[i];
+                var buff = GemDamageTracker.ResolveBuffEntityHook(p.Target, p.BuffId);
+                if (!buff.IsNone)
+                {
+                    if (!buff.IsPlayer && buff != p.Target && buff != p.Applier.Self)
+                    {
+                        var impId = GemDamageTracker.ResolveImpactOfHook(buff);
+                        if (impId == 0 && !hintEntity.IsNone && buff == hintEntity) impId = hintImpactId;
+                        RecordBuffSource(p.Applier, buff, impId);
+                    }
+                    (remove ??= new()).Add(p);
+                }
+                else if (currentTick > p.CreatedTick + PendingBuffWindowTicks)
+                {
+                    (remove ??= new()).Add(p);
+                }
+            }
+
+            if (remove is { Count: > 0 })
+            {
+                lock (Lock)
+                {
+                    for (var i = 0; i < remove.Count; i++) PendingBuffs.Remove(remove[i]);
+                    Volatile.Write(ref _hasPendingBuffs, PendingBuffs.Count > 0 ? 1 : 0);
+                }
+            }
+        }
+        finally
+        {
+            if (useScratch)
+            {
+                PendingSnapshotScratch.Clear();
+                PendingRemoveScratch.Clear();
+                _flushingPending = false;
             }
         }
     }

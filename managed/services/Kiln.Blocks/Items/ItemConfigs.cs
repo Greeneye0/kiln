@@ -76,6 +76,11 @@ internal sealed class ConfigKeeper : IConfigKeeper
 {
     internal const string DataKey = "config-overrides";
     internal static InstanceKey<ConfigKeptData> Key => GearKeepRuntime.Declare<ConfigKeptData>(DataKey);
+    private static readonly Dictionary<ItemInstanceRef, (int Hash, ulong Step)> Confirmed = new();
+
+    internal static void Invalidate(ItemInstanceRef item) => Confirmed.Remove(item);
+    internal static void ResetConfirmed() => Confirmed.Clear();
+
     public bool Available => InstanceCapabilities.Now()?.State == CapabilityState.Available;
 
     internal static bool Matches(ItemId item, ConfigKeptData data) => !item.IsNone && data.Item == item.Value &&
@@ -92,10 +97,15 @@ internal sealed class ConfigKeeper : IConfigKeeper
     {
         var key = Key;
         if (!ConfigNative.Valid(values) || item.Item.IsNone || !GearKeepRuntime.Current(item, key)) return false;
-        if (values.Count == 0) item.Remove(key);
+        if (values.Count == 0)
+        {
+            item.Remove(key);
+            Invalidate(item);
+        }
         else
         {
             item.Set(key, new ConfigKeptData { Item = item.Item.Value, Values = new(values) });
+            Invalidate(item);
             GearKeepRuntime.MarkUsed();
         }
         return true;
@@ -106,11 +116,56 @@ internal sealed class ConfigKeeper : IConfigKeeper
         IReadOnlyList<(ItemInstanceRef Item, ConfigKeptData Data)> rows;
         try { rows = GearKeepRuntime.Readable(Key); }
         catch (KilnUnavailableException) { return; }
+        if (rows.Count == 0) return;
         foreach (var (item, data) in rows)
         {
             if (!Matches(item.Item, data)) continue;
             try { Items.RestoreConfigs(item, data.Values); }
             catch (KilnUnavailableException) { } // retry the next pass
         }
+    }
+
+    internal static void TickRestore(ulong step) =>
+        TickRestore(step, static (item, values) => Items.RestoreConfigs(item, values));
+
+    internal static void TickRestore(ulong step, Func<ItemInstanceRef, IReadOnlyDictionary<uint, double>, bool> apply)
+    {
+        IReadOnlyList<(ItemInstanceRef Item, ConfigKeptData Data)> rows;
+        try { rows = GearKeepRuntime.Readable(Key); }
+        catch (KilnUnavailableException) { return; }
+        if (rows.Count == 0)
+        {
+            if (Confirmed.Count > 0) Confirmed.Clear();
+            return;
+        }
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var (item, data) = rows[i];
+            if (!Matches(item.Item, data)) continue;
+            var hash = HashOf(data);
+            if (Confirmed.TryGetValue(item, out var seen) && seen.Hash == hash &&
+                step >= seen.Step && step - seen.Step < GearKeepRuntime.SafetySweepSteps)
+                continue;
+            try
+            {
+                if (apply(item, data.Values)) Confirmed[item] = (hash, step);
+                else Confirmed.Remove(item);
+            }
+            catch (KilnUnavailableException)
+            {
+                Confirmed.Remove(item);
+            }
+        }
+        if (Confirmed.Count > rows.Count + 64)
+            foreach (var k in Confirmed.Keys.ToArray())
+                if (step < Confirmed[k].Step || step - Confirmed[k].Step >= GearKeepRuntime.SafetySweepSteps)
+                    Confirmed.Remove(k);
+    }
+
+    private static int HashOf(ConfigKeptData data)
+    {
+        var acc = HashCode.Combine(data.Item, data.Values.Count);
+        foreach (var (k, v) in data.Values) acc ^= HashCode.Combine(k, BitConverter.DoubleToInt64Bits(v));
+        return acc;
     }
 }

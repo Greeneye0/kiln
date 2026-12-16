@@ -785,4 +785,35 @@ public sealed class VoluntaryRetireTests : IDisposable
         Assert.Equal(PetLife.Released, r.Pet!.Life);
         Assert.Contains("Downed", _t.Names());
     }
+
+    [Fact]
+    public void PetsRuntime_tick_early_outs_when_empty_and_activates_immediately_when_a_pet_is_defined()
+    {
+        PetsRuntime.StopForTests();
+        PetsRuntime.ResetForTests();
+        var world = new FakeWorld();
+        var store = new FakeStore();
+        world.Join(_t.A, new WorldPosition(10, 0, 10));
+        try
+        {
+            PetsRuntime.UseForTests(world, store);
+            Assert.Equal(0, PetsRuntime.RegisteredPets);
+            for (ulong step = 1; step <= 10; step++)
+                PetsRuntime.Tick(new TickInfo(step, 1, 0, 0, 0));
+            Assert.Equal(0, world.OnlineOwnersCalls);
+
+            // Registering a pet definition activates ticking immediately on the very next step with 1 OnlineOwners() query per tick.
+            Pets.DefineAs(new PetDefinition { Id = "mod-a:wolf", Creature = "game:enemy_wildbeast_wolf" }, "mod-a");
+            Assert.Equal(1, PetsRuntime.RegisteredPets);
+            PetsRuntime.Tick(new TickInfo(11, 1, 0, 0, 0));
+            Assert.Equal(1, world.OnlineOwnersCalls);
+            PetsRuntime.Tick(new TickInfo(12, 1, 0, 0, 0));
+            Assert.Equal(2, world.OnlineOwnersCalls);
+        }
+        finally
+        {
+            PetsRuntime.StopForTests();
+            PetsRuntime.ResetForTests();
+        }
+    }
 }

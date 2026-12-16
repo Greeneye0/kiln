@@ -125,10 +125,26 @@ internal static class GateNet
         else _server?.Left(peer);
     }
 
+    private static readonly List<NetPeer> ReadyPeers = [];
+
     private static void ServerTick(in TickInfo tick)
     {
-        if (_server is { } server && Lifecycle.IsServerRunning)
-            server.Pass(Network.Peers.Where(p => p.State == NetPeerState.Ready && p.HasChannel(ChannelName)).ToList(), Environment.TickCount64);
+        if (_server is not { } server || !Lifecycle.IsServerRunning) return;
+        ReadyPeers.Clear();
+        var peers = Network.Peers;
+        for (var i = 0; i < peers.Count; i++)
+        {
+            var p = peers[i];
+            if (p.State == NetPeerState.Ready && p.HasChannel(ChannelName)) ReadyPeers.Add(p);
+        }
+        try
+        {
+            server.Pass(ReadyPeers, Environment.TickCount64);
+        }
+        finally
+        {
+            ReadyPeers.Clear();
+        }
     }
 
     private static void ClientTick(in TickInfo tick) =>

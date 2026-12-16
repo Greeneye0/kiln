@@ -60,8 +60,9 @@ internal sealed partial class GamePetWorld : IPetWorld
 
     public PetOwner? OnlineOwner(CharacterKey key)
     {
-        foreach (var o in OnlineOwners())
-            if (o.Key == key) return o;
+        if (!Players.Available || key.IsNone || key.IsAccountOnly) return null;
+        foreach (var p in Players.All)
+            if (p.InGame && CharacterData.KeyOf(p.Entity) == key) return OwnerOf(p, key);
         return null;
     }
 
@@ -69,15 +70,27 @@ internal sealed partial class GamePetWorld : IPetWorld
     {
         if (!Players.Available) return [];
         var list = new List<PetOwner>();
-        foreach (var p in Players.All)
-            if (p.InGame && OwnerOf(p) is { } o) list.Add(o);
+        FillOnlineOwners(list);
         return list;
+    }
+
+    internal void FillOnlineOwners(List<PetOwner> target)
+    {
+        target.Clear();
+        if (!Players.Available) return;
+        foreach (var p in Players.All)
+            if (p.InGame && OwnerOf(p) is { } o) target.Add(o);
     }
 
     private static PetOwner? OwnerOf(Player p)
     {
         var key = CharacterData.KeyOf(p.Entity);
         if (key.IsNone || key.IsAccountOnly) return null;
+        return OwnerOf(p, key);
+    }
+
+    private static PetOwner OwnerOf(Player p, CharacterKey key)
+    {
         var level = 0;
         try { level = Creatures.Available ? Creatures.Of(p.Entity).Level : 0; }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException) { }

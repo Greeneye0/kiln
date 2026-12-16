@@ -151,6 +151,8 @@ internal static unsafe class UiNativeChatLines
         }
     }
 
+    internal static bool HasSlot => Slot != null;
+
     /// <summary>One RichLine body for server link <paramref name="link"/>: the slot's result (Unavailable without it).</summary>
     internal static int Put(uint link, ReadOnlySpan<byte> body, out uint reason)
     {
@@ -176,7 +178,9 @@ internal static unsafe class UiNativeChatLines
 
     internal static bool ValidKeyText(string? text, int cap)
     {
-        if (string.IsNullOrEmpty(text) || text.Any(char.IsControl)) return false;
+        if (string.IsNullOrEmpty(text)) return false;
+        for (var i = 0; i < text.Length; i++)
+            if (char.IsControl(text[i])) return false;
         try { return StrictUtf8.GetByteCount(text) <= cap; }
         catch (EncoderFallbackException) { return false; }
     }
@@ -185,15 +189,18 @@ internal static unsafe class UiNativeChatLines
     internal static byte[]? KeyLabelsBody(IReadOnlyList<(string Id, string Label)> labels)
     {
         if (labels.Count > MaxKeyLabels) return null;
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(labels.Count, StringComparer.Ordinal);
         var w = new NetWriter();
         w.UInt16((ushort)labels.Count);
-        foreach (var (id, label) in labels)
+        Span<byte> idBuf = stackalloc byte[MaxKeyIdBytes];
+        Span<byte> labelBuf = stackalloc byte[MaxKeyLabelBytes];
+        for (var i = 0; i < labels.Count; i++)
         {
+            var (id, label) = labels[i];
             if (!ValidKeyText(id, MaxKeyIdBytes) || !ValidKeyText(label, MaxKeyLabelBytes) || !seen.Add(id)) return null;
-            var i = StrictUtf8.GetBytes(id);
-            var l = StrictUtf8.GetBytes(label);
-            w.Byte((byte)i.Length).Raw(i).Byte((byte)l.Length).Raw(l);
+            var idLen = StrictUtf8.GetBytes(id, idBuf);
+            var labelLen = StrictUtf8.GetBytes(label, labelBuf);
+            w.Byte((byte)idLen).Raw(idBuf[..idLen]).Byte((byte)labelLen).Raw(labelBuf[..labelLen]);
         }
         return w.ToArray();
     }

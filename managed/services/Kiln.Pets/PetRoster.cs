@@ -97,6 +97,19 @@ internal sealed partial class PetRoster
     private ulong _epoch;
     private bool _presenceChanged;
     private readonly List<KilnEvent> _events = [];
+    // Reusable per-tick scratch buffers (tick-thread only) to avoid per-step LINQ/list/set allocations.
+    private readonly List<PetOwner> _onlineScratch = [];
+    private readonly HashSet<CharacterKey> _onlineNow = [];
+    private readonly List<CharacterKey> _presenceScratch = [];
+    private readonly List<PetRecord> _petScratch = [];
+    private readonly List<Op> _opScratch = [];
+    private readonly List<(CharacterKey, Guid)> _expireScratch = [];
+
+    internal int ActivePets => _pets.Count;
+
+    internal bool HasPendingWork =>
+        _queue.Count > 0 || _leftovers.Count > 0 || _retained.Count > 0 ||
+        _hostile.Count > 0 || _hostileDirty || _events.Count > 0 || _world.WorldEpoch != _epoch;
 
     /// <summary>Where settled after-events go (PetsRuntime's queue; tests read them).</summary>
     internal Action<KilnEvent> Post { get; set; } = PetsRuntime.Enqueue;
@@ -259,23 +272,43 @@ internal sealed partial class PetRoster
     // ---- the step ----
 
     /// <summary>The service tick (start of a step, tick thread).</summary>
-    public void Step()
+    public void Step() => _ = StepWithOnline();
+
+    /// <summary>Runs one roster step and returns the tick's online-owner snapshot so <see cref="PetsRuntime"/> can reuse it
+    /// for view publishing without querying <see cref="IPetWorld.OnlineOwners"/> twice per tick.</summary>
+    internal IReadOnlyList<PetOwner> StepWithOnline()
     {
         if (_world.WorldEpoch != _epoch) WorldChanged();
-        Presence();
+        IReadOnlyList<PetOwner> online;
+        if (_epoch == 0)
+        {
+            _onlineScratch.Clear();
+            online = _onlineScratch;
+        }
+        else if (_world is GamePetWorld gameWorld)
+        {
+            gameWorld.FillOnlineOwners(_onlineScratch);
+            online = _onlineScratch;
+        }
+        else
+        {
+            online = _world.OnlineOwners();
+        }
+        Presence(online);
         if (_hostileDirty || _presenceChanged)
         {
             _world.SyncHostility(_hostile);
             _hostileDirty = _presenceChanged = false;
         }
         Reconcile();
-        TidyDecor();
-        RetireLeftovers();
-        Move();
+        TidyDecor(online);
+        if (_leftovers.Count > 0) RetireLeftovers();
+        Move(online);
         AdvanceRunning();
         StartQueued();
         Expire();
         Flush();
+        return online;
     }
 
     private void Flush()
@@ -288,9 +321,13 @@ internal sealed partial class PetRoster
 
     private void Expire()
     {
+        if (_retained.Count == 0) return;
         var now = _world.Now;
-        foreach (var (key, op) in _retained.Where(x => !double.IsNaN(x.Value.DoneAt) && now - x.Value.DoneAt >= RetainSeconds).ToList())
-            _retained.Remove(key);
+        _expireScratch.Clear();
+        foreach (var (key, op) in _retained)
+            if (!double.IsNaN(op.DoneAt) && now - op.DoneAt >= RetainSeconds) _expireScratch.Add(key);
+        for (var i = 0; i < _expireScratch.Count; i++) _retained.Remove(_expireScratch[i]);
+        _expireScratch.Clear();
     }
 
     /// <summary>The server world ended (or another started): nothing is restored into another world. Bodies are gone with
@@ -349,24 +386,43 @@ internal sealed partial class PetRoster
 
     // ---- owners coming and going ----
 
-    private void Presence()
+    private void Presence(IReadOnlyList<PetOwner> online)
     {
         if (_epoch == 0) return;
-        var now = new HashSet<CharacterKey>();
-        foreach (var o in _world.OnlineOwners())
-            if (!o.Key.IsNone && !o.Key.IsAccountOnly) now.Add(o.Key);
-        foreach (var left in _online.Where(k => !now.Contains(k)).ToList())
+        _onlineNow.Clear();
+        for (var i = 0; i < online.Count; i++)
         {
+            var k = online[i].Key;
+            if (!k.IsNone && !k.IsAccountOnly) _onlineNow.Add(k);
+        }
+        _presenceScratch.Clear();
+        foreach (var k in _online)
+            if (!_onlineNow.Contains(k)) _presenceScratch.Add(k);
+        for (var i = 0; i < _presenceScratch.Count; i++)
+        {
+            var left = _presenceScratch[i];
             _presenceChanged = true;
             _online.Remove(left);
             OwnerLeft(left);
         }
-        foreach (var came in now.Where(k => !_online.Contains(k)).ToList())
+        _presenceScratch.Clear();
+        foreach (var k in _onlineNow)
+            if (!_online.Contains(k)) _presenceScratch.Add(k);
+        for (var i = 0; i < _presenceScratch.Count; i++)
         {
+            var came = _presenceScratch[i];
             _presenceChanged = true;
             _online.Add(came);
             OwnerCame(came);
         }
+        _presenceScratch.Clear();
+    }
+
+    private static PetOwner? FindOnline(IReadOnlyList<PetOwner> online, CharacterKey key)
+    {
+        for (var i = 0; i < online.Count; i++)
+            if (online[i].Key == key) return online[i];
+        return null;
     }
 
     /// <summary>Logout: requests end, live bodies are retired (Ready becomes Ready/Absent with its health kept, Downed stays
@@ -514,8 +570,12 @@ internal sealed partial class PetRoster
     /// lethal reading or the guard's latch is a down, health changes are stats.</summary>
     private void Reconcile()
     {
-        foreach (var p in _pets.Values.ToList())
+        if (_pets.Count == 0) return;
+        _petScratch.Clear();
+        foreach (var pet in _pets.Values) _petScratch.Add(pet);
+        for (var i = 0; i < _petScratch.Count; i++)
         {
+            var p = _petScratch[i];
             if (p.PendingLeave is { } leave && p.Body is not null)
             {
                 // 19d §4.5: a retried retirement reads the wounds again first; a down that came meanwhile is a down
@@ -572,6 +632,7 @@ internal sealed partial class PetRoster
                     s.HealthFraction = Math.Clamp((double)r.Health / r.HealthMax, 0, 1);
                 }, c => new PetStatsChangedEvent(c));
         }
+        _petScratch.Clear();
     }
 
     /// <summary>A pet goes down: the mods choose what it becomes, its producers are revoked and its combat body retired;
@@ -702,13 +763,14 @@ internal sealed partial class PetRoster
     /// lost guard or lease: the pet keeps its bodyless anchor). One the world lost is retired all the same (its guard row and broker binding, which
     /// the native guard matches by world and entity id, go only with the retirement: never left for the next creature that
     /// gets the id).</summary>
-    private void TidyDecor()
+    private void TidyDecor(IReadOnlyList<PetOwner> online)
     {
+        if (_pets.Count == 0) return;
         foreach (var p in _pets.Values)
         {
             if (p.Decor is not { } d) continue;
             var keep = p.Life == PetLife.Downed && p.Presence == PetPresence.RecoveryAnchor && p.Anchor is { } a &&
-                       _world.OnlineOwner(p.Owner) is not null && PetsRuntime.Definition(p.Definition) is not null &&
+                       FindOnline(online, p.Owner) is not null && PetsRuntime.Definition(p.Definition) is not null &&
                        _world.Read(d) is { Exists: true, Dead: false, ProtectionLost: false, ControlLost: null } r && r.Position.DistanceTo(a) <= 2;
             if (keep && _world.HoldDecor(d)) continue;
             if (!_world.Retire(d, PetChangeCause.Request)) continue;   // tried again next step
@@ -728,13 +790,16 @@ internal sealed partial class PetRoster
     }
 
     /// <summary>Every live pet's follower, after the bodies were read and before requests: follow, stay, attack.</summary>
-    private void Move()
+    private void Move(IReadOnlyList<PetOwner> online)
     {
-        if (Mover is null) return;
-        foreach (var p in _pets.Values.ToList())
+        if (Mover is null || _pets.Count == 0) return;
+        _petScratch.Clear();
+        foreach (var pet in _pets.Values) _petScratch.Add(pet);
+        for (var i = 0; i < _petScratch.Count; i++)
         {
+            var p = _petScratch[i];
             if (p.Body is null || p.Presence != PetPresence.Live || p.Transition != PetTransition.None || p.Life != PetLife.Ready) continue;
-            if (_world.OnlineOwner(p.Owner) is not { } owner) continue;
+            if (FindOnline(online, p.Owner) is not { } owner) continue;
             var def = p.Snapshot ?? PetsRuntime.Definition(p.Definition);
             if (def is null) continue;
             var f = p.Session as PetFollower;
@@ -751,21 +816,32 @@ internal sealed partial class PetRoster
                 Mutate(p, Guid.Empty, PetChangeCause.Control, s => { s.Order = PetOrder.Follow; s.Target = EntityRef.None; }, c => new PetCommandChangedEvent(c));
             }
         }
+        _petScratch.Clear();
     }
 
     // ---- running requests ----
 
     private void AdvanceRunning()
     {
-        foreach (var p in _pets.Values.ToList())
+        if (_pets.Count == 0) return;
+        _petScratch.Clear();
+        foreach (var pet in _pets.Values) _petScratch.Add(pet);
+        for (var i = 0; i < _petScratch.Count; i++)
+        {
+            var p = _petScratch[i];
             if (p.Running is { } op && !op.Source.Task.IsCompleted) Advance(op, p);
+        }
+        _petScratch.Clear();
     }
 
     private void StartQueued()
     {
-        var batch = _queue.ToList();
+        if (_queue.Count == 0) return;
+        _opScratch.Clear();
+        for (var i = 0; i < _queue.Count; i++) _opScratch.Add(_queue[i]);
         _queue.Clear();
-        foreach (var op in batch) Start(op);
+        for (var i = 0; i < _opScratch.Count; i++) Start(_opScratch[i]);
+        _opScratch.Clear();
     }
 
     private void Start(Op op)

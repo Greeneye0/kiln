@@ -1141,5 +1141,90 @@ public sealed class InstanceSyncTests : IDisposable
         Assert.Equal((1u, 2u, 3u, 300), (item.Entity, item.Item, item.Holder, item.Slot));
         Assert.Equal([("m", "k", "{\"a\":\"ä\"}"), ("m", "gone", null)], item.Values);
     }
+
+    private sealed class CountedValue
+    {
+        private int _n;
+        public int N { get { Reads++; return _n; } set => _n = value; }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public int Reads { get; private set; }
+    }
+
+    [Fact]
+    public void UnchangedSlotsSkipReserializationAcrossPassesAndDirtyMutationsReserialize()
+    {
+        var countedKey = _h.Declare<CountedValue>("counted", new InstanceKeyOptions { Sync = InstanceSync.Holder });
+        var sword = _h.World.Give(_hero, 3, Sword);
+        var val = new CountedValue { N = 10 };
+        TestMods.As(_h.Mod, () => sword.Set(countedKey, val));
+        var readsAfterSet = val.Reads;
+        Assert.Equal(1, readsAfterSet);
+
+        var hero = _link.Connect(1, _hero);
+        for (var i = 0; i < 5; i++) Pass();
+        Assert.True(hero.Store.Find(sword.Entity.Id)!.TryGet(countedKey, out var synced));
+        Assert.Equal(10, synced!.N);
+        // Set already serialized JSON and cached it; 5 passes did ZERO redundant JsonSerializer.Serialize calls.
+        Assert.Equal(readsAfterSet, val.Reads);
+
+        // Read-only internal Materialize (markDirty: false, used by GearKeep/Affixes) does NOT dirty the slot.
+        var live = Store.Instances.LiveOf(sword)!;
+        var slot = InstanceStore.SlotOf(live, countedKey.Info, create: false)!;
+        Assert.Same(val, Store.Instances.Materialize<CountedValue>(slot, countedKey.Info, live.RecordId, create: false, markDirty: false));
+        for (var i = 0; i < 3; i++) Pass();
+        Assert.Equal(readsAfterSet, val.Reads);
+
+        // Mutating in place via Get() marks the slot dirty -> re-serializes exactly ONCE on the next pass, then stays cached.
+        TestMods.As(_h.Mod, () => sword.Get(countedKey).N = 42);
+        Pass();
+        Assert.Equal(readsAfterSet + 1, val.Reads);
+        Assert.True(hero.Store.Find(sword.Entity.Id)!.TryGet(countedKey, out synced));
+        Assert.Equal(42, synced!.N);
+        for (var i = 0; i < 5; i++) Pass();
+        Assert.Equal(readsAfterSet + 1, val.Reads);
+    }
+
+    private sealed class InProcessLocalLink(SyncViewer viewer) : IInstanceSyncLink
+    {
+        public readonly InstanceSyncClient ClientStore = new();
+        public int Sends;
+        public int MaxUpdateBytes => 256 * 1024;
+        public IReadOnlyList<SyncViewer> Viewers() => [viewer];
+        public WorldPosition? PositionOf(EntityId holder) => null;
+        public bool Send(in SyncViewer v, SyncUpdate update) => throw new InvalidOperationException("expected localAck overload");
+        public bool Send(in SyncViewer v, SyncUpdate update, out SyncAck? localAck)
+        {
+            Sends++;
+            ClientStore.Apply(update, out localAck);
+            return true;
+        }
+    }
+
+    [Fact]
+    public void InProcessLocalAckDeliveryUpdatesClientStoreImmediatelyWithoutWireAcks()
+    {
+        var sword = _h.World.Give(_hero, 3, Sword);
+        Set(sword, _mine, 7);
+        var localLink = new InProcessLocalLink(new SyncViewer(1, _hero, null, "host"));
+        var localServer = new InstanceSyncServer(Store.Instances, localLink, () => _clock);
+
+        Assert.Equal(1, localServer.Pass());
+        Assert.Equal(1, localLink.Sends);
+        Assert.Equal(1, localServer.Acked);
+        Assert.True(localLink.ClientStore.Find(sword.Entity.Id)!.TryGet(_mine, out var k));
+        Assert.Equal(7, k!.Count);
+
+        // Unchanged subsequent passes send nothing.
+        Assert.Equal(0, localServer.Pass());
+        Assert.Equal(1, localLink.Sends);
+
+        // Updates propagate cleanly.
+        Set(sword, _mine, 9);
+        Assert.Equal(1, localServer.Pass());
+        Assert.Equal(2, localServer.Acked);
+        Assert.True(localLink.ClientStore.Find(sword.Entity.Id)!.TryGet(_mine, out k));
+        Assert.Equal(9, k!.Count);
+    }
 #endif
 }
