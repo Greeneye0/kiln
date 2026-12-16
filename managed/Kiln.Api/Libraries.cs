@@ -287,6 +287,13 @@ public sealed class ModLibraries
     /// <summary>Bind a declared import to its resolved provider generation. Check the returned status for optional integrations.</summary>
     public LibraryBinding<TRequest, TReply> Bind<TRequest, TReply>(LibraryCall<TRequest, TReply> key) =>
         new(Client?.Bind<TRequest, TReply>(new(key.Id, key.Contract, "call")) ?? default);
+    /// <summary>Bind a declared <c>gameFunction</c> import to its resolved provider generation for direct calls.
+    /// Requires the function's contract to allow <c>call</c>; check the returned status for optional or unavailable integrations.</summary>
+    /// <typeparam name="TRequest">Portable request shape declared in the member contract.</typeparam>
+    /// <typeparam name="TReply">Portable reply shape declared in the member contract.</typeparam>
+    /// <param name="key">Generated contract key for the imported <c>gameFunction</c> member.</param>
+    public LibraryBinding<TRequest, TReply> Bind<TRequest, TReply>(LibraryGameFunction<TRequest, TReply> key) =>
+        new(Client?.Bind<TRequest, TReply>(new(key.Id, key.Contract, LibraryGameHooks.Kind)) ?? default);
 
     /// <summary>Define a decision owned by this provider during setup.</summary>
     public LibraryDecisionSource<T> Define<T>(LibraryDecision<T> key) =>
@@ -297,6 +304,36 @@ public sealed class ModLibraries
     /// <summary>Define a notice during setup and keep the publishing handle with its provider.</summary>
     public LibraryNoticeSource<T> Define<T>(LibraryNotice<T> key) =>
         new(Setup.Declare<T, bool>(new(key.Id, key.Contract, "notice"), null));
+    /// <summary>Define a library-owned game function during setup and register its original implementation.
+    /// Keep the returned source handle with this provider to dispatch owner-initiated or game-initiated calls
+    /// through Kiln's shared hook chain.</summary>
+    /// <typeparam name="TRequest">Portable request shape declared in the member contract.</typeparam>
+    /// <typeparam name="TReply">Portable reply shape declared in the member contract.</typeparam>
+    /// <param name="key">Generated contract key for the declared <c>gameFunction</c> member.</param>
+    /// <param name="original">Provider-owned original implementation invoked unless cancelled or replaced by an override.</param>
+    /// <returns>An owner-bound handle for dispatching through the shared hook chain.</returns>
+    public LibraryGameSource<TRequest, TReply> Define<TRequest, TReply>(
+        LibraryGameFunction<TRequest, TReply> key,
+        Func<TRequest, LibraryAnswer<TReply>> original)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        return new(Setup.Declare<TRequest, TReply>(new(key.Id, key.Contract, LibraryGameHooks.Kind), original));
+    }
+    internal LibraryGameSource<TRequest, TReply> DefineGameAdapter<TRequest, TReply>(
+        LibraryGameFunction<TRequest, TReply> key,
+        Func<TRequest, LibraryAnswer<TReply>> original)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        if (Setup is not ILibraryGameCallbackClient host)
+            throw new InvalidOperationException("No authorized library game adapter setup is active.");
+        return new(host.DeclareGameAdapter<TRequest, TReply>(new(key.Id, key.Contract, LibraryGameHooks.Kind), original));
+    }
+    internal LibraryStatus RunGameCallback<TCallback>(LibraryRole role, ref TCallback callback)
+        where TCallback : struct, ILibraryOwnedCallback
+    {
+        if (Client is not ILibraryGameCallbackClient host) return LibraryStatus.Unavailable;
+        return host.RunGameCallback(role, ref callback);
+    }
 
     /// <summary>Register an ordered voter during setup. Pass to let the next voter decide.</summary>
     public LibrarySubscription Subscribe<T>(LibraryDecision<T> key, Func<T, LibraryVote> vote, PointOrder? order = null) =>
@@ -311,9 +348,84 @@ public sealed class ModLibraries
     /// In 33.7 the supported sample is a signed weather timestamp on qualified dedicated servers.</summary>
     public LibrarySubscription Observe<T>(LibraryObservation<T> key, Action<T> observer, int priority = 0) =>
         Subscribe<T, bool>(new LibraryDescriptor(key.Id, key.Contract, "function"), observer, new PointOrder { Priority = priority });
-    private LibrarySubscription Subscribe<T, TValue>(LibraryDescriptor descriptor, Delegate handler, PointOrder? order) =>
-        Client?.Subscribe<T, TValue>(descriptor, handler ?? throw new ArgumentNullException(nameof(handler)), order ?? PointOrder.Default)
+    /// <summary>Register a before-hook on an imported <c>gameFunction</c>. Higher <paramref name="priority"/> runs first.
+    /// Return <see cref="LibraryGameChange{TRequest, TReply}.Pass"/>, <see cref="LibraryGameChange{TRequest, TReply}.Edit"/>
+    /// (requires <c>edit</c> mode) or <see cref="LibraryGameChange{TRequest, TReply}.Cancel"/> (requires <c>cancel</c> mode).</summary>
+    /// <typeparam name="TRequest">Portable request shape declared in the member contract.</typeparam>
+    /// <typeparam name="TReply">Portable reply shape declared in the member contract.</typeparam>
+    /// <param name="key">Generated contract key for the imported <c>gameFunction</c> member.</param>
+    /// <param name="handler">Consumer-owned callback returning a before-hook verdict.</param>
+    /// <param name="priority">Ordering priority; higher values run earlier. Default is <c>0</c>.</param>
+    /// <returns>An owner-bound subscription. Dispose it to unregister the hook.</returns>
+    public LibrarySubscription Before<TRequest, TReply>(
+        LibraryGameFunction<TRequest, TReply> key,
+        Func<TRequest, LibraryGameChange<TRequest, TReply>> handler,
+        int priority = 0) =>
+        Subscribe<TRequest, TReply>(
+            new LibraryDescriptor(key.Id, key.Contract, LibraryGameHooks.Kind),
+            handler,
+            new PointOrder { Priority = priority });
+    /// <summary>Register an after-hook on an imported <c>gameFunction</c>. After-hooks run in reverse order after the
+    /// original or winning override produces an accepted reply, and are skipped when cancelled by a before-hook.</summary>
+    /// <typeparam name="TRequest">Portable request shape declared in the member contract.</typeparam>
+    /// <typeparam name="TReply">Portable reply shape declared in the member contract.</typeparam>
+    /// <param name="key">Generated contract key for the imported <c>gameFunction</c> member.</param>
+    /// <param name="handler">Consumer-owned callback receiving the effective request and accepted reply.</param>
+    /// <param name="priority">Ordering priority paired with before-hooks (runs in reverse order). Default is <c>0</c>.</param>
+    /// <returns>An owner-bound subscription. Dispose it to unregister the hook.</returns>
+    public LibrarySubscription After<TRequest, TReply>(
+        LibraryGameFunction<TRequest, TReply> key,
+        Action<TRequest, TReply> handler,
+        int priority = 0)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return Subscribe<TRequest, TReply>(
+            new LibraryDescriptor(key.Id, key.Contract, LibraryGameHooks.Kind),
+            LibraryGameHooks.Rebind<LibraryGameAfter<TRequest, TReply>>(handler),
+            new PointOrder { Priority = priority });
+    }
+    /// <summary>Register a final read-only observation hook on an imported <c>gameFunction</c>. Observe-hooks run
+    /// after completion, including after a successful before-hook cancellation, and cannot escalate to mutations.</summary>
+    /// <typeparam name="TRequest">Portable request shape declared in the member contract.</typeparam>
+    /// <typeparam name="TReply">Portable reply shape declared in the member contract.</typeparam>
+    /// <param name="key">Generated contract key for the imported <c>gameFunction</c> member.</param>
+    /// <param name="handler">Consumer-owned read-only callback receiving the effective request and final reply.</param>
+    /// <param name="priority">Ordering priority; higher values run earlier. Default is <c>0</c>.</param>
+    /// <returns>An owner-bound subscription. Dispose it to unregister the hook.</returns>
+    public LibrarySubscription Observe<TRequest, TReply>(
+        LibraryGameFunction<TRequest, TReply> key,
+        Action<TRequest, TReply> handler,
+        int priority = 0)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return Subscribe<TRequest, TReply>(
+            new LibraryDescriptor(key.Id, key.Contract, LibraryGameHooks.Kind),
+            LibraryGameHooks.Rebind<LibraryGameObserve<TRequest, TReply>>(handler),
+            new PointOrder { Priority = priority });
+    }
+    /// <summary>Register an override hook on an imported <c>gameFunction</c>. The latest eligible override runs
+    /// instead of the original and receives a single-use <see cref="LibraryOriginal{TRequest, TReply}"/> handle
+    /// to invoke the provider's original implementation at most once on the same thread.</summary>
+    /// <typeparam name="TRequest">Portable request shape declared in the member contract.</typeparam>
+    /// <typeparam name="TReply">Portable reply shape declared in the member contract.</typeparam>
+    /// <param name="key">Generated contract key for the imported <c>gameFunction</c> member.</param>
+    /// <param name="handler">Consumer-owned callback returning a validated <see cref="LibraryAnswer{T}"/>.</param>
+    /// <param name="priority">Ordering hint recorded on the registration; the latest eligible override wins. Default is <c>0</c>.</param>
+    /// <returns>An owner-bound subscription. Dispose it to unregister the override.</returns>
+    public LibrarySubscription Override<TRequest, TReply>(
+        LibraryGameFunction<TRequest, TReply> key,
+        Func<TRequest, LibraryOriginal<TRequest, TReply>, LibraryAnswer<TReply>> handler,
+        int priority = 0) =>
+        Subscribe<TRequest, TReply>(
+            new LibraryDescriptor(key.Id, key.Contract, LibraryGameHooks.Kind),
+            handler,
+            new PointOrder { Priority = priority });
+    private LibrarySubscription Subscribe<T, TValue>(LibraryDescriptor descriptor, Delegate handler, PointOrder? order)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return Client?.Subscribe<T, TValue>(descriptor, handler, order ?? PointOrder.Default)
             ?? new(LibraryStatus.Unavailable);
+    }
 
     /// <summary>Queue a synchronous action for the next local tick. A world change, retired participant,
     /// withdrawn subscription or failed scheduling member discards the work. A connection-scoped query
