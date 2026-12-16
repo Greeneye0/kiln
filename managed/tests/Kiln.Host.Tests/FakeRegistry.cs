@@ -23,7 +23,7 @@ internal sealed unsafe class FakeRegistry : IDisposable
     internal int Value => _layers.Count == 0 ? 10 : _layers.Last().Value.Value;
     private ulong _next;
     private readonly Dictionary<ulong, (ulong Owner, uint Point, int? Value, bool Restart)> _drafts = [];
-    private readonly Dictionary<ulong, (ulong Owner, int Value, ulong World)> _layers = [];
+    private readonly SortedDictionary<ulong, (ulong Owner, int Value, ulong World)> _layers = [];
     internal int LayerCount => _layers.Count;
     internal int DraftCount => _drafts.Count;
     internal void ChangeWorld(ulong world)
@@ -71,6 +71,17 @@ internal sealed unsafe class FakeRegistry : IDisposable
     /// <summary>review of LOOT-2: every install answers stale 2 (the bindings moved) unless asked to land anyway, and every
     /// preparation off the tick thread answers stale 2 (a busy server's drop-table loads between its slices).</summary>
     internal bool InstallStaleUnlessAnyway, PrepareStaleOffTick;
+    /// <summary>When non-zero, Install simulates a native turn() rollback whenever any call's value equals this sentinel
+    /// (clean rollback by default, or Outcome 7 Unverified when RollbackUnverified is true); single-call Commit returns Skipped (6).</summary>
+    internal int RollbackOnValue;
+    internal bool RollbackUnverified;
+    private static void WriteReason(RegistryLiveReply* reply, string text)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var len = Math.Min(bytes.Length, 191);
+        for (var i = 0; i < len; ++i) reply->Reason[i] = bytes[i];
+        reply->Reason[len] = 0;
+    }
     private readonly Dictionary<ulong, (List<(ulong Owner, int Value)> Calls, List<ulong> Replaced, ulong Epoch)> _plans = [];
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static ulong EpochNow() => Current.Epoch;
@@ -106,6 +117,25 @@ internal sealed unsafe class FakeRegistry : IDisposable
         if (Current.NextStale != 0) { *stale = Current.NextStale; Current.NextStale = 0; return KilnAbi.ErrUnavailable; }
         if (Current.InstallStaleUnlessAnyway && (flags & KilnRegistryHostApi.InstallAnyway) == 0) { *stale = 2; return KilnAbi.ErrUnavailable; }
         if (plan.Epoch != Current.Epoch) { *stale = 1; return KilnAbi.ErrUnavailable; }
+        if (Current.RollbackOnValue != 0 && plan.Calls.Any(c => c.Value == Current.RollbackOnValue))
+        {
+            for (var i = 0; i < plan.Calls.Count; ++i)
+            {
+                var failed = plan.Calls[i].Value == Current.RollbackOnValue;
+                results[i].Outcome = Current.RollbackUnverified ? 7u : (failed ? 6u : 2u);
+                results[i].Accepted = 0; results[i].Refused = 1; results[i].Skipped = failed ? 1u : 0u; results[i].World = Current.World;
+                WriteReason(&results[i], failed
+                    ? "the live transaction was not committed: another writer owns a target slot"
+                    : "the live transaction was not committed: its turn rolled back: live change 1: another writer owns a target slot");
+            }
+            for (var j = 0; j < plan.Replaced.Count; ++j)
+            {
+                results[plan.Calls.Count + j].Outcome = 2u; results[plan.Calls.Count + j].World = Current.World;
+                WriteReason(&results[plan.Calls.Count + j],
+                    "kept: the turn that was to replace it was not committed (live change 1: another writer owns a target slot)");
+            }
+            return 0;
+        }
         for (var j = 0; j < plan.Replaced.Count; ++j)
         {
             Current._layers.Remove(plan.Replaced[j]);
@@ -222,6 +252,13 @@ internal sealed unsafe class FakeRegistry : IDisposable
     {
         if (Current.WorldRequiredCommits > 0) { --Current.WorldRequiredCommits; result->Outcome = 4; result->World = Current.World; return 0; }
         var draft = Current._drafts[handle]; Current._drafts.Remove(handle);
+        if (Current.RollbackOnValue != 0 && draft.Value == Current.RollbackOnValue)
+        {
+            result->Outcome = 6u; result->Refused = 1u; result->Skipped = 1u; result->Accepted = 0u; result->World = Current.World;
+            WriteReason(result, "the live transaction was not committed: another writer owns a target slot");
+            result->Generation = ++Current.Generation; ++Current.Epoch;
+            return 0;
+        }
         result->Outcome = draft.Restart ? 3u : 0u; result->Refused = draft.Restart ? 1u : 0u;
         result->Accepted = draft.Restart ? 0u : 1u; result->World = Current.World;
         if (!draft.Restart) Current._layers.Add(handle, (owner, draft.Value!.Value, draft.Point == 1 ? 0 : Current.World));

@@ -240,6 +240,31 @@ void the_settle_hook_runs_before_the_read_back() {
     KilnOwner o = 0;
     check(store_txn_rollback(id, [&] { ran = true; }, &o, &n, &why) == TxnOutcome::Restored && ran && n == 1, "settle ran, one field");
 }
+
+// P2-4: g_owner_slots secondary index remains exact across store_txn_begin + mutations + store_txn_rollback.
+void owner_slots_index_after_txn_rollback() {
+    fresh();
+    put(A, 1, F1, 10);
+    put(A, 2, F2, 20);
+    put(B, 3, F1, 30);
+    flush();
+    check(store_owner_slots(A) == std::vector<uintptr_t>({F1, F2}), "start: A owns F1, F2");
+    check(store_owner_slots(B) == std::vector<uintptr_t>({F1}), "start: B owns F1");
+    uint64_t id = 0;
+    check(store_txn_begin(A, &id), "begin txn");
+    store_drop(A, F2);
+    put(A, 4, F3, 40);
+    put(A, 5, F4, 50);
+    flush();
+    check(store_owner_slots(A) == std::vector<uintptr_t>({F1, F3, F4}), "mid-txn: A owns F1, F3, F4");
+    check(rollback(id) == TxnOutcome::Restored, "rollback restores A");
+    check(store_owner_slots(A) == std::vector<uintptr_t>({F1, F2}), "post-rollback: A owns F1, F2 again");
+    check(store_owner_slots(B) == std::vector<uintptr_t>({F1}), "post-rollback: B untouched");
+    check(owner_has_layers(A) && owner_has_layers(B), "both owners still indexed");
+    check(store_drop_owner(A) == 2, "drop_owner(A) finds both restored slots via index");
+    flush();
+    check(!owner_has_layers(A) && store_owner_slots(A).empty() && at(F2) == 100 && at(F1) == 30, "A cleanly dropped");
+}
 }  // namespace
 
 int main() {
@@ -252,6 +277,7 @@ int main() {
         a_slot_that_went_comes_back();
         a_new_layer_dropped_before_rollback_is_still_verified();
         the_settle_hook_runs_before_the_read_back();
+        owner_slots_index_after_txn_rollback();
     } catch (const std::exception& e) {
         std::printf("txn-test: FAIL %s (after %d checks)\n", e.what(), checks);
         return 1;

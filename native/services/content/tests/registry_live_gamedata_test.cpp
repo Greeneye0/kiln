@@ -1952,6 +1952,79 @@ void without_gamedata_entries_refused() {
               at<int64_t>(BUFF_AT + 8) == 10'000'000'000ll,
           "without kiln.gamedata's buff in this world the registry refuses, named: " + reply.reason);
 }
+
+// P2-2: bind_section_list shares an epoch-keyed evaluation cache across all N*K bound slots, invalidates on below-band
+// mutations, handles band 0 + band 1 stacking, and never poisons the cache on synthetic below overrides.
+void bind_section_list_cache_and_invalidation() {
+    gd_fresh();
+    RegistryLiveReply reply;
+    // Edit multiple leaves across all 3 release events (chance, count.max, consume -> 9 bound slots in one list)
+    const auto h0 = begin_change(71, "a", "[{" + cast + R"("field":"releases[*].chance","op":1},{)" +
+                                              cast + R"("field":"releases[*].count.max","op":{"add":1}},{)" +
+                                              cast + R"("field":"releases[*].consume","op":false}])");
+    g_section_list_eval_runs = 0;
+    registry_live_commit(71, h0, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied, "multi-leaf section list commit: " + reply.reason);
+    check(at<float>(rel_at(1, R_CHANCE)) == 1.0f && at<uint8_t>(rel_at(1, R_MAX)) == 3 && at<uint8_t>(rel_at(0, R_CONSUME)) == 0,
+          "all release leaves updated accurately");
+    check(g_section_list_eval_runs == 1,
+          "band 0 section list commit runs evaluate_binding ONCE across all 9 slots + flush (got " + std::to_string(g_section_list_eval_runs) + ")");
+
+    // Band 0 + band 1 stacking: generation-1 edit adds +1 more to releases[*].count.max.
+    // During commit, band 1's pre-bind list_rows_refusal runs 1 cached band-0 evaluation before putting band 1's layers
+    // (bumping store_eval_epoch), then prepare_bindings + store_flush_checked runs 1 band-0 + 1 band-1 evaluation (3 total).
+    g.in->generations["b1"] = 1;
+    const auto h1 = begin_change(72, "b1", "[{" + cast + R"("field":"releases[*].count.max","op":{"add":1}}])");
+    g_section_list_eval_runs = 0;
+    registry_live_commit(72, h1, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<uint8_t>(rel_at(1, R_MAX)) == 4, "band 1 stacks on band 0 (2 + 1 + 1 = 4)");
+    check(g_section_list_eval_runs == 3,
+          "band 0 + band 1 section list commit runs 3 evaluations total (got " + std::to_string(g_section_list_eval_runs) + ")");
+    // Pure re-evaluation flush (no rebind) runs exactly 1 evaluation per band (2 total across all bound slots).
+    {
+        std::string ferr;
+        g_section_list_eval_runs = 0;
+        store_mark_evals();
+        store_flush(&ferr);
+        check(g_section_list_eval_runs == 2,
+              "band 0 + band 1 store_flush runs 2 evaluations total (got " + std::to_string(g_section_list_eval_runs) + ")");
+    }
+
+    // Below-band pack write invalidates store_eval_epoch() and re-evaluates both bands cleanly.
+    const uint8_t pack_max = 5;
+    set_owner_label(PACK, "pack oldrel");
+    g_section_list_eval_runs = 0;
+    store_put(PACK, kPackSeq, 16 + KILN_GD_SEQUENCES, CAST, -1, -1, A(rel_at(1, R_MAX)), 1, &pack_max, "pack: release max 5");
+    std::string ferr;
+    store_flush(&ferr);
+    check(at<uint8_t>(rel_at(1, R_MAX)) == 7, "pack 5 + band0(+1) + band1(+1) = 7 (got " + std::to_string(at<uint8_t>(rel_at(1, R_MAX))) + ")");
+    check(g_section_list_eval_runs == 2,
+          "below-band pack put invalidates section-list cache once per band (got " + std::to_string(g_section_list_eval_runs) + ")");
+
+    // Synthetic below override passed directly to LayerEval must NOT poison the cache.
+    {
+        std::lock_guard lock(store_mutex());
+        Slot slot;
+        check(store_slot_copy(A(rel_at(1, R_MAX)), &slot), "release max slot copy");
+        const Layer* reg_layer = nullptr;
+        for (const Layer& l : slot.layers)
+            if (is_registry_layer_seq(l.seq) && !is_stack_seq(l.seq) && l.eval) reg_layer = &l;
+        check(reg_layer != nullptr, "found band-0 section-list LayerEval");
+        const uint8_t synth_in = 10;
+        uint8_t synth_out = 0;
+        std::string why;
+        g_section_list_eval_runs = 0;
+        check((*reg_layer->eval)(&synth_in, 1, &synth_out, &why) && synth_out == 11, "synthetic override computes 10 + 1 = 11");
+        check(g_section_list_eval_runs == 1, "synthetic override ran once");
+        g_section_list_eval_runs = 0;
+        uint8_t eff = 0;
+        check(store_effective(A(rel_at(1, R_MAX)), 1, &eff) && eff == 7 && g_section_list_eval_runs == 0,
+              "cache untouched after synthetic override: still 7 with 0 re-evals (got " + std::to_string(eff) + ", runs " + std::to_string(g_section_list_eval_runs) + ")");
+    }
+    store_drop_owner(PACK);
+    registry_live_revert(72, h1, &reply);
+    registry_live_revert(71, h0, &reply);
+}
 }  // namespace
 
 int main() {
@@ -2017,6 +2090,7 @@ int main() {
         {"buff_raw_map_key_read_write_revert", buff_raw_map_key_read_write_revert},
         {"buff_raw_map_key_is_its_named_field", buff_raw_map_key_is_its_named_field},
         {"buff_raw_map_key_after_a_pack_moved_the_named_field", buff_raw_map_key_after_a_pack_moved_the_named_field},
+        {"P2-2 bind_section_list_cache_and_invalidation", bind_section_list_cache_and_invalidation},
     };
     for (const auto& [name, fn] : tests) {
         try {

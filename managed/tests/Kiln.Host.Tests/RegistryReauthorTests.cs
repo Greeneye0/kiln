@@ -489,4 +489,376 @@ public sealed class RegistryReauthorTests : ModsFixture
         Assert.Equal(70, rig.Native.Value);  // the new world's own pass (its world load), not the old world's turn
         owner.Retire();
     }
+    // P0-4: multi-phase WorldLoad commits all captured phases in ONE batched Prepare+Install turn instead of per-phase Begin/Submit/Commit.
+    [Fact(Timeout = 30_000)]
+    public async Task BatchedWorldLoadCommitsMultiPhaseInOneTurn()
+    {
+        await Task.Yield();
+        using var rig = new Rig(this);
+        var owner = Owner(rig.Native, "ember");
+        rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+        {
+            if (c.Phase == RegistryPhase.Add) Edit(c, 20);
+            else if (c.Phase == RegistryPhase.Alter) Edit(c, 40);
+            else if (c.Phase == RegistryPhase.Final) Edit(c, 60);
+        }), owner, Root, false);
+        rig.Dispatch.FlushLoads();
+        Assert.Equal(1, rig.Native.Installs);
+        Assert.Equal(0, rig.Native.Submits);
+        Assert.Equal(0, rig.Native.Reverts);
+        Assert.Equal(3, rig.Native.LayerCount);
+        Assert.Equal(60, rig.Native.Value);
+        for (var i = 0; i < 100 && Volatile.Read(ref rig.Native.ReportsBuilt) == 0; ++i) await Task.Delay(20);
+        Assert.True(Volatile.Read(ref rig.Native.ReportsBuilt) > 0, "batched WorldLoad builds registry.json off the tick");
+        owner.Retire();
+        Assert.Equal(0, rig.Native.LayerCount);
+        Assert.Equal(10, rig.Native.Value);
+    }
+    // P0-4: save adoption (id-less -> bound world on the same token) skips revert & recommit when a single WorldLoad author's IR is unchanged.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionWithUnchangedIrSkipsRevertAndCommit()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            var passes = 0;
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add) { ++passes; Edit(c, 25); }
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, passes);
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.Equal(0, rig.Native.Reverts);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-world-same"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, passes);  // OnRegistry still ran so World?.Id-dependent mods can observe adoption
+            Assert.Equal(1, rig.Native.Installs);  // zero native turns: earlier layers kept in place
+            Assert.Equal(0, rig.Native.Reverts);
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // P0-4: save adoption with changed IR replaces all earlier handles + commits all new phases in ONE batched turn (0 per-handle reverts).
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionWithChangedIrReplacesInOneBatchedTurn()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                var bound = c.World?.Id is not null;
+                if (c.Phase == RegistryPhase.Add) Edit(c, bound ? 35 : 25);
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, bound ? 70 : 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-world-changed"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, rig.Native.Installs);  // 1 initial boot turn + 1 adoption replace turn
+            Assert.Equal(0, rig.Native.Reverts);   // no per-handle reverts
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(70, rig.Native.Value);
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // P0-4: multiple WorldLoad authors batch boot phases into 1 turn and adopt without cross-mod double-stacking.
+    [Fact(Timeout = 30_000)]
+    public async Task MultiModWorldLoadBatchesAndAdoptsWithoutDoubleStacking()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var a = Owner(rig.Native, "mod-a");
+            var b = Owner(rig.Native, "mod-b");
+            var seenA = new List<int>();
+            var seenB = new List<int>();
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add) { var v = Read(c); seenA.Add(v); Edit(c, v * 2); }
+                else if (c.Phase == RegistryPhase.Final) Edit(c, c.World?.Id is null ? 21 : 31);
+            }), a, Root, false);
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Alter) { var v = Read(c); seenB.Add(v); Edit(c, v * 2); }
+                else if (c.Phase == RegistryPhase.Final) Edit(c, c.World?.Id is null ? 22 : 32);
+            }), b, Root, false);
+
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);  // all 4 phases across 2 mods landed in ONE turn
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.Equal(4, rig.Native.LayerCount);
+            Assert.Equal(22, rig.Native.Value);    // mod-b Final is last in load order
+            Assert.Equal(new[] { 10 }, seenA);
+            Assert.Equal(new[] { 10 }, seenB);
+
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-multi"));
+            rig.Dispatch.FlushLoads();
+            // 1 initial boot + 1 batched revert of all 4 id-less handles + 1 batched commit of all 4 bound phases = 3 installs, 0 per-handle reverts
+            Assert.Equal(3, rig.Native.Installs);
+            Assert.Equal(0, rig.Native.Reverts);
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.Equal(4, rig.Native.LayerCount);
+            Assert.Equal(32, rig.Native.Value);
+            // Neither mod observed the other's earlier id-less layer during adoption (no double-stacking)
+            Assert.Equal(new[] { 10, 10 }, seenA);
+            Assert.Equal(new[] { 10, 10 }, seenB);
+            a.Retire();
+            b.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // Review fix: save adoption must NOT skip when another mod mutated the registry between id-less boot and adoption,
+    // preserving layer ordering so adoption still places the WorldLoad author after intervening layers.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionDoesNotSkipWhenAnotherModCommittedInBetween()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            var other = Owner(rig.Native, "other");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add) Edit(c, 25);
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(50, rig.Native.Value);
+
+            // Another mod commits a layer after ember's id-less WorldLoad pass.
+            var manual = RegistryRuntime.Manual!(other, c => Edit(c, 99));
+            Assert.Equal(0u, manual.Outcome);
+            Assert.Equal(99, rig.Native.Value);
+
+            // On save adoption, ember produces identical IR (25, 50), but another mod committed in between:
+            // ember must replace its earlier layers rather than skipping with stale ordering beneath "other".
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-after-intervening"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, rig.Native.Installs);  // replaced in one batched turn, NOT skipped
+            Assert.Equal(0, rig.Native.Reverts);
+            Assert.Equal(3, rig.Native.LayerCount);  // other(99) + ember(25, 50)
+            Assert.Equal(50, rig.Native.Value);      // ember's adopted WorldLoad wins in commit order
+            owner.Retire();
+            other.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // Round 2 review fix: save adoption must NOT skip when native Epoch moved during OnRegistry (e.g. a native/Gate
+    // write that did not bump RegistryDispatch._commitSeq), even if OnRegistry produced identical IR.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionDoesNotSkipWhenNativeEpochMovedDuringPass()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add)
+                {
+                    if (c.World?.Id is not null) ++rig.Native.Epoch;  // native mutation during adoption OnRegistry
+                    Edit(c, 25);
+                }
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-native-epoch-moved"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, rig.Native.Installs);  // replaced in one batched turn, NOT skipped
+            Assert.Equal(0, rig.Native.Reverts);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // Round 2 review fix: multi-mod id-less WorldLoad boots must NOT cache WorldIr per mod, so if one mod is later
+    // held (e.g. Free(records) during an off-tick Reauthor) when save adoption runs for the other mod alone, that mod
+    // does not falsely skip adoption and stay buried beneath the held mod's id-less layer.
+    [Fact(Timeout = 30_000)]
+    public async Task MultiModIdLessBootDoesNotCacheWorldIrForSingleModAdoption()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var a = Owner(rig.Native, "mod-a");
+            var b = Owner(rig.Native, "mod-b");
+            using var hold = new ManualResetEventSlim(true);
+            using var entered = new ManualResetEventSlim(false);
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add) Edit(c, 15);
+                else if (c.Phase == RegistryPhase.Final) Edit(c, 21);
+            }), a, Root, false);
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Pass == RegistryPassKind.ReauthoredOffTick && c.Phase == RegistryPhase.Alter)
+                {
+                    entered.Set();
+                    hold.Wait();
+                }
+                if (c.Phase == RegistryPhase.Final) Edit(c, 22);
+            }), b, Root, false);
+
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(3, rig.Native.LayerCount);
+            Assert.Equal(22, rig.Native.Value);  // mod-b Final is on top
+
+            // Start an off-tick Reauthor on mod-b and hold its worker so Free(records) holds mod-b during save adoption.
+            hold.Reset();
+            Assert.Null(RegistryRuntime.Reauthor!(b, RegistryEntryPoint.WorldLoad));
+            rig.Dispatch.FlushLoads();
+            Assert.True(entered.Wait(10_000), "mod-b's re-authored pass is running on the worker");
+
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-partial-multi"));
+            rig.Dispatch.ReauthorWait = TimeSpan.FromMilliseconds(20);
+            try
+            {
+                rig.Dispatch.FlushLoads();  // only mod-a is free: must NOT falsely skip via stale multi-mod WorldIr!
+                Assert.Equal(2, rig.Native.Installs);
+                Assert.Equal(21, rig.Native.Value);  // mod-a's adopted Final now sits above mod-b's earlier layer
+            }
+            finally { hold.Set(); }
+            Settle(rig.Dispatch);
+            for (var i = 0; i < 5; ++i) rig.Dispatch.FlushLoads();
+            Assert.Equal(22, rig.Native.Value);
+            a.Retire();
+            b.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // Round 3 review fix: when a single-mod save adoption batched turn rolls back cleanly (e.g. one phase hits a foreign
+    // slot so native keeps replaced id-less handles and rolls back healthy sibling phases), TryCommitBatchedWorld must fall
+    // back to explicit reverts + per-call commits so stale id-less layers are cleared and healthy phases still land.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionBatchedCleanRollbackFallsBackToRevertAndPerCallCommits()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                var bound = c.World?.Id is not null;
+                if (c.Phase == RegistryPhase.Add) Edit(c, bound ? 75 : 25);
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, bound ? 999 : 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+
+            // Simulate Alter (999) hitting a foreign slot during save adoption: batched turn cleanly rolls back and keeps replaced.
+            rig.Native.RollbackOnValue = 999;
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-rollback-fallback"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, rig.Native.Installs);  // 1 boot + 1 rolled-back adoption turn
+            Assert.Equal(2, rig.Native.Reverts);   // both stale id-less handles explicitly reverted on fallback
+            Assert.Equal(2, rig.Native.Submits);   // per-call Add (75, succeeds) + Alter (999, Skipped)
+            Assert.Equal(1, rig.Native.LayerCount);
+            Assert.Equal(75, rig.Native.Value);    // healthy bound Add landed, stale id-less layers gone
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // Round 3 review fix: even a single-phase save adoption (1 call + 1 replaced id-less handle) that cleanly rolls back
+    // must revert the stale id-less layer instead of leaving it permanently active in the bound save.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionSinglePhaseCleanRollbackStillRevertsStaleIdLessHandle()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add) Edit(c, c.World?.Id is not null ? 999 : 25);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(0, rig.Native.Installs);  // single call on boot used direct Commit
+            Assert.Equal(1, rig.Native.LayerCount);
+            Assert.Equal(25, rig.Native.Value);
+
+            rig.Native.RollbackOnValue = 999;
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-single-phase-rollback"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);  // 1 call + 1 replaced entered TryCommitBatchedWorld and rolled back cleanly
+            Assert.Equal(1, rig.Native.Reverts);   // stale id-less handle (25) reverted on fallback
+            Assert.Equal(0, rig.Native.LayerCount);
+            Assert.Equal(10, rig.Native.Value);    // vanilla restored; stale id-less layer did not stick
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // Round 3 review fix: an Unverified (outcome 7) rollback during save adoption must NEVER be swallowed by fallback.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionUnverifiedRollbackDoesNotFallBack()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                var bound = c.World?.Id is not null;
+                if (c.Phase == RegistryPhase.Add) Edit(c, bound ? 75 : 25);
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, bound ? 999 : 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(2, rig.Native.LayerCount);
+
+            rig.Native.RollbackOnValue = 999;
+            rig.Native.RollbackUnverified = true;
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-unverified-rollback"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, rig.Native.Installs);
+            Assert.Equal(0, rig.Native.Reverts);   // must NOT fall back and hide outcome 7
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.True(rig.Native.Host.Has("outcome 7"), "outcome 7 warning was logged: " + rig.Native.Host.Dump());
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
 }

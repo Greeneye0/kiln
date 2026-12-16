@@ -25,9 +25,11 @@ Engine E;
 namespace {
 std::map<uintptr_t, uint8_t> g_mem;
 Registry g_items;
+size_t g_rd_count = 0;
 }  // namespace
 void logf(int, const char*, ...) {}
 bool rd(uintptr_t address, void* out, size_t n) {
+    ++g_rd_count;
     auto* o = static_cast<uint8_t*>(out);
     for (size_t i = 0; i < n; ++i) {
         auto it = g_mem.find(address + i);
@@ -432,6 +434,197 @@ void signature_has_the_band() {
     flush();
     check(at(LOGS) == 2000 && store_slot_signature(LOGS) != s0, "another band, another signature");
 }
+
+// P2-4: g_owner_slots / g_evals / g_changed_count stay exact across put, put_eval, put_prepared_many,
+// drop, drop_many, drop_band_many (keeping owner when the other band stays), drop_owner, mark_evals, and reset.
+void owner_slots_index_consistency() {
+    fresh();
+    constexpr uintptr_t F3 = 0x1020;
+    mem(F3, 50);
+    auto verify_index = [&](const char* stage) {
+        std::map<KilnOwner, std::set<uintptr_t>> expected;
+        uint32_t expected_changed = 0;
+        store_for_each([&](uintptr_t addr, const Slot& s) {
+            for (const Layer& l : s.layers) expected[l.owner].insert(addr);
+            if (std::memcmp(s.current, s.original, s.n) != 0) ++expected_changed;
+        });
+        std::vector<KilnOwner> expected_owners;
+        for (const auto& [o, _] : expected) expected_owners.push_back(o);
+        check(store_owners() == expected_owners, std::string(stage) + ": store_owners matches scan");
+        check(store_changed() == expected_changed, std::string(stage) + ": store_changed matches scan");
+        for (KilnOwner o : {PACK, REG, CODE, STANDIN}) {
+            const auto it = expected.find(o);
+            const bool want_has = it != expected.end() && !it->second.empty();
+            check(owner_has_layers(o) == want_has, std::string(stage) + ": owner_has_layers");
+            std::vector<uintptr_t> want_slots;
+            if (want_has) want_slots.assign(it->second.begin(), it->second.end());
+            check(store_owner_slots(o) == want_slots, std::string(stage) + ": store_owner_slots");
+        }
+    };
+    verify_index("empty");
+    check(put(PACK, kPackSeq, LOGS, 300) && put(CODE, next_code_seq(), F2, 99), "put pack+code");
+    check(put_registry(LOGS, kPack2000) && put_stack(LOGS, kBigStacks), "put reg both bands on LOGS");
+    check(put_registry(F3, {77}), "put reg band 0 on F3");
+    flush();
+    verify_index("after initial puts");
+    check(store_owner_bands(REG) == std::vector<std::pair<uintptr_t, uint8_t>>({{LOGS, 3}, {F3, 1}}), "owner bands before drop_band_many");
+
+    // Dropping band 1 on LOGS leaves band 0 on LOGS: REG must still own LOGS!
+    check(store_drop_band_many(REG, {LOGS}, true) == 1, "drop stack band on LOGS");
+    flush();
+    verify_index("after dropping band 1 only on LOGS");
+    check(store_owner_bands(REG) == std::vector<std::pair<uintptr_t, uint8_t>>({{LOGS, 1}, {F3, 1}}), "LOGS keeps band 0");
+
+    // Dropping band 0 on LOGS removes REG from LOGS completely while keeping F3.
+    check(store_drop_band_many(REG, {LOGS}, false) == 1, "drop registry band on LOGS");
+    flush();
+    verify_index("after dropping band 0 on LOGS");
+
+    // store_put_prepared_many re-populates both bands, then store_drop_many and store_drop_owner clean up.
+    std::vector<PreparedLayer> ls(2);
+    ls[0].addr = LOGS, ls[0].kind = 1, ls[0].id = 1, ls[0].field = 0, ls[0].n = 4, ls[0].seq = registry_seq(1);
+    ls[0].eval = std::make_shared<const LayerEval>(eval_of(kPack2000)), ls[0].source = "reg", ls[0].mod = "m";
+    ls[1].addr = F2, ls[1].kind = 1, ls[1].id = 1, ls[1].field = 0, ls[1].n = 4, ls[1].seq = stack_seq(2);
+    ls[1].eval = std::make_shared<const LayerEval>(eval_of(kBigStacks)), ls[1].source = "stack", ls[1].mod = "m";
+    check(store_put_prepared_many(REG, ls) == 2, "put_prepared_many");
+    flush();
+    verify_index("after put_prepared_many");
+    check(store_mark_evals() == 3, "store_mark_evals marks all 3 eval slots (LOGS, F2, F3)");
+    flush();
+    check(store_drop_many(REG, {LOGS, F2}) == 2, "drop_many");
+    flush();
+    verify_index("after drop_many");
+    check(store_drop(PACK, LOGS), "drop PACK on LOGS");
+    flush();
+    verify_index("after single drop");
+    check(store_drop_owner(REG) == 1 && store_drop_owner(CODE) == 1, "drop_owner remaining");
+    flush();
+    verify_index("after drop_owner all");
+    check(store_changed() == 0, "all slots restored to original -> store_changed == 0");
+}
+
+// P2-5 / P0-3: store_flush_checked performs a single post-batch rd() readback even when unwritten != nullptr,
+// and StoreMutex lock-free hold accounting reports and resets cleanly.
+void flush_single_readback_and_lock_report() {
+    fresh();
+    constexpr size_t kN = 16;
+    for (size_t i = 0; i < kN; ++i) {
+        const uintptr_t a = 0x2000 + i * 8;
+        mem(a, 100);
+        check(put(PACK, kPackSeq, a, 200 + static_cast<uint32_t>(i)), "put pack slot");
+    }
+    std::string err;
+    std::vector<uintptr_t> unwritten;
+    g_rd_count = 0;
+    const size_t wrote = store_flush_checked(&err, &unwritten);
+    check(wrote == kN && unwritten.empty(), "all non-registry slots wrote and verified");
+    // Non-registry slots need NO compare-before-write rd(), and only ONE post-batch readback rd() each (previously 2x!).
+    check(g_rd_count == kN, "single post-batch rd() per dirty slot (got " + std::to_string(g_rd_count) + ", expected " + std::to_string(kN) + ")");
+
+    // Lock-free StoreMutex hold report: acquire, inspect, and clear.
+    (void)lock_report(true);
+    {
+        std::lock_guard lock(store_mutex());
+    }
+    const std::string rep = lock_report(true);
+    check(rep.rfind("1 holds,", 0) == 0, "lock_report counted hold via lock-free atomics: " + rep);
+    const std::string cleared = lock_report(false);
+    check(cleared.rfind("0 holds,", 0) == 0, "lock_report(true) reset atomics cleanly: " + cleared);
+}
+
+// Review fix: put_layer() must check is_eval captured before std::sort(s.layers...) so inserting a lower-seq
+// plain layer onto a slot that already has a higher-seq eval layer still marks sibling eval slots on the entry.
+void put_plain_below_eval_marks_sibling_evals() {
+    fresh();
+    mem(LOGS, 10);
+    mem(F2, 0);
+    // LOGS has a registry eval layer (+1 over below); F2 has a formula eval layer reading LOGS's effective value * 3.
+    check(store_put_eval(REG, registry_seq(1), 1, 1, 0, -1, LOGS, 4,
+                         [](const uint8_t* below, uint8_t n, uint8_t* out, std::string*) {
+                             const uint32_t v = u32(below) + 1;
+                             std::memcpy(out, &v, n);
+                             return true;
+                         }, "reg logs"), "put eval on LOGS");
+    check(store_put_eval(REG, registry_seq(2), 1, 1, 1, -1, F2, 4,
+                         [](const uint8_t*, uint8_t n, uint8_t* out, std::string*) {
+                             uint32_t lv = 0;
+                             store_effective(LOGS, 4, reinterpret_cast<uint8_t*>(&lv));
+                             const uint32_t v = lv * 3;
+                             std::memcpy(out, &v, n);
+                             return true;
+                         }, "reg formula F2"), "put formula eval on F2");
+    flush();
+    check(at(LOGS) == 11 && at(F2) == 33, "initial evals: LOGS=11, F2=33");
+    // Now put a lower-seq plain pack layer on LOGS (sorts before REG's eval layer on LOGS).
+    check(put(PACK, kPackSeq, LOGS, 20, "pack logs"), "put plain pack layer below eval on LOGS");
+    flush();
+    check(at(LOGS) == 21, "LOGS re-evaluated to 21");
+    check(at(F2) == 63, "sibling formula slot F2 was marked dirty and re-evaluated to 63 (got " + std::to_string(at(F2)) + ")");
+}
+
+// Review fix: StoreFoldCacheScope only caches top-level folds (t_fold_depth == 0) and isolates cache entries per scope.
+void fold_cache_scope_isolation_and_depth_safety() {
+    fresh();
+    mem(LOGS, 10);
+    mem(F2, 5);
+    int external_factor = 2;
+    // F2's eval reads external_factor (outside g_slots) so we can detect cross-scope cache reuse.
+    check(store_put_eval(REG, registry_seq(1), 1, 1, 1, -1, F2, 4,
+                         [&](const uint8_t* below, uint8_t n, uint8_t* out, std::string*) {
+                             const uint32_t v = u32(below) * static_cast<uint32_t>(external_factor);
+                             std::memcpy(out, &v, n);
+                             return true;
+                         }, "ext factor"), "put external-factor eval on F2");
+    flush();
+    check(at(F2) == 10, "initial F2 = 5 * 2 = 10");
+
+    // Scope 1 caches F2 = 10; scope 2 must NOT reuse scope 1's cached fold even though g_eval_epoch did not move.
+    {
+        StoreFoldCacheScope scope1;
+        uint32_t v = 0;
+        check(store_effective(F2, 4, reinterpret_cast<uint8_t*>(&v)) && v == 10, "scope1 computes 10");
+        external_factor = 4;
+        check(store_effective(F2, 4, reinterpret_cast<uint8_t*>(&v)) && v == 10, "within scope1 reuses cached 10");
+    }
+    {
+        StoreFoldCacheScope scope2;
+        uint32_t v = 0;
+        check(store_effective(F2, 4, reinterpret_cast<uint8_t*>(&v)) && v == 20, "scope2 does not reuse scope1 cache (got " + std::to_string(v) + ")");
+    }
+
+    // Cyclic recursive store_effective() at depth > 0 must NOT poison top-level fold cache with depth-truncated fallback.
+    constexpr uintptr_t A1 = 0x3000, A2 = 0x3004;
+    mem(A1, 1);
+    mem(A2, 2);
+    check(store_put_eval(REG, registry_seq(10), 1, 2, 0, -1, A1, 4,
+                         [](const uint8_t*, uint8_t n, uint8_t* out, std::string*) {
+                             uint32_t b = 0;
+                             store_effective(A2, 4, reinterpret_cast<uint8_t*>(&b));
+                             const uint32_t v = b + 10;
+                             std::memcpy(out, &v, n);
+                             return true;
+                         }, "cyc A1"), "put cyclic A1");
+    check(store_put_eval(REG, registry_seq(11), 1, 2, 1, -1, A2, 4,
+                         [](const uint8_t*, uint8_t n, uint8_t* out, std::string*) {
+                             uint32_t a = 0;
+                             store_effective(A1, 4, reinterpret_cast<uint8_t*>(&a));
+                             const uint32_t v = a + 100;
+                             std::memcpy(out, &v, n);
+                             return true;
+                         }, "cyc A2"), "put cyclic A2");
+    uint32_t uncached_a1 = 0, uncached_a2 = 0;
+    check(store_effective(A1, 4, reinterpret_cast<uint8_t*>(&uncached_a1)), "uncached A1");
+    check(store_effective(A2, 4, reinterpret_cast<uint8_t*>(&uncached_a2)), "uncached A2");
+    {
+        StoreFoldCacheScope scope;
+        uint32_t cached_a1 = 0, cached_a2 = 0;
+        check(store_effective(A1, 4, reinterpret_cast<uint8_t*>(&cached_a1)), "cached A1");
+        check(store_effective(A2, 4, reinterpret_cast<uint8_t*>(&cached_a2)), "cached A2");
+        check(cached_a1 == uncached_a1 && cached_a2 == uncached_a2,
+              "StoreFoldCacheScope matches uncached cyclic folds (A1 " + std::to_string(cached_a1) + " vs " + std::to_string(uncached_a1) +
+              ", A2 " + std::to_string(cached_a2) + " vs " + std::to_string(uncached_a2) + ")");
+    }
+}
 }  // namespace
 
 // bench: the flush's cost per slot with the registry band only (every old mod set) and with a stack-band layer over it (a
@@ -483,6 +676,10 @@ int main(int argc, char** argv) {
         {"prepared_turn_both_bands", prepared_turn_both_bands},
         {"signature_has_the_band", signature_has_the_band},
         {"one_band_dropped", one_band_dropped},
+        {"owner_slots_index_consistency", owner_slots_index_consistency},
+        {"flush_single_readback_and_lock_report", flush_single_readback_and_lock_report},
+        {"put_plain_below_eval_marks_sibling_evals", put_plain_below_eval_marks_sibling_evals},
+        {"fold_cache_scope_isolation_and_depth_safety", fold_cache_scope_isolation_and_depth_safety},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {
