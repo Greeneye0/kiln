@@ -70,8 +70,8 @@ repo, work, out = map(pathlib.Path, sys.argv[1:4])
 pins = repo / "mods/samples/Community/contracts"
 packages = work / "packages"
 assert [s["id"] for s in json.loads((packages / "quotes/three.lock.json").read_bytes())["sources"]] == ["market", "shop", "guild"]
-assert len(list(pathlib.Path(".").glob("*/*.csproj"))) == 23
-assert {p.name for p in packages.iterdir()} == {"quotes","travel","clock","listeners","prices","mint","weather","blocks"}
+assert len(list(pathlib.Path(".").glob("*/*.csproj"))) == 29
+assert {p.name for p in packages.iterdir()} == {"quotes","travel","clock","listeners","prices","mint","weather","blocks","orchard"}
 archives = {}
 for group in packages.iterdir():
     dest = out / "packages" / group.name
@@ -85,7 +85,7 @@ for group in packages.iterdir():
         assert hashlib.sha256(path.read_bytes()).hexdigest() == row["sha256"], path
         archives.setdefault(path.name, []).append(path)
         shutil.copy2(path, dest)
-assert len(archives) == 24 and sum(map(len, archives.values())) == 32, archives
+assert len(archives) == 30 and sum(map(len, archives.values())) == 38, archives
 providers = set()
 for project in sorted(pathlib.Path(".").glob("*/*.csproj")):
     root = project.parent
@@ -114,15 +114,15 @@ for project in sorted(pathlib.Path(".").glob("*/*.csproj")):
         assert f"Package `{manifest['version']}`" in page.read_text()
         shutil.copy2(page, out / ("market-prices.api.md" if root.name == "MarketPrices" else page.name))
         providers.add(owner)
-assert providers == {"barometer","clockbook","market","mint","skytime","travel","weatherlog","wick"}, providers
-assert len(list(out.glob("*.api.md"))) == 9
-assert len(list(out.glob("*.contract.json"))) == 8
+assert providers == {"barometer","clockbook","market","mint","skytime","travel","weatherlog","wick","orchard"}, providers
+assert len(list(out.glob("*.api.md"))) == 10
+assert len(list(out.glob("*.contract.json"))) == 9
 assert list(archives) == ["amber-1.0.0.kiln"]
 with zipfile.ZipFile(archives["amber-1.0.0.kiln"][0]) as amber:
     assert sorted(amber.namelist()) == ["kiln.mod.json", "registries/currencies.json"]
     for name in amber.namelist():
         assert amber.read(name) == (repo / "mods/samples/Community/Local/Amber" / name).read_bytes()
-print("PASS 23 projects from the source ZIP, 23 private entry assemblies, 8 published contract pins, 1 data pack")
+print("PASS 29 projects from the source ZIP, 29 private entry assemblies, 9 published contract pins, 1 data pack")
 PY
 python3 -I "$repo/managed/tests/LibraryFixtures/local-pages.py" "$version"
 if [[ -n ${KILN_LIBRARY_TEST_CLI:-} ]]; then

@@ -35,7 +35,7 @@ public sealed class OrchardContractTests
         var local = LocalDir();
         Assert.Equal(ExpectedSha256, Sha256Hex(ExpectedCanonical));
 
-        using var pinDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(local, "contracts", "orchard.contract.json")));
+        using var pinDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(local, "..", "contracts", "orchard.contract.json")));
         var pin = pinDoc.RootElement;
         Assert.Equal(1, pin.GetProperty("format").GetInt32());
         Assert.Equal(1, pin.GetProperty("binding").GetInt32());
@@ -92,12 +92,12 @@ public sealed class OrchardContractTests
             Assert.Empty(csproj.Descendants("Reference"));
 
             var references = csproj.Descendants("KilnLibraryReference")
-                .Select(e => e.Attribute("Include")?.Value)
+                .Select(e => e.Attribute("Include")?.Value ?? "")
                 .ToArray();
             if (project == "Orchard")
                 Assert.Empty(references);
             else
-                Assert.Equal(["../contracts/orchard.contract.json"], references);
+                Assert.Equal(["../../contracts/orchard.contract.json"], references);
 
             var source = File.ReadAllText(Path.Combine(local, project, project + "Mod.cs"));
             Assert.Contains("Orchard.Api.Harvest", source, StringComparison.Ordinal);

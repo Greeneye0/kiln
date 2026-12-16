@@ -28,6 +28,7 @@ export KILN_LOCAL_RELOAD_PACKAGES="$groups/quotes"
 source "$here/number-host.sh"
 source "$here/weather-host.sh"
 source "$here/require-groups.sh"
+KILN_ORCHARD_PACKAGES="$groups/orchard" require_library_groups Kiln.TestKit.Tests 'FullyQualifiedName~OrchardGameFunctionTests|FullyQualifiedName~OrchardContractTests'
 require_library_groups Kiln.Host.Tests 'FullyQualifiedName~LibraryAppliedPrices|FullyQualifiedName~LibraryCurrencyTests|FullyQualifiedName~LibraryIntegrationTests.Catalog|FullyQualifiedName~LibraryLocalBlockPackageTests|FullyQualifiedName~LibraryIntegrationTests.ServerLibraryReload|FullyQualifiedName~LibraryIntegrationTests.WarmInstalledPricePackages' \
     -p:KilnCurrencyTests=true -p:KilnObservationTests=true -p:KilnLocalReloadTests=true
 require_library_groups Kiln.Blocks.Tests 'FullyQualifiedName~LocalBlocksLibraryTests|FullyQualifiedName~AppliedQueryEvidenceTests' \

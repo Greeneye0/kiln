@@ -113,6 +113,6 @@ def exercise(path, index):
 if __name__ == "__main__":
     TOOLS, OUT = map(Path, sys.argv[1:])
     locks = sorted(OUT.rglob("*.lock.json"))
-    assert len(locks) == 8, locks
+    assert len(locks) == 9, locks
     report = [exercise(lock, index) for index, lock in enumerate(locks)]
     (OUT / "verified.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")

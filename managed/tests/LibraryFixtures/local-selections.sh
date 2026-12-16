@@ -31,11 +31,11 @@ if [[ $# == 2 ]]; then
     (cd "$out/authoring" && sha256sum -c checksums.sha256)
     exit 0
 fi
-for group in pack data weather; do
+for group in pack data weather orchard; do
     bash "mods/samples/Community/Local/$group.sh" "$out/$group"
 done
 bash mods/samples/Community/Local/pack-blocks.sh "$out/blocks"
 python3 -I "$here/local-selections.py" "$scratch" "$out"
-for group in pack data weather blocks; do
+for group in pack data weather orchard blocks; do
     (cd "$out/$group" && sha256sum -c checksums.sha256)
 done

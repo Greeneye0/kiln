@@ -38,8 +38,6 @@ def project(name, version, files):
             parent = path.parent.as_posix()
             if parent == "../../contracts" and path.name.endswith(".contract.json"):
                 source_contract = HERE.parent / "contracts" / path.name
-            elif parent == "../contracts" and path.name.endswith(".contract.json"):
-                source_contract = HERE / "contracts" / path.name
             else:
                 raise ValueError(f"Review the new contract reference in {name}")
             reference.set("Include", f"contracts/{path.name}")

@@ -79,7 +79,7 @@ with open_pkg("Kiln.Sdk") as z:
         assert req in names, f"Kiln.Sdk missing {req}"
     vp = z.read("Sdk/Kiln.Version.props").decode("utf-8")
     assert f"<KilnSdkVersion>{version}</KilnSdkVersion>" in vp, vp
-    assert "<KilnModApiVersion>0.2.63</KilnModApiVersion>" in vp, vp
+    assert "<KilnModApiVersion>0.2.64</KilnModApiVersion>" in vp, vp
 
 with open_pkg("Kiln.Api") as z:
     names = set(z.namelist())
@@ -237,7 +237,7 @@ with zipfile.ZipFile(kiln_path) as z:
     manifest = json.loads(z.read("kiln.mod.json").decode("utf-8"))
     assert manifest["apiVersion"] == "0.2.63"
     assert manifest["gate"] == 1
-    assert manifest["kilnBuild"]["api"] == "0.2.63"
+    assert manifest["kilnBuild"]["api"] == "0.2.64"
 contract = json.loads(pathlib.Path(contract_path).read_text(encoding="utf-8"))
 assert contract["owner"] == "acme-market" and contract["format"] == 1 and contract["binding"] == 1
 assert {m["shape"]["id"] for m in contract["members"]} == {

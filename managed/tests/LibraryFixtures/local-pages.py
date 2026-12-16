@@ -39,7 +39,7 @@ def consumer(name, side, providers, sdk):
         uses.extend(imports)
         statements.extend("{ " + line + " }" for line in examples)
     ET.ElementTree(project).write(root / f"{name}.csproj", encoding="utf-8")
-    metadata = dict(id=name.lower(), version="1.0.0", gate=1, apiVersion="0.2.63", side=side,
+    metadata = dict(id=name.lower(), version="1.0.0", gate=1, apiVersion="0.2.64" if any(row["kind"] == "gameFunction" for row in uses) else "0.2.63", side=side,
                     entryAssembly=name + ".dll", dependencies=dependencies,
                     libraries=dict(format=1, binding=1, uses=uses))
     (root / "kiln.mod.json").write_text(json.dumps(metadata), encoding="utf-8")
@@ -58,6 +58,6 @@ def consumer(name, side, providers, sdk):
 
 if __name__ == "__main__":
     # One side per consumer. Only one version of Market may be selected.
-    consumer("ServerPages", "server", ["Barometer", "Market", "Mint", "Skytime", "Travel", "Weatherlog", "Wick"], sys.argv[1])
+    consumer("ServerPages", "server", ["Barometer", "Market", "Mint", "Skytime", "Travel", "Weatherlog", "Wick", "Orchard"], sys.argv[1])
     consumer("PricePages", "server", ["MarketPrices"], sys.argv[1])
     consumer("ClientPages", "client", ["Clockbook"], sys.argv[1])

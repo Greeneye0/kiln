@@ -6,7 +6,7 @@
     <NoWarn>$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <KilnLibraryReference Include="../contracts/orchard.contract.json" />
+    <KilnLibraryReference Include="../../contracts/orchard.contract.json" />
   </ItemGroup>
   <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
 </Project>
