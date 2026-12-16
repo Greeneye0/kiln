@@ -126,34 +126,53 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
     internal string[] Publish(Dictionary<string, Publication> sets)
     {
         var failed = new List<string>();
+        List<Participant>? toAttach = null;
+        List<ModContext>? toDetach = null;
         lock (_gate)
         {
             foreach (var set in sets.Values.Distinct())
             {
                 if (set.Refusal is null && set.Ids.All(id => _owners.TryGetValue(id, out var mod)
                     && mod.Set == set && mod.Configured && !mod.Closing) && PublishObservations(set))
+                {
                     set.Open = true;
+                    foreach (var id in set.Ids)
+                        if (_owners.TryGetValue(id, out var owner) && owner.HasGameFunctions)
+                        {
+                            owner.CatalogAttached = true;
+                            (toAttach ??= []).Add(owner);
+                        }
+                }
                 else
                 {
                     failed.AddRange(set.Ids);
                     // Do not let another alias publish a ticket left behind by a failed candidate.
                     foreach (var id in set.Ids)
-                        if (_owners.TryGetValue(id, out var owner) && owner.Set == set) owner.CloseLocked();
+                        if (_owners.TryGetValue(id, out var owner) && owner.Set == set && owner.CloseLocked())
+                            (toDetach ??= []).Add(owner.Mod.ModContext);
                     foreach (var group in set.Functions.Values)
                         foreach (var grant in group) grant.Close();
                 }
             }
         }
+        if (toDetach is not null)
+            foreach (var context in toDetach) DetachCatalog(context);
+        if (toAttach is not null) PublishCatalog(toAttach);
         return failed.ToArray();
     }
 
     internal void Stop()
     {
+        List<ModContext>? toDetach = null;
         lock (_gate)
-            foreach (var owner in _owners.Values.ToArray()) owner.CloseLocked();
+            foreach (var owner in _owners.Values.ToArray())
+                if (owner.CloseLocked()) (toDetach ??= []).Add(owner.Mod.ModContext);
+        if (toDetach is not null)
+            foreach (var context in toDetach) DetachCatalog(context);
     }
 
-    internal sealed class Participant(LibraryRuntime runtime, LoadedMod mod, Publication set, long generation) : ILibraryClient
+    internal sealed partial class Participant(LibraryRuntime runtime, LoadedMod mod, Publication set, long generation)
+        : ILibraryClient, ILibraryGameCallbackClient
     {
         internal readonly LoadedMod Mod = mod;
         internal readonly OwnerFlow Flow = new(mod.ModContext);
@@ -217,18 +236,24 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
 
         internal string? Close()
         {
+            string? barrier;
+            bool detach;
             lock (runtime._gate)
             {
-                CloseLocked();
+                detach = CloseLocked();
                 var pending = Volatile.Read(ref Outstanding);
-                return Inside == 0 && pending == 0 ? null :
+                barrier = Inside == 0 && pending == 0 ? null :
                     $"library generation {Generation} has {Inside} active admissions and {pending} retiring observations";
             }
+            if (detach) DetachCatalog(Mod.ModContext);
+            return barrier;
         }
 
-        internal void CloseLocked()
+        internal bool CloseLocked()
         {
-            if (Closing) return;
+            var detach = CatalogAttached;
+            CatalogAttached = false;
+            if (Closing) return detach;
             Closing = true;
             if (runtime._owners.GetValueOrDefault(Id) == this) runtime._owners.Remove(Id);
             PeerPump?.Retire();
@@ -242,6 +267,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
             Members.Clear();
             Pending.Clear();
             runtime.CancelCaptures(this);
+            return detach;
         }
 
         public LibraryWorld Capture() => runtime.Capture(this);
@@ -259,11 +285,19 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
 
         private bool Setup => Authenticated(this) && t_frame.Setup && !Configured && !Closing;
 
-        public LibraryToken<T, R> Declare<T, R>(LibraryDescriptor key, Delegate? implementation, ILibraryRegistration? source = null)
+        public LibraryToken<T, R> Declare<T, R>(LibraryDescriptor key, Delegate? implementation, ILibraryRegistration? source = null) =>
+            DeclareCore<T, R>(key, implementation, source, adapter: false);
+
+        public LibraryToken<T, R> DeclareGameAdapter<T, R>(LibraryDescriptor key, Delegate implementation) =>
+            DeclareCore<T, R>(key, implementation ?? throw new ArgumentNullException(nameof(implementation)), source: null, adapter: true);
+
+        private LibraryToken<T, R> DeclareCore<T, R>(LibraryDescriptor key, Delegate? implementation, ILibraryRegistration? source, bool adapter)
         {
             if (!Setup || string.IsNullOrEmpty(key.Id) || !Declarations.Provides.TryGetValue(key.Id, out var declaration) ||
                 declaration.Kind != key.Kind || declaration.Canonical != key.Contract ||
-                (implementation is not null && !Owns(implementation)))
+                (adapter
+                    ? key.Kind != LibraryGameHooks.Kind || implementation is null || !TrustedGameAdapter(implementation)
+                    : implementation is not null && !Owns(implementation)))
                 throw new InvalidOperationException("Unauthorized library provision or mismatched contract. Check the owner, key and handler.");
             var member = new Member<T, R>(this, declaration, implementation);
             lock (runtime._gate)
@@ -289,7 +323,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                 }
                 if (!Setup || !Members.TryAdd(key.Id, member))
                     throw new InvalidOperationException($"Duplicate or late binding for {declaration.Id}.");
-                return new(new Invocation<T, R>(this, member));
+                return new(new Invocation<T, R>(this, member, ownerDispatch: member.GameFunction));
             }
         }
 
@@ -316,6 +350,13 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                 if (!Setup) return new(LibraryStatus.UnauthorizedOrigin);
                 var (member, status, why) = Resolve<T, R>(key);
                 if (member is null) return new(status, why);
+                if (member.GameFunction)
+                {
+                    if (!member.HasMode(GameModes.Call))
+                        return new(LibraryStatus.UnauthorizedOrigin, $"{member.Declaration.Id} does not allow direct calls.");
+                }
+                else if (member.Declaration.Kind != "call")
+                    return new(LibraryStatus.ContractMismatch);
                 return new(new Invocation<T, R>(this, member));
             }
         }
@@ -330,6 +371,18 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                     return new(LibraryStatus.UnauthorizedOrigin);
                 var (member, status, why) = Resolve<T, R>(key);
                 if (member is null) return new(status, why);
+                if (member.GameFunction)
+                {
+                    if (!ResolveGamePhase<T, R>(handler, out var phase, out var required, out var stageName))
+                        return new(LibraryStatus.UnauthorizedOrigin, "Invalid game function hook handler.");
+                    if (!member.HasMode(required))
+                        return new(LibraryStatus.UnauthorizedOrigin, $"{member.Declaration.Id} does not allow {stageName} hooks.");
+                    var hook = new Link(this, member, handler, requested, ++runtime._serial, phase);
+                    LastRemoval?.Remove(member.Declaration.Id);
+                    member.Links.Add(hook);
+                    member.Reorder();
+                    return new(hook);
+                }
                 if (member.Grant is { } grant)
                 {
                     if (!Setup || runtime._observations is not { } host || grant.Closed)

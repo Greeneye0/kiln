@@ -29,7 +29,8 @@ internal sealed partial class LibraryRuntime
         public FrameScope(Frame next)
         {
             var mod = next.Owner.Mod.ModContext;
-            t_stack ??= new Frame[2 * DepthLimit + 2];
+            t_stack ??= new Frame[3 * DepthLimit + 4];
+            if (t_count == t_stack.Length) Array.Resize(ref t_stack, t_stack.Length * 2);
             t_stack[t_count++] = t_frame;
             t_frame = next;
             _verified = LibraryExecution.Verified;

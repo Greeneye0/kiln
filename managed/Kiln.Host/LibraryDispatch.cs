@@ -5,21 +5,25 @@ namespace Kiln.Host;
 
 internal sealed partial class LibraryRuntime
 {
-    internal abstract class Member(Participant provider, LibraryMember declaration)
+    internal abstract class Member
     {
-        internal readonly Participant Provider = provider;
-        internal readonly LibraryMember Declaration = declaration;
-        internal readonly LibraryRole Role = declaration.Role == "authority" ? LibraryRole.Authority : LibraryRole.Client;
-        internal readonly bool Query = declaration.Effect == "query";
-        internal readonly bool Modifier = declaration.Kind == "modifier";
-        internal readonly bool Decision = declaration.Kind == "decision";
-        internal readonly bool Notice = declaration.Kind == "notice";
+        internal readonly Participant Provider;
+        internal readonly LibraryMember Declaration;
+        internal readonly LibraryRole Role;
+        internal readonly bool Query;
+        internal readonly bool Modifier;
+        internal readonly bool Decision;
+        internal readonly bool Notice;
+        internal readonly bool GameFunction;
+        internal readonly GameModes Modes;
+        internal readonly string[] ModeNames;
         internal LibrarySiteCatalog.Grant? Grant;
         internal Observation? Source;
         internal NumberBinding? Number;
         internal readonly HashSet<Right> Rights = [];
         internal readonly List<Link> Links = [];
         internal Link[] Chain = [];
+        internal Link[] GameBefore = [], GameOverrides = [], GameAfter = [], GameObserve = [];
         internal bool Cycle;
         // Later refusals update LastStatus. Keep the original reason until replacement.
         internal LibraryStatus? Failure;
@@ -29,11 +33,40 @@ internal sealed partial class LibraryRuntime
         internal string? LastCaller;
         internal LibraryStatus LastStatus = LibraryStatus.Pending;
         internal LibraryCallRefusal? LastCallRefusal;
+
+        protected Member(Participant provider, LibraryMember declaration)
+        {
+            Provider = provider;
+            Declaration = declaration;
+            Role = declaration.Role == "authority" ? LibraryRole.Authority : LibraryRole.Client;
+            Query = declaration.Effect == "query";
+            Modifier = declaration.Kind == "modifier";
+            Decision = declaration.Kind == "decision";
+            Notice = declaration.Kind == "notice";
+            GameFunction = declaration.Kind == LibraryGameHooks.Kind;
+            if (GameFunction) Modes = ParseGameModes(declaration.Definition, out ModeNames);
+            else ModeNames = [];
+        }
+
+        internal bool HasMode(GameModes mode) => (Modes & mode) == mode;
         internal abstract void Release();
 
         internal void Reorder()
         {
-            Chain = PointRegistry.OrderLinks(Links, l => l.Order, l => l.User.Id, l => l.Serial, out Cycle);
+            if (GameFunction)
+            {
+                GameBefore = Links.Where(static l => l.Phase == GamePhase.Before)
+                    .OrderByDescending(static l => l.Order.Priority).ThenBy(static l => l.Serial).ToArray();
+                GameOverrides = Links.Where(static l => l.Phase == GamePhase.Override)
+                    .OrderBy(static l => l.Serial).ToArray();
+                GameAfter = Links.Where(static l => l.Phase == GamePhase.After)
+                    .OrderBy(static l => l.Order.Priority).ThenByDescending(static l => l.Serial).ToArray();
+                GameObserve = Links.Where(static l => l.Phase == GamePhase.Observe)
+                    .OrderByDescending(static l => l.Order.Priority).ThenBy(static l => l.Serial).ToArray();
+                Chain = [.. GameBefore, .. GameOverrides, .. GameAfter, .. GameObserve];
+                Cycle = false;
+            }
+            else Chain = PointRegistry.OrderLinks(Links, l => l.Order, l => l.User.Id, l => l.Serial, out Cycle);
             Provider.Runtime.Changed();
         }
     }
@@ -70,7 +103,12 @@ internal sealed partial class LibraryRuntime
             }
         }
 
-        internal override void Release() { Call = null; NumberCall = null; Number = null; Source = null; Chain = []; Links.Clear(); }
+        internal override void Release()
+        {
+            Call = null; NumberCall = null; Number = null; Source = null;
+            Chain = []; GameBefore = []; GameOverrides = []; GameAfter = []; GameObserve = [];
+            Links.Clear();
+        }
     }
 
     internal abstract class Right
@@ -106,20 +144,23 @@ internal sealed partial class LibraryRuntime
         public virtual LibraryStatus Status { get { lock (User.Runtime._gate) return Availability; } }
     }
 
-    private sealed class Invocation<T, R>(Participant owner, Member<T, R> member, bool allowsPost = true)
+    private sealed class Invocation<T, R>(Participant owner, Member<T, R> member, bool allowsPost = true, bool ownerDispatch = false)
         : Right(owner, member, allowsPost), ILibraryInvocation<T, R>
     {
+        internal readonly bool OwnerDispatch = ownerDispatch;
         public LibraryResult<R> Run(LibraryWorld world, T input, R initial, ILibraryProduct? product = null) =>
             User.Runtime.Invoke(this, (Member<T, R>)Target, world, input, initial, product);
     }
 
     internal readonly record struct ListenerRemoval(long Generation, long Serial, bool Failed);
 
-    internal sealed class Link(Participant user, Member target, Delegate handler, PointOrder order, long serial)
+    internal sealed class Link(Participant user, Member target, Delegate handler, PointOrder order, long serial,
+        GamePhase phase = GamePhase.None)
         : Right(user, target), ILibraryRegistration
     {
         internal readonly PointOrder Order = order;
         internal readonly long Serial = serial;
+        internal readonly GamePhase Phase = phase;
         internal Delegate? Handler = handler;
         internal LibraryStatus Failure;
         internal long Calls;
@@ -204,12 +245,15 @@ internal sealed partial class LibraryRuntime
         Func<T, int, LibraryAnswer<R>>? numberCall;
         var inputs = t_frame.Inputs;
         Link[] snapshot;
+        GameSnapshot gameSnapshot = default;
         Observation? source;
         var provider = member.Provider;
         bool ownedRule;
         lock (_gate)
         {
             var status = Admit(right, world);
+            if (status == LibraryStatus.Success && member.GameFunction && !right.OwnerDispatch && !member.HasMode(GameModes.Call))
+                status = LibraryStatus.UnauthorizedOrigin;
             if (status == LibraryStatus.Success && product is not null)
             {
                 if (!member.Query || member.Declaration.Kind != "call" || member.Role != LibraryRole.Authority ||
@@ -243,6 +287,8 @@ internal sealed partial class LibraryRuntime
             implementation = member.Call;
             numberCall = member.NumberCall;
             snapshot = member.Chain;
+            if (member.GameFunction)
+                gameSnapshot = new(member.GameBefore, member.GameOverrides, member.GameAfter, member.GameObserve);
             member.Calls++;
             member.LastCaller = right.User.Id;
             ownedRule = inputs is null && source is null && right.User == provider &&
@@ -264,7 +310,7 @@ internal sealed partial class LibraryRuntime
         }
 
         var start = Stopwatch.GetTimestamp();
-        var work = new MemberWork<T, R>(right, member, input, initial, inputs, implementation, numberCall, snapshot);
+        var work = new MemberWork<T, R>(right, member, input, initial, inputs, implementation, numberCall, snapshot, gameSnapshot);
         try
         {
             // A provider running its own chain is already in the issuing mod's
@@ -306,7 +352,7 @@ internal sealed partial class LibraryRuntime
 
     private struct MemberWork<T, R>(Invocation<T, R> right, Member<T, R> member, T input, R initial,
         InputPass? inputs, Func<T, LibraryAnswer<R>>? implementation, Func<T, int, LibraryAnswer<R>>? numberCall,
-        Link[] snapshot) : IOwnedWork
+        Link[] snapshot, GameSnapshot gameSnapshot) : IOwnedWork
     {
         internal LibraryResult<R> Answer = new(LibraryStatus.ProviderFault);
         internal bool Entered;
@@ -320,6 +366,11 @@ internal sealed partial class LibraryRuntime
                 Depth = t_frame.Depth + 1, Active = member, Admission = right, Inputs = inputs,
             });
             if (inputs is { Current: false }) { Answer = new(LibraryStatus.Unavailable); return; }
+            if (member.GameFunction)
+            {
+                Answer = member.Provider.Runtime.RunGameFunction(right, member, implementation!, gameSnapshot, input, ref Entered, ref Admitted);
+                return;
+            }
             if (implementation is not null || numberCall is not null)
             {
                 Entered = true;
@@ -359,6 +410,7 @@ internal sealed partial class LibraryRuntime
             member.Failure = status;
             CancelCaptures(member);
             member.Release();
+            Changed();
         }
         ReportManagedFault(member.Provider.Mod, member.Declaration.Id, status);
     }

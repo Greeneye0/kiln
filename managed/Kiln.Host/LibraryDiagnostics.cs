@@ -90,20 +90,21 @@ internal sealed partial class LibraryRuntime
     {
         mixed = false;
         if (owner == null || member == null) return null;
+        Right? invocation = null;
         Link? active = null, failed = null;
         foreach (var right in owner.Rights)
         {
             if (right.Target != member || right.Removed) continue;
-            if (right is not Link link) return right;
+            if (right is not Link link)
+            {
+                invocation = right;
+                continue;
+            }
             if (link.Handler == null) failed = link;
             else active = link;
-            if (active != null && failed != null)
-            {
-                mixed = true;
-                break;
-            }
         }
-        return active ?? failed;
+        mixed = failed != null && (active != null || invocation != null);
+        return active ?? invocation ?? failed;
     }
 
     internal static Dictionary<string, LibraryReport> Reports(LibraryRuntime? runtime, List<ModRecord> records,
@@ -246,6 +247,7 @@ internal sealed partial class LibraryRuntime
                     var summary = $"{manifest.Id} {ownerVersion} {direction} {declared.Id}{wanted}{supply}. " +
                         $"{declared.Role}/world {problem}{expected}{path}{order}. {advice}".TrimEnd();
                     var stage = declared.Definition.TryGetProperty("stage", out var phase) ? phase.GetString()! :
+                        declared.Kind == LibraryGameHooks.Kind ? "dispatch" :
                         declared.Kind == "notice" ? "final" : declared.Kind == "call" ? "invoke" : "compose";
                     var executor = removed || actor is Link or Observation ? manifest.Id : declared.Owner;
                     facts.Add(new(declared.Id, declared.Kind, direction, stage, declared.Role, "world", declared.Owner,
@@ -330,7 +332,8 @@ internal sealed partial class ModManager
 
     private void OnLibraryFault(LoadedMod mod, string id, LibraryStatus status)
     {
-        var listener = mod.Manifest.Libraries?.Uses.GetValueOrDefault(id) is { Kind: "notice" or "modifier" or "decision" };
+        var listener = mod.Manifest.Libraries?.Uses.GetValueOrDefault(id) is
+            { Kind: "notice" or "modifier" or "decision" or LibraryGameHooks.Kind };
         var reason = listener ? LibraryReadiness.Describe(status) : LibraryReasons.Text(status);
         Fault(mod, $"library {id}", new InvalidOperationException(reason));
     }
