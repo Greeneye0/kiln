@@ -57,11 +57,11 @@ any thread):
    `kiln.gate`): `GameTextStore` loads that table in the background — about a quarter of a second for a client
    language — and answers `null` while it does, so read #2 falls back to the Catalog too.
 
-Both loads are a game client's own, work even in the main menu once `kiln.assets` and `kiln.types` are ready, and do
-not wait for a world's load. They are also **not** the `content.item_names` copy: that row tracks kiln-content's copy
-of the item-name texts for the native C ABI (`KilnContentApi.item_name()`, which answers `KILN_ERR_UNAVAILABLE` until
-the copy lands and flips the row once per process); C#'s `DisplayName` never reads that copy, and watching the row is
-not a ready signal for cached names.
+Both loads run on a game client even in the main menu once `kiln.assets` and `kiln.types` are ready, and do not wait
+for a world's load (`Items.TextTags` also works on a dedicated server; only the game's text table is client-only). They
+are also **not** the `content.item_names` copy: that row tracks kiln-content's copy of the item-name texts for the
+native C ABI (`KilnContentApi.item_name()`, which answers `KILN_ERR_UNAVAILABLE` until the copy lands and flips the row
+once per process); C#'s `DisplayName` never reads that copy, and watching the row is not a ready signal for cached names.
 
 A mod that caches a name — a snapshot row, a list built once, a toast queued at load — warms both tables and
 re-resolves what the Catalog answered, and again when the game's language changes:
@@ -73,9 +73,10 @@ Items.TextTags(item);                      // warms the item's name-tag index (n
 // and again when GameLanguage.Current changes (a language switch is another table to load).
 ```
 
-`Content.TryGetTexts(null)?.Source == GameTextSource.Game` answers without waiting whether the text table is ready
-(`content.game_texts` — `Content.GameTextsCapability` — reports the same). On a dedicated server the game's texts are
-not there and the Catalog is the answer by design ([What a server can name](#what-a-server-can-name)).
+`Content.TryGetTexts(null)?.Source == GameTextSource.Game` answers without waiting whether the current language's text
+table has finished loading (`content.game_texts` — `Content.GameTextsCapability` — only reports whether a client can
+read game texts at all, before the table loads). On a dedicated server the game's texts are not there and the Catalog is
+the answer by design ([What a server can name](#what-a-server-can-name)).
 
 ## The item the game shows
 
