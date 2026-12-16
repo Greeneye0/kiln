@@ -2,6 +2,7 @@
 // Managed surface for kiln.gate.functions v1: canonical game-function registry, multiplexed entry/tap hooks,
 // descriptor types ready for generated bindings, and conflict inspection.
 #pragma warning disable KILNX035
+#pragma warning disable KILNX036
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -465,23 +466,41 @@ public static unsafe partial class GameFunctions
     private static long _nextCookie;
     private static long _nextInstall;
 
-    /// <summary>True when the native <c>kiln.gate.functions</c> v1 service is loaded on this build.</summary>
-    public static bool Available => GameFunctionsNative.Available;
+    /// <summary>True when the native <c>kiln.gate.functions</c> v1 service is loaded on this build
+    /// or at least one community library game function is published.</summary>
+    public static bool Available => GameFunctionsNative.Available || LibraryGameCatalog.Snapshot().Length > 0;
 
     /// <summary>Returns metadata and live status for every cataloged game function.</summary>
     /// <returns>All registered game functions, or an empty list when <see cref="Available"/> is false.</returns>
     public static IReadOnlyList<GameFunctionInfo> All()
     {
         var t = GameFunctionsNative.T;
-        if (t == null || t->Count == null || t->At == null) return [];
-        var count = t->Count();
-        if (count == 0) return [];
-        var list = new List<GameFunctionInfo>((int)Math.Min(count, 65536u));
-        for (uint i = 0; i < count; i++)
+        var hasNative = t != null && t->Count != null && t->At != null;
+        var community = LibraryGameCatalog.Snapshot();
+        if (!hasNative && community.Length == 0) return [];
+
+        var nativeCount = hasNative ? t->Count() : 0u;
+        var list = new List<GameFunctionInfo>((int)Math.Min(nativeCount, 65536u) + community.Length);
+        HashSet<string>? nativeIds = community.Length > 0 && hasNative ? new(StringComparer.Ordinal) : null;
+
+        if (hasNative && nativeCount > 0)
         {
-            if (GameFunctionsNative.TryAt(i, out var raw))
-                list.Add(ToInfo(ref raw));
+            for (uint i = 0; i < nativeCount; i++)
+            {
+                if (!GameFunctionsNative.TryAt(i, out var raw)) continue;
+                var info = ToInfo(ref raw);
+                nativeIds?.Add(info.Id);
+                list.Add(info);
+            }
         }
+
+        foreach (var row in community)
+        {
+            if (nativeIds is not null && nativeIds.Contains(row.Id)) continue;
+            if (GameFunctionsNative.TryFind(row.Id, out _)) continue;
+            list.Add(ToCommunityInfo(row));
+        }
+
         return list;
     }
 
@@ -492,7 +511,14 @@ public static unsafe partial class GameFunctions
     public static GameFunctionInfo? Find(string id)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
-        return GameFunctionsNative.TryFind(id, out var raw) ? ToInfo(ref raw) : null;
+        if (GameFunctionsNative.TryFind(id, out var raw)) return ToInfo(ref raw);
+
+        foreach (var row in LibraryGameCatalog.Snapshot())
+        {
+            if (string.Equals(row.Id, id, StringComparison.Ordinal))
+                return ToCommunityInfo(row);
+        }
+        return null;
     }
 
     /// <summary>Looks up a cataloged game function by its backing sigdb symbol name.</summary>
@@ -534,7 +560,11 @@ public static unsafe partial class GameFunctions
     public static bool IsResolved(GameFunctionDescriptor descriptor)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
-        return IsResolvedState(GameFunctionsNative.StateOf(descriptor.StableId));
+        if (descriptor.StableId != 0)
+            return IsResolvedState(GameFunctionsNative.StateOf(descriptor.StableId));
+        if (GameFunctionsNative.TryFind(descriptor.Id, out _))
+            return false;
+        return IsCommunityResolved(descriptor.Id);
     }
 
     /// <summary>True when the function <paramref name="id"/> resolved on this game build (or is hooked).</summary>
@@ -545,65 +575,163 @@ public static unsafe partial class GameFunctions
     public static bool IsResolved(string id)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
-        return GameFunctionsNative.TryFind(id, out var raw) && IsResolvedState(GameFunctionsNative.StateOf(raw.StableId));
+        if (GameFunctionsNative.TryFind(id, out var raw))
+            return IsResolvedState(GameFunctionsNative.StateOf(raw.StableId));
+        return IsCommunityResolved(id);
     }
 
     private static bool IsResolvedState(uint state) =>
         state is (uint)GameFunctionState.Resolved or (uint)GameFunctionState.Hooked;
 
-    /// <summary>Returns all active override conflicts currently reported by <c>kiln.gate.functions</c>.</summary>
+    /// <summary>Returns all active override conflicts currently reported by <c>kiln.gate.functions</c>
+    /// and published community library game functions.</summary>
     /// <returns>Active override conflicts, or an empty list when none exist or the service is unavailable.</returns>
     public static IReadOnlyList<GameFunctionConflict> Conflicts()
     {
         var json = GameFunctionsNative.ReadReportJson();
-        if (string.IsNullOrEmpty(json)) return [];
-        try
+        var community = LibraryGameCatalog.Snapshot();
+        if (string.IsNullOrEmpty(json) && community.Length == 0) return [];
+
+        List<GameFunctionConflict>? result = null;
+        HashSet<string>? nativeConflictIds = community.Length > 0 && !string.IsNullOrEmpty(json) ? new(StringComparer.Ordinal) : null;
+
+        if (!string.IsNullOrEmpty(json))
         {
-            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("conflicts", out var arr) ||
-                arr.ValueKind != JsonValueKind.Array)
-                return [];
-            var result = new List<GameFunctionConflict>();
-            foreach (var item in arr.EnumerateArray())
+            try
             {
-                if (item.ValueKind != JsonValueKind.Object) continue;
-                var funcId = GetStr(item, "function");
-                if (funcId.Length == 0) continue;
-                var displayName = GetStr(item, "displayName");
-                if (displayName.Length == 0) displayName = DisplayNames.FromKilnName(funcId);
-                var symbol = GetStr(item, "symbol");
-                var kind = GetStr(item, "kind");
-                if (kind.Length == 0) kind = "override";
-                var winner = GetStr(item, "winner");
-                var winnerLabel = GetStr(item, "winnerLabel");
-                var losers = new List<string>();
-                if (item.TryGetProperty("losers", out var losersEl) && losersEl.ValueKind == JsonValueKind.Array)
+                using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Object &&
+                    root.TryGetProperty("conflicts", out var arr) &&
+                    arr.ValueKind == JsonValueKind.Array)
                 {
-                    foreach (var l in losersEl.EnumerateArray())
+                    foreach (var item in arr.EnumerateArray())
                     {
-                        if (l.ValueKind == JsonValueKind.String)
+                        if (item.ValueKind != JsonValueKind.Object) continue;
+                        var funcId = GetStr(item, "function");
+                        if (funcId.Length == 0) continue;
+                        var displayName = GetStr(item, "displayName");
+                        if (displayName.Length == 0) displayName = DisplayNames.FromKilnName(funcId);
+                        var symbol = GetStr(item, "symbol");
+                        var kind = GetStr(item, "kind");
+                        if (kind.Length == 0) kind = "override";
+                        var winner = GetStr(item, "winner");
+                        var winnerLabel = GetStr(item, "winnerLabel");
+                        var losers = new List<string>();
+                        if (item.TryGetProperty("losers", out var losersEl) && losersEl.ValueKind == JsonValueKind.Array)
                         {
-                            var s = l.GetString() ?? "";
-                            if (s.Length > 0) losers.Add(s);
+                            foreach (var l in losersEl.EnumerateArray())
+                            {
+                                if (l.ValueKind == JsonValueKind.String)
+                                {
+                                    var s = l.GetString() ?? "";
+                                    if (s.Length > 0) losers.Add(s);
+                                }
+                                else if (l.ValueKind == JsonValueKind.Object)
+                                {
+                                    var owner = GetStr(l, "owner");
+                                    if (owner.Length == 0) owner = GetStr(l, "label");
+                                    if (owner.Length > 0) losers.Add(owner);
+                                }
+                            }
                         }
-                        else if (l.ValueKind == JsonValueKind.Object)
-                        {
-                            var owner = GetStr(l, "owner");
-                            if (owner.Length == 0) owner = GetStr(l, "label");
-                            if (owner.Length > 0) losers.Add(owner);
-                        }
+                        nativeConflictIds?.Add(funcId);
+                        (result ??= []).Add(new GameFunctionConflict(funcId, displayName, symbol, kind, winner, winnerLabel, losers));
                     }
                 }
-                result.Add(new GameFunctionConflict(funcId, displayName, symbol, kind, winner, winnerLabel, losers));
             }
-            return result;
+            catch (JsonException)
+            {
+                // Keep any community conflicts visible even if the native report JSON is malformed.
+            }
         }
-        catch (JsonException)
+
+        foreach (var row in community)
         {
-            return [];
+            if (row.Overrides.Length < 2) continue;
+            if (GameFunctionsNative.TryFind(row.Id, out _)) continue;
+            if (nativeConflictIds is not null && nativeConflictIds.Contains(row.Id)) continue;
+
+            var displayName = DisplayNames.FromKilnName(row.Id);
+            var winner = row.Overrides[^1];
+            var losers = row.Overrides[..^1];
+            (result ??= []).Add(new GameFunctionConflict(row.Id, displayName, "", "override", winner, row.Id, losers));
         }
+
+        return result ?? (IReadOnlyList<GameFunctionConflict>)[];
+    }
+
+    private static bool IsCommunityResolved(string id)
+    {
+        foreach (var row in LibraryGameCatalog.Snapshot())
+        {
+            if (string.Equals(row.Id, id, StringComparison.Ordinal))
+                return IsResolvedState((uint)ToCommunityState(row.State));
+        }
+        return false;
+    }
+
+    private static GameFunctionInfo ToCommunityInfo(LibraryGameRow row)
+    {
+        var state = ToCommunityState(row.State);
+        var side = row.Role switch
+        {
+            LibraryRole.Authority => GameFunctionSide.Server,
+            LibraryRole.Client => GameFunctionSide.Client,
+            _ => GameFunctionSide.Both,
+        };
+        var thread = row.Role switch
+        {
+            LibraryRole.Authority => GameFunctionThread.ServerTick,
+            LibraryRole.Client => GameFunctionThread.ClientMain,
+            _ => GameFunctionThread.Any,
+        };
+        var overrides = row.Overrides.Length;
+        return new GameFunctionInfo(
+            row.Id,
+            0u,
+            "",
+            DisplayNames.FromKilnName(row.Id),
+            "",
+            side,
+            thread,
+            GameFunctionStability.Advanced,
+            ToCommunityModes(row.Modes),
+            0,
+            state,
+            row.Subscribers.Length,
+            overrides,
+            overrides >= 2 ? 1 : 0,
+            IsResolvedState((uint)state));
+    }
+
+    private static GameFunctionState ToCommunityState(string state) => state switch
+    {
+        "resolved" => GameFunctionState.Resolved,
+        "hooked" => GameFunctionState.Hooked,
+        "faulted" => GameFunctionState.Faulted,
+        _ => GameFunctionState.Unavailable,
+    };
+
+    private static GameFunctionModes ToCommunityModes(string[] modes)
+    {
+        var result = GameFunctionModes.None;
+        foreach (var mode in modes)
+        {
+            result |= mode switch
+            {
+                "call" => GameFunctionModes.Call,
+                "observe" => GameFunctionModes.Observe,
+                "before" => GameFunctionModes.Before,
+                "after" => GameFunctionModes.After,
+                "cancel" => GameFunctionModes.Cancel,
+                "override" => GameFunctionModes.Override,
+                _ => GameFunctionModes.None,
+            };
+        }
+        if ((result & GameFunctionModes.Before) == 0)
+            result &= ~GameFunctionModes.Cancel;
+        return result;
     }
 
     // ---- Entry subscriptions ----

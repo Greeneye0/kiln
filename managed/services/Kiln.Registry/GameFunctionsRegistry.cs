@@ -4,6 +4,7 @@
 // subscriber/override/conflict counts, and plain-English override conflict summaries. Raw addresses, RVAs, sigdb symbols,
 // and internal-tier implementation details are never exposed.
 #pragma warning disable KILNX035
+#pragma warning disable KILNX036
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -79,30 +80,47 @@ public sealed unsafe class GameFunctionsView
 
     internal GameFunctionsView() { }
 
-    /// <summary>True when <c>kiln.gate.functions</c> is available on this build (or faked in tests).</summary>
+    /// <summary>True when <c>kiln.gate.functions</c> is available on this build (or faked in tests),
+    /// or when at least one community library game function is published.</summary>
     [AnyThread]
-    public bool Available => Backend() is not null;
+    public bool Available => Backend() is not null || LibraryGameCatalog.Snapshot().Length > 0;
 
-    /// <summary>Returns status snapshots for every <c>service</c> and <c>advanced</c> function in the registry.
+    /// <summary>Returns status snapshots for every <c>service</c>, <c>advanced</c>, and published community function in the registry.
     /// Internal-tier entries are omitted.</summary>
     /// <returns>All visible game function status records, or an empty list when <see cref="Available"/> is false.</returns>
     [AnyThread]
     public IReadOnlyList<GameFunctionStatus> All()
     {
         var b = Backend();
-        if (b is null) return [];
-        var count = b.Count();
-        if (count <= 0) return [];
-        var list = new List<GameFunctionStatus>(Math.Min(count, 65536));
-        for (uint i = 0; i < (uint)count; i++)
+        var community = LibraryGameCatalog.Snapshot();
+        if (b is null && community.Length == 0) return [];
+
+        var nativeCount = b is null ? 0 : Math.Max(0, b.Count());
+        var list = new List<GameFunctionStatus>(Math.Min(nativeCount, 65536) + community.Length);
+        HashSet<string>? nativeIds = community.Length > 0 && b is not null ? new(StringComparer.Ordinal) : null;
+
+        if (b is not null && nativeCount > 0)
         {
-            if (b.TryAt(i, out var raw) && IsPublicTier(raw.Stability))
-                list.Add(ToStatus(in raw));
+            for (uint i = 0; i < (uint)nativeCount; i++)
+            {
+                if (!b.TryAt(i, out var raw)) continue;
+                nativeIds?.Add(raw.Id);
+                if (IsPublicTier(raw.Stability))
+                    list.Add(ToStatus(in raw));
+            }
         }
+
+        foreach (var row in community)
+        {
+            if (nativeIds is not null && nativeIds.Contains(row.Id)) continue;
+            if (b is not null && b.TryFind(row.Id, out _)) continue;
+            list.Add(ToCommunityStatus(row));
+        }
+
         return list;
     }
 
-    /// <summary>Looks up a <c>service</c> or <c>advanced</c> game function by its canonical Kiln id.</summary>
+    /// <summary>Looks up a <c>service</c>, <c>advanced</c>, or published community game function by its canonical Kiln id.</summary>
     /// <param name="id">Canonical Kiln function identifier (for example <c>"combat.applyDamage"</c>).</param>
     /// <returns>The function status, or null if not found, internal-tier, or unavailable.</returns>
     /// <exception cref="ArgumentException"><paramref name="id"/> is null or empty.</exception>
@@ -111,8 +129,15 @@ public sealed unsafe class GameFunctionsView
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
         var b = Backend();
-        if (b is null || !b.TryFind(id, out var raw) || !IsPublicTier(raw.Stability)) return null;
-        return ToStatus(in raw);
+        if (b is not null && b.TryFind(id, out var raw))
+            return IsPublicTier(raw.Stability) ? ToStatus(in raw) : null;
+
+        foreach (var row in LibraryGameCatalog.Snapshot())
+        {
+            if (string.Equals(row.Id, id, StringComparison.Ordinal))
+                return ToCommunityStatus(row);
+        }
+        return null;
     }
 
     /// <summary>Returns active override conflicts in plain English, omitting internal-tier functions and native details.</summary>
@@ -121,63 +146,110 @@ public sealed unsafe class GameFunctionsView
     public IReadOnlyList<GameFunctionConflictInfo> Conflicts()
     {
         var b = Backend();
-        if (b is null) return [];
-        var json = b.ReportJson();
-        if (string.IsNullOrEmpty(json)) return [];
-        try
-        {
-            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("conflicts", out var arr) ||
-                arr.ValueKind != JsonValueKind.Array)
-                return [];
-            var result = new List<GameFunctionConflictInfo>();
-            foreach (var item in arr.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object) continue;
-                var funcId = GetStr(item, "function");
-                if (funcId.Length == 0) continue;
-                var hasEntry = b.TryFind(funcId, out var fn);
-                // Hide conflicts belonging to internal-tier functions.
-                if (hasEntry && !IsPublicTier(fn.Stability)) continue;
-                if (string.Equals(GetStr(item, "stability"), "internal", StringComparison.OrdinalIgnoreCase)) continue;
+        var community = LibraryGameCatalog.Snapshot();
+        if (b is null && community.Length == 0) return [];
 
-                var winner = GetStr(item, "winner");
-                if (winner.Length == 0) continue;
-                var displayName = GetStr(item, "displayName");
-                if (displayName.Length == 0)
-                    displayName = hasEntry && fn.DisplayName.Length > 0
-                        ? fn.DisplayName
-                        : DisplayNames.FromKilnName(funcId);
-                var losers = new List<string>();
-                if (item.TryGetProperty("losers", out var losersEl) && losersEl.ValueKind == JsonValueKind.Array)
+        List<GameFunctionConflictInfo>? result = null;
+        HashSet<string>? nativeConflictIds = community.Length > 0 && b is not null ? new(StringComparer.Ordinal) : null;
+
+        var json = b?.ReportJson();
+        if (b is not null && !string.IsNullOrEmpty(json))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Object &&
+                    root.TryGetProperty("conflicts", out var arr) &&
+                    arr.ValueKind == JsonValueKind.Array)
                 {
-                    foreach (var l in losersEl.EnumerateArray())
+                    foreach (var item in arr.EnumerateArray())
                     {
-                        if (l.ValueKind == JsonValueKind.String)
+                        if (item.ValueKind != JsonValueKind.Object) continue;
+                        var funcId = GetStr(item, "function");
+                        if (funcId.Length == 0) continue;
+                        var hasEntry = b.TryFind(funcId, out var fn);
+                        // Hide conflicts belonging to internal-tier functions.
+                        if (hasEntry && !IsPublicTier(fn.Stability)) continue;
+                        if (string.Equals(GetStr(item, "stability"), "internal", StringComparison.OrdinalIgnoreCase)) continue;
+
+                        var winner = GetStr(item, "winner");
+                        if (winner.Length == 0) continue;
+                        var displayName = GetStr(item, "displayName");
+                        if (displayName.Length == 0)
+                            displayName = hasEntry && fn.DisplayName.Length > 0
+                                ? fn.DisplayName
+                                : DisplayNames.FromKilnName(funcId);
+                        var losers = new List<string>();
+                        if (item.TryGetProperty("losers", out var losersEl) && losersEl.ValueKind == JsonValueKind.Array)
                         {
-                            var s = l.GetString() ?? "";
-                            if (s.Length > 0) losers.Add(s);
+                            foreach (var l in losersEl.EnumerateArray())
+                            {
+                                if (l.ValueKind == JsonValueKind.String)
+                                {
+                                    var s = l.GetString() ?? "";
+                                    if (s.Length > 0) losers.Add(s);
+                                }
+                                else if (l.ValueKind == JsonValueKind.Object)
+                                {
+                                    var owner = GetStr(l, "owner");
+                                    if (owner.Length > 0) losers.Add(owner);
+                                }
+                            }
                         }
-                        else if (l.ValueKind == JsonValueKind.Object)
-                        {
-                            var owner = GetStr(l, "owner");
-                            if (owner.Length > 0) losers.Add(owner);
-                        }
+                        var summary = losers.Count > 0
+                            ? $"{displayName}: {winner} overrides {string.Join(", ", losers)} (later wins)"
+                            : $"{displayName}: {winner} is the active override";
+                        nativeConflictIds?.Add(funcId);
+                        (result ??= []).Add(new GameFunctionConflictInfo(funcId, displayName, winner, losers, summary));
                     }
                 }
-                var summary = losers.Count > 0
-                    ? $"{displayName}: {winner} overrides {string.Join(", ", losers)} (later wins)"
-                    : $"{displayName}: {winner} is the active override";
-                result.Add(new GameFunctionConflictInfo(funcId, displayName, winner, losers, summary));
             }
-            return result;
+            catch (JsonException)
+            {
+                // Keep any community conflicts visible even if the native report JSON is malformed.
+            }
         }
-        catch (JsonException)
+
+        foreach (var row in community)
         {
-            return [];
+            if (row.Overrides.Length < 2) continue;
+            if (b is not null && b.TryFind(row.Id, out _)) continue;
+            if (nativeConflictIds is not null && nativeConflictIds.Contains(row.Id)) continue;
+
+            var displayName = DisplayNames.FromKilnName(row.Id);
+            var winner = row.Overrides[^1];
+            var losers = row.Overrides[..^1];
+            var summary = $"{displayName}: {winner} overrides {string.Join(", ", losers)} (later wins)";
+            (result ??= []).Add(new GameFunctionConflictInfo(row.Id, displayName, winner, losers, summary));
         }
+
+        return result ?? (IReadOnlyList<GameFunctionConflictInfo>)[];
+    }
+
+    private static GameFunctionStatus ToCommunityStatus(LibraryGameRow row)
+    {
+        var dn = DisplayNames.FromKilnName(row.Id);
+        var state = row.State;
+        var available = state is "resolved" or "hooked";
+        var side = row.Role switch
+        {
+            LibraryRole.Authority => "server",
+            LibraryRole.Client => "client",
+            _ => "unknown",
+        };
+        var overrides = row.Overrides.Length;
+        return new GameFunctionStatus(
+            row.Id,
+            dn,
+            "community",
+            side,
+            state,
+            "",
+            row.Subscribers.Length,
+            overrides,
+            overrides >= 2 ? 1 : 0,
+            available);
     }
 
     private static bool IsPublicTier(uint stability) => stability is StabilityService or StabilityAdvanced;
