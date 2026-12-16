@@ -5542,7 +5542,7 @@
     "rows": {
       "backUpSaves": "Wyłączone: Graj nie kopiuje twoich zapisów.",
       "backUpSavesMore": "Kiln kopiuje twoje zapisy przy graniu, gdy mody się zmieniły albo gra startuje bez swoich modów. Gdy to wyłączysz, rób własną kopię zapasową. Kopie, które robisz na stronie Zapisy, i ich przywracanie działają jak dotąd. Świat zapisany bez modów może stracić to, co dodały.",
-      "removeReplaced": "Gdy aktualizacja zastępuje moda, usuń starą wersję z Biblioteki.",
+      "removeReplaced": "Po aktualizacji usuń z Biblioteki nieużywane wersje z wyjątkiem tych zachowanych na wypadek wycofania aktualizacji.",
       "removeReplacedMore": "Tylko gdy żaden profil nie używa tej wersji i nie jest ona zachowana do przywrócenia. Ta aktualizacja usuwa też starsze kopie, które wypchnie poza wybraną liczbę. Wyłączone: stare wersje zostają do użycia Wyczyść.",
       "languageLauncher": "Własne teksty launchera. Działa od razu.",
       "languageGame": "Własne menu i komunikaty Kiln w grze.",
@@ -6925,9 +6925,9 @@
       "notSaved": "Nie udało się zapisać twojej listy modów; nic nie usunięto.",
       "notRemovable": "jest w folderze gry, nie umieścił go tam Kiln: usuń go stamtąd",
       "settingsToo": "Usuń też jego ustawienia",
-      "settingsTooHint": "Jego ustawienia w tej grze i w twoich profilach też znikną. Kiln zachowa kopię w kopiach zapasowych.",
+      "settingsTooHint": "Usuń ustawienia z tej gry i swoich profili. Niektóre mody zapisują w tych plikach także postępy. Kiln zachowa kopię zapasową.",
       "settingsTooMany": "Usuń też ich ustawienia",
-      "settingsTooManyHint": "Ich ustawienia w tej grze i w twoich profilach też znikną. Kiln zachowa kopię w kopiach zapasowych.",
+      "settingsTooManyHint": "Usuń ustawienia z tej gry i swoich profili. Niektóre mody zapisują w tych plikach także postępy. Kiln zachowa kopię zapasową.",
       "settingsLeft": "Część ustawień została"
     },
     "rollback": {

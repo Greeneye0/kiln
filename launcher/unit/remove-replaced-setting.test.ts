@@ -14,7 +14,7 @@ const ctx = { info: { version: "0.2.0-dev" } as AppInfo, schema: null, values: {
 test("the row is in Mods & profiles' Library group and found by its words", () => {
   const row = buildIndex(ctx).find((i) => i.id === "removeReplaced");
   expect(row).toMatchObject({ section: "mods", group: "library", label: "Remove replaced versions",
-    hint: "When an update replaces a mod, remove the old version from the Library." });
+    hint: "After an update, remove unused versions from the Library except those kept for Roll back." });
   expect(row!.more).toContain("no profile uses");
   expect(row!.more).toContain("Clean up");
   expect(row!.words).toEqual(expect.arrayContaining(["update", "clean up"]));

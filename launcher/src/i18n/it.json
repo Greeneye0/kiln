@@ -5376,7 +5376,7 @@
     "rows": {
       "backUpSaves": "Spento: Gioca non copia i tuoi salvataggi.",
       "backUpSavesMore": "Kiln copia i tuoi salvataggi quando giochi, se le mod sono cambiate o se il gioco parte senza le sue mod. Se è spento, fai un backup per conto tuo. I backup che fai nella pagina Salvataggi e il loro ripristino funzionano come prima. Un mondo salvato senza le sue mod può perdere ciò che le mod avevano aggiunto.",
-      "removeReplaced": "Quando un aggiornamento sostituisce una mod, rimuovi la versione vecchia dalla Libreria.",
+      "removeReplaced": "Dopo un aggiornamento, rimuovi dalla Libreria le versioni inutilizzate, tranne quelle conservate per il ripristino.",
       "removeReplacedMore": "Solo se nessun profilo usa quella versione e non è conservata per il ripristino. Questo aggiornamento rimuove anche le copie precedenti che porta oltre il numero da conservare. Disattivato: le vecchie versioni restano fino a Pulisci.",
       "languageLauncher": "I testi del launcher. Vale subito.",
       "languageGame": "I menu e i messaggi di Kiln nel gioco.",
@@ -6663,9 +6663,9 @@
       "notSaved": "Non è stato possibile salvare il tuo elenco di mod; non è stato rimosso nulla.",
       "notRemovable": "è nella cartella del gioco, non l'ha messa Kiln: rimuovila lì",
       "settingsToo": "Rimuovi anche le sue impostazioni",
-      "settingsTooHint": "Anche le sue impostazioni in questo gioco e nei tuoi profili vengono rimosse. Kiln ne tiene una copia nei backup.",
+      "settingsTooHint": "Rimuovi le impostazioni da questo gioco e dai tuoi profili. Alcune mod salvano anche i progressi in questi file. Kiln conserva una copia di backup.",
       "settingsTooMany": "Rimuovi anche le loro impostazioni",
-      "settingsTooManyHint": "Anche le loro impostazioni in questo gioco e nei tuoi profili vengono rimosse. Kiln ne tiene una copia nei backup.",
+      "settingsTooManyHint": "Rimuovi le impostazioni da questo gioco e dai tuoi profili. Alcune mod salvano anche i progressi in questi file. Kiln conserva una copia di backup.",
       "settingsLeft": "Alcune impostazioni sono rimaste"
     },
     "rollback": {

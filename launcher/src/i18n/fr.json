@@ -4313,7 +4313,7 @@
     "rows": {
       "backUpSaves": "Désactivé : Jouer ne fait aucune copie de vos sauvegardes.",
       "backUpSavesMore": "Kiln copie vos sauvegardes en jouant quand les mods ont changé, ou quand le jeu démarre sans ses mods. Désactivé, faites votre propre copie de secours. Les copies que vous faites dans la page Sauvegardes et leur restauration fonctionnent comme avant. Un monde enregistré sans ses mods peut perdre ce qu'ils ont ajouté.",
-      "removeReplaced": "Quand une mise à jour remplace un mod, retirer l'ancienne version de la Bibliothèque.",
+      "removeReplaced": "Après une mise à jour, retirer de la bibliothèque les versions inutilisées, sauf celles conservées pour revenir en arrière.",
       "removeReplacedMore": "Seulement si aucun profil n'utilise cette version et si elle n'est pas gardée pour revenir en arrière. Cette mise à jour retire aussi les anciennes copies qu'elle fait dépasser le nombre à garder. Désactivé : les anciennes versions restent jusqu'au nettoyage.",
       "steamcmd": "Installe et met à jour tes serveurs dédiés.",
       "steamcmdMore": "Le programme, ou le dossier qui le contient : steamcmd.exe sous Windows, steamcmd.sh ou steamcmd sous Linux. Le launcher le vérifie à l'enregistrement et ne lance rien d'autre. Seul le launcher le règle : le panneau web d'un serveur l'affiche mais ne peut pas le changer. Vide : steamcmd du PATH.",
@@ -5455,9 +5455,9 @@
       "notSaved": "Votre liste de mods n'a pas pu être enregistrée ; rien n'a été retiré.",
       "notRemovable": "dans le dossier du jeu, Kiln ne l'y a pas placé : retirez-le là-bas",
       "settingsToo": "Retirer aussi ses paramètres",
-      "settingsTooHint": "Ses paramètres dans ce jeu et dans vos profils partent aussi. Kiln en garde une copie dans les sauvegardes.",
+      "settingsTooHint": "Supprimer les paramètres de ce jeu et de vos profils. Certains mods y enregistrent aussi votre progression. Kiln en garde une copie de sauvegarde.",
       "settingsTooMany": "Retirer aussi leurs paramètres",
-      "settingsTooManyHint": "Leurs paramètres dans ce jeu et dans vos profils partent aussi. Kiln en garde une copie dans les sauvegardes.",
+      "settingsTooManyHint": "Supprimer les paramètres de ce jeu et de vos profils. Certains mods y enregistrent aussi votre progression. Kiln en garde une copie de sauvegarde.",
       "settingsLeft": "Certains paramètres sont restés"
     },
     "rollback": {

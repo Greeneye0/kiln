@@ -4313,7 +4313,7 @@
     "rows": {
       "backUpSaves": "Desativado: Jogar não copia seus saves.",
       "backUpSavesMore": "O Kiln copia seus saves ao Jogar quando os mods mudaram ou quando o jogo começa sem os mods dele. Com isso desativado, faça seu próprio backup. Os backups que você faz na página Saves e a restauração deles funcionam como antes. Um mundo salvo sem os mods pode perder o que eles adicionaram.",
-      "removeReplaced": "Quando uma atualização substitui um mod, remover a versão antiga da Biblioteca.",
+      "removeReplaced": "Após a atualização, remover da Biblioteca as versões sem uso, exceto as mantidas para reverter a atualização.",
       "removeReplacedMore": "Somente se nenhum perfil usar essa versão e ela não estiver guardada para reverter. Esta atualização também remove cópias anteriores que ultrapassem o número escolhido. Desativado: versões antigas ficam até usar Limpar.",
       "steamcmd": "Instala e atualiza seus servidores dedicados.",
       "steamcmdMore": "O programa, ou a pasta onde ele está: steamcmd.exe no Windows, steamcmd.sh ou steamcmd no Linux. O launcher verifica ao salvar e não executa mais nada. Só o launcher define isso: o painel web de um servidor mostra, mas não pode mudar. Vazio: steamcmd do PATH.",
@@ -5455,9 +5455,9 @@
       "notSaved": "Não foi possível salvar sua lista de mods; nada foi removido.",
       "notRemovable": "está na pasta do jogo, o Kiln não o colocou lá: remova-o lá",
       "settingsToo": "Remover também as configurações dele",
-      "settingsTooHint": "As configurações dele neste jogo e nos seus perfis também saem. O Kiln guarda uma cópia nos backups.",
+      "settingsTooHint": "Remover as configurações deste jogo e dos seus perfis. Alguns mods também salvam o progresso nesses arquivos. O Kiln mantém uma cópia de segurança.",
       "settingsTooMany": "Remover também as configurações deles",
-      "settingsTooManyHint": "As configurações deles neste jogo e nos seus perfis também saem. O Kiln guarda uma cópia nos backups.",
+      "settingsTooManyHint": "Remover as configurações deste jogo e dos seus perfis. Alguns mods também salvam o progresso nesses arquivos. O Kiln mantém uma cópia de segurança.",
       "settingsLeft": "Algumas configurações ficaram"
     },
     "rollback": {

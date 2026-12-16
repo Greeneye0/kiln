@@ -4,7 +4,7 @@
 // several keeps the mod, so no box. Browser mock: `__kilnMock.settingsRemoved()` lists the mods whose settings went.
 import { expect, test, type Page } from "@playwright/test";
 
-const HINT = "Its settings in this game and your profiles go too. Kiln keeps a copy in backups.";
+const HINT = "Remove settings from this game and your profiles. Some mods store saved progress in these files. Kiln keeps a copy in backups.";
 const settingsRemoved = (page: Page) => page.evaluate(() => (window as unknown as { __kilnMock: { settingsRemoved: () => string[] } }).__kilnMock.settingsRemoved());
 const libraryIds = (page: Page) => page.evaluate(async () => (await (await import("/src/api/commands.ts")).libraryList()).map((e) => e.id));
 
@@ -93,7 +93,7 @@ test.describe("desktop", () => {
     const dialog = page.getByRole("dialog", { name: "Remove 3 mods?" });
     const settings = dialog.getByRole("checkbox", { name: /Remove their settings too/ });
     await expect(settings).not.toBeChecked();
-    await expect(dialog).toContainText("Their settings in this game and your profiles go too. Kiln keeps a copy in backups.");
+    await expect(dialog).toContainText("Remove settings from this game and your profiles. Some mods store saved progress in these files. Kiln keeps a copy in backups.");
     await settings.check();
     const go = dialog.getByRole("button", { name: "Remove 3" });
     await expect(go).toBeEnabled({ timeout: 10_000 });

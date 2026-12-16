@@ -85,7 +85,7 @@ test("Settings has Remove replaced versions in the Library card, off until turne
   const toggle = page.getByRole("switch", { name: "Remove replaced versions" });
   await expect(toggle).not.toBeChecked({ timeout: 10_000 });
   const card = page.locator("#library");
-  await expect(card.locator('[data-setting="removeReplaced"]')).toContainText("When an update replaces a mod, remove the old version from the Library.");
+  await expect(card.locator('[data-setting="removeReplaced"]')).toContainText("After an update, remove unused versions from the Library except those kept for Roll back.");
   expect((await api<{ removeReplacedVersions?: boolean }>(page, "appSettingsGet")).removeReplacedVersions).toBe(false);
   // the input is drawn as a track: click its card, as updates.spec.ts does
   await page.locator(".k-toggle", { has: toggle }).click();

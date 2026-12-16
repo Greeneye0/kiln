@@ -4624,7 +4624,7 @@
     "rows": {
       "backUpSaves": "关闭后，游玩时不会复制你的存档。",
       "backUpSavesMore": "模组有变化，或游戏在没有模组的情况下启动时，Kiln 会在游玩前复制你的存档。关闭后，请自行备份。你在「存档」页创建的备份和还原仍和以前一样。没有模组时保存的世界，可能丢失模组添加的内容。",
-      "removeReplaced": "更新替换模组时，从模组库中移除旧版本。",
+      "removeReplaced": "更新后，从库中移除未使用的版本，保留用于回退的版本。",
       "removeReplacedMore": "仅当没有任何配置使用该版本，且它未被保留用于回退时才会删除。本次更新导致超过保留数量的更早回退副本也会被删除。关闭时，旧版本会保留到手动清理。",
       "languageLauncher": "设置启动器的界面语言，立即生效。",
       "languageGame": "用于游戏内 Kiln 的菜单和提示。",
@@ -5822,9 +5822,9 @@
       "notSaved": "未能保存模组列表，未移除任何内容。",
       "notRemovable": "这个模组并非由 Kiln 安装，请到游戏文件夹中手动移除。",
       "settingsToo": "同时删除它的设置",
-      "settingsTooHint": "它在这个游戏和你的配置档中的设置也会删除。Kiln 会在备份中保留一份副本。",
+      "settingsTooHint": "移除此游戏和你的配置档中的设置。部分模组还会将进度保存在这些文件中。Kiln 会保留备份。",
       "settingsTooMany": "同时删除它们的设置",
-      "settingsTooManyHint": "它们在这个游戏和你的配置档中的设置也会删除。Kiln 会在备份中保留一份副本。",
+      "settingsTooManyHint": "移除此游戏和你的配置档中的设置。部分模组还会将进度保存在这些文件中。Kiln 会保留备份。",
       "settingsLeft": "部分设置被保留了"
     },
     "rollback": {

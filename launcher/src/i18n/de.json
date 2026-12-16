@@ -4313,7 +4313,7 @@
     "rows": {
       "backUpSaves": "Aus: Spielen legt keine Kopie deiner Spielstände an.",
       "backUpSavesMore": "Kiln kopiert deine Spielstände beim Spielen, wenn sich die Mods geändert haben oder das Spiel ohne seine Mods startet. Ist das aus, leg selbst eine Sicherung an. Sicherungen, die du auf der Seite Spielstände machst, und das Wiederherstellen funktionieren wie bisher. Eine Welt, die ohne ihre Mods gespeichert wird, kann verlieren, was die Mods hinzugefügt haben.",
-      "removeReplaced": "Wenn ein Update eine Mod ersetzt, die alte Version aus der Bibliothek entfernen.",
+      "removeReplaced": "Nach Updates ungenutzte Versionen aus der Bibliothek entfernen. Versionen für die Rückkehr zu einem früheren Stand bleiben erhalten.",
       "removeReplacedMore": "Nur wenn kein Profil diese Version nutzt und sie nicht für Zurückrollen behalten wird. Dieses Update entfernt auch ältere Rückrollkopien, die es über die gewählte Anzahl hinaus verdrängt. Aus: Alte Versionen bleiben bis zum Aufräumen.",
       "steamcmd": "Installiert und aktualisiert deine dedizierten Server.",
       "steamcmdMore": "Das Programm oder der Ordner, in dem es liegt: steamcmd.exe unter Windows, steamcmd.sh oder steamcmd unter Linux. Der Launcher prüft es beim Speichern und startet nichts anderes. Nur der Launcher legt es fest: das Webpanel eines Servers zeigt es an, kann es aber nicht ändern. Leer: steamcmd aus PATH.",
@@ -5455,9 +5455,9 @@
       "notSaved": "Deine Modliste ließ sich nicht speichern; nichts wurde entfernt.",
       "notRemovable": "im Spielordner, Kiln hat sie nicht dort abgelegt: Entferne sie dort",
       "settingsToo": "Auch ihre Einstellungen entfernen",
-      "settingsTooHint": "Ihre Einstellungen in diesem Spiel und in deinen Profilen gehen mit. Kiln behält eine Kopie in den Backups.",
+      "settingsTooHint": "Einstellungen aus diesem Spiel und deinen Profilen entfernen. Manche Mods speichern darin auch Fortschritte. Kiln legt eine Sicherungskopie an.",
       "settingsTooMany": "Auch ihre Einstellungen entfernen",
-      "settingsTooManyHint": "Ihre Einstellungen in diesem Spiel und in deinen Profilen gehen mit. Kiln behält eine Kopie in den Backups.",
+      "settingsTooManyHint": "Einstellungen aus diesem Spiel und deinen Profilen entfernen. Manche Mods speichern darin auch Fortschritte. Kiln legt eine Sicherungskopie an.",
       "settingsLeft": "Einige Einstellungen sind geblieben"
     },
     "rollback": {

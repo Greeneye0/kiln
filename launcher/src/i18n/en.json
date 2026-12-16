@@ -5615,7 +5615,7 @@
       "backUpSavesMore": "Kiln copies your saves at Play when the mods changed, or when the game starts without its mods. With this off, keep a backup of your own. Backups you make on the Saves page, and restoring them, work as before. A world saved without its mods can lose what they added.",
       "tabs": "Pick which pages have a tab. A hidden page still opens from its links.",
       "tabsMore": "Catalog, Runtime, Conflicts and Community start hidden. A hidden page's tab shows while that page is open, and Community's comes back while Kiln support has a new reply for you. Launcher updates keep the tabs you chose.",
-      "removeReplaced": "When an update replaces a mod, remove the old version from the Library.",
+      "removeReplaced": "After an update, remove unused versions from the Library except those kept for Roll back.",
       "removeReplacedMore": "Only when no profile uses that version and it is not kept for Roll back. This update also removes older roll-back copies pushed past the number to keep. Off: old versions stay until Clean up.",
       "languageLauncher": "The launcher's own texts. Applies at once.",
       "languageGame": "Kiln's own menus and messages in the game.",
@@ -6915,9 +6915,9 @@
       "notSaved": "Your mod list could not be saved; nothing was removed.",
       "notRemovable": "in the game folder, Kiln did not place it: remove it there",
       "settingsToo": "Remove its settings too",
-      "settingsTooHint": "Its settings in this game and your profiles go too. Kiln keeps a copy in backups.",
+      "settingsTooHint": "Remove settings from this game and your profiles. Some mods store saved progress in these files. Kiln keeps a copy in backups.",
       "settingsTooMany": "Remove their settings too",
-      "settingsTooManyHint": "Their settings in this game and your profiles go too. Kiln keeps a copy in backups.",
+      "settingsTooManyHint": "Remove settings from this game and your profiles. Some mods store saved progress in these files. Kiln keeps a copy in backups.",
       "settingsLeft": "Some settings stayed"
     },
     "rollback": {

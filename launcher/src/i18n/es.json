@@ -4313,7 +4313,7 @@
     "rows": {
       "backUpSaves": "Desactivado: Jugar no copia tus partidas.",
       "backUpSavesMore": "Kiln copia tus partidas al jugar cuando los mods cambiaron o cuando el juego arranca sin sus mods. Si lo desactivas, haz tu propia copia de seguridad. Las copias que haces en la página Partidas y su restauración funcionan como antes. Un mundo guardado sin sus mods puede perder lo que estos añadieron.",
-      "removeReplaced": "Cuando una actualización reemplaza un mod, quitar la versión antigua de la Biblioteca.",
+      "removeReplaced": "Tras actualizar, quitar de la Biblioteca las versiones sin usar, salvo las guardadas para volver a una versión anterior.",
       "removeReplacedMore": "Solo si ningún perfil usa esa versión y no se conserva para volver atrás. Esta actualización también elimina las copias anteriores que deja fuera del número elegido. Desactivado: las versiones antiguas permanecen hasta Limpiar.",
       "steamcmd": "Instala y actualiza tus servidores dedicados.",
       "steamcmdMore": "El programa o la carpeta donde está: steamcmd.exe en Windows, steamcmd.sh o steamcmd en Linux. El launcher lo comprueba al guardar y no ejecuta nada más. Solo el launcher lo configura: el panel web de un servidor lo muestra, pero no puede cambiarlo. Vacío: steamcmd del PATH.",
@@ -5455,9 +5455,9 @@
       "notSaved": "No se pudo guardar tu lista de mods; no se quitó nada.",
       "notRemovable": "está en la carpeta del juego y Kiln no lo puso ahí: quítalo desde ahí",
       "settingsToo": "Quitar también su configuración",
-      "settingsTooHint": "Su configuración en este juego y en tus perfiles también se va. Kiln guarda una copia en las copias de seguridad.",
+      "settingsTooHint": "Quitar la configuración de este juego y de tus perfiles. Algunos mods también guardan el progreso en esos archivos. Kiln conserva una copia de seguridad.",
       "settingsTooMany": "Quitar también su configuración",
-      "settingsTooManyHint": "Su configuración en este juego y en tus perfiles también se va. Kiln guarda una copia en las copias de seguridad.",
+      "settingsTooManyHint": "Quitar la configuración de este juego y de tus perfiles. Algunos mods también guardan el progreso en esos archivos. Kiln conserva una copia de seguridad.",
       "settingsLeft": "Parte de la configuración se quedó"
     },
     "rollback": {
