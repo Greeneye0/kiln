@@ -255,6 +255,7 @@ struct Slot {
     uint8_t foreign_was[kSlotBytes] = {};  // foreign: what Kiln last wrote there before the other writer (current: its bytes)
     bool old_changed = false;  // a layer of an older path (not the registry) was put or dropped since the last flush
     bool gate = false;      // store_set_gate: written after a flush's other writes when it opens, before them when it closes
+    uint64_t fold_scope = 0;  // StoreFoldCacheScope instance when `folded` was computed (0: invalid)
     uint64_t fold_epoch = 0;  // store_eval_epoch when `folded` was computed inside StoreFoldCacheScope (0: invalid)
     uint8_t folded[kSlotBytes] = {};
     std::vector<Layer> layers;

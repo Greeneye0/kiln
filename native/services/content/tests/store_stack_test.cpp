@@ -531,6 +531,100 @@ void flush_single_readback_and_lock_report() {
     const std::string cleared = lock_report(false);
     check(cleared.rfind("0 holds,", 0) == 0, "lock_report(true) reset atomics cleanly: " + cleared);
 }
+
+// Review fix: put_layer() must check is_eval captured before std::sort(s.layers...) so inserting a lower-seq
+// plain layer onto a slot that already has a higher-seq eval layer still marks sibling eval slots on the entry.
+void put_plain_below_eval_marks_sibling_evals() {
+    fresh();
+    mem(LOGS, 10);
+    mem(F2, 0);
+    // LOGS has a registry eval layer (+1 over below); F2 has a formula eval layer reading LOGS's effective value * 3.
+    check(store_put_eval(REG, registry_seq(1), 1, 1, 0, -1, LOGS, 4,
+                         [](const uint8_t* below, uint8_t n, uint8_t* out, std::string*) {
+                             const uint32_t v = u32(below) + 1;
+                             std::memcpy(out, &v, n);
+                             return true;
+                         }, "reg logs"), "put eval on LOGS");
+    check(store_put_eval(REG, registry_seq(2), 1, 1, 1, -1, F2, 4,
+                         [](const uint8_t*, uint8_t n, uint8_t* out, std::string*) {
+                             uint32_t lv = 0;
+                             store_effective(LOGS, 4, reinterpret_cast<uint8_t*>(&lv));
+                             const uint32_t v = lv * 3;
+                             std::memcpy(out, &v, n);
+                             return true;
+                         }, "reg formula F2"), "put formula eval on F2");
+    flush();
+    check(at(LOGS) == 11 && at(F2) == 33, "initial evals: LOGS=11, F2=33");
+    // Now put a lower-seq plain pack layer on LOGS (sorts before REG's eval layer on LOGS).
+    check(put(PACK, kPackSeq, LOGS, 20, "pack logs"), "put plain pack layer below eval on LOGS");
+    flush();
+    check(at(LOGS) == 21, "LOGS re-evaluated to 21");
+    check(at(F2) == 63, "sibling formula slot F2 was marked dirty and re-evaluated to 63 (got " + std::to_string(at(F2)) + ")");
+}
+
+// Review fix: StoreFoldCacheScope only caches top-level folds (t_fold_depth == 0) and isolates cache entries per scope.
+void fold_cache_scope_isolation_and_depth_safety() {
+    fresh();
+    mem(LOGS, 10);
+    mem(F2, 5);
+    int external_factor = 2;
+    // F2's eval reads external_factor (outside g_slots) so we can detect cross-scope cache reuse.
+    check(store_put_eval(REG, registry_seq(1), 1, 1, 1, -1, F2, 4,
+                         [&](const uint8_t* below, uint8_t n, uint8_t* out, std::string*) {
+                             const uint32_t v = u32(below) * static_cast<uint32_t>(external_factor);
+                             std::memcpy(out, &v, n);
+                             return true;
+                         }, "ext factor"), "put external-factor eval on F2");
+    flush();
+    check(at(F2) == 10, "initial F2 = 5 * 2 = 10");
+
+    // Scope 1 caches F2 = 10; scope 2 must NOT reuse scope 1's cached fold even though g_eval_epoch did not move.
+    {
+        StoreFoldCacheScope scope1;
+        uint32_t v = 0;
+        check(store_effective(F2, 4, reinterpret_cast<uint8_t*>(&v)) && v == 10, "scope1 computes 10");
+        external_factor = 4;
+        check(store_effective(F2, 4, reinterpret_cast<uint8_t*>(&v)) && v == 10, "within scope1 reuses cached 10");
+    }
+    {
+        StoreFoldCacheScope scope2;
+        uint32_t v = 0;
+        check(store_effective(F2, 4, reinterpret_cast<uint8_t*>(&v)) && v == 20, "scope2 does not reuse scope1 cache (got " + std::to_string(v) + ")");
+    }
+
+    // Cyclic recursive store_effective() at depth > 0 must NOT poison top-level fold cache with depth-truncated fallback.
+    constexpr uintptr_t A1 = 0x3000, A2 = 0x3004;
+    mem(A1, 1);
+    mem(A2, 2);
+    check(store_put_eval(REG, registry_seq(10), 1, 2, 0, -1, A1, 4,
+                         [](const uint8_t*, uint8_t n, uint8_t* out, std::string*) {
+                             uint32_t b = 0;
+                             store_effective(A2, 4, reinterpret_cast<uint8_t*>(&b));
+                             const uint32_t v = b + 10;
+                             std::memcpy(out, &v, n);
+                             return true;
+                         }, "cyc A1"), "put cyclic A1");
+    check(store_put_eval(REG, registry_seq(11), 1, 2, 1, -1, A2, 4,
+                         [](const uint8_t*, uint8_t n, uint8_t* out, std::string*) {
+                             uint32_t a = 0;
+                             store_effective(A1, 4, reinterpret_cast<uint8_t*>(&a));
+                             const uint32_t v = a + 100;
+                             std::memcpy(out, &v, n);
+                             return true;
+                         }, "cyc A2"), "put cyclic A2");
+    uint32_t uncached_a1 = 0, uncached_a2 = 0;
+    check(store_effective(A1, 4, reinterpret_cast<uint8_t*>(&uncached_a1)), "uncached A1");
+    check(store_effective(A2, 4, reinterpret_cast<uint8_t*>(&uncached_a2)), "uncached A2");
+    {
+        StoreFoldCacheScope scope;
+        uint32_t cached_a1 = 0, cached_a2 = 0;
+        check(store_effective(A1, 4, reinterpret_cast<uint8_t*>(&cached_a1)), "cached A1");
+        check(store_effective(A2, 4, reinterpret_cast<uint8_t*>(&cached_a2)), "cached A2");
+        check(cached_a1 == uncached_a1 && cached_a2 == uncached_a2,
+              "StoreFoldCacheScope matches uncached cyclic folds (A1 " + std::to_string(cached_a1) + " vs " + std::to_string(uncached_a1) +
+              ", A2 " + std::to_string(cached_a2) + " vs " + std::to_string(uncached_a2) + ")");
+    }
+}
 }  // namespace
 
 // bench: the flush's cost per slot with the registry band only (every old mod set) and with a stack-band layer over it (a
@@ -584,6 +678,8 @@ int main(int argc, char** argv) {
         {"one_band_dropped", one_band_dropped},
         {"owner_slots_index_consistency", owner_slots_index_consistency},
         {"flush_single_readback_and_lock_report", flush_single_readback_and_lock_report},
+        {"put_plain_below_eval_marks_sibling_evals", put_plain_below_eval_marks_sibling_evals},
+        {"fold_cache_scope_isolation_and_depth_safety", fold_cache_scope_isolation_and_depth_safety},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {

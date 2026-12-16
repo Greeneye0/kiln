@@ -35,7 +35,9 @@ std::atomic<uint64_t> g_balance_revision{0};
 // host10s (0.2.0-dev.32.17): +1 per batch that changed the bytes a slot holds (store_value_revision); read without the lock
 std::atomic<uint64_t> g_value_revision{0};
 std::atomic<uint64_t> g_failed_flush_revision{0};  // invalidates definition-field memoization after a write did not land
-thread_local int t_fold_cache = 0;  // StoreFoldCacheScope nesting depth
+std::atomic<uint64_t> g_fold_scope_seq{0};  // monotonic StoreFoldCacheScope id so cached folds never leak across scopes
+thread_local int t_fold_cache = 0;          // StoreFoldCacheScope nesting depth
+thread_local uint64_t t_fold_scope = 0;     // active StoreFoldCacheScope id on this thread (0: none)
 
 void owner_slots_add(KilnOwner owner, uintptr_t addr) {
     g_owner_slots[owner].insert(addr);
@@ -357,8 +359,12 @@ StoreMutex& store_mutex() { return g_mu; }
 
 StoreLeafPuts::StoreLeafPuts() { ++t_leaf_puts; }
 StoreLeafPuts::~StoreLeafPuts() { --t_leaf_puts; }
-StoreFoldCacheScope::StoreFoldCacheScope() { ++t_fold_cache; }
-StoreFoldCacheScope::~StoreFoldCacheScope() { --t_fold_cache; }
+StoreFoldCacheScope::StoreFoldCacheScope() {
+    if (t_fold_cache++ == 0) t_fold_scope = g_fold_scope_seq.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+StoreFoldCacheScope::~StoreFoldCacheScope() {
+    if (--t_fold_cache == 0) t_fold_scope = 0;
+}
 bool store_layout_pending() {
     std::lock_guard lock(g_mu);
     return g_layout_pending;
@@ -420,6 +426,7 @@ bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
         s.layers.push_back(Layer{owner, seq, {}, source, {}, nullptr});
         l = s.layers.end() - 1;
     }
+    const bool is_eval = static_cast<bool>(eval);
     l->seq = seq;
     l->source = std::move(source);
     l->mod = mod ? *mod : t_layer_mod;
@@ -430,8 +437,8 @@ bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
     if (is_registry_layer_seq(seq)) s.registry = true;
     else s.old_changed = true, ++g_below_gen;
     g_eval_epoch.fetch_add(1, std::memory_order_release);
-    mark(addr, s, t_leaf_puts > 0 && !l->eval);
-    if (l->eval) g_evals[{s.kind, s.id}].insert(addr);
+    mark(addr, s, t_leaf_puts > 0 && !is_eval);
+    if (is_eval) g_evals[{s.kind, s.id}].insert(addr);
     else {
         sync_eval_slot(addr, s);
         mark_entry_evals(s.kind, s.id, addr);
@@ -608,15 +615,17 @@ bool store_effective(uintptr_t addr, uint8_t n, uint8_t* out) {
     auto it = g_slots.find(addr);
     if (it == g_slots.end()) return rd(addr, out, n);
     if (it->second.n != n) return false;
-    const bool cache = t_fold_cache > 0;
+    const bool cache = t_fold_cache > 0 && t_fold_depth == 0;
+    const uint64_t scope = cache ? t_fold_scope : 0;
     const uint64_t ep = cache ? g_eval_epoch.load(std::memory_order_relaxed) : 0;
-    if (cache && ep != 0 && it->second.fold_epoch == ep) {
+    if (cache && scope != 0 && ep != 0 && it->second.fold_scope == scope && it->second.fold_epoch == ep) {
         std::memcpy(out, it->second.folded, n);
         return true;
     }
     fold(it->second, out);
-    if (cache && ep != 0 && g_eval_epoch.load(std::memory_order_relaxed) == ep) {
+    if (cache && scope != 0 && ep != 0 && g_eval_epoch.load(std::memory_order_relaxed) == ep) {
         std::memcpy(it->second.folded, out, n);
+        it->second.fold_scope = scope;
         it->second.fold_epoch = ep;
     }
     return true;
@@ -783,14 +792,13 @@ uint32_t store_drop_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, s
     }
     if (oit != g_owner_slots.end() && oit->second.empty()) g_owner_slots.erase(oit);
     if (n) g_eval_epoch.fetch_add(1, std::memory_order_release);
-    // an entry's other evaluated slots (a formula reads its entry's fields): marked unless already (most were dropped here too)
+    // an entry's other evaluated slots (a formula reads its entry's fields): marked unless already dirty
     for (const auto& key : entries) {
         const auto ev = g_evals.find(key);
         if (ev == g_evals.end()) continue;
         for (uintptr_t a : ev->second) {
-            if (std::binary_search(sorted.begin(), sorted.end(), a)) continue;
             const auto sl = g_slots.find(a);
-            if (sl != g_slots.end()) mark(a, sl->second);
+            if (sl != g_slots.end() && !sl->second.dirty) mark(a, sl->second);
         }
     }
     return n;
@@ -988,8 +996,11 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     for (auto& d : dirty) {
         const uintptr_t addr = d.it->first;
         Slot& s = d.it->second;
-        const uint64_t fold_ep = t_fold_cache > 0 ? g_eval_epoch.load(std::memory_order_relaxed) : 0;
-        if (fold_ep != 0 && s.fold_epoch == fold_ep) std::memcpy(d.want, s.folded, s.n);
+        const bool cache = t_fold_cache > 0 && t_fold_depth == 0;
+        const uint64_t scope = cache ? t_fold_scope : 0;
+        const uint64_t fold_ep = cache ? g_eval_epoch.load(std::memory_order_relaxed) : 0;
+        if (cache && scope != 0 && fold_ep != 0 && s.fold_scope == scope && s.fold_epoch == fold_ep)
+            std::memcpy(d.want, s.folded, s.n);
         else fold(s, d.want);
         // compare-before-write: a registry write (or a registry layer's revert) is made only over what Kiln last wrote there
         if ((s.registry || has_registry_layer(s)) && !s.foreign) {

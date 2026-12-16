@@ -1730,10 +1730,9 @@ void bind_perks(const std::shared_ptr<Binding>& b) {
             std::array<std::array<uint8_t, 16>, 5> inputs{};
         } cache;
 
+        // Caller must hold store_mutex() across eval_for() and use of the returned pointer.
         const std::vector<Value>* eval_for(int ref_slot, const uint8_t* below_ref, uint8_t own_out[16],
                                            std::vector<Value>* local_out, std::string* why) {
-            std::unique_lock<StoreMutex> lock(store_mutex(), std::defer_lock);
-            if (!store_locked_here()) lock.lock();
             const uint64_t cur_epoch = store_eval_epoch();
             if (cache.valid && cache.epoch == cur_epoch &&
                 (!below_ref || std::memcmp(below_ref, cache.inputs[static_cast<size_t>(ref_slot)].data(), 16) == 0)) {
@@ -1762,7 +1761,7 @@ void bind_perks(const std::shared_ptr<Binding>& b) {
                 eval_why = "an item has 5 perk slots";
                 ok = fail(b, eval_why);
             }
-            if (synthetic) {
+            if (synthetic || store_eval_epoch() != cur_epoch) {
                 if (!ok) {
                     if (why) *why = eval_why;
                     return nullptr;
@@ -1791,6 +1790,8 @@ void bind_perks(const std::shared_ptr<Binding>& b) {
     shared->band = b->band;
     for (int i = 0; i < 5; ++i) {
         LayerEval ref_ev = [shared, i](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+            std::unique_lock<StoreMutex> lock(store_mutex(), std::defer_lock);
+            if (!store_locked_here()) lock.lock();
             std::string local_why;
             std::string* w = why ? why : &local_why;
             std::vector<Value> local;
@@ -1803,6 +1804,8 @@ void bind_perks(const std::shared_ptr<Binding>& b) {
             return true;
         };
         LayerEval id_ev = [shared, i](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+            std::unique_lock<StoreMutex> lock(store_mutex(), std::defer_lock);
+            if (!store_locked_here()) lock.lock();
             std::string local_why;
             std::string* w = why ? why : &local_why;
             uint8_t own[16] = {};
@@ -2729,9 +2732,8 @@ void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, cons
             return Value::of_list(std::move(list));
         }
 
+        // Caller must hold store_mutex() across eval_for() and use of the returned pointer.
         const Value* eval_for(size_t i, size_t k, const uint8_t* below, Value* local_out, std::string* why) {
-            std::unique_lock<StoreMutex> lock(store_mutex(), std::defer_lock);
-            if (!store_locked_here()) lock.lock();
             const size_t n = slots->size();
             const size_t k_cnt = leaves->size();
             const GdValueSlot& mine = (*slots)[i][k];
@@ -2761,7 +2763,7 @@ void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, cons
                 eval_why = std::string("an ") + entry_word(b->ref.registry) + " keeps its " + b->ref.field + " (only their values change)";
                 ok = fail(b, eval_why);
             }
-            if (synthetic) {
+            if (synthetic || store_eval_epoch() != cur_epoch) {
                 if (!ok) {
                     if (why) *why = eval_why;
                     return nullptr;
@@ -2796,6 +2798,8 @@ void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, cons
             // In event lists, an untouched leaf has no layer: another field (timing.<kind>) can own its time in either band.
             if (s.absent || (variants && std::none_of(b->rows.begin(), b->rows.end(), [&](const ChainRow& r) { return list_leaf_edited(r, i, lf.name); }))) continue;
             LayerEval ev = [shared, i, k, s, lf](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+                std::unique_lock<StoreMutex> lock(store_mutex(), std::defer_lock);
+                if (!store_locked_here()) lock.lock();
                 std::string local_why;
                 std::string* w = why ? why : &local_why;
                 Value local;
@@ -5757,8 +5761,6 @@ void registry_live_install(RegistryLive in) {
     g.report_owed_at = 0;
     g.tables_changed = false;
     g.tables_changed_at = 0;
-    g.report_owed = false;
-    g.report_owed_at = 0;
     g.defer_table_bind = false;
     g.bg_report_dirty = false;
     g.bg_report_immediate = false;
@@ -6193,7 +6195,8 @@ void registry_live_publish() {
                     bool stale_before_run() const {
                         std::lock_guard lock(store_mutex());
                         if (g.bg_report_token != token) return true;
-                        return !launch_change && g.report_seq != launch_seq;
+                        if (launch_change) return !g.report_owed;
+                        return g.report_seq != launch_seq;
                     }
                     void finish(bool retry) {
                         if (done) return;
@@ -6201,15 +6204,22 @@ void registry_live_publish() {
                         std::lock_guard lock(store_mutex());
                         if (g.bg_report_token != token) return;
                         g.bg_report_running = false;
+                        if (!retry || !g.in) return;
+                        if (launch_change) {
+                            // Preserve prompt retry on the next tick when an aborted or dropped change report is
+                            // still owed, instead of waiting another kReportOwedMs.
+                            if (g.report_owed) g.change_report_immediate = true;
+                            return;
+                        }
                         // Skip re-queuing if a newer report already landed while this job was unwinding.
-                        if (retry && g.in && g.have_report && g.report_seq == launch_seq) {
+                        if (g.have_report && g.report_seq == launch_seq) {
                             const uint64_t now = g_registry_now_ms();
                             if (!g.bg_report_dirty) g.bg_report_first_at = now;
                             g.bg_report_last_at = now;
                             g.bg_report_dirty = true;
                         }
                     }
-                    ~BgGuard() { finish(!launch_change); }
+                    ~BgGuard() { finish(true); }
                 };
                 auto guard = std::make_shared<BgGuard>();
                 guard->token = token;
@@ -6227,7 +6237,7 @@ void registry_live_publish() {
                         guard->finish(false);
                         throw;
                     }
-                    guard->finish(!launch_change && !ok);
+                    guard->finish(!ok);
                 };
             }
         }

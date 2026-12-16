@@ -630,4 +630,43 @@ public sealed class RegistryReauthorTests : ModsFixture
         }
         finally { WorldConfigs.Reset(); }
     }
+    // Review fix: save adoption must NOT skip when another mod mutated the registry between id-less boot and adoption,
+    // preserving layer ordering so adoption still places the WorldLoad author after intervening layers.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionDoesNotSkipWhenAnotherModCommittedInBetween()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            var other = Owner(rig.Native, "other");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add) Edit(c, 25);
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(50, rig.Native.Value);
+
+            // Another mod commits a layer after ember's id-less WorldLoad pass.
+            var manual = RegistryRuntime.Manual!(other, c => Edit(c, 99));
+            Assert.Equal(0u, manual.Outcome);
+            Assert.Equal(99, rig.Native.Value);
+
+            // On save adoption, ember produces identical IR (25, 50), but another mod committed in between:
+            // ember must replace its earlier layers rather than skipping with stale ordering beneath "other".
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-after-intervening"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, rig.Native.Installs);  // replaced in one batched turn, NOT skipped
+            Assert.Equal(0, rig.Native.Reverts);
+            Assert.Equal(3, rig.Native.LayerCount);  // other(99) + ember(25, 50)
+            Assert.Equal(50, rig.Native.Value);      // ember's adopted WorldLoad wins in commit order
+            owner.Retire();
+            other.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
 }

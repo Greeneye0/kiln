@@ -4775,6 +4775,28 @@ void bind_perks_cache_and_invalidation() {
         check(store_effective(A(WOOD_AT + 0x30), 16, eff) && std::memcmp(eff, P2, 16) == 0 && g_perk_eval_runs == 0,
               "cache untouched after synthetic override: 0 re-evals (got " + std::to_string(g_perk_eval_runs) + ")");
     }
+    // Calling copied PerkEvalShared ref_ev/id_ev lambdas outside store_mutex() acquires store_mutex across eval + decode.
+    {
+        std::shared_ptr<const LayerEval> ref_eval, id_eval;
+        {
+            std::lock_guard lock(store_mutex());
+            Slot sref, sid;
+            check(store_slot_copy(A(WOOD_AT + 0x30), &sref) && store_slot_copy(A(WOOD_AT + 0x80), &sid), "perk ref/id slot copies");
+            for (const Layer& l : sref.layers)
+                if (is_registry_layer_seq(l.seq) && !is_stack_seq(l.seq) && l.eval) ref_eval = l.eval;
+            for (const Layer& l : sid.layers)
+                if (is_registry_layer_seq(l.seq) && !is_stack_seq(l.seq) && l.eval) id_eval = l.eval;
+        }
+        check(ref_eval && id_eval && !store_locked_here(), "copied perk LayerEvals outside store_mutex");
+        uint8_t out_ref[16] = {}, out_id[4] = {};
+        uint32_t zero_id = 0;
+        std::string why;
+        check((*ref_eval)(zero16, 16, out_ref, &why) && std::memcmp(out_ref, P2, 16) == 0, "unlocked ref_ev succeeds");
+        check((*id_eval)(reinterpret_cast<const uint8_t*>(&zero_id), 4, out_id, &why), "unlocked id_ev succeeds");
+        uint32_t got_id = 0;
+        std::memcpy(&got_id, out_id, 4);
+        check(got_id == 0x902, "unlocked id_ev returns perk_b id");
+    }
     store_drop_owner(PACK);
     registry_live_revert(91, h1, &reply);
 }
@@ -4908,6 +4930,56 @@ void live_row_added_parity_and_async_change_report() {
     check(changed_calls == 1 && report_calls == 0, "off-tick revert report delivered via changed()");
     check(last_changed.fields.at({"items", "game:material_stone", "maxStack"}).result.as_double() == 90,
           "off-tick revert report reflects reverted value 90");
+
+    // Review fix: mid-build abort of an immediate change report preserves report_owed + change_report_immediate
+    // so it retries on the very next tick without waiting kReportOwedMs.
+    changed_calls = 0;
+    check(registry_live_begin(92, "live", KILN_REGISTRY_LIVE_MANUAL, &h) == KILN_OK, "begin live change for abort retry");
+    check(registry_live_submit(92, h, R"({"ir":1,"mod":"live","stage":"alter","edits":[{"registry":"items","select":"game:material_stone","field":"maxStack","op":140}]})",
+                               &reply, nullptr) == KILN_OK, "submit live change for abort retry");
+    check(registry_live_commit(92, h, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Applied, "commit live change for abort retry");
+    registry_live_publish();
+    check(posted.size() == 1 && changed_calls == 0, "immediate change report posted before mid-build abort");
+    static bool bumped_mid_change = false;
+    bumped_mid_change = false;
+    g_report_slice_gap = [] {
+        if (!bumped_mid_change) {
+            bumped_mid_change = true;
+            std::lock_guard lock(store_mutex());
+            ++g.bind_epoch;  // simulates a drop table loading mid-build without superseding report_owed
+        }
+    };
+    {
+        auto jobs = std::move(posted);
+        for (auto& fn : jobs) fn();
+    }
+    g_report_slice_gap = nullptr;
+    check(bumped_mid_change && changed_calls == 0, "mid-build bind_epoch bump aborted immediate change report");
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.bg_report_running && g.report_owed && g.change_report_immediate,
+              "aborted immediate change report clears bg_report_running and restores change_report_immediate");
+    }
+    registry_live_publish();  // WITHOUT advancing clock past kReportOwedMs!
+    check(posted.size() == 1 && changed_calls == 0, "aborted immediate change report re-posts on the very next tick");
+    // Also verify dropping a queued change bg_job before execution restores change_report_immediate cleanly.
+    posted.clear();
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.bg_report_running && g.report_owed && g.change_report_immediate,
+              "dropped immediate change bg_job clears bg_report_running and restores change_report_immediate");
+    }
+    registry_live_publish();  // STILL without advancing clock!
+    check(posted.size() == 1, "re-posted after drop without waiting kReportOwedMs");
+    {
+        auto jobs = std::move(posted);
+        for (auto& fn : jobs) fn();
+    }
+    check(changed_calls == 1 && last_changed.fields.at({"items", "game:material_stone", "maxStack"}).result.as_double() == 140,
+          "retried immediate change report delivers committed value 140");
+    registry_live_revert(92, h, &reply);
+    registry_live_publish();
+    for (auto& fn : std::exchange(posted, {})) fn();
 }
 
 int main() {

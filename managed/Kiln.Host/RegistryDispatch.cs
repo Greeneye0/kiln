@@ -14,6 +14,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
     private readonly Dictionary<ulong, HashSet<ulong>> _changes = [];
     private readonly Dictionary<ulong, (ulong Owner, ulong World)> _scopedChanges = [];
     private ulong _cleanupWorld = ulong.MaxValue;
+    private long _commitSeq;
     private readonly Dictionary<ModContext, Action> _retirements = [];
     private volatile bool _closed;
     // Kiln's own native calls off the tick (registry.json builds, review of api-shape): Dispose waits for the ones in flight and
@@ -60,8 +61,11 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         internal string? WorldId;
         internal readonly HashSet<ulong> WorldChanges = [];
         // P0-4: SHA-256 hashes of the IR batches currently retained in WorldChanges for an id-less world (WorldId is null),
-        // so save adoption can skip native revert+recommit when OnRegistry produces identical IR. Cleared once bound or mutated.
+        // along with the commit sequence and native epoch observed when they landed, so save adoption can skip native
+        // revert+recommit only when OnRegistry produces identical IR and nothing else mutated the registry in between.
         internal (RegistryPhase Phase, byte[] Hash)[]? WorldIr;
+        internal long WorldIrCommitSeq;
+        internal ulong WorldIrEpoch;
         // Registries.Reauthor(WorldLoad): author the WorldLoad point again in this world on the next tick (TryWorld)
         internal bool ReauthorWorld;
         // dev.32: the pass called a tick-thread API off the tick (Game.OffTickRefused): its re-authors run their pass on the tick
@@ -411,7 +415,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew(); // the pass runs on the tick (the world thread): its time is the hitch
                 var earlier = again.ToDictionary(r => r, r => r.WorldChanges.ToArray());
-                foreach (var record in again) record.ReauthorWorld = false;
+                foreach (var record in again) { record.ReauthorWorld = false; record.WorldIr = null; }
                 var retry = Apply(again, RegistryEntryPoint.WorldLoad, static _ => true, RegistryPassKind.ReauthoredOnTick);
                 foreach (var record in again)
                 {
@@ -743,6 +747,12 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
             }
             catch (Exception e) { Log(record.Context.Info.Id + " previous world point cleanup", e); }
     }
+    private bool TryCurrentEpoch(out ulong epoch)
+    {
+        if (!_native.OffTickAvailable) { epoch = 0; return true; }
+        try { epoch = _native.Epoch(); return true; }
+        catch { epoch = 0; return false; }
+    }
     // P0-4: batches WorldLoad reverts + captured (Add, Alter, Final) IR batches into one native Prepare+Install turn,
     // avoiding per-phase/per-handle apply_changes() cycles on world boot and save adoption.
     private void DispatchWorldLoad(Runtime[] records, RegistryWorld world)
@@ -751,15 +761,18 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         if (records.Length == 1)
         {
             // Single WorldLoad author: ReadPass already excludes its own layers, so OnRegistry can run before reverting
-            // earlier handles. On save adoption with unchanged IR we skip reverting and recommitting altogether; otherwise
-            // all earlier handles and newly captured phases land in one single batched turn.
+            // earlier handles. On save adoption with unchanged IR and no intervening registry changes we skip reverting
+            // and recommitting altogether; otherwise all earlier handles and newly captured phases land in one batched turn.
             var record = records[0];
             var adoption = record.World == world.Token && record.WorldId is null && world.Id is not null;
             var earlier = record.WorldChanges.Select(h => (Record: record, Handle: h)).ToList();
-            var earlierIr = adoption ? record.WorldIr : null;
+            var earlierIr = adoption && record.WorldIr is { } saved && earlier.Count == saved.Length &&
+                record.WorldIrCommitSeq == _commitSeq && TryCurrentEpoch(out var curEpoch) && curEpoch == record.WorldIrEpoch
+                ? saved : null;
+            var adoptionCommitSeq = record.WorldIrCommitSeq;
             record.World = world.Token; record.WorldId = world.Id; record.WorldIr = null; // our own notifications cannot recurse
             var retry = Apply(records, RegistryEntryPoint.WorldLoad, static _ => true,
-                replaceEarlier: earlier, adoptionEarlierIr: earlierIr, recordWorldIr: world.Id is null);
+                replaceEarlier: earlier, adoptionEarlierIr: earlierIr, adoptionCommitSeq: adoptionCommitSeq, recordWorldIr: world.Id is null);
             foreach (var r in retry) { r.World = 0; r.WorldId = null; r.WorldIr = null; }
             record.ReauthorWorld = false;
             return;
@@ -772,7 +785,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         if (allEarlier.Count > 0)
         {
             if (_native.OffTickAvailable && allEarlier.Count > 1 && allEarlier.Count <= 1024 &&
-                TryCommitBatchedWorld([], allEarlier, null, scheduleReport: false, allowMultiModRollbackFallback: false))
+                TryCommitBatchedWorld([], allEarlier, null, scheduleReport: false, allowRollbackFallback: false))
                 pendingRevertReport = true;
             else
                 RevertWorldHandles(allEarlier);
@@ -788,7 +801,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         foreach (var record in records) record.ReauthorWorld = false; // just authored for this world
     }
     private bool TryCommitBatchedWorld(List<(Runtime Record, string Ir)> calls, List<(Runtime Record, ulong Handle)> replaced,
-        Action<Runtime, RegistryEntryPoint, RegistryCompletion>? remember, bool scheduleReport, bool allowMultiModRollbackFallback)
+        Action<Runtime, RegistryEntryPoint, RegistryCompletion>? remember, bool scheduleReport, bool allowRollbackFallback)
     {
         if (!_native.OffTickAvailable || calls.Count + replaced.Count <= 1 || calls.Count > 64 || replaced.Count > 1024) return false;
         ulong ticket = 0;
@@ -804,11 +817,11 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
             var landed = _native.Install(ticket, anyway: true, calls.Count, replaced.Count);
             ticket = 0;
             if (landed.Rc != 0) return false;
-            // If a multi-mod turn rolled back because one mod's slot failed, nothing landed in native: fall back to
-            // per-call commits so healthy mods are not blocked by a single failing mod.
-            if (allowMultiModRollbackFallback && calls.Count > 1 &&
-                calls.Select(c => c.Record).Distinct().Count() > 1 &&
-                landed.Results.Take(calls.Count).All(r => !Retained(r)) &&
+            // If a multi-call turn cleanly rolled back because one call's slot failed, nothing landed in native: fall back
+            // to per-call commits so healthy phases/mods are not blocked by a single failing call. Never swallow an
+            // Unverified (outcome 7) rollback.
+            if (allowRollbackFallback && calls.Count > 1 &&
+                landed.Results.Take(calls.Count).All(r => !Retained(r) && r.Outcome != 7) &&
                 landed.Results.Take(calls.Count).Any(r => r.Reason.Contains("its turn rolled back", StringComparison.Ordinal)))
                 return false;
             for (var i = 0; i < calls.Count; ++i)
@@ -842,6 +855,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         RegistryPassKind kind = RegistryPassKind.Point,
         List<(Runtime Record, ulong Handle)>? replaceEarlier = null,
         (RegistryPhase Phase, byte[] Hash)[]? adoptionEarlierIr = null,
+        long adoptionCommitSeq = 0,
         bool recordWorldIr = false,
         Action? onBatchedLand = null)
     {
@@ -916,8 +930,9 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
                 finally { context.Close(); }
             }
         // Save-adoption fast path: when a single WorldLoad author's bound pass produced byte-for-byte identical IR
-        // to its already-retained id-less WorldChanges, keep those layers in place with zero native work.
-        if (ordered.Length == 1 && adoptionEarlierIr is not null && replaceEarlier is { Count: > 0 })
+        // to its already-retained id-less WorldChanges and nothing mutated the registry meanwhile, keep those layers in place.
+        if (ordered.Length == 1 && adoptionEarlierIr is not null && replaceEarlier is { Count: > 0 } &&
+            replaceEarlier.Count == adoptionEarlierIr.Length && _commitSeq == adoptionCommitSeq)
         {
             var single = ordered[0];
             if (!single.Faulted && !retry.Contains(single) && single.Context.Alive &&
@@ -939,7 +954,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
                         if (p == phase) batchedCalls.Add((record, ir));
                 }
         var landedBatched = point == RegistryEntryPoint.WorldLoad &&
-            TryCommitBatchedWorld(batchedCalls, replaced, Remember, scheduleReport: true, allowMultiModRollbackFallback: replaced.Count == 0);
+            TryCommitBatchedWorld(batchedCalls, replaced, Remember, scheduleReport: true, allowRollbackFallback: replaced.Count == 0);
         if (landedBatched)
         {
             onBatchedLand?.Invoke();
@@ -974,8 +989,13 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         {
             if (!retry.Contains(record)) { record.Retries = 0; record.RetryAt = 0; }
             if (recordWorldIr && !record.Faulted && !retry.Contains(record) && record.Context.Alive &&
-                captured[record].Count > 0 && committed[record].Count == captured[record].Count)
+                captured[record].Count > 0 && committed[record].Count == captured[record].Count &&
+                record.WorldChanges.Count == captured[record].Count && TryCurrentEpoch(out var worldIrEpoch))
+            {
                 record.WorldIr = HashWorldIr(captured[record]);
+                record.WorldIrCommitSeq = _commitSeq;
+                record.WorldIrEpoch = worldIrEpoch;
+            }
         }
         return retry;
     }
@@ -990,6 +1010,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         }
         if (Retained(result))
         {
+            ++_commitSeq;
             if (!_changes.TryGetValue(owner.Owner, out var handles)) _changes[owner.Owner] = handles = [];
             handles.Add(result.Handle);
             if (worldScoped) _scopedChanges[result.Handle] = (owner.Owner, result.World);
@@ -1046,16 +1067,20 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
     private void ForgetChange(ModContext owner, ulong handle) => ForgetChange(owner.Owner, handle);
     private void ForgetChange(ulong owner, ulong handle)
     {
-        _scopedChanges.Remove(handle);
+        var changed = _scopedChanges.Remove(handle);
         foreach (var record in _runtime.Where(r => r.Context.Owner == owner))
-            if (record.WorldChanges.Remove(handle)) record.WorldIr = null;
-        if (!_changes.TryGetValue(owner, out var handles)) return;
-        handles.Remove(handle);
-        if (handles.Count == 0) _changes.Remove(owner);
+            if (record.WorldChanges.Remove(handle)) { record.WorldIr = null; changed = true; }
+        if (_changes.TryGetValue(owner, out var handles))
+        {
+            if (handles.Remove(handle)) changed = true;
+            if (handles.Count == 0) _changes.Remove(owner);
+        }
+        if (changed) ++_commitSeq;
     }
     private void RemoveChanges(ModContext owner)
     {
         if (!_changes.Remove(owner.Owner, out var handles)) return;
+        if (handles.Count > 0) ++_commitSeq;
         foreach (var handle in handles)
             try { _native.Revert(owner.Owner, handle); }
             catch (Exception e) { Log(owner.Info.Id + " cleanup (core retirement will retry)", e); }
