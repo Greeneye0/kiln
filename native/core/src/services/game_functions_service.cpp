@@ -22,6 +22,7 @@
 #include "../tick.h"
 #include "../worldinfo.h"
 #include "game_functions_core.h"
+#include "game_functions_dynamic_host.h"
 #include "game_functions_host.h"
 #include "game_functions_link.h"
 #include "library_observations.h"
@@ -246,6 +247,8 @@ void env_add_link_alias(void*, KilnHandle link, std::string_view owner_name) {
 // made it: an owner from the public KilnApi's owner_create (a plugin's or native mod's, reg::owner_external) never does.
 // Service and trusted plugin owners are the loader's (reg::owner_create), never external.
 bool env_owner_may_alias(void*, KilnOwner owner) { return owner == 0 || !reg::owner_external(owner); }
+
+bool env_owner_managed_host(void*, KilnOwner owner) { return owner != 0 && reg::owner_managed_host(owner); }
 
 KilnResult env_call_original_frame(void*, KilnCallFrame* frame) {
     return hooks::chain::call_original_frame(frame);
@@ -596,6 +599,7 @@ bool init() {
     env.timed_invoke_tap = &env_timed_invoke_tap;
     env.notify_changed = &env_notify_changed;
     env.report_fault = &env_report_fault;
+    env.owner_is_managed_host = &env_owner_managed_host;
     env.ctx = nullptr;
 
     g_core = new GameFunctionsCore(env);  // process lifetime: consumers hold the table until exit
@@ -619,6 +623,12 @@ const void* observation_table() {
     static library_observations::Bridge bridge(*g_core, &reg::owner_managed_host, [] {
         return tick::on_tick_thread() && tick::on_world_thread(KILN_WORLD_SERVER);
     });
+    return &bridge.table;
+}
+
+const void* dynamic_host_table() {
+    if (!g_core) return nullptr;
+    static dynamic_host::Bridge bridge(*g_core, &reg::owner_managed_host);
     return &bridge.table;
 }
 

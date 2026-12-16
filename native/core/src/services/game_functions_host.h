@@ -13,6 +13,7 @@ namespace kiln::gate::game_functions {
 
 const KilnGateFunctionsApi* table();
 const void* observation_table();
+const void* dynamic_host_table();
 std::string resolve_address_label(uintptr_t addr);
 std::string report_json_text();
 

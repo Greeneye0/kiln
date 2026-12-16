@@ -122,7 +122,17 @@ extern "C" {
 #define KILN_GF_ERR_MODE_DENIED 201
 #define KILN_GF_ERR_WRONG_SIDE 202
 #define KILN_GF_ERR_STABILITY_DENIED 203
-#define KILN_GF_ERR_USE_SLOW_CALL 204 /* prepare_call: fake, downstream subs or links behind; use call/call_ex */
+#define KILN_GF_ERR_USE_SLOW_CALL 204          /* prepare_call: fake, downstream subs or links behind; use call/call_ex */
+#define KILN_GF_ERR_INCOMPATIBLE_SIGNATURE 205 /* call/subscribe: dynamic entry shape is not native-callable */
+
+/* Deterministic stable_id range reserved for host-admitted dynamic community functions (disjoint from built-ins). */
+#define KILN_GF_DYNAMIC_ID_MIN 0x80000000u
+#define KILN_GF_DYNAMIC_ID_MAX 0xFFFFFFFEu
+
+/* KilnGameFuncInfo.flags (0 for built-in catalog functions). */
+#define KILN_GF_INFO_DYNAMIC (1u << 0)         /* host-admitted dynamic community function */
+#define KILN_GF_INFO_ID_OMITTED (1u << 1)      /* canonical id > 95 UTF-8 bytes; id[0] is '\0' (never truncated) */
+#define KILN_GF_INFO_NATIVE_CALLABLE (1u << 2) /* dynamic entry supports raw KilnCallFrame call and subscribe */
 
 /* Register bitmask covering KilnRegisters (read_mask / write_mask enforcement). */
 #define KILN_GF_REG_XMM0 ((uint64_t)1u << 0)
@@ -207,13 +217,13 @@ typedef struct KilnGameFuncInfo {
     uint32_t subscriber_count; /* active entry hook subscribers */
     uint32_t override_count;   /* active override subscribers */
     uint32_t conflict_count;   /* recorded conflict count (e.g. multiple overrides) */
-    uint32_t flags;            /* reserved (0) */
-    uintptr_t address;         /* resolved live address (0 if unresolved) */
-    uintptr_t rva;             /* resolved image RVA (0 if unresolved) */
-    char id[96];               /* canonical id ("ui.gameUiFrame"), NUL-terminated */
-    char symbol[96];           /* sigdb symbol ("ui/GameUiFrame"), NUL-terminated */
-    char capability[64];       /* capability row ("ui.screens"), NUL-terminated */
-    char display_name[96];     /* human-readable display name, NUL-terminated */
+    uint32_t flags;            /* KILN_GF_INFO_* (0 for built-in catalog functions) */
+    uintptr_t address;         /* resolved live address (0 if unresolved or dynamic) */
+    uintptr_t rva;             /* resolved image RVA (0 if unresolved or dynamic) */
+    char id[96];               /* canonical id (<= 95 UTF-8 bytes), NUL-terminated; empty when KILN_GF_INFO_ID_OMITTED */
+    char symbol[96];           /* sigdb symbol ("ui/GameUiFrame"), NUL-terminated; empty for dynamic entries */
+    char capability[64];       /* capability row ("ui.screens"), NUL-terminated; empty for dynamic entries */
+    char display_name[96];     /* human-readable display name, NUL-terminated (full text via length-aware host route) */
 } KilnGameFuncInfo;
 
 /* Runtime metadata and state of one mid-function tap. */

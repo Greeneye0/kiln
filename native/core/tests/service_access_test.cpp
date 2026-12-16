@@ -77,7 +77,9 @@ const void* find(std::string_view name, uint32_t v) {
 namespace profile { const void* table() { return nullptr; } }
 namespace gate::game_functions {
 const KilnServiceHeader catalog{sizeof(KilnServiceHeader), 1};
+const KilnServiceHeader dynamic_host{sizeof(KilnServiceHeader), 1};
 const void* observation_table() { return &catalog; }
+const void* dynamic_host_table() { return &dynamic_host; }
 }
 namespace progress { const void* table() { return nullptr; } }
 namespace compat {
@@ -157,6 +159,20 @@ void managed_host_view() {
     check(api_register_service_services(1, observer, &gate::game_functions::catalog) == KILN_ERR_INVALID_ARGUMENT &&
           api_register_service(1, observer, &gate::game_functions::catalog) == KILN_ERR_INVALID_ARGUMENT,
           "the core reserves the catalog observation name even from signed services");
+    constexpr char dyn_host_name[] = "kiln.internal.game_functions.host";
+    const KilnStr dyn_host{dyn_host_name, sizeof dyn_host_name - 1};
+    check(api_service_managed_host(dyn_host, 1) == &gate::game_functions::dynamic_host &&
+          !api_service_managed_host(dyn_host, 2) && !api_service(dyn_host, 1) && !api_service_services(dyn_host, 1),
+          "only the managed host sees kiln.internal.game_functions.host v1");
+    g_hooks = false;
+    check(!api_service_managed_host(dyn_host, 1),
+          "safe idle withholds kiln.internal.game_functions.host even when its table exists");
+    g_hooks = true;
+    check(api_service_managed_host(dyn_host, 1) == &gate::game_functions::dynamic_host,
+          "the active managed host resolves kiln.internal.game_functions.host again");
+    check(api_register_service_services(1, dyn_host, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+          api_register_service(2, dyn_host, &spoof) == KILN_ERR_INVALID_ARGUMENT,
+          "nobody can register or spoof kiln.internal.game_functions.host, not even a signed service");
     check(api_service(host, 1) == nullptr, "the plugins' view never resolves it");
     check(api_service_services(host, 1) == nullptr, "the services' view never resolves it");
     check(api_register_service_services(1, host, &spoof) == KILN_ERR_INVALID_ARGUMENT &&

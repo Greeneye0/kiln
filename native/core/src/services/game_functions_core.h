@@ -22,6 +22,14 @@
 
 namespace kiln::gate {
 
+namespace dynamic_host {
+struct KilnDynamicGameFuncDesc;
+struct KilnDynamicPublishOut;
+struct KilnDynamicSyncDesc;
+struct KilnDynamicInvokeOut;
+using DynamicOrigFn = KilnResult(KILN_CALL*)(void* orig_ctx, KilnCallFrame* frame);
+}  // namespace dynamic_host
+
 // Copies only the register fields enabled in `mask` (KILN_GF_REG_*) from `src` into `dst`.
 void apply_reg_write_mask(KilnRegisters* dst, const KilnRegisters& src, uint64_t mask) noexcept;
 
@@ -114,6 +122,10 @@ struct GameFunctionsEnv {
     // Called once per fault, after the subscriptions were removed, outside every lock, on the faulting thread (so a
     // host can still read the fault code its guarded_invoke_* recorded).
     void (*report_fault)(void* ctx, const GameFunctionFault& fault) = nullptr;
+    // Checks whether `owner` was created by the managed host (reg::owner_managed_host). Required to admit dynamic entries.
+    bool (*owner_is_managed_host)(void* ctx, KilnOwner owner) = nullptr;
+    // Optional test seam overriding deterministic dynamic stable_id derivation (e.g. to force hash collisions in tests).
+    uint32_t (*derive_dynamic_id_for_test)(void* ctx, std::string_view id) = nullptr;
     void* ctx = nullptr;
 };
 
@@ -155,6 +167,21 @@ public:
     bool observer_ready(uint32_t id, KilnOwner owner, KilnHandle ticket, KilnGameFuncFn fn) const noexcept;
     void close_observer(uint32_t id, KilnOwner owner, KilnHandle ticket, KilnGameFuncFn fn) noexcept;
     void observer_fault(uint32_t id, KilnOwner owner, KilnHandle ticket, KilnGameFuncFn fn) noexcept;
+
+    // Private host-only dynamic community game-function publication and dispatch (kiln.internal.game_functions.host).
+    static uint32_t derive_dynamic_stable_id(std::string_view id) noexcept;
+    uint32_t derive_dynamic_id(std::string_view id) const noexcept;
+    KilnResult publish_dynamic(const dynamic_host::KilnDynamicGameFuncDesc* desc,
+                               dynamic_host::KilnDynamicPublishOut* out);
+    KilnResult sync_dynamic(uint32_t stable_id, uint64_t generation, const dynamic_host::KilnDynamicSyncDesc* sync);
+    void record_dynamic_call(uint32_t stable_id, uint64_t generation, bool faulted) noexcept;
+    KilnResult freeze_dynamic(uint32_t stable_id, uint64_t generation, uint32_t state);
+    KilnResult retire_dynamic(uint32_t stable_id, uint64_t generation);
+    KilnResult invoke_dynamic_sub(uint32_t stable_id, uint64_t generation, KilnHandle sub_handle,
+                                  KilnGameFuncCall* call, dynamic_host::DynamicOrigFn orig_fn, void* orig_ctx,
+                                  dynamic_host::KilnDynamicInvokeOut* out);
+    KilnResult disable_dynamic_sub(uint32_t stable_id, uint64_t generation, KilnHandle sub_handle, uint32_t phase);
+    KilnResult read_entry_text(uint32_t stable_id, uint32_t field, char* buf, size_t cap, size_t* out_len);
 
     KilnResult call(KilnOwner owner, uint32_t stable_id, KilnCallFrame* frame);
     KilnResult call_ex(KilnOwner owner, uint32_t stable_id, KilnCallFrame* frame, int32_t below_priority,

@@ -2,6 +2,7 @@
 // gate: binder raw (kiln.gate.functions portable core multiplexer engine)
 // Portable C++20 core multiplexer for kiln.gate.functions v1 (game_functions_core.h).
 #include "game_functions_core.h"
+#include "game_functions_dynamic_host.h"
 #include "community_site.h"
 #include "hooks_timing.h"
 
@@ -381,7 +382,225 @@ struct TapPlan {
     std::vector<std::shared_ptr<TapSubRecord>> keep;
 };
 
-enum class OrigMode : uint8_t { TestNoop, LiveHook, DirectTarget };
+constexpr uint32_t kAllEntryModes = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE |
+                                    KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE;
+constexpr uint32_t kKnownDynFlags = KILN_GF_DYN_NATIVE_CALLABLE;
+constexpr size_t kMaxDynamicIdLen = 256;
+constexpr size_t kMaxDynamicOwnerLen = 64;
+constexpr size_t kMaxDynamicVersionLen = 128;
+constexpr size_t kMaxDynamicDisplayLen = 256;
+constexpr size_t kMaxDynamicSubSummaries = 512;
+
+// Portable FIPS 180-4 SHA-256 for deterministic cross-language dynamic stable_id derivation.
+void sha256_hash(const uint8_t* data, size_t len, uint8_t out[32]) noexcept {
+    static constexpr uint32_t k[64] = {
+        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+        0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+        0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+        0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+        0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+        0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+        0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+        0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u,
+    };
+    uint32_t h[8] = {
+        0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
+        0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u,
+    };
+    auto rotr = [](uint32_t x, unsigned n) noexcept -> uint32_t { return (x >> n) | (x << (32u - n)); };
+    auto compress = [&](const uint8_t blk[64]) noexcept {
+        uint32_t w[64];
+        for (int i = 0; i < 16; ++i) {
+            w[i] = (static_cast<uint32_t>(blk[i * 4]) << 24) |
+                   (static_cast<uint32_t>(blk[i * 4 + 1]) << 16) |
+                   (static_cast<uint32_t>(blk[i * 4 + 2]) << 8) |
+                   static_cast<uint32_t>(blk[i * 4 + 3]);
+        }
+        for (int i = 16; i < 64; ++i) {
+            const uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            const uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (int i = 0; i < 64; ++i) {
+            const uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            const uint32_t ch = (e & f) ^ ((~e) & g);
+            const uint32_t t1 = hh + S1 + ch + k[i] + w[i];
+            const uint32_t S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            const uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            const uint32_t t2 = S0 + maj;
+            hh = g; g = f; f = e; e = d + t1;
+            d = c; c = b; b = a; a = t1 + t2;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+        h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    };
+
+    size_t pos = 0;
+    while (len - pos >= 64) {
+        compress(data + pos);
+        pos += 64;
+    }
+    uint8_t tail[128]{};
+    const size_t rem = len - pos;
+    if (rem > 0) std::memcpy(tail, data + pos, rem);
+    tail[rem] = 0x80u;
+    const size_t total_blocks = (rem + 9 <= 64) ? 1u : 2u;
+    const uint64_t bit_len = static_cast<uint64_t>(len) * 8ull;
+    const size_t len_off = total_blocks * 64u - 8u;
+    for (int i = 0; i < 8; ++i) {
+        tail[len_off + static_cast<size_t>(i)] = static_cast<uint8_t>((bit_len >> ((7 - i) * 8)) & 0xFFu);
+    }
+    compress(tail);
+    if (total_blocks == 2u) compress(tail + 64);
+
+    for (int i = 0; i < 8; ++i) {
+        out[i * 4] = static_cast<uint8_t>((h[i] >> 24) & 0xFFu);
+        out[i * 4 + 1] = static_cast<uint8_t>((h[i] >> 16) & 0xFFu);
+        out[i * 4 + 2] = static_cast<uint8_t>((h[i] >> 8) & 0xFFu);
+        out[i * 4 + 3] = static_cast<uint8_t>(h[i] & 0xFFu);
+    }
+}
+
+uint32_t derive_dynamic_stable_id_impl(std::string_view id) noexcept {
+    if (id.empty() || id.size() > kMaxDynamicIdLen) return 0u;
+    static constexpr char kPrefix[] = "kiln.gameFunction.v1";  // includes trailing NUL (21 bytes)
+    uint8_t buf[sizeof(kPrefix) + kMaxDynamicIdLen];
+    std::memcpy(buf, kPrefix, sizeof(kPrefix));
+    std::memcpy(buf + sizeof(kPrefix), id.data(), id.size());
+    uint8_t digest[32];
+    sha256_hash(buf, sizeof(kPrefix) + id.size(), digest);
+    const uint32_t raw = static_cast<uint32_t>(digest[0]) |
+                         (static_cast<uint32_t>(digest[1]) << 8) |
+                         (static_cast<uint32_t>(digest[2]) << 16) |
+                         (static_cast<uint32_t>(digest[3]) << 24);
+    uint32_t sid = KILN_GF_DYNAMIC_ID_MIN | (raw & 0x7FFFFFFFu);
+    if (sid > KILN_GF_DYNAMIC_ID_MAX) sid = KILN_GF_DYNAMIC_ID_MIN;
+    return sid;
+}
+
+bool ascii_iequals(std::string_view a, std::string_view b) noexcept {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        const unsigned char ca = static_cast<unsigned char>(a[i]);
+        const unsigned char cb = static_cast<unsigned char>(b[i]);
+        const unsigned char la = (ca >= 'A' && ca <= 'Z') ? static_cast<unsigned char>(ca + 32) : ca;
+        const unsigned char lb = (cb >= 'A' && cb <= 'Z') ? static_cast<unsigned char>(cb + 32) : cb;
+        if (la != lb) return false;
+    }
+    return true;
+}
+
+bool valid_dynamic_owner_id(std::string_view owner_id) noexcept {
+    if (owner_id.empty() || owner_id.size() > kMaxDynamicOwnerLen) return false;
+    const unsigned char c0 = static_cast<unsigned char>(owner_id[0]);
+    if (!((c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9'))) return false;
+    for (size_t i = 1; i < owner_id.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(owner_id[i]);
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) return false;
+    }
+    if (ascii_iequals(owner_id, "kiln") || ascii_iequals(owner_id, "game") || ascii_iequals(owner_id, "native") ||
+        ascii_iequals(owner_id, "permissions") || ascii_iequals(owner_id, "enshrouded")) {
+        return false;
+    }
+    if (owner_id.starts_with("kiln.") || owner_id.starts_with("native.")) return false;
+    return true;
+}
+
+bool valid_dynamic_canonical_id(std::string_view id, std::string_view owner_id) noexcept {
+    if (!valid_dynamic_owner_id(owner_id)) return false;
+    if (id.empty() || id.size() > kMaxDynamicIdLen) return false;
+    if (id.size() <= owner_id.size() + 1) return false;
+    if (!id.starts_with(owner_id) || id[owner_id.size()] != ':') return false;
+    for (size_t i = owner_id.size() + 1; i < id.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(id[i]);
+        if (c <= 0x20 || c >= 0x7F || c == ':' || c == '/' || c == '\\') return false;
+    }
+    return true;
+}
+
+std::string default_dynamic_display_name(std::string_view id) {
+    std::string out;
+    out.reserve(id.size() + 8);
+    bool new_word = true;
+    for (size_t i = 0; i < id.size(); ++i) {
+        const char ch = id[i];
+        if (ch == ':' || ch == '.' || ch == '_' || ch == '-') {
+            if (!out.empty() && out.back() != ' ') out.push_back(' ');
+            new_word = true;
+            continue;
+        }
+        if (!new_word && ch >= 'A' && ch <= 'Z' && !out.empty() && out.back() != ' ') {
+            out.push_back(' ');
+            new_word = true;
+        }
+        if (new_word && ch >= 'a' && ch <= 'z') {
+            out.push_back(static_cast<char>(ch - 'a' + 'A'));
+            new_word = false;
+        } else {
+            out.push_back(ch);
+            new_word = false;
+        }
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out.empty() ? std::string(id) : out;
+}
+
+struct DynamicSubSummaryCopy {
+    uint32_t phase = 0;
+    int32_t priority = 0;
+    std::string owner;
+    std::string label;
+};
+
+struct DynamicEntry {
+    uint32_t stable_id = 0;
+    uint64_t generation = 0;
+    KilnOwner provider_owner = 0;
+    std::string id;
+    std::string owner_id;
+    std::string display_name;
+    std::string version;
+    uint32_t side = 0;
+    uint32_t thread = 0;
+    uint32_t modes = 0;
+    uint32_t dyn_flags = 0;
+    uint32_t arg_count = 0;
+    uint32_t stack_args = 0;
+    bool side_ok = false;
+
+    void* host_ctx = nullptr;
+    dynamic_host::DynamicCallFn call_fn = nullptr;
+    dynamic_host::DynamicOnSubscribeFn on_sub = nullptr;
+    dynamic_host::DynamicOnUnsubscribeFn on_unsub = nullptr;
+    dynamic_host::DynamicReleaseFn release_fn = nullptr;
+
+    std::atomic<bool> frozen{false};
+    std::atomic<bool> retired{false};
+    std::atomic<uint32_t> state_fast{KILN_GF_STATE_UNAVAILABLE};
+    std::atomic<uint64_t> call_count{0};
+    std::atomic<uint64_t> fault_count{0};
+
+    // Protected by GameFunctionsCore::Impl::mu
+    uint32_t summary_state = KILN_GF_STATE_UNAVAILABLE;
+    uint32_t subscriber_count = 0;
+    uint32_t override_count = 0;
+    uint32_t conflict_count = 0;
+    std::vector<DynamicSubSummaryCopy> subscribers;
+    std::vector<DynamicSubSummaryCopy> overrides;
+    std::vector<std::shared_ptr<SubRecord>> native_subs;
+
+    ~DynamicEntry() {
+        if (release_fn && host_ctx) {
+            try {
+                release_fn(host_ctx);
+            } catch (...) {
+            }
+        }
+    }
+};
+
+enum class OrigMode : uint8_t { TestNoop, LiveHook, DirectTarget, DynamicHost };
 
 struct OrigContext {
     static constexpr uint64_t kMagic = 0x4B47464F52494731ull;
@@ -394,6 +613,8 @@ struct OrigContext {
     uint32_t func_idx = 0;
     uintptr_t direct_target = 0;
     uint32_t nstack = 0;
+    dynamic_host::DynamicOrigFn dyn_orig_fn = nullptr;
+    void* dyn_orig_ctx = nullptr;
     bool called = false;
     volatile bool in_original = false;
     KilnResult orig_rc = KILN_OK;
@@ -419,12 +640,14 @@ struct OrigScope {
     OrigScope& operator=(const OrigScope&) = delete;
 };
 
-enum class HandleKind : uint8_t { Entry, Tap };
+enum class HandleKind : uint8_t { Entry, Tap, DynamicEntry };
 
 struct HandleEntry {
     HandleKind kind = HandleKind::Entry;
     uint32_t func_idx = 0;
     uint32_t tap_idx = 0;
+    uint32_t dyn_stable_id = 0;
+    uint64_t dyn_generation = 0;
 };
 
 // Active instance for GameFunctionsCore::table().
@@ -845,6 +1068,159 @@ struct GameFunctionsCore::Impl {
     uint64_t next_seq = 1;
     std::unordered_map<KilnHandle, HandleEntry> handles;
     std::unordered_map<KilnHandle, uint32_t> fake_handles;
+
+    // Host-admitted dynamic community functions (cold miss path only; never touches built-in HotFunc/LUT).
+    std::atomic<uint32_t> dyn_count{0};
+    uint64_t next_dyn_gen = 1;
+    std::unordered_map<uint32_t, std::shared_ptr<DynamicEntry>> dyn_by_stable;
+    std::unordered_map<std::string, std::shared_ptr<DynamicEntry>> dyn_by_id;
+    std::vector<std::shared_ptr<DynamicEntry>> dyn_list;
+    std::unordered_map<uint32_t, std::string> dyn_id_history;
+
+    static uint32_t compute_dynamic_state(const DynamicEntry& e, uint32_t summary_state, bool provider_alive) noexcept {
+        if (!provider_alive || e.retired.load(std::memory_order_acquire) || e.frozen.load(std::memory_order_acquire) ||
+            !e.side_ok) {
+            return KILN_GF_STATE_UNAVAILABLE;
+        }
+        return summary_state;
+    }
+
+    static void fill_dynamic_info_snapshot(const DynamicEntry& e, uint32_t summary_state, uint32_t sub_cnt,
+                                           uint32_t ov_cnt, uint32_t conf_cnt, bool provider_alive,
+                                           KilnGameFuncInfo* out) noexcept {
+        std::memset(out, 0, sizeof(KilnGameFuncInfo));
+        out->size = sizeof(KilnGameFuncInfo);
+        out->stable_id = e.stable_id;
+        out->side = e.side;
+        out->thread = e.thread;
+        out->stability = KILN_GF_STABILITY_ADVANCED;
+        out->modes = e.modes;
+        out->tap_count = 0;
+        const uint32_t st = compute_dynamic_state(e, summary_state, provider_alive);
+        const bool avail = (st == KILN_GF_STATE_RESOLVED || st == KILN_GF_STATE_HOOKED);
+        out->state = st;
+        out->subscriber_count = sub_cnt;
+        out->override_count = ov_cnt;
+        out->conflict_count = avail ? conf_cnt : 0u;
+        uint32_t info_flags = KILN_GF_INFO_DYNAMIC;
+        if ((e.dyn_flags & KILN_GF_DYN_NATIVE_CALLABLE) != 0) info_flags |= KILN_GF_INFO_NATIVE_CALLABLE;
+        if (e.id.size() >= sizeof(out->id)) {
+            info_flags |= KILN_GF_INFO_ID_OMITTED;
+            out->id[0] = '\0';
+        } else {
+            copy_field(out->id, e.id);
+        }
+        out->flags = info_flags;
+        out->address = 0;
+        out->rva = 0;
+        out->symbol[0] = '\0';
+        out->capability[0] = '\0';
+        copy_field(out->display_name, e.display_name);
+    }
+
+    KILN_GF_NOINLINE uint32_t dyn_state_slow(uint32_t stable_id) const noexcept {
+        std::shared_ptr<DynamicEntry> entry;
+        {
+            std::lock_guard l(const_cast<std::mutex&>(mu));
+            const auto it = dyn_by_stable.find(stable_id);
+            if (it == dyn_by_stable.end()) return KILN_GF_STATE_UNRESOLVED;
+            entry = it->second;
+        }
+        bool alive = false;
+        try {
+            alive = owner_is_alive(entry->provider_owner);
+        } catch (...) {
+            return KILN_GF_STATE_UNAVAILABLE;
+        }
+        return compute_dynamic_state(*entry, entry->state_fast.load(std::memory_order_acquire), alive);
+    }
+
+    // Disables a faulting (or invalid-reply) native subscriber on a dynamic entry together with its owner's other
+    // native subscriptions on the same entry (when owner != 0), notifies host on_unsub, logs fault, and fires
+    // on_disabled outside every lock before dropping SubRecords (destroy_user).
+    void disable_dynamic_faulted(const std::shared_ptr<DynamicEntry>& entry, KilnOwner sub_owner, KilnHandle handle,
+                                 std::string_view where) noexcept {
+        if (!entry) return;
+        struct Disabled {
+            KilnGameFuncDisabledFn fn;
+            KilnHandle handle;
+            void* user;
+            std::shared_ptr<SubRecord> keep;
+        };
+        std::vector<Disabled> notify;
+        std::vector<KilnHandle> removed_handles;
+        std::vector<std::shared_ptr<SubRecord>> dropped;
+        std::string label;
+        std::string owner_label;
+        uint32_t removed = 0;
+        try {
+            auto hit = [&](KilnHandle h, KilnOwner o) noexcept {
+                return h == handle || (sub_owner != 0 && o == sub_owner);
+            };
+            {
+                std::lock_guard l(mu);
+                for (auto it = entry->native_subs.begin(); it != entry->native_subs.end();) {
+                    auto& s = *it;
+                    if (hit(s->handle, s->owner)) {
+                        s->active.store(false, std::memory_order_release);
+                        if (s->handle == handle) {
+                            s->faulted.store(true, std::memory_order_release);
+                            label = s->label;
+                            owner_label = s->owner_name;
+                        }
+                        handles.erase(s->handle);
+                        removed_handles.push_back(s->handle);
+                        if (s->on_disabled) notify.push_back(Disabled{s->on_disabled, s->handle, s->user, s});
+                        dropped.push_back(std::move(s));
+                        it = entry->native_subs.erase(it);
+                        ++removed;
+                    } else {
+                        ++it;
+                    }
+                }
+            }
+            if (removed == 0) return;
+            entry->fault_count.fetch_add(1, std::memory_order_relaxed);
+            if (entry->on_unsub && !entry->retired.load(std::memory_order_acquire)) {
+                for (KilnHandle h : removed_handles) {
+                    try {
+                        entry->on_unsub(entry->host_ctx, entry->generation, h);
+                    } catch (...) {
+                    }
+                }
+            }
+            if (env.notify_changed) {
+                try {
+                    env.notify_changed(env.ctx);
+                } catch (...) {
+                }
+            }
+            if (env.report_fault) {
+                try {
+                    GameFunctionFault f;
+                    f.func_id = entry->id;
+                    f.where = where;
+                    f.owner = sub_owner;
+                    f.owner_name = owner_label;
+                    f.label = label;
+                    f.handle = handle;
+                    f.also_disabled = removed - 1;
+                    env.report_fault(env.ctx, f);
+                } catch (...) {
+                }
+            }
+            for (const Disabled& d : notify) {
+                try {
+                    d.fn(d.handle, d.user);
+                } catch (...) {
+                }
+            }
+            // Release notify (which pins SubRecords until on_disabled completes) and dropped outside mu.
+            notify.clear();
+            dropped.clear();
+        } catch (...) {
+        }
+    }
 
     KILN_GF_NOINLINE uint32_t find_func_idx_slow(uint32_t stable_id) const noexcept {
         if (!sparse_by_stable_id.empty()) {
@@ -2596,6 +2972,29 @@ GameFunctionsCore::GameFunctionsCore(const Env& env, const functions_schema::Fun
 GameFunctionsCore::~GameFunctionsCore() {
     GameFunctionsCore* expected = this;
     g_bound_core.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
+    std::vector<std::shared_ptr<DynamicEntry>> dying;
+    std::vector<std::shared_ptr<SubRecord>> dropped_subs;
+    {
+        std::lock_guard l(impl_->mu);
+        dying = std::move(impl_->dyn_list);
+        impl_->dyn_list.clear();
+        impl_->dyn_by_stable.clear();
+        impl_->dyn_by_id.clear();
+        impl_->dyn_count.store(0u, std::memory_order_release);
+        for (auto& e : dying) {
+            e->frozen.store(true, std::memory_order_release);
+            e->retired.store(true, std::memory_order_release);
+            e->state_fast.store(KILN_GF_STATE_UNAVAILABLE, std::memory_order_release);
+            for (auto& s : e->native_subs) {
+                s->active.store(false, std::memory_order_release);
+                impl_->handles.erase(s->handle);
+                dropped_subs.push_back(std::move(s));
+            }
+            e->native_subs.clear();
+        }
+    }
+    dropped_subs.clear();
+    dying.clear();
     ebr::reclaim();
 }
 
@@ -2665,9 +3064,27 @@ void GameFunctionsCore::refresh_resolution() {
 KilnResult GameFunctionsCore::find(KilnStr id, KilnGameFuncInfo* out) {
     if (!out || out->size < sizeof(KilnGameFuncInfo) || !str_valid(id) || id.len == 0)
         return KILN_ERR_INVALID_ARGUMENT;
-    const auto it = impl_->by_id.find(std::string(sv(id)));
-    if (it == impl_->by_id.end()) return KILN_ERR_NOT_FOUND;
-    impl_->fill_func_info(it->second, out);
+    const std::string key(sv(id));
+    const auto it = impl_->by_id.find(key);
+    if (it != impl_->by_id.end()) {
+        impl_->fill_func_info(it->second, out);
+        return KILN_OK;
+    }
+    if (impl_->dyn_count.load(std::memory_order_acquire) == 0) return KILN_ERR_NOT_FOUND;
+    std::shared_ptr<DynamicEntry> dyn;
+    uint32_t st = KILN_GF_STATE_UNAVAILABLE, sub_cnt = 0, ov_cnt = 0, conf_cnt = 0;
+    {
+        std::lock_guard l(impl_->mu);
+        const auto dit = impl_->dyn_by_id.find(key);
+        if (dit == impl_->dyn_by_id.end()) return KILN_ERR_NOT_FOUND;
+        dyn = dit->second;
+        st = dyn->summary_state;
+        sub_cnt = dyn->subscriber_count;
+        ov_cnt = dyn->override_count;
+        conf_cnt = dyn->conflict_count;
+    }
+    const bool alive = impl_->owner_is_alive(dyn->provider_owner);
+    Impl::fill_dynamic_info_snapshot(*dyn, st, sub_cnt, ov_cnt, conf_cnt, alive, out);
     return KILN_OK;
 }
 
@@ -2683,17 +3100,53 @@ KilnResult GameFunctionsCore::find_by_symbol(KilnStr symbol, KilnGameFuncInfo* o
 KilnResult GameFunctionsCore::info(uint32_t stable_id, KilnGameFuncInfo* out) {
     if (!out || out->size < sizeof(KilnGameFuncInfo)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t idx = impl_->find_func_idx(stable_id);
-    if (idx == kNoIndex) return KILN_ERR_NOT_FOUND;
-    impl_->fill_func_info(idx, out);
+    if (idx != kNoIndex) {
+        impl_->fill_func_info(idx, out);
+        return KILN_OK;
+    }
+    if (impl_->dyn_count.load(std::memory_order_acquire) == 0) return KILN_ERR_NOT_FOUND;
+    std::shared_ptr<DynamicEntry> dyn;
+    uint32_t st = KILN_GF_STATE_UNAVAILABLE, sub_cnt = 0, ov_cnt = 0, conf_cnt = 0;
+    {
+        std::lock_guard l(impl_->mu);
+        const auto dit = impl_->dyn_by_stable.find(stable_id);
+        if (dit == impl_->dyn_by_stable.end()) return KILN_ERR_NOT_FOUND;
+        dyn = dit->second;
+        st = dyn->summary_state;
+        sub_cnt = dyn->subscriber_count;
+        ov_cnt = dyn->override_count;
+        conf_cnt = dyn->conflict_count;
+    }
+    const bool alive = impl_->owner_is_alive(dyn->provider_owner);
+    Impl::fill_dynamic_info_snapshot(*dyn, st, sub_cnt, ov_cnt, conf_cnt, alive, out);
     return KILN_OK;
 }
 
-uint32_t GameFunctionsCore::count() const noexcept { return static_cast<uint32_t>(impl_->num_funcs); }
+uint32_t GameFunctionsCore::count() const noexcept {
+    return static_cast<uint32_t>(impl_->num_funcs) + impl_->dyn_count.load(std::memory_order_acquire);
+}
 
 KilnResult GameFunctionsCore::at(uint32_t index, KilnGameFuncInfo* out) {
     if (!out || out->size < sizeof(KilnGameFuncInfo)) return KILN_ERR_INVALID_ARGUMENT;
-    if (index >= impl_->num_funcs) return KILN_ERR_NOT_FOUND;
-    impl_->fill_func_info(index, out);
+    if (index < impl_->num_funcs) {
+        impl_->fill_func_info(index, out);
+        return KILN_OK;
+    }
+    if (impl_->dyn_count.load(std::memory_order_acquire) == 0) return KILN_ERR_NOT_FOUND;
+    const size_t di = static_cast<size_t>(index) - impl_->num_funcs;
+    std::shared_ptr<DynamicEntry> dyn;
+    uint32_t st = KILN_GF_STATE_UNAVAILABLE, sub_cnt = 0, ov_cnt = 0, conf_cnt = 0;
+    {
+        std::lock_guard l(impl_->mu);
+        if (di >= impl_->dyn_list.size()) return KILN_ERR_NOT_FOUND;
+        dyn = impl_->dyn_list[di];
+        st = dyn->summary_state;
+        sub_cnt = dyn->subscriber_count;
+        ov_cnt = dyn->override_count;
+        conf_cnt = dyn->conflict_count;
+    }
+    const bool alive = impl_->owner_is_alive(dyn->provider_owner);
+    Impl::fill_dynamic_info_snapshot(*dyn, st, sub_cnt, ov_cnt, conf_cnt, alive, out);
     return KILN_OK;
 }
 
@@ -2708,7 +3161,10 @@ KilnResult GameFunctionsCore::tap_info(uint32_t stable_id, uint32_t tap_index, K
 
 uint32_t GameFunctionsCore::state(uint32_t stable_id) const noexcept {
     const uint32_t idx = impl_->find_func_idx(stable_id);
-    if (idx == kNoIndex) return KILN_GF_STATE_UNRESOLVED;
+    if (idx == kNoIndex) {
+        return impl_->dyn_count.load(std::memory_order_acquire) != 0 ? impl_->dyn_state_slow(stable_id)
+                                                                     : KILN_GF_STATE_UNRESOLVED;
+    }
     try {
         return impl_->func_state_fast(idx);
     } catch (...) {
@@ -2872,7 +3328,123 @@ KilnResult GameFunctionsCore::subscribe_impl(KilnOwner owner, const KilnGameFunc
     if (!oa.alive) return KILN_ERR_REVOKED;
 
     const uint32_t func_idx = impl_->find_func_idx(desc->func_id);
-    if (func_idx == kNoIndex) return KILN_ERR_NOT_FOUND;
+    if (func_idx == kNoIndex) {
+        if (catalog || impl_->dyn_count.load(std::memory_order_acquire) == 0) return KILN_ERR_NOT_FOUND;
+        std::shared_ptr<DynamicEntry> dyn;
+        {
+            std::lock_guard l(impl_->mu);
+            const auto dit = impl_->dyn_by_stable.find(desc->func_id);
+            if (dit == impl_->dyn_by_stable.end()) return KILN_ERR_NOT_FOUND;
+            dyn = dit->second;
+        }
+        if (dyn->retired.load(std::memory_order_acquire) || dyn->frozen.load(std::memory_order_acquire))
+            return KILN_ERR_UNAVAILABLE;
+        if (!impl_->owner_is_alive(dyn->provider_owner)) {
+            dyn->frozen.store(true, std::memory_order_release);
+            dyn->state_fast.store(KILN_GF_STATE_UNAVAILABLE, std::memory_order_release);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        if (!dyn->side_ok) return KILN_GF_ERR_WRONG_SIDE;
+        if ((dyn->dyn_flags & KILN_GF_DYN_NATIVE_CALLABLE) == 0) return KILN_GF_ERR_INCOMPATIBLE_SIGNATURE;
+        if (!dyn->on_sub) return KILN_ERR_UNAVAILABLE;
+        if ((dyn->modes & req_mode) == 0) return KILN_GF_ERR_MODE_DENIED;
+        const uint32_t cur_state = dyn->state_fast.load(std::memory_order_acquire);
+        if (cur_state != KILN_GF_STATE_RESOLVED && cur_state != KILN_GF_STATE_HOOKED)
+            return KILN_ERR_UNAVAILABLE;
+
+        const bool adv_mod = ((desc->flags & KILN_GF_SUB_ADVANCED_MOD) != 0) || oa.advanced_mod;
+        const bool boundary =
+            desc->priority == kEngineBoundary && !adv_mod &&
+            (owner == 0 || !impl_->env.owner_may_alias || impl_->env.owner_may_alias(impl_->env.ctx, owner));
+        const std::string owner_label = impl_->name_of_owner(owner);
+        const std::string sub_label = desc->label.len ? std::string(sv(desc->label)) : dyn->id;
+
+        auto rec = std::make_shared<SubRecord>();
+        rec->owner = owner;
+        rec->phase = desc->phase;
+        rec->priority = desc->priority;
+        rec->boundary = boundary;
+        rec->owner_name = owner_label;
+        rec->label = sub_label;
+        rec->fn = fn;
+        rec->user = user;
+        rec->destroy_user = desc->destroy_user;
+        rec->on_disabled = on_disabled;
+
+        KilnHandle handle = 0;
+        uint64_t seq = 0;
+        {
+            std::lock_guard l(impl_->mu);
+            if (dyn->retired.load(std::memory_order_acquire) || dyn->frozen.load(std::memory_order_acquire)) {
+                rec->destroy_user = nullptr;
+                return KILN_ERR_UNAVAILABLE;
+            }
+            handle = impl_->next_handle++;
+            seq = impl_->next_seq++;
+            rec->handle = handle;
+            rec->seq = seq;
+            dyn->native_subs.push_back(rec);
+            try {
+                impl_->handles.emplace(
+                    handle, HandleEntry{HandleKind::DynamicEntry, 0, 0, dyn->stable_id, dyn->generation});
+            } catch (...) {
+                dyn->native_subs.pop_back();
+                rec->destroy_user = nullptr;
+                throw;
+            }
+        }
+
+        // Admit into the host-owned single ordered subscription plan outside core locks.
+        KilnResult hrc = KILN_ERR_UNAVAILABLE;
+        try {
+            hrc = dyn->on_sub(dyn->host_ctx, dyn->generation, handle, owner, desc->phase, desc->priority,
+                              boundary ? 1u : 0u, seq, KilnStr{owner_label.data(), owner_label.size()},
+                              KilnStr{sub_label.data(), sub_label.size()});
+        } catch (...) {
+            hrc = KILN_ERR_INTERNAL;
+        }
+        if (hrc != KILN_OK) {
+            std::lock_guard l(impl_->mu);
+            rec->active.store(false, std::memory_order_release);
+            rec->destroy_user = nullptr;  // failed subscribe never takes ownership of caller's user data
+            impl_->handles.erase(handle);
+            auto it = std::find_if(dyn->native_subs.begin(), dyn->native_subs.end(),
+                                   [handle](const auto& s) { return s->handle == handle; });
+            if (it != dyn->native_subs.end()) dyn->native_subs.erase(it);
+            return hrc;
+        }
+
+        // Verify neither subscriber nor dynamic entry died while on_sub ran outside mu.
+        const bool owner_still_alive = impl_->owner_is_alive(owner);
+        bool committed = false;
+        {
+            std::lock_guard l(impl_->mu);
+            if (owner_still_alive && !dyn->retired.load(std::memory_order_acquire) &&
+                !dyn->frozen.load(std::memory_order_acquire) && rec->active.load(std::memory_order_acquire)) {
+                committed = true;
+            } else {
+                rec->active.store(false, std::memory_order_release);
+                impl_->handles.erase(handle);
+                auto it = std::find_if(dyn->native_subs.begin(), dyn->native_subs.end(),
+                                       [handle](const auto& s) { return s->handle == handle; });
+                if (it != dyn->native_subs.end()) dyn->native_subs.erase(it);
+            }
+        }
+        if (!committed) {
+            if (dyn->on_unsub && !dyn->retired.load(std::memory_order_acquire)) {
+                try {
+                    dyn->on_unsub(dyn->host_ctx, dyn->generation, handle);
+                } catch (...) {
+                }
+            }
+            rec->destroy_user = nullptr;  // caller owns user data on failed subscribe
+            return !owner_still_alive ? KILN_ERR_REVOKED : KILN_ERR_UNAVAILABLE;
+        }
+
+        if (out) *out = handle;
+        if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+        return KILN_OK;
+    }
     Impl::HotFunc& hf = impl_->hot_funcs[func_idx];
     Impl::ColdFunc& cf = impl_->cold_funcs[func_idx];
 
@@ -3115,6 +3687,7 @@ KilnResult GameFunctionsCore::unsubscribe(KilnHandle h) {
     std::shared_ptr<TapSubRecord> dropped_tap;
     std::shared_ptr<const EntryPlan> old_entry_plan;
     std::shared_ptr<const TapPlan> old_tap_plan;
+    std::shared_ptr<DynamicEntry> dyn_owner;
     {
         std::lock_guard l(impl_->mu);
         const auto hit = impl_->handles.find(h);
@@ -3122,7 +3695,19 @@ KilnResult GameFunctionsCore::unsubscribe(KilnHandle h) {
         const HandleEntry he = hit->second;
         impl_->handles.erase(hit);
 
-        if (he.kind == HandleKind::Entry) {
+        if (he.kind == HandleKind::DynamicEntry) {
+            const auto dit = impl_->dyn_by_stable.find(he.dyn_stable_id);
+            if (dit != impl_->dyn_by_stable.end() && dit->second->generation == he.dyn_generation) {
+                dyn_owner = dit->second;
+                auto& subs = dyn_owner->native_subs;
+                auto it = std::find_if(subs.begin(), subs.end(), [h](const auto& s) { return s->handle == h; });
+                if (it != subs.end()) {
+                    (*it)->active.store(false, std::memory_order_release);
+                    dropped_entry = std::move(*it);
+                    subs.erase(it);
+                }
+            }
+        } else if (he.kind == HandleKind::Entry) {
             auto& hf = impl_->hot_funcs[he.func_idx];
             auto& cf = impl_->cold_funcs[he.func_idx];
             auto it = std::find_if(cf.subs.begin(), cf.subs.end(), [h](const auto& s) { return s->handle == h; });
@@ -3145,8 +3730,15 @@ KilnResult GameFunctionsCore::unsubscribe(KilnHandle h) {
             }
         }
     }
+    if (dyn_owner && dyn_owner->on_unsub && !dyn_owner->retired.load(std::memory_order_acquire)) {
+        try {
+            dyn_owner->on_unsub(dyn_owner->host_ctx, dyn_owner->generation, h);
+        } catch (...) {
+        }
+    }
     dropped_entry.reset();
     dropped_tap.reset();
+    dyn_owner.reset();
     ebr::retire(std::move(old_entry_plan));
     ebr::retire(std::move(old_tap_plan));
     ebr::reclaim();
@@ -3161,7 +3753,10 @@ uint32_t GameFunctionsCore::revoke_owner(KilnOwner owner) {
     std::vector<std::shared_ptr<TapSubRecord>> dropped_taps;
     std::vector<std::shared_ptr<const EntryPlan>> old_entry_plans;
     std::vector<std::shared_ptr<const TapPlan>> old_tap_plans;
+    std::vector<std::pair<std::shared_ptr<DynamicEntry>, KilnHandle>> dyn_unsubs;
+    std::vector<std::shared_ptr<DynamicEntry>> retired_providers;
     uint32_t removed = 0;
+    bool dyn_changed = false;
     old_entry_plans.reserve(impl_->num_funcs);
     old_tap_plans.reserve(impl_->num_taps);
 
@@ -3212,15 +3807,444 @@ uint32_t GameFunctionsCore::revoke_owner(KilnOwner owner) {
                 }
             }
         }
+
+        // Sweep dynamic entries: retire entries owned by `owner`, and revoke `owner`'s native subscriptions elsewhere.
+        for (auto it = impl_->dyn_list.begin(); it != impl_->dyn_list.end();) {
+            auto& dyn = *it;
+            if (dyn->provider_owner == owner) {
+                dyn->frozen.store(true, std::memory_order_release);
+                dyn->retired.store(true, std::memory_order_release);
+                dyn->state_fast.store(KILN_GF_STATE_UNAVAILABLE, std::memory_order_release);
+                dyn->summary_state = KILN_GF_STATE_UNAVAILABLE;
+                dyn->conflict_count = 0;
+                impl_->dyn_by_stable.erase(dyn->stable_id);
+                impl_->dyn_by_id.erase(dyn->id);
+                for (auto& s : dyn->native_subs) {
+                    s->active.store(false, std::memory_order_release);
+                    impl_->handles.erase(s->handle);
+                    dropped_entries.push_back(std::move(s));
+                    ++removed;
+                }
+                dyn->native_subs.clear();
+                retired_providers.push_back(std::move(dyn));
+                it = impl_->dyn_list.erase(it);
+                dyn_changed = true;
+            } else {
+                for (auto sit = dyn->native_subs.begin(); sit != dyn->native_subs.end();) {
+                    if ((*sit)->owner == owner) {
+                        (*sit)->active.store(false, std::memory_order_release);
+                        const KilnHandle sh = (*sit)->handle;
+                        impl_->handles.erase(sh);
+                        dyn_unsubs.emplace_back(dyn, sh);
+                        dropped_entries.push_back(std::move(*sit));
+                        sit = dyn->native_subs.erase(sit);
+                        ++removed;
+                    } else {
+                        ++sit;
+                    }
+                }
+                ++it;
+            }
+        }
+        if (dyn_changed) {
+            impl_->dyn_count.store(static_cast<uint32_t>(impl_->dyn_list.size()), std::memory_order_release);
+        }
     }
 
+    for (auto& [dyn, sh] : dyn_unsubs) {
+        if (dyn->on_unsub && !dyn->retired.load(std::memory_order_acquire)) {
+            try {
+                dyn->on_unsub(dyn->host_ctx, dyn->generation, sh);
+            } catch (...) {
+            }
+        }
+    }
+    dyn_unsubs.clear();
     dropped_entries.clear();
     dropped_taps.clear();
+    retired_providers.clear();
     for (auto& p : old_entry_plans) ebr::retire(std::move(p));
     for (auto& p : old_tap_plans) ebr::retire(std::move(p));
     ebr::reclaim();
-    if (removed > 0 && impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    if ((removed > 0 || dyn_changed) && impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
     return removed;
+}
+
+// ---- Private Managed-Host Dynamic Community Functions ---------------------------------------------------------------
+
+uint32_t GameFunctionsCore::derive_dynamic_stable_id(std::string_view id) noexcept {
+    return derive_dynamic_stable_id_impl(id);
+}
+
+uint32_t GameFunctionsCore::derive_dynamic_id(std::string_view id) const noexcept {
+    if (impl_->env.derive_dynamic_id_for_test) {
+        try {
+            return impl_->env.derive_dynamic_id_for_test(impl_->env.ctx, id);
+        } catch (...) {
+            return 0u;
+        }
+    }
+    return derive_dynamic_stable_id_impl(id);
+}
+
+KilnResult GameFunctionsCore::publish_dynamic(const dynamic_host::KilnDynamicGameFuncDesc* desc,
+                                              dynamic_host::KilnDynamicPublishOut* out) {
+    if (!desc || desc->size != sizeof(dynamic_host::KilnDynamicGameFuncDesc) || !out ||
+        out->size != sizeof(dynamic_host::KilnDynamicPublishOut)) {
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    if (!desc->host_ctx || !desc->call_fn || !desc->release_fn) return KILN_ERR_INVALID_ARGUMENT;
+    if ((desc->flags & ~kKnownDynFlags) != 0) return KILN_ERR_INVALID_ARGUMENT;
+    if (desc->side != KILN_GF_SIDE_SERVER && desc->side != KILN_GF_SIDE_CLIENT && desc->side != KILN_GF_SIDE_BOTH)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (desc->thread != KILN_GF_THREAD_ANY && desc->thread != KILN_GF_THREAD_SERVER_TICK &&
+        desc->thread != KILN_GF_THREAD_CLIENT_MAIN) {
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    if (desc->modes == 0u || (desc->modes & ~kAllEntryModes) != 0u) return KILN_ERR_INVALID_ARGUMENT;
+    if ((desc->modes & KILN_GF_MODE_CANCEL) != 0u && (desc->modes & KILN_GF_MODE_BEFORE) == 0u)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (desc->state != KILN_GF_STATE_RESOLVED && desc->state != KILN_GF_STATE_HOOKED &&
+        desc->state != KILN_GF_STATE_FAULTED && desc->state != KILN_GF_STATE_UNAVAILABLE) {
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+
+    const bool native_callable = (desc->flags & KILN_GF_DYN_NATIVE_CALLABLE) != 0;
+    if (native_callable) {
+        if (!desc->on_sub || !desc->on_unsub) return KILN_ERR_INVALID_ARGUMENT;
+        if (desc->arg_count < 1u || desc->arg_count > 7u) return KILN_ERR_INVALID_ARGUMENT;
+        const uint32_t expected_stack = desc->arg_count > 4u ? (desc->arg_count - 4u) : 0u;
+        if (desc->stack_args != expected_stack) return KILN_ERR_INVALID_ARGUMENT;
+    } else {
+        if (desc->on_sub && !desc->on_unsub) return KILN_ERR_INVALID_ARGUMENT;
+        if (desc->arg_count > 7u || desc->stack_args > 3u) return KILN_ERR_INVALID_ARGUMENT;
+    }
+
+    if (!str_valid(desc->id) || !str_valid(desc->owner_id) || !str_valid(desc->display_name) ||
+        !str_valid(desc->version)) {
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    const std::string_view id_sv = sv(desc->id);
+    const std::string_view owner_sv = sv(desc->owner_id);
+    const std::string_view dn_sv = sv(desc->display_name);
+    const std::string_view ver_sv = sv(desc->version);
+    if (!valid_dynamic_canonical_id(id_sv, owner_sv)) return KILN_ERR_INVALID_ARGUMENT;
+    if (dn_sv.size() > kMaxDynamicDisplayLen || ver_sv.size() > kMaxDynamicVersionLen)
+        return KILN_ERR_INVALID_ARGUMENT;
+
+    // Provider owner must be alive, created by the managed host, and match "mod:<owner_id>".
+    if (desc->provider_owner == 0) return KILN_ERR_INVALID_ARGUMENT;
+    if (!impl_->env.owner_is_managed_host || !impl_->env.owner_is_managed_host(impl_->env.ctx, desc->provider_owner))
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (!impl_->owner_is_alive(desc->provider_owner)) return KILN_ERR_REVOKED;
+    const std::string expected_owner_name = std::string("mod:") + std::string(owner_sv);
+    if (impl_->name_of_owner(desc->provider_owner) != expected_owner_name) return KILN_ERR_INVALID_ARGUMENT;
+
+    const std::string id_str(id_sv);
+    // Built-in catalog IDs are reserved and always take precedence.
+    if (impl_->by_id.find(id_str) != impl_->by_id.end()) return KILN_ERR_INVALID_ARGUMENT;
+
+    const uint32_t sid = derive_dynamic_id(id_sv);
+    if (sid < KILN_GF_DYNAMIC_ID_MIN || sid > KILN_GF_DYNAMIC_ID_MAX) return KILN_ERR_INVALID_ARGUMENT;
+    if (impl_->find_func_idx(sid) != kNoIndex) return KILN_ERR_INVALID_ARGUMENT;
+
+    auto entry = std::make_shared<DynamicEntry>();
+    entry->stable_id = sid;
+    entry->provider_owner = desc->provider_owner;
+    entry->id = id_str;
+    entry->owner_id = std::string(owner_sv);
+    entry->display_name = dn_sv.empty() ? default_dynamic_display_name(id_sv) : std::string(dn_sv);
+    entry->version = std::string(ver_sv);
+    entry->side = desc->side;
+    entry->thread = desc->thread;
+    entry->modes = desc->modes;
+    entry->dyn_flags = desc->flags;
+    entry->arg_count = desc->arg_count;
+    entry->stack_args = desc->stack_args;
+    entry->side_ok = side_matches(impl_->env.side, desc->side);
+    entry->summary_state = desc->state;
+    entry->state_fast.store(entry->side_ok ? desc->state : KILN_GF_STATE_UNAVAILABLE, std::memory_order_relaxed);
+
+    uint64_t gen = 0;
+    {
+        std::lock_guard l(impl_->mu);
+        if (impl_->dyn_by_id.find(id_str) != impl_->dyn_by_id.end()) return KILN_ERR_INVALID_ARGUMENT;
+        if (impl_->dyn_by_stable.find(sid) != impl_->dyn_by_stable.end()) return KILN_ERR_INVALID_ARGUMENT;
+        const auto hist = impl_->dyn_id_history.find(sid);
+        if (hist != impl_->dyn_id_history.end() && hist->second != id_str) {
+            return KILN_ERR_INVALID_ARGUMENT;  // Retained collision check across retirement.
+        }
+        gen = impl_->next_dyn_gen++;
+        entry->generation = gen;
+        // Commit callbacks only once admitted so failed publishes never invoke release_fn.
+        entry->host_ctx = desc->host_ctx;
+        entry->call_fn = desc->call_fn;
+        entry->on_sub = desc->on_sub;
+        entry->on_unsub = desc->on_unsub;
+        entry->release_fn = desc->release_fn;
+
+        impl_->dyn_id_history.emplace(sid, id_str);
+        impl_->dyn_by_stable.emplace(sid, entry);
+        impl_->dyn_by_id.emplace(id_str, entry);
+        auto pos = std::lower_bound(impl_->dyn_list.begin(), impl_->dyn_list.end(), id_str,
+                                    [](const auto& a, const std::string& b) { return a->id < b; });
+        impl_->dyn_list.insert(pos, entry);
+        impl_->dyn_count.store(static_cast<uint32_t>(impl_->dyn_list.size()), std::memory_order_release);
+    }
+
+    out->size = sizeof(dynamic_host::KilnDynamicPublishOut);
+    out->stable_id = sid;
+    out->generation = gen;
+    if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    return KILN_OK;
+}
+
+KilnResult GameFunctionsCore::sync_dynamic(uint32_t stable_id, uint64_t generation,
+                                           const dynamic_host::KilnDynamicSyncDesc* sync) {
+    if (!sync || sync->size != sizeof(dynamic_host::KilnDynamicSyncDesc) || generation == 0)
+        return KILN_ERR_INVALID_ARGUMENT;
+    if (sync->state != KILN_GF_STATE_RESOLVED && sync->state != KILN_GF_STATE_HOOKED &&
+        sync->state != KILN_GF_STATE_FAULTED && sync->state != KILN_GF_STATE_UNAVAILABLE) {
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    if ((sync->sub_summary_count > 0 && !sync->sub_summaries) ||
+        (sync->override_summary_count > 0 && !sync->override_summaries)) {
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+
+    const size_t sub_n = std::min<size_t>(sync->sub_summary_count, kMaxDynamicSubSummaries);
+    const size_t ov_n = std::min<size_t>(sync->override_summary_count, kMaxDynamicSubSummaries);
+    std::vector<DynamicSubSummaryCopy> subs;
+    std::vector<DynamicSubSummaryCopy> ovs;
+    subs.reserve(sub_n);
+    ovs.reserve(ov_n);
+    for (size_t i = 0; i < sub_n; ++i) {
+        const auto& s = sync->sub_summaries[i];
+        if (!str_valid(s.owner) || !str_valid(s.label)) return KILN_ERR_INVALID_ARGUMENT;
+        subs.push_back(DynamicSubSummaryCopy{s.phase, s.priority, std::string(sv(s.owner)), std::string(sv(s.label))});
+    }
+    for (size_t i = 0; i < ov_n; ++i) {
+        const auto& o = sync->override_summaries[i];
+        if (!str_valid(o.owner) || !str_valid(o.label)) return KILN_ERR_INVALID_ARGUMENT;
+        ovs.push_back(DynamicSubSummaryCopy{o.phase, o.priority, std::string(sv(o.owner)), std::string(sv(o.label))});
+    }
+
+    bool changed = false;
+    {
+        std::lock_guard l(impl_->mu);
+        const auto it = impl_->dyn_by_stable.find(stable_id);
+        if (it == impl_->dyn_by_stable.end() || it->second->generation != generation) return KILN_ERR_NOT_FOUND;
+        auto& e = *it->second;
+        if (e.retired.load(std::memory_order_acquire)) return KILN_ERR_NOT_FOUND;
+        const uint32_t next_state = e.frozen.load(std::memory_order_acquire) ? KILN_GF_STATE_UNAVAILABLE : sync->state;
+        const bool avail =
+            e.side_ok && (next_state == KILN_GF_STATE_RESOLVED || next_state == KILN_GF_STATE_HOOKED);
+        e.summary_state = next_state;
+        e.subscriber_count = sync->subscriber_count;
+        e.override_count = sync->override_count;
+        e.conflict_count = (avail && sync->override_count >= 2u) ? 1u : 0u;
+        e.subscribers = std::move(subs);
+        e.overrides = std::move(ovs);
+        e.state_fast.store(e.side_ok ? next_state : KILN_GF_STATE_UNAVAILABLE, std::memory_order_release);
+        changed = true;
+    }
+    if (changed && impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    return KILN_OK;
+}
+
+void GameFunctionsCore::record_dynamic_call(uint32_t stable_id, uint64_t generation, bool faulted) noexcept {
+    if (generation == 0 || impl_->dyn_count.load(std::memory_order_acquire) == 0) return;
+    std::shared_ptr<DynamicEntry> entry;
+    {
+        std::lock_guard l(impl_->mu);
+        const auto it = impl_->dyn_by_stable.find(stable_id);
+        if (it == impl_->dyn_by_stable.end() || it->second->generation != generation) return;
+        entry = it->second;
+    }
+    entry->call_count.fetch_add(1, std::memory_order_relaxed);
+    if (faulted) entry->fault_count.fetch_add(1, std::memory_order_relaxed);
+}
+
+KilnResult GameFunctionsCore::freeze_dynamic(uint32_t stable_id, uint64_t generation, uint32_t state) {
+    if (generation == 0) return KILN_ERR_INVALID_ARGUMENT;
+    if (state != KILN_GF_STATE_FAULTED && state != KILN_GF_STATE_UNAVAILABLE) return KILN_ERR_INVALID_ARGUMENT;
+    {
+        std::lock_guard l(impl_->mu);
+        const auto it = impl_->dyn_by_stable.find(stable_id);
+        if (it == impl_->dyn_by_stable.end() || it->second->generation != generation) return KILN_ERR_NOT_FOUND;
+        auto& e = *it->second;
+        e.frozen.store(true, std::memory_order_release);
+        e.summary_state = state;
+        e.conflict_count = 0;
+        e.state_fast.store(state, std::memory_order_release);
+    }
+    if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    return KILN_OK;
+}
+
+KilnResult GameFunctionsCore::retire_dynamic(uint32_t stable_id, uint64_t generation) {
+    if (generation == 0) return KILN_ERR_INVALID_ARGUMENT;
+    std::shared_ptr<DynamicEntry> retired;
+    std::vector<std::shared_ptr<SubRecord>> dropped_subs;
+    {
+        std::lock_guard l(impl_->mu);
+        const auto it = impl_->dyn_by_stable.find(stable_id);
+        if (it == impl_->dyn_by_stable.end() || it->second->generation != generation) return KILN_ERR_NOT_FOUND;
+        retired = std::move(it->second);
+        impl_->dyn_by_stable.erase(it);
+        impl_->dyn_by_id.erase(retired->id);
+        auto lit = std::find_if(impl_->dyn_list.begin(), impl_->dyn_list.end(),
+                                [&](const auto& e) { return e.get() == retired.get(); });
+        if (lit != impl_->dyn_list.end()) impl_->dyn_list.erase(lit);
+        impl_->dyn_count.store(static_cast<uint32_t>(impl_->dyn_list.size()), std::memory_order_release);
+
+        retired->frozen.store(true, std::memory_order_release);
+        retired->retired.store(true, std::memory_order_release);
+        retired->state_fast.store(KILN_GF_STATE_UNAVAILABLE, std::memory_order_release);
+        retired->summary_state = KILN_GF_STATE_UNAVAILABLE;
+        retired->conflict_count = 0;
+
+        for (auto& s : retired->native_subs) {
+            s->active.store(false, std::memory_order_release);
+            impl_->handles.erase(s->handle);
+            dropped_subs.push_back(std::move(s));
+        }
+        retired->native_subs.clear();
+    }
+    // Drop native subscriber records and retired DynamicEntry outside mu. If no calls are in flight,
+    // ~DynamicEntry() fires release_fn(host_ctx) immediately; otherwise it fires when the last in-flight
+    // call releases its pinned shared_ptr<DynamicEntry>.
+    dropped_subs.clear();
+    retired.reset();
+    if (impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    return KILN_OK;
+}
+
+KilnResult GameFunctionsCore::invoke_dynamic_sub(uint32_t stable_id, uint64_t generation, KilnHandle sub_handle,
+                                                 KilnGameFuncCall* call, dynamic_host::DynamicOrigFn orig_fn,
+                                                 void* orig_ctx, dynamic_host::KilnDynamicInvokeOut* out) {
+    if (!call || call->size < sizeof(KilnGameFuncCall) || !call->frame || !out ||
+        out->size < sizeof(dynamic_host::KilnDynamicInvokeOut) || generation == 0 || sub_handle == 0) {
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    out->size = sizeof(dynamic_host::KilnDynamicInvokeOut);
+    out->orig_called = 0;
+    out->orig_rc = KILN_OK;
+    out->faulted = 0;
+
+    std::shared_ptr<DynamicEntry> entry;
+    std::shared_ptr<SubRecord> sub;
+    {
+        std::lock_guard l(impl_->mu);
+        const auto dit = impl_->dyn_by_stable.find(stable_id);
+        if (dit == impl_->dyn_by_stable.end() || dit->second->generation != generation) return KILN_ERR_NOT_FOUND;
+        entry = dit->second;
+        if (entry->retired.load(std::memory_order_acquire)) return KILN_ERR_NOT_FOUND;
+        auto sit = std::find_if(entry->native_subs.begin(), entry->native_subs.end(),
+                                [sub_handle](const auto& s) { return s->handle == sub_handle; });
+        if (sit == entry->native_subs.end() || !(*sit)->active.load(std::memory_order_acquire))
+            return KILN_ERR_NOT_FOUND;
+        sub = *sit;
+    }
+
+    // Check subscriber owner is still alive outside mu.
+    if (!impl_->owner_is_alive(sub->owner)) return KILN_ERR_REVOKED;
+
+    call->func_id = entry->stable_id;
+    call->handle = sub->handle;
+    call->reserved = nullptr;
+
+    OrigContext orig_ctx_obj{};
+    bool ok = false;
+    if (orig_fn != nullptr) {
+        orig_ctx_obj.core = this;
+        orig_ctx_obj.expected_call = call;
+        orig_ctx_obj.frame = call->frame;
+        orig_ctx_obj.orig_mode = OrigMode::DynamicHost;
+        orig_ctx_obj.dyn_orig_fn = orig_fn;
+        orig_ctx_obj.dyn_orig_ctx = orig_ctx;
+        OrigScope scope(orig_ctx_obj);
+        call->reserved = &orig_ctx_obj;
+        if (impl_->env.guarded_invoke_sub) {
+            ok = impl_->env.guarded_invoke_sub(impl_->env.ctx, sub->fn, call, sub->user, &orig_ctx_obj.in_original);
+        } else {
+            try {
+                sub->fn(call, sub->user);
+                ok = true;
+            } catch (...) {
+                ok = false;
+            }
+        }
+        call->reserved = nullptr;
+        out->orig_called = orig_ctx_obj.called ? 1u : 0u;
+        out->orig_rc = orig_ctx_obj.orig_rc;
+    } else {
+        if (impl_->env.guarded_invoke_sub) {
+            ok = impl_->env.guarded_invoke_sub(impl_->env.ctx, sub->fn, call, sub->user, nullptr);
+        } else {
+            try {
+                sub->fn(call, sub->user);
+                ok = true;
+            } catch (...) {
+                ok = false;
+            }
+        }
+    }
+
+    if (!ok) {
+        out->faulted = 1u;
+        impl_->disable_dynamic_faulted(entry, sub->owner, sub->handle, phase_name_of(sub->phase));
+    }
+    return KILN_OK;
+}
+
+KilnResult GameFunctionsCore::disable_dynamic_sub(uint32_t stable_id, uint64_t generation, KilnHandle sub_handle,
+                                                  uint32_t phase) {
+    if (generation == 0 || sub_handle == 0) return KILN_ERR_INVALID_ARGUMENT;
+    std::shared_ptr<DynamicEntry> entry;
+    KilnOwner sub_owner = 0;
+    {
+        std::lock_guard l(impl_->mu);
+        const auto dit = impl_->dyn_by_stable.find(stable_id);
+        if (dit == impl_->dyn_by_stable.end() || dit->second->generation != generation) return KILN_ERR_NOT_FOUND;
+        entry = dit->second;
+        auto sit = std::find_if(entry->native_subs.begin(), entry->native_subs.end(),
+                                [sub_handle](const auto& s) { return s->handle == sub_handle; });
+        if (sit == entry->native_subs.end()) return KILN_ERR_NOT_FOUND;
+        sub_owner = (*sit)->owner;
+    }
+    impl_->disable_dynamic_faulted(entry, sub_owner, sub_handle, phase_name_of(phase));
+    return KILN_OK;
+}
+
+KilnResult GameFunctionsCore::read_entry_text(uint32_t stable_id, uint32_t field, char* buf, size_t cap,
+                                              size_t* out_len) {
+    if (!buf && cap > 0) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t idx = impl_->find_func_idx(stable_id);
+    if (idx != kNoIndex) {
+        const auto& cf = impl_->cold_funcs[idx];
+        switch (field) {
+            case KILN_GF_TEXT_ID: return copy_out(cf.id, buf, cap, out_len);
+            case KILN_GF_TEXT_DISPLAY_NAME: return copy_out(cf.display_name, buf, cap, out_len);
+            case KILN_GF_TEXT_OWNER: return copy_out(std::string(), buf, cap, out_len);
+            case KILN_GF_TEXT_VERSION: return copy_out(std::string(), buf, cap, out_len);
+            default: return KILN_ERR_INVALID_ARGUMENT;
+        }
+    }
+    std::shared_ptr<DynamicEntry> dyn;
+    {
+        std::lock_guard l(impl_->mu);
+        const auto dit = impl_->dyn_by_stable.find(stable_id);
+        if (dit == impl_->dyn_by_stable.end()) return KILN_ERR_NOT_FOUND;
+        dyn = dit->second;
+    }
+    switch (field) {
+        case KILN_GF_TEXT_ID: return copy_out(dyn->id, buf, cap, out_len);
+        case KILN_GF_TEXT_DISPLAY_NAME: return copy_out(dyn->display_name, buf, cap, out_len);
+        case KILN_GF_TEXT_OWNER: return copy_out(dyn->owner_id, buf, cap, out_len);
+        case KILN_GF_TEXT_VERSION: return copy_out(dyn->version, buf, cap, out_len);
+        default: return KILN_ERR_INVALID_ARGUMENT;
+    }
 }
 
 // ---- Direct Call, Prepare Call & Original Invocation ----------------------------------------------------------------
@@ -3231,7 +4255,46 @@ KilnResult GameFunctionsCore::call(KilnOwner owner, uint32_t stable_id, KilnCall
     if (!oa.alive) return KILN_ERR_REVOKED;
 
     const uint32_t func_idx = impl_->find_func_idx(stable_id);
-    if (func_idx == kNoIndex) return KILN_ERR_NOT_FOUND;
+    if (func_idx == kNoIndex) {
+        if (impl_->dyn_count.load(std::memory_order_acquire) == 0) return KILN_ERR_NOT_FOUND;
+        std::shared_ptr<DynamicEntry> dyn;
+        {
+            std::lock_guard l(impl_->mu);
+            const auto dit = impl_->dyn_by_stable.find(stable_id);
+            if (dit == impl_->dyn_by_stable.end()) return KILN_ERR_NOT_FOUND;
+            dyn = dit->second;
+        }
+        if (dyn->retired.load(std::memory_order_acquire) || dyn->frozen.load(std::memory_order_acquire))
+            return KILN_ERR_UNAVAILABLE;
+        if ((dyn->modes & KILN_GF_MODE_CALL) == 0) return KILN_GF_ERR_MODE_DENIED;
+        if (!dyn->side_ok) return KILN_GF_ERR_WRONG_SIDE;
+        if ((dyn->dyn_flags & KILN_GF_DYN_NATIVE_CALLABLE) == 0) return KILN_GF_ERR_INCOMPATIBLE_SIGNATURE;
+        if (!impl_->owner_is_alive(dyn->provider_owner)) {
+            dyn->frozen.store(true, std::memory_order_release);
+            dyn->state_fast.store(KILN_GF_STATE_UNAVAILABLE, std::memory_order_release);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        const uint32_t st = dyn->state_fast.load(std::memory_order_acquire);
+        if (st == KILN_GF_STATE_FAULTED) return KILN_GF_ERR_FAULTED;
+        if (st != KILN_GF_STATE_RESOLVED && st != KILN_GF_STATE_HOOKED) return KILN_ERR_UNAVAILABLE;
+        if (dyn->thread != KILN_GF_THREAD_ANY && impl_->env.on_thread &&
+            !impl_->env.on_thread(impl_->env.ctx, dyn->thread)) {
+            return KILN_ERR_WRONG_THREAD;
+        }
+        if (dyn->stack_args > 0 && !frame->stack) return KILN_ERR_INVALID_ARGUMENT;
+        KilnResult rc = KILN_ERR_UNAVAILABLE;
+        try {
+            rc = dyn->call_fn(dyn->host_ctx, owner, dyn->stable_id, dyn->generation, frame);
+        } catch (...) {
+            rc = KILN_GF_ERR_FAULTED;
+        }
+        if (rc == KILN_OK) {
+            dyn->call_count.fetch_add(1, std::memory_order_relaxed);
+        } else if (rc == KILN_GF_ERR_FAULTED) {
+            dyn->fault_count.fetch_add(1, std::memory_order_relaxed);
+        }
+        return rc;
+    }
     const Impl::HotFunc& hf = impl_->hot_funcs[func_idx];
 
     if ((hf.modes & KILN_GF_MODE_CALL) == 0) return KILN_GF_ERR_MODE_DENIED;
@@ -3275,7 +4338,14 @@ KilnResult GameFunctionsCore::call_ex(KilnOwner owner, uint32_t stable_id, KilnC
     if (!oa.alive) return KILN_ERR_REVOKED;
 
     const uint32_t func_idx = impl_->find_func_idx(stable_id);
-    if (func_idx == kNoIndex) return KILN_ERR_NOT_FOUND;
+    if (func_idx == kNoIndex) {
+        // Bypass flags (BYPASS_ALL / DOWNSTREAM) are visibly refused on dynamic community entries.
+        if (impl_->dyn_count.load(std::memory_order_acquire) != 0) {
+            std::lock_guard l(impl_->mu);
+            if (impl_->dyn_by_stable.find(stable_id) != impl_->dyn_by_stable.end()) return KILN_GF_ERR_MODE_DENIED;
+        }
+        return KILN_ERR_NOT_FOUND;
+    }
     const Impl::HotFunc& hf = impl_->hot_funcs[func_idx];
 
     if ((hf.modes & KILN_GF_MODE_CALL) == 0) return KILN_GF_ERR_MODE_DENIED;
@@ -3362,7 +4432,32 @@ KilnResult GameFunctionsCore::prepare_call(KilnOwner owner, uint32_t stable_id, 
     if (!oa.alive) return KILN_ERR_REVOKED;
 
     const uint32_t func_idx = impl_->find_func_idx(stable_id);
-    if (func_idx == kNoIndex) return KILN_ERR_NOT_FOUND;
+    if (func_idx == kNoIndex) {
+        if (impl_->dyn_count.load(std::memory_order_acquire) == 0) return KILN_ERR_NOT_FOUND;
+        std::shared_ptr<DynamicEntry> dyn;
+        {
+            std::lock_guard l(impl_->mu);
+            const auto dit = impl_->dyn_by_stable.find(stable_id);
+            if (dit == impl_->dyn_by_stable.end()) return KILN_ERR_NOT_FOUND;
+            dyn = dit->second;
+        }
+        if (flags != 0) return KILN_GF_ERR_MODE_DENIED;
+        if (dyn->retired.load(std::memory_order_acquire) || dyn->frozen.load(std::memory_order_acquire))
+            return KILN_ERR_UNAVAILABLE;
+        if ((dyn->modes & KILN_GF_MODE_CALL) == 0) return KILN_GF_ERR_MODE_DENIED;
+        if (!dyn->side_ok) return KILN_GF_ERR_WRONG_SIDE;
+        if ((dyn->dyn_flags & KILN_GF_DYN_NATIVE_CALLABLE) == 0) return KILN_GF_ERR_INCOMPATIBLE_SIGNATURE;
+        if (!impl_->owner_is_alive(dyn->provider_owner)) return KILN_ERR_UNAVAILABLE;
+        const uint32_t st = dyn->state_fast.load(std::memory_order_acquire);
+        if (st == KILN_GF_STATE_FAULTED) return KILN_GF_ERR_FAULTED;
+        if (st != KILN_GF_STATE_RESOLVED && st != KILN_GF_STATE_HOOKED) return KILN_ERR_UNAVAILABLE;
+        if (dyn->thread != KILN_GF_THREAD_ANY && impl_->env.on_thread &&
+            !impl_->env.on_thread(impl_->env.ctx, dyn->thread)) {
+            return KILN_ERR_WRONG_THREAD;
+        }
+        // Dynamic entries never expose a direct native address; callers must route through call().
+        return KILN_GF_ERR_USE_SLOW_CALL;
+    }
     const Impl::HotFunc& hf = impl_->hot_funcs[func_idx];
 
     if ((hf.modes & KILN_GF_MODE_CALL) == 0) return KILN_GF_ERR_MODE_DENIED;
@@ -3447,8 +4542,11 @@ KilnResult GameFunctionsCore::call_original(KilnGameFuncCall* call) {
         explicit InOriginalGuard(volatile bool& f) noexcept : flag(f) { flag = true; }
         ~InOriginalGuard() { flag = false; }
     } orig_guard(found->in_original);
-    const KilnResult rc = impl_->run_original(found->func_idx, found->fake, found->frame, found->orig_mode,
-                                              found->direct_target, found->nstack);
+    const KilnResult rc = (found->orig_mode == OrigMode::DynamicHost)
+                              ? (found->dyn_orig_fn ? found->dyn_orig_fn(found->dyn_orig_ctx, found->frame)
+                                                    : KILN_ERR_UNAVAILABLE)
+                              : impl_->run_original(found->func_idx, found->fake, found->frame, found->orig_mode,
+                                                    found->direct_target, found->nstack);
     found->orig_rc = rc;
     found->saved_rax = found->frame->rax;
     std::memcpy(found->saved_xmm0r, found->frame->xmm0r, sizeof(found->saved_xmm0r));
@@ -3474,7 +4572,13 @@ void GameFunctionsCore::dispatch_tap(uint32_t func_idx, uint32_t tap_idx, KilnRe
 KilnResult GameFunctionsCore::set_fake(uint32_t stable_id, KilnGameFuncFakeFn fn, void* user, KilnHandle* out) {
     if (!fn || !out) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t func_idx = impl_->find_func_idx(stable_id);
-    if (func_idx == kNoIndex) return KILN_ERR_NOT_FOUND;
+    if (func_idx == kNoIndex) {
+        if (impl_->dyn_count.load(std::memory_order_acquire) != 0) {
+            std::lock_guard l(impl_->mu);
+            if (impl_->dyn_by_stable.find(stable_id) != impl_->dyn_by_stable.end()) return KILN_GF_ERR_MODE_DENIED;
+        }
+        return KILN_ERR_NOT_FOUND;
+    }
 
     std::shared_ptr<FakeRecord> old_fake;
     KilnHandle h = 0;
@@ -3518,7 +4622,13 @@ KilnResult GameFunctionsCore::clear_fake(KilnHandle h) {
 KilnResult GameFunctionsCore::invoke_hook_for_test(uint32_t stable_id, KilnCallFrame* frame, uintptr_t caller) {
     if (!frame) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t func_idx = impl_->find_func_idx(stable_id);
-    if (func_idx == kNoIndex) return KILN_ERR_NOT_FOUND;
+    if (func_idx == kNoIndex) {
+        if (impl_->dyn_count.load(std::memory_order_acquire) != 0) {
+            std::lock_guard l(impl_->mu);
+            if (impl_->dyn_by_stable.find(stable_id) != impl_->dyn_by_stable.end()) return KILN_GF_ERR_MODE_DENIED;
+        }
+        return KILN_ERR_NOT_FOUND;
+    }
     if (impl_->hot_funcs[func_idx].stack_args > 0 && !frame->stack) return KILN_ERR_INVALID_ARGUMENT;
     return impl_->dispatch_entry_impl(func_idx, frame, caller, OrigMode::TestNoop);
 }
@@ -3599,7 +4709,7 @@ KilnResult GameFunctionsCore::resolve_address(uintptr_t addr, char* buf, size_t 
 std::string GameFunctionsCore::report_json_string() {
     using ojson = nlohmann::ordered_json;
 
-    // Evaluate capability flags outside mu_ so env_.feature_on is never called under lock.
+    // Evaluate capability flags and dynamic provider liveness outside mu_ so env callbacks never run under lock.
     std::vector<bool> fn_caps(impl_->num_funcs, true);
     std::vector<bool> tap_caps(impl_->num_taps, true);
     for (uint32_t i = 0; i < impl_->num_funcs; ++i) {
@@ -3607,6 +4717,15 @@ std::string GameFunctionsCore::report_json_string() {
     }
     for (uint32_t flat = 0; flat < impl_->num_taps; ++flat) {
         tap_caps[flat] = impl_->tap_capability_enabled(flat);
+    }
+    std::vector<std::shared_ptr<DynamicEntry>> dyn_snap;
+    if (impl_->dyn_count.load(std::memory_order_acquire) != 0) {
+        std::lock_guard l(impl_->mu);
+        dyn_snap = impl_->dyn_list;
+    }
+    std::vector<bool> dyn_alive(dyn_snap.size(), true);
+    for (size_t di = 0; di < dyn_snap.size(); ++di) {
+        dyn_alive[di] = impl_->owner_is_alive(dyn_snap[di]->provider_owner);
     }
 
     uint64_t cnt_registered = impl_->num_funcs;
@@ -3728,6 +4847,69 @@ std::string GameFunctionsCore::report_json_string() {
                 if (!jtaps.empty()) jf["taps"] = std::move(jtaps);
                 jfuncs.push_back(std::move(jf));
             }
+        }
+
+        // Dynamic community game functions live in the same registry and report_json stream.
+        for (size_t di = 0; di < dyn_snap.size(); ++di) {
+            const auto& e = *dyn_snap[di];
+            if (e.retired.load(std::memory_order_acquire)) continue;
+            ++cnt_registered;
+            const uint32_t st = Impl::compute_dynamic_state(e, e.summary_state, dyn_alive[di]);
+            const bool avail = (st == KILN_GF_STATE_RESOLVED || st == KILN_GF_STATE_HOOKED);
+            if (avail) ++cnt_resolved;
+            if (st == KILN_GF_STATE_HOOKED) ++cnt_hooked;
+
+            const uint64_t fcalls = e.call_count.load(std::memory_order_relaxed);
+            const uint64_t ffaults = e.fault_count.load(std::memory_order_relaxed);
+            cnt_calls += fcalls;
+            cnt_faults += ffaults;
+            cnt_subscribers += e.subscriber_count;
+            cnt_overrides += e.override_count;
+
+            const bool has_conflict = avail && e.overrides.size() >= 2;
+            if (has_conflict) {
+                ++cnt_conflicts;
+                const auto& win = e.overrides.back();
+                ojson losers = ojson::array();
+                for (size_t k = 0; k + 1 < e.overrides.size(); ++k) {
+                    losers.push_back({{"owner", e.overrides[k].owner}, {"label", e.overrides[k].label}});
+                }
+                jconflicts.push_back({
+                    {"function", e.id},
+                    {"displayName", e.display_name},
+                    {"symbol", ""},
+                    {"kind", "override"},
+                    {"winner", win.owner},
+                    {"winnerLabel", win.label},
+                    {"losers", std::move(losers)},
+                });
+            }
+
+            ojson jsubs = ojson::array();
+            for (const auto& s : e.subscribers) {
+                jsubs.push_back({
+                    {"owner", s.owner},
+                    {"phase", phase_name_of(s.phase)},
+                    {"priority", s.priority},
+                    {"label", s.label},
+                });
+            }
+            ojson jf;
+            jf["id"] = e.id;
+            jf["stableId"] = e.stable_id;
+            jf["displayName"] = e.display_name;
+            jf["symbol"] = "";
+            jf["capability"] = "";
+            jf["side"] = side_name_of(e.side);
+            jf["stability"] = "community";
+            jf["owner"] = e.owner_id;
+            if (!e.version.empty()) jf["version"] = e.version;
+            jf["state"] = state_name_of(st);
+            jf["hooked"] = (st == KILN_GF_STATE_HOOKED);
+            jf["calls"] = fcalls;
+            jf["faults"] = ffaults;
+            jf["subscribers"] = std::move(jsubs);
+            jfuncs.push_back(std::move(jf));
         }
     }
 
