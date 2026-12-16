@@ -2004,26 +2004,38 @@ KilnResult KILN_CALL t_disconnected_native(KilnEntity e, uint32_t* out_ids, uint
     *out_count = 0;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!W || !H_UNLOCKED) return KILN_ERR_UNAVAILABLE;
+    const auto R = request_layout();
+    const bool use_refl = R && R->unlocked_why.empty() && R->unlocked.slots > 0 && R->unlocked.slots <= 256;
+    const uint32_t expect_sz = use_refl ? R->unlocked.size : static_cast<uint32_t>(kUnlocked);
+    const uint32_t ids_off = use_refl ? R->unlocked.ids : static_cast<uint32_t>(kU_Ids);
+    const uint32_t levels_off = use_refl ? R->unlocked.levels : static_cast<uint32_t>(kU_Levels);
+    const int slots = use_refl ? static_cast<int>(R->unlocked.slots) : 256;
     uint32_t sz = 0;
     const auto* u = static_cast<const uint8_t*>(W->component(e, H_UNLOCKED, &sz));
-    if (!u || sz != kUnlocked) return KILN_ERR_NOT_FOUND;
-    uint32_t ids[256];
-    uint8_t levels[256];
-    if (!g_read(u + kU_Ids, ids, sizeof ids) || !g_read(u + kU_Levels, levels, sizeof levels)) return KILN_ERR_INTERNAL;
+    if (!u || sz != expect_sz) return KILN_ERR_NOT_FOUND;
+    uint32_t ids[256] = {};
+    uint8_t levels[256] = {};
+    if (!g_read(u + ids_off, ids, static_cast<size_t>(slots) * sizeof(uint32_t)) ||
+        !g_read(u + levels_off, levels, static_cast<size_t>(slots)))
+        return KILN_ERR_INTERNAL;
     repair::Plan plan;
-    if (!shadow::repair_plan_for_entity(KILN_WORLD_SERVER, e, ids, levels, 256, &plan)) {
+    if (!shadow::repair_plan_for_entity(KILN_WORLD_SERVER, e, ids, levels, slots, &plan)) {
         std::shared_ptr<const repair::Graph> graph;
         {
             std::lock_guard lock(g_repair_mu);
             graph = g_repair;
         }
         if (!graph) return KILN_OK;
-        plan = repair::plan(*graph, ids, levels, 256);
+        plan = repair::plan(*graph, ids, levels, slots);
     }
     const uint32_t n = static_cast<uint32_t>(plan.strip.size());
     *out_count = n;
     for (uint32_t i = 0; i < n && i < cap; ++i) out_ids[i] = ids[plan.strip[i]];
     return out_ids && n > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+KilnResult KILN_CALL t_bridge_state(int32_t set_remote, int32_t* out_active) {
+    return shadow::t_bridge_state(set_remote, out_active);
 }
 
 // A node of the game's tree: its price (SkillNodeById + F::cost, the u16 the unlock handler compares; S 0xbbcd9), its
@@ -2041,7 +2053,7 @@ const KilnSkillsApi kTable = {
     &t_simulate, &t_strips, &t_resource, &t_shadow_on, &t_shadow_nodes, &t_shadow_get, &t_shadow_set, &t_shadow_changes,
     &t_spent, &t_is_unlocked, &t_game_request, &t_shadow_scope, &t_shadow_level, &t_shadow_reset, &t_shadow_linked,
     &t_cost_set, &t_cost_paid, &t_cost_paid_set, &t_cost_discount, &t_cost_client, &t_cost_seq, &t_cost_wait, &t_cost_forget,
-    &t_cost_unlock, &t_disconnected_native,
+    &t_cost_unlock, &t_disconnected_native, &t_bridge_state,
 };
 
 // ------------------------------------------------------------------------------------------------ ticks ---------
@@ -2089,6 +2101,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { shadow::pre_client();
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event != KILN_WORLD_STOPPING) return;
     if (ev->kind == KILN_WORLD_SERVER) shadow::server_world_stopping();
+    if (ev->kind == KILN_WORLD_CLIENT) shadow::client_world_stopping();
     const uintptr_t T = g_api->singleton(ev->world, kstr("g38_skilltree::SkillTree"));
     std::lock_guard lock(g_mu);
     const size_t before = g_live.size();

@@ -76,7 +76,7 @@ inline ShadowGraph make_shadow_graph(const std::vector<ShadowNode>& shadow_nodes
             if (sg.nodes.count(other)) {
                 add_unique(sg.nodes[s.id].shadow_adj, other);
                 add_unique(sg.nodes[other].shadow_adj, s.id);
-            } else {
+            } else if (!native || native->at.count(other)) {
                 add_unique(sg.nodes[s.id].native_adj, other);
                 add_unique(sg.native_to_shadow[other], s.id);
             }

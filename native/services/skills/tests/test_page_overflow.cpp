@@ -1571,23 +1571,22 @@ void test_bridge_policy() {
         k.in.learn = true;
         CHECK(k.frame().learned == kEvasion);
 
-        // Respec on sidecar: spellblade cannot be unlearned while EvasionAttack has no Guardian path;
-        // once Guardian is learned, spellblade can be unlearned, and Guardian can also be unlearned via spellblade.
-        if (sidecar_size) {
-            k.in.respec = true;
-            hover(kSpellblade);
-            k.in.unlearn = true;
-            CHECK(k.frame().unlearned == 0);  // EvasionAttack hangs solely on spellblade!
-            set_unlocked(kGuardian, true);
-            hover(kGuardian);
-            k.in.unlearn = true;
-            CHECK(k.frame().unlearned == kGuardian);  // EvasionAttack stays anchored via spellblade!
-            set_unlocked(kGuardian, true);
-            hover(kSpellblade);
-            k.in.unlearn = true;
-            CHECK(k.frame().unlearned == kSpellblade);  // Guardian provides alternate native path!
-            k.in.respec = false;
-        }
+        // Respec with bridges enabled (!blocked): spellblade cannot be unlearned while EvasionAttack has no Guardian
+        // path; once Guardian is learned, Guardian can be unlearned via spellblade, and spellblade can be unlearned
+        // once Guardian provides an alternate native path (both inline <= 256 and sidecar > 256).
+        k.in.respec = true;
+        hover(kSpellblade);
+        k.in.unlearn = true;
+        CHECK(k.frame().unlearned == 0);  // EvasionAttack hangs solely on spellblade!
+        set_unlocked(kGuardian, true);
+        hover(kGuardian);
+        k.in.unlearn = true;
+        CHECK(k.frame().unlearned == kGuardian);  // EvasionAttack stays anchored via spellblade!
+        set_unlocked(kGuardian, true);
+        hover(kSpellblade);
+        k.in.unlearn = true;
+        CHECK(k.frame().unlearned == kSpellblade);  // Guardian provides alternate native path!
+        k.in.respec = false;
 
         // Case 2: Fallback (TreeConnected unavailable -> blocked == true):
         // With only sb_start + spellblade learned, EvasionAttack is NOT learnable (no broken Unlock button!).
@@ -1600,6 +1599,13 @@ void test_bridge_policy() {
         k.in.learn = true;
         CHECK(k.frame().learned == 0);  // shadow -> native blocked on BOTH inline and sidecar!
 
+        // A native node adjacent to BOTH a learned vanilla node (Guardian) AND a learned shadow node (spellblade)
+        // MUST remain learnable when blocked == true (filter_inline_reachable / update_sidecar must never hide it!).
+        set_unlocked(kGuardian, true);
+        hover(kEvasion);
+        k.in.learn = true;
+        CHECK(k.frame().learned == kEvasion);
+
         // Native -> shadow (#286) STILL works when blocked == true!
         set_unlocked(kSbStart, false);
         set_unlocked(kSpellblade, false);
@@ -1609,17 +1615,15 @@ void test_bridge_policy() {
         k.in.learn = true;
         CHECK(k.frame().learned == kSpellblade);
 
-        // Respec on sidecar with blocked == true: root_walk_sidecar does NOT walk shadow -> native,
-        // so Guardian cannot be unlearned even if sb_start + spellblade are unlocked.
-        if (sidecar_size) {
-            set_unlocked(kSbStart, true);
-            set_unlocked(kSpellblade, true);
-            k.in.respec = true;
-            hover(kGuardian);
-            k.in.unlearn = true;
-            CHECK(k.frame().unlearned == 0);
-            k.in.respec = false;
-        }
+        // Respec with blocked == true (BOTH inline <= 256 and sidecar > 256): neither root_walk_inline nor
+        // root_walk_sidecar walks shadow -> native, so Guardian cannot be unlearned even if sb_start + spellblade are unlocked.
+        set_unlocked(kSbStart, true);
+        set_unlocked(kSpellblade, true);
+        k.in.respec = true;
+        hover(kGuardian);
+        k.in.unlearn = true;
+        CHECK(k.frame().unlearned == 0);
+        k.in.respec = false;
         CHECK(!k.pager->faulted() && k.faults.empty());
     }
 }

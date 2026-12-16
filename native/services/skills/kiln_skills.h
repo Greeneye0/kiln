@@ -297,6 +297,11 @@ typedef struct KilnSkillsApi {
      * bridged native nodes do not stay stranded. */
     KilnResult(KILN_CALL* disconnected_native)(KilnEntity entity, uint32_t* out_ids, uint32_t capacity,
                                                uint32_t* out_count);
+    /* Bidirectional shadow <-> native bridge state (kiln#323). Appended (check header.size before use). Any thread.
+     * set_remote: < 0 = query only, 0 = remote server has bridges off (one-way fallback), 1 = remote server has bridges
+     * on, 2 = clear remote override (hosting / disconnected: use local TreeConnected state).
+     * out_active (optional): 1 when this process's TreeConnected hook is active, 0 otherwise. */
+    KilnResult(KILN_CALL* bridge_state)(int32_t set_remote, int32_t* out_active);
 } KilnSkillsApi;
 
 #ifdef __cplusplus

@@ -16,7 +16,7 @@ namespace Kiln;
 
 internal static unsafe class GameTreeGate
 {
-    public const string KeyLayout = "kiln.skilltree", KeyNodes = "kiln.skilltree.nodes";
+    public const string KeyLayout = "kiln.skilltree", KeyNodes = "kiln.skilltree.nodes", KeyBridges = "kiln.skilltree.bridges";
 
     private sealed record Layout(string Digest, int Nodes, string VanillaWhy);
 
@@ -68,9 +68,14 @@ internal static unsafe class GameTreeGate
     internal static IReadOnlyDictionary<string, string> Properties()
     {
         var own = Own();
-        return own is null
-            ? new Dictionary<string, string>()
-            : new Dictionary<string, string> { [KeyLayout] = own.Digest, [KeyNodes] = own.Nodes.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+        if (own is null) return new Dictionary<string, string>();
+        var props = new Dictionary<string, string>
+        {
+            [KeyLayout] = own.Digest,
+            [KeyNodes] = own.Nodes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+        if (SkillsNative.BridgesActive() is { } bridges) props[KeyBridges] = bridges ? "1" : "0";
+        return props;
     }
 
     /// <summary>Null when a Kiln client with these handshake properties builds this server's tree (or can't say: an older Kiln);

@@ -901,6 +901,8 @@ constexpr uint32_t kSbStart = 0x6001u;
 constexpr uint32_t kSpellblade = 0x6002u;
 constexpr uint32_t kShadowOrphan = 0x6003u;
 constexpr uint32_t kShadowOnGuardian = 0x6004u;
+constexpr uint32_t kShadowToRoot = 0x6005u;
+constexpr uint32_t kMultiNative = 0x5004u;
 
 int idx(uint32_t id) {
     switch (id) {
@@ -908,6 +910,7 @@ int idx(uint32_t id) {
         case kGuardian: return 1;
         case kEvasion: return 2;
         case kAfterEvasion: return 3;
+        case kMultiNative: return 4;
         default: return -1;
     }
 }
@@ -917,7 +920,8 @@ std::vector<RepairNode> native_nodes() {
     RepairNode g{kGuardian, kPassive, 0, 1, {kRootId, kEvasion}};
     RepairNode e{kEvasion, kPassive, 0, 2, {kGuardian, kAfterEvasion}};
     RepairNode a{kAfterEvasion, kPassive, 0, 3, {kEvasion}};
-    return {r, g, e, a};
+    RepairNode m{kMultiNative, kPassive, 2, 4, {kGuardian}};
+    return {r, g, e, a, m};
 }
 
 std::vector<ShadowNode> shadow_nodes(bool include_extra = false) {
@@ -925,7 +929,7 @@ std::vector<ShadowNode> shadow_nodes(bool include_extra = false) {
     sb.id = kSbStart;
     sb.cost = 1;
     sb.max_level = 0;
-    sb.index = 4;
+    sb.index = 5;
     sb.from = {{kRootId, true}};
     sb.to = {kSpellblade};
 
@@ -933,24 +937,31 @@ std::vector<ShadowNode> shadow_nodes(bool include_extra = false) {
     sp.id = kSpellblade;
     sp.cost = 2;
     sp.max_level = 0;
-    sp.index = 5;
+    sp.index = 6;
     sp.from = {{kSbStart, false}};
-    sp.to = {kEvasion};
+    sp.to = {kEvasion, kMultiNative};
 
     std::vector<ShadowNode> out = {sb, sp};
     if (include_extra) {
         ShadowNode orph{};
         orph.id = kShadowOrphan;
         orph.cost = 1;
-        orph.index = 6;
+        orph.index = 7;
         out.push_back(orph);
 
         ShadowNode on_g{};
         on_g.id = kShadowOnGuardian;
         on_g.cost = 1;
-        on_g.index = 7;
+        on_g.index = 8;
         on_g.from = {{kGuardian, false}};
         out.push_back(on_g);
+
+        ShadowNode to_root{};
+        to_root.id = kShadowToRoot;
+        to_root.cost = 1;
+        to_root.index = 9;
+        to_root.to = {kRootId};  // LinkDef {"from": "shadow", "to": "root"}
+        out.push_back(to_root);
     }
     return out;
 }
@@ -988,6 +999,11 @@ struct BridgePlayer {
             std::memcpy(&id, list + 4 + i * 4, 4);
             const int at = idx(id);
             if (at <= 0) continue;  // roots never set a mask bit
+            const uint8_t lv = list[0x804 + i];
+            if (id == kMultiNative) {
+                if (lv < 0x20) continue;
+                ui[0x20 + 0] = lv;
+            }
             ui[at / 8] |= static_cast<uint8_t>(1u << (at % 8));
         }
     }
@@ -1012,12 +1028,30 @@ bool native_set(uint32_t id, uint8_t* list, bool unlock, void*) {
         if (!v && free < 0) free = i;
     }
     if (unlock) {
+        if (id == kMultiNative) {
+            if (slot >= 0) {
+                const uint8_t cur = list[0x804 + slot] >> 5;
+                if (cur >= 2) return false;
+                list[0x804 + slot] = static_cast<uint8_t>((cur + 1) << 5);
+                return true;
+            }
+            if (free < 0) return false;
+            std::memcpy(list + 4 + free * 4, &id, 4);
+            list[0x804 + free] = 0x20;
+            return true;
+        }
         if (slot >= 0 || free < 0) return false;
         std::memcpy(list + 4 + free * 4, &id, 4);
         list[0x804 + free] = 0x20;
         return true;
     }
     if (slot < 0) return false;
+    if (id == kMultiNative) {
+        const uint8_t cur = list[0x804 + slot] >> 5;
+        if (cur == 0) return false;
+        list[0x804 + slot] = static_cast<uint8_t>((cur - 1) << 5);
+        return true;
+    }
     std::memset(list + 4 + slot * 4, 0, 4);
     list[0x804 + slot] = 0;
     return true;
@@ -1025,7 +1059,10 @@ bool native_set(uint32_t id, uint8_t* list, bool unlock, void*) {
 
 // Native-only Reachable matching the game's walker (never walks shadow link lists).
 bool native_reach(uint32_t id, const uint8_t* masks, void*) {
-    if (native_is(id, masks, nullptr)) return false;
+    if (native_is(id, masks, nullptr)) {
+        if (id == kMultiNative) return (masks[0x20 + 0] >> 5) < 2;
+        return false;
+    }
     const auto g = repair::make_graph(native_nodes());
     auto it = g.at.find(id);
     if (it == g.at.end() || g.nodes[it->second].type == kRoot) return false;
@@ -1048,7 +1085,7 @@ bool native_connected(const uint8_t* masks, void*) {
 bool native_info(uint32_t id, void*, NativeNode* out) {
     if (idx(id) <= 0) return false;
     out->cost = id == kEvasion ? 4 : 2;
-    out->max = 0;
+    out->max = id == kMultiNative ? 2 : 0;
     out->level_index = 0;
     return true;
 }
@@ -1117,6 +1154,25 @@ void kiln323_bidirectional_bridge_unlock_and_unlearn() {
 
     // Once EvasionAttack is already unlocked, Reachable returns false (never re-offers Unlock).
     CHECK(!hk_reach(kEvasion, p.ui, TREE));
+
+    // Multi-level native node bridged from shadow: locked -> reachable, level 1 < max -> reachable, maxed -> false.
+    CHECK(hk_reach(kMultiNative, p.ui, TREE));
+    CHECK(hk_set(kMultiNative, p.list, true, TREE));
+    p.rebuild();
+    CHECK(hk_reach(kMultiNative, p.ui, TREE));  // level 1 of 2
+    CHECK(hk_set(kMultiNative, p.list, true, TREE));
+    p.rebuild();
+    CHECK(!hk_reach(kMultiNative, p.ui, TREE));  // maxed at 2 of 2
+    CHECK(hk_set(kMultiNative, p.list, false, TREE));
+    CHECK(hk_set(kMultiNative, p.list, false, TREE));
+    p.rebuild();
+    CHECK(hk_reach(kMultiNative, p.ui, TREE));  // back to level 0 -> reachable again via spellblade
+
+    // Shadow node linked to a native root via `to` (e.g., LinkDef {"from": "shadow", "to": "root"}): reachable!
+    CHECK(hk_reach(kShadowToRoot, p.ui, TREE));
+    CHECK(hk_set(kShadowToRoot, p.list, true, TREE));
+    CHECK(hk_connected(p.ui, TREE));
+    CHECK(hk_set(kShadowToRoot, p.list, false, TREE));
 
     // Unlock AfterEvasion natively from EvasionAttack, plus Guardian from Root.
     CHECK(hk_reach(kAfterEvasion, p.ui, TREE));
@@ -1232,6 +1288,42 @@ void kiln323_login_check_native_only_and_wait() {
     g_fake_tick_ms = 20000;
     CHECK(shadow_login_waits(p.list, ids, lv, 256));
 
+    // Same entity ID leaving and rejoining clears stale kGaveUp when pre_server drops absent players.
+    map_player(p, kPlayer, /*recorded=*/true);
+    g_fake_tick_ms = 25000;
+    CHECK(shadow_login_waits(p.list, ids, lv, 256));
+    g_fake_tick_ms = 30000;
+    CHECK(!shadow_login_waits(p.list, ids, lv, 256));  // kGaveUp for kPlayer
+    {
+        std::lock_guard wlock(g_wait_mu);
+        g_recorded.clear();  // kPlayer left
+        std::erase_if(g_shadow_waiting, [&](const auto& kv) { return kv.second.key != 0 && !g_recorded.count(kv.second.key); });
+    }
+    map_player(p, kPlayer, /*recorded=*/true);  // kPlayer rejoins on same entity ID + component address
+    g_fake_tick_ms = 31000;
+    CHECK(shadow_login_waits(p.list, ids, lv, 256));
+
+    // Unmapped pre-33.4 save holding shadow nodes + bridged native node MUST wait while key == 0 (else migrate() fails!),
+    // then stop waiting immediately once pre_server maps the component to a player key.
+    {
+        BridgePlayer pre334;
+        pre334.set_native(kEvasion, true);
+        // Write shadow ids directly into raw save slots (as a pre-33.4 save holds them)
+        std::memcpy(pre334.list + 4 + 1 * 4, &kSbStart, 4);
+        pre334.list[0x804 + 1] = 0x20;
+        std::memcpy(pre334.list + 4 + 2 * 4, &kSpellblade, 4);
+        pre334.list[0x804 + 2] = 0x20;
+        uint32_t p334_ids[256];
+        uint8_t p334_lv[256];
+        pre334.read_arrays(p334_ids, p334_lv);
+        g_fake_tick_ms = 40000;
+        CHECK(shadow_login_waits(pre334.list, p334_ids, p334_lv, 256));  // unmapped -> wait for pre_server!
+        map_player(pre334, kOther, /*recorded=*/true);
+        g_fake_tick_ms = 40050;
+        CHECK(!shadow_login_waits(pre334.list, p334_ids, p334_lv, 256));  // mapped -> migrating shadow nodes suffice!
+        map_player(p, kPlayer, /*recorded=*/true);
+    }
+
     // 4. Zero-wait cases: unrecorded lab entity, already-connected vanilla save, and mod removed.
     map_player(p, kPlayer, /*recorded=*/false);
     CHECK(!shadow_login_waits(p.list, ids, lv, 256));
@@ -1269,6 +1361,16 @@ void kiln323_fallback_when_tree_connected_unavailable() {
     const KilnSkillsShadowEntry learned_sb[] = {{kSbStart, 1, {}}, {kSpellblade, 1, {}}};
     CHECK(t_set(KILN_WORLD_SERVER, kPlayer, learned_sb, 2) == KILN_OK);
     CHECK(!hk_reach(kEvasion, p.ui, TREE));  // shadow -> native blocked!
+    // In fallback mode too, unlearning sb_start is refused while EvasionAttack is LOCKED (would strand spellblade).
+    CHECK(!hk_set(kSbStart, p.list, false, TREE));
+    // Remote-client bridge override: joined client follows the server's bridge state regardless of local TreeConnected.
+    int32_t active = -1;
+    CHECK(t_bridge_state(-1, &active) == KILN_OK && active == 0);
+    CHECK(t_bridge_state(1, &active) == KILN_OK && active == 0);
+    CHECK(!shadow_to_native_blocked());  // remote server has bridges on -> client page unblocked!
+    CHECK(t_bridge_state(2, nullptr) == KILN_OK);
+    CHECK(shadow_to_native_blocked());   // cleared -> back to local state (off)
+    CHECK(t_bridge_state(3, nullptr) == KILN_ERR_INVALID_ARGUMENT);
     // Native -> shadow (#286) still works cleanly!
     CHECK(t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0) == KILN_OK);
     p.set_native(kGuardian, true);
@@ -1294,6 +1396,13 @@ void kiln323_fallback_when_tree_connected_unavailable() {
     CHECK(init(&api, 1));
     set_tree(shadow_nodes(false), native_nodes());
     CHECK(level() == 1 && lazy_sub_count() == 9 && bridges_enabled() && !shadow_to_native_blocked());
+    // Remote-client bridge override on a client whose local TreeConnected IS active: server off blocks client page!
+    int32_t active_c = -1;
+    CHECK(t_bridge_state(-1, &active_c) == KILN_OK && active_c == 1);
+    CHECK(t_bridge_state(0, &active_c) == KILN_OK && active_c == 1);
+    CHECK(shadow_to_native_blocked());  // remote server off -> client page blocked!
+    client_world_stopping();
+    CHECK(!shadow_to_native_blocked());  // client world stopped -> override cleared!
     map_player(p, kPlayer);
     CHECK(t_set(KILN_WORLD_SERVER, kPlayer, learned_sb, 2) == KILN_OK);
     CHECK(hk_reach(kEvasion, p.ui, TREE));

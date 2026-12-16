@@ -81,6 +81,7 @@ internal static unsafe class SkillsNative
         public IntPtr CostSet, CostPaid, CostPaidSet, CostDiscount, CostClient, CostSeq, CostWait, CostForget;
         public IntPtr CostUnlock;
         public delegate* unmanaged[Cdecl]<uint, uint*, uint, uint*, int> DisconnectedNative;
+        public delegate* unmanaged[Cdecl]<int, int*, int> BridgeState;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -155,6 +156,29 @@ internal static unsafe class SkillsNative
         if (rc != Ok && rc != BufferTooSmall) return [];
         var count = (int)Math.Min(n, (uint)buf.Length);
         return count == buf.Length ? buf : buf[..count];
+    }
+
+    /// <summary>True when this process's <c>skills/TreeConnected</c> hook is active, false when off, null on older
+    /// native builds that do not expose <c>bridge_state</c> (kiln#323).</summary>
+    public static bool? BridgesActive()
+    {
+        var t = T;
+        if (t == null || t->Size < (uint)sizeof(TableEx)) return null;
+        var ex = (TableEx*)t;
+        if (ex->BridgeState == null) return null;
+        int active = 0;
+        return ex->BridgeState(-1, &active) == Ok ? active != 0 : null;
+    }
+
+    /// <summary>Remote client: sets the server's shadow-to-native bridge state (null clears the override back to local
+    /// <c>TreeConnected</c> state for solo hosting or disconnection; kiln#323).</summary>
+    public static void SetRemoteBridges(bool? enabled)
+    {
+        var t = T;
+        if (t == null || t->Size < (uint)sizeof(TableEx)) return;
+        var ex = (TableEx*)t;
+        if (ex->BridgeState == null) return;
+        ex->BridgeState(enabled switch { true => 1, false => 0, null => 2 }, null);
     }
 
     /// <summary>Calls a "fill a text buffer" function until the buffer is big enough.</summary>

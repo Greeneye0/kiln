@@ -506,6 +506,67 @@ inline bool filter_inline_reachable(Mem& m, uintptr_t state, const PageLayout& L
     return true;
 }
 
+// Inline respec walk (<= 256 nodes) when shadow-to-native bridges are blocked: matches the game's
+// TreePageRootWalk (appending reached ids to state.visited[0..visited_count)) without crossing
+// shadow -> native links, so respec matches the server's native-only TreeConnected.
+inline bool root_walk_inline(Mem& m, uintptr_t state, uintptr_t entry, uint32_t skip_id, const PageLayout& L,
+                             const BridgePolicy& policy) {
+    if (!entry) return true;
+    const uintptr_t base = at(state, L.entries);
+    if (entry < base) return false;
+    const uintptr_t delta = entry - base;
+    if (delta % static_cast<uintptr_t>(L.entry_size) != 0) return false;
+    const uint64_t start_idx = delta / static_cast<uintptr_t>(L.entry_size);
+    uint16_t nc = 0, lc = 0, vc = 0;
+    if (!m.rd(at(state, L.node_count), &nc) || !m.rd(at(state, L.link_count), &lc) ||
+        !m.rd(at(state, L.visited_count), &vc))
+        return false;
+    if (nc > L.node_cap || lc > L.link_cap || vc > L.node_cap || start_idx >= nc) return false;
+    std::vector<uint32_t> ids(nc, 0);
+    std::vector<uintptr_t> recs(nc, 0);
+    std::vector<uint8_t> shadow(nc, 0);
+    for (uint16_t i = 0; i < nc; ++i) {
+        const uintptr_t e = at(state, L.entries + static_cast<int64_t>(i) * L.entry_size);
+        if (!m.rd(e, &ids[i]) || !m.rd(at(e, L.entry_record), &recs[i])) return false;
+        shadow[i] = policy.is_shadow(ids[i]) ? 1 : 0;
+    }
+    std::vector<std::vector<uint16_t>> adj(nc);
+    for (uint16_t i = 0; i < lc; ++i) {
+        uint16_t pair[2] = {};
+        if (!m.read(pair, at(state, L.links + static_cast<int64_t>(i) * static_cast<int64_t>(sizeof pair)), sizeof pair))
+            return false;
+        if (pair[0] >= nc || pair[1] >= nc || pair[0] == pair[1]) continue;
+        if (!(shadow[pair[0]] && !shadow[pair[1]])) adj[pair[0]].push_back(pair[1]);
+        if (!(shadow[pair[1]] && !shadow[pair[0]])) adj[pair[1]].push_back(pair[0]);
+    }
+    std::unordered_set<uint32_t> seen;
+    seen.reserve(static_cast<size_t>(vc) + nc);
+    for (uint16_t i = 0; i < vc; ++i) {
+        uint32_t vid = 0;
+        if (!m.rd(at(state, L.visited + static_cast<int64_t>(i) * 4), &vid)) return false;
+        seen.insert(vid);
+    }
+    std::vector<uint16_t> stack;
+    stack.push_back(static_cast<uint16_t>(start_idx));
+    while (!stack.empty()) {
+        const uint16_t idx = stack.back();
+        stack.pop_back();
+        const uint32_t id = ids[idx];
+        if (skip_id != 0 && id == skip_id) continue;
+        if (!recs[idx]) continue;
+        uint8_t type = 0, unlocked = 0;
+        if (!m.rd(at(recs[idx], L.rec_type), &type) || !m.rd(at(recs[idx], L.rec_unlocked), &unlocked)) return false;
+        if (type != 0 && unlocked == 0) continue;
+        if (!seen.insert(id).second) continue;
+        if (vc < L.node_cap) {
+            if (!m.wr(at(state, L.visited + static_cast<int64_t>(vc) * 4), id)) return false;
+            ++vc;
+        }
+        for (size_t k = adj[idx].size(); k > 0; --k) stack.push_back(adj[idx][k - 1]);
+    }
+    return m.wr(at(state, L.visited_count), vc);
+}
+
 // The page's per-frame work over every node, then the proxy slots (Update's place in the frame: after the page's own
 // projection loop, before r13, the badge scan, the respec walk and the draws). The sidecar's picks are this frame's.
 inline bool update_sidecar(Mem& m, uintptr_t state, Sidecar& sc, const PageLayout& L,
@@ -1012,7 +1073,14 @@ public:
     void on_root_walk(uintptr_t state, uintptr_t entry, uint32_t skip_id, uint16_t depth) {
         std::shared_ptr<Sidecar> sc;
         if (!ready(state, sc)) return;
-        if (!sc) return ops_.root_walk(state, entry, skip_id, depth);
+        if (!sc) {
+            if (serving() && state && policy_.blocked()) {
+                if (depth != 0) return;
+                if (!root_walk_inline(m_, state, entry, skip_id, L_, policy_)) fail("walking the skill tree's roots");
+                return;
+            }
+            return ops_.root_walk(state, entry, skip_id, depth);
+        }
         if (depth != 0) return;  // the game's own walk never runs on a served block, so nothing recurses here
         const bool walked = root_walk_sidecar(m_, *sc, skip_id, L_, policy_);
         if (!interrupted(state, sc->generation) && !walked) fail("walking the skill tree's roots");

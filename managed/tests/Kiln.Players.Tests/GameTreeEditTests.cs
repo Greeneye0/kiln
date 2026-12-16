@@ -273,6 +273,84 @@ public sealed unsafe class GameTreeEditTests
         }
     }
 
+    private static int _fakeBridgesActive;
+    private static int _lastRemoteBridgeSet = -99;
+    private static uint[] _fakeDisconnected = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeDisconnectedNative(uint entity, uint* outIds, uint cap, uint* outCount)
+    {
+        if (outCount == null) return 1;
+        *outCount = (uint)_fakeDisconnected.Length;
+        for (var i = 0; i < _fakeDisconnected.Length && i < cap && outIds != null; ++i) outIds[i] = _fakeDisconnected[i];
+        return outIds != null && _fakeDisconnected.Length > cap ? SkillsNative.BufferTooSmall : SkillsNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeBridgeState(int setRemote, int* outActive)
+    {
+        if (setRemote >= 0) _lastRemoteBridgeSet = setRemote;
+        if (outActive != null) *outActive = _fakeBridgesActive;
+        return SkillsNative.Ok;
+    }
+
+    private static void WithFakeEx(Action body)
+    {
+        var table = (SkillsNative.TableEx*)NativeMemory.AllocZeroed((nuint)sizeof(SkillsNative.TableEx));
+        table->Base.Size = (uint)sizeof(SkillsNative.TableEx);
+        table->Base.TableVersion = SkillsNative.Version;
+        table->Base.GetStatus = &FakeStatus;
+        table->Base.Resource = &FakeResource;
+        table->DisconnectedNative = &FakeDisconnectedNative;
+        table->BridgeState = &FakeBridgeState;
+        try
+        {
+            SkillsNative.UseForTests(&table->Base);
+            body();
+        }
+        finally
+        {
+            SkillsNative.UseForTests(null);
+            NativeMemory.Free(table);
+        }
+    }
+
+    [Fact]
+    public void Bridge_state_and_disconnected_native_work_when_native_exposes_table_ex() => WithFakeEx(() =>
+    {
+        _builds = 0;
+        _layoutReport = """{"layout": "0123456789abcdef", "nodes": 250, "vanillaClients": ""}""";
+        _fakeBridgesActive = 1;
+        _lastRemoteBridgeSet = -99;
+        Assert.True(SkillsNative.BridgesActive());
+        Assert.Equal("1", GameTreeGate.Properties()[GameTreeGate.KeyBridges]);
+
+        _fakeBridgesActive = 0;
+        Assert.False(SkillsNative.BridgesActive());
+        Assert.Equal("0", GameTreeGate.Properties()[GameTreeGate.KeyBridges]);
+
+        SkillsNative.SetRemoteBridges(true);
+        Assert.Equal(1, _lastRemoteBridgeSet);
+        SkillsNative.SetRemoteBridges(false);
+        Assert.Equal(0, _lastRemoteBridgeSet);
+        SkillsNative.SetRemoteBridges(null);
+        Assert.Equal(2, _lastRemoteBridgeSet);
+
+        _fakeDisconnected = [0x11111111u, 0x22222222u];
+        Assert.Equal([0x11111111u, 0x22222222u], SkillsNative.DisconnectedNative(new EntityId(7)));
+    });
+
+    [Fact]
+    public void Older_native_table_without_table_ex_safely_returns_defaults() => WithFake(() =>
+    {
+        Assert.Null(SkillsNative.BridgesActive());
+        Assert.Empty(SkillsNative.DisconnectedNative(new EntityId(7)));
+        SkillsNative.SetRemoteBridges(true);  // no-op on smaller table
+        _builds = 0;
+        _layoutReport = """{"layout": "0123456789abcdef", "nodes": 244, "vanillaClients": ""}""";
+        Assert.False(GameTreeGate.Properties().ContainsKey(GameTreeGate.KeyBridges));
+    });
+
     [Fact]
     public void The_handshake_sends_the_trees_layout_and_the_server_names_a_difference() => WithFake(() =>
     {

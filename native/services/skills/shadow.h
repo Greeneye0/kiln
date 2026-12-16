@@ -43,6 +43,10 @@ void pre_server();
 void server_world_stopping();
 // Client world Pre (main thread): the local player's addresses.
 void pre_client();
+// Client world stopping: clears any remote server bridge-state override so the next session starts clean.
+void client_world_stopping();
+// Queries local TreeConnected bridge state and optionally sets/clears the remote-server override on a joined client.
+KilnResult t_bridge_state(int32_t set_remote, int32_t* out_active);
 // Login guard: a shadow node's id found in a player's UnlockedSkillNodes (component at `unlocked`) moves into the table.
 bool migrate(const void* unlocked, uint32_t node, uint8_t level_byte);
 bool is_shadow(uint32_t node);
