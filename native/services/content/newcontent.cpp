@@ -504,6 +504,26 @@ using TextMap = std::unordered_map<uint32_t, const TextEntry*>;
 constexpr size_t kShards = 256;
 std::atomic<const TextMap*> g_texts[kShards] = {};
 std::atomic<const TextMap*>& text_shard(uint32_t tag) { return g_texts[tag & (kShards - 1)]; }
+std::atomic<bool> g_any_custom_text{false};
+std::atomic<uint32_t> g_fallback_count{0};
+// 4096-bit monotonic bloom filter over every tag registered in g_texts, g_text_fallback, or g_game_text_maps.
+// Lets on_locarec_before / on_loca_before / shown_tag reject ~99%+ of vanilla tags in 1-2 cache lines without
+// probing g_texts[256], g_text_fallback[256], or g_game_text_maps[256].
+alignas(64) std::atomic<uint64_t> g_tag_bloom[64] = {};
+inline void tag_bloom_add(uint32_t tag) noexcept {
+    if (!tag) return;
+    const uint32_t b1 = (tag * 2654435761u) >> 20;
+    const uint32_t b2 = ((tag ^ (tag >> 16)) * 0x45d9f3bu) >> 20;
+    g_tag_bloom[b1 >> 6].fetch_or(uint64_t{1} << (b1 & 63u), std::memory_order_release);
+    g_tag_bloom[b2 >> 6].fetch_or(uint64_t{1} << (b2 & 63u), std::memory_order_release);
+    g_any_custom_text.store(true, std::memory_order_release);
+}
+inline bool tag_bloom_may_have(uint32_t tag) noexcept {
+    const uint32_t b1 = (tag * 2654435761u) >> 20;
+    if ((g_tag_bloom[b1 >> 6].load(std::memory_order_acquire) & (uint64_t{1} << (b1 & 63u))) == 0) return false;
+    const uint32_t b2 = ((tag ^ (tag >> 16)) * 0x45d9f3bu) >> 20;
+    return (g_tag_bloom[b2 >> 6].load(std::memory_order_acquire) & (uint64_t{1} << (b2 & 63u))) != 0;
+}
 std::mutex g_text_mu;
 std::deque<std::string> g_text_arena;
 std::map<KilnOwner, bootpack::TextUndo<const TextEntry*>> g_boot_text_undo;  // g_text_mu; retained until a boot generation cannot abort
@@ -674,7 +694,8 @@ void set_texts(uint32_t tag, const TextSet& texts, KilnOwner boot_owner = 0) {
             throw std::runtime_error("boot text tag " + std::to_string(tag) + " changed outside its owner or its transaction is closed");
         }
     }
-    shard.store(next.release());
+    shard.store(next.release(), std::memory_order_release);
+    tag_bloom_add(tag);
     g_text_gen.fetch_add(1, std::memory_order_release);
 }
 
@@ -697,9 +718,11 @@ void set_text_fallback(uint32_t tag, uint32_t fallback) {
     std::lock_guard lock(g_text_mu);
     std::atomic<const FallbackMap*>& shard = fallback_shard(tag);
     const FallbackMap* cur = shard.load();
+    bool had = false;
     if (cur) {
         const auto it = cur->find(tag);
-        if (it != cur->end() ? it->second == fallback : !fallback) return;
+        had = it != cur->end();
+        if (had ? it->second == fallback : !fallback) return;
     } else if (!fallback) {
         return;
     }
@@ -707,13 +730,21 @@ void set_text_fallback(uint32_t tag, uint32_t fallback) {
     if (fallback) (*next)[tag] = fallback;
     else next->erase(tag);
     shard.store(next.release(), std::memory_order_release);
+    if (fallback) {
+        if (!had) g_fallback_count.fetch_add(1, std::memory_order_release);
+        tag_bloom_add(tag);
+    } else if (had) {
+        g_fallback_count.fetch_sub(1, std::memory_order_release);
+    }
 }
 
 uint32_t text_fallback(uint32_t tag) {
-    const FallbackMap* m = fallback_shard(tag).load(std::memory_order_acquire);
-    if (m) {
-        const auto it = m->find(tag);
-        if (it != m->end()) return it->second;
+    if (g_fallback_count.load(std::memory_order_acquire)) {
+        const FallbackMap* m = fallback_shard(tag).load(std::memory_order_acquire);
+        if (m) {
+            const auto it = m->find(tag);
+            if (it != m->end()) return it->second;
+        }
     }
     if (!g_game_text_count.load(std::memory_order_acquire) || definition_text(tag)) return 0;
     return game_text_binding(tag).fallback;
@@ -736,11 +767,13 @@ const TextView* text_for(uint32_t tag, const void* pool) {
 // the tag a Kiln tag without a text in this language stands in for (set_text_fallback).
 uint32_t shown_tag(uint32_t tag, const void* pool, const TextView** own) {
     *own = nullptr;
+    if (!tag || !g_any_custom_text.load(std::memory_order_relaxed) || !tag_bloom_may_have(tag)) return tag;
     for (int hop = 0; tag; ++hop) {
         if ((*own = text_for(tag, pool))) return tag;
         const uint32_t next = hop < kMaxTextHops ? text_fallback(tag) : 0;
         if (!next) return tag;
         tag = next;
+        if (!tag_bloom_may_have(tag)) return tag;
     }
     return tag;
 }
@@ -749,7 +782,37 @@ uint32_t shown_tag(uint32_t tag, const void* pool, const TextView** own) {
 // release their maps; the engine may keep returned views, so the small, immutable backing arena has a lifetime cap.
 constexpr size_t kMaxOfferTexts = 128, kMaxRetainedOfferTexts = 4096;
 using OfferTextMap = std::unordered_map<uint32_t, const TextView*>;
-std::atomic<std::shared_ptr<const OfferTextMap>> g_offer_texts;
+std::atomic<bool> g_offer_hooks_capable{false};
+std::mutex g_offer_hook_mu;
+bool set_offer_hooks_active(bool active);
+struct OfferTextStore {
+    std::atomic<std::shared_ptr<const OfferTextMap>> ptr;
+    std::atomic<bool> has{false};
+
+    void store(std::shared_ptr<const OfferTextMap> next, std::memory_order mo = std::memory_order_seq_cst) {
+        const bool non_empty = next && !next->empty();
+        if (non_empty) {
+            (void)set_offer_hooks_active(true);
+            ptr.store(std::move(next), mo);
+            has.store(true, std::memory_order_release);
+        } else {
+            has.store(false, std::memory_order_release);
+            ptr.store(std::move(next), mo);
+            (void)set_offer_hooks_active(false);
+        }
+    }
+
+    std::shared_ptr<const OfferTextMap> load(std::memory_order mo = std::memory_order_seq_cst) const {
+        if (!has.load(std::memory_order_acquire)) return {};
+        return ptr.load(mo);
+    }
+
+    bool active() const noexcept { return has.load(std::memory_order_relaxed); }
+};
+OfferTextStore g_offer_texts;
+void clear_offer_texts() {
+    g_offer_texts.store({}, std::memory_order_release);
+}
 struct RetainedOfferText {
     std::array<uint8_t, 24 + 64> record{};
     TextView view;
@@ -784,7 +847,7 @@ KilnResult replace_offer_texts(KilnStr json) {
     const auto parsed = nlohmann::json::parse(json.ptr, json.ptr + json.len, nullptr, false);
     if (!parsed.is_array() || parsed.size() > kMaxOfferTexts) return KILN_ERR_INVALID_ARGUMENT;
     if (parsed.empty()) {
-        g_offer_texts.store({}, std::memory_order_release);
+        clear_offer_texts();
         return KILN_OK;
     }
     std::map<uint32_t, std::string> pending;
@@ -798,23 +861,27 @@ KilnResult replace_offer_texts(KilnStr json) {
         if (text.empty() || text.size() > 63 || text.find('\0') != std::string::npos ||
             offer_text_id(text) != id || !pending.emplace(id, text).second) return KILN_ERR_INVALID_ARGUMENT;
     }
-    std::lock_guard lock(g_text_mu);
-    size_t new_count = 0;
-    for (const auto& [tag, text] : pending) {
-        if (game_text_binding(tag).entry) return KILN_ERR_INVALID_ARGUMENT;
-        const auto it = g_retained_offer_texts.find(tag);
-        if (it == g_retained_offer_texts.end()) ++new_count;
-        else if (!same_view(it->second->view, &text)) return KILN_ERR_INVALID_ARGUMENT;
+    std::shared_ptr<OfferTextMap> next;
+    {
+        std::lock_guard lock(g_text_mu);
+        size_t new_count = 0;
+        for (const auto& [tag, text] : pending) {
+            if (game_text_binding(tag).entry) return KILN_ERR_INVALID_ARGUMENT;
+            const auto it = g_retained_offer_texts.find(tag);
+            if (it == g_retained_offer_texts.end()) ++new_count;
+            else if (!same_view(it->second->view, &text)) return KILN_ERR_INVALID_ARGUMENT;
+        }
+        if (new_count > kMaxRetainedOfferTexts - g_retained_offer_texts.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+        next = std::make_shared<OfferTextMap>();
+        next->reserve(pending.size());
+        for (const auto& [tag, text] : pending) {
+            auto it = g_retained_offer_texts.find(tag);
+            if (it == g_retained_offer_texts.end())
+                it = g_retained_offer_texts.emplace(tag, std::make_unique<RetainedOfferText>(tag, text)).first;
+            next->emplace(tag, &it->second->view);
+        }
     }
-    if (new_count > kMaxRetainedOfferTexts - g_retained_offer_texts.size()) return KILN_ERR_BUFFER_TOO_SMALL;
-    auto next = std::make_shared<OfferTextMap>();
-    next->reserve(pending.size());
-    for (const auto& [tag, text] : pending) {
-        auto it = g_retained_offer_texts.find(tag);
-        if (it == g_retained_offer_texts.end())
-            it = g_retained_offer_texts.emplace(tag, std::make_unique<RetainedOfferText>(tag, text)).first;
-        next->emplace(tag, &it->second->view);
-    }
+    if (!set_offer_hooks_active(true)) return KILN_ERR_UNAVAILABLE;
     g_offer_texts.store(std::move(next), std::memory_order_release);
     return KILN_OK;
 }
@@ -848,8 +915,8 @@ void set_alias(const uint8_t from[16], const uint8_t to[16]) {
     }
     auto* next = new AliasMap(cur ? *cur : AliasMap{});
     (*next)[gk(from)] = gk(to);
-    shard.store(next);
-    g_any_alias.store(true);
+    shard.store(next, std::memory_order_release);
+    g_any_alias.store(true, std::memory_order_release);
 }
 
 // A derived GUID for a definition's name / description / lore tag (stable for a GUID, distinct per purpose).
@@ -1178,6 +1245,7 @@ std::map<std::string, missing::Texts> g_missing_langs;
 std::atomic<bool> g_prepare_wanted{false};  // the lacking set or a copy may have changed: the client world's Pre does missing_prepare_step
 
 void game_labels_applied(const WorldState& ws);
+void sync_client_text_atomics(const WorldState& ws);
 void forget_remote_texts(uint32_t keep_session);
 void drop_game_text(const GameTextApplied& a, bool original_only = false);
 
@@ -1189,6 +1257,7 @@ void abandon_game_texts(WorldState& ws) {
     for (const auto& [key, a] : ws.game_text_applied) drop_game_text(a, true);
     ws.game_text_applied.clear();
     game_labels_applied(ws);
+    sync_client_text_atomics(ws);
 }
 
 void reset_ws(uint32_t kind, uintptr_t world, uint32_t session) {
@@ -1200,6 +1269,7 @@ void reset_ws(uint32_t kind, uintptr_t world, uint32_t session) {
     g_ws[kind] = WorldState{};
     g_ws[kind].world = world;
     g_ws[kind].session = session;
+    sync_client_text_atomics(g_ws[kind]);
 }
 
 bool items_loaded(uintptr_t ireg) {
@@ -2172,20 +2242,23 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
          d.station.c_str() + 9, wname(kind), m.count + 1, static_cast<unsigned long long>(m.cap), named.c_str());
 }
 
-bool sync_world_pass(uint32_t kind, uintptr_t world);
+std::atomic<bool> g_any_kitbash_retry{false};  // lock-free hint so retry_kitbash skips store_mutex when idle
+
+bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work = nullptr, bool try_only = false);
 // Inserts every definition into `world`'s registries (its thread). Returns true when everything is settled. A required boot mod's
 // definition that did not register stops the start afterwards (boot_late_check).
-bool sync_world(uint32_t kind, uintptr_t world) {
-    const bool settled = sync_world_pass(kind, world);
-    boot_late_check();
+bool sync_world(uint32_t kind, uintptr_t world, bool try_only = false) {
+    bool did_work = false;
+    const bool settled = sync_world_pass(kind, world, &did_work, try_only);
+    if (did_work) boot_late_check();
     return settled;
 }
 
-void game_texts_sync(uint32_t kind, WorldState& ws);
-void retire_game_text_owners();
+void game_texts_sync(uint32_t kind, WorldState& ws, bool try_only = false);
+void retire_game_text_owners(bool try_only = false);
 void game_texts_stop(WorldState& ws);
 
-bool sync_world_pass(uint32_t kind, uintptr_t world) {
+bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_only) {
     if (!N.on || !world || kind >= KILN_WORLD_KINDS || kind == KILN_WORLD_PREDICTION) return false;
     PhaseTimer pt(PH_SYNC);
     KilnSessionInfo si{};
@@ -2194,7 +2267,15 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
     WorldState& ws = g_ws[kind];
     // bound at set-up (early_bind): its session is the one its first step is about to start
     const bool waiting = ws.early && ws.world == world && ws.session == si.sessions[kind] + 1;
-    if (!waiting && (ws.world != world || ws.session != si.sessions[kind])) reset_ws(kind, world, si.sessions[kind]);
+    if (!waiting && (ws.world != world || ws.session != si.sessions[kind])) {
+        if (try_only) {
+            std::unique_lock probe(store_mutex(), std::try_to_lock);
+            if (!probe.owns_lock()) return false;
+            reset_ws(kind, world, si.sessions[kind]);
+        } else {
+            reset_ws(kind, world, si.sessions[kind]);
+        }
+    }
     const uint64_t version = g_version.load();
     if (ws.done == version) return true;
     if (!layouts()) {
@@ -2212,9 +2293,15 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
     if (!ws.ireg) return false;
     std::vector<DefPtr> defs;
     {
-        std::lock_guard lock(store_mutex());
+        std::unique_lock lock(store_mutex(), std::defer_lock);
+        if (try_only) {
+            if (!lock.try_lock()) return false;
+        } else {
+            lock.lock();
+        }
         defs = g_defs;
     }
+    if (did_work) *did_work = true;
     if (defs.empty()) {
         ws.done = version;
         note_registered(kind, world, ws);
@@ -2270,6 +2357,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world) {
             // claimed by the server world, the server world's thread alone)
             claim_clone(it->second, kind, ws.session);
             d.kitbash_retry = any_retry(d.clones);
+            if (d.kitbash_retry) g_any_kitbash_retry.store(true, std::memory_order_release);
         }
         auto had = ws.items.find(d.id);
         if (had != ws.items.end() && had->second == clone) continue;
@@ -3047,22 +3135,37 @@ uint64_t g_tick_count[KILN_WORLD_KINDS] = {};
 // world's clone keeps what the server world can resolve). Nothing is handed from one world's thread to the other's:
 // each world finds, checks and writes in one store_mutex hold, against the definition's current clones, so a clone of
 // an older version or an earlier session is never written.
-void retry_kitbash(uint32_t kind, WorldState& ws) {
-    if (!assets_api()) return;
+void retry_kitbash(uint32_t kind, WorldState& ws, bool try_only = false) {
+    if (!g_any_kitbash_retry.load(std::memory_order_acquire) || !assets_api()) return;
     KilnSessionInfo si{};
     si.size = sizeof si;
     const uint32_t server_now = g_api->session(&si) == KILN_OK ? si.sessions[KILN_WORLD_SERVER] : 0;  // 0: claims hold
     std::vector<DefPtr> todo;
     {
-        std::lock_guard lock(store_mutex());
+        std::unique_lock lock(store_mutex(), std::defer_lock);
+        if (try_only) {
+            if (!lock.try_lock()) return;
+        } else {
+            lock.lock();
+        }
+        bool any = false;
         for (const DefPtr& d : g_defs)
-            if (d->kind == KILN_CONTENT_ITEMS && d->kitbash_retry && !d->clones.empty()) todo.push_back(d);
+            if (d->kind == KILN_CONTENT_ITEMS && d->kitbash_retry) {
+                any = true;
+                if (!d->clones.empty()) todo.push_back(d);
+            }
+        if (!any) g_any_kitbash_retry.store(false, std::memory_order_release);
     }
     if (todo.empty()) return;
     const std::vector<uintptr_t> all = world_items(ws);
     for (const DefPtr& dp : todo) {
         Def& d = *dp;
-        std::lock_guard lock(store_mutex());
+        std::unique_lock lock(store_mutex(), std::defer_lock);
+        if (try_only) {
+            if (!lock.try_lock()) return;
+        } else {
+            lock.lock();
+        }
         for (auto& [base, c] : d.clones) {
             if (!c.retry || !clone_writable(c, kind, ws.session, server_now)) continue;
             const uintptr_t clone = c.at;
@@ -4138,14 +4241,15 @@ void KILN_CALL on_client_pre(const KilnTickInfo* t, void*) {
     const uintptr_t w = g_api->world(KILN_WORLD_CLIENT);
     if (!w) return;
     client_diag(w);
-    sync_world(KILN_WORLD_CLIENT, w);
-    game_texts_sync(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT]);
+    // Defer client-side store_mutex() work by 1 frame via try_lock if the server or a job thread holds store_mutex().
+    sync_world(KILN_WORLD_CLIENT, w, true);
+    game_texts_sync(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT], true);
     item_names_step(w);  // item_name()'s copy (since 0.2.0-dev.32.17): only when the items, the language or a table changed
     missing_prepare_step();  // the lacking set and the null item's copies (once a second, when the index or the registry changed)
     const bool fresh = templates_changed(KILN_WORLD_CLIENT);
     // its own clones only: a clone the hosted server world has is written in the server world's Pre (retry_kitbash)
     if ((fresh || t->step % 50 == 7) && g_ws[KILN_WORLD_CLIENT].world == w && g_ws[KILN_WORLD_CLIENT].ireg)
-        retry_kitbash(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT]);
+        retry_kitbash(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT], true);
     if (t->step % 25 == 0 && !g_api->world(KILN_WORLD_SERVER)) probe_owners(KILN_WORLD_CLIENT);
     if (t->step % 256 == 31 && !g_api->world(KILN_WORLD_SERVER)) flush_recipe_record_soon();  // hosting: the server world's Pre starts it
 }
@@ -4555,8 +4659,8 @@ enum class FindInstall { ok, unchecked, failed };  // unchecked: the checked ins
 
 FindInstall itemfind_install(bool world_runs, std::string* why) {
     static const char kLabel[] = "content/ItemRegistryFind";
-    const uint32_t flags = world_runs ? KILN_GF_SUB_CHECKED : 0u;
-    nc_subs().item_find = gf::content::itemRegistryFind::after(g_owner, &on_itemfind_after, 0, flags, kLabel);
+    const uint32_t flags = (world_runs ? KILN_GF_SUB_CHECKED : 0u) | KILN_GF_SUB_NO_CALLER;
+    nc_subs().item_find = gf::content::itemRegistryFind::after<&on_itemfind_after>(g_owner, 0, flags, kLabel);
     if (nc_subs().item_find.ok()) return FindInstall::ok;
     const KilnResult rc = nc_subs().item_find.status();
     if (world_runs && rc == KILN_HOOKS_ERR_UNCHECKED) {
@@ -4801,7 +4905,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     // the session even when the registries never loaded. A new world may also arrive without a stop.
     if ((ev->kind == KILN_WORLD_CLIENT || ev->kind == KILN_WORLD_SERVER) &&
         (ev->event == KILN_WORLD_STARTED || ev->event == KILN_WORLD_STOPPING))
-        g_offer_texts.store({}, std::memory_order_release);
+        clear_offer_texts();
     if (ev->event == KILN_WORLD_STARTED) {
         world_started(*ev);
         return;
@@ -4847,26 +4951,25 @@ void lang_pool_seen(const void* pool);  // text languages (below): the row conte
 
 void on_locarec_before(gf::content::locaRecord::BeforeEvent& ev) {
     note_pool(ev.pool);
-    if (ev.id) {
-        const TextView* t = nullptr;
-        const uint32_t id = shown_tag(ev.id, ev.pool, &t);
-        if (t && t->rec) {
-            g_loca_hits.fetch_add(1, std::memory_order_relaxed);
-            auto* out = static_cast<LocaRecResult*>(ev.out);
-            out->error = 0;
-            out->zero = 0;
-            out->rec = t->rec;
-            ev.cancel(ev.out);
-        } else if (!t && id != ev.id) {
-            ev.id = id;  // a Kiln tag without a text in this language: the game answers the tag it stands in for
-        }
+    if (!ev.id || !g_any_custom_text.load(std::memory_order_relaxed) || !tag_bloom_may_have(ev.id)) return;
+    const TextView* t = nullptr;
+    const uint32_t id = shown_tag(ev.id, ev.pool, &t);
+    if (t && t->rec) {
+        g_loca_hits.fetch_add(1, std::memory_order_relaxed);
+        auto* out = static_cast<LocaRecResult*>(ev.out);
+        out->error = 0;
+        out->zero = 0;
+        out->rec = t->rec;
+        ev.cancel(ev.out);
+    } else if (!t && id != ev.id) {
+        ev.id = id;  // a Kiln tag without a text in this language: the game answers the tag it stands in for
     }
 }
 
 // dev.33: a custom offer prompt's text (replace_offer_texts) answers a tag the game's tables do not have (the game's
 // "not found", 0x1f), after the game's own lookup; the game's and Kiln's own texts come first.
 void on_locarec_after(gf::content::locaRecord::AfterEvent& ev) {
-    if (ev.cancelled() || ev.unwinding()) return;
+    if (ev.cancelled() || ev.unwinding() || !g_offer_texts.active()) return;
     auto* result = static_cast<LocaRecResult*>(ev.result());
     if (result && result->error == 0x1f)
         if (const auto* text = offer_text_for(ev.id); text && text->rec) {
@@ -4893,26 +4996,25 @@ void on_loca_before(gf::content::locaLookup::BeforeEvent& ev) {
         if (g_trace_ids.size() < 4096 && std::find(g_trace_ids.begin(), g_trace_ids.end(), ev.id) == g_trace_ids.end())
             g_trace_ids.push_back(ev.id);
     }
-    if (ev.id) {
-        const TextView* t = nullptr;
-        const uint32_t id = shown_tag(ev.id, ev.pool, &t);
-        if (t) {
-            g_loca_hits.fetch_add(1, std::memory_order_relaxed);
-            auto* out = static_cast<LocaResult*>(ev.out);
-            out->error = 0;
-            out->zero = 0;
-            out->text = t->p;
-            out->len = t->n;
-            ev.cancel(ev.out);
-        } else if (id != ev.id) {
-            ev.id = id;  // a Kiln tag without a text in this language: the game answers the tag it stands in for
-        }
+    if (!ev.id || !g_any_custom_text.load(std::memory_order_relaxed) || !tag_bloom_may_have(ev.id)) return;
+    const TextView* t = nullptr;
+    const uint32_t id = shown_tag(ev.id, ev.pool, &t);
+    if (t) {
+        g_loca_hits.fetch_add(1, std::memory_order_relaxed);
+        auto* out = static_cast<LocaResult*>(ev.out);
+        out->error = 0;
+        out->zero = 0;
+        out->text = t->p;
+        out->len = t->n;
+        ev.cancel(ev.out);
+    } else if (id != ev.id) {
+        ev.id = id;  // a Kiln tag without a text in this language: the game answers the tag it stands in for
     }
 }
 
 // dev.33: as on_locarec_after, for the text lookup
 void on_loca_after(gf::content::locaLookup::AfterEvent& ev) {
-    if (t_loca_bypass || ev.cancelled() || ev.unwinding()) return;
+    if (t_loca_bypass || ev.cancelled() || ev.unwinding() || !g_offer_texts.active()) return;
     auto* result = static_cast<LocaResult*>(ev.result());
     if (result && result->error == 0x1f)
         if (const auto* text = offer_text_for(ev.id)) {
@@ -4921,6 +5023,28 @@ void on_loca_after(gf::content::locaLookup::AfterEvent& ev) {
             result->text = text->p;
             result->len = text->n;
         }
+}
+
+// Lazily arms or disarms the LocaLookup/LocaRecord AFTER fallback pair when dynamic offer texts are published/cleared,
+// keeping both hot hooks on PlanKind::BeforeOnly whenever 0 offer texts are active.
+bool set_offer_hooks_active(bool active) {
+    if (!g_offer_hooks_capable.load(std::memory_order_acquire)) return !active;
+    std::lock_guard lock(g_offer_hook_mu);
+    auto& s = nc_subs();
+    if (!active) {
+        s.loca_lookup_after.reset();
+        s.loca_record_after.reset();
+        return true;
+    }
+    if (s.loca_lookup_after.ok() && s.loca_record_after.ok()) return true;
+    s.loca_lookup_after = gf::content::locaLookup::after<&on_loca_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/LocaLookup");
+    s.loca_record_after = gf::content::locaRecord::after<&on_locarec_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/LocaRecord");
+    if (!s.loca_lookup_after.ok() || !s.loca_record_after.ok()) {
+        s.loca_lookup_after.reset();
+        s.loca_record_after.reset();
+        return false;
+    }
+    return true;
 }
 
 // ============================================================================================= shown items =====
@@ -5133,7 +5257,7 @@ KilnResult missing_index_set(const char* text, size_t len) {
 }
 
 KilnResult KILN_CALL nc_offer_texts_api(KilnStr snapshot) {
-    if (!g_text_on || !nc_subs().loca_lookup_after.ok() || !nc_subs().loca_record_after.ok()) return KILN_ERR_UNAVAILABLE;
+    if (!g_text_on || !g_offer_hooks_capable.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
     if (!snapshot.ptr && !snapshot.len) return KILN_OK; // handshake probe, leave the active snapshot alone
     try { return replace_offer_texts(snapshot); }
     catch (...) { return KILN_ERR_INTERNAL; }
@@ -5563,34 +5687,60 @@ KilnResult KILN_CALL nc_own_text_api(uint32_t loca_id, KilnStr language, char* b
 
 namespace {
 
-void on_uitex_override(gf::content::uiTextureGet::OverrideEvent& ev) {
-    if (ev.key && g_any_alias.load(std::memory_order_acquire)) {
-        uint8_t g[16];
-        const AliasMap* m = nullptr;
-        if (rd(reinterpret_cast<uintptr_t>(ev.key), g, 16) && (m = alias_shard(gk(g)).load(std::memory_order_acquire))) {
-            // a PNG icon kiln.assets serves under the item's own GUID: look it up unchanged (the cache knows it);
-            // in every other state (none, pending, failed) the alias stays (an unknown key stops the game)
-            if (const KilnAssetsApi* a = assets_api(); a && a->icon_state && a->icon_state(g) == KILN_ICON_SERVED) {
-                (void)ev.call_original();
-                return;
-            }
-            auto it = m->find(gk(g));
-            if (it != m->end()) {
-                alignas(32) uint8_t k[32];
-                if (rd(reinterpret_cast<uintptr_t>(ev.key), k, sizeof k)) {  // {guid, type, part, ...}: the callers build 32 bytes
-                    std::memcpy(k, &it->second.a, 8);
-                    std::memcpy(k + 8, &it->second.b, 8);
-                    const void* const orig_key = ev.key;
-                    struct KeyRestore {
-                        const void*& dst;
-                        const void* orig;
-                        ~KeyRestore() noexcept { dst = orig; }
-                    } restore{ev.key, orig_key};
-                    ev.key = k;
-                    (void)ev.call_original();
-                    return;
-                }
-            }
+// Checks the local modded-icon alias table FIRST and only queries kiln.assets' icon_state(g) when the GUID is in the
+// aliased set (for non-aliased vanilla icons, icon_state had no effect and previously caused 3.4M/min cross-DLL calls).
+bool uitex_alias_lookup(const void* key_ptr, GuidKey* out_to) {
+    if (!key_ptr || !g_any_alias.load(std::memory_order_acquire)) return false;
+    uint8_t g[16];
+    if (!rd(reinterpret_cast<uintptr_t>(key_ptr), g, 16)) return false;
+    const GuidKey k = gk(g);
+    const AliasMap* m = alias_shard(k).load(std::memory_order_acquire);
+    if (!m) return false;
+    const auto it = m->find(k);
+    if (it == m->end()) return false;
+    // a PNG icon kiln.assets serves under the item's own GUID: look it up unchanged (the cache knows it);
+    // in every other state (none, pending, failed) the alias stays (an unknown key stops the game)
+    if (const KilnAssetsApi* a = assets_api(); a && a->icon_state && a->icon_state(g) == KILN_ICON_SERVED) {
+        return false;
+    }
+    *out_to = it->second;
+    return true;
+}
+
+void on_uitex_before(gf::content::uiTextureGet::BeforeEvent& ev) {
+    GuidKey to{};
+    if (!uitex_alias_lookup(ev.key, &to)) return;
+    // Thread-local 32-byte-aligned ring buffer so the aliased ResourceId outlives on_uitex_before through the
+    // original UiTextureGet call (and survives nested reentrancy up to 4 levels deep) without mutating caller memory.
+    struct alignas(32) UitexKeyBuf {
+        uint8_t bytes[32];
+    };
+    static thread_local UitexKeyBuf tl_keys[4];
+    static thread_local uint32_t tl_idx = 0;
+    uint8_t* k = tl_keys[tl_idx++ & 3u].bytes;
+    if (rd(reinterpret_cast<uintptr_t>(ev.key), k, 32)) {  // {guid, type, part, ...}: the callers build 32 bytes
+        std::memcpy(k, &to.a, 8);
+        std::memcpy(k + 8, &to.b, 8);
+        ev.key = k;
+    }
+}
+
+[[maybe_unused]] void on_uitex_override(gf::content::uiTextureGet::OverrideEvent& ev) {
+    GuidKey to{};
+    if (uitex_alias_lookup(ev.key, &to)) {
+        alignas(32) uint8_t k[32];
+        if (rd(reinterpret_cast<uintptr_t>(ev.key), k, sizeof k)) {  // {guid, type, part, ...}: the callers build 32 bytes
+            std::memcpy(k, &to.a, 8);
+            std::memcpy(k + 8, &to.b, 8);
+            const void* const orig_key = ev.key;
+            struct KeyRestore {
+                const void*& dst;
+                const void* orig;
+                ~KeyRestore() noexcept { dst = orig; }
+            } restore{ev.key, orig_key};
+            ev.key = k;
+            (void)ev.call_original();
+            return;
         }
     }
     (void)ev.call_original();
@@ -5874,8 +6024,17 @@ std::set<uint64_t> g_game_gone;
 std::mutex g_game_retiring_mu;
 std::set<uint64_t> g_game_retiring;
 std::atomic<bool> g_game_retire_pending{false};
-uint32_t g_game_remote_session = 0;
+std::atomic<uint32_t> g_game_remote_session{0};
+std::atomic<uint64_t> g_client_text_sync_gen{0};
+std::atomic<uint32_t> g_client_text_sync_applied{0};
 std::string g_game_export = "[]";
+
+void sync_client_text_atomics(const WorldState& ws) {
+    if (&ws == &g_ws[KILN_WORLD_CLIENT]) {
+        g_client_text_sync_gen.store(ws.game_text_done, std::memory_order_release);
+        g_client_text_sync_applied.store(static_cast<uint32_t>(ws.game_text_applied.size()), std::memory_order_release);
+    }
+}
 
 void game_labels_applied(const WorldState& ws) {
     auto next = std::make_shared<GameLabels>();
@@ -5923,20 +6082,26 @@ void rebuild_game_texts() {
 }
 
 void forget_remote_texts(uint32_t keep_session) {
-    if (!g_game_remote_session || keep_session == g_game_remote_session) return;
-    g_game_remote_session = 0;
+    const uint32_t cur = g_game_remote_session.load(std::memory_order_relaxed);
+    if (!cur || keep_session == cur) return;
+    g_game_remote_session.store(0, std::memory_order_release);
     g_game_remote.clear();
     rebuild_game_texts();
 }
 
-void retire_game_text_owners() {
-    if (!g_game_retire_pending.load()) return;
-    std::lock_guard lock(store_mutex());
+void retire_game_text_owners(bool try_only) {
+    if (!g_game_retire_pending.load(std::memory_order_acquire)) return;
+    std::unique_lock lock(store_mutex(), std::defer_lock);
+    if (try_only) {
+        if (!lock.try_lock()) return;
+    } else {
+        lock.lock();
+    }
     {
         std::lock_guard pending(g_game_retiring_mu);
         g_game_gone.merge(g_game_retiring);
         g_game_retiring.clear();
-        g_game_retire_pending.store(false);
+        g_game_retire_pending.store(false, std::memory_order_release);
     }
     if (std::erase_if(g_game_local, [](const auto& row) { return row.owner && g_game_gone.count(row.owner); }))
         rebuild_game_texts();
@@ -6031,6 +6196,7 @@ const TextEntry* publish_game_text_locked(uint32_t tag, const TextSet& texts, ui
     next->emplace(tag, GameTextBinding{&*found, fallback});
     shard.store(std::move(next), std::memory_order_release);
     g_game_text_count.fetch_add(1, std::memory_order_release);
+    tag_bloom_add(tag);
     g_text_gen.fetch_add(1, std::memory_order_release);
     return &*found;
 }
@@ -6241,6 +6407,7 @@ bool game_texts_restore(WorldState& ws, std::optional<std::pair<uint8_t, uint32_
         it = slots.erase(it);
     }
     game_labels_applied(ws);
+    sync_client_text_atomics(ws);
     return done;
 }
 
@@ -6248,14 +6415,35 @@ void game_texts_stop(WorldState& ws) {
     std::lock_guard lock(store_mutex());
     if (!ws.game_text_applied.empty()) game_texts_restore(ws);
     forget_remote_texts(0);
+    sync_client_text_atomics(ws);
 }
 
-void game_texts_sync(uint32_t kind, WorldState& ws) {
-    retire_game_text_owners();
+void game_texts_sync(uint32_t kind, WorldState& ws, bool try_only) {
+    retire_game_text_owners(try_only);
     static thread_local bool syncing = false;
-    if (kind != KILN_WORLD_CLIENT || syncing || !g_game_text_gen.load() || !g_api || !g_api->on_world_thread ||
+    if (kind != KILN_WORLD_CLIENT || syncing || !g_api || !g_api->on_world_thread ||
         !g_api->on_world_thread(KILN_WORLD_CLIENT)) return;
-    std::lock_guard lock(store_mutex());
+    const uint64_t gen_hint = g_game_text_gen.load(std::memory_order_acquire);
+    if (!gen_hint) return;
+    if (&ws == &g_ws[KILN_WORLD_CLIENT]) {
+        const uint32_t rem = g_game_remote_session.load(std::memory_order_acquire);
+        const bool stale_remote = rem != 0 && rem != ws.session;
+        if (!stale_remote &&
+            g_client_text_sync_gen.load(std::memory_order_acquire) == gen_hint &&
+            g_client_text_sync_applied.load(std::memory_order_acquire) == 0) {
+            return;
+        }
+    }
+    std::unique_lock lock(store_mutex(), std::defer_lock);
+    if (try_only) {
+        if (!lock.try_lock()) return;  // server/job thread holds store_mutex: defer 1 frame instead of stalling client Pre
+    } else {
+        lock.lock();
+    }
+    struct SyncAtomicsGuard {
+        const WorldState& ws;
+        ~SyncAtomicsGuard() { sync_client_text_atomics(ws); }
+    } sync_atomics_guard{ws};
     forget_remote_texts(ws.session);
     const auto generation = g_game_text_gen.load();
     auto& slots = ws.game_text_applied;
@@ -6661,7 +6849,8 @@ KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapsho
         if (!doc.is_array() || doc.size() > 2048) return KILN_ERR_INVALID_ARGUMENT;
         std::unique_lock lock(store_mutex());
         if (doc.empty()) {
-            if (session && g_game_remote_session && session != g_game_remote_session) return KILN_ERR_UNAVAILABLE;
+            const uint32_t cur_rem = g_game_remote_session.load(std::memory_order_relaxed);
+            if (session && cur_rem && session != cur_rem) return KILN_ERR_UNAVAILABLE;
             forget_remote_texts(0);
             return KILN_OK;
         }
@@ -6754,7 +6943,7 @@ KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapsho
             next.push_back({std::move(pr.registry), std::move(pr.id), pr.reg_kind, found->second.first, index,
                             std::move(pr.texts), "server sync", guid});
         }
-        g_game_remote_session = session;
+        g_game_remote_session.store(session, std::memory_order_release);
         g_game_remote = std::move(next);
         rebuild_game_texts();
         return KILN_OK;
@@ -7370,7 +7559,7 @@ void nc_world_stopping(uintptr_t world) {
     for (uint32_t k = 0; k < KILN_WORLD_KINDS; ++k)
         if (g_ws[k].world == world) {
             if (world && k == KILN_WORLD_CLIENT && g_game_text_linked && g_api->world(KILN_WORLD_CLIENT) == world) continue;
-            if (k == KILN_WORLD_SERVER || k == KILN_WORLD_CLIENT) g_offer_texts.store({}, std::memory_order_release);
+            if (k == KILN_WORLD_SERVER || k == KILN_WORLD_CLIENT) clear_offer_texts();
             if (k == KILN_WORLD_SERVER) loot_world_reset(), drops_world_reset();
             reset_ws(k, 0, 0);
         }
@@ -7824,8 +8013,8 @@ void early_boot() {
     if (early) {
         g_kind_off = storage + kind;
         auto& s = nc_subs();
-        s.reg_singleton = gf::core::registerSingleton::after(g_owner, &on_regsingleton_after, 0, 0, "RegisterSingleton");
-        s.item_update = gf::content::itemRegistryUpdate::after(g_owner, &on_itemupdate_after, 0, 0, "content/ItemRegistryUpdate");
+        s.reg_singleton = gf::core::registerSingleton::after<&on_regsingleton_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "RegisterSingleton");
+        s.item_update = gf::content::itemRegistryUpdate::after<&on_itemupdate_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/ItemRegistryUpdate");
         early = s.reg_singleton.ok() && s.item_update.ok();
         if (!early) {
             s.reg_singleton.reset();
@@ -7837,7 +8026,7 @@ void early_boot() {
     bool unknown = !g_no_answers && g_unknown_id && g_itemfind_resolved;
     if (unknown && g_early_test) {
         g_itemfind_tried = true;
-        nc_subs().item_find = gf::content::itemRegistryFind::after(g_owner, &on_itemfind_after, 0, 0, "content/ItemRegistryFind");
+        nc_subs().item_find = gf::content::itemRegistryFind::after<&on_itemfind_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/ItemRegistryFind");
         unknown = nc_subs().item_find.ok();
     }
     LOGI("new content: client worlds: registration at registry load %s, unknown item ids %s", early ? "on" : "OFF (at the first Pre)",
@@ -7892,21 +8081,22 @@ bool nc_menu_render(uint32_t* reason, std::string* detail) {
 }
 
 static void install_loca_hooks(NcSubs& s) {
-    s.loca_lookup = gf::content::locaLookup::before(g_owner, &on_loca_before, 0, 0, "content/LocaLookup");
-    s.loca_record = gf::content::locaRecord::before(g_owner, &on_locarec_before, 0, 0, "content/LocaRecord");
+    s.loca_lookup = gf::content::locaLookup::before<&on_loca_before>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/LocaLookup");
+    s.loca_record = gf::content::locaRecord::before<&on_locarec_before>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/LocaRecord");
     N.loca = s.loca_lookup.ok() && s.loca_record.ok();
     if (!N.loca) {
+        g_offer_hooks_capable.store(false, std::memory_order_release);
         s.loca_lookup.reset();
         s.loca_record.reset();
         return;
     }
-    // Only dynamic offers need the fallback pair. Keep definitions and game text reads available if it fails.
-    s.loca_lookup_after = gf::content::locaLookup::after(g_owner, &on_loca_after, 0, 0, "content/LocaLookup");
-    s.loca_record_after = gf::content::locaRecord::after(g_owner, &on_locarec_after, 0, 0, "content/LocaRecord");
-    if (!s.loca_lookup_after.ok() || !s.loca_record_after.ok()) {
-        s.loca_lookup_after.reset();
-        s.loca_record_after.reset();
-    }
+    // Verify dynamic offer AFTER hooks at boot, then disarm them until a non-empty offer snapshot is published so
+    // LocaLookup and LocaRecord stay on PlanKind::BeforeOnly when 0 custom offers exist.
+    auto la = gf::content::locaLookup::after<&on_loca_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/LocaLookup");
+    auto ra = gf::content::locaRecord::after<&on_locarec_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/LocaRecord");
+    g_offer_hooks_capable.store(la.ok() && ra.ok(), std::memory_order_release);
+    la.reset();
+    ra.reset();
 }
 
 void nc_boot() {
@@ -7978,7 +8168,7 @@ void nc_boot() {
     g_text_off = loca_wanted ? "the hook on the game's text lookup (content/LocaLookup) could not be installed"
                              : "needs content.loca: the game's text lookup did not resolve on this build";
     if (N.uitex) {
-        s.ui_tex = gf::content::uiTextureGet::override_fn(g_owner, &on_uitex_override, 0, 0, "content/UiTextureGet");
+        s.ui_tex = gf::content::uiTextureGet::before<&on_uitex_before>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/UiTextureGet");
         N.uitex = s.ui_tex.ok();
     }
     // the game's shown-item swap (shown_self.h): a new item the game would show as its root base shows as itself; each of the
@@ -7987,30 +8177,30 @@ void nc_boot() {
     if (feat("content.shown_self") && gf::content::itemShown::is_resolved()) {
         if (cst("content/shown.name", &shown_name) && cst("content/shown.description", &shown_description) &&
             cst("content/shown.present", &shown_present) && shown::identity_layout(shown_name, shown_description, shown_present)) {
-            s.item_shown = gf::content::itemShown::after(g_owner, &on_item_shown_after, 0, 0, "content/ItemShown");
+            s.item_shown = gf::content::itemShown::after<&on_item_shown_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/ItemShown");
             N.shown = s.item_shown.ok();
         } else {
             LOGW("new content: item view shown-self hook off: the build's answer layout differs from Kiln's Identity");
         }
     }
     if (feat("content.shown_self_tooltip") && gf::content::itemTooltip::tap_shownTool::is_resolved()) {
-        s.shown_tooltip = gf::content::itemTooltip::tap_shownTool::modify(g_owner, &on_shown_tooltip, 0, 0, "content/ItemShownTooltip");
+        s.shown_tooltip = gf::content::itemTooltip::tap_shownTool::modify(g_owner, &on_shown_tooltip, 0, KILN_GF_SUB_NO_CALLER, "content/ItemShownTooltip");
         N.shown_tooltip = s.shown_tooltip.ok();
     }
     if (feat("content.shown_self_presentation") && gf::content::itemPresentation::tap_shownTool::is_resolved()) {
         s.shown_presentation = gf::content::itemPresentation::tap_shownTool::modify(
-            g_owner, &on_shown_presentation, 0, 0, "content/ItemShownPresentation");
+            g_owner, &on_shown_presentation, 0, KILN_GF_SUB_NO_CALLER, "content/ItemShownPresentation");
         N.shown_presentation = s.shown_presentation.ok();
     }
     g_menu_wanted = N.menu;
     if (N.menu) {
-        s.menu = gf::content::craftMenuCategories::before(g_owner, &on_menu_before, 0, 0, "content/CraftMenuCategories");
+        s.menu = gf::content::craftMenuCategories::before<&on_menu_before>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/CraftMenuCategories");
         N.menu = s.menu.ok();
     }
     if (N.menu)  // kiln.craftmenu: kiln.ui's crafting-menu extension point (tabs, subcategories, which workshop)
         g_api->register_service(g_owner, KilnStr{KILN_CRAFTMENU_SERVICE, std::strlen(KILN_CRAFTMENU_SERVICE)}, &kCraftMenu);
     if (N.recipe_ui) {
-        s.recipe_all = gf::content::recipeAll::after(g_owner, &on_all_after, 0, 0, "content/RecipeAll");
+        s.recipe_all = gf::content::recipeAll::after<&on_all_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/RecipeAll");
         N.recipe_ui = s.recipe_all.ok();
     }
     // random loot of new items: the candidate getter (server world; on a client it serves a hosted world)
@@ -8022,7 +8212,7 @@ void nc_boot() {
         N.loot = false;
     }
     if (N.loot) {
-        s.loot_items = gf::content::lootItems::after(g_owner, &on_lootitems_after, 0, 0, "content/LootItems");
+        s.loot_items = gf::content::lootItems::after<&on_lootitems_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/LootItems");
         N.loot = s.loot_items.ok() && loot_layout();
         if (!N.loot) s.loot_items.reset();
     }

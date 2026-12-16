@@ -118,6 +118,11 @@ struct GameFunctionsEnv {
                              volatile const bool* in_original) = nullptr;
     bool (*timed_invoke_tap)(void* ctx, void* account, KilnGameTapFn fn, KilnRegisters* regs, uintptr_t caller,
                              void* user) = nullptr;
+    // True when `subscriber_account` returns a `kiln::hooks::timing::Counter*` (as game_functions_service.cpp does):
+    // lets hot dispatch credit 31-in-32 sampled micro-handler calls directly on the thread's Counter::Slot and invoke
+    // `guarded_invoke_*` (preserving full SEH fault isolation while skipping SubscriberTimer's cross-TU ctor/dtor).
+    // False by default so offline tests using custom opaque account pointers route every call through timed_invoke_*.
+    bool account_is_timing_counter = false;
     void (*notify_changed)(void* ctx) = nullptr;
     // Called once per fault, after the subscriptions were removed, outside every lock, on the faulting thread (so a
     // host can still read the fault code its guarded_invoke_* recorded).

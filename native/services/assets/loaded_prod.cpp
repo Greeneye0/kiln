@@ -177,7 +177,7 @@ bool served_copy(void*, const KilnAssetKey& key, std::vector<std::uint8_t>* out,
     k.type = key.type;
     k.part = key.part;
     ReadGuard guard;
-    const ResView* view = g_res.load(std::memory_order_acquire);
+    const ResView* view = g_res.load(kEbrLoad);
     const Served* served = view ? view->key(k) : nullptr;
     if (!served || !served->data) return false;
     out->assign(served->data, served->data + served->size);
@@ -189,7 +189,7 @@ void served_new_keys(void*, std::uint32_t type, std::vector<KilnAssetKey>* out) 
     std::vector<Key> keys;
     {
         ReadGuard guard;
-        if (const ResView* view = g_res.load(std::memory_order_acquire)) view->new_keys(type, &keys);
+        if (const ResView* view = g_res.load(kEbrLoad)) view->new_keys(type, &keys);
     }
     out->reserve(keys.size());
     for (const Key& k : keys) {

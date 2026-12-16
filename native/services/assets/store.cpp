@@ -9,9 +9,24 @@
 //    game hash. Resources reference blobs; the client streams a blob when it needs the resource's pixels / mesh.
 // An icon is a blob (RGBA8 pixels) + a new UiTextureResource that references it, plus a tracked UI state for the GUID.
 #include <algorithm>
+#include <new>
 #include <string_view>
 #include <thread>
 #include <unordered_set>
+
+#if defined(__SANITIZE_THREAD__)
+#define KA_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define KA_TSAN 1
+#endif
+#endif
+
+#if defined(__linux__) && !defined(KA_TSAN)
+#include <linux/membarrier.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 #include "nlohmann/json.hpp"
 
@@ -28,6 +43,8 @@ KilnOwner g_self = 0;
 bool g_client = false;
 std::atomic<const ResView*> g_res{nullptr};
 std::atomic<uint8_t> g_res_hook_mask{0};
+std::atomic<uint32_t> g_res_vanilla_overrides{0};
+std::atomic<uint64_t> g_res_new_type_bloom{0};
 std::atomic<const ContentSnap*> g_content{nullptr};
 std::atomic<uint64_t> g_content_gen{0};
 std::atomic<const IconSnap*> g_icons{nullptr};
@@ -37,46 +54,233 @@ std::atomic<uint64_t> g_icon_served{0};
 void cleanup_worker_started();  // the host test can hold the cleanup thread before it takes g_mu
 #endif
 
-// ---- readers and reclamation ----------------------------------------------------------------------------------
+// ---- readers and reclamation (per-thread alignas(64) EBR slots) -----------------------------------------------
+// Eliminates cross-core cache-line bouncing on hot ResourceData / ResourceByKey / icon_state reads.
+// On native Windows (outside Wine/Proton) and Linux without TSan (when membarrier PRIVATE_EXPEDITED is available),
+// ReadGuard uses relaxed/release stores + compiler signal fence (ZERO LOCK instructions on readers), while cold
+// synchronize() issues FlushProcessWriteBuffers() / SYS_membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED).
+// Under Wine/Proton (NtFlushProcessWriteBuffers is a stub) or TSan, both sides use seq_cst on per-thread slots
+// (still zero cross-core cache-line bouncing between reader threads).
+struct alignas(64) EbrSlot {
+    std::atomic<uint64_t> epoch{0};  // 0: outside any ReadGuard; else g_epoch read at outermost enter
+    bool taken = true;               // guarded by SlotRegistry::mu
+    uint32_t depth = 0;              // owning thread only (nested ReadGuard keeps outermost epoch)
+};
+
 namespace {
-std::atomic<uint64_t> g_epoch{0};
-std::atomic<int64_t> g_inside[2];  // readers inside, by the parity of the epoch they entered in
+
+alignas(64) std::atomic<uint64_t> g_epoch{1};
+alignas(64) std::atomic<int64_t> g_fallback_inside[2];  // post-TLS-teardown / OOM fallback only
+
+struct SlotRegistry {
+    std::mutex mu;
+    std::vector<std::unique_ptr<EbrSlot>> slots;
+};
+
+SlotRegistry& slot_registry() noexcept {
+    // Process lifetime: detached threads exiting during process teardown may still release slots.
+    static auto* reg = new SlotRegistry();
+    return *reg;
+}
+
+#if defined(_WIN32)
+alignas(64) std::atomic<uint8_t> g_asymmetric_state{0};  // 0: uninit, 1: symmetric (Wine/Proton), 2: asymmetric
+void ebr_ensure_asymmetric_init() noexcept {
+    if (g_asymmetric_state.load(std::memory_order_acquire) != 0) return;
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    const bool wine = nt != nullptr && GetProcAddress(nt, "wine_get_version") != nullptr;
+    uint8_t expected = 0;
+    g_asymmetric_state.compare_exchange_strong(expected, wine ? uint8_t{1} : uint8_t{2}, std::memory_order_acq_rel);
+}
+inline bool ebr_use_asymmetric() noexcept {
+    return g_asymmetric_state.load(std::memory_order_relaxed) == 2u;
+}
+inline void ebr_asymmetric_barrier() noexcept { FlushProcessWriteBuffers(); }
+#elif defined(__linux__) && !defined(KA_TSAN)
+alignas(64) std::atomic<uint8_t> g_asymmetric_state{0};  // 0: uninit, 1: disabled, 2: enabled
+void ebr_ensure_asymmetric_init() noexcept {
+    if (g_asymmetric_state.load(std::memory_order_acquire) != 0) return;
+    static std::once_flag once;
+    std::call_once(once, []() noexcept {
+        bool ok = false;
+        const long cmds = syscall(SYS_membarrier, MEMBARRIER_CMD_QUERY, 0);
+        if (cmds >= 0 && (cmds & MEMBARRIER_CMD_PRIVATE_EXPEDITED) != 0) {
+            ok = (syscall(SYS_membarrier, MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED, 0) == 0);
+        }
+        uint8_t expected = 0;
+        g_asymmetric_state.compare_exchange_strong(expected, ok ? uint8_t{2} : uint8_t{1}, std::memory_order_acq_rel);
+    });
+}
+inline bool ebr_use_asymmetric() noexcept {
+    return g_asymmetric_state.load(std::memory_order_relaxed) == 2u;
+}
+inline void ebr_asymmetric_barrier() noexcept {
+    ebr_ensure_asymmetric_init();
+    if (ebr_use_asymmetric()) {
+        (void)syscall(SYS_membarrier, MEMBARRIER_CMD_PRIVATE_EXPEDITED, 0);
+    } else {
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+    }
+}
+#else
+inline constexpr void ebr_ensure_asymmetric_init() noexcept {}
+inline constexpr bool ebr_use_asymmetric() noexcept { return false; }
+inline void ebr_asymmetric_barrier() noexcept { std::atomic_thread_fence(std::memory_order_seq_cst); }
+#endif
+
+EbrSlot* acquire_slot() noexcept {
+    try {
+        SlotRegistry& reg = slot_registry();
+        std::lock_guard lock(reg.mu);
+        for (const auto& up : reg.slots) {
+            if (!up->taken) {
+                up->taken = true;
+                up->depth = 0;
+                return up.get();
+            }
+        }
+        auto s = std::make_unique<EbrSlot>();
+        EbrSlot* raw = s.get();
+        reg.slots.push_back(std::move(s));
+        return raw;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+EbrSlot* init_my_slot_cold(EbrSlot*& cached_ref, bool& failed_ref) noexcept {
+    ebr_ensure_asymmetric_init();
+    struct Cleanup {
+        EbrSlot** cached;
+        bool* failed;
+        EbrSlot* slot;
+        Cleanup(EbrSlot** c, bool* f, EbrSlot* s) noexcept : cached(c), failed(f), slot(s) {}
+        ~Cleanup() {
+            *cached = nullptr;
+            *failed = true;  // route any post-teardown ReadGuard on this exiting thread to g_fallback_inside
+            if (!slot) return;
+            slot->depth = 0;
+            slot->epoch.store(0, std::memory_order_seq_cst);
+            SlotRegistry& reg = slot_registry();
+            std::lock_guard lock(reg.mu);
+            slot->taken = false;
+        }
+    };
+    EbrSlot* s = acquire_slot();
+    if (!s) {
+        failed_ref = true;
+        return nullptr;
+    }
+    static thread_local Cleanup cleanup(&cached_ref, &failed_ref, s);
+    cached_ref = s;
+    return s;
+}
+
+inline EbrSlot* my_slot() noexcept {
+    // Trivially constant-initialized TLS pointers: zero per-call TLS guard check on hot reads.
+    static thread_local EbrSlot* cached = nullptr;
+    static thread_local bool failed = false;
+    if (cached != nullptr) [[likely]] return cached;
+    if (failed) [[unlikely]] return nullptr;
+    return init_my_slot_cold(cached, failed);
+}
 
 // Returns once no reader can still use what was unpublished before the call (a writer, under g_mu). Readers are short: a hook's lookup.
 void synchronize() {
-    const uint64_t e = g_epoch.fetch_add(1);
-    for (int spins = 0; g_inside[e & 1].load() != 0; ++spins) {
+    ebr_ensure_asymmetric_init();
+    const uint64_t old_e = g_epoch.fetch_add(1, std::memory_order_seq_cst);
+    if (ebr_use_asymmetric()) ebr_asymmetric_barrier();
+    std::vector<EbrSlot*> snap;
+    {
+        SlotRegistry& reg = slot_registry();
+        std::lock_guard lock(reg.mu);
+        snap.reserve(reg.slots.size());
+        for (const auto& up : reg.slots) snap.push_back(up.get());
+    }
+    for (int spins = 0;; ++spins) {
+        bool busy = g_fallback_inside[old_e & 1].load(std::memory_order_seq_cst) != 0;
+        if (!busy) {
+            for (EbrSlot* s : snap) {
+                const uint64_t e = s->epoch.load(std::memory_order_seq_cst);
+                if (e != 0 && e <= old_e) {
+                    busy = true;
+                    break;
+                }
+            }
+        }
+        if (!busy) return;
         if (spins < 64) YieldProcessor();
         else Sleep(0);
     }
 }
 }  // namespace
 
-ReadGuard::ReadGuard() {
+ReadGuard::ReadGuard() noexcept : slot_(my_slot()) {
+    if (slot_) [[likely]] {
+        if (slot_->depth++ == 0) {
+            if (ebr_use_asymmetric()) [[likely]] {
+                slot_->epoch.store(g_epoch.load(std::memory_order_acquire), std::memory_order_relaxed);
+                std::atomic_signal_fence(std::memory_order_seq_cst);
+            } else {
+                slot_->epoch.store(g_epoch.load(std::memory_order_seq_cst), std::memory_order_seq_cst);
+            }
+        }
+        return;
+    }
     for (;;) {
-        epoch_ = g_epoch.load();
-        g_inside[epoch_ & 1].fetch_add(1);
-        if (g_epoch.load() == epoch_) return;  // counted in the epoch that is current: a writer that moves on waits for it
-        g_inside[epoch_ & 1].fetch_sub(1);
+        fallback_epoch_ = g_epoch.load(std::memory_order_seq_cst);
+        g_fallback_inside[fallback_epoch_ & 1].fetch_add(1, std::memory_order_seq_cst);
+        if (g_epoch.load(std::memory_order_seq_cst) == fallback_epoch_) return;
+        g_fallback_inside[fallback_epoch_ & 1].fetch_sub(1, std::memory_order_seq_cst);
     }
 }
 
-ReadGuard::~ReadGuard() { g_inside[epoch_ & 1].fetch_sub(1); }
+ReadGuard::~ReadGuard() noexcept {
+    if (slot_) [[likely]] {
+        if (--slot_->depth != 0) return;
+        if (ebr_use_asymmetric()) [[likely]] {
+            slot_->epoch.store(0, std::memory_order_release);
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+        } else {
+            slot_->epoch.store(0, std::memory_order_seq_cst);
+        }
+        return;
+    }
+    g_fallback_inside[fallback_epoch_ & 1].fetch_sub(1, std::memory_order_seq_cst);
+}
 
 const Served* ResView::key(const Key& k) const {
-    if (auto it = delta->keys.find(k); it != delta->keys.end()) return &it->second;
+    if (!delta->keys.empty()) {
+        if (auto it = delta->keys.find(k); it != delta->keys.end()) return &it->second;
+    }
+    if (base->keys.empty()) return nullptr;
     auto it = base->keys.find(k);
     return it == base->keys.end() ? nullptr : &it->second;
 }
 
 const Served* ResView::handle(uint32_t h) const {
-    if (auto it = delta->handles.find(h); it != delta->handles.end()) return &it->second;
+    if (!h) return nullptr;
+    if (h < kSynthBase) {
+        return vanilla_handles ? vanilla_handles->find(h) : nullptr;
+    }
+    if (!delta->handles.empty()) {
+        if (auto it = delta->handles.find(h); it != delta->handles.end()) return &it->second;
+    }
+    if (base->handles.empty()) return nullptr;
     auto it = base->handles.find(h);
     return it == base->handles.end() ? nullptr : &it->second;
 }
 
 const Key* ResView::synth(uint32_t h) const {
-    if (auto it = delta->synth_keys.find(h); it != delta->synth_keys.end()) return &it->second;
+    if (!delta->synth_keys.empty()) {
+        if (auto it = delta->synth_keys.find(h); it != delta->synth_keys.end()) return &it->second;
+    }
+    if (base->synth_keys.empty()) return nullptr;
     auto it = base->synth_keys.find(h);
     return it == base->synth_keys.end() ? nullptr : &it->second;
 }
@@ -277,7 +481,7 @@ void rebuild_content_locked(bool admitting = false) {
         cs->extents.push_back({off, b.size, b.bytes});
     }
     std::sort(cs->extents.begin(), cs->extents.end(), [](const Extent& a, const Extent& b) { return a.offset < b.offset; });
-    const ContentSnap* old = g_content.exchange(cs.release(), std::memory_order_acq_rel);
+    const ContentSnap* old = g_content.exchange(cs.release(), std::memory_order_seq_cst);
     if (old) {
         synchronize();
         delete old;  // the blobs' bytes stay (the game reads them), and so do the merged content maps (hooks.cpp)
@@ -366,14 +570,21 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     }
 }
 
-// Publishes {base, delta}; what the old view had and the new one does not is freed once no reader can hold it.
-void publish_locked(const ResSnap* base, const ResSnap* delta) {
+// Publishes {base, delta, vanilla_handles}; what the old view had and the new one does not is freed once no reader can hold it.
+void publish_locked(const ResSnap* base, const ResSnap* delta, const FlatHandleTable* vanilla_handles) {
     static uint64_t gen = 0;
     auto* v = new ResView();
     v->gen = ++gen;
     v->base = base;
     v->delta = delta;
-    const ResView* old = g_res.exchange(v, std::memory_order_acq_rel);
+    v->vanilla_handles = vanilla_handles;
+    uint64_t new_bloom = 0;
+    for (const ResSnap* s : {base, delta})
+        for (const auto& [type, keys] : s->new_by_type)
+            if (!keys.empty()) new_bloom |= type_bloom_mask(type);
+    const ResView* old = g_res.exchange(v, std::memory_order_seq_cst);
+    g_res_vanilla_overrides.store(vanilla_handles ? vanilla_handles->count : 0u, std::memory_order_release);
+    g_res_new_type_bloom.store(new_bloom, std::memory_order_release);
     const uint8_t new_mask = (v->any_new() ? kResHookNew : 0u) | (v->any_handles() ? kResHookHandles : 0u) |
                              ((!v->base->ever_new.empty() || !v->delta->ever_new.empty()) ? kResHookEverNew : 0u);
     const uint8_t old_mask = g_res_hook_mask.exchange(new_mask, std::memory_order_acq_rel);
@@ -382,6 +593,7 @@ void publish_locked(const ResSnap* base, const ResSnap* delta) {
     synchronize();
     if (old->base != base) delete old->base;
     if (old->delta != delta) delete old->delta;
+    if (old->vanilla_handles != vanilla_handles) delete old->vanilla_handles;
     delete old;  // the merged key lists it handed out stay: the game holds them
 }
 
@@ -429,7 +641,14 @@ void rebuild_resources_locked() {
     }
     for (const auto& it : g_items)
         if (it.bound) add_served(b, it, nullptr);
-    publish_locked(b, new ResSnap());
+    FlatHandleTable* vh = nullptr;
+    for (const auto& [h, sv] : b->handles) {
+        if (h && h < kSynthBase) {
+            if (!vh) vh = new FlatHandleTable();
+            vh->insert(sv);
+        }
+    }
+    publish_locked(b, new ResSnap(), vh);
     carry_sync_all_locked();
 }
 
@@ -441,7 +660,13 @@ void add_resource_locked(const ResItem& it) {
     if (!cur || cur->delta->keys.size() >= kDeltaMax) return rebuild_resources_locked();
     auto* d = new ResSnap(*cur->delta);
     add_served(d, it, cur->base);
-    publish_locked(cur->base, d);
+    const FlatHandleTable* vh = cur->vanilla_handles;
+    if (it.handle && it.handle < kSynthBase && !(it.key.type == kVfxType && !it.handle)) {
+        auto* next_vh = cur->vanilla_handles ? new FlatHandleTable(*cur->vanilla_handles) : new FlatHandleTable();
+        next_vh->insert(Served{it.bytes, it.size, it.handle, it.is_new, it.registration, it.gen});
+        vh = next_vh;
+    }
+    publish_locked(cur->base, d, vh);
     carry_sync_key_locked(it.key);
 }
 
@@ -450,7 +675,7 @@ void rebuild_icons_locked(IconItem* changed = nullptr) {
     ic->gen = g_icon_want.load() + 1;  // the store lock serializes generations
     if (changed) changed->generation = ic->gen;
     for (auto& i : g_iconv) ic->state[i.guid] = i.state;
-    const IconSnap* old = g_icons.exchange(ic, std::memory_order_acq_rel);
+    const IconSnap* old = g_icons.exchange(ic, std::memory_order_seq_cst);
     if (old) {
         synchronize();
         delete old;
@@ -964,7 +1189,7 @@ KilnResult op_resource_read(const KilnAssetKey* key, void* buffer, size_t cap, s
     // an override / new resource first
     {
         ReadGuard g;
-        if (const ResView* v = g_res.load(std::memory_order_acquire))
+        if (const ResView* v = g_res.load(kEbrLoad))
             if (const Served* sv = v->key(k)) {
                 if (out_len) *out_len = sv->size;
                 if (cap < sv->size) return KILN_ERR_BUFFER_TOO_SMALL;
@@ -995,7 +1220,7 @@ KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* l
     k.part = key->part;
     {
         ReadGuard g;
-        if (const ResView* v = g_res.load(std::memory_order_acquire))
+        if (const ResView* v = g_res.load(kEbrLoad))
             if (const Served* sv = v->key(k)) {
                 carry_note_read(sv->data);  // a copy kept in step: this thread's next put of the key is compared with this read
                 *ptr = sv->data;  // the bytes are never freed
@@ -1020,13 +1245,13 @@ int32_t op_resource_is_new(const KilnAssetKey* key) {
     k.type = key->type;
     k.part = key->part;
     ReadGuard g;
-    if (const ResView* v = g_res.load(std::memory_order_acquire)) return v->ever_new(k) ? 1 : 0;
+    if (const ResView* v = g_res.load(kEbrLoad)) return v->ever_new(k) ? 1 : 0;
     return 0;
 }
 
 size_t op_resource_new_count(uint32_t type) {
     ReadGuard g;
-    const ResView* v = g_res.load(std::memory_order_acquire);
+    const ResView* v = g_res.load(kEbrLoad);
     return v ? v->new_count(type) : 0;
 }
 
@@ -1039,7 +1264,7 @@ KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t
         std::vector<ResourceRegistration> omitted;
         {
             ReadGuard g;
-            if (const ResView* v = g_res.load(std::memory_order_acquire)) {
+            if (const ResView* v = g_res.load(kEbrLoad)) {
                 v->new_keys(type, &extra);
                 vfx_omitted(*v, extra, original, &omitted);
             }
@@ -1065,7 +1290,7 @@ KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t
     std::vector<Key> extra;
     {
         ReadGuard g;
-        if (const ResView* v = g_res.load(std::memory_order_acquire)) v->new_keys(type, &extra);
+        if (const ResView* v = g_res.load(kEbrLoad)) v->new_keys(type, &extra);
     }
     const size_t total = static_cast<size_t>(gc) + extra.size();
     if (cap < total) {
@@ -1200,7 +1425,7 @@ KilnResult op_blob_read(const KilnContentHash* hash, void* buffer, size_t cap, s
     std::memcpy(&h, hash, 16);
     {
         ReadGuard g;
-        if (const ContentSnap* cs = g_content.load(std::memory_order_acquire)) {
+        if (const ContentSnap* cs = g_content.load(kEbrLoad)) {
             auto it = cs->entries.find(h);
             if (it != cs->entries.end())
                 for (const Extent& e : cs->extents)
@@ -1349,7 +1574,7 @@ KilnResult op_icon_remove(KilnOwner owner, const uint8_t guid[16]) {
 
 int32_t op_icon_state(const uint8_t guid[16]) {
     ReadGuard reading;
-    const IconSnap* s = g_icons.load(std::memory_order_acquire);
+    const IconSnap* s = g_icons.load(kEbrLoad);
     if (!s) return KILN_ICON_NONE;
     Guid16 g;
     std::memcpy(g.g, guid, 16);

@@ -188,6 +188,7 @@ extern "C" {
 #define KILN_GF_SUB_CHECKED (1u << 0)      /* require checked hook installation */
 #define KILN_GF_SUB_ADVANCED_MOD (1u << 1) /* caller is an external advanced mod (requires stability == ADVANCED) */
 #define KILN_GF_SUB_TYPED_ISOLATED (1u << 2) /* tap only, trusted Kiln owner: direct regs without 408B shadow copy */
+#define KILN_GF_SUB_NO_CALLER (1u << 3)    /* subscriber never inspects call->caller / caller arg (skip caller lookup) */
 
 /* Optional user-data destructor invoked once the subscription is removed and no invocations remain in flight. */
 typedef void(KILN_CALL* KilnGameFuncDestroyFn)(void* user);

@@ -965,12 +965,166 @@ void hash_text() {
           "a blob of another length than its hash says is refused naming both");
 }
 
-int main() {
+void run_fast_path_and_ebr_tests() {
+    // 18. Vanilla override atomic fast-bail, FlatHandleTable growth/precedence, and new-resource type bloom.
+    {
+        std::puts("-- fast-paths: vanilla override count, flat handle lookup, new-resource type bloom");
+        const KilnOwner o_fast = 98;
+        const uint32_t t_new = 0x51525354u;
+        const uint32_t t_other = 0x13572468u;
+        const uint32_t base_van = g_res_vanilla_overrides.load(std::memory_order_acquire);
+
+        // Adding a new (synthetic) resource must NOT bump vanilla override count, and MUST set its type bloom bit.
+        const Key nk = key("f1000001-0000-4000-8000-000000000001", t_new);
+        const KilnAssetKey nk_k = ak(nk);
+        check(op_resource_put(o_fast, &nk_k, "SYNTH", 5, 0) == KILN_OK, "fast-path: put synthetic resource");
+        check(g_res_vanilla_overrides.load(std::memory_order_acquire) == base_van,
+              "fast-path: synthetic resource does not bump vanilla override count");
+        const uint64_t bm = g_res_new_type_bloom.load(std::memory_order_acquire);
+        check((bm & type_bloom_mask(t_new)) == type_bloom_mask(t_new),
+              "fast-path: new-resource type bloom matches registered new type");
+
+        // Adding 24 vanilla overrides (triggering FlatHandleTable::grow past initial 16 slots and delta adds).
+        std::vector<Key> van_keys;
+        for (uint32_t i = 0; i < 24; ++i) {
+            char gs[40];
+            std::snprintf(gs, sizeof gs, "f20000%02x-0000-4000-8000-0000000000%02x", i, i);
+            Key vk = key(gs, t_other);
+            const uint32_t gh = 40000u + i;
+            g_game[vk] = {gh, "ORIG"};
+            const KilnAssetKey vkk = ak(vk);
+            char payload[16];
+            std::snprintf(payload, sizeof payload, "OV-%02u", i);
+            check(op_resource_put(o_fast, &vkk, payload, std::strlen(payload), KILN_ASSET_PUT_OVERRIDE) == KILN_OK,
+                  "fast-path: put vanilla override");
+            van_keys.push_back(vk);
+        }
+        check(g_res_vanilla_overrides.load(std::memory_order_acquire) == base_van + 24,
+              "fast-path: vanilla override count reflects all 24 active vanilla overrides");
+        {
+            ReadGuard rg;
+            const ResView* v = g_res.load(kEbrLoad);
+            check(v != nullptr && v->vanilla_handles != nullptr && v->vanilla_handles->count == base_van + 24,
+                  "fast-path: ResView flat vanilla handle table holds all overrides");
+            bool all_ok = true;
+            for (uint32_t i = 0; i < 24; ++i) {
+                const Served* sv = v->handle(40000u + i);
+                char expect[16];
+                std::snprintf(expect, sizeof expect, "OV-%02u", i);
+                if (!sv || sv->handle != 40000u + i || sv->size != std::strlen(expect) ||
+                    std::memcmp(sv->data, expect, sv->size) != 0) {
+                    all_ok = false;
+                    break;
+                }
+            }
+            check(all_ok && v->handle(49999u) == nullptr && v->handle(0) == nullptr,
+                  "fast-path: flat handle lookup finds every override and misses absent/zero handles");
+        }
+
+        // Removing all vanilla overrides restores count to base_van while synthetic handle remains intact.
+        for (const Key& vk : van_keys) {
+            const KilnAssetKey vkk = ak(vk);
+            check(op_resource_remove(o_fast, &vkk) == KILN_OK, "fast-path: remove vanilla override");
+        }
+        check(g_res_vanilla_overrides.load(std::memory_order_acquire) == base_van,
+              "fast-path: vanilla override count returns to baseline after removals");
+        {
+            ReadGuard rg;
+            const ResView* v = g_res.load(kEbrLoad);
+            check(v && v->handle(40000u) == nullptr && v->key(nk) != nullptr && v->handle(v->key(nk)->handle) != nullptr,
+                  "fast-path: synthetic handle still served after vanilla overrides removed");
+        }
+        op_revert_owner(o_fast);
+    }
+
+    // 19. Per-thread EBR ReadGuard: nested guards, concurrent readers + short-lived exiting threads vs rapid writers.
+    {
+        std::puts("-- ebr: concurrent per-thread ReadGuard, nesting, and thread-exit slot reuse");
+        const KilnOwner o_ebr = 99;
+        const uint32_t t_ebr = 0x61626364u;
+        const Key ebr_van = key("f3000001-0000-4000-8000-000000000001", t_ebr);
+        g_game[ebr_van] = {55001u, "EBR-BASE"};
+        const KilnAssetKey ebr_van_k = ak(ebr_van);
+        const Key ebr_new = key("f3000002-0000-4000-8000-000000000002", t_ebr);
+        const KilnAssetKey ebr_new_k = ak(ebr_new);
+
+        std::atomic<bool> stop{false};
+        std::atomic<uint64_t> read_ops{0};
+        std::atomic<bool> bad_read{false};
+
+        auto reader_fn = [&] {
+            while (!stop.load(std::memory_order_relaxed)) {
+                ReadGuard outer;
+                const ResView* v1 = g_res.load(kEbrLoad);
+                {
+                    ReadGuard inner;  // nested ReadGuard on the same thread must preserve outer epoch
+                    const ResView* v2 = g_res.load(kEbrLoad);
+                    if (v2) {
+                        if (const Served* sv = v2->handle(55001u)) {
+                            if (sv->size != 5 || sv->data[0] != 'E') bad_read.store(true, std::memory_order_relaxed);
+                        }
+                        if (const Served* sv = v2->key(ebr_new)) {
+                            if (sv->size != 5 || sv->data[0] != 'N') bad_read.store(true, std::memory_order_relaxed);
+                        }
+                    }
+                }
+                // After inner guard exits, outer guard MUST still keep v1 alive!
+                if (v1) {
+                    (void)v1->handle(55001u);
+                    (void)v1->any_keys();
+                }
+                read_ops.fetch_add(1, std::memory_order_relaxed);
+            }
+        };
+
+        std::vector<std::thread> readers;
+        for (int i = 0; i < 4; ++i) readers.emplace_back(reader_fn);
+
+        // Short-lived threads repeatedly spawn, read under ReadGuard, and exit to exercise slot release + reuse.
+        std::thread churn([&] {
+            for (int wave = 0; wave < 24 && !stop.load(std::memory_order_relaxed); ++wave) {
+                std::thread t([&] {
+                    for (int k = 0; k < 32; ++k) {
+                        ReadGuard g;
+                        if (const ResView* v = g_res.load(kEbrLoad)) (void)v->handle(55001u);
+                    }
+                });
+                t.join();
+            }
+        });
+
+        for (int iter = 0; iter < 120; ++iter) {
+            char vbuf[6];
+            std::snprintf(vbuf, sizeof vbuf, "E%04d", iter % 10000);
+            char nbuf[6];
+            std::snprintf(nbuf, sizeof nbuf, "N%04d", iter % 10000);
+            (void)op_resource_put(o_ebr, &ebr_van_k, vbuf, 5, KILN_ASSET_PUT_OVERRIDE);
+            (void)op_resource_put(o_ebr, &ebr_new_k, nbuf, 5, 0);
+            if ((iter & 3) == 3) (void)op_resource_remove(o_ebr, &ebr_van_k);
+        }
+
+        stop.store(true, std::memory_order_release);
+        churn.join();
+        for (auto& t : readers) t.join();
+        op_revert_owner(o_ebr);
+        check(!bad_read.load() && read_ops.load() > 0,
+              "ebr: concurrent readers, nested guards, and exiting threads observed only valid snapshots");
+    }
+}
+
+int main(int argc, char** argv) {
     KilnApi api{};
     api.log = log_line;
     api.service = fake_service;
     g_api = &api;
     g_self = 1;
+    if (argc > 1 && std::string_view(argv[1]) == "--ebr-only") {
+        g_S = 1;
+        on_resource_system_ready(1);
+        run_fast_path_and_ebr_tests();
+        std::printf("%d passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
     bool ok;
     const uint32_t graph_type = type_hash("keen::anim_graph::runtime_graph::AnimationGraphResource2_0", &ok);
     check(graph_type == kPlayerGraphType && graph_type == 0xa345050eu, "the graph type hash is FNV-1a of its qualified name (0xa345050e)");
@@ -1583,6 +1737,8 @@ int main() {
               "disk.retire: removal of the owner preserves bytes at both old and pending offsets");
         disk::active().store(nullptr);  // the rest of the process's tests run without it
     }
+
+    run_fast_path_and_ebr_tests();
 
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
