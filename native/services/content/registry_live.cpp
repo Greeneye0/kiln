@@ -134,9 +134,9 @@ struct LiveState {
         void clear() { by_guid.clear(), fields.clear(); }
         bool empty() const { return fields.empty(); }
         bool contains(const registry::FieldRef& field) const { return fields.count(field) != 0; }
-        std::vector<registry::FieldRef> take(const std::string& lower_guid) {
+        std::vector<registry::FieldRef> take(const std::string& guid) {
             std::vector<registry::FieldRef> out;
-            if (const auto it = by_guid.find(lower_guid); it != by_guid.end()) {
+            if (const auto it = by_guid.find(lower(guid)); it != by_guid.end()) {
                 out = std::move(it->second);
                 by_guid.erase(it);
                 for (const auto& f : out) fields.erase(f);
@@ -1521,9 +1521,8 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
             return Value::of_list(std::move(list));
         }
 
+        // Caller must hold store_mutex() across eval_for() and use of the returned pointer.
         const Value* eval_for(size_t i, size_t k, const uint8_t* below, Value* local_out, std::string* why) {
-            std::unique_lock<StoreMutex> lock(store_mutex(), std::defer_lock);
-            if (!store_locked_here()) lock.lock();
             const size_t nf = fs.size();
             const uint64_t cur_epoch = store_eval_epoch();
             if (cache.valid && cache.epoch == cur_epoch &&
@@ -1594,6 +1593,8 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
     for (size_t i = 0; i < bound; ++i)
         for (size_t k = 0; k < fs.size(); ++k) {
             LayerEval ev = [shared, i, k](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+                std::unique_lock<StoreMutex> lock(store_mutex(), std::defer_lock);
+                if (!store_locked_here()) lock.lock();
                 std::string local_why;
                 std::string* w = why ? why : &local_why;
                 Value local;
@@ -4343,6 +4344,7 @@ std::vector<std::string> plan_order(const std::map<std::string, std::vector<regi
 // last world's come off first. A drop table the world has not loaded gets its stand-ins when it loads, before its old rules
 // (registry_live_table_stand_ins).
 void put_stand_ins() {
+    ++g.bind_epoch;
     for (const auto& [mod, o] : g.standin_owners) store_drop_owner(o);
     g.standin_fields.clear(), g.standin_out.clear(), g.standin_tables.clear();
     g.standin_partial.clear(), g.standin_kept_out.clear();
@@ -4881,6 +4883,7 @@ void apply_standin_report(registry::Result& r, const registry::Schema& schema,
 void report(bool application = true) {
     g.report_owed = false;
     g.change_report_immediate = false;
+    g.report_owed_at = 0;
     g.tables_changed = false;
     g.tables_changed_at = 0;
     g.bg_report_dirty = false;
@@ -5013,7 +5016,7 @@ void late_check() {
         const uint64_t now = g_registry_now_ms();
         const bool moved = store_generation() != g.late_gen;
         const uint64_t wait = std::max(g.late_wait, kLateWaitMs);
-        if (now - g.late_at < (moved ? wait : std::max(wait, kLateScanMs))) return;
+        if (now < g.late_at || now - g.late_at < (moved ? wait : std::max(wait, kLateScanMs))) return;
         g.late_at = now;
         g.late_gen = store_generation();
         g.late_next = 0;
@@ -5754,6 +5757,8 @@ void registry_live_install(RegistryLive in) {
     g.report_owed_at = 0;
     g.tables_changed = false;
     g.tables_changed_at = 0;
+    g.report_owed = false;
+    g.report_owed_at = 0;
     g.defer_table_bind = false;
     g.bg_report_dirty = false;
     g.bg_report_immediate = false;
@@ -5834,9 +5839,26 @@ namespace {
 // (the world tick's publish, or the off-tick builder of a landed turn's report): a report older than one delivered is dropped.
 std::mutex g_deliver_mu;  // held while one report goes to the stage, never with store_mutex
 uint64_t g_delivered_seq = 0;
+// Serializes off-tick sliced report builds (registry_live_build_report and post_live_report jobs) so two off-tick
+// builders never clobber g.runtime / g.boot_written across unlocked slice gaps. Lock order: g_build_mu -> store_mutex();
+// released before deliver() (g_deliver_mu); never acquired by the world thread.
+std::mutex g_build_mu;
 // In-flight synchronous deliver() calls popped from g.pending on the tick with application=true (WORLDLOAD):
 // prevents a concurrent off-tick report from acquiring a higher seq and suppressing a pending WORLDLOAD delivery.
 std::atomic<uint32_t> g_pending_app_deliver{0};
+// In-flight changed() deliver() calls (from registry_live_publish or build_report_sliced(true)):
+// prevents a lower-priority off-tick report(false) refresh from acquiring a higher seq and suppressing a generation bump.
+std::atomic<uint32_t> g_pending_change_deliver{0};
+struct DeliverCountGuard {
+    std::atomic<uint32_t>* counter = nullptr;
+    void reset() {
+        if (counter) {
+            counter->fetch_sub(1, std::memory_order_acq_rel);
+            counter = nullptr;
+        }
+    }
+    ~DeliverCountGuard() { reset(); }
+};
 void deliver(uint64_t seq, const decltype(RegistryLive::report)& fn, const std::shared_ptr<const registry::Result>& snap, bool application) {
     if (!snap) return;
     std::lock_guard lock(g_deliver_mu);
@@ -5851,6 +5873,7 @@ void deliver(uint64_t seq, const decltype(RegistryLive::report)& fn, const std::
 // Holds store_mutex() only for kReportSlice items at a time and yields between slices so neither DefaultInventoryAcquire
 // nor client Pre stalls on the lock. Returns false if the live state moved mid-build.
 bool build_report_sliced(bool as_change) {
+    std::unique_lock<std::mutex> build_lock(g_build_mu);
     uint64_t epoch = 0, bind = 0, gen = 0, start_seq = 0;
     registry::Result r;
     std::shared_ptr<const registry::Schema> schema;
@@ -5860,10 +5883,12 @@ bool build_report_sliced(bool as_change) {
         std::lock_guard lock(store_mutex());
         if (as_change) {
             if (!g.in || !g.report_owed) return true;
+            if ((g.pending_set && g.pending_application) || g_pending_app_deliver.load(std::memory_order_acquire) != 0) return false;
         } else {
             if (!g.in || !g.have_report) return true;
+            if (g.pending_set || g_pending_app_deliver.load(std::memory_order_acquire) != 0 ||
+                g_pending_change_deliver.load(std::memory_order_acquire) != 0) return false;
         }
-        if ((g.pending_set && g.pending_application) || g_pending_app_deliver.load(std::memory_order_acquire) != 0) return false;
         // as report(): this report asks kiln.assets' run-time write records again when a row needs a name (sfi R3), never the
         // last report's (emptied after it, or taken before the writes this report shows) (review-int)
         g.runtime_asked = false, g.runtime = {};
@@ -5880,9 +5905,9 @@ bool build_report_sliced(bool as_change) {
     }
     auto moved = [&] {
         if (!g.in || g.epoch != epoch || g.bind_epoch != bind || store_generation() != gen) return true;
-        if ((g.pending_set && g.pending_application) || g.report_seq != start_seq ||
-            g_pending_app_deliver.load(std::memory_order_acquire) != 0) return true;
-        return as_change ? !g.report_owed : !g.have_report;
+        if (g.report_seq != start_seq || g_pending_app_deliver.load(std::memory_order_acquire) != 0) return true;
+        if (as_change) return !g.report_owed || (g.pending_set && g.pending_application);
+        return !g.have_report || g.pending_set || g_pending_change_deliver.load(std::memory_order_acquire) != 0;
     };
     // 1. Copy composed fields in slices.
     {
@@ -6001,6 +6026,7 @@ bool build_report_sliced(bool as_change) {
     uint64_t seq = 0;
     decltype(RegistryLive::report) fn;
     bool application = false;
+    DeliverCountGuard change_guard;
     {
         std::lock_guard lock(store_mutex());
         if (moved() || store_skipped_count() != skipped.size()) return false;
@@ -6016,8 +6042,7 @@ bool build_report_sliced(bool as_change) {
         if (to_log > 50) logf(std::all_of(snap->refused.begin() + first, snap->refused.end(), registry::client_only_skip) ? KILN_LOG_INFO : KILN_LOG_WARN,
                              "registry (live): ... and %zu more (state/registry.json)", to_log - 50);
         g.skipped_logged = skipped.size();
-        g.tables_changed = false;
-        g.tables_changed_at = 0;
+        // Do not clear g.tables_changed here: registry_live_publish() checks failed_drop_exclusions(true) before clearing it.
         g.bg_report_dirty = false;
         g.bg_report_immediate = false;
         old_reported = std::move(g.reported);
@@ -6033,15 +6058,21 @@ bool build_report_sliced(bool as_change) {
         if (as_change) {
             g.report_owed = false;
             g.change_report_immediate = false;
+            g.report_owed_at = 0;
             const bool change = bool(g.in->changed);
             fn = change ? g.in->changed : g.in->report;
             application = change && g.world != 0;
+            if (fn && change) {
+                g_pending_change_deliver.fetch_add(1, std::memory_order_acq_rel);
+                change_guard.counter = &g_pending_change_deliver;
+            }
         } else {
             fn = g.in->report;
             application = false;
         }
     }
-    old_reported.reset();  // destroy superseded Result outside store_mutex
+    build_lock.unlock();
+    old_reported.reset();  // destroy superseded Result outside store_mutex and g_build_mu
     if (fn) deliver(seq, fn, snap, application);
     return true;
 }
@@ -6052,7 +6083,7 @@ void registry_live_publish() {
     std::shared_ptr<const registry::Result> r;
     bool application = false;
     uint64_t seq = 0;
-    bool delivering_app = false;
+    DeliverCountGuard app_guard, change_guard;
     decltype(RegistryLive::post_live_report) post_bg;
     std::function<void()> bg_job;
     {
@@ -6110,20 +6141,23 @@ void registry_live_publish() {
         // a landed turn's report not built off the world thread in time (no worker asked for it), or an immediate
         // live change report queued by queue_change_report(): built off-tick when post_live_report is wired, else on the tick
         bool post_owed = false;
-        const uint64_t now_owed = g_registry_now_ms();
-        const bool owed_due = g.report_owed && g.in &&
-                              (g.change_report_immediate || (now_owed >= g.report_owed_at && now_owed - g.report_owed_at >= kReportOwedMs));
-        if (owed_due) {
-            if (async_reports) {
-                if (!g.bg_report_running && !g.pending_set) {
-                    g.report_owed_at = now_owed;
-                    g.change_report_immediate = false;
-                    post_owed = true;
+        if (g.report_owed && g.in) {
+            const uint64_t now_owed = g_registry_now_ms();
+            const bool overdue = now_owed >= g.report_owed_at && now_owed - g.report_owed_at >= kReportOwedMs;
+            if (g.change_report_immediate || overdue) {
+                if (async_reports) {
+                    if (!g.bg_report_running && !g.pending_set && g_pending_app_deliver.load(std::memory_order_acquire) == 0) {
+                        g.report_owed_at = now_owed;
+                        g.change_report_immediate = false;
+                        post_owed = true;
+                    }
+                } else if (overdue) {
+                    LOGI("registry (live): a landed turn's registry.json was not built off the world thread in %llu s: built on the world tick",
+                         static_cast<unsigned long long>(kReportOwedMs / 1000));
+                    queue_change_report();
+                } else {
+                    queue_change_report();
                 }
-            } else {
-                LOGI("registry (live): a landed turn's registry.json was not built off the world thread in %llu s: built on the world tick",
-                     static_cast<unsigned long long>(kReportOwedMs / 1000));
-                queue_change_report();
             }
         }
         late_check();  // writes made after the last report (registry-followups 1): a look every 2-10 s, a batch of slots a tick
@@ -6134,7 +6168,9 @@ void registry_live_publish() {
         if (async_reports && !g.bg_report_running && !g.pending_set) {
             bool launch_change = post_owed;
             bool launch_refresh = false;
-            if (!launch_change && g.bg_report_dirty && !g.report_owed) {
+            if (!launch_change && g.bg_report_dirty && !g.report_owed &&
+                g_pending_app_deliver.load(std::memory_order_acquire) == 0 &&
+                g_pending_change_deliver.load(std::memory_order_acquire) == 0) {
                 const uint64_t now = g_registry_now_ms();
                 const bool quiet = now >= g.bg_report_last_at && (now - g.bg_report_last_at >= kTableReportDebounceMs);
                 const bool maxed = now >= g.bg_report_first_at && (now - g.bg_report_first_at >= kTableReportMaxWaitMs);
@@ -6143,6 +6179,7 @@ void registry_live_publish() {
             if (launch_change || launch_refresh) {
                 g.bg_report_running = true;
                 const uint64_t token = ++g.bg_report_token;
+                const uint64_t launch_seq = g.report_seq;
                 if (launch_refresh) {
                     g.bg_report_dirty = false;
                     g.bg_report_immediate = false;
@@ -6150,25 +6187,39 @@ void registry_live_publish() {
                 post_bg = g.in->post_live_report;
                 struct BgGuard {
                     uint64_t token = 0;
+                    uint64_t launch_seq = 0;
+                    bool launch_change = false;
                     bool done = false;
+                    bool stale_before_run() const {
+                        std::lock_guard lock(store_mutex());
+                        if (g.bg_report_token != token) return true;
+                        return !launch_change && g.report_seq != launch_seq;
+                    }
                     void finish(bool retry) {
                         if (done) return;
                         done = true;
                         std::lock_guard lock(store_mutex());
                         if (g.bg_report_token != token) return;
                         g.bg_report_running = false;
-                        if (retry && g.in && g.have_report) {
+                        // Skip re-queuing if a newer report already landed while this job was unwinding.
+                        if (retry && g.in && g.have_report && g.report_seq == launch_seq) {
                             const uint64_t now = g_registry_now_ms();
                             if (!g.bg_report_dirty) g.bg_report_first_at = now;
                             g.bg_report_last_at = now;
                             g.bg_report_dirty = true;
                         }
                     }
-                    ~BgGuard() { finish(false); }
+                    ~BgGuard() { finish(!launch_change); }
                 };
                 auto guard = std::make_shared<BgGuard>();
                 guard->token = token;
+                guard->launch_seq = launch_seq;
+                guard->launch_change = launch_change;
                 bg_job = [guard = std::move(guard), launch_change]() mutable {
+                    if (guard->stale_before_run()) {
+                        guard->finish(false);
+                        return;
+                    }
                     bool ok = false;
                     try {
                         ok = build_report_sliced(launch_change);
@@ -6182,28 +6233,33 @@ void registry_live_publish() {
         }
 
         if (g.in && g.pending_set) {
-            r = std::move(g.pending);
-            seq = g.pending_seq;
             const bool change = !application && g.pending_change && bool(g.in->changed);
-            fn = change ? g.in->changed : g.in->report;
-            if (change) application = g.world != 0; // changed() receives world presence, never a ready-event request
-            g.pending_set = false;
-            g.pending_application = false;
-            g.pending_change = false;
-            if (fn && application && !change) {
-                g_pending_app_deliver.fetch_add(1, std::memory_order_acq_rel);
-                delivering_app = true;
+            // Never let a lower-priority report(false) overtake an in-flight changed() or WORLDLOAD delivery and swallow its seq.
+            const bool defer_lower =
+                (!application && g_pending_app_deliver.load(std::memory_order_acquire) != 0) ||
+                (!application && !change && g_pending_change_deliver.load(std::memory_order_acquire) != 0);
+            if (!defer_lower) {
+                r = std::move(g.pending);
+                seq = g.pending_seq;
+                fn = change ? g.in->changed : g.in->report;
+                if (change) application = g.world != 0; // changed() receives world presence, never a ready-event request
+                g.pending_set = false;
+                g.pending_application = false;
+                g.pending_change = false;
+                if (fn && application && !change) {
+                    g_pending_app_deliver.fetch_add(1, std::memory_order_acq_rel);
+                    app_guard.counter = &g_pending_app_deliver;
+                } else if (fn && change) {
+                    g_pending_change_deliver.fetch_add(1, std::memory_order_acq_rel);
+                    change_guard.counter = &g_pending_change_deliver;
+                }
             }
         }
     }
     if (fn) {
-        struct AppGuard {
-            bool active;
-            ~AppGuard() {
-                if (active) g_pending_app_deliver.fetch_sub(1, std::memory_order_acq_rel);
-            }
-        } app_guard{delivering_app};
         deliver(seq, fn, r, application);  // registry.json: the stage runner's writer makes it, with no lock of kiln.content's held
+        app_guard.reset();
+        change_guard.reset();
     }
     if (post_bg && bg_job) post_bg(std::move(bg_job));
 }
@@ -6236,6 +6292,7 @@ void registry_live_table(const Entry& table) {
 
 // J3c: the stand-ins of a drop table the world loads now, before its old rules apply (a rule's op is computed on them)
 void registry_live_table_stand_ins(const Entry& table) {
+    std::lock_guard lock(store_mutex());
     if (!g.in || g.standin_tables.empty()) return;
     const std::string guid = lower(guid_text(table.guid));
     std::map<std::string, std::vector<registry::FieldRef>> by;
@@ -7502,7 +7559,7 @@ void registry_live_world_stop() {
     g.standin_partial.clear(); g.standin_kept_out.clear();
     g.bg_report_dirty = false; g.bg_report_immediate = false; g.bg_report_running = false;
     g.bg_report_first_at = 0; g.bg_report_last_at = 0; ++g.bg_report_token;
-    g.tables_changed = false; g.tables_changed_at = 0; g.report_owed = false; g.change_report_immediate = false;
+    g.tables_changed = false; g.tables_changed_at = 0; g.report_owed = false; g.change_report_immediate = false; g.report_owed_at = 0;
     if (g.in) {
         compose_changes();
         queue_change_report();  // review2 N4: registry.json drops the ended world's live rows at the next pump

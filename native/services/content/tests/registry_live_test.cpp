@@ -4263,6 +4263,13 @@ void bind_drops_cache_and_invalidation() {
         eff = 0;
         check(store_effective(A(s10_max), 4, reinterpret_cast<uint8_t*>(&eff)) && eff == 12 && g_drop_eval_runs == 0,
               "cache untouched after synthetic override: still 12 with 0 re-evals (got " + std::to_string(eff) + ", runs " + std::to_string(g_drop_eval_runs) + ")");
+        // Calling a LayerEval directly without holding store_mutex() must acquire the lock across eval_for + decode.
+        uint32_t unlocked_below = 4, unlocked_out = 0;
+        std::string unlocked_why;
+        check(!store_locked_here() && (*live_stack_eval)(reinterpret_cast<const uint8_t*>(&unlocked_below), 4,
+                                                         reinterpret_cast<uint8_t*>(&unlocked_out), &unlocked_why) &&
+                  unlocked_out == 12,
+              "unlocked LayerEval call evaluates cleanly under store_mutex (got " + std::to_string(unlocked_out) + ")");
     }
 
     // 5. Cache invalidation when a slot is marked foreign mid-flush.
@@ -4604,6 +4611,106 @@ void async_coalesced_live_reports() {
         std::lock_guard lock(store_mutex());
         check(!g.report_owed && !g.bg_report_running, "report_owed and bg_report_running cleared after delivery");
     }
+
+    // 6. build_report_sliced(true) must NOT clear g.tables_changed so failed_drop_exclusions(true) still runs on tick.
+    {
+        std::lock_guard lock(store_mutex());
+        g.tables_changed = true;
+        g.tables_changed_at = now;
+        g.report_owed = true;
+        g.report_owed_at = now;
+    }
+    check(registry_live_build_report(), "build_report_sliced(true) succeeds with pending tables_changed");
+    {
+        std::lock_guard lock(store_mutex());
+        check(g.tables_changed, "build_report_sliced(true) preserves g.tables_changed for tick drop-exclusion check");
+        g.tables_changed = false;
+        g.tables_changed_at = 0;
+    }
+
+    // 7. In-flight changed() delivery blocks both off-tick build_report_sliced(false) and tick report(false) from overtaking its seq.
+    {
+        report_calls = 0;
+        g_pending_change_deliver.fetch_add(1, std::memory_order_acq_rel);
+        const bool ran = build_report_sliced(false);
+        check(!ran && report_calls == 0, "build_report_sliced(false) defers while a changed() delivery is in flight");
+        {
+            std::lock_guard lock(store_mutex());
+            report(false);  // queues a lower-priority pending report on the tick
+        }
+        registry_live_publish();
+        check(report_calls == 0, "registry_live_publish defers lower-priority report(false) while changed() delivery is in flight");
+        g_pending_change_deliver.fetch_sub(1, std::memory_order_acq_rel);
+        registry_live_publish();
+        check(report_calls == 1 && !last_application, "deferred report(false) delivers once in-flight changed() finishes");
+    }
+
+    // 8. Stale queued bg job skips redundantly building, and mid-build superseding does NOT re-mark bg_report_dirty.
+    report_calls = 0, changed_calls = 0;
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+    registry_live_publish();
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "job posted before superseding synchronous report");
+    {
+        std::lock_guard lock(store_mutex());
+        report(false);  // bumps g.report_seq and queues g.pending
+    }
+    registry_live_publish();
+    check(report_calls == 1, "synchronous report delivered before stale bg job ran");
+    run_posted();
+    check(report_calls == 1, "superseded queued bg job skips without building a redundant report");
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.bg_report_running && !g.bg_report_dirty,
+              "superseded queued bg job clears bg_report_running without re-marking bg_report_dirty");
+    }
+
+    // 8b. Mid-build superseding (report() runs during a slice gap) aborts via moved() without re-marking bg_report_dirty.
+    report_calls = 0;
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+    registry_live_publish();
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "job posted for mid-build superseding test");
+    static bool superseded_mid_build = false;
+    superseded_mid_build = false;
+    g_report_slice_gap = [] {
+        if (!superseded_mid_build) {
+            superseded_mid_build = true;
+            std::lock_guard lock(store_mutex());
+            report(false);  // bumps g.report_seq mid-build
+        }
+    };
+    run_posted();
+    g_report_slice_gap = nullptr;
+    check(superseded_mid_build && report_calls == 0, "mid-build superseding aborts bg job via moved()");
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.bg_report_running && !g.bg_report_dirty,
+              "mid-build superseded bg job clears bg_report_running without re-marking bg_report_dirty");
+    }
+    registry_live_publish();
+    check(report_calls == 1, "superseding synchronous report delivers cleanly");
+
+    // 9. Dropping a queued refresh bg_job before it runs restores bg_report_dirty and clears bg_report_running.
+    report_calls = 0;
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+    registry_live_publish();
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "job posted before simulated drop");
+    posted.clear();  // destroys BgGuard without invoking the lambda
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.bg_report_running && g.bg_report_dirty,
+              "dropping an unexecuted refresh bg_job clears bg_report_running and restores bg_report_dirty");
+    }
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "restored bg_report_dirty re-posts cleanly");
+    run_posted();
+    check(report_calls == 1, "re-posted job delivers cleanly");
 }
 
 // P2-2 + StoreFoldCacheScope: bind_perks shares an epoch-keyed evaluation cache across all 10 slots (5 refs + 5 ids),

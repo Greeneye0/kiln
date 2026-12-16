@@ -346,6 +346,7 @@ internal sealed partial class LibraryRuntime
             {
                 if (member.LastStatus != status || member.Refusals == 0) Changed();
                 member.Refusals++;
+                Counted();
                 member.LastCaller = right.User.Id;
                 member.LastStatus = status;
                 if (status is LibraryStatus.Reentrant or LibraryStatus.DepthExceeded)
@@ -361,6 +362,7 @@ internal sealed partial class LibraryRuntime
             if (member.GameFunction)
                 gameSnapshot = new(member.GameBefore, member.GameOverrides, member.GameAfter, member.GameObserve);
             member.Calls++;
+            Counted();
             member.LastCaller = right.User.Id;
             ownedRule = inputs is null && source is null && right.User == provider &&
                 (member.Modifier || member.Decision || member.Notice);
@@ -544,6 +546,7 @@ internal sealed partial class LibraryRuntime
                     continue;
                 }
                 link.Calls++;
+                Counted();
                 admitted = link.User;
                 admitted.Inside++;
                 entered = true;

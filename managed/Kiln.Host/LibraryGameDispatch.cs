@@ -447,6 +447,7 @@ internal sealed partial class LibraryRuntime
             if (t_frame.Depth >= DepthLimit)
             {
                 member.Refusals++;
+                Counted();
                 member.LastCaller = callerLabel;
                 member.LastStatus = LibraryStatus.DepthExceeded;
                 member.LastCallRefusal = CaptureRefusal(member, callerLabel, LibraryStatus.DepthExceeded);
@@ -466,7 +467,9 @@ internal sealed partial class LibraryRuntime
                 var pathStatus = CheckCallPath(member);
                 if (pathStatus != LibraryStatus.Success)
                 {
+                    if (member.LastStatus != pathStatus || member.Refusals == 0) Changed();
                     member.Refusals++;
+                    Counted();
                     member.LastCaller = callerLabel;
                     member.LastStatus = pathStatus;
                     if (pathStatus == LibraryStatus.Reentrant)
@@ -486,7 +489,9 @@ internal sealed partial class LibraryRuntime
 
             if (!member.ValidInput(input))
             {
+                if (member.LastStatus != LibraryStatus.InvalidRequest || member.Refusals == 0) Changed();
                 member.Refusals++;
+                Counted();
                 member.LastCaller = callerLabel;
                 member.LastStatus = LibraryStatus.InvalidRequest;
                 return NativeLibraryGameRegistry.InvalidArgument;
@@ -497,6 +502,7 @@ internal sealed partial class LibraryRuntime
             gameSnapshot = new(member.GameBefore, member.GameOverrides, member.GameAfter, member.GameObserve);
             worldEpoch = world.Epoch;
             member.Calls++;
+            Counted();
             member.LastCaller = callerLabel;
             member.Inside++;
             provider.Inside++;
@@ -616,6 +622,7 @@ internal sealed partial class LibraryRuntime
                     sid = member.NativeStableId;
                     gen = member.NativeGeneration;
                     nat.Calls++;
+                    Counted();
                     entered = true;
                 }
 
@@ -686,6 +693,7 @@ internal sealed partial class LibraryRuntime
                     continue;
                 handler = typed;
                 link.Calls++;
+                Counted();
                 admitted = link.User;
                 admitted.Inside++;
                 entered = true;
@@ -757,6 +765,7 @@ internal sealed partial class LibraryRuntime
                         nativeSid = member.NativeStableId;
                         nativeGen = member.NativeGeneration;
                         nat.Calls++;
+                        Counted();
                         entered = true;
                         break;
                     }
@@ -767,6 +776,7 @@ internal sealed partial class LibraryRuntime
                     typedWinner = link;
                     typedWinnerHandler = typed;
                     link.Calls++;
+                    Counted();
                     admitted = link.User;
                     admitted.Inside++;
                     entered = true;
@@ -991,6 +1001,7 @@ internal sealed partial class LibraryRuntime
                         sid = member.NativeStableId;
                         gen = member.NativeGeneration;
                         nat.Calls++;
+                        Counted();
                         entered = true;
                     }
 
@@ -1026,6 +1037,7 @@ internal sealed partial class LibraryRuntime
                         continue;
                     handler = typed;
                     link.Calls++;
+                    Counted();
                     admitted = link.User;
                     admitted.Inside++;
                     entered = true;
@@ -1056,6 +1068,7 @@ internal sealed partial class LibraryRuntime
                         sid = member.NativeStableId;
                         gen = member.NativeGeneration;
                         nat.Calls++;
+                        Counted();
                         entered = true;
                     }
 
@@ -1098,6 +1111,7 @@ internal sealed partial class LibraryRuntime
                         continue;
                     handler = typed;
                     link.Calls++;
+                    Counted();
                     admitted = link.User;
                     admitted.Inside++;
                     entered = true;

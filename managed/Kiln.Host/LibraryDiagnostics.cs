@@ -42,11 +42,20 @@ internal sealed record LibraryFact(string Id, string Kind, string Direction, str
 internal sealed partial class LibraryRuntime
 {
     private int _reportChanged;
+    private int _countersMoved;
     private ulong _lastReport;
     private bool _wroteReport;
     private const int MaxReportMembers = 1024, MaxReportLinks = 2048;
 
     private void Changed() => Volatile.Write(ref _reportChanged, 1);
+    private void Counted() => Volatile.Write(ref _countersMoved, 1);
+    // Called inside lock (_gate) at the end of a snapshot so every Change/Counted caller (all under _gate)
+    // and any Observation.Refresh() triggered during the snapshot are atomically linearized with the clear.
+    private void ClearPendingReportLocked()
+    {
+        Interlocked.Exchange(ref _reportChanged, 0);
+        Interlocked.Exchange(ref _countersMoved, 0);
+    }
 
     // Called only on a depth or recursion refusal. Subscriber entry repeats its parent's
     // active member. Show that hop once, and keep the failed attempt even for self calls.
@@ -68,15 +77,19 @@ internal sealed partial class LibraryRuntime
     }
 
     // No file or JSON work at dispatch. Changes flush at a safe tick boundary. Refresh counters
-    // occasionally even when the last result is unchanged. Never poll on an ordinary host.
+    // occasionally only when counters actually moved. Never poll on an idle or ordinary host.
     internal bool NeedsReport(ulong step)
     {
+        var changed = Volatile.Read(ref _reportChanged) != 0;
+        var counted = Volatile.Read(ref _countersMoved) != 0;
+        if (!changed && !counted) return false;
         // A mod alternating two outcomes must not cause a synchronous disk write every tick.
         if (_wroteReport && step >= _lastReport && step - _lastReport < 32) return false;
-        if (Volatile.Read(ref _reportChanged) == 0 && step - _lastReport < 256) return false;
+        if (!changed && _wroteReport && step >= _lastReport && step - _lastReport < 256) return false;
         _lastReport = step;
         _wroteReport = true;
         Interlocked.Exchange(ref _reportChanged, 0);
+        Interlocked.Exchange(ref _countersMoved, 0);
         return true;
     }
 
@@ -108,7 +121,7 @@ internal sealed partial class LibraryRuntime
     }
 
     internal static Dictionary<string, LibraryReport> Reports(LibraryRuntime? runtime, List<ModRecord> records,
-        string api, string build, ManifestSide side)
+        string api, string build, ManifestSide side, bool clearPending = false)
     {
         var current = new Dictionary<string, LibraryReport>(StringComparer.Ordinal);
         var providers = records.Where(r => r.Manifest is not null).GroupBy(r => r.Manifest!.Id, StringComparer.Ordinal)
@@ -260,6 +273,7 @@ internal sealed partial class LibraryRuntime
                 current[record.Directory] = new(1, ShortVersion(api), ShortVersion(build), manifest.Id, ShortVersion(manifest.Version),
                     side == ManifestSide.Client ? "client" : "server", owner?.Generation ?? 0, truncated, facts.ToArray());
             }
+            if (clearPending && runtime is not null) runtime.ClearPendingReportLocked();
         }
         return current;
     }
@@ -351,7 +365,7 @@ internal sealed partial class ModManager
     {
         var previous = _libraryReports;
         if (previous is null && !_records.Exists(static r => r.Manifest?.Libraries is not null)) return;
-        var next = LibraryRuntime.Reports(_libraries, _records, _apiVersion.ToString(), _options.KilnVersion, _options.Side);
+        var next = LibraryRuntime.Reports(_libraries, _records, _apiVersion.ToString(), _options.KilnVersion, _options.Side, clearPending: true);
         _libraryReports = next;
         var remaining = 64;
         foreach (var (key, report) in next)

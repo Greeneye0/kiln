@@ -35,12 +35,15 @@ public:
     }
     // Coalesce jobs of the same kind in arrival order, so a busy stage cannot starve plans or refreshes.
     void post(std::function<void()> fn, Job job = Job::Stage) {
-        std::lock_guard lock(mu_);
-        const auto queued = std::find_if(pending_.begin(), pending_.end(), [job](const auto& item) { return item.kind == job; });
-        if (queued == pending_.end()) pending_.push_back({job, std::move(fn)});
-        else queued->fn = std::move(fn);
-        if (!thread_.joinable()) thread_ = std::thread([this] { run(); });
-        cv_.notify_all();
+        std::function<void()> displaced;
+        {
+            std::lock_guard lock(mu_);
+            const auto queued = std::find_if(pending_.begin(), pending_.end(), [job](const auto& item) { return item.kind == job; });
+            if (queued == pending_.end()) pending_.push_back({job, std::move(fn)});
+            else displaced = std::exchange(queued->fn, std::move(fn));
+            if (!thread_.joinable()) thread_ = std::thread([this] { run(); });
+            cv_.notify_all();
+        }
     }
     // Waits until nothing is pending or running (tests).
     void wait_idle() {
@@ -67,17 +70,19 @@ private:
         for (;;) {
             cv_.wait(lock, [this] { return !pending_.empty() || stopping_; });
             if (pending_.empty()) return;  // stopping, nothing pending
-            auto fn = std::move(pending_.front().fn);
-            pending_.pop_front();
-            running_ = true;
-            lock.unlock();
-            try {
-                fn();
-            } catch (const std::exception& e) {
-                if (fail_) fail_(e.what());
-            } catch (...) {
-                if (fail_) fail_("unknown exception");
-            }
+            {
+                auto fn = std::move(pending_.front().fn);
+                pending_.pop_front();
+                running_ = true;
+                lock.unlock();
+                try {
+                    fn();
+                } catch (const std::exception& e) {
+                    if (fail_) fail_(e.what());
+                } catch (...) {
+                    if (fail_) fail_("unknown exception");
+                }
+            }  // destroy fn and its captures outside mu_ (e.g. guards taking store_mutex)
             lock.lock();
             running_ = false;
             ++runs_;
