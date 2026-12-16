@@ -206,14 +206,22 @@ public static class LibraryGameAdapter
         const string api = "LibraryGameAdapter.Create";
         var mod = RequireOwnedLibraries(libraries, Assembly.GetCallingAssembly(), api, out var ownerAssembly);
         var contract = LibraryGameContractInfo.Parse(key.Id, key.Contract, mod, api);
-        var validRequest = LibraryGamePortableTypes.ValidateAndCompileFiniteness<TRequest>(contract.InputShape, "input", api);
-        var validReply = LibraryGamePortableTypes.ValidateAndCompileFiniteness<TReply>(contract.OutputShape, "output", api);
+        var validRequest = LibraryGamePortableTypes.ValidateAndCompile<TRequest>(contract.InputShape, "input", api);
+        var validReply = LibraryGamePortableTypes.ValidateAndCompile<TReply>(contract.OutputShape, "output", api);
 
         if (contract.HasCallMode && directOriginal is null)
             throw new ArgumentNullException(nameof(directOriginal), $"{api}: contract '{contract.Id}' allows 'call' mode and requires a directOriginal callback.");
 
         if (directOriginal is not null)
+        {
             VerifyOwnedCallback(directOriginal, mod, ownerAssembly, nameof(directOriginal), api);
+            if (ownerAssembly is null)
+            {
+                var methodAsm = directOriginal.Method.Module.Assembly;
+                if (ReferenceEquals(ModContext.OwnerOfAssembly(methodAsm), mod))
+                    ownerAssembly = methodAsm;
+            }
+        }
 
         return LibraryGameBridge<TRequest, TReply>.CreateInternal(mod, ownerAssembly, libraries, key, contract, directOriginal, validRequest, validReply);
     }
@@ -238,9 +246,14 @@ public static class LibraryGameAdapter
 
     internal static bool IsOwnedCallback(Delegate callback, ModContext owner, Assembly? ownerAssembly, out string? reason)
     {
-        if (callback.GetInvocationList().Length != 1)
+        if (!callback.HasSingleTarget)
         {
             reason = "callback must be a single-invocation delegate";
+            return false;
+        }
+        if (callback.Target is Delegate)
+        {
+            reason = "callback must not wrap another delegate";
             return false;
         }
         if (callback.Method.IsDefined(typeof(AsyncStateMachineAttribute), false))
@@ -250,6 +263,14 @@ public static class LibraryGameAdapter
         }
 
         var methodAsm = callback.Method.Module.Assembly;
+        if (methodAsm.IsDynamic ||
+            ReferenceEquals(methodAsm, typeof(object).Assembly) ||
+            ReferenceEquals(methodAsm, typeof(ModContext).Assembly) ||
+            ReferenceEquals(methodAsm, typeof(LibraryGameAdapter).Assembly))
+        {
+            reason = $"callback method assembly '{methodAsm.GetName().Name}' is not a mod assembly";
+            return false;
+        }
         if (ownerAssembly is not null && !ReferenceEquals(methodAsm, ownerAssembly))
         {
             reason = $"callback method assembly does not match mod '{owner.Info.Id}'";
@@ -301,7 +322,7 @@ public static class LibraryGameAdapter
 
     internal static void VerifyOwnedCallback(Delegate callback, ModContext owner, Assembly? ownerAssembly, string paramName, string api)
     {
-        if (callback.GetInvocationList().Length != 1 ||
+        if (!callback.HasSingleTarget ||
             callback.Method.IsDefined(typeof(AsyncStateMachineAttribute), false))
             throw new ArgumentException($"{api}: {paramName} must be a single synchronous callback.", paramName);
 
@@ -322,7 +343,7 @@ public static class LibraryGameAdapter
     // For public/manual DispatchFromGame callbacks, require the standard verified tick thread up front.
     internal static bool IsEligibleThread(LibraryRole role)
     {
-        if (LibraryExecution.InObservation || TaskExecutionScope.Current is not null || TaskExecutionScope.InMenuHop || !Game.IsTickThread)
+        if (LibraryExecution.InObservation || SliceGuard.Depth > 0 || TaskExecutionScope.Current is not null || TaskExecutionScope.InMenuHop || !Game.IsTickThread)
             return false;
         if (role == LibraryRole.Authority && !Backend.Current.OnServerWorldThread)
             return false;
@@ -382,76 +403,125 @@ public static class LibraryGameAdapter
 
 internal static class LibraryGameThreadState
 {
-    internal sealed class DirectPassthroughNode
+    private const int InitialCapacity = 8;
+
+    private struct PassthroughSlot
     {
-        public required object Owner;
+        public object? Owner;
         public bool Consumed;
-        public DirectPassthroughNode? Previous;
     }
 
-    internal sealed class SigEngineScopeNode
+    private struct SigScopeSlot
     {
-        public required object Owner;
+        public object? Owner;
         public SigCallScope CallScope;
         public bool OriginalConsumed;
         public bool OriginalInvoked;
         public bool HasSavedReturn;
         public ulong SavedReturnRaw;
-        public SigEngineScopeNode? Previous;
     }
 
-    [ThreadStatic] private static DirectPassthroughNode? t_passthrough;
-    [ThreadStatic] private static SigEngineScopeNode? t_sigScope;
+    [ThreadStatic] private static PassthroughSlot[]? t_passthrough;
+    [ThreadStatic] private static int t_passthroughCount;
+    [ThreadStatic] private static SigScopeSlot[]? t_sigScopes;
+    [ThreadStatic] private static int t_sigScopeCount;
 
-    public static DirectPassthroughNode PushPassthrough(object owner)
+    public static int PushPassthrough(object owner)
     {
-        var node = new DirectPassthroughNode { Owner = owner, Previous = t_passthrough };
-        t_passthrough = node;
-        return node;
+        var idx = t_passthroughCount;
+        var slots = t_passthrough;
+        if (slots is null || idx >= slots.Length)
+        {
+            Array.Resize(ref slots, slots is null ? InitialCapacity : slots.Length * 2);
+            t_passthrough = slots;
+        }
+        slots[idx] = new PassthroughSlot { Owner = owner, Consumed = false };
+        t_passthroughCount = idx + 1;
+        return idx;
     }
 
-    public static void PopPassthrough(DirectPassthroughNode node)
+    public static void PopPassthrough(int idx)
     {
-        t_passthrough = node.Previous;
-        node.Previous = null;
+        var slots = t_passthrough;
+        if (slots is not null && (uint)idx < (uint)slots.Length)
+            slots[idx] = default;
+        t_passthroughCount = idx;
     }
 
     public static bool TryConsumePassthrough(object owner)
     {
-        for (var cur = t_passthrough; cur is not null; cur = cur.Previous)
+        var slots = t_passthrough;
+        if (slots is null) return false;
+        for (var i = t_passthroughCount - 1; i >= 0; i--)
         {
-            if (ReferenceEquals(cur.Owner, owner))
+            ref var slot = ref slots[i];
+            if (ReferenceEquals(slot.Owner, owner))
             {
-                if (cur.Consumed) return false;
-                cur.Consumed = true;
+                if (slot.Consumed) return false;
+                slot.Consumed = true;
                 return true;
             }
         }
         return false;
     }
 
-    public static SigEngineScopeNode PushSigScope(object owner, SigCallScope callScope)
+    public static int PushSigScope(object owner, SigCallScope callScope)
     {
-        var node = new SigEngineScopeNode { Owner = owner, CallScope = callScope, Previous = t_sigScope };
-        t_sigScope = node;
-        return node;
-    }
-
-    public static void PopSigScope(SigEngineScopeNode node)
-    {
-        node.CallScope = default;
-        t_sigScope = node.Previous;
-        node.Previous = null;
-    }
-
-    public static SigEngineScopeNode? FindActiveSigScope(object owner)
-    {
-        for (var cur = t_sigScope; cur is not null; cur = cur.Previous)
+        var idx = t_sigScopeCount;
+        var slots = t_sigScopes;
+        if (slots is null || idx >= slots.Length)
         {
-            if (ReferenceEquals(cur.Owner, owner) && cur.CallScope.IsValid)
-                return cur;
+            Array.Resize(ref slots, slots is null ? InitialCapacity : slots.Length * 2);
+            t_sigScopes = slots;
         }
-        return null;
+        slots[idx] = new SigScopeSlot { Owner = owner, CallScope = callScope };
+        t_sigScopeCount = idx + 1;
+        return idx;
+    }
+
+    public static void PopSigScope(int idx, out bool hasSavedReturn, out ulong savedReturnRaw)
+    {
+        var slots = t_sigScopes;
+        if (slots is not null && (uint)idx < (uint)slots.Length)
+        {
+            hasSavedReturn = slots[idx].HasSavedReturn;
+            savedReturnRaw = slots[idx].SavedReturnRaw;
+            slots[idx] = default;
+        }
+        else
+        {
+            hasSavedReturn = false;
+            savedReturnRaw = 0;
+        }
+        t_sigScopeCount = idx;
+    }
+
+    public static int FindActiveSigScope(object owner)
+    {
+        var slots = t_sigScopes;
+        if (slots is null) return -1;
+        for (var i = t_sigScopeCount - 1; i >= 0; i--)
+        {
+            if (ReferenceEquals(slots[i].Owner, owner) && slots[i].CallScope.IsValid)
+                return i;
+        }
+        return -1;
+    }
+
+    public static bool IsSigOriginalConsumed(int idx) => t_sigScopes![idx].OriginalConsumed;
+    public static SigCallScope GetSigCallScope(int idx) => t_sigScopes![idx].CallScope;
+    public static void MarkSigOriginalConsumed(int idx, bool invoked = false)
+    {
+        ref var slot = ref t_sigScopes![idx];
+        slot.OriginalConsumed = true;
+        if (invoked) slot.OriginalInvoked = true;
+    }
+    public static void RecordSigOriginalInvoked(int idx, bool invoked) => t_sigScopes![idx].OriginalInvoked = invoked;
+    public static void RecordSigSavedReturn(int idx, ulong raw)
+    {
+        ref var slot = ref t_sigScopes![idx];
+        slot.SavedReturnRaw = raw;
+        slot.HasSavedReturn = true;
     }
 }
 
@@ -469,6 +539,8 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
     private readonly SigDescriptor _sig;
     private readonly LibraryGameSigCodec<TRequest, TReply> _codec;
     private readonly TReply _declinedReturn;
+    private readonly Func<string?> _onUnloadStarting;
+    private readonly Action _onRetire;
     private HookHandle? _hook;
     private LibraryGameSource<TRequest, TReply> _source;
     private int _ready;
@@ -489,6 +561,8 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
         _sig = sig;
         _codec = codec;
         _declinedReturn = declinedReturn;
+        _onUnloadStarting = OnUnloadStarting;
+        _onRetire = Close;
     }
 
     /// <summary>Provider-qualified community library member ID (for example <c>"orchard:api.harvest"</c>).</summary>
@@ -508,20 +582,59 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
     /// <summary>Refusal reason if a pending checked typed hook installation was refused at a later safe tick.</summary>
     public string? HookReason => _hook?.Reason;
 
-    /// <summary>Current availability of the underlying <see cref="LibraryGameSource{TRequest, TReply}"/>.</summary>
-    public LibraryStatus Status => Volatile.Read(ref _closed) != 0 ? LibraryStatus.StaleGeneration : _source.Status;
+    /// <summary>Current availability of this adapter and its underlying <see cref="LibraryGameSource{TRequest, TReply}"/>.</summary>
+    public LibraryStatus Status
+    {
+        get
+        {
+            if (Volatile.Read(ref _closed) != 0)
+                return LibraryStatus.StaleGeneration;
+            var sourceStatus = _source.Status;
+            if (sourceStatus is LibraryStatus.StaleGeneration or LibraryStatus.Unavailable)
+                return sourceStatus;
+            return HookState switch
+            {
+                HookRegistrationState.Removed => LibraryStatus.StaleGeneration,
+                HookRegistrationState.Refused => LibraryStatus.Unavailable,
+                HookRegistrationState.Pending => LibraryStatus.Pending,
+                _ => sourceStatus,
+            };
+        }
+    }
 
     /// <summary>Human-readable explanation of <see cref="Status"/>.</summary>
-    public string Reason => Volatile.Read(ref _closed) != 0
-        ? LibraryReasons.Text(LibraryStatus.StaleGeneration)
-        : _source.Reason;
+    public string Reason
+    {
+        get
+        {
+            if (Volatile.Read(ref _closed) != 0)
+                return LibraryReasons.Text(LibraryStatus.StaleGeneration);
+            var sourceStatus = _source.Status;
+            if (sourceStatus is LibraryStatus.StaleGeneration or LibraryStatus.Unavailable)
+                return _source.Reason;
+            return HookState switch
+            {
+                HookRegistrationState.Removed => LibraryReasons.Text(LibraryStatus.StaleGeneration),
+                HookRegistrationState.Refused => HookReason ?? LibraryReasons.Text(LibraryStatus.Unavailable),
+                HookRegistrationState.Pending => sourceStatus == LibraryStatus.Pending
+                    ? _source.Reason
+                    : LibraryReasons.Text(LibraryStatus.Pending),
+                _ => _source.Reason,
+            };
+        }
+    }
 
     /// <summary>Dispatches an owner-initiated call through the shared <see cref="LibraryGameSource{TRequest, TReply}"/> chain.
-    /// Rejects calls from other mods or after disposal.</summary>
+    /// Rejects calls from other mods or after disposal/refusal.</summary>
     public LibraryResult<TReply> Dispatch(LibraryWorld world, TRequest request)
     {
         if (Volatile.Read(ref _closed) != 0 || Volatile.Read(ref _ready) == 0)
             return new(LibraryStatus.StaleGeneration);
+        var hookState = HookState;
+        if (hookState == HookRegistrationState.Removed)
+            return new(LibraryStatus.StaleGeneration);
+        if (hookState == HookRegistrationState.Refused)
+            return new(LibraryStatus.Unavailable);
         if (!ReferenceEquals(ModContext.CurrentMod, _mod))
             return new(LibraryStatus.UnauthorizedOrigin);
         if (ModAttribution.FlowedMod is { } flowed && !ReferenceEquals(flowed, _mod))
@@ -558,8 +671,8 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
             throw;
         }
 
-        mod.UnloadStarting += adapter.OnUnloadStarting;
-        mod.Retiring += adapter.Close;
+        mod.UnloadStarting += adapter._onUnloadStarting;
+        mod.Retiring += adapter._onRetire;
         if (!mod.Alive || mod.Unloading)
         {
             adapter.Close();
@@ -582,6 +695,8 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
     {
         if (Interlocked.Exchange(ref _closed, 1) != 0) return;
         Volatile.Write(ref _ready, 0);
+        _mod.UnloadStarting -= _onUnloadStarting;
+        _mod.Retiring -= _onRetire;
         var hook = Interlocked.Exchange(ref _hook, null);
         hook?.Remove();
     }
@@ -604,19 +719,21 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
         if (!_codec.ReadRequest(call, savedArgs, out var request))
             return;
 
-        var scope = LibraryGameThreadState.PushSigScope(this, call.CaptureScope());
+        var scopeIdx = LibraryGameThreadState.PushSigScope(this, call.CaptureScope());
         LibraryStatus entryStatus;
         LibraryResult<TReply> result;
+        bool hasSavedReturn;
+        ulong savedReturnRaw;
         try
         {
             entryStatus = LibraryGameAdapter.DispatchOwned(_mod, Role, _source, request, out result);
         }
         finally
         {
-            LibraryGameThreadState.PopSigScope(scope);
+            LibraryGameThreadState.PopSigScope(scopeIdx, out hasSavedReturn, out savedReturnRaw);
         }
 
-        if (entryStatus == LibraryStatus.Success && result.Succeeded)
+        if (entryStatus == LibraryStatus.Success && result.Succeeded && _codec.IsValidReply(result.Value))
         {
             _codec.WriteReturn(call, result.Value);
             if (!call.OriginalCalled)
@@ -628,8 +745,8 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
         {
             if (call.OriginalCalled)
             {
-                if (scope.HasSavedReturn)
-                    _codec.WriteRawReturn(call, scope.SavedReturnRaw);
+                if (hasSavedReturn)
+                    _codec.WriteRawReturn(call, savedReturnRaw);
             }
             else
             {
@@ -642,8 +759,8 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
         // Ignored (NeverEntered) or faulted (Uncertain): preserve once-only original semantics.
         if (call.OriginalCalled)
         {
-            if (scope.HasSavedReturn)
-                _codec.WriteRawReturn(call, scope.SavedReturnRaw);
+            if (hasSavedReturn)
+                _codec.WriteRawReturn(call, savedReturnRaw);
         }
         else
         {
@@ -655,32 +772,31 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
     // scope (calling SigCall.CallOriginal once) or on a direct consumer/owner call (calling TypedHooks.Invoke once).
     private LibraryAnswer<TReply> InvokeOriginal(TRequest request)
     {
-        var scope = LibraryGameThreadState.FindActiveSigScope(this);
-        if (scope is not null)
+        var scopeIdx = LibraryGameThreadState.FindActiveSigScope(this);
+        if (scopeIdx >= 0)
         {
-            if (scope.OriginalConsumed)
+            if (LibraryGameThreadState.IsSigOriginalConsumed(scopeIdx))
                 return LibraryAnswer<TReply>.Reject();
 
-            var activeCall = scope.CallScope.Bind();
+            var activeCall = LibraryGameThreadState.GetSigCallScope(scopeIdx).Bind();
             if (activeCall.OriginalCalled)
             {
-                scope.OriginalConsumed = true;
-                scope.OriginalInvoked = true;
+                LibraryGameThreadState.MarkSigOriginalConsumed(scopeIdx, invoked: true);
                 return LibraryAnswer<TReply>.Reject();
             }
 
             if (!_codec.WriteRequest(activeCall, request))
                 return LibraryAnswer<TReply>.Reject();
 
-            scope.OriginalConsumed = true;
+            LibraryGameThreadState.MarkSigOriginalConsumed(scopeIdx);
             activeCall.CallOriginal();
-            scope.OriginalInvoked = activeCall.OriginalCalled;
-            if (!scope.OriginalInvoked)
+            var invoked = activeCall.OriginalCalled;
+            LibraryGameThreadState.RecordSigOriginalInvoked(scopeIdx, invoked);
+            if (!invoked)
                 return LibraryAnswer<TReply>.Reject();
 
             var raw = _codec.ReadRawReturn(activeCall);
-            scope.SavedReturnRaw = raw;
-            scope.HasSavedReturn = true;
+            LibraryGameThreadState.RecordSigSavedReturn(scopeIdx, raw);
             return _codec.DecodeReturn(raw, out var reply)
                 ? LibraryAnswer<TReply>.Accept(reply)
                 : LibraryAnswer<TReply>.Reject();
@@ -689,19 +805,19 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
         // Direct call path (consumer TryCall or owner Dispatch without an active native SigCall).
         if (Volatile.Read(ref _closed) != 0 || !_mod.Alive || _mod.Unloading)
             return LibraryAnswer<TReply>.Reject();
-        if (HookState == HookRegistrationState.Refused || _sig.Invoke == SigInvoke.None)
+        if (HookState is not (HookRegistrationState.Installed or HookRegistrationState.Pending) || _sig.Invoke == SigInvoke.None)
             return LibraryAnswer<TReply>.Reject();
 
         var frame = default(SigFrame);
         if (!_codec.WriteFrame(ref frame, request))
             return LibraryAnswer<TReply>.Reject();
 
-        var passthrough = LibraryGameThreadState.PushPassthrough(this);
+        var passthroughIdx = LibraryGameThreadState.PushPassthrough(this);
         try
         {
             TypedHooks.Invoke(_sig, ref frame);
         }
-        catch (KilnUnavailableException ex)
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException)
         {
             if (Interlocked.Exchange(ref _unavailableLogged, 1) == 0)
             {
@@ -712,7 +828,7 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
         }
         finally
         {
-            LibraryGameThreadState.PopPassthrough(passthrough);
+            LibraryGameThreadState.PopPassthrough(passthroughIdx);
         }
 
         return _codec.ReadFrameReturn(in frame, out var directReply)
@@ -731,23 +847,30 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable
 [Experimental("KILNX036")]
 public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable
 {
-    private sealed class BridgeScopeNode
+    private const int InitialScopeCapacity = 8;
+
+    private struct BridgeScopeSlot
     {
-        public required LibraryGameBridge<TRequest, TReply> Owner;
+        public LibraryGameBridge<TRequest, TReply>? Owner;
         public Func<TRequest, LibraryAnswer<TReply>>? InvokeOriginal;
         public bool OriginalConsumed;
         public bool OriginalInvoked;
         public LibraryAnswer<TReply> OriginalAnswer;
-        public BridgeScopeNode? Previous;
     }
 
-    [ThreadStatic] private static BridgeScopeNode? t_bridgeScope;
+    private sealed record VerifiedCallback(MethodInfo Method, Type? TargetType);
+
+    [ThreadStatic] private static BridgeScopeSlot[]? t_bridgeScopes;
+    [ThreadStatic] private static int t_bridgeScopeCount;
 
     private readonly ModContext _mod;
     private readonly Assembly? _ownerAssembly;
     private readonly Func<TRequest, bool> _validRequest;
     private readonly Func<TReply, bool> _validReply;
+    private readonly Func<string?> _onUnloadStarting;
+    private readonly Action _onRetire;
     private Func<TRequest, LibraryAnswer<TReply>>? _directOriginal;
+    private VerifiedCallback? _lastVerified;
     private LibraryGameSource<TRequest, TReply> _source;
     private int _ready;
     private int _closed;
@@ -768,6 +891,8 @@ public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable
         _directOriginal = directOriginal;
         _validRequest = validRequest;
         _validReply = validReply;
+        _onUnloadStarting = OnUnloadStarting;
+        _onRetire = Close;
     }
 
     /// <summary>Provider-qualified community library member ID.</summary>
@@ -796,7 +921,13 @@ public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable
     {
         ArgumentNullException.ThrowIfNull(invokeOriginal);
 
-        if (!LibraryGameAdapter.IsOwnedCallback(invokeOriginal, _mod, _ownerAssembly, out _))
+        if (!ReferenceEquals(ModContext.CurrentMod, _mod))
+            return LibraryGameOutcome<TReply>.IgnoredResult(LibraryStatus.UnauthorizedOrigin);
+
+        if (ModAttribution.FlowedMod is { } flowed && !ReferenceEquals(flowed, _mod))
+            return LibraryGameOutcome<TReply>.IgnoredResult(LibraryStatus.UnauthorizedOrigin);
+
+        if (!IsOwnedCallbackFast(invokeOriginal))
             return LibraryGameOutcome<TReply>.IgnoredResult(LibraryStatus.UnauthorizedOrigin);
 
         if (LibraryGameThreadState.TryConsumePassthrough(this))
@@ -812,38 +943,29 @@ public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable
         if (Volatile.Read(ref _ready) == 0 || Volatile.Read(ref _closed) != 0 || !_mod.Alive || _mod.Unloading)
             return LibraryGameOutcome<TReply>.IgnoredResult(LibraryStatus.StaleGeneration);
 
-        if (!ReferenceEquals(ModContext.CurrentMod, _mod))
-            return LibraryGameOutcome<TReply>.IgnoredResult(LibraryStatus.UnauthorizedOrigin);
-
-        if (ModAttribution.FlowedMod is { } flowed && !ReferenceEquals(flowed, _mod))
-            return LibraryGameOutcome<TReply>.IgnoredResult(LibraryStatus.UnauthorizedOrigin);
-
         if (!LibraryGameAdapter.IsEligibleThread(Role))
             return LibraryGameOutcome<TReply>.IgnoredResult(LibraryStatus.WrongThread);
 
         if (!_validRequest(request))
             return LibraryGameOutcome<TReply>.IgnoredResult(LibraryStatus.InvalidRequest);
 
-        var scope = new BridgeScopeNode
-        {
-            Owner = this,
-            InvokeOriginal = invokeOriginal,
-            Previous = t_bridgeScope,
-        };
-        t_bridgeScope = scope;
+        var scopeIdx = PushBridgeScope(invokeOriginal);
+        LibraryStatus entryStatus;
+        LibraryResult<TReply> result;
+        bool originalInvoked;
+        LibraryAnswer<TReply> originalAnswer;
         try
         {
-            var entryStatus = LibraryGameAdapter.DispatchOwned(_mod, Role, _source, request, out var result);
-            if (entryStatus != LibraryStatus.Success)
-                return LibraryGameOutcome<TReply>.IgnoredResult(entryStatus, scope.OriginalInvoked, scope.OriginalAnswer);
-            return LibraryGameOutcome<TReply>.FromDispatch(result, scope.OriginalInvoked, scope.OriginalAnswer);
+            entryStatus = LibraryGameAdapter.DispatchOwned(_mod, Role, _source, request, out result);
         }
         finally
         {
-            scope.InvokeOriginal = null;
-            t_bridgeScope = scope.Previous;
-            scope.Previous = null;
+            PopBridgeScope(scopeIdx, out originalInvoked, out originalAnswer);
         }
+
+        if (entryStatus != LibraryStatus.Success)
+            return LibraryGameOutcome<TReply>.IgnoredResult(entryStatus, originalInvoked, originalAnswer);
+        return LibraryGameOutcome<TReply>.FromDispatch(result, originalInvoked, originalAnswer);
     }
 
     /// <summary>Dispatches an owner-initiated call through the shared <see cref="LibraryGameSource{TRequest, TReply}"/> chain.</summary>
@@ -873,8 +995,8 @@ public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable
     {
         var bridge = new LibraryGameBridge<TRequest, TReply>(mod, ownerAssembly, contract.Id, contract.Role, directOriginal, validRequest, validReply);
         bridge._source = libraries.DefineGameAdapter(key, bridge.InvokeOriginal);
-        mod.UnloadStarting += bridge.OnUnloadStarting;
-        mod.Retiring += bridge.Close;
+        mod.UnloadStarting += bridge._onUnloadStarting;
+        mod.Retiring += bridge._onRetire;
         if (!mod.Alive || mod.Unloading)
         {
             bridge.Close();
@@ -897,33 +1019,88 @@ public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable
     {
         if (Interlocked.Exchange(ref _closed, 1) != 0) return;
         Volatile.Write(ref _ready, 0);
+        _mod.UnloadStarting -= _onUnloadStarting;
+        _mod.Retiring -= _onRetire;
         Volatile.Write(ref _directOriginal, null);
+        Volatile.Write(ref _lastVerified, null);
     }
 
-    private BridgeScopeNode? FindActiveScope()
+    private bool IsOwnedCallbackFast(Func<TRequest, LibraryAnswer<TReply>> callback)
     {
-        for (var cur = t_bridgeScope; cur is not null; cur = cur.Previous)
+        if (!callback.HasSingleTarget || callback.Target is Delegate)
+            return false;
+        var method = callback.Method;
+        var targetType = callback.Target?.GetType();
+        if (Volatile.Read(ref _lastVerified) is { } cached &&
+            ReferenceEquals(method, cached.Method) &&
+            ReferenceEquals(targetType, cached.TargetType))
+            return true;
+        if (!LibraryGameAdapter.IsOwnedCallback(callback, _mod, _ownerAssembly, out _))
+            return false;
+        if (Volatile.Read(ref _closed) == 0)
+            Volatile.Write(ref _lastVerified, new VerifiedCallback(method, targetType));
+        return true;
+    }
+
+    private int PushBridgeScope(Func<TRequest, LibraryAnswer<TReply>> invokeOriginal)
+    {
+        var idx = t_bridgeScopeCount;
+        var slots = t_bridgeScopes;
+        if (slots is null || idx >= slots.Length)
         {
-            if (ReferenceEquals(cur.Owner, this) && cur.InvokeOriginal is not null)
-                return cur;
+            Array.Resize(ref slots, slots is null ? InitialScopeCapacity : slots.Length * 2);
+            t_bridgeScopes = slots;
         }
-        return null;
+        slots[idx] = new BridgeScopeSlot { Owner = this, InvokeOriginal = invokeOriginal };
+        t_bridgeScopeCount = idx + 1;
+        return idx;
+    }
+
+    private static void PopBridgeScope(int idx, out bool originalInvoked, out LibraryAnswer<TReply> originalAnswer)
+    {
+        var slots = t_bridgeScopes;
+        if (slots is not null && (uint)idx < (uint)slots.Length)
+        {
+            originalInvoked = slots[idx].OriginalInvoked;
+            originalAnswer = slots[idx].OriginalAnswer;
+            slots[idx] = default;
+        }
+        else
+        {
+            originalInvoked = false;
+            originalAnswer = default;
+        }
+        t_bridgeScopeCount = idx;
+    }
+
+    private int FindActiveScopeIndex()
+    {
+        var slots = t_bridgeScopes;
+        if (slots is null) return -1;
+        for (var i = t_bridgeScopeCount - 1; i >= 0; i--)
+        {
+            if (ReferenceEquals(slots[i].Owner, this) && slots[i].InvokeOriginal is not null)
+                return i;
+        }
+        return -1;
     }
 
     private LibraryAnswer<TReply> InvokeOriginal(TRequest request)
     {
-        var scope = FindActiveScope();
-        if (scope is not null)
+        var scopeIdx = FindActiveScopeIndex();
+        if (scopeIdx >= 0)
         {
-            if (scope.OriginalConsumed || !_validRequest(request))
+            var slots = t_bridgeScopes!;
+            if (slots[scopeIdx].OriginalConsumed || !_validRequest(request))
                 return LibraryAnswer<TReply>.Reject();
 
-            scope.OriginalConsumed = true;
-            var answer = scope.InvokeOriginal!(request);
-            scope.OriginalInvoked = true;
+            var callback = slots[scopeIdx].InvokeOriginal!;
+            slots[scopeIdx].OriginalConsumed = true;
+            slots[scopeIdx].OriginalInvoked = true;
+            var answer = callback(request);
             if (answer.TryGetValue(out var val) && !_validReply(val))
                 return LibraryAnswer<TReply>.Reject();
-            scope.OriginalAnswer = answer;
+            t_bridgeScopes![scopeIdx].OriginalAnswer = answer;
             return answer;
         }
 
@@ -934,7 +1111,7 @@ public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable
         if (direct is null)
             return LibraryAnswer<TReply>.Reject();
 
-        var passthrough = LibraryGameThreadState.PushPassthrough(this);
+        var passthroughIdx = LibraryGameThreadState.PushPassthrough(this);
         try
         {
             var answer = direct(request);
@@ -944,7 +1121,7 @@ public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable
         }
         finally
         {
-            LibraryGameThreadState.PopPassthrough(passthrough);
+            LibraryGameThreadState.PopPassthrough(passthroughIdx);
         }
     }
 }

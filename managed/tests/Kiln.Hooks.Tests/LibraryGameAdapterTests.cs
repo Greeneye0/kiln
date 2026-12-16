@@ -1283,4 +1283,444 @@ public sealed unsafe class LibraryGameAdapterTests : IDisposable
             foreach (var alc in alcs) alc.Unload();
         }
     }
+
+    // ---- 9. Review regressions: exception safety, availability, full shape validation, once-only throw, cleanup & 0-alloc ----
+
+    [Fact]
+    public void DirectInvokeInvalidOperationExceptionFailsClosedWithoutFaultingMember()
+    {
+        var provider = MakePeer("orchard", side: ModSide.Both);
+        var consumer = MakePeer("caller", side: ModSide.Both);
+        var key = OrchardHarvestKey(role: "client", thread: "clientTick");
+        var addr = BaseAddress + 0x110;
+        var sig = RegisterFunction("orchard/ClientHarvest", addr, SigKind.U32, SigInvoke.Tick, f => f->Rax = (uint)f->Gpr[0] * 3u,
+            new SigArg("amount", SigKind.U32, 4));
+
+        using var adapter = TestMods.As(provider.Mod, () => LibraryGameAdapter.Attach(provider.Mod.Libraries, key, sig)).Adapter!;
+        var binding = TestMods.As(consumer.Mod, () => consumer.Mod.Libraries.Bind(key));
+
+        // Simulate real Services.RequireTickThread throwing InvalidOperationException when Game.IsTickThread is false
+        // (e.g., nested direct call to a SigInvoke.Tick adapter during a between-Pre/Post client game callback).
+        TypedHooks.RequireTick = Services.RequireTickThread;
+        using (FakeLibraryBroker.WithBackend(isTickThread: false, onServerWorldThread: false))
+        {
+            var offTick = _broker.RunAsTick(consumer, LibraryRole.Client, world => binding.TryCall(world, 7u));
+            Assert.Equal(LibraryStatus.Rejected, offTick.Status);
+            Assert.Equal(0, FakeTyped.OriginalCalls);
+            Assert.Empty(_broker.Faults);
+        }
+
+        // Once back on the tick thread, the member must NOT be permanently faulted.
+        using (FakeLibraryBroker.WithBackend(isTickThread: true, onServerWorldThread: false))
+        {
+            var recovered = _broker.RunAsTick(consumer, LibraryRole.Client, world => binding.TryCall(world, 7u));
+            Assert.True(recovered.Succeeded, recovered.Reason);
+            Assert.Equal(21u, recovered.Value);
+            Assert.Equal(1, FakeTyped.OriginalCalls);
+        }
+    }
+
+    [Fact]
+    public void PendingAndRefusedHookStateIsReflectedInAdapterStatusReasonAndDispatch()
+    {
+        var provider = MakePeer("orchard");
+        var consumer = MakePeer("overrider");
+        var key = OrchardHarvestKey();
+        var addr = BaseAddress + 0x120;
+        var sig = RegisterFunction("orchard/Harvest", addr, SigKind.U32, SigInvoke.Tick, f => f->Rax = (uint)f->Gpr[0] + 1u,
+            new SigArg("amount", SigKind.U32, 4));
+
+        FakeTyped.InstallReady = 0;
+        var pending = TestMods.As(provider.Mod, () => LibraryGameAdapter.Attach(provider.Mod.Libraries, key, sig));
+        Assert.True(pending.Ok);
+        Assert.True(pending.Pending);
+        using var adapter = pending.Adapter!;
+        Assert.Equal(LibraryStatus.Pending, adapter.Status);
+
+        // Even with an override that does not invoke original, late hook refusal makes the adapter unavailable.
+        var overrideCalls = 0;
+        using var ov = TestMods.As(consumer.Mod, () =>
+            consumer.Mod.Libraries.Override(key, (_, _) =>
+            {
+                overrideCalls++;
+                return LibraryAnswer<uint>.Accept(777u);
+            }));
+
+        FakeTyped.InstallReady = 1;
+        FakeTyped.Refuse = HooksNative.SigMismatch;
+        FakeTyped.RefusalText = "changed on build";
+        TestMods.DrainPending(provider.Mod);
+
+        Assert.Equal(HookRegistrationState.Refused, adapter.HookState);
+        Assert.Equal(LibraryStatus.Unavailable, adapter.Status);
+        Assert.Contains("changed on build", adapter.Reason);
+
+        var ownerDispatch = _broker.RunAsTick(provider, LibraryRole.Authority, world => adapter.Dispatch(world, 9u));
+        Assert.Equal(LibraryStatus.Unavailable, ownerDispatch.Status);
+        Assert.Equal(0, overrideCalls);
+    }
+
+    [Fact]
+    public void ConstrainedIntegerEnumAndPortableShapesEnforceBoundsAndNullsWithoutFaultingProvider()
+    {
+        var provider = MakePeer("shaped");
+        var consumer = MakePeer("caller");
+
+        // 1) SigDescriptor Attach with min/max input and enum output.
+        var boundedContract = ContractJson(
+            "shaped:api.grade",
+            input: "{\"max\":\"100\",\"min\":\"1\",\"type\":\"u32\"}",
+            output: "{\"type\":\"enum\",\"values\":{\"High\":\"2\",\"Low\":\"1\"}}");
+        var boundedKey = new LibraryGameFunction<uint, int>("shaped:api.grade", boundedContract);
+        var addr = BaseAddress + 0x130;
+        var nativeReply = 1;
+        var sig = RegisterFunction(
+            "shaped/Grade",
+            addr,
+            SigKind.S32,
+            SigInvoke.Tick,
+            f => f->Rax = unchecked((ulong)(long)nativeReply),
+            new SigArg("score", SigKind.U32, 4));
+
+        using var adapter = TestMods.As(provider.Mod, () => LibraryGameAdapter.Attach(provider.Mod.Libraries, boundedKey, sig)).Adapter!;
+        var binding = TestMods.As(consumer.Mod, () => consumer.Mod.Libraries.Bind(boundedKey));
+
+        // Out-of-bounds engine input (0 < min 1) skips dispatch cleanly without polluting broker dispatch count.
+        var dispatchesBefore = _broker.DispatchCount;
+        var outOfBoundsEngine = FakeTyped.CallTyped(LinkAt(addr), f => f->Rax = 1, f => f->Gpr[0] = 0u);
+        Assert.Equal(1UL, outOfBoundsEngine.Rax);
+        Assert.Equal(dispatchesBefore, _broker.DispatchCount);
+
+        // Native returning an unmapped enum value (99) declines cleanly on direct call without returning Accept(99).
+        nativeReply = 99;
+        var badDirect = _broker.RunAsTick(consumer, LibraryRole.Authority, world => binding.TryCall(world, 50u));
+        Assert.Equal(LibraryStatus.Rejected, badDirect.Status);
+        Assert.Empty(_broker.Faults);
+
+        // Native returning unmapped enum value (99) on engine call preserves raw 99 once and does not run Observe.
+        var observed = new List<int>();
+        using var obs = TestMods.As(consumer.Mod, () => consumer.Mod.Libraries.Observe(boundedKey, (_, rep) => observed.Add(rep)));
+        var badEngine = FakeTyped.CallTyped(LinkAt(addr), f => f->Rax = 99, f => f->Gpr[0] = 50u);
+        Assert.Equal(99UL, badEngine.Rax);
+        Assert.Empty(observed);
+
+        // Valid return recovers cleanly.
+        nativeReply = 2;
+        var okDirect = _broker.RunAsTick(consumer, LibraryRole.Authority, world => binding.TryCall(world, 50u));
+        Assert.True(okDirect.Succeeded);
+        Assert.Equal(2, okDirect.Value);
+        Assert.Equal([2], observed);
+
+        // 2) LibraryGameBridge enforces non-null strings, maxBytes UTF-8, surrogates, and min/max on both paths.
+        var textContract = ContractJson(
+            "shaped:api.tag",
+            input: "{\"fields\":[{\"maxBytes\":4,\"name\":\"label\",\"type\":\"text\"},{\"max\":\"10\",\"min\":\"1\",\"name\":\"count\",\"type\":\"u32\"}]}",
+            output: "{\"maxBytes\":4,\"type\":\"text\"}");
+        var textKey = new LibraryGameFunction<(string, uint), string>("shaped:api.tag", textContract);
+
+        LibraryGameBridge<(string, uint), string>? bridge = null;
+        string? nextBridgeReply = "ok";
+        var passthroughReply = "";
+        bridge = TestMods.As(provider.Mod, () => LibraryGameAdapter.Create(
+            provider.Mod.Libraries,
+            textKey,
+            directOriginal: req =>
+            {
+                var outcome = bridge!.DispatchFromGame(req, _ => LibraryAnswer<string>.Accept(nextBridgeReply!));
+                if (outcome.Granted)
+                {
+                    passthroughReply = outcome.Value;
+                    return LibraryAnswer<string>.Accept(outcome.Value);
+                }
+                return LibraryAnswer<string>.Reject();
+            }));
+        using var ownedBridge = bridge;
+
+        var beforeCallbacks = provider.RunCallbackCalls;
+        // Null non-nullable text, over-budget UTF-8 ("ééé" = 6 bytes > 4), lone surrogate, and out-of-range u32 fail upfront.
+        Assert.Equal(LibraryStatus.InvalidRequest, TestMods.As(provider.Mod, () => bridge.DispatchFromGame((null!, 1u), _ => LibraryAnswer<string>.Accept("ok"))).Status);
+        Assert.Equal(LibraryStatus.InvalidRequest, TestMods.As(provider.Mod, () => bridge.DispatchFromGame(("ééé", 1u), _ => LibraryAnswer<string>.Accept("ok"))).Status);
+        Assert.Equal(LibraryStatus.InvalidRequest, TestMods.As(provider.Mod, () => bridge.DispatchFromGame(("\uD800", 1u), _ => LibraryAnswer<string>.Accept("ok"))).Status);
+        Assert.Equal(LibraryStatus.InvalidRequest, TestMods.As(provider.Mod, () => bridge.DispatchFromGame(("ok", 0u), _ => LibraryAnswer<string>.Accept("ok"))).Status);
+        Assert.Equal(beforeCallbacks, provider.RunCallbackCalls);
+
+        // Direct passthrough rejects invalid reply (null / >4 bytes) cleanly without returning Granted.
+        var textBind = TestMods.As(consumer.Mod, () => consumer.Mod.Libraries.Bind(textKey));
+        nextBridgeReply = null;
+        var nullReply = _broker.RunAsTick(consumer, LibraryRole.Authority, world => textBind.TryCall(world, ("hi", 2u)));
+        Assert.Equal(LibraryStatus.Rejected, nullReply.Status);
+        nextBridgeReply = "12345";
+        var longReply = _broker.RunAsTick(consumer, LibraryRole.Authority, world => textBind.TryCall(world, ("hi", 2u)));
+        Assert.Equal(LibraryStatus.Rejected, longReply.Status);
+        nextBridgeReply = "good";
+        var goodReply = _broker.RunAsTick(consumer, LibraryRole.Authority, world => textBind.TryCall(world, ("hi", 2u)));
+        Assert.True(goodReply.Succeeded);
+        Assert.Equal("good", goodReply.Value);
+        Assert.Equal("good", passthroughReply);
+
+        // 3) Malformed contract shapes fail closed at Attach/Create.
+        var badMinMax = new LibraryGameFunction<uint, uint>("shaped:api.badbounds",
+            ContractJson("shaped:api.badbounds", input: "{\"max\":\"5\",\"min\":\"10\",\"type\":\"u32\"}"));
+        Assert.Throws<ArgumentException>(() => TestMods.As(provider.Mod, () =>
+            LibraryGameAdapter.Create(provider.Mod.Libraries, badMinMax, _ => LibraryAnswer<uint>.Accept(1u))));
+
+        var badNullable = new LibraryGameFunction<uint, uint>("shaped:api.badnull",
+            ContractJson("shaped:api.badnull", input: "{\"nullable\":false,\"type\":\"u32\"}"));
+        Assert.Throws<ArgumentException>(() => TestMods.As(provider.Mod, () =>
+            LibraryGameAdapter.Create(provider.Mod.Libraries, badNullable, _ => LibraryAnswer<uint>.Accept(1u))));
+
+        var badText = new LibraryGameFunction<string, uint>("shaped:api.badtext",
+            ContractJson("shaped:api.badtext", input: "{\"type\":\"text\"}"));
+        Assert.Throws<ArgumentException>(() => TestMods.As(provider.Mod, () =>
+            LibraryGameAdapter.Create(provider.Mod.Libraries, badText, _ => LibraryAnswer<uint>.Accept(1u))));
+    }
+
+    [Fact]
+    public void BridgeMarksOriginalInvokedOnThrowAndGuardsPassthroughSliceGuardAndDelegateWrappers()
+    {
+        var provider = MakePeer("orchard");
+        var foreign = MakePeer("foreign");
+        var key = OrchardHarvestKey();
+
+        // Delegate-wrapper smuggling (foreignDelegate.Invoke) must fail closed on Create and DispatchFromGame.
+        Func<uint, LibraryAnswer<uint>> raw = x => LibraryAnswer<uint>.Accept(x);
+        Func<uint, LibraryAnswer<uint>> wrapped = raw.Invoke;
+        Assert.Throws<InvalidOperationException>(() => TestMods.As(provider.Mod, () =>
+            LibraryGameAdapter.Create(provider.Mod.Libraries, key, directOriginal: wrapped)));
+
+        LibraryGameBridge<uint, uint>? bridge = null;
+        var passthroughCalls = 0;
+        bridge = TestMods.As(provider.Mod, () => LibraryGameAdapter.Create(
+            provider.Mod.Libraries,
+            key,
+            directOriginal: req =>
+            {
+                // Foreign mod attempting to call DispatchFromGame during active direct passthrough must NOT consume it.
+                var hijack = TestMods.As(foreign.Mod, () =>
+                    bridge!.DispatchFromGame(req, x => LibraryAnswer<uint>.Accept(x + 999u)));
+                Assert.Equal(LibraryStatus.UnauthorizedOrigin, hijack.Status);
+                Assert.False(hijack.Passthrough);
+
+                // Provider's own call still consumes the passthrough once.
+                var mine = bridge!.DispatchFromGame(req, x =>
+                {
+                    passthroughCalls++;
+                    return LibraryAnswer<uint>.Accept(x * 2u);
+                });
+                Assert.True(mine.Passthrough);
+                Assert.True(mine.Granted);
+                return LibraryAnswer<uint>.Accept(mine.Value);
+            }));
+        using var ownedBridge = bridge;
+
+        // 1) Direct call survives attempted passthrough hijack and invokes original once.
+        var consumerBind = TestMods.As(foreign.Mod, () => foreign.Mod.Libraries.Bind(key));
+        var direct = _broker.RunAsTick(foreign, LibraryRole.Authority, world => consumerBind.TryCall(world, 6u));
+        Assert.True(direct.Succeeded);
+        Assert.Equal(12u, direct.Value);
+        Assert.Equal(1, passthroughCalls);
+
+        // 2) Wrapped delegate rejected on DispatchFromGame.
+        var wrappedOutcome = TestMods.As(provider.Mod, () => bridge.DispatchFromGame(5u, wrapped));
+        Assert.True(wrappedOutcome.Ignored);
+        Assert.Equal(LibraryStatus.UnauthorizedOrigin, wrappedOutcome.Status);
+
+        // 3) SliceGuard.Depth > 0 rejected upfront on DispatchFromGame without calling RunGameCallback.
+        var callsBeforeSlice = provider.RunCallbackCalls;
+        SliceGuard.Depth++;
+        try
+        {
+            var inSlice = TestMods.As(provider.Mod, () =>
+                bridge.DispatchFromGame(5u, x => LibraryAnswer<uint>.Accept(x)));
+            Assert.True(inSlice.Ignored);
+            Assert.Equal(LibraryStatus.WrongThread, inSlice.Status);
+            Assert.Equal(callsBeforeSlice, provider.RunCallbackCalls);
+        }
+        finally { SliceGuard.Depth--; }
+
+        // 4) If invokeOriginal runs and throws, OriginalInvoked MUST be true so callers never replay it.
+        var enteredOriginal = 0;
+        var faulted = TestMods.As(provider.Mod, () => bridge.DispatchFromGame(5u, _ =>
+        {
+            enteredOriginal++;
+            throw new InvalidOperationException("mid-operation failure");
+        }));
+        Assert.True(faulted.Ignored);
+        Assert.Equal(LibraryStatus.ProviderFault, faulted.Status);
+        Assert.Equal(1, enteredOriginal);
+        Assert.True(faulted.OriginalInvoked);
+    }
+
+    [Fact]
+    public void DisposedAdapterAndBridgeUnsubscribeFromModContextAndReleaseReferences()
+    {
+        var provider = MakePeer("orchard");
+        var keyA = OrchardHarvestKey(owner: "orchard");
+        var keyB = new LibraryGameFunction<uint, uint>("orchard:api.second", ContractJson("orchard:api.second"));
+        var addr = BaseAddress + 0x140;
+        var sig = RegisterFunction("orchard/ReleaseCheck", addr, SigKind.U32, SigInvoke.Tick, f => f->Rax = f->Gpr[0],
+            new SigArg("amount", SigKind.U32, 4));
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        (WeakReference AdapterWeak, WeakReference BridgeWeak) CreateAndDispose()
+        {
+            var attached = TestMods.As(provider.Mod, () => LibraryGameAdapter.Attach(provider.Mod.Libraries, keyA, sig));
+            Assert.True(attached.Ok);
+            var bridge = TestMods.As(provider.Mod, () => LibraryGameAdapter.Create(
+                provider.Mod.Libraries, keyB, directOriginal: x => LibraryAnswer<uint>.Accept(x)));
+
+            var wAdapter = new WeakReference(attached.Adapter!);
+            var wBridge = new WeakReference(bridge);
+            attached.Adapter!.Dispose();
+            bridge.Dispose();
+            return (wAdapter, wBridge);
+        }
+
+        // Simulate host Member.Release() releasing its delegate reference so only ModContext subscriptions
+        // could keep disposed handles alive.
+        var (adapterWeak, bridgeWeak) = CreateAndDispose();
+        _broker.ClearDeclarationsForGcTest(provider);
+
+        for (var i = 0; i < 4 && (adapterWeak.IsAlive || bridgeWeak.IsAlive); i++)
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.False(adapterWeak.IsAlive, "Disposed LibraryGameAdapter remained rooted on ModContext.");
+        Assert.False(bridgeWeak.IsAlive, "Disposed LibraryGameBridge remained rooted on ModContext.");
+    }
+
+    private sealed class ZeroAllocLibraryClient(ModContext mod) : ILibraryClient, ILibraryGameCallbackClient, ILibraryInvocation<uint, uint>
+    {
+        private readonly object _stamp = new();
+        private Func<uint, LibraryAnswer<uint>>? _original;
+
+        public LibraryStatus Status => LibraryStatus.Success;
+        public bool MayReceiveEvent => true;
+        public bool TryEnterEvent() => true;
+        public void LeaveEvent() { }
+        public LibraryWorld Capture() => new(LibraryStatus.Success, _stamp, 1, LibraryRole.Authority);
+        public string? Origin => mod.Info.Id;
+        public string? Caller => null;
+        public LibraryStatus Post(LibraryWorld world, Action<LibraryWorld> action) => LibraryStatus.Unavailable;
+        public LibraryToken<T, R> Declare<T, R>(LibraryDescriptor key, Delegate? implementation, ILibraryRegistration? source = null) =>
+            throw new NotSupportedException();
+        public LibraryToken<T, R> Bind<T, R>(LibraryDescriptor key) => new((ILibraryInvocation<T, R>)(object)this);
+        public LibrarySubscription Subscribe<T, R>(LibraryDescriptor key, Delegate handler, PointOrder order) => new(LibraryStatus.Unavailable);
+
+        public LibraryToken<T, R> DeclareGameAdapter<T, R>(LibraryDescriptor key, Delegate implementation)
+        {
+            _original = (Func<uint, LibraryAnswer<uint>>)implementation;
+            return new((ILibraryInvocation<T, R>)(object)this);
+        }
+
+        public LibraryStatus RunGameCallback<TCallback>(LibraryRole role, ref TCallback callback)
+            where TCallback : struct, ILibraryOwnedCallback
+        {
+            callback.Invoke(new LibraryWorld(LibraryStatus.Success, _stamp, 1, role));
+            return LibraryStatus.Success;
+        }
+
+        public LibraryResult<uint> Run(LibraryWorld world, uint input, uint initial, ILibraryProduct? product = null)
+        {
+            var ans = _original!(input);
+            return ans.TryGetValue(out var v) ? new(LibraryStatus.Success, v) : new(LibraryStatus.Rejected);
+        }
+    }
+
+    [Fact]
+    public void SteadyStateAdapterAndBridgeHotPathsAllocateZeroBytes()
+    {
+        var mod = FakeLibraryBroker.CreateMod("fastmod", ModSide.Server, advanced: true, owner: (ulong)(900 + Interlocked.Increment(ref _seq)));
+        _mods.Add(mod);
+        var client = new ZeroAllocLibraryClient(mod);
+        mod.Libraries = new ModLibraries(client);
+
+        var keyA = OrchardHarvestKey(owner: "fastmod");
+        var addr = BaseAddress + 0x150;
+        var sig = new SigDescriptor("fastmod/FastA", SigKind.U32, 4, false, SigInvoke.Tick, new SigArg("amount", SigKind.U32, 4));
+        FakeTyped.SymbolTable["fastmod/FastA"] = addr;
+        FakeTyped.Function nativeBody = static f => f->Rax = (uint)f->Gpr[0] + 1u;
+        FakeTyped.Functions[addr] = frame => frame->Rax = (uint)frame->Gpr[0] + 1u;
+
+        using var adapter = TestMods.As(mod, () => LibraryGameAdapter.Attach(mod.Libraries, keyA, sig)).Adapter!;
+        var link = LinkAt(addr);
+        var world = client.Capture();
+        // Measure raw TypedHooks.Detour and TypedHooks.Invoke baseline allocations (same symbol length) so we assert
+        // strictly 0 extra bytes allocated by LibraryGameAdapter itself on both engine-originated and direct call paths.
+        var rawAddr = BaseAddress + 0x154;
+        var rawSig = new SigDescriptor("fastmod/FastB", SigKind.U32, 4, false, SigInvoke.Tick, new SigArg("amount", SigKind.U32, 4));
+        FakeTyped.SymbolTable["fastmod/FastB"] = rawAddr;
+        FakeTyped.Functions[rawAddr] = frame => frame->Rax = (uint)frame->Gpr[0] + 1u;
+        using var rawHook = TestMods.As(mod, () => TypedHooks.Detour(rawSig, static call => call.CallOriginal())).Handle!;
+        var rawLink = LinkAt(rawAddr);
+        var stack = new ulong[16];
+        FakeTyped.Function setArg = static f => f->Gpr[0] = 41u;
+
+        // Warm up thread-static stacks, caches, and JIT.
+        Assert.Equal(42UL, FakeTyped.CallTyped(rawLink, nativeBody, setArg, stack).Rax);
+        var warmEngine = FakeTyped.CallTyped(link, nativeBody, setArg, stack);
+        Assert.Equal(42UL, warmEngine.Rax);
+        TestMods.As(mod, () =>
+        {
+            var rawFrame = default(SigFrame);
+            rawFrame.SetInt(0, 41u);
+            TypedHooks.Invoke(rawSig, ref rawFrame);
+            Assert.Equal(42UL, rawFrame.RetInt);
+            Assert.Equal(42u, adapter.Dispatch(world, 41u).Value);
+        });
+
+        var r0 = GC.GetAllocatedBytesForCurrentThread();
+        var rawEngine = FakeTyped.CallTyped(rawLink, nativeBody, setArg, stack);
+        var r1 = GC.GetAllocatedBytesForCurrentThread();
+        var hotEngine = FakeTyped.CallTyped(link, nativeBody, setArg, stack);
+        var r2 = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(42UL, rawEngine.Rax);
+        Assert.Equal(42UL, hotEngine.Rax);
+        Assert.Equal(0L, (r2 - r1) - (r1 - r0));
+
+        TestMods.As(mod, () =>
+        {
+            var rawFrame = default(SigFrame);
+            rawFrame.SetInt(0, 41u);
+            var d0 = GC.GetAllocatedBytesForCurrentThread();
+            TypedHooks.Invoke(rawSig, ref rawFrame);
+            var d1 = GC.GetAllocatedBytesForCurrentThread();
+            var hotDirect = adapter.Dispatch(world, 41u);
+            var d2 = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Equal(42UL, rawFrame.RetInt);
+            Assert.Equal(42u, hotDirect.Value);
+            Assert.Equal(0L, (d2 - d1) - (d1 - d0));
+        });
+
+        // Bridge steady-state DispatchFromGame and direct Dispatch must allocate 0 bytes.
+        var mod2 = FakeLibraryBroker.CreateMod("fastbridge", ModSide.Server, advanced: true, owner: (ulong)(900 + Interlocked.Increment(ref _seq)));
+        _mods.Add(mod2);
+        var client2 = new ZeroAllocLibraryClient(mod2);
+        mod2.Libraries = new ModLibraries(client2);
+        var keyB = OrchardHarvestKey(owner: "fastbridge");
+        Func<uint, LibraryAnswer<uint>> staticOrig = static x => LibraryAnswer<uint>.Accept(x + 1u);
+        using var bridge = TestMods.As(mod2, () => LibraryGameAdapter.Create(mod2.Libraries, keyB, directOriginal: staticOrig));
+        var world2 = client2.Capture();
+
+        TestMods.As(mod2, () =>
+        {
+            var warm1 = bridge.DispatchFromGame(41u, staticOrig);
+            Assert.Equal(42u, warm1.Value);
+            var warm2 = bridge.Dispatch(world2, 41u);
+            Assert.Equal(42u, warm2.Value);
+
+            var b0 = GC.GetAllocatedBytesForCurrentThread();
+            var r1 = bridge.DispatchFromGame(41u, staticOrig);
+            var b1 = GC.GetAllocatedBytesForCurrentThread();
+            var r2 = bridge.Dispatch(world2, 41u);
+            var b2 = GC.GetAllocatedBytesForCurrentThread();
+
+            Assert.Equal(42u, r1.Value);
+            Assert.Equal(42u, r2.Value);
+            Assert.Equal(0L, b1 - b0);
+            Assert.Equal(0L, b2 - b1);
+        });
+    }
 }

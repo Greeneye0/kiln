@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma warning disable KILNX036
+using System.Buffers;
+using System.Globalization;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 
 namespace Kiln;
@@ -153,8 +156,10 @@ internal sealed class LibraryGameContractInfo
 }
 
 /// <summary>
-/// Portable CLR type validator for manually adapted <see cref="LibraryGameBridge{TRequest, TReply}"/> operations.
-/// Mirrors <c>Kiln.Host.LibraryProjection</c> so unsupported or non-portable types fail closed at registration.
+/// Portable CLR type validator for <see cref="LibraryGameBridge{TRequest, TReply}"/> and
+/// <see cref="LibraryGameSigCodec{TRequest, TReply}"/>. Mirrors <c>Kiln.Host.LibraryProjection</c>
+/// and <c>LibraryManifest</c> shape constraints so unsupported types, malformed shapes, null non-nullable
+/// values, out-of-range bounds, invalid enums, invalid identifiers/UTF-8, and non-finite floats fail closed.
 /// </summary>
 internal static class LibraryGamePortableTypes
 {
@@ -164,7 +169,7 @@ internal static class LibraryGamePortableTypes
         typeof(ValueTuple<,,,,,>), typeof(ValueTuple<,,,,,,>),
     ];
 
-    public static Func<T, bool> ValidateAndCompileFiniteness<T>(JsonElement shape, string roleLabel, string api)
+    public static Func<T, bool> ValidateAndCompile<T>(JsonElement shape, string roleLabel, string api)
     {
         var expected = ExpectedClrType(shape, api, roleLabel);
         if (typeof(T) != expected)
@@ -174,11 +179,11 @@ internal static class LibraryGamePortableTypes
             throw new ArgumentException($"{api}: {roleLabel} CLR type '{typeof(T).Name}' does not match contract shape (expected '{expected.Name}').");
         }
 
-        var param = Expression.Parameter(expected, "value");
-        var check = BuildFinitenessCheck(shape, param);
-        if (check is null) return static _ => true;
-        return Expression.Lambda<Func<T, bool>>(check, param).Compile();
+        return CompileValidatorCore<T>(shape, expected, api, roleLabel) ?? (static _ => true);
     }
+
+    public static Func<T, bool>? CompileConstraintValidator<T>(JsonElement shape, string roleLabel, string api) =>
+        CompileValidatorCore<T>(shape, typeof(T), api, roleLabel);
 
     internal static bool IsObviouslyNonPortable(Type t)
     {
@@ -201,14 +206,15 @@ internal static class LibraryGamePortableTypes
             var types = new Type[count];
             var i = 0;
             foreach (var field in fieldsEl.EnumerateArray())
-                types[i++] = ExpectedAtomType(field, api, roleLabel);
+                types[i++] = ExpectedAtomType(field, isField: true, api, roleLabel);
             return ValueTupleTypes[count - 2].MakeGenericType(types);
         }
-        return ExpectedAtomType(shape, api, roleLabel);
+        return ExpectedAtomType(shape, isField: false, api, roleLabel);
     }
 
-    private static Type ExpectedAtomType(JsonElement shape, string api, string roleLabel)
+    private static Type ExpectedAtomType(JsonElement shape, bool isField, string api, string roleLabel)
     {
+        ValidateOptionalBoolFlags(shape, isField, api, roleLabel);
         var atom = AtomName(shape, api, roleLabel);
         var type = atom switch
         {
@@ -234,7 +240,15 @@ internal static class LibraryGamePortableTypes
         return type;
     }
 
-    private static Expression? BuildFinitenessCheck(JsonElement shape, Expression value)
+    private static Func<T, bool>? CompileValidatorCore<T>(JsonElement shape, Type expected, string api, string roleLabel)
+    {
+        var param = Expression.Parameter(expected, "value");
+        var check = BuildShapeCheck(shape, param, api, roleLabel);
+        if (check is null) return null;
+        return Expression.Lambda<Func<T, bool>>(check, param).Compile();
+    }
+
+    private static Expression? BuildShapeCheck(JsonElement shape, Expression value, string api, string roleLabel)
     {
         if (shape.ValueKind == JsonValueKind.Object && shape.TryGetProperty("fields", out var fieldsEl))
         {
@@ -242,31 +256,205 @@ internal static class LibraryGamePortableTypes
             var i = 1;
             foreach (var field in fieldsEl.EnumerateArray())
             {
-                var sub = BuildAtomFiniteness(field, Expression.Field(value, "Item" + i));
+                var sub = BuildAtomCheck(field, isField: true, Expression.Field(value, "Item" + i), api, $"{roleLabel}[{i - 1}]");
                 if (sub is not null)
                     combined = combined is null ? sub : Expression.AndAlso(combined, sub);
                 i++;
             }
             return combined;
         }
-        return BuildAtomFiniteness(shape, value);
+        return BuildAtomCheck(shape, isField: false, value, api, roleLabel);
     }
 
-    private static Expression? BuildAtomFiniteness(JsonElement shape, Expression value)
+    private static Expression? BuildAtomCheck(JsonElement shape, bool isField, Expression value, string api, string roleLabel)
     {
-        var atom = shape.ValueKind == JsonValueKind.String ? shape.GetString() : shape.GetProperty("type").GetString();
-        if (atom is not ("f32" or "f64")) return null;
-
+        ValidateOptionalBoolFlags(shape, isField, api, roleLabel);
+        var atom = AtomName(shape, api, roleLabel);
         var optional = HasTrueFlag(shape, "optional");
         var field = optional ? Expression.Property(value, "Value") : value;
-        var nullable = Nullable.GetUnderlyingType(field.Type) is not null;
-        var item = nullable ? Expression.Property(field, "Value") : field;
-        Expression check = Expression.Call(item.Type, "IsFinite", null, item);
-        if (nullable)
-            check = Expression.OrElse(Expression.Not(Expression.Property(field, "HasValue")), check);
-        if (optional)
-            check = Expression.OrElse(Expression.Not(Expression.Property(value, "HasValue")), check);
-        return check;
+        var wrapped = Nullable.GetUnderlyingType(field.Type) is not null;
+        var item = wrapped ? Expression.Property(field, "Value") : field;
+
+        var inner = BuildValueCheck(shape, atom, item, api, roleLabel);
+        Expression? check;
+        if (wrapped)
+        {
+            check = inner is null
+                ? null
+                : Expression.OrElse(Expression.Not(Expression.Property(field, "HasValue")), inner);
+        }
+        else if (!field.Type.IsValueType)
+        {
+            var absent = Expression.ReferenceEqual(field, Expression.Constant(null, field.Type));
+            if (HasTrueFlag(shape, "nullable"))
+                check = inner is null ? null : Expression.OrElse(absent, inner);
+            else
+                check = inner is null
+                    ? Expression.Not(absent)
+                    : Expression.AndAlso(Expression.Not(absent), inner);
+        }
+        else
+        {
+            check = inner;
+        }
+
+        if (check is null) return null;
+        return optional ? Expression.OrElse(Expression.Not(Expression.Property(value, "HasValue")), check) : check;
+    }
+
+    private static Expression? BuildValueCheck(JsonElement shape, string atom, Expression item, string api, string roleLabel)
+    {
+        if (IntegerLimits(atom) is { } limits)
+        {
+            if (shape.ValueKind != JsonValueKind.Object) return null;
+            var hasMin = shape.TryGetProperty("min", out _);
+            var hasMax = shape.TryGetProperty("max", out _);
+            if (!hasMin && !hasMax) return null;
+
+            var minVal = hasMin ? ParseDecimal(shape, "min", limits.Min, limits.Max, api, roleLabel) : limits.Min;
+            var maxVal = hasMax ? ParseDecimal(shape, "max", minVal, limits.Max, api, roleLabel) : limits.Max;
+            var wide = atom == "u64" ? typeof(ulong) : typeof(long);
+            var number = Expression.Convert(item, wide);
+            Expression? bounds = null;
+            if (hasMin)
+                bounds = Expression.GreaterThanOrEqual(number, ConstantWide(minVal, wide));
+            if (hasMax)
+            {
+                var hi = Expression.LessThanOrEqual(number, ConstantWide(maxVal, wide));
+                bounds = bounds is null ? hi : Expression.AndAlso(bounds, hi);
+            }
+            return bounds;
+        }
+
+        switch (atom)
+        {
+            case "f32":
+            case "f64":
+                return Expression.Call(item.Type, "IsFinite", null, item);
+
+            case "bool":
+                return null;
+
+            case "enum":
+            {
+                if (shape.ValueKind != JsonValueKind.Object || !shape.TryGetProperty("values", out var valuesEl) ||
+                    valuesEl.ValueKind != JsonValueKind.Object)
+                    throw new ArgumentException($"{api}: {roleLabel} enum shape is missing a valid values object.");
+                var seen = new HashSet<int>();
+                Expression? match = null;
+                foreach (var pair in valuesEl.EnumerateObject())
+                {
+                    var v = (int)ParseDecimal(valuesEl, pair.Name, int.MinValue, int.MaxValue, api, roleLabel);
+                    if (!seen.Add(v))
+                        throw new ArgumentException($"{api}: {roleLabel} enum shape contains duplicate value '{v}'.");
+                    var eq = Expression.Equal(item, Expression.Constant(v));
+                    match = match is null ? eq : Expression.OrElse(match, eq);
+                }
+                if (seen.Count is < 1 or > 64)
+                    throw new ArgumentException($"{api}: {roleLabel} enum shape must declare 1 to 64 values.");
+                return match;
+            }
+
+            case "text":
+            {
+                var maxBytes = ReadMaxBytes(shape, api, roleLabel);
+                return Expression.Call(typeof(LibraryGamePortableTypes), nameof(IsValidUtf8), null, item, Expression.Constant(maxBytes));
+            }
+
+            case "bytes":
+            {
+                var maxBytes = ReadMaxBytes(shape, api, roleLabel);
+                return Expression.LessThanOrEqual(Expression.Property(item, nameof(LibraryBytes.Length)), Expression.Constant(maxBytes));
+            }
+
+            case "playerKey":
+            case "contentId":
+                return Expression.Call(typeof(LibraryGamePortableTypes), nameof(IsValidIdentifier), null, item, Expression.Constant(atom == "contentId"));
+
+            default:
+                throw new NotSupportedException($"{api}: {roleLabel} uses unsupported portable atom '{atom}'.");
+        }
+    }
+
+    private static (Int128 Min, Int128 Max)? IntegerLimits(string type) => type switch
+    {
+        "i8" => (sbyte.MinValue, sbyte.MaxValue),
+        "u8" => (byte.MinValue, byte.MaxValue),
+        "i16" => (short.MinValue, short.MaxValue),
+        "u16" => (ushort.MinValue, ushort.MaxValue),
+        "i32" => (int.MinValue, int.MaxValue),
+        "u32" => (uint.MinValue, uint.MaxValue),
+        "i64" => (long.MinValue, long.MaxValue),
+        "u64" => (ulong.MinValue, ulong.MaxValue),
+        _ => null,
+    };
+
+    private static Int128 ParseDecimal(JsonElement obj, string key, Int128 lo, Int128 hi, string api, string roleLabel)
+    {
+        if (!obj.TryGetProperty(key, out var prop) || prop.ValueKind != JsonValueKind.String ||
+            prop.GetString() is not { Length: > 0 } text ||
+            !Int128.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value) ||
+            value < lo || value > hi || value.ToString(CultureInfo.InvariantCulture) != text)
+            throw new ArgumentException($"{api}: {roleLabel} has invalid decimal constraint '{key}'.");
+        return value;
+    }
+
+    private static ConstantExpression ConstantWide(Int128 value, Type wide) =>
+        wide == typeof(ulong)
+            ? Expression.Constant((ulong)value, typeof(ulong))
+            : Expression.Constant((long)value, typeof(long));
+
+    private static int ReadMaxBytes(JsonElement shape, string api, string roleLabel)
+    {
+        if (shape.ValueKind != JsonValueKind.Object || !shape.TryGetProperty("maxBytes", out var prop) ||
+            prop.ValueKind != JsonValueKind.Number || !prop.TryGetInt32(out var maxBytes) ||
+            maxBytes is < 1 or > 65536 || prop.GetRawText() != maxBytes.ToString(CultureInfo.InvariantCulture))
+            throw new ArgumentException($"{api}: {roleLabel} requires integer maxBytes in 1..65536.");
+        return maxBytes;
+    }
+
+    private static void ValidateOptionalBoolFlags(JsonElement shape, bool isField, string api, string roleLabel)
+    {
+        if (shape.ValueKind != JsonValueKind.Object) return;
+        if (shape.TryGetProperty("nullable", out var n) && n.ValueKind != JsonValueKind.True)
+            throw new ArgumentException($"{api}: {roleLabel} must omit 'nullable' unless true.");
+        if (shape.TryGetProperty("optional", out var o))
+        {
+            if (!isField)
+                throw new ArgumentException($"{api}: {roleLabel} may only use 'optional' on record fields.");
+            if (o.ValueKind != JsonValueKind.True)
+                throw new ArgumentException($"{api}: {roleLabel} must omit 'optional' unless true.");
+        }
+    }
+
+    // Mirrors Kiln.Host.LibraryProjection.Utf8: rejects broken UTF-16 surrogates and UTF-8 over-budget strings.
+    private static bool IsValidUtf8(string value, int budget)
+    {
+        if (value.Length > budget) return false;
+        var text = value.AsSpan();
+        while (!text.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf16(text, out var rune, out var n) != OperationStatus.Done) return false;
+            budget -= rune.Utf8SequenceLength;
+            if (budget < 0) return false;
+            text = text[n..];
+        }
+        return true;
+    }
+
+    // Mirrors Kiln.Host.LibraryProjection.Identifier.
+    private static bool IsValidIdentifier(string value, bool qualified)
+    {
+        if (value.Length is 0 or > 256) return false;
+        var colon = -1;
+        for (var i = 0; i < value.Length; i++)
+        {
+            var c = value[i];
+            if (char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-') continue;
+            if (c != ':' || i == 0 || i == value.Length - 1 || (qualified && colon >= 0)) return false;
+            colon = i;
+        }
+        return !qualified || colon is > 0 and <= 64;
     }
 
     internal static string AtomName(JsonElement shape, string api, string roleLabel)
@@ -304,15 +492,25 @@ internal sealed unsafe class LibraryGameSigCodec<TRequest, TReply>
     private readonly SigKind _retKind;
     private readonly TupleUnpacker? _unpackTuple;
     private readonly TuplePacker? _packTuple;
+    private readonly Func<TRequest, bool>? _validRequest;
+    private readonly Func<TReply, bool>? _validReply;
 
     public int ArgCount => _argKinds.Length;
 
-    private LibraryGameSigCodec(SigKind[] argKinds, SigKind retKind, TupleUnpacker? unpackTuple, TuplePacker? packTuple)
+    private LibraryGameSigCodec(
+        SigKind[] argKinds,
+        SigKind retKind,
+        TupleUnpacker? unpackTuple,
+        TuplePacker? packTuple,
+        Func<TRequest, bool>? validRequest,
+        Func<TReply, bool>? validReply)
     {
         _argKinds = argKinds;
         _retKind = retKind;
         _unpackTuple = unpackTuple;
         _packTuple = packTuple;
+        _validRequest = validRequest;
+        _validReply = validReply;
     }
 
     public static LibraryGameSigCodec<TRequest, TReply> Create(
@@ -363,11 +561,14 @@ internal sealed unsafe class LibraryGameSigCodec<TRequest, TReply>
         ValidateContractMatchesDescriptor(contract.InputShape, argKinds, "input", api, sig.Symbol);
         ValidateContractMatchesDescriptor(contract.OutputShape, [sig.Ret], "output", api, sig.Symbol);
 
+        var validRequest = LibraryGamePortableTypes.CompileConstraintValidator<TRequest>(contract.InputShape, "input", api);
+        var validReply = LibraryGamePortableTypes.CompileConstraintValidator<TReply>(contract.OutputShape, "output", api);
+
         if (argc == 1)
-            return new LibraryGameSigCodec<TRequest, TReply>(argKinds, sig.Ret, null, null);
+            return new LibraryGameSigCodec<TRequest, TReply>(argKinds, sig.Ret, null, null, validRequest, validReply);
 
         var (unpack, pack) = CompileTupleAccessors(expectedReq, argKinds);
-        return new LibraryGameSigCodec<TRequest, TReply>(argKinds, sig.Ret, unpack, pack);
+        return new LibraryGameSigCodec<TRequest, TReply>(argKinds, sig.Ret, unpack, pack, validRequest, validReply);
     }
 
     private static void ValidateOwnerSymbol(string symbol, ModContext owner, string api)
@@ -542,6 +743,9 @@ internal sealed unsafe class LibraryGameSigCodec<TRequest, TReply>
         _ => true,
     };
 
+    public bool IsValidReply(TReply value) =>
+        IsFiniteReply(value) && (_validReply is null || _validReply(value));
+
     public bool ReadRequest(SigCall call, ulong* savedRawArgs, out TRequest request)
     {
         ulong s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0;
@@ -573,9 +777,15 @@ internal sealed unsafe class LibraryGameSigCodec<TRequest, TReply>
             }
         }
 
-        request = argc == 1
+        var decoded = argc == 1
             ? DecodeScalar<TRequest>(_argKinds[0], s0)
             : _unpackTuple!(s0, s1, s2, s3, s4, s5, s6);
+        if (_validRequest is not null && !_validRequest(decoded))
+        {
+            request = default!;
+            return false;
+        }
+        request = decoded;
         return true;
     }
 
@@ -649,7 +859,13 @@ internal sealed unsafe class LibraryGameSigCodec<TRequest, TReply>
             reply = default!;
             return false;
         }
-        reply = DecodeScalar<TReply>(_retKind, raw);
+        var decoded = DecodeScalar<TReply>(_retKind, raw);
+        if (_validReply is not null && !_validReply(decoded))
+        {
+            reply = default!;
+            return false;
+        }
+        reply = decoded;
         return true;
     }
 
@@ -674,6 +890,12 @@ internal sealed unsafe class LibraryGameSigCodec<TRequest, TReply>
         TRequest request,
         out ulong s0, out ulong s1, out ulong s2, out ulong s3, out ulong s4, out ulong s5, out ulong s6)
     {
+        if (_validRequest is not null && !_validRequest(request))
+        {
+            s0 = s1 = s2 = s3 = s4 = s5 = s6 = 0;
+            return false;
+        }
+
         if (_argKinds.Length == 1)
         {
             s0 = EncodeScalar(_argKinds[0], request);

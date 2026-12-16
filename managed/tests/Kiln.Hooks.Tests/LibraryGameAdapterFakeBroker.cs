@@ -212,6 +212,12 @@ internal sealed class FakeLibraryBroker
         _worlds[role] = (cur.Epoch + 1, cur.ThreadId, cur.Active);
     }
 
+    public void ClearDeclarationsForGcTest(ModPeer peer)
+    {
+        _members.Clear();
+        peer.Rights.Clear();
+    }
+
     public T RunAsTick<T>(ModPeer peer, LibraryRole role, Func<LibraryWorld, T> action, bool readOnly = false)
     {
         var w = _worlds[role];
