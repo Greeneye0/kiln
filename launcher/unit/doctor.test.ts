@@ -6,7 +6,7 @@ import en from "../src/i18n/en.json";
 import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -37,6 +37,11 @@ describe("Kiln Doctor", () => {
           expect(placeholders(table[local]).sort(), name + " " + local).toEqual(placeholders(english[local] ?? text).sort());
         }
       }
+      const cooked = doctorWords((key, ...values) => fill(table[key], values, tag),
+        { id: "mod-cook", check: "mod-cook", level: "warning", title: "", text: "", args: { mods: "kiln-storage-terminal", count: "1" } });
+      expect(cooked.title).toBe(table["doctor.finding.mod-cook.title"]);
+      expect(cooked.text).toContain("kiln-storage-terminal");
+      expect(cooked.text).not.toContain("{");
       const mixed = doctorWords((key, ...values) => fill(table[key], values, tag),
         { id: "game-data-not-steam", check: "game-data", level: "problem", title: "", text: "", args: {
           reason: "mixed", file: "enshrouded.kfc_resources", backupFile: "enshrouded.kfc_resources.bak",

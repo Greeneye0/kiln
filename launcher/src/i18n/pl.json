@@ -10153,6 +10153,10 @@
     "blocked": "Nie teraz: {why}",
     "skippedLabel": "Czego Kiln Doctor nie mógł sprawdzić",
     "finding": {
+      "mod-cook": {
+        "title": "Kiln nie mógł przygotować zasobów modów",
+        "text": "Modele, animacje lub dźwięki w {mods} mogą być nieaktualne lub niedostępne. Na liście modów otwórz menu moda i wybierz „Przygotuj ponownie”. Kiln ponowi próbę także przy uruchamianiu gry."
+      },
       "game-data": {
         "title": "Gra może potrzebować czystej kopii swoich danych",
         "text": "Mody ShroudForge i EML potrzebują czystej kopii. Sprawdź spójność plików gry w Steam, a potem uruchom grę przez Kiln.",

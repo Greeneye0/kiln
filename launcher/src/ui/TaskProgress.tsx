@@ -5,7 +5,7 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { onKilnEvent, taskCancel, taskList, type KilnError, type Task, type TaskId } from "../api/commands";
+import { onKilnEvent, taskCancel, taskList, type CookRun, type KilnError, type Task, type TaskId } from "../api/commands";
 import { t, useT } from "../i18n";
 import { IconButton } from "./Button";
 import { toast } from "./Toast";
@@ -195,17 +195,23 @@ export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; tas
   // a task that ended badly shows the step it stopped at: by its progress, else the first
   const ended = tk.state === "failed" || tk.state === "canceled" ? tk.state : undefined;
   const at = ended ? Math.min(2, Math.floor((tk.progress ?? 0) * 3)) : step;
-  const word = tk.state === "done" ? t("ui.taskProgress.done") : tk.state === "failed" ? t("ui.taskProgress.failed") : tk.state === "canceled" ? t("ui.taskProgress.canceled") : null;
+  // A cook completes even on partial failure so Play can continue. Its last progress line may be from OnBoot.
+  const mods = tk.kind === "cook_run" && tk.state === "done" ? (tk.result as CookRun | undefined)?.mods : undefined;
+  const failed = Array.isArray(mods) ? mods.filter((m) => !m.ok) : [];
+  const failure = failed.length === 1 ? t("shell.cook.oneNotCooked", { name: failed[0].name })
+    : failed.length ? [t("shell.cook.manyNotCooked", { count: failed.length }), failed.map((m) => m.name).join(", ")].join(" · ") : null;
+  const message = tk.error?.message ?? failure ?? tk.message;
+  const word = failure ? t("doctor.level.warning") : tk.state === "done" ? t("ui.taskProgress.done") : tk.state === "failed" ? t("ui.taskProgress.failed") : tk.state === "canceled" ? t("ui.taskProgress.canceled") : null;
   return (
     <div className="k-task" role="status" aria-label={word ? t("ui.taskProgress.titleState", { title: tk.title, state: word }) : tk.title}>
       <div className="k-task-head">
         <StepTrack step={at} end={ended} small label={tk.title} indeterminate percent={tk.progress === null || tk.progress === undefined ? undefined : Math.round(tk.progress * 100)} />
         <span className="k-ellipsis" style={{ flex: 1 }}>{tk.title}</span>
-        {word && <span className={`k-word-sm k-tone-${tk.state === "done" ? "ok" : tk.state === "failed" ? "err" : "idle"}`}>{word}</span>}
+        {word && <span className={`k-word-sm k-tone-${failure ? "warn" : tk.state === "done" ? "ok" : tk.state === "failed" ? "err" : "idle"}`}>{word}</span>}
         {running && tk.progress !== null && tk.progress !== undefined && <span className="k-task-pct">{Math.round(tk.progress * 100)}%</span>}
         {running && cancel && <IconButton label={t("ui.taskProgress.cancelTask", { title: tk.title })} size="s" icon={<X />} onClick={() => taskCancel(tk.id).catch((e) => toast.error(e))} />}
       </div>
-      {(tk.error?.message ?? tk.message) && <div className="k-task-msg" title={tk.error?.message ?? tk.message ?? ""}>{tk.error?.message ?? tk.message}</div>}
+      {message && <div className="k-task-msg" title={message}>{message}</div>}
     </div>
   );
 }

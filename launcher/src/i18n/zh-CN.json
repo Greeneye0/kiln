@@ -8694,6 +8694,10 @@
     "blocked": "暂时不能操作：{why}",
     "skippedLabel": "Kiln Doctor 无法检查的内容",
     "finding": {
+      "mod-cook": {
+        "title": "Kiln 无法准备模组资源",
+        "text": "{mods} 的模型、动画或声音可能缺失或已过时。请在模组列表中打开该模组的菜单，选择“重新构建资源”。启动游戏时也会自动重试。"
+      },
       "game-data": {
         "title": "游戏可能需要一份干净的数据副本",
         "text": "ShroudForge 和 EML 模组需要干净的副本。请在 Steam 中验证游戏文件的完整性，然后通过 Kiln 启动游戏。",

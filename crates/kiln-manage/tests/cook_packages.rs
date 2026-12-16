@@ -277,3 +277,77 @@ fn a_package_is_not_unpacked_while_another_game_sharing_its_data_folder_runs() {
     assert!(lines.iter().any(|l| l.contains("is running")), "{lines:#?}");
     assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 0, "nothing was unpacked under the running game");
 }
+
+#[test]
+fn package_cook_failures_are_visible_only_for_the_current_enabled_copy() {
+    use kiln_manage::{doctor, report};
+    let s = Scratch(std::env::temp_dir().join(format!("km-cook-failed-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&s.0);
+    let dirs = DataDirs::at(s.0.join("data"));
+    let g = s.0.join("game");
+    let inst = install(&g, GameKind::Client, "enshrouded.exe");
+    let package = g.join("kiln/profiles/p/kiln/ledger.kiln");
+    ledger(&package, "0.9.2");
+    let enable = |on: bool| std::fs::write(g.join("kiln/profile.json"), serde_json::json!({
+        "format": 1, "id": "p", "generation": 1,
+        "mods": { "kiln": [{ "id": "ledger", "path": "profiles/p/kiln/ledger.kiln", "enabled": on }] }
+    }).to_string()).unwrap();
+    let scan = |game: &GameInstall| doctor::scan(&doctor::ScanInput {
+        dirs: &dirs, install: game, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+    }).findings.into_iter().find(|f| f.id == "mod-cook");
+    let report = || report::build(&report::ReportInput {
+        install: Some(inst.clone()), dirs: Some(dirs.clone()), roots: Some(Vec::new()), ..Default::default()
+    });
+    enable(true);
+    assert!(scan(&inst).is_none(), "first cook is pending");
+    let run = cook::cook_mods(&inst, &cook::plan(&inst).unwrap(), Ok(()), &mut |_, _| {
+        (false, r"FileNotFoundError: C:\Users\PrivateCookExample\asset.png".into())
+    }, &mut |_, _, _, _| {}, &|| false).unwrap();
+    assert_eq!(run.failed().count(), 1);
+    assert_eq!(cook::plan(&inst).unwrap()[0].reason, Some(CookReason::LastFailed));
+    let warning = scan(&inst).expect("failed cook must not be silent in Doctor");
+    assert_eq!(warning.level, report::Level::Warning);
+    assert_eq!(warning.args["mods"], "ledger");
+    assert!(warning.text.contains("Cook again"));
+    assert!(!warning.text.contains("PrivateCookExample"));
+    let r = report();
+    let finding = r.findings.iter().find(|f| f.id == "mod-cook").expect("support report warning");
+    assert_eq!(finding.level, report::Level::Warning);
+    assert!(finding.text.contains("ledger"));
+    assert!(!r.summary.contains("PrivateCookExample"));
+    assert_eq!(r.files.iter().filter(|(name, _)| name == "game/kiln/state/cooked.json").count(), 1);
+    enable(false);
+    assert!(scan(&inst).is_none());
+    assert!(!report().findings.iter().any(|f| f.id == "mod-cook"));
+    enable(true);
+    assert!(scan(&GameInstall { build_id: Some("101".into()), ..inst.clone() }).is_none());
+    ledger(&package, "0.9.3");
+    assert!(scan(&inst).is_none(), "the failed version was replaced");
+    ledger(&package, "0.9.2");
+    let jobs = cook::plan(&inst).unwrap();
+    assert_eq!(jobs[0].reason, Some(CookReason::LastFailed));
+    cook::cook_mods(&inst, &jobs, Ok(()), &mut |job, _| {
+        cook_stand_in(&g, &job.folder, b"now cooked");
+        (true, String::new())
+    }, &mut |_, _, _, _| {}, &|| false).unwrap();
+    assert!(scan(&inst).is_none());
+    assert!(!report().findings.iter().any(|f| f.id == "mod-cook"));
+}
+
+#[test]
+fn package_unpack_preserves_assets_beyond_legacy_windows_path_limit() {
+    let s = Scratch(std::env::temp_dir().join(format!("km-cook-long-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&s.0);
+    let game = s.0.join("Steam/steamapps/common/Enshrouded");
+    let id = "kiln-storage-terminal";
+    let package = game.join(format!("kiln/profiles/p/kiln/{id}.kiln"));
+    let asset = format!("assets/{}materials/flamebound-ledger/Ember-stained_slate_albedo.png", "layers/".repeat(10));
+    zip(&package, &[("kiln.mod.json", manifest(id, "0.9.2", true).as_bytes()), ("Mod.dll", b"entry"),
+        ("assets/cook.json", b"{}"), (&asset, b"source")]);
+    let content = mod_package::content(&package).unwrap();
+    let dest = game.join(format!("kiln/data/{id}/.kiln-content")).join(&content.sha256);
+    assert!(dest.join(&asset).to_string_lossy().encode_utf16().count() > 260);
+    content.unpack(&package, &dest).unwrap();
+    assert!(content.complete(&dest));
+    assert_eq!(std::fs::read(dest.join(&asset)).unwrap(), b"source");
+}

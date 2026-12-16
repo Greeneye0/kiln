@@ -1321,12 +1321,34 @@ pub fn package_changed(package: &Path, folder: &Path) -> Option<String> {
 /// receipts. A mod whose folder is not there (not activated yet) is left out. Nothing is written.
 pub fn plan(install: &GameInstall) -> Result<Vec<CookJob>> {
     let Some(file) = crate::profile::read_game_profile(&install.path)? else { return Ok(Vec::new()) };
+    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false))
+}
+
+/// Doctor and reports only need the affected ids. Never forward tool output or inspect healthy mods' receipts here.
+pub(crate) fn failed_mods(install: &GameInstall, file: &crate::profile::ProfileFile) -> Vec<String> {
+    let path = state_file(&install.path);
+    if crate::engine_mods::refuse_symlink_path(&install.path, &path).is_err()
+        || !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= 4 * 1024 * 1024) {
+        return Vec::new();
+    }
     let state = read_state(&install.path);
     let build = game_build(install);
+    if !state.mods.values().any(|last| !last.ok && last.game_build == build) {
+        return Vec::new();
+    }
+    profile_jobs(install, file, &state, &build, true).into_iter()
+        .filter(|job| job.reason == Some(CookReason::LastFailed) && crate::manifest::is_mod_id(&job.id))
+        .map(|job| job.id.trim_end().to_owned()).collect()
+}
+
+fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state: &CookedState, build: &str, failures_only: bool) -> Vec<CookJob> {
     let mut jobs = Vec::new();
-    for (m, folder) in crate::launch::kiln_folders(install, &file) {
+    for (m, folder) in crate::launch::kiln_folders(install, file) {
+        if failures_only && !state.mods.get(&m.id).is_some_and(|last| !last.ok && last.game_build == build) {
+            continue;
+        }
         let (folder, identity, name, package) = if folder.is_file() && crate::mod_package::is_package(&folder) {
-            let Some((c, content)) = cookable_package(install, &file, &folder) else { continue };
+            let Some((c, content)) = cookable_package(install, file, &folder) else { continue };
             (content, c.identity.clone(), Some(c.name.clone()), Some((folder, c)))
         } else {
             if !folder.join(crate::hash::MOD_MANIFEST).is_file() || !has_recipe(&folder) {
@@ -1351,10 +1373,10 @@ pub fn plan(install: &GameInstall) -> Result<Vec<CookJob>> {
             }
             _ => true,
         };
-        let reason = needs_cook(last.as_ref(), &identity, &build, intact);
+        let reason = needs_cook(last.as_ref(), &identity, build, intact);
         jobs.push(CookJob { id: m.id.clone(), name, folder, package: package.map(|(p, _)| p), identity, reason, last });
     }
-    Ok(jobs)
+    jobs
 }
 
 /// How one mod's cook ended ([`cook_mods`]).
