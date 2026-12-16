@@ -328,4 +328,48 @@ public sealed class CommunityGameRegistryTests : IDisposable
         Assert.Empty(GameFunctions.All());
         Assert.Null(GameFunctions.Find("orchard:api.harvest"));
     }
+
+    [Fact]
+    public void UnavailableAndFaultedCommunityFunctionsReportNoActiveConflictsAndTargetedLookupSkipsOthers()
+    {
+        var orchard = MakeMod("orchard");
+        var bakery = MakeMod("bakery");
+        var orchardCalls = 0;
+        var bakeryCalls = 0;
+        var state = "faulted";
+
+        Attach(orchard, () =>
+        {
+            orchardCalls++;
+            return [MakeRow(id: "orchard:api.harvest", owner: "orchard", state: state, subscribers: ["a", "b"], overrides: ["a", "b"])];
+        });
+        Attach(bakery, () =>
+        {
+            bakeryCalls++;
+            return [MakeRow(id: "bakery:api.bake", owner: "bakery", state: "resolved")];
+        });
+
+        Assert.False(GameFunctions.IsResolved("combat.applyDamage"));
+        Assert.Null(GameFunctions.Find("combat.applyDamage"));
+        Assert.Equal(0, orchardCalls);
+        Assert.Equal(0, bakeryCalls);
+
+        var faulted = GameFunctions.Find("orchard:api.harvest");
+        Assert.NotNull(faulted);
+        Assert.False(faulted.Resolved);
+        Assert.Equal(0, faulted.ConflictCount);
+        Assert.Equal(0, bakeryCalls);
+        Assert.Empty(GameFunctions.Conflicts());
+
+        state = "unavailable";
+        var unavailable = GameFunctions.Find("orchard:api.harvest");
+        Assert.NotNull(unavailable);
+        Assert.False(unavailable.Resolved);
+        Assert.Equal(0, unavailable.ConflictCount);
+        Assert.Empty(GameFunctions.Conflicts());
+
+        bakeryCalls = 0;
+        Assert.False(GameFunctions.IsResolved("orchard:api.harvest"));
+        Assert.Equal(0, bakeryCalls);
+    }
 }

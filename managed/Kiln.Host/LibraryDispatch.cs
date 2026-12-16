@@ -20,6 +20,8 @@ internal sealed partial class LibraryRuntime
         internal LibrarySiteCatalog.Grant? Grant;
         internal Observation? Source;
         internal NumberBinding? Number;
+        internal ILibraryGameAdapterState? Adapter;
+        internal LibraryStatus AdapterStatus => Adapter?.RegistrationStatus ?? LibraryStatus.Success;
         internal readonly HashSet<Right> Rights = [];
         internal readonly List<Link> Links = [];
         internal Link[] Chain = [];
@@ -105,7 +107,7 @@ internal sealed partial class LibraryRuntime
 
         internal override void Release()
         {
-            Call = null; NumberCall = null; Number = null; Source = null;
+            Call = null; NumberCall = null; Number = null; Source = null; Adapter = null;
             Chain = []; GameBefore = []; GameOverrides = []; GameAfter = []; GameObserve = [];
             Links.Clear();
         }
@@ -140,7 +142,7 @@ internal sealed partial class LibraryRuntime
         internal LibraryStatus Availability => Removed || User.Closing || Target.Provider.Closing
             ? LibraryStatus.StaleGeneration : Target.Faulted ? LibraryStatus.Unavailable
             : !User.Ready || !Target.Provider.Ready ? LibraryStatus.Pending
-            : Target.Source?.Effective ?? Target.Number?.Effective ?? LibraryStatus.Success;
+            : Target.Source?.Effective ?? Target.Number?.Effective ?? Target.AdapterStatus;
         public virtual LibraryStatus Status { get { lock (User.Runtime._gate) return Availability; } }
     }
 
@@ -229,7 +231,7 @@ internal sealed partial class LibraryRuntime
         if (t_frame.Inputs is { Current: false }) return LibraryStatus.Unavailable;
         if (target.Number is not null && t_frame.Inputs is { Depth: >= DepthLimit }) return LibraryStatus.DepthExceeded;
         // Preserve the stronger effect restriction even in a public callback nested inside a query.
-        if (!target.Query && t_frame.ReadOnly) return LibraryStatus.EffectViolation;
+        if (!target.Query && (t_frame.ReadOnly || LibraryExecution.ReadOnly)) return LibraryStatus.EffectViolation;
         if (LibraryExecution.InObservation) return LibraryStatus.WrongThread;
         var status = CheckWorld(right.User, world);
         if (status != LibraryStatus.Success) return status;
@@ -362,7 +364,7 @@ internal sealed partial class LibraryRuntime
         {
             using var entry = new FrameScope(t_frame with
             {
-                Owner = member.Provider, Caller = right.User, ReadOnly = t_frame.ReadOnly || member.Query,
+                Owner = member.Provider, Caller = right.User, ReadOnly = t_frame.ReadOnly || LibraryExecution.ReadOnly || member.Query,
                 Depth = t_frame.Depth + 1, Active = member, Admission = right, Inputs = inputs,
             });
             if (inputs is { Current: false }) { Answer = new(LibraryStatus.Unavailable); return; }

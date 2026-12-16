@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX036
+#pragma warning disable KILNX031, KILNX035, KILNX036
+using Kiln.Registry;
 using Xunit;
 
 namespace Kiln.Host.Tests;
@@ -476,5 +477,250 @@ public sealed class LibraryGameDispatchLifecycleTests : LibraryGameDispatchHarne
         Assert.Equal("Ready", consumerFact.Status);
         Assert.True(consumerFact.PartialFailure);
         Assert.True(consumerFact.Warn);
+    }
+
+    [Theory]
+    [InlineData("before-original-world-change")]
+    [InlineData("before-original-provider-close")]
+    [InlineData("inside-original-world-change")]
+    [InlineData("inside-original-world-change-swallowed")]
+    [InlineData("self-dispose-before-original")]
+    public void OverrideLifecycleRefusalOrMidOriginalWorldChangeDoesNotFaultInnocentOverride(string scenario)
+    {
+        Plan(
+            GamePackage("orchard", provides: [new("api.harvest")]),
+            GamePackage("prior", uses: [new("orchard", "api.harvest")]),
+            GamePackage("wrapper", uses: [new("orchard", "api.harvest")]));
+
+        var key = GameKey<uint, uint>(HarvestId);
+        LibraryGameSource<uint, uint> source = default;
+        LibrarySubscription? wrapperSub = null;
+        var originalCalls = 0;
+        var wrapperRuns = 0;
+        var sawAcceptedFromStaleOriginal = false;
+        var trigger = true;
+
+        var provider = Stage("orchard", api => source = api.Define(key, req =>
+        {
+            originalCalls++;
+            if (trigger && scenario is "inside-original-world-change" or "inside-original-world-change-swallowed")
+                Runtime.WorldChanged(LibraryRole.Authority, 2, "world-b");
+            return LibraryAnswer<uint>.Accept(req + 10u);
+        }));
+        Stage("prior", api => api.Override(key, (req, _) => LibraryAnswer<uint>.Accept(req + 99u)));
+        Stage("wrapper", api => wrapperSub = api.Override(key, (req, orig) =>
+        {
+            wrapperRuns++;
+            if (trigger)
+            {
+                if (scenario == "before-original-world-change")
+                    Runtime.WorldChanged(LibraryRole.Authority, 2, "world-b");
+                else if (scenario == "before-original-provider-close")
+                    provider.Close();
+                else if (scenario == "self-dispose-before-original")
+                    wrapperSub!.Dispose();
+            }
+            var ans = orig.Invoke(req);
+            if (trigger && scenario is "inside-original-world-change" or "inside-original-world-change-swallowed" && ans.IsAccepted())
+                sawAcceptedFromStaleOriginal = true;
+            if (trigger && scenario == "inside-original-world-change-swallowed")
+                return LibraryAnswer<uint>.Accept(77u);
+            return ans;
+        }));
+        Publish();
+
+        LibraryResult<uint> res = default;
+        Step("orchard", api => res = source.Dispatch(api.World, 5u));
+
+        Assert.Equal(LibraryStatus.StaleGeneration, res.Status);
+        Assert.Equal(LibraryOutcome.Uncertain, res.Outcome);
+        Assert.Empty(Faults);
+        Assert.False(sawAcceptedFromStaleOriginal);
+
+        if (scenario is "before-original-world-change" or "before-original-provider-close" or "self-dispose-before-original")
+            Assert.Equal(0, originalCalls);
+        else
+            Assert.Equal(1, originalCalls);
+
+        if (scenario is "before-original-world-change" or "inside-original-world-change" or "inside-original-world-change-swallowed")
+        {
+            Assert.Equal(LibrarySubscriptionState.Ready, wrapperSub!.Readiness.State);
+            trigger = false;
+            Step("orchard", api =>
+            {
+                var next = source.Dispatch(api.World, 5u);
+                Assert.True(next.Succeeded);
+                Assert.Equal(15u, next.Value);
+            });
+            Assert.Equal(2, wrapperRuns);
+        }
+    }
+
+    [Fact]
+    public void RuntimeGameFunctionSubscribeEnforcesRoleAndEffectPreservation()
+    {
+        Plan(ManifestSide.Both,
+            GamePackage("orchard", provides: [
+                new("api.harvest", Effect: "mutation", Client: false),
+                new("api.inspect", Effect: "query", Client: false),
+                new("hud.banner", Effect: "query", Client: true, Input: "u32", Output: "bool", Units: "bannerShown"),
+            ], both: true),
+            GamePackage("viewer", uses: [
+                new("orchard", "api.harvest", Effect: "mutation", Client: false),
+                new("orchard", "api.inspect", Effect: "query", Client: false),
+                new("orchard", "hud.banner", Effect: "query", Client: true, Input: "u32", Output: "bool", Units: "bannerShown"),
+            ], both: true));
+
+        var harvestKey = GameKey<uint, uint>(HarvestId);
+        var inspectKey = GameKey<uint, uint>("orchard:api.inspect");
+        var bannerKey = GameKey<uint, bool>("orchard:hud.banner");
+        LibraryBinding<uint, uint> callHarvest = default, callInspect = default;
+        var inQueryStatuses = new List<LibraryStatus>();
+        var inObserveStatuses = new List<LibraryStatus>();
+
+        Stage("orchard", api =>
+        {
+            api.Define(harvestKey, req => LibraryAnswer<uint>.Accept(req + 1u));
+            api.Define(inspectKey, req => LibraryAnswer<uint>.Accept(req + 2u));
+            api.Define(bannerKey, req => LibraryAnswer<bool>.Accept(req > 0u));
+        });
+        Stage("viewer", api =>
+        {
+            callHarvest = api.Bind(harvestKey);
+            callInspect = api.Bind(inspectKey);
+            api.Before(inspectKey, _ =>
+            {
+                inQueryStatuses.Add(api.Before(harvestKey, _ => LibraryGameChange<uint, uint>.Pass()).Status);
+                inQueryStatuses.Add(api.Override(harvestKey, (r, orig) => orig.Invoke(r)).Status);
+                inQueryStatuses.Add(api.Observe(harvestKey, (_, _) => { }).Status);
+                return LibraryGameChange<uint, uint>.Pass();
+            });
+            api.Observe(harvestKey, (_, _) =>
+            {
+                inObserveStatuses.Add(api.Before(harvestKey, _ => LibraryGameChange<uint, uint>.Pass()).Status);
+                inObserveStatuses.Add(api.Override(harvestKey, (r, orig) => orig.Invoke(r)).Status);
+                inObserveStatuses.Add(api.After(harvestKey, (_, _) => { }).Status);
+            });
+        });
+        Publish();
+
+        Runtime.WorldChanged(LibraryRole.Client, 1, "client-world");
+
+        Step("viewer", api => Assert.Equal(7u, callInspect.TryCall(api.World, 5u).Value), LibraryRole.Authority);
+        Assert.Equal([LibraryStatus.EffectViolation, LibraryStatus.EffectViolation, LibraryStatus.EffectViolation], inQueryStatuses);
+
+        Step("viewer", api => Assert.Equal(6u, callHarvest.TryCall(api.World, 5u).Value), LibraryRole.Authority);
+        Assert.Equal([LibraryStatus.EffectViolation, LibraryStatus.EffectViolation, LibraryStatus.EffectViolation], inObserveStatuses);
+
+        // Wrong role runtime subscribe must be rejected in both directions
+        Step("viewer", api =>
+        {
+            Assert.Equal(LibraryStatus.WrongRole, api.Override(bannerKey, (r, orig) => orig.Invoke(r)).Status);
+            using (new LibraryExecution.Observation())
+                Assert.Equal(LibraryStatus.WrongThread, api.Observe(harvestKey, (_, _) => { }).Status);
+        }, LibraryRole.Authority);
+
+        Step("viewer", api =>
+        {
+            Assert.Equal(LibraryStatus.WrongRole, api.Before(harvestKey, _ => LibraryGameChange<uint, uint>.Pass()).Status);
+            Assert.Equal(LibraryStatus.WrongRole, api.Override(harvestKey, (r, orig) => orig.Invoke(r)).Status);
+        }, LibraryRole.Client);
+
+        Assert.Empty(Faults);
+    }
+
+    [Fact]
+    public void PublicRegistryFactsTrackWinnersFallbackDisableAndProviderReloadEndToEnd()
+    {
+        const string reloadId = "orchardreg:api.harvest";
+        var providerPkg = GamePackage("orchardreg", provides: [new("api.harvest")]);
+        Plan(
+            providerPkg,
+            GamePackage("alpha", uses: [new("orchardreg", "api.harvest")]),
+            GamePackage("beta", uses: [new("orchardreg", "api.harvest")]),
+            GamePackage("gamma", uses: [new("orchardreg", "api.harvest")]));
+
+        var key = GameKey<uint, uint>(reloadId);
+        LibraryGameSource<uint, uint> sourceV1 = default;
+        LibraryBinding<uint, uint> bindV1 = default;
+        LibrarySubscription? alphaSubV1 = null;
+        var gammaShouldThrow = false;
+
+        var providerV1 = Stage("orchardreg", api => sourceV1 = api.Define(key, req => LibraryAnswer<uint>.Accept(req + 1u)));
+        var alpha = Stage("alpha", api =>
+        {
+            bindV1 = api.Bind(key);
+            alphaSubV1 = api.Override(key, (req, _) => LibraryAnswer<uint>.Accept(req + 10u));
+        });
+        var beta = Stage("beta", api => api.Override(key, (req, _) => LibraryAnswer<uint>.Accept(req + 20u)));
+        Stage("gamma", api => api.Override(key, (req, orig) =>
+        {
+            var inner = orig.Invoke(req + 1u);
+            if (gammaShouldThrow) throw new InvalidOperationException("gamma boom");
+            return LibraryAnswer<uint>.Accept(inner.TryGetValue(out var v) ? v + 30u : 0u);
+        }));
+        Publish();
+
+        var reg = Registries.GameFunctions.Find(reloadId);
+        var hooks = GameFunctions.Find(reloadId);
+        Assert.NotNull(reg);
+        Assert.NotNull(hooks);
+        Assert.Equal("hooked", reg.State);
+        Assert.Equal(3, reg.SubscriberCount);
+        Assert.Equal(3, reg.OverrideCount);
+        Assert.Equal(1, reg.ConflictCount);
+        Assert.Equal(3, hooks.OverrideCount);
+        Assert.Equal(1, hooks.ConflictCount);
+
+        var regConflict = Assert.Single(Registries.GameFunctions.Conflicts(), c => c.FunctionId == reloadId);
+        Assert.Equal("gamma", regConflict.Winner);
+        Assert.Equal(["alpha", "beta"], regConflict.Losers);
+        var hooksConflict = Assert.Single(GameFunctions.Conflicts(), c => c.FunctionId == reloadId);
+        Assert.Equal("gamma", hooksConflict.Winner);
+        Assert.Equal(["alpha", "beta"], hooksConflict.Losers);
+
+        // Fault gamma AFTER original ran -> gamma drops out, beta immediately becomes winner!
+        gammaShouldThrow = true;
+        Step("orchardreg", api => Assert.Equal(7u, sourceV1.Dispatch(api.World, 5u).Value));
+        var afterGammaFault = Assert.Single(Registries.GameFunctions.Conflicts(), c => c.FunctionId == reloadId);
+        Assert.Equal("beta", afterGammaFault.Winner);
+        Assert.Equal(["alpha"], afterGammaFault.Losers);
+        Assert.Equal(2, Registries.GameFunctions.Find(reloadId)!.OverrideCount);
+
+        // Disabling beta removes conflict immediately; alpha is sole override winner
+        beta.Mod.Disabled = true;
+        Assert.DoesNotContain(Registries.GameFunctions.Conflicts(), c => c.FunctionId == reloadId);
+        Assert.Equal(1, Registries.GameFunctions.Find(reloadId)!.OverrideCount);
+        Step("orchardreg", api => Assert.Equal(15u, sourceV1.Dispatch(api.World, 5u).Value));
+
+        // Unload v1 and reload v2: stale handles rejected and old Dispose never touches v2
+        Assert.Null(providerV1.Close());
+        Assert.Null(Registries.GameFunctions.Find(reloadId));
+        Assert.Null(GameFunctions.Find(reloadId));
+        Assert.Equal(LibraryStatus.StaleGeneration, sourceV1.Status);
+        Assert.Equal(LibraryStatus.StaleGeneration, bindV1.Status);
+        Assert.Equal(LibraryStatus.StaleGeneration, alphaSubV1!.Status);
+
+        Plan(providerPkg);
+        LibraryGameSource<uint, uint> sourceV2 = default;
+        Stage("orchardreg", api => sourceV2 = api.Define(key, req => LibraryAnswer<uint>.Accept(req + 100u)));
+        Publish();
+
+        // Stale v1 handle disposal and calls cannot affect v2
+        alphaSubV1.Dispose();
+        Step("alpha", api =>
+        {
+            var stale = bindV1.TryCall(api.World, 5u);
+            Assert.Equal(LibraryStatus.StaleGeneration, stale.Status);
+            Assert.Equal(LibraryOutcome.NeverEntered, stale.Outcome);
+        });
+        Step("orchardreg", api => Assert.Equal(105u, sourceV2.Dispatch(api.World, 5u).Value));
+
+        var v2 = Registries.GameFunctions.Find(reloadId);
+        Assert.NotNull(v2);
+        Assert.Equal("resolved", v2.State);
+        Assert.Equal(0, v2.SubscriberCount);
+        Assert.Equal(0, v2.OverrideCount);
+        Assert.Equal(0, v2.ConflictCount);
     }
 }

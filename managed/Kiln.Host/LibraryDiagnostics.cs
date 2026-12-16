@@ -293,7 +293,7 @@ internal sealed partial class LibraryRuntime
             if (field is "worldLoad" or "restart" or "now") return "Pending";
             if (field is not null) return "Unavailable";
         }
-        var status = actor is Observation observed ? observed.Effective : live.Source?.Effective;
+        var status = actor is Observation observed ? observed.Effective : live.Source?.Effective ?? live.Adapter?.RegistrationStatus;
         if (status is LibraryStatus.Pending) return "Pending";
         if (status is not null and not LibraryStatus.Success) return "Unavailable";
         if (runtime.WorldFor(live.Role).Id is null) return "Pending";

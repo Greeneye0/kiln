@@ -50,6 +50,72 @@ public sealed class LibraryEnginePackageTests : ModsFixture
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void PendingGameAdapterOnlyAdmitsHooksAfterSuccessfulInstall(bool refuse)
+    {
+        Archive("OrchardEngine");
+        Archive("Harvester");
+        // Cancels before the provider runs. This must never turn a refused game binding into a successful call.
+        Archive("FrostGuard");
+        var host = new FakeHost();
+        var owner = HookCookies.CreateOwner;
+        TestHookTable.Install(typed: true);
+        try
+        {
+            HookCookies.CreateOwner = _ => 800;
+            FakeTyped.SymbolTable[Symbol] = 0x1357;
+            FakeTyped.InstallReady = 0;
+            using var manager = NewManager(host, new()
+            {
+                Libraries = LibraryInstallation.Installed,
+                GameSession = (role, token) => role == LibraryRole.Authority && token == 1,
+            });
+            manager.LoadAll();
+            Assert.True(manager.Mods.Count == 3, host.Dump());
+            manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
+            var pending = Assert.IsType<GameFunctionStatus>(Registries.GameFunctions.Find(Harvest));
+            Assert.False(pending.Available);
+            Assert.Equal(0, pending.SubscriberCount);
+            Assert.False(GameFunctions.IsResolved(Harvest));
+
+            if (refuse)
+            {
+                FakeTyped.Refuse = HooksNative.SigMismatch;
+                FakeTyped.RefusalText = "fixture mapping changed";
+            }
+            FakeTyped.InstallReady = 1;
+            manager.Pre(Tick(1), []);
+            var row = Assert.IsType<GameFunctionStatus>(Registries.GameFunctions.Find(Harvest));
+            Assert.Equal(!refuse, row.Available);
+            Assert.Equal(refuse ? 0 : 1, row.SubscriberCount);
+            Assert.Equal(!refuse, GameFunctions.IsResolved(Harvest));
+            Assert.Equal(!refuse, host.Has("Harvester yield = 0 fruit"));
+            Assert.Equal(refuse, host.Has("Harvester cannot harvest"));
+            if (!refuse)
+            {
+                // The provider can dispose its lease before unloading. Even a cancelling listener
+                // must not be able to produce a reply after the game connection is gone.
+                var member = Assert.IsType<LibraryRuntime.Member<uint, uint>>(manager.Find("orchard")!.Library!.Members[Harvest]);
+                var adapter = Assert.IsType<LibraryGameAdapter<uint, uint>>(member.Call!.Target);
+                adapter.Dispose();
+                Assert.Equal(LibraryStatus.StaleGeneration, adapter.Status);
+                Assert.False(Registries.GameFunctions.Find(Harvest)!.Available);
+                Assert.Equal(0, Registries.GameFunctions.Find(Harvest)!.SubscriberCount);
+                Assert.False(GameFunctions.IsResolved(Harvest));
+                manager.Pre(Tick(2), []);
+                Assert.True(host.Has("Harvester cannot harvest"), host.Dump());
+            }
+            Assert.All(manager.Mods, mod => Assert.Equal(0, mod.Faults));
+        }
+        finally
+        {
+            HookCookies.CreateOwner = owner;
+            TestHookTable.Uninstall();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public unsafe void TheSameIndependentlyPackagedConsumerEditsBothOrigins(bool cancel)
     {
         Archive("OrchardEngine");

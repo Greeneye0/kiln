@@ -172,16 +172,18 @@ internal sealed partial class LibraryRuntime
             (role == LibraryRole.Authority && !Backend.Current.OnServerWorldThread)) return;
         var world = WorldFor(role);
         long epoch;
+        bool hasPending;
         lock (_gate)
         {
             if (!owner.Ready || world.Thread != 0 && world.Thread != Environment.CurrentManagedThreadId) return;
             epoch = world.Epoch;
+            hasPending = owner.Pending.Count != 0;
             owner.Inside++;
         }
         try
         {
             using var frame = new FrameScope(new Frame(owner, null, owner.Id, role, epoch, false, false, 0));
-            Drain(owner, world);
+            if (hasPending) Drain(owner, world);
             if (owner.Ready && owner.PeerPump is { } pump && pump.Role == role) pump.Tick();
             if (owner.Ready) owner.Mod.ModContext.Tick.RaiseLibrary(in tick, owner.Mod.ModContext.Libraries, post: false);
         }
@@ -248,7 +250,8 @@ internal sealed partial class LibraryRuntime
             if (participants.Count > 3 * DepthLimit || bindings.Count > 3 * DepthLimit) return LibraryStatus.DepthExceeded;
             var path = new DeferredPath(participants.ToArray(), bindings.ToArray());
             if (!path.Current) return LibraryStatus.StaleGeneration;
-            owner.Pending.Add(new(world, WorldFor(world.Role).Turn + 1, t_frame.Origin, t_frame.ReadOnly, path, action, t_frame.Inputs));
+            owner.Pending.Add(new(world, WorldFor(world.Role).Turn + 1, t_frame.Origin,
+                t_frame.ReadOnly || LibraryExecution.ReadOnly, path, action, t_frame.Inputs));
             return LibraryStatus.Success;
         }
     }

@@ -300,6 +300,8 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                     : implementation is not null && !Owns(implementation)))
                 throw new InvalidOperationException("Unauthorized library provision or mismatched contract. Check the owner, key and handler.");
             var member = new Member<T, R>(this, declaration, implementation);
+            // Only the trusted host adapter can be polled while the runtime lock is held.
+            if (adapter) member.Adapter = (ILibraryGameAdapterState)implementation!.Target!;
             lock (runtime._gate)
             {
                 if (Declarations.Observations.TryGetValue(key.Id, out var expected))
@@ -373,6 +375,15 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                 if (member is null) return new(status, why);
                 if (member.GameFunction)
                 {
+                    if (!Setup)
+                    {
+                        if (LibraryExecution.InObservation)
+                            return new(LibraryStatus.WrongThread);
+                        if (t_frame.ReadOnly || LibraryExecution.ReadOnly)
+                            return new(LibraryStatus.EffectViolation);
+                        if (t_frame.Role != member.Role)
+                            return new(LibraryStatus.WrongRole);
+                    }
                     if (!ResolveGamePhase<T, R>(handler, out var phase, out var required, out var stageName))
                         return new(LibraryStatus.UnauthorizedOrigin, "Invalid game function hook handler.");
                     if (!member.HasMode(required))

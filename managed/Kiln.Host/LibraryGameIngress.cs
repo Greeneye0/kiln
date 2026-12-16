@@ -32,11 +32,14 @@ internal sealed partial class LibraryRuntime
         if (LibraryExecution.InObservation || TaskExecutionScope.Current is not null || TaskExecutionScope.InMenuHop)
             return LibraryStatus.WrongThread;
         if (!ReferenceEquals(ModContext.CurrentMod, owner.Mod.ModContext)) return LibraryStatus.UnauthorizedOrigin;
+        if (ModAttribution.FlowedMod is { } flowed && !ReferenceEquals(flowed, owner.Mod.ModContext))
+            return LibraryStatus.UnauthorizedOrigin;
 
         GameWork<TCallback> work;
         lock (_gate)
         {
-            if (owner.Closing || !_owners.TryGetValue(owner.Id, out var live) || live != owner)
+            if (owner.Closing || !owner.Mod.ModContext.Alive || owner.Mod.ModContext.Unloading ||
+                !_owners.TryGetValue(owner.Id, out var live) || live != owner)
                 return LibraryStatus.StaleGeneration;
             if (!owner.Ready) return LibraryStatus.Pending;
             if (role == LibraryRole.Authority && owner.Mod.Manifest.Side == ManifestSide.Client ||
@@ -50,11 +53,13 @@ internal sealed partial class LibraryRuntime
             {
                 // TypedHooks temporarily attributes a nested entry to its provider. Keep the
                 // caller's effect restrictions and never revive a retired/suspended call path.
-                if (!LibraryExecution.Verified || t_frame.Setup || t_frame.Owner.Runtime != this)
+                if (!LibraryExecution.Verified || t_frame.Setup || t_frame.Owner.Runtime != this ||
+                    !ReferenceEquals(ModAttribution.FlowedMod, owner.Mod.ModContext))
                     return LibraryStatus.UnauthorizedOrigin;
                 if (t_frame.Role != role) return LibraryStatus.WrongRole;
+                if (t_frame.Inputs is { Current: false }) return LibraryStatus.Unavailable;
                 if (t_frame.Epoch != world.Epoch || !t_frame.Owner.Ready || t_frame.Path is { Current: false } ||
-                    t_frame.Inputs is { Current: false } || CheckCallPath() != LibraryStatus.Success)
+                    CheckCallPath() != LibraryStatus.Success)
                     return LibraryStatus.StaleGeneration;
             }
             if (GameSession is not { } current) return LibraryStatus.Unavailable;

@@ -139,4 +139,111 @@ public sealed class LibraryGameIngressTests : LibraryGameDispatchHarness
         }
         finally { ModContext.CurrentMod = previous; }
     }
+
+    [Fact]
+    public void NestedGameCallbackRejectsMismatchedFlowPreservesOriginAndReadOnlyAndRejectsUnloadingProvider()
+    {
+        Plan(
+            GamePackage("orchard", provides: [
+                new("api.harvest", Effect: "mutation"),
+                new("api.inspect", Effect: "query"),
+            ]),
+            GamePackage("caller", uses: [
+                new("orchard", "api.harvest", Effect: "mutation"),
+                new("orchard", "api.inspect", Effect: "query"),
+            ]));
+
+        var harvestKey = GameKey<uint, uint>("orchard:api.harvest");
+        var inspectKey = GameKey<uint, uint>("orchard:api.inspect");
+        LibraryGameSource<uint, uint> harvestSource = default, inspectSource = default;
+        LibraryBinding<uint, uint> callHarvest = default, callInspect = default;
+        string? nestedOrigin = null;
+        LibraryStatus nestedMutationInQuery = default;
+        var harvestRuns = 0;
+
+        var provider = Stage("orchard", api =>
+        {
+            harvestSource = api.Define(harvestKey, req =>
+            {
+                harvestRuns++;
+                return LibraryAnswer<uint>.Accept(req + 1u);
+            });
+            inspectSource = api.Define(inspectKey, req =>
+            {
+                nestedOrigin = api.Origin;
+                nestedMutationInQuery = harvestSource.Dispatch(api.World, req).Status;
+                return LibraryAnswer<uint>.Accept(req * 2u);
+            });
+        });
+
+        Stage("caller", api =>
+        {
+            callHarvest = api.Bind(harvestKey);
+            callInspect = api.Bind(inspectKey);
+            api.Before(inspectKey, req =>
+            {
+                // Simulate a nested TypedHooks detour firing during a query callback:
+                // 1) Mismatched FlowedMod (still caller) with spoofed CurrentMod (provider) MUST be rejected.
+                var prevMod = ModContext.CurrentMod;
+                ModContext.CurrentMod = provider.Mod.ModContext;
+                try
+                {
+                    var spoofed = new GameAction(harvestSource, req);
+                    Assert.Equal(LibraryStatus.UnauthorizedOrigin,
+                        provider.Mod.ModContext.Libraries.RunGameCallback(LibraryRole.Authority, ref spoofed));
+                    Assert.Equal(0, spoofed.Calls);
+
+                    // 2) Properly switched attribution (CurrentMod + FlowedMod = provider) enters
+                    //    and preserves outer Origin ("caller") and ReadOnly (EffectViolation on mutation).
+                    var flow = ModAttribution.Enter(provider.Mod.ModContext);
+                    try
+                    {
+                        var mutAction = new GameAction(harvestSource, req);
+                        Assert.Equal(LibraryStatus.Success,
+                            provider.Mod.ModContext.Libraries.RunGameCallback(LibraryRole.Authority, ref mutAction));
+                        Assert.Equal(LibraryStatus.EffectViolation, mutAction.Result.Status);
+                    }
+                    finally { ModAttribution.Restore(flow); }
+                }
+                finally { ModContext.CurrentMod = prevMod; }
+                return LibraryGameChange<uint, uint>.Pass();
+            });
+        });
+
+        Publish();
+        Runtime.GameSession = (role, token) => role == LibraryRole.Authority && token == 1;
+
+        Step("caller", api =>
+        {
+            var res = callInspect.TryCall(api.World, 4u);
+            Assert.True(res.Succeeded);
+            Assert.Equal(8u, res.Value);
+
+            // External LibraryExecution.ReadOnly must also prevent mutation calls during a tick
+            var prevRo = LibraryExecution.ReadOnly;
+            LibraryExecution.ReadOnly = true;
+            try
+            {
+                Assert.Equal(LibraryStatus.EffectViolation, callHarvest.TryCall(api.World, 4u).Status);
+            }
+            finally { LibraryExecution.ReadOnly = prevRo; }
+        });
+
+        Assert.Equal("caller", nestedOrigin);
+        Assert.Equal(LibraryStatus.EffectViolation, nestedMutationInQuery);
+        Assert.Equal(0, harvestRuns);
+
+        // Retiring/unloading ModContext without Participant.Close still yields StaleGeneration (not Pending)
+        var prev = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = provider.Mod.ModContext;
+            provider.Mod.ModContext.Retire();
+            var late = new GameAction(harvestSource, 1u);
+            Assert.Equal(LibraryStatus.StaleGeneration,
+                provider.Mod.ModContext.Libraries.RunGameCallback(LibraryRole.Authority, ref late));
+            Assert.Equal(0, late.Calls);
+        }
+        finally { ModContext.CurrentMod = prev; }
+    }
 }

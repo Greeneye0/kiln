@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
 namespace Kiln;
@@ -20,6 +21,7 @@ internal static class LibraryGameCatalog
     private static readonly object Gate = new();
     private static readonly ConditionalWeakTable<ModContext, Entry> Entries = new();
     private static long _sequence;
+    private static int _attached;
 
     private sealed class Entry(long sequence, Func<LibraryGameRow[]> snapshot, Func<string?> onUnload, Action onRetire)
     {
@@ -68,6 +70,7 @@ internal static class LibraryGameCatalog
             }
 
             Entries.AddOrUpdate(owner, entry);
+            Volatile.Write(ref _attached, 1);
         }
     }
 
@@ -77,43 +80,94 @@ internal static class LibraryGameCatalog
         lock (Gate) RemoveLocked(owner);
     }
 
-    internal static LibraryGameRow[] Snapshot()
+    internal static bool HasAny()
     {
-        List<(ModContext Owner, Entry Entry, Func<LibraryGameRow[]> Snapshot)>? live = null;
-        List<ModContext>? stale = null;
+        if (Volatile.Read(ref _attached) == 0) return false;
+        var live = CollectLive(default, filterOwner: false);
+        if (live is null || live.Count == 0) return false;
 
-        lock (Gate)
+        foreach (var (owner, entry, snap) in live)
         {
-            foreach (var pair in Entries)
+            if (!owner.Alive || owner.Unloading || !ReferenceEquals(entry.Snapshot, snap))
+                continue;
+
+            LibraryGameRow[]? rows;
+            try
             {
-                var owner = pair.Key;
-                var entry = pair.Value;
-                var snap = entry.Snapshot;
-                if (snap is null || !owner.Alive || owner.Unloading)
-                {
-                    entry.Detach();
-                    (stale ??= []).Add(owner);
-                    continue;
-                }
-                (live ??= []).Add((owner, entry, snap));
+                rows = snap();
+            }
+            catch
+            {
+                continue;
             }
 
-            if (stale is not null)
+            if (rows is null || rows.Length == 0) continue;
+            if (!owner.Alive || owner.Unloading || !ReferenceEquals(entry.Snapshot, snap))
+                continue;
+
+            var ownerId = owner.Info.Id;
+            if (!IsValidOwnerId(ownerId)) continue;
+
+            foreach (var row in rows)
             {
-                foreach (var dead in stale)
-                {
-                    if (Entries.TryGetValue(dead, out var current) && current.Snapshot is null)
-                    {
-                        Entries.Remove(dead);
-                        dead.UnloadStarting -= current.OnUnload;
-                        dead.Retiring -= current.OnRetire;
-                    }
-                }
+                if (Sanitize(row, ownerId) is not null)
+                    return true;
             }
         }
+        return false;
+    }
 
+    internal static bool TryFind(string id, [NotNullWhen(true)] out LibraryGameRow? found)
+    {
+        found = null;
+        if (Volatile.Read(ref _attached) == 0 || string.IsNullOrEmpty(id) || id.Length > MaxIdLength)
+            return false;
+
+        var colon = id.IndexOf(':');
+        if (colon <= 0 || colon >= id.Length - 1) return false;
+        var ownerSpan = id.AsSpan(0, colon);
+        if (!IsValidOwnerId(ownerSpan)) return false;
+
+        var live = CollectLive(ownerSpan, filterOwner: true);
+        if (live is null || live.Count == 0) return false;
+
+        foreach (var (owner, entry, snap) in live)
+        {
+            if (!owner.Alive || owner.Unloading || !ReferenceEquals(entry.Snapshot, snap))
+                continue;
+
+            LibraryGameRow[]? rows;
+            try
+            {
+                rows = snap();
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (rows is null || rows.Length == 0) continue;
+            if (!owner.Alive || owner.Unloading || !ReferenceEquals(entry.Snapshot, snap))
+                continue;
+
+            var ownerId = owner.Info.Id;
+            if (!IsValidOwnerId(ownerId)) continue;
+
+            foreach (var row in rows)
+            {
+                if (row is null || !string.Equals(row.Id, id, StringComparison.Ordinal)) continue;
+                if (Sanitize(row, ownerId) is { } clean)
+                    found = clean;
+            }
+        }
+        return found is not null;
+    }
+
+    internal static LibraryGameRow[] Snapshot()
+    {
+        if (Volatile.Read(ref _attached) == 0) return [];
+        var live = CollectLive(default, filterOwner: false);
         if (live is null || live.Count == 0) return [];
-        if (live.Count > 1) live.Sort(static (a, b) => a.Entry.Sequence.CompareTo(b.Entry.Sequence));
 
         Dictionary<string, LibraryGameRow>? byId = null;
         foreach (var (owner, entry, snap) in live)
@@ -154,6 +208,62 @@ internal static class LibraryGameCatalog
         return result;
     }
 
+    private static List<(ModContext Owner, Entry Entry, Func<LibraryGameRow[]> Snapshot)>? CollectLive(
+        ReadOnlySpan<char> ownerFilter, bool filterOwner)
+    {
+        List<(ModContext Owner, Entry Entry, Func<LibraryGameRow[]> Snapshot)>? live = null;
+        List<ModContext>? stale = null;
+        var anyLive = false;
+
+        lock (Gate)
+        {
+            foreach (var pair in Entries)
+            {
+                var owner = pair.Key;
+                var entry = pair.Value;
+                var snap = entry.Snapshot;
+                if (snap is null || !owner.Alive || owner.Unloading)
+                {
+                    entry.Detach();
+                    (stale ??= []).Add(owner);
+                    continue;
+                }
+                anyLive = true;
+                if (!filterOwner || owner.Info.Id.AsSpan().SequenceEqual(ownerFilter))
+                    (live ??= []).Add((owner, entry, snap));
+            }
+
+            if (stale is not null)
+            {
+                foreach (var dead in stale)
+                {
+                    if (Entries.TryGetValue(dead, out var current) && current.Snapshot is null)
+                    {
+                        Entries.Remove(dead);
+                        dead.UnloadStarting -= current.OnUnload;
+                        dead.Retiring -= current.OnRetire;
+                    }
+                }
+            }
+
+            if (!anyLive) Volatile.Write(ref _attached, 0);
+        }
+
+        if (live is { Count: > 1 })
+            live.Sort(static (a, b) => a.Entry.Sequence.CompareTo(b.Entry.Sequence));
+        return live;
+    }
+
+    private static void UpdateAttachedLocked()
+    {
+        foreach (var _ in Entries)
+        {
+            Volatile.Write(ref _attached, 1);
+            return;
+        }
+        Volatile.Write(ref _attached, 0);
+    }
+
     private static void RemoveLocked(ModContext owner)
     {
         if (!Entries.TryGetValue(owner, out var previous)) return;
@@ -161,6 +271,7 @@ internal static class LibraryGameCatalog
         Entries.Remove(owner);
         owner.UnloadStarting -= previous.OnUnload;
         owner.Retiring -= previous.OnRetire;
+        UpdateAttachedLocked();
     }
 
     private static void DetachEntry(WeakReference<ModContext> weak, Entry target)
@@ -174,13 +285,17 @@ internal static class LibraryGameCatalog
                 Entries.Remove(owner);
                 owner.UnloadStarting -= target.OnUnload;
                 owner.Retiring -= target.OnRetire;
+                UpdateAttachedLocked();
             }
         }
     }
 
-    private static bool IsValidOwnerId(string? ownerId)
+    private static bool IsValidOwnerId(string? ownerId) =>
+        ownerId is { Length: > 0 } && IsValidOwnerId(ownerId.AsSpan());
+
+    private static bool IsValidOwnerId(ReadOnlySpan<char> ownerId)
     {
-        if (string.IsNullOrEmpty(ownerId) || ownerId.Length > 64) return false;
+        if (ownerId.IsEmpty || ownerId.Length > 64) return false;
         if (ownerId.Equals("kiln", StringComparison.OrdinalIgnoreCase) ||
             ownerId.Equals("game", StringComparison.OrdinalIgnoreCase) ||
             ownerId.Equals("native", StringComparison.OrdinalIgnoreCase) ||

@@ -6,9 +6,8 @@ namespace Kiln.Host;
 // while that session is live and never becomes an ID or a diagnostic.
 internal sealed unsafe class LibraryWorldDriver(ModManager mods, bool client)
 {
-    private LibraryRole _role;
-    private uint _serial;
-    private nuint _world;
+    private sealed record ActiveWorld(LibraryRole Role, uint Serial, nuint World);
+    private volatile ActiveWorld? _active;
 
     internal void Update(KilnApi* api, ulong step, bool started)
     {
@@ -31,34 +30,36 @@ internal sealed unsafe class LibraryWorldDriver(ModManager mods, bool client)
         }
         var world = (nuint)session.Worlds[kind];
         var serial = session.Sessions[kind];
-        if (_role == role && _serial == serial)
+        if (_active is { } current && current.Role == role && current.Serial == serial)
         {
-            if (_world != world) Retire();
+            if (current.World != world) Retire();
             return;
         }
         Retire();
-        _role = role;
-        _serial = serial;
-        _world = world;
+        _active = new(role, serial, world);
         mods.LibraryWorldChanged(role, serial, authority ? "server" : "client");
     }
 
     internal void Stopping(uint kind, uint session)
     {
-        if (kind == (_role == LibraryRole.Authority ? KilnAbi.WorldServer : KilnAbi.WorldClient) &&
-            session == _serial) Retire();
+        if (_active is { } current &&
+            kind == (current.Role == LibraryRole.Authority ? KilnAbi.WorldServer : KilnAbi.WorldClient) &&
+            session == current.Serial)
+            Retire();
     }
 
     // A callback can arrive between host updates. A reused thread or world address alone
     // cannot prove that an earlier admission still identifies the stepping world.
     internal bool InDedicatedWorld(KilnApi* api) =>
-        !client && InCurrentWorld(api, LibraryRole.Authority, _serial);
+        !client && _active is { } current && InCurrentWorld(api, LibraryRole.Authority, current.Serial);
 
     internal bool InCurrentWorld(KilnApi* api, LibraryRole role, ulong token)
     {
-        if (role == LibraryRole.None || _role != role || _serial == 0 || token != _serial ||
-            _world == 0 || api == null || api->Size < sizeof(KilnApi) || api->AbiVersion != KilnAbi.Version ||
-            api->Session == null || api->World == null || api->OnWorldThread == null || api->Side == null)
+        var current = _active;
+        if (role == LibraryRole.None || current is null || current.Role != role || current.Serial == 0 ||
+            token != current.Serial || current.World == 0 || api == null || api->Size < sizeof(KilnApi) ||
+            api->AbiVersion != KilnAbi.Version || api->Session == null || api->World == null ||
+            api->OnWorldThread == null || api->Side == null)
             return false;
 
         var authority = !client || mods.Hosting;
@@ -71,15 +72,13 @@ internal sealed unsafe class LibraryWorldDriver(ModManager mods, bool client)
         session.Size = (uint)sizeof(KilnSessionInfo);
         return api->Session(&session) == KilnAbi.Ok && session.Size == sizeof(KilnSessionInfo) &&
             session.Side == side && session.State == state && session.Steps[kind] != 0 &&
-            session.Sessions[kind] == token && session.Worlds[kind] == _world && api->World(kind) == _world;
+            session.Sessions[kind] == token && session.Worlds[kind] == current.World && api->World(kind) == current.World;
     }
 
     internal void Retire()
     {
-        if (_role == LibraryRole.None) return;
-        mods.LibraryWorldChanged(_role, 0, null);
-        _role = LibraryRole.None;
-        _serial = 0;
-        _world = 0;
+        var previous = Interlocked.Exchange(ref _active, null);
+        if (previous is null) return;
+        mods.LibraryWorldChanged(previous.Role, 0, null);
     }
 }

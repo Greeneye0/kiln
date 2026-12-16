@@ -114,19 +114,20 @@ public enum GameFunctionState : uint
     Unavailable = 4,
 }
 
-/// <summary>Runtime metadata and status of one cataloged game function.</summary>
+/// <summary>Runtime metadata for a built-in or community game function.
+/// Call or hook a library function through <see cref="ModLibraries"/> using its imported contract key.</summary>
 /// <param name="Id">Canonical Kiln function identifier (for example <c>"combat.applyDamage"</c>).</param>
-/// <param name="StableId">Permanent numeric id from <c>ids.lock.json</c>.</param>
-/// <param name="Symbol">Backing sigdb symbol name.</param>
+/// <param name="StableId">Permanent ID from <c>ids.lock.json</c> for a built-in function. Community functions use zero.</param>
+/// <param name="Symbol">Backing symbol for a built-in function. Community functions leave this empty.</param>
 /// <param name="DisplayName">Human-readable name, never null or empty.</param>
 /// <param name="Capability">Capability row gating this function, or empty if ungated.</param>
 /// <param name="Side">Process side on which the function exists.</param>
 /// <param name="Thread">Expected execution thread.</param>
-/// <param name="Stability">Access and stability tier.</param>
+/// <param name="Stability">Access tier. This view maps community functions to <c>Advanced</c>. The registry view labels them <c>community</c>.</param>
 /// <param name="Modes">Allowed entry hook and call modes.</param>
 /// <param name="TapCount">Number of declared mid-function taps.</param>
 /// <param name="State">Current runtime state.</param>
-/// <param name="SubscriberCount">Active entry hook subscribers.</param>
+/// <param name="SubscriberCount">Active hook registrations. One mod can register at several stages.</param>
 /// <param name="OverrideCount">Active override subscribers.</param>
 /// <param name="ConflictCount">Recorded override conflict count.</param>
 /// <param name="Resolved">True when the function resolved on this build.</param>
@@ -468,7 +469,7 @@ public static unsafe partial class GameFunctions
 
     /// <summary>True when the native <c>kiln.gate.functions</c> v1 service is loaded on this build
     /// or at least one community library game function is published.</summary>
-    public static bool Available => GameFunctionsNative.Available || LibraryGameCatalog.Snapshot().Length > 0;
+    public static bool Available => GameFunctionsNative.Available || LibraryGameCatalog.HasAny();
 
     /// <summary>Returns metadata and live status for every cataloged game function.</summary>
     /// <returns>All registered game functions, or an empty list when <see cref="Available"/> is false.</returns>
@@ -506,19 +507,14 @@ public static unsafe partial class GameFunctions
 
     /// <summary>Looks up a cataloged game function by its canonical id.</summary>
     /// <param name="id">Canonical Kiln function id (for example <c>"combat.applyDamage"</c>).</param>
-    /// <returns>The function metadata, or null if not found or unavailable.</returns>
+    /// <returns>The current metadata, including unavailable entries, or null if the ID is unknown.</returns>
     /// <exception cref="ArgumentException"><paramref name="id"/> is null or empty.</exception>
     public static GameFunctionInfo? Find(string id)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
         if (GameFunctionsNative.TryFind(id, out var raw)) return ToInfo(ref raw);
 
-        foreach (var row in LibraryGameCatalog.Snapshot())
-        {
-            if (string.Equals(row.Id, id, StringComparison.Ordinal))
-                return ToCommunityInfo(row);
-        }
-        return null;
+        return LibraryGameCatalog.TryFind(id, out var row) ? ToCommunityInfo(row) : null;
     }
 
     /// <summary>Looks up a cataloged game function by its backing sigdb symbol name.</summary>
@@ -555,7 +551,7 @@ public static unsafe partial class GameFunctions
     /// <summary>True when <paramref name="descriptor"/>'s function resolved on this game build (or is hooked): one
     /// lock-free read, cheap enough to ask on every call.</summary>
     /// <param name="descriptor">Function descriptor.</param>
-    /// <returns>False when unresolved, unavailable on this side or capability-gated, unknown, or the service is missing.</returns>
+    /// <returns>False for an unknown ID or a function that is currently unavailable or unresolved.</returns>
     [AnyThread]
     public static bool IsResolved(GameFunctionDescriptor descriptor)
     {
@@ -648,7 +644,7 @@ public static unsafe partial class GameFunctions
 
         foreach (var row in community)
         {
-            if (row.Overrides.Length < 2) continue;
+            if (row.Overrides.Length < 2 || row.State is not ("resolved" or "hooked")) continue;
             if (GameFunctionsNative.TryFind(row.Id, out _)) continue;
             if (nativeConflictIds is not null && nativeConflictIds.Contains(row.Id)) continue;
 
@@ -661,19 +657,13 @@ public static unsafe partial class GameFunctions
         return result ?? (IReadOnlyList<GameFunctionConflict>)[];
     }
 
-    private static bool IsCommunityResolved(string id)
-    {
-        foreach (var row in LibraryGameCatalog.Snapshot())
-        {
-            if (string.Equals(row.Id, id, StringComparison.Ordinal))
-                return IsResolvedState((uint)ToCommunityState(row.State));
-        }
-        return false;
-    }
+    private static bool IsCommunityResolved(string id) =>
+        LibraryGameCatalog.TryFind(id, out var row) && IsResolvedState((uint)ToCommunityState(row.State));
 
     private static GameFunctionInfo ToCommunityInfo(LibraryGameRow row)
     {
         var state = ToCommunityState(row.State);
+        var resolved = IsResolvedState((uint)state);
         var side = row.Role switch
         {
             LibraryRole.Authority => GameFunctionSide.Server,
@@ -701,8 +691,8 @@ public static unsafe partial class GameFunctions
             state,
             row.Subscribers.Length,
             overrides,
-            overrides >= 2 ? 1 : 0,
-            IsResolvedState((uint)state));
+            resolved && overrides >= 2 ? 1 : 0,
+            resolved);
     }
 
     private static GameFunctionState ToCommunityState(string state) => state switch

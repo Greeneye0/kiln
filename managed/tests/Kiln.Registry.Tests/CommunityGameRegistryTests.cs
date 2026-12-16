@@ -460,4 +460,58 @@ public sealed class CommunityGameRegistryTests : IDisposable
 
         await Task.WhenAll(tasks);
     }
+
+    [Fact]
+    public void UnavailableAndFaultedCommunityFunctionsReportNoActiveConflicts()
+    {
+        var orchard = MakeMod("orchard");
+        var state = "faulted";
+        LibraryGameCatalog.Attach(orchard, () =>
+            [MakeRow(state: state, subscribers: ["a", "b"], overrides: ["a", "b"])]);
+
+        var faulted = Registries.GameFunctions.Find("orchard:api.harvest");
+        Assert.NotNull(faulted);
+        Assert.False(faulted.Available);
+        Assert.Equal(0, faulted.ConflictCount);
+        Assert.Empty(Registries.GameFunctions.Conflicts());
+
+        state = "unavailable";
+        var unavailable = Registries.GameFunctions.Find("orchard:api.harvest");
+        Assert.NotNull(unavailable);
+        Assert.False(unavailable.Available);
+        Assert.Equal(0, unavailable.ConflictCount);
+        Assert.Empty(Registries.GameFunctions.Conflicts());
+    }
+
+    [Fact]
+    public void FindSkipsNonCommunityIdsAndUnrelatedProviders()
+    {
+        var orchard = MakeMod("orchard");
+        var bakery = MakeMod("bakery");
+        var orchardCalls = 0;
+        var bakeryCalls = 0;
+
+        LibraryGameCatalog.Attach(orchard, () =>
+        {
+            orchardCalls++;
+            return [MakeRow(id: "orchard:api.harvest", owner: "orchard")];
+        });
+        LibraryGameCatalog.Attach(bakery, () =>
+        {
+            bakeryCalls++;
+            return [MakeRow(id: "bakery:api.bake", owner: "bakery")];
+        });
+
+        Assert.Null(Registries.GameFunctions.Find("combat.applyDamage"));
+        Assert.Equal(0, orchardCalls);
+        Assert.Equal(0, bakeryCalls);
+
+        Assert.NotNull(Registries.GameFunctions.Find("orchard:api.harvest"));
+        Assert.Equal(1, orchardCalls);
+        Assert.Equal(0, bakeryCalls);
+
+        Assert.NotNull(Registries.GameFunctions.Find("bakery:api.bake"));
+        Assert.Equal(1, orchardCalls);
+        Assert.Equal(1, bakeryCalls);
+    }
 }

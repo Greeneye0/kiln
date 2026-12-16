@@ -19,14 +19,14 @@ public static partial class Registries
     public static GameFunctionsView GameFunctions { get; } = new();
 }
 
-/// <summary>Read-only status of one cataloged game function visible to mods (<c>service</c> or <c>advanced</c> tier).</summary>
-/// <param name="Id">Canonical Kiln function identifier (for example <c>"combat.applyDamage"</c>).</param>
+/// <summary>Read-only status of a built-in or community game function visible to mods.</summary>
+/// <param name="Id">Canonical function ID. A library uses its owner prefix, as in <c>orchard:api.harvest</c>.</param>
 /// <param name="DisplayName">Human-readable function name, never null or empty.</param>
-/// <param name="Stability">Access tier (<c>"service"</c> or <c>"advanced"</c>).</param>
+/// <param name="Stability">Access tier. Published library functions report <c>community</c>. Built-in functions report <c>service</c> or <c>advanced</c>.</param>
 /// <param name="Side">Process side (<c>"server"</c>, <c>"client"</c>, or <c>"both"</c>).</param>
 /// <param name="State">Runtime state (<c>"unresolved"</c>, <c>"resolved"</c>, <c>"hooked"</c>, <c>"faulted"</c>, or <c>"unavailable"</c>).</param>
 /// <param name="Capability">Capability row gating this function, or empty if ungated.</param>
-/// <param name="SubscriberCount">Active entry hook subscribers.</param>
+/// <param name="SubscriberCount">Active hook registrations. One mod can register at several stages.</param>
 /// <param name="OverrideCount">Active override subscribers.</param>
 /// <param name="ConflictCount">Recorded override conflict count.</param>
 /// <param name="Available">True when the function is resolved or hooked on this build.</param>
@@ -83,7 +83,7 @@ public sealed unsafe class GameFunctionsView
     /// <summary>True when <c>kiln.gate.functions</c> is available on this build (or faked in tests),
     /// or when at least one community library game function is published.</summary>
     [AnyThread]
-    public bool Available => Backend() is not null || LibraryGameCatalog.Snapshot().Length > 0;
+    public bool Available => Backend() is not null || LibraryGameCatalog.HasAny();
 
     /// <summary>Returns status snapshots for every <c>service</c>, <c>advanced</c>, and published community function in the registry.
     /// Internal-tier entries are omitted.</summary>
@@ -122,7 +122,7 @@ public sealed unsafe class GameFunctionsView
 
     /// <summary>Looks up a <c>service</c>, <c>advanced</c>, or published community game function by its canonical Kiln id.</summary>
     /// <param name="id">Canonical Kiln function identifier (for example <c>"combat.applyDamage"</c>).</param>
-    /// <returns>The function status, or null if not found, internal-tier, or unavailable.</returns>
+    /// <returns>The current status, including unavailable entries, or null if the ID is unknown or internal.</returns>
     /// <exception cref="ArgumentException"><paramref name="id"/> is null or empty.</exception>
     [AnyThread]
     public GameFunctionStatus? Find(string id)
@@ -132,12 +132,7 @@ public sealed unsafe class GameFunctionsView
         if (b is not null && b.TryFind(id, out var raw))
             return IsPublicTier(raw.Stability) ? ToStatus(in raw) : null;
 
-        foreach (var row in LibraryGameCatalog.Snapshot())
-        {
-            if (string.Equals(row.Id, id, StringComparison.Ordinal))
-                return ToCommunityStatus(row);
-        }
-        return null;
+        return LibraryGameCatalog.TryFind(id, out var row) ? ToCommunityStatus(row) : null;
     }
 
     /// <summary>Returns active override conflicts in plain English, omitting internal-tier functions and native details.</summary>
@@ -213,7 +208,7 @@ public sealed unsafe class GameFunctionsView
 
         foreach (var row in community)
         {
-            if (row.Overrides.Length < 2) continue;
+            if (row.Overrides.Length < 2 || row.State is not ("resolved" or "hooked")) continue;
             if (b is not null && b.TryFind(row.Id, out _)) continue;
             if (nativeConflictIds is not null && nativeConflictIds.Contains(row.Id)) continue;
 
@@ -248,7 +243,7 @@ public sealed unsafe class GameFunctionsView
             "",
             row.Subscribers.Length,
             overrides,
-            overrides >= 2 ? 1 : 0,
+            available && overrides >= 2 ? 1 : 0,
             available);
     }
 

@@ -100,7 +100,7 @@ internal sealed partial class LibraryRuntime
             !string.Equals(assembly.GetName().Name, "Kiln.Hooks", StringComparison.Ordinal) ||
             AssemblyLoadContext.GetLoadContext(assembly) != AssemblyLoadContext.GetLoadContext(typeof(LibraryRuntime).Assembly))
             return false;
-        if (handler.Target is null || method.DeclaringType is not { Namespace: "Kiln", IsGenericType: true } declaring ||
+        if (handler.Target is not ILibraryGameAdapterState || method.DeclaringType is not { Namespace: "Kiln", IsGenericType: true } declaring ||
             !ReferenceEquals(declaring.Assembly, assembly) || !ReferenceEquals(handler.Target.GetType(), declaring))
             return false;
         var genericName = declaring.GetGenericTypeDefinition().Name;
@@ -147,7 +147,7 @@ internal sealed partial class LibraryRuntime
             t_frame.Path is { Current: false } || CheckCallPath() != LibraryStatus.Success)
             return LibraryStatus.StaleGeneration;
         if (member.Faulted) return LibraryStatus.Unavailable;
-        return LibraryStatus.Success;
+        return member.AdapterStatus;
     }
 
     private LibraryResult<R> RunGameFunction<T, R>(Invocation<T, R> right, Member<T, R> member,
@@ -259,6 +259,11 @@ internal sealed partial class LibraryRuntime
                     if (visit.Threw) DisableGameLink(winner, member, LibraryStatus.ProviderFault);
                     return new(gate.OriginalStatus);
                 }
+                if (gate.OriginalEntered && gate.OriginalStatus is not (LibraryStatus.Success or LibraryStatus.Rejected))
+                {
+                    if (visit.Threw) DisableGameLink(winner, member, LibraryStatus.ProviderFault);
+                    return new(gate.OriginalStatus, interrupted: entered);
+                }
 
                 if (!visit.Threw && visit.Answer.Status == LibraryStatus.Rejected)
                     return new(LibraryStatus.Rejected);
@@ -270,6 +275,26 @@ internal sealed partial class LibraryRuntime
                 }
                 else
                 {
+                    // Do not fault an innocent override when original.Invoke returned default because the
+                    // world, inputs, provider, call path or this subscription retired during the override.
+                    if (!visit.Threw && visit.Answer.Status == LibraryStatus.Unavailable)
+                    {
+                        LibraryStatus lifecycle;
+                        lock (_gate)
+                        {
+                            if (t_frame.Inputs is { Current: false } || member.Faulted)
+                                lifecycle = LibraryStatus.Unavailable;
+                            else if (winner.Removed || !winner.User.Ready || !member.Provider.Ready ||
+                                WorldFor(member.Role).Epoch != t_frame.Epoch ||
+                                t_frame.Path is { Current: false } || CheckCallPath() != LibraryStatus.Success)
+                                lifecycle = LibraryStatus.StaleGeneration;
+                            else
+                                lifecycle = LibraryStatus.Success;
+                        }
+                        if (lifecycle != LibraryStatus.Success)
+                            return new(lifecycle, interrupted: entered);
+                    }
+
                     // Override threw or returned an invalid reply: disable this override link once.
                     DisableGameLink(winner, member, visit.Threw ? LibraryStatus.ProviderFault : LibraryStatus.InvalidResponse);
                     if (gate.OriginalEntered)
@@ -491,53 +516,27 @@ internal sealed partial class LibraryRuntime
         internal bool OriginalEntered;
         internal LibraryStatus OriginalStatus = LibraryStatus.Unavailable;
         internal R OriginalValue = default!;
-        internal LibraryStatus LastRefusal = LibraryStatus.Unavailable;
 
         internal void Activate(int stackCount) => _overrideStackCount = stackCount;
         internal void Close() => Volatile.Write(ref _closed, true);
 
         public LibraryAnswer<R> Invoke(T request)
         {
-            if (Volatile.Read(ref _closed))
-            {
-                LastRefusal = LibraryStatus.StaleGeneration;
+            if (Volatile.Read(ref _closed) || Environment.CurrentManagedThreadId != threadId)
                 return default;
-            }
-            if (Environment.CurrentManagedThreadId != threadId)
-            {
-                LastRefusal = LibraryStatus.WrongThread;
-                return default;
-            }
             if (LibraryExecution.InObservation || !Authenticated(winner.User) ||
                 t_count != _overrideStackCount || !ReferenceEquals(t_frame.Admission, winner))
-            {
-                LastRefusal = LibraryStatus.UnauthorizedOrigin;
                 return default;
-            }
-            if (_consumed)
-            {
-                LastRefusal = LibraryStatus.StaleGeneration;
+            if (_consumed || !member.ValidInput(request))
                 return default;
-            }
-            if (!member.ValidInput(request))
-            {
-                LastRefusal = LibraryStatus.InvalidRequest;
-                return default;
-            }
             lock (runtime._gate)
             {
                 if (member.Faulted || t_frame.Inputs is { Current: false })
-                {
-                    LastRefusal = LibraryStatus.Unavailable;
                     return default;
-                }
                 if (winner.Removed || !winner.User.Ready || !member.Provider.Ready ||
                     runtime.WorldFor(member.Role).Epoch != t_frame.Epoch ||
                     t_frame.Path is { Current: false } || CheckCallPath() != LibraryStatus.Success)
-                {
-                    LastRefusal = LibraryStatus.StaleGeneration;
                     return default;
-                }
             }
 
             _consumed = true;
@@ -549,6 +548,21 @@ internal sealed partial class LibraryRuntime
             {
                 OriginalStatus = work.FaultStatus;
                 runtime.Fail(member, work.FaultStatus);
+                return default;
+            }
+            LibraryStatus postStatus = LibraryStatus.Success;
+            lock (runtime._gate)
+            {
+                if (t_frame.Inputs is { Current: false })
+                    postStatus = LibraryStatus.Unavailable;
+                else if (runtime.WorldFor(member.Role).Epoch != t_frame.Epoch ||
+                    !member.Provider.Ready || !winner.User.Ready || winner.Removed ||
+                    t_frame.Path is { Current: false } || CheckCallPath() != LibraryStatus.Success)
+                    postStatus = LibraryStatus.StaleGeneration;
+            }
+            if (postStatus != LibraryStatus.Success)
+            {
+                OriginalStatus = postStatus;
                 return default;
             }
             if (work.Rejected)
@@ -587,31 +601,35 @@ internal sealed partial class LibraryRuntime
 
         private LibraryGameRow BuildGameRowLocked(Member member)
         {
-            List<string>? subscribers = null;
-            List<Link>? orderedLinks = null;
-            foreach (var link in member.Links)
+            string[] subArray = [];
+            string[] ovArray = [];
+            bool available = Ready && member.AdapterStatus == LibraryStatus.Success;
+            if (!member.Faulted && available)
             {
-                if (link.Removed || link.Handler is null || !link.User.Ready) continue;
-                (orderedLinks ??= []).Add(link);
-            }
-            if (orderedLinks is not null)
-            {
-                if (orderedLinks.Count > 1) orderedLinks.Sort(static (a, b) => a.Serial.CompareTo(b.Serial));
-                subscribers = new List<string>(orderedLinks.Count);
-                foreach (var link in orderedLinks) subscribers.Add(link.User.Id);
+                List<Link>? orderedLinks = null;
+                foreach (var link in member.Links)
+                {
+                    if (link.Removed || link.Handler is null || !link.User.Ready) continue;
+                    (orderedLinks ??= []).Add(link);
+                }
+                if (orderedLinks is not null)
+                {
+                    if (orderedLinks.Count > 1) orderedLinks.Sort(static (a, b) => a.Serial.CompareTo(b.Serial));
+                    subArray = new string[orderedLinks.Count];
+                    for (var i = 0; i < orderedLinks.Count; i++) subArray[i] = orderedLinks[i].User.Id;
+                }
+
+                List<string>? overrides = null;
+                foreach (var link in member.GameOverrides)
+                {
+                    if (link.Removed || link.Handler is null || !link.User.Ready) continue;
+                    (overrides ??= []).Add(link.User.Id);
+                }
+                if (overrides is not null) ovArray = overrides.ToArray();
             }
 
-            List<string>? overrides = null;
-            foreach (var link in member.GameOverrides)
-            {
-                if (link.Removed || link.Handler is null || !link.User.Ready) continue;
-                (overrides ??= []).Add(link.User.Id);
-            }
-
-            var subArray = subscribers?.ToArray() ?? [];
-            var ovArray = overrides?.ToArray() ?? [];
             var state = member.Faulted ? "faulted"
-                : !Ready ? "unavailable"
+                : !available ? "unavailable"
                 : subArray.Length > 0 ? "hooked"
                 : "resolved";
             var version = member.Declaration.Version?.ToString() ?? Mod.Manifest.Version;
