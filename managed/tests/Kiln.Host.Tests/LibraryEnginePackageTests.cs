@@ -16,6 +16,19 @@ public sealed class LibraryEnginePackageTests : ModsFixture
 
     private string Archive(string project)
     {
+        // Optional SDK rehearsal. Use the original provider and consumer archives byte for byte.
+        if (Environment.GetEnvironmentVariable("KILN_ORCHARD_ENGINE") is { Length: > 0 } engine)
+        {
+            var folder = Environment.GetEnvironmentVariable("KILN_ORCHARD_PACKAGES");
+            if (string.IsNullOrEmpty(folder))
+                throw new InvalidOperationException("Set KILN_ORCHARD_PACKAGES to the matching example group.");
+            var package = project == "OrchardEngine" ? engine
+                : Path.Combine(folder, project.ToLowerInvariant() + "-1.0.0.kiln");
+            var copy = Path.Combine(ModsDir, project + ".kiln");
+            File.Copy(package, copy);
+            return copy;
+        }
+
         var source = Install(project, project);
         if (project == "OrchardEngine")
         {
@@ -114,14 +127,18 @@ public sealed class LibraryEnginePackageTests : ModsFixture
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public unsafe void TheSameIndependentlyPackagedConsumerEditsBothOrigins(bool cancel)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public unsafe void TheSameIndependentlyPackagedConsumerEditsBothOrigins(bool cancel, bool useOverride)
     {
         Archive("OrchardEngine");
         Archive("Harvester");
         Archive("Fertilizer");
+        Archive("Tally");
         if (cancel) Archive("FrostGuard");
+        if (useOverride) Archive("CiderPress");
 
         var owner = HookCookies.CreateOwner;
         const nuint site = 0x1357;
@@ -150,30 +167,41 @@ public sealed class LibraryEnginePackageTests : ModsFixture
                 GameSession = (role, token) => valid && role == LibraryRole.Authority && token == 1,
             });
             manager.LoadAll();
-            Assert.True(manager.Mods.Count == (cancel ? 4 : 3), host.Dump());
+            int participants = 4 + (cancel ? 1 : 0) + (useOverride ? 1 : 0);
+            Assert.True(manager.Mods.Count == participants, host.Dump());
             Assert.True(TestHookTable.HasSymbols("orchard"), host.Dump());
             var link = Assert.Single(TestHookTable.Live);
             Assert.Equal(site, link.Address);
             Assert.Equal("community", Registries.GameFunctions.Find(Harvest)?.Stability);
             Assert.True(GameFunctions.IsResolved(Harvest));
-            Assert.Equal(cancel ? 3 : 2, Registries.GameFunctions.Find(Harvest)?.SubscriberCount);
+            var status = Assert.IsType<GameFunctionStatus>(Registries.GameFunctions.Find(Harvest));
+            // Two each from Fertilizer and Tally, plus the optional cancel and override.
+            Assert.Equal(4 + (cancel ? 1 : 0) + (useOverride ? 1 : 0), status.SubscriberCount);
+            Assert.Equal(useOverride ? 1 : 0, status.OverrideCount);
             manager.LibraryWorldChanged(LibraryRole.Authority, 1, "test-world");
             manager.Pre(Tick(1), []);
-            Assert.True(host.Has(cancel ? "Harvester yield = 0 fruit" : "Harvester yield = 24 fruit"), host.Dump());
+            uint originalInput = useOverride ? 24u : 12u;
+            uint expectedFruit = cancel ? 0u : 2 * originalInput;
+            Assert.True(host.Has($"Harvester yield = {expectedFruit} fruit"), host.Dump());
+            Assert.True(host.Has($"Tally observed harvester: 12 trees -> {expectedFruit} fruit"), host.Dump());
             if (cancel) Assert.Empty(seen);
-            else Assert.Equal([12u], seen);
+            else Assert.Equal([originalInput], seen);
             seen.Clear();
 
             // From the game, between mod ticks. An edit runs once. Cancellation runs no original.
             var result = FakeTyped.CallTyped(link, original, frame => frame->Gpr[0] = 10);
-            Assert.Equal(cancel ? 0ul : 24ul, result.Rax);
+            Assert.Equal((ulong)expectedFruit, result.Rax);
+            Assert.True(host.Has($"Tally observed orchard: 12 trees -> {expectedFruit} fruit"), host.Dump());
+            Assert.Equal(!cancel, host.Has($"Tally after orchard: 12 trees -> {expectedFruit} fruit"));
+            Assert.Equal(useOverride && !cancel, host.Has("CiderPress override orchard: 12 -> 24 trees"));
             if (cancel) Assert.Empty(seen);
-            else Assert.Equal([12u], seen);
+            else Assert.Equal([originalInput], seen);
             seen.Clear();
             var small = FakeTyped.CallTyped(link, original, frame => frame->Gpr[0] = 3);
-            Assert.Equal(10ul, small.Rax);
-            Assert.Equal([5u], seen);
-            Assert.True(host.Has("Fertilizer after orchard: 5 trees -> 10 fruit"), host.Dump());
+            Assert.Equal(useOverride ? 20ul : 10ul, small.Rax);
+            Assert.Equal([useOverride ? 10u : 5u], seen);
+            Assert.True(host.Has($"Fertilizer after orchard: 5 trees -> {small.Rax} fruit"), host.Dump());
+            Assert.True(host.Has($"Tally observed orchard: 5 trees -> {small.Rax} fruit"), host.Dump());
             seen.Clear();
 
             // A stale world passes the unmodified request to the game once.

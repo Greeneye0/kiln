@@ -50,6 +50,8 @@
     <KilnSample Include="../../../mods/samples/Community/Local/Harvester/Harvester.csproj" />
     <KilnSample Include="../../../mods/samples/Community/Local/Fertilizer/Fertilizer.csproj" />
     <KilnSample Include="../../../mods/samples/Community/Local/FrostGuard/FrostGuard.csproj" />
+    <KilnSample Include="../../../mods/samples/Community/Local/CiderPress/CiderPress.csproj" />
+    <KilnSample Include="../../../mods/samples/Community/Local/Tally/Tally.csproj" />
     <KilnSample Include="../LibraryFixtures/MarketNext/MarketNext.csproj" />
     <KilnSample Include="../LibraryFixtures/ChangedQuote/ChangedQuote.csproj" />
     <KilnSample Include="../LibraryFixtures/EntrySelection/EntrySelection.csproj" />
