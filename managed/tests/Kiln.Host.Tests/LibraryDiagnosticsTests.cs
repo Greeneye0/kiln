@@ -205,4 +205,61 @@ public sealed partial class LibraryIntegrationTests
         ExportReport(file, "optional");
         manager.UnloadAll("done");
     }
+
+    [Fact]
+    public void OrdinaryHostWithNoLibraryModsDoesNotRewriteStateFileOnIdleTicks()
+    {
+        var host = new FakeHost();
+        var file = Path.Combine(LogsDir, "mods.json");
+        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, ModsJsonFile = file });
+        manager.LoadAll();
+        long Generation()
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            return doc.RootElement.GetProperty("generation").GetInt64();
+        }
+        var initial = Generation();
+        manager.LibraryWorldChanged(LibraryRole.Authority, 1, "idle-world");
+        for (ulong step = 1; step <= 600; step++)
+            manager.Pre(Tick(step), []);
+        Assert.Equal(initial, Generation());
+        manager.UnloadAll("done");
+    }
+}
+
+public sealed class LibraryDiagnosticsCadenceTests : LibraryHarness
+{
+    [Fact]
+    public void NeedsReportSkipsIdleTicksAndRefreshesCountersAt256Steps()
+    {
+        Plan(Package("provider", provides: "quote"), Package("caller", uses: "provider:quote"));
+        var key = Key("provider:api.quote");
+        LibraryBinding<int, int> call = default;
+        Stage("provider", libs => libs.Provide(key, x => LibraryAnswer<int>.Accept(x + 1)));
+        Stage("caller", libs => call = libs.Bind(key));
+        Publish();
+
+        // First call marks both status change and counter; flushes immediately on step 1.
+        Step("caller", libs => Assert.Equal(LibraryStatus.Success, call.TryCall(libs.World, 1).Status));
+        Assert.True(Runtime.NeedsReport(1));
+
+        // No further calls or changes: never writes again even across 1000+ ticks.
+        for (ulong step = 2; step <= 1200; step++)
+            Assert.False(Runtime.NeedsReport(step));
+
+        // Repeat successful call (same LastStatus, counter-only change): waits for the 256-step window.
+        Step("caller", libs => Assert.Equal(LibraryStatus.Success, call.TryCall(libs.World, 2).Status));
+        Assert.False(Runtime.NeedsReport(256));
+        Assert.True(Runtime.NeedsReport(257));
+
+        // Quiet again after flushing counters: stays idle.
+        for (ulong step = 258; step <= 900; step++)
+            Assert.False(Runtime.NeedsReport(step));
+
+        // Status change (InvalidRequest from negative input): throttled <32 steps, flushes at >=32 steps.
+        Step("caller", libs => Assert.Equal(LibraryStatus.InvalidRequest, call.TryCall(libs.World, -1).Status));
+        Assert.False(Runtime.NeedsReport(288));
+        Assert.True(Runtime.NeedsReport(289));
+        Assert.False(Runtime.NeedsReport(600));
+    }
 }

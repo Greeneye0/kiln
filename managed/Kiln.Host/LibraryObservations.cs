@@ -271,6 +271,7 @@ internal sealed partial class LibraryRuntime
             row.Target.Inside++;
             row.Calls++;
             row.Target.Calls++;
+            Counted();
             row.Target.LastCaller = row.Target.Provider.Id;
             frame = new(owner, t_frame.Owner ?? row.Target.Provider, t_frame.Origin ?? owner.Id,
                 LibraryRole.Authority, _authority.Epoch, false, true, t_frame.Depth + 1, row.Target,
