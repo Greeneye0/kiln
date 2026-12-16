@@ -5966,7 +5966,7 @@
     "kilnDataBadge": "Dados do Kiln",
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Requer Kiln 33.10+",
-    "needsKilnTip": "Este mundo ultrapassou a memória de construção vanilla do Enshrouded. O Kiln {version}+ expande a memória automaticamente e jogadores sem Kiln não podem entrar."
+    "needsKilnTip": "Este mundo pode precisar de mais memória para construções. O Kiln {version} ou mais recente amplia essa memória automaticamente. Por padrão, jogadores sem o Kiln não podem entrar."
   },
   "ticks": {
     "now": "agora",
@@ -8488,10 +8488,10 @@
       },
       "voxel-store": {
         "title": "Mundo excede a memória de construção vanilla",
-        "text": "Este mundo ultrapassou o limite de memória de construção vanilla do Enshrouded. O Kiln {version}+ expande a memória automaticamente. Jogadores sem Kiln não podem entrar, e faça backup dos seus saves antes de abrir o jogo sem Kiln.",
+        "text": "Este mundo pode precisar de mais memória para construções. O Kiln {version} ou mais recente amplia essa memória automaticamente. Por padrão, jogadores sem o Kiln não podem entrar. Faça backup dos saves antes de jogar sem o Kiln.",
         "worldsNote": "Saves locais afetados: {worlds}.",
         "cappedTitle": "A expansão da memória de construção atingiu o limite",
-        "capped": "Na última sessão, o Kiln não conseguiu expandir mais a memória de construção do Enshrouded porque o PC atingiu a reserva de RAM livre ou o teto {setting} em {config}. Feche aplicativos pesados ou aumente {setting} para carregar mundos grandes com segurança."
+        "capped": "Na última sessão, o Kiln não conseguiu ampliar a memória para construções. Confira a RAM disponível e o limite {setting} em {config}. Se você ajustou {setting} manualmente, o valor pode estar baixo demais."
       }
     },
     "steps": {
@@ -8770,12 +8770,18 @@
     }
   },
   "voxelGuard": {
+    "incompleteTitle": "Não foi possível verificar todos os mundos",
+    "incomplete": "O Kiln não conseguiu verificar todos os saves. Se você abrir mundos grandes sem o Kiln {minVersion} ou mais recente, o próximo salvamento automático poderá apagar blocos de vez.",
+    "backupFailed": "Falha ao fazer backup dos saves",
     "dangerTitle": "Risco de dano permanente ao mundo no salvamento automático",
     "affectedHeading": {
       "one": "Mundo afetado ({count}):",
       "other": "Mundos afetados ({count}):"
     },
-    "worldItem": "{name} ({altars} altares, ~{chunks:N0} chunks)",
+    "worldItem": {
+      "one": "{name} ({altars} altar, ~{chunks:N0} chunks)",
+      "other": "{name} ({altars} altares, ~{chunks:N0} chunks)"
+    },
     "backupFirst": "Fazer backup dos saves primeiro",
     "backingUp": "Fazendo backup…",
     "backedUp": "Backup dos saves concluído",
@@ -8783,14 +8789,14 @@
     "backupDoneHint": "Seus saves estão salvos. Você pode restaurá-los a qualquer momento em Saves → Backups.",
     "vanilla": {
       "title": "Mundos excedem o limite vanilla do Enshrouded",
-      "lead": "Estes mundos ultrapassaram o limite de memória de construção vanilla do Enshrouded. Abri-los sem o Kiln {minVersion}+ vai descartar blocos silenciosamente ou borrar texturas e perder peças permanentemente no próximo salvamento automático.",
+      "lead": "Esses mundos podem precisar de mais memória para construções do que o jogo base oferece. Sem o Kiln {minVersion} ou mais recente, alguns blocos podem não carregar e as texturas podem ficar borradas. O próximo salvamento automático pode tornar a perda desses blocos permanente.",
       "advice": "Faça backup dos seus saves agora (ou em Saves → Backups → Fazer backup agora) e abra apenas mundos menores ao jogar em vanilla.",
       "continue": "Iniciar vanilla mesmo assim",
       "backupNote": "Antes de iniciar em vanilla"
     },
     "rollback": {
       "title": "Versão anterior do Kiln não carrega mundos grandes",
-      "lead": "O Kiln {version} é anterior à {minVersion} e não expande a memória de construção do Enshrouded. Abrir estes mundos nele vai descartar blocos silenciosamente ou borrar texturas e perder peças permanentemente no próximo salvamento automático.",
+      "lead": "O Kiln {version} é anterior à versão {minVersion} e não pode ampliar a memória para construções. Alguns blocos podem não carregar e as texturas podem ficar borradas. O próximo salvamento automático pode tornar a perda desses blocos permanente.",
       "advice": "Faça backup dos seus saves agora (ou em Saves → Backups → Fazer backup agora) antes de mudar para uma versão anterior do Kiln.",
       "continue": "Continuar reversão mesmo assim",
       "backupNote": "Antes de reverter para o Kiln {version}"

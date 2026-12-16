@@ -7527,7 +7527,7 @@
     "kilnDataBadge": "Kiln data",
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Needs Kiln 33.10+",
-    "needsKilnTip": "This world grew past Enshrouded's vanilla building memory. Kiln {version}+ expands building memory automatically, and players without Kiln cannot join it."
+    "needsKilnTip": "This world may need extra building memory. Kiln {version} or later expands it automatically. By default, players without Kiln cannot join."
   },
   "ticks": {
     "now": "now",
@@ -10143,10 +10143,10 @@
       },
       "voxel-store": {
         "title": "World exceeds vanilla building memory",
-        "text": "This world grew past Enshrouded's vanilla building-memory limit. Kiln {version}+ expands building memory automatically. Players without Kiln cannot join it, and back up your saves before ever opening the game without Kiln.",
+        "text": "This world may need extra building memory. Kiln {version} or later expands it automatically. By default, players without Kiln cannot join. Back up your saves before playing without Kiln.",
         "worldsNote": "Affected local saves: {worlds}.",
         "cappedTitle": "Building memory expansion hit its limit",
-        "capped": "During the last session, Kiln could not expand Enshrouded's building memory further because the PC hit its free RAM reserve or the {setting} cap in {config}. Close heavy apps or raise {setting} so large worlds can load safely."
+        "capped": "Kiln could not expand building memory in the last session. Check available RAM and the {setting} limit in {config}. If you set {setting} manually, the limit may be too low."
       }
     },
     "steps": {
@@ -10433,12 +10433,18 @@
     "path": "File: {path}"
   },
   "voxelGuard": {
+    "incompleteTitle": "Some worlds could not be checked",
+    "incomplete": "Kiln could not check every save. Large worlds may lose blocks on the next autosave if you open them without Kiln {minVersion} or later.",
+    "backupFailed": "Could not back up all saves",
     "dangerTitle": "Risk of permanent world damage on autosave",
     "affectedHeading": {
       "one": "Affected world ({count}):",
       "other": "Affected worlds ({count}):"
     },
-    "worldItem": "{name} ({altars} altars, ~{chunks:N0} chunks)",
+    "worldItem": {
+      "one": "{name} ({altars} altar, ~{chunks:N0} chunks)",
+      "other": "{name} ({altars} altars, ~{chunks:N0} chunks)"
+    },
     "backupFirst": "Back up saves first",
     "backingUp": "Backing up…",
     "backedUp": "Saves backed up",
@@ -10446,14 +10452,14 @@
     "backupDoneHint": "Your saves are backed up. You can restore anytime under Saves → Backups.",
     "vanilla": {
       "title": "Worlds exceed Enshrouded's vanilla limit",
-      "lead": "These worlds grew past Enshrouded's vanilla building-memory limit. Opening them without Kiln {minVersion}+ will silently drop blocks or smear textures and permanently lose pieces on the next autosave.",
+      "lead": "These worlds may need more building memory than vanilla Enshrouded provides. Without Kiln {minVersion} or later, some blocks may fail to load and textures may blur. The next autosave can make missing blocks permanent.",
       "advice": "Back up your saves now (or under Saves → Backups → Back up now) and only open smaller worlds while running vanilla.",
       "continue": "Launch vanilla anyway",
       "backupNote": "Before launching vanilla"
     },
     "rollback": {
       "title": "Older Kiln cannot load large worlds",
-      "lead": "Kiln {version} is older than {minVersion} and does not expand Enshrouded's building memory. Opening these worlds on it will silently drop blocks or smear textures and permanently lose pieces on the next autosave.",
+      "lead": "Kiln {version} is older than {minVersion} and cannot expand building memory. Some blocks may fail to load and textures may blur. The next autosave can make missing blocks permanent.",
       "advice": "Back up your saves now (or under Saves → Backups → Back up now) before switching to an older Kiln version.",
       "continue": "Continue rollback anyway",
       "backupNote": "Before rolling back to Kiln {version}"

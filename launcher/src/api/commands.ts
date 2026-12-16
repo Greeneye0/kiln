@@ -3388,7 +3388,8 @@ export const reportNote = (note: ReportNote, detail?: string) => call<null>("rep
 // saves.rs
 export const savesList = (gameId: GameId) => call<SaveSlot[]>("saves_list", { gameId });
 export const savesBackups = (gameId: GameId) => call<SaveBackup[]>("saves_backups", { gameId });
-export const savesBackup = (gameId: GameId, note: string | null = null) => call<SaveBackup>("saves_backup", { gameId, note });
+export const savesBackup = (gameId: GameId, note: string | null = null, expectedWorlds?: string[]) =>
+  call<SaveBackup>("saves_backup", { gameId, note, expectedWorlds });
 export const savesRestore = (gameId: GameId, backupId: string) => call<null>("saves_restore", { gameId, backupId });
 export const savesDelete = (gameId: GameId, backupId: string) => call<null>("saves_delete", { gameId, backupId });
 export const savesSlots = (gameId: GameId) => call<LogicalSaveSlot[]>("saves_slots", { gameId });
@@ -3428,6 +3429,7 @@ export interface WorldVoxelEnvelope {
   exceedsVanilla: boolean;
 }
 export interface VoxelEnvelopeReport {
+  incomplete?: boolean;
   worlds: WorldVoxelEnvelope[];
   chunkThreshold: number;
   mibThreshold: number;

@@ -33,10 +33,15 @@ pub async fn saves_backups(game_id: String) -> Result<Vec<SaveBackup>, Error> {
 }
 
 #[tauri::command]
-pub async fn saves_backup(game_id: String, note: Option<String>) -> Result<SaveBackup, Error> {
+pub async fn saves_backup(game_id: String, note: Option<String>, expected_worlds: Option<Vec<String>>) -> Result<SaveBackup, Error> {
     blocking(move || {
         let note = note.as_deref().map(str::trim).filter(|n| !n.is_empty());
-        saves::backup(&dirs()?, &crate::state::game(&game_id)?, BackupReason::Manual, note)
+        let game = crate::state::game(&game_id)?;
+        if let Some(worlds) = expected_worlds {
+            crate::state::refuse_running(&game)?;
+            return saves::backup_for_voxel_guard(&dirs()?, &game, note, &worlds);
+        }
+        saves::backup(&dirs()?, &game, BackupReason::Manual, note)
     })
     .await
 }

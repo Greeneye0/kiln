@@ -68,19 +68,23 @@ export default function SavesPage() {
         const minVersion = voxelEnvelope.data?.minSafeKilnVersion ?? MIN_SAFE_KILN_VERSION;
         const tip = over ? t("saves.needsKilnTip", { version: minVersion }) : undefined;
         return (
-          <span className="k-row" style={{ gap: 6, minWidth: 0 }}>
-            <span className={s.displayName ? "k-ellipsis" : "k-mono k-ellipsis"} style={{ fontWeight: 500 }}>
-              {s.displayName ?? s.primaryFile}
-            </span>
-            {s.displayName && <span className="k-mono k-muted">{s.primaryFile}</span>}
-            {over && (
-              <span data-testid="saves-needs-kiln-badge" title={tip}>
-                <Badge tone="warn" title={tip}>{t("saves.needsKilnBadge")}</Badge>
+          <span className="k-stack" style={{ gap: 3, minWidth: 0 }}>
+            <span className="k-row" style={{ gap: 6, minWidth: 0, flexWrap: "nowrap" }}>
+              <span className={s.displayName ? "k-ellipsis" : "k-mono k-ellipsis"} style={{ fontWeight: 500 }}>
+                {s.displayName ?? s.primaryFile}
               </span>
-            )}
-            {s.fileCount > 1 && <Badge tone="idle">{t("saves.fileCount", { count: s.fileCount })}</Badge>}
-            {s.hasKilnData && <Badge tone="idle">{t("saves.kilnDataBadge")}</Badge>}
-            {s.steamCloud && <Badge tone="idle">{t("saves.steamCloudBadge")}</Badge>}
+              {s.displayName && <span className="k-mono k-muted">{s.primaryFile}</span>}
+            </span>
+            <span className="k-row" style={{ gap: 6, minWidth: 0, flexWrap: "nowrap" }}>
+              {over && (
+                <span data-testid="saves-needs-kiln-badge" title={tip} aria-label={tip} tabIndex={0} style={{ flexShrink: 0 }}>
+                  <Badge tone="warn" title={tip}>{t("saves.needsKilnBadge")}</Badge>
+                </span>
+              )}
+              {s.fileCount > 1 && <Badge tone="idle">{t("saves.fileCount", { count: s.fileCount })}</Badge>}
+              {s.hasKilnData && <Badge tone="idle">{t("saves.kilnDataBadge")}</Badge>}
+              {s.steamCloud && <Badge tone="idle">{t("saves.steamCloudBadge")}</Badge>}
+            </span>
           </span>
         );
       },
@@ -175,6 +179,9 @@ export default function SavesPage() {
         sub={slotSub}
         actions={dir && <Button size="s" onClick={() => api.appOpenPath(dir).catch((e) => toast.error(e))}>{t("saves.openFolder")}</Button>}
       >
+        {(voxelEnvelope.error || voxelEnvelope.data?.incomplete) && <Banner tone="warn" title={t("voxelGuard.incompleteTitle")}>
+          {t("voxelGuard.incomplete", { minVersion: MIN_SAFE_KILN_VERSION })}
+        </Banner>}
         {running && <div style={{ padding: "0 16px 12px" }}><Banner tone="warn">{t("saves.runningSaves")}</Banner></div>}
         {logicalSlots.error ? (
           <EmptyState title={t("saves.unavailable")} hint={errorText(logicalSlots.error)} />
@@ -184,7 +191,7 @@ export default function SavesPage() {
             columns={logicalCols}
             rows={slotRows}
             rowKey={(s) => s.primaryPath}
-            rowHeight={46}
+            rowHeight={56}
             empty={<EmptyState title={t("saves.noneSlots")} />}
           />
         )}

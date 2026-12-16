@@ -14,7 +14,7 @@ import * as api from "../api/commands";
 import { qk, useGames } from "../api/hooks";
 import type { DoctorQuick, Preflight } from "../api/commands";
 import { doctorWords } from "../pages/doctor/words";
-import { Banner, Button, Modal, toast } from "../ui";
+import { Banner, Button, Modal, errorText, toast } from "../ui";
 import { DeckButton, Dialog } from "../deck/ui";
 import { useT } from "../i18n";
 import { advisoryText, strongest, useStartWarningHost, warningText } from "../shell/sfiWarnings";
@@ -176,6 +176,7 @@ function VoxelGuardDialog({
   const qc = useQueryClient();
   const [backingUp, setBackingUp] = useState(false);
   const [backedUp, setBackedUp] = useState(false);
+  const [backupError, setBackupError] = useState<string | null>(null);
   const [backupAttempts, setBackupAttempts] = useState(0);
   const bodyRef = useRef<HTMLDivElement>(null);
   const backupBusyRef = useRef(false);
@@ -190,7 +191,11 @@ function VoxelGuardDialog({
   }, []);
 
   useEffect(() => {
-    if (backingUp || backupAttempts === 0) return;
+    if (backingUp) {
+      bodyRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (backupAttempts === 0) return;
     const dlg = bodyRef.current?.closest<HTMLElement>('[role="dialog"]');
     if (!dlg) return;
     const active = document.activeElement as HTMLElement | null;
@@ -207,7 +212,8 @@ function VoxelGuardDialog({
 
   const isRollback = ask.kind === "rollback-voxel-guard";
   const minVersion = ask.report.minSafeKilnVersion || MIN_SAFE_KILN_VERSION;
-  const title = isRollback ? t("voxelGuard.rollback.title") : t("voxelGuard.vanilla.title");
+  const hasWorlds = ask.report.worlds.length > 0;
+  const title = !hasWorlds ? t("voxelGuard.incompleteTitle") : isRollback ? t("voxelGuard.rollback.title") : t("voxelGuard.vanilla.title");
   const lead = isRollback
     ? t("voxelGuard.rollback.lead", { version: ask.targetVersion, minVersion })
     : t("voxelGuard.vanilla.lead", { minVersion });
@@ -224,18 +230,20 @@ function VoxelGuardDialog({
   const runBackup = async () => {
     if (backupBusyRef.current || backedUp || answeredRef.current) return;
     backupBusyRef.current = true;
+    setBackupError(null);
     setBackingUp(true);
     try {
       const note = isRollback
         ? t("voxelGuard.rollback.backupNote", { version: ask.targetVersion })
         : t("voxelGuard.vanilla.backupNote");
-      await api.savesBackup(ask.gameId, note);
+      const result = await api.savesBackup(ask.gameId, note, ask.report.worlds.map((w) => w.path));
+      if (!result.files || !result.bytes) throw new Error(t("voxelGuard.backupFailed"));
       if (!mountedRef.current) return;
       setBackedUp(true);
       void qc.invalidateQueries({ queryKey: qk.backups(ask.gameId) });
       toast.ok(t("voxelGuard.backupDoneTitle"), t("voxelGuard.backupDoneHint"));
     } catch (e) {
-      if (mountedRef.current) toast.error(e);
+      if (mountedRef.current) setBackupError(errorText(e));
     } finally {
       backupBusyRef.current = false;
       if (mountedRef.current) {
@@ -248,39 +256,52 @@ function VoxelGuardDialog({
   const body = (
     <div
       ref={bodyRef}
-      className="k-col"
-      style={{ gap: 10 }}
+      className={deck ? "k-stack deck-scroll" : "k-stack"}
+      tabIndex={backingUp ? 0 : -1}
+      aria-busy={backingUp}
+      style={{ gap: 10, overflowWrap: "anywhere" }}
       data-testid={isRollback ? "rollback-voxel-guard" : "vanilla-voxel-guard"}
       data-game={ask.gameId}
     >
       <Banner tone="err" title={t("voxelGuard.dangerTitle")}>
-        {lead}
+        {hasWorlds && lead}
+        {ask.report.incomplete && (
+          <div data-testid="voxel-guard-incomplete">
+            {!hasWorlds && isRollback && <strong>Kiln {ask.targetVersion} · </strong>}
+            {t("voxelGuard.incomplete", { minVersion })}
+          </div>
+        )}
       </Banner>
-      <div className="k-hint">{heading}</div>
-      <ul
-        className={deck ? "deck-scroll" : undefined}
-        data-testid="voxel-guard-worlds"
-        aria-label={heading}
-        tabIndex={deck ? undefined : 0}
-        style={{
-          maxHeight: 220,
-          overflowY: "auto",
-          margin: 0,
-          padding: "0 4px 0 18px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 6,
-        }}
-      >
-        {ask.report.worlds.map((w) => (
-          <li key={w.path || w.file} data-testid="voxel-guard-world">
-            <strong>{formatOvergrownWorld(w, t)}</strong>
-          </li>
-        ))}
-      </ul>
+      {backupError !== null && <div role="alert" data-testid="voxel-guard-backup-error">
+        <Banner tone="err" title={t("voxelGuard.backupFailed")}>{backupError !== t("voxelGuard.backupFailed") && backupError}</Banner>
+      </div>}
+      {hasWorlds && <>
+        <div className="k-hint">{heading}</div>
+        <ul
+          data-testid="voxel-guard-worlds"
+          aria-label={heading}
+          tabIndex={deck || backingUp ? undefined : 0}
+          style={{
+            maxHeight: deck ? undefined : 220,
+            overflowY: deck ? undefined : "auto",
+            flexShrink: 0,
+            margin: 0,
+            padding: "0 4px 0 18px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          {ask.report.worlds.map((w) => (
+            <li key={w.path || w.file} data-testid="voxel-guard-world">
+              <strong>{formatOvergrownWorld(w, t)}</strong>
+            </li>
+          ))}
+        </ul>
+      </>}
       {backedUp ? (
         <Banner tone="ok" title={t("voxelGuard.backupDoneTitle")}>
-          <span data-testid="voxel-guard-backup-done">{t("voxelGuard.backupDoneHint")}</span>
+          <span role="status" data-testid="voxel-guard-backup-done">{t("voxelGuard.backupDoneHint")}</span>
         </Banner>
       ) : (
         <div className="k-hint">{advice}</div>
@@ -323,9 +344,10 @@ function VoxelGuardDialog({
           onClick={() => void runBackup()}
           loading={backingUp}
           disabled={backedUp}
+          className="voxel-guard-backup"
           data-testid="voxel-guard-backup"
         >
-          {backedUp ? t("voxelGuard.backedUp") : t("voxelGuard.backupFirst")}
+          {backingUp ? t("voxelGuard.backingUp") : backedUp ? t("voxelGuard.backedUp") : t("voxelGuard.backupFirst")}
         </Button>
         <Button
           variant="primary"

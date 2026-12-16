@@ -5966,7 +5966,7 @@
     "kilnDataBadge": "Kiln-Daten",
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Benötigt Kiln 33.10+",
-    "needsKilnTip": "Diese Welt ist über Enshroudeds Vanilla-Bauspeicher hinausgewachsen. Kiln {version}+ erweitert den Bauspeicher automatisch, und Spieler ohne Kiln können ihr nicht beitreten."
+    "needsKilnTip": "Diese Welt braucht möglicherweise mehr Speicher für Bauten. Kiln ab Version {version} erweitert ihn automatisch. Standardmäßig können Spieler ohne Kiln nicht beitreten."
   },
   "ticks": {
     "now": "jetzt",
@@ -8488,10 +8488,10 @@
       },
       "voxel-store": {
         "title": "Welt überschreitet den Vanilla-Bauspeicher",
-        "text": "Diese Welt ist über Enshroudeds Vanilla-Bauspeicherlimit hinausgewachsen. Kiln {version}+ erweitert den Bauspeicher automatisch. Spieler ohne Kiln können nicht beitreten, und du solltest deine Spielstände sichern, bevor du das Spiel jemals ohne Kiln öffnest.",
+        "text": "Diese Welt braucht möglicherweise mehr Speicher für Bauten. Kiln ab Version {version} erweitert ihn automatisch. Standardmäßig können Spieler ohne Kiln nicht beitreten. Sichere deine Spielstände, bevor du ohne Kiln spielst.",
         "worldsNote": "Betroffene lokale Spielstände: {worlds}.",
         "cappedTitle": "Bauspeicher-Erweiterung hat ihr Limit erreicht",
-        "capped": "In der letzten Sitzung konnte Kiln Enshroudeds Bauspeicher nicht weiter erweitern, weil der PC seine freie RAM-Reserve oder das Limit {setting} in {config} erreicht hat. Schließe speicherintensive Apps oder erhöhe {setting}, damit große Welten sicher geladen werden."
+        "capped": "Kiln konnte den Speicher für Bauten in der letzten Sitzung nicht erweitern. Prüfe den freien Arbeitsspeicher und das Limit {setting} in {config}. Falls du {setting} selbst festgelegt hast, ist der Wert möglicherweise zu niedrig."
       }
     },
     "steps": {
@@ -8770,12 +8770,18 @@
     }
   },
   "voxelGuard": {
+    "incompleteTitle": "Einige Welten konnten nicht geprüft werden",
+    "incomplete": "Kiln konnte nicht alle Spielstände prüfen. Wenn du große Welten ohne Kiln {minVersion} oder neuer öffnest, können beim nächsten automatischen Speichern Blöcke dauerhaft verloren gehen.",
+    "backupFailed": "Nicht alle Spielstände konnten gesichert werden",
     "dangerTitle": "Risiko dauerhafter Weltschäden beim automatischen Speichern",
     "affectedHeading": {
       "one": "Betroffene Welt ({count}):",
       "other": "Betroffene Welten ({count}):"
     },
-    "worldItem": "{name} ({altars} Altäre, ~{chunks:N0} Chunks)",
+    "worldItem": {
+      "one": "{name} ({altars} Altar, ~{chunks:N0} Chunks)",
+      "other": "{name} ({altars} Altäre, ~{chunks:N0} Chunks)"
+    },
     "backupFirst": "Spielstände zuerst sichern",
     "backingUp": "Sichere…",
     "backedUp": "Spielstände gesichert",
@@ -8783,14 +8789,14 @@
     "backupDoneHint": "Deine Spielstände sind gesichert. Du kannst sie jederzeit unter Spielstände → Sicherungen wiederherstellen.",
     "vanilla": {
       "title": "Welten überschreiten Enshroudeds Vanilla-Limit",
-      "lead": "Diese Welten sind über Enshroudeds Vanilla-Bauspeicherlimit hinausgewachsen. Wenn du sie ohne Kiln {minVersion}+ öffnest, gehen Blöcke stillschweigend verloren oder Texturen verschmieren und Teile werden beim nächsten Autosave dauerhaft gelöscht.",
+      "lead": "Diese Welten brauchen möglicherweise mehr Speicher für Bauten, als Enshrouded ohne Mods bereitstellt. Ohne Kiln {minVersion} oder neuer können Blöcke fehlen und Texturen verschwimmen. Beim nächsten automatischen Speichern können fehlende Blöcke dauerhaft verloren gehen.",
       "advice": "Sichere deine Spielstände jetzt (oder unter Spielstände → Sicherungen → Jetzt sichern) und öffne im Vanilla-Modus nur kleinere Welten.",
       "continue": "Vanilla trotzdem starten",
       "backupNote": "Vor dem Start im Vanilla-Modus"
     },
     "rollback": {
       "title": "Älteres Kiln kann große Welten nicht laden",
-      "lead": "Kiln {version} ist älter als {minVersion} und erweitert Enshroudeds Bauspeicher nicht. Wenn du diese Welten damit öffnest, gehen Blöcke stillschweigend verloren oder Texturen verschmieren und Teile werden beim nächsten Autosave dauerhaft gelöscht.",
+      "lead": "Kiln {version} ist älter als {minVersion} und kann den Speicher für Bauten nicht erweitern. Blöcke können fehlen und Texturen verschwimmen. Beim nächsten automatischen Speichern können fehlende Blöcke dauerhaft verloren gehen.",
       "advice": "Sichere deine Spielstände jetzt (oder unter Spielstände → Sicherungen → Jetzt sichern), bevor du zu einer älteren Kiln-Version wechselst.",
       "continue": "Rollback trotzdem fortsetzen",
       "backupNote": "Vor dem Rollback auf Kiln {version}"

@@ -335,6 +335,7 @@
 .k-modal-title { margin: 0; font-family: var(--k-font-display); font-weight: 600; font-size: 36px; line-height: .95; color: var(--k-name); }
 .k-modal-body { padding: 10px 24px 16px; overflow: auto; display: flex; flex-direction: column; gap: 14px; color: var(--k-text-1); font-size: 17px; }
 .k-modal-body p { margin: 0; }
+.k-modal-foot:has(.voxel-guard-backup) { flex-wrap: wrap; }
 .k-modal-foot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 4px 24px 22px; }
 /* the pointed arch: warnings and typed confirmation only */
 .k-arch { position: relative; width: min(500px, 100%); padding: 112px 54px 30px; text-align: center; transform-origin: 50% 100%;

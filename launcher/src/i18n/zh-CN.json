@@ -6351,7 +6351,7 @@
     "kilnDataBadge": "Kiln 数据",
     "steamCloudBadge": "Steam 云存档",
     "needsKilnBadge": "需要 Kiln 33.10+",
-    "needsKilnTip": "此世界已超出 Enshrouded 原版建筑内存上限。Kiln {version}+ 会自动扩展建筑内存，未安装 Kiln 的玩家无法加入。"
+    "needsKilnTip": "这个世界的建筑可能需要更多内存。Kiln {version} 或更高版本会自动扩展建筑内存。默认情况下，未安装 Kiln 的玩家无法加入。"
   },
   "ticks": {
     "now": "现在",
@@ -8841,10 +8841,10 @@
       },
       "voxel-store": {
         "title": "世界超出原版建筑内存上限",
-        "text": "此世界已超出 Enshrouded 原版建筑内存上限。Kiln {version}+ 会自动扩展建筑内存。未安装 Kiln 的玩家无法加入，且在不使用 Kiln 启动游戏前请务必先备份存档。",
+        "text": "这个世界的建筑可能需要更多内存。Kiln {version} 或更高版本会自动扩展建筑内存。默认情况下，未安装 Kiln 的玩家无法加入。不使用 Kiln 游玩前，请先备份存档。",
         "worldsNote": "受影响的本地存档：{worlds}。",
         "cappedTitle": "建筑内存扩展已达上限",
-        "capped": "上次会话中，由于电脑触发可用内存预留或 {config} 中的 {setting} 上限，Kiln 无法继续扩展 Enshrouded 的建筑内存。请关闭高内存占用程序或调高 {setting}，以便安全加载大型世界。"
+        "capped": "上次游戏时，Kiln 未能为建筑分配更多内存。请检查可用内存和 {config} 中的 {setting} 上限。如果手动设置了 {setting}，请确认其值是否过低。"
       }
     },
     "steps": {
@@ -9119,11 +9119,16 @@
     }
   },
   "voxelGuard": {
+    "incompleteTitle": "部分世界未能完成检查",
+    "incomplete": "Kiln 未能检查所有存档。如果打开大型世界时未使用 Kiln {minVersion} 或更高版本，下次自动保存可能会导致方块永久丢失。",
+    "backupFailed": "未能备份所有存档",
     "dangerTitle": "自动保存时存在永久损坏世界的风险",
     "affectedHeading": {
       "other": "受影响的世界（{count}）："
     },
-    "worldItem": "{name}（{altars} 座祭坛，约 {chunks:N0} 个区块）",
+    "worldItem": {
+      "other": "{name}（{altars} 座祭坛，约 {chunks:N0} 个区块）"
+    },
     "backupFirst": "先备份存档",
     "backingUp": "正在备份…",
     "backedUp": "存档已备份",
@@ -9131,14 +9136,14 @@
     "backupDoneHint": "你的存档已备份，可随时在「存档 → 备份」中恢复。",
     "vanilla": {
       "title": "世界超出 Enshrouded 原版上限",
-      "lead": "这些世界已超出 Enshrouded 原版建筑内存上限。若不使用 Kiln {minVersion}+ 打开，游戏会静默丢弃方块或出现贴图糊化，并在下次自动保存时永久丢失建筑部分。",
+      "lead": "这些世界的建筑可能需要比原版游戏更多的内存。如果未使用 Kiln {minVersion} 或更高版本，部分方块可能无法加载，纹理也可能变得模糊。下次自动保存可能会让缺失的方块永久丢失。",
       "advice": "请立即备份存档（或在「存档 → 备份 → 立即备份」中操作），并在原版模式下仅打开较小的世界。",
       "continue": "仍以原版启动",
       "backupNote": "以原版启动前备份"
     },
     "rollback": {
       "title": "旧版 Kiln 无法加载大型世界",
-      "lead": "Kiln {version} 早于 {minVersion}，不会扩展 Enshrouded 的建筑内存。使用该版本打开这些世界会静默丢弃方块或出现贴图糊化，并在下次自动保存时永久丢失建筑部分。",
+      "lead": "Kiln {version} 早于 {minVersion}，无法为建筑分配更多内存。部分方块可能无法加载，纹理也可能变得模糊。下次自动保存可能会让缺失的方块永久丢失。",
       "advice": "在切换到旧版 Kiln 之前，请立即备份存档（或在「存档 → 备份 → 立即备份」中操作）。",
       "continue": "仍继续回退",
       "backupNote": "回退到 Kiln {version} 前备份"

@@ -7268,7 +7268,7 @@
     "kilnDataBadge": "Dati Kiln",
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Richiede Kiln 33.10+",
-    "needsKilnTip": "Questo mondo ha superato la memoria di costruzione vanilla di Enshrouded. Kiln {version}+ la espande automaticamente e i giocatori senza Kiln non possono unirsi."
+    "needsKilnTip": "Questo mondo potrebbe richiedere più memoria per le costruzioni. Kiln {version} e le versioni successive la aumentano automaticamente. Per impostazione predefinita, i giocatori senza Kiln non possono entrare."
   },
   "ticks": {
     "now": "ora",
@@ -9848,10 +9848,10 @@
       },
       "voxel-store": {
         "title": "Il mondo supera la memoria di costruzione vanilla",
-        "text": "Questo mondo ha superato il limite della memoria di costruzione vanilla di Enshrouded. Kiln {version}+ la espande automaticamente. I giocatori senza Kiln non possono unirsi e dovresti fare un backup dei salvataggi prima di aprire il gioco senza Kiln.",
+        "text": "Questo mondo potrebbe richiedere più memoria per le costruzioni. Kiln {version} e le versioni successive la aumentano automaticamente. Per impostazione predefinita, i giocatori senza Kiln non possono entrare. Esegui un backup prima di giocare senza Kiln.",
         "worldsNote": "Salvataggi locali interessati: {worlds}.",
         "cappedTitle": "L'espansione della memoria di costruzione ha raggiunto il limite",
-        "capped": "Durante l'ultima sessione Kiln non è riuscito a espandere ulteriormente la memoria di costruzione di Enshrouded perché il PC ha raggiunto la riserva di RAM libera o il limite {setting} in {config}. Chiudi le app pesanti o aumenta {setting} per caricare i mondi grandi in sicurezza."
+        "capped": "Nell’ultima sessione Kiln non ha potuto aumentare la memoria per le costruzioni. Controlla la RAM disponibile e il limite {setting} in {config}. Se hai impostato {setting} manualmente, il valore potrebbe essere troppo basso."
       }
     },
     "steps": {
@@ -10130,12 +10130,18 @@
     }
   },
   "voxelGuard": {
+    "incompleteTitle": "Impossibile controllare tutti i mondi",
+    "incomplete": "Kiln non ha potuto controllare tutti i salvataggi. Se apri mondi grandi senza Kiln {minVersion} o successivo, il prossimo salvataggio automatico potrebbe cancellare definitivamente alcuni blocchi.",
+    "backupFailed": "Backup dei salvataggi non riuscito",
     "dangerTitle": "Rischio di danni permanenti al mondo al salvataggio automatico",
     "affectedHeading": {
       "one": "Mondo interessato ({count}):",
       "other": "Mondi interessati ({count}):"
     },
-    "worldItem": "{name} ({altars} altari, ~{chunks:N0} chunk)",
+    "worldItem": {
+      "one": "{name} ({altars} altare, ~{chunks:N0} chunk)",
+      "other": "{name} ({altars} altari, ~{chunks:N0} chunk)"
+    },
     "backupFirst": "Fai prima il backup dei salvataggi",
     "backingUp": "Backup in corso…",
     "backedUp": "Salvataggi sottoposti a backup",
@@ -10143,14 +10149,14 @@
     "backupDoneHint": "I tuoi salvataggi sono al sicuro. Puoi ripristinarli in qualsiasi momento da Salvataggi → Backup.",
     "vanilla": {
       "title": "I mondi superano il limite vanilla di Enshrouded",
-      "lead": "Questi mondi hanno superato il limite della memoria di costruzione vanilla di Enshrouded. Aprirli senza Kiln {minVersion}+ scarterà silenziosamente dei blocchi o sfocherà le texture e farà perdere pezzi in modo permanente al prossimo salvataggio automatico.",
+      "lead": "Questi mondi potrebbero richiedere più memoria per le costruzioni di quella disponibile nel gioco base. Senza Kiln {minVersion} o successivo, alcuni blocchi potrebbero mancare e le texture apparire sfocate. Il prossimo salvataggio automatico può rendere definitiva la perdita dei blocchi.",
       "advice": "Fai un backup dei salvataggi ora (o in Salvataggi → Backup → Backup ora) e apri solo mondi più piccoli in modalità vanilla.",
       "continue": "Avvia comunque in vanilla",
       "backupNote": "Prima di avviare in vanilla"
     },
     "rollback": {
       "title": "Una versione precedente di Kiln non può caricare mondi grandi",
-      "lead": "Kiln {version} è precedente a {minVersion} e non espande la memoria di costruzione di Enshrouded. Aprire questi mondi con quella versione scarterà silenziosamente dei blocchi o sfocherà le texture e farà perdere pezzi in modo permanente al prossimo salvataggio automatico.",
+      "lead": "Kiln {version} è precedente a {minVersion} e non può aumentare la memoria per le costruzioni. Alcuni blocchi potrebbero mancare e le texture apparire sfocate. Il prossimo salvataggio automatico può rendere definitiva la perdita dei blocchi.",
       "advice": "Fai un backup dei salvataggi ora (o in Salvataggi → Backup → Backup ora) prima di tornare a una versione precedente di Kiln.",
       "continue": "Torna indietro comunque",
       "backupNote": "Prima del rollback a Kiln {version}"

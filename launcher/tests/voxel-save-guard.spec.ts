@@ -18,6 +18,10 @@ type MockApi = {
     setVoxelEnvelope: (worlds: MockWorldEnvelope[], gameId?: string) => void;
     setSaveFiles: (files: unknown[], gameId?: string) => void;
     setRuntimeBundles: (versions: string[], installed?: string, gameId?: string) => void;
+    planCommand: (cmd: string, plan: unknown) => void;
+    openGate: (name: string) => void;
+    emit: (name: string, event: unknown) => void;
+    setSwitchBack: (from: string, to: string) => void;
     calls: () => string[];
     scriptStart: (o: unknown) => void;
     stopGame: () => void;
@@ -42,6 +46,10 @@ const mock = (page: Page) => ({
     page.evaluate((f) => (window as unknown as MockApi).__kilnMock.setSaveFiles(f), files),
   setRuntimeBundles: (versions: string[], installed?: string) =>
     page.evaluate(([v, cur]) => (window as unknown as MockApi).__kilnMock.setRuntimeBundles(v, cur), [versions, installed] as const),
+  plan: (cmd: string, plan: unknown) =>
+    page.evaluate(([c, p]) => (window as unknown as MockApi).__kilnMock.planCommand(c, p), [cmd, plan] as const),
+  gamepad: (event: object) =>
+    page.evaluate((e) => (window as unknown as MockApi).__kilnMock.emit("kiln://gamepad", { ...e, device: "event9" }), event),
   calls: (cmd: string) =>
     page.evaluate((c) => (window as unknown as MockApi).__kilnMock.calls().filter((x) => x === c).length, cmd),
   script: (o: unknown) =>
@@ -221,6 +229,125 @@ test("Saves page displays Needs Kiln 33.10+ badge only on overgrown worlds", asy
 
   const badges = page.getByTestId("saves-needs-kiln-badge");
   await expect(badges).toHaveCount(1);
+  await expect(badges).toHaveAttribute("tabindex", "0");
+  expect(await badges.evaluate((b) => {
+    const cell = b.closest('[role="cell"]')!.getBoundingClientRect();
+    const badge = b.getBoundingClientRect();
+    return badge.left >= cell.left && badge.right <= cell.right && badge.bottom <= cell.bottom;
+  })).toBe(true);
   await expect(badges.first()).toContainText("Needs Kiln 33.10+");
   await expect(badges.first()).toHaveAttribute("title", /0\.2\.0-dev\.33\.10/);
+});
+
+test("failed scan gives an uncertainty warning and Enter cancels by default", async ({ page }) => {
+  await open(page);
+  const m = mock(page);
+  await m.setSaveFiles([{ kind: "character", file: "character0.ksd", path: "remote/character0.ksd", size: 512 }]);
+  await m.plan("saves_voxel_envelope", { error: { code: "io", message: "Synthetic scan failure" } });
+  await triggerPlayVanilla(page);
+  await expect(page.getByTestId("voxel-guard-incomplete")).toContainText("0.2.0-dev.33.10");
+  await expect(page.getByTestId("voxel-guard-worlds")).toHaveCount(0);
+  await expect(page.getByTestId("voxel-guard-cancel")).toBeFocused();
+  await page.getByTestId("voxel-guard-backup").click();
+  await expect(page.getByTestId("voxel-guard-backup-error")).toBeVisible();
+  await expect(page.getByTestId("voxel-guard-cancel")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("vanilla-voxel-guard")).toHaveCount(0);
+  expect(await m.calls("launch_play")).toBe(0);
+});
+
+test("backup stays modal while pending, exposes errors and verifies the world on retry", async ({ page }) => {
+  await open(page);
+  const m = mock(page);
+  await m.setVoxelEnvelope([OVERGROWN_WORLD]);
+  await m.plan("saves_backup", { gate: "backup", error: { code: "io", message: "Synthetic disk full" } });
+  await triggerPlayVanilla(page);
+  const cancel = page.getByTestId("voxel-guard-cancel");
+  const backup = page.getByTestId("voxel-guard-backup");
+  const done = page.getByTestId("voxel-guard-backup-done");
+  const error = page.getByTestId("voxel-guard-backup-error");
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(backup).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("voxel-guard-continue")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Tab");
+  await expect(cancel).toBeDisabled();
+  expect(await page.getByRole("dialog").evaluate(d => d.contains(document.activeElement))).toBe(true);
+  await page.evaluate(() => (window as unknown as MockApi).__kilnMock.openGate("backup"));
+  await expect(error).toContainText("Synthetic disk full");
+  await expect(done).toHaveCount(0);
+  await expect(cancel).toBeFocused();
+  await m.setSaveFiles([]);
+  await backup.click();
+  await expect(error).toContainText("save list changed");
+  await expect(done).toHaveCount(0);
+  await m.setVoxelEnvelope([OVERGROWN_WORLD]);
+  await backup.click();
+  await expect(done).toBeVisible();
+  await expect(error).toHaveCount(0);
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(await m.calls("saves_backup")).toBe(3);
+  expect(await m.calls("launch_play")).toBe(0);
+});
+
+test("Deck gamepad scrolls, cancels or backs up and confirms a switch back before Play", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, "/?deck=steamdeck#/deck");
+  const m = mock(page);
+  const press = async (button: string) => {
+    for (const pressed of [true, false]) await m.gamepad({ kind: "button", button, pressed, repeat: false });
+  };
+  await m.script({ scale: 0.02 });
+  await m.setVoxelEnvelope(Array.from({ length: 14 }, (_, i) => ({
+    ...OVERGROWN_WORLD, file: "world" + i + ".ksd", path: "remote/world" + i + ".ksd",
+    displayName: i === 0 ? "X".repeat(120) : "Citadel " + i,
+  })));
+  await m.setRuntimeBundles(["0.2.0-dev.33.10", "0.2.0-dev.33.9"], "0.2.0-dev.33.10");
+  await page.evaluate(() => (window as unknown as MockApi).__kilnMock.setSwitchBack("0.2.0-dev.33.10", "0.2.0-dev.33.9"));
+  const mouth = page.locator('[data-deck-id="mouth"]');
+  const guard = page.getByTestId("rollback-voxel-guard");
+  const cancel = page.locator('[data-deck-id="voxel-guard-cancel"]');
+  await mouth.click();
+  await expect(guard).toContainText("0.2.0-dev.33.9");
+  await expect(guard).toContainText("The next autosave can make missing blocks permanent.");
+  await expect(cancel).toBeFocused();
+  expect(await page.locator(".deck-dialog-buttons button").evaluateAll(buttons =>
+    buttons.length === 3 && buttons.every(b => b.scrollWidth <= b.clientWidth + 1))).toBe(true);
+  await m.gamepad({ kind: "axis", axis: "ry", value: 1 });
+  await expect.poll(() => guard.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await m.gamepad({ kind: "axis", axis: "ry", value: 0 });
+  await press("b");
+  await expect(guard).toHaveCount(0);
+  expect(await m.calls("runtime_install")).toBe(0);
+  expect(await m.calls("launch_play")).toBe(0);
+  await mouth.click();
+  await expect(cancel).toBeFocused();
+  await press("right");
+  await expect(page.locator('[data-deck-id="voxel-guard-backup"]')).toBeFocused();
+  await press("a");
+  await expect(page.getByTestId("voxel-guard-backup-done")).toBeVisible();
+  await expect(cancel).toBeFocused();
+  await press("right");
+  await expect(page.locator('[data-deck-id="voxel-guard-continue"]')).toBeFocused();
+  await press("a");
+  await expect.poll(() => m.calls("runtime_install")).toBe(1);
+  await expect.poll(() => m.calls("launch_play"), { timeout: 15_000 }).toBe(1);
+  await m.stop();
+});
+
+test("Doctor names affected worlds locally and the report preview only shows generic slots", async ({ page }) => {
+  await open(page);
+  await mock(page).setVoxelEnvelope([OVERGROWN_WORLD]);
+  await page.evaluate(() => { window.location.hash = "#/doctor"; });
+  await expect(page.locator('[data-finding="voxel-store-over-vanilla"]')).toContainText("Mega Citadel");
+  await page.evaluate(() => { window.location.hash = "#/logs"; });
+  await page.getByTestId("support-report").getByRole("button", { name: "Save report..." }).click();
+  await page.getByTestId("krc-view").click();
+  const summary = page.getByTestId("krc-summary");
+  await expect(summary).toContainText("world0.ksd (35 bases, 34000 L6 chunks, 31.4 MiB)");
+  await expect(summary).not.toContainText("Mega Citadel");
+  await expect(summary).not.toContainText("userdata/12345678");
 });

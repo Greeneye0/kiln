@@ -524,6 +524,16 @@ fn redact_player_lines(text: &str) -> String {
     }
     let mut out = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
+        // Kiln.Network appends a free-form list of names and peer IDs to the mid-session
+        // warning. Remove the list as a whole, without putting it in the player dictionary.
+        if line.contains("net: voxel store: world crossed vanilla limit mid-session (")
+            && let Some((counts, _)) = line.split_once("; already-connected peer(s)")
+        {
+            out.push_str(counts);
+            out.push_str("; already-connected peer(s): <player>");
+            if line.ends_with('\n') { out.push('\n'); }
+            continue;
+        }
         let spans = player_spans(line);
         if spans.is_empty() {
             out.push_str(line);

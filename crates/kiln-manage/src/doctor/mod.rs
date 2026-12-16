@@ -395,7 +395,7 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
     if install.platform == Platform::Windows && input.steam_prefers_system32 == Some(true) {
         findings.push(steam_system32_finding());
     }
-    findings.extend(voxel_store::check(input));
+    findings.extend(voxel_store::check(input, &mut skipped));
     let history = read_history(game);
     let history_problem = history.as_ref().err().map(|_| "Kiln Doctor could not read its repair history. It will leave your files alone.".to_string());
     skipped.extend(history_problem.clone());

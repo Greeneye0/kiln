@@ -28,6 +28,7 @@ import { create } from "zustand";
 import * as api from "../api/commands";
 import type { BuildCheck, DoctorFinding, DoctorQuick, GameId, KilnError, LaunchRequest, LaunchResult, Preflight, StartWarning, VoxelEnvelopeReport } from "../api/commands";
 import { t } from "../i18n";
+import { MIN_SAFE_KILN_VERSION, isBelowDynamicVoxelStore } from "./voxelGuard";
 
 type StartWarningRequest =
   | { kind: "no-profile" }
@@ -71,6 +72,19 @@ export function askVanillaVoxelGuard(gameId: GameId, report: VoxelEnvelopeReport
 /** Pre-rollback warning when switching/rolling back Kiln below 0.2.0-dev.33.10 with overgrown local saves. */
 export function askRollbackVoxelGuard(gameId: GameId, targetVersion: string, report: VoxelEnvelopeReport): Promise<boolean> {
   return queueStartWarning({ kind: "rollback-voxel-guard", gameId, targetVersion, report });
+}
+
+/** Missing or partial results need a distinct warning. Never substitute an empty mock scan. */
+async function voxelWarning(gameId: GameId, scan: NonNullable<StartIo["voxelEnvelope"]>): Promise<VoxelEnvelopeReport | null> {
+  const report = await scan(gameId).catch(() => null);
+  if (!report) return { incomplete: true, worlds: [], minSafeKilnVersion: MIN_SAFE_KILN_VERSION, chunkThreshold: 25_000, mibThreshold: 26 };
+  return report.incomplete || report.worlds.length ? report : null;
+}
+
+export async function confirmRollbackVoxelSafety(gameId: GameId, targetVersion: string): Promise<boolean> {
+  if (!isBelowDynamicVoxelStore(targetVersion)) return true;
+  const report = await voxelWarning(gameId, api.savesVoxelEnvelope);
+  return !report || askRollbackVoxelGuard(gameId, targetVersion, report);
 }
 
 /** With Kiln installed but no profile selected, starting with just the game folder is a choice, not a fallback. */
@@ -188,10 +202,8 @@ export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, as
   // the player's switch for Play's own copy of the saves: the prepare and its confirm carry the same request
   req = withSaveBackup(req, io.backUpSaves ? await io.backUpSaves().catch(() => true) : true);
   if (req.mode === "vanilla" && io.voxelEnvelope) {
-    const report = await io.voxelEnvelope(gameId).catch(() => null);
-    if (report && report.worlds.length > 0) {
-      if (!(await askVoxel(gameId, report))) throw canceledStart();
-    }
+    const report = await voxelWarning(gameId, io.voxelEnvelope);
+    if (report && !(await askVoxel(gameId, report))) throw canceledStart();
   }
   if (req.mode === "profile" || req.mode === "once") {
     const build = await io.gameBuild?.(gameId).catch(() => null);

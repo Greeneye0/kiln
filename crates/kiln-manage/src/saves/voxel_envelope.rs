@@ -4,7 +4,7 @@
 //! `32,768`-chunk table (`0.2.0-dev.33.10` expands both dynamically in Kiln).
 //! Because the client/host builds L5..L0 mipmaps on top of the saved L6 chunks,
 //! worlds past ~25,000 unique L6 chunks or ~26 MiB estimated L6 TLSF footprint
-//! cross vanilla's ceiling on load — causing hall-of-mirrors texture smearing
+//! may cross vanilla's ceiling on load — causing hall-of-mirrors texture smearing
 //! or silent block loss that becomes permanent on the next autosave.
 //!
 //! This module scans local `world*.ksd` SV2C saves strictly read-only, parses
@@ -16,10 +16,11 @@
 use crate::game::{GameInstall, GameKind};
 use crate::saves::{self, SaveDir};
 use crate::steam::SteamRoot;
+use crate::semver::SemVersion;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 /// Unique L6 chunk count at or above which a world exceeds vanilla's safe envelope
@@ -38,13 +39,18 @@ pub const MIN_SAFE_KILN_VERSION: &str = "0.2.0-dev.33.10";
 const MAX_KSD_FILE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_DIR_ENTRIES: usize = 4_096;
 const MAX_ENTRY_NAME_BYTES: usize = 256;
-const MAX_WORLD_METADATA_BYTES: usize = 1024 * 1024;
+// Bound work across all slots, including overlapping bases and directories without any saves.
+const MAX_VISITED_ENTRIES: usize = 16_384;
+const MAX_TOTAL_VOXEL_BYTES: usize = 256 * 1024 * 1024;
+#[cfg(feature = "saves")]
+const MAX_WINDOW_LOG: u32 = 24; // 16 MiB of decoder history, independent of the claimed frame size
 /// Enshrouded's base loader rejects voxel blobs larger than `0x00A0_0000` (10 MiB).
 const MAX_VOXEL_BLOB_BYTES: usize = 0x00A0_0000;
 const MAX_SCAN_DEPTH: usize = 8;
 const MAX_SCANNED_FILES: usize = 64;
 const VOXEL_V6_HEADER_BYTES: usize = 1 + 256 * 16; // version byte + 256 x 16B material GUIDs
-const MAX_CHUNKS_PER_BASE: usize = 131_072;
+// Even a uniform chunk needs an 8-byte key and 64 one-byte descriptors.
+const MAX_CHUNKS_PER_BASE: usize = (MAX_VOXEL_BLOB_BYTES - VOXEL_V6_HEADER_BYTES) / (8 + 64);
 const MAX_UNIQUE_CHUNKS: usize = 262_144;
 const MAX_BRICK_PAYLOAD_LEN: usize = 2_048;
 
@@ -87,6 +93,9 @@ pub struct WorldVoxelEnvelope {
 pub struct VoxelEnvelopeReport {
     /// Only worlds where `exceeds_vanilla == true`, sorted deterministically by file/path.
     pub worlds: Vec<WorldVoxelEnvelope>,
+    /// A slot could not be checked completely. Never describe this as a clean scan.
+    #[serde(default)]
+    pub incomplete: bool,
     pub chunk_threshold: u32,
     pub mib_threshold: f64,
     pub min_safe_kiln_version: String,
@@ -96,6 +105,7 @@ impl Default for VoxelEnvelopeReport {
     fn default() -> Self {
         Self {
             worlds: Vec::new(),
+            incomplete: false,
             chunk_threshold: VANILLA_CHUNK_THRESHOLD,
             mib_threshold: VANILLA_MIB_THRESHOLD,
             min_safe_kiln_version: MIN_SAFE_KILN_VERSION.to_string(),
@@ -106,6 +116,7 @@ impl Default for VoxelEnvelopeReport {
 /// Pure in-memory metrics parsed from a single SV2C `.ksd` byte buffer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedWorldEnvelope {
+    pub incomplete: bool,
     pub display_name: Option<String>,
     pub base_count: u32,
     pub unique_l6_chunks: u32,
@@ -131,81 +142,29 @@ fn tlsf_alloc_bytes(payload: u64) -> u64 {
     aligned.max(TLSF_MIN_PAYLOAD_BYTES) + TLSF_HEADER_BYTES
 }
 
-/// Parses the 14-byte S2BH block header (`header_ver == 2`), returning `(kind, comp, inner_ver, body)`.
-fn parse_s2bh_header(raw: &[u8]) -> Option<(u8, u8, u32, &[u8])> {
-    if raw.len() < 14 || &raw[..4] != b"S2BH" {
+/// A directory entry is a hard input boundary. Only read the fields of interest,
+/// even if the raw or zstd body has a very large trailing entity list.
+fn read_block<T>(
+    mut input: impl Read,
+    expected_kind: u8,
+    parse: impl FnOnce(u32, &mut dyn Read) -> Option<T>,
+) -> Option<T> {
+    let mut header = [0u8; 14];
+    input.read_exact(&mut header).ok()?;
+    if &header[..4] != b"S2BH" || read_u32_le(&header, 4)? != 2 || header[8] != expected_kind {
         return None;
     }
-    let header_ver = read_u32_le(raw, 4)?;
-    if header_ver != 2 {
-        return None;
-    }
-    let kind = raw[8];
-    let comp = raw[9];
-    let inner_ver = read_u32_le(raw, 10)?;
-    Some((kind, comp, inner_ver, &raw[14..]))
-}
-
-/// Decompresses an S2BH block body (`comp == 0` raw, `comp == 1` zstd) with a hard output limit.
-fn decode_s2bh_body<'a>(comp: u8, body: &'a [u8], max_out: usize) -> Option<std::borrow::Cow<'a, [u8]>> {
-    match comp {
-        0 => {
-            if body.len() > max_out {
-                return None;
-            }
-            Some(std::borrow::Cow::Borrowed(body))
-        }
+    let version = read_u32_le(&header, 10)?;
+    match header[9] {
+        0 => parse(version, &mut input),
+        #[cfg(feature = "saves")]
         1 => {
-            let decoded = decompress_zstd_bounded(body, max_out)?;
-            Some(std::borrow::Cow::Owned(decoded))
+            let mut decoder = zstd::stream::read::Decoder::new(input).ok()?;
+            decoder.window_log_max(MAX_WINDOW_LOG).ok()?;
+            parse(version, &mut decoder)
         }
         _ => None,
     }
-}
-
-#[cfg(feature = "saves")]
-fn decompress_zstd_bounded(input: &[u8], max_out: usize) -> Option<Vec<u8>> {
-    let decoder = zstd::stream::read::Decoder::new(std::io::Cursor::new(input)).ok()?;
-    let mut limited = decoder.take((max_out as u64).saturating_add(1));
-    let mut out = Vec::new();
-    limited.read_to_end(&mut out).ok()?;
-    if out.len() > max_out {
-        return None;
-    }
-    Some(out)
-}
-
-#[cfg(not(feature = "saves"))]
-fn decompress_zstd_bounded(_input: &[u8], _max_out: usize) -> Option<Vec<u8>> {
-    None
-}
-
-/// Stream-reads only the fixed base header and `voxel_len` bytes from a zstd-compressed `base*`
-/// block so trailing entity/prop payloads past the voxel blob are neither decompressed nor rejected.
-#[cfg(feature = "saves")]
-fn decompress_base_voxel_blob(body: &[u8], voxel_len_off: usize) -> Option<Vec<u8>> {
-    let voxel_start = voxel_len_off + 4;
-    let mut decoder = zstd::stream::read::Decoder::new(std::io::Cursor::new(body)).ok()?;
-    let mut header = [0u8; 52];
-    decoder.read_exact(&mut header[..voxel_start]).ok()?;
-    let voxel_len = read_u32_le(&header[..voxel_start], voxel_len_off)? as usize;
-    if voxel_len == 0 {
-        return Some(Vec::new());
-    }
-    if voxel_len > MAX_VOXEL_BLOB_BYTES {
-        return None;
-    }
-    let mut blob = Vec::with_capacity(voxel_len.min(64 * 1024));
-    decoder.take(voxel_len as u64).read_to_end(&mut blob).ok()?;
-    if blob.len() != voxel_len {
-        return None;
-    }
-    Some(blob)
-}
-
-#[cfg(not(feature = "saves"))]
-fn decompress_base_voxel_blob(_body: &[u8], _voxel_len_off: usize) -> Option<Vec<u8>> {
-    None
 }
 
 /// Extracts the world display name from a decompressed `world_metadata` S2BH block (`kind == 11`).
@@ -213,159 +172,92 @@ fn decompress_base_voxel_blob(_body: &[u8], _voxel_len_off: usize) -> Option<Vec
 /// Binary layout verified on Enshrouded `client-26430625` (`inner_ver == 2`) and Hotfix 9
 /// `client-27410447` (`inner_ver == 3`): 57-byte fixed header (`GUID[16] + 3*u64 + u8 + u32 + u64 + u32`)
 /// followed by `u32_le name_len` and UTF-8 bytes.
-fn parse_world_metadata_name(kind: u8, inner_ver: u32, payload: &[u8]) -> Option<String> {
-    if kind != 11 || inner_ver < 2 || payload.len() < 61 {
+fn parse_world_metadata_name(inner_ver: u32, payload: &mut dyn Read) -> Option<String> {
+    if inner_ver < 2 {
         return None;
     }
-    let name_len = read_u32_le(payload, 57)? as usize;
-    if name_len == 0 || name_len > 128 {
-        return None;
-    }
-    let end = 61usize.checked_add(name_len)?;
-    let name_bytes = payload.get(61..end)?;
-    let trimmed = std::str::from_utf8(name_bytes).ok()?.trim();
+    let mut header = [0u8; 61];
+    payload.read_exact(&mut header).ok()?;
+    let name_len = read_u32_le(&header, 57)? as usize;
+    let mut buf = [0u8; 128];
+    let name = buf.get_mut(..name_len)?;
+    payload.read_exact(name).ok()?;
+    let trimmed = std::str::from_utf8(name).ok()?.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
         return None;
     }
     Some(trimmed.to_string())
 }
 
-/// Parses a single `base*` S2BH block (`kind == 2`) and merges its L6 chunks into `chunks`.
-///
-/// Only decompresses/reads through the end of the v6 voxel blob (`voxel_len <= 10 MiB`), ignoring
-/// trailing entity/prop records so huge bases with many props never fail or waste CPU.
-///
-/// Returns `true` when the block was recognized as a valid `base*` record (including an empty
-/// base with `voxel_len == 0`), or `false` if the header/version/blob was unrecognized or corrupt.
-fn parse_base_s2bh(
-    raw: &[u8],
-    chunks: &mut HashMap<(i16, i16, i16), [u16; 64]>,
-) -> bool {
-    let Some((kind, comp, inner_ver, body)) = parse_s2bh_header(raw) else {
-        return false;
+type Chunks = HashMap<(i16, i16, i16), [u16; 64]>;
+
+fn parse_base(inner_ver: u32, body: &mut dyn Read, chunks: &mut Chunks, remaining: &mut usize) -> Option<()> {
+    // BaseId[16], then 6*i32 bounds (v2) or 2*float4 bounds (v0/1).
+    let offset = match inner_ver {
+        2 => 40,
+        0 | 1 => 48,
+        _ => return None,
     };
-    if kind != 2 || inner_ver > 2 {
-        return false;
+    let mut header = [0u8; 52];
+    body.read_exact(&mut header[..offset + 4]).ok()?;
+    let len = read_u32_le(&header, offset)? as usize;
+    if len == 0 {
+        return Some(());
     }
-    // inner_ver >= 2: BaseId[16] + 6*i32 bounds (24 B) -> voxel_len at +40, blob at +44.
-    // inner_ver <  2: BaseId[16] + 2*float4 bounds (32 B) -> voxel_len at +48, blob at +52.
-    let voxel_len_off = if inner_ver >= 2 { 40 } else { 48 };
-    let voxel_start = voxel_len_off + 4;
-
-    let blob: std::borrow::Cow<'_, [u8]> = match comp {
-        0 => {
-            let Some(voxel_len) = read_u32_le(body, voxel_len_off).map(|n| n as usize) else {
-                return false;
-            };
-            if voxel_len == 0 {
-                return true;
-            }
-            if voxel_len > MAX_VOXEL_BLOB_BYTES {
-                return false;
-            }
-            let Some(voxel_end) = voxel_start.checked_add(voxel_len) else {
-                return false;
-            };
-            let Some(slice) = body.get(voxel_start..voxel_end) else {
-                return false;
-            };
-            std::borrow::Cow::Borrowed(slice)
-        }
-        1 => {
-            let Some(vec) = decompress_base_voxel_blob(body, voxel_len_off) else {
-                return false;
-            };
-            if vec.is_empty() {
-                return true;
-            }
-            std::borrow::Cow::Owned(vec)
-        }
-        _ => return false,
-    };
-
-    if blob.len() < VOXEL_V6_HEADER_BYTES || blob[0] != 6 {
-        return false;
+    if !(VOXEL_V6_HEADER_BYTES..=MAX_VOXEL_BLOB_BYTES).contains(&len) {
+        return None;
+    }
+    *remaining = remaining.checked_sub(len)?;
+    let mut blob = Vec::with_capacity(len.min(64 * 1024));
+    body.take(len as u64).read_to_end(&mut blob).ok()?;
+    if blob.len() != len || blob[0] != 6 {
+        return None;
     }
 
+    // Commit only complete v6 records. A malformed last chunk must not add a
+    // valid-looking prefix to the next base's totals or change its brick lengths.
+    let mut pending = Vec::new();
     let mut pos = VOXEL_V6_HEADER_BYTES;
-    let mut chunks_in_base = 0usize;
     while pos < blob.len() {
-        if chunks_in_base >= MAX_CHUNKS_PER_BASE {
-            break;
+        if pending.len() >= MAX_CHUNKS_PER_BASE {
+            return None;
         }
-        let (Some(x), Some(y), Some(z), Some(level)) = (
-            read_i16_le(&blob, pos),
-            read_i16_le(&blob, pos + 2),
-            read_i16_le(&blob, pos + 4),
-            read_i16_le(&blob, pos + 6),
-        ) else {
-            break;
-        };
-        if level != 6 || x % 32 != 0 || y % 32 != 0 || z % 32 != 0 {
-            break;
+        let x = read_i16_le(&blob, pos)?;
+        let y = read_i16_le(&blob, pos + 2)?;
+        let z = read_i16_le(&blob, pos + 4)?;
+        if read_i16_le(&blob, pos + 6)? != 6 || x % 32 != 0 || y % 32 != 0 || z % 32 != 0 {
+            return None;
         }
         pos += 8;
-
         let mut bricks = [0u16; 64];
-        let mut chunk_ok = true;
         for brick in &mut bricks {
-            let Some(&tag) = blob.get(pos) else {
-                chunk_ok = false;
-                break;
-            };
-            if tag <= 0x80 {
-                // 0 = absent, 1..=0x80 = uniform air/terrain material (0 TLSF brick payload bytes).
-                pos += 1;
-            } else if tag >= 0xC0 {
-                let Some(&lo) = blob.get(pos + 1) else {
-                    chunk_ok = false;
-                    break;
-                };
-                let payload_len = (((tag & 0x3F) as usize) << 8) | (lo as usize);
-                // Compressed mixed brick includes a 2-byte trailing XXH3 check that is stripped
-                // when stored in VoxelStore's TLSF heap (native/services/build/voxel_save.h).
-                if payload_len <= 2 || payload_len > MAX_BRICK_PAYLOAD_LEN {
-                    chunk_ok = false;
-                    break;
+            match *blob.get(pos)? {
+                0..=0x80 => pos += 1, // absent or uniform
+                tag @ 0xc0..=0xff => {
+                    let payload = (usize::from(tag & 0x3f) << 8) | usize::from(*blob.get(pos + 1)?);
+                    if !(3..=MAX_BRICK_PAYLOAD_LEN).contains(&payload) || 2 + payload > blob.len() - pos {
+                        return None;
+                    }
+                    *brick = (payload - 2) as u16; // trailing XXH3 check is not stored in memory
+                    pos += 2 + payload;
                 }
-                let Some(next) = pos.checked_add(2).and_then(|p| p.checked_add(payload_len)) else {
-                    chunk_ok = false;
-                    break;
-                };
-                if next > blob.len() {
-                    chunk_ok = false;
-                    break;
-                }
-                *brick = (payload_len - 2) as u16;
-                pos = next;
-            } else {
-                // Tags 0x81..=0xBF are invalid in v6 encoding.
-                chunk_ok = false;
-                break;
+                _ => return None,
             }
         }
-        if !chunk_ok {
-            break;
-        }
-
-        let key = (x, y, z);
+        pending.push(((x, y, z), bricks));
+    }
+    for (key, bricks) in pending {
         if let Some(existing) = chunks.get_mut(&key) {
-            for (dst, src) in existing.iter_mut().zip(bricks.iter()) {
-                if *src > *dst {
-                    *dst = *src;
-                }
+            for (dst, src) in existing.iter_mut().zip(bricks) {
+                *dst = (*dst).max(src);
             }
         } else if chunks.len() < MAX_UNIQUE_CHUNKS {
             chunks.insert(key, bricks);
+        } else {
+            return None;
         }
-        chunks_in_base += 1;
     }
-
-    if blob.len() > VOXEL_V6_HEADER_BYTES && chunks_in_base == 0 {
-        return false;
-    }
-
-    true
+    Some(())
 }
 
 /// Computes the calibrated L6 Solid `VoxelStore` TLSF footprint in MiB from deduplicated L6 chunks.
@@ -376,7 +268,7 @@ fn parse_base_s2bh(
 /// - `ceil(unique_l6_chunks / 1024)` chunk slabs (`327,688 + 8` B each)
 /// - Per-chunk brick pointer table (`align8(next_pow2(mixed) * 16).max(24) + 8` B) for chunks with mixed bricks
 /// - Per-mixed-brick TLSF block (`align8(mem_len).max(24) + 8` B)
-fn estimate_l6_tlsf_mib(chunks: &HashMap<(i16, i16, i16), [u16; 64]>) -> f64 {
+fn estimate_l6_tlsf_mib(chunks: &Chunks) -> f64 {
     let unique = chunks.len() as u64;
     if unique == 0 {
         return 0.0;
@@ -407,65 +299,87 @@ fn estimate_l6_tlsf_mib(chunks: &HashMap<(i16, i16, i16), [u16; 64]>) -> f64 {
 /// Returns `None` if `data` is not a valid SV2C container. Corrupt or unrecognized individual
 /// blocks are skipped gracefully with zero panics.
 pub fn scan_bytes(data: &[u8]) -> Option<ParsedWorldEnvelope> {
-    if data.len() < 0x30 || &data[..4] != b"SV2C" {
-        return None;
-    }
-    let dir_off = (read_u32_le(data, 0x28)? as usize).checked_add(40)?;
-    let count = read_u32_le(data, 0x2C)? as usize;
-    if count > MAX_DIR_ENTRIES {
-        return None;
-    }
-    let dir_end = dir_off.checked_add(count.checked_mul(20)?)?;
-    if dir_end > data.len() {
-        return None;
-    }
+    let mut remaining = MAX_TOTAL_VOXEL_BYTES;
+    scan_reader(&mut Cursor::new(data), data.len() as u64, &mut remaining)
+}
 
-    let mut display_name: Option<String> = None;
-    let mut base_count: u32 = 0;
-    let mut chunks: HashMap<(i16, i16, i16), [u16; 64]> = HashMap::new();
+fn exceeds_vanilla_envelope(chunks: u32, mib: f64) -> bool {
+    chunks >= VANILLA_CHUNK_THRESHOLD || mib >= VANILLA_MIB_THRESHOLD
+}
 
-    for i in 0..count {
-        let e = dir_off + 20 * i;
-        let Some(name_rel) = read_u32_le(data, e).map(|v| v as usize) else { continue };
-        let Some(name_len) = read_u32_le(data, e + 4).map(|v| v as usize) else { continue };
-        let Some(off) = read_u32_le(data, e + 8).map(|v| v as usize) else { continue };
-        let Some(size) = read_u32_le(data, e + 12).map(|v| v as usize) else { continue };
-        if name_len == 0 || name_len > MAX_ENTRY_NAME_BYTES {
+fn scan_reader(input: &mut (impl Read + Seek), size: u64, remaining: &mut usize) -> Option<ParsedWorldEnvelope> {
+    if !(48..=MAX_KSD_FILE_BYTES).contains(&size) {
+        return None;
+    }
+    let mut header = [0u8; 48];
+    input.read_exact(&mut header).ok()?;
+    if &header[..4] != b"SV2C" {
+        return None;
+    }
+    let dir_off = u64::from(read_u32_le(&header, 40)?) + 40;
+    let count = read_u32_le(&header, 44)? as usize;
+    if dir_off < 48 || count > MAX_DIR_ENTRIES || dir_off + count as u64 * 20 > size {
+        return None;
+    }
+    input.seek(SeekFrom::Start(dir_off)).ok()?;
+    let mut directory = vec![0; count * 20];
+    input.read_exact(&mut directory).ok()?;
+    let mut blocks = Vec::new();
+    let mut incomplete = false;
+    for (i, entry) in directory.chunks_exact(20).enumerate() {
+        let name_off = dir_off + (i * 20) as u64 + u64::from(read_u32_le(entry, 0)?);
+        let name_len = read_u32_le(entry, 4)? as usize;
+        let off = u64::from(read_u32_le(entry, 8)?);
+        let len = u64::from(read_u32_le(entry, 12)?);
+        if !(1..=MAX_ENTRY_NAME_BYTES).contains(&name_len) || name_off + name_len as u64 > size {
+            incomplete = true;
             continue;
         }
-        let Some(name_start) = e.checked_add(name_rel) else { continue };
-        let Some(name_end) = name_start.checked_add(name_len) else { continue };
-        let Some(block_end) = off.checked_add(size) else { continue };
-        if name_end > data.len() || block_end > data.len() {
+        let mut name = [0; MAX_ENTRY_NAME_BYTES];
+        let name = &mut name[..name_len];
+        input.seek(SeekFrom::Start(name_off)).ok()?;
+        input.read_exact(name).ok()?;
+        let metadata = name == b"world_metadata";
+        if metadata || name.starts_with(b"base") {
+            if off < 48 || len < 14 || off + len > size || (off < dir_off + directory.len() as u64 && off + len > dir_off) {
+                incomplete |= !metadata;
+                continue;
+            }
+            blocks.push((off, len, metadata));
+        }
+    }
+
+    let mut display_name = None;
+    let mut base_count = 0;
+    let mut chunks = Chunks::new();
+    // SV2C blocks are disjoint. Do not decode a frame repeatedly through directory aliases.
+    blocks.sort_unstable();
+    let mut end = 48;
+    for (off, len, metadata) in blocks {
+        if off < end {
+            incomplete = true;
             continue;
         }
-        let name = &data[name_start..name_end];
-        let raw = &data[off..block_end];
-
-        if name == b"world_metadata" {
-            if raw.len() <= MAX_WORLD_METADATA_BYTES {
-                if let Some((kind, comp, inner_ver, body)) = parse_s2bh_header(raw) {
-                    if kind == 11 && inner_ver >= 2 {
-                        if let Some(payload) = decode_s2bh_body(comp, body, MAX_WORLD_METADATA_BYTES) {
-                            if let Some(parsed) = parse_world_metadata_name(kind, inner_ver, &payload) {
-                                display_name = Some(parsed);
-                            }
-                        }
-                    }
-                }
+        end = off + len;
+        input.seek(SeekFrom::Start(off)).ok()?;
+        let block = (&mut *input).take(len);
+        if metadata {
+            if display_name.is_none() {
+                display_name = read_block(block, 11, parse_world_metadata_name);
             }
-        } else if name.starts_with(b"base") {
-            if parse_base_s2bh(raw, &mut chunks) {
-                base_count = base_count.saturating_add(1);
-            }
+        } else if read_block(block, 2, |v, body| parse_base(v, body, &mut chunks, remaining)).is_some() {
+            base_count += 1;
+        } else {
+            incomplete = true;
         }
     }
 
     let unique_l6_chunks = chunks.len() as u32;
     let estimated_l6_mib = estimate_l6_tlsf_mib(&chunks);
-    let exceeds_vanilla = unique_l6_chunks >= VANILLA_CHUNK_THRESHOLD || estimated_l6_mib >= VANILLA_MIB_THRESHOLD;
+    let exceeds_vanilla = exceeds_vanilla_envelope(unique_l6_chunks, estimated_l6_mib);
 
     Some(ParsedWorldEnvelope {
+        incomplete,
         display_name,
         base_count,
         unique_l6_chunks,
@@ -476,19 +390,48 @@ pub fn scan_bytes(data: &[u8]) -> Option<ParsedWorldEnvelope> {
 
 /// Reads and scans a single `.ksd` file on disk (strictly read-only, symlink-safe, bounded size).
 pub fn scan_file(path: &Path, steam_id: Option<String>) -> Option<WorldVoxelEnvelope> {
-    let md = std::fs::symlink_metadata(path).ok()?;
-    if !md.file_type().is_file() || md.len() > MAX_KSD_FILE_BYTES {
+    let mut remaining = MAX_TOTAL_VOXEL_BYTES;
+    scan_slot(path, steam_id, &mut remaining).map(|(world, _)| world)
+}
+
+pub(super) fn plain_directory(dir: &Path) -> bool {
+    // Steam itself may be reached through a symlink. Check the save tree from
+    // userdata or Saved Games down, including account and application folders.
+    let root = dir.ancestors().find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+        n.eq_ignore_ascii_case("userdata") || n.eq_ignore_ascii_case("Saved Games")
+    })).unwrap_or(dir);
+    let mut current = root.to_owned();
+    let plain = |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !crate::quick::import_is_link(&m));
+    plain(&current) && dir.strip_prefix(root).is_ok_and(|rest| rest.iter().all(|part| {
+        current.push(part);
+        plain(&current)
+    }))
+}
+
+fn scan_slot(path: &Path, steam_id: Option<String>, remaining: &mut usize) -> Option<(WorldVoxelEnvelope, bool)> {
+    if !plain_directory(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))) {
         return None;
     }
-    let file = std::fs::File::open(path).ok()?;
-    let mut data = Vec::with_capacity((md.len() as usize).min(1024 * 1024));
-    file.take(MAX_KSD_FILE_BYTES + 1).read_to_end(&mut data).ok()?;
-    if (data.len() as u64) > MAX_KSD_FILE_BYTES {
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        open.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        open.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let mut file = open.open(path).ok()?;
+    let md = file.metadata().ok()?;
+    if !md.is_file() || crate::quick::import_is_link(&md) {
         return None;
     }
-    let parsed = scan_bytes(&data)?;
+    let parsed = scan_reader(&mut file, md.len(), remaining)?;
     let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string();
-    Some(WorldVoxelEnvelope {
+    Some((WorldVoxelEnvelope {
         display_name: parsed.display_name,
         file: file_name,
         path: path.display().to_string(),
@@ -497,7 +440,7 @@ pub fn scan_file(path: &Path, steam_id: Option<String>) -> Option<WorldVoxelEnve
         unique_l6_chunks: parsed.unique_l6_chunks,
         estimated_l6_mib: parsed.estimated_l6_mib,
         exceeds_vanilla: parsed.exceeds_vanilla,
-    })
+    }, parsed.incomplete))
 }
 
 /// True for Enshrouded Save2 world slot filenames (`world<digits>.ksd`, matching `saves::archive::classify_save_file`).
@@ -512,62 +455,73 @@ pub(crate) fn is_world_ksd(name: &str) -> bool {
     !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn collect_world_ksds(
-    dir: &Path,
-    recursive: bool,
-    include_backups: bool,
-    depth: usize,
-    out: &mut Vec<PathBuf>,
-) {
-    if depth > MAX_SCAN_DEPTH || out.len() >= MAX_SCANNED_FILES {
-        return;
-    }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
-    entries.sort();
-    for path in entries {
-        if out.len() >= MAX_SCANNED_FILES {
-            break;
+struct Walk {
+    files: Vec<(PathBuf, Option<String>)>,
+    visited: usize,
+    incomplete: bool,
+}
+
+impl Walk {
+    fn collect(&mut self, dir: &Path, source: &SaveDir, include_backups: bool, depth: usize) {
+        if depth > MAX_SCAN_DEPTH || self.visited >= MAX_VISITED_ENTRIES {
+            self.incomplete = true;
+            return;
         }
-        let Some(name) = path.file_name().and_then(|s| s.to_str()) else { continue };
-        let Ok(md) = std::fs::symlink_metadata(&path) else { continue };
-        let ft = md.file_type();
-        if ft.is_file() {
-            if is_world_ksd(name) {
-                out.push(path);
+        if !plain_directory(dir) {
+            self.incomplete = true;
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            self.incomplete = true;
+            return;
+        };
+        for entry in entries {
+            if self.visited >= MAX_VISITED_ENTRIES {
+                self.incomplete = true;
+                return;
             }
-        } else if ft.is_dir() && recursive {
-            if !include_backups && name.eq_ignore_ascii_case("backup") {
+            self.visited += 1;
+            let Ok(entry) = entry else { self.incomplete = true; continue };
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else { continue };
+            let Ok(md) = std::fs::symlink_metadata(&path) else { self.incomplete = true; continue };
+            if crate::quick::import_is_link(&md) {
+                self.incomplete |= is_world_ksd(name);
                 continue;
             }
-            collect_world_ksds(&path, true, include_backups, depth + 1, out);
+            if md.is_file() && is_world_ksd(name) {
+                if self.files.len() >= MAX_SCANNED_FILES {
+                    self.incomplete = true;
+                    return;
+                }
+                self.files.push((path, source.steam_id.clone()));
+            } else if md.is_dir() && source.recursive && (include_backups || !name.eq_ignore_ascii_case("backup")) {
+                self.collect(&path, source, include_backups, depth + 1);
+            }
         }
     }
 }
 
-/// Scans `world<N>.ksd` files in `dirs` (ignoring `backup/` unless `include_backups` is true, and
-/// skipping Kiln sidecar folders) and returns only worlds with `exceeds_vanilla == true`.
+/// Scans only active world slots unless explicitly asked to include rolling backups.
 pub fn scan_dirs_with_options(dirs: &[SaveDir], include_backups: bool) -> VoxelEnvelopeReport {
-    let mut worlds = Vec::new();
-    for d in dirs {
-        if d.label.starts_with("kiln-") {
-            continue;
-        }
-        let mut files = Vec::new();
-        collect_world_ksds(&d.path, d.recursive, include_backups, 0, &mut files);
-        for p in files {
-            if let Some(env) = scan_file(&p, d.steam_id.clone()) {
-                if env.exceeds_vanilla {
-                    worlds.push(env);
-                }
+    let mut walk = Walk { files: Vec::new(), visited: 0, incomplete: false };
+    for source in dirs.iter().filter(|d| !d.label.starts_with("kiln-")) {
+        walk.collect(&source.path, source, include_backups, 0);
+    }
+    let mut remaining = MAX_TOTAL_VOXEL_BYTES;
+    let mut report = VoxelEnvelopeReport { incomplete: walk.incomplete, ..Default::default() };
+    for (path, id) in walk.files {
+        if let Some((world, partial)) = scan_slot(&path, id, &mut remaining) {
+            report.incomplete |= partial;
+            if world.exceeds_vanilla {
+                report.worlds.push(world);
             }
+        } else {
+            report.incomplete = true;
         }
     }
-    worlds.sort_by(|a, b| a.file.cmp(&b.file).then_with(|| a.path.cmp(&b.path)));
-    VoxelEnvelopeReport {
-        worlds,
-        ..VoxelEnvelopeReport::default()
-    }
+    report.worlds.sort_by(|a, b| a.file.cmp(&b.file).then_with(|| a.path.cmp(&b.path)));
+    report
 }
 
 /// Scans local save directories (ignoring `backup/` folders) and returns worlds exceeding vanilla limits.
@@ -590,171 +544,46 @@ pub fn scan_install(install: &GameInstall) -> VoxelEnvelopeReport {
     }
     match saves::save_dirs(install) {
         Ok(dirs) => scan_dirs(&dirs),
-        Err(_) => VoxelEnvelopeReport::default(),
+        Err(_) => VoxelEnvelopeReport { incomplete: true, ..Default::default() },
     }
 }
 
 // ---- Kiln version comparison (< 0.2.0-dev.33.10) ----
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum PreId {
-    Num(u64),
-    Text(String),
-}
-
-impl Ord for PreId {
-    fn cmp(&self, other: &Self) -> Ordering {
-        match (self, other) {
-            (PreId::Num(a), PreId::Num(b)) => a.cmp(b),
-            (PreId::Num(_), PreId::Text(_)) => Ordering::Less,
-            (PreId::Text(_), PreId::Num(_)) => Ordering::Greater,
-            (PreId::Text(a), PreId::Text(b)) => a.cmp(b),
-        }
-    }
-}
-
-impl PartialOrd for PreId {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct KilnVersion {
-    major: u64,
-    minor: u64,
-    patch: u64,
-    /// Primary prerelease segments (e.g. `["dev", 33, 10]`); empty for stable releases (`0.2.0`).
-    pre: Vec<PreId>,
-    /// Sub-prerelease tags like `-beta.1` (on `0.2.0-dev.33.10-beta.1`) or `+beta.1`.
-    /// Non-empty orders strictly BEFORE empty for the same `(major, minor, patch, pre)`.
-    sub_pre: Vec<PreId>,
-}
-
-fn parse_pre_id(s: &str) -> Option<PreId> {
-    if s.is_empty() {
+/// Use the bundle parser and numeric ordering, including arbitrary-length prerelease
+/// numbers. Interpret Kiln's extra beta marker only after comparing the base dev tag.
+fn parse_kiln_version(raw: &str) -> Option<(SemVersion, SemVersion)> {
+    let text = raw.trim();
+    let (version, build) = text.split_once('+').unwrap_or((text, ""));
+    if version.split('-').next()?.split('.').count() != 3 {
         return None;
     }
-    if s.bytes().all(|b| b.is_ascii_digit()) {
-        s.parse::<u64>().ok().map(PreId::Num)
-    } else {
-        Some(PreId::Text(s.to_ascii_lowercase()))
-    }
-}
-
-fn parse_u64_digits(s: &str) -> Option<u64> {
-    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    s.parse::<u64>().ok()
-}
-
-fn parse_kiln_version(raw: &str) -> Option<KilnVersion> {
-    let trimmed = raw.trim();
-    let s = trimmed.strip_prefix('v').or_else(|| trimmed.strip_prefix('V')).unwrap_or(trimmed);
-    if s.is_empty() || s.bytes().any(|b| b.is_ascii_whitespace()) {
-        return None;
-    }
-    let (without_build, build_opt) = match s.split_once('+') {
-        Some((head, build)) => {
-            if build.is_empty() {
+    let parsed = SemVersion::try_parse(text)?;
+    let mut sub = SemVersion::new(0, 0, 0);
+    if let Some((core, pre)) = version.split_once('-') {
+        if let Some((primary, suffix)) = pre.split_once('-') {
+            if primary.is_empty() || suffix.is_empty() {
                 return None;
             }
-            (head, Some(build))
-        }
-        None => (s, None),
-    };
-    let (core, pre_opt) = match without_build.split_once('-') {
-        Some((head, pre)) => (head, Some(pre)),
-        None => (without_build, None),
-    };
-    let mut parts = core.split('.');
-    let major = parse_u64_digits(parts.next()?)?;
-    let minor = parse_u64_digits(parts.next()?)?;
-    let patch = parse_u64_digits(parts.next()?)?;
-    if parts.next().is_some() {
-        return None;
-    }
-
-    let mut pre = Vec::new();
-    let mut sub_pre = Vec::new();
-
-    if let Some(pre_str) = pre_opt {
-        if pre_str.is_empty() {
-            return None;
-        }
-        let mut in_sub = false;
-        for seg in pre_str.split('.') {
-            if seg.is_empty() {
-                return None;
-            }
-            if !in_sub {
-                if let Some((before_dash, after_dash)) = seg.split_once('-') {
-                    if before_dash.is_empty() {
-                        return None;
-                    }
-                    pre.push(parse_pre_id(before_dash)?);
-                    in_sub = true;
-                    for sub_seg in after_dash.split('-') {
-                        sub_pre.push(parse_pre_id(sub_seg)?);
-                    }
-                } else {
-                    pre.push(parse_pre_id(seg)?);
-                }
-            } else {
-                for sub_seg in seg.split('-') {
-                    sub_pre.push(parse_pre_id(sub_seg)?);
-                }
-            }
+            sub = SemVersion::try_parse(&format!("0.0.0-{}", suffix.replace('-', ".")))?;
+            return Some((SemVersion::try_parse(&format!("{core}-{primary}"))?, sub));
         }
     }
-
-    // Launcher beta feeds use `+beta.<N>` metadata (launcher/src-tauri/src/selfupdate/feed.rs).
-    if let Some(build) = build_opt {
-        let lower = build.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("beta.") {
-            if sub_pre.is_empty() && !rest.is_empty() {
-                sub_pre.push(PreId::Text("beta".to_string()));
-                for seg in rest.split('.') {
-                    if let Some(id) = parse_pre_id(seg) {
-                        sub_pre.push(id);
-                    }
-                }
-            }
+    // The updater treats +beta.N as a test build only for a positive 1..9 digit N.
+    if let Some(n) = build.strip_prefix("beta.") {
+        if (1..=9).contains(&n.len()) && !n.starts_with('0') && n.bytes().all(|c| c.is_ascii_digit()) {
+            sub.pre = vec!["beta".into(), n.into()];
         }
     }
-
-    Some(KilnVersion { major, minor, patch, pre, sub_pre })
-}
-
-fn cmp_pre_lists(a: &[PreId], b: &[PreId]) -> Ordering {
-    match (a.is_empty(), b.is_empty()) {
-        (true, true) => Ordering::Equal,
-        (true, false) => Ordering::Greater, // release > prerelease
-        (false, true) => Ordering::Less,    // prerelease < release
-        (false, false) => a.cmp(b),
-    }
-}
-
-impl Ord for KilnVersion {
-    fn cmp(&self, other: &Self) -> Ordering {
-        (self.major, self.minor, self.patch)
-            .cmp(&(other.major, other.minor, other.patch))
-            .then_with(|| cmp_pre_lists(&self.pre, &other.pre))
-            .then_with(|| cmp_pre_lists(&self.sub_pre, &other.sub_pre))
-    }
-}
-
-impl PartialOrd for KilnVersion {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
+    Some((parsed, sub))
 }
 
 /// Compares two Kiln version strings, ordering sub-prereleases like `0.2.0-dev.33.10-beta.1`
 /// strictly before `0.2.0-dev.33.10` and handling multi-digit dev numbers (`33.9 < 33.10`).
 pub fn compare_kiln_versions(a: &str, b: &str) -> Option<Ordering> {
-    Some(parse_kiln_version(a)?.cmp(&parse_kiln_version(b)?))
+    let (base_a, sub_a) = parse_kiln_version(a)?;
+    let (base_b, sub_b) = parse_kiln_version(b)?;
+    Some(base_a.compare(&base_b).then_with(|| sub_a.compare(&sub_b)))
 }
 
 /// Returns `true` when `version` is a recognized Kiln version strictly older than `0.2.0-dev.33.10`
@@ -877,6 +706,61 @@ mod tests {
     }
 
     #[test]
+    fn a_broken_base_does_not_leave_any_chunks_in_the_next_base() {
+        let mut bad = build_base_v6(&grid_coords(0, 25_001), false);
+        *bad.last_mut().unwrap() = 0x90;
+        let good = build_base_v6(&grid_coords(30_000, 1), true);
+        let parsed = scan_bytes(&build_sv2c(&[("base00", bad), ("base01", good)])).unwrap();
+        assert_eq!((parsed.base_count, parsed.unique_l6_chunks, parsed.exceeds_vanilla), (1, 1, false));
+    }
+
+    #[test]
+    fn chunk_and_heap_boundaries_account_for_mip_headroom_and_table_growth() {
+        assert!(!exceeds_vanilla_envelope(24_999, 26.0 - 1.0 / 1_048_576.0));
+        assert!(exceeds_vanilla_envelope(1, 26.0));
+        for n in [24_999, 25_000, 28_992, 32_768, 32_769] {
+            let parsed = scan_bytes(&build_sv2c(&[("base00", build_base_v6(&grid_coords(0, n), true))])).unwrap();
+            assert_eq!(parsed.exceeds_vanilla, n >= 25_000);
+            let table = if n > 32_768 { 4_227_072 } else { 1_056_768 };
+            let bytes = 6_536 + table + 24 + n.div_ceil(1024) * 327_696;
+            assert_eq!(parsed.estimated_l6_mib * 1_048_576.0, bytes as f64);
+        }
+        // 3 mixed bricks: four pointer slots; 2 B check removed before payload alignment.
+        let b = build_base_v6(&[(0, 0, 0, 3, 26)], false);
+        let parsed = scan_bytes(&build_sv2c(&[("base00", b.clone()), ("base01", b)])).unwrap();
+        assert_eq!(parsed.estimated_l6_mib * 1_048_576.0, (6_536 + 1_056_792 + 327_696 + 72 + 3 * 32) as f64);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_save_root_is_skipped_and_the_source_stays_untouched() {
+        let tmp = std::env::temp_dir().join(format!("kiln-voxel-root-{}", std::process::id()));
+        let real = tmp.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let bytes = build_sv2c(&[("base00", build_base_v6(&grid_coords(0, 25_000), true))]);
+        let slot = real.join("world0.ksd");
+        std::fs::write(&slot, &bytes).unwrap();
+        let before = std::fs::metadata(&slot).unwrap().modified().unwrap();
+        let link = tmp.join("linked");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let dirs = [SaveDir { label: "local".into(), path: link.clone(), steam_id: None, recursive: true }];
+        let report = scan_dirs(&dirs);
+        let direct = scan_file(&link.join("world0.ksd"), None);
+        assert!(report.incomplete);
+        let userdata = tmp.join("userdata");
+        std::fs::create_dir_all(&userdata).unwrap();
+        std::os::unix::fs::symlink(&real, userdata.join("123")).unwrap();
+        std::fs::create_dir_all(real.join("1203620/remote")).unwrap();
+        std::fs::write(real.join("1203620/remote/world0.ksd"), &bytes).unwrap();
+        assert!(scan_file(&userdata.join("123/1203620/remote/world0.ksd"), None).is_none());
+        assert!(scan_file(&slot, None).unwrap().exceeds_vanilla);
+        assert_eq!(std::fs::metadata(&slot).unwrap().modified().unwrap(), before);
+        assert_eq!(std::fs::read(&slot).unwrap(), bytes);
+        std::fs::remove_dir_all(tmp).unwrap();
+        assert!(report.worlds.is_empty() && direct.is_none());
+    }
+
+    #[test]
     fn below_threshold_stock_world_is_clean() {
         // 16,709 unique L6 chunks (representative 16 stock altars) -> well below 25,000 / 26 MiB.
         let coords = grid_coords(0, 16_709);
@@ -943,6 +827,86 @@ mod tests {
         assert_eq!(parsed.unique_l6_chunks, 3_000);
         assert!(parsed.estimated_l6_mib >= VANILLA_MIB_THRESHOLD, "mib={}", parsed.estimated_l6_mib);
         assert!(parsed.exceeds_vanilla);
+    }
+
+    #[test]
+    fn streaming_skips_trailing_records_and_checks_work_limits_and_aliases() {
+        struct ReadMeter(Cursor<Vec<u8>>, usize);
+        impl Read for ReadMeter {
+            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+                let n = self.0.read(b)?;
+                self.1 += n;
+                Ok(n)
+            }
+        }
+        impl Seek for ReadMeter {
+            fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> { self.0.seek(pos) }
+        }
+        let mut base = build_base_v6(&grid_coords(0, 1), false);
+        base.resize(2 * 1024 * 1024, 0xab);
+        let mut bytes = build_sv2c(&[("base00", base), ("base01", build_base_v6(&grid_coords(1, 1), true))]);
+        let size = bytes.len() as u64;
+        let mut meter = ReadMeter(Cursor::new(bytes.clone()), 0);
+        let mut budget = VOXEL_V6_HEADER_BYTES + 72;
+        let result = scan_reader(&mut meter, size, &mut budget).unwrap();
+        assert_eq!(budget, 0);
+        assert_eq!(result.base_count, 1);
+        assert!(result.incomplete);
+        assert!(meter.1 < 32_768, "read {} B", meter.1);
+        let start = 40 + read_u32_le(&bytes, 40).unwrap() as usize;
+        bytes.copy_within(start + 8..start + 16, start + 28);
+        let result = scan_bytes(&bytes).unwrap();
+        assert_eq!(result.base_count, 1);
+        assert!(result.incomplete);
+        assert!(scan_reader(&mut meter, MAX_KSD_FILE_BYTES + 1, &mut budget).is_none());
+    }
+
+    #[cfg(feature = "saves")]
+    #[test]
+    fn oversized_zstd_windows_are_rejected_before_decoding() {
+        // Single raw block, unknown content size, 32 MiB window (log 25).
+        let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0, 15 << 3, 9, 0, 0, 42];
+        assert_eq!(zstd::stream::decode_all(&frame[..]).unwrap(), [42]);
+        let mut block = build_s2bh(2, 2, &[], false);
+        block[9] = 1;
+        block.append(&mut frame);
+        assert!(read_block(&block[..], 2, |_, r| {
+            let mut byte = [0];
+            r.read_exact(&mut byte).ok()
+        }).is_none());
+    }
+
+    #[test]
+    fn truncated_containers_and_corrupt_offsets_are_bounded() {
+        let bytes = build_sv2c(&[("base00", build_base_v6(&grid_coords(0, 2), true))]);
+        for end in 0..bytes.len() {
+            assert!(scan_bytes(&bytes[..end]).is_none_or(|w| w.incomplete && !w.exceeds_vanilla));
+        }
+        let dir = 40 + read_u32_le(&bytes, 40).unwrap() as usize;
+        for off in [40, 44, 48, 52, 56, 58, dir, dir + 4, dir + 8, dir + 12] {
+            let mut bad = bytes.clone();
+            bad[off..off + 4].fill(0xff);
+            assert!(scan_bytes(&bad).is_none_or(|w| w.incomplete && w.base_count == 0));
+        }
+    }
+
+    #[test]
+    fn scan_file_budget_is_global_and_skipped_slots_are_not_a_clean_result() {
+        let tmp = std::env::temp_dir().join(format!("kiln-voxel-limit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let source = SaveDir { label: "local".into(), path: tmp.clone(), steam_id: None, recursive: true };
+        for i in 0..MAX_SCANNED_FILES {
+            std::fs::write(tmp.join(format!("world{i}.ksd")), build_sv2c(&[])).unwrap();
+        }
+        std::fs::write(tmp.join("character0.ksd"), b"ignored").unwrap();
+        assert!(!scan_dirs(std::slice::from_ref(&source)).incomplete);
+        let other = tmp.join("second");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("world0.ksd"), build_sv2c(&[])).unwrap();
+        let report = scan_dirs(&[source]);
+        assert!(report.incomplete && report.worlds.is_empty());
+        std::fs::remove_dir_all(tmp).unwrap();
     }
 
     #[test]
@@ -1163,7 +1127,14 @@ mod tests {
 
     #[test]
     fn kiln_version_comparison_handles_dev_and_beta_ordering() {
+        for invalid in ["0.2.0-dev.33.9+bad+build", "0.2.0-dev.33.9+", "0.2.0-dev.33.9+foo..bar", "0.2.0-dev.33.9!", "0.2.0-dev.33.09"] {
+            assert_eq!(compare_kiln_versions(invalid, MIN_SAFE_KILN_VERSION), None, "{invalid}");
+        }
         assert!(is_below_dynamic_voxel_store("0.2.0-dev.32.38"));
+        assert!(is_below_dynamic_voxel_store("0.2.0-dev.32.999999999999999999999"));
+        for suffix in ["beta", "beta.0", "beta.01", "beta.x", "beta.3.2"] {
+            assert!(!is_below_dynamic_voxel_store(&format!("{MIN_SAFE_KILN_VERSION}+{suffix}")));
+        }
         assert!(is_below_dynamic_voxel_store("0.2.0-dev.33.9"));
         assert!(is_below_dynamic_voxel_store("v0.2.0-dev.33.9"));
         assert!(is_below_dynamic_voxel_store("0.2.0-dev.33.10-beta.1"));

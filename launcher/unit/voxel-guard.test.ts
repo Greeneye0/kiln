@@ -4,7 +4,9 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import type { LaunchResult, LogicalSaveSlot, VoxelEnvelopeReport, WorldVoxelEnvelope } from "../src/api/commands";
 import en from "../src/i18n/en.json";
-import { fill, flatten, placeholders } from "../src/i18n/format";
+import { fill, flatten, placeholderTokens, pluralBase, pluralCount, rawIn } from "../src/i18n/format";
+import { canFallBack } from "../src/api/fallback";
+import { isOlder } from "../src/shell/runtimeChange";
 import { isCanceledStart, launchWithPreflight, type StartIo } from "../src/shell/sfiWarnings";
 import {
   compareKilnVersions,
@@ -73,6 +75,18 @@ describe("voxelGuard version comparison", () => {
     expect(isBelowDynamicVoxelStore("0.2.0-dev.33.10+")).toBe(false);
   });
 
+  test("uses numeric dev precedence even when the installed bundle left the library", () => {
+    expect(isOlder("0.2.0-dev.33.9+20261217.abc", "0.2.0-dev.33.10+20261216.def", [])).toBe(true);
+    expect(isOlder("0.2.0-dev.33.11+20261215.abc", "0.2.0-dev.33.10+20261216.def", [])).toBe(false);
+    expect(isBelowDynamicVoxelStore("0.2.0-dev.32.999999999999999999999")).toBe(true);
+    for (const suffix of ["beta", "beta.x", "beta.0", "beta.03", "beta.1.2"]) {
+      expect(compareKilnVersions(MIN_SAFE_KILN_VERSION + "+" + suffix, MIN_SAFE_KILN_VERSION)).toBe(0);
+    }
+    for (const bad of ["0.2.0-dev.33.09", "0.2.0-dev.33.9+", "0.2.0-dev.33.9+foo..bar", "0.2.0-dev.33.9!", "0.2.0-dev.33.9+a+b"]) {
+      expect(compareKilnVersions(bad, MIN_SAFE_KILN_VERSION)).toBeNull();
+    }
+  });
+
   test("orders dev and beta versions consistently with Rust compare_kiln_versions", () => {
     expect(compareKilnVersions("0.2.0-dev.33.9", "0.2.0-dev.33.10-beta.1")).toBe(-1);
     expect(compareKilnVersions("0.2.0-dev.33.10-beta.1", "0.2.0-dev.33.10")).toBe(-1);
@@ -93,10 +107,11 @@ describe("voxelGuard version comparison", () => {
 describe("voxelGuard world formatting and Saves slot matching", () => {
   test("formats world label cleanly in English", () => {
     const enTable = flatten(en);
-    const tEn = (key: string, ...values: unknown[]) => fill(enTable[key], values, "en");
+    const tEn = (key: string, ...values: unknown[]) => fill(rawIn(enTable, key, pluralCount(values), "en")!, values, "en");
     const formatted = formatOvergrownWorld(OVERGROWN_WORLD, tEn as never);
     expect(formatted).toBe("Mega Citadel (35 altars, ~34,000 chunks)");
 
+    expect(formatOvergrownWorld({ ...OVERGROWN_WORLD, baseCount: 1 }, tEn as never)).toBe("Mega Citadel (1 altar, ~34,000 chunks)");
     const unnamed = formatOvergrownWorld({ ...OVERGROWN_WORLD, displayName: null }, tEn as never);
     expect(unnamed).toBe("world0.ksd (35 altars, ~34,000 chunks)");
   });
@@ -249,29 +264,34 @@ describe("launchWithPreflight vanilla voxel guard", () => {
     expect(res.mode).toBe("profile");
   });
 
-  test("does not hang or block vanilla launch if voxelEnvelope IPC fails", async () => {
+  test("a failed scan asks before launching and distinguishes uncertainty from affected worlds", async () => {
     const played: string[] = [];
     let asked = 0;
+    expect(canFallBack("saves_voxel_envelope")).toBe(false);
     const io: StartIo = {
       ...makeIo(REPORT_OVERGROWN, played),
       voxelEnvelope: async () => {
         throw new Error("IPC unavailable");
       },
     };
-    const res = await launchWithPreflight(
-      "client-steam",
-      { mode: "vanilla", profileId: null },
-      async () => true,
-      io,
-      async () => true,
-      async () => true,
-      async () => {
+    await expect(launchWithPreflight("client-steam", { mode: "vanilla" }, async () => true, io,
+      async () => true, async () => true, async (_gameId, report) => {
         asked++;
+        expect(report.incomplete).toBe(true);
+        expect(report.worlds).toEqual([]);
         return false;
-      },
-    );
-    expect(asked).toBe(0);
-    expect(res.mode).toBe("vanilla");
+      })).rejects.toMatchObject({ code: "canceled" });
+    expect(asked).toBe(1);
+    expect(played).toEqual([]);
+
+    const partial = { ...REPORT_EMPTY, incomplete: true };
+    await launchWithPreflight("client-steam", { mode: "vanilla" }, async () => true, makeIo(partial, played),
+      async () => true, async () => true, async (_gameId, report) => {
+        asked++;
+        expect(report).toEqual(partial);
+        return true;
+      });
+    expect(asked).toBe(2);
     expect(played).toEqual(["client-steam:vanilla"]);
   });
 });
@@ -289,13 +309,17 @@ describe("voxelGuard i18n parity across all 11 locales", () => {
       const rules = new Intl.PluralRules(tag);
       const forms = new Set(["other", ...[0, 1, 2, 5, 11, 21].map((n) => rules.select(n))]);
 
+      const scoped = (k: string) => k.startsWith("voxelGuard.") || k.startsWith("saves.needsKiln") || k.includes("voxel-store");
+      const required = Object.keys(english).filter(scoped).flatMap(k =>
+        k.endsWith(".one") ? [] : k.endsWith(".other") ? [...forms].map(f => pluralBase(k) + "." + f) : [k]);
+      expect(Object.keys(table).filter(scoped).sort(), name).toEqual(required.sort());
       for (const [key, text] of Object.entries(english)) {
-        if (!key.startsWith("voxelGuard.") && key !== "saves.needsKilnBadge" && key !== "saves.needsKilnTip") continue;
+        if (!scoped(key)) continue;
         if (key.endsWith(".one")) continue;
         const keys = key.endsWith(".other") ? [...forms].map((f) => key.slice(0, -5) + f) : [key];
         for (const k of keys) {
-          expect(table[k], `${name} ${k}`).toBeTruthy();
-          expect(placeholders(table[k]).sort(), `${name} ${k}`).toEqual(placeholders(english[k] ?? text).sort());
+          expect(table[k]?.trim(), `${name} ${k}`).toBeTruthy();
+          expect(placeholderTokens(table[k]).sort(), `${name} ${k}`).toEqual(placeholderTokens(english[k] ?? text).sort());
         }
       }
       if (tag !== "en") {

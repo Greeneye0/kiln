@@ -9,8 +9,8 @@ import { installNote, runTask, toast, useToasts } from "../ui";
 import { notifyInstall } from "./notices";
 import { blockedLine } from "./RuntimeFailure";
 import { GREENEYE_DLL, GREENEYE_PART, partsWithout } from "./parts";
-import { askRollbackVoxelGuard } from "./sfiWarnings";
-import { isBelowDynamicVoxelStore } from "./voxelGuard";
+import { confirmRollbackVoxelSafety } from "./sfiWarnings";
+import { compareKilnVersions } from "./voxelGuard";
 import { t } from "../i18n";
 
 /** `a` is older than `b`. runtime_list sorts newest first (the version, its build date, then when the bundle was
@@ -19,6 +19,8 @@ import { t } from "../i18n";
 export function isOlder(a: string, b: string, list: RuntimeBundle[]): boolean {
   const i = list.findIndex((x) => x.version === a), j = list.findIndex((x) => x.version === b);
   if (i >= 0 && j >= 0) return i > j;
+  const order = compareKilnVersions(a, b);
+  if (order != null && order !== 0) return order < 0;
   const key = (v: string) => { const [base, build = ""] = v.split("+"); return { n: base.split("-")[0].split(".").map(Number), date: build.split(".")[0] }; };
   const [x, y] = [key(a), key(b)];
   for (let k = 0; k < 3; k++) if ((x.n[k] ?? 0) !== (y.n[k] ?? 0)) return (x.n[k] ?? 0) < (y.n[k] ?? 0);
@@ -88,17 +90,9 @@ export function notifyRuntimeRepair(e: unknown, open: () => void): boolean {
   return true;
 }
 
-/** Checks whether switching/rolling back a client install below 0.2.0-dev.33.10 risks overgrown local saves. */
-async function confirmRollbackVoxelSafety(game: GameInstall, targetVersion: string, current: string | null): Promise<boolean> {
-  if (game.kind !== "client" || targetVersion === current || !isBelowDynamicVoxelStore(targetVersion)) return true;
-  const report = await api.savesVoxelEnvelope(game.id).catch(() => null);
-  if (!report || report.worlds.length === 0) return true;
-  return askRollbackVoxelGuard(game.id, targetVersion, report);
-}
-
 /** Install (or update to, roll back to, or change parts of) `b` in the game, as Runtime's buttons do. */
 export async function installBundle(qc: QueryClient, game: GameInstall, b: RuntimeBundle, bundles: RuntimeBundle[], current: string | null, opts: api.InstallOptions = {}, whatOverride?: string) {
-  if (!(await confirmRollbackVoxelSafety(game, b.version, current))) return false;
+  if (game.kind === "client" && current !== b.version && !(await confirmRollbackVoxelSafety(game.id, b.version))) return false;
   const back = !!current && b.version !== current && isOlder(b.version, current, bundles);
   const what = whatOverride ?? (!current ? t("shell.runtimeChange.installOf", { version: b.version }) : back ? t("shell.runtimeChange.rollbackTo", { version: b.version }) : t("shell.runtimeChange.updateTo", { version: b.version }));
   return runRuntimeChange(qc, game, what, b.version, t("shell.play.kilnInstalled", { version: b.version }),
@@ -112,7 +106,7 @@ export async function installBundle(qc: QueryClient, game: GameInstall, b: Runti
  *  antivirus, inbox 92) is said in its plain words. The one path of the update notice's Update game, its install by
  *  itself after an update (`lead`: why it ran) and (0.2.0-dev.31.12) Play's Update game banner. */
 export async function updateGame(qc: QueryClient, game: GameInstall, version: string, lead?: string) {
-  if (!(await confirmRollbackVoxelSafety(game, version, null))) return false;
+  if (game.kind === "client" && !(await confirmRollbackVoxelSafety(game.id, version))) return false;
   return runRuntimeChange(qc, game, t("shell.runtimeChange.updateTo", { version }), version, t("shell.play.kilnInstalled", { version }),
     () => api.runtimeInstall(game.id, version, {}), lead);
 }

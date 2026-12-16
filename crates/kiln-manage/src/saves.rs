@@ -585,6 +585,25 @@ pub(super) fn backup_into(
     store: &Store<'_>, saves: &[SaveDir], reason: BackupReason, note: Option<&str>, fingerprint: Option<&str>,
     without_mods: Option<WithoutMods>,
 ) -> Result<SaveBackup> {
+    backup_into_checked(store, saves, reason, note, fingerprint, without_mods, None)
+}
+
+/// The list from the warning is only compared against verified copies. Never use
+/// paths supplied by the UI to discover, open or select files to copy.
+pub fn backup_for_voxel_guard(
+    dirs: &DataDirs, install: &GameInstall, note: Option<&str>, expected: &[String],
+) -> Result<SaveBackup> {
+    let _lock = backup_lock(dirs, install)?;
+    let store = client_store(dirs, install, active_profile(dirs, install));
+    let backup = backup_into_checked(&store, &backup_dirs(install)?, BackupReason::Manual, note, None, None, Some(expected))?;
+    prune(dirs, install, None)?;
+    Ok(backup)
+}
+
+fn backup_into_checked(
+    store: &Store<'_>, saves: &[SaveDir], reason: BackupReason, note: Option<&str>, fingerprint: Option<&str>,
+    without_mods: Option<WithoutMods>, expected: Option<&[String]>,
+) -> Result<SaveBackup> {
     let now = SystemTime::now();
     let root = &store.write;
     std::fs::create_dir_all(root)?;
@@ -613,10 +632,30 @@ pub(super) fn backup_into(
             if let (Some(rel), Some(game)) = (kiln_restore_folder(&d.label), store.kiln_root) {
                 d.path = restore_path(game, rel)?;
             }
+            if expected.is_some() && !d.label.starts_with("kiln-") && !voxel_envelope::plain_directory(&d.path) {
+                return Err(Error::new(ErrorCode::Refused, "The save folder is unavailable or linked. Check your worlds and try again."));
+            }
             for (rel, src) in files_of(&d)? {
                 backup_relative(&rel)?;
                 let (size, sha256) = copy_verified(&src, &partial.join(&d.label).join(&rel))?;
                 entries.push(BackupEntry { dir: d.label.clone(), rel, source: src.display().to_string(), size, sha256 });
+            }
+        }
+        if let Some(worlds) = expected {
+            // A failed scan can leave the warning with no known slot names. In
+            // that case a character, sidecar or rolling backup alone is insufficient.
+            let active_world = |entry: &BackupEntry| {
+                entry.size > 0 && !entry.dir.starts_with("kiln-")
+                    && !entry.rel.split('/').any(|p| p.eq_ignore_ascii_case("backup"))
+                    && voxel_envelope::is_world_ksd(entry.rel.rsplit('/').next().unwrap_or_default())
+            };
+            // Windows accepts both separators. Compare path components without
+            // resolving or opening any path supplied by the UI.
+            let copied = |path: &String| entries.iter().any(|entry| {
+                Path::new(&entry.source) == Path::new(path) && active_world(entry)
+            });
+            if !entries.iter().any(active_world) || !worlds.iter().all(copied) {
+                return Err(Error::new(ErrorCode::Refused, "The save list changed. Check your worlds and try the backup again."));
             }
         }
         Ok(())
@@ -2013,6 +2052,35 @@ mod tests {
         std::fs::write(server.join("kiln/data/worlds/3ad85aea/7/world.json"), b"{\"relays\":3}").unwrap();
         let saves = server_backup_dirs(&server, &server.join("savegame"));
         (root.clone(), server, root.join("backups"), saves)
+    }
+
+    #[test]
+    fn voxel_guard_backup_requires_every_warned_world_before_publication() {
+        let (root, server, backups, saves) = server_fixture("voxel-guard");
+        let store = server_store(&backups, "lab");
+        let slot = server.join("savegame/world0.ksd");
+        // Mixed separators from joining the relative save name are valid on Windows.
+        let expected = vec![slot.display().to_string()];
+        let copy = || backup_into_checked(&store, &saves, BackupReason::Manual, None, None, None, Some(&expected));
+        let unknown = || backup_into_checked(&store, &saves, BackupReason::Manual, None, None, None, Some(&[]));
+        assert!(copy().is_err(), "other files alone cannot count as success");
+        assert!(unknown().is_err(), "an incomplete scan still needs a world in the backup");
+        std::fs::write(&slot, []).unwrap();
+        assert!(copy().is_err(), "an empty replacement is not a backup");
+        assert_eq!(std::fs::read_dir(&store.write).unwrap().count(), 0);
+        std::fs::write(&slot, b"synthetic").unwrap();
+        #[cfg(unix)]
+        {
+            let mut linked = saves.clone();
+            let link = server.join("link");
+            std::os::unix::fs::symlink(&linked[0].path, &link).unwrap();
+            linked[0].path = link;
+            assert!(backup_into_checked(&store, &linked, BackupReason::Manual, None, None, None, Some(&[])).is_err());
+        }
+        let backup = copy().unwrap();
+        assert_eq!(backup.reason, BackupReason::Manual);
+        assert_eq!(std::fs::read(store.write.join(backup.id).join(&saves[0].label).join("world0.ksd")).unwrap(), b"synthetic");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// Sets a backup's creation time in its backup.json (the tests' clock: every backup of a test is made in one second).

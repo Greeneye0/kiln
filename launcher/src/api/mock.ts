@@ -1099,6 +1099,23 @@ const defaultSaveSlots = (): SaveSlot[] => [
 ];
 const mockVoxelEnvelopes: Record<string, WorldVoxelEnvelope[]> = {};
 
+function voxelWorlds(gameId: string) {
+  const live = gameSaveFiles(gameId);
+  return (mockVoxelEnvelopes[gameId] ?? []).filter(w => w.exceedsVanilla && live.some(f => f.path === w.path));
+}
+
+function voxelReport(target: unknown): ReportFinding[] {
+  const game = (target as { game?: string } | null)?.game;
+  const worlds = game ? voxelWorlds(game) : [];
+  if (!worlds.length) return [];
+  const slots = worlds.slice(0, 5).map(w => {
+    const file = /^world[0-9]+\.ksd$/i.test(w.file) ? w.file : "world.ksd";
+    return `${file} (${w.baseCount} bases, ${w.uniqueL6Chunks} L6 chunks, ${w.estimatedL6Mib.toFixed(1)} MiB)`;
+  });
+  return [{ id: "voxel-store-over-vanilla", level: "info",
+    text: `Voxel saves:   ${worlds.length} over vanilla limit: ${slots.join(", ")}${worlds.length > 5 ? ` (+${worlds.length - 5} more)` : ""}` }];
+}
+
 function gameSaveFiles(gameId: string): SaveSlot[] {
   return (liveSaveFiles[gameId] ??= defaultSaveSlots());
 }
@@ -2067,7 +2084,16 @@ function doctorFindings(gameId: string): DoctorFinding[] {
 }
 function doctorScanOf(gameId: string): DoctorScan {
   gameOf(gameId);
-  return { gameId, at: new Date().toISOString(), gameRunning: !!live(gameId), steamUpdating: gameId === steamGame.id && doctorVerifying, findings: doctorFindings(gameId),
+  const findings = doctorFindings(gameId);
+  const worlds = voxelWorlds(gameId);
+  if (worlds.length) {
+    const names = worlds.slice(0, 5).map(w => w.displayName || w.file);
+    if (worlds.length > 5) names.push(`(+${worlds.length - 5})`);
+    findings.push({ id: "voxel-store-over-vanilla", check: "voxel-store", level: "info",
+      title: "World exceeds vanilla building memory", text: "Back up your saves before playing without Kiln.",
+      args: { reason: "overVanilla", version: "0.2.0-dev.33.10", worldCount: String(worlds.length), worlds: names.join(", ") } });
+  }
+  return { gameId, at: new Date().toISOString(), gameRunning: !!live(gameId), steamUpdating: gameId === steamGame.id && doctorVerifying, findings,
     history: gameId === steamGame.id ? doctorHistory.map((r) => r.state === "waiting" && !doctorVerifying && !live(gameId) ? { ...r, state: "done" } : { ...r }) : [],
     skipped: live(gameId) ? ["Close the game to check its data files."]
       : gameId === steamGame.id && doctorVerifying ? ["Wait for Steam to finish before checking the game data."] : [] };
@@ -3016,17 +3042,22 @@ const handlers: Record<string, Handler> = {
     const name = /\.zip$/i.test(S(a.path)) ? S(a.path) : `${S(a.path)}.zip`;
     const path = a.destination === "downloads" ? `/home/player/Downloads/${name.split(/[\\/]/).pop()}`
       : a.destination === "automatic" ? `/home/player/.local/state/kiln/${name.split(/[\\/]/).pop()}` : name;
-    return { path, size: 48_213, findings: mockReportFindings, errors: [] } satisfies ReportSaved;
+    return { path, size: 48_213, findings: [...mockReportFindings, ...voxelReport(a.target)], errors: [] } satisfies ReportSaved;
   },
-  report_preview: (a) => mockReportContents(a.exclude),
+  report_preview: (a) => {
+    const contents = mockReportContents(a.exclude);
+    contents.summary += voxelReport(a.target).map(f => f.text + "\n").join("");
+    return contents;
+  },
   report_note: () => null,
-  report_summary: () => [
+  report_summary: (a) => [
     "Kiln support report, 2026-11-10T12:00:00Z",
     "kiln-launcher 0.2.0-dev (mock); Kiln in the game: 0.2.0-dev",
     "OS: Arch Linux; Proton: GE-Proton10-3; Steam Deck: no",
     "Game: client, Steam build 26430253, known to Kiln: yes",
     "Profile: Ember run (4 mods)",
     "Last start: 2026-11-04T12:01:02Z, hooks on",
+    ...voxelReport(a.target).map(f => f.text),
     "Findings:",
     ...mockReportFindings.filter((f) => f.level !== "info").map((f) => `- ${f.text}`),
     "",
@@ -3035,7 +3066,18 @@ const handlers: Record<string, Handler> = {
   // saves
   saves_list: (a) => { const gid = S(a.gameId); gameOf(gid); return clone(gameSaveFiles(gid)); },
   saves_backups: (a) => backups[S(a.gameId)] ?? [],
-  saves_backup: (a) => makeBackup(S(a.gameId), "manual", (a.note as string | null) ?? null),
+  saves_backup: (a) => {
+    const gid = S(a.gameId);
+    if (Array.isArray(a.expectedWorlds)) {
+      if (running[gid]) reject("game_running", "Close the game first.");
+      const files = gameSaveFiles(gid);
+      const active = files.filter(f => f.size > 0 && /^world[0-9]+\.ksd$/i.test(f.file) && !/(^|[\\/])backup[\\/]/i.test(f.path));
+      if (!active.length || a.expectedWorlds.some(path => !active.some(f => f.path === path))) {
+        reject("refused", "The save list changed. Check your worlds and try the backup again.");
+      }
+    }
+    return makeBackup(gid, "manual", (a.note as string | null) ?? null);
+  },
   saves_restore: (a) => {
     if (running[S(a.gameId)]) reject("game_running", "Close the game before restoring.");
     if (!(backups[S(a.gameId)] ?? []).some((b) => b.id === a.backupId)) reject("not_found", "No such backup.");
@@ -3310,7 +3352,7 @@ const handlers: Record<string, Handler> = {
   saves_voxel_envelope: (a) => {
     const gid = S(a.gameId);
     gameOf(gid);
-    const worlds = (mockVoxelEnvelopes[gid] ?? []).filter((w) => w.exceedsVanilla);
+    const worlds = voxelWorlds(gid);
     return {
       worlds: clone(worlds),
       chunkThreshold: 25_000,
@@ -4590,6 +4632,11 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   kilnDataFiles: (gameId = "client-steam") => clone(gameKilnData(gameId)),
   setVoxelEnvelope: (worlds: WorldVoxelEnvelope[], gameId = "client-steam") => {
     mockVoxelEnvelopes[gameId] = clone(worlds);
+    const files = gameSaveFiles(gameId);
+    for (const w of worlds) {
+      if (!files.some(f => f.path === w.path)) files.push({ kind: "world", file: w.file, path: w.path, steamId: w.steamId ?? null,
+        modified: now(), size: Math.max(1, Math.round(w.estimatedL6Mib * 1024 * 1024)) });
+    }
     emitGame(gameId, "status");
   },
   setSaveFiles: (files: SaveSlot[], gameId = "client-steam") => {

@@ -6113,7 +6113,7 @@
     "kilnDataBadge": "Kiln 데이터",
     "steamCloudBadge": "Steam 클라우드",
     "needsKilnBadge": "Kiln 33.10+ 필요",
-    "needsKilnTip": "이 월드는 Enshrouded 바닐라 건축 메모리 한도를 넘었습니다. Kiln {version}+가 자동으로 메모리를 확장하며 Kiln이 없는 플레이어는 참가할 수 없습니다."
+    "needsKilnTip": "이 월드는 건축용 메모리가 더 필요할 수 있습니다. Kiln {version} 이상에서는 메모리를 자동으로 늘립니다. 기본 설정에서는 Kiln이 없는 플레이어가 참가할 수 없습니다."
   },
   "ticks": {
     "now": "지금",
@@ -8556,10 +8556,10 @@
       },
       "voxel-store": {
         "title": "월드가 바닐라 건축 메모리 한도를 초과했습니다",
-        "text": "이 월드는 Enshrouded 바닐라 건축 메모리 한도를 넘었습니다. Kiln {version}+가 건축 메모리를 자동으로 확장합니다. Kiln이 없는 플레이어는 참가할 수 없으며, Kiln 없이 게임을 열기 전에 반드시 세이브를 백업하세요.",
+        "text": "이 월드는 건축용 메모리가 더 필요할 수 있습니다. Kiln {version} 이상에서는 메모리를 자동으로 늘립니다. 기본 설정에서는 Kiln이 없는 플레이어가 참가할 수 없습니다. Kiln 없이 플레이하기 전에 저장 파일을 백업하세요.",
         "worldsNote": "영향받는 로컬 세이브: {worlds}.",
         "cappedTitle": "건축 메모리 확장이 한도에 도달했습니다",
-        "capped": "지난 세션에서 PC의 여유 RAM 확보치 또는 {config}의 {setting} 상한에 도달하여 Kiln이 Enshrouded의 건축 메모리를 더 확장하지 못했습니다. 무거운 앱을 닫거나 {setting} 값을 올려 대형 월드가 안전하게 로드되도록 하세요."
+        "capped": "지난 세션에서 건축용 메모리를 늘리지 못했습니다. 사용 가능한 RAM과 {config}의 {setting} 한도를 확인하세요. {setting} 값을 직접 설정했다면 너무 낮을 수 있습니다."
       }
     },
     "steps": {
@@ -8834,11 +8834,16 @@
     }
   },
   "voxelGuard": {
+    "incompleteTitle": "일부 월드를 확인하지 못했습니다",
+    "incomplete": "모든 저장 파일을 확인하지 못했습니다. Kiln {minVersion} 이상을 사용하지 않고 큰 월드를 열면 다음 자동 저장 때 블록이 영구적으로 사라질 수 있습니다.",
+    "backupFailed": "저장 파일 백업 실패",
     "dangerTitle": "자동 저장 시 월드가 영구 손상될 위험이 있습니다",
     "affectedHeading": {
       "other": "영향받는 월드 ({count}):"
     },
-    "worldItem": "{name} (제단 {altars}개, 약 {chunks:N0}청크)",
+    "worldItem": {
+      "other": "{name} (제단 {altars}개, 약 {chunks:N0}청크)"
+    },
     "backupFirst": "먼저 세이브 백업",
     "backingUp": "백업 중…",
     "backedUp": "세이브 백업 완료",
@@ -8846,14 +8851,14 @@
     "backupDoneHint": "세이브가 백업되었습니다. 세이브 → 백업에서 언제든 복원할 수 있습니다.",
     "vanilla": {
       "title": "월드가 Enshrouded 바닐라 한도를 초과했습니다",
-      "lead": "이 월드들은 Enshrouded 바닐라 건축 메모리 한도를 넘었습니다. Kiln {minVersion}+ 없이 열면 블록이 조용히 누락되거나 텍스처가 번지며 다음 자동 저장 시 건축물이 영구적으로 사라집니다.",
+      "lead": "이 월드는 기본 게임에서 제공하는 건축용 메모리보다 더 많은 메모리가 필요할 수 있습니다. Kiln {minVersion} 이상을 사용하지 않으면 일부 블록이 로드되지 않거나 텍스처가 흐려질 수 있습니다. 이 상태로 자동 저장되면 누락된 블록이 영구적으로 사라질 수 있습니다.",
       "advice": "지금 바로 백업하거나(세이브 → 백업 → 지금 백업) 바닐라 실행 중에는 더 작은 월드만 여세요.",
       "continue": "그래도 바닐라로 실행",
       "backupNote": "바닐라 실행 전 백업"
     },
     "rollback": {
       "title": "이전 버전 Kiln에서는 대형 월드를 불러올 수 없습니다",
-      "lead": "Kiln {version}은(는) {minVersion}보다 이전 버전이라 Enshrouded의 건축 메모리를 확장하지 않습니다. 이 버전으로 해당 월드를 열면 블록이 조용히 누락되거나 텍스처가 번지며 다음 자동 저장 시 영구 손실됩니다.",
+      "lead": "Kiln {version} 버전은 {minVersion}보다 오래되어 건축용 메모리를 늘릴 수 없습니다. 일부 블록이 로드되지 않거나 텍스처가 흐려질 수 있습니다. 이 상태로 자동 저장되면 누락된 블록이 영구적으로 사라질 수 있습니다.",
       "advice": "이전 버전 Kiln으로 전환하기 전에 지금 세이브를 백업하세요(세이브 → 백업 → 지금 백업).",
       "continue": "그래도 롤백 계속",
       "backupNote": "Kiln {version} 롤백 전 백업"
