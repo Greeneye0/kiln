@@ -3071,8 +3071,8 @@ const handlers: Record<string, Handler> = {
     if (Array.isArray(a.expectedWorlds)) {
       if (running[gid]) reject("game_running", "Close the game first.");
       const files = gameSaveFiles(gid);
-      const active = files.filter(f => f.size > 0 && /^world[0-9]+\.ksd$/i.test(f.file) && !/(^|[\\/])backup[\\/]/i.test(f.path));
-      if (!active.length || a.expectedWorlds.some(path => !active.some(f => f.path === path))) {
+      const active = files.filter(f => /^world[0-9]+\.ksd$/i.test(f.file) && !/(^|[\\/])backup[\\/]/i.test(f.path));
+      if (!active.length || active.some(f => !f.size) || a.expectedWorlds.some(path => !active.some(f => f.path === path))) {
         reject("refused", "The save list changed. Check your worlds and try the backup again.");
       }
     }

@@ -390,6 +390,7 @@ pub fn redact(text: &str, r: &Redactor) -> String {
     if r.players_overflow {
         return "Contents withheld: player-name safety limit exceeded.".into();
     }
+    let text = without_voxel_peers(text);
     let mut chars: Vec<char> = text.chars().collect();
     if !r.paths.is_empty() {
         chars = redact_paths(&chars, &r.paths);
@@ -515,6 +516,32 @@ fn hex_paren(s: &str) -> Option<usize> {
     None
 }
 
+/// Remove Kiln.Network's free-form peer list before a user, host or player name
+/// can replace part of its marker. The logger preserves newlines in names.
+fn without_voxel_peers(text: &str) -> std::borrow::Cow<'_, str> {
+    const MARKER: &str = "net: voxel store: world crossed vanilla limit mid-session (";
+    if !text.contains(MARKER) {
+        return text.into();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut peers = false;
+    for line in text.split_inclusive('\n') {
+        if peers && crate::logs::parse_line(line).is_none() {
+            continue;
+        }
+        peers = false;
+        if line.contains(MARKER) && let Some((counts, _)) = line.split_once("; already-connected peer(s)") {
+            out.push_str(counts);
+            out.push_str("; already-connected peer(s): <player>");
+            if line.ends_with('\n') { out.push('\n'); }
+            peers = true;
+        } else {
+            out.push_str(line);
+        }
+    }
+    out.into()
+}
+
 /// Every name [`player_spans`] finds becomes `<player>` in its line.
 fn redact_player_lines(text: &str) -> String {
     if !text.contains("players: ") && !text.contains("net: ") && !text.contains("Kiln.Saves: ") && !text.contains(" client ")
@@ -524,16 +551,6 @@ fn redact_player_lines(text: &str) -> String {
     }
     let mut out = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
-        // Kiln.Network appends a free-form list of names and peer IDs to the mid-session
-        // warning. Remove the list as a whole, without putting it in the player dictionary.
-        if line.contains("net: voxel store: world crossed vanilla limit mid-session (")
-            && let Some((counts, _)) = line.split_once("; already-connected peer(s)")
-        {
-            out.push_str(counts);
-            out.push_str("; already-connected peer(s): <player>");
-            if line.ends_with('\n') { out.push('\n'); }
-            continue;
-        }
         let spans = player_spans(line);
         if spans.is_empty() {
             out.push_str(line);
@@ -564,6 +581,7 @@ pub fn player_names(text: &str) -> Vec<String> {
 }
 
 fn bounded_player_names(text: &str) -> (Vec<String>, bool) {
+    let text = without_voxel_peers(text);
     let mut names = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for line in text.lines() {

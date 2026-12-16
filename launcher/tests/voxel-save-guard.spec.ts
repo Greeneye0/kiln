@@ -239,6 +239,16 @@ test("Saves page displays Needs Kiln 33.10+ badge only on overgrown worlds", asy
   await expect(badges.first()).toHaveAttribute("title", /0\.2\.0-dev\.33\.10/);
 });
 
+test("Saves still warns when a world in an extra Steam folder has no archive row", async ({ page }) => {
+  await open(page);
+  const m = mock(page);
+  await m.setVoxelEnvelope([OVERGROWN_WORLD]);
+  await m.plan("saves_slots", { result: [] });
+  await page.evaluate(() => { window.location.hash = "#/saves"; });
+  await expect(page.getByTestId("voxel-guard-unlisted")).toContainText("Mega Citadel");
+  await expect(page.getByTestId("voxel-guard-unlisted")).toContainText("0.2.0-dev.33.10");
+});
+
 test("failed scan gives an uncertainty warning and Enter cancels by default", async ({ page }) => {
   await open(page);
   const m = mock(page);
@@ -253,6 +263,24 @@ test("failed scan gives an uncertainty warning and Enter cancels by default", as
   await expect(page.getByTestId("voxel-guard-cancel")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("vanilla-voxel-guard")).toHaveCount(0);
+  expect(await m.calls("launch_play")).toBe(0);
+});
+
+test("backup cannot claim success when an unchecked slot disappeared after a partial scan", async ({ page }) => {
+  await open(page);
+  const m = mock(page);
+  await m.setVoxelEnvelope([OVERGROWN_WORLD]);
+  const unchecked = "userdata/12345678/1203620/remote/world1.ksd";
+  await m.plan("saves_voxel_envelope", { result: {
+    worlds: [OVERGROWN_WORLD], incomplete: true, uncheckedWorlds: [unchecked],
+    minSafeKilnVersion: "0.2.0-dev.33.10", chunkThreshold: 25000, mibThreshold: 26,
+  } });
+  await triggerPlayVanilla(page);
+  await expect(page.getByTestId("voxel-guard-incomplete")).toBeVisible();
+  await page.getByTestId("voxel-guard-backup").click();
+  await expect(page.getByTestId("voxel-guard-backup-error")).toContainText("save list changed");
+  await expect(page.getByTestId("voxel-guard-backup-done")).toHaveCount(0);
+  await page.getByTestId("voxel-guard-cancel").click();
   expect(await m.calls("launch_play")).toBe(0);
 });
 

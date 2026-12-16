@@ -251,37 +251,74 @@ pub(super) fn local_settings_dirs(install: &GameInstall) -> Vec<PathBuf> {
 
 /// The folders holding this client's saves, given the Steam roots (servers keep theirs in the server folder: none).
 pub fn save_dirs_in(install: &GameInstall, roots: &[SteamRoot]) -> Vec<SaveDir> {
+    discover_save_dirs(install, roots, false).0
+}
+
+/// The voxel guard must distinguish an unused save location from one that
+/// could not be checked. Check each component below the Steam or profile root
+/// before listing children, including moved Windows Saved Games folders.
+fn discover_save_dirs(install: &GameInstall, roots: &[SteamRoot], guarded: bool) -> (Vec<SaveDir>, bool) {
+    fn available(path: &Path, levels: usize, incomplete: &mut bool) -> bool {
+        if levels > 1 && let Some(parent) = path.parent() && !available(parent, levels - 1, incomplete) {
+            return false;
+        }
+        match std::fs::symlink_metadata(path) {
+            Ok(md) if md.is_dir() && !crate::quick::import_is_link(&md) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            _ => { *incomplete = true; false }
+        }
+    }
     let mut out: Vec<SaveDir> = Vec::new();
     if install.kind != GameKind::Client {
-        return out;
+        return (out, false);
     }
+    let mut incomplete = false;
+    let mut remaining = voxel_envelope::MAX_VISITED_ENTRIES;
+    let mut seen = std::collections::HashSet::new();
     let preferred: Vec<SteamRoot> = match install.library.as_deref().and_then(|l| steam::root_of_library(roots, l)) {
         Some(r) => vec![r],
         None => roots.to_vec(),
     };
     for r in &preferred {
-        let mut users: Vec<PathBuf> = std::fs::read_dir(r.path.join("userdata")).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        let userdata = r.path.join("userdata");
+        if guarded && !available(&userdata, 1, &mut incomplete) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(userdata) else { incomplete |= guarded; continue };
+        let mut users = Vec::new();
+        for entry in entries {
+            if guarded {
+                if remaining == 0 { incomplete = true; break; }
+                remaining -= 1;
+            }
+            match entry {
+                Ok(e) => users.push(e.path()),
+                Err(_) => incomplete |= guarded,
+            }
+        }
         users.sort();
         for u in users {
             let Some(id) = u.file_name().and_then(|n| n.to_str()).filter(|n| n.bytes().all(|b| b.is_ascii_digit())) else {
                 continue;
             };
             let remote = u.join(install.app_id.to_string()).join("remote");
-            if remote.is_dir() && !out.iter().any(|d| d.steam_id.as_deref() == Some(id)) {
+            let present = if guarded { available(&remote, 3, &mut incomplete) } else { remote.is_dir() };
+            if present && seen.insert(id.to_string()) {
                 out.push(SaveDir { label: format!("steam-{id}"), path: remote, steam_id: Some(id.to_string()), recursive: false });
             }
         }
     }
     for (i, d) in local_settings_dirs(install).into_iter().enumerate() {
-        if d.is_dir() {
+        let present = if guarded { available(&d, if i == 0 { 3 } else { 2 }, &mut incomplete) } else { d.is_dir() };
+        if present {
             out.push(SaveDir { label: if i == 0 { "local".into() } else { format!("local{}", i + 1) }, path: d, steam_id: None, recursive: true });
         }
     }
     let characters = install.path.join("kiln").join("data").join("characters");
-    if characters.is_dir() {
+    if !guarded && characters.is_dir() {
         out.push(SaveDir { label: "kiln-characters".into(), path: characters, steam_id: None, recursive: false });
     }
-    out
+    (out, incomplete)
 }
 
 #[cfg(test)]
@@ -301,6 +338,14 @@ pub fn save_dirs(install: &GameInstall) -> Result<Vec<SaveDir>> {
         return Ok(d);
     }
     Ok(save_dirs_in(install, &steam::roots().unwrap_or_default()))
+}
+
+fn guard_dirs(install: &GameInstall) -> Result<(Vec<SaveDir>, bool)> {
+    #[cfg(test)]
+    if let Some(d) = TEST_SAVE_DIRS.with(|d| d.borrow().clone()) {
+        return Ok((d, false));
+    }
+    Ok(discover_save_dirs(install, &steam::roots()?, true))
 }
 
 /// (0.2.0-dev.32.8) Kiln's own records of the client's worlds, outside the save files, that a world's Kiln content
@@ -353,29 +398,39 @@ pub fn backup_dirs(install: &GameInstall) -> Result<Vec<SaveDir>> {
 
 /// (relative path, absolute path) of every file in a SaveDir.
 pub(super) fn files_of(d: &SaveDir) -> Result<Vec<(String, PathBuf)>> {
+    files_of_checked(d, false)
+}
+
+fn files_of_checked(d: &SaveDir, guarded: bool) -> Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
-    walk(&d.path, "", d.recursive, &mut out)?;
+    walk(&d.path, "", d.recursive, guarded, &mut out)?;
     out.sort();
     Ok(out)
 }
 
-fn walk(dir: &Path, prefix: &str, recursive: bool, out: &mut Vec<(String, PathBuf)>) -> Result<()> {
+fn walk(dir: &Path, prefix: &str, recursive: bool, guarded: bool, out: &mut Vec<(String, PathBuf)>) -> Result<()> {
     let rd = match std::fs::read_dir(dir) {
         Ok(rd) => rd,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if !guarded && e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e.into()),
     };
     for e in rd {
         let e = e?;
         let name = e.file_name().to_string_lossy().into_owned();
         let rel = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
-        let ft = std::fs::symlink_metadata(e.path())?.file_type();
+        let md = std::fs::symlink_metadata(e.path())?;
+        if guarded && (crate::quick::import_is_link(&md) || e.file_name().to_str().is_none()
+            || (voxel_envelope::is_world_ksd(&name) && !md.is_file()))
+        {
+            return Err(Error::new(ErrorCode::Refused, "A save entry could not be copied safely. Check your worlds and try again."));
+        }
+        let ft = md.file_type();
         if ft.is_file() {
             if !name.ends_with(".kiln-tmp") && !name.ends_with(".kiln-editor-lock") {
                 out.push((rel, e.path()));
             }
         } else if ft.is_dir() && recursive {
-            walk(&e.path(), &rel, true, out)?;
+            walk(&e.path(), &rel, true, guarded, out)?;
         }
     }
     Ok(())
@@ -591,11 +646,16 @@ pub(super) fn backup_into(
 /// The list from the warning is only compared against verified copies. Never use
 /// paths supplied by the UI to discover, open or select files to copy.
 pub fn backup_for_voxel_guard(
-    dirs: &DataDirs, install: &GameInstall, note: Option<&str>, expected: &[String],
+    dirs: &DataDirs, install: &GameInstall, roots: &[SteamRoot], note: Option<&str>, expected: &[String],
 ) -> Result<SaveBackup> {
     let _lock = backup_lock(dirs, install)?;
     let store = client_store(dirs, install, active_profile(dirs, install));
-    let backup = backup_into_checked(&store, &backup_dirs(install)?, BackupReason::Manual, note, None, None, Some(expected))?;
+    let (saves, incomplete) = discover_save_dirs(install, roots, true);
+    if incomplete {
+        return Err(Error::new(ErrorCode::Refused, "The save folders could not all be checked. Check your worlds and try again."));
+    }
+    let sources = with_kiln_world_dirs(install, &saves);
+    let backup = backup_into_checked(&store, &sources, BackupReason::Manual, note, None, None, Some(expected))?;
     prune(dirs, install, None)?;
     Ok(backup)
 }
@@ -632,10 +692,11 @@ fn backup_into_checked(
             if let (Some(rel), Some(game)) = (kiln_restore_folder(&d.label), store.kiln_root) {
                 d.path = restore_path(game, rel)?;
             }
-            if expected.is_some() && !d.label.starts_with("kiln-") && !voxel_envelope::plain_directory(&d.path) {
+            let guarded = expected.is_some() && !d.label.starts_with("kiln-");
+            if guarded && !voxel_envelope::plain_directory(&d.path) {
                 return Err(Error::new(ErrorCode::Refused, "The save folder is unavailable or linked. Check your worlds and try again."));
             }
-            for (rel, src) in files_of(&d)? {
+            for (rel, src) in files_of_checked(&d, guarded)? {
                 backup_relative(&rel)?;
                 let (size, sha256) = copy_verified(&src, &partial.join(&d.label).join(&rel))?;
                 entries.push(BackupEntry { dir: d.label.clone(), rel, source: src.display().to_string(), size, sha256 });
@@ -645,7 +706,7 @@ fn backup_into_checked(
             // A failed scan can leave the warning with no known slot names. In
             // that case a character, sidecar or rolling backup alone is insufficient.
             let active_world = |entry: &BackupEntry| {
-                entry.size > 0 && !entry.dir.starts_with("kiln-")
+                !entry.dir.starts_with("kiln-")
                     && !entry.rel.split('/').any(|p| p.eq_ignore_ascii_case("backup"))
                     && voxel_envelope::is_world_ksd(entry.rel.rsplit('/').next().unwrap_or_default())
             };
@@ -654,7 +715,8 @@ fn backup_into_checked(
             let copied = |path: &String| entries.iter().any(|entry| {
                 Path::new(&entry.source) == Path::new(path) && active_world(entry)
             });
-            if !entries.iter().any(active_world) || !worlds.iter().all(copied) {
+            if !entries.iter().any(active_world) || entries.iter().any(|entry| entry.size == 0 && active_world(entry))
+                || !worlds.iter().all(copied) {
                 return Err(Error::new(ErrorCode::Refused, "The save list changed. Check your worlds and try the backup again."));
             }
         }
@@ -2052,6 +2114,41 @@ mod tests {
         std::fs::write(server.join("kiln/data/worlds/3ad85aea/7/world.json"), b"{\"relays\":3}").unwrap();
         let saves = server_backup_dirs(&server, &server.join("savegame"));
         (root.clone(), server, root.join("backups"), saves)
+    }
+
+    #[test]
+    fn voxel_guard_does_not_certify_a_different_slot_after_a_partial_scan() {
+        let (root, server, backups, saves) = server_fixture("voxel-guard-partial");
+        let store = server_store(&backups, "lab");
+        let slot = server.join("savegame/world0.ksd");
+        let other = server.join("savegame/world1.ksd");
+        std::fs::write(&slot, b"synthetic").unwrap();
+        std::fs::write(&other, []).unwrap();
+        let copy = || backup_into_checked(&store, &saves, BackupReason::Manual, None, None, None, Some(&[]));
+        assert!(copy().is_err(), "one copied world cannot cover a second empty slot");
+        std::fs::remove_file(&other).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&slot, &other).unwrap();
+            assert!(copy().is_err(), "a linked world cannot silently disappear from a backup");
+            std::fs::remove_file(&other).unwrap();
+        }
+        #[cfg(windows)]
+        {
+            let link = server.join("savegame/linked");
+            crate::util::test_junction(&link, &server.join("kiln"));
+            assert!(copy().is_err(), "a junction must not be followed into another tree");
+            std::fs::remove_dir(&link).unwrap();
+        }
+        let expected = [slot.display().to_string(), other.display().to_string()];
+        let both = || backup_into_checked(&store, &saves, BackupReason::Manual, None, None, None, Some(&expected));
+        assert!(both().is_err(), "a missing second world cannot be replaced by the first");
+        assert_eq!(std::fs::read_dir(&store.write).unwrap().count(), 0);
+        std::fs::write(&other, b"second").unwrap();
+        let copied = store.write.join(both().unwrap().id).join(&saves[0].label);
+        assert_eq!(std::fs::read(copied.join("world0.ksd")).unwrap(), b"synthetic");
+        assert_eq!(std::fs::read(copied.join("world1.ksd")).unwrap(), b"second");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

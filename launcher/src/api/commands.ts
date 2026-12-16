@@ -3430,6 +3430,7 @@ export interface WorldVoxelEnvelope {
 }
 export interface VoxelEnvelopeReport {
   incomplete?: boolean;
+  uncheckedWorlds?: string[];
   worlds: WorldVoxelEnvelope[];
   chunkThreshold: number;
   mibThreshold: number;

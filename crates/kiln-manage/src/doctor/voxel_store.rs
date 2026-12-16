@@ -107,7 +107,12 @@ pub fn parse_voxel_store_log(text: &str) -> VoxelStoreLogSummary {
         }
         if let Some(fields) = after_side(body, "voxel store: expansion capped/exhausted (side=")
             && let Some((reason, values)) = fields.strip_prefix("reason=").and_then(|s| s.split_once(", req="))
-            && !reason.is_empty()
+            // Only the fixed strings from the build service's deny_reason_text
+            // can be copied into a public report.
+            && matches!(reason, "VirtualAlloc failed" | "tlsf_add_pool failed"
+                | "single allocation exceeds 4 GiB TLSF limit" | "configured voxelStoreMaxMiB ceiling reached"
+                | "OS safe memory headroom exhausted" | "allocator frozen or destroying"
+                | "allocation still failed after expansion")
             && counters(values, &[" B, pools=", ", capacity=", " MiB, osAvail=", " MiB)"])
         {
             out.capped_or_exhausted = true;
@@ -117,7 +122,7 @@ pub fn parse_voxel_store_log(text: &str) -> VoxelStoreLogSummary {
             && counters(values.split(';').next().unwrap_or_default(), &[", physical=", " MiB, chunks=", ", pendingMips=", ")"])
         {
             out.exceeded_vanilla = true;
-            out.last_exceeded_line = Some(body.to_string());
+            out.last_exceeded_line = Some(body.split(';').next().unwrap_or_default().to_string());
         } else if let Some(values) = after_side(body, "voxel store: expanded (side=").and_then(|s| s.strip_prefix("pools="))
             && counters(values, &[", added=", " MiB, capacity=", " MiB, physical=", " MiB, chunks=", ", osAvail=", " MiB)"])
         {
@@ -379,6 +384,35 @@ pub(crate) fn report_entries(
 mod tests {
     use super::*;
     use crate::saves::voxel_envelope::WorldVoxelEnvelope;
+
+    #[test]
+    fn network_peer_list_is_removed_before_word_redaction_can_change_the_marker() {
+        let text = "[W 12:10:00.000] [kiln] net: voxel store: world crossed vanilla limit mid-session (39 MiB, 31200 chunks, 2 pool(s)); already-connected peer(s) cannot load chunks past vanilla's ceiling without losing blocks or smearing textures: PrivatePlayer (vanilla), 0xabcdef (Kiln < 33.10 / dynamic off)\n[I 12:10:00.010] [kiln] next line\n";
+        let mut redactor = crate::report::Redactor::new(None, None, None);
+        redactor.add_players_from("[I 12:00:00.000] [kiln] net: world (0x80) joined with Kiln");
+        let red = crate::report::redact(text, &redactor);
+        assert!(red.contains("31200 chunks") && red.contains("next line"), "{red}");
+        assert!(!red.contains("PrivatePlayer") && !red.contains("0xabcdef"), "{red}");
+        let split = text.replace("PrivatePlayer", "Private\nOtherPlayer");
+        let red = crate::report::redact(&split, &crate::report::Redactor::default());
+        assert!(!red.contains("OtherPlayer") && !red.contains("0xabcdef") && red.contains("next line"), "{red}");
+    }
+
+    #[test]
+    fn only_build_service_cap_reasons_can_enter_the_report_summary() {
+        let event = |reason: &str| parse_voxel_store_log(&format!(
+            "[W 12:05:10.000] [service:kiln-build.dll] voxel store: expansion capped/exhausted (side=unknown, reason={reason}, req=327688 B, pools=4, capacity=256 MiB, osAvail=512 MiB)"
+        ));
+        for reason in [
+            "VirtualAlloc failed", "tlsf_add_pool failed", "single allocation exceeds 4 GiB TLSF limit",
+            "configured voxelStoreMaxMiB ceiling reached", "OS safe memory headroom exhausted",
+            "allocator frozen or destroying", "allocation still failed after expansion",
+        ] {
+            assert!(event(reason).capped_or_exhausted, "{reason}");
+        }
+        let log = event("PrivatePlayer at /home/anotherperson");
+        assert!(!log.any());
+    }
 
     #[test]
     fn network_gate_is_evidence_even_if_the_native_log_has_rolled_off() {
@@ -668,6 +702,8 @@ mod tests {
             game.join("kiln/logs/kiln.log"),
             "\
 [I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 43)
+[I 12:00:00.200] [kiln] net: mid-session (0x80) joined with Kiln
+[W 12:00:01.000] [kiln] net: voxel store: world crossed vanilla limit mid-session (39 MiB, 31200 chunks, 2 pool(s)); already-connected peer(s) cannot load chunks past vanilla's ceiling without losing blocks or smearing textures: PrivatePlayer (vanilla), 0xabcdef (Kiln < 33.10 / dynamic off)
 [I 12:01:00.000] [service:kiln-build.dll] voxel store: expanded (side=server, pools=2, added=32 MiB, capacity=70 MiB, physical=39 MiB, chunks=31200, osAvail=12000 MiB)
 [W 12:01:00.100] [service:kiln-build.dll] voxel store: world exceeded vanilla limit (pools=2, physical=39 MiB, chunks=31200, pendingMips=0); players without Kiln 0.2.0-dev.33.10+ cannot join without losing bases or smearing textures
 [W 12:02:00.000] [service:kiln-build.dll] voxel store: expansion capped/exhausted (side=server, reason=configured voxelStoreMaxMiB ceiling reached, req=327688 B, pools=4, capacity=256 MiB, osAvail=512 MiB)
@@ -696,6 +732,12 @@ mod tests {
         assert!(rep_hit.findings.iter().any(|f| f.id == "voxel-store-over-vanilla" && f.level == Level::Info));
         assert!(rep_hit.summary.contains("Voxel store:"));
         assert!(rep_hit.summary.contains("incomplete scan of local world slots"));
+        let (_, attachment) = rep_hit.files.iter().find(|(name, _)| name == "game/kiln/logs/kiln.log").unwrap();
+        assert!(String::from_utf8_lossy(attachment).contains("31200 chunks"));
+        for (_, bytes) in &rep_hit.files {
+            let text = String::from_utf8_lossy(bytes);
+            assert!(!text.contains("PrivatePlayer") && !text.contains("0xabcdef"));
+        }
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

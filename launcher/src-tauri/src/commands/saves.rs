@@ -24,7 +24,7 @@ pub async fn saves_list(game_id: String) -> Result<Vec<SaveSlot>, Error> {
 
 #[tauri::command]
 pub async fn saves_voxel_envelope(game_id: String) -> Result<VoxelEnvelopeReport, Error> {
-    blocking(move || Ok(voxel_envelope::scan_install(&crate::state::game(&game_id)?))).await
+    blocking(move || Ok(voxel_envelope::scan_install_in(&crate::state::game(&game_id)?, &crate::state::save_roots()?))).await
 }
 
 #[tauri::command]
@@ -37,11 +37,12 @@ pub async fn saves_backup(game_id: String, note: Option<String>, expected_worlds
     blocking(move || {
         let note = note.as_deref().map(str::trim).filter(|n| !n.is_empty());
         let game = crate::state::game(&game_id)?;
+        let roots = crate::state::save_roots()?;
         if let Some(worlds) = expected_worlds {
             crate::state::refuse_running(&game)?;
-            return saves::backup_for_voxel_guard(&dirs()?, &game, note, &worlds);
+            return saves::backup_for_voxel_guard(&dirs()?, &game, &roots, note, &worlds);
         }
-        saves::backup(&dirs()?, &game, BackupReason::Manual, note)
+        saves::backup_from(&dirs()?, &game, &saves::backup_dirs_in(&game, &roots), BackupReason::Manual, note, None)
     })
     .await
 }
@@ -51,7 +52,8 @@ pub async fn saves_restore(game_id: String, backup_id: String) -> Result<(), Err
     blocking(move || {
         let g = crate::state::game(&game_id)?;
         crate::state::refuse_running(&g)?;
-        saves::restore(&dirs()?, &g, &backup_id)
+        let saves = saves::backup_dirs_in(&g, &crate::state::save_roots()?);
+        saves::restore_to(&dirs()?, &g, &saves, &backup_id)
     })
     .await
 }

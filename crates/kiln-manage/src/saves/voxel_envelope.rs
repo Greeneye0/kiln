@@ -40,7 +40,7 @@ const MAX_KSD_FILE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_DIR_ENTRIES: usize = 4_096;
 const MAX_ENTRY_NAME_BYTES: usize = 256;
 // Bound work across all slots, including overlapping bases and directories without any saves.
-const MAX_VISITED_ENTRIES: usize = 16_384;
+pub(super) const MAX_VISITED_ENTRIES: usize = 16_384;
 const MAX_TOTAL_VOXEL_BYTES: usize = 256 * 1024 * 1024;
 #[cfg(feature = "saves")]
 const MAX_WINDOW_LOG: u32 = 24; // 16 MiB of decoder history, independent of the claimed frame size
@@ -96,6 +96,9 @@ pub struct VoxelEnvelopeReport {
     /// A slot could not be checked completely. Never describe this as a clean scan.
     #[serde(default)]
     pub incomplete: bool,
+    /// Local-only backup requirements for slots whose size could not be determined.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unchecked_worlds: Vec<String>,
     pub chunk_threshold: u32,
     pub mib_threshold: f64,
     pub min_safe_kiln_version: String,
@@ -106,6 +109,7 @@ impl Default for VoxelEnvelopeReport {
         Self {
             worlds: Vec::new(),
             incomplete: false,
+            unchecked_worlds: Vec::new(),
             chunk_threshold: VANILLA_CHUNK_THRESHOLD,
             mib_threshold: VANILLA_MIB_THRESHOLD,
             min_safe_kiln_version: MIN_SAFE_KILN_VERSION.to_string(),
@@ -455,8 +459,10 @@ pub(crate) fn is_world_ksd(name: &str) -> bool {
     !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
+#[derive(Default)]
 struct Walk {
     files: Vec<(PathBuf, Option<String>)>,
+    unchecked_worlds: Vec<String>,
     visited: usize,
     incomplete: bool,
 }
@@ -483,19 +489,29 @@ impl Walk {
             self.visited += 1;
             let Ok(entry) = entry else { self.incomplete = true; continue };
             let path = entry.path();
-            let Some(name) = path.file_name().and_then(|s| s.to_str()) else { continue };
-            let Ok(md) = std::fs::symlink_metadata(&path) else { self.incomplete = true; continue };
-            if crate::quick::import_is_link(&md) {
-                self.incomplete |= is_world_ksd(name);
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                self.incomplete |= source.recursive;
+                continue;
+            };
+            let world = is_world_ksd(name);
+            if world && self.files.len() + self.unchecked_worlds.len() >= MAX_SCANNED_FILES {
+                self.incomplete = true;
+                return;
+            }
+            let Ok(md) = std::fs::symlink_metadata(&path) else {
+                self.incomplete = true;
+                if world { self.unchecked_worlds.push(path.display().to_string()); }
+                continue;
+            };
+            let recurse = source.recursive && (include_backups || !name.eq_ignore_ascii_case("backup"));
+            if crate::quick::import_is_link(&md) || (world && !md.is_file()) {
+                self.incomplete |= world || recurse;
+                if world { self.unchecked_worlds.push(path.display().to_string()); }
                 continue;
             }
-            if md.is_file() && is_world_ksd(name) {
-                if self.files.len() >= MAX_SCANNED_FILES {
-                    self.incomplete = true;
-                    return;
-                }
+            if world {
                 self.files.push((path, source.steam_id.clone()));
-            } else if md.is_dir() && source.recursive && (include_backups || !name.eq_ignore_ascii_case("backup")) {
+            } else if md.is_dir() && recurse {
                 self.collect(&path, source, include_backups, depth + 1);
             }
         }
@@ -504,20 +520,25 @@ impl Walk {
 
 /// Scans only active world slots unless explicitly asked to include rolling backups.
 pub fn scan_dirs_with_options(dirs: &[SaveDir], include_backups: bool) -> VoxelEnvelopeReport {
-    let mut walk = Walk { files: Vec::new(), visited: 0, incomplete: false };
+    let mut walk = Walk::default();
     for source in dirs.iter().filter(|d| !d.label.starts_with("kiln-")) {
         walk.collect(&source.path, source, include_backups, 0);
     }
     let mut remaining = MAX_TOTAL_VOXEL_BYTES;
-    let mut report = VoxelEnvelopeReport { incomplete: walk.incomplete, ..Default::default() };
+    let mut report = VoxelEnvelopeReport {
+        incomplete: walk.incomplete, unchecked_worlds: walk.unchecked_worlds, ..Default::default()
+    };
     for (path, id) in walk.files {
         if let Some((world, partial)) = scan_slot(&path, id, &mut remaining) {
             report.incomplete |= partial;
             if world.exceeds_vanilla {
                 report.worlds.push(world);
+            } else if partial {
+                report.unchecked_worlds.push(world.path);
             }
         } else {
             report.incomplete = true;
+            report.unchecked_worlds.push(path.display().to_string());
         }
     }
     report.worlds.sort_by(|a, b| a.file.cmp(&b.file).then_with(|| a.path.cmp(&b.path)));
@@ -531,10 +552,13 @@ pub fn scan_dirs(dirs: &[SaveDir]) -> VoxelEnvelopeReport {
 
 /// Scans a client install's save folders under the supplied Steam roots.
 pub fn scan_install_in(install: &GameInstall, roots: &[SteamRoot]) -> VoxelEnvelopeReport {
-    if install.kind != GameKind::Client {
-        return VoxelEnvelopeReport::default();
-    }
-    scan_dirs(&saves::save_dirs_in(install, roots))
+    scan_discovered(saves::discover_save_dirs(install, roots, true))
+}
+
+fn scan_discovered((dirs, incomplete): (Vec<SaveDir>, bool)) -> VoxelEnvelopeReport {
+    let mut report = scan_dirs(&dirs);
+    report.incomplete |= incomplete;
+    report
 }
 
 /// Scans a client install's save folders (respecting test save dir overrides).
@@ -542,8 +566,8 @@ pub fn scan_install(install: &GameInstall) -> VoxelEnvelopeReport {
     if install.kind != GameKind::Client {
         return VoxelEnvelopeReport::default();
     }
-    match saves::save_dirs(install) {
-        Ok(dirs) => scan_dirs(&dirs),
+    match saves::guard_dirs(install) {
+        Ok(discovered) => scan_discovered(discovered),
         Err(_) => VoxelEnvelopeReport { incomplete: true, ..Default::default() },
     }
 }
@@ -891,6 +915,70 @@ mod tests {
     }
 
     #[test]
+    fn install_discovery_distinguishes_missing_folders_from_failed_checks() {
+        let tmp = std::env::temp_dir().join(format!("kiln-voxel-discovery-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        #[cfg(windows)]
+        saves::TEST_SAVED_GAMES.with(|p| *p.borrow_mut() = Some(tmp.join("Moved")));
+        let install = GameInstall {
+            id: "fixture".into(), kind: GameKind::Client, path: tmp.join("game"), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: Some(tmp.join("pfx")),
+            build_id: None, exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Native, source: "manual".into(),
+        };
+        let roots = [SteamRoot { path: tmp.join("steam"), flavor: crate::steam::SteamFlavor::Native }];
+        let user = roots[0].path.join("userdata/123");
+        std::fs::create_dir_all(&user).unwrap();
+        assert!(!scan_install_in(&install, &roots).incomplete);
+        let app = user.join(install.app_id.to_string());
+        std::fs::write(&app, b"unreadable subtree").unwrap();
+        assert!(scan_install_in(&install, &roots).incomplete);
+        std::fs::remove_file(&app).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(tmp.join("missing"), &app).unwrap();
+            assert!(scan_install_in(&install, &roots).incomplete);
+            std::fs::remove_file(&app).unwrap();
+        }
+        #[cfg(windows)]
+        {
+            let target = tmp.join("outside");
+            std::fs::create_dir_all(target.join("remote")).unwrap();
+            std::fs::write(target.join("remote/world0.ksd"), build_sv2c(&[])).unwrap();
+            crate::util::test_junction(&app, &target);
+            assert!(scan_install_in(&install, &roots).incomplete);
+            assert!(scan_file(&app.join("remote/world0.ksd"), None).is_none());
+            std::fs::remove_dir(&app).unwrap();
+        }
+        let remote = app.join("remote");
+        std::fs::create_dir_all(&remote).unwrap();
+        std::fs::write(remote.join("world0.ksd"), build_sv2c(&[])).unwrap();
+        let bad = remote.join("world1.ksd");
+        std::fs::write(&bad, b"SV2C").unwrap();
+        let partial = scan_install_in(&install, &roots);
+        assert!(partial.incomplete);
+        assert_eq!(partial.unchecked_worlds.len(), 1);
+        assert_eq!(Path::new(&partial.unchecked_worlds[0]), bad);
+
+        // The launcher can supply an extra Steam root outside automatic discovery.
+        // Both the warning and its backup must use exactly that root.
+        let bytes = build_sv2c(&[("base00", build_base_v6(&grid_coords(0, 25_000), true))]);
+        std::fs::write(remote.join("world0.ksd"), &bytes).unwrap();
+        let mut report = scan_install_in(&install, &roots);
+        assert_eq!(report.worlds.len(), 1);
+        let mut expected = std::mem::take(&mut report.unchecked_worlds);
+        expected.push(report.worlds[0].path.clone());
+        let dirs = crate::paths::DataDirs::at(tmp.join("data"));
+        let backup = || saves::backup_for_voxel_guard(&dirs, &install, &roots, None, &expected);
+        std::fs::remove_file(&bad).unwrap();
+        assert!(backup().is_err());
+        std::fs::write(&bad, b"SV2C").unwrap();
+        let copy = saves::backup_root(&dirs, &install, None).join(backup().unwrap().id).join("steam-123");
+        assert_eq!(std::fs::read(copy.join("world0.ksd")).unwrap(), bytes);
+        assert_eq!(std::fs::read(copy.join("world1.ksd")).unwrap(), b"SV2C");
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
     fn scan_file_budget_is_global_and_skipped_slots_are_not_a_clean_result() {
         let tmp = std::env::temp_dir().join(format!("kiln-voxel-limit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
@@ -1028,6 +1116,8 @@ mod tests {
         }];
         let report = scan_dirs(&dirs);
         assert!(report.worlds.is_empty(), "non-slot and symlink files must not trigger");
+        #[cfg(unix)]
+        assert_eq!(report.unchecked_worlds, [tmp.join("world0.ksd").display().to_string()]);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

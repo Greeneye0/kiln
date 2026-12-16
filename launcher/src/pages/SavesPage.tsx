@@ -10,7 +10,7 @@ import { ArchiveSlotModal, ProfileSavesCard, SaveArchivesCard, formatSlotLabel }
 import { SaveBackups } from "../components/SaveBackups";
 import { SaveTransferCard } from "../components/SaveTransfer";
 import { useT, type TFunction } from "../i18n";
-import { matchWorldEnvelope, MIN_SAFE_KILN_VERSION } from "../shell/voxelGuard";
+import { formatOvergrownWorld, matchWorldEnvelope, MIN_SAFE_KILN_VERSION } from "../shell/voxelGuard";
 import { Badge, Banner, Button, Card, EmptyState, Menu, Page, PageHeader, Table, errorText, fmtAgo, fmtBytes, toast, type Column } from "../ui";
 
 /** A slot's kind as a word (lower case: the Badge capitalizes it). */
@@ -49,6 +49,10 @@ export default function SavesPage() {
   };
 
   const slotRows = logicalSlots.data ?? [];
+  // Extra Steam folders and partial archive listings can leave a warning without a row.
+  const worlds = voxelEnvelope.data?.worlds ?? [];
+  const unlisted = logicalSlots.isPending ? [] : worlds.filter(w => !slotRows.some(s => matchWorldEnvelope(s, [w])));
+  const minVersion = voxelEnvelope.data?.minSafeKilnVersion ?? MIN_SAFE_KILN_VERSION;
   const worldCount = slotRows.filter((s) => s.kind === "world").length;
   const charCount = slotRows.filter((s) => s.kind === "character").length;
   const hasKsd = slotRows.some((s) => s.format === "ksd");
@@ -65,7 +69,6 @@ export default function SavesPage() {
       width: "minmax(0, 1.5fr)",
       render: (s) => {
         const over = matchWorldEnvelope(s, voxelEnvelope.data?.worlds);
-        const minVersion = voxelEnvelope.data?.minSafeKilnVersion ?? MIN_SAFE_KILN_VERSION;
         const tip = over ? t("saves.needsKilnTip", { version: minVersion }) : undefined;
         return (
           <span className="k-stack" style={{ gap: 3, minWidth: 0 }}>
@@ -181,6 +184,12 @@ export default function SavesPage() {
       >
         {(voxelEnvelope.error || voxelEnvelope.data?.incomplete) && <Banner tone="warn" title={t("voxelGuard.incompleteTitle")}>
           {t("voxelGuard.incomplete", { minVersion: MIN_SAFE_KILN_VERSION })}
+        </Banner>}
+        {unlisted.length > 0 && <Banner tone="warn" title={t("saves.needsKilnBadge")}>
+          <div data-testid="voxel-guard-unlisted">
+            {t("saves.needsKilnTip", { version: minVersion })}
+            {unlisted.map(w => <div key={w.path}>{formatOvergrownWorld(w, t)}</div>)}
+          </div>
         </Banner>}
         {running && <div style={{ padding: "0 16px 12px" }}><Banner tone="warn">{t("saves.runningSaves")}</Banner></div>}
         {logicalSlots.error ? (

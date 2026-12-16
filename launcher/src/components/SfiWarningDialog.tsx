@@ -236,7 +236,8 @@ function VoxelGuardDialog({
       const note = isRollback
         ? t("voxelGuard.rollback.backupNote", { version: ask.targetVersion })
         : t("voxelGuard.vanilla.backupNote");
-      const result = await api.savesBackup(ask.gameId, note, ask.report.worlds.map((w) => w.path));
+      const expected = ask.report.worlds.map((w) => w.path).concat(ask.report.uncheckedWorlds ?? []);
+      const result = await api.savesBackup(ask.gameId, note, expected);
       if (!result.files || !result.bytes) throw new Error(t("voxelGuard.backupFailed"));
       if (!mountedRef.current) return;
       setBackedUp(true);
