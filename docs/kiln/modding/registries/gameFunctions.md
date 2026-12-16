@@ -6,7 +6,7 @@ This page lists the built-in game functions a mod may call or hook, and the poin
 
 From mod API 0.2.64, both C# views also list [community game functions](../community-libraries.md#share-a-game-function) while their providers are loaded. Look them up by provider and member ID, such as `orchard:api.harvest`. Use the provider's typed contract with `Context.Libraries` to call or hook the function. The table below covers built-in entries.
 
-- Version: 0.1.31, experimental (KILNX035)
+- Version: 0.1.32, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)

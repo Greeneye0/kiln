@@ -430,6 +430,7 @@ void KILN_CALL on_build_world(const KilnWorldEvent* e, void*) {
     // the server world goes (a hosted game ends): its entity ids mean nothing in the next one. No Pre runs without a
     // server world, so on_pre's own "no world" branch cannot see this.
     if (e->event == KILN_WORLD_STOPPING && e->kind == KILN_WORLD_SERVER) {
+        build_storage.store(0, std::memory_order_release);
         protect_world_reset();
         hooks_terraform_exempt_reset();  // terraform exemptions name this world's impact entities
     }
@@ -474,7 +475,9 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     (void)tick;
     g_in_sim.store(false, std::memory_order_release);
     static bool had_world = false;
-    if (!world()) {
+    const auto server = world();
+    build_storage.store(server && F.build ? storage_of(server) : 0, std::memory_order_release);
+    if (!server) {
         if (had_world) {
             program_world_reset();
             protect_world_reset();
@@ -574,7 +577,12 @@ void resolve() {
                   pp::tap_done::is_resolved() && pp::tap_doneFalse::is_resolved() &&
                   gf::gameplay::dismantleBlock::is_resolved() && gf::gameplay::dismantleBlock2::is_resolved() &&
                   gf::gameplay::pickUpProp::is_resolved() && cst("gameplay/op.player", &L.op_player) &&
-                  L.op_player > 0 && L.op_player < 0x1000;
+                  gf::gameplay::lookupBuildingBlock::is_resolved() && L.world_storage > 0 &&
+                  cst("world/job.storage", &L.job_storage) && L.job_storage > 0 && L.job_storage < 0x1000 &&
+                  cst("gameplay/op.buildings", &L.op_buildings) && L.op_buildings > 0 && L.op_buildings < 0x1000 &&
+                  cst("gameplay/op.layer", &L.op_layer) && L.op_layer >= L.op_buildings + 8 &&
+                  cst("gameplay/dismantle.key", &L.dismantle_key) && L.dismantle_key > 0 && L.dismantle_key < 0x100 &&
+                  L.op_player > L.op_layer && L.op_player < 0x1000;
     }
     if (feat("gameplay.terraform")) {
         F.terraform = gf::gameplay::terraformImpact::is_resolved() && cst("gameplay/impact.arg_offset", &L.arg_offset) &&

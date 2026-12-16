@@ -20,7 +20,7 @@
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:754"
+          "at": "native/services/gameplay/hooks.cpp:823"
         }
       ],
       "writes": [
@@ -35,18 +35,18 @@
             "gameplay/impact.arg_stride"
           ],
           "literals": [
-            "native/services/gameplay/hooks.cpp:370 early-exit result {u8 code 0x18; u32 0 at +4; u8 0 at +8}"
+            "native/services/gameplay/hooks.cpp:439 early-exit result {u8 code 0x18; u32 0 at +4; u8 0 at +8}"
           ],
-          "at": "native/services/gameplay/hooks.cpp:370"
+          "at": "native/services/gameplay/hooks.cpp:439"
         }
       ],
       "api": [
         "Gameplay terraform events (Kiln.Gameplay)"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:579-582",
-        "native/services/gameplay/hooks.cpp:274-329",
-        "native/services/gameplay/hooks.cpp:754"
+        "native/services/gameplay/gameplay.cpp:587-590",
+        "native/services/gameplay/hooks.cpp:343-398",
+        "native/services/gameplay/hooks.cpp:823"
       ],
       "note": "Producer is kiln.gameplay (gameplay.cpp:525 reads this feature; kiln.rules uses the symbol under rules.dig only): belongs in gameplay.json."
     },

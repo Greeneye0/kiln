@@ -113,11 +113,11 @@
       "writes": [
         {
           "what": "an event record emitted into the per-job buffer",
-          "at": "native/services/gameplay/gameplay.cpp:557"
+          "at": "native/services/gameplay/gameplay.cpp:560"
         }
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:554-560"
+        "native/services/gameplay/gameplay.cpp:557-563"
       ],
       "confidence": "guess",
       "note": "ECS events emitted into the job's event buffer"

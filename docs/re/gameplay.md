@@ -276,9 +276,22 @@ or multiplayer arbitration was tested.
 Current S/C pairs: PlaceBlueprint `0x225c10/0x48e6f0`, PlaceProp `0x2253d0/0x48deb0`, DismantleBlock
 `0x226440/0x48ef20`, DismantleBlock2 `0x226fd0/0x48fab0`, PickUpProp `0x227f50/0x490a30`, BuildFinish
 `0x22a5f0/0x4930d0`, TerraformImpact `0x18e0b0/0x3ece10`. Primitive return is bool in AL. Prop descriptor also has
-fields beyond GUID/pose; it is not fully typed here. DismantleBlock2's key resolves through S `0x654da0`; key-to-zone
-position is still unqualified. BuildFinish's UiBuildingEvent is 24 B, player/material `+8/+0xc`, secondary/undo/success
+fields beyond GUID/pose; it is not fully typed here. DismantleBlock2's key resolves through S `0x654da0` on that build. See the block lookup below. BuildFinish's UiBuildingEvent is 24 B, player/material `+8/+0xc`, secondary/undo/success
 `+0x10/+0x11/+0x12`; failure always discards pending undo storage. Never force failure **after voxel mutation**.
+
+**Keyed dismantling and placement worlds (static, Hotfix 9).** Before mutation the second dismantle
+path calls `gameplay/LookupBuildingBlock` (server 27410843 at `0x658b10`, client 27410447 at `0x9bfd10`).
+The call site identifies the operation's buildings pointer and layer byte and the payload's 64-bit key.
+The lookup returns success in AL, echoes the key in the first eight output bytes and writes unsigned
+XYZ endpoints at `+0x10` and `+0x1c`. Its last store is a byte at `+0x40`. The caller orders each
+pair of coordinates and multiplies by half a metre (client `0x495ccd…0x495d65`). Kiln repeats the
+read before the game can remove the block, checks the full box for protection and reports its midpoint.
+
+On client 27410447, the building program stores its ProgramContext at the start of the operation
+(`0x2db8ec`) and passes the operation to PlaceBlueprint (`0x2dbe5a`). The context starts with its job.
+Kiln compares `world/job.storage` with the server world's storage published in Pre. This distinguishes
+worlds without guessing from time or coordinates. The reported pair of placement calls still needs
+an in-game trace to confirm that each originates in a different world.
 
 Player programs consume action-sequence windows **within the simulation step**, not pending ECS events available
 in the next Pre. Therefore the event-buffer cancellation mechanism in §1 does not by itself supply player-build

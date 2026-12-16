@@ -154,6 +154,30 @@ double distance2(const Zone& z, const KilnVec3& p) {
 }
 }  // namespace
 
+// A ranked exception can lift a denial only when it covers the entire edit. An ordinary
+// denial anywhere inside the edit still wins. Check both predicates on the same snapshot.
+template<class Holds, class Intersects>
+static uint32_t zone_check_volume(const ZoneSet* s, KilnEntity player, uint32_t action, Holds holds, Intersects intersects) {
+    const Zone* holder = nullptr;
+    if (s->ranked_deny & action)
+        for (auto& zn : s->zones)
+            if ((zn.flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) &&
+                (!holder || zone_rank::before(zn.volume, zn.id, holder->volume, holder->id)) &&
+                holds(zn))
+                holder = &zn;
+    if (holder && zone_refuses(*holder, player, action, KILN_GAMEPLAY_KIND_ALL)) holder = nullptr;
+    for (auto& zn : s->zones) {
+        if (!(zn.deny & action)) continue;
+        if (!intersects(zn)) continue;
+        if (action != KILN_GAMEPLAY_DENY_SPAWN && player <= 64 && (zn.allowed_mask & (1ull << (player - 1)))) continue;
+        if (holder && (zn.flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) &&
+            zone_rank::before(holder->volume, holder->id, zn.volume, zn.id))
+            continue;  // lifted: the entire affected volume is in a smaller (or as big and newer) flagged zone that allows it
+        return zn.id;
+    }
+    return 0;
+}
+
 uint32_t zone_check_sphere(KilnEntity player, KilnVec3 c, double radius, uint32_t action) {
     const ZoneSet* s = g_current.load(std::memory_order_acquire);
     if (!s || !(s->deny_union & action)) return 0;
@@ -161,28 +185,31 @@ uint32_t zone_check_sphere(KilnEntity player, KilnVec3 c, double radius, uint32_
     if (action != KILN_GAMEPLAY_DENY_SPAWN && !is_player && player != KILN_GAMEPLAY_UNOWNED) return 0;  // as zone_check
     if (!(radius > 0) || !std::isfinite(radius) || !std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.z))
         return kZoneUndecided;
-    // SMALLEST_WINS (as zone_check; work-49, 12-03): a flagged zone's deny that reaches the sphere is lifted only when the
-    // WHOLE sphere lies inside a flagged zone that ranks before it and does not refuse the action to the player. Only the
-    // best-ranked flagged zone holding the whole sphere can be that zone: it decides at every point of the sphere unless
-    // a still smaller flagged zone reaches in (checked in the loop on its own), and if it refuses, no holder lifts anything.
-    const Zone* holder = nullptr;
-    if (s->ranked_deny & action)
-        for (auto& zn : s->zones)
-            if ((zn.flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) &&
-                (!holder || zone_rank::before(zn.volume, zn.id, holder->volume, holder->id)) &&
-                zone_rank::holds_sphere(zn.shape, zn.center, zn.radius, zn.min, zn.max, c, radius))
-                holder = &zn;
-    if (holder && zone_refuses(*holder, player, action, KILN_GAMEPLAY_KIND_ALL)) holder = nullptr;
-    for (auto& zn : s->zones) {
-        if (!(zn.deny & action)) continue;
-        if (distance2(zn, c) > radius * radius) continue;
-        if (action != KILN_GAMEPLAY_DENY_SPAWN && player <= 64 && (zn.allowed_mask & (1ull << (player - 1)))) continue;
-        if (holder && (zn.flags & KILN_GAMEPLAY_ZONE_SMALLEST_WINS) &&
-            zone_rank::before(holder->volume, holder->id, zn.volume, zn.id))
-            continue;  // lifted: the whole sphere is in a smaller (or as big and newer) flagged zone that allows it
-        return zn.id;
-    }
-    return 0;
+    return zone_check_volume(s, player, action,
+        [&](const Zone& zn) { return zone_rank::holds_sphere(zn.shape, zn.center, zn.radius, zn.min, zn.max, c, radius); },
+        [&](const Zone& zn) { return distance2(zn, c) <= radius * radius; });
+}
+
+uint32_t zone_check_box(KilnEntity player, KilnVec3 lo, KilnVec3 hi, uint32_t action) {
+    const ZoneSet* s = g_current.load(std::memory_order_acquire);
+    if (!s || !(s->deny_union & action)) return 0;
+    if ((player < 1 || player > 1023) && player != KILN_GAMEPLAY_UNOWNED) return 0;
+    return zone_check_volume(s, player, action, [&](const Zone& zn) {
+        // All three supported solids are convex.
+        for (double x : {lo.x, hi.x})
+            for (double y : {lo.y, hi.y})
+                for (double z : {lo.z, hi.z})
+                    if (!contains(zn, x, y, z)) return false;
+        return true;
+    }, [&](const Zone& zn) {
+        if (zn.shape == KILN_GAMEPLAY_ZONE_BOX)
+            return lo.x <= zn.max.x && hi.x >= zn.min.x && lo.y <= zn.max.y && hi.y >= zn.min.y &&
+                   lo.z <= zn.max.z && hi.z >= zn.min.z;
+        // Nearest point to the sphere centre or cylinder axis, including tangency.
+        const auto y = zn.shape == KILN_GAMEPLAY_ZONE_CYLINDER ? zn.min.y : zn.center.y;
+        return contains(zn, std::clamp(zn.center.x, lo.x, hi.x), std::clamp(y, lo.y, hi.y),
+                        std::clamp(zn.center.z, lo.z, hi.z));
+    });
 }
 
 size_t zone_count() { return g_zones.size(); }

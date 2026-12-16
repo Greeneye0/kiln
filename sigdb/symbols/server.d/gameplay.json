@@ -201,6 +201,42 @@
         }
       ]
     },
+    "@gameplay/BlockLookup.fields": {
+      "comment": "DismantleBlock2 uses its opaque key, layer and building data to read the current block bounds before any edit.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/DismantleBlock2",
+            "size": 112
+          },
+          "pattern": "4C 8B 4A {gameplay/dismantle.key:d8} 41 8B D8 44 0F B6 81 {gameplay/op.layer:d32} 4C 8B F2 48 8B 91 {gameplay/op.buildings:d32} 48 8B F1 48 8D 4D 10 E8 {gameplay/LookupBuildingBlock:rel32} 84 C0 0F 84"
+        }
+      ]
+    },
+    "@gameplay/BlockLookup.bounds": {
+      "comment": "Both 3D endpoints written to the caller's BlockRecord in 32-bit half-metre coordinates. Refuse the fixed layout if the stores move.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/LookupBuildingBlock",
+            "size": 544
+          },
+          "pattern": "45 89 57 10 41 89 7F 14 45 89 4F 18 45 89 47 1C 41 89 5F 20 41 89 77 24"
+        }
+      ]
+    },
+    "@gameplay/BlockLookup.end": {
+      "comment": "Last write to BlockRecord at byte 64 followed by the successful return flag.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gameplay/LookupBuildingBlock",
+            "size": 544
+          },
+          "pattern": "0F B6 45 13 41 88 47 40 B0 01"
+        }
+      ]
+    },
     "@gameplay/BuildFinish.fields": {
       "find": [
         {
@@ -411,6 +447,15 @@
     "gameplay/events.map.values": {
       "min_votes": 1
     },
+    "gameplay/op.layer": {
+      "min_votes": 1
+    },
+    "gameplay/op.buildings": {
+      "min_votes": 1
+    },
+    "gameplay/dismantle.key": {
+      "min_votes": 1
+    },
     "gameplay/op.player": {
       "min_votes": 1
     },
@@ -552,10 +597,18 @@
         "@gameplay/PlaceProp.false",
         "gameplay/DismantleBlock",
         "gameplay/DismantleBlock2",
+        "gameplay/LookupBuildingBlock",
+        "@gameplay/BlockLookup.bounds",
+        "@gameplay/BlockLookup.end",
         "gameplay/PickUpProp"
       ],
       "constants": [
-        "gameplay/op.player"
+        "gameplay/op.player",
+        "gameplay/op.layer",
+        "gameplay/op.buildings",
+        "gameplay/dismantle.key",
+        "world/job.storage",
+        "world.storage"
       ]
     },
     "gameplay.terraform": {

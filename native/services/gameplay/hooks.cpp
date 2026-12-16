@@ -19,6 +19,7 @@
 #include <windows.h>
 #endif
 
+#include <algorithm>
 #include <array>
 
 #include "demand_hooks.h"
@@ -109,12 +110,63 @@ struct BuildPending {
 };
 thread_local CallStack<BuildPending> t_build;
 
+// During hosted play both worlds can run PlaceBlueprint. Compare the operation's
+// ProgramContext -> job -> storage with the server world as in kiln.tools. A
+// coordinate or timestamp filter would merge distinct edits in the same tick.
+struct PlacementWorld {
+    const void* op;
+    uintptr_t storage = 0;
+};
+void read_placement_world(void* arg) {
+    auto& w = *static_cast<PlacementWorld*>(arg);
+    uintptr_t context = 0, job = 0;
+    std::memcpy(&context, w.op, sizeof context);
+    if (!context) return;
+    std::memcpy(&job, reinterpret_cast<const void*>(context), sizeof job);
+    if (job) std::memcpy(&w.storage, reinterpret_cast<const void*>(job + L.job_storage), sizeof w.storage);
+}
+
+struct BlockBounds {
+    const void* op;
+    const void* payload;
+    KilnVec3 lo{}, hi{};
+    bool found = false;
+};
+void read_block_bounds(void* arg) {
+    auto& b = *static_cast<BlockBounds*>(arg);
+    const auto* op = static_cast<const uint8_t*>(b.op);
+    const auto* payload = static_cast<const uint8_t*>(b.payload);
+    void* buildings = nullptr;
+    uint64_t key;
+    std::memcpy(&buildings, op + L.op_buildings, sizeof buildings);
+    std::memcpy(&key, payload + L.dismantle_key, sizeof key);
+    const uint8_t layer = op[L.op_layer];
+    if (!buildings || !layer) return;
+    // LookupBuildingBlock writes through byte 64. The two unsigned half-metre
+    // grid endpoints can arrive in either order (see docs/re/gameplay.md).
+    struct alignas(16) BlockRecord {
+        uint64_t key;
+        uint32_t metadata[2], a[3], b[3];
+        uint8_t tail[25];
+    } out{};
+    // kiln-game-value: kept: gameplay.build requires @gameplay/BlockLookup.bounds and .end to verify these stores per build.
+    static_assert(offsetof(BlockRecord, a) == 16 && offsetof(BlockRecord, b) == 28);
+    const auto r = gf::gameplay::lookupBuildingBlock::call(g_owner, &out, buildings, layer, key);
+    if (!r.ok() || r.value != 1 || out.key != key) return;
+    const auto lo = [&](int i) { return (std::min)(out.a[i], out.b[i]) * 0.5; };
+    const auto hi = [&](int i) { return (std::max)(out.a[i], out.b[i]) * 0.5; };
+    b.lo = {lo(0), lo(1), lo(2)};
+    b.hi = {hi(0), hi(1), hi(2)};
+    b.found = true;
+}
+
 template <typename BeforeEv>
 void build_before(BeforeEv& ev, uint32_t op_kind, uint32_t action, void* arg, double x, double y, double z,
-                  KilnEntity target) {
+                  KilnEntity target, const BlockBounds* bounds = nullptr) {
     const auto* op = static_cast<const uint8_t*>(ev.op);
     const KilnEntity player = op_player(op);
-    const uint32_t zone = zone_check(player, x, y, z, action);
+    const uint32_t zone = bounds ? zone_check_box(player, bounds->lo, bounds->hi, action)
+                                 : zone_check(player, x, y, z, action);
     if (zone) {
         S.denied.fetch_add(1, std::memory_order_relaxed);
         gate_zone_denied(zone);
@@ -150,6 +202,15 @@ void build_after(uint32_t op_kind, void* op_ptr, void* arg_ptr, uint32_t item, b
 
 void on_place_block_before(gf::gameplay::placeBlueprint::BeforeEvent& ev) {
     if (!build_installed()) return;
+    const auto server = build_storage.load(std::memory_order_acquire);
+    if (!server) return;
+    PlacementWorld w{ev.op};
+    unsigned long code = 0;
+    if (!ev.op || !seh_call(&read_placement_world, &w, &code) || !w.storage) {
+        if (zones_any(KILN_GAMEPLAY_DENY_BUILD)) ev.cancel(0);
+        return;
+    }
+    if (w.storage != server) return;
     const auto* xf = static_cast<const float*>(ev.transform);
     build_before(ev, KILN_GAMEPLAY_BUILD_PLACE_BLOCK, KILN_GAMEPLAY_DENY_BUILD, ev.transform, xf[0], xf[1], xf[2], 0);
 }
@@ -168,8 +229,16 @@ void on_dismantle_after(gf::gameplay::dismantleBlock::AfterEvent& ev) {
 
 void on_dismantle2_before(gf::gameplay::dismantleBlock2::BeforeEvent& ev) {
     if (!build_installed()) return;
-    const auto* xf = static_cast<const float*>(ev.transform);
-    build_before(ev, KILN_GAMEPLAY_BUILD_DISMANTLE, KILN_GAMEPLAY_DENY_BREAK, ev.transform, xf[0], xf[1], xf[2], 0);
+    BlockBounds b{ev.op, ev.transform};
+    unsigned long code = 0;
+    if (!ev.op || !ev.transform || !seh_call(&read_block_bounds, &b, &code) || !b.found) {
+        // No position is better than an invented event at the origin. A protected
+        // world must not accept a break whose target could not be checked.
+        if (zones_any(KILN_GAMEPLAY_DENY_BREAK)) ev.cancel(0);
+        return;
+    }
+    build_before(ev, KILN_GAMEPLAY_BUILD_DISMANTLE, KILN_GAMEPLAY_DENY_BREAK, ev.transform,
+                 (b.lo.x + b.hi.x) * 0.5, (b.lo.y + b.hi.y) * 0.5, (b.lo.z + b.hi.z) * 0.5, 0, &b);
 }
 void on_dismantle2_after(gf::gameplay::dismantleBlock2::AfterEvent& ev) {
     build_after(KILN_GAMEPLAY_BUILD_DISMANTLE, ev.op, ev.transform, ev.item, ev.cancelled(), ev.result());

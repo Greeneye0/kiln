@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.31, experimental (KILNX035)
+- Version: 0.1.32, experimental (KILNX035)
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -373,6 +373,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `gameplay.placeBlueprint` | Gameplay: Place Blueprint | both | jobWorker | service | observe, before, after, cancel, override | `-` | `gameplay/PlaceBlueprint` | placeBlueprintMaterial |
 | `gameplay.placeProp` | Gameplay: Place Prop | both | jobWorker | service | taps only | `-` | `gameplay/PlaceProp` | body, done, doneFalse |
 | `gameplay.dismantleBlock` | Gameplay: Dismantle Block | both | jobWorker | service | observe, before, after, cancel, override | `-` | `gameplay/DismantleBlock` | - |
+| `gameplay.lookupBuildingBlock` | Look up placed building block | both | jobWorker | internal | call | `-` | `gameplay/LookupBuildingBlock` | - |
 | `gameplay.dismantleBlock2` | Gameplay: Dismantle Block2 | both | jobWorker | service | observe, before, after, cancel, override | `-` | `gameplay/DismantleBlock2` | - |
 | `gameplay.pickUpProp` | Gameplay: Pick Up Prop | both | jobWorker | service | observe, before, after, cancel, override | `-` | `gameplay/PickUpProp` | - |
 | `gameplay.craftRecipe` | Gameplay: Craft Recipe | both | jobWorker | service | observe, before, after, cancel, override | `-` | `gameplay/CraftRecipe` | - |
@@ -4357,6 +4358,16 @@ On-demand build hook (detour_typed_checked).
 - Symbol: `gameplay/DismantleBlock` (both, jobWorker, win64)
 - Stability: service; capability: `-`
 - Parameters: op: opaquePtr (rcx), transform: opaquePtr (rdx), item: u32 (r8d)
+- Returns: `u8`
+
+### `gameplay.lookupBuildingBlock`
+
+Read the block bounds from the current building operation before a keyed dismantle.
+
+- Stable id: `0x00360263`
+- Symbol: `gameplay/LookupBuildingBlock` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: recordOut: opaquePtr (rcx), buildings: opaquePtr (rdx), layer: u8 (r8b), key: u64 (r9)
 - Returns: `u8`
 
 ### `gameplay.dismantleBlock2`

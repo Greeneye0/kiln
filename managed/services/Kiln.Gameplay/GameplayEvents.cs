@@ -281,7 +281,7 @@ public sealed class BuildEvent : GameplayEvent
     public EntityId Player { get; internal init; }
     /// <summary>Block / prop item (place), material item (dismantle); 0 for terraforming.</summary>
     public uint ItemId { get; internal init; }
-    /// <summary>Where it happened.</summary>
+    /// <summary>Where the operation happened. A keyed dismantle reports the centre of the removed block's bounds.</summary>
     public WorldPosition Position { get; internal init; }
     /// <summary>The prop entity (<see cref="BuildKind.PickUpProp"/>).</summary>
     public EntityId Target { get; internal init; }

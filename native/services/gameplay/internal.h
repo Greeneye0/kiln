@@ -64,7 +64,8 @@ struct Layout {
     int64_t world_storage = -1;
     int64_t pending = -1, pending_count = -1, buffer_used = -1, buffer_stride = 24, record_size = -1;
     int64_t queues = -1, ev_cap = -1, ev_count = -1, ev_bits = -1, ev_keys = -1, ev_values = -1;
-    int64_t op_player = -1;
+    int64_t op_player = -1, job_storage = -1;
+    int64_t op_buildings = -1, op_layer = -1, dismantle_key = -1;
     int64_t arg_offset = -1, arg_base = -1, arg_stride = 24;
     // the terraforming call's owner (sigdb gameplay.terraform_owner, since 0.2.0-dev.32.37; terra_owner.h)
     int64_t terra_ctx_iter = -1, terra_iter_hier = -1, terra_hier_root = -1, terra_hier_perm = -1;
@@ -79,6 +80,8 @@ struct Layout {
     CraftPhase craft_phase{};
 };
 extern Layout L;
+// Pre publishes the server ECS storage identity for build hooks running on simulation workers.
+inline std::atomic<uintptr_t> build_storage{0};
 
 struct Fns {
     // Non-function code anchors inside PlaceProp and RandomSpawner:
@@ -151,6 +154,7 @@ uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t ac
 // whole sphere lies inside a flagged zone that ranks before it (zone_rank::before) and does not refuse the action to the
 // player; plain zones deny wherever they reach. Same threads as zone_check.
 constexpr uint32_t kZoneUndecided = 0xffffffffu;
+uint32_t zone_check_box(KilnEntity player, KilnVec3 lo, KilnVec3 hi, uint32_t action);
 uint32_t zone_check_sphere(KilnEntity player, KilnVec3 center, double radius, uint32_t action);
 KilnResult zone_set_kinds(uint32_t id, uint32_t kinds);  // tick thread
 KilnOwner zone_owner(uint32_t id);  // any thread (the published snapshot); 0 = no such zone

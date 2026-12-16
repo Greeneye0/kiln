@@ -450,7 +450,11 @@ Tools compares its first 12 bytes before it turns on its object placement), and 
 inside it instead (`gameplay/PlacePropBody` right after the prologue, where a refused placement resumes at the
 function's own return false, `gameplay/PlacePropFalse`; `gameplay/PlacePropDone` and `gameplay/PlacePropDoneFalse`,
 where al holds the result), installed in one step of the group with the same checked, retry and no-world rules.
-The installed-target mask keeps its five bits. Zones, protected objects and `BuildEvent` behave as before.
+The installed-target mask keeps its five bits. On a host, Kiln reports block placements from the
+server simulation and skips client prediction. Two server placements at the same coordinates still
+produce two events. For a dismantle that identifies a block by key, `BuildEvent.Position` is the
+centre of that block's bounds. Break protection checks the entire box. If the block cannot be resolved,
+Kiln emits no invented position and refuses the break while break protection is active.
 A checked installation refused for threads Kiln could not check (not opened, not stopped, or inside the bytes to
 replace) falls back to the unchecked install when no world runs in the process (at start, in a client's menu, after a
 stop), as dev.28 installed these hooks at start: `kiln.gameplay: <group> hooks: <target> installed unchecked: no world

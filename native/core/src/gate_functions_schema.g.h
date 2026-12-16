@@ -2292,6 +2292,13 @@ inline constexpr KilnSigArg kParams_Gameplay_DismantleBlock[] = {
     {{"item", 4}, KILN_SIG_U32, 4u},
 };
 
+inline constexpr KilnSigArg kParams_Gameplay_LookupBuildingBlock[] = {
+    {{"recordOut", 9}, KILN_SIG_PTR, 8u},
+    {{"buildings", 9}, KILN_SIG_PTR, 8u},
+    {{"layer", 5}, KILN_SIG_U8, 1u},
+    {{"key", 3}, KILN_SIG_U64, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Gameplay_DismantleBlock2[] = {
     {{"op", 2}, KILN_SIG_PTR, 8u},
     {{"transform", 9}, KILN_SIG_PTR, 8u},
@@ -4031,6 +4038,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"gameplay.placeBlueprint", "Gameplay: Place Blueprint", "gameplay/PlaceBlueprint", "", 0x00360156u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_U8, 1u, false, kTaps_Gameplay_PlaceBlueprint, 1u, "kiln.set,kiln.shroudforge,kiln.npcai", "kiln.creatures,kiln.build,kiln.rules", 0},
     {"gameplay.placeProp", "Gameplay: Place Prop", "gameplay/PlaceProp", "", 0x00360157u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, 0u, 3u, 0u, KILN_SIG_U8, 1u, false, kTaps_Gameplay_PlaceProp, 3u},
     {"gameplay.dismantleBlock", "Gameplay: Dismantle Block", "gameplay/DismantleBlock", "", 0x00360158u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u, "kiln.set,kiln.shroudforge,kiln.npcai", "kiln.creatures,kiln.build,kiln.rules", 0},
+    {"gameplay.lookupBuildingBlock", "Look up placed building block", "gameplay/LookupBuildingBlock", "", 0x00360263u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"gameplay.dismantleBlock2", "Gameplay: Dismantle Block2", "gameplay/DismantleBlock2", "", 0x00360159u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u, "kiln.set,kiln.shroudforge,kiln.npcai", "kiln.creatures,kiln.build,kiln.rules", 0},
     {"gameplay.pickUpProp", "Gameplay: Pick Up Prop", "gameplay/PickUpProp", "", 0x0036015au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u, "kiln.set,kiln.shroudforge,kiln.npcai", "kiln.creatures,kiln.build,kiln.rules", 0},
     {"gameplay.craftRecipe", "Gameplay: Craft Recipe", "gameplay/CraftRecipe", "", 0x0036015bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_S32, 4u, false, nullptr, 0u, "kiln.set,kiln.shroudforge,kiln.npcai", "kiln.creatures,kiln.build,kiln.rules", 0},
@@ -4646,6 +4654,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 3u, kParams_Gameplay_PlaceBlueprint, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Gameplay_PlaceProp, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Gameplay_DismantleBlock, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Gameplay_LookupBuildingBlock, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Gameplay_DismantleBlock2, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Gameplay_PickUpProp, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Gameplay_CraftRecipe, KILN_SIG_S32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},

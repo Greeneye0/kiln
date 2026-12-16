@@ -8872,7 +8872,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.31",
+      "version": "0.1.32",
       "since": "0.1.0",
       "history": [
         {
@@ -8970,6 +8970,9 @@
         },
         {
           "version": "0.1.31"
+        },
+        {
+          "version": "0.1.32"
         }
       ],
       "fields": {
@@ -25342,6 +25345,29 @@
               ]
             }
           ]
+        },
+        "gameplay.lookupBuildingBlock": {
+          "id": 611,
+          "since": "0.1.32",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gameplay/LookupBuildingBlock",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "recordOut:opaquePtr@rcx",
+            "buildings:opaquePtr@rdx",
+            "layer:u8@r8b",
+            "key:u64@r9"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},

@@ -14,7 +14,7 @@ void logf(int,const char*,...) {}
 bool hooks_watch_no_world(bool) { return false; }  // gameplay.cpp's UI-tick watch: none here (a server)
 bool has_subscribers(uint32_t) { return true; }
 bool entity_position(KilnEntity,KilnVec3*) { return false; }
-bool seh_call(void(*f)(void*),void*,unsigned long*) { return false; }
+bool seh_call(void(*f)(void*),void* ctx,unsigned long*) { f(ctx); return true; }
 bool dispatch(KilnGameplayEvent*) { return false; }
 // kiln.gameplay.protect's object table (protect.cpp): no protected object in these cases
 uint32_t object_check(KilnEntity,KilnEntity,uint32_t,uint32_t) { return 0; }
@@ -135,7 +135,22 @@ int main(int argc,char** argv) {
         if (std::string_view(s.ptr,s.len)==KILN_GATE_FUNCTIONS_SERVICE) return gtable;
         return nullptr;
     };
-    kg::g_api=&api; kg::F.build=true; kg::L.op_player=0;
+    kg::g_api=&api; kg::F.build=true; kg::L.op_player=40; kg::L.job_storage=8;
+    kg::L.op_buildings=16; kg::L.op_layer=32; kg::L.dismantle_key=24;
+    kg::build_storage=0x4000;
+    static int lookup_calls=0;
+    static bool invalid_lookup=false;
+    static uint32_t cells[]={100,20,50,104,22,54};
+    gfa.call=[](KilnOwner o,uint32_t fid,KilnCallFrame* f)->KilnResult {
+        ++lookup_calls;
+        CHECK(o==1 && fid==gf::gameplay::lookupBuildingBlock::kStableId);
+        CHECK(f->gpr[1]==0x1230 && f->gpr[2]==1 && f->gpr[3]==0x1020304050607080ull);
+        auto* out=reinterpret_cast<uint8_t*>(f->gpr[0]);
+        std::memcpy(out,&f->gpr[3],8);
+        std::memcpy(out+16,cells,sizeof cells);
+        f->rax=invalid_lookup ? 0 : 1;
+        return KILN_OK;
+    };
     gf::bind(&gfa);
     namespace pp = gf::gameplay::placeProp;
     func_addrs[gf::gameplay::placeBlueprint::kStableId] = reinterpret_cast<uintptr_t>(&original);
@@ -199,7 +214,12 @@ int main(int argc,char** argv) {
         CHECK(pinned_entries==8 && pinned_taps==3);  // every subscription above was checked for kiln.gameplay's pins
         CHECK(mids[0].target==kDoneFalse && mids[1].target==kDone && mids[2].target==kBody);  // the body last
         CHECK(mids[0].label=="gameplay/PlacePropDoneFalse" && mids[1].label=="gameplay/PlacePropDone" && mids[2].label=="gameplay/PlacePropBody");
-        uint8_t op[8]{}; op[0]=7; alignas(float) uint8_t arg[64]{};
+        uintptr_t job[]{0,0x4000}, context=reinterpret_cast<uintptr_t>(job);
+        uintptr_t op_words[]{reinterpret_cast<uintptr_t>(&context),0,0x1230,0,1,7};
+        auto* op=reinterpret_cast<uint8_t*>(op_words);
+        alignas(uint64_t) uint8_t arg[64]{};
+        const uint64_t key=0x1020304050607080ull;
+        std::memcpy(arg+24,&key,sizeof key);
         const uint32_t ids[] = {gf::gameplay::placeBlueprint::kStableId, gf::gameplay::dismantleBlock::kStableId,
                                 gf::gameplay::dismantleBlock2::kStableId, gf::gameplay::pickUpProp::kStableId};
         for(uint32_t fid : ids) {
@@ -207,6 +227,18 @@ int main(int argc,char** argv) {
             dispatch_entry(fid, f); CHECK(f.rax==7);
         }
         CHECK(calls==4); CHECK(kg::g_recs.size()==4);
+        CHECK(lookup_calls==1);
+        CHECK(kg::g_recs[2].pos.x==51 && kg::g_recs[2].pos.y==10.5 && kg::g_recs[2].pos.z==26);
+        // Once per server placement, even for two identical operations. Ignore prediction in either order.
+        KilnCallFrame stroke{}; stroke.gpr[0]=reinterpret_cast<uintptr_t>(op); stroke.gpr[1]=reinterpret_cast<uintptr_t>(arg);
+        stroke.gpr[2]=123; stroke.gpr[3]=456;
+        for (uintptr_t storage : {0x8000,0x4000,0x4000,0x8000}) {
+            job[1]=storage;
+            dispatch_entry(ids[0],stroke);
+            CHECK(stroke.rax==7);
+        }
+        CHECK(calls==8 && kg::g_recs.size()==6);
+        job[1]=0x4000; kg::g_recs.resize(4); calls=4;
         // an allowed prop placement: the body opens the call, the success site (al = 1) records it with the result
         const float at[3]={1.5f,2.5f,3.5f}; std::memcpy(arg+0x10,at,sizeof at);
         auto prop=[&](uintptr_t rsp,uintptr_t result_site,uint8_t al) {
@@ -234,9 +266,47 @@ int main(int argc,char** argv) {
         kg::g_recs.clear(); calls=0;
         zone.deny=KILN_GAMEPLAY_DENY_BUILD|KILN_GAMEPLAY_DENY_BREAK;
         CHECK(kg::zone_add(11,&zone,&id)==KILN_OK);
+        std::memcpy(arg+24,&key,sizeof key); // the prop pose reused the argument buffer
+        // The middle of the map is protected. This block is far away, despite the payload's zero prefix.
+        dispatch_entry(ids[2],stroke);
+        CHECK(calls==1 && stroke.rax==7 && kg::g_recs.size()==1 && kg::g_recs.back().zone==0);
+        // A protected corner also denies a break when the centre lies outside.
+        cells[0]=18; cells[1]=0; cells[2]=0; cells[3]=26; cells[4]=2; cells[5]=2;
+        dispatch_entry(ids[2],stroke);
+        CHECK(calls==1 && stroke.rax==0 && kg::g_recs.size()==2 && kg::g_recs.back().zone==id && kg::g_recs.back().pos.x==11);
+        invalid_lookup=true;
+        dispatch_entry(ids[2],stroke);
+        CHECK(calls==1 && stroke.rax==0 && kg::g_recs.size()==2);
+        invalid_lookup=false;
+        kg::g_recs.clear(); calls=0;
         for(uint32_t fid : ids) { KilnCallFrame df{}; df.gpr[0]=reinterpret_cast<uintptr_t>(op); df.gpr[1]=reinterpret_cast<uintptr_t>(arg); df.gpr[2]=123;
             dispatch_entry(fid, df); CHECK(df.rax==0); }
         CHECK(calls==0); CHECK(kg::g_recs.size()==4); // all four deny paths cancel original
+        // Box and cylinder intersections include a shared face. Ranked exceptions must cover
+        // the entire operation, even if a smaller permission zone covers its centre.
+        const auto blocked = [](KilnVec3 lo,KilnVec3 hi) {
+            return kg::zone_check_box(7,lo,hi,KILN_GAMEPLAY_DENY_BREAK);
+        };
+        KilnGameplayZone area=zone;
+        area.shape=KILN_GAMEPLAY_ZONE_CYLINDER;
+        area.min.y=3; area.max.y=6;
+        CHECK(kg::zone_update(id,&area)==KILN_OK);
+        CHECK(blocked({10,2,0},{12,3,2})==id);
+        CHECK(blocked({0,1,0},{1,2,1})==0);
+        area.shape=KILN_GAMEPLAY_ZONE_BOX;
+        area.flags=KILN_GAMEPLAY_ZONE_SMALLEST_WINS;
+        area.min={1,1,1}; area.max={20,20,20};
+        CHECK(kg::zone_update(id,&area)==KILN_OK);
+        CHECK(blocked({0,1,0},{1,2,1})==id);
+        CHECK(blocked({0,0,0},{0.5,1,1})==0);
+        auto cover=area;
+        cover.min={2,2,2}; cover.max={6,6,6}; cover.deny=0;
+        uint32_t coverId=0;
+        CHECK(kg::zone_add(11,&cover,&coverId)==KILN_OK);
+        CHECK(blocked({2,2,2},{6,6,6})==0);
+        CHECK(blocked({1,2,2},{6,6,6})==id);
+        CHECK(kg::zone_remove(coverId)==KILN_OK);
+        CHECK(kg::zone_update(id,&zone)==KILN_OK);
         // PlaceProp denied: the body resumes at the function's own return false and records the refusal; its exit's
         // result site then finds no open call
         std::memset(arg+0x10,0,12);

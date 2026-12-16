@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.31",
+  "version": "0.1.32",
   "stability": "experimental",
   "experimentalId": "KILNX035",
   "kind": "function",
@@ -13358,6 +13358,42 @@
       ],
       "returns": "u8",
       "doc": "On-demand build hook (detour_typed_checked)."
+    },
+    {
+      "id": "gameplay.lookupBuildingBlock",
+      "displayName": "Look up placed building block",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "gameplay/LookupBuildingBlock",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "recordOut",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "buildings",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "layer",
+          "type": "u8",
+          "reg": "r8b"
+        },
+        {
+          "name": "key",
+          "type": "u64",
+          "reg": "r9"
+        }
+      ],
+      "returns": "u8",
+      "doc": "Read the block bounds from the current building operation before a keyed dismantle."
     },
     {
       "id": "gameplay.dismantleBlock2",
