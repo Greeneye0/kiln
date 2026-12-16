@@ -51,6 +51,8 @@ class Router {
 public:
     void focus(bool yes) {
         if (!yes) {
+            if (!active_.load(std::memory_order_acquire) && !needs_unfocus_clear_.load(std::memory_order_acquire))
+                return;
             active_.store(false, std::memory_order_release);
             std::lock_guard lock(mu_);
             pending_.clear();
@@ -70,7 +72,10 @@ public:
             log_chord_down_.store(false, std::memory_order_release);
             log_char_guard_.store(false, std::memory_order_release);
             log_pending_.clear();
+            if (!active_.load(std::memory_order_acquire))
+                needs_unfocus_clear_.store(false, std::memory_order_release);
         } else {
+            needs_unfocus_clear_.store(true, std::memory_order_release);
             active_.store(true, std::memory_order_release);
         }
     }
@@ -88,6 +93,7 @@ public:
         const uint8_t bits = enabled ? static_cast<uint8_t>(kEnabled |
                                 (suggestions ? kSuggestions : 0) | (list_open ? kList : 0) |
                                 (choices ? kChoices : 0)) : 0;
+        if (bits != 0) needs_unfocus_clear_.store(true, std::memory_order_release);
         completion_.store(bits, std::memory_order_release);
         if (!enabled) tab_character_.store(false, std::memory_order_release);
     }
@@ -106,6 +112,7 @@ public:
     bool searching() const { return searching_.load(std::memory_order_acquire); }
     // The UI thread closes search after an accept/cancel. No game input is changed here.
     void search(bool active) {
+        if (active) needs_unfocus_clear_.store(true, std::memory_order_release);
         searching_.store(active, std::memory_order_release);
         // Keep the paired Enter WM_CHAR guarded until it arrives, even after accept.
     }
@@ -114,10 +121,12 @@ public:
         std::lock_guard lock(mu_);
         log_char_guard_.store(false, std::memory_order_release);  // committed IME text is no longer the binding's character
         if (log_open_.exchange(false, std::memory_order_acq_rel)) {  // the IME types into the field: the panel closes
+            needs_unfocus_clear_.store(true, std::memory_order_release);
             log_pending_.clear();
             log_pending_.push_back({Action::LogClose, 0});
         }
         if (!searching_.exchange(false, std::memory_order_acq_rel)) return;
+        needs_unfocus_clear_.store(true, std::memory_order_release);
         pending_.clear();
         pending_.push_back({Action::SearchCancel, 0});
     }
@@ -139,6 +148,7 @@ public:
     // The game must not see even a single typed character while this is active.
     bool search_character(uint32_t ch) {
         if (!focused()) return false;
+        DirtyGuard dirty{needs_unfocus_clear_};
         if (ch == 0x0d && enter_char_pending_.exchange(false, std::memory_order_acq_rel)) return true;
         if (ch == 0x1b && escape_char_pending_.exchange(false, std::memory_order_acq_rel)) return true;
         if (!searching()) return false;
@@ -180,6 +190,7 @@ public:
             return false; // NEVER intercept releases, including search's
         }
         if (!focused()) return false;
+        DirtyGuard dirty{needs_unfocus_clear_};
         // The character guard of the log panel's binding lasts until the next press of another key.
         if (!log_matches(vk, scan, binding)) log_char_guard_.store(false, std::memory_order_release);
         // The rest of a held Enter or Esc whose press a chat line's choices list took (the key's auto-repeat, with its
@@ -346,6 +357,7 @@ public:
                            kPadY = pad::kVkFirst + 15;
         constexpr uint32_t kPadX = pad::kVkFirst + 14;
         if (!down || !focused() || searching()) return false;
+        DirtyGuard dirty{needs_unfocus_clear_};
         if (mods == 0 && choices_open()) {
             // a chat line's open choices list: D-pad Up/Down and RB/LB move, A picks, B closes
             Action pick{};
@@ -451,6 +463,7 @@ public:
     bool log_character(uint32_t ch) {
         std::lock_guard lock(mu_);
         if (!focused() || !log_open()) return false;
+        DirtyGuard dirty{needs_unfocus_clear_};
         if (ch < 0x20 || ch == 0x7f) return true;
         if (log_pending_.size() < kLogQueue) log_pending_.push_back({Action::LogCharacter, ch});
         return true;
@@ -483,6 +496,10 @@ public:
     }
 
 private:
+    struct DirtyGuard {
+        std::atomic<bool>& flag;
+        ~DirtyGuard() { flag.store(true, std::memory_order_release); }
+    };
     static constexpr size_t kLogQueue = 32;
 
     static bool log_matches(uint32_t vk, uint32_t scan, LogBinding binding) {
@@ -550,6 +567,7 @@ private:
     }
 
     std::atomic<bool> active_{false};
+    std::atomic<bool> needs_unfocus_clear_{false};
     std::atomic<bool> history_{true};
     std::atomic<uint8_t> completion_{0};
     std::atomic<bool> search_enabled_{false};

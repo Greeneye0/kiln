@@ -95,6 +95,7 @@ menu_scroll::Nest g_nest;  // what the current builder call's begin opened (UI t
 // call's thread (on_unload) use them, under g_guard_mu.
 std::mutex g_guard_mu;
 menu_scroll::Guard g_guard;
+std::atomic<bool> g_guard_active{false};  // fast-bail for scroll_after_frame when the guard has no pending work
 std::atomic<bool> g_clear_marker{false};  // deletion pending (also after a failed DeleteFileW); under g_guard_mu
 uint32_t g_clear_retry = 0;              // UI frames until retrying a failed deletion; under g_guard_mu
 uint32_t g_scrolled_frames = 0;
@@ -337,7 +338,9 @@ bool write_marker() {
 // when it had to be written and could not (scrolling goes off).
 bool arm(menu_scroll::Try k) {
     std::lock_guard lk(g_guard_mu);
-    if (!menu_scroll::guard_begin(g_guard, k)) return true;
+    const bool need_write = menu_scroll::guard_begin(g_guard, k);
+    if (g_guard.busy || g_guard.on_disk) g_guard_active.store(true, std::memory_order_release);
+    if (!need_write) return true;
     // A new trial needs the marker again. A deletion queued by an earlier trial or idle frame must not remove it.
     g_clear_marker = false;
     g_clear_retry = 0;
@@ -523,6 +526,8 @@ void on_close_rbp(uintptr_t rbp) {
         std::lock_guard lk(g_guard_mu);
         if (top && menu_scroll::guard_step(g_guard, menu_scroll::Try::probe)) g_clear_marker = true;
         if (wrapped && menu_scroll::guard_step(g_guard, menu_scroll::Try::wrap)) g_clear_marker = true;
+        if (g_clear_marker.load(std::memory_order_relaxed) || g_guard.busy || g_guard.was_busy || g_guard.on_disk)
+            g_guard_active.store(true, std::memory_order_release);
     }
     auto* column = reinterpret_cast<uint8_t*>(rbp + static_cast<intptr_t>(F.column));
     if (wrapped) wrapped_frames(column);
@@ -550,6 +555,8 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     const bool clear = menu_scroll::guard_world_stops(g_guard);
     if (clear || (g_clear_marker && !g_guard.on_disk && !g_guard.busy))
         clear_marker("a world is being destroyed in order");
+    if (g_guard.world_stopped || g_clear_marker.load(std::memory_order_relaxed))
+        g_guard_active.store(true, std::memory_order_release);
 }
 
 }  // namespace
@@ -694,6 +701,7 @@ void scroll_entry_drawn(bool chosen) {
     if (chosen && n == g_entries_last) {  // the menu's last entry, Quit to Desktop: the game is about to end in order
         std::lock_guard lk(g_guard_mu);
         menu_scroll::guard_leaving(g_guard);
+        g_guard_active.store(true, std::memory_order_release);
     }
     if (!g_top_placed || g_broken || !g_on.load(std::memory_order_relaxed)) return;
     if (n == 1 && !g_first_placed) g_first_placed = place_probe(g_probe_first);  // one row below the top probe
@@ -707,13 +715,16 @@ void scroll_rows_drawn(uint32_t n) {
 
 void scroll_after_frame(uint64_t frame) {
     g_frames_done = frame;
-    if (g_trying.empty()) return;  // not installed
+    if (g_trying.empty() || !g_guard_active.load(std::memory_order_acquire)) return;  // not installed or guard idle
     std::lock_guard lk(g_guard_mu);
     if (menu_scroll::guard_frame(g_guard))
         clear_marker("the pause menu closed, Quit was chosen, or an orderly world stop finished its UI frame; the trial "
                      "goes on at the next opening");
     else if (g_clear_marker && (g_clear_retry == 0 || --g_clear_retry == 0))
         clear_marker("the completed trial or orderly menu frame no longer needs its marker");
+    if (!g_guard.busy && !g_guard.was_busy && !g_guard.on_disk && !g_guard.leaving && !g_guard.world_stopped &&
+        !g_clear_marker.load(std::memory_order_relaxed))
+        g_guard_active.store(false, std::memory_order_release);
 }
 
 void scroll_exit() {

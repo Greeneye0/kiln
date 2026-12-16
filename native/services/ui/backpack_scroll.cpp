@@ -193,6 +193,7 @@ struct BackpackState {
     // Crash guard (UI thread, world-destroying thread and exit call share under guard_mu).
     std::mutex guard_mu;
     menu_scroll::Guard guard{};
+    std::atomic<bool> guard_active{false};  // fast-bail for backpack_scroll_after_frame when guard is idle
     std::atomic<bool> clear_marker{false};
     uint32_t clear_retry = 0;
     std::wstring trying, off, gave_up;
@@ -306,7 +307,9 @@ bool write_marker() {
 
 bool arm_guard() {
     std::lock_guard lk(g_bp.guard_mu);
-    if (!menu_scroll::guard_begin(g_bp.guard, menu_scroll::Try::wrap)) return true;
+    const bool need_write = menu_scroll::guard_begin(g_bp.guard, menu_scroll::Try::wrap);
+    if (g_bp.guard.busy || g_bp.guard.on_disk) g_bp.guard_active.store(true, std::memory_order_release);
+    if (!need_write) return true;
     g_bp.clear_marker = false;
     g_bp.clear_retry = 0;
     if (write_marker()) return true;
@@ -920,6 +923,8 @@ void after_backpack_grid_impl() {
     {
         std::lock_guard lk(g_bp.guard_mu);
         if (menu_scroll::guard_step(g_bp.guard, menu_scroll::Try::wrap)) g_bp.clear_marker = true;
+        if (g_bp.clear_marker.load(std::memory_order_relaxed) || g_bp.guard.busy || g_bp.guard.was_busy || g_bp.guard.on_disk)
+            g_bp.guard_active.store(true, std::memory_order_release);
     }
     float offset = 0.0f;
     if (g_bp.offset_lines < 10 && g_bp.state && seh_read_float(g_bp.state, &offset) && std::isfinite(offset) &&
@@ -936,6 +941,8 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     const bool clear = menu_scroll::guard_world_stops(g_bp.guard);
     if (clear || (g_bp.clear_marker && !g_bp.guard.on_disk && !g_bp.guard.busy))
         clear_marker("a world is being destroyed in order");
+    if (g_bp.guard.world_stopped || g_bp.clear_marker.load(std::memory_order_relaxed))
+        g_bp.guard_active.store(true, std::memory_order_release);
 }
 
 bool sym(const char* n, uintptr_t* out) { return g_api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out; }
@@ -1013,6 +1020,7 @@ void backpack_scroll_test_reset() {
     g_bp.screens_read.store(false);
     std::lock_guard lk(g_bp.guard_mu);
     g_bp.guard = {};
+    g_bp.guard_active.store(false, std::memory_order_relaxed);
     g_bp.clear_marker.store(false);
     g_bp.clear_retry = 0;
     g_bp.trying.clear();
@@ -1302,12 +1310,15 @@ void backpack_scroll_after_frame() {
     g_bp.active_chest_layout = 0;
     g_bp.chest_wrapped_frame = false;
     g_bp.storage_capped_frame = false;
-    if (g_bp.trying.empty()) return;
+    if (g_bp.trying.empty() || !g_bp.guard_active.load(std::memory_order_acquire)) return;
     std::lock_guard lk(g_bp.guard_mu);
     if (menu_scroll::guard_frame(g_bp.guard))
         clear_marker("the backpack closed or an orderly world stop finished its UI frame");
     else if (g_bp.clear_marker && (g_bp.clear_retry == 0 || --g_bp.clear_retry == 0))
         clear_marker("the completed trial or orderly backpack frame no longer needs its marker");
+    if (!g_bp.guard.busy && !g_bp.guard.was_busy && !g_bp.guard.on_disk && !g_bp.guard.leaving && !g_bp.guard.world_stopped &&
+        !g_bp.clear_marker.load(std::memory_order_relaxed))
+        g_bp.guard_active.store(false, std::memory_order_release);
 }
 
 void backpack_scroll_exit() {

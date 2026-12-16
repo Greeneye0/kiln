@@ -35,6 +35,7 @@
 #include "menu_site.h"
 #include "native_images.h"
 #include "overlay_guard_runtime.h"
+#include "seq_snap.h"
 #include "ui.h"
 #include "ui_text.h"
 #include "theme.h"
@@ -120,8 +121,61 @@ struct Entry {
     uint64_t fnv;
     uint32_t flags;
 };
+// Vector guarded by g_mu with a lock-free monotonic generation + size hint so after_frame() reads its
+// thread-local cached copy with zero mutex locks and zero heap allocations on steady frames. Keeps vector-like
+// push_back / size / empty / initializer-list assignment for host tests that include game.cpp directly.
+template <typename T>
+struct TrackedVec {
+    void push_back(const T& v) {
+        data_.push_back(v);
+        publish();
+    }
+    void push_back(T&& v) {
+        data_.push_back(std::move(v));
+        publish();
+    }
+    TrackedVec& operator=(std::initializer_list<T> il) {
+        data_ = il;
+        publish();
+        return *this;
+    }
+    void swap_into(std::vector<T>& out) {
+        out.swap(data_);
+        publish();
+    }
+    template <typename Pred>
+    size_t erase_if(Pred&& pred) {
+        const size_t n = std::erase_if(data_, std::forward<Pred>(pred));
+        if (n) publish();
+        return n;
+    }
+    void clear() {
+        if (data_.empty()) return;
+        data_.clear();
+        publish();
+    }
+    size_t size() const { return data_.size(); }
+    bool empty() const { return data_.empty(); }
+    auto begin() { return data_.begin(); }
+    auto end() { return data_.end(); }
+    auto begin() const { return data_.begin(); }
+    auto end() const { return data_.end(); }
+    const std::vector<T>& vec() const { return data_; }
+    uint64_t gen() const noexcept { return gen_.load(std::memory_order_acquire); }
+    size_t size_fast() const noexcept { return size_.load(std::memory_order_acquire); }
+
+private:
+    void publish() noexcept {
+        size_.store(data_.size(), std::memory_order_release);
+        gen_.fetch_add(1, std::memory_order_release);
+    }
+    std::vector<T> data_;
+    std::atomic<uint64_t> gen_{0};
+    std::atomic<size_t> size_{0};
+};
+
 std::mutex g_mu;  // entries, subscribers, pending
-std::vector<Entry> g_entries;
+TrackedVec<Entry> g_entries;
 uint64_t g_seq = 0;
 std::atomic<uint64_t> g_entries_version{0};
 
@@ -143,14 +197,32 @@ struct FrameTickSub {
     KilnUiFrameTickFn fn;
     void* user;
 };
-std::vector<ScreenSub> g_screen_subs;
-std::vector<TickSub> g_tick_subs;
-std::vector<FrameTickSub> g_ftick_subs;
-std::vector<KilnHandle> g_pending;  // activated entries, delivered after the frame
+TrackedVec<ScreenSub> g_screen_subs;
+TrackedVec<TickSub> g_tick_subs;
+TrackedVec<FrameTickSub> g_ftick_subs;
+TrackedVec<KilnHandle> g_pending;  // activated entries, delivered after the frame
 std::atomic<uint64_t> g_draws{0}, g_clicks{0}, g_frames{0};
 
-// last frame's screen (any thread reads a copy)
-std::mutex g_screen_mu;
+template <typename T>
+bool handle_live(const TrackedVec<T>& list, KilnHandle h) {
+    std::lock_guard lk(g_mu);
+    for (const T& x : list.vec())
+        if (x.handle == h) return true;
+    return false;
+}
+
+template <typename T>
+void sync_cached_subs(const TrackedVec<T>& master, std::vector<T>& cache, uint64_t& cache_gen) {
+    const uint64_t cur = master.gen();
+    if (cache_gen == cur) return;
+    std::lock_guard lk(g_mu);
+    cache = master.vec();
+    cache_gen = master.gen();
+}
+
+// last frame's screen: lock-free single-writer seqlock (UI thread writes in after_frame; any thread reads)
+SeqSnap<KilnUiScreen> g_screen_snap;
+std::atomic<uint8_t> g_ui_state_now{0};
 KilnUiScreen g_screen{};
 KilnUiScreen g_prev{};
 bool g_have_prev = false;
@@ -525,16 +597,13 @@ void after_frame(uintptr_t sys10) {
         s.workshop = g_craft.station;
         if (g_workshop_station.load(std::memory_order_relaxed) == g_craft.station) s.workshop = g_workshop.load(std::memory_order_relaxed);
     }
-    KilnUiScreen before{};
-    bool changed = false;
-    {
-        std::lock_guard lk(g_screen_mu);
-        before = g_screen;
-        changed = !g_have_prev || !same_screen(before, s) || target_changed;
-        g_prev = before;
-        g_screen = s;
-        g_have_prev = true;
-    }
+    const KilnUiScreen before = g_screen;
+    const bool changed = !g_have_prev || !same_screen(before, s) || target_changed;
+    g_prev = before;
+    g_screen = s;
+    g_have_prev = true;
+    g_screen_snap.write(s);
+    g_ui_state_now.store(s.ui_state, std::memory_order_relaxed);
     input_set_ui_state(s.ui_state);
     // the game's UI runs: Kiln's XInput hook goes in if no swapchain said so first (xinput_order.h)
     if (changed) input_xinput_game_ready("its first UI screen");
@@ -547,46 +616,111 @@ void after_frame(uintptr_t sys10) {
             logf(KILN_LOG_INFO, "ui: game screen %s/%u -> %s/%u", state_name(before.ui_state), before.hud_screen, state_name(s.ui_state),
                  s.hud_screen);
     }
-    // activations of Kiln's menu entries (drawn during this frame)
-    std::vector<KilnHandle> pending;
-    std::vector<Entry> entries;
-    std::vector<ScreenSub> ssubs;
-    std::vector<TickSub> tsubs;
-    std::vector<FrameTickSub> fsubs;
-    {
-        std::lock_guard lk(g_mu);
-        pending.swap(g_pending);
-        if (!pending.empty()) entries = g_entries;
-        if (changed) ssubs = g_screen_subs;
-        tsubs = g_tick_subs;
-        fsubs = g_ftick_subs;
-    }
-    for (KilnHandle h : pending) {
-        for (const Entry& e : entries) {
-            if (e.handle != h || !e.fn || owner_gone(e.owner)) continue;  // a copied entry may have retired since the snapshot
-            logf(KILN_LOG_INFO, "ui: menu entry '%s' activated", e.text ? e.text->c_str() : "");
-            if (!call_entry(e.fn, h, e.user)) set_error("a menu entry callback faulted");
+    // activations of Kiln's menu entries (drawn during this frame): fast-bail when empty (zero lock, zero alloc)
+    if (g_pending.size_fast() != 0) {
+        std::vector<KilnHandle> pending;
+        std::vector<Entry> entries;
+        {
+            std::lock_guard lk(g_mu);
+            g_pending.swap_into(pending);
+            if (!pending.empty()) entries = g_entries.vec();
+        }
+        for (KilnHandle h : pending) {
+            for (const Entry& e : entries) {
+                if (e.handle != h || !e.fn || owner_gone(e.owner)) continue;  // a copied entry may have retired since the snapshot
+                logf(KILN_LOG_INFO, "ui: menu entry '%s' activated", e.text ? e.text->c_str() : "");
+                if (!call_entry(e.fn, h, e.user)) set_error("a menu entry callback faulted");
+            }
         }
     }
-    if (changed)
-        for (const ScreenSub& x : ssubs)
-            if (!owner_gone(x.owner) && !call_screen(x.fn, &s, &before, x.user)) {
+    // Thread-local cached subscriber snapshots: steady frames take ZERO mutex locks and ZERO heap allocations.
+    // A nested re-entrant after_frame() falls back to stack copies so outer iterators can never be invalidated.
+    thread_local int t_dispatch_depth = 0;
+    thread_local std::vector<ScreenSub> t_ssubs;
+    thread_local uint64_t t_ssubs_gen = 0;
+    thread_local std::vector<TickSub> t_tsubs;
+    thread_local uint64_t t_tsubs_gen = 0;
+    thread_local std::vector<FrameTickSub> t_fsubs;
+    thread_local uint64_t t_fsubs_gen = 0;
+    struct DispatchDepth {
+        int& d;
+        explicit DispatchDepth(int& x) noexcept : d(x) { ++d; }
+        ~DispatchDepth() { --d; }
+    } depth_guard(t_dispatch_depth);
+    const bool nested = t_dispatch_depth > 1;
+
+    if (changed && g_screen_subs.size_fast() != 0) {
+        std::vector<ScreenSub> local_ssubs;
+        uint64_t snap_gen = 0;
+        const std::vector<ScreenSub>* list = nullptr;
+        if (nested) {
+            std::lock_guard lk(g_mu);
+            local_ssubs = g_screen_subs.vec();
+            snap_gen = g_screen_subs.gen();
+            list = &local_ssubs;
+        } else {
+            sync_cached_subs(g_screen_subs, t_ssubs, t_ssubs_gen);
+            snap_gen = t_ssubs_gen;
+            list = &t_ssubs;
+        }
+        for (const ScreenSub& x : *list) {
+            if (owner_gone(x.owner)) continue;
+            if (g_screen_subs.gen() != snap_gen && !handle_live(g_screen_subs, x.handle)) continue;
+            if (!call_screen(x.fn, &s, &before, x.user)) {
                 set_error("a screen callback faulted; removed");
                 std::lock_guard lk(g_mu);
-                std::erase_if(g_screen_subs, [&](const ScreenSub& y) { return y.handle == x.handle; });
+                g_screen_subs.erase_if([&](const ScreenSub& y) { return y.handle == x.handle; });
             }
-    for (const TickSub& x : tsubs)
-        if (!owner_gone(x.owner) && !call_tick(x.fn, &s, x.user)) {
-            set_error("a UI tick callback faulted; removed");
-            std::lock_guard lk(g_mu);
-            std::erase_if(g_tick_subs, [&](const TickSub& y) { return y.handle == x.handle; });
         }
-    for (const FrameTickSub& x : fsubs)
-        if (!owner_gone(x.owner) && !call_ftick(x.fn, s.frame, x.user)) {
-            set_error("a UI frame tick callback faulted; removed");
+    }
+    if (g_tick_subs.size_fast() != 0) {
+        std::vector<TickSub> local_tsubs;
+        uint64_t snap_gen = 0;
+        const std::vector<TickSub>* list = nullptr;
+        if (nested) {
             std::lock_guard lk(g_mu);
-            std::erase_if(g_ftick_subs, [&](const FrameTickSub& y) { return y.handle == x.handle; });
+            local_tsubs = g_tick_subs.vec();
+            snap_gen = g_tick_subs.gen();
+            list = &local_tsubs;
+        } else {
+            sync_cached_subs(g_tick_subs, t_tsubs, t_tsubs_gen);
+            snap_gen = t_tsubs_gen;
+            list = &t_tsubs;
         }
+        for (const TickSub& x : *list) {
+            if (owner_gone(x.owner)) continue;
+            if (g_tick_subs.gen() != snap_gen && !handle_live(g_tick_subs, x.handle)) continue;
+            if (!call_tick(x.fn, &s, x.user)) {
+                set_error("a UI tick callback faulted; removed");
+                std::lock_guard lk(g_mu);
+                g_tick_subs.erase_if([&](const TickSub& y) { return y.handle == x.handle; });
+            }
+        }
+    }
+    if (g_ftick_subs.size_fast() != 0) {
+        std::vector<FrameTickSub> local_fsubs;
+        uint64_t snap_gen = 0;
+        const std::vector<FrameTickSub>* list = nullptr;
+        if (nested) {
+            std::lock_guard lk(g_mu);
+            local_fsubs = g_ftick_subs.vec();
+            snap_gen = g_ftick_subs.gen();
+            list = &local_fsubs;
+        } else {
+            sync_cached_subs(g_ftick_subs, t_fsubs, t_fsubs_gen);
+            snap_gen = t_fsubs_gen;
+            list = &t_fsubs;
+        }
+        for (const FrameTickSub& x : *list) {
+            if (owner_gone(x.owner)) continue;
+            if (g_ftick_subs.gen() != snap_gen && !handle_live(g_ftick_subs, x.handle)) continue;
+            if (!call_ftick(x.fn, s.frame, x.user)) {
+                set_error("a UI frame tick callback faulted; removed");
+                std::lock_guard lk(g_mu);
+                g_ftick_subs.erase_if([&](const FrameTickSub& y) { return y.handle == x.handle; });
+            }
+        }
+    }
 }
 
 // ui.gameUiFrame runs via kiln.gate.functions (priority 0): before invokes popups_frame_begin(), after runs
@@ -824,8 +958,7 @@ uint32_t game_screen_target() { return L.screens ? g_target.load(std::memory_ord
 KilnResult game_screen(KilnUiScreen* out) {
     if (!out || out->size < sizeof(KilnUiScreen)) return KILN_ERR_INVALID_ARGUMENT;
     if (!L.screens) return KILN_ERR_UNAVAILABLE;
-    std::lock_guard lk(g_screen_mu);
-    *out = g_screen;
+    *out = g_screen_snap.read();
     out->size = sizeof(KilnUiScreen);
     return KILN_OK;
 }
@@ -950,11 +1083,7 @@ uint32_t game_menu_entries(KilnUiMenuEntry* out, uint32_t capacity) {
 }
 
 KilnResult game_menu_activate(KilnHandle entry) {
-    uint8_t state = 0;
-    {
-        std::lock_guard lk(g_screen_mu);
-        state = g_screen.ui_state;
-    }
+    const uint8_t state = g_ui_state_now.load(std::memory_order_relaxed);
     {
         std::lock_guard lk(g_mu);
         const auto it = std::find_if(g_entries.begin(), g_entries.end(), [&](const Entry& e) { return e.handle == entry; });
@@ -978,22 +1107,21 @@ size_t game_pause_mods_rows() {
 
 bool game_unsubscribe(KilnHandle h) {
     std::lock_guard lk(g_mu);
-    const size_t n = g_entries.size() + g_screen_subs.size() + g_tick_subs.size() + g_ftick_subs.size();
-    std::erase_if(g_entries, [&](const Entry& e) { return e.handle == h; });
-    std::erase_if(g_screen_subs, [&](const ScreenSub& e) { return e.handle == h; });
-    std::erase_if(g_tick_subs, [&](const TickSub& e) { return e.handle == h; });
-    std::erase_if(g_ftick_subs, [&](const FrameTickSub& e) { return e.handle == h; });
-    return g_entries.size() + g_screen_subs.size() + g_tick_subs.size() + g_ftick_subs.size() < n;
+    const size_t removed = g_entries.erase_if([&](const Entry& e) { return e.handle == h; }) +
+                           g_screen_subs.erase_if([&](const ScreenSub& e) { return e.handle == h; }) +
+                           g_tick_subs.erase_if([&](const TickSub& e) { return e.handle == h; }) +
+                           g_ftick_subs.erase_if([&](const FrameTickSub& e) { return e.handle == h; });
+    return removed > 0;
 }
 
 void game_owner_retired(KilnOwner owner) {
     if (!owner) return;
     std::lock_guard lk(g_mu);
     const auto mine = [&](const auto& e) { return e.owner == owner; };
-    if (std::erase_if(g_entries, mine)) g_entries_version.fetch_add(1);
-    std::erase_if(g_screen_subs, mine);
-    std::erase_if(g_tick_subs, mine);
-    std::erase_if(g_ftick_subs, mine);
+    if (g_entries.erase_if(mine)) g_entries_version.fetch_add(1);
+    g_screen_subs.erase_if(mine);
+    g_tick_subs.erase_if(mine);
+    g_ftick_subs.erase_if(mine);
 }
 
 void game_texts_changed() {

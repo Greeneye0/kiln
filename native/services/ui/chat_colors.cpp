@@ -97,6 +97,7 @@ std::atomic<uint32_t> g_names_refused{0};
 // The crash guard (the hooks' threads and the UI frame)
 std::mutex g_guard_mu;
 cr::Guard g_guard;
+std::atomic<bool> g_guard_active{false};  // fast-bail for chat_colors_after_frame when guard is idle
 std::wstring g_trying;
 
 void bump() { g_changes.fetch_add(1, std::memory_order_acq_rel); }
@@ -168,7 +169,9 @@ bool guard_before() {
     // Parser hooks can run on different threads. Neither another hook nor a frame's deletion may overtake this write.
     std::lock_guard lk(g_guard_mu);
     if (!g_markup_live.load(std::memory_order_acquire) && !g_names_live.load(std::memory_order_acquire)) return false;
-    if (!cr::guard_begin(g_guard) || write_marker()) return true;
+    const bool need_write = cr::guard_begin(g_guard);
+    if (g_guard.busy || g_guard.on_disk) g_guard_active.store(true, std::memory_order_release);
+    if (!need_write || write_marker()) return true;
     markup_off("its crash guard could not write kiln/state/chat-colors.trying");
     names_off("its crash guard could not write kiln/state/chat-colors.trying");
     return false;
@@ -357,13 +360,16 @@ void chat_colors_extend(cr::Vocabulary& v, const cc::Bundle& b, const KilnTypesA
 }
 
 void chat_colors_after_frame() {
+    if (!g_guard_active.load(std::memory_order_acquire)) return;
     std::lock_guard lk(g_guard_mu);
     if (cr::guard_frame(g_guard)) delete_marker();
+    if (!g_guard.busy && !g_guard.on_disk) g_guard_active.store(false, std::memory_order_release);
 }
 
 void chat_colors_exit() {
     std::lock_guard lk(g_guard_mu);
     if (cr::guard_exit(g_guard)) delete_marker();
+    g_guard_active.store(false, std::memory_order_release);
 }
 
 KilnResult chat_colors_io(KilnUiChatLines* io) {

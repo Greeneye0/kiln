@@ -35,6 +35,7 @@ using namespace std::chrono_literals;
 namespace cr = kui::chat_rich;
 std::mutex g_guard_mu;
 cr::Guard g_guard;
+std::atomic<bool> g_guard_active{false};
 std::atomic<bool> g_markup_live{true}, g_names_live{true}, disk{false};
 std::promise<void> entered, resume;
 std::shared_future<void> resumed;
@@ -56,6 +57,7 @@ void delete_marker() {
 main = r'''
 void reset() {
     g_guard = {};
+    g_guard_active.store(false, std::memory_order_relaxed);
     g_markup_live = g_names_live = true;
     disk = false;
     entered = std::promise<void>();
@@ -91,6 +93,7 @@ int main() {
     block_delete = true;
     g_guard.on_disk = true;
     g_guard.idle = cr::kIdleFrames - 1;
+    g_guard_active.store(true, std::memory_order_release);
     disk = true;
     auto clearing = std::async(std::launch::async, [] { chat_colors_after_frame(); });
     entered.get_future().wait();

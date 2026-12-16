@@ -31,6 +31,7 @@
 #include <mutex>
 
 #include "game_functions/ui.g.h"
+#include "seq_snap.h"
 #include "ui.h"
 
 namespace kui {
@@ -66,8 +67,8 @@ struct Collect {
 };
 thread_local Collect t_collect;
 
-std::mutex g_mu;
-KilnUiPopups g_state{};  // the last completed UI frame's
+// Single-writer lock-free snapshot: popups_install / popups_after_frame (UI thread) publish; popups_state reads lock-free.
+SeqSnap<KilnUiPopups> g_state_snap;
 
 template <typename T>
 bool rd(uintptr_t a, T& out) {
@@ -115,10 +116,7 @@ bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
 bool popups_install() {
     g_on.store(false, std::memory_order_release);
     popups_subs().begin.reset();
-    {
-        std::lock_guard lk(g_mu);
-        g_state = KilnUiPopups{};
-    }
+    g_state_snap.write(KilnUiPopups{});
     namespace gf = kiln::gate::functions;
     const KilnGateFunctionsApi* gf_api = popups_gf_api();
     PopupLayout l{};
@@ -152,8 +150,9 @@ bool popups_install() {
     }
     popups_subs().begin = std::move(sub);
     {
-        std::lock_guard lk(g_mu);
-        g_state.available = 1;
+        KilnUiPopups init{};
+        init.available = 1;
+        g_state_snap.write(init);
     }
     g_on.store(true, std::memory_order_release);
     logf(KILN_LOG_INFO, "ui: the game's popup panels are read (error popup %s): Ui.Inventory marks step aside for them",
@@ -175,20 +174,18 @@ void popups_after_frame(uintptr_t sys10, uint64_t frame) {
     uint8_t error = 0;
     if (P.error_on && sys10 && rd(sys10 + static_cast<uintptr_t>(P.popups + P.error), error) && error)
         c.flags |= KILN_UI_POPUP_ERROR;
-    std::lock_guard lk(g_mu);
-    g_state.flags = c.flags;
-    g_state.count = c.count;
-    g_state.frame = frame;
-    std::memset(g_state.rect, 0, sizeof g_state.rect);
-    std::memcpy(g_state.rect, c.rect, sizeof(KilnUiPopupRect) * c.count);
+    KilnUiPopups next{};
+    next.available = 1;
+    next.flags = c.flags;
+    next.count = c.count;
+    next.frame = frame;
+    if (c.count > 0) std::memcpy(next.rect, c.rect, sizeof(KilnUiPopupRect) * c.count);
+    g_state_snap.write(next);
 }
 
 KilnResult popups_state(KilnUiPopups* out) {
     if (!out || out->size < sizeof(KilnUiPopups)) return KILN_ERR_INVALID_ARGUMENT;
-    {
-        std::lock_guard lk(g_mu);
-        *out = g_state;
-    }
+    *out = g_state_snap.read();
     out->size = sizeof(KilnUiPopups);
     return out->available ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
@@ -198,8 +195,7 @@ void popups_reset_for_tests() {
     g_on.store(false, std::memory_order_relaxed);
     P = PopupLayout{};
     t_collect = Collect{};
-    std::lock_guard lk(g_mu);
-    g_state = KilnUiPopups{};
+    g_state_snap.write(KilnUiPopups{});
     popups_subs().begin.reset();
 }
 #endif

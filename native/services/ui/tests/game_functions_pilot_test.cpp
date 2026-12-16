@@ -2281,6 +2281,26 @@ void test_tints_lazy_sub_and_noop_skip_gf() {
     CHECK(frame.gpr[1] != reinterpret_cast<uintptr_t>(descriptor) && seen_abgr == 0x78563412u,
           "tints GF: re-subscribed rule swaps descriptor copy with edited ABGR");
 
+    // Retiring the last tint provider's owner also lazily unsubscribes ui.slotAppearance.
+    owner_retired(702);
+    CHECK(fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
+          "tints GF: retiring the last tint owner lazily unsubscribes ui.slotAppearance");
+
+    // Five consecutive faults removing the last tint provider also lazily unsubscribes ui.slotAppearance.
+    KilnUiRegistration r3{};
+    r3.size = sizeof r3;
+    auto fault_fn = [](const KilnUiItemView*, uint32_t*, void*) -> KilnResult { return KILN_ERR_INTERNAL; };
+    CHECK(T->subscribe(703, 0, +fault_fn, nullptr, &r3) == KILN_OK && r3.ok &&
+              fn_subs(api, gf::ui::slotAppearance::kStableId) == 1,
+          "tints GF: faulting rule re-subscribes ui.slotAppearance");
+    for (uint32_t i = 0; i < kFaultLimit; ++i) {
+        frame = KilnCallFrame{};
+        frame.gpr[1] = reinterpret_cast<uintptr_t>(descriptor);
+        if (entry && entry->trampoline) entry->trampoline(&frame, entry->user);
+    }
+    CHECK(fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
+          "tints GF: fault-removing the last tint provider lazily unsubscribes ui.slotAppearance");
+
     reset_for_tests();
     gf::bind(nullptr);
 }

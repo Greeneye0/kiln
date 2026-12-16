@@ -3755,6 +3755,7 @@ int main() {
     item_detail_tests();
     native_tints_tests();
     native_tints_build_tests();
+    native_tints_perf_and_reentrancy_tests();
     native_chest_tests();
     native_hudline_tests();
     native_confirm_tests();

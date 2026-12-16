@@ -9,8 +9,8 @@
 
 #include <atomic>
 #include <cstring>
-#include <mutex>
 
+#include "seq_snap.h"
 #include "theme.h"
 #include "ui.h"
 #include "ui_scale.h"
@@ -24,14 +24,22 @@ struct Offsets {
 Offsets O;
 std::atomic<int> g_resolved{0};  // 0 not yet, 1 on, 2 off on this build
 
-std::mutex g_mu;
-uiscale::Metrics g_metrics;
-bool g_have = false;
-uint64_t g_read_ms = 0, g_read_frame = 0;
+struct ScaleSnap {
+    uiscale::Metrics metrics{};
+    uint64_t read_ms = 0;
+    uint64_t read_frame = 0;
+    uint8_t have = 0;
+};
+SeqSnap<ScaleSnap> g_scale_snap;
 
-bool copy(void* dst, uintptr_t src, size_t n) {
+bool read_metrics(uintptr_t sys, uiscale::Metrics* m) {
     __try {
-        std::memcpy(dst, reinterpret_cast<const void*>(src), n);
+        float vp[4] = {0, 0, 0, 0};
+        std::memcpy(&m->canvas_w, reinterpret_cast<const void*>(sys + O.canvas_w), 4);
+        std::memcpy(&m->canvas_h, reinterpret_cast<const void*>(sys + O.canvas_h), 4);
+        std::memcpy(&m->ppu, reinterpret_cast<const void*>(sys + O.ppu), 4);
+        std::memcpy(vp, reinterpret_cast<const void*>(sys + O.viewport), sizeof vp);
+        m->vx = vp[0], m->vy = vp[1], m->vw = vp[2], m->vh = vp[3];
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -58,32 +66,20 @@ void scale_after_frame(uintptr_t sys10, uint64_t frame) {
     if (!sys10 || !resolve()) return;
     const uintptr_t sys = sys10 - static_cast<uintptr_t>(O.frame_arg);
     uiscale::Metrics m;
-    float vp[4] = {0, 0, 0, 0};
-    if (!copy(&m.canvas_w, sys + O.canvas_w, 4) || !copy(&m.canvas_h, sys + O.canvas_h, 4) || !copy(&m.ppu, sys + O.ppu, 4) ||
-        !copy(vp, sys + O.viewport, sizeof vp))
-        return;
-    m.vx = vp[0], m.vy = vp[1], m.vw = vp[2], m.vh = vp[3];
-    if (!uiscale::plausible(m)) return;
-    std::lock_guard lk(g_mu);
-    g_metrics = m;
-    g_have = true;
-    g_read_ms = now_ms();
-    g_read_frame = frame;
+    if (!read_metrics(sys, &m) || !uiscale::plausible(m)) return;
+    ScaleSnap next{};
+    next.metrics = m;
+    next.read_ms = now_ms();
+    next.read_frame = frame;
+    next.have = 1;
+    g_scale_snap.write(next);
 }
 
 KilnUiScale scale_now(float overlay_w, float overlay_h, float text_scale) {
-    uiscale::Metrics m;
-    bool have = false;
-    uint64_t at = 0, frame = 0;
-    {
-        std::lock_guard lk(g_mu);
-        m = g_metrics;
-        have = g_have;
-        at = g_read_ms;
-        frame = g_read_frame;
-    }
+    const ScaleSnap s = g_scale_snap.read();
     const uint64_t now = now_ms();
-    return uiscale::compute(have, m, now >= at ? now - at : 0, frame, overlay_w, overlay_h, user_scale(), text_scale);
+    return uiscale::compute(s.have != 0, s.metrics, now >= s.read_ms ? now - s.read_ms : 0, s.read_frame, overlay_w, overlay_h,
+                            user_scale(), text_scale);
 }
 
 }  // namespace kui

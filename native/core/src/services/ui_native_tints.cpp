@@ -46,30 +46,48 @@ uint32_t tint_swap(uint32_t n) {
 }
 
 bool build_tinted_copy(uintptr_t descriptor, std::array<uint8_t, kTintCopyMax>& copy) {
-    uint8_t raw[kViewBytes]{};
-    uintptr_t view = 0;
     const TintLayout l = g_tint;
-    if (t_tint || !any(kListTints) || !env().call_tint || !l.bytes || !descriptor ||
-        !env().read(copy.data(), descriptor, l.bytes)) {
-        return false;
-    }
-    std::memcpy(&view, copy.data(), sizeof view);
-    if (!view || !env().read(raw, view, sizeof raw)) {
+    if (t_tint || !any(kListTints) || !env().call_tint || !l.bytes || !descriptor) {
         return false;
     }
     struct Recursion { Recursion() { t_tint = true; } ~Recursion() { t_tint = false; } } recursion;
     try {
+        // Lock-free thread-local snapshot BEFORE the 2 SEH env().read copies: 0 live tint providers bails with zero reads.
+        const auto snapshot = providers_fast(kListTints);
+        if (snapshot.empty()) return false;
+        bool any_live = false;
+        bool has_wildcard = false;
+        for (const auto& p : *snapshot) {
+            if (!provider_live(*p)) continue;
+            any_live = true;
+            if (p->item == 0) has_wildcard = true;
+        }
+        if (!any_live) return false;
+
+        uint8_t raw[kViewBytes]{};
+        uintptr_t view = 0;
+        if (!env().read(copy.data(), descriptor, l.bytes)) {
+            return false;
+        }
+        std::memcpy(&view, copy.data(), sizeof view);
+        if (!view || !env().read(raw, view, sizeof raw)) {
+            return false;
+        }
         uint32_t item = 0;
         std::memcpy(&item, raw + g_tint_layout.item, sizeof item);
-        const auto snapshot = providers(kListTints);
-        bool any_match = false;
-        for (const auto& p : *snapshot) {
-            if (provider_live(*p) && (!p->item || p->item == item)) {
-                any_match = true;
-                break;
+        size_t first_match = 0;
+        if (!has_wildcard) {
+            bool any_match = false;
+            for (size_t i = 0; i < snapshot->size(); ++i) {
+                const auto& p = (*snapshot)[i];
+                if (provider_live(*p) && p->item == item) {
+                    any_match = true;
+                    first_match = i;
+                    break;
+                }
             }
+            if (!any_match) return false;
         }
-        if (!any_match) return false;
 
         KilnUiItemView v{};
         complete_slot_view(&v);
@@ -78,7 +96,8 @@ bool build_tinted_copy(uintptr_t descriptor, std::array<uint8_t, kTintCopyMax>& 
         std::memcpy(&game, copy.data() + l.colour, 4);
         const uint32_t orig_rgba = tint_swap(game);
         uint32_t rgba = orig_rgba;
-        for (const auto& p : *snapshot) {
+        for (size_t i = first_match; i < snapshot->size(); ++i) {
+            const auto& p = (*snapshot)[i];
             if (!provider_live(*p) || (p->item && p->item != v.item)) continue;
             uint32_t edit = rgba;
             KilnResult rc = KILN_ERR_INTERNAL;
@@ -195,14 +214,7 @@ KilnResult KILN_CALL tint_subscribe(KilnOwner owner, uint32_t item, KilnUiTintFn
 KilnResult KILN_CALL tint_unsubscribe(KilnHandle h) {
     try {
         const KilnResult rc = remove(h);
-        if (rc == KILN_OK) {
-            // The old link goes inside the lock: a tint_subscribe that sees it gone must not add its new link while this
-            // one still runs (both would tint one SlotAppearance call, so every rule ran twice). gf's unsubscribe never
-            // blocks (EBR), and tints_sub_mu -> gf's own lock is already tint_subscribe's order.
-            std::lock_guard lk(tints_sub_mu());
-            auto& subs = tints_gf_subs();
-            if (subs.gf_ready && !any(kListTints)) subs.slot_appearance.reset();
-        }
+        if (rc == KILN_OK) tints_check_unsubscribe();
         return rc;
     } catch (...) {
         return KILN_ERR_INTERNAL;
@@ -211,6 +223,15 @@ KilnResult KILN_CALL tint_unsubscribe(KilnHandle h) {
 const KilnUiTintsApi g_tints_api = {{sizeof(KilnUiTintsApi), KILN_UI_TINTS_VERSION}, &tint_subscribe, &tint_unsubscribe};
 } // namespace
 const KilnUiTintsApi* tints_table() { return &g_tints_api; }
+
+void tints_check_unsubscribe() {
+    // The old link goes inside the lock: a tint_subscribe that sees it gone must not add its new link while this
+    // one still runs (both would tint one SlotAppearance call, so every rule ran twice). gf's unsubscribe never
+    // blocks (EBR), and tints_sub_mu -> gf's own lock is already tint_subscribe's order.
+    std::lock_guard lk(tints_sub_mu());
+    auto& subs = tints_gf_subs();
+    if (subs.gf_ready && !any(kListTints)) subs.slot_appearance.reset();
+}
 
 void tints_reset_for_tests() {
     {

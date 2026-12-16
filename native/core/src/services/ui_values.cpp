@@ -64,6 +64,29 @@ std::atomic<uint32_t> g_count[kLists];
 std::atomic<bool> g_disabled[kLists];
 std::atomic<uint64_t> g_revision[kLists];
 std::atomic<uint64_t> g_reg_seen{0};
+std::atomic<uint64_t> g_reset_epoch{1};
+
+struct ThreadSnapSlot {
+    uint64_t epoch = 0;
+    uint64_t rev = ~uint64_t{0};
+    uint32_t pin = 0;
+    std::shared_ptr<const ProviderList> snap;
+};
+ThreadSnapSlot& thread_snap_slot(uint32_t list) {
+    thread_local ThreadSnapSlot slots[kLists];
+    return slots[list];
+}
+
+bool owner_alive_cached(const Provider& p) {
+    if (auto rv = env().registry_version) {
+        const uint64_t v = rv();
+        if (p.alive_at.load(std::memory_order_acquire) == v) return true;
+        if (!env().owner_alive(p.owner)) return false;
+        p.alive_at.store(v, std::memory_order_release);
+        return true;
+    }
+    return env().owner_alive(p.owner);
+}
 
 struct Installs {
     std::mutex mu;
@@ -105,16 +128,20 @@ void prune_if_moved() {
     const uint64_t v = env().registry_version();
     if (v == g_reg_seen.load(std::memory_order_acquire)) return;
     size_t removed = 0;
+    bool tints_emptied = false;
     {
         std::lock_guard lk(g_reg->mu);
         g_reg_seen.store(v, std::memory_order_release);
-        for (auto& list : g_reg->all) {
+        for (uint32_t idx = 0; idx < kLists; ++idx) {
+            auto& list = g_reg->all[idx];
             std::vector<std::shared_ptr<Provider>> dead;
             for (const auto& p : list)
                 if (!env().owner_alive(p->owner)) dead.push_back(p);
             for (const auto& p : dead) removed += drop_locked(p) ? 1 : 0;
+            if (idx == kListTints && !dead.empty() && list.empty()) tints_emptied = true;
         }
     }
+    if (tints_emptied) tints_check_unsubscribe();
     if (removed) logf(KILN_LOG_DEBUG, "ui.values: %zu registration(s) of retired owners removed", removed);
 }
 
@@ -451,6 +478,7 @@ KilnResult add(KilnOwner owner, uint32_t list, uint32_t item, void* fn, void* us
     if (!env().owner_alive(owner)) return KILN_ERR_REVOKED;
     std::string mod = env().owner_name(owner);
     std::lock_guard lk(g_reg->mu);
+    const uint64_t ver = env().registry_version ? env().registry_version() : 0;
     if (!env().owner_alive(owner)) return KILN_ERR_REVOKED;  // retirement may have won before the lock
     uint32_t& held = g_reg->per_mod[mod];
     if (held >= kRegistrationsPerMod) {
@@ -483,6 +511,7 @@ KilnResult add(KilnOwner owner, uint32_t list, uint32_t item, void* fn, void* us
     p->label = label;
     p->fn = fn;
     p->user = user;
+    if (env().registry_version) p->alive_at.store(ver, std::memory_order_release);
     g_reg->all[list].push_back(p);
     ++held;
     publish_locked(list);
@@ -519,8 +548,56 @@ KilnResult remove(KilnHandle h) {
 std::shared_ptr<const ProviderList> providers(uint32_t list) {
     if (list >= kLists || g_count[list].load(std::memory_order_acquire) == 0) return empty_list();
     prune_if_moved();
-    std::lock_guard lk(g_reg->mu);
-    return g_reg->snap[list] ? g_reg->snap[list] : empty_list();
+    if (g_count[list].load(std::memory_order_acquire) == 0) return empty_list();
+    const uint64_t epoch = g_reset_epoch.load(std::memory_order_acquire);
+    const uint64_t rev = g_revision[list].load(std::memory_order_acquire);
+    ThreadSnapSlot& slot = thread_snap_slot(list);
+    if (slot.epoch == epoch && slot.rev == rev && slot.snap && !slot.snap->empty()) return slot.snap;
+    std::shared_ptr<const ProviderList> snap;
+    uint64_t live_rev = 0;
+    {
+        std::lock_guard lk(g_reg->mu);
+        snap = g_reg->snap[list] ? g_reg->snap[list] : empty_list();
+        live_rev = g_revision[list].load(std::memory_order_relaxed);
+    }
+    if (snap->empty()) return empty_list();
+    if (slot.pin == 0) {
+        slot.snap = snap;
+        slot.epoch = epoch;
+        slot.rev = live_rev;
+    }
+    return snap;
+}
+
+ProviderSnapshot providers_fast(uint32_t list) {
+    if (list >= kLists || g_count[list].load(std::memory_order_acquire) == 0)
+        return ProviderSnapshot(empty_list().get(), nullptr);
+    prune_if_moved();
+    if (g_count[list].load(std::memory_order_acquire) == 0)
+        return ProviderSnapshot(empty_list().get(), nullptr);
+    const uint64_t epoch = g_reset_epoch.load(std::memory_order_acquire);
+    const uint64_t rev = g_revision[list].load(std::memory_order_acquire);
+    ThreadSnapSlot& slot = thread_snap_slot(list);
+    if (slot.epoch == epoch && slot.rev == rev && slot.snap && !slot.snap->empty()) {
+        ++slot.pin;
+        return ProviderSnapshot(slot.snap.get(), &slot.pin);
+    }
+    std::shared_ptr<const ProviderList> snap;
+    uint64_t live_rev = 0;
+    {
+        std::lock_guard lk(g_reg->mu);
+        snap = g_reg->snap[list] ? g_reg->snap[list] : empty_list();
+        live_rev = g_revision[list].load(std::memory_order_relaxed);
+    }
+    if (snap->empty()) return ProviderSnapshot(empty_list().get(), nullptr);
+    if (slot.pin == 0) {
+        slot.snap = std::move(snap);
+        slot.epoch = epoch;
+        slot.rev = live_rev;
+        ++slot.pin;
+        return ProviderSnapshot(slot.snap.get(), &slot.pin);
+    }
+    return ProviderSnapshot(std::move(snap));
 }
 
 bool any(uint32_t list) {
@@ -531,7 +608,7 @@ uint64_t providers_revision(uint32_t list) { return g_revision[list].load(std::m
 
 bool provider_live(const Provider& p) {
     return !g_disabled[p.list].load(std::memory_order_acquire) && p.live.load(std::memory_order_acquire) &&
-           env().owner_alive(p.owner);
+           owner_alive_cached(p);
 }
 
 bool wants_server_entity(uint32_t list, uint32_t flags) {
@@ -554,14 +631,19 @@ void withhold_server_entity(KilnUiItemView* v) {
 }
 
 void owner_retired(KilnOwner owner) {
+    bool tints_emptied = false;
     {
         std::lock_guard lk(g_reg->mu);
-        for (auto& list : g_reg->all) {
+        for (uint32_t idx = 0; idx < kLists; ++idx) {
+            auto& list = g_reg->all[idx];
             const auto snapshot = list;
+            bool dropped = false;
             for (const auto& p : snapshot)
-                if (p->owner == owner) drop_locked(p);
+                if (p->owner == owner) dropped |= drop_locked(p);
+            if (idx == kListTints && dropped && list.empty()) tints_emptied = true;
         }
     }
+    if (tints_emptied) tints_check_unsubscribe();
     stage_owner_retired(owner);
     sockets_owner_retired(owner);
     sources_owner_retired(owner);
@@ -588,15 +670,18 @@ void fault(Provider& p, const char* what) {
              p.mod.c_str(), what, kFaultLimit);
     if (n < kFaultLimit) return;
     bool removed = false;
+    bool tints_emptied = false;
     {
         std::lock_guard lk(g_reg->mu);
         for (const auto& sp : g_reg->all[p.list])
             if (sp.get() == &p) {
                 const auto keep = sp;
                 removed = drop_locked(keep);
+                if (removed && p.list == kListTints && g_reg->all[kListTints].empty()) tints_emptied = true;
                 break;
             }
     }
+    if (tints_emptied) tints_check_unsubscribe();
     if (removed)
         logf(KILN_LOG_WARN,
              "ui.values: %s provider of %s removed after %u faults in a row (last: %s); the game's "
@@ -695,8 +780,8 @@ bool apply_edit(uint32_t kind, const KilnUiBarEdit& e, const std::string& mod, K
 KilnUiBarValue run_chain(uint32_t kind, const KilnUiItemView& view, const KilnUiBarValue& game, const ChainStamp& st) {
     KilnUiBarValue acc = game;
     if (kind >= kValueKinds || t_chain_depth > 0) return acc;
-    const auto list = providers(kind);
-    if (list->empty()) return acc;
+    const auto list = providers_fast(kind);
+    if (list.empty()) return acc;
     struct Depth {
         Depth() { ++t_chain_depth; }
         ~Depth() { --t_chain_depth; }
@@ -729,7 +814,7 @@ KilnUiBarValue run_chain(uint32_t kind, const KilnUiItemView& view, const KilnUi
             CallScope scope(&cs);
             called = env().call_value(reinterpret_cast<KilnUiValueFn>(p.fn), &ctx, &v, &in, &e, p.user, &rc);
         }
-        if (!env().owner_alive(p.owner)) continue;  // retirement also discards its pending edit
+        if (!owner_alive_cached(p)) continue;  // retirement also discards its pending edit
         if (!called) {
             fault(p, "faulted");
             continue;
@@ -788,6 +873,7 @@ void reset_for_tests() {  // host tests only: nothing dispatches while it runs
     for (auto& d : g_disabled) d.store(false);
     for (auto& v : g_revision) v.store(0);
     g_reg_seen.store(0);
+    g_reset_epoch.fetch_add(1, std::memory_order_acq_rel);
     {
         std::lock_guard lk(installs().mu);
         for (auto& s : installs().state) s = 0;

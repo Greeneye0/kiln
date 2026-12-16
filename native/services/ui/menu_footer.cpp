@@ -121,7 +121,7 @@ std::string g_version;
 std::mutex g_place_mu;
 float g_rect[4] = {NAN, NAN, NAN, NAN};
 float g_vx = 0, g_vy = 0, g_ppu = 0;
-uint64_t g_drawn_frame = 0;
+std::atomic<uint64_t> g_drawn_frame{0};
 std::atomic<bool> g_said_rect{false};
 
 uint64_t fnv64(const char* p, size_t n) {
@@ -429,7 +429,7 @@ void* __fastcall line_thunk(void* out, const GameText* text, const void* style, 
         if (draw_line(&t, style, mode, r)) {
             std::lock_guard lk(g_place_mu);
             for (int i = 0; i < 4; ++i) g_rect[i] = r[i];
-            g_drawn_frame = game_frames() + 1;  // the frame being built
+            g_drawn_frame.store(game_frames() + 1, std::memory_order_release);  // the frame being built
         } else if (!g_failed.exchange(true)) {
             g_footer_demand.store(0, std::memory_order_relaxed);
             logf(KILN_LOG_ERROR, "ui: Kiln's line in the main menu's footer faulted; the game's footer is drawn as the game "
@@ -525,12 +525,7 @@ void footer_texts_changed() { set_text(); }
 
 void footer_after_frame(uintptr_t sys10) {
     if (!g_mark || !N.metrics || !sys10) return;
-    uint64_t drawn = 0;
-    {
-        std::lock_guard lk(g_place_mu);
-        drawn = g_drawn_frame;
-    }
-    if (drawn != game_frames()) return;  // not drawn in the frame that just finished
+    if (g_drawn_frame.load(std::memory_order_relaxed) != game_frames()) return;  // not drawn in the frame that just finished
     const uintptr_t sys = sys10 - static_cast<uintptr_t>(N.frame_arg);
     float vp[4] = {0, 0, 0, 0}, ppu = 0;
     if (!copy_guarded(vp, sys + N.viewport, sizeof vp) || !copy_guarded(&ppu, sys + N.ppu, 4)) return;
@@ -547,7 +542,7 @@ void footer_overlay() {
         std::lock_guard lk(g_place_mu);
         for (int i = 0; i < 4; ++i) r[i] = g_rect[i];
         vx = g_vx, vy = g_vy, ppu = g_ppu;
-        drawn = g_drawn_frame;
+        drawn = g_drawn_frame.load(std::memory_order_relaxed);
     }
     if (!menu_footer::recent(drawn, game_frames())) return;
     menu_footer::Box b;
