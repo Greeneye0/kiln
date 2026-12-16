@@ -139,6 +139,14 @@ class Template(unittest.TestCase):
     def test_cloudflare_does_not_hold_back_the_script(self):
         self.assertIn('<script defer data-cfasync="false" src="{{_rel}}{{_kilnAssets.js}}"></script>', self.master)
 
+    def test_palette_loader_and_pinned_reference_context(self):
+        self.assertIn('<script type="module" data-cfasync="false" src="/kiln/palette/palette.js"></script>', self.master)
+        self.assertIn('<meta name="kiln:rel" content="{{_rel}}">', self.master)
+        self.assertIn('<meta name="kiln:asm"', self.master)
+        self.assertIn('data-kiln-palette aria-label=', self.master)
+        self.assertIn('.kiln-search-trigger', self.css)
+        self.assertNotRegex(self.master, r'(?i)<style\b|\s(?:style|on\w+)=|<script\b(?![^>]*\ssrc=)')
+
     def test_the_layout_shows_the_release(self):
         self.assertIn("Kiln {{_kilnRelease}}", self.master)
         self.assertIn('<meta name="kiln:release" content="{{_kilnRelease}}">', self.master)

@@ -16,7 +16,8 @@ the excerpts it answers from. Each site deploys on its own: an older reference w
                         "m":[[type index, name, kind, anchor, overloads]...],
                         "g":[[title, href, kind, page title, text]...]}
                        t, m and g are search_index.py's pages.json and members.json rows, in the same order and with the same
-                       anchor codes (search_index.anchor); a type also has its namespace and C# declaration: DocFX's syntax
+                       anchor codes (search_index.anchor). Type names are relative to their namespace and include enclosing
+                       types. A type also has its namespace and C# declaration: DocFX's syntax
                        without attributes or access modifier (`static class Build`), cut to DECL characters.
   palette-members.json {"v":1, "n":<members>, "m":[[declaration, summary]...]}
                        the members' declarations (a method's first overload: `static BlockQueryResult BlockAt(WorldPosition
@@ -65,14 +66,18 @@ def declarations(path):
     """{uid: C# declaration} of one metadata file: each item's `syntax: content:`, as DocFX writes it (a plain or quoted
     scalar, or a folded block whose blank lines separate the attributes from the declaration)."""
     out, uid, block, quoted = {}, None, None, None
+    syntax = literal = False
     lines = Path(path).read_text(encoding="utf-8").splitlines()
-    for line in lines + [""]:
+    # A non-indented line ends the last block even when DocFX omits the references section.
+    for line in lines + ["references:"]:
         if block is not None:
             if line == "" or line.startswith("      "):
                 block.append(line[6:] if line.strip() else "")
                 continue
-            out[uid] = fold(block)
+            out[uid] = "\n".join(block) if literal else fold(block)
             block = None
+        if line == "references:":
+            break
         if quoted is not None:
             quoted.append(line.strip())
             if line.rstrip().endswith(quoted[0][0]) and len(" ".join(quoted)) > 1:
@@ -81,12 +86,16 @@ def declarations(path):
             continue
         if line.startswith("- uid: "):
             uid = search.undocumented.scalar(line[7:])
+            syntax = False
             continue
-        m = CONTENT.match(line)
+        if search.undocumented.KEY.match(line):
+            syntax = line.rstrip() == "  syntax:"
+        m = CONTENT.match(line) if syntax else None
         if m and uid:
             value = m.group(1).strip()
             if value in (">-", ">", "|-", "|", ">+", "|+"):
                 block = []
+                literal = value.startswith("|")
             elif value[:1] in ("'", '"') and not (len(value) > 1 and value.endswith(value[0])):
                 quoted = [value]
             else:
@@ -129,7 +138,12 @@ def documentation(stage):
 
 def cut(text, limit):
     text = text.strip()
-    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0].rstrip(",;:") + " …"
+    if len(text) <= limit:
+        return text
+    head = text[:limit - 2]
+    if not text[len(head)].isspace():
+        head = re.sub(r"\s+\S*$", "", head)
+    return head.rstrip().rstrip(",;:") + " …"
 
 
 def html_text(fragment):
@@ -167,30 +181,28 @@ def namespaces(type_items, site):
     return names, of
 
 
-def corpus(site, api_rows, docs, decls, guide):
+def corpus(index, type_items, details, docs, guide):
     """palette-corpus.json's chunks: the types (with their members), the guide's sections and the service pages."""
-    asms, types, members, type_items, member_items = api_rows
     by_type = {}
-    for row, item in zip(members, member_items):
-        by_type.setdefault(row[0], []).append((row, item))
+    for row, (sig, summary) in zip(index["m"], details):
+        by_type.setdefault(row[0], []).append((row, sig, summary))
     chunks = []
-    for ti, (t, (item, _)) in enumerate(zip(types, type_items)):
-        name, page, kind, ai, summary, generated = t
-        decl = decls.get(item["uid"], "")
+    for ti, (t, (item, _)) in enumerate(zip(index["t"], type_items)):
+        name, page, _, ai, ni, decl, summary, generated = t
+        assembly = index["asm"][ai]
         text, remarks = docs.get(item.get("commentId"), ("", ""))
-        lines = [decl, f"Assembly {asms[ai]}, namespace {item.get('namespace') or ''}.", text or summary]
+        lines = [decl, f"Assembly {assembly}, namespace {index['ns'][ni][0]}.", text or summary]
         if remarks and not generated:
             lines.append(cut(remarks, REMARKS))
         own = by_type.get(ti, [])
-        if generated:
-            if own:
-                lines.append("Fields: " + ", ".join(row[1] for row, _ in own[:60]))
-        else:
+        if own and generated and not search.program_view(item["uid"]):
+            lines.append("Fields: " + ", ".join(row[1] for row, _, _ in own[:60]))
+        elif own:
             lines.append("Members:")
-            for row, m in own:
-                sig = decls.get(m["uid"], row[1])
-                lines.append(f"{sig}{f' ({row[4]} overloads)' if row[4] > 1 else ''} — {row[5]}" if row[5] else sig)
-        chunks.append([name, "api/" + page, "type", asms[ai], cut("\n".join(x for x in lines if x), CHUNK)])
+            for row, sig, summary in own:
+                count = f" ({row[4]} overloads)" if row[4] > 1 else ""
+                lines.append((sig or row[1]) + count + (f" — {summary}" if summary else ""))
+        chunks.append([name, "api/" + page, "type", assembly, cut("\n".join(x for x in lines if x), CHUNK)])
     chunks += guide
     return chunks
 
@@ -228,21 +240,21 @@ def guide_chunks(site, pages):
 
 def build(site, api, stage):
     site = Path(site)
-    rows = search.api_rows(api, stage)
-    asms, types, members, type_items, member_items = rows
+    asms, types, members, type_items, member_items = search.api_rows(api, stage)
     decls = {}
     for f in sorted({str(f) for _, f in type_items}):
         decls.update(declarations(f))
     ns, ns_of = namespaces(type_items, site)
     pages = search.page_entries(site, Path(api) / "toc/index.json")
     m = re.search(RELEASE, (site / "index.html").read_text(encoding="utf-8")) if (site / "index.html").is_file() else None
-    release = m.group(1) if m else ""
-    t = [[name, page, kind, ai, ns_of[i], decls.get(type_items[i][0]["uid"], ""), summary, gen]
-         for i, (name, page, kind, ai, summary, gen) in enumerate(types)]
+    release = unescape(m.group(1)) if m else ""
+    # search.ts prepends the full namespace. The local TOC label can already include part of it (e.g. Core.GetComponent).
+    t = [[item.get("name") or label, page, kind, ai, ni, decls.get(item["uid"], ""), summary, gen]
+         for (label, page, kind, ai, summary, gen), (item, _), ni in zip(types, type_items, ns_of)]
     mm = [[ti, name, kind, code, n] for ti, name, kind, code, n, _ in members]
     details = [[decls.get(item["uid"], ""), summary] for (*_, summary), item in zip(members, member_items)]
     index = {"v": 1, "release": release, "asm": asms, "ns": ns, "t": t, "m": mm, "g": pages}
-    chunks = corpus(site, rows, documentation(stage), decls, guide_chunks(site, pages))
+    chunks = corpus(index, type_items, details, documentation(stage), guide_chunks(site, pages))
     dump = lambda doc: json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n"
     (site / "palette-index.json").write_text(dump(index), encoding="utf-8")
     (site / "palette-members.json").write_text(dump({"v": 1, "n": len(details), "m": details}), encoding="utf-8")
@@ -256,7 +268,7 @@ def main():
     ap.add_argument("api")
     ap.add_argument("stage")
     a = ap.parse_args()
-    for p in (a.site, a.api):
+    for p in (a.site, a.api, a.stage):
         if not Path(p).is_dir():
             sys.exit(f"palette_index: no folder {p}")
     index, details, chunks = build(a.site, a.api, a.stage)

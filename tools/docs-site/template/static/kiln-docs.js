@@ -288,6 +288,7 @@
   const input = d.getElementById('search-query')
   const box = d.getElementById('search-results')
   if (!input || !box) return
+  const palette = () => window.kilnPalette
   const S = { e: [], ready: 0, error: null, loading: null }
   let shown = [], sel = 0, query = ''
 
@@ -386,8 +387,12 @@
   }
   let frame = 0
   function refresh() {
-    if (frame) return
-    frame = requestAnimationFrame(() => { frame = 0; shown = S.ready ? find(query) : []; sel = 0; render() })
+    if (frame || palette()) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      if (palette()) return // the module may have loaded while the local index was on its way
+      shown = S.ready ? find(query) : []; sel = 0; render()
+    })
   }
   function move(by) {
     if (!shown.length) return
@@ -401,19 +406,26 @@
   // frostdev.io's search and command palette (window.kilnPalette, from /kiln/palette/palette.js; frostdev.io's src/palette)
   // takes over when it is there: a click or a key in this box opens it with what was typed, and it owns "/" and Ctrl+K.
   // Without it (an offline copy, a site that does not serve it) this search works on its own.
-  const palette = () => window.kilnPalette
-  const handoff = text => { show(false); input.blur(); palette().open({ query: text, returnFocus: input }) }
-  input.addEventListener('pointerdown', e => { if (palette() && e.button === 0) { e.preventDefault(); handoff(input.value) } })
-  input.addEventListener('keydown', e => {
-    if (!palette() || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
-    if (e.key.length === 1) { e.preventDefault(); handoff(input.value + e.key) }
-    else if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); handoff(input.value) }
-  })
+  const handoff = () => { show(false); input.blur(); palette().open({ query: input.value, returnFocus: input }) }
+  input.addEventListener('pointerdown', e => { if (palette() && e.button === 0) { e.preventDefault(); handoff() } })
   for (const b of d.querySelectorAll('[data-kiln-palette]')) b.addEventListener('click', () => { if (!palette()) { input.focus(); input.select() } })
   input.addEventListener('focus', () => { if (palette()) return; load(); if (query.trim()) refresh() })
-  input.addEventListener('pointerenter', load, { once: true })
-  input.addEventListener('input', () => { if (palette()) return; query = input.value; load(); refresh() })
+  input.addEventListener('pointerenter', () => { if (!palette()) load() }, { once: true })
+  // Use the edited value so pasting, replacing a selection and typing with an IME all hand over the same text.
+  input.addEventListener('input', e => {
+    if (palette()) { if (!e.isComposing) handoff(); return }
+    query = input.value; load(); refresh()
+  })
+  // Some IMEs send the final input before compositionend. A later input will already have moved focus away.
+  input.addEventListener('compositionend', () => {
+    if (palette()) requestAnimationFrame(() => { if (d.activeElement === input && input.value) handoff() })
+  })
   input.addEventListener('keydown', e => {
+    if (e.isComposing) return
+    if (palette()) {
+      if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); handoff() }
+      return
+    }
     if (e.key === 'ArrowDown') { e.preventDefault(); move(1) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1) }
     else if (e.key === 'Enter') { e.preventDefault(); const a = d.getElementById(`sr-${sel}`); if (a) location.href = a.href }
@@ -428,9 +440,13 @@
     if ((e.key === '/' && !typing) || (e.key === 'k' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); input.focus(); input.select() }
   })
   const q = new URLSearchParams(location.search).get('q')
-  if (q && palette()) palette().open({ query: q })
-  else if (q) {
-    input.value = query = q; load(); refresh()
-    d.addEventListener('kiln-palette:ready', () => handoff(q), { once: true })
+  if (q) {
+    input.value = query = q
+    if (palette()) handoff()
+    else { load(); refresh() }
   }
+  if (!palette()) d.addEventListener('kiln-palette:ready', () => {
+    if (input.value && (q || d.activeElement === input)) handoff()
+    else show(false)
+  }, { once: true })
 })()
