@@ -391,7 +391,6 @@ struct InstanceSlot {
     }
 
     std::atomic<void*> store_ptr{nullptr};
-    void* orig_vtable_ptr = nullptr;
     TlsfVtable orig_vt{};
     uintptr_t primary_base = 0;
     uint64_t primary_size = 0;
@@ -507,7 +506,11 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
         return out;
     }
     std::lock_guard<std::mutex> grow_lock(st.grow_mu);
-    if (frozen.load(std::memory_order_relaxed) != 0) {
+    const auto stopped = [&]() noexcept {
+        return frozen.load(std::memory_order_relaxed) != 0 ||
+               (st.lifetime.load(std::memory_order_acquire) & InstanceSlot::closed) != 0;
+    };
+    if (stopped()) {
         out.deny = PoolDeny::FrozenOrDestroying;
         return out;
     }
@@ -565,6 +568,14 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
         auto* spinlock_word = reinterpret_cast<uint32_t*>(base + off.tlsf_spinlock);
         acquire_tlsf_spinlock(spinlock_word, ops.yield_thread);
 
+        // The OS calls can block while a world is being frozen or closed.
+        if (stopped()) {
+            release_tlsf_spinlock(spinlock_word);
+            delete node;
+            ops.virtual_free(mem);
+            out.deny = PoolDeny::FrozenOrDestroying;
+            return out;
+        }
         void* control = *reinterpret_cast<void* const*>(base + off.tlsf_control);
         void* pool_handle = control ? ops.tlsf_add_pool(control, mem, plan.pool_bytes) : nullptr;
         if (!pool_handle) {
@@ -603,6 +614,10 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
         out.new_pool_count = new_pools;
         out.new_capacity_bytes = new_capacity;
 
+        if (stopped()) {
+            out.deny = PoolDeny::FrozenOrDestroying;
+            return out;
+        }
         if (void* p = st.orig_vt.alloc(self, size, align, safe_flags, tag)) {
             out.ptr = p;
             return out;
@@ -671,7 +686,8 @@ inline void dynamic_free_impl(InstanceSlot& st, void* self, void* ptr, uint8_t t
     release_tlsf_spinlock(spinlock_word);
 }
 
-// Restores original vtable, adjusts pool stats back, and VirtualFrees every extra pool cleanly before TlsfAllocator::destroy runs.
+// Leave the closed dispatch installed until the engine has retired the TLSF control.
+// The control's free lists still point into these slabs throughout the Before hook.
 template <typename Ops>
 inline DestroyOutcome dynamic_destroy_impl(InstanceSlot& st, void* self, const Offsets& off, Ops& ops) noexcept {
     DestroyOutcome out{};
@@ -684,9 +700,6 @@ inline DestroyOutcome dynamic_destroy_impl(InstanceSlot& st, void* self, const O
         auto* base = static_cast<uint8_t*>(self);
         auto* spinlock_word = reinterpret_cast<uint32_t*>(base + off.tlsf_spinlock);
         acquire_tlsf_spinlock(spinlock_word, ops.yield_thread);
-
-        // Restore original vtable pointer at [self + 0].
-        std::memcpy(self, &st.orig_vtable_ptr, sizeof(st.orig_vtable_ptr));
 
         to_free = st.extra_pools_head;
         st.extra_pools_head = nullptr;
@@ -716,6 +729,15 @@ inline DestroyOutcome dynamic_destroy_impl(InstanceSlot& st, void* self, const O
         to_free = next;
     }
     return out;
+}
+
+// TlsfAllocator::destroy returns the primary slice to its parent, leaving the embedded
+// object alive until the caller destroys the VoxelStore. Only undo our own override.
+inline void restore_after_destroy(void* self, void* dynamic_vtable, void* original_vtable) noexcept {
+    if (!self || !original_vtable) return;
+    std::atomic_ref<void*> vtable(*static_cast<void**>(self));
+    if (vtable.load(std::memory_order_acquire) == dynamic_vtable)
+        vtable.compare_exchange_strong(dynamic_vtable, original_vtable, std::memory_order_acq_rel);
 }
 
 }  // namespace kb::vstore_dyn

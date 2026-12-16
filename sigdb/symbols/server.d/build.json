@@ -273,7 +273,7 @@
       ]
     },
     "build/TlsfAllocatorDestroy": {
-      "comment": "void* (TlsfAllocator* self, void* outSlice): tears down a TlsfAllocator (calls TlsfHeap::destroyFixed and frees primary pool to parentAllocator). Before-hook restores original vtable and VirtualFrees all Kiln-added pools with zero leaks across world reloads (0.2.0-dev.33.10; docs/re/build.md §18).",
+      "comment": "void* (TlsfAllocator* self, void* outSlice): tears down a TlsfAllocator (calls TlsfHeap::destroyFixed and frees primary pool to parentAllocator). Before closes dispatch and VirtualFrees Kiln-added pools. Observe restores the original vtable after destroyFixed (0.2.0-dev.33.10).",
       "find": [
         {
           "pattern": "48 89 5C 24 08 57 48 83 EC 30 48 8B DA 48 8B F9 48 83 C1 {build/tlsf.heap:d8} 48 8D 54 24 20 E8 ?? ?? ?? ?? 48 8B 8F {build/tlsf.parent_alloc:d32} 48 85 C9 74 36 48 8B 54 24 20"

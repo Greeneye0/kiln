@@ -465,7 +465,8 @@ internal static class NetAdmission
     {
         get
         {
-            if (VoxelStoreGate.HoldForCompatibility) return true;
+            // Ending a hold can lower the native mode between ticks. Both lower modes release proved peers.
+            if (VoxelStoreGate.HoldForCompatibility || VoxelStoreGate.OverVanillaEnvelope) return true;
             lock (Lock)
                 if (JoinHolds.Count > 0 || PeerHolds.Count > 0 || Deciders.Count > 0 || Protocols.Count > 0) return true;
             var now = DateTime.UtcNow;
@@ -557,7 +558,11 @@ internal static class NetAdmission
     {
         if (IsLocalMachine(p)) return;
         Decider[] ds;
-        lock (Lock) ds = Deciders.ToArray();
+        lock (Lock)
+        {
+            PendingVanilla.Remove(p.Id); // A late, accepted HELLO supersedes the vanilla timeout decision.
+            ds = Deciders.ToArray();
+        }
         foreach (var d in ds)
         {
             if (!NetModCalls.Invoke(d.Owner, () => d.Decide(p), $"admission: {d.Holder}'s join decision"))

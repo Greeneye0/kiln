@@ -43,6 +43,10 @@ public sealed class VoxelStoreAdmissionTests : IDisposable
     [Theory]
     [InlineData("0.2.0-dev.33.9", NetPeerState.Rejected)]
     [InlineData("0.2.0-dev.32.99", NetPeerState.Rejected)]
+    [InlineData("0.1.0", NetPeerState.Rejected)]
+    [InlineData("0.0.0-unknown", NetPeerState.Rejected)]
+    [InlineData("0.2.0-dev+20261216.abc1234", NetPeerState.Ready)]
+    [InlineData("0.2.0-dev.33.10.local+20261216.abc1234", NetPeerState.Ready)]
     [InlineData("0.2.0-dev.33.10", NetPeerState.Ready)]
     [InlineData("0.2.0-dev.34", NetPeerState.Ready)]
     [InlineData("0.2.0", NetPeerState.Ready)]
@@ -68,6 +72,10 @@ public sealed class VoxelStoreAdmissionTests : IDisposable
     [InlineData("2048", "invalid")]
     [InlineData("unavailable", "4096")]
     [InlineData("18446744073709551616", "0")]
+    [InlineData("18446744073709551615", "0")]
+    [InlineData("2048", "17592186044416")]
+    [InlineData("2048", "0\0")]
+    [InlineData("2048\0", "0")]
     public void Incomplete_budget_never_proves_fit(string? available, string maximum)
     {
         Dictionary<string, string> props = new() { [VoxelStoreGate.KeyDynamic] = "1", [VoxelStoreGate.KeyMaxMiB] = maximum };
@@ -75,6 +83,65 @@ public sealed class VoxelStoreAdmissionTests : IDisposable
         Assert.NotNull(VoxelStoreGate.Difference(props));
         _over = false;
         Assert.Null(VoxelStoreGate.Difference(props));
+    }
+
+    [Fact]
+    public void Threshold_crossed_during_the_handshake_is_checked_before_welcome()
+    {
+        _over = false;
+        VoxelStoreGate.ServerTick();
+        NetAdmission.UpdateGate(true, false, 0);
+        using var sub = Events.On<NetClientHandshakeEvent>(e => { _over = true; e.Refuse = false; });
+        var peer = Hello([]);
+        Assert.Equal(NetPeerState.Rejected, peer.State);
+        Assert.Equal(NetAdmission.GateHoldAll, _gate.Mode);
+        Assert.Empty(_gate.Released);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ending_the_last_hold_before_the_next_tick_must_not_release_proved_clients(bool allowVanilla)
+    {
+        _over = false;
+        NetEngine.UseConfigForTests(new NetworkConfig
+            { Advertise = false, ModSync = ModSyncPolicy.Off, AllowVanillaOverVoxelCap = allowVanilla });
+        VoxelStoreGate.ServerTick();
+        NetAdmission.UpdateGate(true, false, 0);
+        using var hold = NetAdmission.HoldJoins("test", "loading", TimeSpan.FromSeconds(10));
+        _transport.Flags[Remote] = NetNative.PeerHeld | NetNative.PeerProved;
+        var peer = Hello([], "0.2.0-dev.33.9");
+        Assert.Equal(NetPeerState.Ready, peer.State);
+        _over = true;
+        hold.End();
+        // Native gate_pump automatically forwards proved peers in BOTH lower modes.
+        Assert.Equal(NetAdmission.GateHoldAll, _gate.Mode);
+        VoxelStoreGate.ServerTick();
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Equal(NetPeerState.Rejected, peer.State);
+        Assert.Empty(_gate.Released);
+    }
+
+    [Fact]
+    public void Late_compatible_hello_replaces_the_pending_vanilla_decision()
+    {
+        _over = false;
+        VoxelStoreGate.ServerTick();
+        using var hold = NetAdmission.HoldJoins("test", "loading", TimeSpan.FromSeconds(10));
+        _transport.Flags[Remote] = NetNative.PeerHeld;
+        NetEngine.OnPeer(Remote, true);
+        var peer = NetEngine.ServerPeers().Single(p => p.Id == Remote);
+        peer.State = NetPeerState.Vanilla;
+        NetAdmission.DecideVanilla(peer, false, "unused", DateTime.UtcNow);
+        _transport.Flags[Remote] |= NetNative.PeerProved;
+        Hello(new() { [VoxelStoreGate.KeyDynamic] = "1", [VoxelStoreGate.KeyAvailMiB] = "1024",
+            [VoxelStoreGate.KeyMaxMiB] = "0" });
+        _over = true;
+        VoxelStoreGate.ServerTick();
+        hold.End();
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Equal(NetPeerState.Ready, peer.State);
+        Assert.Contains(Remote, _gate.Released);
     }
 
     [Fact]

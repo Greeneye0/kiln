@@ -744,7 +744,7 @@ internal static class NetEngine
             refuse = true;
         }
         // This is an engine memory requirement. Neither modSync nor an event handler can waive it.
-        voxelRefusal ??= VoxelStoreGate.LegacyRefusal(p);
+        voxelRefusal ??= VoxelStoreGate.PeerRefusal(p);
         if (voxelRefusal != null)
         {
             reason = refuse && reason.Length > 0 ? reason + " " + voxelRefusal : voxelRefusal;
@@ -764,8 +764,13 @@ internal static class NetEngine
         if (refuse)
         {
             p.State = NetPeerState.Rejected;
-            SendFrame(p.Id, EncodeRejectAdvertised(new Wire.Reject(reason, refusedFor)), p);
             p.KickAt = DateTime.UtcNow.AddSeconds(1.5);
+            if (voxelRefusal != null)
+            {
+                KicksPending = true;
+                NetAdmission.Changed(); // arm hold-all immediately if the crossing happened during HELLO
+            }
+            SendFrame(p.Id, EncodeRejectAdvertised(new Wire.Reject(reason, refusedFor)), p);
             Log(LogLevel.Warn, $"refusing {p.Name} (Kiln {hello.KilnVersion}): {(refusedFor.Count > 0 ? string.Join("; ", refusedFor) : reason)}{bootNote}");
             return;
         }

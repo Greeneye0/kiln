@@ -43,7 +43,7 @@ std::atomic<bool> g_active{false};
 
 std::mutex g_reg_mu;
 std::array<InstanceSlot, kMaxTrackedInstances> g_slots{};
-void* g_orig_vtable_ptr = nullptr;
+std::atomic<void*> g_orig_vtable_ptr{nullptr};
 TlsfVtable g_dyn_vtable{};
 
 // Cached OS memory budget (refreshed on demand for HUD / stats, queried live on actual pool expansion).
@@ -325,7 +325,8 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
     const StoreSide side = detect_store_side(alloc, orig_vt_ptr);
 
     std::lock_guard<std::mutex> reg_lock(g_reg_mu);
-    if (g_orig_vtable_ptr != nullptr && g_orig_vtable_ptr != orig_vt_ptr) {
+    void* original = g_orig_vtable_ptr.load(std::memory_order_relaxed);
+    if (original != nullptr && original != orig_vt_ptr) {
         KB_W("voxel store: skipped dynamic override (TlsfAllocator vtable pointer mismatch)");
         return;
     }
@@ -347,17 +348,16 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
         return;
     }
 
-    if (g_orig_vtable_ptr == nullptr) {
-        g_orig_vtable_ptr = orig_vt_ptr;
+    if (original == nullptr) {
         g_dyn_vtable = vt;
         g_dyn_vtable.alloc = &kiln_dyn_tlsf_alloc;
         g_dyn_vtable.free = &kiln_dyn_tlsf_free;
+        g_orig_vtable_ptr.store(orig_vt_ptr, std::memory_order_release);
     }
 
     {
         std::lock_guard<std::mutex> grow_lock(free_slot->grow_mu);
         free_slot->store_ptr.store(store, std::memory_order_relaxed);
-        free_slot->orig_vtable_ptr = orig_vt_ptr;
         free_slot->orig_vt = vt;
         free_slot->primary_base = reinterpret_cast<uintptr_t>(primary_ptr);
         free_slot->primary_size = primary_size;
@@ -541,6 +541,19 @@ void voxel_store_dynamic_install() {
             return;
         }
 
+        // Observe runs after destroyFixed, before the enclosing VoxelStore destructor.
+        auto sub_restore = gf::build::tlsfAllocatorDestroy::observe(
+            g_owner,
+            [](const gf::build::tlsfAllocatorDestroy::Event& ev) {
+                if (!ev.cancelled())
+                    restore_after_destroy(ev.self, &g_dyn_vtable, g_orig_vtable_ptr.load(std::memory_order_acquire));
+            },
+            0, 0, "build/TlsfAllocatorDestroy");
+        if (!sub_restore) {
+            KB_W("voxel store: dynamic expansion off (could not hook build/TlsfAllocatorDestroy)");
+            return;
+        }
+
         auto sub_create = gf::build::voxelStoreCreate::after(
             g_owner,
             [](gf::build::voxelStoreCreate::AfterEvent& ev) {
@@ -570,6 +583,7 @@ void voxel_store_dynamic_install() {
         }
 
         (void)sub_destroy.detach();
+        (void)sub_restore.detach();
         (void)sub_create.detach();
         (void)sub_budget.detach();
         g_active.store(true, std::memory_order_release);

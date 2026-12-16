@@ -214,10 +214,8 @@ internal static unsafe class VoxelStoreGate
         }
 
         var neededMiB = physMiB + ClientSafetyMarginMiB;
-        if (!client.TryGetValue(KeyAvailMiB, out var availStr) ||
-            !ulong.TryParse(availStr, NumberStyles.None, CultureInfo.InvariantCulture, out var availMiB) ||
-            !client.TryGetValue(KeyMaxMiB, out var maxStr) ||
-            !ulong.TryParse(maxStr, NumberStyles.None, CultureInfo.InvariantCulture, out var maxMiB))
+        if (!client.TryGetValue(KeyAvailMiB, out var availStr) || !TryBudgetMiB(availStr, out var availMiB) ||
+            !client.TryGetValue(KeyMaxMiB, out var maxStr) || !TryBudgetMiB(maxStr, out var maxMiB))
             return "Kiln could not verify your available voxel memory and voxelStoreMaxMiB. Update Kiln and reconnect.";
 
         var budgetMiB = maxMiB == 0 ? availMiB : Math.Min(availMiB, maxMiB);
@@ -230,13 +228,25 @@ internal static unsafe class VoxelStoreGate
         return null;
     }
 
+    // Both wire values come from uint64 byte counts. TryParse alone accepts trailing NULs.
+    private static bool TryBudgetMiB(string value, out ulong mib) =>
+        ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out mib) &&
+        mib <= (ulong.MaxValue >> 20) && value[^1] != '\0';
+
     // Older cores let mods supply arbitrary handshake properties. An explicitly older build
     // cannot gain the allocator by supplying similarly named keys. Unnumbered local builds
     // ("0.2.0-dev") still need the capability and both budget fields.
     private static bool LegacyCore(string? version)
     {
         const string prefix = "0.2.0-dev.";
-        if (version is null || !version.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        if (version is null) return true;
+        if (!version.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            var core = version.AsSpan();
+            var suffix = core.IndexOfAny('-', '+');
+            return !Version.TryParse(suffix < 0 ? core : core[..suffix], out var release) ||
+                   (release.Major == 0 && release.Minor < 2);
+        }
         var parts = version.AsSpan(prefix.Length);
         var metadata = parts.IndexOf('+');
         if (metadata >= 0) parts = parts[..metadata];
@@ -250,11 +260,11 @@ internal static unsafe class VoxelStoreGate
         return !uint.TryParse(end < 0 ? patch : patch[..end], NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n < 10;
     }
 
-    internal static string? LegacyRefusal(NetPeer peer) =>
-        !NetAdmission.IsLocalMachine(peer) && LegacyCore(peer.KilnVersion) && OverVanillaEnvelope ? VanillaRefusalReason : null;
-
-    internal static string? PeerRefusal(NetPeer peer) =>
-        NetAdmission.IsLocalMachine(peer) ? null : Difference(peer.Properties) ?? LegacyRefusal(peer);
+    internal static string? PeerRefusal(NetPeer peer)
+    {
+        if (NetAdmission.IsLocalMachine(peer) || ReadSnapshot() is not { } s || !IsOverVanillaEnvelope(in s)) return null;
+        return EvaluateHandshake(in s, peer.Properties) ?? (LegacyCore(peer.KilnVersion) ? VanillaRefusalReason : null);
+    }
 
     internal static bool VanillaAllowed() => !OverVanillaEnvelope || NetEngine.Config.AllowVanillaOverVoxelCap;
 

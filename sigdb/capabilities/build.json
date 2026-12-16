@@ -1020,7 +1020,7 @@
         {
           "symbol": "build/VoxelStoreCreate",
           "mode": "steer",
-          "at": "native/services/build/voxel_store_dynamic.cpp:544"
+          "at": "native/services/build/voxel_store_dynamic.cpp:557"
         },
         {
           "symbol": "build/TlsfAllocatorDestroy",
@@ -1028,14 +1028,19 @@
           "at": "native/services/build/voxel_store_dynamic.cpp:530"
         },
         {
+          "symbol": "build/TlsfAllocatorDestroy",
+          "mode": "observe",
+          "at": "native/services/build/voxel_store_dynamic.cpp:545"
+        },
+        {
           "symbol": "build/VoxelUsedBudget",
           "mode": "steer",
-          "at": "native/services/build/voxel_store_dynamic.cpp:558"
+          "at": "native/services/build/voxel_store_dynamic.cpp:571"
         }
       ],
       "writes": [
         {
-          "what": "Replaces vtable[1] (alloc) and vtable[2] (free) on Solid VoxelStore's embedded TlsfAllocator instance after verifying all 5 slots lie in the main executable image, attaches VirtualAlloc slabs via tlsf_add_pool under the allocator spinlock, updates sigdb-captured pool/capacity/usage stats, restores the original vtable and VirtualFrees all added slabs in TlsfAllocator::destroy Before, and adjusts the VoxelWorld::getUsedTerraformingBudget HUD ratio to OS-headroom-relative occupancy.",
+          "what": "Replaces vtable[1] (alloc) and vtable[2] (free) on Solid VoxelStore's embedded TlsfAllocator instance after verifying all 5 slots lie in the main executable image, attaches VirtualAlloc slabs via tlsf_add_pool under the allocator spinlock, updates sigdb-captured pool/capacity/usage stats, closes dispatch and VirtualFrees all added slabs in TlsfAllocator::destroy Before, restores the original vtable in Observe, and adjusts the VoxelWorld::getUsedTerraformingBudget HUD ratio to OS-headroom-relative occupancy.",
           "via": [
             "build/VoxelStoreCreate",
             "build/TlsfAllocatorDestroy",
@@ -1067,8 +1072,8 @@
       "evidence": [
         "native/services/build/voxel_store_dynamic.h:136-209",
         "native/services/build/voxel_store_dynamic.cpp:226-284",
-        "native/services/build/voxel_store_dynamic.cpp:505-586",
-        "managed/services/Kiln.Network/VoxelStoreGate.cs:162-265"
+        "native/services/build/voxel_store_dynamic.cpp:505-600",
+        "managed/services/Kiln.Network/VoxelStoreGate.cs:162-275"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.10. Default on (kiln/config/build.json voxelStoreDynamic: true, voxelStoreMaxMiB: 0 = uncapped). Fails closed to stock 38 MiB Solid VoxelStore if any symbol, constant, layout invariant, or 5-slot vtable check fails."

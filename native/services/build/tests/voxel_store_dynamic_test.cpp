@@ -485,9 +485,12 @@ struct MockHostOps {
     bool fail_valloc = false;
     uint64_t largest_mapping = UINT64_MAX;
     bool fail_add_pool = false;
+    uint8_t* freeze_after_attach = nullptr;
 
     void (*on_query)(void*) = nullptr;
     void* on_query_data = nullptr;
+    void (*on_release)(void*) = nullptr;
+    void* on_release_data = nullptr;
     OsMemBudget query_os_budget() noexcept {
         if (on_query) on_query(on_query_data);
         return budget;
@@ -516,12 +519,15 @@ struct MockHostOps {
             live_mappings.erase(it);
         }
         CHECK(::munmap(base, static_cast<size_t>(sz)) == 0);
+        if (on_release) on_release(on_release_data);
         ++total_frees;
     }
 
     void* tlsf_add_pool(void* control, void* mem, uint64_t bytes) noexcept {
         if (fail_add_pool) return nullptr;
-        return static_cast<MockTlsfControl*>(control)->add_pool(mem, bytes);
+        void* pool = static_cast<MockTlsfControl*>(control)->add_pool(mem, bytes);
+        if (freeze_after_attach) std::atomic_ref<uint8_t>(*freeze_after_attach).store(1);
+        return pool;
     }
 
     bool fail_free = false;
@@ -564,7 +570,6 @@ struct Harness {
         alloc.stats.peak_committed_bytes = primary_bytes;
         alloc.stats.total_capacity_bytes = primary_bytes;
 
-        slot.orig_vtable_ptr = &g_mock_orig_vt;
         slot.orig_vt = g_mock_orig_vt;
         slot.primary_base = reinterpret_cast<uintptr_t>(primary_mem);
         slot.primary_size = primary_bytes;
@@ -578,6 +583,11 @@ struct Harness {
 
         // Preserve slots 0, 3, 4 verbatim; override only 1 and 2 via wrapper call.
         dyn_vt = g_mock_orig_vt;
+        alloc.parent_alloc = this;
+        dyn_vt.alloc = [](void* self, size_t size, size_t align, uint8_t flags, uint8_t) {
+            auto* harness = static_cast<Harness*>(static_cast<FakeTlsfAllocator*>(self)->parent_alloc);
+            return harness->do_alloc(size, align, flags).ptr;
+        };
         alloc.vtable = &dyn_vt;
     }
 
@@ -594,13 +604,16 @@ struct Harness {
 
     DestroyOutcome do_destroy() {
         const auto d = dynamic_destroy_impl(slot, &alloc, off, ops);
-        CHECK(alloc.vtable == &g_mock_orig_vt);
+        CHECK(alloc.vtable == &dyn_vt);
         CHECK(alloc.stats.pool_count == 1);
         CHECK(alloc.stats.committed_pool_bytes == alloc.primary_size);
         CHECK(alloc.stats.total_capacity_bytes == alloc.primary_size);
         CHECK(ops.live_mappings.empty());
         CHECK(::munmap(primary_mem, static_cast<size_t>(alloc.primary_size)) == 0);
         primary_mem = nullptr;
+        alloc.control = nullptr;
+        restore_after_destroy(&alloc, &dyn_vt, &g_mock_orig_vt);
+        CHECK(alloc.vtable == &g_mock_orig_vt);
         return d;
     }
 };
@@ -782,6 +795,71 @@ void test_pinned_teardown_and_nested_growth() {
     CHECK(h.do_destroy().released_pools == 0);
 }
 
+void test_dispatch_stays_closed_during_slab_release() {
+    Harness h;
+    h.init();
+    auto r = h.do_alloc(40 * kMiB);
+    CHECK(r.ptr && r.expanded);
+    h.do_free(r.ptr);
+    h.ops.on_release_data = &h;
+    h.ops.on_release = [](void* data) {
+        auto& harness = *static_cast<Harness*>(data);
+        // The original TLSF control still links the just-unmapped slab until destroyFixed.
+        // A fresh virtual dispatch here must take the closed path, even after the last pin drained.
+        auto* vt = static_cast<TlsfVtable*>(harness.alloc.vtable);
+        CHECK(vt == &harness.dyn_vt);
+        CHECK(!vt->alloc(&harness.alloc, 32, 16, kFlagAllowNull, 0));
+    };
+    CHECK(h.do_destroy().released_pools == 1);
+}
+
+void test_freeze_during_growth() {
+    Harness h;
+    h.init();
+    h.ops.on_query_data = &h;
+    h.ops.on_query = [](void* data) {
+        auto& harness = *static_cast<Harness*>(data);
+        std::atomic_ref<uint8_t>(harness.alloc.is_frozen).store(1);
+    };
+    auto r = h.do_alloc(40 * kMiB);
+    CHECK(!r.ptr && !r.expanded && r.deny == PoolDeny::FrozenOrDestroying);
+    CHECK(h.alloc.stats.total_alloc_calls == 2);
+    CHECK(h.ops.live_mappings.empty());
+    CHECK(h.do_destroy().released_pools == 0);
+
+    // Once linked, the slab must remain owned until teardown, but the engine retry would abort.
+    h.init();
+    h.ops.on_query = nullptr;
+    h.ops.freeze_after_attach = &h.alloc.is_frozen;
+    r = h.do_alloc(40 * kMiB);
+    CHECK(!r.ptr && r.expanded && r.deny == PoolDeny::FrozenOrDestroying);
+    CHECK(h.alloc.stats.total_alloc_calls == 2);
+    CHECK(h.do_destroy().released_pools == 1);
+}
+
+void test_close_with_growth_in_flight() {
+    Harness h;
+    h.init();
+    struct Pending {
+        InstanceSlot& slot;
+        std::atomic<bool> entered{false};
+    } pending{h.slot};
+    h.ops.on_query_data = &pending;
+    h.ops.on_query = [](void* data) {
+        auto& p = *static_cast<Pending*>(data);
+        p.entered.store(true, std::memory_order_release);
+        while (!(p.slot.lifetime.load(std::memory_order_acquire) & InstanceSlot::closed)) std::this_thread::yield();
+    };
+    std::thread worker([&] {
+        auto r = h.do_alloc(40 * kMiB);
+        CHECK(!r.ptr && !r.expanded && r.deny == PoolDeny::FrozenOrDestroying);
+    });
+    while (!pending.entered.load(std::memory_order_acquire)) std::this_thread::yield();
+    CHECK(h.do_destroy().released_pools == 0);
+    worker.join();
+    CHECK(h.ops.total_allocs.load() == h.ops.total_frees.load());
+}
+
 void test_chunk_rehash_and_mips_under_commit_pressure() {
     Harness h;
     h.init();
@@ -920,6 +998,9 @@ int main() {
     test_cap_and_virtual_alloc_failure_cleanly_return_null();
     test_chunk_rehash_and_mips_under_commit_pressure();
     test_pinned_teardown_and_nested_growth();
+    test_freeze_during_growth();
+    test_close_with_growth_in_flight();
+    test_dispatch_stays_closed_during_slab_release();
     test_concurrent_many_pool_growth_and_free_stress();
     std::printf("voxel_store_dynamic_test: PASS (%d checks)\n", g_checks.load(std::memory_order_relaxed));
     return 0;
