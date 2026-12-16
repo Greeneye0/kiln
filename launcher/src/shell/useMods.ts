@@ -13,8 +13,8 @@ import { useFound } from "../pages/profiles/GameFolder";
 import { profileQueueState, useProfileEdit, watchProfileEdits, type Edit } from "../pages/profiles/useProfileEdit";
 import {
   applyBulk, buildRows, bulkPlan, changeKey, countLine, crossEngineNames, defaultVersion, displayRows,
-  enabledSettingsLeftBehind, isCompanionOptedOut, keepModSet, restorePlan, revertBulk, setCompanionOptOut,
-  switchOffCompanionMessage,
+  enabledSettingsLeftBehind, hasCompanionOptOut, isCompanionOptedOut, keepModSet, restorePlan, revertBulk,
+  setCompanionOptOut, switchOffCompanionMessage,
   type BulkChange, type BulkPlan, type CompanionPair, type ModRow, type ModSetAction, type OptOutChange,
 } from "./mods";
 import { offerGreeneye } from "./greeneye";
@@ -265,13 +265,17 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
           return;
         }
         // Enabling a paired companion directly (e.g. from Load Order) while gameplay is off enables both together.
-        const gPlan = bulkPlan([gameplay], true, { companionOptOuts: (profile.companionOptOuts ?? []).filter((k) => k !== r.key) });
-        const changes = [...gPlan.change];
+        const keyLower = r.key.trim().toLowerCase();
+        const gPlan = bulkPlan([gameplay], true, {
+          companionOptOuts: (profile.companionOptOuts ?? []).filter((k) => k.trim().toLowerCase() !== keyLower),
+        });
+        if (!gPlan.change.some((c) => changeKey(c) === gameplay.key)) return;
+        const changes = gPlan.change.map((c) => (changeKey(c) === r.key ? { ...c, companion: false } : c));
         if (!changes.some((c) => changeKey(c) === r.key)) {
-          if (r.entry) changes.push({ kind: r.kind, before: r.entry, after: { ...r.entry, enabled: true }, companion: true });
+          if (r.entry) changes.push({ kind: r.kind, before: r.entry, after: { ...r.entry, enabled: true } });
           else {
             const cv = defaultVersion(r.lib);
-            if (cv) changes.push({ kind: r.kind, before: null, after: { id: r.id, version: cv.version, hash: cv.hash, enabled: true }, companion: true });
+            if (cv) changes.push({ kind: r.kind, before: null, after: { id: r.id, version: cv.version, hash: cv.hash, enabled: true } });
           }
         }
         edit.update((p) => {
@@ -324,38 +328,42 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
     const kind = r.kind;
     if (r.pairedInto) {
       const gameplay = rows.find((x) => x.key === r.pairedInto);
-      if (!r.entry) {
-        if (gameplay && !gameplay.entry && gameplay.kind) {
-          const gv = defaultVersion(gameplay.lib);
-          if (!gv) return;
-          const changes: BulkChange[] = [
-            { kind: gameplay.kind, before: null, after: { id: gameplay.id, version: gv.version, hash: gv.hash, enabled: true } },
-            { kind, before: null, after: { id: r.id, version, hash, enabled: true }, companion: true },
-          ];
-          edit.update((p) => {
-            setCompanionOptOut(p, r.key, false);
-            applyBulk(p, changes);
-          });
-          offer(changes);
+      const gv = gameplay && !gameplay.entry && gameplay.kind ? defaultVersion(gameplay.lib) : undefined;
+      edit.update((p) => {
+        const compList = p.mods[kind] ?? [];
+        const compIdx = compList.findIndex((m) => m.id === r.id);
+        if (compIdx >= 0) {
+          p.mods[kind] = compList.map((m, i) => (i === compIdx ? { ...m, version, hash } : m));
           return;
         }
-        edit.update((p) => {
-          const gameEntry = gameplay?.kind ? (p.mods[gameplay.kind] ?? []).find((m) => m.id === gameplay.id) : undefined;
+        const gKind = gameplay?.kind;
+        const gList = gKind ? (p.mods[gKind] ?? []) : [];
+        const gameEntry = gKind ? gList.find((m) => m.id === gameplay!.id) : undefined;
+        if (gameEntry) {
           setCompanionOptOut(p, r.key, false);
-          p.mods[kind] = [...(p.mods[kind] ?? []).filter((m) => m.id !== r.id), { id: r.id, version, hash, enabled: !!gameEntry?.enabled }];
-        });
-        return;
+          p.mods[kind] = [...compList, { id: r.id, version, hash, enabled: gameEntry.enabled }];
+          return;
+        }
+        if (gameplay && gKind) {
+          const pickedGv = defaultVersion(gameplay.lib);
+          if (!pickedGv) return;
+          setCompanionOptOut(p, r.key, false);
+          p.mods[gKind] = [...gList, { id: gameplay.id, version: pickedGv.version, hash: pickedGv.hash, enabled: true }];
+          p.mods[kind] = [...compList, { id: r.id, version, hash, enabled: true }];
+        }
+      });
+      if (!r.entry && gameplay?.kind === "greeneye" && gv) {
+        offer([{ kind: "greeneye", before: null, after: { id: gameplay.id, version: gv.version, hash: gv.hash, enabled: true } }]);
       }
-      edit.update((p) => { p.mods[kind] = (p.mods[kind] ?? []).map((m) => (m.id === r.id ? { ...m, version, hash } : m)); });
       return;
     }
     if (!r.entry) {
       const other = r.lib?.versions.find((v) => v.version === version && v.hash === hash)?.companion;
       const changes: BulkChange[] = [{ kind, before: null, after: { id: r.id, version, hash, enabled: true } }];
-      const optOuts: OptOutChange[] = profile.companionOptOuts?.includes(r.key) ? [{ key: r.key, before: true, after: false }] : [];
+      const optOuts: OptOutChange[] = hasCompanionOptOut(profile.companionOptOuts, r.key) ? [{ key: r.key, before: true, after: false }] : [];
       const otherKey = other ? `${other.kind}/${other.id}` : null;
       const otherOptedOut = !!otherKey && (
-        !!profile.companionOptOuts?.includes(otherKey)
+        hasCompanionOptOut(profile.companionOptOuts, otherKey)
         || (r.pairedCompanion?.key === otherKey && isCompanionOptedOut(profile, r, r.pairedCompanion))
       );
       if (other && !otherOptedOut && !profile.mods[other.kind]?.some((m) => m.id === other.id)) {
@@ -372,7 +380,8 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
     if (!r.kind) return;
     const kind = r.kind;
     edit.update((p) => {
-      if (r.entry) p.mods[kind] = (p.mods[kind] ?? []).filter((m) => m.id !== r.id);
+      const list = p.mods[kind];
+      if (list?.some((m) => m.id === r.id)) p.mods[kind] = list.filter((m) => m.id !== r.id);
       setCompanionOptOut(p, r.key, false);
     });
   };
@@ -382,7 +391,8 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
     edit.update((p) => {
       for (const r of targets) {
         if (!r.kind) continue;
-        if (r.entry) p.mods[r.kind] = (p.mods[r.kind] ?? []).filter((m) => m.id !== r.id);
+        const list = p.mods[r.kind];
+        if (list?.some((m) => m.id === r.id)) p.mods[r.kind] = list.filter((m) => m.id !== r.id);
         setCompanionOptOut(p, r.key, false);
       }
     });
@@ -424,7 +434,7 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
     for (const r of visibleRows) {
       const comp = r.pairedCompanion;
       if (!comp) continue;
-      const beforeOpt = !!profile.companionOptOuts?.includes(comp.key);
+      const beforeOpt = hasCompanionOptOut(profile.companionOptOuts, comp.key);
       const compWillBeOn = wasOn.has(comp.key) && !!comp.entry;
       const gameWillBeOn = wasOn.has(r.key) && !!r.entry;
       const afterOpt = compWillBeOn ? false : (gameWillBeOn ? true : beforeOpt);

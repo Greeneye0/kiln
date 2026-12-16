@@ -817,3 +817,41 @@ fn companion_opt_outs_block_auto_add_survive_paired_updates_and_clear_on_explici
     assert!(multi.mods.kiln.iter().find(|m| m.id == "worst-map-alt").unwrap().enabled);
     assert_eq!(multi.companion_opt_outs, ["kiln/worst-map-controls"]);
 }
+
+#[test]
+fn found_add_inactive_profile_respects_and_clears_companion_opt_outs() {
+    use kiln_manage::{companions, found, library};
+    let t = tmp("found-opt-outs");
+    let (dirs, inst) = game(&t.0);
+    // Import the paired settings companion into the Library so first-add pairing would pick it up unless opted out.
+    let [settings, _gameplay] = pair_files(&t.0, "1.0.0");
+    library::import(&dirs, &[settings], &mut NoProgress).unwrap();
+
+    // Place both gameplay and companion as unmanaged game-folder mods so found::add can add them to an inactive profile.
+    put(&inst.path, "greeneye/unlock-map-markers/mod.json",
+        br#"{"id":"unlock-map-markers","name":"Map","version":"1.0.0","dll":"map.dll","api":2,"side":"client"}"#);
+    put(&inst.path, "greeneye/unlock-map-markers/map.dll", &build_test_dll(&["GreeneyeModStart"], b"1.0.0"));
+    put(&inst.path, "kiln/mods/worst-map-controls/kiln.mod.json",
+        br#"{"id":"worst-map-controls","name":"Map","version":"1.0.0","apiVersion":"0.2","side":"client","settingsFor":{"engine":"greeneye","id":"unlock-map-markers"}}"#);
+
+    // Non-active profile with companion opted out: adding the found gameplay mod must NOT auto-add the companion.
+    let mut inactive = profile::create(&dirs, "InactiveOptOut", None).unwrap();
+    inactive.companion_opt_outs.push(companions::key(ModKind::Kiln, "worst-map-controls"));
+    let inactive = profile::save(&dirs, &inactive).unwrap();
+
+    let scan = found::scan(&dirs, &inst, &inactive);
+    let game_rel = scan.mods.iter().find(|m| m.id.as_deref() == Some("unlock-map-markers")).expect("found gameplay").path.clone();
+    found::add(&dirs, &inst, &inactive.id, &game_rel, &mut NoProgress).unwrap();
+    let after_game = profile::get(&dirs, &inactive.id).unwrap();
+    assert_eq!(after_game.mods.greeneye.len(), 1);
+    assert!(after_game.mods.kiln.is_empty(), "found::add on inactive profile must respect companion_opt_outs");
+    assert_eq!(after_game.companion_opt_outs, ["kiln/worst-map-controls"]);
+
+    // Explicitly adding the found settings companion to that inactive profile enables it AND clears companion_opt_outs.
+    let comp_rel = scan.mods.iter().find(|m| m.id.as_deref() == Some("worst-map-controls")).expect("found companion").path.clone();
+    found::add(&dirs, &inst, &inactive.id, &comp_rel, &mut NoProgress).unwrap();
+    let after_comp = profile::get(&dirs, &inactive.id).unwrap();
+    assert_eq!(after_comp.mods.kiln.len(), 1);
+    assert!(after_comp.mods.kiln[0].enabled);
+    assert!(after_comp.companion_opt_outs.is_empty(), "explicit found::add of companion must clear companion_opt_outs");
+}

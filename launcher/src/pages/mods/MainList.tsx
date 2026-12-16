@@ -994,7 +994,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           } catch (e) { toast.error(e); throw e; }
         }} />
       <ConfirmDanger open={!!rm} onClose={() => setRm(null)} relaxable word={rm?.row.id ?? ""} action={t("common.remove")}
-        title={rm ? (rm.version ? t("mods.list.removeVersionTitle", { name: rm.row.pairedInto ? fullLabelOf(rm.row) : labelOf(rm.row), version: rm.version }) : t("mods.list.removeTitle", { name: rm.row.pairedInto ? fullLabelOf(rm.row) : labelOf(rm.row) })) : ""} disabled={!check.ready || check.users.isFetching}
+        title={rm ? (rm.version ? t("mods.list.removeVersionTitle", { name: rm.row.pairedInto ? fullLabelOf(rm.row) : labelOf(rm.row), version: rm.version }) : t("mods.list.removeTitle", { name: rm.row.pairedInto ? fullLabelOf(rm.row) : labelOf(rm.row) })) : ""} disabled={!check.ready || check.users.isFetching || running}
         message={rm && (() => {
           const pairedRm = hasPairedRemoval(rm);
           const removeComp = pairedRm && rmIncludeCompanion;

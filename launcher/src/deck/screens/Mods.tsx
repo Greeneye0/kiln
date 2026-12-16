@@ -99,7 +99,6 @@ export default function Mods() {
   // the selection (shell/selection.ts, the same one the desktop list keeps): L2 selects the focused row, R2 opens what
   // can be done with the selected ones
   const visibleRows = useMemo(() => mods.displayRows ?? displayRows(mods.rows), [mods.displayRows, mods.rows]);
-  const focus = useMemo(() => (focusKey ? visibleRows.find((r) => r.key === focusKey) ?? null : null), [focusKey, visibleRows]);
   const gid = game?.id ?? "";
   const owner = ownerOf(mods.profileId, mods.profile);
   const { sel } = useOwnedSelection(gid, owner);
@@ -117,6 +116,7 @@ export default function Mods() {
   const named = filterRows(visibleRows, params.get("filter") ?? "", "");
   const sideN = sideCounts(named);
   const listed = sideOn ? filterRows(named, "", "", sideOn) : named;
+  const focus = focusKey ? listed.find((r) => r.key === focusKey) ?? null : null;
   // the screen's first stop is the first row A can act on, not the chips above the list
   const first = listed.findIndex((r) => !r.found || !!r.found.fix);
   useEffect(() => { if (side && !sideOn) setSide(""); }, [side, sideOn]);
@@ -205,6 +205,9 @@ export default function Mods() {
     } });
   }
   const companionMenuRow = companionMenuKey ? visibleRows.find((r) => r.key === companionMenuKey && r.pairedCompanion) ?? null : null;
+  useEffect(() => {
+    if (companionMenuKey && !mods.loading && !companionMenuRow) setCompanionMenuKey(null);
+  }, [companionMenuKey, mods.loading, companionMenuRow]);
 
   let say: string;
   if (!game) say = t("deck.shared.noGame");
@@ -315,20 +318,20 @@ export default function Mods() {
       )}
       {companionMenuRow && companionMenuRow.pairedCompanion && (() => {
         const comp = companionMenuRow.pairedCompanion;
+        const compIssue = companionIssueNote(companionMenuRow, comp);
         const toggleTitle = companionMenuRow.on
           ? (comp.on ? t("companions.menuTurnOff") : t("companions.menuTurnOn"))
           : (companionMenuRow.companionOptedOut ? t("companions.menuInclude") : t("companions.menuKeepOff"));
         const toggleTarget = companionMenuRow.on ? !comp.on : !!companionMenuRow.companionOptedOut;
-        const statusText = companionMenuRow.on
+        const statusText = compIssue?.text ?? (companionMenuRow.on
           ? (comp.on ? t("companions.detailActive") : t("companions.detailOptedOut"))
-          : (companionMenuRow.companionOptedOut ? t("companions.detailOptedOut") : t("companions.detailWithMod"));
+          : (companionMenuRow.companionOptedOut ? t("companions.detailOptedOut") : t("companions.detailWithMod")));
         const toggleEnd = companionMenuRow.on
           ? <Word tone={comp.on ? "ember" : "idle"}>{comp.on ? t("deck.shared.on") : t("deck.shared.off")}</Word>
           : <Word tone="idle">{companionMenuRow.companionOptedOut ? t("deck.shared.off") : t("companions.detailWithMod")}</Word>;
-        const cookTarget = game && !running
-          ? (companionMenuRow.kind === "kiln" && companionMenuRow.on && cookable.has(companionMenuRow.id) ? companionMenuRow
-            : comp.kind === "kiln" && comp.on && cookable.has(comp.id) ? comp : null)
-          : null;
+        const cookTargets = game
+          ? [companionMenuRow, comp].filter((row) => row.kind === "kiln" && row.on && cookable.has(row.id))
+          : [];
         return (
           <Dialog name="companion" title={t("companions.deckManage")} onClose={() => setCompanionMenuKey(null)} backLabel={t("common.close")}>
             <p className="deck-note">{fullLabelOf(comp)}{comp.version ? ` · ${comp.version}` : ""} · {statusText}</p>
@@ -336,8 +339,9 @@ export default function Mods() {
               <Row id="companion-toggle" title={toggleTitle} sub={statusText} a={t("deck.shared.change")}
                 end={toggleEnd}
                 onClick={() => mods.toggleCompanion(companionMenuRow, comp, toggleTarget)} />
-              {cookTarget && (
-                <Row id="companion-cook" title={cooking === cookTarget.key ? t("deck.mods.cooking") : t("deck.mods.cookAgain")}
+              {cookTargets.map((cookTarget) => (
+                <Row key={cookTarget.key} id={cookTarget === comp ? "companion-cook-settings" : "companion-cook"}
+                  title={cooking === cookTarget.key ? t("deck.mods.cooking") : t("deck.mods.cookAgain")}
                   sub={cookTarget === comp ? fullLabelOf(comp) : labelOf(companionMenuRow)} a={t("deck.mods.cookAgain")}
                   disabled={running || !!cooking} onClick={() => {
                     setCompanionMenuKey(null);
@@ -347,7 +351,7 @@ export default function Mods() {
                       void qc.invalidateQueries({ queryKey: ["cook_plan"] });
                     });
                   }} />
-              )}
+              ))}
               {removable(comp) && (
                 <Row id="companion-remove-only" title={t("companions.detailRemoveOnly")} sub={fullLabelOf(comp)} a={t("common.remove")}
                   disabled={running} onClick={() => { setCompanionMenuKey(null); setRemoving({ row: comp, version: null }); }} />
@@ -406,7 +410,7 @@ export default function Mods() {
         <Dialog name="remove" title={t("deck.mods.removeTitle", { name: rmLabel })} onClose={() => setRemoving(null)}
           buttons={<>
             <DeckButton onClick={() => setRemoving(null)}>{t("common.cancel")}</DeckButton>
-            <DeckButton id="remove-confirm" primary disabled={!checked} onClick={async () => {
+            <DeckButton id="remove-confirm" primary disabled={!checked || running} onClick={async () => {
               const target = removing;
               const dropTargets = effectiveRemoveRows(target, removeComp);
               setRemoving(null);

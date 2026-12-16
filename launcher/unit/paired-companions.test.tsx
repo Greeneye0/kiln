@@ -22,8 +22,8 @@ import { MainList } from "../src/pages/mods/MainList";
 import { ModDetails } from "../src/pages/mods/ModDetails";
 import { resolveDetailRow } from "../src/pages/mods/details";
 import {
-  applyBulk, buildRows, bulkPlan, companionIssueNote, countLine, displayRows, filterRows,
-  isCompanionOptedOut, revertBulk, setCompanionOptOut, type ModInputs, type ModRow,
+  applyBulk, buildRows, bulkPlan, companionIssueNote, countLine, displayRows, filterRows, groupMods,
+  hasCompanionOptOut, isCompanionOptedOut, revertBulk, setCompanionOptOut, type ModInputs, type ModRow,
 } from "../src/shell/mods";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, refsOfTarget,
@@ -458,9 +458,66 @@ test("review regressions: off-row pill dimming, orphan opt-out clearing, revertB
   revertBulk(pOrphan, onOrphan.change, new Set(), onOrphan.optOuts);
   expect(pOrphan.companionOptOuts).toEqual(["kiln/worst-map-controls"]);
 
-  // 4. Malformed raw settingsFor Kiln mod cannot be targeted as a gameplay mod by attachPairs.
+  // 4. Malformed raw settingsFor Kiln mod cannot be targeted as a gameplay mod by attachPairs, groupMods, or restoreTarget.
   const malformed = lib("kiln", "bad-settings", "Bad", [ver("bad-settings", "1.0.0", { manifest: { settingsFor: { engine: "invalid", id: "x" } } })]);
   const targetingBad = lib("kiln", "sub-settings", "Bad", [ver("sub-settings", "1.0.0", { settingsFor: { engine: "kiln", id: "bad-settings" } })]);
-  const badRows = displayRows(buildRows(inputs({ library: [malformed, targetingBad], profile: makeProfile({}) })));
+  const rawBadRows = buildRows(inputs({ library: [malformed, targetingBad], profile: makeProfile({ kiln: [pm("sub-settings", true)] }) }));
+  const badRows = displayRows(rawBadRows);
   expect(badRows.map((r) => r.key).sort()).toEqual(["kiln/bad-settings", "kiln/sub-settings"]);
+  expect(rawBadRows.find((r) => r.key === "kiln/sub-settings")?.restoreTarget).toBeUndefined();
+  expect(groupMods(rawBadRows).map((g) => g.map((r) => r.key))).toEqual([["kiln/bad-settings"], ["kiln/sub-settings"]]);
+});
+
+test("round 2 regressions: unadded-companion opt-out persistence, usable auto-add, case-insensitive opt-outs, and live withoutRows", () => {
+  const geMap = lib("greeneye", "unlock-map-markers", "Map");
+  const mapCtrl = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+
+  // 1. Gameplay ON while paired companion is only in Library (not in profile.mods): switching gameplay OFF persists opt-out!
+  const pNoComp = makeProfile({ greeneye: [pm("unlock-map-markers", true)] });
+  const rowNoComp = displayRows(buildRows(inputs({ library: [geMap, mapCtrl], profile: pNoComp })))[0];
+  expect(rowNoComp.companionOptedOut).toBe(true);
+  const offNoComp = bulkPlan([rowNoComp], false, pNoComp);
+  expect(offNoComp.optOuts).toEqual([{ key: "kiln/worst-map-controls", before: false, after: true }]);
+  applyBulk(pNoComp, offNoComp.change, offNoComp.optOuts);
+  expect(pNoComp.companionOptOuts).toEqual(["kiln/worst-map-controls"]);
+  expect(revertBulk(pNoComp, offNoComp.change, new Set(), offNoComp.optOuts)).toBe(0);
+  expect(pNoComp.companionOptOuts).toBeUndefined();
+
+  // 2. Changed-on-disk or server-only companion is NOT auto-added on first add (matches Rust companions::usable).
+  const changedCtrl = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "1.0.0", { changed: true, settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+  const pFresh = makeProfile({});
+  const freshRow = displayRows(buildRows(inputs({ library: [geMap, changedCtrl], profile: pFresh })))[0];
+  const onChanged = bulkPlan([freshRow], true, pFresh);
+  expect(onChanged.change.map((c) => `${c.kind}/${c.after.id}`)).toEqual(["greeneye/unlock-map-markers"]);
+
+  const serverCtrl = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "1.0.0", { side: "server", settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+  const freshServerRow = displayRows(buildRows(inputs({ library: [geMap, serverCtrl], profile: pFresh })))[0];
+  const onServer = bulkPlan([freshServerRow], true, pFresh);
+  expect(onServer.change.map((c) => `${c.kind}/${c.after.id}`)).toEqual(["greeneye/unlock-map-markers"]);
+
+  // 3. Case-insensitive / trimmed companionOptOuts parity with Rust.
+  const pCased = makeProfile({}, [" Kiln/Worst-Map-Controls "]);
+  expect(hasCompanionOptOut(pCased.companionOptOuts, "kiln/worst-map-controls")).toBe(true);
+  const casedRow = displayRows(buildRows(inputs({ library: [geMap, mapCtrl], profile: pCased })))[0];
+  expect(casedRow.companionOptedOut).toBe(true);
+  expect(bulkPlan([casedRow], true, pCased).change.map((c) => `${c.kind}/${c.after.id}`)).toEqual(["greeneye/unlock-map-markers"]);
+  setCompanionOptOut(pCased, "kiln/worst-map-controls", false);
+  expect(pCased.companionOptOuts).toBeUndefined();
+
+  // 4. withoutRows checks live profile entries instead of stale row.entry snapshot.
+  const staleRows = buildRows(inputs({ library: [geMap, mapCtrl], profile: makeProfile({}) }));
+  const liveProfile = makeProfile({
+    greeneye: [pm("unlock-map-markers", true)],
+    kiln: [pm("worst-map-controls", true)],
+  }, [" Kiln/Worst-Map-Controls "]);
+  withoutRows(liveProfile, staleRows);
+  expect(liveProfile.mods.greeneye).toEqual([]);
+  expect(liveProfile.mods.kiln).toEqual([]);
+  expect(liveProfile.companionOptOuts).toBeUndefined();
 });

@@ -49,8 +49,8 @@ export function changedMods(a: Profile, b: Profile): Set<string> {
     const y = new Map((b.mods[k] ?? []).map((m) => [m.id, JSON.stringify(m)]));
     for (const id of new Set([...x.keys(), ...y.keys()])) if (x.get(id) !== y.get(id)) out.add(`${k}/${id}`);
   }
-  const optA = new Set(a.companionOptOuts ?? []);
-  const optB = new Set(b.companionOptOuts ?? []);
+  const optA = new Set((a.companionOptOuts ?? []).map((k) => k.trim().toLowerCase()).filter(Boolean));
+  const optB = new Set((b.companionOptOuts ?? []).map((k) => k.trim().toLowerCase()).filter(Boolean));
   for (const key of new Set([...optA, ...optB])) if (optA.has(key) !== optB.has(key)) out.add(key);
   return out;
 }

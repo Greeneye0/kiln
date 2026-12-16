@@ -689,11 +689,6 @@ fn zip_has(_zip: &Path, _name: &str) -> bool {
 ///   package's files, else the one added now. A native with its author's own native.json is never switched off;
 /// - XHL-Core that came with another mod's package does not replace the enabled XHL-Core with an older build, or with
 ///   a build of unknown age; XHL-Core dropped on its own does (the player's choice).
-pub(crate) fn merge(dirs: &DataDirs, mods: &mut ProfileMods, refs: &[LibraryRef]) -> (Vec<ProfileChange>, Vec<LibraryRef>, Vec<String>) {
-    let mut opt_outs = Vec::new();
-    merge_with_opt_outs(dirs, mods, &mut opt_outs, refs)
-}
-
 pub(crate) fn merge_with_opt_outs(
     dirs: &DataDirs,
     mods: &mut ProfileMods,

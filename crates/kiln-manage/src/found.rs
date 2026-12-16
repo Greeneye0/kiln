@@ -812,14 +812,15 @@ pub fn add(dirs: &DataDirs, install: &GameInstall, profile_id: &str, rel: &str, 
         let name = crate::library::record(dirs, r).ok().and_then(|x| x.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| r.id.clone());
         AddedMod { kind: r.kind, id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), name }
     };
-    // the rules quick::add puts mods into a profile with (one copy of a proxy DLL, XHL-Core builds, notices)
-    let (changes, already, notices) = crate::quick::merge(dirs, &mut p.mods, &refs);
+    // the rules quick::add puts mods into a profile with (one copy of a proxy DLL, XHL-Core builds, notices, opt-outs)
+    let before_opt_outs = p.companion_opt_outs.clone();
+    let (changes, already, notices) = crate::quick::merge_with_opt_outs(dirs, &mut p.mods, &mut p.companion_opt_outs, &refs);
     report.already = already.iter().map(named).collect();
     report.added = changes.iter().filter(|c| c.after.enabled)
         .map(|c| named(&LibraryRef { kind: c.kind, id: c.after.id.clone(), version: c.after.version.clone(), hash: c.after.hash.clone() })).collect();
     report.changes = changes;
     report.notices = notices;
-    if !report.changes.is_empty() {
+    if !report.changes.is_empty() || p.companion_opt_outs != before_opt_outs {
         crate::profile::save(dirs, &p)?;
     }
     progress.report(Some(1.0), &format!("{} added to {}", report.added.len(), profile.name));

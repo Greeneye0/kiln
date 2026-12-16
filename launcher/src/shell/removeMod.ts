@@ -10,7 +10,7 @@ import * as api from "../api/commands";
 import type { LibraryRef, ModKind, Profile, ProfileSummary, SettingsRemoval } from "../api/commands";
 import { useProfiles } from "../api/hooks";
 import { NOT_RUNNING_KINDS } from "../api/kinds";
-import { names, rowLabel, sameNameCounterparts, setCompanionOptOut, type CompanionPair, type ModRow } from "./mods";
+import { hasCompanionOptOut, names, rowLabel, sameNameCounterparts, setCompanionOptOut, type CompanionPair, type ModRow } from "./mods";
 import { forgetSelected } from "./selection";
 import { t } from "../i18n";
 
@@ -214,7 +214,7 @@ export async function removeMod(qc: QueryClient, target: RemoveTarget, shown: { 
   const withCompanionSettings = settings && !!companion && wholeMod({ row: companion, version: null });
   let removed: SettingsRemoval | null = null;
   const wholePrimary = target.version === null || (target.row.entry?.version === target.version);
-  const hasOptOut = (r: ModRow | null | undefined) => !!r && !!profileOptOuts?.includes(r.key);
+  const hasOptOut = (r: ModRow | null | undefined) => !!r && hasCompanionOptOut(profileOptOuts, r.key);
   const needsProfileDrop = (!!target.row.entry && wholePrimary)
     || !!companion?.entry
     || (wholePrimary && hasOptOut(target.row))
@@ -271,9 +271,10 @@ export const notRemovableText = () => t("shell.removeMod.notRemovable");
 export function withoutRows(p: Profile, rows: ModRow[]): void {
   for (const r of rows) {
     if (!r.kind) continue;
-    if (r.entry) {
-      const kind: ModKind = r.kind;
-      p.mods[kind] = (p.mods[kind] ?? []).filter((m) => m.id !== r.id);
+    const kind: ModKind = r.kind;
+    const list = p.mods[kind];
+    if (list?.some((m) => m.id === r.id)) {
+      p.mods[kind] = list.filter((m) => m.id !== r.id);
     }
     setCompanionOptOut(p, r.key, false);
   }
@@ -324,7 +325,7 @@ export interface ManyResult {
 export async function removeMany(qc: QueryClient, rows: ModRow[], shown: ManyCheck["users"], dropAll: () => Promise<boolean>,
   settings = false, labelOf: (r: ModRow) => string = (r) => r.name, profileOptOuts?: readonly string[]): Promise<ManyResult> {
   const out: ManyResult = { removed: [], left: [], settingsNotes: [] };
-  const needsDrop = rows.some((r) => !!r.entry || !!profileOptOuts?.includes(r.key));
+  const needsDrop = rows.some((r) => !!r.entry || hasCompanionOptOut(profileOptOuts, r.key));
   if (needsDrop && !(await dropAll())) {
     throw { code: "conflict", message: t("shell.removeMod.notSaved") } satisfies api.KilnError;
   }
