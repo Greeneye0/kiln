@@ -700,6 +700,7 @@ export function companionIssueNote(gameplay: ModRow, companion: ModRow): ModNote
     };
   }
   if (companion.note && companion.note.tone === "warn" && companion.note.text !== skipInactive) {
+    if (companion.note === companion.age && companion.age.text === gameplay.age?.text) return null;
     return {
       text: t("companions.pairedNote", { note: companion.note.text }),
       tone: "warn",
@@ -836,6 +837,19 @@ function usableAutoCompanion(v: LibraryVersion | undefined): v is LibraryVersion
   return !!v && !v.changed && !v.addonFor && v.side !== "server" && v.source?.packagedFor !== "server";
 }
 
+/** Matches Rust `companions::pick` + `companions::link`: newest non-kept usable version declaring `settingsFor` for
+ *  `targetKey`, preferring a client-packaged copy and refusing ambiguous ties with different hashes. */
+function pickAutoCompanion(lib: LibraryEntry | null | undefined, targetKey: string): LibraryVersion | undefined {
+  const eligible = (lib?.versions ?? []).filter((v) => !v.kept && usableAutoCompanion(v));
+  const newest = eligible[0];
+  if (!newest) return undefined;
+  const copies = eligible.filter((v) => v.version === newest.version);
+  const isClient = (v: LibraryVersion) => v.source?.packagedFor === "client";
+  const best = copies.find(isClient) ?? newest;
+  if (copies.some((v) => isClient(v) === isClient(best) && v.hash !== best.hash)) return undefined;
+  return best.settingsFor && `${best.settingsFor.engine}/${best.settingsFor.id}` === targetKey ? best : undefined;
+}
+
 /** "All on" / "All off" over the rows the list shows: exactly what each row's own switch would do (useMods.toggle),
  *  for the rows not in that state already. A game-folder mod has no switch; a mod the profile lacks needs a Library
  *  version to go in. Paired entries toggle their settings companion together (respecting explicit opt-outs). */
@@ -872,8 +886,8 @@ export function bulkPlan(rows: ModRow[], on: boolean, profile?: Pick<Profile, "c
         plan.change.push({ kind: comp.kind, before: comp.entry, after: { ...comp.entry, enabled: true }, companion: true });
         keys.add(comp.key);
       } else {
-        const cv = defaultVersion(comp.lib);
-        if (usableAutoCompanion(cv)) {
+        const cv = pickAutoCompanion(comp.lib, r.key);
+        if (cv) {
           plan.change.push({ kind: comp.kind, before: null, after: { id: comp.id, version: cv.version, hash: cv.hash, enabled: true }, companion: true });
           keys.add(comp.key);
         }
@@ -939,7 +953,7 @@ export function revertBulk(p: Profile, changes: BulkChange[], touched: ReadonlyS
   }
   for (const o of optOuts) {
     const curOpt = hasCompanionOptOut(p.companionOptOuts, o.key);
-    if (!touched.has(o.key) && curOpt === o.after) setCompanionOptOut(p, o.key, o.before);
+    if (!touched.has(o.key) && !touched.has(normOptOut(o.key)) && curOpt === o.after) setCompanionOptOut(p, o.key, o.before);
   }
   return kept;
 }

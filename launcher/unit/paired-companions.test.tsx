@@ -521,3 +521,58 @@ test("round 2 regressions: unadded-companion opt-out persistence, usable auto-ad
   expect(liveProfile.mods.kiln).toEqual([]);
   expect(liveProfile.companionOptOuts).toBeUndefined();
 });
+
+test("round 3 regressions: identical age warning dedup, ambiguous companion tie refusal, and normalized revertBulk touched check", () => {
+  const geMap = lib("greeneye", "unlock-map-markers", "Map");
+  const mapCtrl = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+
+  // 1. Identical mod_age warning on both gameplay and paired companion is not duplicated; companion-only age warning still surfaces.
+  const pBothOn = makeProfile({
+    greeneye: [pm("unlock-map-markers", true)],
+    kiln: [pm("worst-map-controls", true)],
+  });
+  const ageBoth = {
+    game: { linked: "2026-12-10T00:00:00Z", build: "9001" },
+    mods: [
+      { kind: "greeneye" as const, id: "unlock-map-markers", hash: geMap.versions[0].hash, made: "2026-12-01T00:00:00Z", signal: "builds" as const, soft: false },
+      { kind: "kiln" as const, id: "worst-map-controls", hash: mapCtrl.versions[0].hash, made: "2026-12-01T00:00:00Z", signal: "builds" as const, soft: false },
+    ],
+  };
+  const bothOldRow = displayRows(buildRows(inputs({ library: [geMap, mapCtrl], profile: pBothOn, age: ageBoth })))[0];
+  expect(bothOldRow.age?.text).toBeTruthy();
+  expect(companionIssueNote(bothOldRow, bothOldRow.pairedCompanion!)).toBeNull();
+
+  const ageCompOnly = {
+    game: ageBoth.game,
+    mods: [ageBoth.mods[1]],
+  };
+  const compOldRow = displayRows(buildRows(inputs({ library: [geMap, mapCtrl], profile: pBothOn, age: ageCompOnly })))[0];
+  expect(companionIssueNote(compOldRow, compOldRow.pairedCompanion!)?.text).toContain(compOldRow.pairedCompanion!.age!.text);
+
+  // 2. Ambiguous companion copies (same version, same suitability, different hashes) are NOT auto-picked on first add.
+  const tiedCtrl = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "1.0.0", { hash: hash("ctrl-copy-a"), settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+    ver("worst-map-controls", "1.0.0", { hash: hash("ctrl-copy-b"), settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+  const pFresh = makeProfile({});
+  const tiedRow = displayRows(buildRows(inputs({ library: [geMap, tiedCtrl], profile: pFresh })))[0];
+  expect(bulkPlan([tiedRow], true, pFresh).change.map((c) => `${c.kind}/${c.after.id}`)).toEqual(["greeneye/unlock-map-markers"]);
+
+  // Newest changed + older clean companion declaring settingsFor -> picks older clean companion (matches Rust companions::pick).
+  const fallbackCtrl = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "2.0.0", { changed: true, settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+    ver("worst-map-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+  const fbRow = displayRows(buildRows(inputs({ library: [geMap, fallbackCtrl], profile: pFresh })))[0];
+  expect(bulkPlan([fbRow], true, pFresh).change.map((c) => `${c.kind}/${c.after.id}@${c.after.version}`)).toEqual([
+    "greeneye/unlock-map-markers@1.0.0",
+    "kiln/worst-map-controls@1.0.0",
+  ]);
+
+  // 3. revertBulk honors normalized lowercase keys in `touched` even if an opt-out record carries mixed case.
+  const pRev = makeProfile({}, ["kiln/worst-map-controls"]);
+  revertBulk(pRev, [], new Set(["kiln/worst-map-controls"]), [{ key: " Kiln/Worst-Map-Controls ", before: false, after: true }]);
+  expect(pRev.companionOptOuts).toEqual(["kiln/worst-map-controls"]);
+});

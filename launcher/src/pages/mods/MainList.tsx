@@ -616,11 +616,20 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ...compItems,
       ...(() => {
         const distinct = [...new Set(versions.map((v) => v.version))];
-        return distinct.length > 1
-          ? distinct.filter((ver) => ver !== r.entry?.version).map((ver) => ({ label: t("mods.list.removeVersion", { version: ver }), danger: true, disabled: running, onSelect: () => setRm(removeTargetFor(r, ver)) }))
+        const removeVers: MenuItem[] = distinct.length > 1
+          ? distinct.filter((ver) => ver !== r.entry?.version).map((ver, i) => ({
+            label: t("mods.list.removeVersion", { version: ver }),
+            danger: true,
+            disabled: running,
+            sep: i === 0 && compItems.length > 0,
+            onSelect: () => setRm(removeTargetFor(r, ver)),
+          }))
           : [];
+        return [
+          ...removeVers,
+          { label: t("common.remove"), danger: true, disabled: running, sep: compItems.length > 0 && !removeVers.length, onSelect: () => setRm(removeTargetFor(r, null)) },
+        ];
       })(),
-      { label: t("common.remove"), danger: true, disabled: running, sep: compItems.length > 0, onSelect: () => setRm(removeTargetFor(r, null)) },
     ];
   };
 
