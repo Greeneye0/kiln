@@ -7664,6 +7664,13 @@
           "gamePending": true
         },
         {
+          "title": "Character and villager previews",
+          "text": "Kiln expands the client’s render-scene pool at startup so custom character and villager previews no longer run out of slots and shut off in a live world. Thanks to Gaby for the report.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Lighting on crafting stations",
           "text": "A mod can keep its station light steady or show an effect only while the station crafts.",
           "area": "content",
