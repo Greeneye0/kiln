@@ -1,18 +1,18 @@
 # Api (Kiln.Api): part 4 of 4
 
-## LibrarySubscription `upcoming` — An owner-bound contribution.
+## LibrarySubscription `0.2.64` — An owner-bound contribution.
 - `Dispose() -> void` — Stop future delivery.
 - `Readiness { get; } -> LibraryReadiness` — AcceptedPending transfers ownership.
 - `Reason { get; } -> string` — Human-readable explanation of the registration status.
 - `Status { get; } -> LibraryStatus` — Current registration status or the original reason a request was refused.
 
-## LibrarySubscriptionState `upcoming` — Lifecycle of a listener registration, including pending installation and retirement.
+## LibrarySubscriptionState `0.2.64` — Lifecycle of a listener registration, including pending installation and retirement.
 enum: Unavailable, AcceptedPending, Ready, Closing, Disabled, Stale
 
-## LibraryVote `upcoming` — Response of one decision listener.
+## LibraryVote `0.2.64` — Response of one decision listener.
 enum: Pass, Allow, Deny
 
-## LibraryWorld `upcoming` — A world token belongs to one owner and one live role.
+## LibraryWorld `0.2.64` — A world token belongs to one owner and one live role.
 - `Equals(LibraryWorld other) -> bool` — Compares the issuing owner, epoch, role and status.
 - `static operator !=(LibraryWorld left, LibraryWorld right) -> bool` — Whether the tokens differ in issuer, epoch, role or capture status.
 - `static operator ==(LibraryWorld left, LibraryWorld right) -> bool` — Compare token identity without checking whether either token is still usable.
@@ -70,11 +70,11 @@ enum: Handles, Messages
 
 ## ModContext — Everything a mod gets from Kiln.
 - `DataDirectory { get; } -> string` — Per-mod persistent directory (`kiln/data/<id>`), created on first use.
-- `EmfLua { get; } -> EmfLua` `upcoming` — Publish versioned functions and hooks to local scripts in Kiln's bundled EMF Lua host.
+- `EmfLua { get; } -> EmfLua` `0.2.64` — Publish versioned functions and hooks to local scripts in Kiln's bundled EMF Lua host.
 - `Files { get; } -> ModFiles` `0.2.47` — Read-only mod-relative files, for folder and package installs alike.
 - `GameLog { get; } -> GameLogEvents` — Lines of the game's own log, delivered on the tick thread.
 - `Info { get; } -> ModInfo` — The mod's identity and metadata (its `kiln.mod.json`).
-- `Libraries { get; } -> ModLibraries` `upcoming` — Typed contracts with other mods in this process.
+- `Libraries { get; } -> ModLibraries` `0.2.64` — Typed contracts with other mods in this process.
 - `Locale { get; } -> ModLocale` — The mod's strings from `locales/<language>.json` (see `Mod.Text`).
 - `Log { get; } -> Logger` — The mod's logger: lines go to `kiln.log` tagged with the mod's id.
 - `Messages { get; } -> ModMessages` — Inter-mod messages sent to this mod with `Mods.Send` (Forge's InterModComms).
@@ -134,7 +134,7 @@ enum: Handles, Messages
 - `Url { get; init; } -> string?` — The web address the manifest names; null when it names none.
 - `Version { get; init; } -> string` — The mod's version (semantic versioning).
 
-## ModLibraries `upcoming` — Publish or use another mod's C# API in this process.
+## ModLibraries `0.2.64` — Publish or use another mod's C# API in this process.
 - `After<TRequest, TReply>(LibraryGameFunction<TRequest, TReply> key, Action<TRequest, TReply> handler, int priority = 0) -> LibrarySubscription` — Register an after-hook on an imported `gameFunction`.
 - `Before<TRequest, TReply>(LibraryGameFunction<TRequest, TReply> key, Func<TRequest, LibraryGameChange<TRequest, TReply>> handler, int priority = 0) -> LibrarySubscription` — Register a before-hook on an imported `gameFunction`.
 - `Bind<TRequest, TReply>(LibraryCall<TRequest, TReply> key) -> LibraryBinding<TRequest, TReply>` — Bind a declared import to its resolved provider generation.

@@ -54,7 +54,7 @@ enum: PendingContent, Applied, Refused, Removed
 - `ModId { get; } -> string` — The consumer mod: whose block this is.
 - `Name { get; } -> string` — The block's name in the consumer mod.
 - `Plan(string primaryKey, IReadOnlyList<BlockProduct> products) -> BlockPlan` — The plan: `primaryKey` names the one primary product; every other product is an effect.
-- `PlanQuery(string primaryKey, IReadOnlyList<BlockProduct> products, LibraryCall<int, int> query, int request) -> BlockPlan` `upcoming` — Freeze a typed authority query and an integer request alongside this plan's products.
+- `PlanQuery(string primaryKey, IReadOnlyList<BlockProduct> products, LibraryCall<int, int> query, int request) -> BlockPlan` `0.2.64` — Freeze a typed authority query and an integer request alongside this plan's products.
 - `ProductName(string key) -> string` — The name by which a block of this plan names another product of it (an effect, in a field that takes an effect by...
 - `Resolve<T>(BlockRef<T> reference) -> ResolvedBlock<T>` — The identity of a block declared before this compile began: one of the consumer's (`name`) or another mod's...
 - `Spell(string key, SpellBlock block) -> BlockProduct` — A spell as a product of the plan.
@@ -110,7 +110,7 @@ enum: PendingContent, Applied, Refused, Removed
 - `Name { get; } -> string` — The block's name in the consumer mod.
 - `PrimaryKey { get; } -> string` — The `BlockProduct.Key` of the product that is the plan's primary block.
 - `Products { get; } -> IReadOnlyList<BlockProduct>` — The products, in key order.
-- `QueryId { get; } -> string?` `upcoming` — The public operation named by this frozen plan, or null for a plan without behavior.
+- `QueryId { get; } -> string?` `0.2.64` — The public operation named by this frozen plan, or null for a plan without behavior.
 
 ## BlockProduct `0.2.3` — One frozen built-in block of a plan.
 - `CanonicalJson { get; } -> string` — The built-in block, as canonical JSON (the shape blocks/*.json takes, keys in ordinal order).
@@ -150,7 +150,7 @@ enum: PendingContent, Applied, Refused, Removed
 - `static ImportStat(ModValueKey key) -> UiStatImportRegistration` `0.2.17` — Declares that this mod's UI blocks show another mod's stat as `stats.<mod>/<id>` (since 0.2.0-dev.31; in a block...
 - `static Lowered(string name, string? mod = null) -> string?` — What a block became, as JSON: the items, recipes, templates, buffs and programs, with the values given to them.
 - `static MovesStatus(BlockHandle<WeaponBlock> weapon) -> MoveApplicationResult` `0.2.3` — Where a weapon's moves with follow-ups are: waiting for the game's data, applied, refused (and why), or removed with...
-- `static Query(BlockHandle block, LibraryBinding<int, int> binding, LibraryWorld world) -> LibraryResult<int>` `upcoming` — Ask the applied block's authority query with its frozen input.
+- `static Query(BlockHandle block, LibraryBinding<int, int> binding, LibraryWorld world) -> LibraryResult<int>` `0.2.64` — Ask the applied block's authority query with its frozen input.
 - `static RegisterKind<T>(BlockKindDescriptor descriptor, IBlockKind<T> compiler) -> BlockKindResult` `0.2.3` — Registers a block kind as the calling mod's: a record of the mod's own (`T`) and the pure compiler that turns it...
 - `static Report() -> IReadOnlyDictionary<string, (IReadOnlyList<string> Blocks, IReadOnlyList<string> Errors)>` — The mods with blocks, each with its block names and the errors of its data files.
 - `static StatusOn(EntityId entity, BlockHandle status) -> StatusHold?` `0.2.56` — What Kiln keeps for `entity`'s `status` while it runs: what is left of its shield, whether a stun holds it (a HUD...

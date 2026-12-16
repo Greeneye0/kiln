@@ -427,11 +427,11 @@ enum: Derived, Game, Catalog, Mod
 - `static SupportsOtherWrites { get; } -> bool` — Whether tracked other-entity writes work on this build.
 - `static TryBind(string key, EcsProgramCallback callback, WorldKind world) -> EcsProgramBinding` `0.2.4` — Binds the calling mod's declaration `key` of its kiln.programs.json to `callback` for the world of `world`.
 
-## EmfLua `upcoming` — Versioned functions and notifications this mod shares with installed EMF Lua scripts.
+## EmfLua `0.2.64` — Versioned functions and notifications this mod shares with installed EMF Lua scripts.
 - `Hook(string member, int major, LibraryRole role = LibraryRole.Authority) -> EmfLuaHook` — Declares a notification channel.
 - `Provide(string member, int major, Func<string, Json.JsonElement, Json.JsonElement> handler, LibraryRole role = LibraryRole.Authority) -> void` — Exposes a function to local Lua mods.
 
-## EmfLuaHook `upcoming` — One explicitly published, versioned notification for the bundled EMF Lua host.
+## EmfLuaHook `0.2.64` — One explicitly published, versioned notification for the bundled EMF Lua host.
 - `Publish(Json.JsonElement value) -> bool` — Queues a copy for local Lua listeners on the same world.
 
 ## EntityId — A server-world entity id.

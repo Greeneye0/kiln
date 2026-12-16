@@ -278,98 +278,98 @@ enum: None, Queued, Running, Completed, Faulted, Cancelled
 - `Capability { get; } -> string` — The capability that is off.
 - `Reason { get; } -> string?` — Why it is off; null when unknown.
 
-## `LibraryAnswer<T>` `upcoming` — A provider can answer a request or refuse it.
+## `LibraryAnswer<T>` `0.2.64` — A provider can answer a request or refuse it.
 - `static Accept(T value) -> LibraryAnswer<T>` — Return a value for Kiln to validate against the reply contract.
 - `static Reject() -> LibraryAnswer<T>` — Decline the request without faulting the provider.
 
-## LibraryAnswerExtensions `upcoming` — Helpers for inspecting a `LibraryAnswer` returned by `LibraryOriginal.Invoke` inside an override handler.
+## LibraryAnswerExtensions `0.2.64` — Helpers for inspecting a `LibraryAnswer` returned by `LibraryOriginal.Invoke` inside an override handler.
 - `static IsAccepted<T>(this LibraryAnswer<T> answer) -> bool` — True when `answer` carries an accepted reply value.
 - `static IsRejected<T>(this LibraryAnswer<T> answer) -> bool` — True when `answer` is a deliberate domain refusal created with `LibraryAnswer.Reject`.
 - `static TryGetValue<T>(this LibraryAnswer<T> answer, out T value) -> bool` — Read the accepted reply value if `answer` succeeded.
 
-## `LibraryBinding<TRequest, TReply>` `upcoming` — A call bound to this consumer and this provider generation.
+## `LibraryBinding<TRequest, TReply>` `0.2.64` — A call bound to this consumer and this provider generation.
 - `Reason { get; } -> string` — Human-readable explanation of the current binding status.
 - `Status { get; } -> LibraryStatus` — Current availability of this consumer's binding.
 - `TryCall(LibraryWorld world, TRequest request) -> LibraryResult<TReply>` — Ask the bound provider once on the declared tick.
 
-## LibraryBytes `upcoming` — An immutable copy of a portable sequence.
+## LibraryBytes `0.2.64` — An immutable copy of a portable sequence.
 - `LibraryBytes(ReadOnlySpan<byte> bytes)` — Copies up to 65,536 bytes.
 - `Length { get; } -> int` — Number of bytes in this copy.
 - `Span { get; } -> ReadOnlySpan<byte>` — Read-only view of the stored bytes with no additional copy.
 
-## `LibraryCall<TRequest, TReply>` `upcoming` — A generated description of a provider call.
+## `LibraryCall<TRequest, TReply>` `0.2.64` — A generated description of a provider call.
 - `LibraryCall()`
 - `LibraryCall(string Id, string Contract)`
 - `Contract { get; init; } -> string` — Canonical JSON for the exact input and output shapes and call policy.
 - `Id { get; init; } -> string` — Provider-qualified member name from the contract.
 
-## `LibraryChange<T>` `upcoming` — Pass preserves the current value.
+## `LibraryChange<T>` `0.2.64` — Pass preserves the current value.
 - `static Pass() -> LibraryChange<T>` — Keep the current value and continue to the next modifier.
 - `static Refuse() -> LibraryChange<T>` — Stop the chain and return `LibraryStatus.Rejected` to its provider.
 - `static Replace(T value) -> LibraryChange<T>` — Propose a new current value.
 
-## `LibraryDecision<T>` `upcoming` — Key for an ordered vote about one subject.
+## `LibraryDecision<T>` `0.2.64` — Key for an ordered vote about one subject.
 - `LibraryDecision()`
 - `LibraryDecision(string Id, string Contract)`
 - `Contract { get; init; } -> string` — Canonical JSON for the subject and decision policy.
 - `Id { get; init; } -> string` — Provider-qualified decision name.
 
-## `LibraryDecisionSource<T>` `upcoming` — Provider handle for asking the registered voters about a subject.
+## `LibraryDecisionSource<T>` `0.2.64` — Provider handle for asking the registered voters about a subject.
 - `Decide(LibraryWorld world, T subject) -> LibraryResult<bool>` — Ask voters.
 
-## `LibraryGameChange<TRequest, TReply>` `upcoming` — Verdict returned by a before-hook on a `LibraryGameFunction`.
+## `LibraryGameChange<TRequest, TReply>` `0.2.64` — Verdict returned by a before-hook on a `LibraryGameFunction`.
 - `static Cancel(TReply reply) -> LibraryGameChange<TRequest, TReply>` — Stop the before-chain and skip the override, original and after phases with a validated reply.
 - `static Edit(TRequest request) -> LibraryGameChange<TRequest, TReply>` — Propose a replacement request for later hooks and the target function.
 - `static Pass() -> LibraryGameChange<TRequest, TReply>` — Keep the current request unchanged and continue to the next before-hook.
 
-## `LibraryGameFunction<TRequest, TReply>` `upcoming` — Key for a library-owned game function that other mods can bind, call or hook through Kiln's community libraries registry.
+## `LibraryGameFunction<TRequest, TReply>` `0.2.64` — Key for a library-owned game function that other mods can bind, call or hook through Kiln's community libraries registry.
 - `LibraryGameFunction()`
 - `LibraryGameFunction(string Id, string Contract)`
 - `Contract { get; init; } -> string` — Canonical JSON for the input and output shapes, role, effect and allowed modes.
 - `Id { get; init; } -> string` — Provider-qualified member name from the contract.
 
-## `LibraryGameSource<TRequest, TReply>` `upcoming` — Provider-owned handle for dispatching a `LibraryGameFunction` through Kiln's hook chain.
+## `LibraryGameSource<TRequest, TReply>` `0.2.64` — Provider-owned handle for dispatching a `LibraryGameFunction` through Kiln's hook chain.
 - `Dispatch(LibraryWorld world, TRequest request) -> LibraryResult<TReply>` — Dispatch an owner-initiated or game-initiated entry through the shared before, override, original, after and observe...
 - `Reason { get; } -> string` — Human-readable explanation of the current source handle status.
 - `Status { get; } -> LibraryStatus` — Current availability of this provider's source handle.
 
-## `LibraryModifier<T, TValue>` `upcoming` — Key for a rule that passes a value through a chain of ordered modifiers.
+## `LibraryModifier<T, TValue>` `0.2.64` — Key for a rule that passes a value through a chain of ordered modifiers.
 - `LibraryModifier()`
 - `LibraryModifier(string Id, string Contract)`
 - `Contract { get; init; } -> string` — Canonical JSON for the subject, value and composition policy.
 - `Id { get; init; } -> string` — Provider-qualified modifier name.
 
-## `LibraryModifierSource<T, TValue>` `upcoming` — Provider handle for applying an ordered chain of changes to a value.
+## `LibraryModifierSource<T, TValue>` `0.2.64` — Provider handle for applying an ordered chain of changes to a value.
 - `Apply(LibraryWorld world, T subject, TValue initial) -> LibraryResult<TValue>` — Start with `initial` and return the final accepted value or the reason the chain stopped.
 
-## `LibraryNotice<T>` `upcoming` — Key for a fact published by its declared provider to subscribed consumers.
+## `LibraryNotice<T>` `0.2.64` — Key for a fact published by its declared provider to subscribed consumers.
 - `LibraryNotice()`
 - `LibraryNotice(string Id, string Contract)`
 - `Contract { get; init; } -> string` — Canonical JSON for the notice payload and delivery policy.
 - `Id { get; init; } -> string` — Provider-qualified notice name.
 
-## `LibraryNoticeSource<T>` `upcoming` — Provider handle for publishing facts to the listeners for one notice.
+## `LibraryNoticeSource<T>` `0.2.64` — Provider handle for publishing facts to the listeners for one notice.
 - `Publish(LibraryWorld world, T fact) -> LibraryStatus` — Deliver the fact synchronously in resolved order.
 
-## `LibraryObservation<T>` `upcoming` — Key for a copied value from a supported game operation.
+## `LibraryObservation<T>` `0.2.64` — Key for a copied value from a supported game operation.
 - `LibraryObservation()`
 - `LibraryObservation(string Id, string Contract)`
 - `Contract { get; init; } -> string` — Canonical JSON for the copied value and allowed observation phase.
 - `Id { get; init; } -> string` — Provider-qualified observation name.
 
-## `LibraryOptional<T>` `upcoming` — Presence is independent of the value.
+## `LibraryOptional<T>` `0.2.64` — Presence is independent of the value.
 - `LibraryOptional()`
 - `LibraryOptional(T value)`
 - `HasValue { get; } -> bool` — True when the field was supplied, including an explicitly supplied null.
 - `Value { get; } -> T` — The supplied value.
 
-## `LibraryOriginal<TRequest, TReply>` `upcoming` — Single-use handle passed to the winning override of a `LibraryGameFunction`.
+## `LibraryOriginal<TRequest, TReply>` `0.2.64` — Single-use handle passed to the winning override of a `LibraryGameFunction`.
 - `Invoke(TRequest request) -> LibraryAnswer<TReply>` — Run the provider's original implementation once on this thread during the winning override.
 
-## LibraryOutcome `upcoming` — Whether this attempt reached an implementation and produced a conclusive reply.
+## LibraryOutcome `0.2.64` — Whether this attempt reached an implementation and produced a conclusive reply.
 enum: NeverEntered, Completed, Uncertain
 
-## LibraryReadiness `upcoming` — A snapshot of this registration.
+## LibraryReadiness `0.2.64` — A snapshot of this registration.
 - `LibraryReadiness()`
 - `LibraryReadiness(LibrarySubscriptionState State, long Revision, LibraryStatus Status, string Reason)`
 - `Reason { get; init; } -> string` — Human-readable explanation of the current state.
@@ -377,7 +377,7 @@ enum: NeverEntered, Completed, Uncertain
 - `State { get; init; } -> LibrarySubscriptionState` — Lifecycle state when the snapshot was taken.
 - `Status { get; init; } -> LibraryStatus` — Result code for operations depending on this listener.
 
-## `LibraryResult<T>` `upcoming` — A copied value or a bounded failure.
+## `LibraryResult<T>` `0.2.64` — A copied value or a bounded failure.
 - `Outcome { get; } -> LibraryOutcome` — Check this before deciding how to handle an unavailable or stale result.
 - `Reason { get; } -> string` — Human-readable explanation of the result, including interrupted calls.
 - `Remedy { get; } -> string` — Suggested recovery step for the caller, or an empty string on success.
@@ -385,8 +385,8 @@ enum: NeverEntered, Completed, Uncertain
 - `Succeeded { get; } -> bool` — True when a validated reply is available through `LibraryResult.Value`.
 - `Value { get; } -> T` — The validated reply.
 
-## LibraryRole `upcoming` — Which local world may execute the operation.
+## LibraryRole `0.2.64` — Which local world may execute the operation.
 enum: None, Authority, Client
 
-## LibraryStatus `upcoming` — Failure codes are stable.
+## LibraryStatus `0.2.64` — Failure codes are stable.
 enum: Unavailable, Success, Rejected, Pending, UnauthorizedOrigin, EffectViolation, WrongRole, WrongThread, StaleGeneration, Reentrant, DepthExceeded, InvalidRequest, InvalidResponse, ProviderFault, ContractMismatch, QueueFull

@@ -214,7 +214,7 @@
 - `GuardCarrier { get; set; } -> bool` — As `HarnessExplosions.GuardExact`, for the carrier path (row `abilities.explosion_guard.carrier`).
 - `GuardExact { get; set; } -> bool` — The exact path's guard input is there (row `abilities.explosion_guard.exact`).
 
-## TestKit.HarnessGameFunctions `upcoming` — Offline scripting, dispatch, and conflict inspection facade for `kiln.gate.functions` inside `KilnHarness`.
+## TestKit.HarnessGameFunctions `0.2.64` — Offline scripting, dispatch, and conflict inspection facade for `kiln.gate.functions` inside `KilnHarness`.
 - `Add(string id, GameFunctionStability stability = GameFunctionStability.Advanced, GameFunctionModes modes = GameFunctionModes.Call | GameFunctionModes.Observe | GameFunctionModes.Before | GameFunctionModes.After | GameFunctionModes.Cancel | GameFunctionModes.Override, string? symbol = null, string? displayName = null, GameFunctionSide side = GameFunctionSide.Both, GameFunctionThread thread = GameFunctionThread.Any, string capability = "", GameFunctionState state = GameFunctionState.Resolved, uint stableId = 0) -> TestKit.HarnessGameFunctions` — Seeds a cataloged game function into the offline fake registry.
 - `AddTap(string functionId, string tapName, GameFunctionTapMode mode = GameFunctionTapMode.Observe, ulong readMask = 18446744073709551615, ulong writeMask = 0, string? symbol = null, string capability = "", bool checkInstall = false) -> TestKit.HarnessGameFunctions` — Seeds a mid-function register tap on an already-seeded game function.
 - `Conflicts() -> IReadOnlyList<GameFunctionConflict>` — Returns all active override conflicts currently recorded in the fake.

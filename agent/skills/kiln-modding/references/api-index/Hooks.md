@@ -10,7 +10,7 @@
 ## DetourHandler — A detour handler: returns the value the hooked function should yield.
 - `Invoke(HookCall call) -> nuint`
 
-## GameFunctionCall `upcoming` — An active entry hook call passed to a `GameFunctionHandler`.
+## GameFunctionCall `0.2.64` — An active entry hook call passed to a `GameFunctionHandler`.
 - `ArgF32(int pos) -> float` — Reads the 32-bit floating-point argument at position `pos` (0..19).
 - `ArgF64(int pos) -> double` — Reads the 64-bit floating-point argument at position `pos` (0..19).
 - `ArgInt(int pos) -> long` — Reads the 64-bit integer or pointer argument at position `pos` (0..19).
@@ -32,7 +32,7 @@
 - `SetRetInt(long v) -> void` — Writes the integer or pointer return register (`rax`).
 - `Unwinding { get; } -> bool` — True in an `GameFunctionPhase.After` handler while the call is unwinding (the original or an override threw or...
 
-## GameFunctionConflict `upcoming` — An active override conflict reported by `kiln.gate.functions`.
+## GameFunctionConflict `0.2.64` — An active override conflict reported by `kiln.gate.functions`.
 - `GameFunctionConflict(string FunctionId, string DisplayName, string Symbol, string Kind, string Winner, string WinnerLabel, IReadOnlyList<string> Losers)`
 - `DisplayName { get; init; } -> string` — Human-readable function name, never null or empty.
 - `FunctionId { get; init; } -> string` — Canonical function id with competing overrides.
@@ -42,7 +42,7 @@
 - `Winner { get; init; } -> string` — Owner of the effective (latest) override.
 - `WinnerLabel { get; init; } -> string` — Diagnostic label of the winning override.
 
-## GameFunctionDescriptor `upcoming` — Immutable descriptor of a cataloged game function, carried by generated bindings or manual callers.
+## GameFunctionDescriptor `0.2.64` — Immutable descriptor of a cataloged game function, carried by generated bindings or manual callers.
 - `GameFunctionDescriptor(string id, uint stableId, string symbol, GameFunctionSide side, GameFunctionThread thread, GameFunctionStability stability, GameFunctionModes modes, string capability = "", string? displayName = null)` — Creates a descriptor for a cataloged game function.
 - `Capability { get; } -> string` — Capability row gating this function, or empty when ungated.
 - `DisplayName { get; } -> string` — Human-readable display name, never null or empty.
@@ -54,10 +54,10 @@
 - `Symbol { get; } -> string` — Backing sigdb symbol name.
 - `Thread { get; } -> GameFunctionThread` — Expected execution thread.
 
-## GameFunctionHandler `upcoming` — Entry hook handler invoked by `GameFunctions`.
+## GameFunctionHandler `0.2.64` — Entry hook handler invoked by `GameFunctions`.
 - `Invoke(ref GameFunctionCall call) -> void`
 
-## GameFunctionInfo `upcoming` — Runtime metadata for a built-in or community game function.
+## GameFunctionInfo `0.2.64` — Runtime metadata for a built-in or community game function.
 - `GameFunctionInfo(string Id, uint StableId, string Symbol, string DisplayName, string Capability, GameFunctionSide Side, GameFunctionThread Thread, GameFunctionStability Stability, GameFunctionModes Modes, int TapCount, GameFunctionState State, int SubscriberCount, int OverrideCount, int ConflictCount, bool Resolved)`
 - `Capability { get; init; } -> string` — Capability row gating this function, or empty if ungated.
 - `ConflictCount { get; init; } -> int` — Recorded override conflict count.
@@ -75,13 +75,13 @@
 - `TapCount { get; init; } -> int` — Number of declared mid-function taps.
 - `Thread { get; init; } -> GameFunctionThread` — Expected execution thread.
 
-## GameFunctionModes `upcoming` — Allowed entry hook and direct-call modes on a cataloged game function.
+## GameFunctionModes `0.2.64` — Allowed entry hook and direct-call modes on a cataloged game function.
 enum: None, Call, Observe, Before, After, Cancel, Override
 
-## GameFunctionPhase `upcoming` — Entry hook subscription phase on a cataloged game function.
+## GameFunctionPhase `0.2.64` — Entry hook subscription phase on a cataloged game function.
 enum: Observe, Before, After, Override
 
-## GameFunctions `upcoming` — Managed interface to Kiln's canonical `gameFunctions` registry (`kiln.gate.functions` v1): inspect cataloged game functions and override conflicts, and subscribe to...
+## GameFunctions `0.2.64` — Managed interface to Kiln's canonical `gameFunctions` registry (`kiln.gate.functions` v1): inspect cataloged game functions and override conflicts, and subscribe to...
 - `static After(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes an `GameFunctionPhase.After` handler using `descriptor`.
 - `static After(GameFunctionDescriptor descriptor, GameFunctionHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.After`, with `onDisabled` run if Kiln switches the subscription off after a fault.
 - `static After(string id, GameFunctionHandler handler, int priority = 0) -> HookResult` — Subscribes an `GameFunctionPhase.After` handler to `id`.
@@ -115,35 +115,35 @@ enum: Observe, Before, After, Override
 - `static TapObserve(string id, string tapName, GameFunctionTapHandler handler, int priority = 0) -> HookResult` — Subscribes a read-only `GameFunctionTapMode.Observe` handler to a mid-function tap.
 - `static TapObserve(string id, string tapName, GameFunctionTapHandler handler, int priority, Action onDisabled) -> HookResult` — Like `GameFunctions.TapObserve`, with `onDisabled` run if Kiln switches the subscription off after a fault.
 
-## GameFunctions.Items `upcoming` — Advanced game-function descriptors in the `items` area.
+## GameFunctions.Items `0.2.64` — Advanced game-function descriptors in the `items` area.
 - `static readonly AttrFind -> GameFunctionDescriptor` — Attribute Find (items.attrFind).
 - `static readonly EquipItem -> GameFunctionDescriptor` — Equip Item (items.equipItem).
 - `static readonly GetItemVolume -> GameFunctionDescriptor` — Get Item Volume (items.getItemVolume).
 
-## GameFunctions.Rules `upcoming` — Advanced game-function descriptors in the `rules` area.
+## GameFunctions.Rules `0.2.64` — Advanced game-function descriptors in the `rules` area.
 - `static readonly QuatRotate -> GameFunctionDescriptor` — Quaternion Rotate Vector (rules.quatRotate).
 
-## GameFunctions.Weather `upcoming` — Advanced game-function descriptors in the `weather` area.
+## GameFunctions.Weather `0.2.64` — Advanced game-function descriptors in the `weather` area.
 - `static readonly SampleAt -> GameFunctionDescriptor` — Weather Sample At (weather.sampleAt).
 
-## GameFunctions.World `upcoming` — Advanced game-function descriptors in the `world` area.
+## GameFunctions.World `0.2.64` — Advanced game-function descriptors in the `world` area.
 - `static readonly GetComponent -> GameFunctionDescriptor` — Get Component (world.getComponent).
 - `static readonly GetEntityTransform -> GameFunctionDescriptor` — Get Entity Transform (world.getEntityTransform).
 - `static readonly GetTemplateComponent -> GameFunctionDescriptor` — Get Template Component (world.getTemplateComponent).
 
-## GameFunctionSide `upcoming` — Process side on which a cataloged game function exists.
+## GameFunctionSide `0.2.64` — Process side on which a cataloged game function exists.
 enum: Server, Client, Both
 
-## GameFunctionStability `upcoming` — Stability and access tier of a cataloged game function.
+## GameFunctionStability `0.2.64` — Stability and access tier of a cataloged game function.
 enum: Internal, Service, Advanced
 
-## GameFunctionState `upcoming` — Runtime resolution and hook state of a cataloged game function or tap.
+## GameFunctionState `0.2.64` — Runtime resolution and hook state of a cataloged game function or tap.
 enum: Unresolved, Resolved, Hooked, Faulted, Unavailable
 
-## GameFunctionTapHandler `upcoming` — Mid-function tap handler invoked by `GameFunctions`.
+## GameFunctionTapHandler `0.2.64` — Mid-function tap handler invoked by `GameFunctions`.
 - `Invoke(ref Registers regs, nuint caller) -> void`
 
-## GameFunctionTapInfo `upcoming` — Runtime metadata and status of one mid-function register tap.
+## GameFunctionTapInfo `0.2.64` — Runtime metadata and status of one mid-function register tap.
 - `GameFunctionTapInfo(uint FunctionId, int TapIndex, string Name, string Symbol, string Capability, GameFunctionTapMode Mode, bool Checked, GameFunctionState State, int SubscriberCount, ulong ReadMask, ulong WriteMask, bool Resolved)`
 - `Capability { get; init; } -> string` — Effective capability row gating this tap.
 - `Checked { get; init; } -> bool` — True when checked hook installation is required.
@@ -159,10 +159,10 @@ enum: Unresolved, Resolved, Hooked, Faulted, Unavailable
 - `TapIndex { get; init; } -> int` — Zero-based index of this tap within its parent function.
 - `WriteMask { get; init; } -> ulong` — Bitmask of registers declared writable at this tap.
 
-## GameFunctionTapMode `upcoming` — Subscription mode for a mid-function register tap.
+## GameFunctionTapMode `0.2.64` — Subscription mode for a mid-function register tap.
 enum: Observe, Modify
 
-## GameFunctionThread `upcoming` — Expected execution thread of a cataloged game function.
+## GameFunctionThread `0.2.64` — Expected execution thread of a cataloged game function.
 enum: Any, ServerTick, ClientMain, Render, JobWorker
 
 ## HookCall — A detour call in progress.
@@ -230,11 +230,11 @@ enum: Pending, Installed, Refused, Removed
 - `static Block(string key, int size) -> nint` — The block for `key` of `size` bytes, zeroed on first use.
 - `static Span<T>(string key, int count) -> Span<T>` — The block as a span of `T` (its first-use size, in whole T).
 
-## LibraryGameAdapter `upcoming` — Author-friendly high-level C# adapters that connect a provider's checked Kiln typed game operation (`TypedHooks` / `SigDescriptor` or a manually adapted checked game...
+## LibraryGameAdapter `0.2.64` — Author-friendly high-level C# adapters that connect a provider's checked Kiln typed game operation (`TypedHooks` / `SigDescriptor` or a manually adapted checked game...
 - `static Attach<TRequest, TReply>(ModLibraries libraries, LibraryGameFunction<TRequest, TReply> key, SigDescriptor descriptor, int priority = 0, TReply declinedReturn = default(TReply)) -> LibraryGameAttachResult<TRequest, TReply>` — Attaches a mod-owned, named, checked `SigDescriptor` (from the provider's shipped sigdb fragment) to a declared...
 - `static Create<TRequest, TReply>(ModLibraries libraries, LibraryGameFunction<TRequest, TReply> key, Func<TRequest, LibraryAnswer<TReply>>? directOriginal = null) -> LibraryGameBridge<TRequest, TReply>` — Creates a checked callback bridge for a provider-owned `LibraryGameFunction` whose engine-originated callback is...
 
-## `LibraryGameAdapter<TRequest, TReply>` `upcoming` — Live adapter linking a mod-owned checked `SigDescriptor` (`TypedHooks`) to a `LibraryGameSource`.
+## `LibraryGameAdapter<TRequest, TReply>` `0.2.64` — Live adapter linking a mod-owned checked `SigDescriptor` (`TypedHooks`) to a `LibraryGameSource`.
 - `Dispatch(LibraryWorld world, TRequest request) -> LibraryResult<TReply>` — Dispatches an owner-initiated call through the shared `LibraryGameSource` chain.
 - `Dispose() -> void` — Closes this adapter and removes its underlying typed hook.
 - `HookReason { get; } -> string?` — Refusal reason if a pending checked typed hook installation was refused at a later safe tick.
@@ -245,14 +245,14 @@ enum: Pending, Installed, Refused, Removed
 - `Status { get; } -> LibraryStatus` — Current availability of this adapter and its underlying `LibraryGameSource`.
 - `Symbol { get; } -> string` — Mod-owned sigdb symbol backing this adapter (for example `"orchard/Harvest"`).
 
-## `LibraryGameAttachResult<TRequest, TReply>` `upcoming` — Outcome of attaching a checked `SigDescriptor` to a `LibraryGameFunction`.
+## `LibraryGameAttachResult<TRequest, TReply>` `0.2.64` — Outcome of attaching a checked `SigDescriptor` to a `LibraryGameFunction`.
 - `LibraryGameAttachResult(bool Ok, string? Reason, LibraryGameAdapter<TRequest, TReply>? Adapter)`
 - `Adapter { get; init; } -> LibraryGameAdapter<TRequest, TReply>?` — Live adapter handle when `Ok` is true; otherwise null.
 - `Ok { get; init; } -> bool` — True when attached (or accepted pending installation at the next safe tick).
 - `Pending { get; } -> bool` — True while the underlying checked typed hook is pending installation at the next safe tick.
 - `Reason { get; init; } -> string?` — Refusal explanation when `Ok` is false; otherwise null.
 
-## `LibraryGameBridge<TRequest, TReply>` `upcoming` — Checked callback bridge connecting a manually adapted or synthetic provider-owned game callback to a `LibraryGameSource`.
+## `LibraryGameBridge<TRequest, TReply>` `0.2.64` — Checked callback bridge connecting a manually adapted or synthetic provider-owned game callback to a `LibraryGameSource`.
 - `Dispatch(LibraryWorld world, TRequest request) -> LibraryResult<TReply>` — Dispatches an owner-initiated call through the shared `LibraryGameSource` chain.
 - `DispatchFromGame(TRequest request, Func<TRequest, LibraryAnswer<TReply>> invokeOriginal) -> LibraryGameOutcome<TReply>` — Routes a game-originated invocation through the shared `LibraryGameSource` chain once, invoking `invokeOriginal` at...
 - `Dispose() -> void` — Closes this bridge and releases its callback references.
@@ -261,10 +261,10 @@ enum: Pending, Installed, Refused, Removed
 - `Role { get; } -> LibraryRole` — Declared execution role for this game function.
 - `Status { get; } -> LibraryStatus` — Current availability of the underlying `LibraryGameSource`.
 
-## LibraryGameDisposition `upcoming` — High-level outcome of dispatching a game-originated invocation through a `LibraryGameSource`.
+## LibraryGameDisposition `0.2.64` — High-level outcome of dispatching a game-originated invocation through a `LibraryGameSource`.
 enum: Ignored, Granted, Declined
 
-## `LibraryGameOutcome<TReply>` `upcoming` — Outcome of routing a game-originated invocation through `LibraryGameBridge`.
+## `LibraryGameOutcome<TReply>` `0.2.64` — Outcome of routing a game-originated invocation through `LibraryGameBridge`.
 - `Declined { get; } -> bool` — True when `LibraryGameOutcome.Disposition` is `LibraryGameDisposition.Declined`.
 - `Disposition { get; } -> LibraryGameDisposition` — Whether the library dispatch granted a value, declined the call, or ignored/did not apply.
 - `Granted { get; } -> bool` — True when `LibraryGameOutcome.Disposition` is `LibraryGameDisposition.Granted`.
