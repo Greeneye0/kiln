@@ -1099,7 +1099,7 @@
         "native/services/content/newcontent.cpp:5526-5540"
       ],
       "confidence": "checked",
-      "note": "item_name(): a copy of every client-world item's name tag text made in the client world's Pre through the game's lookup (the hook's continuation) and per-slot search, answered from any thread; reads only"
+      "note": "item_name(): a copy of every client-world item's name tag text made in the client world's Pre through the game's lookup (the hook's continuation) and per-slot search, answered from any thread; reads only. Until the copy lands (a few seconds into a client world's load) item names answer from the English catalog: a mod that caches names watches this row's flip to Available (CapabilityChangedEvent)"
     },
     "content.ui_texture": {
       "kind": "sigdb-feature",

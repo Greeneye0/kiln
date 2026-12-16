@@ -33,4 +33,7 @@ itself, in the language the game shows now (`Content.TextLanguage`), on the game
 `Content.TextAvailable` says whether it works here (false on a dedicated server). `Content.TooltipValues(ItemId)` gives
 an item type's tooltip rows with their labels. Details: [../services/content.md](../services/content.md#the-games-own-texts).
 
-The `DisplayName` of Kiln's types uses these texts first: [display-names.md](display-names.md).
+The `DisplayName` of Kiln's types uses these texts first: [display-names.md](display-names.md). The game's item names
+reach a client through a copy kiln-content makes in the client world's Pre steps; until that copy lands the names answer
+from the English catalog, and the `content.item_names` capability row says when it has:
+[display-names.md](display-names.md#the-item-name-copy-on-a-client-contentitem_names).

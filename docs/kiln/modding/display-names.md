@@ -42,6 +42,27 @@ The names are worked out each time they are read, from tables Kiln reads in the 
 read of a game client's texts or of the game's buff and skill lists starts the read and answers with the next source
 meanwhile (a fraction of a second). Keep a name per frame, not per call, when you draw many.
 
+### The item-name copy on a client (content.item_names)
+
+On a game client the Game step of an item name reads a copy kiln-content makes of every item's name-tag text: it copies
+them in the client world's Pre steps, 512 items per step, and the copy's completion flips the `content.item_names`
+capability row to Available and posts a `CapabilityChangedEvent`. Until the copy lands — a few seconds into a world's
+load — the Game step has no table and the chain answers from the Catalog step: English names on a client whose game
+language is not English, the item-name step of placed props, beds and feeders (0.2.0-dev.33.7) included. kiln.log shows
+the copy landing: `new content: item names copied for item_name(): 4304 of 4369 items named (language 3, effective 3)`.
+
+A mod that caches a name — a snapshot row, a list built once, a toast queued at load — should watch the row and
+re-resolve when it flips:
+
+```csharp
+if (Capabilities.Is("content.item_names"))   // false until the copy lands
+    ReResolveCachedNames();                  // the Game step answers from now on
+```
+
+`Kiln.Capabilities.Is` / `Get` are dictionary lookups on any thread; subscribing to `CapabilityChangedEvent` avoids
+polling. On a dedicated server the row never becomes available and the English catalog is the answer by design
+([What a server can name](#what-a-server-can-name)).
+
 ## The item the game shows
 
 Since 0.2.0-dev.32.1 Kiln knows the item the game shows in a slot. A building tool's slot holds the shape or brush last picked
