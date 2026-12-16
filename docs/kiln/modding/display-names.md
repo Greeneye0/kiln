@@ -42,26 +42,40 @@ The names are worked out each time they are read, from tables Kiln reads in the 
 read of a game client's texts or of the game's buff and skill lists starts the read and answers with the next source
 meanwhile (a fraction of a second). Keep a name per frame, not per call, when you draw many.
 
-### The item-name copy on a client (content.item_names)
+### An item name warms two tables (on a client)
 
-On a game client the Game step of an item name reads a copy kiln-content makes of every item's name-tag text: it copies
-them in the client world's Pre steps, 512 items per step, and the copy's completion flips the `content.item_names`
-capability row to Available and posts a `CapabilityChangedEvent`. Until the copy lands — a few seconds into a world's
-load — the Game step has no table and the chain answers from the Catalog step: English names on a client whose game
-language is not English, the item-name step of placed props, beds and feeders (0.2.0-dev.33.7) included. kiln.log shows
-the copy landing: `new content: item names copied for item_name(): 4304 of 4369 items named (language 3, effective 3)`.
+The Game step of an item name — `ItemInfo.DisplayName`, the item-name step of placed props, beds and feeders
+(`AnimalTargetInfo.DisplayName`, 0.2.0-dev.33.7) — needs two tables, and a read never waits for them (`ItemNames.Known`,
+any thread):
 
-A mod that caches a name — a snapshot row, a list built once, a toast queued at load — should watch the row and
-re-resolve when it flips:
+1. **The item's name tag.** `GameNames` indexes the game's `keen::ItemInfo` resources on the first read and answers
+   `null` until that lands — so read #1 falls back to the Catalog (English), and the second load has not started yet.
+   `Items.TextTags(item)` answers an item's tags and is `null` until the game's item list has been read; the first call
+   starts that read, so calling it warms this step.
+2. **The language's text table.** Once a name tag is known, the next read resolves it against the client's own text
+   table for the game's language (`GameLanguage.Current`, the game's `Ui.Screens.Current.LanguageId`, read through
+   `kiln.gate`): `GameTextStore` loads that table in the background — about a quarter of a second for a client
+   language — and answers `null` while it does, so read #2 falls back to the Catalog too.
+
+Both loads are a game client's own, work even in the main menu once `kiln.assets` and `kiln.types` are ready, and do
+not wait for a world's load. They are also **not** the `content.item_names` copy: that row tracks kiln-content's copy
+of the item-name texts for the native C ABI (`KilnContentApi.item_name()`, which answers `KILN_ERR_UNAVAILABLE` until
+the copy lands and flips the row once per process); C#'s `DisplayName` never reads that copy, and watching the row is
+not a ready signal for cached names.
+
+A mod that caches a name — a snapshot row, a list built once, a toast queued at load — warms both tables and
+re-resolves what the Catalog answered, and again when the game's language changes:
 
 ```csharp
-if (Capabilities.Is("content.item_names"))   // false until the copy lands
-    ReResolveCachedNames();                  // the Game step answers from now on
+await Content.LoadTextsAsync(null);        // the text table of the player's game language
+Items.TextTags(item);                      // warms the item's name-tag index (null until the item list is read)
+// then re-resolve every cached entry whose DisplayNameSource == DisplayNameSource.Catalog,
+// and again when GameLanguage.Current changes (a language switch is another table to load).
 ```
 
-`Kiln.Capabilities.Is` / `Get` are dictionary lookups on any thread; subscribing to `CapabilityChangedEvent` avoids
-polling. On a dedicated server the row never becomes available and the English catalog is the answer by design
-([What a server can name](#what-a-server-can-name)).
+`Content.TryGetTexts(null)?.Source == GameTextSource.Game` answers without waiting whether the text table is ready
+(`content.game_texts` — `Content.GameTextsCapability` — reports the same). On a dedicated server the game's texts are
+not there and the Catalog is the answer by design ([What a server can name](#what-a-server-can-name)).
 
 ## The item the game shows
 
