@@ -47,11 +47,21 @@ NOTES = REPO / "docs" / "kiln" / "release-notes"
 README = "tools/release/roadmap/README.md"
 SITE_FILE = "src/data/kilnRoadmap.json"
 SITE_MARK = "src/lib/kilnRoadmap.ts"
+NOTES_SCRIPT = "scripts/kiln-release-notes.mjs"
+NOTES_INDEX_FILE = "src/data/kilnReleaseNotes.json"
+NOTES_SERIES_DIR = "src/data/kiln-release-notes"
 GH_REPO = "frostdev-ops/kiln"
 LIVE_HOST = "loothing-vps"
 LIVE_LINK = "/opt/frostdev-public/current"
 PAGE_URL = "https://frostdev.io/kiln/roadmap"
+NOTES_PAGE_BASE = "https://frostdev.io/kiln/announcements"
 NEW_YORK = ZoneInfo("America/New_York")
+
+
+def is_allowed_site_path(rel):
+    return rel in (SITE_FILE, NOTES_INDEX_FILE) or (
+        rel.startswith(f"{NOTES_SERIES_DIR}/") and rel.endswith(".json")
+    )
 
 # What src/lib/kilnRoadmap.ts accepts.
 AREAS = ("launcher", "api", "content", "servers", "compat", "tools", "core")
@@ -390,14 +400,16 @@ def step(text):
     print(f"\n== roadmap deploy: {text}", flush=True)
 
 
-def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_ask, sleep=time.sleep):
+def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_ask, sleep=time.sleep, notes_dir=NOTES):
     checkout = Path(checkout).resolve()
     if not (checkout / SITE_MARK).is_file():
         raise RoadmapError(f"{checkout} is not a frostdev.io checkout (no {SITE_MARK})")
     validate(data)
     version = version or data["released"][0]["version"]
-    if find(data, version)[0] != "released":
+    where, release_idx = find(data, version)
+    if where != "released":
         raise RoadmapError(f"{version} is not released in the roadmap source: run roadmap.py ship {version} first")
+    release_date = data["released"][release_idx]["date"]
 
     def git(*args, check=True):
         return runner.run(["git", *args], cwd=checkout, check=check)
@@ -438,52 +450,83 @@ def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_as
                                f"sort that out by hand (docs/public-pages.md), then run this again")
         changed = git("diff", "--name-only", live, origin)[1].split()
         count = git("rev-list", "--count", f"{live}..{origin}")[1].strip()
-        if changed != [SITE_FILE]:
+        if not changed or any(not is_allowed_site_path(p) for p in changed):
             raise RoadmapError(f"origin/main has {count} commit(s) the live site {live[:8]} does not have yet, beyond "
                                f"the roadmap: they would go live with it. Deploy them on purpose first (ops/deploy.sh "
                                f"after a review) or ask who pushed them, then run this again")
         pending = True
-        print(f"origin/main has {count} undeployed commit(s) that change only {SITE_FILE}: they go live now")
+        print(f"origin/main has {count} undeployed commit(s) that change only roadmap/release-notes data: they go live now")
     else:
         print(f"live = origin/main = {origin[:8]}")
 
     step(f"write {SITE_FILE}")
     path = checkout / SITE_FILE
-    before = path.read_bytes() if path.is_file() else None
+    before_files = {SITE_FILE: path.read_bytes() if path.is_file() else None}
     changed = write_site(data, checkout)
-    if not changed and not pending:
+    notes_synced = False
+    notes_script = checkout / NOTES_SCRIPT
+    notes_md = Path(notes_dir) / f"{version}.md"
+    if notes_script.is_file() and notes_md.is_file():
+        step(f"sync release notes for {version}")
+        notes_index_path = checkout / NOTES_INDEX_FILE
+        before_files[NOTES_INDEX_FILE] = notes_index_path.read_bytes() if notes_index_path.is_file() else None
+        series_root = checkout / NOTES_SERIES_DIR
+        if series_root.is_dir():
+            for existing_series in series_root.glob("*.json"):
+                rel_series = f"{NOTES_SERIES_DIR}/{existing_series.name}"
+                before_files[rel_series] = existing_series.read_bytes()
+        runner.run(
+            ["node", NOTES_SCRIPT, "--file", str(notes_md), "--version", version, "--date", release_date],
+            cwd=checkout,
+        )
+        notes_synced = True
+        if series_root.is_dir():
+            for now_series in series_root.glob("*.json"):
+                rel_series = f"{NOTES_SERIES_DIR}/{now_series.name}"
+                before_files.setdefault(rel_series, None)
+
+    changed_paths = [
+        rel for rel, prev in before_files.items()
+        if ((checkout / rel).read_bytes() if (checkout / rel).is_file() else None) != prev
+    ]
+    if not changed_paths and not pending:
         print(f"{SITE_FILE} already holds the roadmap: nothing to deploy")
         return 0
-    print("changed" if changed else "unchanged (the undeployed commit holds it)")
+    print("changed" if changed_paths else "unchanged (the undeployed commit holds it)")
 
     def restore():
-        if changed:
-            if before is None:
-                path.unlink(missing_ok=True)
+        for rel, prev in before_files.items():
+            target = checkout / rel
+            if prev is None:
+                target.unlink(missing_ok=True)
             else:
-                path.write_bytes(before)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(prev)
 
     try:
-        if changed:
-            print(git("diff", "--stat", "--", SITE_FILE)[1].rstrip())
+        if changed_paths:
+            print(git("diff", "--stat", "--", *changed_paths)[1].rstrip())
         step("npm ci && npm run check && npm run build")
         runner.run(["npm", "ci"], cwd=checkout, stream=True)
         runner.run(["npm", "run", "check"], cwd=checkout, stream=True)
         runner.run(["npm", "run", "build"], cwd=checkout, stream=True)
         others = [line for line in git("status", "--porcelain", "--untracked-files=all")[1].splitlines()
-                  if line.strip() and line[3:].strip() != SITE_FILE]
+                  if line.strip() and not is_allowed_site_path(line[3:].strip())]
         if others:
             raise RoadmapError("the build changed other files than the roadmap: " + ", ".join(o[3:] for o in others))
-        message = f"Kiln roadmap: {version} released"
+        only_roadmap = changed_paths == [SITE_FILE]
+        message = f"Kiln roadmap: {version} released" if only_roadmap else f"Kiln roadmap and release notes: {version} released"
         # the site checkout's own git identity (its history is the owner's), no override
-        commit = ["git", "commit", "-q", "-m", message, "--", SITE_FILE]
+        commit = ["git", "commit", "-q", "-m", message, "--", *changed_paths]
         if dry_run:
             step("dry run: stops before the commit")
-            if changed:
+            if changed_paths:
                 print("would run: " + " ".join(shlex.quote(c) for c in commit))
             print("would run: git push origin HEAD:main")
             print("would run: bash ops/deploy.sh")
             print(f"would check: {PAGE_URL} shows {version} (#{anchor(version)}) as released")
+            if notes_synced:
+                print(f"would check: {NOTES_PAGE_BASE}/{anchor(version)} is live")
             restore()
             print(f"{SITE_FILE} put back as it was")
             return 0
@@ -495,8 +538,9 @@ def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_as
         restore()
         raise
 
-    if changed:
+    if changed_paths:
         step(f"commit: {message}")
+        runner.run(["git", "add", "--", *changed_paths], cwd=checkout)
         runner.run(commit, cwd=checkout)
     step("git push origin HEAD:main")
     code, out = runner.run(["git", "push", "origin", "HEAD:main"], cwd=checkout, check=False)
@@ -515,6 +559,13 @@ def deploy(data, checkout, version, runner, yes=False, dry_run=False, ask=tty_as
         code, page = runner.run(["curl", "-fsSL", "--max-time", "60", f"{PAGE_URL}?v={version}"], check=False)
         if code == 0 and shows.search(page):
             print(f"{PAGE_URL} shows {version} as released")
+            if notes_synced:
+                notes_url = f"{NOTES_PAGE_BASE}/{anchor(version)}"
+                ncode, _ = runner.run(["curl", "-fsSI", "--max-time", "30", notes_url], check=False)
+                if ncode == 0:
+                    print(f"{notes_url} is live")
+                else:
+                    print(f"WARNING: {notes_url} did not answer yet (a cache?); roadmap deploy succeeded", file=sys.stderr)
             return 0
         if attempt < 3:
             sleep(15)

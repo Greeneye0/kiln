@@ -222,6 +222,20 @@ check_mcp_health() {
   return 0
 }
 
+release_notes_url() {
+  local v=${1%%+*}
+  # Beta test builds are not added to the public release notes archive; link their GitHub pre-release tag.
+  if [[ $v == *-beta.* || $1 == *+beta.* ]]; then
+    printf 'https://github.com/%s/releases/tag/%s\n' "$gh_repo" "$tag"
+    return 0
+  fi
+  local slug=$v
+  if [[ $slug =~ ^[0-9]+\.[0-9]+\.[0-9]+-(.+)$ ]]; then
+    slug=${BASH_REMATCH[1]}
+  fi
+  printf 'https://frostdev.io/kiln/announcements/%s\n' "${slug//./-}"
+}
+
 update_status_feed() {
   local feed_cli="$repo_dir/tools/status/feed.py"
   [[ -f $feed_cli ]] || return 0
@@ -233,9 +247,11 @@ update_status_feed() {
   printf -v q_new_path '%q' "$remote/status/.feed.json.new"
   if ((dry)); then
     echo "would fetch $host:$remote/status/feed.json into $tmp_feed (or initialize empty feed if absent)"
+    local dry_notes_url
+    dry_notes_url=$(release_notes_url "$build_id")
     for ch in "${channels[@]}"; do
       local f=$dir/updates/frostdev.io/$ch/latest.json
-      echo "would run: python3 -I $feed_cli set-release $tmp_feed --channel=$ch --version=$build_id --notes-url=https://github.com/$gh_repo/releases/tag/$tag (from $f)"
+      echo "would run: python3 -I $feed_cli set-release $tmp_feed --channel=$ch --version=$build_id --notes-url=$dry_notes_url (from $f)"
     done
     r ssh "$host" "mkdir -p $q_status_dir"
     r rsync -a --chmod=F644 "$tmp_feed" "$host:$remote/status/.feed.json.new"
@@ -253,10 +269,11 @@ update_status_feed() {
   if ((ok)); then
     for ch in "${channels[@]}"; do
       local f=$dir/updates/frostdev.io/$ch/latest.json
-      local ver pub notes notes_url="https://github.com/$gh_repo/releases/tag/$tag"
+      local ver pub notes notes_url
       ver=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$f" 2>/dev/null) || { ok=0; break; }
       pub=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("pub_date") or "")' "$f" 2>/dev/null || true)
       notes=$(python3 -I -c 'import json,sys; n=(json.load(open(sys.argv[1])).get("notes") or "").strip(); print(n.splitlines()[0][:200] if n else "")' "$f" 2>/dev/null || true)
+      notes_url=$(release_notes_url "$ver")
       local args=(set-release "$tmp_feed" "--channel=$ch" "--version=$ver" "--notes-url=$notes_url")
       [[ -n $pub ]] && args+=("--published-at=$pub")
       [[ -n $notes ]] && args+=("--summary=$notes")

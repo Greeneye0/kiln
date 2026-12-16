@@ -423,6 +423,71 @@ class Hooks(unittest.TestCase):
                     self.assertNotIn("fake", r.stdout, "nothing runs before GitHub is published")
                     self.assertIn("roadmap.py ship 0.2.0-dev.29.19", r.stderr)
 
+    def test_publish_sh_notes_url_points_to_frostdev_release_notes_for_non_beta(self):
+        import subprocess
+        text = (HERE / "publish.sh").read_text(encoding="utf-8")
+        fn = text[text.index("release_notes_url()"):text.index("update_status_feed()")]
+        script = (
+            "set -euo pipefail\n"
+            "gh_repo=frostdev-ops/kiln tag=v0.2.0-dev.33.9-beta.1\n"
+            + fn
+            + "\n"
+            'printf "%s\\n%s\\n%s\\n" "$(release_notes_url 0.2.0-dev.33.9)" "$(release_notes_url 1.0.0)" "$(release_notes_url 0.2.0-dev.33.9+beta.1)"\n'
+        )
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
+        self.assertEqual(
+            r.stdout.splitlines(),
+            [
+                "https://frostdev.io/kiln/announcements/dev-33-9",
+                "https://frostdev.io/kiln/announcements/1-0-0",
+                "https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.33.9-beta.1",
+            ],
+        )
+
+    def test_deploy_syncs_release_notes_when_script_and_markdown_exist(self):
+        with tempfile.TemporaryDirectory() as d:
+            site = Path(d) / "site"
+            notes_dir = Path(d) / "notes"
+            (site / "src/lib").mkdir(parents=True)
+            (site / "src/data/kiln-release-notes").mkdir(parents=True)
+            (site / "scripts").mkdir(parents=True)
+            (site / "src/lib/kilnRoadmap.ts").write_text("// stub\n")
+            (site / roadmap.SITE_FILE).write_text(SOURCE.read_text())
+            (site / roadmap.NOTES_SCRIPT).write_text("// stub\n")
+            (site / roadmap.NOTES_INDEX_FILE).write_text("{}\n")
+            notes_dir.mkdir(parents=True)
+            (notes_dir / "0.2.0-dev.29.19.md").write_text("# Kiln 0.2.0-dev.29.19\n\nNotes.\n")
+            data = seeded()
+            roadmap.ship(data, "0.2.0-dev.29.19", "2026-11-20")
+            calls = []
+
+            class NotesFake:
+                def run(self, cmd, cwd=None, check=True, stream=False):
+                    calls.append(list(cmd))
+                    if cmd[:2] == ["node", roadmap.NOTES_SCRIPT]:
+                        (site / roadmap.NOTES_INDEX_FILE).write_text('{"latest":"0.2.0-dev.29.19"}\n')
+                        (site / roadmap.NOTES_SERIES_DIR / "dev-29.json").write_text('{"ok":true}\n')
+                        return 0, ""
+                    if cmd[:3] == ["git", "status", "--porcelain"]:
+                        return 0, ""
+                    if cmd[:3] == ["git", "rev-parse", "--abbrev-ref"]:
+                        return 0, "main\n"
+                    if cmd[:2] == ["git", "rev-parse"]:
+                        return 0, LIVE + "\n"
+                    if cmd[0] == "ssh":
+                        return 0, f"/opt/frostdev-public/releases/{LIVE}\n"
+                    if cmd[0] == "curl":
+                        return 0, '<details id="dev-29-19" data-status="released"></details>'
+                    return 0, ""
+
+            rc = roadmap.deploy(data, site, "0.2.0-dev.29.19", NotesFake(), yes=True, sleep=lambda s: None, notes_dir=notes_dir)
+            self.assertEqual(rc, 0)
+            self.assertTrue(any(c[:2] == ["node", roadmap.NOTES_SCRIPT] for c in calls))
+            commit = next(c for c in calls if "commit" in c)
+            self.assertIn(roadmap.NOTES_INDEX_FILE, commit)
+            self.assertIn(f"{roadmap.NOTES_SERIES_DIR}/dev-29.json", commit)
+            self.assertTrue(any(c[0] == "curl" and "https://frostdev.io/kiln/announcements/dev-29-19" in c for c in calls))
+
 
 if __name__ == "__main__":
     unittest.main()
