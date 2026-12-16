@@ -1146,6 +1146,16 @@ Kiln.TestKit.HarnessExplosions.GuardCarrier.get -> bool
 Kiln.TestKit.HarnessExplosions.GuardCarrier.set -> void
 Kiln.TestKit.HarnessExplosions.GuardExact.get -> bool
 Kiln.TestKit.HarnessExplosions.GuardExact.set -> void
+Kiln.TestKit.HarnessGameFunctions
+Kiln.TestKit.HarnessGameFunctions.Add(string! id, Kiln.GameFunctionStability stability = Kiln.GameFunctionStability.Advanced, Kiln.GameFunctionModes modes = Kiln.GameFunctionModes.Call | Kiln.GameFunctionModes.Observe | Kiln.GameFunctionModes.Before | Kiln.GameFunctionModes.After | Kiln.GameFunctionModes.Cancel | Kiln.GameFunctionModes.Override, string? symbol = null, string? displayName = null, Kiln.GameFunctionSide side = Kiln.GameFunctionSide.Both, Kiln.GameFunctionThread thread = Kiln.GameFunctionThread.Any, string! capability = "", Kiln.GameFunctionState state = Kiln.GameFunctionState.Resolved, uint stableId = 0) -> Kiln.TestKit.HarnessGameFunctions!
+Kiln.TestKit.HarnessGameFunctions.AddTap(string! functionId, string! tapName, Kiln.GameFunctionTapMode mode = Kiln.GameFunctionTapMode.Observe, ulong readMask = 18446744073709551615, ulong writeMask = 0, string? symbol = null, string! capability = "", bool checkInstall = false) -> Kiln.TestKit.HarnessGameFunctions!
+Kiln.TestKit.HarnessGameFunctions.Conflicts() -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionConflict!>!
+Kiln.TestKit.HarnessGameFunctions.Invoke(string! id, System.Func<long[]!, long>? original, params long[]! args) -> long
+Kiln.TestKit.HarnessGameFunctions.Invoke(string! id, params long[]! args) -> long
+Kiln.TestKit.HarnessGameFunctions.OverrideCount(string! id) -> int
+Kiln.TestKit.HarnessGameFunctions.SetCallHandler(string! id, System.Func<long[]!, long>? handler) -> Kiln.TestKit.HarnessGameFunctions!
+Kiln.TestKit.HarnessGameFunctions.SubscriberCount(string! id) -> int
+Kiln.TestKit.HarnessGameFunctions.TriggerTap(string! functionId, string! tapName, Kiln.Registers initial = default(Kiln.Registers), nuint caller = 0) -> Kiln.Registers
 Kiln.TestKit.HarnessGameTexts
 Kiln.TestKit.HarnessGameTexts.Add(string! language, uint locaId, string! text) -> Kiln.TestKit.HarnessGameTexts!
 Kiln.TestKit.HarnessGameTexts.AddItem(Kiln.ItemId item, Kiln.ItemTextTags tags) -> Kiln.TestKit.HarnessGameTexts!
@@ -1564,6 +1574,7 @@ Kiln.TestKit.KilnHarness.EnterWorld() -> void
 Kiln.TestKit.KilnHarness.Entities.get -> Kiln.TestKit.FakeWorld!
 Kiln.TestKit.KilnHarness.Explosions.get -> Kiln.TestKit.HarnessExplosions!
 Kiln.TestKit.KilnHarness.FindLogs(string! text, string? modId = null) -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.LogLine!>!
+Kiln.TestKit.KilnHarness.GameFunctions.get -> Kiln.TestKit.HarnessGameFunctions!
 Kiln.TestKit.KilnHarness.GameLog(string! text, Kiln.LogLevel level = Kiln.LogLevel.Info) -> void
 Kiln.TestKit.KilnHarness.GameTexts.get -> Kiln.TestKit.HarnessGameTexts!
 Kiln.TestKit.KilnHarness.Grapple.get -> Kiln.TestKit.HarnessGrapple!
@@ -1581,6 +1592,7 @@ Kiln.TestKit.KilnHarness.Language.set -> void
 Kiln.TestKit.KilnHarness.LeaveWorld() -> void
 Kiln.TestKit.KilnHarness.Load<TMod>(Kiln.TestKit.ModManifest? manifest = null) -> Kiln.TestKit.ModHandle!
 Kiln.TestKit.KilnHarness.LoadFolder(string! path) -> Kiln.TestKit.ModHandle!
+Kiln.TestKit.KilnHarness.LoadLibraryPackage(string! path) -> Kiln.TestKit.ModHandle!
 Kiln.TestKit.KilnHarness.LogFile.get -> string!
 Kiln.TestKit.KilnHarness.Logs.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.LogLine!>!
 Kiln.TestKit.KilnHarness.LogsDirectory.get -> string!
@@ -1648,6 +1660,8 @@ Kiln.TestKit.KilnHarness.WriteServerConfig(string! json) -> void
 Kiln.TestKit.KilnHarnessOptions
 Kiln.TestKit.KilnHarnessOptions.CallTimeout.get -> System.TimeSpan
 Kiln.TestKit.KilnHarnessOptions.CallTimeout.init -> void
+Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.get -> bool
+Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.init -> void
 Kiln.TestKit.KilnHarnessOptions.CrashReports.get -> bool
 Kiln.TestKit.KilnHarnessOptions.CrashReports.init -> void
 Kiln.TestKit.KilnHarnessOptions.FaultLimit.get -> int
@@ -1842,20 +1856,6 @@ Kiln.TestKit.Xunit.KilnTestSuite<TMod>.KilnTestSuite() -> void
 [KILNX032]Kiln.TestKit.HarnessGateWrite.Op.get -> Kiln.GateOp
 [KILNX032]Kiln.TestKit.HarnessGateWrite.Value.get -> Kiln.GateValue
 [KILNX032]Kiln.TestKit.KilnHarness.Gate.get -> Kiln.TestKit.HarnessGate!
-[KILNX035]Kiln.TestKit.HarnessGameFunctions
-[KILNX035]Kiln.TestKit.HarnessGameFunctions.Add(string! id, Kiln.GameFunctionStability stability = Kiln.GameFunctionStability.Advanced, Kiln.GameFunctionModes modes = Kiln.GameFunctionModes.Call | Kiln.GameFunctionModes.Observe | Kiln.GameFunctionModes.Before | Kiln.GameFunctionModes.After | Kiln.GameFunctionModes.Cancel | Kiln.GameFunctionModes.Override, string? symbol = null, string? displayName = null, Kiln.GameFunctionSide side = Kiln.GameFunctionSide.Both, Kiln.GameFunctionThread thread = Kiln.GameFunctionThread.Any, string! capability = "", Kiln.GameFunctionState state = Kiln.GameFunctionState.Resolved, uint stableId = 0) -> Kiln.TestKit.HarnessGameFunctions!
-[KILNX035]Kiln.TestKit.HarnessGameFunctions.AddTap(string! functionId, string! tapName, Kiln.GameFunctionTapMode mode = Kiln.GameFunctionTapMode.Observe, ulong readMask = 18446744073709551615, ulong writeMask = 0, string? symbol = null, string! capability = "", bool checkInstall = false) -> Kiln.TestKit.HarnessGameFunctions!
-[KILNX035]Kiln.TestKit.HarnessGameFunctions.Conflicts() -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionConflict!>!
-[KILNX035]Kiln.TestKit.HarnessGameFunctions.Invoke(string! id, System.Func<long[]!, long>? original, params long[]! args) -> long
-[KILNX035]Kiln.TestKit.HarnessGameFunctions.Invoke(string! id, params long[]! args) -> long
-[KILNX035]Kiln.TestKit.HarnessGameFunctions.OverrideCount(string! id) -> int
-[KILNX035]Kiln.TestKit.HarnessGameFunctions.SetCallHandler(string! id, System.Func<long[]!, long>? handler) -> Kiln.TestKit.HarnessGameFunctions!
-[KILNX035]Kiln.TestKit.HarnessGameFunctions.SubscriberCount(string! id) -> int
-[KILNX035]Kiln.TestKit.HarnessGameFunctions.TriggerTap(string! functionId, string! tapName, Kiln.Registers initial = default(Kiln.Registers), nuint caller = 0) -> Kiln.Registers
-[KILNX035]Kiln.TestKit.KilnHarness.GameFunctions.get -> Kiln.TestKit.HarnessGameFunctions!
-[KILNX036]Kiln.TestKit.KilnHarness.LoadLibraryPackage(string! path) -> Kiln.TestKit.ModHandle!
-[KILNX036]Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.get -> bool
-[KILNX036]Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.init -> void
 const Kiln.TestKit.FakeCrosshair.Session = 1 -> uint
 const Kiln.TestKit.FakePhysicsCookHost.PendingReason = "game test pending: 16e-cc16e" -> string!
 const Kiln.TestKit.HarnessSpawn.PickupTemplate = "Base_LootPickup_Generic_Gravity" -> string!

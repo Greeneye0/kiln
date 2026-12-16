@@ -2965,6 +2965,11 @@ managed	Kiln.Api	Kiln.EcsProgramRefusedEvent.ModId.get -> string!	0.2.0-dev.29	0
 managed	Kiln.Api	Kiln.EcsProgramRefusedEvent.Reason.get -> string!	0.2.0-dev.29	0.2.4
 managed	Kiln.Api	Kiln.EcsProgramRefusedEvent.World.get -> Kiln.WorldKind	0.2.0-dev.29	0.2.4
 managed	Kiln.Api	Kiln.EcsPrograms	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	Kiln.EmfLua	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.EmfLua.Hook(string! member, int major, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> Kiln.EmfLuaHook!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.EmfLua.Provide(string! member, int major, System.Func<string!, System.Text.Json.JsonElement, System.Text.Json.JsonElement>! handler, Kiln.LibraryRole role = Kiln.LibraryRole.Authority) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.EmfLuaHook	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.EmfLuaHook.Publish(System.Text.Json.JsonElement value) -> bool	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	Kiln.EntityId	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.EntityId.Deconstruct(out uint Value) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.EntityId.EntityId() -> void	<=0.2.0-dev.26	<=0.2.1
@@ -3466,6 +3471,165 @@ managed	Kiln.Api	Kiln.KilnUnavailableException	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.KilnUnavailableException.Capability.get -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.KilnUnavailableException.KilnUnavailableException(string! capability, string? reason = null, System.Exception? innerException = null) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.KilnUnavailableException.Reason.get -> string?	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	Kiln.LibraryAnswer<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryAnswer<T>.LibraryAnswer() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryAnswerExtensions	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryBinding<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryBinding<TRequest, TReply>.LibraryBinding() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryBinding<TRequest, TReply>.Reason.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryBinding<TRequest, TReply>.Status.get -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryBinding<TRequest, TReply>.TryCall(Kiln.LibraryWorld world, TRequest request) -> Kiln.LibraryResult<TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryBytes	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryBytes.Length.get -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryBytes.LibraryBytes(System.ReadOnlySpan<byte> bytes) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryBytes.Span.get -> System.ReadOnlySpan<byte>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryCall<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryCall<TRequest, TReply>.Contract.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryCall<TRequest, TReply>.Contract.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryCall<TRequest, TReply>.Deconstruct(out string! Id, out string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryCall<TRequest, TReply>.Equals(Kiln.LibraryCall<TRequest, TReply> other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryCall<TRequest, TReply>.Id.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryCall<TRequest, TReply>.Id.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryCall<TRequest, TReply>.LibraryCall() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryCall<TRequest, TReply>.LibraryCall(string! Id, string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryChange<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryChange<T>.LibraryChange() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecision<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecision<T>.Contract.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecision<T>.Contract.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecision<T>.Deconstruct(out string! Id, out string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecision<T>.Equals(Kiln.LibraryDecision<T> other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecision<T>.Id.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecision<T>.Id.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecision<T>.LibraryDecision() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecision<T>.LibraryDecision(string! Id, string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecisionSource<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecisionSource<T>.Decide(Kiln.LibraryWorld world, T subject) -> Kiln.LibraryResult<bool>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryDecisionSource<T>.LibraryDecisionSource() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameChange<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameChange<TRequest, TReply>.LibraryGameChange() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameFunction<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameFunction<TRequest, TReply>.Contract.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameFunction<TRequest, TReply>.Contract.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameFunction<TRequest, TReply>.Deconstruct(out string! Id, out string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameFunction<TRequest, TReply>.Equals(Kiln.LibraryGameFunction<TRequest, TReply> other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameFunction<TRequest, TReply>.Id.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameFunction<TRequest, TReply>.Id.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameFunction<TRequest, TReply>.LibraryGameFunction() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameFunction<TRequest, TReply>.LibraryGameFunction(string! Id, string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameSource<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameSource<TRequest, TReply>.Dispatch(Kiln.LibraryWorld world, TRequest request) -> Kiln.LibraryResult<TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameSource<TRequest, TReply>.LibraryGameSource() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameSource<TRequest, TReply>.Reason.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryGameSource<TRequest, TReply>.Status.get -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifier<T, TValue>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifier<T, TValue>.Contract.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifier<T, TValue>.Contract.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifier<T, TValue>.Deconstruct(out string! Id, out string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifier<T, TValue>.Equals(Kiln.LibraryModifier<T, TValue> other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifier<T, TValue>.Id.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifier<T, TValue>.Id.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifier<T, TValue>.LibraryModifier() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifier<T, TValue>.LibraryModifier(string! Id, string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifierSource<T, TValue>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifierSource<T, TValue>.Apply(Kiln.LibraryWorld world, T subject, TValue initial) -> Kiln.LibraryResult<TValue>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryModifierSource<T, TValue>.LibraryModifierSource() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNotice<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNotice<T>.Contract.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNotice<T>.Contract.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNotice<T>.Deconstruct(out string! Id, out string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNotice<T>.Equals(Kiln.LibraryNotice<T> other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNotice<T>.Id.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNotice<T>.Id.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNotice<T>.LibraryNotice() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNotice<T>.LibraryNotice(string! Id, string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNoticeSource<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNoticeSource<T>.LibraryNoticeSource() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryNoticeSource<T>.Publish(Kiln.LibraryWorld world, T fact) -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryObservation<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryObservation<T>.Contract.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryObservation<T>.Contract.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryObservation<T>.Deconstruct(out string! Id, out string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryObservation<T>.Equals(Kiln.LibraryObservation<T> other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryObservation<T>.Id.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryObservation<T>.Id.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryObservation<T>.LibraryObservation() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryObservation<T>.LibraryObservation(string! Id, string! Contract) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOptional<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOptional<T>.HasValue.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOptional<T>.LibraryOptional() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOptional<T>.LibraryOptional(T value) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOptional<T>.Value.get -> T	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOriginal<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOriginal<TRequest, TReply>.Invoke(TRequest request) -> Kiln.LibraryAnswer<TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOriginal<TRequest, TReply>.LibraryOriginal() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOutcome	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOutcome.Completed = 1 -> Kiln.LibraryOutcome	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOutcome.NeverEntered = 0 -> Kiln.LibraryOutcome	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryOutcome.Uncertain = 2 -> Kiln.LibraryOutcome	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.Deconstruct(out Kiln.LibrarySubscriptionState State, out long Revision, out Kiln.LibraryStatus Status, out string! Reason) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.Equals(Kiln.LibraryReadiness other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.LibraryReadiness() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.LibraryReadiness(Kiln.LibrarySubscriptionState State, long Revision, Kiln.LibraryStatus Status, string! Reason) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.Reason.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.Reason.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.Revision.get -> long	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.Revision.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.State.get -> Kiln.LibrarySubscriptionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.State.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.Status.get -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryReadiness.Status.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryResult<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryResult<T>.LibraryResult() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryResult<T>.Outcome.get -> Kiln.LibraryOutcome	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryResult<T>.Reason.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryResult<T>.Remedy.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryResult<T>.Status.get -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryResult<T>.Succeeded.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryResult<T>.Value.get -> T	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryRole	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryRole.Authority = 1 -> Kiln.LibraryRole	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryRole.Client = 2 -> Kiln.LibraryRole	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryRole.None = 0 -> Kiln.LibraryRole	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.ContractMismatch = 14 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.DepthExceeded = 10 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.EffectViolation = 5 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.InvalidRequest = 11 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.InvalidResponse = 12 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.Pending = 3 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.ProviderFault = 13 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.QueueFull = 15 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.Reentrant = 9 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.Rejected = 2 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.StaleGeneration = 8 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.Success = 1 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.UnauthorizedOrigin = 4 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.Unavailable = 0 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.WrongRole = 6 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryStatus.WrongThread = 7 -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscription	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscription.Dispose() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscription.Readiness.get -> Kiln.LibraryReadiness	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscription.Reason.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscription.Status.get -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscriptionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscriptionState.AcceptedPending = 1 -> Kiln.LibrarySubscriptionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscriptionState.Closing = 3 -> Kiln.LibrarySubscriptionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscriptionState.Disabled = 4 -> Kiln.LibrarySubscriptionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscriptionState.Ready = 2 -> Kiln.LibrarySubscriptionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscriptionState.Stale = 5 -> Kiln.LibrarySubscriptionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibrarySubscriptionState.Unavailable = 0 -> Kiln.LibrarySubscriptionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryVote	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryVote.Allow = 1 -> Kiln.LibraryVote	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryVote.Deny = 2 -> Kiln.LibraryVote	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryVote.Pass = 0 -> Kiln.LibraryVote	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryWorld	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryWorld.Equals(Kiln.LibraryWorld other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryWorld.LibraryWorld() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryWorld.Role.get -> Kiln.LibraryRole	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.LibraryWorld.Status.get -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	Kiln.Lifecycle	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.LogLevel	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.LogLevel.Debug = 4 -> Kiln.LogLevel	<=0.2.0-dev.26	<=0.2.1
@@ -3517,9 +3681,11 @@ managed	Kiln.Api	Kiln.ModConfig<T>	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModConfig<T>.Value.get -> T!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModContext	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModContext.DataDirectory.get -> string!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	Kiln.ModContext.EmfLua.get -> Kiln.EmfLua!	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	Kiln.ModContext.Files.get -> Kiln.ModFiles!	0.2.0-dev.32.23	0.2.47
 managed	Kiln.Api	Kiln.ModContext.GameLog.get -> Kiln.GameLogEvents!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModContext.Info.get -> Kiln.ModInfo!	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	Kiln.ModContext.Libraries.get -> Kiln.ModLibraries!	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	Kiln.ModContext.Locale.get -> Kiln.ModLocale!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModContext.Log.get -> Kiln.Logger!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModContext.Messages.get -> Kiln.ModMessages!	<=0.2.0-dev.26	<=0.2.1
@@ -3598,6 +3764,28 @@ managed	Kiln.Api	Kiln.ModInfo.Url.get -> string?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModInfo.Url.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModInfo.Version.get -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModInfo.Version.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Api	Kiln.ModLibraries	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.After<TRequest, TReply>(Kiln.LibraryGameFunction<TRequest, TReply> key, System.Action<TRequest, TReply>! handler, int priority = 0) -> Kiln.LibrarySubscription!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Before<TRequest, TReply>(Kiln.LibraryGameFunction<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryGameChange<TRequest, TReply>>! handler, int priority = 0) -> Kiln.LibrarySubscription!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Bind<TRequest, TReply>(Kiln.LibraryCall<TRequest, TReply> key) -> Kiln.LibraryBinding<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Bind<TRequest, TReply>(Kiln.LibraryGameFunction<TRequest, TReply> key) -> Kiln.LibraryBinding<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Caller.get -> string?	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Define<T, TValue>(Kiln.LibraryModifier<T, TValue> key) -> Kiln.LibraryModifierSource<T, TValue>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Define<T>(Kiln.LibraryDecision<T> key) -> Kiln.LibraryDecisionSource<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Define<T>(Kiln.LibraryNotice<T> key) -> Kiln.LibraryNoticeSource<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Define<TRequest, TReply>(Kiln.LibraryGameFunction<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>! original) -> Kiln.LibraryGameSource<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Observe<T>(Kiln.LibraryObservation<T> key, System.Action<T>! observer, int priority = 0) -> Kiln.LibrarySubscription!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Observe<TRequest, TReply>(Kiln.LibraryGameFunction<TRequest, TReply> key, System.Action<TRequest, TReply>! handler, int priority = 0) -> Kiln.LibrarySubscription!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Origin.get -> string?	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Override<TRequest, TReply>(Kiln.LibraryGameFunction<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryOriginal<TRequest, TReply>, Kiln.LibraryAnswer<TReply>>! handler, int priority = 0) -> Kiln.LibrarySubscription!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Post(Kiln.LibraryWorld world, System.Action<Kiln.LibraryWorld>! action) -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Provide<TRequest, TReply>(Kiln.LibraryCall<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>! handler) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Provide<TRequest, TReply>(Kiln.LibraryCall<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>! handler, Kiln.LibrarySubscription! source) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.ProvideFromNumber<TRequest, TReply>(Kiln.LibraryCall<TRequest, TReply> key, System.Func<TRequest, int, Kiln.LibraryAnswer<TReply>>! handler) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Subscribe<T, TValue>(Kiln.LibraryModifier<T, TValue> key, System.Func<T, TValue, TValue, Kiln.LibraryChange<TValue>>! modifier, Kiln.PointOrder? order = null) -> Kiln.LibrarySubscription!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Subscribe<T>(Kiln.LibraryDecision<T> key, System.Func<T, Kiln.LibraryVote>! vote, Kiln.PointOrder? order = null) -> Kiln.LibrarySubscription!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.Subscribe<T>(Kiln.LibraryNotice<T> key, System.Action<T>! observer, Kiln.PointOrder? order = null) -> Kiln.LibrarySubscription!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	Kiln.ModLibraries.World.get -> Kiln.LibraryWorld	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	Kiln.ModLocale	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModLocale.Directory.get -> string!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	Kiln.ModLocale.Get(string! key, params object?[]! args) -> string!	<=0.2.0-dev.26	<=0.2.1
@@ -4786,6 +4974,15 @@ managed	Kiln.Api	override Kiln.KilnHopBudget.Equals(object? obj) -> bool	0.2.0-d
 managed	Kiln.Api	override Kiln.KilnHopBudget.GetHashCode() -> int	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Api	override Kiln.KilnHopBudget.ToString() -> string!	0.2.0-dev.32.18	0.2.46
 managed	Kiln.Api	override Kiln.KilnTaskOptions.GetHashCode() -> int	0.2.0-dev.29.18	0.2.10
+managed	Kiln.Api	override Kiln.LibraryCall<TRequest, TReply>.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	override Kiln.LibraryDecision<T>.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	override Kiln.LibraryGameFunction<TRequest, TReply>.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	override Kiln.LibraryModifier<T, TValue>.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	override Kiln.LibraryNotice<T>.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	override Kiln.LibraryObservation<T>.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	override Kiln.LibraryReadiness.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	override Kiln.LibraryWorld.Equals(object? obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	override Kiln.LibraryWorld.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	override Kiln.LoopWait.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	override Kiln.ModChangelogEntry.Equals(object? obj) -> bool	0.2.0-dev.32.28	0.2.50
 managed	Kiln.Api	override Kiln.ModChangelogEntry.GetHashCode() -> int	0.2.0-dev.32.28	0.2.50
@@ -5003,6 +5200,33 @@ managed	Kiln.Api	static Kiln.KilnLog.Info(string! text) -> void	<=0.2.0-dev.26	<
 managed	Kiln.Api	static Kiln.KilnLog.Warn(string! text) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	static Kiln.KilnTaskOptions.operator !=(Kiln.KilnTaskOptions left, Kiln.KilnTaskOptions right) -> bool	0.2.0-dev.29.18	0.2.10
 managed	Kiln.Api	static Kiln.KilnTaskOptions.operator ==(Kiln.KilnTaskOptions left, Kiln.KilnTaskOptions right) -> bool	0.2.0-dev.29.18	0.2.10
+managed	Kiln.Api	static Kiln.LibraryAnswer<T>.Accept(T value) -> Kiln.LibraryAnswer<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryAnswer<T>.Reject() -> Kiln.LibraryAnswer<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryAnswerExtensions.IsAccepted<T>(this Kiln.LibraryAnswer<T> answer) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryAnswerExtensions.IsRejected<T>(this Kiln.LibraryAnswer<T> answer) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryAnswerExtensions.TryGetValue<T>(this Kiln.LibraryAnswer<T> answer, out T value) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryCall<TRequest, TReply>.operator !=(Kiln.LibraryCall<TRequest, TReply> left, Kiln.LibraryCall<TRequest, TReply> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryCall<TRequest, TReply>.operator ==(Kiln.LibraryCall<TRequest, TReply> left, Kiln.LibraryCall<TRequest, TReply> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryChange<T>.Pass() -> Kiln.LibraryChange<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryChange<T>.Refuse() -> Kiln.LibraryChange<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryChange<T>.Replace(T value) -> Kiln.LibraryChange<T>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryDecision<T>.operator !=(Kiln.LibraryDecision<T> left, Kiln.LibraryDecision<T> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryDecision<T>.operator ==(Kiln.LibraryDecision<T> left, Kiln.LibraryDecision<T> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryGameChange<TRequest, TReply>.Cancel(TReply reply) -> Kiln.LibraryGameChange<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryGameChange<TRequest, TReply>.Edit(TRequest request) -> Kiln.LibraryGameChange<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryGameChange<TRequest, TReply>.Pass() -> Kiln.LibraryGameChange<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryGameFunction<TRequest, TReply>.operator !=(Kiln.LibraryGameFunction<TRequest, TReply> left, Kiln.LibraryGameFunction<TRequest, TReply> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryGameFunction<TRequest, TReply>.operator ==(Kiln.LibraryGameFunction<TRequest, TReply> left, Kiln.LibraryGameFunction<TRequest, TReply> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryModifier<T, TValue>.operator !=(Kiln.LibraryModifier<T, TValue> left, Kiln.LibraryModifier<T, TValue> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryModifier<T, TValue>.operator ==(Kiln.LibraryModifier<T, TValue> left, Kiln.LibraryModifier<T, TValue> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryNotice<T>.operator !=(Kiln.LibraryNotice<T> left, Kiln.LibraryNotice<T> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryNotice<T>.operator ==(Kiln.LibraryNotice<T> left, Kiln.LibraryNotice<T> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryObservation<T>.operator !=(Kiln.LibraryObservation<T> left, Kiln.LibraryObservation<T> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryObservation<T>.operator ==(Kiln.LibraryObservation<T> left, Kiln.LibraryObservation<T> right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryReadiness.operator !=(Kiln.LibraryReadiness left, Kiln.LibraryReadiness right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryReadiness.operator ==(Kiln.LibraryReadiness left, Kiln.LibraryReadiness right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryWorld.operator !=(Kiln.LibraryWorld left, Kiln.LibraryWorld right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	static Kiln.LibraryWorld.operator ==(Kiln.LibraryWorld left, Kiln.LibraryWorld right) -> bool	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	static Kiln.Lifecycle.IsServerRunning.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	static Kiln.Lifecycle.ModsLoaded.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	static Kiln.Lifecycle.Phase.get -> Kiln.ServerPhase	<=0.2.0-dev.26	<=0.2.1
@@ -5755,6 +5979,20 @@ managed	Kiln.Api	~override Kiln.ItemId.Equals(object obj) -> bool	<=0.2.0-dev.26
 managed	Kiln.Api	~override Kiln.ItemInstanceRef.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	~override Kiln.KilnTaskOptions.Equals(object obj) -> bool	0.2.0-dev.29.18	0.2.10
 managed	Kiln.Api	~override Kiln.KilnTaskOptions.ToString() -> string	0.2.0-dev.29.18	0.2.10
+managed	Kiln.Api	~override Kiln.LibraryCall<TRequest, TReply>.Equals(object obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryCall<TRequest, TReply>.ToString() -> string	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryDecision<T>.Equals(object obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryDecision<T>.ToString() -> string	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryGameFunction<TRequest, TReply>.Equals(object obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryGameFunction<TRequest, TReply>.ToString() -> string	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryModifier<T, TValue>.Equals(object obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryModifier<T, TValue>.ToString() -> string	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryNotice<T>.Equals(object obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryNotice<T>.ToString() -> string	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryObservation<T>.Equals(object obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryObservation<T>.ToString() -> string	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryReadiness.Equals(object obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Api	~override Kiln.LibraryReadiness.ToString() -> string	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Api	~override Kiln.LoopWait.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	~override Kiln.LoopWait.ToString() -> string	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Api	~override Kiln.ModStats.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -7078,6 +7316,7 @@ managed	Kiln.Blocks	Kiln.BlockCompileContext.KindId.get -> string!	0.2.0-dev.28	
 managed	Kiln.Blocks	Kiln.BlockCompileContext.ModId.get -> string!	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	Kiln.BlockCompileContext.Name.get -> string!	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	Kiln.BlockCompileContext.Plan(string! primaryKey, System.Collections.Generic.IReadOnlyList<Kiln.BlockProduct!>! products) -> Kiln.BlockPlan!	0.2.0-dev.28	0.2.3
+managed	Kiln.Blocks	Kiln.BlockCompileContext.PlanQuery(string! primaryKey, System.Collections.Generic.IReadOnlyList<Kiln.BlockProduct!>! products, Kiln.LibraryCall<int, int> query, int request) -> Kiln.BlockPlan!	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Blocks	Kiln.BlockCompileContext.ProductName(string! key) -> string!	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	Kiln.BlockCompileContext.Resolve<T>(Kiln.BlockRef<T!> reference) -> Kiln.ResolvedBlock<T!>!	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	Kiln.BlockCompileContext.Spell(string! key, Kiln.SpellBlock! block) -> Kiln.BlockProduct!	0.2.0-dev.28	0.2.3
@@ -7142,6 +7381,7 @@ managed	Kiln.Blocks	Kiln.BlockPlan.KindId.get -> string!	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	Kiln.BlockPlan.Name.get -> string!	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	Kiln.BlockPlan.PrimaryKey.get -> string!	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	Kiln.BlockPlan.Products.get -> System.Collections.Generic.IReadOnlyList<Kiln.BlockProduct!>!	0.2.0-dev.28	0.2.3
+managed	Kiln.Blocks	Kiln.BlockPlan.QueryId.get -> string?	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Blocks	Kiln.BlockProduct	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	Kiln.BlockProduct.CanonicalJson.get -> string!	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	Kiln.BlockProduct.Key.get -> string!	0.2.0-dev.28	0.2.3
@@ -14676,6 +14916,7 @@ managed	Kiln.Blocks	static Kiln.Blocks.GetVfxRegistration(System.Guid registrati
 managed	Kiln.Blocks	static Kiln.Blocks.ImportStat(Kiln.ModValueKey key) -> Kiln.UiStatImportRegistration!	0.2.0-dev.31	0.2.17
 managed	Kiln.Blocks	static Kiln.Blocks.Lowered(string! name, string? mod = null) -> string?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.Blocks.MovesStatus(Kiln.BlockHandle<Kiln.WeaponBlock!>! weapon) -> Kiln.MoveApplicationResult!	0.2.0-dev.28	0.2.3
+managed	Kiln.Blocks	static Kiln.Blocks.Query(Kiln.BlockHandle! block, Kiln.LibraryBinding<int, int> binding, Kiln.LibraryWorld world) -> Kiln.LibraryResult<int>	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Blocks	static Kiln.Blocks.RegisterKind<T>(Kiln.BlockKindDescriptor! descriptor, Kiln.IBlockKind<T!>! compiler) -> Kiln.BlockKindResult!	0.2.0-dev.28	0.2.3
 managed	Kiln.Blocks	static Kiln.Blocks.Report() -> System.Collections.Generic.IReadOnlyDictionary<string!, (System.Collections.Generic.IReadOnlyList<string!>! Blocks, System.Collections.Generic.IReadOnlyList<string!>! Errors)>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.Blocks.StatusOn(Kiln.EntityId entity, Kiln.BlockHandle! status) -> Kiln.StatusHold?	0.2.0-dev.32.37	0.2.56
@@ -24663,6 +24904,166 @@ managed	Kiln.Gate	~[KILNX032]override Kiln.GateValue.Equals(object obj) -> bool	
 managed	Kiln.Hooks	Kiln.BytePattern	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	Kiln.Constants	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	Kiln.DetourHandler	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Hooks	Kiln.GameFunctionCall	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.ArgF32(int pos) -> float	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.ArgF64(int pos) -> double	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.ArgInt(int pos) -> long	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.CallOriginal() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.Caller.get -> nuint	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.Cancel() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.Cancelled.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.FunctionId.get -> uint	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.GameFunctionCall() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.OriginalCalled.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.Overridden.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.RetF32() -> float	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.RetF64() -> double	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.RetInt() -> long	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.SetArgF32(int pos, float v) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.SetArgF64(int pos, double v) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.SetArgInt(int pos, long v) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.SetRetF32(float v) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.SetRetF64(double v) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.SetRetInt(long v) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionCall.Unwinding.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.<Clone>$() -> Kiln.GameFunctionConflict!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.Deconstruct(out string! FunctionId, out string! DisplayName, out string! Symbol, out string! Kind, out string! Winner, out string! WinnerLabel, out System.Collections.Generic.IReadOnlyList<string!>! Losers) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.DisplayName.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.DisplayName.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.Equals(Kiln.GameFunctionConflict? other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.FunctionId.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.FunctionId.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.GameFunctionConflict(string! FunctionId, string! DisplayName, string! Symbol, string! Kind, string! Winner, string! WinnerLabel, System.Collections.Generic.IReadOnlyList<string!>! Losers) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.Kind.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.Kind.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.Losers.get -> System.Collections.Generic.IReadOnlyList<string!>!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.Losers.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.Symbol.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.Symbol.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.Winner.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.Winner.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.WinnerLabel.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionConflict.WinnerLabel.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionDescriptor	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionDescriptor.Capability.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionDescriptor.DisplayName.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionDescriptor.GameFunctionDescriptor(string! id, uint stableId, string! symbol, Kiln.GameFunctionSide side, Kiln.GameFunctionThread thread, Kiln.GameFunctionStability stability, Kiln.GameFunctionModes modes, string! capability = "", string? displayName = null) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionDescriptor.Id.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionDescriptor.Modes.get -> Kiln.GameFunctionModes	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionDescriptor.Side.get -> Kiln.GameFunctionSide	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionDescriptor.Stability.get -> Kiln.GameFunctionStability	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionDescriptor.StableId.get -> uint	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionDescriptor.Symbol.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionDescriptor.Thread.get -> Kiln.GameFunctionThread	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionHandler	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.<Clone>$() -> Kiln.GameFunctionInfo!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Capability.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Capability.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.ConflictCount.get -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.ConflictCount.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Deconstruct(out string! Id, out uint StableId, out string! Symbol, out string! DisplayName, out string! Capability, out Kiln.GameFunctionSide Side, out Kiln.GameFunctionThread Thread, out Kiln.GameFunctionStability Stability, out Kiln.GameFunctionModes Modes, out int TapCount, out Kiln.GameFunctionState State, out int SubscriberCount, out int OverrideCount, out int ConflictCount, out bool Resolved) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.DisplayName.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.DisplayName.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Equals(Kiln.GameFunctionInfo? other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.GameFunctionInfo(string! Id, uint StableId, string! Symbol, string! DisplayName, string! Capability, Kiln.GameFunctionSide Side, Kiln.GameFunctionThread Thread, Kiln.GameFunctionStability Stability, Kiln.GameFunctionModes Modes, int TapCount, Kiln.GameFunctionState State, int SubscriberCount, int OverrideCount, int ConflictCount, bool Resolved) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Id.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Id.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Modes.get -> Kiln.GameFunctionModes	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Modes.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.OverrideCount.get -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.OverrideCount.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Resolved.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Resolved.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Side.get -> Kiln.GameFunctionSide	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Side.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Stability.get -> Kiln.GameFunctionStability	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Stability.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.StableId.get -> uint	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.StableId.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.State.get -> Kiln.GameFunctionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.State.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.SubscriberCount.get -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.SubscriberCount.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Symbol.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Symbol.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.TapCount.get -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.TapCount.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Thread.get -> Kiln.GameFunctionThread	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionInfo.Thread.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionModes	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionModes.After = 8 -> Kiln.GameFunctionModes	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionModes.Before = 4 -> Kiln.GameFunctionModes	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionModes.Call = 1 -> Kiln.GameFunctionModes	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionModes.Cancel = 16 -> Kiln.GameFunctionModes	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionModes.None = 0 -> Kiln.GameFunctionModes	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionModes.Observe = 2 -> Kiln.GameFunctionModes	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionModes.Override = 32 -> Kiln.GameFunctionModes	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionPhase	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionPhase.After = 3 -> Kiln.GameFunctionPhase	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionPhase.Before = 2 -> Kiln.GameFunctionPhase	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionPhase.Observe = 1 -> Kiln.GameFunctionPhase	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionPhase.Override = 4 -> Kiln.GameFunctionPhase	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionSide	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionSide.Both = 3 -> Kiln.GameFunctionSide	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionSide.Client = 2 -> Kiln.GameFunctionSide	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionSide.Server = 1 -> Kiln.GameFunctionSide	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionStability	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionStability.Advanced = 3 -> Kiln.GameFunctionStability	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionStability.Internal = 1 -> Kiln.GameFunctionStability	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionStability.Service = 2 -> Kiln.GameFunctionStability	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionState.Faulted = 3 -> Kiln.GameFunctionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionState.Hooked = 2 -> Kiln.GameFunctionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionState.Resolved = 1 -> Kiln.GameFunctionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionState.Unavailable = 4 -> Kiln.GameFunctionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionState.Unresolved = 0 -> Kiln.GameFunctionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapHandler	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.<Clone>$() -> Kiln.GameFunctionTapInfo!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Capability.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Capability.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Checked.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Checked.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Deconstruct(out uint FunctionId, out int TapIndex, out string! Name, out string! Symbol, out string! Capability, out Kiln.GameFunctionTapMode Mode, out bool Checked, out Kiln.GameFunctionState State, out int SubscriberCount, out ulong ReadMask, out ulong WriteMask, out bool Resolved) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.DisplayName.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Equals(Kiln.GameFunctionTapInfo? other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.FunctionId.get -> uint	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.FunctionId.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.GameFunctionTapInfo(uint FunctionId, int TapIndex, string! Name, string! Symbol, string! Capability, Kiln.GameFunctionTapMode Mode, bool Checked, Kiln.GameFunctionState State, int SubscriberCount, ulong ReadMask, ulong WriteMask, bool Resolved) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Mode.get -> Kiln.GameFunctionTapMode	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Mode.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Name.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Name.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.ReadMask.get -> ulong	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.ReadMask.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Resolved.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Resolved.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.State.get -> Kiln.GameFunctionState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.State.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.SubscriberCount.get -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.SubscriberCount.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Symbol.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.Symbol.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.TapIndex.get -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.TapIndex.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.WriteMask.get -> ulong	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapInfo.WriteMask.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapMode	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapMode.Modify = 2 -> Kiln.GameFunctionTapMode	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionTapMode.Observe = 1 -> Kiln.GameFunctionTapMode	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionThread	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionThread.Any = 0 -> Kiln.GameFunctionThread	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionThread.ClientMain = 2 -> Kiln.GameFunctionThread	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionThread.JobWorker = 4 -> Kiln.GameFunctionThread	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionThread.Render = 3 -> Kiln.GameFunctionThread	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctionThread.ServerTick = 1 -> Kiln.GameFunctionThread	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctions	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctions.Items	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctions.Rules	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctions.Weather	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.GameFunctions.World	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Hooks	Kiln.HookCall	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	Kiln.HookCall.ArgCount.get -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	Kiln.HookCall.CallOriginal() -> nuint	<=0.2.0-dev.26	<=0.2.1
@@ -24727,6 +25128,55 @@ managed	Kiln.Hooks	Kiln.HooksStats.MidTargets.init -> void	<=0.2.0-dev.26	<=0.2.
 managed	Kiln.Hooks	Kiln.HooksStats.Patches.get -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	Kiln.HooksStats.Patches.init -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	Kiln.Keep	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Hooks	Kiln.LibraryGameAdapter	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAdapter<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAdapter<TRequest, TReply>.Dispatch(Kiln.LibraryWorld world, TRequest request) -> Kiln.LibraryResult<TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAdapter<TRequest, TReply>.Dispose() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAdapter<TRequest, TReply>.HookReason.get -> string?	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAdapter<TRequest, TReply>.HookState.get -> Kiln.HookRegistrationState	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAdapter<TRequest, TReply>.Id.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAdapter<TRequest, TReply>.Reason.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAdapter<TRequest, TReply>.Role.get -> Kiln.LibraryRole	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAdapter<TRequest, TReply>.Status.get -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAdapter<TRequest, TReply>.Symbol.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>.<Clone>$() -> Kiln.LibraryGameAttachResult<TRequest, TReply>!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>.Adapter.get -> Kiln.LibraryGameAdapter<TRequest, TReply>?	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>.Adapter.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>.Deconstruct(out bool Ok, out string? Reason, out Kiln.LibraryGameAdapter<TRequest, TReply>? Adapter) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>.Equals(Kiln.LibraryGameAttachResult<TRequest, TReply>? other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>.LibraryGameAttachResult(bool Ok, string? Reason, Kiln.LibraryGameAdapter<TRequest, TReply>? Adapter) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>.Ok.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>.Ok.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>.Pending.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>.Reason.get -> string?	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameAttachResult<TRequest, TReply>.Reason.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameBridge<TRequest, TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameBridge<TRequest, TReply>.Dispatch(Kiln.LibraryWorld world, TRequest request) -> Kiln.LibraryResult<TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameBridge<TRequest, TReply>.DispatchFromGame(TRequest request, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>! invokeOriginal) -> Kiln.LibraryGameOutcome<TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameBridge<TRequest, TReply>.Dispose() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameBridge<TRequest, TReply>.Id.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameBridge<TRequest, TReply>.Reason.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameBridge<TRequest, TReply>.Role.get -> Kiln.LibraryRole	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameBridge<TRequest, TReply>.Status.get -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameDisposition	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameDisposition.Declined = 2 -> Kiln.LibraryGameDisposition	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameDisposition.Granted = 1 -> Kiln.LibraryGameDisposition	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameDisposition.Ignored = 0 -> Kiln.LibraryGameDisposition	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.Declined.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.Disposition.get -> Kiln.LibraryGameDisposition	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.Granted.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.Ignored.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.LibraryGameOutcome() -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.OriginalAnswer.get -> Kiln.LibraryAnswer<TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.OriginalInvoked.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.Passthrough.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.Result.get -> Kiln.LibraryResult<TReply>	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.Status.get -> Kiln.LibraryStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.TryGetOriginalValue(out TReply value) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.TryGetValue(out TReply value) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	Kiln.LibraryGameOutcome<TReply>.Value.get -> TReply	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Hooks	Kiln.Memory	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	Kiln.MidHandler	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	Kiln.OriginalCode	<=0.2.0-dev.26	<=0.2.1
@@ -25065,17 +25515,67 @@ managed	Kiln.Hooks	[KILNX035]static readonly Kiln.GameFunctions.World.GetEntityT
 managed	Kiln.Hooks	[KILNX035]static readonly Kiln.GameFunctions.World.GetTemplateComponent -> Kiln.GameFunctionDescriptor!	0.2.0-dev.32.36	0.2.55
 managed	Kiln.Hooks	[KILNX035]virtual Kiln.GameFunctionHandler.Invoke(ref Kiln.GameFunctionCall call) -> void	0.2.0-dev.32.36	0.2.55
 managed	Kiln.Hooks	[KILNX035]virtual Kiln.GameFunctionTapHandler.Invoke(ref Kiln.Registers regs, nuint caller) -> void	0.2.0-dev.32.36	0.2.55
+managed	Kiln.Hooks	override Kiln.GameFunctionConflict.Equals(object? obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	override Kiln.GameFunctionConflict.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	override Kiln.GameFunctionConflict.ToString() -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	override Kiln.GameFunctionInfo.Equals(object? obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	override Kiln.GameFunctionInfo.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	override Kiln.GameFunctionInfo.ToString() -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	override Kiln.GameFunctionTapInfo.Equals(object? obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	override Kiln.GameFunctionTapInfo.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	override Kiln.GameFunctionTapInfo.ToString() -> string!	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Hooks	override Kiln.HookModule.ToString() -> string!	0.2.0-dev.29.19	0.2.11
 managed	Kiln.Hooks	override Kiln.HookRefusedEvent.ToString() -> string!	0.2.0-dev.29	0.2.4
 managed	Kiln.Hooks	override Kiln.HookResult.Equals(object? obj) -> bool	0.2.0-dev.29	0.2.4
 managed	Kiln.Hooks	override Kiln.HookResult.GetHashCode() -> int	0.2.0-dev.29	0.2.4
 managed	Kiln.Hooks	override Kiln.HookResult.ToString() -> string!	0.2.0-dev.29	0.2.4
 managed	Kiln.Hooks	override Kiln.HooksStats.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Hooks	override Kiln.LibraryGameAttachResult<TRequest, TReply>.Equals(object? obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	override Kiln.LibraryGameAttachResult<TRequest, TReply>.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	override Kiln.LibraryGameAttachResult<TRequest, TReply>.ToString() -> string!	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Hooks	override Kiln.SigArg.GetHashCode() -> int	0.2.0-dev.29	0.2.4
 managed	Kiln.Hooks	override Kiln.SigSummary.GetHashCode() -> int	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	static Kiln.BytePattern.Parse(string! pattern) -> short[]!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	static Kiln.Constants.Get(string! name) -> long	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	static Kiln.Constants.TryGet(string! name, out long value) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Hooks	static Kiln.GameFunctionConflict.operator !=(Kiln.GameFunctionConflict? left, Kiln.GameFunctionConflict? right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctionConflict.operator ==(Kiln.GameFunctionConflict? left, Kiln.GameFunctionConflict? right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctionInfo.operator !=(Kiln.GameFunctionInfo? left, Kiln.GameFunctionInfo? right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctionInfo.operator ==(Kiln.GameFunctionInfo? left, Kiln.GameFunctionInfo? right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctionTapInfo.operator !=(Kiln.GameFunctionTapInfo? left, Kiln.GameFunctionTapInfo? right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctionTapInfo.operator ==(Kiln.GameFunctionTapInfo? left, Kiln.GameFunctionTapInfo? right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.After(Kiln.GameFunctionDescriptor! descriptor, Kiln.GameFunctionHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.After(Kiln.GameFunctionDescriptor! descriptor, Kiln.GameFunctionHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.After(string! id, Kiln.GameFunctionHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.After(string! id, Kiln.GameFunctionHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.All() -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionInfo!>!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Available.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Before(Kiln.GameFunctionDescriptor! descriptor, Kiln.GameFunctionHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Before(Kiln.GameFunctionDescriptor! descriptor, Kiln.GameFunctionHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Before(string! id, Kiln.GameFunctionHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Before(string! id, Kiln.GameFunctionHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Conflicts() -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionConflict!>!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Find(string! id) -> Kiln.GameFunctionInfo?	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.FindBySymbol(string! symbol) -> Kiln.GameFunctionInfo?	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.FindTap(string! id, string! tapName) -> Kiln.GameFunctionTapInfo?	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.IsResolved(Kiln.GameFunctionDescriptor! descriptor) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.IsResolved(string! id) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Observe(Kiln.GameFunctionDescriptor! descriptor, Kiln.GameFunctionHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Observe(Kiln.GameFunctionDescriptor! descriptor, Kiln.GameFunctionHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Observe(string! id, Kiln.GameFunctionHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Observe(string! id, Kiln.GameFunctionHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Override(Kiln.GameFunctionDescriptor! descriptor, Kiln.GameFunctionHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Override(Kiln.GameFunctionDescriptor! descriptor, Kiln.GameFunctionHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Override(string! id, Kiln.GameFunctionHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.Override(string! id, Kiln.GameFunctionHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.TapModify(Kiln.GameFunctionDescriptor! descriptor, string! tapName, Kiln.GameFunctionTapHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.TapModify(Kiln.GameFunctionDescriptor! descriptor, string! tapName, Kiln.GameFunctionTapHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.TapModify(string! id, string! tapName, Kiln.GameFunctionTapHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.TapModify(string! id, string! tapName, Kiln.GameFunctionTapHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.TapObserve(Kiln.GameFunctionDescriptor! descriptor, string! tapName, Kiln.GameFunctionTapHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.TapObserve(Kiln.GameFunctionDescriptor! descriptor, string! tapName, Kiln.GameFunctionTapHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.TapObserve(string! id, string! tapName, Kiln.GameFunctionTapHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.GameFunctions.TapObserve(string! id, string! tapName, Kiln.GameFunctionTapHandler! handler, int priority, System.Action! onDisabled) -> Kiln.HookResult!	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Hooks	static Kiln.HookResult.operator !=(Kiln.HookResult? left, Kiln.HookResult? right) -> bool	0.2.0-dev.29	0.2.4
 managed	Kiln.Hooks	static Kiln.HookResult.operator ==(Kiln.HookResult? left, Kiln.HookResult? right) -> bool	0.2.0-dev.29	0.2.4
 managed	Kiln.Hooks	static Kiln.Hooks.Available.get -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -25091,6 +25591,10 @@ managed	Kiln.Hooks	static Kiln.HooksStats.operator !=(Kiln.HooksStats left, Kiln
 managed	Kiln.Hooks	static Kiln.HooksStats.operator ==(Kiln.HooksStats left, Kiln.HooksStats right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	static Kiln.Keep.Block(string! key, int size) -> nint	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	static Kiln.Keep.Span<T>(string! key, int count) -> System.Span<T>	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Hooks	static Kiln.LibraryGameAdapter.Attach<TRequest, TReply>(Kiln.ModLibraries! libraries, Kiln.LibraryGameFunction<TRequest, TReply> key, Kiln.SigDescriptor! descriptor, int priority = 0, TReply declinedReturn = default(TReply)) -> Kiln.LibraryGameAttachResult<TRequest, TReply>!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.LibraryGameAdapter.Create<TRequest, TReply>(Kiln.ModLibraries! libraries, Kiln.LibraryGameFunction<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>? directOriginal = null) -> Kiln.LibraryGameBridge<TRequest, TReply>!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.LibraryGameAttachResult<TRequest, TReply>.operator !=(Kiln.LibraryGameAttachResult<TRequest, TReply>? left, Kiln.LibraryGameAttachResult<TRequest, TReply>? right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static Kiln.LibraryGameAttachResult<TRequest, TReply>.operator ==(Kiln.LibraryGameAttachResult<TRequest, TReply>? left, Kiln.LibraryGameAttachResult<TRequest, TReply>? right) -> bool	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Hooks	static Kiln.Memory.Patch(nuint address, params byte[]! bytes) -> Kiln.HookHandle!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	static Kiln.Memory.Read<T>(nuint address) -> T	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	static Kiln.Memory.ReadBytes(nuint address, int count) -> byte[]!	<=0.2.0-dev.26	<=0.2.1
@@ -25116,7 +25620,17 @@ managed	Kiln.Hooks	static Kiln.Symbols.LoadShipped() -> Kiln.SigSummary	<=0.2.0-
 managed	Kiln.Hooks	static Kiln.Symbols.TryGet(string! name, out nuint address) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	static Kiln.TypedHooks.Detour(Kiln.SigDescriptor! sig, Kiln.SigHandler! handler, int priority = 0) -> Kiln.HookResult!	0.2.0-dev.29	0.2.4
 managed	Kiln.Hooks	static Kiln.TypedHooks.Invoke(Kiln.SigDescriptor! sig, ref Kiln.SigFrame frame) -> void	0.2.0-dev.29	0.2.4
+managed	Kiln.Hooks	static readonly Kiln.GameFunctions.Items.AttrFind -> Kiln.GameFunctionDescriptor!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static readonly Kiln.GameFunctions.Items.EquipItem -> Kiln.GameFunctionDescriptor!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static readonly Kiln.GameFunctions.Items.GetItemVolume -> Kiln.GameFunctionDescriptor!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static readonly Kiln.GameFunctions.Rules.QuatRotate -> Kiln.GameFunctionDescriptor!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static readonly Kiln.GameFunctions.Weather.SampleAt -> Kiln.GameFunctionDescriptor!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static readonly Kiln.GameFunctions.World.GetComponent -> Kiln.GameFunctionDescriptor!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static readonly Kiln.GameFunctions.World.GetEntityTransform -> Kiln.GameFunctionDescriptor!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	static readonly Kiln.GameFunctions.World.GetTemplateComponent -> Kiln.GameFunctionDescriptor!	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Hooks	virtual Kiln.DetourHandler.Invoke(Kiln.HookCall call) -> nuint	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Hooks	virtual Kiln.GameFunctionHandler.Invoke(ref Kiln.GameFunctionCall call) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Hooks	virtual Kiln.GameFunctionTapHandler.Invoke(ref Kiln.Registers regs, nuint caller) -> void	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Hooks	virtual Kiln.MidHandler.Invoke(ref Kiln.Registers regs) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Hooks	virtual Kiln.SigHandler.Invoke(Kiln.SigCall call) -> void	0.2.0-dev.29	0.2.4
 managed	Kiln.Hooks	~override Kiln.HooksStats.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
@@ -35632,6 +36146,52 @@ managed	Kiln.Quests	~override Kiln.NativeWanted.Equals(object obj) -> bool	<=0.2
 managed	Kiln.Quests	~override Kiln.NativeWanted.ToString() -> string	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	~override Kiln.QuestHolder.Equals(object obj) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Quests	~override Kiln.SurvivorId.Equals(object obj) -> bool	0.2.0-dev.31	0.2.17
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.<Clone>$() -> Kiln.Registry.GameFunctionConflictInfo!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.Deconstruct(out string! FunctionId, out string! DisplayName, out string! Winner, out System.Collections.Generic.IReadOnlyList<string!>! Losers, out string! Summary) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.DisplayName.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.DisplayName.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.Equals(Kiln.Registry.GameFunctionConflictInfo? other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.FunctionId.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.FunctionId.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.GameFunctionConflictInfo(string! FunctionId, string! DisplayName, string! Winner, System.Collections.Generic.IReadOnlyList<string!>! Losers, string! Summary) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.Losers.get -> System.Collections.Generic.IReadOnlyList<string!>!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.Losers.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.Summary.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.Summary.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.Winner.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionConflictInfo.Winner.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.<Clone>$() -> Kiln.Registry.GameFunctionStatus!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Available.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Available.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Capability.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Capability.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.ConflictCount.get -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.ConflictCount.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Deconstruct(out string! Id, out string! DisplayName, out string! Stability, out string! Side, out string! State, out string! Capability, out int SubscriberCount, out int OverrideCount, out int ConflictCount, out bool Available) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.DisplayName.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.DisplayName.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Equals(Kiln.Registry.GameFunctionStatus? other) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.GameFunctionStatus(string! Id, string! DisplayName, string! Stability, string! Side, string! State, string! Capability, int SubscriberCount, int OverrideCount, int ConflictCount, bool Available) -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Id.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Id.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.OverrideCount.get -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.OverrideCount.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Side.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Side.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Stability.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.Stability.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.State.get -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.State.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.SubscriberCount.get -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionStatus.SubscriberCount.init -> void	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionsView	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionsView.All() -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.GameFunctionStatus!>!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionsView.Available.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionsView.Conflicts() -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.GameFunctionConflictInfo!>!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.GameFunctionsView.Find(string! id) -> Kiln.Registry.GameFunctionStatus?	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	Kiln.Registry.Registries	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.AbilityEntry	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.AbilityEntry.Buffs.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.RegistryAbilityBuff!>!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.AbilityEntry.Costs.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.RegistryAbilityCost!>!	0.2.0-dev.32.2	0.2.35
@@ -37849,6 +38409,18 @@ managed	Kiln.Registry	[KILNX035]static Kiln.Registry.GameFunctionConflictInfo.op
 managed	Kiln.Registry	[KILNX035]static Kiln.Registry.GameFunctionStatus.operator !=(Kiln.Registry.GameFunctionStatus? left, Kiln.Registry.GameFunctionStatus? right) -> bool	0.2.0-dev.32.36	0.2.55
 managed	Kiln.Registry	[KILNX035]static Kiln.Registry.GameFunctionStatus.operator ==(Kiln.Registry.GameFunctionStatus? left, Kiln.Registry.GameFunctionStatus? right) -> bool	0.2.0-dev.32.36	0.2.55
 managed	Kiln.Registry	[KILNX035]static Kiln.Registry.Registries.GameFunctions.get -> Kiln.Registry.GameFunctionsView!	0.2.0-dev.32.36	0.2.55
+managed	Kiln.Registry	const Kiln.Registry.GameFunctionsView.Service = "kiln.gate.functions" -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	override Kiln.Registry.GameFunctionConflictInfo.Equals(object? obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	override Kiln.Registry.GameFunctionConflictInfo.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	override Kiln.Registry.GameFunctionConflictInfo.ToString() -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	override Kiln.Registry.GameFunctionStatus.Equals(object? obj) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	override Kiln.Registry.GameFunctionStatus.GetHashCode() -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	override Kiln.Registry.GameFunctionStatus.ToString() -> string!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	static Kiln.Registry.GameFunctionConflictInfo.operator !=(Kiln.Registry.GameFunctionConflictInfo? left, Kiln.Registry.GameFunctionConflictInfo? right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	static Kiln.Registry.GameFunctionConflictInfo.operator ==(Kiln.Registry.GameFunctionConflictInfo? left, Kiln.Registry.GameFunctionConflictInfo? right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	static Kiln.Registry.GameFunctionStatus.operator !=(Kiln.Registry.GameFunctionStatus? left, Kiln.Registry.GameFunctionStatus? right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	static Kiln.Registry.GameFunctionStatus.operator ==(Kiln.Registry.GameFunctionStatus? left, Kiln.Registry.GameFunctionStatus? right) -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.Registry	static Kiln.Registry.Registries.GameFunctions.get -> Kiln.Registry.GameFunctionsView!	0.2.0-dev.33.8	0.2.64
 managed	Kiln.Registry	~[KILNX031]override Kiln.Registry.DeclaredNumberField.Equals(object obj) -> bool	0.2.0-dev.33.7	0.2.63
 managed	Kiln.Registry	~[KILNX031]override Kiln.Registry.DeclaredNumberField.ToString() -> string	0.2.0-dev.33.7	0.2.63
 managed	Kiln.Registry	~[KILNX031]override Kiln.Registry.RegistryId.Equals(object obj) -> bool	0.2.0-dev.31	0.2.17
@@ -44319,6 +44891,16 @@ managed	Kiln.TestKit	Kiln.TestKit.HarnessExplosions.GuardCarrier.get -> bool	0.2
 managed	Kiln.TestKit	Kiln.TestKit.HarnessExplosions.GuardCarrier.set -> void	0.2.0-dev.33.3	0.2.61
 managed	Kiln.TestKit	Kiln.TestKit.HarnessExplosions.GuardExact.get -> bool	0.2.0-dev.33.3	0.2.61
 managed	Kiln.TestKit	Kiln.TestKit.HarnessExplosions.GuardExact.set -> void	0.2.0-dev.33.3	0.2.61
+managed	Kiln.TestKit	Kiln.TestKit.HarnessGameFunctions	0.2.0-dev.33.8	0.2.64
+managed	Kiln.TestKit	Kiln.TestKit.HarnessGameFunctions.Add(string! id, Kiln.GameFunctionStability stability = Kiln.GameFunctionStability.Advanced, Kiln.GameFunctionModes modes = Kiln.GameFunctionModes.Call | Kiln.GameFunctionModes.Observe | Kiln.GameFunctionModes.Before | Kiln.GameFunctionModes.After | Kiln.GameFunctionModes.Cancel | Kiln.GameFunctionModes.Override, string? symbol = null, string? displayName = null, Kiln.GameFunctionSide side = Kiln.GameFunctionSide.Both, Kiln.GameFunctionThread thread = Kiln.GameFunctionThread.Any, string! capability = "", Kiln.GameFunctionState state = Kiln.GameFunctionState.Resolved, uint stableId = 0) -> Kiln.TestKit.HarnessGameFunctions!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.TestKit	Kiln.TestKit.HarnessGameFunctions.AddTap(string! functionId, string! tapName, Kiln.GameFunctionTapMode mode = Kiln.GameFunctionTapMode.Observe, ulong readMask = 18446744073709551615, ulong writeMask = 0, string? symbol = null, string! capability = "", bool checkInstall = false) -> Kiln.TestKit.HarnessGameFunctions!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.TestKit	Kiln.TestKit.HarnessGameFunctions.Conflicts() -> System.Collections.Generic.IReadOnlyList<Kiln.GameFunctionConflict!>!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.TestKit	Kiln.TestKit.HarnessGameFunctions.Invoke(string! id, System.Func<long[]!, long>? original, params long[]! args) -> long	0.2.0-dev.33.8	0.2.64
+managed	Kiln.TestKit	Kiln.TestKit.HarnessGameFunctions.Invoke(string! id, params long[]! args) -> long	0.2.0-dev.33.8	0.2.64
+managed	Kiln.TestKit	Kiln.TestKit.HarnessGameFunctions.OverrideCount(string! id) -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.TestKit	Kiln.TestKit.HarnessGameFunctions.SetCallHandler(string! id, System.Func<long[]!, long>? handler) -> Kiln.TestKit.HarnessGameFunctions!	0.2.0-dev.33.8	0.2.64
+managed	Kiln.TestKit	Kiln.TestKit.HarnessGameFunctions.SubscriberCount(string! id) -> int	0.2.0-dev.33.8	0.2.64
+managed	Kiln.TestKit	Kiln.TestKit.HarnessGameFunctions.TriggerTap(string! functionId, string! tapName, Kiln.Registers initial = default(Kiln.Registers), nuint caller = 0) -> Kiln.Registers	0.2.0-dev.33.8	0.2.64
 managed	Kiln.TestKit	Kiln.TestKit.HarnessGameTexts	0.2.0-dev.31.13	0.2.22
 managed	Kiln.TestKit	Kiln.TestKit.HarnessGameTexts.Add(string! language, uint locaId, string! text) -> Kiln.TestKit.HarnessGameTexts!	0.2.0-dev.31.13	0.2.22
 managed	Kiln.TestKit	Kiln.TestKit.HarnessGameTexts.AddItem(Kiln.ItemId item, Kiln.ItemTextTags tags) -> Kiln.TestKit.HarnessGameTexts!	0.2.0-dev.31.13	0.2.22
@@ -44737,6 +45319,7 @@ managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.EnterWorld() -> void	0.2.0-dev.29.
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.Entities.get -> Kiln.TestKit.FakeWorld!	0.2.0-dev.27	0.2.2
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.Explosions.get -> Kiln.TestKit.HarnessExplosions!	0.2.0-dev.33.3	0.2.61
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.FindLogs(string! text, string? modId = null) -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.LogLine!>!	0.2.0-dev.26	0.2.1
+managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.GameFunctions.get -> Kiln.TestKit.HarnessGameFunctions!	0.2.0-dev.33.8	0.2.64
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.GameLog(string! text, Kiln.LogLevel level = Kiln.LogLevel.Info) -> void	0.2.0-dev.26	0.2.1
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.GameTexts.get -> Kiln.TestKit.HarnessGameTexts!	0.2.0-dev.31.13	0.2.22
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.Grapple.get -> Kiln.TestKit.HarnessGrapple!	0.2.0-dev.33.3	0.2.61
@@ -44754,6 +45337,7 @@ managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.Language.set -> void	0.2.0-dev.26	
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.LeaveWorld() -> void	0.2.0-dev.29.18	0.2.10
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.Load<TMod>(Kiln.TestKit.ModManifest? manifest = null) -> Kiln.TestKit.ModHandle!	0.2.0-dev.26	0.2.1
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.LoadFolder(string! path) -> Kiln.TestKit.ModHandle!	0.2.0-dev.26	0.2.1
+managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.LoadLibraryPackage(string! path) -> Kiln.TestKit.ModHandle!	0.2.0-dev.33.8	0.2.64
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.LogFile.get -> string!	0.2.0-dev.29.19	0.2.11
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.Logs.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.LogLine!>!	0.2.0-dev.26	0.2.1
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.LogsDirectory.get -> string!	0.2.0-dev.26	0.2.1
@@ -44821,6 +45405,8 @@ managed	Kiln.TestKit	Kiln.TestKit.KilnHarness.WriteServerConfig(string! json) ->
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarnessOptions	0.2.0-dev.26	0.2.1
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarnessOptions.CallTimeout.get -> System.TimeSpan	0.2.0-dev.26	0.2.1
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarnessOptions.CallTimeout.init -> void	0.2.0-dev.26	0.2.1
+managed	Kiln.TestKit	Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.get -> bool	0.2.0-dev.33.8	0.2.64
+managed	Kiln.TestKit	Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.init -> void	0.2.0-dev.33.8	0.2.64
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarnessOptions.CrashReports.get -> bool	0.2.0-dev.26	0.2.1
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarnessOptions.CrashReports.init -> void	0.2.0-dev.26	0.2.1
 managed	Kiln.TestKit	Kiln.TestKit.KilnHarnessOptions.FaultLimit.get -> int	0.2.0-dev.26	0.2.1

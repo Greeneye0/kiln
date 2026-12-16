@@ -777,6 +777,7 @@ Kiln.BlockCompileContext.KindId.get -> string!
 Kiln.BlockCompileContext.ModId.get -> string!
 Kiln.BlockCompileContext.Name.get -> string!
 Kiln.BlockCompileContext.Plan(string! primaryKey, System.Collections.Generic.IReadOnlyList<Kiln.BlockProduct!>! products) -> Kiln.BlockPlan!
+Kiln.BlockCompileContext.PlanQuery(string! primaryKey, System.Collections.Generic.IReadOnlyList<Kiln.BlockProduct!>! products, Kiln.LibraryCall<int, int> query, int request) -> Kiln.BlockPlan!
 Kiln.BlockCompileContext.ProductName(string! key) -> string!
 Kiln.BlockCompileContext.Resolve<T>(Kiln.BlockRef<T!> reference) -> Kiln.ResolvedBlock<T!>!
 Kiln.BlockCompileContext.Spell(string! key, Kiln.SpellBlock! block) -> Kiln.BlockProduct!
@@ -841,6 +842,7 @@ Kiln.BlockPlan.KindId.get -> string!
 Kiln.BlockPlan.Name.get -> string!
 Kiln.BlockPlan.PrimaryKey.get -> string!
 Kiln.BlockPlan.Products.get -> System.Collections.Generic.IReadOnlyList<Kiln.BlockProduct!>!
+Kiln.BlockPlan.QueryId.get -> string?
 Kiln.BlockProduct
 Kiln.BlockProduct.CanonicalJson.get -> string!
 Kiln.BlockProduct.Key.get -> string!
@@ -6819,9 +6821,6 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX031]static Kiln.EquipBonusRegistry.Bonus(this Kiln.Registry.ItemEntry! item, Kiln.EquipBonus! bonus) -> double?
 [KILNX031]static Kiln.EquipBonusRegistry.Bonus(this Kiln.Registry.ItemEntry! item, Kiln.EquipBonus! bonus, double value) -> void
 [KILNX031]static Kiln.EquipBonusRegistry.KeyOf(Kiln.EquipBonus! bonus) -> uint
-[KILNX036]Kiln.BlockCompileContext.PlanQuery(string! primaryKey, System.Collections.Generic.IReadOnlyList<Kiln.BlockProduct!>! products, Kiln.LibraryCall<int, int> query, int request) -> Kiln.BlockPlan!
-[KILNX036]Kiln.BlockPlan.QueryId.get -> string?
-[KILNX036]static Kiln.Blocks.Query(Kiln.BlockHandle! block, Kiln.LibraryBinding<int, int> binding, Kiln.LibraryWorld world) -> Kiln.LibraryResult<int>
 abstract Kiln.ClothColliderBlock.<Clone>$() -> Kiln.ClothColliderBlock!
 abstract Kiln.NpcBrain.Tick(Kiln.NpcControl! npc) -> void
 abstract Kiln.PlacedDelivery.<Clone>$() -> Kiln.PlacedDelivery!
@@ -8375,6 +8374,7 @@ static Kiln.Blocks.GetVfxRegistration(System.Guid registrationId) -> Kiln.Defini
 static Kiln.Blocks.ImportStat(Kiln.ModValueKey key) -> Kiln.UiStatImportRegistration!
 static Kiln.Blocks.Lowered(string! name, string? mod = null) -> string?
 static Kiln.Blocks.MovesStatus(Kiln.BlockHandle<Kiln.WeaponBlock!>! weapon) -> Kiln.MoveApplicationResult!
+static Kiln.Blocks.Query(Kiln.BlockHandle! block, Kiln.LibraryBinding<int, int> binding, Kiln.LibraryWorld world) -> Kiln.LibraryResult<int>
 static Kiln.Blocks.RegisterKind<T>(Kiln.BlockKindDescriptor! descriptor, Kiln.IBlockKind<T!>! compiler) -> Kiln.BlockKindResult!
 static Kiln.Blocks.Report() -> System.Collections.Generic.IReadOnlyDictionary<string!, (System.Collections.Generic.IReadOnlyList<string!>! Blocks, System.Collections.Generic.IReadOnlyList<string!>! Errors)>!
 static Kiln.Blocks.StatusOn(Kiln.EntityId entity, Kiln.BlockHandle! status) -> Kiln.StatusHold?
