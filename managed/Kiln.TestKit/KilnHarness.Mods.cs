@@ -56,7 +56,8 @@ public sealed partial class KilnHarness
         JsonObject json;
         if (manifest is not null)
         {
-            json = (JsonObject)JsonNode.Parse(manifest.ToJson(entry, type.FullName))!;
+            var side = _options.Side == HarnessSide.DedicatedServer ? ModSide.Server : ModSide.Client;
+            json = (JsonObject)JsonNode.Parse(manifest.ToJson(entry, type.FullName, side))!;
         }
         else
         {
@@ -134,12 +135,11 @@ public sealed partial class KilnHarness
 
     /// <summary>Copy a packed community library or consumer into the harness. Uses the same
     /// snapshot validation, dependency resolver, activation and reload path as the host.
-    /// The original file stays untouched. Set <see cref="KilnHarnessOptions.CommunityLibraries"/> first.</summary>
+    /// The original file stays untouched. The harness enables <see cref="KilnHarnessOptions.CommunityLibraries"/> by default.</summary>
     /// <param name="path">Path of the .kiln file, outside the harness's mod directory.</param>
     /// <returns>A handle to the copy. Before startup, the first step checks its dependencies.</returns>
     /// <exception cref="ModLoadException">The running host refused the package. For a missing dependency,
     /// use <see cref="Mod(string)"/> to follow the failed handle while you supply its provider.</exception>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
     public ModHandle LoadLibraryPackage(string path)
     {
         ThrowIfDisposed();

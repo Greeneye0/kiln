@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX036
 extern alias khooks;
 using System.Reflection;
 using System.Reflection.Emit;

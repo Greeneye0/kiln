@@ -4,7 +4,6 @@
     <KilnModId>orchard</KilnModId>
     <KilnServices>Hooks</KilnServices>
     <Version>1.0.0</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <None Update="sigdb/server.json" CopyToOutputDirectory="PreserveNewest" />

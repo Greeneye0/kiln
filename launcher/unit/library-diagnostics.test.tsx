@@ -225,7 +225,7 @@ test("static preview surfaces known community library status prefixes, refusal r
     warnings: [
       "kiln mod unrelated-mod 1.0.0 is not in the library",
       "Community libraries note mentioning unverified third-party files",
-      "Community library runtime unverified. Select an installed bundle with matching host and API files, enable mods.community_libraries in kiln.json and restart.",
+      "Community library runtime unverified. Use matching host and API files. Check Doctor for missing providers or disabled library support.",
     ],
     kiln: {
       order: [],
@@ -246,7 +246,7 @@ test("static preview surfaces known community library status prefixes, refusal r
   const html = renderDetails(row, { rows: [row], previewWarnings: preview.warnings });
   expect(html).toContain("Declared integrations");
   expect(html).toContain("class=\"k-tone-warn\" data-testid=\"mod-library-preview-notice\"");
-  expect(html).toContain("enable mods.community_libraries in kiln.json and restart");
+  expect(html).toContain("Check Doctor for missing providers or disabled library support");
   expect(html).toContain("needs library format 1 binding 1");
   expect(html).toContain("Backed by observation skytime:api.sample");
   expect(html).not.toContain("unrelated-mod");

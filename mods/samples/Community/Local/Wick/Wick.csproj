@@ -3,7 +3,6 @@
   <PropertyGroup>
     <KilnModId>wick</KilnModId>
     <Version>1.0.0</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Wick/*.cs" Link="%(Filename)%(Extension)" />

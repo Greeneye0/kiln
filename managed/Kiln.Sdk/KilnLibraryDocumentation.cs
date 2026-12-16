@@ -19,7 +19,7 @@ public sealed partial class KilnLibraryKeys
         page.AppendLine();
         page.AppendLine($"Package `{manifest.ParsedVersion}` · contract format 1 · C# binding {api.Binding}");
         page.AppendLine();
-        page.AppendLine("This experimental C# API requires a qualified host. Check each language adapter separately.");
+        page.AppendLine("Use the matching Kiln runtime and SDK. Check each language adapter separately.");
         page.AppendLine();
         page.AppendLine($"Pin `{owner}.contract.json` with a `KilnLibraryReference` item. Add a direct dependency on `{owner}`");
         page.AppendLine($"using a compatible package range such as `={manifest.ParsedVersion}`. Declare each member you use");

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX036
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -31,10 +30,13 @@ public sealed class LibraryGameFunctionTests : KilnTest
     }
 
     [Fact]
-    public void New_public_types_carry_KILNX036_experimental_attribute()
+    public void Libraries_are_supported_without_experimental_diagnostics()
     {
         Type[] types =
         [
+            typeof(ModLibraries),
+            typeof(EmfLua),
+            typeof(LibraryCall<,>),
             typeof(LibraryGameFunction<,>),
             typeof(LibraryGameSource<,>),
             typeof(LibraryGameChange<,>),
@@ -45,8 +47,7 @@ public sealed class LibraryGameFunctionTests : KilnTest
         foreach (var type in types)
         {
             var attr = type.GetCustomAttribute<ExperimentalAttribute>();
-            Assert.NotNull(attr);
-            Assert.Equal("KILNX036", attr!.DiagnosticId);
+            Assert.Null(attr);
         }
     }
 

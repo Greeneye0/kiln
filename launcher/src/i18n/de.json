@@ -8413,7 +8413,7 @@
       "community-libraries": {
         "api": "Diese Mods benötigen eine neuere Version von Kiln. Aktualisiere Kiln oder deaktiviere {mods}.",
         "title": "Community-Bibliotheken erfordern Einrichtung oder Prüfung",
-        "text": "Community-Bibliothekspakete benötigen ein verifiziertes Kiln-Paket mit passenden Host- und API-Dateien, aktiviertes mods.community_libraries in kiln/kiln.json und kompatible Anbieter."
+        "text": "Seit API 0.2.64 sind Community-Bibliotheken standardmäßig aktiv. Prüfe die installierte Kiln-Version, die Bibliothekseinstellungen und die benötigten Anbieter."
       },
       "mixed-components": {
         "title": "Gemischte oder unvollständige Loader-Komponenten im Spielordner",

@@ -10,7 +10,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Xunit;
 
-#pragma warning disable xUnit1031, xUnit1051, KILNX036
+#pragma warning disable xUnit1031, xUnit1051
 
 namespace Kiln.Api.Tests;
 

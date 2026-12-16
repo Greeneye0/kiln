@@ -3,7 +3,6 @@
   <PropertyGroup>
     <KilnModId>market</KilnModId>
     <Version>2.4.1</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../../mods/samples/Community/Market/MarketMod.cs" />

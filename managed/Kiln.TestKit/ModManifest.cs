@@ -38,8 +38,10 @@ public sealed class ModManifest
     /// <summary>The Kiln API the mod was built for; default this Kiln's (<see cref="Mods.RuntimeApiVersion"/>).</summary>
     public string ApiVersion { get; set; } = Mods.RuntimeApiVersion;
 
-    /// <summary>Server (default), client or both. The harness is a dedicated server: a client mod is skipped.</summary>
-    public ModSide Side { get; set; } = ModSide.Server;
+    private ModSide? _side;
+    /// <summary>Server, client or both. Defaults to server for standalone JSON. When the harness
+    /// loads a synthetic manifest with no explicit side, it uses its current process side.</summary>
+    public ModSide Side { get => _side ?? ModSide.Server; set => _side = value; }
 
     /// <summary>Include the legacy manifest key when simulating an older package.</summary>
     public bool Advanced { get; set; }
@@ -91,7 +93,9 @@ public sealed class ModManifest
     }
 
     /// <summary>The manifest as the mod's <c>kiln.mod.json</c> would hold it.</summary>
-    public string ToJson(string entryAssembly, string? entryType)
+    public string ToJson(string entryAssembly, string? entryType) => ToJson(entryAssembly, entryType, ModSide.Server);
+
+    internal string ToJson(string entryAssembly, string? entryType, ModSide defaultSide)
     {
         var o = new JsonObject
         {
@@ -100,7 +104,7 @@ public sealed class ModManifest
             ["version"] = Version,
             ["apiVersion"] = ApiVersion,
             ["entryAssembly"] = entryAssembly,
-            ["side"] = Side.ToString().ToLowerInvariant(),
+            ["side"] = (_side ?? defaultSide).ToString().ToLowerInvariant(),
         };
         if (entryType is not null) o["entryType"] = entryType;
         if (_dependencies.Count > 0)

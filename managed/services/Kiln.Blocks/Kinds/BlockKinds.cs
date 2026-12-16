@@ -103,7 +103,6 @@ public sealed class BlockPlan
     internal KindQuery? Query { get; init; }
     /// <summary>The public operation named by this frozen plan, or null for a plan without behavior.
     /// This identifier carries no permission to invoke it.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
     public string? QueryId => Query?.Id;
     /// <summary>A copy of the author's record, for the handle's <c>Block</c>. Informational: the plan does not read it.</summary>
     internal IBlock? Projection { get; set; }

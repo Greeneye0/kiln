@@ -3,7 +3,6 @@
   <PropertyGroup>
     <KilnModId>loyalty</KilnModId>
     <Version>1.0.0</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Loyalty/*.cs" Link="%(Filename)%(Extension)" />

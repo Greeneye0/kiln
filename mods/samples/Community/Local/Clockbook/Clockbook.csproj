@@ -4,7 +4,6 @@
     <KilnModId>clockbook</KilnModId>
     <KilnSide>client</KilnSide>
     <Version>1.0.0</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <Import Project="../../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
 </Project>

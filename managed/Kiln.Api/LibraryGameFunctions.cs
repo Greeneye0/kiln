@@ -9,7 +9,6 @@ namespace Kiln;
 /// <typeparam name="TReply">Portable reply shape validated after cancellation, override or original execution.</typeparam>
 /// <param name="Id">Provider-qualified member name from the contract.</param>
 /// <param name="Contract">Canonical JSON for the input and output shapes, role, effect and allowed modes.</param>
-[Experimental("KILNX036")]
 public readonly record struct LibraryGameFunction<TRequest, TReply>(string Id, string Contract);
 
 internal enum LibraryGameVerdict : byte
@@ -25,7 +24,6 @@ internal enum LibraryGameVerdict : byte
 /// validated reply when the contract allows <c>cancel</c>.</summary>
 /// <typeparam name="TRequest">Portable request shape of the target game function.</typeparam>
 /// <typeparam name="TReply">Portable reply shape of the target game function.</typeparam>
-[Experimental("KILNX036")]
 public readonly struct LibraryGameChange<TRequest, TReply>
 {
     private LibraryGameChange(LibraryGameVerdict verdict, TRequest request, TReply reply)
@@ -67,7 +65,6 @@ internal interface ILibraryOriginal<TRequest, TReply>
 /// original implementation under provider context with contract validation.</summary>
 /// <typeparam name="TRequest">Portable request shape of the target game function.</typeparam>
 /// <typeparam name="TReply">Portable reply shape of the target game function.</typeparam>
-[Experimental("KILNX036")]
 public readonly struct LibraryOriginal<TRequest, TReply>
 {
     private readonly WeakReference<ILibraryOriginal<TRequest, TReply>>? _call;
@@ -90,7 +87,6 @@ public readonly struct LibraryOriginal<TRequest, TReply>
 /// Providers may dispatch hook-only functions even when consumers cannot call them directly.</summary>
 /// <typeparam name="TRequest">Portable request shape of the declared game function.</typeparam>
 /// <typeparam name="TReply">Portable reply shape of the declared game function.</typeparam>
-[Experimental("KILNX036")]
 public readonly struct LibraryGameSource<TRequest, TReply>
 {
     private readonly LibraryToken<TRequest, TReply> _token;
@@ -113,7 +109,6 @@ public readonly struct LibraryGameSource<TRequest, TReply>
 
 /// <summary>Helpers for inspecting a <see cref="LibraryAnswer{T}"/> returned by
 /// <see cref="LibraryOriginal{TRequest, TReply}.Invoke"/> inside an override handler.</summary>
-[Experimental("KILNX036")]
 public static class LibraryAnswerExtensions
 {
     /// <summary>True when <paramref name="answer"/> carries an accepted reply value.</summary>

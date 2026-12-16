@@ -4,7 +4,6 @@
 // subscriber/override/conflict counts, and plain-English override conflict summaries. Raw addresses, RVAs, sigdb symbols,
 // and internal-tier implementation details are never exposed.
 #pragma warning disable KILNX035
-#pragma warning disable KILNX036
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;

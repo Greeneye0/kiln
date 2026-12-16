@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #if KILN_CURRENCY_FIXTURE
-#pragma warning disable KILNX036
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;

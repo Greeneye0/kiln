@@ -179,12 +179,9 @@ public sealed class ModContext
 
     private EmfLua? _emfLua;
     /// <summary>Publish versioned functions and hooks to local scripts in Kiln's bundled EMF Lua host.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
     public EmfLua EmfLua => _emfLua ??= new(this);
 
-    /// <summary>Typed contracts with other mods in this process. Enable <c>mods.community_libraries</c> in
-    /// <c>kiln/kiln.json</c> and restart. Declare or bind members during <see cref="Mod.OnLoad"/>.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
+    /// <summary>Typed contracts with other mods in this process. Declare or bind members during <see cref="Mod.OnLoad"/>.</summary>
     public ModLibraries Libraries { get; internal set; } = ModLibraries.None;
 
     /// <summary>Run heavy work off the tick, on Kiln's own worker threads, attributed to this mod

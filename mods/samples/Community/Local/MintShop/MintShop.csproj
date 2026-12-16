@@ -3,7 +3,6 @@
   <PropertyGroup>
     <KilnModId>mint-shop</KilnModId>
     <Version>1.0.0</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../MintShop/*.cs" Link="%(Filename)%(Extension)" />

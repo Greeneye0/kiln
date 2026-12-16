@@ -93,7 +93,7 @@ public sealed partial class KilnHarness : IDisposable
                     ?? throw new InvalidOperationException("This TestKit needs matching community library components.");
             _mods = new ModManager(_host, ModsDirectory, DataDirectory, new ModManagerOptions
             {
-                Side = _options.CommunityLibraries && _options.Side != HarnessSide.DedicatedServer
+                Side = _options.Side != HarnessSide.DedicatedServer
                     ? ManifestSide.Client : ManifestSide.Server,
                 Libraries = libraries is null ? null : libraries with
                 {

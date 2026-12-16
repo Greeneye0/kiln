@@ -234,7 +234,7 @@ public sealed partial class KilnHarness
         ServiceTick.StartEarlyServices();  // as Kiln.Host: rows a mod reads in OnLoad are decided before it does
         if (_options.CommunityLibraries) _mods.PreparePackageFiles();
         _mods.LoadAll();
-        if (_options.CommunityLibraries && _options.Side == HarnessSide.HostingClient) _mods.StartHosting();
+        if (_options.Side == HarnessSide.HostingClient) _mods.StartHosting();
         Lifecycle.ModsLoaded = true;
         var all = Mods.All;
         _mods.PostEvent(new ModsLoadedEvent(all.Where(e => e.IsLoaded).ToArray(), all.Where(e => !e.IsLoaded).ToArray()));

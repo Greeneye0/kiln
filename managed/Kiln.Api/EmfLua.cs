@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -7,7 +6,6 @@ using System.Text.Json;
 namespace Kiln;
 
 /// <summary>One explicitly published, versioned notification for the bundled EMF Lua host.</summary>
-[Experimental("KILNX036")]
 public sealed class EmfLuaHook
 {
     private readonly WeakReference<EmfLua.Endpoint> _endpoint;
@@ -23,7 +21,6 @@ public sealed class EmfLuaHook
 /// <remarks>Replies and hook notifications are delivered later in the same process and world.
 /// A hook here is a notification the C# provider publishes. It gives the script no control over game execution.
 /// See the <see href="https://frostdev.io/kiln/api/modding/community-libraries.html#publish-an-api-for-emf-lua">Lua example</see>.</remarks>
-[Experimental("KILNX036")]
 public sealed unsafe class EmfLua
 {
     private const int MaxBytes = 16384, CallerBytes = 128;

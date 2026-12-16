@@ -2,7 +2,7 @@
 
 These are independent Kiln mods. Each publishes a package or imports a few named members through a JSON contract. A consumer can compile while the provider is absent. The [SDK project](Shop/Shop.csproj) imports the [pin](../contracts/market.contract.json) and its [manifest](Shop/kiln.mod.json) tells the loader which members it needs. The [mod](../Shop/ShopMod.cs) binds once and queries only during an eligible tick.
 
-Use a matching experimental framework, CLI, checker and SDK. `apiVersion` is the mod API floor: `0.2.63` for existing local members and `0.2.64` for author-defined `gameFunction` members (`Orchard`). It does not name a Kiln distribution. The examples in the parent directory that use `=0.2.63-libraries.1` exercise an older test binding. They share C# source with these projects. Build the projects here to get the correct metadata and assembly pins. Never edit a compiled package to change its target.
+Use a matching framework, CLI, checker and SDK. `apiVersion` is the mod API floor: `0.2.63` for existing local members and `0.2.64` for author-defined `gameFunction` members (`Orchard`). It does not name a Kiln distribution. The examples in the parent directory that use `=0.2.63-libraries.1` exercise an older test binding. They share C# source with these projects. Build the projects here to get the correct metadata and assembly pins. Never edit a compiled package to change its target.
 
 ## Give a modder editable projects
 
@@ -64,7 +64,7 @@ This creates an offline profile. It leaves game selection and the launcher's act
 
 ## Modder test checklist
 
-- Use a disposable world and profile. Keep the previous profile, packages and settings together. Use an isolated server or client with the matching Kiln bundle. Close the game before changing installed files. Preserve unrelated configuration when setting `mods.community_libraries` to `true` in `kiln/kiln.json`.
+- Use a disposable world and profile. Keep the previous profile, packages and settings together. Use an isolated server or client with the matching Kiln bundle. Close the game before changing installed files. Libraries are enabled by default from API `0.2.64`. On API `0.2.63`, set `mods.community_libraries` to `true` in `kiln/kiln.json`.
 - Run Doctor. Resolve any binding, installation, dedicated-server or test-package advice. Confirm the intended profile has no duplicate folder or archive for the same owner. Record the Kiln build, game build, platform, process role and package versions.
 - Start with Market, Shop and Ledger. Check that no price is reported at the menu. Enter a world and expect 100 gold. On fresh starts add Guild, then Loyalty, remove Guild, then remove Loyalty. Expect 95, 85, 90 and 100 respectively. Inspect the listener order. Remove Market in a copy of the profile. Required consumers should fail clearly. Ledger should keep its own tick.
 - Try the role-specific groups separately. Stop and restart a world with a reminder queued. A previous world's message must never appear in the next one. A joined client must never run authority pricing. The travel and currency examples do not move players or spend money.

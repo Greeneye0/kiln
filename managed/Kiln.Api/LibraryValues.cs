@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
-using System.Diagnostics.CodeAnalysis;
 
 namespace Kiln;
 
 /// <summary>Presence is independent of the value. In particular, a present null differs from an absent field.</summary>
-[Experimental("KILNX036")]
 public readonly struct LibraryOptional<T>(T value)
 {
     /// <summary>True when the field was supplied, including an explicitly supplied null.</summary>
@@ -14,7 +12,6 @@ public readonly struct LibraryOptional<T>(T value)
 }
 
 /// <summary>An immutable copy of a portable sequence. Individual contracts can set a lower limit.</summary>
-[Experimental("KILNX036")]
 public sealed class LibraryBytes
 {
     private readonly byte[] _data;
@@ -31,7 +28,6 @@ public sealed class LibraryBytes
 }
 
 /// <summary>Failure codes are stable. Never retry a call with an uncertain outcome automatically.</summary>
-[Experimental("KILNX036")]
 public enum LibraryStatus
 {
     /// <summary>The integration or a required input is unavailable. A default result has this status.</summary>
@@ -69,7 +65,6 @@ public enum LibraryStatus
 }
 
 /// <summary>Whether this attempt reached an implementation and produced a conclusive reply.</summary>
-[Experimental("KILNX036")]
 public enum LibraryOutcome
 {
     /// <summary>The broker refused entry before calling any author code for this request.</summary>
@@ -81,7 +76,6 @@ public enum LibraryOutcome
 }
 
 /// <summary>A provider can answer a request or refuse it. Only the broker can report a transport or lifecycle failure.</summary>
-[Experimental("KILNX036")]
 public readonly struct LibraryAnswer<T>
 {
     private LibraryAnswer(LibraryStatus status, T value) { Status = status; Value = value; }
@@ -94,7 +88,6 @@ public readonly struct LibraryAnswer<T>
 }
 
 /// <summary>A copied value or a bounded failure. No exceptions or provider references cross the boundary.</summary>
-[Experimental("KILNX036")]
 public readonly struct LibraryResult<T>
 {
     private readonly T _value;

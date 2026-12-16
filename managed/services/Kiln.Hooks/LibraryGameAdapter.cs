@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX036
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -9,7 +8,6 @@ namespace Kiln;
 
 /// <summary>High-level outcome of dispatching a game-originated invocation through a
 /// <see cref="LibraryGameSource{TRequest, TReply}"/>.</summary>
-[Experimental("KILNX036")]
 public enum LibraryGameDisposition
 {
     /// <summary>The library dispatch was not entered (for example off-thread, wrong role, pending, stale,
@@ -27,7 +25,6 @@ public enum LibraryGameDisposition
 
 /// <summary>Outcome of routing a game-originated invocation through <see cref="LibraryGameBridge{TRequest, TReply}"/>.</summary>
 /// <typeparam name="TReply">Portable reply type declared in the contract.</typeparam>
-[Experimental("KILNX036")]
 public readonly struct LibraryGameOutcome<TReply>
 {
     internal LibraryGameOutcome(
@@ -127,7 +124,6 @@ public readonly struct LibraryGameOutcome<TReply>
 /// <param name="Ok">True when attached (or accepted pending installation at the next safe tick).</param>
 /// <param name="Reason">Refusal explanation when <paramref name="Ok"/> is false; otherwise null.</param>
 /// <param name="Adapter">Live adapter handle when <paramref name="Ok"/> is true; otherwise null.</param>
-[Experimental("KILNX036")]
 public sealed record LibraryGameAttachResult<TRequest, TReply>(
     bool Ok,
     string? Reason,
@@ -144,7 +140,6 @@ public sealed record LibraryGameAttachResult<TRequest, TReply>(
 /// and direct consumer calls route through the shared <see cref="LibraryGameSource{TRequest, TReply}"/>
 /// dispatch chain once without double-dispatch.
 /// </summary>
-[Experimental("KILNX036")]
 public static class LibraryGameAdapter
 {
     /// <summary>
@@ -532,7 +527,6 @@ internal static class LibraryGameThreadState
 /// </summary>
 /// <typeparam name="TRequest">Portable by-value request type.</typeparam>
 /// <typeparam name="TReply">Portable by-value reply type.</typeparam>
-[Experimental("KILNX036")]
 public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable, ILibraryGameAdapterState
 {
     private readonly ModContext _mod;
@@ -849,7 +843,6 @@ public sealed unsafe class LibraryGameAdapter<TRequest, TReply> : IDisposable, I
 /// </summary>
 /// <typeparam name="TRequest">Portable request shape declared in the member contract.</typeparam>
 /// <typeparam name="TReply">Portable reply shape declared in the member contract.</typeparam>
-[Experimental("KILNX036")]
 public sealed class LibraryGameBridge<TRequest, TReply> : IDisposable, ILibraryGameAdapterState
 {
     private const int InitialScopeCapacity = 8;

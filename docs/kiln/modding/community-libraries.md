@@ -4,8 +4,8 @@ A community library gives other mods a stable name for something your mod does. 
 its pricing code while Shop keeps asking `market:api.quote` for a price. Each mod ships separately.
 The SDK builds Shop from a small JSON contract, so its author never needs Market's DLL.
 
-**Community libraries are experimental and off by default.** Kiln 33.7 ships mod API `0.2.63`.
-The next patch adds [game functions and hooks](#share-a-game-function) in API `0.2.64`.
+**Community libraries are on by default with mod API `0.2.64`.** Install the provider and the mods
+that use it in the same profile. This version adds [game functions and hooks](#share-a-game-function).
 Use the matching host, SDK and checker. A 33.7 host cannot load a `gameFunction` package.
 
 [Enable a library](#enable-a-library), [build a provider](#build-your-first-provider),
@@ -14,20 +14,17 @@ For a walkthrough with the release downloads, see [Community libraries on the wi
 
 ## Enable a library
 
-Stop the game or dedicated server. In that installation's `kiln/kiln.json`, add or update one
-setting inside `mods`. Merge this example into the existing object and preserve your other settings.
+Enable the provider and the mods that use it in the same profile. Run Doctor, restart the game or
+dedicated server, and check `kiln.log` after entering a world. Kiln checks the installed packages
+and their versions. It never downloads missing libraries for you.
 
-```json
-{
-  "mods": {
-    "community_libraries": true
-  }
-}
-```
+On a fresh install or upgrade to API `0.2.64`, no configuration edit is needed. Kiln respects an
+explicit `"community_libraries": false` under `mods` in `kiln/kiln.json`. To undo that choice,
+stop the process, remove that setting or set it to `true`, then restart. To opt out, disable
+dependent mods first and set it to `false`. Keep your other settings intact.
 
-Enable the provider and its consumers together in the same profile. Run Doctor, restart that process
-and enter a test world. Check the current `kiln.log`. To turn support off, stop the process, disable
-the dependent packages, set the value to `false` and restart. See [installation and recovery](library-install.md).
+Kiln 33.7 (API `0.2.63`) requires `"community_libraries": true` under `mods` and supports
+the earlier library contracts only. See [installation and recovery](library-install.md).
 
 Calls stay inside one process and world. An authority member runs on a dedicated server or the hosting
 player's server tick. A client member runs on the local client tick. Installing a library on the server
@@ -69,9 +66,6 @@ use library format 1, binding 1 and an explicit Gate generation. Orchard and its
 The SDK records the binding in the assembly. The exact prerelease `=0.2.63-libraries.1` is for isolated
 tests. Rebuild that source with the matching SDK. Editing the manifest alone cannot retarget it.
 
-To acknowledge the experimental API in a project using these contracts, add
-`<NoWarn>$(NoWarn);KILNX036</NoWarn>` to a property group, as in
-[Shop.csproj](../../../mods/samples/Community/Local/Shop/Shop.csproj).
 Import `Kiln` and `Kiln.Contracts` for the mod snippets.
 
 ## Build your first provider
@@ -200,7 +194,7 @@ alone does not grant access to the underlying game binding.
 An ordinary C# mod can expose selected operations to scripts through `Context.EmfLua`. The
 [PriceBoard provider](../../../mods/samples/Community/EmfQuotes/PriceBoard/PriceBoardMod.cs) and
 [Lua consumer](../../../mods/samples/Community/EmfQuotes/lua_quotes/main.lua) work without other market packages.
-The SDK marks this surface with `KILNX036`. No Advanced or Native flag is needed.
+No Advanced or Native flag is needed.
 
 1. In `OnLoad`, call `Context.EmfLua.Hook("events.quoted", 1)` and keep the returned channel.
    Call `Context.EmfLua.Provide("api.quote", 1, handler)` to register the function. Kiln prefixes both names

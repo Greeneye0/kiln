@@ -4,7 +4,7 @@
     <RootNamespace>Kiln</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591;KILNX028;KILNX031;KILNX036</NoWarn>  <!-- internal helpers use the experimental types -->
+    <NoWarn>$(NoWarn);CS1591;KILNX028;KILNX031</NoWarn>  <!-- internal helpers use the experimental types -->
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Host" />

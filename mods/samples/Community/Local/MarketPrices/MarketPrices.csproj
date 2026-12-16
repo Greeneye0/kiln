@@ -3,7 +3,6 @@
   <PropertyGroup>
     <KilnModId>market</KilnModId>
     <Version>2.5.0</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
     <KilnDeclaredRegistries>false</KilnDeclaredRegistries>
   </PropertyGroup>
   <ItemGroup>

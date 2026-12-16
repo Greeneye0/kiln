@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-using System.Diagnostics.CodeAnalysis;
 
 [assembly: System.Reflection.AssemblyMetadata("Kiln.Library.Runtime.v1", "csharp/1/1/0.2.63")]
 
@@ -8,35 +7,29 @@ namespace Kiln;
 /// <summary>A generated description of a provider call. Bind it through the consumer's mod context.</summary>
 /// <param name="Id">Provider-qualified member name from the contract.</param>
 /// <param name="Contract">Canonical JSON for the exact input and output shapes and call policy.</param>
-[Experimental("KILNX036")]
 public readonly record struct LibraryCall<TRequest, TReply>(string Id, string Contract);
 
 /// <summary>Key for an ordered vote about one subject. The provider declares the default and fault decisions.</summary>
 /// <param name="Id">Provider-qualified decision name.</param>
 /// <param name="Contract">Canonical JSON for the subject and decision policy.</param>
-[Experimental("KILNX036")]
 public readonly record struct LibraryDecision<T>(string Id, string Contract);
 
 /// <summary>Key for a rule that passes a value through a chain of ordered modifiers.</summary>
 /// <param name="Id">Provider-qualified modifier name.</param>
 /// <param name="Contract">Canonical JSON for the subject, value and composition policy.</param>
-[Experimental("KILNX036")]
 public readonly record struct LibraryModifier<T, TValue>(string Id, string Contract);
 
 /// <summary>Key for a fact published by its declared provider to subscribed consumers.</summary>
 /// <param name="Id">Provider-qualified notice name.</param>
 /// <param name="Contract">Canonical JSON for the notice payload and delivery policy.</param>
-[Experimental("KILNX036")]
 public readonly record struct LibraryNotice<T>(string Id, string Contract);
 
 /// <summary>Key for a copied value from a supported game operation. It contains no address or permission.</summary>
 /// <param name="Id">Provider-qualified observation name.</param>
 /// <param name="Contract">Canonical JSON for the copied value and allowed observation phase.</param>
-[Experimental("KILNX036")]
 public readonly record struct LibraryObservation<T>(string Id, string Contract);
 
 /// <summary>Lifecycle of a listener registration, including pending installation and retirement.</summary>
-[Experimental("KILNX036")]
 public enum LibrarySubscriptionState
 {
     /// <summary>Registration was refused or the required operation is unavailable.</summary>
@@ -58,7 +51,6 @@ public enum LibrarySubscriptionState
 /// <param name="Revision">Change marker local to this registration.</param>
 /// <param name="Status">Result code for operations depending on this listener.</param>
 /// <param name="Reason">Human-readable explanation of the current state.</param>
-[Experimental("KILNX036")]
 public readonly record struct LibraryReadiness(LibrarySubscriptionState State, long Revision, LibraryStatus Status, string Reason)
 {
     internal static LibraryReadiness From(LibraryStatus status, string? reason = null)
@@ -83,7 +75,6 @@ public readonly record struct LibraryReadiness(LibrarySubscriptionState State, l
 }
 
 /// <summary>Which local world may execute the operation.</summary>
-[Experimental("KILNX036")]
 public enum LibraryRole
 {
     /// <summary>No eligible world role is available.</summary>
@@ -95,7 +86,6 @@ public enum LibraryRole
 }
 
 /// <summary>Response of one decision listener. The first decisive vote ends the chain.</summary>
-[Experimental("KILNX036")]
 public enum LibraryVote
 {
     /// <summary>Defer to the next listener or the declared default.</summary>
@@ -107,7 +97,6 @@ public enum LibraryVote
 }
 
 /// <summary>Pass preserves the current value. Refuse ends the chain without producing a value.</summary>
-[Experimental("KILNX036")]
 public readonly struct LibraryChange<T>
 {
     private LibraryChange(PointVerdict verdict, T value) { Verdict = verdict; Value = value; }
@@ -122,7 +111,6 @@ public readonly struct LibraryChange<T>
 }
 
 /// <summary>A world token belongs to one owner and one live role. Ask for a fresh one at the start of each action.</summary>
-[Experimental("KILNX036")]
 public readonly struct LibraryWorld : IEquatable<LibraryWorld>
 {
     internal LibraryWorld(LibraryStatus status, object? stamp = null, long epoch = 0, LibraryRole role = LibraryRole.None)
@@ -154,7 +142,6 @@ public readonly struct LibraryWorld : IEquatable<LibraryWorld>
 }
 
 /// <summary>A call bound to this consumer and this provider generation. No automatic retries or rebinding.</summary>
-[Experimental("KILNX036")]
 public readonly struct LibraryBinding<TRequest, TReply>
 {
     private readonly LibraryToken<TRequest, TReply> _token;
@@ -171,7 +158,6 @@ public readonly struct LibraryBinding<TRequest, TReply>
 }
 
 /// <summary>Provider handle for asking the registered voters about a subject.</summary>
-[Experimental("KILNX036")]
 public readonly struct LibraryDecisionSource<T>
 {
     private readonly LibraryToken<T, bool> _token;
@@ -181,7 +167,6 @@ public readonly struct LibraryDecisionSource<T>
 }
 
 /// <summary>Provider handle for applying an ordered chain of changes to a value.</summary>
-[Experimental("KILNX036")]
 public readonly struct LibraryModifierSource<T, TValue>
 {
     private readonly LibraryToken<T, TValue> _token;
@@ -191,7 +176,6 @@ public readonly struct LibraryModifierSource<T, TValue>
 }
 
 /// <summary>Provider handle for publishing facts to the listeners for one notice.</summary>
-[Experimental("KILNX036")]
 public readonly struct LibraryNoticeSource<T>
 {
     private readonly LibraryToken<T, bool> _token;
@@ -201,7 +185,6 @@ public readonly struct LibraryNoticeSource<T>
 }
 
 /// <summary>An owner-bound contribution. Dispose removes this registration even during a callback.</summary>
-[Experimental("KILNX036")]
 public sealed class LibrarySubscription : IDisposable
 {
     private readonly WeakReference<ILibraryRegistration>? _registration;
@@ -228,15 +211,13 @@ public sealed class LibrarySubscription : IDisposable
 /// <summary>Publish or use another mod's C# API in this process. Declare providers and bind imports in
 /// <see cref="Mod.OnLoad"/>. Use the current world on the member's declared tick.</summary>
 /// <remarks>
-/// <para>Off by default. Set <c>mods.community_libraries</c> to <c>true</c> in <c>kiln/kiln.json</c> and
-/// restart. Enable both packages in the same profile. Declare the provider in <c>dependencies</c> and each
+/// <para>Community libraries are on by default. Enable both packages in the same profile. Declare the provider in <c>dependencies</c> and each
 /// imported member in <c>libraries.uses</c>. A missing optional integration returns an unavailable handle.</para>
 /// <para>Use a call for a synchronous reply, a decision for a vote, a modifier to adjust a value and a notice
 /// to publish a fact. A library does not automatically install packages or send calls across the network.</para>
 /// <para>See the <see href="https://frostdev.io/kiln/wiki/community-libraries">setup walkthrough</see> and
 /// <see href="https://frostdev.io/kiln/api/modding/community-libraries.html#import-only-what-you-use">C# consumer example</see>.</para>
 /// </remarks>
-[Experimental("KILNX036")]
 public sealed class ModLibraries
 {
     internal static readonly ModLibraries None = new(null);

@@ -10235,7 +10235,7 @@
       "community-libraries": {
         "api": "Te mody wymagają nowszej wersji Kiln. Zaktualizuj Kiln lub wyłącz następujące mody: {mods}.",
         "title": "Biblioteki społeczności wymagają konfiguracji lub sprawdzenia",
-        "text": "Pakiety bibliotek społeczności wymagają zweryfikowanego pakietu Kiln z pasującymi plikami hosta i API, włączonego mods.community_libraries w kiln/kiln.json oraz zgodnych dostawców."
+        "text": "Od wersji API 0.2.64 biblioteki społeczności są domyślnie włączone. Sprawdź zainstalowaną wersję Kiln, ustawienia bibliotek i wymaganych dostawców."
       },
       "mixed-components": {
         "title": "Mieszane lub niekompletne składniki loadera w folderze gry",

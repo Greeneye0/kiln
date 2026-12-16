@@ -13,7 +13,6 @@
     <Version>0.1.0</Version>
     <Description>KilnLibrary1, a Kiln community library.</Description>
     <!-- <PackageLicenseExpression>MIT</PackageLicenseExpression>   the licence others may use it under (kiln.mod.json "license") -->
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
 <!--#if (hasServer)-->
     <KilnServer>KILN_SERVER</KilnServer>
 <!--#endif-->

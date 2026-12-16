@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #if KILN_PRODUCT_FIXTURE
-#pragma warning disable KILNX036
 using Kiln.TestKit;
 using Xunit;
 

@@ -297,7 +297,6 @@ cat > "$work/AcmeShop/AcmeShop.csproj" <<XML
     <KilnModId>acme-shop</KilnModId>
     <KilnModName>AcmeShop</KilnModName>
     <Version>0.1.0</Version>
-    <NoWarn>\$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <KilnLibraryReference Include="contracts/acme-market.contract.json" />
@@ -392,7 +391,6 @@ cat > "$work/AcmeWatcher/AcmeWatcher.csproj" <<XML
     <KilnModId>acme-watcher</KilnModId>
     <KilnModName>AcmeWatcher</KilnModName>
     <Version>0.1.0</Version>
-    <NoWarn>\$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <KilnLibraryReference Include="contracts/acme-market.contract.json" />
@@ -469,7 +467,6 @@ cat > "$work/AcmeMarketDouble/AcmeMarketDouble.csproj" <<XML
   <PropertyGroup>
     <KilnModId>acme-market</KilnModId>
     <Version>0.1.0</Version>
-    <NoWarn>\$(NoWarn);KILNX036</NoWarn>
     <KilnLibraryTestContract>contracts/acme-market.contract.json</KilnLibraryTestContract>
   </PropertyGroup>
 </Project>
@@ -620,16 +617,6 @@ echo "=== 10. Verify distributed Kiln.TestKit via kiln-unit-test AND archive-onl
 iso_dotnet new kiln-unit-test -n PackedUnitTests -o "$work/PackedUnitTests" \
     --mod ../AcmeMarket/AcmeMarket.csproj --feed "$feed" --debug:custom-hive "$iso_hive"
 rewrite_org "$work/PackedUnitTests/nuget.config" "$deps_feed"
-python3 - "$work/PackedUnitTests/PackedUnitTests.csproj" <<'PY'
-import pathlib, sys
-p = pathlib.Path(sys.argv[1])
-text = p.read_text(encoding="utf-8").replace(
-    "</PropertyGroup>",
-    "    <NoWarn>$(NoWarn);KILNX036</NoWarn>\n  </PropertyGroup>",
-    1,
-)
-p.write_text(text, encoding="utf-8")
-PY
 cat > "$work/PackedUnitTests/ModTests.cs" <<'CS'
 using Kiln;
 using Kiln.TestKit;
@@ -671,7 +658,6 @@ cat > "$work/ArchiveOnlyTests/ArchiveOnlyTests.csproj" <<XML
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <NoWarn>\$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Kiln.TestKit" Version="$version" />

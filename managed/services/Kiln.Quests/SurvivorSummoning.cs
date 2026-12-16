@@ -173,9 +173,7 @@ internal static unsafe class SurvivorStaffDispatch
                 if (ev.Canceled && !sub.ReceiveCanceled) continue;
                 var mod = sub.Mod;
                 if (mod is { Alive: false }) continue;
-#pragma warning disable KILNX036
                 using var admission = new ModLibraries.EventAdmission(mod?.Libraries);
-#pragma warning restore KILNX036
                 if (admission.Refused || !sub.Active) continue;
                 var previous = ev.Canceled;
                 ModContext.CurrentMod = mod;

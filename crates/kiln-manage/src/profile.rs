@@ -1279,7 +1279,7 @@ fn preview_with(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool,
             managed_env.api.clone_from(&verified.api);
             warnings.push("Community libraries have a matching installation. This is a static preview. Check the running host for live status.".into());
         } else {
-            warnings.push("Community library runtime unverified. Select an installed bundle with matching host and API files, enable mods.community_libraries in kiln.json and restart.".into());
+            warnings.push("Community library runtime unverified. Use matching host and API files. Check Doctor for missing providers or disabled library support.".into());
         }
         target
     } else { None };

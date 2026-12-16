@@ -19,7 +19,6 @@ def consumer(name, side, providers, sdk):
     ET.SubElement(props, "KilnModId").text = name.lower()
     ET.SubElement(props, "KilnSide").text = side
     ET.SubElement(props, "Version").text = "1.0.0"
-    ET.SubElement(props, "NoWarn").text = "$(NoWarn);KILNX036"
     items = ET.SubElement(project, "ItemGroup")
     uses, statements, dependencies = [], [], {}
     for folder in providers:

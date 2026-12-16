@@ -8485,7 +8485,7 @@
       "community-libraries": {
         "api": "이 모드에는 더 최신 버전의 Kiln이 필요합니다. Kiln을 업데이트하거나 {mods} 모드를 비활성화하세요.",
         "title": "커뮤니티 라이브러리에 설정 또는 확인이 필요합니다",
-        "text": "커뮤니티 라이브러리 패키지는 일치하는 호스트 및 API 파일이 있는 검증된 Kiln 번들, kiln/kiln.json의 mods.community_libraries 활성화, 호환 가능한 공급자가 필요합니다."
+        "text": "API 0.2.64부터 커뮤니티 라이브러리가 기본으로 활성화됩니다. 설치된 Kiln 버전, 라이브러리 설정 및 필요한 제공자를 확인하세요."
       },
       "mixed-components": {
         "title": "게임 폴더에 혼합되거나 불완전한 로더 구성 요소가 있습니다",

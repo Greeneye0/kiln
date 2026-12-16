@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX036
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json.Nodes;

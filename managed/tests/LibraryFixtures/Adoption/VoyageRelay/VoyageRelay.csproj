@@ -6,7 +6,6 @@
     <Version>1.0.0</Version>
     <Version Condition="'$(Edition)' == 'Forward'">1.1.0</Version>
     <Version Condition="'$(Edition)' == 'Missing'">1.1.1</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
     <DefineConstants Condition="'$(Edition)' == 'Forward' or '$(Edition)' == 'Missing'">$(DefineConstants);FORWARD</DefineConstants>
     <DefineConstants Condition="'$(Edition)' == 'Missing'">$(DefineConstants);MISSING_SERVICE</DefineConstants>
     <KilnManifestSource>$(MSBuildProjectDirectory)/original.json</KilnManifestSource>

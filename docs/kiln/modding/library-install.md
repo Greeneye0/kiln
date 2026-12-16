@@ -89,9 +89,9 @@ A successful check reports `imagesChecked: true` and `runtimeVerified: false`. T
 
 ## Try the reviewed group
 
-C# libraries are **off by default**. See [Enable a library](community-libraries.md#enable-a-library) for the JSON setting.
+C# libraries are **on by default** from API `0.2.64`. See [Enable a library](community-libraries.md#enable-a-library) for older runtimes and explicit opt-outs.
 
-The review workspace is separate from the launcher's active profile. To exercise a group, use a disposable installation and a new world. Stop its game or server, save the current profile and settings, then enable the boolean `mods.community_libraries` in that installation's `kiln/kiln.json`. Keep other settings intact.
+The review workspace is separate from the launcher's active profile. To exercise a group, use a disposable installation and a new world. Stop its game or server and save the current profile and settings.
 
 1. In the launcher select the test installation and a clean profile. Add all the `.kiln` files named by that group's lock together. Compare the IDs, versions and hashes with the approved sources. Enable the intended selection only. The launcher can resolve other enabled packages too, so recheck the selection if anything else is present.
 2. For a test installation with [drop-ins enabled](manifest.md#what-the-loader-does-forges-modsorter--dependency-checks), you can instead place those same archives directly in `kiln/mods/`. Use just one source per mod. A folder with the same ID takes precedence over an archive. The lock, contracts, checker and source ZIP stay outside the mods directory.

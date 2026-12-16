@@ -1,6 +1,6 @@
 # Community library contracts
 
-The experimental C# binding uses format 1, binding 1 and the mod API floor `0.2.63`. Declaring or importing a [`gameFunction`](community-libraries.md#share-a-game-function) requires `0.2.64`. The package, compiled assembly and installed host must agree. The exact constraint `=0.2.63-libraries.1` names the older test host only. Rebuild the project for the installed SDK without changing the package's Gate generation. Use one copy per ID.
+The C# binding uses format 1, binding 1 and the mod API floor `0.2.63`. Declaring or importing a [`gameFunction`](community-libraries.md#share-a-game-function) requires `0.2.64`. The package, compiled assembly and installed host must agree. The exact constraint `=0.2.63-libraries.1` names the older test host only. Rebuild the project for the installed SDK without changing the package's Gate generation. Use one copy per ID.
 
 The [installed examples](../../../mods/samples/Community/Local/README.md) use ordinary manifests. The [contract vectors](../../../schema/fixtures/libraries/) also cover the older binding. The public ID is the admitted package ID, a colon and a case-sensitive local name with at least two lower-camel segments. The package resolver supplies the owner. A C# namespace is just a spelling aid.
 

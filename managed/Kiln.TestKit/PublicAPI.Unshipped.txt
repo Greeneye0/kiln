@@ -1,1 +1,7 @@
 #nullable enable
+*REMOVED*[KILNX036]Kiln.TestKit.KilnHarness.LoadLibraryPackage(string! path) -> Kiln.TestKit.ModHandle!
+*REMOVED*[KILNX036]Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.get -> bool
+*REMOVED*[KILNX036]Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.init -> void
+Kiln.TestKit.KilnHarness.LoadLibraryPackage(string! path) -> Kiln.TestKit.ModHandle!
+Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.get -> bool
+Kiln.TestKit.KilnHarnessOptions.CommunityLibraries.init -> void

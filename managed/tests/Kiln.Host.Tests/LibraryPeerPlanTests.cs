@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #if KILN_PEER_FIXTURE
-#pragma warning disable KILNX036
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 using Xunit;

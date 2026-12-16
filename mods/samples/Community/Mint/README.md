@@ -36,8 +36,7 @@ same value cannot revive a ticket from an old stage. For a live named edit see
 
 ## Run the disposable example
 
-Use the private `=0.2.63-libraries.1` test target with experimental diagnostic
-`KILNX036` acknowledged. The [fixture script](../../../../managed/tests/LibraryFixtures/currencies.sh)
+Use the private `=0.2.63-libraries.1` test target. The [fixture script](../../../../managed/tests/LibraryFixtures/currencies.sh)
 uses .NET 10, Python 3 and a Linux C++20 compiler. Run it through the shared wave
 runner with `exec`, `--need dotnet` and a new directory under `KILN_OUT`.
 It builds Mint Shop before Mint, compares the generated contract and documentation

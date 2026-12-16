@@ -2,7 +2,7 @@
 
 Package `1.0.0` · contract format 1 · C# binding 1
 
-This experimental C# API requires a qualified host. Check each language adapter separately.
+Use the matching Kiln runtime and SDK. Check each language adapter separately.
 
 Pin `clockbook.contract.json` with a `KilnLibraryReference` item. Add a direct dependency on `clockbook`
 using a compatible package range such as `=1.0.0`. Declare each member you use

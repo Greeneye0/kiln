@@ -24,6 +24,21 @@ pub(crate) enum InstallIssue {
     Files,
 }
 
+/// Absence inherits the installed host's default. Malformed settings never enable a package.
+pub(crate) fn library_setting(game: &Path) -> Result<Option<bool>, InstallIssue> {
+    use InstallIssue::Settings;
+    let text = match std::fs::read_to_string(game.join("kiln/kiln.json")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(Settings),
+    };
+    let root = crate::jsonc::parse_tree(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|_| Settings)?;
+    if !root.is_object() { return Err(Settings); }
+    let Some(mods) = root.get("mods") else { return Ok(None) };
+    if !mods.is_object() { return Err(Settings); }
+    mods.get("community_libraries").map(|s| s.as_bool().ok_or(Settings)).transpose()
+}
+
 impl Target {
     pub(crate) fn installed(dirs: &DataDirs, game: &Path, side: RunSide) -> Option<Self> {
         Self::installation(dirs, game, side).ok()
@@ -31,13 +46,8 @@ impl Target {
 
     pub(crate) fn installation(dirs: &DataDirs, game: &Path, side: RunSide) -> Result<Self, InstallIssue> {
         use InstallIssue::*;
-        let text = std::fs::read_to_string(game.join("kiln/kiln.json")).map_err(|e|
-            if e.kind() == std::io::ErrorKind::NotFound { Off } else { Settings })?;
-        let settings = crate::jsonc::parse_tree(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|_| Settings)?;
-        if !settings.is_object() { return Err(Settings); }
-        let mods = settings.get("mods").ok_or(Off)?;
-        if !mods.is_object() { return Err(Settings); }
-        if !mods.get("community_libraries").ok_or(Off)?.as_bool().ok_or(Settings)? { return Err(Off); }
+        let setting = library_setting(game)?;
+        if setting == Some(false) { return Err(Off); }
         let receipt = crate::install::read_receipt(game).map_err(|_| Receipt)?.ok_or(Receipt)?;
         if receipt.format != 1 { return Err(Receipt); }
         if receipt.side != side { return Err(Side); }
@@ -45,6 +55,8 @@ impl Target {
         if receipt.runtime.sha256.as_deref().ok_or(Receipt)? != bundle.sha256 { return Err(Bundle); }
         let manifest = crate::bundle::read(&bundle.file).map_err(|_| Bundle)?;
         if !Self::supported(&manifest) || !manifest.files.iter().any(|f| f.path == MARKER) { return Err(Binding); }
+        // The 33.7 host (API 0.2.63) required an explicit opt-in, including after a rollback.
+        if setting.is_none() && manifest.api.as_deref() == Some(LOCAL_API) { return Err(Off); }
         Self::matching_files(game, &receipt, &manifest).ok_or(Files)
     }
 
@@ -294,6 +306,17 @@ mod tests {
         // 0.2.64 installed runtime admits both 0.2.63 (market) and 0.2.64 gameFunction (orchard, harvester) with clean Doctor.
         let (_t64, dirs64, game64, server64, profile64) = setup("0.2.64");
         assert_eq!(Target::installed(&dirs64, &game64, RunSide::Server).unwrap().api, "0.2.64");
+        let settings = game64.join("kiln/kiln.json");
+        fs::write(&settings, r#"{"mods":{"community_libraries":false}}"#).unwrap();
+        assert_eq!(Target::installation(&dirs64, &game64, RunSide::Server), Err(InstallIssue::Off));
+        fs::write(&settings, r#"{"mods":{"community_libraries":1}}"#).unwrap();
+        assert_eq!(Target::installation(&dirs64, &game64, RunSide::Server), Err(InstallIssue::Settings));
+        for text in ["{}", r#"{"mods":{}}"#, r#"{"mods":{"hosted":true}}"#] {
+            fs::write(&settings, text).unwrap();
+            assert!(Target::installed(&dirs64, &game64, RunSide::Server).is_some());
+        }
+        fs::remove_file(&settings).unwrap();
+        assert!(Target::installed(&dirs64, &game64, RunSide::Server).is_some());
         let preview64 = crate::profile::resolve_preview_in(&dirs64, &profile64, RunSide::Server, Some(&game64)).unwrap().kiln;
         assert_eq!(preview64.order, ["market", "orchard", "harvester"], "{:?}", preview64.rejected);
         let findings64: Vec<_> = crate::doctor::scan(&crate::doctor::ScanInput {

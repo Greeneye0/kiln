@@ -1,57 +1,57 @@
 #nullable enable
-[KILNX036]Kiln.LibraryGameAdapter
-[KILNX036]Kiln.LibraryGameAdapter<TRequest, TReply>
-[KILNX036]Kiln.LibraryGameAdapter<TRequest, TReply>.Dispatch(Kiln.LibraryWorld world, TRequest request) -> Kiln.LibraryResult<TReply>
-[KILNX036]Kiln.LibraryGameAdapter<TRequest, TReply>.Dispose() -> void
-[KILNX036]Kiln.LibraryGameAdapter<TRequest, TReply>.HookReason.get -> string?
-[KILNX036]Kiln.LibraryGameAdapter<TRequest, TReply>.HookState.get -> Kiln.HookRegistrationState
-[KILNX036]Kiln.LibraryGameAdapter<TRequest, TReply>.Id.get -> string!
-[KILNX036]Kiln.LibraryGameAdapter<TRequest, TReply>.Reason.get -> string!
-[KILNX036]Kiln.LibraryGameAdapter<TRequest, TReply>.Role.get -> Kiln.LibraryRole
-[KILNX036]Kiln.LibraryGameAdapter<TRequest, TReply>.Status.get -> Kiln.LibraryStatus
-[KILNX036]Kiln.LibraryGameAdapter<TRequest, TReply>.Symbol.get -> string!
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>.<Clone>$() -> Kiln.LibraryGameAttachResult<TRequest, TReply>!
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>.Adapter.get -> Kiln.LibraryGameAdapter<TRequest, TReply>?
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>.Adapter.init -> void
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>.Deconstruct(out bool Ok, out string? Reason, out Kiln.LibraryGameAdapter<TRequest, TReply>? Adapter) -> void
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>.Equals(Kiln.LibraryGameAttachResult<TRequest, TReply>? other) -> bool
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>.LibraryGameAttachResult(bool Ok, string? Reason, Kiln.LibraryGameAdapter<TRequest, TReply>? Adapter) -> void
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>.Ok.get -> bool
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>.Ok.init -> void
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>.Pending.get -> bool
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>.Reason.get -> string?
-[KILNX036]Kiln.LibraryGameAttachResult<TRequest, TReply>.Reason.init -> void
-[KILNX036]Kiln.LibraryGameBridge<TRequest, TReply>
-[KILNX036]Kiln.LibraryGameBridge<TRequest, TReply>.Dispatch(Kiln.LibraryWorld world, TRequest request) -> Kiln.LibraryResult<TReply>
-[KILNX036]Kiln.LibraryGameBridge<TRequest, TReply>.DispatchFromGame(TRequest request, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>! invokeOriginal) -> Kiln.LibraryGameOutcome<TReply>
-[KILNX036]Kiln.LibraryGameBridge<TRequest, TReply>.Dispose() -> void
-[KILNX036]Kiln.LibraryGameBridge<TRequest, TReply>.Id.get -> string!
-[KILNX036]Kiln.LibraryGameBridge<TRequest, TReply>.Reason.get -> string!
-[KILNX036]Kiln.LibraryGameBridge<TRequest, TReply>.Role.get -> Kiln.LibraryRole
-[KILNX036]Kiln.LibraryGameBridge<TRequest, TReply>.Status.get -> Kiln.LibraryStatus
-[KILNX036]Kiln.LibraryGameDisposition
-[KILNX036]Kiln.LibraryGameDisposition.Declined = 2 -> Kiln.LibraryGameDisposition
-[KILNX036]Kiln.LibraryGameDisposition.Granted = 1 -> Kiln.LibraryGameDisposition
-[KILNX036]Kiln.LibraryGameDisposition.Ignored = 0 -> Kiln.LibraryGameDisposition
-[KILNX036]Kiln.LibraryGameOutcome<TReply>
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.Declined.get -> bool
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.Disposition.get -> Kiln.LibraryGameDisposition
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.Granted.get -> bool
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.Ignored.get -> bool
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.LibraryGameOutcome() -> void
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.OriginalAnswer.get -> Kiln.LibraryAnswer<TReply>
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.OriginalInvoked.get -> bool
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.Passthrough.get -> bool
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.Result.get -> Kiln.LibraryResult<TReply>
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.Status.get -> Kiln.LibraryStatus
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.TryGetOriginalValue(out TReply value) -> bool
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.TryGetValue(out TReply value) -> bool
-[KILNX036]Kiln.LibraryGameOutcome<TReply>.Value.get -> TReply
-[KILNX036]override Kiln.LibraryGameAttachResult<TRequest, TReply>.Equals(object? obj) -> bool
-[KILNX036]override Kiln.LibraryGameAttachResult<TRequest, TReply>.GetHashCode() -> int
-[KILNX036]override Kiln.LibraryGameAttachResult<TRequest, TReply>.ToString() -> string!
-[KILNX036]static Kiln.LibraryGameAdapter.Attach<TRequest, TReply>(Kiln.ModLibraries! libraries, Kiln.LibraryGameFunction<TRequest, TReply> key, Kiln.SigDescriptor! descriptor, int priority = 0, TReply declinedReturn = default(TReply)) -> Kiln.LibraryGameAttachResult<TRequest, TReply>!
-[KILNX036]static Kiln.LibraryGameAdapter.Create<TRequest, TReply>(Kiln.ModLibraries! libraries, Kiln.LibraryGameFunction<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>? directOriginal = null) -> Kiln.LibraryGameBridge<TRequest, TReply>!
-[KILNX036]static Kiln.LibraryGameAttachResult<TRequest, TReply>.operator !=(Kiln.LibraryGameAttachResult<TRequest, TReply>? left, Kiln.LibraryGameAttachResult<TRequest, TReply>? right) -> bool
-[KILNX036]static Kiln.LibraryGameAttachResult<TRequest, TReply>.operator ==(Kiln.LibraryGameAttachResult<TRequest, TReply>? left, Kiln.LibraryGameAttachResult<TRequest, TReply>? right) -> bool
+Kiln.LibraryGameAdapter
+Kiln.LibraryGameAdapter<TRequest, TReply>
+Kiln.LibraryGameAdapter<TRequest, TReply>.Dispatch(Kiln.LibraryWorld world, TRequest request) -> Kiln.LibraryResult<TReply>
+Kiln.LibraryGameAdapter<TRequest, TReply>.Dispose() -> void
+Kiln.LibraryGameAdapter<TRequest, TReply>.HookReason.get -> string?
+Kiln.LibraryGameAdapter<TRequest, TReply>.HookState.get -> Kiln.HookRegistrationState
+Kiln.LibraryGameAdapter<TRequest, TReply>.Id.get -> string!
+Kiln.LibraryGameAdapter<TRequest, TReply>.Reason.get -> string!
+Kiln.LibraryGameAdapter<TRequest, TReply>.Role.get -> Kiln.LibraryRole
+Kiln.LibraryGameAdapter<TRequest, TReply>.Status.get -> Kiln.LibraryStatus
+Kiln.LibraryGameAdapter<TRequest, TReply>.Symbol.get -> string!
+Kiln.LibraryGameAttachResult<TRequest, TReply>
+Kiln.LibraryGameAttachResult<TRequest, TReply>.<Clone>$() -> Kiln.LibraryGameAttachResult<TRequest, TReply>!
+Kiln.LibraryGameAttachResult<TRequest, TReply>.Adapter.get -> Kiln.LibraryGameAdapter<TRequest, TReply>?
+Kiln.LibraryGameAttachResult<TRequest, TReply>.Adapter.init -> void
+Kiln.LibraryGameAttachResult<TRequest, TReply>.Deconstruct(out bool Ok, out string? Reason, out Kiln.LibraryGameAdapter<TRequest, TReply>? Adapter) -> void
+Kiln.LibraryGameAttachResult<TRequest, TReply>.Equals(Kiln.LibraryGameAttachResult<TRequest, TReply>? other) -> bool
+Kiln.LibraryGameAttachResult<TRequest, TReply>.LibraryGameAttachResult(bool Ok, string? Reason, Kiln.LibraryGameAdapter<TRequest, TReply>? Adapter) -> void
+Kiln.LibraryGameAttachResult<TRequest, TReply>.Ok.get -> bool
+Kiln.LibraryGameAttachResult<TRequest, TReply>.Ok.init -> void
+Kiln.LibraryGameAttachResult<TRequest, TReply>.Pending.get -> bool
+Kiln.LibraryGameAttachResult<TRequest, TReply>.Reason.get -> string?
+Kiln.LibraryGameAttachResult<TRequest, TReply>.Reason.init -> void
+Kiln.LibraryGameBridge<TRequest, TReply>
+Kiln.LibraryGameBridge<TRequest, TReply>.Dispatch(Kiln.LibraryWorld world, TRequest request) -> Kiln.LibraryResult<TReply>
+Kiln.LibraryGameBridge<TRequest, TReply>.DispatchFromGame(TRequest request, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>! invokeOriginal) -> Kiln.LibraryGameOutcome<TReply>
+Kiln.LibraryGameBridge<TRequest, TReply>.Dispose() -> void
+Kiln.LibraryGameBridge<TRequest, TReply>.Id.get -> string!
+Kiln.LibraryGameBridge<TRequest, TReply>.Reason.get -> string!
+Kiln.LibraryGameBridge<TRequest, TReply>.Role.get -> Kiln.LibraryRole
+Kiln.LibraryGameBridge<TRequest, TReply>.Status.get -> Kiln.LibraryStatus
+Kiln.LibraryGameDisposition
+Kiln.LibraryGameDisposition.Declined = 2 -> Kiln.LibraryGameDisposition
+Kiln.LibraryGameDisposition.Granted = 1 -> Kiln.LibraryGameDisposition
+Kiln.LibraryGameDisposition.Ignored = 0 -> Kiln.LibraryGameDisposition
+Kiln.LibraryGameOutcome<TReply>
+Kiln.LibraryGameOutcome<TReply>.Declined.get -> bool
+Kiln.LibraryGameOutcome<TReply>.Disposition.get -> Kiln.LibraryGameDisposition
+Kiln.LibraryGameOutcome<TReply>.Granted.get -> bool
+Kiln.LibraryGameOutcome<TReply>.Ignored.get -> bool
+Kiln.LibraryGameOutcome<TReply>.LibraryGameOutcome() -> void
+Kiln.LibraryGameOutcome<TReply>.OriginalAnswer.get -> Kiln.LibraryAnswer<TReply>
+Kiln.LibraryGameOutcome<TReply>.OriginalInvoked.get -> bool
+Kiln.LibraryGameOutcome<TReply>.Passthrough.get -> bool
+Kiln.LibraryGameOutcome<TReply>.Result.get -> Kiln.LibraryResult<TReply>
+Kiln.LibraryGameOutcome<TReply>.Status.get -> Kiln.LibraryStatus
+Kiln.LibraryGameOutcome<TReply>.TryGetOriginalValue(out TReply value) -> bool
+Kiln.LibraryGameOutcome<TReply>.TryGetValue(out TReply value) -> bool
+Kiln.LibraryGameOutcome<TReply>.Value.get -> TReply
+override Kiln.LibraryGameAttachResult<TRequest, TReply>.Equals(object? obj) -> bool
+override Kiln.LibraryGameAttachResult<TRequest, TReply>.GetHashCode() -> int
+override Kiln.LibraryGameAttachResult<TRequest, TReply>.ToString() -> string!
+static Kiln.LibraryGameAdapter.Attach<TRequest, TReply>(Kiln.ModLibraries! libraries, Kiln.LibraryGameFunction<TRequest, TReply> key, Kiln.SigDescriptor! descriptor, int priority = 0, TReply declinedReturn = default(TReply)) -> Kiln.LibraryGameAttachResult<TRequest, TReply>!
+static Kiln.LibraryGameAdapter.Create<TRequest, TReply>(Kiln.ModLibraries! libraries, Kiln.LibraryGameFunction<TRequest, TReply> key, System.Func<TRequest, Kiln.LibraryAnswer<TReply>>? directOriginal = null) -> Kiln.LibraryGameBridge<TRequest, TReply>!
+static Kiln.LibraryGameAttachResult<TRequest, TReply>.operator !=(Kiln.LibraryGameAttachResult<TRequest, TReply>? left, Kiln.LibraryGameAttachResult<TRequest, TReply>? right) -> bool
+static Kiln.LibraryGameAttachResult<TRequest, TReply>.operator ==(Kiln.LibraryGameAttachResult<TRequest, TReply>? left, Kiln.LibraryGameAttachResult<TRequest, TReply>? right) -> bool

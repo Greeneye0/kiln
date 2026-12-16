@@ -3,7 +3,6 @@
   <PropertyGroup>
     <KilnModId>voyager</KilnModId>
     <Version>1.0.0</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
     <KilnSigs>false</KilnSigs>
     <Fixtures>$(MSBuildProjectDirectory)/../../../../../schema/fixtures/libraries</Fixtures>
     <KilnManifestSource>$(Fixtures)/voyager.json</KilnManifestSource>

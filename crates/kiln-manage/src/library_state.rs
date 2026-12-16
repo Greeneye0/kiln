@@ -131,7 +131,7 @@ fn result(s: &str) -> bool {
 
 pub const UNSUPPORTED_REMEDY: &str = "Use a verified runtime that supports this binding.";
 pub const UNSUPPORTED_LOCAL_REMEDY: &str =
-    "Use a verified runtime with matching components, enable mods.community_libraries in kiln.json and restart.";
+    "Use matching Kiln components. If mods.community_libraries is disabled in kiln.json, turn it on and restart.";
 pub const WITHDRAWN_REMEDY: &str = "The consumer removed its listener. No action is needed.";
 pub const REMOVED_FAILED_REMEDY: &str = "The removed listener failed. Correct the handler and reload its owner.";
 pub const PROVIDER_FAULT_REMEDY: &str =
@@ -297,7 +297,8 @@ impl Member {
         };
         let listener_kind = matches!(self.kind.as_str(), "modifier" | "decision" | "notice" | "gameFunction");
         let remedy_ok = self.remedy == advice
-            || (self.status == "Unsupported" && field.is_none() && self.remedy == UNSUPPORTED_LOCAL_REMEDY)
+            || (self.status == "Unsupported" && field.is_none() && matches!(self.remedy.as_str(),
+                UNSUPPORTED_LOCAL_REMEDY | "Use a verified runtime with matching components, enable mods.community_libraries in kiln.json and restart."))
             || (self.status == "Unbound" && importing && field.is_none() && listener_kind
                 && matches!(self.remedy.as_str(), WITHDRAWN_REMEDY | REMOVED_FAILED_REMEDY))
             || (self.status == "Unavailable" && field.is_none()

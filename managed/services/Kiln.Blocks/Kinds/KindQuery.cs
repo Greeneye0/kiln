@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX036
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -67,7 +65,7 @@ public sealed partial class BlockCompileContext
 {
     /// <summary>Freeze a typed authority query and an integer request alongside this plan's products.
     /// Compiling never calls the operation. The consumer must import it and bind it during setup.</summary>
-    [Experimental("KILNX036"), AnyThread]
+    [AnyThread]
     public BlockPlan PlanQuery(string primaryKey, IReadOnlyList<BlockProduct> products, LibraryCall<int, int> query, int request)
     {
         Live();
@@ -80,7 +78,7 @@ public static partial class Blocks
     /// <summary>Ask the applied block's authority query with its frozen input. Use a binding
     /// made by the block's own consumer in OnLoad. While content waits or replays, wait
     /// for application before trying again. This does not submit, edit or remove blocks.</summary>
-    [Experimental("KILNX036"), TickThreadOnly, RequiresCapability("blocks.compile")]
+    [TickThreadOnly, RequiresCapability("blocks.compile")]
     public static LibraryResult<int> Query(BlockHandle block, LibraryBinding<int, int> binding, LibraryWorld world)
     {
         ArgumentNullException.ThrowIfNull(block);

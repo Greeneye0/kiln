@@ -8770,7 +8770,7 @@
       "community-libraries": {
         "api": "这些模组需要更新版本的 Kiln。请更新 Kiln 或禁用 {mods}。",
         "title": "社区库需要设置或检查",
-        "text": "社区库模组需要经过验证且主机和 API 文件匹配的 Kiln 运行时包、在 kiln/kiln.json 中启用 mods.community_libraries，以及兼容的提供方。"
+        "text": "从 API 0.2.64 开始，社区库默认启用。请检查已安装的 Kiln 版本、库设置和所需的提供方。"
       },
       "mixed-components": {
         "title": "游戏文件夹中存在混合或不完整的加载器组件",

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #if KILN_OBSERVATION_FIXTURE
-#pragma warning disable KILNX036
 using Xunit;
 using static Kiln.Host.LibraryActionMode;
 using static Kiln.Host.Tests.LibraryActionBridge;

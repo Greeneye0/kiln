@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX036
 using Xunit;
 
 namespace Kiln.Host.Tests;

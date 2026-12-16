@@ -23,10 +23,9 @@ public sealed class KilnHarnessOptions
     /// world, the client world) and on which thread (#82). The other fakes are the same on every side.</summary>
     public HarnessSide Side { get; init; } = HarnessSide.DedicatedServer;
 
-    /// <summary>Admit experimental local query, rule and notification contracts. The harness
+    /// <summary>Admit installed community library contracts by default. The harness
     /// waits for its fake world to load. This does not enable physical mappings or mutations.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
-    public bool CommunityLibraries { get; init; }
+    public bool CommunityLibraries { get; init; } = true;
 
     // Internal integration tests retain the prerelease negative controls.
     internal bool FixtureLibraries { get; init; }

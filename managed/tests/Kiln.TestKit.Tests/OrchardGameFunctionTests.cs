@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma warning disable KILNX031
 #pragma warning disable KILNX035
-#pragma warning disable KILNX036
 using System.IO.Compression;
 using System.Text.Json;
 using Kiln.Registry;
@@ -74,7 +73,6 @@ public sealed class OrchardGameFunctionTests
         var dir = RequirePackages();
         using var kiln = new KilnHarness(new KilnHarnessOptions
         {
-            CommunityLibraries = true,
             Side = side,
             WaitForWorldRunning = true,
         });

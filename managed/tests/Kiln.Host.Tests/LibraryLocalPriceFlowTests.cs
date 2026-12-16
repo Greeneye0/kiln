@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #if KILN_LOCAL_RELOAD_FIXTURE
-#pragma warning disable KILNX036
 using Xunit;
 
 namespace Kiln.Host.Tests;

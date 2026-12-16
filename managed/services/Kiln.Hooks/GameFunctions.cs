@@ -2,7 +2,6 @@
 // Managed surface for kiln.gate.functions v1: canonical game-function registry, multiplexed entry/tap hooks,
 // descriptor types ready for generated bindings, and conflict inspection.
 #pragma warning disable KILNX035
-#pragma warning disable KILNX036
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;

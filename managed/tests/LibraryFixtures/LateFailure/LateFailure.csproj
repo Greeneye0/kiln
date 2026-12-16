@@ -3,7 +3,6 @@
   <PropertyGroup>
     <KilnModId>late-failure</KilnModId>
     <Version>1.0.0</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <KilnLibraryReference Include="../../../../mods/samples/Community/contracts/market.contract.json" />

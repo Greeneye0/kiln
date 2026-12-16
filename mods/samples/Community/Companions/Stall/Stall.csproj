@@ -3,7 +3,6 @@
   <PropertyGroup>
     <KilnModId>stall</KilnModId>
     <Version>1.1.2</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
     <KilnManifestSource>$(MSBuildProjectDirectory)/../../../../../schema/fixtures/libraries/peers/stall.json</KilnManifestSource>
   </PropertyGroup>
   <ItemGroup>

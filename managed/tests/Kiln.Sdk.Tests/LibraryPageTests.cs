@@ -234,7 +234,6 @@ public sealed partial class LibraryKeysTests
                 <NuGetAudit>false</NuGetAudit>
                 <UseSharedCompilation>false</UseSharedCompilation>
                 <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-                <NoWarn>KILNX036</NoWarn>
                 <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
               </PropertyGroup>
               <ItemGroup>

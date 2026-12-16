@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX036
 using System.Runtime.InteropServices;
 using Xunit;
 using static Kiln.Host.Tests.LibraryVectorTests;
@@ -61,8 +60,21 @@ public sealed class LibraryInstallationTests : ModsFixture
         Assert.Empty(Resolver.Resolve([LibraryManifestTests.Candidate(Fixture("market"))], enabled).Order);
     }
 
+    [Fact]
+    public void NewInstallEnablesTheProductionBindingWithoutASettingsFile()
+    {
+        var config = HostConfig.Read(Path.Combine(Root, "no-settings-here.json"), (_, _) => { });
+        Assert.True(config.CommunityLibraries);
+        Assert.Same(LibraryInstallation.Installed, LibraryInstallation.Select(config));
+    }
+
     [Theory]
-    [InlineData("{}", false)]
+    [InlineData("{}", true)]
+    [InlineData("""{"mods":{}}""", true)]
+    [InlineData("""{"mods":{"hosted":false}}""", true)]
+    [InlineData("""{"mods":null}""", false)]
+    [InlineData("""{"mods":{"community_libraries":null}}""", false)]
+    [InlineData("""{broken""", false)]
     [InlineData("""{"mods":{"community_libraries":"true"}}""", false)]
     [InlineData("""{"mods":{"community_libraries":false}}""", false)]
     [InlineData("""{"mods":{"community_libraries":true}}""", true)]

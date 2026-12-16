@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#pragma warning disable KILNX031, KILNX035, KILNX036
+#pragma warning disable KILNX031, KILNX035
 using System.IO.Compression;
 using Kiln.Hooks.Tests;
 using TestHookTable = Kiln.Hooks.Tests.FakeRegistry;

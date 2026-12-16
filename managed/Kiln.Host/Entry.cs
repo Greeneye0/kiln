@@ -146,7 +146,7 @@ public static unsafe class Entry
 
 /// <summary>kiln.json <c>"mods"</c> section (all optional).</summary>
 internal sealed record HostConfig(int FaultLimit, double FaultWindowSeconds, int StopTimeoutMs, double TestTimeoutSeconds, bool CrashReports,
-    bool Hosted = true, bool CommunityLibraries = false)
+    bool Hosted = true, bool CommunityLibraries = true)
 {
     public static readonly HostConfig Default = new(ModManager.MaxFaults, 60, 5000, 30, true);
 
@@ -160,20 +160,23 @@ internal sealed record HostConfig(int FaultLimit, double FaultWindowSeconds, int
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
             });
-            if (!doc.RootElement.TryGetProperty("mods", out var m) || m.ValueKind != JsonValueKind.Object) return Default;
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return Default with { CommunityLibraries = false };
+            if (!doc.RootElement.TryGetProperty("mods", out var m)) return Default;
+            if (m.ValueKind != JsonValueKind.Object) return Default with { CommunityLibraries = false };
             double Num(string key, double fallback) => m.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : fallback;
             var crash = !m.TryGetProperty("crash_reports", out var c) || c.ValueKind != JsonValueKind.False;
             // client: side "server" mods load while it hosts a world unless this is false
             var hosted = !m.TryGetProperty("hosted", out var h) || h.ValueKind != JsonValueKind.False;
-            var communityLibraries = m.TryGetProperty("community_libraries", out var libraries) && libraries.ValueKind == JsonValueKind.True;
+            var communityLibraries = !m.TryGetProperty("community_libraries", out var libraries) || libraries.ValueKind == JsonValueKind.True;
             return new HostConfig(Math.Max(1, (int)Num("fault_limit", Default.FaultLimit)), Math.Max(0, Num("fault_window_s", Default.FaultWindowSeconds)),
                 Math.Clamp((int)Num("stop_timeout_ms", Default.StopTimeoutMs), 0, 60000), Math.Max(1, Num("test_timeout_s", Default.TestTimeoutSeconds)), crash,
                 hosted, communityLibraries);
         }
         catch (Exception e) when (e is JsonException or IOException)
         {
-            log(LogLevel.Warn, $"kiln.json: mods section unreadable ({e.Message}); defaults");
-            return Default;
+            log(LogLevel.Warn, $"kiln.json: mods section unreadable ({e.Message}). Community libraries disabled until corrected.");
+            return Default with { CommunityLibraries = false };
         }
     }
 }

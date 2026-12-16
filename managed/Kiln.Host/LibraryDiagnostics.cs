@@ -309,7 +309,7 @@ internal sealed partial class LibraryRuntime
         "Pending" when field == "restart" => "Restart with a verified registry and a compatible provider.",
         "Pending" when field == "worldLoad" => "Load the world again to apply the staged registry revision.",
         "Pending" when field == "now" => "Wait for the next authority tick to apply the registry revision.",
-        "Unsupported" when localBinding => "Use a verified runtime with matching components, enable mods.community_libraries in kiln.json and restart.",
+        "Unsupported" when localBinding => "Use matching Kiln components. If mods.community_libraries is disabled in kiln.json, turn it on and restart.",
         "Unsupported" => "Use a verified runtime that supports this binding.",
         "MissingDependency" => "Install a compatible provider and reload the integration.",
         "Ambiguous" => "Remove duplicate providers and select one compatible package.",

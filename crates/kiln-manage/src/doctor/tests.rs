@@ -143,6 +143,9 @@ fn library_installation_follows_the_active_profile_and_offers_read_only_advice()
     f.write("kiln/mods/clock/kiln.mod.json", CHIME.as_bytes());
     f.write("kiln/mods/clock/Chime.dll", b"managed fixture");
     f.write("kiln/kiln.json", b"{}");
+    assert_eq!(check().unwrap().args["reason"], "receipt");
+    let off = r#"{"mods":{"community_libraries":false}}"#;
+    f.write("kiln/kiln.json", off.as_bytes());
     let finding = check().expect("a selected drop-in needs the installed binding");
     assert_eq!(finding.args["mods"], "chime");
     assert_eq!(finding.args["reason"], "off");
@@ -150,7 +153,7 @@ fn library_installation_follows_the_active_profile_and_offers_read_only_advice()
     assert_eq!(fix.kind, FixKind::Advice);
     assert!(fix.action.is_none() && !fix.undo && fix.changes.is_empty());
     assert!(fix.steps.iter().any(|s| s.contains("mods.community_libraries")));
-    assert_eq!(f.read("kiln/kiln.json"), "{}");
+    assert_eq!(f.read("kiln/kiln.json"), off);
     f.write("kiln/mods/clock/.disabled", b"");
     assert!(check().is_none());
     std::fs::remove_file(f.game.join("kiln/mods/clock/.disabled")).unwrap();

@@ -3,7 +3,6 @@
   <PropertyGroup>
     <KilnModId>market</KilnModId>
     <Version>2.3.1</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
     <KilnManifestSource>$(MSBuildProjectDirectory)/../../../../schema/fixtures/libraries/market.json</KilnManifestSource>
   </PropertyGroup>
   <Import Project="../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />

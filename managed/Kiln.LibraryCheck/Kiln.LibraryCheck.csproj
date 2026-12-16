@@ -4,7 +4,6 @@
     <UseAppHost>true</UseAppHost>
     <IsPackable>false</IsPackable>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Kiln.Host/Kiln.Host.csproj" />

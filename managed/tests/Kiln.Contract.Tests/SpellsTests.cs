@@ -608,9 +608,7 @@ public sealed unsafe class SpellsTests : FakeTableTest
     public void A_spell_listener_runs_only_while_its_library_is_available_and_releases_admission_on_throw()
     {
         var client = new ServiceAttributionTests.FakeLibraryClient(allow: false);
-#pragma warning disable KILNX036
         Mod.Libraries = new ModLibraries(client);
-#pragma warning restore KILNX036
         var inside = new List<int>();
         using var sub = SpellEvents.OnCast((ref SpellCastEvent e) =>
         {

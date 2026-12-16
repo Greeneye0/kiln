@@ -10068,7 +10068,7 @@
       "community-libraries": {
         "api": "These mods need a newer version of Kiln. Update Kiln or disable {mods}.",
         "title": "Community libraries need setup or attention",
-        "text": "Community library packages require a verified Kiln bundle with matching host and API files, mods.community_libraries enabled in kiln/kiln.json, and compatible providers."
+        "text": "Community libraries are on by default from API 0.2.64. Check the installed Kiln version, the library settings and the required providers."
       },
       "mixed-components": {
         "title": "Mixed or incomplete loader components in the game folder",

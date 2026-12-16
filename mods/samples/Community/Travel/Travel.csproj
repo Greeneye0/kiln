@@ -3,7 +3,6 @@
   <PropertyGroup>
     <KilnModId>travel</KilnModId>
     <Version>1.0.0</Version>
-    <NoWarn>$(NoWarn);KILNX036</NoWarn>
     <KilnManifestSource>$(MSBuildProjectDirectory)/../../../../schema/fixtures/libraries/travel.json</KilnManifestSource>
   </PropertyGroup>
   <Import Project="../../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />

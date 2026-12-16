@@ -3616,18 +3616,19 @@ pub fn build(input: &ReportInput) -> Report {
             }
         }
     }
-    let cl_enabled = std::fs::read_to_string(rel(&game, "kiln/kiln.json")).ok()
-        .and_then(|t| crate::jsonc::parse_tree(&t).ok())
-        .and_then(|root| root.get("mods")?.get("community_libraries")?.as_bool());
-    if cl_enabled == Some(true) || saw_library_report {
+    let cl_enabled = crate::community_libraries::installed::library_setting(&game);
+    if cl_enabled == Ok(Some(true)) || saw_library_report {
         let run_side = install.as_ref().map(|i| if i.kind == GameKind::Client { crate::manifest::RunSide::Client } else { crate::manifest::RunSide::Server })
             .or_else(|| receipt.as_ref().map(|r| r.side))
             .or_else(|| boot.as_ref().map(|b| b.side));
         let verified = dirs.as_ref().zip(run_side)
             .and_then(|(d, s)| crate::community_libraries::Target::installed(d, &game, s));
         let line = match (cl_enabled, verified) {
-            (_, Some(t)) => format!("enabled (mods.community_libraries = true; verified local binding API {})", t.api),
-            (Some(true), None) => "enabled in kiln/kiln.json (mods.community_libraries = true), but local binding files are unverified".into(),
+            (_, Some(t)) => format!("enabled (verified local binding API {})", t.api),
+            (Err(_), None) => "invalid or unreadable kiln/kiln.json settings".into(),
+            (Ok(None), None) if mods.as_ref().and_then(|m| m.api.as_deref()) != Some(crate::community_libraries::LOCAL_API) =>
+                "using runtime default, local binding files unverified".into(),
+            (Ok(Some(true)), None) => "enabled in kiln/kiln.json (mods.community_libraries = true), but local binding files are unverified".into(),
             _ => "off (mods.community_libraries is not enabled in kiln/kiln.json)".into(),
         };
         let _ = writeln!(ls, "Community libraries: {line}");
@@ -3636,7 +3637,7 @@ pub fn build(input: &ReportInput) -> Report {
         let shown: Vec<&str> = lib_unsupported.iter().take(12).map(String::as_str).collect();
         let more = if lib_unsupported.len() > 12 { ", ..." } else { "" };
         cx.find("library-unsupported", Level::Warning, format!(
-            "Community library runtime was unavailable at the last start for {}{more}. Use a verified runtime with matching components, enable mods.community_libraries in kiln/kiln.json and restart.",
+            "Community library runtime was unavailable at the last start for {}{more}. Check the installed runtime and compatible providers. If mods.community_libraries was disabled in kiln/kiln.json, turn it back on and restart.",
             shown.join(", ")));
     }
     if !lib_issues.is_empty() {
