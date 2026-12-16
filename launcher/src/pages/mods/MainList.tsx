@@ -408,7 +408,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   // it, which goes with the row (or with the panel, which closes when its row goes), so the focus would fall to the page.
   // It goes to the row that took the removed one's place, else the list's first. (Passive effects: the dialog's
   // clean-up, which hands the focus back, runs before this one.)
-  const refocusAfterRemove = useRef<{ removed: string; next: string | null } | null>(null);
+  const refocusAfterRemove = useRef<{ removed: string; next: string | null; preferDetail?: boolean } | null>(null);
   useEffect(() => {
     const after = refocusAfterRemove.current;
     if (rm || !after) return;
@@ -417,6 +417,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const lost = !at || at === document.body || !!at.closest(".k-mod-detail")
       || at.closest("li.k-mod")?.querySelector<HTMLElement>("button.k-mod-name")?.dataset.modKey === after.removed;
     if (!lost) return;
+    if (after.preferDetail) {
+      const closeBtn = listEl.current?.parentElement?.querySelector<HTMLButtonElement>("[data-testid='mod-details-close']");
+      if (closeBtn) { closeBtn.focus(); return; }
+    }
     const names = [...(listEl.current?.querySelectorAll<HTMLButtonElement>("button.k-mod-name") ?? [])].filter((b) => b.dataset.modKey !== after.removed);
     (names.find((b) => b.dataset.modKey === after.next) ?? names[0])?.focus();
   }, [rm]);
@@ -579,7 +583,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       : "";
     const compToggleTarget = comp ? (r.on ? !comp.on : !!r.companionOptedOut) : false;
     const compItems: MenuItem[] = comp ? [
-      ...(loaded ? [{ label: compToggleLabel, sep: true, onSelect: () => mods.toggleCompanion(r, comp, compToggleTarget) }] : []),
+      ...(loaded ? [{ label: compToggleLabel, onSelect: () => mods.toggleCompanion(r, comp, compToggleTarget) }] : []),
       ...(comp.changed ? [{ label: changedFilesLabel(), disabled: running || !!busy, onSelect: () => void takeChanged(comp) }] : []),
       ...(withConfig.has(comp.id) && withConfig.has(r.id) ? [{ label: t("companions.menuConfigs"), onSelect: () => setConfigs(comp.id) }] : []),
       ...(comp.kind === "kiln" && comp.on && cookable.has(comp.id) ? [{ label: t("mods.list.cookAgain"), disabled: running,
@@ -592,6 +596,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ...(comp.kind && comp.lib ? [{ label: t("companions.menuUpdates"), onSelect: () => setSource({ kind: comp.kind!, id: comp.id, name: fullLabelOf(comp) }) }] : []),
       ...(removable(comp) ? [{ label: t("companions.menuRemoveOnly"), danger: true, disabled: running, onSelect: () => setRm({ row: comp, version: null }) }] : []),
     ] : [];
+    if (compItems.length) compItems[0] = { ...compItems[0], sep: true };
     return [
       ...(r.changed ? [{ label: changedFilesLabel(), disabled: running || !!busy, onSelect: () => void takeChanged(r) }] : []),
       ...sw,
@@ -858,7 +863,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                       {comp && (
                         <button
                           type="button"
-                          className={"k-mod-companion-pill" + (r.companionOptedOut ? " off" : "") + (compIssue ? ` tone-${compIssue.tone}` : "")}
+                          className={"k-mod-companion-pill" + (!r.on || r.companionOptedOut ? " off" : "") + (compIssue ? ` tone-${compIssue.tone}` : "")}
                           data-testid="paired-companion-badge"
                           title={t("companions.pairedBadgeTitle", { id: `${comp.kind}:${comp.id}` })}
                           onClick={() => { if (detailMod?.key !== r.key) openDetails(r.key); else toggleDetail(r.key); }}>
@@ -879,6 +884,14 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                           onClick={() => { const url = r.note?.link?.url; if (url) api.appOpenUrl(url).catch((e) => toast.error(e)); }}>
                           {r.note.link.label}
                         </button>
+                      )}
+                      {compIssue?.link && (compIssue.link.to !== r.note?.link?.to || compIssue.link.url !== r.note?.link?.url) && (
+                        compIssue.link.to ? <Link className="k-link" to={compIssue.link.to} title={compIssue.link.title}>{compIssue.link.label}</Link> : (
+                          <button type="button" className="k-link" title={compIssue.link.title}
+                            onClick={() => { const url = compIssue.link?.url; if (url) api.appOpenUrl(url).catch((e) => toast.error(e)); }}>
+                            {compIssue.link.label}
+                          </button>
+                        )
                       )}
                       {restoreTarget && (
                         <button type="button" className="k-link" data-testid="companion-restore" onClick={() => mods.toggle(restoreTarget, true)}>
@@ -923,7 +936,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           {detailMod && (
             <ModDetails
               row={detailMod}
-              rows={visibleRows}
+              rows={mods.rows}
               previewWarnings={mods.preview.data?.warnings}
               updateStatus={statusOf(updates.data, detailMod.kind, detailMod.id)}
               nexusEnabled={nexus}
@@ -972,7 +985,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
         onConfirm={async () => {
           const rows = removing!;
           try {
-            const r = await removeMany(qc, rows, check2.users, async () => { mods.edit.update((p) => withoutRows(p, rows)); return mods.edit.flush(); }, rmSettings, fullLabelOf);
+            const r = await removeMany(qc, rows, check2.users, async () => { mods.edit.update((p) => withoutRows(p, rows)); return mods.edit.flush(); }, rmSettings, fullLabelOf, mods.profile?.companionOptOuts);
             clearSel();
             if (r.settingsNotes.length) toast.info(t("shell.removeMod.settingsLeft"), r.settingsNotes.join(" "), { ms: 0 });
             if (!r.left.length) toast.ok(t("mods.list.removedMany", { count: r.removed.length }));
@@ -1016,8 +1029,12 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           const label = target.row.pairedInto ? fullLabelOf(target.row) : labelOf(target.row);
           const dropTargets = effectiveRemoveRows(target, removeComp);
           try {
-            const s = await removeMod(qc, target, check.users.data, async () => { mods.dropMany(dropTargets); return mods.edit.flush(); }, rmSettings, removeComp);
-            if (!target.version && !target.row.pairedInto) refocusAfterRemove.current = { removed: target.row.key, next: neighbourKey(shown, target.row.key) };
+            const s = await removeMod(qc, target, check.users.data, async () => { mods.dropMany(dropTargets); return mods.edit.flush(); }, rmSettings, removeComp, mods.profile?.companionOptOuts);
+            if (!target.version) {
+              refocusAfterRemove.current = target.row.pairedInto
+                ? { removed: target.row.key, next: target.row.pairedInto, preferDetail: detailKey === target.row.pairedInto }
+                : { removed: target.row.key, next: neighbourKey(shown, target.row.key) };
+            }
             toast.ok(removeComp ? t("companions.removedWithCompanion", { name: label }) : target.version ? t("mods.list.removedVersion", { name: label, version: target.version }) : t("mods.list.removed", { name: label }));
             const notes = settingsNotes(s);
             if (notes) toast.info(t("shell.removeMod.settingsLeft"), notes, { ms: 0 });

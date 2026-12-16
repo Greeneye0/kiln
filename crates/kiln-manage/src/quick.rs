@@ -711,8 +711,7 @@ pub(crate) fn merge_with_opt_outs(
         let keep_off = exp.keep_off.contains(&(r.kind, r.id.clone())) && (opted_out || list.iter().any(|m| m.id == r.id && !m.enabled));
         let after = ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: !keep_off };
         if !keep_off && opted_out {
-            let key = crate::companions::key(r.kind, &r.id);
-            opt_outs.retain(|k| k != &key);
+            crate::companions::clear_opt_out(opt_outs, r.kind, &r.id);
         }
         if keep_off {
             notices.push(format!("{}:{} stays switched off in this profile. Turn it on in Mods when you want it.", r.kind.as_str(), r.id));
@@ -1107,7 +1106,7 @@ fn put_in_profile(dirs: &DataDirs, install: &GameInstall, target: &Target, refs:
                 if target.created {
                     e = cleanup_created(dirs, install, &saved.id, e);
                 } else {
-                    if let Err(rollback) = revert_unlocked(dirs, &saved.id, &changes) {
+                    if let Err(rollback) = revert_unlocked(dirs, &saved.id, &changes, Some(&before_opt_outs)) {
                         e = rollback_error(e, rollback);
                     } else if let Err(rollback) = profile::refresh_active(dirs, install) {
                         e = rollback_error(e, rollback);
@@ -1169,10 +1168,10 @@ pub fn add_to_profile_with(dirs: &DataDirs, install: &GameInstall, profile_id: &
 /// profile save).
 pub fn revert(dirs: &DataDirs, profile_id: &str, changes: &[ProfileChange]) -> Result<Profile> {
     let _lock = lock(dirs)?;
-    revert_unlocked(dirs, profile_id, changes)
+    revert_unlocked(dirs, profile_id, changes, None)
 }
 
-fn revert_unlocked(dirs: &DataDirs, profile_id: &str, changes: &[ProfileChange]) -> Result<Profile> {
+fn revert_unlocked(dirs: &DataDirs, profile_id: &str, changes: &[ProfileChange], restore_opt_outs: Option<&[String]>) -> Result<Profile> {
     let mut p = profile::get(dirs, profile_id)?;
     let mut changed = false;
     let mut reverted = Vec::new();
@@ -1195,6 +1194,12 @@ fn revert_unlocked(dirs: &DataDirs, profile_id: &str, changes: &[ProfileChange])
             }
         }
         reverted.push(c.clone());
+        changed = true;
+    }
+    if let Some(prev_opt_outs) = restore_opt_outs
+        && p.companion_opt_outs != prev_opt_outs
+    {
+        p.companion_opt_outs = prev_opt_outs.to_vec();
         changed = true;
     }
     if !changed {

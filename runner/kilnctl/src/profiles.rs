@@ -126,8 +126,7 @@ pub fn add(profile: &str, mods: &[String], disabled: bool) -> Result<i32> {
         let keep_off = exp.keep_off.contains(&(kind, r.id.clone())) && (opted_out || current.as_ref().is_some_and(|m| !m.enabled));
         let enabled = !disabled && !keep_off;
         if enabled && opted_out {
-            let key = kiln_manage::companions::key(kind, &r.id);
-            p.companion_opt_outs.retain(|k| k != &key);
+            kiln_manage::companions::clear_opt_out(&mut p.companion_opt_outs, kind, &r.id);
         }
         let m = ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled };
         if let Some(slot) = current { *slot = m; } else { list.push(m); }

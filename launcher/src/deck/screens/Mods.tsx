@@ -47,7 +47,7 @@ export default function Mods() {
   const status = useGameStatus(game?.id);
   const mods = useMods(game);
   useEnsureProfile(game);
-  const [focus, setFocus] = useState<ModRow | null>(null);
+  const [focusKey, setFocusKey] = useState<string | null>(null);
   const [removing, setRemoving] = useState<RemoveTarget | null>(null);
   const [rmIncludeCompanion, setRmIncludeCompanion] = useState(true);
   const [companionMenuKey, setCompanionMenuKey] = useState<string | null>(null);
@@ -58,9 +58,15 @@ export default function Mods() {
   const check = useRemoveCheck(removing, mods.profileId, rmIncludeCompanion);
   const running = !!status.data?.running;
   // the confirm's Remove waits for the check of what else uses the mod; once it can be pressed, it has the focus (A)
+  // once per opened dialog (never stealing focus back when toggling "Also remove paired Kiln settings")
   const checked = check.ready && !check.users.isFetching;
+  const focusedRemoveFor = useRef<RemoveTarget | null>(null);
   useEffect(() => {
-    if (removing && checked) document.querySelector<HTMLElement>('[data-deck-dialog="remove"] [data-deck-id="remove-confirm"]')?.focus();
+    if (!removing) { focusedRemoveFor.current = null; return; }
+    if (checked && focusedRemoveFor.current !== removing) {
+      focusedRemoveFor.current = removing;
+      document.querySelector<HTMLElement>('[data-deck-dialog="remove"] [data-deck-id="remove-confirm"]')?.focus();
+    }
   }, [removing, checked]);
   const installed = !!status.data?.runtime.installed;
   const loaded = !!mods.profile;
@@ -93,6 +99,7 @@ export default function Mods() {
   // the selection (shell/selection.ts, the same one the desktop list keeps): L2 selects the focused row, R2 opens what
   // can be done with the selected ones
   const visibleRows = useMemo(() => mods.displayRows ?? displayRows(mods.rows), [mods.displayRows, mods.rows]);
+  const focus = useMemo(() => (focusKey ? visibleRows.find((r) => r.key === focusKey) ?? null : null), [focusKey, visibleRows]);
   const gid = game?.id ?? "";
   const owner = ownerOf(mods.profileId, mods.profile);
   const { sel } = useOwnedSelection(gid, owner);
@@ -127,7 +134,7 @@ export default function Mods() {
       onClick={() => setRmSettings((on) => !on)} />
   );
   useLayoutEffect(() => {
-    setFocus(null); setSelMenu(false); setRemoving(null); setRemovingMany(null); setCompanionMenuKey(null); setAckedClashesOpen(false);
+    setFocusKey(null); setSelMenu(false); setRemoving(null); setRemovingMany(null); setCompanionMenuKey(null); setAckedClashesOpen(false);
   }, [gid, mods.profileId]);
   const live = useRef(mods);
   live.current = mods;
@@ -184,7 +191,10 @@ export default function Mods() {
       disabled: running,
     });
   }
-  if (game && focus && !focus.found && focus.kind === "kiln" && focus.on && cookable.has(focus.id)) {
+  if (focus?.pairedCompanion && loaded) {
+    const key = focus.key;
+    actions.push({ button: "y", label: t("companions.deckManage"), run: () => setCompanionMenuKey(key) });
+  } else if (game && focus && !focus.found && focus.kind === "kiln" && focus.on && cookable.has(focus.id)) {
     const r = focus;
     actions.push({ button: "y", label: cooking === r.key ? t("deck.mods.cooking") : t("deck.mods.cookAgain"), disabled: running || !!cooking, run: () => {
       setCooking(r.key);
@@ -193,9 +203,6 @@ export default function Mods() {
         void qc.invalidateQueries({ queryKey: ["cook_plan"] });
       });
     } });
-  } else if (focus?.pairedCompanion && loaded) {
-    const key = focus.key;
-    actions.push({ button: "y", label: t("companions.deckManage"), run: () => setCompanionMenuKey(key) });
   }
   const companionMenuRow = companionMenuKey ? visibleRows.find((r) => r.key === companionMenuKey && r.pairedCompanion) ?? null : null;
 
@@ -283,11 +290,11 @@ export default function Mods() {
             return r.found ? (
               <Row key={r.key} id={`found-${r.found.path}`} autoFocus={i === first} title={sel.keys.includes(r.key) ? `✓ ${label}` : label} sub={sub(r)} end={word(r)} dim={r.found.state !== "loads"}
                 a={r.found.fix === "dropins" && r.found.kind ? t("deck.mods.loadKind", { kind: KIND_SHORT[r.found.kind] }) : r.found.fix === "add" ? t("common.add") : "-"}
-                disabled={!r.found.fix || !loaded || !!busy} onFocus={() => setFocus(r)} onClick={() => void fix(r)}
+                disabled={!r.found.fix || !loaded || !!busy} onFocus={() => setFocusKey(r.key)} onClick={() => void fix(r)}
                 aria-label={sel.keys.includes(r.key) ? t("deck.mods.foundAriaSelected", { name: label, note: r.note?.text ?? "" }) : t("deck.mods.foundAria", { name: label, note: r.note?.text ?? "" })} />
             ) : (
               <Row key={r.key} id={`mod-${r.kind}-${r.id}`} autoFocus={i === first} lit={r.on} a={r.on ? t("deck.mods.turnOff") : t("deck.mods.turnOn")} title={sel.keys.includes(r.key) ? `✓ ${label}` : label} sub={sub(r)} end={word(r)}
-                disabled={!loaded} onFocus={() => setFocus(r)} onClick={() => mods.toggle(r, !r.on)} aria-label={sel.keys.includes(r.key) ? (r.on ? t("deck.mods.ariaOnSelected", { name: label }) : t("deck.mods.ariaOffSelected", { name: label })) : r.on ? t("deck.mods.ariaOn", { name: label }) : t("deck.mods.ariaOff", { name: label })} />
+                disabled={!loaded} onFocus={() => setFocusKey(r.key)} onClick={() => mods.toggle(r, !r.on)} aria-label={sel.keys.includes(r.key) ? (r.on ? t("deck.mods.ariaOnSelected", { name: label }) : t("deck.mods.ariaOffSelected", { name: label })) : r.on ? t("deck.mods.ariaOn", { name: label }) : t("deck.mods.ariaOff", { name: label })} />
             );
           })}
         </div>
@@ -315,13 +322,32 @@ export default function Mods() {
         const statusText = companionMenuRow.on
           ? (comp.on ? t("companions.detailActive") : t("companions.detailOptedOut"))
           : (companionMenuRow.companionOptedOut ? t("companions.detailOptedOut") : t("companions.detailWithMod"));
+        const toggleEnd = companionMenuRow.on
+          ? <Word tone={comp.on ? "ember" : "idle"}>{comp.on ? t("deck.shared.on") : t("deck.shared.off")}</Word>
+          : <Word tone="idle">{companionMenuRow.companionOptedOut ? t("deck.shared.off") : t("companions.detailWithMod")}</Word>;
+        const cookTarget = game && !running
+          ? (companionMenuRow.kind === "kiln" && companionMenuRow.on && cookable.has(companionMenuRow.id) ? companionMenuRow
+            : comp.kind === "kiln" && comp.on && cookable.has(comp.id) ? comp : null)
+          : null;
         return (
           <Dialog name="companion" title={t("companions.deckManage")} onClose={() => setCompanionMenuKey(null)} backLabel={t("common.close")}>
             <p className="deck-note">{fullLabelOf(comp)}{comp.version ? ` · ${comp.version}` : ""} · {statusText}</p>
             <div className="deck-list" role="group" aria-label={t("companions.detailHeading")}>
               <Row id="companion-toggle" title={toggleTitle} sub={statusText} a={t("deck.shared.change")}
-                end={<Word tone={companionMenuRow.companionOptedOut ? "idle" : "ember"}>{companionMenuRow.companionOptedOut ? t("deck.shared.off") : t("deck.shared.on")}</Word>}
+                end={toggleEnd}
                 onClick={() => mods.toggleCompanion(companionMenuRow, comp, toggleTarget)} />
+              {cookTarget && (
+                <Row id="companion-cook" title={cooking === cookTarget.key ? t("deck.mods.cooking") : t("deck.mods.cookAgain")}
+                  sub={cookTarget === comp ? fullLabelOf(comp) : labelOf(companionMenuRow)} a={t("deck.mods.cookAgain")}
+                  disabled={running || !!cooking} onClick={() => {
+                    setCompanionMenuKey(null);
+                    setCooking(cookTarget.key);
+                    void cookAgain(game!.id, cookTarget.id, cookTarget === comp ? fullLabelOf(comp) : labelOf(companionMenuRow)).finally(() => {
+                      setCooking(null);
+                      void qc.invalidateQueries({ queryKey: ["cook_plan"] });
+                    });
+                  }} />
+              )}
               {removable(comp) && (
                 <Row id="companion-remove-only" title={t("companions.detailRemoveOnly")} sub={fullLabelOf(comp)} a={t("common.remove")}
                   disabled={running} onClick={() => { setCompanionMenuKey(null); setRemoving({ row: comp, version: null }); }} />
@@ -341,9 +367,9 @@ export default function Mods() {
             <DeckButton id="remove-many-confirm" primary disabled={!many.ready || running} onClick={async () => {
               const rows = removingMany;
               setRemovingMany(null);
-              setFocus(null);
+              setFocusKey(null);
               try {
-                const r = await removeMany(qc, rows, many.users, async () => { mods.edit.update((p) => withoutRows(p, rows)); return mods.edit.flush(); }, rmSettings, fullLabelOf);
+                const r = await removeMany(qc, rows, many.users, async () => { mods.edit.update((p) => withoutRows(p, rows)); return mods.edit.flush(); }, rmSettings, fullLabelOf, mods.profile?.companionOptOuts);
                 setSelection(gid, owner, NONE);
                 if (r.settingsNotes.length) toast.info(t("shell.removeMod.settingsLeft"), r.settingsNotes.join(" "), { ms: 0 });
                 if (!r.left.length) toast.ok(t("deck.mods.removedMany", { count: r.removed.length }));
@@ -384,9 +410,9 @@ export default function Mods() {
               const target = removing;
               const dropTargets = effectiveRemoveRows(target, removeComp);
               setRemoving(null);
-              setFocus(null);
+              setFocusKey(null);
               try {
-                const s = await removeMod(qc, target, check.users.data, async () => { mods.dropMany(dropTargets); return mods.edit.flush(); }, rmSettings, removeComp);
+                const s = await removeMod(qc, target, check.users.data, async () => { mods.dropMany(dropTargets); return mods.edit.flush(); }, rmSettings, removeComp, mods.profile?.companionOptOuts);
                 toast.ok(removeComp ? t("companions.removedWithCompanion", { name: rmLabel }) : t("deck.mods.removed", { name: rmLabel }));
                 const notes = settingsNotes(s);
                 if (notes) toast.info(t("shell.removeMod.settingsLeft"), notes, { ms: 0 });

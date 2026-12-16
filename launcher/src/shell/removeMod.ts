@@ -207,14 +207,18 @@ function mergeSettingsRemoval(a: SettingsRemoval | null, b: SettingsRemoval | nu
  *  with `settings` (and the whole mod going, [`wholeMod`]) its settings go with the last one. Throws the first failure
  *  (the caller toasts it). -> what the settings removal did, null without. */
 export async function removeMod(qc: QueryClient, target: RemoveTarget, shown: { ref: LibraryRef; users: string[] }[] | undefined,
-  dropFromProfile: () => Promise<boolean>, settings = false, includeCompanion = true): Promise<SettingsRemoval | null> {
+  dropFromProfile: () => Promise<boolean>, settings = false, includeCompanion = true, profileOptOuts?: readonly string[]): Promise<SettingsRemoval | null> {
   const withCompanion = includeCompanion && hasPairedRemoval(target) && !!target.companion;
   const companion = withCompanion ? target.companion! : null;
   const withPrimarySettings = settings && wholeMod(target);
   const withCompanionSettings = settings && !!companion && wholeMod({ row: companion, version: null });
   let removed: SettingsRemoval | null = null;
   const wholePrimary = target.version === null || (target.row.entry?.version === target.version);
-  const needsProfileDrop = (!!target.row.entry && wholePrimary) || !!companion?.entry;
+  const hasOptOut = (r: ModRow | null | undefined) => !!r && !!profileOptOuts?.includes(r.key);
+  const needsProfileDrop = (!!target.row.entry && wholePrimary)
+    || !!companion?.entry
+    || (wholePrimary && hasOptOut(target.row))
+    || hasOptOut(companion);
   if (needsProfileDrop) {
     if (!(await dropFromProfile())) throw { code: "conflict", message: t("shell.removeMod.notSaved") } satisfies api.KilnError;
   }
@@ -318,9 +322,10 @@ export interface ManyResult {
  *  version: library_remove_many takes only a force flag). A row whose removal fails stays, with why; the rest go on.
  *  `settings`: each mod's settings go with its last version (or alone, when its files were gone already). */
 export async function removeMany(qc: QueryClient, rows: ModRow[], shown: ManyCheck["users"], dropAll: () => Promise<boolean>,
-  settings = false, labelOf: (r: ModRow) => string = (r) => r.name): Promise<ManyResult> {
+  settings = false, labelOf: (r: ModRow) => string = (r) => r.name, profileOptOuts?: readonly string[]): Promise<ManyResult> {
   const out: ManyResult = { removed: [], left: [], settingsNotes: [] };
-  if (rows.some((r) => r.entry) && !(await dropAll())) {
+  const needsDrop = rows.some((r) => !!r.entry || !!profileOptOuts?.includes(r.key));
+  if (needsDrop && !(await dropAll())) {
     throw { code: "conflict", message: t("shell.removeMod.notSaved") } satisfies api.KilnError;
   }
   try {

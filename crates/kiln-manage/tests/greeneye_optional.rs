@@ -799,4 +799,21 @@ fn companion_opt_outs_block_auto_add_survive_paired_updates_and_clear_on_explici
     let warns = companions::warnings(&dirs, &orphan.mods);
     assert_eq!(warns.len(), 1, "{warns:?}");
     assert!(warns[0].contains("greeneye:unlock-map-markers"), "{warns:?}");
+
+    // Multiple companions targeting one gameplay mod: paired batch update keeps only the opted-out companion off
+    // while enabling the non-opted-out companion, and mixed-case opt-outs normalize cleanly.
+    let alt_dir = t.0.join("alt-controls");
+    put(&alt_dir, "kiln.mod.json", br#"{"id":"worst-map-alt","name":"Map Alt","version":"2.0.0","side":"client","apiVersion":"0.2","settingsFor":{"engine":"greeneye","id":"unlock-map-markers"}}"#);
+    let imp_alt = library::import(&dirs, &[alt_dir], &mut NoProgress).unwrap();
+    let alt2 = by(&imp_alt, "worst-map-alt");
+    let mut multi = profile::create(&dirs, "Multi", None).unwrap();
+    multi.companion_opt_outs.push(" Kiln/Worst-Map-Controls ".into());
+    let multi = profile::save(&dirs, &multi).unwrap();
+    assert_eq!(multi.companion_opt_outs, ["kiln/worst-map-controls"]);
+    quick::add_to_profile_with(&dirs, &inst, &multi.id, &[g2.clone(), s2.clone(), alt2.clone()], true, &mut NoProgress).unwrap();
+    let multi = profile::get(&dirs, &multi.id).unwrap();
+    assert!(multi.mods.greeneye[0].enabled);
+    assert!(!multi.mods.kiln.iter().find(|m| m.id == "worst-map-controls").unwrap().enabled);
+    assert!(multi.mods.kiln.iter().find(|m| m.id == "worst-map-alt").unwrap().enabled);
+    assert_eq!(multi.companion_opt_outs, ["kiln/worst-map-controls"]);
 }

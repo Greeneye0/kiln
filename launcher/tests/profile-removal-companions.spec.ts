@@ -46,11 +46,21 @@ test.describe("desktop", () => {
     await expect(page.locator(".k-mod-pair")).toHaveCount(0);
     await expect(mapRow.getByTestId("paired-companion-badge")).toHaveText("+ Kiln settings");
 
-    // Paired Radiance (off in Library) also renders as ONE entry; toggling it ON adds & enables BOTH together.
+    // Paired Radiance (off in Library) also renders as ONE entry; opting out ("Keep off") and re-including ("Include again")
+    // while Radiance is NOT yet in the profile keeps it ONE paired row (never orphans radiance-controls), and pill stays dimmed while off.
     const radRow = rowByKey(page, "greeneye/radiance");
     await expect(radRow).toBeVisible();
     await expect(rowByKey(page, "kiln/radiance-controls")).toHaveCount(0);
     await expect(radRow.getByTestId("paired-companion-badge")).toHaveText("+ Kiln settings");
+    await expect(radRow.getByTestId("paired-companion-badge")).toHaveClass(/\boff\b/);
+    await radRow.getByTestId("paired-companion-badge").click();
+    await page.getByTestId("companion-detail-toggle").click();
+    await expect(radRow.getByTestId("paired-companion-badge")).toHaveText("Kiln settings off");
+    await page.getByTestId("companion-detail-toggle").click();
+    await expect(radRow.getByTestId("paired-companion-badge")).toHaveText("+ Kiln settings");
+    await expect(rowByKey(page, "kiln/radiance-controls")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    // Toggling Radiance ON adds & enables BOTH together, and badge lights up (no .off class).
     await radRow.getByRole("switch", { name: "Radiance" }).click();
     await expect.poll(async () => {
       const m = await profileMods(page);
@@ -59,6 +69,7 @@ test.describe("desktop", () => {
         m.kiln.find((x) => x.id === "radiance-controls")?.enabled ?? false,
       ];
     }).toEqual([true, true]);
+    await expect(radRow.getByTestId("paired-companion-badge")).not.toHaveClass(/\boff\b/);
 
     // Independent kiln:worst-map-hd stays its own completely separate entry without a settings badge.
     const hdRow = rowByKey(page, "kiln/worst-map-hd");
@@ -178,8 +189,13 @@ test.describe("desktop", () => {
     await expect(dlg.getByTestId("remove-companion-warning")).toHaveCount(0);
     await dlg.getByRole("button", { name: "Cancel" }).click();
 
-    // Removing paired Radiance (both in Library, off): checked by default to remove both with NO warning; unchecking warns cleanly!
+    // Removing paired Radiance (both in Library, off, with an explicit opt-out): checked by default to remove both with NO warning;
+    // unchecking warns cleanly, and confirming cleans up BOTH packages AND the persisted companionOptOuts entry!
     const radRow = rowByKey(page, "greeneye/radiance");
+    await radRow.getByTestId("paired-companion-badge").click();
+    await page.getByTestId("companion-detail-toggle").click();
+    await expect.poll(async () => (await profileState(page)).companionOptOuts ?? []).toContain("kiln/radiance-controls");
+    await page.keyboard.press("Escape");
     await radRow.getByRole("button", { name: "More for Radiance" }).click();
     await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
     dlg = page.getByRole("dialog", { name: "Remove Radiance?" });
@@ -188,13 +204,14 @@ test.describe("desktop", () => {
     await expect(dlg.getByTestId("remove-companion-warning")).toHaveCount(0);
     await includeCb.uncheck();
     await expect(dlg.getByTestId("remove-companion-warning")).toContainText("radiance-controls");
-    // Re-check and confirm: removes BOTH radiance AND radiance-controls cleanly!
+    // Re-check and confirm: removes BOTH radiance AND radiance-controls AND clears stale companionOptOuts!
     await includeCb.check();
     await expect(dlg.getByTestId("remove-companion-warning")).toHaveCount(0);
     await dlg.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(dlg).toBeHidden();
     await expect.poll(() => libraryKeys(page)).not.toContain("greeneye/radiance");
     await expect.poll(() => libraryKeys(page)).not.toContain("kiln/radiance-controls");
+    await expect.poll(async () => (await profileState(page)).companionOptOuts ?? []).not.toContain("kiln/radiance-controls");
 
     // Multi-select Remove on paired Map + independent Worst Map HD expands to remove Map, worst-map-controls, and worst-map-hd with no warning.
     await list(page).getByRole("checkbox", { name: "Select Map" }).click();
@@ -254,7 +271,8 @@ test.describe("desktop", () => {
       ];
     }).toEqual([true, true]);
 
-    // Power-user "Remove settings only" from Details removes ONLY teleport-controls, leaving embervale-teleport intact with no badge.
+    // Power-user "Remove settings only" from Details removes ONLY teleport-controls, leaves embervale-teleport intact,
+    // and keeps keyboard focus inside ModDetails instead of dropping to document.body.
     await pairedTp.getByTestId("paired-companion-badge").click();
     await page.getByTestId("companion-detail-remove").click();
     const rmOnlyDlg = page.getByRole("dialog", { name: /Remove Settings · Embervale Teleport/ });
@@ -265,6 +283,7 @@ test.describe("desktop", () => {
     await expect.poll(() => libraryKeys(page)).not.toContain("kiln/teleport-controls");
     expect(await libraryKeys(page)).toContain("greeneye/embervale-teleport");
     await expect(pairedTp.getByTestId("paired-companion-badge")).toHaveCount(0);
+    await expect(page.getByTestId("mod-details-close")).toBeFocused();
 
     // 3. Older undeclared same-name entries across engines (Legacy Map): stay two separate rows, clearly distinguishable without inferring roles.
     const geRow = rowByKey(page, "greeneye/legacy-map-core");
@@ -350,17 +369,42 @@ test.describe("Deck", () => {
     await pad(page, "b");
     await expect(compDlg).toHaveCount(0);
 
-    // Pressing X on paired Map removes both by default (no warning); toggling off "Also remove paired Kiln settings" shows warning!
+    // Pressing X on paired Map removes both by default (no warning); toggling off "Also remove paired Kiln settings"
+    // shows warning AND keeps focus on the toggle instead of jumping back to destructive Remove!
     await geMap.focus();
     await pad(page, "x");
     const rmDlg = page.locator('[data-deck-dialog="remove"]');
     await expect(rmDlg).toBeVisible();
     await expect(rmDlg.getByTestId("remove-companion-warning")).toHaveCount(0);
-    await rmDlg.locator('[data-deck-id="remove-companion-toggle"]').focus();
+    const rmCompToggle = rmDlg.locator('[data-deck-id="remove-companion-toggle"]');
+    await rmCompToggle.focus();
     await pad(page, "a");
     await expect(rmDlg.getByTestId("remove-companion-warning")).toContainText("worst-map-controls");
+    await expect(rmCompToggle).toBeFocused();
     await pad(page, "b");
     await expect(rmDlg).toHaveCount(0);
+
+    // Off paired Radiance: opening Y companion dialog never shows lit "On" while gameplay is off;
+    // then pressing A (without moving focus) + X removes BOTH from profile & library cleanly (live focusKey).
+    const geRad = page.locator('[data-deck-id="mod-greeneye-radiance"]');
+    await geRad.focus();
+    await pad(page, "y");
+    await expect(compDlg).toBeVisible();
+    await expect(compDlg.locator('[data-deck-id="companion-toggle"] .deck-row-end')).not.toHaveText("On");
+    await pad(page, "b");
+    await expect(compDlg).toHaveCount(0);
+    await geRad.focus();
+    await pad(page, "a");
+    await expect.poll(async () => (await profileMods(page)).greeneye.find((x) => x.id === "radiance")?.enabled).toBe(true);
+    await pad(page, "x");
+    await expect(rmDlg).toBeVisible();
+    await expect(rmDlg.locator('[data-deck-id="remove-confirm"]')).toBeFocused();
+    await pad(page, "a");
+    await expect(rmDlg).toHaveCount(0);
+    await expect.poll(() => libraryKeys(page)).not.toContain("greeneye/radiance");
+    await expect.poll(() => libraryKeys(page)).not.toContain("kiln/radiance-controls");
+    await expect.poll(async () => (await profileMods(page)).greeneye.some((x) => x.id === "radiance")).toBe(false);
+    await expect.poll(async () => (await profileMods(page)).kiln.some((x) => x.id === "radiance-controls")).toBe(false);
 
     // Orphan teleport-controls shows controller-focusable Turn on button above list; pressing A pairs them into one row!
     const restoreBtn = page.locator('[data-deck-id="restore-greeneye-embervale-teleport"]');

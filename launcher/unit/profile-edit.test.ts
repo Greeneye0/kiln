@@ -34,4 +34,9 @@ test("changedMods names every mod an edit adds, removes or changes, and none it 
   b.mods.native = [{ id: "fps", version: "1.0.0", hash: "kdh1:fps", enabled: true }];
   expect([...changedMods(a, b)].sort()).toEqual(["eml/x", "eml/z", "native/fps"]);
   expect(changedMods(a, JSON.parse(JSON.stringify(a))).size).toBe(0);
+  // Companion opt-out edits without mod-list changes are reported too so BulkUndo.touched respects them.
+  const c: Profile = JSON.parse(JSON.stringify(a));
+  c.companionOptOuts = ["kiln/worst-map-controls"];
+  expect([...changedMods(a, c)]).toEqual(["kiln/worst-map-controls"]);
+  expect([...changedMods(c, a)]).toEqual(["kiln/worst-map-controls"]);
 });

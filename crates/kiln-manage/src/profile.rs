@@ -441,16 +441,24 @@ fn lenient_mod_sets<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Resu
     Ok(list.iter().filter_map(|s| serde_json::from_value(s.clone()).ok()).collect())
 }
 
-/// `companionOptOuts` as written, deduplicated, or empty when invalid: a launcher-side preference never makes a
-/// profile unreadable.
+/// `companionOptOuts` as written, normalized (trimmed, ASCII-lowercased, bounded, deduplicated), or empty when invalid:
+/// a launcher-side preference never makes a profile unreadable.
 fn lenient_companion_opt_outs<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     let Some(list) = v.as_array() else { return Ok(Vec::new()) };
     let mut out = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
     for s in list.iter().filter_map(|x| x.as_str()) {
+        if out.len() >= 4096 {
+            break;
+        }
         let trimmed = s.trim();
-        if !trimmed.is_empty() && !out.iter().any(|existing| existing == trimmed) {
-            out.push(trimmed.to_string());
+        if trimmed.is_empty() || trimmed.len() > 256 {
+            continue;
+        }
+        let norm = trimmed.to_ascii_lowercase();
+        if seen.insert(norm.clone()) {
+            out.push(norm);
         }
     }
     Ok(out)
@@ -463,8 +471,9 @@ fn normalize_companion_opt_outs(list: &mut Vec<String>) {
         if trimmed.is_empty() || trimmed.len() > 256 {
             return false;
         }
-        if trimmed.len() != s.len() {
-            *s = trimmed.to_string();
+        let norm = trimmed.to_ascii_lowercase();
+        if *s != norm {
+            *s = norm;
         }
         seen.insert(s.clone())
     });
@@ -3237,7 +3246,13 @@ mod review_tests {
         let text = std::fs::read_to_string(meta_path(&dirs, &p.id)).unwrap();
         assert!(!text.contains("companionOptOuts"), "{text}");
         let fp_before = fingerprint(&p);
-        p.companion_opt_outs = vec!["kiln/worst-map-controls".into(), "  ".into(), "kiln/worst-map-controls".into(), "kiln/radiance-controls".into()];
+        p.companion_opt_outs = vec![
+            " Kiln/Worst-Map-Controls ".into(),
+            "  ".into(),
+            "kiln/worst-map-controls".into(),
+            "KILN/Radiance-Controls".into(),
+            "x".repeat(257),
+        ];
         let saved = save(&dirs, &p).unwrap();
         assert_eq!(saved.companion_opt_outs, ["kiln/worst-map-controls", "kiln/radiance-controls"]);
         assert_eq!(fingerprint(&saved), fp_before, "companion opt-outs must not change profile fingerprint");
@@ -3245,9 +3260,13 @@ mod review_tests {
         let copy = create(&dirs, "Paired copy", Some(&p.id)).unwrap();
         assert_eq!(copy.companion_opt_outs, saved.companion_opt_outs);
         assert_eq!(get(&dirs, &copy.id).unwrap().companion_opt_outs, saved.companion_opt_outs);
-        // Malformed companionOptOuts never breaks reading a profile.
+        // Existing profiles without the field read cleanly with empty opt-outs.
         let mut json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(meta_path(&dirs, &p.id)).unwrap()).unwrap();
-        json["companionOptOuts"] = serde_json::json!([123, "kiln/a", "", "kiln/a", null]);
+        json.as_object_mut().unwrap().remove("companionOptOuts");
+        std::fs::write(meta_path(&dirs, &p.id), serde_json::to_string(&json).unwrap()).unwrap();
+        assert!(get(&dirs, &p.id).unwrap().companion_opt_outs.is_empty());
+        // Malformed, mixed-case, duplicate, or oversized companionOptOuts never break reading a profile.
+        json["companionOptOuts"] = serde_json::json!([123, " Kiln/A ", "", "kiln/a", "KILN/A", "x".repeat(257), null]);
         std::fs::write(meta_path(&dirs, &p.id), serde_json::to_string(&json).unwrap()).unwrap();
         assert_eq!(get(&dirs, &p.id).unwrap().companion_opt_outs, ["kiln/a"]);
         json["companionOptOuts"] = serde_json::json!({ "bad": true });

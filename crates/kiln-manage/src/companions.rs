@@ -79,10 +79,18 @@ pub fn key(kind: ModKind, id: &str) -> String {
     format!("{}/{id}", kind.as_str())
 }
 
-/// True when `opt_outs` explicitly records `kind`/`id` as opted out.
+/// True when `opt_outs` explicitly records `kind`/`id` as opted out (trimmed, ASCII case-insensitive).
 pub fn is_opted_out(opt_outs: &[String], kind: ModKind, id: &str) -> bool {
     let k = key(kind, id);
-    opt_outs.iter().any(|entry| entry == &k)
+    opt_outs.iter().any(|entry| entry.trim().eq_ignore_ascii_case(&k))
+}
+
+/// Removes any opt-out entry matching `kind`/`id` (trimmed, ASCII case-insensitive). Returns true if removed.
+pub fn clear_opt_out(opt_outs: &mut Vec<String>, kind: ModKind, id: &str) -> bool {
+    let k = key(kind, id);
+    let before = opt_outs.len();
+    opt_outs.retain(|entry| !entry.trim().eq_ignore_ascii_case(&k));
+    opt_outs.len() != before
 }
 
 /// Adds the other half only if both entries are new to this profile. Explicit selections always win, including

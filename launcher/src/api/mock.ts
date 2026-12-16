@@ -2367,7 +2367,7 @@ const handlers: Record<string, Handler> = {
     if (next.modSets && next.modSets.length > 5) next.modSets = next.modSets.slice(-5);
     if (next.modSets && !next.modSets.length) delete next.modSets;
     if (next.companionOptOuts) {
-      next.companionOptOuts = [...new Set(next.companionOptOuts.map((s) => s.trim()).filter(Boolean))];
+      next.companionOptOuts = [...new Set(next.companionOptOuts.map((s) => s.trim().toLowerCase()).filter((s) => s.length > 0 && s.length <= 256))].slice(0, 4096);
       if (!next.companionOptOuts.length) delete next.companionOptOuts;
     }
     profiles.set(p.id, next);

@@ -411,3 +411,56 @@ test("orphan companion stays visible with warning + quick action if target is in
   expect(t("companions.pairedBadge")).toBe("+ Kiln 设置");
   expect(t("companions.removedWithCompanion", { name: "Map" })).toContain("Map");
 });
+
+test("review regressions: off-row pill dimming, orphan opt-out clearing, revertBulk guard, and ModDetails full-row title", () => {
+  const geMap = lib("greeneye", "unlock-map-markers", "Map");
+  const mapCtrl = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+
+  // 1. Gameplay OFF (not opted out): pill is rendered muted (.off), never glowing active gold.
+  const pOff = makeProfile({
+    greeneye: [pm("unlock-map-markers", false)],
+    kiln: [pm("worst-map-controls", false)],
+  });
+  const rowsOff = buildRows(inputs({ library: [geMap, mapCtrl], profile: pOff }));
+  const qcOff = setupQc([geMap, mapCtrl], pOff);
+  const htmlOff = renderToStaticMarkup(
+    <QueryClientProvider client={qcOff}>
+      <MemoryRouter initialEntries={["/"]}>
+        <MainList game={game} mods={fakeMods(rowsOff, pOff)} running={false} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(htmlOff).toContain('class="k-mod-companion-pill off"');
+
+  // 2. ModDetails receiving full `rows` (including folded companion) still displays clean title "Map" without false disambiguation.
+  const detailsFull = renderToStaticMarkup(
+    <QueryClientProvider client={qcOff}>
+      <ModDetails row={displayRows(rowsOff)[0]} rows={rowsOff} updateStatus={undefined} nexusEnabled={false} onClose={() => {}} />
+    </QueryClientProvider>,
+  );
+  expect(detailsFull).toContain(">Map</h3>");
+  expect(detailsFull).not.toContain("Map (Greeneye · unlock-map-markers)");
+
+  // 3. Enabling an orphan companion directly clears any stale companionOptOuts (and Undo restores it unless modified since).
+  const pOrphan = makeProfile({ kiln: [pm("worst-map-controls", false)] }, ["kiln/worst-map-controls"]);
+  const orphanRow = displayRows(buildRows(inputs({ library: [mapCtrl], profile: pOrphan })))[0];
+  const onOrphan = bulkPlan([orphanRow], true, pOrphan);
+  expect(onOrphan.optOuts).toEqual([{ key: "kiln/worst-map-controls", before: true, after: false }]);
+  applyBulk(pOrphan, onOrphan.change, onOrphan.optOuts);
+  expect(pOrphan.companionOptOuts).toBeUndefined();
+  // If opt-out was explicitly set again since, revertBulk does not clobber it; otherwise Undo restores it.
+  const modifiedSince: Profile = JSON.parse(JSON.stringify(pOrphan));
+  modifiedSince.companionOptOuts = ["kiln/worst-map-controls"];
+  revertBulk(modifiedSince, onOrphan.change, new Set(), onOrphan.optOuts);
+  expect(modifiedSince.companionOptOuts).toEqual(["kiln/worst-map-controls"]);
+  revertBulk(pOrphan, onOrphan.change, new Set(), onOrphan.optOuts);
+  expect(pOrphan.companionOptOuts).toEqual(["kiln/worst-map-controls"]);
+
+  // 4. Malformed raw settingsFor Kiln mod cannot be targeted as a gameplay mod by attachPairs.
+  const malformed = lib("kiln", "bad-settings", "Bad", [ver("bad-settings", "1.0.0", { manifest: { settingsFor: { engine: "invalid", id: "x" } } })]);
+  const targetingBad = lib("kiln", "sub-settings", "Bad", [ver("sub-settings", "1.0.0", { settingsFor: { engine: "kiln", id: "bad-settings" } })]);
+  const badRows = displayRows(buildRows(inputs({ library: [malformed, targetingBad], profile: makeProfile({}) })));
+  expect(badRows.map((r) => r.key).sort()).toEqual(["kiln/bad-settings", "kiln/sub-settings"]);
+});

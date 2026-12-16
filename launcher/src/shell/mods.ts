@@ -621,13 +621,20 @@ export function isCompanionOptedOut(
   return false;
 }
 
+function hasRawSettingsFor(row: ModRow): boolean {
+  if (row.kind !== "kiln") return false;
+  const v = activeVersionForRow(row);
+  const m = v?.manifest && typeof v.manifest === "object" && !Array.isArray(v.manifest) ? (v.manifest as Record<string, unknown>) : null;
+  return !!m && "settingsFor" in m && m.settingsFor !== undefined;
+}
+
 /** Links unambiguous 1:1 declared settings companions onto their gameplay rows. Orphaned companions (in the profile
  *  without their target gameplay mod, or switched on while gameplay is off) remain unlinked so they stay visible. */
 function attachPairs(rows: ModRow[], profile: Profile | null): void {
   const targeted = new Set(rows.map((r) => r.settingsFor).filter(Boolean));
   const byKey = new Map(rows.map((r) => [r.key, r]));
   const games = new Set(
-    rows.filter((r) => !r.settingsFor && !r.found && !!r.lib && !!r.kind && !NOT_RUNNING_KINDS.includes(r.kind)).map((r) => r.key),
+    rows.filter((r) => !r.settingsFor && !hasRawSettingsFor(r) && !r.found && !!r.lib && !!r.kind && !NOT_RUNNING_KINDS.includes(r.kind)).map((r) => r.key),
   );
   const controls = new Map<string, ModRow | null>();
   for (const row of rows) {
@@ -673,7 +680,8 @@ export function companionIssueNote(gameplay: ModRow, companion: ModRow): ModNote
     };
   }
   const inactive = companion.settingsFor ? t("companions.inactive", { id: companion.settingsFor.replace("/", ":") }) : null;
-  if (companion.wontRun && companion.wontRun !== inactive) {
+  const skipInactive = !gameplay.on || !!gameplay.wontRun || !!gameplay.changed || gameplay.staysOff ? inactive : null;
+  if (companion.wontRun && companion.wontRun !== skipInactive) {
     return {
       text: t("companions.pairedNote", { note: companion.note?.text ?? companion.wontRun }),
       tone: companion.note?.tone ?? "warn",
@@ -681,7 +689,7 @@ export function companionIssueNote(gameplay: ModRow, companion: ModRow): ModNote
       link: companion.note?.link,
     };
   }
-  if (companion.note && companion.note.tone === "warn" && companion.note.text !== inactive) {
+  if (companion.note && companion.note.tone === "warn" && companion.note.text !== skipInactive) {
     return {
       text: t("companions.pairedNote", { note: companion.note.text }),
       tone: "warn",
@@ -766,7 +774,8 @@ export function countLine(rows: ModRow[]): { on: number; off: number; text: stri
       wont.push({ row: r, why: r.wontRun });
     } else if (r.on && r.pairedCompanion?.on && r.pairedCompanion.wontRun) {
       const inactive = r.pairedCompanion.settingsFor ? t("companions.inactive", { id: r.pairedCompanion.settingsFor.replace("/", ":") }) : null;
-      if (r.pairedCompanion.wontRun !== inactive) {
+      const skipInactive = !!r.changed || r.staysOff ? inactive : null;
+      if (r.pairedCompanion.wontRun !== skipInactive) {
         wont.push({ row: r.pairedCompanion, why: r.pairedCompanion.wontRun });
       }
     }
@@ -810,13 +819,24 @@ export function setCompanionOptOut(p: Profile, key: string, optedOut: boolean): 
 export function bulkPlan(rows: ModRow[], on: boolean, profile?: Pick<Profile, "companionOptOuts"> | null): BulkPlan {
   const plan: BulkPlan = { change: [], left: [] };
   const optOuts: OptOutChange[] = [];
+  const optOutKeys = new Set<string>();
+  const pushOptOut = (key: string, before: boolean, after: boolean) => {
+    if (before === after || optOutKeys.has(key)) return;
+    optOutKeys.add(key);
+    optOuts.push({ key, before, after });
+  };
   for (const r of rows) {
     if (r.found || !r.kind) { plan.left.push({ name: r.name, why: t("shell.mods.bulkNoSwitch") }); continue; }
     if (r.on === on) continue;
-    if (r.entry) { plan.change.push({ kind: r.kind, before: r.entry, after: { ...r.entry, enabled: on } }); continue; }
+    if (r.entry) {
+      plan.change.push({ kind: r.kind, before: r.entry, after: { ...r.entry, enabled: on } });
+      if (on && profile?.companionOptOuts?.includes(r.key)) pushOptOut(r.key, true, false);
+      continue;
+    }
     const v = defaultVersion(r.lib);
     if (!v) { plan.left.push({ name: r.name, why: r.lib?.versions.length ? t("shell.mods.bulkOnlyKept") : t("shell.mods.bulkNoVersion") }); continue; }
     plan.change.push({ kind: r.kind, before: null, after: { id: r.id, version: v.version, hash: v.hash, enabled: true } });
+    if (on && profile?.companionOptOuts?.includes(r.key)) pushOptOut(r.key, true, false);
   }
   const keys = new Set(plan.change.map(changeKey));
   for (const r of rows) {
@@ -838,8 +858,9 @@ export function bulkPlan(rows: ModRow[], on: boolean, profile?: Pick<Profile, "c
       if (comp.on && comp.entry) {
         plan.change.push({ kind: comp.kind, before: comp.entry, after: { ...comp.entry, enabled: false }, companion: true });
         keys.add(comp.key);
+        if (profile?.companionOptOuts?.includes(comp.key)) pushOptOut(comp.key, true, false);
       } else if (!comp.on && comp.entry && !profile?.companionOptOuts?.includes(comp.key)) {
-        optOuts.push({ key: comp.key, before: false, after: true });
+        pushOptOut(comp.key, false, true);
       }
     }
   }
@@ -893,7 +914,8 @@ export function revertBulk(p: Profile, changes: BulkChange[], touched: ReadonlyS
     p.mods[c.kind] = list;
   }
   for (const o of optOuts) {
-    if (!touched.has(o.key)) setCompanionOptOut(p, o.key, o.before);
+    const curOpt = !!p.companionOptOuts?.includes(o.key);
+    if (!touched.has(o.key) && curOpt === o.after) setCompanionOptOut(p, o.key, o.before);
   }
   return kept;
 }

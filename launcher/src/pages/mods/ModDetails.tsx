@@ -5,7 +5,7 @@ import { KIND_NAME, KIND_SHORT, KIND_TONE } from "../../api/kinds";
 import type { ModUpdateStatus } from "../../api/updates";
 import { useT } from "../../i18n";
 import { ModIcon, iconRef } from "../../shell/modIcons";
-import { companionIssueNote, crossEngineNames, rowLabel, type ModRow } from "../../shell/mods";
+import { companionIssueNote, crossEngineNames, displayRows, rowLabel, type ModRow } from "../../shell/mods";
 import { UpdateBadge } from "../../shell/modUpdates";
 import { Badge, Button, IconButton, toast } from "../../ui";
 import { extractModDetails, hostOfUrl, safeExternalUrl } from "./details";
@@ -102,7 +102,7 @@ export function ModDetails({
       : row.companionOptedOut
         ? "idle"
         : "info";
-  const sharedNames = useMemo(() => crossEngineNames(rows ?? []), [rows]);
+  const sharedNames = useMemo(() => crossEngineNames(displayRows(rows ?? [])), [rows]);
   const displayTitle = rowLabel(row, sharedNames);
   const sideText = sideLabel(t, info.side);
 
