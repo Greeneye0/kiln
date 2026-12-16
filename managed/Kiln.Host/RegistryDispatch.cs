@@ -820,12 +820,18 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
             var landed = _native.Install(ticket, anyway: true, calls.Count, replaced.Count);
             ticket = 0;
             if (landed.Rc != 0) return false;
-            // If a multi-call turn cleanly rolled back because one call's slot failed, nothing landed in native: fall back
-            // to per-call commits so healthy phases/mods are not blocked by a single failing call. Never swallow an
-            // Unverified (outcome 7) rollback.
-            if (allowRollbackFallback && calls.Count > 1 &&
+            // If a batched turn cleanly rolled back because a call's slot failed or was foreign, nothing landed in native
+            // (no call retained or Unverified, and any replaced handles were kept intact): fall back to explicit reverts +
+            // per-call commits so stale id-less layers are cleared and healthy phases/mods are not blocked by a single
+            // failing call. Never swallow an Unverified (outcome 7) rollback.
+            var callsRolledBack = calls.Count > 1 &&
+                landed.Results.Take(calls.Count).Any(r => r.Reason.Contains("its turn rolled back", StringComparison.Ordinal));
+            var replacedKept = replaced.Count > 0 &&
+                landed.Results.Skip(calls.Count).Take(replaced.Count).All(r =>
+                    r.Outcome == 2 && r.Reason.Contains("kept: the turn that was to replace it was not committed", StringComparison.Ordinal));
+            if (allowRollbackFallback && calls.Count > 0 &&
                 landed.Results.Take(calls.Count).All(r => !Retained(r) && r.Outcome != 7) &&
-                landed.Results.Take(calls.Count).Any(r => r.Reason.Contains("its turn rolled back", StringComparison.Ordinal)))
+                (replaced.Count == 0 ? callsRolledBack : replacedKept))
                 return false;
             for (var i = 0; i < calls.Count; ++i)
                 remember!(calls[i].Record, RegistryEntryPoint.WorldLoad, landed.Results[i]);
@@ -959,7 +965,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
                         if (p == phase) batchedCalls.Add((record, ir));
                 }
         var landedBatched = point == RegistryEntryPoint.WorldLoad &&
-            TryCommitBatchedWorld(batchedCalls, replaced, Remember, scheduleReport: true, allowRollbackFallback: replaced.Count == 0);
+            TryCommitBatchedWorld(batchedCalls, replaced, Remember, scheduleReport: true, allowRollbackFallback: true);
         if (landedBatched)
         {
             onBatchedLand?.Invoke();

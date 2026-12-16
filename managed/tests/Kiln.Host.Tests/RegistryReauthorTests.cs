@@ -762,4 +762,103 @@ public sealed class RegistryReauthorTests : ModsFixture
         }
         finally { WorldConfigs.Reset(); }
     }
+    // Round 3 review fix: when a single-mod save adoption batched turn rolls back cleanly (e.g. one phase hits a foreign
+    // slot so native keeps replaced id-less handles and rolls back healthy sibling phases), TryCommitBatchedWorld must fall
+    // back to explicit reverts + per-call commits so stale id-less layers are cleared and healthy phases still land.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionBatchedCleanRollbackFallsBackToRevertAndPerCallCommits()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                var bound = c.World?.Id is not null;
+                if (c.Phase == RegistryPhase.Add) Edit(c, bound ? 75 : 25);
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, bound ? 999 : 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+
+            // Simulate Alter (999) hitting a foreign slot during save adoption: batched turn cleanly rolls back and keeps replaced.
+            rig.Native.RollbackOnValue = 999;
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-rollback-fallback"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, rig.Native.Installs);  // 1 boot + 1 rolled-back adoption turn
+            Assert.Equal(2, rig.Native.Reverts);   // both stale id-less handles explicitly reverted on fallback
+            Assert.Equal(2, rig.Native.Submits);   // per-call Add (75, succeeds) + Alter (999, Skipped)
+            Assert.Equal(1, rig.Native.LayerCount);
+            Assert.Equal(75, rig.Native.Value);    // healthy bound Add landed, stale id-less layers gone
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // Round 3 review fix: even a single-phase save adoption (1 call + 1 replaced id-less handle) that cleanly rolls back
+    // must revert the stale id-less layer instead of leaving it permanently active in the bound save.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionSinglePhaseCleanRollbackStillRevertsStaleIdLessHandle()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add) Edit(c, c.World?.Id is not null ? 999 : 25);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(0, rig.Native.Installs);  // single call on boot used direct Commit
+            Assert.Equal(1, rig.Native.LayerCount);
+            Assert.Equal(25, rig.Native.Value);
+
+            rig.Native.RollbackOnValue = 999;
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-single-phase-rollback"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);  // 1 call + 1 replaced entered TryCommitBatchedWorld and rolled back cleanly
+            Assert.Equal(1, rig.Native.Reverts);   // stale id-less handle (25) reverted on fallback
+            Assert.Equal(0, rig.Native.LayerCount);
+            Assert.Equal(10, rig.Native.Value);    // vanilla restored; stale id-less layer did not stick
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // Round 3 review fix: an Unverified (outcome 7) rollback during save adoption must NEVER be swallowed by fallback.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionUnverifiedRollbackDoesNotFallBack()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                var bound = c.World?.Id is not null;
+                if (c.Phase == RegistryPhase.Add) Edit(c, bound ? 75 : 25);
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, bound ? 999 : 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(2, rig.Native.LayerCount);
+
+            rig.Native.RollbackOnValue = 999;
+            rig.Native.RollbackUnverified = true;
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-unverified-rollback"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, rig.Native.Installs);
+            Assert.Equal(0, rig.Native.Reverts);   // must NOT fall back and hide outcome 7
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.True(rig.Native.Host.Has("outcome 7"), "outcome 7 warning was logged: " + rig.Native.Host.Dump());
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
 }
