@@ -1530,6 +1530,8 @@
     }
   },
   "toolspage": {
+    "community_functions": "Community functions · active hooks",
+    "function_off": "Unavailable",
     "title": "Developer tools",
     "tab": {
       "log": "Log",

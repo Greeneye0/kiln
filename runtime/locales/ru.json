@@ -1,4 +1,8 @@
 {
+  "toolspage": {
+    "community_functions": "Функции сообщества · активные хуки",
+    "function_off": "Недоступно"
+  },
   "commands": {
     "mods": "Моды",
     "all": "Все",

@@ -2118,6 +2118,8 @@
     }
   },
   "toolspage": {
+    "community_functions": "Funkcje społeczności · aktywne hooki",
+    "function_off": "Niedostępna",
     "title": "Narzędzia deweloperskie",
     "tab": {
       "log": "Log",

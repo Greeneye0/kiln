@@ -173,6 +173,14 @@ internal sealed class KilnLogTail
 /// <param name="Faults">Functions currently marked faulted.</param>
 internal sealed record GameFunctionsSummary(int Registered, int Resolved, int Hooked, int Subscribers, int Overrides, int Conflicts, int Faults);
 
+// Keep the runtime's logical subscriptions separate from the underlying hooks.json counts.
+internal sealed record CommunityFunction(string Id, string State, int Hooks, string[] Overrides)
+{
+    internal static CommunityFunction[] Snapshot() => LibraryGameCatalog.Snapshot()
+        .Select(row => new CommunityFunction(row.Id, row.State, row.Subscribers.Length, row.Overrides))
+        .OrderBy(row => row.Id, StringComparer.Ordinal).ToArray();
+}
+
 /// <summary>What kiln/state/hooks.json says: the game functions Kiln and others hook, by owner.</summary>
 /// <param name="Targets">Game functions with a hook.</param>
 /// <param name="Links">Hooks on them (every owner's).</param>

@@ -1305,6 +1305,8 @@
     }
   },
   "toolspage": {
+    "community_functions": "Funzioni della comunità · hook attivi",
+    "function_off": "Non disponibile",
     "title": "Strumenti per sviluppatori",
     "tab": {
       "log": "Log",

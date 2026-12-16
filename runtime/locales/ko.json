@@ -1,4 +1,8 @@
 {
+  "toolspage": {
+    "community_functions": "커뮤니티 함수 · 활성 후크",
+    "function_off": "사용 불가"
+  },
   "commands": {
     "mods": "모드",
     "all": "전체",

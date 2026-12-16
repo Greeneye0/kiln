@@ -1,4 +1,8 @@
 {
+  "toolspage": {
+    "community_functions": "Funciones de la comunidad · hooks activos",
+    "function_off": "No disponible"
+  },
   "commands": {
     "mods": "Mods",
     "all": "Todos",

@@ -1,4 +1,8 @@
 {
+  "toolspage": {
+    "community_functions": "コミュニティ関数 · 有効なフック",
+    "function_off": "利用不可"
+  },
   "commands": {
     "mods": "モッド",
     "all": "すべて",

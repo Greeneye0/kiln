@@ -98,6 +98,34 @@ internal static class ConflictsModel
         }
     }
 
+    // The native registry report and the process-local library catalog have different lifetimes.
+    // Take a new snapshot on every refresh. A missing or stale file must not hide a live override.
+    internal static IReadOnlyList<GateRecord>? Read(string? json, Func<string, string?> modName,
+        IReadOnlyList<CommunityFunction> community)
+    {
+        var report = json is null ? null : Read(json, modName);
+        if (community.Count == 0 || report?.Count >= MaxRecords) return report;
+        var rows = report?.ToList() ?? [];
+        foreach (var entry in community)
+        {
+            if (rows.Count >= MaxRecords) break;
+            var owners = entry.Overrides;
+            if (owners.Length < 2) continue;
+            var winner = "mod:" + owners[^1];
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { winner };
+            var losers = new List<string>();
+            foreach (var owner in owners)
+            {
+                if (losers.Count >= 64) break;
+                var label = "mod:" + owner;
+                if (seen.Add(label)) losers.Add(label);
+            }
+            if (losers.Count != 0)
+                rows.Add(OverrideRow(entry.Id, entry.Id, winner, losers, modName));
+        }
+        return rows;
+    }
+
     // one line of conflicts[]: its two sides as the report names them (a writer's who; "" for none) and its words
     private readonly record struct ReportLine(string Winner, string Loser, string Text);
 
@@ -258,13 +286,17 @@ internal static class ConflictsModel
             if (!string.IsNullOrWhiteSpace(who) && seen.Add(who))
                 losers.Add(who);
         }
-        if (losers.Count == 0) return null;
+        return losers.Count == 0 ? null : OverrideRow(id, Str(c, "displayName"), winner, losers, modName);
+    }
+
+    private static GateRecord OverrideRow(string id, string? dn, string winner, List<string> losers,
+        Func<string, string?> modName)
+    {
         var changes = new List<GateChange>(losers.Count + 1);
         foreach (var loser in losers)
             changes.Add(new GateChange(Name(loser, modName), loser, "", false));
         var winnerName = Name(winner, modName);
         changes.Add(new GateChange(winnerName, winner, "", true));
-        var dn = Str(c, "displayName");
         var title = !string.IsNullOrWhiteSpace(dn) ? Clean(dn) : TextFit.Humanize(id);
         var why = KilnText.T("conflictspage.why.order", ("mod", winnerName));
         var raw = "gameFunctions[" + Clean(id) + "]";

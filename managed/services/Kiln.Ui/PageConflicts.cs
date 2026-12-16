@@ -62,14 +62,8 @@ internal sealed class PageConflicts : IKilnPage
         {
             try
             {
-                var json = ReportText();
-                if (json is null)
-                {
-                    _unavailable = true;
-                    _records = [];
-                    return;
-                }
-                var read = ConflictsModel.Read(json, id => names.TryGetValue(id, out var n) ? n : null);
+                var read = ConflictsModel.Read(ReportText(), id => names.GetValueOrDefault(id),
+                    CommunityFunction.Snapshot());
                 _unavailable = read is null;
                 _records = read ?? [];
             }

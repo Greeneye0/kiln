@@ -1,4 +1,8 @@
 {
+  "toolspage": {
+    "community_functions": "社区函数 · 生效的钩子",
+    "function_off": "不可用"
+  },
   "commands": {
     "mods": "模组",
     "all": "全部",
