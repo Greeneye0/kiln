@@ -14,7 +14,7 @@ Press <kbd>/</kbd> to search every type, member and guide page.
 <li><a href="https://frostdev.io/kiln/wiki/first-mod"><span class="who">Start</span><strong>Your first mod</strong><span>From a template to a mod in a test server, on the Kiln wiki.</span></a></li>
 </ul>
 
-**Community libraries** are off by default in 33.7. [Enable them and try the shop example](https://frostdev.io/kiln/wiki/community-libraries),
+**Community libraries** are enabled by default from API 0.2.64. [Try the shop example](https://frostdev.io/kiln/wiki/community-libraries),
 [write a library](modding/community-libraries.md) or look up [`ModLibraries`](api/Kiln.ModLibraries.yml).
 
 By task: keep creatures that follow a player ([pets guide](modding/pets.md), [`Kiln.Pets`](api/services/Kiln.Pets.md)); let a
