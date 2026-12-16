@@ -44,7 +44,6 @@ std::atomic<bool> g_active{false};
 std::mutex g_reg_mu;
 std::array<InstanceSlot, kMaxTrackedInstances> g_slots{};
 void* g_orig_vtable_ptr = nullptr;
-TlsfVtable g_orig_vtable{};
 TlsfVtable g_dyn_vtable{};
 
 // Cached OS memory budget (refreshed on demand for HUD / stats, queried live on actual pool expansion).
@@ -102,17 +101,17 @@ struct WinOps {
         const auto res = gf::build::tlsfAddPool::call(g_owner, control, mem, bytes);
         return res.ok() ? res.value : nullptr;
     }
-    void tlsf_free(void* control, void* ptr) noexcept {
-        (void)gf::build::tlsfFree::call(g_owner, control, ptr);
+    bool tlsf_free(void* control, void* ptr) noexcept {
+        return gf::build::tlsfFree::call(g_owner, control, ptr).ok();
     }
     void (*yield_thread)() noexcept = &yield_win_thread;
 };
 
-// Lock-free 8-slot instance lookup (hot path for alloc/free/budget).
-InstanceSlot* find_slot_lockfree(void* alloc) noexcept {
+// Only a pinned slot may be dereferenced outside the registry lock.
+InstanceSlot* pin_slot(void* alloc, SlotPin& pin) noexcept {
     if (!alloc) return nullptr;
     for (auto& slot : g_slots) {
-        if (slot.alloc_ptr.load(std::memory_order_acquire) == alloc) return &slot;
+        if (pin.acquire(slot, alloc)) return &slot;
     }
     return nullptr;
 }
@@ -130,8 +129,8 @@ bool read_store_counters(const void* store, uint32_t& chunks_out, uint32_t& pend
 bool read_allocator_stats(void* alloc, AllocatorStatsSnapshot& out) noexcept {
     out = {};
     if (!alloc) return false;
-    const auto res = gf::build::allocatorGetStats::call(g_owner, alloc, &out);
-    return res.ok();
+    out = snapshot_stats(alloc, g_off, yield_win_thread);
+    return true;
 }
 
 void maybe_log_vanilla_exceeded(InstanceSlot& st, uint32_t pools, uint64_t true_physical,
@@ -225,10 +224,9 @@ StoreSide detect_store_side(const void* alloc, void* expected_tlsf_vt) noexcept 
 
 // ---- Vtable[1]: dynamic multi-pool TLSF alloc ----
 void* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(void* self, size_t size, size_t align, uint8_t flags, uint8_t tag) {
-    InstanceSlot* st = find_slot_lockfree(self);
-    if (!st) {
-        return g_orig_vtable.alloc ? g_orig_vtable.alloc(self, size, align, flags, tag) : nullptr;
-    }
+    SlotPin pin;
+    InstanceSlot* st = pin_slot(self, pin);
+    if (!st) return nullptr;  // stale dispatch after close: self may already have been released
 
     WinOps ops{};
     const ExpandOutcome r = dynamic_alloc_impl(*st, self, size, align, flags, tag, g_off, g_cfg, ops);
@@ -278,18 +276,17 @@ void* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(void* self, size_t size, size_t alig
 // ---- Vtable[2]: primary fast-path + multi-pool safe TLSF free ----
 void KILN_VSTORE_VCALL kiln_dyn_tlsf_free(void* self, void* ptr, uint8_t tag) {
     if (!ptr) return;
-    InstanceSlot* st = find_slot_lockfree(self);
-    if (!st) {
-        if (g_orig_vtable.free) g_orig_vtable.free(self, ptr, tag);
-        return;
-    }
+    SlotPin pin;
+    InstanceSlot* st = pin_slot(self, pin);
+    if (!st) return;
     WinOps ops{};
     dynamic_free_impl(*st, self, ptr, tag, g_off, ops);
 }
 
 // ---- Hook 1: VoxelStore::create (After) ----
 void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
-    if (ev.unwinding() || ev.cancelled()) return;
+    // A failed later subscription must never leave a live override without a destroy hook.
+    if (!g_active.load(std::memory_order_acquire) || ev.unwinding() || ev.cancelled()) return;
     void* store = ev.result();
     if (!store || !ev.params) return;
 
@@ -352,7 +349,6 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
 
     if (g_orig_vtable_ptr == nullptr) {
         g_orig_vtable_ptr = orig_vt_ptr;
-        g_orig_vtable = vt;
         g_dyn_vtable = vt;
         g_dyn_vtable.alloc = &kiln_dyn_tlsf_alloc;
         g_dyn_vtable.free = &kiln_dyn_tlsf_free;
@@ -366,7 +362,6 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
         free_slot->primary_base = reinterpret_cast<uintptr_t>(primary_ptr);
         free_slot->primary_size = primary_size;
         free_slot->side.store(side, std::memory_order_relaxed);
-        free_slot->destroying = false;
         free_slot->next_step = kMinStepBytes;
         free_slot->extra_pools_head = nullptr;
         free_slot->extra_pools_len = 0;
@@ -376,10 +371,11 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
         free_slot->last_exhausted_log_ms = 0;
     }
 
-    free_slot->alloc_ptr.store(alloc, std::memory_order_release);
+    free_slot->publish(alloc);
 
     void* dyn_vt_ptr = static_cast<void*>(&g_dyn_vtable);
     if (!seh_copy(alloc, &dyn_vt_ptr, sizeof(dyn_vt_ptr))) {
+        free_slot->close_and_drain(yield_win_thread);
         free_slot->alloc_ptr.store(nullptr, std::memory_order_release);
         free_slot->store_ptr.store(nullptr, std::memory_order_release);
         KB_W("voxel store: failed to write dynamic TlsfAllocator vtable");
@@ -391,7 +387,9 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
 void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEvent& ev) {
     if (!ev.self) return;
     // Fast lock-free filter so ~70 other TlsfAllocator instances pay only 8 pointer compares.
-    if (!find_slot_lockfree(ev.self)) return;
+    if (std::none_of(g_slots.begin(), g_slots.end(), [&](const auto& slot) {
+            return slot.alloc_ptr.load(std::memory_order_acquire) == ev.self;
+        })) return;
 
     DestroyOutcome outcome{};
     bool had_slot = false;
@@ -424,7 +422,8 @@ void on_voxel_used_budget_after(gf::build::voxelUsedBudget::AfterEvent& ev) {
         return;
     }
     void* alloc = static_cast<uint8_t*>(store) + g_off.vstore_alloc;
-    InstanceSlot* st = find_slot_lockfree(alloc);
+    SlotPin pin;
+    InstanceSlot* st = pin_slot(alloc, pin);
     if (!st) return;
 
     AllocatorStatsSnapshot stats{};
@@ -620,11 +619,12 @@ KilnResult voxel_store_stats_snapshot(KilnBuildVoxelStoreStats* out) {
         return known_server_store;
     };
 
-    std::lock_guard<std::mutex> reg_lock(g_reg_mu);
     for (auto& slot : g_slots) {
+        SlotPin pin;
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
+        if (!pin.acquire(slot, alloc)) continue;
         void* store = slot.store_ptr.load(std::memory_order_acquire);
-        if (!alloc || !store) continue;
+        if (!store) continue;
 
         StoreSide side = slot.side.load(std::memory_order_acquire);
         if (side == StoreSide::Unknown) {

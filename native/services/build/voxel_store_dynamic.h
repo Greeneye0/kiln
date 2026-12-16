@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -126,6 +127,7 @@ struct PoolPlan {
     uint64_t pool_bytes = 0;
     uint64_t next_step_after = kMinStepBytes;
     PoolDeny deny = PoolDeny::None;
+    uint64_t minimum_bytes = 0;
 };
 
 // Computes the next dynamic TLSF slab size given a failed allocation request, current state, OS headroom, and optional cap.
@@ -137,17 +139,26 @@ inline PoolPlan plan_next_pool(uint64_t req_size, uint64_t req_align, uint64_t c
     const uint64_t clamped_step = std::clamp<uint64_t>(next_step, kMinStepBytes, kMaxStepBytes);
     const uint64_t align_pad = std::max<uint64_t>(req_align, 16ULL);
     if (req_size == 0 || req_size > kTlsfSinglePoolMax || align_pad > kTlsfSinglePoolMax ||
+        (req_align > 8 && !std::has_single_bit(req_align)) ||
         req_size > kTlsfSinglePoolMax - align_pad ||
         (req_size + align_pad) > kTlsfSinglePoolMax - kPoolHeadroomExtra) {
         return {0ULL, clamped_step, PoolDeny::RequestTooLarge};
     }
 
-    const uint64_t min_pool = round_up_64k(req_size + align_pad + kPoolHeadroomExtra);
+    // TLSF memalign searches for adjust(adjust(req,8) + alignment + sizeof(block_header), alignment).
+    // The segregated-list search then rounds *up* to one of 32 classes per power of two.
+    // A smaller empty pool cannot satisfy that search even if the payload fits byte-for-byte.
+    uint64_t block = std::max<uint64_t>(24, (req_size + 7) & ~7ULL);
+    if (req_align > 8) block = (block + 32 + req_align * 2 - 1) & ~(req_align - 1);
+    const uint64_t quantum = block < 256 ? 8 : (1ULL << (std::bit_width(block) - 6));
+    const uint64_t searchable = (block + quantum - 1) & ~(quantum - 1);
+    const uint64_t min_pool = round_up_64k(std::max<uint64_t>(req_size + align_pad + kPoolHeadroomExtra,
+                                                              searchable + kTlsfPoolOverhead));
     if (min_pool > kTlsfSinglePoolMax) {
         return {0ULL, clamped_step, PoolDeny::RequestTooLarge};
     }
 
-    uint64_t cap_headroom = UINT64_MAX;
+    uint64_t cap_headroom = UINT64_MAX - current_capacity;
     if (configured_max_bytes > 0) {
         cap_headroom = (configured_max_bytes > current_capacity) ? (configured_max_bytes - current_capacity) : 0ULL;
     }
@@ -164,9 +175,9 @@ inline PoolPlan plan_next_pool(uint64_t req_size, uint64_t req_align, uint64_t c
     }
     const uint64_t desired = std::min<uint64_t>(std::max<uint64_t>(clamped_step, round_up_64k(doubled_req)),
                                                 kTlsfSinglePoolMax);
-    const uint64_t pool_bytes = std::min<uint64_t>(desired, allowed);
+    const uint64_t pool_bytes = std::min<uint64_t>(std::max(desired, min_pool), allowed);
     const uint64_t next_after = std::min<uint64_t>(clamped_step * 2ULL, kMaxStepBytes);
-    return {pool_bytes, next_after, PoolDeny::None};
+    return {pool_bytes, next_after, PoolDeny::None, min_pool};
 }
 
 // Physical arena occupancy including TLSF 3.1 per-block headers, control structure, and per-pool sentinels.
@@ -264,6 +275,16 @@ struct Offsets {
             heap_committed < 0 || heap_peak_committed < 0 || heap_capacity < 0) {
             return false;
         }
+        // Cross-check the embedded heap and the boundaries of the stats copy before using
+        // captured offsets for interlocked operations or writes into the allocator.
+        if (vstore_alloc != sizeof(void*) || tlsf_heap != sizeof(void*) || tlsf_control != tlsf_heap ||
+            tlsf_primary_ptr % alignof(void*) || tlsf_primary_ptr <= tlsf_flags ||
+            tlsf_primary_size - tlsf_primary_ptr != sizeof(void*) || tlsf_stats_used <= tlsf_primary_size ||
+            tlsf_stats_used % alignof(AllocatorStatsSnapshot) ||
+            tlsf_spinlock - tlsf_stats_used != sizeof(AllocatorStatsSnapshot) ||
+            tlsf_parent_alloc - tlsf_spinlock != sizeof(void*) || tlsf_is_frozen - tlsf_parent_alloc != sizeof(void*) ||
+            vstore_chunk_map - vstore_alloc <= tlsf_is_frozen || hmap_count >= vstore_mip_set - vstore_chunk_map)
+            return false;
         // Verify AllocatorStatsSnapshot fields match sigdb-captured offsets relative to tlsf_stats_used.
         return tlsf_stats_live_count == tlsf_stats_used + static_cast<int64_t>(offsetof(AllocatorStatsSnapshot, live_alloc_count)) &&
                (tlsf_heap + heap_pool_count) == tlsf_stats_used + static_cast<int64_t>(offsetof(AllocatorStatsSnapshot, pool_count)) &&
@@ -296,6 +317,9 @@ struct TlsfVtable {
     void*(KILN_VSTORE_VCALL* get_flags)(void* self, void* out);
 };
 
+static_assert(sizeof(TlsfVtable) == 5 * sizeof(void*) && offsetof(TlsfVtable, alloc) == sizeof(void*) &&
+              offsetof(TlsfVtable, free) == 2 * sizeof(void*));
+
 inline void cpu_pause() noexcept {
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
     _mm_pause();
@@ -323,6 +347,18 @@ inline void release_tlsf_spinlock(uint32_t* lock_word) noexcept {
     lock.exchange(0u, std::memory_order_seq_cst);
 }
 
+// The engine's getStats is an unlocked sequence of six loads. Copy the same verified 88 bytes
+// while holding its spinlock so a reader cannot combine a new live count with an old byte total.
+inline AllocatorStatsSnapshot snapshot_stats(void* self, const Offsets& off, void (*yield_fn)() noexcept) noexcept {
+    auto* base = static_cast<uint8_t*>(self);
+    auto* word = reinterpret_cast<uint32_t*>(base + off.tlsf_spinlock);
+    AllocatorStatsSnapshot stats;
+    acquire_tlsf_spinlock(word, yield_fn);
+    std::memcpy(&stats, base + off.tlsf_stats_used, sizeof(stats));
+    release_tlsf_spinlock(word);
+    return stats;
+}
+
 struct ExtraPoolNode {
     void* base = nullptr;
     uint64_t size = 0;
@@ -333,7 +369,27 @@ struct ExtraPoolNode {
 // Portable per-instance state + lock-ordered multi-pool TLSF operations.
 // Strict total lock order across the entire module: registry_mu -> slot.grow_mu -> [self + tlsf_spinlock].
 struct InstanceSlot {
+    // High 32 bits identify a publication, low 31 count callers. Closing prevents new pins
+    // before teardown waits for existing alloc/free/HUD/stats callbacks, including their fast paths.
+    static constexpr uint64_t closed = 1ULL << 31;
+    static constexpr uint64_t generation = 1ULL << 32;
+    std::atomic<uint64_t> lifetime{closed};
     std::atomic<void*> alloc_ptr{nullptr};
+
+    void publish(void* alloc) noexcept {
+        alloc_ptr.store(alloc, std::memory_order_release);
+        const auto next = (lifetime.load(std::memory_order_relaxed) & ~(generation - 1)) + generation;
+        lifetime.store(next, std::memory_order_release);
+    }
+
+    void close_and_drain(void (*yield_fn)() noexcept) noexcept {
+        lifetime.fetch_or(closed, std::memory_order_acq_rel);
+        while ((lifetime.load(std::memory_order_acquire) & (closed - 1)) != 0) {
+            if (yield_fn) yield_fn();
+            else cpu_pause();
+        }
+    }
+
     std::atomic<void*> store_ptr{nullptr};
     void* orig_vtable_ptr = nullptr;
     TlsfVtable orig_vt{};
@@ -346,7 +402,7 @@ struct InstanceSlot {
     //     (node is allocated OUTSIDE the spinlock, never invalidates existing nodes -> zero UAF / zero alloc under spinlock).
     //   - Reads in dynamic_free_impl walk extra_pools_head under [self + tlsf_spinlock] only.
     std::mutex grow_mu;
-    bool destroying = false;
+    std::atomic<bool> growing{false};
     uint64_t next_step = kMinStepBytes;
     ExtraPoolNode* extra_pools_head = nullptr;
     size_t extra_pools_len = 0;
@@ -366,6 +422,31 @@ struct InstanceSlot {
             delete cur;
             cur = next;
         }
+    }
+};
+
+class SlotPin {
+    InstanceSlot* slot_ = nullptr;
+
+public:
+    SlotPin() = default;
+    SlotPin(const SlotPin&) = delete;
+    SlotPin& operator=(const SlotPin&) = delete;
+    ~SlotPin() {
+        if (slot_) slot_->lifetime.fetch_sub(1, std::memory_order_release);
+    }
+
+    bool acquire(InstanceSlot& slot, void* self) noexcept {
+        uint64_t state = slot.lifetime.load(std::memory_order_acquire);
+        if (slot_ || !self || (state & InstanceSlot::closed) ||
+            slot.alloc_ptr.load(std::memory_order_acquire) != self) return false;
+        const uint64_t epoch = state >> 32;
+        do {
+            if ((state >> 32) != epoch || (state & InstanceSlot::closed)) return false;
+        } while (!slot.lifetime.compare_exchange_weak(state, state + 1, std::memory_order_acquire,
+                                                       std::memory_order_relaxed));
+        slot_ = &slot;
+        return true;
     }
 };
 
@@ -393,29 +474,54 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
                                         uint8_t flags, uint8_t tag, const Offsets& off,
                                         const Config& cfg, Ops& ops) noexcept {
     ExpandOutcome out{};
+    static thread_local bool expanding = false;
     const uint8_t safe_flags = static_cast<uint8_t>(flags | kFlagAllowNull);
 
-    // Fast path (~1-2 ns): delegate directly to original TlsfAllocator::alloc with AllowNull set.
-    if (void* p = st.orig_vt.alloc(self, size, align, safe_flags, tag)) {
-        out.ptr = p;
+    // Keen takes the fatal frozen path even when the caller sets AllowNull.
+    auto* base = static_cast<uint8_t*>(self);
+    std::atomic_ref<uint8_t> frozen(*(base + off.tlsf_is_frozen));
+    if (frozen.load(std::memory_order_relaxed) != 0) {
+        out.deny = PoolDeny::FrozenOrDestroying;
         return out;
     }
-    // Zero-size allocations legitimately return null in TlsfAllocator::allocInternal; never expand for them.
+    if (size > kTlsfSinglePoolMax || align > kTlsfSinglePoolMax ||
+        (align > 8 && !std::has_single_bit(align))) {
+        // The exhaustion logger also takes grow_mu. Suppress it for nested failures.
+        out.deny = expanding ? PoolDeny::FrozenOrDestroying : PoolDeny::RequestTooLarge;
+        return out;
+    }
+
+    // Keep newcomers out of a newly attached pool until the growing thread has retried its request.
+    if (!st.growing.load(std::memory_order_acquire)) {
+        if (void* p = st.orig_vt.alloc(self, size, align, safe_flags, tag)) {
+            out.ptr = p;
+            return out;
+        }
+    }
     if (size == 0) return out;
 
-    auto* base = static_cast<uint8_t*>(self);
-    auto* is_frozen = base + off.tlsf_is_frozen;
-    if (*is_frozen != 0) {
-        out.deny = PoolDeny::FrozenOrDestroying;
+    // OS/allocation callbacks can nest. Don't wait for a growth lock already owned by this thread,
+    // or take a second allocator's growth lock while holding the first.
+    if (expanding) {
+        out.deny = PoolDeny::FrozenOrDestroying; // the outer callback owns grow_mu, including its log throttle
         return out;
     }
-
-    // Slow path: serialize expansion attempts per instance.
     std::lock_guard<std::mutex> grow_lock(st.grow_mu);
-    if (st.destroying || *is_frozen != 0) {
+    if (frozen.load(std::memory_order_relaxed) != 0) {
         out.deny = PoolDeny::FrozenOrDestroying;
         return out;
     }
+    struct GrowthScope {
+        InstanceSlot& slot;
+        explicit GrowthScope(InstanceSlot& s) : slot(s) {
+            expanding = true;
+            slot.growing.store(true, std::memory_order_release);
+        }
+        ~GrowthScope() {
+            slot.growing.store(false, std::memory_order_release);
+            expanding = false;
+        }
+    } scope(st);
 
     // Re-check allocation in case another thread expanded while we waited on grow_mu.
     if (void* p = st.orig_vt.alloc(self, size, align, safe_flags, tag)) {
@@ -430,8 +536,7 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
 
         auto* cap_ptr = reinterpret_cast<uint64_t*>(base + off.abs_capacity());
         const uint64_t current_capacity = *cap_ptr;
-        const PoolPlan plan = plan_next_pool(size, align, current_capacity, st.next_step,
-                                             os.safe_headroom, cfg.max_bytes);
+        PoolPlan plan = plan_next_pool(size, align, current_capacity, st.next_step, os.safe_headroom, cfg.max_bytes);
         if (plan.pool_bytes == 0) {
             out.deny = plan.deny;
             return out;
@@ -446,6 +551,11 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
 
         // VirtualAlloc runs strictly OUTSIDE the TLSF spinlock.
         void* mem = ops.virtual_alloc(plan.pool_bytes);
+        // A large speculative step can fail while the minimum viable mapping still succeeds.
+        if (!mem && plan.pool_bytes > plan.minimum_bytes) {
+            plan.pool_bytes = plan.minimum_bytes;
+            mem = ops.virtual_alloc(plan.pool_bytes);
+        }
         if (!mem) {
             delete node;
             out.virtual_alloc_failed = true;
@@ -517,17 +627,17 @@ inline void dynamic_free_impl(InstanceSlot& st, void* self, void* ptr, uint8_t t
     acquire_tlsf_spinlock(spinlock_word, ops.yield_thread);
 
     // Wild-pointer safety guard (fail-closed): only call tlsf_free on pointers inside our own extraPools.
-    bool owned = false;
+    uint64_t remaining = 0;
     for (const ExtraPoolNode* ep = st.extra_pools_head; ep != nullptr; ep = ep->next) {
         const uintptr_t pbase = reinterpret_cast<uintptr_t>(ep->base);
         if (addr >= pbase + kTlsfAllocOverhead && (addr - pbase) < ep->size) {
-            owned = true;
+            remaining = ep->size - (addr - pbase);
             break;
         }
     }
-    if (!owned) {
+    // Never forward a non-primary address to freeInternal: on the fixed heap that path aborts.
+    if (remaining < kTlsfAllocOverhead || (addr & 7u) != 0) {
         release_tlsf_spinlock(spinlock_word);
-        st.orig_vt.free(self, ptr, tag);
         return;
     }
 
@@ -536,6 +646,10 @@ inline void dynamic_free_impl(InstanceSlot& st, void* self, void* ptr, uint8_t t
     std::memcpy(&raw_header, reinterpret_cast<const uint8_t*>(addr - kTlsfAllocOverhead), sizeof(raw_header));
     const uint64_t blk_size = raw_header & ~3ULL;
 
+    if ((raw_header & 1u) || blk_size < 24 || (blk_size & 7u) || blk_size > remaining - kTlsfAllocOverhead) {
+        release_tlsf_spinlock(spinlock_word);
+        return;
+    }
     const uint8_t alloc_flags = *(base + off.tlsf_flags);
     if ((alloc_flags & kFlagDebugPoison) != 0 && blk_size >= sizeof(uint32_t)) {
         auto* dst = static_cast<uint32_t*>(ptr);
@@ -544,7 +658,10 @@ inline void dynamic_free_impl(InstanceSlot& st, void* self, void* ptr, uint8_t t
     }
 
     void* control = *reinterpret_cast<void* const*>(base + off.tlsf_control);
-    if (control) ops.tlsf_free(control, ptr);
+    if (!control || !ops.tlsf_free(control, ptr)) {
+        release_tlsf_spinlock(spinlock_word);
+        return;
+    }
 
     auto* live_count = reinterpret_cast<uint32_t*>(base + off.tlsf_stats_live_count);
     auto* used_bytes = reinterpret_cast<uint64_t*>(base + off.tlsf_stats_used);
@@ -558,6 +675,7 @@ inline void dynamic_free_impl(InstanceSlot& st, void* self, void* ptr, uint8_t t
 template <typename Ops>
 inline DestroyOutcome dynamic_destroy_impl(InstanceSlot& st, void* self, const Offsets& off, Ops& ops) noexcept {
     DestroyOutcome out{};
+    st.close_and_drain(ops.yield_thread);
     out.side = st.side.load(std::memory_order_acquire);
 
     ExtraPoolNode* to_free = nullptr;
@@ -567,7 +685,6 @@ inline DestroyOutcome dynamic_destroy_impl(InstanceSlot& st, void* self, const O
         auto* spinlock_word = reinterpret_cast<uint32_t*>(base + off.tlsf_spinlock);
         acquire_tlsf_spinlock(spinlock_word, ops.yield_thread);
 
-        st.destroying = true;
         // Restore original vtable pointer at [self + 0].
         std::memcpy(self, &st.orig_vtable_ptr, sizeof(st.orig_vtable_ptr));
 

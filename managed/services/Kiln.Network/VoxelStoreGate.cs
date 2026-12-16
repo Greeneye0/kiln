@@ -103,7 +103,11 @@ internal static unsafe class VoxelStoreGate
     private static readonly object Lock = new();
     private static IDisposable? _check;
     private static IDisposable? _admission;
-    private static bool _wasOverEnvelope;
+    private static volatile bool _wasOverEnvelope;
+
+    // A proved HELLO is not sufficient to release Gameplay Ready until the server has checked the
+    // dynamic capability and budget. Below the envelope leave the native fast path alone.
+    internal static bool HoldForCompatibility => _wasOverEnvelope;
 
     static VoxelStoreGate()
     {
@@ -210,23 +214,13 @@ internal static unsafe class VoxelStoreGate
         }
 
         var neededMiB = physMiB + ClientSafetyMarginMiB;
-        ulong availMiB = 0;
-        ulong maxMiB = 0;
-        var hasAvail = client.TryGetValue(KeyAvailMiB, out var availStr) &&
-                       ulong.TryParse(availStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out availMiB);
-        var hasMax = client.TryGetValue(KeyMaxMiB, out var maxStr) &&
-                     ulong.TryParse(maxStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out maxMiB);
+        if (!client.TryGetValue(KeyAvailMiB, out var availStr) ||
+            !ulong.TryParse(availStr, NumberStyles.None, CultureInfo.InvariantCulture, out var availMiB) ||
+            !client.TryGetValue(KeyMaxMiB, out var maxStr) ||
+            !ulong.TryParse(maxStr, NumberStyles.None, CultureInfo.InvariantCulture, out var maxMiB))
+            return "Kiln could not verify your available voxel memory and voxelStoreMaxMiB. Update Kiln and reconnect.";
 
-        ulong budgetMiB;
-        if (hasAvail && hasMax && maxMiB > 0)
-            budgetMiB = Math.Min(availMiB, maxMiB);
-        else if (hasAvail)
-            budgetMiB = availMiB;
-        else if (hasMax && maxMiB > 0)
-            budgetMiB = maxMiB;
-        else
-            return null;
-
+        var budgetMiB = maxMiB == 0 ? availMiB : Math.Min(availMiB, maxMiB);
         if (budgetMiB < neededMiB)
         {
             return $"This world currently needs ~{neededMiB} MiB of voxel memory, but your PC only has {budgetMiB} MiB " +
@@ -235,6 +229,32 @@ internal static unsafe class VoxelStoreGate
 
         return null;
     }
+
+    // Older cores let mods supply arbitrary handshake properties. An explicitly older build
+    // cannot gain the allocator by supplying similarly named keys. Unnumbered local builds
+    // ("0.2.0-dev") still need the capability and both budget fields.
+    private static bool LegacyCore(string? version)
+    {
+        const string prefix = "0.2.0-dev.";
+        if (version is null || !version.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        var parts = version.AsSpan(prefix.Length);
+        var metadata = parts.IndexOf('+');
+        if (metadata >= 0) parts = parts[..metadata];
+        var dot = parts.IndexOf('.');
+        if (!uint.TryParse(dot < 0 ? parts : parts[..dot], NumberStyles.None, CultureInfo.InvariantCulture, out var wave))
+            return true;
+        if (wave != 33) return wave < 33;
+        if (dot < 0) return true;
+        var patch = parts[(dot + 1)..];
+        var end = patch.IndexOfAny('.', '-');
+        return !uint.TryParse(end < 0 ? patch : patch[..end], NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n < 10;
+    }
+
+    internal static string? LegacyRefusal(NetPeer peer) =>
+        !NetAdmission.IsLocalMachine(peer) && LegacyCore(peer.KilnVersion) && OverVanillaEnvelope ? VanillaRefusalReason : null;
+
+    internal static string? PeerRefusal(NetPeer peer) =>
+        NetAdmission.IsLocalMachine(peer) ? null : Difference(peer.Properties) ?? LegacyRefusal(peer);
 
     internal static bool VanillaAllowed() => !OverVanillaEnvelope || NetEngine.Config.AllowVanillaOverVoxelCap;
 
@@ -245,7 +265,7 @@ internal static unsafe class VoxelStoreGate
             _check ??= NetHandshakeChecks.Register(new NetHandshakeChecks.Check(HandshakeName, Properties, Difference));
     }
 
-    /// <summary>Called on the server tick (~1 s cadence): ensures the vanilla admission rule is registered and
+    /// <summary>Called before admission decisions each server tick: ensures the vanilla admission rule is registered and
     /// detects mid-session crossing of the vanilla envelope while incompatible peers are connected.</summary>
     internal static void ServerTick()
     {
@@ -267,8 +287,8 @@ internal static unsafe class VoxelStoreGate
             }
             catch (Exception e)
             {
-                reg = NoOp.Instance;
                 NetEngine.Log(LogLevel.Warn, $"voxel store: could not register vanilla admission rule: {e.Message}");
+                return;
             }
             IDisposable? duplicate = null;
             lock (Lock)
@@ -289,7 +309,7 @@ internal static unsafe class VoxelStoreGate
                 wasOver = _wasOverEnvelope;
                 _wasOverEnvelope = false;
             }
-            if (wasOver) NetEngine.AdmissionChanged = true;
+            if (wasOver) NetAdmission.Changed();
             return;
         }
         lock (Lock)
@@ -297,7 +317,7 @@ internal static unsafe class VoxelStoreGate
             if (_wasOverEnvelope) return;
             _wasOverEnvelope = true;
         }
-        NetEngine.AdmissionChanged = true;
+        NetAdmission.Changed();
 
         var st = snap!.Value;
         var physMiB = CeilMiB(st.ServerTruePhysical);
@@ -336,7 +356,7 @@ internal static unsafe class VoxelStoreGate
                 list.Add(p);
             }
             else if (p.State == NetPeerState.Ready &&
-                     (!p.Properties.TryGetValue(KeyDynamic, out var dyn) || !string.Equals(dyn, "1", StringComparison.Ordinal)))
+                     (LegacyCore(p.KilnVersion) || !p.Properties.TryGetValue(KeyDynamic, out var dyn) || !string.Equals(dyn, "1", StringComparison.Ordinal)))
             {
                 list.Add(p);
             }
@@ -392,11 +412,5 @@ internal static unsafe class VoxelStoreGate
         try { admission?.Dispose(); } catch { }
         TestStatsProvider = null;
         TestBroadcastWarning = null;
-    }
-
-    private sealed class NoOp : IDisposable
-    {
-        internal static readonly NoOp Instance = new();
-        public void Dispose() { }
     }
 }

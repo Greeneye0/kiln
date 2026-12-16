@@ -162,6 +162,17 @@ void test_pool_sizing_curve_and_clamps() {
         CHECK(p.deny == PoolDeny::CapReached);
     }
 
+    // A 32 MiB aligned table needs the next TLSF search class. A 32 MiB + 128 KiB
+    // pool is large enough in raw bytes, but TLSF cannot select it even when empty.
+    const auto too_small = plan_next_pool(32 * kMiB, 16, kVanillaSolidSize, kMinStepBytes,
+                                          32 * kMiB + 2 * kGranularity, 0);
+    CHECK(too_small.deny == PoolDeny::OsHeadroomExhausted);
+    CHECK(plan_next_pool(32 * kMiB, 16, kVanillaSolidSize, kMinStepBytes,
+                         33 * kMiB + kGranularity, 0).deny == PoolDeny::None);
+    CHECK(plan_next_pool(256, 3 * kMiB, 0, kMinStepBytes, plenty, 0).pool_bytes == 0);
+    CHECK(plan_next_pool(1024, 16, UINT64_MAX - 256, kMinStepBytes, plenty, 0).pool_bytes == 0);
+    CHECK(plan_next_pool(kTlsfSinglePoolMax - kMiB, 16, 0, kMinStepBytes, plenty, 0).pool_bytes == 0);
+
     // > 4 GiB single-allocation guard -> RequestTooLarge (and overflow-safe).
     {
         const auto p1 = plan_next_pool(kTlsfSinglePoolMax, 16, kVanillaSolidSize, kMinStepBytes, 32ULL << 30, 0);
@@ -195,6 +206,10 @@ void test_hud_ratio_and_vanilla_envelope() {
 
     // Over 100% clamps cleanly to 1.0f.
     CHECK(compute_hud_ratio(300ULL * kMiB, 256ULL * kMiB, 0, 256ULL * kMiB) == 1.0f);
+
+    CHECK(compute_hud_ratio(0, 0, 0, 0) == 1.0f);
+    CHECK(compute_hud_ratio(UINT64_MAX, UINT64_MAX - 1, 2, 0) == 1.0f);
+    CHECK(compute_true_physical(UINT64_MAX - 1, UINT32_MAX, UINT32_MAX) == UINT64_MAX);
 
     // Mip-aware vanilla envelope checks:
     CHECK(!is_over_vanilla_envelope(1u, 20000u, 22ULL * kMiB, 0u));
@@ -263,7 +278,7 @@ struct MockTlsfControl {
 
     void* add_pool(void* mem, uint64_t bytes) noexcept {
         if (!mem || bytes < 64) return nullptr;
-        // Reserve 16 B pool overhead (initial header + tail sentinel), matching tlsf_add_pool.
+        // Also reserve the mock first block’s unused 8-byte predecessor field inside the mapping.
         const uint64_t usable = (bytes - 24ULL) & ~7ULL;
         auto* first = reinterpret_cast<MockTlsfBlock*>(static_cast<uint8_t*>(mem));
         first->prev_phys_unused = 0;
@@ -281,15 +296,21 @@ struct MockTlsfControl {
         const size_t req = std::max<size_t>((size + 7ULL) & ~7ULL, kBlockMinSize);
         const size_t a = std::max<size_t>(align, 8ULL);
         for (MockTlsfBlock* cur = free_head; cur != nullptr; cur = cur->next_free) {
-            const uint64_t avail = block_size(cur);
+            uint64_t avail = block_size(cur);
             const uintptr_t raw_ptr = reinterpret_cast<uintptr_t>(block_to_ptr(cur));
-            // Align upward if needed (note: pool blocks are 8-byte aligned; for >8 align, require space).
-            if (avail < req) continue;
-            if ((raw_ptr % a) != 0) {
-                // Keep mock simple: skip misaligned blocks if any (all blocks here are 16-byte aligned when req is 16-aligned).
-                if (avail < req + a + 32) continue;
-            }
+            size_t gap = (-raw_ptr) & (a - 1);
+            while (gap && gap < kBlockMinSize + 8) gap += a;
+            if (avail < req + gap) continue;
             list_remove(cur);
+            if (gap) {
+                cur->size_and_flags = (cur->size_and_flags & kBlockPrevFreeBit) | (gap - 8);
+                list_insert(cur);
+                auto* lead = cur;
+                cur = next_phys(lead);
+                avail -= gap;
+                cur->prev_phys_unused = reinterpret_cast<uintptr_t>(lead);
+                cur->size_and_flags = avail | kBlockPrevFreeBit;
+            }
             // Split if enough remainder for a free block + 8-byte header.
             const uint64_t rem = avail - req;
             if (rem >= kBlockMinSize + 8ULL) {
@@ -405,6 +426,7 @@ void* mock_orig_alloc(void* self, size_t size, size_t align, uint8_t flags, uint
     ++a->stats.total_alloc_calls;
     void* ptr = a->control->alloc(size, align);
     if (ptr) {
+        CHECK(align == 0 || reinterpret_cast<uintptr_t>(ptr) % align == 0);
         uint64_t hdr = 0;
         std::memcpy(&hdr, static_cast<const uint8_t*>(ptr) - 8, sizeof(hdr));
         const uint64_t blk = hdr & ~3ULL;
@@ -424,7 +446,7 @@ void mock_orig_free(void* self, void* ptr, uint8_t) {
     const uintptr_t addr = reinterpret_cast<uintptr_t>(ptr);
     const uintptr_t pbase = reinterpret_cast<uintptr_t>(a->primary_ptr);
     if (!(addr >= pbase && (addr - pbase) < a->primary_size)) {
-        // Only wild pointers intentionally forwarded by wild-pointer test may land here!
+        // Keen would abort for every non-primary address on the fixed AllowNull allocator.
         ++g_wild_free_forwarded;
         return;
     }
@@ -461,12 +483,18 @@ struct MockHostOps {
     std::atomic<uint64_t> total_frees{0};
     OsMemBudget budget = compute_os_budget(32ULL << 30, 20ULL << 30, 24ULL << 30);
     bool fail_valloc = false;
+    uint64_t largest_mapping = UINT64_MAX;
     bool fail_add_pool = false;
 
-    OsMemBudget query_os_budget() noexcept { return budget; }
+    void (*on_query)(void*) = nullptr;
+    void* on_query_data = nullptr;
+    OsMemBudget query_os_budget() noexcept {
+        if (on_query) on_query(on_query_data);
+        return budget;
+    }
 
     void* virtual_alloc(uint64_t bytes) noexcept {
-        if (fail_valloc) return nullptr;
+        if (fail_valloc || bytes > largest_mapping) return nullptr;
         void* p = ::mmap(nullptr, static_cast<size_t>(bytes), PROT_READ | PROT_WRITE,
                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (p == MAP_FAILED) return nullptr;
@@ -496,8 +524,11 @@ struct MockHostOps {
         return static_cast<MockTlsfControl*>(control)->add_pool(mem, bytes);
     }
 
-    void tlsf_free(void* control, void* ptr) noexcept {
+    bool fail_free = false;
+    bool tlsf_free(void* control, void* ptr) noexcept {
+        if (fail_free) return false;
         static_cast<MockTlsfControl*>(control)->free(ptr);
+        return true;
     }
 
     void (*yield_thread)() noexcept = &mock_yield;
@@ -538,13 +569,12 @@ struct Harness {
         slot.primary_base = reinterpret_cast<uintptr_t>(primary_mem);
         slot.primary_size = primary_bytes;
         slot.side.store(StoreSide::Server, std::memory_order_relaxed);
-        slot.destroying = false;
         slot.next_step = kMinStepBytes;
         CHECK(slot.extra_pools_head == nullptr);
         CHECK(slot.extra_pools_len == 0);
         slot.extra_pool_count.store(0);
         slot.extra_pool_bytes.store(0);
-        slot.alloc_ptr.store(&alloc);
+        slot.publish(&alloc);
 
         // Preserve slots 0, 3, 4 verbatim; override only 1 and 2 via wrapper call.
         dyn_vt = g_mock_orig_vt;
@@ -552,10 +582,15 @@ struct Harness {
     }
 
     ExpandOutcome do_alloc(size_t sz, size_t align = 16, uint8_t flags = 0) {
+        SlotPin pin;
+        if (!pin.acquire(slot, &alloc)) return {};
         return dynamic_alloc_impl(slot, &alloc, sz, align, flags, 0, off, cfg, ops);
     }
 
-    void do_free(void* p) { dynamic_free_impl(slot, &alloc, p, 0, off, ops); }
+    void do_free(void* p) {
+        SlotPin pin;
+        if (pin.acquire(slot, &alloc)) dynamic_free_impl(slot, &alloc, p, 0, off, ops);
+    }
 
     DestroyOutcome do_destroy() {
         const auto d = dynamic_destroy_impl(slot, &alloc, off, ops);
@@ -605,13 +640,15 @@ void test_single_thread_expand_free_poison_and_reload() {
         const int before_wild = g_wild_free_forwarded.load();
         alignas(16) uint8_t stack_buf[64]{};
         h.do_free(stack_buf + 16);
-        CHECK(g_wild_free_forwarded.load() == before_wild + 1);
+        CHECK(g_wild_free_forwarded.load() == before_wild);
         CHECK(h.alloc.stats.live_alloc_count == ptrs.size());
 
         // Verify is_frozen blocks expansion cleanly with FrozenOrDestroying reason.
         h.alloc.is_frozen = 1;
         // Allocate something larger than remaining space in current pools:
+        const auto calls = h.alloc.stats.total_alloc_calls;
         const auto frz = h.do_alloc(64ULL * kMiB);
+        CHECK(h.alloc.stats.total_alloc_calls == calls); // engine aborts even with AllowNull when frozen
         CHECK(frz.ptr == nullptr && !frz.expanded);
         CHECK(frz.deny == PoolDeny::FrozenOrDestroying);
         h.alloc.is_frozen = 0;
@@ -678,8 +715,19 @@ void test_multithreaded_concurrent_oom_stress() {
         });
     }
 
+    std::thread reader([&] {
+        do {
+            SlotPin pin;
+            CHECK(pin.acquire(h.slot, &h.alloc));
+            auto snap = snapshot_stats(&h.alloc, h.off, mock_yield);
+            CHECK((snap.live_alloc_count == 0) == (snap.used_bytes == 0));
+            CHECK(snap.used_bytes <= snap.total_capacity_bytes && snap.pool_count >= 1);
+            std::this_thread::yield();
+        } while (phase1_done.load(std::memory_order_acquire) < kThreads);
+    });
     start.store(true, std::memory_order_release);
     for (auto& w : workers) w.join();
+    reader.join();
 
     CHECK(h.alloc.stats.pool_count >= 2);
     CHECK(h.alloc.stats.live_alloc_count == 0);
@@ -688,6 +736,78 @@ void test_multithreaded_concurrent_oom_stress() {
     const auto d = h.do_destroy();
     CHECK(d.released_pools >= 1);
     CHECK(h.ops.live_mappings.empty());
+}
+
+void test_pinned_teardown_and_nested_growth() {
+    Harness h;
+    h.init();
+    for (auto member : {&Offsets::tlsf_spinlock, &Offsets::tlsf_control, &Offsets::tlsf_is_frozen,
+                        &Offsets::tlsf_stats_used, &Offsets::vstore_alloc, &Offsets::tlsf_parent_alloc}) {
+        auto bad = h.off;
+        ++(bad.*member);
+        CHECK(!bad.valid());
+    }
+    h.ops.on_query_data = &h;
+    h.ops.on_query = [](void* data) {
+        auto& harness = *static_cast<Harness*>(data);
+        // Both the allocation retry and the invalid-request logging path take grow_mu.
+        CHECK(harness.do_alloc(40 * kMiB).deny == PoolDeny::FrozenOrDestroying);
+        CHECK(harness.do_alloc(1024, 24).deny == PoolDeny::FrozenOrDestroying);
+    };
+    auto r = h.do_alloc(40 * kMiB, 65536);
+    CHECK(r.ptr && r.expanded);
+    h.ops.fail_free = true;
+    h.do_free(r.ptr);
+    CHECK(h.alloc.stats.live_alloc_count == 1 && h.alloc.stats.used_bytes >= 40 * kMiB);
+    h.ops.fail_free = false;
+    std::thread teardown;
+    {
+        SlotPin in_flight;
+        CHECK(in_flight.acquire(h.slot, &h.alloc));
+        teardown = std::thread([&] { CHECK(h.do_destroy().released_pools == 1); });
+        while (!(h.slot.lifetime.load(std::memory_order_acquire) & InstanceSlot::closed)) std::this_thread::yield();
+        CHECK(!h.do_alloc(32).ptr);
+        CHECK(h.ops.total_frees.load() == 0);
+        dynamic_free_impl(h.slot, &h.alloc, r.ptr, 0, h.off, h.ops);
+        CHECK(snapshot_stats(&h.alloc, h.off, mock_yield).live_alloc_count == 0);
+    }
+    teardown.join();
+    CHECK(!h.do_alloc(32).ptr); // stale vtable dispatch after storage release
+    h.do_free(r.ptr);
+    CHECK(h.ops.total_frees.load() == 1);
+    h.init();
+    auto next = h.do_alloc(32);
+    CHECK(next.ptr);
+    h.do_free(next.ptr);
+    CHECK(h.do_destroy().released_pools == 0);
+}
+
+void test_chunk_rehash_and_mips_under_commit_pressure() {
+    Harness h;
+    h.init();
+    h.ops.largest_mapping = 5 * kMiB;
+    // The primary is almost full with the old table still live. Reproduce the 4x grow
+    // of both tables, a slab and the updateMips swap and L5..L0 commits.
+    std::vector<void*> live;
+    for (size_t n : {36u << 20, 1u << 20, 32768u, 2u << 20, 2u << 20, 1u << 14,
+                     2u << 20, 320u << 10, 32u, 2048u, 512u, 512u, 512u, 512u, 512u, 512u}) {
+        auto r = h.do_alloc(n);
+        CHECK(r.ptr != nullptr);
+        std::memset(r.ptr, 0xA5, n);
+        live.push_back(r.ptr);
+    }
+    CHECK(h.alloc.stats.pool_count > 1);
+    CHECK(h.slot.extra_pools_head);
+    auto* base = static_cast<uint8_t*>(h.slot.extra_pools_head->base);
+    const auto before = h.alloc.stats.live_alloc_count;
+    h.do_free(base);
+    h.do_free(base + 9);
+    h.do_free(base + h.slot.extra_pools_head->size - 8);
+    CHECK(h.alloc.stats.live_alloc_count == before);
+    CHECK(g_wild_free_forwarded.load() == 0);
+    for (void* ptr : live) h.do_free(ptr);
+    CHECK(h.alloc.stats.live_alloc_count == 0 && h.alloc.stats.used_bytes == 0);
+    (void)h.do_destroy();
 }
 
 void test_cap_and_virtual_alloc_failure_cleanly_return_null() {
@@ -798,6 +918,8 @@ int main() {
     test_single_thread_expand_free_poison_and_reload();
     test_multithreaded_concurrent_oom_stress();
     test_cap_and_virtual_alloc_failure_cleanly_return_null();
+    test_chunk_rehash_and_mips_under_commit_pressure();
+    test_pinned_teardown_and_nested_growth();
     test_concurrent_many_pool_growth_and_free_stress();
     std::printf("voxel_store_dynamic_test: PASS (%d checks)\n", g_checks.load(std::memory_order_relaxed));
     return 0;

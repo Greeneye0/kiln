@@ -465,6 +465,7 @@ internal static class NetAdmission
     {
         get
         {
+            if (VoxelStoreGate.HoldForCompatibility) return true;
             lock (Lock)
                 if (JoinHolds.Count > 0 || PeerHolds.Count > 0 || Deciders.Count > 0 || Protocols.Count > 0) return true;
             var now = DateTime.UtcNow;
@@ -503,7 +504,7 @@ internal static class NetAdmission
     /// <paramref name="refuse"/>, else let in when it was held. One place decides it, with the reason.</summary>
     internal static void DecideVanilla(NetPeer p, bool refuse, string rejectReason, DateTime now)
     {
-        if (_stopping) return;
+        if (_stopping || IsLocalMachine(p)) return;
         if (IncompleteHandshake(p))
         {
             refuse = true;
@@ -574,6 +575,7 @@ internal static class NetAdmission
     {
         get
         {
+            if (VoxelStoreGate.HoldForCompatibility) return true;
             lock (Lock) return JoinHolds.Count > 0 || PeerHolds.Count > 0 || Deciders.Count > 0 || Protocols.Count > 0 || PendingVanilla.Count > 0;
         }
     }
@@ -605,6 +607,12 @@ internal static class NetAdmission
             }
             if (MayRelease(p, out var holder))
             {
+                // A client can pass HELLO before a load or edit crosses the threshold, then wait on another hold.
+                if (p.State == NetPeerState.Ready && VoxelStoreGate.PeerRefusal(p) is { } voxelReason)
+                {
+                    RefusePeer(p, voxelReason, VoxelStoreGate.AdmissionHolder);
+                    continue;
+                }
                 var since = p.HeldSince.Value;
                 Release(p);
                 if (InWorld(p)) NetEngine.Log(LogLevel.Info, $"admission: {p.Name} (0x{p.Id:x}) let in after {(now - since).TotalMilliseconds:0} ms held");
@@ -754,7 +762,7 @@ internal static class NetAdmission
 
     /// <summary>A requirement came or went: the gate's mode follows at once (a proved peer must not slip through before
     /// "hold all" is on), and the engine's next tick runs a full pass.</summary>
-    private static void Changed()
+    internal static void Changed()
     {
         NetEngine.AdmissionChanged = true;
         if (ServerRole) UpdateGate(_modListKnown, _builtInRefuse, _kilnTemplates);

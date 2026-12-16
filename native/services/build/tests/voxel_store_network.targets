@@ -1,0 +1,8 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Include the build-service integration cases in Kiln.Network.Tests using
+     dotnet test managed/tests/Kiln.Network.Tests -p:CustomAfterMicrosoftCommonTargets="$PWD/native/services/build/tests/voxel_store_network.targets" -->
+<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Kiln.Network.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)VoxelStoreAdmissionTests.cs" />
+  </ItemGroup>
+</Project>

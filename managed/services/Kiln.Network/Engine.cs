@@ -542,6 +542,11 @@ internal static class NetEngine
         {
             // a client re-announcing its channels (a client mod (un)loaded). A mandatory protocol is checked before this
             // fast path: a client that dropped it is refused, whatever modSync says (NetAdmission)
+            if (VoxelStoreGate.PeerRefusal(p) is { } voxelReason)
+            {
+                NetAdmission.RefusePeer(p, voxelReason, VoxelStoreGate.AdmissionHolder);
+                return;
+            }
             if (NetAdmission.MissingProtocol(p) is { } dropped)
             {
                 NetAdmission.RefusePeer(p, dropped, "kiln.network");
@@ -696,9 +701,14 @@ internal static class NetEngine
         // Other services' comparisons (NetHandshakeChecks; kiln#236: a skill tree built another way shows the server's unlocks on other
         // nodes): the same rule. A locally hosted world's own client (slot 0, same process) is never refused by voxel_store's
         // RAM/cap headroom margin against its own already-loaded server VoxelStore.
+        string? voxelRefusal = null;
         foreach (var (name, difference) in NetHandshakeChecks.Differences(hello.Properties))
         {
-            if (string.Equals(name, VoxelStoreGate.HandshakeName, StringComparison.Ordinal) && IsHostsOwnGame(p)) continue;
+            if (string.Equals(name, VoxelStoreGate.HandshakeName, StringComparison.Ordinal))
+            {
+                if (!NetAdmission.IsLocalMachine(p)) voxelRefusal = difference;
+                continue;
+            }
             if (_config.ModSync != ModSyncPolicy.Off)
             {
                 reason = refuse ? reason + " " + difference : difference;
@@ -732,6 +742,14 @@ internal static class NetEngine
         {
             reason = refuse && reason.Length > 0 ? reason + " " + bodyRefusal : bodyRefusal;
             refuse = true;
+        }
+        // This is an engine memory requirement. Neither modSync nor an event handler can waive it.
+        voxelRefusal ??= VoxelStoreGate.LegacyRefusal(p);
+        if (voxelRefusal != null)
+        {
+            reason = refuse && reason.Length > 0 ? reason + " " + voxelRefusal : voxelRefusal;
+            refuse = true;
+            refusedFor = [.. refusedFor, voxelRefusal];
         }
         // Mandatory protocols (NetAdmission): checked after everything a policy or a handshake handler can waive, so
         // neither modSync nor a handler lets a client without one in.
@@ -992,6 +1010,7 @@ internal static class NetEngine
         if (_tableDirty) BroadcastChannelTable();
         NetChannelReady.RaisePending(server: true);
         if (KicksPending) RunDueKicks(DateTime.UtcNow);
+        VoxelStoreGate.ServerTick();
         if (NetAdmission.StepNeeded) AdmissionStep();  // every step while a requirement can hold a peer
         PlayerHoldProjection.PumpServer();
         if (AfterServerDispatch is { } after)
@@ -1001,7 +1020,6 @@ internal static class NetEngine
         }
         if (tick.Step % 25 != 0 && !AdmissionChanged) return;  // ~1 s on a dedicated server
         AdmissionChanged = false;
-        VoxelStoreGate.ServerTick();
         NetAdvertise.Tick();
         var now = DateTime.UtcNow;
         var requiredExist = RequiredServerMods().Count > 0 || AllChannels().Any(c => c.Required);
@@ -1015,7 +1033,8 @@ internal static class NetEngine
         {
             RefreshInfo(p);
             PlayerGate.Check(p);  // the ban list and PlayerLoginEvent, once the connection names its player
-            if (!TestFreezeVanillaDecisions && p.Kick is null && VanillaGate.TimeIsUp(p.State, p.IsLab, p.HeldSince, p.InGameSince, now, _config))
+            if (!TestFreezeVanillaDecisions && p.Kick is null &&
+                VanillaGate.TimeIsUp(p.State, p.IsLab, p.HeldSince, p.InGameSince, now, _config) && !NetAdmission.IsLocalMachine(p))
             {
                 var held = p.HeldSince != null;
                 p.State = NetPeerState.Vanilla;

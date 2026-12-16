@@ -12,7 +12,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools/sigport"))
 from peimg import Image
-from sides import compose, merged
+from sides import compose
 from sigdb_check import HOLE, Resolver
 
 # Reference RVAs for 1.0.2.4 and 1.0.2.5 (VOXELSTORE-DYNAMIC.md §5.3).
@@ -101,7 +101,9 @@ class VoxelStoreDynamicSigdbTest(unittest.TestCase):
         for side, path in TARGETS:
             with self.subTest(side=side, exe=str(path)):
                 image = Image(path)
-                build_doc = next(d for name, d, _ in compose(side) if name == "build.json")
+                docs = {name: d for name, d, _ in compose(side)}
+                build_doc = docs["build.json"]
+                self.assertEqual(docs["content.json"]["constants"]["content/hmap.count"]["value"], 0x54)
 
                 # Every top-level pattern must match 1/1 uniquely in .text.
                 for sym in TOP_LEVEL_SYMBOLS:
@@ -113,31 +115,34 @@ class VoxelStoreDynamicSigdbTest(unittest.TestCase):
                     matches = image.find(wild_pat)
                     self.assertEqual(len(matches), 1, f"{side} {path.name}: {sym} matched {len(matches)} times")
 
-                # Resolve the full build.voxel_store_dynamic subset cleanly.
-                subset = {
-                    "symbols": {
-                        k: build_doc["symbols"][k]
-                        for k in (
-                            *TOP_LEVEL_SYMBOLS,
-                            "@build/VoxelStoreCreate.fields",
-                            "@build/TlsfAllocatorFreeInternal.fields",
-                            "@build/TlsfHeapGetName.fields",
-                            "@build/TlsfAllocatorAllocInternal.fields",
-                            "@build/TlsfHeapAddPool.fields",
-                        )
-                    },
-                    "constants": {k: build_doc["constants"][k] for k in EXPECTED_CONSTANTS},
-                    "features": {"build.voxel_store_dynamic": build_doc["features"]["build.voxel_store_dynamic"]},
-                }
-                # build/world.store requires 2 votes in full build.json; in this isolated subset VoxelUsedBudget supplies 1.
-                subset["constants"]["build/world.store"] = {"min_votes": 1}
-
-                symbols, fields, features = Resolver(image, subset).run()
+                # Keep the production vote requirements, including the independent world.store captures.
+                symbols, fields, features = Resolver(image, build_doc).run()
                 self.assertTrue(features["build.voxel_store_dynamic"], f"{side} {path.name}: feature off")
 
                 for key, expected in EXPECTED_CONSTANTS.items():
                     self.assertTrue(fields[key]["ok"], f"{side} {path.name}: constant {key} failed: {fields[key]}")
                     self.assertEqual(fields[key]["value"], expected, f"{side} {path.name}: constant {key} drifted")
+
+                # Follow create -> ctor -> embedded allocator vtable. Verify the actual slots and wrappers,
+                # including the Win64 fifth (stack) argument and the two captured internal call targets.
+                def rel32(operand):
+                    return operand + 4 + struct.unpack_from("<i", image.img, operand)[0]
+
+                create = symbols["build/VoxelStoreCreate"]["rva"]
+                self.assertEqual(image.img[create + 0x47], 0xE8)
+                ctor = rel32(create + 0x48)
+                self.assertEqual(image.img[ctor + 6:ctor + 9], bytes.fromhex("48 8d 05"))
+                self.assertEqual(image.img[ctor + 16:ctor + 20], bytes.fromhex("48 89 41 08"))
+                vt = rel32(ctor + 9)
+                slots = [va - image.base for va in struct.unpack_from("<5Q", image.img, vt)]
+                self.assertTrue(all(image.text_va <= rva < image.text_va + len(image.text) for rva in slots))
+                alloc, free = slots[1:3]
+                self.assertEqual(image.img[alloc:alloc + 33], bytes.fromhex(
+                    "48 83 ec 58 0f b6 84 24 80 00 00 00 88 44 24 28 44 88 4c 24 20 4d 8b c8 4c 8b c2 48 8d 54 24 30 e8"))
+                self.assertEqual(image.img[free:free + 17], bytes.fromhex(
+                    "48 83 ec 48 45 0f b6 c8 4c 8b c2 48 8d 54 24 20 e8"))
+                self.assertEqual(rel32(alloc + 33), symbols["build/TlsfAllocatorAllocInternal"]["rva"])
+                self.assertEqual(rel32(free + 17), symbols["build/TlsfAllocatorFreeInternal"]["rva"])
 
                 # Verify tlsf_block_size ([ptr - 8] & ~3) called from TlsfAllocatorFreeInternal +0x99.
                 free_rva = symbols["build/TlsfAllocatorFreeInternal"]["rva"]
@@ -166,6 +171,12 @@ class VoxelStoreDynamicSigdbTest(unittest.TestCase):
                     rec = json.loads(rec_path.read_text())
                     build = rec["steam_build"]
                     self.assertEqual(int(rec["constants"]["content/hmap.count"], 16), 0x54)
+                    if build in (27410447, 27410843):
+                        self.assertTrue(rec["features"]["build.voxel_store_dynamic"])
+                        for sym in build_doc["features"]["build.voxel_store_dynamic"]["symbols"]:
+                            self.assertEqual(int(rec["symbols"][sym], 16), symbols[sym]["rva"], sym)
+                        for key, value in EXPECTED_CONSTANTS.items():
+                            self.assertEqual(int(rec["constants"][key], 16), value, key)
                     if build in KNOWN_RVAS[side]:
                         for sym, expected_rva in KNOWN_RVAS[side][build].items():
                             self.assertEqual(symbols[sym]["rva"], expected_rva, f"{side} {build}: {sym}")

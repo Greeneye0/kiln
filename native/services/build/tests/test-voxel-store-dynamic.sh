@@ -9,7 +9,12 @@ out=${KILN_OUT:-$here/../../../build}/build-tests
 mkdir -p "$out"
 tmp=$(mktemp -d "$out/voxel-store-dynamic.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
+san=(-fsanitize=address,undefined -fno-sanitize-recover=undefined)
+if [[ ${1:-} == --tsan ]]; then
+    san=(-fsanitize=thread)
+    export TSAN_OPTIONS=halt_on_error=1:exitcode=66
+fi
 "${CXX:-$(command -v clang++ || command -v g++)}" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread \
-    -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined \
+    "${san[@]}" -fno-omit-frame-pointer \
     "$here/voxel_store_dynamic_test.cpp" -o "$tmp/voxel_store_dynamic_test"
 "$tmp/voxel_store_dynamic_test"
