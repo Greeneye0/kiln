@@ -311,6 +311,8 @@ internal static unsafe class SurvivorsPump
 {
     private static readonly object Lock = new();
     private static readonly Dictionary<ulong, (TaskCompletionSource<SurvivorResult> Tcs, long SinceMs)> Waiting = [];
+    private static readonly List<(ulong Id, TaskCompletionSource<SurvivorResult> Tcs, long SinceMs)> DueScratch = [];
+    private static int _waitingCount;
 
     // The native side ends every request: the 30 s budget, then at most 10 minutes of draining (Indeterminate). A result not
     // seen 15 minutes after the submit is lost (review N2: counted in time, not in steps, whose rate differs by host).
@@ -336,7 +338,11 @@ internal static unsafe class SurvivorsPump
     internal static Task<SurvivorResult> Wait(ulong id)
     {
         var tcs = new TaskCompletionSource<SurvivorResult>(TaskCreationOptions.None);  // continuations: tick thread
-        lock (Lock) Waiting[id] = (tcs, Environment.TickCount64);
+        lock (Lock)
+        {
+            Waiting[id] = (tcs, Environment.TickCount64);
+            Volatile.Write(ref _waitingCount, Waiting.Count);
+        }
         return tcs.Task;
     }
 
@@ -345,23 +351,45 @@ internal static unsafe class SurvivorsPump
         var t = SurvivorsNative.T;
         if (t == null) return;
         SurvivorStaffDispatch.Refresh(t);
-        List<(ulong Id, TaskCompletionSource<SurvivorResult> Tcs, long SinceMs)> due;
-        lock (Lock) due = [.. Waiting.Select(kv => (kv.Key, kv.Value.Tcs, kv.Value.SinceMs))];
-        foreach (var (id, tcs, since) in due)
+        if (Volatile.Read(ref _waitingCount) > 0)
         {
-            SurvivorsNative.Result r = default;
-            r.Size = (uint)sizeof(SurvivorsNative.Result);
-            if (t->GetResult(id, &r) != SurvivorsNative.Ok)
+            DueScratch.Clear();
+            lock (Lock)
             {
-                if (Environment.TickCount64 - since > LostAfterMs)
-                {
-                    lock (Lock) Waiting.Remove(id);
-                    tcs.TrySetException(new InvalidOperationException($"kiln.survivors request {id}: its result was not seen within 15 minutes"));
-                }
-                continue;
+                foreach (var kv in Waiting) DueScratch.Add((kv.Key, kv.Value.Tcs, kv.Value.SinceMs));
             }
-            lock (Lock) Waiting.Remove(id);
-            tcs.TrySetResult(SurvivorsNative.ToResult(r));
+            try
+            {
+                for (var i = 0; i < DueScratch.Count; i++)
+                {
+                    var (id, tcs, since) = DueScratch[i];
+                    SurvivorsNative.Result r = default;
+                    r.Size = (uint)sizeof(SurvivorsNative.Result);
+                    if (t->GetResult(id, &r) != SurvivorsNative.Ok)
+                    {
+                        if (Environment.TickCount64 - since > LostAfterMs)
+                        {
+                            lock (Lock)
+                            {
+                                Waiting.Remove(id);
+                                Volatile.Write(ref _waitingCount, Waiting.Count);
+                            }
+                            tcs.TrySetException(new InvalidOperationException($"kiln.survivors request {id}: its result was not seen within 15 minutes"));
+                        }
+                        continue;
+                    }
+                    lock (Lock)
+                    {
+                        Waiting.Remove(id);
+                        Volatile.Write(ref _waitingCount, Waiting.Count);
+                    }
+                    tcs.TrySetResult(SurvivorsNative.ToResult(r));
+                }
+            }
+            finally
+            {
+                DueScratch.Clear();
+            }
         }
         PumpEvents(t);
     }

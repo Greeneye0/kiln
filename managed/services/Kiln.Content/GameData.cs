@@ -99,12 +99,22 @@ internal static unsafe class GameDataNative
 /// "creatures" section): every ~2 s it asks kiln.gamedata which sections wait for a handler and runs the module
 /// initializer of the service known for that section, which registers it (the waiting sections are then applied).
 /// </summary>
-internal static class GameDataSectionStarter
+internal static unsafe class GameDataSectionStarter
 {
     private static readonly (string Section, string Type, string Assembly)[] Known =
         [("creatures", "Kiln.Creatures", "Kiln.Creatures"), ("abilities", "Kiln.Abilities", "Kiln.Abilities"),
          ("structures", "Kiln.Build", "Kiln.Build")];  // data-pack structures (since 0.2.0-dev.32.16)
     private static readonly HashSet<string> Tried = new();
+    private static bool _hasCheckedStatus;
+    private static int _dirty;
+    private static byte _lastReady;
+    private static ulong _lastGeneration;
+    private static uint _lastPacks, _lastChanged;
+    private static string? _lastStatusJson;
+
+    /// <summary>Notifies the starter that a runtime or synced pack apply may have stashed a waiting external section
+    /// without moving kiln.content's disk-pack counters.</summary>
+    internal static void MarkDirty() => Volatile.Write(ref _dirty, 1);
 
     [ModuleInitializer]
     internal static void Init()
@@ -140,12 +150,36 @@ internal static class GameDataSectionStarter
     private static void Tick(ulong step)
     {
         // the 250-step poll, and as soon as the mods' OnLoad pass is done (station menus hold joins until the blocks pass ran)
-        if (step % 250 == 17 || (!_blocksStarted && step < 2000 && step % 10 == 7 && Lifecycle.ModsLoaded)) StartBlocks();
+        if (!_blocksStarted && (step % 250 == 17 || (step < 2000 && step % 10 == 7 && Lifecycle.ModsLoaded))) StartBlocks();
         if (step % 50 != 13 || Tried.Count == Known.Length || !Content.GameDataAvailable) return;
+        // Skip GameDataStatus() + JSON parsing when kiln.content's ready/generation/packs/changed counters have not moved,
+        // unless Content.Apply / ContentSync.Apply dirtied waiting sections or the conservative 500-step safety check is due.
+        var forced = Interlocked.Exchange(ref _dirty, 0) != 0 || step % 500 == 13;
+        var ct = Content.T;
+        if (ct != null)
+        {
+            ContentNative.Status cs = default;
+            cs.Size = (uint)sizeof(ContentNative.Status);
+            if (ct->GetStatus(&cs) == ContentNative.Ok)
+            {
+                if (!forced && _hasCheckedStatus && cs.Ready == _lastReady && cs.Generation == _lastGeneration &&
+                    cs.Packs == _lastPacks && cs.Changed == _lastChanged)
+                    return;
+                _hasCheckedStatus = true;
+                _lastReady = cs.Ready;
+                _lastGeneration = cs.Generation;
+                _lastPacks = cs.Packs;
+                _lastChanged = cs.Changed;
+            }
+        }
+        var raw = Content.GameDataStatus();
+        if (string.Equals(raw, _lastStatusJson, StringComparison.Ordinal)) return;
+        _lastStatusJson = raw;
+        if (!raw.Contains("\"waiting\"", StringComparison.Ordinal) || raw.Contains("\"waiting\":[]", StringComparison.Ordinal)) return;
         JsonNode? st;
         try
         {
-            st = JsonNode.Parse(Content.GameDataStatus());
+            st = JsonNode.Parse(raw);
         }
         catch (JsonException)
         {

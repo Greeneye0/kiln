@@ -62,8 +62,9 @@ internal sealed class FakeWorld : IPetWorld
         return null;
     }
 
+    public int OnlineOwnersCalls;
     public PetOwner? OnlineOwner(CharacterKey key) => Online.TryGetValue(key, out var o) ? o : null;
-    public IReadOnlyList<PetOwner> OnlineOwners() => Online.Values.ToList();
+    public IReadOnlyList<PetOwner> OnlineOwners() { OnlineOwnersCalls++; return Online.Values.ToList(); }
 
     /// <summary>A decorative body's parts, as the game makes them with a creature (lab: a wolf's hookshot and weak-spot
     /// entities, within the placement's keep-away of every spot near it): while one lies, and for this long after it went,

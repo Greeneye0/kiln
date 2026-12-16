@@ -172,4 +172,23 @@ public sealed class PreTimingTests : KilnTest
         }
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
+
+    [Fact]
+    public void Consecutive_fast_service_handlers_read_clock_once_per_handler()
+    {
+        var reads = 0;
+        PreTiming.Clock = () => { reads++; return _now; };
+        PreTiming.BeginStep();
+        reads = 0;
+        Step();
+        var baseline = reads;
+
+        for (var i = 0; i < 5; i++) ServiceTick.Add($"kiln fast {i}", (in TickInfo _) => Spend(1));
+        PreTiming.BeginStep();
+        reads = 0;
+        Step();
+        // Each added fast service handler costs exactly 1 timestamp read (Lap reuses prior timestamp for Enter
+        // and skips the post-account re-read when no slow warning was written), down from 3 reads per handler.
+        Assert.Equal(5, reads - baseline);
+    }
 }

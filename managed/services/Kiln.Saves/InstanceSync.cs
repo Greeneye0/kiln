@@ -157,6 +157,14 @@ internal interface IInstanceSyncLink
     /// <summary>False when it did not go out: the same difference is sent again at the next pass. True means only that the
     /// network took it: whether it arrived, the game's acknowledgement says.</summary>
     bool Send(in SyncViewer viewer, SyncUpdate update);
+
+    /// <summary>Same as <see cref="Send(in SyncViewer, SyncUpdate)"/>, optionally delivering in-process for a hosting
+    /// client's own peer and returning its immediate acknowledgement.</summary>
+    bool Send(in SyncViewer viewer, SyncUpdate update, out SyncAck? localAck)
+    {
+        localAck = null;
+        return Send(viewer, update);
+    }
 }
 
 /// <summary>The server side: what each player was sent, and the pass that sends the difference. Tick thread (the passes,
@@ -227,6 +235,8 @@ internal sealed class InstanceSyncServer(InstanceStore store, IInstanceSyncLink 
 
         public long CreditAt;
 
+        public int LastBudget = -1;
+
         /// <summary>Updates that went out and wait for the game's acknowledgement, oldest first.</summary>
         public readonly List<(uint Seq, long At)> InFlight = [];
 
@@ -236,6 +246,17 @@ internal sealed class InstanceSyncServer(InstanceStore store, IInstanceSyncLink 
     private readonly Func<long> _now = clock ?? (static () => Environment.TickCount64);
     private readonly Dictionary<ulong, ViewerState> _viewers = new();
     private readonly HashSet<string> _noted = new(StringComparer.Ordinal);
+    private readonly Dictionary<LiveItem, List<InstanceStore.SyncedValue>> _byItem = new(ReferenceEqualityComparer.Instance);
+    private readonly Stack<List<InstanceStore.SyncedValue>> _listPool = new();
+    private readonly List<List<InstanceStore.SyncedValue>> _tempLists = [];
+    private readonly Dictionary<uint, WorldPosition?> _positions = new();
+    private readonly List<(uint Entity, LiveItem Item, List<InstanceStore.SyncedValue> Values, bool Own)> _want = [];
+    private readonly Dictionary<uint, ulong> _serialOf = new();
+    private readonly List<uint> _goneScratch = [];
+    private readonly HashSet<uint> _waitingScratch = [];
+    private readonly List<ulong> _goneViewers = [];
+    private readonly List<(string Mod, string Key)> _removedKeysScratch = [];
+    private readonly List<Action> _commitsScratch = [];
     private uint _seq;
 
     internal long Updates, Values, Bytes, Unsent, Acked, StartOvers;
@@ -291,79 +312,149 @@ internal sealed class InstanceSyncServer(InstanceStore store, IInstanceSyncLink 
     internal int Pass()
     {
         var viewers = link.Viewers();
-        foreach (var id in _viewers.Keys.ToArray())
+        if (_viewers.Count > 0)
         {
-            var state = _viewers[id];
-            // gone, or the connection stands for another player now: what was sent means nothing any more
-            if (!viewers.Any(v => v.Id == id && v.Player == state.Player)) _viewers.Remove(id);
+            _goneViewers.Clear();
+            foreach (var (id, state) in _viewers)
+            {
+                // gone, or the connection stands for another player now: what was sent means nothing any more
+                var found = false;
+                for (var i = 0; i < viewers.Count; i++)
+                    if (viewers[i].Id == id && viewers[i].Player == state.Player) { found = true; break; }
+                if (!found) _goneViewers.Add(id);
+            }
+            for (var i = 0; i < _goneViewers.Count; i++) _viewers.Remove(_goneViewers[i]);
+            _goneViewers.Clear();
         }
         if (viewers.Count == 0) return 0;
 
-        // every value that may travel, by item
-        var byItem = new Dictionary<LiveItem, List<InstanceStore.SyncedValue>>(ReferenceEqualityComparer.Instance);
-        if (store.World is not null)
-            foreach (var v in store.SyncedValues())
-            {
-                if (!byItem.TryGetValue(v.Item, out var list)) byItem[v.Item] = list = [];
-                list.Add(v);
-            }
-        var budget = Math.Min(UpdateBudgetBytes, link.MaxUpdateBytes);
-        var positions = new Dictionary<uint, WorldPosition?>();
-        var now = _now();
-        var sent = 0;
-        foreach (var viewer in viewers)
+        try
         {
-            if (!_viewers.TryGetValue(viewer.Id, out var state)) _viewers[viewer.Id] = state = new ViewerState(viewer.Player) { CreditAt = now };
-            var lost = state.LostReported || (state.InFlight.Count > 0 && now - state.InFlight[0].At >= AckTimeoutMs);
-            if (lost)
+            // every value that may travel, by item (reusing pooled lists; unchanged slots skip JSON serialization)
+            if (store.World is not null) store.FillSyncedValues(_byItem, _listPool);
+            var budget = Math.Min(UpdateBudgetBytes, link.MaxUpdateBytes);
+            var now = _now();
+            var sent = 0;
+            for (var vi = 0; vi < viewers.Count; vi++)
             {
-                state.TroubleAt = now;
-                if (now - state.StartedOverAt >= StartOverGap(state.Level)) StartOver(state, now);
+                var viewer = viewers[vi];
+                if (!_viewers.TryGetValue(viewer.Id, out var state)) _viewers[viewer.Id] = state = new ViewerState(viewer.Player) { CreditAt = now };
+                var lost = state.LostReported || (state.InFlight.Count > 0 && now - state.InFlight[0].At >= AckTimeoutMs);
+                if (lost)
+                {
+                    state.TroubleAt = now;
+                    if (now - state.StartedOverAt >= StartOverGap(state.Level)) StartOver(state, now);
+                }
+                else if (state.Level > 0 && !state.Fresh && state.InFlight.Count == 0 && now - Math.Max(state.TroubleAt, state.CalmedAt) >= CalmDecayMs)
+                {
+                    state.Level--;  // a long stretch without trouble: the wait halves again
+                    state.CalmedAt = now;
+                }
+                if (state.LostReported) continue;                        // the game takes nothing but the reset: it comes once allowed
+                if (state.InFlight.Count >= 2 * MaxInFlight) continue;  // it waits for the game to take what is under way
+                var removalsOnly = state.InFlight.Count >= MaxInFlight;  // eight wait: only what the player may no longer see goes
+                state.Credit = Math.Min(UpdateBudgetBytes, state.Credit + (now - state.CreditAt) * (ViewerBytesPerSecond / 1000.0));
+                state.CreditAt = now;
+                var allow = (int)Math.Min(budget, state.Credit);
+                if (allow < SyncUpdate.HeaderBytes + SyncUpdate.GoneBytes) continue;
+                _want.Clear();
+                foreach (var (item, values) in _byItem)
+                {
+                    var holder = item.Place.Holder;
+                    if (holder.IsNone) continue;  // placed nowhere: nobody's
+                    if (holder == viewer.Player)
+                    {
+                        _want.Add((item.Ref.Entity.Id.Value, item, values, true));
+                        continue;
+                    }
+                    List<InstanceStore.SyncedValue>? seen = null;
+                    for (var i = 0; i < values.Count; i++)
+                    {
+                        var v = values[i];
+                        if (v.Key.Sync == InstanceSync.Nearby && Near(viewer, holder, v.Key.NearbyRadius, _positions))
+                        {
+                            if (seen is null)
+                            {
+                                seen = _listPool.Count > 0 ? _listPool.Pop() : [];
+                                _tempLists.Add(seen);
+                            }
+                            seen.Add(v);
+                        }
+                    }
+                    if (seen is not null) _want.Add((item.Ref.Entity.Id.Value, item, seen, false));
+                }
+                // the player's own items first, so others' never crowd them out of the game's cap; then by entity
+                if (_want.Count > 1)
+                    _want.Sort(static (a, b) => a.Own != b.Own ? (a.Own ? -1 : 1) : a.Entity.CompareTo(b.Entity));
+                var (update, bytes, truncated) = Diff(state, _want, budget, allow, removalsOnly);
+                if (update is null || update.IsEmpty)
+                {
+                    if (!truncated) state.LastBudget = budget;
+                    ReturnTempLists();
+                    continue;
+                }
+                if (++_seq == 0) _seq = 1;
+                update.Seq = _seq;
+                update.Prev = update.Reset ? 0 : state.Last;
+                if (!link.Send(viewer, update, out var localAck))
+                {
+                    Unsent++;
+                    ReturnTempLists();
+                    continue;
+                }
+                for (var c = 0; c < _commitsScratch.Count; c++) _commitsScratch[c]();
+                _commitsScratch.Clear();
+                if (!truncated) state.LastBudget = budget;
+                state.Credit -= bytes;
+                state.Last = update.Seq;
+                if (update.Reset) state.ResetSeq = update.Seq;
+                state.InFlight.Add((update.Seq, now));
+                if (localAck is not null) Ack(viewer.Id, localAck);
+                sent++;
+                Updates++;
+                ReturnTempLists();
             }
-            else if (state.Level > 0 && !state.Fresh && state.InFlight.Count == 0 && now - Math.Max(state.TroubleAt, state.CalmedAt) >= CalmDecayMs)
-            {
-                state.Level--;  // a long stretch without trouble: the wait halves again
-                state.CalmedAt = now;
-            }
-            if (state.LostReported) continue;                        // the game takes nothing but the reset: it comes once allowed
-            if (state.InFlight.Count >= 2 * MaxInFlight) continue;  // it waits for the game to take what is under way
-            var removalsOnly = state.InFlight.Count >= MaxInFlight;  // eight wait: only what the player may no longer see goes
-            state.Credit = Math.Min(UpdateBudgetBytes, state.Credit + (now - state.CreditAt) * (ViewerBytesPerSecond / 1000.0));
-            state.CreditAt = now;
-            var allow = (int)Math.Min(budget, state.Credit);
-            if (allow < SyncUpdate.HeaderBytes + SyncUpdate.GoneBytes) continue;
-            var want = new List<(uint Entity, LiveItem Item, List<InstanceStore.SyncedValue> Values, bool Own)>();
-            foreach (var (item, values) in byItem)
-            {
-                var holder = item.Place.Holder;
-                if (holder.IsNone) continue;  // placed nowhere: nobody's
-                List<InstanceStore.SyncedValue>? seen = null;
-                foreach (var v in values)
-                    if (holder == viewer.Player || (v.Key.Sync == InstanceSync.Nearby && Near(viewer, holder, v.Key.NearbyRadius, positions)))
-                        (seen ??= []).Add(v);
-                if (seen is not null) want.Add((item.Ref.Entity.Id.Value, item, seen, holder == viewer.Player));
-            }
-            // the player's own items first, so others' never crowd them out of the game's cap; then by entity
-            want.Sort(static (a, b) => a.Own != b.Own ? (a.Own ? -1 : 1) : a.Entity.CompareTo(b.Entity));
-            var (update, commit, bytes) = Diff(state, want, budget, allow, removalsOnly);
-            if (update.IsEmpty) continue;
-            if (++_seq == 0) _seq = 1;
-            update.Seq = _seq;
-            update.Prev = update.Reset ? 0 : state.Last;
-            if (!link.Send(viewer, update))
-            {
-                Unsent++;
-                continue;
-            }
-            commit();
-            state.Credit -= bytes;
-            state.Last = update.Seq;
-            if (update.Reset) state.ResetSeq = update.Seq;
-            state.InFlight.Add((update.Seq, now));
-            sent++;
-            Updates++;
+            return sent;
         }
-        return sent;
+        finally
+        {
+            ReturnTempLists();
+            foreach (var list in _byItem.Values)
+            {
+                list.Clear();
+                _listPool.Push(list);
+            }
+            _byItem.Clear();
+            _positions.Clear();
+            _want.Clear();
+            _serialOf.Clear();
+            _goneScratch.Clear();
+            _waitingScratch.Clear();
+            _removedKeysScratch.Clear();
+            _commitsScratch.Clear();
+        }
+    }
+
+    private void ReturnTempLists()
+    {
+        for (var i = 0; i < _tempLists.Count; i++)
+        {
+            _tempLists[i].Clear();
+            _listPool.Push(_tempLists[i]);
+        }
+        _tempLists.Clear();
+    }
+
+    private static bool AllValuesUnchanged(Dictionary<(string Mod, string Key), string> had, List<InstanceStore.SyncedValue> list)
+    {
+        if (had.Count != list.Count) return false;
+        for (var i = 0; i < list.Count; i++)
+        {
+            var v = list[i];
+            if (!had.TryGetValue((v.Key.ModId, v.Key.Name), out var old) || !string.Equals(old, v.Json, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
     }
 
     /// <summary>Whether the viewer stands within <paramref name="radius"/> of the holder entity as it stands now: read from
@@ -375,111 +466,167 @@ internal sealed class InstanceSyncServer(InstanceStore store, IInstanceSyncLink 
         return where is { } p && p.DistanceTo(at) <= radius;
     }
 
-    /// <summary>The update that turns what the viewer was sent into what it may see now (as far as one update holds), what
-    /// to remember once it went out, and its size as counted. <paramref name="allow"/> bytes may go now (the whole encoded
-    /// update); <paramref name="budget"/> is what one update may ever carry (a value larger alone is never sent). With
-    /// <paramref name="removalsOnly"/> only gone items and removed values go.</summary>
-    private (SyncUpdate Update, Action Commit, int Bytes) Diff(ViewerState state, List<(uint Entity, LiveItem Item, List<InstanceStore.SyncedValue> Values, bool Own)> want,
+    /// <summary>The update that turns what the viewer was sent into what it may see now (as far as one update holds), and its
+    /// size as counted; populates <see cref="_commitsScratch"/> with what to remember once it went out. <paramref name="allow"/>
+    /// bytes may go now (the whole encoded update); <paramref name="budget"/> is what one update may ever carry (a value larger
+    /// alone is never sent). With <paramref name="removalsOnly"/> only gone items and removed values go.</summary>
+    private (SyncUpdate? Update, int Bytes, bool Truncated) Diff(ViewerState state, List<(uint Entity, LiveItem Item, List<InstanceStore.SyncedValue> Values, bool Own)> want,
         int budget, int allow, bool removalsOnly)
     {
-        var update = new SyncUpdate { Reset = state.Fresh };
-        var commits = new List<Action> { () => state.Fresh = false };
+        _commitsScratch.Clear();
+        SyncUpdate? update = null;
         var used = SyncUpdate.HeaderBytes;
-        var serialOf = new Dictionary<uint, ulong>(want.Count);
-        foreach (var w in want) serialOf[w.Entity] = w.Item.Ref.Entity.Serial;
+        var truncated = false;
+        _serialOf.Clear();
+        for (var i = 0; i < want.Count; i++) _serialOf[want[i].Entity] = want[i].Item.Ref.Entity.Serial;
+
+        if (state.Fresh)
+        {
+            update = new SyncUpdate { Reset = true };
+            _commitsScratch.Add(() => state.Fresh = false);
+        }
 
         // items the game holds that it may not see now, or whose entity id is another item now; what does not fit waits
-        var waiting = new HashSet<uint>();
-        foreach (var (entity, had) in state.Items.OrderBy(i => i.Key))
+        _goneScratch.Clear();
+        _waitingScratch.Clear();
+        if (state.Items.Count > 0)
         {
-            if (serialOf.TryGetValue(entity, out var serial) && serial == had.Serial) continue;
-            if (used + SyncUpdate.GoneBytes > allow || update.Gone.Count >= SyncUpdate.MaxGone)
+            foreach (var (entity, had) in state.Items)
             {
-                waiting.Add(entity);
-                continue;
+                if (_serialOf.TryGetValue(entity, out var serial) && serial == had.Serial) continue;
+                _goneScratch.Add(entity);
             }
-            used += SyncUpdate.GoneBytes;
-            update.Gone.Add(entity);
-            commits.Add(() => state.Items.Remove(entity));
+            if (_goneScratch.Count > 1) _goneScratch.Sort();
+            for (var i = 0; i < _goneScratch.Count; i++)
+            {
+                var entity = _goneScratch[i];
+                if (used + SyncUpdate.GoneBytes > allow || (update?.Gone.Count ?? 0) >= SyncUpdate.MaxGone)
+                {
+                    _waitingScratch.Add(entity);
+                    continue;
+                }
+                used += SyncUpdate.GoneBytes;
+                update ??= new SyncUpdate { Reset = state.Fresh };
+                update.Gone.Add(entity);
+                _commitsScratch.Add(() => state.Items.Remove(entity));
+            }
         }
         // how many the game holds once the gone ones went: a new item waits while that is its cap
-        var held = state.Items.Count - update.Gone.Count;
+        if (_waitingScratch.Count > 0) truncated = true;
+        var held = state.Items.Count - (update?.Gone.Count ?? 0);
         long values = 0;
-        foreach (var (entity, item, list, _) in want)
+        var sameBudget = state.LastBudget == budget;
+        for (var wi = 0; wi < want.Count; wi++)
         {
-            if (update.Items.Count >= MaxItemsPerUpdate) break;
-            if (waiting.Contains(entity)) continue;  // the item the id stood for leaves the game first
+            var (entity, item, list, _) = want[wi];
+            if ((update?.Items.Count ?? 0) >= MaxItemsPerUpdate) { truncated = true; break; }
+            if (_waitingScratch.Count > 0 && _waitingScratch.Contains(entity)) continue;  // the item the id stood for leaves the game first
             var had = state.Items.TryGetValue(entity, out var h) && h.Serial == item.Ref.Entity.Serial ? h : null;
             if (had is null && (removalsOnly || held >= MaxHeldItems)) continue;  // no room in the game: it follows once there is
-            var op = new SyncItemUpdate { Entity = entity, Item = item.Ref.Item.Value, Holder = item.Place.Holder.Value, Slot = item.Place.FlatSlot };
+            var holderVal = item.Place.Holder.Value;
+            var slotVal = item.Place.FlatSlot;
+            if (had is not null && sameBudget && had.Holder == holderVal && had.Slot == slotVal && AllValuesUnchanged(had.Values, list))
+                continue;  // unchanged item: zero allocations
             var cost = SyncUpdate.ItemHeaderBytes;
             var full = used + cost > allow;
             var sets = 0;
+            SyncItemUpdate? op = null;
             // removals first: a value the player may not see any more leaves its game before anything new arrives
             if (had is not null && !full)
-                foreach (var at in had.Values.Keys.OrderBy(k => k.Mod, StringComparer.Ordinal).ThenBy(k => k.Key, StringComparer.Ordinal))
+            {
+                _removedKeysScratch.Clear();
+                foreach (var at in had.Values.Keys)
                 {
-                    if (list.Any(v => v.Key.ModId == at.Mod && v.Key.Name == at.Key && !TooLarge(item, v, budget))) continue;
+                    var keep = false;
+                    for (var i = 0; i < list.Count; i++)
+                    {
+                        var v = list[i];
+                        if (v.Key.ModId == at.Mod && v.Key.Name == at.Key && !TooLarge(item, v, budget))
+                        {
+                            keep = true;
+                            break;
+                        }
+                    }
+                    if (!keep) _removedKeysScratch.Add(at);
+                }
+                if (_removedKeysScratch.Count > 1)
+                    _removedKeysScratch.Sort(static (a, b) =>
+                    {
+                        var cmp = StringComparer.Ordinal.Compare(a.Mod, b.Mod);
+                        return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a.Key, b.Key);
+                    });
+                for (var i = 0; i < _removedKeysScratch.Count; i++)
+                {
+                    var at = _removedKeysScratch[i];
                     var c = SyncUpdate.ValueBytes(at.Mod, at.Key, null);
-                    if (used + cost + c > allow || op.Values.Count >= SyncUpdate.MaxValuesPerItem)
+                    if (used + cost + c > allow || (op?.Values.Count ?? 0) >= SyncUpdate.MaxValuesPerItem)
                     {
                         full = true;
                         break;
                     }
                     cost += c;
+                    op ??= new SyncItemUpdate { Entity = entity, Item = item.Ref.Item.Value, Holder = holderVal, Slot = slotVal };
                     op.Values.Add((at.Mod, at.Key, null));
                 }
+            }
             if (!full && !removalsOnly)
-                foreach (var v in list)
+                for (var i = 0; i < list.Count; i++)
                 {
+                    var v = list[i];
                     var at = (v.Key.ModId, v.Key.Name);
-                    if (had is not null && had.Values.TryGetValue(at, out var old) && old == v.Json) continue;
+                    if (had is not null && had.Values.TryGetValue(at, out var old) && string.Equals(old, v.Json, StringComparison.Ordinal)) continue;
                     if (TooLarge(item, v, budget)) continue;  // it stays on the server (an old copy went as a removal above)
                     var c = SyncUpdate.ValueBytes(at.ModId, at.Name, v.Json);
-                    if (used + cost + c > allow || op.Values.Count >= SyncUpdate.MaxValuesPerItem)
+                    if (used + cost + c > allow || (op?.Values.Count ?? 0) >= SyncUpdate.MaxValuesPerItem)
                     {
                         full = true;  // the rest follows in the next update
                         break;
                     }
                     cost += c;
                     sets++;
+                    op ??= new SyncItemUpdate { Entity = entity, Item = item.Ref.Item.Value, Holder = holderVal, Slot = slotVal };
                     op.Values.Add((at.ModId, at.Name, v.Json));
                 }
-            var moved = !removalsOnly && had is not null && (had.Holder != op.Holder || had.Slot != op.Slot);
+            var moved = !removalsOnly && had is not null && (had.Holder != holderVal || had.Slot != slotVal);
             // a new item goes out only with a value: one without is nothing a client could show
-            if ((op.Values.Count > 0 || moved) && used + cost <= allow)
+            if ((op is { Values.Count: > 0 } || moved) && used + cost <= allow)
             {
+                op ??= new SyncItemUpdate { Entity = entity, Item = item.Ref.Item.Value, Holder = holderVal, Slot = slotVal };
                 used += cost;
                 values += sets;
+                update ??= new SyncUpdate { Reset = state.Fresh };
                 update.Items.Add(op);
                 if (had is null) held++;
                 var serial = item.Ref.Entity.Serial;
-                commits.Add(() =>
+                var committed = op;
+                _commitsScratch.Add(() =>
                 {
-                    if (!state.Items.TryGetValue(op.Entity, out var s) || s.Serial != serial) state.Items[op.Entity] = s = new SentItem { Serial = serial };
-                    s.Item = op.Item;
-                    s.Holder = op.Holder;
-                    s.Slot = op.Slot;
-                    foreach (var (mod, key, json) in op.Values)
+                    if (!state.Items.TryGetValue(committed.Entity, out var s) || s.Serial != serial) state.Items[committed.Entity] = s = new SentItem { Serial = serial };
+                    s.Item = committed.Item;
+                    s.Holder = committed.Holder;
+                    s.Slot = committed.Slot;
+                    foreach (var (mod, key, json) in committed.Values)
                     {
                         if (json is null) s.Values.Remove((mod, key));
                         else s.Values[(mod, key)] = json;
                     }
-                    if (s.Values.Count == 0) state.Items.Remove(op.Entity);
+                    if (s.Values.Count == 0) state.Items.Remove(committed.Entity);
                 });
             }
-            if (full) break;
+            if (full) { truncated = true; break; }
+        }
+        if (update is null || update.IsEmpty)
+        {
+            _commitsScratch.Clear();
+            return (null, 0, truncated);
         }
         var bytes = used;
-        commits.Add(() =>
+        _commitsScratch.Add(() =>
         {
             Values += values;
             Bytes += bytes;
         });
-        return (update, () =>
-        {
-            foreach (var c in commits) c();
-        }, bytes);
+        return (update, bytes, truncated);
     }
 
     /// <summary>A value that does not fit one update even alone (network.json maxMessageBytes was lowered below it): it
@@ -740,6 +887,7 @@ internal static class InstanceSyncRuntime
         {
             // the item source cannot answer now: the next pass tries again
         }
+        Deliver();  // deliver any in-process solo-host sync events right after Pass commits
     }
 
     private static void OnLabView(SyncLabView m, NetContext ctx)
@@ -760,28 +908,37 @@ internal static class InstanceSyncRuntime
     /// <summary>The real game behind the server's passes: Kiln.Network's peers, Kiln.Players' positions.</summary>
     private sealed class GameLink(NetChannel channel) : IInstanceSyncLink
     {
+        private readonly List<SyncViewer> _viewers = [];
+
         public int MaxUpdateBytes => channel.MaxMessageBytes;
+
+        private static bool IsLocalHostPeer(NetPeer peer) =>
+            Client.IsClient && Client.IsHosting && !peer.IsLab && !peer.IsServer &&
+            ((peer.Id & 0x7F) == 0 || (!Client.LocalPlayer.IsNone && peer.Player == Client.LocalPlayer));
 
         public IReadOnlyList<SyncViewer> Viewers()
         {
-            var list = new List<SyncViewer>();
-            foreach (var p in Network.Peers)
+            _viewers.Clear();
+            var peers = Network.Peers;
+            for (var i = 0; i < peers.Count; i++)
             {
+                var p = peers[i];
                 if (p.State != NetPeerState.Ready || !p.HasChannel(ChannelName)) continue;
                 if (p.IsLab)
                 {
                     SyncLabView? view;
                     lock (LabViews) LabViews.TryGetValue(p.Id, out view);
-                    if (view is not null) list.Add(new SyncViewer(p.Id, new EntityId(view.As), view.HasAt ? view.At : null, p.Name));
+                    if (view is not null) _viewers.Add(new SyncViewer(p.Id, new EntityId(view.As), view.HasAt ? view.At : null, p.Name));
                     continue;
                 }
                 if (p.Player.IsNone) continue;
-                list.Add(new SyncViewer(p.Id, p.Player, PositionOf(p.Player), p.Name));
+                _viewers.Add(new SyncViewer(p.Id, p.Player, PositionOf(p.Player), p.Name));
             }
             lock (LabViews)
-                foreach (var id in LabViews.Keys.Where(id => list.All(v => v.Id != id)).ToArray())
-                    LabViews.Remove(id);  // the lab peer left
-            return list;
+                if (LabViews.Count > 0)
+                    foreach (var id in LabViews.Keys.Where(id => _viewers.All(v => v.Id != id)).ToArray())
+                        LabViews.Remove(id);  // the lab peer left
+            return _viewers;
         }
 
         public WorldPosition? PositionOf(EntityId holder)
@@ -798,11 +955,25 @@ internal static class InstanceSyncRuntime
             }
         }
 
-        public bool Send(in SyncViewer viewer, SyncUpdate update)
+        public bool Send(in SyncViewer viewer, SyncUpdate update) => Send(viewer, update, out _);
+
+        public bool Send(in SyncViewer viewer, SyncUpdate update, out SyncAck? localAck)
         {
+            localAck = null;
             var id = (uint)viewer.Id;
-            var peer = Network.Peers.FirstOrDefault(p => p.Id == id);
+            NetPeer? peer = null;
+            var peers = Network.Peers;
+            for (var i = 0; i < peers.Count; i++)
+                if (peers[i].Id == id) { peer = peers[i]; break; }
             if (peer is null) return false;
+            if (IsLocalHostPeer(peer))
+            {
+                // Hosting client shares this process's ClientStore: apply in-process without wire encode/decode/loopback.
+                var events = ClientStore.Apply(update, out localAck);
+                if (events.Count > 0 && Events.HasSubscribers<InstanceDataSyncedEvent>())
+                    for (var i = 0; i < events.Count; i++) Waiting.Enqueue(events[i]);
+                return true;
+            }
             try
             {
                 return channel.SendTo(peer, update);
@@ -823,6 +994,8 @@ internal static class InstanceSyncRuntime
 
     private static void OnUpdate(SyncUpdate m, NetContext ctx)
     {
+        // Hosting clients receive their own updates in-process in GameLink.Send; ignore any stray wire loopback.
+        if (Client.IsClient && Client.IsHosting) return;
         var events = ClientStore.Apply(m, out var ack);
         if (ack is not null)
         {

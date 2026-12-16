@@ -252,4 +252,36 @@ public sealed class PerkKeepTests : IDisposable
         w.Destroy(second, seen: false);
         Assert.False(keeper.Store(second, null));
     }
+
+    [Fact]
+    public void TickRestore_skips_unchanged_items_until_invalidation_or_safety_sweep()
+    {
+        var w = _h.World;
+        var chest = w.Chest(ChestTemplate, A);
+        var ring = w.Give(chest, 2, Rec.Of(Rec.Ring, level: 7));
+        Assert.True(_keeper.Store(ring, Slots("imprint")));
+        var calls = 0;
+        var succeed = false;
+
+        // Failed apply does not confirm -> retries on the very next pass.
+        PerkKeepRuntime.TickRestore(13, (_, _) => { calls++; return succeed; });
+        Assert.Equal(1, calls);
+        succeed = true;
+        PerkKeepRuntime.TickRestore(38, (_, _) => { calls++; return succeed; });
+        Assert.Equal(2, calls);
+
+        // Confirmed unchanged item skips redundant reapplies before SafetySweepSteps.
+        PerkKeepRuntime.TickRestore(63, (_, _) => { calls++; return true; });
+        PerkKeepRuntime.TickRestore(138, (_, _) => { calls++; return true; });
+        Assert.Equal(2, calls);
+
+        // Once SafetySweepSteps elapses, the conservative safety-net sweep re-verifies the imprint.
+        PerkKeepRuntime.TickRestore(38 + GearKeepRuntime.SafetySweepSteps, (_, _) => { calls++; return true; });
+        Assert.Equal(3, calls);
+
+        // Storing a new override invalidates confirmation immediately.
+        Assert.True(_keeper.Store(ring, Slots("imprint2")));
+        PerkKeepRuntime.TickRestore(38 + GearKeepRuntime.SafetySweepSteps + 25, (_, _) => { calls++; return true; });
+        Assert.Equal(4, calls);
+    }
 }

@@ -13,8 +13,13 @@ internal static partial class PetsRuntime
     private static readonly Dictionary<string, (PetDefinition Definition, string? Mod, WeakReference<ModContext>? Context)> Defs =
         new(StringComparer.Ordinal);
     private static readonly Queue<KilnEvent> PendingEvents = new();
+    private static int _defCount;
+    private static int _pendingCount;
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
+
+    /// <summary>Number of currently registered pet definitions (lock-free read for tick early-out).</summary>
+    internal static int RegisteredPets => Volatile.Read(ref _defCount);
 
     private static readonly JsonSerializerOptions Canon = new()
     {
@@ -61,7 +66,9 @@ internal static partial class PetsRuntime
             var running = ModContext.CurrentMod is { } c && string.Equals(c.Info.Id, mod, StringComparison.OrdinalIgnoreCase)
                 ? new WeakReference<ModContext>(c) : null;
             Defs[d.Id] = (d, mod, running ?? (before is not null && have.Mod == mod ? have.Context : null));
+            Volatile.Write(ref _defCount, Defs.Count);
             PendingEvents.Enqueue(new PetDefinitionChangedEvent(before, d));
+            Volatile.Write(ref _pendingCount, PendingEvents.Count);
         }
         if (note is not null) Log(LogLevel.Info, $"Kiln.Pets: pet {d.Id}: {note}");
         PetClearance.WatchFiles(d.Id);  // its clearance files read on the pool now, not at its first walk on the tick
@@ -86,6 +93,7 @@ internal static partial class PetsRuntime
         {
             ids = Defs.Where(kv => string.Equals(kv.Value.Mod, mod, StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Key).ToList();
             foreach (var id in ids) Defs.Remove(id);
+            Volatile.Write(ref _defCount, Defs.Count);
         }
         if (ids.Count > 0) Roster?.Unload(ids);
     }
@@ -135,6 +143,8 @@ internal static partial class PetsRuntime
         {
             Defs.Clear();
             PendingEvents.Clear();
+            Volatile.Write(ref _defCount, 0);
+            Volatile.Write(ref _pendingCount, 0);
         }
         InUse = _ => false;
     }
@@ -142,7 +152,11 @@ internal static partial class PetsRuntime
     /// <summary>Events waiting for the tick (definitions may change off the tick thread, as a game client's OnLoad).</summary>
     internal static void Enqueue(KilnEvent ev)
     {
-        lock (Gate) PendingEvents.Enqueue(ev);
+        lock (Gate)
+        {
+            PendingEvents.Enqueue(ev);
+            Volatile.Write(ref _pendingCount, PendingEvents.Count);
+        }
         EnsureTick();
     }
 
@@ -159,19 +173,29 @@ internal static partial class PetsRuntime
     }
 
     /// <summary>The service tick (start of each step, tick thread): the pets' clock, queued events, then the roster's step.</summary>
-    private static void Tick(in TickInfo tick)
+    internal static void Tick(in TickInfo tick)
     {
         GamePetWorld.Advance(in tick);
-        DrainEvents();
+        if (Volatile.Read(ref _pendingCount) > 0) DrainEvents();
         if (Roster is null && Lifecycle.IsServerRunning && !_testOwned)
         {
             Roster = MakeRoster(new GamePetWorld(), new GamePetStore());
             Roster.Mover = new GamePetMover();
         }
-        Roster?.Step();
-        if (Roster is not null && !_testOwned) Publish(Roster);
-        FlushCommands();
-        DrainEvents();
+        if (Roster is { } roster)
+        {
+            // Immediate zero-work early-out when no pet definitions and no active/pending pet state exist.
+            if (RegisteredPets == 0 && roster.ActivePets == 0 && !roster.HasPendingWork)
+            {
+                if (Commands.Waiting > 0) FlushCommands();
+                if (Volatile.Read(ref _pendingCount) > 0) DrainEvents();
+                return;
+            }
+            var online = roster.StepWithOnline();
+            if (!_testOwned) Publish(roster, online);
+        }
+        if (Commands.Waiting > 0) FlushCommands();
+        if (Volatile.Read(ref _pendingCount) > 0) DrainEvents();
     }
 
     /// <summary>Owners' commands from their games (PetsClient.Send): taken on the server tick thread, answered at the pets
@@ -199,13 +223,19 @@ internal static partial class PetsRuntime
 
     internal static void DrainEvents()
     {
+        if (Volatile.Read(ref _pendingCount) == 0) return;
         while (true)
         {
             KilnEvent ev;
             lock (Gate)
             {
-                if (PendingEvents.Count == 0) return;
+                if (PendingEvents.Count == 0)
+                {
+                    Volatile.Write(ref _pendingCount, 0);
+                    return;
+                }
                 ev = PendingEvents.Dequeue();
+                Volatile.Write(ref _pendingCount, PendingEvents.Count);
             }
             try { Events.Post(ev); }
             catch (Exception e) { Log(LogLevel.Warn, $"Kiln.Pets: a handler of {ev.GetType().Name} threw: {e.Message}"); }
@@ -219,6 +249,7 @@ internal static partial class PetsRuntime
         {
             events = [.. PendingEvents];
             PendingEvents.Clear();
+            Volatile.Write(ref _pendingCount, 0);
         }
     }
 
@@ -246,11 +277,11 @@ internal static partial class PetsRuntime
     /// <summary>The owners' view publisher of the world's roster.</summary>
     internal static PetViewPublisher Publisher { get; private set; } = new();
 
-    private static void Publish(PetRoster r)
+    private static void Publish(PetRoster r, IReadOnlyList<PetOwner> online)
     {
         if (PetsClient.Channel is not { } channel || !Network.Available) return;
         // a game without Kiln, or without kiln:pets, never takes a view: none is built for it
-        Publisher.Step(r, r.World.OnlineOwners(), r.World.WorldEpoch, r.World.Now,
+        Publisher.Step(r, online, r.World.WorldEpoch, r.World.Now,
             (owner, bytes) => Network.PeerOf(owner.Entity.Id) is { State: NetPeerState.Ready } peer && channel.SendRaw(peer, PetViewCodec.ViewMessage, bytes),
             owner => Network.PeerOf(owner.Entity.Id) is { State: NetPeerState.Ready } peer && peer.HasChannel(channel.Name));
     }

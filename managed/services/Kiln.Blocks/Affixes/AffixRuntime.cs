@@ -420,7 +420,7 @@ internal static partial class AffixRuntime
     }
 
     internal static IReadOnlyList<RolledAffix> Read(ItemInstanceRef item, InstanceKey<AffixData> key) =>
-        item.TryGet(key, out var data) ? ToRolled(data) : [];
+        item.TryGetReadOnly(key, out var data) ? ToRolled(data) : [];
 
     private static IReadOnlyList<RolledAffix> ToRolled(AffixData data) =>
         data.Rolls.Where(r => r is { Id.Length: > 0 }).Select(r => new RolledAffix(r.Id, r.Name, r.Stat, r.Tier, r.Value)).ToList();
@@ -449,7 +449,7 @@ internal static partial class AffixRuntime
     {
         // nothing changed then: no event, and the caller says so (Remove and Clear answer false, the others Ok = false)
         if (now.Count == 0 && !RemoveData(item, key)) return new AffixResult(item, before, "the item's affixes were not taken off: its item data had none any more");
-        if (now.Count > 0) item.Set(key, new AffixData { Rolls = now.Select(a => new AffixRoll { Id = a.Affix, Name = a.Name, Stat = a.Stat, Tier = a.Tier, Value = a.Value }).ToList() });
+        if (now.Count > 0) item.SetOwned(key, new AffixData { Rolls = now.Select(a => new AffixRoll { Id = a.Affix, Name = a.Name, Stat = a.Stat, Tier = a.Tier, Value = a.Value }).ToList() });
         _dirty = true;  // what is worn may act differently now: the next step's pass sees it
         // through the change-notice queue: a handler that writes the item again (Affixes.Set(e.Item, e.Now)) gets its own
         // event at the next step, never recursively (docs/kiln/modding/contract.md, "Change events")

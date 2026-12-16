@@ -48,7 +48,15 @@ internal static class GemWatch
         {
             if (_tick is not null && _generation == ServiceTick.Generation) return;
             _generation = ServiceTick.Generation;
-            _tick = ServiceTick.Add("kiln.abilities gem sockets", (in TickInfo t) => Step(GemReads.World, t.Step, post: true));
+            _tick = ServiceTick.Add("kiln.abilities gem sockets", static (in TickInfo t) =>
+            {
+                if (!Events.HasSubscribers<GemSocketChangedEvent>())
+                {
+                    if (Last.Count > 0) Reset();
+                    return;
+                }
+                StepCore(GemReads.World, t.Step, post: true, found: null);
+            });
         }
     }
 
@@ -65,12 +73,18 @@ internal static class GemWatch
     /// changes (tests). Tick thread.</summary>
     internal static List<(EntityId Owner, GemSocketDiff Diff)> Step(IGemWorld world, ulong step, bool post)
     {
-        var found = new List<(EntityId, GemSocketDiff)>();
         if (post && !Events.HasSubscribers<GemSocketChangedEvent>())
         {
             if (Last.Count > 0) Reset();
-            return found;
+            return [];
         }
+        var found = new List<(EntityId, GemSocketDiff)>();
+        StepCore(world, step, post, found);
+        return found;
+    }
+
+    private static void StepCore(IGemWorld world, ulong step, bool post, List<(EntityId Owner, GemSocketDiff Diff)>? found)
+    {
         try
         {
             // players are looked for at the first step and then every PlayerRefreshSteps steps, also when none was
@@ -80,12 +94,19 @@ internal static class GemWatch
             {
                 if (_refreshed is { } last && step < last) Last.Clear();
                 _refreshed = step;
-                _players = [];  // until a look succeeds: with no server world World.Find throws (a client's menu: review)
-                _players = world.Players().Take(1024).ToList();
-                var alive = _players.Select(p => p.Value).ToHashSet();
-                foreach (var gone in Last.Keys.Where(k => !alive.Contains(k)).ToList()) Last.Remove(gone);
+                _players.Clear();  // until a look succeeds: with no server world World.Find throws (a client's menu: review)
+                foreach (var p in world.Players())
+                {
+                    _players.Add(p);
+                    if (_players.Count >= 1024) break;
+                }
+                if (Last.Count > 0)
+                {
+                    var alive = _players.Select(p => p.Value).ToHashSet();
+                    foreach (var gone in Last.Keys.Where(k => !alive.Contains(k)).ToList()) Last.Remove(gone);
+                }
             }
-            if (_players.Count == 0) return found;
+            if (_players.Count == 0) return;
             // the gem ids from the item catalog alone, not the gem catalog (no kiln.gamedata reads: review)
             var gems = GemReads.GemIds(world);
             for (var n = 0; n < PlayersPerStep && n < _players.Count; n++)
@@ -104,7 +125,7 @@ internal static class GemWatch
                 if (Last.TryGetValue(player.Value, out var before))
                     foreach (var d in Diff(before, now, world.Read))
                     {
-                        found.Add((player, d));
+                        found?.Add((player, d));
                         if (post) Events.Post(new GemSocketChangedEvent(player, d.Carrier, d.Before, d.After, d.Change, step));
                     }
                 Last[player.Value] = now;
@@ -117,7 +138,6 @@ internal static class GemWatch
             if (!_faultLogged) ModLog.Warn($"gems: socket changes are not watched now: {e.Message}");
             _faultLogged = true;
         }
-        return found;
     }
 
     /// <summary>The socket changes between two reads of one player's items. A carrier the second read does not have is

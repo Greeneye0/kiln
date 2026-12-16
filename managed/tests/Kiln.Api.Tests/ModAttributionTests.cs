@@ -146,6 +146,127 @@ public sealed class ModAttributionTests : IDisposable
     }
 
     [Fact]
+    public async Task Warm_enter_and_restore_stay_allocation_free_and_preserve_nested_and_async_attribution()
+    {
+        var a = NewMod("enter-a", 91);
+        var b = NewMod("enter-b", 92);
+        var tokenA = ModAttribution.TokenOf(a);
+        var tokenB = ModAttribution.TokenOf(b);
+
+        // Warm the variant group for both mods and nested transitions.
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var outer = ModAttribution.EnterToken(tokenA);
+            try
+            {
+                Assert.Same(a, ModAttribution.FlowedMod);
+                var inner = ModAttribution.Enter(b);
+                try { Assert.Same(b, ModAttribution.FlowedMod); }
+                finally { ModAttribution.Restore(inner); }
+                Assert.Same(a, ModAttribution.FlowedMod);
+            }
+            finally { ModAttribution.Restore(outer); }
+            Assert.Null(ModAttribution.FlowedMod);
+        }
+
+        // Steady per-tick Enter/Restore must allocate 0 bytes.
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++)
+        {
+            var prevA = ModAttribution.EnterToken(tokenA);
+            ModAttribution.Restore(prevA);
+            var prevB = ModAttribution.EnterToken(tokenB);
+            var nested = ModAttribution.Enter(a);
+            ModAttribution.Restore(nested);
+            ModAttribution.Restore(prevB);
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(ModAttribution.FlowedMod);
+
+        // Async work started under warm EnterToken(tokenA) still flows attribution to mod A.
+        Task<ModContext?> work;
+        var prev = ModAttribution.EnterToken(tokenA);
+        try { work = Task.Run(ApiFromThePool); }
+        finally { ModAttribution.Restore(prev); }
+        Assert.Same(a, await work);
+        Assert.Null(ModAttribution.FlowedMod);
+
+        // Unrelated AsyncLocal mutated inside Enter is preserved on Restore.
+        var unrelated = new AsyncLocal<string?>();
+        unrelated.Value = "before";
+        var p2 = ModAttribution.EnterToken(tokenA);
+        try
+        {
+            Assert.Equal("before", unrelated.Value);
+            unrelated.Value = "after";
+        }
+        finally { ModAttribution.Restore(p2); }
+        Assert.Null(ModAttribution.FlowedMod);
+        Assert.Equal("after", unrelated.Value);
+        unrelated.Value = null;
+
+        // Clearing an unrelated AsyncLocal inside Enter and then entering null on a clean thread (yielding
+        // ExecutionContext.Default) must not evict ExecutionContext.Default's warmed variant group.
+        long clearAlloc = -1;
+        Exception? clearErr = null;
+        using (ExecutionContext.SuppressFlow())
+        {
+            var t = new Thread(() =>
+            {
+                try
+                {
+                    // Warm ExecutionContext.Default with tokenA and tokenB.
+                    for (var pass = 0; pass < 2; pass++)
+                    {
+                        var pa = ModAttribution.EnterToken(tokenA);
+                        ModAttribution.Restore(pa);
+                        var pb = ModAttribution.EnterToken(tokenB);
+                        ModAttribution.Restore(pb);
+                    }
+                    // Dirty EC with an unrelated AsyncLocal, clear it inside Enter, then Enter(null) -> ExecutionContext.Default.
+                    unrelated.Value = "temp";
+                    var pTemp = ModAttribution.EnterToken(tokenA);
+                    try
+                    {
+                        unrelated.Value = null;
+                        var pNull = ModAttribution.Enter(null);
+                        try { Assert.Null(ModAttribution.FlowedMod); }
+                        finally { ModAttribution.Restore(pNull); }
+                        Assert.Same(a, ModAttribution.FlowedMod);
+                    }
+                    finally { ModAttribution.Restore(pTemp); }
+                    Assert.Null(ModAttribution.FlowedMod);
+                    var b0 = GC.GetAllocatedBytesForCurrentThread();
+                    var warmCheck = ModAttribution.EnterToken(tokenB);
+                    ModAttribution.Restore(warmCheck);
+                    clearAlloc = GC.GetAllocatedBytesForCurrentThread() - b0;
+                }
+                catch (Exception ex) { clearErr = ex; }
+            });
+            t.Start();
+            Assert.True(t.Join(TimeSpan.FromSeconds(5)));
+        }
+        Assert.Null(clearErr);
+        Assert.Equal(0, clearAlloc);
+
+        // Flow suppression is respected during Enter/Restore.
+        using (ExecutionContext.SuppressFlow())
+        {
+            var p3 = ModAttribution.EnterToken(tokenB);
+            try
+            {
+                Assert.Same(b, ModAttribution.FlowedMod);
+                Assert.True(ExecutionContext.IsFlowSuppressed());
+            }
+            finally { ModAttribution.Restore(p3); }
+            Assert.Null(ModAttribution.FlowedMod);
+            Assert.True(ExecutionContext.IsFlowSuppressed());
+        }
+        GC.KeepAlive(a);
+        GC.KeepAlive(b);
+    }
+
+    [Fact]
     public async Task An_await_continuation_started_in_the_entry_carries_it_off_the_tick()
     {
         var mod = NewMod("flow-await", 17);

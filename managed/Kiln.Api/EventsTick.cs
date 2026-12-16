@@ -267,7 +267,7 @@ internal static class ServiceTick
             foreach (var e in Volatile.Read(ref _entries))
             {
                 if (!e.Active) continue;
-                PreTiming.Enter(e.Label);  // named while it runs (Kiln.Host's hosted-world line: a held step is no pause menu)
+                PreTiming.Enter(e.Label, t);  // named while it runs (reuses t from previous Lap: 1 QPC per handler)
                 try
                 {
                     e.Handler(in tick);

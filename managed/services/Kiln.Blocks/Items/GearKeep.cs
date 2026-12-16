@@ -42,6 +42,8 @@ internal static class GearKeepRuntime
     internal const string DataMod = "kiln-gear";
     internal const string DataKey = "values";
     internal const ulong PassEverySteps = 25;   // about once a second
+    internal const ulong GearPhase = 7, PerkPhase = 13, ConfigPhase = 19;  // staggered off step % 25 == 0
+    internal const ulong SafetySweepSteps = 250;  // ~4.5 s conservative safety re-check for unchanged items
     internal const ulong RetrySteps = 50;       // a write of one value of one item is not asked again sooner
 
     private static readonly object Gate = new();
@@ -80,7 +82,25 @@ internal static class GearKeepRuntime
             _tick = ServiceTickAccess.Add("kiln gear values", Tick);
             if (Client.IsClient) Ui.Screens.Changed += (_, _) => RegisterTooltip();
             // A backup restored on a different install may have gear records but no local marker.
-            Events.On<InstanceDataRestoredEvent>(e => { if (e.Mod == DataMod) MarkUsed(); });
+            Events.On<InstanceDataRestoredEvent>(e =>
+            {
+                if (e.Mod != DataMod) return;
+                MarkUsed();
+                if (e.Key == PerkKeepRuntime.DataKey) PerkKeepRuntime.Invalidate(e.Item);
+                else if (e.Key == ConfigKeeper.DataKey) ConfigKeeper.Invalidate(e.Item);
+            });
+            Events.On<InstanceDataChangedEvent>(e =>
+            {
+                if (e.Mod != DataMod) return;
+                if (e.Key == PerkKeepRuntime.DataKey) PerkKeepRuntime.Invalidate(e.Item);
+                else if (e.Key == ConfigKeeper.DataKey) ConfigKeeper.Invalidate(e.Item);
+            });
+            Events.On<WorldLoadedEvent>(_ =>
+            {
+                if (Asked.Count > 0) Asked.Clear();
+                PerkKeepRuntime.ResetConfirmed();
+                ConfigKeeper.ResetConfirmed();
+            });
             PerkKeepRuntime.Start();
             Items.ConfigKeeper = new ConfigKeeper();
             if (Client.IsClient) ConfigTooltip.Start();
@@ -133,12 +153,13 @@ internal static class GearKeepRuntime
     internal static IReadOnlyList<(ItemInstanceRef Item, T Data)> Readable<T>(InstanceKey<T> key) where T : class, new()
     {
         var store = InstanceData.Use("GearKeep.Restore", key);
+        if (!store.HasAnyOf(key.Info)) return [];
         var result = new List<(ItemInstanceRef, T)>();
         foreach (var (item, slot) in store.AllOf(key.Info))
         {
             try
             {
-                result.Add((item.Ref, store.Materialize<T>(slot, key.Info, item.RecordId, create: false)));
+                result.Add((item.Ref, store.Materialize<T>(slot, key.Info, item.RecordId, create: false, markDirty: false)));
             }
             catch (InvalidDataException)
             {
@@ -152,7 +173,7 @@ internal static class GearKeepRuntime
 
     internal sealed class Keeper : IGearKeeper
     {
-        public GearKept? Of(ItemInstanceRef item) => item.TryGet(Key, out var d) ? ToKept(d) : null;
+        public GearKept? Of(ItemInstanceRef item) => item.TryGetReadOnly(Key, out var d) ? ToKept(d) : null;
 
         public bool Store(ItemInstanceRef item, GearKept? kept)
         {
@@ -163,7 +184,7 @@ internal static class GearKeepRuntime
                 item.Remove(key);
                 return true;
             }
-            item.Set(key, ToData(kept, ShownOf(item.Item, kept)));
+            item.SetOwned(key, ToData(kept, ShownOf(item.Item, kept)));
             MarkUsed();
             return true;
         }
@@ -242,18 +263,29 @@ internal static class GearKeepRuntime
         if (!Lifecycle.IsServerRunning)
         {
             if (Asked.Count > 0) Asked.Clear();
+            PerkKeepRuntime.ResetConfirmed();
+            ConfigKeeper.ResetConfirmed();
             return;
         }
-        if (step % PassEverySteps != 0 || !Used) return;
-        PerkKeepRuntime.Restore();
-        ConfigKeeper.Restore();
-        try
+        if (!Used) return;
+        switch (step % PassEverySteps)
         {
-            Pass(Game, step);
-        }
-        catch (KilnUnavailableException)
-        {
-            // item data or gear off now: nothing to keep; the next pass asks again
+            case GearPhase:
+                try
+                {
+                    Pass(Game, step);
+                }
+                catch (KilnUnavailableException)
+                {
+                    // item data or gear off now: nothing to keep; the next pass asks again
+                }
+                break;
+            case PerkPhase:
+                PerkKeepRuntime.TickRestore(step);
+                break;
+            case ConfigPhase:
+                ConfigKeeper.TickRestore(step);
+                break;
         }
     }
 
@@ -291,6 +323,8 @@ internal static class GearKeepRuntime
     internal static void ResetForTests()
     {
         Asked.Clear();
+        PerkKeepRuntime.ResetConfirmed();
+        ConfigKeeper.ResetConfirmed();
         Game = new RealGame();
         _used = null;
         _clientRegistered = false;

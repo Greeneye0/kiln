@@ -15,8 +15,30 @@ namespace Kiln;
 /// <summary>One value of one key on one item: its last JSON that fit, and the live object a mod holds.</summary>
 internal sealed class InstanceSlot
 {
-    public string? Json;
-    public object? Value;
+    private string? _json;
+    private object? _value;
+
+    public string? Json
+    {
+        get => _json;
+        set
+        {
+            _json = value;
+            SerializedVersion = DirtyVersion;
+        }
+    }
+
+    public object? Value
+    {
+        get => _value;
+        set
+        {
+            _value = value;
+            if (value is not null) DirtyVersion++;
+            else ExternallyExposed = false;
+        }
+    }
+
     public Type? Type;
 
     /// <summary><see cref="Persist.Session"/>: never written.</summary>
@@ -24,6 +46,43 @@ internal sealed class InstanceSlot
 
     /// <summary>Bytes of the newest form that did not fit under the cap (0: it fits); its last form that fit is written.</summary>
     public int TooBig;
+
+    /// <summary>Monotonic dirty version bumped whenever the live object is replaced or handed out for mutation.</summary>
+    internal long DirtyVersion;
+
+    /// <summary>The <see cref="DirtyVersion"/> that <see cref="_json"/> was last serialized from.</summary>
+    internal long SerializedVersion;
+
+    /// <summary>True when a live object reference was passed to or returned to external mod code that may mutate it in place
+    /// without calling Get/Set again; cleared when <see cref="Value"/> is cleared.</summary>
+    internal bool ExternallyExposed;
+
+    /// <summary>The <see cref="InstanceStore.SyncPass"/> at which this slot was last serialized for sync.</summary>
+    internal long LastSyncPass;
+
+    internal bool NeedsSerialize => _value is not null && (DirtyVersion != SerializedVersion || _json is null);
+
+    internal void MarkDirty() => DirtyVersion++;
+
+    internal void MarkSerialized() => SerializedVersion = DirtyVersion;
+
+    internal void SetLive(object value, Type type, bool markDirty)
+    {
+        _value = value;
+        Type = type;
+        if (markDirty)
+        {
+            DirtyVersion++;
+            ExternallyExposed = true;
+        }
+    }
+
+    internal void SetSerializedJson(string json)
+    {
+        if (!string.Equals(_json, json, StringComparison.Ordinal))
+            _json = json;
+        SerializedVersion = DirtyVersion;
+    }
 }
 
 /// <summary>An item's (or a record's) values: mod id -> key -> slot.</summary>
@@ -230,6 +289,13 @@ internal sealed partial class InstanceStore
     internal static ulong ResolveBackoffPasses(int misses) =>
         misses <= ResolveFullRateMisses ? 1UL : (ulong)Math.Min(ResolveBackoffMaxPasses, 1 << Math.Min(misses - ResolveFullRateMisses, 16));
 
+    /// <summary>Conservative safety sweep cadence (in 4 Hz sync passes, ~4 s) to catch silent in-place mutations made through
+    /// a cached reference returned by public Get/TryGet/All/Set without calling Get or Set again.</summary>
+    internal const long ExposedSafetySweepPasses = 16;
+
+    private long _syncPass;
+    internal long SyncPass => _syncPass;
+
     private readonly WorldStore _owner;
     private IInstanceWorld? _world;
     private readonly Dictionary<uint, LiveItem> _live = new();
@@ -383,7 +449,7 @@ internal sealed partial class InstanceStore
         foreach (var (k, s) in keys)
         {
             if (s.Value is null) continue;
-            Serialize(s, opts, mod, k, record);
+            Serialize(s, opts, mod, k, record, force: true);
             s.Value = null;
             s.Type = null;
         }
@@ -391,9 +457,10 @@ internal sealed partial class InstanceStore
 
     /// <summary>Brings a live object's JSON up to date, unless it grew past the cap: then its last form that fit stays
     /// (logged once per item and key, listed by the admin command).</summary>
-    private string? Serialize(InstanceSlot s, JsonSerializerOptions? opts, string mod, string key, string record)
+    private string? Serialize(InstanceSlot s, JsonSerializerOptions? opts, string mod, string key, string record, bool force = false)
     {
         if (s.Value is null) return s.Json;
+        if (!force && !s.NeedsSerialize) return s.Json;
         string json;
         try
         {
@@ -401,6 +468,7 @@ internal sealed partial class InstanceStore
         }
         catch (Exception e)
         {
+            s.MarkSerialized();
             Note($"ser:{record}:{mod}:{key}", LogLevel.Error, $"Kiln.Saves: instance data {mod} key '{key}' (record {record}) could not be serialized ({e.Message}); its last form is kept");
             return s.Json;
         }
@@ -408,12 +476,13 @@ internal sealed partial class InstanceStore
         if (bytes > MaxValueBytes)
         {
             s.TooBig = bytes;
+            s.MarkSerialized();
             Note($"big:{record}:{mod}:{key}", LogLevel.Warn, $"Kiln.Saves: instance data {mod} key '{key}' (record {record}) is {bytes} bytes, over {MaxValueBytes}: " +
                                                           "its last form that fit is saved");
             return s.Json;
         }
         s.TooBig = 0;
-        s.Json = json;
+        s.SetSerializedJson(json);
         return json;
     }
 
@@ -427,13 +496,21 @@ internal sealed partial class InstanceStore
         return json;
     }
 
-    internal T Materialize<T>(InstanceSlot s, InstanceKeyInfo info, string record, bool create) where T : class, new()
+    internal T Materialize<T>(InstanceSlot s, InstanceKeyInfo info, string record, bool create, bool markDirty = true) where T : class, new()
     {
-        if (s.Value is T t) return t;
+        if (s.Value is T t)
+        {
+            if (markDirty)
+            {
+                s.MarkDirty();
+                s.ExternallyExposed = true;
+            }
+            return t;
+        }
         var opts = _owner.JsonFor(info.Mod);
         if (s.Value is not null)
         {
-            Serialize(s, opts, info.ModId, info.Name, record);
+            Serialize(s, opts, info.ModId, info.Name, record, force: true);
             s.Value = null;
             s.Type = null;
         }
@@ -450,9 +527,11 @@ internal sealed partial class InstanceStore
         {
             if (!create) throw new InvalidDataException($"instance data {info.ModId} key '{info.Name}' is null");
             v = new T();
+            s.SetLive(v, typeof(T), markDirty: true);
+            if (!markDirty) s.ExternallyExposed = false;
+            return v;
         }
-        s.Value = v;
-        s.Type = typeof(T);
+        s.SetLive(v, typeof(T), markDirty);
         return v;
     }
 
@@ -554,11 +633,25 @@ internal sealed partial class InstanceStore
         return true;
     }
 
+    internal bool HasAnyOf(InstanceKeyInfo info)
+    {
+        if (_live.Count == 0) return false;
+        foreach (var l in _live.Values)
+            if (l.Values.ByMod.TryGetValue(info.ModId, out var keys) && keys.ContainsKey(info.Name))
+                return true;
+        return false;
+    }
+
     internal IEnumerable<(LiveItem Item, InstanceSlot Slot)> AllOf(InstanceKeyInfo info)
     {
-        foreach (var l in _live.Values.OrderBy(l => l.Ref.Entity.Id.Value).ToList())
+        if (_live.Count == 0) yield break;
+        List<(LiveItem Item, InstanceSlot Slot)>? matched = null;
+        foreach (var l in _live.Values)
             if (l.Values.ByMod.TryGetValue(info.ModId, out var keys) && keys.TryGetValue(info.Name, out var s))
-                yield return (l, s);
+                (matched ??= []).Add((l, s));
+        if (matched is null) yield break;
+        if (matched.Count > 1) matched.Sort(static (a, b) => a.Item.Ref.Entity.Id.Value.CompareTo(b.Item.Ref.Entity.Id.Value));
+        for (var i = 0; i < matched.Count; i++) yield return matched[i];
     }
 
     internal IEnumerable<(HolderEntry? Holder, SavedRecord? Record, LiveItem? Pending, InstanceSlot Slot)> ParkedOf(InstanceKeyInfo info)
@@ -2060,7 +2153,7 @@ internal sealed partial class InstanceStore
                         if (slot.Session) continue;
                         // Converters and arbitrary mod objects remain tick-affine. Only their immutable JSON leaves
                         // this thread; the worker must never enumerate the live value or its dictionaries later.
-                        if (Serialize(slot, opts, mod, key, r.Id) is { } text) frozen[key] = new InstanceSlot { Json = text };
+                        if (Serialize(slot, opts, mod, key, r.Id, force: true) is { } text) frozen[key] = new InstanceSlot { Json = text };
                     }
                     records.Add((r with { Values = new InstanceValues(), Alt = r.Alt.ToArray() }, frozen));
                 }

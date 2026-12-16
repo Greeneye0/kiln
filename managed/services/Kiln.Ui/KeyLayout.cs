@@ -22,17 +22,36 @@ internal static class KeyLayout
     internal static Func<long> Stamp = OperatingSystem.IsWindows() ? () => SafeLayout() : () => 0;
 
     internal const uint VkToVscEx = 4, VscToVkEx = 3, VkToChar = 2;
+    private const long LayoutCacheMs = 250;
+    private static long _cachedLayoutAt = long.MinValue;
+    private static nint _cachedLayoutHkl;
 
     private static uint WindowsMap(uint code, uint type)
     {
-        try { return MapVirtualKeyExW(code, type, Layout()); }
+        try { return MapVirtualKeyExW(code, type, CachedLayout()); }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return 0; }
     }
 
     private static long SafeLayout()
     {
-        try { return Layout(); }
+        try { return RefreshLayout(Environment.TickCount64); }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return 0; }
+    }
+
+    private static nint CachedLayout()
+    {
+        var now = Environment.TickCount64;
+        var at = Volatile.Read(ref _cachedLayoutAt);
+        if (at != long.MinValue && now >= at && now - at < LayoutCacheMs) return Volatile.Read(ref _cachedLayoutHkl);
+        return RefreshLayout(now);
+    }
+
+    private static nint RefreshLayout(long now)
+    {
+        var hkl = Layout();
+        Volatile.Write(ref _cachedLayoutHkl, hkl);
+        Volatile.Write(ref _cachedLayoutAt, now);
+        return hkl;
     }
 
     // the game window's layout (a player may switch layouts per window), else this thread's
