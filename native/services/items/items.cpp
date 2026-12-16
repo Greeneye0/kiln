@@ -9,10 +9,58 @@
 // game's program registration); without it the service registers the program itself (a hook on RegisterAllPrograms).
 // Requests queue on any thread, run in the next sim step inside the program, and their callbacks run on the tick
 // thread in the following Pre. See native/core/abi/services/kiln_items.h and docs/re/items.md.
+#include <atomic>
+#include <cstdint>
+
+namespace kitems::detail {
+
+// Fast packed single-atomic flags mirroring the service's mutex-guarded request/result queues so idle Pre ticks and
+// idle kiln_items program updates exit without acquiring g_mu or observing torn combinations across queues.
+// All writes happen under g_mu via sync().
+struct QueueIdleFlags {
+    static constexpr uint8_t kPending = 1u << 0;        // g_pending || g_move_pending || g_fuel_pending
+    static constexpr uint8_t kProgramWork = 1u << 1;    // pending || !g_keeps.empty()
+    static constexpr uint8_t kFuelWork = 1u << 2;       // !g_fuel_pending.empty() || !g_keeps.empty()
+    static constexpr uint8_t kMovePending = 1u << 3;    // !g_move_pending.empty()
+    static constexpr uint8_t kDone = 1u << 4;           // !g_done.empty()
+    static constexpr uint8_t kFuelDone = 1u << 5;       // !g_fuel_done.empty()
+    static constexpr uint8_t kMoveDone = 1u << 6;       // !g_move_done.empty()
+    static constexpr uint8_t kRefillChanges = 1u << 7;  // any Keep with on_refill && !changed.empty()
+
+    std::atomic<uint8_t> bits{0};
+
+    void sync(bool has_give_take_pending, bool has_fuel_pending, bool has_move_pending, bool has_keeps,
+              bool has_done, bool has_fuel_done, bool has_move_done, bool has_refill_changes) {
+        const bool any_pending = has_give_take_pending || has_fuel_pending || has_move_pending;
+        uint8_t mask = 0;
+        if (any_pending) mask |= kPending;
+        if (any_pending || has_keeps) mask |= kProgramWork;
+        if (has_fuel_pending || has_keeps) mask |= kFuelWork;
+        if (has_move_pending) mask |= kMovePending;
+        if (has_done) mask |= kDone;
+        if (has_fuel_done) mask |= kFuelDone;
+        if (has_move_done) mask |= kMoveDone;
+        if (has_refill_changes) mask |= kRefillChanges;
+        bits.store(mask, std::memory_order_release);
+    }
+
+    bool has_pending() const { return (bits.load(std::memory_order_acquire) & kPending) != 0; }
+    bool has_program_work() const { return (bits.load(std::memory_order_acquire) & kProgramWork) != 0; }
+    bool has_fuel_work() const { return (bits.load(std::memory_order_acquire) & kFuelWork) != 0; }
+    bool has_move_pending() const { return (bits.load(std::memory_order_acquire) & kMovePending) != 0; }
+    bool has_done() const { return (bits.load(std::memory_order_acquire) & kDone) != 0; }
+    bool has_fuel_done() const { return (bits.load(std::memory_order_acquire) & kFuelDone) != 0; }
+    bool has_move_done() const { return (bits.load(std::memory_order_acquire) & kMoveDone) != 0; }
+    bool has_refill_changes() const { return (bits.load(std::memory_order_acquire) & kRefillChanges) != 0; }
+};
+
+}  // namespace kitems::detail
+
+#ifndef KILN_ITEMS_IDLE_GATES_ONLY
+
 #include <windows.h>
 
 #include <algorithm>
-#include <atomic>
 #include <memory>
 #include <cctype>
 #include <cstdarg>
@@ -188,6 +236,7 @@ namespace {
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 const KilnWorldApi* g_world_api = nullptr;  // kiln.world, when it is there and registration went through it
+std::atomic<const KilnWorldApi*> g_world_service{nullptr};  // cached kiln.world v1 lookup (on_ready) for on_pre / toolwear
 KilnHandle g_world_program = 0;
 ItemsWorldPrograms g_world_programs;  // core plus the optional gem-aware variant
 
@@ -288,9 +337,21 @@ std::deque<MoveRequest> g_move_pending;
 std::vector<KilnItemsMoveResult> g_move_done;
 std::atomic<uint64_t> g_moves_done{0};
 std::vector<Keep> g_keeps;
+kitems::detail::QueueIdleFlags g_queue_flags;
 std::atomic<uint64_t> g_fuel_writes{0};   // containers changed by requests and keeps
 std::atomic<uint32_t> g_keep_count{0};
 std::atomic<uint32_t> g_step_dt_bits{0};    // float seconds of game time the current step covers (Pre)
+
+void sync_queue_flags_locked() {
+    bool refill_changes = false;
+    for (const Keep& k : g_keeps)
+        if (k.on_refill && !k.changed.empty()) {
+            refill_changes = true;
+            break;
+        }
+    g_queue_flags.sync(!g_pending.empty(), !g_fuel_pending.empty(), !g_move_pending.empty(), !g_keeps.empty(),
+                       !g_done.empty(), !g_fuel_done.empty(), !g_move_done.empty(), refill_changes);
+}
 
 uint8_t* g_tx = nullptr;  // one InventoryTx (the program is serial: it writes other entities' inventories)
 
@@ -387,7 +448,7 @@ bool resolve_world_slots(KilnHandle program) {
 // update; the program is appended after the game's programs that write Fuel (impact_simulation, actor_interaction),
 // so a keep-full write lands after this step's pours and fills.
 void run_fuel_jobs(const Access& a) {
-    if (!E.fuel_ok) return;
+    if (!E.fuel_ok || !g_queue_flags.has_fuel_work()) return;
     FuelRequest batch[kFuelPerUpdate];
     uint32_t n = 0;
     std::vector<Keep> keeps;
@@ -398,6 +459,7 @@ void run_fuel_jobs(const Access& a) {
             g_fuel_pending.pop_front();
         }
         if (!g_keeps.empty()) keeps = g_keeps;
+        if (n > 0) sync_queue_flags_locked();
     }
     if (n == 0 && keeps.empty()) return;
     const uint64_t step = g_step.load();
@@ -492,12 +554,13 @@ void run_fuel_jobs(const Access& a) {
             break;
         }
     }
+    sync_queue_flags_locked();
 }
 
 // Moves (up to kMovesPerUpdate): each is a transaction of its own (the game's slot transfer, or its quick stack / move
 // all), committed here, so the item entities move with their stacks inside the game's own commit.
 void run_move_jobs(const Access& a) {
-    if (!E.move_ok) return;
+    if (!E.move_ok || !g_queue_flags.has_move_pending()) return;
     MoveRequest batch[kMovesPerUpdate];
     uint32_t n = 0;
     {
@@ -506,6 +569,7 @@ void run_move_jobs(const Access& a) {
             batch[n++] = g_move_pending.front();
             g_move_pending.pop_front();
         }
+        if (n > 0) sync_queue_flags_locked();
     }
     if (n == 0) return;
     const uint64_t step = g_step.load();
@@ -556,6 +620,7 @@ void run_move_jobs(const Access& a) {
     }
     std::lock_guard lock(g_mu);
     for (auto& r : results) g_move_done.push_back(r);
+    sync_queue_flags_locked();
 }
 
 // lab only (notes_lab(), kiln/data/kiln.items/notes-lab): what the component watch note costs a give/take job, logged
@@ -607,11 +672,8 @@ void notes_lab_flush() {
 void program_body(void* ctx, const uint64_t* it) {
     g_updates.fetch_add(1, std::memory_order_relaxed);
     g_last_update_step.store(g_step.load(std::memory_order_relaxed), std::memory_order_relaxed);
-    if (g_program.load() == KILN_ITEMS_PROGRAM_BROKEN) return;
-    if (g_verified) {  // idle steps cost one lock: nothing to check or run
-        std::lock_guard lock(g_mu);
-        if (g_pending.empty() && g_fuel_pending.empty() && g_keeps.empty() && g_move_pending.empty() && !storage_work()) return;
-    }
+    if (g_program.load(std::memory_order_relaxed) == KILN_ITEMS_PROGRAM_BROKEN) return;
+    if (g_verified && !g_queue_flags.has_program_work() && !storage_work()) return;  // idle steps take no lock
     unsigned long code = 0;
     Access a{};
     bool ok = false;
@@ -665,6 +727,7 @@ void program_body(void* ctx, const uint64_t* it) {
             batch[n++] = g_pending.front();
             g_pending.pop_front();
         }
+        if (n > 0) sync_queue_flags_locked();
     }
     if (n == 0) return;
     KilnItemsResult results[kPerUpdate];
@@ -715,6 +778,7 @@ void program_body(void* ctx, const uint64_t* it) {
     }
     std::lock_guard lock(g_mu);
     for (uint32_t i = 0; i < n; ++i) g_done.push_back(results[i]);
+    sync_queue_flags_locked();
 }
 
 bool guarded_body(void* ctx, const uint64_t* it, unsigned long* code) {
@@ -949,6 +1013,7 @@ bool guarded_keep_callback(KilnItemsFuelKeepFn fn, uint64_t h, const KilnItemsFu
 }
 
 void deliver_refills() {
+    if (!g_queue_flags.has_refill_changes()) return;
     struct Out {
         uint64_t handle;
         KilnItemsFuelKeepFn fn;
@@ -963,6 +1028,7 @@ void deliver_refills() {
                 outs.push_back(Out{k.handle, k.on_refill, k.user, std::move(k.changed)});
                 k.changed.clear();
             }
+        sync_queue_flags_locked();
     }
     for (const Out& o : outs) {
         unsigned long code = 0;
@@ -973,12 +1039,17 @@ void deliver_refills() {
 
 void deliver_fuel() {
     deliver_refills();
+    if (!g_queue_flags.has_fuel_done()) return;
     std::vector<KilnItemsFuelResult> done;
     std::vector<Callback> cbs;
     {
         std::lock_guard lock(g_mu);
-        if (g_fuel_done.empty()) return;
+        if (g_fuel_done.empty()) {
+            sync_queue_flags_locked();
+            return;
+        }
         done.swap(g_fuel_done);
+        sync_queue_flags_locked();
         for (const KilnItemsFuelResult& r : done) {
             auto it = g_callbacks.find(r.ticket);
             if (it == g_callbacks.end()) cbs.push_back(Callback{});
@@ -1010,12 +1081,17 @@ bool guarded_move_callback(KilnItemsMoveDoneFn fn, const KilnItemsMoveResult* r,
 }
 
 void deliver_moves() {
+    if (!g_queue_flags.has_move_done()) return;
     std::vector<KilnItemsMoveResult> done;
     std::vector<Callback> cbs;
     {
         std::lock_guard lock(g_mu);
-        if (g_move_done.empty()) return;
+        if (g_move_done.empty()) {
+            sync_queue_flags_locked();
+            return;
+        }
         done.swap(g_move_done);
+        sync_queue_flags_locked();
         for (const KilnItemsMoveResult& r : done) {
             auto it = g_callbacks.find(r.ticket);
             if (it == g_callbacks.end()) cbs.push_back(Callback{});
@@ -1040,12 +1116,17 @@ void deliver_moves() {
 void deliver() {
     deliver_fuel();
     deliver_moves();
+    if (!g_queue_flags.has_done()) return;
     const std::vector<KilnItemsResult>* batch = nullptr;
     std::vector<Callback> cbs;
     {
         std::lock_guard lock(g_mu);
-        if (g_done.empty() || g_done.delivering()) return;
+        if (g_done.empty() || g_done.delivering()) {
+            sync_queue_flags_locked();
+            return;
+        }
         batch = &g_done.begin_delivery();
+        sync_queue_flags_locked();
         const auto& done = *batch;
         cbs.reserve(done.size());
         for (const KilnItemsResult& r : done) {
@@ -1070,6 +1151,7 @@ void deliver() {
     }
     std::lock_guard lock(g_mu);
     g_done.end_delivery();
+    sync_queue_flags_locked();
 }
 
 KilnItemsFuelResult fuel_failure(const FuelRequest& q, int32_t status, const char* why, uint64_t step) {
@@ -1100,8 +1182,9 @@ KilnItemsMoveResult move_failure(const MoveRequest& q, int32_t status, const cha
 }
 
 void expire() {
-    const int state = g_program.load();
-    const uint64_t step = g_step.load();
+    if (!g_queue_flags.has_pending()) return;
+    const int state = g_program.load(std::memory_order_relaxed);
+    const uint64_t step = g_step.load(std::memory_order_relaxed);
     std::lock_guard lock(g_mu);
     while (!g_pending.empty()) {
         const Request& q = g_pending.front();
@@ -1144,10 +1227,11 @@ void expire() {
                                            step));
         g_fuel_pending.pop_front();
     }
+    sync_queue_flags_locked();
 }
 
 void poll_world_program() {
-    if (!g_world_api || g_program.load() != KILN_ITEMS_PROGRAM_PENDING) return;
+    if (!g_world_api || g_program.load(std::memory_order_relaxed) != KILN_ITEMS_PROGRAM_PENDING) return;
     KilnProgramInfo pi{};
     pi.size = sizeof pi;
     if (g_world_api->program_info(g_world_program, &pi) != KILN_OK) return;
@@ -1198,6 +1282,7 @@ void drop_world(const char* why) {
         if (!g_keeps.empty()) LOGI("server world closed: %zu keep-full entr%s ended", g_keeps.size(), g_keeps.size() == 1 ? "y" : "ies");
         g_keeps.clear();
         g_keep_count.store(0);
+        sync_queue_flags_locked();
     }
     g_verified = false;
     g_world.store(0);
@@ -1241,31 +1326,37 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
 }
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
-    g_step.store(tick->step);
+    g_step.store(tick->step, std::memory_order_relaxed);
     {
         float dt = tick->clock_delta > 0 && tick->clock_delta < 60 ? tick->clock_delta / 60.0f : 0.0f;  // the 60 Hz clock
         uint32_t bits;
         std::memcpy(&bits, &dt, 4);
         g_step_dt_bits.store(bits, std::memory_order_relaxed);
     }
+    const uintptr_t sw = g_world.load(std::memory_order_relaxed);
+    const uintptr_t server_world = sw ? sw : g_api->server_world();
     storage_pre(tick->step);
     xfer_set_step(tick->step);
     received_set_step(tick->step);
     {
         const uint64_t epoch = instances_epoch();
-        instances_pre(g_world.load() ? g_world.load() : g_api->server_world(), tick->step);  // v4: the id counter check, prune
+        instances_pre(server_world, tick->step);  // v4: the id counter check, prune
         // take-unchanged: the id counter went down (the stamps were forgotten): ids name other items now
         if (instances_epoch() != epoch) history_forget("the entity id counter went down");
     }
     poll_world_program();
-    if (E.wear_ok) toolwear::tick();
-    if (E.wear_ok && g_api->server_world())  // dev.28: the debit's two programs, by the game's own directory
-        toolwear::verify_programs(g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
+    if (E.wear_ok) {
+        toolwear::tick();
+        if (server_world) {  // dev.28: the debit's two programs, using the cached kiln.world table
+            if (const void* ws = g_world_service.load(std::memory_order_acquire))
+                toolwear::verify_programs(ws);
+        }
+    }
     expire();
     deliver();
     received_deliver();  // 0.2.0-dev.32.11: the rows of the last step's commits, after kiln.items' own results
     sets_pre(tick->step);  // v6: snapshot expiry and stamp resets, before equip_pre hands requests to the program
-    equip_pre(g_world.load() ? g_world.load() : g_api->server_world(), tick->step);  // v5
+    equip_pre(server_world, tick->step);  // v5
     gems_pre(tick->step);  // gem wave G3: forge actions' layout check, results, held players' actions
     basestock_server_pre();    // 0.2.0-dev.32.3: the crafting-stock overlay's entries, its hooks on demand, its cache
     stations_pre(tick->step);  // kiln.stations: unlock checks, results, the watch
@@ -1365,6 +1456,7 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
         if (g_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
         g_pending.push_back(q);
         if (done) g_callbacks.emplace(q.ticket, Callback{done, user, owner, caller_pending});
+        sync_queue_flags_locked();
     }
     if (out_ticket) *out_ticket = q.ticket;
     return KILN_OK;
@@ -1418,6 +1510,7 @@ KilnResult fuel_submit(KilnOwner owner, const KilnItemsFuelRequest* r, KilnItems
             cb.fuel_fn = done;
             g_callbacks.emplace(q.ticket, cb);
         }
+        sync_queue_flags_locked();
     }
     if (out_ticket) *out_ticket = q.ticket;
     return KILN_OK;
@@ -1468,6 +1561,7 @@ KilnResult KILN_CALL t_fuel_keep(KilnOwner owner, const KilnItemsFuelRequest* r,
         if (g_keeps.size() >= kMaxKeeps) return KILN_ERR_UNAVAILABLE;
         g_keeps.push_back(k);
         g_keep_count.store(static_cast<uint32_t>(g_keeps.size()));
+        sync_queue_flags_locked();
     }
     *out_handle = k.handle;
     LOGI("refill %llu: entity %u%s item 0x%08x, %s%s (owner %llu)", static_cast<unsigned long long>(k.handle), r->entity,
@@ -1484,6 +1578,7 @@ KilnResult KILN_CALL t_fuel_keep_end(uint64_t handle) {
         if (it->handle != handle) continue;
         g_keeps.erase(it);
         g_keep_count.store(static_cast<uint32_t>(g_keeps.size()));
+        sync_queue_flags_locked();
         LOGI("refill %llu ended", static_cast<unsigned long long>(handle));
         return KILN_OK;
     }
@@ -1544,6 +1639,7 @@ KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItems
             cb.move_fn = done;
             g_callbacks.emplace(q.ticket, cb);
         }
+        sync_queue_flags_locked();
     }
     if (out_ticket) *out_ticket = q.ticket;
     return KILN_OK;
@@ -1580,6 +1676,7 @@ KilnResult move_within_submit(KilnOwner owner, const KilnItemsMoveRequest* r, Ki
             cb.move_fn = done;
             g_callbacks.emplace(q.ticket, cb);
         }
+        sync_queue_flags_locked();
     }
     if (out_ticket) *out_ticket = q.ticket;
     return KILN_OK;
@@ -1654,6 +1751,7 @@ void KILN_CALL t_cancel_owner(KilnOwner owner) {
         g_keeps.erase(std::remove_if(g_keeps.begin(), g_keeps.end(), [owner](const Keep& k) { return k.owner == owner; }),
                       g_keeps.end());
         g_keep_count.store(static_cast<uint32_t>(g_keeps.size()));
+        sync_queue_flags_locked();
         if (before != g_keeps.size()) LOGI("owner %llu: %zu keep-full entr%s ended", static_cast<unsigned long long>(owner),
                                            before - g_keeps.size(), before - g_keeps.size() == 1 ? "y" : "ies");
     }
@@ -2589,9 +2687,10 @@ void KILN_CALL on_ready(void*) {
     }
     storage_ready();
     note_setup(kiln_component_changes_find(g_api), g_owner);  // 07 S7: this service's writes are named in component watches
+    const auto* w = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
+    g_world_service.store(w, std::memory_order_release);
     register_main();
     // v5: equip runs in a program of its own, an entity program over the player characters: kiln.world only
-    const auto* w = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
     equip_register(w && w->header.size >= sizeof(KilnWorldApi) ? w : nullptr);
     gems_register(w && w->header.size >= sizeof(KilnWorldApi) ? w : nullptr);  // gem wave G3: kiln_items_gems
     stations_register(w && w->header.size >= sizeof(KilnWorldApi) ? w : nullptr);  // kiln.stations: kiln_items_stations
@@ -2610,7 +2709,7 @@ void register_main() {
     }
     char mode[16] = "auto";
     GetEnvironmentVariableA("KILN_ITEMS_PROGRAM", mode, sizeof mode);  // auto | own | world
-    const auto* w = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 1));
+    const auto* w = g_world_service.load(std::memory_order_acquire);
     const bool world_ok = w && w->header.size >= sizeof(KilnWorldApi);
     if (std::strcmp(mode, "own") != 0 && world_ok) {
         if (register_with_world(w)) return;
@@ -2692,3 +2791,4 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{KILN_ITEMS_LAYOUT_SERVICE, std::strlen(KILN_ITEMS_LAYOUT_SERVICE)}, &kLayoutTable);
     return api->register_service(owner, KilnStr{KILN_ITEMS_SERVICE, std::strlen(KILN_ITEMS_SERVICE)}, &kTable);
 }
+#endif  // KILN_ITEMS_IDLE_GATES_ONLY

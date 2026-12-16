@@ -18,6 +18,7 @@
 // Inside the hold (voxel_tasks_hold.cpp): no wait, allocation, lock, log or KilnApi call, and a fixed number of guarded
 // copies. Everything that may allocate or lock runs before the gate is taken or after it is released.
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -99,6 +100,8 @@ public:
     void publish(const Published& p);
     // The server world stops.
     void clear();
+    // Incremented on configure/clear so Pre-tick publish dedup never skips republishing after a world close.
+    uint64_t clear_generation() const { return clear_gen_.load(std::memory_order_acquire); }
     // `owner`: the caller's, the gate's owner for this call (its busy latch is that owner's alone).
     KilnResult grid_for_session(KilnOwner owner, uint64_t expected_session, KilnStr id, KilnBuildGridSpec* out) const;
 
@@ -108,6 +111,7 @@ private:
     Offsets off_;
     Published pub_;
     std::string off_reason_ = "kiln.build has not started yet";
+    std::atomic<uint64_t> clear_gen_{0};
 };
 Grid& grid();
 

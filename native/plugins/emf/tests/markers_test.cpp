@@ -54,6 +54,7 @@ void copy_cstr(char* dst, size_t cap, std::string_view s) {
     std::memcpy(dst, s.data(), n);
     dst[n] = 0;
 }
+void markers_on_ready(bool any_mod_loaded);
 }  // namespace kemf
 using namespace kemf;
 
@@ -363,8 +364,26 @@ static KilnResult KILN_CALL f_unsubscribe(KilnHandle h) {
 static KilnMarkersMapApi fake_map{};
 static std::vector<KilnMarkerGameRowDetail> game_rows;
 static uint32_t rows_capacity;
-static KilnResult KILN_CALL f_game_rows(KilnMarkerGameRowDetail* out, uint32_t cap, uint32_t* n, uint64_t*) {
+static uint64_t game_rows_step = 0;
+static uint32_t game_rows_calls = 0;
+static uint32_t game_rows_copy_calls = 0;
+static bool game_rows_grow_once = false;
+static KilnResult KILN_CALL f_game_rows(KilnMarkerGameRowDetail* out, uint32_t cap, uint32_t* n, uint64_t* step) {
+    ++game_rows_calls;
+    if (!n || (cap && (!out || out[0].size < sizeof(KilnMarkerGameRowDetail)))) return KILN_ERR_INVALID_ARGUMENT;
+    if (out && cap) {
+        ++game_rows_copy_calls;
+        if (game_rows_grow_once) {
+            game_rows_grow_once = false;
+            KilnMarkerGameRowDetail extra{};
+            extra.size = sizeof extra;
+            extra.entity = 401;
+            extra.marker.type = 0x3333u;
+            game_rows.push_back(extra);
+        }
+    }
     rows_capacity = cap;
+    if (step) *step = game_rows_step;
     *n = static_cast<uint32_t>(game_rows.size());
     for (uint32_t i = 0; out && i < cap && i < *n; ++i) out[i] = game_rows[i];
     return KILN_OK;
@@ -429,6 +448,10 @@ static void fresh() {
     local.clear();
     sent.clear();
     game_rows.clear();
+    game_rows_step = 0;
+    game_rows_calls = 0;
+    game_rows_copy_calls = 0;
+    game_rows_grow_once = false;
     suppressed.clear();
     calls.clear();
     bound.clear();
@@ -882,6 +905,82 @@ static void test_types(const EmfApi& t) {
     CHECK(t.marker_types(nullptr, 0) == 0);
 }
 
+static void test_types_throttling(const EmfApi& t) {
+    fresh();
+    KilnMarkerGameRowDetail row{};
+    row.size = sizeof row;
+    row.entity = 400;
+    row.marker.type = 0x1111u;
+    game_rows.push_back(row);
+    game_rows_step = 42;
+
+    // Zero loaded EMF mods: client ticks must not poll game_rows_detail at all.
+    markers_on_ready(false);
+    for (int i = 0; i < 10; ++i) {
+        clock_ms += 500;
+        markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    }
+    CHECK(game_rows_calls == 0);
+
+    // With an EMF mod loaded: first tick polls once, then throttles for kTypesPollMs (1000 ms).
+    markers_on_ready(true);
+    markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    CHECK(game_rows_calls == 2 && game_rows_copy_calls == 1);
+    for (int i = 0; i < 20; ++i) {
+        clock_ms += 16;
+        markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    }
+    CHECK(game_rows_calls == 2 && game_rows_copy_calls == 1);
+
+    // Next eligible window with unchanged snapshot step: probe only, zero copy call.
+    clock_ms += 1000;
+    game_rows_calls = game_rows_copy_calls = 0;
+    markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    CHECK(game_rows_calls == 1 && game_rows_copy_calls == 0);
+
+    // Explicit marker_types() call is not blocked by client-step throttle when step advances.
+    row.marker.type = 0x2222u;
+    game_rows.push_back(row);
+    game_rows_step = 43;
+    game_rows_calls = game_rows_copy_calls = 0;
+    CHECK(t.marker_types(nullptr, 0) == 2);
+    CHECK(game_rows_calls == 2 && game_rows_copy_calls == 1);
+
+    // Snapshot growing between probe and copy (copy returns KILN_OK with *n > cap): retries at max cap without dropping rows.
+    game_rows_step = 430;
+    game_rows_grow_once = true;
+    game_rows_calls = game_rows_copy_calls = 0;
+    CHECK(t.marker_types(nullptr, 0) == 3);
+    CHECK(game_rows_calls == 3 && game_rows_copy_calls == 2 && rows_capacity == KILN_MARKERS_MAP_ROWS_MAX);
+
+    // Reaching the 256-type cap stops background client-step polling until the world stops.
+    game_rows.clear();
+    for (uint32_t i = 1; i <= 256; ++i) {
+        row.marker.type = 0x5000u + i;
+        game_rows.push_back(row);
+    }
+    game_rows_step = 44;
+    clock_ms += 1000;
+    markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    CHECK(t.marker_types(nullptr, 0) == 256);
+    game_rows_calls = game_rows_copy_calls = 0;
+    clock_ms += 5000;
+    game_rows_step = 45;
+    markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    CHECK(game_rows_calls == 0);
+
+    // World stop resets seen types, step, cap, and throttle so the next client world captures cleanly.
+    markers_world_stopping(KILN_WORLD_CLIENT);
+    game_rows.assign(1, row);
+    game_rows[0].marker.type = 0x7777u;
+    game_rows_step = 1;
+    game_rows_calls = game_rows_copy_calls = 0;
+    markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    CHECK(game_rows_calls == 2 && game_rows_copy_calls == 1);
+    EmfMapMarkerType out{};
+    CHECK(t.marker_types(&out, 1) == 1 && out.id == 0x7777u);
+}
+
 // ---------------------------------------------------------------------------------------------- server markers ---
 static uint32_t one(const EmfApi& t, uint32_t player, const EmfMarker& m) { return t.marker_send(player, &m, 1); }
 
@@ -1130,6 +1229,7 @@ int main(int argc, char** argv) {
     test_follow(t);
     test_degrade(t);
     test_types(t);
+    test_types_throttling(t);
     test_send(t);
     test_unsend(t);
     test_broadcast_unsend_full(t);

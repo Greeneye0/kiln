@@ -1211,6 +1211,59 @@ int main() {
         kb::close_locked();
         kb::identity.clear();
     }
+    {
+        // P1-6: save_regions_actions only runs voxel_save_reset / transient_before_save for WorldSave (or unknown
+        // callers that may be a save via a foreign hook / unresolved site), never for BaseZones / BaseQuery / GameOnly.
+        const kb::CallSites known{0x1000, 0x2000, 0x3000};
+        const auto ws = kb::save_regions_actions(kb::judge_caller(0x1000, {}, known));
+        check(ws.reset_voxel_save && ws.compact_transient && ws.begin_voxel_save && ws.append_boxes,
+              "P1-6: WorldSave resets voxel save, compacts transient journal, begins voxel save, and appends boxes");
+        for (uintptr_t non_save : {uintptr_t{0x2000}, uintptr_t{0x3000}}) {
+            const auto act = kb::save_regions_actions(kb::judge_caller(non_save, {}, known));
+            check(!act.reset_voxel_save && !act.compact_transient && !act.begin_voxel_save && !act.append_boxes,
+                  "P1-6: BaseZones/BaseQuery skip voxel_save_reset, transient_before_save, voxel_save_begin, and boxes");
+        }
+        const std::vector<kb::Frame> game_frames = {
+            {0x4000, kb::Place::Game, "", 0},
+            {0x4100, kb::Place::Game, "", 0},
+        };
+        const auto game_only = kb::save_regions_actions(kb::judge_caller(0x4000, game_frames, known));
+        check(!game_only.reset_voxel_save && !game_only.compact_transient && !game_only.begin_voxel_save &&
+                  !game_only.append_boxes,
+              "P1-6: unknown GameOnly caller runs no save-side actions");
+        const std::vector<kb::Frame> foreign_frames = {
+            {0x7000, kb::Place::Other, "other.dll", 0x10},
+            {0x4100, kb::Place::Game, "", 0},
+        };
+        const auto foreign = kb::save_regions_actions(kb::judge_caller(0x7000, foreign_frames, known));
+        check(foreign.reset_voxel_save && foreign.compact_transient && !foreign.begin_voxel_save && foreign.append_boxes,
+              "P1-6: foreign hook unknown caller conservatively compacts transient and resets voxel save without begin");
+        const std::vector<kb::Frame> deeper_base = {
+            {0x7000, kb::Place::Other, "other.dll", 0x10},
+            {0x2000, kb::Place::Game, "", 0},
+        };
+        const auto deeper_bz = kb::save_regions_actions(kb::judge_caller(0x7000, deeper_base, known));
+        check(!deeper_bz.reset_voxel_save && !deeper_bz.compact_transient && !deeper_bz.begin_voxel_save &&
+                  !deeper_bz.append_boxes,
+              "P1-6: deeper BaseZones behind foreign hook skips save-side actions");
+        const std::vector<kb::Frame> deeper_save = {
+            {0x7000, kb::Place::Other, "other.dll", 0x10},
+            {0x1000, kb::Place::Game, "", 0},
+        };
+        const auto deeper_ws = kb::save_regions_actions(kb::judge_caller(0x7000, deeper_save, known));
+        check(deeper_ws.reset_voxel_save && deeper_ws.compact_transient && deeper_ws.begin_voxel_save &&
+                  deeper_ws.append_boxes,
+              "P1-6: deeper WorldSave behind foreign hook runs full save-side actions");
+        const kb::CallSites unresolved{0, 0x2000, 0x3000};
+        const auto unres_bz = kb::save_regions_actions(kb::judge_caller(0x2000, {}, unresolved));
+        check(!unres_bz.reset_voxel_save && !unres_bz.compact_transient && !unres_bz.begin_voxel_save &&
+                  unres_bz.append_boxes,
+              "P1-6: BaseZones never compacts transient even when world_save call site is unresolved");
+        const auto unres_unk = kb::save_regions_actions(kb::judge_caller(0x5000, {}, unresolved));
+        check(unres_unk.reset_voxel_save && unres_unk.compact_transient && !unres_unk.begin_voxel_save &&
+                  unres_unk.append_boxes,
+              "P1-6: unresolved world_save unknown caller still compacts transient and appends boxes");
+    }
     std::filesystem::remove_all(dir);
     std::printf("regions: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

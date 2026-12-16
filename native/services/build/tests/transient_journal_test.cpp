@@ -2,6 +2,8 @@
 // Host test of the transient journal's bookkeeping (transient_journal.cpp) with a store that can fail a write, a rename
 // (replace), an append, or tear an append half way, and with put-back commits that fail. Run: test-transient.sh.
 #include "../transient_journal.h"
+#define KILN_BUILD_TRANSIENT_GATE_ONLY
+#include "../transient.cpp"
 
 #include <cstdio>
 #include <cstring>
@@ -397,6 +399,44 @@ void test_a_world_without_identity_unbinds() {
     check(j.pending_blocks() == 1, "rehosting the same world reloads the previous session's cells as pending");
 }
 
+void test_transient_gate_idle_and_unbound_throttle() {
+    kb::detail::TransientGate gate;
+    // Before first try: runs immediately on pre and before_save.
+    check(gate.should_run_pre(1) && gate.should_run_before_save(),
+          "gate: initial unbound state runs first pre and before_save");
+
+    // Unbound after first try: Journal::durable() is always false while unbound, so it must NOT set kActive;
+    // pre throttles to step % 24 == 0 while before_save still runs to pick up the world GUID on first save.
+    gate.sync(/*bound=*/false, /*tried=*/true, /*pending_blocks=*/false, /*waiting_saves=*/false,
+              /*durable=*/false, /*maintenance_needed=*/false);
+    check(!gate.should_run_pre(1) && !gate.should_run_pre(23) && gate.should_run_pre(24),
+          "gate: unbound tried state throttles pre to every 24th step even though durable() is false");
+    check(gate.should_run_before_save(),
+          "gate: unbound state still allows before_save to bind when world identity arrives");
+
+    // Bound, durable, and clean: skips both pre and before_save completely.
+    gate.sync(/*bound=*/true, /*tried=*/true, /*pending_blocks=*/false, /*waiting_saves=*/false,
+              /*durable=*/true, /*maintenance_needed=*/false);
+    check(!gate.should_run_pre(1) && !gate.should_run_pre(24) && !gate.should_run_before_save(),
+          "gate: bound durable idle state skips pre and before_save");
+
+    // Bound and non-durable (e.g. failed compact/append): active on both pre and before_save.
+    gate.sync(/*bound=*/true, /*tried=*/true, /*pending_blocks=*/false, /*waiting_saves=*/false,
+              /*durable=*/false, /*maintenance_needed=*/false);
+    check(gate.should_run_pre(1) && gate.should_run_before_save(),
+          "gate: bound non-durable journal wakes pre and before_save");
+
+    // Bound with pending put-back blocks or maintenance needed: active on both pre and before_save.
+    gate.sync(/*bound=*/true, /*tried=*/true, /*pending_blocks=*/true, /*waiting_saves=*/false,
+              /*durable=*/true, /*maintenance_needed=*/false);
+    check(gate.should_run_pre(2) && gate.should_run_before_save(),
+          "gate: bound pending blocks wake pre and before_save");
+    gate.sync(/*bound=*/true, /*tried=*/true, /*pending_blocks=*/false, /*waiting_saves=*/false,
+              /*durable=*/true, /*maintenance_needed=*/true);
+    check(gate.should_run_pre(3) && gate.should_run_before_save(),
+          "gate: bound maintenance_needed wakes pre and before_save");
+}
+
 }  // namespace
 
 int main() {
@@ -415,6 +455,7 @@ int main() {
     test_prepared_transient_batch_stages_once_and_restores_unwritten_blocks();
     test_bad_snapshot_aside();
     test_a_world_without_identity_unbinds();
+    test_transient_gate_idle_and_unbound_throttle();
     std::printf("transient journal: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

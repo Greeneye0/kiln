@@ -38,6 +38,21 @@ char g_detail[160] = "";
 uint64_t g_steps = 0;
 TerrainIoBudget g_terrain_budget;
 KilnHandle g_pre = 0;
+// Idle Pre gates: defer block_tick until a block API runs, and only refresh block_caps/props_scale_caps on state change or safety cadence.
+KilnTickInfo g_last_block_tick{};
+std::atomic<bool> g_has_block_tick{false};
+std::atomic<bool> g_block_tick_dirty{false};
+std::atomic<bool> g_caps_dirty{true};
+uintptr_t g_caps_world = 0;
+uint64_t g_caps_session = 0;
+uint32_t g_caps_spawn_state = UINT32_MAX;
+bool g_caps_save_run = false;
+bool g_caps_lifecycle = false;
+bool g_caps_read = false;
+bool g_caps_write = false;
+tasks::Published g_last_tasks_published{};
+uint64_t g_last_tasks_clear_gen = 0;
+bool g_has_tasks_published = false;
 }  // namespace
 
 void logf(int level, const char* fmt, ...) {
@@ -123,6 +138,48 @@ KilnResult guarded(const char* what, F&& f) {
     }
 }
 
+void sync_block_tick() {
+    if (g_block_tick_dirty.load(std::memory_order_relaxed) && tick_thread()) {
+        g_block_tick_dirty.store(false, std::memory_order_relaxed);
+        block_tick(g_has_block_tick.load(std::memory_order_relaxed) ? &g_last_block_tick : nullptr);
+    }
+}
+
+void refresh_caps_if_needed(uintptr_t sw, bool force) {
+    const uint64_t session =
+        g_world && g_world->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof(void*) &&
+                g_world->game_world_session
+            ? g_world->game_world_session(KILN_WORLD_SERVER)
+            : 0;
+    const uint32_t spawn_state = g_spawn && g_spawn->world_state ? g_spawn->world_state() : UINT32_MAX;
+    const bool save_run = g_spawn && g_spawn->world_state ? false : regions_save_running();
+    const bool lifecycle = regions_lifecycle_safe();
+    const bool dirty = force || g_caps_dirty.load(std::memory_order_relaxed) || sw != g_caps_world ||
+                       session != g_caps_session || spawn_state != g_caps_spawn_state || save_run != g_caps_save_run ||
+                       lifecycle != g_caps_lifecycle || F.read != g_caps_read || F.write != g_caps_write;
+    if (!dirty) return;
+    g_caps_dirty.store(false, std::memory_order_relaxed);
+    g_caps_world = sw;
+    g_caps_session = session;
+    g_caps_spawn_state = spawn_state;
+    g_caps_save_run = save_run;
+    g_caps_lifecycle = lifecycle;
+    g_caps_read = F.read;
+    g_caps_write = F.write;
+    block_caps();
+    props_scale_caps();
+}
+
+KilnResult KILN_CALL t_block_at(KilnVec3 p, KilnBuildBlockInfo* out) {
+    sync_block_tick();
+    return block_at(p, out);
+}
+
+KilnResult KILN_CALL t_find_wall(KilnVec3 from, KilnVec3 to, uint32_t flags, KilnBuildBlockInfo* out) {
+    sync_block_tick();
+    return find_wall(from, to, flags, out);
+}
+
 KilnResult KILN_CALL t_status(KilnBuildStatus* out) {
     if (!out || out->size < sizeof(KilnBuildStatus)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t size = out->size;
@@ -200,6 +257,8 @@ KilnResult shape_for(KilnOwner owner, const KilnBuildShape* s, KilnBuildResult* 
     return rc;
 }
 KilnResult place_for(KilnOwner owner, const KilnBuildProp* p, KilnEntity* out, const char* source) {
+    if (p && p->size >= offsetof(KilnBuildProp, scale) + sizeof(float) && p->scale != 0.f && tick_thread())
+        props_scale_caps();
     KilnEntity e = 0;
     const KilnResult rc = guarded("prop_place", [&] { return prop_place(p, &e); });
     if (out) *out = e;
@@ -215,6 +274,7 @@ KilnResult remove_for(KilnOwner owner, KilnEntity e, const char* source) {
     return rc;
 }
 KilnResult break_for(KilnOwner owner, const KilnBuildBreak* q, KilnBuildBreakResult* r, const char* source) {
+    sync_block_tick();
     const KilnResult rc = break_box_owned(owner, q, r);
     if (q && q->size >= sizeof *q && r && r->size >= sizeof *r && !(q->build_flags & KILN_BUILD_F_DRY_RUN) &&
         (rc == KILN_OK || (r->flags & KILN_BUILD_BREAK_R_MAY_HAVE_CHANGED)))
@@ -369,13 +429,16 @@ KilnResult KILN_CALL t_prop_info(KilnEntity e, KilnBuildPropInfo* out) {
 }
 // since 33.x (api-geometry): prop extents (props.cpp, prop_bounds.h)
 KilnResult KILN_CALL t_prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
+    if (tick_thread()) props_scale_caps();
     return guarded("prop_geometry", [&] { return prop_geometry(e, out); });
 }
 KilnResult KILN_CALL t_prop_collider_bounds(KilnEntity e, KilnBuildPropGeometry* out) {
+    if (tick_thread()) props_scale_caps();
     return guarded("prop_collider_bounds", [&] { return prop_geometry(e, out, true); });
 }
 KilnResult KILN_CALL t_props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeometry* out, size_t cap,
                                          KilnBuildOverlapResult* r) {
+    if (tick_thread()) props_scale_caps();
     return guarded("props_overlapping", [&] { return props_overlapping(q, out, cap, r); });
 }
 KilnResult KILN_CALL t_bases(KilnBuildBase* out, size_t cap, size_t* count) {
@@ -520,6 +583,11 @@ void tasks_pre() {
         p.session = g_world->game_world_session(KILN_WORLD_SERVER);
         p.world = v->world, p.grid = v->grid, p.wrapper = v->wrapper, p.voxels = v->voxels;
     }
+    const uint64_t clear_gen = tasks::grid().clear_generation();
+    if (g_has_tasks_published && clear_gen == g_last_tasks_clear_gen && p == g_last_tasks_published) return;
+    g_last_tasks_published = p;
+    g_last_tasks_clear_gen = clear_gen;
+    g_has_tasks_published = true;
     tasks::grid().publish(p);
 }
 
@@ -562,8 +630,8 @@ const KilnBuildApi kTable = {
     &t_terrain_budget_reserve,
     &t_terrain_budget_charge,
     &t_grid_for_session,
-    &block_at,
-    &find_wall,
+    &t_block_at,
+    &t_find_wall,
     &t_break_box,
     &t_write_by,
     &t_shape_by,
@@ -580,11 +648,17 @@ const KilnBuildApi kTable = {
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     ++g_steps;
-    if ((g_steps & 63) == 0) attach_world_state();
-    block_tick(tick);
-    block_caps();
-    props_scale_caps();
-    if (!server_world()) return;
+    if (!g_ws.load(std::memory_order_relaxed) && (g_steps & 63) == 0) attach_world_state();
+    if (tick) {
+        g_last_block_tick = *tick;
+        g_has_block_tick.store(true, std::memory_order_relaxed);
+    } else {
+        g_has_block_tick.store(false, std::memory_order_relaxed);
+    }
+    g_block_tick_dirty.store(true, std::memory_order_relaxed);
+    const uintptr_t sw = server_world();
+    refresh_caps_if_needed(sw, (g_steps & 63) == 0);
+    if (!sw) return;
     g_terrain_budget.begin(tick ? tick->step : g_steps);
     try {
         selftest_pre(tick ? tick->step : g_steps);
