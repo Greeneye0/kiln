@@ -163,7 +163,8 @@ public readonly struct LibraryBinding<TRequest, TReply>
     public LibraryStatus Status => _token.Status;
     /// <summary>Human-readable explanation of the current binding status.</summary>
     public string Reason => _token.Reason;
-    /// <summary>Ask the bound provider once, synchronously. Inspect the result before reading its value.</summary>
+    /// <summary>Ask the bound provider once on the declared tick. Pass the current <c>Context.Libraries.World</c>.
+    /// Check <c>Succeeded</c> before reading <c>Value</c>. On failure inspect <c>Reason</c> and <c>Remedy</c>.</summary>
     public LibraryResult<TReply> TryCall(LibraryWorld world, TRequest request) => _token.Run(world, request, default!);
     internal LibraryResult<TReply> QueryProduct(LibraryWorld world, TRequest request, ILibraryProduct product) =>
         _token.Run(world, request, default!, product);
@@ -224,8 +225,17 @@ public sealed class LibrarySubscription : IDisposable
     }
 }
 
-/// <summary>Declare and bind during OnLoad. Use only during an authorized world tick or explicitly scoped work.
-/// A missing optional integration returns an unavailable handle with a reason.</summary>
+/// <summary>Publish or use another mod's C# API in this process. Declare providers and bind imports in
+/// <see cref="Mod.OnLoad"/>. Use the current world on the member's declared tick.</summary>
+/// <remarks>
+/// <para>Off by default. Set <c>mods.community_libraries</c> to <c>true</c> in <c>kiln/kiln.json</c> and
+/// restart. Enable both packages in the same profile. Declare the provider in <c>dependencies</c> and each
+/// imported member in <c>libraries.uses</c>. A missing optional integration returns an unavailable handle.</para>
+/// <para>Use a call for a synchronous reply, a decision for a vote, a modifier to adjust a value and a notice
+/// to publish a fact. A library does not automatically install packages or send calls across the network.</para>
+/// <para>See the <see href="https://frostdev.io/kiln/wiki/community-libraries">setup walkthrough</see> and
+/// <see href="https://frostdev.io/kiln/api/modding/community-libraries.html#import-only-what-you-use">C# consumer example</see>.</para>
+/// </remarks>
 [Experimental("KILNX036")]
 public sealed class ModLibraries
 {
@@ -297,7 +307,8 @@ public sealed class ModLibraries
     /// <summary>Listen for a declared provider's facts. Dispose the returned registration to stop listening.</summary>
     public LibrarySubscription Subscribe<T>(LibraryNotice<T> key, Action<T> observer, PointOrder? order = null) =>
         Subscribe<T, bool>(new LibraryDescriptor(key.Id, key.Contract, "notice"), observer, order);
-    /// <summary>Request a synchronous, read-only function observation during setup. Declare the subscription and use a supported site.</summary>
+    /// <summary>Request a read-only observation during setup. Check the subscription's <c>Readiness</c> before relying on it.
+    /// In 33.7 the supported sample is a signed weather timestamp on qualified dedicated servers.</summary>
     public LibrarySubscription Observe<T>(LibraryObservation<T> key, Action<T> observer, int priority = 0) =>
         Subscribe<T, bool>(new LibraryDescriptor(key.Id, key.Contract, "function"), observer, new PointOrder { Priority = priority });
     private LibrarySubscription Subscribe<T, TValue>(LibraryDescriptor descriptor, Delegate handler, PointOrder? order) =>

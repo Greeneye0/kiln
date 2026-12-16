@@ -1,8 +1,50 @@
 # Writing a community library
 
-This experimental C# binding lets separate Kiln packages publish typed calls, rules and observations. Start with a matching SDK, host, API and CLI. The installed examples use `"apiVersion": "0.2.63"`, `"libraries": { "format": 1, "binding": 1, ... }` and an explicit Gate generation. The API version is a compilation floor. The SDK also pins the binding in the assembly, so changing a manifest cannot retarget an old build.
+A community library gives other mods a stable name for something your mod does. Market can change
+its pricing code while Shop keeps asking `market:api.quote` for a price. Each mod ships separately.
+The SDK builds Shop from a small JSON contract, so its author never needs Market's DLL.
 
-Start with [the local packages and testing checklist](../../../mods/samples/Community/Local/README.md). Market publishes an API, Shop calls it, Loyalty and Guild modify a price, and Guild and Ledger observe the answer. The consumer builds from a JSON pin without a copy of the provider's DLL. A second provider can independently publish its own `api.quote`.
+**C# community libraries are experimental and off by default in 0.2.0-dev.33.7.**
+[Enable a library](#enable-a-library), [build a provider](#build-your-first-provider),
+[use a provider from C#](#import-only-what-you-use) or [export an API to Lua](#publish-an-api-for-emf-lua).
+For a walkthrough with the release downloads, see [Community libraries on the wiki](https://frostdev.io/kiln/wiki/community-libraries).
+
+## Enable a library
+
+Stop the game or dedicated server. In that installation's `kiln/kiln.json`, add or update one
+setting inside `mods`. Merge this example into the existing object and preserve your other settings.
+
+```json
+{
+  "mods": {
+    "community_libraries": true
+  }
+}
+```
+
+Enable the provider and its consumers together in the same profile. Run Doctor, restart that process
+and enter a test world. Check the current `kiln.log`. To turn support off, stop the process, disable
+the dependent packages, set the value to `false` and restart. See [installation and recovery](library-install.md).
+
+Calls stay inside one process and world. An authority member runs on a dedicated server or the hosting
+player's server tick. A client member runs on the local client tick. Installing a library on the server
+doesn't make it callable from a remote client or download it for guests.
+
+## What can another mod do?
+
+| What the author wants | How to do it in 33.7 |
+| --- | --- |
+| Return a value to C# during the current tick | Declare a query with `Provide`. The caller uses `Bind` and `TryCall`. |
+| Let mods vote or change a value | Define a decision or modifier. Run it at a point in your own logic and use its result. |
+| Publish a fact after something happens | Define a notice. Subscribers get a copy and cannot change the completed event. |
+| Get a request from a local EMF Lua script | Explicitly export the function with `Context.EmfLua.Provide`. The script gets its reply on a later tick. |
+| Use a build-specific game operation | Keep the [game hook](https://frostdev.io/kiln/wiki/hooks) in the mod that owns it. For example, cache a reading for the current world and expose a query on the next eligible tick. |
+
+In 33.7 the only direct game observation through `Context.Libraries` is the
+[weather sample timestamp](#observe-a-shared-game-operation) on a qualified dedicated server.
+A library event and a Lua `Hook` are notifications chosen by the publisher. This release has no
+public registration path for a new game function that other mods can intercept, cancel or invoke.
+The test-only action examples exercise a separate host.
 
 ## How the pieces fit
 
@@ -20,7 +62,10 @@ world. They cannot establish that a particular server produces samples in play.
 
 ## Try the C# examples
 
-For an installed test profile, close the client or server and set `mods.community_libraries` to `true` in `kiln/kiln.json`, preserving other options. This switch belongs to the host operator. Each mod lists only its dependencies and contracts. Run Doctor to check the installation. The host still checks the role, owner, operation, world and thread on entry. For a package using `=0.2.63-libraries.1`, return to its source and rebuild with the matching SDK. That exact prerelease is reserved for isolated compatibility tests.
+Start with a matching SDK, host, API and CLI. The [installed examples](../../../mods/samples/Community/Local/README.md)
+declare `"apiVersion": "0.2.63"`, library format 1, binding 1 and an explicit Gate generation.
+The SDK records the binding in the assembly. The exact prerelease `=0.2.63-libraries.1` is for isolated
+tests. Rebuild that source with the matching SDK. Editing the manifest alone cannot retarget it.
 
 To acknowledge the experimental API in a project using these contracts, add
 `<NoWarn>$(NoWarn);KILNX036</NoWarn>` to a property group, as in
@@ -39,7 +84,7 @@ dotnet build AcmeMarket/AcmeMarket.csproj -c Release -t:KilnPack -p:KilnPackageO
 
 The template gives the provider the ID `acme-market`. Its public operation is `acme-market:api.quote`. The generated key uses `Acme_2Dmarket` to preserve the hyphen. Use the spelling in the generated page. Share `acme-market.contract.json` and `acme-market.api.md` from `AcmeMarket/obj/Release/net10.0` with the consumer author. Testers need the built `.kiln` from `packs`.
 
-For a complete dependency group, extract the matching `kiln-library-examples` source ZIP beside `sdk`. Inside `examples`, run `python3 -I selection.py build quotes ./quote-packages`. Follow the [offline installation guide](library-install.md) to review the five packages. The sample ID `market` belongs to a separate provider. Its consumers cannot bind to `acme-market` without changing their references and rebuilding.
+For a complete dependency group, extract the matching `kiln-library-examples` source ZIP beside `sdk`. Inside `examples`, run `python3 -I selection.py build quotes ./quote-packages`. Follow the [offline installation guide](library-install.md) to review the five packages. With all five packages enabled on the host, look for `Shop quote = 85 gold` in the current log. With Loyalty disabled on the next run, expect 95. The sample ID `market` belongs to a separate provider. Its consumers cannot bind to `acme-market` without changing their references and rebuilding.
 
 ## Find a contract to import
 

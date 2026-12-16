@@ -182,7 +182,8 @@ public sealed class ModContext
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
     public EmfLua EmfLua => _emfLua ??= new(this);
 
-    /// <summary>Typed community contracts. The fixture host assigns grants for this mod instance only.</summary>
+    /// <summary>Typed contracts with other mods in this process. Enable <c>mods.community_libraries</c> in
+    /// <c>kiln/kiln.json</c> and restart. Declare or bind members during <see cref="Mod.OnLoad"/>.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX036")]
     public ModLibraries Libraries { get; internal set; } = ModLibraries.None;
 

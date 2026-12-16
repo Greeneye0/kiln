@@ -79,6 +79,8 @@ A successful check reports `imagesChecked: true` and `runtimeVerified: false`. T
 
 ## Try the reviewed group
 
+C# libraries are **off by default**. See [Enable a library](community-libraries.md#enable-a-library) for the JSON setting.
+
 The review workspace is separate from the launcher's active profile. To exercise a group, use a disposable installation and a new world. Stop its game or server, save the current profile and settings, then enable the boolean `mods.community_libraries` in that installation's `kiln/kiln.json`. Keep other settings intact.
 
 1. In the launcher select the test installation and a clean profile. Add all the `.kiln` files named by that group's lock together. Compare the IDs, versions and hashes with the approved sources. Enable the intended selection only. The launcher can resolve other enabled packages too, so recheck the selection if anything else is present.

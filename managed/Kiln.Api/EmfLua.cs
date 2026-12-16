@@ -20,6 +20,9 @@ public sealed class EmfLuaHook
 
 /// <summary>Versioned functions and notifications this mod shares with installed EMF Lua scripts.
 /// Register in OnLoad. Only explicitly declared members are visible, under this mod's own ID.</summary>
+/// <remarks>Replies and hook notifications are delivered later in the same process and world.
+/// A hook here is a notification the C# provider publishes. It gives the script no control over game execution.
+/// See the <see href="https://frostdev.io/kiln/api/modding/community-libraries.html#publish-an-api-for-emf-lua">Lua example</see>.</remarks>
 [Experimental("KILNX036")]
 public sealed unsafe class EmfLua
 {

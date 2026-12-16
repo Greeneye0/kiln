@@ -567,6 +567,9 @@ The refusal is in `kiln/state/mods.json`, `Mods.All` and kiln.log. Works on a te
 
 ## Community library contracts
 
+C# libraries are off by default in 33.7. The operator [enables support](community-libraries.md#enable-a-library)
+in `kiln/kiln.json` on each process that runs the packages. A mod manifest cannot turn on that setting.
+
 Use [`libraries`](community-libraries.md) for a versioned C# call, rule or notification between
 independent packages. A provider declares its members in `libraries.provides`. A consumer names
 the provider in `dependencies` and declares its imports in `libraries.uses`. Kiln checks the

@@ -3,7 +3,7 @@
   "about": "The Kiln wiki pages on frostdev.io (https://frostdev.io/kiln/wiki/<slug>) that explain each assembly of the API reference. services.py puts them on the service pages; a page renamed on the wiki is renamed here. Titles as the wiki shows them.",
   "base": "https://frostdev.io/kiln/wiki/",
   "assemblies": {
-    "Kiln.Api": [["code-mods", "Code mods"], ["events", "Events"], ["tasks", "Tasks: work off the game thread"], ["first-mod", "Your first mod"]],
+    "Kiln.Api": [["code-mods", "Code mods"], ["community-libraries", "Community libraries"], ["events", "Events"], ["tasks", "Tasks: work off the game thread"], ["first-mod", "Your first mod"]],
     "Kiln.Game": [["world-programs", "ECS world programs"], ["tasks-world", "World reads and writes from tasks"]],
     "Kiln.Testing": [["testing", "Testing"]],
     "Kiln.TestKit": [["testing", "Testing"]],
