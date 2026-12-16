@@ -546,17 +546,20 @@ internal static unsafe class ResourceStore
 
     private static readonly int ResourceDataEnd = EndOf(nameof(TableReads.ResourceData));
 
-    // For caches of resident templates only. kiln.assets keeps a distinct copy per put (store.cpp), so a
-    // replacement, removal or owner revoke changes the identity without copying the template on every hit.
-    // Compare only, never dereference. This cannot detect an in-place write to the same copy.
-    internal static nuint CopyIdentity(ResourceId id)
+    // Tick thread, resident resources only. The span is borrowed until the next tick. Its address can
+    // identify a served copy, but never read through a saved address. Always get a fresh view.
+    internal static ReadOnlySpan<byte> ResidentView(ResourceId id, out nuint copy)
     {
+        copy = 0;
         var r = Reads(ResourceDataEnd);
-        if (r == null || r->ResourceData == null) return 0;
+        if (r == null || r->ResourceData == null || !Backend.Current.IsTickThread) return default;
         var k = MakeKey(id);
         void* data = null;
         nuint length = 0;
-        return r->ResourceData(&k, &data, &length) == Ok && length != 0 ? (nuint)data : 0;
+        if (r->ResourceData(&k, &data, &length) != Ok || data == null || length == 0 || length > int.MaxValue)
+            return default;
+        copy = (nuint)data;
+        return new ReadOnlySpan<byte>(data, (int)length);
     }
 
     /// <summary>Whether kiln.assets has texture_rgba (0.2.0-dev.29.15 and later).</summary>
@@ -932,11 +935,11 @@ internal static class ResourceLayout
         return sb.ToString();
     }
 
-    private readonly record struct ListSpan(GameType ElementType, long Start, int Count, int Stride);
+    internal readonly record struct ListSpan(GameType ElementType, long Start, int Count, int Stride);
     private readonly record struct PathSegment(string Name, int[] Indexes);
     private readonly record struct ElementFieldPlan(bool IsStatic, long StaticOffset, GameType? StaticType, PathSegment[]? Segments, string DisplayPath);
 
-    private static ListSpan LocateList(ReadOnlySpan<byte> d, GameType root, string listPath)
+    internal static ListSpan LocateList(ReadOnlySpan<byte> d, GameType root, string listPath)
     {
         var spot = Locate(d, root, listPath);
         switch (spot.Type.Kind)

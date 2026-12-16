@@ -11,15 +11,17 @@ public sealed unsafe class AnimalFoodItemTests : ManagedReflectionTest
 {
     private const string Collection = "keen::ecs::ItemCollectionComponent";
     private const string Template = "keen::ecs::TemplateResource";
-    private static readonly Dictionary<Guid, (byte[] Bytes, nuint Copy)> Resources = [];
-    private static int _copies;
+    private static readonly Dictionary<Guid, byte[]> Resources = [];
+    private static byte[]? _temporaryOverride;
+    private static int _reads, _copies;
     private readonly GameAnimals _game = new();
     private readonly Guid _id = Guid.NewGuid();
 
     public AnimalFoodItemTests()
     {
         Resources.Clear();
-        _copies = 0;
+        _temporaryOverride = null;
+        _reads = _copies = 0;
         Primitive("u32", 4, GameTypeKind.U32);
         StructType("HashKey32", 4, ("value", "u32", 0));
         StructType("Slot", 8, ("category", "u32", 0), ("itemId", "HashKey32", 4));
@@ -43,10 +45,12 @@ public sealed unsafe class AnimalFoodItemTests : ManagedReflectionTest
     private static int Read(ResourceStore.Key* k, void* buffer, nuint cap, nuint* length)
     {
         if (k->Type != TypeHash(Template) || k->Part != 0 || !Resources.TryGetValue(Id(k), out var r)) return 2;
-        *length = (nuint)r.Bytes.Length;
+        Interlocked.Increment(ref _reads);
+        if (cap != 0 && _temporaryOverride is { } other) r = other;
+        *length = (nuint)r.Length;
         if (cap < *length) return 5;
         Interlocked.Increment(ref _copies);
-        r.Bytes.CopyTo(new Span<byte>(buffer, r.Bytes.Length));
+        r.CopyTo(new Span<byte>(buffer, r.Length));
         return 0;
     }
 
@@ -54,14 +58,14 @@ public sealed unsafe class AnimalFoodItemTests : ManagedReflectionTest
     private static int Data(ResourceStore.Key* k, void** data, nuint* length)
     {
         if (k->Type != TypeHash(Template) || k->Part != 0 || !Resources.TryGetValue(Id(k), out var r)) return 2;
-        *length = (nuint)r.Bytes.Length;
-        *data = (void*)r.Copy; // identity only
+        *length = (nuint)r.Length;
+        *data = Unsafe.AsPointer(ref r[0]); // Feeder pins the bytes and Resources keeps them alive
         return 0;
     }
 
     private static byte[] Feeder(params uint[] items)
     {
-        var bytes = new byte[40 + 8 * items.Length];
+        var bytes = GC.AllocateArray<byte>(40 + 8 * items.Length, pinned: true);
         void Put(int at, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(at), value);
         Put(0, 8);
         Put(4, 2); // two component variants, only the second is a collection
@@ -81,34 +85,47 @@ public sealed unsafe class AnimalFoodItemTests : ManagedReflectionTest
     [Fact]
     public void First_explicit_id_in_slot_order_skips_categories_and_caches_each_template()
     {
-        Resources[_id] = (Feeder(0, 1175242603, 7), 1);
+        Resources[_id] = Feeder(0, 1175242603, 7);
         var category = Guid.NewGuid();
-        Resources[category] = (Feeder(0, 0), 2);
+        Resources[category] = Feeder(0, 0);
         Assert.Equal(new ItemId(1175242603), _game.FoodItem(_id));
         Assert.Equal(ItemId.None, _game.FoodItem(category));
-        var cold = _copies;
+        var cold = _reads;
         Step();
         Assert.Equal(new ItemId(1175242603), _game.FoodItem(_id));
         Assert.Equal(ItemId.None, _game.FoodItem(category));
-        Assert.Equal(cold, _copies);
+        Assert.Equal(cold, _reads);
+    }
+
+    [Fact]
+    public void An_empty_first_collection_wins_over_a_second_with_an_item()
+    {
+        var bytes = Resources[_id] = GC.AllocateArray<byte>(56, pinned: true);
+        Feeder(77).CopyTo(bytes, 0);
+        // Point the first variant to an empty collection after the second collection's slot.
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), TypeHash(Collection));
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(12), 48 - 12);
+        Assert.Equal(ItemId.None, _game.FoodItem(_id));
     }
 
     [Fact]
     public void Replacing_and_restoring_a_served_copy_and_booting_another_world_refresh_the_answer()
     {
         var original = Feeder(0);
-        Resources[_id] = (original, 1);
+        Resources[_id] = original;
         Assert.Equal(ItemId.None, _game.FoodItem(_id));
-        Resources[_id] = (Feeder(21, 22), 2);
+        Resources[_id] = Feeder(21, 22);
         Assert.Equal(new ItemId(21), _game.FoodItem(_id));
-        Resources[_id] = (original, 1);
+        Resources[_id] = original;
         Assert.Equal(ItemId.None, _game.FoodItem(_id));
         var phase = Lifecycle.Phase;
         try
         {
             Lifecycle.Phase = ServerPhase.Booting;
-            Resources[_id] = (Feeder(33), 1); // a new world can reuse an address
+            var reads = _reads;
+            BinaryPrimitives.WriteUInt32LittleEndian(original.AsSpan(44), 33); // same address, new world
             Assert.Equal(new ItemId(33), _game.FoodItem(_id));
+            Assert.True(_reads > reads);
         }
         finally { Lifecycle.Phase = phase; }
     }
@@ -119,51 +136,109 @@ public sealed unsafe class AnimalFoodItemTests : ManagedReflectionTest
         Assert.Equal(ItemId.None, _game.FoodItem(null));
         Assert.Equal(ItemId.None, _game.FoodItem(Guid.Empty));
         Assert.Equal(ItemId.None, _game.FoodItem(_id));
-        Resources[_id] = (Feeder(42)[..40], 1); // slot array past the end
+        var bytes = Resources[_id] = Feeder(42);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(36), 2); // slot array past the end
         Assert.Equal(ItemId.None, _game.FoodItem(_id));
-        Resources[_id] = (Feeder(42), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(36), 1);
         Assert.Equal(new ItemId(42), _game.FoodItem(_id));
         Resources.Remove(_id);
         Assert.Equal(ItemId.None, _game.FoodItem(_id));
     }
 
     [Fact]
+    public void An_override_installed_and_removed_between_view_calls_cannot_poison_the_original()
+    {
+        Resources[_id] = Feeder(7);
+        // Both resource_data samples see the original. A separate resource_read would see a short-lived override.
+        _temporaryOverride = Feeder();
+        _game.FoodItem(_id);
+        _temporaryOverride = null;
+        Assert.Equal(new ItemId(7), _game.FoodItem(_id));
+    }
+
+    [Fact]
+    public void A_loaded_scalar_write_can_change_the_first_explicit_item_without_replacing_the_copy()
+    {
+        var bytes = Resources[_id] = Feeder(0, 0);
+        Assert.Equal(ItemId.None, _game.FoodItem(_id));
+        var reads = _reads;
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(52), 11);
+        Assert.Equal(new ItemId(11), _game.FoodItem(_id));
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(44), 7);
+        Assert.Equal(new ItemId(7), _game.FoodItem(_id));
+        Assert.Equal(reads, _reads);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void* UnknownType(uint hash) => null;
+
+    [Fact]
+    public void Unresolved_component_types_are_retried_on_the_same_copy()
+    {
+        Resources[_id] = Feeder(42);
+        var types = (TypesNative.Table*)Backend.Tables["kiln.types"];
+        var lookup = types->TypeByHash;
+        types->TypeByHash = &UnknownType;
+        Assert.Equal(ItemId.None, _game.FoodItem(_id));
+        types->TypeByHash = lookup;
+        Assert.Equal(new ItemId(42), _game.FoodItem(_id));
+    }
+
+    [Fact]
     public void Empty_and_absent_collections_have_no_item()
     {
-        Resources[_id] = (Feeder(), 1);
+        Resources[_id] = Feeder();
         Assert.Equal(ItemId.None, _game.FoodItem(_id));
         var noCollection = Feeder(123);
         BinaryPrimitives.WriteUInt32LittleEndian(noCollection.AsSpan(4), 1); // only the unrelated component
-        Resources[_id] = (noCollection, 2);
+        Resources[_id] = noCollection;
         Assert.Equal(ItemId.None, _game.FoodItem(_id));
     }
 
     [Fact]
     public void A_short_assets_table_still_reads_updates_and_a_disabled_service_never_returns_a_cached_item()
     {
-        Resources[_id] = (Feeder(7), 1);
+        Resources[_id] = Feeder(7);
         Assert.Equal(new ItemId(7), _game.FoodItem(_id));
         Backend.Features.Remove(ResourceStore.ResourcesRow);
         Assert.Equal(ItemId.None, _game.FoodItem(_id));
         Backend.Features.Add(ResourceStore.ResourcesRow);
         var assets = (ResourceStore.TableReads*)Backend.Tables[ResourceStore.Name];
         assets->Front.Header.Size = (uint)sizeof(ResourceStore.Table);
-        Resources[_id] = (Feeder(11), 1);
+        Resources[_id] = Feeder(11);
         Assert.Equal(new ItemId(11), _game.FoodItem(_id));
-        Resources[_id] = (Feeder(12), 1);
+        Resources[_id] = Feeder(12);
         Assert.Equal(new ItemId(12), _game.FoodItem(_id));
+        Assert.Equal(2, _copies); // one snapshot per lookup on older tables
+    }
+
+    [Fact]
+    public void Additional_templates_still_resolve_when_the_cache_is_full()
+    {
+        var bytes = Feeder(7);
+        for (var i = 0; i < GameAnimals.MaxFoodTemplates; ++i)
+        {
+            var key = Guid.NewGuid();
+            Resources[key] = bytes;
+            Assert.Equal(new ItemId(7), _game.FoodItem(key));
+        }
+        Resources[_id] = Feeder(42);
+        Assert.Equal(new ItemId(42), _game.FoodItem(_id));
+        var reads = _reads;
+        Assert.Equal(new ItemId(42), _game.FoodItem(_id));
+        Assert.True(_reads > reads);
     }
 
     [Fact]
     public void Concurrent_reads_share_one_walk_per_generation()
     {
-        Resources[_id] = (Feeder(0, 7), 1);
+        Resources[_id] = Feeder(0, 7);
         Assert.Equal(new ItemId(7), _game.FoodItem(_id));
-        var cold = _copies;
+        var cold = _reads;
         Assert.True(cold > 0);
         ServiceTick.Reset();
-        _copies = 0;
+        _reads = 0;
         Parallel.For(0, 32, _ => Assert.Equal(new ItemId(7), _game.FoodItem(_id)));
-        Assert.Equal(cold, _copies);
+        Assert.Equal(cold, _reads);
     }
 }

@@ -517,10 +517,11 @@ internal sealed unsafe class GameAnimals : IAnimalGame
 
     public ItemId FoodItem(Guid? template) => template is { } t && t != Guid.Empty ? FoodItemOf(t) : ItemId.None;
 
-    // Like CropWorld.Levels, keep a result per template, including a successful read of no item. Hosted worlds
-    // can change without a ServiceTick reset. Within a world the same GUID can acquire or lose a mod override.
-    // Keep only values here. A ReflectedResource handle would retain the mod that asked.
-    private static readonly Dictionary<Guid, (ResourceId Id, nuint Copy, ItemId Food)> FoodByTemplate = [];
+    // Store just the layout. A loaded scalar write can change an item id in place. A replacement or
+    // removal changes which copy is served, and a hosted world can change without a ServiceTick reset.
+    // Bound the cache even if mods keep adding templates in one world (stock has ten feeders).
+    internal const int MaxFoodTemplates = 1024;
+    private static readonly Dictionary<Guid, (ResourceId Id, nuint Copy, int Length, FoodSlots Slots)> FoodByTemplate = [];
     private static (long Session, int Generation) _foodWorld;
 
     internal static ItemId FoodItemOf(Guid template)
@@ -538,16 +539,19 @@ internal sealed unsafe class GameAnimals : IAnimalGame
                 if (!ReflectedResources.Available) return ItemId.None;
                 if (FoodByTemplate.TryGetValue(template, out var cached))
                 {
-                    if (ResourceStore.CopyIdentity(cached.Id) == cached.Copy) return cached.Food;
+                    var current = ResourceStore.ResidentView(cached.Id, out var address);
+                    if (address == cached.Copy && current.Length == cached.Length) return cached.Slots.FirstItem(current);
                     FoodByTemplate.Remove(template);
                 }
                 if (ReflectedResources.Get(template, "keen::ecs::TemplateResource") is not { } resource) return ItemId.None;
-                var copy = ResourceStore.CopyIdentity(resource.Id);
-                var food = ReadFoodItem(resource);
-                // Older tables without resource_data still support the read. Never cache a failed or changing read.
-                if (copy != 0 && copy == ResourceStore.CopyIdentity(resource.Id))
-                    FoodByTemplate[template] = (resource.Id, copy, food);
-                return food;
+                // Walk the same view that supplies the identity. Two address checks around a separate read
+                // can both see the original while that read sees a temporary override.
+                var bytes = ResourceStore.ResidentView(resource.Id, out var copy);
+                if (bytes.IsEmpty) bytes = resource.Bytes; // older table: one snapshot, no caching
+                var slots = LocateFoodSlots(bytes, resource.Type);
+                if (copy != 0 && FoodByTemplate.Count < MaxFoodTemplates)
+                    FoodByTemplate[template] = (resource.Id, copy, bytes.Length, slots);
+                return slots.FirstItem(bytes);
             }
         }
         catch (Exception e) when (e is ArgumentException or InvalidDataException or KeyNotFoundException or InvalidCastException
@@ -557,24 +561,40 @@ internal sealed unsafe class GameAnimals : IAnimalGame
         }
     }
 
-    // The slot array lives beyond the component bytes kiln.world copies. Walk the first collection in the
-    // reflected template in slot order, skipping category-only slots (itemId == 0).
-    private static ItemId ReadFoodItem(ReflectedResource resource)
+    private readonly record struct FoodSlots(int Offset, int Stride, int Count)
     {
-        var components = resource.Count("components");
-        for (var i = 0; i < components; i++)
+        public ItemId FirstItem(ReadOnlySpan<byte> bytes)
         {
-            var part = $"components[{i}]";
-            if (resource.VariantType(part)?.QualifiedName != "keen::ecs::ItemCollectionComponent") continue;
-            var slots = resource.Count($"{part}.slots");
-            for (var j = 0; j < slots; j++)
+            for (var i = 0; i < Count; i++)
             {
-                var value = resource.Get<uint>($"{part}.slots[{j}].itemId");
-                if (value != 0) return new ItemId(value);
+                var item = AnimalLayout.U32(bytes, Offset + i * Stride);
+                if (item != 0) return new ItemId(item);
             }
-            break;
+            return ItemId.None;
         }
-        return ItemId.None;
+    }
+
+    // Both arrays extend beyond the component bytes kiln.world copies. LocateList validates each full
+    // array against this template. Only an empty or absent collection can cache an empty layout.
+    private static FoodSlots LocateFoodSlots(ReadOnlySpan<byte> bytes, GameType root)
+    {
+        var components = ResourceLayout.LocateList(bytes, root, "components");
+        if (components.ElementType.Kind != GameTypeKind.BlobVariant || components.Stride < sizeof(uint) ||
+            GameTypes.Find("keen::ecs::ItemCollectionComponent") is not { } collection)
+            throw new InvalidDataException("Cannot identify the template's item collection");
+        for (var i = 0; i < components.Count; i++)
+        {
+            // Only resolve the collection variant. Other components may be unknown to this build.
+            if (AnimalLayout.U32(bytes, (int)components.Start + i * components.Stride) != collection.Hash) continue;
+            var slots = ResourceLayout.LocateList(bytes, root, $"components[{i}].slots");
+            if (slots.Count == 0) return default;
+            var first = (int)slots.Start;
+            var item = ResourceLayout.Locate(bytes.Slice(first, slots.Stride), slots.ElementType, "itemId");
+            if (item.Type.Kind != GameTypeKind.U32 || item.Type.Size != sizeof(uint))
+                throw new InvalidDataException("Expected a 32-bit item id in a collection slot");
+            return new FoodSlots(first + item.Offset, slots.Stride, slots.Count);
+        }
+        return default;
     }
 
     /// <summary>The name of a placed prop's placing item: the game's text of the item on a game client, its English
