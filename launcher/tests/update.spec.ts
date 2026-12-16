@@ -55,7 +55,11 @@ test("an update: notice, Update, Restart, then its Kiln goes into the game by it
   await expect(updating.getByRole("progressbar")).toBeVisible();
   await expect(word(page, "Updating")).toBeVisible();
   await shot(page, "update-downloading");
+  const strip = page.getByTestId("live-update-strip");
+  await expect(strip.getByTestId("update-restart-in")).toBeVisible({ timeout: 8000 });
   const ready = page.getByRole("dialog", { name: "Ready to restart" });
+  await expect(ready).toHaveCount(0);
+  await word(page, "Restart").click();
   await expect(ready).toBeVisible({ timeout: 8000 });
   await expect(ready.getByRole("button")).toHaveText(["", "Later", "Restart"]);
   await expect(ready.getByTestId("update-restart-in")).toHaveText(/^Restarting by itself in \d+ s$/);

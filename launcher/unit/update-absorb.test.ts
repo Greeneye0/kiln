@@ -138,7 +138,7 @@ describe("decideOfferAbsorb policy", () => {
 describe("useUpdateAbsorbStore and revealUpdateOffer", () => {
   beforeEach(() => {
     useUpdateAbsorbStore.getState().reset();
-    useUpdateStore.setState({ status: null, open: false, openMode: "auto", shown: [] });
+    useUpdateStore.setState({ status: null, readyStrip: null, restart: null, open: false, openMode: "auto", shown: [] });
   });
 
   const success = (to: string) => makeStatus({
@@ -146,11 +146,46 @@ describe("useUpdateAbsorbStore and revealUpdateOffer", () => {
     justUpdated: { from: "0.2.0-dev.42", to, at: "2026-12-15T01:00:00Z", source: "frostdev.io", notes: null },
   });
 
+  test("ready follows only a matching visible strip and preserves manual details and Later", () => {
+    const state = useUpdateStore.getState;
+    const { setStatus, setOpen, syncReady } = state();
+    const ready = (version: string) => makeStatus({
+      phase: "ready", available: null, ready: { version, source: "frostdev.io", installed: true },
+    });
+    setStatus(makeStatus({ phase: "downloading" }));
+    setOpen(true);
+    setStatus(ready("43"));
+    expect(state().open).toBe(false);
+    useUpdateStore.setState({ readyStrip: "42" });
+    syncReady();
+    expect(state().open).toBe(true);
+    useUpdateStore.setState({ readyStrip: "43" });
+    syncReady();
+    expect(state().open).toBe(false);
+    setOpen(true);
+    setStatus(ready("43"));
+    syncReady();
+    expect(state().open).toBe(true);
+    expect(state().openMode).toBe("manual");
+    setOpen(false);
+    useUpdateStore.setState({ readyStrip: null });
+    setStatus(ready("43"));
+    syncReady();
+    expect(state().open).toBe(false);
+    setStatus({ ...ready("44"), switching: "beta" });
+    syncReady();
+    expect(state().open).toBe(false);
+    setStatus(ready("44"));
+    syncReady();
+    expect(state().open).toBe(true);
+    expect(state().openMode).toBe("auto");
+  });
+
   test("success closes the ready card before paint and repeated status keeps the user's choice", () => {
     const state = useUpdateStore.getState;
     const { setStatus, announceSuccess, setOpen } = state();
     setStatus(makeStatus({ phase: "ready", ready: { version: "43", source: "frostdev.io", installed: true } }));
-    expect(state().open).toBe(true);
+    expect(state().open).toBe(false);
     setOpen(true, "manual");
     setStatus(success("43"));
     expect(state().open).toBe(false);

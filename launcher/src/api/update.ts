@@ -8,23 +8,24 @@ import { useDistribution } from "./hooks";
 
 interface UpdateStore {
   status: UpdateStatus | null;
+  /** Measured ready strip, and the tray's single restart clock shared with it. */
+  readyStrip: string | null;
+  restart: { version: string; left: number | null; why: string | null; blocked: string | null } | null;
+  syncReady: () => void;
   /** The notice under the header is open. */
   open: boolean;
   /** How the open notice was opened: "auto" (new status / tray / check) or "manual" (header button / user interaction). */
   openMode: "auto" | "manual";
-  /** Automatic notices already shown this session, including successes announced by the strip. */
+  /** Announcements already shown and restart notices explicitly dismissed for this session. */
   shown: string[];
   setStatus: (s: UpdateStatus) => void;
   announceSuccess: (to: string, source: "strip" | "fallback") => void;
   setOpen: (open: boolean, mode?: "auto" | "manual") => void;
 }
 
-/** The notice opens by itself for something new: an update found, an update ready (it says when the launcher restarts
- *  by itself, or why it waits; a channel switch has its own dialog). Success waits for the strip's layout. */
-function autoKey(s: UpdateStatus): string | null {
-  if (s.phase === "available" && s.available) return `available:${s.available.version}`;
-  if (s.phase === "ready" && s.ready && !s.switching) return `ready:${s.ready.version}`;
-  return null;
+/** The bar gets first chance to show the restart countdown. Channel switches have a separate dialog. */
+export function readyVersion(s: UpdateStatus | null): string | null {
+  return s?.phase === "ready" && !s.switching && !s.justUpdated ? s.ready?.version ?? null : null;
 }
 
 const ANNOUNCED_KEY = "kiln.update.announced";
@@ -66,6 +67,15 @@ export function saveAnnouncedSuccess(store: Pick<Storage, "setItem"> | null, sho
 
 export const useUpdateStore = create<UpdateStore>((set, get) => ({
   status: null,
+  readyStrip: null,
+  restart: null,
+  syncReady: () => {
+    const cur = get();
+    const version = readyVersion(cur.status);
+    if (!version || (cur.open && cur.openMode === "manual")) return;
+    const show = cur.readyStrip !== version && !cur.shown.includes("ready:" + version);
+    if (cur.open !== show) set({ open: show, openMode: "auto" });
+  },
   open: false,
   openMode: "auto",
   shown: loadAnnouncedSuccess(sessionStore()),
@@ -76,7 +86,13 @@ export const useUpdateStore = create<UpdateStore>((set, get) => ({
       set(cur.status?.justUpdated?.to === s.justUpdated.to ? { status: s } : { status: s, open: false, openMode: "auto" });
       return;
     }
-    const key = autoKey(s);
+    const ready = readyVersion(s);
+    if (ready) {
+      // A fresh update replaces the download card. Repeated events preserve user-opened details.
+      set(ready === readyVersion(cur.status) ? { status: s } : { status: s, open: false, openMode: "auto" });
+      return;
+    }
+    const key = s.phase === "available" && s.available ? "available:" + s.available.version : null;
     if (key && !cur.shown.includes(key)) {
       set({ status: s, open: true, openMode: "auto", shown: [...cur.shown, key] });
     } else if (cur.status?.justUpdated) {
@@ -102,7 +118,13 @@ export const useUpdateStore = create<UpdateStore>((set, get) => ({
     const manualOpen = cur.open && cur.openMode === "manual";
     set({ shown: nextShown, open: manualOpen || source === "fallback", openMode: manualOpen ? "manual" : "auto" });
   },
-  setOpen: (open, mode = "manual") => set({ open, openMode: open ? mode : "auto" }),
+  setOpen: (open, mode = "manual") => {
+    const cur = get();
+    const ready = readyVersion(cur.status);
+    const key = ready && "ready:" + ready;
+    const shown = key && !open && mode === "manual" && !cur.shown.includes(key) ? [...cur.shown, key] : cur.shown;
+    set({ open, openMode: open ? mode : "auto", shown });
+  },
 }));
 
 /** Mount once: the first status, then every `kiln://update`. */
