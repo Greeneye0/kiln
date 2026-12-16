@@ -7690,7 +7690,58 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.9",
+      "status": "next",
+      "title": "Runtime performance, boot-mod fix and skill bridges",
+      "summary": "Cuts per-frame runtime overhead and hitches, fixes boot-phase .kiln package loading, enables two-way skill tree bridges, raises shared player storage fourfold, and pairs companion mods in the launcher.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Runtime performance and hitch fixes",
+          "text": "Fixes periodic hitches from drop-table re-evaluations and synchronous registry reports, gates idle native and managed hooks, replaces UI frame and slot-appearance mutexes with lock-free snapshots, moves control polling off-tick, streams registry reads, and batches world-load commits. Thanks to RuinousRaccoon for the report and A/B testing.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Boot-phase .kiln package loading",
+          "text": "Fixes a package preflight check that could refuse .kiln mods declaring boot-phase or service capabilities before services started. Thanks to AFKpioneer for the report.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Bidirectional skill tree bridges",
+          "text": "Learned shadow skill section nodes can now open linked vanilla game nodes on the SKILLS page and survive respecs, joins and login repairs, with live bridge state synced to joined clients. Thanks to cykel-far for reporting #323.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Larger shared mod player storage",
+          "text": "Raises shared player storage from 256 to 1,024 slots per player (32 per mod, 128 storages, 128 KiB saved/offline limit with chunked sync) and lists per-mod slot usage when full. Thanks to Gaby for the feedback.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Paired settings companions in the launcher",
+          "text": "Gameplay mods and their settingsFor companions appear as one player-facing entry on Desktop and Steam Deck, with persisted opt-outs and matching CLI support (#317).",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Runtime parts editing and safer imports",
+          "text": "Adds Change parts on the Runtime page (#316), blocks importing Kiln runtime DLLs into the mod library with a matching Doctor check (thanks to Toni), allowlists Windows system DLLs in mixed inventories and clarifies ShroudForge/EML Doctor advice (thanks to readyaimpow), and stops idle mods.json writes.",
+          "area": "launcher",
+          "kind": "fix"
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",
