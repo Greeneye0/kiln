@@ -253,7 +253,7 @@ def needs_cook(path, given=None):
     out_dir(p, doc)
     if not own_steps(doc):
         return False
-    rep = p.parent / doc.get("out", "cooked") / report_name(doc)
+    rep = CP.fs_path(p.parent / doc.get("out", "cooked") / report_name(doc))
     if not rep.exists():
         return True
     r = json.loads(rep.read_text())
@@ -267,8 +267,7 @@ def needs_cook(path, given=None):
         f = p.parent / src
         if not f.exists() or S.sha256(f.read_bytes()) != h:
             return True
-    return any(not (p.parent / o["file"]).exists() or S.sha256((p.parent / o["file"]).read_bytes()) != o["sha256"]
-               for o in r.get("outputs", []))
+    return any(not CP.matches(p.parent / o["file"], o["sha256"]) for o in r.get("outputs", []))
 
 
 def _skeleton_step(doc, name):
@@ -581,7 +580,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         _checked(f, CP.write, data)
     for f, data in own_files.items():
         # made from the mod's own glTF, the same bytes on every machine: written only when they differ, so a cook leaves a shipped file alone
-        if not f.is_file() or f.read_bytes() != data:
+        if not CP.fs_path(f).is_file() or CP.fs_path(f).read_bytes() != data:
             _checked(f, CP.write, data)
 
     # Roster resources are one deferred boot group. Other mods' assets.json is byte-for-byte the existing format.
@@ -603,7 +602,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
     # (read here, before this run's report replaces it). Without it the mark stays and the entry counts as matching: the file is the mod's.
     marked = [x for x in man.get("entries", []) if _is_marked(x, want.get((x.get("kind"), x.get("file"))))]
     try:
-        legacy = bool(marked) and _legacy_server_report(json.loads(report_file.read_text()))
+        legacy = bool(marked) and _legacy_server_report(json.loads(CP.fs_path(report_file).read_text()))
     except (OSError, ValueError):
         legacy = False
     missing = [e for e in entries if (e["kind"], e["file"]) not in have]

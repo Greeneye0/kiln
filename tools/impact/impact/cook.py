@@ -95,7 +95,7 @@ def needs_cook(path):
     p = Path(path)
     doc = load(p)
     base, out, _ = _paths(p, doc)
-    rep = out / "cook-report.json"
+    rep = CP.fs_path(out / "cook-report.json")
     if not rep.exists():
         return True
     r = json.loads(rep.read_text())
@@ -104,8 +104,7 @@ def needs_cook(path):
     for f in _sources(base, doc):
         if r.get("sources", {}).get(str(f.relative_to(base))) != (sha256(f.read_bytes()) if f.exists() else None):
             return True
-    return any(not (out / o["file"]).exists() or sha256((out / o["file"]).read_bytes()) != o["sha256"]
-               for o in r.get("outputs", []))
+    return any(not CP.matches(out / o["file"], o["sha256"]) for o in r.get("outputs", []))
 
 
 def run(path, g, update_manifest=False):

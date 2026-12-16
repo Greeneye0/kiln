@@ -41,12 +41,32 @@ class Refused(Exception):
     pass
 
 
+def fs_path(path):
+    """Use Windows' extended spelling only for disk access. Keep receipts and relative asset names portable."""
+    p = Path(path)
+    if os.name != "nt":
+        return p
+    absolute = os.path.abspath(p)
+    # Directory creation can hit MAX_PATH earlier than file creation. Windows counts UTF-16 code units.
+    if len(absolute.encode("utf-16-le", "surrogatepass")) < 248 * 2 or absolute.startswith(("\\\\?\\", "\\\\.\\")):
+        return p
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
+
+def matches(path, digest):
+    """Does a previous cook output still match the report?"""
+    f = fs_path(path)
+    return f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() == digest
+
+
 def mod_root(recipe_path):
     """The folder of the mod a recipe belongs to, as the path is written (no link is followed): the nearest folder with a kiln.mod.json
     above it, or the recipe's parent's parent, as <mod>/assets/cook.json is."""
     p = Path(os.path.abspath(recipe_path))
     for d in p.parents:
-        if (d / "kiln.mod.json").is_file():
+        if fs_path(d / "kiln.mod.json").is_file():
             return d
     return p.parent.parent
 
@@ -61,7 +81,7 @@ def _no_climb_out_of_a_link(target):
         if part in ("", "."):
             continue
         if part == "..":
-            if os.path.islink(cur):
+            if os.path.islink(fs_path(cur)):
                 raise Refused(f"{raw} climbs out of the link {cur} with \"..\". A cook writes into the mod's own folders only, never through a link")
             cur = os.path.dirname(cur.rstrip("/\\")) or cur
             continue
@@ -86,15 +106,15 @@ def _spelled(mod, parts):
     cur, out = Path(mod), []
     for part in parts:
         try:
-            names = os.listdir(cur)
+            names = os.listdir(fs_path(cur))
         except OSError:
             names = []
         actual = part
-        if part not in names and os.path.lexists(cur / part):
+        if part not in names and os.path.lexists(fs_path(cur / part)):
             # names ignore case here: the entry is there under another spelling, and that spelling is the folder's
             actual = next((n for n in names if n.lower() == part.lower()), part)
         cur = cur / actual
-        if os.path.islink(cur):
+        if os.path.islink(fs_path(cur)):
             raise Refused(f"{cur} is a link. A cook writes into the mod's own folders only, never through a link")
         out.append(actual)
     return out
@@ -172,12 +192,14 @@ def blocks_file(recipe_path, target):
 def write(path, data):
     """Writes `data` to `path` (a path a check above returned) through a temporary file beside it that is renamed over it: a link that
     took an output's place after the check is replaced, never written through, and a cook stopped halfway leaves no cut file."""
-    path = Path(path)
+    logical = Path(path)
+    path = fs_path(logical)
     if path.is_symlink():
         raise Refused(f"{path} is a link. A cook writes into the mod's own folders only, never through a link")
     path.parent.mkdir(parents=True, exist_ok=True)
     for _ in range(16):
-        tmp = path.parent / f".{path.name}.{os.urandom(6).hex()}.cook-tmp"
+        # A package already has a 64-character identity folder. Don't append a suffix to a long asset name.
+        tmp = fs_path(path.parent / f".{os.urandom(6).hex()}.cook-tmp")
         try:
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0), 0o644)
         except FileExistsError:
@@ -192,7 +214,7 @@ def write(path, data):
             except OSError:
                 pass
             raise
-        return path
+        return logical
     raise Refused(f"{path.parent}: no free temporary file name")
 
 
@@ -214,7 +236,7 @@ def receipt(game, recipe_path, tool, written):
     if game is None or os.environ.get("KILN_COOK_RECEIPT") != "1":
         return None
     kiln = Path(game) / RECEIPTS[0]
-    if not kiln.is_dir() or kiln.is_symlink():
+    if not fs_path(kiln).is_dir() or fs_path(kiln).is_symlink():
         return None
     mod = Path(mod_root(recipe_path))
     assets = mod / "assets"
@@ -230,7 +252,7 @@ def receipt(game, recipe_path, tool, written):
     key = hashlib.sha256(f"{where}\n{recipe}\n{tool}".encode()).hexdigest()[:24]
     folder = kiln.joinpath(*RECEIPTS[1:])
     for d in (kiln / RECEIPTS[1], folder):
-        if d.is_symlink():
+        if fs_path(d).is_symlink():
             raise Refused(f"{d} is a link: the cook's receipt is not written through one")
     doc = {"format": 1, "tool": tool, "mod": str(mod), "recipe": recipe, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
            "files": dict(sorted(files.items()))}
