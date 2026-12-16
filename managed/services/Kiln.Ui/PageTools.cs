@@ -21,6 +21,7 @@ internal sealed class PageTools : IKilnPage
     private readonly UiScrollList _log = new();
     private readonly KilnLogTail _tail = new();
     private volatile HooksSummary? _hooks;
+    private volatile CommunityFunction[] _community = [];
     private int _tab, _level, _busy, _logShown;
     private long _logAt = long.MinValue, _hooksAt = long.MinValue;
     private bool _raw;
@@ -102,6 +103,7 @@ internal sealed class PageTools : IKilnPage
                 if (log) _tail.Pass(Path.Combine(KilnPaths.Root, "logs", "kiln.log"), Name);
                 if (hooks)
                 {
+                    _community = CommunityFunction.Snapshot();
                     var path = Path.Combine(KilnPaths.State, "hooks.json");
                     if (File.Exists(path) && new FileInfo(path).Length < 8 << 20)
                     {
@@ -327,6 +329,17 @@ internal sealed class PageTools : IKilnPage
         y = State(d, x0, x1, y, KilnText.T("toolspage.hook.menu_entry"), Capabilities.Is("ui.main_menu") || Capabilities.Is("ui.system_menu"));
         y = State(d, x0, x1, y, KilnText.T("toolspage.hook.controller"), UiWidgets.Input.Live || UiNative.PadKeysAvailable);
         y = State(d, x0, x1, y, KilnText.T("toolspage.hook.mouse_keys"), UiNative.MouseKeysAvailable);
+        var community = _community;
+        if (community.Length != 0)
+        {
+            y = d.Divider(x0, x1, y + d.U(14), KilnText.T("toolspage.community_functions"));
+            foreach (var row in community)
+            {
+                var active = row.State is "resolved" or "hooked";
+                y = d.Pair(x0, x1, y, row.Id, active ? ToolsWords.N(row.Hooks) : KilnText.T("toolspage.function_off"),
+                    active ? UiToken.Ink : UiToken.Warn);
+            }
+        }
         var h = _hooks;
         y = d.Divider(x0, x1, y + d.U(14), KilnText.T("toolspage.game_hooks"));
         if (h is null)
