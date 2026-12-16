@@ -33,4 +33,8 @@ itself, in the language the game shows now (`Content.TextLanguage`), on the game
 `Content.TextAvailable` says whether it works here (false on a dedicated server). `Content.TooltipValues(ItemId)` gives
 an item type's tooltip rows with their labels. Details: [../services/content.md](../services/content.md#the-games-own-texts).
 
-The `DisplayName` of Kiln's types uses these texts first: [display-names.md](display-names.md).
+The `DisplayName` of Kiln's types uses these texts first: [display-names.md](display-names.md). On a client an item
+name warms two tables in the background — the game's item name tag and the client's text table for the game's
+language — and the reads that arrive while either is still loading answer from the English catalog; a mod that caches
+names warms them (`Content.LoadTextsAsync`, `Items.TextTags`) and re-resolves what the Catalog answered:
+[display-names.md](display-names.md#an-item-name-warms-two-tables-on-a-client).

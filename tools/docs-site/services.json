@@ -966,7 +966,7 @@
         },
         {
           "name": "hooks.typed",
-          "members": 2
+          "members": 3
         },
         {
           "name": "kiln.hooks",
