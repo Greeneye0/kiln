@@ -57,7 +57,7 @@ void cleanup_worker_started();  // the host test can hold the cleanup thread bef
 // ---- readers and reclamation (per-thread alignas(64) EBR slots) -----------------------------------------------
 // Eliminates cross-core cache-line bouncing on hot ResourceData / ResourceByKey / icon_state reads.
 // On native Windows (outside Wine/Proton) and Linux without TSan (when membarrier PRIVATE_EXPEDITED is available),
-// ReadGuard uses relaxed/release stores + compiler signal fence (ZERO LOCK instructions on readers), while cold
+// ReadGuard uses release stores + compiler signal fence (ZERO LOCK instructions on readers), while cold
 // synchronize() issues FlushProcessWriteBuffers() / SYS_membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED).
 // Under Wine/Proton (NtFlushProcessWriteBuffers is a stub) or TSan, both sides use seq_cst on per-thread slots
 // (still zero cross-core cache-line bouncing between reader threads).
@@ -224,7 +224,7 @@ ReadGuard::ReadGuard() noexcept : slot_(my_slot()) {
     if (slot_) [[likely]] {
         if (slot_->depth++ == 0) {
             if (ebr_use_asymmetric()) [[likely]] {
-                slot_->epoch.store(g_epoch.load(std::memory_order_acquire), std::memory_order_relaxed);
+                slot_->epoch.store(g_epoch.load(std::memory_order_acquire), std::memory_order_release);
                 std::atomic_signal_fence(std::memory_order_seq_cst);
             } else {
                 slot_->epoch.store(g_epoch.load(std::memory_order_seq_cst), std::memory_order_seq_cst);

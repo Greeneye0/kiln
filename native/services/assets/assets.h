@@ -311,7 +311,6 @@ struct ResView {
     void new_keys(uint32_t type, std::vector<Key>* out) const;  // base's, then delta's
     bool any_keys() const { return !base->keys.empty() || !delta->keys.empty(); }
     bool any_handles() const { return !base->handles.empty() || !delta->handles.empty(); }
-    bool any_vanilla_handles() const { return vanilla_handles && vanilla_handles->count != 0; }
     bool any_new() const { return !base->new_by_type.empty() || !delta->new_by_type.empty(); }
 };
 

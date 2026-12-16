@@ -767,7 +767,7 @@ const TextView* text_for(uint32_t tag, const void* pool) {
 // the tag a Kiln tag without a text in this language stands in for (set_text_fallback).
 uint32_t shown_tag(uint32_t tag, const void* pool, const TextView** own) {
     *own = nullptr;
-    if (!tag || !g_any_custom_text.load(std::memory_order_relaxed) || !tag_bloom_may_have(tag)) return tag;
+    if (!tag || !g_any_custom_text.load(std::memory_order_acquire) || !tag_bloom_may_have(tag)) return tag;
     for (int hop = 0; tag; ++hop) {
         if ((*own = text_for(tag, pool))) return tag;
         const uint32_t next = hop < kMaxTextHops ? text_fallback(tag) : 0;
@@ -4965,7 +4965,7 @@ void lang_pool_seen(const void* pool);  // text languages (below): the row conte
 
 void on_locarec_before(gf::content::locaRecord::BeforeEvent& ev) {
     note_pool(ev.pool);
-    if (!ev.id || !g_any_custom_text.load(std::memory_order_relaxed) || !tag_bloom_may_have(ev.id)) return;
+    if (!ev.id || !g_any_custom_text.load(std::memory_order_acquire) || !tag_bloom_may_have(ev.id)) return;
     const TextView* t = nullptr;
     const uint32_t id = shown_tag(ev.id, ev.pool, &t);
     if (t && t->rec) {
@@ -5010,7 +5010,7 @@ void on_loca_before(gf::content::locaLookup::BeforeEvent& ev) {
         if (g_trace_ids.size() < 4096 && std::find(g_trace_ids.begin(), g_trace_ids.end(), ev.id) == g_trace_ids.end())
             g_trace_ids.push_back(ev.id);
     }
-    if (!ev.id || !g_any_custom_text.load(std::memory_order_relaxed) || !tag_bloom_may_have(ev.id)) return;
+    if (!ev.id || !g_any_custom_text.load(std::memory_order_acquire) || !tag_bloom_may_have(ev.id)) return;
     const TextView* t = nullptr;
     const uint32_t id = shown_tag(ev.id, ev.pool, &t);
     if (t) {
