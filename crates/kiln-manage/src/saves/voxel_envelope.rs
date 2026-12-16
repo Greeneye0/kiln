@@ -195,8 +195,11 @@ fn decompress_base_voxel_blob(body: &[u8], voxel_len_off: usize) -> Option<Vec<u
     if voxel_len > MAX_VOXEL_BLOB_BYTES {
         return None;
     }
-    let mut blob = vec![0u8; voxel_len];
-    decoder.read_exact(&mut blob).ok()?;
+    let mut blob = Vec::with_capacity(voxel_len.min(64 * 1024));
+    decoder.take(voxel_len as u64).read_to_end(&mut blob).ok()?;
+    if blob.len() != voxel_len {
+        return None;
+    }
     Some(blob)
 }
 
@@ -1096,6 +1099,19 @@ mod tests {
         bad_zstd.extend_from_slice(&[0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01]);
 
         let ksd = build_sv2c(&[("base00", bad_zstd)]);
+        let parsed = scan_bytes(&ksd).expect("valid SV2C");
+        assert_eq!(parsed.base_count, 0);
+        assert_eq!(parsed.unique_l6_chunks, 0);
+    }
+
+    #[cfg(feature = "saves")]
+    #[test]
+    fn truncated_zstd_base_claiming_max_blob_len_is_rejected_cleanly() {
+        // Header declares voxel_len = MAX_VOXEL_BLOB_BYTES (10 MiB), but stream ends immediately.
+        let mut payload = vec![0u8; 40];
+        payload.extend_from_slice(&(MAX_VOXEL_BLOB_BYTES as u32).to_le_bytes());
+        let block = build_s2bh(2, 2, &payload, true);
+        let ksd = build_sv2c(&[("base00", block)]);
         let parsed = scan_bytes(&ksd).expect("valid SV2C");
         assert_eq!(parsed.base_count, 0);
         assert_eq!(parsed.unique_l6_chunks, 0);

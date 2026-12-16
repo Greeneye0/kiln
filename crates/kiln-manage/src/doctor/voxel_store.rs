@@ -324,7 +324,12 @@ pub(crate) fn report_entries(
                     )
                 })
                 .collect();
-            format!(" ({})", slots.join(", "))
+            let more = if saves.worlds.len() > 5 {
+                format!(" (+{} more)", saves.worlds.len() - 5)
+            } else {
+                String::new()
+            };
+            format!(" ({}{})", slots.join(", "), more)
         } else {
             String::new()
         };
@@ -515,6 +520,32 @@ mod tests {
         assert!(!rf[0].text.contains("Alice Private Realm"));
         assert!(!rf[0].text.contains("world_bob_custom"));
         assert!(!rf[0].text.contains("/home/"));
+    }
+
+    #[test]
+    fn report_entries_marks_overflow_beyond_five_worlds_in_summary_and_finding() {
+        let saves = VoxelEnvelopeReport {
+            worlds: (0..6)
+                .map(|i| WorldVoxelEnvelope {
+                    display_name: Some(format!("Private World {i}")),
+                    file: format!("world{i}.ksd"),
+                    path: format!("/home/user/world{i}.ksd"),
+                    steam_id: None,
+                    base_count: 20 + i,
+                    unique_l6_chunks: 26_000 + i * 100,
+                    estimated_l6_mib: 27.0,
+                    exceeds_vanilla: true,
+                })
+                .collect(),
+            ..VoxelEnvelopeReport::default()
+        };
+        let (lines, rf) = report_entries(&VoxelStoreLogSummary::default(), &saves);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("(+1 more)"), "summary={}", lines[0]);
+        assert!(!lines[0].contains("Private World"));
+        assert_eq!(rf.len(), 1);
+        assert!(rf[0].text.contains("(+1 more)"), "finding={}", rf[0].text);
+        assert!(!rf[0].text.contains("Private World"));
     }
 
     #[test]
