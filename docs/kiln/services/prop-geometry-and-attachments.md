@@ -28,7 +28,7 @@ Use these queries on demand. Both prop calls walk all loaded entities to connect
 
 Positions are in world metres. Y points up. A `WorldAabb` includes both corners, and touching faces, edges or corners intersect. Each part's local model box is scaled on its own axes, rotated and translated using that part's world transform. The result encloses all eight transformed corners of every loaded part. Hidden parts still contribute their boxes.
 
-`PropBounds` returns null for a missing entity, player, creature, pet, farm animal, NPC, active projectile, animal bait, or a child attachment of one of those. For a returned `PropGeometry`, interpret `Model` together with `ModelKnown`.
+`PropBounds` returns null for a missing entity, player, creature, pet, farm animal, NPC, active projectile, animal bait, or a child attachment of one of those (standalone building props placed by a player in the current session are measured as their own top-level prop, not as player attachments). For a returned `PropGeometry`, interpret `Model` together with `ModelKnown`.
 
 | ModelKnown | Model | Meaning |
 |---|---|---|
@@ -40,13 +40,13 @@ Positions are in world metres. Y points up. A `WorldAabb` includes both corners,
 
 ## Collider boxes
 
-`Build.PropColliderBounds(entity)` and `Build.PropsOverlapping(min, max, PropExtent.Collider)` use each loaded part's current world position, rotation and uniform collider scale. Kiln encloses the template's enabled root boxes, spheres, capsules and cylinders, including trigger shapes. The box can include gaps between parts. It describes authored geometry and cannot tell which shapes are registered or blocking at this instant. `PropColliderBounds` returns null for a missing entity, player, creature, pet, farm animal, NPC, active projectile or animal bait.
+`Build.PropColliderBounds(entity)` and `Build.PropsOverlapping(min, max, PropExtent.Collider)` use each loaded part's current world position, rotation and uniform collider scale. Kiln encloses the template's enabled root boxes, spheres, capsules and cylinders, including trigger shapes. The box can include gaps between parts. It describes authored geometry and cannot tell which shapes are registered or blocking at this instant. `PropColliderBounds` returns null for a missing entity, player, creature, pet, farm animal, NPC, active projectile, animal bait, or a child attachment of one of those.
 
 Read `Collider` when `ColliderKnown` is true. A null box then means every part lacks shapes. Missing data, an unsupported mode, a disabled or unrecognized shape, or an unreadable part leaves the extent unknown. See `Reason` for details. A collider request leaves `ModelKnown` false and `HasVisibleModel` null. A model request leaves `ColliderKnown` false.
 
 ## Overlaps
 
-Pass finite corners in either order. The default compares model boxes of placed props. The filter follows `Build.Props` (living creatures, pets, farm animals, NPCs, active projectiles and animal bait are excluded under every filter; loose pickups and expiring `LifeTime` entities are excluded under every filter except `All`; `Placed` also excludes `DoNotSave` entities; legitimate props such as animal feeders in `TemplateFamily.Container` are preserved). A giant prop can reach into the selection from outside it. When the server can track entity lifetimes, replacing a measured root or child during the read leaves that prop undecided. Results are sorted by entity id. Use one overlap call for a region because each call examines the loaded entities.
+Pass finite corners in either order. The default compares model boxes of placed props. The filter follows `Build.Props` (living creatures, pets, farm animals, NPCs, active projectiles, animal bait and player attachments are excluded under every filter; loose pickups and expiring `LifeTime` entities are excluded under every filter except `All`; `Placed` also excludes `DoNotSave` entities; legitimate props such as session-placed building props and animal feeders in `TemplateFamily.Container` are preserved). A giant prop can reach into the selection from outside it. When the server can track entity lifetimes, replacing a measured root or child during the read leaves that prop undecided. Results are sorted by entity id. Use one overlap call for a region because each call examines the loaded entities.
 
 `Matches` retains known hits even when `Complete` is false. `Scanned` counts candidates and `Undecided` counts unresolved candidates. `Complete` concerns the loaded prop set and requires coverage of the query cells. It cannot rule out an unloaded giant whose origin is elsewhere. Check `Reason` for missing evidence. Neither a model box nor a resident cell establishes collision or clearance.
 

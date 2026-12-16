@@ -397,6 +397,10 @@ int main() {
     const uint32_t kFoodBait = h_ecs("FoodBait");
     const uint32_t kDoNotSave = h_ecs("DoNotSave");
     const uint32_t kLifeTime = h_ecs("LifeTime");
+    const uint32_t kDespawnLink = h_ecs("DespawnLink");
+    const uint32_t kSlotAttachment = h_ecs("SlotAttachment");
+    const uint32_t kServerSlotAttachment = h_ecs("ServerSlotAttachment");
+    const uint32_t kEntityAttachment = h_ecs("EntityAttachment");
 
     // ---- 1. Full mixed world: animals, pets, NPCs, projectiles, bait, transient effects, pickups, and real props ----
     clear_world();
@@ -474,8 +478,9 @@ int main() {
     // Child attachment of living farm goat (2001) and of player (7): must be refused by prop_remove / prop_geometry
     add_entity({2019, 2001, 20, "Prop_Goat_Bell_Attachment", KILN_TEMPLATE_PROP,
                 KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x1012u, {}, {}});
-    add_entity({2020, 7, 38, "Prop_Player_Held_Lantern", KILN_TEMPLATE_PROP,
-                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x1013u, {}, {}});
+    add_entity({2020, 7, 38, "Visuals_Player_Held_Lantern", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_DO_NOT_SAVE | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/,
+                {5, 5, 5}, 0, {kDespawnLink}, {kSlotAttachment}});
     // Player-planted fruit tree (family=Container, saved, UsedItem -> MUST be preserved)
     add_entity({3012, 0, 32, "Scatter_Loot_Desert_Above_Datepalm_01_e_fruits_harvest_PlayerPlanted_Refill",
                 KILN_TEMPLATE_OTHER, KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 3 /*Container*/, {5, 5, 5},
@@ -928,6 +933,176 @@ int main() {
         KilnBuildPropGeometry geo{};
         geo.size = sizeof geo;
         assert(kb::prop_geometry(8201, &geo) == KILN_OK && geo.model_reason == KILN_BUILD_GEO_REASON_PARTS);
+    }
+
+    // ---- 7. Fresh session-placed props (snap.parent == placing player 1..1023) vs real player attachments ----
+    clear_world();
+    // Player 1 stands far away at x=50 to verify prop geometry never walks up to player 1 or its other spawns.
+    add_entity({1, 0, 1, "1_Player_AG2", KILN_TEMPLATE_OTHER,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 0, {50, 5, 5}, 0, {kActor}, {}});
+
+    // 7a. Fresh session-placed building props (Placed + Saved, snap.parent = 1, no attachment/despawn link):
+    add_entity({9001, 1, 2, "Prop_Furniture_Comfort1_Chair01_Wood", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 2599653665u, {}, {}});
+    // Sibling fresh prop also spawned by player 1 at x=50 (must NOT be pulled into 9001's or 9003's bounds):
+    add_entity({9002, 1, 3, "Prop_Deco_WoodCup", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {50, 5, 5}, 2032939707u, {}, {}});
+    // Multi-part fresh placed prop: 9003 (root -> player 1), 9004 (direct child), 9005 (helper link) -> 9006 (grandchild)
+    add_entity({9003, 1, 4, "Prop_Chinese_New_Year_Lantern_01_On_Craftable", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 1057970078u, {}, {}});
+    add_entity({9004, 9003, 5, "Prop_Lantern_Glow_Part", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {7, 5, 5}, 0,
+                {kDoNotSave, kDespawnLink}, {}});
+    {
+        FakeEntity link{9005, 9003, 6, "Prop_Lantern_Helper", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0, {}, {}};
+        link.helper_link = true;
+        add_entity(std::move(link));
+    }
+    add_entity({9006, 9005, 7, "Prop_Lantern_Chain_Part", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {8, 5, 5}, 0, {}, {}});
+    // Fresh placed animal feeder (Container) and Flame Altar (Altar)
+    add_entity({9007, 1, 8, "Animal_Feeding_Feeder_Farming_Goat", KILN_TEMPLATE_CREATURE,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 3 /*Container*/, {5, 5, 5}, 0x9007u, {}, {}});
+    add_entity({9008, 1, 9, "Home_Base_FlameAltar", KILN_TEMPLATE_OTHER,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 2 /*Altar*/, {5, 5, 5}, 0x9008u,
+                {kb::kBaseId, kActor, kNpcCommon}, {}});
+
+    // 7b. Real player attachments (snap.parent = 1 or descending from one): MUST stay strictly excluded!
+    add_entity({9101, 1, 10, "Visuals_Sword_01_Grassland01", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_DO_NOT_SAVE | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/,
+                {5, 5, 5}, 0, {kDespawnLink}, {kSlotAttachment}});
+    add_entity({9102, 1, 11, "Player_Child_No_UsedItem", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0, {}, {}});
+    add_entity({9103, 1, 12, "Player_Attach_Template_DoNotSave", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_DO_NOT_SAVE | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/,
+                {5, 5, 5}, 0x9103u, {}, {}});
+    add_entity({9104, 1, 13, "Player_Attach_Live_DoNotSave", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9104u, {kDoNotSave},
+                {}});
+    add_entity({9105, 1, 14, "Player_Attach_LifeTime", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9105u, {kLifeTime}, {}});
+    add_entity({9106, 1, 15, "Player_Attach_DespawnLink", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9106u, {kDespawnLink},
+                {}});
+    add_entity({9107, 1, 16, "Player_Attach_SlotAttachment", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9107u, {},
+                {kSlotAttachment}});
+    add_entity({9108, 1, 17, "Player_Attach_ServerSlotAttachment", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9108u,
+                {kServerSlotAttachment}, {}});
+    add_entity({9109, 1, 18, "Player_Attach_EntityAttachment", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9109u,
+                {kEntityAttachment}, {}});
+    add_entity({9110, 1, 19, "Player_Attach_UnverifiedSave", KILN_TEMPLATE_PROP, KILN_TEMPLATE_FLAG_FAMILY,
+                9 /*Prop*/, {5, 5, 5}, 0x9110u, {}, {}});
+    add_entity({9111, 9101, 20, "Visuals_Dagger_Child_Of_Attach", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9111u, {}, {}});
+    {
+        FakeEntity link{9112, 1, 21, "Player_Attach_Helper", KILN_TEMPLATE_OTHER, 0, 0, {5, 5, 5}, 0, {}, {}};
+        link.helper_link = true;
+        add_entity(std::move(link));
+    }
+    add_entity({9113, 9112, 22, "Player_Attach_Grandchild", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9113u, {}, {}});
+    add_entity({9114, 1, 23, "Player_LootPickup", KILN_TEMPLATE_OTHER,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 5 /*LootPickup*/, {5, 5, 5}, 0x9114u, {}, {}});
+
+    // 7c. Player-placed living pets/animals/NPCs (UsedItem + Saved, snap.parent = 1): MUST stay strictly excluded!
+    add_entity({9201, 1, 24, "PLACEMENT_HELPER_T1_Animal_Farm_Goat", KILN_TEMPLATE_OTHER,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 1 /*Animal*/, {5, 5, 5}, 3759274245u,
+                {kIsTame, kAnimalSaved}, {kAnimal}, false, true});
+    add_entity({9202, 1, 25, "Base_NPC_Workshop", KILN_TEMPLATE_OTHER,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 6 /*Npc*/, {5, 5, 5}, 0x9202u,
+                {kActiveNpcStateSaved}, {}, false, true});
+    add_entity({9203, 1, 26, "Mod_PropFamily_Pet_Fresh", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9203u, {kIsTame}, {}});
+    add_entity({9204, 9201, 27, "Prop_Goat_Bell_Fresh", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9204u, {}, {}});
+
+    // 7d. Non-props (projectile / food bait) with snap.parent = 1 + UsedItem + Saved: MUST stay strictly excluded!
+    add_entity({9301, 1, 28, "Projectile_Player_Arrow_Fresh", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9301u, {},
+                {kProjectile}});
+    add_entity({9302, 1, 29, "FoodBait_T1_Goat_Fresh", KILN_TEMPLATE_PROP,
+                KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_FAMILY, 9 /*Prop*/, {5, 5, 5}, 0x9302u, {},
+                {kFoodBait}});
+
+    const std::set<KilnEntity> want_fresh_in_box = {9001, 9003, 9007, 9008};
+    const std::vector<KilnEntity> excluded_fresh = {
+        9101u, 9102u, 9103u, 9104u, 9105u, 9106u, 9107u, 9108u, 9109u, 9110u,
+        9111u, 9113u, 9114u, 9201u, 9202u, 9203u, 9204u, 9301u, 9302u,
+    };
+
+    auto verify_fresh_world = [&](const char* phase) {
+        // props_in_box finds all fresh placed props in box once (no child parts, no attachments/living/non-props)
+        for (uint32_t f : {uint32_t{KILN_BUILD_PROPS_PLACED}, uint32_t{KILN_BUILD_PROPS_SAVED}, 0u,
+                           uint32_t{KILN_BUILD_PROPS_ALL}}) {
+            assert_eq_set(phase, box_ids(f), want_fresh_in_box);
+        }
+        // props_overlapping agrees in both model & collider modes, complete=true, scanned=5 (including 9002 at x=50)
+        for (uint32_t extent : {uint32_t{KILN_BUILD_EXTENT_MODEL}, uint32_t{KILN_BUILD_EXTENT_COLLIDER}}) {
+            for (uint32_t f : {uint32_t{KILN_BUILD_PROPS_PLACED}, uint32_t{KILN_BUILD_PROPS_SAVED}, 0u,
+                               uint32_t{KILN_BUILD_PROPS_ALL}}) {
+                KilnBuildOverlapResult r{};
+                assert_eq_set(phase, overlap_ids(f, &r, extent), want_fresh_in_box);
+                assert(r.complete && r.undecided == 0 && r.scanned == 5);
+            }
+        }
+        // prop_geometry measures each fresh placed prop as its own root (no player 1 or sibling prop 9002 pulled in!)
+        for (bool collider : {false, true}) {
+            const uint32_t want_flag = collider ? KILN_BUILD_GEO_COLLIDER : KILN_BUILD_GEO_MODEL;
+            KilnBuildPropGeometry geo{};
+            geo.size = sizeof geo;
+            assert(kb::prop_geometry(9001, &geo, collider) == KILN_OK && (geo.flags & want_flag) && geo.parts == 1 &&
+                   geo.model_min[0] == 4.5 && geo.model_max[0] == 5.5);
+            assert(kb::prop_geometry(9002, &geo, collider) == KILN_OK && (geo.flags & want_flag) && geo.parts == 1 &&
+                   geo.model_min[0] == 49.5 && geo.model_max[0] == 50.5);
+            // Multi-part fresh prop 9003 includes 9004 + helper 9005 + grandchild 9006, NOT player 1 or sibling 9002!
+            assert(kb::prop_geometry(9003, &geo, collider) == KILN_OK && (geo.flags & want_flag) && geo.parts == 4 &&
+                   geo.model_min[0] == 4.5 && geo.model_max[0] == 8.5);
+            // Direct prop_geometry on child/grandchild parts of a fresh placed prop succeeds too
+            assert(kb::prop_geometry(9004, &geo, collider) == KILN_OK && (geo.flags & want_flag) && geo.parts == 1 &&
+                   geo.model_min[0] == 6.5 && geo.model_max[0] == 7.5);
+            assert(kb::prop_geometry(9006, &geo, collider) == KILN_OK && (geo.flags & want_flag) && geo.parts == 1 &&
+                   geo.model_min[0] == 7.5 && geo.model_max[0] == 8.5);
+            assert(kb::prop_geometry(9007, &geo, collider) == KILN_OK && (geo.flags & want_flag) && geo.parts == 1);
+            assert(kb::prop_geometry(9008, &geo, collider) == KILN_OK && (geo.flags & want_flag) && geo.parts == 1);
+            // Every real player attachment, pet, NPC, projectile, bait, and their descendants are strictly refused
+            for (KilnEntity id : excluded_fresh) {
+                assert(kb::prop_geometry(id, &geo, collider) == KILN_ERR_INVALID_ARGUMENT);
+            }
+        }
+    };
+
+    verify_fresh_world("fresh(player online)");
+    // Player 1 disconnects (entity 1 gone, session-placed props & placed goat still carry snap.parent = 1 until reload)
+    g_entities.erase(1);
+    verify_fresh_world("fresh(player offline)");
+
+    // prop_remove refuses every real player attachment, living pet/NPC, projectile, bait, and their children
+    for (KilnEntity id : excluded_fresh) {
+        assert(kb::prop_remove(id) == KILN_ERR_INVALID_ARGUMENT);
+        assert(g_entities.count(id) == 1);
+    }
+    // prop_remove succeeds on fresh session-placed props (and schematic clear skips Flame Altar 9008)
+    {
+        std::vector<KilnBuildPropInfo> to_clear(32);
+        for (auto& p : to_clear) p.size = sizeof p;
+        size_t n = 0;
+        assert(kb::props_in_box({0, 0, 0}, {10, 10, 10}, KILN_BUILD_PROPS_PLACED, to_clear.data(), to_clear.size(),
+                                &n) == KILN_OK);
+        assert(n == want_fresh_in_box.size());
+        size_t cleared = 0;
+        for (size_t i = 0; i < n; ++i) {
+            if (to_clear[i].flags & KILN_BUILD_PROP_ALTAR) continue;
+            assert(kb::prop_remove(to_clear[i].entity) == KILN_OK);
+            ++cleared;
+        }
+        assert(cleared == 3);  // 9001, 9003, 9007 removed; Flame Altar 9008 kept
+        assert(g_entities.count(9001) == 0 && g_entities.count(9003) == 0 && g_entities.count(9007) == 0);
+        assert(g_entities.count(9008) == 1);
+        assert(kb::prop_remove(9002) == KILN_OK && g_entities.count(9002) == 0);
+        for (KilnEntity id : excluded_fresh) assert(g_entities.count(id) == 1);
     }
 
     std::puts("prop filter: ALL PASS");

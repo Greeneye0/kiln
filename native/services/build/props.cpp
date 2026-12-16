@@ -45,13 +45,18 @@ constexpr uint32_t kCurrentTransform = ecs_hash_ct("CurrentTransform"), kUsedIte
                    kActiveNpcStateSaved = ecs_hash_ct("ActiveNpcStateSaved"),
                    kNewCharacterSetup = ecs_hash_ct("NewCharacterSetup"), kProjectile = ecs_hash_ct("Projectile"),
                    kFoodBait = ecs_hash_ct("FoodBait"), kDoNotSave = ecs_hash_ct("DoNotSave"),
-                   kLifeTime = ecs_hash_ct("LifeTime");
+                   kLifeTime = ecs_hash_ct("LifeTime"), kDespawnLink = ecs_hash_ct("DespawnLink"),
+                   kSlotAttachment = ecs_hash_ct("SlotAttachment"),
+                   kServerSlotAttachment = ecs_hash_ct("ServerSlotAttachment"),
+                   kEntityAttachment = ecs_hash_ct("EntityAttachment");
 static_assert(kCurrentTransform == 0x027ac564u && kUsedItem == 0x0b02361du && kDisableLoot == 0x72462ce1u &&
               kBaseId == 0x4927f4e2u && kIsTame == 0x1399e0bau && kDynamicWildlife == 0x7c2144bau &&
               kAnimalSaved == 0x8360521eu && kAnimal == 0x8fb61d93u && kWildlife == 0x5409de31u &&
               kActiveNpcState == 0x1a8b5909u && kActiveNpcStateSaved == 0x1e9f0a88u &&
               kNewCharacterSetup == 0xaf17b8abu && kProjectile == 0x47c27a9cu && kFoodBait == 0xfb877d0fu &&
-              kDoNotSave == 0x41e678eau && kLifeTime == 0xf22c253cu);
+              kDoNotSave == 0x41e678eau && kLifeTime == 0xf22c253cu && kDespawnLink == 0x7a10128fu &&
+              kSlotAttachment == 0x09561436u && kServerSlotAttachment == 0x430f162du &&
+              kEntityAttachment == 0x73d5ab7du);
 
 #ifndef KILN_BUILD_PROP_BOUNDS_TEST
 #pragma pack(push, 1)
@@ -293,11 +298,66 @@ void classify_entity(KilnEntity e, const KilnTemplateInfo& ti, EntityClass* out)
     *out = c;
 }
 
+constexpr bool is_player_entity(KilnEntity e) { return e >= 1 && e <= 1023; }
+constexpr uint32_t kPlacedSavedFlags = KILN_BUILD_PROP_PLACED | KILN_BUILD_PROP_SAVED;
+
+bool read_used_item(KilnEntity e, uint32_t* out, bool* faulted = nullptr) {
+    *out = 0;
+    if (faulted) *faulted = false;
+    if (!g_world || !g_world->component) return false;
+    uint32_t sz = 0;
+    const void* used = g_world->component(e, kUsedItem, &sz);
+    if (!used) return false;
+    if (sz < sizeof *out || !seh_copy(out, used, sizeof *out)) {
+        if (faulted) *faulted = true;
+        return false;
+    }
+    return *out != 0;
+}
+
+bool has_attachment_link(KilnEntity e) {
+    return has_component(e, kDespawnLink) || has_component(e, kSlotAttachment) ||
+           has_component(e, kServerSlotAttachment) || has_component(e, kEntityAttachment);
+}
+
+// True when a non-player entity whose direct record parent is a player (1..1023) is a standalone session-placed
+// building prop rather than an entity attached to the player (held gear, visual attachment, transient effect,
+// placed pet/NPC, etc.). Enshrouded's building helper records the placing player in record.parent until the world
+// reloads (when record.parent becomes 0).
+bool is_player_placed_prop(KilnEntity e, const KilnBuildPropInfo& info) {
+    return e && !is_player_entity(e) && (info.flags & kPlacedSavedFlags) == kPlacedSavedFlags &&
+           !has_attachment_link(e);
+}
+
+bool is_player_placed_prop_classified(KilnEntity e, bool got_tpl, const KilnTemplateInfo& ti, const EntityClass& cls,
+                                      uint32_t item) {
+    if (!e || is_player_entity(e) || !got_tpl || !item) return false;
+    if (!(ti.flags & KILN_TEMPLATE_FLAG_KNOWN)) return false;
+    if (cls.living || cls.pickup || cls.non_prop || cls.never_saved || cls.expires) return false;
+    return !has_attachment_link(e);
+}
+
+bool is_player_placed_prop_snap(KilnEntity e, const KilnEntitySnapshot& snap, bool* used_item_faulted = nullptr) {
+    if (used_item_faulted) *used_item_faulted = false;
+    if (!e || is_player_entity(e) || !snap.has_template || !g_spawn || !g_spawn->template_get) return false;
+    uint32_t item = 0;
+    if (!read_used_item(e, &item, used_item_faulted)) return false;
+    KilnTemplateInfo ti{};
+    ti.size = sizeof ti;
+    if (g_spawn->template_get(&snap.template_guid, &ti) != KILN_OK) return false;
+    EntityClass cls{};
+    classify_entity(e, ti, &cls);
+    return is_player_placed_prop_classified(e, true, ti, cls, item);
+}
+
 // Rejects child entities/attachments belonging to a player or a living/non-prop ancestor (e.g. creature attachments).
-// Walks bounded parent links (including box-less helper links whose entity_info returns NOT_FOUND with snap.parent
-// filled); stops safely on cycles so callers can still diagnose malformed graphs.
-bool ancestor_is_excluded(KilnEntity self, KilnEntity parent) {
+// A standalone session-placed building prop (Placed + Saved, no attachment/despawn link) carries the placing player
+// (1..1023) in record.parent until world reload; that spawner link terminates the walk rather than excluding the prop
+// or its own child parts. Walks bounded parent links (including box-less helper links whose entity_info returns
+// NOT_FOUND with snap.parent filled); stops safely on cycles so callers can still diagnose malformed graphs.
+bool ancestor_is_excluded(KilnEntity self, const KilnBuildPropInfo& self_info, KilnEntity parent) {
     if (!parent || !g_spawn || !g_spawn->entity_info) return false;
+    if (is_player_entity(parent) && is_player_placed_prop(self, self_info)) return false;
     std::array<KilnEntity, 16> seen{};
     size_t depth = 0;
     KilnEntity cur = parent;
@@ -306,16 +366,22 @@ bool ancestor_is_excluded(KilnEntity self, KilnEntity parent) {
         for (size_t i = 0; i < depth; ++i)
             if (seen[i] == cur) return false;
         seen[depth++] = cur;
-        if (cur >= 1 && cur <= 1023) return true;
+        if (is_player_entity(cur)) return true;
         KilnEntitySnapshot psnap{};
         psnap.size = sizeof psnap;
         if (g_spawn->entity_info(cur, &psnap) == KILN_OK) {
             KilnTemplateInfo pti{};
             pti.size = sizeof pti;
-            if (psnap.has_template && g_spawn->template_get) g_spawn->template_get(&psnap.template_guid, &pti);
+            const bool got_tpl = psnap.has_template && g_spawn->template_get &&
+                                 g_spawn->template_get(&psnap.template_guid, &pti) == KILN_OK;
             EntityClass pcls{};
             classify_entity(cur, pti, &pcls);
             if (pcls.living || pcls.non_prop) return true;
+            if (is_player_entity(psnap.parent)) {
+                uint32_t item = 0;
+                if (read_used_item(cur, &item) && is_player_placed_prop_classified(cur, got_tpl, pti, pcls, item))
+                    return false;
+            }
         }
         cur = psnap.parent;
     }
@@ -611,7 +677,7 @@ KilnResult prop_info(KilnEntity e, KilnBuildPropInfo* out) {
 KilnResult prop_remove(KilnEntity e) {
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     if (!g_spawn) return KILN_ERR_UNAVAILABLE;
-    if (e >= 1 && e <= 1023) return KILN_ERR_INVALID_ARGUMENT;
+    if (is_player_entity(e)) return KILN_ERR_INVALID_ARGUMENT;
     KilnEntitySnapshot snap{};
     snap.size = sizeof snap;
     if (g_spawn->entity_info(e, &snap) != KILN_OK) return KILN_ERR_NOT_FOUND;
@@ -619,7 +685,7 @@ KilnResult prop_remove(KilnEntity e) {
     info.size = sizeof info;
     EntityClass cls{};
     if (!fill_info(e, &info, &snap, nullptr, nullptr, nullptr, nullptr, &cls)) return KILN_ERR_NOT_FOUND;
-    if (cls.living || cls.non_prop || ancestor_is_excluded(e, snap.parent)) return KILN_ERR_INVALID_ARGUMENT;
+    if (cls.living || cls.non_prop || ancestor_is_excluded(e, info, snap.parent)) return KILN_ERR_INVALID_ARGUMENT;
     const KilnResult rc = g_spawn->destroy(e);
     if (rc == KILN_OK) S.props_removed.fetch_add(1, std::memory_order_relaxed);
     return rc;
@@ -648,22 +714,22 @@ KilnResult props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildProp
     size_t hits = 0;
     for (size_t i = 0; i < n; ++i) {
         const KilnEntity e = ids[i];
-        if (e >= 1 && e <= 1023) continue;
+        if (is_player_entity(e)) continue;
         KilnEntitySnapshot snap{};
         snap.size = sizeof snap;
-        if (g_spawn->entity_info(e, &snap) != KILN_OK || snap.parent) continue;  // children come with their parent
+        if (g_spawn->entity_info(e, &snap) != KILN_OK) continue;
+        const bool player_parent = is_player_entity(snap.parent);
+        if (snap.parent && !player_parent) continue;  // children come with their parent
         const KilnVec3& p = snap.position;
         if (p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y || p.z < lo.z || p.z > hi.z) continue;
         uint32_t item = 0;
-        if (placed_only) {
-            uint32_t sz = 0;
-            const void* used = g_world && g_world->component ? g_world->component(e, kUsedItem, &sz) : nullptr;
-            if (!used || sz < sizeof item || !seh_copy(&item, used, sizeof item) || !item) continue;
-        }
+        const bool need_item = placed_only || player_parent;
+        if (need_item && !read_used_item(e, &item)) continue;
         KilnBuildPropInfo info{};
         info.size = sizeof info;
         EntityClass cls{};
-        if (!fill_info(e, &info, &snap, nullptr, nullptr, nullptr, placed_only ? &item : nullptr, &cls)) continue;
+        if (!fill_info(e, &info, &snap, nullptr, nullptr, nullptr, need_item ? &item : nullptr, &cls)) continue;
+        if (player_parent && !is_player_placed_prop(e, info)) continue;
         if (!candidate_kind(info, cls, filter)) continue;
         if ((filter & KILN_BUILD_PROPS_SAVED) && !(info.flags & KILN_BUILD_PROP_SAVED)) continue;
         if (out && hits < capacity) {
@@ -750,6 +816,7 @@ uint32_t geo_reason(uint32_t model_reason) {
 // One loaded entity, as read once per call.
 struct Row {
     KilnEntitySnapshot snap{};
+    KilnEntity effective_parent = 0;  // 0 for roots and standalone session-placed props whose snap.parent is a player
     uint32_t incarnation = 0;
     bool readable = true;
     bool link = false;  // a helper record without template or pose: no box of its own, but it joins its parts to its prop
@@ -827,16 +894,26 @@ KilnResult scan_loaded(Scan* out, KilnEntity root = 0, const Row* known = nullpt
                 r.snap.has_template = 0;
                 r.link = true;
             }
+            r.effective_parent = r.snap.parent;
+            if (!r.link && is_player_entity(r.snap.parent)) {
+                bool faulted = false;
+                if (is_player_placed_prop_snap(e, r.snap, &faulted)) r.effective_parent = 0;
+                else if (faulted) out->unreadable = out->incomplete = true;
+            }
         }
         out->rows.emplace(e, r);
         out->order.push_back(e);
-        if (r.snap.parent) out->children[r.snap.parent].push_back(e);
+        if (r.effective_parent) out->children[r.effective_parent].push_back(e);
     }
-    // Assign all descendants reachable from a root. A missing parent or a cycle leaves rows unaccounted for.
+    // Assign all descendants reachable from a root. A missing non-player parent or a cycle leaves rows unaccounted for.
+    // A missing player entity (e.g. a player who disconnected after placing a pet or spawning an attachment) owns no
+    // prop parts; its unpromoted children keep effective_parent != 0 so overlap queries skip them without failing completeness.
     std::vector<KilnEntity> reached;
     reached.reserve(ids.size());
     for (const auto& [e, row] : out->rows)
-        if (!row.snap.parent) reached.push_back(e);
+        if (!row.effective_parent ||
+            (is_player_entity(row.effective_parent) && !out->rows.count(row.effective_parent)))
+            reached.push_back(e);
     for (size_t i = 0; i < reached.size(); ++i) {
         const auto it = out->children.find(reached[i]);
         if (it != out->children.end()) reached.insert(reached.end(), it->second.begin(), it->second.end());
@@ -1078,7 +1155,9 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out, bool collider
     EntityClass cls{};
     if (!fill_info(e, &out->prop, &snapshot, &classified, nullptr, &pose, nullptr, &cls)) return KILN_ERR_UNAVAILABLE;
     out->prop.size = sizeof out->prop;
-    if (cls.living || cls.non_prop || ancestor_is_excluded(e, snapshot.parent)) return KILN_ERR_INVALID_ARGUMENT;
+    if (cls.living || cls.non_prop || ancestor_is_excluded(e, out->prop, snapshot.parent)) return KILN_ERR_INVALID_ARGUMENT;
+    known.effective_parent =
+        (is_player_entity(snapshot.parent) && is_player_placed_prop(e, out->prop)) ? 0 : snapshot.parent;
     const auto* mr = collider ? nullptr : model_ref_api();
     const auto* gd = collider ? collider_data() : nullptr;
     out->model_reason = collider ? uint32_t(gd ? KILN_BUILD_GEO_REASON_NONE : KILN_BUILD_GEO_REASON_COLLIDER) : model_readiness(mr);
@@ -1087,7 +1166,7 @@ KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out, bool collider
     if (out->model_reason) return current_world(session) ? KILN_OK : KILN_ERR_UNAVAILABLE;
     if (const KilnResult rc = scan_loaded(&scan, e, &known); rc != KILN_OK) return rc;
     if (!scan.rows.count(e)) return scan.incomplete ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
-    if (scan.unreadable || (snapshot.parent && scan.incomplete)) out->model_reason = KILN_BUILD_GEO_REASON_PARTS;
+    if (scan.unreadable || (known.effective_parent && scan.incomplete)) out->model_reason = KILN_BUILD_GEO_REASON_PARTS;
     else measure_into(scan, mr, gd, e, pose, out);
     if (!current_world(session)) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
@@ -1123,9 +1202,9 @@ KilnResult props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeomet
     kpb::Seen seen;
     uint32_t hits = 0;
     for (KilnEntity e : scan.order) {
-        if (e >= 1 && e <= 1023) continue;
+        if (is_player_entity(e)) continue;
         const Row& row = scan.rows.at(e);
-        if (row.snap.parent) continue;
+        if (row.effective_parent) continue;
         KilnBuildPropGeometry g{};
         g.size = sizeof g;
         geometry_init(&g, e);

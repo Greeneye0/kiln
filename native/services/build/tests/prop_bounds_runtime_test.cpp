@@ -32,7 +32,7 @@ ModelCase second = ModelCase::Shared;
 bool child = false, missing_pose = false;
 uint32_t template_flags = 0, transforms = 0;
 uint32_t walks = 0, item_reads = 0;
-bool helper = false, linked = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false;
+bool helper = false, linked = false, missing = false, faulty = false, cycle = false, midstep = false, qualified = true, expired = false, player_spawned = false;
 const void* service(KilnStr key, uint32_t) {
     if (kb::sv(key) == KILN_GAMEDATA_SERVICE) return gd_on ? &gd : nullptr;
     if (kb::sv(key) == KILN_CAPS_SERVICE) return &caps_api;
@@ -160,6 +160,7 @@ int main() {
         }
         if (e == 5001 && faulty) return KILN_ERR_UNAVAILABLE;
         if (cycle) s->parent = e;
+        if (player_spawned && (e == 5000 || (!child && e == 5001))) s->parent = 1;
         if (child && e == 5001) s->parent = linked ? 5002 : 5000;
         s->template_guid.b[0] = e == 5001 && (second != ModelCase::Shared || child) ? 3 : 2;
         s->has_template = 1;
@@ -482,6 +483,26 @@ int main() {
     assert(query() == KILN_OK && r.complete && hit.incarnation == 0);
     ledger_on = child = false;
     assert(query() == KILN_OK && r.complete && r.count == 1 && hit.incarnation == 0);
+    // Fresh session-placed props carry the placing player (1..1023) in record.parent until world reload.
+    player_spawned = true;
+    template_flags = KILN_TEMPLATE_FLAG_KNOWN;
+    assert(kb::prop_geometry(5000, &hit) == KILN_OK && (hit.flags & KILN_BUILD_GEO_MODEL) && hit.parts == 1 &&
+           hit.model_min[0] == 1 && hit.model_max[0] == 999);
+    assert(query() == KILN_OK && r.complete && r.scanned == 2 && r.count == 1 && hit.prop.entity == 5000);
+    child = linked = true;
+    assert(kb::prop_geometry(5000, &hit) == KILN_OK && (hit.flags & KILN_BUILD_GEO_MODEL) && hit.parts == 3 &&
+           hit.model_max[1] == 27 && hit.model_max[2] == 38 && hit.model_min[2] == 5);
+    assert(kb::prop_geometry(5000, &hit, true) == KILN_OK && hit.flags == KILN_BUILD_GEO_COLLIDER && hit.parts == 3 &&
+           hit.model_min[2] == -952);
+    assert(kb::prop_geometry(5001, &hit) == KILN_OK && (hit.flags & KILN_BUILD_GEO_MODEL) && hit.parts == 1);
+    assert(query() == KILN_OK && r.complete && r.scanned == 1 && r.count == 1 && hit.prop.entity == 5000 && hit.parts == 3);
+    // An unsaved (DoNotSave) entity with a player parent stays excluded as a player attachment without breaking scan completeness.
+    template_flags = KILN_TEMPLATE_FLAG_KNOWN | KILN_TEMPLATE_FLAG_DO_NOT_SAVE;
+    assert(kb::prop_geometry(5000, &hit) == KILN_ERR_INVALID_ARGUMENT);
+    assert(kb::prop_geometry(5001, &hit) == KILN_ERR_INVALID_ARGUMENT);
+    assert(query() == KILN_OK && r.complete && r.scanned == 0 && r.count == 0);
+    player_spawned = child = linked = false;
+    template_flags = 0;
     count = 9001;
     walks = transforms = reads = item_reads = resolves = 0;
     assert(query() == KILN_OK && r.complete && r.scanned == count && r.count == 1);
