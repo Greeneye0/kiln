@@ -151,4 +151,170 @@ public sealed unsafe class RegistryReadsBackendTests : IDisposable
         Assert.Null(RegistryReads.Backend());
         Assert.Equal(a1, Volatile.Read(ref _a));
     }
+
+    // P0-2: NativeBackend streams raw UTF-8 registry.json into a pooled ArrayPool<byte> buffer, skips heavyweight
+    // sections without decoding a 25 MiB UTF-16 string, and uses a content hash instead of retaining _lastReport.
+    private static ulong _streamGen;
+    private static ulong _streamReportSeq;
+    private static int _streamReportCalls;
+    private static byte[] _streamPayload = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int StreamStatus(byte* row)
+    {
+        // StatusRow layout: Size(0,4), Phase(4,4), Generation(8,8), Edits..Reserved(16,24), Report(40,8) = 48 bytes
+        *(uint*)row = 48;
+        *(uint*)(row + 4) = RegistryReads.PhaseWorldLoad;
+        *(ulong*)(row + 8) = Volatile.Read(ref _streamGen);
+        *(ulong*)(row + 40) = Volatile.Read(ref _streamReportSeq);
+        return KilnAbi.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int StreamReportJson(byte* output, nuint capacity, nuint* length)
+    {
+        Interlocked.Increment(ref _streamReportCalls);
+        var data = Volatile.Read(ref _streamPayload);
+        *length = (nuint)data.Length;
+        if (capacity < (nuint)data.Length + 1) return KilnAbi.ErrBufferTooSmall;
+        data.CopyTo(new Span<byte>(output, data.Length));
+        output[data.Length] = 0;
+        return KilnAbi.Ok;
+    }
+
+    private static nint StreamTable()
+    {
+        var t = (byte*)NativeMemory.AllocZeroed(88);
+        *(uint*)t = 88;
+        *(uint*)(t + 4) = 1;
+        *(delegate* unmanaged[Cdecl]<byte*, int>*)(t + 8) = &StreamStatus;
+        *(delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int>*)(t + 64) = &StreamReportJson;
+        return (nint)t;
+    }
+
+    private static readonly nint TableStream = StreamTable();  // never freed (see above)
+
+    private static byte[] MakeLargeNativeReport(ulong generation, int stackValue)
+    {
+        using var ms = new MemoryStream(6 * 1024 * 1024);
+        using var w = new System.Text.Json.Utf8JsonWriter(ms);
+        var filler = new string('w', 400);
+        w.WriteStartObject();
+        w.WriteNumber("format", 1);
+        w.WriteNumber("generation", generation);
+        w.WriteStartArray("fields");
+        for (var i = 0; i < 3000; i++)
+        {
+            w.WriteStartObject();
+            w.WriteString("applies", "now");
+            w.WriteStartObject("base");
+            w.WriteString("origin", "archive");
+            w.WriteNumber("value", 250);
+            w.WriteEndObject();
+            w.WriteString("field", i == 0 ? "maxStack" : "weight");
+            w.WriteString("id", $"game:item_{i:D4}");
+            w.WriteString("registry", "items");
+            if (i == 0) w.WriteNumber("result", stackValue);
+            else if (i == 1) w.WriteNull("result");
+            else w.WriteNumber("result", i);
+            w.WriteStartArray("writers");
+            for (var k = 0; k < 3; k++)
+            {
+                w.WriteStartObject();
+                w.WriteString("kind", "registry");
+                w.WriteString("mod", $"mod-{k}");
+                w.WriteString("source", $"data/{k}:{filler}");
+                w.WriteNumber("value", stackValue);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WriteStartObject("truncated");
+        w.WriteNumber("fields", 0);
+        w.WriteEndObject();
+        w.WriteEndObject();
+        w.Flush();
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public void Native_report_streams_multi_megabyte_utf8_detects_unchanged_hash_and_fetches_text_lazily()
+    {
+        var payload1 = MakeLargeNativeReport(generation: 4, stackValue: 1000);
+        Assert.True(payload1.Length > 4 * 1024 * 1024, $"Expected > 4 MiB report, got {payload1.Length}");
+
+        Volatile.Write(ref _streamGen, 4);
+        Volatile.Write(ref _streamReportSeq, 1);
+        Volatile.Write(ref _streamPayload, payload1);
+        var calls0 = Volatile.Read(ref _streamReportCalls);
+
+        try
+        {
+            var host = new FakeHost();
+            host.Services["kiln.registry"] = TableStream;
+
+            // 1. Initial load: 4 KiB probe -> ErrBufferTooSmall -> pooled buffer fits on second call
+            RegistryReads.Kick();
+            Assert.True(SpinWait.SpinUntil(() => RegistryReads.Rows is { Generation: 4 } && !RegistryReads.IsRefreshing, TimeSpan.FromSeconds(10)));
+            var calls1 = Volatile.Read(ref _streamReportCalls);
+            Assert.Equal(2, calls1 - calls0);
+
+            var rows1 = RegistryReads.Rows!;
+            Assert.Equal(3000, rows1.Count);
+            Assert.True(rows1.Complete);
+            Assert.True(rows1.TryGet("items", "game:item_0000", "maxStack", out var v1));
+            Assert.Equal(1000, v1!.GetValue<int>());
+            Assert.True(rows1.TryGet("items", "game:item_0001", "weight", out var vNull));
+            Assert.Null(vNull);
+
+            // 2. Report number moves with IDENTICAL bytes: fits in pooled buffer on 1st call, hash skips re-parse & keeps Revision
+            Volatile.Write(ref _streamReportSeq, 2);
+            RegistryReads.Kick();
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _streamReportCalls) > calls1 && !RegistryReads.IsRefreshing, TimeSpan.FromSeconds(10)));
+            var calls2 = Volatile.Read(ref _streamReportCalls);
+            Assert.Equal(1, calls2 - calls1);
+            Assert.Same(rows1, RegistryReads.Rows);
+
+            // 3. Report number moves with 1-field change: fits in pooled buffer on 1st call, publishes new Revision
+            var payload2 = MakeLargeNativeReport(generation: 4, stackValue: 2000);
+            Volatile.Write(ref _streamPayload, payload2);
+            Volatile.Write(ref _streamReportSeq, 3);
+            RegistryReads.Kick();
+            Assert.True(SpinWait.SpinUntil(() => RegistryReads.Rows is { } r && r.Revision != rows1.Revision && !RegistryReads.IsRefreshing, TimeSpan.FromSeconds(10)));
+            var calls3 = Volatile.Read(ref _streamReportCalls);
+            Assert.Equal(1, calls3 - calls2);
+
+            var rows2 = RegistryReads.Rows!;
+            Assert.Equal(4ul, rows2.Generation);
+            Assert.Equal(3000, rows2.Count);
+            Assert.True(rows2.TryGet("items", "game:item_0000", "maxStack", out var v2));
+            Assert.Equal(2000, v2!.GetValue<int>());
+
+            // 4. On-demand diagnostic text API (used by PageConflicts/ModStartNotice) still fetches lazily without retention
+            var weakText = FetchOnDemandReportAndReturnWeakRef(payload2.Length);
+            for (var i = 0; i < 3 && weakText.IsAlive; i++)
+            {
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+            }
+            Assert.False(weakText.IsAlive, "On-demand report string must not be retained by RegistryReads");
+        }
+        finally
+        {
+            SpinWait.SpinUntil(() => !RegistryReads.IsRefreshing, TimeSpan.FromSeconds(5));
+            Volatile.Write(ref _streamPayload, []);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference FetchOnDemandReportAndReturnWeakRef(int expectedUtf8Length)
+    {
+        var b = RegistryReads.Backend()!;
+        Assert.Equal(RegistryReads.Ok, b.Report(out var text));
+        Assert.Equal(expectedUtf8Length, System.Text.Encoding.UTF8.GetByteCount(text));
+        Assert.Contains("\"result\":2000", text, StringComparison.Ordinal);
+        return new WeakReference(text);
+    }
 }
