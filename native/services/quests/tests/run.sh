@@ -11,10 +11,10 @@ ASAN_OPTIONS=detect_leaks=0 "$out/flame_test"
 # the roster (package 17c): roster_core.h and the builder's admission, with the sanitizers and with threads
 ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
   -I"$here/.." -I"$here/../../../core/abi" "$here/roster_test.cpp" "$here/../questbuild.cpp" -o "$out/roster_test"
-ASAN_OPTIONS=detect_leaks=0 "$out/roster_test"
+ASAN_OPTIONS=detect_leaks=0 "$out/roster_test" "$here/../roster.cpp"
 ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=thread \
   -I"$here/.." -I"$here/../../../core/abi" "$here/roster_test.cpp" "$here/../questbuild.cpp" -o "$out/roster_test_tsan"
-"$out/roster_test_tsan"
+"$out/roster_test_tsan" "$here/../roster.cpp"
 # the game's quest layouts by name (0.2.0-dev.32.15): a part that does not read is off with its reason; numbers by name
 ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
   -I"$here/.." "$here/quest_layout_test.cpp" "$here/../questbuild.cpp" -o "$out/quest_layout_test"

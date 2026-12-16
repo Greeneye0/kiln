@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // gate: binder tick (the world clock and step every binder reads; the Gate turn runs here after each world's Pre)
 #include "tick.h"
+#include "tick_control.h"
 #include "tick_idle.h"
+#include "tick_post.h"
 #include "tick_stats.h"
 #include "tick_watch.h"
 
@@ -25,6 +27,7 @@
 #include "services/gate_host.h"
 #include "services/hooks_internal.h"
 #include "services/hooks_chain.h"
+#include "services/service.h"
 #include "services/window_clock.h"
 #include "sigdb.h"
 #include "progress_state.h"
@@ -121,7 +124,30 @@ uint32_t g_prev_clock = 0;
 double g_prev_start = 0;
 
 uint64_t g_version = 0;
+uint64_t g_post_gate_version = 0;
 std::vector<std::shared_ptr<reg::TickSub>> g_pre, g_post;
+PostGates g_post_gates;
+std::vector<PostGate> g_post_gate_snap;
+std::vector<uint8_t> g_post_pre_wanted;
+
+// Off-tick background watcher for <kiln>/control/impacts (read-only "off" check for read_impact_pool).
+// Heap-allocated once so DLL_PROCESS_DETACH never joins a thread under the loader lock on abnormal exit;
+// normal exit calls tick::shutdown() from unload_run() to stop and join it cleanly.
+std::atomic<ImpactControlWatcher*> g_impact_ctl{nullptr};
+
+bool impact_control_off() noexcept {
+    const ImpactControlWatcher* w = g_impact_ctl.load(std::memory_order_acquire);
+    return w && w->is_off();
+}
+
+KilnResult KILN_CALL tick_post_set_gate(KilnHandle handle, KilnTickPostWantFn want, void* user) {
+    return g_post_gates.set(handle, want, user, kHandleTag);
+}
+
+const KilnTickPostInternalApi kTickPostInternal = {
+    {sizeof(KilnTickPostInternalApi), KILN_TICK_POST_INTERNAL_VERSION},
+    &tick_post_set_gate,
+};
 
 struct Window {
     double start = 0;
@@ -239,21 +265,7 @@ bool read_impact_pool(uint32_t kind, stats::ImpactPool* out) {
     }();
     const int64_t used = o.used, cap = o.cap, pool = o.pool, live = o.live, peak = o.peak;
     if (used < 0 || kind == KILN_WORLD_PREDICTION) return false;
-    {
-        std::error_code ec;
-        const auto ctl = paths().kiln / L"control" / L"impacts";
-        if (std::filesystem::exists(ctl, ec)) {
-            char b[16] = {};
-            if (std::FILE* f = _wfopen(ctl.c_str(), L"rb")) {
-                const size_t n = std::fread(b, 1, sizeof b - 1, f);
-                std::fclose(f);
-                size_t a = 0, e = n;
-                while (a < e && (b[a] == ' ' || b[a] == '\t' || b[a] == '\r' || b[a] == '\n')) ++a;
-                while (e > a && (b[e - 1] == ' ' || b[e - 1] == '\t' || b[e - 1] == '\r' || b[e - 1] == '\n')) --e;
-                if (e - a == 3 && (b[a] | 0x20) == 'o' && (b[a + 1] | 0x20) == 'f' && (b[a + 2] | 0x20) == 'f') return false;
-            }
-        }
-    }
+    if (impact_control_off()) return false;
     const uintptr_t world = worldinfo::world(kind);
     const uintptr_t sys = world ? worldinfo::singleton(world, "impact::ImpactSystem") : 0;
     uintptr_t alloc = 0;
@@ -553,6 +565,72 @@ void run(std::vector<std::shared_ptr<reg::TickSub>>& subs, std::vector<stats::Sl
     }
 }
 
+struct PostWantCall {
+    KilnTickPostWantFn fn;
+    const KilnTickInfo* info;
+    void* user;
+    uint32_t out;
+};
+void KILN_CALL run_post_want(void* p) {
+    auto* c = static_cast<PostWantCall*>(p);
+    c->out = c->fn(c->info, c->user);
+}
+bool call_post_want(KilnTickPostWantFn fn, const KilnTickInfo* info, void* user, uint32_t* out, unsigned long* code) {
+    PostWantCall c{fn, info, user, 0};
+    if (guard::task(&run_post_want, &c, code)) {
+        *out = c.out;
+        return true;
+    }
+    *out = 0;
+    return false;
+}
+
+void fault_post_sub(std::shared_ptr<reg::TickSub>& s, unsigned long code, const char* what) {
+    s->live.store(false);
+    g_post_gates.erase(s->handle);
+    reg::remove(s->handle);
+    KLOG_E("%s of '%s' faulted (0x%08lx) and was removed", what, reg::owner_name(s->owner).c_str(), code);
+}
+
+// Runs server-world Post subscribers in order, skipping gated subscribers that report no Post work on this step.
+void run_post(std::vector<std::shared_ptr<reg::TickSub>>& subs, std::vector<stats::Slot>& slots,
+              const KilnTickInfo& info, double t) {
+    const bool timed = slots.size() == subs.size();
+    unsigned long want_code = 0;
+    for (size_t i = 0; i < subs.size(); ++i) {
+        auto& s = subs[i];
+        const bool run_this = should_run_post_sub(
+            i, s, g_post_gate_snap, g_post_pre_wanted, info,
+            [&](KilnTickPostWantFn fn, const KilnTickInfo* ti, void* user, uint32_t* out) {
+                want_code = 0;
+                return call_post_want(fn, ti, user, out, &want_code);
+            },
+            [&](size_t idx) { fault_post_sub(subs[idx], want_code, "tick Post demand gate"); });
+        if (!run_this) {
+            if (timed) slots[i].cur = 0;
+            continue;
+        }
+        unsigned long code = 0;
+        if (!guard::tick(s->fn, &info, s->user, &code)) {
+            fault_post_sub(s, code, "tick subscriber");
+        }
+        const double e = now_ms();
+        if (timed) {
+            slots[i].cur = static_cast<float>(e - t);
+            slots[i].part.add(slots[i].cur);
+        }
+        t = e;
+    }
+}
+
+void sync_post_gates() {
+    const uint64_t gv = g_post_gates.version();
+    if (gv == g_post_gate_version && g_post_gate_snap.size() == g_post.size()) return;
+    g_post_gates.snapshot(g_post, g_post_gate_snap, nullptr);
+    g_post_pre_wanted.assign(g_post.size(), 0);
+    g_post_gate_version = gv;
+}
+
 // The Gate turn of one world (kiln.gate). A fault inside it is the Gate's: logged once, and the step goes on (the Gate's
 // own binder calls are guarded; this catches what is left), never the tick's disable().
 void gate_turn(uint32_t kind, uint64_t step) {
@@ -587,12 +665,21 @@ uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr
         }
         const uint64_t v = reg::version();
         if (v != g_version) {
+            auto next_post = reg::tick_subs(KILN_TICK_POST);
+            std::vector<KilnHandle> departed;
+            collect_departed_handles(g_post, next_post, departed);
+            if (!departed.empty()) g_post_gates.erase_many(departed);
             g_pre = reg::tick_subs(KILN_TICK_PRE);
-            g_post = reg::tick_subs(KILN_TICK_POST);
+            g_post = std::move(next_post);
             stats::rebind(g_slots.pre, g_slots.gone_pre, g_pre);
             stats::rebind(g_slots.post, g_slots.gone_post, g_post);
             stats::reserve(g_win.worst, g_slots);
+            g_post_gates.snapshot(g_post, g_post_gate_snap, nullptr);
+            g_post_pre_wanted.assign(g_post.size(), 0);
             g_version = v;
+            g_post_gate_version = g_post_gates.version();
+        } else {
+            sync_post_gates();
         }
         reg::drain_posts();
         info.size = sizeof info;
@@ -629,16 +716,28 @@ uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr
 
     try {
         // A window service begun in this step makes it wait for the world's jobs also when nobody subscribed to Post
-        // (kiln.decisions with no listener and nothing held is not begun: window_wanted).
+        // (kiln.decisions with no listener and nothing held is not begun: window_wanted). Built-in Kiln services that
+        // opted into kiln.internal.tick.post are asked before WaitWorldJobs; when every live subscriber is gated and
+        // reports idle, WaitWorldJobs and Post are skipped completely. Public / external subscribers (including
+        // Kiln.Host when any managed mod has a Post handler) have no gate and always wake WaitWorldJobs.
+        sync_post_gates();
         float wait_ms = 0, windows_ms = 0;
         bool post_ran = false;
-        if (!g_post.empty() || window_clock::wants_end()) {
+        unsigned long want_code = 0;
+        const bool need_post = evaluate_post_need(
+            g_post, g_post_gate_snap, window_clock::wants_end(), info, g_post_pre_wanted,
+            [&](KilnTickPostWantFn fn, const KilnTickInfo* ti, void* user, uint32_t* out) {
+                want_code = 0;
+                return call_post_want(fn, ti, user, out, &want_code);
+            },
+            [&](size_t idx) { fault_post_sub(g_post[idx], want_code, "tick Post demand gate"); });
+        if (need_post) {
             if (g_wait_jobs) {
                 g_wait_jobs(storage - static_cast<uintptr_t>(g_world_storage));
                 const double tw = now_ms();
                 window_clock::end();  // phase 4: the window services compare and release; then Post (phase 5)
                 const double te = now_ms();
-                run(g_post, g_slots.post, info, te);
+                run_post(g_post, g_slots.post, info, te);
                 wait_ms = static_cast<float>(tw - t2);
                 windows_ms = static_cast<float>(te - tw);
                 post_ran = true;
@@ -894,6 +993,9 @@ void __fastcall hk_world_destroy(uintptr_t world) {
 
 }  // namespace
 
+KILN_SERVICE(tick_post_internal, KILN_TICK_POST_INTERNAL_SERVICE, KILN_TICK_POST_INTERNAL_VERSION, &kTickPostInternal,
+             nullptr);
+
 bool install() {
     uintptr_t sim_step = 0;
     if (!sigdb::feature("tick") || !sigdb::symbol("SimStep", &sim_step) ||
@@ -920,6 +1022,11 @@ bool install() {
         return false;
     }
     g_installed = true;
+    if (sigdb::feature("impact.pool")) {
+        auto* watcher = new ImpactControlWatcher();
+        watcher->start(paths().kiln / L"control" / L"impacts");
+        g_impact_ctl.store(watcher, std::memory_order_release);
+    }
     g_stats = _wfopen((paths().logs / L"tick-stats.jsonl").c_str(), L"w");
     KLOG_I("tick: SimStep hooked (world.storage=0x%llx kind@+0x%llx clock@+0x%llx period@%s, Post %s)",
            static_cast<unsigned long long>(g_world_storage), static_cast<unsigned long long>(g_off_kind),
@@ -938,6 +1045,9 @@ bool install() {
 }
 
 bool installed() { return g_installed && !g_faulted.load(); }
+void shutdown() {
+    if (ImpactControlWatcher* w = g_impact_ctl.load(std::memory_order_acquire)) w->stop();
+}
 bool waits_jobs() { return g_wait_jobs != nullptr; }
 
 const KilnTickStatsInternalApi* tickstats_internal_table() { return &kTickStatsInternal; }

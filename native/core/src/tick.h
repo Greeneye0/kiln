@@ -20,6 +20,7 @@
 namespace kiln::tick {
 
 bool install();  // needs feature "tick"; "tick.wait_jobs" for a safe Post; "world.lifecycle" for stops
+void shutdown();  // normal exit (api.cpp unload_run): stops and joins tick's background control-file watcher
 bool installed();
 bool lifecycle();         // world stops are seen
 bool typed_install_pre(); // current thread is in authoritative (or joined client) Pre

@@ -9,10 +9,20 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <mutex>
 #include <string_view>
+#include <thread>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace kab::iw {
 
@@ -262,6 +272,117 @@ inline Control parse_control(std::string_view s) {
     };
     return is("dump") ? Control::Dump : is("off") ? Control::Off : Control::None;
 }
+
+// Off-tick background watcher for <game>/kiln/control/impacts: polls on a dedicated thread every `interval_ms`,
+// consumes and deletes "dump" off-tick (bumping dump_gen), and publishes "off" via an atomic flag. World tick threads
+// never issue CreateFileW/ReadFile/DeleteFileW. start()/stop() are thread-safe and idempotent; ~ControlWatcher joins.
+class ControlWatcher {
+public:
+    static constexpr uint32_t kDefaultIntervalMs = 2000;
+
+    ControlWatcher() = default;
+    ControlWatcher(const ControlWatcher&) = delete;
+    ControlWatcher& operator=(const ControlWatcher&) = delete;
+    ~ControlWatcher() { stop(); }
+
+    void start(std::filesystem::path path, uint32_t interval_ms = kDefaultIntervalMs) {
+        std::lock_guard lifecycle(lifecycle_mu_);
+        if (thread_.joinable() || path.empty()) return;
+        path_ = std::move(path);
+        interval_ms_ = interval_ms ? interval_ms : 1;
+        {
+            std::lock_guard lock(mu_);
+            stop_ = false;
+        }
+        try {
+            thread_ = std::thread([this] { run(); });
+        } catch (...) {
+            // Leave watch running with default off_=false if thread creation fails.
+        }
+    }
+
+    void stop() {
+        std::lock_guard lifecycle(lifecycle_mu_);
+        if (!thread_.joinable()) return;
+        {
+            std::lock_guard lock(mu_);
+            stop_ = true;
+        }
+        cv_.notify_all();
+        thread_.join();
+    }
+
+    bool off() const noexcept { return off_.load(std::memory_order_acquire); }
+    uint32_t dump_gen() const noexcept { return dump_gen_.load(std::memory_order_acquire); }
+    uint64_t poll_count() const noexcept { return polls_.load(std::memory_order_acquire); }
+
+private:
+    static Control read_control_file(const std::filesystem::path& path) noexcept {
+        char buf[64] = {};
+        size_t got = 0;
+#ifdef _WIN32
+        const HANDLE h = CreateFileW(path.c_str(), GENERIC_READ,
+                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                     FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return Control::None;
+        DWORD n = 0;
+        const BOOL ok = ReadFile(h, buf, static_cast<DWORD>(sizeof buf - 1), &n, nullptr);
+        CloseHandle(h);
+        if (!ok) return Control::None;
+        got = n;
+#else
+        std::FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f) return Control::None;
+        got = std::fread(buf, 1, sizeof buf - 1, f);
+        std::fclose(f);
+#endif
+        return parse_control(std::string_view(buf, got));
+    }
+
+    static void delete_control_file(const std::filesystem::path& path) noexcept {
+#ifdef _WIN32
+        DeleteFileW(path.c_str());
+#else
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+#endif
+    }
+
+    void poll_once() noexcept {
+        const Control c = read_control_file(path_);
+        if (c == Control::Dump) {
+            delete_control_file(path_);
+            off_.store(false, std::memory_order_release);
+            dump_gen_.fetch_add(1, std::memory_order_acq_rel);
+        } else {
+            off_.store(c == Control::Off, std::memory_order_release);
+        }
+        polls_.fetch_add(1, std::memory_order_release);
+    }
+
+    void run() {
+        poll_once();
+        for (;;) {
+            {
+                std::unique_lock lock(mu_);
+                cv_.wait_for(lock, std::chrono::milliseconds(interval_ms_), [this] { return stop_; });
+                if (stop_) break;
+            }
+            poll_once();
+        }
+    }
+
+    std::mutex lifecycle_mu_;
+    std::mutex mu_;
+    std::condition_variable cv_;
+    bool stop_ = false;
+    std::filesystem::path path_;
+    uint32_t interval_ms_ = kDefaultIntervalMs;
+    std::thread thread_;
+    std::atomic<bool> off_{false};
+    std::atomic<uint32_t> dump_gen_{0};
+    std::atomic<uint64_t> polls_{0};
+};
 
 // ==== since 0.2.0-dev.31.33 (kiln#116, Fuzen777): who made each instance, and the ones the game can no longer end ====
 // How an instance ends (docs/re/impact.md section 10, "How an instance ends"): its entity's Impact component
@@ -923,6 +1044,8 @@ using InCallFn = bool (*)();
 namespace kab::iw {
 // From kiln_plugin_main, after kab::E is filled: resolves the offsets and subscribes the server and client worlds' Pre.
 void init(const KilnApi* api, KilnOwner owner, VanillaFn is_vanilla, InCallFn in_call);
+// From kiln-abilities on_unload: stops and joins the background control-file watcher cleanly.
+void shutdown();
 // since 0.2.0-dev.32.37 (kiln#116): the table's impact_* members (kiln_abilities.h), and an owner's tracks dropped (its
 // release_owner, tick thread).
 KilnResult KILN_CALL t_impact_pool(KilnImpactPool* out);

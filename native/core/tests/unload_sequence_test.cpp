@@ -110,6 +110,10 @@ void park(uint32_t wait_ms) {
     order.push_back("park");
 }
 }
+namespace tick {
+int shutdowns = 0;
+void shutdown() { ++shutdowns; }
+}
 // kiln.caps (services/caps.cpp, since 0.2.0-dev.32.18): a normal exit keeps the rows capabilities.json shows, before
 // anything is told to stop (kiln.tasks' cancel, the handlers' teardown)
 namespace caps {

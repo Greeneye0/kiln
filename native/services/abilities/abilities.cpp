@@ -4100,6 +4100,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->on_unload = [](void* user) {
         kiln::retire::shut_down();  // bugs-1206: no owner-retiring task runs after the exit
         stop_watchdog(user);
+        iw::shutdown();
     };
 
     E.has_get_component = gf::world::getComponent::is_resolved();

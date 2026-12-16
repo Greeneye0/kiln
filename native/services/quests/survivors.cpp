@@ -39,6 +39,7 @@
 #include "../combat/gate_note.h"
 #include "survivors_core.h"
 #include "summon_staff.h"
+#include "../../core/src/tick_post_internal.h"
 
 namespace kiln::survivors {
 namespace {
@@ -380,12 +381,22 @@ struct Req {
 
 std::mutex g_mu;  // inbox, progress map, counters
 std::vector<std::unique_ptr<Req>> g_inbox;
+std::atomic<uint32_t> g_inbox_count{0};
 std::unordered_map<uint64_t, KilnSurvivorProgress> g_progress;
 std::vector<std::unique_ptr<Req>> g_active;  // tick thread
+std::atomic<uint32_t> g_bed_post_active{0};  // number of active bed requests (stage >= 20) needing Post
+std::atomic<bool> g_events_observed{false};  // true once a consumer polls t_events()
 ResultCache g_results;
 EventRing g_events;
 std::atomic<uint64_t> g_next{1}, g_submitted{0}, g_ended{0};
 kc::gatenote::Notes g_gate_notes;  // survivor requests as creatureState actions (counted under the asking owner)
+
+void update_bed_post_active() {
+    uint32_t n = 0;
+    for (const auto& p : g_active)
+        if (p && p->stage >= 20) ++n;
+    g_bed_post_active.store(n, std::memory_order_release);
+}
 
 void publish_progress(const Req& r) {
     KilnSurvivorProgress p{};
@@ -1082,28 +1093,13 @@ void advance(Req& r, uint64_t now, uint64_t step) {
     else if (r.in.op == KILN_SURV_OP_SUMMON) step_summon(r, now, step);
 }
 
-void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
-    const uint64_t now = now_ms();
-    {
-        std::lock_guard lock(g_mu);
-        for (auto& r : g_inbox) g_active.push_back(std::move(r));
-        g_inbox.clear();
-    }
-    for (size_t i = 0; i < g_active.size(); ++i) {
-        Req& r = *g_active[i];
-        if (r.stage >= 20) continue;  // beds go on in Post
-        advance(r, now, t->step);
-        if (r.stage >= 0) publish_progress(r);
-    }
-    g_active.erase(std::remove_if(g_active.begin(), g_active.end(), [](const auto& p) { return p->stage < 0; }), g_active.end());
-}
-
 uint64_t g_next_observe = 0, g_observe_from = 0;
 bool g_observed_once = false;
 // The baseline is taken 10 s after a world started: the game fills the NPCs' side of their beds from the saved bed side
-// over its first updates after a load, and that is no change a mod should hear of.
+// over its first updates after a load, and that is no change a mod should hear of. Runs on Pre (at most once a second)
+// only when an event observer has polled t_events() and no bed write is in flight, so idle worlds never wake WaitWorldJobs.
 void observe(uint64_t now) {
-    if (!g_layout_ok || now < g_next_observe) return;
+    if (!g_layout_ok || !g_events_observed.load(std::memory_order_acquire) || now < g_next_observe) return;
     if (!g_observe_from) g_observe_from = now + 10000;
     if (now < g_observe_from) return;
     g_next_observe = now + 1000;
@@ -1134,7 +1130,34 @@ void observe(uint64_t now) {
     g_observed_once = true;
 }
 
+void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
+    const uint64_t now = now_ms();
+    if (g_inbox_count.load(std::memory_order_acquire) != 0) {
+        std::lock_guard lock(g_mu);
+        for (auto& r : g_inbox) g_active.push_back(std::move(r));
+        g_inbox.clear();
+        g_inbox_count.store(0, std::memory_order_release);
+    }
+    if (!g_active.empty()) {
+        for (size_t i = 0; i < g_active.size(); ++i) {
+            Req& r = *g_active[i];
+            if (r.stage >= 20) continue;  // beds go on in Post
+            advance(r, now, t->step);
+            if (r.stage >= 0) publish_progress(r);
+        }
+        g_active.erase(std::remove_if(g_active.begin(), g_active.end(), [](const auto& p) { return p->stage < 0; }), g_active.end());
+        update_bed_post_active();
+    }
+    if (g_bed_post_active.load(std::memory_order_relaxed) == 0) observe(now);
+}
+
+// Lazy Post gate (kiln.internal.tick.post): only wake WaitWorldJobs while a bed write/readback (stage >= 20) is active.
+uint32_t KILN_CALL want_post(const KilnTickInfo*, void*) {
+    return g_bed_post_active.load(std::memory_order_acquire) != 0 ? 1u : 0u;
+}
+
 void KILN_CALL on_post(const KilnTickInfo* t, void*) {
+    if (g_bed_post_active.load(std::memory_order_acquire) == 0) return;
     const uint64_t now = now_ms();
     for (auto& p : g_active) {
         if (p->stage >= 20) {
@@ -1143,7 +1166,7 @@ void KILN_CALL on_post(const KilnTickInfo* t, void*) {
         }
     }
     g_active.erase(std::remove_if(g_active.begin(), g_active.end(), [](const auto& p) { return p->stage < 0; }), g_active.end());
-    observe(now);
+    update_bed_post_active();
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
@@ -1160,10 +1183,12 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     for (auto& p : g_active)
         if (p->stage >= 0) finish(*p, KILN_SURV_WORLD_ENDED, "WorldEnded: the world stopped", false);
     g_active.clear();
+    g_bed_post_active.store(0, std::memory_order_release);
     g_seen.clear();
     g_bed_owner = 0;
     g_observed_once = false;
     g_observe_from = 0;
+    g_next_observe = 0;
     g_ent_step = ~0ull;
 }
 
@@ -1260,6 +1285,7 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnSurvivorRequest* in, ui
         std::lock_guard lock(g_mu);
         g_progress[r->id] = p;
         g_inbox.push_back(std::move(r));
+        g_inbox_count.store(static_cast<uint32_t>(g_inbox.size()), std::memory_order_release);
     }
     // the Gate: counted as the owner's survivorRequest on the survivor's entity (no entity: not in the world, not counted)
     KilnSurvivorState st{};
@@ -1298,6 +1324,7 @@ KilnResult KILN_CALL t_progress(uint64_t id, KilnSurvivorProgress* out) {
 }
 KilnResult KILN_CALL t_events(uint64_t after, KilnSurvivorEvent* out, uint32_t cap, uint32_t* n) {
     if (!n || (cap && !out)) return KILN_ERR_INVALID_ARGUMENT;
+    g_events_observed.store(true, std::memory_order_release);
     *n = g_events.read(after, out, cap);
     return KILN_OK;
 }
@@ -1321,12 +1348,19 @@ void survivors_main(const KilnApi* api, KilnOwner owner) {
     O = owner;
     g_gate_notes.init(api, owner);
     load_layout();
-    KilnHandle h = 0;
+    KilnHandle h = 0, post_h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h) != KILN_OK ||
-        api->subscribe_tick(owner, KILN_TICK_POST, &on_post, nullptr, &h) != KILN_OK) {
+        api->subscribe_tick(owner, KILN_TICK_POST, &on_post, nullptr, &post_h) != KILN_OK) {
         SW("no tick on this build: kiln.survivors unavailable");
         return;
+    }
+    if (post_h != 0) {
+        if (const auto* tp = static_cast<const KilnTickPostInternalApi*>(
+                api->service(ks(KILN_TICK_POST_INTERNAL_SERVICE), KILN_TICK_POST_INTERNAL_VERSION));
+            tp && tp->header.size >= sizeof(KilnTickPostInternalApi) && tp->set_gate) {
+            tp->set_gate(post_h, &want_post, nullptr);
+        }
     }
     if (api->register_service(owner, ks(KILN_SURVIVORS_SERVICE), &kTable) != KILN_OK) SW("the service name is taken");
 }

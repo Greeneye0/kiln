@@ -1033,6 +1033,216 @@ void nested_cancel_and_order() {
     g_quest_state = 0;
     world_reset();
 }
+
+void post_idle_active_transitions() {
+    struct ChangeList {
+        uintptr_t data = 0;
+        uint64_t count = 0;
+    };
+    struct RichMap {
+        uint64_t capacity = 64;
+        uintptr_t bits = 0;
+        uintptr_t keys = 0;
+        uintptr_t values = 0;
+    };
+    struct RichBlock {
+        RichMap map;
+        ChangeList changes;
+        uint16_t version = 1;
+        uint8_t valid = 1;
+    };
+    struct RichRegistry {
+        RichMap world_map;
+        ChangeList world_changes;
+        uint16_t world_version = 1;
+        RichBlock* blocks = nullptr;
+        uint64_t count = 1;
+        uint8_t single = 0;
+    };
+
+    Block dummy_b;
+    Registry dummy_r;
+    setup(dummy_b, dummy_r);
+    const auto saved_L = L;
+
+    uint64_t w_bits[1] = {1ull}, b_bits[1] = {1ull};
+    uint32_t w_keys[64] = {0x101u}, b_keys[64] = {0x201u};
+    uint64_t w_vals[64] = {1u}, b_vals[64] = {1u};
+    alignas(8) uint8_t w_change[16] = {};
+    alignas(8) uint8_t b_change[16] = {};
+
+    RichBlock rb{};
+    rb.map = {64, reinterpret_cast<uintptr_t>(b_bits), reinterpret_cast<uintptr_t>(b_keys), reinterpret_cast<uintptr_t>(b_vals)};
+    rb.changes = {reinterpret_cast<uintptr_t>(b_change), 0};
+    RichRegistry rr{};
+    rr.world_map = {64, reinterpret_cast<uintptr_t>(w_bits), reinterpret_cast<uintptr_t>(w_keys), reinterpret_cast<uintptr_t>(w_vals)};
+    rr.world_changes = {reinterpret_cast<uintptr_t>(w_change), 0};
+    rr.blocks = &rb;
+    rr.count = 1;
+
+    L.single = offsetof(RichRegistry, single);
+    L.blocks = offsetof(RichRegistry, blocks);
+    L.world_map = offsetof(RichRegistry, world_map);
+    L.world_changes = offsetof(RichRegistry, world_changes);
+    L.world_version = offsetof(RichRegistry, world_version);
+    L.stride = sizeof(RichBlock);
+    L.block_cap = offsetof(RichMap, capacity);
+    L.block_bits = offsetof(RichMap, bits);
+    L.block_keys = offsetof(RichMap, keys);
+    L.block_values = offsetof(RichMap, values);
+    L.block_changes = offsetof(RichBlock, changes);
+    L.block_version = offsetof(RichBlock, version);
+    L.block_valid = offsetof(RichBlock, valid);
+    L.list_count = offsetof(ChangeList, count);
+    L.list_entry = 16;
+
+    g_w.reg = reinterpret_cast<uintptr_t>(&rr);
+    g_reg_any = g_w.reg;
+    // Drain any withheld/done items left pending by earlier world_reset() tests (withheld notes intentionally survive world stop).
+    post_withheld();
+    deliver_done();
+    g_events_observed.store(false, std::memory_order_release);
+    g_catalog_built.store(false, std::memory_order_release);
+    g_rows_on.store(true, std::memory_order_relaxed);
+    g_xp_rows_on.store(true, std::memory_order_relaxed);
+    g_quest_rows_on.store(true, std::memory_order_relaxed);
+    g_xp_faulted.store(false, std::memory_order_relaxed);
+    g_quest_state.store(0, std::memory_order_relaxed);
+    cat_ready = false;
+
+    KilnTickInfo tick{};
+    tick.size = sizeof tick;
+
+    // 1. Catalog not yet ready: want_post is 1 only on step % 8 == 0, 0 on other steps.
+    tick.step = 1;
+    CHECK(want_post(&tick, nullptr) == 0u);
+    tick.step = 8;
+    CHECK(want_post(&tick, nullptr) == 1u);
+    cat_ready = true;
+    on_post(&tick, nullptr);
+    CHECK(g_catalog_built.load(std::memory_order_acquire));
+    CHECK(want_post(&tick, nullptr) == 0u);  // latched ready -> idle even on step % 8 == 0!
+
+    // 2. While idle (!g_events_observed, no catch-ups, no guards), world_version changes do NOT trigger scan_changes.
+    rr.world_version = 2;
+    CHECK(!g_world_sh.valid);
+    tick.step = 9;
+    on_post(&tick, nullptr);
+    CHECK(!g_world_sh.valid && want_post(&tick, nullptr) == 0u);
+
+    // 3. Idle character-record tracking inside knowledgeApplyQueue: e[12]==2 sets g_rec_seen[0] without waking WaitWorldJobs.
+    b_change[12] = 2;
+    rb.changes.count = 1;
+    rb.version = 2;
+    const uint32_t gen_before = g_rec_gen[0].load();
+    observe_records_idle(g_w.reg);
+    CHECK(g_rec_seen[0].load() && g_rec_gen[0].load() == gen_before + 1);
+    observe_records_idle(g_w.reg);  // same version -> no double-bump
+    CHECK(g_rec_gen[0].load() == gen_before + 1);
+    rb.valid = 0;
+    observe_records_idle(g_w.reg);  // player left -> cleared
+    CHECK(!g_rec_seen[0].load());
+    rb.valid = 1;
+    rb.changes.count = 0;
+
+    // 4. Pending -> in-flight apply -> done -> drained transitions keep want_post == 1 continuously with no gap.
+    {
+        std::lock_guard lock(g_mu);
+        Req rq{};
+        rq.id = 777;
+        rq.submitted = 9;
+        g_pending.push_back(rq);
+        g_pending_count.store(1, std::memory_order_release);
+    }
+    CHECK(want_post(&tick, nullptr) == 1u);
+    // Simulate on_apply_queue_after popping g_pending while apply_request is in flight before g_done is pushed.
+    g_apply_in_flight.fetch_add(1, std::memory_order_acq_rel);
+    {
+        std::lock_guard lock(g_mu);
+        g_pending.clear();
+        g_pending_count.store(0, std::memory_order_release);
+    }
+    CHECK(want_post(&tick, nullptr) == 1u);  // still active during apply_request!
+    {
+        std::lock_guard lock(g_mu);
+        Done d{};
+        d.res.size = sizeof d.res;
+        d.res.request = 777;
+        d.res.status = KILN_OK;
+        g_done.push_back(d);
+        g_done_count.store(1, std::memory_order_release);
+    }
+    g_apply_in_flight.fetch_sub(1, std::memory_order_release);
+    CHECK(want_post(&tick, nullptr) == 1u);
+    on_post(&tick, nullptr);
+    CHECK(g_done_count.load() == 0 && want_post(&tick, nullptr) == 0u);
+
+    // 5. Withheld XP note wakes Post and returns to idle once drained.
+    Withheld wh{};
+    wh.player = 1;
+    wh.id = 0x77;
+    wh.flags = KILN_KNOW_WITHHELD_QUEST_REWARD;
+    wh.amount = 50;
+    wh.source = 1;
+    wh.entries = 1;
+    note_withheld(wh);
+    CHECK(want_post(&tick, nullptr) == 1u);
+    on_post(&tick, nullptr);
+    CHECK(g_withheld_pending.load() == 0 && want_post(&tick, nullptr) == 0u);
+
+    // 6. Experience guard wakes Post while active and returns to idle once cleared.
+    const uint32_t gid = 19;
+    CHECK(t_experience_guard(8, 1, &gid, 1) == KILN_OK);
+    CHECK(want_post(&tick, nullptr) == 1u);
+    CHECK(t_experience_guard(8, 1, nullptr, 0) == KILN_OK);
+    CHECK(want_post(&tick, nullptr) == 0u);
+
+    // 7. Catch-up wakes Post while active and returns to idle once retired.
+    const KilnKnowledgeEntry cu_entry{19, 1};
+    KilnKnowledgeCatchUpRequest cu_req{sizeof cu_req, 1, &cu_entry, 1, 0, KILN_KNOW_CATCHUP_NOW, 0};
+    uint64_t cu_id = 0;
+    CHECK(t_catchup_start(8, &cu_req, &cu_id) == KILN_OK);
+    CHECK(want_post(&tick, nullptr) == 1u);
+    CHECK(t_catchup_cancel(cu_id) == KILN_OK);
+    on_post(&tick, nullptr);  // retires cancelled catch-up and clears g_cu_live
+    CHECK(g_cu_live.load() == 0 && want_post(&tick, nullptr) == 0u);
+
+    // 8. Dialogue / held queues wake Post and return to idle once cleared.
+    {
+        std::lock_guard lock(g_mu);
+        g_dlg.push_back(DlgRec{10, 1, 0x33, 0});
+        g_dlg_count.store(1, std::memory_order_release);
+    }
+    CHECK(want_post(&tick, nullptr) == 1u);
+    on_post(&tick, nullptr);
+    CHECK(g_dlg_count.load() == 0 && want_post(&tick, nullptr) == 0u);
+
+    // 9. Lazy observer attach: polling t_last_seq() activates event observation; first on_post establishes a clean
+    //    baseline with zero spurious KnowledgeChangedEvent, and the next change emits an event.
+    const uint64_t seq_before_attach = t_last_seq();
+    CHECK(g_events_observed.load(std::memory_order_acquire) && want_post(&tick, nullptr) == 1u);
+    tick.step = 10;
+    on_post(&tick, nullptr);  // establishes baseline cleanly
+    CHECK(g_world_sh.valid && t_last_seq() == seq_before_attach);
+
+    // Now mutate world entry 0x101 (1 -> 2) with a change list entry and bump world_version.
+    w_vals[0] = 2u;
+    const uint32_t ch_id = 0x101u, ch_val = 2u;
+    std::memcpy(w_change, &ch_id, 4);
+    std::memcpy(w_change + 4, &ch_val, 4);
+    w_change[12] = 0;
+    rr.world_changes.count = 1;
+    rr.world_version = 3;
+    tick.step = 11;
+    on_post(&tick, nullptr);
+    KilnKnowledgeEvent evs[4]{};
+    uint32_t got = 0;
+    CHECK(t_events(seq_before_attach, evs, 4, &got) == KILN_OK && got == 1 &&
+          evs[0].kind == KILN_KNOW_EVENT_CHANGED && evs[0].id == 0x101u && evs[0].old_value == 1u && evs[0].new_value == 2u);
+
+    L = saved_L;
+    world_reset();
+}
 int main() {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them (knowledge.cpp reads by them)
     xp_bounds_and_refusal();
@@ -1049,6 +1259,7 @@ int main() {
     withheld_event_duplicates_and_overflow();
     objects_need_blob_capture();
     nested_cancel_and_order();
+    post_idle_active_transitions();
     while (!gf_subs.empty()) fake_gf_unsub(gf_subs.back().h);
     while (!gf_taps.empty()) fake_gf_unsub(gf_taps.back().h);
     std::printf("share_runtime_test: %d passed, %d failed\n", passed, failed);

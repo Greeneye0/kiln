@@ -1209,6 +1209,7 @@ void unload_run(uint32_t exit_code, const char* via) {
     call_jobs(c, Pick::OwnServices);  // kiln.engine closes its write gate for good: no task can take it any more
     const double park0 = now_ms();
     tasks_svc::park(kUnloadParkMs);   // no task body or done runs from here; the plugins' handlers come after
+    tick::shutdown();                 // stop and join tick's background control-file watcher cleanly before exit
     c.t0 += now_ms() - park0;         // the park's wait is not the handlers' time
     // Kiln's own steps are over: a row a plugin reports in its on_unload is its own last word and reaches the file as
     // reported; the rows only Kiln's own steps changed stay as caps::exit_begins kept them.
