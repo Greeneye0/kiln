@@ -12,7 +12,7 @@
 // resolved families into that same call, under the declaring mod's owner; there is no second family path.
 bool kiln_tools_bind_programs(KilnOwner owner, const KilnToolFamilyDef& family) noexcept;
 void kiln_tools_unbind_programs(KilnOwner owner, uint32_t tool) noexcept;
-using KilnToolAreaCheck = bool(*)(uintptr_t build_zones, uint32_t actor, const double center[3], double radius);
+using KilnToolAreaCheck = bool(*)(uintptr_t build_zones, uint32_t actor, const double center[3], double radius, bool outside_bases);
 bool kiln_tools_impact_install(const KilnApi* api, KilnOwner owner, KilnToolAreaCheck area_check) noexcept;
 void kiln_tools_impact_world(uintptr_t authoritative_world) noexcept;
 // Global service shutdown only. Stops new policy admissions and waits at most 250 ms. On false leave hooks resident.

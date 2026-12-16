@@ -216,7 +216,7 @@ state.
 | `radius out of range` / `position` | The brush radius is not 0.25–8 m, or the stroke's position is out of range. | The brush's `impactValues.0x5258131e`. |
 | `not a family item` | `UsedItem` (shown) is neither the tool nor one of its brushes. | Another family's brush bound to this program. |
 | `radius mismatch` | `UsedItem` belongs to the family, but no brush has the radius the impact carries (shown). | Another mod editing the brush's radius. |
-| `outside base` | The whole brush is not inside one base area. | Stand inside a Flame Altar area, away from its edge. |
+| `outside base` | The whole brush must fit inside one base unless the server grants this player permission to build outside bases. | Stand farther inside the Flame Altar area or check the player’s server-side Creative Mode rules. |
 | `no memory` | Kiln could not allocate or lock what the stroke needs. | Memory pressure. |
 | `game stopped` | Admitted and run, but the game's terraform stopped before carving (a Remove) or did not finish (an Add, `game result 0 not done` or another code): its own cursor (no permission, too far, enemies nearby, missing materials), range or zone checks. | The building cursor's hint while aiming; the game result. |
 | `no undo record` | Inside a base the game needs a per-player undo record for the stroke and none could be created, so it cancelled the stroke. | The game's undo history; mods that change it. |

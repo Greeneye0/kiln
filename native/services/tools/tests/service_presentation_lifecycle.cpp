@@ -266,7 +266,7 @@ uint32_t kiln_tools_bound_programs() noexcept {return 0;}
 bool kiln_tools_bind_programs(KilnOwner,const KilnToolFamilyDef&) noexcept {return true;}
 void kiln_tools_unbind_programs(KilnOwner,uint32_t) noexcept {}
 bool kiln_tools_build_area_init(const KilnApi*) {fixture::record("area");return true;}
-bool kiln_tools_check_build_area(uintptr_t,uint32_t,const double[3],double) {return false;}
+bool kiln_tools_check_build_area(uintptr_t,uint32_t,const double[3],double,bool) {return false;}
 void kiln_tools_carve_install(const KilnApi*,KilnOwner owner) {
     fixture::record("carve");
     if(fixture::carve_stopped)fixture::capture(owner,{"build.filtered_terrain",22},KILN_CAP_UNAVAILABLE,KILN_CAP_REASON_POLICY,{"terrain removal hooks are not installed",39});

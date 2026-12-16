@@ -27,11 +27,11 @@ struct Base {
 static_assert(sizeof(Base) == 0x48 && offsetof(Base, altar) == 0x40 && offsetof(Base, abandoned) == 0x46);
 using Reader = bool (*)(void* destination, uintptr_t source, size_t bytes);
 bool contains(const Base& base, const Sphere& sphere) noexcept;
-bool check_current(uintptr_t build_zones, uint32_t actor, const Sphere& sphere, Reader read) noexcept;
+bool check_current(uintptr_t build_zones, uint32_t actor, const Sphere& sphere, Reader read, bool outside_bases = false) noexcept;
 }
 
 // Resolve the exact layout and the impact Access slot before publishing EDGE_CHECK as installed. These are private
 // same-DLL calls; no game pointers are exposed through the mod API. init runs once before any impact is hooked.
 struct KilnApi;
 bool kiln_tools_build_area_init(const KilnApi* api);
-bool kiln_tools_check_build_area(uintptr_t build_zones, uint32_t actor, const double center[3], double radius);
+bool kiln_tools_check_build_area(uintptr_t build_zones, uint32_t actor, const double center[3], double radius, bool outside_bases = false);

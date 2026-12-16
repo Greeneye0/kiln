@@ -9,6 +9,7 @@
 #include "game_functions/gameplay.g.h"
 #include "impact_binding.h"
 #include "impact_args.h"
+#include "services/kiln_rules.h"
 #include "action_trace.h"
 #include "impact_entry.h"
 #include "internal.h"
@@ -38,6 +39,16 @@ std::atomic<std::shared_ptr<const Bindings>> bindings;
 std::mutex binding_gate;
 const KilnHooksApi* hooks=nullptr;
 KilnToolAreaCheck area_check=nullptr;
+// The service table is stable after package installation. Read the effective rule for this
+// server entity at impact time, never the client's cursor settings or a prior stroke's grant.
+const KilnRulesApi* actor_rules=nullptr;
+bool builds_outside_bases(KilnEntity actor) noexcept {
+    if (!actor_rules) return false;
+    KilnRulesPlayer player{};
+    player.size = sizeof player;
+    return actor_rules->get(actor, &player) == KILN_OK && player.size >= KILN_RULES_PLAYER_V1_SIZE &&
+           (player.flags & KILN_RULES_BUILD_OUTSIDE_BASES) != 0;
+}
 int64_t area_offset=-1;
 // The impact iterator's qword 0 is the engine's ProgramContext, not the world. Its job (+0) names the ECS storage of the
 // world that runs the program at job + world/job.storage (world/JobStorage), and the server world's storage lies at
@@ -270,7 +281,8 @@ void on_impact_before(gf::gameplay::terraformImpact::BeforeEvent& ev) {
         }
         if (!family_item) { refuse_before(ActionExit::NotFamilyItem); return; }
         if (!brush_ok) { refuse_before(ActionExit::RadiusMismatch); return; }
-        if (!area_check(zones, frame->copy.actor, frame->copy.hit, frame->copy.radius)) {
+        if (!area_check(zones, frame->copy.actor, frame->copy.hit, frame->copy.radius,
+                        builds_outside_bases(frame->copy.actor))) {
             refuse_before(ActionExit::OutsideBase);
             return;
         }
@@ -450,6 +462,9 @@ bool kiln_tools_impact_install(const KilnApi* api,KilnOwner owner,KilnToolAreaCh
     impact_override_sub.reset();
     impact_after_sub.reset();
     if(owner_watch && hooks && hooks->unsubscribe_owner_retiring) {hooks->unsubscribe_owner_retiring(owner_watch);owner_watch=0;}
+    const auto* rules=static_cast<const KilnRulesApi*>(
+        api->service({KILN_RULES_SERVICE,sizeof(KILN_RULES_SERVICE)-1},KILN_RULES_VERSION));
+    actor_rules=rules && rules->header.size >= offsetof(KilnRulesApi,get)+sizeof(rules->get) && rules->get ? rules : nullptr;
     hooks=h;area_check=check;area_offset=offset;job_storage=jobs;world_storage=worlds;
     if(h->subscribe_owner_retiring(owner,&owner_retired,nullptr,&owner_watch)!=KILN_OK)return false;
     // Run inside tuning (200) and outside rules (100) and gameplay (0): rules/gameplay see the copied generic arguments.

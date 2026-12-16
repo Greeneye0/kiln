@@ -3,6 +3,7 @@
 #include <windows.h>
 #endif
 #include "../impact_binding.h"
+#include "services/kiln_rules.h"
 #include "../impact_args.h"
 #include "../action_trace.h"
 #include "../internal.h"
@@ -102,10 +103,10 @@ void check_at(bool b,int line){if(!b){std::fprintf(stderr,"impact dispatch: chec
 #define check(x) check_at((x),__LINE__)
 KilnOwnerRetiringFn retiring_fn();
 // The family's owner retiring while its stroke is checked: the binding the stroke pinned is no longer live.
-bool area(uintptr_t zones,uint32_t actor,const double p[3],double radius){
+bool area(uintptr_t zones,uint32_t actor,const double p[3],double radius,bool outside_bases){
     check(zones==0x5678&&actor==7&&p[0]==0&&radius==2);
     if(retire_in_area){retire_in_area=false;retiring_fn()(2,nullptr);}
-    return allow_area;
+    return allow_area || outside_bases;
 }
 uintptr_t KILN_CALL original(KilnHookCall2* call) {
     ++calls;auto* c=reinterpret_cast<kab::NativeCtx*>(call->args[2]);
@@ -200,8 +201,16 @@ void dispatch_impact(KilnHookCall2* c){
     }
     if(gf_after.fn){call.handle=gf_after.handle;gf_after.fn(&call,gf_after.user);}
 }
+KilnRulesApi rules{};
+KilnEntity outside_actor = 0;
+KilnResult KILN_CALL actor_rules(KilnEntity actor,KilnRulesPlayer* out) {
+    check(actor==7 && out && out->size==sizeof(*out));
+    out->flags=actor==outside_actor ? KILN_RULES_BUILD_OUTSIDE_BASES : KILN_RULES_FLY_ANYWHERE;
+    return KILN_OK;
+}
 const void* KILN_CALL service(KilnStr name,uint32_t){
     const std::string_view n(name.ptr,name.len);
+    if(n==KILN_RULES_SERVICE) { rules.header={sizeof rules,KILN_RULES_VERSION}; rules.get=&actor_rules; return &rules; }
     if(n==KILN_HOOKS_SERVICE)return &hooks;
     if(n==KILN_GATE_FUNCTIONS_SERVICE)return &gf_api;
     check(false);
@@ -314,6 +323,18 @@ int main(){
     check(exited(ActionExit::NoAccess,[&]{Fixture f;f.access[0]=0;int before=calls;dispatch_impact(&f.call);check(calls==before&&f.result[0]==0x18);}));
     check(exited(ActionExit::NoAccess,[&]{Fixture f;f.access[0x88/8]=0;int before=calls;dispatch_impact(&f.call);check(calls==before&&f.result[0]==0x18);}));
     check(exited(ActionExit::OutsideBase,[&]{Fixture f;allow_area=false;int before=calls;dispatch_impact(&f.call);check(calls==before&&f.result[0]==0x18);allow_area=true;}));
+    // Look up the acting player's live server rule on each stroke. A different player's rule cannot grant it.
+    allow_area=false;
+    outside_actor=8;
+    check(exited(ActionExit::OutsideBase,[&]{Fixture f;dispatch_impact(&f.call);}));
+    outside_actor=7;
+    expected_policy=101;expected_type=1;
+    check(exited(ActionExit::Added,[&]{Fixture f;f.ctx.program_id=101;int before=calls;dispatch_impact(&f.call);check(calls==before+1);}));
+    check(exited(ActionExit::NoAccess,[&]{Fixture f;f.access[0]=0;dispatch_impact(&f.call);}));
+    outside_actor=0;
+    expected_policy=100;expected_type=0;
+    check(exited(ActionExit::OutsideBase,[&]{Fixture f;dispatch_impact(&f.call);}));
+    allow_area=true;
     check(exited(ActionExit::NotFamilyItem,[&]{Fixture f;uint32_t bad=43;std::memcpy(f.data.data()+160,&bad,4);int before=calls;dispatch_impact(&f.call);check(calls==before&&f.result[0]==0x18);}));
     check(trace.detail().item==43);
     // The copy's refusals each have their own exit.

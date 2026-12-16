@@ -52,15 +52,21 @@ bool contains(const Base& b, const Sphere& s) noexcept {
     }
     return true;
 }
-bool check_current(uintptr_t zones, uint32_t actor, const Sphere& sphere, Reader read) noexcept {
+bool check_current(uintptr_t zones, uint32_t actor, const Sphere& sphere, Reader read, bool outside_bases) noexcept {
     if (!actor || !valid(sphere) || !read) return false;
     // The exact layout is gated at boot. Copy only the current base list, within the engine's Access; no tick-thread
     // singleton calls or retained pointers. A stale client-side preview can never authorise the impact.
     uintptr_t list = 0;
     if (!add_address(zones, 0x10, list)) return false;
     struct Entries { uintptr_t data; uint64_t count; } entries{};
-    if (!read_bounded(read, &entries, list, sizeof entries) || !entries.data ||
-        entries.count == 0 || entries.count > 4096) return false;
+    if (!read_bounded(read, &entries, list, sizeof entries) ||
+        (entries.count && !entries.data) || entries.count > 4096) return false;
+    if (outside_bases) {
+        // Only the altar containment requirement is waived. An empty list is valid in a new world.
+        Entries after{};
+        return read_bounded(read, &after, list, sizeof after) &&
+               entries.data == after.data && entries.count == after.count;
+    }
     for (uint64_t i = 0; i < entries.count; ++i) {
         uintptr_t address = 0;
         if (!add_address(entries.data, static_cast<size_t>(i) * sizeof(Base), address)) return false;
@@ -122,10 +128,10 @@ bool kiln_tools_build_area_init(const KilnApi* api) {
     kiln_tools_report_hook(KILN_TOOL_HOOK_EDGE_CHECK, area_ready ? 1 : 0);
     return area_ready;
 }
-bool kiln_tools_check_build_area(uintptr_t zones, uint32_t actor, const double center[3], double radius) {
+bool kiln_tools_check_build_area(uintptr_t zones, uint32_t actor, const double center[3], double radius, bool outside_bases) {
     if (!area_ready || !center) return false;
     double copied[3]{};
     if (!area_copy(copied, reinterpret_cast<uintptr_t>(center), sizeof copied)) return false;
-    return kiln::tools::area::check_current(zones, actor, {{copied[0], copied[1], copied[2]}, radius}, &area_copy);
+    return kiln::tools::area::check_current(zones, actor, {{copied[0], copied[1], copied[2]}, radius}, &area_copy, outside_bases);
 }
 #endif

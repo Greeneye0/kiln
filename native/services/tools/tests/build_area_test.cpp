@@ -69,6 +69,16 @@ bool counted_copy(void*, uintptr_t, size_t) { ++header_reads; return false; }
 }
 int main() {
     bases[0] = box(-10, -10, -10, 10, 10, 10); publish(1);
+    auto outside = [](Sphere s) {
+        return check_current(reinterpret_cast<uintptr_t>(zones.data()), 1, s, &copy, true);
+    };
+    check(outside({{20, 0, 0}, 1}), "server rule permits outside");
+    check(!outside({{20, 0, 0}, -1}), "server rule still requires a valid brush");
+    publish(4097);
+    check(!outside({{20, 0, 0}, 1}), "malformed base list still refused");
+    zones.fill(0);
+    check(outside({{20, 0, 0}, 1}) && !allowed({{20, 0, 0}, 1}), "empty world needs server rule");
+    publish(1);
     check(allowed({{0, 0, 0}, 1}), "inside");
     check(!allowed({{20, 0, 0}, 1}), "outside");
     check(!allowed({{9.5, 0, 0}, 1}), "center inside but sphere crosses edge");
