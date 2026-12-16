@@ -1,0 +1,487 @@
+//! Doctor & support-report diagnostics for dynamic Solid `VoxelStore` expansion (`0.2.0-dev.33.10+`).
+//!
+//! Parses the latest boot in `kiln/logs/kiln.log` for Lane 1's structured `voxel store:` lines:
+//! - `voxel store: expanded (...)`
+//! - `voxel store: world exceeded vanilla limit (...)`
+//! - `voxel store: expansion capped/exhausted (...)`
+//!
+//! Combines log evidence with local `.ksd` save scanning ([`crate::saves::voxel_envelope`]) so
+//! healthy normal worlds stay 100% quiet, worlds over vanilla's building memory get a calm
+//! `Level::Info` notice, and RAM/cap exhaustion gets an actionable `Level::Warning`.
+
+use super::{Check, DoctorFinding, Fix, FixKind, ScanInput};
+use crate::game::GameKind;
+use crate::logs;
+use crate::report::Level;
+use crate::saves::voxel_envelope::{self, MIN_SAFE_KILN_VERSION, VoxelEnvelopeReport};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// Structured summary of `voxel store:` lines from the latest boot in `kiln.log`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VoxelStoreLogSummary {
+    /// `voxel store: expanded (...)` appeared in the latest boot.
+    pub expanded: bool,
+    /// Number of expansion lines seen in the latest boot.
+    pub expansion_count: u32,
+    /// Last `voxel store: expanded ...` message (body without timestamp/source).
+    pub last_expanded_line: Option<String>,
+    /// `voxel store: world exceeded vanilla limit (...)` appeared in the latest boot.
+    pub exceeded_vanilla: bool,
+    /// Last `voxel store: world exceeded vanilla limit ...` message.
+    pub last_exceeded_line: Option<String>,
+    /// `voxel store: expansion capped...` or `voxel store: expansion exhausted...` appeared in the latest boot.
+    pub capped_or_exhausted: bool,
+    /// Number of capped/exhausted lines seen in the latest boot.
+    pub capped_count: u32,
+    /// Last capped/exhausted message.
+    pub last_capped_line: Option<String>,
+}
+
+impl VoxelStoreLogSummary {
+    /// True when any dynamic voxel-store event occurred in the latest boot.
+    pub fn any(&self) -> bool {
+        self.expanded || self.exceeded_vanilla || self.capped_or_exhausted
+    }
+}
+
+/// Parses `voxel store:` events from the **latest boot** in `kiln.log` text.
+///
+/// Anchors on the last `[kiln] Kiln <v> starting` line (matching [`crate::logs::boot_state`])
+/// so an earlier run's messages do not persist after a clean restart.
+pub fn parse_voxel_store_log(text: &str) -> VoxelStoreLogSummary {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines
+        .iter()
+        .rposition(|l| {
+            logs::parse_line(l).is_some_and(|p| {
+                p.source == "kiln" && p.message.starts_with("Kiln ") && p.message.contains(" starting")
+            })
+        })
+        .unwrap_or(0);
+
+    let mut out = VoxelStoreLogSummary::default();
+    for line in &lines[start..] {
+        let Some(parsed) = logs::parse_line(line) else { continue };
+        let body = parsed.message.strip_prefix("build: ").unwrap_or(parsed.message.as_str()).trim();
+        let low = body.to_ascii_lowercase();
+        if low.starts_with("voxel store: expansion capped") || low.starts_with("voxel store: expansion exhausted") {
+            out.capped_or_exhausted = true;
+            out.capped_count = out.capped_count.saturating_add(1);
+            out.last_capped_line = Some(body.to_string());
+        } else if low.starts_with("voxel store: world exceeded vanilla limit") {
+            out.exceeded_vanilla = true;
+            out.last_exceeded_line = Some(body.to_string());
+        } else if low.starts_with("voxel store: expanded") {
+            out.expanded = true;
+            out.expansion_count = out.expansion_count.saturating_add(1);
+            out.last_expanded_line = Some(body.to_string());
+        }
+    }
+    out
+}
+
+/// Reads the bounded tail of `<game>/kiln/logs/kiln.log` and parses voxel-store lines from the latest boot.
+fn read_log_summary(game: &Path) -> VoxelStoreLogSummary {
+    let Ok(Some(path)) = super::game_file(game, "kiln/logs/kiln.log") else {
+        return VoxelStoreLogSummary::default();
+    };
+    if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+        return VoxelStoreLogSummary::default();
+    }
+    let Ok(chunk) = logs::read_path(&path, None, Some(crate::report::KILN_LOG_MAX)) else {
+        return VoxelStoreLogSummary::default();
+    };
+    parse_voxel_store_log(&chunk.text)
+}
+
+fn format_world_list(report: &VoxelEnvelopeReport) -> String {
+    let mut names: Vec<String> = report
+        .worlds
+        .iter()
+        .take(5)
+        .map(|w| w.display_name.clone().unwrap_or_else(|| w.file.clone()))
+        .collect();
+    if report.worlds.len() > 5 {
+        names.push(format!("(+{})", report.worlds.len() - 5));
+    }
+    names.join(", ")
+}
+
+/// Builds Doctor findings from already-parsed log and local-save scan results (pure, easy to test).
+pub fn findings_from(log: &VoxelStoreLogSummary, saves: &VoxelEnvelopeReport) -> Vec<DoctorFinding> {
+    let mut out = Vec::new();
+
+    if log.capped_or_exhausted {
+        let mut args = BTreeMap::from([
+            ("reason".into(), "capped".into()),
+            ("config".into(), "kiln/config/build.json".into()),
+            ("setting".into(), "voxelStoreMaxMiB".into()),
+        ]);
+        if let Some(detail) = &log.last_capped_line {
+            args.insert("detail".into(), detail.clone());
+        }
+        let steps = vec![
+            "Close memory-heavy apps (such as browsers or other games) before loading large worlds so Kiln has enough free RAM headroom.".into(),
+            "If you configured a manual cap, open kiln/config/build.json and raise voxelStoreMaxMiB (or set it to 0 to scale automatically with available RAM).".into(),
+        ];
+        out.push(DoctorFinding {
+            id: "voxel-store-capped".into(),
+            check: Check::VoxelStore,
+            level: Level::Warning,
+            title: "Building memory expansion hit its limit".into(),
+            text: "During the last session, Kiln could not expand Enshrouded's building memory further because the PC hit its free RAM reserve or the voxelStoreMaxMiB cap in kiln/config/build.json. Close heavy apps or raise voxelStoreMaxMiB to avoid missing blocks or smeared textures in very large worlds.".into(),
+            args,
+            fix: Some(Fix {
+                kind: FixKind::Advice,
+                action: None,
+                changes: Vec::new(),
+                lines: Vec::new(),
+                undo: false,
+                game_closed: false,
+                version: None,
+                page: None,
+                steps,
+                token: String::new(),
+                blocked: None,
+            }),
+        });
+    }
+
+    if log.exceeded_vanilla || log.expanded || !saves.worlds.is_empty() {
+        let mut args = BTreeMap::from([
+            ("reason".into(), "overVanilla".into()),
+            ("version".into(), MIN_SAFE_KILN_VERSION.into()),
+            ("worldCount".into(), saves.worlds.len().to_string()),
+        ]);
+        let text = if !saves.worlds.is_empty() {
+            let worlds = format_world_list(saves);
+            args.insert("worlds".into(), worlds.clone());
+            format!(
+                "One or more local worlds ({worlds}) grew past Enshrouded's vanilla building-memory limit. Kiln {MIN_SAFE_KILN_VERSION}+ expands building memory automatically. Players without Kiln cannot join these worlds, and you should back up your saves before ever opening the game without Kiln."
+            )
+        } else {
+            format!(
+                "This world grew past Enshrouded's vanilla building-memory limit. Kiln {MIN_SAFE_KILN_VERSION}+ expands building memory automatically. Players without Kiln cannot join it, and you should back up your saves before ever opening the game without Kiln."
+            )
+        };
+        out.push(DoctorFinding {
+            id: "voxel-store-over-vanilla".into(),
+            check: Check::VoxelStore,
+            level: Level::Info,
+            title: "World exceeds vanilla building memory".into(),
+            text,
+            args,
+            fix: None,
+        });
+    }
+
+    out
+}
+
+/// Runs the Doctor voxel-store check against `kiln.log` and local client saves (read-only).
+pub(crate) fn check(input: &ScanInput<'_>) -> Vec<DoctorFinding> {
+    let log = read_log_summary(&input.install.path);
+    let saves = if input.install.kind == GameKind::Client {
+        match input.roots {
+            Some(roots) => voxel_envelope::scan_install_in(input.install, roots),
+            None => voxel_envelope::scan_install(input.install),
+        }
+    } else {
+        VoxelEnvelopeReport::default()
+    };
+    findings_from(&log, &saves)
+}
+
+/// Formats privacy-safe support-report summary line(s) and findings for `report.rs`.
+///
+/// Uses only generic slot filenames (`world0.ksd`) and numeric counts (never player world titles)
+/// so public support reports do not leak custom world names.
+pub(crate) fn report_entries(
+    log: &VoxelStoreLogSummary,
+    saves: &VoxelEnvelopeReport,
+) -> (Vec<String>, Vec<crate::report::Finding>) {
+    let mut summary_lines = Vec::new();
+    let mut findings = Vec::new();
+
+    if !log.any() && saves.worlds.is_empty() {
+        return (summary_lines, findings);
+    }
+
+    let mut parts = Vec::new();
+    if log.expanded {
+        let detail = log.last_expanded_line.as_deref().unwrap_or("voxel store: expanded");
+        parts.push(format!("expanded {}x ({detail})", log.expansion_count));
+    }
+    if log.exceeded_vanilla {
+        parts.push("world exceeded vanilla limit".into());
+    }
+    if log.capped_or_exhausted {
+        let detail = log.last_capped_line.as_deref().unwrap_or("voxel store: expansion capped/exhausted");
+        parts.push(format!("capped/exhausted {}x ({detail})", log.capped_count));
+    }
+    if !parts.is_empty() {
+        summary_lines.push(format!("Voxel store:   {}", parts.join("; ")));
+    }
+    if !saves.worlds.is_empty() {
+        let described: Vec<String> = saves
+            .worlds
+            .iter()
+            .take(5)
+            .map(|w| {
+                format!(
+                    "{} ({} bases, {} L6 chunks, {:.1} MiB)",
+                    w.file, w.base_count, w.unique_l6_chunks, w.estimated_l6_mib
+                )
+            })
+            .collect();
+        let more = if saves.worlds.len() > 5 {
+            format!(" (+{} more)", saves.worlds.len() - 5)
+        } else {
+            String::new()
+        };
+        summary_lines.push(format!(
+            "Voxel saves:   {} over vanilla limit: {}{}",
+            saves.worlds.len(),
+            described.join(", "),
+            more
+        ));
+    }
+
+    if log.capped_or_exhausted {
+        findings.push(crate::report::Finding {
+            id: "voxel-store-capped".into(),
+            level: Level::Warning,
+            text: "Kiln's building-memory expansion hit the machine's RAM headroom or configured voxelStoreMaxMiB cap in kiln/config/build.json at the last start. Close heavy apps or raise voxelStoreMaxMiB (0 = automatic).".into(),
+        });
+    }
+
+    if log.exceeded_vanilla || log.expanded || !saves.worlds.is_empty() {
+        let detail = if !saves.worlds.is_empty() {
+            let slots: Vec<String> = saves
+                .worlds
+                .iter()
+                .take(5)
+                .map(|w| format!("{} ({} bases, {} L6 chunks)", w.file, w.base_count, w.unique_l6_chunks))
+                .collect();
+            format!(" ({})", slots.join(", "))
+        } else {
+            String::new()
+        };
+        findings.push(crate::report::Finding {
+            id: "voxel-store-over-vanilla".into(),
+            level: Level::Info,
+            text: format!(
+                "This world grew past Enshrouded's vanilla building-memory limit{detail}. Kiln {MIN_SAFE_KILN_VERSION}+ expands building memory automatically; players without Kiln cannot join, and saves should be backed up before opening without Kiln."
+            ),
+        });
+    }
+
+    (summary_lines, findings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::saves::voxel_envelope::WorldVoxelEnvelope;
+
+    #[test]
+    fn normal_log_and_no_overgrown_saves_stay_completely_quiet() {
+        let log_text = "\
+[I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 1234)
+[I 12:00:00.500] [kiln] boot complete; handing control to the game
+";
+        let log = parse_voxel_store_log(log_text);
+        assert!(!log.any());
+        let empty_saves = VoxelEnvelopeReport::default();
+        assert!(findings_from(&log, &empty_saves).is_empty());
+        let (lines, report_findings) = report_entries(&log, &empty_saves);
+        assert!(lines.is_empty());
+        assert!(report_findings.is_empty());
+    }
+
+    #[test]
+    fn expanded_and_exceeded_log_lines_emit_info_only() {
+        let log_text = "\
+[I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 1234)
+[I 12:01:02.000] [service:kiln-build.dll] voxel store: expanded (pool #2, +38 MiB, total 76 MiB, chunks 31000, osAvail 14000 MiB)
+[I 12:01:02.010] [service:kiln-build.dll] voxel store: world exceeded vanilla limit (chunks 31000, physical 39.2 MiB)
+";
+        let log = parse_voxel_store_log(log_text);
+        assert!(log.expanded);
+        assert_eq!(log.expansion_count, 1);
+        assert!(log.exceeded_vanilla);
+        assert!(!log.capped_or_exhausted);
+
+        let findings = findings_from(&log, &VoxelEnvelopeReport::default());
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].id, "voxel-store-over-vanilla");
+        assert_eq!(findings[0].check, Check::VoxelStore);
+        assert_eq!(findings[0].level, Level::Info);
+        assert!(findings[0].fix.is_none());
+
+        let (lines, rf) = report_entries(&log, &VoxelEnvelopeReport::default());
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("Voxel store:"));
+        assert_eq!(rf.len(), 1);
+        assert_eq!(rf[0].id, "voxel-store-over-vanilla");
+        assert_eq!(rf[0].level, Level::Info);
+    }
+
+    #[test]
+    fn capped_or_exhausted_log_emits_warning_with_advice() {
+        let log_text = "\
+[I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 1234)
+[W 12:05:10.000] [service:kiln-build.dll] voxel store: expansion capped/exhausted (cap 256 MiB, avail 512 MiB)
+";
+        let log = parse_voxel_store_log(log_text);
+        assert!(log.capped_or_exhausted);
+        assert_eq!(log.capped_count, 1);
+
+        let findings = findings_from(&log, &VoxelEnvelopeReport::default());
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].id, "voxel-store-capped");
+        assert_eq!(findings[0].level, Level::Warning);
+        let fix = findings[0].fix.as_ref().expect("advice fix");
+        assert_eq!(fix.kind, FixKind::Advice);
+        assert!(fix.steps.iter().any(|s| s.contains("voxelStoreMaxMiB")));
+
+        let (lines, rf) = report_entries(&log, &VoxelEnvelopeReport::default());
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("capped/exhausted"));
+        assert_eq!(rf.len(), 1);
+        assert_eq!(rf[0].id, "voxel-store-capped");
+        assert_eq!(rf[0].level, Level::Warning);
+    }
+
+    #[test]
+    fn stale_previous_boot_lines_are_ignored_after_clean_restart() {
+        let log_text = "\
+[I 11:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 1000)
+[W 11:05:10.000] [service:kiln-build.dll] voxel store: expansion capped/exhausted (cap 128 MiB)
+[I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 2000)
+[I 12:00:00.500] [kiln] boot complete; handing control to the game
+";
+        let log = parse_voxel_store_log(log_text);
+        assert!(!log.any());
+        assert!(findings_from(&log, &VoxelEnvelopeReport::default()).is_empty());
+    }
+
+    #[test]
+    fn overgrown_local_save_emits_info_and_redacts_display_name_in_report() {
+        let saves = VoxelEnvelopeReport {
+            worlds: vec![WorldVoxelEnvelope {
+                display_name: Some("Alice Private Realm".into()),
+                file: "world0.ksd".into(),
+                path: "/fake/world0.ksd".into(),
+                steam_id: Some("12345".into()),
+                base_count: 35,
+                unique_l6_chunks: 34_000,
+                estimated_l6_mib: 31.4,
+                exceeds_vanilla: true,
+            }],
+            ..VoxelEnvelopeReport::default()
+        };
+
+        let findings = findings_from(&VoxelStoreLogSummary::default(), &saves);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].id, "voxel-store-over-vanilla");
+        assert_eq!(findings[0].level, Level::Info);
+        assert_eq!(findings[0].args.get("worlds").map(String::as_str), Some("Alice Private Realm"));
+
+        // Support report uses slot filename only, never the custom world display name.
+        let (lines, rf) = report_entries(&VoxelStoreLogSummary::default(), &saves);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("world0.ksd"));
+        assert!(!lines[0].contains("Alice Private Realm"));
+        assert_eq!(rf.len(), 1);
+        assert_eq!(rf[0].level, Level::Info);
+        assert!(!rf[0].text.contains("Alice Private Realm"));
+    }
+
+    #[test]
+    fn end_to_end_doctor_scan_and_report_build_wire_voxel_store() {
+        let tmp = std::env::temp_dir().join(format!("kiln-voxel-doc-e2e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let game = tmp.join("game");
+        let data = tmp.join("data");
+        std::fs::create_dir_all(game.join("kiln/logs")).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(game.join("enshrouded.exe"), b"MZ").unwrap();
+
+        let install = crate::game::GameInstall {
+            id: "test-client".into(),
+            kind: GameKind::Client,
+            path: game.clone(),
+            exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID,
+            library: None,
+            platform: crate::game::Platform::Proton,
+            prefix: None,
+            build_id: None,
+            exe_sha256: None,
+            steam_flavor: None,
+            path_mode: crate::game::PathMode::Native,
+            source: "manual".into(),
+        };
+        let dirs = crate::paths::DataDirs::at(data.clone());
+
+        // 1. Clean kiln.log -> zero voxel-store findings in Doctor or Report.
+        std::fs::write(
+            game.join("kiln/logs/kiln.log"),
+            "[I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 42)\n[I 12:00:01.000] [kiln] boot complete; handing control to the game\n",
+        )
+        .unwrap();
+        let scan_clean = crate::doctor::scan(&ScanInput {
+            dirs: &dirs,
+            install: &install,
+            roots: Some(&[]),
+            install_state: None,
+            steam_prefers_system32: None,
+        });
+        assert!(scan_clean.findings.iter().all(|f| f.check != Check::VoxelStore));
+        let rep_clean = crate::report::build(&crate::report::ReportInput {
+            dirs: Some(dirs.clone()),
+            install: Some(install.clone()),
+            roots: Some(Vec::new()),
+            redactor: Some(crate::report::Redactor::new(None, None, None)),
+            ..Default::default()
+        });
+        assert!(rep_clean.findings.iter().all(|f| !f.id.starts_with("voxel-store-")));
+        assert!(!rep_clean.summary.contains("Voxel store:"));
+
+        // 2. kiln.log with expanded + capped/exhausted -> both Warning and Info findings in Doctor and Report.
+        std::fs::write(
+            game.join("kiln/logs/kiln.log"),
+            "\
+[I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 43)
+[I 12:01:00.000] [service:kiln-build.dll] voxel store: expanded (pool #2, +38 MiB, total 76 MiB)
+[I 12:01:00.100] [service:kiln-build.dll] voxel store: world exceeded vanilla limit (chunks 31200)
+[W 12:02:00.000] [service:kiln-build.dll] voxel store: expansion capped/exhausted (cap 256 MiB)
+",
+        )
+        .unwrap();
+        let scan_hit = crate::doctor::scan(&ScanInput {
+            dirs: &dirs,
+            install: &install,
+            roots: Some(&[]),
+            install_state: None,
+            steam_prefers_system32: None,
+        });
+        assert!(scan_hit.findings.iter().any(|f| f.id == "voxel-store-capped" && f.level == Level::Warning));
+        assert!(scan_hit.findings.iter().any(|f| f.id == "voxel-store-over-vanilla" && f.level == Level::Info));
+
+        let rep_hit = crate::report::build(&crate::report::ReportInput {
+            dirs: Some(dirs),
+            install: Some(install),
+            roots: Some(Vec::new()),
+            redactor: Some(crate::report::Redactor::new(None, None, None)),
+            ..Default::default()
+        });
+        assert!(rep_hit.findings.iter().any(|f| f.id == "voxel-store-capped" && f.level == Level::Warning));
+        assert!(rep_hit.findings.iter().any(|f| f.id == "voxel-store-over-vanilla" && f.level == Level::Info));
+        assert!(rep_hit.summary.contains("Voxel store:"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

@@ -56,6 +56,16 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     if (!detail) return { title: f.title || title, text: f.text || text };
     return { title, text: [detail, text].filter(Boolean).join(" ") };
   }
+  if (f.check === "voxel-store") {
+    if (f.args.reason === "capped") {
+      return {
+        title: hasKey(`${base}.cappedTitle`) ? t(`${base}.cappedTitle`, args) : title,
+        text: hasKey(`${base}.capped`) ? t(`${base}.capped`, args) : text,
+      };
+    }
+    const worldsNote = f.args.worlds && hasKey(`${base}.worldsNote`) ? t(`${base}.worldsNote`, args) : "";
+    return { title, text: [text, worldsNote].filter(Boolean).join(" ") };
+  }
   if (f.check !== "game-data") return { title, text };
   const { reason, backupFile } = f.args;
   const mods = f.args.mods ? t(`${base}.affectedMods`, args) : "";

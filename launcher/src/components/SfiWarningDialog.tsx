@@ -7,15 +7,19 @@
 // never acknowledged) sit apart and claim no package is skipped. Nothing here saves, deletes or switches anything off.
 // Kiln Doctor's quick check (0.2.0-dev.33, kind "doctor"): what it found, with Fix (opens the Doctor page at that
 // finding's own confirm; the start is dropped), Play anyway and Cancel. On Deck, Fix opens the desktop Doctor for this session.
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { useGames } from "../api/hooks";
+import * as api from "../api/commands";
+import { qk, useGames } from "../api/hooks";
 import type { DoctorQuick, Preflight } from "../api/commands";
 import { doctorWords } from "../pages/doctor/words";
-import { Banner, Button, Modal } from "../ui";
+import { Banner, Button, Modal, toast } from "../ui";
 import { DeckButton, Dialog } from "../deck/ui";
 import { useT } from "../i18n";
 import { advisoryText, strongest, useStartWarningHost, warningText } from "../shell/sfiWarnings";
 import type { StartAsk } from "../shell/sfiWarnings";
+import { formatOvergrownWorld, MIN_SAFE_KILN_VERSION } from "../shell/voxelGuard";
 import { WithoutModsNote } from "./WithoutModsNote";
 
 type StartWarningKind = StartAsk["kind"];
@@ -160,12 +164,153 @@ export function DeckWarningButtons({ kind, continueLabel, answer }: { kind: Star
   );
 }
 
+/** Pre-vanilla / pre-rollback save-safety confirmation when local worlds exceed vanilla Enshrouded's building-memory limit. */
+function VoxelGuardDialog({
+  ask,
+  deck,
+}: {
+  ask: Extract<StartAsk, { kind: "vanilla-voxel-guard" | "rollback-voxel-guard" }>;
+  deck?: boolean;
+}) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [backingUp, setBackingUp] = useState(false);
+  const [backedUp, setBackedUp] = useState(false);
+
+  const isRollback = ask.kind === "rollback-voxel-guard";
+  const minVersion = ask.report.minSafeKilnVersion || MIN_SAFE_KILN_VERSION;
+  const title = isRollback ? t("voxelGuard.rollback.title") : t("voxelGuard.vanilla.title");
+  const lead = isRollback
+    ? t("voxelGuard.rollback.lead", { version: ask.targetVersion, minVersion })
+    : t("voxelGuard.vanilla.lead", { minVersion });
+  const continueLabel = isRollback ? t("voxelGuard.rollback.continue") : t("voxelGuard.vanilla.continue");
+  const advice = isRollback ? t("voxelGuard.rollback.advice") : t("voxelGuard.vanilla.advice");
+
+  const runBackup = async () => {
+    if (backingUp || backedUp) return;
+    setBackingUp(true);
+    try {
+      const note = isRollback
+        ? t("voxelGuard.rollback.backupNote", { version: ask.targetVersion })
+        : t("voxelGuard.vanilla.backupNote");
+      await api.savesBackup(ask.gameId, note);
+      setBackedUp(true);
+      void qc.invalidateQueries({ queryKey: qk.backups(ask.gameId) });
+      toast.ok(t("voxelGuard.backupDoneTitle"), t("voxelGuard.backupDoneHint"));
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
+  const body = (
+    <div
+      className="k-col"
+      style={{ gap: 10 }}
+      data-testid={isRollback ? "rollback-voxel-guard" : "vanilla-voxel-guard"}
+      data-game={ask.gameId}
+    >
+      <Banner tone="err" title={t("voxelGuard.dangerTitle")}>
+        {lead}
+      </Banner>
+      <div className="k-hint">{t("voxelGuard.affectedHeading", { count: ask.report.worlds.length })}</div>
+      <ul
+        data-testid="voxel-guard-worlds"
+        tabIndex={0}
+        style={{
+          maxHeight: 220,
+          overflowY: "auto",
+          margin: 0,
+          padding: "0 4px 0 18px",
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+        }}
+      >
+        {ask.report.worlds.map((w) => (
+          <li key={w.path || w.file} data-testid="voxel-guard-world">
+            <strong>{formatOvergrownWorld(w, t)}</strong>
+          </li>
+        ))}
+      </ul>
+      {backedUp ? (
+        <Banner tone="ok" title={t("voxelGuard.backupDoneTitle")}>
+          <span data-testid="voxel-guard-backup-done">{t("voxelGuard.backupDoneHint")}</span>
+        </Banner>
+      ) : (
+        <div className="k-hint">{advice}</div>
+      )}
+    </div>
+  );
+
+  if (deck) {
+    return (
+      <Dialog
+        key={ask.id}
+        name={isRollback ? "rollback-voxel-guard" : "vanilla-voxel-guard"}
+        title={title}
+        onClose={() => ask.answer(false)}
+        backLabel={t("common.cancel")}
+        wide
+        buttons={<>
+          <DeckButton autoFocus onClick={() => ask.answer(false)}>{t("common.cancel")}</DeckButton>
+          <DeckButton disabled={backingUp || backedUp} onClick={() => void runBackup()}>
+            {backingUp ? t("voxelGuard.backingUp") : backedUp ? t("voxelGuard.backedUp") : t("voxelGuard.backupFirst")}
+          </DeckButton>
+          <DeckButton danger onClick={() => ask.answer(true)}>{continueLabel}</DeckButton>
+        </>}
+      >
+        {body}
+      </Dialog>
+    );
+  }
+
+  return (
+    <Modal
+      key={ask.id}
+      open
+      title={title}
+      onClose={() => ask.answer(false)}
+      width={600}
+      footer={<>
+        <Button
+          onClick={() => void runBackup()}
+          loading={backingUp}
+          disabled={backedUp}
+          data-testid="voxel-guard-backup"
+        >
+          {backedUp ? t("voxelGuard.backedUp") : t("voxelGuard.backupFirst")}
+        </Button>
+        <Button
+          variant="primary"
+          data-autofocus=""
+          onClick={() => ask.answer(false)}
+          data-testid="voxel-guard-cancel"
+        >
+          {t("common.cancel")}
+        </Button>
+        <Button
+          variant="danger"
+          onClick={() => ask.answer(true)}
+          data-testid="voxel-guard-continue"
+        >
+          {continueLabel}
+        </Button>
+      </>}
+    >
+      {body}
+    </Modal>
+  );
+}
+
 /** The desktop dialog (mounted once in the shell). */
 export function SfiWarningHost() {
   const t = useT();
   const ask = useStartWarningHost();
   if (!ask) return null;
   if (ask.kind === "doctor") return <DoctorQuickDialog ask={ask} />;
+  if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog ask={ask} />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
   const title = t(ask.kind === "no-profile" ? "play.noProfileLoaded" : unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");
@@ -185,6 +330,7 @@ export function DeckSfiWarningHost() {
   const ask = useStartWarningHost();
   if (!ask) return null;
   if (ask.kind === "doctor") return <DoctorQuickDialog ask={ask} deck />;
+  if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog ask={ask} deck />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
   const title = t(ask.kind === "no-profile" ? "play.noProfileLoaded" : unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");

@@ -36,6 +36,7 @@ export const qk = {
   saveArchiveSlots: (g: GameId, a: string) => ["saves_archive_slots", g, a] as const,
   profileSaves: (g: GameId) => ["saves_profile_status", g] as const,
   saveTransferSummary: (g: GameId) => ["saves_transfer_summary", g] as const,
+  voxelEnvelope: (g: GameId) => ["saves_voxel_envelope", g] as const,
   backups: (g: GameId) => ["saves_backups", g] as const,
   pending: (g: GameId) => ["modpack_pending", g] as const,
   dataFolder: ["data_folder_get"] as const,

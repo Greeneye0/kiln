@@ -2891,7 +2891,7 @@ export interface FoundReport {
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
@@ -2926,7 +2926,7 @@ export interface DoctorFix {
   blocked?: string;
 }
 export interface DoctorFinding {
-  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library. */
+  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla. */
   id: string;
   check: DoctorCheck;
   level: "problem" | "warning" | "info";
@@ -3417,6 +3417,25 @@ export const savesInspectTransfer = (gameId: GameId, path: string) =>
 export const savesImportTransfer = (gameId: GameId, path: string, allowOverwrite: boolean) =>
   call<TransferImportResult>("saves_import_transfer", { gameId, path, allowOverwrite });
 
+export interface WorldVoxelEnvelope {
+  displayName?: string | null;
+  file: string;
+  path: string;
+  steamId?: string | null;
+  baseCount: number;
+  uniqueL6Chunks: number;
+  estimatedL6Mib: number;
+  exceedsVanilla: boolean;
+}
+export interface VoxelEnvelopeReport {
+  worlds: WorldVoxelEnvelope[];
+  chunkThreshold: number;
+  mibThreshold: number;
+  minSafeKilnVersion: string;
+}
+export const savesVoxelEnvelope = (gameId: GameId) =>
+  call<VoxelEnvelopeReport>("saves_voxel_envelope", { gameId });
+
 // editor.rs (the vendored Save Editor's commands)
 const bytes = (data: Uint8Array | number[]) => (data instanceof Uint8Array ? Array.from(data) : data);
 export const editorListSaves = () => call<EditorSaveFile[]>("editor_list_saves");
@@ -3747,7 +3766,7 @@ export const COMMANDS = [
   "saves_list", "saves_backups", "saves_backup", "saves_restore", "saves_delete",
   "saves_slots", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
   "saves_profile_status", "saves_profile_set_isolation",
-  "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer",
+  "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope",
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",
   "editor_game_running", "editor_backup_file", "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups",
   "editor_storage_read", "editor_return_storage",

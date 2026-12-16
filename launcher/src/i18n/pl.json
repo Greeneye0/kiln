@@ -7546,7 +7546,9 @@
       "other": "{count} pliku"
     },
     "kilnDataBadge": "Dane Kiln",
-    "steamCloudBadge": "Steam Cloud"
+    "steamCloudBadge": "Steam Cloud",
+    "needsKilnBadge": "Wymaga Kiln 33.10+",
+    "needsKilnTip": "Ten świat przekroczył standardowy limit pamięci budowania Enshrouded. Kiln {version}+ automatycznie ją rozszerza, a gracze bez Kiln nie mogą do niego dołączyć."
   },
   "ticks": {
     "now": "teraz",
@@ -10313,6 +10315,13 @@
           "many": "Twoja biblioteka zawiera {count} plików środowiska uruchomieniowego Kiln lub .NET zaimportowanych jako mody ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść.",
           "other": "Twoja biblioteka zawiera {count} pliku środowiska uruchomieniowego Kiln lub .NET zaimportowanego jako mod ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść."
         }
+      },
+      "voxel-store": {
+        "title": "Świat przekracza standardową pamięć budowania",
+        "text": "Ten świat przekroczył limit pamięci budowania standardowego Enshrouded. Kiln {version}+ automatycznie rozszerza pamięć budowania. Gracze bez Kiln nie mogą dołączyć, a przed uruchomieniem gry bez Kiln wykonaj kopię zapasową zapisów.",
+        "worldsNote": "Dotyczy lokalnych zapisów: {worlds}.",
+        "cappedTitle": "Rozszerzenie pamięci budowania osiągnęło limit",
+        "capped": "Podczas ostatniej sesji Kiln nie mógł dalej rozszerzyć pamięci budowania Enshrouded, ponieważ komputer osiągnął rezerwę wolnego RAM-u lub limit {setting} w {config}. Zamknij ciężkie aplikacje lub zwiększ {setting}, aby duże światy ładowały się bezpiecznie."
       }
     },
     "steps": {
@@ -10329,7 +10338,8 @@
         "shroudforgeOff": "Uruchom grę i otwórz MODS > Mods > ShroudForge.\nWłącz {mods}, a następnie uruchom grę ponownie.\nMożesz też usunąć ręcznie umieszczony folder z mods/ i dodać mod przez „Dodaj mody”, aby zarządzał nim Kiln.",
         "shroudforgeOffServer": "Usuń ręcznie umieszczony folder dla {mods} z mods/ na serwerze.\nDodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię, a następnie uruchom serwer ponownie."
       },
-      "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie."
+      "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",
+      "voxel-store": "Zamknij aplikacje zużywające dużo pamięci (np. przeglądarki lub inne gry) przed wczytaniem dużych światów, aby Kiln miał wystarczająco wolnego RAM-u.\nJeśli ustawiono ręczny limit, otwórz {config} i zwiększ {setting} (lub ustaw 0, aby automatycznie korzystać z dostępnego RAM-u)."
     },
     "change": {
       "move": "Przenosi {file} do kopii zapasowych Kiln Doctor.",
@@ -10597,6 +10607,35 @@
       "doctorUndo": "Cofnij na stronie Doctor przywraca to.",
       "doctorPutBack": "Przywraca {file} do folderu gry.",
       "doctorChainBack": "Ponownie włącza linię {line} w kiln/chain.ini."
+    }
+  },
+  "voxelGuard": {
+    "dangerTitle": "Ryzyko trwałego uszkodzenia świata przy autozapisie",
+    "affectedHeading": {
+      "one": "Świat objęty ostrzeżeniem ({count}):",
+      "few": "Światy objęte ostrzeżeniem ({count}):",
+      "many": "Światy objęte ostrzeżeniem ({count}):",
+      "other": "Światy objęte ostrzeżeniem ({count}):"
+    },
+    "worldItem": "{name} ({altars} ołtarzy, ~{chunks:N0} chunków)",
+    "backupFirst": "Najpierw utwórz kopię zapisów",
+    "backingUp": "Tworzenie kopii…",
+    "backedUp": "Kopia zapisów utworzona",
+    "backupDoneTitle": "Kopia zapisana",
+    "backupDoneHint": "Twoje zapisy zostały zabezpieczone. Możesz je w każdej chwili przywrócić w Zapisy → Kopie zapasowe.",
+    "vanilla": {
+      "title": "Światy przekraczają limit wersji vanilla Enshrouded",
+      "lead": "Te światy przekroczyły limit pamięci budowania wersji vanilla Enshrouded. Otwarcie ich bez Kiln {minVersion}+ po cichu usunie bloki lub rozmaże tekstury i trwale utraci fragmenty przy kolejnym autozapisie.",
+      "advice": "Utwórz teraz kopię zapasową (lub w Zapisy → Kopie zapasowe → Utwórz kopię teraz) i w wersji vanilla otwieraj wyłącznie mniejsze światy.",
+      "continue": "Uruchom vanilla mimo to",
+      "backupNote": "Przed uruchomieniem w wersji vanilla"
+    },
+    "rollback": {
+      "title": "Starszy Kiln nie wczyta dużych światów",
+      "lead": "Kiln {version} jest starszy niż {minVersion} i nie rozszerza pamięci budowania Enshrouded. Otwarcie tych światów w tej wersji po cichu usunie bloki lub rozmaże tekstury i trwale utraci fragmenty przy kolejnym autozapisie.",
+      "advice": "Utwórz teraz kopię zapasową (lub w Zapisy → Kopie zapasowe → Utwórz kopię teraz) przed przełączeniem na starszą wersję Kiln.",
+      "continue": "Kontynuuj cofnięcie mimo to",
+      "backupNote": "Przed cofnięciem do Kiln {version}"
     }
   }
 }

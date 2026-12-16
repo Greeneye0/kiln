@@ -1154,7 +1154,7 @@ pub enum Level {
 pub struct Finding {
     /// Stable name: `not-installed`, `proxy-not-kiln`, `files-missing`, `files-changed`, `not-loaded`,
     /// `proton-override`, `proton-chained-override`, `unknown-build`, `safe-idle`, `own-loader`, `loader-in-folder`, `unlisted-mods`,
-    /// `runtime-in-library`,
+    /// `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`,
     /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
@@ -3955,6 +3955,24 @@ pub fn build(input: &ReportInput) -> Report {
         }
     } else {
         let _ = writeln!(ls, "kiln.log:      none");
+    }
+    {
+        let voxel_log = kiln_text
+            .as_deref()
+            .map(crate::doctor::voxel_store::parse_voxel_store_log)
+            .unwrap_or_default();
+        let voxel_saves = install
+            .as_ref()
+            .filter(|i| i.kind == GameKind::Client)
+            .map(|i| crate::saves::voxel_envelope::scan_install_in(i, &roots))
+            .unwrap_or_default();
+        let (voxel_lines, voxel_findings) = crate::doctor::voxel_store::report_entries(&voxel_log, &voxel_saves);
+        for line in voxel_lines {
+            let _ = writeln!(ls, "{}", redact(&line, cx.red));
+        }
+        for f in voxel_findings {
+            cx.find(&f.id, f.level, f.text);
+        }
     }
     if !facts.running && install.as_ref().is_none_or(|i| i.kind == GameKind::Client) {
         let platform = facts.platform.unwrap_or(if cfg!(windows) { Platform::Windows } else { Platform::Proton });

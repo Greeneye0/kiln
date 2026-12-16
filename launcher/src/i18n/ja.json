@@ -5850,7 +5850,9 @@
       "other": "{count} ファイル"
     },
     "kilnDataBadge": "Kiln データ",
-    "steamCloudBadge": "Steam クラウド"
+    "steamCloudBadge": "Steam クラウド",
+    "needsKilnBadge": "Kiln 33.10+ が必要",
+    "needsKilnTip": "このワールドは Enshrouded バニラの建築メモリ上限を超えています。Kiln {version}+ が自動で拡張しますが、Kiln 未導入のプレイヤーは参加できません。"
   },
   "ticks": {
     "now": "現在",
@@ -8290,6 +8292,13 @@
         "text": {
           "other": "ライブラリに Mod として取り込まれた Kiln または .NET ランタイムファイルが {count} 個あります（{files}）。これらは Mod ではなく一覧を煩雑にします。ゲームを終了し、プロファイルに追加されたものがあれば削除したうえで、設定 > Mod とプロファイル > ライブラリ > 整理を実行してください。"
         }
+      },
+      "voxel-store": {
+        "title": "ワールドがバニラの建築メモリ上限を超えています",
+        "text": "このワールドは Enshrouded バニラの建築メモリ上限を超えています。Kiln {version}+ が自動で建築メモリを拡張します。Kiln 未導入のプレイヤーは参加できません。Kiln なしでゲームを開く前に必ずセーブをバックアップしてください。",
+        "worldsNote": "対象のローカルセーブ: {worlds}。",
+        "cappedTitle": "建築メモリの拡張が上限に達しました",
+        "capped": "前回のセッションで、PC の空き RAM 確保分または {config} の {setting} 上限に達したため、Kiln は Enshrouded の建築メモリをこれ以上拡張できませんでした。重いアプリを閉じるか {setting} を引き上げてください。"
       }
     },
     "steps": {
@@ -8306,7 +8315,8 @@
         "shroudforgeOff": "ゲームを起動し、MODS > Mods > ShroudForge を開きます。\n{mods} をオンにして、ゲームを再起動します。\nまたは、Kiln に管理させる場合は mods/ から手動配置のフォルダーを削除し、「Mod を追加」から追加してください。",
         "shroudforgeOffServer": "サーバーの mods/ から {mods} の手動配置フォルダーを削除します。\n「Mod を追加」から追加して Kiln に有効なコピーを配置させ、サーバーを再起動します。"
       },
-      "runtime-in-library": "これらのランタイム DLL のいずれかがプロファイルに追加されている場合は、先にプロファイルから削除してください。\nEnshrouded を終了し、設定 > Mod とプロファイル > ライブラリ で「整理」をクリックして未使用のコピーを削除します。"
+      "runtime-in-library": "これらのランタイム DLL のいずれかがプロファイルに追加されている場合は、先にプロファイルから削除してください。\nEnshrouded を終了し、設定 > Mod とプロファイル > ライブラリ で「整理」をクリックして未使用のコピーを削除します。",
+      "voxel-store": "大きなワールドを読み込む前に、ブラウザや他のゲームなどメモリを多く使うアプリを閉じて空き RAM を確保してください。\n手動上限を設定している場合は {config} を開き、{setting} を増やすか 0 に設定してシステム RAM に合わせて自動拡張させてください。"
     },
     "change": {
       "move": "{file} を Kiln Doctor のバックアップに移します。",
@@ -8560,6 +8570,32 @@
       "doctorUndo": "Doctor ページの「元に戻す」で戻せます。",
       "doctorPutBack": "{file} をゲームフォルダーに戻します。",
       "doctorChainBack": "kiln/chain.ini の {line} 行を再びオンにします。"
+    }
+  },
+  "voxelGuard": {
+    "dangerTitle": "オートセーブでワールドが永久に破損する恐れがあります",
+    "affectedHeading": {
+      "other": "対象のワールド ({count}):"
+    },
+    "worldItem": "{name} (祭壇 {altars} 基、約 {chunks:N0} チャンク)",
+    "backupFirst": "先にセーブをバックアップ",
+    "backingUp": "バックアップ中…",
+    "backedUp": "セーブをバックアップ済み",
+    "backupDoneTitle": "バックアップを保存しました",
+    "backupDoneHint": "セーブのバックアップが完了しました。セーブ → バックアップからいつでも復元できます。",
+    "vanilla": {
+      "title": "ワールドが Enshrouded バニラの上限を超えています",
+      "lead": "これらのワールドは Enshrouded バニラの建築メモリ上限を超えています。Kiln {minVersion}+ なしで開くと、ブロックが静かに欠落したりテクスチャが乱れたりし、次のオートセーブで永久に失われます。",
+      "advice": "今すぐバックアップするか（または セーブ → バックアップ → 今すぐバックアップ）、バニラ起動中は小さいワールドだけを開いてください。",
+      "continue": "それでもバニラで起動",
+      "backupNote": "バニラ起動前のバックアップ"
+    },
+    "rollback": {
+      "title": "古い Kiln では大規模ワールドを読み込めません",
+      "lead": "Kiln {version} は {minVersion} より古く、Enshrouded の建築メモリを拡張しません。このバージョンで該当ワールドを開くと、ブロックが静かに欠落したりテクスチャが乱れたりし、次のオートセーブで永久に失われます。",
+      "advice": "古い Kiln へ切り替える前に、今すぐセーブをバックアップしてください（セーブ → バックアップ → 今すぐバックアップ）。",
+      "continue": "それでもロールバックを続行",
+      "backupNote": "Kiln {version} へロールバックする前のバックアップ"
     }
   }
 }

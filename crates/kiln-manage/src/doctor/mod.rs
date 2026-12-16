@@ -32,6 +32,7 @@ pub mod server;
 mod mixed;
 mod stale_backup;
 mod transaction;
+pub mod voxel_store;
 pub use transaction::{repair, undo};
 use transaction::read_history;
 #[cfg(test)]
@@ -89,6 +90,8 @@ pub enum Check {
     MixedComponents,
     /// Kiln runtime or .NET runtime DLLs mistakenly imported into the mod Library (KR-ZY7P).
     RuntimeInLibrary,
+    /// Dynamic Solid VoxelStore expansion or worlds exceeding vanilla's building-memory envelope (0.2.0-dev.33.10+).
+    VoxelStore,
 }
 
 /// Who carries a fix out.
@@ -179,7 +182,7 @@ pub struct Fix {
 pub struct DoctorFinding {
     /// Stable IDs include `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
     /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`, `mixed-components`,
-    /// `mod-cook`, `runtime-in-library`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
+    /// `mod-cook`, `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -392,6 +395,7 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
     if install.platform == Platform::Windows && input.steam_prefers_system32 == Some(true) {
         findings.push(steam_system32_finding());
     }
+    findings.extend(voxel_store::check(input));
     let history = read_history(game);
     let history_problem = history.as_ref().err().map(|_| "Kiln Doctor could not read its repair history. It will leave your files alone.".to_string());
     skipped.extend(history_problem.clone());
@@ -2504,6 +2508,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::StartupLoader => "check startup loader",
                 Check::MixedComponents => "review mixed loader components",
                 Check::RuntimeInLibrary => "clean up runtime DLLs in Library",
+                Check::VoxelStore => "check building memory",
             };
             format!("{label} ({})", f.id)
         })

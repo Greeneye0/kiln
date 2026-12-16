@@ -7525,7 +7525,9 @@
       "other": "{count} files"
     },
     "kilnDataBadge": "Kiln data",
-    "steamCloudBadge": "Steam Cloud"
+    "steamCloudBadge": "Steam Cloud",
+    "needsKilnBadge": "Needs Kiln 33.10+",
+    "needsKilnTip": "This world grew past Enshrouded's vanilla building memory. Kiln {version}+ expands building memory automatically, and players without Kiln cannot join it."
   },
   "ticks": {
     "now": "now",
@@ -10138,6 +10140,13 @@
           "one": "Your Library holds {count} Kiln or .NET runtime file imported as a mod ({files}). It is not a mod and clutters your mod list. Close the game, remove it if it was added to a profile, then open Settings > Mods & profiles > Library > Clean up.",
           "other": "Your Library holds {count} Kiln or .NET runtime files imported as mods ({files}). They are not mods and clutter your mod list. Close the game, remove any that were added to a profile, then open Settings > Mods & profiles > Library > Clean up."
         }
+      },
+      "voxel-store": {
+        "title": "World exceeds vanilla building memory",
+        "text": "This world grew past Enshrouded's vanilla building-memory limit. Kiln {version}+ expands building memory automatically. Players without Kiln cannot join it, and back up your saves before ever opening the game without Kiln.",
+        "worldsNote": "Affected local saves: {worlds}.",
+        "cappedTitle": "Building memory expansion hit its limit",
+        "capped": "During the last session, Kiln could not expand Enshrouded's building memory further because the PC hit its free RAM reserve or the {setting} cap in {config}. Close heavy apps or raise {setting} so large worlds can load safely."
       }
     },
     "steps": {
@@ -10154,7 +10163,8 @@
         "shroudforgeOff": "Start the game and open MODS > Mods > ShroudForge.\nSwitch on {mods}, then restart the game.\nOr, to let Kiln manage the mod instead, remove its hand-placed folder from mods/ and add the mod with Add mods.",
         "shroudforgeOffServer": "Remove the hand-placed folder for {mods} from mods/ on the server.\nAdd the mod with Add mods so Kiln places its own copy, switched on, then restart the server."
       },
-      "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies."
+      "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.",
+      "voxel-store": "Close memory-heavy apps (such as browsers or other games) before loading large worlds so Kiln has enough free RAM.\nIf you set a manual cap, open {config} and raise {setting} (or set it to 0 to use available system RAM automatically)."
     },
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",
@@ -10421,5 +10431,32 @@
     "symbol": "Game function: {symbol}",
     "changedBy": "Changed by {module}",
     "path": "File: {path}"
+  },
+  "voxelGuard": {
+    "dangerTitle": "Risk of permanent world damage on autosave",
+    "affectedHeading": {
+      "one": "Affected world ({count}):",
+      "other": "Affected worlds ({count}):"
+    },
+    "worldItem": "{name} ({altars} altars, ~{chunks:N0} chunks)",
+    "backupFirst": "Back up saves first",
+    "backingUp": "Backing up…",
+    "backedUp": "Saves backed up",
+    "backupDoneTitle": "Backup saved",
+    "backupDoneHint": "Your saves are backed up. You can restore anytime under Saves → Backups.",
+    "vanilla": {
+      "title": "Worlds exceed Enshrouded's vanilla limit",
+      "lead": "These worlds grew past Enshrouded's vanilla building-memory limit. Opening them without Kiln {minVersion}+ will silently drop blocks or smear textures and permanently lose pieces on the next autosave.",
+      "advice": "Back up your saves now (or under Saves → Backups → Back up now) and only open smaller worlds while running vanilla.",
+      "continue": "Launch vanilla anyway",
+      "backupNote": "Before launching vanilla"
+    },
+    "rollback": {
+      "title": "Older Kiln cannot load large worlds",
+      "lead": "Kiln {version} is older than {minVersion} and does not expand Enshrouded's building memory. Opening these worlds on it will silently drop blocks or smear textures and permanently lose pieces on the next autosave.",
+      "advice": "Back up your saves now (or under Saves → Backups → Back up now) before switching to an older Kiln version.",
+      "continue": "Continue rollback anyway",
+      "backupNote": "Before rolling back to Kiln {version}"
+    }
   }
 }

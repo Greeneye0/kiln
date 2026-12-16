@@ -11,6 +11,7 @@ import type {
   NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, SaveBackup, SaveSlot,
   LogicalSaveSlot, SaveArchive, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
   TransferScope, TransferProfileMeta, TransferSummary, TransferExportResult, TransferInspectResult, TransferImportResult,
+  WorldVoxelEnvelope, VoxelEnvelopeReport,
   SchemaSnapshot, ServerInstance, ServerSpec, ServerStatus, Task, TaskState, StartMode, StartSettings, StartSetup, RunnerInfo, BuildCheck,
 } from "./commands";
 import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSetting } from "./commands";
@@ -1096,6 +1097,7 @@ const defaultSaveSlots = (): SaveSlot[] => [
   { kind: "world", file: "3ad85aea-1", path: "userdata/12345678/1203620/remote/3ad85aea-1", modified: "2026-11-04T09:30:00Z", size: 2_880_000, steamId: "12345678" },
   { kind: "character", file: "characters", path: "userdata/12345678/1203620/remote/characters", modified: "2026-11-04T09:40:00Z", size: 96_220, steamId: "12345678" },
 ];
+const mockVoxelEnvelopes: Record<string, WorldVoxelEnvelope[]> = {};
 
 function gameSaveFiles(gameId: string): SaveSlot[] {
   return (liveSaveFiles[gameId] ??= defaultSaveSlots());
@@ -3305,6 +3307,17 @@ const handlers: Record<string, Handler> = {
       steamCloudWarning: result.steamCloudWarning,
     } satisfies TransferImportResult;
   },
+  saves_voxel_envelope: (a) => {
+    const gid = S(a.gameId);
+    gameOf(gid);
+    const worlds = (mockVoxelEnvelopes[gid] ?? []).filter((w) => w.exceedsVanilla);
+    return {
+      worlds: clone(worlds),
+      chunkThreshold: 25_000,
+      mibThreshold: 26.0,
+      minSafeKilnVersion: "0.2.0-dev.33.10",
+    } satisfies VoxelEnvelopeReport;
+  },
 
   // modpack (the refusal banner on Play); servers: the server mock handlers below override these
   modpack_pending: () => pendingLastServer(),
@@ -4575,6 +4588,40 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   pickTransfer: (path: string | null) => { queuedTransferPickPath = path; },
   seedTransferBundle: (path: string, bundle: MockTransferBundle) => { mockTransferBundles.set(path, bundle); },
   kilnDataFiles: (gameId = "client-steam") => clone(gameKilnData(gameId)),
+  setVoxelEnvelope: (worlds: WorldVoxelEnvelope[], gameId = "client-steam") => {
+    mockVoxelEnvelopes[gameId] = clone(worlds);
+    emitGame(gameId, "status");
+  },
+  setSaveFiles: (files: SaveSlot[], gameId = "client-steam") => {
+    liveSaveFiles[gameId] = clone(files);
+    emitGame(gameId, "status");
+  },
+  setRuntimeBundles: (versions: string[], installed?: string, gameId = "client-steam") => {
+    bundles.length = 0;
+    versions.forEach((version, i) => {
+      const kiln = version.split("+")[0];
+      bundles.push({
+        version,
+        kiln,
+        file: `runtime/kiln-runtime-${version}.zip`,
+        sha256: hex(`rt-${version}`),
+        created: new Date(Date.UTC(2026, 11, 16 - i, 12, 0, 0)).toISOString(),
+        sides: ["server", "client"],
+        components: ["core", "admin", "emf", "eml", "samples"],
+        parts: [mockPart("core"), mockPart("admin", ["server"]), mockPart("emf"), mockPart("eml"), mockPart("samples", ["server"], false)],
+      });
+    });
+    if (installed && runtime[gameId]?.receipt) {
+      runtime[gameId] = {
+        ...runtime[gameId],
+        receipt: {
+          ...runtime[gameId].receipt!,
+          runtime: { ...runtime[gameId].receipt!.runtime, version: installed },
+        },
+      };
+    }
+    emitGame(gameId, "status");
+  },
 };
 
 // Deterministic browser fixture for the missing Shroudlink client addon.

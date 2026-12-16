@@ -27,6 +27,7 @@ pub mod archive;
 pub mod editor_storage;
 pub mod profile_saves;
 pub mod transfer;
+pub mod voxel_envelope;
 
 pub const KEEP: usize = 10;
 pub const BACKUP_JSON: &str = "backup.json";

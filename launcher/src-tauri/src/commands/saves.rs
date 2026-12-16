@@ -12,6 +12,7 @@ use kiln_manage::saves::transfer::{
     self, TransferExportResult, TransferImportResult, TransferInspectResult, TransferScope,
     TransferSummary,
 };
+use kiln_manage::saves::voxel_envelope::{self, VoxelEnvelopeReport};
 use kiln_manage::saves::{self, BackupReason, SaveBackup, SaveSlot};
 use std::path::PathBuf;
 use tauri::AppHandle;
@@ -19,6 +20,11 @@ use tauri::AppHandle;
 #[tauri::command]
 pub async fn saves_list(game_id: String) -> Result<Vec<SaveSlot>, Error> {
     blocking(move || saves::list(&crate::state::game(&game_id)?)).await
+}
+
+#[tauri::command]
+pub async fn saves_voxel_envelope(game_id: String) -> Result<VoxelEnvelopeReport, Error> {
+    blocking(move || Ok(voxel_envelope::scan_install(&crate::state::game(&game_id)?))).await
 }
 
 #[tauri::command]

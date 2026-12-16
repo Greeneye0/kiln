@@ -26,14 +26,16 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import * as api from "../api/commands";
-import type { BuildCheck, DoctorFinding, DoctorQuick, GameId, KilnError, LaunchRequest, LaunchResult, Preflight, StartWarning } from "../api/commands";
+import type { BuildCheck, DoctorFinding, DoctorQuick, GameId, KilnError, LaunchRequest, LaunchResult, Preflight, StartWarning, VoxelEnvelopeReport } from "../api/commands";
 import { t } from "../i18n";
 
 type StartWarningRequest =
   | { kind: "no-profile" }
   | { kind: "sfi"; preflight: Preflight; round: number }
   | { kind: "unverified-build"; build: string }
-  | { kind: "doctor"; quick: DoctorQuick };
+  | { kind: "doctor"; quick: DoctorQuick }
+  | { kind: "vanilla-voxel-guard"; gameId: GameId; report: VoxelEnvelopeReport }
+  | { kind: "rollback-voxel-guard"; gameId: GameId; targetVersion: string; report: VoxelEnvelopeReport };
 
 export type StartAsk = StartWarningRequest & { id: number; answer: (go: boolean) => void };
 
@@ -59,6 +61,16 @@ function queueStartWarning(warning: StartWarningRequest): Promise<boolean> {
 
 export function askStartWarnings(preflight: Preflight, round = 0): Promise<boolean> {
   return queueStartWarning({ kind: "sfi", preflight, round });
+}
+
+/** Pre-vanilla launch warning when local saves exceed vanilla Enshrouded's building-memory envelope. */
+export function askVanillaVoxelGuard(gameId: GameId, report: VoxelEnvelopeReport): Promise<boolean> {
+  return queueStartWarning({ kind: "vanilla-voxel-guard", gameId, report });
+}
+
+/** Pre-rollback warning when switching/rolling back Kiln below 0.2.0-dev.33.10 with overgrown local saves. */
+export function askRollbackVoxelGuard(gameId: GameId, targetVersion: string, report: VoxelEnvelopeReport): Promise<boolean> {
+  return queueStartWarning({ kind: "rollback-voxel-guard", gameId, targetVersion, report });
 }
 
 /** With Kiln installed but no profile selected, starting with just the game folder is a choice, not a fallback. */
@@ -148,6 +160,8 @@ export interface StartIo {
   gameBuild?: (gameId: GameId) => Promise<BuildCheck | null>;
   /** Kiln Doctor's quick check (none: not asked). */
   doctorQuick?: (gameId: GameId) => Promise<DoctorQuick | null>;
+  /** Local save voxel-envelope check for vanilla starts (none: not asked). */
+  voxelEnvelope?: (gameId: GameId) => Promise<VoxelEnvelopeReport | null>;
   play: (gameId: GameId, req: LaunchRequest) => Promise<LaunchResult>;
   confirm: (gameId: GameId, token: string, req: LaunchRequest) => Promise<LaunchResult>;
   cancel: (gameId: GameId, token: string) => Promise<boolean>;
@@ -156,6 +170,7 @@ const apiIo: StartIo = {
   backUpSaves: async () => (await api.appSettingsGet()).backUpSaves !== false,
   gameBuild: async (gameId) => (await api.gameStatus(gameId)).build ?? null,
   doctorQuick: api.doctorQuick,
+  voxelEnvelope: api.savesVoxelEnvelope,
   play: api.launchPlay,
   confirm: api.launchConfirm,
   cancel: api.launchCancel,
@@ -166,12 +181,18 @@ const apiIo: StartIo = {
  *  drops the token and rejects with canceledStart(); any other failure rejects as it came (its token cancelled, in
  *  case the confirm never reached the backend). `gameId` travels with the call: never a closure's game. */
 export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, ask: typeof askStartWarnings = askStartWarnings, io: StartIo = apiIo, askBuild = askUnverifiedBuild,
-  askDoctor = askDoctorQuick): Promise<LaunchResult> {
+  askDoctor = askDoctorQuick, askVoxel = askVanillaVoxelGuard): Promise<LaunchResult> {
   // A retry/preflight may carry an earlier answer. Only this invocation's actual Continue can acknowledge this start.
   req = { ...req };
   delete req.unverifiedBuild;
   // the player's switch for Play's own copy of the saves: the prepare and its confirm carry the same request
   req = withSaveBackup(req, io.backUpSaves ? await io.backUpSaves().catch(() => true) : true);
+  if (req.mode === "vanilla" && io.voxelEnvelope) {
+    const report = await io.voxelEnvelope(gameId).catch(() => null);
+    if (report && report.worlds.length > 0) {
+      if (!(await askVoxel(gameId, report))) throw canceledStart();
+    }
+  }
   if (req.mode === "profile" || req.mode === "once") {
     const build = await io.gameBuild?.(gameId).catch(() => null);
     if (build && !build.known && (build.policy ?? "ask") === "ask") {

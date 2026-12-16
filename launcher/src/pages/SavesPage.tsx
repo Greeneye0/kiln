@@ -10,6 +10,7 @@ import { ArchiveSlotModal, ProfileSavesCard, SaveArchivesCard, formatSlotLabel }
 import { SaveBackups } from "../components/SaveBackups";
 import { SaveTransferCard } from "../components/SaveTransfer";
 import { useT, type TFunction } from "../i18n";
+import { matchWorldEnvelope, MIN_SAFE_KILN_VERSION } from "../shell/voxelGuard";
 import { Badge, Banner, Button, Card, EmptyState, Menu, Page, PageHeader, Table, errorText, fmtAgo, fmtBytes, toast, type Column } from "../ui";
 
 /** A slot's kind as a word (lower case: the Badge capitalizes it). */
@@ -30,6 +31,7 @@ export default function SavesPage() {
   const rawFiles = useQuery({ queryKey: qk.saves(game?.id ?? ""), queryFn: () => api.savesList(game!.id), enabled: !!game });
   const logicalSlots = useQuery({ queryKey: qk.saveSlots(game?.id ?? ""), queryFn: () => api.savesSlots(game!.id), enabled: !!game });
   const profileSaves = useQuery({ queryKey: qk.profileSaves(game?.id ?? ""), queryFn: () => api.savesProfileStatus(game!.id), enabled: !!game });
+  const voxelEnvelope = useQuery({ queryKey: qk.voxelEnvelope(game?.id ?? ""), queryFn: () => api.savesVoxelEnvelope(game!.id), enabled: !!game });
   const [archiving, setArchiving] = useState<{ slot: LogicalSaveSlot; freeSlot: boolean } | null>(null);
 
   if (!game) return <Page><PageHeader title={t("saves.title")} sub={t("saves.noGame")} /></Page>;
@@ -41,6 +43,7 @@ export default function SavesPage() {
     qc.invalidateQueries({ queryKey: qk.saveArchives(game.id) });
     qc.invalidateQueries({ queryKey: qk.profileSaves(game.id) });
     qc.invalidateQueries({ queryKey: qk.saveTransferSummary(game.id) });
+    qc.invalidateQueries({ queryKey: qk.voxelEnvelope(game.id) });
     qc.invalidateQueries({ queryKey: qk.backups(game.id) });
     void qc.resetQueries({ queryKey: ["saves_archive_slots", game.id] });
   };
@@ -60,17 +63,27 @@ export default function SavesPage() {
       key: "name",
       header: t("saves.col.save"),
       width: "minmax(0, 1.5fr)",
-      render: (s) => (
-        <span className="k-row" style={{ gap: 6, minWidth: 0 }}>
-          <span className={s.displayName ? "k-ellipsis" : "k-mono k-ellipsis"} style={{ fontWeight: 500 }}>
-            {s.displayName ?? s.primaryFile}
+      render: (s) => {
+        const over = matchWorldEnvelope(s, voxelEnvelope.data?.worlds);
+        const minVersion = voxelEnvelope.data?.minSafeKilnVersion ?? MIN_SAFE_KILN_VERSION;
+        const tip = over ? t("saves.needsKilnTip", { version: minVersion }) : undefined;
+        return (
+          <span className="k-row" style={{ gap: 6, minWidth: 0 }}>
+            <span className={s.displayName ? "k-ellipsis" : "k-mono k-ellipsis"} style={{ fontWeight: 500 }}>
+              {s.displayName ?? s.primaryFile}
+            </span>
+            {s.displayName && <span className="k-mono k-muted">{s.primaryFile}</span>}
+            {over && (
+              <span data-testid="saves-needs-kiln-badge" title={tip}>
+                <Badge tone="warn" title={tip}>{t("saves.needsKilnBadge")}</Badge>
+              </span>
+            )}
+            {s.fileCount > 1 && <Badge tone="idle">{t("saves.fileCount", { count: s.fileCount })}</Badge>}
+            {s.hasKilnData && <Badge tone="idle">{t("saves.kilnDataBadge")}</Badge>}
+            {s.steamCloud && <Badge tone="idle">{t("saves.steamCloudBadge")}</Badge>}
           </span>
-          {s.displayName && <span className="k-mono k-muted">{s.primaryFile}</span>}
-          {s.fileCount > 1 && <Badge tone="idle">{t("saves.fileCount", { count: s.fileCount })}</Badge>}
-          {s.hasKilnData && <Badge tone="idle">{t("saves.kilnDataBadge")}</Badge>}
-          {s.steamCloud && <Badge tone="idle">{t("saves.steamCloudBadge")}</Badge>}
-        </span>
-      ),
+        );
+      },
     },
     {
       key: "kind",
