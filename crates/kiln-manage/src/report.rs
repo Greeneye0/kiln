@@ -6071,10 +6071,10 @@ fn check_runtime_in_library(cx: &mut Ctx, dirs: &DataDirs) {
     };
     let one = count == 1;
     cx.find("runtime-in-library", Level::Warning, format!(
-        "The Library holds {count} Kiln or .NET runtime {} imported as {} ({files}). {} not mods: close the game, remove any added to a profile, then run Settings > Mods & profiles > Library > Clean up.",
+        "The Library holds {count} Kiln or .NET runtime {} imported as {} ({files}). {}: close the game, remove any added to a profile, then run Settings > Mods & profiles > Library > Clean up.",
         if one { "DLL" } else { "DLLs" },
         if one { "a mod" } else { "mods" },
-        if one { "It is" } else { "They are" }
+        if one { "It is not a mod" } else { "They are not mods" }
     ));
 }
 

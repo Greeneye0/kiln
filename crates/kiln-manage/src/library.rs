@@ -650,7 +650,7 @@ fn has_kiln_builtin_plugin_dll(dir: &Path) -> bool {
 }
 
 fn is_kiln_services_dir(dir: &Path) -> bool {
-    if has_mod_manifest(dir) || has_mod_subfolder(dir) {
+    if has_mod_manifest(dir) {
         return false;
     }
     let dlls = crate::engines::dlls_in(dir);
@@ -671,25 +671,49 @@ fn is_kiln_services_dir(dir: &Path) -> bool {
         }
     }
     let is_plugins_dir = file_name(dir).eq_ignore_ascii_case("plugins");
-    let has_user_subdir = std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+    let has_user_entry = std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
         let p = e.path();
-        if !p.is_dir() || p.is_symlink() {
+        if p.is_symlink() {
             return false;
         }
         let name = e.file_name().to_string_lossy().into_owned();
         let low = name.to_ascii_lowercase();
-        if low.starts_with('.') || is_junk_folder(&name) || is_helper_only_dir(&p) {
+        if low.starts_with('.') {
             return false;
         }
-        if is_plugins_dir && KILN_BUNDLED_PLUGIN_SUBDIRS.contains(&low.as_str()) {
-            return false;
+        if p.is_dir() {
+            if is_plugins_dir && KILN_BUNDLED_PLUGIN_SUBDIRS.contains(&low.as_str()) {
+                return false;
+            }
+            if has_mod_manifest(&p) {
+                return true;
+            }
+            return !is_junk_folder(&name) && !is_helper_only_dir(&p);
         }
-        true
+        crate::mod_package::is_package(&p) || low.ends_with(".asi")
     });
-    if has_user_subdir {
+    if has_user_entry {
         return false;
     }
-    builtin_count >= 3 || (file_name(dir).eq_ignore_ascii_case("services") && builtin_count >= 1)
+    builtin_count >= 3
+        || ((file_name(dir).eq_ignore_ascii_case("services") || is_plugins_dir) && builtin_count >= 1)
+}
+
+fn is_kiln_runtime_subtree(dir: &Path) -> bool {
+    is_kiln_runtime_dir(dir)
+        || is_dotnet_runtime_dir(dir)
+        || is_kiln_host_dir(dir)
+        || is_kiln_services_dir(dir)
+}
+
+fn has_kiln_runtime_subfolder(dir: &Path) -> bool {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+        let p = e.path();
+        p.is_dir()
+            && !p.is_symlink()
+            && !e.file_name().to_string_lossy().starts_with('.')
+            && is_kiln_runtime_subtree(&p)
+    })
 }
 
 /// True when `dir` looks like a Kiln `kiln/` runtime directory even without `kiln-runtime.json`
@@ -735,9 +759,14 @@ fn plugins_dir_has_third_party_dll(plugins_dir: &Path) -> bool {
             return false;
         }
         if p.is_dir() {
-            return !KILN_BUNDLED_PLUGIN_SUBDIRS.contains(&low.as_str()) && !is_junk_folder(&name);
+            if KILN_BUNDLED_PLUGIN_SUBDIRS.contains(&low.as_str()) {
+                return false;
+            }
+            return has_mod_manifest(&p) || !is_junk_folder(&name);
         }
-        low.ends_with(".dll") && !is_kiln_builtin_plugin_file(&p) && low != "kiln-native-hello.dll"
+        crate::mod_package::is_package(&p)
+            || low.ends_with(".asi")
+            || (low.ends_with(".dll") && !is_kiln_builtin_plugin_file(&p) && low != "kiln-native-hello.dll")
     })
 }
 
@@ -848,7 +877,11 @@ fn detect_kiln_runtime_folder(dir: &Path) -> Option<String> {
         return Some("Kiln's managed host folder (part of Kiln's runtime, not a mod)".into());
     }
     if is_kiln_services_dir(dir) {
-        return Some("Kiln's built-in services folder (part of Kiln's runtime, not a mod)".into());
+        return Some(if file_name(dir).eq_ignore_ascii_case("plugins") {
+            "Kiln's built-in plugins folder (part of Kiln's runtime, not a mod)".into()
+        } else {
+            "Kiln's built-in services folder (part of Kiln's runtime, not a mod)".into()
+        });
     }
     None
 }
@@ -910,6 +943,7 @@ pub fn runtime_dll_entries(dirs: &DataDirs) -> Vec<(LibraryRef, String)> {
             .cmp(&b.1.to_ascii_lowercase())
             .then_with(|| a.0.id.cmp(&b.0.id))
             .then_with(|| a.0.version.cmp(&b.0.version))
+            .then_with(|| a.0.hash.cmp(&b.0.hash))
     });
     out
 }
@@ -1451,7 +1485,7 @@ fn survey_dlls(dir: &Path) -> TopDlls {
 /// DLL under a proxy name, whose id and name come from the package.
 fn package_dll(dir: &Path, dlls: &TopDlls) -> Option<PathBuf> {
     let [dll] = dlls.bare.as_slice() else { return None };
-    if dlls.others > 0 || has_mod_subfolder(dir) {
+    if dlls.others > 0 || has_mod_subfolder(dir) || is_kiln_runtime_subtree(dir) || has_kiln_runtime_subfolder(dir) {
         return None;
     }
     (has_package_data(dir, dll) || crate::engines::is_proxy_name(&file_name(dll))).then(|| dll.clone())
@@ -1517,6 +1551,7 @@ fn native_companion(path: &Path, proxy: &Path) -> bool {
             && !(crate::mixed_inventory::is_user_data_folder_name(&name) && crate::mixed_inventory::is_user_data_dir(path))
             && !crate::engines::is_container(path) && !has_mod_subfolder(path)
             && !has_mod_manifest(path)
+            && !is_kiln_runtime_subtree(path)
             && !crate::engines::dlls_in(path).iter().any(|dll| detect_dll(dll).kind != DetectKind::BareDll);
     }
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll")) {

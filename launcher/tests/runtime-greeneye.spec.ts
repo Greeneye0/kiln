@@ -274,4 +274,17 @@ test("Change parts lets players re-enable turned-off parts (greeneye or eml) and
   expect(offCalls[0].options.components).toEqual(["core", "emf"]);
   expect(offCalls[0].options.without).toContain("greeneye");
   expect(offCalls[0].options.without).toContain("eml");
+
+  // Open Change parts, then block repair -> modal closes and stays closed even after the block clears.
+  await changeBtn.click();
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as Mock).__kilnMock.setGreeneyeRuntime({ repairBlocked: "Another file occupies dinput8.dll" });
+  });
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as unknown as Mock).__kilnMock.setGreeneyeRuntime({ repairBlocked: undefined });
+  });
+  await expect(changeBtn).toBeVisible();
+  await expect(dialog).toHaveCount(0);
 });

@@ -464,4 +464,100 @@ fn polluted_library_is_flagged_by_doctor_and_report_and_cleaned_safely() {
     });
     assert!(scan_after.findings.iter().all(|f| f.id != "runtime-in-library"), "{scan_after:#?}");
     assert_eq!(library::list(&dirs, None).unwrap().len(), 3, "legitimate mods remain untouched");
+
+    // 5. Singular (count == 1) Doctor and report wording must read "It is not a mod", never "It is not mods".
+    seed_polluted_native(&dirs, "coreclr.dll", &plain_dll());
+    let scan_one = doctor::scan(&ScanInput {
+        dirs: &dirs,
+        install: &install,
+        roots: Some(&[]),
+        install_state: None,
+        steam_prefers_system32: None,
+    });
+    let f_one = scan_one.findings.iter().find(|f| f.id == "runtime-in-library").expect("singular doctor finding");
+    assert!(f_one.text.contains("It is not a mod"), "{}", f_one.text);
+    assert!(!f_one.text.contains("It is not mods"), "{}", f_one.text);
+
+    let rep_one = report::build(&ReportInput {
+        game_dir: Some(game),
+        install: Some(install),
+        dirs: Some(dirs),
+        ..Default::default()
+    });
+    let rf_one = rep_one.findings.iter().find(|f| f.id == "runtime-in-library").expect("singular report finding");
+    assert!(rf_one.text.contains("It is not a mod"), "{}", rf_one.text);
+    assert!(!rf_one.text.contains("It is not mods"), "{}", rf_one.text);
+}
+
+#[test]
+fn real_plugins_dir_with_emf_lua_and_bare_dll_next_to_kiln_runtime_never_swallow_runtime_tree() {
+    let t = tmp("round2-regressions");
+    let dirs = DataDirs::at(t.0.join("data"));
+
+    // 1. Real `kiln/plugins/` containing `emf-lua/mod.json` (plus bundled shroudforge/enshwick and minimal 1-2 plugins)
+    //    must detect as DetectKind::Runtime and import nothing.
+    let real_plugins = t.0.join("real-kiln/plugins");
+    put(&real_plugins, "kiln-emf.dll", &plugin_dll());
+    put(&real_plugins, "kiln-eml.dll", &plugin_dll());
+    put(&real_plugins, "emf-lua/mod.json", br#"{"id":"lua","version":"1.0.0","emf":1,"dll":"lua.dll"}"#);
+    put(&real_plugins, "emf-lua/lua.dll", &build_test_dll(&["emf_mod_load"], b""));
+    put(&real_plugins, "shroudforge/shroudforge-runtime.dll", &plain_dll());
+    put(&real_plugins, "enshwick/enshwick.dll", &plain_dll());
+    put(&real_plugins, "kiln-eml.LICENSE.txt", b"MIT");
+
+    let d_plugins = library::detect(&real_plugins).unwrap();
+    assert_eq!(d_plugins.kind, DetectKind::Runtime, "real kiln/plugins/ with emf-lua/mod.json must be Runtime: {d_plugins:#?}");
+    let rep_plugins = library::import(&dirs, &[real_plugins], &mut NoProgress).unwrap();
+    assert!(rep_plugins.imported.is_empty(), "{rep_plugins:#?}");
+
+    // 2. A bare DLL sitting beside a `kiln/` runtime tree (including one holding `kiln/mods/user-mod/`) must NOT
+    //    trigger `package_dll` to swallow `kiln/` (and its user mods) into the bare DLL's Library folder.
+    let pack = t.0.join("bare-beside-kiln");
+    write_server_pack_tree(&pack);
+    std::fs::remove_file(pack.join("dinput8.dll")).unwrap();
+    put(&pack, "my-tweaks.dll", &plain_dll());
+    put(
+        &pack,
+        "kiln/mods/user-mod/kiln.mod.json",
+        br#"{"id":"user-mod","name":"User Mod","version":"1.0.0","apiVersion":"0.2","entryAssembly":"User.dll","side":"both"}"#,
+    );
+    put(&pack, "kiln/mods/user-mod/User.dll", b"managed");
+
+    let rep_pack = library::import(&dirs, &[pack], &mut NoProgress).unwrap();
+    let ids: Vec<(ModKind, String)> = rep_pack.imported.iter().map(|r| (r.kind, r.id.clone())).collect();
+    assert!(ids.contains(&(ModKind::Native, "my-tweaks".into())), "bare DLL must import: {ids:?}");
+    assert!(ids.contains(&(ModKind::Kiln, "user-mod".into())), "user-mod inside kiln/mods must import: {ids:?}");
+    assert_eq!(ids.len(), 2, "must not import runtime DLLs or bundled kiln-admin: {ids:?}");
+    let native_rec = rep_pack.imported.iter().find(|r| r.id == "my-tweaks").unwrap();
+    let native_folder = dirs.library_entry(native_rec.kind, &native_rec.id, &native_rec.version, &native_rec.hash).unwrap();
+    assert!(!native_folder.join("kiln").exists(), "kiln/ runtime tree must never be copied into bare DLL entry");
+
+    // 3. Partial `kiln/` (no kiln-core.dll, no mods/, only host/ + dotnet/ + loose user DLL) must import only the user DLL
+    //    without copying host/ or dotnet/.
+    let partial_kiln = t.0.join("partial-kiln");
+    put(&partial_kiln, "host/Kiln.Host.dll", &plain_dll());
+    put(&partial_kiln, "dotnet/shared/Microsoft.NETCore.App/10.0.14/coreclr.dll", &plain_dll());
+    put(&partial_kiln, "solo-user.dll", &plain_dll());
+
+    let rep_partial = library::import(&dirs, &[partial_kiln], &mut NoProgress).unwrap();
+    assert_eq!(rep_partial.imported.len(), 1, "{rep_partial:#?}");
+    assert_eq!(rep_partial.imported[0].id, "solo-user");
+    let solo = &rep_partial.imported[0];
+    let solo_folder = dirs.library_entry(solo.kind, &solo.id, &solo.version, &solo.hash).unwrap();
+    assert!(!solo_folder.join("host").exists() && !solo_folder.join("dotnet").exists(), "runtime subtrees must not be swallowed");
+
+    // 4. Third-party dinput8.dll proxy beside a `kiln/` runtime tree without kiln-core.dll + config.ini:
+    //    config.ini stays with the proxy while `kiln/` is NOT copied as a native_companion.
+    let proxy_pack = t.0.join("proxy-beside-kiln");
+    put(&proxy_pack, "dinput8.dll", &build_test_dll(&["DirectInput8Create"], b"CustomProxyMod"));
+    put(&proxy_pack, "my-settings.ini", b"[cfg]\nok=1\n");
+    put(&proxy_pack, "kiln/host/Kiln.Host.dll", &plain_dll());
+    put(&proxy_pack, "kiln/dotnet/shared/Microsoft.NETCore.App/10.0.14/coreclr.dll", &plain_dll());
+
+    let rep_proxy = library::import(&dirs, &[proxy_pack], &mut NoProgress).unwrap();
+    assert_eq!(rep_proxy.imported.len(), 1, "{rep_proxy:#?}");
+    let pr = &rep_proxy.imported[0];
+    let pr_folder = dirs.library_entry(pr.kind, &pr.id, &pr.version, &pr.hash).unwrap();
+    assert!(pr_folder.join("my-settings.ini").is_file(), "legitimate companion config must stay");
+    assert!(!pr_folder.join("kiln").exists(), "kiln/ runtime tree must not be copied as native_companion");
 }

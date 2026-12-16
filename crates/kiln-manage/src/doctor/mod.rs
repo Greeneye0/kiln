@@ -1540,11 +1540,11 @@ fn check_runtime_in_library(dirs: &DataDirs) -> Option<DoctorFinding> {
             if one { "DLL is" } else { "DLLs are" }
         ),
         text: format!(
-            "Your Library holds {count} Kiln or .NET runtime {} imported as {} ({files}). {} not mods and can clutter your mod list. \
+            "Your Library holds {count} Kiln or .NET runtime {} imported as {} ({files}). {} and can clutter your mod list. \
              Close the game, remove any that were added to a profile, then open Settings > Mods & profiles > Library > Clean up.",
             if one { "file" } else { "files" },
             if one { "a mod" } else { "mods" },
-            if one { "It is" } else { "They are" }
+            if one { "It is not a mod" } else { "They are not mods" }
         ),
         args,
         fix: Some(Fix {

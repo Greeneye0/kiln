@@ -53,6 +53,9 @@ export default function RuntimePage() {
   const rt = fresh.data ?? status.data?.runtime;
   const current = rt?.receipt?.runtime.version ?? null;
   const installedBundle = bundles.data?.find((b) => b.version === current) ?? null;
+  const sf = rt?.proxy?.kind === "shroudforge";
+  const canChangeParts = !!game && !!rt?.installed && !!rt.receipt && !sf && !rt.repairBlocked
+    && !!installedBundle && partsFor(installedBundle, game.kind).some((p) => p.name !== "core");
   const greeneyeAct = runtimeGreeneyeAction(rt, {
     running: !!status.data?.running,
     steamUpdating: !!status.data?.steamUpdating,
@@ -74,6 +77,9 @@ export default function RuntimePage() {
     setPick(null);
   }, [game?.id]);
   useEffect(() => {
+    setPick((p) => (p?.mode === "parts" && (!canChangeParts || p.bundle.version !== current) ? null : p));
+  }, [canChangeParts, current]);
+  useEffect(() => {
     if (!wantInstall || !rt || !bundles.data) return;
     setParams({}, { replace: true });
     if (!rt.receipt && rt.proxy?.kind !== "shroudforge" && bundles.data[0]) setPick({ bundle: bundles.data[0], mode: "install" });
@@ -84,15 +90,12 @@ export default function RuntimePage() {
   if (!game) return <Page><PageHeader title={t("runtime.title")} sub={t("runtime.noGame")} /></Page>;
   const st = rt;
   const running = !!status.data?.running;
-  const sf = st?.proxy?.kind === "shroudforge";
   const newest = bundles.data?.[0];
   // default parts of the installed bundle that are not in the game (an update that kept an old list skipped them)
   const missing = st?.missingParts ?? [];
   // receipt files that are gone (an antivirus took one) apart from files there with other bytes (29.18, inbox 85)
   const files = fileProblems(st);
   const openGreeneye = confirmGreeneye && greeneyeAct ? greeneyeAct : null;
-  const canChangeParts = !!st?.installed && !!st.receipt && !sf && !st.repairBlocked
-    && !!installedBundle && partsFor(installedBundle, game.kind).some((p) => p.name !== "core");
   const openPick = pick && (pick.mode !== "parts" || (canChangeParts && pick.bundle.version === current)) ? pick : null;
   const partsBusyReason = running ? t("runtime.running")
     : status.data?.steamUpdating ? t("runtime.updating")
