@@ -3991,7 +3991,11 @@
       "services": "Dienste, Kiln.Host",
       "mods": "Dann deine Mods",
       "backedUp": "Gesichert, nicht verkettet: {files}"
-    }
+    },
+    "changeParts": "Komponenten ändern",
+    "changePartsTitle": "Komponenten von Kiln {version} ändern",
+    "changePartsHint": "Schalte Laufzeitkomponenten für diese Version ein oder aus. Vorhandene Einstellungen, Konfigurationen und Mods bleiben erhalten.",
+    "applyParts": "Komponenten anwenden"
   },
   "settings": {
     "title": "Einstellungen",
@@ -5489,7 +5493,8 @@
       "alreadyRunning": "Eine Runtime-Änderung läuft schon",
       "installOf": "Installation von {version}",
       "rollbackTo": "Zurücksetzen auf {version}",
-      "updateTo": "Update auf {version}"
+      "updateTo": "Update auf {version}",
+      "changeParts": "Komponenten von {version} ändern"
     },
     "selection": {
       "dropped": "{count} nicht mehr gezeigte haben die Auswahl verlassen"
@@ -8388,7 +8393,19 @@
           "one": "{count} Mod im Spielordner wird nicht geladen",
           "other": "{count} Mods im Spielordner werden nicht geladen"
         },
-        "text": "Dein Profil überspringt Mods im Spielordner. Unter „Spielen“ kannst du sie einzeln hinzufügen. Betroffen – {mods}."
+        "text": "Dein Profil überspringt Mods im Spielordner. Unter „Spielen“ kannst du sie einzeln hinzufügen. Betroffen – {mods}.",
+        "shroudforgeOffTitle": {
+          "one": "{count} Mod im ShroudForge-Ordner ist ausgeschaltet",
+          "other": "{count} Mods im ShroudForge-Ordner sind ausgeschaltet"
+        },
+        "shroudforgeOff": "ShroudForge verwaltet manuell abgelegte EML-Ordner, solange ShroudForge-Mods aktiv sind, und diese sind ausgeschaltet – {mods}. Unter „Spielen“ gibt es dafür keine Hinzufügen-Schaltfläche. Schalte sie im Spiel ein (MODS > Mods > ShroudForge) und starte neu, oder entferne den Ordner aus mods/ und füge die Mod über „Mods hinzufügen“ hinzu.",
+        "shroudforgeOffServerTitle": {
+          "one": "{count} Mod im ShroudForge-Ordner ist ausgeschaltet",
+          "other": "{count} Mods im ShroudForge-Ordner sind ausgeschaltet"
+        },
+        "shroudforgeOffServer": "ShroudForge verwaltet manuell abgelegte EML-Ordner, solange ShroudForge-Mods aktiv sind, und diese sind ausgeschaltet – {mods}. Ein Server hat kein Menü im Spiel: Entferne den manuell abgelegten Ordner aus mods/ und füge die Mod über „Mods hinzufügen“ hinzu, damit Kiln eine eigene eingeschaltete Kopie ablegt.",
+        "mixedShroudforgeOff": "Unter „Spielen“ kannst du {mods} zu deinem Profil hinzufügen. {sfMods} wurden manuell im ShroudForge-Ordner abgelegt und sind ausgeschaltet (unter „Spielen“ gibt es dafür keine Hinzufügen-Schaltfläche): Schalte sie im Spiel ein (MODS > Mods > ShroudForge) und starte neu, oder entferne den Ordner aus mods/ und füge sie über „Mods hinzufügen“ hinzu.",
+        "mixedShroudforgeOffServer": "Unter „Spielen“ kannst du {mods} zu deinem Profil hinzufügen. {sfMods} wurden manuell im ShroudForge-Ordner abgelegt und sind ausgeschaltet (ein Server hat kein Menü im Spiel): Entferne den Ordner aus mods/ und füge sie über „Mods hinzufügen“ hinzu, damit Kiln eine eigene eingeschaltete Kopie ablegt."
       },
       "kiln-update": {
         "title": "Einige Mods brauchen ein neueres Kiln",
@@ -8429,6 +8446,16 @@
         "unresolvedBinaryTitle": "Eine nicht erkannte Datei nutzt einen Loader- oder Proxy-Dateinamen",
         "unresolvedBinary": "{files} (Eigentümer: {owner}) nutzt einen bekannten Loader- oder Proxy-Dateinamen, passt aber zu keinem erkannten Loader. Kiln lässt die Datei unverändert, statt sie als Standard-Loader zu behandeln.",
         "kilnHealthyNote": "Kilns eigener Loader (dinput8.dll) ist intakt."
+      },
+      "runtime-in-library": {
+        "title": {
+          "one": "{count} Kiln- oder .NET-Laufzeit-DLL befindet sich in deiner Bibliothek",
+          "other": "{count} Kiln- oder .NET-Laufzeit-DLLs befinden sich in deiner Bibliothek"
+        },
+        "text": {
+          "one": "Deine Bibliothek enthält {count} als Mod importierte Kiln- oder .NET-Laufzeitdatei ({files}). Sie ist keine Mod und überlädt deine Mod-Liste. Schließe das Spiel, entferne sie, falls sie einem Profil hinzugefügt wurde, und öffne dann Einstellungen > Mods & Profile > Bibliothek > Aufräumen.",
+          "other": "Deine Bibliothek enthält {count} als Mods importierte Kiln- oder .NET-Laufzeitdateien ({files}). Sie sind keine Mods und überladen deine Mod-Liste. Schließe das Spiel, entferne alle Einträge, die einem Profil hinzugefügt wurden, und öffne dann Einstellungen > Mods & Profile > Bibliothek > Aufräumen."
+        }
       }
     },
     "steps": {
@@ -8440,7 +8467,12 @@
         "caseCollision": "Verschiebe oder entferne bei geschlossenem Spiel die zusätzliche Kopie unter {files}, sodass nur eine Datei diesen Slot belegt.\nFalls Kilns dinput8.dll ersetzt wurde, führe danach auf der Runtime-Seite Reparieren aus.",
         "incomplete": "Installiere das vollständige Paket für dein Setup oder entferne die unvollständigen Dateien (behalte Kilns Dateien und deine Blaupausen).",
         "unresolvedBinary": "Kiln hat {files} unverändert gelassen, weil die Bytes zu keinem erkannten Loader passen.\nPrüfe vor dem Entfernen oder Ersetzen, welcher Installer die Datei abgelegt hat."
-      }
+      },
+      "unlisted-mods": {
+        "shroudforgeOff": "Starte das Spiel und öffne MODS > Mods > ShroudForge.\nSchalte {mods} ein und starte das Spiel neu.\nOder entferne den manuell abgelegten Ordner aus mods/ und füge die Mod über „Mods hinzufügen“ hinzu, damit Kiln sie verwaltet.",
+        "shroudforgeOffServer": "Entferne den manuell abgelegten Ordner für {mods} aus mods/ auf dem Server.\nFüge die Mod über „Mods hinzufügen“ hinzu, damit Kiln eine eigene eingeschaltete Kopie ablegt, und starte den Server neu."
+      },
+      "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen."
     },
     "change": {
       "move": "Verschiebt {file} in die Sicherungen von Kiln Doctor.",

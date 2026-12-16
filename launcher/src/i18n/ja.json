@@ -3920,7 +3920,11 @@
       "services": "サービス、Kiln.Host",
       "mods": "その後にモッド",
       "backedUp": "バックアップ済み、連結なし: {files}"
-    }
+    },
+    "changeParts": "パーツを変更",
+    "changePartsTitle": "Kiln {version} のパーツを変更",
+    "changePartsHint": "このバージョンのランタイムパーツをオン・オフします。既存の設定、構成、Mod はそのまま保持されます。",
+    "applyParts": "パーツを適用"
   },
   "settings": {
     "title": "設定",
@@ -5381,7 +5385,8 @@
       "alreadyRunning": "ランタイムの変更がすでに実行中です",
       "installOf": "{version} のインストール",
       "rollbackTo": "{version} へのロールバック",
-      "updateTo": "{version} への更新"
+      "updateTo": "{version} への更新",
+      "changeParts": "{version} のパーツ変更"
     },
     "selection": {
       "dropped": "表示されなくなった {count} 個を選択から外しました"
@@ -8200,7 +8205,17 @@
         "title": {
           "other": "ゲームフォルダー内の Mod {count} 個が読み込まれません"
         },
-        "text": "プロファイルに含まれないゲームフォルダー内の Mod（{mods}）は「プレイ」で個別に追加できます。"
+        "text": "プロファイルに含まれないゲームフォルダー内の Mod（{mods}）は「プレイ」で個別に追加できます。",
+        "shroudforgeOffTitle": {
+          "other": "ShroudForge フォルダー内の Mod {count} 個がオフになっています"
+        },
+        "shroudforgeOff": "ShroudForge Mod が有効な間、手動配置された EML フォルダーは ShroudForge が管理しており、現在オフになっています（{mods}）。「プレイ」ページには追加ボタンが表示されません。ゲーム内の MODS > Mods > ShroudForge でオンにして再起動するか、mods/ からフォルダーを削除して「Mod を追加」から追加してください。",
+        "shroudforgeOffServerTitle": {
+          "other": "ShroudForge フォルダー内の Mod {count} 個がオフになっています"
+        },
+        "shroudforgeOffServer": "ShroudForge Mod が有効な間、手動配置された EML フォルダーは ShroudForge が管理しており、現在オフになっています（{mods}）。サーバーにはゲーム内メニューがないため、mods/ から手動配置のフォルダーを削除し、「Mod を追加」で追加して Kiln に有効なコピーを配置させてください。",
+        "mixedShroudforgeOff": "「プレイ」ページで {mods} をプロファイルに追加できます。一方、{sfMods} は ShroudForge フォルダーに手動配置されてオフになっており、「プレイ」には追加ボタンがありません。ゲーム内の MODS > Mods > ShroudForge でオンにして再起動するか、mods/ からフォルダーを削除して「Mod を追加」から追加してください。",
+        "mixedShroudforgeOffServer": "「プレイ」ページで {mods} をプロファイルに追加できます。一方、{sfMods} は ShroudForge フォルダーに手動配置されてオフになっています（サーバーにはゲーム内メニューがありません）。mods/ からフォルダーを削除し、「Mod を追加」で追加して Kiln に有効なコピーを配置させてください。"
       },
       "kiln-update": {
         "title": "新しい Kiln が必要な Mod があります",
@@ -8240,6 +8255,14 @@
         "unresolvedBinaryTitle": "未確認のファイルがローダーまたはプロキシのファイル名を使用しています",
         "unresolvedBinary": "{files}（所有者: {owner}）は既知のローダー／プロキシ名を使用していますが、既知のローダーと一致しません。Kilnは標準ローダーとみなさずファイルをそのまま残します。",
         "kilnHealthyNote": "Kiln 自身のローダー（dinput8.dll）は正常です。"
+      },
+      "runtime-in-library": {
+        "title": {
+          "other": "Kiln または .NET ランタイム DLL {count} 個がライブラリに入っています"
+        },
+        "text": {
+          "other": "ライブラリに Mod として取り込まれた Kiln または .NET ランタイムファイルが {count} 個あります（{files}）。これらは Mod ではなく一覧を煩雑にします。ゲームを終了し、プロファイルに追加されたものがあれば削除したうえで、設定 > Mod とプロファイル > ライブラリ > 整理を実行してください。"
+        }
       }
     },
     "steps": {
@@ -8251,7 +8274,12 @@
         "caseCollision": "ゲームを閉じた状態で、{files} のうち余分なコピーを移動または削除し、1 つのファイルだけにしてください。\nKiln の dinput8.dll が置き換えられていた場合は、その後「ランタイム」ページで修復を実行してください。",
         "incomplete": "環境に合った完全なパッケージを導入するか、Kiln のファイルとブループリントを残したまま不完全なコンポーネントのファイルを削除してください。",
         "unresolvedBinary": "既知のローダーと一致しないため、Kiln は {files} を変更せず残しています。\n削除や置き換えの前に、どのインストーラーが配置したファイルか確認してください。"
-      }
+      },
+      "unlisted-mods": {
+        "shroudforgeOff": "ゲームを起動し、MODS > Mods > ShroudForge を開きます。\n{mods} をオンにして、ゲームを再起動します。\nまたは、Kiln に管理させる場合は mods/ から手動配置のフォルダーを削除し、「Mod を追加」から追加してください。",
+        "shroudforgeOffServer": "サーバーの mods/ から {mods} の手動配置フォルダーを削除します。\n「Mod を追加」から追加して Kiln に有効なコピーを配置させ、サーバーを再起動します。"
+      },
+      "runtime-in-library": "これらのランタイム DLL のいずれかがプロファイルに追加されている場合は、先にプロファイルから削除してください。\nEnshrouded を終了し、設定 > Mod とプロファイル > ライブラリ で「整理」をクリックして未使用のコピーを削除します。"
     },
     "change": {
       "move": "{file} を Kiln Doctor のバックアップに移します。",

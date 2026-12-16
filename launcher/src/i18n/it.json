@@ -4959,7 +4959,11 @@
       "services": "servizi, Kiln.Host",
       "mods": "Poi le tue mod",
       "backedUp": "Nel backup, non in catena: {files}"
-    }
+    },
+    "changeParts": "Modifica componenti",
+    "changePartsTitle": "Modifica componenti di Kiln {version}",
+    "changePartsHint": "Attiva o disattiva i componenti del runtime per questa versione. Impostazioni, configurazioni e mod esistenti restano intatti.",
+    "applyParts": "Applica componenti"
   },
   "settings": {
     "title": "Impostazioni",
@@ -6697,7 +6701,8 @@
       "alreadyRunning": "È già in corso una modifica del runtime",
       "installOf": "Installazione di {version}",
       "rollbackTo": "Ritorno a {version}",
-      "updateTo": "Aggiornamento a {version}"
+      "updateTo": "Aggiornamento a {version}",
+      "changeParts": "Modifica componenti di {version}"
     },
     "selection": {
       "dropped": "{count} non più mostrate sono uscite dalla selezione"
@@ -9748,7 +9753,19 @@
           "one": "{count} mod nella cartella del gioco non si carica",
           "other": "{count} mod nella cartella del gioco non si caricano"
         },
-        "text": "Il profilo ignora alcune mod nella cartella del gioco. Puoi aggiungerle una alla volta in «Gioca». Mod interessate – {mods}."
+        "text": "Il profilo ignora alcune mod nella cartella del gioco. Puoi aggiungerle una alla volta in «Gioca». Mod interessate – {mods}.",
+        "shroudforgeOffTitle": {
+          "one": "{count} mod nella cartella di ShroudForge è disattivata",
+          "other": "{count} mod nella cartella di ShroudForge sono disattivate"
+        },
+        "shroudforgeOff": "ShroudForge gestisce le cartelle EML copiate manualmente mentre sono attive mod ShroudForge, e queste sono disattivate – {mods}. In «Gioca» non c'è un pulsante Aggiungi per loro. Attivale nel gioco (MODS > Mods > ShroudForge) e riavvia, oppure rimuovi la cartella da mods/ e aggiungi la mod con «Aggiungi mod».",
+        "shroudforgeOffServerTitle": {
+          "one": "{count} mod nella cartella di ShroudForge è disattivata",
+          "other": "{count} mod nella cartella di ShroudForge sono disattivate"
+        },
+        "shroudforgeOffServer": "ShroudForge gestisce le cartelle EML copiate manualmente mentre sono attive mod ShroudForge, e queste sono disattivate – {mods}. Un server non ha un menu di gioco: rimuovi la cartella manuale da mods/ e aggiungi la mod con «Aggiungi mod» così Kiln installerà la propria copia attiva.",
+        "mixedShroudforgeOff": "In «Gioca» puoi aggiungere {mods} al tuo profilo. {sfMods} sono state copiate manualmente nella cartella di ShroudForge e sono disattivate (in «Gioca» non c'è un pulsante Aggiungi per loro): attivale nel gioco (MODS > Mods > ShroudForge) e riavvia, oppure rimuovi la cartella da mods/ e aggiungile con «Aggiungi mod».",
+        "mixedShroudforgeOffServer": "In «Gioca» puoi aggiungere {mods} al tuo profilo. {sfMods} sono state copiate manualmente nella cartella di ShroudForge e sono disattivate (un server non ha un menu di gioco): rimuovi la cartella da mods/ e aggiungile con «Aggiungi mod» così Kiln installerà la propria copia attiva."
       },
       "kiln-update": {
         "title": "Alcune mod richiedono un Kiln più recente",
@@ -9789,6 +9806,16 @@
         "unresolvedBinaryTitle": "Un file non riconosciuto usa un nome di loader o proxy",
         "unresolvedBinary": "{files} (proprietario: {owner}) usa un nome noto di loader o proxy senza corrispondere a un loader riconosciuto. Kiln lascia il file intatto invece di trattarlo come un loader standard.",
         "kilnHealthyNote": "Il loader di Kiln (dinput8.dll) è sano."
+      },
+      "runtime-in-library": {
+        "title": {
+          "one": "{count} DLL di runtime Kiln o .NET è nella tua libreria",
+          "other": "{count} DLL di runtime Kiln o .NET sono nella tua libreria"
+        },
+        "text": {
+          "one": "La tua libreria contiene {count} file di runtime Kiln o .NET importato come mod ({files}). Non è una mod e affolla l'elenco. Chiudi il gioco, rimuovilo se è stato aggiunto a un profilo, poi apri Impostazioni > Mod e profili > Libreria > Pulisci.",
+          "other": "La tua libreria contiene {count} file di runtime Kiln o .NET importati come mod ({files}). Non sono mod e affollano l'elenco. Chiudi il gioco, rimuovi quelli aggiunti a un profilo, poi apri Impostazioni > Mod e profili > Libreria > Pulisci."
+        }
       }
     },
     "steps": {
@@ -9800,7 +9827,12 @@
         "caseCollision": "A gioco chiuso, sposta o rimuovi la copia extra tra {files} così che un solo file occupi quello slot.\nSe il dinput8.dll di Kiln è stato sostituito, esegui Ripara nella pagina Runtime subito dopo.",
         "incomplete": "Installa il pacchetto completo adatto alla tua configurazione oppure rimuovi i file del componente incompleto (mantenendo i file di Kiln e i tuoi progetti).",
         "unresolvedBinary": "Kiln ha lasciato intatto {files} perché i suoi byte non corrispondono a un loader riconosciuto.\nVerifica quale installer lo ha inserito prima di rimuoverlo o sostituirlo."
-      }
+      },
+      "unlisted-mods": {
+        "shroudforgeOff": "Avvia il gioco e apri MODS > Mods > ShroudForge.\nAttiva {mods}, quindi riavvia il gioco.\nOppure, per far gestire la mod a Kiln, rimuovi la sua cartella manuale da mods/ e aggiungila con «Aggiungi mod».",
+        "shroudforgeOffServer": "Rimuovi la cartella manuale di {mods} da mods/ sul server.\nAggiungi la mod con «Aggiungi mod» così Kiln installerà la propria copia attiva, quindi riavvia il server."
+      },
+      "runtime-in-library": "Se alcune di queste DLL di runtime sono state aggiunte a un profilo, rimuovile prima dal profilo.\nChiudi Enshrouded, poi apri Impostazioni > Mod e profili > Libreria e fai clic su Pulisci per rimuovere le copie inutilizzate."
     },
     "change": {
       "move": "Sposta {file} nei backup di Kiln Doctor.",

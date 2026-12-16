@@ -39,6 +39,16 @@ export function resolveParts(b: RuntimeBundle, side: RunSide, receipt: InstallRe
   return selectParts(b, side, want);
 }
 
+/** The bundle's parts currently installed according to `receipt` (with their required dependencies), without
+ *  automatically re-adding turned-off or missing defaults: what the Runtime part editor starts from. */
+export function installedParts(b: RuntimeBundle, side: RunSide, receipt: InstallReceipt | null): string[] {
+  const parts = partsFor(b, side);
+  if (!receipt || receipt.side !== side) return resolveParts(b, side, receipt);
+  const present = receipt.runtime.components.filter((c) => parts.some((p) => p.name === c));
+  if (!present.length && parts.some((p) => p.name === "core")) return selectParts(b, side, ["core"]);
+  return selectParts(b, side, present);
+}
+
 /** Defaults an explicit choice leaves out, plus earlier opt-outs not selected (even if now optional or absent). */
 export function deselectedFor(b: RuntimeBundle, side: RunSide, chosen: string[], receipt: InstallReceipt | null): string[] {
   const parts = partsFor(b, side);

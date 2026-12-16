@@ -101,6 +101,18 @@ pub struct FoundMod {
     pub part_copy: Option<String>,
 }
 
+impl FoundMod {
+    /// True when this is a hand-placed EML folder in ShroudForge's `mods/` folder that ShroudForge keeps switched off
+    /// while ShroudForge runs EML mods (KR-2SXV): Play has no Add button for it (`fix == None`), and EML drop-ins do
+    /// not enable it.
+    pub fn is_shroudforge_switched_off(&self) -> bool {
+        self.kind == Some(ModKind::Eml)
+            && self.state == FoundState::Off
+            && self.fix.is_none()
+            && self.reason.starts_with(crate::shroudforge::HAND_EML_OFF)
+    }
+}
+
 /// An engine's own loader found next to the game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

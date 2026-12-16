@@ -17,7 +17,7 @@ import { registerLocale, resetLocalesForTests, setLanguage } from "../src/i18n";
 import de from "../src/i18n/de.json";
 import RuntimePage from "../src/pages/RuntimePage";
 import { applyRuntimeGreeneye, runtimeGreeneyeAction } from "../src/shell/greeneye";
-import { GREENEYE_DLL, GREENEYE_PART, partRows } from "../src/shell/parts";
+import { GREENEYE_DLL, GREENEYE_PART, installedParts, partRows } from "../src/shell/parts";
 import * as ui from "../src/ui";
 
 const game = { id: "ge-rt-game", kind: "client", platform: "windows", path: "/fixture/game", exe: "enshrouded.exe" } as GameInstall;
@@ -408,5 +408,48 @@ test("review regressions: RuntimePage wait/busy copy stays on Runtime, loading/e
     installSpy.mockRestore();
     taskSpy.mockRestore();
     notifySpy.mockRestore();
+  }
+});
+
+test("#316 Change parts button lets players edit installed parts (including when greeneyeCanApply is false or other parts are off) and stays localized", () => {
+  // installedParts keeps only actually-installed parts (without re-adding turned-off or missing defaults).
+  expect(installedParts(bundle, "client", makeReceipt(["core"], ["greeneye"]))).toEqual(["core"]);
+  expect(installedParts(bundle, "client", makeReceipt(["core", "emf"], ["greeneye"]))).toEqual(["core", "emf"]);
+
+  // Deselected greeneye with greeneyeCanApply=false: narrow GreenEye button is hidden, yet Change parts is enabled!
+  const html = renderRuntime({
+    receipt: makeReceipt(["core", "emf"], ["greeneye"]),
+    greeneye: "off",
+    greeneyeCanApply: false,
+  });
+  expect(html).not.toContain('data-testid="runtime-greeneye-action"');
+  expect(html).toMatch(/data-testid="runtime-change-parts"[^>]*>Change parts<\/button>/);
+  const btn = /<button[^>]*data-testid="runtime-change-parts"[^>]*>/.exec(html)?.[0] ?? "";
+  expect(btn).not.toContain("disabled");
+
+  // Disabled while running or steamUpdating.
+  for (const hold of [{ running: true }, { steamUpdating: true }]) {
+    const busyHtml = renderRuntime({}, hold);
+    const busyBtn = /<button[^>]*data-testid="runtime-change-parts"[^>]*>/.exec(busyHtml)?.[0] ?? "";
+    expect(busyBtn).toContain("disabled");
+  }
+
+  // Hidden when repairBlocked, ShroudForge proxy, bundle unavailable, or bundle has only `core`.
+  expect(renderRuntime({ repairBlocked: "blocked" })).not.toContain('data-testid="runtime-change-parts"');
+  expect(renderRuntime({ proxy: { kind: "shroudforge", version: null } as never })).not.toContain('data-testid="runtime-change-parts"');
+  expect(renderRuntime({}, { available: false })).not.toContain('data-testid="runtime-change-parts"');
+  const coreOnly: RuntimeBundle = { ...bundle, components: ["core"], parts: [{ name: "core", sides: ["client"], default: true }] };
+  expect(renderRuntime({ receipt: makeReceipt(["core"]) }, { bundles: [coreOnly] })).not.toContain('data-testid="runtime-change-parts"');
+
+  // All 11 locales ship the new Change parts strings.
+  const dir = new URL("../src/i18n/", import.meta.url);
+  for (const f of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+    const words = JSON.parse(readFileSync(new URL(f, dir), "utf8"));
+    for (const k of ["changeParts", "changePartsTitle", "changePartsHint", "applyParts"]) {
+      expect(words.runtime[k], `${f}:runtime.${k}`).toBeString();
+      expect(words.runtime[k].length, `${f}:runtime.${k}`).toBeGreaterThan(0);
+    }
+    expect(words.runtime.changePartsTitle, f).toContain("{version}");
+    expect(words.shell.runtimeChange.changeParts, `${f}:shell.runtimeChange.changeParts`).toContain("{version}");
   }
 });

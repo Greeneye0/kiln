@@ -1154,6 +1154,7 @@ pub enum Level {
 pub struct Finding {
     /// Stable name: `not-installed`, `proxy-not-kiln`, `files-missing`, `files-changed`, `not-loaded`,
     /// `proton-override`, `proton-chained-override`, `unknown-build`, `safe-idle`, `own-loader`, `loader-in-folder`, `unlisted-mods`,
+    /// `runtime-in-library`,
     /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
@@ -3367,6 +3368,9 @@ pub fn build(input: &ReportInput) -> Report {
         }
     }
     check_unlisted(&mut cx, install.as_ref(), dirs.as_ref(), profile.as_ref());
+    if let Some(d) = dirs.as_ref() {
+        check_runtime_in_library(&mut cx, d);
+    }
     if let (Some(g), Some(p)) = (install.as_ref(), profile.as_ref()) {
         #[cfg(feature = "cooktools")]
         if let Some(f) = crate::doctor::cook_finding(g, p) {
@@ -5995,14 +5999,84 @@ fn check_unlisted(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&Dat
     if off.is_empty() {
         return;
     }
+    let server = install.kind == GameKind::Server;
+    let profile_name = p.name.as_deref().unwrap_or(&p.id);
     let kind_of = |m: &crate::found::FoundMod| m.kind.map(kind_name).unwrap_or("folder");
-    let mut kinds: Vec<&str> = off.iter().map(|m| kind_of(m)).collect();
+    let (sf_off, other): (Vec<&crate::found::FoundMod>, Vec<&crate::found::FoundMod>) =
+        off.iter().copied().partition(|m| m.is_shroudforge_switched_off());
+
+    if sf_off.is_empty() {
+        let mut kinds: Vec<&str> = other.iter().map(|m| kind_of(m)).collect();
+        kinds.dedup();
+        let shown: Vec<String> = other.iter().take(15).map(|m| format!("{} ({})", m.path, kind_of(m))).collect();
+        cx.find("unlisted-mods", Level::Warning, format!(
+            "{} in the game folder {} not loaded by the profile '{}': {}{}. Add {} to the profile in the Library, or turn on drop-ins for {} in the profile's settings.",
+            plural(other.len(), "mod", "mods"), if other.len() == 1 { "is" } else { "are" }, profile_name,
+            shown.join(", "), if other.len() > 15 { ", ..." } else { "" }, if other.len() == 1 { "it" } else { "them" }, kinds.join(", ")));
+        return;
+    }
+
+    let sf_shown: Vec<String> = sf_off.iter().take(15).map(|m| format!("{} ({})", m.path, kind_of(m))).collect();
+    let sf_one = sf_off.len() == 1;
+    let sf_action = if server {
+        format!(
+            "A server has no in-game menu: remove {} from mods/ and add {} with Add mods so Kiln places its own {} switched on.",
+            if sf_one { "the folder" } else { "the folders" },
+            if sf_one { "it" } else { "them" },
+            if sf_one { "copy" } else { "copies" }
+        )
+    } else {
+        format!(
+            "Play has no Add button for {} and EML drop-ins do not switch {} on: switch {} on in-game (MODS > Mods > ShroudForge) and restart, or remove {} from mods/ and add {} with Add mods.",
+            if sf_one { "it" } else { "them" },
+            if sf_one { "it" } else { "them" },
+            if sf_one { "it" } else { "them" },
+            if sf_one { "the folder" } else { "the folders" },
+            if sf_one { "it" } else { "them" }
+        )
+    };
+    if other.is_empty() {
+        cx.find("unlisted-mods", Level::Warning, format!(
+            "{} hand-placed EML {} in the {} folder {} switched off in ShroudForge while ShroudForge manages EML for the profile '{}': {}{}. {sf_action}",
+            sf_off.len(), if sf_one { "mod" } else { "mods" }, if server { "server" } else { "game" },
+            if sf_one { "is" } else { "are" }, profile_name,
+            sf_shown.join(", "), if sf_off.len() > 15 { ", ..." } else { "" }));
+        return;
+    }
+
+    let mut kinds: Vec<&str> = other.iter().map(|m| kind_of(m)).collect();
     kinds.dedup();
-    let shown: Vec<String> = off.iter().take(15).map(|m| format!("{} ({})", m.path, kind_of(m))).collect();
+    let other_shown: Vec<String> = other.iter().take(15).map(|m| format!("{} ({})", m.path, kind_of(m))).collect();
     cx.find("unlisted-mods", Level::Warning, format!(
-        "{} in the game folder {} not loaded by the profile '{}': {}{}. Add {} to the profile in the Library, or turn on drop-ins for {} in the profile's settings.",
-        plural(off.len(), "mod", "mods"), if off.len() == 1 { "is" } else { "are" }, p.name.as_deref().unwrap_or(&p.id),
-        shown.join(", "), if off.len() > 15 { ", ..." } else { "" }, if off.len() == 1 { "it" } else { "them" }, kinds.join(", ")));
+        "{} in the game folder {} not loaded by the profile '{}': {}{} (add {} to the profile in the Library, or turn on drop-ins for {} in the profile's settings). \
+         Also {} hand-placed EML {} switched off in ShroudForge: {}{}. {sf_action}",
+        plural(other.len(), "mod", "mods"), if other.len() == 1 { "is" } else { "are" }, profile_name,
+        other_shown.join(", "), if other.len() > 15 { ", ..." } else { "" },
+        if other.len() == 1 { "it" } else { "them" }, kinds.join(", "),
+        sf_off.len(), if sf_one { "mod is" } else { "mods are" },
+        sf_shown.join(", "), if sf_off.len() > 15 { ", ..." } else { "" }));
+}
+
+/// Kiln or .NET runtime DLLs mistakenly imported into the mod Library (KR-ZY7P).
+fn check_runtime_in_library(cx: &mut Ctx, dirs: &DataDirs) {
+    let entries = crate::library::runtime_dll_entries(dirs);
+    if entries.is_empty() {
+        return;
+    }
+    let count = entries.len();
+    let shown: Vec<&str> = entries.iter().take(5).map(|(_, name)| name.as_str()).collect();
+    let files = if count > shown.len() {
+        format!("{}, ...", shown.join(", "))
+    } else {
+        shown.join(", ")
+    };
+    let one = count == 1;
+    cx.find("runtime-in-library", Level::Warning, format!(
+        "The Library holds {count} Kiln or .NET runtime {} imported as {} ({files}). {}: close the game, remove any added to a profile, then run Settings > Mods & profiles > Library > Clean up.",
+        if one { "DLL" } else { "DLLs" },
+        if one { "a mod" } else { "mods" },
+        if one { "It is not a mod" } else { "They are not mods" }
+    ));
 }
 
 /// The progress.json of a start that began at `launched` (unix seconds) or later, give or take boot.json's 30 s, and ended

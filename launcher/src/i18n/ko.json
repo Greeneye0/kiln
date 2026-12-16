@@ -3920,7 +3920,11 @@
       "services": "서비스, Kiln.Host",
       "mods": "그다음 내 모드",
       "backedUp": "백업됨, 체인 안 됨: {files}"
-    }
+    },
+    "changeParts": "구성 요소 변경",
+    "changePartsTitle": "Kiln {version} 구성 요소 변경",
+    "changePartsHint": "이 버전의 런타임 구성 요소를 켜거나 끕니다. 기존 설정, 구성 파일 및 모드는 그대로 유지됩니다.",
+    "applyParts": "구성 요소 적용"
   },
   "settings": {
     "title": "설정",
@@ -5569,7 +5573,8 @@
       "alreadyRunning": "이미 런타임 변경이 진행 중입니다",
       "installOf": "{version} 설치",
       "rollbackTo": "{version}(으)로 되돌리기",
-      "updateTo": "{version}(으)로 업데이트"
+      "updateTo": "{version}(으)로 업데이트",
+      "changeParts": "{version} 구성 요소 변경"
     },
     "selection": {
       "dropped": "더 이상 보이지 않는 {count}개가 선택에서 빠졌습니다"
@@ -8461,7 +8466,17 @@
         "title": {
           "other": "게임 폴더의 모드 {count}개가 로드되지 않습니다"
         },
-        "text": "프로필에서 불러오지 않는 게임 폴더의 모드({mods})를 플레이에서 하나씩 추가할 수 있습니다."
+        "text": "프로필에서 불러오지 않는 게임 폴더의 모드({mods})를 플레이에서 하나씩 추가할 수 있습니다.",
+        "shroudforgeOffTitle": {
+          "other": "ShroudForge 폴더의 모드 {count}개가 꺼져 있습니다"
+        },
+        "shroudforgeOff": "ShroudForge 모드가 켜져 있는 동안 수동으로 넣은 EML 폴더는 ShroudForge가 관리하며 현재 꺼져 있습니다({mods}). 플레이 페이지에는 추가 버튼이 없습니다. 게임 내 MODS > Mods > ShroudForge에서 켠 뒤 재시작하거나, mods/에서 해당 폴더를 제거하고 모드 추가로 다시 추가하세요.",
+        "shroudforgeOffServerTitle": {
+          "other": "ShroudForge 폴더의 모드 {count}개가 꺼져 있습니다"
+        },
+        "shroudforgeOffServer": "ShroudForge 모드가 켜져 있는 동안 수동으로 넣은 EML 폴더는 ShroudForge가 관리하며 현재 꺼져 있습니다({mods}). 서버에는 게임 내 메뉴가 없으므로 mods/에서 수동 폴더를 제거하고 모드 추가로 추가하여 Kiln이 켜진 복사본을 배치하도록 하세요.",
+        "mixedShroudforgeOff": "플레이에서 {mods}을(를) 프로필에 추가할 수 있습니다. {sfMods}은(는) ShroudForge 폴더에 수동으로 놓여 꺼져 있어 플레이에 추가 버튼이 없습니다. 게임 내 MODS > Mods > ShroudForge에서 켜고 재시작하거나, mods/에서 폴더를 제거하고 모드 추가로 추가하세요.",
+        "mixedShroudforgeOffServer": "플레이에서 {mods}을(를) 프로필에 추가할 수 있습니다. {sfMods}은(는) ShroudForge 폴더에 수동으로 놓여 꺼져 있으며 서버에는 게임 내 메뉴가 없습니다. mods/에서 폴더를 제거하고 모드 추가로 추가하여 Kiln이 켜진 복사본을 배치하도록 하세요."
       },
       "kiln-update": {
         "title": "더 새로운 Kiln이 필요한 모드가 있습니다",
@@ -8501,6 +8516,14 @@
         "unresolvedBinaryTitle": "인식되지 않은 파일이 로더 또는 프록시 파일 이름을 사용합니다",
         "unresolvedBinary": "{files}(소유자: {owner})가 알려진 로더 또는 프록시 파일 이름을 사용하지만 인식된 로더와 일치하지 않습니다. Kiln은 이를 기본 로더로 취급하지 않고 그대로 둡니다.",
         "kilnHealthyNote": "Kiln 자체 로더(dinput8.dll)는 정상입니다."
+      },
+      "runtime-in-library": {
+        "title": {
+          "other": "Kiln 또는 .NET 런타임 DLL {count}개가 라이브러리에 있습니다"
+        },
+        "text": {
+          "other": "라이브러리에 모드로 가져온 Kiln 또는 .NET 런타임 파일 {count}개가 있습니다({files}). 이는 모드가 아니며 목록을 어지럽힙니다. 게임을 닫고 프로필에 추가된 항목을 먼저 제거한 뒤 설정 > 모드와 프로필 > 라이브러리 > 정리를 실행하세요."
+        }
       }
     },
     "steps": {
@@ -8512,7 +8535,12 @@
         "caseCollision": "게임을 닫은 상태에서 {files} 중 여분의 사본을 옮기거나 제거해 슬롯에 파일이 하나만 남도록 하세요.\nKiln의 dinput8.dll이 교체되었다면 이후 런타임 페이지에서 복구를 실행하세요.",
         "incomplete": "설정에 맞는 완전한 패키지를 설치하거나, Kiln 파일과 블루프린트를 유지한 채 불완전한 구성 요소의 파일을 제거하세요.",
         "unresolvedBinary": "바이트가 인식된 로더와 일치하지 않아 Kiln이 {files} 파일을 변경하지 않고 그대로 두었습니다.\n제거하거나 교체하기 전에 어떤 설치 프로그램이 배치한 파일인지 확인하세요."
-      }
+      },
+      "unlisted-mods": {
+        "shroudforgeOff": "게임을 시작하고 MODS > Mods > ShroudForge를 엽니다.\n{mods}을(를) 켠 다음 게임을 재시작하세요.\n또는 Kiln이 관리하도록 하려면 mods/에서 수동 폴더를 제거하고 모드 추가로 추가하세요.",
+        "shroudforgeOffServer": "서버의 mods/에서 {mods}의 수동 폴더를 제거하세요.\n모드 추가로 추가하여 Kiln이 켜진 복사본을 배치하도록 한 뒤 서버를 재시작하세요."
+      },
+      "runtime-in-library": "해당 런타임 DLL 중 프로필에 추가된 항목이 있다면 먼저 프로필에서 제거하세요.\nEnshrouded를 닫은 뒤 설정 > 모드와 프로필 > 라이브러리에서 정리를 눌러 사용하지 않는 복사본을 제거하세요."
     },
     "change": {
       "move": "{file} 파일을 Kiln Doctor 백업으로 옮깁니다.",
