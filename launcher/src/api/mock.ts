@@ -2259,7 +2259,11 @@ const handlers: Record<string, Handler> = {
     if (running[gameId]) reject("game_running", "Close the game first.");
     const b = bundles.find((x) => x.version === version) ?? reject("not_found", `No bundle ${version}.`);
     const opts = (a.options ?? {}) as { switchFromShroudforge?: boolean; components?: string[] | null; without?: string[]; greeneye?: "off" | "missing" | "modified" | "unverified" };
-    // like the backend: a part this side cannot take is refused before the task starts
+    // like the backend (install::resolve_choice): a part this side cannot take is refused before the task starts
+    const allowed = partsFor(b, g.kind);
+    for (const c of opts.without ?? []) {
+      if (!allowed.some((p) => p.name === c)) reject("invalid_argument", `component ${c} is not for the ${g.kind} side`);
+    }
     if (opts.components) {
       try { selectParts(b, g.kind, opts.components); }
       catch (e) { reject("invalid_argument", (e as Error).message); }
@@ -2294,10 +2298,30 @@ const handlers: Record<string, Handler> = {
         emitGame(g.id, "status");
         return { ...receipt, changedBackedUp: backedUp, backup, resumedProfile: null, activation: null } satisfies InstallResult;
       }
-      // like install::resolve_components: an explicit choice records the defaults it leaves out; none keeps the game's
-      // parts and adds every new or newly default one not turned off
-      const components = opts.components ? selectParts(b, g.kind, opts.components) : resolveParts(b, g.kind, prev);
-      const deselected = opts.components ? deselectedFor(b, g.kind, components, prev) : prev?.side === g.kind ? prev.runtime.deselected ?? [] : [];
+      // like install::resolve_choice: an explicit choice records defaults it leaves out (and keeps greeneye with core
+      // unless greeneye was named in components, without, or earlier deselected); none + without drops those parts
+      // and their dependents; none alone keeps the game's parts and adds every new or newly default one not turned off.
+      const without = opts.without ?? [];
+      const beforeOff = prev?.side === g.kind ? prev.runtime.deselected ?? [] : [];
+      let requested: string[] | null = opts.components ?? null;
+      if (!requested && without.length) {
+        const list = resolveParts(b, g.kind, prev);
+        const drop = new Set(without);
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const c of list) {
+            const part = allowed.find((p) => p.name === c);
+            if (!drop.has(c) && (part?.requires ?? []).some((r) => drop.has(r))) { drop.add(c); grew = true; }
+          }
+        }
+        requested = list.filter((c) => !drop.has(c));
+      }
+      let components = requested ? selectParts(b, g.kind, requested) : resolveParts(b, g.kind, prev);
+      if (requested && allowed.some((p) => p.name === "greeneye") && components.includes("core")
+        && !requested.includes("greeneye") && !without.includes("greeneye") && !beforeOff.includes("greeneye")) {
+        components = selectParts(b, g.kind, [...components, "greeneye"]);
+      }
+      const deselected = requested ? deselectedFor(b, g.kind, components, prev) : beforeOff;
       const receipt: InstallReceipt = { ...baseReceipt, side: g.kind, installed: st?.receipt?.installed ?? now(), updated: now(), runtime: { version: b.version, sha256: b.sha256, components, deselected } };
       // like the backend: Kiln files changed by hand are replaced, their copies kept in the install's backup; missing
       // ones are put back (there is nothing to keep)

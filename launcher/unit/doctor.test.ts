@@ -15,7 +15,10 @@ describe("Kiln Doctor", () => {
       const w = c === "kiln-files" ? ["foreign", "missing", "changed", "both"].map((k) => f[c][k] as Record<string, unknown>) : [f[c]];
       for (const x of w) {
         expect(x?.title, c).toBeTruthy();
-        expect(typeof x?.text, c).toBe("string");
+        const isTextOrPlural = (v: unknown) =>
+          typeof v === "string"
+          || (typeof v === "object" && v !== null && typeof (v as Record<string, unknown>).other === "string");
+        expect(isTextOrPlural(x?.text), c).toBe(true);
       }
     }
   });
@@ -403,31 +406,37 @@ describe("Kiln Doctor", () => {
         expect(rendered.text, `${name} ${reason}`).not.toContain("{");
       }
 
-      const rtLibFinding = {
-        id: "runtime-in-library",
-        check: "runtime-in-library" as const,
-        level: "warning" as const,
-        title: "Backend title",
-        text: "Backend text",
-        args: { count: "162", files: "coreclr.dll, clrjit.dll, kiln-abilities.dll" },
-        fix: {
-          kind: "advice" as const,
-          changes: [],
-          lines: [],
-          undo: false,
-          gameClosed: false,
-          steps: ["Backend step"],
-          token: "tok",
-        },
-      };
-      const rtLib = doctorWords(tLocal, rtLibFinding);
-      expect(rtLib.title, `${name} runtime-in-library`).toContain("162");
-      expect(rtLib.title, `${name} runtime-in-library`).not.toContain("{");
-      expect(rtLib.text, `${name} runtime-in-library`).toContain("coreclr.dll, clrjit.dll, kiln-abilities.dll");
-      expect(rtLib.text, `${name} runtime-in-library`).not.toContain("{");
-      const rtSteps = doctorSteps(tLocal, rtLibFinding);
-      expect(rtSteps.length, `${name} runtime-in-library steps`).toBe(2);
-      expect(rtSteps.join("\n"), `${name} runtime-in-library steps`).not.toContain("Backend step");
+      for (const [count, files] of [["1", "coreclr.dll"], ["162", "coreclr.dll, clrjit.dll, kiln-abilities.dll"]] as const) {
+        const rtLibFinding = {
+          id: "runtime-in-library",
+          check: "runtime-in-library" as const,
+          level: "warning" as const,
+          title: "Backend title",
+          text: "Backend text",
+          args: { count, files },
+          fix: {
+            kind: "advice" as const,
+            changes: [],
+            lines: [],
+            undo: false,
+            gameClosed: false,
+            steps: ["Backend step"],
+            token: "tok",
+          },
+        };
+        const rtLib = doctorWords(tLocal, rtLibFinding);
+        expect(rtLib.title, `${name} runtime-in-library (${count})`).toContain(count);
+        expect(rtLib.title, `${name} runtime-in-library (${count})`).not.toContain("{");
+        expect(rtLib.text, `${name} runtime-in-library (${count})`).toContain(count);
+        expect(rtLib.text, `${name} runtime-in-library (${count})`).toContain(files);
+        expect(rtLib.text, `${name} runtime-in-library (${count})`).not.toContain("{");
+        if (tag === "en" && count === "1") {
+          expect(rtLib.text).toContain("1 Kiln or .NET runtime file imported as a mod");
+        }
+        const rtSteps = doctorSteps(tLocal, rtLibFinding);
+        expect(rtSteps.length, `${name} runtime-in-library steps`).toBe(2);
+        expect(rtSteps.join("\n"), `${name} runtime-in-library steps`).not.toContain("Backend step");
+      }
     }
   });
 });

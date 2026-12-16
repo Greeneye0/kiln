@@ -125,23 +125,10 @@
     "moreSections": "{count} more in the JSON below",
     "viewJson": "View data pack JSON",
     "section": {
-      "items": "Items",
-      "recipes": "Recipes",
-      "loot": "Random loot",
-      "drops": "Drop tables",
-      "gear": "Gear",
-      "gearRules": "Gear rules",
-      "templates": "Templates",
-      "creatures": "Creatures",
-      "buffs": "Buffs",
-      "perks": "Perks",
-      "skills": "Skills",
-      "sequences": "Sequences",
-      "arsenals": "Arsenals",
-      "itemdata": "Item data",
-      "registry": "Progression and other registry settings",
-      "abilities": "Abilities",
-      "options": "Pack options"
+      "items": "Items", "recipes": "Recipes", "loot": "Random loot", "drops": "Drop tables",
+      "gear": "Gear", "gearRules": "Gear rules", "templates": "Templates", "creatures": "Creatures",
+      "buffs": "Buffs", "perks": "Perks", "skills": "Skills", "sequences": "Sequences", "arsenals": "Arsenals",
+      "itemdata": "Item data", "registry": "Progression and other registry settings", "abilities": "Abilities", "options": "Pack options"
     },
     "findGame": "Set up Enshrouded in Kiln before adding this pack.",
     "installKiln": "Install Kiln in Enshrouded before adding this pack.",
@@ -788,17 +775,8 @@
       "labelSize": "Label text size",
       "iconSize": "Icon size",
       "labelFont": "Label font",
-      "size": {
-        "s": "Small",
-        "m": "Medium",
-        "l": "Large",
-        "xl": "Extra large"
-      },
-      "font": {
-        "original": "Original",
-        "sans": "Sans",
-        "system": "System"
-      },
+      "size": {"s": "Small", "m": "Medium", "l": "Large", "xl": "Extra large"},
+      "font": {"original": "Original", "sans": "Sans", "system": "System"},
       "chestGold": "Gold chest",
       "chestSilver": "Silver chest",
       "chestWood": "Wooden chest",
@@ -1487,8 +1465,8 @@
       "rulesHint": "A dead creature comes back after {respawn} while a player is within {radius} m. Its creatures go 2 minutes after the last player is more than {keep} m away. They are never saved.",
       "saved": "Spawner {name} saved",
       "outOfRange": "{field}: {min} to {max}",
-      "atLeast": "{field}: {min} or more",
-      "above": "{field}: more than {min}",
+    "atLeast": "{field}: {min} or more",
+    "above": "{field}: more than {min}",
       "nameRule": "{field}: 1 to {max} characters",
       "fieldMissing": "Give a {field}",
       "playerGone": "That player is not in the world any more",
@@ -10129,7 +10107,10 @@
           "one": "{count} Kiln or .NET runtime DLL is in your Library",
           "other": "{count} Kiln or .NET runtime DLLs are in your Library"
         },
-        "text": "Your Library holds {count} Kiln or .NET runtime files imported as mods ({files}). They are not mods and clutter your mod list. Close the game, remove any that were added to a profile, then open Settings > Mods & profiles > Library > Clean up."
+        "text": {
+          "one": "Your Library holds {count} Kiln or .NET runtime file imported as a mod ({files}). It is not a mod and clutters your mod list. Close the game, remove it if it was added to a profile, then open Settings > Mods & profiles > Library > Clean up.",
+          "other": "Your Library holds {count} Kiln or .NET runtime files imported as mods ({files}). They are not mods and clutter your mod list. Close the game, remove any that were added to a profile, then open Settings > Mods & profiles > Library > Clean up."
+        }
       }
     },
     "steps": {

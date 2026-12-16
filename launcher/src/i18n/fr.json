@@ -8452,7 +8452,10 @@
           "one": "{count} DLL d'exécution Kiln ou .NET se trouve dans votre bibliothèque",
           "other": "{count} DLL d'exécution Kiln ou .NET se trouvent dans votre bibliothèque"
         },
-        "text": "Votre bibliothèque contient {count} fichiers d'exécution Kiln ou .NET importés comme mods ({files}). Ce ne sont pas des mods et ils encombrent votre liste. Fermez le jeu, retirez ceux ajoutés à un profil, puis ouvrez Paramètres > Mods et profils > Bibliothèque > Nettoyer."
+        "text": {
+          "one": "Votre bibliothèque contient {count} fichier d'exécution Kiln ou .NET importé comme mod ({files}). Ce n'est pas un mod et il encombre votre liste. Fermez le jeu, retirez-le s'il a été ajouté à un profil, puis ouvrez Paramètres > Mods et profils > Bibliothèque > Nettoyer.",
+          "other": "Votre bibliothèque contient {count} fichiers d'exécution Kiln ou .NET importés comme mods ({files}). Ce ne sont pas des mods et ils encombrent votre liste. Fermez le jeu, retirez ceux ajoutés à un profil, puis ouvrez Paramètres > Mods et profils > Bibliothèque > Nettoyer."
+        }
       }
     },
     "steps": {

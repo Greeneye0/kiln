@@ -8452,7 +8452,10 @@
           "one": "{count} Kiln- oder .NET-Laufzeit-DLL befindet sich in deiner Bibliothek",
           "other": "{count} Kiln- oder .NET-Laufzeit-DLLs befinden sich in deiner Bibliothek"
         },
-        "text": "Deine Bibliothek enthält {count} als Mods importierte Kiln- oder .NET-Laufzeitdateien ({files}). Sie sind keine Mods und überladen deine Mod-Liste. Schließe das Spiel, entferne alle aus einem Profil hinzugefügten Einträge und öffne dann Einstellungen > Mods & Profile > Bibliothek > Aufräumen."
+        "text": {
+          "one": "Deine Bibliothek enthält {count} als Mod importierte Kiln- oder .NET-Laufzeitdatei ({files}). Sie ist keine Mod und überlädt deine Mod-Liste. Schließe das Spiel, entferne sie, falls sie einem Profil hinzugefügt wurde, und öffne dann Einstellungen > Mods & Profile > Bibliothek > Aufräumen.",
+          "other": "Deine Bibliothek enthält {count} als Mods importierte Kiln- oder .NET-Laufzeitdateien ({files}). Sie sind keine Mods und überladen deine Mod-Liste. Schließe das Spiel, entferne alle Einträge, die einem Profil hinzugefügt wurden, und öffne dann Einstellungen > Mods & Profile > Bibliothek > Aufräumen."
+        }
       }
     },
     "steps": {

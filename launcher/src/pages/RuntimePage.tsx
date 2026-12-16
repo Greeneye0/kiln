@@ -93,7 +93,11 @@ export default function RuntimePage() {
   const openGreeneye = confirmGreeneye && greeneyeAct ? greeneyeAct : null;
   const canChangeParts = !!st?.installed && !!st.receipt && !sf && !st.repairBlocked
     && !!installedBundle && partsFor(installedBundle, game.kind).some((p) => p.name !== "core");
-  const openPick = pick && (pick.mode !== "parts" || canChangeParts) ? pick : null;
+  const openPick = pick && (pick.mode !== "parts" || (canChangeParts && pick.bundle.version === current)) ? pick : null;
+  const partsBusyReason = running ? t("runtime.running")
+    : status.data?.steamUpdating ? t("runtime.updating")
+    : busy ? t("shell.runtimeChange.alreadyRunning")
+    : undefined;
 
   // the change is kept per game (useRuntimeChanges): its outcome outlives this page, and Play shows a failure
   // (shell/runtimeChange.ts, shared with Play's Install Kiln)
@@ -195,6 +199,7 @@ export default function RuntimePage() {
               size="s"
               data-testid="runtime-change-parts"
               disabled={running || busy || !!status.data?.steamUpdating}
+              title={partsBusyReason}
               onClick={() => setPick({ bundle: installedBundle!, mode: "parts" })}
             >
               {t("runtime.changeParts")}

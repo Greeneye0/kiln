@@ -10280,7 +10280,12 @@
           "many": "{count} bibliotek DLL środowiska uruchomieniowego Kiln lub .NET znajduje się w bibliotece",
           "other": "{count} biblioteki DLL środowiska uruchomieniowego Kiln lub .NET znajduje się w bibliotece"
         },
-        "text": "Twoja biblioteka zawiera {count} plików środowiska uruchomieniowego Kiln lub .NET zaimportowanych jako mody ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść."
+        "text": {
+          "one": "Twoja biblioteka zawiera {count} plik środowiska uruchomieniowego Kiln lub .NET zaimportowany jako mod ({files}). To nie jest mod i zaśmieca listę. Zamknij grę, usuń go, jeśli został dodany do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść.",
+          "few": "Twoja biblioteka zawiera {count} pliki środowiska uruchomieniowego Kiln lub .NET zaimportowane jako mody ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść.",
+          "many": "Twoja biblioteka zawiera {count} plików środowiska uruchomieniowego Kiln lub .NET zaimportowanych jako mody ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść.",
+          "other": "Twoja biblioteka zawiera {count} pliku środowiska uruchomieniowego Kiln lub .NET zaimportowanego jako mod ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść."
+        }
       }
     },
     "steps": {

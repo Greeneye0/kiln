@@ -9812,7 +9812,10 @@
           "one": "{count} DLL di runtime Kiln o .NET è nella tua libreria",
           "other": "{count} DLL di runtime Kiln o .NET sono nella tua libreria"
         },
-        "text": "La tua libreria contiene {count} file di runtime Kiln o .NET importati come mod ({files}). Non sono mod e affollano l'elenco. Chiudi il gioco, rimuovi quelli aggiunti a un profilo, poi apri Impostazioni > Mod e profili > Libreria > Pulisci."
+        "text": {
+          "one": "La tua libreria contiene {count} file di runtime Kiln o .NET importato come mod ({files}). Non è una mod e affolla l'elenco. Chiudi il gioco, rimuovilo se è stato aggiunto a un profilo, poi apri Impostazioni > Mod e profili > Libreria > Pulisci.",
+          "other": "La tua libreria contiene {count} file di runtime Kiln o .NET importati come mod ({files}). Non sono mod e affollano l'elenco. Chiudi il gioco, rimuovi quelli aggiunti a un profilo, poi apri Impostazioni > Mod e profili > Libreria > Pulisci."
+        }
       }
     },
     "steps": {

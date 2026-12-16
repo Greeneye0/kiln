@@ -369,7 +369,7 @@ fn detect_dll_with_game(
         return d(DetectKind::Unknown, &format!("{dll_name} is part of the .NET runtime, not a mod"));
     }
     if has(crate::pe::KILN_PLUGIN_EXPORT) {
-        if is_kiln_builtin_runtime_plugin(&dll_low) {
+        if is_kiln_builtin_runtime_plugin(&dll_low) || has(KILN_BUILD_STAMP_EXPORT) {
             return d(DetectKind::Unknown, &format!("{dll_name} is part of Kiln's built-in runtime, not a mod: install or update Kiln on the Runtime page"));
         }
         return d(DetectKind::Plugin, "a Kiln plugin (exports kiln_plugin_main)");
@@ -435,11 +435,18 @@ fn detect_dll_with_game(
             _ => plain(d(DetectKind::BareDll, "a DLL mod that loads as a DirectInput8 proxy: a native mod, phase dllmain (chain-loaded)")),
         };
     }
+    if is_bundled_engine_runtime_dll_name(&dll_low) {
+        return d(DetectKind::Unknown, &format!("{dll_name} is part of Kiln's bundled engine runtime, not a mod: install or update Kiln on the Runtime page"));
+    }
     if is_managed_runtime_dll_name(&dll_low) && crate::pe::code_facts(&bytes).is_ok_and(|f| f.managed) {
         return d(DetectKind::Unknown, &format!("{dll_name} is a managed runtime assembly, not a native mod"));
     }
     plain(d(DetectKind::BareDll, "a plain DLL: added as a native mod, loaded early"))
 }
+
+/// Private build-stamp export compiled exclusively into Kiln's own `kiln_service` and `kiln_plugin` DLLs
+/// (`native/cmake/kiln_build_stamp.cpp`, `crates/sfi/kiln-sfi`). Community native plugins never export it.
+const KILN_BUILD_STAMP_EXPORT: &str = "kiln_build_stamp";
 
 /// Kiln's own built-in native service and engine-adapter plugin DLLs (staged into `kiln/services/` and `kiln/plugins/`).
 /// Never third-party mods; matched by exact lower-case filename so legitimate third-party `kiln_plugin_main` DLLs keep working.
@@ -517,6 +524,8 @@ const DOTNET_RUNTIME_DLLS: &[&str] = &[
     "hostpolicy.dll",
     "mscordaccore.dll",
     "mscordbi.dll",
+    "mscorrc.dll",
+    "msquic.dll",
     "microsoft.diasymreader.native.amd64.dll",
     "system.io.compression.native.dll",
     "system.globalization.native.dll",
@@ -524,6 +533,13 @@ const DOTNET_RUNTIME_DLLS: &[&str] = &[
     "system.net.security.native.dll",
     "system.security.cryptography.native.openssl.dll",
     "system.private.corelib.dll",
+];
+
+/// Bundled third-party engine runtime/loader DLLs shipped inside `kiln/plugins/{shroudforge,enshwick}/`. Never mods.
+const BUNDLED_ENGINE_RUNTIME_DLLS: &[&str] = &[
+    "shroudforge-runtime.dll",
+    "kfc-runtime.dll",
+    "enshwick.dll",
 ];
 
 /// Subdirectories owned by Kiln's runtime inside a `kiln/` folder (never scanned for user mods when recursing through
@@ -560,8 +576,30 @@ fn is_kiln_builtin_runtime_plugin(low: &str) -> bool {
     KILN_BUILTIN_RUNTIME_PLUGINS.contains(&low)
 }
 
+fn is_kiln_builtin_plugin_file(path: &Path) -> bool {
+    let low = file_name(path).to_ascii_lowercase();
+    if !low.ends_with(".dll") {
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let Ok(info) = crate::pe::parse(&bytes) else {
+        return false;
+    };
+    if !info.exports.iter().any(|e| e == crate::pe::KILN_PLUGIN_EXPORT) {
+        return false;
+    }
+    is_kiln_builtin_runtime_plugin(&low) || info.exports.iter().any(|e| e == KILN_BUILD_STAMP_EXPORT)
+}
+
 fn is_dotnet_runtime_dll_name(low: &str) -> bool {
     DOTNET_RUNTIME_DLLS.contains(&low)
+        || (low.starts_with("mscordaccore_") && low.ends_with(".dll"))
+}
+
+fn is_bundled_engine_runtime_dll_name(low: &str) -> bool {
+    BUNDLED_ENGINE_RUNTIME_DLLS.contains(&low)
 }
 
 /// Managed .NET BCL / Kiln host DLL names; checked only together with a PE CLR header (`code_facts.managed`).
@@ -582,7 +620,7 @@ fn has_file_ignoring_case(dir: &Path, name: &str) -> bool {
 }
 
 fn is_dotnet_runtime_dir(dir: &Path) -> bool {
-    if has_mod_manifest(dir) {
+    if has_mod_manifest(dir) || has_mod_subfolder(dir) {
         return false;
     }
     if child_dir_ignoring_case(dir, "host").and_then(|h| child_dir_ignoring_case(&h, "fxr")).is_some()
@@ -599,6 +637,7 @@ fn is_dotnet_runtime_dir(dir: &Path) -> bool {
 
 fn is_kiln_host_dir(dir: &Path) -> bool {
     !has_mod_manifest(dir)
+        && !has_mod_subfolder(dir)
         && (has_file_ignoring_case(dir, "Kiln.Host.dll")
             || has_file_ignoring_case(dir, "Kiln.Host.runtimeconfig.json")
             || (has_file_ignoring_case(dir, "Kiln.Api.dll") && has_file_ignoring_case(dir, "Kiln.Game.dll")))
@@ -607,36 +646,50 @@ fn is_kiln_host_dir(dir: &Path) -> bool {
 fn has_kiln_builtin_plugin_dll(dir: &Path) -> bool {
     crate::engines::dlls_in(dir)
         .into_iter()
-        .any(|p| is_kiln_builtin_runtime_plugin(&file_name(&p).to_ascii_lowercase()))
+        .any(|p| is_kiln_builtin_plugin_file(&p))
 }
 
 fn is_kiln_services_dir(dir: &Path) -> bool {
-    if has_mod_manifest(dir) {
+    if has_mod_manifest(dir) || has_mod_subfolder(dir) {
         return false;
     }
     let dlls = crate::engines::dlls_in(dir);
-    let builtin_count = dlls
-        .iter()
-        .filter(|p| is_kiln_builtin_runtime_plugin(&file_name(p).to_ascii_lowercase()))
-        .count();
-    if builtin_count >= 3 || (file_name(dir).eq_ignore_ascii_case("services") && builtin_count >= 1) {
-        return true;
+    if dlls.is_empty() {
+        return false;
     }
-    // Future-proof: a `services/` folder holding multiple `kiln-*.dll` plugins exporting `kiln_plugin_main`.
-    if file_name(dir).eq_ignore_ascii_case("services") {
-        let kiln_plugins = dlls
-            .iter()
-            .filter(|p| {
-                file_name(p).to_ascii_lowercase().starts_with("kiln-")
-                    && std::fs::read(p)
-                        .ok()
-                        .and_then(|b| crate::pe::parse(&b).ok())
-                        .is_some_and(|i| i.exports.iter().any(|e| e == crate::pe::KILN_PLUGIN_EXPORT))
-            })
-            .count();
-        return kiln_plugins >= 2;
+    let mut builtin_count = 0usize;
+    for p in &dlls {
+        let low = file_name(p).to_ascii_lowercase();
+        if is_kiln_builtin_plugin_file(p) {
+            builtin_count += 1;
+        } else if low == "kiln-native-hello.dll" {
+            continue;
+        } else {
+            // A third-party DLL sits beside built-in runtime DLLs: do not classify the whole folder as Runtime
+            // so `children()` can still import the third-party DLL while rejecting the built-in ones.
+            return false;
+        }
     }
-    false
+    let is_plugins_dir = file_name(dir).eq_ignore_ascii_case("plugins");
+    let has_user_subdir = std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+        let p = e.path();
+        if !p.is_dir() || p.is_symlink() {
+            return false;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let low = name.to_ascii_lowercase();
+        if low.starts_with('.') || is_junk_folder(&name) || is_helper_only_dir(&p) {
+            return false;
+        }
+        if is_plugins_dir && KILN_BUNDLED_PLUGIN_SUBDIRS.contains(&low.as_str()) {
+            return false;
+        }
+        true
+    });
+    if has_user_subdir {
+        return false;
+    }
+    builtin_count >= 3 || (file_name(dir).eq_ignore_ascii_case("services") && builtin_count >= 1)
 }
 
 /// True when `dir` looks like a Kiln `kiln/` runtime directory even without `kiln-runtime.json`
@@ -684,7 +737,7 @@ fn plugins_dir_has_third_party_dll(plugins_dir: &Path) -> bool {
         if p.is_dir() {
             return !KILN_BUNDLED_PLUGIN_SUBDIRS.contains(&low.as_str()) && !is_junk_folder(&name);
         }
-        low.ends_with(".dll") && !is_kiln_builtin_runtime_plugin(&low) && low != "kiln-native-hello.dll"
+        low.ends_with(".dll") && !is_kiln_builtin_plugin_file(&p) && low != "kiln-native-hello.dll"
     })
 }
 
@@ -724,16 +777,28 @@ fn kiln_dir_has_user_mods(kiln_dir: &Path) -> bool {
     }
     std::fs::read_dir(kiln_dir).into_iter().flatten().flatten().any(|e| {
         let p = e.path();
-        if !p.is_dir() || p.is_symlink() {
+        if p.is_symlink() {
             return false;
         }
         let name = e.file_name().to_string_lossy().into_owned();
         let low = name.to_ascii_lowercase();
-        !low.starts_with('.')
-            && !matches!(low.as_str(), "mods" | "native" | "plugins")
-            && !is_kiln_runtime_only_subdir(&low)
-            && !is_junk_folder(&name)
-            && !is_helper_only_dir(&p)
+        if low.starts_with('.') {
+            return false;
+        }
+        if p.is_dir() {
+            return !matches!(low.as_str(), "mods" | "native" | "plugins")
+                && !is_kiln_runtime_only_subdir(&low)
+                && !is_junk_folder(&name)
+                && !is_helper_only_dir(&p);
+        }
+        if crate::mod_package::is_package(&p) {
+            return true;
+        }
+        low.ends_with(".dll")
+            && low != "kiln-core.dll"
+            && !is_dotnet_runtime_dll_name(&low)
+            && !is_bundled_engine_runtime_dll_name(&low)
+            && !is_kiln_builtin_plugin_file(&p)
     })
 }
 
@@ -799,7 +864,10 @@ pub fn runtime_dll_entries(dirs: &DataDirs) -> Vec<(LibraryRef, String)> {
             continue;
         }
         let Some(file) = rec.file.as_deref() else { continue };
-        if is_kiln_builtin_runtime_plugin(&file.to_ascii_lowercase()) {
+        let low = file.to_ascii_lowercase();
+        let matched = is_kiln_builtin_runtime_plugin(&low)
+            || (low.starts_with("kiln-") && is_kiln_builtin_plugin_file(&folder.join(file)));
+        if matched {
             out.push((
                 LibraryRef { kind: rec.kind, id: rec.id, version: rec.version, hash: rec.hash },
                 file.to_string(),
@@ -808,14 +876,6 @@ pub fn runtime_dll_entries(dirs: &DataDirs) -> Vec<(LibraryRef, String)> {
     }
     for (folder, rec) in records(dirs, ModKind::Native) {
         if taken_over_leftover(&folder, &rec) {
-            continue;
-        }
-        let hint = rec.name.as_deref().unwrap_or(&rec.id).to_ascii_lowercase();
-        let candidate_dll = if hint.ends_with(".dll") { hint } else { format!("{hint}.dll") };
-        if candidate_dll != "kiln-core.dll"
-            && !is_dotnet_runtime_dll_name(&candidate_dll)
-            && !is_managed_runtime_dll_name(&candidate_dll)
-        {
             continue;
         }
         let Ok(text) = crate::manifest::read_text(&folder.join(crate::manifest::NATIVE_MANIFEST)) else { continue };
@@ -833,6 +893,7 @@ pub fn runtime_dll_entries(dirs: &DataDirs) -> Vec<(LibraryRef, String)> {
         let low = dll.to_ascii_lowercase();
         let matched = low == "kiln-core.dll"
             || is_dotnet_runtime_dll_name(&low)
+            || is_bundled_engine_runtime_dll_name(&low)
             || (is_managed_runtime_dll_name(&low)
                 && std::fs::read(folder.join(dll))
                     .ok()
@@ -1930,8 +1991,10 @@ fn children(
         _ => file_name(dir),
     };
     let kiln_runtime_parent = is_kiln_runtime_dir(dir);
-    let kiln_plugins_parent = file_name(dir).eq_ignore_ascii_case("plugins")
+    let kiln_mods_parent = file_name(dir).eq_ignore_ascii_case("mods")
         && dir.parent().is_some_and(is_kiln_runtime_dir);
+    let kiln_plugins_parent = file_name(dir).eq_ignore_ascii_case("plugins")
+        && (dir.parent().is_some_and(is_kiln_runtime_dir) || has_kiln_builtin_plugin_dll(dir));
     let mut out = Vec::new();
     let mut child_invs = Vec::new();
     for e in entries {
@@ -1955,12 +2018,18 @@ fn children(
                 continue;
             }
         }
+        if kiln_mods_parent {
+            let low = name.to_ascii_lowercase();
+            if e.is_dir() && KILN_BUNDLED_MOD_DIRS.contains(&low.as_str()) {
+                continue;
+            }
+        }
         if kiln_plugins_parent {
             let low = name.to_ascii_lowercase();
             if e.is_dir() && KILN_BUNDLED_PLUGIN_SUBDIRS.contains(&low.as_str()) {
                 continue;
             }
-            if !e.is_dir() && (is_kiln_builtin_runtime_plugin(&low) || low == "kiln-native-hello.dll") {
+            if !e.is_dir() && (is_kiln_builtin_plugin_file(&e) || low == "kiln-native-hello.dll") {
                 continue;
             }
         }

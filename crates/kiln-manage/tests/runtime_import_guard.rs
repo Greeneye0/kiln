@@ -185,14 +185,57 @@ fn real_mods_alongside_or_inside_kiln_tree_still_import_without_runtime_dlls() {
     put(&kiln_with_user, "mods/user-mod/User.dll", b"managed");
 
     let rep2 = library::import(&dirs, &[kiln_with_user], &mut NoProgress).unwrap();
+    assert_eq!(rep2.imported.len(), 1, "must import only user-mod, not bundled kiln-admin or runtime DLLs: {rep2:#?}");
     assert!(
         rep2.imported.iter().any(|r| r.kind == ModKind::Kiln && r.id == "user-mod"),
         "user mod inside kiln/mods must still import: {rep2:#?}"
     );
-    assert!(
-        rep2.imported.iter().all(|r| r.kind != ModKind::Native && r.kind != ModKind::Plugin),
-        "must never import dotnet/services/plugins runtime DLLs: {rep2:#?}"
-    );
+}
+
+#[test]
+fn community_plugins_in_services_or_host_or_mixed_plugins_dir_are_never_falsely_rejected() {
+    let t = tmp("community-plugins");
+    let dirs = DataDirs::at(t.0.join("data"));
+
+    // 1. Mod pack with `services/kiln-*.dll` community plugins (exporting kiln_plugin_main, no kiln_build_stamp)
+    //    and a `host/` helper folder: must NOT be misidentified as Kiln's runtime.
+    let pack = t.0.join("community-pack");
+    put(&pack, "services/kiln-custom-alpha.dll", &plugin_dll());
+    put(&pack, "services/kiln-custom-beta.dll", &plugin_dll());
+    put(&pack, "host/custom-helper.dll", &plain_dll());
+
+    let d_pack = library::detect(&pack).unwrap();
+    assert_ne!(d_pack.kind, DetectKind::Runtime, "community services/ + host/ must not detect as Runtime: {d_pack:#?}");
+    let rep = library::import(&dirs, &[pack], &mut NoProgress).unwrap();
+    let ids: Vec<(ModKind, String)> = rep.imported.iter().map(|r| (r.kind, r.id.clone())).collect();
+    assert!(ids.contains(&(ModKind::Plugin, "kiln-custom-alpha".into())), "{ids:?}");
+    assert!(ids.contains(&(ModKind::Plugin, "kiln-custom-beta".into())), "{ids:?}");
+    assert!(ids.contains(&(ModKind::Native, "custom-helper".into())), "{ids:?}");
+    assert_eq!(ids.len(), 3, "{ids:?}");
+    assert!(library::runtime_dll_entries(&dirs).is_empty(), "community kiln-* plugins must never be flagged");
+
+    // 2. Dropping a standalone `plugins/` folder holding built-in Kiln plugins + bundled shroudforge runtime +
+    //    one third-party plugin must skip the built-in/bundled files and still import the third-party plugin.
+    let mixed_plugins = t.0.join("standalone/plugins");
+    put(&mixed_plugins, "kiln-emf.dll", &plugin_dll());
+    put(&mixed_plugins, "kiln-eml.dll", &plugin_dll());
+    put(&mixed_plugins, "kiln-greeneye.dll", &plugin_dll());
+    put(&mixed_plugins, "shroudforge/shroudforge-runtime.dll", &plain_dll());
+    put(&mixed_plugins, "third-party-plugin.dll", &plugin_dll());
+
+    let d_plug = library::detect(&mixed_plugins).unwrap();
+    assert_ne!(d_plug.kind, DetectKind::Runtime, "mixed plugins dir with user plugin must not be swallowed: {d_plug:#?}");
+    let rep_plug = library::import(&dirs, &[mixed_plugins], &mut NoProgress).unwrap();
+    assert_eq!(rep_plug.imported.len(), 1, "only third-party-plugin must import: {rep_plug:#?}");
+    assert_eq!(rep_plug.imported[0].kind, ModKind::Plugin);
+    assert_eq!(rep_plug.imported[0].id, "third-party-plugin");
+
+    // 3. A future built-in Kiln service exporting BOTH `kiln_plugin_main` and `kiln_build_stamp` IS rejected.
+    let future_svc = t.0.join("future/services/kiln-future-svc.dll");
+    let stamped_plugin = build_test_dll(&["kiln_plugin_main", "kiln_build_stamp"], b"");
+    put(&t.0, "future/services/kiln-future-svc.dll", &stamped_plugin);
+    assert_eq!(library::detect(&future_svc).unwrap().kind, DetectKind::Unknown);
+    assert_eq!(library::detect(future_svc.parent().unwrap()).unwrap().kind, DetectKind::Runtime);
 }
 
 #[test]
@@ -204,6 +247,12 @@ fn loose_runtime_dlls_are_rejected_while_third_party_native_and_plugin_dlls_stil
         ("coreclr.dll", plain_dll()),
         ("clrjit.dll", plain_dll()),
         ("hostfxr.dll", plain_dll()),
+        ("mscordaccore_amd64_amd64_10.0.1426.52326.dll", plain_dll()),
+        ("mscorrc.dll", plain_dll()),
+        ("msquic.dll", plain_dll()),
+        ("shroudforge-runtime.dll", plain_dll()),
+        ("kfc-runtime.dll", plain_dll()),
+        ("enshwick.dll", plain_dll()),
         ("kiln-core.dll", kiln_core_dll()),
         ("kiln-abilities.dll", plugin_dll()),
         ("kiln-eml.dll", plugin_dll()),
@@ -360,14 +409,18 @@ fn polluted_library_is_flagged_by_doctor_and_report_and_cleaned_safely() {
     // Seed polluted KR-ZY7P entries directly into the Library (unused by any profile, as rented_drop_plan left them).
     let bad_coreclr = seed_polluted_native(&dirs, "coreclr.dll", &plain_dll());
     let bad_clrjit = seed_polluted_native(&dirs, "clrjit.dll", &plain_dll());
+    let bad_dac = seed_polluted_native(&dirs, "mscordaccore_amd64_amd64_10.0.1426.52326.dll", &plain_dll());
+    let bad_sf = seed_polluted_native(&dirs, "shroudforge-runtime.dll", &plain_dll());
     let bad_svc = seed_polluted_plugin(&dirs, "kiln-abilities.dll", &plugin_dll());
 
-    // 1. Detector flags ONLY the 3 polluted entries, never the 3 legitimate mods.
+    // 1. Detector flags ONLY the 5 polluted entries, never the 3 legitimate mods.
     let detected = library::runtime_dll_entries(&dirs);
     let detected_refs: Vec<LibraryRef> = detected.iter().map(|(r, _)| r.clone()).collect();
-    assert_eq!(detected_refs.len(), 3, "{detected:#?}");
+    assert_eq!(detected_refs.len(), 5, "{detected:#?}");
     assert!(detected_refs.contains(&bad_coreclr));
     assert!(detected_refs.contains(&bad_clrjit));
+    assert!(detected_refs.contains(&bad_dac));
+    assert!(detected_refs.contains(&bad_sf));
     assert!(detected_refs.contains(&bad_svc));
 
     // 2. Doctor flags `runtime-in-library` with Advice steps pointing to Clean up.
@@ -380,7 +433,7 @@ fn polluted_library_is_flagged_by_doctor_and_report_and_cleaned_safely() {
     });
     let f = scan.findings.iter().find(|f| f.id == "runtime-in-library").expect("runtime-in-library finding");
     assert_eq!(f.check, Check::RuntimeInLibrary);
-    assert_eq!(f.args["count"], "3");
+    assert_eq!(f.args["count"], "5");
     assert!(f.args["files"].contains("coreclr.dll") && f.args["files"].contains("kiln-abilities.dll"), "{:?}", f.args);
     assert_eq!(f.fix.as_ref().unwrap().kind, FixKind::Advice);
 
@@ -394,11 +447,11 @@ fn polluted_library_is_flagged_by_doctor_and_report_and_cleaned_safely() {
     let rf = rep.findings.iter().find(|f| f.id == "runtime-in-library").expect("report runtime-in-library");
     assert!(rf.text.contains("Clean up") && rf.text.contains("coreclr.dll"), "{}", rf.text);
 
-    // 4. Library Clean up (`unused` + `remove_many`) removes the 3 polluted entries and keeps all 3 legitimate mods.
+    // 4. Library Clean up (`unused` + `remove_many`) removes the 5 polluted entries and keeps all 3 legitimate mods.
     let unused = library::unused(&dirs).unwrap();
-    assert_eq!(unused.len(), 3, "{unused:?}");
+    assert_eq!(unused.len(), 5, "{unused:?}");
     let rm = library::remove_many_with(&dirs, &unused, false, &mut |_, _| Ok(None)).unwrap();
-    assert_eq!(rm.removed.len(), 3);
+    assert_eq!(rm.removed.len(), 5);
     assert!(rm.failed.is_empty(), "{:?}", rm.failed);
 
     assert!(library::runtime_dll_entries(&dirs).is_empty());

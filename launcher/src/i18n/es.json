@@ -8452,7 +8452,10 @@
           "one": "{count} DLL del entorno de ejecución de Kiln o .NET está en tu biblioteca",
           "other": "{count} DLL del entorno de ejecución de Kiln o .NET están en tu biblioteca"
         },
-        "text": "Tu biblioteca contiene {count} archivos del entorno de ejecución de Kiln o .NET importados como mods ({files}). No son mods y saturan tu lista. Cierra el juego, quita los que estén en algún perfil y luego abre Ajustes > Mods y perfiles > Biblioteca > Limpiar."
+        "text": {
+          "one": "Tu biblioteca contiene {count} archivo del entorno de ejecución de Kiln o .NET importado como mod ({files}). No es un mod y satura tu lista. Cierra el juego, quítalo si se añadió a un perfil y luego abre Configuración > Mods y perfiles > Biblioteca > Limpiar.",
+          "other": "Tu biblioteca contiene {count} archivos del entorno de ejecución de Kiln o .NET importados como mods ({files}). No son mods y saturan tu lista. Cierra el juego, quita los que estén en algún perfil y luego abre Configuración > Mods y perfiles > Biblioteca > Limpiar."
+        }
       }
     },
     "steps": {
@@ -8469,7 +8472,7 @@
         "shroudforgeOff": "Inicia el juego y abre MODS > Mods > ShroudForge.\nActiva {mods} y reinicia el juego.\nO, para que Kiln gestione el mod, quita su carpeta manual de mods/ y añádelo con «Añadir mods».",
         "shroudforgeOffServer": "Quita la carpeta colocada manualmente para {mods} de mods/ en el servidor.\nAñade el mod con «Añadir mods» para que Kiln coloque su propia copia activada y reinicia el servidor."
       },
-      "runtime-in-library": "Si alguna de esas DLL del entorno de ejecución se añadió a un perfil, quítala primero del perfil.\nCierra Enshrouded, luego abre Ajustes > Mods y perfiles > Biblioteca y haz clic en Limpiar para quitar las copias sin usar."
+      "runtime-in-library": "Si alguna de esas DLL del entorno de ejecución se añadió a un perfil, quítala primero del perfil.\nCierra Enshrouded, luego abre Configuración > Mods y perfiles > Biblioteca y haz clic en Limpiar para quitar las copias sin usar."
     },
     "change": {
       "move": "Mueve {file} a las copias de seguridad de Kiln Doctor.",

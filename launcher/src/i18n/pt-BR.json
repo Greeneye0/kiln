@@ -8452,7 +8452,10 @@
           "one": "{count} DLL de runtime do Kiln ou .NET está na sua Biblioteca",
           "other": "{count} DLLs de runtime do Kiln ou .NET estão na sua Biblioteca"
         },
-        "text": "Sua Biblioteca contém {count} arquivos de runtime do Kiln ou .NET importados como mods ({files}). Eles não são mods e poluem sua lista. Feche o jogo, remova os que estiverem em algum perfil e depois abra Configurações > Mods e perfis > Biblioteca > Limpar."
+        "text": {
+          "one": "Sua Biblioteca contém {count} arquivo de runtime do Kiln ou .NET importado como mod ({files}). Ele não é um mod e polui sua lista. Feche o jogo, remova-o se estiver em algum perfil e depois abra Configurações > Mods e perfis > Biblioteca > Limpar.",
+          "other": "Sua Biblioteca contém {count} arquivos de runtime do Kiln ou .NET importados como mods ({files}). Eles não são mods e poluem sua lista. Feche o jogo, remova os que estiverem em algum perfil e depois abra Configurações > Mods e perfis > Biblioteca > Limpar."
+        }
       }
     },
     "steps": {

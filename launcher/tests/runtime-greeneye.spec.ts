@@ -268,4 +268,10 @@ test("Change parts lets players re-enable turned-off parts (greeneye or eml) and
   await expect(partsList.getByRole("listitem", { name: "greeneye: Turned off" })).toBeVisible({ timeout: 8000 });
   await expect(partsList.getByRole("listitem", { name: "emf: Installed" })).toBeVisible();
   await expect(partsList.getByRole("listitem", { name: "eml: Turned off" })).toBeVisible();
+  const offCalls = await page.evaluate(() => (window as unknown as Mock).__kilnMock.installCalls());
+  expect(offCalls).toHaveLength(1);
+  expect(offCalls[0].version).toBe(INSTALLED);
+  expect(offCalls[0].options.components).toEqual(["core", "emf"]);
+  expect(offCalls[0].options.without).toContain("greeneye");
+  expect(offCalls[0].options.without).toContain("eml");
 });
