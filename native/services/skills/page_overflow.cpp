@@ -20,6 +20,7 @@
 #include "kiln_hook.hpp"
 #include "page_overflow_logic.h"
 #include "services/kiln_caps.h"
+#include "shadow.h"
 
 namespace kiln::skills::page_overflow {
 namespace {
@@ -272,7 +273,8 @@ void init(const KilnApi* api, KilnOwner owner) {
         lower(KILN_CAP_REASON_SYMBOL_MISSING, why);
         return;
     }
-    g_pager = new (std::nothrow) Pager(g_mem, g_ops, g_layout, &on_fault);
+    g_pager = new (std::nothrow) Pager(g_mem, g_ops, g_layout, &on_fault,
+                                       BridgePolicy{&shadow::shadow_to_native_blocked, &shadow::is_shadow});
     if (!g_pager) return lower(KILN_CAP_REASON_FAULTED, "out of memory");
     // every hook passes straight through until the Pager is enabled, so a partial install changes nothing
     const bool hooks_ok =

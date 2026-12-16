@@ -880,6 +880,88 @@ int main() {
         check(layout_digest(b5.bytes.data(), b5.bytes.size(), &sh) != game, "but Kiln clients compare it (another tree)");
     }
 
+    std::puts("== kiln#323: bidirectional shadow <-> native bridges, LinkDef & combined save repair");
+    {
+        // A mod section (sb_start -> spellblade) bridged to native node C (0x40), both via node "to" and via LinkDef.
+        Def sb = node(R"({"guid": "32300001-0000-4000-8000-000000000001", "name": "sb_start", "entry": true, "position": [9000, 4000], "cost": 1})", "spellblade");
+        Def sp = node(R"({"guid": "32300001-0000-4000-8000-000000000002", "name": "spellblade", "from": ["sb_start"], "cost": 2})", "spellblade");
+        LinkDef bridge;
+        bridge.from = "spellblade", bridge.to = "0x40", bridge.owner_id = "spellblade";
+        std::vector<Def*> defs = {&sb, &sp};
+        std::vector<LinkDef*> lds = {&bridge};
+        const Built with_mod = build(v.data(), v.size(), defs, false, true, true, &lds);
+        check(with_mod.ok && sb.shadow && sp.shadow && bridge.state == kInTree && with_mod.shadow_nodes == 2,
+              "LinkDef bridging shadow node spellblade -> game node C builds cleanly as shadow");
+        check(verify(v.data(), v.size(), with_mod.bytes.data(), with_mod.bytes.size(), &with_mod.edited).value("ok", false),
+              "resource with shadow LinkDef bridge passes verify()");
+        check(list_of(with_mod.bytes, C, F::in) == list_of(v, C, F::in) && list_of(with_mod.bytes, C, F::out) == list_of(v, C, F::out),
+              "native node C's own link lists remain untouched (never pointing past index 255)");
+
+        const repair::Graph ng = repair::make_graph(with_mod.graph);
+        const repair::ShadowGraph sg = repair::make_shadow_graph(with_mod.shadow, &ng);
+        check(sg.native_to_shadow.count(C) &&
+                  std::find(sg.native_to_shadow.at(C).begin(), sg.native_to_shadow.at(C).end(), sp.node.id) != sg.native_to_shadow.at(C).end(),
+              "ShadowGraph records the bridge spellblade <-> C");
+
+        // Character learned A, D (natively) and C ONLY via sb_start -> spellblade (no B).
+        uint32_t ids[4] = {A, D, C, 0};
+        uint8_t lv[4] = {1 << 5, 1 << 5, 1 << 5, 0};
+        auto has_both = [&](uint32_t sid) { return sid == sb.node.id || sid == sp.node.id; };
+        auto has_none = [](uint32_t) { return false; };
+        auto unrooted = [&](uint32_t sid) { return sid == sp.node.id; };
+
+        // Join with mod present and carried gameShadow loaded: C is KEPT!
+        check(repair::plan_combined(ng, &sg, true, has_both, ids, lv, 4).empty(),
+              "join with mod present and carried shadow bridge keeps C");
+        check(!repair::could_shadow_bridge_any(ng, &sg, true, has_both, ids, lv, 4),
+              "no wait needed once carried shadow bridge is already loaded");
+        // Before carried gameShadow arrives, could_shadow_bridge_any asks to wait; vanilla saves never wait.
+        check(repair::could_shadow_bridge_any(ng, &sg, true, has_none, ids, lv, 4),
+              "wait requested while C could be rescued by a shadow bridge in this tree");
+        uint32_t vanilla_ids[4] = {A, D, 0, 0};
+        uint8_t vanilla_lv[4] = {1 << 5, 1 << 5, 0, 0};
+        check(!repair::could_shadow_bridge_any(ng, &sg, true, has_none, vanilla_ids, vanilla_lv, 4),
+              "vanilla save with no unreached native nodes never waits");
+
+        // Unrooted spellblade (missing sb_start) cannot bridge C.
+        const repair::Plan p_unrooted = repair::plan_combined(ng, &sg, true, unrooted, ids, lv, 4);
+        check(p_unrooted.strip.size() == 1 && p_unrooted.strip[0] == 2,
+              "unrooted shadow node cannot keep C connected");
+
+        // Over-budget shadow reset (empty shadow set) or fallback (bridges_enabled=false) strips ONLY C.
+        const repair::Plan p_budget = repair::plan_combined(ng, &sg, true, has_none, ids, lv, 4);
+        check(p_budget.strip.size() == 1 && p_budget.strip[0] == 2,
+              "empty shadow table (over-budget reset) repairs out ONLY C, keeping A and D");
+        const repair::Plan p_fallback = repair::plan_combined(ng, &sg, false, has_both, ids, lv, 4);
+        check(p_fallback.strip.size() == 1 && p_fallback.strip[0] == 2,
+              "bridges_enabled=false keeps native-only connectivity and strips ONLY C");
+
+        // Join after mod is removed (plain vanilla resource): C repaired out, A and D stay intact.
+        const Built no_mod = build(v.data(), v.size(), none, false, true, true);
+        const repair::Plan p_removed = repair::plan(repair::make_graph(no_mod.graph), ids, lv, 4);
+        check(p_removed.strip.size() == 1 && p_removed.strip[0] == 2,
+              "mod removed: C is cleanly repaired out (points returned) and A, D stay");
+
+        // masks_connected & list_connected: C anchored via spellblade; unlearning spellblade refused without B, allowed with B.
+        auto bit_of = [&](uint32_t id) -> uint32_t { return ng.nodes[ng.at.at(id)].index; };
+        uint64_t masks[4] = {};
+        masks[bit_of(A) >> 6] |= uint64_t{1} << (bit_of(A) & 63);
+        masks[bit_of(C) >> 6] |= uint64_t{1} << (bit_of(C) & 63);
+        check(repair::masks_connected(ng, &sg, true, masks, has_both, true),
+              "masks_connected accepts C anchored via sb_start -> spellblade");
+        check(!repair::masks_connected(ng, &sg, true, masks, [&](uint32_t sid) { return sid == sb.node.id; }, true),
+              "masks_connected refuses unlearning spellblade when C has no native path");
+        check(!repair::list_connected(ng, &sg, true, ids, lv, 4, [&](uint32_t sid) { return sid == sb.node.id; }, true),
+              "list_connected refuses unlearning spellblade when C has no native path");
+        // Add alternate native path B: now unlearning spellblade passes!
+        masks[bit_of(B) >> 6] |= uint64_t{1} << (bit_of(B) & 63);
+        ids[3] = B, lv[3] = 1 << 5;
+        check(repair::masks_connected(ng, &sg, true, masks, [&](uint32_t sid) { return sid == sb.node.id; }, true),
+              "masks_connected allows unlearning spellblade once B provides a native path to C");
+        check(repair::list_connected(ng, &sg, true, ids, lv, 4, [&](uint32_t sid) { return sid == sb.node.id; }, true),
+              "list_connected allows unlearning spellblade once B provides a native path to C");
+    }
+
     std::puts("== nothing to do");
     {
         Built b = build(v.data(), v.size(), none, false, true, false, nullptr, nullptr);

@@ -8,6 +8,7 @@
 
 #include "kiln_api.h"
 #include "kiln_skills.h"
+#include "save_repair.h"
 #include "tree.h"
 
 namespace kiln::skills::shadow {
@@ -22,8 +23,20 @@ std::string why_off();
 // Before a build that may place shadow nodes: arms the hooks as if it did and keeps them armed until set_tree. True when
 // they are in (level 1, or 2 on a client): only then may the build place nodes past the game's caps.
 bool prepare_tree();
-// The shadow nodes of the tree Kiln serves now (after each build).
-void set_tree(const std::vector<ShadowNode>& nodes);
+// The shadow nodes (and native connectivity graph) of the tree Kiln serves now (after each build).
+void set_tree(const std::vector<ShadowNode>& nodes, const std::vector<RepairNode>& native_nodes = {});
+// kiln#323: bidirectional shadow <-> native bridges are active while the TreeConnected hook is installed and healthy.
+bool bridges_enabled();
+// True when shadow nodes exist in the tree but shadow -> native bridges are disabled (TreeConnected hook unavailable/faulted):
+// client SKILLS page suppresses shadow -> native reachability so the UI never offers a broken Unlock button.
+bool shadow_to_native_blocked();
+// Computes the login repair plan for `unlocked` using the player's current shadow levels when bridges are enabled.
+// Returns false when no native graph is published yet (caller falls back to native-only repair).
+bool repair_plan_for(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots, repair::Plan* out);
+bool repair_plan_for_entity(uint32_t world, KilnEntity e, const uint32_t* ids, const uint8_t* levels, int slots, repair::Plan* out);
+// The game's join check of `unlocked` should wait briefly for Kiln.Skills to load carried `gameShadow` data when the save
+// holds native nodes that a shadow bridge in this tree could connect (and the player's shadow table doesn't connect them yet).
+bool shadow_login_waits(const void* unlocked, const uint32_t* ids, const uint8_t* levels, int slots);
 // Server world Pre (tick thread): which component addresses belong to which player.
 void pre_server();
 // Server world stopping (tick thread): logs how often pre_server walked the entity map; the next world walks at once.

@@ -1072,8 +1072,8 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
                 d->state = kError, d->error = "node " + hex32(hidden.count(a) ? a : b) + " is hidden by an edit";
                 continue;
             }
-            if (shadow_ids.count(a) || shadow_ids.count(b)) {
-                d->state = kError, d->error = "a node past the game's caps (a shadow node) takes its links in its own definition";
+            if ((by_id.count(a) && by_id[a]->state != kInTree) || (by_id.count(b) && by_id[b]->state != kInTree)) {
+                d->state = kError, d->error = "node " + hex32(by_id.count(a) && by_id[a]->state != kInTree ? a : b) + " is not in the tree";
                 continue;
             }
             d->state = kInTree;
@@ -1086,8 +1086,7 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
             }
             link_ids.insert(id);
             links.push_back({id, a, b, false});
-            add_out[a].push_back(id);
-            add_in[b].push_back(id);
+            place(id, a, b);
         }
     }
     // kiln#274: a virtual root in the shadow table answers Reachable, but the SKILLS page only gets
@@ -1493,6 +1492,7 @@ std::vector<RepairNode> native_graph(const uint8_t* p, size_t len, const std::se
         r.id = id;
         r.type = n[F::type];
         r.max_level = n[F::max_level];
+        r.index = i;
         for (size_t f : {F::out, F::in}) {  // the game's walk: outgoing, then incoming
             const uint32_t cnt = rd32(n + f + 4);
             const int64_t t = target(n, f);

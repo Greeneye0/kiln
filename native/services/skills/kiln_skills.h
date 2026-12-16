@@ -292,6 +292,11 @@ typedef struct KilnSkillsApi {
      *   thread, no allocation. */
     KilnResult(KILN_CALL* cost_unlock)(uint32_t world, KilnEntity entity, uint32_t node, void* tree, int32_t note,
                                        uint32_t* out_paid);
+    /* Native nodes in `entity`'s UnlockedSkillNodes that no root reaches under the current tree and shadow table.
+     * Tick thread. Appended (check header.size before use). Used by Kiln.Skills after an over-budget shadow reset so
+     * bridged native nodes do not stay stranded. */
+    KilnResult(KILN_CALL* disconnected_native)(KilnEntity entity, uint32_t* out_ids, uint32_t capacity,
+                                               uint32_t* out_count);
 } KilnSkillsApi;
 
 #ifdef __cplusplus

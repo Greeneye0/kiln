@@ -37,6 +37,7 @@ internal static unsafe class GameShadow
     private static readonly HashSet<uint> BudgetPending = new();             // entities whose shadow costs aren't checked yet
     private static readonly Dictionary<uint, Dictionary<uint, int>> FromSave = new();  // entity -> what the join check moved out of its save
     private static readonly Dictionary<uint, ToNativeMove> ToNative = new();  // entity -> levels on their way into its native list
+    private static readonly Dictionary<uint, RepairNativeMove> RepairNative = new();  // entity -> native nodes stranded by an over-budget shadow reset (kiln#323)
     internal const string DataKey = "gameShadow";
     private static readonly Dictionary<(uint Entity, uint Node), (int Level, EntityId Impact)> Effects = new();
     private static HashSet<uint> _nodes = new();
@@ -182,11 +183,13 @@ internal static unsafe class GameShadow
             BudgetPending.Remove(gone);
             FromSave.Remove(gone);
             ToNative.Remove(gone);
+            RepairNative.Remove(gone);
             LastRequests.Remove(gone);
             Set(0, new EntityId(gone), new Dictionary<uint, int>());
             foreach (var k in Effects.Keys.Where(k => k.Entity == gone).ToArray()) StopEffect(k);
         }
         CheckBudgets();
+        PumpRepairNative();
         PumpToNative();
         // what the game's unlock path (or a load) changed: save, effects, the player's client
         foreach (var e in touched)
@@ -253,6 +256,7 @@ internal static unsafe class GameShadow
                 st.Revision++;
             }
         Set(0, e, levels);
+        RepairNative.Remove(e.Value);
         BudgetPending.Add(e.Value);
         if (want.Count > 0) ToNative[e.Value] = new ToNativeMove(holder, want);
         SkillsInternals.Info($"shadow table: {who} has {levels.Count} shadow node(s)" +
@@ -475,6 +479,59 @@ internal static unsafe class GameShadow
             SkillsInternals.Warn($"shadow table: entity {e}: the tree costs {p.SkillPointsSpent} of {p.SkillPointsTotal} points with its {levels.Count} shadow node(s): " +
                                  "they are reset for free, the character's native tree stays");
             Set(0, entity, new Dictionary<uint, int>());
+            var orphaned = SkillsNative.DisconnectedNative(entity);
+            if (orphaned.Length > 0)
+            {
+                RepairNative[e] = new RepairNativeMove(new Queue<uint>(orphaned));
+                SkillsInternals.Warn($"shadow table: entity {e}: {orphaned.Length} native node(s) depended on those shadow node(s) and are being locked so their points return");
+            }
+        }
+    }
+
+    private sealed class RepairNativeMove(Queue<uint> nodes)
+    {
+        public readonly Queue<uint> Nodes = nodes;
+        public Task<ProgressionResult>? Busy;
+        public uint BusyNode;
+    }
+
+    private static void PumpRepairNative()
+    {
+        if (RepairNative.Count == 0) return;
+        if (!Progression.Available)
+        {
+            RepairNative.Clear();
+            return;
+        }
+        foreach (var (key, m) in RepairNative.ToArray())
+        {
+            var e = new EntityId(key);
+            if (m.Busy is { } busy)
+            {
+                if (!busy.IsCompleted) continue;
+                m.Busy = null;
+                if (busy is not { IsCompletedSuccessfully: true, Result.Ok: true })
+                {
+                    var reason = busy.IsCompletedSuccessfully ? busy.Result.Reason : busy.Exception?.GetBaseException().Message ?? "failed";
+                    SkillsInternals.Warn($"shadow table: entity {e}: could not lock disconnected native node 0x{m.BusyNode:x8}: {reason}");
+                    if (m.Nodes.Count > 0 && m.Nodes.Peek() == m.BusyNode) m.Nodes.Dequeue();
+                }
+            }
+            if (World.ReadBytes(e, "UnlockedSkillNodes") is not { Length: > 0 } u || u[0] == 0) continue;
+            var have = Progression.UnlockedNodes(e).ToDictionary(x => x.Id, x => x);
+            while (m.Nodes.Count > 0)
+            {
+                var next = m.Nodes.Peek();
+                if (!have.TryGetValue(next, out var cur) || (cur.MaxLevel > 0 && cur.Level <= 0))
+                {
+                    m.Nodes.Dequeue();
+                    continue;
+                }
+                m.BusyNode = next;
+                m.Busy = Progression.Lock(e, next, force: true);
+                break;
+            }
+            if (m.Busy is null && m.Nodes.Count == 0) RepairNative.Remove(key);
         }
     }
 
@@ -487,6 +544,7 @@ internal static unsafe class GameShadow
         BudgetPending.Clear();
         FromSave.Clear();
         ToNative.Clear();
+        RepairNative.Clear();
         LastRequests.Clear();
         Effects.Clear();  // their entities went with the world
     }
