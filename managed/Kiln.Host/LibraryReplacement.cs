@@ -193,8 +193,12 @@ internal sealed partial class ModManager
         candidate is { Manifest: { Libraries: { } libraries, Boot: ManifestBoot.None, Clients: ManifestClients.None } m,
             LibraryImage: not null, Package: { } package } &&
         m.Exports.Count == 0 && !m.SteamMessages && libraries.Numbers.Count == 0 &&
-        libraries.Members.All(member => member.Effect == "query" && (member.Kind != "function" ||
-            _options.Side == ManifestSide.Server && _options.Observations is not null)) &&
+        // A game function's effect applies to each invocation. Replacing an idle, code-only
+        // registry entry restores its handlers, never replays a call or undoes its world effects.
+        // Keep the existing query-only policy for all other endpoints and file checks below.
+        libraries.Members.All(member => member.Kind == LibraryGameHooks.Kind ||
+            (member.Effect == "query" && (member.Kind != "function" ||
+                _options.Side == ManifestSide.Server && _options.Observations is not null))) &&
         // The SDK includes this root menu icon by convention. Unlike an
         // arbitrary manifest icon path, it cannot name a game asset folder.
         package.Names.All(file => file == Manifest.FileName || file == m.EntryAssembly
