@@ -408,6 +408,22 @@ public sealed class LibraryGameManifestTests : ModsFixture
     }
 
     [Fact]
+    public void LiveRuntimeWithoutItsCoreRegistryRefusesGameFunctionsButPreservesOtherMembers()
+    {
+        var target = Assert.IsType<LibraryTarget>(LibraryInstallation.Installed);
+        var provider = Manifest.Parse(OrchardProviderJson());
+        var consumer = Manifest.Parse(OrchardConsumerJson());
+        var market = Manifest.Parse(Fixture("market").Replace("=0.2.63-libraries.1", LibraryManifest.GameFunctionApi));
+        var unavailable = target with { MissingGameRegistry = true };
+        foreach (var manifest in new[] { provider, consumer })
+        {
+            Assert.Null(LibraryTarget.Refusal(manifest, target.Api, target));
+            Assert.Contains("game function registry", LibraryTarget.Refusal(manifest, target.Api, unavailable));
+        }
+        Assert.Null(LibraryTarget.Refusal(market, target.Api, unavailable));
+    }
+
+    [Fact]
     public void ProductionAdmissionAcceptsInstalledGameFunctionWithoutEnablingGlobalMutations()
     {
         var installed = LibraryInstallation.Installed;

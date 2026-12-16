@@ -107,6 +107,8 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     internal System.Reflection.Assembly? BlockService { get; init; }
     // Host-verified Kiln.Hooks assembly for gameFunction providers using checked adapters.
     internal System.Reflection.Assembly? HooksService { get; init; }
+    // Only the live runtime needs a core table. Offline checking and TestKit have no running core.
+    internal bool MissingGameRegistry { get; init; }
 
     internal static string? BlockRefusal(Version? requested, LibraryTarget? target)
     {
@@ -142,6 +144,8 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
         if (libraries.Members.Any(m => m.Kind == "gameFunction") &&
             (target.BindingPin != LibraryManifest.LocalPin || actual < SemVersion.Parse(LibraryManifest.GameFunctionApi)))
             return $"Unavailable: {manifest.Id} {manifest.Version} requires Kiln API {LibraryManifest.GameFunctionApi} for game functions. Verify the target runtime before loading.";
+        if (target.MissingGameRegistry && libraries.Members.Any(m => m.Kind == "gameFunction"))
+            return $"Unavailable: {manifest.Id} requires the game function registry. Check that hooks are enabled and the Kiln core and host versions match.";
         if (!target.AllowTestMutations && libraries.Members.Any(m => m.Effect != "query" && m.Kind != "gameFunction"))
             return $"Unavailable: {manifest.Id} requires an unqualified mutation. Use a query-only integration.";
         if (libraries.Members.Any(m => m.Kind == "function"))
