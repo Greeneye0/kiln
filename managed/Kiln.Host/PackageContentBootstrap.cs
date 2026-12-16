@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using System.Text;
 
 namespace Kiln.Host;
 
@@ -51,15 +52,63 @@ internal static unsafe class PackageContentBootstrap
         finally { context.Resolving -= Resolve; }
     }
 
-    private sealed class PreflightHost(nint pointer) : IHostServices
+    private sealed class PreflightHost : IHostServices
     {
-        internal bool HasFeature(string name) => NativeCalls.WithUtf8(name, s => ((KilnApi*)pointer)->Feature(s) != 0);
+        private const uint CapFlagSession = 1; // KILN_CAP_FLAG_SESSION (kiln_caps.h)
+        private readonly nint _pointer;
+        private readonly Capabilities.CapsTable* _caps;
+
+        internal PreflightHost(nint pointer)
+        {
+            _pointer = pointer;
+            var api = (KilnApi*)pointer;
+            if (api != null && api->Service != null)
+            {
+                var table = (Capabilities.CapsTable*)NativeCalls.WithUtf8(
+                    Capabilities.ServiceName, s => (nint)api->Service(s, Capabilities.ServiceVersion));
+                if (table != null &&
+                    table->Header.Size >= (uint)sizeof(Capabilities.CapsTable) &&
+                    table->Header.Version >= Capabilities.ServiceVersion &&
+                    table->Find != null)
+                    _caps = table;
+            }
+        }
+
+        // Preflight runs after caps::core_rows() but before boot_svc::decide() and load_plugins().
+        // Reject only capabilities already registered in kiln.caps as fixed-unavailable or session-dependent;
+        // defer unregistered service/boot rows (and missing/erroring kiln.caps) to HostRuntime.Start.
+        internal bool HasFeature(string name)
+        {
+            if (_caps == null) return true;
+            Capabilities.CapRow row = default;
+            row.Size = (uint)sizeof(Capabilities.CapRow);
+            var bytes = Encoding.UTF8.GetBytes(name);
+            int rc;
+            fixed (byte* p = bytes)
+                rc = _caps->Find(new NativeStr { Ptr = p, Len = (nuint)bytes.Length }, &row);
+            if (rc != KilnAbi.Ok) return true;
+            if ((row.Flags & CapFlagSession) != 0) return false;
+            if (row.State == (uint)CapabilityState.Available) return true;
+            // tasks.pool starts Unavailable/Faulted when worker threads have not started yet (retried every second);
+            // defer so HostRuntime.Start re-evaluates it against the live capability registry.
+            if (name == "tasks.pool" &&
+                row.State == (uint)CapabilityState.Unavailable &&
+                row.Reason == (uint)CapabilityReason.Faulted)
+                return true;
+            return false;
+        }
+
         public ulong OwnerCreate(string id) => throw new InvalidOperationException("package preflight cannot create mod owners");
         public void OwnerRevoke(ulong owner) => throw new InvalidOperationException("package preflight cannot revoke mod owners");
-        public void Log(LogLevel level, string text) => NativeCalls.WithUtf8(text, s =>
+        public void Log(LogLevel level, string text)
         {
-            ((KilnApi*)pointer)->Log(0, (int)level, s);
-            return 0;
-        });
+            var api = (KilnApi*)_pointer;
+            if (api == null || api->Log == null) return;
+            NativeCalls.WithUtf8(text, s =>
+            {
+                api->Log(0, (int)level, s);
+                return 0;
+            });
+        }
     }
 }
