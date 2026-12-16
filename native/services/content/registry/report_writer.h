@@ -70,17 +70,19 @@ private:
         for (;;) {
             cv_.wait(lock, [this] { return !pending_.empty() || stopping_; });
             if (pending_.empty()) return;  // stopping, nothing pending
-            auto fn = std::move(pending_.front().fn);
-            pending_.pop_front();
-            running_ = true;
-            lock.unlock();
-            try {
-                fn();
-            } catch (const std::exception& e) {
-                if (fail_) fail_(e.what());
-            } catch (...) {
-                if (fail_) fail_("unknown exception");
-            }
+            {
+                auto fn = std::move(pending_.front().fn);
+                pending_.pop_front();
+                running_ = true;
+                lock.unlock();
+                try {
+                    fn();
+                } catch (const std::exception& e) {
+                    if (fail_) fail_(e.what());
+                } catch (...) {
+                    if (fail_) fail_("unknown exception");
+                }
+            }  // destroy fn and its captures outside mu_ (e.g. guards taking store_mutex)
             lock.lock();
             running_ = false;
             ++runs_;

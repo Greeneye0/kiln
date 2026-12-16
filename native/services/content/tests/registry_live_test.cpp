@@ -4628,16 +4628,24 @@ void async_coalesced_live_reports() {
         g.tables_changed_at = 0;
     }
 
-    // 7. In-flight changed() delivery blocks a lower-priority report(false) refresh from overtaking its seq.
+    // 7. In-flight changed() delivery blocks both off-tick build_report_sliced(false) and tick report(false) from overtaking its seq.
     {
         report_calls = 0;
         g_pending_change_deliver.fetch_add(1, std::memory_order_acq_rel);
         const bool ran = build_report_sliced(false);
-        g_pending_change_deliver.fetch_sub(1, std::memory_order_acq_rel);
         check(!ran && report_calls == 0, "build_report_sliced(false) defers while a changed() delivery is in flight");
+        {
+            std::lock_guard lock(store_mutex());
+            report(false);  // queues a lower-priority pending report on the tick
+        }
+        registry_live_publish();
+        check(report_calls == 0, "registry_live_publish defers lower-priority report(false) while changed() delivery is in flight");
+        g_pending_change_deliver.fetch_sub(1, std::memory_order_acq_rel);
+        registry_live_publish();
+        check(report_calls == 1 && !last_application, "deferred report(false) delivers once in-flight changed() finishes");
     }
 
-    // 8. BgGuard does NOT spuriously re-mark bg_report_dirty when a newer report superseded the aborted job.
+    // 8. Stale queued bg job skips redundantly building, and mid-build superseding does NOT re-mark bg_report_dirty.
     report_calls = 0, changed_calls = 0;
     registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
     registry_live_publish();
@@ -4651,11 +4659,58 @@ void async_coalesced_live_reports() {
     registry_live_publish();
     check(report_calls == 1, "synchronous report delivered before stale bg job ran");
     run_posted();
+    check(report_calls == 1, "superseded queued bg job skips without building a redundant report");
     {
         std::lock_guard lock(store_mutex());
         check(!g.bg_report_running && !g.bg_report_dirty,
-              "aborted bg job superseded by a newer report clears bg_report_running without re-marking bg_report_dirty");
+              "superseded queued bg job clears bg_report_running without re-marking bg_report_dirty");
     }
+
+    // 8b. Mid-build superseding (report() runs during a slice gap) aborts via moved() without re-marking bg_report_dirty.
+    report_calls = 0;
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+    registry_live_publish();
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "job posted for mid-build superseding test");
+    static bool superseded_mid_build = false;
+    superseded_mid_build = false;
+    g_report_slice_gap = [] {
+        if (!superseded_mid_build) {
+            superseded_mid_build = true;
+            std::lock_guard lock(store_mutex());
+            report(false);  // bumps g.report_seq mid-build
+        }
+    };
+    run_posted();
+    g_report_slice_gap = nullptr;
+    check(superseded_mid_build && report_calls == 0, "mid-build superseding aborts bg job via moved()");
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.bg_report_running && !g.bg_report_dirty,
+              "mid-build superseded bg job clears bg_report_running without re-marking bg_report_dirty");
+    }
+    registry_live_publish();
+    check(report_calls == 1, "superseding synchronous report delivers cleanly");
+
+    // 9. Dropping a queued refresh bg_job before it runs restores bg_report_dirty and clears bg_report_running.
+    report_calls = 0;
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+    registry_live_publish();
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "job posted before simulated drop");
+    posted.clear();  // destroys BgGuard without invoking the lambda
+    {
+        std::lock_guard lock(store_mutex());
+        check(!g.bg_report_running && g.bg_report_dirty,
+              "dropping an unexecuted refresh bg_job clears bg_report_running and restores bg_report_dirty");
+    }
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "restored bg_report_dirty re-posts cleanly");
+    run_posted();
+    check(report_calls == 1, "re-posted job delivers cleanly");
 }
 
 int main() {

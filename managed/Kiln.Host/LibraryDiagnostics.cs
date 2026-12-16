@@ -49,7 +49,9 @@ internal sealed partial class LibraryRuntime
 
     private void Changed() => Volatile.Write(ref _reportChanged, 1);
     private void Counted() => Volatile.Write(ref _countersMoved, 1);
-    internal void ClearPendingReport()
+    // Called inside lock (_gate) at the end of a snapshot so every Change/Counted caller (all under _gate)
+    // and any Observation.Refresh() triggered during the snapshot are atomically linearized with the clear.
+    private void ClearPendingReportLocked()
     {
         Interlocked.Exchange(ref _reportChanged, 0);
         Interlocked.Exchange(ref _countersMoved, 0);
@@ -119,7 +121,7 @@ internal sealed partial class LibraryRuntime
     }
 
     internal static Dictionary<string, LibraryReport> Reports(LibraryRuntime? runtime, List<ModRecord> records,
-        string api, string build, ManifestSide side)
+        string api, string build, ManifestSide side, bool clearPending = false)
     {
         var current = new Dictionary<string, LibraryReport>(StringComparer.Ordinal);
         var providers = records.Where(r => r.Manifest is not null).GroupBy(r => r.Manifest!.Id, StringComparer.Ordinal)
@@ -271,6 +273,7 @@ internal sealed partial class LibraryRuntime
                 current[record.Directory] = new(1, ShortVersion(api), ShortVersion(build), manifest.Id, ShortVersion(manifest.Version),
                     side == ManifestSide.Client ? "client" : "server", owner?.Generation ?? 0, truncated, facts.ToArray());
             }
+            if (clearPending && runtime is not null) runtime.ClearPendingReportLocked();
         }
         return current;
     }
@@ -362,8 +365,7 @@ internal sealed partial class ModManager
     {
         var previous = _libraryReports;
         if (previous is null && !_records.Exists(static r => r.Manifest?.Libraries is not null)) return;
-        _libraries?.ClearPendingReport();
-        var next = LibraryRuntime.Reports(_libraries, _records, _apiVersion.ToString(), _options.KilnVersion, _options.Side);
+        var next = LibraryRuntime.Reports(_libraries, _records, _apiVersion.ToString(), _options.KilnVersion, _options.Side, clearPending: true);
         _libraryReports = next;
         var remaining = 64;
         foreach (var (key, report) in next)

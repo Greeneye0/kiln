@@ -489,8 +489,44 @@ void report_writer_flush() {
     }
     cv.notify_all();
     check(writer.flush(std::chrono::seconds(30)), "flush returns once the running and the pending write are done");
-    std::lock_guard l(mu);
-    check(ran == 2, "both writes ran before flush returned (" + std::to_string(ran) + ")");
+    {
+        std::lock_guard l(mu);
+        check(ran == 2, "both writes ran before flush returned (" + std::to_string(ran) + ")");
+    }
+
+    // Both completed and displaced job captures must be destroyed outside ReportWriter::mu_ (calling writer.runs() in
+    // the destructor deadlocks immediately if mu_ is held).
+    struct Probe {
+        kc::registry::ReportWriter* w;
+        std::atomic<int>* destroyed;
+        Probe(kc::registry::ReportWriter* w, std::atomic<int>* d) : w(w), destroyed(d) {}
+        Probe(const Probe&) = delete;
+        ~Probe() {
+            (void)w->runs();
+            destroyed->fetch_add(1, std::memory_order_acq_rel);
+        }
+    };
+    std::atomic<int> destroyed{0};
+    {
+        std::lock_guard l2(mu);
+        release = false;
+    }
+    writer.post([&] {
+        std::unique_lock l2(mu);
+        cv.wait(l2, [&] { return release; });
+    });
+    auto p_displaced = std::make_shared<Probe>(&writer, &destroyed);
+    auto p_completed = std::make_shared<Probe>(&writer, &destroyed);
+    writer.post([p = std::move(p_displaced)] {}, kc::registry::ReportWriter::Job::Plan);
+    writer.post([p = std::move(p_completed)] {}, kc::registry::ReportWriter::Job::Plan);
+    check(destroyed.load(std::memory_order_acquire) == 1, "displaced job capture destroyed outside ReportWriter::mu_");
+    {
+        std::lock_guard l2(mu);
+        release = true;
+    }
+    cv.notify_all();
+    check(writer.flush(std::chrono::seconds(30)), "flush returns after completed job capture destroyed outside ReportWriter::mu_");
+    check(destroyed.load(std::memory_order_acquire) == 2, "completed job capture destroyed outside ReportWriter::mu_");
 }
 Files warm_id_table(const std::string& dir) {
     TreeView view = world(); Files files;

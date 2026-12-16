@@ -4631,6 +4631,7 @@ void apply_standin_report(registry::Result& r, const registry::Schema& schema,
 }
 void report(bool application = true) {
     g.report_owed = false;
+    g.report_owed_at = 0;
     g.tables_changed = false;
     g.tables_changed_at = 0;
     g.bg_report_dirty = false;
@@ -5477,6 +5478,8 @@ void registry_live_install(RegistryLive in) {
     g.pending_change = false;
     g.tables_changed = false;
     g.tables_changed_at = 0;
+    g.report_owed = false;
+    g.report_owed_at = 0;
     g.defer_table_bind = false;
     g.bg_report_dirty = false;
     g.bg_report_immediate = false;
@@ -5770,6 +5773,7 @@ bool build_report_sliced(bool as_change) {
         seq = ++g.report_seq;
         if (as_change) {
             g.report_owed = false;
+            g.report_owed_at = 0;
             const bool change = bool(g.in->changed);
             fn = change ? g.in->changed : g.in->report;
             application = change && g.world != 0;
@@ -5855,7 +5859,7 @@ void registry_live_publish() {
             const uint64_t now = g_registry_now_ms();
             if (now >= g.report_owed_at && now - g.report_owed_at >= kReportOwedMs) {
                 if (async_reports) {
-                    if (!g.bg_report_running && !g.pending_set) {
+                    if (!g.bg_report_running && !g.pending_set && g_pending_app_deliver.load(std::memory_order_acquire) == 0) {
                         g.report_owed_at = now;
                         post_owed = true;
                     }
@@ -5874,7 +5878,9 @@ void registry_live_publish() {
         if (async_reports && !g.bg_report_running && !g.pending_set) {
             bool launch_change = post_owed;
             bool launch_refresh = false;
-            if (!launch_change && g.bg_report_dirty && !g.report_owed) {
+            if (!launch_change && g.bg_report_dirty && !g.report_owed &&
+                g_pending_app_deliver.load(std::memory_order_acquire) == 0 &&
+                g_pending_change_deliver.load(std::memory_order_acquire) == 0) {
                 const uint64_t now = g_registry_now_ms();
                 const bool quiet = now >= g.bg_report_last_at && (now - g.bg_report_last_at >= kTableReportDebounceMs);
                 const bool maxed = now >= g.bg_report_first_at && (now - g.bg_report_first_at >= kTableReportMaxWaitMs);
@@ -5892,7 +5898,13 @@ void registry_live_publish() {
                 struct BgGuard {
                     uint64_t token = 0;
                     uint64_t launch_seq = 0;
+                    bool launch_change = false;
                     bool done = false;
+                    bool stale_before_run() const {
+                        std::lock_guard lock(store_mutex());
+                        if (g.bg_report_token != token) return true;
+                        return !launch_change && g.report_seq != launch_seq;
+                    }
                     void finish(bool retry) {
                         if (done) return;
                         done = true;
@@ -5907,12 +5919,17 @@ void registry_live_publish() {
                             g.bg_report_dirty = true;
                         }
                     }
-                    ~BgGuard() { finish(false); }
+                    ~BgGuard() { finish(!launch_change); }
                 };
                 auto guard = std::make_shared<BgGuard>();
                 guard->token = token;
                 guard->launch_seq = launch_seq;
+                guard->launch_change = launch_change;
                 bg_job = [guard = std::move(guard), launch_change]() mutable {
+                    if (guard->stale_before_run()) {
+                        guard->finish(false);
+                        return;
+                    }
                     bool ok = false;
                     try {
                         ok = build_report_sliced(launch_change);
@@ -5926,20 +5943,26 @@ void registry_live_publish() {
         }
 
         if (g.in && g.pending_set) {
-            r = std::move(g.pending);
-            seq = g.pending_seq;
             const bool change = !application && g.pending_change && bool(g.in->changed);
-            fn = change ? g.in->changed : g.in->report;
-            if (change) application = g.world != 0; // changed() receives world presence, never a ready-event request
-            g.pending_set = false;
-            g.pending_application = false;
-            g.pending_change = false;
-            if (fn && application && !change) {
-                g_pending_app_deliver.fetch_add(1, std::memory_order_acq_rel);
-                app_guard.counter = &g_pending_app_deliver;
-            } else if (fn && change) {
-                g_pending_change_deliver.fetch_add(1, std::memory_order_acq_rel);
-                change_guard.counter = &g_pending_change_deliver;
+            // Never let a lower-priority report(false) overtake an in-flight changed() or WORLDLOAD delivery and swallow its seq.
+            const bool defer_lower =
+                (!application && g_pending_app_deliver.load(std::memory_order_acquire) != 0) ||
+                (!application && !change && g_pending_change_deliver.load(std::memory_order_acquire) != 0);
+            if (!defer_lower) {
+                r = std::move(g.pending);
+                seq = g.pending_seq;
+                fn = change ? g.in->changed : g.in->report;
+                if (change) application = g.world != 0; // changed() receives world presence, never a ready-event request
+                g.pending_set = false;
+                g.pending_application = false;
+                g.pending_change = false;
+                if (fn && application && !change) {
+                    g_pending_app_deliver.fetch_add(1, std::memory_order_acq_rel);
+                    app_guard.counter = &g_pending_app_deliver;
+                } else if (fn && change) {
+                    g_pending_change_deliver.fetch_add(1, std::memory_order_acq_rel);
+                    change_guard.counter = &g_pending_change_deliver;
+                }
             }
         }
     }
@@ -7214,7 +7237,7 @@ void registry_live_world_stop() {
     g.standin_partial.clear(); g.standin_kept_out.clear();
     g.bg_report_dirty = false; g.bg_report_immediate = false; g.bg_report_running = false;
     g.bg_report_first_at = 0; g.bg_report_last_at = 0; ++g.bg_report_token;
-    g.tables_changed = false; g.tables_changed_at = 0; g.report_owed = false;
+    g.tables_changed = false; g.tables_changed_at = 0; g.report_owed = false; g.report_owed_at = 0;
     if (g.in) {
         compose_changes();
         queue_change_report();  // review2 N4: registry.json drops the ended world's live rows at the next pump

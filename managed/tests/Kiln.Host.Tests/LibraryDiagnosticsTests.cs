@@ -282,4 +282,34 @@ public sealed class LibraryDiagnosticsCadenceTests : LibraryHarness
         Assert.True(Runtime.NeedsReport(289));
         Assert.False(Runtime.NeedsReport(600));
     }
+
+    [Fact]
+    public void ReportsClearPendingAtomicallyUnderGateWithoutSuppressingSubsequentCalls()
+    {
+        Plan(Package("provider", provides: "quote"), Package("caller", uses: "provider:quote"));
+        var key = Key("provider:api.quote");
+        LibraryBinding<int, int> call = default;
+        var provider = Stage("provider", libs => libs.Provide(key, x => LibraryAnswer<int>.Accept(x + 1)));
+        Stage("caller", libs => call = libs.Bind(key));
+        Publish();
+
+        List<ModRecord> records = [new() { Directory = Root, Key = "provider", Manifest = provider.Mod.Manifest, Mod = provider.Mod }];
+
+        // First call marks changed + counted; default clearPending=false preserves pending state.
+        Step("caller", libs => Assert.Equal(LibraryStatus.Success, call.TryCall(libs.World, 1).Status));
+        var peek = LibraryRuntime.Reports(Runtime, records, LibraryManifest.FixtureApi, "1", ManifestSide.Server);
+        Assert.Equal(1, Assert.Single(peek[Root].Members).Calls);
+        Assert.True(Runtime.NeedsReport(1));
+
+        // Another call marks counters moved; clearPending=true snapshots it and clears pending under _gate.
+        Step("caller", libs => Assert.Equal(LibraryStatus.Success, call.TryCall(libs.World, 2).Status));
+        var flushed = LibraryRuntime.Reports(Runtime, records, LibraryManifest.FixtureApi, "1", ManifestSide.Server, clearPending: true);
+        Assert.Equal(2, Assert.Single(flushed[Root].Members).Calls);
+        Assert.False(Runtime.NeedsReport(500));
+
+        // A change arriving after clearPending=true is never suppressed.
+        Step("caller", libs => Assert.Equal(LibraryStatus.InvalidRequest, call.TryCall(libs.World, -1).Status));
+        Assert.True(Runtime.NeedsReport(533));
+        Assert.False(Runtime.NeedsReport(900));
+    }
 }
