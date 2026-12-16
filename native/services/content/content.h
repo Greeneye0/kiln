@@ -255,6 +255,8 @@ struct Slot {
     uint8_t foreign_was[kSlotBytes] = {};  // foreign: what Kiln last wrote there before the other writer (current: its bytes)
     bool old_changed = false;  // a layer of an older path (not the registry) was put or dropped since the last flush
     bool gate = false;      // store_set_gate: written after a flush's other writes when it opens, before them when it closes
+    uint64_t fold_epoch = 0;  // store_eval_epoch when `folded` was computed inside StoreFoldCacheScope (0: invalid)
+    uint8_t folded[kSlotBytes] = {};
     std::vector<Layer> layers;
 };
 struct Conflict {
@@ -451,6 +453,14 @@ struct StoreLeafPuts {
     ~StoreLeafPuts();
     StoreLeafPuts(const StoreLeafPuts&) = delete;
     StoreLeafPuts& operator=(const StoreLeafPuts&) = delete;
+};
+// Reuses top-level store_effective() fold results inside store_flush_checked() while store_eval_epoch() has not moved
+// (prepare_bindings() immediately followed by store_flush_checked() under one hold of store_mutex()).
+struct StoreFoldCacheScope {
+    StoreFoldCacheScope();
+    ~StoreFoldCacheScope();
+    StoreFoldCacheScope(const StoreFoldCacheScope&) = delete;
+    StoreFoldCacheScope& operator=(const StoreFoldCacheScope&) = delete;
 };
 // A change is waiting for the next flush that may move where a path through memory leads (a list header, a drop, a revert,
 // anything not put as a leaf value). gd_item_path flushes before it resolves only then: a flush per item config value made

@@ -489,4 +489,145 @@ public sealed class RegistryReauthorTests : ModsFixture
         Assert.Equal(70, rig.Native.Value);  // the new world's own pass (its world load), not the old world's turn
         owner.Retire();
     }
+    // P0-4: multi-phase WorldLoad commits all captured phases in ONE batched Prepare+Install turn instead of per-phase Begin/Submit/Commit.
+    [Fact(Timeout = 30_000)]
+    public async Task BatchedWorldLoadCommitsMultiPhaseInOneTurn()
+    {
+        await Task.Yield();
+        using var rig = new Rig(this);
+        var owner = Owner(rig.Native, "ember");
+        rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+        {
+            if (c.Phase == RegistryPhase.Add) Edit(c, 20);
+            else if (c.Phase == RegistryPhase.Alter) Edit(c, 40);
+            else if (c.Phase == RegistryPhase.Final) Edit(c, 60);
+        }), owner, Root, false);
+        rig.Dispatch.FlushLoads();
+        Assert.Equal(1, rig.Native.Installs);
+        Assert.Equal(0, rig.Native.Submits);
+        Assert.Equal(0, rig.Native.Reverts);
+        Assert.Equal(3, rig.Native.LayerCount);
+        Assert.Equal(60, rig.Native.Value);
+        for (var i = 0; i < 100 && Volatile.Read(ref rig.Native.ReportsBuilt) == 0; ++i) await Task.Delay(20);
+        Assert.True(Volatile.Read(ref rig.Native.ReportsBuilt) > 0, "batched WorldLoad builds registry.json off the tick");
+        owner.Retire();
+        Assert.Equal(0, rig.Native.LayerCount);
+        Assert.Equal(10, rig.Native.Value);
+    }
+    // P0-4: save adoption (id-less -> bound world on the same token) skips revert & recommit when a single WorldLoad author's IR is unchanged.
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionWithUnchangedIrSkipsRevertAndCommit()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            var passes = 0;
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add) { ++passes; Edit(c, 25); }
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, passes);
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.Equal(0, rig.Native.Reverts);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-world-same"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, passes);  // OnRegistry still ran so World?.Id-dependent mods can observe adoption
+            Assert.Equal(1, rig.Native.Installs);  // zero native turns: earlier layers kept in place
+            Assert.Equal(0, rig.Native.Reverts);
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // P0-4: save adoption with changed IR replaces all earlier handles + commits all new phases in ONE batched turn (0 per-handle reverts).
+    [Fact(Timeout = 30_000)]
+    public async Task SaveAdoptionWithChangedIrReplacesInOneBatchedTurn()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var owner = Owner(rig.Native, "ember");
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                var bound = c.World?.Id is not null;
+                if (c.Phase == RegistryPhase.Add) Edit(c, bound ? 35 : 25);
+                else if (c.Phase == RegistryPhase.Alter) Edit(c, bound ? 70 : 50);
+            }), owner, Root, false);
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(50, rig.Native.Value);
+
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-world-changed"));
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(2, rig.Native.Installs);  // 1 initial boot turn + 1 adoption replace turn
+            Assert.Equal(0, rig.Native.Reverts);   // no per-handle reverts
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.Equal(2, rig.Native.LayerCount);
+            Assert.Equal(70, rig.Native.Value);
+            owner.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
+    // P0-4: multiple WorldLoad authors batch boot phases into 1 turn and adopt without cross-mod double-stacking.
+    [Fact(Timeout = 30_000)]
+    public async Task MultiModWorldLoadBatchesAndAdoptsWithoutDoubleStacking()
+    {
+        await Task.Yield();
+        WorldConfigs.Reset();
+        try
+        {
+            using var rig = new Rig(this);
+            var a = Owner(rig.Native, "mod-a");
+            var b = Owner(rig.Native, "mod-b");
+            var seenA = new List<int>();
+            var seenB = new List<int>();
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Add) { var v = Read(c); seenA.Add(v); Edit(c, v * 2); }
+                else if (c.Phase == RegistryPhase.Final) Edit(c, c.World?.Id is null ? 21 : 31);
+            }), a, Root, false);
+            rig.Dispatch.Loaded(new WorldOnlyAuthor(c =>
+            {
+                if (c.Phase == RegistryPhase.Alter) { var v = Read(c); seenB.Add(v); Edit(c, v * 2); }
+                else if (c.Phase == RegistryPhase.Final) Edit(c, c.World?.Id is null ? 22 : 32);
+            }), b, Root, false);
+
+            rig.Dispatch.FlushLoads();
+            Assert.Equal(1, rig.Native.Installs);  // all 4 phases across 2 mods landed in ONE turn
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.Equal(4, rig.Native.LayerCount);
+            Assert.Equal(22, rig.Native.Value);    // mod-b Final is last in load order
+            Assert.Equal(new[] { 10 }, seenA);
+            Assert.Equal(new[] { 10 }, seenB);
+
+            WorldConfigs.Announce(Path.Combine(DataDir, "adopted-multi"));
+            rig.Dispatch.FlushLoads();
+            // 1 initial boot + 1 batched revert of all 4 id-less handles + 1 batched commit of all 4 bound phases = 3 installs, 0 per-handle reverts
+            Assert.Equal(3, rig.Native.Installs);
+            Assert.Equal(0, rig.Native.Reverts);
+            Assert.Equal(0, rig.Native.Submits);
+            Assert.Equal(4, rig.Native.LayerCount);
+            Assert.Equal(32, rig.Native.Value);
+            // Neither mod observed the other's earlier id-less layer during adoption (no double-stacking)
+            Assert.Equal(new[] { 10, 10 }, seenA);
+            Assert.Equal(new[] { 10, 10 }, seenB);
+            a.Retire();
+            b.Retire();
+        }
+        finally { WorldConfigs.Reset(); }
+    }
 }

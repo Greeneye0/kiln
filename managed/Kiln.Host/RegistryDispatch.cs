@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 
@@ -58,6 +59,9 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         internal bool ReplacesModLoad => Reload && (Points & RegistryEntryPoint.ModLoad) != 0 && (Points & RegistryEntryPoint.HotReload) != 0;
         internal string? WorldId;
         internal readonly HashSet<ulong> WorldChanges = [];
+        // P0-4: SHA-256 hashes of the IR batches currently retained in WorldChanges for an id-less world (WorldId is null),
+        // so save adoption can skip native revert+recommit when OnRegistry produces identical IR. Cleared once bound or mutated.
+        internal (RegistryPhase Phase, byte[] Hash)[]? WorldIr;
         // Registries.Reauthor(WorldLoad): author the WorldLoad point again in this world on the next tick (TryWorld)
         internal bool ReauthorWorld;
         // dev.32: the pass called a tick-thread API off the tick (Game.OffTickRefused): its re-authors run their pass on the tick
@@ -390,22 +394,7 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
             // a re-authored pass of the world before may still run on the worker: it ends before the same mods' new world pass
             // runs, never beside it (Free). Its turn is dropped when it lands (ReauthorStep: another world).
             records = Free(records);
-            foreach (var record in records)
-            {
-                // Adoption reauthors this point with its settings, rather than stacking it on the id-less turn.
-                foreach (var handle in record.WorldChanges.ToArray())
-                    try
-                    {
-                        var result = _native.Revert(record.Context.Owner, handle);
-                        if (result.Outcome is 6 or 7) Applied(record.Context, result);
-                        ForgetChange(record.Context, handle); record.WorldChanges.Remove(handle);
-                    }
-                    catch (Exception e) { Log(record.Context.Info.Id + " previous world point cleanup", e); }
-                record.World = world.Token; record.WorldId = world.Id; // our own notifications cannot recurse
-            }
-            // A transiently unavailable point authors this world again on a later tick, from scratch.
-            foreach (var record in Apply(records, RegistryEntryPoint.WorldLoad, static _ => true)) { record.World = 0; record.WorldId = null; }
-            foreach (var record in records) record.ReauthorWorld = false; // just authored for this world
+            DispatchWorldLoad(records, world);
             // Registries.Reauthor: the point again in the same world. With kiln-content's v3 the pass runs on a worker thread and its
             // turn lands on the tick in one step (ReauthorStep); else, as before, here: the new pass commits first (its reads leave
             // the mod's own layers out, so it derives from what lies below them), then the layers the point made before are taken
@@ -701,13 +690,17 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         }
         foreach (var record in job.Records.Where(r => !job.Faults.ContainsKey(r)))
         {
-            record.Faulted = false; record.StaleReauthors = 0; record.Retries = 0; record.RetryAt = 0;
+            record.Faulted = false; record.StaleReauthors = 0; record.Retries = 0; record.RetryAt = 0; record.WorldIr = null;
         }
         mods.Host.Log(LogLevel.Info, $"registry: WorldLoad authored again on request (Registries.Reauthor) for {names}: " +
             (job.OnTick ? $"pass {job.PassMs:F1} ms on the tick, turn prepared off it in {job.PrepareMs:F1} ms"
                         : $"pass and turn prepared off the tick in {job.PassMs + job.PrepareMs:F1} ms") + $", landed in {landedMs:F1} ms on the tick");
-        // registry.json off the tick. review of LOOT-2: one that found the registry moved meanwhile (a drop table bound, another
-        // write) is tried again here a few times; the world tick builds it itself a few seconds later (the whole report on the tick)
+        ScheduleOffTickReport();
+    }
+    // registry.json off the tick. review of LOOT-2: one that found the registry moved meanwhile (a drop table bound, another
+    // write) is tried again here a few times; the world tick builds it itself a few seconds later (the whole report on the tick).
+    private void ScheduleOffTickReport()
+    {
         _ = Task.Run(async () =>
         {
             for (var i = 0; i < 5; ++i)
@@ -720,6 +713,125 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
             }
         });
     }
+    private static (RegistryPhase Phase, byte[] Hash)[] HashWorldIr(List<(RegistryPhase Phase, string Ir)> captured)
+    {
+        var hashes = new (RegistryPhase Phase, byte[] Hash)[captured.Count];
+        for (var i = 0; i < captured.Count; ++i)
+            hashes[i] = (captured[i].Phase, SHA256.HashData(MemoryMarshal.AsBytes(captured[i].Ir.AsSpan())));
+        return hashes;
+    }
+    private static bool SameWorldIr((RegistryPhase Phase, byte[] Hash)[]? earlier, List<(RegistryPhase Phase, string Ir)> captured)
+    {
+        if (earlier is null || earlier.Length != captured.Count) return false;
+        Span<byte> digest = stackalloc byte[32];
+        for (var i = 0; i < earlier.Length; ++i)
+        {
+            if (earlier[i].Phase != captured[i].Phase) return false;
+            SHA256.HashData(MemoryMarshal.AsBytes(captured[i].Ir.AsSpan()), digest);
+            if (!digest.SequenceEqual(earlier[i].Hash)) return false;
+        }
+        return true;
+    }
+    private void RevertWorldHandles(IEnumerable<(Runtime Record, ulong Handle)> handles)
+    {
+        foreach (var (record, handle) in handles)
+            try
+            {
+                var result = _native.Revert(record.Context.Owner, handle);
+                if (result.Outcome is 6 or 7) Applied(record.Context, result);
+                ForgetChange(record.Context, handle); record.WorldChanges.Remove(handle);
+            }
+            catch (Exception e) { Log(record.Context.Info.Id + " previous world point cleanup", e); }
+    }
+    // P0-4: batches WorldLoad reverts + captured (Add, Alter, Final) IR batches into one native Prepare+Install turn,
+    // avoiding per-phase/per-handle apply_changes() cycles on world boot and save adoption.
+    private void DispatchWorldLoad(Runtime[] records, RegistryWorld world)
+    {
+        if (records.Length == 0) return;
+        if (records.Length == 1)
+        {
+            // Single WorldLoad author: ReadPass already excludes its own layers, so OnRegistry can run before reverting
+            // earlier handles. On save adoption with unchanged IR we skip reverting and recommitting altogether; otherwise
+            // all earlier handles and newly captured phases land in one single batched turn.
+            var record = records[0];
+            var adoption = record.World == world.Token && record.WorldId is null && world.Id is not null;
+            var earlier = record.WorldChanges.Select(h => (Record: record, Handle: h)).ToList();
+            var earlierIr = adoption ? record.WorldIr : null;
+            record.World = world.Token; record.WorldId = world.Id; record.WorldIr = null; // our own notifications cannot recurse
+            var retry = Apply(records, RegistryEntryPoint.WorldLoad, static _ => true,
+                replaceEarlier: earlier, adoptionEarlierIr: earlierIr, recordWorldIr: world.Id is null);
+            foreach (var r in retry) { r.World = 0; r.WorldId = null; r.WorldIr = null; }
+            record.ReauthorWorld = false;
+            return;
+        }
+        // Multiple WorldLoad authors: when earlier id-less handles exist (save adoption), revert them first in one
+        // batched turn so no mod's ReadPass observes another adopting mod's id-less layers, then apply all phases in
+        // one batched turn.
+        var allEarlier = records.SelectMany(r => r.WorldChanges.Select(h => (Record: r, Handle: h))).ToList();
+        var pendingRevertReport = false;
+        if (allEarlier.Count > 0)
+        {
+            if (_native.OffTickAvailable && allEarlier.Count > 1 && allEarlier.Count <= 1024 &&
+                TryCommitBatchedWorld([], allEarlier, null, scheduleReport: false, allowMultiModRollbackFallback: false))
+                pendingRevertReport = true;
+            else
+                RevertWorldHandles(allEarlier);
+        }
+        foreach (var record in records) { record.World = world.Token; record.WorldId = world.Id; record.WorldIr = null; }
+        var committedAny = false;
+        foreach (var record in Apply(records, RegistryEntryPoint.WorldLoad, static _ => true,
+            recordWorldIr: world.Id is null, onBatchedLand: () => committedAny = true))
+        {
+            record.World = 0; record.WorldId = null; record.WorldIr = null;
+        }
+        if (pendingRevertReport && !committedAny) ScheduleOffTickReport();
+        foreach (var record in records) record.ReauthorWorld = false; // just authored for this world
+    }
+    private bool TryCommitBatchedWorld(List<(Runtime Record, string Ir)> calls, List<(Runtime Record, ulong Handle)> replaced,
+        Action<Runtime, RegistryEntryPoint, RegistryCompletion>? remember, bool scheduleReport, bool allowMultiModRollbackFallback)
+    {
+        if (!_native.OffTickAvailable || calls.Count + replaced.Count <= 1 || calls.Count > 64 || replaced.Count > 1024) return false;
+        ulong ticket = 0;
+        try
+        {
+            var epoch = _native.Epoch();
+            var (rc, t, _) = _native.Prepare(
+                calls.Select(c => (c.Record.Context.Owner, c.Ir)).ToList(),
+                replaced.Select(r => (r.Record.Context.Owner, r.Handle)).ToList(),
+                epoch);
+            if (rc != 0) return false;
+            ticket = t;
+            var landed = _native.Install(ticket, anyway: true, calls.Count, replaced.Count);
+            ticket = 0;
+            if (landed.Rc != 0) return false;
+            // If a multi-mod turn rolled back because one mod's slot failed, nothing landed in native: fall back to
+            // per-call commits so healthy mods are not blocked by a single failing mod.
+            if (allowMultiModRollbackFallback && calls.Count > 1 &&
+                calls.Select(c => c.Record).Distinct().Count() > 1 &&
+                landed.Results.Take(calls.Count).All(r => !Retained(r)) &&
+                landed.Results.Take(calls.Count).Any(r => r.Reason.Contains("its turn rolled back", StringComparison.Ordinal)))
+                return false;
+            for (var i = 0; i < calls.Count; ++i)
+                remember!(calls[i].Record, RegistryEntryPoint.WorldLoad, landed.Results[i]);
+            for (var j = 0; j < replaced.Count; ++j)
+            {
+                var (record, handle) = replaced[j];
+                var result = landed.Results[calls.Count + j];
+                if (result.Outcome is 5 or 6 or 7)
+                {
+                    if (result.Outcome is 6 or 7) Applied(record.Context, result);
+                    ForgetChange(record.Context, handle); record.WorldChanges.Remove(handle);
+                }
+            }
+            if (scheduleReport) ScheduleOffTickReport();
+            return true;
+        }
+        catch
+        {
+            if (ticket != 0) try { _native.Discard(ticket); } catch { }
+            return false;
+        }
+    }
     // Returns the records whose point met a transient KilnUnavailableException: the caller schedules them again.
     // review4 NS5 (coordinator ruling, Nov 23): a runtime pass behaves like GameStart's stage. Every callback of the pass reads
     // the same pre-pass values (the live values without the reading mod's own registry layers, so a read-derived assignment
@@ -727,7 +839,11 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
     // after every callback ran: all Adds, then all Alters, then all Finals, each in Kiln.Host load order (dependencies first).
     // Live commit order across passes still decides between passes.
     private HashSet<Runtime> Apply(IEnumerable<Runtime> records, RegistryEntryPoint point, Func<Runtime, bool> selected,
-        RegistryPassKind kind = RegistryPassKind.Point)
+        RegistryPassKind kind = RegistryPassKind.Point,
+        List<(Runtime Record, ulong Handle)>? replaceEarlier = null,
+        (RegistryPhase Phase, byte[] Hash)[]? adoptionEarlierIr = null,
+        bool recordWorldIr = false,
+        Action? onBatchedLand = null)
     {
         Game.AssertTickThread();
         var ordered = records.Where(r => selected(r) && r.Context.Alive).ToArray();
@@ -799,31 +915,68 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
                 catch (Exception e) { Fault(record, e); } // the author's code: a fault, whatever the exception
                 finally { context.Close(); }
             }
-        // Every callback has read the pre-pass view; the pass's edits land now, phase by phase, in load order.
-        foreach (var phase in phases)
-            foreach (var record in ordered)
+        // Save-adoption fast path: when a single WorldLoad author's bound pass produced byte-for-byte identical IR
+        // to its already-retained id-less WorldChanges, keep those layers in place with zero native work.
+        if (ordered.Length == 1 && adoptionEarlierIr is not null && replaceEarlier is { Count: > 0 })
+        {
+            var single = ordered[0];
+            if (!single.Faulted && !retry.Contains(single) && single.Context.Alive &&
+                SameWorldIr(adoptionEarlierIr, captured[single]))
             {
-                if (!record.Context.Alive || record.Faulted) continue;
-                var native = NativePoint(record, point, worldSettings[record]);
-                foreach (var (_, ir) in captured[record].Where(x => x.Phase == phase).ToArray())
+                single.Retries = 0; single.RetryAt = 0;
+                return retry;
+            }
+        }
+        // Every callback has read the pre-pass view; the pass's edits land now, phase by phase, in load order.
+        var replaced = replaceEarlier ?? [];
+        var batchedCalls = new List<(Runtime Record, string Ir)>();
+        if (point == RegistryEntryPoint.WorldLoad && _native.OffTickAvailable)
+            foreach (var phase in phases)
+                foreach (var record in ordered)
                 {
-                    ulong handle = 0;
-                    try
+                    if (!record.Context.Alive || record.Faulted) continue;
+                    foreach (var (p, ir) in captured[record])
+                        if (p == phase) batchedCalls.Add((record, ir));
+                }
+        var landedBatched = point == RegistryEntryPoint.WorldLoad &&
+            TryCommitBatchedWorld(batchedCalls, replaced, Remember, scheduleReport: true, allowMultiModRollbackFallback: replaced.Count == 0);
+        if (landedBatched)
+        {
+            onBatchedLand?.Invoke();
+        }
+        else
+        {
+            if (replaced.Count > 0) RevertWorldHandles(replaced);
+            foreach (var phase in phases)
+                foreach (var record in ordered)
+                {
+                    if (!record.Context.Alive || record.Faulted) continue;
+                    var native = NativePoint(record, point, worldSettings[record]);
+                    foreach (var (_, ir) in captured[record].Where(x => x.Phase == phase).ToArray())
                     {
-                        handle = _native.Begin(record.Context.Owner, native);
-                        _native.Submit(record.Context.Owner, handle, ir);
-                        var result = _native.Commit(record.Context.Owner, handle); handle = 0;
-                        Remember(record, native, result);
-                    }
-                    catch (Exception e)
-                    {
-                        if (handle != 0) try { _native.Revert(record.Context.Owner, handle); } catch { }
-                        Fault(record, e, transport: true); break;
+                        ulong handle = 0;
+                        try
+                        {
+                            handle = _native.Begin(record.Context.Owner, native);
+                            _native.Submit(record.Context.Owner, handle, ir);
+                            var result = _native.Commit(record.Context.Owner, handle); handle = 0;
+                            Remember(record, native, result);
+                        }
+                        catch (Exception e)
+                        {
+                            if (handle != 0) try { _native.Revert(record.Context.Owner, handle); } catch { }
+                            Fault(record, e, transport: true); break;
+                        }
                     }
                 }
-            }
+        }
         foreach (var record in ordered)
+        {
             if (!retry.Contains(record)) { record.Retries = 0; record.RetryAt = 0; }
+            if (recordWorldIr && !record.Faulted && !retry.Contains(record) && record.Context.Alive &&
+                captured[record].Count > 0 && committed[record].Count == captured[record].Count)
+                record.WorldIr = HashWorldIr(captured[record]);
+        }
         return retry;
     }
     private const int MaxRetries = 10; // about 20 s of backoff (0, 100 ms ... 5 s) before a transport fault is logged
@@ -894,7 +1047,8 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
     private void ForgetChange(ulong owner, ulong handle)
     {
         _scopedChanges.Remove(handle);
-        foreach (var record in _runtime.Where(r => r.Context.Owner == owner)) record.WorldChanges.Remove(handle);
+        foreach (var record in _runtime.Where(r => r.Context.Owner == owner))
+            if (record.WorldChanges.Remove(handle)) record.WorldIr = null;
         if (!_changes.TryGetValue(owner, out var handles)) return;
         handles.Remove(handle);
         if (handles.Count == 0) _changes.Remove(owner);

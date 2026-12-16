@@ -23,6 +23,9 @@ namespace kc {
 namespace {
 StoreMutex g_mu;
 std::map<uintptr_t, Slot> g_slots;
+// Secondary index (P2-4): owner -> slots holding at least one layer of that owner, avoiding full O(|g_slots|) scans.
+std::unordered_map<KilnOwner, std::unordered_set<uintptr_t>> g_owner_slots;
+uint32_t g_changed_count = 0;    // slots whose current bytes differ from original (store_changed in O(1))
 std::vector<uintptr_t> g_dirty;  // the slots a flush writes, so that it costs what changed and not what the store holds
 uint64_t g_gen = 0;              // +1 per change of any slot (store_generation)
 uint64_t g_below_gen = 0;        // +1 per change of what a registry layer is computed over (store_below_generation)
@@ -32,6 +35,28 @@ std::atomic<uint64_t> g_balance_revision{0};
 // host10s (0.2.0-dev.32.17): +1 per batch that changed the bytes a slot holds (store_value_revision); read without the lock
 std::atomic<uint64_t> g_value_revision{0};
 std::atomic<uint64_t> g_failed_flush_revision{0};  // invalidates definition-field memoization after a write did not land
+thread_local int t_fold_cache = 0;  // StoreFoldCacheScope nesting depth
+
+void owner_slots_add(KilnOwner owner, uintptr_t addr) {
+    g_owner_slots[owner].insert(addr);
+}
+void owner_slots_remove(KilnOwner owner, uintptr_t addr) {
+    if (const auto it = g_owner_slots.find(owner); it != g_owner_slots.end()) {
+        it->second.erase(addr);
+        if (it->second.empty()) g_owner_slots.erase(it);
+    }
+}
+bool slot_has_owner(const Slot& s, KilnOwner owner) {
+    for (const Layer& l : s.layers)
+        if (l.owner == owner) return true;
+    return false;
+}
+void set_slot_current(Slot& s, const uint8_t* now) {
+    const bool was = std::memcmp(s.current, s.original, s.n) != 0;
+    const bool is = std::memcmp(now, s.original, s.n) != 0;
+    std::memcpy(s.current, now, s.n);
+    if (was != is) g_changed_count += is ? 1u : static_cast<uint32_t>(-1);
+}
 
 // The slot at addr or the first after it, from `from` (a slot at or before addr): a few steps forward when addresses come in
 // order and close together (a turn's slots: a table's fields side by side), else the map's own search.
@@ -96,6 +121,20 @@ void pristine_erase(uintptr_t addr) {
 // another layer put on or taken off one of them flushes (evaluates) the entry's evaluated slots again.
 std::map<std::pair<uint32_t, uint32_t>, std::set<uintptr_t>> g_evals;
 void mark_entry_evals(uint32_t kind, uint32_t id, uintptr_t except);
+bool has_eval_layer(const Slot& s) {
+    for (const Layer& l : s.layers)
+        if (l.eval) return true;
+    return false;
+}
+void sync_eval_slot(uintptr_t addr, const Slot& s) {
+    const auto key = std::make_pair(s.kind, s.id);
+    if (has_eval_layer(s)) {
+        g_evals[key].insert(addr);
+    } else if (auto it = g_evals.find(key); it != g_evals.end()) {
+        it->second.erase(addr);
+        if (it->second.empty()) g_evals.erase(it);
+    }
+}
 
 // The bytes the layers give, in seq order: a plain layer's bytes replace the value, an evaluated layer computes it from the
 // value below (and keeps the result in its bytes, for conflicts and reports). Registry layers of a foreign slot are left out.
@@ -180,13 +219,20 @@ thread_local int64_t tl_since = 0;
 thread_local bool tl_job = false;
 thread_local bool tl_settle = false;  // fix-gate-writes: Gate writes of this thread wait (code_frontend.h)
 std::atomic<void (*)()> g_settle{nullptr};
-std::mutex g_hold_mu;
-int64_t g_hold_max = 0, g_wait_max = 0, g_job_wait_max = 0, g_holds_over_100ms = 0, g_hold_total = 0;
-uint64_t g_holds = 0;
-Phase g_hold_max_phase = PH_COUNT, g_job_wait_phase = PH_COUNT;
+// Lock-free hold/wait accounting (P0-3/P2-5): avoids a secondary mutex acquisition on every outer StoreMutex::unlock().
+// Packed max values store (duration_us << 8) | Phase so max duration and its phase update atomically.
+std::atomic<uint64_t> g_holds{0};
+std::atomic<int64_t> g_hold_total{0}, g_holds_over_100ms{0}, g_wait_max{0};
+std::atomic<uint64_t> g_hold_max_packed{static_cast<uint64_t>(PH_COUNT)}, g_job_wait_max_packed{static_cast<uint64_t>(PH_COUNT)};
 void note_max(std::atomic<int64_t>& m, int64_t v) {
     int64_t cur = m.load(std::memory_order_relaxed);
     while (v > cur && !m.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {}
+}
+void note_max_packed(std::atomic<uint64_t>& dst, int64_t us, Phase phase) {
+    const uint64_t u = us > 0 ? static_cast<uint64_t>(us) : 0;
+    const uint64_t want = (u << 8) | static_cast<uint8_t>(phase);
+    uint64_t cur = dst.load(std::memory_order_relaxed);
+    while ((want >> 8) > (cur >> 8) && !dst.compare_exchange_weak(cur, want, std::memory_order_relaxed)) {}
 }
 }  // namespace
 
@@ -207,6 +253,13 @@ void StoreMutex::lock() {
         return;
     }
     store_settle_now();  // fix-gate-writes: what waits lands before anything of this thread holds the lock (it takes and leaves the lock itself)
+    if (m_.try_lock()) {
+        ++acquisitions_;
+        tl_since = now_us();
+        tl_hold_phase = tl_phase;
+        tl_depth = 1;
+        return;
+    }
     const int64_t t0 = now_us();
     m_.lock();
     ++acquisitions_;
@@ -216,9 +269,8 @@ void StoreMutex::lock() {
     const int64_t waited = tl_since - t0;
     pre_parts::t_store_wait_us += waited;  // a timed Pre part says how much of it was this wait (pre_parts.h)
     if (waited > 1000) {
-        std::lock_guard l(g_hold_mu);
-        g_wait_max = std::max(g_wait_max, waited);
-        if (tl_job && waited > g_job_wait_max) g_job_wait_max = waited, g_job_wait_phase = tl_phase;
+        note_max(g_wait_max, waited);
+        if (tl_job) note_max_packed(g_job_wait_max_packed, waited, tl_phase);
     }
 }
 
@@ -231,12 +283,13 @@ bool StoreMutex::try_lock() {
 void StoreMutex::unlock() {
     if (--tl_depth == 0) {
         const int64_t held = now_us() - tl_since;
-        std::lock_guard l(g_hold_mu);
-        ++g_holds;
-        g_hold_total += held;
-        if (held > 100000) ++g_holds_over_100ms;
-        // the phase the hold started in, or, when it started outside any, the one it ended in
-        if (held > g_hold_max) g_hold_max = held, g_hold_max_phase = tl_hold_phase != PH_COUNT ? tl_hold_phase : tl_phase;
+        g_holds.fetch_add(1, std::memory_order_relaxed);
+        g_hold_total.fetch_add(held, std::memory_order_relaxed);
+        if (held > 100000) g_holds_over_100ms.fetch_add(1, std::memory_order_relaxed);
+        const uint64_t prev = g_hold_max_packed.load(std::memory_order_relaxed);
+        if (held > 0 && static_cast<uint64_t>(held) > (prev >> 8))
+            // the phase the hold started in, or, when it started outside any, the one it ended in
+            note_max_packed(g_hold_max_packed, held, tl_hold_phase != PH_COUNT ? tl_hold_phase : tl_phase);
     }
     m_.unlock();
 }
@@ -277,16 +330,26 @@ std::string timing_report(bool reset) {
 std::string lock_report(bool reset) {
     std::string out;
     char b[512];
-    std::lock_guard l(g_hold_mu);
+    const uint64_t holds = reset ? g_holds.exchange(0, std::memory_order_relaxed) : g_holds.load(std::memory_order_relaxed);
+    const int64_t hold_total = reset ? g_hold_total.exchange(0, std::memory_order_relaxed) : g_hold_total.load(std::memory_order_relaxed);
+    const int64_t over_100ms = reset ? g_holds_over_100ms.exchange(0, std::memory_order_relaxed) : g_holds_over_100ms.load(std::memory_order_relaxed);
+    const int64_t wait_max = reset ? g_wait_max.exchange(0, std::memory_order_relaxed) : g_wait_max.load(std::memory_order_relaxed);
+    const uint64_t hold_packed = reset ? g_hold_max_packed.exchange(static_cast<uint64_t>(PH_COUNT), std::memory_order_relaxed)
+                                       : g_hold_max_packed.load(std::memory_order_relaxed);
+    const uint64_t job_packed = reset ? g_job_wait_max_packed.exchange(static_cast<uint64_t>(PH_COUNT), std::memory_order_relaxed)
+                                      : g_job_wait_max_packed.load(std::memory_order_relaxed);
+    const int64_t hold_max = static_cast<int64_t>(hold_packed >> 8);
+    const auto hold_phase = static_cast<Phase>(hold_packed & 0xffu);
+    const int64_t job_wait_max = static_cast<int64_t>(job_packed >> 8);
+    const auto job_phase = static_cast<Phase>(job_packed & 0xffu);
     std::snprintf(b, sizeof b, "%llu holds, %.0f ms in all, longest %.1f ms (%s), %lld over 100 ms; longest wait %.1f ms",
-                  static_cast<unsigned long long>(g_holds), g_hold_total / 1000.0, g_hold_max / 1000.0,
-                  g_hold_max_phase < PH_COUNT ? kPhaseNames[g_hold_max_phase] : "outside the timed phases",
-                  static_cast<long long>(g_holds_over_100ms), g_wait_max / 1000.0);
+                  static_cast<unsigned long long>(holds), hold_total / 1000.0, hold_max / 1000.0,
+                  hold_phase < PH_COUNT ? kPhaseNames[hold_phase] : "outside the timed phases",
+                  static_cast<long long>(over_100ms), wait_max / 1000.0);
     out += b;
-    std::snprintf(b, sizeof b, ", a job thread's longest %.1f ms (%s)", g_job_wait_max / 1000.0,
-                  g_job_wait_phase < PH_COUNT ? kPhaseNames[g_job_wait_phase] : "-");
+    std::snprintf(b, sizeof b, ", a job thread's longest %.1f ms (%s)", job_wait_max / 1000.0,
+                  job_phase < PH_COUNT ? kPhaseNames[job_phase] : "-");
     out += b;
-    if (reset) g_holds = 0, g_hold_total = 0, g_hold_max = 0, g_wait_max = 0, g_job_wait_max = 0, g_holds_over_100ms = 0;
     return out;
 }
 
@@ -294,6 +357,8 @@ StoreMutex& store_mutex() { return g_mu; }
 
 StoreLeafPuts::StoreLeafPuts() { ++t_leaf_puts; }
 StoreLeafPuts::~StoreLeafPuts() { --t_leaf_puts; }
+StoreFoldCacheScope::StoreFoldCacheScope() { ++t_fold_cache; }
+StoreFoldCacheScope::~StoreFoldCacheScope() { --t_fold_cache; }
 bool store_layout_pending() {
     std::lock_guard lock(g_mu);
     return g_layout_pending;
@@ -361,12 +426,16 @@ bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
     l->eval = std::move(eval);
     if (bytes) std::memcpy(l->bytes, bytes, n);
     std::sort(s.layers.begin(), s.layers.end(), [](const Layer& a, const Layer& b) { return a.seq < b.seq; });
+    owner_slots_add(owner, addr);
     if (is_registry_layer_seq(seq)) s.registry = true;
     else s.old_changed = true, ++g_below_gen;
     g_eval_epoch.fetch_add(1, std::memory_order_release);
     mark(addr, s, t_leaf_puts > 0 && !l->eval);
     if (l->eval) g_evals[{s.kind, s.id}].insert(addr);
-    else mark_entry_evals(s.kind, s.id, addr);
+    else {
+        sync_eval_slot(addr, s);
+        mark_entry_evals(s.kind, s.id, addr);
+    }
     return true;
 }
 
@@ -401,17 +470,28 @@ bool store_put_prepared(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t i
 std::vector<uintptr_t> store_owner_slots(KilnOwner owner) {
     std::lock_guard lock(g_mu);
     std::vector<uintptr_t> out;
-    for (const auto& [addr, s] : g_slots)
-        if (std::any_of(s.layers.begin(), s.layers.end(), [&](const Layer& l) { return l.owner == owner; })) out.push_back(addr);
+    const auto oit = g_owner_slots.find(owner);
+    if (oit == g_owner_slots.end()) return out;
+    out.assign(oit->second.begin(), oit->second.end());
+    std::sort(out.begin(), out.end());
     return out;
 }
 
 std::vector<std::pair<uintptr_t, uint8_t>> store_owner_bands(KilnOwner owner) {
     std::lock_guard lock(g_mu);
     std::vector<std::pair<uintptr_t, uint8_t>> out;
-    for (const auto& [addr, s] : g_slots) {
+    const auto oit = g_owner_slots.find(owner);
+    if (oit == g_owner_slots.end()) return out;
+    std::vector<uintptr_t> addrs(oit->second.begin(), oit->second.end());
+    std::sort(addrs.begin(), addrs.end());
+    out.reserve(addrs.size());
+    auto at = g_slots.begin();
+    for (uintptr_t addr : addrs) {
+        auto it = walk_to(at, addr);
+        if (it == g_slots.end() || it->first != addr) { at = it == g_slots.end() ? g_slots.begin() : it; continue; }
+        at = it;
         uint8_t bands = 0;
-        for (const Layer& l : s.layers)
+        for (const Layer& l : it->second.layers)
             if (l.owner == owner) bands |= is_stack_seq(l.seq) ? 2 : 1;
         if (bands) out.emplace_back(addr, bands);
     }
@@ -463,6 +543,7 @@ size_t store_put_prepared_many(KilnOwner owner, std::vector<PreparedLayer>& laye
     size_t done = 0;
     auto at = g_slots.begin();
     std::map<std::pair<uint32_t, uint32_t>, std::set<uintptr_t>>::iterator evals = g_evals.end();
+    std::unordered_set<uintptr_t>* owner_set = nullptr;
     for (size_t k : order) {
         PreparedLayer& p = layers[k];
         if (p.n == 0 || p.n > kSlotBytes || !p.eval) continue;
@@ -498,6 +579,8 @@ size_t store_put_prepared_many(KilnOwner owner, std::vector<PreparedLayer>& laye
         if (released && l->eval) released->push_back(std::move(l->eval));  // its last holder may be here: freed by the caller
         l->eval = std::move(p.eval);
         if (s.layers.size() > 1) std::sort(s.layers.begin(), s.layers.end(), [](const Layer& a, const Layer& b) { return a.seq < b.seq; });
+        if (!owner_set) owner_set = &g_owner_slots[owner];
+        owner_set->insert(p.addr);
         if (is_registry_layer_seq(p.seq)) s.registry = true;
         else s.old_changed = true, ++g_below_gen;
         if (p.gate) s.gate = true;
@@ -525,7 +608,17 @@ bool store_effective(uintptr_t addr, uint8_t n, uint8_t* out) {
     auto it = g_slots.find(addr);
     if (it == g_slots.end()) return rd(addr, out, n);
     if (it->second.n != n) return false;
+    const bool cache = t_fold_cache > 0;
+    const uint64_t ep = cache ? g_eval_epoch.load(std::memory_order_relaxed) : 0;
+    if (cache && ep != 0 && it->second.fold_epoch == ep) {
+        std::memcpy(out, it->second.folded, n);
+        return true;
+    }
     fold(it->second, out);
+    if (cache && ep != 0 && g_eval_epoch.load(std::memory_order_relaxed) == ep) {
+        std::memcpy(it->second.folded, out, n);
+        it->second.fold_epoch = ep;
+    }
     return true;
 }
 
@@ -634,12 +727,11 @@ uint32_t store_mark_evals() {
     std::lock_guard lock(g_mu);
     g_eval_epoch.fetch_add(1, std::memory_order_release);
     uint32_t n = 0;
-    for (auto& [addr, s] : g_slots)
-        for (const Layer& l : s.layers)
-            if (l.eval) {
-                mark(addr, s);
+    for (const auto& [entry, addrs] : g_evals)
+        for (uintptr_t addr : addrs)
+            if (const auto s = g_slots.find(addr); s != g_slots.end() && has_eval_layer(s->second)) {
+                mark(addr, s->second);
                 ++n;
-                break;
             }
     return n;
 }
@@ -654,6 +746,8 @@ bool store_drop(KilnOwner owner, uintptr_t addr) {
         if (x.owner == owner && !is_registry_layer_seq(x.seq)) it->second.old_changed = true, ++g_below_gen;
     std::erase_if(ls, [&](const Layer& x) { return x.owner == owner; });
     if (ls.size() == before) return false;
+    owner_slots_remove(owner, addr);
+    sync_eval_slot(addr, it->second);
     g_eval_epoch.fetch_add(1, std::memory_order_release);
     mark(addr, it->second);
     mark_entry_evals(it->second.kind, it->second.id, addr);
@@ -666,6 +760,7 @@ uint32_t store_drop_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, s
     std::vector<uintptr_t> sorted = addrs;
     std::sort(sorted.begin(), sorted.end());
     std::set<std::pair<uint32_t, uint32_t>> entries;  // their evaluated slots flushed again once each, not once per dropped slot
+    auto oit = g_owner_slots.find(owner);
     auto at = g_slots.begin();
     for (uintptr_t addr : sorted) {
         auto it = walk_to(at, addr);
@@ -680,10 +775,13 @@ uint32_t store_drop_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, s
         }
         std::erase_if(s.layers, [&](const Layer& x) { return x.owner == owner; });
         if (s.layers.size() == before) continue;
+        if (oit != g_owner_slots.end()) oit->second.erase(addr);
+        sync_eval_slot(addr, s);
         mark(addr, s);
         entries.insert({s.kind, s.id});
         ++n;
     }
+    if (oit != g_owner_slots.end() && oit->second.empty()) g_owner_slots.erase(oit);
     if (n) g_eval_epoch.fetch_add(1, std::memory_order_release);
     // an entry's other evaluated slots (a formula reads its entry's fields): marked unless already (most were dropped here too)
     for (const auto& key : entries) {
@@ -702,6 +800,7 @@ uint32_t store_drop_band_many(KilnOwner owner, const std::vector<uintptr_t>& add
                               std::vector<std::shared_ptr<const LayerEval>>* released) {
     std::lock_guard lock(g_mu);
     uint32_t n = 0;
+    auto oit = g_owner_slots.find(owner);
     for (uintptr_t addr : addrs) {
         auto it = g_slots.find(addr);
         if (it == g_slots.end()) continue;
@@ -714,10 +813,13 @@ uint32_t store_drop_band_many(KilnOwner owner, const std::vector<uintptr_t>& add
         }
         std::erase_if(s.layers, [&](const Layer& x) { return x.owner == owner && is_stack_seq(x.seq) == stack; });
         if (s.layers.size() == before) continue;
+        if (oit != g_owner_slots.end() && !slot_has_owner(s, owner)) oit->second.erase(addr);
+        sync_eval_slot(addr, s);
         mark(addr, s);
         mark_entry_evals(s.kind, s.id, addr);
         ++n;
     }
+    if (oit != g_owner_slots.end() && oit->second.empty()) g_owner_slots.erase(oit);
     if (n) g_eval_epoch.fetch_add(1, std::memory_order_release);
     return n;
 }
@@ -725,13 +827,24 @@ uint32_t store_drop_band_many(KilnOwner owner, const std::vector<uintptr_t>& add
 uint32_t store_drop_owner(KilnOwner owner) {
     std::lock_guard lock(g_mu);
     txns_forget(owner);  // what an open transaction would put back went with the owner: its rollback restores nothing
+    const auto oit = g_owner_slots.find(owner);
+    if (oit == g_owner_slots.end()) return 0;
+    std::vector<uintptr_t> addrs(oit->second.begin(), oit->second.end());
+    g_owner_slots.erase(oit);
+    std::sort(addrs.begin(), addrs.end());
     uint32_t n = 0;
-    for (auto& [addr, s] : g_slots) {
+    auto at = g_slots.begin();
+    for (uintptr_t addr : addrs) {
+        auto it = walk_to(at, addr);
+        if (it == g_slots.end() || it->first != addr) { at = it == g_slots.end() ? g_slots.begin() : it; continue; }
+        at = it;
+        Slot& s = it->second;
         const size_t before = s.layers.size();
         for (const Layer& x : s.layers)
             if (x.owner == owner && !is_registry_layer_seq(x.seq)) s.old_changed = true, ++g_below_gen;
         std::erase_if(s.layers, [&](const Layer& x) { return x.owner == owner; });
         if (s.layers.size() != before) {
+            sync_eval_slot(addr, s);
             mark(addr, s);
             mark_entry_evals(s.kind, s.id, addr);
             ++n;
@@ -743,18 +856,18 @@ uint32_t store_drop_owner(KilnOwner owner) {
 
 bool owner_has_layers(KilnOwner owner) {
     std::lock_guard lock(g_mu);
-    for (auto& [addr, s] : g_slots)
-        for (const Layer& l : s.layers)
-            if (l.owner == owner) return true;
-    return false;
+    const auto it = g_owner_slots.find(owner);
+    return it != g_owner_slots.end() && !it->second.empty();
 }
 
 std::vector<KilnOwner> store_owners() {
     std::lock_guard lock(g_mu);
-    std::set<KilnOwner> o;
-    for (auto& [addr, s] : g_slots)
-        for (const Layer& l : s.layers) o.insert(l.owner);
-    return {o.begin(), o.end()};
+    std::vector<KilnOwner> o;
+    o.reserve(g_owner_slots.size());
+    for (const auto& [owner, addrs] : g_owner_slots)
+        if (!addrs.empty()) o.push_back(owner);
+    std::sort(o.begin(), o.end());
+    return o;
 }
 
 uint32_t store_reset(bool revert, std::string* error) {
@@ -767,8 +880,10 @@ uint32_t store_reset(bool revert, std::string* error) {
         s.layers.clear();
         mark(addr, s);
     }
+    g_owner_slots.clear();
     if (revert) store_flush(error);
     g_slots.clear();
+    g_changed_count = 0;
     {
         std::lock_guard leaf(g_pristine_mu);
         g_pristine.clear();
@@ -847,53 +962,72 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     std::lock_guard lock(g_mu);
     // the flush's writes; gate slots (store_set_gate) apart: the ones that close (to all zero) go first, the ones that open last
     std::vector<Write> writes, closing, opening;
-    std::vector<std::map<uintptr_t, Slot>::iterator> dirty;
+    struct DirtySlot {
+        std::map<uintptr_t, Slot>::iterator it;
+        bool wrote = false;
+        bool cbw_read = false;
+        uint8_t want[kSlotBytes] = {};
+        uint8_t cbw_now[kSlotBytes] = {};
+    };
+    std::vector<DirtySlot> dirty;
     dirty.reserve(g_dirty.size());
     std::sort(g_dirty.begin(), g_dirty.end());  // found in the map's order: a walk near the last slot found, not across it
-    for (uintptr_t a : g_dirty)
-        if (auto it = g_slots.find(a); it != g_slots.end() && it->second.dirty) dirty.push_back(it);
+    {
+        auto at = g_slots.begin();
+        for (uintptr_t a : g_dirty) {
+            auto it = walk_to(at, a);
+            if (it == g_slots.end() || it->first != a) { at = it == g_slots.end() ? g_slots.begin() : it; continue; }
+            at = it;
+            if (it->second.dirty) dirty.push_back(DirtySlot{it});
+        }
+    }
     g_dirty.clear();
     g_layout_pending = false;  // every dirty slot is written below (or found refused): memory holds the layers' values
     if (!dirty.empty()) ++g_flushes;
     bool values_moved = false;  // host10s: a slot's bytes changed in this batch (store_value_revision)
     for (auto& d : dirty) {
-        const uintptr_t addr = d->first;
-        Slot& s = d->second;
-        uint8_t want[kSlotBytes] = {};
-        fold(s, want);
+        const uintptr_t addr = d.it->first;
+        Slot& s = d.it->second;
+        const uint64_t fold_ep = t_fold_cache > 0 ? g_eval_epoch.load(std::memory_order_relaxed) : 0;
+        if (fold_ep != 0 && s.fold_epoch == fold_ep) std::memcpy(d.want, s.folded, s.n);
+        else fold(s, d.want);
         // compare-before-write: a registry write (or a registry layer's revert) is made only over what Kiln last wrote there
         if ((s.registry || has_registry_layer(s)) && !s.foreign) {
-            uint8_t now[kSlotBytes] = {};
-            if (rd(addr, now, s.n) && std::memcmp(now, s.current, s.n) != 0) {
-                std::string mod, source;
-                bool revert = true;
-                for (const Layer& l : s.layers)
-                    if (is_registry_layer_seq(l.seq)) mod = l.mod, source = l.source, revert = false;
-                if (revert)  // the dropped layer is gone: name the slot only
-                    mod.clear();
-                g_skipped.push_back(SkippedRaw{addr, s.kind, s.id, s.field, s.sub, mod, source, revert, s.n, {}});
-                std::memcpy(g_skipped.back().was, s.current, s.n);
-                s.foreign = true, ++g_below_gen;
-                g_eval_epoch.fetch_add(1, std::memory_order_release);
-                std::memcpy(s.foreign_was, s.current, s.n);  // sfi R3: a run-time writer is named over Kiln's last write
-                std::memcpy(s.current, now, s.n);
-                values_moved = true;  // the slot holds another writer's value now (store_value_revision)
-                fold(s, want);  // the registry's layers left out: what an older path's own change in this flush writes (today's behaviour)
+            if (rd(addr, d.cbw_now, s.n)) {
+                d.cbw_read = true;
+                if (std::memcmp(d.cbw_now, s.current, s.n) != 0) {
+                    std::string mod, source;
+                    bool revert = true;
+                    for (const Layer& l : s.layers)
+                        if (is_registry_layer_seq(l.seq)) mod = l.mod, source = l.source, revert = false;
+                    if (revert)  // the dropped layer is gone: name the slot only
+                        mod.clear();
+                    g_skipped.push_back(SkippedRaw{addr, s.kind, s.id, s.field, s.sub, mod, source, revert, s.n, {}});
+                    std::memcpy(g_skipped.back().was, s.current, s.n);
+                    s.foreign = true, ++g_below_gen;
+                    g_eval_epoch.fetch_add(1, std::memory_order_release);
+                    std::memcpy(s.foreign_was, s.current, s.n);  // sfi R3: a run-time writer is named over Kiln's last write
+                    set_slot_current(s, d.cbw_now);
+                    values_moved = true;  // the slot holds another writer's value now (store_value_revision)
+                    fold(s, d.want);  // the registry's layers left out: what an older path's own change in this flush writes (today's behaviour)
+                }
             }
         }
         s.registry = has_registry_layer(s);
         // a slot that stays with another writer is written only for a change of an older path's layer (today's behaviour)
         const bool skip_foreign = s.foreign && !s.old_changed;
         s.old_changed = false;
-        if (!skip_foreign && std::memcmp(want, s.current, s.n) != 0) {
+        if (!skip_foreign && std::memcmp(d.want, s.current, s.n) != 0) {
+            d.wrote = true;
             Write w{addr, s.n, {}};
-            std::memcpy(w.bytes, want, s.n);
+            std::memcpy(w.bytes, d.want, s.n);
             if (!s.gate) writes.push_back(w);
-            else (std::all_of(want, want + s.n, [](uint8_t b) { return b == 0; }) ? closing : opening).push_back(w);
+            else (std::all_of(d.want, d.want + s.n, [](uint8_t b) { return b == 0; }) ? closing : opening).push_back(w);
         }
     }
     uintptr_t failed = 0;
     size_t done = 0;
+    const size_t total_writes = writes.size() + closing.size() + opening.size();
     if (closing.empty() && opening.empty()) {
         if (!writes.empty()) {
             PhaseTimer wt(PH_WRITE_BATCH);
@@ -905,7 +1039,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
         // are not made (they stay unwritten, and the caller sees them fail), so it is never left open over a half-write.
         std::set<std::pair<uint32_t, uint32_t>> held;
         auto entry_of = [](uintptr_t a) { const Slot& s = g_slots.at(a); return std::make_pair(s.kind, s.id); };
-        auto run = [&](const std::vector<Write>& ws) {
+        auto run = [&](const std::vector<Write>& ws, bool check_held) {
             std::vector<Write> go;
             for (const Write& w : ws)
                 if (!held.count(entry_of(w.addr))) go.push_back(w);
@@ -916,30 +1050,24 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
                 done += write_batch(go, &f);
                 if (f && !failed) failed = f;
             }
-            for (const Write& w : ws) {
-                uint8_t now[kSlotBytes] = {};
-                if (!rd(w.addr, now, w.n) || std::memcmp(now, w.bytes, w.n) != 0) held.insert(entry_of(w.addr));
-            }
+            if (check_held)
+                for (const Write& w : ws) {
+                    uint8_t now[kSlotBytes] = {};
+                    if (!rd(w.addr, now, w.n) || std::memcmp(now, w.bytes, w.n) != 0) held.insert(entry_of(w.addr));
+                }
         };
-        run(closing);
-        run(writes);
-        run(opening);
-        writes.insert(writes.begin(), closing.begin(), closing.end());
-        writes.insert(writes.end(), opening.begin(), opening.end());
+        run(closing, true);
+        run(writes, true);
+        run(opening, false);
     }
-    if (unwritten)  // each write whose bytes are not in memory now: attributed per slot by the caller (review4 NM1)
-        for (const Write& w : writes) {
-            uint8_t now[kSlotBytes] = {};
-            if (!rd(w.addr, now, w.n) || std::memcmp(now, w.bytes, w.n) != 0) unwritten->push_back(w.addr);
-        }
     if (failed) g_failed_flush_revision.fetch_add(1, std::memory_order_acq_rel);
     if (failed && error) {
         char b[96];
-        std::snprintf(b, sizeof b, "%zu of %zu writes failed (first at %p)", writes.size() - done, writes.size(),
+        std::snprintf(b, sizeof b, "%zu of %zu writes failed (first at %p)", total_writes - done, total_writes,
                       reinterpret_cast<void*>(failed));
         *error = b;
     }
-    // What is in memory now, whatever happened.
+    // Single post-batch readback pass (P2-5): populates unwritten (review4 NM1) and updates s.current / guards in one rd() per slot.
 #if KC_GAMEDATA
     bool balance_changed = false, durability_changed = false;  // kiln.progression's leaves, kiln.items' (live-balance 4c)
     bool balance_moved = false;  // any balance leaf (live-balance 4d: content sync's revision)
@@ -947,10 +1075,18 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     const Registry& items = reg(KILN_CONTENT_ITEMS);
     const Field* max_stack = items.schema.find("maxStackSize");
     const Field* max_level = items.schema.find("itemLevelRange.maxLevel");
-    for (auto& it : dirty) {
-        Slot& s = it->second;
+    for (auto& d : dirty) {
+        Slot& s = d.it->second;
         uint8_t now[kSlotBytes] = {};
-        if (rd(it->first, now, s.n)) {
+        bool ok = false;
+        if (total_writes == 0 && d.cbw_read) {
+            std::memcpy(now, d.cbw_now, s.n);
+            ok = true;
+        } else {
+            ok = rd(d.it->first, now, s.n);
+        }
+        if (unwritten && d.wrote && (!ok || std::memcmp(now, d.want, s.n) != 0)) unwritten->push_back(d.it->first);
+        if (ok) {
 #if KC_GAMEDATA
             if (s.kind == GD_KIND_BASE + KILN_GD_BALANCE && std::memcmp(s.current, now, s.n) != 0) {
                 balance_moved = true;
@@ -959,7 +1095,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
             }
 #endif
             if (std::memcmp(s.current, now, s.n) != 0) values_moved = true;
-            std::memcpy(s.current, now, s.n);
+            set_slot_current(s, now);
         }
         s.dirty = false;
         if (max_stack && s.kind == KILN_CONTENT_ITEMS && s.field >= 0 && &items.schema.fields[static_cast<size_t>(s.field)] == max_stack)
@@ -968,8 +1104,8 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
             level_guard_maybe(*max_level, s.original, s.current);
         // a slot that is clean and back to the original goes (only a written slot can have become so)
         if (s.layers.empty() && std::memcmp(s.current, s.original, s.n) == 0) {
-            pristine_erase(it->first);
-            g_slots.erase(it);
+            pristine_erase(d.it->first);
+            g_slots.erase(d.it);
         }
     }
     if (!dirty.empty()) ++g_gen;
@@ -995,9 +1131,7 @@ uint64_t store_failed_flush_revision() { return g_failed_flush_revision.load(std
 
 uint32_t store_changed() {
     std::lock_guard lock(g_mu);
-    uint32_t n = 0;
-    for (auto& [addr, s] : g_slots) n += std::memcmp(s.current, s.original, s.n) != 0;
-    return n;
+    return g_changed_count;
 }
 
 void store_for_each(const std::function<void(uintptr_t, const Slot&)>& fn) {
@@ -1019,15 +1153,20 @@ bool store_txn_begin(KilnOwner owner, uint64_t* id) {
         if (t.owner == owner) return false;
     Txn t;
     t.owner = owner;
-    for (auto& [addr, s] : g_slots)
-        for (const Layer& l : s.layers) {
-            if (l.owner != owner) continue;
-            TxnSlot ts;
-            ts.kind = s.kind, ts.id = s.id, ts.field = s.field, ts.sub = s.sub, ts.n = s.n;
-            std::memcpy(ts.original, s.original, s.n);
-            ts.layer = l;
-            t.slots.emplace(addr, std::move(ts));
-            break;
+    if (const auto oit = g_owner_slots.find(owner); oit != g_owner_slots.end())
+        for (uintptr_t addr : oit->second) {
+            const auto sl = g_slots.find(addr);
+            if (sl == g_slots.end()) continue;
+            const Slot& s = sl->second;
+            for (const Layer& l : s.layers) {
+                if (l.owner != owner) continue;
+                TxnSlot ts;
+                ts.kind = s.kind, ts.id = s.id, ts.field = s.field, ts.sub = s.sub, ts.n = s.n;
+                std::memcpy(ts.original, s.original, s.n);
+                ts.layer = l;
+                t.slots.emplace(addr, std::move(ts));
+                break;
+            }
         }
     *id = ++g_txn_last;
     g_txns.emplace(*id, std::move(t));
@@ -1053,13 +1192,12 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
         uint8_t original[kSlotBytes] = {};
     };
     std::map<uintptr_t, Touched> touched;
-    for (auto& [addr, s] : g_slots)
-        for (const Layer& l : s.layers)
-            if (l.owner == owner) {
+    if (const auto oit = g_owner_slots.find(owner); oit != g_owner_slots.end())
+        for (uintptr_t addr : oit->second)
+            if (const auto sl = g_slots.find(addr); sl != g_slots.end()) {
                 Touched& x = touched[addr];
-                x.n = s.n;
-                std::memcpy(x.original, s.original, s.n);
-                break;
+                x.n = sl->second.n;
+                std::memcpy(x.original, sl->second.original, sl->second.n);
             }
     for (auto& [addr, ts] : t.touched) {
         Touched& x = touched[addr];
@@ -1087,6 +1225,8 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
         if (st == t.slots.end()) {
             if (sl == g_slots.end()) continue;
             std::erase_if(sl->second.layers, [&](const Layer& l) { return l.owner == owner; });
+            owner_slots_remove(owner, addr);
+            sync_eval_slot(addr, sl->second);
             g_eval_epoch.fetch_add(1, std::memory_order_release);
             mark(addr, sl->second);
             continue;
@@ -1101,8 +1241,12 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
                 continue;
             }
             // what memory holds there now is what the store holds: a change if it is not the original (store_value_revision)
-            if (std::memcmp(s.current, s.original, ts.n) != 0) g_value_revision.fetch_add(1, std::memory_order_acq_rel);
+            if (std::memcmp(s.current, s.original, ts.n) != 0) {
+                ++g_changed_count;
+                g_value_revision.fetch_add(1, std::memory_order_acq_rel);
+            }
             sl = g_slots.emplace(addr, std::move(s)).first;
+            pristine_put(addr, sl->second);
         } else if (sl->second.n != ts.n) {
             bad(addr, "a slot of another size");
             continue;
@@ -1110,6 +1254,8 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
         Slot& s = sl->second;
         std::erase_if(s.layers, [&](const Layer& l) { return l.owner == owner; });
         s.layers.push_back(ts.layer);
+        owner_slots_add(owner, addr);
+        sync_eval_slot(addr, s);
         if (!is_registry_layer_seq(ts.layer.seq)) ++g_below_gen;
         g_eval_epoch.fetch_add(1, std::memory_order_release);
         std::stable_sort(s.layers.begin(), s.layers.end(), [](const Layer& a, const Layer& b) { return a.seq < b.seq; });

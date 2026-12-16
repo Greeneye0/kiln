@@ -23,7 +23,7 @@ internal sealed unsafe class FakeRegistry : IDisposable
     internal int Value => _layers.Count == 0 ? 10 : _layers.Last().Value.Value;
     private ulong _next;
     private readonly Dictionary<ulong, (ulong Owner, uint Point, int? Value, bool Restart)> _drafts = [];
-    private readonly Dictionary<ulong, (ulong Owner, int Value, ulong World)> _layers = [];
+    private readonly SortedDictionary<ulong, (ulong Owner, int Value, ulong World)> _layers = [];
     internal int LayerCount => _layers.Count;
     internal int DraftCount => _drafts.Count;
     internal void ChangeWorld(ulong world)

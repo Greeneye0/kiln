@@ -4606,6 +4606,203 @@ void async_coalesced_live_reports() {
     }
 }
 
+// P2-2 + StoreFoldCacheScope: bind_perks shares an epoch-keyed evaluation cache across all 10 slots (5 refs + 5 ids),
+// invalidates on store mutations below its band, and refuses to poison the cache on synthetic below overrides.
+void bind_perks_cache_and_invalidation() {
+    world();
+    g_files = {{"m/content/a.json", R"({"registry": {"alter": [
+        {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "perks", "list": {"append": ["game:perk_b"]}}
+    ]}})"}};
+    const auto files = files_of({{"m", "m/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    g_perk_eval_runs = 0;
+    apply_registry_files(files);
+    check(std::memcmp(g_arena + WOOD_AT + 0x30, P1, 16) == 0 && at<uint32_t>(WOOD_AT + 0x80) == 0x901, "perk slot 0 preserved");
+    check(std::memcmp(g_arena + WOOD_AT + 0x40, P2, 16) == 0 && at<uint32_t>(WOOD_AT + 0x84) == 0x902, "perk_b appended with id");
+    // StoreFoldCacheScope avoids double-folding between prepare_bindings() and store_flush_checked(), and PerkEvalShared runs once for all 10 slots.
+    check(g_perk_eval_runs == 1,
+          "band 0 perks apply_changes runs evaluate_binding ONCE across all 10 slots + flush (got " + std::to_string(g_perk_eval_runs) + ")");
+
+    // Band 0 + band 1 stacking: generation-1 live change on top of generation-0 pack -> 1 eval per band (2 total).
+    g.in->generations["g1"] = 1;
+    RegistryLiveReply reply;
+    uint64_t h1 = 0;
+    check(registry_live_begin(91, "g1", KILN_REGISTRY_LIVE_MANUAL, &h1) == KILN_OK, "begin gen-1 perk change");
+    const std::string ir1 = R"({"ir":1,"mod":"g1","stage":"alter","edits":[{"registry":"items","select":"game:material_t1_wood_logs","field":"perks","list":{"remove":["game:perk_a"]}}]})";
+    check(registry_live_submit(91, h1, ir1, &reply, nullptr) == KILN_OK, "submit gen-1 perk change");
+    g_perk_eval_runs = 0;
+    check(registry_live_commit(91, h1, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Applied, "commit gen-1 perk change: " + reply.reason);
+    check(std::memcmp(g_arena + WOOD_AT + 0x30, P2, 16) == 0 && at<uint32_t>(WOOD_AT + 0x80) == 0x902, "gen-1 removed perk_a leaving perk_b at slot 0");
+    check(zero_bytes(g_arena + WOOD_AT + 0x40, 16) && at<uint32_t>(WOOD_AT + 0x84) == 0, "slot 1 cleared");
+    check(g_perk_eval_runs == 2,
+          "band 0 + band 1 perks commit runs 2 evaluations total (got " + std::to_string(g_perk_eval_runs) + ")");
+
+    // Below-band pack write invalidates store_eval_epoch() and re-evaluates cleanly.
+    const uint8_t zero16[16] = {};
+    set_owner_label(PACK, "pack oldperks");
+    g_perk_eval_runs = 0;
+    store_put(PACK, kPackSeq, KILN_CONTENT_ITEMS, WOOD, -1, -1, A(WOOD_AT + 0x30), 16, zero16, "pack: clear slot 0");
+    std::string ferr;
+    store_flush(&ferr);
+    check(g_perk_eval_runs == 2, "below-band pack put invalidates cache once per band (got " + std::to_string(g_perk_eval_runs) + ")");
+    check(std::memcmp(g_arena + WOOD_AT + 0x30, P2, 16) == 0, "perk_b still present after pack cleared slot 0");
+
+    // Synthetic below override passed directly to LayerEval must NOT poison the cache.
+    {
+        std::lock_guard lock(store_mutex());
+        Slot slot;
+        check(store_slot_copy(A(WOOD_AT + 0x30), &slot), "perk slot 0 copy");
+        const Layer* reg_layer = nullptr;
+        for (const Layer& l : slot.layers)
+            if (is_registry_layer_seq(l.seq) && !is_stack_seq(l.seq) && l.eval) reg_layer = &l;
+        check(reg_layer != nullptr, "found band-0 perk LayerEval");
+        uint8_t out_synth[16] = {};
+        std::string why;
+        g_perk_eval_runs = 0;
+        // Pass P1 as synthetic below when live below_band(0) is zero16
+        check((*reg_layer->eval)(P1, 16, out_synth, &why), "synthetic perk eval succeeds");
+        check(g_perk_eval_runs == 1 && std::memcmp(out_synth, P1, 16) == 0, "synthetic eval computed over P1");
+        g_perk_eval_runs = 0;
+        uint8_t eff[16] = {};
+        check(store_effective(A(WOOD_AT + 0x30), 16, eff) && std::memcmp(eff, P2, 16) == 0 && g_perk_eval_runs == 0,
+              "cache untouched after synthetic override: 0 re-evals (got " + std::to_string(g_perk_eval_runs) + ")");
+    }
+    store_drop_owner(PACK);
+    registry_live_revert(91, h1, &reply);
+}
+
+// P2-3: node_ref_bytes memoizes FNV-1a preimages per node id and returns deterministic 16-byte references.
+void node_ref_bytes_cache_and_determinism() {
+    uint8_t out1[16] = {}, out2[16] = {}, out3[16] = {};
+    check(!node_ref_bytes(0, out1), "node id 0 returns false");
+    constexpr uint32_t kNodeA = 0x51a7b3c9u, kNodeB = 0x92d4e1f7u;
+    g_node_ref_searches.store(0, std::memory_order_relaxed);
+    check(node_ref_bytes(kNodeA, out1), "node A resolves");
+    check(fnv1a(out1, 16) == kNodeA && std::memcmp(out1, "kiln.skill.", 11) == 0, "node A bytes hash to kNodeA with prefix");
+    const uint64_t after_first = g_node_ref_searches.load(std::memory_order_relaxed);
+    check(after_first <= 1, "at most 1 cold search for node A");
+    for (int i = 0; i < 10; ++i) {
+        check(node_ref_bytes(kNodeA, out2), "cached node A hit");
+        check(std::memcmp(out1, out2, 16) == 0, "cached node A bytes identical");
+    }
+    check(g_node_ref_searches.load(std::memory_order_relaxed) == after_first, "repeated node A lookups do 0 additional searches");
+    check(node_ref_bytes(kNodeB, out3), "node B resolves");
+    check(fnv1a(out3, 16) == kNodeB && std::memcmp(out3, out1, 16) != 0, "node B hashes to kNodeB and differs from node A");
+    const uint64_t after_b = g_node_ref_searches.load(std::memory_order_relaxed);
+    check(node_ref_bytes(kNodeB, out2) && std::memcmp(out2, out3, 16) == 0 && g_node_ref_searches.load(std::memory_order_relaxed) == after_b,
+          "repeated node B lookup hits cache");
+}
+
+// P2-3: row_list_eval indexes rows by loca id and bounds g.list_copies per (header, band) while clearing on world_stop.
+void row_list_eval_index_and_bounded_list_copies() {
+    world();
+    g_files = {{"m/content/a.json", R"({"registry": {"alter": [
+        {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "bonus.health", "op": 10},
+        {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "bonus.mana", "op": 20}
+    ]}})"}};
+    const auto files = files_of({{"m", "m/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(wood_rows() == std::vector<ListEl>{{0x00aaaa01, 7}, {0xf38b388c, 10}, {0xda23cb46, 20}}, "initial indexed rows match");
+    // Mutate across more than kMaxListCopiesPerHeader distinct states -> g.list_copies stays bounded.
+    for (int v = 11; v <= 18; ++v) {
+        g_files["m/content/a.json"] = R"({"registry": {"alter": [
+            {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "bonus.health", "op": )" + std::to_string(v) + R"(},
+            {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "bonus.mana", "op": )" + std::to_string(v * 2) + R"(}
+        ]}})";
+        apply_registry_files(files);
+        check(wood_rows() == std::vector<ListEl>{{0x00aaaa01, 7}, {0xf38b388c, v}, {0xda23cb46, v * 2}},
+              "updated indexed tooltip rows match for v=" + std::to_string(v));
+    }
+    {
+        std::lock_guard lock(store_mutex());
+        const auto it = g.list_copies.find({A(WOOD_AT + kRowsAt), 0});
+        check(it != g.list_copies.end() && it->second.size() <= LiveState::kMaxListCopiesPerHeader,
+              "g.list_copies bounded per (header, band) (size " + std::to_string(it == g.list_copies.end() ? 0 : it->second.size()) + ")");
+    }
+    registry_live_world_stop();
+    {
+        std::lock_guard lock(store_mutex());
+        check(g.list_copies.empty() && g.row_lists.empty() && g.cfg_adds.empty() && g.row_adds.empty() && g.row_cells.empty(),
+              "world_stop clears list_copies, row_lists, cfg_adds, row_adds, and row_cells");
+    }
+}
+
+// P2-1: live_row skips drift probe for r.added entries via EntryRefSet, and queue_change_report offloads commit/revert reports
+// immediately via post_live_report when wired on a live world.
+void live_row_added_parity_and_async_change_report() {
+    world();
+    g_files = {{"m/content/a.json", R"({"registry": {"alter": [
+        {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"mul": 2}},
+        {"registry": "items", "select": {"id": "game:material_stone"}, "field": "maxStack", "op": {"mul": 2}}
+    ]}})"}};
+    const auto files = files_of({{"m", "m/content/a.json"}});
+    stage(files);
+    // Simulate wood being an added entry while stone is a vanilla game entry, both drifted from base before Kiln's write.
+    g.in->result.added.push_back({"items", "game:material_t1_wood_logs"});
+    g.stage_result = std::make_shared<const registry::Result>(g.in->result);
+    mem<uint32_t>(WOOD_AT, 35);   // base 20, drifted to 35, but entry is in r.added -> NO drift row
+    mem<uint32_t>(STONE_AT, 45);  // base 50, drifted to 45, NOT in r.added -> drift row emitted
+    registry_live_world_begin();
+    apply_registry_files(files);
+    const auto wood_row = json_field({"items", "game:material_t1_wood_logs", "maxStack"});
+    const auto stone_row = json_field({"items", "game:material_stone", "maxStack"});
+    const auto has_drift = [](const registry::json& row) {
+        for (const auto& w : row["writers"])
+            if (w["kind"] == "drift") return true;
+        return false;
+    };
+    check(!has_drift(wood_row) && wood_row["result"] == 70, "r.added entry skips drift probe (wood): " + wood_row.dump());
+    check(has_drift(stone_row) && stone_row["result"] == 90, "non-added entry emits drift row (stone): " + stone_row.dump());
+
+    // Now wire post_live_report and verify commit + revert offload queue_change_report immediately without waiting kReportOwedMs.
+    std::vector<std::function<void()>> posted;
+    int report_calls = 0, changed_calls = 0;
+    registry::Result last_changed;
+    static uint64_t now = 50000;
+    g_registry_now_ms = [] { return now; };
+    struct RestoreClock { ~RestoreClock() { g_registry_now_ms = &steady_ms; } } restore_clock;
+    {
+        std::lock_guard lock(store_mutex());
+        g.in->report = [&](registry::Result, bool) { ++report_calls; };
+        g.in->changed = [&](registry::Result r, bool) { ++changed_calls; last_changed = std::move(r); };
+        g.in->post_live_report = [&](std::function<void()> fn) { posted.push_back(std::move(fn)); };
+    }
+    RegistryLiveReply reply;
+    uint64_t h = 0;
+    check(registry_live_begin(92, "live", KILN_REGISTRY_LIVE_MANUAL, &h) == KILN_OK, "begin live change");
+    check(registry_live_submit(92, h, R"({"ir":1,"mod":"live","stage":"alter","edits":[{"registry":"items","select":"game:material_stone","field":"maxStack","op":123}]})",
+                               &reply, nullptr) == KILN_OK, "submit live change");
+    check(registry_live_commit(92, h, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Applied, "commit live change");
+    check(at<uint32_t>(STONE_AT) == 123, "stone updated to 123");
+    check(report_calls == 0 && changed_calls == 0, "commit did not synchronously build/deliver report on tick");
+    registry_live_publish();  // WITHOUT advancing clock past kReportOwedMs!
+    check(posted.size() == 1 && report_calls == 0 && changed_calls == 0, "commit queues immediate off-tick change report");
+    {
+        auto jobs = std::move(posted);
+        for (auto& fn : jobs) fn();
+    }
+    check(changed_calls == 1 && report_calls == 0, "off-tick commit report delivered via changed()");
+    check(last_changed.fields.at({"items", "game:material_stone", "maxStack"}).result.as_double() == 123,
+          "off-tick commit report reflects committed value 123");
+
+    // Revert also posts off-tick immediately via changed().
+    changed_calls = 0;
+    check(registry_live_revert(92, h, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Reverted, "revert live change");
+    check(at<uint32_t>(STONE_AT) == 90, "stone reverted to 90");
+    registry_live_publish();
+    check(posted.size() == 1 && changed_calls == 0, "revert queues immediate off-tick change report");
+    {
+        auto jobs = std::move(posted);
+        for (auto& fn : jobs) fn();
+    }
+    check(changed_calls == 1 && report_calls == 0, "off-tick revert report delivered via changed()");
+    check(last_changed.fields.at({"items", "game:material_stone", "maxStack"}).result.as_double() == 90,
+          "off-tick revert report reflects reverted value 90");
+}
+
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -4686,6 +4883,10 @@ int main() {
         {"KR-WV6T drop_appends_wanted_fast_path", drop_appends_wanted_fast_path},
         {"KR-WV6T failed_drop_exclusions_fast_path", failed_drop_exclusions_fast_path},
         {"KR-WV6T async_coalesced_live_reports", async_coalesced_live_reports},
+        {"P2-2 bind_perks_cache_and_invalidation", bind_perks_cache_and_invalidation},
+        {"P2-3 node_ref_bytes_cache_and_determinism", node_ref_bytes_cache_and_determinism},
+        {"P2-3 row_list_eval_index_and_bounded_list_copies", row_list_eval_index_and_bounded_list_copies},
+        {"P2-1 live_row_added_parity_and_async_change_report", live_row_added_parity_and_async_change_report},
     };
     int failed = 0;
     const char* only = std::getenv("KILN_TEST_ONLY");  // one case by name (gate_writes_cost_test.sh)
