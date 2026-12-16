@@ -353,7 +353,8 @@ internal static partial class AffixRuntime
 
     // ---------------------------------------------------------------------------------------------- the pass ----
 
-    private static readonly Dictionary<Slot, (Stat Stat, double Value)> EmptyDesired = new();
+    private static readonly IReadOnlyDictionary<Slot, (Stat Stat, double Value)> EmptyDesired =
+        new Dictionary<Slot, (Stat Stat, double Value)>();
     private static readonly ConditionalWeakTable<AffixData, IReadOnlyList<RolledAffix>> RolledCache = new();
 
     private static void Tick(in TickInfo tick)
@@ -396,7 +397,7 @@ internal static partial class AffixRuntime
 
     /// <summary>What <paramref name="wearer"/> should hold now: one stat change per affix of each acting item, and for an
     /// affix that does not stack one with the highest value (per stat).</summary>
-    private static Dictionary<Slot, (Stat Stat, double Value)> Desired(IAffixGame game, EntityId wearer,
+    private static IReadOnlyDictionary<Slot, (Stat Stat, double Value)> Desired(IAffixGame game, EntityId wearer,
         Dictionary<uint, (ItemInstanceRef Ref, IReadOnlyList<RolledAffix> Rolls)> affixed)
     {
         if (affixed.Count == 0) return EmptyDesired;
@@ -596,7 +597,7 @@ internal static partial class AffixRuntime
         }
     }
 
-    private static bool HasUnheld(Dictionary<Slot, (Stat Stat, double Value)> want, Dictionary<Slot, Applied> held)
+    private static bool HasUnheld(IReadOnlyDictionary<Slot, (Stat Stat, double Value)> want, Dictionary<Slot, Applied> held)
     {
         foreach (var k in want.Keys)
             if (!held.ContainsKey(k)) return true;

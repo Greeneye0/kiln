@@ -489,7 +489,7 @@ public static unsafe class ContentSync
     private static bool BalanceMoved()
     {
         var t = _balanceTable;
-        if (!_serving || t == null) return false;
+        if (!_serving || !_hasRemotePeers || t == null) return false;
         _balanceSeen = t->BalanceRevision();
         return _balanceSeen != _balanceExported && Clock() >= _balancePromptAt;
     }
@@ -619,6 +619,7 @@ public static unsafe class ContentSync
     private static Export? ExportFor(NetPeer peer) => peer.Properties.GetValueOrDefault(BalanceProperty) == "1" ? _export : _withoutBalance;
     private static uint _serverSession;
     private static bool _serving;
+    private static bool _hasRemotePeers;
     private enum JoinExport { None, Immediate, Retry }
     private static JoinExport _offerJoinExport;
     internal static void RequestOfferExport() => _offerJoinExport = JoinExport.Immediate;
@@ -654,6 +655,7 @@ public static unsafe class ContentSync
         _eligibleBuilt = null;
         _sameBuilds = 0;
         _balancePromptAt = default;
+        _hasRemotePeers = false;
         if (had || peers > 0) Log(LogLevel.Info, $"content sync: {why}: the served state and {peers} peer record(s) dropped");
     }
 
@@ -703,6 +705,8 @@ public static unsafe class ContentSync
             hasRemote = true;
             break;
         }
+        var hadRemote = _hasRemotePeers;
+        _hasRemotePeers = hasRemote;
         if (_channel is null || !hasRemote)
         {
             lock (Sent)
@@ -724,8 +728,12 @@ public static unsafe class ContentSync
             }
             return;
         }
-        // A balance change seen at this step is due now, at most once a second (armed here: an early return below waits too)
-        var balanceDue = BalanceTable() != null && _balanceSeen != _balanceExported && Clock() >= _balancePromptAt;
+        // A balance change seen at this step is due now, at most once a second (armed here: an early return below waits too).
+        // When transitioning from solo-host/idle (where BalanceMoved skipped polling) to remote peers, read once now so any
+        // balance edit made while solo-hosting is sent immediately instead of waiting for ExportGap.
+        var bt = BalanceTable();
+        if (!hadRemote && bt != null) _balanceSeen = bt->BalanceRevision();
+        var balanceDue = bt != null && _balanceSeen != _balanceExported && Clock() >= _balancePromptAt;
         if (balanceDue) _balancePromptAt = Clock().AddSeconds(1);
         if (!Content.Available || !HasExport) return;
         var st = Content.Status();
@@ -2213,6 +2221,7 @@ public static unsafe class ContentSync
         using (var s = new ContentNative.Utf8(source))
             fixed (byte* b = buf)
                 rc = t->ApplyJson(_owner, j.Str, s.Str, b, cap, &len);
+        if (rc == ContentNative.Ok) GameDataSectionStarter.MarkDirty();
         var (applied, errors) = ReadApplyReport(Encoding.UTF8.GetString(buf, 0, (int)Math.Min(len, (nuint)(cap - 1))));
         if (rc != ContentNative.Ok && errors.Count == 0) errors.Add(ContentNative.Message(rc));
         return (applied, errors, rc);

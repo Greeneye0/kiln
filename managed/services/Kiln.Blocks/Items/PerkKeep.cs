@@ -31,7 +31,7 @@ internal static partial class PerkKeepRuntime
         public bool Available => InstanceCapabilities.Now()?.State == CapabilityState.Available;
 
         public string?[]? Of(ItemInstanceRef item) =>
-            item.TryGet(Key, out var data) && Matches(item, data) ? (string?[])data.Slots.Clone() : null;
+            item.TryGetReadOnly(Key, out var data) && Matches(item, data) ? (string?[])data.Slots.Clone() : null;
 
         public bool Store(ItemInstanceRef item, string?[]? overrides)
         {
@@ -47,7 +47,7 @@ internal static partial class PerkKeepRuntime
                 }
                 else
                 {
-                    item.Set(key, new PerkKeptData { Item = item.Item.Value, Slots = (string?[])overrides.Clone() });
+                    item.SetOwned(key, new PerkKeptData { Item = item.Item.Value, Slots = (string?[])overrides.Clone() });
                     Invalidate(item);
                     GearKeepRuntime.MarkUsed();
                 }

@@ -205,6 +205,50 @@ public sealed class ModAttributionTests : IDisposable
         Assert.Equal("after", unrelated.Value);
         unrelated.Value = null;
 
+        // Clearing an unrelated AsyncLocal inside Enter and then entering null on a clean thread (yielding
+        // ExecutionContext.Default) must not evict ExecutionContext.Default's warmed variant group.
+        long clearAlloc = -1;
+        Exception? clearErr = null;
+        using (ExecutionContext.SuppressFlow())
+        {
+            var t = new Thread(() =>
+            {
+                try
+                {
+                    // Warm ExecutionContext.Default with tokenA and tokenB.
+                    for (var pass = 0; pass < 2; pass++)
+                    {
+                        var pa = ModAttribution.EnterToken(tokenA);
+                        ModAttribution.Restore(pa);
+                        var pb = ModAttribution.EnterToken(tokenB);
+                        ModAttribution.Restore(pb);
+                    }
+                    // Dirty EC with an unrelated AsyncLocal, clear it inside Enter, then Enter(null) -> ExecutionContext.Default.
+                    unrelated.Value = "temp";
+                    var pTemp = ModAttribution.EnterToken(tokenA);
+                    try
+                    {
+                        unrelated.Value = null;
+                        var pNull = ModAttribution.Enter(null);
+                        try { Assert.Null(ModAttribution.FlowedMod); }
+                        finally { ModAttribution.Restore(pNull); }
+                        Assert.Same(a, ModAttribution.FlowedMod);
+                    }
+                    finally { ModAttribution.Restore(pTemp); }
+                    Assert.Null(ModAttribution.FlowedMod);
+                    var b0 = GC.GetAllocatedBytesForCurrentThread();
+                    var warmCheck = ModAttribution.EnterToken(tokenB);
+                    ModAttribution.Restore(warmCheck);
+                    clearAlloc = GC.GetAllocatedBytesForCurrentThread() - b0;
+                }
+                catch (Exception ex) { clearErr = ex; }
+            });
+            t.Start();
+            Assert.True(t.Join(TimeSpan.FromSeconds(5)));
+        }
+        Assert.Null(clearErr);
+        Assert.Equal(0, clearAlloc);
+
         // Flow suppression is respected during Enter/Restore.
         using (ExecutionContext.SuppressFlow())
         {

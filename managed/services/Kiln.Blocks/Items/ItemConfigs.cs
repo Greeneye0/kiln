@@ -88,7 +88,7 @@ internal sealed class ConfigKeeper : IConfigKeeper
 
     public IReadOnlyDictionary<uint, double>? Of(ItemInstanceRef item)
     {
-        if (!item.TryGet(Key, out var data)) return null;
+        if (!item.TryGetReadOnly(Key, out var data)) return null;
         if (!Matches(item.Item, data)) throw new InvalidDataException("The saved config overrides do not match this item.");
         return new Dictionary<uint, double>(data.Values);
     }
@@ -104,7 +104,7 @@ internal sealed class ConfigKeeper : IConfigKeeper
         }
         else
         {
-            item.Set(key, new ConfigKeptData { Item = item.Item.Value, Values = new(values) });
+            item.SetOwned(key, new ConfigKeptData { Item = item.Item.Value, Values = new(values) });
             Invalidate(item);
             GearKeepRuntime.MarkUsed();
         }

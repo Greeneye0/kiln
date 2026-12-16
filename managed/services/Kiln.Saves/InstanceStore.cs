@@ -25,7 +25,6 @@ internal sealed class InstanceSlot
         {
             _json = value;
             SerializedVersion = DirtyVersion;
-            SyncVersion++;
         }
     }
 
@@ -36,6 +35,7 @@ internal sealed class InstanceSlot
         {
             _value = value;
             if (value is not null) DirtyVersion++;
+            else ExternallyExposed = false;
         }
     }
 
@@ -53,8 +53,12 @@ internal sealed class InstanceSlot
     /// <summary>The <see cref="DirtyVersion"/> that <see cref="_json"/> was last serialized from.</summary>
     internal long SerializedVersion;
 
-    /// <summary>Monotonic version bumped whenever the cached JSON changes.</summary>
-    internal long SyncVersion;
+    /// <summary>True when a live object reference was passed to or returned to external mod code that may mutate it in place
+    /// without calling Get/Set again; cleared when <see cref="Value"/> is cleared.</summary>
+    internal bool ExternallyExposed;
+
+    /// <summary>The <see cref="InstanceStore.SyncPass"/> at which this slot was last serialized for sync.</summary>
+    internal long LastSyncPass;
 
     internal bool NeedsSerialize => _value is not null && (DirtyVersion != SerializedVersion || _json is null);
 
@@ -66,16 +70,17 @@ internal sealed class InstanceSlot
     {
         _value = value;
         Type = type;
-        if (markDirty) DirtyVersion++;
+        if (markDirty)
+        {
+            DirtyVersion++;
+            ExternallyExposed = true;
+        }
     }
 
     internal void SetSerializedJson(string json)
     {
         if (!string.Equals(_json, json, StringComparison.Ordinal))
-        {
             _json = json;
-            SyncVersion++;
-        }
         SerializedVersion = DirtyVersion;
     }
 }
@@ -284,6 +289,13 @@ internal sealed partial class InstanceStore
     internal static ulong ResolveBackoffPasses(int misses) =>
         misses <= ResolveFullRateMisses ? 1UL : (ulong)Math.Min(ResolveBackoffMaxPasses, 1 << Math.Min(misses - ResolveFullRateMisses, 16));
 
+    /// <summary>Conservative safety sweep cadence (in 4 Hz sync passes, ~4 s) to catch silent in-place mutations made through
+    /// a cached reference returned by public Get/TryGet/All/Set without calling Get or Set again.</summary>
+    internal const long ExposedSafetySweepPasses = 16;
+
+    private long _syncPass;
+    internal long SyncPass => _syncPass;
+
     private readonly WorldStore _owner;
     private IInstanceWorld? _world;
     private readonly Dictionary<uint, LiveItem> _live = new();
@@ -488,7 +500,11 @@ internal sealed partial class InstanceStore
     {
         if (s.Value is T t)
         {
-            if (markDirty) s.MarkDirty();
+            if (markDirty)
+            {
+                s.MarkDirty();
+                s.ExternallyExposed = true;
+            }
             return t;
         }
         var opts = _owner.JsonFor(info.Mod);
@@ -512,6 +528,7 @@ internal sealed partial class InstanceStore
             if (!create) throw new InvalidDataException($"instance data {info.ModId} key '{info.Name}' is null");
             v = new T();
             s.SetLive(v, typeof(T), markDirty: true);
+            if (!markDirty) s.ExternallyExposed = false;
             return v;
         }
         s.SetLive(v, typeof(T), markDirty);

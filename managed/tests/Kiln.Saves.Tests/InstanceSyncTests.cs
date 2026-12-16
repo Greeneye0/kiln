@@ -1183,29 +1183,57 @@ public sealed class InstanceSyncTests : IDisposable
         Assert.Equal(42, synced!.N);
         for (var i = 0; i < 5; i++) Pass();
         Assert.Equal(readsAfterSet + 1, val.Reads);
+
+        // Mutating the cached reference in place WITHOUT calling Get/Set again is still caught by the safety sweep.
+        val.N = 99;
+        for (var i = 0; i < InstanceStore.ExposedSafetySweepPasses; i++) Pass();
+        Assert.True(hero.Store.Find(sword.Entity.Id)!.TryGet(countedKey, out synced));
+        Assert.Equal(99, synced!.N);
+
+        // Kiln-owned SetOwned slots stay unexposed and never pay the safety sweep.
+        var ownedVal = new CountedValue { N = 7 };
+        var ring = _h.World.Give(_hero, 4, Ring);
+        TestMods.As(_h.Mod, () => ring.SetOwned(countedKey, ownedVal));
+        var ownedReads = ownedVal.Reads;
+        for (var i = 0; i < InstanceStore.ExposedSafetySweepPasses + 4; i++) Pass();
+        Assert.Equal(ownedReads, ownedVal.Reads);
+        Assert.True(hero.Store.Find(ring.Entity.Id)!.TryGet(countedKey, out synced));
+        Assert.Equal(7, synced!.N);
     }
 
     private sealed class InProcessLocalLink(SyncViewer viewer) : IInstanceSyncLink
     {
         public readonly InstanceSyncClient ClientStore = new();
-        public int Sends;
+        public readonly List<SyncViewer> ExtraViewers = [];
+        public readonly Dictionary<ulong, InstanceSyncClient> RemoteStores = new();
+        public int Sends, RemoteSends;
         public int MaxUpdateBytes => 256 * 1024;
-        public IReadOnlyList<SyncViewer> Viewers() => [viewer];
+        public IReadOnlyList<SyncViewer> Viewers() => [viewer, .. ExtraViewers];
         public WorldPosition? PositionOf(EntityId holder) => null;
         public bool Send(in SyncViewer v, SyncUpdate update) => throw new InvalidOperationException("expected localAck overload");
         public bool Send(in SyncViewer v, SyncUpdate update, out SyncAck? localAck)
         {
-            Sends++;
-            ClientStore.Apply(update, out localAck);
+            if (v.Id == viewer.Id)
+            {
+                Sends++;
+                ClientStore.Apply(update, out localAck);
+                return true;
+            }
+            RemoteSends++;
+            localAck = null;
+            if (!RemoteStores.TryGetValue(v.Id, out var remote)) RemoteStores[v.Id] = remote = new InstanceSyncClient();
+            remote.Apply(update, out _);
             return true;
         }
     }
 
     [Fact]
-    public void InProcessLocalAckDeliveryUpdatesClientStoreImmediatelyWithoutWireAcks()
+    public void InProcessLocalAckDeliveryUpdatesClientStoreImmediatelyAndMidSessionRemoteJoinGetsFullState()
     {
         var sword = _h.World.Give(_hero, 3, Sword);
+        var ring = _h.World.Give(_friend, 1, Ring);
         Set(sword, _mine, 7);
+        Set(ring, _mine, 11);
         var localLink = new InProcessLocalLink(new SyncViewer(1, _hero, null, "host"));
         var localServer = new InstanceSyncServer(Store.Instances, localLink, () => _clock);
 
@@ -1225,6 +1253,35 @@ public sealed class InstanceSyncTests : IDisposable
         Assert.Equal(2, localServer.Acked);
         Assert.True(localLink.ClientStore.Find(sword.Entity.Id)!.TryGet(_mine, out k));
         Assert.Equal(9, k!.Count);
+
+        // A remote friend joining mid-session receives a full Reset update with all current visible items
+        // without re-sending anything to the already-synced local host.
+        localLink.ExtraViewers.Add(new SyncViewer(2, _friend, null, "friend"));
+        Assert.Equal(1, localServer.Pass());
+        Assert.Equal(2, localLink.Sends);
+        Assert.Equal(1, localLink.RemoteSends);
+        Assert.True(localLink.RemoteStores[2].Find(ring.Entity.Id)!.TryGet(_mine, out var fk));
+        Assert.Equal(11, fk!.Count);
+    }
+
+    [Fact]
+    public void ShrinkingBudgetAcrossTruncatedPassesStillRemovesRemainingOversizedItems()
+    {
+        var big = _h.Declare<Note>("story", new InstanceKeyOptions { Sync = InstanceSync.Holder });
+        for (var i = 0; i < 50; i++)
+        {
+            var it = _h.World.Give(_hero, i, Sword);
+            TestMods.As(_h.Mod, () => it.Set(big, new Note { Text = new string('z', 1000) }));
+        }
+        var hero = _link.Connect(1, _hero);
+        for (var i = 0; i < 5; i++) { _clock += 1000; Pass(); }
+        Assert.Equal(50, hero.Store.All().Count);
+
+        // Lower MaxUpdateBytes below one value's size (and small enough that removals truncate across multiple passes):
+        // LastBudget must stay dirty while truncated so all 50 oversized items are eventually removed.
+        _link.MaxUpdateBytes = 300;
+        for (var i = 0; i < 15; i++) { _clock += 1000; Pass(); }
+        Assert.Empty(hero.Store.All());
     }
 #endif
 }

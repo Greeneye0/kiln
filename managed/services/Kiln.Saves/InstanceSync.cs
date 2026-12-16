@@ -386,10 +386,10 @@ internal sealed class InstanceSyncServer(InstanceStore store, IInstanceSyncLink 
                 // the player's own items first, so others' never crowd them out of the game's cap; then by entity
                 if (_want.Count > 1)
                     _want.Sort(static (a, b) => a.Own != b.Own ? (a.Own ? -1 : 1) : a.Entity.CompareTo(b.Entity));
-                var (update, bytes) = Diff(state, _want, budget, allow, removalsOnly);
+                var (update, bytes, truncated) = Diff(state, _want, budget, allow, removalsOnly);
                 if (update is null || update.IsEmpty)
                 {
-                    state.LastBudget = budget;
+                    if (!truncated) state.LastBudget = budget;
                     ReturnTempLists();
                     continue;
                 }
@@ -404,7 +404,7 @@ internal sealed class InstanceSyncServer(InstanceStore store, IInstanceSyncLink 
                 }
                 for (var c = 0; c < _commitsScratch.Count; c++) _commitsScratch[c]();
                 _commitsScratch.Clear();
-                state.LastBudget = budget;
+                if (!truncated) state.LastBudget = budget;
                 state.Credit -= bytes;
                 state.Last = update.Seq;
                 if (update.Reset) state.ResetSeq = update.Seq;
@@ -470,12 +470,13 @@ internal sealed class InstanceSyncServer(InstanceStore store, IInstanceSyncLink 
     /// size as counted; populates <see cref="_commitsScratch"/> with what to remember once it went out. <paramref name="allow"/>
     /// bytes may go now (the whole encoded update); <paramref name="budget"/> is what one update may ever carry (a value larger
     /// alone is never sent). With <paramref name="removalsOnly"/> only gone items and removed values go.</summary>
-    private (SyncUpdate? Update, int Bytes) Diff(ViewerState state, List<(uint Entity, LiveItem Item, List<InstanceStore.SyncedValue> Values, bool Own)> want,
+    private (SyncUpdate? Update, int Bytes, bool Truncated) Diff(ViewerState state, List<(uint Entity, LiveItem Item, List<InstanceStore.SyncedValue> Values, bool Own)> want,
         int budget, int allow, bool removalsOnly)
     {
         _commitsScratch.Clear();
         SyncUpdate? update = null;
         var used = SyncUpdate.HeaderBytes;
+        var truncated = false;
         _serialOf.Clear();
         for (var i = 0; i < want.Count; i++) _serialOf[want[i].Entity] = want[i].Item.Ref.Entity.Serial;
 
@@ -511,13 +512,14 @@ internal sealed class InstanceSyncServer(InstanceStore store, IInstanceSyncLink 
             }
         }
         // how many the game holds once the gone ones went: a new item waits while that is its cap
+        if (_waitingScratch.Count > 0) truncated = true;
         var held = state.Items.Count - (update?.Gone.Count ?? 0);
         long values = 0;
         var sameBudget = state.LastBudget == budget;
         for (var wi = 0; wi < want.Count; wi++)
         {
             var (entity, item, list, _) = want[wi];
-            if ((update?.Items.Count ?? 0) >= MaxItemsPerUpdate) break;
+            if ((update?.Items.Count ?? 0) >= MaxItemsPerUpdate) { truncated = true; break; }
             if (_waitingScratch.Count > 0 && _waitingScratch.Contains(entity)) continue;  // the item the id stood for leaves the game first
             var had = state.Items.TryGetValue(entity, out var h) && h.Serial == item.Ref.Entity.Serial ? h : null;
             if (had is null && (removalsOnly || held >= MaxHeldItems)) continue;  // no room in the game: it follows once there is
@@ -611,12 +613,12 @@ internal sealed class InstanceSyncServer(InstanceStore store, IInstanceSyncLink 
                     if (s.Values.Count == 0) state.Items.Remove(committed.Entity);
                 });
             }
-            if (full) break;
+            if (full) { truncated = true; break; }
         }
         if (update is null || update.IsEmpty)
         {
             _commitsScratch.Clear();
-            return (null, 0);
+            return (null, 0, truncated);
         }
         var bytes = used;
         _commitsScratch.Add(() =>
@@ -624,7 +626,7 @@ internal sealed class InstanceSyncServer(InstanceStore store, IInstanceSyncLink 
             Values += values;
             Bytes += bytes;
         });
-        return (update, bytes);
+        return (update, bytes, truncated);
     }
 
     /// <summary>A value that does not fit one update even alone (network.json maxMessageBytes was lowered below it): it
@@ -911,9 +913,8 @@ internal static class InstanceSyncRuntime
         public int MaxUpdateBytes => channel.MaxMessageBytes;
 
         private static bool IsLocalHostPeer(NetPeer peer) =>
-            Client.IsClient && Client.IsHosting &&
-            ((!Client.LocalPlayer.IsNone && peer.Player == Client.LocalPlayer) ||
-             (!peer.IsLab && !peer.IsServer && (peer.Id & 0x7F) == 0));
+            Client.IsClient && Client.IsHosting && !peer.IsLab && !peer.IsServer &&
+            ((peer.Id & 0x7F) == 0 || (!Client.LocalPlayer.IsNone && peer.Player == Client.LocalPlayer));
 
         public IReadOnlyList<SyncViewer> Viewers()
         {
@@ -993,6 +994,8 @@ internal static class InstanceSyncRuntime
 
     private static void OnUpdate(SyncUpdate m, NetContext ctx)
     {
+        // Hosting clients receive their own updates in-process in GameLink.Send; ignore any stray wire loopback.
+        if (Client.IsClient && Client.IsHosting) return;
         var events = ClientStore.Apply(m, out var ack);
         if (ack is not null)
         {

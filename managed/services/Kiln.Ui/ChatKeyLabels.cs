@@ -56,17 +56,24 @@ internal static class ChatKeyLabels
             menuKey == _cachedMenuKey && string.Equals(language, _cachedLanguage, StringComparison.Ordinal) &&
             BindingsMatch(all))
             return;
+        byte[]? body;
         Rows.Clear();
         Seen.Clear();
-        AddRow(KeyBindings.MenuId, menuKey);
-        for (var i = 0; i < all.Count; i++)
+        try
         {
-            var b = all[i];
-            AddRow(b.Id, b.Key);
+            AddRow(KeyBindings.MenuId, menuKey);
+            for (var i = 0; i < all.Count; i++)
+            {
+                var b = all[i];
+                AddRow(b.Id, b.Key);
+            }
+            body = UiNativeChatLines.KeyLabelsBody(Rows);
         }
-        var body = UiNativeChatLines.KeyLabelsBody(Rows);
-        Rows.Clear();
-        Seen.Clear();
+        finally
+        {
+            Rows.Clear();
+            Seen.Clear();
+        }
         if (body is null) return;
         if (_last is not null && body.AsSpan().SequenceEqual(_last))
         {
@@ -77,6 +84,10 @@ internal static class ChatKeyLabels
         {
             _last = body;
             Remember(layout, map, menuKey, language, all);
+        }
+        else
+        {
+            _hasCache = false;
         }
     }
 

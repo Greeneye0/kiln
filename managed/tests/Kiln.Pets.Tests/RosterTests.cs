@@ -809,6 +809,19 @@ public sealed class VoluntaryRetireTests : IDisposable
             Assert.Equal(1, world.OnlineOwnersCalls);
             PetsRuntime.Tick(new TickInfo(12, 1, 0, 0, 0));
             Assert.Equal(2, world.OnlineOwnersCalls);
+
+            // Unloading the pet mod while an owner is tracked still observes the owner leaving, then returns to zero-work early-out.
+            PetsRuntime.ModUnloaded("mod-a");
+            Assert.Equal(0, PetsRuntime.RegisteredPets);
+            world.Leave(_t.A);
+            PetsRuntime.Tick(new TickInfo(13, 1, 0, 0, 0));
+            Assert.Equal(3, world.OnlineOwnersCalls);
+            // One more step syncs _presenceChanged, then idle early-out resumes with zero OnlineOwners calls.
+            PetsRuntime.Tick(new TickInfo(14, 1, 0, 0, 0));
+            var afterDrain = world.OnlineOwnersCalls;
+            for (ulong step = 15; step <= 20; step++)
+                PetsRuntime.Tick(new TickInfo(step, 1, 0, 0, 0));
+            Assert.Equal(afterDrain, world.OnlineOwnersCalls);
         }
         finally
         {

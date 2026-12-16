@@ -454,7 +454,26 @@ public static partial class ItemInstanceDataExtensions
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(InstanceStore.Capability)]
-    public static void Set<T>(this ItemInstanceRef item, InstanceKey<T> key, T value) where T : class, new()
+    public static void Set<T>(this ItemInstanceRef item, InstanceKey<T> key, T value) where T : class, new() =>
+        SetCore(item, key, value, externallyExposed: true);
+
+    /// <summary>Internal variant for Kiln-owned keys whose callers construct a fresh value and never mutate it in place
+    /// after setting, avoiding periodic exposed-object safety re-serialization.</summary>
+    internal static void SetOwned<T>(this ItemInstanceRef item, InstanceKey<T> key, T value) where T : class, new() =>
+        SetCore(item, key, value, externallyExposed: false);
+
+    /// <summary>Internal read-only variant for Kiln-owned keys whose callers copy fields out without mutating the live slot object.</summary>
+    internal static bool TryGetReadOnly<T>(this ItemInstanceRef item, InstanceKey<T> key, [NotNullWhen(true)] out T? value) where T : class, new()
+    {
+        value = null;
+        var store = InstanceData.Use("ItemInstanceRef.TryGet", key);
+        if (store.Lookup(item, key.Info, create: false) is not { } live || InstanceStore.SlotOf(live, key.Info, create: false) is not { } slot) return false;
+        if (slot.Value is null && slot.Json is null or "null") return false;
+        value = store.Materialize<T>(slot, key.Info, live.RecordId, create: false, markDirty: false);
+        return true;
+    }
+
+    private static void SetCore<T>(ItemInstanceRef item, InstanceKey<T> key, T value, bool externallyExposed) where T : class, new()
     {
         ArgumentNullException.ThrowIfNull(value);
         var store = InstanceData.Use("ItemInstanceRef.Set", key);
@@ -465,6 +484,8 @@ public static partial class ItemInstanceDataExtensions
         slot.Type = typeof(T);
         slot.Json = json;
         slot.TooBig = 0;
+        slot.ExternallyExposed = externallyExposed;
+        slot.LastSyncPass = store.SyncPass;
         if (InstanceStore.Told(key.Mod) && Events.HasSubscribers<InstanceDataChangedEvent>())
             Events.Post(new InstanceDataChangedEvent(live.Ref, key.Mod, key.Name, removed: false));
     }

@@ -42,7 +42,7 @@ internal static class KeyLayout
     {
         var now = Environment.TickCount64;
         var at = Volatile.Read(ref _cachedLayoutAt);
-        if (at != long.MinValue && now - at < LayoutCacheMs) return Volatile.Read(ref _cachedLayoutHkl);
+        if (at != long.MinValue && now >= at && now - at < LayoutCacheMs) return Volatile.Read(ref _cachedLayoutHkl);
         return RefreshLayout(now);
     }
 

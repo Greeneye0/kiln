@@ -205,6 +205,7 @@ public static unsafe partial class Content
             System.Buffers.ArrayPool<byte>.Shared.Return(buf);
         }
         if (rc != ContentNative.Ok && rc != ContentNative.InvalidArgument) throw Failure("Content.Apply", rc);
+        if (rc == ContentNative.Ok) GameDataSectionStarter.MarkDirty();
         var report = ParseReport(text, rc == ContentNative.InvalidArgument ? "not a data-pack document (JSON object)" : null,
             cut: len >= cap);
         // native says Ok also for a document whose every section was refused: an event only when something changed

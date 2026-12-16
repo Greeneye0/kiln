@@ -669,13 +669,53 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         Assert.Equal(0, deliveries[Peer].Sends);
         Assert.Equal(ContentSync.Serving!.Value.StateId, ContentSync.AckedStateOf(remote));
 
-        // Remote peer disconnects -> back to solo-hosting: no further rebuilds even if export revision moves.
+        // Remote peer disconnects -> back to solo-hosting: no further rebuilds even if export or balance revision moves,
+        // and BalanceMoved() stays false (no 60 Hz ServerTick spin while solo-hosting).
         NetEngine.OnPeer(RemotePeer, false);
         _exportRevision++;
+        _balanceRevision++;
         Later(10.5); Look(100);
         Assert.Equal(1, _exports);
         Assert.True(deliveries[Peer].Answered);
         Assert.DoesNotContain(RemotePeer, deliveries.Keys);
+        var balanceMoved = (MethodInfo)typeof(ContentSync).GetMethod("BalanceMoved", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Assert.False((bool)balanceMoved.Invoke(null, null)!);
+
+        // When a remote peer joins again, the cached export rebuilds and syncs to it; then disconnect again,
+        // bump balance revision within the 10 s ExportGap, verify solo-host stays quiet, and verify rejoining
+        // triggers an immediate balanceDue rebuild without waiting 10 s.
+        var rejoined = Join(RemotePeer);
+        Tick(125);
+        _hostingSession = false;
+        try
+        {
+            _loop.Pump();
+            ClientTick();
+            _loop.Pump();
+        }
+        finally { _hostingSession = true; }
+        Assert.Equal(2, _exports);
+        Assert.Equal(ContentSync.Serving!.Value.StateId, ContentSync.AckedStateOf(rejoined));
+
+        NetEngine.OnPeer(RemotePeer, false);
+        _balanceRevision++;
+        Later(1.5); Look(150);
+        Assert.Equal(2, _exports);
+        Assert.False((bool)balanceMoved.Invoke(null, null)!);
+
+        Later(1.5);  // total 3 s since last build (< 10 s ExportGap): only balanceDue can trigger a rebuild
+        var rejoined2 = Join(RemotePeer);
+        Tick(175);
+        _hostingSession = false;
+        try
+        {
+            _loop.Pump();
+            ClientTick();
+            _loop.Pump();
+        }
+        finally { _hostingSession = true; }
+        Assert.Equal(3, _exports);
+        Assert.Equal(ContentSync.Serving!.Value.StateId, ContentSync.AckedStateOf(rejoined2));
     }
 
     [Fact]

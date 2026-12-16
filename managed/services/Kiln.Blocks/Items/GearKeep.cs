@@ -95,6 +95,11 @@ internal static class GearKeepRuntime
                 if (e.Key == PerkKeepRuntime.DataKey) PerkKeepRuntime.Invalidate(e.Item);
                 else if (e.Key == ConfigKeeper.DataKey) ConfigKeeper.Invalidate(e.Item);
             });
+            Events.On<WorldLoadedEvent>(_ =>
+            {
+                PerkKeepRuntime.ResetConfirmed();
+                ConfigKeeper.ResetConfirmed();
+            });
             PerkKeepRuntime.Start();
             Items.ConfigKeeper = new ConfigKeeper();
             if (Client.IsClient) ConfigTooltip.Start();
@@ -167,7 +172,7 @@ internal static class GearKeepRuntime
 
     internal sealed class Keeper : IGearKeeper
     {
-        public GearKept? Of(ItemInstanceRef item) => item.TryGet(Key, out var d) ? ToKept(d) : null;
+        public GearKept? Of(ItemInstanceRef item) => item.TryGetReadOnly(Key, out var d) ? ToKept(d) : null;
 
         public bool Store(ItemInstanceRef item, GearKept? kept)
         {
@@ -178,7 +183,7 @@ internal static class GearKeepRuntime
                 item.Remove(key);
                 return true;
             }
-            item.Set(key, ToData(kept, ShownOf(item.Item, kept)));
+            item.SetOwned(key, ToData(kept, ShownOf(item.Item, kept)));
             MarkUsed();
             return true;
         }

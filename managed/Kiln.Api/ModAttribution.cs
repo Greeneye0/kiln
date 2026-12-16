@@ -126,7 +126,17 @@ internal static class ModAttribution
         }
         Flowed.Value = next;
         if (ExecutionContext.Capture() is not { } updated) return;
-        Variants.AddOrUpdate(updated, group);
+        if (Variants.TryGetValue(updated, out var existing))
+        {
+            // Clearing Flowed back to null when all other AsyncLocals are null yields the singleton
+            // ExecutionContext.Default: join its existing group instead of clobbering its warmed entries.
+            group = existing;
+            Variants.AddOrUpdate(current, group);
+        }
+        else
+        {
+            Variants.AddOrUpdate(updated, group);
+        }
         group.Cache(previous ?? NoFlow, current, nextKey, updated);
     }
 

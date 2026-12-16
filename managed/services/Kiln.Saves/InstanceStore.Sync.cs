@@ -40,12 +40,23 @@ internal sealed partial class InstanceStore
     /// is delivered now. Tick thread.</summary>
     internal void PostSynced(InstanceDataSyncedEvent ev) => Post(ev);
 
+    private string? SyncJson(LiveItem live, InstanceKeyInfo info, string mod, string name, InstanceSlot slot, long pass)
+    {
+        var dueSafety = slot.Value is not null && slot.ExternallyExposed && pass - slot.LastSyncPass >= ExposedSafetySweepPasses;
+        if (!slot.NeedsSerialize && !dueSafety) return slot.Json;
+        var json = Serialize(slot, _owner.JsonFor(info.Mod), mod, name, live.RecordId, force: dueSafety);
+        slot.LastSyncPass = pass;
+        return json;
+    }
+
     /// <summary>Every value of a key that travels, on the items of this session, with its cached JSON (re-serializing only
-    /// slots whose live object was dirtied since the last serialization). Tick thread.</summary>
+    /// slots whose live object was dirtied since the last serialization, or externally-exposed slots due for their periodic
+    /// safety re-check). Tick thread.</summary>
     internal List<SyncedValue> SyncedValues()
     {
         var list = new List<SyncedValue>();
         if (_live.Count == 0 || !HasSyncedKeys) return list;
+        var pass = ++_syncPass;
         _syncKeyCache.Clear();
         try
         {
@@ -55,9 +66,7 @@ internal sealed partial class InstanceStore
                     {
                         if (!_syncKeyCache.TryGetValue((mod, name), out var info)) _syncKeyCache[(mod, name)] = info = KeyOf(mod, name);
                         if (info is null || info.Sync == InstanceSync.None) continue;
-                        var json = slot.NeedsSerialize
-                            ? Serialize(slot, _owner.JsonFor(info.Mod), mod, name, live.RecordId)
-                            : slot.Json;
+                        var json = SyncJson(live, info, mod, name, slot, pass);
                         if (json is null or "null") continue;
                         list.Add(new SyncedValue(live, info, json));
                     }
@@ -73,6 +82,7 @@ internal sealed partial class InstanceStore
     internal void FillSyncedValues(Dictionary<LiveItem, List<SyncedValue>> byItem, Stack<List<SyncedValue>> listPool)
     {
         if (_live.Count == 0 || !HasSyncedKeys) return;
+        var pass = ++_syncPass;
         _syncKeyCache.Clear();
         try
         {
@@ -84,9 +94,7 @@ internal sealed partial class InstanceStore
                     {
                         if (!_syncKeyCache.TryGetValue((mod, name), out var info)) _syncKeyCache[(mod, name)] = info = KeyOf(mod, name);
                         if (info is null || info.Sync == InstanceSync.None) continue;
-                        var json = slot.NeedsSerialize
-                            ? Serialize(slot, _owner.JsonFor(info.Mod), mod, name, live.RecordId)
-                            : slot.Json;
+                        var json = SyncJson(live, info, mod, name, slot, pass);
                         if (json is null or "null") continue;
                         if (list is null)
                         {

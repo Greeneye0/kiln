@@ -106,10 +106,15 @@ internal static unsafe class GameDataSectionStarter
          ("structures", "Kiln.Build", "Kiln.Build")];  // data-pack structures (since 0.2.0-dev.32.16)
     private static readonly HashSet<string> Tried = new();
     private static bool _hasCheckedStatus;
+    private static int _dirty;
     private static byte _lastReady;
     private static ulong _lastGeneration;
     private static uint _lastPacks, _lastChanged;
     private static string? _lastStatusJson;
+
+    /// <summary>Notifies the starter that a runtime or synced pack apply may have stashed a waiting external section
+    /// without moving kiln.content's disk-pack counters.</summary>
+    internal static void MarkDirty() => Volatile.Write(ref _dirty, 1);
 
     [ModuleInitializer]
     internal static void Init()
@@ -147,7 +152,9 @@ internal static unsafe class GameDataSectionStarter
         // the 250-step poll, and as soon as the mods' OnLoad pass is done (station menus hold joins until the blocks pass ran)
         if (!_blocksStarted && (step % 250 == 17 || (step < 2000 && step % 10 == 7 && Lifecycle.ModsLoaded))) StartBlocks();
         if (step % 50 != 13 || Tried.Count == Known.Length || !Content.GameDataAvailable) return;
-        // Skip GameDataStatus() + JSON parsing when kiln.content's ready/generation/packs/changed counters have not moved.
+        // Skip GameDataStatus() + JSON parsing when kiln.content's ready/generation/packs/changed counters have not moved,
+        // unless Content.Apply / ContentSync.Apply dirtied waiting sections or the conservative 500-step safety check is due.
+        var forced = Interlocked.Exchange(ref _dirty, 0) != 0 || step % 500 == 13;
         var ct = Content.T;
         if (ct != null)
         {
@@ -155,7 +162,7 @@ internal static unsafe class GameDataSectionStarter
             cs.Size = (uint)sizeof(ContentNative.Status);
             if (ct->GetStatus(&cs) == ContentNative.Ok)
             {
-                if (_hasCheckedStatus && cs.Ready == _lastReady && cs.Generation == _lastGeneration &&
+                if (!forced && _hasCheckedStatus && cs.Ready == _lastReady && cs.Generation == _lastGeneration &&
                     cs.Packs == _lastPacks && cs.Changed == _lastChanged)
                     return;
                 _hasCheckedStatus = true;

@@ -25,6 +25,7 @@ public sealed unsafe class ChatKeyLabelsTests : IDisposable
     private readonly Dictionary<KeyBinding, KeySlots> _keys = KeyBindings.All.ToDictionary(b => b, b => b.Keys);
     private readonly List<KeyBinding> _bindings = [];
     private static readonly List<byte[]> Bodies = [];
+    private static bool _failSlot;
 
     public ChatKeyLabelsTests()
     {
@@ -39,6 +40,7 @@ public sealed unsafe class ChatKeyLabelsTests : IDisposable
         typeof(KeyBindings).GetField("_saved", Static)!.SetValue(null, new Dictionary<string, string>(StringComparer.Ordinal));
         KeyLayout.Map = null;
         Bodies.Clear();
+        _failSlot = false;
         ChatKeyLabels.ResetForTests();
     }
 
@@ -55,6 +57,7 @@ public sealed unsafe class ChatKeyLabelsTests : IDisposable
         KeyLayout.Map = _layout;
         KeyLayout.Stamp = _stamp;
         ChatKeyLabels.ResetForTests();
+        _failSlot = false;
         UiNativeChatLines.Override = null;
         Backend.Current = _backend;
         UiNative.ResetForTests();
@@ -66,6 +69,7 @@ public sealed unsafe class ChatKeyLabelsTests : IDisposable
     private static int Slot(UiNativeChatLines.ChatLines* io)
     {
         if (io->Operation != 4 || io->Size != 40) return UiNativeChatLines.Refused;
+        if (_failSlot) return UiNativeChatLines.Unavailable;
         Bodies.Add(new ReadOnlySpan<byte>(io->Data, (int)io->DataLen).ToArray());
         return UiNative.Ok;
     }
@@ -210,5 +214,19 @@ public sealed unsafe class ChatKeyLabelsTests : IDisposable
         Assert.Equal(3, stampCalls);
         Assert.Equal("F7", Last()[b.Id]);
         Assert.Equal(initialPushes + 2, Bodies.Count);
+
+        // If PutKeyLabels fails after a layout change, the next step retries immediately instead of waiting 60 steps.
+        Assert.True(KeyBindings.Rebind(b.Id, "Ctrl+LeftBracket"));
+        ChatKeyLabels.Tick(3 + ChatKeyLabels.LayoutPollSteps * 2);
+        Assert.Equal("Ctrl+Ö", Last()[b.Id]);
+        var pushesBeforeFail = Bodies.Count;
+        hkl = 1001;
+        _failSlot = true;
+        ChatKeyLabels.Tick(1 + ChatKeyLabels.LayoutPollSteps * 3);
+        Assert.Equal(pushesBeforeFail, Bodies.Count);
+        _failSlot = false;
+        ChatKeyLabels.Tick(2 + ChatKeyLabels.LayoutPollSteps * 3);
+        Assert.Equal(pushesBeforeFail + 1, Bodies.Count);
+        Assert.Equal("Ctrl+Ü", Last()[b.Id]);
     }
 }
