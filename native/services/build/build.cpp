@@ -258,7 +258,7 @@ KilnResult shape_for(KilnOwner owner, const KilnBuildShape* s, KilnBuildResult* 
 }
 KilnResult place_for(KilnOwner owner, const KilnBuildProp* p, KilnEntity* out, const char* source) {
     if (p && p->size >= offsetof(KilnBuildProp, scale) + sizeof(float) && p->scale != 0.f && tick_thread())
-        refresh_caps_if_needed(server_world(), true);
+        props_scale_caps();
     KilnEntity e = 0;
     const KilnResult rc = guarded("prop_place", [&] { return prop_place(p, &e); });
     if (out) *out = e;
@@ -429,16 +429,16 @@ KilnResult KILN_CALL t_prop_info(KilnEntity e, KilnBuildPropInfo* out) {
 }
 // since 33.x (api-geometry): prop extents (props.cpp, prop_bounds.h)
 KilnResult KILN_CALL t_prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
-    if (tick_thread()) refresh_caps_if_needed(server_world(), true);
+    if (tick_thread()) props_scale_caps();
     return guarded("prop_geometry", [&] { return prop_geometry(e, out); });
 }
 KilnResult KILN_CALL t_prop_collider_bounds(KilnEntity e, KilnBuildPropGeometry* out) {
-    if (tick_thread()) refresh_caps_if_needed(server_world(), true);
+    if (tick_thread()) props_scale_caps();
     return guarded("prop_collider_bounds", [&] { return prop_geometry(e, out, true); });
 }
 KilnResult KILN_CALL t_props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeometry* out, size_t cap,
                                          KilnBuildOverlapResult* r) {
-    if (tick_thread()) refresh_caps_if_needed(server_world(), true);
+    if (tick_thread()) props_scale_caps();
     return guarded("props_overlapping", [&] { return props_overlapping(q, out, cap, r); });
 }
 KilnResult KILN_CALL t_bases(KilnBuildBase* out, size_t cap, size_t* count) {

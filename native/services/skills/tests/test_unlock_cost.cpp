@@ -778,6 +778,91 @@ void active_to_idle_clears_stale_owners_and_marks_scan_stale() {
     CHECK(g_client_key.load(std::memory_order_acquire) == 0);
     CHECK(g_server_scan_stale.load(std::memory_order_acquire));
 }
+
+void concurrent_idle_during_pre_does_not_resurrect_owners() {
+    // Server TOCTOU: active -> idle mid-pre_server() must not resurrect g_server_addrs or clear g_server_scan_stale.
+    use_side(KILN_SIDE_SERVER);
+    CHECK(t_cost_wait(0) == KILN_OK);
+    CHECK(init(&api, 1));
+    ShadowNode sn{};
+    sn.id = 0x9003u;
+    sn.cost = 1;
+    sn.max_level = 1;
+    set_tree({sn});
+    CHECK(g_shadow_active.server() && g_shadow_active.client());
+
+    static Player srv_player;
+    static bool srv_drop_once = false;
+    srv_drop_once = true;
+    KilnWorldApi fake_w{};
+    fake_w.header = {sizeof fake_w, KILN_WORLD_VERSION};
+    fake_w.find = +[](uint32_t, KilnEntity* out, uint32_t cap, uint32_t* n) -> KilnResult {
+        if (cap && out) out[0] = kPlayer;
+        if (n) *n = 1;
+        return KILN_OK;
+    };
+    fake_w.component = +[](KilnEntity e, uint32_t hash, uint32_t* sz) -> const void* {
+        if (e != kPlayer) return nullptr;
+        if (srv_drop_once) {
+            srv_drop_once = false;
+            set_tree({});  // simulate concurrent active -> idle before pre_server() locks g_mu
+        }
+        if (hash == H_UI) {
+            if (sz) *sz = sizeof srv_player.ui;
+            return srv_player.ui;
+        }
+        if (hash == H_UNLOCKED) {
+            if (sz) *sz = sizeof srv_player.list;
+            return srv_player.list;
+        }
+        return nullptr;
+    };
+    const KilnWorldApi* prev_w = W;
+    W = &fake_w;
+    g_server_scan_stale.store(true, std::memory_order_release);
+    pre_server();
+    W = prev_w;
+    CHECK(!g_shadow_active.server());
+    CHECK(owner_of(srv_player.ui) == 0 && owner_of(srv_player.list) == 0);
+    CHECK(g_server_scan_stale.load(std::memory_order_acquire));
+
+    // Client TOCTOU: active -> idle mid-pre_client() must not resurrect g_client_key or g_client_addrs.
+    use_side(KILN_SIDE_CLIENT);
+    CHECK(init(&api, 1));
+    set_tree({sn});
+    CHECK(g_shadow_active.client());
+
+    static uint8_t fake_play[256]{};
+    static bool cli_drop_once = false;
+    cli_drop_once = true;
+    CHECK(L_masks == 0x80);
+    KilnClientApi fake_c{};
+    fake_c.header = {sizeof fake_c, KILN_CLIENT_VERSION};
+    fake_c.state = +[](KilnClientState* out) -> KilnResult {
+        out->session = KILN_SESSION_REMOTE;
+        out->local_player = kOther;
+        return KILN_OK;
+    };
+    const auto prev_world_fn = api.world;
+    const auto prev_singleton_fn = api.singleton;
+    const KilnClientApi* prev_c = C;
+    api.world = +[](uint32_t kind) -> uintptr_t { return kind == KILN_WORLD_CLIENT ? uintptr_t{0x1234} : 0; };
+    api.singleton = +[](uintptr_t, KilnStr) -> uintptr_t {
+        if (cli_drop_once) {
+            cli_drop_once = false;
+            set_tree({});  // simulate concurrent active -> idle before pre_client() locks g_mu
+        }
+        return reinterpret_cast<uintptr_t>(fake_play);
+    };
+    C = &fake_c;
+    pre_client();
+    C = prev_c;
+    api.world = prev_world_fn;
+    api.singleton = prev_singleton_fn;
+    CHECK(!g_shadow_active.client());
+    CHECK(g_client_key.load(std::memory_order_acquire) == 0);
+    CHECK(owner_of(fake_play + L_masks) == 0);
+}
 }  // namespace
 }  // namespace kiln::skills::shadow
 
@@ -802,6 +887,7 @@ int main() {
     a_faulted_hook_is_never_armed_again();
     a_note_does_not_outlive_a_disarm();
     active_to_idle_clears_stale_owners_and_marks_scan_stale();
+    concurrent_idle_during_pre_does_not_resurrect_owners();
     std::printf("test_unlock_cost: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }

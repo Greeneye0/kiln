@@ -1133,13 +1133,14 @@ void pre_server() {
         g_waiting.clear();
     }
     WorldOps ops;
+    const bool want_recorded = g_cost_wait.load(std::memory_order_acquire);
     std::vector<KilnEntity> players, recorded;
     {
         std::lock_guard scan(g_scan_mu);
         players = g_scan.step(ops);
-        if (g_cost_wait.load(std::memory_order_relaxed)) recorded = g_scan.recorded();
+        if (want_recorded) recorded = g_scan.recorded();
     }
-    if (g_cost_wait.load(std::memory_order_relaxed)) {
+    if (want_recorded) {
         std::lock_guard wait(g_wait_mu);
         g_recorded.clear();
         for (KilnEntity e : recorded) g_recorded.insert(key_of(KILN_WORLD_SERVER, e));
@@ -1155,6 +1156,11 @@ void pre_server() {
     }
     std::sort(addrs.begin(), addrs.end());
     std::lock_guard lock(g_mu);
+    if (!g_shadow_active.server()) {
+        // An active -> idle transition raced this scan: do not resurrect stale server addresses and re-arm scan reset.
+        g_server_scan_stale.store(true, std::memory_order_release);
+        return;
+    }
     if (addrs == g_server_addrs) return;
     g_server_addrs = addrs;
     publish_owners_locked();
@@ -1230,7 +1236,6 @@ void pre_client() {
     // on a host the ids are shared with the server world: the same table entry
     const uint32_t kind = st.session == KILN_SESSION_HOST ? KILN_WORLD_SERVER : KILN_WORLD_CLIENT;
     const uint64_t k = key_of(kind, st.local_player);
-    g_client_key = k;
     auto& addrs = g_client_addrs_scratch;
     addrs.clear();
     const void* p = nullptr;
@@ -1240,6 +1245,8 @@ void pre_client() {
         addrs.emplace_back(play + static_cast<uintptr_t>(L_masks), k);
     std::sort(addrs.begin(), addrs.end());
     std::lock_guard lock(g_mu);
+    if (!g_shadow_active.client()) return;
+    g_client_key.store(k, std::memory_order_release);
     if (addrs == g_client_addrs) return;
     g_client_addrs = addrs;
     publish_owners_locked();
