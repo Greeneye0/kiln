@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "binding": 1,
+  "owner": "orchard",
+  "members": [
+    {
+      "version": "1.0.0",
+      "sha256": "b6701af9e19d8254c9b79f7180fc8872e19d363e29525ea4430a754f45237c78",
+      "shape": {
+        "effect": "mutation",
+        "id": "orchard:api.harvest",
+        "input": "u32",
+        "kind": "gameFunction",
+        "major": 1,
+        "modes": [
+          "after",
+          "before",
+          "call",
+          "cancel",
+          "edit",
+          "observe",
+          "override"
+        ],
+        "output": "u32",
+        "role": "authority",
+        "scope": "world",
+        "thread": "serverTick",
+        "units": "fruit"
+      }
+    }
+  ]
+}

@@ -11,9 +11,10 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
-PROJECTS = """Almanac Barometer CampLights Chime Clockbook Cloudwatch Dungeon FirstQuote
-              Guild Ledger Loyalty Market MarketPrices Mint MintShop QuoteReminder Rates
-              Shop Skytime Timetable Travel Weatherlog Wick""".split()
+PROJECTS = """Almanac Barometer CampLights Chime CiderPress Clockbook Cloudwatch Dungeon
+              Fertilizer FirstQuote FrostGuard Guild Harvester Ledger Loyalty Market
+              MarketPrices Mint MintShop Orchard QuoteReminder Rates Shop Skytime Tally
+              Timetable Travel Weatherlog Wick""".split()
 
 
 def project(name, version, files):
@@ -34,10 +35,15 @@ def project(name, version, files):
             group.remove(link)
         for reference in group.findall("KilnLibraryReference"):
             path = Path(reference.attrib["Include"])
-            if path.parent.as_posix() != "../../contracts" or not path.name.endswith(".contract.json"):
+            parent = path.parent.as_posix()
+            if parent == "../../contracts" and path.name.endswith(".contract.json"):
+                source_contract = HERE.parent / "contracts" / path.name
+            elif parent == "../contracts" and path.name.endswith(".contract.json"):
+                source_contract = HERE / "contracts" / path.name
+            else:
                 raise ValueError(f"Review the new contract reference in {name}")
             reference.set("Include", f"contracts/{path.name}")
-            files[f"{name}/contracts/{path.name}"] = (HERE.parent / "contracts" / path.name).read_bytes()
+            files[f"{name}/contracts/{path.name}"] = source_contract.read_bytes()
         if not len(group):
             root.remove(group)
     ET.indent(root)

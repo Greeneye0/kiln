@@ -20,6 +20,7 @@ GROUPS = {
     "mint": ("server", ["Amber", "Market", "Shop", "Loyalty", "Guild", "Mint", "MintShop"]),
     "weather": ("server", ["Almanac", "Cloudwatch", "Weatherlog", "Barometer", "Skytime"]),
     "blocks": ("server", ["Wick", "CampLights"]),
+    "orchard": ("server", ["Harvester", "Fertilizer", "FrostGuard", "CiderPress", "Tally", "Orchard"]),
 }
 
 

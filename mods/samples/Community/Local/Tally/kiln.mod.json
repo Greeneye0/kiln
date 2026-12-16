@@ -1,0 +1,35 @@
+{
+  "id": "tally",
+  "version": "1.0.0",
+  "apiVersion": "0.2.64",
+  "side": "server",
+  "clients": "none",
+  "gate": 1,
+  "entryAssembly": "Tally.dll",
+  "dependencies": {
+    "orchard": {
+      "version": "^1.0",
+      "optional": true
+    }
+  },
+  "libraries": {
+    "format": 1,
+    "binding": 1,
+    "uses": [
+      {
+        "id": "orchard:api.harvest",
+        "major": 1,
+        "range": "^1.0",
+        "kind": "gameFunction",
+        "role": "authority",
+        "thread": "serverTick",
+        "scope": "world",
+        "effect": "mutation",
+        "input": "u32",
+        "output": "u32",
+        "units": "fruit",
+        "modes": ["after", "before", "call", "cancel", "edit", "observe", "override"]
+      }
+    ]
+  }
+}

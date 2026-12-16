@@ -29,7 +29,7 @@ Inspect the versions, order and digests. To apply, repeat that last command with
 
 ## Build a complete group
 
-Run `python3 -I selection.py build quotes ./quote-packages` to build the five pricing projects and their lock. Choose a new directory each time. The script prints the source labels for review. Use that directory's `libraries.lock.json`, pass each printed `--source` and use the indicated mode when verifying. Run `python3 -I selection.py build all ./sets` for eight separate directories. Neither command installs anything.
+Run `python3 -I selection.py build quotes ./quote-packages` to build the five pricing projects and their lock. Choose a new directory each time. The script prints the source labels for review. Use that directory's `libraries.lock.json`, pass each printed `--source` and use the indicated mode when verifying. Run `python3 -I selection.py build all ./sets` for nine separate directories. Neither command installs anything.
 
 | Group | Mode | Projects | What to try |
 | --- | --- | --- | --- |
@@ -41,6 +41,7 @@ Run `python3 -I selection.py build quotes ./quote-packages` to build the five pr
 | `mint` | server | Amber, Mint, MintShop, Market, Shop, Guild, Loyalty | The script packs Amber's manifest and registry. Once applied, Mint Shop estimates 103 gold. |
 | `weather` | server | Skytime, Barometer, Cloudwatch, Weatherlog, Almanac | Wait for `Weatherlog observation Ready` and a completed sample on a verified dedicated server. Cloudwatch logs the first timestamp and Almanac reads the latest. A burst of samples can yield different readings. Missing hook proof makes the observation unavailable. |
 | `blocks` | server | Wick, CampLights | Use a matching Kiln client and the Blocks service. Wait for the 30-second estimate. If content changes and the lamp is refused, discard the old estimate and check the reported reason. |
+| `orchard` | server | Orchard, Harvester, Fertilizer, FrostGuard, CiderPress, Tally | Requires API `0.2.64`. `Orchard` defines `orchard:api.harvest` and dispatches 3 trees (`Orchard dispatch = 20 fruit` with `Fertilizer` + `CiderPress`). `Harvester` calls it with 10 trees (`Harvester yield = 0 fruit` while `FrostGuard` cancels >= 10 trees; `Tally` still observes `(12, 0)` while `After` hooks skip). Remove `FrostGuard`, `CiderPress` and `Fertilizer` to see Harvester `48 -> 24 -> 20` and Orchard `20 -> 10 -> 6`. |
 
 ## Make your own provider
 
