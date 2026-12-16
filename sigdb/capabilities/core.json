@@ -1708,7 +1708,7 @@
         "Kiln.GameFunctionTapDescriptor"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_gate_functions.h:75",
+        "native/core/abi/services/kiln_gate_functions.h:78",
         "native/core/src/services/game_functions_service.cpp:200-258",
         "native/core/src/services/game_functions_service.cpp:565-597",
         "native/core/src/services/game_functions_service.cpp:666"

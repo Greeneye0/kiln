@@ -49,7 +49,7 @@
     "native/core/abi/services/kiln_gate.h:85": "#define KILN_GATE_SERVICE",
     "native/core/abi/services/kiln_gate_actions.h:1-12": "/* SPDX-License-Identifier",
     "native/core/abi/services/kiln_gate_actions.h:39": "#define KILN_GATE_ACTIONS_SERVICE",
-    "native/core/abi/services/kiln_gate_functions.h:75": "#define KILN_GATE_FUNCTIONS_SERVICE",
+    "native/core/abi/services/kiln_gate_functions.h:78": "#define KILN_GATE_FUNCTIONS_SERVICE",
     "native/core/abi/services/kiln_launch.h:1-12": "/* SPDX-License-Identifier",
     "native/core/abi/services/kiln_launch.h:63": "#define KILN_LAUNCH_SERVICE",
     "native/core/abi/services/kiln_mod_values.h:1-12": "/* SPDX-License-Identifier",

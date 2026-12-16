@@ -276,7 +276,7 @@
   "properties": {
     "$schema": { "type": "string" },
     "libraries": {
-      "description": "Experimental C# contracts. The loader additionally checks original keys, direct grants, ranges, bounds, runtime evidence and package files.",
+      "description": "Community library contracts that this C# mod provides or uses. Game functions require mod API 0.2.64 or later. The loader additionally checks original keys, direct grants, ranges, bounds, runtime evidence and package files.",
       "type": "object", "additionalProperties": false, "required": ["format", "binding"],
       "anyOf": [
         { "required": ["provides"], "properties": { "provides": { "minItems": 1 } } },

@@ -33,7 +33,7 @@ Validated by Kiln.Host at load time and by Kiln.Sdk at build time (managed/Kiln.
 | `incompatible` | array of [id](#id) or object |  | This mod does not load when one of these is present (in the given range). |
 | `joinEffects` | object \| null |  | (since 0.2.0-dev.32.27) Declares that the mod changes characters or the world when players join, so the launcher's server Mods page and the asks before a mod is added to a server (or switched on) say so, in the mod's own words, instead of leaving the owner to find out at the next join. Without it Kiln knows only a short built-in list (kiln-kindred-flame). Never a reason to refuse a mod: a value Kiln can't read is ignored with a warning (KL103). Docs: docs/kiln/modding/manifest.md, "joinEffects". Kiln warns (not refused). |
 | `kilnBuild` |  |  | Written by Kiln.Sdk when it builds the mod: {"version", "created"}, the Kiln build of the Kiln.Api it compiled against. Kiln and the launcher compare it with the game's runtime and name a mod built against a newer Kiln (update Kiln on the Runtime page). Leave it out of a hand-written manifest: the build adds it. Never a reason to refuse a mod: a stamp Kiln can't read is ignored with a warning (KL103). |
-| `libraries` | object |  | Experimental C# contracts. The loader additionally checks original keys, direct grants, ranges, bounds, runtime evidence and package files. |
+| `libraries` | object |  | Community library contracts that this C# mod provides or uses. Game functions require mod API 0.2.64 or later. The loader additionally checks original keys, direct grants, ranges, bounds, runtime evidence and package files. |
 | `license` | string |  | SPDX expression, e.g. MIT. |
 | `loadAfter` | array of [id](#id) |  | Load after these mods when they are present (no requirement). |
 | `loadBefore` | array of [id](#id) |  | Load before these mods when they are present (no requirement). |
@@ -95,7 +95,7 @@ Type: string
 |---|---|---|---|
 | `effect` | `"query"` \| `"mutation"` | yes |  |
 | `input` | [libraryShape](#libraryshape) | yes |  |
-| `kind` | `"call"` \| `"modifier"` \| `"decision"` \| `"notice"` \| `"function"` | yes |  |
+| `kind` | `"call"` \| `"modifier"` \| `"decision"` \| `"notice"` \| `"function"` \| `"gameFunction"` | yes |  |
 | `role` | `"authority"` \| `"client"` | yes |  |
 | `scope` | `"world"` | yes |  |
 | `thread` | `"serverTick"` \| `"clientTick"` | yes |  |
