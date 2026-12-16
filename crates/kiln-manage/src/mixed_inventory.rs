@@ -368,6 +368,12 @@ pub(crate) fn rel_ignoring_case(root: &Path, rel: &str) -> Option<String> {
         .then(|| out.join("/"))
 }
 
+/// Standard Windows system DLLs that are satisfied by the OS/runtime rather than bundled beside a mod.
+///
+/// Proxy-interceptable names in [`engines::PROXY_NAMES`] (`dinput8.dll`, `xinput1_4.dll`, `xinput9_1_0.dll`,
+/// `winmm.dll`, `version.dll`, `dxgi.dll`, `dbghelp.dll`, `dbgcore.dll`, `iphlpapi.dll`, `powrprof.dll`,
+/// `cfgmgr32.dll`, `umpdc.dll`, `steam_api64.dll`) are intentionally omitted here so [`analyze_dll_dependencies`]
+/// keeps handling them through [`engines::is_proxy_name`] and [`is_standard_proxy_import`].
 fn is_windows_system_dll(lower: &str) -> bool {
     matches!(
         lower,
@@ -375,26 +381,53 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "kernelbase.dll"
             | "ntdll.dll"
             | "user32.dll"
+            | "win32u.dll"
             | "gdi32.dll"
             | "gdiplus.dll"
             | "msimg32.dll"
+            | "dciman32.dll"
+            | "usp10.dll"
+            | "mscms.dll"
+            | "icm32.dll"
             | "advapi32.dll"
+            | "sechost.dll"
             | "shell32.dll"
             | "shcore.dll"
+            | "shfolder.dll"
             | "shlwapi.dll"
             | "ole32.dll"
             | "oleaut32.dll"
             | "oleacc.dll"
+            | "oledlg.dll"
             | "ws2_32.dll"
+            | "wsock32.dll"
             | "mswsock.dll"
             | "dnsapi.dll"
+            | "dhcpcsvc.dll"
+            | "dhcpcsvc6.dll"
+            | "httpapi.dll"
+            | "websocket.dll"
+            | "fwpuclnt.dll"
+            | "firewallapi.dll"
+            | "icmp.dll"
+            | "webservices.dll"
             | "combase.dll"
             | "comctl32.dll"
             | "comdlg32.dll"
+            | "riched20.dll"
+            | "msftedit.dll"
             | "rpcrt4.dll"
             | "crypt32.dll"
+            | "cryptbase.dll"
+            | "cryptnet.dll"
+            | "cryptsp.dll"
+            | "cryptui.dll"
+            | "dpapi.dll"
+            | "msasn1.dll"
             | "bcrypt.dll"
+            | "bcryptprimitives.dll"
             | "ncrypt.dll"
+            | "schannel.dll"
             | "wintrust.dll"
             | "secur32.dll"
             | "sspicli.dll"
@@ -403,22 +436,33 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "setupapi.dll"
             | "dwmapi.dll"
             | "uxtheme.dll"
+            | "magnification.dll"
+            | "ninput.dll"
             | "avrt.dll"
             | "opengl32.dll"
             | "glu32.dll"
+            | "opencl.dll"
             | "vulkan-1.dll"
+            | "ddraw.dll"
             | "d3d9.dll"
             | "d3d10.dll"
             | "d3d10_1.dll"
+            | "d3d10core.dll"
             | "d3d11.dll"
             | "d3d11_1.dll"
             | "d3d12.dll"
+            | "d3d12core.dll"
+            | "dxcore.dll"
+            | "dxva2.dll"
             | "d2d1.dll"
             | "dwrite.dll"
             | "dcomp.dll"
             | "dxguid.dll"
+            | "evr.dll"
+            | "quartz.dll"
             | "dinput.dll"
             | "xinput1_3.dll"
+            | "xinputuap.dll"
             | "msvcrt.dll"
             | "ucrtbase.dll"
             | "mscoree.dll"
@@ -430,26 +474,43 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "netapi32.dll"
             | "netutils.dll"
             | "mpr.dll"
+            | "mprapi.dll"
             | "userenv.dll"
             | "profapi.dll"
             | "wtsapi32.dll"
+            | "winsta.dll"
             | "propsys.dll"
             | "hid.dll"
+            | "winusb.dll"
+            | "bluetoothapis.dll"
             | "dsound.dll"
             | "mmdevapi.dll"
             | "msacm32.dll"
+            | "ksuser.dll"
+            | "rtworkq.dll"
             | "winmmbase.dll"
             | "winspool.drv"
             | "imagehlp.dll"
+            | "dbgeng.dll"
             | "pdh.dll"
+            | "tdh.dll"
             | "wevtapi.dll"
             | "wer.dll"
             | "faultrep.dll"
+            | "apphelp.dll"
             | "mf.dll"
+            | "mfcore.dll"
             | "mfplat.dll"
+            | "mfplay.dll"
             | "mfreadwrite.dll"
             | "mfuuid.dll"
+            | "msdmo.dll"
+            | "msvfw32.dll"
+            | "avifil32.dll"
+            | "wmvcore.dll"
             | "cabinet.dll"
+            | "lz32.dll"
+            | "msdelta.dll"
             | "msi.dll"
             | "credui.dll"
             | "taskschd.dll"
@@ -457,6 +518,7 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "sensapi.dll"
             | "rasapi32.dll"
             | "samcli.dll"
+            | "samlib.dll"
             | "srvcli.dll"
             | "wkscli.dll"
             | "logoncli.dll"
@@ -472,12 +534,25 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "wincodec.dll"
             | "uiautomationcore.dll"
             | "msctf.dll"
+            | "xmllite.dll"
+            | "msxml3.dll"
+            | "msxml6.dll"
+            | "icu.dll"
+            | "icuin.dll"
+            | "icuuc.dll"
+            | "odbc32.dll"
+            | "winsqlite3.dll"
+            | "winscard.dll"
             | "synchronization.dll"
             | "onecore.dll"
             | "onecoreuap.dll"
             | "mincore.dll"
             | "runtimeobject.dll"
+            | "wintypes.dll"
+            | "coremessaging.dll"
             | "windows.storage.dll"
+            | "windows.networking.dll"
+            | "windows.ui.dll"
             | "twinapi.appcore.dll"
             | "x3daudio1_7.dll"
             | "xapofx1_5.dll"
@@ -2381,4 +2456,282 @@ fn classify_mod_dir(dir: &Path) -> Option<(Option<Engine>, String)> {
         return Some((d.engine, d.reason));
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pe::{build_test_dll, build_test_dll_with_imports};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Tmp(PathBuf);
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn tmp(tag: &str) -> Tmp {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let n = N.fetch_add(1, Ordering::SeqCst);
+        let p = std::env::temp_dir().join(format!("km-mixed-inv-{tag}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        Tmp(p)
+    }
+
+    fn put(root: &Path, rel: &str, data: &[u8]) {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, data).unwrap();
+    }
+
+    #[test]
+    fn windows_system_dlls_are_strictly_disjoint_from_proxy_names() {
+        for proxy in engines::PROXY_NAMES {
+            assert!(
+                !is_windows_system_dll(proxy),
+                "proxy-interceptable DLL {proxy} must stay out of is_windows_system_dll so proxy/standard-import handling stays intact"
+            );
+        }
+    }
+
+    #[test]
+    fn bcryptprimitives_and_audited_windows_system_dlls_are_accepted() {
+        let added = [
+            "bcryptprimitives.dll",
+            "cryptbase.dll",
+            "cryptnet.dll",
+            "cryptsp.dll",
+            "cryptui.dll",
+            "dpapi.dll",
+            "msasn1.dll",
+            "schannel.dll",
+            "sechost.dll",
+            "d3d10core.dll",
+            "d3d12core.dll",
+            "dxcore.dll",
+            "dxva2.dll",
+            "ddraw.dll",
+            "opencl.dll",
+            "mscms.dll",
+            "icm32.dll",
+            "usp10.dll",
+            "dciman32.dll",
+            "evr.dll",
+            "quartz.dll",
+            "ksuser.dll",
+            "rtworkq.dll",
+            "mfcore.dll",
+            "mfplay.dll",
+            "msdmo.dll",
+            "msvfw32.dll",
+            "avifil32.dll",
+            "wmvcore.dll",
+            "winusb.dll",
+            "bluetoothapis.dll",
+            "xinputuap.dll",
+            "wsock32.dll",
+            "dhcpcsvc.dll",
+            "dhcpcsvc6.dll",
+            "httpapi.dll",
+            "websocket.dll",
+            "fwpuclnt.dll",
+            "firewallapi.dll",
+            "icmp.dll",
+            "webservices.dll",
+            "mprapi.dll",
+            "shfolder.dll",
+            "win32u.dll",
+            "wintypes.dll",
+            "coremessaging.dll",
+            "windows.networking.dll",
+            "windows.ui.dll",
+            "oledlg.dll",
+            "riched20.dll",
+            "msftedit.dll",
+            "xmllite.dll",
+            "msxml3.dll",
+            "msxml6.dll",
+            "icu.dll",
+            "icuin.dll",
+            "icuuc.dll",
+            "tdh.dll",
+            "dbgeng.dll",
+            "winsta.dll",
+            "lz32.dll",
+            "msdelta.dll",
+            "apphelp.dll",
+            "odbc32.dll",
+            "winsqlite3.dll",
+            "winscard.dll",
+            "samlib.dll",
+            "magnification.dll",
+            "ninput.dll",
+        ];
+        for dll in added {
+            assert!(is_windows_system_dll(dll), "expected {dll} to be recognized as a Windows system DLL");
+        }
+
+        // Rust-built DLL importing bcryptprimitives.dll (mixed case), other audited OS DLLs, and xinput1_4.dll.
+        let bytes = build_test_dll_with_imports(
+            &["RustyBootInit"],
+            &[
+                ("BcryptPrimitives.dll", &["ProcessPrng"]),
+                ("cryptbase.dll", &["SystemFunction036"]),
+                ("dpapi.dll", &["CryptProtectData"]),
+                ("shfolder.dll", &["SHGetFolderPathW"]),
+                ("cryptsp.dll", &["CryptAcquireContextW"]),
+                ("dhcpcsvc.dll", &["DhcpRequestParams"]),
+                ("winusb.dll", &["WinUsb_Initialize"]),
+                ("d3d12core.dll", &["D3D12GetInterface"]),
+                ("dxcore.dll", &["DXCoreCreateAdapterFactory"]),
+                ("ksuser.dll", &["KsCreatePin"]),
+                ("xinput1_4.dll", &["XInputGetState"]),
+            ],
+            b"rusty-boot-synthetic",
+        );
+
+        let solo = analyze_dll_dependencies("rusty_boot.dll", &bytes, &[], &[], &[]);
+        assert!(solo.missing.is_empty(), "standard system imports must not be reported missing: {solo:?}");
+
+        let paired = analyze_dll_dependencies(
+            "rusty_boot.dll",
+            &bytes,
+            &["rusty_boot.dll".into(), "xinput1_4.dll".into()],
+            &[],
+            &[],
+        );
+        assert!(paired.missing.is_empty(), "paired xinput1_4.dll + system DLLs must have no missing deps: {paired:?}");
+        assert_eq!(paired.local, vec!["xinput1_4.dll"]);
+
+        // Full 0.1.2-style chained companion package with xinput1_4.dll + rusty_boot.dll importing bcryptprimitives.dll.
+        let t = tmp("bcryptprimitives-pkg");
+        let xinput = build_test_dll_with_imports(
+            &["XInputGetState", "XInputSetState"],
+            &[("bcryptprimitives.dll", &["ProcessPrng"]), ("dxcore.dll", &["DXCoreCreateAdapterFactory"])],
+            b"rusty-xinput-synthetic",
+        );
+        put(&t.0, "dinput8-chain.ini", b"[Chain]\nrusty_boot.dll\nxinput1_4.dll\n");
+        put(&t.0, "rusty_boot.dll", &bytes);
+        put(&t.0, "xinput1_4.dll", &xinput);
+        put(&t.0, "mods/rusty_core/mod.json", br#"{"id":"rusty_core","name":"Rusty Core","version":"0.1.2"}"#);
+        put(&t.0, "mods/rusty_core/src/mod.lua", b"return {}");
+
+        let inv = inspect_package(&t.0, None);
+        assert_eq!(inv.layout, DistributionLayout::ChainedCompanion, "{inv:#?}");
+        assert!(!inv.blocks_ready, "system DLL imports must not block package: {inv:#?}");
+        assert!(inv.issues.is_empty(), "expected no issues: {inv:#?}");
+        assert!(inv.components.iter().all(|c| c.owner != FileOwner::Missing && !c.incomplete), "{inv:#?}");
+    }
+
+    #[test]
+    fn real_missing_custom_companion_dll_is_still_rejected() {
+        let bytes = build_test_dll_with_imports(
+            &["ModInit"],
+            &[
+                ("bcryptprimitives.dll", &["ProcessPrng"]),
+                ("missing_custom_companion.dll", &["CustomInit"]),
+            ],
+            b"custom-companion-user",
+        );
+        let deps = analyze_dll_dependencies("mod_main.dll", &bytes, &[], &[], &[]);
+        assert_eq!(deps.missing, vec!["missing_custom_companion.dll"]);
+
+        let t = tmp("missing-custom");
+        let dll_path = t.0.join("mod_main.dll");
+        std::fs::write(&dll_path, &bytes).unwrap();
+        let inv = inspect_dll_file(&dll_path, None).expect("missing companion must produce blocking inventory");
+        assert_eq!(inv.layout, DistributionLayout::Incomplete);
+        assert!(inv.blocks_ready);
+        assert!(
+            inv.issues.iter().any(|i| {
+                i.kind == InventoryIssueKind::IncompleteComponent
+                    && i.explanation.contains("missing_custom_companion.dll")
+                    && !i.explanation.contains("bcryptprimitives.dll")
+            }),
+            "{inv:#?}"
+        );
+    }
+
+    #[test]
+    fn proxy_dll_detection_and_standard_vs_custom_proxy_imports_stay_intact() {
+        // Proxy DLL classification for dinput8, xinput1_4, winmm, and version remains NativeProxy.
+        for (name, export) in [
+            ("dinput8.dll", "DirectInput8Create"),
+            ("xinput1_4.dll", "XInputGetState"),
+            ("winmm.dll", "timeGetTime"),
+            ("version.dll", "GetFileVersionInfoW"),
+        ] {
+            let bytes = build_test_dll(&[export], b"synthetic-native-proxy");
+            let cls = classify_dll(name, &bytes, false);
+            assert_eq!(cls.role, ComponentRole::NativeProxy, "{name} should remain NativeProxy");
+            assert!(engines::is_proxy_name(name));
+        }
+
+        // Standard Win32 imports from non-input proxies (winmm.dll, version.dll, dxgi.dll) do not couple or mark missing.
+        let std_proxy_caller = build_test_dll_with_imports(
+            &["ModInit"],
+            &[
+                ("winmm.dll", &["timeGetTime"]),
+                ("version.dll", &["GetFileVersionInfoW"]),
+                ("dxgi.dll", &["CreateDXGIFactory1"]),
+                ("dbghelp.dll", &["SymInitialize"]),
+                ("iphlpapi.dll", &["GetAdaptersAddresses"]),
+                ("powrprof.dll", &["PowerGetActiveScheme"]),
+                ("cfgmgr32.dll", &["CM_Get_Device_IDW"]),
+            ],
+            b"uses-standard-win32-proxies",
+        );
+        let siblings = vec![
+            "mod.dll".into(),
+            "winmm.dll".into(),
+            "version.dll".into(),
+            "dxgi.dll".into(),
+        ];
+        let deps = analyze_dll_dependencies("mod.dll", &std_proxy_caller, &siblings, &siblings, &[]);
+        assert!(deps.local.is_empty(), "standard Win32 proxy calls must not couple to sibling proxies: {deps:?}");
+        assert!(deps.missing.is_empty(), "standard Win32 proxy calls must not flag missing: {deps:?}");
+
+        // Custom non-Win32 import from a sibling winmm.dll still couples.
+        let custom_winmm = build_test_dll_with_imports(
+            &["ModInit"],
+            &[("winmm.dll", &["CustomModBridgeInit"])],
+            b"uses-custom-winmm",
+        );
+        let deps_winmm = analyze_dll_dependencies("mod.dll", &custom_winmm, &siblings, &[], &[]);
+        assert_eq!(deps_winmm.local, vec!["winmm.dll"]);
+
+        // Custom non-Win32 import from absent dinput8.dll / xinput1_4.dll is still flagged missing.
+        let custom_input_proxy = build_test_dll_with_imports(
+            &["XInputGetState"],
+            &[
+                ("dinput8.dll", &["EditorToggleMenu"]),
+                ("bcryptprimitives.dll", &["ProcessPrng"]),
+            ],
+            b"orphan-xinput",
+        );
+        let deps_missing_d8 = analyze_dll_dependencies("xinput1_4.dll", &custom_input_proxy, &[], &[], &[]);
+        assert_eq!(deps_missing_d8.missing, vec!["dinput8.dll"]);
+
+        // Mixed replacement package (dinput8.dll + xinput1_4.dll) still triggers MixedReplacement even with system imports.
+        let t = tmp("mixed-proxy-intact");
+        let d8 = build_test_dll_with_imports(
+            &["DirectInput8Create"],
+            &[("bcryptprimitives.dll", &["ProcessPrng"])],
+            b"mixed-dinput8",
+        );
+        let xi = build_test_dll_with_imports(
+            &["XInputGetState"],
+            &[("bcryptprimitives.dll", &["ProcessPrng"])],
+            b"mixed-xinput",
+        );
+        put(&t.0, "dinput8.dll", &d8);
+        put(&t.0, "xinput1_4.dll", &xi);
+        let inv = inspect_package(&t.0, None);
+        assert_eq!(inv.layout, DistributionLayout::MixedReplacement, "{inv:#?}");
+        assert!(inv.blocks_ready);
+        assert!(inv.issues.iter().any(|i| i.kind == InventoryIssueKind::LoaderSlotCollision));
+        assert!(inv.issues.iter().any(|i| i.kind == InventoryIssueKind::MultiProxyConflict));
+    }
 }
