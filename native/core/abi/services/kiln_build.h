@@ -650,7 +650,7 @@ typedef struct KilnBuildApi {
      * Same thread, result layout and errors as prop_geometry. Measures authored shapes including loaded parts
      * in their current poses. Does not establish contact, placement clearance or registration with physics. */
     KilnResult(KILN_CALL* prop_collider_bounds)(KilnEntity entity, KilnBuildPropGeometry* out);
-    /* Appended at 272 (since 0.2.0-dev.33.10; check header.size). Any thread: lock-free snapshot of dynamic Solid
+    /* Appended at 272 (since 0.2.0-dev.33.10; check header.size). Any thread: thread-safe snapshot of dynamic Solid
      * VoxelStore stats (server & client sides, OS headroom, configured cap). KILN_ERR_INVALID_ARGUMENT for null or
      * short out->size; KILN_OK otherwise (with dynamic_enabled/server_active/client_active reflecting live state). */
     KilnResult(KILN_CALL* voxel_store_stats)(KilnBuildVoxelStoreStats* out);

@@ -9,6 +9,7 @@ namespace Kiln.Network.Tests;
 [Collection(nameof(SteamGuardRelayTests))]  // shares NetEngine / NetAdmission statics
 public sealed class VoxelStoreGateTests : IDisposable
 {
+    private const uint PeerLocalHost = 0x00;
     private const uint PeerVanilla = 0xD1;
     private const uint PeerOldKiln = 0xD2;
     private const uint PeerModernKiln = 0xD3;
@@ -35,7 +36,7 @@ public sealed class VoxelStoreGateTests : IDisposable
 
     public void Dispose()
     {
-        foreach (var id in new[] { PeerVanilla, PeerOldKiln, PeerModernKiln })
+        foreach (var id in new[] { PeerLocalHost, PeerVanilla, PeerOldKiln, PeerModernKiln })
             NetEngine.OnPeer(id, false);
         VoxelStoreGate.ResetForTests();
         NetAdmission.ResetForTests();
@@ -43,6 +44,7 @@ public sealed class VoxelStoreGateTests : IDisposable
         NetEngine.UseConfigForTests(new NetworkConfig());
         NetNative.TestTransport = null;
         NetEngine.TestServerRole = null;
+        NetEngine.TestHosting = null;
         ModsBackend.Current = null;
         Backend.Current = _previousBackend;
     }
@@ -319,5 +321,84 @@ public sealed class VoxelStoreGateTests : IDisposable
         var activeProps = VoxelStoreGate.Properties();
         Assert.Equal("1134", activeProps[VoxelStoreGate.KeyAvailMiB]);
         Assert.Equal("0", activeProps[VoxelStoreGate.KeyMaxMiB]);
+    }
+
+    [Fact]
+    public void Local_host_is_never_refused_by_own_voxel_store_cap_or_headroom_while_remote_client_is()
+    {
+        // Regression test: locally hosted world at 120 MiB -> neededMiB = 136 MiB.
+        // Host's own client (slot 0, same process) with voxelStoreMaxMiB=128 or tight availMiB=120 MUST be admitted,
+        // while a remote client with the exact same properties MUST still be refused.
+        NetEngine.TestHosting = true;
+        VoxelStoreGate.TestStatsProvider = () => MakeSnap(
+            serverChunks: 95_000, serverPools: 3, serverPhysMiB: 120, serverCapMiB: 134, configuredMaxMiB: 128);
+        VoxelStoreGate.ServerTick();
+
+        var tightProps = new Dictionary<string, string>
+        {
+            [VoxelStoreGate.KeyDynamic] = "1",
+            [VoxelStoreGate.KeyAvailMiB] = "120",
+            [VoxelStoreGate.KeyMaxMiB] = "128",
+        };
+
+        SendHello(PeerLocalHost, tightProps);
+        Assert.Null(LastReject(PeerLocalHost));
+        Assert.NotNull(LastWelcome(PeerLocalHost));
+
+        SendHello(PeerModernKiln, tightProps);
+        var remoteReject = LastReject(PeerModernKiln);
+        Assert.NotNull(remoteReject);
+        Assert.Contains("136 MiB", remoteReject!.Reason);
+        Assert.Contains("120 MiB", remoteReject.Reason);
+    }
+
+    [Fact]
+    public void Transition_below_envelope_server_role_loss_and_server_stopping_reset_state_cleanly()
+    {
+        // Start above envelope with an incompatible connected peer -> warns once and arms admission.
+        NetEngine.OnPeer(PeerVanilla, true);
+        var vanilla = NetEngine.ServerPeers().Single(p => p.Id == PeerVanilla);
+        vanilla.Name = "VanillaFriend";
+        vanilla.State = NetPeerState.Vanilla;
+
+        var snap = MakeSnap(serverChunks: 34_000, serverPools: 2, serverPhysMiB: 42, serverCapMiB: 70);
+        VoxelStoreGate.TestStatsProvider = () => snap;
+        VoxelStoreGate.ServerTick();
+        Assert.True(NetAdmission.VanillaRefused(false, out _));
+        Assert.Single(_chatWarnings);
+
+        // Drop back below envelope (world reload to small vanilla world): must signal AdmissionChanged and un-arm refusal.
+        NetEngine.AdmissionChanged = false;
+        snap = MakeSnap(serverChunks: 10_000, serverPools: 1, serverPhysMiB: 12, serverCapMiB: 38);
+        VoxelStoreGate.ServerTick();
+        Assert.True(NetEngine.AdmissionChanged);
+        Assert.False(NetAdmission.VanillaRefused(false, out _));
+
+        // Cross again -> fresh warning #2.
+        snap = MakeSnap(serverChunks: 34_000, serverPools: 2, serverPhysMiB: 42, serverCapMiB: 70);
+        VoxelStoreGate.ServerTick();
+        Assert.Equal(2, _chatWarnings.Count);
+
+        // Losing server role (host returns to main menu) resets crossing state so next hosted world warns fresh (#3).
+        NetEngine.TestServerRole = false;
+        VoxelStoreGate.ServerTick();
+        NetEngine.TestServerRole = true;
+        VoxelStoreGate.ServerTick();
+        Assert.Equal(3, _chatWarnings.Count);
+
+        // ServerStoppingEvent also resets crossing state so next session warns fresh (#4).
+        Events.Post(new ServerStoppingEvent(1, "world-stopping"));
+        VoxelStoreGate.ServerTick();
+        Assert.Equal(4, _chatWarnings.Count);
+    }
+
+    [Fact]
+    public void Ceil_mib_is_overflow_safe_for_extreme_byte_counts()
+    {
+        Assert.Equal(1UL, VoxelStoreGate.CeilMiB(0UL));
+        Assert.Equal(1UL, VoxelStoreGate.CeilMiB(1UL));
+        Assert.Equal(1UL, VoxelStoreGate.CeilMiB(MiB));
+        Assert.Equal(2UL, VoxelStoreGate.CeilMiB(MiB + 1UL));
+        Assert.Equal((ulong.MaxValue >> 20) + 1UL, VoxelStoreGate.CeilMiB(ulong.MaxValue));
     }
 }

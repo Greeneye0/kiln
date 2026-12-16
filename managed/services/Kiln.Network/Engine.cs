@@ -694,9 +694,11 @@ internal static class NetEngine
         }
         else if (VillagerGraphGate.Note(hello.Properties) is { } villagerNote) Log(LogLevel.Info, $"{p.Name}: {villagerNote}");
         // Other services' comparisons (NetHandshakeChecks; kiln#236: a skill tree built another way shows the server's unlocks on other
-        // nodes): the same rule.
+        // nodes): the same rule. A locally hosted world's own client (slot 0, same process) is never refused by voxel_store's
+        // RAM/cap headroom margin against its own already-loaded server VoxelStore.
         foreach (var (name, difference) in NetHandshakeChecks.Differences(hello.Properties))
         {
+            if (string.Equals(name, VoxelStoreGate.HandshakeName, StringComparison.Ordinal) && IsHostsOwnGame(p)) continue;
             if (_config.ModSync != ModSyncPolicy.Off)
             {
                 reason = refuse ? reason + " " + difference : difference;

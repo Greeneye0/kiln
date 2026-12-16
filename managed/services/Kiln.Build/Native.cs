@@ -246,7 +246,7 @@ internal static unsafe class BuildNative
 
     /// <summary>The table with voxel_store_stats when this kiln.build has it, else null.</summary>
     public static TableVoxelStore* VoxelStore(Table* t) =>
-        t != null && t->Header.Size >= (uint)sizeof(TableVoxelStore) && sizeof(VoxelStoreStats) == 120 ? (TableVoxelStore*)t : null;
+        t != null && t->Header.Size >= (uint)sizeof(TableVoxelStore) && sizeof(TableVoxelStore) == 280 && sizeof(VoxelStoreStats) == 120 ? (TableVoxelStore*)t : null;
 
     /// <summary>The table with zone_query when this kiln.build has it, else null.</summary>
     public static TableZones* Zones(Table* t) =>

@@ -136,7 +136,7 @@ bool read_allocator_stats(void* alloc, AllocatorStatsSnapshot& out) noexcept {
 
 void maybe_log_vanilla_exceeded(InstanceSlot& st, uint32_t pools, uint64_t true_physical,
                                 uint32_t chunks, uint32_t pending_mips) noexcept {
-    if (st.side != StoreSide::Server) return;
+    if (st.side.load(std::memory_order_acquire) != StoreSide::Server) return;
     if (!is_over_vanilla_envelope(pools, chunks, true_physical, pending_mips)) return;
     if (!st.logged_vanilla_exceeded.exchange(true, std::memory_order_acq_rel)) {
         KB_W("voxel store: world exceeded vanilla limit (pools=%u, physical=%llu MiB, chunks=%u, pendingMips=%u); "
@@ -152,6 +152,7 @@ const char* deny_reason_text(const ExpandOutcome& r) noexcept {
         case PoolDeny::RequestTooLarge: return "single allocation exceeds 4 GiB TLSF limit";
         case PoolDeny::CapReached: return "configured voxelStoreMaxMiB ceiling reached";
         case PoolDeny::OsHeadroomExhausted: return "OS safe memory headroom exhausted";
+        case PoolDeny::FrozenOrDestroying: return "allocator frozen or destroying";
         default: return "allocation still failed after expansion";
     }
 }
@@ -190,23 +191,26 @@ bool verify_five_slot_vtable(const TlsfVtable& vt) noexcept {
 }
 
 // Identifies Server vs Client Solid VoxelStore from parentAllocator's InlineString<64> name
-// ("VoxelData_Server" vs "VoxelData_Client") with session-state fallback.
-StoreSide detect_store_side(const void* alloc) noexcept {
+// ("VoxelData_Server" vs "VoxelData_Client") after verifying parent is a TlsfAllocator, with session-state fallback.
+StoreSide detect_store_side(const void* alloc, void* expected_tlsf_vt) noexcept {
     void* parent = nullptr;
     if (seh_copy(&parent, static_cast<const uint8_t*>(alloc) + g_off.tlsf_parent_alloc, sizeof(parent)) && parent) {
-        const auto* pbytes = static_cast<const uint8_t*>(parent);
-        const char* name_ptr = nullptr;
-        uint64_t name_len = 0;
-        const int64_t ptr_off = g_off.tlsf_heap + g_off.heap_name_ptr;
-        const int64_t len_off = g_off.tlsf_heap + g_off.heap_name_len;
-        if (seh_copy(&name_ptr, pbytes + ptr_off, sizeof(name_ptr)) &&
-            seh_copy(&name_len, pbytes + len_off, sizeof(name_len)) &&
-            name_ptr && name_len > 0 && name_len <= 64) {
-            char buf[65]{};
-            if (seh_copy(buf, name_ptr, static_cast<size_t>(name_len))) {
-                const std::string_view sv(buf, static_cast<size_t>(name_len));
-                if (sv.find("Server") != std::string_view::npos) return StoreSide::Server;
-                if (sv.find("Client") != std::string_view::npos) return StoreSide::Client;
+        void* parent_vt = nullptr;
+        if (seh_copy(&parent_vt, parent, sizeof(parent_vt)) && parent_vt == expected_tlsf_vt) {
+            const auto* pbytes = static_cast<const uint8_t*>(parent);
+            const char* name_ptr = nullptr;
+            uint64_t name_len = 0;
+            const int64_t ptr_off = g_off.tlsf_heap + g_off.heap_name_ptr;
+            const int64_t len_off = g_off.tlsf_heap + g_off.heap_name_len;
+            if (seh_copy(&name_ptr, pbytes + ptr_off, sizeof(name_ptr)) &&
+                seh_copy(&name_len, pbytes + len_off, sizeof(name_len)) &&
+                name_ptr && name_len > 0 && name_len <= 64) {
+                char buf[65]{};
+                if (seh_copy(buf, name_ptr, static_cast<size_t>(name_len))) {
+                    const std::string_view sv(buf, static_cast<size_t>(name_len));
+                    if (sv.find("Server") != std::string_view::npos) return StoreSide::Server;
+                    if (sv.find("Client") != std::string_view::npos) return StoreSide::Client;
+                }
             }
         }
     }
@@ -233,20 +237,21 @@ void* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(void* self, size_t size, size_t alig
         AllocatorStatsSnapshot stats{};
         const bool have_stats = read_allocator_stats(self, stats);
         uint32_t chunks = 0, pending_mips = 0;
-        (void)read_store_counters(st->store_ptr, chunks, pending_mips);
+        (void)read_store_counters(st->store_ptr.load(std::memory_order_acquire), chunks, pending_mips);
         const uint32_t pools = have_stats && stats.pool_count > 0 ? stats.pool_count : r.new_pool_count;
         const uint64_t cap = have_stats && stats.total_capacity_bytes > 0 ? stats.total_capacity_bytes : r.new_capacity_bytes;
         const uint64_t phys = have_stats
                                   ? compute_true_physical(stats.used_bytes, stats.live_alloc_count, pools)
                                   : 0ULL;
         KB_I("voxel store: expanded (side=%s, pools=%u, added=%llu MiB, capacity=%llu MiB, physical=%llu MiB, chunks=%u, osAvail=%llu MiB)",
-             side_label(st->side), pools, static_cast<unsigned long long>(r.added_bytes >> 20),
+             side_label(st->side.load(std::memory_order_acquire)), pools,
+             static_cast<unsigned long long>(r.added_bytes >> 20),
              static_cast<unsigned long long>(cap >> 20), static_cast<unsigned long long>(phys >> 20),
              chunks, static_cast<unsigned long long>(r.os_avail_phys >> 20));
         maybe_log_vanilla_exceeded(*st, pools, phys, chunks, pending_mips);
     }
 
-    if (!r.ptr && size > 0) {
+    if (!r.ptr && size > 0 && r.deny != PoolDeny::FrozenOrDestroying) {
         // Rate-limited ceiling log (never spam every tick under OOM).
         bool should_log = false;
         {
@@ -261,7 +266,7 @@ void* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(void* self, size_t size, size_t alig
             AllocatorStatsSnapshot stats{};
             (void)read_allocator_stats(self, stats);
             KB_W("voxel store: expansion capped/exhausted (side=%s, reason=%s, req=%zu B, pools=%u, capacity=%llu MiB, osAvail=%llu MiB)",
-                 side_label(st->side), deny_reason_text(r), size, stats.pool_count,
+                 side_label(st->side.load(std::memory_order_acquire)), deny_reason_text(r), size, stats.pool_count,
                  static_cast<unsigned long long>(stats.total_capacity_bytes >> 20),
                  static_cast<unsigned long long>(r.os_avail_phys >> 20));
         }
@@ -320,7 +325,7 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
         return;
     }
 
-    const StoreSide side = detect_store_side(alloc);
+    const StoreSide side = detect_store_side(alloc, orig_vt_ptr);
 
     std::lock_guard<std::mutex> reg_lock(g_reg_mu);
     if (g_orig_vtable_ptr != nullptr && g_orig_vtable_ptr != orig_vt_ptr) {
@@ -355,15 +360,16 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
 
     {
         std::lock_guard<std::mutex> grow_lock(free_slot->grow_mu);
-        free_slot->store_ptr = store;
+        free_slot->store_ptr.store(store, std::memory_order_relaxed);
         free_slot->orig_vtable_ptr = orig_vt_ptr;
         free_slot->orig_vt = vt;
         free_slot->primary_base = reinterpret_cast<uintptr_t>(primary_ptr);
         free_slot->primary_size = primary_size;
-        free_slot->side = side;
+        free_slot->side.store(side, std::memory_order_relaxed);
         free_slot->destroying = false;
         free_slot->next_step = kMinStepBytes;
-        free_slot->extra_pools.clear();
+        free_slot->extra_pools_head = nullptr;
+        free_slot->extra_pools_len = 0;
         free_slot->extra_pool_count.store(0u, std::memory_order_relaxed);
         free_slot->extra_pool_bytes.store(0ULL, std::memory_order_relaxed);
         free_slot->logged_vanilla_exceeded.store(false, std::memory_order_relaxed);
@@ -375,6 +381,7 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
     void* dyn_vt_ptr = static_cast<void*>(&g_dyn_vtable);
     if (!seh_copy(alloc, &dyn_vt_ptr, sizeof(dyn_vt_ptr))) {
         free_slot->alloc_ptr.store(nullptr, std::memory_order_release);
+        free_slot->store_ptr.store(nullptr, std::memory_order_release);
         KB_W("voxel store: failed to write dynamic TlsfAllocator vtable");
         return;
     }
@@ -394,8 +401,8 @@ void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEve
             if (slot.alloc_ptr.load(std::memory_order_acquire) == ev.self) {
                 WinOps ops{};
                 outcome = dynamic_destroy_impl(slot, ev.self, g_off, ops);
-                slot.store_ptr = nullptr;
                 slot.alloc_ptr.store(nullptr, std::memory_order_release);
+                slot.store_ptr.store(nullptr, std::memory_order_release);
                 had_slot = true;
                 break;
             }
@@ -428,7 +435,8 @@ void on_voxel_used_budget_after(gf::build::voxelUsedBudget::AfterEvent& ev) {
     const float ratio = compute_hud_ratio(true_phys, stats.total_capacity_bytes, os.safe_headroom, g_cfg.max_bytes);
     ev.set_result(ratio);
 
-    if (st->side == StoreSide::Server && !st->logged_vanilla_exceeded.load(std::memory_order_relaxed)) {
+    if (st->side.load(std::memory_order_acquire) == StoreSide::Server &&
+        !st->logged_vanilla_exceeded.load(std::memory_order_relaxed)) {
         uint32_t chunks = 0, pending_mips = 0;
         if (read_store_counters(store, chunks, pending_mips)) {
             maybe_log_vanilla_exceeded(*st, stats.pool_count, true_phys, chunks, pending_mips);
@@ -615,14 +623,15 @@ KilnResult voxel_store_stats_snapshot(KilnBuildVoxelStoreStats* out) {
     std::lock_guard<std::mutex> reg_lock(g_reg_mu);
     for (auto& slot : g_slots) {
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
-        if (!alloc || !slot.store_ptr) continue;
+        void* store = slot.store_ptr.load(std::memory_order_acquire);
+        if (!alloc || !store) continue;
 
-        StoreSide side = slot.side;
+        StoreSide side = slot.side.load(std::memory_order_acquire);
         if (side == StoreSide::Unknown) {
             void* srv = resolve_server_store();
-            if (srv && slot.store_ptr == srv) {
+            if (srv && store == srv) {
                 side = StoreSide::Server;
-                slot.side = side;
+                slot.side.store(side, std::memory_order_release);
             }
         }
         if (side != StoreSide::Server && side != StoreSide::Client) continue;
@@ -631,7 +640,7 @@ KilnResult voxel_store_stats_snapshot(KilnBuildVoxelStoreStats* out) {
         if (!read_allocator_stats(alloc, stats)) continue;
 
         uint32_t chunks = 0, pending_mips = 0;
-        (void)read_store_counters(slot.store_ptr, chunks, pending_mips);
+        (void)read_store_counters(store, chunks, pending_mips);
         const uint64_t true_phys = compute_true_physical(stats.used_bytes, stats.live_alloc_count, stats.pool_count);
 
         if (side == StoreSide::Server) {

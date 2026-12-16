@@ -1020,17 +1020,17 @@
         {
           "symbol": "build/VoxelStoreCreate",
           "mode": "steer",
-          "at": "native/services/build/voxel_store_dynamic.cpp:537"
+          "at": "native/services/build/voxel_store_dynamic.cpp:545"
         },
         {
           "symbol": "build/TlsfAllocatorDestroy",
           "mode": "steer",
-          "at": "native/services/build/voxel_store_dynamic.cpp:523"
+          "at": "native/services/build/voxel_store_dynamic.cpp:531"
         },
         {
           "symbol": "build/VoxelUsedBudget",
           "mode": "steer",
-          "at": "native/services/build/voxel_store_dynamic.cpp:551"
+          "at": "native/services/build/voxel_store_dynamic.cpp:559"
         }
       ],
       "writes": [
@@ -1059,16 +1059,16 @@
           "literals": [
             "native/services/build/voxel_store_dynamic.h:26 stock Solid VoxelStore primary size (38 MiB)",
             "native/services/build/voxel_store_dynamic.h:42 TlsfAllocator spinlock bit, AllowNull/DebugPoison flags, and poison word",
-            "native/services/build/voxel_store_dynamic.h:227 88-byte AllocatorStatsSnapshot layout cross-checked against sigdb offsets at boot"
+            "native/services/build/voxel_store_dynamic.h:228 88-byte AllocatorStatsSnapshot layout cross-checked against sigdb offsets at boot"
           ],
-          "at": "native/services/build/voxel_store_dynamic.cpp:286-380"
+          "at": "native/services/build/voxel_store_dynamic.cpp:291-385"
         }
       ],
       "evidence": [
-        "native/services/build/voxel_store_dynamic.h:133-197",
-        "native/services/build/voxel_store_dynamic.cpp:225-380",
-        "native/services/build/voxel_store_dynamic.cpp:498-575",
-        "managed/services/Kiln.Network/VoxelStoreGate.cs:143-232"
+        "native/services/build/voxel_store_dynamic.h:134-198",
+        "native/services/build/voxel_store_dynamic.cpp:229-384",
+        "native/services/build/voxel_store_dynamic.cpp:506-583",
+        "managed/services/Kiln.Network/VoxelStoreGate.cs:157-246"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.10. Default on (kiln/config/build.json voxelStoreDynamic: true, voxelStoreMaxMiB: 0 = uncapped). Fails closed to stock 38 MiB Solid VoxelStore if any symbol, constant, layout invariant, or 5-slot vtable check fails."

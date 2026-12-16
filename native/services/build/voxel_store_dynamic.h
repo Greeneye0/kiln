@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
-#include <vector>
+#include <new>
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
 #include <immintrin.h>
@@ -119,6 +119,7 @@ enum class PoolDeny : uint8_t {
     RequestTooLarge = 1,
     CapReached = 2,
     OsHeadroomExhausted = 3,
+    FrozenOrDestroying = 4,
 };
 
 struct PoolPlan {
@@ -322,35 +323,50 @@ inline void release_tlsf_spinlock(uint32_t* lock_word) noexcept {
     lock.exchange(0u, std::memory_order_seq_cst);
 }
 
-struct ExtraPool {
+struct ExtraPoolNode {
     void* base = nullptr;
     uint64_t size = 0;
     void* pool_handle = nullptr;
+    ExtraPoolNode* next = nullptr;
 };
 
 // Portable per-instance state + lock-ordered multi-pool TLSF operations.
 // Strict total lock order across the entire module: registry_mu -> slot.grow_mu -> [self + tlsf_spinlock].
 struct InstanceSlot {
     std::atomic<void*> alloc_ptr{nullptr};
-    void* store_ptr = nullptr;
+    std::atomic<void*> store_ptr{nullptr};
     void* orig_vtable_ptr = nullptr;
     TlsfVtable orig_vt{};
     uintptr_t primary_base = 0;
     uint64_t primary_size = 0;
-    StoreSide side = StoreSide::Unknown;
+    std::atomic<StoreSide> side{StoreSide::Unknown};
 
-    // Protected by grow_mu (reads of extra_pools in free() hold [self + tlsf_spinlock];
-    // writes to extra_pools hold BOTH grow_mu AND [self + tlsf_spinlock], with reserve() before spinlock!).
+    // Protected by grow_mu + [self + tlsf_spinlock]:
+    //   - Writes prepend a pre-allocated ExtraPoolNode under BOTH grow_mu and [self + tlsf_spinlock]
+    //     (node is allocated OUTSIDE the spinlock, never invalidates existing nodes -> zero UAF / zero alloc under spinlock).
+    //   - Reads in dynamic_free_impl walk extra_pools_head under [self + tlsf_spinlock] only.
     std::mutex grow_mu;
     bool destroying = false;
     uint64_t next_step = kMinStepBytes;
-    std::vector<ExtraPool> extra_pools;
+    ExtraPoolNode* extra_pools_head = nullptr;
+    size_t extra_pools_len = 0;
 
     // Lock-free telemetry & rate-limit state
     std::atomic<uint32_t> extra_pool_count{0};
     std::atomic<uint64_t> extra_pool_bytes{0};
     std::atomic<bool> logged_vanilla_exceeded{false};
     uint64_t last_exhausted_log_ms = 0;
+
+    ~InstanceSlot() noexcept {
+        ExtraPoolNode* cur = extra_pools_head;
+        extra_pools_head = nullptr;
+        extra_pools_len = 0;
+        while (cur) {
+            ExtraPoolNode* next = cur->next;
+            delete cur;
+            cur = next;
+        }
+    }
 };
 
 struct ExpandOutcome {
@@ -389,11 +405,17 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
 
     auto* base = static_cast<uint8_t*>(self);
     auto* is_frozen = base + off.tlsf_is_frozen;
-    if (*is_frozen != 0) return out;
+    if (*is_frozen != 0) {
+        out.deny = PoolDeny::FrozenOrDestroying;
+        return out;
+    }
 
     // Slow path: serialize expansion attempts per instance.
     std::lock_guard<std::mutex> grow_lock(st.grow_mu);
-    if (st.destroying || *is_frozen != 0) return out;
+    if (st.destroying || *is_frozen != 0) {
+        out.deny = PoolDeny::FrozenOrDestroying;
+        return out;
+    }
 
     // Re-check allocation in case another thread expanded while we waited on grow_mu.
     if (void* p = st.orig_vt.alloc(self, size, align, safe_flags, tag)) {
@@ -415,10 +437,9 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
             return out;
         }
 
-        // Pre-reserve vector storage BEFORE acquiring the TLSF spinlock (zero C++ heap alloc under spinlock!).
-        try {
-            st.extra_pools.reserve(st.extra_pools.size() + 1);
-        } catch (...) {
+        // Pre-allocate list node OUTSIDE the TLSF spinlock (zero C++ heap alloc under spinlock, zero reallocation UAF!).
+        auto* node = new (std::nothrow) ExtraPoolNode{nullptr, plan.pool_bytes, nullptr, nullptr};
+        if (!node) {
             out.virtual_alloc_failed = true;
             return out;
         }
@@ -426,6 +447,7 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
         // VirtualAlloc runs strictly OUTSIDE the TLSF spinlock.
         void* mem = ops.virtual_alloc(plan.pool_bytes);
         if (!mem) {
+            delete node;
             out.virtual_alloc_failed = true;
             return out;
         }
@@ -437,6 +459,7 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
         void* pool_handle = control ? ops.tlsf_add_pool(control, mem, plan.pool_bytes) : nullptr;
         if (!pool_handle) {
             release_tlsf_spinlock(spinlock_word);
+            delete node;
             ops.virtual_free(mem);
             out.tlsf_add_pool_failed = true;
             return out;
@@ -453,9 +476,14 @@ inline ExpandOutcome dynamic_alloc_impl(InstanceSlot& st, void* self, size_t siz
         if (new_committed > *peak_committed_ptr) *peak_committed_ptr = new_committed;
         const uint64_t new_capacity = (*cap_ptr += plan.pool_bytes);
 
-        st.extra_pools.push_back({mem, plan.pool_bytes, pool_handle});
+        node->base = mem;
+        node->size = plan.pool_bytes;
+        node->pool_handle = pool_handle;
+        node->next = st.extra_pools_head;
+        st.extra_pools_head = node;
+        ++st.extra_pools_len;
         st.next_step = plan.next_step_after;
-        st.extra_pool_count.store(static_cast<uint32_t>(st.extra_pools.size()), std::memory_order_release);
+        st.extra_pool_count.store(static_cast<uint32_t>(st.extra_pools_len), std::memory_order_release);
         st.extra_pool_bytes.fetch_add(plan.pool_bytes, std::memory_order_release);
 
         release_tlsf_spinlock(spinlock_word);
@@ -490,9 +518,9 @@ inline void dynamic_free_impl(InstanceSlot& st, void* self, void* ptr, uint8_t t
 
     // Wild-pointer safety guard (fail-closed): only call tlsf_free on pointers inside our own extraPools.
     bool owned = false;
-    for (const auto& ep : st.extra_pools) {
-        const uintptr_t pbase = reinterpret_cast<uintptr_t>(ep.base);
-        if (addr >= pbase + kTlsfAllocOverhead && (addr - pbase) < ep.size) {
+    for (const ExtraPoolNode* ep = st.extra_pools_head; ep != nullptr; ep = ep->next) {
+        const uintptr_t pbase = reinterpret_cast<uintptr_t>(ep->base);
+        if (addr >= pbase + kTlsfAllocOverhead && (addr - pbase) < ep->size) {
             owned = true;
             break;
         }
@@ -530,9 +558,9 @@ inline void dynamic_free_impl(InstanceSlot& st, void* self, void* ptr, uint8_t t
 template <typename Ops>
 inline DestroyOutcome dynamic_destroy_impl(InstanceSlot& st, void* self, const Offsets& off, Ops& ops) noexcept {
     DestroyOutcome out{};
-    out.side = st.side;
+    out.side = st.side.load(std::memory_order_acquire);
 
-    std::vector<ExtraPool> to_free;
+    ExtraPoolNode* to_free = nullptr;
     {
         std::lock_guard<std::mutex> grow_lock(st.grow_mu);
         auto* base = static_cast<uint8_t*>(self);
@@ -543,16 +571,20 @@ inline DestroyOutcome dynamic_destroy_impl(InstanceSlot& st, void* self, const O
         // Restore original vtable pointer at [self + 0].
         std::memcpy(self, &st.orig_vtable_ptr, sizeof(st.orig_vtable_ptr));
 
-        to_free.swap(st.extra_pools);
+        to_free = st.extra_pools_head;
+        st.extra_pools_head = nullptr;
+        out.released_pools = st.extra_pools_len;
+        st.extra_pools_len = 0;
+
         auto* pool_count_ptr = reinterpret_cast<uint32_t*>(base + off.abs_pool_count());
         auto* committed_ptr = reinterpret_cast<uint64_t*>(base + off.abs_committed());
         auto* capacity_ptr = reinterpret_cast<uint64_t*>(base + off.abs_capacity());
 
-        for (const auto& ep : to_free) {
+        for (const ExtraPoolNode* ep = to_free; ep != nullptr; ep = ep->next) {
             if (*pool_count_ptr > 1u) --(*pool_count_ptr);
-            *committed_ptr = (*committed_ptr >= ep.size) ? (*committed_ptr - ep.size) : 0ULL;
-            *capacity_ptr = (*capacity_ptr >= ep.size) ? (*capacity_ptr - ep.size) : 0ULL;
-            out.released_bytes += ep.size;
+            *committed_ptr = (*committed_ptr >= ep->size) ? (*committed_ptr - ep->size) : 0ULL;
+            *capacity_ptr = (*capacity_ptr >= ep->size) ? (*capacity_ptr - ep->size) : 0ULL;
+            out.released_bytes += ep->size;
         }
         st.extra_pool_count.store(0u, std::memory_order_release);
         st.extra_pool_bytes.store(0ULL, std::memory_order_release);
@@ -560,9 +592,11 @@ inline DestroyOutcome dynamic_destroy_impl(InstanceSlot& st, void* self, const O
         release_tlsf_spinlock(spinlock_word);
     }
 
-    out.released_pools = to_free.size();
-    for (const auto& ep : to_free) {
-        if (ep.base) ops.virtual_free(ep.base);
+    while (to_free) {
+        ExtraPoolNode* next = to_free->next;
+        if (to_free->base) ops.virtual_free(to_free->base);
+        delete to_free;
+        to_free = next;
     }
     return out;
 }

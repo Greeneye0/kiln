@@ -105,6 +105,20 @@ internal static unsafe class VoxelStoreGate
     private static IDisposable? _admission;
     private static bool _wasOverEnvelope;
 
+    static VoxelStoreGate()
+    {
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try
+        {
+            Events.On<ServerStoppingEvent>(_ =>
+            {
+                lock (Lock) _wasOverEnvelope = false;
+            });
+        }
+        finally { ModContext.CurrentMod = previous; }
+    }
+
     /// <summary>Tests: supplies a synthetic snapshot instead of reading kiln.build.</summary>
     internal static Func<Snapshot?>? TestStatsProvider { get; set; }
 
@@ -179,11 +193,15 @@ internal static unsafe class VoxelStoreGate
         return EvaluateHandshake(in s, client);
     }
 
+    /// <summary>Overflow-safe MiB ceiling (at least 1 MiB for user-facing messages).</summary>
+    internal static ulong CeilMiB(ulong bytes) =>
+        Math.Max(1UL, (bytes >> 20) + ((bytes & ((1UL << 20) - 1UL)) != 0 ? 1UL : 0UL));
+
     internal static string? EvaluateHandshake(in Snapshot server, IReadOnlyDictionary<string, string> client)
     {
         if (!IsOverVanillaEnvelope(in server)) return null;
 
-        var physMiB = Math.Max(1UL, (server.ServerTruePhysical + ((1UL << 20) - 1UL)) >> 20);
+        var physMiB = CeilMiB(server.ServerTruePhysical);
         if (!client.TryGetValue(KeyDynamic, out var dyn) || !string.Equals(dyn, "1", StringComparison.Ordinal))
         {
             return $"This world uses {physMiB} MiB ({server.ServerChunks.ToString("N0", CultureInfo.InvariantCulture)} chunks) of voxel data, " +
@@ -232,34 +250,57 @@ internal static unsafe class VoxelStoreGate
     internal static void ServerTick()
     {
         var serverRole = NetEngine.TestServerRole ?? ((NetNative.ReadStatus()?.Roles ?? 0) & NetNative.RoleServer) != 0;
-        if (!serverRole) return;
-
-        if (_admission is null)
+        if (!serverRole)
         {
+            lock (Lock) _wasOverEnvelope = false;
+            return;
+        }
+
+        bool needAdmission;
+        lock (Lock) needAdmission = _admission is null;
+        if (needAdmission)
+        {
+            IDisposable reg;
             try
             {
-                _admission = NetAdmission.Require(AdmissionHolder, static () => VanillaAllowed(), VanillaRefusalReason);
+                reg = NetAdmission.Require(AdmissionHolder, static () => VanillaAllowed(), VanillaRefusalReason);
             }
             catch (Exception e)
             {
-                _admission = NoOp.Instance;
+                reg = NoOp.Instance;
                 NetEngine.Log(LogLevel.Warn, $"voxel store: could not register vanilla admission rule: {e.Message}");
             }
+            IDisposable? duplicate = null;
+            lock (Lock)
+            {
+                if (_admission is null) _admission = reg;
+                else duplicate = reg;
+            }
+            try { duplicate?.Dispose(); } catch { }
         }
 
         var snap = ReadSnapshot();
         var over = snap is { } s && IsOverVanillaEnvelope(in s);
         if (!over)
         {
-            _wasOverEnvelope = false;
+            bool wasOver;
+            lock (Lock)
+            {
+                wasOver = _wasOverEnvelope;
+                _wasOverEnvelope = false;
+            }
+            if (wasOver) NetEngine.AdmissionChanged = true;
             return;
         }
-        if (_wasOverEnvelope) return;
-        _wasOverEnvelope = true;
+        lock (Lock)
+        {
+            if (_wasOverEnvelope) return;
+            _wasOverEnvelope = true;
+        }
         NetEngine.AdmissionChanged = true;
 
         var st = snap!.Value;
-        var physMiB = Math.Max(1UL, (st.ServerTruePhysical + ((1UL << 20) - 1UL)) >> 20);
+        var physMiB = CeilMiB(st.ServerTruePhysical);
         var incompatible = FindIncompatibleConnectedPeers();
         if (incompatible.Count > 0)
         {

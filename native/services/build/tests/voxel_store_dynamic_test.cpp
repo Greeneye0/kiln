@@ -26,11 +26,11 @@ using namespace kb::vstore_dyn;
 
 namespace {
 
-int g_checks = 0;
+std::atomic<int> g_checks{0};
 
 #define CHECK(cond)                                                                                   \
     do {                                                                                              \
-        ++g_checks;                                                                                   \
+        g_checks.fetch_add(1, std::memory_order_relaxed);                                             \
         if (!(cond)) {                                                                                \
             std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                      \
             std::exit(1);                                                                             \
@@ -461,6 +461,7 @@ struct MockHostOps {
     std::atomic<uint64_t> total_frees{0};
     OsMemBudget budget = compute_os_budget(32ULL << 30, 20ULL << 30, 24ULL << 30);
     bool fail_valloc = false;
+    bool fail_add_pool = false;
 
     OsMemBudget query_os_budget() noexcept { return budget; }
 
@@ -491,6 +492,7 @@ struct MockHostOps {
     }
 
     void* tlsf_add_pool(void* control, void* mem, uint64_t bytes) noexcept {
+        if (fail_add_pool) return nullptr;
         return static_cast<MockTlsfControl*>(control)->add_pool(mem, bytes);
     }
 
@@ -535,10 +537,11 @@ struct Harness {
         slot.orig_vt = g_mock_orig_vt;
         slot.primary_base = reinterpret_cast<uintptr_t>(primary_mem);
         slot.primary_size = primary_bytes;
-        slot.side = StoreSide::Server;
+        slot.side.store(StoreSide::Server, std::memory_order_relaxed);
         slot.destroying = false;
         slot.next_step = kMinStepBytes;
-        slot.extra_pools.clear();
+        CHECK(slot.extra_pools_head == nullptr);
+        CHECK(slot.extra_pools_len == 0);
         slot.extra_pool_count.store(0);
         slot.extra_pool_bytes.store(0);
         slot.alloc_ptr.store(&alloc);
@@ -605,11 +608,12 @@ void test_single_thread_expand_free_poison_and_reload() {
         CHECK(g_wild_free_forwarded.load() == before_wild + 1);
         CHECK(h.alloc.stats.live_alloc_count == ptrs.size());
 
-        // Verify is_frozen blocks expansion cleanly.
+        // Verify is_frozen blocks expansion cleanly with FrozenOrDestroying reason.
         h.alloc.is_frozen = 1;
         // Allocate something larger than remaining space in current pools:
         const auto frz = h.do_alloc(64ULL * kMiB);
         CHECK(frz.ptr == nullptr && !frz.expanded);
+        CHECK(frz.deny == PoolDeny::FrozenOrDestroying);
         h.alloc.is_frozen = 0;
 
         // Free all allocations across primary + extra pools; verify exact poison on cycle 1 and zero leaks.
@@ -718,6 +722,70 @@ void test_cap_and_virtual_alloc_failure_cleanly_return_null() {
     CHECK(vf.ptr == nullptr && vf.virtual_alloc_failed);
     CHECK(h.alloc.stats.pool_count == 1);
     (void)h.do_destroy();
+
+    // Also test tlsf_add_pool failure releasing VirtualAlloc mapping + node cleanly with 0 leaks.
+    h.ops.fail_valloc = false;
+    h.ops.fail_add_pool = true;
+    h.init(kVanillaSolidSize, kFlagAllowNull);
+    const auto apf = h.do_alloc(40ULL * kMiB);
+    CHECK(apf.ptr == nullptr && apf.tlsf_add_pool_failed);
+    CHECK(h.alloc.stats.pool_count == 1);
+    CHECK(h.ops.live_mappings.empty());
+    (void)h.do_destroy();
+}
+
+// Regression test for concurrent many-pool expansion + concurrent extra-pool frees (verifies intrusive
+// ExtraPoolNode list has zero reallocation UAF / zero data race even across 10+ dynamic pools).
+void test_concurrent_many_pool_growth_and_free_stress() {
+    Harness h;
+    // Clamp every expansion slab to 4 MiB via tight OS headroom (16 GiB total -> 2 GiB reserve; 2052 MiB avail -> 4 MiB headroom).
+    h.ops.budget = compute_os_budget(16ULL << 30, 2052ULL << 20, 2052ULL << 20);
+    // Start with a 4 MiB primary pool so 8 threads holding ~48 MiB force 11+ consecutive extra pools.
+    h.init(4ULL * kMiB, kFlagAllowNull);
+
+    constexpr int kThreads = 8;
+    constexpr int kRounds = 24;
+    std::atomic<bool> start{false};
+    std::atomic<int> phase1_done{0};
+    std::vector<std::thread> workers;
+    workers.reserve(kThreads);
+
+    for (int t = 0; t < kThreads; ++t) {
+        workers.emplace_back([&, t]() {
+            while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+            std::vector<void*> held;
+            held.reserve(kRounds);
+            for (int i = 0; i < kRounds; ++i) {
+                const size_t sz = 384ULL << 10;
+                auto r = h.do_alloc(sz, 16);
+                CHECK(r.ptr != nullptr);
+                auto* bytes = static_cast<uint8_t*>(r.ptr);
+                bytes[0] = static_cast<uint8_t>(t);
+                bytes[sz - 1] = static_cast<uint8_t>(i);
+                held.push_back(r.ptr);
+                // Continuously free older extra-pool pointers concurrently while other threads add new pools.
+                if (held.size() >= 3 && (i % 3 == 2)) {
+                    void* victim = held.front();
+                    held.erase(held.begin());
+                    h.do_free(victim);
+                }
+            }
+            phase1_done.fetch_add(1, std::memory_order_acq_rel);
+            while (phase1_done.load(std::memory_order_acquire) < kThreads) std::this_thread::yield();
+            for (void* p : held) h.do_free(p);
+        });
+    }
+
+    start.store(true, std::memory_order_release);
+    for (auto& w : workers) w.join();
+
+    CHECK(h.alloc.stats.pool_count >= 10);
+    CHECK(h.alloc.stats.live_alloc_count == 0);
+    CHECK(h.alloc.stats.used_bytes == 0);
+
+    const auto d = h.do_destroy();
+    CHECK(d.released_pools >= 9);
+    CHECK(h.ops.live_mappings.empty());
 }
 
 }  // namespace
@@ -730,6 +798,7 @@ int main() {
     test_single_thread_expand_free_poison_and_reload();
     test_multithreaded_concurrent_oom_stress();
     test_cap_and_virtual_alloc_failure_cleanly_return_null();
-    std::printf("voxel_store_dynamic_test: PASS (%d checks)\n", g_checks);
+    test_concurrent_many_pool_growth_and_free_stress();
+    std::printf("voxel_store_dynamic_test: PASS (%d checks)\n", g_checks.load(std::memory_order_relaxed));
     return 0;
 }
