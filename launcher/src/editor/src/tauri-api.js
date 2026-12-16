@@ -6,9 +6,12 @@
 import * as kiln from '../../api/commands';
 import { pickPaths } from '../../ui/DropZone';
 import * as sv2c from '../shared/sv2c-web.mjs';
-import { parseCharacter, buildCharacter, readCharacter, modDataIn } from '../shared/character.mjs';
+import { parseCharacter, buildCharacter, readCharacter, modDataIn, inventoryMatches } from '../shared/character.mjs';
 import * as know from '../shared/knowledge.mjs';
 import items from '../data/items.json';
+import capacities from '../data/backpack-capacities.json';
+import { inventoryLayout, inventoryPlace, keyOf } from '../shared/inventory.mjs';
+import { itemName } from './gamedata.js';
 import skills from '../data/skills.json';
 import { t } from './i18n.js';
 import { t as launcherT } from '../../i18n';
@@ -68,7 +71,12 @@ async function load(path, includeStorage = false) {
     character = r.character;
     if (mods.length) error = t('Este save guarda dados de um mod que o editor não sabe gravar ({mods}): somente leitura', { mods: mods.join(', ') });
     else if (r.unknownItems) error = t('Itens que o Kiln ainda não conhece neste save (de uma versão mais nova do jogo, de uma DLC ou de um mod que não está instalado): somente leitura');
-    else if (character._invUnsure) error = t('Inventário não lido com certeza neste save (mochila e barras): somente leitura');
+    else {
+      error = inventoryCollision(character);
+      if (!error && (character._invUnsure || !inventoryMatches(pc.payload, pc.head.readUInt32LE(10), character))) {
+        error = t('Inventário não lido com certeza neste save (mochila e barras): somente leitura');
+      }
+    }
   } catch (e) { error = e.message; }
   let knowledge = null;
   const pk = save.blocks.find((b) => b.name === 'player_knowledge');
@@ -96,6 +104,7 @@ function publicModel(path, modified, s) {
     path, name: sv2c.characterName(s.save), modified, error: s.error, readOnly: !c,
     level: c?.level, xp: c?.xp, skills: c?.skills ?? [], equipment: c?.equipment ?? [], main: c?.main ?? [], extra: c?.extra ?? [],
     knowledge: s.knowledge?.entries ?? null,
+    mainPages: c?.mainPages, backpackPages: c?.backpackPages,
     equipMask: c?._equipMask ?? 0, // posiciona cada peça no espaço certo do boneco
     // Kiln: the inventory's place in the save is a guess (shared/character.mjs): read-only, and the Inventory tab says
     // so when it read empty
@@ -103,6 +112,21 @@ function publicModel(path, modified, s) {
     storage: s.storage,
     blocks: s.save.blocks.map((b) => ({ name: b.name, size: b.payload ? b.payload.length : b.size })),
   };
+}
+
+function inventoryCollision(m) {
+  for (const container of ['main', 'extra']) {
+    const slots = new Map();
+    for (const e of m[container]) {
+      const other = slots.get(e.slot);
+      if (other) {
+        const place = inventoryPlace(inventoryLayout(m, items, capacities), keyOf(container, e.slot), launcherT);
+        return `${t('Dois itens no mesmo espaço do inventário')} · ${place} · ${itemName(other.itemId)} / ${itemName(e.itemId)}`;
+      }
+      slots.set(e.slot, e);
+    }
+  }
+  return null;
 }
 
 function checkModel(m) {
@@ -116,8 +140,8 @@ function checkModel(m) {
       if (!itemLevelsFit(e)) throw new Error(launcherT('editor.inspector.invalidLevels'));
     }
   }
-  const slots = m.main.map((e) => e.slot);
-  if (new Set(slots).size !== slots.length) throw new Error(t('Dois itens no mesmo espaço do inventário'));
+  const collision = inventoryCollision(m);
+  if (collision) throw new Error(collision);
   if (m.knowledge) {
     for (const k of m.knowledge) {
       if (!ints(k.id, 0xffffffff) || !ints(k.value, 0xffffffff)) throw new Error(t('Entrada de conhecimento inválida'));
@@ -166,9 +190,14 @@ export default {
     if (await invoke('game_running')) throw new Error(t('Feche o Enshrouded antes de salvar: o jogo sobrescreveria a edição.'));
     const s = sessions.get(path);
     if (!s?.character) throw new Error(t('Save não aberto para edição'));
+    if (s.error) throw new Error(s.error);
     checkModel(model);
     const c = { ...s.character, level: model.level, xp: model.xp, skills: model.skills, equipment: model.equipment, main: model.main, extra: model.extra };
     const payload = buildCharacter(c);
+    const pc = s.save.blocks.find((b) => b.name === 'player_character');
+    if (!inventoryMatches(payload, pc.head.readUInt32LE(10), c)) {
+      throw new Error(t('Inventário não lido com certeza neste save (mochila e barras): somente leitura'));
+    }
     parseCharacter(payload, isItem, isSkill, ehEquipavel); // confere que o bloco novo é lido de volta
     const pk = mudouConhecimento(s, model) ? know.buildBlock({ ...s.knowledge, entries: model.knowledge }) : null;
     const blocks = s.save.blocks.map((b) => {

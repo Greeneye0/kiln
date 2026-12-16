@@ -1,4 +1,5 @@
 import { Buffer } from 'buffer';
+import { readExactCharacter } from './character-exact.mjs';
 // Bloco 'player_character' do save do personagem.
 //
 // 0x00..0x3a  aparência e escalas (preservado como está)
@@ -97,7 +98,7 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null) {
     const broken = []; // where headers that read some entries but not all start
     for (let s = from + 4; s < p.length; s++) {
       const pages = p[s - 4], mc = p[s - 3], groups = p[s - 2], ec = p[s - 1];
-      if (pages < 1 || pages > 16 || groups > 8 || (ec && !groups)) continue;
+      if (pages < 1 || pages > 16 || groups > 16 || (ec && !groups)) continue;
       let q = s, read = 0;
       for (; read < mc + ec; read++) {
         const e = readEntry(p, q, isItem);
@@ -164,6 +165,7 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null) {
     level, xp,
     skills,
     equipment: clean(equipment),
+    mainPages: p[invStart - 4], backpackPages: p[invStart - 2],
     main: clean(main),
     extra: clean(extra),
     _equipCount: equipment.length,
@@ -198,6 +200,23 @@ function ajustaEquipamento(mask, free, tirados) {
     nova &= ~(1 << bits[k]);
   }
   return { mask: nova >>> 0, free: free + tirados.length };
+}
+
+// A second scan can find the same false header inside a stack. Follow the actual wire
+// layout instead and require both containers to match the edit before writing a save.
+export function inventoryMatches(payload, version, model) {
+  let exact;
+  try { exact = readExactCharacter(payload, version); } catch { return false; }
+  for (const [container, pages] of [['main', 'mainPages'], ['extra', 'backpackPages']]) {
+    if (exact[pages] !== model[pages] || exact[container].length !== model[container].length) return false;
+    const expected = new Map(model[container].map(e => [e.slot, e]));
+    for (const { slot, itemId, count } of exact[container]) {
+      const entry = expected.get(slot);
+      if (slot >= exact[pages] * 8 || !entry || entry.itemId !== itemId || entry.count !== count) return false;
+      expected.delete(slot);
+    }
+  }
+  return true;
 }
 
 function buildCharacter(c) {
