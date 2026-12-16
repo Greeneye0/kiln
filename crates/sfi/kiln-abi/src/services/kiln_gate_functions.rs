@@ -85,6 +85,7 @@ pub const KILN_GF_STATE_UNAVAILABLE: u32 = 4;
 pub const KILN_GF_STATE_UNRESOLVED: u32 = 0;
 pub const KILN_GF_SUB_ADVANCED_MOD: u32 = 2;
 pub const KILN_GF_SUB_CHECKED: u32 = 1;
+pub const KILN_GF_SUB_NO_CALLER: u32 = 8;
 pub const KILN_GF_SUB_TYPED_ISOLATED: u32 = 4;
 pub const KILN_GF_TAP_MODIFY: u32 = 2;
 pub const KILN_GF_TAP_OBSERVE: u32 = 1;
