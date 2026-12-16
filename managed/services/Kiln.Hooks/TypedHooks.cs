@@ -278,6 +278,14 @@ public readonly unsafe ref struct SigCall
     /// <summary>Ends the call without the game's function: the result is what the handler set (zero otherwise; an
     /// sret buffer as the handler filled it). After <see cref="CallOriginal"/> it changes nothing.</summary>
     public void Skip() => _st->Skip = 1;
+
+    internal SigCallScope CaptureScope() => new(_f, _st, _sig);
+}
+
+internal readonly unsafe struct SigCallScope(HooksNative.CallFrame* frame, SigState* state, SigDescriptor sig)
+{
+    internal bool IsValid => frame != null && state != null;
+    internal SigCall Bind() => new(frame, state, sig);
 }
 
 /// <summary>A call frame for a typed direct call (the generated <c>Invoke</c>): the four integer and four float
