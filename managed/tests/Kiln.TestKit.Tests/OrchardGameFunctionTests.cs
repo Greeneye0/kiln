@@ -373,7 +373,7 @@ public sealed class OrchardGameFunctionTests
     public void DisabledCommunityLibrariesHostRefusesOrchardPackage()
     {
         var dir = RequirePackages();
-        using var kiln = new KilnHarness();
+        using var kiln = new KilnHarness(new KilnHarnessOptions { CommunityLibraries = false });
         var folder = Path.Combine(kiln.KilnDirectory, "orchard-disabled");
         ZipFile.ExtractToDirectory(Package(dir, "orchard"), folder);
         kiln.LoadFolder(folder);
