@@ -62,6 +62,7 @@ void Grid::configure(const Source& source, const Offsets& offsets, const char* o
         off = "kiln.build's voxel layout is incomplete on this build";
     off_reason_ = off ? off : "";
     pub_ = Published{};
+    clear_gen_.fetch_add(1, std::memory_order_release);
 }
 
 bool Grid::available() const {
@@ -82,6 +83,7 @@ void Grid::publish(const Published& p) {
 void Grid::clear() {
     std::lock_guard lock(mu_);
     pub_ = Published{};
+    clear_gen_.fetch_add(1, std::memory_order_release);
 }
 
 KilnResult Grid::grid_for_session(KilnOwner owner, uint64_t expected_session, KilnStr id, KilnBuildGridSpec* out) const {

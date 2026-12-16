@@ -31,7 +31,7 @@ namespace kmk::detail {
 
 struct TextCacheKey {
     bool valid = false;
-    uint64_t lang_gen = 0;     // content->text_language().generation (language, table, or Kiln text changes)
+    uint64_t lang_gen = 0;     // content->text_language().generation (language or table changes)
     uint32_t language = 0;     // effective language id (or text_info().language fallback)
     uint64_t content_gen = 0;  // content->status().generation (world load / pack reload)
     bool operator==(const TextCacheKey&) const = default;
@@ -91,7 +91,7 @@ struct LocaTextCache {
                 key = cur;
             }
             if (const auto it = entries.find(loca_id); it != entries.end()) return it->second;
-        } else if (!entries.empty()) {
+        } else if (!entries.empty() || key.valid) {
             entries.clear();
             key = {};
         }
@@ -120,7 +120,7 @@ struct LocaTextCache {
             }
             return {};
         }
-        if (rc == KILN_ERR_UNAVAILABLE) *unavailable = true;
+        if (rc == KILN_ERR_UNAVAILABLE || rc == KILN_ERR_WRONG_THREAD) *unavailable = true;
         *retry = true;
         return {};
     }
@@ -967,7 +967,7 @@ void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot) {
     g_had_game_rules = !rules.rules.empty();
     if (c.done && snapshot) {
         const auto catalog = g.catalog ? g.catalog->get() : nullptr;
-        const uint64_t catalog_id = catalog ? reinterpret_cast<uintptr_t>(catalog.get()) : 0;
+        const uint64_t catalog_id = catalog && g.catalog ? g.catalog->generation() : 0;
         g_snap_updater.update(
             g_game_pass.info(), g_content, catalog_id,
             [&](uint32_t type) -> std::string_view {
@@ -1466,13 +1466,13 @@ KilnResult game_rules_set(KilnOwner owner, const KilnMarkerGameRule* rules, uint
 KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail* rows, uint32_t capacity, uint32_t* count, uint64_t* step) {
     if (!count || (capacity && (!rows || rows[0].size < sizeof(KilnMarkerGameRowDetail)))) return KILN_ERR_INVALID_ARGUMENT;
     if (g.side != KILN_SIDE_CLIENT || !g_game_on || !g_game_identity) { *count = 0; return KILN_ERR_UNAVAILABLE; }
-    g_game_asked_ms = steady_ms();
+    g_game_asked_ms.store(std::max<uint64_t>(1, steady_ms()), std::memory_order_relaxed);
     return game_snapshot().copy_detail(rows, capacity, count, step);
 }
 
 KilnResult game_rows_copy(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step) {
     if (g.side != KILN_SIDE_CLIENT || !g_game_on) return KILN_ERR_UNAVAILABLE;
-    g_game_asked_ms = steady_ms();
+    g_game_asked_ms.store(std::max<uint64_t>(1, steady_ms()), std::memory_order_relaxed);
     return game_snapshot().copy(rows, capacity, count, step);
 }
 

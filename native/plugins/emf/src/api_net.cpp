@@ -48,7 +48,16 @@ std::recursive_mutex g_dispatch; // shutdown/world-stop waits for entered callba
 std::shared_ptr<wire::NetService> g_net;
 std::vector<Registration> g_channels;
 std::deque<Pending> g_pending;
+std::atomic<uint8_t> g_pending_mask{0}; // bitmask of world kinds with queued callbacks in g_pending (idle fast-path)
 std::deque<Outbound> g_out;
+
+void sync_pending_mask_locked() {
+    uint8_t mask = 0;
+    for (const Pending &p : g_pending)
+        if (p.kind < 8)
+            mask |= static_cast<uint8_t>(1u << p.kind);
+    g_pending_mask.store(mask, std::memory_order_release);
+}
 std::array<uint64_t, KILN_WORLD_KINDS> g_epoch{};
 std::array<bool, KILN_WORLD_KINDS> g_stopping{};
 uint64_t g_serial = 0; // identifies the service/connection generation even if an old call is still entered
@@ -282,8 +291,10 @@ std::shared_ptr<wire::NetService> make_service() {
     d.post = [serial](uint8_t kind, std::function<void(EmfWorld *)> fn) {
         std::lock_guard lock(g_mutex);
         if (g_running && serial == g_serial && kind < g_epoch.size() && !g_stopping[kind] &&
-            g_pending.size() < kMaxCallbacks)
+            g_pending.size() < kMaxCallbacks) {
             g_pending.push_back({kind, g_epoch[kind], now_ms(), std::move(fn)});
+            sync_pending_mask_locked();
+        }
     };
     d.now_ms = now_ms;
     d.log = [](const std::string &l) { logf(KILN_LOG_INFO, "EMF net: %s", l.c_str()); };
@@ -587,35 +598,44 @@ void net_server_pre() {
     }
 }
 void net_after_step(EmfWorld *w, uint8_t kind) {
-    if (!w || kind >= g_epoch.size() || !on_thread_of(w))
+    if (!w || kind >= g_epoch.size())
+        return;
+    const uint8_t bit = static_cast<uint8_t>(1u << kind);
+    const bool has_jobs = (g_pending_mask.load(std::memory_order_acquire) & bit) != 0;
+    const uint64_t t = (kind == EMF_WORLD_CLIENT && g_mods_check) ? now_ms() : 0;
+    const bool want_mods_check =
+        kind == EMF_WORLD_CLIENT && g_mods_check && (t - g_mods_tick_at.load(std::memory_order_relaxed) >= 1000);
+    if (!has_jobs && !want_mods_check)
+        return;
+    if (!on_thread_of(w))
         return;
     std::lock_guard dispatch(g_dispatch);
-    std::deque<Pending> jobs;
-    {
-        std::lock_guard lock(g_mutex);
-        for (auto it = g_pending.begin(); it != g_pending.end();) {
-            if (it->kind == kind) {
-                jobs.push_back(std::move(*it));
-                it = g_pending.erase(it);
-            } else
-                ++it;
-        }
-    }
-    for (auto &j : jobs) {
+    if ((g_pending_mask.load(std::memory_order_acquire) & bit) != 0) {
+        std::deque<Pending> jobs;
         {
             std::lock_guard lock(g_mutex);
-            if (!g_running || g_stopping[kind] || j.epoch != g_epoch[kind] || now_ms() - j.when > kExpireMs)
-                continue;
+            for (auto it = g_pending.begin(); it != g_pending.end();) {
+                if (it->kind == kind) {
+                    jobs.push_back(std::move(*it));
+                    it = g_pending.erase(it);
+                } else
+                    ++it;
+            }
+            sync_pending_mask_locked();
         }
-        j.fn(w);
+        for (auto &j : jobs) {
+            {
+                std::lock_guard lock(g_mutex);
+                if (!g_running || g_stopping[kind] || j.epoch != g_epoch[kind] || now_ms() - j.when > kExpireMs)
+                    continue;
+            }
+            j.fn(w);
+        }
     }
     // A joined game, once a second: its mod list goes to a server that has emf/mods (once per session, see ModsCheck).
-    if (kind == EMF_WORLD_CLIENT && g_mods_check) {
-        const uint64_t t = now_ms();
-        if (t - g_mods_tick_at.load() >= 1000) {
-            g_mods_tick_at = t;
-            g_mods_check->client_tick();
-        }
+    if (want_mods_check) {
+        g_mods_tick_at.store(t, std::memory_order_relaxed);
+        g_mods_check->client_tick();
     }
 }
 void net_world_stopping(uint8_t kind) {
@@ -628,6 +648,7 @@ void net_world_stopping(uint8_t kind) {
     g_stopping[kind] = true;
     // Both endpoints form one session. A host may stop its worlds in either order.
     g_pending.clear();
+    sync_pending_mask_locked();
     g_out.clear();
     if (kind == EMF_WORLD_SERVER)
         g_game_server.store(0, std::memory_order_release); // before the new service: it must not see the old server
@@ -659,6 +680,7 @@ void net_shutdown() {
         for (auto &e : g_epoch)
             ++e;
         g_pending.clear();
+        sync_pending_mask_locked();
         g_out.clear();
         g_channels.clear();
         g_net.reset();
@@ -703,5 +725,6 @@ void net_client_reset() {
     g_pending.erase(
         std::remove_if(g_pending.begin(), g_pending.end(), [](const Pending &p) { return p.kind == EMF_WORLD_CLIENT; }),
         g_pending.end());
+    sync_pending_mask_locked();
 }
 } // namespace kemf

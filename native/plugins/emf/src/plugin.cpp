@@ -45,7 +45,6 @@ std::string unsupported_reason(std::string_view id);
 std::string calls_json();
 std::string aliases_json();
 std::string commands_json();
-void markers_on_ready(bool any_mod_loaded);
 
 namespace {
 
@@ -120,18 +119,30 @@ std::string emf_in_process() {
 // ---------------------------------------------------------------------------------------------- ticks ---------
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     const uint32_t kind = tick ? tick->world_kind : KILN_WORLD_SERVER;
+    EmfWorld* w = world_of_kind(kind);
+    if (!w) return;
     if (g_loaded_mods.load(std::memory_order_relaxed) == 0) {
-        if (kind == KILN_WORLD_SERVER) commands_after_step(world_of_kind(kind), static_cast<uint8_t>(kind));
+        if (kind == KILN_WORLD_SERVER) {
+            // Built-in emf/mods join check (covers EML content packs too) and built-in EMF commands run without EMF mods.
+            net_after_step(w, static_cast<uint8_t>(kind));
+            commands_after_step(w, static_cast<uint8_t>(kind));
+        }
         return;
     }
-    dispatch_after_step(world_of_kind(kind), static_cast<uint8_t>(kind));
+    dispatch_after_step(w, static_cast<uint8_t>(kind));
 }
 
 void KILN_CALL on_world_post(const KilnTickInfo* tick, void* user) {
-    if (g_loaded_mods.load(std::memory_order_relaxed) == 0) return;
     const auto kind = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(user));
     (void)tick;
-    dispatch_after_step(world_of_kind(kind), static_cast<uint8_t>(kind));
+    EmfWorld* w = world_of_kind(kind);
+    if (!w) return;
+    if (g_loaded_mods.load(std::memory_order_relaxed) == 0) {
+        // Keep the built-in emf/mods join check running on client worlds even with zero EMF mods loaded.
+        if (kind == KILN_WORLD_CLIENT) net_after_step(w, static_cast<uint8_t>(kind));
+        return;
+    }
+    dispatch_after_step(w, static_cast<uint8_t>(kind));
 }
 
 void KILN_CALL on_pre(const KilnTickInfo*, void*) {
@@ -290,8 +301,10 @@ void install_ticks() {
     const KilnResult b = g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     if (a != KILN_OK || b != KILN_OK) logf(KILN_LOG_WARN, "server-world ticks unavailable (%d/%d): mods get no on_tick there", a, b);
     bool client_post_ok = false;
-    if (g_side == KILN_SIDE_CLIENT && g_loaded_mods.load(std::memory_order_relaxed) > 0) {
+    if (g_side == KILN_SIDE_CLIENT) {
+        const bool any_loaded = g_loaded_mods.load(std::memory_order_relaxed) > 0;
         for (uint32_t kind : {static_cast<uint32_t>(KILN_WORLD_CLIENT), static_cast<uint32_t>(KILN_WORLD_PREDICTION)}) {
+            if (!any_loaded && kind == KILN_WORLD_PREDICTION) continue;
             const KilnResult r = g_api->subscribe_world_tick(g_owner, kind, KILN_TICK_POST, &on_world_post,
                                                               reinterpret_cast<void*>(static_cast<uintptr_t>(kind)), &h);
             if (r != KILN_OK) logf(KILN_LOG_WARN, "world kind %u ticks unavailable (%d)", kind, r);

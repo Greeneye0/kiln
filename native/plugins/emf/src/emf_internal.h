@@ -324,6 +324,7 @@ void orders_world_stopping();                       // every move ends cancelled
 void orders_world_started();
 void orders_shutdown();                             // on_unload: kiln.creatures' holds of kiln-emf go
 void fill_markers(EmfApi* t);  // api_markers.cpp (v33 markers and v47 bars on kiln.markers), after fill_v40
+void markers_on_ready(bool any_mod_loaded);          // enables client-step game-marker type capture when any EMF mod loaded
 void markers_after_step(EmfWorld* w, uint8_t kind);  // queued server calls, follow and map retries
 void markers_world_stopping(uint8_t kind);           // that world's markers of every mod go
 void markers_shutdown();                             // releases every mod's kiln.markers owner

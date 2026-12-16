@@ -745,6 +745,39 @@ void a_note_does_not_outlive_a_disarm() {
     CHECK(t_cost_forget(KILN_WORLD_SERVER, kPlayer) == KILN_OK);
     CHECK(lazy_sub_count() == 0);
 }
+
+void active_to_idle_clears_stale_owners_and_marks_scan_stale() {
+    use_side(KILN_SIDE_SERVER);
+    CHECK(t_cost_wait(0) == KILN_OK);
+    CHECK(init(&api, 1));
+    CHECK(!g_shadow_active.server() && !g_shadow_active.client());
+
+    // Activate via shadow nodes and populate server + client owner mappings.
+    ShadowNode sn{};
+    sn.id = 0x9002u;
+    sn.cost = 1;
+    sn.max_level = 1;
+    set_tree({sn});
+    CHECK(g_shadow_active.server() && g_shadow_active.client());
+    Player p;
+    {
+        std::lock_guard lock(g_mu);
+        g_server_addrs = {{reinterpret_cast<uintptr_t>(p.ui), key_of(KILN_WORLD_SERVER, kPlayer)}};
+        g_client_addrs = {{reinterpret_cast<uintptr_t>(p.list), key_of(KILN_WORLD_CLIENT, kOther)}};
+        g_client_key.store(key_of(KILN_WORLD_CLIENT, kOther), std::memory_order_release);
+        publish_owners_locked();
+    }
+    g_server_scan_stale.store(false, std::memory_order_release);
+    CHECK(owner_of(p.ui) == key_of(KILN_WORLD_SERVER, kPlayer));
+    CHECK(owner_of(p.list) == key_of(KILN_WORLD_CLIENT, kOther));
+
+    // Removing the last shadow node transitions active -> idle and drops stale owner entries immediately.
+    set_tree({});
+    CHECK(!g_shadow_active.server() && !g_shadow_active.client());
+    CHECK(owner_of(p.ui) == 0 && owner_of(p.list) == 0);
+    CHECK(g_client_key.load(std::memory_order_acquire) == 0);
+    CHECK(g_server_scan_stale.load(std::memory_order_acquire));
+}
 }  // namespace
 }  // namespace kiln::skills::shadow
 
@@ -768,6 +801,7 @@ int main() {
     a_hook_that_does_not_install_leaves_the_build_without_shadow_nodes();
     a_faulted_hook_is_never_armed_again();
     a_note_does_not_outlive_a_disarm();
+    active_to_idle_clears_stale_owners_and_marks_scan_stale();
     std::printf("test_unlock_cost: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }

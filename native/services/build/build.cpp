@@ -44,10 +44,14 @@ std::atomic<bool> g_has_block_tick{false};
 std::atomic<bool> g_block_tick_dirty{false};
 std::atomic<bool> g_caps_dirty{true};
 uintptr_t g_caps_world = 0;
+uint64_t g_caps_session = 0;
 uint32_t g_caps_spawn_state = UINT32_MAX;
 bool g_caps_save_run = false;
+bool g_caps_lifecycle = false;
+bool g_caps_read = false;
 bool g_caps_write = false;
 tasks::Published g_last_tasks_published{};
+uint64_t g_last_tasks_clear_gen = 0;
 bool g_has_tasks_published = false;
 }  // namespace
 
@@ -142,15 +146,25 @@ void sync_block_tick() {
 }
 
 void refresh_caps_if_needed(uintptr_t sw, bool force) {
+    const uint64_t session =
+        g_world && g_world->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof(void*) &&
+                g_world->game_world_session
+            ? g_world->game_world_session(KILN_WORLD_SERVER)
+            : 0;
     const uint32_t spawn_state = g_spawn && g_spawn->world_state ? g_spawn->world_state() : UINT32_MAX;
     const bool save_run = g_spawn && g_spawn->world_state ? false : regions_save_running();
+    const bool lifecycle = regions_lifecycle_safe();
     const bool dirty = force || g_caps_dirty.load(std::memory_order_relaxed) || sw != g_caps_world ||
-                       spawn_state != g_caps_spawn_state || save_run != g_caps_save_run || F.write != g_caps_write;
+                       session != g_caps_session || spawn_state != g_caps_spawn_state || save_run != g_caps_save_run ||
+                       lifecycle != g_caps_lifecycle || F.read != g_caps_read || F.write != g_caps_write;
     if (!dirty) return;
     g_caps_dirty.store(false, std::memory_order_relaxed);
     g_caps_world = sw;
+    g_caps_session = session;
     g_caps_spawn_state = spawn_state;
     g_caps_save_run = save_run;
+    g_caps_lifecycle = lifecycle;
+    g_caps_read = F.read;
     g_caps_write = F.write;
     block_caps();
     props_scale_caps();
@@ -244,7 +258,7 @@ KilnResult shape_for(KilnOwner owner, const KilnBuildShape* s, KilnBuildResult* 
 }
 KilnResult place_for(KilnOwner owner, const KilnBuildProp* p, KilnEntity* out, const char* source) {
     if (p && p->size >= offsetof(KilnBuildProp, scale) + sizeof(float) && p->scale != 0.f && tick_thread())
-        refresh_caps_if_needed(server_world(), false);
+        refresh_caps_if_needed(server_world(), true);
     KilnEntity e = 0;
     const KilnResult rc = guarded("prop_place", [&] { return prop_place(p, &e); });
     if (out) *out = e;
@@ -415,16 +429,16 @@ KilnResult KILN_CALL t_prop_info(KilnEntity e, KilnBuildPropInfo* out) {
 }
 // since 33.x (api-geometry): prop extents (props.cpp, prop_bounds.h)
 KilnResult KILN_CALL t_prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
-    if (tick_thread()) refresh_caps_if_needed(server_world(), false);
+    if (tick_thread()) refresh_caps_if_needed(server_world(), true);
     return guarded("prop_geometry", [&] { return prop_geometry(e, out); });
 }
 KilnResult KILN_CALL t_prop_collider_bounds(KilnEntity e, KilnBuildPropGeometry* out) {
-    if (tick_thread()) refresh_caps_if_needed(server_world(), false);
+    if (tick_thread()) refresh_caps_if_needed(server_world(), true);
     return guarded("prop_collider_bounds", [&] { return prop_geometry(e, out, true); });
 }
 KilnResult KILN_CALL t_props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeometry* out, size_t cap,
                                          KilnBuildOverlapResult* r) {
-    if (tick_thread()) refresh_caps_if_needed(server_world(), false);
+    if (tick_thread()) refresh_caps_if_needed(server_world(), true);
     return guarded("props_overlapping", [&] { return props_overlapping(q, out, cap, r); });
 }
 KilnResult KILN_CALL t_bases(KilnBuildBase* out, size_t cap, size_t* count) {
@@ -569,11 +583,10 @@ void tasks_pre() {
         p.session = g_world->game_world_session(KILN_WORLD_SERVER);
         p.world = v->world, p.grid = v->grid, p.wrapper = v->wrapper, p.voxels = v->voxels;
     }
-    if (g_has_tasks_published && p.session == g_last_tasks_published.session && p.world == g_last_tasks_published.world &&
-        p.grid == g_last_tasks_published.grid && p.wrapper == g_last_tasks_published.wrapper &&
-        p.voxels == g_last_tasks_published.voxels)
-        return;
+    const uint64_t clear_gen = tasks::grid().clear_generation();
+    if (g_has_tasks_published && clear_gen == g_last_tasks_clear_gen && p == g_last_tasks_published) return;
     g_last_tasks_published = p;
+    g_last_tasks_clear_gen = clear_gen;
     g_has_tasks_published = true;
     tasks::grid().publish(p);
 }

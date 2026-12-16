@@ -10,42 +10,48 @@
 // Requests queue on any thread, run in the next sim step inside the program, and their callbacks run on the tick
 // thread in the following Pre. See native/core/abi/services/kiln_items.h and docs/re/items.md.
 #include <atomic>
+#include <cstdint>
 
 namespace kitems::detail {
 
-// Fast relaxed/acquire-release flags mirroring the service's mutex-guarded request/result queues so idle Pre ticks and
-// idle kiln_items program updates exit without acquiring g_mu. All writes happen under g_mu via sync().
+// Fast packed single-atomic flags mirroring the service's mutex-guarded request/result queues so idle Pre ticks and
+// idle kiln_items program updates exit without acquiring g_mu or observing torn combinations across queues.
+// All writes happen under g_mu via sync().
 struct QueueIdleFlags {
-    std::atomic<bool> pending{false};         // g_pending || g_move_pending || g_fuel_pending
-    std::atomic<bool> program_work{false};    // pending || !g_keeps.empty()
-    std::atomic<bool> fuel_work{false};       // !g_fuel_pending.empty() || !g_keeps.empty()
-    std::atomic<bool> move_pending{false};    // !g_move_pending.empty()
-    std::atomic<bool> done{false};            // !g_done.empty()
-    std::atomic<bool> fuel_done{false};       // !g_fuel_done.empty()
-    std::atomic<bool> move_done{false};       // !g_move_done.empty()
-    std::atomic<bool> refill_changes{false};  // any Keep with on_refill && !changed.empty()
+    static constexpr uint8_t kPending = 1u << 0;        // g_pending || g_move_pending || g_fuel_pending
+    static constexpr uint8_t kProgramWork = 1u << 1;    // pending || !g_keeps.empty()
+    static constexpr uint8_t kFuelWork = 1u << 2;       // !g_fuel_pending.empty() || !g_keeps.empty()
+    static constexpr uint8_t kMovePending = 1u << 3;    // !g_move_pending.empty()
+    static constexpr uint8_t kDone = 1u << 4;           // !g_done.empty()
+    static constexpr uint8_t kFuelDone = 1u << 5;       // !g_fuel_done.empty()
+    static constexpr uint8_t kMoveDone = 1u << 6;       // !g_move_done.empty()
+    static constexpr uint8_t kRefillChanges = 1u << 7;  // any Keep with on_refill && !changed.empty()
+
+    std::atomic<uint8_t> bits{0};
 
     void sync(bool has_give_take_pending, bool has_fuel_pending, bool has_move_pending, bool has_keeps,
               bool has_done, bool has_fuel_done, bool has_move_done, bool has_refill_changes) {
         const bool any_pending = has_give_take_pending || has_fuel_pending || has_move_pending;
-        pending.store(any_pending, std::memory_order_release);
-        program_work.store(any_pending || has_keeps, std::memory_order_release);
-        fuel_work.store(has_fuel_pending || has_keeps, std::memory_order_release);
-        move_pending.store(has_move_pending, std::memory_order_release);
-        done.store(has_done, std::memory_order_release);
-        fuel_done.store(has_fuel_done, std::memory_order_release);
-        move_done.store(has_move_done, std::memory_order_release);
-        refill_changes.store(has_refill_changes, std::memory_order_release);
+        uint8_t mask = 0;
+        if (any_pending) mask |= kPending;
+        if (any_pending || has_keeps) mask |= kProgramWork;
+        if (has_fuel_pending || has_keeps) mask |= kFuelWork;
+        if (has_move_pending) mask |= kMovePending;
+        if (has_done) mask |= kDone;
+        if (has_fuel_done) mask |= kFuelDone;
+        if (has_move_done) mask |= kMoveDone;
+        if (has_refill_changes) mask |= kRefillChanges;
+        bits.store(mask, std::memory_order_release);
     }
 
-    bool has_pending() const { return pending.load(std::memory_order_acquire); }
-    bool has_program_work() const { return program_work.load(std::memory_order_acquire); }
-    bool has_fuel_work() const { return fuel_work.load(std::memory_order_acquire); }
-    bool has_move_pending() const { return move_pending.load(std::memory_order_acquire); }
-    bool has_done() const { return done.load(std::memory_order_acquire); }
-    bool has_fuel_done() const { return fuel_done.load(std::memory_order_acquire); }
-    bool has_move_done() const { return move_done.load(std::memory_order_acquire); }
-    bool has_refill_changes() const { return refill_changes.load(std::memory_order_acquire); }
+    bool has_pending() const { return (bits.load(std::memory_order_acquire) & kPending) != 0; }
+    bool has_program_work() const { return (bits.load(std::memory_order_acquire) & kProgramWork) != 0; }
+    bool has_fuel_work() const { return (bits.load(std::memory_order_acquire) & kFuelWork) != 0; }
+    bool has_move_pending() const { return (bits.load(std::memory_order_acquire) & kMovePending) != 0; }
+    bool has_done() const { return (bits.load(std::memory_order_acquire) & kDone) != 0; }
+    bool has_fuel_done() const { return (bits.load(std::memory_order_acquire) & kFuelDone) != 0; }
+    bool has_move_done() const { return (bits.load(std::memory_order_acquire) & kMoveDone) != 0; }
+    bool has_refill_changes() const { return (bits.load(std::memory_order_acquire) & kRefillChanges) != 0; }
 };
 
 }  // namespace kitems::detail

@@ -367,9 +367,21 @@ static uint32_t rows_capacity;
 static uint64_t game_rows_step = 0;
 static uint32_t game_rows_calls = 0;
 static uint32_t game_rows_copy_calls = 0;
+static bool game_rows_grow_once = false;
 static KilnResult KILN_CALL f_game_rows(KilnMarkerGameRowDetail* out, uint32_t cap, uint32_t* n, uint64_t* step) {
     ++game_rows_calls;
-    if (out && cap) ++game_rows_copy_calls;
+    if (!n || (cap && (!out || out[0].size < sizeof(KilnMarkerGameRowDetail)))) return KILN_ERR_INVALID_ARGUMENT;
+    if (out && cap) {
+        ++game_rows_copy_calls;
+        if (game_rows_grow_once) {
+            game_rows_grow_once = false;
+            KilnMarkerGameRowDetail extra{};
+            extra.size = sizeof extra;
+            extra.entity = 401;
+            extra.marker.type = 0x3333u;
+            game_rows.push_back(extra);
+        }
+    }
     rows_capacity = cap;
     if (step) *step = game_rows_step;
     *n = static_cast<uint32_t>(game_rows.size());
@@ -439,6 +451,7 @@ static void fresh() {
     game_rows_step = 0;
     game_rows_calls = 0;
     game_rows_copy_calls = 0;
+    game_rows_grow_once = false;
     suppressed.clear();
     calls.clear();
     bound.clear();
@@ -932,6 +945,13 @@ static void test_types_throttling(const EmfApi& t) {
     game_rows_calls = game_rows_copy_calls = 0;
     CHECK(t.marker_types(nullptr, 0) == 2);
     CHECK(game_rows_calls == 2 && game_rows_copy_calls == 1);
+
+    // Snapshot growing between probe and copy (copy returns KILN_OK with *n > cap): retries at max cap without dropping rows.
+    game_rows_step = 430;
+    game_rows_grow_once = true;
+    game_rows_calls = game_rows_copy_calls = 0;
+    CHECK(t.marker_types(nullptr, 0) == 3);
+    CHECK(game_rows_calls == 3 && game_rows_copy_calls == 2 && rows_capacity == KILN_MARKERS_MAP_ROWS_MAX);
 
     // Reaching the 256-type cap stops background client-step polling until the world stops.
     game_rows.clear();

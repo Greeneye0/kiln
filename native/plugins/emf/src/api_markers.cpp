@@ -130,12 +130,11 @@ std::atomic<bool> g_types_full{false};               // g_seen_types reached 256
 std::atomic<uint64_t> g_types_next_ms{0};            // next client-step timestamp eligible to poll remember_types()
 
 const KilnMarkersMapApi* kmap() {  // g_mu held. Looked up once: services are published before any mod loads.
+    if (!g_api || !g_api->service) return nullptr;
     if (!g_kmap_looked) {
         g_kmap_looked = true;
-        const auto* t = g_api && g_api->service
-                            ? static_cast<const KilnMarkersMapApi*>(
-                                  g_api->service(kstr(KILN_MARKERS_MAP_SERVICE), KILN_MARKERS_MAP_VERSION))
-                            : nullptr;
+        const auto* t =
+            static_cast<const KilnMarkersMapApi*>(g_api->service(kstr(KILN_MARKERS_MAP_SERVICE), KILN_MARKERS_MAP_VERSION));
         g_kmap = t && t->header.size >= offsetof(KilnMarkersMapApi, game_rows_detail) + sizeof(t->game_rows_detail) &&
                          t->game_rows_detail
                      ? t
@@ -146,6 +145,7 @@ const KilnMarkersMapApi* kmap() {  // g_mu held. Looked up once: services are pu
 
 void remember_types() {  // g_mu held; native snapshot, never an engine read
     if (g_types_stopped || g_side == KILN_SIDE_SERVER || g_types_full.load(std::memory_order_relaxed)) return;
+    if (!g_api || !g_api->world || !g_api->world(KILN_WORLD_CLIENT)) return;
     const KilnMarkersMapApi* api = kmap();
     if (!api) return;
     uint32_t count = 0;
@@ -157,20 +157,23 @@ void remember_types() {  // g_mu held; native snapshot, never an engine read
         return;
     }
     if (step != 0 && step == g_types_step) return;
+    uint32_t cap = std::min(count, static_cast<uint32_t>(KILN_MARKERS_MAP_ROWS_MAX));
     uint32_t got = 0;
     uint64_t copy_step = 0;
     KilnResult rc = KILN_ERR_BUFFER_TOO_SMALL;
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        g_type_rows.resize(count);
+    for (int attempt = 0; attempt < 2 && cap > 0; ++attempt) {
+        g_type_rows.resize(cap);
+        for (auto& row : g_type_rows) row.size = sizeof row;
         got = 0;
         copy_step = 0;
-        rc = api->game_rows_detail(g_type_rows.data(), count, &got, &copy_step);
-        if (rc != KILN_ERR_BUFFER_TOO_SMALL || got <= count) break;
-        count = got;
+        rc = api->game_rows_detail(g_type_rows.data(), cap, &got, &copy_step);
+        if (rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) return;
+        if (got <= cap || cap == KILN_MARKERS_MAP_ROWS_MAX) break;
+        cap = KILN_MARKERS_MAP_ROWS_MAX;
     }
     if (rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) return;
     const uint32_t n = std::min(got, static_cast<uint32_t>(g_type_rows.size()));
-    if (rc == KILN_OK) {
+    if (rc == KILN_OK && (got <= g_type_rows.size() || g_type_rows.size() >= KILN_MARKERS_MAP_ROWS_MAX)) {
         if (copy_step != 0) g_types_step = copy_step;
         else if (step != 0) g_types_step = step;
     }
@@ -326,11 +329,11 @@ const char* check(const EmfMarker* m, Want* w) {
 
 // ---------------------------------------------------------------------------------------------- kiln.markers ---
 const KilnMarkersApi* km() {  // g_mu held. Looked up once: services are published before any mod loads.
+    if (!g_api || !g_api->service) return nullptr;
     if (!g_looked) {
         g_looked = true;
-        const auto* t = g_api && g_api->service
-                            ? static_cast<const KilnMarkersApi*>(g_api->service(kstr(KILN_MARKERS_SERVICE), KILN_MARKERS_VERSION))
-                            : nullptr;
+        const auto* t =
+            static_cast<const KilnMarkersApi*>(g_api->service(kstr(KILN_MARKERS_SERVICE), KILN_MARKERS_VERSION));
         g_km = t && t->header.size >= offsetof(KilnMarkersApi, set_local_ex) ? t : nullptr;
     }
     return g_km;
@@ -848,7 +851,7 @@ void markers_after_step(EmfWorld*, uint8_t kind) {
     // remembers types even before marker_types is first called, and never reads the dedicated server's catalog for it.
     // Poll at a modest 1 Hz cadence (< kiln.markers' 2 s keep window) instead of twice per 60 Hz client tick.
     if (kind == KILN_WORLD_CLIENT && g_side != KILN_SIDE_SERVER &&
-        g_capture_types.load(std::memory_order_relaxed) && !g_types_full.load(std::memory_order_relaxed)) {
+        g_capture_types.load(std::memory_order_acquire) && !g_types_full.load(std::memory_order_acquire)) {
         const uint64_t now = now_ms();
         const uint64_t next = g_types_next_ms.load(std::memory_order_relaxed);
         if (next == 0 || now >= next) {
@@ -956,6 +959,12 @@ void markers_shutdown() {
     {
         std::lock_guard lock(g_mu);
         k = g_km;
+        g_looked = false;
+        g_km = nullptr;
+        g_kmap_looked = false;
+        g_kmap = nullptr;
+        g_icons_gen = ~0ull;
+        g_icons.clear();
         for (const auto& [mod, st] : g_state) owners.push_back(mod->owner);
         g_state.clear();
         mini_clear_all();
