@@ -13,7 +13,7 @@ pub(super) fn check(input: &ScanInput<'_>, profile: Option<&ProfileFile>) -> Vec
     let side = if input.install.kind == GameKind::Server { RunSide::Server } else { RunSide::Client };
     let hosted = side == RunSide::Client && crate::profile::hosted_server_mods(game);
     let drops = crate::profile::managed_dropins(game, profile.is_none_or(|p| p.dropins.names(ModKind::Kiln)));
-    let mut selected = BTreeMap::new();
+    let mut selected = BTreeMap::<String, String>::new();
     let mut fixture = BTreeSet::new();
     let mut dedicated = BTreeSet::new();
     let mut include = |m: KilnManifest| {
@@ -26,7 +26,14 @@ pub(super) fn check(input: &ScanInput<'_>, profile: Option<&ProfileFile>) -> Vec
             libraries.provides.values().chain(libraries.uses.values()).any(|member| member.kind == "function") {
             dedicated.insert(m.id);
         } else {
-            selected.insert(m.id, m.api_version);
+            let replace = selected.get(&m.id).is_none_or(|prev| {
+                SemVersion::try_parse(&m.api_version)
+                    .zip(SemVersion::try_parse(prev))
+                    .is_none_or(|(next, cur)| next.compare(&cur).is_gt())
+            });
+            if replace {
+                selected.insert(m.id, m.api_version);
+            }
         }
     };
     let mut listed = BTreeSet::new();

@@ -132,12 +132,15 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
         ManifestSide process = ManifestSide.Server)
     {
         if (manifest.Libraries is not { } libraries) return null;
-        if (target is null || target.Api != actual || target.Format != 1 || target.Binding != libraries.Binding ||
-            target.BindingPin != libraries.BindingPin || !manifest.ApiRange.Satisfies(actual))
+        var exactApi = actual.ToString();
+        if (target is null || target.Api.ToString() != exactApi || target.Format != 1 || target.Binding != libraries.Binding ||
+            target.BindingPin != libraries.BindingPin || !manifest.ApiRange.Satisfies(actual) ||
+            (libraries.BindingPin == LibraryManifest.LocalPin
+                ? actual.IsPrerelease || actual.Build.Length != 0 || actual.Major != 0
+                : exactApi != LibraryManifest.FixtureApi))
             return $"Unavailable: {manifest.Id} {manifest.Version} needs library format 1 binding {libraries.Binding}. Verify the target runtime before loading.";
         if (libraries.Members.Any(m => m.Kind == "gameFunction") &&
-            (target.BindingPin != LibraryManifest.LocalPin || actual.IsPrerelease || actual.Major != 0 ||
-                actual < SemVersion.Parse(LibraryManifest.GameFunctionApi)))
+            (target.BindingPin != LibraryManifest.LocalPin || actual < SemVersion.Parse(LibraryManifest.GameFunctionApi)))
             return $"Unavailable: {manifest.Id} {manifest.Version} requires Kiln API {LibraryManifest.GameFunctionApi} for game functions. Verify the target runtime before loading.";
         if (!target.AllowTestMutations && libraries.Members.Any(m => m.Effect != "query" && m.Kind != "gameFunction"))
             return $"Unavailable: {manifest.Id} requires an unqualified mutation. Use a query-only integration.";

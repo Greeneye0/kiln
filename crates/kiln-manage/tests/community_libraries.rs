@@ -718,3 +718,36 @@ fn game_function_vectors_match_canonical_hashes_and_reject_invalid_modes_or_lega
     assert_eq!(resolve_with_target(&sky_pair, &env64, Some(&t64)).unwrap().order, ["skytime", "weatherlog"]);
     assert!(resolve_with_target(&sky_pair, &hosted_env, Some(&t64)).unwrap().order.is_empty());
 }
+
+#[test]
+fn migrate_preserves_0263_for_older_ranges_and_selects_0264_for_0264_ranges() {
+    use kiln_manage::{library::TempDir, library_tools::migrate};
+    let scratch = TempDir::new(&std::env::temp_dir(), "kiln-migrate-floor").unwrap();
+    let write = |name: &str, api: &str| {
+        let p = scratch.path().join(format!("{name}.json"));
+        std::fs::write(&p, format!(
+            r#"{{"id":"demo","version":"1.0.0","apiVersion":"{api}","gate":1,"entryAssembly":"Demo.dll"}}"#
+        )).unwrap();
+        p
+    };
+
+    // Ranges satisfied by 0.2.63 keep the 0.2.63 floor.
+    for api in ["0.2", "*", "0.2.63", ">=0.2.60"] {
+        let migrated = migrate(&write("ok63", api), Some(1), Some(1)).unwrap();
+        assert_eq!(parse_kiln(&migrated.manifest).unwrap().api_version, "0.2.63", "{api}: {}", migrated.manifest);
+    }
+
+    // Ranges requiring 0.2.64 migrate to the valid 0.2.64 local floor instead of failing.
+    for api in [">=0.2.64", "^0.2.64", "[0.2.64,0.3)", "=0.2.64", "0.2.64"] {
+        let migrated = migrate(&write("ok64", api), Some(1), Some(1))
+            .unwrap_or_else(|e| panic!("expected 0.2.64 migration for {api}: {e}"));
+        assert_eq!(parse_kiln(&migrated.manifest).unwrap().api_version, "0.2.64", "{api}: {}", migrated.manifest);
+    }
+
+    // Fixture stays exact prerelease; ranges excluding both 0.2.63 and 0.2.64 still fail.
+    let fixture = migrate(&write("fix", "=0.2.63-libraries.1"), Some(1), Some(1)).unwrap();
+    assert_eq!(parse_kiln(&fixture.manifest).unwrap().api_version, "=0.2.63-libraries.1", "{}", fixture.manifest);
+    for bad in [">=0.2.65", "0.2.65", "<=0.2.62", "=0.2.64-rc.1"] {
+        assert!(migrate(&write("bad", bad), Some(1), Some(1)).is_err(), "accepted {bad}");
+    }
+}

@@ -522,6 +522,72 @@ public sealed class LibraryGameFunctionTests : IDisposable
         // Verify the generated ProviderDouble actually compiles cleanly against Kiln.Api!
         (code, output) = CompileAssembly(dblDir, "OrchardDouble", [Path.Combine(dblDir, "Test.g.cs")]);
         Assert.True(code == 0, output);
+
+        // Also verify a client hook-only flat-record gameFunction double (no "call" mode) uses 0.2.64 + client side and compiles!
+        var clientProv = Path.Combine(_dir, "double-client-prov");
+        var clientManifest = """
+            {
+              "id": "orchard",
+              "version": "1.0.0",
+              "apiVersion": "0.2.64",
+              "side": "client",
+              "clients": "mod",
+              "gate": 1,
+              "entryAssembly": "OrchardClient.dll",
+              "libraries": {
+                "format": 1,
+                "binding": 1,
+                "provides": [
+                  {
+                    "name": "hud.banner",
+                    "version": "1.0.0",
+                    "kind": "gameFunction",
+                    "role": "client",
+                    "thread": "clientTick",
+                    "scope": "world",
+                    "effect": "query",
+                    "input": {
+                      "fields": [
+                        { "name": "label", "type": "text", "maxBytes": 64 },
+                        { "name": "count", "type": "u32" }
+                      ]
+                    },
+                    "output": "bool",
+                    "units": "bannerShown",
+                    "modes": ["before", "edit", "observe"]
+                  }
+                ]
+              }
+            }
+            """;
+        (code, output) = Generate(clientManifest, "orchard", subDir: "double-client-prov");
+        Assert.True(code == 0, output);
+
+        var clientDbl = Path.Combine(_dir, "double-client-out");
+        Directory.CreateDirectory(clientDbl);
+        var clientProj = Path.Combine(clientDbl, "stub.proj");
+        File.WriteAllText(clientProj, $"""
+            <Project>
+              <UsingTask TaskName="Kiln.Sdk.KilnLibraryKeys" AssemblyFile="{AppContext.BaseDirectory}Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" />
+              <Target Name="Generate">
+                <KilnLibraryKeys Source="{clientDbl}/kiln.mod.json" ModId="orchard" OutputFile="{clientDbl}/Test.g.cs"
+                  ReferenceFile="{clientDbl}/should-not-publish.json" TestContract="{clientProv}/orchard.contract.json"
+                  TestVersion="1.0.0" TestEntry="OrchardClientDouble.dll" TestManifestFile="{clientDbl}/test.json" />
+              </Target>
+            </Project>
+            """);
+        (code, output) = StubMsBuild.Run(clientProj, "-t:Generate");
+        Assert.True(code == 0, output);
+
+        var clientGenerated = File.ReadAllText(Path.Combine(clientDbl, "Test.g.cs"));
+        Assert.Contains("Reply_Hud_Banner", clientGenerated);
+        Assert.Contains("Source_Hud_Banner", clientGenerated);
+        Assert.Contains("LibraryGameSource<(string @label, uint @count), bool>", clientGenerated);
+        var clientTestManifest = JsonNode.Parse(File.ReadAllText(Path.Combine(clientDbl, "test.json")))!;
+        Assert.Equal("0.2.64", clientTestManifest["apiVersion"]!.GetValue<string>());
+        Assert.Equal("client", clientTestManifest["side"]!.GetValue<string>());
+        (code, output) = CompileAssembly(clientDbl, "OrchardClientDouble", [Path.Combine(clientDbl, "Test.g.cs")]);
+        Assert.True(code == 0, output);
     }
 
     [Fact]

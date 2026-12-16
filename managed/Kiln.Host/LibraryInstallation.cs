@@ -137,7 +137,7 @@ internal static class LibraryInstallation
                 loaded = existing.Length == 1 ? existing[0] : context.LoadFromAssemblyPath(path);
             }
 
-            return VerifyLoadedHooks(loaded, context, path, peMvid, expectedVersion, expectedApiVersion)
+            return VerifyLoadedHooks(loaded, context, path, peMvid, expectedVersion, expectedApiVersion, apiAssembly)
                 ? loaded : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException
@@ -200,27 +200,49 @@ internal static class LibraryInstallation
         }
         if (apiRefs != 1) return false;
 
-        var hasHooks = false;
+        bool hasHooks = false, hasAdapterAttach = false, hasAdapterCreate = false,
+            hasAdapterType = false, hasBridgeType = false;
         foreach (var handle in md.TypeDefinitions)
         {
             var type = md.GetTypeDefinition(handle);
-            if ((type.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public &&
-                (type.Attributes & (TypeAttributes.Abstract | TypeAttributes.Sealed)) == (TypeAttributes.Abstract | TypeAttributes.Sealed) &&
-                md.StringComparer.Equals(type.Namespace, "Kiln") &&
-                md.StringComparer.Equals(type.Name, "Hooks"))
+            if ((type.Attributes & TypeAttributes.VisibilityMask) != TypeAttributes.Public ||
+                !md.StringComparer.Equals(type.Namespace, "Kiln")) continue;
+            var staticClass = (type.Attributes & (TypeAttributes.Abstract | TypeAttributes.Sealed)) ==
+                (TypeAttributes.Abstract | TypeAttributes.Sealed);
+            var sealedClass = (type.Attributes & (TypeAttributes.Abstract | TypeAttributes.Sealed)) ==
+                TypeAttributes.Sealed;
+            if (staticClass && md.StringComparer.Equals(type.Name, "Hooks"))
             {
                 hasHooks = true;
-                break;
+            }
+            else if (staticClass && md.StringComparer.Equals(type.Name, "LibraryGameAdapter"))
+            {
+                foreach (var mh in type.GetMethods())
+                {
+                    var m = md.GetMethodDefinition(mh);
+                    if ((m.Attributes & MethodAttributes.MemberAccessMask) != MethodAttributes.Public ||
+                        (m.Attributes & MethodAttributes.Static) == 0) continue;
+                    if (md.StringComparer.Equals(m.Name, "Attach")) hasAdapterAttach = true;
+                    else if (md.StringComparer.Equals(m.Name, "Create")) hasAdapterCreate = true;
+                }
+            }
+            else if (sealedClass && md.StringComparer.Equals(type.Name, "LibraryGameAdapter`2"))
+            {
+                hasAdapterType = true;
+            }
+            else if (sealedClass && md.StringComparer.Equals(type.Name, "LibraryGameBridge`2"))
+            {
+                hasBridgeType = true;
             }
         }
-        if (!hasHooks) return false;
+        if (!hasHooks || !hasAdapterAttach || !hasAdapterCreate || !hasAdapterType || !hasBridgeType) return false;
 
         mvid = moduleMvid;
         return true;
     }
 
     private static bool VerifyLoadedHooks(Assembly loaded, AssemblyLoadContext expectedContext, string expectedPath,
-        Guid expectedMvid, Version expectedVersion, Version expectedApiVersion)
+        Guid expectedMvid, Version expectedVersion, Version expectedApiVersion, Assembly apiAssembly)
     {
         if (loaded.IsCollectible || loaded.IsDynamic) return false;
         if (AssemblyLoadContext.GetLoadContext(loaded) != expectedContext) return false;
@@ -245,6 +267,61 @@ internal static class LibraryInstallation
             return false;
 
         var hooksType = loaded.GetType("Kiln.Hooks", throwOnError: false);
-        return hooksType is { IsPublic: true, IsAbstract: true, IsSealed: true } && hooksType.Assembly == loaded;
+        var adapterStatic = loaded.GetType("Kiln.LibraryGameAdapter", throwOnError: false);
+        var adapterType = loaded.GetType("Kiln.LibraryGameAdapter`2", throwOnError: false);
+        var bridgeType = loaded.GetType("Kiln.LibraryGameBridge`2", throwOnError: false);
+        var attachResultType = loaded.GetType("Kiln.LibraryGameAttachResult`2", throwOnError: false);
+        var sigDescriptorType = loaded.GetType("Kiln.SigDescriptor", throwOnError: false);
+        if (hooksType is not { IsPublic: true, IsAbstract: true, IsSealed: true } || hooksType.Assembly != loaded ||
+            adapterStatic is not { IsPublic: true, IsAbstract: true, IsSealed: true } || adapterStatic.Assembly != loaded ||
+            adapterType is not { IsPublic: true, IsSealed: true, IsAbstract: false } || adapterType.Assembly != loaded ||
+            bridgeType is not { IsPublic: true, IsSealed: true, IsAbstract: false } || bridgeType.Assembly != loaded ||
+            attachResultType is not { IsPublic: true, IsSealed: true, IsAbstract: false } || attachResultType.Assembly != loaded ||
+            sigDescriptorType is not { IsPublic: true, IsSealed: true, IsAbstract: false } || sigDescriptorType.Assembly != loaded)
+            return false;
+
+        var modLibrariesType = apiAssembly.GetType("Kiln.ModLibraries", throwOnError: false);
+        var gameFunctionType = apiAssembly.GetType("Kiln.LibraryGameFunction`2", throwOnError: false);
+        var answerType = apiAssembly.GetType("Kiln.LibraryAnswer`1", throwOnError: false);
+        if (modLibrariesType is null || modLibrariesType.Assembly != apiAssembly ||
+            gameFunctionType is null || gameFunctionType.Assembly != apiAssembly ||
+            answerType is null || answerType.Assembly != apiAssembly)
+            return false;
+
+        bool hasAttach = false, hasCreate = false;
+        foreach (var method in adapterStatic.GetMethods(BindingFlags.Public | BindingFlags.Static))
+        {
+            if (!method.IsGenericMethodDefinition || method.GetGenericArguments() is not [var tReq, var tRep])
+                continue;
+            var parameters = method.GetParameters();
+            if (method.Name == "Attach" && parameters.Length == 5 &&
+                parameters[0].ParameterType == modLibrariesType &&
+                parameters[1].ParameterType.IsGenericType &&
+                parameters[1].ParameterType.GetGenericTypeDefinition() == gameFunctionType &&
+                parameters[2].ParameterType == sigDescriptorType &&
+                parameters[3].ParameterType == typeof(int) &&
+                parameters[4].ParameterType == tRep &&
+                method.ReturnType.IsGenericType &&
+                method.ReturnType.GetGenericTypeDefinition() == attachResultType)
+            {
+                hasAttach = true;
+            }
+            else if (method.Name == "Create" && parameters.Length == 3 &&
+                parameters[0].ParameterType == modLibrariesType &&
+                parameters[1].ParameterType.IsGenericType &&
+                parameters[1].ParameterType.GetGenericTypeDefinition() == gameFunctionType &&
+                parameters[2].ParameterType.IsGenericType &&
+                parameters[2].ParameterType.GetGenericTypeDefinition() == typeof(Func<,>) &&
+                parameters[2].ParameterType.GetGenericArguments() is [var fnReq, var fnRet] &&
+                fnReq == tReq &&
+                fnRet.IsGenericType &&
+                fnRet.GetGenericTypeDefinition() == answerType &&
+                method.ReturnType.IsGenericType &&
+                method.ReturnType.GetGenericTypeDefinition() == bridgeType)
+            {
+                hasCreate = true;
+            }
+        }
+        return hasAttach && hasCreate;
     }
 }

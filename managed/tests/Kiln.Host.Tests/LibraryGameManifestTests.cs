@@ -504,6 +504,85 @@ public sealed class LibraryGameManifestTests : ModsFixture
     }
 
     [Fact]
+    public void TargetRefusalMatchesRustRejectingBuildMetadataAndPrereleaseTargets()
+    {
+        var gfProvider = Manifest.Parse(OrchardProviderJson());
+        var market063 = Manifest.Parse(Fixture("market").Replace("=0.2.63-libraries.1", LibraryManifest.LocalApi));
+        var market064 = Manifest.Parse(Fixture("market").Replace("=0.2.63-libraries.1", LibraryManifest.GameFunctionApi));
+        var marketFixture = Manifest.Parse(Fixture("market"));
+
+        // Local targets must reject build metadata and prerelease runtimes across 0.2.63 and 0.2.64 manifests,
+        // matching Rust Target::refusal (exact canonical API string, !prerelease, build empty, major == 0).
+        var build64 = SemVersion.Parse("0.2.64+dev");
+        var build64Target = new LibraryTarget(build64, 1, 1) { BindingPin = LibraryManifest.LocalPin };
+        Assert.NotNull(LibraryTarget.Refusal(gfProvider, build64, build64Target));
+        Assert.NotNull(LibraryTarget.Refusal(market063, build64, build64Target));
+        Assert.NotNull(LibraryTarget.Refusal(market064, build64, build64Target));
+
+        // Mismatched build metadata between target.Api and actual must also fail closed.
+        var plain64 = SemVersion.Parse("0.2.64");
+        Assert.NotNull(LibraryTarget.Refusal(gfProvider, plain64, build64Target));
+        Assert.NotNull(LibraryTarget.Refusal(market063, plain64, build64Target));
+
+        // Prerelease runtime 0.2.65-rc.1 must be refused for local 0.2.63 and non-gameFunction 0.2.64 manifests too.
+        var pre65 = SemVersion.Parse("0.2.65-rc.1");
+        var pre65Target = new LibraryTarget(pre65, 1, 1) { BindingPin = LibraryManifest.LocalPin };
+        Assert.NotNull(LibraryTarget.Refusal(gfProvider, pre65, pre65Target));
+        Assert.NotNull(LibraryTarget.Refusal(market063, pre65, pre65Target));
+        Assert.NotNull(LibraryTarget.Refusal(market064, pre65, pre65Target));
+
+        // Fixture target preserves exact =0.2.63-libraries.1 while rejecting build metadata.
+        var fixtureExact = SemVersion.Parse(LibraryManifest.FixtureApi);
+        Assert.Null(LibraryTarget.Refusal(marketFixture, fixtureExact, LibraryTarget.Fixture));
+        var fixtureWithBuild = SemVersion.Parse(LibraryManifest.FixtureApi + "+dev");
+        Assert.NotNull(LibraryTarget.Refusal(marketFixture, fixtureWithBuild, LibraryTarget.Fixture with { Api = fixtureWithBuild }));
+        Assert.NotNull(LibraryTarget.Refusal(marketFixture, fixtureExact, LibraryTarget.Fixture with { Api = fixtureWithBuild }));
+    }
+
+    [Fact]
+    public void StalePre0264HooksAssemblyWithoutGameAdapterIsRejectedWhileInstalledHooksPasses()
+    {
+        var hostVersion = typeof(LibraryInstallation).Assembly.GetName().Version!;
+        var apiVersion = typeof(Mod).Assembly.GetName().Version!;
+        var apiAssembly = typeof(Mod).Assembly;
+
+        // Real installed Kiln.Hooks.dll beside Kiln.Host.dll passes verification.
+        Assert.NotNull(LibraryInstallation.Installed?.HooksService);
+
+        // A stale 0.2.63-era Kiln.Hooks.dll (same 0.2.0.0 AssemblyVersion, single Kiln.Api 0.2.0.0 ref,
+        // public static Kiln.Hooks type, no LibraryGameAdapter/LibraryGameBridge) MUST be rejected!
+        var staleBytes = EmitSyntheticHooksPe(hostVersion, apiVersion, includeGameAdapter: false);
+        using (var s = new MemoryStream(staleBytes))
+            Assert.False(LibraryInstallation.VerifyHooksPeMetadata(s, hostVersion, apiVersion, out _));
+
+        // Partial adapter missing LibraryGameBridge`2 must also be rejected before loading.
+        using (var s = new MemoryStream(EmitSyntheticHooksPe(hostVersion, apiVersion, includeBridgeType: false)))
+            Assert.False(LibraryInstallation.VerifyHooksPeMetadata(s, hostVersion, apiVersion, out _));
+
+        var staleDir = Directory.CreateTempSubdirectory("kiln-hooks-stale-").FullName;
+        var wrongApiDir = Directory.CreateTempSubdirectory("kiln-hooks-wrongapi-").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(staleDir, "Kiln.Hooks.dll"), staleBytes);
+            var guardAlc = new AssemblyLoadContext("hooks-stale-test", isCollectible: false);
+            Assert.Null(LibraryInstallation.ResolveHooksFromDirectory(guardAlc, staleDir, hostVersion, apiVersion, apiAssembly));
+
+            // A valid 0.2.64-shape PE must still be rejected by VerifyLoadedHooks if apiAssembly does not match.
+            File.WriteAllBytes(Path.Combine(wrongApiDir, "Kiln.Hooks.dll"), EmitSyntheticHooksPe(hostVersion, apiVersion));
+            var wrongApiAlc = new AssemblyLoadContext("hooks-wrongapi-test", isCollectible: false);
+            Assert.Null(LibraryInstallation.ResolveHooksFromDirectory(wrongApiAlc, wrongApiDir, hostVersion, apiVersion, typeof(object).Assembly));
+        }
+        finally
+        {
+            foreach (var dir in new[] { staleDir, wrongApiDir })
+            {
+                try { ModPackageCache.Delete(dir); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+        }
+    }
+
+    [Fact]
     public void ModeOrVersionMismatchReportsExactDifferenceDuringResolution()
     {
         var installed = LibraryInstallation.Installed!;
@@ -714,7 +793,8 @@ public sealed class LibraryGameManifestTests : ModsFixture
     }
 
     private static byte[] EmitSyntheticHooksPe(Version version, Version apiVersion,
-        string assemblyName = "Kiln.Hooks", bool includeHooksType = true, bool includeApiRef = true, string[]? pins = null)
+        string assemblyName = "Kiln.Hooks", bool includeHooksType = true, bool includeApiRef = true,
+        bool includeGameAdapter = true, bool includeBridgeType = true, string[]? pins = null)
     {
         var name = new AssemblyName(assemblyName) { Version = version };
         var asm = new PersistedAssemblyBuilder(name, typeof(object).Assembly);
@@ -745,6 +825,55 @@ public sealed class LibraryGameManifestTests : ModsFixture
             il.Emit(OpCodes.Ldnull);
             il.Emit(OpCodes.Ret);
             other.CreateType();
+        }
+        if (includeGameAdapter)
+        {
+            var sigDesc = module.DefineType("Kiln.SigDescriptor", TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class);
+            sigDesc.CreateType();
+
+            var attachResult = module.DefineType("Kiln.LibraryGameAttachResult`2", TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class);
+            attachResult.DefineGenericParameters("TRequest", "TReply");
+            attachResult.CreateType();
+
+            var adapterInst = module.DefineType("Kiln.LibraryGameAdapter`2", TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class);
+            adapterInst.DefineGenericParameters("TRequest", "TReply");
+            adapterInst.CreateType();
+
+            TypeBuilder? bridgeInst = null;
+            if (includeBridgeType)
+            {
+                bridgeInst = module.DefineType("Kiln.LibraryGameBridge`2", TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class);
+                bridgeInst.DefineGenericParameters("TRequest", "TReply");
+                bridgeInst.CreateType();
+            }
+
+            var adapterStatic = module.DefineType("Kiln.LibraryGameAdapter", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
+            var attach = adapterStatic.DefineMethod("Attach", MethodAttributes.Public | MethodAttributes.Static);
+            var attachArgs = attach.DefineGenericParameters("TRequest", "TReply");
+            attach.SetReturnType(attachResult.MakeGenericType(attachArgs[0], attachArgs[1]));
+            if (includeApiRef)
+                attach.SetParameters(typeof(ModLibraries), typeof(LibraryGameFunction<,>).MakeGenericType(attachArgs[0], attachArgs[1]),
+                    sigDesc, typeof(int), attachArgs[1]);
+            else
+                attach.SetParameters(typeof(object), typeof(object), sigDesc, typeof(int), attachArgs[1]);
+            var ail = attach.GetILGenerator();
+            ail.Emit(OpCodes.Ldnull);
+            ail.Emit(OpCodes.Ret);
+
+            var create = adapterStatic.DefineMethod("Create", MethodAttributes.Public | MethodAttributes.Static);
+            var createArgs = create.DefineGenericParameters("TRequest", "TReply");
+            create.SetReturnType(bridgeInst is not null
+                ? bridgeInst.MakeGenericType(createArgs[0], createArgs[1])
+                : typeof(object));
+            if (includeApiRef)
+                create.SetParameters(typeof(ModLibraries), typeof(LibraryGameFunction<,>).MakeGenericType(createArgs[0], createArgs[1]),
+                    typeof(Func<,>).MakeGenericType(createArgs[0], typeof(LibraryAnswer<>).MakeGenericType(createArgs[1])));
+            else
+                create.SetParameters(typeof(object), typeof(object), typeof(object));
+            var cil = create.GetILGenerator();
+            cil.Emit(OpCodes.Ldnull);
+            cil.Emit(OpCodes.Ret);
+            adapterStatic.CreateType();
         }
         using var ms = new MemoryStream();
         asm.Save(ms);

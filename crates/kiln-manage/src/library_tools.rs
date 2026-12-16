@@ -234,8 +234,10 @@ pub fn migrate(path: &Path, frozen: Option<u8>, proposed: Option<u8>) -> Result<
     // a local package. A local package must be rebuilt by the new SDK.
     let requested = if old.api_version == format!("={FIXTURE_API}") || old.api_version == GAME_FUNCTION_API {
         old.api_version.clone()
-    } else {
+    } else if api.satisfies(&SemVersion::parse(LOCAL_API)?) {
         LOCAL_API.to_string()
+    } else {
+        GAME_FUNCTION_API.to_string()
     };
     if !api.satisfies(&SemVersion::parse(requested.trim_start_matches('='))?) {
         return Err(Error::invalid("The existing API requirement excludes this preview. Review compatibility before migrating."));

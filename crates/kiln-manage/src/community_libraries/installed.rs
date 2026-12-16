@@ -315,4 +315,65 @@ mod tests {
         assert_eq!(finding63.args["reason"], "api");
         assert_eq!(finding63.args["mods"], "harvester, orchard");
     }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn duplicate_dropin_with_older_api_cannot_hide_0264_api_requirement_in_doctor() {
+        use crate::{bundle, game::{GameInstall, GameKind, PathMode, Platform}, install, task::NoProgress};
+        let orchard_raw = include_str!("../../../../schema/fixtures/libraries/game-functions/orchard.json");
+        let older_same_id = include_str!("../../../../mods/samples/Community/Local/Market/kiln.mod.json")
+            .replace("\"id\": \"market\"", "\"id\": \"orchard\"")
+            .replace("\"id\":\"market\"", "\"id\":\"orchard\"")
+            .replace("Market.dll", "Orchard.dll");
+        assert!(crate::manifest::parse_kiln(&older_same_id).is_ok());
+
+        let temp = TempDir::new(&std::env::temp_dir(), "kiln-gf-dup-doctor").unwrap();
+        let root = temp.path();
+        let stage = root.join("stage");
+        let game = root.join("game");
+        let dirs = DataDirs::at(root.join("data"));
+        fs::create_dir_all(stage.join("core/kiln/host")).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("enshrouded_server.exe"), b"MZ fixture").unwrap();
+        let server = GameInstall {
+            id: "gf-dup-server".into(), kind: GameKind::Server, path: game.clone(),
+            exe: "enshrouded_server.exe".into(), app_id: crate::SERVER_APP_ID, library: None,
+            platform: Platform::Proton, prefix: None, build_id: None, exe_sha256: None,
+            steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+        };
+        fs::write(stage.join(bundle::MANIFEST), json!({
+            "format":1, "kiln":crate::VERSION, "abi":1, "api":LOCAL_API, "dotnet":"10.0.14",
+            "components":{"core":{"sides":["server","client"],"default":true}},
+            "config":["kiln/kiln.json"]
+        }).to_string()).unwrap();
+        let proxy = crate::pe::build_test_dll(&["DirectInput8Create", "GetdfDIJoystick", "KilnProxyInfo"],
+            b"KilnProxy/2 0.2.0-dev+libraries\0");
+        fs::write(stage.join("core/dinput8.dll"), proxy).unwrap();
+        for name in ["kiln/kiln-core.dll", "kiln/host/Kiln.Host.dll", "kiln/host/Kiln.Api.dll"] {
+            fs::write(stage.join("core").join(name), name).unwrap();
+        }
+        fs::write(stage.join("core").join(MARKER), include_bytes!("../../../../managed/Kiln.Host/Kiln.Libraries.json")).unwrap();
+        fs::write(stage.join("core/kiln/kiln.json"), r#"{"mods":{"community_libraries":true}}"#).unwrap();
+        let zip = bundle::create(&stage, &root.join("out"), &bundle::CreateOptions {
+            source_date_epoch: 1_793_793_600, git: "abcdef3".into(),
+        }).unwrap();
+        let selected = bundle::import(&dirs, &zip).unwrap();
+        install::install(&dirs, &server, &selected.file, &install::InstallOptions::default(), &mut NoProgress).unwrap();
+        fs::write(game.join("kiln/kiln.json"), r#"{"mods":{"community_libraries":true}}"#).unwrap();
+
+        // First folder requires 0.2.64 (gameFunction); a later duplicate folder for the same id uses 0.2.63.
+        for (folder, raw) in [("a-orchard", orchard_raw), ("z-orchard", &older_same_id)] {
+            let drop_dir = game.join("kiln/mods").join(folder);
+            fs::create_dir_all(&drop_dir).unwrap();
+            fs::write(drop_dir.join("kiln.mod.json"), raw).unwrap();
+            fs::write(drop_dir.join("Orchard.dll"), b"managed fixture").unwrap();
+        }
+
+        let finding = crate::doctor::scan(&crate::doctor::ScanInput {
+            dirs: &dirs, install: &server, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+        }).findings.into_iter().find(|f| f.id == "community-libraries")
+            .expect("0.2.63 runtime must report api mismatch even when a later duplicate folder uses 0.2.63");
+        assert_eq!(finding.args["reason"], "api");
+        assert_eq!(finding.args["mods"], "orchard");
+    }
 }
