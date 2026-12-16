@@ -744,9 +744,9 @@ KILN_GF_NOINLINE void ensure_asymmetric_init() noexcept {
     // ntdll!wine_get_version: Wine/Proton (as clr.cpp, boot.cpp and hooks_gate.cpp detect it). Idempotent: racing
     // initializers compute the same answer; a forced symmetric mode (1) is never overwritten.
     HINSTANCE__* const nt = GetModuleHandleW(L"ntdll.dll");
-    const bool wine = nt != nullptr && GetProcAddress(nt, "wine_get_version") != nullptr;
+    const bool native_win = nt != nullptr && GetProcAddress(nt, "wine_get_version") == nullptr;
     uint8_t expected = 0;
-    g_asymmetric_state.compare_exchange_strong(expected, wine ? uint8_t{1} : uint8_t{2}, std::memory_order_acq_rel);
+    g_asymmetric_state.compare_exchange_strong(expected, native_win ? uint8_t{2} : uint8_t{1}, std::memory_order_acq_rel);
 }
 KILN_GF_ALWAYS_INLINE bool use_asymmetric() noexcept {
     return g_asymmetric_state.load(std::memory_order_relaxed) == 2u;
@@ -1031,8 +1031,8 @@ struct GameFunctionsCore::Impl {
         uint32_t tap_offset = 0;
         uint32_t tap_count = 0;
         functions_schema::FuncDesc desc{};
-        bool has_sig = false;
-        KilnSig sig{};
+        bool has_fp_args = true;
+        bool has_fp_ret = true;
         std::string id;
         std::string display_name;
         std::string symbol;
@@ -1464,23 +1464,25 @@ struct GameFunctionsCore::Impl {
 
     // ---- Plan builders ----
 
-    static void compute_fp_shape(const ColdFunc& cf, bool& has_fp_args, bool& has_fp_ret) noexcept {
-        if (!cf.has_sig) {
+    static void compute_fp_shape(const functions_schema::FuncDesc& desc, const KilnSig* sig, bool& has_fp_args,
+                                 bool& has_fp_ret) noexcept {
+        if (!sig) {
             has_fp_args = true;
             has_fp_ret = true;
             return;
         }
-        has_fp_ret = (cf.sig.ret_kind == KILN_SIG_F32 || cf.sig.ret_kind == KILN_SIG_F64);
+        has_fp_ret = (sig->ret_kind == KILN_SIG_F32 || sig->ret_kind == KILN_SIG_F64 ||
+                      sig->ret_kind > KILN_SIG_STRUCT);
         has_fp_args = false;
-        const uint32_t max_reg_args = cf.sig.sret ? 3u : 4u;
-        const uint32_t check_n = std::min<uint32_t>(cf.sig.argc, max_reg_args);
-        if (check_n > 0 && !cf.sig.args) {
+        const uint32_t max_reg_args = (sig->sret || desc.sret) ? 3u : 4u;
+        const uint32_t check_n = std::min<uint32_t>(sig->argc, max_reg_args);
+        if (check_n > 0 && !sig->args) {
             has_fp_args = true;
             return;
         }
         for (uint32_t i = 0; i < check_n; ++i) {
-            const uint32_t k = cf.sig.args[i].kind;
-            if (k == KILN_SIG_F32 || k == KILN_SIG_F64) {
+            const uint32_t k = sig->args[i].kind;
+            if (k == KILN_SIG_F32 || k == KILN_SIG_F64 || k > KILN_SIG_BYVAL) {
                 has_fp_args = true;
                 return;
             }
@@ -1513,7 +1515,8 @@ struct GameFunctionsCore::Impl {
 
         auto p = std::make_shared<EntryPlan>();
         p->needs_caller = needs_caller;
-        compute_fp_shape(cf, p->has_fp_args, p->has_fp_ret);
+        p->has_fp_args = cf.has_fp_args;
+        p->has_fp_ret = cf.has_fp_ret;
         p->before_n = static_cast<uint32_t>(before.size());
         p->after_n = static_cast<uint32_t>(after.size());
         p->override_n = static_cast<uint32_t>(overrides.size());
@@ -1910,12 +1913,10 @@ struct GameFunctionsCore::Impl {
         return "tap " + ct.name + (mode == KILN_GF_TAP_OBSERVE ? " (observe)" : " (modify)");
     }
 
-    // Active depth of env.timed_invoke_* on this thread: nested subscriber calls always go through env.timed_invoke_*
-    // so SubscriberTimer pauses its parent scope instead of overlapping time across nested handlers.
-    static inline thread_local uint32_t tl_timed_depth = 0;
-
+    // Fast-path 31-in-32 sampled timing credit: skips SubscriberTimer only when no outer timing::Scope (including raw
+    // kiln.hooks HandlerTimers) is currently running on this thread, matching Scope<Clock>'s exact nesting semantics.
     KILN_GF_ALWAYS_INLINE static bool try_credit_sampled_timing(void* account) noexcept {
-        if (tl_timed_depth != 0) [[unlikely]] return false;
+        if (kiln::hooks::timing::scope_running()) [[unlikely]] return false;
         const size_t tid = kiln::hooks::timing::detail::thread_slot();
         if (tid >= kiln::hooks::timing::Counter::kDirectSlots) [[unlikely]] return false;
         auto* counter = static_cast<kiln::hooks::timing::Counter*>(account);
@@ -1928,29 +1929,21 @@ struct GameFunctionsCore::Impl {
         return true;
     }
 
-    struct TimedDepthGuard {
-        TimedDepthGuard() noexcept { ++tl_timed_depth; }
-        ~TimedDepthGuard() noexcept { --tl_timed_depth; }
-        TimedDepthGuard(const TimedDepthGuard&) = delete;
-        TimedDepthGuard& operator=(const TimedDepthGuard&) = delete;
-    };
-
     KILN_GF_NOINLINE bool invoke_sub_timed_cold(void* account, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user,
                                                 volatile const bool* in_original) const {
-        TimedDepthGuard dg;
         return env.timed_invoke_sub(env.ctx, account, fn, call, user, in_original);
     }
 
     KILN_GF_NOINLINE bool invoke_tap_timed_cold(void* account, KilnGameTapFn fn, KilnRegisters* regs, uintptr_t caller,
                                                 void* user) const {
-        TimedDepthGuard dg;
         return env.timed_invoke_tap(env.ctx, account, fn, regs, caller, user);
     }
 
     KILN_GF_ALWAYS_INLINE bool invoke_sub(KilnGameFuncFn fn, KilnGameFuncCall* call, void* user,
                                           volatile const bool* in_original = nullptr, void* account = nullptr) const {
         if (account && env.timed_invoke_sub) {
-            if (!env.account_is_timing_counter || !try_credit_sampled_timing(account)) [[unlikely]] {
+            if (!env.account_is_timing_counter || !env.guarded_invoke_sub || !try_credit_sampled_timing(account))
+                [[unlikely]] {
                 return invoke_sub_timed_cold(account, fn, call, user, in_original);
             }
         }
@@ -1962,7 +1955,8 @@ struct GameFunctionsCore::Impl {
     KILN_GF_ALWAYS_INLINE bool invoke_tap(KilnGameTapFn fn, KilnRegisters* regs, uintptr_t caller, void* user,
                                           void* account = nullptr) const {
         if (account && env.timed_invoke_tap) {
-            if (!env.account_is_timing_counter || !try_credit_sampled_timing(account)) [[unlikely]] {
+            if (!env.account_is_timing_counter || !env.guarded_invoke_tap || !try_credit_sampled_timing(account))
+                [[unlikely]] {
                 return invoke_tap_timed_cold(account, fn, regs, caller, user);
             }
         }
@@ -3121,10 +3115,7 @@ GameFunctionsCore::GameFunctionsCore(const Env& env, const functions_schema::Fun
         const uint32_t fi = static_cast<uint32_t>(i);
 
         cf.desc = fd;
-        if (sigs) {
-            cf.has_sig = true;
-            cf.sig = sigs[i];
-        }
+        Impl::compute_fp_shape(fd, sigs ? &sigs[i] : nullptr, cf.has_fp_args, cf.has_fp_ret);
         cf.id = safe_cstr(fd.id);
         cf.display_name = safe_cstr(fd.display_name);
         cf.symbol = safe_cstr(fd.symbol);

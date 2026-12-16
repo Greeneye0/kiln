@@ -1045,6 +1045,55 @@ void case_uitex_key_restore() {
           "uiTextureGet aliased stack key replaces GUID and preserves trailing 16 bytes");
     check(frame.gpr[1] == reinterpret_cast<uint64_t>(orig_key),
           "uiTextureGet override restores frame->gpr[1] to original key pointer before returning");
+
+    // Production BeforeOnly handler (on_uitex_before): rewrites ev.key to a 32-byte-aligned thread-local ring slot
+    // without mutating caller memory, preserves nested calls in distinct slots, and passes non-aliased keys unchanged.
+    KilnCallFrame bf1{}, bf2{};
+    bf1.gpr[0] = 0x1234;
+    bf1.gpr[1] = reinterpret_cast<uint64_t>(orig_key);
+    KilnGameFuncCall bc1{};
+    bc1.size = sizeof bc1;
+    bc1.func_id = kiln::gate::functions::content::uiTextureGet::kStableId;
+    bc1.frame = &bf1;
+    {
+        kiln::gate::functions::content::uiTextureGet::BeforeEvent ev(&bc1);
+        kc::on_uitex_before(ev);
+        ev.flush_();
+    }
+    const auto p1 = static_cast<uintptr_t>(bf1.gpr[1]);
+    check(p1 != 0 && p1 != reinterpret_cast<uintptr_t>(orig_key) && (p1 & 31u) == 0,
+          "uiTextureGet before rewrites aliased key to a 32-byte-aligned ring buffer slot");
+    check(std::memcmp(reinterpret_cast<const void*>(p1), to, 16) == 0 &&
+              std::memcmp(reinterpret_cast<const uint8_t*>(p1) + 16, orig_key + 16, 16) == 0,
+          "uiTextureGet before copies alias GUID and preserves trailing 16 bytes");
+    check(std::memcmp(orig_key, from, 16) == 0, "uiTextureGet before does not mutate caller key buffer");
+
+    bf2.gpr[0] = 0x1234;
+    bf2.gpr[1] = reinterpret_cast<uint64_t>(orig_key);
+    KilnGameFuncCall bc2 = bc1;
+    bc2.frame = &bf2;
+    {
+        kiln::gate::functions::content::uiTextureGet::BeforeEvent ev(&bc2);
+        kc::on_uitex_before(ev);
+        ev.flush_();
+    }
+    const auto p2 = static_cast<uintptr_t>(bf2.gpr[1]);
+    check(p2 != 0 && p2 != p1 && (p2 & 31u) == 0,
+          "uiTextureGet before allocates a distinct ring slot for nested/subsequent calls");
+
+    alignas(32) uint8_t vanilla_key[32]{};
+    vanilla_key[0] = 0xFE;
+    KilnCallFrame bf3{};
+    bf3.gpr[1] = reinterpret_cast<uint64_t>(vanilla_key);
+    KilnGameFuncCall bc3 = bc1;
+    bc3.frame = &bf3;
+    {
+        kiln::gate::functions::content::uiTextureGet::BeforeEvent ev(&bc3);
+        kc::on_uitex_before(ev);
+        ev.flush_();
+    }
+    check(bf3.gpr[1] == reinterpret_cast<uint64_t>(vanilla_key),
+          "uiTextureGet before leaves non-aliased vanilla keys unchanged");
 }
 
 void case_cancelled_after_ignored() {

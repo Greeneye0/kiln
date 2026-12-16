@@ -784,22 +784,31 @@ constexpr size_t kMaxOfferTexts = 128, kMaxRetainedOfferTexts = 4096;
 using OfferTextMap = std::unordered_map<uint32_t, const TextView*>;
 std::atomic<bool> g_offer_hooks_capable{false};
 std::mutex g_offer_hook_mu;
-bool set_offer_hooks_active(bool active);
+bool set_offer_hooks_active_locked(bool active);
 struct OfferTextStore {
     std::atomic<std::shared_ptr<const OfferTextMap>> ptr;
     std::atomic<bool> has{false};
 
-    void store(std::shared_ptr<const OfferTextMap> next, std::memory_order mo = std::memory_order_seq_cst) {
+    // Serializes hook arming/disarming with snapshot publication so concurrent replace/clear calls
+    // can never leave active offers with disarmed AFTER hooks or a mismatched has/ptr state.
+    bool publish(std::shared_ptr<const OfferTextMap> next, bool require_hooks,
+                 std::memory_order mo = std::memory_order_seq_cst) {
+        std::lock_guard lock(g_offer_hook_mu);
         const bool non_empty = next && !next->empty();
         if (non_empty) {
-            (void)set_offer_hooks_active(true);
+            if (!set_offer_hooks_active_locked(true) && require_hooks) return false;
             ptr.store(std::move(next), mo);
             has.store(true, std::memory_order_release);
         } else {
             has.store(false, std::memory_order_release);
             ptr.store(std::move(next), mo);
-            (void)set_offer_hooks_active(false);
+            (void)set_offer_hooks_active_locked(false);
         }
+        return true;
+    }
+
+    void store(std::shared_ptr<const OfferTextMap> next, std::memory_order mo = std::memory_order_seq_cst) {
+        (void)publish(std::move(next), false, mo);
     }
 
     std::shared_ptr<const OfferTextMap> load(std::memory_order mo = std::memory_order_seq_cst) const {
@@ -807,7 +816,7 @@ struct OfferTextStore {
         return ptr.load(mo);
     }
 
-    bool active() const noexcept { return has.load(std::memory_order_relaxed); }
+    bool active() const noexcept { return has.load(std::memory_order_acquire); }
 };
 OfferTextStore g_offer_texts;
 void clear_offer_texts() {
@@ -881,8 +890,7 @@ KilnResult replace_offer_texts(KilnStr json) {
             next->emplace(tag, &it->second->view);
         }
     }
-    if (!set_offer_hooks_active(true)) return KILN_ERR_UNAVAILABLE;
-    g_offer_texts.store(std::move(next), std::memory_order_release);
+    if (!g_offer_texts.publish(std::move(next), true, std::memory_order_release)) return KILN_ERR_UNAVAILABLE;
     return KILN_OK;
 }
 
@@ -3135,8 +3143,9 @@ uint64_t g_tick_count[KILN_WORLD_KINDS] = {};
 // world's clone keeps what the server world can resolve). Nothing is handed from one world's thread to the other's:
 // each world finds, checks and writes in one store_mutex hold, against the definition's current clones, so a clone of
 // an older version or an earlier session is never written.
-void retry_kitbash(uint32_t kind, WorldState& ws, bool try_only = false) {
-    if (!g_any_kitbash_retry.load(std::memory_order_acquire) || !assets_api()) return;
+// Returns true when completed (or idle), false when deferred via try_only so the caller can retry on the next step.
+bool retry_kitbash(uint32_t kind, WorldState& ws, bool try_only = false) {
+    if (!g_any_kitbash_retry.load(std::memory_order_acquire) || !assets_api()) return true;
     KilnSessionInfo si{};
     si.size = sizeof si;
     const uint32_t server_now = g_api->session(&si) == KILN_OK ? si.sessions[KILN_WORLD_SERVER] : 0;  // 0: claims hold
@@ -3144,7 +3153,7 @@ void retry_kitbash(uint32_t kind, WorldState& ws, bool try_only = false) {
     {
         std::unique_lock lock(store_mutex(), std::defer_lock);
         if (try_only) {
-            if (!lock.try_lock()) return;
+            if (!lock.try_lock()) return false;
         } else {
             lock.lock();
         }
@@ -3156,13 +3165,13 @@ void retry_kitbash(uint32_t kind, WorldState& ws, bool try_only = false) {
             }
         if (!any) g_any_kitbash_retry.store(false, std::memory_order_release);
     }
-    if (todo.empty()) return;
+    if (todo.empty()) return true;
     const std::vector<uintptr_t> all = world_items(ws);
     for (const DefPtr& dp : todo) {
         Def& d = *dp;
         std::unique_lock lock(store_mutex(), std::defer_lock);
         if (try_only) {
-            if (!lock.try_lock()) return;
+            if (!lock.try_lock()) return false;
         } else {
             lock.lock();
         }
@@ -3204,6 +3213,7 @@ void retry_kitbash(uint32_t kind, WorldState& ws, bool try_only = false) {
         }
         d.kitbash_retry = any_retry(d.clones);
     }
+    return true;
 }
 
 // A template clone went into a world's table since this kind of world last looked: what named it can resolve now.
@@ -4247,9 +4257,13 @@ void KILN_CALL on_client_pre(const KilnTickInfo* t, void*) {
     item_names_step(w);  // item_name()'s copy (since 0.2.0-dev.32.17): only when the items, the language or a table changed
     missing_prepare_step();  // the lacking set and the null item's copies (once a second, when the index or the registry changed)
     const bool fresh = templates_changed(KILN_WORLD_CLIENT);
+    static bool client_kitbash_deferred = false;
     // its own clones only: a clone the hosted server world has is written in the server world's Pre (retry_kitbash)
-    if ((fresh || t->step % 50 == 7) && g_ws[KILN_WORLD_CLIENT].world == w && g_ws[KILN_WORLD_CLIENT].ireg)
-        retry_kitbash(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT], true);
+    if ((fresh || client_kitbash_deferred || t->step % 50 == 7) && g_ws[KILN_WORLD_CLIENT].world == w && g_ws[KILN_WORLD_CLIENT].ireg) {
+        client_kitbash_deferred = !retry_kitbash(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT], true);
+    } else if (fresh) {
+        client_kitbash_deferred = true;
+    }
     if (t->step % 25 == 0 && !g_api->world(KILN_WORLD_SERVER)) probe_owners(KILN_WORLD_CLIENT);
     if (t->step % 256 == 31 && !g_api->world(KILN_WORLD_SERVER)) flush_recipe_record_soon();  // hosting: the server world's Pre starts it
 }
@@ -5026,10 +5040,9 @@ void on_loca_after(gf::content::locaLookup::AfterEvent& ev) {
 }
 
 // Lazily arms or disarms the LocaLookup/LocaRecord AFTER fallback pair when dynamic offer texts are published/cleared,
-// keeping both hot hooks on PlanKind::BeforeOnly whenever 0 offer texts are active.
-bool set_offer_hooks_active(bool active) {
+// keeping both hot hooks on PlanKind::BeforeOnly whenever 0 offer texts are active. Caller holds g_offer_hook_mu.
+bool set_offer_hooks_active_locked(bool active) {
     if (!g_offer_hooks_capable.load(std::memory_order_acquire)) return !active;
-    std::lock_guard lock(g_offer_hook_mu);
     auto& s = nc_subs();
     if (!active) {
         s.loca_lookup_after.reset();
@@ -5711,13 +5724,13 @@ void on_uitex_before(gf::content::uiTextureGet::BeforeEvent& ev) {
     GuidKey to{};
     if (!uitex_alias_lookup(ev.key, &to)) return;
     // Thread-local 32-byte-aligned ring buffer so the aliased ResourceId outlives on_uitex_before through the
-    // original UiTextureGet call (and survives nested reentrancy up to 4 levels deep) without mutating caller memory.
+    // original UiTextureGet call (and survives nested reentrancy up to 16 levels deep) without mutating caller memory.
     struct alignas(32) UitexKeyBuf {
         uint8_t bytes[32];
     };
-    static thread_local UitexKeyBuf tl_keys[4];
+    static thread_local UitexKeyBuf tl_keys[16];
     static thread_local uint32_t tl_idx = 0;
-    uint8_t* k = tl_keys[tl_idx++ & 3u].bytes;
+    uint8_t* k = tl_keys[tl_idx++ & 15u].bytes;
     if (rd(reinterpret_cast<uintptr_t>(ev.key), k, 32)) {  // {guid, type, part, ...}: the callers build 32 bytes
         std::memcpy(k, &to.a, 8);
         std::memcpy(k + 8, &to.b, 8);
@@ -8184,12 +8197,12 @@ void nc_boot() {
         }
     }
     if (feat("content.shown_self_tooltip") && gf::content::itemTooltip::tap_shownTool::is_resolved()) {
-        s.shown_tooltip = gf::content::itemTooltip::tap_shownTool::modify(g_owner, &on_shown_tooltip, 0, KILN_GF_SUB_NO_CALLER, "content/ItemShownTooltip");
+        s.shown_tooltip = gf::content::itemTooltip::tap_shownTool::modify<&on_shown_tooltip>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/ItemShownTooltip");
         N.shown_tooltip = s.shown_tooltip.ok();
     }
     if (feat("content.shown_self_presentation") && gf::content::itemPresentation::tap_shownTool::is_resolved()) {
-        s.shown_presentation = gf::content::itemPresentation::tap_shownTool::modify(
-            g_owner, &on_shown_presentation, 0, KILN_GF_SUB_NO_CALLER, "content/ItemShownPresentation");
+        s.shown_presentation = gf::content::itemPresentation::tap_shownTool::modify<&on_shown_presentation>(
+            g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/ItemShownPresentation");
         N.shown_presentation = s.shown_presentation.ok();
     }
     g_menu_wanted = N.menu;

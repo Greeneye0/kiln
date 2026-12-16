@@ -1094,9 +1094,9 @@ void run_fast_path_and_ebr_tests() {
         });
 
         for (int iter = 0; iter < 120; ++iter) {
-            char vbuf[6];
+            char vbuf[16];
             std::snprintf(vbuf, sizeof vbuf, "E%04d", iter % 10000);
-            char nbuf[6];
+            char nbuf[16];
             std::snprintf(nbuf, sizeof nbuf, "N%04d", iter % 10000);
             (void)op_resource_put(o_ebr, &ebr_van_k, vbuf, 5, KILN_ASSET_PUT_OVERRIDE);
             (void)op_resource_put(o_ebr, &ebr_new_k, nbuf, 5, 0);

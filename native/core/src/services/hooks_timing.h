@@ -83,6 +83,8 @@ inline size_t acquire_thread_slot_cold(size_t& cached_ref) noexcept {
 
 // Steps left in the exact-timing window (force_exact / step_done below); 0: sampling allowed.
 inline std::atomic<uint32_t> g_exact_steps{0};
+// Number of running (non-paused) Scope<Clock> timers on this thread across all hook dispatchers.
+inline thread_local uint32_t t_active_scopes = 0;
 
 inline size_t thread_slot() noexcept {
     // Trivially constant-initialized TLS: avoids per-call C++ TLS guard overhead on the hot path.
@@ -112,6 +114,7 @@ inline void step_done() noexcept {
     }
 }
 inline bool exact_forced() noexcept { return detail::g_exact_steps.load(std::memory_order_relaxed) != 0; }
+inline bool scope_running() noexcept { return detail::t_active_scopes != 0; }
 inline constexpr uint32_t kExactStepsAfterSlow = 64;
 
 // Per-thread single-writer counter: threads 0..63 own a dedicated cache line each and update ticks/calls with plain
@@ -249,11 +252,15 @@ class Scope {
         if (running_) {
             elapsed_ += now - start_;
             running_ = false;
+            --detail::t_active_scopes;
         }
     }
     void resume(uint64_t now) noexcept {
-        start_ = now;
-        running_ = true;
+        if (!running_) {
+            start_ = now;
+            running_ = true;
+            ++detail::t_active_scopes;
+        }
     }
 
     KILN_TIMING_NOINLINE void enter_measured(Counter* counter, size_t tid, Scope* parent, bool parent_running) noexcept {
@@ -265,6 +272,7 @@ class Scope {
         running_ = true;
         resume_parent_ = parent_running;
         if (parent_running) parent_->pause(start_);
+        ++detail::t_active_scopes;
         current_ = this;
     }
 

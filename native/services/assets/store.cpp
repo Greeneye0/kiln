@@ -88,9 +88,9 @@ alignas(64) std::atomic<uint8_t> g_asymmetric_state{0};  // 0: uninit, 1: symmet
 void ebr_ensure_asymmetric_init() noexcept {
     if (g_asymmetric_state.load(std::memory_order_acquire) != 0) return;
     HMODULE nt = GetModuleHandleW(L"ntdll.dll");
-    const bool wine = nt != nullptr && GetProcAddress(nt, "wine_get_version") != nullptr;
+    const bool native_win = nt != nullptr && GetProcAddress(nt, "wine_get_version") == nullptr;
     uint8_t expected = 0;
-    g_asymmetric_state.compare_exchange_strong(expected, wine ? uint8_t{1} : uint8_t{2}, std::memory_order_acq_rel);
+    g_asymmetric_state.compare_exchange_strong(expected, native_win ? uint8_t{2} : uint8_t{1}, std::memory_order_acq_rel);
 }
 inline bool ebr_use_asymmetric() noexcept {
     return g_asymmetric_state.load(std::memory_order_relaxed) == 2u;
@@ -661,7 +661,7 @@ void add_resource_locked(const ResItem& it) {
     auto* d = new ResSnap(*cur->delta);
     add_served(d, it, cur->base);
     const FlatHandleTable* vh = cur->vanilla_handles;
-    if (it.handle && it.handle < kSynthBase && !(it.key.type == kVfxType && !it.handle)) {
+    if (it.handle && it.handle < kSynthBase) {
         auto* next_vh = cur->vanilla_handles ? new FlatHandleTable(*cur->vanilla_handles) : new FlatHandleTable();
         next_vh->insert(Served{it.bytes, it.size, it.handle, it.is_new, it.registration, it.gen});
         vh = next_vh;

@@ -4770,6 +4770,26 @@ void test_sampled_timing_and_fast_paths() {
           "fast-path: inner dispatch during active timed_invoke_sub routes through timed_invoke_sub");
     api->unsubscribe(h_outer);
 
+    // 2b. An outer raw kiln.hooks Scope<FakeClock> (outside game_functions) must also block the sampled shortcut
+    // so the outer timer is paused instead of double-counting; Pause<FakeClock> restores the fast path.
+    {
+        kiln::hooks::timing::Counter raw_outer;
+        const int timed_b = st->timed_calls.load();
+        const int guarded_b = st->guarded_calls.load();
+        {
+            kiln::hooks::timing::Scope<FakeClock> outer_scope(raw_outer);
+            (void)tramp_fp(&f, tuser_fp);  // must route through timed_invoke_sub to pause outer_scope
+            check(st->timed_calls.load() == timed_b + 1 && st->guarded_calls.load() == guarded_b,
+                  "fast-path: outer raw Scope<Clock> routes inner subscriber through timed_invoke_sub");
+            {
+                kiln::hooks::timing::Pause<FakeClock> paused;
+                (void)tramp_fp(&f, tuser_fp);  // outer paused -> sampled shortcut allowed again
+                check(st->timed_calls.load() == timed_b + 1 && st->guarded_calls.load() == guarded_b + 1,
+                      "fast-path: Pause<Clock> re-enables sampled guarded_invoke_sub shortcut");
+            }
+        }
+    }
+
     // 3. Fault rollback on BeforeOnly integer-only guarded fast path (specifically on an unsampled guarded_invoke_sub call).
     int disabled_int_before = 0;
     sd.on_disabled = [](KilnHandle, void* u) { ++*static_cast<int*>(u); };
@@ -4893,6 +4913,54 @@ void test_sampled_timing_and_fast_paths() {
     std::memcpy(&got_d, f.xmm0r, sizeof(got_d));
     check(got_d == 3.25 && disabled_fp_after == 1,
           "fast-path: faulting fp AfterOnly live rolls back xmm0r to original return and fires on_disabled");
+
+    // 6. Without guarded_invoke_sub, account_is_timing_counter MUST keep routing through timed_invoke_sub
+    // (never silently bypass SEH/fault guarding), and temporary KilnSigArg arrays passed to constructor must not dangle.
+    {
+        MockHost host2;
+        host2.symbols["tmp/Fp"] = host2.image_base + 0x190000;
+        static kiln::hooks::timing::Counter tmp_counter;
+        static std::atomic<int> tmp_timed{0};
+        tmp_timed.store(0);
+        GameFunctionsEnv env2 = host2.make_env(true);
+        env2.account_is_timing_counter = true;
+        env2.guarded_invoke_sub = nullptr;
+        env2.subscriber_account = [](void*, KilnHandle, std::string_view, std::string_view) -> void* {
+            return &tmp_counter;
+        };
+        env2.timed_invoke_sub = [](void*, void* account, KilnGameFuncFn fn, KilnGameFuncCall* c, void* u,
+                                   volatile const bool*) -> bool {
+            tmp_timed.fetch_add(1, std::memory_order_relaxed);
+            kiln::hooks::timing::Scope<FakeClock> sc(*static_cast<kiln::hooks::timing::Counter*>(account));
+            fn(c, u);
+            return true;
+        };
+        static const FuncDesc kTmpFuncs[] = {
+            {"tmp.fp", "Tmp Fp", "tmp/Fp", "", 0x00990620u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY,
+             KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
+        };
+        std::unique_ptr<GameFunctionsCore> core2;
+        {
+            // Heap-allocated sig args freed immediately after construction (ASan catches any later read).
+            auto tmp_args = std::make_unique<KilnSigArg[]>(1);
+            tmp_args[0] = {{"x", 1}, KILN_SIG_F32, 4u};
+            KilnSig tmp_sig{sizeof(KilnSig), 1u, tmp_args.get(), KILN_SIG_U64, 8u, 0u, {}};
+            core2 = std::make_unique<GameFunctionsCore>(env2, kTmpFuncs, 1, &tmp_sig);
+        }
+        KilnGameFuncSubDesc sd2{};
+        sd2.size = sizeof(sd2);
+        sd2.func_id = 0x00990620u;
+        sd2.phase = KILN_GF_PHASE_BEFORE;
+        sd2.flags = KILN_GF_SUB_NO_CALLER;
+        KilnHandle h2 = 0;
+        check(core2->table()->subscribe(1, &sd2, [](KilnGameFuncCall*, void*) {}, nullptr, &h2) == KILN_OK,
+              "fast-path: subscribe after temporary KilnSigArg array freed");
+        auto [tramp2, tuser2] = host2.installed_entry_trampolines[0];
+        KilnCallFrame f2{};
+        for (int i = 0; i < 80; ++i) (void)tramp2(&f2, tuser2);
+        check(tmp_timed.load() == 80,
+              "fast-path: missing guarded_invoke_sub keeps routing every call through timed_invoke_sub");
+    }
 }
 
 int main() {
