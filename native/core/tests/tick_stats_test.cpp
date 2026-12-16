@@ -473,7 +473,7 @@ int main(int argc, char** argv) {
     const std::string server = body("uintptr_t server_step(");
     const std::string other = body("uintptr_t other_step(");
     check(server.find("run(g_pre, g_slots.pre, info, now_ms());") != std::string::npos &&
-              server.find("run(g_post, g_slots.post, info, te);") != std::string::npos,
+              server.find("run_post(g_post, g_slots.post, info, te);") != std::string::npos,
           "the server world times each Pre and Post subscriber");
     const size_t wait = server.find("g_wait_jobs(storage");
     const size_t tw = server.find("const double tw = now_ms();");
@@ -495,9 +495,13 @@ int main(int argc, char** argv) {
           "each world's line reads its impact pool when it is written (once a minute, not on a step)");
     const std::string pool = body("bool read_impact_pool(");
     check(pool.find("KILN_WORLD_PREDICTION") != std::string::npos && pool.find("guard::copy") != std::string::npos &&
-              pool.find("L\"impacts\"") != std::string::npos &&
+              pool.find("impact_control_off()") != std::string::npos &&
+              pool.find("_wfopen") == std::string::npos && pool.find("filesystem::exists") == std::string::npos &&
               pool.find("stats::impact_pool_sane") != std::string::npos && pool.find("new ") == std::string::npos,
-          "the pool read: no prediction world, guarded reads, kiln/control/impacts off, sane only, no allocation");
+          "the pool read: no prediction world, guarded reads, off-tick control flag (no sync file I/O), sane only, no allocation");
+    check(src.find("ImpactControlWatcher") != std::string::npos && src.find("L\"impacts\"") != std::string::npos &&
+              body("void shutdown()").find("g_impact_ctl") != std::string::npos,
+          "tick.cpp watches kiln/control/impacts off-tick and stops it in tick::shutdown()");
 
     check(line.find("if (kind == KILN_WORLD_SERVER) collect_sections(l.sections);") != std::string::npos,
           "the services' sections go on the server world's line only, when it is written");

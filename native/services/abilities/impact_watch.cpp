@@ -65,8 +65,11 @@ std::atomic<bool> g_faulted{false};  // a read faulted: off for the process
 std::atomic<bool> g_ctl_off{false};  // kiln/control/impacts says "off"
 std::atomic<uintptr_t> g_sys[2] = {};  // the server world's and the client world's ImpactSystem (table index 1, 2)
 std::atomic<uint32_t> g_dump_gen{0};
-std::atomic<uint64_t> g_next_control{0};
-std::wstring g_control_file;
+std::atomic<uint32_t> g_dump_logged{0};
+std::mutex g_ctl_sync_mu;  // serializes rare control-file state transitions across server/client world threads
+// Heap-allocated once so DLL_PROCESS_DETACH never joins a thread under the loader lock on abnormal exit;
+// service on_unload calls iw::shutdown() to stop and join it cleanly.
+std::atomic<ControlWatcher*> g_ctl_watcher{nullptr};
 
 AgeTable<16384, 64> g_ages;  // 256 KiB, constant-initialised
 
@@ -184,8 +187,8 @@ uint32_t index_of(uint32_t kind) { return kind == KILN_WORLD_SERVER ? 1 : 2; }
 uint32_t now_ms() { return static_cast<uint32_t>(GetTickCount64()); }
 
 void fault(const char* what) {
-    if (g_faulted.exchange(true)) return;
-    g_on.store(false);
+    if (g_faulted.exchange(true, std::memory_order_seq_cst)) return;
+    g_on.store(false, std::memory_order_seq_cst);
     logw("kiln.abilities: impact pool watch: reading %s faulted; the watch is off until the game restarts (the game is "
          "not affected)", what);
 }
@@ -971,38 +974,41 @@ bool dump(uint32_t kind, World& w, const Reading& r, const char* why, bool oldes
     return true;
 }
 
-void check_control() {
-    const uint64_t t = GetTickCount64();
-    uint64_t due = g_next_control.load();
-    if (t < due || !g_next_control.compare_exchange_strong(due, t + 2000)) return;  // one thread, every 2 s
-    if (g_control_file.empty()) return;
-    char buf[64] = {};
-    DWORD got = 0;
-    const HANDLE h = CreateFileW(g_control_file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    Control c = Control::None;
-    if (h != INVALID_HANDLE_VALUE) {
-        if (ReadFile(h, buf, sizeof buf - 1, &got, nullptr)) c = parse_control(std::string_view(buf, got));
-        CloseHandle(h);
-    }
-    if (c == Control::Dump) {
-        DeleteFileW(g_control_file.c_str());
-        g_dump_gen.fetch_add(1);
+void sync_control() {
+    const ControlWatcher* w = g_ctl_watcher.load(std::memory_order_acquire);
+    if (!w) return;
+    // Lock-free fast path: zero contention on ordinary ticks.
+    if (w->dump_gen() == g_dump_logged.load(std::memory_order_acquire) &&
+        w->off() == g_ctl_off.load(std::memory_order_acquire))
+        return;
+    std::lock_guard lock(g_ctl_sync_mu);
+    const uint32_t dgen = w->dump_gen();
+    const uint32_t logged = g_dump_logged.load(std::memory_order_relaxed);
+    if (static_cast<int32_t>(dgen - logged) > 0) {
+        // Publish g_dump_gen before g_dump_logged so any thread taking the lock-free fast path sees the new generation.
+        g_dump_gen.store(dgen, std::memory_order_release);
+        g_dump_logged.store(dgen, std::memory_order_release);
         logi("kiln.abilities: impact pool watch: dump requested (kiln/control/impacts)");
     }
-    const bool off = c == Control::Off;
-    if (off != g_ctl_off.load()) {
-        g_ctl_off.store(off);
+    const bool off = w->off();
+    if (off != g_ctl_off.load(std::memory_order_relaxed)) {
+        // Update g_on before publishing g_ctl_off so any thread taking the lock-free fast path sees consistent state.
+        if (off || g_faulted.load(std::memory_order_seq_cst)) {
+            g_on.store(false, std::memory_order_seq_cst);
+        } else {
+            g_on.store(true, std::memory_order_seq_cst);
+            if (g_faulted.load(std::memory_order_seq_cst)) g_on.store(false, std::memory_order_seq_cst);
+        }
+        g_ctl_off.store(off, std::memory_order_release);
         logi(off ? "kiln.abilities: impact pool watch: off (kiln/control/impacts says off)"
                  : "kiln.abilities: impact pool watch: on again (kiln/control/impacts no longer says off)");
     }
-    g_on.store(!off && !g_faulted.load());
 }
 
 void step(uint32_t kind) {
     if (g_faulted.load(std::memory_order_relaxed)) return;
-    check_control();
-    if (g_ctl_off.load(std::memory_order_relaxed)) return;
+    sync_control();
+    if (g_ctl_off.load(std::memory_order_acquire)) return;
     World& w = g_world[kind];
     const uintptr_t world = g_api->world(kind);
     if (!world) return;
@@ -1015,7 +1021,7 @@ void step(uint32_t kind) {
         w = World{};
         w.world = world;
         w.session = session;
-        w.dump_seen = g_dump_gen.load();
+        w.dump_seen = g_dump_gen.load(std::memory_order_acquire);
         w.start_ms = now_ms();
         w.next_log_ms = w.start_ms + kScanEveryMs;
         w.next_scan_ms = w.start_ms + (kind == KILN_WORLD_SERVER && g_cleanup ? kCleanupEveryMs : kScanEveryMs);
@@ -1056,7 +1062,7 @@ void step(uint32_t kind) {
             }
         }
     }
-    const bool dump_asked = w.dump_seen != g_dump_gen.load();
+    const bool dump_asked = w.dump_seen != g_dump_gen.load(std::memory_order_acquire);
     if (!dump_asked && static_cast<int32_t>(now - static_cast<uint32_t>(w.next_ms)) < 0) return;
     w.next_ms = now + 500;
     if (!w.sys) {
@@ -1255,8 +1261,15 @@ void init(const KilnApi* api, KilnOwner owner, VanillaFn is_vanilla, InCallFn in
     }
     char path[1024];
     size_t n = 0;
-    if (api->path(KILN_PATH_CONTROL, path, sizeof path, &n) == KILN_OK && n < sizeof path)
-        g_control_file = (std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(path), n)) / L"impacts").wstring();
+    if (api->path(KILN_PATH_CONTROL, path, sizeof path, &n) == KILN_OK && n > 0 && n <= sizeof path) {
+        auto ctl = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(path), n)) / L"impacts";
+        ControlWatcher* watcher = g_ctl_watcher.load(std::memory_order_acquire);
+        if (!watcher) {
+            watcher = new ControlWatcher();
+            g_ctl_watcher.store(watcher, std::memory_order_release);
+        }
+        watcher->start(std::move(ctl));
+    }
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
@@ -1264,6 +1277,10 @@ void init(const KilnApi* api, KilnOwner owner, VanillaFn is_vanilla, InCallFn in
         api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_pre, nullptr, &h);
     g_on.store(true);
     g_usable = c_comp_instance >= 0;  // since 0.2.0-dev.32.37: the impact_* members (fates need impact.end's offset)
+}
+
+void shutdown() {
+    if (ControlWatcher* w = g_ctl_watcher.load(std::memory_order_acquire)) w->stop();
 }
 
 void on_created(uintptr_t system, uint32_t id, uint32_t program, uint32_t entity) {

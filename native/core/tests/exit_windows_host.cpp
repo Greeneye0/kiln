@@ -92,6 +92,9 @@ void park(uint32_t wait_ms) {
                 r.still_running, static_cast<double>(r.waited_ns) / 1e6, r.names.c_str());
 }
 }  // namespace tasks_svc
+namespace tick {
+void shutdown() { std::printf("step: tick shutdown\n"); }
+}  // namespace tick
 
 struct LoadedModule {
     std::string name;

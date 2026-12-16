@@ -51,6 +51,7 @@
 #include "questbuild.h"
 #include "roster_core.h"
 #include "services/kiln_caps.h"
+#include "../../core/src/tick_post_internal.h"
 
 namespace kiln::knowledge {
 namespace {
@@ -464,6 +465,11 @@ void post(uint32_t kind, const KilnTickInfo* tick) {
     for (const Change& c : changes) emit_roster_change(c.kind, c.generation, c.npc_id, c.before, c.after, c.version, c.revision, tick->step);
 }
 
+// Lazy Post gate (kiln.internal.tick.post): stay idle (do not wake WaitWorldJobs) until a mod reads the roster.
+uint32_t KILN_CALL want_server_post(const KilnTickInfo*, void*) {
+    return (g_wanted.load(std::memory_order_acquire) && g_layout_ok) ? 1u : 0u;
+}
+
 void KILN_CALL on_server_pre(const KilnTickInfo*, void*) { pre(KILN_WORLD_SERVER); }
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { pre(KILN_WORLD_CLIENT); }
 void KILN_CALL on_server_post(const KilnTickInfo* tick, void*) { post(KILN_WORLD_SERVER, tick); }
@@ -526,9 +532,16 @@ void roster_main() {
              "built WITHOUT the second unlock page, so the unlock states of entries 64 and up are wrong and the game can keep or remove "
              "the wrong NPCs; never on a save you keep. Delete the file to play");
     if (g_ctl_lab) KW("roster: lab switch kiln/control/roster.lab is present: lab diagnostics (an attach line per page, kiln/control/roster.drop-page)");
-    KilnHandle h = 0;
+    KilnHandle h = 0, server_post = 0;
     g_api->subscribe_world_tick(g_owner, KILN_WORLD_SERVER, KILN_TICK_PRE, &on_server_pre, nullptr, &h);
-    g_api->subscribe_world_tick(g_owner, KILN_WORLD_SERVER, KILN_TICK_POST, &on_server_post, nullptr, &h);
+    if (g_api->subscribe_world_tick(g_owner, KILN_WORLD_SERVER, KILN_TICK_POST, &on_server_post, nullptr, &server_post) == KILN_OK &&
+        server_post != 0) {
+        if (const auto* tp = static_cast<const KilnTickPostInternalApi*>(
+                g_api->service(kstr(KILN_TICK_POST_INTERNAL_SERVICE), KILN_TICK_POST_INTERNAL_VERSION));
+            tp && tp->header.size >= sizeof(KilnTickPostInternalApi) && tp->set_gate) {
+            tp->set_gate(server_post, &want_server_post, nullptr);
+        }
+    }
     if (g_client) {
         g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
         g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_POST, &on_client_post, nullptr, &h);

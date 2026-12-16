@@ -47,6 +47,7 @@
 #include "questbuild.h"
 #include "share_core.h"
 #include "../../core/src/owners_internal.h"
+#include "../../core/src/tick_post_internal.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told a player's grants and revokes (G8)
 #include "../players/progression_internal.h"  // kiln.progression is told quest rewards (kf-quest-xp)
 #include "game_functions/players.g.h"
@@ -443,6 +444,8 @@ struct Req {
     uint8_t type = KILN_KNOW_NONE;
 };
 std::deque<Req> g_pending;                  // guarded by g_mu
+std::atomic<uint32_t> g_pending_count{0};
+std::atomic<uint32_t> g_apply_in_flight{0};  // non-zero between popping g_pending and publishing g_done
 std::atomic<uint64_t> g_next_req{1};
 struct Done {
     KilnKnowledgeResult res{};
@@ -452,8 +455,13 @@ struct Done {
     void* user = nullptr;
 };
 std::vector<Done> g_done;                   // applied in the detour, delivered in Post (g_mu)
+std::atomic<uint32_t> g_done_count{0};
 std::deque<KilnKnowledgeResult> g_results;  // the last 256 (g_mu)
 std::unordered_map<uint64_t, uint64_t> g_sources;  // (target << 32 | id) -> request, this step's applies (g_mu)
+std::atomic<uint32_t> g_sources_count{0};
+std::atomic<bool> g_events_observed{false};  // true once any caller polls events/last_seq or enables listen()
+std::atomic<bool> g_catalog_built{false};    // cached catalog_ready() for lock-free Post gating
+std::atomic<bool> g_rows_on{true}, g_xp_rows_on{true}, g_quest_rows_on{true};
 std::atomic<uint64_t> g_detour_runs{0}, g_last_detour_step{0};
 // The game's knowledge update has run in this world. It starts when the world runs (lab: step ~270 of a world whose
 // first step was ~12 s earlier), after the save was parsed: before that the maps are empty and changes wait.
@@ -659,11 +667,14 @@ struct GateNote {
     char why[96] = {};
 };
 std::vector<GateNote> g_cu_notes;                    // catch-up grants for the Gate, told in Post (g_cu_mu)
+std::atomic<uint32_t> g_cu_notes_count{0};
 std::atomic<uint32_t> g_cu_live{0};                  // live catch-ups (the detour's cheap check)
 std::atomic<uint64_t> g_cu_rotate{0}, g_cu_grants{0};
-// The character record of each block (scan_changes sees the game's mark of it; on_post clears it when the block goes)
+// The character record of each block (scan_changes or observe_records_idle sees the game's mark of it; cleared when the block goes)
 std::array<std::atomic<uint32_t>, 64> g_rec_gen{};
 std::array<std::atomic<bool>, 64> g_rec_seen{};
+std::array<std::atomic<uint32_t>, 64> g_rec_mark_ver{};  // 0 = unmarked, else (block_version | 0x10000u)
+std::array<std::atomic<uint32_t>, 64> g_idle_rec_ver{};  // last block_version inspected by observe_records_idle
 
 // One step of every live catch-up, inside the game's apply after its queue and Kiln's requests. game_ops: the queue's
 // operations this step; requests: Kiln's single requests applied before.
@@ -757,6 +768,7 @@ void run_catch_ups(uintptr_t reg, void* sink, uint32_t game_ops, uint32_t reques
                     n.owner = owner, n.target = target, n.id = id, n.value = value, n.ok = raised;
                     std::snprintf(n.why, sizeof n.why, "%s", g.why);
                     g_cu_notes.push_back(n);
+                    g_cu_notes_count.store(static_cast<uint32_t>(g_cu_notes.size()), std::memory_order_release);
                 }
                 return g;
             });
@@ -772,11 +784,13 @@ void report_share_rows();  // the native rows of shared progression (with the ta
 
 // Post: catch-ups whose player left end, final ones are logged and retired, the Gate is told the grants.
 void catch_up_post(uintptr_t reg, uint64_t step) {
+    if (g_cu_live.load(std::memory_order_acquire) == 0 && g_cu_notes_count.load(std::memory_order_acquire) == 0) return;
     std::vector<GateNote> notes;
     std::vector<KilnKnowledgeCatchUpStatus> ended;
     {
         std::lock_guard lock(g_cu_mu);
         notes.swap(g_cu_notes);
+        g_cu_notes_count.store(0, std::memory_order_release);
         if (g_cu_live.load(std::memory_order_relaxed) == 0 && notes.empty()) return;
         for (share::CatchUp* c : g_book.live())
             if (!c->final() && !player_block(reg, c->target)) g_book.left(c->target, step);
@@ -849,7 +863,9 @@ constexpr size_t kWithheldMax = 4096;  // notes a step keeps (the event ring's s
 std::mutex g_withheld_mu;
 std::vector<Withheld> g_withheld;                 // g_withheld_mu
 std::map<std::pair<KilnEntity, uint32_t>, size_t> g_withheld_ids;  // knowledge notes by (player, id), g_withheld_mu
+std::atomic<uint32_t> g_withheld_pending{0};
 std::atomic<uint64_t> g_withheld_lost{0};
+std::atomic<uint64_t> g_withheld_lost_seen{0};
 void note_withheld(const Withheld& w) {
     std::lock_guard lock(g_withheld_mu);
     const auto key = std::make_pair(w.player, w.id);
@@ -860,11 +876,12 @@ void note_withheld(const Withheld& w) {
         }
     }
     if (g_withheld.size() >= kWithheldMax) {
-        g_withheld_lost.fetch_add(1, std::memory_order_relaxed);
+        g_withheld_lost.fetch_add(1, std::memory_order_release);
         return;
     }
     if (w.flags == KILN_KNOW_WITHHELD_KNOWLEDGE) g_withheld_ids.emplace(key, g_withheld.size());
     g_withheld.push_back(w);
+    g_withheld_pending.store(static_cast<uint32_t>(g_withheld.size()), std::memory_order_release);
 }
 
 // Whether the guard withholds id's XP for player p now (a live guard and one of the player's ids).
@@ -940,6 +957,7 @@ void guard_rebuild_locked(uint32_t block) {
 
 // A player left (0: every player, the world stopped): their ids go.
 void guard_player_left(KilnEntity player) {
+    if (g_guard_count.load(std::memory_order_acquire) == 0) return;
     std::lock_guard lock(g_guard_mu);
     if (g_guard_sets.empty()) return;
     bool any = false;
@@ -1065,6 +1083,7 @@ void KILN_CALL share_owner_retiring(KilnOwner owner, void*) {
                 share::say(c->st, "the calling mod unloaded");
             }
         std::erase_if(g_cu_notes, [&](const GateNote& n) { return n.owner == owner; });
+        g_cu_notes_count.store(static_cast<uint32_t>(g_cu_notes.size()), std::memory_order_release);
         // Keep g_cu_live until Post retires the final statuses, including when this cancelled the last live one.
     }
     {
@@ -1135,6 +1154,52 @@ void on_apply_queue_before(gf::quests::knowledgeApplyQueue::BeforeEvent& ev) {
         t_apply_queue.frames[t_apply_queue.depth++] = ApplyQueueFrame{ev.registry, ev.queue, ev.sink, ours, n};
 }
 
+// Record character-record markers (e[12] == 2) inside knowledgeApplyQueue so idle mode, guard-only mode, and
+// same-step join+record arrivals all set g_rec_seen[i] without waking WaitWorldJobs on every tick.
+// Skips unchanged block versions via g_idle_rec_ver[i] and deduplicates with scan_changes() via g_rec_mark_ver[i].
+void observe_records_idle(uintptr_t reg) {
+    uint8_t single = 0;
+    uintptr_t blocks = 0;
+    uint64_t nblocks = 0;
+    if (!rd(reg + L.single, &single) || !rd(reg + L.blocks, &blocks) ||
+        !rd(reg + L.blocks + 8, &nblocks) || nblocks > 64)
+        return;
+    const uint32_t nb = single ? 1u : static_cast<uint32_t>(nblocks);
+    for (uint32_t i = 0; i < nb; ++i) {
+        const uintptr_t b =
+            (blocks && i < nblocks) ? blocks + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(L.stride) : 0;
+        uint8_t valid = 0;
+        if (!b || !rd(b + L.block_valid, &valid) || valid == 0) {
+            g_idle_rec_ver[i].store(0, std::memory_order_relaxed);
+            g_rec_seen[i].store(false, std::memory_order_release);
+            g_rec_mark_ver[i].store(0, std::memory_order_relaxed);
+            continue;
+        }
+        uint16_t ver = 0;
+        if (!rd(b + L.block_version, &ver)) continue;
+        const uint32_t tag = static_cast<uint32_t>(ver) | 0x10000u;
+        if (g_idle_rec_ver[i].load(std::memory_order_relaxed) == tag) continue;
+        g_idle_rec_ver[i].store(tag, std::memory_order_relaxed);
+        uintptr_t data = 0;
+        uint64_t count = 0;
+        if (!rd(b + L.block_changes, &data) || !rd(b + L.block_changes + L.list_count, &count) || !data ||
+            count == 0 || count > 100000)
+            continue;
+        for (uint64_t j = 0; j < count; ++j) {
+            uint8_t e[16] = {};
+            if (!copy_guarded(e, reinterpret_cast<const void*>(data + j * static_cast<uintptr_t>(L.list_entry)), 16))
+                break;
+            if (e[12] == 2) {
+                if (g_rec_mark_ver[i].exchange(tag, std::memory_order_acq_rel) != tag) {
+                    g_rec_gen[i].fetch_add(1, std::memory_order_relaxed);
+                    g_rec_seen[i].store(true, std::memory_order_release);
+                }
+                break;
+            }
+        }
+    }
+}
+
 void on_apply_queue_after(gf::quests::knowledgeApplyQueue::AfterEvent& ev) {
     if (t_apply_queue.depth == 0) return;
     const ApplyQueueFrame& top = t_apply_queue.frames[t_apply_queue.depth - 1];
@@ -1144,10 +1209,19 @@ void on_apply_queue_after(gf::quests::knowledgeApplyQueue::AfterEvent& ev) {
     if (ev.cancelled() || !f.ours) return;
     g_detour_runs.fetch_add(1);
     g_last_detour_step = g_step.load();
+    struct InFlightGuard {
+        bool active = false;
+        ~InFlightGuard() {
+            if (active) g_apply_in_flight.fetch_sub(1, std::memory_order_release);
+        }
+    } in_flight;
     std::deque<Req> todo;
-    {
+    if (g_pending_count.load(std::memory_order_acquire) != 0) {
+        g_apply_in_flight.fetch_add(1, std::memory_order_acq_rel);
+        in_flight.active = true;
         std::lock_guard lock(g_mu);
         todo.swap(g_pending);
+        g_pending_count.store(0, std::memory_order_release);
     }
     if (!todo.empty()) {
         std::vector<Done> done;
@@ -1166,10 +1240,14 @@ void on_apply_queue_after(gf::quests::knowledgeApplyQueue::AfterEvent& ev) {
                 g_sources[(static_cast<uint64_t>(d.res.target) << 32) | d.res.id] = d.res.request;
             g_done.push_back(d);
         }
+        g_sources_count.store(static_cast<uint32_t>(g_sources.size()), std::memory_order_release);
+        g_done_count.store(static_cast<uint32_t>(g_done.size()), std::memory_order_release);
     }
     // the catch-ups' grants of this step, after the game's queue (n operations) and Kiln's single requests
-    if (g_changes_ok.load(std::memory_order_relaxed))
+    if (g_changes_ok.load(std::memory_order_relaxed)) {
         run_catch_ups(reinterpret_cast<uintptr_t>(ev.registry), ev.sink, f.n, static_cast<uint32_t>(todo.size()));
+        observe_records_idle(reinterpret_cast<uintptr_t>(ev.registry));
+    }
 }
 
 // ------------------------------------------------------------------------------------------- shadows / changes --
@@ -1196,7 +1274,7 @@ bool fill_shadow(uintptr_t base, uintptr_t version_at, Shadow& sh) {
 void baseline_world(uintptr_t reg) {
     uint32_t cnt = 0;
     rd(reg + L.world_map + L.block_count, &cnt);
-    {
+    if (g_events_observed.load(std::memory_order_acquire)) {
         std::lock_guard lock(g_mu);
         fill_shadow(reg + L.world_map, reg + L.world_version, g_world_sh);
     }
@@ -1235,8 +1313,11 @@ void scan_changes(uintptr_t base, uintptr_t list, uintptr_t version_at, KilnEnti
             // same step, after the entry, is inside the record too; a player that hasn't arrived gets none.)
             fill_shadow(base, version_at, sh);
             if (target >= 1 && target <= g_rec_gen.size()) {  // catch-ups wait for it (share_core.h wake / record_again)
-                g_rec_gen[target - 1].fetch_add(1);
-                g_rec_seen[target - 1] = true;
+                const uint32_t tag = static_cast<uint32_t>(ver) | 0x10000u;
+                if (g_rec_mark_ver[target - 1].exchange(tag, std::memory_order_acq_rel) != tag) {
+                    g_rec_gen[target - 1].fetch_add(1);
+                    g_rec_seen[target - 1] = true;
+                }
             }
             KI("player %u: knowledge map %zu set entries from the character's record (the change events' baseline)", target, sh.v.size());
             return;
@@ -1295,6 +1376,7 @@ struct Held {
     bool due = false;                      // decide() was called: resolve at the next pass
 };
 std::deque<Held> g_held;  // g_mu
+std::atomic<uint32_t> g_held_count{0};
 std::atomic<uint64_t> g_next_held{1};
 std::atomic<uint32_t> g_listen{0};
 
@@ -1344,6 +1426,7 @@ void on_input_push(const gf::quests::knowledgeInputPush::tap_inputPush::Event& e
             h.ops.push_back(o);
             h.held_step = g_step.load();
             g_held.push_back(std::move(h));
+            g_held_count.store(static_cast<uint32_t>(g_held.size()), std::memory_order_release);
         }
         KilnKnowledgeEvent ev_out{};
         ev_out.kind = KILN_KNOW_EVENT_CLIENT;
@@ -1407,6 +1490,7 @@ void on_dialog_line(gf::quests::dialogLineFound::tap_lineFound::ModifyEvent& ev)
         std::lock_guard lock(g_mu);
         h.id = g_next_held.fetch_add(1);
         g_held.push_back(std::move(h));
+        g_held_count.store(static_cast<uint32_t>(g_held.size()), std::memory_order_release);
     }
     c_held.fetch_add(1);
     ev.dialogOption = nullptr;
@@ -1423,6 +1507,7 @@ struct DlgRec {
     uint32_t line, kind;
 };
 std::vector<DlgRec> g_dlg;  // g_mu
+std::atomic<uint32_t> g_dlg_count{0};
 
 void walk_events(const uint8_t* q) {
     // ServerSelectDialogOptionEvent with the build's layout (by name): off, no dialogue events
@@ -1460,6 +1545,7 @@ void walk_events(const uint8_t* q) {
     std::lock_guard lock(g_mu);
     for (auto& r : out)
         if (g_dlg.size() < 4096) g_dlg.push_back(r);
+    g_dlg_count.store(static_cast<uint32_t>(g_dlg.size()), std::memory_order_release);
 }
 
 void KILN_CALL prog_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
@@ -1468,8 +1554,16 @@ void KILN_CALL prog_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
     // fallback: grants through the game's queue (applied in the next step's knowledge update)
     void* queue = reinterpret_cast<void*>(iter[s_queue]);
     if (!queue) return;
+    struct InFlightGuard {
+        bool active = false;
+        ~InFlightGuard() {
+            if (active) g_apply_in_flight.fetch_sub(1, std::memory_order_release);
+        }
+    } in_flight;
     std::deque<Req> todo;
-    {
+    if (g_pending_count.load(std::memory_order_acquire) != 0) {
+        g_apply_in_flight.fetch_add(1, std::memory_order_acq_rel);
+        in_flight.active = true;
         std::lock_guard lock(g_mu);
         for (auto it = g_pending.begin(); it != g_pending.end();) {
             if (it->r.op == KILN_KNOW_OP_GRANT) {
@@ -1479,7 +1573,9 @@ void KILN_CALL prog_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
                 ++it;
             }
         }
+        g_pending_count.store(static_cast<uint32_t>(g_pending.size()), std::memory_order_release);
     }
+    if (todo.empty()) return;
     std::vector<Done> done;
     for (const Req& q : todo) {
         alignas(8) uint8_t op[16] = {};
@@ -1510,6 +1606,7 @@ void KILN_CALL prog_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
     }
     std::lock_guard lock(g_mu);
     for (auto& d : done) g_done.push_back(d);
+    g_done_count.store(static_cast<uint32_t>(g_done.size()), std::memory_order_release);
 }
 
 const KilnStr kEvIn[] = {{"ServerSelectDialogOptionEvent", 29}};
@@ -1582,6 +1679,10 @@ void setup_world() {
     g_world_ok = true;
     g_world_sh = Shadow{};
     for (auto& s : g_block_sh) s = Shadow{};
+    for (auto& r : g_rec_seen) r.store(false, std::memory_order_release);
+    for (auto& v : g_rec_mark_ver) v.store(0, std::memory_order_relaxed);
+    for (auto& v : g_idle_rec_ver) v.store(0, std::memory_order_relaxed);
+    g_catalog_built.store(catalog_ready(), std::memory_order_release);
     KI("world %p: registry %p, GameKnowledgeResource %u world + %u player objects, world map %u entries (capacity "
        "%llu), %u player blocks, queue %p, journal %p, NpcRegistry %p",
        reinterpret_cast<void*>(world), reinterpret_cast<void*>(reg), wn, pn, cnt, static_cast<unsigned long long>(cap),
@@ -1599,6 +1700,7 @@ void world_reset() {
     g_reg_any = 0;
     g_res_any = 0;
     g_w = World{};
+    g_catalog_built.store(false, std::memory_order_release);
     catalog_clear();
     {
         std::vector<KilnKnowledgeCatchUpStatus> ended;
@@ -1611,6 +1713,8 @@ void world_reset() {
                static_cast<unsigned long long>(st.id), st.target, st.reached, st.entries, st.applied);
     }
     for (auto& r : g_rec_seen) r = false;
+    for (auto& v : g_rec_mark_ver) v.store(0, std::memory_order_relaxed);
+    for (auto& v : g_idle_rec_ver) v.store(0, std::memory_order_relaxed);
     guard_player_left(0);
     std::lock_guard lock(g_mu);
     g_world_sh = Shadow{};
@@ -1630,14 +1734,19 @@ void world_reset() {
         g_done.push_back(d);
     }
     g_pending.clear();
+    g_done_count.store(static_cast<uint32_t>(g_done.size()), std::memory_order_release);
+    g_pending_count.store(0, std::memory_order_release);
     g_held.clear();
+    g_held_count.store(0, std::memory_order_release);
     g_dlg.clear();
+    g_dlg_count.store(0, std::memory_order_release);
     g_sources.clear();
+    g_sources_count.store(0, std::memory_order_release);
 }
 
 // ------------------------------------------------------------------------------------------- held decisions ---
 void resolve_held(uint64_t step) {
-    if (!g_w.reg) return;
+    if (!g_w.reg || g_held_count.load(std::memory_order_acquire) == 0) return;
     std::vector<Held> todo;
     {
         std::lock_guard lock(g_mu);
@@ -1656,6 +1765,7 @@ void resolve_held(uint64_t step) {
             todo.push_back(std::move(h));
             it = g_held.erase(it);
         }
+        g_held_count.store(static_cast<uint32_t>(g_held.size()), std::memory_order_release);
     }
     for (Held& h : todo) {
         bool allow;
@@ -1692,6 +1802,7 @@ void resolve_held(uint64_t step) {
 
 // The checks of a held dialogue line (tick thread, Post) and its announcement.
 void announce_held() {
+    if (g_held_count.load(std::memory_order_acquire) == 0) return;
     std::lock_guard lock(g_mu);
     for (Held& h : g_held) {
         if (h.announced) continue;
@@ -1804,6 +1915,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     g_step = tick->step;
     if (!g_know_ok) return;
     setup_world();
+    if (g_world_ok && tick->step % 300 == 0) read_settings_file(false);  // only re-reads when the file changed
 }
 
 bool call_done(KilnKnowledgeDoneFn cb, const KilnKnowledgeResult* r, void* user) {
@@ -1827,10 +1939,12 @@ const KilnPlayersGateInternalApi* players_gate() {
 }
 
 void deliver_done() {
+    if (g_done_count.load(std::memory_order_acquire) == 0) return;
     std::vector<Done> done;
     {
         std::lock_guard lock(g_mu);
         done.swap(g_done);
+        g_done_count.store(0, std::memory_order_release);
         for (const Done& d : done) {
             g_results.push_back(d.res);
             if (g_results.size() > 256) g_results.pop_front();
@@ -1854,19 +1968,24 @@ void deliver_done() {
 // experience value id (fill_info: the static object, 0 when it does not read). Also without a world: notes of the step a
 // world stopped in are still posted.
 void post_withheld() {
-    static uint64_t s_lost = 0;
-    const uint64_t lost = g_withheld_lost.load(std::memory_order_relaxed);
-    if (lost != s_lost) {
+    const uint64_t lost = g_withheld_lost.load(std::memory_order_acquire);
+    const uint64_t seen = g_withheld_lost_seen.load(std::memory_order_relaxed);
+    if (lost != seen) {
         KW("experience guard: %llu withholdings were not posted as events (more than %zu in a step)",
-           static_cast<unsigned long long>(lost - s_lost), kWithheldMax);
-        s_lost = lost;
+           static_cast<unsigned long long>(lost - seen), kWithheldMax);
+        g_withheld_lost_seen.store(lost, std::memory_order_relaxed);
     }
+    if (g_withheld_pending.load(std::memory_order_acquire) == 0) return;
     std::vector<Withheld> now;
     {
         std::lock_guard lock(g_withheld_mu);
-        if (g_withheld.empty()) return;
+        if (g_withheld.empty()) {
+            g_withheld_pending.store(0, std::memory_order_release);
+            return;
+        }
         now.swap(g_withheld);
         g_withheld_ids.clear();
+        g_withheld_pending.store(0, std::memory_order_release);
     }
     std::vector<KilnKnowledgeEvent> events;
     events.reserve(now.size());
@@ -1891,6 +2010,38 @@ void post_withheld() {
     for (const KilnKnowledgeEvent& e : events) emit(e);
 }
 
+// True when kiln.knowledge has Post work on this step (kiln.internal.tick.post lazy WaitWorldJobs gate).
+// Reads only lock-free atomics and tick-thread flags; never touches game memory written by world jobs.
+uint32_t KILN_CALL want_post(const KilnTickInfo* tick, void*) {
+    if (g_withheld_pending.load(std::memory_order_acquire) != 0 ||
+        g_withheld_lost.load(std::memory_order_acquire) != g_withheld_lost_seen.load(std::memory_order_relaxed))
+        return 1u;
+    // Read pending -> in_flight -> done in handoff order so a concurrent apply_queue_after / prog_each transition
+    // (in_flight++ -> pending=0 -> done++ -> in_flight--) can never slip between checks.
+    if (g_pending_count.load(std::memory_order_acquire) != 0 ||
+        g_apply_in_flight.load(std::memory_order_acquire) != 0 ||
+        g_done_count.load(std::memory_order_acquire) != 0)
+        return 1u;
+    if (!g_know_ok.load(std::memory_order_relaxed) || !g_world_ok.load(std::memory_order_relaxed) || !g_w.reg) return 0u;
+    const uint64_t step = tick ? tick->step : g_step.load(std::memory_order_relaxed);
+    if (!g_catalog_built.load(std::memory_order_acquire) && (step % 8) == 0) return 1u;
+    if (g_held_count.load(std::memory_order_acquire) != 0 ||
+        g_veto.load(std::memory_order_acquire) || g_check.load(std::memory_order_acquire) ||
+        (g_listen.load(std::memory_order_acquire) & KILN_KNOW_LISTEN_DIALOGUE) != 0 ||
+        g_dlg_count.load(std::memory_order_acquire) != 0 || g_sources_count.load(std::memory_order_acquire) != 0)
+        return 1u;
+    if (g_cu_live.load(std::memory_order_acquire) != 0 || g_cu_notes_count.load(std::memory_order_acquire) != 0)
+        return 1u;
+    if (g_changes_ok.load(std::memory_order_relaxed) &&
+        (g_events_observed.load(std::memory_order_acquire) || g_guard_count.load(std::memory_order_acquire) != 0))
+        return 1u;
+    if ((g_rows_on.load(std::memory_order_relaxed) && !g_changes_ok.load(std::memory_order_relaxed)) ||
+        (g_xp_rows_on.load(std::memory_order_relaxed) && g_xp_faulted.load(std::memory_order_relaxed)) ||
+        (g_quest_rows_on.load(std::memory_order_relaxed) && g_quest_state.load(std::memory_order_relaxed) < 0))
+        return 1u;
+    return 0u;
+}
+
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     g_step = tick->step;
     post_withheld();
@@ -1898,14 +2049,17 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
         deliver_done();
         return;
     }
-    if (!catalog_ready() && (tick->step % 8) == 0) {
-        catalog_build(g_w.npcreg, g_w.journal);
-        std::lock_guard lock(g_mu);
-        rebuild_allow_locked();
+    if (!g_catalog_built.load(std::memory_order_acquire) && (tick->step % 8) == 0) {
+        if (!catalog_ready()) {
+            catalog_build(g_w.npcreg, g_w.journal);
+            std::lock_guard lock(g_mu);
+            rebuild_allow_locked();
+        }
+        g_catalog_built.store(catalog_ready(), std::memory_order_release);
     }
     // pending requests that no apply took: they wait while the world loads (the game's knowledge update starts when
     // the world runs; a change before that would land in an empty map), then fail after 50 steps
-    {
+    if (g_pending_count.load(std::memory_order_acquire) != 0) {
         const uint64_t wait = g_changes_ok && !g_applying ? kLoadWait : kApplyWait;
         std::lock_guard lock(g_mu);
         for (auto it = g_pending.begin(); it != g_pending.end();) {
@@ -1928,38 +2082,69 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
                 ++it;
             }
         }
+        g_pending_count.store(static_cast<uint32_t>(g_pending.size()), std::memory_order_release);
+        g_done_count.store(static_cast<uint32_t>(g_done.size()), std::memory_order_release);
     }
     deliver_done();
-    // change events of this step (the offsets exist with quests.changes; the world map once it holds the save's)
-    {
-        std::lock_guard lock(g_mu);
-        if (g_changes_ok) {
-            const uintptr_t reg = g_w.reg;
-            if (g_applying) scan_changes(reg + L.world_map, reg + L.world_changes, reg + L.world_version, 0, g_world_sh, true);
-            const uint32_t nb = std::min<uint32_t>(block_count(reg), 64);
-            for (uint32_t i = 0; i < nb; ++i) {
-                const KilnEntity e = i + 1;
-                const uintptr_t b = player_block(reg, e);
-                Shadow& sh = g_block_sh[i];
-                if (!b) {
-                    if (sh.valid) sh = Shadow{};
-                    guard_player_left(e);  // also when the player left before their first shadow was established
-                    g_rec_seen[i] = false;
-                    continue;
-                }
-                // A joining player: the game activates the block (0x99f3d0: valid 1, version 0), which is the first baseline
-                // (empty). The record comes later; scan_changes takes the game's mark of it as the baseline. Neither is a
-                // change, and the shadow must hold the record or a later revoke would look like 0 -> 0.
-                if (!sh.valid) {
-                    fill_shadow(b, b + L.block_version, sh);
-                    g_rec_seen[i] = false;  // a joining player: their record is still to come
-                    KI("player %u: knowledge map %zu set entries (the change events' baseline)", e, sh.v.size());
-                    continue;
-                }
+    // change events of this step (the offsets exist with quests.changes; the world map once it holds the save's).
+    // Skipped completely when no event observer or experience guard is active (character-record tracking for catch-ups
+    // runs unconditionally in observe_records_idle() inside on_apply_queue_after(), so catch-ups never leave stale
+    // shadows behind when returning to idle). When active, check cheap version words first and take g_mu only when a
+    // map actually changed or needs its baseline.
+    const bool scan_events = g_events_observed.load(std::memory_order_acquire);
+    const bool scan_guard = g_guard_count.load(std::memory_order_acquire) != 0;
+    if (g_changes_ok && (scan_events || scan_guard)) {
+        const uintptr_t reg = g_w.reg;
+        if (scan_events && g_applying) {
+            uint16_t wver = 0;
+            if (!g_world_sh.valid || (rd(reg + L.world_version, &wver) && wver != g_world_sh.version)) {
+                std::lock_guard lock(g_mu);
+                scan_changes(reg + L.world_map, reg + L.world_changes, reg + L.world_version, 0, g_world_sh, true);
+            }
+        }
+        uint8_t single = 0;
+        uintptr_t blocks = 0;
+        uint64_t nblocks = 0;
+        const bool have_blocks = rd(reg + L.single, &single) && rd(reg + L.blocks, &blocks) &&
+                                 rd(reg + L.blocks + 8, &nblocks) && nblocks <= 64;
+        const uint32_t nb = have_blocks ? (single ? 1u : static_cast<uint32_t>(nblocks)) : 0u;
+        for (uint32_t i = 0; i < nb; ++i) {
+            const KilnEntity e = i + 1;
+            const uintptr_t b =
+                (blocks && i < nblocks) ? blocks + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(L.stride) : 0;
+            uint8_t valid = 0;
+            const bool alive = b && rd(b + L.block_valid, &valid) && valid != 0;
+            Shadow& sh = g_block_sh[i];
+            if (!alive) {
+                if (sh.valid) sh = Shadow{};
+                if (scan_guard) guard_player_left(e);  // also when the player left before their first shadow was established
+                g_rec_seen[i] = false;
+                g_rec_mark_ver[i].store(0, std::memory_order_relaxed);
+                g_idle_rec_ver[i].store(0, std::memory_order_relaxed);
+                continue;
+            }
+            if (!scan_events) continue;  // guard-only mode only needed player-left detection above
+            if (!sh.valid) {
+                fill_shadow(b, b + L.block_version, sh);
+                // Do not clear g_rec_seen[i] here: observe_records_idle() may have already seen this player's
+                // character record while Post was idle or during this step; !alive / world_reset() clear it on leave.
+                KI("player %u: knowledge map %zu set entries (the change events' baseline)", e, sh.v.size());
+                continue;
+            }
+            uint16_t bver = 0;
+            if (rd(b + L.block_version, &bver) && bver != sh.version) {
+                std::lock_guard lock(g_mu);
                 scan_changes(b, b + L.block_changes, b + L.block_version, e, sh, false);
             }
-            g_sources.clear();
         }
+    }
+    if (g_sources_count.load(std::memory_order_acquire) != 0) {
+        std::lock_guard lock(g_mu);
+        g_sources.clear();
+        g_sources_count.store(0, std::memory_order_release);
+    }
+    if (g_dlg_count.load(std::memory_order_acquire) != 0) {
+        std::lock_guard lock(g_mu);
         // dialogue events seen by the program this step
         for (const DlgRec& r : g_dlg) {
             KilnKnowledgeEvent ev{};
@@ -1972,26 +2157,23 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
             c_dlg.fetch_add(1);
         }
         g_dlg.clear();
+        g_dlg_count.store(0, std::memory_order_release);
     }
     catch_up_post(g_w.reg, tick->step);
-    static bool s_rows_on = true;  // the rows follow a fault of the in-step apply
-    if (s_rows_on && !g_changes_ok) {
-        s_rows_on = false;
+    if (g_rows_on.load(std::memory_order_relaxed) && !g_changes_ok) {
+        g_rows_on.store(false, std::memory_order_relaxed);
         report_share_rows();
     }
-    static bool s_xp_rows_on = true;
-    if (s_xp_rows_on && g_xp_faulted) {
-        s_xp_rows_on = false;
+    if (g_xp_rows_on.load(std::memory_order_relaxed) && g_xp_faulted) {
+        g_xp_rows_on.store(false, std::memory_order_relaxed);
         report_share_rows();
     }
-    static bool s_quest_rows_on = true;  // a quest-reward read that faulted turns quests.quest_reward_guard off
-    if (s_quest_rows_on && g_quest_state.load() < 0) {
-        s_quest_rows_on = false;
+    if (g_quest_rows_on.load(std::memory_order_relaxed) && g_quest_state.load() < 0) {
+        g_quest_rows_on.store(false, std::memory_order_relaxed);
         report_share_rows();
     }
     announce_held();
     resolve_held(tick->step);
-    if (tick->step % 100 == 0) read_settings_file(false);  // only re-reads when the file changed
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
@@ -2163,6 +2345,7 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnKnowledgeRequest* req, 
     q.type = type;
     if (g_pending.size() >= 4096) return KILN_ERR_BUFFER_TOO_SMALL;
     g_pending.push_back(q);
+    g_pending_count.store(static_cast<uint32_t>(g_pending.size()), std::memory_order_release);
     c_submitted.fetch_add(1);
     if (out_request) *out_request = q.id;
     return KILN_OK;
@@ -2338,6 +2521,7 @@ KilnResult KILN_CALL t_npc(uint32_t index, KilnKnowledgeNpc* out, char* buf, siz
 
 KilnResult KILN_CALL t_events(uint64_t after, KilnKnowledgeEvent* out, uint32_t cap, uint32_t* count) {
     if (!count || (cap && !out)) return KILN_ERR_INVALID_ARGUMENT;
+    g_events_observed.store(true, std::memory_order_release);
     std::lock_guard lock(g_mu);
     const uint64_t last = g_seq.load();
     uint64_t first = after + 1;
@@ -2353,7 +2537,10 @@ KilnResult KILN_CALL t_events(uint64_t after, KilnKnowledgeEvent* out, uint32_t 
     return KILN_OK;
 }
 
-uint64_t KILN_CALL t_last_seq() { return g_seq.load(); }
+uint64_t KILN_CALL t_last_seq() {
+    g_events_observed.store(true, std::memory_order_release);
+    return g_seq.load();
+}
 
 KilnResult KILN_CALL t_held_ops(uint64_t held, KilnKnowledgeOp* out, uint32_t cap, uint32_t* count) {
     if (!count || (cap && !out)) return KILN_ERR_INVALID_ARGUMENT;
@@ -2382,6 +2569,7 @@ KilnResult KILN_CALL t_decide(uint64_t held, int32_t decision) {
 
 KilnResult KILN_CALL t_listen(uint32_t kinds) {
     if (kinds & ~(KILN_KNOW_LISTEN_CLIENT | KILN_KNOW_LISTEN_DIALOGUE)) return KILN_ERR_INVALID_ARGUMENT;
+    if (kinds != 0) g_events_observed.store(true, std::memory_order_release);
     g_listen = kinds;
     return KILN_OK;
 }
@@ -2905,12 +3093,21 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     if (!dir.empty()) g_cfg_path = std::filesystem::path(std::u8string(dir.begin(), dir.end())) / "knowledge.json";
     read_settings_file(true);
-    KilnHandle h = 0;
+    KilnHandle h = 0, post_h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h) != KILN_OK ||
-        api->subscribe_tick(owner, KILN_TICK_POST, &on_post, nullptr, &h) != KILN_OK) {
+        api->subscribe_tick(owner, KILN_TICK_POST, &on_post, nullptr, &post_h) != KILN_OK) {
         KW("no tick on this build: kiln.knowledge unavailable");
         return KILN_ERR_UNAVAILABLE;
+    }
+    if (post_h && api->service) {
+        const auto* tp = static_cast<const KilnTickPostInternalApi*>(
+            api->service(KilnStr{KILN_TICK_POST_INTERNAL_SERVICE, sizeof(KILN_TICK_POST_INTERNAL_SERVICE) - 1},
+                         KILN_TICK_POST_INTERNAL_VERSION));
+        if (tp && tp->header.version >= KILN_TICK_POST_INTERNAL_VERSION &&
+            tp->header.size >= sizeof(KilnTickPostInternalApi) && tp->set_gate) {
+            tp->set_gate(post_h, &want_post, nullptr);
+        }
     }
     KI("layout: knowledge on, in-step apply %s (revoke/set, ordered grants, change events), journal %s, NPC registry %s, "
        "dialogue %s, client input %s, grants without XP %s, object lists %s",

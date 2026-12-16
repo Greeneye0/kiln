@@ -15,11 +15,13 @@
 #pragma once
 #include "common.h"
 #include "tick_drain.h"
+#include "tick_post_internal.h"
 #include "tickstats_internal.h"
 
 namespace kiln::tick {
 
 bool install();  // needs feature "tick"; "tick.wait_jobs" for a safe Post; "world.lifecycle" for stops
+void shutdown();  // normal exit (api.cpp unload_run): stops and joins tick's background control-file watcher
 bool installed();
 bool lifecycle();         // world stops are seen
 bool typed_install_pre(); // current thread is in authoritative (or joined client) Pre
@@ -50,5 +52,9 @@ const KilnTickStatsInternalApi* tickstats_internal_table();
 // a step for that world's worst step (worst.hostSlow), and kiln.content a slow part of its Pre (since 0.2.0-dev.32.25).
 // api.cpp serves it to the managed host's KilnApi and the services', never the plugins'.
 const KilnTickStatsHostApi* tickstats_host_table();
+// kiln.internal.tick.post (tick_post_internal.h): opt-in lazy WaitWorldJobs / Post gating for Kiln's own services.
+// api.cpp serves it to the services' KilnApi only (never plugins or managed host) and reserves its name.
+const KilnTickPostInternalApi* tick_post_internal_table();
+void erase_post_gate(KilnHandle handle);  // called from api_unsubscribe when a server-world tick handle is removed
 
 }  // namespace kiln::tick

@@ -37,6 +37,7 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t* lock) {
 #include "../src/gate_internal.h"    // KILN_GATE_INTERNAL_SERVICE (Kiln-internal, in-core)
 #include "../src/boot_internal.h"     // KILN_BOOT_INTERNAL_SERVICE (Kiln-internal)
 #include "../src/tickstats_internal.h"  // kiln.internal.tickstats and kiln.internal.tickstats.host (Kiln-internal)
+#include "../src/tick_post_internal.h"  // kiln.internal.tick.post (Kiln-internal)
 
 namespace {
 int checks = 0, failures = 0;
@@ -113,6 +114,8 @@ const KilnTickStatsInternalApi internal_own{{sizeof(KilnTickStatsInternalApi), K
 const KilnTickStatsInternalApi* tickstats_internal_table() { return &internal_own; }
 const KilnTickStatsHostApi host_own{{sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION}, nullptr};
 const KilnTickStatsHostApi* tickstats_host_table() { return &host_own; }
+const KilnTickPostInternalApi post_own{{sizeof(KilnTickPostInternalApi), KILN_TICK_POST_INTERNAL_VERSION}, nullptr};
+const KilnTickPostInternalApi* tick_post_internal_table() { return &post_own; }
 }  // namespace tick
 namespace caps {
 const void* table() { return nullptr; }
@@ -516,6 +519,16 @@ void tickstats_views() {
     check(api_service_managed_host(host, 1) == &tick::host_own && api_service_services(host, 1) == &tick::host_own &&
               api_service(host, 1) == nullptr,
           "and the views still say the same after the attempts");
+    const KilnStr post_gate{KILN_TICK_POST_INTERNAL_SERVICE, std::strlen(KILN_TICK_POST_INTERNAL_SERVICE)};
+    check(internal_name(sv(post_gate)) && api_service_services(post_gate, 1) == &tick::post_own &&
+              api_service_services(post_gate, 2) == nullptr,
+          "the services' view resolves kiln.internal.tick.post (and rejects higher versions)");
+    check(api_service(post_gate, 1) == nullptr && api_service_managed_host(post_gate, 1) == nullptr,
+          "the plugins' and managed host's views never resolve kiln.internal.tick.post");
+    last_log.clear();
+    check(api_register_service_services(10, post_gate, &spoof) == KILN_ERR_INVALID_ARGUMENT && last_log == "warn" &&
+              api_register_service(2, post_gate, &spoof) == KILN_ERR_INVALID_ARGUMENT,
+          "nobody publishes kiln.internal.tick.post, not even a Kiln service owner");
     alive.erase(10);
 }
 

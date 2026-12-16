@@ -7,6 +7,8 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <thread>
 #include <vector>
 
@@ -677,7 +679,18 @@ void review() {
     }
 }
 
-int main() {
+void check_roster_post_gate_wiring(const char* roster_cpp) {
+    std::ifstream f(roster_cpp);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    const std::string src = ss.str();
+    CHECK(src.find("KILN_TICK_POST_INTERNAL_SERVICE") != std::string::npos);
+    CHECK(src.find("want_server_post") != std::string::npos);
+    CHECK(src.find("tp->set_gate(server_post, &want_server_post, nullptr)") != std::string::npos);
+    CHECK(src.find("g_wanted.load(std::memory_order_acquire) && g_layout_ok") != std::string::npos);
+}
+
+int main(int argc, char** argv) {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them
     review();
     builder();
@@ -685,6 +698,7 @@ int main() {
     pairing();
     sidecars();
     snapshots();
+    if (argc >= 2) check_roster_post_gate_wiring(argv[1]);
     if (g_failures) {
         std::printf("roster_test: %d FAILED\n", g_failures);
         return 1;

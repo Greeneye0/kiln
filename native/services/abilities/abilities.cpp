@@ -4100,6 +4100,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->on_unload = [](void* user) {
         kiln::retire::shut_down();  // bugs-1206: no owner-retiring task runs after the exit
         stop_watchdog(user);
+        iw::shutdown();
     };
 
     E.has_get_component = gf::world::getComponent::is_resolved();
@@ -4175,5 +4176,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     logi("kiln.abilities: natives %s, programs %s, instances %s, attributes %s, sequences %s",
          g_have_natives ? "on" : "off", g_have_programs ? "on" : "off", g_have_instances ? "on" : "off",
          g_have_attrs ? "on" : "off", g_have_sequences ? "on" : "off");
-    return api->register_service(owner, KilnStr{KILN_ABILITIES_SERVICE, sizeof(KILN_ABILITIES_SERVICE) - 1}, &kTable);
+    const KilnResult rc =
+        api->register_service(owner, KilnStr{KILN_ABILITIES_SERVICE, sizeof(KILN_ABILITIES_SERVICE) - 1}, &kTable);
+    if (rc != KILN_OK) iw::shutdown();
+    return rc;
 }

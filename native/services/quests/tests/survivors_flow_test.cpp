@@ -147,6 +147,15 @@ KilnResult KILN_CALL a_constant(KilnStr n, int64_t* v) {
     *v = it->second;
     return KILN_OK;
 }
+KilnHandle g_post_sub_handle = 0;
+KilnHandle g_gate_handle = 0;
+KilnTickPostWantFn g_gate_fn = nullptr;
+KilnResult KILN_CALL tp_set_gate(KilnHandle h, KilnTickPostWantFn fn, void*) {
+    g_gate_handle = h;
+    g_gate_fn = fn;
+    return KILN_OK;
+}
+KilnTickPostInternalApi TP_ = {{sizeof(KilnTickPostInternalApi), KILN_TICK_POST_INTERNAL_VERSION}, &tp_set_gate};
 const void* KILN_CALL a_service(KilnStr n, uint32_t) {
     const std::string s(n.ptr, n.len);
     if (s == KILN_WORLD_SERVICE) return &W_;
@@ -157,11 +166,18 @@ const void* KILN_CALL a_service(KilnStr n, uint32_t) {
     if (s == KILN_PLAYERS_SERVICE) return &P_;
     if (s == KILN_GAMEPLAY_SERVICE) return &G_;
     if (s == KILN_BUILD_SERVICE) return &B_;
+    if (s == KILN_TICK_POST_INTERNAL_SERVICE) return &TP_;
     return nullptr;
 }
 KilnResult KILN_CALL a_register(KilnOwner, KilnStr, const void*) { return KILN_OK; }
 KilnResult KILN_CALL a_sub_world(KilnOwner, KilnWorldEventFn, void*, KilnHandle*) { return KILN_OK; }
-KilnResult KILN_CALL a_sub_tick(KilnOwner, int32_t, KilnTickFn, void*, KilnHandle*) { return KILN_OK; }
+KilnResult KILN_CALL a_sub_tick(KilnOwner, int32_t phase, KilnTickFn, void*, KilnHandle* out) {
+    static KilnHandle next_h = 10;
+    const KilnHandle h = next_h++;
+    if (out) *out = h;
+    if (phase == KILN_TICK_POST) g_post_sub_handle = h;
+    return KILN_OK;
+}
 KilnResult KILN_CALL a_symbol(KilnStr, uintptr_t* out) { *out = 0; return KILN_ERR_NOT_FOUND; }
 uintptr_t KILN_CALL a_world() { return 0; }
 KilnApi A_{};
@@ -436,6 +452,96 @@ void bed_only_if_free() {
     check(done(ie, &re) && re.status == KILN_SURV_NO_CHANGE, "#38: his own bed is no change (status " + std::to_string(re.status) + ": " + re.reason + ")");
     bed_field(2000) = 0, beds[3001] = 0;
 }
+
+// 0.2.0-dev.33.10: lazy WaitWorldJobs gating + idle observe guard on Pre
+void post_idle_active_transitions() {
+    check(g_gate_handle != 0 && g_gate_handle == g_post_sub_handle && g_gate_fn == &want_post,
+          "lazy Post: survivors_main registered want_post via kiln.internal.tick.post");
+
+    KilnTickInfo t{};
+    t.size = sizeof t;
+    t.step = t_step;
+
+    // 1. Idle: want_post is 0, and observe() does not run before any consumer polls t_events().
+    check(want_post(&t, nullptr) == 0u, "lazy Post: idle world returns want_post == 0");
+    check(!g_observed_once, "lazy Post: observe stayed skipped while no consumer polled t_events()");
+
+    // 2. Bed request flips want_post 0 -> 1 in Pre, stays 1 through stage 20 & 21, and returns to 0 after readback.
+    bed_field(2000) = 0, beds[3000] = 0;
+    KilnSurvivorRequest a = req(KILN_SURV_OP_ASSIGN_BED, 0);
+    a.bed = 3000;
+    uint64_t id = 0;
+    check(t_submit(1, &a, &id) == KILN_OK, "lazy Post: bed assign submitted");
+    check(want_post(&t, nullptr) == 0u, "lazy Post: queued bed assign does not wake Post before Pre takes it");
+    on_pre(&t, nullptr);  // takes bed -> stage 20
+    check(want_post(&t, nullptr) == 1u, "lazy Post: active stage 20 bed write wakes WaitWorldJobs (want_post == 1)");
+    uint64_t iter[2] = {0, 1};
+    bed_program(nullptr, iter, 0, nullptr);
+    on_post(&t, nullptr);  // advances stage 20 -> 21
+    check(want_post(&t, nullptr) == 1u, "lazy Post: stage 21 readback keeps want_post == 1");
+    ++t_step, t_ms += 41;
+    t.step = t_step;
+    on_pre(&t, nullptr);
+    check(want_post(&t, nullptr) == 1u, "lazy Post: still want_post == 1 before stage 21 Post readback");
+    on_post(&t, nullptr);  // finishes request
+    check(want_post(&t, nullptr) == 0u, "lazy Post: returns to want_post == 0 immediately once bed request finishes");
+    KilnSurvivorResult res{};
+    check(done(id, &res) && res.status == KILN_SURV_DONE, "lazy Post: bed assign completed cleanly");
+
+    // 3. Polling t_events() enables game-origin observation on Pre WITHOUT waking WaitWorldJobs (want_post stays 0).
+    KilnSurvivorEvent evs[8]{};
+    uint32_t n = 0;
+    const uint64_t cursor0 = g_events.last();
+    check(t_events(cursor0, evs, 8, &n) == KILN_OK && n == 0, "lazy Post: initial t_events() activates observer");
+    check(want_post(&t, nullptr) == 0u, "lazy Post: observing survivor events never wakes WaitWorldJobs");
+
+    // First observe call starts the 10 s settle timer, then baseline after +10 s (zero spurious events).
+    g_observe_from = 0;
+    g_next_observe = 0;
+    g_observed_once = false;
+    ++t_step, t_ms += 41;
+    t.step = t_step;
+    on_pre(&t, nullptr);
+    check(!g_observed_once && want_post(&t, nullptr) == 0u, "lazy Post: 10 s startup settle timer still honored");
+    ++t_step, t_ms += 10500;
+    t.step = t_step;
+    on_pre(&t, nullptr);
+    check(g_observed_once && want_post(&t, nullptr) == 0u, "lazy Post: baseline captured on Pre with want_post == 0");
+    check(t_events(cursor0, evs, 8, &n) == KILN_OK && n == 0, "lazy Post: baseline produces no spurious events");
+
+    // Simulate a game-origin bed change (NPC 0 moved from bed 3000 to bed 3001) -> detected on Pre after +1 s!
+    bed_field(2000) = 3001;
+    beds[3000] = 0;
+    beds[3001] = roster[0].npc.npc_id;
+    ++t_step, t_ms += 1100;
+    t.step = t_step;
+    on_pre(&t, nullptr);
+    check(want_post(&t, nullptr) == 0u, "lazy Post: game-origin bed change detected on Pre while want_post remains 0");
+    check(t_events(cursor0, evs, 8, &n) == KILN_OK && n == 1 && evs[0].kind == KILN_SURV_EV_ASSIGNMENT_CHANGED &&
+              evs[0].request == 0 && evs[0].before.bed == 3000 && evs[0].after.bed == 3001,
+          "lazy Post: game-origin bed change emitted KILN_SURV_EV_ASSIGNMENT_CHANGED");
+
+    // 4. Late observer: world already ran >10 s before any mod calls t_events() -> baseline is captured on the very
+    //    next Pre without incurring an unnecessary second 10 s settle wait.
+    g_events_observed.store(false, std::memory_order_release);
+    g_observe_from = 0;
+    g_next_observe = 0;
+    g_observed_once = false;
+    g_seen.clear();
+    ++t_step, t_ms += 41;
+    t.step = t_step;
+    on_pre(&t, nullptr);  // anchors g_observe_from = t_ms + 10000 while idle
+    check(!g_observed_once && g_observe_from > t_ms, "lazy Post: world start Pre anchors 10 s settle window while idle");
+    ++t_step, t_ms += 11000;  // world has now been running >10 s with no event observer
+    t.step = t_step;
+    const uint64_t cursor1 = g_events.last();
+    check(t_events(cursor1, evs, 8, &n) == KILN_OK && n == 0, "lazy Post: late t_events() activates observer after >10 s");
+    on_pre(&t, nullptr);
+    check(g_observed_once && want_post(&t, nullptr) == 0u,
+          "lazy Post: late observer captures baseline immediately on next Pre (no extra 10 s blind spot)");
+
+    bed_field(2000) = 0, beds[3001] = 0;
+}
 }  // namespace
 
 int main() {
@@ -446,6 +552,7 @@ int main() {
     bed_changed_in_step();
     bed_deadline_no_deadlock();
     bed_only_if_free();
+    post_idle_active_transitions();
     // N4: the world refused the bed program after on_ready: survivors.assign is no longer advertised
     prog_state = KILN_PROGRAM_REFUSED;
     publish_caps();

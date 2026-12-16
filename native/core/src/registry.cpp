@@ -292,9 +292,19 @@ KilnResult remove(KilnHandle handle) {
 
 uint64_t version() { return g_version.load(std::memory_order_acquire); }
 
-std::vector<std::shared_ptr<TickSub>> tick_subs(int phase) {
+std::vector<std::shared_ptr<TickSub>> tick_subs(int phase, KilnHandle* out_next_handle) {
     std::lock_guard lock(g_mutex);
+    if (out_next_handle) *out_next_handle = g_next_handle;
     return g_tick[phase];
+}
+
+bool has_tick_sub(KilnHandle handle, int phase) {
+    if (handle == 0 || (phase != KILN_TICK_PRE && phase != KILN_TICK_POST)) return false;
+    std::lock_guard lock(g_mutex);
+    for (const auto& s : g_tick[phase]) {
+        if (s->handle == handle && s->live.load(std::memory_order_acquire)) return true;
+    }
+    return false;
 }
 
 std::vector<std::shared_ptr<LogSub>> log_subs() {
