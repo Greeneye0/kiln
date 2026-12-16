@@ -2733,10 +2733,12 @@ fn kr_2sxv_shroudforge_switched_off_hand_eml_folders_point_to_ingame_menu_not_pl
         assert!(f.args["mods"].contains("Rusty Core") && f.args["mods"].contains("Rusty City"), "{:?}", f.args);
         assert!(f.text.contains("MODS > Mods > ShroudForge"), "{}", f.text);
         assert!(f.text.contains("no Add button"), "{}", f.text);
+        assert!(f.text.contains("remove the folders from mods/ and add the mods with Add mods"), "{}", f.text);
         assert!(!f.text.contains("each one has its own button to add it"), "{}", f.text);
         let fix = f.fix.as_ref().expect("advice fix");
         assert_eq!(fix.kind, FixKind::Advice, "must not offer bogus Open Play button: {fix:#?}");
         assert!(fix.steps.iter().any(|s| s.contains("MODS > Mods > ShroudForge")), "{:?}", fix.steps);
+        assert!(fix.steps.iter().any(|s| s.contains("their hand-placed folders")), "{:?}", fix.steps);
         assert!(report_finding(&s).is_none(), "advice finding must not surface as a doctor-offers repair");
     }
 

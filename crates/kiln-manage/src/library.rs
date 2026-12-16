@@ -577,6 +577,9 @@ fn is_kiln_builtin_runtime_plugin(low: &str) -> bool {
 }
 
 fn is_kiln_builtin_plugin_file(path: &Path) -> bool {
+    if path.is_symlink() {
+        return false;
+    }
     let low = file_name(path).to_ascii_lowercase();
     if !low.ends_with(".dll") {
         return false;
@@ -700,10 +703,15 @@ fn is_kiln_services_dir(dir: &Path) -> bool {
 }
 
 fn is_kiln_runtime_subtree(dir: &Path) -> bool {
-    is_kiln_runtime_dir(dir)
+    dir.join(crate::bundle::MANIFEST).is_file()
+        || is_kiln_runtime_dir(dir)
         || is_dotnet_runtime_dir(dir)
         || is_kiln_host_dir(dir)
         || is_kiln_services_dir(dir)
+        || ((file_name(dir).eq_ignore_ascii_case("plugins")
+            || file_name(dir).eq_ignore_ascii_case("services"))
+            && has_kiln_builtin_plugin_dll(dir))
+        || child_dir_ignoring_case(dir, "kiln").is_some_and(|k| is_kiln_runtime_dir(&k))
 }
 
 fn has_kiln_runtime_subfolder(dir: &Path) -> bool {
@@ -762,7 +770,7 @@ fn plugins_dir_has_third_party_dll(plugins_dir: &Path) -> bool {
             if KILN_BUNDLED_PLUGIN_SUBDIRS.contains(&low.as_str()) {
                 return false;
             }
-            return has_mod_manifest(&p) || !is_junk_folder(&name);
+            return has_mod_manifest(&p) || (!is_junk_folder(&name) && !is_helper_only_dir(&p));
         }
         crate::mod_package::is_package(&p)
             || low.ends_with(".asi")
@@ -770,36 +778,54 @@ fn plugins_dir_has_third_party_dll(plugins_dir: &Path) -> bool {
     })
 }
 
+fn kiln_mods_dir_has_user_mods(mods_dir: &Path) -> bool {
+    std::fs::read_dir(mods_dir).into_iter().flatten().flatten().any(|e| {
+        let p = e.path();
+        if p.is_symlink() {
+            return false;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let low = name.to_ascii_lowercase();
+        if low.starts_with('.') || is_os_metadata_file(&low) || (p.is_file() && is_docs_file(&name)) {
+            return false;
+        }
+        if p.is_dir()
+            && (KILN_BUNDLED_MOD_DIRS.contains(&low.as_str())
+                || is_junk_folder(&name)
+                || is_helper_only_dir(&p))
+        {
+            return false;
+        }
+        true
+    })
+}
+
+fn kiln_native_dir_has_user_mods(native_dir: &Path) -> bool {
+    std::fs::read_dir(native_dir).into_iter().flatten().flatten().any(|e| {
+        let p = e.path();
+        if p.is_symlink() {
+            return false;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let low = name.to_ascii_lowercase();
+        if low.starts_with('.') || is_os_metadata_file(&low) || (p.is_file() && is_docs_file(&name)) {
+            return false;
+        }
+        if p.is_dir() && (is_junk_folder(&name) || is_helper_only_dir(&p)) {
+            return false;
+        }
+        true
+    })
+}
+
 /// True when a `kiln/` runtime directory also carries non-bundled user mods (in `mods/`, `native/`, third-party
 /// `plugins/`, or an extra non-runtime subfolder), so callers recurse into user mods while skipping runtime subtrees.
 fn kiln_dir_has_user_mods(kiln_dir: &Path) -> bool {
-    if let Some(mods) = child_dir_ignoring_case(kiln_dir, "mods") {
-        let has_user = std::fs::read_dir(&mods).into_iter().flatten().flatten().any(|e| {
-            let p = e.path();
-            let name = e.file_name().to_string_lossy().into_owned();
-            let low = name.to_ascii_lowercase();
-            if low.starts_with('.') || is_os_metadata_file(&low) || (p.is_file() && is_docs_file(&name)) {
-                return false;
-            }
-            if p.is_dir() && (KILN_BUNDLED_MOD_DIRS.contains(&low.as_str()) || is_junk_folder(&name)) {
-                return false;
-            }
-            true
-        });
-        if has_user {
-            return true;
-        }
+    if child_dir_ignoring_case(kiln_dir, "mods").is_some_and(|m| kiln_mods_dir_has_user_mods(&m)) {
+        return true;
     }
-    if let Some(native) = child_dir_ignoring_case(kiln_dir, "native") {
-        let has_user = std::fs::read_dir(&native).into_iter().flatten().flatten().any(|e| {
-            let p = e.path();
-            let name = e.file_name().to_string_lossy().into_owned();
-            let low = name.to_ascii_lowercase();
-            !low.starts_with('.') && !is_os_metadata_file(&low) && !(p.is_file() && is_docs_file(&name))
-        });
-        if has_user {
-            return true;
-        }
+    if child_dir_ignoring_case(kiln_dir, "native").is_some_and(|n| kiln_native_dir_has_user_mods(&n)) {
+        return true;
     }
     if child_dir_ignoring_case(kiln_dir, "plugins").is_some_and(|p| plugins_dir_has_third_party_dll(&p)) {
         return true;
@@ -820,7 +846,7 @@ fn kiln_dir_has_user_mods(kiln_dir: &Path) -> bool {
                 && !is_junk_folder(&name)
                 && !is_helper_only_dir(&p);
         }
-        if crate::mod_package::is_package(&p) {
+        if crate::mod_package::is_package(&p) || low.ends_with(".asi") {
             return true;
         }
         low.ends_with(".dll")
@@ -897,6 +923,9 @@ pub fn runtime_dll_entries(dirs: &DataDirs) -> Vec<(LibraryRef, String)> {
             continue;
         }
         let Some(file) = rec.file.as_deref() else { continue };
+        if file.contains('/') || file.contains('\\') {
+            continue;
+        }
         let low = file.to_ascii_lowercase();
         let matched = is_kiln_builtin_runtime_plugin(&low)
             || (low.starts_with("kiln-") && is_kiln_builtin_plugin_file(&folder.join(file)));
@@ -1552,6 +1581,7 @@ fn native_companion(path: &Path, proxy: &Path) -> bool {
             && !crate::engines::is_container(path) && !has_mod_subfolder(path)
             && !has_mod_manifest(path)
             && !is_kiln_runtime_subtree(path)
+            && !has_kiln_runtime_subfolder(path)
             && !crate::engines::dlls_in(path).iter().any(|dll| detect_dll(dll).kind != DetectKind::BareDll);
     }
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll")) {
@@ -1667,12 +1697,16 @@ fn detect_folder_at(
     // native.json does this: a folder of another manifest (kiln.mod.json, mod.json ...) beside the .asi stays part of
     // the one .asi package, as before.
     if !has_mod_manifest(dir)
+        && !is_kiln_runtime_subtree(dir)
+        && !has_kiln_runtime_subfolder(dir)
         && let Some(d) = crate::game_files::detect_asi_package(dir, depth, top_name)
         && !contains_native_json(dir)
     {
         return d;
     }
-    if let Some(d) = crate::engines::detect_folder(dir) {
+    if (has_mod_manifest(dir) || (!is_kiln_runtime_subtree(dir) && !has_kiln_runtime_subfolder(dir)))
+        && let Some(d) = crate::engines::detect_folder(dir)
+    {
         return d;
     }
     // after every other engine's folder rule, so a folder one of them takes (its mod DLL beside a mod.json naming a
@@ -2040,7 +2074,9 @@ fn children(
         if kiln_runtime_parent {
             if e.is_dir()
                 && (is_kiln_runtime_only_subdir(&name)
-                    || (name.eq_ignore_ascii_case("plugins") && !plugins_dir_has_third_party_dll(&e)))
+                    || (name.eq_ignore_ascii_case("plugins") && !plugins_dir_has_third_party_dll(&e))
+                    || (name.eq_ignore_ascii_case("mods") && !kiln_mods_dir_has_user_mods(&e))
+                    || (name.eq_ignore_ascii_case("native") && !kiln_native_dir_has_user_mods(&e)))
             {
                 continue;
             }

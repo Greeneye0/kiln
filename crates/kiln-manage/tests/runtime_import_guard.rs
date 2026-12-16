@@ -561,3 +561,113 @@ fn real_plugins_dir_with_emf_lua_and_bare_dll_next_to_kiln_runtime_never_swallow
     assert!(pr_folder.join("my-settings.ini").is_file(), "legitimate companion config must stay");
     assert!(!pr_folder.join("kiln").exists(), "kiln/ runtime tree must not be copied as native_companion");
 }
+
+#[test]
+fn wrapped_runtime_bundles_asi_engine_dlls_and_mixed_kiln_subdirs_never_swallow_or_falsely_skip() {
+    let t = tmp("round3-regressions");
+    let dirs = DataDirs::at(t.0.join("data"));
+
+    // 1. Bare DLL beside an unpacked server pack folder (kiln-server-*/kiln/...) must NOT swallow it via package_dll.
+    let beside_server_pack = t.0.join("beside-server-pack");
+    write_server_pack_tree(&beside_server_pack.join("kiln-server-0.2.0-dev.33.8"));
+    put(&beside_server_pack, "tweaks-a.dll", &plain_dll());
+
+    let rep1 = library::import(&dirs, &[beside_server_pack], &mut NoProgress).unwrap();
+    assert_eq!(rep1.imported.len(), 1, "{rep1:#?}");
+    assert_eq!(rep1.imported[0].id, "tweaks-a");
+    let f1 = dirs.library_entry(rep1.imported[0].kind, &rep1.imported[0].id, &rep1.imported[0].version, &rep1.imported[0].hash).unwrap();
+    assert!(!f1.join("kiln-server-0.2.0-dev.33.8").exists(), "server pack folder must not be copied into bare DLL entry");
+
+    // 2. Bare DLL and third-party proxy beside an unpacked staged runtime bundle (kiln-runtime.json) must NOT swallow it.
+    let beside_staged = t.0.join("beside-staged-bundle");
+    put(&beside_staged, "kiln-runtime-0.2.0-dev.33.8/kiln-runtime.json", br#"{"format":1,"kiln":"0.2.0-dev.33.8"}"#);
+    put(&beside_staged, "kiln-runtime-0.2.0-dev.33.8/core/kiln/kiln-core.dll", &kiln_core_dll());
+    put(&beside_staged, "tweaks-b.dll", &plain_dll());
+
+    let rep2 = library::import(&dirs, &[beside_staged], &mut NoProgress).unwrap();
+    assert_eq!(rep2.imported.len(), 1, "{rep2:#?}");
+    assert_eq!(rep2.imported[0].id, "tweaks-b");
+    let f2 = dirs.library_entry(rep2.imported[0].kind, &rep2.imported[0].id, &rep2.imported[0].version, &rep2.imported[0].hash).unwrap();
+    assert!(!f2.join("kiln-runtime-0.2.0-dev.33.8").exists(), "staged runtime bundle must not be copied into bare DLL entry");
+
+    let proxy_beside_staged = t.0.join("proxy-beside-staged");
+    put(&proxy_beside_staged, "dinput8.dll", &build_test_dll(&["DirectInput8Create"], b"ProxyStaged"));
+    put(&proxy_beside_staged, "proxy-cfg.ini", b"[cfg]\nx=1\n");
+    put(&proxy_beside_staged, "kiln-runtime-0.2.0-dev.33.8/kiln-runtime.json", br#"{"format":1,"kiln":"0.2.0-dev.33.8"}"#);
+    put(&proxy_beside_staged, "kiln-runtime-0.2.0-dev.33.8/core/kiln/kiln-core.dll", &kiln_core_dll());
+    put(&proxy_beside_staged, "wrapped-server/kiln/host/Kiln.Host.dll", &plain_dll());
+
+    let rep3 = library::import(&dirs, &[proxy_beside_staged], &mut NoProgress).unwrap();
+    assert_eq!(rep3.imported.len(), 1, "{rep3:#?}");
+    let f3 = dirs.library_entry(rep3.imported[0].kind, &rep3.imported[0].id, &rep3.imported[0].version, &rep3.imported[0].hash).unwrap();
+    assert!(f3.join("proxy-cfg.ini").is_file(), "legitimate proxy config must stay");
+    assert!(!f3.join("kiln-runtime-0.2.0-dev.33.8").exists(), "staged bundle must not be copied as native_companion");
+    assert!(!f3.join("wrapped-server").exists(), "wrapped server folder must not be copied as native_companion");
+
+    // 3. Bare DLL beside a mixed plugins/ folder holding built-in Kiln plugins + a third-party plugin must NOT swallow plugins/.
+    let beside_mixed_plugins = t.0.join("beside-mixed-plugins");
+    put(&beside_mixed_plugins, "tweaks-c.dll", &plain_dll());
+    put(&beside_mixed_plugins, "plugins/kiln-emf.dll", &plugin_dll());
+    put(&beside_mixed_plugins, "plugins/user-plugin-c.dll", &plugin_dll());
+
+    let rep4 = library::import(&dirs, &[beside_mixed_plugins], &mut NoProgress).unwrap();
+    let ids4: Vec<(ModKind, String)> = rep4.imported.iter().map(|r| (r.kind, r.id.clone())).collect();
+    assert!(ids4.contains(&(ModKind::Native, "tweaks-c".into())), "{ids4:?}");
+    assert!(ids4.contains(&(ModKind::Plugin, "user-plugin-c".into())), "{ids4:?}");
+    assert_eq!(ids4.len(), 2, "{ids4:?}");
+    let nat4 = rep4.imported.iter().find(|r| r.id == "tweaks-c").unwrap();
+    let f4 = dirs.library_entry(nat4.kind, &nat4.id, &nat4.version, &nat4.hash).unwrap();
+    assert!(!f4.join("plugins").exists(), "mixed plugins/ dir must not be swallowed into bare DLL entry");
+
+    // 4. ASI package (Scripts/*.asi) and manifest-less GreenEye DLL beside kiln/ must NOT swallow kiln/.
+    let asi_beside_kiln = t.0.join("asi-beside-kiln");
+    write_server_pack_tree(&asi_beside_kiln);
+    std::fs::remove_file(asi_beside_kiln.join("dinput8.dll")).unwrap();
+    put(&asi_beside_kiln, "Scripts/SmartMod.asi", &plain_dll());
+
+    let rep5 = library::import(&dirs, &[asi_beside_kiln], &mut NoProgress).unwrap();
+    assert_eq!(rep5.imported.len(), 1, "{rep5:#?}");
+    let f5 = dirs.library_entry(rep5.imported[0].kind, &rep5.imported[0].id, &rep5.imported[0].version, &rep5.imported[0].hash).unwrap();
+    assert!(!f5.join("kiln").exists(), "kiln/ runtime tree must never be copied into ASI entry");
+
+    let ge_beside_kiln = t.0.join("ge-beside-kiln");
+    write_server_pack_tree(&ge_beside_kiln);
+    std::fs::remove_file(ge_beside_kiln.join("dinput8.dll")).unwrap();
+    put(&ge_beside_kiln, "custom-ge.dll", &build_test_dll(&["GreeneyeModStart"], b""));
+
+    let rep6 = library::import(&dirs, &[ge_beside_kiln], &mut NoProgress).unwrap();
+    assert_eq!(rep6.imported.len(), 1, "{rep6:#?}");
+    assert_eq!(rep6.imported[0].kind, ModKind::Greeneye);
+    let f6 = dirs.library_entry(rep6.imported[0].kind, &rep6.imported[0].id, &rep6.imported[0].version, &rep6.imported[0].hash).unwrap();
+    assert!(!f6.join("kiln").exists(), "kiln/ runtime tree must never be copied into GreenEye mod entry");
+
+    // 5. Mixed kiln/ with user plugin in kiln/plugins/ and ONLY bundled kiln-admin in kiln/mods/ (plus empty kiln/native/
+    //    and docs-only kiln/plugins/notes/README.txt): imports only the user plugin with zero bogus skipped entries.
+    let mixed_kiln_root = t.0.join("mixed-kiln-clean-skip");
+    write_server_pack_tree(&mixed_kiln_root);
+    let mixed_kiln = mixed_kiln_root.join("kiln");
+    std::fs::create_dir_all(mixed_kiln.join("native")).unwrap();
+    put(&mixed_kiln, "plugins/notes/README.txt", b"plugin notes");
+    put(&mixed_kiln, "plugins/user-only-plug.dll", &plugin_dll());
+
+    let rep7 = library::import(&dirs, &[mixed_kiln], &mut NoProgress).unwrap();
+    assert_eq!(rep7.imported.len(), 1, "{rep7:#?}");
+    assert_eq!(rep7.imported[0].kind, ModKind::Plugin);
+    assert_eq!(rep7.imported[0].id, "user-only-plug");
+    assert!(rep7.skipped.is_empty(), "bundled-only kiln/mods and empty kiln/native must not emit bogus skips: {rep7:#?}");
+
+    // Pure kiln/ with docs-only helper folder inside kiln/plugins/ still detects cleanly as Runtime.
+    let pure_kiln_root = t.0.join("pure-kiln-plugin-docs");
+    write_server_pack_tree(&pure_kiln_root);
+    put(&pure_kiln_root, "kiln/plugins/notes/README.txt", b"plugin notes");
+    assert_eq!(library::detect(&pure_kiln_root.join("kiln")).unwrap().kind, DetectKind::Runtime);
+
+    // 6. Loose .asi directly inside kiln/ is not swallowed as Runtime and imports without runtime files.
+    let kiln_with_asi_root = t.0.join("kiln-with-asi");
+    write_server_pack_tree(&kiln_with_asi_root);
+    put(&kiln_with_asi_root, "kiln/solo-tweaks.asi", &plain_dll());
+    let rep8 = library::import(&dirs, &[kiln_with_asi_root.join("kiln")], &mut NoProgress).unwrap();
+    assert_eq!(rep8.imported.len(), 1, "{rep8:#?}");
+    let f8 = dirs.library_entry(rep8.imported[0].kind, &rep8.imported[0].id, &rep8.imported[0].version, &rep8.imported[0].hash).unwrap();
+    assert!(!f8.join("kiln-core.dll").exists() && !f8.join("dotnet").exists(), "loose .asi inside kiln/ must not copy runtime files");
+}

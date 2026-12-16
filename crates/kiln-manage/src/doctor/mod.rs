@@ -1410,27 +1410,44 @@ fn unlisted_mods_finding(found: &crate::found::FoundReport, server: bool) -> Opt
             (
                 format!(
                     "{sf_list}. ShroudForge manages hand-placed EML folders while ShroudForge mods are active, and {} switched off. \
-                     A server has no in-game menu: remove the hand-placed folder from mods/ and add the mod with Add mods so Kiln places its own copy switched on.",
-                    if one { "it is" } else { "they are" }
+                     A server has no in-game menu: remove {} from mods/ and add {} with Add mods so Kiln places its own {} switched on.",
+                    if one { "it is" } else { "they are" },
+                    if one { "the hand-placed folder" } else { "the hand-placed folders" },
+                    if one { "the mod" } else { "the mods" },
+                    if one { "copy" } else { "copies" }
                 ),
                 vec![
-                    format!("Remove the hand-placed folder for {sf_list} from mods/ on the server."),
-                    "Add the mod with Add mods so Kiln places its own copy, switched on, then restart the server.".into(),
+                    format!(
+                        "Remove {} for {sf_list} from mods/ on the server.",
+                        if one { "the hand-placed folder" } else { "the hand-placed folders" }
+                    ),
+                    format!(
+                        "Add {} with Add mods so Kiln places its own {}, switched on, then restart the server.",
+                        if one { "the mod" } else { "the mods" },
+                        if one { "copy" } else { "copies" }
+                    ),
                 ],
             )
         } else {
             (
                 format!(
                     "{sf_list}. ShroudForge manages hand-placed EML folders while ShroudForge mods are active, and {} switched off. \
-                     Play has no Add button for {}. Switch {} on in-game (MODS > Mods > ShroudForge) and restart, or remove the folder from mods/ and add the mod with Add mods.",
+                     Play has no Add button for {}. Switch {} on in-game (MODS > Mods > ShroudForge) and restart, or remove {} from mods/ and add {} with Add mods.",
                     if one { "it is" } else { "they are" },
                     if one { "it" } else { "them" },
-                    if one { "it" } else { "them" }
+                    if one { "it" } else { "them" },
+                    if one { "the folder" } else { "the folders" },
+                    if one { "the mod" } else { "the mods" }
                 ),
                 vec![
                     "Start the game and open MODS > Mods > ShroudForge.".into(),
                     format!("Switch on {sf_list}, then restart the game."),
-                    "Or, to let Kiln manage the mod instead, remove its hand-placed folder from mods/ and add the mod with Add mods.".into(),
+                    format!(
+                        "Or, to let Kiln manage {} instead, remove {} from mods/ and add {} with Add mods.",
+                        if one { "the mod" } else { "the mods" },
+                        if one { "its hand-placed folder" } else { "their hand-placed folders" },
+                        if one { "it" } else { "them" }
+                    ),
                 ],
             )
         };
@@ -1472,19 +1489,25 @@ fn unlisted_mods_finding(found: &crate::found::FoundReport, server: bool) -> Opt
     args.insert("sfMods".into(), sf_list.clone());
     args.insert("count".into(), off.len().to_string());
     args.insert("reason".into(), reason.into());
+    let sf_one = sf_names.len() == 1;
     let text = if server {
         format!(
             "On Play, you can add {other_list} to your profile. {sf_list} {} hand-placed in ShroudForge's folder and switched off \
-             (a server has no in-game menu): remove the folder from mods/ and add with Add mods so Kiln places its own copy switched on.",
-            if sf_names.len() == 1 { "is" } else { "are" }
+             (a server has no in-game menu): remove {} from mods/ and add {} with Add mods so Kiln places its own {} switched on.",
+            if sf_one { "is" } else { "are" },
+            if sf_one { "the folder" } else { "the folders" },
+            if sf_one { "it" } else { "them" },
+            if sf_one { "copy" } else { "copies" }
         )
     } else {
         format!(
             "On Play, you can add {other_list} to your profile. {sf_list} {} hand-placed in ShroudForge's folder and switched off \
-             (Play has no Add button for {}): switch {} on in-game (MODS > Mods > ShroudForge) and restart, or remove the folder from mods/ and add with Add mods.",
-            if sf_names.len() == 1 { "is" } else { "are" },
-            if sf_names.len() == 1 { "it" } else { "them" },
-            if sf_names.len() == 1 { "it" } else { "them" }
+             (Play has no Add button for {}): switch {} on in-game (MODS > Mods > ShroudForge) and restart, or remove {} from mods/ and add {} with Add mods.",
+            if sf_one { "is" } else { "are" },
+            if sf_one { "it" } else { "them" },
+            if sf_one { "it" } else { "them" },
+            if sf_one { "the folder" } else { "the folders" },
+            if sf_one { "it" } else { "them" }
         )
     };
     Some(DoctorFinding {
