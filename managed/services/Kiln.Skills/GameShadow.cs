@@ -124,7 +124,7 @@ internal static unsafe class GameShadow
         {
             // this process stopped hosting (or never did): nothing here may keep a hosted world's players
             Skills.ForgetInGameHolders();
-            if (Loaded.Count > 0 || Effects.Count > 0) ForgetServerSide();
+            if (Loaded.Count > 0 || Effects.Count > 0 || _lastBridgesActive.HasValue) ForgetServerSide();
             return;
         }
         if (!Players.Available) return;
@@ -640,36 +640,55 @@ internal static unsafe class GameShadow
     internal static void OnMessage(GameShadowMessage m)
     {
         if (!Kiln.Client.Available || Kiln.Client.IsHosting) return;  // a host reads the server world's table directly
-        if (m.Revision is 1 or 2) _remoteBridgesMsg = m.Revision == 1;
-        _pending = m;
+        AcceptMessage(m);
         ClientTick();
+    }
+
+    internal static void AcceptMessage(GameShadowMessage m)
+    {
+        _remoteBridgesMsg = m.Revision switch { 1 => true, 2 => false, _ => null };
+        _pending = m;
     }
 
     /// <summary>Each client-world step: applies what the server sent. The table holds one session's state: another session's
     /// would show on the screen as if unlocked (the entity id is usually the same), so it goes with the session.</summary>
     internal static void ClientTick()
     {
-        if (!Kiln.Client.Available || Kiln.Client.IsHosting)
+        if (!Kiln.Client.Available)
         {
-            if (!_clientPlayer.IsNone || _remoteBridgesMsg.HasValue || _lastRemoteBridges.HasValue) ForgetClientSide();
+            ClientTickCore(false, false, default, false, false, null);
             return;
         }
-        var local = Kiln.Client.LocalPlayer;
-        if (local.IsNone && Network.Server is null)
+        var server = Network.Server;
+        ClientTickCore(true, Kiln.Client.IsHosting, Kiln.Client.LocalPlayer, server is not null, Network.ServerHasKiln, server?.Properties);
+    }
+
+    internal static void ClientTickCore(bool clientAvailable, bool isHosting, EntityId local, bool hasServer,
+        bool serverHasKiln, IReadOnlyDictionary<string, string>? serverProperties)
+    {
+        if (!clientAvailable || isHosting)
         {
-            if (!_clientPlayer.IsNone || _remoteBridgesMsg.HasValue || _lastRemoteBridges.HasValue) ForgetClientSide();
+            if (!_clientPlayer.IsNone || _pending is not null || _remoteBridgesMsg.HasValue || _lastRemoteBridges.HasValue) ForgetClientSide();
             return;
         }
-        if (!Network.ServerHasKiln)
+        if (local.IsNone && !hasServer)
         {
-            if (!_clientPlayer.IsNone) ForgetClientSide();
-            else _remoteBridgesMsg = null;
+            if (!_clientPlayer.IsNone || _pending is not null || _remoteBridgesMsg.HasValue || _lastRemoteBridges.HasValue) ForgetClientSide();
+            return;
+        }
+        if (!serverHasKiln)
+        {
+            ClearClientPlayer();
+            _pending = null;
+            _remoteBridgesMsg = null;
             SyncRemoteBridges(false);
             return;
         }
-        if (!_clientPlayer.IsNone && local != _clientPlayer) ForgetClientSide();
+        // Within a Kiln session, a player entity change (respawn / character switch) clears only the old entity's table
+        // entry so a GameShadowMessage already queued for the new entity (and any mid-session bridge fault state) is kept.
+        if (!_clientPlayer.IsNone && local != _clientPlayer) ClearClientPlayer();
         var serverBridges = _remoteBridgesMsg ??
-            (Network.Server?.Properties.TryGetValue(GameTreeGate.KeyBridges, out var b) == true && b == "1");
+            (serverProperties?.TryGetValue(GameTreeGate.KeyBridges, out var b) == true && b == "1");
         SyncRemoteBridges(serverBridges);
         if (_pending is not { } m || local.IsNone) return;
         _pending = null;
@@ -680,9 +699,19 @@ internal static unsafe class GameShadow
 
     private static void SyncRemoteBridges(bool? enabled)
     {
-        if (_lastRemoteBridges == enabled) return;
+        // Native shadow::client_world_stopping() clears g_remote_bridges directly on client world transitions without
+        // notifying managed code; always push active true/false states on client ticks so a reload never drops the override.
+        if (enabled is null && _lastRemoteBridges is null) return;
         _lastRemoteBridges = enabled;
         SkillsNative.SetRemoteBridges(enabled);
+    }
+
+    private static void ClearClientPlayer()
+    {
+        if (_clientPlayer.IsNone) return;
+        Set(2, _clientPlayer, new Dictionary<uint, int>());
+        SkillsInternals.Info($"shadow table: local player {_clientPlayer}: the session ended, its shadow nodes are off the screen");
+        _clientPlayer = default;
     }
 
     /// <summary>The connection ended: the next session starts with an empty table.</summary>
@@ -691,10 +720,7 @@ internal static unsafe class GameShadow
         _pending = null;
         _remoteBridgesMsg = null;
         SyncRemoteBridges(null);
-        if (_clientPlayer.IsNone) return;
-        Set(2, _clientPlayer, new Dictionary<uint, int>());
-        SkillsInternals.Info($"shadow table: local player {_clientPlayer}: the session ended, its shadow nodes are off the screen");
-        _clientPlayer = default;
+        ClearClientPlayer();
     }
 }
 

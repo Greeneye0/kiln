@@ -1626,6 +1626,45 @@ void test_bridge_policy() {
         k.in.respec = false;
         CHECK(!k.pager->faulted() && k.faults.empty());
     }
+
+    // Reversed {shadow, root} link order (LinkDef {"from": "shadow", "to": "root"}) stays reachable and unlearnable
+    // under both blocked == false and blocked == true, on inline and sidecar trees.
+    for (bool sidecar_size : {false, true}) {
+        bool blocked = true;
+        BridgePolicy policy{[&blocked]() { return blocked; }, is_shadow};
+        Tree t = make_bridge_tree(sidecar_size);
+        for (auto& lk : t.links)
+            if (lk.first == 0x100u && lk.second == kSbStart) std::swap(lk.first, lk.second);
+        World k(t, &l, true, policy);
+        k.in.view_half = 1e9f;
+        k.in.mouse = kSbStart;
+        k.frame();
+        k.frame();
+        k.in.learn = true;
+        CHECK(k.frame().learned == kSbStart);  // root -> shadow still works when stored as {shadow, root}
+        CHECK(!k.pager->faulted() && k.faults.empty());
+    }
+
+    // Fault inside filter_inline_reachable cleanly faults Pager and falls back to ops_.update on the same frame.
+    {
+        bool blocked = true;
+        BridgePolicy policy{[&blocked]() { return blocked; }, is_shadow};
+        Tree t = make_bridge_tree(/*sidecar_size=*/false);
+        World k(t, &l, true, policy);
+        k.in.view_half = 1e9f;
+        put<uint8_t>(k.rec_of(kGuardian) + G::R_UNL, 1);
+        put<uint8_t>(k.rec_of(kGuardian) + G::R_LVL, 1);
+        k.frame();  // prime inline page
+        k.mem.bad_write = k.page + G::ENT + G::E_REACH;
+        k.frame();
+        CHECK(k.pager->faulted() && k.faults.size() == 1);
+        k.mem.bad_write = 0;
+        k.in.mouse = kEvasion;
+        k.frame();
+        k.frame();
+        k.in.learn = true;
+        CHECK(k.frame().learned == kEvasion);
+    }
 }
 
 void test_layout() {

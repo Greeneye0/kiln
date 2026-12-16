@@ -275,7 +275,18 @@ public sealed unsafe class GameTreeEditTests
 
     private static int _fakeBridgesActive;
     private static int _lastRemoteBridgeSet = -99;
+    private static int _remoteBridgeCalls;
     private static uint[] _fakeDisconnected = [];
+    private static readonly List<(uint World, uint Entity, Dictionary<uint, int> Levels)> ShadowSets = new();
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeShadowSet(uint world, uint entity, SkillsNative.ShadowEntry* entries, uint count)
+    {
+        var map = new Dictionary<uint, int>();
+        for (uint i = 0; i < count && entries != null; ++i) map[entries[i].Node] = entries[i].Level;
+        ShadowSets.Add((world, entity, map));
+        return SkillsNative.Ok;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeDisconnectedNative(uint entity, uint* outIds, uint cap, uint* outCount)
@@ -289,7 +300,11 @@ public sealed unsafe class GameTreeEditTests
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeBridgeState(int setRemote, int* outActive)
     {
-        if (setRemote >= 0) _lastRemoteBridgeSet = setRemote;
+        if (setRemote >= 0)
+        {
+            _lastRemoteBridgeSet = setRemote;
+            _remoteBridgeCalls++;
+        }
         if (outActive != null) *outActive = _fakeBridgesActive;
         return SkillsNative.Ok;
     }
@@ -301,8 +316,11 @@ public sealed unsafe class GameTreeEditTests
         table->Base.TableVersion = SkillsNative.Version;
         table->Base.GetStatus = &FakeStatus;
         table->Base.Resource = &FakeResource;
+        table->Base.ShadowSet = &FakeShadowSet;
         table->DisconnectedNative = &FakeDisconnectedNative;
         table->BridgeState = &FakeBridgeState;
+        ShadowSets.Clear();
+        _remoteBridgeCalls = 0;
         try
         {
             SkillsNative.UseForTests(&table->Base);
@@ -310,6 +328,7 @@ public sealed unsafe class GameTreeEditTests
         }
         finally
         {
+            GameShadow.ForgetClientSide();
             SkillsNative.UseForTests(null);
             NativeMemory.Free(table);
         }
@@ -338,6 +357,61 @@ public sealed unsafe class GameTreeEditTests
 
         _fakeDisconnected = [0x11111111u, 0x22222222u];
         Assert.Equal([0x11111111u, 0x22222222u], SkillsNative.DisconnectedNative(new EntityId(7)));
+    });
+
+    [Fact]
+    public void Remote_client_bridge_sync_survives_world_reload_and_entity_change() => WithFakeEx(() =>
+    {
+        var bridgesOnProps = new Dictionary<string, string> { [GameTreeGate.KeyBridges] = "1" };
+        var p1 = new EntityId(100);
+        var p2 = new EntityId(200);
+
+        // 1. Joined a 33.9+ Kiln server with bridges on -> pushes 1; native client_world_stopping() clearing the native
+        //    override is immediately repaired on the next client tick (not suppressed by a stale managed cache).
+        GameShadow.ClientTickCore(true, false, p1, true, true, bridgesOnProps);
+        Assert.Equal(1, _lastRemoteBridgeSet);
+        _lastRemoteBridgeSet = -1;  // simulates shadow::client_world_stopping()
+        GameShadow.ClientTickCore(true, false, p1, true, true, bridgesOnProps);
+        Assert.Equal(1, _lastRemoteBridgeSet);
+
+        // 2. Apply initial shadow levels for entity 100, then server TreeConnected faults mid-session (Revision 2).
+        GameShadow.AcceptMessage(new GameShadowMessage(new Dictionary<string, int> { ["0x00006001"] = 1 }, 1));
+        GameShadow.ClientTickCore(true, false, p1, true, true, bridgesOnProps);
+        Assert.Single(ShadowSets);
+        Assert.Equal((2u, 100u), (ShadowSets[0].World, ShadowSets[0].Entity));
+        Assert.Equal(1, ShadowSets[0].Levels[0x6001u]);
+        Assert.Equal(1, _lastRemoteBridgeSet);
+
+        // 3. Entity changes (100 -> 200) while a new message (with Revision 2 = bridges off) is queued:
+        //    entity 100 is cleared, entity 200 STILL receives its levels, and Revision 2 stays active (not wiped!).
+        ShadowSets.Clear();
+        GameShadow.AcceptMessage(new GameShadowMessage(new Dictionary<string, int> { ["0x00006002"] = 2 }, 2));
+        GameShadow.ClientTickCore(true, false, p2, true, true, bridgesOnProps);
+        Assert.Equal(0, _lastRemoteBridgeSet);
+        Assert.Equal(2, ShadowSets.Count);
+        Assert.Equal((2u, 100u), (ShadowSets[0].World, ShadowSets[0].Entity));
+        Assert.Empty(ShadowSets[0].Levels);
+        Assert.Equal((2u, 200u), (ShadowSets[1].World, ShadowSets[1].Entity));
+        Assert.Equal(2, ShadowSets[1].Levels[0x6002u]);
+
+        // 4. Legacy server (Revision 0, no KeyBridges) clears any prior Revision override and defaults to one-way (0).
+        GameShadow.AcceptMessage(new GameShadowMessage(new Dictionary<string, int>(), 1));
+        GameShadow.ClientTickCore(true, false, p2, true, true, new Dictionary<string, string>());
+        Assert.Equal(1, _lastRemoteBridgeSet);
+        GameShadow.AcceptMessage(new GameShadowMessage(new Dictionary<string, int>(), 0));
+        GameShadow.ClientTickCore(true, false, p2, true, true, new Dictionary<string, string>());
+        Assert.Equal(0, _lastRemoteBridgeSet);
+
+        // 5. Vanilla server (!serverHasKiln) forces one-way (0).
+        GameShadow.ClientTickCore(true, false, p2, true, false, null);
+        Assert.Equal(0, _lastRemoteBridgeSet);
+
+        // 6. Transition to solo hosting clears the override once (2), and idle host ticks make zero extra calls.
+        GameShadow.ClientTickCore(true, true, p2, false, false, null);
+        Assert.Equal(2, _lastRemoteBridgeSet);
+        var callsAfterClear = _remoteBridgeCalls;
+        GameShadow.ClientTickCore(true, true, p2, false, false, null);
+        Assert.Equal(callsAfterClear, _remoteBridgeCalls);
     });
 
     [Fact]

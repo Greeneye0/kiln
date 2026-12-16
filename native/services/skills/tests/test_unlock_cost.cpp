@@ -117,16 +117,21 @@ std::mutex gf_mu;
 std::vector<FakeSub> gf_subs;
 KilnHandle gf_next_h = 1;
 uint32_t gf_fail_func = 0;  // a function whose subscriptions do not install (another loader's overlapping hook)
+uint32_t gf_fault_during_subscribe = 0;  // fires on_disabled synchronously inside subscribe (Dekker race test)
 
 KilnResult KILN_CALL fake_gf_subscribe(KilnOwner, const KilnGameFuncSubDesc* desc, KilnGameFuncFn fn, void* user,
                                        KilnHandle* out) {
     if (gf_fail_func && desc->func_id == gf_fail_func) return KILN_ERR_UNAVAILABLE;
-    std::lock_guard lock(gf_mu);
-    const KilnHandle h = gf_next_h++;
-    gf_subs.push_back({h, desc->func_id, desc->phase, fn, user, desc->destroy_user,
-                       desc->size >= offsetof(KilnGameFuncSubDesc, on_disabled) + sizeof(desc->on_disabled) ? desc->on_disabled
-                                                                                                           : nullptr});
+    KilnGameFuncDisabledFn cb =
+        desc->size >= offsetof(KilnGameFuncSubDesc, on_disabled) + sizeof(desc->on_disabled) ? desc->on_disabled : nullptr;
+    KilnHandle h = 0;
+    {
+        std::lock_guard lock(gf_mu);
+        h = gf_next_h++;
+        gf_subs.push_back({h, desc->func_id, desc->phase, fn, user, desc->destroy_user, cb});
+    }
     if (out) *out = h;
+    if (gf_fault_during_subscribe && desc->func_id == gf_fault_during_subscribe && cb) cb(h, user);
     return KILN_OK;
 }
 KilnResult KILN_CALL fake_gf_unsubscribe(KilnHandle h) {
@@ -1321,6 +1326,35 @@ void kiln323_login_check_native_only_and_wait() {
         map_player(pre334, kOther, /*recorded=*/true);
         g_fake_tick_ms = 40050;
         CHECK(!shadow_login_waits(pre334.list, p334_ids, p334_lv, 256));  // mapped -> migrating shadow nodes suffice!
+
+        // Unmapped kGaveUp timeout stays given up on consecutive ticks, but expires after > kUnmappedMs idle so a
+        // later entity reusing the same ECS slot before pre_server maps it gets a fresh wait.
+        BridgePlayer reuse;
+        reuse.set_native(kEvasion, true);
+        uint32_t r_ids[256];
+        uint8_t r_lv[256];
+        reuse.read_arrays(r_ids, r_lv);
+        g_fake_tick_ms = 50000;
+        CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));
+        g_fake_tick_ms = 51000;
+        CHECK(!shadow_login_waits(reuse.list, r_ids, r_lv, 256));  // unmapped kGaveUp
+        g_fake_tick_ms = 51050;
+        CHECK(!shadow_login_waits(reuse.list, r_ids, r_lv, 256));  // consecutive tick stays given up
+        g_fake_tick_ms = 53000;                                    // > kUnmappedMs gap: new entity at reused slot!
+        CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));
+
+        // Mapped kGaveUp slot reused by a freshly spawned unmapped entity (key == 0) also starts fresh.
+        map_player(reuse, kOther, /*recorded=*/true);
+        g_fake_tick_ms = 60000;
+        CHECK(!shadow_login_waits(reuse.list, r_ids, r_lv, 256));  // mapped kOther times out
+        {
+            std::lock_guard lock(g_mu);
+            g_server_addrs.clear();
+            publish_owners_locked();  // reuse.list is now unmapped (key == 0)
+        }
+        g_fake_tick_ms = 60050;
+        CHECK(shadow_login_waits(reuse.list, r_ids, r_lv, 256));  // fresh unmapped wait
+
         map_player(p, kPlayer, /*recorded=*/true);
     }
 
@@ -1411,6 +1445,15 @@ void kiln323_fallback_when_tree_connected_unavailable() {
     CHECK(!bridges_enabled() && shadow_to_native_blocked());
     CHECK(!hk_reach(kEvasion, p.ui, TREE));
     CHECK(t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0) == KILN_OK);
+    set_tree({}, {});
+
+    // D. Concurrent fault firing during TreeConnected subscription must never leave g_bridges_on true (Dekker guard).
+    gf_fault_during_subscribe = gf::skills::treeConnected::kStableId;
+    CHECK(init(&api, 1));
+    set_tree(shadow_nodes(false), native_nodes());
+    CHECK(level() == 1);
+    CHECK(!bridges_enabled() && shadow_to_native_blocked());
+    gf_fault_during_subscribe = 0;
     set_tree({}, {});
     CHECK(init(&api, 1));
 }

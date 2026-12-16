@@ -1297,7 +1297,8 @@ private:
 
     void run_inline_update(uintptr_t state) {
         ops_.update(state);
-        if (policy_.blocked()) (void)filter_inline_reachable(m_, state, L_, policy_);
+        if (policy_.blocked() && !filter_inline_reachable(m_, state, L_, policy_))
+            fail_update(state, "filtering the page's reachable nodes");
     }
 
     Mem& m_;

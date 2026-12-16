@@ -192,6 +192,7 @@ std::unordered_map<uintptr_t, uint64_t> g_waiting;  // UnlockedSkillNodes addres
 struct ShadowWait {
     uint64_t since = 0;
     uint64_t key = 0;
+    uint64_t last_seen = 0;
 };
 std::unordered_map<uintptr_t, ShadowWait> g_shadow_waiting;  // kiln#323: join check waiting for carried gameShadow
 constexpr uint64_t kWaitMs = 10000;                 // a joined player's record (Kiln.Rules gives it a step or two after)
@@ -551,7 +552,7 @@ void on_reach_after(gf::skills::reachable::AfterEvent& ev) {
     // kiln#323: bidirectional shadow <-> native bridges. When the game's Reachable answered false for a locked native
     // node (not already unlocked/maxed) and a linked shadow node is learned, mark it reachable while TreeConnected is on.
     if (!ev.cancelled() && !ev.result() && g_any.load(std::memory_order_relaxed) &&
-        g_bridges_on.load(std::memory_order_relaxed)) {
+        g_bridges_on.load(std::memory_order_acquire)) {
         const NodesSnap* ns = g_nodes.get();
         if (ns) {
             auto bit = ns->sg.native_to_shadow.find(ev.nodeId);
@@ -588,7 +589,7 @@ void on_reach_after(gf::skills::reachable::AfterEvent& ev) {
 // Outside LoginCheck (unlearn), checks both native and shadow nodes so unlearning a bridge or anchor cannot strand either.
 void on_tree_connected_before(gf::skills::treeConnected::BeforeEvent& ev) {
     drop_stale_notes();
-    if (!g_any.load(std::memory_order_relaxed) || !g_bridges_on.load(std::memory_order_relaxed)) return;
+    if (!g_any.load(std::memory_order_relaxed) || !g_bridges_on.load(std::memory_order_acquire)) return;
     const uint64_t key = owner_of(ev.ui);
     if (!key) return;  // scratch copy with no player (e.g. GameTree.Simulate): native-only check
     const NodesSnap* ns = g_nodes.get();
@@ -662,7 +663,7 @@ void on_set_before(gf::skills::nodeSet::BeforeEvent& ev) {
             uint32_t list_ids[256];
             uint8_t list_levels[256];
             int list_slots = 0;
-            const bool bridges = g_bridges_on.load(std::memory_order_relaxed);
+            const bool bridges = g_bridges_on.load(std::memory_order_acquire);
             const repair::Graph* ng = g_native_graph.get();
             const bool have_list = !ev.unlock && ng && !ng->nodes.empty() &&
                                    read_unlocked_list(ev.unlocked, list_ids, list_levels, 256, &list_slots);
@@ -998,17 +999,17 @@ bool g_tree_hold = false;
 std::atomic<bool> g_faulted{false};
 
 void on_sub_disabled(KilnHandle) {
-    if (g_faulted.exchange(true, std::memory_order_acq_rel)) return;
+    if (g_faulted.exchange(true, std::memory_order_seq_cst)) return;
     g_why.store("a shadow hook faulted and Kiln switched it off: nodes past the game's caps are refused",
                 std::memory_order_release);
     g_level.store(0, std::memory_order_release);
-    g_bridges_on.store(false, std::memory_order_release);
+    g_bridges_on.store(false, std::memory_order_seq_cst);
     logf(KILN_LOG_WARN, "skills: a shadow hook faulted and was switched off; the shadow table is off until restart");
 }
 
 void on_conn_disabled(KilnHandle) {
-    if (g_conn_faulted.exchange(true, std::memory_order_acq_rel)) return;
-    g_bridges_on.store(false, std::memory_order_release);
+    if (g_conn_faulted.exchange(true, std::memory_order_seq_cst)) return;
+    g_bridges_on.store(false, std::memory_order_seq_cst);
     logf(KILN_LOG_WARN, "skills: the TreeConnected hook faulted and was switched off; shadow-to-native bridges are one-way until restart");
 }
 
@@ -1113,11 +1114,12 @@ void sync_shadow_hooks_locked() {
         s.conn_before = gf::skills::treeConnected::before(g_owner, &on_tree_connected_before, 0, 0,
                                                           "skills/TreeConnected", &on_conn_disabled);
         if (s.conn_before.ok()) {
-            if (!g_conn_faulted.load(std::memory_order_acquire) && !g_faulted.load(std::memory_order_acquire)) {
-                g_bridges_on.store(true, std::memory_order_release);
-            } else {
+            // Dekker store-then-recheck with seq_cst against on_conn_disabled / on_sub_disabled so a concurrent
+            // fault callback can never have its g_bridges_on = false overwritten by a delayed store(true).
+            g_bridges_on.store(true, std::memory_order_seq_cst);
+            if (g_conn_faulted.load(std::memory_order_seq_cst) || g_faulted.load(std::memory_order_seq_cst)) {
+                g_bridges_on.store(false, std::memory_order_seq_cst);
                 s.conn_before.reset();
-                g_bridges_on.store(false, std::memory_order_release);
             }
         } else {
             g_bridges_on.store(false, std::memory_order_release);
@@ -1338,15 +1340,22 @@ bool shadow_login_waits(const void* unlocked, const uint32_t* ids, const uint8_t
         return false;
     }
     if (it != g_shadow_waiting.end()) {
-        if (it->second.key && key && it->second.key != key) {
-            // Another player entity reused this ECS component slot: start a fresh wait for the new player.
-            it->second = ShadowWait{now, key};
+        if (it->second.key && key != it->second.key) {
+            // Another player entity (or a freshly spawned unmapped entity) reused this ECS component slot: start fresh.
+            it->second = ShadowWait{now, key, now};
         } else if (!it->second.key && key) {
-            if (it->second.since == kGaveUp) it->second = ShadowWait{now, key};
-            else it->second.key = key;
+            if (it->second.since == kGaveUp) it->second = ShadowWait{now, key, now};
+            else it->second.key = key, it->second.last_seen = now;
+        } else if (!it->second.key && !key && it->second.since == kGaveUp && now >= it->second.last_seen &&
+                   now - it->second.last_seen > kUnmappedMs) {
+            // Stale unmapped timeout from an earlier entity at this slot: a new unmapped entity starts fresh.
+            it->second = ShadowWait{now, 0, now};
         }
     }
-    if (it != g_shadow_waiting.end() && it->second.since == kGaveUp) return false;
+    if (it != g_shadow_waiting.end() && it->second.since == kGaveUp) {
+        it->second.last_seen = now;
+        return false;
+    }
     // Only hold real joined players (entities in kiln.players' records); a lab player-template entity is judged at once.
     if (key && !g_recorded.count(key)) {
         if (it != g_shadow_waiting.end()) g_shadow_waiting.erase(it);
@@ -1354,8 +1363,9 @@ bool shadow_login_waits(const void* unlocked, const uint32_t* ids, const uint8_t
     }
     if (it == g_shadow_waiting.end()) {
         if (g_shadow_waiting.size() >= 64) g_shadow_waiting.clear();
-        it = g_shadow_waiting.emplace(a, ShadowWait{now, key}).first;
+        it = g_shadow_waiting.emplace(a, ShadowWait{now, key, now}).first;
     }
+    it->second.last_seen = now;
     const uint64_t waited = now - it->second.since;
     if (waited < (key ? kShadowWaitMs : kUnmappedMs)) return true;
     it->second.since = kGaveUp;
@@ -1419,8 +1429,10 @@ void pre_server() {
         g_recorded.clear();
         for (KilnEntity e : recorded) g_recorded.insert(key_of(KILN_WORLD_SERVER, e));
         if (!g_shadow_waiting.empty()) {
+            const uint64_t now = GetTickCount64();
             std::erase_if(g_shadow_waiting, [&](const auto& kv) {
-                return kv.second.key != 0 && !g_recorded.count(kv.second.key);
+                if (kv.second.key != 0) return !g_recorded.count(kv.second.key);
+                return kv.second.since == ~0ull && now >= kv.second.last_seen && now - kv.second.last_seen > kUnmappedMs;
             });
         }
     }
