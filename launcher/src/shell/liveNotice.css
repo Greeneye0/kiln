@@ -142,6 +142,17 @@
   text-overflow: ellipsis;
 }
 
+/* Keep the time and the reason for waiting readable at narrow widths and larger text sizes. */
+.k-strip[data-restart-version] .k-strip-msg {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  overflow-wrap: anywhere;
+}
+
+.k-strip[data-restart-version] .k-strip-msg strong {
+  white-space: normal;
+}
+
 .k-strip-body {
   color: var(--k-text-2);
   flex: 1 1 0;

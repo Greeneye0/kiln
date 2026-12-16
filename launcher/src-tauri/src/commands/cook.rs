@@ -68,17 +68,19 @@ pub async fn cook_run(app: AppHandle, game_id: String, mod_id: Option<String>) -
             super::launch::track(&g.id, |t| t.cook_done(super::launch::now_ms()));
         }
         let run: CookRun = run?;
-        if !run.mods.is_empty() {
-            p.borrow_mut().report(Some(1.0), &match run.failed().count() {
-                0 => format!("{} cooked", run.mods.len()),
-                f => format!("{} cooked, {f} not", run.mods.len() - f),
-            });
-        }
         // Play's next step: the game data Mod.OnBoot reads, once per game build (kiln_manage::boot_snapshot; well under a
         // second when it is there), only when an enabled mod of this start asks for the boot phase ("no mod needs the boot
         // snapshot" otherwise: nothing runs). Never an error and never longer than its limit: without it the game starts
         // all the same and kiln.boot says why (`bootSnapshot` in the result: shell/cook.ts says it in one line).
         let snapshot = play.then(|| boot_snapshot_step(&g, &kiln_manage::boot_snapshot::boot_mods(&g), &locate, &p));
+        // A current OnBoot snapshot says nothing about the mods that just failed. Keep their result last.
+        let failed = run.failed().count();
+        if failed > 0 {
+            let names = run.failed().take(5).map(|m| m.id.as_str()).collect::<Vec<_>>().join(", ");
+            p.borrow_mut().report(Some(1.0), &format!("{} cooked, {failed} failed ({names})", run.mods.len() - failed));
+        } else if !play && !run.mods.is_empty() {
+            p.borrow_mut().report(Some(1.0), &format!("{} cooked", run.mods.len()));
+        }
         let mut v = to_value(run)?;
         if let (Some(s), Some(o)) = (snapshot, v.as_object_mut()) {
             o.insert("bootSnapshot".into(), to_value(s)?);

@@ -140,7 +140,7 @@ def needs_cook(path):
     out_dir(p, doc)
     if not own_steps(doc):
         return False
-    rep = p.parent / doc.get("out", "cooked") / report_name(doc)
+    rep = CP.fs_path(p.parent / doc.get("out", "cooked") / report_name(doc))
     if not rep.exists():
         return True
     r = json.loads(rep.read_text())
@@ -150,7 +150,7 @@ def needs_cook(path):
         f = p.parent / src
         if not f.exists() or sha256(f.read_bytes()) != h:
             return True
-    return any(not (p.parent / o["file"]).exists() or sha256((p.parent / o["file"]).read_bytes()) != o["sha256"] for o in r.get("outputs", []))
+    return any(not CP.matches(p.parent / o["file"], o["sha256"]) for o in r.get("outputs", []))
 
 
 def mod_id(doc, recipe_path):

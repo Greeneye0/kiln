@@ -8335,6 +8335,10 @@
     "blocked": "Gerade nicht möglich: {why}",
     "skippedLabel": "Was Kiln Doctor nicht prüfen konnte",
     "finding": {
+      "mod-cook": {
+        "title": "Kiln konnte Mod-Dateien nicht aufbereiten",
+        "text": "Bei {mods} können Modelle, Animationen oder Sounds fehlen oder veraltet sein. Öffne unter „Mods“ das Menü der Mod und wähle „Neu aufbereiten“. Beim Spielen versucht Kiln es automatisch erneut."
+      },
       "game-data": {
         "title": "Das Spiel braucht vielleicht eine saubere Kopie seiner Daten",
         "text": "ShroudForge- und EML-Mods brauchen eine saubere Kopie. Lass Steam die Dateien auf Fehler überprüfen und starte das Spiel dann über Kiln.",

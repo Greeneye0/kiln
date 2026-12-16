@@ -9990,6 +9990,10 @@
     "blocked": "Not now: {why}",
     "skippedLabel": "What Kiln Doctor couldn't check",
     "finding": {
+      "mod-cook": {
+        "title": "Kiln could not prepare mod assets",
+        "text": "Models, animations or sounds may be missing or out of date for {mods}. In Mods, open the mod’s menu and choose Cook again. Play also retries automatically."
+      },
       "game-data": {
         "title": "The game may need a clean copy of its data",
         "text": "ShroudForge and EML mods need a clean copy. Verify integrity of game files in Steam, then start through Kiln.",

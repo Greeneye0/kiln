@@ -3368,6 +3368,10 @@ pub fn build(input: &ReportInput) -> Report {
     }
     check_unlisted(&mut cx, install.as_ref(), dirs.as_ref(), profile.as_ref());
     if let (Some(g), Some(p)) = (install.as_ref(), profile.as_ref()) {
+        #[cfg(feature = "cooktools")]
+        if let Some(f) = crate::doctor::cook_finding(g, p) {
+            cx.find(&f.id, f.level, format!("{}. {}", f.title, f.text));
+        }
         let fallback = DataDirs::at(g.path.join("kiln/report-no-library"));
         match crate::compat::shroudlink_report_missing(dirs.as_ref().unwrap_or(&fallback), g, p) {
             Ok(true) => {

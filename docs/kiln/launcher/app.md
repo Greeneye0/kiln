@@ -458,6 +458,8 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`):
   files it has (those of its last cook, or none if it was never cooked here). On the Deck the notice is the dialog that holds long text and closes
   with B. When no tool can run at all (Linux without Python 3.10 or newer, or without a zstd decoder), every due mod
   gets the one sentence that says what to install. The failed mod is tried again at the next start.
+  The task keeps a warning with the affected names even if the OnBoot data is current. A full [Doctor](doctor.md)
+  check and a [support report](support-report.md) also show the affected mod IDs.
 - **"Cook again"** in a mod's menu (the main list's "More for <mod>", for a Kiln mod that is on and has something to
   cook; on the Deck's Mods screen: Y on that mod's row) cooks that one mod whatever its record says, and answers "<mod>
   cooked" or the same notice.

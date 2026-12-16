@@ -77,6 +77,8 @@ pub enum Check {
     KilnUpdate,
     /// A selected community library cannot use the binding in this installation.
     CommunityLibraries,
+    /// An enabled mod failed to prepare assets for this game and mod version.
+    ModCook,
     /// Steam runs with Windows' "prefer System32 images" (kiln#241).
     SteamSystem32,
     /// Manually copied EMF mod folders missing their DLL or main Lua file.
@@ -175,7 +177,7 @@ pub struct Fix {
 pub struct DoctorFinding {
     /// Stable IDs include `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
     /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`, `mixed-components`,
-    /// `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
+    /// `mod-cook`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -289,6 +291,26 @@ pub struct ScanInput<'a> {
 
 // ---------------------------------------------------------------- scan
 
+/// A retry is available in Mods, and Play tries again automatically. There is no file repair to apply.
+#[cfg(feature = "cooktools")]
+pub(crate) fn cook_finding(install: &GameInstall, file: &crate::profile::ProfileFile) -> Option<DoctorFinding> {
+    let failed = crate::cook::failed_mods(install, file);
+    if failed.is_empty() {
+        return None;
+    }
+    let mut mods = failed.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    if failed.len() > 5 {
+        mods.push_str(&format!(" (+{})", failed.len() - 5));
+    }
+    Some(DoctorFinding {
+        id: "mod-cook".into(), check: Check::ModCook, level: Level::Warning,
+        title: "Kiln could not prepare mod assets".into(),
+        text: format!("Models, animations or sounds may be missing or out of date for {mods}. In Mods, open the mod's menu and choose Cook again. Play also retries automatically."),
+        args: BTreeMap::from([("mods".into(), mods), ("count".into(), failed.len().to_string())]),
+        fix: None,
+    })
+}
+
 /// Checks the game. Reads only.
 pub fn scan(input: &ScanInput<'_>) -> Scan {
     let install = input.install;
@@ -302,6 +324,8 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
     let profile = crate::profile::read_game_profile(game);
     if let Ok(file) = &profile {
         findings.extend(libraries::check(input, file.as_ref()));
+        #[cfg(feature = "cooktools")]
+        findings.extend(file.as_ref().and_then(|f| cook_finding(install, f)));
     }
     let profile_file = profile.unwrap_or_else(|_| {
         skipped.push("Kiln could not read the active profile to check its mods.".into());
@@ -2270,6 +2294,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::KilnFiles => "repair Kiln",
                 Check::UnlistedMods => "review unlisted mods",
                 Check::KilnUpdate => "update Kiln",
+                Check::ModCook => "retry preparing mod assets",
                 Check::CommunityLibraries => "check the installed community libraries",
                 Check::SteamSystem32 => "restart Steam",
                 Check::IncompleteEmfMods => "replace incomplete EMF mods",
