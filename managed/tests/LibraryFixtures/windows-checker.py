@@ -50,11 +50,18 @@ def verify(root):
     checker = kiln("checker", "--verify-bundle")
     assert checker["platform"] == "windows-x86_64" and checker["manifestVerified"], checker
     print("PASS Windows apphost, extracted SDK and copied CLI agree", identity, flush=True)
-    for index, group in enumerate(("blocks", "prices")):
+    for index, group in enumerate(("blocks", "prices", "orchard")):
         directory = selections / group
         run(sys.executable, "-I", "mods/samples/Community/Local/selection.py", "build", group, directory)
         tests["exercise"](directory / "libraries.lock.json", index)
     # This is a copy in the test workspace. The other archives stay intact.
+    hooks = tools / "library-check/Kiln.Hooks.dll"
+    hold = tools / "hooks-on-hold"
+    hooks.rename(hold)
+    try:
+        assert "Kiln.Hooks.dll" in kiln("checker", "--verify-bundle", expect=1)["error"]["message"]
+    finally:
+        hold.rename(hooks)
     (tools / "library-check/Kiln.Blocks.dll").unlink()
     assert "Kiln.Blocks.dll" in kiln("checker", "--verify-bundle", expect=1)["error"]["message"]
     print("PASS Windows missing-service refusal")
