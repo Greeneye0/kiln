@@ -10,7 +10,12 @@ Use the CLI and checker from the same trusted SDK build. Keep the complete `libr
 kiln library checker --verify-bundle
 ```
 
-Check the reported Kiln build, mod API and platform. This verifies bundle integrity and starts the checker to read its identity. It cannot establish who supplied the SDK. If the check fails, restore the complete matching bundle from the original source. Keep the checker separate from mods and review files. A lock cannot choose the tool to run. Preview still works without the checker. Applying or verifying a selection requires it.
+Check the reported Kiln build, mod API and platform. From API `0.2.64`, look for both
+`"blocksAvailable": true` and `"hooksAvailable": true`. These confirm that the checker loaded
+the matching services. The game must still resolve and install each provider's hook on the
+running build.
+
+The command verifies bundle integrity and starts the checker to read its identity. It cannot establish who supplied the SDK. If the check fails, restore the complete matching bundle from the original source. Keep the checker separate from mods and review files. A lock cannot choose the tool to run. Preview still works without the checker. Applying or verifying a selection requires it.
 
 For a source build, [stage the companion](../../../tools/package/library-check.sh) beside the matching CLI. The [packaged examples check](../../../managed/tests/LibraryFixtures/local-selections.sh) exercises that layout with temporary profiles and real archives.
 

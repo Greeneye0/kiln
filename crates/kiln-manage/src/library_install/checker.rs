@@ -69,6 +69,7 @@ pub struct VerifiedChecker {
     pub manifest_verified: bool,
     pub files_verified: usize,
     pub blocks_available: bool,
+    pub hooks_available: bool,
 }
 
 #[derive(Deserialize)]
@@ -91,6 +92,9 @@ struct IdentityReply {
     api: String,
     binding_pin: String,
     blocks_available: bool,
+    // API 0.2.63 checkers have no provider adapter and omit this field.
+    #[serde(default)]
+    hooks_available: bool,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +150,12 @@ fn is_safe_flat_name(name: &str) -> bool {
 
 fn is_lower_sha256(hex: &str) -> bool {
     hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn needs_hooks(api: &str) -> bool {
+    SemVersion::try_parse(api)
+        .zip(SemVersion::try_parse(GAME_FUNCTION_API))
+        .is_some_and(|(actual, floor)| actual.compare(&floor).is_ge())
 }
 
 fn validate_runtime_api(api: &str) -> Result<()> {
@@ -263,10 +273,7 @@ fn verify_manifest(dir: &Path, expected: &Expected<'_>) -> Result<usize> {
             )));
         }
     }
-    let needs_hooks = SemVersion::try_parse(&manifest.api)
-        .zip(SemVersion::try_parse(GAME_FUNCTION_API))
-        .is_some_and(|(actual, floor)| actual.compare(&floor).is_ge());
-    let extra_payload: &[&str] = if needs_hooks { GAME_FUNCTION_PAYLOAD } else { &[] };
+    let extra_payload: &[&str] = if needs_hooks(&manifest.api) { GAME_FUNCTION_PAYLOAD } else { &[] };
     for required in REQUIRED_PAYLOAD
         .iter()
         .chain(extra_payload.iter())
@@ -369,7 +376,7 @@ fn check_executable(tool: &Path, expected: &Expected<'_>) -> Result<()> {
     Ok(())
 }
 
-fn probe_identity(dir: &Path, tool: &Path, expected: &Expected<'_>, require_blocks: bool) -> Result<IdentityReply> {
+fn probe_identity(dir: &Path, tool: &Path, expected: &Expected<'_>, require_services: bool) -> Result<IdentityReply> {
     let archive = companion_archive(expected.kiln);
     let temp = TempDir::new(&std::env::temp_dir(), "kiln-check-id")?;
     let output = temp.path().join("identity.json");
@@ -432,9 +439,14 @@ fn probe_identity(dir: &Path, tool: &Path, expected: &Expected<'_>, require_bloc
         )));
     }
     validate_runtime_api(&reply.api)?;
-    if require_blocks && !reply.blocks_available {
+    if require_services && !reply.blocks_available {
         return Err(conflict(format!(
             "Kiln.LibraryCheck is missing a matching Kiln.Blocks service assembly. Restore the matching {archive} beside kiln."
+        )));
+    }
+    if require_services && needs_hooks(&reply.api) && !reply.hooks_available {
+        return Err(conflict(format!(
+            "Kiln.LibraryCheck could not load a matching Kiln.Hooks service. Restore the matching {archive} beside kiln."
         )));
     }
     Ok(reply)
@@ -520,6 +532,7 @@ fn verify_in(beside: &Path, expected: &Expected<'_>, require_manifest: bool) -> 
         manifest_verified,
         files_verified,
         blocks_available: identity.blocks_available,
+        hooks_available: identity.hooks_available,
     })
 }
 
@@ -546,29 +559,29 @@ mod tests {
     }
 
     fn write_fake_checker(dir: &Path, kiln: &str, api: &str, pin: &str, blocks: bool, with_manifest: bool) {
+        let hooks = needs_hooks(api).then_some(true);
+        write_checker_identity(dir, kiln, api, pin, blocks, with_manifest, hooks);
+    }
+
+    fn write_checker_identity(dir: &Path, kiln: &str, api: &str, pin: &str, blocks: bool, with_manifest: bool, hooks: Option<bool>) {
         use std::os::unix::fs::PermissionsExt;
         fs::create_dir_all(dir).unwrap();
         let exe_name = current_executable();
-        let reply = json!({
+        let mut reply = json!({
             "format": 1,
             "kiln": kiln,
             "api": api,
             "bindingPin": pin,
             "blocksAvailable": blocks,
-        })
-        .to_string();
+        });
+        if let Some(available) = hooks {
+            reply["hooksAvailable"] = json!(available);
+        }
         let script = format!("#!/bin/sh\nif [ \"$1\" = \"--identity\" ]; then printf '%s\\n' '{reply}'; exit 0; fi\nexit 1\n");
         let exe_path = dir.join(exe_name);
         fs::write(&exe_path, script.as_bytes()).unwrap();
         fs::set_permissions(&exe_path, fs::Permissions::from_mode(0o755)).unwrap();
-        let extra_payload: &[&str] = if SemVersion::try_parse(api)
-            .zip(SemVersion::try_parse(GAME_FUNCTION_API))
-            .is_some_and(|(actual, floor)| actual.compare(&floor).is_ge())
-        {
-            GAME_FUNCTION_PAYLOAD
-        } else {
-            &[]
-        };
+        let extra_payload: &[&str] = if needs_hooks(api) { GAME_FUNCTION_PAYLOAD } else { &[] };
         for name in REQUIRED_PAYLOAD.iter().chain(extra_payload.iter()).copied() {
             fs::write(dir.join(name), format!("fixture {name}")).unwrap();
         }
@@ -665,6 +678,23 @@ mod tests {
         std::os::unix::fs::symlink(&alt, &dir).unwrap();
         let err = verify_in(root, &dev_exp, false).unwrap_err();
         assert!(err.message.contains("symlink"), "{}", err.message);
+    }
+
+    #[test]
+    fn game_function_bundle_needs_a_usable_hooks_service_as_well_as_a_file() {
+        let scratch = TempDir::new(&std::env::temp_dir(), "cli-checker-hooks").unwrap();
+        let dir = scratch.path().join(DIR_NAME);
+        let expected = expected_with_api("0.2.0-dev.33.8", "0.2.64", true);
+        for hooks in [None, Some(false), Some(true)] {
+            write_checker_identity(&dir, expected.kiln, expected.api, LOCAL_PIN, true, true, hooks);
+            let verified = verify_in(scratch.path(), &expected, true);
+            if hooks == Some(true) {
+                verified.unwrap();
+            } else {
+                let err = verified.unwrap_err();
+                assert!(err.message.contains("Kiln.Hooks"), "{}", err.message);
+            }
+        }
     }
 
     #[test]

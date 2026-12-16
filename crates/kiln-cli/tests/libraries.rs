@@ -421,6 +421,7 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
             "api": kiln_manage::profile::KILN_API,
             "bindingPin": kiln_manage::community_libraries::LOCAL_PIN,
             "blocksAvailable": blocks,
+            "hooksAvailable": true,
         });
         let exe = dir.join("Kiln.LibraryCheck");
         std::fs::write(&exe, format!("#!/bin/sh\nif [ \"$1\" = \"--identity\" ]; then printf '%s\\n' '{reply}'; exit 0; fi\nexit 1\n")).unwrap();
@@ -459,6 +460,7 @@ fn standalone_cli_works_without_companion_and_checker_enforces_manifest_and_vers
     assert_eq!(ok["bindingPin"], kiln_manage::community_libraries::LOCAL_PIN);
     assert_eq!(ok["manifestVerified"], true);
     assert_eq!(ok["blocksAvailable"], true);
+    assert_eq!(ok["hooksAvailable"], true);
 
     // Tampered file hash fails closed.
     std::fs::write(dir.join("Kiln.Blocks.dll"), b"tampered").unwrap();
@@ -558,6 +560,7 @@ fn staged_companion_archive_runs_real_install_verify_blocks_and_refuses_missing_
     let verified = kiln_at(&cli, &["checker", "--verify-bundle"], 0);
     assert_eq!(verified["manifestVerified"], true);
     assert_eq!(verified["blocksAvailable"], true);
+    assert_eq!(verified["hooksAvailable"], true);
     assert_eq!(verified["api"], kiln_manage::profile::KILN_API);
     assert_eq!(verified["bindingPin"], "csharp/1/1/0.2.63");
 

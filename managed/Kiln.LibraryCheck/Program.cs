@@ -104,6 +104,9 @@ internal static class Program
             var kiln = InstalledKilnVersion();
             var target = LibraryInstallation.Installed ??
                 throw new InvalidDataException("Restore a checker with matching host and API library components.");
+            var hooks = target.HooksService;
+            if (hooks is not null && ReadVersion(hooks).ToString() != kiln.ToString())
+                throw new InvalidDataException("Restore a checker with a matching Kiln.Hooks service version.");
             var blocks = ResolveMatchingBlocks(kiln, out var blocksVersionMismatch);
             if (blocksVersionMismatch)
                 throw new InvalidDataException("Restore a checker with a matching Kiln.Blocks service version.");
@@ -114,6 +117,7 @@ internal static class Program
                 api = target.Api.ToString(),
                 bindingPin = target.BindingPin,
                 blocksAvailable = blocks is not null,
+                hooksAvailable = hooks is not null,
             }));
             return 0;
         }

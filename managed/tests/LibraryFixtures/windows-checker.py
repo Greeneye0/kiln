@@ -40,7 +40,7 @@ def verify(root):
         for file in companion.glob(pattern):
             file.unlink()
     identity = json.loads(run(companion / "Kiln.LibraryCheck.exe", "--identity", capture=True))
-    assert identity["blocksAvailable"] and identity["bindingPin"] == "csharp/1/1/0.2.63", identity
+    assert identity["blocksAvailable"] and identity["hooksAvailable"] and identity["bindingPin"] == "csharp/1/1/0.2.63", identity
     for command in ("finalize", "check"):
         run(sys.executable, "-I", "tools/package/library_check.py", command, "--repo", Path.cwd(),
             "--sdk", stage, "--version", identity["kiln"], "--platforms", "windows-x86_64")
@@ -51,7 +51,7 @@ def verify(root):
     with zipfile.ZipFile(stage / f"kiln-library-check-{identity['kiln']}.zip") as package:
         package.extractall(tools)
     checker = kiln("checker", "--verify-bundle")
-    assert checker["platform"] == "windows-x86_64" and checker["manifestVerified"], checker
+    assert checker["platform"] == "windows-x86_64" and checker["manifestVerified"] and checker["hooksAvailable"], checker
     print("PASS Windows apphost, extracted SDK and copied CLI agree", identity, flush=True)
     for index, group in enumerate(("blocks", "prices", "orchard")):
         directory = selections / group
@@ -62,6 +62,8 @@ def verify(root):
     hold = tools / "hooks-on-hold"
     hooks.rename(hold)
     try:
+        unavailable = json.loads(run(hooks.with_name("Kiln.LibraryCheck.exe"), "--identity", capture=True))
+        assert unavailable["hooksAvailable"] is False, unavailable
         assert "Kiln.Hooks.dll" in kiln("checker", "--verify-bundle", expect=1)["error"]["message"]
     finally:
         hold.rename(hooks)
