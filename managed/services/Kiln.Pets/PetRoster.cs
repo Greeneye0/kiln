@@ -426,6 +426,7 @@ internal sealed partial class PetRoster
         }
         finally
         {
+            _onlineNow.Clear();
             _presenceScratch.Clear();
         }
     }

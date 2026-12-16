@@ -97,6 +97,7 @@ internal static class GearKeepRuntime
             });
             Events.On<WorldLoadedEvent>(_ =>
             {
+                if (Asked.Count > 0) Asked.Clear();
                 PerkKeepRuntime.ResetConfirmed();
                 ConfigKeeper.ResetConfirmed();
             });

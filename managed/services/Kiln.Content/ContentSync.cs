@@ -706,8 +706,8 @@ public static unsafe class ContentSync
             break;
         }
         var hadRemote = _hasRemotePeers;
-        _hasRemotePeers = hasRemote;
-        if (_channel is null || !hasRemote)
+        _hasRemotePeers = _channel is not null && hasRemote;
+        if (!_hasRemotePeers)
         {
             lock (Sent)
             {
@@ -796,7 +796,8 @@ public static unsafe class ContentSync
     }
 
     private static bool IsLocalHostPeer(NetPeer p, EntityId host) =>
-        (!host.IsNone && p.Player == host) || (Kiln.Client.IsClient && Kiln.Client.IsHosting && NetAdmission.IsLocalMachine(p));
+        !p.IsLab && !p.IsServer &&
+        ((!host.IsNone && p.Player == host) || (Kiln.Client.IsClient && Kiln.Client.IsHosting && NetAdmission.IsLocalMachine(p)));
 
     private static void PruneRemotePeersLocked(NetPeer hostPeer)
     {
