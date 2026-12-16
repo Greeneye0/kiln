@@ -17,6 +17,12 @@ public sealed class LibraryEnginePackageTests : ModsFixture
     private string Archive(string project)
     {
         var source = Install(project, project);
+        if (project == "OrchardEngine")
+        {
+            // Exercise the real package path. The simulated game resolves the fixture's name.
+            var symbols = Directory.CreateDirectory(Path.Combine(source, "sigdb"));
+            File.WriteAllText(Path.Combine(symbols.FullName, "server.json"), "{}");
+        }
         var file = source + ".kiln";
         ZipFile.CreateFromDirectory(source, file);
         Directory.Delete(source, true);
@@ -52,7 +58,6 @@ public sealed class LibraryEnginePackageTests : ModsFixture
         if (cancel) Archive("FrostGuard");
 
         var owner = HookCookies.CreateOwner;
-        var symbol = TypedHooks.SigRowOn;
         const nuint site = 0x1357;
         var host = new FakeHost();
         var valid = true;
@@ -66,7 +71,6 @@ public sealed class LibraryEnginePackageTests : ModsFixture
         try
         {
             HookCookies.CreateOwner = _ => 800;
-            TypedHooks.SigRowOn = id => id == Symbol;
             FakeTyped.SymbolTable[Symbol] = site;
             FakeTyped.Functions[site] = frame =>
             {
@@ -81,6 +85,7 @@ public sealed class LibraryEnginePackageTests : ModsFixture
             });
             manager.LoadAll();
             Assert.True(manager.Mods.Count == (cancel ? 4 : 3), host.Dump());
+            Assert.True(TestHookTable.HasSymbols("orchard"), host.Dump());
             var link = Assert.Single(TestHookTable.Live);
             Assert.Equal(site, link.Address);
             Assert.Equal("community", Registries.GameFunctions.Find(Harvest)?.Stability);
@@ -113,13 +118,13 @@ public sealed class LibraryEnginePackageTests : ModsFixture
             Assert.All(manager.Mods, mod => Assert.Equal(0, mod.Faults));
             manager.UnloadAll("done");
             Assert.Empty(TestHookTable.Live);
+            Assert.False(TestHookTable.HasSymbols("orchard"));
             Assert.Null(Registries.GameFunctions.Find(Harvest));
             Assert.Null(GameFunctions.Find(Harvest));
         }
         finally
         {
             HookCookies.CreateOwner = owner;
-            TypedHooks.SigRowOn = symbol;
             TestHookTable.Uninstall();
         }
     }

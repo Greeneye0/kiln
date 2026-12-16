@@ -9,6 +9,7 @@ public sealed class OrchardEngine : Mod
 {
     public override void OnLoad()
     {
+        Symbols.LoadShipped();
         var descriptor = new SigDescriptor("orchard/Harvest", SigKind.U32, 4, false, SigInvoke.Tick,
             new SigArg("trees", SigKind.U32, 4));
         var attached = LibraryGameAdapter.Attach(Context.Libraries, Orchard.Api.Harvest, descriptor);
