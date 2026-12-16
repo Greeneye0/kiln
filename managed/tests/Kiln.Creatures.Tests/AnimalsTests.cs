@@ -18,6 +18,10 @@ internal sealed class FakeAnimalGame : IAnimalGame
     public readonly Dictionary<(uint, string), byte[]> Components = new();
     public readonly Dictionary<(uint, string), byte[]> Templates = new();
     public readonly Dictionary<uint, WorldPosition> Positions = new();
+    /// <summary>The template GUID each entity's <see cref="Names"/> reports (none: null, as before).</summary>
+    public readonly Dictionary<uint, Guid> TemplateOf = new();
+    /// <summary>The item a template's collection lists (the game's feeder-to-feed link); a template not here lists none.</summary>
+    public readonly Dictionary<Guid, ItemId> FoodItems = new();
     public readonly List<(EntityId Entity, string Component)> Edits = new();
     private readonly List<(EntityId Entity, string Component, int Size, AnimalEdit Edit, TaskCompletionSource<WorldWriteResult> Done)> _pending = new();
 
@@ -72,7 +76,9 @@ internal sealed class FakeAnimalGame : IAnimalGame
     }
 
     public (Guid? Template, string? TemplateName, string DisplayName, DisplayNameSource Source) Names(EntityId entity) =>
-        (null, $"Animal_{entity.Value}", $"Animal {entity.Value}", DisplayNameSource.Derived);
+        (TemplateOf.TryGetValue(entity.Value, out var t) ? t : null, $"Animal_{entity.Value}", $"Animal {entity.Value}", DisplayNameSource.Derived);
+
+    public ItemId FoodItem(Guid? template) => template is { } t && FoodItems.TryGetValue(t, out var f) ? f : ItemId.None;
 
     public Task<WorldWriteResult> Edit(EntityId entity, string component, int size, AnimalEdit edit)
     {
@@ -330,6 +336,39 @@ public sealed class AnimalsTests : IDisposable
 
         Assert.Equal(2, Animals.Targets().Count);
         Assert.Null(Animals.Target(new EntityId(10)));
+    }
+
+    [Fact]
+    public void A_feeder_reads_the_item_its_template_takes_and_a_bed_reads_none()
+    {
+        var feederTpl = Guid.Parse("93bb4e7a-1cd3-40d6-be15-494276398c1f");   // the game's cat feeder
+        var bedTpl = Guid.NewGuid();
+        _g.TemplateOf[101] = feederTpl;
+        _g.TemplateOf[202] = bedTpl;
+        _g.FoodItems[feederTpl] = new ItemId(1175242603);                     // Material_T2_Cat_Feeding
+        _g.Target(101, bed: false, kinds: 1 << 11);                           // for cats
+        _g.Target(202, bed: true, kinds: 1 << 11);
+
+        var feeder = Animals.Target(new EntityId(101))!;
+        Assert.True(feeder.IsFood);
+        Assert.Equal(new ItemId(1175242603), feeder.FoodItem);
+        Assert.False(feeder.FoodItem.IsNone);
+
+        var bed = Animals.Target(new EntityId(202))!;
+        Assert.True(bed.IsBed);
+        Assert.Equal(ItemId.None, bed.FoodItem);                              // its template's collection lists none
+        Assert.True(bed.FoodItem.IsNone);
+    }
+
+    [Fact]
+    public void A_target_without_a_template_or_a_listed_item_reads_no_food_item()
+    {
+        _g.Target(103, bed: false);                                           // no template at all
+        Assert.Equal(ItemId.None, Animals.Target(new EntityId(103))!.FoodItem);
+
+        _g.TemplateOf[104] = Guid.NewGuid();                                  // a template whose collection lists none
+        _g.Target(104, bed: false);
+        Assert.Equal(ItemId.None, Animals.Target(new EntityId(104))!.FoodItem);
     }
 
     [Theory]

@@ -226,6 +226,13 @@ public sealed record AnimalTargetInfo
     /// <see cref="AnimalKind.Pet"/> every pet.</summary>
     public IReadOnlyList<AnimalKind> Kinds { get; init; } = [];
 
+    /// <summary>The item a feeder takes: the first of the items its template's collection lists — the game's own
+    /// feeder-to-feed link (since 0.2.0-dev.33.9). <see cref="ItemId.None"/> on a bed, when the template's collection
+    /// lists none (a slot naming a collection category instead of an item, as the DLC piglet trough does), and when Kiln
+    /// could not read it. Name it with the Items service's <c>Lookup</c>; a taming bait (what a wild animal eats;
+    /// Kiln.Taming) is never this.</summary>
+    public ItemId FoodItem { get; init; }
+
     /// <summary>The game counts it usable (false while it stands in water).</summary>
     public bool Available { get; init; }
 

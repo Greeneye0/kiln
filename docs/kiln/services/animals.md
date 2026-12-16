@@ -75,8 +75,11 @@ Cat, Dog...; `KindName` is the game's name, for a kind this Kiln has no name for
   found.
 
 **`AnimalTargetInfo`**: `Entity`, `Template`, `TemplateName`, `DisplayName`, `IsBed`, `IsFood`, `Kinds` (empty: every
-kind; `FarmAnimal` serves every farm animal, `Pet` every pet), `Available` (false while it stands in water), `Occupant`
-(a bed's sleeper; a feeder's eater while it goes there), `Position`, `Sheltered` (the place's own shelter check, null
+kind; `FarmAnimal` serves every farm animal, `Pet` every pet), `FoodItem` (the item a feeder takes: the first of the
+items its template's collection lists — the game's own feeder-to-feed link; `ItemId.None` on a bed, on a slot naming a
+collection category instead of an item, and when unreadable; since 0.2.0-dev.33.9), `Available` (false while it stands in
+water), `Occupant` (a bed's sleeper; a feeder's eater while it goes there), `Position`, `Sheltered` (the place's own
+shelter check, null
 without one), `Fits(animal)` and `Fits(kind)`: the kinds test the game's own searches make (`Animals.Fits(animal,
 target)` takes the two entities). `Animals.BedsFor(animal)` runs the rest of the game's bed search too: the beds that fit
 its kind, are usable (not in water), are free or its own, and stand within `BedRadius` of its home, nearest to the animal

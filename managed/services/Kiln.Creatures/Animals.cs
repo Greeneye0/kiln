@@ -302,6 +302,9 @@ internal interface IAnimalGame
     /// watch's allocation-free reads); false when it has no such component or the bytes lie outside it.</summary>
     bool Peek(EntityId entity, string component, int offset, Span<byte> into);
     (Guid? Template, string? TemplateName, string DisplayName, DisplayNameSource Source) Names(EntityId entity);
+    /// <summary>The item a feeder with this template takes (the first of its template's collection slots that names
+    /// one); <see cref="ItemId.None"/> when the template lists none or Kiln cannot read it (a bed does).</summary>
+    ItemId FoodItem(Guid? template);
     /// <summary>A tracked write that runs <paramref name="edit"/> on the live component (at least <paramref name="size"/> bytes).</summary>
     Task<WorldWriteResult> Edit(EntityId entity, string component, int size, AnimalEdit edit);
 }
@@ -326,7 +329,8 @@ internal static class AnimalReads
         // a bed or a feeder is a placed prop by definition: the item that placed it names it, ungated (kiln#303);
         // with none, or nothing naming its item, the template chain above answers
         if (GameAnimals.PlacedItemName(g, e) is { } placed) (display, source) = (placed.Name, placed.Source);
-        return l.ReadTarget(e, dyn, tpl, g.Read(e, AnimalComponents.Shelter) ?? [], g.Position(e), display, source, template, name);
+        return l.ReadTarget(e, dyn, tpl, g.Read(e, AnimalComponents.Shelter) ?? [], g.Position(e), display, source, template, name,
+            g.FoodItem(template));
     }
 
     /// <summary>Every bed and feeder now, with the animal linked to it (0: none).</summary>
@@ -509,6 +513,40 @@ internal sealed unsafe class GameAnimals : IAnimalGame
         // the creature catalog names the animals the game data does not (it falls back to a name made from the template's)
         var (name, source) = Creatures.NameOf(info?.Template ?? Guid.Empty, info?.TemplateName, entity);
         return (info?.Template, info?.TemplateName, name, source);
+    }
+
+    public ItemId FoodItem(Guid? template) => template is { } t && t != Guid.Empty ? FoodItemOf(t) : ItemId.None;
+
+    /// <summary>The item a feeder takes: the first of its template's <c>ItemCollectionComponent</c> slots that names one
+    /// (the game's own feeder-to-feed link, docs/re/creatures.md "Tamed animals"). The slots live past the component's
+    /// reflected size, in the template resource itself: they are read through the reflected view kiln.assets keeps (the
+    /// way Kiln.Queries reads a template's Upgrade levels), not the component bytes kiln.world copies. A bed has no such
+    /// component, and a slot may name a collection category instead of an item (the DLC piglet trough): both read
+    /// <see cref="ItemId.None"/>. Any thread the caller is on (ReflectedResources reads).</summary>
+    internal static ItemId FoodItemOf(Guid template)
+    {
+        try
+        {
+            if (ReflectedResources.Get(template, "keen::ecs::TemplateResource") is not { } resource) return ItemId.None;
+            for (var i = 0; i < resource.Count("components"); i++)
+            {
+                var part = $"components[{i}]";
+                if (resource.VariantType(part)?.QualifiedName != "keen::ecs::ItemCollectionComponent") continue;
+                var slots = resource.Count($"{part}.slots");
+                for (var j = 0; j < slots; j++)
+                {
+                    var value = resource.Get<uint>($"{part}.slots[{j}].itemId");
+                    if (value != 0) return new ItemId(value);
+                }
+                return ItemId.None;  // it has the component, but no slot names an item (a category slot: the DLC piglet trough)
+            }
+            return ItemId.None;  // no ItemCollectionComponent (a bed)
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidDataException or KeyNotFoundException or InvalidCastException
+                                      or FormatException or OverflowException or ResourcePathMiss or InvalidOperationException or NotSupportedException)
+        {
+            return ItemId.None;  // no such resource on this build, or a path it does not have
+        }
     }
 
     /// <summary>The name of a placed prop's placing item: the game's text of the item on a game client, its English
