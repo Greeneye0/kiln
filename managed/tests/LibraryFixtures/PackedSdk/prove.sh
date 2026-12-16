@@ -252,6 +252,28 @@ assert work not in doc
 print("PASS provider built, generated contract + docs, and packed cleanly")
 PY
 
+echo "=== 4b. Package a provider for a simulated game action with only the distributed SDK ==="
+engine="$work/OrchardEngine"
+mkdir -p "$engine/sigdb"
+cp "$here"/../OrchardEngine/{kiln.mod.json,OrchardEngine.cs} "$engine/"
+cp "$work/AcmeMarket/nuget.config" "$engine/"
+# The host integration tests supply the fictional game operation. There is no game executable here.
+printf '{}' > "$engine/sigdb/server.json"
+sed -e '/<Import Project=/d' -e "s|<Project>|<Project Sdk=\"Kiln.Sdk/$version\">|" \
+    "$here/../OrchardEngine/OrchardEngine.csproj" > "$engine/OrchardEngine.csproj"
+iso_dotnet build "$engine/OrchardEngine.csproj" -c Release -t:KilnPack \
+    -p:TreatWarningsAsErrors=true -p:KilnPackageOutputPath="$out/engine" -m:1 -v m
+cmp "$engine/obj/Release/net10.0/orchard.contract.json" "$repo/mods/samples/Community/contracts/orchard.contract.json"
+python3 - "$out/engine/orchard-1.0.0.kiln" <<'PY'
+import json, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    assert sorted(n for n in z.namelist() if n.endswith(".dll")) == ["OrchardEngine.dll"], z.namelist()
+    assert z.read("sigdb/server.json") == b"{}"
+    member, = json.loads(z.read("kiln.mod.json"))["libraries"]["provides"]
+    assert member["name"] == "api.harvest" and member["kind"] == "gameFunction"
+print("PASS distributed SDK builds the game provider and includes its mapping and no service DLLs")
+PY
+
 echo "=== 5. Verify tricky owner IDs compile out-of-the-box from kiln-library ==="
 for pair in "Shop9:9shop" "Api:api" "Mod:mod" "DotLib:dot.lib" "UnderLib:under_lib"; do
     proj=${pair%%:*}

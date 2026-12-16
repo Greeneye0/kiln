@@ -6,5 +6,8 @@
     <Version>1.0.0</Version>
     <NoWarn>$(NoWarn);KILNX036</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <None Update="sigdb/server.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
   <Import Project="../../../Kiln.Sdk/Sdk/Sdk.targets" />
 </Project>

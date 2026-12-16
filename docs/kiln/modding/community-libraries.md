@@ -129,12 +129,29 @@ built-in catalog.
   Supply a direct original if you advertise `call`. Check `Disposition` and `OriginalInvoked` before
   applying the result. Never repeat an action that already ran.
 
-Only a provider using an adapter needs the `Hooks` service for this integration.
-[The test provider project](../../../managed/tests/LibraryFixtures/OrchardEngine/OrchardEngine.csproj)
-uses `<KilnServices>Hooks</KilnServices>` and its [manifest](../../../managed/tests/LibraryFixtures/OrchardEngine/kiln.mod.json)
-declares `"advanced": true` for `Attach`. Reference the host's service through the SDK. Leave
-`Kiln.Hooks.dll` out of your archive. The provider maintains the checked mapping for each game build it
-supports. The direct adapter accepts one to seven by-value scalar arguments and one scalar result
+### Package the provider
+
+Only a provider using an adapter needs the `Hooks` service. For `Attach`, declare
+`"advanced": true` in the [manifest](../../../managed/tests/LibraryFixtures/OrchardEngine/kiln.mod.json).
+In the [provider project](../../../managed/tests/LibraryFixtures/OrchardEngine/OrchardEngine.csproj),
+request the service and copy the mapping into the mod folder. For a server provider, put these
+elements inside `<Project>`.
+
+```xml
+<PropertyGroup>
+  <KilnServices>Hooks</KilnServices>
+</PropertyGroup>
+<ItemGroup>
+  <None Update="sigdb/server.json" CopyToOutputDirectory="PreserveNewest" />
+</ItemGroup>
+```
+
+For a client mapping, use `sigdb/client.json`. The SDK reads these files during compilation.
+The `None` entry also puts the matching file in the `.kiln` archive so `Symbols.LoadShipped()` can
+find it at runtime. Check the archive for the mapping and leave `Kiln.Hooks.dll` out.
+Kiln supplies that assembly. The provider maintains the mapping for each supported game build.
+
+The direct adapter accepts one to seven by-value scalar arguments and one scalar result
 on the matching world tick. A function with a different calling convention needs its own integration.
 World, role and thread checks still apply when the game initiates the call.
 

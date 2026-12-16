@@ -12,7 +12,10 @@ import zipfile
 
 
 def run(*args, capture=False):
-    result = subprocess.run(args, check=True, text=True, stdout=subprocess.PIPE if capture else None)
+    result = subprocess.run(args, text=True, stdout=subprocess.PIPE if capture else None)
+    if result.returncode and result.stdout:
+        print(result.stdout, file=sys.stderr, flush=True)
+    result.check_returncode()
     return result.stdout
 
 
