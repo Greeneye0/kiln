@@ -7635,7 +7635,56 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.8",
+      "status": "next",
+      "title": "Shared game functions and building fixes",
+      "summary": "Mod authors can publish game functions for other mods to call or hook. Community libraries are enabled by default.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Shared game functions",
+          "text": "A mod can add a game function to Kiln’s registry. Other mods can call or hook it. Kiln orders the hooks, shows conflicting overrides and removes them when a mod unloads.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Community libraries",
+          "text": "Enable a library and its mods in the same profile. Kiln checks the installed versions and respects an explicit opt-out.",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Building tools and protection",
+          "text": "Custom tools respect permission to build outside a base. Dismantling uses the block’s bounds for protection checks. Hosted worlds filter client predictions from placement events.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Lighting on crafting stations",
+          "text": "A mod can keep its station light steady or show an effect only while the station crafts.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Preparing mod assets on Windows",
+          "text": "Preparing assets uses shorter temporary names for long installation paths. The launcher and Doctor identify mods that fail to prepare.",
+          "area": "tools",
+          "kind": "fix"
+        },
+        {
+          "title": "Restart and profile notices",
+          "text": "The update bar shows when Kiln will restart and why a restart is waiting. The launcher explains rollback exceptions and warns about saved progress before removing settings.",
+          "area": "launcher",
+          "kind": "improved"
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",

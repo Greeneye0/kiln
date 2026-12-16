@@ -13,7 +13,16 @@ different owners, share the detour instead of layering on top of each other.
 From mod API `0.2.64`, a provider can publish a [named game function](../modding/community-libraries.md#share-a-game-function).
 The provider owns the checked game integration. Other mods import the typed contract and use
 `Context.Libraries` for calls and hook stages. Both `GameFunctions` and `Registries.GameFunctions`
-list the active community entry. The existing numeric hook API remains for built-in entries.
+list the same live entry as `kiln.gate.functions`. Typed subscriptions and compatible numeric
+hooks share one execution order and one override winner.
+
+For C and C++ callers, look up the provider-qualified name and inspect the entry flags.
+`KILN_GF_INFO_DYNAMIC` identifies a community entry. Check `KILN_GF_INFO_NATIVE_CALLABLE`
+before passing a `KilnCallFrame`, then check the advertised modes for the operation you need.
+The raw interface accepts supported by-value scalar arguments and scalar results. Use the
+typed contract for richer values. When a name exceeds 95 UTF-8 bytes, the v1 info record sets
+`KILN_GF_INFO_ID_OMITTED` and leaves its fixed-size name field empty. Keep the full name for
+lookup. Reacquire subscriptions after reload.
 
 ## Hook ownership
 

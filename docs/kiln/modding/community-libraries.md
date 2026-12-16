@@ -105,6 +105,19 @@ Kiln tracks the name in its function registry, orders the hooks, reports conflic
 removes registrations when their owner unloads. This works without adding each new function to Kiln's
 built-in catalog.
 
+### What Kiln manages
+
+The provider publishes one entry under a name such as `orchard:api.harvest`. The game, the
+provider and other mods can all start a call. Each call uses the same list of hooks, including
+subscriptions made through `GameFunctions`. A cancellation ends the action before the original
+runs. If several mods override it, the last eligible override wins. The winner can call the
+original once. Check **Conflicts** to see which override won.
+
+Use the imported contract for C# consumers. Kiln checks the declared modes, side and argument
+types. For example, a provider can allow observation while withholding `call` so a mod can
+watch an action but cannot start it. A provider is responsible for its own game mapping and
+for updating that mapping when the game changes.
+
 ### Choose where the action comes from
 
 * **Your own C# logic.** In `OnLoad`, call `Context.Libraries.Define(Orchard.Api.Harvest, HarvestOriginal)`.
@@ -184,10 +197,13 @@ profile. The example simulates fruit counts and leaves actual trees alone.
   Remove Fertilizer and it gets the original 20. Leave Orchard enabled while Harvester needs it.
 
 Look up `orchard:api.harvest` with `Registries.GameFunctions.Find` or `GameFunctions.Find`.
-The live entry has community stability. Inspect **Tools** for status and subscriber counts and
-**Conflicts** for competing overrides. A registry lookup describes what is present.
-Use `Context.Libraries` and the imported key to call or subscribe. Knowing the public name
-alone does not grant access to the underlying game binding.
+The live entry is marked `community`. Inspect **Tools** for status and subscriber counts.
+When the provider unloads, the entry disappears. After a reload, look it up again and acquire
+a fresh binding. The name and numeric ID identify the function across loads. Neither grants
+access to the provider's underlying game address.
+
+Orchard is a teaching example. Its harvest and tree count are simulated. Running the example
+checks the interaction between six mods without adding trees or fruit to a world.
 
 ## Publish an API for EMF Lua
 

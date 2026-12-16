@@ -184,7 +184,7 @@ internal static unsafe class RegistryReads
     private static readonly HashSet<string> Logged = new(StringComparer.Ordinal);
 
     /// <summary>How often a reader asks kiln.registry whether the generation moved (milliseconds). A test's backend is asked
-    /// at every read unless <see cref="ThrottleInTests"/>.</summary>
+    /// at every read unless <see cref="NativeRulesInTests"/>.</summary>
     internal static long CheckEveryMs = 100;
 
     /// <summary>How often the same generation's registry.json is read again (milliseconds; 0: at every check) from a
