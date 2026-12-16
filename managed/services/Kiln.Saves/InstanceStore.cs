@@ -679,13 +679,7 @@ internal sealed partial class InstanceStore
         for (var i = 0; i < matched.Count; i++) yield return matched[i];
     }
 
-    internal bool HasLive(InstanceKeyInfo info)
-    {
-        foreach (var l in _live.Values)
-            if (l.Values.ByMod.TryGetValue(info.ModId, out var keys) && keys.ContainsKey(info.Name))
-                return true;
-        return false;
-    }
+    internal bool HasLive(InstanceKeyInfo info) => HasAnyOf(info);
 
     internal bool HasParked(InstanceKeyInfo info)
     {

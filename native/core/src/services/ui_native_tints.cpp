@@ -128,18 +128,18 @@ void hk_tint_options(void* out, void* descriptor, void* state, void* context) {
     g_tint_next(out, use, state, context);
 }
 
+void on_slot_appearance_before(gf::ui::slotAppearance::BeforeEvent& ev) {
+    if (t_tint || !any(kListTints)) return;
+    auto& copy = t_tint_copies[t_tint_ring & (kTintCopySlots - 1)];
+    if (build_tinted_copy(reinterpret_cast<uintptr_t>(ev.descriptor), copy)) {
+        ++t_tint_ring;
+        ev.descriptor = copy.data();
+    }
+}
+
 gf::Subscription subscribe_slot_appearance(const KilnGateFunctionsApi* api) {
-    return gf::ui::slotAppearance::before(
-        api, 0,
-        [](gf::ui::slotAppearance::BeforeEvent& ev) {
-            if (t_tint || !any(kListTints)) return;
-            auto& copy = t_tint_copies[t_tint_ring & (kTintCopySlots - 1)];
-            if (build_tinted_copy(reinterpret_cast<uintptr_t>(ev.descriptor), copy)) {
-                ++t_tint_ring;
-                ev.descriptor = copy.data();
-            }
-        },
-        0, 0, "ui.native/SlotAppearance");
+    return gf::ui::slotAppearance::before<&on_slot_appearance_before>(
+        api, 0, 0, KILN_GF_SUB_NO_CALLER, "ui.native/SlotAppearance");
 }
 
 // The descriptor starts with the view pointer; the colour pair (8 bytes) lies after it and inside what SlotAppearance

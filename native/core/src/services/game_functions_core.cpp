@@ -134,6 +134,7 @@ struct SavedXmm {
     uint64_t lo = 0;
     uint64_t hi = 0;
 };
+// kiln-game-value: not a game value: x86-64 XMM register width (16 bytes), matching KilnCallFrame::ret_xmm
 static_assert(sizeof(SavedXmm) == 16);
 
 inline std::string_view sv(KilnStr s) noexcept {
