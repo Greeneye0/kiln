@@ -41,8 +41,8 @@
 #include <new>
 #include <set>
 
-#include "../content/nearmem.h"
 #include "../content/nearwin.h"
+#include "look_near.h"
 #include "kiln_hook.hpp"
 #include "game_functions/skills.g.h"
 #include "services/kiln_caps.h"
@@ -128,26 +128,23 @@ uintptr_t current_bundle() {
 
 void turn_off(const char* feature, std::atomic<bool>& on, uint32_t reason, const char* what) {
     if (!on.exchange(false)) return;
-    char why[240];
-    std::snprintf(why, sizeof why, "%s: %s; the SKILLS page draws the game's own until the game restarts", feature, what);
-    logf(KILN_LOG_WARN, "skills: %s", why);
-    lower(feature, reason, why);
+    const std::string why = disabled_message(feature, what);
+    logf(KILN_LOG_WARN, "skills: %s", why.c_str());
+    lower(feature, reason, why.c_str());
 }
 
 void disable_links(const char* what) {
     if (!g_links_state.disable()) return;
-    char why[240];
-    std::snprintf(why, sizeof why, "%s: %s; the SKILLS page draws the game's own until the game restarts", kLinks, what);
-    logf(KILN_LOG_WARN, "skills: %s", why);
-    lower(kLinks, KILN_CAP_REASON_FAULTED, why);
+    const std::string why = disabled_message(kLinks, what);
+    logf(KILN_LOG_WARN, "skills: %s", why.c_str());
+    lower(kLinks, KILN_CAP_REASON_FAULTED, why.c_str());
 }
 
 void disable_descriptions(const char* what) {
     if (!g_descriptions_state.disable()) return;
-    char why[240];
-    std::snprintf(why, sizeof why, "%s: %s; level-scaled descriptions stay at level one until the game restarts", kDescriptions, what);
-    logf(KILN_LOG_WARN, "skills: %s", why);
-    lower(kDescriptions, KILN_CAP_REASON_FAULTED, why);
+    const std::string why = disabled_message(kDescriptions, what, "level-scaled descriptions stay at level one");
+    logf(KILN_LOG_WARN, "skills: %s", why.c_str());
+    lower(kDescriptions, KILN_CAP_REASON_FAULTED, why.c_str());
 }
 
 // ---- the bundle's bytes Kiln writes: made writable once per bundle ----
@@ -221,12 +218,19 @@ std::shared_ptr<const std::vector<LabelDef>> g_label_defs;
 uint64_t g_label_gen = 1;
 std::atomic<bool> g_labels_active{false};  // definitions exist, or the header is Kiln's
 
-kc::nearmem::NearMemory& near_memory() {
+// Dedicated lightweight near-memory allocator for skills.labels, reserved at boot (kiln#328) so the client's
+// FbUiBundle stays within signed 32-bit offset reach even after the game and kiln.content fill surrounding VA space.
+LabelMemory& label_memory() {
     static kc::nearmem::WinSpace space;
-    static kc::nearmem::NearMemory memory(space, kc::nearmem::Config{}, [](int level, const std::string& text) {
+    static LabelMemory memory(space, [](int level, const std::string& text) {
         logf(level ? KILN_LOG_WARN : KILN_LOG_INFO, "skills: %s", text.c_str());
     });
     return memory;
+}
+
+void boot_label_memory() {
+    std::lock_guard lock(g_mu);
+    label_memory().boot();
 }
 
 struct LabelState {
@@ -320,11 +324,10 @@ void labels_frame_locked() {
     }
     const size_t n = o.drawn.size(), size = static_cast<size_t>(L.hint.size);
     if (s.cap < n || !s.buf) {
-        const size_t want = std::max<size_t>(n, 64);
-        const uintptr_t b = near_memory().alloc(header, want * size);
-        const int64_t d = static_cast<int64_t>(b) - static_cast<int64_t>(header);
-        if (!b || d < INT32_MIN || d > INT32_MAX) return labels_fault_locked("no memory within reach of the UI bundle for the labels");
-        s.buf = b, s.cap = want;
+        size_t cap = 0;
+        const uintptr_t b = label_memory().alloc_rows(header, n, size, &cap);
+        if (!b) return labels_fault_locked(kNoNearMemoryReason);
+        s.buf = b, s.cap = cap;
     }
     std::vector<uint8_t> copy(n * size, 0);
     size_t gi = 0;
@@ -336,10 +339,11 @@ void labels_frame_locked() {
         }
         write_hint(row, L.hint, o.drawn[i].hint);
     }
-    std::memcpy(reinterpret_cast<void*>(s.buf), copy.data(), copy.size());
-    const int64_t rel = static_cast<int64_t>(s.buf) - static_cast<int64_t>(header);
+    if (!copy.empty()) std::memcpy(reinterpret_cast<void*>(s.buf), copy.data(), copy.size());
+    int32_t rel = 0;
+    if (!label_offset_in_reach(header, s.buf, &rel)) return labels_fault_locked(kNoNearMemoryReason);
     // the header the page reads: the copy's offset from the header itself, then the count (the BlobArray's own form)
-    const uint64_t hv = static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(rel))) | static_cast<uint64_t>(n) << 32;
+    const uint64_t hv = static_cast<uint64_t>(static_cast<uint32_t>(rel)) | static_cast<uint64_t>(n) << 32;
     if (!wrn(header, &hv, 8)) return labels_fault_locked("the labels' header could not be written");
     s.ours = hv, s.redirected = true;
     g_labels_active = true;
@@ -641,6 +645,7 @@ void init(const KilnApi* api, KilnOwner owner) {
             logf(KILN_LOG_WARN, "skills: the SKILLS page's labels stay the game's: its hook did not install");
             lower(kLabels, KILN_CAP_REASON_FAULTED, "the hook of the page's labels did not install");
         } else {
+            boot_label_memory();
             g_labels_hooked = true;
         }
     }

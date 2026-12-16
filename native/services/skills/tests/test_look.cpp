@@ -3,14 +3,18 @@
 // bundle, decoded read-only: docs/re/game-ui.md) and made-up trees: label definitions, the rows the page draws, their
 // canvas points, the class colours, node colours and sections; and tree.cpp's "color" on node definitions and edits.
 //   look_test.sh builds and runs it (with --vanilla: the game alone, which must fail the checks a mod's labels need).
+#include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <tuple>
 #include <vector>
 
 #include "look_logic.h"
+#include "look_near.h"
 #include "tree.h"
 #include "game_functions/skills.g.h"
 
@@ -440,6 +444,385 @@ void tree_fields() {
                       &bad_node, &why),
           "a node's bad colour is refused");
 }
+
+// Simulated address space for host testing of skills.labels boot arenas and fallback behaviour (kiln#328).
+class SimSpace final : public kc::nearmem::Space {
+public:
+    kc::nearmem::Limits lim;
+    bool wine_pages = false;
+    std::map<uintptr_t, uintptr_t> used;
+    std::map<uintptr_t, uintptr_t> ours;
+    uint64_t clock = 0, queries = 0, reserves = 0, commits = 0, committed_bytes = 0;
+    uintptr_t front_hint = 0;
+    bool fail_commit = false;
+
+    uintptr_t round(uintptr_t n) const { return (n + lim.granularity - 1) & ~(lim.granularity - 1); }
+
+    kc::nearmem::Limits limits() override { return lim; }
+
+    bool query(uintptr_t addr, kc::nearmem::Region* out) override {
+        const bool ok = query_true(addr, out);
+        if (ok && wine_pages && addr >= lim.lowest) {
+            const uintptr_t page = addr & ~uintptr_t(0xFFF);
+            const uintptr_t end = out->base + out->size;
+            out->base = page;
+            out->size = end - page;
+        }
+        return ok;
+    }
+
+    bool query_true(uintptr_t addr, kc::nearmem::Region* out) {
+        ++queries;
+        ++clock;
+        if (addr > lim.highest) return false;
+        if (addr < lim.lowest) {
+            *out = kc::nearmem::Region{0, lim.lowest, false, 0};
+            return true;
+        }
+        auto next = used.upper_bound(addr);
+        uintptr_t gap_start = lim.lowest;
+        if (next != used.begin()) {
+            auto prev = std::prev(next);
+            if (addr < prev->first + prev->second) {
+                *out = kc::nearmem::Region{prev->first, prev->second, false, prev->first};
+                return true;
+            }
+            gap_start = prev->first + prev->second;
+        }
+        const uintptr_t gap_end = next == used.end() ? lim.highest + 1 : next->first;
+        *out = kc::nearmem::Region{gap_start, gap_end - gap_start, true, 0};
+        return true;
+    }
+
+    bool is_free(uintptr_t at, uintptr_t n) const {
+        if (at < lim.lowest || at + n > lim.highest + 1 || at + n < at) return false;
+        auto next = used.lower_bound(at);
+        if (next != used.end() && next->first < at + n) return false;
+        if (next != used.begin()) {
+            auto prev = std::prev(next);
+            if (prev->first + prev->second > at) return false;
+        }
+        return true;
+    }
+
+    uintptr_t reserve(uintptr_t at, uintptr_t n) override {
+        ++reserves;
+        n = round(n);
+        if (at % lim.granularity || !is_free(at, n)) return 0;
+        used[at] = n;
+        ours[at] = n;
+        return at;
+    }
+
+    bool commit(uintptr_t at, uintptr_t n) override {
+        ++commits;
+        if (fail_commit) return false;
+        auto it = ours.upper_bound(at);
+        if (it == ours.begin()) return false;
+        --it;
+        if (at < it->first || at + n > it->first + it->second) return false;
+        committed_bytes += n;
+        return true;
+    }
+
+    uintptr_t front(uintptr_t n) override {
+        n = round(n);
+        uintptr_t a = std::max(lim.lowest, round(front_hint));
+        for (;;) {
+            if (a + n > lim.highest + 1) return 0;
+            if (is_free(a, n)) return a;
+            auto it = used.upper_bound(a);
+            if (it == used.begin()) return 0;
+            --it;
+            a = round(it->first + it->second);
+        }
+    }
+
+    uint64_t now_us() override { return clock; }
+
+    void take(uintptr_t at, uintptr_t n) {
+        n = round(n);
+        used[at] = n;
+    }
+
+    void fill(uintptr_t lo, uintptr_t hi, uintptr_t piece) {
+        uintptr_t a = lo;
+        while (a < hi) {
+            kc::nearmem::Region r;
+            if (!query_true(a, &r)) break;
+            const uintptr_t e = std::min(r.base + r.size, hi);
+            if (r.free)
+                for (uintptr_t b = std::max(a, r.base); b < e; b += piece) used[b] = std::min(piece, e - b);
+            a = e;
+        }
+        queries = 0;
+        clock = 0;
+    }
+};
+
+struct NearLogs {
+    std::vector<std::pair<int, std::string>> lines;
+    kc::nearmem::NearMemory::Log sink() {
+        return [this](int level, const std::string& text) { lines.emplace_back(level, text); };
+    }
+    int warnings() const {
+        int n = 0;
+        for (const auto& l : lines) n += l.first != 0;
+        return n;
+    }
+    bool has(const std::string& needle, int level = -1) const {
+        for (const auto& l : lines)
+            if ((level < 0 || l.first == level) && l.second.find(needle) != std::string::npos) return true;
+        return false;
+    }
+};
+
+bool in_own_arena(const kc::nearmem::NearMemory& nm, uintptr_t buf, size_t n) {
+    for (const auto& a : nm.arenas())
+        if (buf >= a.base && buf + n <= a.base + a.size) return true;
+    return false;
+}
+
+void near_arena() {
+    std::printf("== skills.labels near-memory boot arena and warnings (kiln#328)\n");
+    constexpr uintptr_t KB = 0x400, MB = 0x100000, GB = 0x40000000;
+    constexpr uintptr_t kFront = 0x0000026C00000000ull;   // Windows 11 high-entropy VA front
+    constexpr uintptr_t kHeader = 0x0000026D61536320ull;  // kiln#328 UI bundle classHints header
+    constexpr size_t kRowSize = 36;
+
+    // Signed 32-bit self-relative offset bounds.
+    {
+        int32_t rel = 0;
+        check(!label_offset_in_reach(kHeader, 0, &rel), "null buffer is out of reach");
+        check(label_offset_in_reach(kHeader, kHeader + static_cast<uintptr_t>(INT32_MAX), &rel) && rel == INT32_MAX,
+              "+INT32_MAX lies in reach");
+        check(!label_offset_in_reach(kHeader, kHeader + static_cast<uintptr_t>(INT32_MAX) + 1u, &rel),
+              "+INT32_MAX + 1 is out of reach");
+        const uintptr_t max_neg = static_cast<uintptr_t>(INT32_MAX) + 1u;
+        check(label_offset_in_reach(kHeader, kHeader - max_neg, &rel) && rel == INT32_MIN,
+              "INT32_MIN lies in reach");
+        check(!label_offset_in_reach(kHeader, kHeader - max_neg - 1u, &rel),
+              "INT32_MIN - 1 is out of reach");
+    }
+
+    for (const bool wine : {false, true}) {
+        const std::string mode = wine ? "Wine" : "Windows";
+
+        // 1. Reproduce kiln#328 without boot(): kiln.content takes 319 chunks, game fills window around kHeader.
+        {
+            SimSpace sp;
+            sp.wine_pages = wine;
+            sp.front_hint = kFront;
+            NearLogs clg, slg;
+            kc::nearmem::NearMemory content(sp, kc::nearmem::Config{}, clg.sink());
+            content.boot();
+            LabelMemory skills(sp, slg.sink());  // deliberately unbooted
+            for (int i = 0; i < 319; ++i) {
+                const uintptr_t target = kFront + 0x10000000ull + static_cast<uintptr_t>(i) * 0x400000ull;
+                content.alloc(target, 256 * KB - 16);
+            }
+            sp.fill(kFront - 4 * GB, kFront + 24 * GB, 4 * MB);
+            const uintptr_t b = skills.alloc_rows(kHeader, 13, kRowSize);
+            check(b == 0 && slg.warnings() == 1 && slg.has("no arena was set aside at boot", 1),
+                  mode + ": unbooted skills.labels reproduces kiln#328 failure when window is full");
+        }
+
+        // 2. Fix: boot() works in both load orders (content->skills, skills->content) and standalone,
+        //    commits 0 bytes at boot, survives 319 content chunks + full 4 GB window, and commits 64 KiB on use.
+        for (int order = 0; order < 3; ++order) {
+            const std::string tag = mode + (order == 0 ? " (content->skills)" : order == 1 ? " (skills->content)" : " (skills only)");
+            SimSpace sp;
+            sp.wine_pages = wine;
+            sp.front_hint = kFront;
+            NearLogs clg, slg;
+            kc::nearmem::NearMemory content(sp, kc::nearmem::Config{}, clg.sink());
+            LabelMemory skills(sp, slg.sink());
+
+            if (order == 0) {
+                content.boot();
+                check(skills.boot() && !skills.boot() && skills.booted(), tag + ": skills boot() is idempotent");
+            } else if (order == 1) {
+                check(skills.boot() && !skills.boot() && skills.booted(), tag + ": skills boot() is idempotent");
+                content.boot();
+            } else {
+                check(skills.boot() && skills.booted(), tag + ": skills boot() succeeds standalone");
+            }
+
+            check(sp.commits == 0 && sp.committed_bytes == 0,
+                  tag + ": boot reserves VA only (0 bytes committed when no mod defines labels)");
+            check(slg.has("1 MB set aside at 0000000077F00000", 0) &&
+                      slg.has("7 arena(s) of 1 MB set aside above 4 GB", 0) && !slg.has(" 0 MB", 0),
+                  tag + ": boot logs accurate 1 MB arena sizes");
+            if (order != 2) {
+                check(!content.arenas().empty() && content.arenas().front().base == 0x78000000,
+                      tag + ": kiln.content keeps its preferred 0x78000000 low arena");
+                int content_ok = 0;
+                for (int i = 0; i < 319; ++i) {
+                    const uintptr_t target = kFront + 0x10000000ull + static_cast<uintptr_t>(i) * 0x400000ull;
+                    if (content.alloc(target, 256 * KB - 16)) ++content_ok;
+                }
+                check(content_ok == 319 && clg.warnings() == 0,
+                      tag + ": kiln.content allocates all 319 chunks without warnings");
+            }
+
+            // Fill every remaining free byte across the entire 28 GB span before the SKILLS page opens.
+            sp.fill(kFront - 4 * GB, kFront + 24 * GB, 4 * MB);
+            const uint64_t q_before = sp.queries;
+            const uint64_t bytes_before = sp.committed_bytes;
+
+            size_t cap = 0;
+            int32_t rel = 0;
+            const uintptr_t b = skills.alloc_rows(kHeader, 13, kRowSize, &cap, &rel);
+            check(b != 0 && cap == 64 && b % 16 == 0, tag + ": 13 labels allocate 64-row (2304 B) buffer");
+            check(static_cast<uintptr_t>(static_cast<intptr_t>(kHeader) + rel) == b,
+                  tag + ": signed 32-bit self-relative offset reaches buffer from UI bundle header");
+            check(in_own_arena(skills.raw(), b, cap * kRowSize),
+                  tag + ": buffer comes from skills' own boot arena");
+            check(sp.queries == q_before && slg.warnings() == 0,
+                  tag + ": served from boot arena with zero runtime scans and zero warnings");
+            check(sp.committed_bytes - bytes_before == 64 * KB,
+                  tag + ": commits only one 64 KiB chunk on first label draw");
+
+            // Growing from 64 -> 100 rows reuses the same 64 KiB chunk with 0 extra commits (any courtesy scan for a
+            // chunk 1..2 GB away stays strictly bounded by optional_budget).
+            const uint64_t commits_after_first = sp.commits;
+            const uint64_t q_before_grow = sp.queries;
+            size_t cap2 = 0;
+            const uintptr_t b2 = skills.alloc_rows(kHeader, 100, kRowSize, &cap2);
+            check(b2 != 0 && cap2 == 100 && sp.commits == commits_after_first &&
+                      sp.queries - q_before_grow <= 2ull * label_near_config().optional_budget + 4,
+                  tag + ": growing to 100 rows reuses the 64 KiB chunk with no extra commit");
+
+            // Growing to kMaxHints (4096 rows = 147,456 B) commits a fresh chunk from the 1 MiB boot arena with 0 scans.
+            const uint64_t q_before_max = sp.queries;
+            size_t cap3 = 0;
+            const uintptr_t b3 = skills.alloc_rows(kHeader, 4096, kRowSize, &cap3);
+            check(b3 != 0 && cap3 == 4096 && in_own_arena(skills.raw(), b3, cap3 * kRowSize) &&
+                      sp.queries == q_before_max,
+                  tag + ": 4096 rows fit in the boot arena without scanning");
+
+            // Reloading a second UI bundle 11 GiB higher (out of reach of rung 2's chunks) hits rung 3 with 0 scans.
+            const uint64_t q_before_reload = sp.queries;
+            const uintptr_t kHeader2 = kFront + 11 * GB + 0xF080ull;
+            int32_t rel2 = 0;
+            const uintptr_t b4 = skills.alloc_rows(kHeader2, 13, kRowSize, &cap, &rel2);
+            check(b4 != 0 && static_cast<uintptr_t>(static_cast<intptr_t>(kHeader2) + rel2) == b4 &&
+                      sp.queries == q_before_reload && slg.warnings() == 0,
+                  tag + ": reloaded UI bundle in another rung allocates without scanning");
+        }
+
+        // 3. Shifted content rung + pre-start gap below first_high (#292 + #328 combined).
+        {
+            SimSpace sp;
+            sp.wine_pages = wine;
+            sp.front_hint = kFront;
+            const kc::nearmem::Config def;
+            // Block rung 1 so content shifts +128 MiB onto skills' nominal rung 1; skills bridges via boot spare.
+            sp.take(kFront + def.ladder_stride, 64 * MB);
+            NearLogs clg, slg;
+            kc::nearmem::NearMemory content(sp, def, clg.sink());
+            LabelMemory skills(sp, slg.sink());
+            content.boot();
+            skills.boot();
+            sp.fill(kFront - 4 * GB, kFront + 24 * GB, 4 * MB);
+            const uint64_t q_before = sp.queries;
+            const uintptr_t near_shifted = kFront + def.ladder_stride + 128 * MB + 0xF080ull;
+            const uintptr_t below_start = kFront - 2800 * MB + 0xF080ull;
+            int32_t rel1 = 0, rel2 = 0;
+            const uintptr_t p1 = skills.alloc_rows(near_shifted, 13, kRowSize, nullptr, &rel1);
+            const uintptr_t p2 = skills.alloc_rows(below_start, 13, kRowSize, nullptr, &rel2);
+            check(p1 != 0 && p2 != 0 && sp.queries == q_before && slg.warnings() == 0,
+                  mode + ": shifted rung and pre-start gap both serve from boot spares without scanning");
+        }
+
+        // 4. Wine low-4 GB layout: no collision with kiln.content, 490 MiB mapping stays contiguous, fallback works.
+        {
+            SimSpace sp;
+            sp.wine_pages = wine;
+            sp.front_hint = 0x10030000;
+            NearLogs clg, slg;
+            kc::nearmem::NearMemory content(sp, kc::nearmem::Config{}, clg.sink());
+            LabelMemory skills(sp, slg.sink());
+            content.boot();
+            skills.boot();
+            check(sp.is_free(0x50030000, 490 * MB),
+                  mode + ": Wine 490 MiB low mapping remains contiguous below 0x77F00000");
+            sp.fill(0x10000, 0x100000000ull, 4 * MB);
+            const uint64_t q_before = sp.queries;
+            int32_t rel = 0;
+            const uintptr_t low_hdr = 0x0D7A83F0ull;
+            const uintptr_t p = skills.alloc_rows(low_hdr, 13, kRowSize, nullptr, &rel);
+            check(p != 0 && static_cast<uintptr_t>(static_cast<intptr_t>(low_hdr) + rel) == p &&
+                      sp.queries == q_before && slg.warnings() == 0,
+                  mode + ": low-4 GB UI bundle served from 0x77F00000 boot arena without scanning");
+
+            // Fallback when 0x77F00000 is taken.
+            SimSpace sp2;
+            sp2.wine_pages = wine;
+            sp2.take(0x77F00000, 64 * KB);
+            NearLogs slg2;
+            LabelMemory skills2(sp2, slg2.sink());
+            skills2.boot();
+            check(!skills2.raw().arenas().empty() && skills2.raw().arenas().front().base == 0x6FF00000,
+                  mode + ": taken 0x77F00000 falls back to 0x6FF00000");
+        }
+
+        // 5. Clean reset / re-init, invalid inputs, and exhaustion fallback.
+        {
+            SimSpace sp;
+            sp.wine_pages = wine;
+            sp.front_hint = kFront;
+            NearLogs slg;
+            LabelMemory skills(sp, slg.sink());
+            check(skills.boot() && skills.booted() && !skills.raw().arenas().empty(),
+                  mode + ": initial boot reserves arenas");
+            skills.reset();
+            check(!skills.booted() && skills.raw().arenas().empty() && skills.raw().chunks().empty(),
+                  mode + ": reset clears allocator state cleanly");
+            check(skills.boot() && skills.booted() && !skills.raw().arenas().empty(),
+                  mode + ": re-init after reset reserves fresh arenas");
+
+            check(skills.alloc_rows(0, 13, kRowSize) == 0 && skills.alloc_rows(kHeader, 13, 0) == 0 &&
+                      skills.alloc_rows(kHeader, SIZE_MAX, kRowSize) == 0,
+                  mode + ": invalid header/row arguments fail cleanly without allocating");
+
+            // Exhaustion: target far beyond the boot ladder with its entire 4 GB window filled.
+            const uintptr_t kFar = 0x0000030000000000ull;
+            sp.fill(kFar - 2 * GB, kFar + 2 * GB, 4 * MB);
+            const uintptr_t fail_far = skills.alloc_rows(kFar, 13, kRowSize);
+            check(fail_far == 0 && slg.warnings() == 1 && !slg.has("no arena was set aside at boot", 1) &&
+                      slg.has("out of reach", 1),
+                  mode + ": exhausted window reports boot arenas as out of reach instead of unbooted");
+
+            // Commit refusal inside an in-reach boot arena.
+            sp.fail_commit = true;
+            const uintptr_t fail_commit = skills.alloc_rows(kHeader, 13, kRowSize);
+            check(fail_commit == 0 && slg.has("refused to commit", 1),
+                  mode + ": commit failure returns 0 cleanly and logs refusal");
+        }
+    }
+
+    // 6. Updated fallback warning messages: clear, honest, and never claiming restarting fixes it.
+    {
+        const std::string m_labels = disabled_message("skills.labels", kNoNearMemoryReason);
+        const std::string m_colors = disabled_message("skills.node_colors", "a node's glow colours could not be written");
+        const std::string m_links = disabled_message("skills.link_colors", "a link's destination or style could not be read");
+        const std::string m_desc =
+            disabled_message("skills.tooltip_values", "the skill level could not be read", "level-scaled descriptions stay at level one");
+        for (const std::string& m : {m_labels, m_colors, m_links, m_desc}) {
+            check(m.find("until the game restarts") == std::string::npos && m.find("restart") == std::string::npos,
+                  "disabled warning does not tell the user to restart: " + m);
+            check(m.find("(feature disabled)") != std::string::npos,
+                  "disabled warning states the feature is disabled: " + m);
+        }
+        check(m_labels.find("skills.labels") != std::string::npos &&
+                  m_labels.find("within 2 GB of the UI bundle") != std::string::npos &&
+                  m_labels.find("the SKILLS page draws the game's own") != std::string::npos,
+              "skills.labels near-memory warning is clear and specific: " + m_labels);
+        check(m_desc.find("level-scaled descriptions stay at level one") != std::string::npos,
+              "skills.tooltip_values warning keeps its level-one fallback detail");
+    }
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -452,6 +835,7 @@ int main(int argc, char** argv) {
     rows();
     build();
     tree_fields();
+    near_arena();
     if (failures) {
         std::printf("FAIL test_look: %d check(s) failed%s\n", failures, vanilla ? " (--vanilla: the game alone)" : "");
         return 1;
