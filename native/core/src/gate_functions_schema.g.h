@@ -3185,6 +3185,16 @@ inline constexpr TapDesc kTaps_Preview_ClientTeardown[] = {
     {"teardownHook", "preview/TeardownHook", "ui.character_preview_backend", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_R14, 0ull},
 };
 
+inline constexpr TapDesc kTaps_Preview_RendererInit[] = {
+    {"entry", "preview/RendererInit", "ui.character_preview_backend", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_R8, 0ull},
+};
+
+inline constexpr KilnSigArg kParams_Preview_RendererInit[] = {
+    {{"resultOut", 9}, KILN_SIG_PTR, 8u},
+    {{"allocator", 9}, KILN_SIG_PTR, 8u},
+    {{"config", 6}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr TapDesc kTaps_Ui_ItemDetailBar[] = {
     {"barDraw", "ui/DetailBarDraw", "ui.values.detail", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RCX | KILN_GF_REG_RDI, 0ull},
 };
@@ -4187,6 +4197,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"client.inputMessage", "Client Input Message Pack", "client/InputMessage", "client.game_input_sites", 0x003601e3u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Client_InputMessage, 1u},
     {"preview.localProducer", "Character Preview Local Producer", "preview/LocalProducer", "ui.character_preview_backend", 0x003601e4u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Preview_LocalProducer, 1u},
     {"preview.clientTeardown", "Client Teardown", "preview/ClientTeardown", "ui.character_preview_backend", 0x003601e5u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Preview_ClientTeardown, 1u},
+    {"preview.rendererInit", "Renderer Init", "preview/RendererInit", "ui.character_preview_backend", 0x00360264u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 3u, 0u, KILN_SIG_PTR, 8u, false, kTaps_Preview_RendererInit, 1u},
     {"ui.itemDetailBar", "Item Detail Thumbnail Bar", "ui/DetailBarDraw", "ui.values.detail", 0x003601e6u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_ItemDetailBar, 1u},
     {"ui.backpackScreen", "Backpack Screen Builder", "ui/BackpackCollectSlots", "ui.backpack_scroll", 0x003601e7u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_BackpackScreen, 3u},
     {"ui.systemMenuColumn", "System Menu Column Layout", "ui/SystemMenuColumnOpened", "ui.menu_scroll", 0x003601e8u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_SystemMenuColumn, 2u},
@@ -4803,6 +4814,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Preview_RendererInit, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

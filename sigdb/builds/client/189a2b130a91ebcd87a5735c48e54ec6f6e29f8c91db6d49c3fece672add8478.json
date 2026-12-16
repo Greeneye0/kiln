@@ -64,8 +64,8 @@
     }
   },
   "declared": {
-    "symbols": 2358,
-    "constants": 2580,
+    "symbols": 2361,
+    "constants": 2582,
     "features": 506
   },
   "features": {
@@ -1260,6 +1260,7 @@
     "preview/RecordHook": "0x8689ff",
     "preview/Render": "0x2456d0",
     "preview/RenderGraphOwner": "0x90e6f0",
+    "preview/RendererInit": "0x103600",
     "preview/SelectionTarget": "0x388dc0",
     "preview/StockTarget": "0x85f370",
     "preview/SubjectResolveReturn": "0x38e61e",
@@ -3224,6 +3225,8 @@
     "preview/producer.hud_screen": "0x1cd8",
     "preview/render.final_use": "0x400",
     "preview/render.layout": "0x7",
+    "preview/renderer_config.max_scenes": "0x64",
+    "preview/renderer_config.max_views": "0x68",
     "preview/resources.directory": "0x48",
     "preview/resources.post": "0x910",
     "preview/resources.scene": "0x8d0",
@@ -5260,6 +5263,8 @@
         "@preview/Render.inner": "static",
         "@preview/Render.pin": "static",
         "@preview/RenderGraphOwner.pin": "static",
+        "@preview/RendererInit.contract": "static",
+        "@preview/RendererInit.pin": "static",
         "@preview/StockTarget.contract": "static",
         "@preview/StockTarget.pin": "static",
         "@preview/StockTarget.renderer": "static",
@@ -5304,6 +5309,7 @@
         "preview/RecordHook": "static",
         "preview/Render": "static",
         "preview/RenderGraphOwner": "static",
+        "preview/RendererInit": "static",
         "preview/SelectionTarget": "static",
         "preview/StockTarget": "static",
         "preview/TeardownHook": "static",
@@ -5384,6 +5390,8 @@
         "preview/producer.hud_screen": "static",
         "preview/render.final_use": "static",
         "preview/render.layout": "static",
+        "preview/renderer_config.max_scenes": "static",
+        "preview/renderer_config.max_views": "static",
         "preview/resources.directory": "static",
         "preview/resources.post": "static",
         "preview/resources.scene": "static",

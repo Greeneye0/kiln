@@ -137,6 +137,38 @@ using Guid = std::array<uint8_t, 16>;
 
 inline constexpr uint32_t kFramesInFlight = 2;  // the Vulkan backend's two frame slots (r167c section 3)
 inline constexpr uint32_t kSlots = 2;           // one Kiln target per frame slot
+// Client RendererInit sizes renderScenePool (one fixed chunk; bsr requires power-of-two itemsPerChunk),
+// maxRenderScenes (clamped by max_views) and VfxCreateSystem's scene pool from config+max_scenes.
+// Stock client startup sets max_scenes = 2 (occupied by the world scene and stock character preview).
+inline constexpr uint32_t kStockRenderScenes = 2;
+inline constexpr uint32_t kTargetMaxRenderScenes = 32;
+
+struct ScenePoolBudget {
+    uint32_t target = 0;       // config.max_scenes value to write (== current_scenes when !changed)
+    uint32_t extra_slots = 0;  // scene slots available to Kiln preview instances (0 = refuse Factory)
+    bool changed = false;      // true iff config.max_scenes should be raised to target
+};
+
+// Promote config.max_scenes to the largest power of two <= min(max_views, desired), reserving the game's
+// original scene count so Kiln previews never exhaust the single-chunk renderScenePool or shrink a higher value.
+inline ScenePoolBudget plan_scene_pool_promotion(uint32_t current_scenes, uint32_t max_views,
+                                                 uint32_t desired = kTargetMaxRenderScenes) {
+    ScenePoolBudget out{};
+    out.target = current_scenes;
+    const bool pow2 = current_scenes >= kStockRenderScenes && (current_scenes & (current_scenes - 1)) == 0;
+    if (!pow2 || max_views < current_scenes) return out;
+    const uint32_t cap = std::min(max_views, desired);
+    uint32_t target = current_scenes;
+    while (target <= cap / 2) target <<= 1;
+    if (target > current_scenes) {
+        out.target = target;
+        out.extra_slots = target - current_scenes;
+        out.changed = true;
+    } else if (current_scenes > kStockRenderScenes) {
+        out.extra_slots = current_scenes - kStockRenderScenes;
+    }
+    return out;
+}
 
 // FbUiBundle.characterViews.equipmentBodyPartViews.full as the stock screen converts it (0x140b70e60+0x1f4..+0x28e):
 // look-at x, y, z and distance as authored, then pitch, yaw and FOV times the engine's degrees-to-radians float.
@@ -341,6 +373,7 @@ struct Engine {
 struct FrameState {
     uintptr_t app = 0, client = 0, context = 0;
     bool ready = false, inputs = false;
+    uint32_t max_engine_instances = UINT32_MAX;  // extra renderScenePool slots granted by RendererInit (0 = refuse Factory)
     int64_t now = 0, previous = 0;
     FrameClock clock;
     Inputs in;
@@ -492,6 +525,14 @@ public:
         if (disabled_ || !in_frame_ || !frame_.ready || !frame_.client) {
             last_stage_ = disabled_ ? "disabled" : !in_frame_ ? "no_frame" : !frame_.ready ? "client_not_ready" : "no_client";
             return KILN_ERR_UNAVAILABLE;
+        }
+        if (frame_.max_engine_instances == 0) {
+            last_stage_ = "scene_pool_unavailable";
+            return KILN_ERR_UNAVAILABLE;
+        }
+        if (live_engine_previews() >= frame_.max_engine_instances) {
+            last_stage_ = "scene_pool_full";
+            return KILN_ERR_BUFFER_TOO_SMALL;
         }
         uintptr_t preview = 0;
         const Call c = engine_.create(frame_.client, &preview);

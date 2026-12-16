@@ -350,6 +350,13 @@ public:
             }
             if (!e.instance) {
                 const KilnResult made = backend_->create_instance(e.info.width, e.info.height, e.info.session, e.info.player, e.instance);
+                if (made == KILN_ERR_BUFFER_TOO_SMALL) {
+                    e.instance = 0;
+                    e.info.state = KILN_PREVIEW_WAITING;
+                    e.info.reason = KILN_PREVIEW_NONE;
+                    detail(e.info.detail, "too many character previews are active at once; waiting for a scene slot to free");
+                    continue;
+                }
                 if (made != KILN_OK || !e.instance) {
                     e.instance = 0;
                     end(e, KILN_PREVIEW_FAILED, KILN_PREVIEW_BACKEND_FAILED, "the character preview instance could not be created");

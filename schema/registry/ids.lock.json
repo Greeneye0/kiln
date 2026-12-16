@@ -8872,7 +8872,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.32",
+      "version": "0.1.33",
       "since": "0.1.0",
       "history": [
         {
@@ -8973,6 +8973,9 @@
         },
         {
           "version": "0.1.32"
+        },
+        {
+          "version": "0.1.33"
         }
       ],
       "fields": {
@@ -25368,6 +25371,38 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "preview.rendererInit": {
+          "id": 612,
+          "since": "0.1.33",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "preview/RendererInit",
+          "modes": [],
+          "taps": [
+            "entry"
+          ],
+          "thread": "clientMain",
+          "params": [
+            "resultOut:sretPtr@rcx",
+            "allocator:opaquePtr@rdx",
+            "config:opaquePtr@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "entry",
+              "mode": "observe",
+              "checked": false,
+              "reads": [
+                "config:opaquePtr@r8"
+              ],
+              "writes": []
+            }
+          ]
         }
       },
       "retired": {},

@@ -1074,6 +1074,48 @@
           "offset": 18
         }
       ]
+    },
+    "preview/RendererInit": {
+      "comment": "Client renderer constructor (0x140103600 on 27410447; sole caller sets [config+0x64]=2 maxScenes and [config+0x68]=32 maxViews). Entry mid-hook raises maxScenes from stock 2 (occupied by the world scene and stock character preview) to a power of two <= maxViews before renderScenePool, maxRenderScenes, the scene task queue and VfxCreateSystem are sized from it.",
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 18 F9 FF FF 48 81 EC E8 07 00 00 48 8B 02 4C 8B E2 4D 8B F8 C6 44 24 20 00 4C 8B E9"
+        }
+      ]
+    },
+    "@preview/RendererInit.pin": {
+      "comment": "Required entry uniqueness/shape guard; prevents rel32 promotion from bypassing the function pin.",
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 18 F9 FF FF 48 81 EC E8 07 00 00 48 8B 02 4C 8B E2 4D 8B F8 C6 44 24 20 00 4C 8B E9"
+        }
+      ]
+    },
+    "@preview/RendererInit.contract": {
+      "comment": "All three consumers of config.maxScenes inside RendererInit agree on preview/renderer_config.max_scenes (0x64): maxRenderScenes clamp against preview/renderer_config.max_views (0x68), single-chunk power-of-two renderScenePool init (bsr rcx, rbx), and VfxCreateSystem scene-pool count.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/RendererInit",
+            "size": 9407
+          },
+          "pattern": "41 8B 4F {preview/renderer_config.max_scenes:d8} 41 39 4F {preview/renderer_config.max_views:d8} 48 89 74 24 40 41 0F 42 4F {preview/renderer_config.max_views:d8} 41 89 8E ?? ?? ?? ??"
+        },
+        {
+          "scope": {
+            "symbol": "preview/RendererInit",
+            "size": 9407
+          },
+          "pattern": "41 8B 5F {preview/renderer_config.max_scenes:d8} 49 8D BE ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? 48 85 DB 74 ?? 48 0F BD CB"
+        },
+        {
+          "scope": {
+            "symbol": "preview/RendererInit",
+            "size": 9407
+          },
+          "pattern": "41 8B 47 {preview/renderer_config.max_scenes:d8} 89 45 18 41 8B 86 ?? ?? ?? ?? 89 45 1C 41 8B 86 ?? ?? ?? ?? 89 45 20 41 8B 86 ?? ?? ?? ??"
+        }
+      ]
     }
   },
   "constants": {
@@ -1410,6 +1452,14 @@
     },
     "preview/target.zero_b1": {
       "min_votes": 1
+    },
+    "preview/renderer_config.max_scenes": {
+      "min_votes": 3,
+      "comment": "Offset in renderer init config (R8) of maxScenes; all three consumers inside preview/RendererInit must agree."
+    },
+    "preview/renderer_config.max_views": {
+      "min_votes": 2,
+      "comment": "Offset in renderer init config (R8) of the upper clamp on maxRenderScenes inside preview/RendererInit."
     }
   },
   "features": {
@@ -1458,6 +1508,8 @@
         "@preview/Render.inner",
         "@preview/Render.pin",
         "@preview/RenderGraphOwner.pin",
+        "@preview/RendererInit.contract",
+        "@preview/RendererInit.pin",
         "@preview/StockTarget.contract",
         "@preview/StockTarget.pin",
         "@preview/StockTarget.renderer",
@@ -1502,6 +1554,7 @@
         "preview/RecordHook",
         "preview/Render",
         "preview/RenderGraphOwner",
+        "preview/RendererInit",
         "preview/SelectionTarget",
         "preview/StockTarget",
         "preview/TeardownHook",
@@ -1582,6 +1635,8 @@
         "preview/producer.hud_screen",
         "preview/render.final_use",
         "preview/render.layout",
+        "preview/renderer_config.max_scenes",
+        "preview/renderer_config.max_views",
         "preview/resources.directory",
         "preview/resources.post",
         "preview/resources.scene",
@@ -1691,6 +1746,8 @@
               "preview/producer.hud_screen": 7384,
               "preview/render.final_use": 1024,
               "preview/render.layout": 7,
+              "preview/renderer_config.max_scenes": 100,
+              "preview/renderer_config.max_views": 104,
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,
@@ -1797,6 +1854,8 @@
               "preview/producer.hud_screen": 7384,
               "preview/render.final_use": 1024,
               "preview/render.layout": 7,
+              "preview/renderer_config.max_scenes": 100,
+              "preview/renderer_config.max_views": 104,
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,
@@ -1903,6 +1962,8 @@
               "preview/producer.hud_screen": 7384,
               "preview/render.final_use": 1024,
               "preview/render.layout": 7,
+              "preview/renderer_config.max_scenes": 100,
+              "preview/renderer_config.max_views": 104,
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,
@@ -2009,6 +2070,8 @@
               "preview/producer.hud_screen": 7384,
               "preview/render.final_use": 1024,
               "preview/render.layout": 7,
+              "preview/renderer_config.max_scenes": 100,
+              "preview/renderer_config.max_views": 104,
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,
@@ -2115,6 +2178,8 @@
               "preview/producer.hud_screen": 7384,
               "preview/render.final_use": 1024,
               "preview/render.layout": 7,
+              "preview/renderer_config.max_scenes": 100,
+              "preview/renderer_config.max_views": 104,
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,
@@ -2221,6 +2286,8 @@
               "preview/producer.hud_screen": 7384,
               "preview/render.final_use": 1024,
               "preview/render.layout": 7,
+              "preview/renderer_config.max_scenes": 100,
+              "preview/renderer_config.max_views": 104,
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,

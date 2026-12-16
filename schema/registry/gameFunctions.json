@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -18849,6 +18849,53 @@
             }
           ],
           "notes": "At ClientTeardown+0x4e6: triggers synchronous teardown of Kiln's character previews before the game destroys the renderer."
+        }
+      ]
+    },
+    {
+      "id": "preview.rendererInit",
+      "displayName": "Renderer Init",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "preview/RendererInit",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.character_preview_backend",
+      "doc": "Client renderer constructor; tapped at entry to raise config.maxScenes from the stock 2 (occupied by the world and stock character preview) to a power-of-two capacity up to config.maxViews so Kiln's own character previews can allocate render scenes without exhausting the single-chunk scene pool.",
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "allocator",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "config",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr",
+      "taps": [
+        {
+          "name": "entry",
+          "symbol": "preview/RendererInit",
+          "mode": "observe",
+          "checked": false,
+          "mutatesMemory": true,
+          "reads": [
+            {
+              "name": "config",
+              "reg": "r8",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Entry mid-hook reading config in R8 and raising [config + preview/renderer_config.max_scenes] (power of two, clamped to [config + preview/renderer_config.max_views]) before RendererInit sizes renderScenePool, maxRenderScenes, the render-scene task queue, and VfxCreateSystem."
         }
       ]
     },

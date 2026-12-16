@@ -63,6 +63,7 @@ kpreview::InputLayout g_preview_inputs;
 bool g_preview_inputs_ready = false; // protected by g_preview_mu
 uint64_t g_preview_copy_sequence = 0;
 std::atomic<uintptr_t> g_ui_slot{0};
+std::atomic<uint32_t> g_scene_pool_slots{0};  // extra renderScenePool slots granted by preview/RendererInit
 std::atomic<uint64_t> g_diag_entry_hits{0};
 std::atomic<uint64_t> g_diag_hook_hits{0};
 std::atomic<bool> g_diag_r14_ok{false};
@@ -125,6 +126,7 @@ struct PreviewGfSubs {
     kiln::gate::functions::Subscription record_entry;
     kiln::gate::functions::Subscription record_hook;
     kiln::gate::functions::Subscription ui_slot;
+    kiln::gate::functions::Subscription renderer_init;
 };
 PreviewGfSubs& preview_gf_subs() {
     static auto* s = new PreviewGfSubs;  // never destroyed: static dtors must not call into kiln-core at process exit
@@ -564,7 +566,8 @@ struct PreviewSites {
              client_preview = 0, client_time = 0, client_time_prev = 0, client_resources = 0, client_renderer = 0,
              client_shared = 0, client_color_helper = 0, app_target_renderer = 0, ui_bundle = 0, slot_bundle = 0,
              bundle_full = 0, ui_resource_slot = 0, resources_directory = 0, resources_scene = 0, resources_post = 0,
-             target_flags = 0, target_usage = 0, instance_recorded = 0;
+             target_flags = 0, target_usage = 0, instance_recorded = 0,
+             renderer_max_scenes = 0, renderer_max_views = 0;
     // step 3: reference -> texture -> VkImage (sigdb preview/owner.*, device.backend, backend.vulkan, vulkan.device,
     // texture.*)
     uint32_t owner_device = 0, owner_textures = 0, device_backend = 0, backend_vulkan = 0, vulkan_device = 0,
@@ -614,6 +617,26 @@ bool seh_read_u8(uintptr_t at, uint8_t* out) {
         *out = *reinterpret_cast<const uint8_t*>(at);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool seh_promote_scene_pool(uintptr_t config, uint32_t max_scenes_off, uint32_t max_views_off,
+                            uint32_t* before_out, kpreview::ScenePoolBudget* budget_out) {
+    *before_out = 0;
+    *budget_out = {};
+    __try {
+        auto* scenes_ptr = reinterpret_cast<uint32_t*>(config + max_scenes_off);
+        const auto* views_ptr = reinterpret_cast<const uint32_t*>(config + max_views_off);
+        const uint32_t cur = *scenes_ptr;
+        const uint32_t views = *views_ptr;
+        const kpreview::ScenePoolBudget budget = kpreview::plan_scene_pool_promotion(cur, views);
+        if (budget.changed) *scenes_ptr = budget.target;
+        *before_out = cur;
+        *budget_out = budget;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *before_out = 0;
+        *budget_out = {};
         return false;
     }
 }
@@ -1221,6 +1244,7 @@ void preview_frame(uintptr_t app, uintptr_t context, DiagLogOut* diag_out = null
     const ClientView c = read_client(app);
     f.client = c.client;
     f.ready = c.ready;
+    f.max_engine_instances = g_scene_pool_slots.load(std::memory_order_acquire);
     f.now = c.now;
     f.previous = c.previous;
     const uint64_t refreshes = g_preview_refreshes.load(std::memory_order_acquire);
@@ -1324,6 +1348,41 @@ void on_ui_slot(const kiln::gate::functions::ui::gameUiFrame::tap_slotLoaded::Ev
     if (g_ui_slot.load(std::memory_order_relaxed) != slot)
         g_ui_slot.store(slot, std::memory_order_release);
 }
+void on_renderer_init(const kiln::gate::functions::preview::rendererInit::tap_entry::Event& ev) {
+    const uintptr_t config = reinterpret_cast<uintptr_t>(ev.config);
+    if (!config) return;
+    uint32_t before = 0;
+    kpreview::ScenePoolBudget budget{};
+    if (!seh_promote_scene_pool(config, g_sites.renderer_max_scenes, g_sites.renderer_max_views, &before, &budget)) {
+        g_scene_pool_slots.store(0, std::memory_order_release);
+        if (g_preview_api && g_preview_api->log) {
+            constexpr char msg[] =
+                "kiln.preview: reading renderer init scene config faulted; character preview instances disabled";
+            g_preview_api->log(g_preview_owner, KILN_LOG_WARN, KilnStr{msg, sizeof msg - 1});
+        }
+        return;
+    }
+    g_scene_pool_slots.store(budget.extra_slots, std::memory_order_release);
+    if (g_preview_api && g_preview_api->log) {
+        char msg[192];
+        if (budget.changed) {
+            std::snprintf(msg, sizeof msg,
+                          "kiln.preview: raised renderer renderScenePool maxScenes from %u to %u (%u preview slots available)",
+                          before, budget.target, budget.extra_slots);
+            g_preview_api->log(g_preview_owner, KILN_LOG_INFO, KilnStr{msg, std::strlen(msg)});
+        } else if (budget.extra_slots) {
+            std::snprintf(msg, sizeof msg,
+                          "kiln.preview: renderer renderScenePool maxScenes already %u (%u preview slots available)",
+                          before, budget.extra_slots);
+            g_preview_api->log(g_preview_owner, KILN_LOG_INFO, KilnStr{msg, std::strlen(msg)});
+        } else {
+            std::snprintf(msg, sizeof msg,
+                          "kiln.preview: could not raise renderer renderScenePool maxScenes (cur=%u); character preview instances disabled",
+                          before);
+            g_preview_api->log(g_preview_owner, KILN_LOG_WARN, KilnStr{msg, std::strlen(msg)});
+        }
+    }
+}
 void on_teardown(const kiln::gate::functions::preview::clientTeardown::tap_teardownHook::Event& ev) {
     if (!g_preview_work.load(std::memory_order_acquire)) return;
     {
@@ -1372,7 +1431,9 @@ bool preview_backend_resolve(const KilnApi* api, const KilnGateFunctionsApi* gf_
         !tap_ready(gf::ui::recordFrame::kStableId, gf::ui::recordFrame::tap_recordHook::kTapIndex,
                    gf::ui::recordFrame::tap_recordHook::kSymbol) ||
         !tap_ready(gf::preview::clientTeardown::kStableId, gf::preview::clientTeardown::tap_teardownHook::kTapIndex,
-                   gf::preview::clientTeardown::tap_teardownHook::kSymbol))
+                   gf::preview::clientTeardown::tap_teardownHook::kSymbol) ||
+        !tap_ready(gf::preview::rendererInit::kStableId, gf::preview::rendererInit::tap_entry::kTapIndex,
+                   gf::preview::rendererInit::tap_entry::kSymbol))
         return false;
     uint32_t disp8 = 0, valid = 0, snapshot = 0, payload = 0;
     if (!cst("preview/frame.context.disp8", &disp8) || disp8 > 0xff || !cst("preview/app.options", &s.app_options) ||
@@ -1388,8 +1449,12 @@ bool preview_backend_resolve(const KilnApi* api, const KilnGateFunctionsApi* gf_
         !cst("preview/resources.scene", &s.resources_scene) || !cst("preview/resources.post", &s.resources_post) ||
         !cst("preview/target.desc_flags", &s.target_flags) || !cst("preview/target.usage", &s.target_usage) || s.target_usage > 0xffff ||
         !cst("preview/instance.recorded", &s.instance_recorded) || s.instance_recorded != 0x508 ||
+        !cst("preview/renderer_config.max_scenes", &s.renderer_max_scenes) ||
+        !cst("preview/renderer_config.max_views", &s.renderer_max_views) ||
         !cst("preview/options.valid", &valid) || !cst("preview/options.snapshot_bytes", &snapshot) ||
         !cst("preview/description.bytes", &payload)) return false;
+    if (s.renderer_max_scenes > 0xff || s.renderer_max_views > 0xff || s.renderer_max_scenes == s.renderer_max_views)
+        return site_missing("the renderer scene pool config layout");
     // Kiln's options record has the proven layout of this build, or the backend stays off.
     if (valid != kpreview::OptionsLayout::valid || payload != kpreview::OptionsLayout::valid || snapshot != kpreview::OptionsLayout::bytes)
         return site_missing("the options record layout");
@@ -1497,6 +1562,11 @@ bool preview_backend_install(const KilnApi* api, const KilnGateFunctionsApi* gf_
         log_sub_error("ui.gameUiFrame#slotLoaded", ui_slot.status());
         return false;
     }
+    auto renderer_init = gf::preview::rendererInit::tap_entry::observe<&on_renderer_init>(gf_api, owner, 0, 0, "preview/RendererInit");
+    if (!renderer_init) {
+        log_sub_error("preview.rendererInit#entry", renderer_init.status());
+        return false;
+    }
     auto* backend = new kpreview::Backend(g_engine, g_bridge, constants);
     if (!g_previews.attach(backend, true)) {  // advertised (step 3): kiln.ui's image draws sample its targets
         delete backend;  // never reachable: the hooks act only through g_backend
@@ -1507,6 +1577,7 @@ bool preview_backend_install(const KilnApi* api, const KilnGateFunctionsApi* gf_
     subs.record_entry = std::move(record_entry);
     subs.record_hook = std::move(record_hook);
     subs.ui_slot = std::move(ui_slot);
+    subs.renderer_init = std::move(renderer_init);
     subject::animation = constants.animation;
     g_backend = backend;
     g_cap_installed = true;
@@ -1679,7 +1750,7 @@ bool preview_frame_link(char (&why)[160]) {
     return false;
 }
 void preview_unload() {
-    kiln::gate::functions::Subscription ui_slot, record_hook, record_entry, teardown, predicate, subject_sub, retire, insert;
+    kiln::gate::functions::Subscription ui_slot, renderer_init, record_hook, record_entry, teardown, predicate, subject_sub, retire, insert;
     {
         std::lock_guard lock(g_preview_mu);
         auto& subs = preview_gf_subs();
@@ -1691,12 +1762,14 @@ void preview_unload() {
         g_previews.end_all(KILN_PREVIEW_ENDED, KILN_PREVIEW_BINDING_CHANGED, "the preview service unloaded");
         update_preview_demand();
         ui_slot = std::move(subs.ui_slot);
+        renderer_init = std::move(subs.renderer_init);
         record_hook = std::move(subs.record_hook);
         record_entry = std::move(subs.record_entry);
         teardown = std::move(subs.teardown);
         predicate = std::move(subs.predicate);
     }
     ui_slot.reset();
+    renderer_init.reset();
     record_entry.reset();
     record_hook.reset();
     teardown.reset();
@@ -1716,6 +1789,7 @@ void preview_ready(const KilnApi* api, KilnOwner owner) {
         g_preview_api = api;
         g_preview_owner = owner;
         g_ui_slot.store(0, std::memory_order_relaxed);
+        if (!g_backend) g_scene_pool_slots.store(0, std::memory_order_relaxed);
         diag_reset_episode_locked();
         g_caps = caps && caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(caps->report) ? caps : nullptr;
         g_cap_client = !(api->size >= offsetof(KilnApi, side) + sizeof(api->side) && api->side) || api->side() == KILN_SIDE_CLIENT;

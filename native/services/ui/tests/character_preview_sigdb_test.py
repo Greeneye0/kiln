@@ -75,6 +75,8 @@ ENTRIES = {
     "VulkanCreateTexture": 0xFE4520, "VulkanBackendInit": 0xFC3730,
     # kiln#167: GameUiFrame persists GameUiData* ([slot+0]=owner -> directory, [slot+8]=FbUiBundle*) outside UI frames
     "UiFrame": 0xBD0F90, "UiSlotHook": 0xBD0F90 + 0x47,
+    # RendererInit sizes renderScenePool, maxRenderScenes and VfxCreateSystem from config+0x64 (stock 2, clamped to +0x68 = 32)
+    "RendererInit": 0x101EA0,
 }
 CAPTURED = {
     "SelectionTarget": 0x384420, "DegreesToRadians": 0x13D6498, "UiContext": 0x283F4A8,
@@ -496,7 +498,8 @@ DELTA_27054636 = {
                 "RecordHook": 0x8684BF, "FrameFinalize": 0x10BA90, "LocalProducer": 0x38D6B0, "StockTarget": 0x85EB50,
                 "Description": 0xBB7CB0, "ViewConfig": 0xB79660, "PredicateResult": 0x38D747, "ClientCreate": 0x852040,
                 "ClientTeardown": 0x854630, "TeardownHook": 0x854B16, "VulkanCreateTexture": 0x10086C0,
-                "VulkanBackendInit": 0xFE61F0, "UiFrame": 0xBDBED0, "UiSlotHook": 0xBDBED0 + 0x47},
+                "VulkanBackendInit": 0xFE61F0, "UiFrame": 0xBDBED0, "UiSlotHook": 0xBDBED0 + 0x47,
+                "RendererInit": 0x1036C0},
     "captured": {"SelectionTarget": 0x388BA0, "DegreesToRadians": 0x14054D8, "UiContext": 0x287A4C8,
                  "AnimationGuidText": 0x1DC73A0, "HashGuidText": 0x1DC73C8, "Gender0Guid": 0x1DC6340,
                  "Gender1Guid": 0x1DC6330, "FactorySize": 0x1DA3F88, "ImagePending": 0x1057980, "ImageSize": 0x10570C0,
@@ -666,6 +669,7 @@ DELTA_27063612 = {
         "VulkanBackendInit": 0xFE6CD0,
         "UiFrame": 0xBDBE70,
         "UiSlotHook": 0xBDBE70 + 0x47,
+        "RendererInit": 0x1036C0,
     },
     "captured": {
         "SelectionTarget": 0x388BA0,
@@ -940,6 +944,7 @@ DELTA_27093864 = {
         "VulkanBackendInit": 0xFE7560,
         "UiFrame": 0xBDC3D0,
         "UiSlotHook": 0xBDC3D0 + 0x47,
+        "RendererInit": 0x1035B0,
     },
     "captured": {
         "SelectionTarget": 0x388CD0,
@@ -1212,6 +1217,7 @@ DELTA_27234833 = {
         "VulkanBackendInit": 0xFE7890,
         "UiFrame": 0xBDC650,
         "UiSlotHook": 0xBDC650 + 0x47,
+        "RendererInit": 0x103600,
     },
     "captured": {
         "SelectionTarget": 0x388DC0,
@@ -2035,6 +2041,43 @@ def cases(client, server):
             self.assertEqual(clear_ctx.mnemonic, "mov")
             self.assertEqual(clear_ctx.address + clear_ctx.size + clear_ctx.operands[0].mem.disp, ui_ctx_va)
             self.assertIn("r12", clear_ctx.op_str)
+
+        def test_renderer_init_scene_pool_contract(self):
+            # Stock startup sets config.maxScenes = 2 (world + stock character preview) and config.maxViews = 32.
+            # RendererInit consumes config+0x64 in three places (maxRenderScenes clamp, single-chunk power-of-two
+            # renderScenePool via bsr, and VfxCreateSystem). Entry mid-hook at +0 raises config.maxScenes safely.
+            self.need_resolution()
+            max_scenes = self.constants["preview/renderer_config.max_scenes"]["value"]
+            max_views = self.constants["preview/renderer_config.max_views"]["value"]
+            self.assertEqual((max_scenes, max_views), (0x64, 0x68))
+            entry = self.E["RendererInit"]
+            body = {i.address - self.client.base - entry: i for i in
+                    self.decoder.disasm(self.client.img[entry:entry + 0x24BF], self.client.base + entry)}
+            # First 17 bytes are pure prologue pushes/home store: safe to mid-hook with no RIP-relative operands or branch targets.
+            for off in (0x0, 0x5, 0x6, 0x7, 0x8, 0x9, 0xB, 0xD, 0xF):
+                ins = body[off]
+                self.assertFalse(ins.mnemonic.startswith(("j", "call", "ret")))
+                self.assertFalse(any(op.type == X86_OP_MEM and self.decoder.reg_name(op.mem.base) == "rip" for op in ins.operands))
+            base = self.client.base + entry
+            targets = {i.operands[0].imm - base for i in body.values()
+                       if i.mnemonic.startswith("j") and i.operands and i.operands[0].type == X86_OP_IMM}
+            self.assertFalse([t for t in targets if 0 < t < 0x11])
+            self.assertEqual((body[0x26].mnemonic, body[0x26].op_str), ("mov", "r15, r8"))
+            self.assertEqual((body[0x184].mnemonic, body[0x184].op_str), ("mov", f"ecx, dword ptr [r15 + {max_scenes:#x}]"))
+            self.assertEqual((body[0x188].mnemonic, body[0x188].op_str), ("cmp", f"dword ptr [r15 + {max_views:#x}], ecx"))
+            self.assertEqual((body[0x191].mnemonic, body[0x191].op_str), ("cmovb", f"ecx, dword ptr [r15 + {max_views:#x}]"))
+            self.assertEqual((body[0xA55].mnemonic, body[0xA55].op_str), ("mov", f"ebx, dword ptr [r15 + {max_scenes:#x}]"))
+            self.assertEqual((body[0xA6D].mnemonic, body[0xA6D].op_str), ("bsr", "rcx, rbx"))
+            self.assertEqual((body[0xABF].mnemonic, body[0xABF].op_str), ("mov", "qword ptr [rdi + 0x18], 1"))
+            self.assertEqual((body[0x1B31].mnemonic, body[0x1B31].op_str), ("mov", f"eax, dword ptr [r15 + {max_scenes:#x}]"))
+            # Exactly one direct caller, initializing [rbp+0x64]=2 and [rbp+0x68]=32.
+            text = self.client.img[self.client.text_va:self.client.text_va + len(self.client.text)]
+            callers = [self.client.text_va + m.start() for m in re.finditer(rb"[\xe8\xe9]", text)
+                       if self.client.text_va + m.start() + 5 + struct.unpack_from("<i", self.client.img, self.client.text_va + m.start() + 1)[0] == entry]
+            self.assertEqual(len(callers), 1)
+            win = self.client.img[callers[0] - 0x200:callers[0]]
+            self.assertIn(b"\xc7\x45" + bytes([max_scenes]) + struct.pack("<I", 2), win)
+            self.assertIn(b"\xc7\x45" + bytes([max_views]) + struct.pack("<I", 32), win)
 
         def test_2c_constants_and_static_data(self):
             self.need_resolution()

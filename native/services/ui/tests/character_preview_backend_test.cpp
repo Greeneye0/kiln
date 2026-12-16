@@ -798,6 +798,72 @@ static void backend_wait_all() {
     core.revoke_owner(1);
 }
 
+// Renderer scene pool promotion (stock maxScenes=2 -> power-of-two <= maxViews) and live-instance headroom gating.
+static void backend_scene_pool_budget() {
+    auto p = plan_scene_pool_promotion(2, 32);
+    CHECK(p.changed && p.target == 32 && p.extra_slots == 30);
+    p = plan_scene_pool_promotion(2, 16);
+    CHECK(p.changed && p.target == 16 && p.extra_slots == 14);
+    p = plan_scene_pool_promotion(2, 24);
+    CHECK(p.changed && p.target == 16 && p.extra_slots == 14);
+    p = plan_scene_pool_promotion(2, 2);
+    CHECK(!p.changed && p.target == 2 && p.extra_slots == 0);
+    p = plan_scene_pool_promotion(4, 32);
+    CHECK(p.changed && p.target == 32 && p.extra_slots == 28);
+    p = plan_scene_pool_promotion(32, 32);
+    CHECK(!p.changed && p.target == 32 && p.extra_slots == 30);
+    p = plan_scene_pool_promotion(64, 64);
+    CHECK(!p.changed && p.target == 64 && p.extra_slots == 62);
+    for (const auto [cur, views] : std::array<std::pair<uint32_t, uint32_t>, 4>{{{0, 32}, {1, 32}, {3, 32}, {2, 1}}}) {
+        p = plan_scene_pool_promotion(cur, views);
+        CHECK(!p.changed && p.target == cur && p.extra_slots == 0);
+    }
+
+    // Without raised scene-pool headroom (max_engine_instances == 0), Factory is never called and backend stays enabled.
+    FakeEngine e;
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
+    Core core(&b, true);
+    core.bind(3, 17, 1);
+    KilnHandle h0 = 0;
+    CHECK(core.create(1, 64, 64, &h0, 910) == KILN_OK);
+    auto f0 = frame_at(1, 1);
+    f0.max_engine_instances = 0;
+    run(core, b, f0);
+    CHECK(e.creates == 0 && !b.disabled() && std::strcmp(b.last_stage(), "scene_pool_unavailable") == 0);
+    CHECK(info(core, h0).state == KILN_PREVIEW_FAILED);
+    core.release(h0);
+
+    // With headroom = 1, the first preview renders READY, a second waits cleanly without calling Factory,
+    // and releasing + draining the first lets the second become READY.
+    KilnHandle h1 = 0, h2 = 0;
+    CHECK(core.create(2, 64, 64, &h1, 911) == KILN_OK);
+    CHECK(core.create(2, 64, 64, &h2, 912) == KILN_OK);
+    auto f1 = frame_at(2, 2);
+    f1.max_engine_instances = 1;
+    run(core, b, f1);
+    CHECK(e.creates == 1 && !b.disabled() && b.live_engine_previews() == 1);
+    const bool one_ready = (info(core, h1).state == KILN_PREVIEW_READY) != (info(core, h2).state == KILN_PREVIEW_READY);
+    const KilnHandle active = info(core, h1).state == KILN_PREVIEW_READY ? h1 : h2;
+    const KilnHandle waiting = active == h1 ? h2 : h1;
+    CHECK(one_ready && info(core, waiting).state == KILN_PREVIEW_WAITING &&
+          std::strstr(info(core, waiting).detail, "scene slot"));
+    core.release(active);
+    // Retiring instance holds its scene slot until fences complete (kFramesInFlight = 2 frames) and drain destroys it.
+    auto f2 = frame_at(3, 3); f2.max_engine_instances = 1;
+    run(core, b, f2);
+    CHECK(e.creates == 1 && info(core, waiting).state == KILN_PREVIEW_WAITING);
+    auto f3 = frame_at(4, 4); f3.max_engine_instances = 1;
+    run(core, b, f3);
+    CHECK(e.destroys == 1 && e.creates == 2 && info(core, waiting).state == KILN_PREVIEW_READY);
+    core.revoke_owner(2);
+    for (uint32_t t = 5; t <= 8; ++t) {
+        auto ft = frame_at(t, t); ft.max_engine_instances = 1;
+        run(core, b, ft);
+    }
+    CHECK(!core.busy() && e.live_previews.empty());
+}
+
 // ui.character_preview's truth table.
 static void capability_table() {
     CapabilityInput in;
@@ -1009,7 +1075,7 @@ static void glue() {
         {"preview/ImageFormatOf", reinterpret_cast<uintptr_t>(&game::format_of)},
         {"preview/FactorySize", reinterpret_cast<uintptr_t>(&factory_size)},
         {"preview/UiContext", reinterpret_cast<uintptr_t>(&ui_context)}, {"preview/UiFrame", 0x140bd0f90},
-        {"preview/UiSlotHook", 0x140bd0fd7},
+        {"preview/UiSlotHook", 0x140bd0fd7}, {"preview/RendererInit", 0x140101ea0},
         {"preview/SubjectResolveReturn", 2}, {"visuals/ResolveEquipmentVisuals", 3},
         {"preview/AppearancePrefix", 4}, {"world/CurrentEntityId", 5},
         {"world/EntityRetire", 0x1409c2020}, {"world/EntityMapEmplace", 0x1409d60a0},
@@ -1032,6 +1098,7 @@ static void glue() {
         {"preview/client.preview", 0x466b00}, {"preview/client.time", 0x47d4c8}, {"preview/client.time_prev", 0x47d4d0},
         {"preview/client.resources", 0x58}, {"preview/client.renderer", 0x50}, {"preview/client.shared", 0x10},
         {"preview/client.color_helper", 0x466af8}, {"preview/instance.recorded", 0x508},
+        {"preview/renderer_config.max_scenes", 0x64}, {"preview/renderer_config.max_views", 0x68},
         {"preview/app.target_renderer", 0x5a0}, {"preview/ui.bundle", 0xc8}, {"preview/slot.bundle", 8},
         {"preview/bundle.full", 0xd168}, {"preview/ui.resource_slot", 0xd0}, {"preview/resources.directory", 0x48},
         {"preview/resources.scene", 0x8d0}, {"preview/resources.post", 0x910}, {"preview/target.desc_flags", 0x1010001},
@@ -1345,7 +1412,7 @@ static void glue() {
             kui::preview_ready(&host, 99);
             if (unknown == 2) {
                 CHECK(cap_state == KILN_CAP_AVAILABLE && cap_reason == KILN_CAP_REASON_NONE && cap_text.empty());
-                CHECK(g_backend && mids.size() == 5);
+                CHECK(g_backend && mids.size() == 6);
             } else {
                 CHECK(cap_state == KILN_CAP_UNAVAILABLE && cap_reason == KILN_CAP_REASON_POLICY &&
                       cap_text.find("executable") != std::string::npos);
@@ -1414,11 +1481,11 @@ static void glue() {
     CHECK(fakevk::listener != nullptr);
     fakevk::listener();
     CHECK(cap_state == KILN_CAP_AVAILABLE && cap_reason == KILN_CAP_REASON_NONE && cap_text.empty());
-    // all 5 taps (PredicateResult, TeardownHook, RecordFrame, RecordHook, UiSlotHook) install via kiln.gate.functions;
+    // all 6 taps (PredicateResult, TeardownHook, RecordFrame, RecordHook, UiSlotHook, RendererInit) install via kiln.gate.functions;
     // never the shared predicate
-    CHECK(gf_tap_installs == 5);
-    CHECK(mids.size() == 5 && mids.count(0x140388ef7) && mids.count(0x14084e7e6) && mids.count(0x140861990) &&
-          mids.count(0x140861f7f) && mids.count(0x140bd0fd7));
+    CHECK(gf_tap_installs == 6);
+    CHECK(mids.size() == 6 && mids.count(0x140388ef7) && mids.count(0x14084e7e6) && mids.count(0x140861990) &&
+          mids.count(0x140861f7f) && mids.count(0x140bd0fd7) && mids.count(0x140101ea0));
     const auto* api = kui::preview_table();
     CHECK(api->header.version == KILN_PREVIEW_VERSION && api->header.size == sizeof(KilnPreviewApi) && api->set_rotation != nullptr);
     KilnPreviewStatus status{}; status.size = sizeof status;
@@ -1468,6 +1535,33 @@ static void glue() {
     CHECK(total() == 0);
     // native images' pump (kiln.ui.native_image) runs for this call's application only, ahead of the context check
     CHECK(kui::native_images::pumped.size() == 1 && kui::native_images::pumped[0] == a);
+    // before RendererInit promotes the game's renderScenePool (maxScenes=2 -> 32), Kiln refuses Factory cleanly
+    // rather than faulting on pool exhaustion, leaving the backend alive for the session
+    frame(a, r14, rbp);
+    CHECK(total() == 0 && !g_backend->disabled() && !g_previews.disabled());
+    {
+        KilnPreviewInfo pre{}; pre.size = sizeof pre;
+        CHECK(api->info(h, &pre) == KILN_OK && pre.state == KILN_PREVIEW_FAILED);
+    }
+    CHECK(api->release(h) == KILN_OK);
+    // simulate client startup calling RendererInit with stock config (maxScenes=2 at +0x64, maxViews=32 at +0x68):
+    // the entry tap promotes maxScenes to 32 in place and grants 30 preview scene slots
+    std::vector<uint8_t> renderer_cfg(0x80, 0);
+    put(renderer_cfg, 0x64, 2, 4);
+    put(renderer_cfg, 0x68, 32, 4);
+    {
+        KilnRegisters r{};
+        r.r8 = addr(renderer_cfg);
+        mid(0x140101ea0, r);
+    }
+    {
+        uint32_t promoted = 0, views = 0;
+        std::memcpy(&promoted, renderer_cfg.data() + 0x64, 4);
+        std::memcpy(&views, renderer_cfg.data() + 0x68, 4);
+        CHECK(promoted == 32 && views == 32 && g_scene_pool_slots.load() == 30);
+    }
+    CHECK(api->create(1, 320, 240, &h) == KILN_OK);
+    refresh();
     // the first real frame: instance, slot 0 target, update + render with the borrowed context, publication
     frame(a, r14, rbp);
     CHECK(game::calls.factory == 1 && game::calls.allocate == 1 && game::calls.update == 1 && game::calls.render == 1);
@@ -2082,6 +2176,8 @@ static void glue() {
           ti.subscriber_count == 0);
     CHECK(gf_table->tap_info(gf::preview::localProducer::kStableId, gf::preview::localProducer::tap_predicateResult::kTapIndex, &ti) == KILN_OK &&
           ti.subscriber_count == 0);
+    CHECK(gf_table->tap_info(gf::preview::rendererInit::kStableId, gf::preview::rendererInit::tap_entry::kTapIndex, &ti) == KILN_OK &&
+          ti.subscriber_count == 0);
     KilnGameFuncInfo fi{};
     fi.size = sizeof fi;
     CHECK(gf_table->info(gf::visuals::resolveEquipmentVisuals::kStableId, &fi) == KILN_OK && fi.subscriber_count == 0);
@@ -2105,6 +2201,7 @@ int main() {
     backend_fault();
     backend_bridge();
     backend_wait_all();
+    backend_scene_pool_budget();
     capability_table();
     glue();
     std::printf("character_preview_backend_test: %d checks, %d failures\n", checks, failures);

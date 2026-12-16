@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.32, stable
+- Version: 0.1.33, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -522,6 +522,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `client.inputMessage` | Client Input Message Pack | client | clientMain | internal | taps only | `client.game_input_sites` | `client/InputMessage` | copy |
 | `preview.localProducer` | Character Preview Local Producer | client | render | internal | taps only | `ui.character_preview_backend` | `preview/LocalProducer` | predicateResult |
 | `preview.clientTeardown` | Client Teardown | client | clientMain | internal | taps only | `ui.character_preview_backend` | `preview/ClientTeardown` | teardownHook |
+| `preview.rendererInit` | Renderer Init | client | clientMain | internal | taps only | `ui.character_preview_backend` | `preview/RendererInit` | entry |
 | `ui.itemDetailBar` | Item Detail Thumbnail Bar | client | clientMain | internal | taps only | `ui.values.detail` | `ui/DetailBarDraw` | barDraw |
 | `ui.backpackScreen` | Backpack Screen Builder | client | clientMain | internal | taps only | `ui.backpack_scroll` | `ui/BackpackCollectSlots` | collectSlots, gridDrawCall, gridAfterDraw |
 | `ui.systemMenuColumn` | System Menu Column Layout | client | clientMain | internal | taps only | `ui.menu_scroll` | `ui/SystemMenuColumnOpened` | opened, closing |
@@ -5963,6 +5964,20 @@ Client shutdown teardown; tapped before GPU/UI resource destruction so character
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `teardownHook` | `preview/TeardownHook` | observe | no | `ui.character_preview_backend` | appState:opaquePtr (r14) | - |
+
+### `preview.rendererInit`
+
+Client renderer constructor; tapped at entry to raise config.maxScenes from the stock 2 (occupied by the world and stock character preview) to a power-of-two capacity up to config.maxViews so Kiln's own character previews can allocate render scenes without exhausting the single-chunk scene pool.
+
+- Stable id: `0x00360264`
+- Symbol: `preview/RendererInit` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_preview_backend`
+- Parameters: resultOut: sretPtr (rcx), allocator: opaquePtr (rdx), config: opaquePtr (r8)
+- Returns: `opaquePtr`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `entry` | `preview/RendererInit` | observe (mutates memory) | no | `ui.character_preview_backend` | config:opaquePtr (r8) | - |
 
 ### `ui.itemDetailBar`
 
