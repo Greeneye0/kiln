@@ -763,7 +763,7 @@ fn plugins_dir_has_third_party_dll(plugins_dir: &Path) -> bool {
         }
         let name = e.file_name().to_string_lossy().into_owned();
         let low = name.to_ascii_lowercase();
-        if low.starts_with('.') || is_os_metadata_file(&low) || is_docs_file(&name) {
+        if low.starts_with('.') || is_os_metadata_file(&low) || (p.is_file() && is_docs_file(&name)) {
             return false;
         }
         if p.is_dir() {
@@ -953,11 +953,13 @@ pub fn runtime_dll_entries(dirs: &DataDirs) -> Vec<(LibraryRef, String)> {
             continue;
         }
         let low = dll.to_ascii_lowercase();
+        let dll_path = folder.join(dll);
         let matched = low == "kiln-core.dll"
             || is_dotnet_runtime_dll_name(&low)
             || is_bundled_engine_runtime_dll_name(&low)
             || (is_managed_runtime_dll_name(&low)
-                && std::fs::read(folder.join(dll))
+                && !dll_path.is_symlink()
+                && std::fs::read(&dll_path)
                     .ok()
                     .is_some_and(|b| crate::pe::code_facts(&b).is_ok_and(|f| f.managed)));
         if matched {
@@ -2071,6 +2073,11 @@ fn children(
         if name.starts_with('.') {
             continue;
         }
+        if e.is_symlink() {
+            out.push(Detected { kind: DetectKind::Unknown, path: e.display().to_string(), id: None, version: None, name: None,
+                reason: "links are not mod imports".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None });
+            continue;
+        }
         if kiln_runtime_parent {
             if e.is_dir()
                 && (is_kiln_runtime_only_subdir(&name)
@@ -2103,11 +2110,6 @@ fn children(
             if !e.is_dir() && (is_kiln_builtin_plugin_file(&e) || low == "kiln-native-hello.dll") {
                 continue;
             }
-        }
-        if e.is_symlink() {
-            out.push(Detected { kind: DetectKind::Unknown, path: e.display().to_string(), id: None, version: None, name: None,
-                reason: "links are not mod imports".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None });
-            continue;
         }
         if native_entry.as_ref().is_some_and(|p| &e != p && (native_companion(&e, p)
             || chained_members.is_some_and(|m| m.contains(&name.to_ascii_lowercase()))

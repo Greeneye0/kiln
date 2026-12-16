@@ -6020,9 +6020,10 @@ fn check_unlisted(cx: &mut Ctx, install: Option<&GameInstall>, dirs: Option<&Dat
     let sf_one = sf_off.len() == 1;
     let sf_action = if server {
         format!(
-            "A server has no in-game menu: remove {} from mods/ and add {} with Add mods so Kiln places its own copy switched on.",
+            "A server has no in-game menu: remove {} from mods/ and add {} with Add mods so Kiln places its own {} switched on.",
             if sf_one { "the folder" } else { "the folders" },
-            if sf_one { "it" } else { "them" }
+            if sf_one { "it" } else { "them" },
+            if sf_one { "copy" } else { "copies" }
         )
     } else {
         format!(

@@ -670,4 +670,49 @@ fn wrapped_runtime_bundles_asi_engine_dlls_and_mixed_kiln_subdirs_never_swallow_
     assert_eq!(rep8.imported.len(), 1, "{rep8:#?}");
     let f8 = dirs.library_entry(rep8.imported[0].kind, &rep8.imported[0].id, &rep8.imported[0].version, &rep8.imported[0].hash).unwrap();
     assert!(!f8.join("kiln-core.dll").exists() && !f8.join("dotnet").exists(), "loose .asi inside kiln/ must not copy runtime files");
+
+    // 7. A mod directory inside kiln/plugins/ whose name happens to match a doc-word (e.g. `credits/`)
+    //    must not be skipped by plugins_dir_has_third_party_dll as if it were a docs file.
+    let kiln_with_docname_dir = t.0.join("kiln-with-docname-dir");
+    write_server_pack_tree(&kiln_with_docname_dir);
+    put(&kiln_with_docname_dir, "kiln/plugins/credits/kiln.mod.json", br#"{"id":"credits-mod","name":"Credits Mod","version":"1.0.0","apiVersion":"0.2"}"#);
+    put(&kiln_with_docname_dir, "kiln/plugins/credits/Credits.dll", b"managed");
+    let rep9 = library::import(&dirs, &[kiln_with_docname_dir.join("kiln")], &mut NoProgress).unwrap();
+    assert_eq!(rep9.imported.len(), 1, "{rep9:#?}");
+    assert_eq!(rep9.imported[0].kind, ModKind::Kiln);
+    assert_eq!(rep9.imported[0].id, "credits-mod");
+
+    // 8. Symlinks inside mixed kiln/ or seeded Native managed runtime entries must fail closed without traversal.
+    #[cfg(unix)]
+    {
+        let external_mods = t.0.join("external-mods");
+        put(&external_mods, "escaped-mod/kiln.mod.json", br#"{"id":"escaped-mod","name":"Escaped","version":"1.0.0","apiVersion":"0.2"}"#);
+        put(&external_mods, "escaped-mod/Escaped.dll", b"managed");
+
+        let linked_kiln_root = t.0.join("linked-kiln");
+        write_server_pack_tree(&linked_kiln_root);
+        let linked_kiln = linked_kiln_root.join("kiln");
+        put(&linked_kiln, "plugins/user-legit-plug.dll", &plugin_dll());
+        std::fs::remove_dir_all(linked_kiln.join("mods")).unwrap();
+        std::os::unix::fs::symlink(&external_mods, linked_kiln.join("mods")).unwrap();
+
+        let err = library::import(&dirs, &[linked_kiln], &mut NoProgress).unwrap_err();
+        assert_eq!(err.code, kiln_manage::ErrorCode::Refused, "{err:?}");
+        assert!(
+            library::list(&dirs, None).unwrap().into_iter().all(|r| r.id != "escaped-mod"),
+            "symlinked kiln/mods must never be imported"
+        );
+
+        let sym_dirs = DataDirs::at(t.0.join("sym-data"));
+        let outside_managed = t.0.join("outside-managed.dll");
+        std::fs::write(&outside_managed, kiln_manage::pe::build_test_import_dll(&[], true)).unwrap();
+        let seeded = seed_polluted_native(&sym_dirs, "Kiln.Host.dll", &plain_dll());
+        let seeded_dir = sym_dirs.library_entry(seeded.kind, &seeded.id, &seeded.version, &seeded.hash).unwrap();
+        std::fs::remove_file(seeded_dir.join("Kiln.Host.dll")).unwrap();
+        std::os::unix::fs::symlink(&outside_managed, seeded_dir.join("Kiln.Host.dll")).unwrap();
+        assert!(
+            library::runtime_dll_entries(&sym_dirs).is_empty(),
+            "runtime_dll_entries must fail closed on symlinked managed DLLs"
+        );
+    }
 }

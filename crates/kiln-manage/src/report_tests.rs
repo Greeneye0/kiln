@@ -7034,4 +7034,18 @@ fn kr_2sxv_report_unlisted_wording_for_shroudforge_switched_off_hand_eml() {
     assert!(u_mixed.text.contains("mods/rusty_core") && u_mixed.text.contains("mods/rusty_city"), "{}", u_mixed.text);
     assert!(u_mixed.text.contains("MODS > Mods > ShroudForge"), "{}", u_mixed.text);
     assert!(u_mixed.text.contains("Add it to the profile in the Library") || u_mixed.text.contains("add it to the profile in the Library"), "{}", u_mixed.text);
+
+    // Server with 2 switched-off hand-placed EML folders uses consistent plural wording ("folders", "them", "copies").
+    let mut srv_input = f.input();
+    if let Some(inst) = srv_input.install.as_mut() {
+        inst.kind = GameKind::Server;
+        inst.exe = crate::game::SERVER_EXE.into();
+    }
+    let r_srv = build(&srv_input);
+    let u_srv = finding(&r_srv, "unlisted-mods");
+    assert!(
+        u_srv.text.contains("remove the folders from mods/ and add them with Add mods so Kiln places its own copies switched on."),
+        "{}",
+        u_srv.text
+    );
 }
