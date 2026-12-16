@@ -1,0 +1,413 @@
+// #317 single player-facing mod entry for `settingsFor` companions:
+//   1. Paired gameplay + Kiln settings companion renders as ONE entry in Desktop MainList, ModDetails & Deck Mods
+//      with a compact "+ Kiln settings" badge and full companion details/actions (version, toggle opt-out, remove only).
+//   2. Toggling the paired entry ON/OFF toggles both together, respects explicit companion opt-outs across toggles,
+//      and never leaves the companion looking active when gameplay is off.
+//   3. Removing a paired entry targets both cleanly by default (and warns if keeping companion behind).
+//   4. Standalone/orphan settings companions stay visible as their own row with a warning and quick action when target is in Library.
+//   5. Independent non-`settingsFor` mods (e.g. kiln:worst-map-hd) stay completely separate (never guessed by name).
+//   6. Companion errors/failures stay visible on the paired entry and in countLine; search matches companion id/name.
+import { afterEach, expect, test } from "bun:test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import type { GameInstall, LibraryEntry, LibraryVersion, ModKind, Profile, ProfileMod, ResolvePreview } from "../src/api/commands";
+import { qk } from "../src/api/hooks";
+import { emptyMods } from "../src/api/kinds";
+import DeckMods from "../src/deck/screens/Mods";
+import { registerLocale, resetLocalesForTests, setLanguage, t } from "../src/i18n";
+import de from "../src/i18n/de.json";
+import zhCN from "../src/i18n/zh-CN.json";
+import { MainList } from "../src/pages/mods/MainList";
+import { ModDetails } from "../src/pages/mods/ModDetails";
+import { resolveDetailRow } from "../src/pages/mods/details";
+import {
+  applyBulk, buildRows, bulkPlan, companionIssueNote, countLine, displayRows, filterRows,
+  isCompanionOptedOut, revertBulk, setCompanionOptOut, type ModInputs, type ModRow,
+} from "../src/shell/mods";
+import {
+  effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, refsOfTarget,
+  removalCompanionsForTarget, withoutRows,
+} from "../src/shell/removeMod";
+import type { useMods } from "../src/shell/useMods";
+
+const hash = (s: string) => `kdh1:${s.padEnd(64, "0").slice(0, 64)}`;
+const ver = (id: string, version = "1.0.0", extra: Partial<LibraryVersion> = {}): LibraryVersion => ({
+  version,
+  hash: hash(`${id}@${version}`),
+  folder: `library/${id}/${version}`,
+  imported: "2026-12-16T00:00:00Z",
+  side: "client",
+  clients: "none",
+  size: 256,
+  source: null,
+  manifestId: null,
+  manifest: null,
+  ...extra,
+});
+const lib = (kind: ModKind, id: string, name: string, versions: LibraryVersion[] = [ver(id)]): LibraryEntry => ({
+  kind, id, name, versions,
+});
+const pm = (id: string, enabled = true, version = "1.0.0"): ProfileMod => ({
+  id, version, hash: hash(`${id}@${version}`), enabled,
+});
+const makeProfile = (mods: Partial<Record<ModKind, ProfileMod[]>>, companionOptOuts?: string[]): Profile => ({
+  format: 1,
+  id: "p1",
+  name: "Main",
+  created: "2026-12-16T00:00:00Z",
+  updated: "2026-12-16T00:00:00Z",
+  generation: 1,
+  notes: "",
+  mods: { ...emptyMods(), ...mods },
+  dropins: [],
+  dataDir: "shared",
+  server: null,
+  ...(companionOptOuts?.length ? { companionOptOuts } : {}),
+});
+const inputs = (x: Partial<ModInputs>): ModInputs => ({
+  library: [], profile: null, preview: null, found: [], launch: null, retained: [], xhlHost: null, ...x,
+});
+const game: GameInstall = {
+  id: "g1", kind: "client", path: "/games/Enshrouded", exe: "enshrouded.exe", appId: 1203620, library: null,
+  platform: "windows", prefix: null, buildId: null, exeSha256: null, steamFlavor: null, pathMode: "copy", source: "steam",
+};
+
+const clients: QueryClient[] = [];
+afterEach(() => {
+  resetLocalesForTests();
+  setLanguage("en");
+  clients.splice(0).forEach((c) => c.clear());
+});
+
+function setupQc(library: LibraryEntry[], p: Profile, preview?: ResolvePreview): QueryClient {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
+  clients.push(qc);
+  qc.setQueryData(qk.games, [game]);
+  qc.setQueryData(qk.settings, { defaultGameId: game.id });
+  qc.setQueryData(qk.gameStatus(game.id), {
+    running: false, steamUpdating: false,
+    runtime: { installed: true, receipt: null, proxy: null, modified: [], missingFiles: [], upgradeAvailable: null },
+  });
+  qc.setQueryData(qk.active(game.id), { profileId: p.id, activated: "2026-12-16T00:00:00Z" });
+  qc.setQueryData(qk.profiles, [{ id: p.id, name: p.name, counts: {} }]);
+  qc.setQueryData(qk.profile(p.id), p);
+  qc.setQueryData(qk.library(null), library);
+  qc.setQueryData(qk.launchState(game.id), { boot: null, native: null, mods: null, stale: false });
+  qc.setQueryData(["found_scan", game.id, p.id], { gameId: game.id, profileId: p.id, kilnInstalled: true, mods: [], unreadable: [], truncated: false, loaders: [] });
+  qc.setQueryData(["mod_age", game.id], { game: null, mods: [] });
+  if (preview) qc.setQueryData(qk.resolve(p.id, "client", game.id), preview);
+  return qc;
+}
+
+function fakeMods(rows: ModRow[], p: Profile): ReturnType<typeof useMods> {
+  return {
+    rows,
+    displayRows: displayRows(rows),
+    count: countLine(rows),
+    profile: p,
+    profileId: p.id,
+    summary: null,
+    installed: true,
+    loading: false,
+    edit: {
+      profile: p,
+      query: { isLoading: false, error: null } as never,
+      saving: false,
+      update: () => {},
+      toggle: () => {},
+      add: () => {},
+      remove: () => {},
+      flush: async () => true,
+    },
+    toggle: () => {},
+    toggleCompanion: () => {},
+    setVersion: () => {},
+    drop: () => {},
+    dropMany: () => {},
+    setAll: () => null,
+    restoreSet: () => null,
+    undoAll: async () => ({ ok: true, kept: 0 }),
+    error: null,
+    found: { data: undefined } as never,
+    preview: { data: undefined } as never,
+  } as ReturnType<typeof useMods>;
+}
+
+test("paired gameplay + settingsFor companion collapses into one player-facing entry while independent mods stay separate", () => {
+  const geMap = lib("greeneye", "unlock-map-markers", "Map", [ver("unlock-map-markers", "2.0.0"), ver("unlock-map-markers", "1.0.0")]);
+  const mapCtrl = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+  const mapHd = lib("kiln", "worst-map-hd", "Worst Map HD");
+  const geRad = lib("greeneye", "radiance", "Radiance");
+  const radCtrl = lib("kiln", "radiance-controls", "Radiance", [
+    ver("radiance-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "radiance" } }),
+  ]);
+
+  const p = makeProfile({
+    greeneye: [pm("unlock-map-markers", true, "1.0.0")],
+    kiln: [pm("worst-map-controls", true, "1.0.0"), pm("worst-map-hd", true, "1.0.0")],
+  });
+  const rows = buildRows(inputs({ library: [geMap, mapCtrl, mapHd, geRad, radCtrl], profile: p }));
+  const visible = displayRows(rows);
+
+  // 5 underlying packages -> 3 player-facing entries (Map paired, Radiance paired off, Worst Map HD independent).
+  expect(rows).toHaveLength(5);
+  expect(visible.map((r) => r.key)).toEqual([
+    "greeneye/unlock-map-markers",
+    "greeneye/radiance",
+    "kiln/worst-map-hd",
+  ]);
+  expect(visible[0].pairedCompanion?.key).toBe("kiln/worst-map-controls");
+  expect(visible[0].companionOptedOut).toBe(false);
+  expect(visible[1].pairedCompanion?.key).toBe("kiln/radiance-controls");
+  expect(visible[1].companionOptedOut).toBe(false);
+  expect(visible[2].pairedCompanion).toBeUndefined();
+
+  // Count line counts player-facing entries: 2 mods on (Map + Worst Map HD), 1 off (Radiance).
+  expect(countLine(rows)).toMatchObject({ on: 2, off: 1, text: "2 mods on, 1 off." });
+
+  // Search filter matches paired entry by companion id too.
+  expect(filterRows(visible, "worst-map-controls", "").map((r) => r.key)).toEqual(["greeneye/unlock-map-markers"]);
+  expect(filterRows(visible, "radiance-controls", "").map((r) => r.key)).toEqual(["greeneye/radiance"]);
+
+  // resolveDetailRow follows an orphan companion key into its paired gameplay row seamlessly.
+  expect(resolveDetailRow(visible, "kiln/worst-map-controls")?.key).toBe("greeneye/unlock-map-markers");
+
+  // Desktop MainList renders ONE <li class="k-mod"> per paired entry with compact "+ Kiln settings" pill, never .k-mod-pair.
+  const qc = setupQc([geMap, mapCtrl, mapHd, geRad, radCtrl], p);
+  const mainHtml = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/"]}>
+        <MainList game={game} mods={fakeMods(rows, p)} running={false} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(mainHtml).not.toContain("k-mod-pair");
+  expect(mainHtml).toContain('data-mod-key="greeneye/unlock-map-markers"');
+  expect(mainHtml).not.toContain('data-mod-key="kiln/worst-map-controls"');
+  expect(mainHtml).toContain('data-mod-key="kiln/worst-map-hd"');
+  expect(mainHtml).toContain('data-testid="paired-companion-badge"');
+  expect(mainHtml).toContain("+ Kiln settings");
+
+  // ModDetails renders companion version, id, status, and power-user actions.
+  const detailsHtml = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <ModDetails
+        row={visible[0]}
+        rows={visible}
+        updateStatus={undefined}
+        nexusEnabled={false}
+        companion={{
+          toggle: { label: "Turn off", onClick: () => {} },
+          removeOnly: { onClick: () => {} },
+        }}
+        onClose={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  expect(detailsHtml).toContain('data-testid="mod-details-companion"');
+  expect(detailsHtml).toContain("worst-map-controls");
+  expect(detailsHtml).toContain("Active with this mod");
+  expect(detailsHtml).toContain('data-testid="companion-detail-toggle"');
+  expect(detailsHtml).toContain('data-testid="companion-detail-remove"');
+
+  // Deck Mods renders ONE Row per paired entry with "+ Kiln settings" in subline.
+  const deckHtml = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/deck/mods"]}>
+        <DeckMods />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(deckHtml).toContain('data-deck-id="mod-greeneye-unlock-map-markers"');
+  expect(deckHtml).not.toContain('data-deck-id="mod-kiln-worst-map-controls"');
+  expect(deckHtml).toContain('data-deck-id="mod-kiln-worst-map-hd"');
+  expect(deckHtml).toContain("+ Kiln settings");
+});
+
+test("toggling a paired entry toggles both together while respecting explicit companion opt-outs and Undo", () => {
+  const geMap = lib("greeneye", "unlock-map-markers", "Map", [ver("unlock-map-markers", "2.0.0"), ver("unlock-map-markers", "1.0.0")]);
+  const mapCtrl = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+
+  // 1. Both ON -> bulkPlan OFF switches both off together, preserving pinned v1.0.0.
+  const p = makeProfile({
+    greeneye: [pm("unlock-map-markers", true, "1.0.0")],
+    kiln: [pm("worst-map-controls", true, "1.0.0")],
+  });
+  let rows = buildRows(inputs({ library: [geMap, mapCtrl], profile: p }));
+  let mapRow = displayRows(rows)[0];
+  const offPlan = bulkPlan([mapRow], false, p);
+  expect(offPlan.change.map((c) => `${c.kind}/${c.after.id}=${c.after.enabled}`)).toEqual([
+    "greeneye/unlock-map-markers=false",
+    "kiln/worst-map-controls=false",
+  ]);
+  applyBulk(p, offPlan.change, offPlan.optOuts);
+  expect(p.mods.greeneye[0]).toMatchObject({ version: "1.0.0", enabled: false });
+  expect(p.mods.kiln[0]).toMatchObject({ version: "1.0.0", enabled: false });
+  expect(p.companionOptOuts).toBeUndefined();
+
+  // 2. Both OFF (not opted out) -> bulkPlan ON switches both back on together (still pinned 1.0.0).
+  rows = buildRows(inputs({ library: [geMap, mapCtrl], profile: p }));
+  mapRow = displayRows(rows)[0];
+  expect(mapRow.companionOptedOut).toBe(false);
+  const onPlan = bulkPlan([mapRow], true, p);
+  expect(onPlan.change.map((c) => `${c.kind}/${c.after.id}=${c.after.enabled}`)).toEqual([
+    "greeneye/unlock-map-markers=true",
+    "kiln/worst-map-controls=true",
+  ]);
+  applyBulk(p, onPlan.change, onPlan.optOuts);
+  expect(p.mods.greeneye[0]).toMatchObject({ version: "1.0.0", enabled: true });
+  expect(p.mods.kiln[0]).toMatchObject({ version: "1.0.0", enabled: true });
+
+  // 3. Explicit opt-out: companion switched off while gameplay stays on.
+  p.mods.kiln[0].enabled = false;
+  // Even before companionOptOuts is written (e.g. via kilnctl), toggling pair OFF records opt-out!
+  rows = buildRows(inputs({ library: [geMap, mapCtrl], profile: p }));
+  mapRow = displayRows(rows)[0];
+  expect(mapRow.companionOptedOut).toBe(true);
+  expect(isCompanionOptedOut(p, mapRow, mapRow.pairedCompanion!)).toBe(true);
+
+  const offOptPlan = bulkPlan([mapRow], false, p);
+  expect(offOptPlan.change.map((c) => `${c.kind}/${c.after.id}=${c.after.enabled}`)).toEqual(["greeneye/unlock-map-markers=false"]);
+  expect(offOptPlan.optOuts).toEqual([{ key: "kiln/worst-map-controls", before: false, after: true }]);
+  applyBulk(p, offOptPlan.change, offOptPlan.optOuts);
+  expect(p.companionOptOuts).toEqual(["kiln/worst-map-controls"]);
+
+  // Turning pair back ON respects the persisted opt-out: ONLY gameplay turns on!
+  rows = buildRows(inputs({ library: [geMap, mapCtrl], profile: p }));
+  mapRow = displayRows(rows)[0];
+  expect(mapRow.companionOptedOut).toBe(true);
+  const onOptPlan = bulkPlan([mapRow], true, p);
+  expect(onOptPlan.change.map((c) => `${c.kind}/${c.after.id}=${c.after.enabled}`)).toEqual(["greeneye/unlock-map-markers=true"]);
+  applyBulk(p, onOptPlan.change, onOptPlan.optOuts);
+  expect(p.mods.greeneye[0].enabled).toBe(true);
+  expect(p.mods.kiln[0].enabled).toBe(false);
+
+  // Undo reverts both mod states and companionOptOuts cleanly.
+  const snap: Profile = JSON.parse(JSON.stringify(p));
+  setCompanionOptOut(snap, "kiln/worst-map-controls", false);
+  const p2 = makeProfile({ greeneye: [pm("unlock-map-markers", true, "1.0.0")], kiln: [pm("worst-map-controls", false, "1.0.0")] });
+  const r2 = displayRows(buildRows(inputs({ library: [geMap, mapCtrl], profile: p2 })))[0];
+  const off2 = bulkPlan([r2], false, p2);
+  applyBulk(p2, off2.change, off2.optOuts);
+  expect(p2.companionOptOuts).toEqual(["kiln/worst-map-controls"]);
+  expect(revertBulk(p2, off2.change, new Set(), off2.optOuts)).toBe(0);
+  expect(p2.mods.greeneye[0].enabled).toBe(true);
+  expect(p2.companionOptOuts).toBeUndefined();
+});
+
+test("paired removal targets both by default, warns when keeping companion, and cleans up opt-outs", () => {
+  const geMap = lib("greeneye", "unlock-map-markers", "Map", [ver("unlock-map-markers", "2.0.0"), ver("unlock-map-markers", "1.0.0")]);
+  const mapCtrl = lib("kiln", "worst-map-controls", "Map", [
+    ver("worst-map-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "unlock-map-markers" } }),
+  ]);
+  const p = makeProfile({
+    greeneye: [pm("unlock-map-markers", true, "1.0.0")],
+    kiln: [pm("worst-map-controls", false, "1.0.0")],
+  }, ["kiln/worst-map-controls"]);
+  const rows = buildRows(inputs({ library: [geMap, mapCtrl], profile: p }));
+  const mapRow = displayRows(rows)[0];
+  const compRow = mapRow.pairedCompanion!;
+
+  const wholeTarget = { row: mapRow, version: null, companion: compRow };
+  expect(hasPairedRemoval(wholeTarget)).toBe(true);
+  expect(effectiveRemoveRows(wholeTarget, true).map((r) => r.key)).toEqual(["greeneye/unlock-map-markers", "kiln/worst-map-controls"]);
+  expect(refsOfTarget(wholeTarget, true).map((r) => `${r.kind}/${r.id}@${r.version}`)).toEqual([
+    "greeneye/unlock-map-markers@2.0.0",
+    "greeneye/unlock-map-markers@1.0.0",
+    "kiln/worst-map-controls@1.0.0",
+  ]);
+  // Removing both -> zero left-behind companion warning.
+  expect(removalCompanionsForTarget(wholeTarget, rows, true)).toEqual([]);
+  // Unchecking "Also remove paired Kiln settings" -> warns about left-behind companion!
+  expect(removalCompanionsForTarget(wholeTarget, rows, false).map((c) => c.settings.map((s) => s.key))).toEqual([["kiln/worst-map-controls"]]);
+
+  // Removing unused version 2.0.0 while 1.0.0 is pinned -> NOT a paired removal and no warning.
+  const unusedTarget = { row: mapRow, version: "2.0.0", companion: compRow };
+  expect(hasPairedRemoval(unusedTarget)).toBe(false);
+  expect(effectiveRemoveRows(unusedTarget, true).map((r) => r.key)).toEqual(["greeneye/unlock-map-markers"]);
+  expect(refsOfTarget(unusedTarget, true).map((r) => `${r.kind}/${r.id}@${r.version}`)).toEqual(["greeneye/unlock-map-markers@2.0.0"]);
+
+  // Multi-select expands paired rows and withoutRows cleans up companionOptOuts.
+  const expanded = expandPairedRemovals([mapRow]);
+  expect(expanded.map((r) => r.key)).toEqual(["greeneye/unlock-map-markers", "kiln/worst-map-controls"]);
+  withoutRows(p, expanded);
+  expect(p.mods.greeneye).toEqual([]);
+  expect(p.mods.kiln).toEqual([]);
+  expect(p.companionOptOuts).toBeUndefined();
+});
+
+test("orphan companion stays visible with warning + quick action if target is in Library; companion errors stay visible while paired", () => {
+  const geTeleport = lib("greeneye", "embervale-teleport", "Embervale Teleport");
+  const teleportCtrl = lib("kiln", "teleport-controls", "Embervale Teleport", [
+    ver("teleport-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "embervale-teleport" } }),
+  ]);
+  const deshroudedCtrl = lib("kiln", "deshrouded-controls", "Deshrouded", [
+    ver("deshrouded-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "deshrouded" } }),
+  ]);
+
+  // Both orphans are in profile WITHOUT their target gameplay mod in profile.
+  const pOrphan = makeProfile({
+    kiln: [pm("teleport-controls", true), pm("deshrouded-controls", true)],
+  });
+  const orphanRows = buildRows(inputs({ library: [geTeleport, teleportCtrl, deshroudedCtrl], profile: pOrphan }));
+  const visibleOrphans = displayRows(orphanRows);
+  expect(visibleOrphans.map((r) => r.key)).toEqual([
+    "kiln/deshrouded-controls",
+    "greeneye/embervale-teleport",
+    "kiln/teleport-controls",
+  ]);
+  const tpCtrlRow = visibleOrphans.find((r) => r.key === "kiln/teleport-controls")!;
+  const dsCtrlRow = visibleOrphans.find((r) => r.key === "kiln/deshrouded-controls")!;
+  expect(tpCtrlRow.pairedInto).toBeUndefined();
+  expect(tpCtrlRow.note?.tone).toBe("warn");
+  expect(tpCtrlRow.restoreTarget?.key).toBe("greeneye/embervale-teleport");
+  expect(dsCtrlRow.pairedInto).toBeUndefined();
+  expect(dsCtrlRow.note?.tone).toBe("warn");
+  expect(dsCtrlRow.note?.text).toContain("greeneye:deshrouded");
+  expect(dsCtrlRow.restoreTarget).toBeUndefined();
+
+  // Also when orphan companion is disabled in profile while target is absent from profile: still stays separate & warns.
+  const pOrphanOff = makeProfile({ kiln: [pm("teleport-controls", false)] });
+  const orphanOffRows = displayRows(buildRows(inputs({ library: [geTeleport, teleportCtrl], profile: pOrphanOff })));
+  const tpOff = orphanOffRows.find((r) => r.key === "kiln/teleport-controls")!;
+  expect(tpOff.pairedInto).toBeUndefined();
+  expect(tpOff.note?.tone).toBe("warn");
+  expect(tpOff.restoreTarget?.key).toBe("greeneye/embervale-teleport");
+
+  // Companion failure while paired stays surfaced on the paired row and in countLine.
+  const pFail = makeProfile({
+    greeneye: [pm("embervale-teleport", true)],
+    kiln: [pm("teleport-controls", true)],
+  });
+  const previewFail: ResolvePreview = {
+    side: "client",
+    native: [],
+    warnings: [],
+    withWorld: [],
+    kiln: {
+      order: [],
+      rejected: [{ id: "teleport-controls", dir: "teleport-controls", state: "failed", reason: "missing dependency ui-lib ^1.0" }],
+    },
+  };
+  const pairedFailRows = buildRows(inputs({ library: [geTeleport, teleportCtrl], profile: pFail, preview: previewFail }));
+  const visibleFail = displayRows(pairedFailRows);
+  expect(visibleFail).toHaveLength(1);
+  const issue = companionIssueNote(visibleFail[0], visibleFail[0].pairedCompanion!);
+  expect(issue).toMatchObject({ tone: "warn", text: "Kiln settings: Needs ui-lib ^1.0" });
+  expect(countLine(pairedFailRows).text).toContain("will not run: it needs ui-lib ^1.0");
+
+  // Localized paired strings render cleanly across German and Simplified Chinese.
+  registerLocale("de", de);
+  setLanguage("de");
+  expect(t("companions.pairedBadge")).toBe("+ Kiln-Einstellungen");
+  expect(t("companions.removeInclude", { name: "Map" })).toContain("Map");
+  registerLocale("zh-CN", zhCN);
+  setLanguage("zh-CN");
+  expect(t("companions.pairedBadge")).toBe("+ Kiln 设置");
+  expect(t("companions.removedWithCompanion", { name: "Map" })).toContain("Map");
+});

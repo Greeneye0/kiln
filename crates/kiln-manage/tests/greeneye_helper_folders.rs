@@ -149,6 +149,7 @@ fn blank_profile(dropins: &[ModKind]) -> Profile {
         late: vec![],
         mod_sets: vec![],
         isolated_saves: false,
+        companion_opt_outs: vec![],
     }
 }
 

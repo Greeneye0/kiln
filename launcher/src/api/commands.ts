@@ -651,6 +651,8 @@ export interface Profile {
   modSets?: ModSet[];
   /** Opt-in per-profile worlds and characters (default false: shared saves across profiles). */
   isolatedSaves?: boolean;
+  /** Settings companions ("<kind>/<id>") the player explicitly opted out of while keeping the paired gameplay mod. */
+  companionOptOuts?: string[];
 }
 /** The mods that were on and off right before a bulk switch, as "<kind>/<id>". */
 export interface ModSet {

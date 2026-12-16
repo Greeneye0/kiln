@@ -22,7 +22,7 @@ import LoadOrder, { formatModList } from "../src/pages/mods/LoadOrder";
 import { MainList } from "../src/pages/mods/MainList";
 import { ModDetails } from "../src/pages/mods/ModDetails";
 import {
-  applyBulk, buildRows, bulkPlan, countLine, crossEngineNames, enabledSettingsLeftBehind,
+  applyBulk, buildRows, bulkPlan, countLine, crossEngineNames, displayRows, enabledSettingsLeftBehind,
   groupMods, revertBulk, rowLabel, sameNameCounterparts, switchOffCompanionMessage,
   type ModInputs, type ModRow,
 } from "../src/shell/mods";
@@ -114,6 +114,7 @@ function setupQc(library: LibraryEntry[], p: Profile, preview?: ResolvePreview):
 function fakeMods(rows: ModRow[], p: Profile): ReturnType<typeof useMods> {
   return {
     rows,
+    displayRows: displayRows(rows),
     count: countLine(rows),
     profile: p,
     profileId: p.id,
@@ -131,8 +132,10 @@ function fakeMods(rows: ModRow[], p: Profile): ReturnType<typeof useMods> {
       flush: async () => true,
     },
     toggle: () => {},
+    toggleCompanion: () => {},
     setVersion: () => {},
     drop: () => {},
+    dropMany: () => {},
     setAll: () => null,
     restoreSet: () => null,
     undoAll: async () => ({ ok: true, kept: 0 }),

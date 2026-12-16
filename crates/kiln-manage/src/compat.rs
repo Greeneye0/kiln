@@ -1729,7 +1729,7 @@ mod tests {
         };
         let mut p = Profile {
             format: 1, id: "p".into(), name: "p".into(), created: String::new(), updated: String::new(), generation: 1,
-            notes: String::new(), mods: Default::default(), dropins: vec![], dropins_engines: false, data_dir: Default::default(), server: None, late: vec![], mod_sets: vec![], isolated_saves: false,
+            notes: String::new(), mods: Default::default(), dropins: vec![], dropins_engines: false, data_dir: Default::default(), server: None, late: vec![], mod_sets: vec![], isolated_saves: false, companion_opt_outs: vec![],
         };
         assert!(set_entry_late(&install, &mut p, &entries[1], true).is_err(), "Kiln's own proxy always loads first");
     }
@@ -1793,7 +1793,7 @@ mod tests {
         };
         let mut p = Profile {
             format: 1, id: "p".into(), name: "p".into(), created: String::new(), updated: String::new(), generation: 1,
-            notes: String::new(), mods: Default::default(), dropins: vec![], dropins_engines: false, data_dir: Default::default(), server: None, late: vec![], mod_sets: vec![], isolated_saves: false,
+            notes: String::new(), mods: Default::default(), dropins: vec![], dropins_engines: false, data_dir: Default::default(), server: None, late: vec![], mod_sets: vec![], isolated_saves: false, companion_opt_outs: vec![],
         };
         let err = set_entry_late(&install, &mut p, &loader, true).unwrap_err();
         assert!(err.message.contains("Kiln skips"), "{}", err.message);
@@ -1948,7 +1948,7 @@ mod tests {
         std::fs::write(install.path.join("kiln/chain.ini"), "[chain]\nchain\\shroudlink-dinput8-2.dll\n").unwrap();
         let mut p = Profile {
             format: 1, id: "p".into(), name: "p".into(), created: String::new(), updated: String::new(), generation: 1,
-            notes: String::new(), mods: Default::default(), dropins: vec![], dropins_engines: false, data_dir: Default::default(), server: None, late: vec![], mod_sets: vec![], isolated_saves: false,
+            notes: String::new(), mods: Default::default(), dropins: vec![], dropins_engines: false, data_dir: Default::default(), server: None, late: vec![], mod_sets: vec![], isolated_saves: false, companion_opt_outs: vec![],
         };
         let chained = entry("chain\\shroudlink-dinput8-2.dll", Section::Chain, None, None);
         let err = set_entry_late(&install, &mut p, &chained, true).unwrap_err();

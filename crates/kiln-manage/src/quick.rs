@@ -690,15 +690,30 @@ fn zip_has(_zip: &Path, _name: &str) -> bool {
 /// - XHL-Core that came with another mod's package does not replace the enabled XHL-Core with an older build, or with
 ///   a build of unknown age; XHL-Core dropped on its own does (the player's choice).
 pub(crate) fn merge(dirs: &DataDirs, mods: &mut ProfileMods, refs: &[LibraryRef]) -> (Vec<ProfileChange>, Vec<LibraryRef>, Vec<String>) {
+    let mut opt_outs = Vec::new();
+    merge_with_opt_outs(dirs, mods, &mut opt_outs, refs)
+}
+
+pub(crate) fn merge_with_opt_outs(
+    dirs: &DataDirs,
+    mods: &mut ProfileMods,
+    opt_outs: &mut Vec<String>,
+    refs: &[LibraryRef],
+) -> (Vec<ProfileChange>, Vec<LibraryRef>, Vec<String>) {
     let (mut changes, mut already, mut notices) = (Vec::new(), Vec::new(), Vec::new());
     let name = |r: &LibraryRef| library::record(dirs, r).ok().and_then(|x| x.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| r.id.clone());
     let lref = |kind: ModKind, m: &ProfileMod| LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
     let mut expanded = refs.to_vec();
-    let exp = crate::companions::expand(dirs, mods, &mut expanded);
+    let exp = crate::companions::expand_with_opt_outs(dirs, mods, opt_outs, &mut expanded);
     for r in &expanded {
         let list = mods_of(mods, r.kind);
-        let keep_off = exp.keep_off.contains(&(r.kind, r.id.clone())) && list.iter().any(|m| m.id == r.id && !m.enabled);
+        let opted_out = crate::companions::is_opted_out(opt_outs, r.kind, &r.id);
+        let keep_off = exp.keep_off.contains(&(r.kind, r.id.clone())) && (opted_out || list.iter().any(|m| m.id == r.id && !m.enabled));
         let after = ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: !keep_off };
+        if !keep_off && opted_out {
+            let key = crate::companions::key(r.kind, &r.id);
+            opt_outs.retain(|k| k != &key);
+        }
         if keep_off {
             notices.push(format!("{}:{} stays switched off in this profile. Turn it on in Mods when you want it.", r.kind.as_str(), r.id));
             if list.contains(&after) { continue; }
@@ -1044,10 +1059,11 @@ fn pick_notice(dirs: &DataDirs, import: &ImportReport, current: Option<&ProfileM
 fn put_in_profile(dirs: &DataDirs, install: &GameInstall, target: &Target, refs: &[LibraryRef], running: bool, progress: &mut dyn Progress,
                   report: &mut AddReport) -> Result<()> {
     let mut p = target.profile.clone();
-    let (changes, already, notices) = merge(dirs, &mut p.mods, refs);
+    let before_opt_outs = p.companion_opt_outs.clone();
+    let (changes, already, notices) = merge_with_opt_outs(dirs, &mut p.mods, &mut p.companion_opt_outs, refs);
     report.already = already.iter().map(|r| named(dirs, r)).collect::<Result<_>>()?;
     report.notices.extend(notices);
-    if changes.is_empty() {
+    if changes.is_empty() && p.companion_opt_outs == before_opt_outs {
         return Ok(());
     }
     // Finish fallible report work before saving the profile. Corrupt library records must not become a success

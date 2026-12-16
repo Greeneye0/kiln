@@ -402,6 +402,11 @@ pub struct Profile {
     /// Opt-in per-profile worlds and characters (default false: shared saves across profiles).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub isolated_saves: bool,
+    /// Settings companions (`<kind>/<id>`, e.g. `kiln/worst-map-controls`) the player explicitly opted out of
+    /// while keeping the paired gameplay mod. Launcher-only: never written to profile.json; survives updates,
+    /// toggles and profile copies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "lenient_companion_opt_outs")]
+    pub companion_opt_outs: Vec<String>,
 }
 
 /// How many [`ModSet`]s a profile keeps (`save` drops the oldest beyond it).
@@ -434,6 +439,38 @@ fn lenient_mod_sets<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Resu
     let v = serde_json::Value::deserialize(d)?;
     let Some(list) = v.as_array() else { return Ok(Vec::new()) };
     Ok(list.iter().filter_map(|s| serde_json::from_value(s.clone()).ok()).collect())
+}
+
+/// `companionOptOuts` as written, deduplicated, or empty when invalid: a launcher-side preference never makes a
+/// profile unreadable.
+fn lenient_companion_opt_outs<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let Some(list) = v.as_array() else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for s in list.iter().filter_map(|x| x.as_str()) {
+        let trimmed = s.trim();
+        if !trimmed.is_empty() && !out.iter().any(|existing| existing == trimmed) {
+            out.push(trimmed.to_string());
+        }
+    }
+    Ok(out)
+}
+
+fn normalize_companion_opt_outs(list: &mut Vec<String>) {
+    let mut seen = std::collections::BTreeSet::new();
+    list.retain_mut(|s| {
+        let trimmed = s.trim();
+        if trimmed.is_empty() || trimmed.len() > 256 {
+            return false;
+        }
+        if trimmed.len() != s.len() {
+            *s = trimmed.to_string();
+        }
+        seen.insert(s.clone())
+    });
+    if list.len() > 4096 {
+        list.truncate(4096);
+    }
 }
 
 impl Profile {
@@ -921,6 +958,7 @@ pub fn create(dirs: &DataDirs, name: &str, copy_from: Option<&str>) -> Result<Pr
         mod_sets: Vec::new(),
         // opt-in per profile, always off by default so players explicitly choose how to seed isolated saves
         isolated_saves: false,
+        companion_opt_outs: src.as_ref().map(|s| s.companion_opt_outs.clone()).unwrap_or_default(),
     };
     check_profile(&p)?;
     let dir = dirs.profile(&id);
@@ -1022,6 +1060,9 @@ pub(crate) fn save_checked(dirs: &DataDirs, profile: &Profile,
     // the newest few mod sets only (the launcher trims too; an older or another one may not)
     let extra = p.mod_sets.len().saturating_sub(MOD_SETS_KEPT);
     p.mod_sets.drain(..extra);
+    if document.is_none() {
+        normalize_companion_opt_outs(&mut p.companion_opt_outs);
+    }
     // durably (crate::durable): kept versions' records depend on the profile they follow
     let mut text = if let Some(mut raw) = document {
         raw["generation"] = p.generation.into();
@@ -3184,6 +3225,34 @@ mod review_tests {
         json["modSets"] = serde_json::json!({ "not": "a list" });
         std::fs::write(meta_path(&dirs, &p.id), serde_json::to_string(&json).unwrap()).unwrap();
         assert!(get(&dirs, &p.id).unwrap().mod_sets.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn companion_opt_outs_persist_copy_dedup_and_read_leniently() {
+        let root = std::env::temp_dir().join(format!("km-profile-opt-outs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dirs = DataDirs::at(root.join("data"));
+        let mut p = create(&dirs, "Paired", None).unwrap();
+        let text = std::fs::read_to_string(meta_path(&dirs, &p.id)).unwrap();
+        assert!(!text.contains("companionOptOuts"), "{text}");
+        let fp_before = fingerprint(&p);
+        p.companion_opt_outs = vec!["kiln/worst-map-controls".into(), "  ".into(), "kiln/worst-map-controls".into(), "kiln/radiance-controls".into()];
+        let saved = save(&dirs, &p).unwrap();
+        assert_eq!(saved.companion_opt_outs, ["kiln/worst-map-controls", "kiln/radiance-controls"]);
+        assert_eq!(fingerprint(&saved), fp_before, "companion opt-outs must not change profile fingerprint");
+        assert_eq!(get(&dirs, &p.id).unwrap().companion_opt_outs, saved.companion_opt_outs);
+        let copy = create(&dirs, "Paired copy", Some(&p.id)).unwrap();
+        assert_eq!(copy.companion_opt_outs, saved.companion_opt_outs);
+        assert_eq!(get(&dirs, &copy.id).unwrap().companion_opt_outs, saved.companion_opt_outs);
+        // Malformed companionOptOuts never breaks reading a profile.
+        let mut json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(meta_path(&dirs, &p.id)).unwrap()).unwrap();
+        json["companionOptOuts"] = serde_json::json!([123, "kiln/a", "", "kiln/a", null]);
+        std::fs::write(meta_path(&dirs, &p.id), serde_json::to_string(&json).unwrap()).unwrap();
+        assert_eq!(get(&dirs, &p.id).unwrap().companion_opt_outs, ["kiln/a"]);
+        json["companionOptOuts"] = serde_json::json!({ "bad": true });
+        std::fs::write(meta_path(&dirs, &p.id), serde_json::to_string(&json).unwrap()).unwrap();
+        assert!(get(&dirs, &p.id).unwrap().companion_opt_outs.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

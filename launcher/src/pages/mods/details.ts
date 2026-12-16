@@ -394,7 +394,7 @@ export function toggleDetailKey(current: string | null, next: string): string | 
 
 export function resolveDetailRow(rows: readonly ModRow[], key: string | null): ModRow | null {
   if (!key) return null;
-  return rows.find((r) => r.key === key) ?? null;
+  return rows.find((r) => r.key === key) ?? rows.find((r) => r.pairedCompanion?.key === key) ?? null;
 }
 
 export type EscapeAction = "close-and-focus" | "close" | "clear-selection" | null;

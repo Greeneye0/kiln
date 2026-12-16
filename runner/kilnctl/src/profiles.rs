@@ -116,14 +116,20 @@ pub fn add(profile: &str, mods: &[String], disabled: bool) -> Result<i32> {
         refs.push(kiln_manage::library::LibraryRef { kind, id: id.into(), version: v.version.clone(), hash: v.hash.clone() });
     }
     let explicit = refs.len();
-    let exp = if disabled { Default::default() } else { kiln_manage::companions::expand(&dirs, &before.mods, &mut refs) };
+    let exp = if disabled { Default::default() } else { kiln_manage::companions::expand_with_opt_outs(&dirs, &before.mods, &before.companion_opt_outs, &mut refs) };
     for r in &refs {
         let kind = r.kind;
         let list = p.mods.list_mut(kind);
         // Paired updates keep opt-outs; an explicit add of a single entry switches it on.
         let current = list.iter_mut().find(|m| m.id == r.id);
-        let keep_off = exp.keep_off.contains(&(kind, r.id.clone())) && current.as_ref().is_some_and(|m| !m.enabled);
-        let m = ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: !disabled && !keep_off };
+        let opted_out = kiln_manage::companions::is_opted_out(&p.companion_opt_outs, kind, &r.id);
+        let keep_off = exp.keep_off.contains(&(kind, r.id.clone())) && (opted_out || current.as_ref().is_some_and(|m| !m.enabled));
+        let enabled = !disabled && !keep_off;
+        if enabled && opted_out {
+            let key = kiln_manage::companions::key(kind, &r.id);
+            p.companion_opt_outs.retain(|k| k != &key);
+        }
+        let m = ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled };
         if let Some(slot) = current { *slot = m; } else { list.push(m); }
     }
     // another version of a mod already in the profile: the one it replaced is kept for a roll back (kiln_manage::kept),

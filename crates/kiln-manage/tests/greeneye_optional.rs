@@ -750,3 +750,53 @@ fn single_mod_drop_re_enables_disabled_pair_member_and_kept_only_gameplay_pairs_
     assert_eq!(from_kept.added.len(), 2, "{from_kept:?}");
     assert_eq!(profile::get(&dirs, &p3.id).unwrap().mods.kiln[0].id, "worst-map-controls");
 }
+
+#[test]
+fn companion_opt_outs_block_auto_add_survive_paired_updates_and_clear_on_explicit_enable() {
+    use kiln_manage::{companions, library, quick};
+    let t = tmp("opt-outs");
+    let (dirs, inst) = game(&t.0);
+    let imp1 = library::import(&dirs, &pair_files(&t.0, "1.0.0"), &mut NoProgress).unwrap();
+    let by = |imp: &library::ImportReport, id: &str| imp.imported.iter().find(|r| r.id == id).unwrap().clone();
+    let (s1, g1) = (by(&imp1, "worst-map-controls"), by(&imp1, "unlock-map-markers"));
+
+    // Opted-out companion is never auto-added when adding gameplay alone.
+    let mut p = profile::create(&dirs, "OptOut", None).unwrap();
+    p.companion_opt_outs.push(companions::key(ModKind::Kiln, "worst-map-controls"));
+    let p = profile::save(&dirs, &p).unwrap();
+    let added = quick::add_to_profile_with(&dirs, &inst, &p.id, std::slice::from_ref(&g1), true, &mut NoProgress).unwrap();
+    assert_eq!(added.added.len(), 1, "{added:?}");
+    let p = profile::get(&dirs, &p.id).unwrap();
+    assert!(p.mods.kiln.is_empty(), "opted-out companion must not be auto-added");
+    assert_eq!(p.mods.greeneye[0].id, "unlock-map-markers");
+
+    // Paired batch update to 2.0.0 respects opt-out and keeps companion off while updating version and preserving config.
+    let cfg_rel = "config/worst-map-controls.json";
+    let cfg_bytes = br#"{"keys":{"map":"F9"}}"#;
+    put(&dirs.profile(&p.id), cfg_rel, cfg_bytes);
+    let imp2 = library::import(&dirs, &pair_files(&t.0, "2.0.0"), &mut NoProgress).unwrap();
+    let (s2, g2) = (by(&imp2, "worst-map-controls"), by(&imp2, "unlock-map-markers"));
+    quick::add_to_profile_with(&dirs, &inst, &p.id, &[g2.clone(), s2.clone()], true, &mut NoProgress).unwrap();
+    let p = profile::get(&dirs, &p.id).unwrap();
+    assert_eq!(p.mods.greeneye[0].version, "2.0.0");
+    assert!(p.mods.greeneye[0].enabled);
+    assert_eq!(p.mods.kiln[0].version, "2.0.0");
+    assert!(!p.mods.kiln[0].enabled, "opted-out companion stays disabled across paired batch update");
+    assert!(companions::is_opted_out(&p.companion_opt_outs, ModKind::Kiln, "worst-map-controls"));
+    assert_eq!(std::fs::read(dirs.profile(&p.id).join(cfg_rel)).unwrap(), cfg_bytes);
+
+    // Explicitly adding the companion alone re-enables it and clears the opt-out record.
+    quick::add_to_profile_with(&dirs, &inst, &p.id, std::slice::from_ref(&s2), true, &mut NoProgress).unwrap();
+    let p = profile::get(&dirs, &p.id).unwrap();
+    assert!(p.mods.kiln[0].enabled);
+    assert!(p.companion_opt_outs.is_empty(), "explicit companion enable clears opt-out");
+
+    // Also verify standalone companion without gameplay still emits warning.
+    let orphan = profile::create(&dirs, "Orphan", None).unwrap();
+    let mut orphan = profile::get(&dirs, &orphan.id).unwrap();
+    orphan.mods.kiln.push(profile::ProfileMod { id: s1.id.clone(), version: s1.version.clone(), hash: s1.hash.clone(), enabled: true });
+    let orphan = profile::save(&dirs, &orphan).unwrap();
+    let warns = companions::warnings(&dirs, &orphan.mods);
+    assert_eq!(warns.len(), 1, "{warns:?}");
+    assert!(warns[0].contains("greeneye:unlock-map-markers"), "{warns:?}");
+}

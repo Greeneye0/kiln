@@ -5,7 +5,7 @@ import { KIND_NAME, KIND_SHORT, KIND_TONE } from "../../api/kinds";
 import type { ModUpdateStatus } from "../../api/updates";
 import { useT } from "../../i18n";
 import { ModIcon, iconRef } from "../../shell/modIcons";
-import { crossEngineNames, rowLabel, type ModRow } from "../../shell/mods";
+import { companionIssueNote, crossEngineNames, rowLabel, type ModRow } from "../../shell/mods";
 import { UpdateBadge } from "../../shell/modUpdates";
 import { Badge, Button, IconButton, toast } from "../../ui";
 import { extractModDetails, hostOfUrl, safeExternalUrl } from "./details";
@@ -18,6 +18,20 @@ export interface ModDetailsActions {
   remove?: { disabled?: boolean; title?: string; onClick: () => void };
 }
 
+/** Optional power-user actions and context for a paired Kiln settings companion displayed inside `ModDetails`. */
+export interface ModDetailsCompanion {
+  updateStatus?: ModUpdateStatus;
+  folders?: FolderOffer;
+  onUseUpdate?: (ref: { version: string; hash: string }) => void;
+  toggle?: { label: string; disabled?: boolean; onClick: () => void };
+  configs?: { onClick: () => void };
+  updates?: { onClick: () => void };
+  changed?: { label: string; disabled?: boolean; onClick: () => void };
+  versions?: { label: string; disabled?: boolean; onClick: () => void }[];
+  rollbacks?: { label: string; disabled?: boolean; onClick: () => void }[];
+  removeOnly?: { disabled?: boolean; title?: string; onClick: () => void };
+}
+
 /** The panel's element id: the row's name button points at it (aria-controls) while it shows that row. */
 export const MOD_DETAILS_ID = "k-mod-details";
 
@@ -28,6 +42,7 @@ export interface ModDetailsProps {
   updateStatus: ModUpdateStatus | undefined;
   nexusEnabled: boolean;
   actions?: ModDetailsActions;
+  companion?: ModDetailsCompanion;
   /** Where the mod's folders are (pages/mods/openFolder.ts): Open folder, Open library copy, Open game folder. */
   folders?: FolderOffer;
   onClose: () => void;
@@ -49,6 +64,7 @@ export function ModDetails({
   updateStatus,
   nexusEnabled,
   actions,
+  companion,
   folders,
   onClose,
   onOpenUrl = api.appOpenUrl,
@@ -63,6 +79,29 @@ export function ModDetails({
   }, [row.key]);
 
   const info = extractModDetails(row, updateStatus, nexusEnabled);
+  const paired = row.pairedCompanion ?? null;
+  const pairedInfo = paired ? extractModDetails(paired, companion?.updateStatus, nexusEnabled) : null;
+  const pairedIssue = paired ? companionIssueNote(row, paired) : null;
+  const pairedStatusText = paired
+    ? pairedIssue
+      ? pairedIssue.text
+      : row.on
+        ? paired.on
+          ? t("companions.detailActive")
+          : row.companionOptedOut
+            ? t("companions.detailOptedOut")
+            : t("companions.detailOff")
+        : row.companionOptedOut
+          ? t("companions.detailOptedOut")
+          : t("companions.detailWithMod")
+    : null;
+  const pairedStatusTone = pairedIssue
+    ? pairedIssue.tone
+    : row.on && paired?.on
+      ? "ok"
+      : row.companionOptedOut
+        ? "idle"
+        : "info";
   const sharedNames = useMemo(() => crossEngineNames(rows ?? []), [rows]);
   const displayTitle = rowLabel(row, sharedNames);
   const sideText = sideLabel(t, info.side);
@@ -153,6 +192,80 @@ export function ModDetails({
         <p className="k-mod-detail-empty" data-testid="mod-details-empty">
           {info.found ? t("mods.details.foundEmpty") : t("mods.details.noDescription")}
         </p>
+      )}
+
+      {paired && pairedInfo && (
+        <section className="k-mod-detail-companion" data-testid="mod-details-companion" data-companion-key={paired.key}>
+          <div className="k-mod-detail-companion-head">
+            <h4>{t("companions.detailHeading")}</h4>
+            {pairedStatusText && (
+              <Badge tone={pairedStatusTone} title={pairedIssue?.title}>
+                {pairedStatusText}
+              </Badge>
+            )}
+          </div>
+          <div className="k-mod-detail-sub">
+            {pairedInfo.kind && (
+              <Badge tone={KIND_TONE[pairedInfo.kind]} title={KIND_NAME[pairedInfo.kind]}>
+                {KIND_SHORT[pairedInfo.kind]}
+              </Badge>
+            )}
+            <span className="k-mono k-mod-detail-ver" data-testid="mod-details-companion-id">{pairedInfo.id}</span>
+            {pairedInfo.version && <span className="k-mono k-mod-detail-ver" data-testid="mod-details-companion-version">{pairedInfo.version}</span>}
+            <UpdateBadge status={companion?.updateStatus} installed={paired.entry?.version} onUse={companion?.onUseUpdate} />
+          </div>
+          {pairedInfo.description && <p className="k-mod-detail-desc">{pairedInfo.description}</p>}
+          {companion && (
+            <div className="k-mod-detail-actions" role="group" aria-label={t("companions.detailHeading")}>
+              {companion.toggle && (
+                <Button size="s" variant="secondary" data-testid="companion-detail-toggle" disabled={companion.toggle.disabled} onClick={companion.toggle.onClick}>
+                  {companion.toggle.label}
+                </Button>
+              )}
+              {companion.changed && (
+                <Button size="s" variant="secondary" disabled={companion.changed.disabled} onClick={companion.changed.onClick}>
+                  {companion.changed.label}
+                </Button>
+              )}
+              {companion.configs && (
+                <Button size="s" variant="secondary" data-testid="companion-detail-configs" onClick={companion.configs.onClick}>
+                  {t("mods.list.configs")}
+                </Button>
+              )}
+              {companion.updates && (
+                <Button size="s" variant="secondary" onClick={companion.updates.onClick}>
+                  {t("mods.list.updates")}
+                </Button>
+              )}
+              {companion.versions?.map((v, i) => (
+                <Button key={`ver-${i}`} size="s" variant="secondary" disabled={v.disabled} onClick={v.onClick}>{v.label}</Button>
+              ))}
+              {companion.rollbacks?.map((rb, i) => (
+                <Button key={`rb-${i}`} size="s" variant="secondary" disabled={rb.disabled} onClick={rb.onClick}>{rb.label}</Button>
+              ))}
+              {companion.folders?.open && (
+                <Button size="s" variant="secondary" title={t("mods.list.openFolderHint")}
+                  onClick={() => openPath(companion.folders!.open!.path, companion.folders!.open!.base)}>
+                  {t("mods.list.openFolder")}
+                </Button>
+              )}
+              {companion.folders?.library && (
+                <Button size="s" variant="secondary" title={companion.folders.open ? t("mods.list.openLibraryHint") : t("mods.list.openLibraryNoFolderHint")}
+                  onClick={() => openPath(companion.folders!.library!)}>
+                  {t("mods.list.openLibrary")}
+                </Button>
+              )}
+              {companion.removeOnly && (
+                <Button size="s" variant="danger" data-testid="companion-detail-remove" disabled={companion.removeOnly.disabled} title={companion.removeOnly.title} onClick={companion.removeOnly.onClick}>
+                  {t("companions.detailRemoveOnly")}
+                </Button>
+              )}
+            </div>
+          )}
+          {pairedInfo.declarations.length > 0 && (
+            <IntegrationDetails row={paired} rows={rows} declarations={pairedInfo.declarations} previewWarnings={previewWarnings} />
+          )}
+        </section>
       )}
 
       {row.lastLibrary && (

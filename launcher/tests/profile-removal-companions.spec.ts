@@ -1,13 +1,18 @@
-// #317 field follow-up interactive flows (Desktop, keyboard and Steam Deck):
-//   (1) Removing gameplay while a declared settings companion stays behind explains what remains before confirmation
-//       (single, multi-select, already-installed off pair, removing both, opt-out);
-//   (2) Switching gameplay off while its declared settings stay on shows an actionable explanation and restores
-//       the exact pinned version (single toggle, keyboard Space, bulk/filtered Switch off + Undo, Deck A + Dialog);
-//   (3) Older undeclared same-name packages across engines are clearly distinguishable by real engine and id in
-//       list rows, details, and remove dialogs without grouping, auto-switching, or inferring settings/gameplay roles.
+// #317 single player-facing mod entry for `settingsFor` companions (Desktop, keyboard and Steam Deck):
+//   (1) Paired gameplay + Kiln settings companion renders as ONE row with compact "+ Kiln settings" badge
+//       and expandable details panel (version, id, independent toggle opt-out, remove settings only);
+//   (2) Toggling paired entry ON/OFF toggles both together, preserves exact pinned versions, respects explicit
+//       companion opt-outs across toggles and bulk/filtered switches + Undo, and never leaves companion active while off;
+//   (3) Removing paired entry removes both cleanly by default (single + multi-select), warns clearly when unchecking
+//       "Also remove paired Kiln settings", leaves unused-version removal untouched, and supports "Remove settings only";
+//   (4) Orphan/standalone companions stay visible as their own row with a clear missing-gameplay warning (and quick
+//       action to add/enable when target gameplay is in the Library, immediately collapsing into one paired entry);
+//   (5) Independent non-settingsFor mods (kiln:worst-map-hd) and older undeclared same-name cross-engine entries
+//       (Legacy Map) stay separate and never guess pairs by name.
 import { expect, test, type Page } from "@playwright/test";
 
 type Mods = Record<string, { id: string; version: string; enabled: boolean }[]>;
+type ProfileDto = { mods: Mods; companionOptOuts?: string[] };
 type Mock = { __kilnMock: { emit: (n: string, v: unknown) => void } };
 
 const api = <T,>(page: Page, fn: string, ...args: unknown[]) =>
@@ -15,8 +20,10 @@ const api = <T,>(page: Page, fn: string, ...args: unknown[]) =>
     const m = (await import("/src/api/commands.ts")) as unknown as Record<string, (...x: unknown[]) => Promise<unknown>>;
     return m[f as string](...(a as unknown[]));
   }, [fn, args] as const) as Promise<T>;
-const profileMods = async (page: Page) => (await api<{ mods: Mods }>(page, "profileGet", "ember-run")).mods;
+const profileState = async (page: Page) => api<ProfileDto>(page, "profileGet", "ember-run");
+const profileMods = async (page: Page) => (await profileState(page)).mods;
 const libraryKeys = async (page: Page) => (await api<{ kind: string; id: string }[]>(page, "libraryList")).map((e) => `${e.kind}/${e.id}`);
+const queueIdle = (page: Page) => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle);
 
 async function desktop(page: Page) {
   await page.goto("/?companions=1#/");
@@ -29,188 +36,256 @@ const rowByKey = (page: Page, key: string) => list(page).locator(`li.k-mod:has(b
 const selbar = (page: Page) => page.getByRole("toolbar", { name: "Selected mods" });
 
 test.describe("desktop", () => {
-  test("gap 1: removing gameplay warns before confirmation (single, already-installed off pair, multi-select); removing both or settings-only has no companion warning", async ({ page }) => {
+  test("paired single-entry rendering, toggle on/off, explicit opt-out, bulk/filtered Undo, and independent Worst Map HD", async ({ page }) => {
     await desktop(page);
 
-    // Single remove of enabled gameplay (Map · Greeneye · unlock-map-markers) while Settings · Map stays on.
-    await rowByKey(page, "greeneye/unlock-map-markers").getByRole("button", { name: "More for Map (Greeneye · unlock-map-markers)" }).click();
-    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
-    let dlg = page.getByRole("dialog", { name: "Remove Map (Greeneye · unlock-map-markers)?" });
-    await expect(dlg).toBeVisible();
-    await expect(dlg.getByTestId("remove-companion-warning")).toContainText(
-      "Settings · Map (Kiln · worst-map-controls) stays switched on as settings only and will not provide gameplay after Map (Greeneye · unlock-map-markers) is removed.",
-    );
-    // Cancel leaves everything untouched.
-    await dlg.getByRole("button", { name: "Cancel" }).click();
-    await expect(dlg).toBeHidden();
-    expect(await libraryKeys(page)).toContain("greeneye/unlock-map-markers");
+    // Paired Map renders as ONE entry (no separate worst-map-controls row, no .k-mod-pair wrapper).
+    const mapRow = rowByKey(page, "greeneye/unlock-map-markers");
+    await expect(mapRow).toBeVisible();
+    await expect(rowByKey(page, "kiln/worst-map-controls")).toHaveCount(0);
+    await expect(page.locator(".k-mod-pair")).toHaveCount(0);
+    await expect(mapRow.getByTestId("paired-companion-badge")).toHaveText("+ Kiln settings");
 
-    // Removing ONLY unused version 2.0.0 while 1.0.0 is pinned: no companion warning.
-    await rowByKey(page, "greeneye/unlock-map-markers").getByRole("button", { name: "More for Map (Greeneye · unlock-map-markers)" }).click();
+    // Paired Radiance (off in Library) also renders as ONE entry; toggling it ON adds & enables BOTH together.
+    const radRow = rowByKey(page, "greeneye/radiance");
+    await expect(radRow).toBeVisible();
+    await expect(rowByKey(page, "kiln/radiance-controls")).toHaveCount(0);
+    await expect(radRow.getByTestId("paired-companion-badge")).toHaveText("+ Kiln settings");
+    await radRow.getByRole("switch", { name: "Radiance" }).click();
+    await expect.poll(async () => {
+      const m = await profileMods(page);
+      return [
+        m.greeneye.find((x) => x.id === "radiance")?.enabled ?? false,
+        m.kiln.find((x) => x.id === "radiance-controls")?.enabled ?? false,
+      ];
+    }).toEqual([true, true]);
+
+    // Independent kiln:worst-map-hd stays its own completely separate entry without a settings badge.
+    const hdRow = rowByKey(page, "kiln/worst-map-hd");
+    await expect(hdRow).toBeVisible();
+    await expect(hdRow.getByTestId("paired-companion-badge")).toHaveCount(0);
+
+    // Toggling paired Map OFF via keyboard Space switches BOTH halves off together (never leaves companion active) and preserves pinned v1.0.0.
+    const mapSw = mapRow.getByRole("switch", { name: "Map" });
+    await mapSw.focus();
+    await page.keyboard.press("Space");
+    await expect(page.getByTestId("companion-off-notice")).toHaveCount(0);
+    await expect.poll(async () => {
+      const m = await profileMods(page);
+      return [
+        m.greeneye.find((x) => x.id === "unlock-map-markers"),
+        m.kiln.find((x) => x.id === "worst-map-controls"),
+      ];
+    }).toEqual([
+      expect.objectContaining({ version: "1.0.0", enabled: false }),
+      expect.objectContaining({ version: "1.0.0", enabled: false }),
+    ]);
+    await expect(rowByKey(page, "kiln/worst-map-controls")).toHaveCount(0);
+
+    // Toggling paired Map back ON switches BOTH halves back on together (still pinned v1.0.0).
+    await mapSw.click();
+    await expect.poll(async () => {
+      const m = await profileMods(page);
+      return [
+        m.greeneye.find((x) => x.id === "unlock-map-markers"),
+        m.kiln.find((x) => x.id === "worst-map-controls"),
+      ];
+    }).toEqual([
+      expect.objectContaining({ version: "1.0.0", enabled: true }),
+      expect.objectContaining({ version: "1.0.0", enabled: true }),
+    ]);
+
+    // Clicking "+ Kiln settings" badge opens ModDetails showing companion id, version, and independent opt-out toggle.
+    await mapRow.getByTestId("paired-companion-badge").click();
+    const details = page.getByTestId("mod-details");
+    const compSec = details.getByTestId("mod-details-companion");
+    await expect(compSec).toBeVisible();
+    await expect(compSec.getByTestId("mod-details-companion-id")).toHaveText("worst-map-controls");
+    await expect(compSec.getByTestId("mod-details-companion-version")).toHaveText("1.0.0");
+
+    // Explicit opt-out: turn off ONLY Kiln settings companion -> gameplay stays ON, badge updates to "Kiln settings off", opt-out persisted.
+    await compSec.getByTestId("companion-detail-toggle").click();
+    await expect(mapRow.getByTestId("paired-companion-badge")).toHaveText("Kiln settings off");
+    await expect.poll(async () => {
+      const st = await profileState(page);
+      return {
+        gameOn: st.mods.greeneye.find((x) => x.id === "unlock-map-markers")?.enabled,
+        compOn: st.mods.kiln.find((x) => x.id === "worst-map-controls")?.enabled,
+        optOuts: st.companionOptOuts ?? [],
+      };
+    }).toEqual({ gameOn: true, compOn: false, optOuts: ["kiln/worst-map-controls"] });
+
+    // Toggling the paired Map OFF and back ON respects the explicit companion opt-out (companion stays OFF!).
+    await mapSw.click();
+    await expect.poll(async () => (await profileMods(page)).greeneye.find((x) => x.id === "unlock-map-markers")?.enabled).toBe(false);
+    await mapSw.click();
+    await expect.poll(async () => {
+      const m = await profileMods(page);
+      return [
+        m.greeneye.find((x) => x.id === "unlock-map-markers")?.enabled,
+        m.kiln.find((x) => x.id === "worst-map-controls")?.enabled,
+      ];
+    }).toEqual([true, false]);
+    await expect(mapRow.getByTestId("paired-companion-badge")).toHaveText("Kiln settings off");
+
+    // Explicitly turning Kiln settings back ON clears opt-out and restores "+ Kiln settings".
+    await compSec.getByTestId("companion-detail-toggle").click();
+    await expect(mapRow.getByTestId("paired-companion-badge")).toHaveText("+ Kiln settings");
+    await expect.poll(async () => {
+      const st = await profileState(page);
+      return [st.mods.kiln.find((x) => x.id === "worst-map-controls")?.enabled, st.companionOptOuts ?? []];
+    }).toEqual([true, []]);
+    await page.keyboard.press("Escape");
+
+    // Filtered Shown off (Kind = Greeneye) switches off paired gameplay AND companion cleanly; Undo restores both pinned v1.0.0!
+    await page.getByRole("combobox", { name: "Kind" }).selectOption({ label: "Greeneye" });
+    await page.locator(".k-mods-more").click();
+    await page.getByRole("menuitem", { name: /^Shown off \(/ }).click();
+    await expect(page.getByTestId("companion-off-notice")).toHaveCount(0);
+    await expect.poll(async () => {
+      const m = await profileMods(page);
+      return [
+        m.greeneye.find((x) => x.id === "unlock-map-markers")?.enabled,
+        m.kiln.find((x) => x.id === "worst-map-controls")?.enabled,
+      ];
+    }).toEqual([false, false]);
+    await expect.poll(() => queueIdle(page)).toBe(true);
+    await page.locator(".k-mods-undo").getByRole("button", { name: "Undo" }).click();
+    await expect.poll(async () => {
+      const m = await profileMods(page);
+      return [
+        m.greeneye.find((x) => x.id === "unlock-map-markers"),
+        m.kiln.find((x) => x.id === "worst-map-controls"),
+      ];
+    }).toEqual([
+      expect.objectContaining({ version: "1.0.0", enabled: true }),
+      expect.objectContaining({ version: "1.0.0", enabled: true }),
+    ]);
+    await page.getByRole("combobox", { name: "Kind" }).selectOption({ label: "Every kind" });
+  });
+
+  test("paired removal removes both cleanly by default, warns if keeping companion, handles unused version & remove settings only", async ({ page }) => {
+    await desktop(page);
+
+    const mapRow = rowByKey(page, "greeneye/unlock-map-markers");
+
+    // Removing unused version 2.0.0 while 1.0.0 is pinned: no companion checkbox, no companion warning.
+    await mapRow.getByRole("button", { name: "More for Map" }).click();
     await page.getByRole("menuitem", { name: "Remove 2.0.0", exact: true }).click();
-    dlg = page.getByRole("dialog", { name: "Remove Map (Greeneye · unlock-map-markers) 2.0.0?" });
+    let dlg = page.getByRole("dialog", { name: "Remove Map 2.0.0?" });
     await expect(dlg).toBeVisible();
+    await expect(dlg.getByTestId("remove-include-companion")).toHaveCount(0);
     await expect(dlg.getByTestId("remove-companion-warning")).toHaveCount(0);
     await dlg.getByRole("button", { name: "Cancel" }).click();
 
-    // Already-installed off pair (Radiance): removing gameplay still explains settings stays in list.
-    await rowByKey(page, "greeneye/radiance").getByRole("button", { name: "More for Radiance (Greeneye · radiance)" }).click();
+    // Removing paired Radiance (both in Library, off): checked by default to remove both with NO warning; unchecking warns cleanly!
+    const radRow = rowByKey(page, "greeneye/radiance");
+    await radRow.getByRole("button", { name: "More for Radiance" }).click();
     await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
-    dlg = page.getByRole("dialog", { name: "Remove Radiance (Greeneye · radiance)?" });
-    await expect(dlg.getByTestId("remove-companion-warning")).toContainText(
-      "Settings · Radiance (Kiln · radiance-controls) stays in your list as settings only and will have no gameplay mod after Radiance (Greeneye · radiance) is removed.",
-    );
-    await dlg.getByRole("button", { name: "Cancel" }).click();
-
-    // Removing ONLY declared settings companion (deliberate opt-out): no companion warning.
-    await rowByKey(page, "kiln/worst-map-controls").getByRole("button", { name: "More for Settings · Map (Kiln · worst-map-controls)" }).click();
-    await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
-    dlg = page.getByRole("dialog", { name: "Remove Settings · Map (Kiln · worst-map-controls)?" });
-    await expect(dlg).toBeVisible();
+    dlg = page.getByRole("dialog", { name: "Remove Radiance?" });
+    const includeCb = dlg.getByTestId("remove-include-companion").locator("input[type='checkbox']");
+    await expect(includeCb).toBeChecked();
     await expect(dlg.getByTestId("remove-companion-warning")).toHaveCount(0);
-    await dlg.getByRole("button", { name: "Cancel" }).click();
+    await includeCb.uncheck();
+    await expect(dlg.getByTestId("remove-companion-warning")).toContainText("radiance-controls");
+    // Re-check and confirm: removes BOTH radiance AND radiance-controls cleanly!
+    await includeCb.check();
+    await expect(dlg.getByTestId("remove-companion-warning")).toHaveCount(0);
+    await dlg.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(dlg).toBeHidden();
+    await expect.poll(() => libraryKeys(page)).not.toContain("greeneye/radiance");
+    await expect.poll(() => libraryKeys(page)).not.toContain("kiln/radiance-controls");
 
-    // Multi-select removing gameplay + unrelated mod warns about left-behind settings.
-    await list(page).getByRole("checkbox", { name: "Select Map (Greeneye · unlock-map-markers)" }).click();
-    await list(page).getByRole("checkbox", { name: "Select Big Stacks" }).click();
+    // Multi-select Remove on paired Map + independent Worst Map HD expands to remove Map, worst-map-controls, and worst-map-hd with no warning.
+    await list(page).getByRole("checkbox", { name: "Select Map" }).click();
+    await list(page).getByRole("checkbox", { name: "Select Worst Map HD" }).click();
     await selbar(page).getByRole("button", { name: "Remove…" }).click();
-    dlg = page.getByRole("dialog", { name: "Remove 2 mods?" });
-    await expect(dlg.getByRole("list", { name: "Mods to remove" })).toContainText("Map (Greeneye · unlock-map-markers)");
-    await expect(dlg.getByTestId("remove-companion-warning")).toContainText("Settings · Map (Kiln · worst-map-controls) stays switched on");
-    await dlg.getByRole("button", { name: "Cancel" }).click();
-
-    // Multi-select removing BOTH gameplay and declared settings: no left-behind warning.
-    await list(page).getByRole("checkbox", { name: "Select Big Stacks" }).click(); // unselect Big Stacks
-    await list(page).getByRole("checkbox", { name: "Select Settings · Map (Kiln · worst-map-controls)" }).click();
-    await selbar(page).getByRole("button", { name: "Remove…" }).click();
-    dlg = page.getByRole("dialog", { name: "Remove 2 mods?" });
+    dlg = page.getByRole("dialog", { name: "Remove 3 mods?" });
     await expect(dlg.getByRole("list", { name: "Mods to remove" })).toContainText("Map (Greeneye · unlock-map-markers)");
     await expect(dlg.getByRole("list", { name: "Mods to remove" })).toContainText("Settings · Map (Kiln · worst-map-controls)");
+    await expect(dlg.getByRole("list", { name: "Mods to remove" })).toContainText("Worst Map HD");
     await expect(dlg.getByTestId("remove-companion-warning")).toHaveCount(0);
     await dlg.getByRole("button", { name: "Cancel" }).click();
     await selbar(page).getByRole("button", { name: "Clear" }).click();
 
-    // Confirming single removal of gameplay removes ONLY gameplay; declared settings stays and warns.
-    await rowByKey(page, "greeneye/unlock-map-markers").getByRole("button", { name: "More for Map (Greeneye · unlock-map-markers)" }).click();
+    // Unchecking "Also remove paired Kiln settings" on Map and confirming removes ONLY gameplay, leaving worst-map-controls visible as an orphan warning row!
+    await mapRow.getByRole("button", { name: "More for Map" }).click();
     await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
-    dlg = page.getByRole("dialog", { name: "Remove Map (Greeneye · unlock-map-markers)?" });
+    dlg = page.getByRole("dialog", { name: "Remove Map?" });
+    await dlg.getByTestId("remove-include-companion").locator("input[type='checkbox']").uncheck();
+    await expect(dlg.getByTestId("remove-companion-warning")).toContainText("Settings · Map (Kiln · worst-map-controls) stays switched on");
     await dlg.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(dlg).toBeHidden();
     await expect.poll(() => libraryKeys(page)).not.toContain("greeneye/unlock-map-markers");
     expect(await libraryKeys(page)).toContain("kiln/worst-map-controls");
-    await expect(rowByKey(page, "kiln/worst-map-controls")).toContainText("Settings only");
+    const orphanMapCtrl = rowByKey(page, "kiln/worst-map-controls");
+    await expect(orphanMapCtrl).toBeVisible();
+    await expect(orphanMapCtrl).toContainText("Settings only");
   });
 
-  test("gap 2: switching pinned gameplay off shows actionable explanation and restores exact pinned version (keyboard, inline restore, deliberate opt-out, bulk Undo)", async ({ page }) => {
+  test("orphan companion shows missing-gameplay warning & quick action to pair, while undeclared Legacy Map stays separate", async ({ page }) => {
     await desktop(page);
 
-    // Keyboard Space on gameplay switch turns it off while leaving Settings · Map on.
-    const sw = rowByKey(page, "greeneye/unlock-map-markers").getByRole("switch", { name: "Map (Greeneye · unlock-map-markers)" });
-    await sw.focus();
-    await page.keyboard.press("Space");
+    // 1. Standalone orphan without gameplay in Library (deshrouded-controls): visible with warning naming greeneye:deshrouded, no fake restore button.
+    const orphanMissing = rowByKey(page, "kiln/deshrouded-controls");
+    await expect(orphanMissing).toBeVisible();
+    await expect(orphanMissing).toContainText("Settings · Deshrouded");
+    await expect(orphanMissing).toContainText("Settings only. Import or enable greeneye:deshrouded for gameplay.");
+    await expect(orphanMissing.getByTestId("companion-restore")).toHaveCount(0);
 
-    const notice = page.getByTestId("companion-off-notice");
-    await expect(notice).toBeVisible();
-    await expect(notice).toContainText("Map (Greeneye · unlock-map-markers) is off");
-    await expect(notice).toContainText("Settings · Map (Kiln · worst-map-controls) is still on as settings only");
-    await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: false });
+    // 2. Orphan companion whose target gameplay IS in Library (teleport-controls): visible with warning + Turn on quick action;
+    //    clicking Turn on adds & enables greeneye:embervale-teleport and immediately collapses both into ONE paired entry!
+    const orphanInLib = rowByKey(page, "kiln/teleport-controls");
+    await expect(orphanInLib).toBeVisible();
+    await expect(orphanInLib).toContainText("Settings only");
+    const quickBtn = orphanInLib.getByTestId("companion-restore");
+    await expect(quickBtn).toContainText("Turn on Embervale Teleport (Greeneye · embervale-teleport)");
+    await quickBtn.click();
 
-    // Restore via Turn back on preserves exact pinned 1.0.0 (not 2.0.0) and dismisses the strip.
-    await notice.getByTestId("companion-off-restore").click();
-    await expect(notice).toHaveCount(0);
-    await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: true });
+    await expect(rowByKey(page, "kiln/teleport-controls")).toHaveCount(0);
+    const pairedTp = rowByKey(page, "greeneye/embervale-teleport");
+    await expect(pairedTp).toBeVisible();
+    await expect(pairedTp.getByTestId("paired-companion-badge")).toHaveText("+ Kiln settings");
+    await expect.poll(async () => {
+      const m = await profileMods(page);
+      return [
+        m.greeneye.find((x) => x.id === "embervale-teleport")?.enabled,
+        m.kiln.find((x) => x.id === "teleport-controls")?.enabled,
+      ];
+    }).toEqual([true, true]);
 
-    // Deliberate opt-out: switch off, click OK to dismiss strip -> gameplay stays off, settings row keeps inline Turn on button.
-    await sw.click();
-    await expect(notice).toBeVisible();
-    await notice.getByTestId("companion-off-dismiss").click();
-    await expect(notice).toHaveCount(0);
-    const inlineRestore = rowByKey(page, "kiln/worst-map-controls").getByTestId("companion-restore");
-    await expect(inlineRestore).toContainText("Turn on Map (Greeneye · unlock-map-markers)");
-    await inlineRestore.click();
-    await expect(inlineRestore).toHaveCount(0);
-    await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: true });
+    // Power-user "Remove settings only" from Details removes ONLY teleport-controls, leaving embervale-teleport intact with no badge.
+    await pairedTp.getByTestId("paired-companion-badge").click();
+    await page.getByTestId("companion-detail-remove").click();
+    const rmOnlyDlg = page.getByRole("dialog", { name: /Remove Settings · Embervale Teleport/ });
+    await expect(rmOnlyDlg).toBeVisible();
+    await expect(rmOnlyDlg.getByTestId("remove-companion-warning")).toHaveCount(0);
+    await rmOnlyDlg.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(rmOnlyDlg).toBeHidden();
+    await expect.poll(() => libraryKeys(page)).not.toContain("kiln/teleport-controls");
+    expect(await libraryKeys(page)).toContain("greeneye/embervale-teleport");
+    await expect(pairedTp.getByTestId("paired-companion-badge")).toHaveCount(0);
 
-    // Multi-select Switch off on gameplay only -> strip explains settings left behind; resolving via inline Turn on clears the stale persistent strip!
-    await list(page).getByRole("checkbox", { name: "Select Map (Greeneye · unlock-map-markers)" }).click();
-    await selbar(page).getByRole("button", { name: "Switch off" }).click();
-    await expect(notice).toBeVisible();
-    await expect(notice).toContainText("Switched 1 mod off");
-    await expect(notice).toContainText("Settings · Map (Kiln · worst-map-controls) is still on as settings only");
-    await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
-    await rowByKey(page, "kiln/worst-map-controls").getByTestId("companion-restore").click();
-    await expect(notice).toHaveCount(0);
-    await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: true });
-
-    // Multi-select Switch off of gameplay + another mod -> resolving ONLY the gameplay companion drops the stale companion warning while keeping plain Undo for the other mod.
-    await list(page).getByRole("checkbox", { name: "Select More Hotbars" }).click();
-    await selbar(page).getByRole("button", { name: "Switch off" }).click();
-    await expect(notice).toBeVisible();
-    await expect(notice).toContainText("Switched 2 mods off");
-    await expect(notice).toContainText("Settings · Map (Kiln · worst-map-controls) is still on as settings only");
-    await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
-    // Turning gameplay back on via inline button clears the stale companion warning (data-testid="companion-off-notice" gone) while Undo stays for More Hotbars.
-    await rowByKey(page, "kiln/worst-map-controls").getByTestId("companion-restore").click();
-    await expect(notice).toHaveCount(0);
-    const plainUndo = page.locator(".k-mods-undo").filter({ hasText: "Switched 2 mods off" });
-    await expect(plainUndo).toBeVisible();
-    await expect(plainUndo).not.toContainText("settings only");
-    await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
-    await plainUndo.getByRole("button", { name: "Undo" }).click();
-    await expect.poll(async () => (await profileMods(page)).kiln.find((m) => m.id === "more-hotbars")?.enabled).toBe(true);
-    await selbar(page).getByRole("button", { name: "Clear" }).click();
-
-    // Filtered Shown off (Kind = Greeneye hides Kiln Settings · Map) still catches hidden settings companion and Undo restores exact pinned v1.0.0.
-    await page.getByRole("combobox", { name: "Kind" }).selectOption({ label: "Greeneye" });
-    await page.locator(".k-mods-more").click();
-    await page.getByRole("menuitem", { name: /^Shown off \(/ }).click();
-    await expect(notice).toBeVisible();
-    await expect(notice).toContainText("Settings · Map (Kiln · worst-map-controls) is still on as settings only");
-    await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
-    await notice.getByTestId("companion-off-restore").click();
-    await expect(notice).toHaveCount(0);
-    await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: true });
-    await page.getByRole("combobox", { name: "Kind" }).selectOption({ label: "Every kind" });
-
-    // Switching declared settings off (deliberate opt-out of settings): no warning strip.
-    await rowByKey(page, "kiln/worst-map-controls").getByRole("switch", { name: "Settings · Map (Kiln · worst-map-controls)" }).click();
-    await expect(notice).toHaveCount(0);
-  });
-
-  test("gap 3: older undeclared same-name entries across engines are clearly distinguishable without inferring roles or dependencies", async ({ page }) => {
-    await desktop(page);
-
+    // 3. Older undeclared same-name entries across engines (Legacy Map): stay two separate rows, clearly distinguishable without inferring roles.
     const geRow = rowByKey(page, "greeneye/legacy-map-core");
     const kilnRow = rowByKey(page, "kiln/legacy-map-ui");
     await expect(geRow).toContainText("Legacy Map");
     await expect(geRow).toContainText("Greeneye · legacy-map-core");
     await expect(kilnRow).toContainText("Legacy Map");
     await expect(kilnRow).toContainText("Kiln · legacy-map-ui");
-    await expect(geRow).not.toContainText("Settings");
-    await expect(kilnRow).not.toContainText("Settings");
+    await expect(geRow.getByTestId("paired-companion-badge")).toHaveCount(0);
+    await expect(kilnRow.getByTestId("paired-companion-badge")).toHaveCount(0);
 
-    // Not visually grouped in a .k-mod-pair container.
-    await expect(page.locator(".k-mod-pair", { hasText: "Legacy Map" })).toHaveCount(0);
-
-    // Switching Greeneye Legacy Map off shows NO companion warning and leaves Kiln Legacy Map untouched.
     await geRow.getByRole("switch", { name: "Legacy Map (Greeneye · legacy-map-core)" }).click();
     await expect(page.getByTestId("companion-off-notice")).toHaveCount(0);
     await expect.poll(async () => (await profileMods(page)).kiln.find((m) => m.id === "legacy-map-ui")?.enabled).toBe(true);
 
-    // Details panel shows real engine + id.
-    await geRow.locator("button.k-mod-name").click();
-    const details = page.getByTestId("mod-details");
-    await expect(details).toContainText("Legacy Map (Greeneye · legacy-map-core)");
-    await page.keyboard.press("Escape");
-
-    // Single Remove shows factual engine/id and same-name note (never claiming settings/gameplay).
     await geRow.getByRole("button", { name: "More for Legacy Map (Greeneye · legacy-map-core)" }).click();
     await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
     const dlg = page.getByRole("dialog", { name: "Remove Legacy Map (Greeneye · legacy-map-core)?" });
     await expect(dlg.getByTestId("remove-companion-warning")).toHaveCount(0);
     const sameNote = dlg.getByTestId("remove-same-name-note");
     await expect(sameNote).toContainText("Legacy Map (Kiln · legacy-map-ui)");
-    await expect(sameNote).toContainText("Legacy Map (Greeneye · legacy-map-core)");
     expect((await sameNote.innerText()).toLowerCase()).not.toMatch(/settings|gameplay/);
     await page.keyboard.press("Escape");
     await expect(dlg).toBeHidden();
@@ -227,51 +302,74 @@ test.describe("Deck", () => {
     await page.waitForTimeout(60);
   };
 
-  test("Deck Mods distinguishes same-name entries, warns on remove before confirm, and offers controller notice + restore on switch-off", async ({ page }) => {
+  test("Deck Mods collapses paired entries, toggles both on A, manages opt-out on Y, removes cleanly on X, and restores orphan companions", async ({ page }) => {
     await page.goto("/?deck=steamdeck&companions=1#/deck/mods");
     await expect(page.locator('[data-deck-screen="mods"]')).toBeVisible();
 
     const geMap = page.locator('[data-deck-id="mod-greeneye-unlock-map-markers"]');
     const kilnLegacy = page.locator('[data-deck-id="mod-kiln-legacy-map-ui"]');
     const geLegacy = page.locator('[data-deck-id="mod-greeneye-legacy-map-core"]');
-    await expect(geMap).toContainText("Map (Greeneye · unlock-map-markers)");
+    await expect(geMap).toBeVisible();
+    await expect(geMap).toContainText("+ Kiln settings");
+    await expect(page.locator('[data-deck-id="mod-kiln-worst-map-controls"]')).toHaveCount(0);
+    await expect(page.locator('[data-deck-id="mod-kiln-worst-map-hd"]')).toBeVisible();
     await expect(geLegacy).toContainText("Legacy Map (Greeneye · legacy-map-core)");
     await expect(kilnLegacy).toContainText("Legacy Map (Kiln · legacy-map-ui)");
 
-    // Pressing A on gameplay opens controller notice dialog with Turn back on focused; pressing A restores pinned 1.0.0.
+    // Pressing A on paired Map toggles BOTH off together (preserving pinned 1.0.0) and back on together!
     await geMap.focus();
     await pad(page, "a");
-    const notice = page.locator('[data-deck-dialog="notice"]');
-    await expect(notice).toBeVisible();
-    await expect(notice).toContainText("Settings · Map (Kiln · worst-map-controls) is still on as settings only");
-    await expect(notice.getByRole("button", { name: "Turn back on" })).toBeFocused();
-    await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
+    await expect(page.locator('[data-deck-dialog="notice"]')).toHaveCount(0);
+    await expect.poll(async () => {
+      const m = await profileMods(page);
+      return [
+        m.greeneye.find((x) => x.id === "unlock-map-markers"),
+        m.kiln.find((x) => x.id === "worst-map-controls"),
+      ];
+    }).toEqual([
+      expect.objectContaining({ version: "1.0.0", enabled: false }),
+      expect.objectContaining({ version: "1.0.0", enabled: false }),
+    ]);
     await pad(page, "a");
-    await expect(notice).toHaveCount(0);
-    await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: true });
+    await expect.poll(async () => {
+      const m = await profileMods(page);
+      return [
+        m.greeneye.find((x) => x.id === "unlock-map-markers")?.enabled,
+        m.kiln.find((x) => x.id === "worst-map-controls")?.enabled,
+      ];
+    }).toEqual([true, true]);
 
-    // Deliberate opt-out with B keeps gameplay off and shows restore DeckButton above the list.
+    // Pressing Y on paired Map opens Kiln settings dialog; toggling companion opts out cleanly and survives toggle off/on!
     await geMap.focus();
+    await pad(page, "y");
+    const compDlg = page.locator('[data-deck-dialog="companion"]');
+    await expect(compDlg).toBeVisible();
+    await compDlg.locator('[data-deck-id="companion-toggle"]').focus();
     await pad(page, "a");
-    await expect(notice).toBeVisible();
+    await expect(geMap).toContainText("Kiln settings off");
     await pad(page, "b");
-    await expect(notice).toHaveCount(0);
-    const restoreBtn = page.locator('[data-deck-id="restore-greeneye-unlock-map-markers"]');
-    await expect(restoreBtn).toContainText("Turn on Map (Greeneye · unlock-map-markers)");
-    await restoreBtn.focus();
-    await pad(page, "a");
-    await expect(restoreBtn).toHaveCount(0);
-    await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: true });
+    await expect(compDlg).toHaveCount(0);
 
-    // Pressing X on gameplay shows declared settings-left-behind warning BEFORE confirmation; B cancels cleanly.
+    // Pressing X on paired Map removes both by default (no warning); toggling off "Also remove paired Kiln settings" shows warning!
     await geMap.focus();
     await pad(page, "x");
     const rmDlg = page.locator('[data-deck-dialog="remove"]');
     await expect(rmDlg).toBeVisible();
-    await expect(rmDlg).toContainText("Remove Map (Greeneye · unlock-map-markers)?");
-    await expect(rmDlg.getByTestId("remove-companion-warning")).toContainText("Settings · Map (Kiln · worst-map-controls) stays switched on");
+    await expect(rmDlg.getByTestId("remove-companion-warning")).toHaveCount(0);
+    await rmDlg.locator('[data-deck-id="remove-companion-toggle"]').focus();
+    await pad(page, "a");
+    await expect(rmDlg.getByTestId("remove-companion-warning")).toContainText("worst-map-controls");
     await pad(page, "b");
     await expect(rmDlg).toHaveCount(0);
+
+    // Orphan teleport-controls shows controller-focusable Turn on button above list; pressing A pairs them into one row!
+    const restoreBtn = page.locator('[data-deck-id="restore-greeneye-embervale-teleport"]');
+    await expect(restoreBtn).toBeVisible();
+    await restoreBtn.focus();
+    await pad(page, "a");
+    await expect(restoreBtn).toHaveCount(0);
+    await expect(page.locator('[data-deck-id="mod-kiln-teleport-controls"]')).toHaveCount(0);
+    await expect(page.locator('[data-deck-id="mod-greeneye-embervale-teleport"]')).toContainText("+ Kiln settings");
 
     // Pressing X on undeclared Legacy Map shows factual same-name note with no settings/gameplay claim.
     await geLegacy.focus();
@@ -283,31 +381,5 @@ test.describe("Deck", () => {
     expect((await sameNote.innerText()).toLowerCase()).not.toMatch(/settings|gameplay/);
     await pad(page, "b");
     await expect(rmDlg).toHaveCount(0);
-
-    // Deck multi-select (L2 + R2): Switch off gameplay warns in persistent notice with Undo; Remove… warns before confirm.
-    await geMap.focus();
-    await pad(page, "lt");
-    await pad(page, "rt");
-    const selMenu = page.locator('[data-deck-dialog="selected"]');
-    await expect(selMenu).toBeVisible();
-    await selMenu.locator('[data-deck-id="sel-off"]').focus();
-    await pad(page, "a");
-    await expect(notice).toBeVisible();
-    await expect(notice).toContainText("Settings · Map (Kiln · worst-map-controls) is still on as settings only");
-    await expect.poll(async () => page.evaluate(async () => (await import("/src/pages/profiles/useProfileEdit.ts")).profileQueueState("ember-run").idle)).toBe(true);
-    await notice.getByRole("button", { name: "Undo" }).focus();
-    await pad(page, "a");
-    await expect(notice).toHaveCount(0);
-    await expect.poll(async () => (await profileMods(page)).greeneye.find((m) => m.id === "unlock-map-markers")).toMatchObject({ version: "1.0.0", enabled: true });
-
-    await pad(page, "rt");
-    await expect(selMenu).toBeVisible();
-    await selMenu.locator('[data-deck-id="sel-remove"]').focus();
-    await pad(page, "a");
-    const rmMany = page.locator('[data-deck-dialog="remove-many"]');
-    await expect(rmMany).toBeVisible();
-    await expect(rmMany.getByTestId("remove-companion-warning")).toContainText("Settings · Map (Kiln · worst-map-controls) stays switched on");
-    await pad(page, "b");
-    await expect(rmMany).toHaveCount(0);
   });
 });
