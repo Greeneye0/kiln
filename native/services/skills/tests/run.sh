@@ -38,13 +38,14 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   -I"$here/.." -I"$here/../../../core/abi" "$here/test_client_view.cpp" -o "$out/test_client_view"
 "$out/test_client_view"
 # client_view.cpp itself against a fake client world (review 31.13): cross-built (native/build.sh), run under plain Wine
-"$here/../../../build.sh" skills-client-view-native-test >/dev/null
+"$here/../../../build.sh" skills-client-view-native-test skills-look-native-test >/dev/null
 export WINEPREFIX=$KILN_OUT/skills-tests-pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winedbg.exe=d"
 # no window may reach the desktop: an unset WAYLAND_DISPLAY means the desktop's wayland-0
 unset DISPLAY; export WAYLAND_DISPLAY=kiln-no-display
 mkdir -p "$WINEPREFIX"
 [[ -f $WINEPREFIX/system.reg ]] || wine wineboot -i >/dev/null 2>&1
 wine "$KILN_OUT/cmake/bin/skills-tests/skills-client-view-native-test.exe"
+wine "$KILN_OUT/cmake/bin/skills-tests/skills-look-native-test.exe"
 if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/client_view_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
 else

@@ -2226,6 +2226,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->id = kstr(KILN_SKILLS_SERVICE);
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;
+    info->on_unload = [](void*) { look::shutdown_labels(); };
     int64_t v = 0;
     if (cst("skills/tree.data", &v)) L.data = v;
     if (cst("skills/tree.guid", &v)) L.guid = v;
@@ -2287,5 +2288,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     KilnHandle h = 0;
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     api->subscribe_world(owner, &on_world, nullptr, &h);
-    return api->register_service(owner, kstr(KILN_SKILLS_SERVICE), &kTable);
+    const KilnResult rc = api->register_service(owner, kstr(KILN_SKILLS_SERVICE), &kTable);
+    if (rc != KILN_OK) look::shutdown_labels();  // a failed registration gets no on_unload
+    return rc;
 }

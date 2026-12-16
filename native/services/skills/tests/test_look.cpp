@@ -514,6 +514,12 @@ public:
         return at;
     }
 
+    LabelMemory::Release releaser() {
+        return [this](uintptr_t at) {
+            if (ours.erase(at) != 1 || used.erase(at) != 1) check(false, "released an unowned reservation");
+        };
+    }
+
     bool commit(uintptr_t at, uintptr_t n) override {
         ++commits;
         if (fail_commit) return false;
@@ -616,7 +622,7 @@ void near_arena() {
             NearLogs clg, slg;
             kc::nearmem::NearMemory content(sp, kc::nearmem::Config{}, clg.sink());
             content.boot();
-            LabelMemory skills(sp, slg.sink());  // deliberately unbooted
+            LabelMemory skills(sp, slg.sink(), sp.releaser());  // deliberately unbooted
             for (int i = 0; i < 319; ++i) {
                 const uintptr_t target = kFront + 0x10000000ull + static_cast<uintptr_t>(i) * 0x400000ull;
                 content.alloc(target, 256 * KB - 16);
@@ -636,7 +642,7 @@ void near_arena() {
             sp.front_hint = kFront;
             NearLogs clg, slg;
             kc::nearmem::NearMemory content(sp, kc::nearmem::Config{}, clg.sink());
-            LabelMemory skills(sp, slg.sink());
+            LabelMemory skills(sp, slg.sink(), sp.releaser());
 
             if (order == 0) {
                 content.boot();
@@ -650,7 +656,7 @@ void near_arena() {
 
             check(sp.commits == 0 && sp.committed_bytes == 0,
                   tag + ": boot reserves VA only (0 bytes committed when no mod defines labels)");
-            check(slg.has("1 MB set aside at 0000000077F00000", 0) &&
+            check(slg.has("1 MB set aside at 000000006FF00000", 0) &&
                       slg.has("7 arena(s) of 1 MB set aside above 4 GB", 0) && !slg.has(" 0 MB", 0),
                   tag + ": boot logs accurate 1 MB arena sizes");
             if (order != 2) {
@@ -721,7 +727,7 @@ void near_arena() {
             sp.take(kFront + def.ladder_stride, 64 * MB);
             NearLogs clg, slg;
             kc::nearmem::NearMemory content(sp, def, clg.sink());
-            LabelMemory skills(sp, slg.sink());
+            LabelMemory skills(sp, slg.sink(), sp.releaser());
             content.boot();
             skills.boot();
             sp.fill(kFront - 4 * GB, kFront + 24 * GB, 4 * MB);
@@ -742,11 +748,11 @@ void near_arena() {
             sp.front_hint = 0x10030000;
             NearLogs clg, slg;
             kc::nearmem::NearMemory content(sp, kc::nearmem::Config{}, clg.sink());
-            LabelMemory skills(sp, slg.sink());
+            LabelMemory skills(sp, slg.sink(), sp.releaser());
             content.boot();
             skills.boot();
             check(sp.is_free(0x50030000, 490 * MB),
-                  mode + ": Wine 490 MiB low mapping remains contiguous below 0x77F00000");
+                  mode + ": Wine 490 MiB low mapping remains contiguous below 0x6FF00000");
             sp.fill(0x10000, 0x100000000ull, 4 * MB);
             const uint64_t q_before = sp.queries;
             int32_t rel = 0;
@@ -754,17 +760,30 @@ void near_arena() {
             const uintptr_t p = skills.alloc_rows(low_hdr, 13, kRowSize, nullptr, &rel);
             check(p != 0 && static_cast<uintptr_t>(static_cast<intptr_t>(low_hdr) + rel) == p &&
                       sp.queries == q_before && slg.warnings() == 0,
-                  mode + ": low-4 GB UI bundle served from 0x77F00000 boot arena without scanning");
+                  mode + ": low-4 GB UI bundle served from 0x6FF00000 boot arena without scanning");
 
-            // Fallback when 0x77F00000 is taken.
+            // Fallback when 0x6FF00000 is taken.
             SimSpace sp2;
             sp2.wine_pages = wine;
-            sp2.take(0x77F00000, 64 * KB);
+            sp2.take(0x6FF00000, 64 * KB);
             NearLogs slg2;
-            LabelMemory skills2(sp2, slg2.sink());
+            LabelMemory skills2(sp2, slg2.sink(), sp2.releaser());
             skills2.boot();
-            check(!skills2.raw().arenas().empty() && skills2.raw().arenas().front().base == 0x6FF00000,
-                  mode + ": taken 0x77F00000 falls back to 0x6FF00000");
+            check(!skills2.raw().arenas().empty() && skills2.raw().arenas().front().base == 0x6FE00000,
+                  mode + ": taken 0x6FF00000 falls back to 0x6FE00000");
+
+            // If content's first choice is occupied it needs all 128 MiB ending at 0x78000000.
+            SimSpace sp3;
+            sp3.wine_pages = wine;
+            sp3.front_hint = 0x10030000;
+            sp3.take(0x78000000, 64 * KB);
+            LabelMemory first(sp3, slg.sink(), sp3.releaser());
+            first.boot();
+            kc::nearmem::NearMemory second(sp3, kc::nearmem::Config{}, clg.sink());
+            second.boot();
+            check(!second.arenas().empty() && second.arenas().front().base == 0x70000000 &&
+                      sp3.is_free(0x50030000, 490 * MB),
+                  mode + ": skills first leaves content's second low candidate and Wine mapping intact");
         }
 
         // 5. Clean reset / re-init, invalid inputs, and exhaustion fallback.
@@ -773,14 +792,16 @@ void near_arena() {
             sp.wine_pages = wine;
             sp.front_hint = kFront;
             NearLogs slg;
-            LabelMemory skills(sp, slg.sink());
+            LabelMemory skills(sp, slg.sink(), sp.releaser());
             check(skills.boot() && skills.booted() && !skills.raw().arenas().empty(),
                   mode + ": initial boot reserves arenas");
+            const auto original = sp.ours;
             skills.reset();
-            check(!skills.booted() && skills.raw().arenas().empty() && skills.raw().chunks().empty(),
-                  mode + ": reset clears allocator state cleanly");
-            check(skills.boot() && skills.booted() && !skills.raw().arenas().empty(),
-                  mode + ": re-init after reset reserves fresh arenas");
+            check(!skills.booted() && skills.raw().arenas().empty() && skills.raw().chunks().empty() &&
+                      sp.ours.empty() && sp.used.empty(),
+                  mode + ": reset releases all boot reservations, including spares");
+            check(skills.boot() && skills.booted() && sp.ours == original,
+                  mode + ": re-init after reset can reserve the same addresses");
 
             check(skills.alloc_rows(0, 13, kRowSize) == 0 && skills.alloc_rows(kHeader, 13, 0) == 0 &&
                       skills.alloc_rows(kHeader, SIZE_MAX, kRowSize) == 0,
@@ -799,6 +820,23 @@ void near_arena() {
             const uintptr_t fail_commit = skills.alloc_rows(kHeader, 13, kRowSize);
             check(fail_commit == 0 && slg.has("refused to commit", 1),
                   mode + ": commit failure returns 0 cleanly and logs refusal");
+            sp.fail_commit = false;
+            const uintptr_t other = kFar + 8 * GB;
+            check(skills.alloc_rows(other, 13, kRowSize) && sp.ours.size() > original.size(),
+                  mode + ": out-of-ladder target uses a runtime reservation");
+            skills.reset();
+            check(sp.ours.empty() && !sp.is_free(kFar, MB),
+                  mode + ": reset releases runtime arenas too, leaving unrelated reservations alone");
+        }
+        {
+            SimSpace sp;
+            sp.wine_pages = wine;
+            sp.front_hint = kFront;
+            NearLogs slg;
+            LabelMemory skills(sp, slg.sink(), sp.releaser());
+            skills.boot();
+            check(!skills.alloc_rows(kHeader, SIZE_MAX, 1) && !sp.commits,
+                  mode + ": 16-byte alignment overflow is refused before allocating");
         }
     }
 
