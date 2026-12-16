@@ -10,7 +10,7 @@ import * as api from "../api/commands";
 import type { LibraryRef, ModKind, Profile, ProfileSummary, SettingsRemoval } from "../api/commands";
 import { useProfiles } from "../api/hooks";
 import { NOT_RUNNING_KINDS } from "../api/kinds";
-import { names, rowLabel, sameNameCounterparts, type CompanionPair, type ModRow } from "./mods";
+import { hasCompanionOptOut, names, rowLabel, sameNameCounterparts, setCompanionOptOut, type CompanionPair, type ModRow } from "./mods";
 import { forgetSelected } from "./selection";
 import { t } from "../i18n";
 
@@ -18,13 +18,51 @@ export interface RemoveTarget {
   row: ModRow;
   /** One Library version; null: the whole mod. */
   version: string | null;
+  /** Paired Kiln settings companion eligible to be removed cleanly alongside the gameplay mod. */
+  companion?: ModRow | null;
 }
 
-/** The Library versions a removal takes out. */
+/** The Library versions a removal takes out (primary row only). */
 export function refsOf(target: RemoveTarget | null): LibraryRef[] {
   const lib = target?.row.lib;
   if (!target || !lib) return [];
   return lib.versions.filter((v) => target.version === null || v.version === target.version).map((v) => ({ kind: lib.kind, id: lib.id, version: v.version, hash: v.hash }));
+}
+
+/** True when `target` carries a removable paired companion and is not merely deleting an unused version. */
+export function hasPairedRemoval(target: RemoveTarget | null): boolean {
+  return !!target?.companion && removable(target.companion) && !isUnusedVersionRemoval(target);
+}
+
+/** The rows actually removed by `target` given `includeCompanion`. */
+export function effectiveRemoveRows(target: RemoveTarget | null, includeCompanion = true): ModRow[] {
+  if (!target) return [];
+  if (includeCompanion && hasPairedRemoval(target) && target.companion) return [target.row, target.companion];
+  return [target.row];
+}
+
+/** All Library versions removed by `target` (including its paired companion when `includeCompanion` is true). */
+export function refsOfTarget(target: RemoveTarget | null, includeCompanion = true): LibraryRef[] {
+  const primary = refsOf(target);
+  if (!target || !includeCompanion || !hasPairedRemoval(target) || !target.companion) return primary;
+  return [...primary, ...refsOf({ row: target.companion, version: null })];
+}
+
+/** Expands selected rows so paired entries remove both gameplay and their removable Kiln settings companion cleanly. */
+export function expandPairedRemovals(rows: readonly ModRow[]): ModRow[] {
+  const seen = new Set<string>();
+  const out: ModRow[] = [];
+  const push = (r: ModRow) => {
+    if (!seen.has(r.key) && removable(r)) {
+      seen.add(r.key);
+      out.push(r);
+    }
+  };
+  for (const r of rows) {
+    push(r);
+    if (r.pairedCompanion) push(r.pairedCompanion);
+  }
+  return out;
 }
 
 /** Library versions left after removing `target` (empty when removing the whole mod or every copy of its version). */
@@ -68,9 +106,9 @@ export function isUnusedVersionRemoval(target: RemoveTarget | null): boolean {
 }
 
 /** Declared settings companions left behind by a single-mod removal target. */
-export function removalCompanionsForTarget(target: RemoveTarget | null, allRows: readonly ModRow[]): CompanionPair[] {
+export function removalCompanionsForTarget(target: RemoveTarget | null, allRows: readonly ModRow[], includeCompanion = false): CompanionPair[] {
   if (!target || isUnusedVersionRemoval(target)) return [];
-  return leftBehindSettings([target.row], allRows);
+  return leftBehindSettings(effectiveRemoveRows(target, includeCompanion), allRows);
 }
 
 /** Plain explanation lines shown before confirming removal when declared settings companions remain behind. */
@@ -137,44 +175,80 @@ export function othersOf(users: string[], loadedId: string | null, profiles: Pro
 
 /** What uses the versions (library_users of each), and the sentence for the confirmation. The loaded profile is not
  *  named: the removal takes the mod out of it first. */
-export function useRemoveCheck(target: RemoveTarget | null, loadedId: string | null) {
+export function useRemoveCheck(target: RemoveTarget | null, loadedId: string | null, includeCompanion = true) {
   const profiles = useProfiles();
-  const refs = refsOf(target);
+  const refs = refsOfTarget(target, includeCompanion);
+  const hasAnyLib = !!target?.row.lib || (includeCompanion && hasPairedRemoval(target) && !!target?.companion?.lib);
   const users = useQuery({
     queryKey: ["library_users", refs], enabled: refs.length > 0, staleTime: 0, gcTime: 0, retry: 1,
     queryFn: async () => Promise.all(refs.map(async (r) => ({ ref: r, users: await api.libraryUsers(r) }))),
   });
   const others = othersOf((users.data ?? []).flatMap((u) => u.users), loadedId, profiles.data);
-  const message = !target ? "" : !target.row.lib ? t("shell.removeMod.goneAlready")
+  const message = !target ? "" : !hasAnyLib ? t("shell.removeMod.goneAlready")
     : users.isError ? t("shell.removeMod.checkFailed", { error: api.toKilnError(users.error).message })
     : !users.data ? t("shell.removeMod.checking")
     : others.length ? t("shell.removeMod.leavesListed", { others: others.join(", "), count: others.length })
     : t("shell.removeMod.leaves");
-  return { users, message, ready: !target?.row.lib || !!users.data || users.isError };
+  return { users, message, ready: !hasAnyLib || !!users.data || users.isError };
 }
 
-/** Takes the mod out of the loaded profile (`dropFromProfile` resolves once that is saved), then removes the versions,
- *  each past the users the confirmation saw; with `settings` (and the whole mod going, [`wholeMod`]) its settings go
- *  with the last one. Throws the first failure (the caller toasts it). -> what the settings removal did, null without. */
+function mergeSettingsRemoval(a: SettingsRemoval | null, b: SettingsRemoval | null): SettingsRemoval | null {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    removed: [...a.removed, ...b.removed],
+    backup: b.backup ?? a.backup,
+    notes: [...a.notes, ...b.notes],
+  };
+}
+
+/** Takes the mod (and its paired settings companion when `includeCompanion` is true) out of the loaded profile
+ *  (`dropFromProfile` resolves once that is saved), then removes the versions, each past the users the confirmation saw;
+ *  with `settings` (and the whole mod going, [`wholeMod`]) its settings go with the last one. Throws the first failure
+ *  (the caller toasts it). -> what the settings removal did, null without. */
 export async function removeMod(qc: QueryClient, target: RemoveTarget, shown: { ref: LibraryRef; users: string[] }[] | undefined,
-  dropFromProfile: () => Promise<boolean>, settings = false): Promise<SettingsRemoval | null> {
-  const withSettings = settings && wholeMod(target);
+  dropFromProfile: () => Promise<boolean>, settings = false, includeCompanion = true, profileOptOuts?: readonly string[]): Promise<SettingsRemoval | null> {
+  const withCompanion = includeCompanion && hasPairedRemoval(target) && !!target.companion;
+  const companion = withCompanion ? target.companion! : null;
+  const withPrimarySettings = settings && wholeMod(target);
+  const withCompanionSettings = settings && !!companion && wholeMod({ row: companion, version: null });
   let removed: SettingsRemoval | null = null;
-  const whole = target.version === null || (target.row.entry?.version === target.version);
-  if (target.row.entry && whole) {
+  const wholePrimary = target.version === null || (target.row.entry?.version === target.version);
+  const hasOptOut = (r: ModRow | null | undefined) => !!r && hasCompanionOptOut(profileOptOuts, r.key);
+  const needsProfileDrop = (!!target.row.entry && wholePrimary)
+    || !!companion?.entry
+    || (wholePrimary && hasOptOut(target.row))
+    || hasOptOut(companion);
+  if (needsProfileDrop) {
     if (!(await dropFromProfile())) throw { code: "conflict", message: t("shell.removeMod.notSaved") } satisfies api.KilnError;
   }
+  const usersFor = (r: LibraryRef) => shown?.find((s) =>
+    s.ref.kind === r.kind && s.ref.id === r.id && s.ref.version === r.version && s.ref.hash === r.hash,
+  )?.users ?? [];
   try {
-    const refs = refsOf(target);
-    for (const r of refs) {
-      removed = (await api.libraryRemove(r, false, shown?.find((s) => s.ref.version === r.version)?.users ?? [], withSettings)) ?? removed;
+    const primaryRefs = refsOf(target);
+    for (const r of primaryRefs) {
+      removed = mergeSettingsRemoval(removed, await api.libraryRemove(r, false, usersFor(r), withPrimarySettings));
     }
     // its files were gone from the Library already: only its settings are left to take
-    if (withSettings && !refs.length && target.row.kind) {
-      removed = await api.libraryRemoveSettings(target.row.kind, target.row.id)
-        .catch((e) => ({ removed: [], backup: null, notes: [api.toKilnError(e).message] }));
+    if (withPrimarySettings && !primaryRefs.length && target.row.kind) {
+      removed = mergeSettingsRemoval(removed, await api.libraryRemoveSettings(target.row.kind, target.row.id)
+        .catch((e) => ({ removed: [], backup: null, notes: [api.toKilnError(e).message] })));
     }
-    if (wholeMod(target)) forgetSelected([target.row.key]); // the whole mod is gone: so is its place in a selection
+    if (companion) {
+      const compRefs = refsOf({ row: companion, version: null });
+      for (const r of compRefs) {
+        removed = mergeSettingsRemoval(removed, await api.libraryRemove(r, false, usersFor(r), withCompanionSettings));
+      }
+      if (withCompanionSettings && !compRefs.length && companion.kind) {
+        removed = mergeSettingsRemoval(removed, await api.libraryRemoveSettings(companion.kind, companion.id)
+          .catch((e) => ({ removed: [], backup: null, notes: [api.toKilnError(e).message] })));
+      }
+    }
+    const forget: string[] = [];
+    if (wholeMod(target)) forget.push(target.row.key);
+    if (companion) forget.push(companion.key);
+    if (forget.length) forgetSelected(forget); // the whole mod is gone: so is its place in a selection
   } finally {
     void qc.invalidateQueries({ queryKey: ["library_list"] });
     void qc.invalidateQueries({ queryKey: ["found_scan"] });
@@ -193,12 +267,16 @@ export function removable(r: ModRow): boolean {
 /** Why a game-folder mod is not removed, in the current language. */
 export const notRemovableText = () => t("shell.removeMod.notRemovable");
 
-/** The loaded profile without the rows' entries: one edit, one save. */
+/** The loaded profile without the rows' entries (and any companion opt-out entries for them): one edit, one save. */
 export function withoutRows(p: Profile, rows: ModRow[]): void {
   for (const r of rows) {
-    if (!r.kind || !r.entry) continue;
+    if (!r.kind) continue;
     const kind: ModKind = r.kind;
-    p.mods[kind] = (p.mods[kind] ?? []).filter((m) => m.id !== r.id);
+    const list = p.mods[kind];
+    if (list?.some((m) => m.id === r.id)) {
+      p.mods[kind] = list.filter((m) => m.id !== r.id);
+    }
+    setCompanionOptOut(p, r.key, false);
   }
 }
 
@@ -245,9 +323,10 @@ export interface ManyResult {
  *  version: library_remove_many takes only a force flag). A row whose removal fails stays, with why; the rest go on.
  *  `settings`: each mod's settings go with its last version (or alone, when its files were gone already). */
 export async function removeMany(qc: QueryClient, rows: ModRow[], shown: ManyCheck["users"], dropAll: () => Promise<boolean>,
-  settings = false, labelOf: (r: ModRow) => string = (r) => r.name): Promise<ManyResult> {
+  settings = false, labelOf: (r: ModRow) => string = (r) => r.name, profileOptOuts?: readonly string[]): Promise<ManyResult> {
   const out: ManyResult = { removed: [], left: [], settingsNotes: [] };
-  if (rows.some((r) => r.entry) && !(await dropAll())) {
+  const needsDrop = rows.some((r) => !!r.entry || hasCompanionOptOut(profileOptOuts, r.key));
+  if (needsDrop && !(await dropAll())) {
     throw { code: "conflict", message: t("shell.removeMod.notSaved") } satisfies api.KilnError;
   }
   try {
@@ -257,7 +336,9 @@ export async function removeMany(qc: QueryClient, rows: ModRow[], shown: ManyChe
         const refs = refsOf({ row: r, version: null });
         let s: SettingsRemoval | null = null;
         for (const ref of refs) {
-          s = (await api.libraryRemove(ref, false, shown.get(r.key)?.find((x) => x.ref.version === ref.version)?.users ?? [], settings)) ?? s;
+          s = mergeSettingsRemoval(s, await api.libraryRemove(ref, false, shown.get(r.key)?.find((x) =>
+            x.ref.kind === ref.kind && x.ref.id === ref.id && x.ref.version === ref.version && x.ref.hash === ref.hash,
+          )?.users ?? [], settings));
         }
         if (settings && !refs.length && r.kind) {
           s = await api.libraryRemoveSettings(r.kind, r.id).catch((e) => ({ removed: [], backup: null, notes: [api.toKilnError(e).message] }));

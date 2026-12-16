@@ -42,7 +42,7 @@ fn profile(dropins: &[ModKind], engines: bool) -> Profile {
     Profile {
         format: 1, id: "p".into(), name: "P".into(), created: String::new(), updated: String::new(), generation: 1,
         notes: String::new(), mods: ProfileMods::default(), dropins: dropins.to_vec(), dropins_engines: engines,
-        data_dir: Default::default(), server: None, late: vec![], mod_sets: vec![], isolated_saves: false,
+        data_dir: Default::default(), server: None, late: vec![], mod_sets: vec![], isolated_saves: false, companion_opt_outs: vec![],
     }
 }
 

@@ -58,6 +58,12 @@ export interface ModRow {
   lastLibrary?: LibraryReport;
   /** Validated, exact-version link to the gameplay row. */
   settingsFor?: string;
+  /** Uniquely paired Kiln settings companion displayed inside this gameplay row (#317). */
+  pairedCompanion?: ModRow;
+  /** Gameplay row key ("<kind>/<id>") that absorbs this companion row in player-facing lists. */
+  pairedInto?: string;
+  /** True when the player explicitly opted out of `pairedCompanion` (or kept gameplay in profile without it). */
+  companionOptedOut?: boolean;
   /** Installed, eligible gameplay row that is currently off while this declared settings row is on. */
   restoreTarget?: { key: string; kind: ModKind; id: string; name: string };
   /** The other package a first add would bring into this profile. */
@@ -555,22 +561,32 @@ export function buildRows(x: ModInputs): ModRow[] {
     const installed = game?.lib?.versions.find((v) => v.hash === selected?.hash && v.version === selected.version);
     const usableGameVersion = (v: LibraryVersion | undefined) =>
       !!v && !v.changed && v.side !== "server" && v.source?.packagedFor !== "server" && !v.addonFor;
+    const targetIsSettings = !!game && (!!game.settingsFor || hasRawSettingsFor(game));
     const ready = usableGameVersion(installed)
-      && game?.on && !game.settingsFor && !game.wontRun && !game.changed && !game.staysOff;
+      && game?.on && !targetIsSettings && !game.wontRun && !game.changed && !game.staysOff;
     if (r.on && !ready) {
       const inactive = t("companions.inactive", { id });
       if (!r.wontRun) {
         r.wontRun = inactive;
         if (!r.changed && r.note?.tone !== "err") {
           r.note = { text: inactive, tone: "warn", title: game?.wontRun ?? inactive };
-          const canRestore = !!game && !game.on && !game.found && !game.settingsFor && !!game.kind && !NOT_RUNNING_KINDS.includes(game.kind)
+          const canRestore = !!game && !game.on && !game.found && !targetIsSettings && !!game.kind && !NOT_RUNNING_KINDS.includes(game.kind)
             && (selected ? usableGameVersion(installed) : usableGameVersion(defaultVersion(game.lib)));
           if (canRestore && game.kind) r.restoreTarget = { key: game.key, kind: game.kind, id: game.id, name: game.name };
         }
       }
+    } else if (r.entry && !selected) {
+      const missingText = t("companions.missingTarget", { id });
+      if (!r.changed && r.note?.tone !== "err") {
+        r.note = { text: missingText, tone: "warn", title: missingText };
+        const canRestore = !!game && !game.on && !game.found && !targetIsSettings && !!game.kind && !NOT_RUNNING_KINDS.includes(game.kind)
+          && usableGameVersion(defaultVersion(game.lib));
+        if (canRestore && game.kind) r.restoreTarget = { key: game.key, kind: game.kind, id: game.id, name: game.name };
+      }
     } else r.note ??= { text: t("companions.controls", { id }), tone: "info" };
-    if (game?.settingsFor) delete r.firstAdd;
+    if (targetIsSettings) delete r.firstAdd;
   }
+  attachPairs(rows, p);
 
   // A previous boot reports the source class, but no game-folder path. Never
   // assign that observation to two local copies with the same owner.
@@ -593,9 +609,118 @@ export function buildRows(x: ModInputs): ModRow[] {
   return [...groupMods(rows).flat(), ...folder];
 }
 
+const normOptOut = (s: string) => s.trim().toLowerCase();
+
+/** True when `optOuts` explicitly records `key` as opted out (trimmed, case-insensitive parity with Rust). */
+export function hasCompanionOptOut(optOuts: readonly string[] | null | undefined, key: string): boolean {
+  if (!optOuts?.length) return false;
+  const want = normOptOut(key);
+  return optOuts.some((entry) => normOptOut(entry) === want);
+}
+
+/** True when the player explicitly opted out of `companion` (or has `gameplay` in the profile without `companion`). */
+export function isCompanionOptedOut(
+  profile: Pick<Profile, "companionOptOuts"> | null | undefined,
+  gameplay: Pick<ModRow, "on" | "entry">,
+  companion: Pick<ModRow, "key" | "on" | "entry">,
+): boolean {
+  if (companion.on) return false;
+  if (hasCompanionOptOut(profile?.companionOptOuts, companion.key)) return true;
+  if (gameplay.on && !companion.on) return true;
+  if (gameplay.entry && !companion.entry) return true;
+  return false;
+}
+
+function hasRawSettingsFor(row: ModRow): boolean {
+  if (row.kind !== "kiln") return false;
+  const v = activeVersionForRow(row);
+  const m = v?.manifest && typeof v.manifest === "object" && !Array.isArray(v.manifest) ? (v.manifest as Record<string, unknown>) : null;
+  return !!m && "settingsFor" in m && m.settingsFor !== undefined;
+}
+
+/** Links unambiguous 1:1 declared settings companions onto their gameplay rows. Orphaned companions (in the profile
+ *  without their target gameplay mod, or switched on while gameplay is off) remain unlinked so they stay visible. */
+function attachPairs(rows: ModRow[], profile: Profile | null): void {
+  const targeted = new Set(rows.map((r) => r.settingsFor).filter(Boolean));
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const games = new Set(
+    rows.filter((r) => !r.settingsFor && !hasRawSettingsFor(r) && !r.found && !!r.lib && !!r.kind && !NOT_RUNNING_KINDS.includes(r.kind)).map((r) => r.key),
+  );
+  const controls = new Map<string, ModRow | null>();
+  for (const row of rows) {
+    if (row.kind === "kiln" && row.settingsFor && !row.found && !targeted.has(row.key) && games.has(row.settingsFor)) {
+      controls.set(row.settingsFor, controls.has(row.settingsFor) ? null : row);
+    }
+  }
+  for (const [gameKey, companion] of controls) {
+    if (!companion) continue;
+    const gameplay = byKey.get(gameKey);
+    if (!gameplay) continue;
+    if (companion.entry && !gameplay.entry) continue;
+    if (companion.on && !gameplay.on) continue;
+    gameplay.pairedCompanion = companion;
+    gameplay.companionOptedOut = isCompanionOptedOut(profile, gameplay, companion);
+    companion.pairedInto = gameplay.key;
+  }
+}
+
+/** Player-facing mod list: paired settings companions are folded into their gameplay rows; standalone/orphan companions
+ *  and independent mods stay as their own entries. */
+export function displayRows(rows: readonly ModRow[]): ModRow[] {
+  return rows.filter((r) => !r.pairedInto);
+}
+
+/** Surfaces independent problems on a paired settings companion (changed files, last-start failure, missing Kiln
+ *  dependency, integration warning, etc.) while avoiding duplicate wording when gameplay itself already explains why. */
+export function companionIssueNote(gameplay: ModRow, companion: ModRow): ModNote | null {
+  if (companion.changed) {
+    return {
+      text: t("companions.pairedNote", { note: t("shell.mods.changed") }),
+      tone: "warn",
+      title: companion.note?.title ?? t("shell.mods.changedTip"),
+    };
+  }
+  if (!companion.on) return null;
+  if (companion.note?.tone === "err") {
+    return {
+      text: t("companions.pairedNote", { note: companion.note.text }),
+      tone: "err",
+      title: companion.note.title,
+      link: companion.note.link,
+    };
+  }
+  const inactive = companion.settingsFor ? t("companions.inactive", { id: companion.settingsFor.replace("/", ":") }) : null;
+  const skipInactive = !gameplay.on || !!gameplay.wontRun || !!gameplay.changed || gameplay.staysOff ? inactive : null;
+  if (companion.wontRun && companion.wontRun !== skipInactive) {
+    return {
+      text: t("companions.pairedNote", { note: companion.note?.text ?? companion.wontRun }),
+      tone: companion.note?.tone ?? "warn",
+      title: companion.note?.title ?? companion.wontRun,
+      link: companion.note?.link,
+    };
+  }
+  if (companion.note && companion.note.tone === "warn" && companion.note.text !== skipInactive) {
+    if (companion.note === companion.age && companion.age.text === gameplay.age?.text) return null;
+    return {
+      text: t("companions.pairedNote", { note: companion.note.text }),
+      tone: "warn",
+      title: companion.note.title,
+      link: companion.note.link,
+    };
+  }
+  if (companion.age && companion.age !== companion.note && companion.age.text !== gameplay.age?.text) {
+    return {
+      text: t("companions.pairedNote", { note: companion.age.text }),
+      tone: companion.age.tone,
+      title: companion.age.title,
+    };
+  }
+  return null;
+}
+
 export function groupMods(rows: ModRow[]): ModRow[][] {
   const targeted = new Set(rows.map((r) => r.settingsFor).filter(Boolean));
-  const games = new Set(rows.filter((r) => !r.settingsFor && !r.found && r.lib && r.kind !== "ember").map((r) => r.key));
+  const games = new Set(rows.filter((r) => !r.settingsFor && !hasRawSettingsFor(r) && !r.found && r.lib && !!r.kind && !NOT_RUNNING_KINDS.includes(r.kind)).map((r) => r.key));
   const controls = new Map<string, ModRow | null>();
   for (const row of rows) if (row.settingsFor && !targeted.has(row.key) && games.has(row.settingsFor)) {
     controls.set(row.settingsFor, controls.has(row.settingsFor) ? null : row);
@@ -639,23 +764,35 @@ export function names(list: string[]): string {
 }
 
 /** The count over every kind, then only the exceptions a player must know: "12 mods on, 3 off. Big Stacks starts with
- *  your world. More Hotbars will not run: it needs ui-lib ^1.0." */
+ *  your world. More Hotbars will not run: it needs ui-lib ^1.0." Paired settings companions count with their gameplay mod. */
 export function countLine(rows: ModRow[]): { on: number; off: number; text: string } {
-  const shared = crossEngineNames(rows);
+  const visible = displayRows(rows);
+  const shared = crossEngineNames(visible);
   const label = (r: ModRow) => rowLabel(r, shared);
-  const on = rows.filter(isOn).length;
-  const off = rows.filter(isOff).length;
+  const on = visible.filter(isOn).length;
+  const off = visible.filter(isOff).length;
   const head = off ? t("shell.mods.countOnOff", { count: on, off }) : t("shell.mods.countOn", { count: on });
   const parts = [head];
-  const world = rows.filter((r) => r.withWorld).map(label);
+  const world = visible.filter((r) => r.withWorld).map(label);
   if (world.length) parts.push(t("shell.mods.countWorld", { names: names(world), count: world.length }));
-  const stays = rows.filter((r) => r.staysOff).map(label);
+  const stays = visible.filter((r) => r.staysOff).map(label);
   if (stays.length) parts.push(t("shell.mods.countStays", { names: names(stays), count: stays.length }));
-  const yet = rows.filter((r) => r.on && r.kind && NOT_RUNNING_KINDS.includes(r.kind));
+  const yet = visible.filter((r) => r.on && r.kind && NOT_RUNNING_KINDS.includes(r.kind));
   if (yet.length) parts.push(t("shell.mods.countYet", { names: names(yet.map(label)), count: yet.length, why: yet[0].wontRun }));
-  const wont = rows.filter((r) => r.wontRun && !(r.kind && NOT_RUNNING_KINDS.includes(r.kind)));
-  if (wont.length === 1) parts.push(t("shell.mods.countWontOne", { name: label(wont[0]), why: wont[0].wontRun }));
-  else if (wont.length > 1) parts.push(t("shell.mods.countWontMany", { names: names(wont.map(label)) }));
+  const wont: { row: ModRow; why: string }[] = [];
+  for (const r of visible) {
+    if (r.wontRun && !(r.kind && NOT_RUNNING_KINDS.includes(r.kind))) {
+      wont.push({ row: r, why: r.wontRun });
+    } else if (r.on && r.pairedCompanion?.on && r.pairedCompanion.wontRun) {
+      const inactive = r.pairedCompanion.settingsFor ? t("companions.inactive", { id: r.pairedCompanion.settingsFor.replace("/", ":") }) : null;
+      const skipInactive = !!r.changed || r.staysOff ? inactive : null;
+      if (r.pairedCompanion.wontRun !== skipInactive) {
+        wont.push({ row: r.pairedCompanion, why: r.pairedCompanion.wontRun });
+      }
+    }
+  }
+  if (wont.length === 1) parts.push(t("shell.mods.countWontOne", { name: label(wont[0].row), why: wont[0].why }));
+  else if (wont.length > 1) parts.push(t("shell.mods.countWontMany", { names: names(wont.map((w) => label(w.row))) }));
   return { on, off, text: parts.join(" ") };
 }
 
@@ -666,51 +803,135 @@ export function kindsOf(rows: ModRow[]): ModKind[] {
 
 /** One entry "All on" or "All off" changes: as it was (null: the profile lacked it) and as it becomes. */
 export interface BulkChange { kind: ModKind; before: ProfileMod | null; after: ProfileMod; companion?: boolean }
+/** Companion opt-out list update applied alongside a bulk/toggle edit and reversed on Undo. */
+export interface OptOutChange { key: string; before: boolean; after: boolean }
 export interface BulkPlan {
   /** The rows whose switch changes, as profile changes. */
   change: BulkChange[];
   /** Rows a switch could not change either, by name, with why. */
   left: { name: string; why: string }[];
+  /** Companion opt-out updates (e.g. preserving an explicit opt-out when switching a paired mod off). */
+  optOuts?: OptOutChange[];
+}
+
+/** Updates `profile.companionOptOuts` for a single companion key without duplicates (normalized to lowercase). */
+export function setCompanionOptOut(p: Profile, key: string, optedOut: boolean): void {
+  const want = normOptOut(key);
+  if (!want) return;
+  const cur = p.companionOptOuts ?? [];
+  const next: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of cur) {
+    const norm = normOptOut(entry);
+    if (!norm || (!optedOut && norm === want) || seen.has(norm)) continue;
+    seen.add(norm);
+    next.push(norm);
+  }
+  if (optedOut && !seen.has(want)) next.push(want);
+  if (next.length) p.companionOptOuts = next;
+  else delete p.companionOptOuts;
+}
+
+/** Matches Rust `companions::usable`: an automatic first-add companion must be a clean, non-server, non-addon copy. */
+function usableAutoCompanion(v: LibraryVersion | undefined): v is LibraryVersion {
+  return !!v && !v.changed && !v.addonFor && v.side !== "server" && v.source?.packagedFor !== "server";
+}
+
+/** Matches Rust `companions::pick` + `companions::link`: newest non-kept usable version declaring `settingsFor` for
+ *  `targetKey`, preferring a client-packaged copy and refusing ambiguous ties with different hashes. */
+function pickAutoCompanion(lib: LibraryEntry | null | undefined, targetKey: string): LibraryVersion | undefined {
+  const eligible = (lib?.versions ?? []).filter((v) => !v.kept && usableAutoCompanion(v));
+  const newest = eligible[0];
+  if (!newest) return undefined;
+  const copies = eligible.filter((v) => v.version === newest.version);
+  const isClient = (v: LibraryVersion) => v.source?.packagedFor === "client";
+  const best = copies.find(isClient) ?? newest;
+  if (copies.some((v) => isClient(v) === isClient(best) && v.hash !== best.hash)) return undefined;
+  return best.settingsFor && `${best.settingsFor.engine}/${best.settingsFor.id}` === targetKey ? best : undefined;
 }
 
 /** "All on" / "All off" over the rows the list shows: exactly what each row's own switch would do (useMods.toggle),
  *  for the rows not in that state already. A game-folder mod has no switch; a mod the profile lacks needs a Library
- *  version to go in. */
-export function bulkPlan(rows: ModRow[], on: boolean): BulkPlan {
+ *  version to go in. Paired entries toggle their settings companion together (respecting explicit opt-outs). */
+export function bulkPlan(rows: ModRow[], on: boolean, profile?: Pick<Profile, "companionOptOuts"> | null): BulkPlan {
   const plan: BulkPlan = { change: [], left: [] };
+  const optOuts: OptOutChange[] = [];
+  const optOutKeys = new Set<string>();
+  const pushOptOut = (key: string, before: boolean, after: boolean) => {
+    const norm = normOptOut(key);
+    if (before === after || optOutKeys.has(norm)) return;
+    optOutKeys.add(norm);
+    optOuts.push({ key: norm, before, after });
+  };
   for (const r of rows) {
     if (r.found || !r.kind) { plan.left.push({ name: r.name, why: t("shell.mods.bulkNoSwitch") }); continue; }
     if (r.on === on) continue;
-    if (r.entry) { plan.change.push({ kind: r.kind, before: r.entry, after: { ...r.entry, enabled: on } }); continue; }
+    if (r.entry) {
+      plan.change.push({ kind: r.kind, before: r.entry, after: { ...r.entry, enabled: on } });
+      if (on && hasCompanionOptOut(profile?.companionOptOuts, r.key)) pushOptOut(r.key, true, false);
+      continue;
+    }
     const v = defaultVersion(r.lib);
     if (!v) { plan.left.push({ name: r.name, why: r.lib?.versions.length ? t("shell.mods.bulkOnlyKept") : t("shell.mods.bulkNoVersion") }); continue; }
     plan.change.push({ kind: r.kind, before: null, after: { id: r.id, version: v.version, hash: v.hash, enabled: true } });
+    if (on && hasCompanionOptOut(profile?.companionOptOuts, r.key)) pushOptOut(r.key, true, false);
   }
-  if (on) {
-    const keys = new Set(plan.change.map(changeKey));
-    for (const r of rows) {
-      const other = r.firstAdd;
-      if (!other || !keys.has(r.key) || keys.has(`${other.kind}/${other.id}`)) continue;
-      const { kind, id, version, hash } = other;
-      plan.change.push({ kind, before: null, after: { id, version, hash, enabled: true }, companion: true });
-      keys.add(`${kind}/${id}`);
+  const keys = new Set(plan.change.map(changeKey));
+  for (const r of rows) {
+    const comp = r.pairedCompanion;
+    if (!comp || !comp.kind || !keys.has(r.key) || keys.has(comp.key)) continue;
+    if (on) {
+      if (comp.on || isCompanionOptedOut(profile, r, comp)) continue;
+      if (comp.entry) {
+        plan.change.push({ kind: comp.kind, before: comp.entry, after: { ...comp.entry, enabled: true }, companion: true });
+        keys.add(comp.key);
+      } else {
+        const cv = pickAutoCompanion(comp.lib, r.key);
+        if (cv) {
+          plan.change.push({ kind: comp.kind, before: null, after: { id: comp.id, version: cv.version, hash: cv.hash, enabled: true }, companion: true });
+          keys.add(comp.key);
+        }
+      }
+    } else {
+      if (comp.on && comp.entry) {
+        plan.change.push({ kind: comp.kind, before: comp.entry, after: { ...comp.entry, enabled: false }, companion: true });
+        keys.add(comp.key);
+        if (hasCompanionOptOut(profile?.companionOptOuts, comp.key)) pushOptOut(comp.key, true, false);
+      } else if (!comp.on && !hasCompanionOptOut(profile?.companionOptOuts, comp.key)) {
+        pushOptOut(comp.key, false, true);
+      }
     }
   }
+  if (on) {
+    for (const r of rows) {
+      const other = r.firstAdd;
+      if (!other) continue;
+      const otherKey = `${other.kind}/${other.id}`;
+      if (!keys.has(r.key) || keys.has(otherKey)) continue;
+      if (hasCompanionOptOut(profile?.companionOptOuts, otherKey)) continue;
+      if (r.pairedCompanion?.key === otherKey && isCompanionOptedOut(profile, r, r.pairedCompanion)) continue;
+      const { kind, id, version, hash } = other;
+      plan.change.push({ kind, before: null, after: { id, version, hash, enabled: true }, companion: true });
+      keys.add(otherKey);
+    }
+  }
+  if (optOuts.length) plan.optOuts = optOuts;
   return plan;
 }
 
 /** Applies the plan to the profile (the queue's newest copy): an entry keeps its version and settings and only
  *  switches; a new one goes in. */
-export function applyBulk(p: Profile, changes: BulkChange[]): void {
+export function applyBulk(p: Profile, changes: BulkChange[], optOuts: readonly OptOutChange[] = []): void {
   for (const c of changes) {
     const list = p.mods[c.kind] ?? [];
     const i = list.findIndex((m) => m.id === c.after.id);
     // A player choice that arrived while the save was queued wins over a proposed first add.
-    if (i >= 0 && c.companion) continue;
+    if (i >= 0 && c.companion && c.before === null) continue;
     if (i >= 0) list[i] = { ...list[i], enabled: c.after.enabled };
     else list.push(c.after);
     p.mods[c.kind] = list;
   }
+  for (const o of optOuts) setCompanionOptOut(p, o.key, o.after);
 }
 
 /** "<kind>/<id>": how an Undo names the mods the player touched since the action (ModRow.key's form). */
@@ -719,7 +940,7 @@ export const changeKey = (c: { kind: ModKind; after: { id: string } }) => `${c.k
 /** Undo: every entry the plan changed goes back (out again when the profile lacked it), except the ones in `touched`
  *  (the player switched, re-versioned or removed them since: their final values cannot tell an edit back and forth)
  *  and any whose entry is not as the plan left it. Returns how many were kept. */
-export function revertBulk(p: Profile, changes: BulkChange[], touched: ReadonlySet<string> = new Set()): number {
+export function revertBulk(p: Profile, changes: BulkChange[], touched: ReadonlySet<string> = new Set(), optOuts: readonly OptOutChange[] = []): number {
   let kept = 0;
   for (const c of changes) {
     const list = p.mods[c.kind] ?? [];
@@ -729,6 +950,10 @@ export function revertBulk(p: Profile, changes: BulkChange[], touched: ReadonlyS
     if (c.before) list[i] = { ...m, enabled: c.before.enabled };
     else list.splice(i, 1);
     p.mods[c.kind] = list;
+  }
+  for (const o of optOuts) {
+    const curOpt = hasCompanionOptOut(p.companionOptOuts, o.key);
+    if (!touched.has(o.key) && !touched.has(normOptOut(o.key)) && curOpt === o.after) setCompanionOptOut(p, o.key, o.before);
   }
   return kept;
 }
@@ -862,9 +1087,11 @@ export function sideNow<C extends SideChoice>(choice: C | "", present: readonly 
   return present.some((s) => sideMatches(s, choice)) ? choice : "";
 }
 
-/** The filter: words in the name or id, one kind ("" every kind) and where it runs ("" every side). */
+/** The filter: words in the name or id (including a paired settings companion's), one kind ("" every kind) and where it runs ("" every side). */
 export function filterRows(rows: ModRow[], text: string, kind: ModKind | "", side: SideChoice | "" = ""): ModRow[] {
   const ids = stopIds(text);
   const q = lower(text.trim());
-  return rows.filter((r) => (!kind || r.kind === kind) && sideMatches(rowSide(r), side) && (ids ? ids.includes(r.id) : (!q || lower(`${r.name} ${r.id}`).includes(q))));
+  return rows.filter((r) => (!kind || r.kind === kind) && sideMatches(rowSide(r), side) && (ids
+    ? (ids.includes(r.id) || (!!r.pairedCompanion && ids.includes(r.pairedCompanion.id)))
+    : (!q || lower(`${r.name} ${r.id}${r.pairedCompanion ? ` ${r.pairedCompanion.name} ${r.pairedCompanion.id}` : ""}`).includes(q))));
 }

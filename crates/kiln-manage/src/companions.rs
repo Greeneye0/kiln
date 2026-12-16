@@ -74,10 +74,35 @@ pub struct Expand {
     pub warn: bool,
 }
 
+/// Canonical profile key (`<kind>/<id>`) used for companion opt-out records.
+pub fn key(kind: ModKind, id: &str) -> String {
+    format!("{}/{id}", kind.as_str())
+}
+
+/// True when `opt_outs` explicitly records `kind`/`id` as opted out (trimmed, ASCII case-insensitive).
+pub fn is_opted_out(opt_outs: &[String], kind: ModKind, id: &str) -> bool {
+    let k = key(kind, id);
+    opt_outs.iter().any(|entry| entry.trim().eq_ignore_ascii_case(&k))
+}
+
+/// Removes any opt-out entry matching `kind`/`id` (trimmed, ASCII case-insensitive). Returns true if removed.
+pub fn clear_opt_out(opt_outs: &mut Vec<String>, kind: ModKind, id: &str) -> bool {
+    let k = key(kind, id);
+    let before = opt_outs.len();
+    opt_outs.retain(|entry| !entry.trim().eq_ignore_ascii_case(&k));
+    opt_outs.len() != before
+}
+
 /// Adds the other half only if both entries are new to this profile. Explicit selections always win, including
 /// versions supplied in the same batch. Returns which entries belong to a paired batch update and whether to emit
 /// companion warnings.
 pub fn expand(dirs: &DataDirs, before: &ProfileMods, refs: &mut Vec<LibraryRef>) -> Expand {
+    expand_with_opt_outs(dirs, before, &[], refs)
+}
+
+/// Like [`expand`], while also respecting explicit companion opt-outs persisted on the profile:
+/// an opted-out companion is never auto-added on first add, and stays off during paired batch updates.
+pub fn expand_with_opt_outs(dirs: &DataDirs, before: &ProfileMods, opt_outs: &[String], refs: &mut Vec<LibraryRef>) -> Expand {
     let mut out = Expand::default();
     if refs.is_empty() { return out; }
     let input_keys: BTreeSet<Key> = refs.iter().map(|r| (r.kind, r.id.clone())).collect();
@@ -109,7 +134,8 @@ pub fn expand(dirs: &DataDirs, before: &ProfileMods, refs: &mut Vec<LibraryRef>)
             out.keep_off.insert((other.kind, other.id.clone()));
             continue;
         }
-        if present(r.kind, &r.id) || present(other.kind, &other.id) || !covered.insert((other.kind, other.id.clone())) { continue; }
+        if present(r.kind, &r.id) || present(other.kind, &other.id) || is_opted_out(opt_outs, other.kind, &other.id)
+            || !covered.insert((other.kind, other.id.clone())) { continue; }
         if library::record(dirs, other).is_ok() { additions.push(other.clone()); }
     }
     refs.extend(additions);

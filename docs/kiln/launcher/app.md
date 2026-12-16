@@ -1376,20 +1376,11 @@ a warning and **Retry** checks again, including if you start through Steam. Clos
 updating before retrying. Changes take effect on the next start. If the DLL disappears again, check your antivirus
 quarantine. If Kiln cannot verify the matching bundle, check the installed version in **Runtime**.
 
-**Settings and gameplay** appear together when the author [declares the pair](../modding/manifest.md#settings-for-a-gameplay-mod-settingsfor).
-On first add, Kiln can enable both from the Library in one step. Each keeps its own switch, version and menu.
-An existing selection, including an off switch, takes precedence. If you have only the settings, the warning
-names the gameplay mod to import or switch on (and offers **Turn on …** when that gameplay mod is already
-installed and switched off). Removing a gameplay mod while a declared settings companion stays behind (single
-removal or multi-select, whether the settings mod is on or off) explains what remains before confirmation;
-removing both together or removing only the settings mod adds no companion warning. Switching a gameplay mod
-off while its declared settings companion stays on shows an actionable explanation with **Turn back on** (or
-**Undo** on a bulk switch), preserving pinned versions while still allowing deliberate opt-out. You can use the
-gameplay mod alone. When two packages of different engines share a display name — including older packages
+**Settings and gameplay** appear as **one player-facing entry** in the Play / Mods list when the author [declares the pair](../modding/manifest.md#settings-for-a-gameplay-mod-settingsfor) and the gameplay mod is present: the gameplay row shows a compact **+ Kiln settings** badge (or **Kiln settings off** if opted out), while the details panel and row menu expose the companion's version, updates, configs, folders, independent opt-out toggle and **Remove settings only** action. Toggling the paired entry switches both halves together while respecting an explicit companion opt-out (persisted on the profile across toggles, updates and restarts) and never leaving the settings companion active while gameplay is switched off. Removing the paired entry removes both halves by default (with an option to keep the settings companion, which warns before confirmation that it will remain settings-only). On first add, Kiln enables both from the Library in one step. If a settings companion is in the profile without its target gameplay mod (or enabled while gameplay is off), it stays visible as its own row with a warning naming the missing gameplay mod and **Turn on …** when that gameplay mod is in the Library. Independent mods without `settingsFor` stay separate entries. When two packages of different engines share a display name — including older packages
 without `settingsFor` — the Mods list, details panel, load order, kept-version list in Settings, Deck screen and removal confirmations show
 each entry's real engine and ID (`Engine · id`) and state only what is known, without grouping, switching,
 removing, or inferring a settings/gameplay role from the name. Kiln never pairs by name
-or by archive. `kilnctl profile add` also uses installed pairs and reports missing gameplay without prompting.
+or by archive. `kilnctl profile add` also uses installed pairs, respects persisted opt-outs and reports missing gameplay without prompting.
 Activation warns about missing support and leaves your runtime choices alone.
 That note, and Logs > Engines' "Turned off in Runtime", have an **Open Runtime** link (Runtime's tab is hidden by
 default).

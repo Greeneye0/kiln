@@ -256,10 +256,6 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-srv-lib .k-side-chips { padding: 2px 0 6px; gap: 4px 10px; border-bottom: 0; }
 .k-mods-list { list-style: none; margin: 0; padding: 4px 0; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   scrollbar-color: var(--k-line-strong) transparent; }
-.k-mod-pair { margin: 3px 0; border-inline-start: 2px solid var(--k-gold-400); background: rgba(255, 190, 90, .04); }
-.k-mod-pair > ul { margin: 0; padding: 0; list-style: none; }
-.k-mod-pair .k-mod + .k-mod { padding-inline-start: 22px; }
-.k-mod-pair .k-mod + .k-mod .k-mod-name { font-size: 15px; }
 .k-mod { display: grid; grid-template-columns: 22px 40px minmax(0, 1fr) 104px 74px 30px; align-items: center; gap: 0 8px; min-height: 42px; padding: 2px 8px 2px 4px; }
 /* the selection box: seen on hover and on focus, always once a row is selected (.k-mods.selecting) */
 .k-mod-check { width: 20px; height: 20px; padding: 0; border: 1.6px solid var(--k-text-3); border-radius: 4px; background: transparent; color: var(--k-ink, #1a0f08);
@@ -349,6 +345,16 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 .k-mod-note > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .k-mod-note .k-tone-idle { color: var(--k-text-2); }
 .k-mod-note .k-link { font-size: 14.5px; flex: none; }
+.k-mod-companion-pill { flex: none; display: inline-flex; align-items: center; padding: 0 7px; height: 20px; border-radius: 4px;
+  border: 1px solid rgba(255, 190, 90, .34); background: rgba(255, 170, 60, .12); color: var(--k-gold-300);
+  font-family: var(--k-font-label); font-weight: 500; font-size: 12.5px; letter-spacing: .012em; line-height: 1; cursor: pointer;
+  transition: background .14s, border-color .14s, color .14s; }
+.k-mod-companion-pill:hover { background: rgba(255, 170, 60, .2); border-color: var(--k-gold-400); color: var(--k-text-0); }
+.k-mod-companion-pill:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.k-mod-companion-pill.off { border-color: var(--k-line-strong); background: rgba(255, 255, 255, .04); color: var(--k-text-2); }
+.k-mod-companion-pill.off:hover { background: rgba(255, 255, 255, .08); color: var(--k-text-1); }
+.k-mod-companion-pill.tone-warn { border-color: rgba(255, 180, 60, .55); color: var(--k-warn, var(--k-gold-300)); }
+.k-mod-companion-pill.tone-err { border-color: rgba(255, 100, 90, .55); background: rgba(255, 90, 80, .12); color: var(--k-err); }
 .k-mod-where { flex: none; font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; color: var(--k-text-1); }
 .k-mod-kind { min-width: 0; overflow: hidden; }
 .k-mod-ver { font-size: 14px; color: var(--k-text-2); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -371,6 +377,10 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 .k-mod-detail-ver { font-size: 14px; color: var(--k-text-2); overflow-wrap: anywhere; }
 .k-mod-detail-desc { margin: 0; font-size: 15.5px; line-height: 1.42; color: var(--k-text-1); white-space: pre-wrap; overflow-wrap: anywhere; }
 .k-mod-detail-empty { margin: 0; font-size: 15px; line-height: 1.38; color: var(--k-text-2); font-style: italic; }
+.k-mod-detail-companion { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 6px;
+  border: 1px solid var(--k-line); border-inline-start: 2px solid var(--k-gold-400); background: rgba(255, 190, 90, .05); min-width: 0; }
+.k-mod-detail-companion-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.k-mod-detail-companion-head h4 { margin: 0; font: 500 14.5px var(--k-font-label); letter-spacing: .012em; color: var(--k-head); }
 .k-mod-detail-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .k-mod-detail-link { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .k-mod-detail-host { font-size: 13.5px; color: var(--k-text-2); overflow-wrap: anywhere; }

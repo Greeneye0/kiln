@@ -689,16 +689,25 @@ fn zip_has(_zip: &Path, _name: &str) -> bool {
 ///   package's files, else the one added now. A native with its author's own native.json is never switched off;
 /// - XHL-Core that came with another mod's package does not replace the enabled XHL-Core with an older build, or with
 ///   a build of unknown age; XHL-Core dropped on its own does (the player's choice).
-pub(crate) fn merge(dirs: &DataDirs, mods: &mut ProfileMods, refs: &[LibraryRef]) -> (Vec<ProfileChange>, Vec<LibraryRef>, Vec<String>) {
+pub(crate) fn merge_with_opt_outs(
+    dirs: &DataDirs,
+    mods: &mut ProfileMods,
+    opt_outs: &mut Vec<String>,
+    refs: &[LibraryRef],
+) -> (Vec<ProfileChange>, Vec<LibraryRef>, Vec<String>) {
     let (mut changes, mut already, mut notices) = (Vec::new(), Vec::new(), Vec::new());
     let name = |r: &LibraryRef| library::record(dirs, r).ok().and_then(|x| x.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| r.id.clone());
     let lref = |kind: ModKind, m: &ProfileMod| LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
     let mut expanded = refs.to_vec();
-    let exp = crate::companions::expand(dirs, mods, &mut expanded);
+    let exp = crate::companions::expand_with_opt_outs(dirs, mods, opt_outs, &mut expanded);
     for r in &expanded {
         let list = mods_of(mods, r.kind);
-        let keep_off = exp.keep_off.contains(&(r.kind, r.id.clone())) && list.iter().any(|m| m.id == r.id && !m.enabled);
+        let opted_out = crate::companions::is_opted_out(opt_outs, r.kind, &r.id);
+        let keep_off = exp.keep_off.contains(&(r.kind, r.id.clone())) && (opted_out || list.iter().any(|m| m.id == r.id && !m.enabled));
         let after = ProfileMod { id: r.id.clone(), version: r.version.clone(), hash: r.hash.clone(), enabled: !keep_off };
+        if !keep_off && opted_out {
+            crate::companions::clear_opt_out(opt_outs, r.kind, &r.id);
+        }
         if keep_off {
             notices.push(format!("{}:{} stays switched off in this profile. Turn it on in Mods when you want it.", r.kind.as_str(), r.id));
             if list.contains(&after) { continue; }
@@ -1044,10 +1053,11 @@ fn pick_notice(dirs: &DataDirs, import: &ImportReport, current: Option<&ProfileM
 fn put_in_profile(dirs: &DataDirs, install: &GameInstall, target: &Target, refs: &[LibraryRef], running: bool, progress: &mut dyn Progress,
                   report: &mut AddReport) -> Result<()> {
     let mut p = target.profile.clone();
-    let (changes, already, notices) = merge(dirs, &mut p.mods, refs);
+    let before_opt_outs = p.companion_opt_outs.clone();
+    let (changes, already, notices) = merge_with_opt_outs(dirs, &mut p.mods, &mut p.companion_opt_outs, refs);
     report.already = already.iter().map(|r| named(dirs, r)).collect::<Result<_>>()?;
     report.notices.extend(notices);
-    if changes.is_empty() {
+    if changes.is_empty() && p.companion_opt_outs == before_opt_outs {
         return Ok(());
     }
     // Finish fallible report work before saving the profile. Corrupt library records must not become a success
@@ -1091,7 +1101,7 @@ fn put_in_profile(dirs: &DataDirs, install: &GameInstall, target: &Target, refs:
                 if target.created {
                     e = cleanup_created(dirs, install, &saved.id, e);
                 } else {
-                    if let Err(rollback) = revert_unlocked(dirs, &saved.id, &changes) {
+                    if let Err(rollback) = revert_unlocked(dirs, &saved.id, &changes, Some(&before_opt_outs)) {
                         e = rollback_error(e, rollback);
                     } else if let Err(rollback) = profile::refresh_active(dirs, install) {
                         e = rollback_error(e, rollback);
@@ -1153,10 +1163,10 @@ pub fn add_to_profile_with(dirs: &DataDirs, install: &GameInstall, profile_id: &
 /// profile save).
 pub fn revert(dirs: &DataDirs, profile_id: &str, changes: &[ProfileChange]) -> Result<Profile> {
     let _lock = lock(dirs)?;
-    revert_unlocked(dirs, profile_id, changes)
+    revert_unlocked(dirs, profile_id, changes, None)
 }
 
-fn revert_unlocked(dirs: &DataDirs, profile_id: &str, changes: &[ProfileChange]) -> Result<Profile> {
+fn revert_unlocked(dirs: &DataDirs, profile_id: &str, changes: &[ProfileChange], restore_opt_outs: Option<&[String]>) -> Result<Profile> {
     let mut p = profile::get(dirs, profile_id)?;
     let mut changed = false;
     let mut reverted = Vec::new();
@@ -1179,6 +1189,12 @@ fn revert_unlocked(dirs: &DataDirs, profile_id: &str, changes: &[ProfileChange])
             }
         }
         reverted.push(c.clone());
+        changed = true;
+    }
+    if let Some(prev_opt_outs) = restore_opt_outs
+        && p.companion_opt_outs != prev_opt_outs
+    {
+        p.companion_opt_outs = prev_opt_outs.to_vec();
         changed = true;
     }
     if !changed {

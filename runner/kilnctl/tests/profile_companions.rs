@@ -66,6 +66,25 @@ fn profile_add_pairs_only_declared_installed_entries_and_keeps_an_opt_out() {
     run(&["profile", "add", "paired", "greeneye:radiance@2.0.0"]);
     assert!(profile::get(&dirs, "paired").unwrap().mods.greeneye[0].enabled, "single explicit update switches disabled entry on");
 
+    // Persisted companion_opt_outs block first auto-add, survive paired batch updates, and clear on explicit single add.
+    run(&["profile", "create", "opted"]);
+    let mut opted = profile::get(&dirs, "opted").unwrap();
+    opted.companion_opt_outs.push(" Kiln/Radiance-Controls ".into());
+    profile::save(&dirs, &opted).unwrap();
+    run(&["profile", "add", "opted", "greeneye:radiance@1.2.3"]);
+    let opted = profile::get(&dirs, "opted").unwrap();
+    assert!(opted.mods.kiln.is_empty(), "opted-out companion must not be auto-added by kilnctl");
+    assert_eq!(opted.companion_opt_outs, ["kiln/radiance-controls"]);
+    run(&["profile", "add", "opted", "greeneye:radiance@2.0.0", "kiln:radiance-controls@2.0.0"]);
+    let opted = profile::get(&dirs, "opted").unwrap();
+    assert_eq!(opted.mods.kiln[0].version, "2.0.0");
+    assert!(!opted.mods.kiln[0].enabled, "paired kilnctl update keeps opted-out companion disabled");
+    assert_eq!(opted.companion_opt_outs, ["kiln/radiance-controls"]);
+    run(&["profile", "add", "opted", "kiln:radiance-controls@2.0.0"]);
+    let opted = profile::get(&dirs, "opted").unwrap();
+    assert!(opted.mods.kiln[0].enabled, "explicit single add re-enables companion");
+    assert!(opted.companion_opt_outs.is_empty(), "explicit single add clears companion opt-out");
+
     // The CLI reports the real game-folder prerequisite on activation and status without asking or changing the receipt.
     let game = root.join("client");
     std::fs::create_dir_all(game.join("kiln")).unwrap();

@@ -299,8 +299,9 @@ if (KEPT_SEED) {
   }
 }
 
-/** `?companions=1`: #317 field fixtures (declared pair with pinned gameplay, undeclared older same-name entries, and an
- *  already-installed off pair). Off by default so existing specs keep their exact mod counts. */
+/** `?companions=1`: #317 fixtures (paired Map + independent Worst Map HD, paired off Radiance, orphan Deshrouded
+ *  without gameplay in Library, orphan Embervale Teleport with gameplay in Library, and undeclared same-name Legacy Map).
+ *  Off by default so existing specs keep their exact mod counts. */
 const COMPANIONS_SEED = !FRESH && typeof location !== "undefined" && new URLSearchParams(location.search).has("companions");
 if (COMPANIONS_SEED) {
   const addVer = (kind: ModKind, id: string, version: string, extra: Partial<LibraryVersion> = {}): LibraryVersion => {
@@ -311,18 +312,34 @@ if (COMPANIONS_SEED) {
       ...extra,
     };
   };
+  const ref = (kind: ModKind, id: string, v: LibraryVersion): LibraryRef => ({ kind, id, version: v.version, hash: v.hash });
   const geMapV2 = addVer("greeneye", "unlock-map-markers", "2.0.0");
   const geMapV1 = addVer("greeneye", "unlock-map-markers", "1.0.0");
   const kilnMapCtrl = addVer("kiln", "worst-map-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "unlock-map-markers" } });
+  geMapV2.companion = ref("kiln", "worst-map-controls", kilnMapCtrl);
+  geMapV1.companion = ref("kiln", "worst-map-controls", kilnMapCtrl);
+  kilnMapCtrl.companion = ref("greeneye", "unlock-map-markers", geMapV2);
+  const kilnMapHd = addVer("kiln", "worst-map-hd", "1.0.0");
   const geRad = addVer("greeneye", "radiance", "1.0.0");
   const kilnRadCtrl = addVer("kiln", "radiance-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "radiance" } });
+  geRad.companion = ref("kiln", "radiance-controls", kilnRadCtrl);
+  kilnRadCtrl.companion = ref("greeneye", "radiance", geRad);
+  const kilnDeshroudedCtrl = addVer("kiln", "deshrouded-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "deshrouded" } });
+  const geTeleport = addVer("greeneye", "embervale-teleport", "1.0.0");
+  const kilnTeleportCtrl = addVer("kiln", "teleport-controls", "1.0.0", { settingsFor: { engine: "greeneye", id: "embervale-teleport" } });
+  geTeleport.companion = ref("kiln", "teleport-controls", kilnTeleportCtrl);
+  kilnTeleportCtrl.companion = ref("greeneye", "embervale-teleport", geTeleport);
   const geLegacy = addVer("greeneye", "legacy-map-core", "1.0.0");
   const kilnLegacy = addVer("kiln", "legacy-map-ui", "1.0.0");
   library.push(
     { kind: "greeneye", id: "unlock-map-markers", name: "Map", versions: [geMapV2, geMapV1] },
     { kind: "kiln", id: "worst-map-controls", name: "Map", versions: [kilnMapCtrl] },
+    { kind: "kiln", id: "worst-map-hd", name: "Worst Map HD", versions: [kilnMapHd] },
     { kind: "greeneye", id: "radiance", name: "Radiance", versions: [geRad] },
     { kind: "kiln", id: "radiance-controls", name: "Radiance", versions: [kilnRadCtrl] },
+    { kind: "kiln", id: "deshrouded-controls", name: "Deshrouded", versions: [kilnDeshroudedCtrl] },
+    { kind: "greeneye", id: "embervale-teleport", name: "Embervale Teleport", versions: [geTeleport] },
+    { kind: "kiln", id: "teleport-controls", name: "Embervale Teleport", versions: [kilnTeleportCtrl] },
     { kind: "greeneye", id: "legacy-map-core", name: "Legacy Map", versions: [geLegacy] },
     { kind: "kiln", id: "legacy-map-ui", name: "Legacy Map", versions: [kilnLegacy] },
   );
@@ -402,6 +419,9 @@ const profiles = new Map<string, Profile>(FRESH ? [] : [
         pm("kiln", "new-items"), pm("kiln", "big-stacks", false), pm("kiln", "more-hotbars"), pm("kiln", "night-sky"), pm("kiln", "weather-plus"),
         ...(COMPANIONS_SEED ? [
           { id: "worst-map-controls", version: "1.0.0", hash: kdh("kilnworst-map-controls1.0.0"), enabled: true },
+          { id: "worst-map-hd", version: "1.0.0", hash: kdh("kilnworst-map-hd1.0.0"), enabled: true },
+          { id: "deshrouded-controls", version: "1.0.0", hash: kdh("kilndeshrouded-controls1.0.0"), enabled: true },
+          { id: "teleport-controls", version: "1.0.0", hash: kdh("kilnteleport-controls1.0.0"), enabled: true },
           { id: "legacy-map-ui", version: "1.0.0", hash: kdh("kilnlegacy-map-ui1.0.0"), enabled: true },
         ] : []),
       ],
@@ -2366,7 +2386,8 @@ const handlers: Record<string, Handler> = {
     if (!name) reject("invalid_argument", "Give the profile a name.");
     const from = a.copyFrom ? profiles.get(S(a.copyFrom)) ?? reject("not_found", "No such profile to copy.") : null;
     const p: Profile = { format: 1, id: slug(name), name, created: now(), updated: now(), generation: 1, notes: "",
-      mods: from ? clone(from.mods) : emptyMods(), dropins: from ? [...from.dropins] : [], dataDir: from?.dataDir ?? "shared", server: null };
+      mods: from ? clone(from.mods) : emptyMods(), dropins: from ? [...from.dropins] : [], dataDir: from?.dataDir ?? "shared", server: null,
+      ...(from?.companionOptOuts?.length ? { companionOptOuts: [...from.companionOptOuts] } : {}) };
     profiles.set(p.id, p);
     return clone(p);
   },
@@ -2379,6 +2400,10 @@ const handlers: Record<string, Handler> = {
     // kiln_manage::profile::save keeps the newest MOD_SETS_KEPT (5) mod sets
     if (next.modSets && next.modSets.length > 5) next.modSets = next.modSets.slice(-5);
     if (next.modSets && !next.modSets.length) delete next.modSets;
+    if (next.companionOptOuts) {
+      next.companionOptOuts = [...new Set(next.companionOptOuts.map((s) => s.trim().toLowerCase()).filter((s) => s.length > 0 && s.length <= 256))].slice(0, 4096);
+      if (!next.companionOptOuts.length) delete next.companionOptOuts;
+    }
     profiles.set(p.id, next);
     reapplyWhereActive(p.id, rendered(next) !== rendered(cur));
     return clone(next);
