@@ -8780,19 +8780,19 @@
     "backingUp": "Sauvegarde…",
     "backedUp": "Parties sauvegardées",
     "backupDoneTitle": "Sauvegarde enregistrée",
-    "backupDoneHint": "Vos parties sont sauvegardées. Vous pouvez les restaurer à tout moment dans Sauvegardes → Copies de sauvegarde.",
+    "backupDoneHint": "Vos parties sont sauvegardées. Vous pouvez les restaurer à tout moment dans Sauvegardes → Copies de secours.",
     "vanilla": {
       "title": "Des mondes dépassent la limite vanilla d'Enshrouded",
       "lead": "Ces mondes ont dépassé la limite de mémoire de construction vanilla d'Enshrouded. Les ouvrir sans Kiln {minVersion}+ supprimera silencieusement des blocs ou floutera les textures et perdra définitivement des éléments à la prochaine sauvegarde automatique.",
-      "advice": "Sauvegardez vos parties maintenant (ou via Sauvegardes → Copies de sauvegarde → Sauvegarder maintenant) et n'ouvrez que des mondes plus petits en mode vanilla.",
+      "advice": "Sauvegardez vos parties maintenant (ou via Sauvegardes → Copies de secours → Copier maintenant) et n'ouvrez que des mondes plus petits en mode vanilla.",
       "continue": "Lancer en vanilla quand même",
       "backupNote": "Avant de lancer en vanilla"
     },
     "rollback": {
       "title": "Une version plus ancienne de Kiln ne peut pas charger de grands mondes",
       "lead": "Kiln {version} est plus ancien que {minVersion} et n'étend pas la mémoire de construction d'Enshrouded. Ouvrir ces mondes avec cette version supprimera silencieusement des blocs ou floutera les textures et perdra définitivement des éléments à la prochaine sauvegarde automatique.",
-      "advice": "Sauvegardez vos parties maintenant (ou via Sauvegardes → Copies de sauvegarde → Sauvegarder maintenant) avant de revenir à une version antérieure de Kiln.",
-      "continue": "Continuer la restauration quand même",
+      "advice": "Sauvegardez vos parties maintenant (ou via Sauvegardes → Copies de secours → Copier maintenant) avant de revenir à une version antérieure de Kiln.",
+      "continue": "Revenir en arrière quand même",
       "backupNote": "Avant de revenir à Kiln {version}"
     }
   }

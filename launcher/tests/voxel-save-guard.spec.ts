@@ -90,13 +90,14 @@ test("vanilla launch warns on overgrown worlds, supports backup, cancel, and exp
   await expect(guard).toContainText("Mega Citadel (35 altars, ~34,000 chunks)");
   await expect(guard).toContainText("0.2.0-dev.33.10");
 
-  // One-click backup inside the dialog works and marks itself saved.
+  // One-click backup inside the dialog works, marks itself saved, and keeps focus inside the modal.
   await page.getByTestId("voxel-guard-backup").click();
   await expect(page.getByTestId("voxel-guard-backup-done")).toBeVisible();
   expect(await mock(page).calls("saves_backup")).toBe(backupsBefore + 1);
+  await expect(page.getByTestId("voxel-guard-cancel")).toBeFocused();
 
-  // Cancel aborts vanilla launch with zero launch_play calls.
-  await page.getByTestId("voxel-guard-cancel").click();
+  // Escape cancels safely with zero launch_play calls.
+  await page.keyboard.press("Escape");
   await expect(guard).toHaveCount(0);
   expect(await mock(page).calls("launch_play")).toBe(playsBefore);
 
@@ -125,8 +126,16 @@ test("Deck Play once -> Vanilla also warns when an overgrown world exists", asyn
   await expect(guard).toBeVisible();
   await expect(guard).toContainText("Mega Citadel (35 altars, ~34,000 chunks)");
 
-  // Cancel aborts cleanly without calling launch_play.
-  await page.locator('[data-deck-dialog="vanilla-voxel-guard"]').getByRole("button", { name: "Cancel" }).click();
+  // One-click backup on Deck works and restores focus to Cancel instead of dropping to document.body.
+  const backupsBefore = await mock(page).calls("saves_backup");
+  const deckDlg = page.locator('[data-deck-dialog="vanilla-voxel-guard"]');
+  await deckDlg.locator('[data-deck-id="voxel-guard-backup"]').click();
+  await expect(page.getByTestId("voxel-guard-backup-done")).toBeVisible();
+  expect(await mock(page).calls("saves_backup")).toBe(backupsBefore + 1);
+  await expect(deckDlg.locator('[data-deck-id="voxel-guard-cancel"]')).toBeFocused();
+
+  // B (Escape on Deck) aborts cleanly without calling launch_play.
+  await page.keyboard.press("Escape");
   await expect(guard).toHaveCount(0);
   expect(await mock(page).calls("launch_play")).toBe(playsBefore);
 });

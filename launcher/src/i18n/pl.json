@@ -10626,14 +10626,14 @@
     "vanilla": {
       "title": "Światy przekraczają limit wersji vanilla Enshrouded",
       "lead": "Te światy przekroczyły limit pamięci budowania wersji vanilla Enshrouded. Otwarcie ich bez Kiln {minVersion}+ po cichu usunie bloki lub rozmaże tekstury i trwale utraci fragmenty przy kolejnym autozapisie.",
-      "advice": "Utwórz teraz kopię zapasową (lub w Zapisy → Kopie zapasowe → Utwórz kopię teraz) i w wersji vanilla otwieraj wyłącznie mniejsze światy.",
+      "advice": "Utwórz teraz kopię zapasową (lub w Zapisy → Kopie zapasowe → Zrób kopię teraz) i w wersji vanilla otwieraj wyłącznie mniejsze światy.",
       "continue": "Uruchom vanilla mimo to",
       "backupNote": "Przed uruchomieniem w wersji vanilla"
     },
     "rollback": {
       "title": "Starszy Kiln nie wczyta dużych światów",
       "lead": "Kiln {version} jest starszy niż {minVersion} i nie rozszerza pamięci budowania Enshrouded. Otwarcie tych światów w tej wersji po cichu usunie bloki lub rozmaże tekstury i trwale utraci fragmenty przy kolejnym autozapisie.",
-      "advice": "Utwórz teraz kopię zapasową (lub w Zapisy → Kopie zapasowe → Utwórz kopię teraz) przed przełączeniem na starszą wersję Kiln.",
+      "advice": "Utwórz teraz kopię zapasową (lub w Zapisy → Kopie zapasowe → Zrób kopię teraz) przed przełączeniem na starszą wersję Kiln.",
       "continue": "Kontynuuj cofnięcie mimo to",
       "backupNote": "Przed cofnięciem do Kiln {version}"
     }

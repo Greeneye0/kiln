@@ -40,6 +40,7 @@ export function SaveBackups({ gameId, profileId, title }: { gameId: string; prof
     qc.invalidateQueries({ queryKey: qk.saves(gameId) });
     qc.invalidateQueries({ queryKey: qk.saveSlots(gameId) });
     qc.invalidateQueries({ queryKey: qk.saveTransferSummary(gameId) });
+    qc.invalidateQueries({ queryKey: qk.voxelEnvelope(gameId) });
     void qc.resetQueries({ queryKey: ["saves_archive_slots", gameId] });
   };
 

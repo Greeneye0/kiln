@@ -1,9 +1,10 @@
 //! Doctor & support-report diagnostics for dynamic Solid `VoxelStore` expansion (`0.2.0-dev.33.10+`).
 //!
 //! Parses the latest boot in `kiln/logs/kiln.log` for Lane 1's structured `voxel store:` lines:
-//! - `voxel store: expanded (...)`
-//! - `voxel store: world exceeded vanilla limit (...)`
-//! - `voxel store: expansion capped/exhausted (...)`
+//! - `voxel store: expanded (side=..., pools=..., added=... MiB, capacity=... MiB, physical=... MiB, chunks=..., osAvail=... MiB)`
+//! - `voxel store: world exceeded vanilla limit (pools=..., physical=... MiB, chunks=..., pendingMips=...); ...`
+//! - `voxel store: expansion capped/exhausted (side=..., reason=..., req=... B, pools=..., capacity=... MiB, osAvail=... MiB)`
+//! - `voxel store: released <N> dynamic pool(s) (side=...)` (ignored when `N == 0`)
 //!
 //! Combines log evidence with local `.ksd` save scanning ([`crate::saves::voxel_envelope`]) so
 //! healthy normal worlds stay 100% quiet, worlds over vanilla's building memory get a calm
@@ -36,13 +37,33 @@ pub struct VoxelStoreLogSummary {
     pub capped_count: u32,
     /// Last capped/exhausted message.
     pub last_capped_line: Option<String>,
+    /// Total non-zero dynamic pools reported released in the latest boot (`released N dynamic pool(s)`, `N > 0`).
+    pub released_pools: u32,
+    /// Last `voxel store: released <N> dynamic pool(s) ...` message where `N > 0`.
+    pub last_released_line: Option<String>,
 }
 
 impl VoxelStoreLogSummary {
-    /// True when any dynamic voxel-store event occurred in the latest boot.
+    /// True when any dynamic voxel-store expansion or limit event occurred in the latest boot.
     pub fn any(&self) -> bool {
-        self.expanded || self.exceeded_vanilla || self.capped_or_exhausted
+        self.expanded || self.exceeded_vanilla || self.capped_or_exhausted || self.released_pools > 0
     }
+}
+
+fn is_voxel_store_source(source: &str) -> bool {
+    source.eq_ignore_ascii_case("service:kiln-build.dll")
+        || source.eq_ignore_ascii_case("service:kiln-build")
+        || source.eq_ignore_ascii_case("kiln")
+}
+
+/// Parses the released pool count from `voxel store: released <N> dynamic pool(s) ...`.
+fn parse_released_pools(low: &str) -> Option<u32> {
+    let rest = low.strip_prefix("voxel store: released ")?;
+    let count_str = rest.split_whitespace().next()?;
+    if count_str.is_empty() || !count_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    count_str.parse::<u32>().ok()
 }
 
 /// Parses `voxel store:` events from the **latest boot** in `kiln.log` text.
@@ -63,6 +84,9 @@ pub fn parse_voxel_store_log(text: &str) -> VoxelStoreLogSummary {
     let mut out = VoxelStoreLogSummary::default();
     for line in &lines[start..] {
         let Some(parsed) = logs::parse_line(line) else { continue };
+        if !is_voxel_store_source(&parsed.source) {
+            continue;
+        }
         let body = parsed.message.strip_prefix("build: ").unwrap_or(parsed.message.as_str()).trim();
         let low = body.to_ascii_lowercase();
         if low.starts_with("voxel store: expansion capped") || low.starts_with("voxel store: expansion exhausted") {
@@ -76,6 +100,11 @@ pub fn parse_voxel_store_log(text: &str) -> VoxelStoreLogSummary {
             out.expanded = true;
             out.expansion_count = out.expansion_count.saturating_add(1);
             out.last_expanded_line = Some(body.to_string());
+        } else if let Some(released) = parse_released_pools(&low) {
+            if released > 0 {
+                out.released_pools = out.released_pools.saturating_add(released);
+                out.last_released_line = Some(body.to_string());
+            }
         }
     }
     out
@@ -148,7 +177,7 @@ pub fn findings_from(log: &VoxelStoreLogSummary, saves: &VoxelEnvelopeReport) ->
         });
     }
 
-    if log.exceeded_vanilla || log.expanded || !saves.worlds.is_empty() {
+    if log.exceeded_vanilla || log.expanded || log.released_pools > 0 || !saves.worlds.is_empty() {
         let mut args = BTreeMap::from([
             ("reason".into(), "overVanilla".into()),
             ("version".into(), MIN_SAFE_KILN_VERSION.into()),
@@ -193,6 +222,14 @@ pub(crate) fn check(input: &ScanInput<'_>) -> Vec<DoctorFinding> {
     findings_from(&log, &saves)
 }
 
+fn safe_report_slot_name(file: &str) -> &str {
+    if voxel_envelope::is_world_ksd(file) {
+        file
+    } else {
+        "world.ksd"
+    }
+}
+
 /// Formats privacy-safe support-report summary line(s) and findings for `report.rs`.
 ///
 /// Uses only generic slot filenames (`world0.ksd`) and numeric counts (never player world titles)
@@ -214,7 +251,20 @@ pub(crate) fn report_entries(
         parts.push(format!("expanded {}x ({detail})", log.expansion_count));
     }
     if log.exceeded_vanilla {
-        parts.push("world exceeded vanilla limit".into());
+        let brief = log
+            .last_exceeded_line
+            .as_deref()
+            .map(|l| l.split(';').next().unwrap_or(l).trim())
+            .filter(|l| !l.is_empty())
+            .unwrap_or("world exceeded vanilla limit");
+        parts.push(brief.to_string());
+    }
+    if log.released_pools > 0 {
+        if let Some(detail) = &log.last_released_line {
+            parts.push(format!("released {} pool(s) ({detail})", log.released_pools));
+        } else {
+            parts.push(format!("released {} pool(s)", log.released_pools));
+        }
     }
     if log.capped_or_exhausted {
         let detail = log.last_capped_line.as_deref().unwrap_or("voxel store: expansion capped/exhausted");
@@ -231,7 +281,10 @@ pub(crate) fn report_entries(
             .map(|w| {
                 format!(
                     "{} ({} bases, {} L6 chunks, {:.1} MiB)",
-                    w.file, w.base_count, w.unique_l6_chunks, w.estimated_l6_mib
+                    safe_report_slot_name(&w.file),
+                    w.base_count,
+                    w.unique_l6_chunks,
+                    w.estimated_l6_mib
                 )
             })
             .collect();
@@ -256,13 +309,20 @@ pub(crate) fn report_entries(
         });
     }
 
-    if log.exceeded_vanilla || log.expanded || !saves.worlds.is_empty() {
+    if log.exceeded_vanilla || log.expanded || log.released_pools > 0 || !saves.worlds.is_empty() {
         let detail = if !saves.worlds.is_empty() {
             let slots: Vec<String> = saves
                 .worlds
                 .iter()
                 .take(5)
-                .map(|w| format!("{} ({} bases, {} L6 chunks)", w.file, w.base_count, w.unique_l6_chunks))
+                .map(|w| {
+                    format!(
+                        "{} ({} bases, {} L6 chunks)",
+                        safe_report_slot_name(&w.file),
+                        w.base_count,
+                        w.unique_l6_chunks
+                    )
+                })
                 .collect();
             format!(" ({})", slots.join(", "))
         } else {
@@ -289,10 +349,14 @@ mod tests {
     fn normal_log_and_no_overgrown_saves_stay_completely_quiet() {
         let log_text = "\
 [I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 1234)
+[I 12:00:00.400] [service:kiln-build.dll] voxel store: dynamic expansion on (uncapped; OS headroom guard active)
 [I 12:00:00.500] [kiln] boot complete; handing control to the game
+[I 12:15:00.000] [service:kiln-build.dll] voxel store: released 0 dynamic pool(s) (side=server)
+[I 12:15:00.010] [service:kiln-build.dll] voxel store: released 0 dynamic pool(s) (side=client)
 ";
         let log = parse_voxel_store_log(log_text);
         assert!(!log.any());
+        assert_eq!(log.released_pools, 0);
         let empty_saves = VoxelEnvelopeReport::default();
         assert!(findings_from(&log, &empty_saves).is_empty());
         let (lines, report_findings) = report_entries(&log, &empty_saves);
@@ -302,15 +366,18 @@ mod tests {
 
     #[test]
     fn expanded_and_exceeded_log_lines_emit_info_only() {
+        // Exact format strings emitted by Lane 1 (native/services/build/voxel_store_dynamic.cpp).
         let log_text = "\
 [I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 1234)
-[I 12:01:02.000] [service:kiln-build.dll] voxel store: expanded (pool #2, +38 MiB, total 76 MiB, chunks 31000, osAvail 14000 MiB)
-[I 12:01:02.010] [service:kiln-build.dll] voxel store: world exceeded vanilla limit (chunks 31000, physical 39.2 MiB)
+[I 12:01:02.000] [service:kiln-build.dll] voxel store: expanded (side=server, pools=2, added=32 MiB, capacity=70 MiB, physical=39 MiB, chunks=31000, osAvail=14000 MiB)
+[W 12:01:02.010] [service:kiln-build.dll] voxel store: world exceeded vanilla limit (pools=2, physical=39 MiB, chunks=31000, pendingMips=0); players without Kiln 0.2.0-dev.33.10+ cannot join without losing bases or smearing textures
+[I 12:10:00.000] [service:kiln-build.dll] voxel store: released 1 dynamic pool(s) (side=server)
 ";
         let log = parse_voxel_store_log(log_text);
         assert!(log.expanded);
         assert_eq!(log.expansion_count, 1);
         assert!(log.exceeded_vanilla);
+        assert_eq!(log.released_pools, 1);
         assert!(!log.capped_or_exhausted);
 
         let findings = findings_from(&log, &VoxelEnvelopeReport::default());
@@ -323,6 +390,9 @@ mod tests {
         let (lines, rf) = report_entries(&log, &VoxelEnvelopeReport::default());
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("Voxel store:"));
+        assert!(lines[0].contains("side=server, pools=2, added=32 MiB"));
+        assert!(lines[0].contains("pools=2, physical=39 MiB, chunks=31000, pendingMips=0"));
+        assert!(lines[0].contains("released 1 pool(s)"));
         assert_eq!(rf.len(), 1);
         assert_eq!(rf[0].id, "voxel-store-over-vanilla");
         assert_eq!(rf[0].level, Level::Info);
@@ -332,7 +402,7 @@ mod tests {
     fn capped_or_exhausted_log_emits_warning_with_advice() {
         let log_text = "\
 [I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 1234)
-[W 12:05:10.000] [service:kiln-build.dll] voxel store: expansion capped/exhausted (cap 256 MiB, avail 512 MiB)
+[W 12:05:10.000] [service:kiln-build.dll] voxel store: expansion capped/exhausted (side=server, reason=configured voxelStoreMaxMiB ceiling reached, req=327688 B, pools=4, capacity=256 MiB, osAvail=512 MiB)
 ";
         let log = parse_voxel_store_log(log_text);
         assert!(log.capped_or_exhausted);
@@ -355,12 +425,40 @@ mod tests {
     }
 
     #[test]
+    fn non_zero_released_pools_after_tail_truncation_still_flags_info() {
+        let log_text = "\
+[I 12:30:00.000] [service:kiln-build.dll] voxel store: released 2 dynamic pool(s) (side=server)
+";
+        let log = parse_voxel_store_log(log_text);
+        assert!(log.any());
+        assert_eq!(log.released_pools, 2);
+        let findings = findings_from(&log, &VoxelEnvelopeReport::default());
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].id, "voxel-store-over-vanilla");
+        assert_eq!(findings[0].level, Level::Info);
+    }
+
+    #[test]
+    fn third_party_mod_cannot_spoof_voxel_store_diagnostics() {
+        let log_text = "\
+[I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 1234)
+[W 12:01:00.000] [mod:some-mod] voxel store: expansion capped/exhausted (side=server, reason=fake)
+[I 12:01:01.000] [mod:some-mod] voxel store: expanded (side=server, pools=9)
+";
+        let log = parse_voxel_store_log(log_text);
+        assert!(!log.any());
+        assert!(findings_from(&log, &VoxelEnvelopeReport::default()).is_empty());
+    }
+
+    #[test]
     fn stale_previous_boot_lines_are_ignored_after_clean_restart() {
         let log_text = "\
 [I 11:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 1000)
-[W 11:05:10.000] [service:kiln-build.dll] voxel store: expansion capped/exhausted (cap 128 MiB)
+[W 11:05:10.000] [service:kiln-build.dll] voxel store: expansion capped/exhausted (side=server, reason=OS safe memory headroom exhausted, req=327688 B, pools=3, capacity=134 MiB, osAvail=400 MiB)
+[I 11:06:00.000] [service:kiln-build.dll] voxel store: released 2 dynamic pool(s) (side=server)
 [I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 2000)
 [I 12:00:00.500] [kiln] boot complete; handing control to the game
+[I 12:05:00.000] [service:kiln-build.dll] voxel store: released 0 dynamic pool(s) (side=server)
 ";
         let log = parse_voxel_store_log(log_text);
         assert!(!log.any());
@@ -370,16 +468,28 @@ mod tests {
     #[test]
     fn overgrown_local_save_emits_info_and_redacts_display_name_in_report() {
         let saves = VoxelEnvelopeReport {
-            worlds: vec![WorldVoxelEnvelope {
-                display_name: Some("Alice Private Realm".into()),
-                file: "world0.ksd".into(),
-                path: "/fake/world0.ksd".into(),
-                steam_id: Some("12345".into()),
-                base_count: 35,
-                unique_l6_chunks: 34_000,
-                estimated_l6_mib: 31.4,
-                exceeds_vanilla: true,
-            }],
+            worlds: vec![
+                WorldVoxelEnvelope {
+                    display_name: Some("Alice Private Realm".into()),
+                    file: "world0.ksd".into(),
+                    path: "/home/alice/secret/world0.ksd".into(),
+                    steam_id: Some("12345".into()),
+                    base_count: 35,
+                    unique_l6_chunks: 34_000,
+                    estimated_l6_mib: 31.4,
+                    exceeds_vanilla: true,
+                },
+                WorldVoxelEnvelope {
+                    display_name: Some("Bob Realm".into()),
+                    file: "world_bob_custom.ksd".into(),
+                    path: "/home/bob/world_bob_custom.ksd".into(),
+                    steam_id: None,
+                    base_count: 20,
+                    unique_l6_chunks: 26_000,
+                    estimated_l6_mib: 27.0,
+                    exceeds_vanilla: true,
+                },
+            ],
             ..VoxelEnvelopeReport::default()
         };
 
@@ -387,16 +497,24 @@ mod tests {
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].id, "voxel-store-over-vanilla");
         assert_eq!(findings[0].level, Level::Info);
-        assert_eq!(findings[0].args.get("worlds").map(String::as_str), Some("Alice Private Realm"));
+        assert_eq!(
+            findings[0].args.get("worlds").map(String::as_str),
+            Some("Alice Private Realm, Bob Realm")
+        );
 
-        // Support report uses slot filename only, never the custom world display name.
+        // Support report uses generic slot filenames only, never custom world titles, custom filenames, or paths.
         let (lines, rf) = report_entries(&VoxelStoreLogSummary::default(), &saves);
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("world0.ksd"));
+        assert!(lines[0].contains("world.ksd"));
         assert!(!lines[0].contains("Alice Private Realm"));
+        assert!(!lines[0].contains("world_bob_custom"));
+        assert!(!lines[0].contains("/home/"));
         assert_eq!(rf.len(), 1);
         assert_eq!(rf[0].level, Level::Info);
         assert!(!rf[0].text.contains("Alice Private Realm"));
+        assert!(!rf[0].text.contains("world_bob_custom"));
+        assert!(!rf[0].text.contains("/home/"));
     }
 
     #[test]
@@ -455,9 +573,9 @@ mod tests {
             game.join("kiln/logs/kiln.log"),
             "\
 [I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.10 starting (pid 43)
-[I 12:01:00.000] [service:kiln-build.dll] voxel store: expanded (pool #2, +38 MiB, total 76 MiB)
-[I 12:01:00.100] [service:kiln-build.dll] voxel store: world exceeded vanilla limit (chunks 31200)
-[W 12:02:00.000] [service:kiln-build.dll] voxel store: expansion capped/exhausted (cap 256 MiB)
+[I 12:01:00.000] [service:kiln-build.dll] voxel store: expanded (side=server, pools=2, added=32 MiB, capacity=70 MiB, physical=39 MiB, chunks=31200, osAvail=12000 MiB)
+[W 12:01:00.100] [service:kiln-build.dll] voxel store: world exceeded vanilla limit (pools=2, physical=39 MiB, chunks=31200, pendingMips=0); players without Kiln 0.2.0-dev.33.10+ cannot join without losing bases or smearing textures
+[W 12:02:00.000] [service:kiln-build.dll] voxel store: expansion capped/exhausted (side=server, reason=configured voxelStoreMaxMiB ceiling reached, req=327688 B, pools=4, capacity=256 MiB, osAvail=512 MiB)
 ",
         )
         .unwrap();

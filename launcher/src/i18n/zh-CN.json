@@ -8862,7 +8862,7 @@
         "shroudforgeOffServer": "从服务器的 mods/ 中移除 {mods} 的手动目录。\n通过「添加模组」添加该模组，让 Kiln 放置自己开启的副本，然后重启服务器。"
       },
       "runtime-in-library": "如果这些运行时 DLL 中有被添加到配置方案的，请先将其从配置方案中移除。\n关闭 Enshrouded，然后打开 设置 > 模组与配置方案 > 模组库，点击「清理」移除未使用的副本。",
-      "voxel-store": "在加载大型世界前，关闭占用大量内存的程序（如浏览器或其他游戏），确保 Kiln 拥有足够的可用内存。\n如果您设置了手动上限，请打开 {config} 并调高 {setting}（或设为 0 以按系统可用内存自动扩展）。"
+      "voxel-store": "在加载大型世界前，关闭占用大量内存的程序（如浏览器或其他游戏），确保 Kiln 拥有足够的可用内存。\n如果你设置了手动上限，请打开 {config} 并调高 {setting}（或设为 0 以按系统可用内存自动扩展）。"
     },
     "change": {
       "move": "把 {file} 移到 Kiln Doctor 的备份中。",
@@ -9128,7 +9128,7 @@
     "backingUp": "正在备份…",
     "backedUp": "存档已备份",
     "backupDoneTitle": "备份已保存",
-    "backupDoneHint": "您的存档已备份，可随时在「存档 → 备份」中恢复。",
+    "backupDoneHint": "你的存档已备份，可随时在「存档 → 备份」中恢复。",
     "vanilla": {
       "title": "世界超出 Enshrouded 原版上限",
       "lead": "这些世界已超出 Enshrouded 原版建筑内存上限。若不使用 Kiln {minVersion}+ 打开，游戏会静默丢弃方块或出现贴图糊化，并在下次自动保存时永久丢失建筑部分。",

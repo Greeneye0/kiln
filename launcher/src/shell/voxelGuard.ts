@@ -28,11 +28,12 @@ function parsePreId(seg: string): PreId | null {
 function parseKilnVersion(raw: string): ParsedKilnVersion | null {
   const trimmed = raw.trim();
   const s = trimmed.startsWith("v") || trimmed.startsWith("V") ? trimmed.slice(1) : trimmed;
-  if (!s) return null;
+  if (!s || /\s/.test(s)) return null;
 
   const plus = s.indexOf("+");
   const withoutBuild = plus >= 0 ? s.slice(0, plus) : s;
   const build = plus >= 0 ? s.slice(plus + 1) : null;
+  if (build !== null && !build) return null;
 
   const dash = withoutBuild.indexOf("-");
   const core = dash >= 0 ? withoutBuild.slice(0, dash) : withoutBuild;
@@ -58,11 +59,10 @@ function parseKilnVersion(raw: string): ParsedKilnVersion | null {
         if (subDash >= 0) {
           const head = seg.slice(0, subDash);
           const tail = seg.slice(subDash + 1);
-          if (head) {
-            const id = parsePreId(head);
-            if (!id) return null;
-            pre.push(id);
-          }
+          if (!head) return null;
+          const headId = parsePreId(head);
+          if (!headId) return null;
+          pre.push(headId);
           inSub = true;
           for (const subSeg of tail.split("-")) {
             const id = parsePreId(subSeg);
@@ -147,7 +147,7 @@ export function formatOvergrownWorld(w: WorldVoxelEnvelope, t: TFunction): strin
 }
 
 function normPath(p: string): string {
-  return p.replace(/\\/g, "/").toLowerCase();
+  return p.replace(/\\/g, "/").replace(/\/+/g, "/").toLowerCase();
 }
 
 /** Finds a matching overgrown world entry for a logical world slot on the Saves page. */
@@ -157,8 +157,11 @@ export function matchWorldEnvelope(
 ): WorldVoxelEnvelope | undefined {
   if (slot.kind !== "world" || !worlds?.length) return undefined;
   const primary = normPath(slot.primaryPath);
-  return worlds.find((w) =>
-    normPath(w.path) === primary
-    || (w.file.toLowerCase() === slot.primaryFile.toLowerCase() && (w.steamId ?? null) === (slot.steamId ?? null)),
-  );
+  const exact = worlds.find((w) => normPath(w.path) === primary);
+  if (exact) return exact;
+  if (slot.steamId != null) {
+    const fileLow = slot.primaryFile.toLowerCase();
+    return worlds.find((w) => w.steamId === slot.steamId && w.file.toLowerCase() === fileLow);
+  }
+  return undefined;
 }

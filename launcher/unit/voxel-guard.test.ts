@@ -63,7 +63,14 @@ describe("voxelGuard version comparison", () => {
     expect(isBelowDynamicVoxelStore("0.2.0-dev.34.0")).toBe(false);
     expect(isBelowDynamicVoxelStore("0.2.0")).toBe(false);
     expect(isBelowDynamicVoxelStore("0.3.0-dev.1")).toBe(false);
+    expect(isBelowDynamicVoxelStore("0.3.0")).toBe(false);
     expect(isBelowDynamicVoxelStore("invalid-version")).toBe(false);
+    expect(isBelowDynamicVoxelStore("")).toBe(false);
+    expect(isBelowDynamicVoxelStore("   ")).toBe(false);
+    expect(isBelowDynamicVoxelStore("0.2.0--dev")).toBe(false);
+    expect(isBelowDynamicVoxelStore("0.+2.0")).toBe(false);
+    expect(isBelowDynamicVoxelStore("0.2.0-dev.33.9 extra")).toBe(false);
+    expect(isBelowDynamicVoxelStore("0.2.0-dev.33.10+")).toBe(false);
   });
 
   test("orders dev and beta versions consistently with Rust compare_kiln_versions", () => {
@@ -75,6 +82,11 @@ describe("voxelGuard version comparison", () => {
     expect(compareKilnVersions("0.2.0-dev.33.11", "0.2.0-dev.34.0")).toBe(-1);
     expect(compareKilnVersions("0.2.0-dev.34.0", "0.2.0")).toBe(-1);
     expect(compareKilnVersions("bogus", "0.2.0-dev.33.10")).toBeNull();
+    expect(compareKilnVersions("", "0.2.0-dev.33.10")).toBeNull();
+    expect(compareKilnVersions("0.2.0--dev", "0.2.0-dev.33.10")).toBeNull();
+    expect(compareKilnVersions("0.+2.0", "0.2.0-dev.33.10")).toBeNull();
+    expect(compareKilnVersions("0.2.0-dev.33.9 extra", "0.2.0-dev.33.10")).toBeNull();
+    expect(compareKilnVersions("0.2.0-dev.33.10+", "0.2.0-dev.33.10")).toBeNull();
   });
 });
 
@@ -111,6 +123,28 @@ describe("voxelGuard world formatting and Saves slot matching", () => {
     expect(matchWorldEnvelope(slot, [OVERGROWN_WORLD])).toEqual(OVERGROWN_WORLD);
     expect(matchWorldEnvelope({ ...slot, kind: "character" }, [OVERGROWN_WORLD])).toBeUndefined();
     expect(matchWorldEnvelope({ ...slot, primaryFile: "world1.ksd", primaryPath: "/other/world1.ksd" }, [OVERGROWN_WORLD])).toBeUndefined();
+
+    // Local saves (steamId === null) in separate folders with the same filename must only match by normalized path.
+    const localOvergrown: WorldVoxelEnvelope = {
+      ...OVERGROWN_WORLD,
+      steamId: null,
+      path: "C:\\Users\\Alice\\Saved Games\\keen games\\Enshrouded\\0\\world0.ksd",
+    };
+    const localSlotSame: LogicalSaveSlot = {
+      ...slot,
+      steamId: null,
+      steamCloud: false,
+      dirLabel: "local",
+      subdir: "0",
+      primaryPath: "C:/Users/Alice/Saved Games/keen games/Enshrouded/0/world0.ksd",
+    };
+    const localSlotOther: LogicalSaveSlot = {
+      ...localSlotSame,
+      subdir: "1",
+      primaryPath: "C:/Users/Alice/Saved Games/keen games/Enshrouded/1/world0.ksd",
+    };
+    expect(matchWorldEnvelope(localSlotSame, [localOvergrown])).toEqual(localOvergrown);
+    expect(matchWorldEnvelope(localSlotOther, [localOvergrown])).toBeUndefined();
   });
 });
 
@@ -213,6 +247,32 @@ describe("launchWithPreflight vanilla voxel guard", () => {
     );
     expect(scanned).toBe(0);
     expect(res.mode).toBe("profile");
+  });
+
+  test("does not hang or block vanilla launch if voxelEnvelope IPC fails", async () => {
+    const played: string[] = [];
+    let asked = 0;
+    const io: StartIo = {
+      ...makeIo(REPORT_OVERGROWN, played),
+      voxelEnvelope: async () => {
+        throw new Error("IPC unavailable");
+      },
+    };
+    const res = await launchWithPreflight(
+      "client-steam",
+      { mode: "vanilla", profileId: null },
+      async () => true,
+      io,
+      async () => true,
+      async () => true,
+      async () => {
+        asked++;
+        return false;
+      },
+    );
+    expect(asked).toBe(0);
+    expect(res.mode).toBe("vanilla");
+    expect(played).toEqual(["client-steam:vanilla"]);
   });
 });
 

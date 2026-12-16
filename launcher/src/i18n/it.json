@@ -10143,16 +10143,16 @@
     "backupDoneHint": "I tuoi salvataggi sono al sicuro. Puoi ripristinarli in qualsiasi momento da Salvataggi → Backup.",
     "vanilla": {
       "title": "I mondi superano il limite vanilla di Enshrouded",
-      "lead": "Questi mondi hanno superato il limite della memoria di costruzione vanilla di Enshrouded. Aprirli senza Kiln {minVersion}+ scarterà silenziosamente dei blocchi o sfocerà le texture e farà perdere pezzi in modo permanente al prossimo salvataggio automatico.",
-      "advice": "Fai un backup dei salvataggi ora (o in Salvataggi → Backup → Esegui backup ora) e apri solo mondi più piccoli in modalità vanilla.",
+      "lead": "Questi mondi hanno superato il limite della memoria di costruzione vanilla di Enshrouded. Aprirli senza Kiln {minVersion}+ scarterà silenziosamente dei blocchi o sfocherà le texture e farà perdere pezzi in modo permanente al prossimo salvataggio automatico.",
+      "advice": "Fai un backup dei salvataggi ora (o in Salvataggi → Backup → Backup ora) e apri solo mondi più piccoli in modalità vanilla.",
       "continue": "Avvia comunque in vanilla",
       "backupNote": "Prima di avviare in vanilla"
     },
     "rollback": {
       "title": "Una versione precedente di Kiln non può caricare mondi grandi",
-      "lead": "Kiln {version} è precedente a {minVersion} e non espande la memoria di costruzione di Enshrouded. Aprire questi mondi con quella versione scarterà silenziosamente dei blocchi o sfocerà le texture e farà perdere pezzi in modo permanente al prossimo salvataggio automatico.",
-      "advice": "Fai un backup dei salvataggi ora (o in Salvataggi → Backup → Esegui backup ora) prima di tornare a una versione precedente di Kiln.",
-      "continue": "Continua comunque il ripristino",
+      "lead": "Kiln {version} è precedente a {minVersion} e non espande la memoria di costruzione di Enshrouded. Aprire questi mondi con quella versione scarterà silenziosamente dei blocchi o sfocherà le texture e farà perdere pezzi in modo permanente al prossimo salvataggio automatico.",
+      "advice": "Fai un backup dei salvataggi ora (o in Salvataggi → Backup → Backup ora) prima di tornare a una versione precedente di Kiln.",
+      "continue": "Torna indietro comunque",
       "backupNote": "Prima del rollback a Kiln {version}"
     }
   }

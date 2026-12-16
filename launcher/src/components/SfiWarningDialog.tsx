@@ -7,7 +7,7 @@
 // never acknowledged) sit apart and claim no package is skipped. Nothing here saves, deletes or switches anything off.
 // Kiln Doctor's quick check (0.2.0-dev.33, kind "doctor"): what it found, with Fix (opens the Doctor page at that
 // finding's own confirm; the start is dropped), Play anyway and Cancel. On Deck, Fix opens the desktop Doctor for this session.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
@@ -176,6 +176,34 @@ function VoxelGuardDialog({
   const qc = useQueryClient();
   const [backingUp, setBackingUp] = useState(false);
   const [backedUp, setBackedUp] = useState(false);
+  const [backupAttempts, setBackupAttempts] = useState(0);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const backupBusyRef = useRef(false);
+  const answeredRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (backingUp || backupAttempts === 0) return;
+    const dlg = bodyRef.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!dlg) return;
+    const active = document.activeElement as HTMLElement | null;
+    const onActionButton = active?.matches?.(
+      '[data-testid="voxel-guard-cancel"], [data-deck-id="voxel-guard-cancel"], [data-testid="voxel-guard-continue"], [data-deck-id="voxel-guard-continue"]',
+    );
+    if (!onActionButton) {
+      const cancel = dlg.querySelector<HTMLElement>(
+        '[data-testid="voxel-guard-cancel"], [data-deck-id="voxel-guard-cancel"]',
+      );
+      cancel?.focus({ preventScroll: true });
+    }
+  }, [backingUp, backupAttempts]);
 
   const isRollback = ask.kind === "rollback-voxel-guard";
   const minVersion = ask.report.minSafeKilnVersion || MIN_SAFE_KILN_VERSION;
@@ -185,27 +213,41 @@ function VoxelGuardDialog({
     : t("voxelGuard.vanilla.lead", { minVersion });
   const continueLabel = isRollback ? t("voxelGuard.rollback.continue") : t("voxelGuard.vanilla.continue");
   const advice = isRollback ? t("voxelGuard.rollback.advice") : t("voxelGuard.vanilla.advice");
+  const heading = t("voxelGuard.affectedHeading", { count: ask.report.worlds.length });
+
+  const answer = (go: boolean) => {
+    if (backupBusyRef.current || answeredRef.current) return;
+    answeredRef.current = true;
+    ask.answer(go);
+  };
 
   const runBackup = async () => {
-    if (backingUp || backedUp) return;
+    if (backupBusyRef.current || backedUp || answeredRef.current) return;
+    backupBusyRef.current = true;
     setBackingUp(true);
     try {
       const note = isRollback
         ? t("voxelGuard.rollback.backupNote", { version: ask.targetVersion })
         : t("voxelGuard.vanilla.backupNote");
       await api.savesBackup(ask.gameId, note);
+      if (!mountedRef.current) return;
       setBackedUp(true);
       void qc.invalidateQueries({ queryKey: qk.backups(ask.gameId) });
       toast.ok(t("voxelGuard.backupDoneTitle"), t("voxelGuard.backupDoneHint"));
     } catch (e) {
-      toast.error(e);
+      if (mountedRef.current) toast.error(e);
     } finally {
-      setBackingUp(false);
+      backupBusyRef.current = false;
+      if (mountedRef.current) {
+        setBackingUp(false);
+        setBackupAttempts((n) => n + 1);
+      }
     }
   };
 
   const body = (
     <div
+      ref={bodyRef}
       className="k-col"
       style={{ gap: 10 }}
       data-testid={isRollback ? "rollback-voxel-guard" : "vanilla-voxel-guard"}
@@ -214,10 +256,12 @@ function VoxelGuardDialog({
       <Banner tone="err" title={t("voxelGuard.dangerTitle")}>
         {lead}
       </Banner>
-      <div className="k-hint">{t("voxelGuard.affectedHeading", { count: ask.report.worlds.length })}</div>
+      <div className="k-hint">{heading}</div>
       <ul
+        className={deck ? "deck-scroll" : undefined}
         data-testid="voxel-guard-worlds"
-        tabIndex={0}
+        aria-label={heading}
+        tabIndex={deck ? undefined : 0}
         style={{
           maxHeight: 220,
           overflowY: "auto",
@@ -250,15 +294,16 @@ function VoxelGuardDialog({
         key={ask.id}
         name={isRollback ? "rollback-voxel-guard" : "vanilla-voxel-guard"}
         title={title}
-        onClose={() => ask.answer(false)}
+        onClose={() => answer(false)}
         backLabel={t("common.cancel")}
+        locked={backingUp}
         wide
         buttons={<>
-          <DeckButton autoFocus onClick={() => ask.answer(false)}>{t("common.cancel")}</DeckButton>
-          <DeckButton disabled={backingUp || backedUp} onClick={() => void runBackup()}>
+          <DeckButton id="voxel-guard-cancel" autoFocus disabled={backingUp} onClick={() => answer(false)}>{t("common.cancel")}</DeckButton>
+          <DeckButton id="voxel-guard-backup" disabled={backingUp || backedUp} onClick={() => void runBackup()}>
             {backingUp ? t("voxelGuard.backingUp") : backedUp ? t("voxelGuard.backedUp") : t("voxelGuard.backupFirst")}
           </DeckButton>
-          <DeckButton danger onClick={() => ask.answer(true)}>{continueLabel}</DeckButton>
+          <DeckButton id="voxel-guard-continue" danger disabled={backingUp} onClick={() => answer(true)}>{continueLabel}</DeckButton>
         </>}
       >
         {body}
@@ -271,7 +316,7 @@ function VoxelGuardDialog({
       key={ask.id}
       open
       title={title}
-      onClose={() => ask.answer(false)}
+      onClose={() => answer(false)}
       width={600}
       footer={<>
         <Button
@@ -285,14 +330,16 @@ function VoxelGuardDialog({
         <Button
           variant="primary"
           data-autofocus=""
-          onClick={() => ask.answer(false)}
+          disabled={backingUp}
+          onClick={() => answer(false)}
           data-testid="voxel-guard-cancel"
         >
           {t("common.cancel")}
         </Button>
         <Button
           variant="danger"
-          onClick={() => ask.answer(true)}
+          disabled={backingUp}
+          onClick={() => answer(true)}
           data-testid="voxel-guard-continue"
         >
           {continueLabel}
@@ -309,8 +356,8 @@ export function SfiWarningHost() {
   const t = useT();
   const ask = useStartWarningHost();
   if (!ask) return null;
-  if (ask.kind === "doctor") return <DoctorQuickDialog ask={ask} />;
-  if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog ask={ask} />;
+  if (ask.kind === "doctor") return <DoctorQuickDialog key={ask.id} ask={ask} />;
+  if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog key={ask.id} ask={ask} />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
   const title = t(ask.kind === "no-profile" ? "play.noProfileLoaded" : unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");
@@ -329,8 +376,8 @@ export function DeckSfiWarningHost() {
   const t = useT();
   const ask = useStartWarningHost();
   if (!ask) return null;
-  if (ask.kind === "doctor") return <DoctorQuickDialog ask={ask} deck />;
-  if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog ask={ask} deck />;
+  if (ask.kind === "doctor") return <DoctorQuickDialog key={ask.id} ask={ask} deck />;
+  if (ask.kind === "vanilla-voxel-guard" || ask.kind === "rollback-voxel-guard") return <VoxelGuardDialog key={ask.id} ask={ask} deck />;
   const no = () => ask.answer(false);
   const unverified = ask.kind === "unverified-build";
   const title = t(ask.kind === "no-profile" ? "play.noProfileLoaded" : unverified ? "gameStart.unknownBuildTitle" : "sfBackend.startWarning.title");
