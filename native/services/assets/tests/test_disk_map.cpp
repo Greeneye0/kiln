@@ -10,8 +10,8 @@ std::atomic<uint16_t> g_container_index{0xFFFF};
 std::atomic<const ContentSnap*> g_content{nullptr};
 bool tl_bypass_cmap = false, close_on_log = false;
 unsigned readers = 0;
-ReadGuard::ReadGuard() { ++readers; }
-ReadGuard::~ReadGuard() { --readers; }
+ReadGuard::ReadGuard() noexcept { ++readers; }
+ReadGuard::~ReadGuard() noexcept { --readers; }
 void logf(int, const char*, ...) {
     if (close_on_log) g_container_index.store(0xFFFF);
 }

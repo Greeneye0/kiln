@@ -112,7 +112,7 @@ namespace {
 // (Env::patch_len); a new one is only known once written, so it counts with this lower bound.
 constexpr uintptr_t kMinPatchBytes = 5u;
 constexpr uintptr_t kFuncBodyWindow = 0x4000u;
-constexpr uint32_t kKnownSubFlags = KILN_GF_SUB_CHECKED | KILN_GF_SUB_ADVANCED_MOD;
+constexpr uint32_t kKnownSubFlags = KILN_GF_SUB_CHECKED | KILN_GF_SUB_ADVANCED_MOD | KILN_GF_SUB_NO_CALLER;
 constexpr uint32_t kKnownTapSubFlags = kKnownSubFlags | KILN_GF_SUB_TYPED_ISOLATED;
 constexpr uint32_t kKnownCallExFlags = KILN_GF_CALL_EX_BYPASS_ALL | KILN_GF_CALL_EX_DOWNSTREAM;
 constexpr uint32_t kNoIndex = std::numeric_limits<uint32_t>::max();
@@ -122,12 +122,19 @@ constexpr uint32_t kHotTapTypedIsolated = 1u << 0;
 // The engine boundary (kiln_gate_functions.h): the lowest priority, the innermost position of an entry chain.
 constexpr int32_t kEngineBoundary = std::numeric_limits<int32_t>::min();
 
+// Stored as uint64_t fields rather than uint8_t byte arrays so MSVC /GS does not emit stack cookies on hot frames.
 struct SavedArgs {
     uint64_t gpr[4];
-    uint8_t xmm[4][16];
+    uint64_t xmm[8];
 };
 // kiln-game-value: not a game value: the size of Kiln's own hot-path record, checked so it stays cache-line packed
 static_assert(sizeof(SavedArgs) == 96 && offsetof(KilnCallFrame, gpr) == 0 && offsetof(KilnCallFrame, xmm) == 32);
+
+struct SavedXmm {
+    uint64_t lo = 0;
+    uint64_t hi = 0;
+};
+static_assert(sizeof(SavedXmm) == 16);
 
 inline std::string_view sv(KilnStr s) noexcept {
     return s.ptr && s.len ? std::string_view(s.ptr, s.len) : std::string_view();
@@ -233,6 +240,7 @@ struct SubRecord {
     uint64_t seq = 0;
     bool boundary = false;  // Kiln's own subscription at kEngineBoundary: innermost of its priority (chain_outer)
     bool catalog = false;   // copied observation of a completed live operation only
+    bool needs_caller = true;  // false when subscribed with KILN_GF_SUB_NO_CALLER
     std::string owner_name;
     std::string label;
     KilnGameFuncFn fn = nullptr;
@@ -254,6 +262,7 @@ struct TapSubRecord {
     uint32_t mode = 0;
     int32_t priority = 0;
     uint32_t hot_flags = 0;  // kHotTapTypedIsolated when accepted
+    bool needs_caller = true;  // false when subscribed with KILN_GF_SUB_NO_CALLER
     uint64_t seq = 0;
     std::string owner_name;
     std::string label;
@@ -334,6 +343,9 @@ struct CommunityTrace {
 
 struct EntryPlan {
     PlanKind kind = PlanKind::Empty;
+    bool needs_caller = false;
+    bool has_fp_args = true;
+    bool has_fp_ret = true;
     mutable std::atomic<uint8_t> any_disabled{0};
     uint32_t before_n = 0;
     uint32_t after_n = 0;
@@ -376,6 +388,7 @@ struct TapSubMeta {
 
 struct TapPlan {
     uint32_t count = 0;
+    bool needs_caller = false;
     mutable std::atomic<uint8_t> any_disabled{0};
     std::unique_ptr<HotTapSub[]> subs;
     std::unique_ptr<TapSubMeta[]> meta;
@@ -619,7 +632,7 @@ struct OrigContext {
     volatile bool in_original = false;
     KilnResult orig_rc = KILN_OK;
     uint64_t saved_rax = 0;
-    uint8_t saved_xmm0r[16]{};
+    SavedXmm saved_xmm0r{};
     OrigContext* prev = nullptr;
 };
 
@@ -731,9 +744,9 @@ KILN_GF_NOINLINE void ensure_asymmetric_init() noexcept {
     // ntdll!wine_get_version: Wine/Proton (as clr.cpp, boot.cpp and hooks_gate.cpp detect it). Idempotent: racing
     // initializers compute the same answer; a forced symmetric mode (1) is never overwritten.
     HINSTANCE__* const nt = GetModuleHandleW(L"ntdll.dll");
-    const bool wine = nt != nullptr && GetProcAddress(nt, "wine_get_version") != nullptr;
+    const bool native_win = nt != nullptr && GetProcAddress(nt, "wine_get_version") == nullptr;
     uint8_t expected = 0;
-    g_asymmetric_state.compare_exchange_strong(expected, wine ? uint8_t{1} : uint8_t{2}, std::memory_order_acq_rel);
+    g_asymmetric_state.compare_exchange_strong(expected, native_win ? uint8_t{2} : uint8_t{1}, std::memory_order_acq_rel);
 }
 KILN_GF_ALWAYS_INLINE bool use_asymmetric() noexcept {
     return g_asymmetric_state.load(std::memory_order_relaxed) == 2u;
@@ -1018,8 +1031,8 @@ struct GameFunctionsCore::Impl {
         uint32_t tap_offset = 0;
         uint32_t tap_count = 0;
         functions_schema::FuncDesc desc{};
-        bool has_sig = false;
-        KilnSig sig{};
+        bool has_fp_args = true;
+        bool has_fp_ret = true;
         std::string id;
         std::string display_name;
         std::string symbol;
@@ -1300,6 +1313,30 @@ struct GameFunctionsCore::Impl {
 
     // ---- Static trampolines installed into kiln.hooks (receive HotFunc* / HotTap* directly) ----
 
+    KILN_GF_NOINLINE uintptr_t resolve_live_caller_slow(const HotFunc& hf, const KilnCallFrame* frame) const {
+        const uint16_t slot = hf.caller_slot.load(std::memory_order_acquire);
+        if (slot != kNoCallerSlot && env.caller_at_slot) {
+            return env.caller_at_slot(env.ctx, slot);
+        }
+        if (env.caller_of) {
+            const KilnHandle link = frame->slot ? frame->slot : hf.hook_handle.load(std::memory_order_acquire);
+            if (link) return env.caller_of(env.ctx, link);
+        }
+        return 0;
+    }
+
+    KILN_GF_NOINLINE uintptr_t resolve_live_tap_caller_slow(const HotTap& ht) const {
+        const uint16_t slot = ht.caller_slot.load(std::memory_order_acquire);
+        if (slot != kNoCallerSlot && env.caller_at_slot) {
+            return env.caller_at_slot(env.ctx, slot);
+        }
+        if (env.caller_of) {
+            const KilnHandle link = ht.hook_handle.load(std::memory_order_acquire);
+            if (link) return env.caller_of(env.ctx, link);
+        }
+        return 0;
+    }
+
     static uintptr_t KILN_CALL entry_trampoline(KilnCallFrame* frame, void* user) {
         auto* hf = static_cast<HotFunc*>(user);
         if (!hf || !hf->core || !frame) return KILN_TYPED_CONTINUE;
@@ -1308,16 +1345,8 @@ struct GameFunctionsCore::Impl {
             return KILN_TYPED_CONTINUE;
         }
         auto* impl = hf->core->impl_.get();
-        uintptr_t caller = 0;
-        const uint16_t slot = hf->caller_slot.load(std::memory_order_acquire);
-        if (slot != kNoCallerSlot && impl->env.caller_at_slot) {
-            caller = impl->env.caller_at_slot(impl->env.ctx, slot);
-        } else if (impl->env.caller_of) {
-            const KilnHandle link = frame->slot ? frame->slot : hf->hook_handle.load(std::memory_order_acquire);
-            if (link) caller = impl->env.caller_of(impl->env.ctx, link);
-        }
         const uint32_t func_idx = static_cast<uint32_t>(hf - impl->hot_funcs.get());
-        return impl->dispatch_entry_live(func_idx, *hf, frame, caller);
+        return impl->dispatch_entry_live(func_idx, *hf, frame);
     }
 
     static void KILN_CALL tap_trampoline(KilnRegisters* regs, void* user) {
@@ -1325,15 +1354,7 @@ struct GameFunctionsCore::Impl {
         if (!ht || !ht->core || !regs) return;
         if (ht->live_subs.load(std::memory_order_relaxed) == 0) [[unlikely]] return;
         auto* impl = ht->core->impl_.get();
-        uintptr_t caller = 0;
-        const uint16_t slot = ht->caller_slot.load(std::memory_order_acquire);
-        if (slot != kNoCallerSlot && impl->env.caller_at_slot) {
-            caller = impl->env.caller_at_slot(impl->env.ctx, slot);
-        } else if (impl->env.caller_of) {
-            const KilnHandle link = ht->hook_handle.load(std::memory_order_acquire);
-            if (link) caller = impl->env.caller_of(impl->env.ctx, link);
-        }
-        impl->dispatch_tap_hot(*ht, static_cast<uint32_t>(ht - impl->hot_taps.get()), regs, caller);
+        impl->dispatch_tap_live(*ht, static_cast<uint32_t>(ht - impl->hot_taps.get()), regs);
     }
 
     // ---- Owner / capability helpers ----
@@ -1443,12 +1464,40 @@ struct GameFunctionsCore::Impl {
 
     // ---- Plan builders ----
 
-    static std::shared_ptr<const EntryPlan> build_entry_plan(const std::vector<std::shared_ptr<SubRecord>>& subs) {
+    static void compute_fp_shape(const functions_schema::FuncDesc& desc, const KilnSig* sig, bool& has_fp_args,
+                                 bool& has_fp_ret) noexcept {
+        if (!sig) {
+            has_fp_args = true;
+            has_fp_ret = true;
+            return;
+        }
+        has_fp_ret = (sig->ret_kind == KILN_SIG_F32 || sig->ret_kind == KILN_SIG_F64 ||
+                      sig->ret_kind > KILN_SIG_STRUCT);
+        has_fp_args = false;
+        const uint32_t max_reg_args = (sig->sret || desc.sret) ? 3u : 4u;
+        const uint32_t check_n = std::min<uint32_t>(sig->argc, max_reg_args);
+        if (check_n > 0 && !sig->args) {
+            has_fp_args = true;
+            return;
+        }
+        for (uint32_t i = 0; i < check_n; ++i) {
+            const uint32_t k = sig->args[i].kind;
+            if (k == KILN_SIG_F32 || k == KILN_SIG_F64 || k > KILN_SIG_BYVAL) {
+                has_fp_args = true;
+                return;
+            }
+        }
+    }
+
+    static std::shared_ptr<const EntryPlan> build_entry_plan(const ColdFunc& cf,
+                                                             const std::vector<std::shared_ptr<SubRecord>>& subs) {
         std::vector<std::shared_ptr<SubRecord>> before, after, overrides, observe;
         int32_t min_p = std::numeric_limits<int32_t>::max();
+        bool needs_caller = false;
         for (const auto& s : subs) {
             if (!s->active.load(std::memory_order_acquire)) continue;
             if (s->priority < min_p) min_p = s->priority;
+            if (s->needs_caller) needs_caller = true;
             switch (s->phase) {
                 case KILN_GF_PHASE_BEFORE: before.push_back(s); break;
                 case KILN_GF_PHASE_OVERRIDE: overrides.push_back(s); break;
@@ -1465,6 +1514,9 @@ struct GameFunctionsCore::Impl {
         std::sort(observe.begin(), observe.end(), [](const auto& a, const auto& b) { return chain_outer(*a, *b); });
 
         auto p = std::make_shared<EntryPlan>();
+        p->needs_caller = needs_caller;
+        p->has_fp_args = cf.has_fp_args;
+        p->has_fp_ret = cf.has_fp_ret;
         p->before_n = static_cast<uint32_t>(before.size());
         p->after_n = static_cast<uint32_t>(after.size());
         p->override_n = static_cast<uint32_t>(overrides.size());
@@ -1512,8 +1564,12 @@ struct GameFunctionsCore::Impl {
     static std::shared_ptr<const TapPlan> build_tap_plan(const std::vector<std::shared_ptr<TapSubRecord>>& subs) {
         std::vector<std::shared_ptr<TapSubRecord>> active;
         active.reserve(subs.size());
+        bool needs_caller = false;
         for (const auto& s : subs) {
-            if (s->active.load(std::memory_order_acquire)) active.push_back(s);
+            if (s->active.load(std::memory_order_acquire)) {
+                if (s->needs_caller) needs_caller = true;
+                active.push_back(s);
+            }
         }
         std::sort(active.begin(), active.end(), [](const auto& a, const auto& b) {
             return a->priority != b->priority ? a->priority > b->priority : a->seq < b->seq;
@@ -1521,6 +1577,7 @@ struct GameFunctionsCore::Impl {
 
         auto p = std::make_shared<TapPlan>();
         p->count = static_cast<uint32_t>(active.size());
+        p->needs_caller = needs_caller;
         if (p->count > 0) {
             p->subs = std::make_unique<HotTapSub[]>(p->count);
             p->meta = std::make_unique<TapSubMeta[]>(p->count);
@@ -1537,7 +1594,7 @@ struct GameFunctionsCore::Impl {
 
     static void publish_entry_plan(HotFunc& hf, ColdFunc& cf, std::shared_ptr<const EntryPlan>& old_out,
                                    bool deactivated = false) {
-        auto np = build_entry_plan(cf.subs);
+        auto np = build_entry_plan(cf, cf.subs);
         if (deactivated && cf.plan) cf.plan->any_disabled.store(1, std::memory_order_release);
         old_out = std::move(cf.plan);
         cf.plan = std::move(np);
@@ -1777,7 +1834,7 @@ struct GameFunctionsCore::Impl {
                 keep.reserve(cf.subs.size());
                 for (const auto& s : cf.subs)
                     if (!hit(s->handle, s->owner)) keep.push_back(s);
-                new_plan = build_entry_plan(keep);
+                new_plan = build_entry_plan(cf, keep);
             }
             for (uint32_t t = 0; t < cf.tap_count; ++t) {
                 const uint32_t flat = cf.tap_offset + t;
@@ -1856,31 +1913,80 @@ struct GameFunctionsCore::Impl {
         return "tap " + ct.name + (mode == KILN_GF_TAP_OBSERVE ? " (observe)" : " (modify)");
     }
 
-    inline bool invoke_sub(KilnGameFuncFn fn, KilnGameFuncCall* call, void* user,
-                           volatile const bool* in_original = nullptr, void* account = nullptr) const {
-        if (account && env.timed_invoke_sub) return env.timed_invoke_sub(env.ctx, account, fn, call, user, in_original);
+    // Fast-path 31-in-32 sampled timing credit: skips SubscriberTimer only when no outer timing::Scope (including raw
+    // kiln.hooks HandlerTimers) is currently running on this thread, matching Scope<Clock>'s exact nesting semantics.
+    KILN_GF_ALWAYS_INLINE static bool try_credit_sampled_timing(void* account) noexcept {
+        if (kiln::hooks::timing::scope_running()) [[unlikely]] return false;
+        const size_t tid = kiln::hooks::timing::detail::thread_slot();
+        if (tid >= kiln::hooks::timing::Counter::kDirectSlots) [[unlikely]] return false;
+        auto* counter = static_cast<kiln::hooks::timing::Counter*>(account);
+        auto& s = counter->slots[tid];
+        if (!s.sampled || kiln::hooks::timing::exact_forced()) [[unlikely]] return false;
+        const uint64_t c = s.calls.load(std::memory_order_relaxed);
+        if ((c & kiln::hooks::timing::Counter::kSampleMask) == 0) [[unlikely]] return false;
+        s.calls.store(c + 1, std::memory_order_relaxed);
+        s.ticks.store(s.ticks.load(std::memory_order_relaxed) + s.est_ticks, std::memory_order_relaxed);
+        return true;
+    }
+
+    KILN_GF_NOINLINE bool invoke_sub_timed_cold(void* account, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user,
+                                                volatile const bool* in_original) const {
+        return env.timed_invoke_sub(env.ctx, account, fn, call, user, in_original);
+    }
+
+    KILN_GF_NOINLINE bool invoke_tap_timed_cold(void* account, KilnGameTapFn fn, KilnRegisters* regs, uintptr_t caller,
+                                                void* user) const {
+        return env.timed_invoke_tap(env.ctx, account, fn, regs, caller, user);
+    }
+
+    KILN_GF_ALWAYS_INLINE bool invoke_sub(KilnGameFuncFn fn, KilnGameFuncCall* call, void* user,
+                                          volatile const bool* in_original = nullptr, void* account = nullptr) const {
+        if (account && env.timed_invoke_sub) {
+            if (!env.account_is_timing_counter || !env.guarded_invoke_sub || !try_credit_sampled_timing(account))
+                [[unlikely]] {
+                return invoke_sub_timed_cold(account, fn, call, user, in_original);
+            }
+        }
         if (env.guarded_invoke_sub) return env.guarded_invoke_sub(env.ctx, fn, call, user, in_original);
         fn(call, user);
         return true;
     }
 
-    inline bool invoke_tap(KilnGameTapFn fn, KilnRegisters* regs, uintptr_t caller, void* user,
-                           void* account = nullptr) const {
-        if (account && env.timed_invoke_tap) return env.timed_invoke_tap(env.ctx, account, fn, regs, caller, user);
+    KILN_GF_ALWAYS_INLINE bool invoke_tap(KilnGameTapFn fn, KilnRegisters* regs, uintptr_t caller, void* user,
+                                          void* account = nullptr) const {
+        if (account && env.timed_invoke_tap) {
+            if (!env.account_is_timing_counter || !env.guarded_invoke_tap || !try_credit_sampled_timing(account))
+                [[unlikely]] {
+                return invoke_tap_timed_cold(account, fn, regs, caller, user);
+            }
+        }
         if (env.guarded_invoke_tap) return env.guarded_invoke_tap(env.ctx, fn, regs, caller, user);
         fn(regs, caller, user);
         return true;
     }
 
     // Cold fault helpers keep rollback + disable_faulted out of the hot dispatch I-cache.
+    KILN_GF_NOINLINE void handle_before_int_fault(uint32_t func_idx, const EntryPlan* plan, const SubMeta& meta,
+                                                  KilnCallFrame* frame, KilnGameFuncCall& call, uint32_t prev_flags,
+                                                  uint64_t g0, uint64_t g1, uint64_t g2, uint64_t g3,
+                                                  uint64_t saved_rax) {
+        call.flags = prev_flags;
+        frame->gpr[0] = g0;
+        frame->gpr[1] = g1;
+        frame->gpr[2] = g2;
+        frame->gpr[3] = g3;
+        frame->rax = saved_rax;
+        report_before_fault(func_idx, plan, meta);
+    }
+
     KILN_GF_NOINLINE void handle_before_fault(uint32_t func_idx, const EntryPlan* plan, const SubMeta& meta,
                                               KilnCallFrame* frame, KilnGameFuncCall& call, uint32_t prev_flags,
                                               const SavedArgs& saved_args, uint64_t saved_rax,
-                                              const uint8_t saved_xmm0r[16]) {
+                                              const SavedXmm& saved_xmm0r) {
         call.flags = prev_flags;
         std::memcpy(frame, &saved_args, sizeof(saved_args));
         frame->rax = saved_rax;
-        std::memcpy(frame->xmm0r, saved_xmm0r, 16);
+        std::memcpy(frame->xmm0r, &saved_xmm0r, sizeof(saved_xmm0r));
         report_before_fault(func_idx, plan, meta);
     }
 
@@ -1892,11 +1998,17 @@ struct GameFunctionsCore::Impl {
         disable_faulted(func_idx, meta.owner, meta.rec->handle, "before");
     }
 
-    KILN_GF_NOINLINE void handle_after_fault(uint32_t func_idx, const EntryPlan* plan, const SubMeta& meta,
-                                             KilnCallFrame* frame, uint64_t saved_rax,
-                                             const uint8_t saved_xmm0r[16], bool unwinding) noexcept {
+    KILN_GF_NOINLINE void handle_after_int_fault(uint32_t func_idx, const EntryPlan* plan, const SubMeta& meta,
+                                                 KilnCallFrame* frame, uint64_t saved_rax, bool unwinding) noexcept {
         frame->rax = saved_rax;
-        std::memcpy(frame->xmm0r, saved_xmm0r, 16);
+        report_after_fault(func_idx, plan, meta, unwinding);
+    }
+
+    KILN_GF_NOINLINE void handle_after_fault(uint32_t func_idx, const EntryPlan* plan, const SubMeta& meta,
+                                             KilnCallFrame* frame, uint64_t saved_rax, const SavedXmm& saved_xmm0r,
+                                             bool unwinding) noexcept {
+        frame->rax = saved_rax;
+        std::memcpy(frame->xmm0r, &saved_xmm0r, sizeof(saved_xmm0r));
         report_after_fault(func_idx, plan, meta, unwinding);
     }
 
@@ -2016,7 +2128,7 @@ struct GameFunctionsCore::Impl {
 
     // Cold fallback when EBR slot allocation failed (thread teardown / OOM): pins shared_ptrs under mu.
     KILN_GF_NOINLINE uintptr_t dispatch_entry_live_no_ebr(uint32_t func_idx, HotFunc& hf, ebr::ReadGuard& guard,
-                                                          KilnCallFrame* frame, uintptr_t caller) {
+                                                          KilnCallFrame* frame) {
         std::shared_ptr<const EntryPlan> pinned_plan;
         std::shared_ptr<FakeRecord> pinned_fake;
         {
@@ -2024,13 +2136,14 @@ struct GameFunctionsCore::Impl {
             pinned_plan = cold_funcs[func_idx].plan;
             pinned_fake = cold_funcs[func_idx].fake;
         }
+        const uintptr_t caller = pinned_plan->needs_caller ? resolve_live_caller_slow(hf, frame) : 0;
         (void)dispatch_entry_with_plan(func_idx, hf, pinned_plan.get(), pinned_fake.get(), guard, frame, caller,
                                        OrigMode::LiveHook, 0, false, 0);
         return KILN_TYPED_SKIP;
     }
 
-    KILN_GF_NOINLINE uintptr_t dispatch_before_only_guarded(uint32_t func_idx, HotFunc& hf, const EntryPlan* plan,
-                                                            KilnCallFrame* frame, uintptr_t caller) {
+    KILN_GF_NOINLINE uintptr_t dispatch_before_only_guarded_fp(uint32_t func_idx, HotFunc& hf, const EntryPlan* plan,
+                                                               KilnCallFrame* frame, uintptr_t caller) {
         KilnGameFuncCall call{};
         call.size = sizeof(call);
         call.flags = 0;
@@ -2052,8 +2165,8 @@ struct GameFunctionsCore::Impl {
             SavedArgs saved_args;
             std::memcpy(&saved_args, frame, sizeof(saved_args));
             const uint64_t saved_rax = frame->rax;
-            uint8_t saved_xmm0r[16];
-            std::memcpy(saved_xmm0r, frame->xmm0r, 16);
+            SavedXmm saved_xmm0r;
+            std::memcpy(&saved_xmm0r, frame->xmm0r, sizeof(saved_xmm0r));
             if (!invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account)) [[unlikely]] {
                 handle_before_fault(func_idx, plan, bmeta[bi], frame, call, prev_flags, saved_args, saved_rax,
                                     saved_xmm0r);
@@ -2070,21 +2183,92 @@ struct GameFunctionsCore::Impl {
         return KILN_TYPED_CONTINUE;
     }
 
-    // Specialized live trampoline dispatcher: zero shared_ptr locals, zero stack canary on unguarded BeforeOnly,
-    // returns KILN_TYPED_CONTINUE directly on uncancelled BeforeOnly / Empty!
-    uintptr_t dispatch_entry_live(uint32_t func_idx, HotFunc& hf, KilnCallFrame* frame, uintptr_t caller) {
+    // Dedicated compact live-trampoline fast path for PlanKind::AfterOnly (e.g. build/ItemFind, ~6M calls/min):
+    // bypasses the full dispatch_handlers stack frame, skips fake/OrigMode/filter_priority/cancel/override machinery,
+    // skips 16B xmm0r save/restore when !plan->has_fp_ret, and preserves exact AfterGuard unwind + fault rollback.
+    KILN_GF_NOINLINE void dispatch_after_only_live(uint32_t func_idx, HotFunc& hf, const EntryPlan* plan,
+                                                   ebr::ReadGuard& guard, KilnCallFrame* frame, uintptr_t caller) {
+        KilnGameFuncCall call{};
+        call.size = sizeof(call);
+        call.flags = 0;
+        call.func_id = hf.stable_id;
+        call.frame = frame;
+        call.caller = caller;
+
+        const uint32_t an = plan->after_n;
+        const HotSub* asubs = plan->after_subs();
+        const SubMeta* ameta = plan->after_meta();
+        const bool fp_ret = plan->has_fp_ret;
+
+        auto run_after = [&](bool unwinding) noexcept {
+            if (unwinding) call.flags |= KILN_GF_CALL_UNWINDING;
+            for (uint32_t ai = 0; ai < an; ++ai) {
+                if (!sub_is_active(hf, plan, ameta[ai])) [[unlikely]] continue;
+                const HotSub& sub = asubs[ai];
+                call.handle = sub.handle;
+                call.reserved = nullptr;
+                const uint64_t saved_rax = frame->rax;
+                SavedXmm saved_xmm0r{};
+                if (fp_ret) [[unlikely]] {
+                    std::memcpy(&saved_xmm0r, frame->xmm0r, sizeof(saved_xmm0r));
+                }
+                bool ok = false;
+                try {
+                    ok = invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account);
+                } catch (...) {
+                    ok = false;
+                }
+                if (!ok) [[unlikely]] {
+                    if (fp_ret) {
+                        handle_after_fault(func_idx, plan, ameta[ai], frame, saved_rax, saved_xmm0r, unwinding);
+                    } else {
+                        handle_after_int_fault(func_idx, plan, ameta[ai], frame, saved_rax, unwinding);
+                    }
+                }
+            }
+        };
+
+        struct LiveAfterGuard {
+            decltype(run_after)& fn;
+            ebr::ReadGuard& rg;
+            bool ran = false;
+            LiveAfterGuard(decltype(run_after)& f, ebr::ReadGuard& g) noexcept : fn(f), rg(g) {}
+            ~LiveAfterGuard() noexcept {
+                if (!ran) [[unlikely]] {
+                    rg.mark_unwinding();
+                    fn(true);
+                }
+            }
+            LiveAfterGuard(const LiveAfterGuard&) = delete;
+            LiveAfterGuard& operator=(const LiveAfterGuard&) = delete;
+        };
+
+        LiveAfterGuard after_guard(run_after, guard);
+        if (env.call_original_frame) [[likely]] {
+            (void)env.call_original_frame(env.ctx, frame);
+        }
+        after_guard.ran = true;
+        run_after(false);
+    }
+
+    // Specialized live trampoline dispatcher: zero shared_ptr locals, lazy caller lookup (plan->needs_caller),
+    // inline scalar-rollback BeforeOnly fast path for integer-only functions (even when timed/guarded in production),
+    // compact AfterOnly fast path, and direct KILN_TYPED_CONTINUE return on uncancelled BeforeOnly / Empty.
+    uintptr_t dispatch_entry_live(uint32_t func_idx, HotFunc& hf, KilnCallFrame* frame) {
         ebr::ReadGuard guard;
         if (!guard.active()) [[unlikely]] {
-            return dispatch_entry_live_no_ebr(func_idx, hf, guard, frame, caller);
+            return dispatch_entry_live_no_ebr(func_idx, hf, guard, frame);
         }
         const EntryPlan* plan = hf.plan_raw.load(ebr::kGuardedLoad);
         const FakeRecord* fake = hf.fake_raw.load(ebr::kGuardedLoad);
 
         if (fake == nullptr) [[likely]] {
             if (plan->kind == PlanKind::Empty) return KILN_TYPED_CONTINUE;
+            const uintptr_t caller = plan->needs_caller ? resolve_live_caller_slow(hf, frame) : 0;
             if (plan->kind == PlanKind::BeforeOnly) {
-                if (env.timed_invoke_sub != nullptr || env.guarded_invoke_sub != nullptr) {
-                    return dispatch_before_only_guarded(func_idx, hf, plan, frame, caller);
+                const bool guarded = (env.timed_invoke_sub != nullptr || env.guarded_invoke_sub != nullptr);
+                if (guarded && (plan->has_fp_args || plan->has_fp_ret)) {
+                    return dispatch_before_only_guarded_fp(func_idx, hf, plan, frame, caller);
                 }
                 KilnGameFuncCall call{};
                 call.size = sizeof(call);
@@ -2098,12 +2282,42 @@ struct GameFunctionsCore::Impl {
                 const HotSub* bsubs = plan->before_subs();
                 const SubMeta* bmeta = plan->before_meta();
 
+                if (!guarded) {
+                    for (uint32_t bi = 0; bi < bn; ++bi) {
+                        if (!sub_is_active(hf, plan, bmeta[bi])) [[unlikely]] continue;
+                        const HotSub& sub = bsubs[bi];
+                        call.handle = sub.handle;
+                        call.reserved = nullptr;
+                        sub.fn(&call, sub.user);
+                        if (cancel_allowed) {
+                            if ((call.flags & KILN_GF_CALL_CANCELLED) != 0) [[unlikely]] {
+                                return KILN_TYPED_SKIP;
+                            }
+                        } else {
+                            call.flags &= ~KILN_GF_CALL_CANCELLED;
+                        }
+                    }
+                    return KILN_TYPED_CONTINUE;
+                }
+
+                // Production integer-only guarded/timed BeforeOnly fast path: saves only gpr[0..3] + rax in scalar
+                // locals (zero 96B SavedArgs copy, zero /GS canary, 31-in-32 sampled inline timing, full SEH).
                 for (uint32_t bi = 0; bi < bn; ++bi) {
                     if (!sub_is_active(hf, plan, bmeta[bi])) [[unlikely]] continue;
                     const HotSub& sub = bsubs[bi];
                     call.handle = sub.handle;
                     call.reserved = nullptr;
-                    sub.fn(&call, sub.user);
+                    const uint32_t prev_flags = call.flags;
+                    const uint64_t g0 = frame->gpr[0];
+                    const uint64_t g1 = frame->gpr[1];
+                    const uint64_t g2 = frame->gpr[2];
+                    const uint64_t g3 = frame->gpr[3];
+                    const uint64_t saved_rax = frame->rax;
+                    if (!invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account)) [[unlikely]] {
+                        handle_before_int_fault(func_idx, plan, bmeta[bi], frame, call, prev_flags, g0, g1, g2, g3,
+                                                saved_rax);
+                        continue;
+                    }
                     if (cancel_allowed) {
                         if ((call.flags & KILN_GF_CALL_CANCELLED) != 0) [[unlikely]] {
                             return KILN_TYPED_SKIP;
@@ -2114,8 +2328,16 @@ struct GameFunctionsCore::Impl {
                 }
                 return KILN_TYPED_CONTINUE;
             }
+            if (plan->kind == PlanKind::AfterOnly) {
+                dispatch_after_only_live(func_idx, hf, plan, guard, frame, caller);
+                return KILN_TYPED_SKIP;
+            }
+            (void)dispatch_entry_with_plan(func_idx, hf, plan, nullptr, guard, frame, caller, OrigMode::LiveHook, 0,
+                                           false, 0);
+            return KILN_TYPED_SKIP;
         }
 
+        const uintptr_t caller = plan->needs_caller ? resolve_live_caller_slow(hf, frame) : 0;
         (void)dispatch_entry_with_plan(func_idx, hf, plan, fake, guard, frame, caller, OrigMode::LiveHook, 0, false, 0);
         return KILN_TYPED_SKIP;
     }
@@ -2275,15 +2497,24 @@ struct GameFunctionsCore::Impl {
                 report_after_fault(func_idx, plan, meta, unwinding);
         } else {
             const uint64_t saved_rax = frame->rax;
-            uint8_t saved_xmm0r[16];
-            std::memcpy(saved_xmm0r, frame->xmm0r, 16);
+            const bool fp_ret = plan->has_fp_ret;
+            SavedXmm saved_xmm0r{};
+            if (fp_ret) [[unlikely]] {
+                std::memcpy(&saved_xmm0r, frame->xmm0r, sizeof(saved_xmm0r));
+            }
             bool ok = false;
             try {
                 ok = invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account);
             } catch (...) {
                 ok = false;
             }
-            if (!ok) [[unlikely]] handle_after_fault(func_idx, plan, meta, frame, saved_rax, saved_xmm0r, unwinding);
+            if (!ok) [[unlikely]] {
+                if (fp_ret) {
+                    handle_after_fault(func_idx, plan, meta, frame, saved_rax, saved_xmm0r, unwinding);
+                } else {
+                    handle_after_int_fault(func_idx, plan, meta, frame, saved_rax, unwinding);
+                }
+            }
         }
     }
 
@@ -2370,13 +2601,25 @@ struct GameFunctionsCore::Impl {
                 call.reserved = nullptr;
                 if (!need_guard) {
                     sub.fn(&call, sub.user);
+                } else if (!plan->has_fp_args && !plan->has_fp_ret) {
+                    const uint32_t prev_flags = call.flags;
+                    const uint64_t g0 = frame->gpr[0];
+                    const uint64_t g1 = frame->gpr[1];
+                    const uint64_t g2 = frame->gpr[2];
+                    const uint64_t g3 = frame->gpr[3];
+                    const uint64_t saved_rax = frame->rax;
+                    if (!invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account)) [[unlikely]] {
+                        handle_before_int_fault(func_idx, plan, bmeta[bi], frame, call, prev_flags, g0, g1, g2, g3,
+                                                saved_rax);
+                        continue;
+                    }
                 } else {
                     const uint32_t prev_flags = call.flags;
                     SavedArgs saved_args;
                     std::memcpy(&saved_args, frame, sizeof(saved_args));
                     const uint64_t saved_rax = frame->rax;
-                    uint8_t saved_xmm0r[16];
-                    std::memcpy(saved_xmm0r, frame->xmm0r, 16);
+                    SavedXmm saved_xmm0r;
+                    std::memcpy(&saved_xmm0r, frame->xmm0r, sizeof(saved_xmm0r));
                     if (!invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account)) [[unlikely]] {
                         handle_before_fault(func_idx, plan, bmeta[bi], frame, call, prev_flags, saved_args, saved_rax,
                                             saved_xmm0r);
@@ -2487,13 +2730,25 @@ struct GameFunctionsCore::Impl {
                 }
             } else if (!need_guard) {
                 sub.fn(&call, sub.user);
+            } else if (!plan->has_fp_args && !plan->has_fp_ret) {
+                const uint32_t prev_flags = call.flags;
+                const uint64_t g0 = frame->gpr[0];
+                const uint64_t g1 = frame->gpr[1];
+                const uint64_t g2 = frame->gpr[2];
+                const uint64_t g3 = frame->gpr[3];
+                const uint64_t saved_rax = frame->rax;
+                if (!invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account)) [[unlikely]] {
+                    handle_before_int_fault(func_idx, plan, bmeta[bi], frame, call, prev_flags, g0, g1, g2, g3,
+                                            saved_rax);
+                    continue;
+                }
             } else {
                 const uint32_t prev_flags = call.flags;
                 SavedArgs saved_args;
                 std::memcpy(&saved_args, frame, sizeof(saved_args));
                 const uint64_t saved_rax = frame->rax;
-                uint8_t saved_xmm0r[16];
-                std::memcpy(saved_xmm0r, frame->xmm0r, 16);
+                SavedXmm saved_xmm0r;
+                std::memcpy(&saved_xmm0r, frame->xmm0r, sizeof(saved_xmm0r));
                 if (!invoke_sub(sub.fn, &call, sub.user, nullptr, sub.account)) [[unlikely]] {
                     handle_before_fault(func_idx, plan, bmeta[bi], frame, call, prev_flags, saved_args, saved_rax,
                                         saved_xmm0r);
@@ -2642,7 +2897,7 @@ struct GameFunctionsCore::Impl {
                             disable_faulted(func_idx, win_m.owner, win.handle, "override");
                             if (orig_ctx.called) {
                                 frame->rax = orig_ctx.saved_rax;
-                                std::memcpy(frame->xmm0r, orig_ctx.saved_xmm0r, sizeof(frame->xmm0r));
+                                std::memcpy(frame->xmm0r, &orig_ctx.saved_xmm0r, sizeof(frame->xmm0r));
                                 orig_rc = orig_ctx.orig_rc;
                             } else {
                                 call.flags |= KILN_GF_CALL_ORIG_CALLED;
@@ -2692,6 +2947,30 @@ struct GameFunctionsCore::Impl {
         }
     }
 
+    KILN_GF_NOINLINE void dispatch_tap_live_no_ebr(HotTap& ht, uint32_t flat_tap_idx, KilnRegisters* regs) {
+        std::shared_ptr<const TapPlan> pinned_plan;
+        {
+            std::lock_guard l(mu);
+            pinned_plan = cold_taps[flat_tap_idx].plan;
+        }
+        const TapPlan* plan = pinned_plan.get();
+        if (plan->count == 0) return;
+        const uintptr_t caller = plan->needs_caller ? resolve_live_tap_caller_slow(ht) : 0;
+        dispatch_tap_with_plan(ht, flat_tap_idx, plan, regs, caller);
+    }
+
+    void dispatch_tap_live(HotTap& ht, uint32_t flat_tap_idx, KilnRegisters* regs) {
+        ebr::ReadGuard guard;
+        if (!guard.active()) [[unlikely]] {
+            dispatch_tap_live_no_ebr(ht, flat_tap_idx, regs);
+            return;
+        }
+        const TapPlan* plan = ht.plan_raw.load(ebr::kGuardedLoad);
+        if (plan->count == 0) [[unlikely]] return;
+        const uintptr_t caller = plan->needs_caller ? resolve_live_tap_caller_slow(ht) : 0;
+        dispatch_tap_with_plan(ht, flat_tap_idx, plan, regs, caller);
+    }
+
     KILN_GF_NOINLINE void dispatch_tap_hot_no_ebr(HotTap& ht, uint32_t flat_tap_idx, KilnRegisters* regs,
                                                   uintptr_t caller) {
         std::shared_ptr<const TapPlan> pinned_plan;
@@ -2699,23 +2978,7 @@ struct GameFunctionsCore::Impl {
             std::lock_guard l(mu);
             pinned_plan = cold_taps[flat_tap_idx].plan;
         }
-        const TapPlan* plan = pinned_plan.get();
-        const uint32_t n = plan->count;
-        const HotTapSub* subs = plan->subs.get();
-        const TapSubMeta* meta = plan->meta.get();
-        const uint64_t wmask = ht.write_mask;
-        const uint32_t func_idx = ht.func_idx;
-        for (uint32_t i = 0; i < n; ++i) {
-            if (!tap_sub_is_active(ht, plan, meta[i])) [[unlikely]] continue;
-            const HotTapSub& sub = subs[i];
-            if ((sub.flags & kHotTapTypedIsolated) != 0) {
-                if (!invoke_tap(sub.fn, regs, caller, sub.user, sub.account)) [[unlikely]] {
-                    handle_tap_fault(func_idx, flat_tap_idx, plan, meta[i], sub.mode);
-                }
-            } else {
-                dispatch_tap_shadow(func_idx, flat_tap_idx, plan, sub, meta[i], wmask, regs, caller);
-            }
-        }
+        dispatch_tap_with_plan(ht, flat_tap_idx, pinned_plan.get(), regs, caller);
     }
 
     void dispatch_tap_hot(HotTap& ht, uint32_t flat_tap_idx, KilnRegisters* regs, uintptr_t caller) {
@@ -2852,10 +3115,7 @@ GameFunctionsCore::GameFunctionsCore(const Env& env, const functions_schema::Fun
         const uint32_t fi = static_cast<uint32_t>(i);
 
         cf.desc = fd;
-        if (sigs) {
-            cf.has_sig = true;
-            cf.sig = sigs[i];
-        }
+        Impl::compute_fp_shape(fd, sigs ? &sigs[i] : nullptr, cf.has_fp_args, cf.has_fp_ret);
         cf.id = safe_cstr(fd.id);
         cf.display_name = safe_cstr(fd.display_name);
         cf.symbol = safe_cstr(fd.symbol);
@@ -3364,6 +3624,7 @@ KilnResult GameFunctionsCore::subscribe_impl(KilnOwner owner, const KilnGameFunc
         rec->phase = desc->phase;
         rec->priority = desc->priority;
         rec->boundary = boundary;
+        rec->needs_caller = (desc->flags & KILN_GF_SUB_NO_CALLER) == 0;
         rec->owner_name = owner_label;
         rec->label = sub_label;
         rec->fn = fn;
@@ -3519,6 +3780,7 @@ KilnResult GameFunctionsCore::subscribe_impl(KilnOwner owner, const KilnGameFunc
         rec->owner = owner;
         rec->phase = desc->phase;
         rec->catalog = catalog;
+        rec->needs_caller = (desc->flags & KILN_GF_SUB_NO_CALLER) == 0;
         rec->priority = desc->priority;
         // The engine boundary is reserved for Kiln: an advanced mod or an owner made through the public KilnApi
         // (owner_may_alias false) at kEngineBoundary ranks above Kiln's own there.
@@ -3651,6 +3913,7 @@ KilnResult GameFunctionsCore::subscribe_tap(KilnOwner owner, const KilnGameFuncT
         rec->mode = desc->mode;
         rec->priority = desc->priority;
         rec->hot_flags = hot_flags;
+        rec->needs_caller = (desc->flags & KILN_GF_SUB_NO_CALLER) == 0;
         rec->owner_name = owner_label;
         rec->label = sub_label;
         rec->fn = fn;
@@ -4549,7 +4812,7 @@ KilnResult GameFunctionsCore::call_original(KilnGameFuncCall* call) {
                                                     found->direct_target, found->nstack);
     found->orig_rc = rc;
     found->saved_rax = found->frame->rax;
-    std::memcpy(found->saved_xmm0r, found->frame->xmm0r, sizeof(found->saved_xmm0r));
+    std::memcpy(&found->saved_xmm0r, found->frame->xmm0r, sizeof(found->saved_xmm0r));
     return rc;
 }
 

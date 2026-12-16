@@ -223,12 +223,81 @@ struct ResSnap {
     std::unordered_map<Key, bool, KeyHash> ever_new;
     std::unordered_map<uint32_t, size_t> ever_new_by_type;
 };
+// Compact open-addressed power-of-2 lookup table for served handles (handle == 0 marks an empty slot).
+// Avoids double delta + base std::unordered_map probing and node pointer-chasing on hot ResourceData lookups.
+struct FlatHandleTable {
+    std::vector<Served> slots;
+    uint32_t mask = 0;
+    uint32_t count = 0;
+
+    static uint32_t hash_handle(uint32_t h) noexcept {
+        h ^= h >> 16;
+        h *= 0x45d9f3bu;
+        h ^= h >> 16;
+        return h;
+    }
+
+    void insert(const Served& sv) {
+        if (!sv.handle) return;
+        if (slots.empty() || (static_cast<size_t>(count) + 1) * 2 >= slots.size()) {
+            grow(slots.empty() ? 16u : static_cast<uint32_t>(slots.size()) * 2u);
+        }
+        uint32_t idx = hash_handle(sv.handle) & mask;
+        for (;;) {
+            Served& cur = slots[idx];
+            if (cur.handle == 0) {
+                cur = sv;
+                ++count;
+                return;
+            }
+            if (cur.handle == sv.handle) {
+                if (sv.generation >= cur.generation) cur = sv;
+                return;
+            }
+            idx = (idx + 1u) & mask;
+        }
+    }
+
+    const Served* find(uint32_t h) const noexcept {
+        if (!count || !h) return nullptr;
+        uint32_t idx = hash_handle(h) & mask;
+        for (;;) {
+            const Served& cur = slots[idx];
+            if (cur.handle == h) return &cur;
+            if (cur.handle == 0) return nullptr;
+            idx = (idx + 1u) & mask;
+        }
+    }
+
+private:
+    void grow(uint32_t cap) {
+        std::vector<Served> old = std::move(slots);
+        slots.assign(cap, Served{});
+        mask = cap - 1u;
+        count = 0;
+        for (const Served& sv : old)
+            if (sv.handle) insert(sv);
+    }
+};
+
+// 64-bit 2-hash bloom mask for new-resource type hashes (fast-bails ResourceByKey on non-modded resource types).
+inline uint64_t type_bloom_mask(uint32_t type) noexcept {
+    const uint32_t h1 = type ^ (type >> 16);
+    const uint32_t h2 = (type * 0x9E3779B1u) >> 26;
+    return (uint64_t{1} << (h1 & 63u)) | (uint64_t{1} << (h2 & 63u));
+}
+
+// Memory order for g_res / g_content / g_icons loads inside a ReadGuard (plain MOV on x64, orders after seq_cst epoch
+// store on the symmetric Wine/Proton/TSan EBR path).
+inline constexpr std::memory_order kEbrLoad = std::memory_order_seq_cst;
+
 // What the hooks read: a base, built again now and then, and a small delta of the resources added since, built again at each put. So a
 // put costs about the same however many resources are served (mods with thousands of clones put one at a time).
 struct ResView {
     uint64_t gen = 0;
-    const ResSnap* base = nullptr;   // never null once published
-    const ResSnap* delta = nullptr;  // never null once published
+    const ResSnap* base = nullptr;                  // never null once published
+    const ResSnap* delta = nullptr;                 // never null once published
+    const FlatHandleTable* vanilla_handles = nullptr;  // merged flat lookup for served vanilla handles (< kSynthBase); may be null
     // vanilla + new key lists per type, built on first use. The game keeps the list it was given: never freed.
     mutable std::mutex merged_mu;
     mutable std::unordered_map<uint32_t, const std::vector<uint8_t>*> merged;
@@ -245,17 +314,21 @@ struct ResView {
     bool any_new() const { return !base->new_by_type.empty() || !delta->new_by_type.empty(); }
 };
 
+struct EbrSlot;
+
 // Readers on any thread hold a ReadGuard while they use what g_res, g_content or g_icons point at. A writer frees what it replaced once
-// every reader that could have seen it has left (two reader counts, by epoch). A reader must not wait for g_mu inside one.
+// every reader that could have seen it has left (per-thread alignas(64) EBR slots, zero cross-core cache-line bouncing on reads).
+// Supports nesting on one thread. A reader must not wait for g_mu inside one.
 class ReadGuard {
 public:
-    ReadGuard();
-    ~ReadGuard();
+    ReadGuard() noexcept;
+    ~ReadGuard() noexcept;
     ReadGuard(const ReadGuard&) = delete;
     ReadGuard& operator=(const ReadGuard&) = delete;
 
 private:
-    uint64_t epoch_;
+    EbrSlot* slot_ = nullptr;
+    uint64_t fallback_epoch_ = 0;
 };
 struct Extent {
     uint64_t offset;
@@ -276,6 +349,10 @@ constexpr uint8_t kResHookNew = 1u;
 constexpr uint8_t kResHookHandles = 2u;
 constexpr uint8_t kResHookEverNew = 4u;
 extern std::atomic<uint8_t> g_res_hook_mask;
+// Count of currently served vanilla resource overrides (handle < kSynthBase): 0 lets ResourceData fast-bail on vanilla handles.
+extern std::atomic<uint32_t> g_res_vanilla_overrides;
+// 64-bit bloom filter of type hashes of currently served new resources (is_new): fast-bails ResourceByKey on non-modded types.
+extern std::atomic<uint64_t> g_res_new_type_bloom;
 // Arms the resource hooks the mask wants (hooks.cpp). False when one did not install: the store calls it again at its
 // next calls (up to kResHooksRetries in a row; a new mask starts the count again).
 using ResHooksSyncFn = bool (*)();

@@ -27,6 +27,7 @@
 #include "nlohmann/json.hpp"
 #include "services/game_functions_core.h"
 #include "services/game_functions_link.h"
+#include "services/hooks_timing.h"
 
 // Minimal portable stubs for compat_rules.h symbols referenced by compat_overlaps.cpp outside compute_overlaps().
 namespace kiln::compat {
@@ -4497,6 +4498,471 @@ void test_negative_resolve_cache() {
     }
 }
 
+void test_no_caller_flag_skips_lookup() {
+    static const TapDesc kNcTaps[] = {
+        {"ncTap", "nc/Tap", "", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RAX, 0ull},
+    };
+    static const KilnSigArg kNcArgs[] = {
+        {{"a", 1}, KILN_SIG_U64, 8u},
+        {{"b", 1}, KILN_SIG_U64, 8u},
+    };
+    static const FuncDesc kNcFuncs[] = {
+        {"nc.fn", "Nc Fn", "nc/Fn", "", 0x00990600u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY,
+         KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL,
+         2u, 0u, KILN_SIG_U64, 8u, false, kNcTaps, 1u},
+    };
+    static const KilnSig kNcSigs[] = {
+        {sizeof(KilnSig), 2u, kNcArgs, KILN_SIG_U64, 8u, 0u, {}},
+    };
+
+    struct Ctx {
+        MockHost host;
+        std::atomic<int> caller_lookups{0};
+    } c;
+    c.host.symbols["nc/Fn"] = c.host.image_base + 0x170000;
+    c.host.symbols["nc/Tap"] = c.host.image_base + 0x170040;
+
+    GameFunctionsEnv env = c.host.make_env(true);
+    static std::atomic<int>* g_lookups = nullptr;
+    g_lookups = &c.caller_lookups;
+    env.link_slot = [](void*, KilnHandle link) -> uint32_t { return static_cast<uint32_t>(link & 0xFFFFu); };
+    env.caller_at_slot = [](void*, uint32_t slot) -> uintptr_t {
+        g_lookups->fetch_add(1, std::memory_order_relaxed);
+        return 0x140800000ull + slot;
+    };
+
+    GameFunctionsCore core(env, kNcFuncs, 1, kNcSigs);
+    const KilnGateFunctionsApi* api = core.table();
+
+    uintptr_t seen_nc = 1, seen_normal = 0;
+    KilnGameFuncSubDesc sd{};
+    sd.size = sizeof(sd);
+    sd.func_id = 0x00990600u;
+    sd.phase = KILN_GF_PHASE_BEFORE;
+    sd.flags = KILN_GF_SUB_NO_CALLER;
+    KilnHandle h_nc = 0;
+    check(api->subscribe(1, &sd, [](KilnGameFuncCall* call, void* u) {
+        *static_cast<uintptr_t*>(u) = call->caller;
+    }, &seen_nc, &h_nc) == KILN_OK, "no-caller: subscribe BEFORE with KILN_GF_SUB_NO_CALLER");
+
+    auto [tramp, tuser] = c.host.installed_entry_trampolines[0];
+    KilnCallFrame f{};
+    check(tramp(&f, tuser) == KILN_TYPED_CONTINUE && c.caller_lookups.load() == 0 && seen_nc == 0,
+          "no-caller: BeforeOnly with NO_CALLER skips env.caller_at_slot");
+
+    // Adding a normal subscriber (no NO_CALLER) immediately re-enables caller resolution.
+    sd.flags = 0;
+    KilnHandle h_norm = 0;
+    check(api->subscribe(2, &sd, [](KilnGameFuncCall* call, void* u) {
+        *static_cast<uintptr_t*>(u) = call->caller;
+    }, &seen_normal, &h_norm) == KILN_OK, "no-caller: subscribe normal BEFORE");
+    check(tramp(&f, tuser) == KILN_TYPED_CONTINUE && c.caller_lookups.load() == 1 && seen_normal != 0 &&
+              seen_nc == seen_normal,
+          "no-caller: normal subscriber restores caller lookup for the plan");
+
+    // Removing the normal subscriber drops caller lookups back to 0.
+    check(api->unsubscribe(h_norm) == KILN_OK, "no-caller: unsubscribe normal BEFORE");
+    seen_nc = 1;
+    check(tramp(&f, tuser) == KILN_TYPED_CONTINUE && c.caller_lookups.load() == 1 && seen_nc == 0,
+          "no-caller: unsubscribing normal subscriber skips caller lookup again");
+    check(api->unsubscribe(h_nc) == KILN_OK, "no-caller: unsubscribe BEFORE");
+
+    // AfterOnly live fast path with KILN_GF_SUB_NO_CALLER also skips caller lookup.
+    sd.phase = KILN_GF_PHASE_AFTER;
+    sd.flags = KILN_GF_SUB_NO_CALLER;
+    KilnHandle h_after = 0;
+    seen_nc = 1;
+    check(api->subscribe(1, &sd, [](KilnGameFuncCall* call, void* u) {
+        *static_cast<uintptr_t*>(u) = call->caller;
+    }, &seen_nc, &h_after) == KILN_OK, "no-caller: subscribe AFTER with NO_CALLER");
+    check(tramp(&f, tuser) == KILN_TYPED_SKIP && c.caller_lookups.load() == 1 && seen_nc == 0,
+          "no-caller: AfterOnly live fast path skips caller lookup");
+    check(api->unsubscribe(h_after) == KILN_OK, "no-caller: unsubscribe AFTER");
+
+    // Tap trampoline honors KILN_GF_SUB_NO_CALLER too.
+    KilnGameFuncTapDesc td{};
+    td.size = sizeof(td);
+    td.func_id = 0x00990600u;
+    td.tap_index = 0;
+    td.mode = KILN_GF_TAP_OBSERVE;
+    td.flags = KILN_GF_SUB_NO_CALLER | KILN_GF_SUB_TYPED_ISOLATED;
+    KilnHandle ht_nc = 0, ht_norm = 0;
+    seen_nc = 1;
+    check(api->subscribe_tap(1, &td, [](KilnRegisters*, uintptr_t caller, void* u) {
+        *static_cast<uintptr_t*>(u) = caller;
+    }, &seen_nc, &ht_nc) == KILN_OK, "no-caller: subscribe tap with NO_CALLER");
+
+    auto [ttramp, ttuser] = c.host.installed_tap_trampolines[{0u, 0u}];
+    KilnRegisters regs{};
+    ttramp(&regs, ttuser);
+    check(c.caller_lookups.load() == 1 && seen_nc == 0, "no-caller: tap_trampoline skips caller lookup");
+
+    td.flags = 0;
+    seen_normal = 0;
+    check(api->subscribe_tap(2, &td, [](KilnRegisters*, uintptr_t caller, void* u) {
+        *static_cast<uintptr_t*>(u) = caller;
+    }, &seen_normal, &ht_norm) == KILN_OK, "no-caller: subscribe normal tap");
+    ttramp(&regs, ttuser);
+    check(c.caller_lookups.load() == 2 && seen_normal != 0, "no-caller: normal tap restores caller lookup");
+    api->unsubscribe(ht_norm);
+    seen_nc = 1;
+    ttramp(&regs, ttuser);
+    check(c.caller_lookups.load() == 2 && seen_nc == 0, "no-caller: removing normal tap skips caller lookup again");
+    api->unsubscribe(ht_nc);
+}
+
+void test_sampled_timing_and_fast_paths() {
+    static const KilnSigArg kIntArgs[] = {
+        {{"a", 1}, KILN_SIG_U64, 8u},
+        {{"b", 1}, KILN_SIG_U64, 8u},
+    };
+    static const KilnSigArg kFpArgs[] = {
+        {{"x", 1}, KILN_SIG_F32, 4u},
+        {{"b", 1}, KILN_SIG_U64, 8u},
+    };
+    static const FuncDesc kFastFuncs[] = {
+        {"fast.int", "Fast Int", "fast/Int", "", 0x00990610u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY,
+         KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL,
+         2u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
+        {"fast.fp", "Fast Fp", "fast/Fp", "", 0x00990611u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY,
+         KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL,
+         2u, 0u, KILN_SIG_F64, 8u, false, nullptr, 0u},
+    };
+    static const KilnSig kFastSigs[] = {
+        {sizeof(KilnSig), 2u, kIntArgs, KILN_SIG_U64, 8u, 0u, {}},
+        {sizeof(KilnSig), 2u, kFpArgs, KILN_SIG_F64, 8u, 0u, {}},
+    };
+
+    struct FakeClock {
+        static uint64_t now() noexcept {
+            static uint64_t t = 1000;
+            t += 50;  // 50 ticks (< kFastTicks = 2000) per timed handler call
+            return t;
+        }
+    };
+
+    struct State {
+        MockHost host;
+        kiln::hooks::timing::Counter int_counter;
+        kiln::hooks::timing::Counter fp_counter;
+        std::atomic<int> timed_calls{0};
+        std::atomic<int> guarded_calls{0};
+        bool throw_orig = false;
+        void* fault_user = nullptr;
+    };
+    auto st = std::make_unique<State>();
+    st->host.symbols["fast/Int"] = st->host.image_base + 0x180000;
+    st->host.symbols["fast/Fp"] = st->host.image_base + 0x180100;
+
+    static State* g_st = nullptr;
+    g_st = st.get();
+
+    GameFunctionsEnv env = st->host.make_env(true);
+    env.account_is_timing_counter = true;
+    env.subscriber_account = [](void*, KilnHandle, std::string_view, std::string_view label) -> void* {
+        return label == "fast.int" ? static_cast<void*>(&g_st->int_counter) : static_cast<void*>(&g_st->fp_counter);
+    };
+    env.guarded_invoke_sub = [](void*, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user,
+                                volatile const bool*) -> bool {
+        g_st->guarded_calls.fetch_add(1, std::memory_order_relaxed);
+        fn(call, user);
+        return !(g_st->fault_user && g_st->fault_user == user);
+    };
+    env.timed_invoke_sub = [](void*, void* account, KilnGameFuncFn fn, KilnGameFuncCall* call, void* user,
+                              volatile const bool*) -> bool {
+        g_st->timed_calls.fetch_add(1, std::memory_order_relaxed);
+        kiln::hooks::timing::Scope<FakeClock> scope(*static_cast<kiln::hooks::timing::Counter*>(account));
+        fn(call, user);
+        return !(g_st->fault_user && g_st->fault_user == user);
+    };
+    env.call_original_frame = [](void*, KilnCallFrame* f) -> KilnResult {
+        if (g_st->throw_orig) throw std::runtime_error("orig-unwind");
+        f->rax = f->gpr[0] + 100;
+        const double ret_d = 3.25;
+        std::memcpy(f->xmm0r, &ret_d, sizeof(ret_d));
+        return KILN_OK;
+    };
+
+    GameFunctionsCore core(env, kFastFuncs, 2, kFastSigs);
+    const KilnGateFunctionsApi* api = core.table();
+
+    // 1. BeforeOnly integer-only path: 64 warmup calls through timed_invoke_sub, then 31/32 via guarded_invoke_sub!
+    int hits = 0;
+    KilnGameFuncSubDesc sd{};
+    sd.size = sizeof(sd);
+    sd.func_id = 0x00990610u;
+    sd.phase = KILN_GF_PHASE_BEFORE;
+    sd.flags = KILN_GF_SUB_NO_CALLER;
+    KilnHandle h_int = 0;
+    check(api->subscribe(1, &sd, [](KilnGameFuncCall* c, void* u) {
+        ++*static_cast<int*>(u);
+        c->frame->gpr[0] += 1;
+    }, &hits, &h_int) == KILN_OK, "fast-path: sub BeforeOnly int");
+
+    auto [tramp_int, tuser_int] = st->host.installed_entry_trampolines[0];
+    KilnCallFrame f{};
+    for (int i = 0; i < 64; ++i) {
+        f.gpr[0] = static_cast<uint64_t>(i);
+        check(tramp_int(&f, tuser_int) == KILN_TYPED_CONTINUE && f.gpr[0] == static_cast<uint64_t>(i + 1),
+              "fast-path: warmup call");
+    }
+    check(st->timed_calls.load() == 64 && st->guarded_calls.load() == 0,
+          "fast-path: 64 warmup calls route through timed_invoke_sub");
+    auto snap = st->int_counter.read();
+    check(snap.calls == 64 && snap.ticks == 64 * 50, "fast-path: warmup counter exact");
+
+    // Steady-state 100 calls: c = 64..163 -> c % 32 == 0 at 64, 96, 128, 160 (4 timed, 96 guarded).
+    for (int i = 0; i < 100; ++i) {
+        f.gpr[0] = 10;
+        (void)tramp_int(&f, tuser_int);
+    }
+    check(st->timed_calls.load() == 68 && st->guarded_calls.load() == 96,
+          "fast-path: steady state routes 31/32 directly to guarded_invoke_sub and 1/32 to timed_invoke_sub");
+    snap = st->int_counter.read();
+    check(snap.calls == 164 && snap.ticks == 164 * 50,
+          "fast-path: sampled counter preserves exact calls and estimated ticks");
+
+    // force_exact forces every call back through timed_invoke_sub until step_done clears it.
+    kiln::hooks::timing::force_exact(1);
+    const int timed_before_exact = st->timed_calls.load();
+    const int guarded_before_exact = st->guarded_calls.load();
+    for (int i = 0; i < 10; ++i) (void)tramp_int(&f, tuser_int);
+    kiln::hooks::timing::step_done();
+    check(st->timed_calls.load() == timed_before_exact + 10 && st->guarded_calls.load() == guarded_before_exact,
+          "fast-path: force_exact bypasses sampled shortcut");
+
+    // 2. Nested dispatch while timed_invoke_sub is active must NOT take the sampled shortcut for the inner call.
+    KilnGameFuncSubDesc sd_fp{};
+    sd_fp.size = sizeof(sd_fp);
+    sd_fp.func_id = 0x00990611u;
+    sd_fp.phase = KILN_GF_PHASE_BEFORE;
+    sd_fp.flags = KILN_GF_SUB_NO_CALLER;
+    int fp_hits = 0;
+    KilnHandle h_fp = 0;
+    check(api->subscribe(1, &sd_fp, [](KilnGameFuncCall*, void* u) {
+        ++*static_cast<int*>(u);
+    }, &fp_hits, &h_fp) == KILN_OK, "fast-path: sub BeforeOnly fp");
+    auto [tramp_fp, tuser_fp] = st->host.installed_entry_trampolines[1];
+    // Warm up fp_counter to sampled state (65 calls so next call is c=65, (c&31)!=0).
+    for (int i = 0; i < 65; ++i) (void)tramp_fp(&f, tuser_fp);
+    check(st->fp_counter.read().calls == 65, "fast-path: fp counter warmed up");
+
+    // Subscribe an outer handler on fast.int that invokes fast.fp while outer is measured (via force_exact).
+    api->unsubscribe(h_int);
+    struct NestCtx {
+        KilnTypedFn inner_tramp;
+        void* inner_user;
+    } nest{tramp_fp, tuser_fp};
+    KilnHandle h_outer = 0;
+    check(api->subscribe(1, &sd, [](KilnGameFuncCall*, void* u) {
+        auto* n = static_cast<NestCtx*>(u);
+        KilnCallFrame inner{};
+        (void)n->inner_tramp(&inner, n->inner_user);
+    }, &nest, &h_outer) == KILN_OK, "fast-path: sub nested outer");
+    // Prime fast.int counter so call % 32 == 0 forces outer through timed_invoke_sub (without force_exact!).
+    while ((st->int_counter.read().calls & kiln::hooks::timing::Counter::kSampleMask) != 0) {
+        st->int_counter.add(50);
+    }
+    const int timed_before_nest = st->timed_calls.load();
+    const int guarded_before_nest = st->guarded_calls.load();
+    (void)tramp_int(&f, tuser_int);
+    check(st->timed_calls.load() == timed_before_nest + 2 && st->guarded_calls.load() == guarded_before_nest,
+          "fast-path: inner dispatch during active timed_invoke_sub routes through timed_invoke_sub");
+    api->unsubscribe(h_outer);
+
+    // 2b. An outer raw kiln.hooks Scope<FakeClock> (outside game_functions) must also block the sampled shortcut
+    // so the outer timer is paused instead of double-counting; Pause<FakeClock> restores the fast path.
+    {
+        kiln::hooks::timing::Counter raw_outer;
+        const int timed_b = st->timed_calls.load();
+        const int guarded_b = st->guarded_calls.load();
+        {
+            kiln::hooks::timing::Scope<FakeClock> outer_scope(raw_outer);
+            (void)tramp_fp(&f, tuser_fp);  // must route through timed_invoke_sub to pause outer_scope
+            check(st->timed_calls.load() == timed_b + 1 && st->guarded_calls.load() == guarded_b,
+                  "fast-path: outer raw Scope<Clock> routes inner subscriber through timed_invoke_sub");
+            {
+                kiln::hooks::timing::Pause<FakeClock> paused;
+                (void)tramp_fp(&f, tuser_fp);  // outer paused -> sampled shortcut allowed again
+                check(st->timed_calls.load() == timed_b + 1 && st->guarded_calls.load() == guarded_b + 1,
+                      "fast-path: Pause<Clock> re-enables sampled guarded_invoke_sub shortcut");
+            }
+        }
+    }
+
+    // 3. Fault rollback on BeforeOnly integer-only guarded fast path (specifically on an unsampled guarded_invoke_sub call).
+    int disabled_int_before = 0;
+    sd.on_disabled = [](KilnHandle, void* u) { ++*static_cast<int*>(u); };
+    KilnHandle h_fault_int = 0;
+    check(api->subscribe(2, &sd, [](KilnGameFuncCall* c, void*) {
+        c->frame->gpr[0] = 0xBAD0;
+        c->frame->gpr[1] = 0xBAD1;
+        c->frame->gpr[2] = 0xBAD2;
+        c->frame->gpr[3] = 0xBAD3;
+        c->frame->rax = 0xBAD4;
+        c->flags |= KILN_GF_CALL_CANCELLED;
+    }, &disabled_int_before, &h_fault_int) == KILN_OK, "fast-path: sub faulting int BEFORE");
+    f.gpr[0] = 11; f.gpr[1] = 22; f.gpr[2] = 33; f.gpr[3] = 44; f.rax = 55;
+    st->fault_user = &disabled_int_before;
+    const uintptr_t verdict_int = tramp_int(&f, tuser_int);
+    st->fault_user = nullptr;
+    check(verdict_int == KILN_TYPED_CONTINUE && f.gpr[0] == 11 && f.gpr[1] == 22 && f.gpr[2] == 33 &&
+              f.gpr[3] == 44 && f.rax == 55 && disabled_int_before == 1,
+          "fast-path: faulting int BeforeOnly rolls back gpr[0..3]+rax+cancel and fires on_disabled");
+
+    // 4. Fault rollback on BeforeOnly FP guarded path (restores xmm[0] and xmm0r too).
+    api->unsubscribe(h_fp);
+    int disabled_fp_before = 0;
+    sd_fp.on_disabled = [](KilnHandle, void* u) { ++*static_cast<int*>(u); };
+    KilnHandle h_fault_fp = 0;
+    check(api->subscribe(2, &sd_fp, [](KilnGameFuncCall* c, void*) {
+        c->frame->gpr[0] = 0xDEAD;
+        const float bad_f = -999.0f;
+        const double bad_d = -1234.5;
+        std::memcpy(c->frame->xmm[0], &bad_f, sizeof(bad_f));
+        std::memcpy(c->frame->xmm0r, &bad_d, sizeof(bad_d));
+        c->flags |= KILN_GF_CALL_CANCELLED;
+    }, &disabled_fp_before, &h_fault_fp) == KILN_OK, "fast-path: sub faulting fp BEFORE");
+    const float good_f = 1.5f;
+    const double good_d = 7.25;
+    std::memset(&f, 0, sizeof(f));
+    f.gpr[0] = 77;
+    std::memcpy(f.xmm[0], &good_f, sizeof(good_f));
+    std::memcpy(f.xmm0r, &good_d, sizeof(good_d));
+    st->fault_user = &disabled_fp_before;
+    const uintptr_t verdict_fp = tramp_fp(&f, tuser_fp);
+    st->fault_user = nullptr;
+    float got_f = 0.0f;
+    double got_d = 0.0;
+    std::memcpy(&got_f, f.xmm[0], sizeof(got_f));
+    std::memcpy(&got_d, f.xmm0r, sizeof(got_d));
+    check(verdict_fp == KILN_TYPED_CONTINUE && f.gpr[0] == 77 && got_f == good_f && got_d == good_d &&
+              disabled_fp_before == 1,
+          "fast-path: faulting fp BeforeOnly rolls back gpr+xmm+xmm0r and fires on_disabled");
+
+    // 5. AfterOnly live fast path: normal return mutation, sampled timing, fault rollback, and unwind safety!
+    KilnGameFuncSubDesc sd_after{};
+    sd_after.size = sizeof(sd_after);
+    sd_after.func_id = 0x00990610u;
+    sd_after.phase = KILN_GF_PHASE_AFTER;
+    sd_after.flags = KILN_GF_SUB_NO_CALLER;
+    struct AfterProbe {
+        int normal_runs = 0;
+        int unwind_runs = 0;
+        int disabled = 0;
+    } ap;
+    sd_after.on_disabled = [](KilnHandle, void* u) { ++static_cast<AfterProbe*>(u)->disabled; };
+    KilnHandle h_after = 0;
+    check(api->subscribe(1, &sd_after, [](KilnGameFuncCall* c, void* u) {
+        auto* p = static_cast<AfterProbe*>(u);
+        if ((c->flags & KILN_GF_CALL_UNWINDING) != 0) {
+            ++p->unwind_runs;
+        } else {
+            ++p->normal_runs;
+            c->frame->rax += 5;
+        }
+    }, &ap, &h_after) == KILN_OK, "fast-path: sub AfterOnly int");
+
+    const int guarded_before_after = st->guarded_calls.load();
+    f = KilnCallFrame{};
+    f.gpr[0] = 20;
+    check(tramp_int(&f, tuser_int) == KILN_TYPED_SKIP && f.rax == 125 && ap.normal_runs == 1,
+          "fast-path: AfterOnly live runs original + AFTER and returns KILN_TYPED_SKIP");
+    for (int i = 0; i < 40; ++i) (void)tramp_int(&f, tuser_int);
+    check(st->guarded_calls.load() > guarded_before_after + 30,
+          "fast-path: AfterOnly live takes sampled guarded_invoke_sub shortcut");
+
+    // Unwind on AfterOnly live fast path: original throws -> AFTER runs with KILN_GF_CALL_UNWINDING and throw propagates.
+    st->throw_orig = true;
+    bool caught_unwind = false;
+    try {
+        (void)tramp_int(&f, tuser_int);
+    } catch (const std::runtime_error&) {
+        caught_unwind = true;
+    }
+    st->throw_orig = false;
+    check(caught_unwind && ap.unwind_runs == 1,
+          "fast-path: AfterOnly live delivers AFTER with KILN_GF_CALL_UNWINDING on original unwind");
+
+    // Fault rollback on AfterOnly live fast path (integer return).
+    f = KilnCallFrame{};
+    f.gpr[0] = 20;
+    st->fault_user = &ap;
+    check(tramp_int(&f, tuser_int) == KILN_TYPED_SKIP && f.rax == 120 && ap.disabled == 1,
+          "fast-path: faulting int AfterOnly live rolls back rax to original return and fires on_disabled");
+    st->fault_user = nullptr;
+
+    // Fault rollback on AfterOnly live fast path (FP return -> xmm0r rolled back).
+    int disabled_fp_after = 0;
+    KilnGameFuncSubDesc sd_fp_after{};
+    sd_fp_after.size = sizeof(sd_fp_after);
+    sd_fp_after.func_id = 0x00990611u;
+    sd_fp_after.phase = KILN_GF_PHASE_AFTER;
+    sd_fp_after.flags = KILN_GF_SUB_NO_CALLER;
+    sd_fp_after.on_disabled = [](KilnHandle, void* u) { ++*static_cast<int*>(u); };
+    KilnHandle h_fp_after = 0;
+    check(api->subscribe(2, &sd_fp_after, [](KilnGameFuncCall* c, void*) {
+        const double bad_d = -42.0;
+        std::memcpy(c->frame->xmm0r, &bad_d, sizeof(bad_d));
+    }, &disabled_fp_after, &h_fp_after) == KILN_OK, "fast-path: sub AfterOnly fp");
+    f = KilnCallFrame{};
+    st->fault_user = &disabled_fp_after;
+    check(tramp_fp(&f, tuser_fp) == KILN_TYPED_SKIP, "fast-path: faulting fp AfterOnly live returns SKIP");
+    st->fault_user = nullptr;
+    got_d = 0.0;
+    std::memcpy(&got_d, f.xmm0r, sizeof(got_d));
+    check(got_d == 3.25 && disabled_fp_after == 1,
+          "fast-path: faulting fp AfterOnly live rolls back xmm0r to original return and fires on_disabled");
+
+    // 6. Without guarded_invoke_sub, account_is_timing_counter MUST keep routing through timed_invoke_sub
+    // (never silently bypass SEH/fault guarding), and temporary KilnSigArg arrays passed to constructor must not dangle.
+    {
+        MockHost host2;
+        host2.symbols["tmp/Fp"] = host2.image_base + 0x190000;
+        static kiln::hooks::timing::Counter tmp_counter;
+        static std::atomic<int> tmp_timed{0};
+        tmp_timed.store(0);
+        GameFunctionsEnv env2 = host2.make_env(true);
+        env2.account_is_timing_counter = true;
+        env2.guarded_invoke_sub = nullptr;
+        env2.subscriber_account = [](void*, KilnHandle, std::string_view, std::string_view) -> void* {
+            return &tmp_counter;
+        };
+        env2.timed_invoke_sub = [](void*, void* account, KilnGameFuncFn fn, KilnGameFuncCall* c, void* u,
+                                   volatile const bool*) -> bool {
+            tmp_timed.fetch_add(1, std::memory_order_relaxed);
+            kiln::hooks::timing::Scope<FakeClock> sc(*static_cast<kiln::hooks::timing::Counter*>(account));
+            fn(c, u);
+            return true;
+        };
+        static const FuncDesc kTmpFuncs[] = {
+            {"tmp.fp", "Tmp Fp", "tmp/Fp", "", 0x00990620u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY,
+             KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
+        };
+        std::unique_ptr<GameFunctionsCore> core2;
+        {
+            // Heap-allocated sig args freed immediately after construction (ASan catches any later read).
+            auto tmp_args = std::make_unique<KilnSigArg[]>(1);
+            tmp_args[0] = {{"x", 1}, KILN_SIG_F32, 4u};
+            KilnSig tmp_sig{sizeof(KilnSig), 1u, tmp_args.get(), KILN_SIG_U64, 8u, 0u, {}};
+            core2 = std::make_unique<GameFunctionsCore>(env2, kTmpFuncs, 1, &tmp_sig);
+        }
+        KilnGameFuncSubDesc sd2{};
+        sd2.size = sizeof(sd2);
+        sd2.func_id = 0x00990620u;
+        sd2.phase = KILN_GF_PHASE_BEFORE;
+        sd2.flags = KILN_GF_SUB_NO_CALLER;
+        KilnHandle h2 = 0;
+        check(core2->table()->subscribe(1, &sd2, [](KilnGameFuncCall*, void*) {}, nullptr, &h2) == KILN_OK,
+              "fast-path: subscribe after temporary KilnSigArg array freed");
+        auto [tramp2, tuser2] = host2.installed_entry_trampolines[0];
+        KilnCallFrame f2{};
+        for (int i = 0; i < 80; ++i) (void)tramp2(&f2, tuser2);
+        check(tmp_timed.load() == 80,
+              "fast-path: missing guarded_invoke_sub keeps routing every call through timed_invoke_sub");
+    }
+}
+
 int main() {
     test_single_hook_multiplexing_and_order();
     test_engine_boundary_order();
@@ -4532,6 +4998,8 @@ int main() {
     test_asymmetric_ebr_mt_hammer();
     test_old_table_prefixes_and_descriptor_sizes();
     test_negative_resolve_cache();
+    test_no_caller_flag_skips_lookup();
+    test_sampled_timing_and_fast_paths();
     // The seq_cst path (Wine/Proton, TSan, no membarrier) under the same hammer; quiescent here, as the seam requires.
     GameFunctionsCore::ebr_force_symmetric_for_test();
     check(!GameFunctionsCore::ebr_asymmetric(), "ebr: forced onto the seq_cst path");

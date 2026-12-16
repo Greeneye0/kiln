@@ -597,6 +597,7 @@ bool init() {
     env.subscriber_account = &env_subscriber_account;
     env.timed_invoke_sub = &env_timed_invoke_sub;
     env.timed_invoke_tap = &env_timed_invoke_tap;
+    env.account_is_timing_counter = true;
     env.notify_changed = &env_notify_changed;
     env.report_fault = &env_report_fault;
     env.owner_is_managed_host = &env_owner_managed_host;

@@ -36,7 +36,7 @@ KILN_GF_TEST_ASSERT(KILN_GF_CALL_CANCELLED == 1u && KILN_GF_CALL_OVERRIDDEN == 2
                     KILN_GF_CALL_ORIG_CALLED == 4u && KILN_GF_CALL_UNWINDING == 8u, "call flags");
 KILN_GF_TEST_ASSERT(KILN_GF_CALL_EX_BYPASS_ALL == 1u && KILN_GF_CALL_EX_DOWNSTREAM == 2u, "call_ex flags");
 KILN_GF_TEST_ASSERT(KILN_GF_SUB_CHECKED == 1u && KILN_GF_SUB_ADVANCED_MOD == 2u &&
-                    KILN_GF_SUB_TYPED_ISOLATED == 4u, "sub flags");
+                    KILN_GF_SUB_TYPED_ISOLATED == 4u && KILN_GF_SUB_NO_CALLER == 8u, "sub flags");
 
 /* Register bitmasks */
 KILN_GF_TEST_ASSERT(KILN_GF_REG_XMM0 == ((uint64_t)1u << 0) && KILN_GF_REG_XMM15 == ((uint64_t)1u << 15), "xmm masks");

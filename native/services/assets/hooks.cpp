@@ -130,38 +130,40 @@ void on_init_after(gf::assets::resourceInit::AfterEvent& ev) {
 }
 
 void on_by_key_before(gf::assets::resourceByKey::BeforeEvent& ev) {
-    if (tl_bypass_by_key || (g_res_hook_mask.load(std::memory_order_acquire) & kResHookNew) == 0) return;
-    if (ev.key32) {
-        ReadGuard g;
-        if (const ResView* v = g_res.load(std::memory_order_acquire); v && v->any_keys()) {
-            Key k;
-            std::memcpy(&k, ev.key32, sizeof k);
-            if (const Served* sv = v->key(k); sv && sv->is_new) {
-                *static_cast<uint32_t*>(ev.out) = sv->handle;
-                ev.cancel(ev.out);
-                return;
-            }
+    if (tl_bypass_by_key || !ev.key32) return;
+    const uint64_t bloom = g_res_new_type_bloom.load(std::memory_order_acquire);
+    if (!bloom) return;
+    Key k;
+    std::memcpy(&k, ev.key32, sizeof k);
+    const uint64_t want = type_bloom_mask(k.type);
+    if ((bloom & want) != want) return;
+    ReadGuard g;
+    if (const ResView* v = g_res.load(kEbrLoad); v && v->any_keys()) {
+        if (const Served* sv = v->key(k); sv && sv->is_new) {
+            *static_cast<uint32_t*>(ev.out) = sv->handle;
+            ev.cancel(ev.out);
+            return;
         }
     }
 }
 
 void on_data_before(gf::assets::resourceData::BeforeEvent& ev) {
     if (tl_bypass_data) return;
-    // A synthetic handle is answered even while no resource is served (EverNew holds this hook): Kiln minted it, and the
-    // game's own ResourceData would index its table with it. Since dev.32 gf-perf; before, it reached the game then.
-    const uint8_t mask = g_res_hook_mask.load(std::memory_order_acquire);
-    if ((mask & kResHookHandles) == 0 && ev.handle < kSynthBase) return;
+    // Fast-path vanilla handles (< kSynthBase): when 0 vanilla overrides are served, return with 1 atomic load
+    // and zero ReadGuard or hash-table probes. Synthetic handles (>= kSynthBase) always enter ReadGuard so a
+    // stale synthetic handle whose resource was removed still answers "not available" instead of hitting the game.
+    if (ev.handle < kSynthBase) {
+        if (g_res_vanilla_overrides.load(std::memory_order_acquire) == 0) return;
+    }
     auto* out = static_cast<DataSpan*>(ev.out);
     ReadGuard g;
-    if (const ResView* v = g_res.load(std::memory_order_acquire)) {
-        if (v->any_handles()) {
-            if (const Served* sv = v->handle(ev.handle)) {
-                out->data = sv->data;  // the bytes are never freed
-                out->size = sv->size;
-                out->flags = 0x100000000ull;
-                ev.cancel(ev.out);
-                return;
-            }
+    if (const ResView* v = g_res.load(kEbrLoad)) {
+        if (const Served* sv = v->handle(ev.handle)) {
+            out->data = sv->data;  // the bytes are never freed
+            out->size = sv->size;
+            out->flags = 0x100000000ull;
+            ev.cancel(ev.out);
+            return;
         }
         if (ev.handle >= kSynthBase) {  // a synthetic handle whose resource was taken off: "not available", like the game
             out->data = nullptr, out->size = 0, out->flags = 0;
@@ -174,7 +176,7 @@ void on_data_before(gf::assets::resourceData::BeforeEvent& ev) {
 void on_key_of_before(gf::assets::resourceKeyOf::BeforeEvent& ev) {
     if (tl_bypass_key_of || ev.handle < kSynthBase || (g_res_hook_mask.load(std::memory_order_acquire) & kResHookEverNew) == 0) return;
     ReadGuard g;
-    if (const ResView* v = g_res.load(std::memory_order_acquire)) {
+    if (const ResView* v = g_res.load(kEbrLoad)) {
         auto* out = static_cast<KeyOfResult*>(ev.out);
         std::memset(out, 0, sizeof *out);
         if (const Key* k = v->synth(ev.handle)) std::memcpy(out->key, k, sizeof(Key));
@@ -192,7 +194,7 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
         const char* why = nullptr;
         {
             ReadGuard g;
-            const ResView* s = g_res.load(std::memory_order_acquire);
+            const ResView* s = g_res.load(kEbrLoad);
             if (!s || !s->any_new()) return;
             std::vector<Key> original, added, merged;
             try {
@@ -233,7 +235,7 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
         return;
     }
     ReadGuard g;
-    const ResView* s = g_res.load(std::memory_order_acquire);
+    const ResView* s = g_res.load(kEbrLoad);
     if (!s || !s->any_new()) return;
     std::lock_guard lock(s->merged_mu);
     auto mit = s->merged.find(type);
@@ -398,7 +400,7 @@ void on_cmap_after(gf::assets::kfcContentMap::AfterEvent& ev) {
     const auto reader = reinterpret_cast<uintptr_t>(ev.reader);
     if (!g_game_map.load(std::memory_order_relaxed)) note_game_map(game, reader);
     ReadGuard g;
-    const ContentSnap* cs = g_content.load(std::memory_order_acquire);
+    const ContentSnap* cs = g_content.load(kEbrLoad);
     const uint16_t index = g_container_index.load();
     if (!cs || cs->entries.empty() || index == 0xFFFF) return;
     const Merged* m = g_merged.load(std::memory_order_acquire);
@@ -409,7 +411,7 @@ void on_cmap_after(gf::assets::kfcContentMap::AfterEvent& ev) {
     std::lock_guard lock(g_merge_mu);
     if (g_container_index.load() != index) return;
     m = g_merged.load(std::memory_order_acquire);
-    cs = g_content.load(std::memory_order_acquire);
+    cs = g_content.load(kEbrLoad);
     if (m && m->index == index && m->gen == cs->gen && m->src == game) {
         if (g_container_index.load() == index) ev.set_result(m->map);
         return;
@@ -729,7 +731,7 @@ struct ReadPart {
 };
 bool plan_read(uint64_t off, uint64_t n, std::vector<ReadPart>* parts) {
     ReadGuard g;
-    const ContentSnap* cs = g_content.load(std::memory_order_acquire);
+    const ContentSnap* cs = g_content.load(std::memory_order_seq_cst);
     if (!cs) return false;
     const uint64_t end = off + n;
     auto it = std::upper_bound(cs->extents.begin(), cs->extents.end(), off,
@@ -923,14 +925,14 @@ bool sync_resource_hooks() {
     const bool want_data = (mask & (kResHookHandles | kResHookEverNew)) != 0;
     const bool want_key_of = (mask & kResHookEverNew) != 0;
     bool ok = lazy_sub(s.data_before, want_data, [] {
-        return gf::assets::resourceData::before<&on_data_before>(g_self, 0, 0, "assets/ResourceData", &on_res_sub_disabled);
+        return gf::assets::resourceData::before<&on_data_before>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/ResourceData", &on_res_sub_disabled);
     }, "lazy hook ResourceData failed to install: served resources are not read by the game (retried)");
     ok = lazy_sub(s.key_of_before, want_key_of, [] {
-        return gf::assets::resourceKeyOf::before<&on_key_of_before>(g_self, 0, 0, "assets/ResourceKeyOf", &on_res_sub_disabled);
+        return gf::assets::resourceKeyOf::before<&on_key_of_before>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/ResourceKeyOf", &on_res_sub_disabled);
     }, "lazy hook ResourceKeyOf failed to install: new resources are not handed out (retried)") && ok;
     const bool new_ok = want_new && s.data_before && s.key_of_before;
     ok = lazy_sub(s.by_key_before, new_ok, [] {
-        return gf::assets::resourceByKey::before<&on_by_key_before>(g_self, 0, 0, "assets/ResourceByKey", &on_res_sub_disabled);
+        return gf::assets::resourceByKey::before<&on_by_key_before>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/ResourceByKey", &on_res_sub_disabled);
     }, "lazy hook ResourceByKey failed to install: new resources are not handed out (retried)") && ok;
     ok = ok && new_ok == want_new;
     if (ok) g_res_hooks_note.store("", std::memory_order_release);
@@ -1141,11 +1143,11 @@ bool install_resource_hooks(std::string* why) {
         // mod's override or addition is served (the game reads resources often). ResourcesByType (a cold enumeration
         // whose handler returns at once without new resources) and ResourceInit stay subscribed. Boot still finds a
         // hook that cannot install, as before the hooks were lazy.
-        ok = prelink(gf::assets::resourceByKey::before<&on_by_key_before>(g_self, 0, 0, "assets/ResourceByKey"), "ResourceByKey", &w) &&
-             prelink(gf::assets::resourceData::before<&on_data_before>(g_self, 0, 0, "assets/ResourceData"), "ResourceData", &w) &&
-             prelink(gf::assets::resourceKeyOf::before<&on_key_of_before>(g_self, 0, 0, "assets/ResourceKeyOf"), "ResourceKeyOf", &w) &&
-             sub_install(s.by_type_after, gf::assets::resourcesByType::after<&on_by_type_after>(g_self, 0, 0, "assets/ResourcesByType", &on_res_sub_disabled), "ResourcesByType", &w) &&
-             sub_install(s.init_after, gf::assets::resourceInit::after<&on_init_after>(g_self, 0, 0, "assets/ResourceInit"), "ResourceInit", &w);
+        ok = prelink(gf::assets::resourceByKey::before<&on_by_key_before>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/ResourceByKey"), "ResourceByKey", &w) &&
+             prelink(gf::assets::resourceData::before<&on_data_before>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/ResourceData"), "ResourceData", &w) &&
+             prelink(gf::assets::resourceKeyOf::before<&on_key_of_before>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/ResourceKeyOf"), "ResourceKeyOf", &w) &&
+             sub_install(s.by_type_after, gf::assets::resourcesByType::after<&on_by_type_after>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/ResourcesByType", &on_res_sub_disabled), "ResourcesByType", &w) &&
+             sub_install(s.init_after, gf::assets::resourceInit::after<&on_init_after>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/ResourceInit"), "ResourceInit", &w);
         if (!ok) {
             s.by_type_after.reset();
             s.init_after.reset();
@@ -1239,8 +1241,8 @@ bool install_content_hooks(std::string* why) {
     }
     if (ok) {
         auto& s = subs();
-        ok = sub_install(s.cmap_after, gf::assets::kfcContentMap::after<&on_cmap_after>(g_self, 0, 0, "assets/KfcContentMap"), "KfcContentMap", &w) &&
-             sub_install(s.io_create_override, gf::assets::asyncIoCreate::override_fn<&on_io_create_override>(g_self, 0, 0, "assets/AsyncIoCreate"), "AsyncIoCreate", &w);
+        ok = sub_install(s.cmap_after, gf::assets::kfcContentMap::after<&on_cmap_after>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/KfcContentMap"), "KfcContentMap", &w) &&
+             sub_install(s.io_create_override, gf::assets::asyncIoCreate::override_fn<&on_io_create_override>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/AsyncIoCreate"), "AsyncIoCreate", &w);
         if (!ok) {
             s.io_create_override.reset();
             s.cmap_after.reset();
@@ -1296,8 +1298,8 @@ bool install_ui_hooks(std::string* why) {
               cst("assets/uitex.free_count", &Y.free_count, &w) & cst("assets/uitex.map", &Y.uitex_map, &w);
     if (ok) {
         auto& s = subs();
-        ok = sub_install(s.populate_after, gf::assets::uiTexturePopulate::after<&on_populate_after>(g_self, 0, 0, "assets/UiTexturePopulate.after"), "UiTexturePopulate", &w) &&
-             sub_install(s.populate_before, gf::assets::uiTexturePopulate::before<&on_populate_before>(g_self, 0, 0, "assets/UiTexturePopulate.before"), "UiTexturePopulate", &w);
+        ok = sub_install(s.populate_after, gf::assets::uiTexturePopulate::after<&on_populate_after>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/UiTexturePopulate.after"), "UiTexturePopulate", &w) &&
+             sub_install(s.populate_before, gf::assets::uiTexturePopulate::before<&on_populate_before>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/UiTexturePopulate.before"), "UiTexturePopulate", &w);
         if (!ok) {
             s.populate_before.reset();
             s.populate_after.reset();
