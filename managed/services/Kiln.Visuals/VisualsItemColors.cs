@@ -27,8 +27,8 @@ internal interface IItemColorHost
     /// <summary>Whether any saved/parked item in this session has colours waiting for its holder to bind.</summary>
     bool AnyParkedColored() => false;
 
-    /// <summary>Monotonic revision bumped whenever saved/restored item colours enter the store outside
-    /// <see cref="Set"/> (world/character load, late attach, claim, or Build journal restore).</summary>
+    /// <summary>Monotonic revision bumped whenever item colours change in the store (set, remove, world/character load,
+    /// late attach, claim, Build journal restore, paid change, or store clear).</summary>
     long DataVersion => 0;
 
     bool TryGet(ItemInstanceRef item, out VisualColors colors);

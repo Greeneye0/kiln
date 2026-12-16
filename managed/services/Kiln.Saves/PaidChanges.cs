@@ -373,7 +373,13 @@ public static class PaidChanges
                 };
             else
             {
-                foreach (var (mod, k, json) in op.Changes) InstanceStore.PutJson(a.Values, mod, k, json);
+                var touchedVisuals = false;
+                foreach (var (mod, k, json) in op.Changes)
+                {
+                    InstanceStore.PutJson(a.Values, mod, k, json);
+                    if (mod == InstanceStore.VisualsOwner) touchedVisuals = true;
+                }
+                if (touchedVisuals) store.BumpVisualsVersion();
                 InstanceStore.PutJson(a.Values, InstanceStore.PaidOwner, key, null);
                 if (a.Live is { } l)
                 {
@@ -630,7 +636,13 @@ public static class PaidChanges
                 };
             if (roll)
             {
-                foreach (var (mod, k, json) in changes) InstanceStore.PutJson(values, mod, k, json);
+                var touchedVisuals = false;
+                foreach (var (mod, k, json) in changes)
+                {
+                    InstanceStore.PutJson(values, mod, k, json);
+                    if (mod == InstanceStore.VisualsOwner) touchedVisuals = true;
+                }
+                if (touchedVisuals) SavesRuntime.Store.Instances.BumpVisualsVersion();
                 intent["state"] = "recovered";
                 slot.Json = intent.ToJsonString();
             }

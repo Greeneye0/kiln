@@ -191,7 +191,10 @@ KilnResult KILN_CALL tint_subscribe(KilnOwner owner, uint32_t item, KilnUiTintFn
             {
                 std::lock_guard lk(tints_sub_mu());
                 auto& subs = tints_gf_subs();
-                if (subs.gf_ready && !subs.slot_appearance.ok()) {
+                // Re-check any(kListTints) under tints_sub_mu(): a concurrent owner_retired() / remove() /
+                // prune_if_moved() may have already drained kListTints and run tints_check_unsubscribe()
+                // between add() and this lock; never re-subscribe ui.slotAppearance with zero providers.
+                if (subs.gf_ready && !subs.slot_appearance.ok() && any(kListTints)) {
                     const KilnGateFunctionsApi* api = gf_api();
                     auto sub = api ? subscribe_slot_appearance(api) : gf::Subscription{};
                     if (!sub) resub_failed = true;

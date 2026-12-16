@@ -66,15 +66,25 @@ std::atomic<uint64_t> g_revision[kLists];
 std::atomic<uint64_t> g_reg_seen{0};
 std::atomic<uint64_t> g_reset_epoch{1};
 
+static_assert(kLists <= 32, "t_cached_mask assumes <= 32 provider lists");
 struct ThreadSnapSlot {
     uint64_t epoch = 0;
     uint64_t rev = ~uint64_t{0};
     uint32_t pin = 0;
     std::shared_ptr<const ProviderList> snap;
 };
+thread_local uint32_t t_cached_mask = 0;  // POD bitmask: avoids touching ThreadSnapSlot TLS init on steady empty lists
 ThreadSnapSlot& thread_snap_slot(uint32_t list) {
     thread_local ThreadSnapSlot slots[kLists];
     return slots[list];
+}
+void release_thread_snap(uint32_t list) {
+    ThreadSnapSlot& slot = thread_snap_slot(list);
+    if (slot.pin == 0) {
+        slot.snap.reset();
+        slot.rev = ~uint64_t{0};
+        t_cached_mask &= ~(uint32_t{1} << list);
+    }
 }
 
 bool owner_alive_cached(const Provider& p) {
@@ -132,7 +142,6 @@ void prune_if_moved() {
         std::lock_guard lk(g_reg->mu);
         const uint64_t v = env().registry_version();
         if (v == g_reg_seen.load(std::memory_order_relaxed)) return;
-        g_reg_seen.store(v, std::memory_order_release);
         for (uint32_t idx = 0; idx < kLists; ++idx) {
             auto& list = g_reg->all[idx];
             std::vector<std::shared_ptr<Provider>> dead;
@@ -141,6 +150,7 @@ void prune_if_moved() {
             for (const auto& p : dead) removed += drop_locked(p) ? 1 : 0;
             if (idx == kListTints && !dead.empty() && list.empty()) tints_emptied = true;
         }
+        g_reg_seen.store(v, std::memory_order_release);
     }
     if (tints_emptied) tints_check_unsubscribe();
     if (removed) logf(KILN_LOG_DEBUG, "ui.values: %zu registration(s) of retired owners removed", removed);
@@ -555,9 +565,16 @@ KilnResult remove(KilnHandle h) {
 }
 
 std::shared_ptr<const ProviderList> providers(uint32_t list) {
-    if (list >= kLists || g_count[list].load(std::memory_order_acquire) == 0) return empty_list();
+    if (list >= kLists) return empty_list();
+    if (g_count[list].load(std::memory_order_acquire) == 0) {
+        if (t_cached_mask & (uint32_t{1} << list)) release_thread_snap(list);
+        return empty_list();
+    }
     prune_if_moved();
-    if (g_count[list].load(std::memory_order_acquire) == 0) return empty_list();
+    if (g_count[list].load(std::memory_order_acquire) == 0) {
+        if (t_cached_mask & (uint32_t{1} << list)) release_thread_snap(list);
+        return empty_list();
+    }
     const uint64_t epoch = g_reset_epoch.load(std::memory_order_acquire);
     const uint64_t rev = g_revision[list].load(std::memory_order_acquire);
     ThreadSnapSlot& slot = thread_snap_slot(list);
@@ -576,6 +593,7 @@ std::shared_ptr<const ProviderList> providers(uint32_t list) {
             slot.snap.reset();
             slot.epoch = live_epoch;
             slot.rev = ~uint64_t{0};
+            t_cached_mask &= ~(uint32_t{1} << list);
         }
         return empty_list();
     }
@@ -583,16 +601,22 @@ std::shared_ptr<const ProviderList> providers(uint32_t list) {
         slot.snap = snap;
         slot.epoch = live_epoch;
         slot.rev = live_rev;
+        t_cached_mask |= (uint32_t{1} << list);
     }
     return snap;
 }
 
 ProviderSnapshot providers_fast(uint32_t list) {
-    if (list >= kLists || g_count[list].load(std::memory_order_acquire) == 0)
+    if (list >= kLists) return ProviderSnapshot(empty_list().get(), nullptr);
+    if (g_count[list].load(std::memory_order_acquire) == 0) {
+        if (t_cached_mask & (uint32_t{1} << list)) release_thread_snap(list);
         return ProviderSnapshot(empty_list().get(), nullptr);
+    }
     prune_if_moved();
-    if (g_count[list].load(std::memory_order_acquire) == 0)
+    if (g_count[list].load(std::memory_order_acquire) == 0) {
+        if (t_cached_mask & (uint32_t{1} << list)) release_thread_snap(list);
         return ProviderSnapshot(empty_list().get(), nullptr);
+    }
     const uint64_t epoch = g_reset_epoch.load(std::memory_order_acquire);
     const uint64_t rev = g_revision[list].load(std::memory_order_acquire);
     ThreadSnapSlot& slot = thread_snap_slot(list);
@@ -614,6 +638,7 @@ ProviderSnapshot providers_fast(uint32_t list) {
             slot.snap.reset();
             slot.epoch = live_epoch;
             slot.rev = ~uint64_t{0};
+            t_cached_mask &= ~(uint32_t{1} << list);
         }
         return ProviderSnapshot(empty_list().get(), nullptr);
     }
@@ -621,6 +646,7 @@ ProviderSnapshot providers_fast(uint32_t list) {
         slot.snap = std::move(snap);
         slot.epoch = live_epoch;
         slot.rev = live_rev;
+        t_cached_mask |= (uint32_t{1} << list);
         ++slot.pin;
         return ProviderSnapshot(slot.snap.get(), &slot.pin);
     }
@@ -765,6 +791,7 @@ void disable_kind(uint32_t list, const char* why) {
     const uint32_t last = first == KUI_HEALTH ? uint32_t(KUI_MANA) : first;
     if (g_disabled[first].exchange(true, std::memory_order_acq_rel)) return;
     for (uint32_t k = first; k <= last; ++k) g_disabled[k].store(true, std::memory_order_release);
+    if (list == kListTints) tints_check_unsubscribe();
     logf(KILN_LOG_ERROR, "ui.values: %s disabled for this session: %s", row_of(first), why);
     if (env().row_off) env().row_off(row_of(first), why);
     changes_reset(KUI_RESET_CAPABILITY);

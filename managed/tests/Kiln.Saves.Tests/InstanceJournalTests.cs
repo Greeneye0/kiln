@@ -253,7 +253,8 @@ public sealed class InstanceJournalTests : IDisposable
         var vBeforeRestart = Store.Instances.VisualsVersion;
         _h.Restart(1, FakeInstanceWorld.Load(w.SaveGame()), tick: false);
         Assert.True(Store.Instances.VisualsVersion > vBeforeRestart);
-        colorKey = Store.Instances.Declare<Kills>(visualsMod, "colors", new InstanceKeyOptions()).Info;
+        var typedColorKey = Store.Instances.Declare<Kills>(visualsMod, "colors", new InstanceKeyOptions());
+        colorKey = typedColorKey.Info;
         Assert.False(Store.Instances.HasLive(colorKey));
         Assert.True(Store.Instances.HasParked(colorKey));
         var vBeforeAttach = Store.Instances.VisualsVersion;
@@ -261,5 +262,42 @@ public sealed class InstanceJournalTests : IDisposable
         Assert.True(Store.Instances.VisualsVersion > vBeforeAttach);
         Assert.True(Store.Instances.HasLive(colorKey));
         Assert.False(Store.Instances.HasParked(colorKey));
+
+        // Direct InstanceData Set and Remove on kiln:visuals also bump VisualsVersion.
+        w = _h.World;
+        chest = w.HolderAt(ChestTemplate, A);
+        var extra = w.Give(chest, 4, Rec.Of(Rec.Sword));
+        var vBeforeSet = Store.Instances.VisualsVersion;
+        extra.Set(typedColorKey, new Kills { Count = 5 });
+        Assert.True(Store.Instances.VisualsVersion > vBeforeSet);
+        var vBeforeRemove = Store.Instances.VisualsVersion;
+        Assert.True(extra.Remove(typedColorKey));
+        Assert.True(Store.Instances.VisualsVersion > vBeforeRemove);
+
+        // ClaimRecord moving kiln:visuals from a parked record bumps VisualsVersion.
+        _h.Save(2);
+        _h.Restart(2, FakeInstanceWorld.Load(w.SaveGame()), tick: false);
+        w = _h.World;
+        chest = w.HolderAt(ChestTemplate, A);
+        typedColorKey = Store.Instances.Declare<Kills>(visualsMod, "colors", new InstanceKeyOptions());
+        colorKey = typedColorKey.Info;
+        var parkedHolder = Store.Instances.Holders.First(h => h.Records.Any(r => r.Values.ByMod.ContainsKey(InstanceStore.VisualsOwner)));
+        var parkedRecord = parkedHolder.Records.First(r => r.Values.ByMod.ContainsKey(InstanceStore.VisualsOwner));
+        var claimTarget = w.Give(chest, 5, Rec.Of(Rec.Sword));
+        var vBeforeClaim = Store.Instances.VisualsVersion;
+        var claimed = Store.Instances.ClaimRecord(parkedHolder, parkedRecord, InstanceStore.VisualsOwner, claimTarget, colorKey, "test");
+        Assert.True(claimed.Ok);
+        Assert.True(Store.Instances.VisualsVersion > vBeforeClaim);
+        Assert.True(Store.Instances.HasLive(colorKey));
+
+        // Clear() bumps VisualsVersion when visuals data was present, and does not bump when already empty.
+        var vBeforeClear = Store.Instances.VisualsVersion;
+        Store.Instances.Clear();
+        Assert.True(Store.Instances.VisualsVersion > vBeforeClear);
+        Assert.False(Store.Instances.HasLive(colorKey));
+        Assert.False(Store.Instances.HasParked(colorKey));
+        var vEmpty = Store.Instances.VisualsVersion;
+        Store.Instances.Clear();
+        Assert.Equal(vEmpty, Store.Instances.VisualsVersion);
     }
 }

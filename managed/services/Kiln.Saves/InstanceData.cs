@@ -408,8 +408,11 @@ public static partial class ItemInstanceDataExtensions
     {
         var store = InstanceData.Use("ItemInstanceRef.Get", key);
         var live = store.Lookup(item, key.Info, create: true) ?? throw Stale(item);
+        var existed = InstanceStore.SlotOf(live, key.Info, create: false) is not null;
         var slot = InstanceStore.SlotOf(live, key.Info, create: true)!;
-        return store.Materialize<T>(slot, key.Info, live.RecordId, create: true);
+        var value = store.Materialize<T>(slot, key.Info, live.RecordId, create: true);
+        if (!existed && key.Mod == InstanceStore.VisualsOwner) store.BumpVisualsVersion();
+        return value;
     }
 
     /// <summary>The item's value of <paramref name="key"/> if it has one. False for a stale ref.</summary>
@@ -465,6 +468,7 @@ public static partial class ItemInstanceDataExtensions
         slot.Type = typeof(T);
         slot.Json = json;
         slot.TooBig = 0;
+        if (key.Mod == InstanceStore.VisualsOwner) store.BumpVisualsVersion();
         if (InstanceStore.Told(key.Mod) && Events.HasSubscribers<InstanceDataChangedEvent>())
             Events.Post(new InstanceDataChangedEvent(live.Ref, key.Mod, key.Name, removed: false));
     }

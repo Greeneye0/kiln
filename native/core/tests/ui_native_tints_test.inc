@@ -151,27 +151,36 @@ static void native_tints_perf_and_reentrancy_tests() {
     CHECK(packed == 0x44332211 && s_owner_alive_calls == 0,
           "tint perf: steady registry_version skips env().owner_alive mutex probes completely");
 
-    // 2. Unsubscribing to 0 providers returns BEFORE performing either SEH env().read copy.
+    // 2. Unsubscribing to 0 providers returns BEFORE performing either SEH env().read copy,
+    //    and providers_fast()/providers() release the cached thread-local ProviderList snapshot.
+    CHECK(thread_snap_slot(kListTints).snap != nullptr && (t_cached_mask & (uint32_t{1} << kListTints)) != 0,
+          "tint perf: steady dispatch populated thread-local ProviderList snapshot");
     CHECK(t->unsubscribe(r.handle) == KILN_OK, "tint perf: unsubscribe succeeds");
     s_reads = 0;
     hk_tint_options(output, descriptor, nullptr, nullptr);
     std::memcpy(&packed, output + 0x30, 4);
     CHECK(s_reads == 0 && packed == 0xff112233,
           "tint perf: 0 tint providers bails out before any SEH env().read call");
+    CHECK(providers_fast(kListTints).empty() && thread_snap_slot(kListTints).snap == nullptr &&
+              (t_cached_mask & (uint32_t{1} << kListTints)) == 0,
+          "tint perf: providers_fast releases thread-local snapshot once list drains to 0");
 
     // 3. Revoking owner without owner_retired (registry_version bumped only) bails out BEFORE env().read.
     auto owner_rev = fake::owner("mod:perf-rev");
     auto r_rev = reg_record();
     CHECK(t->subscribe(owner_rev, 0, &tint_rule, reinterpret_cast<void*>(0x22334455), &r_rev) == KILN_OK && r_rev.ok,
           "tint perf: subscribe revocable owner");
+    hk_tint_options(output, descriptor, nullptr, nullptr);  // populate TLS snapshot before revoking
+    CHECK(thread_snap_slot(kListTints).snap != nullptr, "tint perf: revocable owner cached in TLS snapshot");
     fake::alive.erase(owner_rev);
     ++fake::version;  // no owner_retired() call: tests prune_if_moved + owner_alive cache invalidation
     s_reads = 0;
     s_owner_alive_calls = 0;
     hk_tint_options(output, descriptor, nullptr, nullptr);
     std::memcpy(&packed, output + 0x30, 4);
-    CHECK(s_reads == 0 && s_owner_alive_calls > 0 && packed == 0xff112233,
-          "tint perf: registry_version bump invalidates cache, prunes dead owner, and skips SEH reads");
+    CHECK(s_reads == 0 && s_owner_alive_calls > 0 && packed == 0xff112233 &&
+              thread_snap_slot(kListTints).snap == nullptr,
+          "tint perf: registry_version bump invalidates cache, prunes dead owner, releases TLS snap, and skips SEH reads");
 
     // 4. Re-entrant self-unsubscribe + sibling-unsubscribe + nested providers_fast while thread-local slot is pinned.
     struct ReentCtx {

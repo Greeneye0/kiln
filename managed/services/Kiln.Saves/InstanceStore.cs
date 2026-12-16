@@ -251,12 +251,24 @@ internal sealed partial class InstanceStore
     private long _visualsVersion;
     private Dictionary<uint, (HolderIdentity Identity, KilnUnavailableException? Error)>? _stagingHolders;
 
-    /// <summary>Monotonic counter bumped whenever <see cref="VisualsOwner"/> data enters live or parked storage
-    /// (world/character load, parked-record attach, claim, or Build journal restore) so Kiln.Visuals can wake from
-    /// zero-scan idle state without polling.</summary>
+    /// <summary>Monotonic counter bumped whenever <see cref="VisualsOwner"/> data changes in live or parked storage
+    /// (set, remove, world/character load, parked-record attach, claim, Build journal restore, paid change, or clear)
+    /// so Kiln.Visuals can wake from zero-scan idle state without polling.</summary>
     internal long VisualsVersion => Volatile.Read(ref _visualsVersion);
 
-    private void BumpVisualsVersion() => Interlocked.Increment(ref _visualsVersion);
+    internal void BumpVisualsVersion() => Interlocked.Increment(ref _visualsVersion);
+
+    private bool HasAnyVisuals()
+    {
+        foreach (var l in _live.Values)
+            if (l.Values.ByMod.ContainsKey(VisualsOwner)) return true;
+        foreach (var h in _holders)
+            foreach (var r in h.Records)
+                if (r.Values.ByMod.ContainsKey(VisualsOwner)) return true;
+        foreach (var p in _pending)
+            if (p.Item.Values.ByMod.ContainsKey(VisualsOwner)) return true;
+        return false;
+    }
 
     private bool TrackPlayerInventories => _keys.Count != 0 || _holders.Any(h => h.Records.Count != 0);
 
@@ -316,6 +328,7 @@ internal sealed partial class InstanceStore
         _afterPass.Clear();
         _housekeepingEvents = false;
         _cleared++;
+        var hadVisuals = HasAnyVisuals();
         foreach (var l in _live.Values) Unfollow(l);
         foreach (var p in _pending) Unfollow(p.Item);
         _live.Clear();
@@ -338,6 +351,7 @@ internal sealed partial class InstanceStore
         // the world holders' turn order and back-off passes are this world's: the next one starts at its first holder
         _resolveCursor = 0;
         _resolvePass = 0;
+        if (hadVisuals) BumpVisualsVersion();
     }
 
     /// <summary>A test-kit session ends: the declared keys go too (the next session's mods declare their own).</summary>
@@ -561,6 +575,7 @@ internal sealed partial class InstanceStore
             _live.Remove(live.Ref.Entity.Id.Value);
             Unfollow(live);
         }
+        if (info.ModId == VisualsOwner) BumpVisualsVersion();
         return true;
     }
 
