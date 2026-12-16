@@ -69,6 +69,27 @@ public sealed partial class KilnLibraryKeys
                 case "function":
                     page.AppendLine("Direct observation requires a declared subscription and a supported site. The copied argument confers no right to call the original.");
                     break;
+                case "gameFunction":
+                {
+                    var modeList = string.Join(", ", m.Modes.Select(mode => $"`{mode}`"));
+                    var access = m.HasMode("call")
+                        ? "Requires Kiln API 0.2.64. Consumers may bind and call or subscribe to the declared hook stages; the provider registers and dispatches the implementation in code."
+                        : "Requires Kiln API 0.2.64. Hook-only for consumers (`call` mode is not declared); only the owning provider can dispatch.";
+                    var beforeDetail = m.HasMode("before")
+                        ? (m.HasMode("edit"), m.HasMode("cancel")) switch
+                        {
+                            (true, true) => " `Before` handlers may pass, edit the request or cancel with a validated reply.",
+                            (true, false) => " `Before` handlers may pass or edit the request.",
+                            (false, true) => " `Before` handlers may pass or cancel with a validated reply.",
+                            (false, false) => " `Before` handlers are read-only (`Pass` only).",
+                        }
+                        : "";
+                    var effectDetail = m.Effect == "mutation"
+                        ? " Mutation effect; read-only callers cannot escalate, and never retry an uncertain result automatically."
+                        : " Query effect; executes read-only.";
+                    page.AppendLine($"Allowed modes: {modeList}. {access}{beforeDetail}{effectDetail}");
+                    break;
+                }
                 default:
                     page.AppendLine(m.Effect == "mutation"
                         ? "Mutation is unavailable on the ordinary host. Never retry an uncertain result automatically."
@@ -83,6 +104,7 @@ public sealed partial class KilnLibraryKeys
             page.AppendLine(m.Kind switch
             {
                 "call" => $"var binding = Context.Libraries.Bind({key});",
+                "gameFunction" => GameFunctionSnippet(m, key, request, response!),
                 "modifier" => $"Context.Libraries.Subscribe({key}, (_, _, _) => LibraryChange<{response}>.Pass());",
                 "decision" => $"Context.Libraries.Subscribe({key}, _ => LibraryVote.Pass);",
                 "notice" => $"Context.Libraries.Subscribe({key}, value => {{ }});",
@@ -108,5 +130,21 @@ public sealed partial class KilnLibraryKeys
         page.AppendLine("For `StaleGeneration`, check the current world and binding before issuing another request.");
         page.AppendLine("A `ProviderFault` can leave the effect uncertain. Inspect the provider diagnostics before taking further action.");
         return page.ToString().ReplaceLineEndings("\n");
+    }
+
+    private static string GameFunctionSnippet(LibraryMember member, string key, string request, string response)
+    {
+        var lines = new List<string>();
+        if (member.HasMode("call"))
+            lines.Add($"var binding = Context.Libraries.Bind({key});");
+        if (member.HasMode("before"))
+            lines.Add($"Context.Libraries.Before({key}, _ => LibraryGameChange<{request}, {response}>.Pass());");
+        if (member.HasMode("override"))
+            lines.Add($"Context.Libraries.Override({key}, (request, original) => original.Invoke(request));");
+        if (member.HasMode("after"))
+            lines.Add($"Context.Libraries.After({key}, (_, _) => {{ }});");
+        if (member.HasMode("observe"))
+            lines.Add($"Context.Libraries.Observe({key}, (_, _) => {{ }});");
+        return string.Join("\n", lines);
     }
 }

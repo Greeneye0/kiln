@@ -27,18 +27,20 @@ public sealed partial class KilnLibraryKeys
         if (owner != ModId)
             throw new InvalidDataException("The test project's KilnModId must match its public contract owner.");
         string? role = null;
+        var hasGameFunction = false;
         var provisions = new JsonArray();
         foreach (var member in members.Values.OrderBy(m => m.Id, StringComparer.Ordinal))
         {
             role ??= member.Role;
-            if (role != member.Role || member.Effect != "query" || member.Kind == "function")
-                throw new InvalidDataException("Test providers support one role and only local queries, modifiers, decisions and notices.");
+            if (member.Kind == "gameFunction") hasGameFunction = true;
+            if (role != member.Role || member.Kind == "function" || (member.Effect != "query" && member.Kind != "gameFunction"))
+                throw new InvalidDataException("Test providers support one role and only local queries, modifiers, decisions, notices and game functions.");
             provisions.Add(JsonSerializer.SerializeToNode(member.Definition));
         }
         var text = new JsonObject
         {
             ["id"] = ModId, ["version"] = TestVersion, ["name"] = $"TestKit double for {ModId}",
-            ["apiVersion"] = LibraryManifest.LocalApi, ["gate"] = 1,
+            ["apiVersion"] = hasGameFunction ? LibraryManifest.GameFunctionApi : LibraryManifest.LocalApi, ["gate"] = 1,
             ["side"] = role == "authority" ? "server" : "client",
             ["entryAssembly"] = TestEntry, ["entryType"] = "Kiln.Contracts.ProviderDouble",
             ["libraries"] = new JsonObject { ["format"] = 1, ["binding"] = 1, ["provides"] = provisions },
@@ -79,6 +81,15 @@ public sealed partial class KilnLibraryKeys
                 var answer = $"global::Kiln.LibraryAnswer<{output}>";
                 fields.Append($"    private global::System.Func<{input}, {answer}>? Reply_{suffix} {{ get; set; }}\n");
                 calls.Append($"        api.Provide({key}, Reply_{suffix} ?? (static _ => {answer}.Reject()));\n");
+                continue;
+            }
+            if (member.Kind == "gameFunction")
+            {
+                var output = TypeOf(member.Definition.GetProperty("output"));
+                var answer = $"global::Kiln.LibraryAnswer<{output}>";
+                fields.Append($"    private global::System.Func<{input}, {answer}>? Reply_{suffix} {{ get; set; }}\n");
+                fields.Append($"    private global::Kiln.LibraryGameSource<{input}, {output}> Source_{suffix} {{ get; set; }}\n");
+                calls.Append($"        Source_{suffix} = api.Define({key}, Reply_{suffix} ?? (static _ => {answer}.Reject()));\n");
                 continue;
             }
             var source = member.Kind switch

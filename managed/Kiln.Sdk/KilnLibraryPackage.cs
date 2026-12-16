@@ -25,7 +25,8 @@ public sealed class KilnLibraryPackage : Microsoft.Build.Utilities.Task
             using var finalJson = JsonDocument.Parse(staged, options);
             using var originalJson = JsonDocument.Parse(source, options);
             if (manifest.Libraries is null || original.Libraries is null || manifest.Id != original.Id ||
-                manifest.Version != original.Version || manifest.Gate != original.Gate ||
+                manifest.Version != original.Version || manifest.ApiVersion != original.ApiVersion ||
+                manifest.Gate != original.Gate ||
                 manifest.Side != original.Side || manifest.Clients != original.Clients ||
                 manifest.EntryAssembly != original.EntryAssembly || manifest.EntryType != original.EntryType ||
                 !manifest.Dependencies.Select(d => (d.Id, d.RangeText, d.Optional))

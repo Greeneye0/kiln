@@ -13,6 +13,10 @@ internal sealed record LibraryMember(string Id, string Owner, string Kind, SemVe
 {
     internal string Role => Definition.GetProperty("role").GetString()!;
     internal string Effect => Definition.GetProperty("effect").GetString()!;
+    internal string[] Modes => Definition.TryGetProperty("modes", out var modes) && modes.ValueKind == JsonValueKind.Array
+        ? modes.EnumerateArray().Select(m => m.GetString()!).ToArray() : [];
+    internal bool HasMode(string mode) => Definition.TryGetProperty("modes", out var modes) && modes.ValueKind == JsonValueKind.Array
+        && modes.EnumerateArray().Any(m => m.ValueEquals(mode));
 
     internal string? Mismatch(Manifest importer, Manifest? provider)
     {
@@ -101,6 +105,8 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
     // A test host may supply its own service instance. A package cannot provide
     // a path, select another assembly or opt its host into product queries.
     internal System.Reflection.Assembly? BlockService { get; init; }
+    // Host-verified Kiln.Hooks assembly for gameFunction providers using checked adapters.
+    internal System.Reflection.Assembly? HooksService { get; init; }
 
     internal static string? BlockRefusal(Version? requested, LibraryTarget? target)
     {
@@ -112,14 +118,28 @@ internal sealed record LibraryTarget(SemVersion Api, int Format, int Binding, bo
         return $"Unavailable: Kiln.Blocks {requested} product queries require the matching host service. Use a qualified target and restart.";
     }
 
+    internal static string? HooksRefusal(Version? requested, LibraryTarget? target)
+    {
+        if (requested is null) return null;
+        if (target?.HooksService is { IsCollectible: false, IsDynamic: false } assembly &&
+            assembly.GetName() is { Name: "Kiln.Hooks", Version: var version } && version == requested &&
+            System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(assembly) ==
+                System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(LibraryTarget).Assembly)) return null;
+        return $"Unavailable: Kiln.Hooks {requested} game function adapters require the matching host service. Use a qualified target and restart.";
+    }
+
     internal static string? Refusal(Manifest manifest, SemVersion actual, LibraryTarget? target, bool selectingFiles = false,
         ManifestSide process = ManifestSide.Server)
     {
         if (manifest.Libraries is not { } libraries) return null;
         if (target is null || target.Api != actual || target.Format != 1 || target.Binding != libraries.Binding ||
-            target.BindingPin != libraries.BindingPin)
+            target.BindingPin != libraries.BindingPin || !manifest.ApiRange.Satisfies(actual))
             return $"Unavailable: {manifest.Id} {manifest.Version} needs library format 1 binding {libraries.Binding}. Verify the target runtime before loading.";
-        if (!target.AllowTestMutations && libraries.Members.Any(m => m.Effect != "query"))
+        if (libraries.Members.Any(m => m.Kind == "gameFunction") &&
+            (target.BindingPin != LibraryManifest.LocalPin || actual.IsPrerelease || actual.Major != 0 ||
+                actual < SemVersion.Parse(LibraryManifest.GameFunctionApi)))
+            return $"Unavailable: {manifest.Id} {manifest.Version} requires Kiln API {LibraryManifest.GameFunctionApi} for game functions. Verify the target runtime before loading.";
+        if (!target.AllowTestMutations && libraries.Members.Any(m => m.Effect != "query" && m.Kind != "gameFunction"))
             return $"Unavailable: {manifest.Id} requires an unqualified mutation. Use a query-only integration.";
         if (libraries.Members.Any(m => m.Kind == "function"))
         {
@@ -144,7 +164,9 @@ internal sealed partial class LibraryManifest
     // the on-disk binding. A bare minimum also protects readers predating this key.
     internal const string FixtureApi = "0.2.63-libraries.1";
     internal const string LocalApi = "0.2.63";
+    internal const string GameFunctionApi = "0.2.64";
     internal const string LocalPin = "csharp/1/1/" + LocalApi;
+    internal static bool IsLocalApi(string api) => api is LocalApi or GameFunctionApi;
     internal string? BindingPin { get; private init; }
     internal const int MaxMembers = 128;
     private static readonly Regex Local = new(@"\A[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+\z", RegexOptions.NonBacktracking);
@@ -191,13 +213,14 @@ internal sealed partial class LibraryManifest
         if (!root.TryGetProperty("libraries", out var section)) return null;
         if (root.EnumerateObject().Count(p => p.NameEquals("libraries")) != 1) throw Bad("duplicate libraries selector");
         if (!ValidOwner(id)) throw Bad($"reserved or invalid owner '{id}'");
-        if (api != "=" + FixtureApi && api != LocalApi)
-            throw Bad($"binding 1 requires apiVersion {LocalApi} and an explicit Gate generation");
+        var local = IsLocalApi(api);
+        if (api != "=" + FixtureApi && !local)
+            throw Bad($"binding 1 requires apiVersion {LocalApi} or {GameFunctionApi} and an explicit Gate generation");
         if (gate is null) throw Bad("record the existing Gate generation explicitly before changing apiVersion");
         UniqueKeys(section);
         Keys(section, "format", "binding", "provides", "uses", "observations", "numbers", "peers", "protocols");
         if (Number(section, "format") != 1 || Number(section, "binding") != 1) throw Bad("unsupported format or binding revision");
-        var result = new LibraryManifest { Binding = 1, BindingPin = api == LocalApi ? LocalPin : null };
+        var result = new LibraryManifest { Binding = 1, BindingPin = local ? LocalPin : null };
         Read("provides", result.Provides, true);
         Read("uses", result.Uses, false);
         if (section.TryGetProperty("peers", out var peers))
@@ -259,7 +282,7 @@ internal sealed partial class LibraryManifest
                 throw Bad($"{key} must have at most {MaxMembers} entries");
             foreach (var entry in array.EnumerateArray())
             {
-                var member = Member(entry, id, provides, side, dependencies, api == LocalApi);
+                var member = Member(entry, id, provides, side, dependencies, local, allowGameFunction: api == GameFunctionApi);
                 if (!into.TryAdd(member.Id, member)) throw Bad($"duplicate member '{member.Id}' across kinds");
             }
         }
@@ -401,7 +424,7 @@ internal sealed partial class LibraryManifest
     }
 
     private static LibraryMember Member(JsonElement entry, string owner, bool provides, ManifestSide side,
-        List<ManifestDependency> dependencies, bool local = false)
+        List<ManifestDependency> dependencies, bool local = false, bool allowGameFunction = false)
     {
         var name = Text(entry, provides ? "name" : "id");
         SemVersion? version = null;
@@ -436,7 +459,7 @@ internal sealed partial class LibraryManifest
         OneOf(entry, "scope", "world");
         if (!Identifier.IsMatch(Text(entry, "units"))) throw Bad($"invalid units for {id}");
         var kind = Text(entry, "kind");
-        if (kind == "call") OneOf(entry, "effect", "query", "mutation");
+        if (kind is "call" or "gameFunction") OneOf(entry, "effect", "query", "mutation");
         else OneOf(entry, "effect", "query");
         Shape(Get(entry, "input"));
         string[] extra;
@@ -445,6 +468,22 @@ internal sealed partial class LibraryManifest
             case "call":
                 Shape(Get(entry, "output"));
                 extra = ["output"];
+                break;
+            case "gameFunction":
+                if (!allowGameFunction)
+                    throw Bad($"{id} requires apiVersion {GameFunctionApi}");
+                Shape(Get(entry, "output"));
+                List(entry, "modes", static s => s is "after" or "before" or "call" or "cancel" or "edit" or "observe" or "override");
+                var hasBefore = false;
+                var needsBefore = false;
+                foreach (var mode in Get(entry, "modes").EnumerateArray())
+                {
+                    if (mode.ValueEquals("before")) hasBefore = true;
+                    else if (mode.ValueEquals("cancel") || mode.ValueEquals("edit")) needsBefore = true;
+                }
+                if (needsBefore && !hasBefore)
+                    throw Bad($"{id} modes cancel and edit require before");
+                extra = ["output", "modes"];
                 break;
             case "modifier":
                 Shape(Get(entry, "output"));

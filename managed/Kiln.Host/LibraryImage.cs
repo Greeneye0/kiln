@@ -16,6 +16,7 @@ internal sealed partial class LibraryImage
     private readonly string _name;
     public string Hash { get; }
     internal Version? BlocksVersion { get; private init; }
+    internal Version? HooksVersion { get; private init; }
     internal LibraryFunctionMap? Functions { get; private set; }
     internal Dictionary<string, string> Registries { get; } = new(StringComparer.Ordinal);
 
@@ -176,6 +177,7 @@ internal sealed partial class LibraryImage
             if (contributor) return new(manifest.EntryAssembly, bytes);
             // AssemblyRef includes calls and type uses in method bodies, even if no public signature mentions them.
             Version? blocks = null;
+            Version? hooks = null;
             foreach (var handle in metadata.AssemblyReferences)
             {
                 var reference = metadata.GetAssemblyReference(handle);
@@ -189,9 +191,17 @@ internal sealed partial class LibraryImage
                     blocks = reference.Version;
                     continue;
                 }
+                if (dependency == "Kiln.Hooks")
+                {
+                    if (hooks is not null || reference.Flags != 0 || !reference.PublicKeyOrToken.IsNil || !reference.Culture.IsNil ||
+                        !manifest.Libraries!.Provides.Values.Any(m => m.Kind == "gameFunction"))
+                        throw Bad(manifest, "Kiln.Hooks requires a single host reference and a provided gameFunction.");
+                    hooks = reference.Version;
+                    continue;
+                }
                 throw Bad(manifest, $"portable binding 1 cannot reference CLR assembly {dependency}. Use generated keys or a separate required adapter.");
             }
-            return new(manifest.EntryAssembly, bytes) { BlocksVersion = blocks };
+            return new(manifest.EntryAssembly, bytes) { BlocksVersion = blocks, HooksVersion = hooks };
         }
         catch (Exception e) when (e is BadImageFormatException or InvalidOperationException or ArgumentException or OverflowException)
         {

@@ -38,7 +38,8 @@ internal sealed partial class LibraryManifest
             // Public function shapes omit the private mapping. Reconstruct just
             // enough to run the provider grammar. No mapping or permission is issued.
             if (Text(shape, "kind") == "function") provision["mapping"] = "private";
-            var member = Member(JsonSerializer.SerializeToElement(provision), owner, true, ManifestSide.Both, []);
+            var member = Member(JsonSerializer.SerializeToElement(provision), owner, true, ManifestSide.Both, [],
+                local: false, allowGameFunction: true);
             using var canonical = JsonDocument.Parse(member.Canonical);
             if (Number(shape, "major") != member.Major || member.Fingerprint != Text(row, "sha256") ||
                 !JsonElement.DeepEquals(canonical.RootElement, shape))

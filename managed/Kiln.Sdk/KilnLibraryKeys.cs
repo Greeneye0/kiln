@@ -175,6 +175,7 @@ public sealed partial class KilnLibraryKeys : Microsoft.Build.Utilities.Task
                 var key = leaf.Kind switch
                 {
                     "call" => $"LibraryCall<{input}, {TypeOf(leaf.Definition.GetProperty("output"))}>",
+                    "gameFunction" => $"LibraryGameFunction<{input}, {TypeOf(leaf.Definition.GetProperty("output"))}>",
                     "modifier" => $"LibraryModifier<{input}, {TypeOf(leaf.Definition.GetProperty("output"))}>",
                     "notice" => $"LibraryNotice<{input}>",
                     "function" => $"LibraryObservation<{input}>",
