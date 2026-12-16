@@ -50,6 +50,7 @@ static bool marker() { return fake_disk::files.count(g_trying) != 0; }
 static void reset() {
     g_api = &api;
     g_guard = {};
+    g_guard_active.store(false, std::memory_order_relaxed);
     g_clear_marker = false;
     g_clear_retry = 0;
     g_frames_done = 0;

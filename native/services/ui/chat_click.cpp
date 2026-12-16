@@ -110,6 +110,7 @@ std::atomic<bool> g_names{false};
 // UI thread only
 cc::Collector g_seen;
 uint32_t g_cleanup = 0;
+bool g_pub_nonempty = false;
 cc::RefusalLog g_refusals;  // refused frames logged, per chat
 
 // The last frame's lines (UI thread writes, any thread reads)
@@ -295,7 +296,8 @@ bool chat_click_install() {
 void chat_click_after_frame(uintptr_t sys10) {
     if (!g_installed.load(std::memory_order_acquire) || !g_clicks.load(std::memory_order_relaxed)) {
         g_seen.clear();
-        g_chat_click_demand.store(0, std::memory_order_relaxed);
+        if (g_chat_click_demand.load(std::memory_order_relaxed) != 0)
+            g_chat_click_demand.store(0, std::memory_order_relaxed);
         return;
     }
     const bool hud = g_hud_on.load(std::memory_order_relaxed), social = g_social_on.load(std::memory_order_relaxed);
@@ -321,7 +323,8 @@ void chat_click_after_frame(uintptr_t sys10) {
         }
     }
     g_seen.clear();
-    {
+    const bool nonempty = fr.count > 0 || fr.surfaces != 0;
+    if (nonempty || g_pub_nonempty) {
         std::lock_guard lk(g_pub_mu);
         g_pub.count = static_cast<uint32_t>(fr.count);
         g_pub.surfaces = fr.surfaces;
@@ -330,10 +333,13 @@ void chat_click_after_frame(uintptr_t sys10) {
             const cc::Published& p = fr.lines[i];
             g_pub.lines[i] = KilnUiChatLineRect{p.r.x, p.r.y, p.r.w, p.r.h, p.id, p.surface};
         }
+        g_pub_nonempty = nonempty;
     }
     if (fr.count > 0) g_cleanup = kCleanupFrames;
     else if (g_cleanup > 0) --g_cleanup;
-    g_chat_click_demand.store(fr.count > 0 || g_cleanup > 0 ? 1u : 0u, std::memory_order_relaxed);
+    const uint32_t want = fr.count > 0 || g_cleanup > 0 ? 1u : 0u;
+    if (g_chat_click_demand.load(std::memory_order_relaxed) != want)
+        g_chat_click_demand.store(want, std::memory_order_relaxed);
 }
 
 // chat_lines op 5. Any thread.
@@ -349,6 +355,7 @@ KilnResult chat_click_io(KilnUiChatLines* io) {
     std::lock_guard lk(g_pub_mu);
     const uint32_t size = out->size;
     *out = g_pub;
+    if (out->count == 0 && out->surfaces == 0) out->frame = game_frames();
     out->size = size;
     return KILN_OK;
 }

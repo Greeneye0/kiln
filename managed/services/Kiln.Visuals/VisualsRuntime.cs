@@ -255,6 +255,7 @@ internal static unsafe partial class VisualsRuntime
     private static NetChannel? _channel;
     private static NetChannel? _channelV2;
     private static IDisposable? _serverTickSub;
+    private static IDisposable? _playerJoinedSub;
     private static IDisposable? _playerLeftSub;
     private static IDisposable? _peerLeftSub;
     private static IDisposable? _serverStoppingSub;
@@ -355,6 +356,8 @@ internal static unsafe partial class VisualsRuntime
 
             if (Players.Available)
             {
+                _playerJoinedSub?.Dispose();
+                _playerJoinedSub = Events.On<PlayerJoinedEvent>(_ => VisualsItemColors.NotifyPlayerJoined(), EventPriority.Monitor);
                 _playerLeftSub?.Dispose();
                 _playerLeftSub = Events.On<PlayerLeftEvent>(OnPlayerLeft, EventPriority.Monitor);
             }
@@ -403,6 +406,8 @@ internal static unsafe partial class VisualsRuntime
         {
             _serverTickSub?.Dispose();
             _serverTickSub = null;
+            _playerJoinedSub?.Dispose();
+            _playerJoinedSub = null;
             _playerLeftSub?.Dispose();
             _playerLeftSub = null;
             _peerLeftSub?.Dispose();

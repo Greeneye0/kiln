@@ -4,6 +4,7 @@
 #pragma once
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -67,9 +68,31 @@ inline const KilnUiFrame* hud_frame_for(KilnOwner owner) {
 // it takes those mutexes, so a subscribe that races the revoke is either refused or removed by it. Owners are never reused.
 bool owner_retire_attach(const KilnApi* api, KilnOwner owner);  // plugin main, before the services are registered
 void KILN_CALL owner_retiring(KilnOwner retiring, void* user);   // the observer (the window-input harness calls it)
+// Wraps the retired-owner set so inserts bump a lock-free generation; hot UI-frame checks avoid locking GoneOwners::mu.
+struct TrackedOwnerSet {
+    auto insert(KilnOwner o) {
+        auto r = set_.insert(o);
+        if (r.second) gen_.fetch_add(1, std::memory_order_release);
+        return r;
+    }
+    size_t count(KilnOwner o) const { return set_.count(o); }
+    bool empty() const { return set_.empty(); }
+    size_t size() const { return set_.size(); }
+    auto begin() const { return set_.begin(); }
+    auto end() const { return set_.end(); }
+    void clear() {
+        set_.clear();
+        gen_.fetch_add(1, std::memory_order_release);
+    }
+    uint64_t generation() const noexcept { return gen_.load(std::memory_order_acquire); }
+
+private:
+    std::unordered_set<KilnOwner> set_;
+    std::atomic<uint64_t> gen_{0};
+};
 struct GoneOwners {
     std::mutex mu;
-    std::unordered_set<KilnOwner> owners;
+    TrackedOwnerSet owners;
 };
 inline GoneOwners& gone_owners() {
     static GoneOwners g;
@@ -78,8 +101,20 @@ inline GoneOwners& gone_owners() {
 inline bool owner_gone(KilnOwner owner) {  // any thread; owner 0 never
     if (!owner) return false;
     GoneOwners& g = gone_owners();
-    std::lock_guard lk(g.mu);
-    return g.owners.count(owner) != 0;
+    const uint64_t gen = g.owners.generation();
+    if (gen == 0) return false;
+    thread_local const GoneOwners* t_which = nullptr;
+    thread_local uint64_t t_gen = 0;
+    thread_local std::vector<KilnOwner> t_gone;
+    if (t_which != &g || t_gen != gen) {
+        std::lock_guard lk(g.mu);
+        const uint64_t live_gen = g.owners.generation();
+        t_gone.assign(g.owners.begin(), g.owners.end());
+        std::sort(t_gone.begin(), t_gone.end());
+        t_which = &g;
+        t_gen = live_gen;
+    }
+    return std::binary_search(t_gone.begin(), t_gone.end(), owner);
 }
 // One subscription list's part: the owner's subscriptions switched off and dropped, not waited for (the caller holds the
 // list's mutex). A later unsubscribe of one of them answers KILN_ERR_NOT_FOUND.

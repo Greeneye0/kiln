@@ -373,7 +373,13 @@ public static class PaidChanges
                 };
             else
             {
-                foreach (var (mod, k, json) in op.Changes) InstanceStore.PutJson(a.Values, mod, k, json);
+                var touchedVisuals = false;
+                foreach (var (mod, k, json) in op.Changes)
+                {
+                    InstanceStore.PutJson(a.Values, mod, k, json);
+                    if (mod == InstanceStore.VisualsOwner) touchedVisuals = true;
+                }
+                if (touchedVisuals) store.BumpVisualsVersion();
                 InstanceStore.PutJson(a.Values, InstanceStore.PaidOwner, key, null);
                 if (a.Live is { } l)
                 {
@@ -516,7 +522,7 @@ public static class PaidChanges
         var decided = 0;
         foreach (var h in store.Instances.Holders)
             foreach (var r in h.Records)
-                decided += Recover(r.Values, exact);
+                decided += Recover(store.Instances, r.Values, exact);
         if (decided > 0)
             SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: {decided} paid change(s) running at the save decided: " +
                                             string.Join(", ", RecoveredIds.Select(id => Results.GetValueOrDefault(id)?.Result.State.ToString() ?? "?")));
@@ -549,7 +555,7 @@ public static class PaidChanges
     }
 
     // one record's intents: decided from what the save proves; returns how many were decided now
-    private static int Recover(InstanceValues values, bool exact)
+    private static int Recover(InstanceStore instances, InstanceValues values, bool exact)
     {
         if (!values.ByMod.TryGetValue(InstanceStore.PaidOwner, out var intents)) return 0;
         var n = 0;
@@ -630,7 +636,13 @@ public static class PaidChanges
                 };
             if (roll)
             {
-                foreach (var (mod, k, json) in changes) InstanceStore.PutJson(values, mod, k, json);
+                var touchedVisuals = false;
+                foreach (var (mod, k, json) in changes)
+                {
+                    InstanceStore.PutJson(values, mod, k, json);
+                    if (mod == InstanceStore.VisualsOwner) touchedVisuals = true;
+                }
+                if (touchedVisuals) instances.BumpVisualsVersion();
                 intent["state"] = "recovered";
                 slot.Json = intent.ToJsonString();
             }

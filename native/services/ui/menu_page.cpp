@@ -299,9 +299,9 @@ void page_main_menu_drawn(void* entry_state) {
 }
 
 void page_after_frame(uintptr_t sys10, uint64_t frame) {
-    g_ui_frame.store(frame);
+    g_ui_frame.store(frame, std::memory_order_relaxed);
     if (!P.on) return;
-    const uint32_t ph = g_phase.load();
+    const uint32_t ph = g_phase.load(std::memory_order_acquire);
     if (ph == KILN_UI_PAGE_HIDDEN) {
         const uint64_t k = g_key_req.load(std::memory_order_relaxed);
         if (k && frame >= k + kKeyFrames && g_key_req.exchange(0)) g_menu_open.store(true);  // the main menu did not take it

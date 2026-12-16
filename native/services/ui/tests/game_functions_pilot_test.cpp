@@ -2281,6 +2281,91 @@ void test_tints_lazy_sub_and_noop_skip_gf() {
     CHECK(frame.gpr[1] != reinterpret_cast<uintptr_t>(descriptor) && seen_abgr == 0x78563412u,
           "tints GF: re-subscribed rule swaps descriptor copy with edited ABGR");
 
+    // Retiring the last tint provider's owner also lazily unsubscribes ui.slotAppearance.
+    owner_retired(702);
+    CHECK(fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
+          "tints GF: retiring the last tint owner lazily unsubscribes ui.slotAppearance");
+
+    // Five consecutive faults removing the last tint provider also lazily unsubscribes ui.slotAppearance.
+    KilnUiRegistration r3{};
+    r3.size = sizeof r3;
+    auto fault_fn = [](const KilnUiItemView*, uint32_t*, void*) -> KilnResult { return KILN_ERR_INTERNAL; };
+    CHECK(T->subscribe(703, 0, +fault_fn, nullptr, &r3) == KILN_OK && r3.ok &&
+              fn_subs(api, gf::ui::slotAppearance::kStableId) == 1,
+          "tints GF: faulting rule re-subscribes ui.slotAppearance");
+    for (uint32_t i = 0; i < kFaultLimit; ++i) {
+        frame = KilnCallFrame{};
+        frame.gpr[1] = reinterpret_cast<uintptr_t>(descriptor);
+        if (entry && entry->trampoline) entry->trampoline(&frame, entry->user);
+    }
+    CHECK(fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
+          "tints GF: fault-removing the last tint provider lazily unsubscribes ui.slotAppearance");
+
+    // Unsubscribing a tint handle through the generic ui.values table (remove()) also lazily unsubscribes ui.slotAppearance.
+    KilnUiRegistration r4{};
+    r4.size = sizeof r4;
+    CHECK(T->subscribe(704, 0, +edit_fn, nullptr, &r4) == KILN_OK && r4.ok &&
+              fn_subs(api, gf::ui::slotAppearance::kStableId) == 1,
+          "tints GF: subscribe for generic ui.values unsubscribe check");
+    CHECK(kiln::uivalues::table()->unsubscribe(r4.handle) == KILN_OK &&
+              fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
+          "tints GF: generic ui.values unsubscribe of the last tint provider lazily unsubscribes ui.slotAppearance");
+
+    // A first-time tint_subscribe() whose owner revokes during install_tints() (before add() succeeds)
+    // must not leave ui.slotAppearance subscribed with 0 tint providers.
+    reset_for_tests();
+    set_installer(kListTints, &install_tints);
+    static int s_alive_probes = 0;
+    s_alive_probes = 0;
+    env().owner_alive = [](KilnOwner) { return ++s_alive_probes == 1; };
+    KilnUiRegistration r_rev{};
+    r_rev.size = sizeof r_rev;
+    CHECK(T->subscribe(705, 0, +edit_fn, nullptr, &r_rev) == KILN_ERR_REVOKED && !r_rev.ok &&
+              fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
+          "tints GF: first-time tint_subscribe failing add() does not leave ui.slotAppearance subscribed");
+    env().owner_alive = [](KilnOwner) { return true; };
+
+    // Concurrent owner_retired() firing right after add() (between register_list() and tints_sub_mu() in
+    // tint_subscribe()) must never leave ui.slotAppearance subscribed with 0 tint providers.
+    {
+        KilnUiRegistration prime{};
+        prime.size = sizeof prime;
+        CHECK(T->subscribe(706, 0, +edit_fn, nullptr, &prime) == KILN_OK && prime.ok &&
+                  T->unsubscribe(prime.handle) == KILN_OK && fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
+              "tints GF: prime gf_ready and drop back to 0 providers");
+        static std::atomic<KilnOwner> s_retire_target{0};
+        env().gate_noted = [](KilnOwner owner, uint32_t, const char*) {
+            s_retire_target.store(owner, std::memory_order_release);
+        };
+        int leaked = 0;
+        for (int round = 0; round < 64; ++round) {
+            const KilnOwner o = static_cast<KilnOwner>(900 + round);
+            s_retire_target.store(0, std::memory_order_relaxed);
+            std::thread retirer([o] {
+                while (s_retire_target.load(std::memory_order_acquire) != o) std::this_thread::yield();
+                owner_retired(o);
+            });
+            KilnUiRegistration rr{};
+            rr.size = sizeof rr;
+            (void)T->subscribe(o, 0, +edit_fn, nullptr, &rr);
+            retirer.join();
+            if (fn_subs(api, gf::ui::slotAppearance::kStableId) != 0) ++leaked;
+        }
+        env().gate_noted = nullptr;
+        CHECK(leaked == 0 && fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
+              "tints GF: concurrent owner_retired between add() and tints_sub_mu() never leaks ui.slotAppearance");
+
+        // Disabling kListTints also lazily drops ui.slotAppearance.
+        KilnUiRegistration rd{};
+        rd.size = sizeof rd;
+        CHECK(T->subscribe(707, 0, +edit_fn, nullptr, &rd) == KILN_OK && rd.ok &&
+                  fn_subs(api, gf::ui::slotAppearance::kStableId) == 1,
+              "tints GF: re-subscribe before disable_kind check");
+        disable_kind(kListTints, "test disable");
+        CHECK(fn_subs(api, gf::ui::slotAppearance::kStableId) == 0,
+              "tints GF: disable_kind(kListTints) lazily unsubscribes ui.slotAppearance");
+    }
+
     reset_for_tests();
     gf::bind(nullptr);
 }

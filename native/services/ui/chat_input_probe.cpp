@@ -88,6 +88,7 @@ CompletionSnapshot g_completion_snapshot;
 std::deque<chat_keys::Action> g_completion_actions;
 PendingEdit g_pending_edit;
 bool g_pending_valid = false;
+std::atomic<bool> g_completion_dirty{false};  // fast-bail for chat_input_frame_end when unfocused and already clear
 std::atomic<uint32_t> g_completion_edit_log_count{0};
 
 // No chat text, player identity, or candidate names in these diagnostics.
@@ -102,6 +103,7 @@ void completion_action(chat_keys::Action action) {
         std::lock_guard lock(g_completion_mu);
         if (g_completion_actions.size() < 32) {
             g_completion_actions.push_back(action);
+            g_completion_dirty.store(true, std::memory_order_release);
             queued = true;
         }
     }
@@ -139,6 +141,7 @@ void invalidate_completion_snapshot() {
     g_completion_snapshot.has_rect = false;
     g_pending_valid = false;
     g_completion_actions.clear();
+    g_completion_dirty.store(false, std::memory_order_release);
     g_keys.completion(false, false, false);
 }
 
@@ -146,6 +149,7 @@ chat_history::History g_history;
 // UI thread owns the search; the render thread reads only a locked snapshot.
 std::mutex g_search_mu;
 chat_search::Search g_search;
+std::atomic<bool> g_search_dirty{false};  // fast-bail for chat_input_frame_end when search is inactive and clean
 uint32_t g_search_field = 0, g_search_revision = 0, g_search_cursor = 0;
 std::string g_search_original;
 bool g_search_suppress_completion = false;
@@ -302,6 +306,7 @@ void completion_capture(void* widget, void* state, bool hud) {
     snap.focused = true; snap.field = field; snap.text = std::move(line); snap.cursor = cursor;
     for (int i = 0; i < 4; ++i) snap.raw[i] = rect[i];
     snap.has_rect = true;
+    g_completion_dirty.store(true, std::memory_order_release);
 }
 
 void completion_before(void* widget, bool hud) {
@@ -486,19 +491,22 @@ void history_requests() {
         g_sensitive_applied = set;
         save |= g_history.sensitive_names(g_history_gate.names());
     }
-    if (g_history_clear.exchange(false, std::memory_order_acq_rel)) {
+    if (g_history_clear.load(std::memory_order_relaxed) && g_history_clear.exchange(false, std::memory_order_acq_rel)) {
         g_history.clear();
         g_last_applied.clear();
         {
             std::lock_guard search_lock(g_search_mu);  // a Ctrl+R search over the old lines ends
             g_search.cancel();
             g_search_click.reset();
+            if (!g_search_suppress_completion) g_search_dirty.store(false, std::memory_order_release);
         }
         g_keys.search(false);
         save = true;
     }
     if (save) save_history();
-    g_history_count.store(static_cast<uint32_t>(g_history.count()), std::memory_order_release);
+    const uint32_t count = static_cast<uint32_t>(g_history.count());
+    if (g_history_count.load(std::memory_order_relaxed) != count)
+        g_history_count.store(count, std::memory_order_release);
 }
 
 // All search model changes and the sole EditSetText call occur on the game UI
@@ -517,6 +525,7 @@ bool search_event(chat_keys::Action action, uint32_t character, void* state, boo
             return true;
         }
         g_search.begin(g_history.entries());
+        g_search_dirty.store(true, std::memory_order_release);
         g_search_original = snap.text;
         g_search_field = field;
         g_search_revision = snap.revision;
@@ -557,6 +566,7 @@ bool search_event(chat_keys::Action action, uint32_t character, void* state, boo
                 g_set_text_pending = true; // history_after verifies the widget after TextInputProcess
                 g_history.edited();
                 g_search_suppress_completion = true; // until the next real manual edit
+                g_search_dirty.store(true, std::memory_order_release);
             }
             g_search.cancel();
             g_keys.search(false);
@@ -955,15 +965,20 @@ void chat_input_log_reset() {
 // UI thread, after the game finishes each GameUiFrame.
 void chat_input_frame_end(uintptr_t sys10) {
     history_requests();
-    const bool editing_this_frame = g_editing_in_frame.exchange(false);
-    const bool active = !g_window_blurred.exchange(false) && editing_this_frame;
+    const bool editing_this_frame =
+        g_editing_in_frame.load(std::memory_order_relaxed) && g_editing_in_frame.exchange(false, std::memory_order_acq_rel);
+    const bool blurred =
+        g_window_blurred.load(std::memory_order_acquire) && g_window_blurred.exchange(false, std::memory_order_acq_rel);
+    const bool active = !blurred && editing_this_frame;
     if (!g_history_on.load(std::memory_order_acquire) && !g_completion_on.load(std::memory_order_acquire) &&
         !g_diagnose_on.load(std::memory_order_acquire)) {
         if (active != g_keys.focused()) g_keys.focus(active);  // focus only, no sink or history work
         return;
     }
     g_keys.focus(active);
-    if (g_completion_on.load(std::memory_order_relaxed) || g_search_on.load(std::memory_order_relaxed)) {
+    const bool comp_on = g_completion_on.load(std::memory_order_relaxed);
+    const bool search_on = g_search_on.load(std::memory_order_relaxed);
+    if ((comp_on || search_on) && (active || g_completion_dirty.load(std::memory_order_acquire))) {
         std::lock_guard lock(g_completion_mu);
         auto& snap = g_completion_snapshot;
         if (!active) {
@@ -971,6 +986,7 @@ void chat_input_frame_end(uintptr_t sys10) {
             snap.has_rect = false;
             g_pending_valid = false;
             g_completion_actions.clear();
+            g_completion_dirty.store(false, std::memory_order_release);
             g_keys.completion(false, false, false);
         } else if (g_rect_metrics && snap.focused && snap.has_rect &&
                    sys10 > static_cast<uintptr_t>(g_frame_arg)) {
@@ -990,11 +1006,12 @@ void chat_input_frame_end(uintptr_t sys10) {
     // IME may take over the game's editor without another TextInputProcess
     // call; dismiss the model as well as the key router during composition.
     if ((!active || g_ime_composing.load(std::memory_order_acquire)) &&
-        g_search_on.load(std::memory_order_relaxed)) {
+        search_on && g_search_dirty.load(std::memory_order_acquire)) {
         std::lock_guard lock(g_search_mu);
         g_search.cancel();
         g_search_suppress_completion = false;
         g_search_click.reset();
+        g_search_dirty.store(false, std::memory_order_release);
         g_keys.search(false);
     }
     // A single game UI frame may temporarily fail to render either chat
@@ -1012,18 +1029,20 @@ void chat_input_frame_end(uintptr_t sys10) {
         if (was_browsing && g_trace_on.load(std::memory_order_relaxed))
             logf(KILN_LOG_INFO, "ui: chat history trace: navigation reset after sustained loss of chat focus");
     }
-    {
+    bool want_visible = false;
+    if (active) {
         std::lock_guard lock(g_completion_mu);
         const auto& snap = g_completion_snapshot;
         const bool visible = active && snap.focused && snap.has_rect &&
             ((g_completion_on.load(std::memory_order_relaxed) && !snap.text.empty() && snap.text[0] == '/') ||
              (g_search_on.load(std::memory_order_relaxed) && g_keys.searching()) || g_keys.log_enabled());
-        if (visible) g_chat_completion_cleanup_frames = 3;
-        else if (g_chat_completion_cleanup_frames > 0) --g_chat_completion_cleanup_frames;
-        g_chat_completion_demand.store(
-            visible || g_chat_completion_cleanup_frames > 0 ? 1u : 0u,
-            std::memory_order_relaxed);
+        want_visible = visible;
     }
+    if (want_visible) g_chat_completion_cleanup_frames = 3;
+    else if (g_chat_completion_cleanup_frames > 0) --g_chat_completion_cleanup_frames;
+    const uint32_t want = want_visible || g_chat_completion_cleanup_frames > 0 ? 1u : 0u;
+    if (g_chat_completion_demand.load(std::memory_order_relaxed) != want)
+        g_chat_completion_demand.store(want, std::memory_order_relaxed);
 }
 
 // Only managed Kiln.Ui may call this, enforced by ui.cpp. All game edit
@@ -1076,6 +1095,7 @@ KilnResult chat_completion_io(KilnUiChatCompletion* io) {
             expected != snap.text) return KILN_ERR_UNAVAILABLE;
         g_pending_edit = PendingEdit{snap.field, snap.revision, expected, replacement};
         g_pending_valid = true;
+        g_completion_dirty.store(true, std::memory_order_release);
         completion_edit_log("replace-queued", snap.field, snap.revision);
         g_keys.completion(true, false, false);
         return KILN_OK;
@@ -1129,6 +1149,7 @@ KilnResult chat_completion_io(KilnUiChatCompletion* io) {
             expected != snap.text) return KILN_ERR_UNAVAILABLE;
         g_pending_edit = PendingEdit{snap.field, snap.revision, expected, replacement, true, snap.cursor};
         g_pending_valid = true;
+        g_completion_dirty.store(true, std::memory_order_release);
         completion_edit_log("put-queued", snap.field, snap.revision);
         return KILN_OK;
     }
@@ -1232,6 +1253,7 @@ KilnResult chat_search_io(KilnUiChatSearch* io) {
         // op 2: 'selected' echoes the generation from the rendered snapshot,
         // while 'index' carries the clicked row; ABI layout is unchanged.
         g_search_click = SearchClick{io->field, io->revision, io->selected, io->index};
+        g_search_dirty.store(true, std::memory_order_release);
         return KILN_OK;
     }
     return KILN_ERR_INVALID_ARGUMENT;

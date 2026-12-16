@@ -18,11 +18,18 @@ public sealed class VisualsColorsTests : IDisposable
         public readonly Dictionary<(uint Player, VisualSlot Slot), ItemInstanceRef> Worn = new();
         public readonly Dictionary<ItemInstanceRef, VisualColors> Store = new();
         public readonly List<string> Logs = [];
+        public bool ParkedColors;
+        public long Version;
+        public int AnyColoredCalls;
+        public int AnyParkedCalls;
+        public int PlayersCalls;
 
-        public IReadOnlyList<EntityId> Players => Online;
+        public IReadOnlyList<EntityId> Players { get { PlayersCalls++; return Online; } }
         public ItemInstanceRef Rendered(EntityId player, VisualSlot slot) =>
             Worn.TryGetValue((player.Value, slot), out var r) ? r : ItemInstanceRef.None;
-        public bool AnyColored() => Store.Count > 0;
+        public bool AnyColored() { AnyColoredCalls++; return Store.Count > 0; }
+        public bool AnyParkedColored() { AnyParkedCalls++; return ParkedColors; }
+        public long DataVersion => Version;
         // As InstanceData: a none ref is refused (ArgumentException), never read as "no colours".
         public bool TryGet(ItemInstanceRef item, out VisualColors colors) =>
             item.IsNone ? throw new ArgumentException("no item", nameof(item)) : Store.TryGetValue(item, out colors);
@@ -492,5 +499,141 @@ public sealed class VisualsColorsTests : IDisposable
         _host.IsClient = true;
         _host.IsHosting = false;
         Assert.Throws<InvalidOperationException>(() => Visuals.SetItemColors(ring, Teal));
+    }
+
+    [Fact]
+    public void Empty_session_probes_once_and_skips_any_colored_scans_in_steady_state()
+    {
+        var a = new EntityId(10);
+        _items.Online.Add(a);
+
+        // Initial session pump runs a single probe and discovers 0 live / 0 parked colored items.
+        VisualsItemColors.Pump(1);
+        Assert.Equal(1, _items.AnyColoredCalls);
+        Assert.Equal(1, _items.AnyParkedCalls);
+        Assert.Equal(0, _items.PlayersCalls);
+
+        // Steady-state ticks with 0 colored items must never scan AnyColored() or Players again.
+        for (var i = 0; i < VisualsItemColors.SweepSteps * 10; i++)
+            VisualsItemColors.Pump(1);
+        Assert.Equal(1, _items.AnyColoredCalls);
+        Assert.Equal(1, _items.AnyParkedCalls);
+        Assert.Equal(0, _items.PlayersCalls);
+    }
+
+    [Fact]
+    public void Item_colours_activate_sweeps_on_set_and_return_to_zero_scans_when_cleared_or_destroyed()
+    {
+        var a = new EntityId(10);
+        var b = new EntityId(20);
+        _items.Online.AddRange([a, b]);
+        var cloak = Item(951, 0xc10a);
+        _items.Worn[(a.Value, VisualSlot.UpperBody)] = cloak;
+
+        // Settle in idle state first.
+        VisualsItemColors.Pump(1);
+        Assert.Equal(1, _items.AnyColoredCalls);
+
+        // Adding a colored item activates reconciliation and sweeps.
+        Visuals.SetItemColors(cloak, Teal);
+        VisualsItemColors.Pump(1);
+        Assert.Equal(Teal, Visuals.Effective(a, VisualSlot.UpperBody)!.Value.Colors);
+        var callsWhileActive = _items.AnyColoredCalls;
+        for (var i = 0; i < VisualsItemColors.SweepSteps; i++) VisualsItemColors.Pump(1);
+        Assert.True(_items.AnyColoredCalls > callsWhileActive);
+
+        // Clearing the last colored item returns to zero-scan idle state.
+        Assert.True(Visuals.ClearItemColors(cloak));
+        VisualsItemColors.Pump(1);
+        Assert.Null(Visuals.Effective(a, VisualSlot.UpperBody));
+        var callsAfterClear = _items.AnyColoredCalls;
+        for (var i = 0; i < VisualsItemColors.SweepSteps * 5; i++) VisualsItemColors.Pump(1);
+        Assert.Equal(callsAfterClear, _items.AnyColoredCalls);
+
+        // Destroying the last colored item (removed directly from store) also settles back to zero scans.
+        Visuals.SetItemColors(cloak, Gold);
+        VisualsItemColors.Pump(1);
+        Assert.Equal(Gold, Visuals.Effective(a, VisualSlot.UpperBody)!.Value.Colors);
+        _items.Store.Remove(cloak);
+        _items.Worn.Remove((a.Value, VisualSlot.UpperBody));
+        for (var i = 0; i < VisualsItemColors.SweepSteps; i++) VisualsItemColors.Pump(1);
+        Assert.Null(Visuals.Effective(a, VisualSlot.UpperBody));
+        var callsAfterDestroy = _items.AnyColoredCalls;
+        for (var i = 0; i < VisualsItemColors.SweepSteps * 5; i++) VisualsItemColors.Pump(1);
+        Assert.Equal(callsAfterDestroy, _items.AnyColoredCalls);
+    }
+
+    [Fact]
+    public void Player_join_rearms_probe_for_saved_character_colours_and_settles_when_none_exist()
+    {
+        var a = new EntityId(10);
+        _items.Online.Add(a);
+        VisualsItemColors.Pump(1);
+        Assert.Equal(1, _items.AnyColoredCalls);
+
+        // A player joins with no colored items: probes for JoinProbeSweeps sweeps then returns to zero scans.
+        VisualsItemColors.NotifyPlayerJoined();
+        for (var i = 0; i < VisualsItemColors.SweepSteps * (VisualsItemColors.JoinProbeSweeps + 5); i++)
+            VisualsItemColors.Pump(1);
+        Assert.Equal(1 + VisualsItemColors.JoinProbeSweeps, _items.AnyColoredCalls);
+        var settledCalls = _items.AnyColoredCalls;
+        for (var i = 0; i < VisualsItemColors.SweepSteps * 5; i++) VisualsItemColors.Pump(1);
+        Assert.Equal(settledCalls, _items.AnyColoredCalls);
+
+        // Another player joins carrying a restored colored item in their character save: probe picks it up.
+        var b = new EntityId(20);
+        var helm = Item(961, 0x4e1);
+        _items.Online.Add(b);
+        _items.Worn[(b.Value, VisualSlot.Head)] = helm;
+        _items.Store[helm] = Teal;
+        VisualsItemColors.NotifyPlayerJoined();
+        for (var i = 0; i < VisualsItemColors.SweepSteps; i++) VisualsItemColors.Pump(1);
+        Assert.Equal(Teal, Visuals.Effective(b, VisualSlot.Head)!.Value.Colors);
+    }
+
+    [Fact]
+    public void Parked_item_colours_keep_sweeps_active_until_restored_or_gone()
+    {
+        var a = new EntityId(10);
+        _items.Online.Add(a);
+        _items.ParkedColors = true;
+
+        VisualsItemColors.Pump(1);
+        Assert.Equal(1, _items.AnyColoredCalls);
+        Assert.Equal(1, _items.AnyParkedCalls);
+
+        // Late-bound chest item becomes live and worn: active sweep picks it up automatically.
+        var boots = Item(971, 0xb007);
+        _items.ParkedColors = false;
+        _items.Store[boots] = Gold;
+        _items.Worn[(a.Value, VisualSlot.Feet)] = boots;
+        for (var i = 0; i < VisualsItemColors.SweepSteps; i++) VisualsItemColors.Pump(1);
+        Assert.Equal(Gold, Visuals.Effective(a, VisualSlot.Feet)!.Value.Colors);
+    }
+
+    [Fact]
+    public void Data_version_bump_wakes_idle_pump_for_journal_restore_or_late_attach()
+    {
+        var a = new EntityId(10);
+        _items.Online.Add(a);
+
+        // Settle into zero-scan idle state (even after a player join probe window expires).
+        VisualsItemColors.Pump(1);
+        VisualsItemColors.NotifyPlayerJoined();
+        for (var i = 0; i < VisualsItemColors.SweepSteps * (VisualsItemColors.JoinProbeSweeps + 2); i++)
+            VisualsItemColors.Pump(1);
+        var settledCalls = _items.AnyColoredCalls;
+        for (var i = 0; i < VisualsItemColors.SweepSteps * 5; i++) VisualsItemColors.Pump(1);
+        Assert.Equal(settledCalls, _items.AnyColoredCalls);
+
+        // A colored item arrives via Build journal undo or late character/storage attach after idle:
+        // InstanceStore bumps DataVersion and the very next Pump wakes and reconciles immediately.
+        var cloak = Item(981, 0xbeef);
+        _items.Store[cloak] = Teal;
+        _items.Worn[(a.Value, VisualSlot.UpperBody)] = cloak;
+        _items.Version++;
+
+        VisualsItemColors.Pump(1);
+        Assert.Equal(Teal, Visuals.Effective(a, VisualSlot.UpperBody)!.Value.Colors);
     }
 }

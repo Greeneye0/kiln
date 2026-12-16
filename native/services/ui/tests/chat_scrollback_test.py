@@ -66,6 +66,7 @@ CompletionSnapshot g_completion_snapshot;
 std::deque<chat_keys::Action> g_completion_actions;
 PendingEdit g_pending_edit;
 bool g_pending_valid = false;
+std::atomic<bool> g_completion_dirty{false};
 '''
 for signature in ('uint32_t codepoints(', 'bool safe_line(', 'void completion_before(',
                   'KilnResult chat_completion_io(', 'bool on_text(', 'bool on_key(', 'void on_ime('):

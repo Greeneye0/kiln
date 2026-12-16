@@ -24,6 +24,13 @@ internal interface IItemColorHost
     /// <summary>Whether any item in this session has colours (the sweep skips the players' slots when none has).</summary>
     bool AnyColored();
 
+    /// <summary>Whether any saved/parked item in this session has colours waiting for its holder to bind.</summary>
+    bool AnyParkedColored() => false;
+
+    /// <summary>Monotonic revision bumped whenever item colours change in the store (set, remove, world/character load,
+    /// late attach, claim, Build journal restore, paid change, or store clear).</summary>
+    long DataVersion => 0;
+
     bool TryGet(ItemInstanceRef item, out VisualColors colors);
     void Set(ItemInstanceRef item, VisualColors colors);
     bool Remove(ItemInstanceRef item);
@@ -119,7 +126,19 @@ internal sealed class LiveItemColorHost : IItemColorHost
         return v.IsNone ? Items.Equipped(player, armour) : v;
     }
 
-    public bool AnyColored() => InstanceData.All(Key()).Count > 0;
+    public bool AnyColored()
+    {
+        var key = Key();
+        return InstanceData.Use("Visuals.ItemColors", key).HasLive(key.Info);
+    }
+
+    public bool AnyParkedColored()
+    {
+        var key = Key();
+        return InstanceData.Use("Visuals.ItemColors", key).HasParked(key.Info);
+    }
+
+    public long DataVersion => SavesRuntime.Store.Instances.VisualsVersion;
 
     public bool TryGet(ItemInstanceRef item, out VisualColors colors)
     {
@@ -145,12 +164,16 @@ internal static class VisualsItemColors
 {
     private const string Api = "Visuals (item colours)";
     internal const int SweepSteps = 30;
+    internal const int JoinProbeSweeps = 6;
 
     private static readonly object Gate = new();
     private static IItemColorHost _host = LiveItemColorHost.Instance;
     private static readonly Dictionary<(uint Player, int Slot), VisualColors> Applied = new();
     private static ulong _owner;
     private static bool _dirty;
+    private static bool _hasColored;
+    private static int _probeRemaining;
+    private static long _seenDataVersion;
     private static ulong _steps;
     private static uint _session;
     private static bool _faultLogged;
@@ -159,15 +182,30 @@ internal static class VisualsItemColors
 
     internal static void Reset(IItemColorHost? host = null)
     {
+        var nextHost = host ?? LiveItemColorHost.Instance;
+        var dataVersion = nextHost.DataVersion;
         lock (Gate)
         {
             Applied.Clear();
             _owner = 0;
             _dirty = false;
+            _hasColored = false;
+            _probeRemaining = 0;
+            _seenDataVersion = dataVersion;
             _steps = 0;
             _session = 0;
             _faultLogged = false;
-            _host = host ?? LiveItemColorHost.Instance;
+            _host = nextHost;
+        }
+    }
+
+    /// <summary>Re-arms a short probe window when a player joins so saved character-instance item colours are picked up
+    /// without polling <see cref="IItemColorHost.AnyColored"/> in steady state when no items are coloured.</summary>
+    internal static void NotifyPlayerJoined()
+    {
+        lock (Gate)
+        {
+            if (_probeRemaining < JoinProbeSweeps) _probeRemaining = JoinProbeSweeps;
         }
     }
 
@@ -181,7 +219,11 @@ internal static class VisualsItemColors
         VisualsCaps.Require(VisualsCaps.Colors);
         VisualsRuntime.EnsureStarted();
         _host.Set(item, colors);
-        lock (Gate) _dirty = true;
+        lock (Gate)
+        {
+            _hasColored = true;
+            _dirty = true;
+        }
     }
 
     internal static bool Clear(ItemInstanceRef item)
@@ -229,18 +271,31 @@ internal static class VisualsItemColors
     }
 
     /// <summary>On the server tick (VisualsRuntime's service tick): reconciles after a change, and every
-    /// <see cref="SweepSteps"/> steps (equipment changes, joins and loads come back that way).</summary>
+    /// <see cref="SweepSteps"/> steps while coloured items or a join/world-load probe are active. Immediate zero-work
+    /// early-out when steady state has 0 coloured items (never scans InstanceStore._live.Values).</summary>
     internal static void Pump(uint serverSession)
     {
         bool run;
         lock (Gate)
         {
+            var dataVersion = _host.DataVersion;
             if (serverSession != _session)
             {
                 Applied.Clear();  // VisualsRuntime purged every entry with the old world
                 _session = serverSession;
+                _hasColored = false;
+                if (_probeRemaining < 1) _probeRemaining = 1;
+                _seenDataVersion = dataVersion;
                 _dirty = true;
             }
+            else if (dataVersion != _seenDataVersion)
+            {
+                _seenDataVersion = dataVersion;
+                _hasColored = true;
+                _dirty = true;
+            }
+            if (!_dirty && !_hasColored && _probeRemaining == 0 && Applied.Count == 0)
+                return;
             _steps++;
             run = _dirty || _steps % SweepSteps == 0;
         }
@@ -260,17 +315,39 @@ internal static class VisualsItemColors
                 return;
             }
 
-            var desired = new Dictionary<(uint Player, int Slot), VisualColors>();
-            if (_host.AnyColored())
+            if (!_host.AnyColored())
             {
-                foreach (var player in _host.Players)
+                DropAll();
+                var hasParked = _host.AnyParkedColored();
+                lock (Gate)
                 {
-                    for (var s = 0; s <= (int)VisualSlot.MainHand; s++)
+                    if (hasParked)
                     {
-                        var item = _host.Rendered(player, (VisualSlot)s);
-                        if (!item.IsNone && _host.TryGet(item, out var c))
-                            desired[(player.Value, s)] = c;
+                        _hasColored = true;
+                        _probeRemaining = 0;
                     }
+                    else if (!_dirty)
+                    {
+                        _hasColored = false;
+                        if (_probeRemaining > 0) _probeRemaining--;
+                    }
+                }
+                return;
+            }
+            lock (Gate)
+            {
+                _hasColored = true;
+                _probeRemaining = 0;
+            }
+
+            var desired = new Dictionary<(uint Player, int Slot), VisualColors>();
+            foreach (var player in _host.Players)
+            {
+                for (var s = 0; s <= (int)VisualSlot.MainHand; s++)
+                {
+                    var item = _host.Rendered(player, (VisualSlot)s);
+                    if (!item.IsNone && _host.TryGet(item, out var c))
+                        desired[(player.Value, s)] = c;
                 }
             }
 

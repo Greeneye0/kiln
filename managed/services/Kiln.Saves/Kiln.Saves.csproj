@@ -31,6 +31,9 @@
          sidecar's reserved projection (CharacterSync). Kiln.Saves never references it. -->
     <InternalsVisibleTo Include="Kiln.ModValues" />
     <InternalsVisibleTo Include="Kiln.ModValues.Tests" />
+    <!-- Kiln.Visuals: zero-allocation presence checks and restore notifications for per-item colours (kiln:visuals). -->
+    <InternalsVisibleTo Include="Kiln.Visuals" />
+    <InternalsVisibleTo Include="Kiln.Visuals.Tests" />
     <!-- the contract tests: the rows' names -->
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />

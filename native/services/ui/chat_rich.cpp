@@ -190,11 +190,13 @@ void delete_marker() {
     if (!g_trying.empty()) DeleteFileW(g_trying.c_str());
 }
 // Before Kiln writes into a line of the game (UI thread): the marker is on the disk first.
+std::atomic<bool> g_guard_active{false};
 bool guard_before() {
     bool write = false;
     {
         std::lock_guard lk(g_guard_mu);
         write = cr::guard_begin(g_guard);
+        if (g_guard.busy || g_guard.on_disk) g_guard_active.store(true, std::memory_order_release);
     }
     if (!write || write_marker()) return true;
     rich_off("its crash guard could not write kiln/state/chat-rich.trying");
@@ -523,12 +525,15 @@ void chat_rich_after_frame() {
     if (!g_installed.load(std::memory_order_acquire)) return;
     chat_colors_after_frame();
     g_pins.frame();
-    bool clear = false;
-    {
-        std::lock_guard lk(g_guard_mu);
-        clear = cr::guard_frame(g_guard);
+    if (g_guard_active.load(std::memory_order_acquire)) {
+        bool clear = false;
+        {
+            std::lock_guard lk(g_guard_mu);
+            clear = cr::guard_frame(g_guard);
+            if (!g_guard.busy && !g_guard.on_disk) g_guard_active.store(false, std::memory_order_release);
+        }
+        if (clear) delete_marker();
     }
-    if (clear) delete_marker();
     if (g_rich_live.load(std::memory_order_relaxed) && g_put_seen.load(std::memory_order_relaxed) &&
         g_vocab_state.load(std::memory_order_acquire) == 0 && now_ms() >= g_vocab_retry_at.load()) {
         int idle = 0;
@@ -543,6 +548,7 @@ void chat_rich_exit() {
     {
         std::lock_guard lk(g_guard_mu);
         clear = cr::guard_exit(g_guard);
+        g_guard_active.store(false, std::memory_order_release);
     }
     if (clear) delete_marker();
 }

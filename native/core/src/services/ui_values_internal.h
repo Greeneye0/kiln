@@ -460,10 +460,58 @@ struct Provider {
     KilnUiTextId label = 0; // permanent native chest caption, set before publication
     uint64_t seq = 0;  // accepted registration order
     std::atomic<bool> live{true};
+    mutable std::atomic<uint64_t> alive_at{~uint64_t{0}};  // last env().registry_version() at which owner was verified alive
     std::atomic<uint32_t> faults{0};   // consecutive
     std::atomic<uint32_t> refusal{0};  // the last refusal reason logged (once per transition)
 };
 using ProviderList = std::vector<std::shared_ptr<Provider>>;
+
+// Non-copyable, thread-affine RAII view over an immutable ProviderList snapshot from the calling thread's
+// generation cache (must be destroyed on the thread that acquired it): zero mutex locks and zero shared_ptr
+// refcount RMWs on steady calls, falling back to an owning shared_ptr if a nested re-entrant call observes a
+// revision bump while an outer frame on the same thread pinned the slot.
+class ProviderSnapshot {
+public:
+    ProviderSnapshot() noexcept = default;
+    ProviderSnapshot(const ProviderList* ptr, uint32_t* pin) noexcept : ptr_(ptr), pin_(pin) {}
+    explicit ProviderSnapshot(std::shared_ptr<const ProviderList> owned) noexcept
+        : ptr_(owned.get()), owned_(std::move(owned)) {}
+    ProviderSnapshot(const ProviderSnapshot&) = delete;
+    ProviderSnapshot& operator=(const ProviderSnapshot&) = delete;
+    ProviderSnapshot(ProviderSnapshot&& o) noexcept
+        : ptr_(o.ptr_), pin_(o.pin_), owned_(std::move(o.owned_)) {
+        o.ptr_ = nullptr;
+        o.pin_ = nullptr;
+    }
+    ProviderSnapshot& operator=(ProviderSnapshot&& o) noexcept {
+        if (this != &o) {
+            release();
+            ptr_ = o.ptr_;
+            pin_ = o.pin_;
+            owned_ = std::move(o.owned_);
+            o.ptr_ = nullptr;
+            o.pin_ = nullptr;
+        }
+        return *this;
+    }
+    ~ProviderSnapshot() { release(); }
+    const ProviderList* operator->() const noexcept { return ptr_; }
+    const ProviderList& operator*() const noexcept { return *ptr_; }
+    bool empty() const noexcept { return !ptr_ || ptr_->empty(); }
+
+private:
+    void release() noexcept {
+        if (pin_) {
+            --(*pin_);
+            pin_ = nullptr;
+        }
+        ptr_ = nullptr;
+        owned_.reset();
+    }
+    const ProviderList* ptr_ = nullptr;
+    uint32_t* pin_ = nullptr;
+    std::shared_ptr<const ProviderList> owned_;
+};
 
 // Adds a registration after the caller checked the arguments. KILN_OK with out->ok = 0 and KUI_REGISTRATION_BUDGET
 // when the mod holds 128; KILN_ERR_REVOKED for a retired owner.
@@ -473,6 +521,7 @@ KilnResult remove(KilnHandle h);
 // The live providers of a list in registration order, as one immutable snapshot (changes made while a dispatch holds
 // it apply to the next one). Never null.
 std::shared_ptr<const ProviderList> providers(uint32_t list);
+ProviderSnapshot providers_fast(uint32_t list);
 bool any(uint32_t list);              // lock-free: false = nothing registered (the hot path's early out)
 uint64_t providers_revision(uint32_t list);  // changes even when a remove/add leaves the count equal
 size_t active(std::string_view mod);  // registrations the mod holds (tests)
@@ -879,6 +928,7 @@ void tooltip_reset_for_tests();
 const KilnUiValuesApi* table();
 void bars_reset_for_tests();
 void update_reset_for_tests();
+void tints_check_unsubscribe();
 void tints_reset_for_tests();
 void chest_reset_for_tests();
 void reset_for_tests();  // registry, installers' state and text (host tests only)

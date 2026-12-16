@@ -101,3 +101,140 @@ static void native_tints_build_tests() {
     CHECK(!tint_installs_with(0x94, 0x90), "native tint: refused when the colour pair lies past the game's reads");
     CHECK(!tint_installs_with(0x50, 0x1000), "native tint: refused when the descriptor is larger than Kiln's copy");
 }
+
+// Lock-free snapshot caching, zero-provider early-out before SEH reads, owner_alive registry_version caching,
+// and re-entrant subscribe/unsubscribe + nested providers_fast safety.
+static void native_tints_perf_and_reentrancy_tests() {
+    fake::reset(); prime_bars();
+    fake::rows.insert("ui.slots.tint");
+    fake::symbols["ui/SlotAppearance"] = 0x140d1a430;
+    fake::constants["ui/slot.tint"] = 0x48;
+    fake::constants["ui/slot.appearanceEnd"] = 0x8c;
+    set_installer(kListTints, &install_tints);
+    env().call_tint = [](KilnUiTintFn fn, const KilnUiItemView* v, uint32_t* rgba, void* u, KilnResult* rc) {
+        try { *rc = fn(v, rgba, u); return true; } catch (...) { return false; }
+    };
+    static int s_reads = 0;
+    static int s_owner_alive_calls = 0;
+    const auto orig_read = env().read;
+    const auto orig_alive = env().owner_alive;
+    env().read = [](void* dst, uintptr_t src, size_t n) {
+        ++s_reads;
+        if (!src) return false;
+        std::memcpy(dst, reinterpret_cast<const void*>(src), n);
+        return true;
+    };
+    env().owner_alive = [](KilnOwner o) {
+        ++s_owner_alive_calls;
+        return fake::alive.count(o) != 0;
+    };
+
+    const auto* t = tints_table();
+    auto owner = fake::owner("mod:perf-tint");
+    auto r = reg_record();
+    CHECK(t->subscribe(owner, 0, &tint_rule, reinterpret_cast<void*>(0x11223344), &r) == KILN_OK && r.ok,
+          "tint perf: subscribe succeeds");
+    g_tint_next = &game_tint_options;
+
+    uint8_t view[0x48]{}; fill_view_bytes(view, 0x5000, 2, 0xAA, 4, 900, 0, 0);
+    uint8_t descriptor[0x90]{}; put(descriptor, 0, addr(view));
+    put(descriptor, 0x48, uint32_t{0xff112233}); put(descriptor, 0x4c, 0.75f);
+    uint8_t output[0x98]{};
+
+    // 1. Steady-state calls reuse thread-local snapshot and cached owner_alive without calling env().owner_alive again.
+    s_owner_alive_calls = 0;
+    for (int i = 0; i < 20; ++i) {
+        hk_tint_options(output, descriptor, nullptr, nullptr);
+    }
+    uint32_t packed = 0;
+    std::memcpy(&packed, output + 0x30, 4);
+    CHECK(packed == 0x44332211 && s_owner_alive_calls == 0,
+          "tint perf: steady registry_version skips env().owner_alive mutex probes completely");
+
+    // 2. Unsubscribing to 0 providers returns BEFORE performing either SEH env().read copy,
+    //    and providers_fast()/providers() release the cached thread-local ProviderList snapshot.
+    CHECK(thread_snap_slot(kListTints).snap != nullptr && (t_cached_mask & (uint32_t{1} << kListTints)) != 0,
+          "tint perf: steady dispatch populated thread-local ProviderList snapshot");
+    CHECK(t->unsubscribe(r.handle) == KILN_OK, "tint perf: unsubscribe succeeds");
+    s_reads = 0;
+    hk_tint_options(output, descriptor, nullptr, nullptr);
+    std::memcpy(&packed, output + 0x30, 4);
+    CHECK(s_reads == 0 && packed == 0xff112233,
+          "tint perf: 0 tint providers bails out before any SEH env().read call");
+    CHECK(providers_fast(kListTints).empty() && thread_snap_slot(kListTints).snap == nullptr &&
+              (t_cached_mask & (uint32_t{1} << kListTints)) == 0,
+          "tint perf: providers_fast releases thread-local snapshot once list drains to 0");
+
+    // 3. Revoking owner without owner_retired (registry_version bumped only) bails out BEFORE env().read.
+    auto owner_rev = fake::owner("mod:perf-rev");
+    auto r_rev = reg_record();
+    CHECK(t->subscribe(owner_rev, 0, &tint_rule, reinterpret_cast<void*>(0x22334455), &r_rev) == KILN_OK && r_rev.ok,
+          "tint perf: subscribe revocable owner");
+    hk_tint_options(output, descriptor, nullptr, nullptr);  // populate TLS snapshot before revoking
+    CHECK(thread_snap_slot(kListTints).snap != nullptr, "tint perf: revocable owner cached in TLS snapshot");
+    fake::alive.erase(owner_rev);
+    ++fake::version;  // no owner_retired() call: tests prune_if_moved + owner_alive cache invalidation
+    s_reads = 0;
+    s_owner_alive_calls = 0;
+    hk_tint_options(output, descriptor, nullptr, nullptr);
+    std::memcpy(&packed, output + 0x30, 4);
+    CHECK(s_reads == 0 && s_owner_alive_calls > 0 && packed == 0xff112233 &&
+              thread_snap_slot(kListTints).snap == nullptr,
+          "tint perf: registry_version bump invalidates cache, prunes dead owner, releases TLS snap, and skips SEH reads");
+
+    // 4. Re-entrant self-unsubscribe + sibling-unsubscribe + nested providers_fast while thread-local slot is pinned.
+    struct ReentCtx {
+        const KilnUiTintsApi* api = nullptr;
+        KilnOwner owner = 0;
+        KilnHandle h1 = 0, h2 = 0, h3 = 0;
+        int c1 = 0, c2 = 0, c3 = 0;
+        size_t inner_size = 999;
+    } rctx;
+    rctx.api = t;
+    rctx.owner = fake::owner("mod:reent");
+    auto fn1 = [](const KilnUiItemView*, uint32_t* rgba, void* u) -> KilnResult {
+        auto* c = static_cast<ReentCtx*>(u);
+        ++c->c1;
+        c->api->unsubscribe(c->h1);
+        c->api->unsubscribe(c->h2);
+        KilnUiRegistration r3{};
+        r3.size = sizeof r3;
+        c->api->subscribe(c->owner, 0,
+                          +[](const KilnUiItemView*, uint32_t* rgba2, void* u2) -> KilnResult {
+                              ++static_cast<ReentCtx*>(u2)->c3;
+                              *rgba2 = 0x55667788u;
+                              return KILN_OK;
+                          },
+                          c, &r3);
+        c->h3 = r3.handle;
+        // Nested providers_fast while outer build_tinted_copy pins the thread-local slot: must return updated snapshot safely.
+        const auto inner = providers_fast(kListTints);
+        c->inner_size = inner->size();
+        *rgba = 0x10203040u;
+        return KILN_OK;
+    };
+    auto fn2 = [](const KilnUiItemView*, uint32_t* rgba, void* u) -> KilnResult {
+        ++static_cast<ReentCtx*>(u)->c2;
+        *rgba = 0x99887766u;
+        return KILN_OK;
+    };
+    auto rr1 = reg_record(), rr2 = reg_record();
+    CHECK(t->subscribe(rctx.owner, 0, +fn1, &rctx, &rr1) == KILN_OK && rr1.ok, "tint re-entrancy: sub 1");
+    CHECK(t->subscribe(rctx.owner, 0, +fn2, &rctx, &rr2) == KILN_OK && rr2.ok, "tint re-entrancy: sub 2");
+    rctx.h1 = rr1.handle;
+    rctx.h2 = rr2.handle;
+
+    hk_tint_options(output, descriptor, nullptr, nullptr);
+    std::memcpy(&packed, output + 0x30, 4);
+    CHECK(rctx.c1 == 1 && rctx.c2 == 0 && rctx.c3 == 0 && rctx.inner_size == 1 && packed == 0x40302010u,
+          "tint re-entrancy: self ran, unsubscribed sibling skipped, pinned outer snapshot intact, nested providers_fast fresh");
+
+    hk_tint_options(output, descriptor, nullptr, nullptr);
+    std::memcpy(&packed, output + 0x30, 4);
+    CHECK(rctx.c1 == 1 && rctx.c2 == 0 && rctx.c3 == 1 && packed == 0x88776655u,
+          "tint re-entrancy: next call refreshes thread-local cache and runs newly subscribed provider");
+    t->unsubscribe(rctx.h3);
+
+    env().read = orig_read;
+    env().owner_alive = orig_alive;
+}
