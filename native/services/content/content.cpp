@@ -428,6 +428,8 @@ void world_reset(bool revert, const char* why) {
         w = g_world.exchange(0);
         was_ready = g_ready.exchange(false);
     }
+    // Drain any in-flight off-tick live report builder slice before world resources and store slots are torn down.
+    registry_live_flush_reports(std::chrono::milliseconds(1000));
     nc_world_stopping(w);
     refs_reset();
     uint32_t n = 0;

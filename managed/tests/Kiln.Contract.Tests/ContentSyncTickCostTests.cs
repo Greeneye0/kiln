@@ -20,7 +20,7 @@ namespace Kiln.Contract.Tests;
 /// as ContentSyncDeliveryTests do.</summary>
 public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
 {
-    private const uint Peer = 0x81;
+    private const uint Peer = 0x81, RemotePeer = 0x82;
 
     private readonly Loop _loop = new();
     private readonly Gate _gate = new();
@@ -28,6 +28,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private DateTime _now = DateTime.UtcNow;
     private static string? _registryExport;
     private static int _exports;  // the server role's exports only (the client's apply exports its own state too)
+    private static int _balanceReads;
     private static bool _serverSide;
     private static ulong _exportRevision, _balanceRevision;
     private static bool _programNew, _changeProgramDuringRead;
@@ -35,6 +36,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private static string _definitions = "[]";
     private static Action? _duringExport;
     private static uint _hostPlayer;
+    private static uint _loopPeer = Peer;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct ClientStateMirror
@@ -144,7 +146,11 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static ulong FakeBalanceRevision() => _balanceRevision;
+    private static ulong FakeBalanceRevision()
+    {
+        _balanceReads++;
+        return _balanceRevision;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static ulong FakeExportRevision() => _exportRevision;
@@ -177,14 +183,22 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
 
         public int Send(uint peer, byte[] frame)
         {
-            if (peer == NetNative.PeerServer) Inbox.Enqueue((Peer, frame));
-            else if (peer == Peer) Inbox.Enqueue((NetNative.PeerServer, frame));
+            if (peer == NetNative.PeerServer) Inbox.Enqueue((_loopPeer, frame));
+            else if (peer == _loopPeer) Inbox.Enqueue((NetNative.PeerServer, frame));
             return NetNative.Ok;
         }
 
         public NetNative.Status Status() => new() { Roles = NetNative.RoleServer | NetNative.RoleClient, MaxFrame = 60000 };
-        public NetNative.PeerInfo? Info(uint peer) => new NetNative.PeerInfo { Peer = peer, Entity = peer == Peer ? _hostPlayer : 0,
-            Flags = peer == Peer ? NetNative.PeerProved | (_hostPlayer != 0 ? NetNative.PeerHasPlayer : 0u) : 0 };
+        public NetNative.PeerInfo? Info(uint peer)
+        {
+            var entity = peer == Peer ? _hostPlayer : peer == RemotePeer ? 0x92u : 0u;
+            return new NetNative.PeerInfo
+            {
+                Peer = peer, Entity = entity,
+                Flags = (peer == Peer || peer == RemotePeer || peer == 0x80u ? NetNative.PeerProved : 0u) |
+                        (entity != 0 ? NetNative.PeerHasPlayer : 0u),
+            };
+        }
         public int Kick(uint peer, uint reason) => NetNative.Ok;
 
         public void Pump()
@@ -198,8 +212,8 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     /// <summary><paramref name="version"/> 6 publishes the export revision (104 bytes); 5 is a kiln-content.dll without it.</summary>
     private void Setup(uint version)
     {
-        _registryExport = null; _exports = 0; _exportRevision = 1; _balanceRevision = 0; AppliedDocuments.Clear();
-        _definitions = "[]"; _programNew = _changeProgramDuringRead = false; _program = _nextProgram = _programForRead = 0; _duringExport = null; _hostPlayer = 0;
+        _registryExport = null; _exports = 0; _balanceReads = 0; _exportRevision = 1; _balanceRevision = 0; AppliedDocuments.Clear();
+        _definitions = "[]"; _programNew = _changeProgramDuringRead = false; _program = _nextProgram = _programForRead = 0; _duringExport = null; _hostPlayer = 0; _loopPeer = Peer;
         Swap(typeof(SyncPrograms), "_named", Array.Empty<SyncPrograms.Key>());
         Swap(typeof(SyncPrograms), "_namedSignature", 0UL);
         NetNative.TestTransport = _loop;
@@ -259,6 +273,8 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     {
         NetEngine.OnPeer(NetNative.PeerServer, false);
         NetEngine.OnPeer(Peer, false);
+        NetEngine.OnPeer(RemotePeer, false);
+        NetEngine.OnPeer(0x80u, false);
         typeof(ContentSync).GetMethod("ResetServer", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, ["tick cost test ended"]);
         typeof(ContentSync).GetField("Clock", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, (Func<DateTime>)(static () => DateTime.UtcNow));
         _registryExport = null;
@@ -272,10 +288,11 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         base.Dispose();
     }
 
-    private NetPeer Join()
+    private NetPeer Join(uint peerId = Peer)
     {
-        NetEngine.OnPeer(Peer, true);
-        var p = NetEngine.ServerPeers().Single(x => x.Id == Peer);
+        _loopPeer = peerId;
+        NetEngine.OnPeer(peerId, true);
+        var p = NetEngine.ServerPeers().Single(x => x.Id == peerId);
         NetEngine.RefreshInfo(p);
         NetEngine.OnPeer(NetNative.PeerServer, true);
         NetEngine.ServerLink!.NextHelloAt = DateTime.UtcNow.AddSeconds(-1);
@@ -631,18 +648,85 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         client->State = &FakeHostingState;
         var field = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
         Swap(typeof(Client), "_table", Pointer.Box(client, field.FieldType));
-        var peer = Join();
+        var hostPeer = Join(Peer);
         Assert.True(Client.IsHosting);
-        Assert.Equal(Client.LocalPlayer, peer.Player);
+        Assert.Equal(Client.LocalPlayer, hostPeer.Player);
         _registryExport = ModsDocument(18);
+
+        // Solo host (only the host's own peer, zero remote peers): skip building/exporting completely
         Look(25);
-        Assert.Equal(1, _exports);
+        Assert.Equal(0, _exports);
+        Assert.Null(ContentSync.Serving);
         Assert.Empty(AppliedDocuments);
+        Later(10.5);
+        _exportRevision++;
+        _balanceRevision++;
+        Look(50);
+        Assert.Equal(0, _exports);
+
+        // Once a remote peer joins alongside the host, build once, send parts to the remote peer,
+        // and mark the host's own peer answered without sending or applying to the host
+        var remote = Join(RemotePeer);
+        Assert.NotEqual(Client.LocalPlayer, remote.Player);
+        Look(75);
+        Assert.Equal(1, _exports);
+        Assert.NotNull(ContentSync.Serving);
         var deliveries = (Dictionary<uint, ContentSync.Delivery>)typeof(ContentSync).GetField("Deliveries", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         Assert.True(deliveries[Peer].Answered);
         Assert.Equal(0, deliveries[Peer].Sends);
-        Later(10.5); Look(50);
+        Assert.Equal(1, deliveries[RemotePeer].Sends);
+        Assert.True(deliveries[RemotePeer].Answered);
+        Assert.NotNull(ContentSync.AckedStateOf(remote));
+        Assert.Empty(AppliedDocuments);
+        Later(10.5);
+        Look(100);
         Assert.Equal(1, _exports);
+
+        // When the remote peer leaves and the world is solo again, further edits do not rebuild
+        NetEngine.OnPeer(NetNative.PeerServer, false);
+        NetEngine.OnPeer(RemotePeer, false);
+        Later(10.5);
+        _exportRevision++;
+        _balanceRevision++;
+        Tick(125);
+        Assert.Equal(1, _exports);
+    }
+
+    [Fact]
+    public void Solo_host_skips_export_before_local_player_spawns_and_does_not_poll_balance_when_idle()
+    {
+        Setup(6);
+        _hostPlayer = 0; // local player entity not spawned yet during early world load
+        var client = Alloc<ClientTableMirror>();
+        client->Header = new ServiceHeader { Size = (uint)sizeof(ClientTableMirror), Version = 1 };
+        client->State = &FakeHostingState;
+        var field = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Swap(typeof(Client), "_table", Pointer.Box(client, field.FieldType));
+
+        // Local machine peer id has (Id & 0x7F) == 0 (0x80)
+        var localPeer = Join(0x80u);
+        Assert.True(Client.IsHosting);
+        Assert.True(Client.LocalPlayer.IsNone);
+        Assert.Equal(0x80u, localPeer.Id);
+        _registryExport = ModsDocument(6);
+
+        Look(25);
+        Assert.Equal(0, _exports);
+        Assert.Null(ContentSync.Serving);
+
+        // Idle ticks on a solo host do not poll native balance_revision every step
+        var readsBefore = _balanceReads;
+        for (ulong step = 26; step < 50; step++)
+            Tick(step);
+        Assert.Equal(readsBefore, _balanceReads);
+        Assert.Equal(0, _exports);
+
+        // A balance edit made while solo is picked up immediately when a remote peer joins
+        _balanceRevision++;
+        var remote = Join(RemotePeer);
+        Look(50);
+        Assert.Equal(1, _exports);
+        Assert.NotNull(ContentSync.AckedStateOf(remote));
     }
 
     [Fact]

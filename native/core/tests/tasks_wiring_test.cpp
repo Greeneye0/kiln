@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
           "begin_world: a server or client world's new session reaches kiln.tasks before its STARTED is dispatched");
 
     const std::string step = body_of(src, "uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr_t r9) {");
-    const size_t post = step.find("run(g_post, g_slots.post, info, te);");
+    const size_t post = step.find("run(g_post, g_slots.post, info, te, &g_post_want);");
     const size_t edge = step.find("tasks_svc::post_edge(KILN_WORLD_SERVER, g_sessions[KILN_WORLD_SERVER].load(), info.step);");
     const size_t original = step.find("g_hook.call<uintptr_t>(storage, ticked, r8, r9);\n    const double t2");
     check(!step.empty() && post != npos && edge != npos && post < edge && original != npos && original < edge,

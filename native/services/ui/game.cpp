@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -146,8 +147,19 @@ struct FrameTickSub {
 std::vector<ScreenSub> g_screen_subs;
 std::vector<TickSub> g_tick_subs;
 std::vector<FrameTickSub> g_ftick_subs;
+// Copy-on-write snapshots published under g_mu so after_frame() never heap-allocates/copies tick subscriber vectors per frame.
+std::shared_ptr<const std::vector<TickSub>> g_tick_snap = std::make_shared<std::vector<TickSub>>();
+std::shared_ptr<const std::vector<FrameTickSub>> g_ftick_snap = std::make_shared<std::vector<FrameTickSub>>();
 std::vector<KilnHandle> g_pending;  // activated entries, delivered after the frame
+std::atomic<bool> g_has_pending{false};
+std::atomic<bool> g_has_tick_subs{false};
 std::atomic<uint64_t> g_draws{0}, g_clicks{0}, g_frames{0};
+
+void publish_tick_snaps_locked() {
+    g_tick_snap = std::make_shared<std::vector<TickSub>>(g_tick_subs);
+    g_ftick_snap = std::make_shared<std::vector<FrameTickSub>>(g_ftick_subs);
+    g_has_tick_subs.store(!g_tick_subs.empty() || !g_ftick_subs.empty(), std::memory_order_release);
+}
 
 // last frame's screen (any thread reads a copy)
 std::mutex g_screen_mu;
@@ -344,7 +356,10 @@ std::vector<Entry> entries_of(uint32_t menu) {
 void activated(KilnHandle h) {
     g_clicks.fetch_add(1, std::memory_order_relaxed);
     std::lock_guard lk(g_mu);
-    if (g_pending.size() < 64) g_pending.push_back(h);
+    if (g_pending.size() < 64) {
+        g_pending.push_back(h);
+        g_has_pending.store(true, std::memory_order_release);
+    }
 }
 
 // ---- hooks ----
@@ -548,18 +563,26 @@ void after_frame(uintptr_t sys10) {
                  s.hud_screen);
     }
     // activations of Kiln's menu entries (drawn during this frame)
+    const bool want_pending = g_has_pending.load(std::memory_order_acquire);
+    const bool want_ticks = g_has_tick_subs.load(std::memory_order_acquire);
+    if (!want_pending && !changed && !want_ticks) return;
     std::vector<KilnHandle> pending;
     std::vector<Entry> entries;
     std::vector<ScreenSub> ssubs;
-    std::vector<TickSub> tsubs;
-    std::vector<FrameTickSub> fsubs;
+    std::shared_ptr<const std::vector<TickSub>> tsubs;
+    std::shared_ptr<const std::vector<FrameTickSub>> fsubs;
     {
         std::lock_guard lk(g_mu);
-        pending.swap(g_pending);
-        if (!pending.empty()) entries = g_entries;
+        if (!g_pending.empty()) {
+            pending.swap(g_pending);
+            g_has_pending.store(false, std::memory_order_release);
+            entries = g_entries;
+        }
         if (changed) ssubs = g_screen_subs;
-        tsubs = g_tick_subs;
-        fsubs = g_ftick_subs;
+        if (want_ticks) {
+            tsubs = g_tick_snap;
+            fsubs = g_ftick_snap;
+        }
     }
     for (KilnHandle h : pending) {
         for (const Entry& e : entries) {
@@ -575,18 +598,22 @@ void after_frame(uintptr_t sys10) {
                 std::lock_guard lk(g_mu);
                 std::erase_if(g_screen_subs, [&](const ScreenSub& y) { return y.handle == x.handle; });
             }
-    for (const TickSub& x : tsubs)
-        if (!owner_gone(x.owner) && !call_tick(x.fn, &s, x.user)) {
-            set_error("a UI tick callback faulted; removed");
-            std::lock_guard lk(g_mu);
-            std::erase_if(g_tick_subs, [&](const TickSub& y) { return y.handle == x.handle; });
-        }
-    for (const FrameTickSub& x : fsubs)
-        if (!owner_gone(x.owner) && !call_ftick(x.fn, s.frame, x.user)) {
-            set_error("a UI frame tick callback faulted; removed");
-            std::lock_guard lk(g_mu);
-            std::erase_if(g_ftick_subs, [&](const FrameTickSub& y) { return y.handle == x.handle; });
-        }
+    if (tsubs)
+        for (const TickSub& x : *tsubs)
+            if (!owner_gone(x.owner) && !call_tick(x.fn, &s, x.user)) {
+                set_error("a UI tick callback faulted; removed");
+                std::lock_guard lk(g_mu);
+                if (std::erase_if(g_tick_subs, [&](const TickSub& y) { return y.handle == x.handle; }))
+                    publish_tick_snaps_locked();
+            }
+    if (fsubs)
+        for (const FrameTickSub& x : *fsubs)
+            if (!owner_gone(x.owner) && !call_ftick(x.fn, s.frame, x.user)) {
+                set_error("a UI frame tick callback faulted; removed");
+                std::lock_guard lk(g_mu);
+                if (std::erase_if(g_ftick_subs, [&](const FrameTickSub& y) { return y.handle == x.handle; }))
+                    publish_tick_snaps_locked();
+            }
 }
 
 // ui.gameUiFrame runs via kiln.gate.functions (priority 0): before invokes popups_frame_begin(), after runs
@@ -848,6 +875,7 @@ KilnResult game_subscribe_tick(KilnOwner owner, KilnUiTickFn fn, void* user, Kil
     if (owner_gone(owner)) return KILN_ERR_REVOKED;  // bugs-1206 (owner_retire.cpp)
     const KilnHandle h = next_handle();
     g_tick_subs.push_back({h, owner, fn, user});
+    publish_tick_snaps_locked();
     if (out) *out = h;
     return KILN_OK;
 }
@@ -859,6 +887,7 @@ KilnResult game_subscribe_frame_tick(KilnOwner owner, KilnUiFrameTickFn fn, void
     if (owner_gone(owner)) return KILN_ERR_REVOKED;  // bugs-1206 (owner_retire.cpp)
     const KilnHandle h = next_handle();
     g_ftick_subs.push_back({h, owner, fn, user});
+    publish_tick_snaps_locked();
     if (out) *out = h;
     return KILN_OK;
 }
@@ -981,8 +1010,9 @@ bool game_unsubscribe(KilnHandle h) {
     const size_t n = g_entries.size() + g_screen_subs.size() + g_tick_subs.size() + g_ftick_subs.size();
     std::erase_if(g_entries, [&](const Entry& e) { return e.handle == h; });
     std::erase_if(g_screen_subs, [&](const ScreenSub& e) { return e.handle == h; });
-    std::erase_if(g_tick_subs, [&](const TickSub& e) { return e.handle == h; });
-    std::erase_if(g_ftick_subs, [&](const FrameTickSub& e) { return e.handle == h; });
+    const size_t t_erased = std::erase_if(g_tick_subs, [&](const TickSub& e) { return e.handle == h; });
+    const size_t f_erased = std::erase_if(g_ftick_subs, [&](const FrameTickSub& e) { return e.handle == h; });
+    if (t_erased || f_erased) publish_tick_snaps_locked();
     return g_entries.size() + g_screen_subs.size() + g_tick_subs.size() + g_ftick_subs.size() < n;
 }
 
@@ -992,8 +1022,9 @@ void game_owner_retired(KilnOwner owner) {
     const auto mine = [&](const auto& e) { return e.owner == owner; };
     if (std::erase_if(g_entries, mine)) g_entries_version.fetch_add(1);
     std::erase_if(g_screen_subs, mine);
-    std::erase_if(g_tick_subs, mine);
-    std::erase_if(g_ftick_subs, mine);
+    const size_t t_erased = std::erase_if(g_tick_subs, mine);
+    const size_t f_erased = std::erase_if(g_ftick_subs, mine);
+    if (t_erased || f_erased) publish_tick_snaps_locked();
 }
 
 void game_texts_changed() {

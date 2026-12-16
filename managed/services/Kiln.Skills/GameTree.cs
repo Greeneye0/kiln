@@ -73,6 +73,28 @@ internal static unsafe class SkillsNative
         public delegate* unmanaged[Cdecl]<uint, uint, uint, int> GameRequest;
     }
 
+    // Appended kiln.skills v1 slots past Table (136 B): size-gated via TEx so older kiln-skills.dll binaries keep working.
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableEx
+    {
+        public Table Base;
+        public delegate* unmanaged[Cdecl]<uint, uint, int> ShadowScope;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint, uint*, uint*, int> ShadowLevel;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint*, int> ShadowReset;
+        public delegate* unmanaged[Cdecl]<uint, uint, void*, void*, uint, int*, int> ShadowLinked;
+        public delegate* unmanaged[Cdecl]<uint, uint, float, int> CostSet;
+        public delegate* unmanaged[Cdecl]<uint, uint, void*, uint, uint*, int> CostPaid;
+        public delegate* unmanaged[Cdecl]<uint, uint, void*, uint, int> CostPaidSet;
+        public delegate* unmanaged[Cdecl]<uint, uint, int*, int> CostDiscount;
+        public delegate* unmanaged[Cdecl]<float, int, int> CostClient;
+        public delegate* unmanaged[Cdecl]<ulong> CostSeq;
+        public delegate* unmanaged[Cdecl]<int, int> CostWait;
+        public delegate* unmanaged[Cdecl]<uint, uint, int> CostForget;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint, void*, int, uint*, int> CostUnlock;
+        public delegate* unmanaged[Cdecl]<uint, uint*, uint, uint*, int> DisconnectedNative;
+        public delegate* unmanaged[Cdecl]<int, int, int*, int> BridgeState;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct ShadowEntry
     {
@@ -124,6 +146,43 @@ internal static unsafe class SkillsNative
             }
             return _t;
         }
+    }
+
+    public static TableEx* TEx => T is var t && t != null && t->Size >= (uint)sizeof(TableEx) ? (TableEx*)t : null;
+
+    /// <summary>Whether bidirectional shadow-to-game bridges are active locally (null on an older native binary).</summary>
+    public static bool? BridgesActive()
+    {
+        var t = TEx;
+        if (t == null || t->BridgeState == null) return null;
+        int active = 0;
+        return t->BridgeState(0, 0, &active) == Ok ? active != 0 : null;
+    }
+
+    /// <summary>Joined client: overrides the local SKILLS page bridge state with the server's (null clears the override).</summary>
+    public static void SetRemoteBridges(bool? active)
+    {
+        var t = TEx;
+        if (t == null || t->BridgeState == null) return;
+        t->BridgeState(1, active is null ? -1 : active.Value ? 1 : 0, null);
+    }
+
+    /// <summary>Server tick thread: native node ids in <paramref name="entity"/>'s initialized UnlockedSkillNodes that are
+    /// no longer linked to any root (null when unavailable or the player's tree is not initialized yet).</summary>
+    public static uint[]? DisconnectedNative(EntityId entity)
+    {
+        var t = TEx;
+        if (t == null || t->DisconnectedNative == null) return null;
+        uint n = 0;
+        var rc = t->DisconnectedNative(entity.Value, null, 0, &n);
+        if (rc == Ok && n == 0) return [];
+        if (rc != Ok && rc != BufferTooSmall) return null;
+        var ids = new uint[n];
+        fixed (uint* p = ids)
+            rc = t->DisconnectedNative(entity.Value, p, n, &n);
+        if (rc != Ok) return null;
+        if (n < (uint)ids.Length) Array.Resize(ref ids, (int)n);
+        return ids;
     }
 
     public const int Ok = 0, BufferTooSmall = 5, WrongThread = 4, Unavailable = 3, NotFound = 2;

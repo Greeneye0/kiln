@@ -219,9 +219,8 @@ bool Journal::compact() {
 }
 
 bool Journal::maintain() {
-    if (world_.empty()) return true;
-    if (dirty_ || !durable_ || log_bytes_ > kCompactLogBytes) return compact();
-    return true;
+    if (!needs_maintain()) return true;
+    return compact();
 }
 
 bool Journal::append_states(const std::vector<Key>& keys, const std::map<Key, Entry>& from) {

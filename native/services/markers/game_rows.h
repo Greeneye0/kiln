@@ -6,6 +6,7 @@
 #ifndef KILN_MARKERS_GAME_ROWS_H
 #define KILN_MARKERS_GAME_ROWS_H
 #include <array>
+#include <atomic>
 #include <string>
 #include <cstdint>
 #include <unordered_set>
@@ -43,7 +44,8 @@ public:
     KilnResult set(KilnOwner owner, const KilnMarkerGameRule* rules, uint32_t n); // checked before; n 0 clears
     void drop(KilnOwner owner); // marks retired and drops under the same mutex as set; no late setter can reinstall
 
-    std::shared_ptr<const RuleSet> get() const;
+    std::shared_ptr<const RuleSet> get(uint64_t* out_gen = nullptr) const;
+    uint64_t generation() const { return gen_.load(std::memory_order_acquire); }
     void clear();
 
 private:
@@ -58,6 +60,7 @@ private:
     std::unordered_set<KilnOwner> retired_; // same lock: mark/drop and check/set are atomic, with no second lock order
     uint64_t next_ = 1;
     std::shared_ptr<const RuleSet> set_ = std::make_shared<RuleSet>();
+    std::atomic<uint64_t> gen_{0};
 };
 
 // One game row as the game wrote it and what the rules did (KilnMarkerGameRow).

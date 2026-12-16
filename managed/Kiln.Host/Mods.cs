@@ -535,8 +535,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             } : null,
         };
 
-    private ResolveResult ResolveProcess(IReadOnlyList<ModCandidate> candidates, bool selectingLibraryFiles = false) =>
-        Resolver.Resolve(candidates, EnvironmentFor(_options.Side == ManifestSide.Client) with { SelectingLibraryFiles = selectingLibraryFiles });
+    private ResolveResult ResolveProcess(IReadOnlyList<ModCandidate> candidates, bool selectingLibraryFiles = false,
+        bool deferUnknownCapabilities = false) =>
+        Resolver.Resolve(candidates, EnvironmentFor(_options.Side == ManifestSide.Client) with
+        {
+            SelectingLibraryFiles = selectingLibraryFiles,
+            DeferUnknownCapabilities = deferUnknownCapabilities,
+        });
 
     private ResolveResult ResolveRuntime(IReadOnlyList<ModCandidate> candidates) =>
         Resolver.Resolve(candidates, EnvironmentFor(Hosting, _mods.ToDictionary(m => m.Id, m => m.Manifest, StringComparer.Ordinal)));
@@ -1826,7 +1831,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         t = PreTiming.Lap(TestsLabel, t);
         FlushDeferred();
         PreTiming.Lap(DeferredLabel, t);
-        if (_libraries?.NeedsReport(tick.Step) == true) WriteStateFile();
+        if (_libraries?.NeedsReport(tick.Step) == true) WriteStateFile(tick.Step);
     }
 
     public void Post(in TickInfo tick)
@@ -2441,9 +2446,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         return sb.Length == 0 ? "   (none)\n" : sb.ToString();
     }
 
-    private void WriteStateFile()
+    private void WriteStateFile(ulong? step = null)
     {
-        RefreshLibraryReports();
+        RefreshLibraryReports(step);
         WriteModsJson();
         if (_options.StateFile is not { } file) return;
         try

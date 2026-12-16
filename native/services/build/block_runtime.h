@@ -4,7 +4,10 @@
 namespace kb {
 void block_ready();
 void block_caps();
+bool block_caps_settled();
+bool block_consume_caps_dirty();
 void block_tick(const KilnTickInfo*);
+void block_mark_tick_dirty();
 void block_world_closed();
 bool block_damage_read(uintptr_t store, const int32_t cell[3], uint8_t* out, KilnOwner owner = 0);
 bool block_damage_apply(uintptr_t store, int64_t now, uint32_t tick, const int32_t cell[3], uint8_t amount,

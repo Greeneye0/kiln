@@ -205,6 +205,13 @@ ColorCopies::~ColorCopies() { reset(); }
 
 void ColorCopies::set_clock(ClockFn fn) { clock_.store(fn ? fn : &steady_now_ms, std::memory_order_release); }
 
+namespace {
+void touch_copy(std::atomic<uint64_t>& last_used_ms, uint64_t now) {
+    uint64_t prev = last_used_ms.load(std::memory_order_relaxed);
+    while (now > prev && !last_used_ms.compare_exchange_weak(prev, now, std::memory_order_relaxed)) {}
+}
+}  // namespace
+
 const void* ColorCopies::acquire(const VisualLayout& layout, const VisualMemOps& mem, const KilnVisualColors& colors,
                                  const void* registry, const void* source) {
     if (!layout.colors_valid || !source || !mem.copy_in || layout.item_info_size == 0 ||
@@ -217,14 +224,26 @@ const void* ColorCopies::acquire(const VisualLayout& layout, const VisualMemOps&
     if (layout.color_is_set_off >= layout.item_info_size) return nullptr;
 
     const Key key{colors.color0, colors.color1, colors.color2, registry};
-    std::lock_guard<std::mutex> lk(mu_);
+    {
+        // Fast path: concurrent cache-hit reads share the lock and advance last_used_ms monotonically.
+        std::shared_lock<std::shared_mutex> slk(mu_);
+        const uint64_t now = clock_.load(std::memory_order_acquire)();
+        if (now <= last_reclaim_ms_ || now - last_reclaim_ms_ < kColorCopyReclaimEveryMs) {
+            auto it = copies_.find(key);
+            if (it != copies_.end()) {
+                touch_copy(it->second.last_used_ms, now);
+                return it->second.bytes;
+            }
+        }
+    }
+    std::unique_lock<std::shared_mutex> lk(mu_);
     // The clock is read under the lock, so every thread's "now" is in lock order; the comparisons saturate besides (a
     // copy another render thread used after this "now" must never look unused: it is about to be read).
     const uint64_t now = clock_.load(std::memory_order_acquire)();
     if (now > last_reclaim_ms_ && now - last_reclaim_ms_ >= kColorCopyReclaimEveryMs) reclaim_locked(now);
     auto it = copies_.find(key);
     if (it != copies_.end()) {
-        if (now > it->second.last_used_ms) it->second.last_used_ms = now;
+        touch_copy(it->second.last_used_ms, now);
         return it->second.bytes;
     }
     if (copies_.size() >= kMaxColorCopies) {
@@ -241,14 +260,15 @@ const void* ColorCopies::acquire(const VisualLayout& layout, const VisualMemOps&
     const uint32_t values[3] = {colors.color0, colors.color1, colors.color2};
     for (uint32_t i = 0; i < 3; ++i) std::memcpy(bytes + layout.color_off[i], &values[i], sizeof(uint32_t));
     bytes[layout.color_is_set_off] = 1;
-    copies_.emplace(key, Copy{bytes, now});
+    copies_.try_emplace(key, bytes, now);
     return bytes;
 }
 
 void ColorCopies::reclaim_locked(uint64_t now) {
     if (now > last_reclaim_ms_) last_reclaim_ms_ = now;
     for (auto it = copies_.begin(); it != copies_.end();) {
-        if (now > it->second.last_used_ms && now - it->second.last_used_ms > kColorCopyGraceMs) {
+        const uint64_t last = it->second.last_used_ms.load(std::memory_order_relaxed);
+        if (now > last && now - last > kColorCopyGraceMs) {
             delete[] it->second.bytes;
             it = copies_.erase(it);
         } else {
@@ -259,12 +279,12 @@ void ColorCopies::reclaim_locked(uint64_t now) {
 }
 
 void ColorCopies::reclaim() {
-    std::lock_guard<std::mutex> lk(mu_);
+    std::unique_lock<std::shared_mutex> lk(mu_);
     reclaim_locked(clock_.load(std::memory_order_acquire)());
 }
 
 void ColorCopies::reset() {
-    std::lock_guard<std::mutex> lk(mu_);
+    std::unique_lock<std::shared_mutex> lk(mu_);
     for (auto& [k, c] : copies_) delete[] c.bytes;
     copies_.clear();
     hit_cap_ = false;
@@ -275,7 +295,7 @@ void ColorCopies::reset() {
 
 bool ColorCopies::poll_cap_refusals(uint64_t* out_refused) {
     if (refused_.load(std::memory_order_relaxed) == 0) return false;
-    std::lock_guard<std::mutex> lk(mu_);
+    std::unique_lock<std::shared_mutex> lk(mu_);
     const uint64_t now = clock_.load(std::memory_order_acquire)();
     // Inside the window (a clock read older than the last report counts as inside): hold the refusals back, they stay counted.
     if (cap_reported_ && (now < last_cap_report_ms_ || now - last_cap_report_ms_ < kColorCopyCapLogEveryMs)) return false;
@@ -288,12 +308,12 @@ bool ColorCopies::poll_cap_refusals(uint64_t* out_refused) {
 }
 
 size_t ColorCopies::count() const {
-    std::lock_guard<std::mutex> lk(mu_);
+    std::shared_lock<std::shared_mutex> lk(mu_);
     return copies_.size();
 }
 
 bool ColorCopies::hit_cap() const {
-    std::lock_guard<std::mutex> lk(mu_);
+    std::shared_lock<std::shared_mutex> lk(mu_);
     return hit_cap_;
 }
 

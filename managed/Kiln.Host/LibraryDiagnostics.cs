@@ -41,12 +41,37 @@ internal sealed record LibraryFact(string Id, string Kind, string Direction, str
 
 internal sealed partial class LibraryRuntime
 {
-    private int _reportChanged;
+    private long _changeGen, _countGen;
+    private long _reportedChangeGen, _reportedCountGen;
     private ulong _lastReport;
-    private bool _wroteReport;
+    private bool _hasLastReport;
     private const int MaxReportMembers = 1024, MaxReportLinks = 2048;
 
-    private void Changed() => Volatile.Write(ref _reportChanged, 1);
+    internal readonly record struct ReportCursor(long ChangeGen, long CountGen);
+
+    private void Changed() => Interlocked.Increment(ref _changeGen);
+    private void Counted() => Interlocked.Increment(ref _countGen);
+
+    internal ReportCursor CaptureReportCursor() =>
+        new(Volatile.Read(ref _changeGen), Volatile.Read(ref _countGen));
+
+    internal void MarkReported(ReportCursor cursor, ulong? step = null)
+    {
+        Advance(ref _reportedChangeGen, cursor.ChangeGen);
+        Advance(ref _reportedCountGen, cursor.CountGen);
+        if (step is { } s)
+        {
+            Volatile.Write(ref _lastReport, s);
+            Volatile.Write(ref _hasLastReport, true);
+        }
+    }
+
+    private static void Advance(ref long target, long value)
+    {
+        long current;
+        while ((current = Volatile.Read(ref target)) < value)
+            if (Interlocked.CompareExchange(ref target, value, current) == current) return;
+    }
 
     // Called only on a depth or recursion refusal. Subscriber entry repeats its parent's
     // active member. Show that hop once, and keep the failed attempt even for self calls.
@@ -67,17 +92,19 @@ internal sealed partial class LibraryRuntime
         return new(status.ToString(), caller, omitted, path.ToArray());
     }
 
-    // No file or JSON work at dispatch. Changes flush at a safe tick boundary. Refresh counters
-    // occasionally even when the last result is unchanged. Never poll on an ordinary host.
+    // No file or JSON work at dispatch. State changes flush at a safe tick boundary (rate-limited to
+    // 32 ticks); counter-only updates flush on the slower 256-tick cadence. Idle ticks never write.
     internal bool NeedsReport(ulong step)
     {
-        // A mod alternating two outcomes must not cause a synchronous disk write every tick.
-        if (_wroteReport && step >= _lastReport && step - _lastReport < 32) return false;
-        if (Volatile.Read(ref _reportChanged) == 0 && step - _lastReport < 256) return false;
-        _lastReport = step;
-        _wroteReport = true;
-        Interlocked.Exchange(ref _reportChanged, 0);
-        return true;
+        var hasChange = Volatile.Read(ref _changeGen) != Volatile.Read(ref _reportedChangeGen);
+        var hasCount = Volatile.Read(ref _countGen) != Volatile.Read(ref _reportedCountGen);
+        if (!hasChange && !hasCount) return false;
+        if (!Volatile.Read(ref _hasLastReport)) return true;
+        var last = Volatile.Read(ref _lastReport);
+        if (step < last) return true;
+        var elapsed = step - last;
+        if (hasChange) return elapsed >= 32;
+        return elapsed >= 256;
     }
 
     private static string ShortVersion(string value) =>
@@ -347,12 +374,18 @@ internal sealed partial class ModManager
         catch (Exception) { /* The state report is independent. Do not retry a log sink. */ }
     }
 
-    private void RefreshLibraryReports()
+    private void RefreshLibraryReports(ulong? step = null)
     {
+        var cursor = _libraries?.CaptureReportCursor();
         var previous = _libraryReports;
-        if (previous is null && !_records.Exists(static r => r.Manifest?.Libraries is not null)) return;
+        if (previous is null && !_records.Exists(static r => r.Manifest?.Libraries is not null))
+        {
+            if (cursor is { } empty) _libraries?.MarkReported(empty, step);
+            return;
+        }
         var next = LibraryRuntime.Reports(_libraries, _records, _apiVersion.ToString(), _options.KilnVersion, _options.Side);
         _libraryReports = next;
+        if (cursor is { } captured) _libraries?.MarkReported(captured, step);
         var remaining = 64;
         foreach (var (key, report) in next)
         {

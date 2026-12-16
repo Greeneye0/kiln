@@ -11,6 +11,7 @@ class TerrainDamage {
     struct Entry {uint8_t material,damage;int64_t expires;};
     std::map<std::array<int32_t,3>,Entry> cells_;
 public:
+    bool empty() const { return cells_.empty(); }
     void clear(){cells_.clear();}
     void forget(const std::array<int32_t,3>& c){cells_.erase(c);}
     uint8_t get(int64_t now,const std::array<int32_t,3>& c,uint8_t material){

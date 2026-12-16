@@ -430,6 +430,17 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
 std::vector<Conflict> store_conflicts();  // a stand-in layer (kStandInSeq) is never a conflict's loser: it stands for the game's value
 uint32_t store_changed();  // slots whose current bytes differ from the original
 uint64_t store_generation();  // changes with every change of a slot (what store_changed and store_conflicts count follows it)
+// Non-zero monotonic counter bumped on every mutation that can change any slot's evaluated value (layer puts/drops, foreign
+// flips, transaction rollbacks, store resets). Used under store_mutex() to invalidate drop-table and fold caches.
+uint64_t store_eval_epoch();
+// Caches fold(slot, below) results under store_mutex() across a prepare+flush pass (nested scopes share until the outermost
+// exits). Invalidated automatically whenever store_eval_epoch() moves or a flush writes to memory.
+struct StoreFoldCacheScope {
+    StoreFoldCacheScope();
+    ~StoreFoldCacheScope();
+    StoreFoldCacheScope(const StoreFoldCacheScope&) = delete;
+    StoreFoldCacheScope& operator=(const StoreFoldCacheScope&) = delete;
+};
 // live-balance 4d: +1 once per store batch (store_flush) that changed a value of gamedata section 8, balance (any of its leaves;
 // restoration, owner removal and sync included); identical values, failed writes and other sections never move it. Any thread
 // (an atomic load): kiln.internal.registry v5 balance_revision, which content sync reads each step to send balance at once.

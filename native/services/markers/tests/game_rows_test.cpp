@@ -90,24 +90,27 @@ static void test_checks() {
 
 static void test_owners() {
     GameRules r;
+    uint64_t g = 99;
+    CHECK(r.generation() == 0 && r.get(&g)->rules.empty() && g == 0, "owners: initial generation is 0");
     const KilnMarkerGameRule a[] = {rule(KILN_MARKER_GAME_HIDE, 5), rule(KILN_MARKER_GAME_RETYPE, 6, 100)};
     const KilnMarkerGameRule b[] = {rule(KILN_MARKER_GAME_SHOW, 5, KILN_MARKER_GAME_VISIBLE)};
     r.set(1, a, 2);
     r.set(2, b, 1);
-    auto s = r.get();
+    auto s = r.get(&g);
+    CHECK(g == 2 && r.generation() == 2, "owners: generation advances atomically with each set");
     CHECK(s->rules.size() == 2 && s->find(5)->action == KILN_MARKER_GAME_SHOW && s->find(6)->value == 100 && s->show &&
               s->retype && !s->find(7),
           "owners: the newest rule per type (owner 2's SHOW over owner 1's HIDE)");
     r.set(1, a, 2);
-    CHECK(r.get()->find(5)->action == KILN_MARKER_GAME_HIDE, "owners: setting again makes it the newest");
+    CHECK(r.get()->find(5)->action == KILN_MARKER_GAME_HIDE && r.generation() == 3, "owners: setting again makes it the newest");
     r.drop(1);
-    s = r.get();
-    CHECK(s->rules.size() == 1 && s->find(5)->action == KILN_MARKER_GAME_SHOW && !s->retype, "owners: a dropped owner's go");
+    s = r.get(&g);
+    CHECK(g == 4 && s->rules.size() == 1 && s->find(5)->action == KILN_MARKER_GAME_SHOW && !s->retype, "owners: a dropped owner's go");
     r.set(2, nullptr, 0);
-    CHECK(r.get()->rules.empty() && !r.get()->show, "owners: none left");
+    CHECK(r.get(&g)->rules.empty() && !r.get()->show && g == 5, "owners: none left");
     // A setter may have passed the glue's owner check before retirement dropped the rules.
-    CHECK(r.set(1, a, 2) == KILN_ERR_REVOKED && r.get()->rules.empty(),
-          "owners: a late set cannot reinstall a retired owner's rules");
+    CHECK(r.set(1, a, 2) == KILN_ERR_REVOKED && r.get()->rules.empty() && r.generation() == 5,
+          "owners: a late set cannot reinstall a retired owner's rules or bump generation");
 }
 
 static void test_apply() {

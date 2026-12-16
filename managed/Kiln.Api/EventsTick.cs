@@ -247,8 +247,11 @@ internal static class ServiceTick
             var t = PreTiming.Now();
             // event links a game client's mods subscribed off the server world's thread (OnLoad in the main menu) go in
             // at the server world's first step, before any handler of this step runs (ServerWorldLinks)
-            ServerWorldLinks.Run();
-            t = PreTiming.Lap(LinksLabel, t);
+            if (ServerWorldLinks.Waiting != 0)
+            {
+                ServerWorldLinks.Run();
+                t = PreTiming.Lap(LinksLabel, t);
+            }
             // change events that waited for this step go out first, so whatever the rest of the step writes during a
             // dispatch waits for the next one, whatever order the handlers were added in
             ChangeNoticeQueue.FlushAll();
@@ -261,13 +264,18 @@ internal static class ServiceTick
             {
                 Backend.Current.Log(0, LogLevel.Warn, $"kiln: capability rows could not be kept in step: {e.Message}");
             }
-            PreTiming.Lap(CapRowsLabel, t);
-            Events.DrainQueued();
-            t = PreTiming.Now();
-            foreach (var e in Volatile.Read(ref _entries))
+            t = PreTiming.Lap(CapRowsLabel, t);
+            var entries = Volatile.Read(ref _entries);
+            if (Events.Diagnostics.Queued > 0)
             {
+                Events.DrainQueued();
+                if (entries.Length > 0) t = PreTiming.Now();
+            }
+            for (var i = 0; i < entries.Length; i++)
+            {
+                var e = entries[i];
                 if (!e.Active) continue;
-                PreTiming.Enter(e.Label);  // named while it runs (Kiln.Host's hosted-world line: a held step is no pause menu)
+                PreTiming.Enter(e.Label, t);  // named while it runs (Kiln.Host's hosted-world line: a held step is no pause menu)
                 try
                 {
                     e.Handler(in tick);

@@ -880,6 +880,101 @@ int main() {
         check(layout_digest(b5.bytes.data(), b5.bytes.size(), &sh) != game, "but Kiln clients compare it (another tree)");
     }
 
+    std::puts("== kiln#323: bidirectional shadow <-> game bridges in save_repair.h");
+    {
+        // Native tree: R(0x10) -> A(0x20) -> B(0x30) -> C(0x40), R -> D(0x50), R2(0x60) -> E(0x70).
+        // Shadow section: se (entry, shadow) -> sb (bridge to native C), plus sl (leaf shadow off sb),
+        // and sr (shadow linked to native root R2 via reversed {sr, R2} link, bridging to E).
+        Def se = node(R"({"guid": "9e5a4c55-af6b-407c-8d84-4e5f6a7b8c91", "name": "br_entry", "entry": true, "position": [9200, 4000], "cost": 1})", "bridge");
+        Def sb = node(R"({"guid": "9e5a4c55-af6b-407c-8d84-4e5f6a7b8c92", "name": "br_mid", "from": ["br_entry", "0x40"], "cost": 1})", "bridge");
+        Def sl = node(R"({"guid": "9e5a4c55-af6b-407c-8d84-4e5f6a7b8c93", "name": "br_leaf", "from": ["br_mid"], "cost": 1})", "bridge");
+        std::vector<Def*> defs = {&se, &sb, &sl};
+        const Built built = build(v.data(), v.size(), defs, false, true, true);
+        const repair::Graph ng = repair::make_graph(built.graph);
+        std::vector<ShadowNode> slinks = built.shadow;
+        // Add a dead/hidden native id to verify make_shadow_graph filters unknown native ids safely,
+        // plus a shadow node sr attached to native root R2 via reversed `to` link and bridging to E.
+        constexpr uint32_t kDeadNative = 0xdeadbeefu;
+        constexpr uint32_t kRevShadow = 0x99990001u;
+        for (ShadowNode& s : slinks)
+            if (s.id == sb.node.id) s.to.push_back(kDeadNative);
+        ShadowNode sr{};
+        sr.id = kRevShadow;
+        sr.cost = 1;
+        sr.to.push_back(R2);  // reversed {shadow, root}
+        sr.to.push_back(E);
+        slinks.push_back(sr);
+
+        const repair::ShadowGraph sg = repair::make_shadow_graph(ng, slinks);
+        check(sg.nodes.size() == 4, "shadow graph built with 4 shadow nodes");
+        {
+            const auto it = sg.at.find(sb.node.id);
+            check(it != sg.at.end() && sg.nodes[it->second].native_links.size() == 1,
+                  "dead native id filtered out of shadow node's native_links");
+        }
+        // Character has native C and D (no A or B), plus shadow se + sb:
+        uint32_t ids[4] = {C, D, 0, 0};
+        uint8_t lv[4] = {1 << 5, 1 << 5, 0, 0};
+        const std::unordered_set<uint32_t> shadow_both = {se.node.id, sb.node.id};
+        const std::unordered_set<uint32_t> shadow_only_entry = {se.node.id};
+        check(repair::plan(ng, ids, lv, 4, &sg, &shadow_both).empty(),
+              "with shadow bridge unlocked, bridged native node C survives login repair");
+        {
+            const repair::Plan p = repair::plan(ng, ids, lv, 4, &sg, &shadow_only_entry);
+            check(p.strip.size() == 1 && p.strip[0] == 0,
+                  "without bridge shadow node unlocked, only C is stripped; D stays");
+        }
+        {
+            // Mod removed (no shadow graph): C stripped, D stays, points refunded
+            const repair::Plan p = repair::plan(ng, ids, lv, 4);
+            check(p.strip.size() == 1 && p.strip[0] == 0,
+                  "when shadow mod is removed, orphaned bridged native node C is stripped and D stays");
+        }
+        // Reversed {shadow, root} link anchors kRevShadow and bridged native E:
+        {
+            uint32_t e_ids[2] = {E, 0};
+            uint8_t e_lv[2] = {1 << 5, 0};
+            const std::unordered_set<uint32_t> rev_on = {kRevShadow};
+            check(repair::plan(ng, e_ids, e_lv, 2, &sg, &rev_on).empty(),
+                  "reversed {shadow, root} link anchors shadow node and bridged native node E");
+        }
+        // Mask connectivity (skills/TreeConnected):
+        auto mask_of = [&](std::initializer_list<uint32_t> nodes) {
+            std::array<uint8_t, 32> m{};
+            for (uint32_t id : nodes) {
+                const auto it = ng.at.find(id);
+                if (it != ng.at.end()) m[it->second / 8] |= static_cast<uint8_t>(1u << (it->second % 8));
+            }
+            return m;
+        };
+        const auto m_c = mask_of({C});
+        check(repair::connected_masks(ng, sg, m_c.data(), [&](uint32_t id) { return shadow_both.count(id) != 0; }),
+              "connected_masks passes for C anchored solely by shadow bridge");
+        check(!repair::connected_masks(ng, sg, m_c.data(), [&](uint32_t id) { return shadow_only_entry.count(id) != 0; }),
+              "connected_masks fails for C without shadow bridge");
+        auto m_bad = m_c;
+        m_bad[3] |= 1u;  // bit 24: beyond ng.nodes.size() (7)
+        check(!repair::connected_masks(ng, sg, m_bad.data(), [&](uint32_t id) { return shadow_both.count(id) != 0; }),
+              "connected_masks rejects an unknown mask bit outside native graph");
+
+        // Unlearning shadow bridge sb while C is learned (no vanilla path) vs with vanilla path A+B:
+        const std::unordered_set<uint32_t> without_sb_with_leaf = {se.node.id, sl.node.id};
+        const std::unordered_set<uint32_t> without_sl = {se.node.id, sb.node.id};
+        check(!repair::connected_all_list(ng, sg, ids, lv, 4, without_sb_with_leaf),
+              "connected_all_list refuses unlearning sole shadow bridge sb anchoring C (and sl)");
+        check(repair::connected_all_list(ng, sg, ids, lv, 4, without_sl),
+              "connected_all_list allows unlearning leaf shadow node sl");
+        check(!repair::connected_all_masks(ng, sg, m_c.data(), shadow_only_entry),
+              "connected_all_masks refuses unlearning sole shadow bridge sb anchoring C");
+        uint32_t alt_ids[4] = {A, B, C, D};
+        uint8_t alt_lv[4] = {1 << 5, 1 << 5, 1 << 5, 1 << 5};
+        const auto m_alt = mask_of({A, B, C, D});
+        check(repair::connected_all_list(ng, sg, alt_ids, alt_lv, 4, shadow_only_entry),
+              "connected_all_list allows unlearning shadow bridge sb once alternate vanilla path A->B->C is learned");
+        check(repair::connected_all_masks(ng, sg, m_alt.data(), shadow_only_entry),
+              "connected_all_masks allows unlearning shadow bridge sb once alternate vanilla path A->B->C is learned");
+    }
+
     std::puts("== nothing to do");
     {
         Built b = build(v.data(), v.size(), none, false, true, false, nullptr, nullptr);

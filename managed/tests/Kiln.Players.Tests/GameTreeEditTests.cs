@@ -69,6 +69,62 @@ public sealed unsafe class GameTreeEditTests
         return SkillsNative.Ok;
     }
 
+    private static int _fakeBridgesActive = 1;
+    private static int _fakeRemoteBridgesVal = -99;
+    private static int _fakeRemoteBridgesCalls;
+    private static uint[]? _fakeDisconnected = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeBridgeState(int set, int val, int* outActive)
+    {
+        if (set != 0)
+        {
+            _fakeRemoteBridgesVal = val;
+            _fakeRemoteBridgesCalls++;
+            return SkillsNative.Ok;
+        }
+        if (outActive != null) *outActive = _fakeBridgesActive;
+        return SkillsNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeDisconnectedNative(uint entity, uint* outIds, uint capacity, uint* outCount)
+    {
+        if (_fakeDisconnected is null) return SkillsNative.NotFound;
+        *outCount = (uint)_fakeDisconnected.Length;
+        if (outIds != null)
+            for (var i = 0; i < _fakeDisconnected.Length && i < (int)capacity; ++i)
+                outIds[i] = _fakeDisconnected[i];
+        return _fakeDisconnected.Length > (int)capacity ? SkillsNative.BufferTooSmall : SkillsNative.Ok;
+    }
+
+    private static void WithFakeEx(Action body)
+    {
+        var table = (SkillsNative.TableEx*)NativeMemory.AllocZeroed((nuint)sizeof(SkillsNative.TableEx));
+        table->Base.Size = (uint)sizeof(SkillsNative.TableEx);
+        table->Base.TableVersion = 1;
+        table->Base.Define = &FakeDefine;
+        table->Base.Definitions = &FakeDefinitions;
+        table->Base.UndefineOwner = &FakeUndefine;
+        table->Base.Resource = &FakeResource;
+        table->Base.GetStatus = &FakeStatus;
+        table->DisconnectedNative = &FakeDisconnectedNative;
+        table->BridgeState = &FakeBridgeState;
+        _fakeRemoteBridgesVal = -99;
+        _fakeRemoteBridgesCalls = 0;
+        lock (Sent) Sent.Clear();
+        try
+        {
+            SkillsNative.UseForTests(&table->Base);
+            body();
+        }
+        finally
+        {
+            SkillsNative.UseForTests(null);
+            NativeMemory.Free(table);
+        }
+    }
+
     private static void WithFake(Action body)
     {
         var table = (SkillsNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(SkillsNative.Table));
@@ -335,5 +391,126 @@ public sealed unsafe class GameTreeEditTests
         Assert.Equal(2u, BitConverter.ToUInt32(leveled[1].Data, 8));
         Assert.Equal(99u, BitConverter.ToUInt32(leveled[1].Data, 12));
         Assert.Equal(3u, BitConverter.ToUInt32(Skills.GameNodeComponents(0xa598792e, 3, 7)[1].Data, 8));  // at most the node's last
+    }
+
+    [Fact]
+    public void TableEx_size_gating_handshake_bridge_property_and_disconnected_native()
+    {
+        // 1. Legacy 136-byte Table: TEx is null, BridgesActive/DisconnectedNative return null, Properties omits KeyBridges.
+        WithFake(() =>
+        {
+            _builds = 0;
+            _layoutReport = """{"layout": "0123456789abcdef", "nodes": 244, "vanillaClients": ""}""";
+            Assert.Null(SkillsNative.BridgesActive());
+            Assert.Null(SkillsNative.DisconnectedNative(new EntityId(7)));
+            var props = GameTreeGate.Properties();
+            Assert.False(props.ContainsKey(GameTreeGate.KeyBridges));
+        });
+
+        // 2. Full 256-byte TableEx: emits kiln.skilltree.bridges ("1"/"0"), Difference ignores it, SetRemoteBridges/DisconnectedNative work.
+        WithFakeEx(() =>
+        {
+            Assert.Equal(256, sizeof(SkillsNative.TableEx));
+            _builds = 0;
+            _layoutReport = """{"layout": "0123456789abcdef", "nodes": 244, "vanillaClients": ""}""";
+            _fakeBridgesActive = 1;
+            Assert.True(SkillsNative.BridgesActive());
+            var p1 = GameTreeGate.Properties();
+            Assert.Equal("1", p1[GameTreeGate.KeyBridges]);
+            Assert.Null(GameTreeGate.Difference(new Dictionary<string, string> { [GameTreeGate.KeyLayout] = "0123456789abcdef", [GameTreeGate.KeyBridges] = "0" }));
+
+            _fakeBridgesActive = 0;
+            Assert.False(SkillsNative.BridgesActive());
+            Assert.Equal("0", GameTreeGate.Properties()[GameTreeGate.KeyBridges]);
+
+            SkillsNative.SetRemoteBridges(true);
+            Assert.Equal((1, 1), (_fakeRemoteBridgesVal, _fakeRemoteBridgesCalls));
+            SkillsNative.SetRemoteBridges(false);
+            Assert.Equal((0, 2), (_fakeRemoteBridgesVal, _fakeRemoteBridgesCalls));
+            SkillsNative.SetRemoteBridges(null);
+            Assert.Equal((-1, 3), (_fakeRemoteBridgesVal, _fakeRemoteBridgesCalls));
+
+            _fakeDisconnected = [];
+            Assert.Empty(SkillsNative.DisconnectedNative(new EntityId(7))!);
+            _fakeDisconnected = [0x40u, 0x50u];
+            Assert.Equal([0x40u, 0x50u], SkillsNative.DisconnectedNative(new EntityId(7))!);
+            _fakeDisconnected = null;  // uninitialized / not found
+            Assert.Null(SkillsNative.DisconnectedNative(new EntityId(7)));
+        });
+    }
+
+    [Fact]
+    public void Client_shadow_sync_handles_bridge_handshake_revisions_entity_switch_and_world_reload()
+    {
+        var applied = new List<(uint Entity, Dictionary<uint, int> Levels)>();
+        var pushed = new List<bool?>();
+        void SetLevels(EntityId e, IReadOnlyDictionary<uint, int> lv) => applied.Add((e.Value, new Dictionary<uint, int>(lv)));
+        void PushBridges(bool? b) => pushed.Add(b);
+
+        try
+        {
+            // Start clean
+            GameShadow.ForgetClientSideCore(SetLevels, PushBridges);
+            applied.Clear();
+            pushed.Clear();
+
+            // 1. Handshake helper parsing: "1" -> true, "0" -> false, absent/null -> null.
+            Assert.True(GameShadow.HandshakeBridges(new Dictionary<string, string> { [GameTreeGate.KeyBridges] = "1" }));
+            Assert.False(GameShadow.HandshakeBridges(new Dictionary<string, string> { [GameTreeGate.KeyBridges] = "0" }));
+            Assert.Null(GameShadow.HandshakeBridges(new Dictionary<string, string>()));
+            Assert.Null(GameShadow.HandshakeBridges(null));
+
+            // 2. Remote client joins server advertising bridges "1": pushes true even before first GameShadowMessage.
+            GameShadow.ClientTickCore(true, false, new EntityId(10), serverHasKiln: true, handshakeBridges: true, SetLevels, PushBridges);
+            Assert.Equal([true], pushed);
+
+            // Blocker #2: repeated remote client ticks keep pushing active true/false (so native client_world_stopping()
+            // clearing g_remote_bridges = -1 without Network.Disconnected cannot leave stale state).
+            GameShadow.ClientTickCore(true, false, new EntityId(10), serverHasKiln: true, handshakeBridges: true, SetLevels, PushBridges);
+            Assert.Equal([true, true], pushed);
+
+            // 3. Server sends Revision 2 (bridges active) -> applied to entity 10, pushes true.
+            GameShadow.OnMessageCore(new GameShadowMessage(new Dictionary<string, int> { ["0x9001"] = 2 }, 2));
+            GameShadow.ClientTickCore(true, false, new EntityId(10), serverHasKiln: true, handshakeBridges: true, SetLevels, PushBridges);
+            Assert.Single(applied);
+            Assert.Equal(10u, applied[0].Entity);
+            Assert.Equal(2, applied[0].Levels[0x9001u]);
+            Assert.True(pushed[^1]);
+
+            // 4. Blocker #1: server sends mid-session fault (Revision 1 = bridges off) + levels for new entity 20 right
+            // as local player switches from 10 -> 20 without disconnect. Must clear old entity 10 ONLY, preserving
+            // queued _pending and _remoteBridgesMsg (false overrides handshake true)!
+            applied.Clear();
+            pushed.Clear();
+            GameShadow.OnMessageCore(new GameShadowMessage(new Dictionary<string, int> { ["0x9002"] = 1 }, 1));
+            GameShadow.ClientTickCore(true, false, new EntityId(20), serverHasKiln: true, handshakeBridges: true, SetLevels, PushBridges);
+            Assert.Equal(2, applied.Count);
+            Assert.Equal(10u, applied[0].Entity);
+            Assert.Empty(applied[0].Levels);  // cleared old entity
+            Assert.Equal(20u, applied[1].Entity);
+            Assert.Equal(1, applied[1].Levels[0x9002u]);  // queued message NOT dropped!
+            Assert.Equal([false], pushed);  // Revision 1 overrode handshakeBridges == true!
+
+            // 5. Legacy 33.x server (Revision 0) clears _remoteBridgesMsg and falls back to handshake (false when absent).
+            pushed.Clear();
+            GameShadow.OnMessageCore(new GameShadowMessage(new Dictionary<string, int> { ["0x9003"] = 1 }, 0));
+            GameShadow.ClientTickCore(true, false, new EntityId(20), serverHasKiln: true, handshakeBridges: null, SetLevels, PushBridges);
+            Assert.Equal([false], pushed);
+
+            // 6. Transition to hosting clears client player and resets override to null ONCE (no repeated null spam).
+            applied.Clear();
+            pushed.Clear();
+            GameShadow.ClientTickCore(true, isHosting: true, new EntityId(20), serverHasKiln: false, handshakeBridges: null, SetLevels, PushBridges);
+            Assert.Single(applied);
+            Assert.Equal(20u, applied[0].Entity);
+            Assert.Empty(applied[0].Levels);
+            Assert.Equal([null], pushed);
+            GameShadow.ClientTickCore(true, isHosting: true, new EntityId(20), serverHasKiln: false, handshakeBridges: null, SetLevels, PushBridges);
+            Assert.Single(pushed);  // idle/host null clear not repeated
+        }
+        finally
+        {
+            GameShadow.ForgetClientSideCore(SetLevels, PushBridges);
+        }
     }
 }

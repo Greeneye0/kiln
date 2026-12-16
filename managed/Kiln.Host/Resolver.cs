@@ -78,6 +78,11 @@ internal sealed record ResolveEnvironment(
     // This phase never constructs a mod or produces a callable grant.
     internal bool SelectingLibraryFiles { get; init; }
 
+    /// <summary>Pre-plugin file preflight: defer capability names not yet registered in <c>kiln.caps</c>
+    /// (service, plugin, and boot-phase rows) until full startup resolves after plugins load. Known-unavailable
+    /// or session-dependent rows are still rejected immediately.</summary>
+    internal bool DeferUnknownCapabilities { get; init; }
+
     /// <summary>The capability registry (<see cref="Kiln.Capabilities.Get"/> in the game): a manifest's <c>features</c>
     /// are checked against it and a refusal carries the row's reason; a session row cannot be required. Null: only
     /// <see cref="HasFeature"/> is asked, with the text the launcher's Rust port and the parity fixtures pin.</summary>
@@ -188,13 +193,13 @@ internal static class Resolver
             }
             if (env.Capability is { } capability)
             {
-                if (FeatureProblems(m, capability) is { } problems)
+                if (FeatureProblems(m, capability, env.DeferUnknownCapabilities) is { } problems)
                 {
                     Reject(c, ModState.Failed, problems);
                     continue;
                 }
             }
-            else
+            else if (!env.DeferUnknownCapabilities)
             {
                 var missing = m.Features.Where(f => !env.HasFeature(f)).ToArray();
                 if (missing.Length > 0)
@@ -310,12 +315,14 @@ internal static class Resolver
 
     /// <summary>Each of the manifest's <c>features</c> that the registry says is off, or that depends on the session,
     /// in manifest order and joined with "; "; null when all of them are fixed and available.</summary>
-    private static string? FeatureProblems(Manifest m, Func<string, Capability> capability)
+    private static string? FeatureProblems(Manifest m, Func<string, Capability> capability, bool deferUnknown = false)
     {
         List<string>? problems = null;
         foreach (var f in m.Features)
         {
             var row = capability(f);
+            if (deferUnknown && row.Reason == CapabilityReason.Unknown)
+                continue;
             string? problem = null;
             if (row.Reason == CapabilityReason.Unknown && !f.StartsWith("kiln.", StringComparison.Ordinal) &&
                 f.IndexOf('.') is var dot && dot > 0 && dot < f.Length - 1)

@@ -5,7 +5,8 @@ namespace Kiln.Host;
 
 internal sealed partial class ModManager
 {
-    internal void PreparePackageFiles() => PublishContentSources(preflight: true);
+    internal void PreparePackageFiles(bool deferUnknownCapabilities = false) =>
+        PublishContentSources(preflight: true, deferUnknownCapabilities: deferUnknownCapabilities);
 
     // A startup fingerprint is a refusal guard, never a grant. Resolve again with the actual host's
     // capabilities. Keep the verified bytes used by the loader independent of a later open by path.
@@ -139,7 +140,8 @@ internal sealed partial class ModManager
     /// HostReady (the native program reservation pass), before boot collectors, and after source changes. No stale-process fallback.</summary>
     private sealed record NativeContentRow(string Id, string Directory, string Source);
 
-    private void PublishContentSources(IReadOnlyList<ModCandidate>? replacements = null, bool preflight = false)
+    private void PublishContentSources(IReadOnlyList<ModCandidate>? replacements = null, bool preflight = false,
+        bool deferUnknownCapabilities = false)
     {
         var state = Path.Combine(Path.GetDirectoryName(_modsDirectory)!, "state");
         var file = ModFilesIndex.PathFor(state, Environment.ProcessId);
@@ -150,7 +152,8 @@ internal sealed partial class ModManager
         // Ordinary folder-only installations keep their discovery. Two folders for one id need the
         // process index as well, otherwise native readers can independently pick a rejected author.
         var candidates = EnabledCandidates();
-        var resolved = ResolveProcess(candidates, selectingLibraryFiles: preflight);
+        var resolved = ResolveProcess(candidates, selectingLibraryFiles: preflight,
+            deferUnknownCapabilities: deferUnknownCapabilities);
         if (!preflight && !_startComplete) _libraries?.FreezeNumbers(resolved.Order, _packages.LibraryPacks);
         if (preflight && _packages.Preflight is null)
         {

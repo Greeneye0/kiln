@@ -128,7 +128,9 @@ KilnResult shape_run(const KilnBuildShape* s, KilnBuildResult* result);
 
 // ---- props (props.cpp; tick thread) ----
 void props_resolve();
-void props_scale_caps();  // the kiln.caps row build.prop_scale (on_ready, then Pre until decided)
+void props_scale_caps();  // the kiln.caps row build.prop_scale (on_ready, on demand, and refresh_caps_if_needed)
+bool props_caps_settled();
+void build_mark_caps_dirty();
 KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out);
 KilnResult prop_remove(KilnEntity e);
 KilnResult props_in_box(KilnVec3 min, KilnVec3 max, uint32_t filter, KilnBuildPropInfo* out, size_t capacity,
@@ -147,6 +149,8 @@ bool terrain_budget_reserve(uint32_t read, uint32_t write);
 void terrain_budget_charge(double ms);
 bool regions_save_running(); // a confirmed load of the current world, never a count of process steps
 bool regions_lifecycle_safe(); // installed world-stop observer AND a functioning core destroy hook
+bool regions_lifecycle_safe_cached();  // cached flag (zero session lock)
+bool regions_needs_flush();            // fast check for Pre: unbound, dirty, or unguarded lifecycle
 void regions_ready();    // on_ready
 void regions_keep(const int32_t origin[3], const uint32_t dims[3]);      // tick: chunks of a committed write
 void regions_keep_blocks(const std::vector<std::array<int32_t, 3>>& origins, uint32_t edge);  // write_blocks: once a call

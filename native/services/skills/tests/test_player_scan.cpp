@@ -245,6 +245,21 @@ void random_worlds() {
     }
     std::printf("PASS 200 random worlds of 600 steps: never more than a walk, never without a recorded player\n");
 }
+void invalidate_forces_walk_and_keeps_counts() {
+    FakeWorld w;
+    PlayerScan s;
+    w.join(0);
+    check(s.step(w) == w.reference(), "first step walks");
+    check(s.step(w) == w.reference(), "second step uses records");
+    check(s.walks() == 1 && s.steps() == 2 && s.record_steps() == 2 && s.had_records(), "counts before invalidate");
+    s.invalidate();
+    check(s.walks() == 1 && s.steps() == 2 && s.record_steps() == 2, "invalidate preserves lifetime counters");
+    const KilnEntity t = w.spawn(true);  // template entity without a player record
+    const auto& got = s.step(w);
+    check(std::find(got.begin(), got.end(), t) != got.end(), "first step after invalidate walks immediately");
+    check(s.walks() == 2 && s.steps() == 3, "walk count incremented on refresh");
+    std::printf("PASS invalidate forces a fresh walk while preserving lifetime counters\n");
+}
 }  // namespace
 
 int main() {
@@ -254,6 +269,7 @@ int main() {
     without_records_every_step_walks();
     a_walk_that_could_not_run_is_tried_next_step();
     at_most_64_and_a_reset();
+    invalidate_forces_walk_and_keeps_counts();
     walks_in_a_minute();
     random_worlds();
     if (g_fail) {

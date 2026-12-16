@@ -80,8 +80,9 @@ void GameRules::clear() {
     publish_locked();
 }
 
-std::shared_ptr<const RuleSet> GameRules::get() const {
+std::shared_ptr<const RuleSet> GameRules::get(uint64_t* out_gen) const {
     std::lock_guard lk(mu_);
+    if (out_gen) *out_gen = gen_.load(std::memory_order_relaxed);
     return set_;
 }
 
@@ -102,6 +103,7 @@ void GameRules::publish_locked() {
         s->retype = s->retype || r.action == KILN_MARKER_GAME_RETYPE;
     }
     set_ = std::move(s);
+    gen_.fetch_add(1, std::memory_order_release);
 }
 
 bool GameVisibility::valid() const {

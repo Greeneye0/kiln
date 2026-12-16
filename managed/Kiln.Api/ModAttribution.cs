@@ -48,35 +48,84 @@ internal static class ModAttribution
     private static readonly AsyncLocal<FlowToken?> Flowed = new();
     // A Kiln handler inside a mod's entry has no owner. A mod it calls still needs the active entry.
     private static readonly FlowToken KilnHandler = new(null);
+    // Sentinel dictionary key inside VariantGroup representing Flowed.Value == null (distinct from KilnHandler).
+    private static readonly FlowToken NoFlow = new(null);
 
-    // Changing an AsyncLocal allocates a new execution context. Spell and combat handlers can run thousands of
-    // times under the same entry. Share only contexts that differ by this one token, keyed by the exact immutable
-    // context, never by thread or by mod alone. Any other AsyncLocal write starts a different group.
-    // The group must die with the last context. A nested weak table keyed by a live mod's token (or the
-    // permanent Kiln token) would keep the group's contexts and all their other AsyncLocal values alive.
+    // Changing an AsyncLocal allocates a new execution context. Mod ticks, spell and combat handlers can run thousands
+    // of times under the same ambient context. Share only contexts that differ by this one token, keyed by the exact
+    // immutable context, never by thread or by mod alone. Any other AsyncLocal write starts a different group.
+    // The group must die with the last context. A nested weak table keyed by a live mod's token (or a
+    // permanent sentinel token) would keep the group's contexts and all their other AsyncLocal values alive.
     private static readonly ConditionalWeakTable<ExecutionContext, VariantGroup> Variants = new();
 
     private sealed class VariantGroup
     {
-        // Shared by workers that inherited the same context. Tokens hold only weak references to mods.
-        private readonly Dictionary<FlowToken, ExecutionContext> _contexts = new();
+        // Shared by workers that inherited the same context. Immutable snapshot swapped on cold miss so
+        // hot-path TryGet lookups are completely lock-free and allocation-free. Tokens hold only weak refs to mods.
+        private Dictionary<FlowToken, ExecutionContext>? _contexts;
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryGet(FlowToken token, [NotNullWhen(true)] out ExecutionContext? context)
         {
-            lock (_contexts) return _contexts.TryGetValue(token, out context);
+            var map = Volatile.Read(ref _contexts);
+            if (map is not null) return map.TryGetValue(token, out context);
+            context = null;
+            return false;
         }
 
         internal void Cache(FlowToken previous, ExecutionContext current, FlowToken next, ExecutionContext updated)
         {
-            lock (_contexts)
+            lock (this)
             {
-                // A long-running worker may see many reloads. Prune on a miss, never on the hot path.
-                foreach (var token in _contexts.Keys)
-                    if (!ReferenceEquals(token, KilnHandler) && token.Mod is null) _contexts.Remove(token);
-                _contexts.TryAdd(previous, current);
-                _contexts.TryAdd(next, updated);
+                var old = _contexts;
+                if (old is not null && old.ContainsKey(previous) && old.ContainsKey(next)) return;
+                var fresh = new Dictionary<FlowToken, ExecutionContext>((old?.Count ?? 0) + 2, ReferenceEqualityComparer.Instance);
+                if (old is not null)
+                {
+                    // A long-running worker may see many reloads. Prune on a miss, never on the hot path.
+                    foreach (var (token, ec) in old)
+                        if (ReferenceEquals(token, KilnHandler) || ReferenceEquals(token, NoFlow) || token.Mod is not null)
+                            fresh[token] = ec;
+                }
+                fresh.TryAdd(previous, current);
+                fresh.TryAdd(next, updated);
+                Volatile.Write(ref _contexts, fresh);
             }
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static FlowToken TokenFor(ModContext mod) =>
+        Tokens.TryGetValue(mod, out var token) ? token : Tokens.GetValue(mod, static m => new FlowToken(m));
+
+    private static void SwitchFlow(FlowToken? previous, FlowToken next)
+    {
+        if (ExecutionContext.Capture() is not { } current)  // flow suppressed
+        {
+            Flowed.Value = next;
+            return;
+        }
+        if (Variants.TryGetValue(current, out var group))
+        {
+            if (group.TryGet(next, out var cached))
+            {
+                ExecutionContext.Restore(cached);
+                return;
+            }
+        }
+        else
+        {
+            group = Variants.GetOrCreateValue(current);
+            if (group.TryGet(next, out var cached))
+            {
+                ExecutionContext.Restore(cached);
+                return;
+            }
+        }
+        Flowed.Value = next;
+        var updated = ExecutionContext.Capture()!;
+        Variants.AddOrUpdate(updated, group);
+        group.Cache(previous ?? NoFlow, current, next, updated);
     }
 
     /// <summary>Makes <paramref name="mod"/> the mod this logical thread descends from (null: none: Kiln's own code), for work it
@@ -85,8 +134,12 @@ internal static class ModAttribution
     internal static FlowToken? Enter(ModContext? mod)
     {
         var previous = Flowed.Value;
-        var next = mod is null ? null : Tokens.GetValue(mod, static m => new FlowToken(m));
-        if (!ReferenceEquals(previous, next)) Flowed.Value = next;
+        var next = mod is null ? null : TokenFor(mod);
+        if (!ReferenceEquals(previous, next))
+        {
+            if (next is null) Restore(null);
+            else SwitchFlow(previous, next);
+        }
         return previous;
     }
 
@@ -94,8 +147,9 @@ internal static class ModAttribution
     internal static void Restore(FlowToken? previous)
     {
         if (ReferenceEquals(Flowed.Value, previous)) return;
-        if (previous is not null && ExecutionContext.Capture() is { } current &&
-            Variants.TryGetValue(current, out var group) && group.TryGet(previous, out var original))
+        if (ExecutionContext.Capture() is { } current &&
+            Variants.TryGetValue(current, out var group) &&
+            group.TryGet(previous ?? NoFlow, out var original))
             ExecutionContext.Restore(original);
         else
             Flowed.Value = previous;
@@ -114,24 +168,10 @@ internal static class ModAttribution
     internal static void Within(FlowToken? outer, ModContext? mod)
     {
         if (outer is null) return;
-        var next = mod is null ? KilnHandler : Tokens.GetValue(mod, static m => new FlowToken(m));
+        var next = mod is null ? KilnHandler : TokenFor(mod);
         var previous = Flowed.Value;
         if (ReferenceEquals(previous, next)) return;
-        if (previous is null || ExecutionContext.Capture() is not { } current)  // flow suppressed
-        {
-            Flowed.Value = next;
-            return;
-        }
-        var group = Variants.GetOrCreateValue(current);
-        if (group.TryGet(next, out var cached))
-        {
-            ExecutionContext.Restore(cached);
-            return;
-        }
-        Flowed.Value = next;
-        var updated = ExecutionContext.Capture()!;
-        Variants.AddOrUpdate(updated, group);
-        group.Cache(previous, current, next, updated);
+        SwitchFlow(previous, next);
     }
 
     /// <summary>Hold a published library owner until its synchronous callback returns. For an ordinary
@@ -158,14 +198,17 @@ internal static class ModAttribution
             if (verified) LibraryExecution.Verified = false;
             Within(flow, mod);
             ModContext.CurrentMod = mod;
-            SynchronizationContext.SetSynchronizationContext(LibraryExecution.InObservation ? null : context);
+            var target = LibraryExecution.InObservation ? null : context;
+            if (!ReferenceEquals(SynchronizationContext.Current, target))
+                SynchronizationContext.SetSynchronizationContext(target);
         }
 
         internal void Restore()
         {
             ModContext.CurrentMod = caller;
             if (flow is not null) ModAttribution.Restore(flow);
-            SynchronizationContext.SetSynchronizationContext(sync);
+            if (!ReferenceEquals(SynchronizationContext.Current, sync))
+                SynchronizationContext.SetSynchronizationContext(sync);
             if (verified) LibraryExecution.Verified = true;
         }
     }
@@ -233,12 +276,15 @@ internal static class ModAttribution
 
     private static AssemblyKind KindOf(Assembly assembly)
     {
-        var mark = Kinds.GetValue(assembly, static a => Classify(a) switch
+        if (!Kinds.TryGetValue(assembly, out var mark))
         {
-            AssemblyKind.Framework => FrameworkMark,
-            AssemblyKind.Kiln => KilnMark,
-            _ => OtherMark,
-        });
+            mark = Kinds.GetValue(assembly, static a => Classify(a) switch
+            {
+                AssemblyKind.Framework => FrameworkMark,
+                AssemblyKind.Kiln => KilnMark,
+                _ => OtherMark,
+            });
+        }
         return ReferenceEquals(mark, FrameworkMark) ? AssemblyKind.Framework : ReferenceEquals(mark, KilnMark) ? AssemblyKind.Kiln : AssemblyKind.Other;
     }
 

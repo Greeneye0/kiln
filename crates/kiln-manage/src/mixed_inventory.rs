@@ -368,9 +368,10 @@ pub(crate) fn rel_ignoring_case(root: &Path, rel: &str) -> Option<String> {
         .then(|| out.join("/"))
 }
 
-fn is_windows_system_dll(lower: &str) -> bool {
+fn is_windows_system_dll(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
     matches!(
-        lower,
+        lower.as_str(),
         "kernel32.dll"
             | "kernelbase.dll"
             | "ntdll.dll"
@@ -379,40 +380,73 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "gdiplus.dll"
             | "msimg32.dll"
             | "advapi32.dll"
+            | "sechost.dll"
             | "shell32.dll"
             | "shcore.dll"
+            | "shfolder.dll"
             | "shlwapi.dll"
             | "ole32.dll"
             | "oleaut32.dll"
             | "oleacc.dll"
+            | "oledlg.dll"
+            | "olepro32.dll"
             | "ws2_32.dll"
+            | "wsock32.dll"
             | "mswsock.dll"
             | "dnsapi.dll"
+            | "dhcpcsvc.dll"
+            | "dhcpcsvc6.dll"
+            | "fwpuclnt.dll"
+            | "httpapi.dll"
+            | "nlaapi.dll"
+            | "nsi.dll"
+            | "winnsi.dll"
+            | "webservices.dll"
+            | "websocket.dll"
+            | "winrnr.dll"
+            | "wship6.dll"
             | "combase.dll"
             | "comctl32.dll"
             | "comdlg32.dll"
             | "rpcrt4.dll"
             | "crypt32.dll"
+            | "cryptbase.dll"
+            | "cryptnet.dll"
+            | "cryptsp.dll"
+            | "cryptui.dll"
+            | "dpapi.dll"
+            | "msasn1.dll"
             | "bcrypt.dll"
+            | "bcryptprimitives.dll"
             | "ncrypt.dll"
+            | "ncryptsslp.dll"
+            | "schannel.dll"
             | "wintrust.dll"
+            | "wldp.dll"
             | "secur32.dll"
             | "sspicli.dll"
             | "imm32.dll"
             | "psapi.dll"
             | "setupapi.dll"
+            | "devobj.dll"
+            | "devrtl.dll"
+            | "newdev.dll"
             | "dwmapi.dll"
             | "uxtheme.dll"
             | "avrt.dll"
             | "opengl32.dll"
             | "glu32.dll"
             | "vulkan-1.dll"
+            | "d3d8.dll"
             | "d3d9.dll"
+            | "d3d9on12.dll"
             | "d3d10.dll"
             | "d3d10_1.dll"
             | "d3d11.dll"
             | "d3d11_1.dll"
             | "d3d12.dll"
+            | "ddraw.dll"
+            | "dxcore.dll"
             | "d2d1.dll"
             | "dwrite.dll"
             | "dcomp.dll"
@@ -425,6 +459,8 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "winhttp.dll"
             | "wininet.dll"
             | "urlmon.dll"
+            | "url.dll"
+            | "hlink.dll"
             | "wldap32.dll"
             | "normaliz.dll"
             | "netapi32.dll"
@@ -433,6 +469,7 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "userenv.dll"
             | "profapi.dll"
             | "wtsapi32.dll"
+            | "winsta.dll"
             | "propsys.dll"
             | "hid.dll"
             | "dsound.dll"
@@ -440,22 +477,32 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "msacm32.dll"
             | "winmmbase.dll"
             | "winspool.drv"
+            | "prntvpt.dll"
             | "imagehlp.dll"
             | "pdh.dll"
+            | "tdh.dll"
             | "wevtapi.dll"
+            | "wecapi.dll"
             | "wer.dll"
             | "faultrep.dll"
             | "mf.dll"
+            | "mfcore.dll"
             | "mfplat.dll"
             | "mfreadwrite.dll"
             | "mfuuid.dll"
+            | "msdmo.dll"
+            | "avifil32.dll"
+            | "msvfw32.dll"
             | "cabinet.dll"
+            | "lz32.dll"
             | "msi.dll"
             | "credui.dll"
             | "taskschd.dll"
             | "wlanapi.dll"
             | "sensapi.dll"
             | "rasapi32.dll"
+            | "rasman.dll"
+            | "rtutils.dll"
             | "samcli.dll"
             | "srvcli.dll"
             | "wkscli.dll"
@@ -468,6 +515,35 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "ntdsapi.dll"
             | "slc.dll"
             | "sppc.dll"
+            | "apphelp.dll"
+            | "clbcatq.dll"
+            | "coremessaging.dll"
+            | "coreuicomponents.dll"
+            | "esent.dll"
+            | "fltlib.dll"
+            | "fontsub.dll"
+            | "icm32.dll"
+            | "magnification.dll"
+            | "mlang.dll"
+            | "mscms.dll"
+            | "msxml3.dll"
+            | "msxml6.dll"
+            | "xmllite.dll"
+            | "odbc32.dll"
+            | "odbccp32.dll"
+            | "sfc.dll"
+            | "sfc_os.dll"
+            | "sxs.dll"
+            | "tapi32.dll"
+            | "usp10.dll"
+            | "vssapi.dll"
+            | "webauthn.dll"
+            | "winbio.dll"
+            | "winbrand.dll"
+            | "winscard.dll"
+            | "winusb.dll"
+            | "wintypes.dll"
+            | "bluetoothapis.dll"
             | "windowscodecs.dll"
             | "wincodec.dll"
             | "uiautomationcore.dll"
@@ -481,6 +557,8 @@ fn is_windows_system_dll(lower: &str) -> bool {
             | "twinapi.appcore.dll"
             | "x3daudio1_7.dll"
             | "xapofx1_5.dll"
+            | "xpsprint.dll"
+            | "xpsservices.dll"
     ) || lower.starts_with("vcruntime")
         || lower.starts_with("msvcp")
         || lower.starts_with("msvcr")
@@ -2381,4 +2459,83 @@ fn classify_mod_dir(dir: &Path) -> Option<(Option<Engine>, String)> {
         return Some((d.engine, d.reason));
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_system_dll_allowlist_has_zero_overlap_with_proxy_names() {
+        for proxy in engines::PROXY_NAMES {
+            assert!(
+                !is_windows_system_dll(proxy),
+                "proxy name {proxy} must not be in Windows system DLL allowlist"
+            );
+            assert!(
+                !is_windows_system_dll(&proxy.to_ascii_uppercase()),
+                "uppercase proxy name {proxy} must not be in Windows system DLL allowlist"
+            );
+        }
+    }
+
+    #[test]
+    fn windows_system_dll_recognizes_bcryptprimitives_and_case_variants() {
+        for name in [
+            "bcryptprimitives.dll",
+            "BCRYPTPRIMITIVES.DLL",
+            "BcryptPrimitives.Dll",
+            "KERNEL32.DLL",
+            "sechost.dll",
+            "SECHOST.DLL",
+            "cryptbase.dll",
+            "dpapi.dll",
+            "wsock32.dll",
+            "dxcore.dll",
+            "wintypes.dll",
+            "API-MS-WIN-CORE-SYNCH-L1-2-0.DLL",
+            "VCRUNTIME140.DLL",
+            "MSVCP140.DLL",
+        ] {
+            assert!(is_windows_system_dll(name), "expected Windows system DLL: {name}");
+        }
+        for non_system in [
+            "my_mod_companion.dll",
+            "lua54.dll",
+            "minhook.x64.dll",
+            "kiln-core.dll",
+            "d3d12core.dll",
+            "xhl_core.dll",
+            "coreclr.dll",
+        ] {
+            assert!(!is_windows_system_dll(non_system), "unexpected system DLL match: {non_system}");
+        }
+    }
+
+    #[test]
+    fn analyze_dll_dependencies_ignores_bcryptprimitives_and_catches_real_missing_companion() {
+        let ok_bytes = crate::pe::build_test_dll_with_imports(
+            &["InitMod"],
+            &[
+                ("KERNEL32.DLL", &["GetCurrentProcess"]),
+                ("BCRYPTPRIMITIVES.DLL", &["ProcessPrng"]),
+                ("sechost.dll", &["OpenSCManagerW"]),
+                ("wsock32.dll", &["WSAStartup"]),
+            ],
+            b"rust-mod-using-bcryptprimitives",
+        );
+        let deps = analyze_dll_dependencies("rust_mod.dll", &ok_bytes, &[], &[], &[]);
+        assert!(deps.missing.is_empty(), "expected no missing deps, got {:?}", deps.missing);
+
+        let missing_bytes = crate::pe::build_test_dll_with_imports(
+            &["InitMod"],
+            &[
+                ("BCRYPTPRIMITIVES.DLL", &["ProcessPrng"]),
+                ("mod_companion_helper.dll", &["HelperRun"]),
+            ],
+            b"mod-with-missing-companion",
+        );
+        let deps2 = analyze_dll_dependencies("rust_mod.dll", &missing_bytes, &[], &[], &[]);
+        assert_eq!(deps2.missing, vec!["mod_companion_helper.dll"]);
+    }
 }

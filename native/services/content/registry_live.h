@@ -18,6 +18,7 @@
 // replaced), every registry layer is replaced (a removed pack's edits leave nothing behind) and the report callback
 // rewrites registry.json. A changed edit naming a field the start never decoded is refused ("needs a restart").
 #pragma once
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
@@ -152,6 +153,10 @@ void registry_live_apply(const std::vector<RegistrySection>& sections, const reg
 // Publish registry.json after applying packs or binding drop tables, through the stage's report callback.
 // Call on the world thread with no store lock held.
 void registry_live_publish();
+// Wait for the off-tick live/late report builder to go idle (bounded). Must NOT be called under store_mutex().
+bool registry_live_flush_reports(std::chrono::milliseconds max = std::chrono::milliseconds(2000));
+// Cancel pending off-tick report work, wait for the builder to go idle, and clear live state (tests / teardown).
+void registry_live_reset();
 // A drop table seen for the first time, or whose stacks moved (drops_apply_rules after newcontent repointed them): its
 // registry layers come off the stacks they were on and go on the stacks the table has now.
 void registry_live_table(const Entry& table);

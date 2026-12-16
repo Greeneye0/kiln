@@ -103,6 +103,7 @@ feature pages; they are not worst-case runtime guarantees.
 | Hook targets and links | 512 distinct addresses; 65,536 link slots per process. Stubs are never freed; the same mod/kind/address can reuse a retired slot. | [Hook limits](../services/hooks.md#limits-and-failures). |
 | Water in a container | 1,023 charges; each charge is 64 water units. | The game's packed water value ([item blocks](item-blocks.md)). |
 | Item data | 256 records per holder/mod; 64 KiB JSON per value. Waiting records expire after 3 sessions without the item. | [Instance data](inventory.md#data-on-one-item-instancedata). |
+| Player storage | 1–64 slots/storage, 32 storages/mod, 128 storages and 1,024 page-rounded slots (128 pages) across all mods per player; 128 KiB carried / 512 KiB server document caps. | [Player storage](player-storage.md), [service contract](../services/player-storage.md). |
 | Item-data sync | 96 KiB/update, 512 items/update, 256 values/item; 4,096 items held by a client; 256 KiB/s per viewer, normally 8 updates awaiting acknowledgement. | [Save sync](../services/saves.md#on-players-games-dev27); excess follows in later updates. |
 | Affixes | 8 per item, 16 tiers per affix, 256 entries per pool. | [Affixes](affixes.md). |
 | Item attack speed factors (registry) | 8,192 items with an `items.attackSpeed` value per game process (past that the entry is refused), each 0.5–10; an action's speed is clamped to 0.5–10 in all. | [Action speed](action-speed.md), [items registry](registries/items.md). |

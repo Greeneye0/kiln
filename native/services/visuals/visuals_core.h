@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <shared_mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -251,12 +252,13 @@ private:
     };
     struct Copy {
         uint8_t* bytes = nullptr;
-        uint64_t last_used_ms = 0;
+        std::atomic<uint64_t> last_used_ms{0};
+        Copy(uint8_t* b, uint64_t t) : bytes(b), last_used_ms(t) {}
     };
 
     void reclaim_locked(uint64_t now);
 
-    mutable std::mutex                     mu_;
+    mutable std::shared_mutex              mu_;
     std::unordered_map<Key, Copy, KeyHash> copies_;
     uint64_t                               last_reclaim_ms_ = 0;
     bool                                   hit_cap_ = false;

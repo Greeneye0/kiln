@@ -74,7 +74,7 @@ internal sealed partial class LibraryRuntime
     private void ApplyNumbers(string phase)
     {
         foreach (var input in _numbers.Values)
-            if (input.Spec.Applies == phase && input.Apply()) Changed();
+            if (input.Spec.Applies == phase && input.Apply() && _owners.Count > 0) Changed();
     }
 
     internal sealed class FrozenNumber(string identity, LibraryNumber spec, ILibraryNumberWatch? watch)

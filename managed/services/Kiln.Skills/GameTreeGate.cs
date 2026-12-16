@@ -16,7 +16,7 @@ namespace Kiln;
 
 internal static unsafe class GameTreeGate
 {
-    public const string KeyLayout = "kiln.skilltree", KeyNodes = "kiln.skilltree.nodes";
+    public const string KeyLayout = "kiln.skilltree", KeyNodes = "kiln.skilltree.nodes", KeyBridges = "kiln.skilltree.bridges";
 
     private sealed record Layout(string Digest, int Nodes, string VanillaWhy);
 
@@ -64,13 +64,15 @@ internal static unsafe class GameTreeGate
     }
 
     /// <summary>What goes into HELLO and WELCOME: the layout of the tree this side's next world loads (a client: what it builds
-    /// when it joins; a server: what its world holds).</summary>
+    /// when it joins; a server: what its world holds), plus whether bidirectional shadow-to-game bridges are active.</summary>
     internal static IReadOnlyDictionary<string, string> Properties()
     {
         var own = Own();
-        return own is null
+        var d = own is null
             ? new Dictionary<string, string>()
             : new Dictionary<string, string> { [KeyLayout] = own.Digest, [KeyNodes] = own.Nodes.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+        if (SkillsNative.BridgesActive() is { } bridges) d[KeyBridges] = bridges ? "1" : "0";
+        return d;
     }
 
     /// <summary>Null when a Kiln client with these handshake properties builds this server's tree (or can't say: an older Kiln);

@@ -436,6 +436,60 @@ void bed_only_if_free() {
     check(done(ie, &re) && re.status == KILN_SURV_NO_CHANGE, "#38: his own bed is no change (status " + std::to_string(re.status) + ": " + re.reason + ")");
     bed_field(2000) = 0, beds[3001] = 0;
 }
+
+void post_gate_and_observe_anchor() {
+    // Reset world state cleanly via KILN_WORLD_STOPPING.
+    KilnWorldEvent stop_ev{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_SERVER, 1, 0x1234};
+    on_world(&stop_ev, nullptr);
+    g_events_observed.store(false);
+    t_ms = 50000;
+    KilnTickInfo ti{};
+    ti.size = sizeof ti;
+    ti.step = ++t_step;
+
+    // First on_pre anchors g_observe_from = 50000 + 10000 = 60000 even while Post is gated idle.
+    on_pre(&ti, nullptr);
+    check(g_observe_from.load() == 60000 && want_post(nullptr) == 0u,
+          "survivors: first on_pre anchors g_observe_from while want_post stays 0 when idle");
+
+    // Advance 15 seconds (past settlement window) while still idle: want_post still 0.
+    t_ms = 65000;
+    check(want_post(nullptr) == 0u, "survivors: want_post remains 0 past settlement window with no observer");
+
+    // Late observer attaches mid-session -> want_post wakes immediately (no extra 10 s delay!).
+    uint32_t ev_n = 0;
+    check(t_events(0, nullptr, 0, &ev_n) == KILN_OK && g_events_observed.load(),
+          "survivors: t_events marks observer attached");
+    check(want_post(nullptr) == 1u, "survivors: mid-session observer wakes Post immediately (anchor already elapsed)");
+    on_post(&ti, nullptr);
+    check(want_post(nullptr) == 0u, "survivors: want_post returns to 0 until next 1 s observe interval");
+    t_ms = 66000;
+    check(want_post(nullptr) == 1u, "survivors: want_post wakes again at +1000 ms");
+
+    // Active bed request wakes Post immediately even inside the 1 s observe quiet window.
+    on_post(&ti, nullptr);
+    check(want_post(nullptr) == 0u, "survivors: quiet again after observe");
+    KilnSurvivorRequest a{};
+    a.size = sizeof a;
+    a.op = KILN_SURV_OP_ASSIGN_BED;
+    a.npc_id = roster[0].npc.npc_id;
+    a.bed = 3001;
+    a.authorization = KILN_SURV_AUTH_TRUSTED_SERVER;
+    uint64_t id = 0;
+    check(t_submit(1, &a, &id) == KILN_OK, "survivors: bed request submitted");
+    ti.step = ++t_step;
+    on_pre(&ti, nullptr);
+    check(want_post(nullptr) == 1u, "survivors: in-flight bed request wakes Post immediately");
+    for (int i = 0; i < 10; ++i) {
+        KilnSurvivorResult rd{};
+        if (done(id, &rd)) break;
+        step();
+    }
+    bed_field(2000) = 0;
+    beds[3001] = 0;
+    g_events_observed.store(false);
+    on_world(&stop_ev, nullptr);
+}
 }  // namespace
 
 int main() {
@@ -446,6 +500,7 @@ int main() {
     bed_changed_in_step();
     bed_deadline_no_deadlock();
     bed_only_if_free();
+    post_gate_and_observe_anchor();
     // N4: the world refused the bed program after on_ready: survivors.assign is no longer advertised
     prog_state = KILN_PROGRAM_REFUSED;
     publish_caps();

@@ -48,6 +48,11 @@ g++ "${flags[@]}" -I"$out" "$here/buff_item_test.cpp" "$here/../verify.cpp" -o "
 # since 0.2.0-dev.31.33 fates, the creation ring, makers, the maker table, orphan counts, suspects and the cleanup's pick.
 g++ "${flags[@]}" "$here/impact_watch_test.cpp" -o "$out/impact_watch_test"
 "$out/impact_watch_test"
+# Off-tick ControlWatcher + sync_control() publish ordering & fault-safe g_on (ASan/UBSan + TSan).
+g++ "${flags[@]}" "$here/impact_watch_control_test.cpp" -o "$out/impact_watch_control_test"
+"$out/impact_watch_control_test" "$here/../impact_watch.cpp" "$here/../abilities.cpp"
+g++ "${tsan[@]}" "$here/impact_watch_control_test.cpp" -o "$out/impact_watch_control_test_tsan"
+TSAN_OPTIONS=halt_on_error=1 "$out/impact_watch_control_test_tsan" "$here/../impact_watch.cpp" "$here/../abilities.cpp"
 # The watch's headers stand alone (review of kiln#116: impact_watch.h used std::memcmp/memcpy without <cstring>).
 for h in impact_watch.h impact_settings.h; do echo "#include \"$h\"" | g++ "${flags[@]}" -fsyntax-only -x c++ -; done
 # kiln.json "impacts" (impact_settings.h, since 0.2.0-dev.31.33): the stamina LifeTime and the orphan cleanup switches.

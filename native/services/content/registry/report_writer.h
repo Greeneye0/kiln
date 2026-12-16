@@ -10,6 +10,7 @@
 #include <deque>
 #include <exception>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -18,43 +19,62 @@ namespace kc::registry {
 
 class ReportWriter {
 public:
-    enum class Job { Stage, Plan, Assets, Gate, Base, Views };
+    enum class Job { Stage, Plan, Assets, Gate, Base, Views, LiveReport };
     using Fail = std::function<void(const char* what)>;
-    explicit ReportWriter(Fail fail = {}) : fail_(std::move(fail)) {}
+    explicit ReportWriter(Fail fail = {}) : d_(std::make_shared<State>(std::move(fail))) {}
     ReportWriter(const ReportWriter&) = delete;
     ReportWriter& operator=(const ReportWriter&) = delete;
     // Runs what is pending and ends the thread. The service never destroys its writer (as the runner: a DLL detach at
     // process exit never waits for a thread); its exit step flushes it instead (flush). Tests do.
     ~ReportWriter() {
         {
-            std::lock_guard lock(mu_);
-            stopping_ = true;
-            cv_.notify_all();
+            std::lock_guard lock(d_->mu);
+            d_->stopping = true;
+            d_->cv.notify_all();
         }
         if (thread_.joinable()) thread_.join();
     }
     // Coalesce jobs of the same kind in arrival order, so a busy stage cannot starve plans or refreshes.
+    // Replaced job closures are destroyed outside d_->mu so d_->mu remains a strict leaf lock.
     void post(std::function<void()> fn, Job job = Job::Stage) {
-        std::lock_guard lock(mu_);
-        const auto queued = std::find_if(pending_.begin(), pending_.end(), [job](const auto& item) { return item.kind == job; });
-        if (queued == pending_.end()) pending_.push_back({job, std::move(fn)});
-        else queued->fn = std::move(fn);
-        if (!thread_.joinable()) thread_ = std::thread([this] { run(); });
-        cv_.notify_all();
+        std::function<void()> replaced;
+        {
+            std::lock_guard lock(d_->mu);
+            if (d_->stopping) return;
+            const auto queued = std::find_if(d_->pending.begin(), d_->pending.end(), [job](const auto& item) { return item.kind == job; });
+            if (queued == d_->pending.end()) d_->pending.push_back({job, std::move(fn)});
+            else replaced = std::exchange(queued->fn, std::move(fn));
+            if (!thread_.joinable()) {
+                auto state = d_;
+                thread_ = std::thread([state = std::move(state)] { run(state); });
+            }
+            d_->cv.notify_all();
+        }
+    }
+    // Drop queued (not yet started) jobs; any job already running finishes normally. Closures destroyed outside d_->mu.
+    void clear_pending() {
+        std::deque<Pending> dropped;
+        {
+            std::lock_guard lock(d_->mu);
+            dropped.swap(d_->pending);
+            if (!d_->running) d_->idle_cv.notify_all();
+        }
     }
     // Waits until nothing is pending or running (tests).
     void wait_idle() {
-        std::unique_lock lock(mu_);
-        idle_cv_.wait(lock, [this] { return pending_.empty() && !running_; });
+        std::unique_lock lock(d_->mu);
+        if (d_->worker_id == std::this_thread::get_id()) return;
+        d_->idle_cv.wait(lock, [this] { return d_->pending.empty() && !d_->running; });
     }
     // The same for at most `max`; false: something is still pending or running (kiln.content's exit step, which has 3 s).
     bool flush(std::chrono::milliseconds max) {
-        std::unique_lock lock(mu_);
-        return idle_cv_.wait_for(lock, max, [this] { return pending_.empty() && !running_; });
+        std::unique_lock lock(d_->mu);
+        if (d_->worker_id == std::this_thread::get_id()) return d_->pending.empty() && !d_->running;
+        return d_->idle_cv.wait_for(lock, max, [this] { return d_->pending.empty() && !d_->running; });
     }
     size_t runs() const {
-        std::lock_guard lock(mu_);
-        return runs_;
+        std::lock_guard lock(d_->mu);
+        return d_->runs;
     }
 
 private:
@@ -62,35 +82,46 @@ private:
         Job kind;
         std::function<void()> fn;
     };
-    void run() {
-        std::unique_lock lock(mu_);
+    struct State {
+        explicit State(Fail f) : fail(std::move(f)) {}
+        Fail fail;
+        mutable std::mutex mu;
+        std::condition_variable cv, idle_cv;
+        std::deque<Pending> pending;
+        std::thread::id worker_id{};
+        bool running = false, stopping = false;
+        size_t runs = 0;
+    };
+    static void run(const std::shared_ptr<State>& d) {
+        std::unique_lock lock(d->mu);
+        d->worker_id = std::this_thread::get_id();
         for (;;) {
-            cv_.wait(lock, [this] { return !pending_.empty() || stopping_; });
-            if (pending_.empty()) return;  // stopping, nothing pending
-            auto fn = std::move(pending_.front().fn);
-            pending_.pop_front();
-            running_ = true;
+            d->cv.wait(lock, [&] { return !d->pending.empty() || d->stopping; });
+            if (d->pending.empty()) {
+                d->worker_id = {};
+                return;  // stopping, nothing pending
+            }
+            auto fn = std::move(d->pending.front().fn);
+            d->pending.pop_front();
+            d->running = true;
             lock.unlock();
             try {
                 fn();
             } catch (const std::exception& e) {
-                if (fail_) fail_(e.what());
+                if (d->fail) d->fail(e.what());
             } catch (...) {
-                if (fail_) fail_("unknown exception");
+                if (d->fail) d->fail("unknown exception");
             }
+            // Destroy captured state BEFORE re-acquiring d->mu so d->mu never nests over destructors.
+            fn = {};
             lock.lock();
-            running_ = false;
-            ++runs_;
-            if (pending_.empty()) idle_cv_.notify_all();
+            d->running = false;
+            ++d->runs;
+            if (d->pending.empty()) d->idle_cv.notify_all();
         }
     }
-    Fail fail_;
-    mutable std::mutex mu_;
-    std::condition_variable cv_, idle_cv_;
+    std::shared_ptr<State> d_;
     std::thread thread_;
-    std::deque<Pending> pending_;
-    bool running_ = false, stopping_ = false;
-    size_t runs_ = 0;
 };
 
 }  // namespace kc::registry

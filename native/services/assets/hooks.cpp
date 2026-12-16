@@ -397,6 +397,9 @@ void on_cmap_after(gf::assets::kfcContentMap::AfterEvent& ev) {
     const void* game = ev.result();
     const auto reader = reinterpret_cast<uintptr_t>(ev.reader);
     if (!g_game_map.load(std::memory_order_relaxed)) note_game_map(game, reader);
+    // Idle fast-path: skip ReadGuard atomic RMWs when Kiln has no active content container or blob snapshot.
+    if (g_container_index.load(std::memory_order_acquire) == 0xFFFF || !g_content.load(std::memory_order_acquire))
+        return;
     ReadGuard g;
     const ContentSnap* cs = g_content.load(std::memory_order_acquire);
     const uint16_t index = g_container_index.load();
@@ -818,19 +821,22 @@ thread_local std::vector<PopulateCtx> tl_populate;
 
 void on_populate_before(gf::assets::uiTexturePopulate::BeforeEvent& ev) {
     const auto cache = reinterpret_cast<uintptr_t>(ev.cache);
-    if (g_ui_cache.exchange(cache) != cache) LOGI("assets: UI texture cache %p", reinterpret_cast<void*>(cache));
+    if (g_ui_cache.load(std::memory_order_relaxed) != cache && g_ui_cache.exchange(cache) != cache)
+        LOGI("assets: UI texture cache %p", reinterpret_cast<void*>(cache));
     auto* flag = reinterpret_cast<volatile uint8_t*>(cache + Y.populated);
-    const uint64_t want = g_icon_want.load();
-    if (*flag == 1 && want > g_icon_served.load()) {
+    const uint64_t want = g_icon_want.load(std::memory_order_acquire);
+    uint8_t populated = *flag;
+    if (populated == 1 && want > g_icon_served.load(std::memory_order_acquire)) {
         const uint64_t free_entries = *reinterpret_cast<volatile uint64_t*>(cache + Y.free_count);
         if (free_entries > 16) {
             *flag = 0;  // the game refills its key set from the (merged) UiTextureResource list right now
+            populated = 0;
         } else if (!g_room_warned.exchange(true)) {
             LOGW("assets: the UI texture cache has only %llu free entries: new icons wait for the next start",
                  static_cast<unsigned long long>(free_entries));
         }
     }
-    tl_populate.push_back(PopulateCtx{ev.cache, *flag != 0, want});
+    if (populated == 0) tl_populate.push_back(PopulateCtx{ev.cache, false, want});
 }
 
 void on_populate_after(gf::assets::uiTexturePopulate::AfterEvent& ev) {

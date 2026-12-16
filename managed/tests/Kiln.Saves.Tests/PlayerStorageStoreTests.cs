@@ -438,10 +438,10 @@ public sealed partial class PlayerStorageStoreTests
         {
             var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
             var old = PlayerStorageDocumentTests.Doc("join", 1);
-            old.Data["current"]!["storages"]!["mod:bag"]!["opaque"] = new string('a', 36000);
+            old.Data["current"]!["storages"]!["mod:bag"]!["opaque"] = new string('a', 72000);
             store.Join(character, new EntityId(1), "join", old.Write(8), true);
             var next = PlayerStorageDocumentTests.Storages(1);
-            next["mod:bag"]!["opaque"] = new string('b', 36000);
+            next["mod:bag"]!["opaque"] = new string('b', 72000);
             persist.Frozen = new("new", next);
             h.Save(1);
             Assert.Null(store.Carried(character));

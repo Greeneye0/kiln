@@ -20,6 +20,8 @@ bool metadata_on=false,provenance_on=false,provenance_faulted=false;
 bool damage_on=false,damage_faulted=false,clock_valid=false;
 int64_t now_ns=0;uint32_t clock_tick=0;uint64_t damage_session=0;
 uintptr_t damage_world=0;
+std::atomic<bool> g_block_tick_dirty{true};
+std::atomic<bool> g_block_caps_dirty{true};
 blocks::TerrainDamage terrain_damage;
 const KilnSettingsApi* settings=nullptr;
 DropLayouts loot_layout;
@@ -123,7 +125,7 @@ bool damage_get(void* p,const int32_t* c,uint8_t material,uint8_t* out) {
     const auto& ctx=*static_cast<Context*>(p);
     if(!ctx.damage_store || !damage_on || c[0]<0 || c[1]<0 || c[2]<0)return false;
     if(block_damage_read(ctx.damage_store,c,out,g_owner))return true;
-    damage_faulted=true;F.write=false;set_detail("building damage read faulted; restart required");return false;
+    damage_faulted=true;F.write=false;g_block_caps_dirty.store(true,std::memory_order_release);set_detail("building damage read faulted; restart required");return false;
 }
 uint32_t damage_add(void* p,const int32_t* c,uint8_t material,uint8_t amount,double expiry,uint8_t* out) {
     if(!clock_valid || damage_faulted)return KILN_BUILD_BLOCK_FAULTED;
@@ -135,7 +137,7 @@ uint32_t damage_add(void* p,const int32_t* c,uint8_t material,uint8_t amount,dou
     const auto& ctx=*static_cast<Context*>(p);
     if(!ctx.damage_store || !damage_on || c[0]<0 || c[1]<0 || c[2]<0)return KILN_BUILD_BLOCK_FAULTED;
     if(block_damage_apply(ctx.damage_store,now_ns,clock_tick,c,amount,out,g_owner))return KILN_BUILD_BLOCK_NONE;
-    damage_faulted=true;F.write=false;set_detail("building damage mutation faulted; restart required");return KILN_BUILD_BLOCK_FAULTED;
+    damage_faulted=true;F.write=false;g_block_caps_dirty.store(true,std::memory_order_release);set_detail("building damage mutation faulted; restart required");return KILN_BUILD_BLOCK_FAULTED;
 }
 KilnResult prepare(blocks::Source& src,Context& c,uint32_t& why) {
     if(!tick_thread()){why=KILN_BUILD_BLOCK_WRONG_THREAD;return KILN_ERR_WRONG_THREAD;}
@@ -190,20 +192,32 @@ void report(const KilnCapsApi* caps,size_t index,const char* name,bool qualified
     if(caps->report(g_owner,kstr(name),state,reason,kstr(text))==KILN_OK)old={true,state,reason,text};
 }
 }
+void block_mark_tick_dirty() { g_block_tick_dirty.store(true, std::memory_order_release); }
 void block_world_closed() {
     terrain_damage.clear();loot_carry.clear();damage_session=0;damage_world=0;clock_valid=false;
+    g_block_tick_dirty.store(true,std::memory_order_release);
+    g_block_caps_dirty.store(true,std::memory_order_release);
     // Fault latches are process-wide: another hosted world cannot prove interrupted engine locks recovered.
 }
 void block_tick(const KilnTickInfo* tick) {
     clock_valid=false;
     if(!tick || tick->clock_period<=0 || tick->clock==UINT32_MAX ||
        tick->clock>static_cast<uint64_t>((INT64_MAX-20000000000LL)/tick->clock_period))return;
-    KilnSessionInfo s{};s.size=sizeof s;
-    if(!g_api->session || g_api->session(&s)!=KILN_OK || !s.worlds[KILN_WORLD_SERVER] || !s.sessions[KILN_WORLD_SERVER]) {
-        block_world_closed();return;
+    const uintptr_t sw=server_world();
+    if(!sw) {
+        if(damage_world || damage_session || !loot_carry.empty() || !terrain_damage.empty())block_world_closed();
+        return;
     }
-    if(damage_session!=s.sessions[KILN_WORLD_SERVER] || damage_world!=s.worlds[KILN_WORLD_SERVER]){terrain_damage.clear();loot_carry.clear();}
-    damage_session=s.sessions[KILN_WORLD_SERVER];damage_world=s.worlds[KILN_WORLD_SERVER];
+    const bool has_state=!loot_carry.empty() || !terrain_damage.empty();
+    if(has_state || g_block_tick_dirty.load(std::memory_order_acquire) || sw!=damage_world || !damage_session) {
+        KilnSessionInfo s{};s.size=sizeof s;
+        if(!g_api->session || g_api->session(&s)!=KILN_OK || !s.worlds[KILN_WORLD_SERVER] || !s.sessions[KILN_WORLD_SERVER]) {
+            block_world_closed();return;
+        }
+        if(damage_session!=s.sessions[KILN_WORLD_SERVER] || damage_world!=s.worlds[KILN_WORLD_SERVER]){terrain_damage.clear();loot_carry.clear();}
+        damage_session=s.sessions[KILN_WORLD_SERVER];damage_world=s.worlds[KILN_WORLD_SERVER];
+        if(s.lifecycle)g_block_tick_dirty.store(false,std::memory_order_release);
+    }
     now_ns=tick->clock_period*static_cast<int64_t>(tick->clock);clock_tick=tick->clock;clock_valid=true;
 }
 void block_ready() {
@@ -255,6 +269,16 @@ void block_caps() {
     row(6,"build.break_drops",drops_on,drops_why.c_str(),drops_on);
     row(7,"build.break_terrain",F.read && F.write && metadata_on && provenance_on,"qualified provenance, metadata or guarded writer missing",false);
 }
+bool block_caps_settled() {
+    if(!reported_caps || !reported_world || !reported_session)return false;
+    for(const auto& r:cap_reports)
+        if(!r.valid || r.state==KILN_CAP_PENDING)return false;
+    return true;
+}
+bool block_consume_caps_dirty() {
+    return g_block_caps_dirty.load(std::memory_order_acquire) &&
+           g_block_caps_dirty.exchange(false,std::memory_order_acq_rel);
+}
 KilnResult KILN_CALL block_at(KilnVec3 p,KilnBuildBlockInfo* out) {
     if(!out || out->size<sizeof *out)return KILN_ERR_INVALID_ARGUMENT;
     try {
@@ -293,6 +317,7 @@ KilnResult break_box_owned(KilnOwner owner,const KilnBuildBreak* q,KilnBuildBrea
 bool block_base_available() { return provenance_on && !provenance_faulted; }
 void block_base_fault() {
     provenance_faulted=true;F.write=false;
+    g_block_caps_dirty.store(true,std::memory_order_release);
     set_detail("baked-world read faulted; restart required before further world edits");
 }
 } // namespace kb

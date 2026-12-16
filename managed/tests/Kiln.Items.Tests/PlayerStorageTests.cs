@@ -85,13 +85,126 @@ public sealed class PlayerStorageTests
     }
 
     [Fact]
-    public void AModHasEightStoragesAtMost()
+    public void AModHasThirtyTwoStoragesAtMost()
     {
         using var r = new Run();
-        for (var i = 0; i < 8; i++) r.Register($"bag{i}", 8);
-        var ninth = Assert.Throws<InvalidOperationException>(() => r.Register("bag8", 8));
-        Assert.Contains("8", ninth.Message);
+        for (var i = 0; i < 32; i++) r.Register($"bag{i}", 8);
+        var next = Assert.Throws<InvalidOperationException>(() => r.Register("bag32", 8));
+        Assert.Contains("32", next.Message);
         r.Register("bag0", 8, mod: Mod("other"));  // another mod's key of the same name is its own
+    }
+
+    [Fact]
+    public void SharedBudgetRefusalListsPerModSlotUsageSortedAndIncludesRequestingMod()
+    {
+        using var r = new Run();
+        var alicerce = Mod("alicerce");
+        var grimoire = Mod("grimoire");
+        var bags = Mod("bags");
+        for (var i = 0; i < 10; i++) r.Register($"comp{i}", 64, mod: alicerce); // 640 slots
+        for (var i = 0; i < 5; i++) r.Register($"pouch{i}", 64, mod: bags);     // 320 slots
+        r.Register("tome", 64, mod: grimoire);                                   // 64 slots -> total 1024
+        var ex = Assert.Throws<InvalidOperationException>(() => r.Register("spells", 9, mod: grimoire));
+        Assert.Contains("1024", ex.Message);
+        Assert.Contains("128 pages", ex.Message);
+        Assert.Contains("requested 16 slots (2 pages)", ex.Message);
+        Assert.Contains("1024/1024 slots", ex.Message);
+        var iAlicerce = ex.Message.IndexOf("alicerce: 640 slots (10 storages)", StringComparison.Ordinal);
+        var iBags = ex.Message.IndexOf("bags: 320 slots (5 storages)", StringComparison.Ordinal);
+        var iGrimoire = ex.Message.IndexOf("grimoire: 64 slots (1 storage)", StringComparison.Ordinal);
+        Assert.True(iAlicerce >= 0 && iBags > iAlicerce && iGrimoire > iBags, ex.Message);
+    }
+
+    [Fact]
+    public void FormatBudgetRefusalSortsBySlotsDescThenOrdinalModAndHandlesTruncationThresholdCleanly()
+    {
+        // Tie-break: equal slot volumes sort by ordinal mod id.
+        var tied = new Dictionary<string, (int Storages, int Slots)>(StringComparer.Ordinal)
+        {
+            ["zeta"] = (1, 64),
+            ["alpha"] = (2, 64),
+            ["heavy"] = (4, 256),
+        };
+        var msg = PlayerStorageRuntime.FormatBudgetRefusal("beta:bag", 8, tied);
+        var iHeavy = msg.IndexOf("heavy: 256 slots", StringComparison.Ordinal);
+        var iAlpha = msg.IndexOf("alpha: 64 slots", StringComparison.Ordinal);
+        var iZeta = msg.IndexOf("zeta: 64 slots", StringComparison.Ordinal);
+        Assert.True(iHeavy >= 0 && iAlpha > iHeavy && iZeta > iAlpha, msg);
+
+        // Exact threshold + 1 (9 mods) where the requesting mod is 9th: shifted into primary list, NO "+0 more" suffix!
+        var nine = new Dictionary<string, (int Storages, int Slots)>(StringComparer.Ordinal);
+        for (var i = 0; i < PlayerStorageRuntime.MaxUsageModsShown; i++)
+            nine[$"top{i:d2}"] = (2, 128 - i * 8);
+        nine["requester"] = (1, 8);
+        var exactBoundary = PlayerStorageRuntime.FormatBudgetRefusal("requester:spells", 8, nine);
+        Assert.Contains("requester: 8 slots (1 storage)", exactBoundary);
+        Assert.DoesNotContain("+0 more", exactBoundary);
+        Assert.DoesNotContain(" more (", exactBoundary);
+
+        // Threshold + 2 (10 mods) where the requesting mod is 10th: shifted into primary list, "+1 more" for remaining.
+        nine["otherlow"] = (1, 16);
+        var tenWithReq = PlayerStorageRuntime.FormatBudgetRefusal("requester:spells", 8, nine);
+        Assert.Contains("requester: 8 slots (1 storage)", tenWithReq);
+        Assert.Contains("+1 more (16 slots)", tenWithReq);
+    }
+
+    private static int _listCalls;
+    private static uint _listMode; // 0 = valid with retry + bogus rows filtered, 1 = got > cap
+
+    [Fact]
+    public unsafe void TryListUsageRetriesBoundedAndFiltersInvalidOrUnregisteredRows()
+    {
+        using var r = new Run();
+        _listCalls = 0;
+        _listMode = 0;
+        var table = *StorageNative.T;
+        table.List = &FakeUsageList;
+        var usage = new Dictionary<string, (int Storages, int Slots)>(StringComparer.Ordinal);
+        Assert.True(PlayerStorageRuntime.TryListUsageForPlayer(&table, 1, usage));
+        Assert.Equal(2, _listCalls);
+        Assert.Equal((1, 16), usage["nativeplug"]); // 9 slots rounds up to 16; unregistered/oversized rows skipped
+        Assert.False(usage.ContainsKey("parkedonly"));
+        Assert.False(usage.ContainsKey("oversized"));
+
+        _listCalls = 0;
+        _listMode = 1; // got > cap must fail safely instead of reading out of bounds
+        usage.Clear();
+        Assert.False(PlayerStorageRuntime.TryListUsageForPlayer(&table, 1, usage));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int FakeUsageList(uint player, StorageNative.State* rows, uint capacity, uint* count)
+    {
+        _listCalls++;
+        if (_listMode == 1)
+        {
+            *count = capacity + 5;
+            return StorageNative.Ok;
+        }
+        if (capacity < 70)
+        {
+            *count = 70;
+            return StorageNative.BufferTooSmall;
+        }
+        *count = 3;
+        rows[0] = default;
+        rows[0].Size = (uint)sizeof(StorageNative.State);
+        rows[0].Handle = 1;
+        rows[0].Slots = 9;
+        StorageNative.SetText(rows[0].Key, StorageNative.KeyMax, "nativeplug:bag");
+
+        rows[1] = default;
+        rows[1].Size = (uint)sizeof(StorageNative.State);
+        rows[1].Handle = 0; // parked / temp holder: ignored
+        rows[1].Slots = 64;
+        StorageNative.SetText(rows[1].Key, StorageNative.KeyMax, "parkedonly:bag");
+
+        rows[2] = default;
+        rows[2].Size = (uint)sizeof(StorageNative.State);
+        rows[2].Handle = 2;
+        rows[2].Slots = StorageNative.MaxSlots + 1; // over MaxSlots: ignored
+        StorageNative.SetText(rows[2].Key, StorageNative.KeyMax, "oversized:bag");
+        return StorageNative.Ok;
     }
 
     [Fact]

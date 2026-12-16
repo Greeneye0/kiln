@@ -880,6 +880,33 @@ static void test_types(const EmfApi& t) {
     g_side = KILN_SIDE_CLIENT;
     markers_world_stopping(KILN_WORLD_CLIENT);
     CHECK(t.marker_types(nullptr, 0) == 0);
+    // Zero-mod idle gating: markers_on_ready(false) leaves client game-row type capture off, so markers_after_step
+    // does not poll kiln.markers.map; markers_on_ready(true) polls once per 1000 ms (< kSnapshotKeepMs = 2000 ms).
+    fresh();
+    markers_on_ready(false);
+    row.marker.type = 456;
+    game_rows.push_back(row);
+    markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    game_rows.clear();
+    CHECK(t.marker_types(nullptr, 0) == 0);
+    fresh();
+    markers_on_ready(true);
+    row.marker.type = 456;
+    game_rows.push_back(row);
+    markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    game_rows.clear();
+    row.marker.type = 789;
+    game_rows.push_back(row);
+    clock_ms += 500;
+    markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    game_rows.clear();
+    CHECK(t.marker_types(out, 4) == 1 && out[0].id == 456);
+    row.marker.type = 789;
+    game_rows.push_back(row);
+    clock_ms += 500;
+    markers_after_step(reinterpret_cast<EmfWorld*>(worlds[KILN_WORLD_CLIENT]), KILN_WORLD_CLIENT);
+    game_rows.clear();
+    CHECK(t.marker_types(out, 4) == 2 && out[0].id == 456 && out[1].id == 789);
 }
 
 // ---------------------------------------------------------------------------------------------- server markers ---

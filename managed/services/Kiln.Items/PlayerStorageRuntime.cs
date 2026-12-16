@@ -107,13 +107,164 @@ internal static unsafe class PlayerStorageRuntime
         var why = rc switch
         {
             StorageNative.InvalidArgument => $"kiln.items.storage refused {storage.FullKey}: another mod or plugin has the key, or an argument is bad",
-            StorageNative.Unavailable => $"kiln.items.storage refused {storage.FullKey}: a limit is reached ({StorageNative.MaxPerMod} storages per mod, " +
-                                         $"{StorageNative.MaxSlotsPlayer} slots for all storages together, each storage counted in whole 8-slot pages: at most 32 pages)",
+            StorageNative.Unavailable => BudgetRefusal(t, storage),
             StorageNative.Revoked => $"{storage.Mod?.Info.Id ?? "the mod"} is unloading",
             _ => $"kiln.items.storage refused {storage.FullKey} ({rc})",
         };
         if (!throwing) return Refuse(storage, why);
         throw rc == StorageNative.InvalidArgument ? new ArgumentException(why) : new InvalidOperationException(why);
+    }
+
+    internal const int MaxUsageModsShown = 8;
+
+    private static int PageSlots(int slots) => ((slots + 7) / 8) * 8;
+
+    private static string ModIdOf(string fullKey)
+    {
+        var colon = fullKey.IndexOf(':');
+        return colon > 0 ? fullKey[..colon] : fullKey;
+    }
+
+    private static string BudgetRefusal(StorageNative.Table* t, PlayerStorage storage)
+    {
+        var usage = TryListUsage(t, out var listed) && listed.Count > 0 ? listed : ManagedUsageSnapshot();
+        return FormatBudgetRefusal(storage.FullKey, storage.Slots, usage);
+    }
+
+    private static Dictionary<string, (int Storages, int Slots)> ManagedUsageSnapshot()
+    {
+        var usage = new Dictionary<string, (int Storages, int Slots)>(StringComparer.Ordinal);
+        lock (Gate)
+        {
+            foreach (var s in Registered)
+            {
+                if (s.Handle == 0 || s.Mod is { Alive: false } || s.Slots is < 1 or > StorageNative.MaxSlots) continue;
+                var mod = s.Mod?.Info.Id ?? ModIdOf(s.FullKey);
+                var rounded = PageSlots(s.Slots);
+                usage.TryGetValue(mod, out var prev);
+                usage[mod] = (prev.Storages + 1, prev.Slots + rounded);
+            }
+        }
+        return usage;
+    }
+
+    internal static bool TryListUsage(StorageNative.Table* t, out Dictionary<string, (int Storages, int Slots)> usage)
+    {
+        usage = new Dictionary<string, (int Storages, int Slots)>(StringComparer.Ordinal);
+        if (t == null || !Game.IsTickThread) return false;
+        try
+        {
+            if (!Players.Available) return false;
+            foreach (var player in Players.All)
+            {
+                if (!player.InGame || player.Entity.IsNone) continue;
+                if (TryListUsageForPlayer(t, player.Entity.Value, usage)) return true;
+                usage.Clear();
+            }
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        {
+            usage.Clear();
+        }
+        return false;
+    }
+
+    internal static bool TryListUsageForPlayer(StorageNative.Table* t, uint player, Dictionary<string, (int Storages, int Slots)> usage)
+    {
+        const uint maxCap = 4096u;
+        var cap = 64u;
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            var buf = new StorageNative.State[cap];
+            uint got = 0;
+            int rc;
+            fixed (StorageNative.State* ptr = buf)
+            {
+                ptr[0].Size = (uint)sizeof(StorageNative.State);
+                rc = t->List(player, ptr, cap, &got);
+                if (rc == StorageNative.Ok)
+                {
+                    if (got > cap) return false;
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    for (var i = 0; i < got; i++)
+                    {
+                        var row = ptr[i];
+                        if (row.Handle == 0 || row.Slots == 0 || row.Slots > StorageNative.MaxSlots) continue;
+                        var key = StorageNative.Text(row.Key, StorageNative.KeyMax);
+                        if (key.Length == 0 || !seen.Add(key)) continue;
+                        var mod = ModIdOf(key);
+                        var rounded = PageSlots((int)row.Slots);
+                        usage.TryGetValue(mod, out var prev);
+                        usage[mod] = (prev.Storages + 1, prev.Slots + rounded);
+                    }
+                    return true;
+                }
+            }
+            if (rc == StorageNative.BufferTooSmall && got > cap && got <= maxCap)
+            {
+                cap = got;
+                continue;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    internal static string FormatBudgetRefusal(string fullKey, int slots, IReadOnlyDictionary<string, (int Storages, int Slots)> usage)
+    {
+        var maxPages = StorageNative.MaxSlotsPlayer / 8;
+        var need = PageSlots(Math.Clamp(slots, 1, StorageNative.MaxSlots));
+        var needPages = need / 8;
+        var header = $"kiln.items.storage refused {fullKey}: a limit is reached ({StorageNative.MaxPerMod} storages per mod, " +
+                     $"{StorageNative.MaxStorages} storages and {StorageNative.MaxSlotsPlayer} slots for all storages together, " +
+                     $"each storage counted in whole 8-slot pages: at most {maxPages} pages); " +
+                     $"requested {need} slots ({needPages} {(needPages == 1 ? "page" : "pages")})";
+        if (usage.Count == 0) return header;
+
+        var requestingMod = ModIdOf(fullKey);
+        var ordered = usage
+            .Select(kv => (Mod: kv.Key, kv.Value.Storages, kv.Value.Slots))
+            .OrderByDescending(x => x.Slots)
+            .ThenBy(x => x.Mod, StringComparer.Ordinal)
+            .ToList();
+        var totalSlots = 0L;
+        var totalStorages = 0;
+        foreach (var item in ordered)
+        {
+            totalSlots += item.Slots;
+            totalStorages += item.Storages;
+        }
+
+        List<(string Mod, int Storages, int Slots)> shown;
+        List<(string Mod, int Storages, int Slots)> remaining;
+        if (ordered.Count <= MaxUsageModsShown)
+        {
+            shown = ordered;
+            remaining = [];
+        }
+        else
+        {
+            shown = ordered.GetRange(0, MaxUsageModsShown);
+            remaining = ordered.GetRange(MaxUsageModsShown, ordered.Count - MaxUsageModsShown);
+            var reqIdx = remaining.FindIndex(x => string.Equals(x.Mod, requestingMod, StringComparison.Ordinal));
+            if (reqIdx >= 0)
+            {
+                shown.Add(remaining[reqIdx]);
+                remaining.RemoveAt(reqIdx);
+            }
+        }
+
+        var parts = new List<string>(shown.Count + (remaining.Count > 0 ? 1 : 0));
+        foreach (var x in shown)
+            parts.Add($"{x.Mod}: {x.Slots} slots ({x.Storages} {(x.Storages == 1 ? "storage" : "storages")})");
+        if (remaining.Count > 0)
+        {
+            var restSlots = 0L;
+            foreach (var x in remaining) restSlots += x.Slots;
+            parts.Add($"+{remaining.Count} more ({restSlots} slots)");
+        }
+        return $"{header}; in use: {totalSlots}/{StorageNative.MaxSlotsPlayer} slots across {totalStorages} " +
+               $"{(totalStorages == 1 ? "storage" : "storages")} ({string.Join(", ", parts)})";
     }
 
     private static bool Refuse(PlayerStorage storage, string why)
@@ -186,7 +337,7 @@ internal static unsafe class PlayerStorageRuntime
     {
         var t = Require("Items.PlayerStorages.Of");
         var cap = 16u;
-        while (true)
+        for (var attempt = 0; attempt < 6; attempt++)
         {
             var buf = new StorageNative.State[cap];
             uint n = 0;
@@ -197,6 +348,7 @@ internal static unsafe class PlayerStorageRuntime
                 rc = t->List(player.Value, p, cap, &n);
                 if (rc == StorageNative.Ok)
                 {
+                    if (n > cap) throw new InvalidOperationException($"Items.PlayerStorages.Of returned {n} rows for buffer {cap}");
                     var list = new List<PlayerStorageInfo>((int)n);
                     for (var i = 0; i < n; i++)
                     {
@@ -209,10 +361,11 @@ internal static unsafe class PlayerStorageRuntime
                     return list;
                 }
             }
-            if (rc == StorageNative.BufferTooSmall && n > cap && cap < 4096) { cap = n; continue; }
+            if (rc == StorageNative.BufferTooSmall && n > cap && n <= 4096) { cap = n; continue; }
             if (rc == StorageNative.NotFound) return [];
             throw new InvalidOperationException($"Items.PlayerStorages.Of failed ({rc})");
         }
+        throw new InvalidOperationException("Items.PlayerStorages.Of failed (retries exhausted)");
     }
 
     /// <summary>A player's session ended (left, or the world stopped; null: every player's): Activate forgets the stacks it

@@ -53,6 +53,7 @@ struct ChatLine {
     std::string text;
 };
 std::deque<ChatLine> g_lines;
+std::atomic<bool> g_cmd_pending{false};
 bool g_lines_told = false;  // the overflow below was logged for the lines now waiting (g_mutex, like g_lines)
 struct ChatReg {
     Mod* mod;
@@ -524,6 +525,7 @@ bool KILN_CALL on_chat_line(const KilnChatMessage* msg, void*) {
                     return true;
                 }
                 g_queue.push_back(run);
+                g_cmd_pending.store(true, std::memory_order_release);
                 return true;  // consumed: nobody else sees the command line
             }
         }
@@ -538,6 +540,7 @@ bool KILN_CALL on_chat_line(const KilnChatMessage* msg, void*) {
             for (char& ch : t)
                 if (static_cast<unsigned char>(ch) < 0x20) ch = '?';
             g_lines.push_back({msg->sender.account, msg->sender.entity, t});
+            g_cmd_pending.store(true, std::memory_order_release);
         }
     }
     return false;
@@ -578,6 +581,7 @@ void KILN_CALL on_kiln_command(const KilnChatCommandRequest* r, KilnChatCommandR
     std::lock_guard lock(g_mutex);
     if (g_queue.size() >= 256) return end(KILN_CHAT_COMMAND_REPLY_REFUSED, "too many commands are waiting");
     g_queue.push_back(std::move(run));
+    g_cmd_pending.store(true, std::memory_order_release);
 }
 
 }  // namespace
@@ -627,6 +631,7 @@ void commands_world_stopping(uint8_t kind) {
             gone.push_back(run);
             return true;
         });
+        g_cmd_pending.store(!g_queue.empty() || !g_lines.empty(), std::memory_order_release);
     }
     for (auto& run : gone) finish_run(run, "the world it was meant for is gone");
 }
@@ -668,11 +673,12 @@ void commands_poll_files() {
         run->sender.admin = 1;
         logf(KILN_LOG_INFO, "[cmd] > %s (emf\\commands.txt)", line.c_str());
         g_queue.push_back(run);
+        g_cmd_pending.store(true, std::memory_order_release);
     }
 }
 
 void commands_after_step(EmfWorld* w, uint8_t kind) {
-    if (kind != EMF_WORLD_SERVER) return;
+    if (kind != EMF_WORLD_SERVER || !g_cmd_pending.load(std::memory_order_acquire)) return;
     std::deque<std::shared_ptr<CommandRun>> runs;
     std::deque<ChatLine> lines;
     std::vector<ChatReg*> regs;
@@ -680,6 +686,7 @@ void commands_after_step(EmfWorld* w, uint8_t kind) {
         std::lock_guard lock(g_mutex);
         runs.swap(g_queue);
         lines.swap(g_lines);
+        g_cmd_pending.store(false, std::memory_order_release);
         g_lines_told = false;  // drained: the next overflow is logged again
         for (const auto& r : g_chat_regs)
             if (!r->dead) regs.push_back(r.get());

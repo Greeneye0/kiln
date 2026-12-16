@@ -87,6 +87,8 @@ pub enum Check {
     StartupLoader,
     /// Unified component inventory findings (mixed replacement proxies, unverified chaining, missing companions, unresolved loader names).
     MixedComponents,
+    /// Kiln runtime or `.NET` runtime DLLs accidentally imported into the Mods Library.
+    RuntimeInLibrary,
 }
 
 /// Who carries a fix out.
@@ -177,7 +179,7 @@ pub struct Fix {
 pub struct DoctorFinding {
     /// Stable IDs include `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
     /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`, `mixed-components`,
-    /// `mod-cook`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
+    /// `mod-cook`, `community-libraries`, `community-libraries-dedicated`, `community-libraries-fixture` and `runtime-in-library`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -383,6 +385,7 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
         findings.extend(unlisted_mods_finding(found));
     }
     findings.extend(incomplete_emf_finding(found));
+    findings.extend(check_runtime_in_library(input.dirs));
     if !running && install.kind == GameKind::Client {
         findings.extend(check_startup_loader(input, log_boot.as_ref()));
     }
@@ -1588,6 +1591,97 @@ fn incomplete_emf_finding(found: &crate::found::FoundReport) -> Option<DoctorFin
     })
 }
 
+fn entry_is_runtime_dll(entry: &crate::library::LibraryEntry) -> Option<String> {
+    if entry.versions.is_empty() {
+        return None;
+    }
+    if crate::library::classify_runtime_dll_name(&entry.name).is_some() {
+        return Some(entry.name.clone());
+    }
+    for v in &entry.versions {
+        if let Some(dlls) = v.manifest.as_ref().and_then(|m| m.get("dlls")).and_then(|d| d.as_array()) {
+            for dll in dlls {
+                if let Some(rel) = dll.as_str()
+                    && let Some(fname) = Path::new(rel).file_name().and_then(|n| n.to_str())
+                    && crate::library::classify_runtime_dll_name(fname).is_some()
+                {
+                    return Some(fname.to_string());
+                }
+            }
+        }
+        if let Ok(rd) = std::fs::read_dir(&v.folder) {
+            for e in rd.flatten() {
+                if e.file_type().is_ok_and(|ft| ft.is_file()) {
+                    let fname = e.file_name().to_string_lossy().into_owned();
+                    if crate::library::classify_runtime_dll_name(&fname).is_some() {
+                        return Some(fname);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn check_runtime_in_library(dirs: &DataDirs) -> Option<DoctorFinding> {
+    let mut found = Vec::new();
+    for kind in [ModKind::Native, ModKind::Plugin] {
+        let Ok(entries) = crate::library::list(dirs, Some(kind)) else {
+            continue;
+        };
+        for entry in entries {
+            if let Some(name) = entry_is_runtime_dll(&entry) {
+                found.push(name);
+            }
+        }
+    }
+    if found.is_empty() {
+        return None;
+    }
+    found.sort_by(|a, b| a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase()).then_with(|| a.cmp(b)));
+    found.dedup();
+    let count = found.len();
+    let mut sample = found.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    if count > 5 {
+        sample.push_str(&format!(" (+{} more)", count - 5));
+    }
+    let title = if count == 1 {
+        "1 Kiln or .NET runtime DLL is in your Mods Library.".to_string()
+    } else {
+        format!("{count} Kiln or .NET runtime DLLs are in your Mods Library.")
+    };
+    let text = format!(
+        "{sample}. These are Kiln or .NET runtime files, not mods (usually from dropping a Kiln runtime or server pack zip onto Mods). \
+         Remove them from the Mods Library or run Clean up on the Mods page; install or update Kiln on the Runtime page instead."
+    );
+    let mut args = BTreeMap::new();
+    args.insert("count".into(), count.to_string());
+    args.insert("mods".into(), sample);
+    let mut token_parts = vec!["runtime-in-library".to_string()];
+    token_parts.extend(found);
+    Some(DoctorFinding {
+        id: "runtime-in-library".into(),
+        check: Check::RuntimeInLibrary,
+        level: Level::Warning,
+        title,
+        text,
+        args,
+        fix: Some(Fix {
+            kind: FixKind::Page,
+            action: None,
+            changes: Vec::new(),
+            lines: Vec::new(),
+            undo: false,
+            game_closed: false,
+            version: None,
+            page: Some("/".into()),
+            steps: Vec::new(),
+            token: token_of(&token_parts),
+            blocked: None,
+        }),
+    })
+}
+
 fn steam_system32_finding() -> DoctorFinding {
     DoctorFinding {
         id: "steam-prefers-system32".into(),
@@ -2300,6 +2394,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::IncompleteEmfMods => "replace incomplete EMF mods",
                 Check::StartupLoader => "check startup loader",
                 Check::MixedComponents => "review mixed loader components",
+                Check::RuntimeInLibrary => "clean up runtime DLLs in the Library",
             };
             format!("{label} ({})", f.id)
         })

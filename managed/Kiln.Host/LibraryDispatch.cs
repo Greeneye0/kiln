@@ -247,8 +247,11 @@ internal sealed partial class LibraryRuntime
                 var failed = Handler == null;
                 Detach();
                 if (!Target.Links.Any(link => link.User == User))
+                {
                     (User.LastRemoval ??= new(StringComparer.Ordinal))[Target.Declaration.Id] =
                         new(Target.Provider.Generation, Serial, failed);
+                    User.Runtime.Changed();
+                }
                 syncNative = Target.GameFunction && Target.NativeGeneration != 0 && !Target.NativeRetired;
             }
             if (syncNative) User.Runtime.SyncDynamicMember(Target);
@@ -264,6 +267,7 @@ internal sealed partial class LibraryRuntime
             var id = Target.Declaration.Id;
             if (Removed && User.LastRemoval is { } rows && rows.TryGetValue(id, out var prior) && prior.Serial == Serial)
                 rows[id] = prior with { Failed = true };
+            User.Runtime.Changed();
         }
 
         internal override void Detach()
@@ -320,6 +324,7 @@ internal sealed partial class LibraryRuntime
         Observation? source;
         var provider = member.Provider;
         bool ownedRule;
+        bool callerChanged;
         lock (_gate)
         {
             var status = Admit(right, world);
@@ -344,15 +349,15 @@ internal sealed partial class LibraryRuntime
                 status = LibraryStatus.Unavailable;
             if (status != LibraryStatus.Success)
             {
-                if (member.LastStatus != status || member.Refusals == 0) Changed();
+                var changed = status is LibraryStatus.Reentrant or LibraryStatus.DepthExceeded ||
+                    member.LastStatus != status || member.LastCaller != right.User.Id || member.Refusals == 0;
                 member.Refusals++;
                 member.LastCaller = right.User.Id;
                 member.LastStatus = status;
                 if (status is LibraryStatus.Reentrant or LibraryStatus.DepthExceeded)
-                {
                     member.LastCallRefusal = CaptureRefusal(member, right.User.Id, status);
-                    Changed();
-                }
+                if (changed) Changed();
+                else Counted();
                 return new(status);
             }
             implementation = member.Call;
@@ -360,6 +365,7 @@ internal sealed partial class LibraryRuntime
             snapshot = member.Chain;
             if (member.GameFunction)
                 gameSnapshot = new(member.GameBefore, member.GameOverrides, member.GameAfter, member.GameObserve);
+            callerChanged = member.LastCaller != right.User.Id;
             member.Calls++;
             member.LastCaller = right.User.Id;
             ownedRule = inputs is null && source is null && right.User == provider &&
@@ -370,9 +376,11 @@ internal sealed partial class LibraryRuntime
                 // No callback can run and no external input needs a final read.
                 var began = Stopwatch.GetTimestamp();
                 var result = member.Decision ? Verdict<R>(member.DefaultAllow) : new LibraryResult<R>(LibraryStatus.Success, initial);
-                if (member.LastStatus != result.Status || member.Calls == 1) Changed();
+                var changed = callerChanged || member.LastStatus != result.Status || member.Calls == 1;
                 member.LastStatus = result.Status;
                 member.Elapsed += Stopwatch.GetTimestamp() - began;
+                if (changed) Changed();
+                else Counted();
                 return result;
             }
             member.Inside++;
@@ -410,10 +418,13 @@ internal sealed partial class LibraryRuntime
                     else if (inputs is { Current: false })
                         answer = new(LibraryStatus.Unavailable, interrupted: work.Entered);
                 }
-                if (member.LastStatus != answer.Status || member.Calls == 1) Changed();
+                var changed = callerChanged || member.LastStatus != answer.Status ||
+                    member.LastCaller != right.User.Id || member.Calls == 1;
                 member.LastCaller = right.User.Id;
                 member.LastStatus = answer.Status;
                 member.Elapsed += Stopwatch.GetTimestamp() - start;
+                if (changed) Changed();
+                else Counted();
                 if (member.GameFunction && member.NativeGeneration != 0 && !member.NativeRetired)
                 {
                     recordStableId = member.NativeStableId;
@@ -544,6 +555,7 @@ internal sealed partial class LibraryRuntime
                     continue;
                 }
                 link.Calls++;
+                Counted();
                 admitted = link.User;
                 admitted.Inside++;
                 entered = true;

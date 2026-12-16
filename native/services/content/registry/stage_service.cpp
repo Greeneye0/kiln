@@ -1301,6 +1301,8 @@ void hooks_tick() {
 }
 
 void flush_reports() {
+    if (!registry_live_flush_reports(std::chrono::milliseconds(1000)))
+        LOGW("registry: the off-tick live report builder was still running at exit (gave up after 1 s)");
     if (!report_writer().flush(std::chrono::milliseconds(2000)))
         LOGW("registry: the newest report was still being written to state/registry.json at exit (gave up after 2 s)");
 }

@@ -26,7 +26,8 @@ public sealed class GameShadowState
 
 /// <summary>Server to client: the local player's shadow levels.</summary>
 /// <param name="Levels">The player's shadow levels: <c>"0x&lt;node id&gt;"</c> to level.</param>
-/// <param name="Revision">Reserved: the server sends 0 and the client does not read it.</param>
+/// <param name="Revision">Bridge state carried alongside the levels: <c>0</c> = older server (bidirectional bridges off),
+/// <c>1</c> = bridges off (including after a mid-session hook fault), <c>2</c> = bidirectional shadow-to-game bridges active.</param>
 public sealed record GameShadowMessage(Dictionary<string, int> Levels, long Revision);
 
 internal static unsafe class GameShadow
@@ -37,6 +38,7 @@ internal static unsafe class GameShadow
     private static readonly HashSet<uint> BudgetPending = new();             // entities whose shadow costs aren't checked yet
     private static readonly Dictionary<uint, Dictionary<uint, int>> FromSave = new();  // entity -> what the join check moved out of its save
     private static readonly Dictionary<uint, ToNativeMove> ToNative = new();  // entity -> levels on their way into its native list
+    private static readonly Dictionary<uint, RepairNativeMove> RepairNative = new();  // entity -> orphaned bridged native nodes to lock
     internal const string DataKey = "gameShadow";
     private static readonly Dictionary<(uint Entity, uint Node), (int Level, EntityId Impact)> Effects = new();
     private static HashSet<uint> _nodes = new();
@@ -47,6 +49,7 @@ internal static unsafe class GameShadow
     private static readonly HashSet<uint> TouchedScratch = new(), InGameScratch = new();
     private static int _lastNodeCount = -1;
     private static bool _kilnNodes;
+    private static bool? _lastBridgesActive;
 
     public static bool On => SkillsNative.T is var t && t != null && t->ShadowOn() != 0;
 
@@ -116,19 +119,38 @@ internal static unsafe class GameShadow
     {
         ++_ticks;
         var t = SkillsNative.T;
-        if (t == null || t->ShadowOn() == 0) return;
+        if (t == null) return;
         if (!TalentNet.ServerSide)
         {
             // this process stopped hosting (or never did): nothing here may keep a hosted world's players
             Skills.ForgetInGameHolders();
-            if (Loaded.Count > 0 || Effects.Count > 0) ForgetServerSide();
+            _lastBridgesActive = null;
+            if (Loaded.Count > 0 || Effects.Count > 0 || RepairNative.Count > 0) ForgetServerSide();
+            return;
+        }
+        if (t->ShadowOn() == 0)
+        {
+            // Mid-session core shadow hook fault: tell already-synced remote clients that bridges are off.
+            if (_lastBridgesActive == true)
+            {
+                _lastBridgesActive = false;
+                foreach (var (e, _) in SentTo.ToArray())
+                    Send(new EntityId(e), new Dictionary<uint, int>(), bridgesActive: false);
+                SentTo.Clear();
+            }
             return;
         }
         if (!Players.Available) return;
         // A tree with only native Kiln nodes has work too: a character's carried entries may be native nodes here (a mod list that
         // lost a big mod). Only a tree without Kiln nodes has none.
         if (_ticks % 50 == 1) _kilnNodes = GameTree.Status is { AddedNodes: > 0 };
-        if (Nodes.Count == 0 && Loaded.Count == 0 && Effects.Count == 0 && !_kilnNodes) return;
+        if (Nodes.Count == 0 && Loaded.Count == 0 && Effects.Count == 0 && RepairNative.Count == 0 && !_kilnNodes) return;
+        var bridgesActive = SkillsNative.BridgesActive() ?? false;
+        if (_lastBridgesActive != bridgesActive)
+        {
+            _lastBridgesActive = bridgesActive;
+            SentTo.Clear();
+        }
         // What changed since the last tick goes first: the join check may have moved nodes out of the save, and the load below must
         // not overwrite them (seen: adding a mod made Ember Ward a shadow node. The join check moved it, and the character's
         // carried copy, taken a moment later, knew nothing of it: 3 points back, and not a line in the log).
@@ -169,6 +191,8 @@ internal static unsafe class GameShadow
             if (!HasKey(holder))
             {
                 SkillsInternals.Warn($"shadow table: {p} has no character, Steam or account id: their shadow nodes are kept for this session only");
+                // Mark the shadow table as given so shadow_login_waits does not hold the game's join check for 10 s.
+                Set(0, p.Entity, FromSave.TryGetValue(p.Entity.Value, out var moved) ? moved : new Dictionary<uint, int>());
                 continue;
             }
             LoadTable(p.Entity, holder, p.ToString() ?? $"entity {p.Entity}");
@@ -182,11 +206,13 @@ internal static unsafe class GameShadow
             BudgetPending.Remove(gone);
             FromSave.Remove(gone);
             ToNative.Remove(gone);
+            RepairNative.Remove(gone);
             LastRequests.Remove(gone);
             Set(0, new EntityId(gone), new Dictionary<uint, int>());
             foreach (var k in Effects.Keys.Where(k => k.Entity == gone).ToArray()) StopEffect(k);
         }
         CheckBudgets();
+        PumpRepairNative();
         PumpToNative();
         // what the game's unlock path (or a load) changed: save, effects, the player's client
         foreach (var e in touched)
@@ -214,7 +240,7 @@ internal static unsafe class GameShadow
             if (Network.PeerOf(entity) is not { State: NetPeerState.Ready } peer || !peer.HasChannel(TalentNet.ChannelName)) continue;
             if (SentTo.TryGetValue(e, out var sent) && sent == peer.Id) continue;
             var levels = Get(0, entity);
-            if (!Send(entity, levels)) continue;
+            if (!Send(entity, levels, bridgesActive)) continue;
             SentTo[e] = peer.Id;
             SkillsInternals.Info($"shadow table: sent {levels.Count} shadow node(s) to the client of entity {e} (peer 0x{peer.Id:x})");
         }
@@ -254,6 +280,9 @@ internal static unsafe class GameShadow
             }
         Set(0, e, levels);
         BudgetPending.Add(e.Value);
+        // If UnlockedSkillNodes is already initialized (e.g. mid-session carried Reload), lock any native nodes orphaned
+        // by the new shadow levels. On initial join before LoginCheck, DisconnectedNative returns null (uninitialized).
+        QueueDisconnectedNative(e);
         if (want.Count > 0) ToNative[e.Value] = new ToNativeMove(holder, want);
         SkillsInternals.Info($"shadow table: {who} has {levels.Count} shadow node(s)" +
                              (moved is { Count: > 0 } ? $", {moved.Count} of them moved from the character's save at this join" : "") +
@@ -360,6 +389,73 @@ internal static unsafe class GameShadow
         return fallback;  // anchors that hang on each other: the game's rules decide, pass by pass
     }
 
+    private sealed class RepairNativeMove(Queue<uint> queue)
+    {
+        public readonly Queue<uint> Queue = queue;
+        public readonly Dictionary<uint, int> Attempts = new();
+        public Task<ProgressionResult>? Busy;
+        public uint BusyNode;
+    }
+
+    private static void QueueDisconnectedNative(EntityId e)
+    {
+        if (!Progression.Available) return;
+        var ids = SkillsNative.DisconnectedNative(e);
+        if (ids is null || ids.Length == 0)
+        {
+            RepairNative.Remove(e.Value);
+            return;
+        }
+        RepairNative[e.Value] = new RepairNativeMove(new Queue<uint>(ids));
+        SkillsInternals.Warn($"shadow table: entity {e}: {ids.Length} game skill node(s) are no longer linked after its shadow levels changed: locking them so their points are free again");
+    }
+
+    private static void PumpRepairNative()
+    {
+        if (RepairNative.Count == 0) return;
+        if (!Progression.Available)
+        {
+            RepairNative.Clear();
+            return;
+        }
+        foreach (var (key, m) in RepairNative.ToArray())
+        {
+            var e = new EntityId(key);
+            if (m.Busy is { } busy)
+            {
+                if (!busy.IsCompleted) continue;
+                m.Busy = null;
+                var ok = busy is { IsCompletedSuccessfully: true, Result.Ok: true };
+                var reason = busy.IsCompletedSuccessfully ? busy.Result.Reason : busy.Exception?.GetBaseException().Message ?? "failed";
+                if (!ok)
+                {
+                    if (reason.Contains("has not set up", StringComparison.Ordinal) && m.Attempts.GetValueOrDefault(m.BusyNode) < 8)
+                    {
+                        m.Queue.Enqueue(m.BusyNode);
+                        continue;
+                    }
+                    SkillsInternals.Warn($"shadow table: entity {e}: could not lock orphaned game node 0x{m.BusyNode:x8}: {reason}");
+                    continue;
+                }
+                // A leveled node may still have levels left after one Lock(force: true): re-enqueue if still unlocked,
+                // capped at 8 levels (maxLevel is 0..7) so a stuck node can never starve ToNative.
+                if (m.Attempts.GetValueOrDefault(m.BusyNode) < 8 && Progression.UnlockedNodes(e).Any(x => x.Id == m.BusyNode && x.Level > 0))
+                    m.Queue.Enqueue(m.BusyNode);
+            }
+            if (m.Queue.Count == 0)
+            {
+                RepairNative.Remove(key);
+                continue;
+            }
+            var next = m.Queue.Dequeue();
+            var cur = m.Attempts.GetValueOrDefault(next);
+            if (cur >= 8) continue;
+            m.Attempts[next] = cur + 1;
+            m.BusyNode = next;
+            m.Busy = Progression.Lock(e, next, force: true);
+        }
+    }
+
     private static void PumpToNative()
     {
         if (ToNative.Count == 0) return;
@@ -371,6 +467,7 @@ internal static unsafe class GameShadow
         }
         foreach (var (key, m) in ToNative.ToArray())
         {
+            if (RepairNative.ContainsKey(key)) continue;  // finish locking orphaned bridged nodes first so their points are free
             var e = new EntityId(key);
             if (m.Busy is { } busy)
             {
@@ -475,6 +572,7 @@ internal static unsafe class GameShadow
             SkillsInternals.Warn($"shadow table: entity {e}: the tree costs {p.SkillPointsSpent} of {p.SkillPointsTotal} points with its {levels.Count} shadow node(s): " +
                                  "they are reset for free, the character's native tree stays");
             Set(0, entity, new Dictionary<uint, int>());
+            QueueDisconnectedNative(entity);
         }
     }
 
@@ -487,8 +585,10 @@ internal static unsafe class GameShadow
         BudgetPending.Clear();
         FromSave.Clear();
         ToNative.Clear();
+        RepairNative.Clear();
         LastRequests.Clear();
         Effects.Clear();  // their entities went with the world
+        _lastBridgesActive = null;
     }
 
     private static void ApplyEffects(EntityId e, Dictionary<uint, int> levels)
@@ -558,45 +658,132 @@ internal static unsafe class GameShadow
     public static IReadOnlyList<(uint Node, int Level, EntityId Impact)> EffectsOf(EntityId e) =>
         Effects.Where(kv => kv.Key.Entity == e.Value).Select(kv => (kv.Key.Node, kv.Value.Level, kv.Value.Impact)).ToArray();
 
-    private static bool Send(EntityId e, Dictionary<uint, int> levels) =>
-        TalentNet.SendShadow(e, new GameShadowMessage(levels.ToDictionary(kv => $"0x{kv.Key:x8}", kv => kv.Value), 0));
+    private static bool Send(EntityId e, Dictionary<uint, int> levels, bool bridgesActive) =>
+        TalentNet.SendShadow(e, new GameShadowMessage(levels.ToDictionary(kv => $"0x{kv.Key:x8}", kv => kv.Value), bridgesActive ? 2L : 1L));
 
     // ---- client ----
     private static GameShadowMessage? _pending;   // main thread: from the server, not applied yet
     private static EntityId _clientPlayer;        // whose levels the client's table holds
+    private static bool? _remoteBridgesMsg;       // server bridge state from GameShadowMessage.Revision (1 = off, 2 = on; null = legacy/none)
+    private static bool? _lastRemoteBridges;      // last pushed value (only suppresses repeated null clears when idle/hosting)
+
+    /// <summary>Parses the server's WELCOME property for bidirectional bridges (null when absent/legacy).</summary>
+    internal static bool? HandshakeBridges(IReadOnlyDictionary<string, string>? props) =>
+        props is not null && props.TryGetValue(GameTreeGate.KeyBridges, out var v) ? v == "1" : null;
 
     /// <summary>From the server. Kept until the local player is known: the message can come first.</summary>
     internal static void OnMessage(GameShadowMessage m)
     {
         if (!Kiln.Client.Available || Kiln.Client.IsHosting) return;  // a host reads the server world's table directly
-        _pending = m;
+        OnMessageCore(m);
         ClientTick();
+    }
+
+    internal static void OnMessageCore(GameShadowMessage m)
+    {
+        _pending = m;
+        // Revision 0 = legacy 33.x server (clear any override); 1 = bridges off (or faulted); 2 = bridges active.
+        _remoteBridgesMsg = m.Revision switch
+        {
+            2 => true,
+            1 => false,
+            _ => null,
+        };
     }
 
     /// <summary>Each client-world step: applies what the server sent. The table holds one session's state: another session's
     /// would show on the screen as if unlocked (the entity id is usually the same), so it goes with the session.</summary>
-    internal static void ClientTick()
+    internal static void ClientTick() =>
+        ClientTickCore(
+            clientAvailable: Kiln.Client.Available,
+            isHosting: Kiln.Client.IsHosting,
+            local: Kiln.Client.Available && !Kiln.Client.IsHosting ? Kiln.Client.LocalPlayer : default,
+            serverHasKiln: Network.ServerHasKiln,
+            handshakeBridges: Network.ServerHasKiln ? HandshakeBridges(Network.Server?.Properties) : null,
+            setLevels: static (e, levels) => Set(2, e, levels),
+            setRemoteBridges: static active => SkillsNative.SetRemoteBridges(active));
+
+    internal static void ClientTickCore(
+        bool clientAvailable,
+        bool isHosting,
+        EntityId local,
+        bool serverHasKiln,
+        bool? handshakeBridges,
+        Action<EntityId, IReadOnlyDictionary<uint, int>> setLevels,
+        Action<bool?> setRemoteBridges)
     {
-        if (!Kiln.Client.Available || Kiln.Client.IsHosting)
+        if (!clientAvailable || isHosting)
         {
-            if (!_clientPlayer.IsNone) ForgetClientSide();
+            if (!_clientPlayer.IsNone || _pending is not null || _remoteBridgesMsg is not null)
+                ForgetClientSideCore(setLevels, setRemoteBridges);
+            else if (_lastRemoteBridges is not null)
+            {
+                _lastRemoteBridges = null;
+                setRemoteBridges(null);
+            }
             return;
         }
-        var local = Kiln.Client.LocalPlayer;
-        if (!_clientPlayer.IsNone && (local != _clientPlayer || !Network.ServerHasKiln)) ForgetClientSide();
+        if (!serverHasKiln)
+        {
+            if (!_clientPlayer.IsNone || _pending is not null || _remoteBridgesMsg is not null)
+                ForgetClientSideCore(setLevels, setRemoteBridges);
+            if (!local.IsNone)
+            {
+                _lastRemoteBridges = false;
+                setRemoteBridges(false);
+            }
+            else if (_lastRemoteBridges is not null)
+            {
+                _lastRemoteBridges = null;
+                setRemoteBridges(null);
+            }
+            return;
+        }
+        // In-session entity switch (respawn / character swap without disconnect): clear only the old entity's client
+        // table entry so a queued `_pending` message and `_remoteBridgesMsg` for the new entity stay intact.
+        if (!_clientPlayer.IsNone && local != _clientPlayer)
+            ClearClientPlayerCore(setLevels);
+
+        // Push active true/false on every remote client tick: native `client_world_stopping()` resets `g_remote_bridges`
+        // to -1 directly without notifying managed code, so caching true/false would skip re-syncing after a reload.
+        var effectiveBridges = _remoteBridgesMsg ?? (handshakeBridges == true);
+        _lastRemoteBridges = effectiveBridges;
+        setRemoteBridges(effectiveBridges);
+
         if (_pending is not { } m || local.IsNone) return;
         _pending = null;
         _clientPlayer = local;
-        Set(2, local, m.Levels.ToDictionary(kv => GameTree.ParseHex(kv.Key), kv => kv.Value));
+        setLevels(local, m.Levels.ToDictionary(kv => GameTree.ParseHex(kv.Key), kv => kv.Value));
         SkillsInternals.Info($"shadow table: local player {local} has {m.Levels.Count} shadow node(s) from the server");
     }
 
+    private static void ClearClientPlayerCore(Action<EntityId, IReadOnlyDictionary<uint, int>> setLevels)
+    {
+        if (_clientPlayer.IsNone) return;
+        setLevels(_clientPlayer, new Dictionary<uint, int>());
+        SkillsInternals.Info($"shadow table: local player {_clientPlayer}: entity changed, clearing its client shadow levels");
+        _clientPlayer = default;
+    }
+
     /// <summary>The connection ended: the next session starts with an empty table.</summary>
-    internal static void ForgetClientSide()
+    internal static void ForgetClientSide() =>
+        ForgetClientSideCore(
+            static (e, levels) => Set(2, e, levels),
+            static active => SkillsNative.SetRemoteBridges(active));
+
+    internal static void ForgetClientSideCore(
+        Action<EntityId, IReadOnlyDictionary<uint, int>> setLevels,
+        Action<bool?> setRemoteBridges)
     {
         _pending = null;
+        _remoteBridgesMsg = null;
+        if (_lastRemoteBridges is not null)
+        {
+            _lastRemoteBridges = null;
+            setRemoteBridges(null);
+        }
         if (_clientPlayer.IsNone) return;
-        Set(2, _clientPlayer, new Dictionary<uint, int>());
+        setLevels(_clientPlayer, new Dictionary<uint, int>());
         SkillsInternals.Info($"shadow table: local player {_clientPlayer}: the session ended, its shadow nodes are off the screen");
         _clientPlayer = default;
     }

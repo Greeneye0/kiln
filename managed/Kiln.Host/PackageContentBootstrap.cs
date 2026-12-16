@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using System.Text;
 
 namespace Kiln.Host;
 
@@ -16,7 +17,7 @@ internal static unsafe class PackageContentBootstrap
         ModManagerOptions? options = null)
     {
         using var manager = new ModManager(host, mods, profile.DataDirectory ?? data, options ?? new ModManagerOptions { Profile = profile });
-        manager.PreparePackageFiles();
+        manager.PreparePackageFiles(deferUnknownCapabilities: true);
         if (pin) _prepared = manager.TakePackages();
     }
 
@@ -46,6 +47,7 @@ internal static unsafe class PackageContentBootstrap
                     Libraries = LibraryInstallation.SelectForPreflight(config, api),
                     KilnVersion = api->Version().ToString(),
                     HasFeature = host.HasFeature,
+                    Capability = host.Capability,
                 });
         }
         finally { context.Resolving -= Resolve; }
@@ -53,7 +55,13 @@ internal static unsafe class PackageContentBootstrap
 
     private sealed class PreflightHost(nint pointer) : IHostServices
     {
-        internal bool HasFeature(string name) => NativeCalls.WithUtf8(name, s => ((KilnApi*)pointer)->Feature(s) != 0);
+        private readonly nint _caps = LookupCaps((KilnApi*)pointer);
+
+        internal bool HasFeature(string name) =>
+            ((KilnApi*)pointer)->Feature != null && NativeCalls.WithUtf8(name, s => ((KilnApi*)pointer)->Feature(s) != 0);
+
+        internal Func<string, Capability>? Capability => _caps != 0 ? LookupCapability : null;
+
         public ulong OwnerCreate(string id) => throw new InvalidOperationException("package preflight cannot create mod owners");
         public void OwnerRevoke(ulong owner) => throw new InvalidOperationException("package preflight cannot revoke mod owners");
         public void Log(LogLevel level, string text) => NativeCalls.WithUtf8(text, s =>
@@ -61,5 +69,37 @@ internal static unsafe class PackageContentBootstrap
             ((KilnApi*)pointer)->Log(0, (int)level, s);
             return 0;
         });
+
+        private static nint LookupCaps(KilnApi* api)
+        {
+            if (api == null || api->Service == null) return 0;
+            var table = (Capabilities.CapsTable*)NativeCalls.WithUtf8(
+                Capabilities.ServiceName, s => (nint)api->Service(s, Capabilities.ServiceVersion));
+            if (table == null || table->Header.Size < (uint)sizeof(Capabilities.CapsTable) || table->Find == null)
+                return 0;
+            return (nint)table;
+        }
+
+        // Read-only lookup into kiln.caps v1 before boot_svc::decide and load_plugins run.
+        // Never allocates an owner, subscribes, or binds Kiln.Capabilities.
+        private Capability LookupCapability(string name)
+        {
+            var table = (Capabilities.CapsTable*)_caps;
+            var bytes = Encoding.UTF8.GetBytes(name);
+            Capabilities.CapRow row = default;
+            row.Size = (uint)sizeof(Capabilities.CapRow);
+            int rc;
+            fixed (byte* p = bytes)
+                rc = table->Find(new NativeStr { Ptr = p, Len = (nuint)bytes.Length }, &row);
+            if (rc != KilnAbi.Ok)
+                return new Capability(name, CapabilityState.Unavailable, CapabilityReason.Unknown,
+                    "no capability of this name is registered", "");
+            var state = row.State <= 2 ? (CapabilityState)row.State : CapabilityState.Unavailable;
+            return new Capability(row.Name.ToString(), state, (CapabilityReason)row.Reason,
+                row.Text.ToString(), row.Source.ToString())
+            {
+                SessionDependent = (row.Flags & 1u) != 0,
+            };
+        }
     }
 }

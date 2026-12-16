@@ -114,7 +114,7 @@ test('parked records return too; invalid/unknown records remain byte-for-byte', 
 });
 
 test('unknown document versions, mismatched identity, oversized documents and unsafe revisions refuse', async () => {
-  for (const change of [(d: any) => d.v = 2, (d: any) => d.character = 'wrong', (d: any) => d.revision = Number.MAX_SAFE_INTEGER, (d: any) => d.padding = 'x'.repeat(65536)]) {
+  for (const change of [(d: any) => d.v = 2, (d: any) => d.character = 'wrong', (d: any) => d.revision = Number.MAX_SAFE_INTEGER, (d: any) => d.padding = 'x'.repeat(128 * 1024)]) {
     const { c, envelope, doc } = await fixture(); change(doc);
     await expect(plan(c, envelope)).rejects.toThrow();
   }
@@ -224,15 +224,15 @@ test('markers keep the newest 8, newest first, and the new marker outranks every
 test('byte trimming drops old history pairs but never a return marker', async () => {
   const { c, envelope, doc } = await fixture();
   (doc as any).returns = Array.from({ length: 7 }, (_, i) => marker(i + 1, i));
-  (doc.current as any).padding = 'c'.repeat(10000);
+  (doc.current as any).padding = 'c'.repeat(20000);
   doc.history = [
-    { ...structuredClone(doc.current), witness: 'xxh3:0000000000000002', revision: 2, padding: 'b'.repeat(20000) },
-    { ...structuredClone(doc.current), witness: 'xxh3:0000000000000000', revision: 0, padding: 'a'.repeat(26000) },
+    { ...structuredClone(doc.current), witness: 'xxh3:0000000000000002', revision: 2, padding: 'b'.repeat(45000) },
+    { ...structuredClone(doc.current), witness: 'xxh3:0000000000000000', revision: 0, padding: 'a'.repeat(55000) },
   ] as any;
-  expect(Buffer.byteLength(JSON.stringify(doc))).toBeLessThanOrEqual(65536);
+  expect(Buffer.byteLength(JSON.stringify(doc))).toBeLessThanOrEqual(128 * 1024);
   const a = await plan(c, envelope);
   const next = a.sidecar.mods['kiln-items'].storage;
-  expect(Buffer.byteLength(JSON.stringify(next))).toBeLessThanOrEqual(65536);
+  expect(Buffer.byteLength(JSON.stringify(next))).toBeLessThanOrEqual(128 * 1024);
   expect(next.history.some((e: any) => e.witness === 'xxh3:0000000000000000')).toBe(false);
   expect(next.returns).toHaveLength(8);
   expect(next.returns.slice(1)).toEqual((doc as any).returns.slice().reverse());
@@ -246,19 +246,19 @@ test('malformed return markers refuse instead of being dropped', async () => {
   }
 });
 
-test('return trims oldest historical pairs to fit 64 KiB while protecting the full pre-return entry', async () => {
+test('return trims oldest historical pairs to fit 128 KiB while protecting the full pre-return entry', async () => {
   const { c, envelope, doc } = await fixture();
-  (doc.current as any).padding = 'c'.repeat(10000);
+  (doc.current as any).padding = 'c'.repeat(20000);
   doc.history = [
-    { ...structuredClone(doc.current), witness: 'xxh3:0000000000000002', revision: 2, padding: 'b'.repeat(20000),
+    { ...structuredClone(doc.current), witness: 'xxh3:0000000000000002', revision: 2, padding: 'b'.repeat(45000),
       pairs: [{ witness: 'xxh3:0000000000000001', revision: 1 }] },
-    { ...structuredClone(doc.current), witness: 'xxh3:0000000000000000', revision: 0, padding: 'a'.repeat(27000) },
+    { ...structuredClone(doc.current), witness: 'xxh3:0000000000000000', revision: 0, padding: 'a'.repeat(56000) },
   ] as any;
-  expect(Buffer.byteLength(JSON.stringify(doc))).toBeLessThanOrEqual(65536);
+  expect(Buffer.byteLength(JSON.stringify(doc))).toBeLessThanOrEqual(128 * 1024);
   const a = await plan(c, envelope);
   const next = a.sidecar.mods['kiln-items'].storage;
   expect(a.returned).toBe(3);
-  expect(Buffer.byteLength(JSON.stringify(next))).toBeLessThanOrEqual(65536);
+  expect(Buffer.byteLength(JSON.stringify(next))).toBeLessThanOrEqual(128 * 1024);
   expect(next.history[0].witness).toBe(await inventoryWitness(c));
   expect(next.history[0].storages).toEqual(doc.current.storages);
   expect(next.history[0].padding).toBe(doc.current.padding);
@@ -269,11 +269,27 @@ test('return trims oldest historical pairs to fit 64 KiB while protecting the fu
 
 test('oversized current plus the protected pre-return entry refuses without mutating inputs', async () => {
   const { c, envelope, doc } = await fixture();
-  (doc.current as any).padding = 'x'.repeat(33000);
+  (doc.current as any).padding = 'x'.repeat(66000);
   const before = JSON.stringify(envelope), bytes = writeExactCharacter(c);
   await expect(plan(c, envelope)).rejects.toThrow('too large');
   expect(JSON.stringify(envelope)).toBe(before);
   expect(writeExactCharacter(c)).toEqual(bytes);
+});
+
+test('documents between 64 KiB and 128 KiB and up to 128 distinct storages are accepted', async () => {
+  const { c, envelope, doc } = await fixture(1);
+  for (let i = 1; i < 128; i++) doc.current.storages[`mod:bag${i}`] = { slots: 8, records: [] };
+  (doc.current as any).padding = 'p'.repeat(40000);
+  const view = await storageView(c, envelope, id);
+  expect(view.canReturn).toBe(true);
+  expect(view.groups).toHaveLength(128);
+  const a = await plan(c, envelope);
+  expect(a.returned).toBe(1);
+  expect(Buffer.byteLength(JSON.stringify(a.sidecar.mods['kiln-items'].storage))).toBeGreaterThan(65536);
+  expect(Buffer.byteLength(JSON.stringify(a.sidecar.mods['kiln-items'].storage))).toBeLessThanOrEqual(128 * 1024);
+  // 129th distinct storage is refused.
+  doc.current.storages['mod:bag128'] = { slots: 8, records: [] };
+  await expect(plan(c, envelope)).rejects.toThrow('Too many player storages');
 });
 
 test('source metadata gates the server-copy warning; worldRev alone is not remote provenance', async () => {

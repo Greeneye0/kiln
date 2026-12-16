@@ -422,6 +422,7 @@ internal sealed partial class LibraryRuntime
         Func<T, LibraryAnswer<R>>? implementation;
         GameSnapshot gameSnapshot;
         long worldEpoch;
+        bool callerChanged;
         var provider = member.Provider;
         var callerLabel = callerOwner == 0 ? "native:kiln" : "native:" + callerOwner;
 
@@ -466,14 +467,15 @@ internal sealed partial class LibraryRuntime
                 var pathStatus = CheckCallPath(member);
                 if (pathStatus != LibraryStatus.Success)
                 {
+                    var changed = pathStatus == LibraryStatus.Reentrant || member.LastStatus != pathStatus ||
+                        member.LastCaller != callerLabel || member.Refusals == 0;
                     member.Refusals++;
                     member.LastCaller = callerLabel;
                     member.LastStatus = pathStatus;
                     if (pathStatus == LibraryStatus.Reentrant)
-                    {
                         member.LastCallRefusal = CaptureRefusal(member, callerLabel, pathStatus);
-                        Changed();
-                    }
+                    if (changed) Changed();
+                    else Counted();
                     return pathStatus == LibraryStatus.Reentrant
                         ? NativeLibraryGameRegistry.InvalidArgument
                         : NativeLibraryGameRegistry.Unavailable;
@@ -486,9 +488,13 @@ internal sealed partial class LibraryRuntime
 
             if (!member.ValidInput(input))
             {
+                var changed = member.LastStatus != LibraryStatus.InvalidRequest ||
+                    member.LastCaller != callerLabel || member.Refusals == 0;
                 member.Refusals++;
                 member.LastCaller = callerLabel;
                 member.LastStatus = LibraryStatus.InvalidRequest;
+                if (changed) Changed();
+                else Counted();
                 return NativeLibraryGameRegistry.InvalidArgument;
             }
 
@@ -496,6 +502,7 @@ internal sealed partial class LibraryRuntime
             if (implementation is null) return NativeLibraryGameRegistry.Unavailable;
             gameSnapshot = new(member.GameBefore, member.GameOverrides, member.GameAfter, member.GameObserve);
             worldEpoch = world.Epoch;
+            callerChanged = member.LastCaller != callerLabel;
             member.Calls++;
             member.LastCaller = callerLabel;
             member.Inside++;
@@ -529,10 +536,13 @@ internal sealed partial class LibraryRuntime
                 ref var answer = ref work.Answer;
                 if (answer.Outcome == LibraryOutcome.Completed && WorldFor(member.Role).Epoch != worldEpoch)
                     answer = new(LibraryStatus.StaleGeneration, interrupted: work.Entered);
-                if (member.LastStatus != answer.Status || member.Calls == 1) Changed();
+                var changed = callerChanged || member.LastStatus != answer.Status ||
+                    member.LastCaller != callerLabel || member.Calls == 1;
                 member.LastCaller = callerLabel;
                 member.LastStatus = answer.Status;
                 member.Elapsed += Stopwatch.GetTimestamp() - start;
+                if (changed) Changed();
+                else Counted();
                 member.Inside--;
                 provider.Inside--;
             }
@@ -686,6 +696,7 @@ internal sealed partial class LibraryRuntime
                     continue;
                 handler = typed;
                 link.Calls++;
+                Counted();
                 admitted = link.User;
                 admitted.Inside++;
                 entered = true;
@@ -767,6 +778,7 @@ internal sealed partial class LibraryRuntime
                     typedWinner = link;
                     typedWinnerHandler = typed;
                     link.Calls++;
+                    Counted();
                     admitted = link.User;
                     admitted.Inside++;
                     entered = true;
@@ -1026,6 +1038,7 @@ internal sealed partial class LibraryRuntime
                         continue;
                     handler = typed;
                     link.Calls++;
+                    Counted();
                     admitted = link.User;
                     admitted.Inside++;
                     entered = true;
@@ -1098,6 +1111,7 @@ internal sealed partial class LibraryRuntime
                         continue;
                     handler = typed;
                     link.Calls++;
+                    Counted();
                     admitted = link.User;
                     admitted.Inside++;
                     entered = true;

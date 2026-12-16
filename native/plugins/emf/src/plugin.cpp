@@ -119,13 +119,29 @@ std::string emf_in_process() {
 // ---------------------------------------------------------------------------------------------- ticks ---------
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     const uint32_t kind = tick ? tick->world_kind : KILN_WORLD_SERVER;
-    dispatch_after_step(world_of_kind(kind), static_cast<uint8_t>(kind));
+    EmfWorld* w = world_of_kind(kind);
+    if (!g_any_loaded) {
+        if (w) {
+            net_after_step(w, static_cast<uint8_t>(kind));
+            commands_after_step(w, static_cast<uint8_t>(kind));
+        }
+        return;
+    }
+    dispatch_after_step(w, static_cast<uint8_t>(kind));
 }
 
 void KILN_CALL on_world_post(const KilnTickInfo* tick, void* user) {
     const auto kind = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(user));
     (void)tick;
-    dispatch_after_step(world_of_kind(kind), static_cast<uint8_t>(kind));
+    EmfWorld* w = world_of_kind(kind);
+    if (!g_any_loaded) {
+        if (w) {
+            net_after_step(w, static_cast<uint8_t>(kind));
+            commands_after_step(w, static_cast<uint8_t>(kind));
+        }
+        return;
+    }
+    dispatch_after_step(w, static_cast<uint8_t>(kind));
 }
 
 void KILN_CALL on_pre(const KilnTickInfo*, void*) {
@@ -236,6 +252,7 @@ void KILN_CALL on_ready(void*) {
     if (loaded > 0) doors_on_ready();
     hits_on_ready(loaded > 0);
     players_on_ready(loaded > 0);  // v28: the EntityDiedEvent / HitEvent relays of on_player
+    markers_on_ready(loaded > 0);  // v33: capture client map marker types only when an EMF mod is loaded
     events_on_ready();
     hits_after_ready();
     players_after_ready();
@@ -303,10 +320,12 @@ void install_ticks() {
 // change (a fault, an unsupported call) is written within 5 s either way. A Pre over 100 ms says which part took it.
 void dispatch_server_pre() {
     g_pre_parts.begin(qpc_ns());
-    terrain_server_pre();
-    g_pre_parts.part("blocks", qpc_ns());
-    buffs_server_pre();
-    g_pre_parts.part("buffs", qpc_ns());
+    if (g_any_loaded) {
+        terrain_server_pre();
+        g_pre_parts.part("blocks", qpc_ns());
+        buffs_server_pre();
+        g_pre_parts.part("buffs", qpc_ns());
+    }
     net_server_pre();
     g_pre_parts.part("net", qpc_ns());
     game_server_pre(&g_pre_parts);

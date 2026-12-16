@@ -9,9 +9,12 @@
 #include <thread>
 #include <vector>
 
-inline uint64_t GetTickCount64() { return 0; }  // the fake windows.h lacks it (login_waits only)
+static uint64_t g_test_clock_ms = 1000;
+inline uint64_t GetTickCount64() { return g_test_clock_ms; }  // controllable clock for login_waits / shadow_login_waits
 
 #include "../shadow.cpp"
+
+static_assert(sizeof(KilnSkillsApi) == sizeof(KilnServiceHeader) + 31 * sizeof(void*));
 
 namespace kiln::skills::shadow {
 namespace {
@@ -73,7 +76,14 @@ bool game_set(uint32_t id, uint8_t* list, bool unlock, void*) {
     list[0x804 + slot] = static_cast<uint8_t>(list[0x804 + slot] + 0x20);
     return true;
 }
-bool game_reach(uint32_t, const uint8_t*, void*) { return true; }
+bool (*custom_reach)(uint32_t, const uint8_t*, void*) = nullptr;
+bool game_reach(uint32_t id, const uint8_t* masks, void* tree) {
+    return custom_reach ? custom_reach(id, masks, tree) : true;
+}
+bool (*custom_tree_connected)(const uint8_t*, void*) = nullptr;
+bool game_tree_connected(const uint8_t* ui, void* tree) {
+    return custom_tree_connected ? custom_tree_connected(ui, tree) : true;
+}
 int32_t game_spent(const uint8_t* masks, const uint8_t* levels, void*) {
     int32_t s = 0;
     if (masks[0] & 1) s += 2;
@@ -173,6 +183,11 @@ KilnResult KILN_CALL fake_gf_call(KilnOwner, uint32_t id, KilnCallFrame* f) {
                 game_spent(reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(f->gpr[0])),
                            reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(f->gpr[1])),
                            reinterpret_cast<void*>(static_cast<uintptr_t>(f->gpr[2])))));
+        } else if (id == gf::skills::treeConnected::kStableId) {
+            f->rax = game_tree_connected(reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(f->gpr[0])),
+                                         reinterpret_cast<void*>(static_cast<uintptr_t>(f->gpr[1])))
+                         ? 1u
+                         : 0u;
         }
     }
     for (const auto& s : after) {
@@ -590,13 +605,14 @@ void lazy_shadow_hooks_arm_and_disarm() {
     CHECK(level() == 1);
     CHECK(sub_count() == 0);
 
-    // Registering a shadow node arms the 8 server hooks with after before before on every paired hook.
+    // Registering a shadow node arms the 8 core server hooks + 1 optional TreeConnected hook = 9, with after before before.
     ShadowNode sn{};
     sn.id = 0x9001u;
     sn.cost = 2;
     sn.max_level = 1;
     set_tree({sn});
-    CHECK(sub_count() == 8);
+    CHECK(sub_count() == 9);
+    CHECK(bridges_enabled());
     CHECK(phase_pos(gf::skills::nodeSet::kStableId, KILN_GF_PHASE_AFTER) >= 0);
     CHECK(phase_pos(gf::skills::nodeSet::kStableId, KILN_GF_PHASE_AFTER) <
           phase_pos(gf::skills::nodeSet::kStableId, KILN_GF_PHASE_BEFORE));
@@ -605,17 +621,17 @@ void lazy_shadow_hooks_arm_and_disarm() {
     CHECK(phase_pos(gf::skills::reset::kStableId, KILN_GF_PHASE_AFTER) <
           phase_pos(gf::skills::reset::kStableId, KILN_GF_PHASE_BEFORE));
 
-    // Removing all shadow nodes disarms all 8 hooks.
+    // Removing all shadow nodes disarms all 9 hooks.
     set_tree({});
     CHECK(sub_count() == 0);
 
-    // Registering a cost modifier arms the 8 hooks; forgetting it disarms them.
+    // Registering a cost modifier arms the 8 core hooks (no TreeConnected without shadow nodes); forgetting it disarms them.
     CHECK(t_cost_set(KILN_WORLD_SERVER, kPlayer, 0.5f) == KILN_OK);
     CHECK(sub_count() == 8);
     CHECK(t_cost_forget(KILN_WORLD_SERVER, kPlayer) == KILN_OK);
     CHECK(sub_count() == 0);
 
-    // Client side: init arms 0 hooks; cost modifier alone does not arm treeUi; shadow nodes arm treeUi too.
+    // Client side: init arms 0 hooks; cost modifier alone does not arm treeUi or TreeConnected; shadow nodes arm both.
     fake_side = KILN_SIDE_CLIENT;
     CHECK(init(&api, 1));
     CHECK(level() == 2);
@@ -624,7 +640,7 @@ void lazy_shadow_hooks_arm_and_disarm() {
     CHECK(sub_count() == 8);
     CHECK(!has_ui_sub());
     set_tree({sn});
-    CHECK(sub_count() == 9);
+    CHECK(sub_count() == 10);
     CHECK(has_ui_sub());
     set_tree({});
     CHECK(sub_count() == 8);
@@ -678,7 +694,7 @@ void a_hook_that_does_not_install_leaves_the_build_without_shadow_nodes() {
     // When they install, prepare_tree holds them until set_tree says whether the build placed shadow nodes.
     CHECK(init(&api, 1));
     CHECK(prepare_tree());
-    CHECK(lazy_sub_count() == 9);
+    CHECK(lazy_sub_count() == 10);
     set_tree({});
     CHECK(lazy_sub_count() == 0);
     ShadowNode sn{};
@@ -687,7 +703,7 @@ void a_hook_that_does_not_install_leaves_the_build_without_shadow_nodes() {
     sn.max_level = 1;
     CHECK(prepare_tree());
     set_tree({sn});
-    CHECK(lazy_sub_count() == 9);
+    CHECK(lazy_sub_count() == 10);
     set_tree({});
     CHECK(lazy_sub_count() == 0);
 }
@@ -711,14 +727,15 @@ void a_faulted_hook_is_never_armed_again() {
     sn.cost = 2;
     sn.max_level = 1;
     set_tree({sn});
-    CHECK(lazy_sub_count() == 8);
+    CHECK(lazy_sub_count() == 9);
     fire_disabled(gf::skills::nodeSet::kStableId);  // Kiln switched NodeSet's subscriptions off after a fault, for good
     CHECK(level() == 0);
+    CHECK(!bridges_enabled());
     CHECK(why_off().find("faulted") != std::string::npos);
     set_tree({});
-    CHECK(lazy_sub_count() == 8);  // never disarmed: what survived still answers for the tree already served
+    CHECK(lazy_sub_count() == 9);  // never disarmed: what survived still answers for the tree already served
     set_tree({sn});
-    CHECK(lazy_sub_count() == 8);  // and never subscribed again
+    CHECK(lazy_sub_count() == 9);  // and never subscribed again
     CHECK(!prepare_tree());        // the next build places no shadow node
     set_tree({});
     CHECK(init(&api, 1));  // a restart starts clean
@@ -745,6 +762,276 @@ void a_note_does_not_outlive_a_disarm() {
     CHECK(t_cost_forget(KILN_WORLD_SERVER, kPlayer) == KILN_OK);
     CHECK(lazy_sub_count() == 0);
 }
+
+void bidirectional_bridges_unlock_unlearn_and_fallback() {
+    use_side(KILN_SIDE_SERVER);
+    CHECK(init(&api, 1));
+    // Native graph: R (idx 2, root) -> A (idx 0, cost 2, plain) -> B (idx 1, cost 3, max 3).
+    constexpr uint32_t R = 0x1000u;
+    constexpr uint32_t S = 0x9100u;
+    std::vector<RepairNode> rnodes;
+    {
+        RepairNode nA{};
+        nA.id = A;
+        nA.type = kPassive;
+        nA.links = {R, B};
+        RepairNode nB{};
+        nB.id = B;
+        nB.type = kPassive;
+        nB.max_level = 3;
+        nB.links = {A};
+        RepairNode nR{};
+        nR.id = R;
+        nR.type = kRoot;
+        nR.links = {A};
+        rnodes = {nA, nB, nR};  // indices 0=A, 1=B, 2=R matching index_of()
+    }
+    auto ng = std::make_shared<const repair::Graph>(repair::make_graph(rnodes));
+    ShadowNode sn{};
+    sn.id = S;
+    sn.cost = 2;
+    sn.max_level = 0;
+    sn.from.push_back({R, true});
+    sn.to.push_back(B);
+    set_tree({sn}, ng);
+    CHECK(bridges_enabled() && !shadow_to_native_blocked());
+
+    // Native game Reachable: A is next to root R; B is reachable natively ONLY if A is unlocked (and B < max 3).
+    custom_reach = +[](uint32_t id, const uint8_t* masks, void*) -> bool {
+        if (id == A) return !(masks[0] & 1);
+        if (id == B) {
+            if (masks[0] & 2) return (masks[0x20] >> 5) < 3;
+            return (masks[0] & 1) != 0;
+        }
+        return false;
+    };
+    // Native TreeConnected: B without A is disconnected.
+    custom_tree_connected = +[](const uint8_t* ui, void*) -> bool {
+        const bool hasA = (ui[0] & 1) != 0;
+        const bool hasB = (ui[0] & 2) != 0;
+        return !hasB || hasA;
+    };
+
+    Player p;
+    fresh(p, kPlayer);
+    // Before learning shadow bridge S: B is NOT reachable.
+    CHECK(!hk_reach(B, p.ui, TREE));
+    // Learn shadow bridge S (linked to root R):
+    CHECK(hk_reach(S, p.ui, TREE));
+    CHECK(hk_set(S, p.list, true, TREE));
+    // With S learned and bridges ON: B becomes reachable (and SkillCost discount applies through Reachable -> NodeSet!).
+    CHECK(t_cost_set(KILN_WORLD_SERVER, kPlayer, 0.5f) == KILN_OK);
+    CHECK(hk_reach(B, p.ui, TREE));
+    CHECK(t_pending.on && t_pending.node == B && t_pending.discount == 1);  // 3 * 0.5 = 2 paid, 1 discount
+    CHECK(hk_set(B, p.list, true, TREE));
+    p.rebuild();
+    CHECK(rows(kPlayer) == (std::vector<std::pair<uint32_t, uint16_t>>{{B, 1}}));
+    // Max out B (levels 2 and 3), then confirm maxed B stays Reachable == false even next to learned S!
+    CHECK(hk_set(B, p.list, true, TREE));
+    CHECK(hk_set(B, p.list, true, TREE));
+    p.rebuild();
+    CHECK(!hk_reach(B, p.ui, TREE));
+
+    // TreeConnected hook passes for B anchored solely by shadow bridge S (A is NOT unlocked)!
+    CHECK(gf::skills::treeConnected::call(1, p.ui, TREE).value);
+
+    // Unlearning sole shadow bridge S while B is learned (and A is locked) MUST be refused by both NodeSet and t_linked!
+    int32_t linked_ok = 1;
+    CHECK(t_linked(KILN_WORLD_SERVER, kPlayer, p.ui, TREE, S, &linked_ok) == KILN_OK && linked_ok == 0);
+    CHECK(!hk_set(S, p.list, false, TREE));
+
+    // Learn alternate vanilla anchor A: now S CAN be unlearned cleanly!
+    CHECK(hk_set(A, p.list, true, TREE));
+    p.rebuild();
+    CHECK(t_linked(KILN_WORLD_SERVER, kPlayer, p.ui, TREE, S, &linked_ok) == KILN_OK && linked_ok == 1);
+    CHECK(hk_set(S, p.list, false, TREE));
+
+    // Re-learn S and test bridge_state remote override + client_world_stopping().
+    CHECK(hk_set(S, p.list, true, TREE));
+    int32_t active = 0;
+    CHECK(t_bridge_state(0, 0, &active) == KILN_OK && active == 1);
+    CHECK(t_bridge_state(1, 0, nullptr) == KILN_OK);
+    CHECK(shadow_to_native_blocked());  // remote server said bridges OFF
+    CHECK(t_bridge_state(1, 1, nullptr) == KILN_OK);
+    CHECK(!shadow_to_native_blocked());
+    client_world_stopping();
+    CHECK(g_remote_bridges.load() == -1 && !shadow_to_native_blocked());
+
+    // Mid-session TreeConnected fault turns bridges OFF while keeping core shadow hooks alive, and Dekker guard
+    // prevents sync_shadow_hooks_locked() from resurrecting g_bridges_on = true.
+    fire_disabled(gf::skills::treeConnected::kStableId);
+    CHECK(!bridges_enabled() && shadow_to_native_blocked() && level() == 1);
+    set_tree({sn}, ng);  // calls sync_shadow_hooks_locked()
+    CHECK(!bridges_enabled());
+    // With bridges faulted off, locked B next to learned S is NOT opened by Reachable:
+    Player p2;
+    fresh(p2, kOther);
+    CHECK(hk_set(S, p2.list, true, TREE));
+    CHECK(!hk_reach(B, p2.ui, TREE));
+
+    // TreeConnected unavailable at init/arm: core shadow hooks STILL install (8 hooks), bridges stay OFF.
+    t_cost_forget(KILN_WORLD_SERVER, kPlayer);
+    set_tree({});
+    gf_fail_func = gf::skills::treeConnected::kStableId;
+    CHECK(init(&api, 1));
+    set_tree({sn}, ng);
+    CHECK(level() == 1 && lazy_sub_count() == 8 && !bridges_enabled() && shadow_to_native_blocked());
+    gf_fail_func = 0;
+
+    custom_reach = nullptr;
+    custom_tree_connected = nullptr;
+    set_tree({});
+    CHECK(init(&api, 1));
+}
+
+void shadow_login_waits_and_blocker4_timeouts() {
+    use_side(KILN_SIDE_SERVER);
+    CHECK(init(&api, 1));
+    ShadowNode sn{};
+    sn.id = 0x9200u;
+    sn.cost = 1;
+    sn.from.push_back({0x1000u, true});
+    set_tree({sn});
+    CHECK(bridges_enabled());
+
+    Player p;
+    fresh(p, kPlayer);
+    // Mark kPlayer as recorded (a joined player in kiln.players, not a lab template).
+    {
+        std::lock_guard lock(g_wait_mu);
+        g_recorded.clear();
+        g_recorded.insert(key_of(KILN_WORLD_SERVER, kPlayer));
+        g_shadow_given.clear();
+        g_shadow_waiting.clear();
+    }
+
+    // 1. Empty list (new character / lab template): never waits.
+    g_test_clock_ms = 10000;
+    CHECK(!shadow_login_waits(p.list));
+
+    // 2. Non-empty list of recorded player: waits until t_set(0, kPlayer, ...) marks given.
+    std::memcpy(p.list + 4, &A, 4);
+    p.list[0x804] = 0x20;
+    CHECK(shadow_login_waits(p.list));
+    g_test_clock_ms += 500;
+    CHECK(shadow_login_waits(p.list));
+    // Clock rewind does not underflow into instant timeout:
+    g_test_clock_ms = 9000;
+    CHECK(shadow_login_waits(p.list));
+    CHECK(t_set(KILN_WORLD_SERVER, kPlayer, nullptr, 0) == KILN_OK);
+    CHECK(!shadow_login_waits(p.list));  // given!
+
+    // 3. Mapped timeout after kWaitMs (10 s) gives up; Blocker #4: transitioning that same ECS slot to unmapped
+    // (key == 0) MUST reset the timeout and wait again for the new unmapped player!
+    {
+        std::lock_guard lock(g_wait_mu);
+        g_shadow_given.clear();
+        g_shadow_waiting.clear();
+    }
+    g_test_clock_ms = 20000;
+    CHECK(shadow_login_waits(p.list));
+    g_test_clock_ms += 10001;
+    CHECK(!shadow_login_waits(p.list));  // timed out (mapped kShadowGaveUp)
+    CHECK(!shadow_login_waits(p.list));  // stays given up while mapped
+    // Now drop p.list from g_server_addrs (unmapped slot reuse):
+    {
+        std::lock_guard lock(g_mu);
+        g_server_addrs.clear();
+        publish_owners_locked();
+    }
+    g_test_clock_ms += 100;
+    CHECK(shadow_login_waits(p.list));  // Blocker #4: mapped -> unmapped transition resets wait!
+    // Unmapped wait times out after kUnmappedMs (2000 ms):
+    g_test_clock_ms += 2001;
+    CHECK(!shadow_login_waits(p.list));
+    CHECK(!shadow_login_waits(p.list));  // still within kUnmappedMs of last_seen -> stays gave up
+    // Blocker #4: idle > kUnmappedMs later, next player reusing that unmapped slot resets and waits again!
+    g_test_clock_ms += 2500;
+    CHECK(shadow_login_waits(p.list));
+
+    // 4. Blocker #4: pre_server() prunes stale unmapped kShadowGaveUp entries!
+    g_test_clock_ms += 2001;
+    CHECK(!shadow_login_waits(p.list));  // now kShadowGaveUp unmapped
+    g_test_clock_ms += 2500;
+    {
+        std::lock_guard lock(g_wait_mu);
+        prune_shadow_waiting_locked(g_test_clock_ms, true);
+        CHECK(g_shadow_waiting.empty());
+    }
+
+    set_tree({});
+    CHECK(init(&api, 1));
+}
+
+void perf_lane1_idle_pre_gating() {
+    use_side(KILN_SIDE_SERVER);
+    CHECK(init(&api, 1));
+    set_tree({});
+    CHECK(t_cost_wait(0) == KILN_OK);
+    {
+        std::lock_guard lock(g_wait_mu);
+        g_recorded.clear();
+        g_shadow_given.clear();
+        g_shadow_waiting.clear();
+        g_has_recorded.store(false, std::memory_order_release);
+    }
+
+    static int find_calls = 0;
+    static int client_state_calls = 0;
+    find_calls = 0;
+    client_state_calls = 0;
+    KilnWorldApi fake_w{};
+    fake_w.header = {sizeof fake_w, KILN_WORLD_VERSION};
+    fake_w.find = +[](uint32_t, KilnEntity*, uint32_t, uint32_t* n) -> KilnResult {
+        ++find_calls;
+        if (n) *n = 0;
+        return KILN_OK;
+    };
+    fake_w.entity_count = +[]() -> uint32_t { return 1; };
+    fake_w.component = +[](KilnEntity, uint32_t, uint32_t*) -> const void* { return nullptr; };
+    KilnClientApi fake_c{};
+    fake_c.header = {sizeof fake_c, KILN_CLIENT_VERSION};
+    fake_c.state = +[](KilnClientState* st) -> KilnResult {
+        ++client_state_calls;
+        if (st) st->local_player = 0;
+        return KILN_OK;
+    };
+    W = &fake_w;
+    C = &fake_c;
+    P = nullptr;
+    g_has_get_component = true;
+
+    // Idle: pre_server() and pre_client() bail immediately with ZERO world/client calls!
+    CHECK(!g_shadow_active.server() && !g_shadow_active.client());
+    g_client_key.store(key_of(KILN_WORLD_CLIENT, kPlayer), std::memory_order_release);
+    pre_server();
+    pre_client();
+    CHECK(find_calls == 0);
+    CHECK(client_state_calls == 0);
+    CHECK(g_client_key.load() == 0);  // cleared on idle pre_client()
+    CHECK(g_server_scan_stale.load());
+
+    // Activate via a shadow node: next pre_server() runs scan and clears g_server_scan_stale!
+    ShadowNode sn{};
+    sn.id = 0x9300u;
+    sn.cost = 1;
+    set_tree({sn});
+    CHECK(g_shadow_active.server() && g_shadow_active.client());
+    pre_server();
+    CHECK(find_calls == 1 && !g_server_scan_stale.load());
+    pre_client();
+    CHECK(client_state_calls == 1);
+
+    // Go idle again: pre_server() bails without walking and marks scan stale again.
+    set_tree({});
+    CHECK(!g_shadow_active.server());
+    pre_server();
+    CHECK(find_calls == 1 && g_server_scan_stale.load());
+
+    W = nullptr;
+    C = nullptr;
+    g_has_get_component = false;
+}
 }  // namespace
 }  // namespace kiln::skills::shadow
 
@@ -768,6 +1055,9 @@ int main() {
     a_hook_that_does_not_install_leaves_the_build_without_shadow_nodes();
     a_faulted_hook_is_never_armed_again();
     a_note_does_not_outlive_a_disarm();
+    bidirectional_bridges_unlock_unlearn_and_fallback();
+    shadow_login_waits_and_blocker4_timeouts();
+    perf_lane1_idle_pre_gating();
     std::printf("test_unlock_cost: %d PASS, %d FAIL\n", pass, fail);
     return fail ? 1 : 0;
 }

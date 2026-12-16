@@ -231,7 +231,7 @@ public sealed class PlayerStorageDocumentTests
         Assert.Throws<InvalidDataException>(() => PlayerStorageDocument.Read(new string(' ', PlayerStorageDocument.MaxBytes + 1), Character));
         var raw = Doc("a", 1).Data;
         var bags = raw["current"]!["storages"]!.AsObject();
-        for (var i = 0; i < 32; i++) bags["mod:b" + i] = Bag();
+        for (var i = 0; i < PlayerStorageDocument.MaxStorages; i++) bags["mod:b" + i] = Bag();
         var doc = PlayerStorageDocument.Read(raw.ToJsonString(), Character);
         Assert.Empty(doc.Data["current"]!["storages"]!.AsObject());
         Assert.Single(doc.Data["quarantine"]!.AsArray());
@@ -248,7 +248,7 @@ public sealed class PlayerStorageDocumentTests
         for (var i = 1; i <= 6; i++)
         {
             var bags = Storages();
-            bags["mod:bag"]!["opaque"] = new string((char)('a' + i), 21000);
+            bags["mod:bag"]!["opaque"] = new string((char)('a' + i), 42000);
             doc.Capture("w" + i, (uint)i, bags, new());
         }
         doc.Data["returns"] = new JsonArray(new JsonObject { ["revision"] = doc.Revision, ["fromWitness"] = "w5", ["toWitness"] = "w6" });
@@ -279,9 +279,9 @@ public sealed class PlayerStorageDocumentTests
     public void Current_plus_pinned_history_over_budget_refuses_without_mutating_document()
     {
         var doc = Doc("before", 1);
-        doc.Data["current"]!["storages"]!["mod:bag"]!["opaque"] = new string('a', 36000);
+        doc.Data["current"]!["storages"]!["mod:bag"]!["opaque"] = new string('a', 72000);
         var returned = Storages(1);
-        returned["mod:bag"]!["opaque"] = new string('b', 36000);
+        returned["mod:bag"]!["opaque"] = new string('b', 72000);
         doc.Capture("after", 2, returned, new());
         var before = doc.Data.ToJsonString();
         Assert.Throws<InvalidDataException>(() => doc.Write(8));

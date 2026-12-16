@@ -292,6 +292,18 @@ typedef struct KilnSkillsApi {
      *   thread, no allocation. */
     KilnResult(KILN_CALL* cost_unlock)(uint32_t world, KilnEntity entity, uint32_t node, void* tree, int32_t note,
                                        uint32_t* out_paid);
+    /* ---- bidirectional shadow <-> game skill bridges (kiln#323). Appended: check header.size before use.
+     * disconnected_native: tick thread (server world): native node ids currently unlocked in `entity`'s initialized
+     *   UnlockedSkillNodes that are no longer linked to any root (given the served tree's graph and, when bridges are
+     *   active, the player's current shadow levels). Used by Kiln.Skills when shadow levels are cleared or reloaded
+     *   mid-session (e.g., budget reset or carried-data reload) to lock orphaned bridged game nodes cleanly.
+     *   KILN_ERR_NOT_FOUND when the entity has no UnlockedSkillNodes or its tree is not initialized yet.
+     * bridge_state: queries whether bidirectional shadow-to-game bridges are active locally (`set == 0`), or sets /
+     *   clears the joined client's remote-server override (`set != 0`: `val > 0` = server bridges on, `val == 0` = off,
+     *   `val < 0` = clear override and fall back to local state). Any thread. */
+    KilnResult(KILN_CALL* disconnected_native)(KilnEntity entity, uint32_t* out_ids, uint32_t capacity,
+                                               uint32_t* out_count);
+    KilnResult(KILN_CALL* bridge_state)(int32_t set, int32_t val, int32_t* out_active);
 } KilnSkillsApi;
 
 #ifdef __cplusplus

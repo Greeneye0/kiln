@@ -122,6 +122,9 @@ public:
 
     // Snapshot + new log. False when it could not be written (the earlier files stay valid).
     bool compact();
+    // True when a bound journal has uncompacted/un-durable state or an oversized log.
+    // Guarded by !world_.empty() because an unbound journal always has durable_ == false.
+    bool needs_maintain() const { return !world_.empty() && (dirty_ || !durable_ || log_bytes_ > kCompactLogBytes); }
     // Compacts when something is not on disk yet, when appends are off, or when the log is long.
     bool maintain();
 

@@ -39,29 +39,43 @@ void cleanup_worker_started();  // the host test can hold the cleanup thread bef
 
 // ---- readers and reclamation ----------------------------------------------------------------------------------
 namespace {
-std::atomic<uint64_t> g_epoch{0};
-std::atomic<int64_t> g_inside[2];  // readers inside, by the parity of the epoch they entered in
+constexpr size_t kReaderStripes = 16;  // power of 2; stripes eliminate cross-core cache-line contention on ReadGuard
+alignas(64) std::atomic<uint64_t> g_epoch{0};
+struct alignas(64) ReaderStripe {
+    std::atomic<int64_t> inside[2]{{0}, {0}};
+};
+ReaderStripe g_stripes[kReaderStripes];
+std::atomic<size_t> g_next_stripe{0};
+
+size_t reader_stripe() {
+    thread_local size_t s = g_next_stripe.fetch_add(1, std::memory_order_relaxed) & (kReaderStripes - 1);
+    return s;
+}
 
 // Returns once no reader can still use what was unpublished before the call (a writer, under g_mu). Readers are short: a hook's lookup.
 void synchronize() {
-    const uint64_t e = g_epoch.fetch_add(1);
-    for (int spins = 0; g_inside[e & 1].load() != 0; ++spins) {
-        if (spins < 64) YieldProcessor();
-        else Sleep(0);
+    const uint64_t e = g_epoch.fetch_add(1, std::memory_order_seq_cst);
+    const size_t parity = e & 1;
+    for (size_t i = 0; i < kReaderStripes; ++i) {
+        for (int spins = 0; g_stripes[i].inside[parity].load(std::memory_order_seq_cst) != 0; ++spins) {
+            if (spins < 64) YieldProcessor();
+            else Sleep(0);
+        }
     }
 }
 }  // namespace
 
-ReadGuard::ReadGuard() {
+ReadGuard::ReadGuard() : stripe_(reader_stripe()) {
+    auto& inside = g_stripes[stripe_].inside;
     for (;;) {
-        epoch_ = g_epoch.load();
-        g_inside[epoch_ & 1].fetch_add(1);
-        if (g_epoch.load() == epoch_) return;  // counted in the epoch that is current: a writer that moves on waits for it
-        g_inside[epoch_ & 1].fetch_sub(1);
+        epoch_ = g_epoch.load(std::memory_order_seq_cst);
+        inside[epoch_ & 1].fetch_add(1, std::memory_order_seq_cst);
+        if (g_epoch.load(std::memory_order_seq_cst) == epoch_) return;  // counted in the epoch that is current: a writer that moves on waits for it
+        inside[epoch_ & 1].fetch_sub(1, std::memory_order_seq_cst);
     }
 }
 
-ReadGuard::~ReadGuard() { g_inside[epoch_ & 1].fetch_sub(1); }
+ReadGuard::~ReadGuard() { g_stripes[stripe_].inside[epoch_ & 1].fetch_sub(1, std::memory_order_release); }
 
 const Served* ResView::key(const Key& k) const {
     if (auto it = delta->keys.find(k); it != delta->keys.end()) return &it->second;

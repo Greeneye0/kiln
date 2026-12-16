@@ -49,7 +49,18 @@ std::shared_ptr<wire::NetService> g_net;
 std::vector<Registration> g_channels;
 std::deque<Pending> g_pending;
 std::deque<Outbound> g_out;
+static_assert(KILN_WORLD_KINDS <= 8, "pending world-kind bitmask fits in uint8_t");
+std::atomic<uint8_t> g_pending_mask{0};
+std::atomic<bool> g_out_pending{false};
 std::array<uint64_t, KILN_WORLD_KINDS> g_epoch{};
+
+void sync_pending_mask_locked() {
+    uint8_t mask = 0;
+    for (const auto &p : g_pending)
+        if (p.kind < KILN_WORLD_KINDS)
+            mask |= static_cast<uint8_t>(1u << p.kind);
+    g_pending_mask.store(mask, std::memory_order_release);
+}
 std::array<bool, KILN_WORLD_KINDS> g_stopping{};
 uint64_t g_serial = 0; // identifies the service/connection generation even if an old call is still entered
 bool g_running = false, g_server_on = false, g_client_on = false, g_enabled = true, g_greet = true;
@@ -173,6 +184,8 @@ bool enqueue(uint64_t serial, uint32_t handle, uint64_t account, const std::vect
         return false;
     for (const auto &l : lines)
         g_out.push_back({handle, account, now_ms(), g_epoch[EMF_WORLD_SERVER], l});
+    if (!g_out.empty())
+        g_out_pending.store(true, std::memory_order_release);
     return true;
 }
 
@@ -282,8 +295,10 @@ std::shared_ptr<wire::NetService> make_service() {
     d.post = [serial](uint8_t kind, std::function<void(EmfWorld *)> fn) {
         std::lock_guard lock(g_mutex);
         if (g_running && serial == g_serial && kind < g_epoch.size() && !g_stopping[kind] &&
-            g_pending.size() < kMaxCallbacks)
+            g_pending.size() < kMaxCallbacks) {
             g_pending.push_back({kind, g_epoch[kind], now_ms(), std::move(fn)});
+            sync_pending_mask_locked();
+        }
     };
     d.now_ms = now_ms;
     d.log = [](const std::string &l) { logf(KILN_LOG_INFO, "EMF net: %s", l.c_str()); };
@@ -549,18 +564,25 @@ void net_server_pre() {
         if (p.connection && p.account)
             connections.push_back({p.connection, p.account});
     s->server_tick(connections);
+    if (!g_out_pending.load(std::memory_order_acquire))
+        return;
     size_t available = 0;
     {
         std::lock_guard lock(g_mutex);
         available = std::min<size_t>(g_out.size(), 32);
+        if (g_out.empty())
+            g_out_pending.store(false, std::memory_order_release);
     }
     std::set<std::pair<uint32_t, uint64_t>> blocked;
     for (size_t i = 0; i < available; ++i) {
         Outbound o;
         {
             std::lock_guard lock(g_mutex);
-            if (g_out.empty() || g_stopping[EMF_WORLD_SERVER])
+            if (g_out.empty() || g_stopping[EMF_WORLD_SERVER]) {
+                if (g_out.empty())
+                    g_out_pending.store(false, std::memory_order_release);
                 break;
+            }
             const auto next = std::find_if(g_out.begin(), g_out.end(), [&](const Outbound &queued) {
                 return !blocked.contains({queued.handle, queued.account});
             });
@@ -568,6 +590,8 @@ void net_server_pre() {
                 break;
             o = std::move(*next);
             g_out.erase(next);
+            if (g_out.empty())
+                g_out_pending.store(false, std::memory_order_release);
             if (o.epoch != g_epoch[EMF_WORLD_SERVER] || now_ms() - o.when > kExpireMs)
                 continue;
         }
@@ -579,6 +603,7 @@ void net_server_pre() {
                 blocked.emplace(o.handle, o.account);
                 std::lock_guard lock(g_mutex);
                 g_out.push_front(std::move(o));
+                g_out_pending.store(true, std::memory_order_release);
                 continue;
             }
             S.chat->say(p->entity, kstr(o.line),
@@ -589,6 +614,19 @@ void net_server_pre() {
 void net_after_step(EmfWorld *w, uint8_t kind) {
     if (!w || kind >= g_epoch.size() || !on_thread_of(w))
         return;
+    const bool has_pending = (g_pending_mask.load(std::memory_order_acquire) & static_cast<uint8_t>(1u << kind)) != 0;
+    const bool want_mods_check = kind == EMF_WORLD_CLIENT && g_mods_check != nullptr;
+    if (!has_pending) {
+        if (want_mods_check) {
+            const uint64_t t = now_ms();
+            if (t - g_mods_tick_at.load(std::memory_order_relaxed) >= 1000) {
+                g_mods_tick_at.store(t, std::memory_order_relaxed);
+                std::lock_guard dispatch(g_dispatch);
+                g_mods_check->client_tick();
+            }
+        }
+        return;
+    }
     std::lock_guard dispatch(g_dispatch);
     std::deque<Pending> jobs;
     {
@@ -600,6 +638,7 @@ void net_after_step(EmfWorld *w, uint8_t kind) {
             } else
                 ++it;
         }
+        sync_pending_mask_locked();
     }
     for (auto &j : jobs) {
         {
@@ -610,10 +649,10 @@ void net_after_step(EmfWorld *w, uint8_t kind) {
         j.fn(w);
     }
     // A joined game, once a second: its mod list goes to a server that has emf/mods (once per session, see ModsCheck).
-    if (kind == EMF_WORLD_CLIENT && g_mods_check) {
+    if (want_mods_check) {
         const uint64_t t = now_ms();
-        if (t - g_mods_tick_at.load() >= 1000) {
-            g_mods_tick_at = t;
+        if (t - g_mods_tick_at.load(std::memory_order_relaxed) >= 1000) {
+            g_mods_tick_at.store(t, std::memory_order_relaxed);
             g_mods_check->client_tick();
         }
     }
@@ -628,7 +667,9 @@ void net_world_stopping(uint8_t kind) {
     g_stopping[kind] = true;
     // Both endpoints form one session. A host may stop its worlds in either order.
     g_pending.clear();
+    g_pending_mask.store(0, std::memory_order_release);
     g_out.clear();
+    g_out_pending.store(false, std::memory_order_release);
     if (kind == EMF_WORLD_SERVER)
         g_game_server.store(0, std::memory_order_release); // before the new service: it must not see the old server
     if (g_running)
@@ -659,7 +700,9 @@ void net_shutdown() {
         for (auto &e : g_epoch)
             ++e;
         g_pending.clear();
+        g_pending_mask.store(0, std::memory_order_release);
         g_out.clear();
+        g_out_pending.store(false, std::memory_order_release);
         g_channels.clear();
         g_net.reset();
     }
@@ -703,5 +746,6 @@ void net_client_reset() {
     g_pending.erase(
         std::remove_if(g_pending.begin(), g_pending.end(), [](const Pending &p) { return p.kind == EMF_WORLD_CLIENT; }),
         g_pending.end());
+    sync_pending_mask_locked();
 }
 } // namespace kemf

@@ -39,6 +39,7 @@ public:
     const std::vector<KilnEntity>& step(Ops& ops) {
         rec_.clear();
         const bool records = ops.records(&rec_);
+        had_records_ = records;
         const uint32_t count = ops.entity_count();
         if (since_ < kPeriod) ++since_;
         const bool walk = !records || !walked_ || since_ >= kPeriod || (count != count_at_walk_ && since_ >= kMinGap);
@@ -69,24 +70,31 @@ public:
         return out_;
     }
 
-    // A world stopped: the next step walks, and the counts start again.
-    void reset() {
+    // The scan was skipped while idle: the next active step walks fresh without zeroing lifetime counters.
+    void invalidate() {
         cache_.clear();
         walked_ = false;
         since_ = 0;
+        had_records_ = false;
+    }
+
+    // A world stopped: the next step walks, and the counts start again.
+    void reset() {
+        invalidate();
         walks_ = steps_ = record_steps_ = 0;
     }
 
     uint64_t walks() const { return walks_; }
     uint64_t steps() const { return steps_; }
     uint64_t record_steps() const { return record_steps_; }  // steps that had the players' records
+    bool had_records() const { return had_records_; }
     // The players' records' entities of the last step (any state; empty when they could not be read).
     const std::vector<KilnEntity>& recorded() const { return rec_; }
 
 private:
     std::vector<KilnEntity> cache_, rec_, out_;
     uint32_t count_at_walk_ = 0, since_ = 0;
-    bool walked_ = false;
+    bool walked_ = false, had_records_ = false;
     uint64_t walks_ = 0, steps_ = 0, record_steps_ = 0;
 };
 

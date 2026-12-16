@@ -1033,6 +1033,279 @@ void nested_cancel_and_order() {
     g_quest_state = 0;
     world_reset();
 }
+
+// 33.10 Lane C regression tests:
+// - Idle want_post() stays 0, wakes on pending -> apply_in_flight -> done, veto/check/dialogue-listen (even when
+//   !g_changes_ok), catch-ups, experience guard, and events observation.
+// - observe_records_idle() in on_apply_queue_after() tracks character-record arrival (e[12]==2) while idle without
+//   populating g_block_sh[i] or waking Post.
+// - Catch-up while !g_events_observed leaves g_block_sh[i].valid == false (no stale shadow across idle mutations!).
+// - Late observer attachment establishes a clean baseline at the latest version without spurious historical diffs,
+//   preserves g_rec_seen[i], and accurately diffs subsequent revokes without double-counting g_rec_gen[i].
+void idle_post_gate_and_shadow_regression() {
+    struct ChangeEntry {
+        uint32_t id = 0;
+        uint32_t value = 0;
+        uint32_t pad = 0;
+        uint8_t kind = 0;
+        uint8_t pad2[3] = {};
+    };
+    static_assert(sizeof(ChangeEntry) == 16);
+    struct ChangeList {
+        uintptr_t data = 0;
+        uint64_t count = 0;
+    };
+    struct FullBlock {
+        uint64_t capacity = 8;
+        uintptr_t values = 0;
+        uintptr_t bits = 0;
+        uintptr_t keys = 0;
+        uint32_t count = 0;
+        uint16_t version = 0;
+        uint8_t valid = 1;
+        uint8_t dirty = 0;
+        ChangeList changes{};
+    };
+    struct FullRegistry {
+        FullBlock world{};
+        ChangeList world_changes{};
+        uint16_t world_version = 0;
+        uint8_t world_dirty = 0;
+        uint8_t single = 0;
+        FullBlock* blocks = nullptr;
+        uint64_t block_count = 1;
+    };
+
+    FullBlock player{};
+    uint64_t p_values[8] = {};
+    uint32_t p_keys[8] = {};
+    uint64_t p_bits = 0;
+    player.values = reinterpret_cast<uintptr_t>(p_values);
+    player.keys = reinterpret_cast<uintptr_t>(p_keys);
+    player.bits = reinterpret_cast<uintptr_t>(&p_bits);
+
+    uint64_t w_values[8] = {};
+    uint32_t w_keys[8] = {};
+    uint64_t w_bits = 0;
+    FullRegistry reg{};
+    reg.world.values = reinterpret_cast<uintptr_t>(w_values);
+    reg.world.keys = reinterpret_cast<uintptr_t>(w_keys);
+    reg.world.bits = reinterpret_cast<uintptr_t>(&w_bits);
+    reg.blocks = &player;
+
+    init_fake_gf();
+    gf_all_resolved = false;
+    api.size = sizeof api;
+    api.service = [](KilnStr name, uint32_t) -> const void* {
+        const std::string_view n(name.ptr, name.len);
+        if (n == KILN_HOOKS_SERVICE) return &hooks;
+        if (n == KILN_GATE_FUNCTIONS_SERVICE) return &gf_api;
+        if (n == KILN_OWNERS_INTERNAL_SERVICE) return &owners;
+        if (n == KILN_PROGRESSION_INTERNAL_SERVICE) return &progression;
+        return nullptr;
+    };
+    api.log = [](KilnOwner, int32_t, KilnStr) {};
+    api.on_tick_thread = [] { return true; };
+    g_api = &api;
+
+    L.single = offsetof(FullRegistry, single);
+    L.blocks = offsetof(FullRegistry, blocks);
+    L.world_map = offsetof(FullRegistry, world);
+    L.world_changes = offsetof(FullRegistry, world_changes);
+    L.world_version = offsetof(FullRegistry, world_version);
+    L.world_dirty = offsetof(FullRegistry, world_dirty);
+    L.block_cap = offsetof(FullBlock, capacity);
+    L.block_values = offsetof(FullBlock, values);
+    L.block_bits = offsetof(FullBlock, bits);
+    L.block_keys = offsetof(FullBlock, keys);
+    L.block_count = offsetof(FullBlock, count);
+    L.block_version = offsetof(FullBlock, version);
+    L.block_valid = offsetof(FullBlock, valid);
+    L.block_dirty = offsetof(FullBlock, dirty);
+    L.block_changes = offsetof(FullBlock, changes);
+    L.stride = sizeof(FullBlock);
+    L.list_count = offsetof(ChangeList, count);
+    L.list_entry = 16;
+    L.static_type = 0;
+    L.static_flags = 4;
+    L.data_player_map = 0;
+
+    static const struct { uint8_t type; uint8_t pad[63]; } kBoolObj{KILN_KNOW_BOOL, {}};
+    G.player_find = [](const void*, uint32_t) -> const uint8_t* { return reinterpret_cast<const uint8_t*>(&kBoolObj); };
+    G.world_find = [](const void*, uint32_t) -> const uint8_t* { return reinterpret_cast<const uint8_t*>(&kBoolObj); };
+    g_player_find_ok = g_world_find_ok = true;
+    G.context = [](uint32_t p) { return p; };
+
+    auto set_entry = [&](uint32_t slot, uint32_t id, uint32_t val) {
+        p_keys[slot] = id;
+        p_values[slot] = val ? ((0xffull << 32) | val) : 0ull;
+        if (val) p_bits |= (1ull << slot);
+        else p_bits &= ~(1ull << slot);
+    };
+    G.index = [](const void* map, const uint32_t* idp) -> uint64_t {
+        const auto* b = static_cast<const FullBlock*>(map);
+        const auto* ks = reinterpret_cast<const uint32_t*>(b->keys);
+        const uint64_t bits = *reinterpret_cast<const uint64_t*>(b->bits);
+        for (uint64_t i = 0; i < b->capacity; ++i)
+            if (((bits >> i) & 1) && ks[i] == *idp) return i;
+        return b->capacity;
+    };
+    G.apply_op = [](void* r, void*, const void* op16) {
+        auto* fr = static_cast<FullRegistry*>(r);
+        uint32_t id = 0, val = 0;
+        std::memcpy(&id, op16, 4);
+        std::memcpy(&val, static_cast<const uint8_t*>(op16) + 8, 4);
+        auto* ks = reinterpret_cast<uint32_t*>(fr->blocks[0].keys);
+        auto* vs = reinterpret_cast<uint64_t*>(fr->blocks[0].values);
+        auto* bits = reinterpret_cast<uint64_t*>(fr->blocks[0].bits);
+        for (uint64_t i = 0; i < fr->blocks[0].capacity; ++i) {
+            if (!((*bits >> i) & 1) || ks[i] == id) {
+                ks[i] = id;
+                vs[i] = (0xffull << 32) | val;
+                *bits |= (1ull << i);
+                break;
+            }
+        }
+        ++fr->blocks[0].version;
+    };
+
+    auto run_apply_detour = [&](uint64_t step) {
+        g_step.store(step);
+        KilnCallFrame frame{};
+        frame.gpr[0] = reinterpret_cast<uintptr_t>(&reg);
+        frame.gpr[1] = 0;
+        frame.gpr[2] = 0;
+        KilnGameFuncCall call{};
+        call.size = sizeof call;
+        call.func_id = gf::quests::knowledgeApplyQueue::kStableId;
+        call.frame = &frame;
+        gf::quests::knowledgeApplyQueue::BeforeEvent bev(&call);
+        on_apply_queue_before(bev);
+        gf::quests::knowledgeApplyQueue::AfterEvent aev(&call);
+        on_apply_queue_after(aev);
+    };
+
+    // Reset clean idle state (drain any withheld/done items left by earlier tests).
+    world_reset();
+    post_withheld();
+    deliver_done();
+    g_know_ok = g_changes_ok = g_xp_ok = g_world_ok = g_applying = true;
+    g_events_observed.store(false);
+    g_veto.store(false);
+    g_check.store(false);
+    g_listen.store(0);
+    g_w.reg = reinterpret_cast<uintptr_t>(&reg);
+    g_reg_any.store(reinterpret_cast<uintptr_t>(&reg));
+    g_res_any.store(reinterpret_cast<uintptr_t>(&reg));
+    cat_ready = true;
+
+    // 1. Completely idle: want_post() must return 0.
+    CHECK(want_post(nullptr) == 0u);
+
+    // 2. Dialogue listen wakes want_post() even when !g_changes_ok (Round 2 nit symmetry with on_dialog_line).
+    g_changes_ok.store(false);
+    CHECK(want_post(nullptr) == 0u);
+    g_listen.store(KILN_KNOW_LISTEN_DIALOGUE);
+    CHECK(want_post(nullptr) == 1u);
+    g_listen.store(0);
+    g_veto.store(true);
+    CHECK(want_post(nullptr) == 1u);
+    g_veto.store(false);
+    g_check.store(true);
+    CHECK(want_post(nullptr) == 1u);
+    g_check.store(false);
+    g_changes_ok.store(true);
+    CHECK(want_post(nullptr) == 0u);
+
+    // 3. pending -> apply_in_flight -> done ordering keeps want_post() == 1 through every phase.
+    {
+        g_pending_count.store(1);
+        CHECK(want_post(nullptr) == 1u);
+        g_apply_in_flight.store(1);
+        g_pending_count.store(0);
+        CHECK(want_post(nullptr) == 1u);
+        g_done_count.store(1);
+        g_apply_in_flight.store(0);
+        CHECK(want_post(nullptr) == 1u);
+        g_done_count.store(0);
+        CHECK(want_post(nullptr) == 0u);
+    }
+
+    // 4. Character record arrives while idle (!g_events_observed): observe_records_idle() in on_apply_queue_after()
+    //    sets g_rec_seen[0] and bumps g_rec_gen[0] WITHOUT populating g_block_sh[0] or waking Post.
+    const uint32_t rec_gen_before = g_rec_gen[0].load();
+    set_entry(0, 0x100, 1);
+    player.version = 1;
+    ChangeEntry rec_mark{0, 0, 0, 2, {}};
+    player.changes = ChangeList{reinterpret_cast<uintptr_t>(&rec_mark), 1};
+    run_apply_detour(10);
+    CHECK(g_rec_seen[0].load() == true && g_rec_gen[0].load() == rec_gen_before + 1);
+    CHECK(!g_block_sh[0].valid && want_post(nullptr) == 0u);
+    player.changes = ChangeList{0, 0};
+
+    // 5. Run a catch-up while still !g_events_observed: wakes immediately (using g_rec_seen[0]), finishes,
+    //    returns to idle (want_post()==0), and MUST leave g_block_sh[0].valid == false!
+    const KilnKnowledgeEntry cu_entry{0x200, 1};
+    KilnKnowledgeCatchUpRequest cu_req{sizeof cu_req, 1, &cu_entry, 1, 0, 1, 0};
+    uint64_t cu_id = 0;
+    CHECK(t_catchup_start(0, &cu_req, &cu_id) == KILN_OK && want_post(nullptr) == 1u);
+    run_apply_detour(11);
+    KilnTickInfo tick{};
+    tick.step = 11;
+    on_post(&tick, nullptr);
+    KilnKnowledgeCatchUpStatus cu_st{};
+    CHECK(t_catchup_status(cu_id, &cu_st) == KILN_OK && cu_st.state == KILN_KNOW_CATCHUP_DONE);
+    CHECK(g_cu_live.load() == 0 && want_post(nullptr) == 0u);
+    CHECK(!g_block_sh[0].valid);  // CRITICAL Round 2 blocker invariant: idle catch-up did NOT populate shadow!
+
+    // 6. While idle again (Post skipped), gameplay unlocks 0x300 and advances player.version to V1.
+    set_entry(2, 0x300, 1);
+    player.version = 5;
+    player.changes = ChangeList{0, 0};
+    run_apply_detour(12);
+    CHECK(!g_block_sh[0].valid && want_post(nullptr) == 0u);
+
+    // 7. Late event observer attaches -> want_post() wakes -> on_post() takes a fresh baseline at V1 with ZERO
+    //    spurious historical CHANGED events AND preserves g_rec_seen[0] == true!
+    const uint64_t seq_before = t_last_seq();
+    CHECK(g_events_observed.load() == true && want_post(nullptr) == 1u);
+    tick.step = 13;
+    on_post(&tick, nullptr);
+    CHECK(g_block_sh[0].valid && g_block_sh[0].version == 5);
+    CHECK(g_block_sh[0].v.contains(0x100) && g_block_sh[0].v.contains(0x200) && g_block_sh[0].v.contains(0x300));
+    CHECK(g_rec_seen[0].load() == true);  // preserved across shadow baseline!
+    KilnKnowledgeEvent evs[8] = {};
+    uint32_t ev_n = 0;
+    CHECK(t_events(seq_before, evs, 8, &ev_n) == KILN_OK && ev_n == 0);
+
+    // 8. Subsequent revoke of the idle-unlocked 0x300 emits exactly one CHANGED event (1 -> 0).
+    set_entry(2, 0x300, 0);
+    player.version = 6;
+    ChangeEntry rev_entry{0x300, 0, 0, 0, {}};
+    player.changes = ChangeList{reinterpret_cast<uintptr_t>(&rev_entry), 1};
+    tick.step = 14;
+    on_post(&tick, nullptr);
+    CHECK(t_events(seq_before, evs, 8, &ev_n) == KILN_OK && ev_n == 1 &&
+          evs[0].kind == KILN_KNOW_EVENT_CHANGED && evs[0].target == 1 && evs[0].id == 0x300 &&
+          evs[0].old_value == 1 && evs[0].new_value == 0);
+
+    // 9. Character record arriving while g_events_observed == true increments g_rec_gen[0] ONCE (no double-count
+    //    between observe_records_idle() in on_apply_queue_after() and scan_changes() in on_post()).
+    const uint32_t rec_gen_before2 = g_rec_gen[0].load();
+    player.version = 7;
+    player.changes = ChangeList{reinterpret_cast<uintptr_t>(&rec_mark), 1};
+    run_apply_detour(15);
+    tick.step = 15;
+    on_post(&tick, nullptr);
+    CHECK(g_rec_gen[0].load() == rec_gen_before2 + 1 && g_rec_seen[0].load() == true);
+
+    g_events_observed.store(false);
+    g_w.reg = 0;
+    G.world_find = nullptr;
+    g_world_find_ok = false;
+    world_reset();
+    deliver_done();
+}
 int main() {
     quest_fixture::use();  // the game's quest layouts, as every supported build has them (knowledge.cpp reads by them)
     xp_bounds_and_refusal();
@@ -1049,6 +1322,7 @@ int main() {
     withheld_event_duplicates_and_overflow();
     objects_need_blob_capture();
     nested_cancel_and_order();
+    idle_post_gate_and_shadow_regression();
     while (!gf_subs.empty()) fake_gf_unsub(gf_subs.back().h);
     while (!gf_taps.empty()) fake_gf_unsub(gf_taps.back().h);
     std::printf("share_runtime_test: %d passed, %d failed\n", passed, failed);

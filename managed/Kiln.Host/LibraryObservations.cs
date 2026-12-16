@@ -264,9 +264,11 @@ internal sealed partial class LibraryRuntime
         if (handler is null || LibraryExecution.InObservation || !Game.IsTickThread ||
             !Backend.Current.OnServerWorldThread || TaskExecutionScope.Current is not null) return 1;
         Frame frame;
+        bool callerChanged;
         lock (_gate)
         {
             if (!CanEnterPhysical() || !row.TryEnter()) return 1;
+            callerChanged = row.Target.LastCaller != row.Target.Provider.Id;
             owner.Inside++;
             row.Target.Inside++;
             row.Calls++;
@@ -299,8 +301,12 @@ internal sealed partial class LibraryRuntime
         {
             lock (_gate)
             {
-                if (row.Target.LastStatus != result || row.Calls == 1) Changed();
+                var changed = callerChanged || row.Target.LastStatus != result ||
+                    row.Target.LastCaller != row.Target.Provider.Id || row.Calls == 1 || row.Target.Calls == 1;
+                row.Target.LastCaller = row.Target.Provider.Id;
                 row.Target.LastStatus = result;
+                if (changed) Changed();
+                else Counted();
                 row.Target.Inside--;
                 owner.Inside--;
                 row.Exit();

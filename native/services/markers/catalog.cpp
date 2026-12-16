@@ -237,6 +237,7 @@ bool CatalogHolder::publish(std::shared_ptr<const Catalog> c, bool map_verified,
     generation_ = 1;
     map_verified_ = map_verified;
     map_reason_ = std::move(map_reason);
+    state_gen_.fetch_add(1, std::memory_order_release);
     return true;
 }
 
@@ -265,6 +266,7 @@ void CatalogHolder::latch_changed(std::string reason) {
     if (changed_) return;
     changed_ = true;
     map_reason_ = std::move(reason);
+    state_gen_.fetch_add(1, std::memory_order_release);
 }
 
 bool CatalogHolder::changed() const {

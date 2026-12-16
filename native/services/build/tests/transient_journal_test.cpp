@@ -397,6 +397,22 @@ void test_a_world_without_identity_unbinds() {
     check(j.pending_blocks() == 1, "rehosting the same world reloads the previous session's cells as pending");
 }
 
+void test_needs_maintain_guards_empty_world() {
+    MemStore s;
+    Journal j(s, logger());
+    check(j.world().empty() && !j.durable() && !j.needs_maintain(),
+          "unbound journal does not need maintain despite durable==false");
+    j.bind(W);
+    check(j.durable() && !j.needs_maintain(), "clean bound journal does not need maintain");
+    s.fail_append = 1;
+    std::string why;
+    check(!transient(j, Write(0, 0, 0, 4, 20), &why) && !j.durable() && j.needs_maintain(),
+          "failed append on bound journal triggers needs_maintain");
+    j.bind("");
+    check(j.world().empty() && !j.durable() && !j.needs_maintain(),
+          "unbinding clears needs_maintain even though durable==false");
+}
+
 }  // namespace
 
 int main() {
@@ -415,6 +431,7 @@ int main() {
     test_prepared_transient_batch_stages_once_and_restores_unwritten_blocks();
     test_bad_snapshot_aside();
     test_a_world_without_identity_unbinds();
+    test_needs_maintain_guards_empty_world();
     std::printf("transient journal: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

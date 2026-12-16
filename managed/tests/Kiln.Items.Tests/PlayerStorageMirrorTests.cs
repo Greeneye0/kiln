@@ -182,8 +182,8 @@ public sealed class PlayerStorageMirrorTests
             ("a slot twice", new(7, 3, [E("a:b", 8, R(2, 0x10, 1), R(2, 0x11, 1))])),
             ("item 0", new(7, 3, [E("a:b", 8, R(0, 0, 1))])),
             ("a count of 0", new(7, 3, [E("a:b", 8, R(0, 0x10, 0))])),
-            ("33 storages", new(7, 3, [.. Enumerable.Range(0, 33).Select(i => E($"m:s{i}", 1))])),
-            ("257 rows", new(7, 3, [.. Enumerable.Range(0, 5).Select(i => E($"m:s{i}", 64, [.. Enumerable.Range(0, 64).Select(j => R((byte)j, 0x10, 1))]))])),
+            ("129 storages", new(7, 3, [.. Enumerable.Range(0, 129).Select(i => E($"m:s{i}", 1))])),
+            ("1025 rows", new(7, 3, [.. Enumerable.Range(0, 17).Select(i => E($"m:s{i}", 64, [.. Enumerable.Range(0, 64).Select(j => R((byte)j, 0x10, 1))]))])),
         };
         foreach (var (why, bad) in broken)
             Assert.True(Throws(Encode(bad)), why);
@@ -1223,5 +1223,100 @@ public sealed class PlayerStorageMirrorTests
         r.Pass();
         Assert.Equal(2, pushed.Count);
         Assert.Empty(pushed[1]);
+    }
+
+    [Fact]
+    public void ChunkWireLimitIsFourByteAlignedAndSplitsLarge1024RowUpdateCleanly()
+    {
+        Assert.Equal(0, StorageMirrorChunk.WireLimit % 4);
+        Assert.Equal(8184, StorageMirrorChunk.AlignLimit(8185));
+        Assert.Equal(4096, StorageMirrorChunk.AlignLimit(4099));
+
+        // Build a large update exceeding StorageMirrorChunk.WireLimit (128 storages, 1,024 total rows).
+        var entries = new StorageMirrorEntry[StorageMirrorUpdate.MaxStorages];
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var rows = new StorageMirrorRow[8];
+            for (var j = 0; j < 8; j++)
+                rows[j] = new StorageMirrorRow((byte)j, (uint)(1000 + i * 8 + j), (uint)(j + 1), (ushort)(i % 50), (uint)AmmoKinds.Arrow);
+            entries[i] = new StorageMirrorEntry($"longmodname-{i / 32:d2}:storage-key-{i:d3}", 8, rows);
+        }
+        var update = new StorageMirrorUpdate(42, 7, entries);
+        var raw = new NetWriter();
+        StorageMirrorUpdate.Encode(update, raw);
+        Assert.True(raw.Length > StorageMirrorChunk.WireLimit);
+        Assert.True(raw.Length <= StorageMirrorUpdate.MaxBytes);
+
+        // Split using an unaligned custom limit to verify 4-byte alignment per chunk (even with 3-byte kiln.net padding).
+        const int tightLimit = 2051;
+        var aligned = StorageMirrorChunk.AlignLimit(tightLimit);
+        var chunks = StorageMirrorChunk.Split(update, tightLimit);
+        Assert.True(chunks.Length > 1);
+        var assembler = new StorageMirrorChunkAssembler();
+        StorageMirrorUpdate? decoded = null;
+        // Deliver out of order with kiln.net 0..3 zero-byte trailing padding.
+        for (var k = chunks.Length - 1; k >= 0; k--)
+        {
+            var cw = new NetWriter();
+            StorageMirrorChunk.Encode(chunks[k], cw);
+            Assert.True(cw.Length <= aligned, $"chunk {k} encoded to {cw.Length} > {aligned}");
+            Assert.True(((cw.Length + 3) & ~3) <= tightLimit);
+            var pad = (4 - (cw.Length & 3)) & 3;
+            for (var p = 0; p < pad; p++) cw.Byte(0);
+            var cr = new NetReader(cw.WrittenSpan);
+            var wireChunk = StorageMirrorChunk.Decode(ref cr);
+            var res = assembler.Add(wireChunk);
+            if (k > 0) Assert.Null(res);
+            else decoded = res;
+        }
+        Assert.NotNull(decoded);
+        Assert.Equal(update.View, decoded!.View);
+        Assert.Equal(update.Seq, decoded.Seq);
+        Assert.Equal(128, decoded.Storages.Length);
+        Assert.Equal(1024, decoded.Storages.Sum(s => s.Rows.Length));
+        for (var i = 0; i < entries.Length; i++) Assert.True(entries[i].SameAs(decoded.Storages[i]));
+        // Duplicate chunk after completion is ignored.
+        Assert.Null(assembler.Add(chunks[0]));
+    }
+
+    [Fact]
+    public void ChunkAssemblerHandlesStaleViewChangeMismatchAndClearsOnWorldStopping()
+    {
+        using var r = new Run();
+        var small = new StorageMirrorUpdate(10, 2, [new StorageMirrorEntry("quivers:bag", 8, [new StorageMirrorRow(0, 77, 3, 1, 1)])]);
+        var w = new NetWriter();
+        StorageMirrorUpdate.Encode(small, w);
+        var bytes = w.ToArray();
+        // Force a 2-chunk split at wire limit 48 (aligned 48 -> 34 payload bytes per chunk).
+        var chunks = StorageMirrorChunk.Split(10, 2, bytes, wireLimit: 48);
+        Assert.True(chunks.Length >= 2);
+
+        // Partial chunk arrives on the global assembler, then WorldStopping clears it.
+        r.Kiln.Run(() =>
+        {
+            PlayerStorageMirror.OnChunk(chunks[0]);
+            Assert.True(PlayerStorageMirror.Chunks.HasPending);
+            PlayerStorageMirror.WorldStopping();
+            Assert.False(PlayerStorageMirror.Chunks.HasPending);
+
+            // Fresh delivery after WorldStopping succeeds and populates Store!
+            foreach (var c in chunks) PlayerStorageMirror.OnChunk(c);
+        });
+        var row = Assert.Single(PlayerStorageMirror.Store.Rows("quivers:bag"));
+        Assert.Equal(new ItemId(77), row.Item);
+        Assert.Equal(3, row.Count);
+
+        // Stale seq in same view is ignored; mismatched inner view/seq is rejected; newer seq replaces partial.
+        var asm = new StorageMirrorChunkAssembler();
+        var older = StorageMirrorChunk.Split(10, 1, bytes, wireLimit: 48);
+        var newer = StorageMirrorChunk.Split(10, 3, bytes, wireLimit: 48);
+        Assert.Null(asm.Add(chunks[0]));
+        Assert.Null(asm.Add(older[0])); // stale seq < 2
+        Assert.Null(asm.Add(newer[0])); // switches to seq 3
+        Assert.Null(asm.Add(chunks[1])); // stale seq 2 ignored now
+        // Inner payload had seq=2 while chunk header claims seq=3 -> rejected!
+        StorageMirrorUpdate? bad = null;
+        for (var i = 1; i < newer.Length; i++) bad = asm.Add(newer[i]);
+        Assert.Null(bad);
     }
 }

@@ -9,10 +9,26 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <mutex>
 #include <string_view>
+#include <thread>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace kab::iw {
 
@@ -250,18 +266,158 @@ private:
 
 // ---- <game>/kiln/control/impacts: "dump" (once, while the game runs) or "off" (no watch) ----
 enum class Control { None, Dump, Off };
+constexpr size_t kMaxControlBytes = 64;
 inline Control parse_control(std::string_view s) {
+    if (s.size() > kMaxControlBytes) return Control::None;
+    auto is_space = [](unsigned char c) noexcept {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+    };
+    auto lower = [](unsigned char c) noexcept {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : static_cast<char>(c);
+    };
     size_t a = 0, b = s.size();
-    while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
-    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+    while (a < b && is_space(static_cast<unsigned char>(s[a]))) ++a;
+    while (b > a && is_space(static_cast<unsigned char>(s[b - 1]))) --b;
     auto is = [&](std::string_view w) {
         if (b - a != w.size()) return false;
         for (size_t i = 0; i < w.size(); ++i)
-            if (std::tolower(static_cast<unsigned char>(s[a + i])) != w[i]) return false;
+            if (lower(static_cast<unsigned char>(s[a + i])) != w[i]) return false;
         return true;
     };
     return is("dump") ? Control::Dump : is("off") ? Control::Off : Control::None;
 }
+
+// Off-tick background watcher for kiln/control/impacts so world tick threads never touch the filesystem.
+// Pure C++20 with Windows wide-path support so host tests drive it directly under ASan/UBSan and TSan.
+class ControlWatcher {
+public:
+    ControlWatcher() = default;
+    ~ControlWatcher() { stop(); }
+    ControlWatcher(const ControlWatcher&) = delete;
+    ControlWatcher& operator=(const ControlWatcher&) = delete;
+
+    static Control read_control_file(const std::filesystem::path& file) noexcept {
+        if (file.empty()) return Control::None;
+        char buf[kMaxControlBytes + 1] = {};
+#ifdef _WIN32
+        const HANDLE h = CreateFileW(file.c_str(), GENERIC_READ,
+                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                     FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return Control::None;
+        LARGE_INTEGER sz{};
+        if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0 ||
+            static_cast<uint64_t>(sz.QuadPart) > kMaxControlBytes) {
+            CloseHandle(h);
+            return Control::None;
+        }
+        DWORD got = 0;
+        const BOOL ok = ReadFile(h, buf, static_cast<DWORD>(sizeof buf), &got, nullptr);
+        CloseHandle(h);
+        if (!ok || got > kMaxControlBytes) return Control::None;
+        return parse_control(std::string_view(buf, got));
+#else
+        std::FILE* f = std::fopen(file.c_str(), "rb");
+        if (!f) return Control::None;
+        const size_t got = std::fread(buf, 1, sizeof buf, f);
+        const bool err = std::ferror(f) != 0;
+        std::fclose(f);
+        if (err || got > kMaxControlBytes) return Control::None;
+        return parse_control(std::string_view(buf, got));
+#endif
+    }
+
+    static bool delete_control_file(const std::filesystem::path& file) noexcept {
+        if (file.empty()) return false;
+#ifdef _WIN32
+        return DeleteFileW(file.c_str()) != 0;
+#else
+        std::error_code ec;
+        return std::filesystem::remove(file, ec) && !ec;
+#endif
+    }
+
+    void start(std::filesystem::path file,
+               std::chrono::milliseconds interval = std::chrono::milliseconds(2000)) noexcept {
+        if (file.empty()) return;
+        std::lock_guard lock(mu_);
+        if (running_) return;
+        path_ = std::move(file);
+        interval_ = interval.count() > 0 ? interval : std::chrono::milliseconds(1);
+        stop_ = false;
+        poll_file(path_);
+        try {
+            worker_ = std::thread(&ControlWatcher::loop, this);
+            running_ = true;
+        } catch (...) {
+            running_ = false;
+        }
+    }
+
+    void stop() noexcept {
+        std::thread th;
+        {
+            std::lock_guard lock(mu_);
+            stop_ = true;
+            running_ = false;
+            th = std::move(worker_);
+        }
+        cv_.notify_all();
+        if (th.joinable()) th.join();
+    }
+
+    bool off() const noexcept { return off_.load(std::memory_order_acquire); }
+    uint32_t dump_gen() const noexcept { return dump_gen_.load(std::memory_order_acquire); }
+    uint64_t polls() const noexcept { return polls_.load(std::memory_order_acquire); }
+    bool running() const noexcept {
+        std::lock_guard lock(mu_);
+        return running_;
+    }
+
+private:
+    void poll_file(const std::filesystem::path& file) noexcept {
+        const Control c = read_control_file(file);
+        if (c == Control::Dump) {
+            // Only consume/trigger the dump if the control file was actually deleted, so a locked or read-only
+            // "dump" file never triggers an endless dump loop every 2 s.
+            if (delete_control_file(file)) {
+                dump_gen_.fetch_add(1, std::memory_order_release);
+            }
+            off_.store(false, std::memory_order_release);
+        } else {
+            off_.store(c == Control::Off, std::memory_order_release);
+        }
+        polls_.fetch_add(1, std::memory_order_release);
+    }
+
+    void loop() noexcept {
+        std::filesystem::path file;
+        std::chrono::milliseconds interval;
+        {
+            std::lock_guard lock(mu_);
+            file = path_;
+            interval = interval_;
+        }
+        std::unique_lock lock(mu_);
+        for (;;) {
+            cv_.wait_for(lock, interval, [this] { return stop_; });
+            if (stop_) break;
+            lock.unlock();
+            poll_file(file);
+            lock.lock();
+        }
+    }
+
+    mutable std::mutex mu_;
+    std::condition_variable cv_;
+    std::filesystem::path path_;
+    std::chrono::milliseconds interval_{2000};
+    bool stop_ = false;
+    bool running_ = false;
+    std::thread worker_;
+    std::atomic<bool> off_{false};
+    std::atomic<uint32_t> dump_gen_{0};
+    std::atomic<uint64_t> polls_{0};
+};
 
 // ==== since 0.2.0-dev.31.33 (kiln#116, Fuzen777): who made each instance, and the ones the game can no longer end ====
 // How an instance ends (docs/re/impact.md section 10, "How an instance ends"): its entity's Impact component
@@ -923,6 +1079,8 @@ using InCallFn = bool (*)();
 namespace kab::iw {
 // From kiln_plugin_main, after kab::E is filled: resolves the offsets and subscribes the server and client worlds' Pre.
 void init(const KilnApi* api, KilnOwner owner, VanillaFn is_vanilla, InCallFn in_call);
+// Stops off-tick control watchers (called on unload and on failed service registration).
+void shutdown();
 // since 0.2.0-dev.32.37 (kiln#116): the table's impact_* members (kiln_abilities.h), and an owner's tracks dropped (its
 // release_owner, tick thread).
 KilnResult KILN_CALL t_impact_pool(KilnImpactPool* out);

@@ -256,6 +256,7 @@ public:
 
 private:
     uint64_t epoch_;
+    size_t stripe_;
 };
 struct Extent {
     uint64_t offset;

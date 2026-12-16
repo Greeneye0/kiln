@@ -50,6 +50,7 @@
 #include "knowledge_internal.h"
 #include "questbuild.h"
 #include "roster_core.h"
+#include "../../core/src/tick_post_internal.h"
 #include "services/kiln_caps.h"
 
 namespace kiln::knowledge {
@@ -469,6 +470,10 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { pre(KILN_WORLD_CLIENT
 void KILN_CALL on_server_post(const KilnTickInfo* tick, void*) { post(KILN_WORLD_SERVER, tick); }
 void KILN_CALL on_client_post(const KilnTickInfo* tick, void*) { post(KILN_WORLD_CLIENT, tick); }
 
+uint32_t KILN_CALL want_server_post(void*) {
+    return (g_layout_ok && g_wanted.load(std::memory_order_acquire)) ? 1u : 0u;
+}
+
 void want() {
     if (!g_wanted.exchange(true, std::memory_order_acq_rel)) KI("roster: a mod reads the roster: each world publishes its snapshot after its step");
 }
@@ -526,9 +531,15 @@ void roster_main() {
              "built WITHOUT the second unlock page, so the unlock states of entries 64 and up are wrong and the game can keep or remove "
              "the wrong NPCs; never on a save you keep. Delete the file to play");
     if (g_ctl_lab) KW("roster: lab switch kiln/control/roster.lab is present: lab diagnostics (an attach line per page, kiln/control/roster.drop-page)");
-    KilnHandle h = 0;
+    KilnHandle h = 0, post_h = 0;
     g_api->subscribe_world_tick(g_owner, KILN_WORLD_SERVER, KILN_TICK_PRE, &on_server_pre, nullptr, &h);
-    g_api->subscribe_world_tick(g_owner, KILN_WORLD_SERVER, KILN_TICK_POST, &on_server_post, nullptr, &h);
+    if (g_api->subscribe_world_tick(g_owner, KILN_WORLD_SERVER, KILN_TICK_POST, &on_server_post, nullptr, &post_h) ==
+        KILN_OK) {
+        const auto* tp = static_cast<const KilnTickPostInternalApi*>(
+            g_api->service(kstr(KILN_TICK_POST_INTERNAL_SERVICE), KILN_TICK_POST_INTERNAL_VERSION));
+        if (tp && tp->header.size >= sizeof(KilnTickPostInternalApi) && tp->set_gate)
+            tp->set_gate(post_h, &want_server_post, nullptr);
+    }
     if (g_client) {
         g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
         g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_POST, &on_client_post, nullptr, &h);

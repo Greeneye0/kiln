@@ -324,7 +324,7 @@ struct World {
     std::unique_ptr<Pager> pager;
     std::vector<std::string> faults;
 
-    World(const Tree& t, const PageLayout* kiln, bool enabled = true) : tree(t) {
+    World(const Tree& t, const PageLayout* kiln, bool enabled = true, BridgePolicy policy = {}) : tree(t) {
         mem.a = &arena;
         records = arena.alloc(0x80);
         const size_t nwords = (t.map_cap + 63) / 64;
@@ -349,7 +349,7 @@ struct World {
         hud = arena.alloc(G::STATE_SIZE);
         ops.w = this;
         if (kiln && !g_vanilla_only) {
-            pager = std::make_unique<Pager>(mem, ops, *kiln, [this](const char* what) { faults.emplace_back(what); });
+            pager = std::make_unique<Pager>(mem, ops, *kiln, [this](const char* what) { faults.emplace_back(what); }, policy);
             if (enabled) pager->enable();
         }
     }
@@ -1498,6 +1498,168 @@ void test_changes() {
     }
 }
 
+static bool g_policy_blocked = false;
+static std::set<uint32_t> g_policy_shadows;
+bool test_policy_blocked() { return g_policy_blocked; }
+bool test_policy_is_shadow(uint32_t id) { return g_policy_shadows.count(id) != 0; }
+
+void test_323_bridge_policy() {
+    std::puts("== kiln#323: SKILLS page bridge policy (inline <= 256 and sidecar > 256, reversed {shadow, root}, fault recovery)");
+    if (g_vanilla_only) return;
+    const PageLayout l = client_layout();
+    const BridgePolicy policy{&test_policy_blocked, &test_policy_is_shadow};
+
+    for (bool sidecar : {false, true}) {
+        // Build an explicit graph with native root R, shadow bridge S (linked to R via reversed {S, R}),
+        // shadow-only locked native node B (highest cost 99 so HUD badge sees it iff reachable),
+        // dual-adjacent locked native node Dual (cost 50, linked to both S and V1),
+        // unlocked native chain R -> V1 -> V2, and shadow bridge S2 (R -> S2 -> V2).
+        // For sidecar mode, pad with 256 extra disconnected locked native filler nodes so count > 256.
+        Tree t;
+        uint32_t slot = 1;
+        auto add_node = [&](uint32_t id, uint8_t type, uint16_t cost, uint8_t unlocked, float x, float y) {
+            Node nd;
+            nd.id = id;
+            nd.slot = slot++;
+            nd.type = type;
+            nd.cost = cost;
+            nd.max_level = 1;
+            nd.unlocked = unlocked;
+            nd.level = unlocked;
+            nd.x = x;
+            nd.y = y;
+            t.nodes.push_back(nd);
+        };
+        constexpr uint32_t kR = 100, kV1 = 101, kV2 = 102, kB = 103, kDual = 104, kS = 9001, kS2 = 9002, kSLeaf = 9003;
+        add_node(kR, 0, 0, 0, 100, 100);
+        add_node(kV1, 1, 10, 1, 200, 100);
+        add_node(kV2, 1, 12, 1, 300, 100);
+        add_node(kB, 1, 99, 0, 400, 100);      // linked ONLY to shadow kS
+        add_node(kDual, 1, 50, 0, 500, 100);   // linked to shadow kS AND native kV1
+        add_node(kS, 1, 5, 1, 200, 200);       // shadow bridge (unlocked)
+        add_node(kS2, 1, 5, 1, 300, 200);      // shadow bridge to V2 (unlocked)
+        add_node(kSLeaf, 1, 40, 0, 400, 200);  // locked shadow node next to kS (always reachable from kS)
+        if (sidecar) {
+            for (uint32_t i = 0; i < 256; ++i)
+                add_node(2000 + i, 1, 1, 0, 600.0f + float(i % 16) * 20.0f, 300.0f + float(i / 16) * 20.0f);
+        }
+        t.map_cap = slot + 32;
+        // Include reversed {shadow, root} link (kS, kR) as well as forward links.
+        t.links = {
+            {kR, kV1},
+            {kV1, kV2},
+            {kS, kR},      // reversed {shadow, root}
+            {kS, kB},      // shadow -> native (must be blocked when policy.active())
+            {kS, kDual},   // shadow -> dual native
+            {kV1, kDual},  // native -> dual native (keeps Dual reachable even when blocked)
+            {kS, kSLeaf},  // shadow -> shadow (always allowed)
+            {kR, kS2},
+            {kS2, kV2},    // shadow -> native respec alternate path for V2
+        };
+
+        g_policy_shadows = {kS, kS2, kSLeaf};
+        g_policy_blocked = true;
+        World k(t, &l, true, policy);
+        k.in.view_half = 1e9f;
+
+        // 1. Blocked (bridges off): kB must NOT be reachable or learnable; kDual (via kV1) and kSLeaf (via kS) ARE reachable.
+        k.in.mouse = kB;
+        k.frame();
+        const Frame f1 = k.frame();
+        CHECK(f1.active == kB);
+        CHECK((k.pager->served() > 0) == sidecar);
+        CHECK(!k.pager->faulted() && k.faults.empty());
+        // Highest reachable locked cost is kDual (50), NOT kB (99)!
+        CHECK(f1.badge == 50);
+        CHECK(k.hud_badge() == 50);
+        // Attempting to learn kB fails because E_REACH == 0.
+        k.in.learn = true;
+        const Frame f_try = k.frame();
+        CHECK(f_try.r13 == kB && f_try.learned == 0 && get<uint8_t>(k.rec_of(kB) + G::R_UNL) == 0);
+
+        // Lock kV1 off Dual test: remove kV1 unlocked -> now kDual is only adjacent to kS, so kDual becomes unreachable too,
+        // leaving only kSLeaf (cost 40) and kV1 (cost 10) reachable!
+        put<uint8_t>(k.rec_of(kV1) + G::R_UNL, 0);
+        put<uint8_t>(k.rec_of(kV1) + G::R_LVL, 0);
+        const Frame f_nov = k.frame();
+        CHECK(f_nov.badge == 40);
+        CHECK(k.hud_badge() == 40);
+        // Restore kV1 unlocked for respec check.
+        put<uint8_t>(k.rec_of(kV1) + G::R_UNL, 1);
+        put<uint8_t>(k.rec_of(kV1) + G::R_LVL, 1);
+
+        // 2. Respec with blocked == true: V1 is the sole vanilla anchor for V2 (S2 -> V2 must NOT rescue V2),
+        // so CanUnlearn(V1) MUST be false and unlearning V1 MUST be refused!
+        k.in.respec = true;
+        k.in.mouse = kV1;
+        k.frame();
+        CHECK(k.frame().active == kV1);
+        k.in.unlearn = true;
+        const Frame f_respec_blk = k.frame();
+        CHECK(f_respec_blk.r13 == kV1 && f_respec_blk.unlearned == 0 && get<uint8_t>(k.rec_of(kV1) + G::R_UNL) == 1);
+
+        // 3. Flip bridges ON (blocked == false): kB becomes reachable (badge 99) and V1 CAN be unlearned (V2 anchored via R->S2->V2).
+        g_policy_blocked = false;
+        k.in.respec = false;
+        k.in.mouse = kB;
+        k.frame();
+        const Frame f_on = k.frame();
+        CHECK(f_on.active == kB);
+        CHECK(f_on.badge == 99);
+        CHECK(k.hud_badge() == 99);
+        k.in.learn = true;
+        const Frame f_learned = k.frame();
+        CHECK(f_learned.r13 == kB && f_learned.learned == kB && get<uint8_t>(k.rec_of(kB) + G::R_UNL) == 1);
+
+        // Respec with bridges ON: V1 can now be unlearned because V2 stays anchored via S2!
+        k.in.respec = true;
+        k.in.mouse = kV1;
+        k.frame();
+        CHECK(k.frame().active == kV1);
+        k.in.unlearn = true;
+        const Frame f_respec_on = k.frame();
+        CHECK(f_respec_on.r13 == kV1 && f_respec_on.unlearned == kV1 && get<uint8_t>(k.rec_of(kV1) + G::R_UNL) == 0);
+
+        // 4. Flip bridges back OFF mid-session (e.g. server TreeConnected fault): lock kB again and confirm kB is blocked again.
+        put<uint8_t>(k.rec_of(kB) + G::R_UNL, 0);
+        put<uint8_t>(k.rec_of(kB) + G::R_LVL, 0);
+        g_policy_blocked = true;
+        k.in.respec = false;
+        k.in.mouse = kB;
+        k.frame();
+        const Frame f_back = k.frame();
+        CHECK(f_back.badge == 40);  // only kSLeaf (40) and kV1 (10) are reachable; kB (99) and kDual (50) blocked
+        CHECK(k.hud_badge() == 40);
+        CHECK(!k.pager->faulted() && k.faults.empty());
+    }
+
+    // 5. Nit #1: inline filter_inline_reachable write fault faults Pager and restores the frame cleanly via ops_.update.
+    {
+        Tree t;
+        Node r{10, 1, 0, 100, 100, 0, 1, 0, 0};
+        Node s{9010, 2, 1, 200, 100, 5, 1, 1, 1};
+        Node b{11, 3, 1, 300, 100, 99, 1, 0, 0};
+        t.nodes = {r, s, b};
+        t.links = {{10, 9010}, {9010, 11}};
+        t.map_cap = 16;
+        g_policy_shadows = {9010};
+        g_policy_blocked = true;
+        World k(t, &l, true, policy);
+        k.in.view_half = 1e9f;
+        k.frame();
+        CHECK(!k.pager->faulted() && k.pager->served() == 0);
+        // Inject write fault on entry 2's E_REACH during inline filtering:
+        k.mem.bad_write = World::entry(k.page, 2) + G::E_REACH;
+        k.frame();
+        CHECK(k.pager->faulted());
+        CHECK(k.faults.size() == 1 && k.faults[0].find("filtering the page's reachable nodes") != std::string::npos);
+        k.mem.bad_write = 0;
+    }
+
+    g_policy_blocked = false;
+    g_policy_shadows.clear();
+}
+
 void test_layout() {
     std::puts("== the layout's checks");
     const PageLayout l = client_layout();
@@ -1533,6 +1695,7 @@ int main(int argc, char** argv) {
     test_equivalence();
     test_274();
     test_changes();
+    test_323_bridge_policy();
     if (g_failed) {
         std::printf("FAIL test_page_overflow%s: %d of %d checks failed\n", g_vanilla_only ? " --vanilla" : "", g_failed,
                     g_checks);

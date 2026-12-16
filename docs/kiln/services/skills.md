@@ -328,9 +328,9 @@ What the issue asked that this release does not do, and what each would take:
   order would differ between client and server. New nodes go behind the game's 243 in that order, with the shadow nodes behind them by id.
 - **Sections take no slot (since 0.2.0-dev.33.4, kiln#286).** The entry node and every Kiln node linked to it through Kiln
   nodes (links to game nodes end the walk; they do not break it) are shadow nodes, however many native slots are free and
-  whichever of them link to game nodes. A native node next to a learned shadow node would never be learnable: the game's own
-  check follows native link lists only ([The shadow table](#the-shadow-table-nodes-past-the-caps)). Slots left over go to
-  the other mods, so a section with three bridges takes none of the 13. A tree with no `entry` node is allocated as before.
+  whichever of them link to game nodes. Slots left over go to the other mods, so a section with three bridges takes none of
+  the 13. A tree with no `entry` node is allocated as before. Since 0.2.0-dev.33.9 ([kiln#323](#kiln323-bidirectional-bridges)),
+  links between shadow nodes and game nodes work in **both** directions when the `skills/TreeConnected` hook is active.
 - **Shadow nodes:** every node past that (up to 4096 nodes in all; past 4096 a node is refused: "the skill tree is full") is a
   shadow node; see below. A Kiln node linked only to shadow nodes becomes one too: the game's own walkers would never reach it.
 - Without the shadow hooks (an unknown build), nodes past the caps are refused (`definitions`: `error`), and the rest
@@ -346,7 +346,7 @@ carried data, so a move crosses between them. Both directions keep the unlock an
 | Shadow to native | The carried entry of a node that is native in this tree goes to the game's own list once the game has set the tree up, one level at a time, through the game's rules: linked and affordable, with the points the table no longer counts. Anchors first: a node waits while a node it hangs on (by the definitions' `from` / `to`) is still on its way, whatever order the carried data lists them in. Then the carried entry goes | `... K that are native nodes in this world's tree (their levels go to the game's own list)`, `node 0x... is a native node in this tree: level N is in the character's list now` |
 | Can't be kept | Shadow to native when the game's rules refuse it: its anchor node isn't unlocked, or the points went elsewhere. The unlock is lost in this world, its points are free, and the entry goes. Plainly: a warning, never silence, with what decided it: the points, or the anchor that couldn't come back | `[W] node 0x... (level N) is a native node in this tree, and it can't be taken back: <reason>. Its unlock is lost here and its points are free again`. Reasons: `needs 1 skill point(s), 0 available ...; the character's tree here spends S of its T points on other nodes (...)`, `it hangs on 0x..., which can't be taken back either` |
 | Over budget | Unchanged: shadow nodes that cost more than the character has are reset, the native tree stays | `the tree costs N of M points with its K shadow node(s)` |
-| A native node whose unlocked path ran through a node that became shadow | It no longer connects in the game's check, which follows native lists only. The login guard's repair takes it out at the join (and what hangs only on it); their points are free again and the rest of the tree stays (without the login guard the game resets the whole tree, free). Within a mod's own nodes: never in a mod section (kiln#286: sections are shadow all through), else only when the node has another link, to a game node the character hasn't unlocked; the ordering keeps a mod's chain together, so this takes a mod big enough to split, in that shape. Once, at the first join on 0.2.0-dev.33.4: a game node a character took through a section node that had a native slot ([kiln#286](#kiln286-bridges)) | `player entity N joined with a tree the game's join check would reset whole ...: ... are taken out so it passes` |
+| A native node whose unlocked path ran through a node that became shadow (or whose shadow mod was removed) | With bidirectional bridges active ([kiln#323](#kiln323-bidirectional-bridges)) and the shadow node still present in carried data, the native node stays connected and survives join. When the shadow mod is gone, the shadow node was not kept, or bridges are off (`TreeConnected` unavailable/faulted), the login guard's repair takes out only the orphaned native node (and what hangs only on it); their points are free again and the rest of the tree stays (without the login guard the game resets the whole tree, free) | `player entity N joined with a tree the game's join check would reset whole ...: ... are taken out so it passes` |
 
 ### The shadow table (nodes past the caps)
 A shadow node is in the game's tree resource. The game's NodeById finds it even when the page runs out of space.
@@ -356,22 +356,23 @@ stays valid on vanilla servers. Kiln keeps it per player and hooks the game's ow
 | Game function (server 1287369 / client 26430625) | Call sites (server / client) | What the hook does |
 |---|---|---|
 | IsUnlocked `0x94c480` / `0xea5230` (id → index → mask bit) | 50 in 23 functions / 53 in 25: every IsSkillUnlocked native, item-sequence `requiredSkill` checks (`0x53b30`, `0x53c70`: 7 each), buffs, durability, mining, camera, `server_progress_scaling`, ... | a shadow id: the table's level > 0 |
-| NodeSet `0x91fe90` / `0xe78d20` (unlock / unlearn in UnlockedSkillNodes) | 3 (unlock handler, unlearn ×2) + kiln.progression | a shadow id: the level moves in the table (only for a real player's list), never into the list |
-| Reachable `0x91f990` / `0xe78960` | 1 (the unlock handler) | a shadow id: its links (game or shadow neighbours) against the masks and the table |
+| NodeSet `0x91fe90` / `0xe78d20` (unlock / unlearn in UnlockedSkillNodes) | 3 (unlock handler, unlearn ×2) + kiln.progression | a shadow id: the level moves in the table (only for a real player's list), never into the list; unlearning to level 0 checks combined native+shadow connectivity when bridges are active so a sole shadow bridge anchoring a learned game node cannot be unlearned |
+| Reachable `0x91f990` / `0xe78960` | 1 (the unlock handler) | a shadow id: its links (game or shadow neighbours) against the masks and the table; when bridges are active, also opens a locked native node adjacent to a learned shadow node (before cost-discount noting, so `PlayerRules.SkillCost` applies) |
+| TreeConnected `0x96f8b0` / client equivalent (`skills/TreeConnected`, optional, kiln#323) | 2 (unlearn check, join check) + kiln.progression | when active and the player has shadow levels, evaluates combined native + shadow connectivity from roots so bridged game nodes pass unlearn and join checks; optional: if unavailable or faulted, bridges turn off while core shadow nodes stay active |
 | PointsSpent `0x9222f0` / `0xe7b170` | 3 (unlock cost check, login budget check, respec cost) / 4 (+ the screen's points) | adds the table's costs, except inside the game's join check, which judges the native tree alone |
 | Reset `0xb9a00` / `0x2ce370` (respec, and the free reset when the join check fails) | 2 (both in player_skilltree) | clears the table when the game's list was reset. kiln.log: `(respec)` for a paid one, `(the game's join check reset the tree)` for the free one |
-| LoginCheck `0xe00b0` / `0x2f4110` (already the login guard) | 1 | a shadow id found in a save moves into the table; PointsSpent counts native nodes only while it runs; when it rejects the tree, kiln.log says why |
+| LoginCheck `0xe00b0` / `0x2f4110` (already the login guard) | 1 | holds the check until carried shadow levels load (or the entity is mapped for pre-33.4 migration), moves any shadow id found in a save into the table, repairs disconnected native nodes against the combined graph (when bridges are on) or native graph (when off/mod removed); PointsSpent counts native nodes only while it runs; when it rejects the tree, kiln.log says why |
 | skilltree_ui `0x318540` (client) | the program | after the game's update: the shadow nodes' records (level `+0x41`, unlocked `+0x43`) in G38UiPlayData's node map |
 
-**Count: 7 hooks on the client, 6 on the server, plus the tree loader. No byte patches.** The rest needs no hook:
+**Count: 8 hooks on the client, 7 on the server (including the optional `TreeConnected` bridge hook), plus the tree loader. No byte patches.** The rest needs no hook:
 - inline readers by design:
   - SkillUiRebuild and the level check only see UnlockedSkillNodes, which never holds a shadow id;
   - the connectivity BFS (`0x9160a0`) follows only native nodes' link lists. A link that touches a shadow node is
-    only in that node's own lists and in the global link list (which the screen draws). So a native node never counts a
-    learned shadow neighbour: its Reachable answer is the game's own, and a native node a character holds only through a
-    shadow node would fail the join check; the login guard's repair takes that node out first (its points come back,
-    [the login guard](#saved-unlocks-of-nodes-that-are-gone-login-guard)). [kiln#286](#kiln286-bridges): Kiln keeps nodes
-    out of that shape rather than answering for them.
+    only in that node's own lists and in the global link list (which the screen draws). When `TreeConnected` is active
+    ([kiln#323](#kiln323-bidirectional-bridges)), Kiln's hook and `save_repair.h` evaluate the combined native + shadow
+    graph; when `TreeConnected` is unavailable or faulted, or on a client connected to an older 33.x server, bridges
+    fall back to one-way (game → shadow only) and the client SKILLS page suppresses `Unlock` across `shadow → game` edges
+    so UI and server always agree.
 - inline readers that skip shadow nodes:
   - the per-class spent sums `0x922690` (one caller, 0x218780);
   - the camera's SkillModifier test `0x91afd0` (only reached when camera data names a node: don't point camera
@@ -382,7 +383,7 @@ The game's own rules apply to shadow nodes, through its own handler:
 - cost check (with shadow costs counted);
 - links, levels (more levels only while below `maxLevel`);
 - unlearning one node charges its cost in respec items, and refuses (undoes) without them;
-- an unlearn may not cut another node off: a shadow node another shadow node hangs on stays. (A native node a shadow node hangs on can still be unlearned: the game's connectivity check follows native lists only, and a native neighbour's state isn't known inside NodeSet. The shadow node keeps working until the next respec.)
+- an unlearn may not cut another node off: a shadow node another shadow node hangs on stays, and with bidirectional bridges active ([kiln#323](#kiln323-bidirectional-bridges)), a shadow node that is the sole anchor for a learned game node stays too (once an alternate vanilla path is learned, the shadow bridge can be unlearned). (A native node a shadow node hangs on can still be unlearned: the game's native-only unlearn path does not check shadow dependents when bridges are off, and with bridges on `TreeConnected` checks native connectivity; the shadow node keeps working until the next respec.)
 - the respec cost counts shadow nodes;
 - when the join check rejects the native tree, the game's free reset clears the shadow nodes too: they hang on it.
 
@@ -398,25 +399,60 @@ to a game node so it gets a slot; learn E, then S, and N is locked.
 - **The fix: a section never has a native node (option c).** Shadow nodes answer for their links to game nodes themselves (the
   Reachable hook reads the node's `from` / `to` lists, a game neighbour's state from the masks), so a bridged section works as
   written with all of it in the table: from the entry, or from a bridge's game node.
-- **Why not Kiln's Reachable for native nodes next to shadow ones (option a).** The unlock would pass, but the game's
-  connectivity walk (`SkillTreeConnected`, [docs/re/progression.md](../../re/progression.md)) compares the unlocked masks with
-  what a native-only walk from the roots reaches. The unlearn runs it and undoes on failure, so with such a node learned no
-  native node could be unlearned; and at every join Kiln's login repair (`save_repair.h`), which walks native lists too, would
-  take the node out (its points come back) before the game's join check sees it (that check resets the whole tree on failure).
-  Answering for the node means hooking that walk and the repair with the player's table loaded in time: a larger change, and
-  not provable without a game run (`skills/TreeConnected` has no hook today), so Kiln keeps nodes out of that shape instead.
+- **Why kiln#286 chose option (c) first (superseded for bridges by kiln#323 below).** In 0.2.0-dev.33.4, `skills/TreeConnected`
+  had no hook yet, so keeping mod sections all-shadow avoided creating native nodes anchored only by shadow nodes. Keeping
+  sections all-shadow still saves native slots for other mods, and 0.2.0-dev.33.9 ([kiln#323](#kiln323-bidirectional-bridges))
+  completes bidirectional `shadow ↔ game` bridges on top of it.
 - **Per-node `"shadow": true` (option b):** not added. A section is shadow all through now, so there is nothing to opt out of
-  there; in a plain mod a forced shadow node would leave its native neighbours waiting for their own native anchors, the shape
-  this change keeps out of sections. It can come with a mod that needs it.
-- **Unchanged:** a tree with no `entry` node. Past the caps the leftover nodes of a plain mod are still shadow nodes, and a native
-  node of such a mod next to a shadow node waits for its own native anchor, as the table above says.
-- **Characters from 0.2.0-dev.33.3 or older.** At the first join on 0.2.0-dev.33.4 the login guard moves every section node the
-  save holds (the ones that had native slots) into the shadow table, level kept ("Native to shadow" above). A game node the
-  character took through such a node (the game's Reachable follows a native node's links both ways, so a bridge also led out of
-  the section) no longer connects: the login repair takes it out, its points are free again and the rest of the tree stays
-  (host test `tree_edit_test.cpp`, "a character from an older build"). Where other mods have nodes past the caps, the slots the
-  section gives up go to them, and those nodes move from shadow to native ("Shadow to native", or "Can't be kept" when their
-  anchor isn't unlocked). Not run in a game.
+  there. It can come with a mod that needs it.
+- **Unchanged:** a tree with no `entry` node. Past the caps the leftover nodes of a plain mod are still shadow nodes.
+- **Characters from 0.2.0-dev.33.3 or older.** At the first join, the login guard moves every section node the save holds
+  (the ones that had native slots) into the shadow table, level kept ("Native to shadow" above). With bidirectional bridges
+  active (0.2.0-dev.33.9), a game node the character took through such a node stays connected through the migrated shadow
+  node; with bridges off (or if the mod was removed), the login repair takes it out, its points are free again and the rest
+  of the tree stays (host test `tree_edit_test.cpp`). Where other mods have nodes past the caps, the slots the section gives
+  up go to them, and those nodes move from shadow to native ("Shadow to native", or "Can't be kept" when their anchor isn't
+  unlocked).
+
+<a id="kiln323-bidirectional-bridges"></a>
+#### Bidirectional shadow ↔ game skill bridges and SKILLS page parity (kiln#323, 0.2.0-dev.33.9)
+Because `G38UiPlayData::links` carries all links (including links between shadow nodes and game nodes) so the SKILLS page draws
+them, and `shadow.cpp`'s UI hook marks learned shadow nodes unlocked in the page's node map, the game's SKILLS page previously
+offered `Unlock` on a locked game node adjacent only to a learned shadow node even when the server refused it. 0.2.0-dev.33.9
+fixes both sides:
+
+- **Bidirectional bridges when `skills/TreeConnected` is active (default):**
+  - **Unlock (`Reachable`):** `on_reach_after` opens a locked native node when an adjacent shadow node is learned for that
+    player, running before cost-discount noting so `PlayerRules.SkillCost` applies to bridged unlocks too. Already-unlocked
+    (maxed) native nodes stay `false`.
+  - **Unlearn & join connectivity (`skills/TreeConnected`, `NodeSet`, `shadow_linked`):** an optional hook on
+    `skills/TreeConnected` (registered in `schema/registry/gameFunctions.json` `0.1.34`, modes `observe`/`before`/`after`/
+    `cancel`/`override`) evaluates combined native + shadow connectivity (`repair::connected_masks` in `save_repair.h`) whenever
+    the player has shadow levels. Unlearning a shadow node to level 0 (`on_set_before` and `Progression.Lock`'s `shadow_linked`)
+    checks combined connectivity (`repair::connected_all_list` / `repair::connected_all_masks`) and refuses to remove the sole
+    shadow bridge anchoring a learned game node until an alternate vanilla path is learned.
+  - **Save / reload and mod removal:** `on_login_before` holds the game's join check (`shadow_login_waits`, using the game's
+    "not ready yet" result up to 10 s while mapped or 2 s while unmapped, skipped for empty saves and lab player-template
+    entities) until `GameShadow` loads carried `gameShadow` levels into the native table. `repair_list` then evaluates combined
+    native + shadow connectivity so bridged game nodes survive reload when the mod is present. When the mod is removed (or the
+    shadow node is no longer learned), `save_repair.h` strips only the orphaned bridged game nodes and refunds their points
+    while keeping the rest of the tree intact. Mid-session shadow clears (over-budget reset in `CheckBudgets` or carried-data
+    `Reload` on an already-initialized tree) query `KilnSkillsApi::disconnected_native` and lock orphaned bridged game nodes
+    through `Progression.Lock(force: true)` before pumping `ToNative`.
+- **Fail-soft fallback and remote client parity (no broken `Unlock` button):**
+  - `skills/TreeConnected` is optional: if unavailable or faulted on a build, `g_bridges_on` turns off cleanly while core
+    shadow nodes keep working.
+  - Servers advertise bridge state in handshake `WELCOME` (`kiln.skilltree.bridges = "1"` / `"0"`) and carry live updates in
+    `GameShadowMessage.Revision` (`0` = older 33.x server → bridges off, `1` = bridges off / mid-session fault, `2` = bridges
+    active; older 33.x clients ignore `Revision`, so wire compatibility is preserved with zero `PublicAPI` changes).
+  - Joined clients push the server's state through `KilnSkillsApi::bridge_state` (appended to `KilnSkillsApi` and size-gated
+    in `SkillsNative.TableEx`); `shadow::client_world_stopping()` clears the override when leaving a server.
+  - Whenever bridges are off locally or on the joined server (`shadow::shadow_to_native_blocked()`), the client SKILLS page
+    (`page_overflow_logic.h` / `page_overflow.cpp`, for both inline `<= 256` and sidecar `> 256` trees) excludes `shadow →
+    native` edges from reachability (`filter_inline_reachable`, `update_sidecar`, HUD unlockable badge) and respec root walks
+    (`root_walk_inline`, `root_walk_sidecar`), so UI and server never disagree.
+- **Verification status:** Verified by host C++ unit tests (`save_repair.h`, `test_unlock_cost.cpp`, `test_page_overflow.cpp`,
+  `tree_edit_test.cpp`) and managed tests (`GameTreeEditTests.cs`). Not yet seen in a real game.
 
 Kiln.Skills (managed):
 - keeps each character's table in its carried character data (`"gameShadow"`; it goes with the character:
@@ -450,9 +486,11 @@ step, 3.1 s a minute, most of it in this walk):
 - the entities the last walk found are checked again every step; one that is gone, or lost `PlayerState`, drops out;
 - the walk runs again when the world's entity count moved, at most every 8 steps, and every 128 steps whatever happens.
 
-Every entity used has `PlayerState` at that step. What can be missing, for up to 8 steps after the entity count moved
-(128 at most), is a `PlayerState` entity with no player record created since the last walk. Without kiln.players'
-records (the service missing, or reading the game log only) every step walks, as before. When the server world
+Every entity used has `PlayerState` at that step. When the shadow and skill-cost subsystems are idle (no shadow nodes,
+no shadow levels, and no active cost factors, records, or login waits), `pre_server()` and `pre_client()` bail before
+scanning or taking locks, and invalidate the cached scan so the next active step refreshes cleanly. What can be missing,
+for up to 8 steps after the entity count moved (128 at most), is a `PlayerState` entity with no player record created since
+the last walk. Without kiln.players' records (the service missing, or reading the game log only) every step walks, as before. When the server world
 stops, kiln.log says how often it walked: `shadow: the players' skill components were found with N walk(s) of the
 entity map in M server step(s); the players' records (kiln.players) were read on K of them`. Host test:
 `native/services/skills/tests/run.sh` (also how many walks a minute of steps takes: 29 without entity churn, 450 with

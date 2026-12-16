@@ -15,6 +15,7 @@
 #ifndef KILN_MARKERS_CATALOG_H
 #define KILN_MARKERS_CATALOG_H
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -111,6 +112,8 @@ public:
     // The once-a-second check found other metadata than the published catalog's: native map icons stay off until restart.
     void latch_changed(std::string reason);
     bool changed() const;
+    // Incremented under mu_ on publish() and latch_changed() so idle ticks can skip locking mu_.
+    uint64_t state_generation() const { return state_gen_.load(std::memory_order_acquire); }
 
     // Store::set_icon_check's callback (ctx: the holder).
     static IconAnswer check(uint32_t id, void* ctx);
@@ -122,6 +125,7 @@ private:
     bool map_verified_ = false;
     bool changed_ = false;
     std::string map_reason_;
+    std::atomic<uint64_t> state_gen_{0};
 };
 
 }  // namespace kmk

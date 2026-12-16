@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Kiln;
@@ -45,48 +46,66 @@ internal static class PreTiming
     private static long _worstTicks;
 
     /// <summary>Now, in Stopwatch ticks.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long Now() => Clock is null ? Stopwatch.GetTimestamp() : Clock();
 
     /// <summary>Accounts the call that began at <paramref name="start"/> to <paramref name="label"/> and returns now (the
-    /// next call's start).</summary>
+    /// next call's start). Reads the clock once on the normal (&lt; <see cref="NoteMs"/>) path and only re-reads it when a
+    /// slow-handler warning was actually written.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long Lap(Label label, long start)
     {
         var now = Now();
-        Account(label, now - start);
-        return Now(); // warning output can block: never charge its time to the next handler
+        var ticks = now - start;
+        if (ticks < NoteTicks) return now;
+        return RecordSlow(label, ticks) ? Now() : now; // warning output can block: never charge its time to the next handler
     }
 
     /// <summary>One call of <paramref name="label"/> that took <paramref name="ticks"/> Stopwatch ticks.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Account(Label label, long ticks)
     {
-        if (ticks < NoteTicks) return;
+        if (ticks >= NoteTicks) RecordSlow(label, ticks);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool RecordSlow(Label label, long ticks)
+    {
         if (ticks > _worstTicks)
         {
             _worstTicks = ticks;
             _worst = label;
         }
-        if (ticks <= WarnTicks || label.WarnedIn == _session) return;
+        if (ticks <= WarnTicks || label.WarnedIn == _session) return false;
         label.WarnedIn = _session;
         try
         {
-            Warn(WarnText(label.Name, MsOf(ticks), (Pause() - _stepPause).TotalMilliseconds));
+            Warn(WarnText(label.Name, MsOf(ticks), (ReadPause() - _stepPause).TotalMilliseconds));
         }
         catch
         {
             // a log that cannot be written never stops the step
         }
+        return true;
     }
 
     /// <summary>A step of the mods begins: the last step's worst is forgotten.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void BeginStep()
     {
         _worst = null;
         _worstTicks = 0;
-        _stepPause = Pause();
+        _stepPause = ReadPause();
     }
 
+    private static readonly Func<TimeSpan> DefaultPause = GC.GetTotalPauseDuration;
+
     /// <summary>The runtime's GC pauses so far (<see cref="GC.GetTotalPauseDuration"/>; tests: a fake).</summary>
-    internal static Func<TimeSpan> Pause = GC.GetTotalPauseDuration;
+    internal static Func<TimeSpan> Pause = DefaultPause;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static TimeSpan ReadPause() =>
+        ReferenceEquals(Pause, DefaultPause) ? GC.GetTotalPauseDuration() : Pause();
 
     private static TimeSpan _stepPause;
 
@@ -108,9 +127,11 @@ internal static class PreTiming
     private static long _currentSince, _workSince;
 
     /// <summary>Kiln's part of a step begins on the tick thread (Kiln.Host: its Pre, the mods' Post).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void BeginWork() => Volatile.Write(ref _workSince, Now());
 
     /// <summary>Kiln's part of the step ended: nothing of Kiln holds the step.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void EndWork()
     {
         Volatile.Write(ref _current, null);
@@ -118,13 +139,19 @@ internal static class PreTiming
     }
 
     /// <summary>A timed call begins (a service tick handler, a mod's Pre); <see cref="Leave"/> when it returns.</summary>
-    public static void Enter(Label label)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Enter(Label label) => Enter(label, Now());
+
+    /// <summary>A timed call begins using an already-captured timestamp; <see cref="Leave"/> when it returns.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Enter(Label label, long now)
     {
-        Volatile.Write(ref _currentSince, Now());
+        Volatile.Write(ref _currentSince, now);
         Volatile.Write(ref _current, label);
     }
 
     /// <summary>The timed call returned.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Leave() => Volatile.Write(ref _current, null);
 
     /// <summary>When the tick thread is in Kiln's part of a step now: what it runs and for how long, as words for a log line;
@@ -172,7 +199,7 @@ internal static class PreTiming
         NoteTicks = TicksOf(NoteMs);
         Clock = null;
         Warn = DefaultWarn;
-        Pause = GC.GetTotalPauseDuration;
+        Pause = DefaultPause;
         _session++;
         BeginStep();
         EndWork();

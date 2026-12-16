@@ -776,10 +776,10 @@ public static unsafe partial class Items
     /// <param name="death">What happens at death (<see cref="StorageDeath.Keep"/> by default).</param>
     /// <returns>The storage; ready for a player once Kiln restored it (<see cref="PlayerStorage.IsReady"/>).</returns>
     /// <remarks>Once per key per mod load, any thread, best in <c>OnLoad</c> so it is there before players join (a later
-    /// registration restores at once for players already in game). A mod has at most 8 storages, and all mods' storages
-    /// together at most 256 slots of page-rounded capacity: each registration counts its slots rounded up to 8 (at most
-    /// 32 pages per player), while its logical slot count stays unchanged. When the mod unloads its storages end: their
-    /// items are parked for players in game.
+    /// registration restores at once for players already in game). A mod has at most 32 storages, and all mods' storages
+    /// together at most 128 storages and 1,024 slots of page-rounded capacity: each registration counts its slots rounded
+    /// up to 8 (at most 128 pages per player), while its logical slot count stays unchanged. When the mod unloads its
+    /// storages end: their items are parked for players in game.
     /// Storage never counts for crafting costs. A matching character-inventory witness wins at join; without a match,
     /// the newest copy wins and <see cref="PlayerStorageStatus.Paired"/> is false. Bounded history cannot guarantee an
     /// exact pair after an old backup or offline edit, and a failed durable save can leave an older copy. Game item record

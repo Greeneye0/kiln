@@ -121,6 +121,11 @@ std::vector<Icon> g_icons;           // the catalog's rows, by id
 std::set<uint32_t> g_seen_types;     // this client world's own map, not the icon catalog
 bool g_types_stopped = false;
 std::atomic<bool> g_capture_types{false};
+// Poll the native game-rows snapshot at most once per second (half of kiln-markers' 2000 ms keep window) so
+// client Post stays lock-free on 59/60 steps while keeping the snapshot warm when EMF mods are loaded.
+constexpr uint64_t kTypesPollMs = 1000;
+std::atomic<bool> g_types_polled{false};
+std::atomic<uint64_t> g_types_poll_ms{0};
 
 void remember_types() {  // g_mu held; native snapshot, never an engine read
     if (g_types_stopped || g_side == KILN_SIDE_SERVER) return;
@@ -778,7 +783,6 @@ uint32_t api_marker_unsend(uint32_t player, const char* id) {
 }  // namespace
 
 void fill_markers(EmfApi* t) {
-    g_capture_types.store(true);
     t->marker_set = &api_marker_set;
     t->marker_remove = &api_marker_remove;
     t->marker_clear = &api_marker_clear;
@@ -787,15 +791,25 @@ void fill_markers(EmfApi* t) {
     t->marker_unsend = &api_marker_unsend;
 }
 
+void markers_on_ready(bool any_mod_loaded) {
+    g_capture_types.store(any_mod_loaded, std::memory_order_release);
+}
+
 // After each step of a world, on its thread: the server's queued calls and the retries of that world's markers
 // (a followed entity that was not known yet, the map once the icon catalog is ready).
 void markers_after_step(EmfWorld*, uint8_t kind) {
-    // Keep the game's lazy native snapshot alive from the first client step. Upstream remembers types even before
-    // marker_types is first called, and never reads the dedicated server's catalog for it.
-    if (kind == KILN_WORLD_CLIENT && g_side != KILN_SIDE_SERVER && g_capture_types.load()) {
-        std::lock_guard lock(g_mu);
-        g_types_stopped = false;
-        remember_types();
+    // Keep the game's lazy native snapshot alive when an EMF mod is loaded (or marker_types was called), polling at
+    // 1000 ms (< kSnapshotKeepMs = 2000 ms) so idle ticks avoid locking g_mu and copying the map list every frame.
+    if (kind == KILN_WORLD_CLIENT && g_side != KILN_SIDE_SERVER && g_capture_types.load(std::memory_order_acquire)) {
+        const uint64_t now = now_ms();
+        if (!g_types_polled.load(std::memory_order_acquire) ||
+            now - g_types_poll_ms.load(std::memory_order_relaxed) >= kTypesPollMs) {
+            std::lock_guard lock(g_mu);
+            g_types_stopped = false;
+            remember_types();
+            g_types_poll_ms.store(now, std::memory_order_relaxed);
+            g_types_polled.store(true, std::memory_order_release);
+        }
     }
     if (!g_work.load(std::memory_order_relaxed)) return;
     std::lock_guard lock(g_mu);
@@ -844,6 +858,8 @@ void markers_world_stopping(uint8_t kind) {
     if (kind == KILN_WORLD_CLIENT) {
         g_seen_types.clear();
         g_types_stopped = true;
+        g_types_polled.store(false, std::memory_order_release);
+        g_types_poll_ms.store(0, std::memory_order_relaxed);
     }
     if (kind == EMF_WORLD_CLIENT) mini_clear_all();
     for (auto& [mod, st] : g_state) {
@@ -896,7 +912,9 @@ void markers_shutdown() {
         mini_clear_all();
         g_seen_types.clear();
         g_types_stopped = false;
-        g_capture_types.store(false);
+        g_capture_types.store(false, std::memory_order_release);
+        g_types_polled.store(false, std::memory_order_release);
+        g_types_poll_ms.store(0, std::memory_order_relaxed);
         g_ops.clear();
         sub = g_sub;
         g_sub = 0;

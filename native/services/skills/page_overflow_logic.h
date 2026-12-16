@@ -131,6 +131,17 @@ struct Link {
     uint32_t from = 0, to = 0;  // sidecar indices
 };
 
+// kiln#323: when shadow -> native bridges are inactive on the server (TreeConnected hook unavailable/faulted, or an
+// older 33.x server), the SKILLS page must not mark a locked native node reachable from a learned shadow neighbour,
+// nor let the respec root walk cross from a shadow node into a native node.
+struct BridgePolicy {
+    bool (*blocked)() = nullptr;
+    bool (*is_shadow)(uint32_t id) = nullptr;
+
+    bool active() const { return blocked && is_shadow && blocked(); }
+    bool shadow(uint32_t id) const { return is_shadow && is_shadow(id); }
+};
+
 // A reload can reuse both arrays and their counts. Compare the actual slots, ids, root types and link endpoints.
 // Positions, costs and learned levels are live fields read each frame and do not change the topology.
 struct RecordsSig {
@@ -460,7 +471,7 @@ inline bool project_inline(Mem& m, uintptr_t state, const PageLayout& L) {
 
 // The page's per-frame work over every node, then the proxy slots (Update's place in the frame: after the page's own
 // projection loop, before r13, the badge scan, the respec walk and the draws). The sidecar's picks are this frame's.
-inline bool update_sidecar(Mem& m, uintptr_t state, Sidecar& sc, const PageLayout& L) {
+inline bool update_sidecar(Mem& m, uintptr_t state, Sidecar& sc, const PageLayout& L, const BridgePolicy& policy = {}) {
     uintptr_t canvas_ptr = 0;
     if (!m.rd(at(state, L.canvas), &canvas_ptr)) return false;
     const uint64_t none = static_cast<uint64_t>(L.none_index);
@@ -490,14 +501,18 @@ inline bool update_sidecar(Mem& m, uintptr_t state, Sidecar& sc, const PageLayou
     }
 
     // TreePageUpdate over every link: a locked non-root node next to a root or a learned node is reachable.
+    // When shadow->native bridges are blocked (kiln#323), a learned shadow node does not open a locked native node.
+    const bool blocked = policy.active();
     for (const Link& lk : sc.links) {
         uint8_t ta = 0, ua = 0, tb = 0, ub = 0;
         if (!m.rd(at(sc.node_recs[lk.from], L.rec_type), &ta) || !m.rd(at(sc.node_recs[lk.from], L.rec_unlocked), &ua) ||
             !m.rd(at(sc.node_recs[lk.to], L.rec_type), &tb) || !m.rd(at(sc.node_recs[lk.to], L.rec_unlocked), &ub))
             return false;
         const bool a_on = ta == 0 || ua != 0, b_on = tb == 0 || ub != 0;
-        if (a_on && tb != 0 && ub == 0) sc.entry_ptr(lk.to)[L.entry_reachable] = 1;
-        if (b_on && ta != 0 && ua == 0) sc.entry_ptr(lk.from)[L.entry_reachable] = 1;
+        const bool a_sh = blocked && policy.shadow(sc.node_ids[lk.from]);
+        const bool b_sh = blocked && policy.shadow(sc.node_ids[lk.to]);
+        if (a_on && tb != 0 && ub == 0 && !(a_sh && !b_sh)) sc.entry_ptr(lk.to)[L.entry_reachable] = 1;
+        if (b_on && ta != 0 && ua == 0 && !(b_sh && !a_sh)) sc.entry_ptr(lk.from)[L.entry_reachable] = 1;
     }
 
     bool best_fault = false;
@@ -537,9 +552,118 @@ inline bool update_sidecar(Mem& m, uintptr_t state, Sidecar& sc, const PageLayou
            m.wr(at(state, L.link_count), lcount);
 }
 
+// Inline (<= 256 nodes) equivalent of TreePageUpdate when shadow -> native bridges are blocked (kiln#323):
+// computes entry_reachable over state->links without crossing from a shadow node to a native node.
+inline bool filter_inline_reachable(Mem& m, uintptr_t state, const PageLayout& L, const BridgePolicy& policy) {
+    uint16_t ncount = 0, lcount = 0;
+    if (!m.rd(at(state, L.node_count), &ncount) || !m.rd(at(state, L.link_count), &lcount)) return false;
+    if (ncount > static_cast<uint16_t>(L.node_cap) || lcount > static_cast<uint16_t>(L.link_cap)) return false;
+    struct EntryInfo {
+        uint32_t id = 0;
+        uintptr_t rec = 0;
+        uint8_t type = 0, unlocked = 0;
+        bool is_shadow = false;
+        uint8_t reachable = 0;
+    };
+    std::vector<EntryInfo> info(ncount);
+    for (uint16_t i = 0; i < ncount; ++i) {
+        const uintptr_t e = at(state, L.entries + static_cast<int64_t>(i) * L.entry_size);
+        if (!m.rd(e, &info[i].id) || !m.rd(at(e, L.entry_record), &info[i].rec)) return false;
+        if (info[i].rec) {
+            if (!m.rd(at(info[i].rec, L.rec_type), &info[i].type) ||
+                !m.rd(at(info[i].rec, L.rec_unlocked), &info[i].unlocked))
+                return false;
+        }
+        info[i].is_shadow = policy.shadow(info[i].id);
+        if (!m.wr(at(e, L.entry_reachable), uint8_t{0})) return false;
+    }
+    for (uint16_t k = 0; k < lcount; ++k) {
+        uint16_t pair[2] = {};
+        if (!m.read(pair, at(state, L.links + static_cast<int64_t>(k) * 4), sizeof pair)) return false;
+        if (pair[0] >= ncount || pair[1] >= ncount) continue;
+        const EntryInfo& ea = info[pair[0]];
+        const EntryInfo& eb = info[pair[1]];
+        if (!ea.rec || !eb.rec) continue;
+        const bool a_on = ea.type == 0 || ea.unlocked != 0;
+        const bool b_on = eb.type == 0 || eb.unlocked != 0;
+        if (a_on && eb.type != 0 && eb.unlocked == 0 && !(ea.is_shadow && !eb.is_shadow)) info[pair[1]].reachable = 1;
+        if (b_on && ea.type != 0 && ea.unlocked == 0 && !(eb.is_shadow && !ea.is_shadow)) info[pair[0]].reachable = 1;
+    }
+    for (uint16_t i = 0; i < ncount; ++i) {
+        if (!info[i].reachable) continue;
+        const uintptr_t e = at(state, L.entries + static_cast<int64_t>(i) * L.entry_size);
+        if (!m.wr(at(e, L.entry_reachable), uint8_t{1})) return false;
+    }
+    return true;
+}
+
+// Inline (<= 256 nodes) equivalent of TreePageRootWalk when shadow -> native bridges are blocked (kiln#323):
+// walks from one root entry over state->links without stepping from a shadow node into a native node.
+inline bool root_walk_inline(Mem& m, uintptr_t state, uintptr_t entry, uint32_t skip_id, const PageLayout& L,
+                             const BridgePolicy& policy) {
+    if (!entry) return true;
+    uint16_t ncount = 0, lcount = 0, vcount = 0;
+    if (!m.rd(at(state, L.node_count), &ncount) || !m.rd(at(state, L.link_count), &lcount) ||
+        !m.rd(at(state, L.visited_count), &vcount))
+        return false;
+    if (ncount > static_cast<uint16_t>(L.node_cap) || lcount > static_cast<uint16_t>(L.link_cap) ||
+        vcount > static_cast<uint16_t>(L.node_cap))
+        return false;
+    const uintptr_t base = at(state, L.entries);
+    if (entry < base || (entry - base) % static_cast<uintptr_t>(L.entry_size) != 0) return false;
+    const uint64_t start = (entry - base) / static_cast<uintptr_t>(L.entry_size);
+    if (start >= ncount) return true;
+
+    std::vector<uint32_t> ids(ncount, 0);
+    std::vector<uintptr_t> recs(ncount, 0);
+    std::vector<uint8_t> is_sh(ncount, 0);
+    for (uint16_t i = 0; i < ncount; ++i) {
+        const uintptr_t e = at(state, L.entries + static_cast<int64_t>(i) * L.entry_size);
+        if (!m.rd(e, &ids[i]) || !m.rd(at(e, L.entry_record), &recs[i])) return false;
+        is_sh[i] = policy.shadow(ids[i]) ? 1 : 0;
+    }
+    std::vector<std::vector<uint16_t>> adj(ncount);
+    for (uint16_t k = 0; k < lcount; ++k) {
+        uint16_t pair[2] = {};
+        if (!m.read(pair, at(state, L.links + static_cast<int64_t>(k) * 4), sizeof pair)) return false;
+        if (pair[0] >= ncount || pair[1] >= ncount || pair[0] == pair[1]) continue;
+        const uint16_t a = pair[0], b = pair[1];
+        if (!(is_sh[a] && !is_sh[b])) adj[a].push_back(b);
+        if (!(is_sh[b] && !is_sh[a])) adj[b].push_back(a);
+    }
+    std::unordered_set<uint32_t> seen;
+    seen.reserve(ncount);
+    for (uint16_t k = 0; k < vcount; ++k) {
+        uint32_t vid = 0;
+        if (!m.rd(at(state, L.visited + static_cast<int64_t>(k) * 4), &vid)) return false;
+        seen.insert(vid);
+    }
+    std::vector<uint16_t> stack;
+    stack.push_back(static_cast<uint16_t>(start));
+    while (!stack.empty()) {
+        const uint16_t idx = stack.back();
+        stack.pop_back();
+        const uint32_t id = ids[idx];
+        if (skip_id != 0 && id == skip_id) continue;
+        if (seen.count(id)) continue;
+        if (!recs[idx]) continue;
+        uint8_t type = 0, unlocked = 0;
+        if (!m.rd(at(recs[idx], L.rec_type), &type) || !m.rd(at(recs[idx], L.rec_unlocked), &unlocked)) return false;
+        if (type != 0 && unlocked == 0) continue;
+        if (vcount >= static_cast<uint16_t>(L.node_cap)) break;
+        if (!m.wr(at(state, L.visited + static_cast<int64_t>(vcount) * 4), id)) return false;
+        ++vcount;
+        seen.insert(id);
+        for (size_t k = adj[idx].size(); k > 0; --k) stack.push_back(adj[idx][k - 1]);
+    }
+    return m.wr(at(state, L.visited_count), vcount);
+}
+
 // TreePageRootWalk over every root and the full adjacency: a node is visited when a root reaches it through roots and
 // learned nodes without passing `skip_id` (the node the respec page may unlearn). No visited limit.
-inline bool root_walk_sidecar(Mem& m, Sidecar& sc, uint32_t skip_id, const PageLayout& L) {
+inline bool root_walk_sidecar(Mem& m, Sidecar& sc, uint32_t skip_id, const PageLayout& L,
+                              const BridgePolicy& policy = {}) {
+    const bool blocked = policy.active();
     std::fill(sc.visited.begin(), sc.visited.end(), uint8_t{0});
     std::vector<uint32_t> stack(sc.roots.rbegin(), sc.roots.rend());
     while (!stack.empty()) {
@@ -552,7 +676,12 @@ inline bool root_walk_sidecar(Mem& m, Sidecar& sc, uint32_t skip_id, const PageL
             return false;
         if (type != 0 && unlocked == 0) continue;
         sc.visited[idx] = 1;
-        for (uint32_t k = sc.adj_off[idx + 1]; k > sc.adj_off[idx]; --k) stack.push_back(sc.adj[k - 1]);
+        const bool cur_sh = blocked && policy.shadow(sc.node_ids[idx]);
+        for (uint32_t k = sc.adj_off[idx + 1]; k > sc.adj_off[idx]; --k) {
+            const uint32_t nb = sc.adj[k - 1];
+            if (cur_sh && !policy.shadow(sc.node_ids[nb])) continue;
+            stack.push_back(nb);
+        }
     }
     return true;
 }
@@ -797,8 +926,9 @@ struct GameOps {
 // `on_fault(what)`; every block that was served gets the game's own Init again at its next update (the 256-node page).
 class Pager {
 public:
-    Pager(Mem& m, GameOps& ops, const PageLayout& layout, std::function<void(const char*)> on_fault)
-        : m_(m), ops_(ops), L_(layout), on_fault_(std::move(on_fault)) {}
+    Pager(Mem& m, GameOps& ops, const PageLayout& layout, std::function<void(const char*)> on_fault,
+          BridgePolicy policy = {})
+        : m_(m), ops_(ops), L_(layout), on_fault_(std::move(on_fault)), policy_(policy) {}
 
     void enable() { enabled_.store(true, std::memory_order_release); }
     bool serving() const { return enabled_.load(std::memory_order_acquire) && !faulted_.load(std::memory_order_acquire); }
@@ -916,7 +1046,7 @@ public:
                 ops_.init(state, records);
                 if (!project_inline(m_, state, L_)) return fail_update(state, "projecting the page's nodes");
                 if (!adopt_picks_inline(m_, state, L_, picks)) return fail_update(state, "restoring the page's picks");
-                return ops_.update(state);
+                return update_inline(state, generation);
             }
             adopt_picks(*rebuilt, picks);
             rebuilt->slot0_id = sc->slot0_id;
@@ -924,11 +1054,11 @@ public:
             if (!store(state, sc, generation)) return empty_page(state);
         } else if (!sc) {
             // the game's Init saw a tree that fit; one that grew past the page's caps since gets a sidecar now
-            if (sig == last_fit_) return ops_.update(state);
+            if (sig == last_fit_) return update_inline(state, generation);
             auto built = std::make_shared<Sidecar>();
             if (!inspect_and_build(sig, L_, nullptr, built.get())) {
                 last_fit_ = sig;
-                return ops_.update(state);
+                return update_inline(state, generation);
             }
             Picks picks{};
             if (!read_picks(m_, state, L_, [&](uint64_t i) { return inline_id(m_, state, L_, i); }, &picks))
@@ -943,7 +1073,7 @@ public:
             adopt_picks(*sc, picks);
         }
         sc->last_update = tick_;
-        const bool updated = sync_slot0(m_, state, *sc, L_) && update_sidecar(m_, state, *sc, L_);
+        const bool updated = sync_slot0(m_, state, *sc, L_) && update_sidecar(m_, state, *sc, L_, policy_);
         if (interrupted(state, generation)) return;
         if (!updated) return fail_update(state, "updating the page's nodes");
     }
@@ -951,9 +1081,18 @@ public:
     void on_root_walk(uintptr_t state, uintptr_t entry, uint32_t skip_id, uint16_t depth) {
         std::shared_ptr<Sidecar> sc;
         if (!ready(state, sc)) return;
-        if (!sc) return ops_.root_walk(state, entry, skip_id, depth);
+        if (!sc) {
+            if (!serving() || !policy_.active()) return ops_.root_walk(state, entry, skip_id, depth);
+            if (depth != 0) return;
+            const bool walked = root_walk_inline(m_, state, entry, skip_id, L_, policy_);
+            if (!walked) {
+                fail("walking the skill tree's roots");
+                ops_.root_walk(state, entry, skip_id, depth);
+            }
+            return;
+        }
         if (depth != 0) return;  // the game's own walk never runs on a served block, so nothing recurses here
-        const bool walked = root_walk_sidecar(m_, *sc, skip_id, L_);
+        const bool walked = root_walk_sidecar(m_, *sc, skip_id, L_, policy_);
         if (!interrupted(state, sc->generation) && !walked) fail("walking the skill tree's roots");
     }
 
@@ -1117,6 +1256,12 @@ private:
         fail(what);
         if (reinit_if_dropped(state, generation_.load())) ops_.update(state);
     }
+    void update_inline(uintptr_t state, uint64_t generation) {
+        if (!policy_.active()) return ops_.update(state);
+        const bool ok = filter_inline_reachable(m_, state, L_, policy_);
+        if (interrupted(state, generation)) return;
+        if (!ok) return fail_update(state, "filtering the page's reachable nodes");
+    }
 
     void defer_page(uintptr_t state) {
         {
@@ -1170,6 +1315,7 @@ private:
     GameOps& ops_;
     const PageLayout L_;
     std::function<void(const char*)> on_fault_;
+    BridgePolicy policy_;
     std::atomic<bool> enabled_{false}, faulted_{false};
     std::atomic<uint64_t> generation_{0};
     mutable std::mutex mu_;

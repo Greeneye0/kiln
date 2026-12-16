@@ -500,7 +500,7 @@ int main(int argc, char** argv) {
     CHECK(locked.take(locked_tag, &held_copy) == KILN_OK && held_copy.captures[0].flags == KIS_CAPTURE_LOCKED &&
           held_copy.entries.empty());
     Model quota;
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < 16; ++i) {
         std::string key = "m:" + std::to_string(i);
         def.key = {key.data(), key.size()};
         def.slots = 64;
@@ -508,15 +508,33 @@ int main(int argc, char** argv) {
     }
     def.key = {"m:extra", 7};
     CHECK(quota.register_def(1, def, &handle) == KILN_ERR_UNAVAILABLE);
+    Model per_mod;
+    for (unsigned i = 0; i < 32; ++i) {
+        std::string key = "pm:s" + std::to_string(i);
+        def.key = {key.data(), key.size()};
+        def.slots = 8;
+        CHECK(per_mod.register_def(1, def, &handle) == KILN_OK);
+    }
+    def.key = {"pm:extra", 8};
+    CHECK(per_mod.register_def(1, def, &handle) == KILN_ERR_UNAVAILABLE);
     Model rounded;
-    for (unsigned i = 0; i < 16; ++i) {
-        std::string key = "round" + std::to_string(i / 8) + ":s" + std::to_string(i);
+    for (unsigned i = 0; i < 64; ++i) {
+        std::string key = "round" + std::to_string(i / 32) + ":s" + std::to_string(i);
         def.key = {key.data(), key.size()};
         def.slots = 9;
-        CHECK(rounded.register_def(100 + i / 8, def, &handle) == KILN_OK);
+        CHECK(rounded.register_def(100 + i / 32, def, &handle) == KILN_OK);
     }
     def.key = {"round2:extra", 12};
     CHECK(rounded.register_def(102, def, &handle) == KILN_ERR_UNAVAILABLE);
+    Model many_keys;
+    for (unsigned i = 0; i < 128; ++i) {
+        std::string key = "k" + std::to_string(i / 32) + ":s" + std::to_string(i);
+        def.key = {key.data(), key.size()};
+        def.slots = 1;
+        CHECK(many_keys.register_def(200 + i / 32, def, &handle) == KILN_OK);
+    }
+    def.key = {"k4:extra", 8};
+    CHECK(many_keys.register_def(204, def, &handle) == KILN_ERR_UNAVAILABLE);
     for (unsigned kind = 0; kind < 8; ++kind)
         for (unsigned field = 0; field < 4; ++field) {
             ClientActionLayout action{};

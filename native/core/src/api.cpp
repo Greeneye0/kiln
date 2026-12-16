@@ -31,6 +31,7 @@
 #include "config.h"
 #include "compat.h"
 #include "tick.h"
+#include "tick_post_internal.h"
 #include "worldinfo.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
@@ -177,7 +178,10 @@ KilnResult KILN_CALL api_subscribe_tick(KilnOwner owner, int32_t phase, KilnTick
 }
 
 KilnResult KILN_CALL api_unsubscribe(KilnHandle handle) {
-    return (handle & tick::kHandleTag) ? tick::remove(handle) : reg::remove(handle);
+    if (handle & tick::kHandleTag) return tick::remove(handle);
+    const KilnResult rc = reg::remove(handle);
+    if (rc == KILN_OK) tick::erase_post_gate(handle);
+    return rc;
 }
 
 KilnResult KILN_CALL api_post(KilnOwner owner, KilnTaskFn fn, void* user) {
@@ -295,6 +299,10 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     // name. Sections on the server world's tick-stats.jsonl line (since 0.2.0-dev.32.9).
     if (sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE)
         return min_version <= KILN_TICKSTATS_INTERNAL_VERSION ? tick::tickstats_internal_table() : nullptr;
+    // kiln.internal.tick.post (tick_post_internal.h): the core's own, for Kiln's services only; nobody publishes the
+    // name. Lazy WaitWorldJobs Post gates on server-world KILN_TICK_POST subscriptions.
+    if (sv(name) == KILN_TICK_POST_INTERNAL_SERVICE)
+        return min_version <= KILN_TICK_POST_INTERNAL_VERSION ? tick::tick_post_internal_table() : nullptr;
     // kiln.internal.tickstats.host too (since 0.2.0-dev.32.25; the managed host's view resolves it as well): kiln.content
     // names its slowest Pre part there as Kiln.Host names its handlers (services/content/pre_parts.h).
     if (sv(name) == KILN_TICKSTATS_HOST_SERVICE)
@@ -351,7 +359,8 @@ KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, 
     // those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
-        sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE) {
+        sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE ||
+        sv(name) == KILN_TICK_POST_INTERNAL_SERVICE) {
         KLOG_W("service %.*s: reserved for the core, refused for %s", static_cast<int>(name.len), name.ptr,
                reg::owner_name(owner).c_str());
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1209,6 +1218,7 @@ void unload_run(uint32_t exit_code, const char* via) {
     call_jobs(c, Pick::OwnServices);  // kiln.engine closes its write gate for good: no task can take it any more
     const double park0 = now_ms();
     tasks_svc::park(kUnloadParkMs);   // no task body or done runs from here; the plugins' handlers come after
+    tick::shutdown();                 // stops off-tick watchers cleanly before plugin unload handlers
     c.t0 += now_ms() - park0;         // the park's wait is not the handlers' time
     // Kiln's own steps are over: a row a plugin reports in its on_unload is its own last word and reaches the file as
     // reported; the rows only Kiln's own steps changed stay as caps::exit_begins kept them.

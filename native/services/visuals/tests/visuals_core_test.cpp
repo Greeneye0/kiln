@@ -1852,6 +1852,47 @@ void test_preview_colors() {
     CHECK_EQ(g_alloc_count.load(), 0u);
 }
 
+void test_concurrent_color_copies() {
+    const kvis::VisualLayout layout = make_color_layout();
+    kvis::ColorCopies copies;
+    FakeWorld world;
+    kvis::VisualMemOps mem{host_copy_in, host_copy_out, host_current_entity_id, host_item_registry_find, &world};
+    FakeColorItem src{};
+    src.base.item_id = 1;
+    int reg = 1;
+
+    // Seed a handful of hot colour sets so concurrent render threads exercise the shared_lock hit path alongside
+    // misses and periodic reclaims.
+    const KilnVisualColors palette[8] = {
+        make_colors(0xff112233u, 1, 2), make_colors(0xff445566u, 3, 4),
+        make_colors(0xff778899u, 5, 6), make_colors(0xffaabbccu, 7, 8),
+        make_colors(0xff102030u, 9, 10), make_colors(0xff405060u, 11, 12),
+        make_colors(0xff708090u, 13, 14), make_colors(0xffa0b0c0u, 15, 16),
+    };
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> workers;
+    for (int t = 0; t < 4; ++t) {
+        workers.emplace_back([&, t]() {
+            for (int i = 0; i < 600 && !stop.load(std::memory_order_relaxed); ++i) {
+                const KilnVisualColors& c = palette[(t + i) & 7];
+                const void* p = copies.acquire(layout, mem, c, &reg, &src);
+                assert(p != nullptr);
+                uint32_t c0 = 0;
+                std::memcpy(&c0, static_cast<const uint8_t*>(p) + layout.color_off[0], sizeof(c0));
+                assert(c0 == c.color0);
+            }
+        });
+    }
+    for (int i = 0; i < 40; ++i) {
+        copies.reclaim();
+        (void)copies.count();
+        (void)copies.hit_cap();
+    }
+    for (auto& th : workers) th.join();
+    stop.store(true, std::memory_order_relaxed);
+    CHECK_EQ(copies.count(), 8u);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1870,6 +1911,7 @@ int main(int argc, char** argv) {
         test_preview_colors();
     }
     test_concurrent_rcu_reads_and_writes();
+    test_concurrent_color_copies();
     if (g_failures > 0) {
         std::fprintf(stderr, "FAILED %d assertions\n", g_failures);
         return 1;

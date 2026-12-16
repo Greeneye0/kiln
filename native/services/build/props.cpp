@@ -525,6 +525,10 @@ void props_scale_caps() {
     KB_W("props: placement at a scale off: %s", why.c_str());
 }
 
+bool props_caps_settled() {
+    return g_scale_row == ScaleRow::Decided && g_geo_settled.load(std::memory_order_acquire);
+}
+
 uint32_t item_material(uint32_t item) {
     std::lock_guard lock(g_item_mu);
     const uint8_t* p = item_info(item);
@@ -760,6 +764,7 @@ HideView g_hide;
 std::mutex g_geo_mu;
 uint64_t g_geo_session = 0;
 uint32_t g_geo_state = UINT32_MAX;
+std::atomic<bool> g_geo_settled{false};
 
 bool hide_view() {
     if (g_hide.ok) return true;
@@ -1274,6 +1279,7 @@ void props_geometry_caps() {
     const bool residency = coverage_api() != nullptr;
     const bool colliders = running && collider_data() != nullptr;
     const uint32_t state = why | (readers << 8) | (running << 9) | (residency << 10) | (colliders << 11);
+    g_geo_settled.store(!readers || (running && why != KILN_BUILD_GEO_REASON_NOT_READY), std::memory_order_release);
     {
         std::lock_guard lock(g_geo_mu);
         if (state == g_geo_state && session == g_geo_session) return;

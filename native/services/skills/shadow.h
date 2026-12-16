@@ -3,11 +3,13 @@
 // kept by Kiln and answered through hooks on the game's own skill functions (shadow.cpp; docs/kiln/services/skills.md).
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "kiln_api.h"
 #include "kiln_skills.h"
+#include "save_repair.h"
 #include "tree.h"
 
 namespace kiln::skills::shadow {
@@ -22,17 +24,34 @@ std::string why_off();
 // Before a build that may place shadow nodes: arms the hooks as if it did and keeps them armed until set_tree. True when
 // they are in (level 1, or 2 on a client): only then may the build place nodes past the game's caps.
 bool prepare_tree();
-// The shadow nodes of the tree Kiln serves now (after each build).
-void set_tree(const std::vector<ShadowNode>& nodes);
+// The shadow nodes (and native repair graph, for bidirectional bridges) of the tree Kiln serves now (after each build).
+void set_tree(const std::vector<ShadowNode>& nodes, std::shared_ptr<const repair::Graph> native = nullptr);
 // Server world Pre (tick thread): which component addresses belong to which player.
 void pre_server();
 // Server world stopping (tick thread): logs how often pre_server walked the entity map; the next world walks at once.
 void server_world_stopping();
 // Client world Pre (main thread): the local player's addresses.
 void pre_client();
+// Client world stopping: forgets client addresses and clears any remote-server bridge override.
+void client_world_stopping();
 // Login guard: a shadow node's id found in a player's UnlockedSkillNodes (component at `unlocked`) moves into the table.
 bool migrate(const void* unlocked, uint32_t node, uint8_t level_byte);
 bool is_shadow(uint32_t node);
+// kiln#323: bidirectional shadow <-> game skill bridges.
+// bridges_enabled(): true when the local server/host TreeConnected hook is active and unfaulted.
+bool bridges_enabled();
+// shadow_to_native_blocked(): true on a client SKILLS page when shadow -> native links must not unlock or anchor
+// native nodes (e.g., server bridges are unavailable/faulted or connected to an older 33.x server).
+bool shadow_to_native_blocked();
+// The game's join check of `unlocked` should wait a step so the player's carried shadow table can load (bridges on)
+// or pre_server() can map the entity (pre-33.4 shadow migration).
+bool shadow_login_waits(const void* unlocked);
+// Login repair plan considering the player's current shadow levels (carried + migrated) when bridges are active.
+repair::Plan repair_plan(const repair::Graph& graph, const void* unlocked, const uint32_t* ids,
+                         const uint8_t* level_bytes, int slots);
+repair::Plan repair_plan_for_entity(const repair::Graph& graph, uint32_t world, KilnEntity e,
+                                    const uint32_t* ids, const uint8_t* level_bytes, int slots);
+KilnResult t_bridge_state(int32_t set, int32_t val, int32_t* out_active);
 // The game's join check runs on this thread while on: PointsSpent counts native nodes only, so shadow costs can never
 // make the game reset a valid native tree. Kiln.Skills checks the shadow nodes' budget itself (GameShadow.CheckBudget).
 void native_costs_only(bool on);

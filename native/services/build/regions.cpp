@@ -382,6 +382,8 @@ std::mutex g_mu;
 std::set<std::array<int32_t, 3>> g_chunks;  // Kiln-kept chunks (cell coordinates / 32)
 std::string g_world;                         // world GUID text the set belongs to ("" = unknown yet)
 bool g_dirty = false;
+std::atomic<bool> g_regions_dirty{false};
+std::atomic<bool> g_regions_bound{false};
 bool g_lifecycle_ok = false;
 std::filesystem::path g_dir;                 // kiln/data/kiln.build/regions
 bool g_boxes_stale = true;                   // g_chunks changed since the last plan
@@ -490,6 +492,7 @@ void save_locked() {
     if (!MoveFileExW(tmp.c_str(), g_file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return;
 #endif
     g_dirty = false;
+    g_regions_dirty.store(false, std::memory_order_release);
 }
 
 // End a session even if it never acquired an identity. Never carry its pending chunks into another world.
@@ -499,17 +502,29 @@ void close_locked() {
     g_world.clear();
     g_file.clear();
     g_dirty = false;
+    g_regions_dirty.store(false, std::memory_order_release);
+    g_regions_bound.store(false, std::memory_order_release);
     g_boxes_stale = true;
     g_last_log = {};
     g_plan = {};  // its region list was the closed world's (kept_chunks reads it; the next save plans again anyway)
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
+#ifndef KILN_REGIONS_HOST_TEST
+    if (ev->kind == KILN_WORLD_SERVER && ev->event == KILN_WORLD_STARTED) {
+        block_mark_tick_dirty();
+        build_mark_caps_dirty();
+        return;
+    }
+#endif
     if (ev->kind != KILN_WORLD_SERVER || ev->event != KILN_WORLD_STOPPING) return;
     terrain_budget_reset();
     vox_world_closed();
     transient_world_closed();
     block_world_closed();
+#ifndef KILN_REGIONS_HOST_TEST
+    build_mark_caps_dirty();
+#endif
     std::lock_guard lock(g_mu);
     close_locked();  // independent of the order kiln.saves receives the same event
 }
@@ -533,6 +548,8 @@ void load_locked() {
     const size_t loaded = g_chunks.size();
     for (const auto& c : pending) g_chunks.insert(c);
     g_dirty = g_chunks.size() != loaded;
+    g_regions_dirty.store(g_dirty, std::memory_order_release);
+    g_regions_bound.store(true, std::memory_order_release);
     g_boxes_stale = true;
     g_last_log = {};
     g_plan = {};  // the old world's region list is not this world's (kept_chunks reads it; the next save plans again anyway)
@@ -1187,6 +1204,13 @@ bool regions_lifecycle_safe() {
     return g_lifecycle_ok;
 }
 
+bool regions_lifecycle_safe_cached() { return g_lifecycle_ok; }
+
+bool regions_needs_flush() {
+    return !g_lifecycle_ok || !g_regions_bound.load(std::memory_order_acquire) ||
+           g_regions_dirty.load(std::memory_order_acquire);
+}
+
 void regions_keep(const int32_t origin[3], const uint32_t dims[3]) {
     if (!F.persist) return;
     std::lock_guard lock(g_mu);
@@ -1197,7 +1221,10 @@ void regions_keep(const int32_t origin[3], const uint32_t dims[3]) {
         for (int32_t y = chunk(origin[1]); y <= chunk(static_cast<int64_t>(origin[1]) + dims[1] - 1); ++y)
             for (int32_t x = chunk(origin[0]); x <= chunk(static_cast<int64_t>(origin[0]) + dims[0] - 1); ++x)
                 g_chunks.insert({x, y, z});
-    if (g_chunks.size() != before) g_dirty = g_boxes_stale = true;
+    if (g_chunks.size() != before) {
+        g_dirty = g_boxes_stale = true;
+        g_regions_dirty.store(true, std::memory_order_release);
+    }
 }
 
 // write_blocks (since 0.2.0-dev.32.18): the chunks of every committed block, under one lock and one dirty mark, instead
@@ -1213,7 +1240,10 @@ void regions_keep_blocks(const std::vector<std::array<int32_t, 3>>& origins, uin
             for (int32_t y = chunk(o[1]); y <= chunk(static_cast<int64_t>(o[1]) + edge - 1); ++y)
                 for (int32_t x = chunk(o[0]); x <= chunk(static_cast<int64_t>(o[0]) + edge - 1); ++x)
                     g_chunks.insert({x, y, z});
-    if (g_chunks.size() != before) g_dirty = g_boxes_stale = true;
+    if (g_chunks.size() != before) {
+        g_dirty = g_boxes_stale = true;
+        g_regions_dirty.store(true, std::memory_order_release);
+    }
 }
 
 size_t regions_release(const int32_t origin[3], const uint32_t dims[3]) {
@@ -1234,7 +1264,10 @@ size_t regions_release(const int32_t origin[3], const uint32_t dims[3]) {
             ++it;
         }
     }
-    if (n) g_dirty = g_boxes_stale = true;
+    if (n) {
+        g_dirty = g_boxes_stale = true;
+        g_regions_dirty.store(true, std::memory_order_release);
+    }
     return n;
 }
 

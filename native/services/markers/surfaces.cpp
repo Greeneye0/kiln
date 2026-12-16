@@ -26,6 +26,7 @@
 #include <mutex>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <vector>
 
 #include "game_functions/core.g.h"
@@ -225,7 +226,11 @@ void update_text_row(bool map_on) {
 
 // markers.map now: the guards, the run-time latch and the icon catalog (warming: available, Set answers
 // CatalogNotReady; published and verified for this build: available; otherwise off with the catalog's reason).
+uint64_t g_map_row_cat_gen = UINT64_MAX;
+bool g_map_row_latched = false;
 void update_map_row() {
+    const uint64_t cat_gen = g.catalog ? g.catalog->state_generation() : 0;
+    if (g_map_reported != -1 && g_map_row_latched == g_map_latched && g_map_row_cat_gen == cat_gen) return;
     int state = KILN_CAP_AVAILABLE;
     uint32_t reason = KILN_CAP_REASON_NONE;
     std::string text;
@@ -236,6 +241,8 @@ void update_map_row() {
     } else if (g.catalog->get() && (!g.catalog->map_verified() || g.catalog->changed())) {
         state = KILN_CAP_UNAVAILABLE, reason = KILN_CAP_REASON_POLICY, text = g.catalog->map_reason();
     }
+    g_map_row_cat_gen = cat_gen;
+    g_map_row_latched = g_map_latched;
     // the text and the colour need the map: they go off before the map does and on after it
     const bool map_on = state == KILN_CAP_AVAILABLE;
     if (!map_on) update_text_row(false), update_color_row(false), update_delete_row(false);
@@ -550,10 +557,18 @@ bool g_game_identity = false;
 uint32_t g_game_tag = 0;             // markers/entry.tag, resolved (never a guessed offset)
 GameVisibility g_game_visibility;   // qualified per-build bytes in public-ordinal order
 std::atomic<uint64_t> g_game_asked_ms{0};
+uint64_t g_game_asked_expired = 0;
 uint64_t g_game_step = 0;
+uint64_t g_rules_poll_steps = 0;
 GameRowPass g_game_pass;
 bool g_had_game_rules = false;      // one more pass after the last rule goes, so the cached looks are restored
 const KilnMapApi* g_map_cache = nullptr;
+const KilnContentApi* g_content = nullptr;
+std::shared_ptr<const RuleSet> g_cached_rules;
+uint64_t g_cached_rules_gen = UINT64_MAX;
+constexpr size_t kMaxDisplayNameCache = 2048;
+std::unordered_map<uint64_t, std::string> g_display_name_cache;
+uint64_t g_display_name_cat_gen = UINT64_MAX;
 std::atomic<bool> g_game_rules_on{false};
 bool g_game_retirement = false;
 int g_game_rules_reported = -1;
@@ -562,6 +577,8 @@ std::string g_game_rules_text;
 void reset_game_rows() {
     g_game_pass.clear();
     g_had_game_rules = false;
+    g_display_name_cache.clear();
+    g_display_name_cat_gen = UINT64_MAX;
     game_snapshot().clear();
 }
 bool g_hidden_ok = false;  // markers.game_hidden resolved and qualified for this build
@@ -674,14 +691,25 @@ void game_setup(bool steps) {
 
 // step_end: whether the game's rows are wanted at this step (rules set, or a reader asked for the snapshot).
 bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot) {
-    update_game_rules_row();
-    if (!g_game_on.load() || g_map_latched) {
-        g_show_on = false;
+    if (!g_game_on.load(std::memory_order_acquire) || g_map_latched) {
+        g_show_on.store(false, std::memory_order_relaxed);
         return false;
     }
     static const auto none = std::make_shared<const RuleSet>();
-    *rules = g_game_rules_on.load() ? game_rules().get() : none;
-    *snapshot = !(*rules)->rules.empty() || steady_ms() < g_game_asked_ms.load() + kSnapshotKeepMs;
+    if (g_game_rules_on.load(std::memory_order_acquire)) {
+        const uint64_t gen = game_rules().generation();
+        if (gen != g_cached_rules_gen || !g_cached_rules) g_cached_rules = game_rules().get(&g_cached_rules_gen);
+        *rules = g_cached_rules;
+    } else {
+        *rules = none;
+    }
+    bool asked_live = false;
+    const uint64_t asked = g_game_asked_ms.load(std::memory_order_relaxed);
+    if (asked && asked > g_game_asked_expired) {
+        if (steady_ms() < asked + kSnapshotKeepMs) asked_live = true;
+        else g_game_asked_expired = asked;
+    }
+    *snapshot = !(*rules)->rules.empty() || asked_live;
     if ((*rules)->show && g_hidden_ok && g_hidden_state == 0) {
         auto sub = gf::markers::replicateHiddenTest::tap_hiddenTest::modify(g.owner, &on_hidden_test, 0, 0,
                                                                             "markers/ReplicateHiddenTest");
@@ -697,7 +725,7 @@ bool game_wanted(std::shared_ptr<const RuleSet>* rules, bool* snapshot) {
             logf(KILN_LOG_INFO, "markers: the game's hidden map markers are listed while a SHOW rule is set (markers.game_hidden)");
         }
     }
-    g_show_on = (*rules)->show && g_hidden_state == 1;
+    g_show_on.store((*rules)->show && g_hidden_state == 1, std::memory_order_relaxed);
     return !(*rules)->rules.empty() || *snapshot || g_had_game_rules;
 }
 
@@ -761,9 +789,20 @@ void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot) {
     g_had_game_rules = !rules.rules.empty();
     if (c.done && snapshot) {
         auto rows = g_game_pass.info();
-        const auto* content = static_cast<const KilnContentApi*>(g.api->service(str(KILN_CONTENT_SERVICE), 1));
-        const auto catalog = g.catalog ? g.catalog->get() : nullptr;
+        const KilnContentApi* content = g_content;
+        const uint64_t cat_gen = g.catalog ? g.catalog->state_generation() : 0;
+        if (cat_gen != g_display_name_cat_gen) {
+            g_display_name_cache.clear();
+            g_display_name_cat_gen = cat_gen;
+        }
+        std::shared_ptr<const Catalog> catalog;
+        bool catalog_loaded = false;
         for (auto& row : rows) {
+            const uint64_t key = (static_cast<uint64_t>(row.type) << 32) | row.name_loca;
+            if (auto it = g_display_name_cache.find(key); it != g_display_name_cache.end()) {
+                row.display_name = it->second;
+                continue;
+            }
             char name[256]{};
             size_t needed = 0;
             if (row.name_loca && content && content->header.size >= offsetof(KilnContentApi, text) + sizeof content->text &&
@@ -771,8 +810,14 @@ void game_step(uint8_t* ui, const RuleSet& rules, bool snapshot) {
                 const KilnResult rc = content->text(row.name_loca, name, sizeof name, &needed);
                 if (rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) name[0] = 0;
             }
+            if (!catalog_loaded) {
+                catalog = g.catalog ? g.catalog->get() : nullptr;
+                catalog_loaded = true;
+            }
             const auto* icon = catalog ? catalog->by_id(row.type) : nullptr;
             row.display_name = game_row_display_name(row.type, name, icon ? icon->alias : std::string_view{});
+            if ((!row.name_loca || name[0] != 0) && g_display_name_cache.size() < kMaxDisplayNameCache)
+                g_display_name_cache.emplace(key, row.display_name);
         }
         game_snapshot().publish(std::move(rows), ++g_game_step);
     }
@@ -1126,6 +1171,7 @@ void surfaces_ready() {
     if (g_render && g_render->header.size < offsetof(KilnRenderApi, outline)) g_render = nullptr;
     g_uiapi = static_cast<const KilnUiApi*>(g.api->service(str(KILN_UI_SERVICE), KILN_UI_VERSION));
     g_ui_status = g_uiapi && g_uiapi->header.size >= offsetof(KilnUiApi, status) + sizeof(g_uiapi->status) && g_uiapi->status;
+    g_content = static_cast<const KilnContentApi*>(g.api->service(str(KILN_CONTENT_SERVICE), 1));
     map_setup();
     text_setup();
     color_setup();
@@ -1178,7 +1224,9 @@ void surfaces_client_post(std::vector<Note>* notes) {
     uint64_t epoch = 0;
     g.store->world_epoch(KILN_WORLD_CLIENT, &epoch);
     update_map_row();
-    update_game_rules_row();
+    if (!g_game_rules_on.load(std::memory_order_acquire) || !g_game_on.load(std::memory_order_acquire) || g_map_latched ||
+        (++g_rules_poll_steps % 60) == 0)
+        update_game_rules_row();
     update_nameplates_row();
     g.store->snapshot_client(&g_rows);
     if (g_rows.empty() && !g_vis.size() && !g_appended.n) {

@@ -97,12 +97,12 @@ internal sealed partial class LibraryRuntime
             world.Thread = 0;
             world.Epoch++;
             if (role == LibraryRole.Authority && id is not null) ApplyNumbers("worldLoad");
-            Changed();
             foreach (var owner in _owners.Values)
             {
                 if (owner.PeerPump is { } pump && pump.Role == role) pump.Retire();
                 RemoveQueued(owner, work => work.World.Role == role);
             }
+            if (_owners.Count > 0) Changed();
         }
     }
 

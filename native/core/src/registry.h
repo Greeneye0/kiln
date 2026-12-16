@@ -74,8 +74,11 @@ KilnResult add_log(KilnOwner owner, KilnLogLineFn fn, void* user, KilnHandle* ou
 KilnResult remove(KilnHandle handle);
 
 // Snapshot of live subscribers; rebuilt only when `version()` changed since the caller's last snapshot.
+// When `out_next_handle` is non-null, it receives the registry's next handle counter under the same lock so callers
+// pruning auxiliary per-handle tables never drop handles allocated concurrently after the snapshot.
 uint64_t version();
-std::vector<std::shared_ptr<TickSub>> tick_subs(int phase);
+std::vector<std::shared_ptr<TickSub>> tick_subs(int phase, KilnHandle* out_next_handle = nullptr);
+bool has_post_tick(KilnHandle handle);
 std::vector<std::shared_ptr<LogSub>> log_subs();
 bool log_subs_empty_hint();  // lock-free; may be briefly stale
 size_t tick_sub_count(int phase);

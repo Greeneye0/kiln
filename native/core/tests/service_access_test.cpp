@@ -37,6 +37,7 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t* lock) {
 #include "../src/gate_internal.h"    // KILN_GATE_INTERNAL_SERVICE (Kiln-internal, in-core)
 #include "../src/boot_internal.h"     // KILN_BOOT_INTERNAL_SERVICE (Kiln-internal)
 #include "../src/tickstats_internal.h"  // kiln.internal.tickstats and kiln.internal.tickstats.host (Kiln-internal)
+#include "../src/tick_post_internal.h"  // kiln.internal.tick.post (Kiln-internal)
 
 namespace {
 int checks = 0, failures = 0;
@@ -113,6 +114,8 @@ const KilnTickStatsInternalApi internal_own{{sizeof(KilnTickStatsInternalApi), K
 const KilnTickStatsInternalApi* tickstats_internal_table() { return &internal_own; }
 const KilnTickStatsHostApi host_own{{sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION}, nullptr};
 const KilnTickStatsHostApi* tickstats_host_table() { return &host_own; }
+const KilnTickPostInternalApi post_own{{sizeof(KilnTickPostInternalApi), KILN_TICK_POST_INTERNAL_VERSION}, nullptr};
+const KilnTickPostInternalApi* tick_post_internal_table() { return &post_own; }
 }  // namespace tick
 namespace caps {
 const void* table() { return nullptr; }
@@ -516,6 +519,21 @@ void tickstats_views() {
     check(api_service_managed_host(host, 1) == &tick::host_own && api_service_services(host, 1) == &tick::host_own &&
               api_service(host, 1) == nullptr,
           "and the views still say the same after the attempts");
+    // kiln.internal.tick.post: the services' view only; nobody publishes it (not even a Kiln service owner).
+    const KilnStr tick_post{KILN_TICK_POST_INTERNAL_SERVICE, std::strlen(KILN_TICK_POST_INTERNAL_SERVICE)};
+    check(std::string_view(KILN_TICK_POST_INTERNAL_SERVICE) == "kiln.internal.tick.post" && internal_name(sv(tick_post)),
+          "kiln.internal.tick.post has a Kiln-internal name");
+    check(api_service_services(tick_post, 1) == &tick::post_own && api_service_services(tick_post, 2) == nullptr,
+          "the services' view resolves kiln.internal.tick.post v1 only");
+    check(api_service_managed_host(tick_post, 1) == nullptr && api_service(tick_post, 1) == nullptr,
+          "the managed host's and the plugins' views never resolve kiln.internal.tick.post");
+    last_log.clear();
+    check(api_register_service_services(10, tick_post, &spoof) == KILN_ERR_INVALID_ARGUMENT && last_log == "warn" &&
+              api_register_service(2, tick_post, &spoof) == KILN_ERR_INVALID_ARGUMENT,
+          "nobody publishes kiln.internal.tick.post, not even a Kiln service owner");
+    check(api_service_services(tick_post, 1) == &tick::post_own && api_service_managed_host(tick_post, 1) == nullptr &&
+              api_service(tick_post, 1) == nullptr,
+          "and the views still say the same after kiln.internal.tick.post spoof attempts");
     alive.erase(10);
 }
 

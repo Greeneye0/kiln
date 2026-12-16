@@ -18,8 +18,8 @@ internal static unsafe class StorageNative
         Revoked = 6, Internal = 7;
 
     // limits
-    public const int MaxSlots = 64, MaxPerMod = 8, MaxSlotsPlayer = 256, MaxFilterIds = 1024, MaxStorages = 32,
-        MaxEntries = 128, MaxRecords = 2048, KeyMax = 128, RecordMax = 64;
+    public const int MaxSlots = 64, MaxPerMod = 32, MaxSlotsPlayer = 1024, MaxFilterIds = 1024, MaxStorages = 128,
+        MaxEntries = 512, MaxRecords = 8192, KeyMax = 128, RecordMax = 64;
 
     // KIS_DEATH_*
     public const uint DeathKeep = 0, DeathGrave = 1, DeathFollowGame = 2;

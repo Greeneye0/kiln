@@ -161,6 +161,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                     }
 
                     set.Open = true;
+                    Changed();
                     if (_gameRegistry is null)
                     {
                         foreach (var id in set.Ids)
@@ -241,6 +242,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                                 }
                             }
                             set.Open = true;
+                            Changed();
                             CollectSubscribedGameMembersLocked(set, ref toSyncNative);
                             committed = true;
                         }
@@ -442,6 +444,7 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
             Members.Clear();
             Pending.Clear();
             runtime.CancelCaptures(this);
+            runtime.Changed();
             return detach;
         }
 
@@ -580,12 +583,16 @@ internal sealed partial class LibraryRuntime(Action<LoadedMod, string, LibrarySt
                     {
                         if (handler is not Action<long> clock || Declarations.BindingPin != LibraryManifest.LocalPin)
                             return new(LibraryStatus.ContractMismatch);
-                        return new(new Observation(this, member, grant, host.Driver, clock, requested.Priority, ++runtime._serial));
+                        var observed = new Observation(this, member, grant, host.Driver, clock, requested.Priority, ++runtime._serial);
+                        runtime.Changed();
+                        return new(observed);
                     }
                     if (handler is not Action<uint> receive)
                         return new(LibraryStatus.UnauthorizedOrigin);
-                    return new(new Observation(this, member, grant, host.Driver, value => receive(checked((uint)value)),
-                        requested.Priority, ++runtime._serial));
+                    var subscription = new Observation(this, member, grant, host.Driver, value => receive(checked((uint)value)),
+                        requested.Priority, ++runtime._serial);
+                    runtime.Changed();
+                    return new(subscription);
                 }
                 else
                 {

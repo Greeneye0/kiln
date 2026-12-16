@@ -815,14 +815,16 @@ void rebuild_locked(const char* why) {
         if (!descriptions.empty()) SI("%zu node(s) of the SKILLS page have level-scaled descriptions", descriptions.size());
         look::set_descriptions(std::move(descriptions));
     }
-    shadow::set_tree(g_served ? b.shadow : std::vector<ShadowNode>{});
+    std::shared_ptr<const repair::Graph> repair_graph;
     {
         // kiln#236: the login guard repairs every joining character's list against the tree the worlds load, edits or not: a save made
         // under edits that are gone (a mod removed: its maxLevel, links or hidden nodes) is repaired back to the game's tree, not reset
         std::vector<RepairNode> graph = g_served ? std::move(b.graph) : native_graph(g_vanilla.data(), g_vanilla.size());
+        repair_graph = graph.empty() ? nullptr : std::make_shared<const repair::Graph>(repair::make_graph(std::move(graph)));
         std::lock_guard lock(g_repair_mu);
-        g_repair = graph.empty() ? nullptr : std::make_shared<const repair::Graph>(repair::make_graph(std::move(graph)));
+        g_repair = repair_graph;
     }
+    shadow::set_tree(g_served ? b.shadow : std::vector<ShadowNode>{}, repair_graph);
     if (!b.edited.empty())
         SI("%s: %u game node(s) edited by mods (%u hidden, %u game link(s) taken away)%s", why, b.edited_nodes, b.hidden_nodes,
            b.removed_links, g_served && b.repair ? "; the login guard repairs saved trees by the game's own rules" : "");
@@ -1100,7 +1102,11 @@ void repair_list(uint8_t* iter, const repair::Graph& graph) {
     uint8_t levels[256];
     uint8_t* u = nullptr;
     if (!read_list(iter, ids, levels, &u)) return;
-    const repair::Plan plan = repair::plan(graph, ids, levels, 256);
+    // kiln#323: when bidirectional bridges are active, keep native nodes anchored through the player's loaded/migrated
+    // shadow nodes so bridged trees survive reload. When the shadow mod is gone or bridges are off, pure native repair
+    // strips only the orphaned bridged native nodes and refunds their points while keeping the rest of the tree.
+    const repair::Plan plan = shadow::bridges_enabled() ? shadow::repair_plan(graph, u, ids, levels, 256)
+                                                        : repair::plan(graph, ids, levels, 256);
     if (plan.empty()) return;
     int strip[256], lslots[256];
     uint8_t lbytes[256];
@@ -1191,7 +1197,8 @@ void on_login_before(gf::skills::loginCheck::BeforeEvent& ev) {
     // player's knowledge loads): its caller (player_skilltree S 0xd4886 / C 0x2e88e6) skips that player for this step,
     // keeps `initialized` 0 and calls the check again next step. Nothing else runs: the guard's strip comes with the
     // check that judges.
-    if (iter && ev.out && shadow::login_waits(login_list(iter))) {
+    const uint8_t* list = iter ? login_list(iter) : nullptr;
+    if (iter && ev.out && (shadow::login_waits(list) || shadow::shadow_login_waits(list))) {
         auto* o = static_cast<uint8_t*>(ev.out);
         o[0] = 1;
         std::memset(o + 4, 0, 4);
@@ -1991,16 +1998,74 @@ bool native_cost(uint32_t id, void* tree, shadow::NativeNode* out) {
            g_read(n + F::level_index, &out->level_index, 1);
 }
 
+uint32_t H_UNLOCKED = 0, H_PLAYERSTATE = 0;
+
+bool read_unlocked_comp(const uint8_t* u, const request::Unlocked& L, uint8_t* init_out, uint32_t* ids,
+                        uint8_t* levels, uint32_t slots) {
+    __try {
+        *init_out = u[L.initialized];
+        if (!*init_out) return true;
+        std::memcpy(ids, u + L.ids, size_t{slots} * sizeof(uint32_t));
+        std::memcpy(levels, u + L.levels, slots);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+KilnResult KILN_CALL t_disconnected_native(KilnEntity e, uint32_t* out_ids, uint32_t capacity, uint32_t* out_count) {
+    if (!out_count) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!W) return KILN_ERR_UNAVAILABLE;
+    std::shared_ptr<const repair::Graph> graph;
+    {
+        std::lock_guard lock(g_repair_mu);
+        graph = g_repair;
+    }
+    if (!graph) return KILN_ERR_UNAVAILABLE;
+    const auto R = request_layout();
+    if (!R->unlocked_why.empty()) return KILN_ERR_UNAVAILABLE;
+    const uint32_t h = H_UNLOCKED ? H_UNLOCKED : W->component_hash(kstr("UnlockedSkillNodes"));
+    uint32_t sz = 0;
+    const auto* u = static_cast<const uint8_t*>(W->component(e, h, &sz));
+    if (!u || sz != R->unlocked.size) return KILN_ERR_NOT_FOUND;
+    const uint32_t slots = std::min<uint32_t>(R->unlocked.slots, 256u);
+    uint8_t init = 0;
+    uint32_t ids[256] = {};
+    uint8_t levels[256] = {};
+    if (!read_unlocked_comp(u, R->unlocked, &init, ids, levels, slots)) return KILN_ERR_INTERNAL;
+    if (!init) return KILN_ERR_NOT_FOUND;  // join check has not initialized this player's tree yet
+    const repair::Plan plan = shadow::bridges_enabled()
+                                  ? shadow::repair_plan_for_entity(*graph, KILN_WORLD_SERVER, e, ids, levels,
+                                                                   static_cast<int>(slots))
+                                  : repair::plan(*graph, ids, levels, static_cast<int>(slots));
+    std::vector<uint32_t> disconnected;
+    disconnected.reserve(plan.strip.size());
+    for (int s : plan.strip) {
+        if (s < 0 || static_cast<uint32_t>(s) >= slots || !ids[s]) continue;
+        if (std::find(disconnected.begin(), disconnected.end(), ids[s]) == disconnected.end())
+            disconnected.push_back(ids[s]);
+    }
+    *out_count = static_cast<uint32_t>(disconnected.size());
+    for (uint32_t i = 0; i < disconnected.size() && i < capacity && out_ids; ++i) out_ids[i] = disconnected[i];
+    return disconnected.size() > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+KilnResult KILN_CALL t_bridge_state(int32_t set, int32_t val, int32_t* out_active) {
+    return shadow::t_bridge_state(set, val, out_active);
+}
+
+static_assert(sizeof(KilnSkillsApi) == sizeof(KilnServiceHeader) + 31 * sizeof(void*));
+
 const KilnSkillsApi kTable = {
     {sizeof(KilnSkillsApi), KILN_SKILLS_VERSION}, &t_status, &t_define, &t_undefine_owner, &t_definitions, &t_tree,
     &t_simulate, &t_strips, &t_resource, &t_shadow_on, &t_shadow_nodes, &t_shadow_get, &t_shadow_set, &t_shadow_changes,
     &t_spent, &t_is_unlocked, &t_game_request, &t_shadow_scope, &t_shadow_level, &t_shadow_reset, &t_shadow_linked,
     &t_cost_set, &t_cost_paid, &t_cost_paid_set, &t_cost_discount, &t_cost_client, &t_cost_seq, &t_cost_wait, &t_cost_forget,
-    &t_cost_unlock,
+    &t_cost_unlock, &t_disconnected_native, &t_bridge_state,
 };
 
 // ------------------------------------------------------------------------------------------------ ticks ---------
-uint32_t H_UNLOCKED = 0, H_PLAYERSTATE = 0;
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     g_step.store(tick->step);
@@ -2045,6 +2110,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { shadow::pre_client();
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event != KILN_WORLD_STOPPING) return;
     if (ev->kind == KILN_WORLD_SERVER) shadow::server_world_stopping();
+    else if (ev->kind == KILN_WORLD_CLIENT) shadow::client_world_stopping();
     const uintptr_t T = g_api->singleton(ev->world, kstr("g38_skilltree::SkillTree"));
     std::lock_guard lock(g_mu);
     const size_t before = g_live.size();

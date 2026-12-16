@@ -92,6 +92,7 @@ fn valid_witness(w: &str) -> bool {
 }
 
 const MAX_RETURNS: usize = 8;
+const MAX_STORAGE_BYTES: usize = 128 * 1024;
 const UNPAIRED: &str = "this character changed since Kiln last saw its storage";
 
 /// The document's return markers `{revision, fromWitness, toWitness}`, checked as Kiln.Saves checks them. Servers
@@ -218,7 +219,7 @@ fn validate_pair(old: &Value, next: &Value, r: &ReturnRequest, id: &str) -> Resu
     if d["v"] != 1 || n["v"] != 1 || !same_guid(&d["character"], id) || !same_guid(&n["character"], id) {
         return Err(Error::invalid("storage is read-only or belongs to another character"));
     }
-    if serde_json::to_vec(n)?.len() > 65536 { return Err(Error::invalid("storage exceeds 64 KiB")); }
+    if serde_json::to_vec(n)?.len() > MAX_STORAGE_BYTES { return Err(Error::invalid("storage exceeds 128 KiB")); }
     if !valid_witness(&r.old_witness) || !valid_witness(&r.new_witness) || r.old_witness == r.new_witness || n["current"]["witness"] != r.new_witness {
         return Err(Error::invalid("invalid returned inventory witness"));
     }
@@ -626,5 +627,28 @@ mod tests {
             assert!(return_for_install(&f.install, &f.request).is_err()); RUNNING.with(|v| v.set(false));
             assert_eq!(std::fs::read(&f.target).unwrap(), f.request.expected_save); assert_eq!(f.sidecar(), f.request.expected_sidecar.as_bytes());
         }
+    }
+
+    #[test]
+    fn storage_return_accepts_up_to_128_kib_and_refuses_above_128_kib() {
+        // Between 64 KiB and 128 KiB succeeds under the 4x storage budget.
+        let mut ok_fixture = Fixture::new();
+        let pad_ok = "a".repeat(80 * 1024);
+        let mut old = side_doc(ok_fixture.request.expected_sidecar.as_bytes());
+        old["mods"]["kiln-items"]["storage"]["current"]["padding"] = json!(pad_ok);
+        ok_fixture.set_expected_sidecar(&old.to_string());
+        ok_fixture.planned(|doc| {
+            doc["history"][0]["padding"] = json!(pad_ok);
+        });
+        assert!(return_for_install(&ok_fixture.install, &ok_fixture.request).is_ok());
+
+        // Over 128 KiB is refused.
+        let mut big_fixture = Fixture::new();
+        let pad_big = "b".repeat(MAX_STORAGE_BYTES + 1024);
+        big_fixture.planned(|doc| {
+            doc["current"]["padding"] = json!(pad_big);
+        });
+        let err = return_for_install(&big_fixture.install, &big_fixture.request).unwrap_err();
+        assert!(err.to_string().contains("128 KiB"), "{err}");
     }
 }

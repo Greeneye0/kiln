@@ -38,7 +38,15 @@ char g_detail[160] = "";
 uint64_t g_steps = 0;
 TerrainIoBudget g_terrain_budget;
 KilnHandle g_pre = 0;
+std::atomic<bool> g_caps_dirty{true};
+uintptr_t g_caps_world = ~uintptr_t{0};
+bool g_caps_running = false;
+uint64_t g_caps_next_step = 0;
+tasks::Published g_tasks_pub{};
+uint64_t g_tasks_pub_gen = ~uint64_t{0};
 }  // namespace
+
+void build_mark_caps_dirty() { g_caps_dirty.store(true, std::memory_order_release); }
 
 void logf(int level, const char* fmt, ...) {
     char buf[1024];
@@ -200,6 +208,8 @@ KilnResult shape_for(KilnOwner owner, const KilnBuildShape* s, KilnBuildResult* 
     return rc;
 }
 KilnResult place_for(KilnOwner owner, const KilnBuildProp* p, KilnEntity* out, const char* source) {
+    if (p && p->size >= offsetof(KilnBuildProp, scale) + sizeof(p->scale) && p->scale != 0.f && tick_thread())
+        props_scale_caps();
     KilnEntity e = 0;
     const KilnResult rc = guarded("prop_place", [&] { return prop_place(p, &e); });
     if (out) *out = e;
@@ -369,13 +379,16 @@ KilnResult KILN_CALL t_prop_info(KilnEntity e, KilnBuildPropInfo* out) {
 }
 // since 33.x (api-geometry): prop extents (props.cpp, prop_bounds.h)
 KilnResult KILN_CALL t_prop_geometry(KilnEntity e, KilnBuildPropGeometry* out) {
+    if (tick_thread()) props_scale_caps();
     return guarded("prop_geometry", [&] { return prop_geometry(e, out); });
 }
 KilnResult KILN_CALL t_prop_collider_bounds(KilnEntity e, KilnBuildPropGeometry* out) {
+    if (tick_thread()) props_scale_caps();
     return guarded("prop_collider_bounds", [&] { return prop_geometry(e, out, true); });
 }
 KilnResult KILN_CALL t_props_overlapping(const KilnBuildOverlapQuery* q, KilnBuildPropGeometry* out, size_t cap,
                                          KilnBuildOverlapResult* r) {
+    if (tick_thread()) props_scale_caps();
     return guarded("props_overlapping", [&] { return props_overlapping(q, out, cap, r); });
 }
 KilnResult KILN_CALL t_bases(KilnBuildBase* out, size_t cap, size_t* count) {
@@ -520,7 +533,11 @@ void tasks_pre() {
         p.session = g_world->game_world_session(KILN_WORLD_SERVER);
         p.world = v->world, p.grid = v->grid, p.wrapper = v->wrapper, p.voxels = v->voxels;
     }
+    const uint64_t gen = tasks::grid().clear_generation();
+    if (gen == g_tasks_pub_gen && p == g_tasks_pub) return;
     tasks::grid().publish(p);
+    g_tasks_pub = p;
+    g_tasks_pub_gen = gen;
 }
 
 KilnResult KILN_CALL t_grid_for_session(KilnOwner owner, uint64_t expected_session, KilnStr id, KilnBuildGridSpec* out) {
@@ -578,17 +595,30 @@ const KilnBuildApi kTable = {
     &t_prop_collider_bounds,
 };
 
-void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
-    ++g_steps;
-    if ((g_steps & 63) == 0) attach_world_state();
-    block_tick(tick);
+void refresh_caps_if_needed(uintptr_t sw) {
+    bool need = (g_caps_dirty.load(std::memory_order_acquire) && g_caps_dirty.exchange(false, std::memory_order_acq_rel)) ||
+                block_consume_caps_dirty() || sw != g_caps_world;
+    if (!need && (!g_caps_running || !block_caps_settled() || !props_caps_settled()) && g_steps >= g_caps_next_step)
+        need = true;
+    if (!need) return;
+    g_caps_world = sw;
+    g_caps_running = sw != 0 && world_running();
+    g_caps_next_step = g_steps + 32;
     block_caps();
     props_scale_caps();
-    if (!server_world()) return;
+}
+
+void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
+    ++g_steps;
+    if (!g_ws.load(std::memory_order_acquire) && (g_steps & 63) == 0) attach_world_state();
+    const uintptr_t sw = server_world();
+    block_tick(tick);
+    refresh_caps_if_needed(sw);
+    if (!sw) return;
     g_terrain_budget.begin(tick ? tick->step : g_steps);
     try {
         selftest_pre(tick ? tick->step : g_steps);
-        if (g_steps % 24 == 0) regions_flush();
+        if (g_steps % 24 == 0 && regions_needs_flush()) regions_flush();
         transient_pre(tick ? tick->step : g_steps);
         tasks_pre();
     } catch (...) {

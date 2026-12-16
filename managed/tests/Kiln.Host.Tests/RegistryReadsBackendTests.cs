@@ -151,4 +151,168 @@ public sealed unsafe class RegistryReadsBackendTests : IDisposable
         Assert.Null(RegistryReads.Backend());
         Assert.Equal(a1, Volatile.Read(ref _a));
     }
+
+    // ---- NativeBackend streaming multi-MB report_json, pooled reuse, hash skip, and zero-LOH retention ----
+
+    private static ulong _streamGeneration = 1;
+    private static ulong _streamReportSeq = 1;
+    private static int _streamReportCalls;
+    private static volatile byte[] _streamPayload = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int StreamStatus(byte* row)
+    {
+        // StatusRow: Size(0), Phase(4), Generation(8), Edits(16)..Reserved(36), Report(40) — 48 bytes
+        *(uint*)row = 48;
+        *(uint*)(row + 4) = RegistryReads.PhaseWorldLoad;
+        *(ulong*)(row + 8) = Volatile.Read(ref _streamGeneration);
+        *(ulong*)(row + 40) = Volatile.Read(ref _streamReportSeq);
+        return KilnAbi.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int StreamReportJson(byte* output, nuint capacity, nuint* length)
+    {
+        Interlocked.Increment(ref _streamReportCalls);
+        var data = _streamPayload;
+        *length = (nuint)data.Length;
+        if (capacity < (nuint)data.Length + 1) return KilnAbi.ErrBufferTooSmall;
+        data.CopyTo(new Span<byte>(output, data.Length));
+        output[data.Length] = 0;
+        return KilnAbi.Ok;
+    }
+
+    private static nint StreamTable()
+    {
+        var t = (byte*)NativeMemory.AllocZeroed(88);
+        *(uint*)t = 88;
+        *(uint*)(t + 4) = 1;
+        *(delegate* unmanaged[Cdecl]<byte*, int>*)(t + 8) = &StreamStatus;
+        *(delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int>*)(t + 64) = &StreamReportJson;
+        return (nint)t;
+    }
+
+    private static readonly nint TableStream = StreamTable(); // never freed (see INT3 note above)
+
+    private static byte[] BuildLargeReport(ulong generation, int stackValue)
+    {
+        using var ms = new MemoryStream(3 * 1024 * 1024);
+        using var w = new System.Text.Json.Utf8JsonWriter(ms);
+        w.WriteStartObject();
+        w.WriteNumber("format", 1);
+        w.WriteNumber("generation", generation);
+        w.WriteStartArray("fields");
+        var filler = new string('w', 512);
+        for (var i = 0; i < 2000; i++)
+        {
+            w.WriteStartObject();
+            w.WriteString("registry", "items");
+            w.WriteString("id", $"game:item_{i:D4}");
+            w.WriteString("field", "maxStack");
+            w.WriteNumber("result", i == 0 ? stackValue : 100 + (i % 50));
+            w.WriteStartArray("writers");
+            w.WriteStartObject();
+            w.WriteString("mod", "mod-a");
+            w.WriteString("source", filler);
+            w.WriteEndObject();
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WriteStartObject("truncated");
+        w.WriteNumber("fields", 0);
+        w.WriteEndObject();
+        w.WriteEndObject();
+        w.Flush();
+        return ms.ToArray();
+    }
+
+    private static void WaitForIdleRefresh()
+    {
+        var field = typeof(RegistryReads).GetField("_refreshing", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        for (var i = 0; i < 500 && (int)field.GetValue(null)! != 0; i++) Thread.Sleep(5);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference FetchLazyReportString(RegistryReads.IBackend backend, out int length)
+    {
+        Assert.Equal(RegistryReads.Ok, backend.Report(out var text));
+        length = text.Length;
+        return new WeakReference(text);
+    }
+
+    [Fact]
+    public void NativeBackend_streams_multi_megabyte_report_skips_unchanged_rebuilds_on_change_and_releases_lazy_text()
+    {
+        var checkEvery = RegistryReads.CheckEveryMs;
+        RegistryReads.CheckEveryMs = 0;
+        try
+        {
+            _streamGeneration = 3;
+            _streamReportSeq = 1;
+            _streamPayload = BuildLargeReport(3, 777);
+            Assert.True(_streamPayload.Length > 1024 * 1024, "expected >1 MiB UTF-8 payload");
+
+            var host = new FakeHost();
+            host.Services["kiln.registry"] = TableStream;
+
+            var calls0 = Volatile.Read(ref _streamReportCalls);
+            RegistryReads.Kick();
+            for (var i = 0; i < 500 && RegistryReads.Rows is null; i++) Thread.Sleep(5);
+            WaitForIdleRefresh();
+
+            var first = RegistryReads.Rows;
+            Assert.NotNull(first);
+            Assert.Equal(2, Volatile.Read(ref _streamReportCalls) - calls0); // 4 KiB initial buffer -> grow -> fit
+            Assert.Equal(3ul, first!.Generation);
+            Assert.Equal(2000, first.Count);
+            Assert.True(first.TryGet("items", "game:item_0000", "maxStack", out var v0));
+            Assert.Equal(777, v0!.GetValue<int>());
+
+            // Same payload bytes, bumped report sequence: 1 single pooled call, unchanged hash skip -> same RegistryRows instance
+            var calls1 = Volatile.Read(ref _streamReportCalls);
+            Volatile.Write(ref _streamReportSeq, 2);
+            RegistryReads.Kick();
+            for (var i = 0; i < 500 && Volatile.Read(ref _streamReportCalls) == calls1; i++) Thread.Sleep(5);
+            WaitForIdleRefresh();
+
+            var second = RegistryReads.Rows;
+            Assert.Equal(1, Volatile.Read(ref _streamReportCalls) - calls1); // pooled buffer fits on first call
+            Assert.Same(first, second);
+            Assert.Equal(first.Revision, second!.Revision);
+
+            // Changed payload within the same generation: 1 pooled call, new RegistryRows & revision
+            var calls2 = Volatile.Read(ref _streamReportCalls);
+            _streamPayload = BuildLargeReport(3, 888);
+            Volatile.Write(ref _streamReportSeq, 3);
+            RegistryReads.Kick();
+            for (var i = 0; i < 500 && ReferenceEquals(RegistryReads.Rows, first); i++) Thread.Sleep(5);
+            WaitForIdleRefresh();
+
+            var third = RegistryReads.Rows;
+            Assert.Equal(1, Volatile.Read(ref _streamReportCalls) - calls2);
+            Assert.NotNull(third);
+            Assert.NotSame(first, third);
+            Assert.NotEqual(first.Revision, third!.Revision);
+            Assert.Equal(3ul, third.Generation);
+            Assert.True(third.TryGet("items", "game:item_0000", "maxStack", out var v1));
+            Assert.Equal(888, v1!.GetValue<int>());
+
+            // Lazy diagnostic Report(out string) returns full JSON on demand and is NOT retained by RegistryReads
+            var backend = RegistryReads.Backend()!;
+            var weakText = FetchLazyReportString(backend, out var textLen);
+            Assert.Equal(_streamPayload.Length, textLen);
+            for (var i = 0; i < 10 && weakText.IsAlive; i++)
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+            }
+            Assert.False(weakText.IsAlive, "RegistryReads must not retain lazily fetched report_json text on the LOH");
+        }
+        finally
+        {
+            WaitForIdleRefresh();
+            RegistryReads.CheckEveryMs = checkEvery;
+        }
+    }
 }

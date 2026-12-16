@@ -308,6 +308,107 @@ public sealed class ModAttributionTests : IDisposable
         GC.KeepAlive(payload);
     }
 
+    [Fact]
+    public void Repeated_enter_dispatch_restore_cycles_stay_allocation_free_and_preserve_cache()
+    {
+        var modA = NewMod("tick-mod-a", 91);
+        var modB = NewMod("tick-mod-b", 92);
+        var listener = NewMod("tick-listener", 93);
+
+        void RunTickCycle()
+        {
+            foreach (var mod in new[] { modA, modB })
+            {
+                var prev = ModAttribution.Enter(mod);
+                try
+                {
+                    var dispatch = ModAttribution.Capture();
+                    try
+                    {
+                        dispatch.SwitchTo(listener);
+                        Assert.Same(listener, ModAttribution.FlowedMod);
+                        dispatch.SwitchTo(null);
+                        Assert.Null(ModAttribution.FlowedMod);
+                        Assert.NotNull(ModAttribution.Outer);
+                    }
+                    finally { dispatch.Restore(); }
+                    Assert.Same(mod, ModAttribution.FlowedMod);
+                }
+                finally { ModAttribution.Restore(prev); }
+                Assert.Null(ModAttribution.Outer);
+            }
+            HostAccess.Current = modA;
+            Assert.Same(modA, ModAttribution.FlowedMod);
+            HostAccess.Current = null;
+            Assert.Null(ModAttribution.Outer);
+        }
+
+        // Warm up cached variant contexts across ticks
+        RunTickCycle();
+        RunTickCycle();
+
+        // Warm multi-tick Enter/Within/Restore and HostAccess.Current cycles allocate 0 bytes
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var step = 0; step < 50; step++)
+        {
+            var prevA = ModAttribution.Enter(modA);
+            try
+            {
+                var dispatch = ModAttribution.Capture();
+                try
+                {
+                    dispatch.SwitchTo(listener);
+                    dispatch.SwitchTo(null);
+                }
+                finally { dispatch.Restore(); }
+            }
+            finally { ModAttribution.Restore(prevA); }
+
+            var prevB = ModAttribution.Enter(modB);
+            try
+            {
+                var dispatch = ModAttribution.Capture();
+                try { dispatch.SwitchTo(listener); }
+                finally { dispatch.Restore(); }
+            }
+            finally { ModAttribution.Restore(prevB); }
+
+            HostAccess.Current = modA;
+            HostAccess.Current = null;
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Null(ModAttribution.Outer);
+        Assert.Null(ModAttribution.FlowedMod);
+        GC.KeepAlive(modA);
+        GC.KeepAlive(modB);
+        GC.KeepAlive(listener);
+    }
+
+    [Fact]
+    public void Enter_and_restore_preserve_unrelated_async_local_mutation_inside_entry()
+    {
+        var mod = NewMod("async-mutate", 94);
+        var unrelated = new AsyncLocal<string?>();
+        unrelated.Value = "before";
+        try
+        {
+            var prev = ModAttribution.Enter(mod);
+            try
+            {
+                Assert.Equal("before", unrelated.Value);
+                Assert.Same(mod, ModAttribution.FlowedMod);
+                unrelated.Value = "changed";
+            }
+            finally { ModAttribution.Restore(prev); }
+            Assert.Null(ModAttribution.FlowedMod);
+            Assert.Equal("changed", unrelated.Value);
+        }
+        finally
+        {
+            unrelated.Value = null;
+        }
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference ModEntry, WeakReference KilnEntry) DispatchFinishedEntries(
         ModContext outer, ModContext handler, AsyncLocal<object?> payload)

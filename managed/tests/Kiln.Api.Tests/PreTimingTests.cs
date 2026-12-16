@@ -172,4 +172,83 @@ public sealed class PreTimingTests : KilnTest
         }
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
+
+    [Fact]
+    public void Lap_reads_the_clock_once_on_normal_and_noted_paths_and_twice_only_when_warning()
+    {
+        var clockReads = 0;
+        PreTiming.Clock = () => { clockReads++; return _now; };
+        var label = new PreTiming.Label("kiln lap count");
+
+        // Fast call (< NoteMs): exactly 1 clock read
+        var start = _now;
+        Spend(5);
+        clockReads = 0;
+        var next = PreTiming.Lap(label, start);
+        Assert.Equal(1, clockReads);
+        Assert.Equal(_now, next);
+
+        // Noted call (NoteMs <= t <= WarnMs): still 1 clock read
+        start = _now;
+        Spend(80);
+        clockReads = 0;
+        next = PreTiming.Lap(label, start);
+        Assert.Equal(1, clockReads);
+        Assert.Equal(_now, next);
+        Assert.Equal("kiln lap count", PreTiming.Worst(out _)?.Name);
+
+        // First slow warning (> WarnMs): 2 clock reads so warning output time is excluded
+        PreTiming.Warn = text => { _warned.Add(text); Spend(150); };
+        start = _now;
+        Spend(300);
+        clockReads = 0;
+        next = PreTiming.Lap(label, start);
+        Assert.Equal(2, clockReads);
+        Assert.Equal(_now, next);
+        Assert.Single(_warned);
+
+        // Subsequent slow call in the same session (already warned): back to 1 clock read
+        start = _now;
+        Spend(300);
+        clockReads = 0;
+        next = PreTiming.Lap(label, start);
+        Assert.Equal(1, clockReads);
+        Assert.Equal(_now, next);
+        Assert.Single(_warned);
+    }
+
+    [Fact]
+    public void ServiceTick_idle_step_reuses_timestamps_and_skips_empty_links_and_queue()
+    {
+        var clockReads = 0;
+        PreTiming.Clock = () => { clockReads++; return _now; };
+
+        for (var i = 0; i < 10; i++)
+            ServiceTick.Add($"kiln idle {i}", (in TickInfo _) => { });
+
+        // Warm up first step (autostart/init)
+        PreTiming.BeginStep();
+        Step();
+
+        clockReads = 0;
+        PreTiming.BeginStep();
+        Step();
+        // 1 initial Now + 1 Lap(Notices) + 1 Lap(CapRows) + 10 handlers * 1 Lap = 13 reads
+        // (before optimization: 1 + 2 Links + 2 Notices + 2 CapRows + 1 DrainQueued + 1 Now + 10 * 3 = 39 reads)
+        Assert.Equal(13, clockReads);
+
+        // Holding() still reports the active service handler name using the reused timestamp
+        string? holding = null;
+        ServiceTick.Add("kiln active probe", (in TickInfo _) =>
+        {
+            Spend(42);
+            holding = PreTiming.Holding();
+        });
+        PreTiming.BeginStep();
+        PreTiming.BeginWork();
+        try { Step(); }
+        finally { PreTiming.EndWork(); }
+        Assert.NotNull(holding);
+        Assert.Contains("kiln active probe", holding);
+    }
 }
