@@ -165,6 +165,78 @@ public sealed class PlayerStorageTests
     }
 
     [Fact]
+    public void RefusalBreakdownCompactsMoreThanTwelveModsAndAlwaysIncludesRequester()
+    {
+        using var r = new Run();
+        // 16 mods x 64 slots = 1024 slots; top 12 shown + requester ("zzreq 0") + "+4 more (256)".
+        for (var i = 0; i < 16; i++)
+            r.Register("bag", 64, mod: Mod($"m{i:D2}"));
+        var requester = Mod("zzreq");
+        var ex = Assert.Throws<InvalidOperationException>(() => r.Register("spells", 16, mod: requester));
+        Assert.Contains("m00 64", ex.Message);
+        Assert.Contains("m11 64", ex.Message);
+        Assert.Contains("zzreq 0", ex.Message);
+        Assert.Contains("+4 more (256)", ex.Message);
+        Assert.Contains("requested 16", ex.Message);
+    }
+
+    private static int _listMode;
+    private static int _listCalls;
+
+    [Fact]
+    public unsafe void RefusalBreakdownRetriesOnListGrowthAndIgnoresCorruptListCount()
+    {
+        using var r = new Run();
+        var alicerce = Mod("alicerce");
+        var grimoire = Mod("grimoire");
+        for (var i = 0; i < 16; i++) r.Register($"bag{i}", 64, mod: alicerce); // 1024
+        r.Kiln.PlayerStorage.JoinAndRestore(r.Ada);
+        r.Kiln.Step();
+
+        var table = *StorageNative.T;
+        table.List = &CustomBreakdownList;
+        StorageNative.UseForTests(&table);
+        try
+        {
+            // Mode 1: first fill returns BufferTooSmall with grown count 2 -> TryListUsage retries and succeeds.
+            _listMode = 1;
+            _listCalls = 0;
+            var retried = Assert.Throws<InvalidOperationException>(() => r.Register("spells", 16, mod: grimoire));
+            Assert.Contains("in use: nativea 64, nativeb 64, grimoire 0; requested 16", retried.Message);
+            Assert.Equal(3, _listCalls);
+
+            // Mode 2: fill returns Ok with got > capacity -> TryListUsage safely refuses without OOB read and falls back to managed.
+            _listMode = 2;
+            _listCalls = 0;
+            var fallback = Assert.Throws<InvalidOperationException>(() => r.Register("spells", 16, mod: grimoire));
+            Assert.Contains("in use: alicerce 1024, grimoire 0; requested 16", fallback.Message);
+            Assert.True(_listCalls >= 2);
+        }
+        finally { StorageNative.ResetForTests(); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int CustomBreakdownList(uint player, StorageNative.State* out_, uint cap, uint* count)
+    {
+        if (count == null) return StorageNative.InvalidArgument;
+        _listCalls++;
+        if (_listMode == 1)
+        {
+            if (cap == 0) { *count = 1; return StorageNative.BufferTooSmall; }
+            if (cap < 2) { *count = 2; return StorageNative.BufferTooSmall; }
+            *count = 2;
+            out_[0] = new StorageNative.State { Size = (uint)sizeof(StorageNative.State), Handle = 1, Slots = 64 };
+            StorageNative.SetText(out_[0].Key, StorageNative.KeyMax, "nativea:bag");
+            out_[1] = new StorageNative.State { Size = (uint)sizeof(StorageNative.State), Handle = 2, Slots = 64 };
+            StorageNative.SetText(out_[1].Key, StorageNative.KeyMax, "nativeb:bag");
+            return StorageNative.Ok;
+        }
+        if (cap == 0) { *count = 1; return StorageNative.BufferTooSmall; }
+        *count = cap + 50; // corrupt count exceeding caller buffer
+        return StorageNative.Ok;
+    }
+
+    [Fact]
     public void WithTheRowOffRegistrationThrowsNamingIt()
     {
         using var r = new Run();

@@ -205,7 +205,7 @@ internal sealed record StorageMirrorChunk(uint View, uint Seq, byte PartIndex, b
     public const int MaxParts = 64;
 
     public static void Encode(StorageMirrorChunk m, NetWriter w) =>
-        w.UInt32(m.View).UInt32(m.Seq).Byte(m.PartIndex).Byte(m.PartCount).UInt16((ushort)m.Payload.Length).Raw(m.Payload);
+        w.UInt32(m.View).UInt32(m.Seq).Byte(m.PartIndex).Byte(m.PartCount).UInt16(checked((ushort)m.Payload.Length)).Raw(m.Payload);
 
     public static StorageMirrorChunk Decode(ref NetReader r)
     {
@@ -221,10 +221,16 @@ internal sealed record StorageMirrorChunk(uint View, uint Seq, byte PartIndex, b
         return new StorageMirrorChunk(view, seq, index, count, payload);
     }
 
+    // kiln.net pads single-frame Data packets to a 4-byte boundary (DataHeader is 8 bytes); keep encoded payloads
+    // within the largest 4-byte multiple <= maxMessageBytes so receiver padding never trips the channel cap.
+    public static int WireLimit(int maxMessageBytes) =>
+        maxMessageBytes >= HeaderBytes + 4 ? maxMessageBytes & ~3 : maxMessageBytes;
+
     public static StorageMirrorChunk[]? Split(ReadOnlySpan<byte> encoded, uint view, uint seq, int maxMessageBytes)
     {
+        if (view == 0 || seq == 0 || encoded.Length == 0 || encoded.Length > StorageMirrorUpdate.MaxBytes || maxMessageBytes <= HeaderBytes)
+            return null;
         var chunkSize = Math.Min(maxMessageBytes - HeaderBytes, ushort.MaxValue);
-        if (encoded.Length == 0 || encoded.Length > StorageMirrorUpdate.MaxBytes || chunkSize < 1) return null;
         var count = (encoded.Length + chunkSize - 1) / chunkSize;
         if (count > MaxParts) return null;
         var parts = new StorageMirrorChunk[count];
@@ -286,6 +292,9 @@ internal sealed class StorageMirrorChunkAssembler
 
     public StorageMirrorUpdate? Add(StorageMirrorChunk chunk)
     {
+        if (chunk.View == 0 || chunk.Seq == 0 || chunk.PartCount is < 1 or > StorageMirrorChunk.MaxParts ||
+            chunk.PartIndex >= chunk.PartCount || chunk.Payload is not { Length: >= 1 and <= StorageMirrorUpdate.MaxBytes })
+            throw new NetFormatException("kiln:storage chunk with invalid header");
         byte[]? assembled = null;
         lock (_gate)
         {
@@ -309,7 +318,7 @@ internal sealed class StorageMirrorChunkAssembler
                 throw new NetFormatException("kiln:storage chunk count mismatch");
             }
             if (_parts![chunk.PartIndex] is not null) return null;
-            if (_totalBytes + chunk.Payload.Length > StorageMirrorUpdate.MaxBytes)
+            if (chunk.Payload.Length > StorageMirrorUpdate.MaxBytes - _totalBytes)
             {
                 _parts = null;
                 _count = 0;
@@ -462,12 +471,14 @@ internal sealed class NetStorageMirrorLink(NetChannel? channel) : IStorageMirror
         if (channel.MaxMessageBytes >= StorageMirrorUpdate.MaxBytes)
             return channel.SendTo(peer, update);
         // A server can lower network.json maxMessageBytes below StorageMirrorUpdate.MaxBytes: send message 1 when it
-        // fits, else split into message 8 chunks each within the channel limit so NetChannel.Encode never throws.
+        // fits (including 4-byte single-frame padding), else split into message 8 chunks each within the channel limit
+        // so NetChannel.Encode never throws and kiln.net never drops a padded frame.
+        var wireLimit = StorageMirrorChunk.WireLimit(channel.MaxMessageBytes);
         var w = new NetWriter();
         StorageMirrorUpdate.Encode(update, w);
-        if (w.Length <= channel.MaxMessageBytes)
+        if (w.Length <= wireLimit)
             return channel.SendTo(peer, update);
-        var parts = StorageMirrorChunk.Split(w.WrittenSpan, update.View, update.Seq, channel.MaxMessageBytes);
+        var parts = StorageMirrorChunk.Split(w.WrittenSpan, update.View, update.Seq, wireLimit);
         if (parts is null) return false;
         foreach (var part in parts)
             if (!channel.SendTo(peer, part)) return false;
@@ -1308,6 +1319,7 @@ internal static partial class PlayerStorageMirror
     {
         SheetPicks.Clear();
         ApplySheet(null);
+        Chunks.Clear();
         while (LocalPicks.TryDequeue(out _)) { }
         var local = Views.Values.Any(v => v.Local);
         Views.Clear();

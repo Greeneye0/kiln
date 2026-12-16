@@ -95,6 +95,38 @@ public sealed class ExtraEquipmentTests : IDisposable
     }
 
     [Fact]
+    public void NonEquipmentStoragesBeyond32DoNotCrowdOutExtraEquipmentSlots()
+    {
+        var bagsA = HostAccess.CreateContext(new ModInfo("bagsa", "Bags A", "1.0", Path.GetTempPath()),
+            Backend.Current.OwnerCreate("mod:bagsa"), Path.GetTempPath());
+        var bagsB = HostAccess.CreateContext(new ModInfo("bagsb", "Bags B", "1.0", Path.GetTempPath()),
+            Backend.Current.OwnerCreate("mod:bagsb"), Path.GetTempPath());
+        _kit.Run(() =>
+        {
+            var outer = HostAccess.Current;
+            try
+            {
+                HostAccess.Current = bagsA;
+                for (var i = 0; i < 20; i++) Items.RegisterPlayerStorage($"b{i}", 8, StorageFilter.Any);
+                HostAccess.Current = bagsB;
+                for (var i = 0; i < 20; i++) Items.RegisterPlayerStorage($"b{i}", 8, StorageFilter.Any);
+            }
+            finally { HostAccess.Current = outer; }
+        });
+        Register("charm", "Charm");
+        Register("ring2", "Second Ring");
+        Register("cloak", "Cloak");
+        _kit.PlayerStorage.JoinAndRestore(_player);
+        _kit.Step();
+        _player.Inventory.Put(_ring);
+        var link = Connect(false, expectedMirroredStorages: 40);
+        var sheet = Assert.Single(link.Updates);
+        Assert.Equal(3, sheet.Slots.Length);
+        Assert.Equal(["accessories:charm", "accessories:cloak", "accessories:ring2"], sheet.Slots.Select(s => s.FullId).ToArray());
+        Assert.Equal(40, link.MirroredStorages);
+    }
+
+    [Fact]
     public async Task CarriedRestoreAndDeathPreserveEquipmentAndPostOnlyChanges()
     {
         var slot = Register();
@@ -299,9 +331,10 @@ public sealed class ExtraEquipmentTests : IDisposable
         Assert.Empty(Items.LocalExtraEquipment);
     }
 
-    private sealed class Link(StorageMirrorViewer viewer) : IStorageMirrorLink
+    private sealed class Link(StorageMirrorViewer viewer, int expectedMirroredStorages = 0) : IStorageMirrorLink
     {
         internal readonly List<EquipmentSheet> Updates = [];
+        internal int MirroredStorages;
         public bool Hosting => viewer.Local;
         public EntityId LocalPlayer => viewer.Local ? viewer.Player : default;
         public bool Listed = true;
@@ -310,7 +343,8 @@ public sealed class ExtraEquipmentTests : IDisposable
         public bool CanSend(EntityId player) => Online && player == viewer.Player;
         public bool Send(EntityId player, StorageMirrorUpdate update)
         {
-            Assert.Empty(update.Storages);
+            Assert.Equal(expectedMirroredStorages, update.Storages.Length);
+            MirroredStorages = update.Storages.Length;
             return true;
         }
         public bool SendPick(StorageAmmoPick pick) => false;
@@ -326,10 +360,10 @@ public sealed class ExtraEquipmentTests : IDisposable
     }
 
     private long _now;
-    private Link Connect(bool local)
+    private Link Connect(bool local, int expectedMirroredStorages = 0)
     {
         var p = _kit.Run(() => Players.Find(_player.Entity))!;
-        var link = new Link(new(p.Entity, p.AccountId, local, p.Handle, p.JoinedStep));
+        var link = new Link(new(p.Entity, p.AccountId, local, p.Handle, p.JoinedStep), expectedMirroredStorages);
         PlayerStorageMirror.UseLinkForTests(link);
         PlayerStorageMirror.Clock = () => _now;
         Pass();

@@ -146,27 +146,41 @@ internal static unsafe class PlayerStorageRuntime
 
     private static Dictionary<string, int>? TryListUsage(StorageNative.Table* t, uint player)
     {
-        uint n = 0;
-        var rc = t->List(player, null, 0, &n);
-        if (rc != StorageNative.BufferTooSmall || n == 0 || n > 4096) return null;
-        var buf = new StorageNative.State[n];
-        fixed (StorageNative.State* p = buf)
+        uint cap = 0;
+        var rc = t->List(player, null, 0, &cap);
+        if (rc != StorageNative.BufferTooSmall || cap == 0 || cap > 4096) return null;
+        for (var attempt = 0; attempt < 4; attempt++)
         {
-            p[0].Size = (uint)sizeof(StorageNative.State);
+            var buf = new StorageNative.State[cap];
             uint got = 0;
-            if (t->List(player, p, n, &got) != StorageNative.Ok) return null;
-            var usage = new Dictionary<string, int>(StringComparer.Ordinal);
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            for (var i = 0; i < got; i++)
+            fixed (StorageNative.State* p = buf)
             {
-                if (p[i].Handle == 0 || p[i].Slots == 0) continue;
-                var fullKey = StorageNative.Text(p[i].Key, StorageNative.KeyMax);
-                if (!seen.Add(fullKey)) continue;
-                var mod = ModIdOf(fullKey);
-                usage[mod] = usage.GetValueOrDefault(mod) + PageSlots((int)p[i].Slots);
+                p[0].Size = (uint)sizeof(StorageNative.State);
+                rc = t->List(player, p, cap, &got);
+                if (rc == StorageNative.Ok)
+                {
+                    if (got > cap) return null;
+                    var usage = new Dictionary<string, int>(StringComparer.Ordinal);
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    for (var i = 0; i < got; i++)
+                    {
+                        if (p[i].Handle == 0 || p[i].Slots == 0 || p[i].Slots > StorageNative.MaxSlots) continue;
+                        var fullKey = StorageNative.Text(p[i].Key, StorageNative.KeyMax);
+                        if (!seen.Add(fullKey)) continue;
+                        var mod = ModIdOf(fullKey);
+                        usage[mod] = usage.GetValueOrDefault(mod) + PageSlots((int)p[i].Slots);
+                    }
+                    return usage;
+                }
             }
-            return usage;
+            if (rc == StorageNative.BufferTooSmall && got > cap && got <= 4096)
+            {
+                cap = got;
+                continue;
+            }
+            return null;
         }
+        return null;
     }
 
     // Deterministic, compact summary of page-rounded slots currently held per mod and what this registration asked for.

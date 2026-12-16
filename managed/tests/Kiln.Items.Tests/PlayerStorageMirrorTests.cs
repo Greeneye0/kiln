@@ -274,6 +274,59 @@ public sealed class PlayerStorageMirrorTests
         Assert.True(assembled!.Storages[0].SameAs(good.Storages[0]));
     }
 
+    [Fact]
+    public void ChunkAssemblerValidatesHeadersHandlesSupersedeWorldStopAndUnalignedWireLimits()
+    {
+        // WireLimit aligns down to 4 bytes so single-frame zero padding never trips channel.MaxMessageBytes.
+        Assert.Equal(1024, StorageMirrorChunk.WireLimit(1025));
+        Assert.Equal(4096, StorageMirrorChunk.WireLimit(4097));
+        Assert.Equal(4096, StorageMirrorChunk.WireLimit(4096));
+        Assert.Null(StorageMirrorChunk.Split(new byte[16], 0, 1, 1024));
+        Assert.Null(StorageMirrorChunk.Split(new byte[16], 1, 0, 1024));
+        Assert.Null(StorageMirrorChunk.Split(new byte[16], 1, 1, int.MinValue));
+
+        var assembler = new StorageMirrorChunkAssembler();
+        var u1 = new StorageMirrorUpdate(11, 2, [E("a:b", 8, R(0, 0x10, 1))]);
+        var u2 = new StorageMirrorUpdate(11, 3, [E("a:b", 8, R(0, 0x20, 2))]);
+        var p1 = StorageMirrorChunk.Split(u1, 20)!;
+        var p2 = StorageMirrorChunk.Split(u2, 20)!;
+        Assert.True(p1.Length >= 2 && p2.Length >= 2);
+
+        // Start assembling seq 2, then feed malformed direct chunks: each throws NetFormatException without clobbering seq 2.
+        Assert.Null(assembler.Add(p1[0]));
+        Assert.Throws<NetFormatException>(() => assembler.Add(new StorageMirrorChunk(0, 2, 0, 1, [1])));
+        Assert.Throws<NetFormatException>(() => assembler.Add(new StorageMirrorChunk(11, 0, 0, 1, [1])));
+        Assert.Throws<NetFormatException>(() => assembler.Add(new StorageMirrorChunk(11, 2, 0, 0, [1])));
+        Assert.Throws<NetFormatException>(() => assembler.Add(new StorageMirrorChunk(11, 2, 2, 2, [1])));
+        Assert.Throws<NetFormatException>(() => assembler.Add(new StorageMirrorChunk(11, 2, 0, StorageMirrorChunk.MaxParts + 1, [1])));
+        Assert.Throws<NetFormatException>(() => assembler.Add(new StorageMirrorChunk(11, 2, 0, 1, [])));
+
+        // Interleaved newer seq 3 drops partial seq 2; late chunks from seq 2 are ignored; seq 3 finishes cleanly.
+        Assert.Null(assembler.Add(p2[0]));
+        for (var i = 1; i < p1.Length; i++) Assert.Null(assembler.Add(p1[i]));
+        StorageMirrorUpdate? done = null;
+        for (var i = 1; i < p2.Length; i++) done = assembler.Add(p2[i]);
+        Assert.NotNull(done);
+        Assert.True(done!.Storages[0].SameAs(u2.Storages[0]));
+
+        // Supersede from message 1 drops partial chunks of older/same seq, and WorldStopping clears chunk state.
+        var u3 = new StorageMirrorUpdate(11, 4, [E("a:b", 8, R(0, 0x30, 3))]);
+        var p3 = StorageMirrorChunk.Split(u3, 20)!;
+        Assert.Null(assembler.Add(p3[0]));
+        assembler.Supersede(11, 4);
+        for (var i = 1; i < p3.Length; i++) Assert.Null(assembler.Add(p3[i]));
+
+        using var r = new Run();
+        r.Kiln.Run(() =>
+        {
+            PlayerStorageMirror.OnChunk(p3[0]);
+            PlayerStorageMirror.WorldStopping();
+            foreach (var part in p3) PlayerStorageMirror.OnChunk(part);
+        });
+        Assert.Single(PlayerStorageMirror.Store.Rows("a:b"));
+        Assert.Equal(new ItemId(0x30), PlayerStorageMirror.Store.Rows("a:b")[0].Item);
+    }
+
     private static bool Throws(byte[] bytes)
     {
         try
