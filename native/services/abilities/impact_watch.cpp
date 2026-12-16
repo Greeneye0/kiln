@@ -985,21 +985,23 @@ void sync_control() {
     const uint32_t dgen = w->dump_gen();
     const uint32_t logged = g_dump_logged.load(std::memory_order_relaxed);
     if (static_cast<int32_t>(dgen - logged) > 0) {
-        g_dump_logged.store(dgen, std::memory_order_release);
+        // Publish g_dump_gen before g_dump_logged so any thread taking the lock-free fast path sees the new generation.
         g_dump_gen.store(dgen, std::memory_order_release);
+        g_dump_logged.store(dgen, std::memory_order_release);
         logi("kiln.abilities: impact pool watch: dump requested (kiln/control/impacts)");
     }
     const bool off = w->off();
     if (off != g_ctl_off.load(std::memory_order_relaxed)) {
-        g_ctl_off.store(off, std::memory_order_release);
-        logi(off ? "kiln.abilities: impact pool watch: off (kiln/control/impacts says off)"
-                 : "kiln.abilities: impact pool watch: on again (kiln/control/impacts no longer says off)");
+        // Update g_on before publishing g_ctl_off so any thread taking the lock-free fast path sees consistent state.
         if (off || g_faulted.load(std::memory_order_seq_cst)) {
             g_on.store(false, std::memory_order_seq_cst);
         } else {
             g_on.store(true, std::memory_order_seq_cst);
             if (g_faulted.load(std::memory_order_seq_cst)) g_on.store(false, std::memory_order_seq_cst);
         }
+        g_ctl_off.store(off, std::memory_order_release);
+        logi(off ? "kiln.abilities: impact pool watch: off (kiln/control/impacts says off)"
+                 : "kiln.abilities: impact pool watch: on again (kiln/control/impacts no longer says off)");
     }
 }
 

@@ -2026,6 +2026,7 @@ uint32_t KILN_CALL want_post(const KilnTickInfo* tick, void*) {
     if (!g_catalog_built.load(std::memory_order_acquire) && (step % 8) == 0) return 1u;
     if (g_held_count.load(std::memory_order_acquire) != 0 ||
         g_veto.load(std::memory_order_acquire) || g_check.load(std::memory_order_acquire) ||
+        (g_listen.load(std::memory_order_acquire) & KILN_KNOW_LISTEN_DIALOGUE) != 0 ||
         g_dlg_count.load(std::memory_order_acquire) != 0 || g_sources_count.load(std::memory_order_acquire) != 0)
         return 1u;
     if (g_cu_live.load(std::memory_order_acquire) != 0 || g_cu_notes_count.load(std::memory_order_acquire) != 0)
@@ -2085,12 +2086,13 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     }
     deliver_done();
     // change events of this step (the offsets exist with quests.changes; the world map once it holds the save's).
-    // Skipped completely when no event observer, catch-up or experience guard is active; when active, check cheap
-    // version words first and take g_mu only when a map actually changed or needs its baseline.
+    // Skipped completely when no event observer or experience guard is active (character-record tracking for catch-ups
+    // runs unconditionally in observe_records_idle() inside on_apply_queue_after(), so catch-ups never leave stale
+    // shadows behind when returning to idle). When active, check cheap version words first and take g_mu only when a
+    // map actually changed or needs its baseline.
     const bool scan_events = g_events_observed.load(std::memory_order_acquire);
-    const bool scan_cu = g_cu_live.load(std::memory_order_acquire) != 0;
     const bool scan_guard = g_guard_count.load(std::memory_order_acquire) != 0;
-    if (g_changes_ok && (scan_events || scan_cu || scan_guard)) {
+    if (g_changes_ok && (scan_events || scan_guard)) {
         const uintptr_t reg = g_w.reg;
         if (scan_events && g_applying) {
             uint16_t wver = 0;
@@ -2119,7 +2121,7 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
                 g_idle_rec_ver[i].store(0, std::memory_order_relaxed);
                 continue;
             }
-            if (!scan_events && !scan_cu) continue;  // guard-only mode only needed player-left detection above
+            if (!scan_events) continue;  // guard-only mode only needed player-left detection above
             if (!sh.valid) {
                 fill_shadow(b, b + L.block_version, sh);
                 // Do not clear g_rec_seen[i] here: observe_records_idle() may have already seen this player's

@@ -1131,7 +1131,7 @@ void post_idle_active_transitions() {
     CHECK(!g_world_sh.valid && want_post(&tick, nullptr) == 0u);
 
     // 3. Idle character-record tracking inside knowledgeApplyQueue: e[12]==2 sets g_rec_seen[0] without waking WaitWorldJobs,
-    //    AND transitioning idle -> active (establishing g_block_sh[0] baseline on first on_post) MUST preserve g_rec_seen[0].
+    //    and a catch-up while !g_events_observed succeeds WITHOUT populating a stale g_block_sh[0] shadow.
     b_change[12] = 2;
     rb.changes.count = 1;
     rb.version = 2;
@@ -1140,26 +1140,23 @@ void post_idle_active_transitions() {
     CHECK(g_rec_seen[0].load() && g_rec_gen[0].load() == gen_before + 1);
     observe_records_idle(g_w.reg);  // same version -> no double-bump
     CHECK(g_rec_gen[0].load() == gen_before + 1);
-    // Start a catch-up (idle -> active while g_block_sh[0].valid == false): on_post establishes shadow baseline
-    // and MUST NOT wipe g_rec_seen[0]!
     {
         CHECK(!g_block_sh[0].valid);
         const KilnKnowledgeEntry idle_cu_entry{19, 1};
         KilnKnowledgeCatchUpRequest idle_cu_req{sizeof idle_cu_req, 1, &idle_cu_entry, 1, 0, 1, 0};
         uint64_t idle_cu_id = 0;
         CHECK(t_catchup_start(8, &idle_cu_req, &idle_cu_id) == KILN_OK);
-        on_post(&tick, nullptr);  // fills g_block_sh[0] shadow baseline
-        CHECK(g_block_sh[0].valid && g_rec_seen[0].load());
+        on_post(&tick, nullptr);
+        CHECK(!g_block_sh[0].valid && g_rec_seen[0].load());
         run_catch_ups(g_w.reg, nullptr, 0, 0);
         KilnKnowledgeCatchUpStatus idle_cu_st{};
         CHECK(t_catchup_status(idle_cu_id, &idle_cu_st) == KILN_OK && idle_cu_st.state == KILN_KNOW_CATCHUP_DONE);
         on_post(&tick, nullptr);
-        CHECK(g_cu_live.load() == 0 && want_post(&tick, nullptr) == 0u);
+        CHECK(g_cu_live.load() == 0 && !g_block_sh[0].valid && want_post(&tick, nullptr) == 0u);
     }
     rb.valid = 0;
     observe_records_idle(g_w.reg);  // player left -> cleared
     CHECK(!g_rec_seen[0].load());
-    g_block_sh[0] = Shadow{};
     rb.valid = 1;
     rb.changes.count = 0;
 
@@ -1191,8 +1188,8 @@ void post_idle_active_transitions() {
         rb.changes.count = 0;
     }
 
-    // 3c. Security settings (vetoClientKnowledge / checkDialogue) wake want_post when enabled so job-pushed holds
-    //     are announced and resolved on the same step, and return to idle when disabled.
+    // 3c. Security settings (vetoClientKnowledge / checkDialogue) and dialogue listen wake want_post when enabled so
+    //     job-pushed holds are announced and resolved on the same step, and return to idle when disabled.
     g_veto.store(true, std::memory_order_release);
     CHECK(want_post(&tick, nullptr) == 1u);
     g_veto.store(false, std::memory_order_release);
@@ -1201,6 +1198,14 @@ void post_idle_active_transitions() {
     CHECK(want_post(&tick, nullptr) == 1u);
     g_check.store(false, std::memory_order_release);
     CHECK(want_post(&tick, nullptr) == 0u);
+    g_changes_ok.store(false, std::memory_order_relaxed);
+    g_rows_on.store(false, std::memory_order_relaxed);
+    g_listen.store(KILN_KNOW_LISTEN_DIALOGUE, std::memory_order_release);
+    CHECK(want_post(&tick, nullptr) == 1u);
+    g_listen.store(0, std::memory_order_release);
+    CHECK(want_post(&tick, nullptr) == 0u);
+    g_changes_ok.store(true, std::memory_order_relaxed);
+    g_rows_on.store(true, std::memory_order_relaxed);
 
     // 4. Pending -> in-flight apply -> done -> drained transitions keep want_post == 1 continuously with no gap.
     {
@@ -1274,15 +1279,44 @@ void post_idle_active_transitions() {
     on_post(&tick, nullptr);
     CHECK(g_dlg_count.load() == 0 && want_post(&tick, nullptr) == 0u);
 
-    // 9. Lazy observer attach: polling t_last_seq() activates event observation; first on_post establishes a clean
-    //    baseline with zero spurious KnowledgeChangedEvent, and the next change emits an event.
+    // 9. Lazy observer attach after prior catch-up + idle player mutations:
+    //    - Record arrival in idle sets g_rec_seen[0] and player unlocks 0x202 while idle (block_version advances).
+    //    - Polling t_last_seq() activates event observation; first on_post establishes clean world & player baselines
+    //      with ZERO spurious historical events and MUST preserve g_rec_seen[0] for subsequent catch-ups.
+    //    - Subsequent world and player mutations (including revoking idle-unlocked 0x202) emit exact events.
+    b_bits[0] = 3ull;
+    b_keys[1] = 0x202u;
+    b_vals[1] = 5u;
+    b_change[12] = 2;
+    rb.changes.count = 1;
+    rb.version = 4;
+    observe_records_idle(g_w.reg);
+    CHECK(g_rec_seen[0].load());
+    rb.changes.count = 0;
+    rb.version = 5;
+    CHECK(!g_block_sh[0].valid);
+
     const uint64_t seq_before_attach = t_last_seq();
     CHECK(g_events_observed.load(std::memory_order_acquire) && want_post(&tick, nullptr) == 1u);
     tick.step = 10;
-    on_post(&tick, nullptr);  // establishes baseline cleanly
-    CHECK(g_world_sh.valid && t_last_seq() == seq_before_attach);
+    on_post(&tick, nullptr);  // establishes world + player baselines cleanly without wiping g_rec_seen[0]
+    CHECK(g_world_sh.valid && g_block_sh[0].valid && g_rec_seen[0].load() && t_last_seq() == seq_before_attach);
 
-    // Now mutate world entry 0x101 (1 -> 2) with a change list entry and bump world_version.
+    // Catch-up starting after shadow baseline establishment still wakes immediately (g_rec_seen[0] was preserved).
+    {
+        const KilnKnowledgeEntry post_base_entry{19, 1};
+        KilnKnowledgeCatchUpRequest post_base_req{sizeof post_base_req, 1, &post_base_entry, 1, 0, 1, 0};
+        uint64_t post_base_id = 0;
+        CHECK(t_catchup_start(8, &post_base_req, &post_base_id) == KILN_OK);
+        run_catch_ups(g_w.reg, nullptr, 0, 0);
+        KilnKnowledgeCatchUpStatus post_base_st{};
+        CHECK(t_catchup_status(post_base_id, &post_base_st) == KILN_OK &&
+              post_base_st.state == KILN_KNOW_CATCHUP_DONE);
+        on_post(&tick, nullptr);
+        CHECK(g_cu_live.load() == 0);
+    }
+
+    // Now mutate world entry 0x101 (1 -> 2) and revoke player entry 0x202 (5 -> 0) with change list entries.
     w_vals[0] = 2u;
     const uint32_t ch_id = 0x101u, ch_val = 2u;
     std::memcpy(w_change, &ch_id, 4);
@@ -1290,12 +1324,24 @@ void post_idle_active_transitions() {
     w_change[12] = 0;
     rr.world_changes.count = 1;
     rr.world_version = 3;
+
+    b_vals[1] = 0u;
+    const uint32_t pch_id = 0x202u, pch_val = 0u;
+    std::memcpy(b_change, &pch_id, 4);
+    std::memcpy(b_change + 4, &pch_val, 4);
+    b_change[12] = 0;
+    rb.changes.count = 1;
+    rb.version = 6;
+
     tick.step = 11;
     on_post(&tick, nullptr);
     KilnKnowledgeEvent evs[4]{};
     uint32_t got = 0;
-    CHECK(t_events(seq_before_attach, evs, 4, &got) == KILN_OK && got == 1 &&
-          evs[0].kind == KILN_KNOW_EVENT_CHANGED && evs[0].id == 0x101u && evs[0].old_value == 1u && evs[0].new_value == 2u);
+    CHECK(t_events(seq_before_attach, evs, 4, &got) == KILN_OK && got == 2 &&
+          evs[0].kind == KILN_KNOW_EVENT_CHANGED && evs[0].target == 0 && evs[0].id == 0x101u &&
+          evs[0].old_value == 1u && evs[0].new_value == 2u &&
+          evs[1].kind == KILN_KNOW_EVENT_CHANGED && evs[1].target == 1 && evs[1].id == 0x202u &&
+          evs[1].old_value == 5u && evs[1].new_value == 0u);
 
     L = saved_L;
     world_reset();
