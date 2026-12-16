@@ -161,6 +161,7 @@ void prepare(void (KILN_CALL* handler)(void*)) {
     tasks_svc::parks = 0;
     tasks_svc::park_wait = 0;
     tasks_svc::park_takes_ms = 0;
+    tick::shutdowns = 0;
     next_event = 0;
     for (auto& e : events) e.set = false;
     clock_now = 1000;
@@ -287,8 +288,9 @@ int main() {
     // ---- Kiln's own exit steps first, then the plugins (every platform) ----
     prepare_two(true);
     kiln::exit_call(0);
-    check(joined() == "service park plugin" && kiln::tasks_svc::park_wait == 500 && real_exits == 1,
-          "Kiln's own steps first: its service's handler, then the task pool parks (500 ms), then the plugin's handler");
+    check(joined() == "service park plugin" && kiln::tasks_svc::park_wait == 500 && kiln::tick::shutdowns == 1 &&
+              real_exits == 1,
+          "Kiln's own steps first: its service's handler, then the task pool parks (500 ms) + tick::shutdown, then the plugin's handler");
     check(exits_at_service == 1 && refusals_at_service == 1 && kiln::tasks_svc::exits == 1,
           "task admission closed and every owner sealed once, before Kiln's service handler");
     check(kept_at_service == 1 && kiln::caps::kept == 1,
@@ -319,8 +321,8 @@ int main() {
     kiln::tasks_svc::exits = kiln::tasks_svc::refusals = 0;
     kiln::exit_call(41);
     check(joined().empty() && kiln::tasks_svc::parks == 0 && kiln::tasks_svc::exits == 0 &&
-              kiln::tasks_svc::refusals == 1 && logs == 0 && real_exits == 1,
-          "a non-zero exit with Kiln's steps first: admission only; no park, no handler, no log");
+              kiln::tasks_svc::refusals == 1 && kiln::tick::shutdowns == 0 && logs == 0 && real_exits == 1,
+          "a non-zero exit with Kiln's steps first: admission only; no park, no tick::shutdown, no handler, no log");
     cleanup();
     prepare_two(true);
     {
@@ -331,8 +333,9 @@ int main() {
         kiln::exit_call(0);
         *reinterpret_cast<RTL_CRITICAL_SECTION**>(peb + 0x110) = nullptr;
     }
-    check(joined().empty() && kiln::tasks_svc::parks == 0 && kiln::tasks_svc::exits == 1 && real_exits == 1,
-          "an exit from under the loader lock seals the pool but never waits: no park, no handler");
+    check(joined().empty() && kiln::tasks_svc::parks == 0 && kiln::tasks_svc::exits == 1 &&
+              kiln::tick::shutdowns == 0 && real_exits == 1,
+          "an exit from under the loader lock seals the pool but never waits: no park, no tick::shutdown, no handler");
     cleanup();
     prepare_two(true);
     kiln::g_modules[1].info.on_unload = &reexit;  // the plugin's handler calls the exit again during the sequence

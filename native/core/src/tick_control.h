@@ -16,6 +16,12 @@
 #include <thread>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #endif
 
@@ -26,7 +32,10 @@ inline bool parse_impact_control_off(std::string_view text) noexcept {
     size_t a = 0, e = text.size();
     while (a < e && (text[a] == ' ' || text[a] == '\t' || text[a] == '\r' || text[a] == '\n')) ++a;
     while (e > a && (text[e - 1] == ' ' || text[e - 1] == '\t' || text[e - 1] == '\r' || text[e - 1] == '\n')) --e;
-    return e - a == 3 && (text[a] | 0x20) == 'o' && (text[a + 1] | 0x20) == 'f' && (text[a + 2] | 0x20) == 'f';
+    return e - a == 3 &&
+           (static_cast<unsigned char>(text[a]) | 0x20u) == 'o' &&
+           (static_cast<unsigned char>(text[a + 1]) | 0x20u) == 'f' &&
+           (static_cast<unsigned char>(text[a + 2]) | 0x20u) == 'f';
 }
 
 // Polls a control file on a low-frequency background thread and publishes the parsed "off" flag via an atomic bool.
@@ -46,6 +55,7 @@ public:
         if (thread_.joinable() || path.empty()) return;
         path_ = std::move(path);
         interval_ms_ = interval_ms ? interval_ms : 1;
+        off_.store(false, std::memory_order_release);
         {
             std::lock_guard lock(mu_);
             stop_ = false;
@@ -73,7 +83,7 @@ public:
 
 private:
     static bool read_file_off(const std::filesystem::path& path) noexcept {
-        char buf[32] = {};
+        char buf[64] = {};
         size_t n = 0;
 #ifdef _WIN32
         const HANDLE h = CreateFileW(path.c_str(), GENERIC_READ,
@@ -81,15 +91,17 @@ private:
                                      FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h == INVALID_HANDLE_VALUE) return false;
         DWORD got = 0;
-        const BOOL ok = ReadFile(h, buf, static_cast<DWORD>(sizeof buf - 1), &got, nullptr);
+        const BOOL ok = ReadFile(h, buf, static_cast<DWORD>(sizeof buf), &got, nullptr);
         CloseHandle(h);
-        if (!ok) return false;
+        if (!ok || got >= sizeof buf) return false;
         n = got;
 #else
         std::FILE* f = std::fopen(path.c_str(), "rb");
         if (!f) return false;
-        n = std::fread(buf, 1, sizeof buf - 1, f);
+        n = std::fread(buf, 1, sizeof buf, f);
+        const bool err = std::ferror(f) != 0;
         std::fclose(f);
+        if (err || n >= sizeof buf) return false;
 #endif
         return parse_impact_control_off(std::string_view(buf, n));
     }

@@ -30,11 +30,11 @@ public:
         if (handle == 0 || (handle & handle_tag_mask) != 0) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard lock(mu_);
         if (!want) {
-            gates_.erase(handle);
+            if (gates_.erase(handle) != 0) version_.fetch_add(1, std::memory_order_acq_rel);
         } else {
             gates_[handle] = PostGate{want, user};
+            version_.fetch_add(1, std::memory_order_acq_rel);
         }
-        version_.fetch_add(1, std::memory_order_acq_rel);
         return KILN_OK;
     }
 
@@ -43,23 +43,40 @@ public:
         if (gates_.erase(handle) != 0) version_.fetch_add(1, std::memory_order_acq_rel);
     }
 
-    // Race-free cleanup: remove only handles that were observed in the previous snapshot and disappeared from the new one.
-    // Brand-new handles registered concurrently on another thread were never in the previous snapshot and are never dropped.
-    void erase_many(const std::vector<KilnHandle>& departed) {
-        if (departed.empty()) return;
+    // Race-free cleanup: remove any gate whose handle was allocated before `watermark` and is absent from `live_subs`.
+    // Handles are monotonic and never reused, so brand-new handles registered concurrently (>= watermark) are preserved,
+    // while handles subscribed/gated/unsubscribed between two server steps are still pruned without leaking.
+    template <class SubPtr>
+    void prune_before(KilnHandle watermark, const std::vector<SubPtr>& live_subs) {
         std::lock_guard lock(mu_);
         bool changed = false;
-        for (KilnHandle h : departed) {
-            if (gates_.erase(h) != 0) changed = true;
+        for (auto it = gates_.begin(); it != gates_.end();) {
+            if (it->first < watermark) {
+                bool kept = false;
+                for (const auto& s : live_subs) {
+                    if (s->handle == it->first) {
+                        kept = true;
+                        break;
+                    }
+                }
+                if (!kept) {
+                    it = gates_.erase(it);
+                    changed = true;
+                    continue;
+                }
+            }
+            ++it;
         }
         if (changed) version_.fetch_add(1, std::memory_order_acq_rel);
     }
 
     uint64_t version() const noexcept { return version_.load(std::memory_order_acquire); }
 
-    // Build a snapshot parallel to `subs`. Unregistered handles get want == nullptr (unconditional).
+    // Build a snapshot parallel to `subs` and return the gate version observed under the same lock, so callers cannot
+    // stamp a stale snapshot with a newer concurrent version. Unregistered handles get want == nullptr (unconditional).
     template <class SubPtr>
-    void snapshot(const std::vector<SubPtr>& subs, std::vector<PostGate>& out_gates, bool* has_unconditional) const {
+    uint64_t snapshot(const std::vector<SubPtr>& subs, std::vector<PostGate>& out_gates,
+                      bool* has_unconditional) const {
         std::lock_guard lock(mu_);
         out_gates.resize(subs.size());
         bool uncond = false;
@@ -73,6 +90,7 @@ public:
             }
         }
         if (has_unconditional) *has_unconditional = uncond;
+        return version_.load(std::memory_order_acquire);
     }
 
     size_t size() const {
@@ -85,23 +103,6 @@ private:
     std::unordered_map<KilnHandle, PostGate> gates_;
     std::atomic<uint64_t> version_{1};
 };
-
-// Collect handles present in `prev` that are absent from `next` (handles are monotonic and never reused).
-template <class SubPtr>
-inline void collect_departed_handles(const std::vector<SubPtr>& prev, const std::vector<SubPtr>& next,
-                                     std::vector<KilnHandle>& out_departed) {
-    out_departed.clear();
-    for (const auto& old_s : prev) {
-        bool kept = false;
-        for (const auto& cur_s : next) {
-            if (cur_s->handle == old_s->handle) {
-                kept = true;
-                break;
-            }
-        }
-        if (!kept) out_departed.push_back(old_s->handle);
-    }
-}
 
 // Evaluates whether the server step must call WaitWorldJobs and run Post.
 //   subs        : server-world KILN_TICK_POST subscribers

@@ -21,6 +21,12 @@
 #include <thread>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #endif
 
@@ -290,6 +296,7 @@ public:
         if (thread_.joinable() || path.empty()) return;
         path_ = std::move(path);
         interval_ms_ = interval_ms ? interval_ms : 1;
+        off_.store(false, std::memory_order_release);
         {
             std::lock_guard lock(mu_);
             stop_ = false;
@@ -326,34 +333,37 @@ private:
                                      FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h == INVALID_HANDLE_VALUE) return Control::None;
         DWORD n = 0;
-        const BOOL ok = ReadFile(h, buf, static_cast<DWORD>(sizeof buf - 1), &n, nullptr);
+        const BOOL ok = ReadFile(h, buf, static_cast<DWORD>(sizeof buf), &n, nullptr);
         CloseHandle(h);
-        if (!ok) return Control::None;
+        if (!ok || n >= sizeof buf) return Control::None;
         got = n;
 #else
         std::FILE* f = std::fopen(path.c_str(), "rb");
         if (!f) return Control::None;
-        got = std::fread(buf, 1, sizeof buf - 1, f);
+        got = std::fread(buf, 1, sizeof buf, f);
+        const bool err = std::ferror(f) != 0;
         std::fclose(f);
+        if (err || got >= sizeof buf) return Control::None;
 #endif
         return parse_control(std::string_view(buf, got));
     }
 
-    static void delete_control_file(const std::filesystem::path& path) noexcept {
+    static bool delete_control_file(const std::filesystem::path& path) noexcept {
 #ifdef _WIN32
-        DeleteFileW(path.c_str());
+        return DeleteFileW(path.c_str()) != 0;
 #else
         std::error_code ec;
-        std::filesystem::remove(path, ec);
+        return std::filesystem::remove(path, ec) && !ec;
 #endif
     }
 
     void poll_once() noexcept {
         const Control c = read_control_file(path_);
         if (c == Control::Dump) {
-            delete_control_file(path_);
             off_.store(false, std::memory_order_release);
-            dump_gen_.fetch_add(1, std::memory_order_acq_rel);
+            // Only signal a dump when consumption (file removal) succeeds, preventing infinite dump spam if the file
+            // is read-only or transiently locked without FILE_SHARE_DELETE.
+            if (delete_control_file(path_)) dump_gen_.fetch_add(1, std::memory_order_acq_rel);
         } else {
             off_.store(c == Control::Off, std::memory_order_release);
         }

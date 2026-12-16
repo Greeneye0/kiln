@@ -177,7 +177,10 @@ KilnResult KILN_CALL api_subscribe_tick(KilnOwner owner, int32_t phase, KilnTick
 }
 
 KilnResult KILN_CALL api_unsubscribe(KilnHandle handle) {
-    return (handle & tick::kHandleTag) ? tick::remove(handle) : reg::remove(handle);
+    if (handle & tick::kHandleTag) return tick::remove(handle);
+    const KilnResult r = reg::remove(handle);
+    if (r == KILN_OK) tick::erase_post_gate(handle);
+    return r;
 }
 
 KilnResult KILN_CALL api_post(KilnOwner owner, KilnTaskFn fn, void* user) {
@@ -299,6 +302,10 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     // names its slowest Pre part there as Kiln.Host names its handlers (services/content/pre_parts.h).
     if (sv(name) == KILN_TICKSTATS_HOST_SERVICE)
         return min_version <= KILN_TICKSTATS_HOST_VERSION ? tick::tickstats_host_table() : nullptr;
+    // kiln.internal.tick.post (tick_post_internal.h): the core's own, for Kiln's services only; nobody publishes the
+    // name. Opt-in lazy WaitWorldJobs / Post demand gating for server-world Post subscribers.
+    if (sv(name) == KILN_TICK_POST_INTERNAL_SERVICE)
+        return min_version <= KILN_TICK_POST_INTERNAL_VERSION ? tick::tick_post_internal_table() : nullptr;
 
     // kiln.profile works in safe idle too: early native mods and the managed host read it to find their mods/configs.
     if (sv(name) == KILN_PROFILE_SERVICE) return min_version <= KILN_PROFILE_VERSION ? profile::table() : nullptr;
@@ -351,7 +358,8 @@ KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, 
     // those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
-        sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE) {
+        sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE ||
+        sv(name) == KILN_TICK_POST_INTERNAL_SERVICE) {
         KLOG_W("service %.*s: reserved for the core, refused for %s", static_cast<int>(name.len), name.ptr,
                reg::owner_name(owner).c_str());
         return KILN_ERR_INVALID_ARGUMENT;

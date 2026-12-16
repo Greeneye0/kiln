@@ -1130,7 +1130,8 @@ void post_idle_active_transitions() {
     on_post(&tick, nullptr);
     CHECK(!g_world_sh.valid && want_post(&tick, nullptr) == 0u);
 
-    // 3. Idle character-record tracking inside knowledgeApplyQueue: e[12]==2 sets g_rec_seen[0] without waking WaitWorldJobs.
+    // 3. Idle character-record tracking inside knowledgeApplyQueue: e[12]==2 sets g_rec_seen[0] without waking WaitWorldJobs,
+    //    AND transitioning idle -> active (establishing g_block_sh[0] baseline on first on_post) MUST preserve g_rec_seen[0].
     b_change[12] = 2;
     rb.changes.count = 1;
     rb.version = 2;
@@ -1139,11 +1140,67 @@ void post_idle_active_transitions() {
     CHECK(g_rec_seen[0].load() && g_rec_gen[0].load() == gen_before + 1);
     observe_records_idle(g_w.reg);  // same version -> no double-bump
     CHECK(g_rec_gen[0].load() == gen_before + 1);
+    // Start a catch-up (idle -> active while g_block_sh[0].valid == false): on_post establishes shadow baseline
+    // and MUST NOT wipe g_rec_seen[0]!
+    {
+        CHECK(!g_block_sh[0].valid);
+        const KilnKnowledgeEntry idle_cu_entry{19, 1};
+        KilnKnowledgeCatchUpRequest idle_cu_req{sizeof idle_cu_req, 1, &idle_cu_entry, 1, 0, 1, 0};
+        uint64_t idle_cu_id = 0;
+        CHECK(t_catchup_start(8, &idle_cu_req, &idle_cu_id) == KILN_OK);
+        on_post(&tick, nullptr);  // fills g_block_sh[0] shadow baseline
+        CHECK(g_block_sh[0].valid && g_rec_seen[0].load());
+        run_catch_ups(g_w.reg, nullptr, 0, 0);
+        KilnKnowledgeCatchUpStatus idle_cu_st{};
+        CHECK(t_catchup_status(idle_cu_id, &idle_cu_st) == KILN_OK && idle_cu_st.state == KILN_KNOW_CATCHUP_DONE);
+        on_post(&tick, nullptr);
+        CHECK(g_cu_live.load() == 0 && want_post(&tick, nullptr) == 0u);
+    }
     rb.valid = 0;
     observe_records_idle(g_w.reg);  // player left -> cleared
     CHECK(!g_rec_seen[0].load());
+    g_block_sh[0] = Shadow{};
     rb.valid = 1;
     rb.changes.count = 0;
+
+    // 3b. Guard-only mode (!g_events_observed, g_cu_live == 0, g_guard_count > 0): on_apply_queue_after MUST still
+    //     observe character-record marks (e[12]==2) so later catch-ups for newly joined players do not hang.
+    {
+        const uint32_t gid_guard_only = 19;
+        CHECK(t_experience_guard(8, 1, &gid_guard_only, 1) == KILN_OK);
+        CHECK(!g_events_observed.load(std::memory_order_acquire) && g_cu_live.load() == 0 && g_guard_count.load() == 1);
+        b_change[12] = 2;
+        rb.changes.count = 1;
+        rb.version = 3;
+        KilnCallFrame aq_frame{};
+        aq_frame.gpr[0] = g_w.reg;
+        KilnGameFuncCall aq_call{};
+        aq_call.size = sizeof aq_call;
+        aq_call.func_id = gf::quests::knowledgeApplyQueue::kStableId;
+        aq_call.frame = &aq_frame;
+        gf::quests::knowledgeApplyQueue::BeforeEvent aq_before(&aq_call);
+        on_apply_queue_before(aq_before);
+        gf::quests::knowledgeApplyQueue::AfterEvent aq_after(&aq_call);
+        on_apply_queue_after(aq_after);
+        CHECK(g_rec_seen[0].load());
+        CHECK(t_experience_guard(8, 1, nullptr, 0) == KILN_OK);
+        rb.valid = 0;
+        observe_records_idle(g_w.reg);
+        CHECK(!g_rec_seen[0].load());
+        rb.valid = 1;
+        rb.changes.count = 0;
+    }
+
+    // 3c. Security settings (vetoClientKnowledge / checkDialogue) wake want_post when enabled so job-pushed holds
+    //     are announced and resolved on the same step, and return to idle when disabled.
+    g_veto.store(true, std::memory_order_release);
+    CHECK(want_post(&tick, nullptr) == 1u);
+    g_veto.store(false, std::memory_order_release);
+    CHECK(want_post(&tick, nullptr) == 0u);
+    g_check.store(true, std::memory_order_release);
+    CHECK(want_post(&tick, nullptr) == 1u);
+    g_check.store(false, std::memory_order_release);
+    CHECK(want_post(&tick, nullptr) == 0u);
 
     // 4. Pending -> in-flight apply -> done -> drained transitions keep want_post == 1 continuously with no gap.
     {

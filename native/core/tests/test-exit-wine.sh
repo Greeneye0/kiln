@@ -71,7 +71,7 @@ ms=$(((t1 - t0) / 1000000))
 [[ $server_rc == 0 ]] && pass "the prefix's wineserver went idle: no process left behind" || fail "wineserver -w: $server_rc"
 order=()
 for step in "step: admission closed" "step: capability rows kept" "step: owners sealed" "step: service handler" \
-            "step: parked" "step: plugin reports reach the file" "step: plugin handler" "log: unload: done in"; do
+            "step: parked" "step: tick shutdown" "step: plugin reports reach the file" "step: plugin handler" "log: unload: done in"; do
   order+=("$(line_of "$step")")
 done
 ok=1

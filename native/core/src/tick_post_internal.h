@@ -6,7 +6,8 @@
  *    host and external native mods never see it and keep unconditional KILN_TICK_POST delivery (zero ABI change).
  *  - set_gate(handle, want, user): attaches a demand predicate to an existing server-world KILN_TICK_POST subscription
  *    handle returned by KilnApi.subscribe_tick / subscribe_world_tick(KILN_WORLD_SERVER, KILN_TICK_POST, ...).
- *    Passing want == NULL clears the gate and restores unconditional Post delivery.
+ *    Passing want == NULL clears the gate and restores unconditional Post delivery. Returns KILN_ERR_INVALID_ARGUMENT
+ *    for handle 0 or a non-server-world handle, and KILN_ERR_NOT_FOUND when handle is not a live server-world Post sub.
  *  - On each server step after SimStep returns, if no unconditional Post subscriber exists and no window service wants
  *    end(), tick.cpp asks each live gated subscriber's `want(tick, user)`. When every gated subscriber returns 0,
  *    WaitWorldJobs and Post delivery are skipped completely for that step. When WaitWorldJobs does run (because any

@@ -521,6 +521,25 @@ void post_idle_active_transitions() {
               evs[0].request == 0 && evs[0].before.bed == 3000 && evs[0].after.bed == 3001,
           "lazy Post: game-origin bed change emitted KILN_SURV_EV_ASSIGNMENT_CHANGED");
 
+    // 4. Late observer: world already ran >10 s before any mod calls t_events() -> baseline is captured on the very
+    //    next Pre without incurring an unnecessary second 10 s settle wait.
+    g_events_observed.store(false, std::memory_order_release);
+    g_observe_from = 0;
+    g_next_observe = 0;
+    g_observed_once = false;
+    g_seen.clear();
+    ++t_step, t_ms += 41;
+    t.step = t_step;
+    on_pre(&t, nullptr);  // anchors g_observe_from = t_ms + 10000 while idle
+    check(!g_observed_once && g_observe_from > t_ms, "lazy Post: world start Pre anchors 10 s settle window while idle");
+    ++t_step, t_ms += 11000;  // world has now been running >10 s with no event observer
+    t.step = t_step;
+    const uint64_t cursor1 = g_events.last();
+    check(t_events(cursor1, evs, 8, &n) == KILN_OK && n == 0, "lazy Post: late t_events() activates observer after >10 s");
+    on_pre(&t, nullptr);
+    check(g_observed_once && want_post(&t, nullptr) == 0u,
+          "lazy Post: late observer captures baseline immediately on next Pre (no extra 10 s blind spot)");
+
     bed_field(2000) = 0, beds[3001] = 0;
 }
 }  // namespace

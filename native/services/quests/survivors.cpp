@@ -1132,6 +1132,9 @@ void observe(uint64_t now) {
 
 void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     const uint64_t now = now_ms();
+    // Anchor the 10 s world-load settle window at the world's first Pre so a mod that starts polling t_events()
+    // after the world has already settled gets its baseline immediately on the next Pre.
+    if (!g_observe_from) g_observe_from = now + 10000;
     if (g_inbox_count.load(std::memory_order_acquire) != 0) {
         std::lock_guard lock(g_mu);
         for (auto& r : g_inbox) g_active.push_back(std::move(r));

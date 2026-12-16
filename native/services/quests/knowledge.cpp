@@ -1154,9 +1154,9 @@ void on_apply_queue_before(gf::quests::knowledgeApplyQueue::BeforeEvent& ev) {
         t_apply_queue.frames[t_apply_queue.depth++] = ApplyQueueFrame{ev.registry, ev.queue, ev.sink, ours, n};
 }
 
-// When Post change-scanning is idle (no event observer, no live catch-up, no XP guard), still record
-// character-record markers (e[12] == 2) inside knowledgeApplyQueue so a catch-up started later knows the
-// player's character record already arrived without waking WaitWorldJobs on every tick.
+// Record character-record markers (e[12] == 2) inside knowledgeApplyQueue so idle mode, guard-only mode, and
+// same-step join+record arrivals all set g_rec_seen[i] without waking WaitWorldJobs on every tick.
+// Skips unchanged block versions via g_idle_rec_ver[i] and deduplicates with scan_changes() via g_rec_mark_ver[i].
 void observe_records_idle(uintptr_t reg) {
     uint8_t single = 0;
     uintptr_t blocks = 0;
@@ -1170,7 +1170,7 @@ void observe_records_idle(uintptr_t reg) {
         uint8_t valid = 0;
         if (!rd(b + L.block_valid, &valid) || valid == 0) {
             g_idle_rec_ver[i].store(0, std::memory_order_relaxed);
-            g_rec_seen[i].store(false, std::memory_order_relaxed);
+            g_rec_seen[i].store(false, std::memory_order_release);
             g_rec_mark_ver[i].store(0, std::memory_order_relaxed);
             continue;
         }
@@ -1245,9 +1245,7 @@ void on_apply_queue_after(gf::quests::knowledgeApplyQueue::AfterEvent& ev) {
     // the catch-ups' grants of this step, after the game's queue (n operations) and Kiln's single requests
     if (g_changes_ok.load(std::memory_order_relaxed)) {
         run_catch_ups(reinterpret_cast<uintptr_t>(ev.registry), ev.sink, f.n, static_cast<uint32_t>(todo.size()));
-        if (!g_events_observed.load(std::memory_order_acquire) && g_cu_live.load(std::memory_order_acquire) == 0 &&
-            g_guard_count.load(std::memory_order_acquire) == 0)
-            observe_records_idle(reinterpret_cast<uintptr_t>(ev.registry));
+        observe_records_idle(reinterpret_cast<uintptr_t>(ev.registry));
     }
 }
 
@@ -1680,6 +1678,10 @@ void setup_world() {
     g_world_ok = true;
     g_world_sh = Shadow{};
     for (auto& s : g_block_sh) s = Shadow{};
+    for (auto& r : g_rec_seen) r.store(false, std::memory_order_release);
+    for (auto& v : g_rec_mark_ver) v.store(0, std::memory_order_relaxed);
+    for (auto& v : g_idle_rec_ver) v.store(0, std::memory_order_relaxed);
+    g_catalog_built.store(catalog_ready(), std::memory_order_release);
     KI("world %p: registry %p, GameKnowledgeResource %u world + %u player objects, world map %u entries (capacity "
        "%llu), %u player blocks, queue %p, journal %p, NpcRegistry %p",
        reinterpret_cast<void*>(world), reinterpret_cast<void*>(reg), wn, pn, cnt, static_cast<unsigned long long>(cap),
@@ -1731,8 +1733,8 @@ void world_reset() {
         g_done.push_back(d);
     }
     g_pending.clear();
-    g_pending_count.store(0, std::memory_order_release);
     g_done_count.store(static_cast<uint32_t>(g_done.size()), std::memory_order_release);
+    g_pending_count.store(0, std::memory_order_release);
     g_held.clear();
     g_held_count.store(0, std::memory_order_release);
     g_dlg.clear();
@@ -2013,11 +2015,17 @@ uint32_t KILN_CALL want_post(const KilnTickInfo* tick, void*) {
     if (g_withheld_pending.load(std::memory_order_acquire) != 0 ||
         g_withheld_lost.load(std::memory_order_acquire) != g_withheld_lost_seen.load(std::memory_order_relaxed))
         return 1u;
-    if (g_done_count.load(std::memory_order_acquire) != 0 || g_apply_in_flight.load(std::memory_order_acquire) != 0) return 1u;
+    // Read pending -> in_flight -> done in handoff order so a concurrent apply_queue_after / prog_each transition
+    // (in_flight++ -> pending=0 -> done++ -> in_flight--) can never slip between checks.
+    if (g_pending_count.load(std::memory_order_acquire) != 0 ||
+        g_apply_in_flight.load(std::memory_order_acquire) != 0 ||
+        g_done_count.load(std::memory_order_acquire) != 0)
+        return 1u;
     if (!g_know_ok.load(std::memory_order_relaxed) || !g_world_ok.load(std::memory_order_relaxed) || !g_w.reg) return 0u;
     const uint64_t step = tick ? tick->step : g_step.load(std::memory_order_relaxed);
     if (!g_catalog_built.load(std::memory_order_acquire) && (step % 8) == 0) return 1u;
-    if (g_pending_count.load(std::memory_order_acquire) != 0 || g_held_count.load(std::memory_order_acquire) != 0 ||
+    if (g_held_count.load(std::memory_order_acquire) != 0 ||
+        g_veto.load(std::memory_order_acquire) || g_check.load(std::memory_order_acquire) ||
         g_dlg_count.load(std::memory_order_acquire) != 0 || g_sources_count.load(std::memory_order_acquire) != 0)
         return 1u;
     if (g_cu_live.load(std::memory_order_acquire) != 0 || g_cu_notes_count.load(std::memory_order_acquire) != 0)
@@ -2114,7 +2122,8 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
             if (!scan_events && !scan_cu) continue;  // guard-only mode only needed player-left detection above
             if (!sh.valid) {
                 fill_shadow(b, b + L.block_version, sh);
-                g_rec_seen[i] = false;  // a joining player: their record is still to come
+                // Do not clear g_rec_seen[i] here: observe_records_idle() may have already seen this player's
+                // character record while Post was idle or during this step; !alive / world_reset() clear it on leave.
                 KI("player %u: knowledge map %zu set entries (the change events' baseline)", e, sh.v.size());
                 continue;
             }
@@ -3091,8 +3100,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         const auto* tp = static_cast<const KilnTickPostInternalApi*>(
             api->service(KilnStr{KILN_TICK_POST_INTERNAL_SERVICE, sizeof(KILN_TICK_POST_INTERNAL_SERVICE) - 1},
                          KILN_TICK_POST_INTERNAL_VERSION));
-        if (tp && tp->header.version == KILN_TICK_POST_INTERNAL_VERSION &&
-            tp->header.size >= offsetof(KilnTickPostInternalApi, set_gate) + sizeof tp->set_gate && tp->set_gate) {
+        if (tp && tp->header.version >= KILN_TICK_POST_INTERNAL_VERSION &&
+            tp->header.size >= sizeof(KilnTickPostInternalApi) && tp->set_gate) {
             tp->set_gate(post_h, &want_post, nullptr);
         }
     }

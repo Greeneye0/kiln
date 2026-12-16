@@ -12,6 +12,9 @@
 #include <string>
 #include <thread>
 #include <vector>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -90,6 +93,18 @@ void test_control_watcher(const std::filesystem::path& dir) {
         check(wait_until([&] { return w.dump_gen() == 2 && !std::filesystem::exists(file); }),
               "second 'DUMP' bumps dump_gen to 2 and deletes file");
 
+        // Oversized files with leading "off" / "dump" + trailing junk must NOT false-positive via truncation.
+        write_text(file, "off                                                              junk");
+        const uint64_t p_over1 = w.poll_count();
+        check(wait_until([&] { return w.poll_count() >= p_over1 + 2; }) && !w.off(),
+              "oversized 'off ... junk' is rejected");
+        write_text(file, "dump                                                             junk");
+        const uint64_t p_over2 = w.poll_count();
+        check(wait_until([&] { return w.poll_count() >= p_over2 + 2; }) && w.dump_gen() == 2 &&
+                  std::filesystem::exists(file),
+              "oversized 'dump ... junk' is neither deleted nor triggers dump_gen");
+        std::filesystem::remove(file, ec);
+
         // Concurrent readers + writer + concurrent stop() (TSan stress).
         std::atomic<bool> stop_readers{false};
         std::atomic<uint64_t> reads{0};
@@ -122,6 +137,49 @@ void test_control_watcher(const std::filesystem::path& dir) {
         w.stop();  // idempotent repeat stop
     }
 
+    // Repeated stop() -> start() on a different missing path resets stale off() immediately.
+    {
+        const std::filesystem::path missing = dir / "impacts-missing";
+        std::filesystem::remove(missing, ec);
+        write_text(file, "off");
+        kab::iw::ControlWatcher w;
+        w.start(file, 5);
+        check(wait_until([&] { return w.off(); }), "restart: initial path reads 'off'");
+        w.stop();
+        w.start(missing, 60000);
+        check(!w.off(), "restart: start() resets stale off_ for new path");
+        w.stop();
+    }
+
+#ifndef _WIN32
+    // Undeletable "dump" file (read-only parent directory) must NOT spam dump_gen() on every poll.
+    if (geteuid() != 0) {
+        const std::filesystem::path ro_dir = dir / "ro_ctl";
+        const std::filesystem::path ro_file = ro_dir / "impacts";
+        std::filesystem::permissions(ro_dir, std::filesystem::perms::owner_all, ec);
+        std::filesystem::remove_all(ro_dir, ec);
+        std::filesystem::create_directories(ro_dir, ec);
+        write_text(ro_file, "dump");
+        std::filesystem::permissions(
+            ro_dir, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+            std::filesystem::perm_options::replace, ec);
+
+        kab::iw::ControlWatcher w;
+        w.start(ro_file, 5);
+        check(wait_until([&] { return w.poll_count() >= 4; }), "ro_dir: watcher polled multiple times");
+        check(w.dump_gen() == 0 && std::filesystem::exists(ro_file),
+              "ro_dir: undeletable 'dump' does NOT spam dump_gen()");
+
+        // Restore write permission -> next poll deletes the file and bumps dump_gen() exactly once.
+        std::filesystem::permissions(ro_dir, std::filesystem::perms::owner_all,
+                                     std::filesystem::perm_options::replace, ec);
+        check(wait_until([&] { return w.dump_gen() == 1 && !std::filesystem::exists(ro_file); }),
+              "ro_dir: once writable, 'dump' deletes and signals dump_gen() once");
+        w.stop();
+        std::filesystem::remove_all(ro_dir, ec);
+    }
+#endif
+
     // Long poll interval (60 s) still shuts down immediately on stop / destructor.
     const auto t0 = std::chrono::steady_clock::now();
     for (int i = 0; i < 4; ++i) {
@@ -151,8 +209,9 @@ void test_source_wiring(const char* impact_watch_cpp, const char* abilities_cpp)
     const std::string sync_fn = body(iw_src, "void sync_control(");
     const std::string step_fn = body(iw_src, "void step(");
     check(!sync_fn.empty() && sync_fn.find("CreateFileW") == std::string::npos &&
-              sync_fn.find("ReadFile") == std::string::npos && sync_fn.find("DeleteFileW") == std::string::npos,
-          "sync_control performs zero synchronous file I/O on tick thread");
+              sync_fn.find("ReadFile") == std::string::npos && sync_fn.find("DeleteFileW") == std::string::npos &&
+              sync_fn.find("g_ctl_sync_mu") != std::string::npos,
+          "sync_control performs zero sync file I/O and serializes transitions with g_ctl_sync_mu");
     check(!step_fn.empty() && step_fn.find("CreateFileW") == std::string::npos &&
               step_fn.find("ReadFile") == std::string::npos && step_fn.find("DeleteFileW") == std::string::npos,
           "impact_watch::step performs zero synchronous file I/O on tick thread");

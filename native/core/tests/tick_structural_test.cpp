@@ -101,6 +101,11 @@ void test_impact_control_watcher(const std::filesystem::path& dir) {
         // Write uppercase "  OFF \r\n" -> true, then remove file -> false.
         write_text(file, "  OFF \r\n");
         check(wait_until([&] { return w.is_off(); }), "watcher: uppercase '  OFF ' sets is_off() true");
+        // Oversized file starting with "off" + padding + trailing junk must NOT false-positive via truncation.
+        write_text(file, "off                                                              junk");
+        check(wait_until([&] { return !w.is_off(); }), "watcher: oversized file with trailing junk is rejected");
+        write_text(file, "off");
+        check(wait_until([&] { return w.is_off(); }), "watcher: 'off' sets is_off() true again");
         std::filesystem::remove(file, ec);
         check(wait_until([&] { return !w.is_off(); }), "watcher: removing file flips is_off() false");
 
@@ -134,6 +139,30 @@ void test_impact_control_watcher(const std::filesystem::path& dir) {
         check(w.poll_count() == polls_stopped, "watcher: stopped cleanly (no further polls)");
         check(reads.load() > 0, "watcher: concurrent readers executed without race");
         w.stop();  // idempotent repeat stop
+    }
+
+    // Repeated stop() -> start() on a different (missing) path resets stale is_off() immediately,
+    // and pointing at a directory safely evaluates to false without crashing.
+    {
+        const std::filesystem::path missing = dir / "impacts-missing";
+        const std::filesystem::path subdir = dir / "impacts-dir";
+        std::filesystem::create_directories(subdir, ec);
+        std::filesystem::remove(missing, ec);
+        write_text(file, "off");
+
+        kiln::tick::ImpactControlWatcher w;
+        w.start(file, 5);
+        check(wait_until([&] { return w.is_off(); }), "restart: first path reads 'off'");
+        w.stop();
+        w.start(missing, 60000);
+        check(!w.is_off(), "restart: start() resets stale off_ before/across new path");
+        w.stop();
+        w.start(subdir, 5);
+        const uint64_t p0 = w.poll_count();
+        check(wait_until([&] { return w.poll_count() >= p0 + 1; }) && !w.is_off(),
+              "watcher: directory path safely reports false");
+        w.stop();
+        std::filesystem::remove(subdir, ec);
     }
 
     // Rapid start/stop and RAII destructor shutdown (even with a long 60 s poll interval, stop wakes immediately via cv).
@@ -297,20 +326,22 @@ void test_lazy_post_gating() {
     check(should_run_post_sub(1, s2, snap, pre_wanted, info, normal_call, [](size_t) {}),
           "healthy sibling s2 still runs after s1 gate fault");
 
-    // (k) Race-free pruning: collect_departed_handles drops only removed handles, preserving concurrently added gates.
+    // (k) Race-free pruning: prune_before drops handles < watermark absent from live_subs (even handles never seen in
+    //     a prior snapshot) while preserving concurrently registered handles >= watermark.
     auto s3 = std::make_shared<FakeSub>();
     s3->handle = 99;
-    check(gates.set(s3->handle, &want_flag, &f1, kFakeHandleTag) == KILN_OK, "add concurrent new handle s3");
-    std::vector<SubPtr> prev = {s1, s2};
-    std::vector<SubPtr> next = {s2};  // s1 departed; s3 wasn't in prev or next yet
-    std::vector<KilnHandle> departed;
-    collect_departed_handles(prev, next, departed);
-    check(departed.size() == 1 && departed[0] == s1->handle, "collect_departed_handles finds only s1");
-    gates.erase_many(departed);
-    check(gates.size() == 2, "erase_many removed s1 while preserving s2 and concurrently registered s3");
+    check(gates.set(50, &want_flag, &f1, kFakeHandleTag) == KILN_OK, "add short-lived handle 50 (< watermark)");
+    check(gates.set(s3->handle, &want_flag, &f1, kFakeHandleTag) == KILN_OK, "add concurrent new handle s3 (>= watermark)");
+    std::vector<SubPtr> next = {s2};  // s1 and 50 both departed before watermark 60; s3 is >= watermark 60
+    gates.prune_before(60, next);
+    check(gates.size() == 2, "prune_before removed s1 and short-lived 50 while preserving s2 and concurrent s3");
     std::vector<SubPtr> with_s3 = {s2, s3};
-    gates.snapshot(with_s3, snap, &has_uncond);
-    check(!has_uncond, "concurrently registered s3 kept its gate across s1 removal");
+    const uint64_t snap_ver = gates.snapshot(with_s3, snap, &has_uncond);
+    check(snap_ver == gates.version() && !has_uncond,
+          "snapshot returns exact locked version and concurrent s3 kept its gate");
+    // Clearing a non-existent gate is a no-op that does not unnecessarily bump version.
+    check(gates.set(777, nullptr, nullptr, kFakeHandleTag) == KILN_OK && gates.version() == snap_ver,
+          "clearing absent gate does not bump version");
 }
 
 void test_post_gates_tsan() {
@@ -335,8 +366,13 @@ void test_post_gates_tsan() {
                 gates.set(subs[i]->handle, &want_flag, &flags[i], kFakeHandleTag);
             }
             if ((iter % 13) == 0) {
-                gates.set(500 + static_cast<KilnHandle>(iter), &want_flag, &flags[0], kFakeHandleTag);
-                gates.erase_many({500 + static_cast<KilnHandle>(iter)});
+                const KilnHandle temp_h = 500 + static_cast<KilnHandle>(iter);
+                gates.set(temp_h, &want_flag, &flags[0], kFakeHandleTag);
+                if ((iter % 26) == 0) {
+                    gates.prune_before(temp_h + 1, subs);
+                } else {
+                    gates.erase(temp_h);
+                }
             }
         }
         done.store(true, std::memory_order_release);
@@ -355,8 +391,7 @@ void test_post_gates_tsan() {
     while (!done.load(std::memory_order_acquire) || ticks < 100) {
         const uint64_t v = gates.version();
         if (v != seen_ver) {
-            gates.snapshot(subs, snap, nullptr);
-            seen_ver = v;
+            seen_ver = gates.snapshot(subs, snap, nullptr);
         }
         info.step = static_cast<uint64_t>(++ticks);
         if (evaluate_post_need(subs, snap, false, info, pre_wanted, call, [](size_t) {})) {
@@ -377,10 +412,17 @@ void test_source_wiring(const char* tick_cpp, const char* api_cpp) {
     };
     const std::string tick_src = read_all(tick_cpp);
     const std::string api_src = read_all(api_cpp);
-    check(tick_src.find("KILN_SERVICE(tick_post_internal, KILN_TICK_POST_INTERNAL_SERVICE") != std::string::npos,
-          "tick.cpp publishes kiln.internal.tick.post via KILN_SERVICE");
+    check(tick_src.find("tick_post_internal_table()") != std::string::npos &&
+              tick_src.find("KILN_SERVICE(tick_post_internal") == std::string::npos,
+          "tick.cpp exposes tick_post_internal_table() directly without polluting public KILN_SERVICE rows");
+    check(tick_src.find("reg::has_tick_sub(handle, KILN_TICK_POST)") != std::string::npos &&
+              tick_src.find("g_post_gates.prune_before(watermark, next_post)") != std::string::npos,
+          "tick.cpp validates Post gate handles and prunes departed gates by watermark");
     check(tick_src.find("evaluate_post_need(") != std::string::npos && tick_src.find("should_run_post_sub(") != std::string::npos,
           "tick.cpp gates WaitWorldJobs and Post dispatch through evaluate_post_need / should_run_post_sub");
+    check(api_src.find("KILN_TICK_POST_INTERNAL_SERVICE") != std::string::npos &&
+              api_src.find("tick::erase_post_gate(handle)") != std::string::npos,
+          "api.cpp serves+reserves kiln.internal.tick.post and erases gates on unsubscribe");
     check(api_src.find("tick::shutdown();") != std::string::npos,
           "api.cpp stops tick's background control watcher in unload_run()");
 }

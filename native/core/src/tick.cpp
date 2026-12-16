@@ -141,7 +141,20 @@ bool impact_control_off() noexcept {
 }
 
 KilnResult KILN_CALL tick_post_set_gate(KilnHandle handle, KilnTickPostWantFn want, void* user) {
-    return g_post_gates.set(handle, want, user, kHandleTag);
+    if (handle == 0 || (handle & kHandleTag) != 0) return KILN_ERR_INVALID_ARGUMENT;
+    if (!want) {
+        g_post_gates.erase(handle);
+        return reg::has_tick_sub(handle, KILN_TICK_POST) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    }
+    if (!reg::has_tick_sub(handle, KILN_TICK_POST)) return KILN_ERR_NOT_FOUND;
+    const KilnResult r = g_post_gates.set(handle, want, user, kHandleTag);
+    if (r != KILN_OK) return r;
+    // Double-check after storing so a concurrent unsubscribe / owner_revoke cannot leave an orphaned gate entry.
+    if (!reg::has_tick_sub(handle, KILN_TICK_POST)) {
+        g_post_gates.erase(handle);
+        return KILN_ERR_NOT_FOUND;
+    }
+    return KILN_OK;
 }
 
 const KilnTickPostInternalApi kTickPostInternal = {
@@ -599,15 +612,20 @@ void run_post(std::vector<std::shared_ptr<reg::TickSub>>& subs, std::vector<stat
     unsigned long want_code = 0;
     for (size_t i = 0; i < subs.size(); ++i) {
         auto& s = subs[i];
+        bool gate_faulted = false;
         const bool run_this = should_run_post_sub(
             i, s, g_post_gate_snap, g_post_pre_wanted, info,
             [&](KilnTickPostWantFn fn, const KilnTickInfo* ti, void* user, uint32_t* out) {
                 want_code = 0;
                 return call_post_want(fn, ti, user, out, &want_code);
             },
-            [&](size_t idx) { fault_post_sub(subs[idx], want_code, "tick Post demand gate"); });
+            [&](size_t idx) {
+                gate_faulted = true;
+                fault_post_sub(subs[idx], want_code, "tick Post demand gate");
+            });
         if (!run_this) {
             if (timed) slots[i].cur = 0;
+            if (gate_faulted) t = now_ms();
             continue;
         }
         unsigned long code = 0;
@@ -626,9 +644,8 @@ void run_post(std::vector<std::shared_ptr<reg::TickSub>>& subs, std::vector<stat
 void sync_post_gates() {
     const uint64_t gv = g_post_gates.version();
     if (gv == g_post_gate_version && g_post_gate_snap.size() == g_post.size()) return;
-    g_post_gates.snapshot(g_post, g_post_gate_snap, nullptr);
+    g_post_gate_version = g_post_gates.snapshot(g_post, g_post_gate_snap, nullptr);
     g_post_pre_wanted.assign(g_post.size(), 0);
-    g_post_gate_version = gv;
 }
 
 // The Gate turn of one world (kiln.gate). A fault inside it is the Gate's: logged once, and the step goes on (the Gate's
@@ -665,19 +682,17 @@ uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr
         }
         const uint64_t v = reg::version();
         if (v != g_version) {
-            auto next_post = reg::tick_subs(KILN_TICK_POST);
-            std::vector<KilnHandle> departed;
-            collect_departed_handles(g_post, next_post, departed);
-            if (!departed.empty()) g_post_gates.erase_many(departed);
+            KilnHandle watermark = 0;
+            auto next_post = reg::tick_subs(KILN_TICK_POST, &watermark);
+            g_post_gates.prune_before(watermark, next_post);
             g_pre = reg::tick_subs(KILN_TICK_PRE);
             g_post = std::move(next_post);
             stats::rebind(g_slots.pre, g_slots.gone_pre, g_pre);
             stats::rebind(g_slots.post, g_slots.gone_post, g_post);
             stats::reserve(g_win.worst, g_slots);
-            g_post_gates.snapshot(g_post, g_post_gate_snap, nullptr);
+            g_post_gate_version = g_post_gates.snapshot(g_post, g_post_gate_snap, nullptr);
             g_post_pre_wanted.assign(g_post.size(), 0);
             g_version = v;
-            g_post_gate_version = g_post_gates.version();
         } else {
             sync_post_gates();
         }
@@ -993,9 +1008,6 @@ void __fastcall hk_world_destroy(uintptr_t world) {
 
 }  // namespace
 
-KILN_SERVICE(tick_post_internal, KILN_TICK_POST_INTERNAL_SERVICE, KILN_TICK_POST_INTERNAL_VERSION, &kTickPostInternal,
-             nullptr);
-
 bool install() {
     uintptr_t sim_step = 0;
     if (!sigdb::feature("tick") || !sigdb::symbol("SimStep", &sim_step) ||
@@ -1023,9 +1035,12 @@ bool install() {
     }
     g_installed = true;
     if (sigdb::feature("impact.pool")) {
-        auto* watcher = new ImpactControlWatcher();
-        watcher->start(paths().kiln / L"control" / L"impacts");
-        g_impact_ctl.store(watcher, std::memory_order_release);
+        ImpactControlWatcher* watcher = g_impact_ctl.load(std::memory_order_acquire);
+        if (!watcher) {
+            watcher = new ImpactControlWatcher();
+            g_impact_ctl.store(watcher, std::memory_order_release);
+        }
+        watcher->start(paths().control / L"impacts");
     }
     g_stats = _wfopen((paths().logs / L"tick-stats.jsonl").c_str(), L"w");
     KLOG_I("tick: SimStep hooked (world.storage=0x%llx kind@+0x%llx clock@+0x%llx period@%s, Post %s)",
@@ -1052,6 +1067,8 @@ bool waits_jobs() { return g_wait_jobs != nullptr; }
 
 const KilnTickStatsInternalApi* tickstats_internal_table() { return &kTickStatsInternal; }
 const KilnTickStatsHostApi* tickstats_host_table() { return &kTickStatsHost; }
+const KilnTickPostInternalApi* tick_post_internal_table() { return &kTickPostInternal; }
+void erase_post_gate(KilnHandle handle) { g_post_gates.erase(handle); }
 
 StopDrain stop_drain(uint32_t kind) {
     return stop_drain_of(kind, image().side, installed(), lifecycle(), waits_jobs());
