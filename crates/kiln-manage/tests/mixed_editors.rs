@@ -1328,3 +1328,83 @@ fn review_red_uninstall_with_case_variant_proxy_preserves_file_without_collision
     assert_eq!(std::fs::read(game.path.join("DINPUT8.DLL")).unwrap(), newer_upper);
     assert_eq!(std::fs::read(game.path.join("xinput1_4.dll")).unwrap(), xinput_bytes);
 }
+
+#[test]
+fn kr_2sxv_bcryptprimitives_chained_companion_zip_imports_cleanly_while_real_missing_dll_blocks() {
+    let t = tmp("kr-2sxv-bcryptprimitives");
+    let pkg = t.0.join("WorldEdit-0.1.2-Kiln-EMF");
+    let rusty_boot = build_test_dll_with_imports(
+        &["RustyBootInit"],
+        &[
+            ("bcryptprimitives.dll", &["ProcessPrng"]),
+            ("cryptbase.dll", &["SystemFunction036"]),
+            ("xinput1_4.dll", &["XInputGetState"]),
+        ],
+        b"synth-rusty-boot",
+    );
+    let rusty_xinput = build_test_dll_with_imports(
+        &["XInputGetState", "XInputSetState"],
+        &[
+            ("bcryptprimitives.dll", &["ProcessPrng"]),
+            ("dxcore.dll", &["DXCoreCreateAdapterFactory"]),
+            ("shfolder.dll", &["SHGetFolderPathW"]),
+        ],
+        b"synth-rusty-xinput",
+    );
+    put(&pkg, "dinput8-chain.ini", b"[Chain]\nrusty_boot.dll\nxinput1_4.dll\n");
+    put(&pkg, "rusty_boot.dll", &rusty_boot);
+    put(&pkg, "xinput1_4.dll", &rusty_xinput);
+    eml_mod(&pkg, "mods/rusty_core", "rusty_core", "Rusty Core");
+    eml_mod(&pkg, "mods/rusty_city", "rusty_city", "Rusty City");
+    let zip = t.0.join("WorldEdit-0.1.2-Kiln-EMF.zip");
+    zip_of(&pkg, &zip);
+
+    let det = library::detect(&zip).unwrap();
+    let inv = det.inventory.as_ref().expect("inventory");
+    assert_eq!(inv.layout, DistributionLayout::ChainedCompanion, "{inv:#?}");
+    assert!(!inv.blocks_ready, "bcryptprimitives.dll must not block import: {inv:#?}");
+    assert!(inv.issues.is_empty(), "{inv:#?}");
+    assert!(!det.reason.contains("bcryptprimitives.dll"), "{}", det.reason);
+
+    let dirs = DataDirs::at(t.0.join("data"));
+    let report = library::import(&dirs, &[zip], &mut NoProgress).unwrap();
+    assert!(report.skipped.is_empty(), "{report:#?}");
+    let natives: Vec<_> = report.imported.iter().filter(|r| r.kind == ModKind::Native).collect();
+    assert_eq!(natives.len(), 1, "rusty_boot.dll + xinput1_4.dll should import as one native mod: {report:#?}");
+    let folder = library::path_of(&dirs, natives[0]).unwrap();
+    assert!(folder.join("rusty_boot.dll").is_file() && folder.join("xinput1_4.dll").is_file());
+    let emls: Vec<&str> = report
+        .imported
+        .iter()
+        .filter(|r| r.kind == ModKind::Eml)
+        .map(|r| r.id.as_str())
+        .collect();
+    assert!(emls.contains(&"rusty_core") && emls.contains(&"rusty_city"), "EML mods must import cleanly: {report:#?}");
+
+    // A genuinely missing custom companion DLL alongside bcryptprimitives.dll must still block the package.
+    let bad_pkg = t.0.join("WorldEdit-MissingCustom");
+    let bad_boot = build_test_dll_with_imports(
+        &["RustyBootInit"],
+        &[
+            ("bcryptprimitives.dll", &["ProcessPrng"]),
+            ("missing_rusty_runtime.dll", &["RustyRuntimeInit"]),
+        ],
+        b"synth-rusty-boot-missing",
+    );
+    put(&bad_pkg, "dinput8-chain.ini", b"[Chain]\nrusty_boot.dll\n");
+    put(&bad_pkg, "rusty_boot.dll", &bad_boot);
+    put(&bad_pkg, "xinput1_4.dll", &rusty_xinput);
+    eml_mod(&bad_pkg, "mods/rusty_core", "rusty_core", "Rusty Core");
+    let bad_zip = t.0.join("WorldEdit-MissingCustom.zip");
+    zip_of(&bad_pkg, &bad_zip);
+
+    let bad_det = library::detect(&bad_zip).unwrap();
+    let bad_inv = bad_det.inventory.as_ref().expect("bad inventory");
+    assert_eq!(bad_inv.layout, DistributionLayout::Incomplete, "{bad_inv:#?}");
+    assert!(bad_inv.blocks_ready);
+    assert!(
+        bad_det.reason.contains("missing_rusty_runtime.dll") && !bad_det.reason.contains("bcryptprimitives.dll"),
+        "must reject only the real missing custom DLL: {}",
+        bad_det.reason
+    );
+}
