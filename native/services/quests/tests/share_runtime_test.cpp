@@ -1343,6 +1343,22 @@ void post_idle_active_transitions() {
           evs[1].kind == KILN_KNOW_EVENT_CHANGED && evs[1].target == 1 && evs[1].id == 0x202u &&
           evs[1].old_value == 5u && evs[1].new_value == 0u);
 
+    // 10. Single-player registry with count == 0 and non-null blocks pointer must not read past nblocks (matches
+    //     player_block() bounds) and must clear slot 0 record/shadow state.
+    {
+        CHECK(g_rec_seen[0].load() && g_block_sh[0].valid && rb.valid == 1);
+        rr.single = 1;
+        rr.count = 0;
+        observe_records_idle(g_w.reg);
+        CHECK(!g_rec_seen[0].load());
+        g_rec_seen[0].store(true, std::memory_order_release);
+        tick.step = 12;
+        on_post(&tick, nullptr);
+        CHECK(!g_block_sh[0].valid && !g_rec_seen[0].load());
+        rr.single = 0;
+        rr.count = 1;
+    }
+
     L = saved_L;
     world_reset();
 }

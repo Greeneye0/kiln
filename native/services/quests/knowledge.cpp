@@ -1161,14 +1161,15 @@ void observe_records_idle(uintptr_t reg) {
     uint8_t single = 0;
     uintptr_t blocks = 0;
     uint64_t nblocks = 0;
-    if (!rd(reg + L.single, &single) || !rd(reg + L.blocks, &blocks) || !blocks ||
+    if (!rd(reg + L.single, &single) || !rd(reg + L.blocks, &blocks) ||
         !rd(reg + L.blocks + 8, &nblocks) || nblocks > 64)
         return;
     const uint32_t nb = single ? 1u : static_cast<uint32_t>(nblocks);
     for (uint32_t i = 0; i < nb; ++i) {
-        const uintptr_t b = blocks + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(L.stride);
+        const uintptr_t b =
+            (blocks && i < nblocks) ? blocks + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(L.stride) : 0;
         uint8_t valid = 0;
-        if (!rd(b + L.block_valid, &valid) || valid == 0) {
+        if (!b || !rd(b + L.block_valid, &valid) || valid == 0) {
             g_idle_rec_ver[i].store(0, std::memory_order_relaxed);
             g_rec_seen[i].store(false, std::memory_order_release);
             g_rec_mark_ver[i].store(0, std::memory_order_relaxed);
@@ -2104,14 +2105,15 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
         uint8_t single = 0;
         uintptr_t blocks = 0;
         uint64_t nblocks = 0;
-        const bool have_blocks = rd(reg + L.single, &single) && rd(reg + L.blocks, &blocks) && blocks &&
+        const bool have_blocks = rd(reg + L.single, &single) && rd(reg + L.blocks, &blocks) &&
                                  rd(reg + L.blocks + 8, &nblocks) && nblocks <= 64;
         const uint32_t nb = have_blocks ? (single ? 1u : static_cast<uint32_t>(nblocks)) : 0u;
         for (uint32_t i = 0; i < nb; ++i) {
             const KilnEntity e = i + 1;
-            const uintptr_t b = blocks + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(L.stride);
+            const uintptr_t b =
+                (blocks && i < nblocks) ? blocks + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(L.stride) : 0;
             uint8_t valid = 0;
-            const bool alive = rd(b + L.block_valid, &valid) && valid != 0;
+            const bool alive = b && rd(b + L.block_valid, &valid) && valid != 0;
             Shadow& sh = g_block_sh[i];
             if (!alive) {
                 if (sh.valid) sh = Shadow{};
