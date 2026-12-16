@@ -43,7 +43,11 @@ public sealed unsafe class RegistryReadsBackendTests : IDisposable
 
     private static readonly nint TableA = Table(&StatusA), TableB = Table(&StatusB);  // never freed (see above)
 
-    public RegistryReadsBackendTests() => RegistryReads.Reset();
+    public RegistryReadsBackendTests()
+    {
+        SpinWait.SpinUntil(() => !RegistryReads.IsRefreshing, TimeSpan.FromSeconds(5));
+        RegistryReads.Reset();
+    }
 
     public void Dispose()
     {
@@ -316,5 +320,179 @@ public sealed unsafe class RegistryReadsBackendTests : IDisposable
         Assert.Equal(expectedUtf8Length, System.Text.Encoding.UTF8.GetByteCount(text));
         Assert.Contains("\"result\":2000", text, StringComparison.Ordinal);
         return new WeakReference(text);
+    }
+
+    // Native copy-loop edge cases: growing BufferTooSmall, bogus high-bit lengths, Ok with len >= cap, empty Ok, and pooled With().
+    private const int GuardModeGrowing = 1, GuardModeHighBitOk = 2, GuardModeOverflowOk = 3, GuardModeEmptyOk = 4, GuardModeHighBitNotFound = 5, GuardModeEchoLen = 6;
+    private static int _guardMode;
+    private static int _guardCalls;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GuardReportJson(byte* output, nuint capacity, nuint* length)
+    {
+        Interlocked.Increment(ref _guardCalls);
+        return Volatile.Read(ref _guardMode) switch
+        {
+            GuardModeGrowing => ReturnGrowing(capacity, length),
+            GuardModeHighBitOk => ReturnLength(unchecked((nuint)(-1L)), KilnAbi.Ok, length),
+            GuardModeOverflowOk => ReturnLength(capacity, KilnAbi.Ok, length),
+            GuardModeEmptyOk => ReturnEmpty(output, capacity, length),
+            _ => KilnAbi.ErrUnavailable,
+        };
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GuardViewRead(NativeStr view, NativeStr id, NativeStr field, byte* output, nuint capacity, nuint* length)
+    {
+        Interlocked.Increment(ref _guardCalls);
+        return Volatile.Read(ref _guardMode) switch
+        {
+            GuardModeGrowing => ReturnGrowing(capacity, length),
+            GuardModeHighBitOk => ReturnLength(unchecked((nuint)(-1L)), KilnAbi.Ok, length),
+            GuardModeHighBitNotFound => ReturnLength(unchecked((nuint)(-1L)), KilnAbi.ErrNotFound, length),
+            GuardModeEchoLen => ReturnJsonNumber((int)(view.Len + id.Len + field.Len), output, capacity, length),
+            _ => KilnAbi.ErrUnavailable,
+        };
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int GuardReadMany(NativeStr view, NativeStr request, byte* output, nuint capacity, nuint* length)
+    {
+        Interlocked.Increment(ref _guardCalls);
+        return Volatile.Read(ref _guardMode) switch
+        {
+            GuardModeGrowing => ReturnGrowing(capacity, length),
+            GuardModeHighBitOk => ReturnLength(unchecked((nuint)(-1L)), KilnAbi.Ok, length),
+            _ => KilnAbi.ErrUnavailable,
+        };
+    }
+
+    private static int ReturnGrowing(nuint capacity, nuint* length)
+    {
+        *length = capacity + 64;
+        return KilnAbi.ErrBufferTooSmall;
+    }
+
+    private static int ReturnLength(nuint len, int rc, nuint* length)
+    {
+        *length = len;
+        return rc;
+    }
+
+    private static int ReturnEmpty(byte* output, nuint capacity, nuint* length)
+    {
+        *length = 0;
+        if (capacity > 0) output[0] = 0;
+        return KilnAbi.Ok;
+    }
+
+    private static int ReturnJsonNumber(int value, byte* output, nuint capacity, nuint* length)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        *length = (nuint)bytes.Length;
+        if (capacity < (nuint)bytes.Length + 1) return KilnAbi.ErrBufferTooSmall;
+        bytes.CopyTo(new Span<byte>(output, bytes.Length));
+        output[bytes.Length] = 0;
+        return KilnAbi.Ok;
+    }
+
+    private static nint GuardRegistryTable()
+    {
+        var t = (byte*)NativeMemory.AllocZeroed(88);
+        *(uint*)t = 88;
+        *(uint*)(t + 4) = 1;
+        *(delegate* unmanaged[Cdecl]<byte*, int>*)(t + 8) = &StatusA;
+        *(delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int>*)(t + 64) = &GuardReportJson;
+        return (nint)t;
+    }
+
+    private static nint GuardViewTable()
+    {
+        var t = (byte*)NativeMemory.AllocZeroed(64);
+        *(uint*)t = 64;
+        *(uint*)(t + 4) = 1;
+        *(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, NativeStr, byte*, nuint, nuint*, int>*)(t + 24) = &GuardViewRead;
+        *(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, nuint, nuint*, int>*)(t + 32) = &ViewSelect;
+        *(delegate* unmanaged[Cdecl]<NativeStr, NativeStr, byte*, nuint, nuint*, int>*)(t + 56) = &GuardReadMany;
+        return (nint)t;
+    }
+
+    private static readonly nint TableGuardRegistry = GuardRegistryTable();
+    private static readonly nint TableGuardViews = GuardViewTable();
+
+    [Fact]
+    public void Native_buffer_copy_guards_against_growing_loops_bogus_lengths_and_long_inputs()
+    {
+        var host = new FakeHost();
+        host.Services["kiln.registry"] = TableGuardRegistry;
+        host.Services["kiln.registry.view"] = TableGuardViews;
+        var backend = RegistryReads.Backend()!;
+
+        // 1. ReportUtf8 / Report: endlessly growing BufferTooSmall terminates after bounded retries
+        Volatile.Write(ref _guardMode, GuardModeGrowing);
+        Volatile.Write(ref _guardCalls, 0);
+        Assert.Equal(RegistryReads.Unavailable, backend.Report(out var growingReport));
+        Assert.Equal("", growingReport);
+        Assert.Equal(8, Volatile.Read(ref _guardCalls));
+
+        // 2. ReportUtf8: Ok with high-bit bogus length (-1 as nuint) -> Unavailable in 1 call (no negative-length crash)
+        Volatile.Write(ref _guardMode, GuardModeHighBitOk);
+        Volatile.Write(ref _guardCalls, 0);
+        Assert.Equal(RegistryReads.Unavailable, backend.Report(out _));
+        Assert.Equal(1, Volatile.Read(ref _guardCalls));
+
+        // 3. ReportUtf8: Ok with len == capacity (contract violation) -> Unavailable in 1 call
+        Volatile.Write(ref _guardMode, GuardModeOverflowOk);
+        Volatile.Write(ref _guardCalls, 0);
+        Assert.Equal(RegistryReads.Unavailable, backend.Report(out _));
+        Assert.Equal(1, Volatile.Read(ref _guardCalls));
+
+        // 4. ReportUtf8: Ok with len == 0 -> Ok with empty string
+        Volatile.Write(ref _guardMode, GuardModeEmptyOk);
+        Volatile.Write(ref _guardCalls, 0);
+        Assert.Equal(RegistryReads.Ok, backend.Report(out var emptyReport));
+        Assert.Equal("", emptyReport);
+        Assert.Equal(1, Volatile.Read(ref _guardCalls));
+
+        // 5. Text (via Advanced): endlessly growing BufferTooSmall terminates cleanly in 8 calls
+        Volatile.Write(ref _guardMode, GuardModeGrowing);
+        Volatile.Write(ref _guardCalls, 0);
+        Assert.Equal(RegistryReads.Unavailable, RegistryReads.Advanced("items", "game:a", "x", out _, out var why));
+        Assert.Contains("kept growing", why, StringComparison.Ordinal);
+        Assert.Equal(8, Volatile.Read(ref _guardCalls));
+
+        // 6. Text: Ok or NotFound with high-bit bogus length -> Unavailable in 1 call (no ArgumentOutOfRangeException)
+        Volatile.Write(ref _guardMode, GuardModeHighBitOk);
+        Volatile.Write(ref _guardCalls, 0);
+        Assert.Equal(RegistryReads.Unavailable, RegistryReads.Advanced("items", "game:a", "x", out _, out why));
+        Assert.Contains("exceeded the buffer", why, StringComparison.Ordinal);
+        Assert.Equal(1, Volatile.Read(ref _guardCalls));
+
+        Volatile.Write(ref _guardMode, GuardModeHighBitNotFound);
+        Volatile.Write(ref _guardCalls, 0);
+        Assert.Equal(RegistryReads.Unavailable, RegistryReads.Advanced("items", "game:a", "x", out _, out why));
+        Assert.Contains("too large", why, StringComparison.Ordinal);
+        Assert.Equal(1, Volatile.Read(ref _guardCalls));
+
+        // 7. With(): long inputs (> 169 chars) use pooled ArrayPool<byte> path and pass exact UTF-8 byte lengths
+        Volatile.Write(ref _guardMode, GuardModeEchoLen);
+        var longView = new string('v', 300);
+        var longId = new string('i', 400);
+        var longField = new string('f', 500);
+        Assert.Equal(RegistryReads.Ok, RegistryReads.Advanced(longView, longId, longField, out var echoed, out why));
+        Assert.Equal(1200, echoed!.GetValue<int>());
+
+        // 8. ReadManyUtf8: growing BufferTooSmall terminates in 8 calls; high-bit bogus Ok returns null in 1 call
+        Volatile.Write(ref _guardMode, GuardModeGrowing);
+        Volatile.Write(ref _guardCalls, 0);
+        Assert.Null(RegistryReads.AdvancedMany("template", ["game:a"], ["name"], out why));
+        Assert.Contains("kept growing", why, StringComparison.Ordinal);
+        Assert.Equal(8, Volatile.Read(ref _guardCalls));
+
+        Volatile.Write(ref _guardMode, GuardModeHighBitOk);
+        Volatile.Write(ref _guardCalls, 0);
+        Assert.Null(RegistryReads.AdvancedMany("template", ["game:a"], ["name"], out why));
+        Assert.Contains("exceeded the buffer", why, StringComparison.Ordinal);
+        Assert.Equal(1, Volatile.Read(ref _guardCalls));
     }
 }

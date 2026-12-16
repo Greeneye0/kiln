@@ -33,6 +33,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Unicode;
 
 // the test projects of the readers that have no friend row in Kiln.Api.csproj (they install RegistryReads.Override)
 [assembly: InternalsVisibleTo("Kiln.Quests.Tests")]
@@ -115,6 +116,7 @@ internal sealed class RegistryRows
     internal static RegistryRows? Parse(string json, ulong statusGeneration)
     {
         ArgumentNullException.ThrowIfNull(json);
+        if (json.Length == 0) return null;
         if (json.Length <= 340)
         {
             Span<byte> buf = stackalloc byte[Encoding.UTF8.GetMaxByteCount(json.Length)];
@@ -139,6 +141,8 @@ internal sealed class RegistryRows
     /// materializing <see cref="JsonNode"/> on demand.</summary>
     internal static RegistryRows? Parse(ReadOnlySpan<byte> utf8, ulong statusGeneration)
     {
+        if (utf8.IsEmpty || !Utf8.IsValid(utf8))
+            return null;
         try
         {
             var reader = new Utf8JsonReader(utf8);
@@ -224,7 +228,7 @@ internal sealed class RegistryRows
             }
             return null;
         }
-        catch (JsonException)
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
             return null;
         }
@@ -1013,6 +1017,11 @@ internal static unsafe class RegistryReads
     {
         if (v is not JsonValue j || j.GetValueKind() != System.Text.Json.JsonValueKind.Number) return null;
         if (j.TryGetValue(out double d)) return d;
+        if (j.TryGetValue(out long l)) return l;
+        if (j.TryGetValue(out ulong ul)) return ul;
+        if (j.TryGetValue(out float f)) return f;
+        if (j.TryGetValue(out int i)) return i;
+        if (j.TryGetValue(out decimal m)) return (double)m;
         return double.TryParse(j.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d)
             ? d : null;
     }
@@ -1138,35 +1147,33 @@ internal static unsafe class RegistryReads
         int rc;
         try
         {
-            if (b is NativeBackend nb)
+            try
             {
-                rc = nb.ReportUtf8(out rented, out utf8Len);
-            }
-            else
-            {
-                rc = b.Report(out var json);
-                if (rc == Ok)
+                if (b is NativeBackend nb)
                 {
-                    json ??= "";
-                    var byteCount = json.Length <= 340 ? Encoding.UTF8.GetMaxByteCount(json.Length) : Encoding.UTF8.GetByteCount(json);
-                    rented = byteCount > 0 ? ArrayPool<byte>.Shared.Rent(byteCount) : Array.Empty<byte>();
-                    utf8Len = byteCount > 0 ? Encoding.UTF8.GetBytes(json, rented) : 0;
+                    rc = nb.ReportUtf8(out rented, out utf8Len);
                 }
                 else
                 {
-                    utf8Len = 0;
+                    rc = b.Report(out var json);
+                    if (rc == Ok && !string.IsNullOrEmpty(json))
+                    {
+                        var byteCount = json.Length <= 340 ? Encoding.UTF8.GetMaxByteCount(json.Length) : Encoding.UTF8.GetByteCount(json);
+                        rented = ArrayPool<byte>.Shared.Rent(byteCount);
+                        utf8Len = Encoding.UTF8.GetBytes(json, rented);
+                    }
+                    else
+                    {
+                        utf8Len = 0;
+                    }
                 }
             }
-        }
-        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
-        {
-            if (rented is { Length: > 0 }) ArrayPool<byte>.Shared.Return(rented);
-            Volatile.Write(ref _readReport, 0);
-            LogOnce(LogLevel.Warn, $"registry reads: registry.json could not be read ({e.Message}): Kiln's catalogs show the game's own values");
-            return;
-        }
-        try
-        {
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+            {
+                Volatile.Write(ref _readReport, 0);
+                LogOnce(LogLevel.Warn, $"registry reads: registry.json could not be read ({e.Message}): Kiln's catalogs show the game's own values");
+                return;
+            }
             if (rc != Ok)  // before the stage's report (UNAVAILABLE): asked again at the next check
             {
                 Volatile.Write(ref _readReport, 0);
@@ -1218,28 +1225,37 @@ internal static unsafe class RegistryReads
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static ulong Round(ulong acc, ulong input)
         {
-            acc += input * p2;
-            acc = BitOperations.RotateLeft(acc, 31);
-            return acc * p1;
+            unchecked
+            {
+                acc += input * p2;
+                acc = BitOperations.RotateLeft(acc, 31);
+                return acc * p1;
+            }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static ulong MergeRound(ulong acc, ulong val)
         {
-            val = Round(0, val);
-            acc ^= val;
-            return acc * p1 + p4;
+            unchecked
+            {
+                val = Round(0, val);
+                acc ^= val;
+                return acc * p1 + p4;
+            }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static ulong Avalanche(ulong h)
         {
-            h ^= h >> 33;
-            h *= p2;
-            h ^= h >> 29;
-            h *= p3;
-            h ^= h >> 32;
-            return h;
+            unchecked
+            {
+                h ^= h >> 33;
+                h *= p2;
+                h ^= h >> 29;
+                h *= p3;
+                h ^= h >> 32;
+                return h;
+            }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1256,82 +1272,85 @@ internal static unsafe class RegistryReads
             return BitConverter.IsLittleEndian ? v : BinaryPrimitives.ReverseEndianness(v);
         }
 
-        var len = data.Length;
-        var offset = 0;
-        ref var start = ref MemoryMarshal.GetReference(data);
-
-        if (len >= 32)
+        unchecked
         {
-            var v1 = unchecked(p1 + p2);
-            var v2 = p2;
-            var v3 = 0UL;
-            var v4 = unchecked(0UL - p1);
-            var limit = len - 32;
-            do
+            var len = data.Length;
+            var offset = 0;
+            ref var start = ref MemoryMarshal.GetReference(data);
+
+            if (len >= 32)
             {
-                v1 = Round(v1, Read64(ref start, offset));
-                v2 = Round(v2, Read64(ref start, offset + 8));
-                v3 = Round(v3, Read64(ref start, offset + 16));
-                v4 = Round(v4, Read64(ref start, offset + 24));
-                offset += 32;
+                var v1 = p1 + p2;
+                var v2 = p2;
+                var v3 = 0UL;
+                var v4 = 0UL - p1;
+                var limit = len - 32;
+                do
+                {
+                    v1 = Round(v1, Read64(ref start, offset));
+                    v2 = Round(v2, Read64(ref start, offset + 8));
+                    v3 = Round(v3, Read64(ref start, offset + 16));
+                    v4 = Round(v4, Read64(ref start, offset + 24));
+                    offset += 32;
+                }
+                while (offset <= limit);
+
+                h0 = BitOperations.RotateLeft(v1, 1) + BitOperations.RotateLeft(v2, 7)
+                   + BitOperations.RotateLeft(v3, 12) + BitOperations.RotateLeft(v4, 18);
+                h0 = MergeRound(h0, v1);
+                h0 = MergeRound(h0, v2);
+                h0 = MergeRound(h0, v3);
+                h0 = MergeRound(h0, v4);
+
+                h1 = BitOperations.RotateLeft(v4, 3) + BitOperations.RotateLeft(v3, 11)
+                   + BitOperations.RotateLeft(v2, 19) + BitOperations.RotateLeft(v1, 29);
+                h1 = MergeRound(h1, v4 ^ p5);
+                h1 = MergeRound(h1, v2 ^ p3);
+                h1 = MergeRound(h1, v3 ^ p1);
+                h1 = MergeRound(h1, v1 ^ p2);
             }
-            while (offset <= limit);
+            else
+            {
+                h0 = p5;
+                h1 = p1 ^ p3;
+            }
 
-            h0 = BitOperations.RotateLeft(v1, 1) + BitOperations.RotateLeft(v2, 7)
-               + BitOperations.RotateLeft(v3, 12) + BitOperations.RotateLeft(v4, 18);
-            h0 = MergeRound(h0, v1);
-            h0 = MergeRound(h0, v2);
-            h0 = MergeRound(h0, v3);
-            h0 = MergeRound(h0, v4);
+            h0 += (ulong)len;
+            h1 += (ulong)len * p2;
 
-            h1 = BitOperations.RotateLeft(v4, 3) + BitOperations.RotateLeft(v3, 11)
-               + BitOperations.RotateLeft(v2, 19) + BitOperations.RotateLeft(v1, 29);
-            h1 = MergeRound(h1, v4 ^ p5);
-            h1 = MergeRound(h1, v2 ^ p3);
-            h1 = MergeRound(h1, v3 ^ p1);
-            h1 = MergeRound(h1, v1 ^ p2);
+            while (offset <= len - 8)
+            {
+                var k = Read64(ref start, offset);
+                h0 ^= Round(0, k);
+                h0 = BitOperations.RotateLeft(h0, 27) * p1 + p4;
+                h1 ^= Round(p3, k);
+                h1 = BitOperations.RotateLeft(h1, 23) * p2 + p5;
+                offset += 8;
+            }
+
+            if (offset <= len - 4)
+            {
+                var k = (ulong)Read32(ref start, offset);
+                h0 ^= k * p1;
+                h0 = BitOperations.RotateLeft(h0, 23) * p2 + p3;
+                h1 ^= k * p2;
+                h1 = BitOperations.RotateLeft(h1, 19) * p3 + p4;
+                offset += 4;
+            }
+
+            while (offset < len)
+            {
+                var b = Unsafe.Add(ref start, offset);
+                h0 ^= b * p5;
+                h0 = BitOperations.RotateLeft(h0, 11) * p1;
+                h1 ^= b * p4;
+                h1 = BitOperations.RotateLeft(h1, 13) * p3;
+                offset++;
+            }
+
+            h0 = Avalanche(h0);
+            h1 = Avalanche(h1 ^ BitOperations.RotateLeft(h0, 27));
         }
-        else
-        {
-            h0 = p5;
-            h1 = p1 ^ p3;
-        }
-
-        h0 += (ulong)len;
-        h1 += (ulong)len * p2;
-
-        while (offset + 8 <= len)
-        {
-            var k = Read64(ref start, offset);
-            h0 ^= Round(0, k);
-            h0 = BitOperations.RotateLeft(h0, 27) * p1 + p4;
-            h1 ^= Round(p3, k);
-            h1 = BitOperations.RotateLeft(h1, 23) * p2 + p5;
-            offset += 8;
-        }
-
-        if (offset + 4 <= len)
-        {
-            var k = (ulong)Read32(ref start, offset);
-            h0 ^= k * p1;
-            h0 = BitOperations.RotateLeft(h0, 23) * p2 + p3;
-            h1 ^= k * p2;
-            h1 = BitOperations.RotateLeft(h1, 19) * p3 + p4;
-            offset += 4;
-        }
-
-        while (offset < len)
-        {
-            var b = Unsafe.Add(ref start, offset);
-            h0 ^= b * p5;
-            h0 = BitOperations.RotateLeft(h0, 11) * p1;
-            h1 ^= b * p4;
-            h1 = BitOperations.RotateLeft(h1, 13) * p3;
-            offset++;
-        }
-
-        h0 = Avalanche(h0);
-        h1 = Avalanche(h1 ^ BitOperations.RotateLeft(h0, 27));
     }
 
     // ---- the preparation of the registry's values, never on the tick thread
@@ -1473,6 +1492,8 @@ internal static unsafe class RegistryReads
             return r >= 0;
         }
 
+        private const int MaxCopyAttempts = 8;
+        private static readonly int MaxCopyBytes = Array.MaxLength - 1024;
         private int _reportBytes = 4096;  // the buffer the last report needed: a report read again fits at the first call
 
         /// <summary>Reads raw UTF-8 registry.json bytes directly from native into a pooled buffer (caller must return
@@ -1482,30 +1503,33 @@ internal static unsafe class RegistryReads
             rented = null;
             length = 0;
             var cap = Math.Max(Volatile.Read(ref _reportBytes), 64);
-            var buf = ArrayPool<byte>.Shared.Rent(cap);
+            byte[]? buf = ArrayPool<byte>.Shared.Rent(cap);
             try
             {
-                while (true)
+                for (var attempt = 0; attempt < MaxCopyAttempts; attempt++)
                 {
                     nuint len = 0;
                     int rc;
                     fixed (byte* b = buf) rc = _r->ReportJson(b, (nuint)buf.Length, &len);
                     if (rc != Ok && rc != BufferTooSmall) return rc;
-                    if ((long)len < buf.Length)
+                    if (len < (nuint)buf.Length)
                     {
                         if (rc != Ok) return Unavailable;
-                        length = (int)len;
                         Volatile.Write(ref _reportBytes, (int)Math.Min(int.MaxValue / 2, Math.Max(4096L, (long)len + 4096L)));
+                        if (len == 0) return Ok;
+                        length = (int)len;
                         rented = buf;
                         buf = null;
                         return Ok;
                     }
-                    if (len > int.MaxValue - 1024) return Unavailable;
+                    if (rc != BufferTooSmall || len > (nuint)MaxCopyBytes || attempt + 1 == MaxCopyAttempts)
+                        return Unavailable;
                     var next = (int)len + 1024;
                     ArrayPool<byte>.Shared.Return(buf);
                     buf = null;
                     buf = ArrayPool<byte>.Shared.Rent(next);
                 }
+                return Unavailable;
             }
             finally
             {
@@ -1581,7 +1605,7 @@ internal static unsafe class RegistryReads
             }
             var v = Encoding.UTF8.GetBytes(view);
             var buf = new byte[Math.Max(Volatile.Read(ref _manyBytes), 64)];
-            while (true)
+            for (var attempt = 0; attempt < MaxCopyAttempts; attempt++)
             {
                 nuint len = 0;
                 int rc;
@@ -1590,53 +1614,77 @@ internal static unsafe class RegistryReads
                 fixed (byte* b = buf)
                     rc = _v->ReadMany(new NativeStr { Ptr = pv, Len = (nuint)v.Length }, new NativeStr { Ptr = pr, Len = (nuint)request.Length }, b,
                         (nuint)buf.Length, &len);
-                if ((long)len < buf.Length)
+                if (len < (nuint)buf.Length)
                 {
                     if (rc != Ok)
                     {
-                        reason = Encoding.UTF8.GetString(buf, 0, (int)len);
+                        reason = len > 0 ? Encoding.UTF8.GetString(buf, 0, (int)len) : "";
                         return rc == BufferTooSmall ? Unavailable : rc;
                     }
                     answer = buf.AsMemory(0, (int)len);
                     Volatile.Write(ref _manyBytes, (int)Math.Min(64L << 20, Math.Max(1L << 16, (long)len + 4096)));
                     return Ok;
                 }
-                if (len > int.MaxValue - 1024)
+                if (rc == Ok)
+                {
+                    reason = "the answer length exceeded the buffer";
+                    return Unavailable;
+                }
+                if (len > (nuint)MaxCopyBytes)
                 {
                     reason = "the answer is too large";
                     return Unavailable;
                 }
+                if (attempt + 1 == MaxCopyAttempts)
+                {
+                    reason = "the answer kept growing";
+                    return Unavailable;
+                }
                 buf = new byte[(int)len + 1024];  // kiln.registry.view copies the answer it made for the first call again
             }
+            reason = "the answer kept growing";
+            return Unavailable;
         }
 
         // An answer and, on a refusal, its reason: copied text that may need a second, larger call (kiln.registry.view copies the
         // answer it made for the first again, since 0.2.0-dev.32).
         private static int Text(Func<nint, nuint, nint, int> call, out string text, int first = 4096)
         {
-            var buf = ArrayPool<byte>.Shared.Rent(Math.Max(first, 64));
+            byte[]? buf = ArrayPool<byte>.Shared.Rent(Math.Max(first, 64));
             try
             {
-                while (true)
+                for (var attempt = 0; attempt < MaxCopyAttempts; attempt++)
                 {
                     nuint len = 0;
                     int rc;
                     fixed (byte* b = buf) rc = call((nint)b, (nuint)buf.Length, (nint)(&len));
-                    if ((long)len < buf.Length)
+                    if (len < (nuint)buf.Length)
                     {
                         text = len > 0 ? Encoding.UTF8.GetString(buf, 0, (int)len) : "";
                         return rc == BufferTooSmall ? Unavailable : rc;
                     }
-                    if (len > int.MaxValue - 1024)
+                    if (rc == Ok)
+                    {
+                        text = "the answer length exceeded the buffer";
+                        return Unavailable;
+                    }
+                    if (len > (nuint)MaxCopyBytes)
                     {
                         text = "the answer is too large";
                         return Unavailable;
                     }
+                    if (attempt + 1 == MaxCopyAttempts)
+                    {
+                        text = "the answer kept growing";
+                        return Unavailable;
+                    }
                     var next = (int)len + 1024;
                     ArrayPool<byte>.Shared.Return(buf);
-                    buf = null!;
+                    buf = null;
                     buf = ArrayPool<byte>.Shared.Rent(next);
                 }
+                text = "the answer kept growing";
+                return Unavailable;
             }
             finally
             {
@@ -1646,14 +1694,14 @@ internal static unsafe class RegistryReads
 
         private static int With(string a, Func<NativeStr, int> call)
         {
-            var max = Encoding.UTF8.GetMaxByteCount(a.Length);
-            if (max <= 512)
+            if (a.Length <= 169)
             {
-                Span<byte> buf = stackalloc byte[max];
+                Span<byte> buf = stackalloc byte[Encoding.UTF8.GetMaxByteCount(a.Length)];
                 var len = Encoding.UTF8.GetBytes(a, buf);
                 fixed (byte* p = buf) return call(new NativeStr { Ptr = p, Len = (nuint)len });
             }
-            var bytes = ArrayPool<byte>.Shared.Rent(max);
+            var byteCount = Encoding.UTF8.GetByteCount(a);
+            var bytes = ArrayPool<byte>.Shared.Rent(byteCount);
             try
             {
                 var len = Encoding.UTF8.GetBytes(a, bytes);

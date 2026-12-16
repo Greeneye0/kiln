@@ -259,7 +259,7 @@ public sealed class RegistryRowsTests
     [Fact]
     public void Report_hash_matches_xxh64_vectors_and_detects_single_byte_changes()
     {
-        // Official XXH64(seed = 0) test vectors for h0
+        // Official XXH64(seed = 0) test vectors for h0 (< 32 and >= 32 bytes)
         RegistryReads.ComputeReportHash([], out var emptyH0, out _);
         Assert.Equal(0xEF46DB3751D8E999UL, emptyH0);
 
@@ -268,6 +268,17 @@ public sealed class RegistryRowsTests
 
         RegistryReads.ComputeReportHash("abc"u8, out var abcH0, out _);
         Assert.Equal(0x44BC2CF5AD770999UL, abcH0);
+
+        RegistryReads.ComputeReportHash("Nobody inspects the spammish repetition"u8, out var longH0, out _);
+        Assert.Equal(0xFBCEA83C8A378BF1UL, longH0);
+
+        var seq64 = Enumerable.Range(0, 64).Select(i => (byte)i).ToArray();
+        RegistryReads.ComputeReportHash(seq64, out var seq64H0, out _);
+        Assert.Equal(0xF7C67301DB6713F0UL, seq64H0);
+
+        var seq101 = Enumerable.Range(0, 101).Select(i => (byte)i).ToArray();
+        RegistryReads.ComputeReportHash(seq101, out var seq101H0, out _);
+        Assert.Equal(0xE99038495F85381EUL, seq101H0);
 
         // Single-bit flip sensitivity across every tail/lane boundary
         foreach (var len in new[] { 1, 3, 4, 7, 8, 15, 31, 32, 33, 63, 64, 65, 1024 })
@@ -294,6 +305,7 @@ public sealed class RegistryRowsTests
         // Warm up JIT/caches once
         var warmup = RegistryRows.Parse(utf8, 4)!;
         Assert.NotNull(warmup);
+        RegistryReads.ComputeReportHash(utf8.AsSpan(0, 64), out _, out _);
 
         // Verify hash allocates 0 bytes on 12+ MiB payload
         var hashBefore = GC.GetAllocatedBytesForCurrentThread();
@@ -338,6 +350,188 @@ public sealed class RegistryRowsTests
         // Streaming parse must allocate far less than the raw JSON size (< 4 MiB for a > 10 MiB report; typically ~1 MiB)
         Assert.True(parseAlloc < 4L * 1024 * 1024,
             $"Expected streaming parse of {utf8.Length / (1024.0 * 1024.0):0.0} MiB report to allocate < 4 MiB, allocated {parseAlloc / (1024.0 * 1024.0):0.00} MiB");
+    }
+
+    [Fact]
+    public async Task Mutation_isolation_and_concurrent_reads_never_corrupt_snapshot()
+    {
+        const string json = """
+        {
+            "generation": 9,
+            "fields": [
+                {"registry":"items","id":"game:one","field":"meta","result":{"a":1,"tags":["x","y"]}},
+                {"registry":"items","id":"game:med","field":"f0","result":{"n":10}},
+                {"registry":"items","id":"game:med","field":"f1","result":[1,2,3]},
+                {"registry":"items","id":"game:med","field":"f2","result":true},
+                {"registry":"items","id":"game:big","field":"k0","result":{"v":0}},
+                {"registry":"items","id":"game:big","field":"k1","result":[10,20]},
+                {"registry":"items","id":"game:big","field":"k2","result":"hello"},
+                {"registry":"items","id":"game:big","field":"k3","result":3},
+                {"registry":"items","id":"game:big","field":"k4","result":4},
+                {"registry":"items","id":"game:big","field":"k5","result":5},
+                {"registry":"items","id":"game:big","field":"k6","result":6},
+                {"registry":"items","id":"game:big","field":"k7","result":7},
+                {"registry":"items","id":"game:big","field":"k8","result":8},
+                {"registry":"items","id":"game:big","field":"k9","result":null}
+            ]
+        }
+        """;
+
+        var rows = RegistryRows.Parse(json, 0)!;
+
+        // Caller mutating returned JsonObject / JsonArray must never corrupt cached snapshot
+        Assert.True(rows.TryGet("items", "game:one", "meta", out var obj1));
+        obj1!.AsObject()["a"] = 999;
+        obj1["tags"]!.AsArray().Add("mutated");
+        obj1.AsObject()["injected"] = true;
+
+        Assert.True(rows.TryGet("items", "game:one", "meta", out var obj2));
+        Assert.NotSame(obj1, obj2);
+        Assert.Equal(1, obj2!["a"]!.GetValue<int>());
+        Assert.Equal(2, obj2["tags"]!.AsArray().Count);
+        Assert.False(obj2.AsObject().ContainsKey("injected"));
+
+        // Entry indexer, Values, and GetEnumerator also return fresh isolated nodes
+        var med = rows.Entry("items", "game:med")!;
+        var arr1 = med["f1"]!.AsArray();
+        arr1.Clear();
+        Assert.Equal(3, med["f1"]!.AsArray().Count);
+        foreach (var v in med.Values)
+            if (v is JsonObject jo) jo["n"] = -1;
+        Assert.Equal(10, med["f0"]!["n"]!.GetValue<int>());
+
+        // Concurrent readers mutating their own returned nodes never race or corrupt state
+        var tasks = Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                Assert.True(rows.TryGet("items", "game:one", "meta", out var o));
+                Assert.Equal(1, o!["a"]!.GetValue<int>());
+                o.AsObject()["a"] = i;
+
+                var big = rows.Entry("items", "game:big")!;
+                var b0 = big["k0"]!.AsObject();
+                Assert.Equal(0, b0["v"]!.GetValue<int>());
+                b0["v"] = i;
+
+                var b1 = big["k1"]!.AsArray();
+                Assert.Equal(2, b1.Count);
+                b1.Add(i);
+
+                var seen = 0;
+                foreach (var kv in big)
+                {
+                    if (kv.Key == "k9") Assert.Null(kv.Value);
+                    seen++;
+                }
+                Assert.Equal(10, seen);
+            }
+        })).ToArray();
+        await Task.WhenAll(tasks);
+
+        // Snapshot remains pristine after all concurrent mutations
+        Assert.True(rows.TryGet("items", "game:big", "k0", out var finalK0));
+        Assert.Equal(0, finalK0!["v"]!.GetValue<int>());
+        Assert.True(rows.TryGet("items", "game:big", "k1", out var finalK1));
+        Assert.Equal(2, finalK1!.AsArray().Count);
+    }
+
+    [Fact]
+    public void Streaming_parse_handles_surrogates_escapes_whitespace_duplicates_large_slices_and_invalid_utf8()
+    {
+        // Escaped quotes, backslashes, surrogate pairs, leading/trailing whitespace, duplicate flags (last wins), dedicated >32 KiB slab
+        var largeString = new string('L', 40_000);
+        var json = "  \n\t " + $$$"""
+        {
+            "generation": 4,
+            "truncated": {"fields": 5},
+            "truncated": {"fields": 2, "fields": 0},
+            "fields": [
+                {"registry":"it\"em\\s","id":"game:\uD83D\uDE00\"q\"","field":"f\\1\uD83D\uDE00","result":"val \"q\" \\ \uD83D\uDE00"},
+                {"registry":"items","id":"game:unraw","field":"x","raw":true,"raw":null,"rawMap":"k","rawMap":null,"resultEntriesLeftOut":5,"resultEntriesLeftOut":null,"result":   42   },
+                {"registry":"items","id":"game:dupobj","field":"meta","result":{"a":1,"a":2}},
+                {"registry":"items","id":"game:bigslice","field":"blob","result":"{{{largeString}}}"},
+                {"registry":"items","id":"game:afterbig","field":"small","result":7}
+            ]
+        }
+        """ + "  \r\n ";
+
+        var rows = RegistryRows.Parse(json, 1)!;
+        Assert.NotNull(rows);
+        Assert.Equal(4ul, rows.Generation);
+        Assert.True(rows.Complete);
+        Assert.Equal(5, rows.Count);
+
+        Assert.True(rows.TryGet("it\"em\\s", "game:\U0001F600\"q\"", "f\\1\U0001F600", out var escRes));
+        Assert.Equal("val \"q\" \\ \U0001F600", escRes!.GetValue<string>());
+
+        Assert.True(rows.TryGet("items", "game:unraw", "x", out var unraw));
+        Assert.Equal(42, unraw!.GetValue<int>());
+
+        Assert.True(rows.TryGet("items", "game:dupobj", "meta", out var dupObj));
+        // Parity with .NET 10 JsonNode.Parse: nested JsonObject rejects duplicate keys on dictionary init
+        Assert.Throws<ArgumentException>(() => _ = dupObj!["a"]);
+
+        Assert.True(rows.TryGet("items", "game:bigslice", "blob", out var bigSlice));
+        Assert.Equal(largeString, bigSlice!.GetValue<string>());
+
+        Assert.True(rows.TryGet("items", "game:afterbig", "small", out var afterBig));
+        Assert.Equal(7, afterBig!.GetValue<int>());
+
+        // Unpaired surrogate escape in id / property name -> null (never throws InvalidOperationException on worker)
+        Assert.Null(RegistryRows.Parse("""{"fields":[{"registry":"items","id":"game:\uD800","field":"x","result":1}]}""", 1));
+        Assert.Null(RegistryRows.Parse("""{"fields":[{"\uD800":1,"registry":"items","id":"game:a","field":"x","result":1}]}""", 1));
+
+        // Invalid raw UTF-8 bytes in id, escaped id, or result -> null (never throws or poisons SlabStore)
+        var badIdBytes = Encoding.UTF8.GetBytes("""{"fields":[{"registry":"items","id":"game:X","field":"x","result":1}]}""");
+        badIdBytes[Array.IndexOf(badIdBytes, (byte)'X')] = 0xFF;
+        Assert.Null(RegistryRows.Parse(badIdBytes, 1));
+
+        var badEscIdBytes = Encoding.UTF8.GetBytes("""{"fields":[{"registry":"items","id":"game:\nX","field":"x","result":1}]}""");
+        badEscIdBytes[Array.IndexOf(badEscIdBytes, (byte)'X')] = 0xFF;
+        Assert.Null(RegistryRows.Parse(badEscIdBytes, 1));
+
+        var badResultBytes = Encoding.UTF8.GetBytes("""{"fields":[{"registry":"items","id":"game:a","field":"x","result":"X"}]}""");
+        badResultBytes[Array.IndexOf(badResultBytes, (byte)'X')] = 0xFF;
+        Assert.Null(RegistryRows.Parse(badResultBytes, 1));
+    }
+
+    [Fact]
+    public void Number_handles_all_numeric_types_and_edge_cases()
+    {
+        // Parsed JsonNode values
+        Assert.Equal(42.0, RegistryReads.Number(JsonNode.Parse("42")));
+        Assert.Equal(-7.5, RegistryReads.Number(JsonNode.Parse("-7.5")));
+        Assert.Equal((double)long.MaxValue, RegistryReads.Number(JsonNode.Parse("9223372036854775807")));
+        Assert.Equal((double)long.MinValue, RegistryReads.Number(JsonNode.Parse("-9223372036854775808")));
+        Assert.Equal((double)ulong.MaxValue, RegistryReads.Number(JsonNode.Parse("18446744073709551615")));
+        Assert.Equal(0.0015, RegistryReads.Number(JsonNode.Parse("1.5e-3")));
+        Assert.Equal(1e20, RegistryReads.Number(JsonNode.Parse("1e20")));
+        Assert.Equal(double.PositiveInfinity, RegistryReads.Number(JsonNode.Parse("1e500")));
+        Assert.Equal(double.NegativeInfinity, RegistryReads.Number(JsonNode.Parse("-1e500")));
+
+        // Directly constructed JsonValue primitives (used by tests and fakes)
+        Assert.Equal(123.0, RegistryReads.Number(JsonValue.Create(123)));
+        Assert.Equal((double)long.MaxValue, RegistryReads.Number(JsonValue.Create(long.MaxValue)));
+        Assert.Equal((double)ulong.MaxValue, RegistryReads.Number(JsonValue.Create(ulong.MaxValue)));
+        Assert.Equal(1.25, RegistryReads.Number(JsonValue.Create(1.25f)));
+        Assert.Equal(123.456, RegistryReads.Number(JsonValue.Create(123.456m)));
+        Assert.Equal((double)decimal.MaxValue, RegistryReads.Number(JsonValue.Create(decimal.MaxValue)));
+        Assert.Equal(5.0, RegistryReads.Number(JsonValue.Create((short)5)));
+        Assert.Equal(9.0, RegistryReads.Number(JsonValue.Create((byte)9)));
+        Assert.True(double.IsNaN(RegistryReads.Number(JsonValue.Create(double.NaN))!.Value));
+        Assert.Equal(double.PositiveInfinity, RegistryReads.Number(JsonValue.Create(double.PositiveInfinity)));
+        Assert.True(double.IsNaN(RegistryReads.Number(JsonValue.Create(float.NaN))!.Value));
+        Assert.Equal(double.NegativeInfinity, RegistryReads.Number(JsonValue.Create(float.NegativeInfinity)));
+
+        // Non-numbers (including numeric strings, matching prior behavior) -> null
+        Assert.Null(RegistryReads.Number(null));
+        Assert.Null(RegistryReads.Number(JsonNode.Parse("\"42\"")));
+        Assert.Null(RegistryReads.Number(JsonValue.Create("3.14")));
+        Assert.Null(RegistryReads.Number(JsonNode.Parse("true")));
+        Assert.Null(RegistryReads.Number(JsonValue.Create(false)));
+        Assert.Null(RegistryReads.Number(JsonNode.Parse("{}")));
+        Assert.Null(RegistryReads.Number(JsonNode.Parse("[]")));
     }
 
     private static byte[] BuildSyntheticKrWv6tReport(int fieldCount, out int expectedKept)
