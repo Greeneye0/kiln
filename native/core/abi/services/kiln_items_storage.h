@@ -91,12 +91,12 @@ extern "C" {
 /* ------------------------------------------------------------------------------------------------ limits ------- */
 
 #define KIS_MAX_SLOTS 64u          /* slots of one storage: 8 pages */
-#define KIS_MAX_PER_MOD 8u         /* registrations of one owner */
-#define KIS_MAX_SLOTS_PLAYER 256u  /* page-rounded capacity of all registrations: each charges roundup8(slots); at most 32 pages */
+#define KIS_MAX_PER_MOD 32u        /* registrations of one owner */
+#define KIS_MAX_SLOTS_PLAYER 1024u /* page-rounded capacity of all registrations: each charges roundup8(slots); at most 128 pages */
 #define KIS_MAX_FILTER_IDS 1024u   /* KilnStorageFilter.id_count */
-#define KIS_MAX_STORAGES 32u       /* distinct keys one character carries: registered and parked */
-#define KIS_MAX_ENTRIES 128u       /* entries of one capture or document */
-#define KIS_MAX_RECORDS 2048u      /* records of one capture or document */
+#define KIS_MAX_STORAGES 128u      /* distinct keys one character carries: registered and parked */
+#define KIS_MAX_ENTRIES 512u       /* entries of one capture or document */
+#define KIS_MAX_RECORDS 8192u      /* records of one capture or document */
 #define KIS_KEY_MAX 128u           /* bytes of a full key's buffer, NUL included */
 #define KIS_RECORD_MAX 64u         /* bytes of one item record (the game's writes at most 36 today) */
 
@@ -469,7 +469,7 @@ typedef struct KilnItemsStorageApi {
 
     /* Registers one storage for every player. Copies the definition (key, filter ids). One live registration per full
      * key; an owner holds at most KIS_MAX_PER_MOD. All registrations together charge at most KIS_MAX_SLOTS_PLAYER slots,
-     * each rounded up to an 8-slot page (at most 32 pages per player); def->slots remains the logical capacity.
+     * each rounded up to an 8-slot page (at most 128 pages per player); def->slots remains the logical capacity.
      * Players already restored get the key's holder in the next sim step (their parked records of the key go in).
      * INVALID_ARGUMENT: a bad size, key, slot count, death rule, flags or id list (unsorted, duplicates, too many), or the
      * key is registered already; UNAVAILABLE: a quota is full; REVOKED: the owner is gone. *out_handle != 0 on OK. */
@@ -495,7 +495,7 @@ typedef struct KilnItemsStorageApi {
      * BUFFER_TOO_SMALL with *out_count = needed; NOT_FOUND: no such connected player.
      * Set out[i].size first (out[0].size is enough). */
     KilnResult(KILN_CALL* list)(KilnEntity player, KilnStorageState* out, uint32_t capacity, uint32_t* out_count);
-    /* The oldest event with seq > after_seq (the queue keeps the newest 256). NOT_FOUND: none. Set out->size first. */
+    /* The oldest event with seq > after_seq (the queue keeps the newest 1024). NOT_FOUND: none. Set out->size first. */
     KilnResult(KILN_CALL* next_event)(uint64_t after_seq, KilnStorageEvent* out);
     /* Rebuilds every parked record of `key` (any reason) into `target`, in the next sim step: the player itself (its
      * backpack: Generic pages and the worn backpack's pages, never equipment or action bar) or an inventory owner (a

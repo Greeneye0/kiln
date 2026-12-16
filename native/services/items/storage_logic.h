@@ -488,7 +488,7 @@ class Model {
         if (r != registrations.end())
             e.handle = r->second.handle;
         events.push_back(e);
-        if (events.size() > 256)
+        if (events.size() > 1024)
             events.pop_front();
     }
     uint64_t last_event() const { return event_seq_; }

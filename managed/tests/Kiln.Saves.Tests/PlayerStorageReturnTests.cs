@@ -172,4 +172,43 @@ public sealed partial class PlayerStorageStoreTests
         store.Join(character, new EntityId(1), "elsewhere", PlayerStorageDocumentTests.Doc("client", 1001).Write(8), false);
         Assert.Equal("returned outside Kiln", persist.Parked!["mod:bag"]!["parkReason"]!.GetValue<string>());
     }
+
+    [Fact]
+    public void Carried_storage_over_64_KiB_up_to_128_KiB_is_not_dropped_by_CharacterSync_Validate()
+    {
+        using var h = new InstanceHarness();
+        var store = InstanceHarness.Store.Storage;
+        var persist = new Persist { JoinWitness = "big-carried" };
+        store.Native = persist;
+        try
+        {
+            var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+            var client = PlayerStorageDocumentTests.Doc("big-carried", 5);
+            client.Data["current"]!["storages"]!["mod:bag"]!["opaque"] = new string('x', 80 * 1024);
+            var storageJson = client.Write(8);
+            Assert.True(storageJson.Length is > 64 * 1024 and <= PlayerStorageDocument.MaxBytes);
+
+            var hidden = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+            var type = typeof(CharacterSync).GetNestedType("Session", BindingFlags.NonPublic)!;
+            var session = Activator.CreateInstance(type, hidden, null, [character, new EntityId(1), "storage player"], null)!;
+            type.GetField("ProgressAllowed", hidden)!.SetValue(session, true);
+            type.GetField("StorageTrusted", hidden)!.SetValue(session, true);
+            var offered = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal)
+            {
+                ["kiln-items"] = new(StringComparer.Ordinal) { ["storage"] = storageJson },
+                ["other-mod"] = new(StringComparer.Ordinal)
+                {
+                    ["ok"] = "{\"n\":1}",
+                    ["huge"] = "\"" + new string('y', 70 * 1024) + "\"",
+                },
+            };
+            var result = (CharResult)typeof(CharacterSync).GetMethod("Decide", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [session, 1L, offered])!;
+            Assert.True(result.Accepted);
+            Assert.DoesNotContain("kiln-items/storage", result.Dropped);
+            Assert.Contains("other-mod/huge", result.Dropped);
+            Assert.Single(persist.Restored!);
+        }
+        finally { store.Native = null; }
+    }
 }

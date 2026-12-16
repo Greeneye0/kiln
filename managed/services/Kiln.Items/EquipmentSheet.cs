@@ -9,7 +9,7 @@ internal readonly record struct EquipmentChoice(ItemId Item, int Count, int Leve
 internal sealed record EquipmentSheet(uint View, uint Seq, ExtraEquipmentSlotView[] Slots, EquipmentChoice[] Pack, ItemsStatus Result)
 {
     internal const ushort Id = 5;
-    internal const int MaxSlots = StorageNative.MaxStorages, MaxPack = 32 * 8; // Items.Read
+    internal const int MaxSlots = 32, MaxPack = 32 * 8; // 32 fits in EquipmentChoice.Fits (uint bitmask); Items.Read
     internal const int MaxBytes = 16 + MaxSlots * (StorageNative.KeyMax + 2 * EquipmentText.MaxBytes + 32) + MaxPack * 16;
 
     internal static void Encode(EquipmentSheet m, NetWriter w)
@@ -99,7 +99,10 @@ internal sealed record EquipmentSnapshot((ExtraEquipmentSlot Slot, InventorySlot
         if (slots.Length == 0) return Empty;
         List<(ExtraEquipmentSlot Slot, InventorySlot Cell)> ready = [];
         foreach (var slot in slots)
+        {
+            if (ready.Count == EquipmentSheet.MaxSlots) break;
             if (slot.Cell(player) is { } cell) ready.Add((slot, cell));
+        }
         if (ready.Count == 0) return Empty;
         List<InventorySlot> sources = [];
         List<EquipmentChoice> choices = [];

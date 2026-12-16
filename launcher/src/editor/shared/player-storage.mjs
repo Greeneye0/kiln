@@ -12,6 +12,8 @@ const revision = (v) => integer(v, Number.MAX_SAFE_INTEGER - 1, 'storage revisio
 // Thrown when the character on disk pairs with no storage copy: returning could duplicate or lose stacks.
 const UNPAIRED_RETURN = 'This character changed since Kiln last saw its storage';
 const MAX_RETURNS = 8;
+const MAX_BYTES = 128 * 1024;
+const MAX_STORAGES = 128;
 // Return markers ({revision, fromWitness, toWitness}) tell servers that items went back into this character outside
 // the game, so they hold their own copy instead of handing it back. Kiln.Saves reads them with the same rules.
 function returnsOf(doc) {
@@ -39,7 +41,7 @@ function documentOf(sidecar, id) {
   if (!object(sidecar) || sidecar.format !== 1 || guid(sidecar.character) !== guid(id)) throw new Error('Storage belongs to another character or format');
   const doc = sidecar.mods?.['kiln-items']?.storage;
   if (!object(doc) || guid(doc.character) !== guid(id)) throw new Error('Storage belongs to another character');
-  if (Buffer.byteLength(JSON.stringify(doc), 'utf8') > 65536) throw new Error('Storage document is too large');
+  if (Buffer.byteLength(JSON.stringify(doc), 'utf8') > MAX_BYTES) throw new Error('Storage document is too large');
   if (doc.v !== 1) throw new Error('This storage needs a newer Kiln version');
   revision(sidecar.revision); revision(doc.revision);
   if (!object(doc.current) || !Array.isArray(doc.history) || doc.history.length > 8) throw new Error('Invalid storage history');
@@ -84,7 +86,7 @@ function groupsOf(pair) {
       groups.push({ key, field, storage });
     }
   }
-  if (groups.length > 32) throw new Error('Too many player storages');
+  if (new Set(groups.map((g) => g.key)).size > MAX_STORAGES) throw new Error('Too many player storages');
   return groups;
 }
 function decoded(row) {
@@ -217,10 +219,10 @@ export async function planStorageReturn(c, sidecar, id, maxStackOf) {
   copy.revision = sidecar.revision + 1;
   revision(copy.revision);
   let bytes = Buffer.byteLength(JSON.stringify(nextDoc), 'utf8'), droppedPairs = 0;
-  while (bytes > 65536 && trimOldestHistoryPair(history)) {
+  while (bytes > MAX_BYTES && trimOldestHistoryPair(history)) {
     droppedPairs++; bytes = Buffer.byteLength(JSON.stringify(nextDoc), 'utf8');
   }
-  if (bytes > 65536) throw new Error('Storage is too large to return safely while keeping the original character pair');
+  if (bytes > MAX_BYTES) throw new Error('Storage is too large to return safely while keeping the original character pair');
   if (droppedPairs) console.info(`player-storage: ${id}: trimmed ${droppedPairs} old history pairs; ${bytes} bytes`);
   return { character, sidecar: copy, returned: returned.length, remaining, modItems, skipped };
 }

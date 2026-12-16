@@ -512,7 +512,10 @@ internal static class CharacterSync
                 if (s.ServerOwned && Array.IndexOf(CharacterStore.ReservedKeys, k) >= 0) continue;
                 keys++;
                 total += json.Length;
-                if (k.Length is 0 or > 200 || json.Length > _settings.MaxValueBytes || !IsJson(json))
+                var limit = mod == PlayerStorageStore.Mod && k == PlayerStorageStore.Key
+                    ? Math.Max(_settings.MaxValueBytes, PlayerStorageDocument.MaxBytes)
+                    : _settings.MaxValueBytes;
+                if (k.Length is 0 or > 200 || json.Length > limit || !IsJson(json))
                 {
                     dropped.Add($"{mod}/{k}");
                     continue;

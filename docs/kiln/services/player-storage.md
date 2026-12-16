@@ -28,10 +28,13 @@ mod id and key stable: saved records belong to that full key, not to the current
 
 - A key is 1–32 lowercase letters, digits, `.`, `_`, or `-`, starting with a letter or digit.
 - A storage has 1–64 slots, backed by 8-slot pages. The final page's padding is not extra public storage capacity.
-- Each mod may register at most 8 storages; all registrations together have a 256-slot page-rounded budget per player:
-  each counts its slots rounded up to 8, so at most 32 physical pages. Sixteen 9-slot storages fill that budget even
-  though they expose only 144 logical slots; a seventeenth is refused. Logical storage capacity does not change.
-- A character document has at most 32 distinct storage keys, including keys parked from absent mods.
+- Each mod may register at most 32 storages; all registrations together have a 1024-slot page-rounded budget per player
+  (at most 128 storages): each counts its slots rounded up to 8, so at most 128 physical pages. Sixty-four 9-slot
+  storages fill that budget even though they expose only 576 logical slots; a sixty-fifth is refused. Logical storage
+  capacity does not change. When a registration is refused for hitting the quota, the error message includes a
+  deterministic per-mod breakdown of allocated page-rounded slots and the requested slots (for example
+  `in use: alicerce 1024, grimoire 0; requested 16`).
+- A character document has at most 128 distinct storage keys, including keys parked from absent mods.
 - A filter's explicit or compiled allow list has at most 1024 distinct item ids.
 - Registration is allowed on any thread. A `StorageFilter.Where` needing an unloaded catalog waits for it, then compiles
   on the tick thread. A late registration restores eligible parked records for players already present.
@@ -131,8 +134,8 @@ If the join witness signals more main Generic pages than the game itself creates
 baseline), an unpaired arrival without a client copy resolving the uncertainty parks the server copy: a likely return
 outside Kiln is a conservative hold, never a delete.
 
-History retains at most 8 carried pairs and 32 server pairs, also bounded by encoded UTF-8 size: 64 KiB carried and
-256 KiB server. Equal contents can share witness aliases within those bounds. Byte trimming protects current contents,
+History retains at most 8 carried pairs and 32 server pairs, also bounded by encoded UTF-8 size: 128 KiB carried and
+1 MiB server. Equal contents can share witness aliases within those bounds. Byte trimming protects current contents,
 parked records, quarantine, and the newest history entry. Irreducible excess preserves the previous durable copy and
 reports degraded persistence rather than deleting items to fit.
 
@@ -269,6 +272,7 @@ before and is sent nothing):
 | 5 Sheet | server → client | view, seq, the outcome of the player's last pick, then up to 32 [extra equipment slots](../modding/inventory.md#extra-equipment-slots) (`ExtraEquipmentSlot.FullId` = `mod:slot`, display name, group, icon item, the item there with count and level), then up to 256 backpack choices (item, count, level, a mask of the slots it fits). Since 0.2.0-dev.33; a game without it ignores it |
 | 6 Pick | client → server | view and seq of the sheet shown, slot index, choice index (-1 takes the slot's item back to the backpack). Since 0.2.0-dev.33 |
 | 7 Ack | client → server | view, seq of the sheet the game applied. Since 0.2.0-dev.33 |
+| 8 Chunk | server → client | view, seq, part index, part count, length and slice of an Update whose encoded bytes exceed the channel's message limit (for example when `network.json` lowers `maxMessageBytes`). Reassembled whole and validated with message 1's rules; a game without it ignores it |
 
 - **Owner only, whole set, on change.** About four times a second the server builds each player's rows from their
   ready storages (any mod's, `Items.PlayerStorages.Of` + `Items.Read`) and sends that player the whole set when it
@@ -290,14 +294,16 @@ before and is sent nothing):
   kiln.items.client v3 `storage_cells`). A hosting game's own player's cells go straight into its own lookup. Both the
   server and the player need Kiln 0.2.0-dev.32.37 or later; with an older game the server's cells are ignored, and
   with an older server a newer game gets none.
-- **Limits, checked on the game before anything is applied** (a broken update is dropped whole): at most 32 storages,
-  1-64 slots each, 256 rows in all, keys of the `<mod id>:<name>` form (128 bytes at most), rows in slot order inside
-  the slots, no item 0, no count 0, nothing after the message but kiln.net's padding. An update is at most 8,185 bytes.
+- **Limits, checked on the game before anything is applied** (a broken update is dropped whole): at most 128 storages,
+  1-64 slots each, 1024 rows in all, keys of the `<mod id>:<name>` form (128 bytes at most), rows in slot order inside
+  the slots, no item 0, no count 0, nothing after the message but kiln.net's padding. An update is at most 32,665 bytes
+  (sent as message 1 when it fits the channel limit, or split into message 8 chunks when `network.json` lowers
+  `maxMessageBytes` below it).
   A sheet is refused whole when it has view or seq 0, an unknown outcome, more than 32 slots or 256 choices, a bad
   or repeated key, a label that is blank, holds a control character or is over 255 UTF-8 bytes, no icon, an item
   without a count (or a count without an item), a choice with no item, no count or a slot mask naming a slot the sheet
   lacks, or anything after it but kiln.net's padding. A sheet is at most 25,552 bytes; the channel's message limit is
-  the larger of the two, so a game with an older Kiln may log the drop of a large sheet.
+  the larger of the two, so a game with an older Kiln may log the drop of a large update or sheet.
 - **Equipment sheets.** In the same pass the server reads each player's extra equipment slots and the backpack items
   that fit them and sends that player the whole sheet when it differs from the last one sent, or after a pick finished.
   It is resent like an update until acknowledged (5 s, doubling to 60 s), so a game that ignores message 5 gets the

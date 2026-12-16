@@ -53,7 +53,7 @@ public sealed partial class PlayerStorageStoreTests
             store.Join(character, new EntityId(1), "join", PlayerStorageDocumentTests.Doc("join", 5).Write(8), true);
             h.Save(1);
             var big = new JsonArray();
-            for (var i = 0; i < 3000; i++)
+            for (var i = 0; i < 6000; i++)
                 big.Add(new JsonObject { ["storage"] = "mod:bag", ["record"] = Convert.ToBase64String(new byte[48]), ["raw"] = new string('x', 80) + i, ["reason"] = "test" });
             persist.Frozen = new("huge", PlayerStorageDocumentTests.Storages(2), null, big);
             OtherModData();

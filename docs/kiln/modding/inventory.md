@@ -695,8 +695,9 @@ private void RegisterCharm(ItemId charm)
   to leave. Both ends of a drag are in Kiln's panel. The vanilla inventory grid has its own drag handler.
   A host uses the same checks locally. A joined game needs the server's optional `kiln:storage` channel.
 - Slots exist only where player storage does: check `PlayerStorage.Available` first, as above, or
-  `RegisterEquipmentSlot` throws `KilnUnavailableException`. Each slot is one of the mod's 8 player storages and
-  takes one 8-slot page of the 256 slots all mods' storages share (32 pages). Exceeding the per-mod limit throws
+  `RegisterEquipmentSlot` throws `KilnUnavailableException`. Each slot is one of the mod's 32 player storages and
+  takes one 8-slot page of the 1024 slots all mods' storages share (128 pages; the Character sheet displays up to 32
+  extra equipment slots). Exceeding the per-mod limit throws
   `InvalidOperationException` immediately, including for pending slots. Exceeding the shared limit throws the
   same exception during immediate registration. If a `Where` filter must wait for the catalog, Kiln checks the
   shared limit on the server tick and logs a registration failure there.

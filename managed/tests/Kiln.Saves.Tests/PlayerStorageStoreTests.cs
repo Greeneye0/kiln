@@ -437,11 +437,12 @@ public sealed partial class PlayerStorageStoreTests
         try
         {
             var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+            var halfOver = PlayerStorageDocument.MaxBytes / 2 + 4096;
             var old = PlayerStorageDocumentTests.Doc("join", 1);
-            old.Data["current"]!["storages"]!["mod:bag"]!["opaque"] = new string('a', 36000);
+            old.Data["current"]!["storages"]!["mod:bag"]!["opaque"] = new string('a', halfOver);
             store.Join(character, new EntityId(1), "join", old.Write(8), true);
             var next = PlayerStorageDocumentTests.Storages(1);
-            next["mod:bag"]!["opaque"] = new string('b', 36000);
+            next["mod:bag"]!["opaque"] = new string('b', halfOver);
             persist.Frozen = new("new", next);
             h.Save(1);
             Assert.Null(store.Carried(character));
@@ -449,6 +450,27 @@ public sealed partial class PlayerStorageStoreTests
             var server = InstanceHarness.Store.FindBundle(PlayerStorageStore.Prefix + character.Text)!.Keys["storage"].Json!;
             Assert.True(System.Text.Encoding.UTF8.GetByteCount(server) > PlayerStorageDocument.MaxBytes);
             Assert.Equal("new", store.Read(character)!.Data["current"]!["witness"]!.GetValue<string>());
+        }
+        finally { store.Native = null; }
+    }
+
+    [Fact]
+    public void More_than_64_storage_keys_receive_distinct_InstanceData_bands()
+    {
+        using var h = new InstanceHarness();
+        var store = InstanceHarness.Store.Storage;
+        var regs = Enumerable.Range(0, 80).ToDictionary(i => $"m{i / 20}:bag{i}", _ => 8, StringComparer.Ordinal);
+        var holders = Enumerable.Range(0, 80).ToDictionary(i => $"m{i / 20}:bag{i}", i => new EntityId((uint)(2000 + i)), StringComparer.Ordinal);
+        var persist = new Persist { Definitions = regs };
+        foreach (var kv in holders) persist.Parts.Add(new(kv.Key, kv.Value));
+        store.Native = persist;
+        try
+        {
+            var character = new CharacterKey(1, PlayerStorageDocumentTests.Character);
+            store.Join(character, new EntityId(1), "join", null, true);
+            var slots = holders.Values.Select(holder => store.NormalizeInstance(new(holder, 0)).FlatSlot).ToHashSet();
+            Assert.Equal(80, slots.Count);
+            Assert.All(slots, s => Assert.True(s >= PlayerStorageStore.BandBase));
         }
         finally { store.Native = null; }
     }

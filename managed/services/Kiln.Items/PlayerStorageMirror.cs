@@ -24,13 +24,16 @@
 //   server -> client  Sheet   v1 (5): extra equipment and the matching backpack choices for this revision
 //   client -> server  Pick    v1 (6): view, revision and two indices. -1 returns to the backpack.
 //   client -> server  Ack     v1 (7): view and revision of the sheet the owner applied.
+//   server -> client  Chunk   v1 (8): one slice of a StorageMirrorUpdate when its encoded bytes exceed the channel's
+//                     MaxMessageBytes (e.g. a server with a lowered network.json maxMessageBytes); reassembled whole
+//                     and validated with the same rules as message 1. A game without it ignores message 8.
 //
 // Delivery: kiln.net can accept an update and lose it later, so the server sends the latest set again when the game has
 // not acknowledged it after 5 s, each wait twice the one before up to 60 s (a game that never answers costs one update
 // a minute). A view is one player's session on the server (a random nonzero id): the game drops an update of its view
 // older than the one it applied, and starts over when the view changes.
 //
-// Limits (the game drops an update that breaks them, whole): 32 storages, 64 slots each, 256 rows in all (Kiln's
+// Limits (the game drops an update that breaks them, whole): 128 storages, 64 slots each, 1024 rows in all (Kiln's
 // page budget per player), keys as Items.RegisterPlayerStorage makes them (128 bytes at most), item 0 or a count of 0
 // never. A pick is read only for a storage whose own mod called ProvideAmmo on the server, at most 4 a second per
 // player (8 at once), and checked like any request from a game: the storage is the sender's, the item is in it, it
@@ -192,6 +195,162 @@ internal sealed record StorageMirrorCells(uint View, uint Seq, StorageMirrorCell
     }
 }
 
+/// <summary>Server to client: one slice of a <see cref="StorageMirrorUpdate"/> whose encoded bytes exceed the channel's
+/// message limit (e.g. a server with a lowered <c>network.json</c> <c>maxMessageBytes</c>). Message 8; a game without it
+/// ignores it.</summary>
+internal sealed record StorageMirrorChunk(uint View, uint Seq, byte PartIndex, byte PartCount, byte[] Payload)
+{
+    public const ushort Id = 8;
+    public const int HeaderBytes = 4 + 4 + 1 + 1 + 2;
+    public const int MaxParts = 64;
+
+    public static void Encode(StorageMirrorChunk m, NetWriter w) =>
+        w.UInt32(m.View).UInt32(m.Seq).Byte(m.PartIndex).Byte(m.PartCount).UInt16(checked((ushort)m.Payload.Length)).Raw(m.Payload);
+
+    public static StorageMirrorChunk Decode(ref NetReader r)
+    {
+        var view = r.UInt32();
+        var seq = r.UInt32();
+        var index = r.Byte();
+        var count = r.Byte();
+        var length = r.UInt16();
+        if (view == 0 || seq == 0 || count is < 1 or > MaxParts || index >= count || length is < 1 or > StorageMirrorUpdate.MaxBytes)
+            throw new NetFormatException("kiln:storage chunk with invalid header");
+        var payload = r.Raw(length).ToArray();
+        StorageMirrorUpdate.Padding(ref r);
+        return new StorageMirrorChunk(view, seq, index, count, payload);
+    }
+
+    // kiln.net pads single-frame Data packets to a 4-byte boundary (DataHeader is 8 bytes); keep encoded payloads
+    // within the largest 4-byte multiple <= maxMessageBytes so receiver padding never trips the channel cap.
+    public static int WireLimit(int maxMessageBytes) =>
+        maxMessageBytes >= HeaderBytes + 4 ? maxMessageBytes & ~3 : maxMessageBytes;
+
+    public static StorageMirrorChunk[]? Split(ReadOnlySpan<byte> encoded, uint view, uint seq, int maxMessageBytes)
+    {
+        if (view == 0 || seq == 0 || encoded.Length == 0 || encoded.Length > StorageMirrorUpdate.MaxBytes || maxMessageBytes <= HeaderBytes)
+            return null;
+        var chunkSize = Math.Min(maxMessageBytes - HeaderBytes, ushort.MaxValue);
+        var count = (encoded.Length + chunkSize - 1) / chunkSize;
+        if (count > MaxParts) return null;
+        var parts = new StorageMirrorChunk[count];
+        for (var i = 0; i < count; i++)
+        {
+            var offset = i * chunkSize;
+            var len = Math.Min(chunkSize, encoded.Length - offset);
+            parts[i] = new StorageMirrorChunk(view, seq, (byte)i, (byte)count, encoded.Slice(offset, len).ToArray());
+        }
+        return parts;
+    }
+
+    public static StorageMirrorChunk[]? Split(StorageMirrorUpdate update, int maxMessageBytes)
+    {
+        var w = new NetWriter();
+        StorageMirrorUpdate.Encode(update, w);
+        return Split(w.WrittenSpan, update.View, update.Seq, maxMessageBytes);
+    }
+}
+
+/// <summary>Reassembles <see cref="StorageMirrorChunk"/> slices for one active (<c>View</c>, <c>Seq</c>) on the client,
+/// keeping total buffered bytes within <see cref="StorageMirrorUpdate.MaxBytes"/>.</summary>
+internal sealed class StorageMirrorChunkAssembler
+{
+    private readonly object _gate = new();
+    private uint _view, _seq;
+    private byte _count;
+    private byte[]?[]? _parts;
+    private int _received, _totalBytes;
+
+    public void Supersede(uint view, uint seq)
+    {
+        lock (_gate)
+        {
+            if (view != _view || seq >= _seq)
+            {
+                _view = view;
+                _seq = seq;
+                _count = 0;
+                _parts = null;
+                _received = 0;
+                _totalBytes = 0;
+            }
+        }
+    }
+
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _view = 0;
+            _seq = 0;
+            _count = 0;
+            _parts = null;
+            _received = 0;
+            _totalBytes = 0;
+        }
+    }
+
+    public StorageMirrorUpdate? Add(StorageMirrorChunk chunk)
+    {
+        if (chunk.View == 0 || chunk.Seq == 0 || chunk.PartCount is < 1 or > StorageMirrorChunk.MaxParts ||
+            chunk.PartIndex >= chunk.PartCount || chunk.Payload is not { Length: >= 1 and <= StorageMirrorUpdate.MaxBytes })
+            throw new NetFormatException("kiln:storage chunk with invalid header");
+        byte[]? assembled = null;
+        lock (_gate)
+        {
+            if (chunk.View == _view && chunk.Seq < _seq) return null;
+            if (chunk.View == _view && chunk.Seq == _seq && _parts is null) return null;
+            if (chunk.View != _view || chunk.Seq > _seq)
+            {
+                _view = chunk.View;
+                _seq = chunk.Seq;
+                _count = chunk.PartCount;
+                _parts = new byte[]?[chunk.PartCount];
+                _received = 0;
+                _totalBytes = 0;
+            }
+            else if (chunk.PartCount != _count)
+            {
+                _parts = null;
+                _count = 0;
+                _received = 0;
+                _totalBytes = 0;
+                throw new NetFormatException("kiln:storage chunk count mismatch");
+            }
+            if (_parts![chunk.PartIndex] is not null) return null;
+            if (chunk.Payload.Length > StorageMirrorUpdate.MaxBytes - _totalBytes)
+            {
+                _parts = null;
+                _count = 0;
+                _received = 0;
+                _totalBytes = 0;
+                throw new NetFormatException("kiln:storage chunked update exceeds limit");
+            }
+            _parts[chunk.PartIndex] = chunk.Payload;
+            _totalBytes += chunk.Payload.Length;
+            _received++;
+            if (_received < _count) return null;
+            assembled = new byte[_totalBytes];
+            var off = 0;
+            for (var i = 0; i < _count; i++)
+            {
+                var p = _parts[i]!;
+                p.CopyTo(assembled, off);
+                off += p.Length;
+            }
+            _parts = null;
+            _count = 0;
+            _received = 0;
+            _totalBytes = 0;
+        }
+        var r = new NetReader(assembled);
+        var update = StorageMirrorUpdate.Decode(ref r);
+        if (update.View != chunk.View || update.Seq != chunk.Seq)
+            throw new NetFormatException("kiln:storage chunk envelope does not match update header");
+        return update;
+    }
+}
+
 // ---- the copy on the player's game ----
 
 /// <summary>What a game holds of its player's storages: the rows of the last update it applied, by key. Any thread.</summary>
@@ -305,9 +464,26 @@ internal sealed class NetStorageMirrorLink(NetChannel? channel) : IStorageMirror
     public bool CanSend(EntityId player) =>
         channel != null && Network.PeerOf(player) is { State: NetPeerState.Ready } peer && peer.HasChannel(PlayerStorageMirror.ChannelName);
 
-    public bool Send(EntityId player, StorageMirrorUpdate update) =>
-        channel != null && Network.PeerOf(player) is { State: NetPeerState.Ready } peer && peer.HasChannel(PlayerStorageMirror.ChannelName) &&
-        channel.SendTo(peer, update);
+    public bool Send(EntityId player, StorageMirrorUpdate update)
+    {
+        if (channel == null || Network.PeerOf(player) is not { State: NetPeerState.Ready } peer ||
+            !peer.HasChannel(PlayerStorageMirror.ChannelName)) return false;
+        if (channel.MaxMessageBytes >= StorageMirrorUpdate.MaxBytes)
+            return channel.SendTo(peer, update);
+        // A server can lower network.json maxMessageBytes below StorageMirrorUpdate.MaxBytes: send message 1 when it
+        // fits (including 4-byte single-frame padding), else split into message 8 chunks each within the channel limit
+        // so NetChannel.Encode never throws and kiln.net never drops a padded frame.
+        var wireLimit = StorageMirrorChunk.WireLimit(channel.MaxMessageBytes);
+        var w = new NetWriter();
+        StorageMirrorUpdate.Encode(update, w);
+        if (w.Length <= wireLimit)
+            return channel.SendTo(peer, update);
+        var parts = StorageMirrorChunk.Split(w.WrittenSpan, update.View, update.Seq, wireLimit);
+        if (parts is null) return false;
+        foreach (var part in parts)
+            if (!channel.SendTo(peer, part)) return false;
+        return true;
+    }
 
     public bool SendCells(EntityId player, StorageMirrorCells cells) =>
         channel != null && Network.PeerOf(player) is { State: NetPeerState.Ready } peer && peer.HasChannel(PlayerStorageMirror.ChannelName) &&
@@ -384,6 +560,7 @@ internal static partial class PlayerStorageMirror
 
     /// <summary>This process's copy (a game client's, or a hosting game's own player's).</summary>
     internal static readonly StorageMirrorStore Store = new();
+    internal static readonly StorageMirrorChunkAssembler Chunks = new();
 
     /// <summary>Real time in ms; tests set their own.</summary>
     internal static Func<long> Clock = static () => Environment.TickCount64;
@@ -491,7 +668,9 @@ internal static partial class PlayerStorageMirror
                 .Register<EquipmentPick>(EquipmentPick.Id, EquipmentPick.Encode,
                     EquipmentPick.Decode, static (m, c) => HandleEquipment(c.Player, m), NetDirection.ToServer)
                 .Register<EquipmentAck>(EquipmentAck.Id, static (m, w) => w.UInt32(m.View).UInt32(m.Seq),
-                    EquipmentAck.Decode, static (m, c) => AckSheet(c.Player, m), NetDirection.ToServer);
+                    EquipmentAck.Decode, static (m, c) => AckSheet(c.Player, m), NetDirection.ToServer)
+                .Register<StorageMirrorChunk>(StorageMirrorChunk.Id, static (m, w) => StorageMirrorChunk.Encode(m, w),
+                    static (ref NetReader r) => StorageMirrorChunk.Decode(ref r), static (m, _) => OnChunk(m), NetDirection.ToClient);
             Network.Disconnected += static _ => ClientGone();
             lock (Gate)
             {
@@ -531,9 +710,32 @@ internal static partial class PlayerStorageMirror
         catch (Exception)
         {
         }
+        Chunks.Supersede(m.View, m.Seq);
         var changed = Store.Apply(m);
         _channel?.SendToServer(new StorageMirrorAck(m.View, m.Seq));
         if (changed is not null) Changed(changed);
+    }
+
+    internal static void OnChunk(StorageMirrorChunk m)
+    {
+        try
+        {
+            if (_link is { Hosting: true }) return;  // a hosting game fills its copy itself
+        }
+        catch (Exception)
+        {
+        }
+        StorageMirrorUpdate? assembled;
+        try
+        {
+            assembled = Chunks.Add(m);
+        }
+        catch (NetFormatException e)
+        {
+            Backend.Current.Log(0, LogLevel.Warn, $"kiln.items: dropped broken chunked storage update: {e.Message}");
+            return;
+        }
+        if (assembled is not null) OnUpdate(assembled);
     }
 
     // ---- the game's storage cells (GitHub #186) ----
@@ -634,6 +836,7 @@ internal static partial class PlayerStorageMirror
     {
         ApplySheet(null);
         ClearClientCells();
+        Chunks.Clear();
         try
         {
             Changed(Store.Clear());
@@ -1116,6 +1319,7 @@ internal static partial class PlayerStorageMirror
     {
         SheetPicks.Clear();
         ApplySheet(null);
+        Chunks.Clear();
         while (LocalPicks.TryDequeue(out _)) { }
         var local = Views.Values.Any(v => v.Local);
         Views.Clear();
@@ -1169,6 +1373,7 @@ internal static partial class PlayerStorageMirror
         SheetPicks.Clear();
         ApplySheet(null);
         while (LocalPicks.TryDequeue(out _)) { }
+        Chunks.Clear();
         Store.Clear();
         lock (CellsGate)
         {

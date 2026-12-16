@@ -92,6 +92,7 @@ fn valid_witness(w: &str) -> bool {
 }
 
 const MAX_RETURNS: usize = 8;
+const MAX_STORAGE_BYTES: usize = 128 * 1024;
 const UNPAIRED: &str = "this character changed since Kiln last saw its storage";
 
 /// The document's return markers `{revision, fromWitness, toWitness}`, checked as Kiln.Saves checks them. Servers
@@ -218,7 +219,7 @@ fn validate_pair(old: &Value, next: &Value, r: &ReturnRequest, id: &str) -> Resu
     if d["v"] != 1 || n["v"] != 1 || !same_guid(&d["character"], id) || !same_guid(&n["character"], id) {
         return Err(Error::invalid("storage is read-only or belongs to another character"));
     }
-    if serde_json::to_vec(n)?.len() > 65536 { return Err(Error::invalid("storage exceeds 64 KiB")); }
+    if serde_json::to_vec(n)?.len() > MAX_STORAGE_BYTES { return Err(Error::invalid("storage exceeds 128 KiB")); }
     if !valid_witness(&r.old_witness) || !valid_witness(&r.new_witness) || r.old_witness == r.new_witness || n["current"]["witness"] != r.new_witness {
         return Err(Error::invalid("invalid returned inventory witness"));
     }
@@ -626,5 +627,34 @@ mod tests {
             assert!(return_for_install(&f.install, &f.request).is_err()); RUNNING.with(|v| v.set(false));
             assert_eq!(std::fs::read(&f.target).unwrap(), f.request.expected_save); assert_eq!(f.sidecar(), f.request.expected_sidecar.as_bytes());
         }
+    }
+
+    #[test]
+    fn storage_return_accepts_documents_up_to_128_kib_and_refuses_larger() {
+        // Above the old 64 KiB cap (and within the 128 KiB carried cap): succeeds.
+        let mut f = Fixture::new();
+        let mut old = side_doc(f.request.expected_sidecar.as_bytes());
+        old["mods"]["kiln-items"]["storage"]["current"]["padding"] = json!("p".repeat(40_000));
+        f.set_expected_sidecar(&old.to_string());
+        f.planned(|doc| {
+            doc["current"]["padding"] = json!("p".repeat(40_000));
+            doc["history"][0]["padding"] = json!("p".repeat(40_000));
+        });
+        assert!(serde_json::to_vec(&serde_json::from_str::<serde_json::Value>(&f.request.storage).unwrap()).unwrap().len() > 65536);
+        return_for_install(&f.install, &f.request).expect("80+ KiB storage return should fit within 128 KiB");
+
+        // Over 128 KiB: refused without mutating save or sidecar.
+        let mut over = Fixture::new();
+        let mut old_over = side_doc(over.request.expected_sidecar.as_bytes());
+        old_over["mods"]["kiln-items"]["storage"]["current"]["padding"] = json!("p".repeat(70_000));
+        over.set_expected_sidecar(&old_over.to_string());
+        over.planned(|doc| {
+            doc["current"]["padding"] = json!("p".repeat(70_000));
+            doc["history"][0]["padding"] = json!("p".repeat(70_000));
+        });
+        let err = return_for_install(&over.install, &over.request).unwrap_err();
+        assert!(err.to_string().contains("128 KiB"), "{err}");
+        assert_eq!(std::fs::read(&over.target).unwrap(), over.request.expected_save);
+        assert_eq!(over.sidecar(), over.request.expected_sidecar.as_bytes());
     }
 }

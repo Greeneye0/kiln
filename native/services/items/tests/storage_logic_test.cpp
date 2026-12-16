@@ -500,7 +500,7 @@ int main(int argc, char** argv) {
     CHECK(locked.take(locked_tag, &held_copy) == KILN_OK && held_copy.captures[0].flags == KIS_CAPTURE_LOCKED &&
           held_copy.entries.empty());
     Model quota;
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < 16; ++i) {
         std::string key = "m:" + std::to_string(i);
         def.key = {key.data(), key.size()};
         def.slots = 64;
@@ -508,15 +508,69 @@ int main(int argc, char** argv) {
     }
     def.key = {"m:extra", 7};
     CHECK(quota.register_def(1, def, &handle) == KILN_ERR_UNAVAILABLE);
+    Model per_mod;
+    for (unsigned i = 0; i < KIS_MAX_PER_MOD; ++i) {
+        std::string key = "own:s" + std::to_string(i);
+        def.key = {key.data(), key.size()};
+        def.slots = 8;
+        CHECK(per_mod.register_def(1, def, &handle) == KILN_OK);
+    }
+    def.key = {"own:over", 8};
+    CHECK(per_mod.register_def(1, def, &handle) == KILN_ERR_UNAVAILABLE);
+    def.key = {"other:ok", 8};
+    CHECK(per_mod.register_def(2, def, &handle) == KILN_OK);
     Model rounded;
-    for (unsigned i = 0; i < 16; ++i) {
-        std::string key = "round" + std::to_string(i / 8) + ":s" + std::to_string(i);
+    for (unsigned i = 0; i < 64; ++i) {
+        std::string key = "round" + std::to_string(i / 32) + ":s" + std::to_string(i);
         def.key = {key.data(), key.size()};
         def.slots = 9;
-        CHECK(rounded.register_def(100 + i / 8, def, &handle) == KILN_OK);
+        CHECK(rounded.register_def(100 + i / 32, def, &handle) == KILN_OK);
     }
     def.key = {"round2:extra", 12};
     CHECK(rounded.register_def(102, def, &handle) == KILN_ERR_UNAVAILABLE);
+    Model many_storages;
+    for (unsigned i = 0; i < KIS_MAX_STORAGES; ++i) {
+        std::string key = "mod" + std::to_string(i / KIS_MAX_PER_MOD) + ":s" + std::to_string(i);
+        def.key = {key.data(), key.size()};
+        def.slots = 1;
+        CHECK(many_storages.register_def(200 + i / KIS_MAX_PER_MOD, def, &handle) == KILN_OK);
+    }
+    def.key = {"modx:over", 9};
+    CHECK(many_storages.register_def(299, def, &handle) == KILN_ERR_UNAVAILABLE);
+    // Restore and capture past old 32-storage / 2048-record caps, plus event ring > 256 up to 1024.
+    {
+        Model expanded;
+        auto ej = expanded.join(0, 88, {}, 42, 1);
+        std::vector<KilnStorageEntry> ents;
+        std::vector<KilnStorageRecord> recs;
+        for (unsigned s = 0; s < 40; ++s) {
+            std::string key = "big:bag" + std::to_string(s);
+            ents.push_back(stored_entry(key.c_str(), KIS_ENTRY_LIVE, 64, 0, static_cast<uint32_t>(recs.size()), 64));
+            for (uint16_t slot = 0; slot < 64; ++slot)
+                recs.push_back(stored(slot, 500 + s, 1));
+        }
+        KilnStorageDoc big{};
+        big.size = sizeof big;
+        big.source = KIS_SOURCE_SERVER;
+        big.account = 88;
+        big.entry_count = static_cast<uint32_t>(ents.size());
+        big.record_count = static_cast<uint32_t>(recs.size());
+        big.entries = ents.data();
+        big.records = recs.data();
+        CHECK(expanded.restore(0, ej, big) == KILN_OK);
+        auto btag = expanded.begin_batch(1, 1, 1);
+        expanded.capture(0, 42, expanded.players.at(0).entries, false, 0);
+        expanded.complete();
+        Frozen big_frozen{};
+        CHECK(expanded.take(btag, &big_frozen) == KILN_OK && !(big_frozen.header.flags & KIS_BATCH_REFUSED) &&
+              big_frozen.entries.size() == 40 && big_frozen.records.size() == 2560);
+        for (unsigned i = 0; i < 600; ++i)
+            expanded.event(KIS_EVENT_RESTORED);
+        CHECK(expanded.events.size() >= 600 && expanded.events.size() <= 1024);
+        for (unsigned i = 0; i < 600; ++i)
+            expanded.event(KIS_EVENT_RESTORED);
+        CHECK(expanded.events.size() == 1024);
+    }
     for (unsigned kind = 0; kind < 8; ++kind)
         for (unsigned field = 0; field < 4; ++field) {
             ClientActionLayout action{};

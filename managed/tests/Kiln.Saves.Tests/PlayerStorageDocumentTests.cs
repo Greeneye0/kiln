@@ -231,7 +231,7 @@ public sealed class PlayerStorageDocumentTests
         Assert.Throws<InvalidDataException>(() => PlayerStorageDocument.Read(new string(' ', PlayerStorageDocument.MaxBytes + 1), Character));
         var raw = Doc("a", 1).Data;
         var bags = raw["current"]!["storages"]!.AsObject();
-        for (var i = 0; i < 32; i++) bags["mod:b" + i] = Bag();
+        for (var i = 0; i < PlayerStorageDocument.MaxStorages; i++) bags["mod:b" + i] = Bag();
         var doc = PlayerStorageDocument.Read(raw.ToJsonString(), Character);
         Assert.Empty(doc.Data["current"]!["storages"]!.AsObject());
         Assert.Single(doc.Data["quarantine"]!.AsArray());
@@ -242,13 +242,56 @@ public sealed class PlayerStorageDocumentTests
     }
 
     [Fact]
+    public void Existing_documents_and_expanded_storage_budgets_round_trip_cleanly()
+    {
+        // Legacy pre-expansion document (1 storage, small size) remains 100% compatible.
+        var legacyJson = Doc("legacy-w", 7).Write(8);
+        var legacy = PlayerStorageDocument.Read(legacyJson, Character);
+        Assert.Equal(7, legacy.Revision);
+        Assert.Single(legacy.Data["current"]!["storages"]!.AsObject());
+
+        // Expanded budget: 40 storages (> old 32 cap) and 400 records (> old 256 cap) round-trip in carried & server docs.
+        var expanded = PlayerStorageDocument.Empty(Character);
+        var storages = new JsonObject();
+        for (var s = 0; s < 40; s++)
+        {
+            var records = new JsonArray();
+            for (var slot = 0; slot < 10; slot++) records.Add(Record(slot));
+            storages[$"mod{s / 10}:bag{s}"] = new JsonObject { ["slots"] = 16, ["records"] = records, ["refs"] = new JsonObject() };
+        }
+        expanded.Capture("expanded-w", 10, storages, new());
+        var carriedJson = expanded.Write(8);
+        var carried = PlayerStorageDocument.Read(carriedJson, Character);
+        Assert.Empty(carried.Data["quarantine"]!.AsArray());
+        Assert.Equal(40, carried.Data["current"]!["storages"]!.AsObject().Count);
+        Assert.Equal(400, carried.Data["current"]!["storages"]!.AsObject().Sum(kv => kv.Value!["records"]!.AsArray().Count));
+
+        // Server copy handles up to 128 storages and 1024 records cleanly within ServerMaxBytes.
+        var maxDoc = PlayerStorageDocument.Empty(Character);
+        var maxStorages = new JsonObject();
+        for (var s = 0; s < PlayerStorageDocument.MaxStorages; s++)
+        {
+            var records = new JsonArray();
+            for (var slot = 0; slot < 8; slot++) records.Add(Record(slot));
+            maxStorages[$"m{s / 32}:s{s}"] = new JsonObject { ["slots"] = 8, ["records"] = records, ["refs"] = new JsonObject() };
+        }
+        maxDoc.Capture("max-w", 11, maxStorages, new());
+        var serverJson = maxDoc.Write(32, PlayerStorageDocument.ServerMaxBytes);
+        var server = PlayerStorageDocument.Read(serverJson, Character, PlayerStorageDocument.ServerMaxBytes);
+        Assert.Empty(server.Data["quarantine"]!.AsArray());
+        Assert.Equal(PlayerStorageDocument.MaxStorages, server.Data["current"]!["storages"]!.AsObject().Count);
+        Assert.Equal(1024, server.Data["current"]!["storages"]!.AsObject().Sum(kv => kv.Value!["records"]!.AsArray().Count));
+    }
+
+    [Fact]
     public void Byte_budget_trims_old_pairs_but_keeps_newest_offline_return_history()
     {
         var doc = Doc("w0", 1);
+        var pad = PlayerStorageDocument.MaxBytes / 3;
         for (var i = 1; i <= 6; i++)
         {
             var bags = Storages();
-            bags["mod:bag"]!["opaque"] = new string((char)('a' + i), 21000);
+            bags["mod:bag"]!["opaque"] = new string((char)('a' + i), pad);
             doc.Capture("w" + i, (uint)i, bags, new());
         }
         doc.Data["returns"] = new JsonArray(new JsonObject { ["revision"] = doc.Revision, ["fromWitness"] = "w5", ["toWitness"] = "w6" });
@@ -278,10 +321,11 @@ public sealed class PlayerStorageDocumentTests
     [Fact]
     public void Current_plus_pinned_history_over_budget_refuses_without_mutating_document()
     {
+        var halfOver = PlayerStorageDocument.MaxBytes / 2 + 4096;
         var doc = Doc("before", 1);
-        doc.Data["current"]!["storages"]!["mod:bag"]!["opaque"] = new string('a', 36000);
+        doc.Data["current"]!["storages"]!["mod:bag"]!["opaque"] = new string('a', halfOver);
         var returned = Storages(1);
-        returned["mod:bag"]!["opaque"] = new string('b', 36000);
+        returned["mod:bag"]!["opaque"] = new string('b', halfOver);
         doc.Capture("after", 2, returned, new());
         var before = doc.Data.ToJsonString();
         Assert.Throws<InvalidDataException>(() => doc.Write(8));

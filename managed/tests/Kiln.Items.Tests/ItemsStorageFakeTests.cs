@@ -247,18 +247,18 @@ public sealed unsafe class ItemsStorageFakeTests : IDisposable
         Assert.Equal(StorageNative.InvalidArgument, RegisterRc(ModA, "a:b", 8, [5, 3]));  // ids must be sorted
         Register(ModA, "a:b", 8);
         Assert.Equal(StorageNative.InvalidArgument, RegisterRc(ModB, "a:b", 8));  // one live registration per key
-        for (var i = 0; i < 7; i++) Register(ModA, $"a:x{i}", 8);
-        Assert.Equal(StorageNative.Unavailable, RegisterRc(ModA, "a:x7", 8));  // 8 per owner
-        for (var i = 0; i < 3; i++) Register(ModB, $"b:big{i}", 64);  // 64 + 192 = 256 slots
-        Assert.Equal(StorageNative.Unavailable, RegisterRc(ModB, "b:one", 1));  // over 256 slots in all
+        for (var i = 0; i < StorageNative.MaxPerMod - 1; i++) Register(ModA, $"a:x{i}", 8);
+        Assert.Equal(StorageNative.Unavailable, RegisterRc(ModA, "a:over", 8));  // 32 per owner
+        for (var i = 0; i < 12; i++) Register(ModB, $"b:big{i}", 64);  // 256 + 768 = 1024 slots
+        Assert.Equal(StorageNative.Unavailable, RegisterRc(ModB, "b:one", 1));  // over 1024 slots in all
     }
 
     [Fact]
     public void RegistrationChargesWholeEightSlotPagesAcrossMods()
     {
-        // Sixteen 9-slot storages use 32 pages, although they expose only 144 logical slots.
-        for (var i = 0; i < 8; i++) Register(ModA, $"a:bag{i}", 9);
-        for (var i = 0; i < 8; i++) Register(ModB, $"b:bag{i}", 9);
+        // Sixty-four 9-slot storages use 128 pages, although they expose only 576 logical slots.
+        for (var i = 0; i < 32; i++) Register(ModA, $"a:bag{i}", 9);
+        for (var i = 0; i < 32; i++) Register(ModB, $"b:bag{i}", 9);
         Assert.Equal(StorageNative.Unavailable, RegisterRc(ModB + 1, "c:bag", 9));
     }
 
