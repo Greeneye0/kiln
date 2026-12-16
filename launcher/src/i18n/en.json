@@ -10062,6 +10062,7 @@
         "plugins": "Detected .asi plugins: {plugins}."
       },
       "community-libraries": {
+        "api": "These mods need a newer version of Kiln. Update Kiln or disable {mods}.",
         "title": "Community libraries need setup or attention",
         "text": "Community library packages require a verified Kiln bundle with matching host and API files, mods.community_libraries enabled in kiln/kiln.json, and compatible providers."
       },

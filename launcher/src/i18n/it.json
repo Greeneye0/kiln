@@ -9767,6 +9767,7 @@
         "plugins": "Plugin .asi rilevati: {plugins}."
       },
       "community-libraries": {
+        "api": "Queste mod richiedono una versione più recente di Kiln. Aggiorna Kiln o disattiva {mods}.",
         "title": "Le librerie della community richiedono configurazione o verifica",
         "text": "I pacchetti di librerie della community richiedono un pacchetto Kiln verificato con file host e API corrispondenti, mods.community_libraries abilitato in kiln/kiln.json e provider compatibili."
       },

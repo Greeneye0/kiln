@@ -190,6 +190,23 @@ describe("Kiln Doctor", () => {
     expect(doctorCanUndo({ ...base, action: "steam-verify", state: "waiting" })).toBe(false);
   });
 
+  test("an outdated library API identifies the affected mods in the player's language", () => {
+    const dir = new URL("../src/i18n/", import.meta.url);
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+      const table = flatten(JSON.parse(readFileSync(new URL(name, dir), "utf8")));
+      const tag = name.slice(0, -5);
+      const t = (key: string, ...values: unknown[]) => fill(table[key], values as Record<string, unknown>[], tag);
+      const message = doctorWords(t, {
+        id: "community-libraries", check: "community-libraries", level: "warning",
+        title: "Backend title", text: "Backend text", args: { reason: "api", mods: "orchard, harvester" },
+      });
+      expect(message.title, tag).toBe(table["doctor.finding.community-libraries.title"]);
+      expect(message.text, tag).toContain("orchard, harvester");
+      expect(message.text, tag).not.toContain("{");
+      expect(message.text, tag).not.toContain("Backend text");
+    }
+  });
+
   test("community-libraries reuses Rust per-reason wording when unlocalized and falls back cleanly", () => {
     const table = flatten(en);
     const t = (key: string, ...values: unknown[]) => fill(table[key], values as Record<string, unknown>[], "en");

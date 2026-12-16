@@ -8479,6 +8479,7 @@
         "plugins": "감지된 .asi 플러그인: {plugins}."
       },
       "community-libraries": {
+        "api": "이 모드에는 더 최신 버전의 Kiln이 필요합니다. Kiln을 업데이트하거나 {mods} 모드를 비활성화하세요.",
         "title": "커뮤니티 라이브러리에 설정 또는 확인이 필요합니다",
         "text": "커뮤니티 라이브러리 패키지는 일치하는 호스트 및 API 파일이 있는 검증된 Kiln 번들, kiln/kiln.json의 mods.community_libraries 활성화, 호환 가능한 공급자가 필요합니다."
       },

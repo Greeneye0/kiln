@@ -8218,6 +8218,7 @@
         "plugins": "検出された .asi プラグイン: {plugins}。"
       },
       "community-libraries": {
+        "api": "これらの Mod には新しいバージョンの Kiln が必要です。Kiln を更新するか、{mods} を無効にしてください。",
         "title": "コミュニティライブラリの設定または確認が必要です",
         "text": "コミュニティライブラリパッケージには、一致するホストおよび API ファイルを含む検証済み Kiln バンドル、kiln/kiln.json での mods.community_libraries の有効化、および互換プロバイダーが必要です。"
       },

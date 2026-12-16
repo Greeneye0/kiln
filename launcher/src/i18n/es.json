@@ -8407,6 +8407,7 @@
         "plugins": "Plugins .asi detectados: {plugins}."
       },
       "community-libraries": {
+        "api": "Estos mods necesitan una versión más reciente de Kiln. Actualiza Kiln o desactiva {mods}.",
         "title": "Las bibliotecas comunitarias necesitan configuración o revisión",
         "text": "Los paquetes de bibliotecas comunitarias requieren un paquete de Kiln verificado con archivos de host y API coincidentes, mods.community_libraries activado en kiln/kiln.json y proveedores compatibles."
       },
