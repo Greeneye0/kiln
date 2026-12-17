@@ -1541,6 +1541,31 @@ public sealed class InstanceMatcherTests
                 [I(10, Sword), I(11, Ring), I(12, Ring)], null, true, false, ordBand0),
             x => Assert.Equal(MatchKind.AttachExact, x.Kind));
 
+        // 3e. Mixed legacy (Order=0) and ordered (Order>0) witnesses in one holder:
+        //     - An ordered candidate (Order>0) is always treated as potentially newer than a legacy baseline (Order=0),
+        //       even in the same numeric domain with a smaller id.
+        //     - A legacy candidate (Order=0) against a cross-domain ordered baseline (Order>0) stays conservative (true).
+        var mixedOrderedCandidateStates = new Dictionary<uint, Witness>
+        {
+            [5] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),                                           // legacy Order=0
+            [2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)) with { Order = 1 },
+        };
+        var mixedOrderedCandidateRec = new MatchRecord(11, lantern.Stable, 5, Alt: [(2, 1025)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(mixedOrderedCandidateRec, mixedOrderedCandidateStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([mixedOrderedCandidateRec], mixedOrderedCandidateStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        var mixedCrossDomainStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),                                           // legacy Order=0
+            [join2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)) with { Order = 1 },
+        };
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(staleSaveVsJoin2Rec, mixedCrossDomainStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSaveVsJoin2Rec], mixedCrossDomainStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
         // 4. Blind/unlisted save involving storage must never attach via Rule 2 (active band shrink, cross-domain
         //    vanilla look-alike, partner temp return, or vanilla blind save with storage look-alike).
         var blindStorageStates = new Dictionary<uint, Witness> { [1] = Saw(true, (10, Sword), (1024, lantern)) };

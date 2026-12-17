@@ -1405,6 +1405,110 @@ public sealed class InstanceHardeningTests : IDisposable
         Assert.Empty(_h.Of<InstanceDataLostEvent>());
         Assert.Empty(_h.Parked());
     }
+
+    [Fact]
+    public void WitnessOrderValidationReloadAndLegacyCompat()
+    {
+        var w = _h.World;
+        var p = w.Join(Hero);
+        _h.Tag(w.Give(p, 10, Sword), 7);
+        _h.Tick();
+        _h.Save(1);
+        var scope = $"character-instances/{Hero.Text}/sword-mod";
+        var templateJson = _h.Bundle(1, scope)!.ToJsonString();
+
+        // 1. Corrupt/negative/overflow/type-mismatch witness "order" values are rejected by both ValidateHolders and Absorb
+        //    without leaving a partial HolderEntry behind.
+        string[] badOrders = ["-1", "18446744073709551615", "9223372036854775808", "18446744073709551616", "1.5", "\"42\""];
+        foreach (var bad in badOrders)
+        {
+            var doc = System.Text.Json.Nodes.JsonNode.Parse(templateJson)!.AsObject();
+            doc["holders"]![0]!["witness"]!["1"]!["order"] = System.Text.Json.Nodes.JsonNode.Parse(bad);
+            Assert.ThrowsAny<Exception>(() => InstanceStore.ValidateHolders(scope, doc));
+
+            Store.Instances.Clear();
+            Store.Instances.Absorb(scope, doc);
+            Assert.Empty(Store.Instances.Holders);
+        }
+
+        // 2. Legacy pre-33.11 save files without "order" load cleanly with Order == 0.
+        var legacyDoc = System.Text.Json.Nodes.JsonNode.Parse(templateJson)!.AsObject();
+        foreach (var (_, wit) in legacyDoc["holders"]![0]!["witness"]!.AsObject())
+            wit!.AsObject().Remove("order");
+        InstanceStore.ValidateHolders(scope, legacyDoc);
+        Store.Instances.Clear();
+        Store.Instances.Absorb(scope, legacyDoc);
+        var legacyEntry = Assert.Single(Store.Instances.Holders);
+        Assert.Equal(0UL, legacyEntry.WitnessOrder);
+        Assert.All(legacyEntry.Witness.Values, wit => Assert.Equal(0UL, wit.Order));
+
+        // 3. Reloading persisted Order initializes WitnessOrder >= max(Order) and advances Joins past any JoinIdBase witness
+        //    even when "joins" is omitted, so new witnesses after restart never reuse smaller Order or colliding join ids.
+        var persistedDoc = System.Text.Json.Nodes.JsonNode.Parse(templateJson)!.AsObject();
+        var holderObj = persistedDoc["holders"]![0]!.AsObject();
+        holderObj.Remove("joins");
+        var witObj = holderObj["witness"]!.AsObject();
+        witObj["1"]!["order"] = 42UL;
+        var join5Key = (InstanceStore.JoinIdBase | 5u).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        witObj[join5Key] = System.Text.Json.Nodes.JsonNode.Parse(witObj["1"]!.ToJsonString());
+        witObj[join5Key]!["order"] = 40UL;
+        InstanceStore.ValidateHolders(scope, persistedDoc);
+
+        Store.Instances.Clear();
+        Store.Instances.Absorb(scope, persistedDoc);
+        var reloaded = Assert.Single(Store.Instances.Holders);
+        Assert.Equal(42UL, reloaded.WitnessOrder);
+        Assert.Equal(5u, reloaded.Joins);
+        _h.Tick();
+        Assert.Equal(43UL, reloaded.WitnessOrder);
+        Assert.Equal(6u, reloaded.Joins);
+        Assert.Equal(43UL, reloaded.Witness[InstanceStore.JoinIdBase | 6u].Order);
+    }
+
+    [Fact]
+    public void PreInitBlindSaveIsDroppedOnJoinButUnreadableInitializedSaveBeforeFirstTickIsKept()
+    {
+        // 1. Pre-init (!Initialized) blind save before the inventory exists is safely dropped when TryBindPlayer runs.
+        var w = _h.World;
+        var p1 = w.Join(Hero);
+        w.Give(p1, 10, Sword);
+        w.Holders[p1.Value].Initialized = false;
+        _h.Save(1);
+        var entry = Assert.Single(Store.Instances.Holders, x => x.Key.Character == Hero);
+        Assert.Contains(entry.States, st => st.Id == 1 && st.SlotOf is null && st.PreInit);
+        w.Holders[p1.Value].Initialized = true;
+        _h.Tick();
+        Assert.DoesNotContain(entry.States, st => st.Id == 1);
+
+        // 2. Real unreadable (KilnUnavailableException) save while inventory IS initialized before first Tick() must
+        //    NOT be dropped by TryBindPlayer, so twins swapped during that blind save are set aside instead of swapped.
+        w.SendCharacter(p1);
+        w.Leave(p1);
+        _h.Tick();
+
+        var p2 = w.Join(Hero);
+        var s1 = w.At(p2, 10);
+        var s2 = w.Give(p2, 11, Sword);
+        _h.Tag(s1, 11);
+        _h.Tag(s2, 22);
+        w.Swap(s1, s2);
+        w.Unreadable.Add(p2.Value);
+        _h.Save(2);
+        w.SendCharacter(p2); // Client holds Save 2's swapped twins
+        w.Unreadable.Clear();
+        w.Swap(s1, s2);      // Swapped back before first Tick()
+
+        _h.Tick();           // First TryBindPlayer of Visit 2 must KEEP Save 2 (PreInit == false)!
+        Assert.Contains(entry.States, st => st.Id == 2 && st.SlotOf is null && !st.PreInit);
+
+        w.Crash(p2);
+        _h.Tick();
+        var p3 = w.Join(Hero);
+        _h.Tick();
+        Assert.Null(_h.Count(w.At(p3, 10)));
+        Assert.Null(_h.Count(w.At(p3, 11)));
+        Assert.Equal(2, _h.Parked().Count(x => x.State == ParkedState.SetAside));
+    }
 }
 
 [Collection("instance data")]

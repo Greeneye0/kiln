@@ -573,17 +573,19 @@ internal static class InstanceMatcher
     /// <summary>Whether <paramref name="candidate"/> may be strictly newer than <paramref name="baseline"/>.
     /// When both witnesses carry a monotonic per-holder <see cref="Witness.Order"/>, ordering is exact even across
     /// interleaved world saves (&lt; <see cref="JoinIdBase"/>) and join/storage witnesses (&gt;= <see cref="JoinIdBase"/>).
-    /// Without explicit order (legacy saves or unordered unit witnesses), same-domain ids compare numerically, and
-    /// cross-domain pairs return <c>true</c> because save generations and join/storage ids are independent counters
-    /// and cannot prove one precedes the other.</summary>
+    /// In mixed legacy/ordered holders, an ordered candidate may always be newer than an unordered legacy baseline;
+    /// otherwise same-domain ids compare numerically and cross-domain pairs return <c>true</c> because save generations
+    /// and join/storage ids are independent counters and cannot prove one precedes the other.</summary>
     private static bool IsNewerObservation(uint candidate, uint baseline, IReadOnlyDictionary<uint, Witness> witnesses)
     {
         if (candidate == 0) return false;
         if (baseline == 0) return true;
         if (candidate == baseline) return false;
-        if (witnesses.TryGetValue(candidate, out var cw) && cw.Order > 0 &&
-            witnesses.TryGetValue(baseline, out var bw) && bw.Order > 0)
-            return cw.Order > bw.Order;
+        if (witnesses.TryGetValue(candidate, out var cw) && witnesses.TryGetValue(baseline, out var bw))
+        {
+            if (cw.Order > 0 && bw.Order > 0) return cw.Order > bw.Order;
+            if (cw.Order > 0) return true;
+        }
         var candJoin = candidate >= JoinIdBase;
         var baseJoin = baseline >= JoinIdBase;
         return candJoin != baseJoin || candidate > baseline;

@@ -181,7 +181,7 @@ internal sealed partial class SavedRecord
 /// with such a state is never attached by its slot). <paramref name="Known"/>: in a blind state, the items with data the
 /// save did read in this inventory (item entity -> flat slot), so that state's file holds them; the rest of its list is not
 /// known. Session memory: entity ids belong to this visit.</summary>
-internal sealed record InventoryState(uint Id, EntityId Entity, Dictionary<uint, int>? SlotOf, Dictionary<uint, int>? Known = null, ulong Visit = 0);
+internal sealed record InventoryState(uint Id, EntityId Entity, Dictionary<uint, int>? SlotOf, Dictionary<uint, int>? Known = null, ulong Visit = 0, bool PreInit = false);
 
 /// <summary>Who a holder is across sessions: a world holder's template and position, or a player's character.</summary>
 internal readonly record struct HolderKey(HolderKind Kind, Guid Template, WorldPosition Position, bool Mobile, CharacterKey Character)
@@ -1190,7 +1190,7 @@ internal sealed partial class InstanceStore
         }
     }
 
-    private bool TryBindPlayer(IInstanceWorld w, HolderEntry entry, EntityId entity, ulong visit, bool midVisit = false)
+    private bool TryBindPlayer(IInstanceWorld w, HolderEntry entry, EntityId entity, ulong visit)
     {
         if (RetiredVisit(entity, visit)) return false;
         Dictionary<int, EntityId>? storageHolders = null;
@@ -1206,7 +1206,7 @@ internal sealed partial class InstanceStore
         // gone. Settled only when the items are as the loader made them (else the read may not be the file).
         var id = JoinIdBase | (++entry.Joins & ~JoinIdBase);
         entry.Witness[id] = new Witness(items.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), asMade, ++entry.WitnessOrder);
-        entry.States.RemoveAll(st => st.Entity != entity || (visit != 0 && st.Visit != visit) || st.Id == id || (!midVisit && st.SlotOf is null));
+        entry.States.RemoveAll(st => st.Entity != entity || (visit != 0 && st.Visit != visit) || st.Id == id || st.PreInit);
         entry.States.Add(new InventoryState(id, entity, items.ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot), Visit: visit));
         Trim(entry);
         foreach (var i in items)
@@ -1226,12 +1226,13 @@ internal sealed partial class InstanceStore
 
     /// <summary>A save read a player's inventory (or could not: <paramref name="items"/> null, with the items it did read
     /// there in <paramref name="known"/>): one more state the client may bring back.</summary>
-    private static void AddState(HolderEntry e, uint id, EntityId entity, IReadOnlyList<InstanceItem>? items, Dictionary<uint, int>? known = null, ulong visit = 0)
+    private static void AddState(HolderEntry e, uint id, EntityId entity, IReadOnlyList<InstanceItem>? items, Dictionary<uint, int>? known = null, ulong visit = 0, bool preInit = false)
     {
-        // the second staging of a save replaces the first; a blind second staging keeps a first that read
-        if (items is null && e.States.Any(st => st.Id == id && st.SlotOf is not null)) return;
+        // the second staging of a save replaces the first; a blind second staging keeps a first that read, and a pre-init
+        // second staging never downgrades a real blind first staging
+        if (items is null && e.States.Any(st => st.Id == id && (st.SlotOf is not null || (preInit && !st.PreInit)))) return;
         e.States.RemoveAll(st => st.Id == id);
-        e.States.Add(new InventoryState(id, entity, items?.ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot), items is null ? known : null, visit));
+        e.States.Add(new InventoryState(id, entity, items?.ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot), items is null ? known : null, visit, items is null && preInit));
         Trim(e);
     }
 
@@ -1821,7 +1822,8 @@ internal sealed partial class InstanceStore
                     if (node is JsonObject witness)
                     {
                         _ = witness["settled"]?.GetValue<bool>();
-                        _ = witness["order"]?.GetValue<ulong>();
+                        if (witness["order"] is { } orderNode && orderNode.GetValue<ulong>() > long.MaxValue)
+                            throw new InvalidDataException("invalid witness order");
                     }
                     var items = node as JsonArray ?? node?["items"] as JsonArray ?? throw new InvalidDataException("missing witness items");
                     foreach (var item in items)
@@ -1874,6 +1876,23 @@ internal sealed partial class InstanceStore
         var crowdRadius = o["crowdRadius"]?.GetValue<double>();
         if (crowdRadius is { } crCheck && (!double.IsFinite(crCheck) || crCheck <= 0))
             throw new FormatException("invalid crowdRadius");
+        List<(uint Gen, Witness Witness)>? parsedWitnesses = null;
+        if (o["witness"] is JsonObject ws)
+        {
+            parsedWitnesses = [];
+            foreach (var (obs, node) in ws)
+            {
+                if (!uint.TryParse(obs, out var g)) continue;
+                var order = node is JsonObject woOrder ? woOrder["order"]?.GetValue<ulong>() ?? 0 : 0;
+                if (order > long.MaxValue) throw new FormatException("invalid witness order");
+                // { "settled": bool, "items": [...] }; a bare list (an earlier writer) counts as not settled
+                var list = node as JsonArray ?? node?["items"] as JsonArray ?? throw new FormatException("witness without items");
+                var settled = node is JsonObject wo && (wo["settled"]?.GetValue<bool>() ?? false);
+                var entries = list.Select(e => e as JsonArray ?? throw new FormatException("witness entry"))
+                    .Select(e => new WitnessEntry(e[0]!.GetValue<int>(), ReadFields(e, 1))).ToList();
+                parsedWitnesses.Add((g, new Witness(entries, settled, order)));
+            }
+        }
         var h = _holders.FirstOrDefault(x => x.Key.Same(key));
         if (h is null) _holders.Add(h = new HolderEntry { Key = key });
         h.Name ??= ho["name"]?.GetValue<string>();
@@ -1894,22 +1913,17 @@ internal sealed partial class InstanceStore
         h.Aside ??= o["aside"]?.GetValue<string>();
         h.LastWitness = Math.Max(h.LastWitness, o["last"]?.GetValue<uint>() ?? 0);
         h.Joins = Math.Max(h.Joins, o["joins"]?.GetValue<uint>() ?? 0);
-        if (o["witness"] is JsonObject ws)
-            foreach (var (obs, node) in ws)
+        if (parsedWitnesses is not null)
+            foreach (var (g, witness) in parsedWitnesses)
             {
-                if (!uint.TryParse(obs, out var g)) continue;
-                var order = node is JsonObject woOrder ? woOrder["order"]?.GetValue<ulong>() ?? 0 : 0;
-                h.WitnessOrder = Math.Max(h.WitnessOrder, order);
+                if (g >= JoinIdBase) h.Joins = Math.Max(h.Joins, g & ~JoinIdBase);
+                h.WitnessOrder = Math.Max(h.WitnessOrder, witness.Order);
                 if (h.Witness.TryGetValue(g, out var existing))
                 {
-                    if (existing.Order == 0 && order != 0) h.Witness[g] = existing with { Order = order };
+                    if (existing.Order == 0 && witness.Order != 0) h.Witness[g] = existing with { Order = witness.Order };
                     continue;
                 }
-                // { "settled": bool, "items": [...] }; a bare list (an earlier writer) counts as not settled
-                var list = node as JsonArray ?? node?["items"] as JsonArray ?? throw new FormatException("witness without items");
-                var settled = node is JsonObject wo && (wo["settled"]?.GetValue<bool>() ?? false);
-                h.Witness[g] = new Witness(list.Select(e => e as JsonArray ?? throw new FormatException("witness entry"))
-                    .Select(e => new WitnessEntry(e[0]!.GetValue<int>(), ReadFields(e, 1))).ToList(), settled, order);
+                h.Witness[g] = witness;
             }
         if (o["records"] is not JsonArray records) return;
         foreach (var rn in records)
@@ -2188,6 +2202,7 @@ internal sealed partial class InstanceStore
                 if (character.IsNone || character.IsAccountOnly || RetiredVisit(entity, visit) || playersRead.Contains((entity.Value, character, visit))) continue;
                 var entry = EntryOfCharacter(character, create: true)!;
                 IReadOnlyList<InstanceItem>? list = null;
+                var preInit = false;
                 if (reads)
                 {
                     try
@@ -2203,6 +2218,14 @@ internal sealed partial class InstanceStore
                             // shutdown save in one step (a player's log, 2026-12-04: both at step 149740).
                             if (!w.HasInventory(entity)) continue;
                             list = null;
+                            var hadVisitState = (entry.IsBound && entry.Bound == entity && (visit == 0 || entry.BoundVisit == visit) && entry.Matched) ||
+                                                entry.States.Any(st => st.Entity == entity && (visit == 0 || st.Visit == visit) && !st.PreInit);
+                            if (!hadVisitState)
+                            {
+                                var ownInitialized = false;
+                                if (w is StorageInstanceWorld stw) stw.ReadPhysical(entity, out ownInitialized);
+                                preInit = !ownInitialized;
+                            }
                         }
                     }
                     catch (KilnUnavailableException)
@@ -2216,7 +2239,7 @@ internal sealed partial class InstanceStore
                     witnessed.Add(entry);
                     entry.LastWitness = gen;
                 }
-                AddState(entry, gen, entity, list, visit: visit);
+                AddState(entry, gen, entity, list, visit: visit, preInit: preInit);
             }
         }
 
@@ -2332,7 +2355,7 @@ internal sealed partial class InstanceStore
                 var holder = new HolderEntry
                 {
                     Key = h.Key, Name = h.Name, Missed = h.Missed, Crowded = h.Crowded, CrowdRadius = h.CrowdRadius, LegacyCrowded = h.LegacyCrowded, Aside = h.Aside,
-                    LastWitness = h.LastWitness, Joins = h.Joins,
+                    LastWitness = h.LastWitness, Joins = h.Joins, WitnessOrder = h.WitnessOrder,
                 };
                 foreach (var (generation, witness) in h.Witness)
                     holder.Witness[generation] = new Witness(witness.Entries.ToArray(), witness.Settled, witness.Order);

@@ -400,4 +400,116 @@ public sealed class StorageInstanceWorldTests
         Assert.True(entry.States[^1].Id >= InstanceStore.JoinIdBase);
         Assert.Contains(entry.States, st => st.Id == 5 && st.SlotOf is null);
     }
+
+    [Theory]
+    [InlineData(false)] // Deferred retry via Tick() after transient KilnUnavailableException during StorageRestored
+    [InlineData(true)]  // Sequential multi-band StorageRestored: first returns !initialized (clearing Matched), second succeeds
+    public void Mid_visit_deferred_storage_restore_preserves_blind_save_and_prevents_twin_swap(bool secondBandRetry)
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        using var h = new InstanceHarness();
+        var player = h.World.Join(InstanceHarness.Hero);
+        var s1 = h.World.Give(player, 10, sword);
+        var s2 = h.World.Give(player, 11, sword);
+        var holder = h.World.Chest(Guid.NewGuid(), default);
+        var ready = true;
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == holder ? new(player, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == player ? [player, holder] : [p], _ => ready);
+        h.Tag(s1, 11);
+        h.Tag(s2, 22);
+        h.Tick();
+        h.Save(1);
+
+        // Swap twins and take a blind save (Save 2) that the client receives, then swap back so live matches Save 1.
+        h.World.Swap(s1, s2);
+        h.World.Unreadable.Add(player.Value);
+        h.Save(2);
+        h.World.SendCharacter(player); // Client holds Save 2's swapped twins!
+        h.World.Unreadable.Clear();
+        h.World.Swap(s1, s2);
+
+        // Trigger mid-visit StorageRestored that fails/defers on first attempt and completes on retry.
+        if (secondBandRetry)
+        {
+            ready = false;
+            InstanceHarness.Store.Instances.StorageRestored(InstanceHarness.Hero, player); // !initialized -> Matched stays false
+            ready = true;
+            InstanceHarness.Store.Instances.StorageRestored(InstanceHarness.Hero, player); // second call sees Matched == false
+        }
+        else
+        {
+            h.World.Unreadable.Add(player.Value);
+            InstanceHarness.Store.Instances.StorageRestored(InstanceHarness.Hero, player); // KilnUnavailableException -> deferred
+            h.World.Unreadable.Clear();
+            h.Tick(); // JoinPlayers retries TryBindPlayer
+        }
+
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        Assert.Contains(entry.States, st => st.Id == 2 && st.SlotOf is null);
+
+        // Crash and rejoin with Save 2's file: twins MUST be set aside (never silently swapped to wrong data!).
+        h.World.Crash(player);
+        h.Tick();
+        var back = h.World.Join(InstanceHarness.Hero);
+        var holder2 = h.World.Chest(Guid.NewGuid(), default);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == holder2 ? new(back, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == back ? [back, holder2] : [p], _ => true);
+        h.Tick();
+        Assert.Null(h.Count(h.World.At(back, 10)));
+        Assert.Null(h.Count(h.World.At(back, 11)));
+        Assert.Equal(2, h.Parked().Count(p => p.State == ParkedState.SetAside));
+    }
+
+    [Fact]
+    public void StorageParked_with_zero_visit_preserves_bound_visit_and_isolates_reused_slot()
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        var lantern = Rec.Of(Rec.Can, level: 5);
+        using var h = new InstanceHarness();
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var bagItem = h.World.Give(p1, 10, sword);
+        var band = h.World.Chest(Guid.NewGuid(), default);
+        var storedItem = h.World.Give(band, 0, lantern);
+        var bandVisible = true;
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band ? new(p1, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p1 ? (bandVisible ? [p1, band] : [p1]) : [p], _ => true);
+        h.Tag(bagItem, 11);
+        h.Tag(storedItem, 22);
+        h.Tick();
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        var visit1 = entry.BoundVisit;
+        Assert.NotEqual(0UL, visit1);
+
+        // Simulate InstanceGame.Holder returning Visit == 0 when the player is leaving (p.InGame == false).
+        h.World.Holders[p1.Value].Identity = h.World.Holders[p1.Value].Identity with { Visit = 0 };
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p1, band, PlayerStorageStore.BandBase, "mod:bag");
+        Assert.Equal(visit1, entry.BoundVisit);
+        Assert.All(entry.States, st => Assert.Equal(visit1, st.Visit));
+        var visit1StateIds = entry.States.Select(st => st.Id).ToHashSet();
+
+        // Leave cleanly and rejoin Visit 2 on the exact same reused EntityId; save before Tick() must not leak Visit 1 states.
+        bandVisible = false;
+        h.World.Destroy(storedItem);
+        h.World.Holders.Remove(band.Value);
+        h.World.SendCharacter(p1);
+        h.World.Leave(p1);
+        h.Tick();
+
+        // Clear parked records so Tag(fresh) does not trigger MatchHolderOf->TryBindPlayer before Save(1), directly
+        // exercising Observe() while Visit 1's StorageParked state is still in entry.States on the same EntityId.
+        entry.Records.Clear();
+        var p2 = h.World.Join(InstanceHarness.Hero, reuseId: p1);
+        var fresh = h.World.Give(p2, 12, Rec.Of(Rec.Bow, level: 3));
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World, p => p, p => [p], _ => true);
+        h.Tag(fresh, 33);
+        h.Save(1);
+        var rec = h.Bundle(1, $"character-instances/{InstanceHarness.Hero.Text}/sword-mod")!["holders"]![0]!["records"]!
+            .AsArray().Single(r => r!["slot"]!.GetValue<int>() == 12)!;
+        Assert.Null(rec["alt"]); // No Visit 1 states leaked into Visit 2!
+        Assert.DoesNotContain(entry.States, st => st.Visit == 0);
+        Assert.True(visit1StateIds.Count >= 2);
+    }
 }
