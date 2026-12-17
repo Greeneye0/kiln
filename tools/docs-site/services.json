@@ -2228,6 +2228,10 @@
           "members": 4
         },
         {
+          "name": "visuals.held_glow",
+          "members": 2
+        },
+        {
           "name": "visuals.model_ref",
           "members": 1
         }

@@ -7757,7 +7757,7 @@
         },
         {
           "title": "Launcher vanilla-safety save guard and Doctor diagnostics",
-          "text": "Scans local worlds before launching Vanilla, rolling back to older Kiln builds, or uninstalling Kiln, warns when a save has grown past vanilla building memory with a one-click backup on Desktop and Steam Deck, and surfaces voxel-pool diagnostics in Doctor.",
+          "text": "Scans local worlds before launching Vanilla or rolling back to older Kiln builds, warns when a save has grown past vanilla building memory with a one-click backup on Desktop and Steam Deck, and surfaces voxel-pool diagnostics in Doctor.",
           "area": "launcher",
           "kind": "improved",
           "gamePending": true

@@ -317,6 +317,7 @@ struct TlsfVtable {
     void*(KILN_VSTORE_VCALL* get_flags)(void* self, void* out);
 };
 
+// kiln-game-value: kept: exact 5-slot Allocator vtable layout verified across 11/11 builds (docs/re/build.md §18)
 static_assert(sizeof(TlsfVtable) == 5 * sizeof(void*) && offsetof(TlsfVtable, alloc) == sizeof(void*) &&
               offsetof(TlsfVtable, free) == 2 * sizeof(void*));
 

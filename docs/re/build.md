@@ -1012,8 +1012,9 @@ TLSF arena + `32,768`-chunk initial map).
     `peak_pools`, `committed`, `peak_committed`, `capacity`). Extra-pool frees validate membership in `extraPools`,
     read exact `tlsf_block_size` (`[ptr - 8] & ~3`, verified at `C:0x4c2040` / `S:0x24dc10`), poison with `0x7f800bad`
     when `flags & 0x10`, call `build/TlsfFree`, and decrement `liveAllocCount` and `usedBytes`.
-  - `TlsfAllocator::destroy` `Before` marks teardown and drains active operations; `Observe` (after `destroyFixed`)
-    restores the original vtable, adjusts stats back, and `VirtualFree(MEM_RELEASE)`s every extra pool cleanly.
+  - `TlsfAllocator::destroy` `Before` closes and drains active operations, adjusts stats back, and
+    `VirtualFree(MEM_RELEASE)`s every extra pool before `destroyFixed`; `Observe` restores the original vtable after
+    `destroyFixed`.
 - **Verified RVAs (`1.0.2.4` and `1.0.2.5`, 11/11 unique):**
 
 | Build | `VoxelStoreCreate` | `TlsfAllocatorDestroy` | `TlsfAddPool` | `TlsfFree` | `AllocatorGetStats` | `VoxelUsedBudget` |

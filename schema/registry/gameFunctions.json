@@ -23898,7 +23898,7 @@
         }
       ],
       "returns": "opaquePtr",
-      "notes": "Before-hook marks teardown and drains active calls; Observe-hook restores the original vtable and VirtualFrees all Kiln-added dynamic pools after destroyFixed."
+      "notes": "Before-hook closes and drains active calls, adjusts stats back, and VirtualFrees all Kiln-added dynamic pools before destroyFixed; Observe-hook restores the original vtable after destroyFixed."
     },
     {
       "id": "build.voxelUsedBudget",
