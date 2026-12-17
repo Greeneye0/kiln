@@ -16,7 +16,7 @@
 //  - a lost WebGL context is built again when the driver gives it back (webglcontextrestored), instead of leaving the CSS
 //    arch in the shader's place until the launcher restarts.
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { FRAG, UNIFORMS, VERT, releaseWebGl, type Heat } from "../shell/Stage";
+import { FRAG, UNIFORMS, VERT, isContextLostSafe, releaseWebGl, type Heat } from "../shell/Stage";
 import { pageHidden, subscribePageHidden } from "../shell/pageHidden";
 
 /** Written by the Deck screens; read by the loop each frame. `heat` is the top bar's (the game's state, on every tab);
@@ -90,7 +90,7 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
     let last = performance.now(), lastDraw = 0, lastSize = "";
 
     const loop = (ms: number) => {
-      if (!gl || !canvas || tornDown || gl.isContextLost?.()) return;
+      if (!gl || !canvas || tornDown || isContextLostSafe(gl)) return;
       if (pageHidden()) { raf = 0; parked = true; return; }
       raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, Math.max(0.001, (ms - last) / 1000));
@@ -186,6 +186,8 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
       }
     };
     const failPermanent = (why: string, ctx: WebGLRenderingContext | null) => {
+      if (tornDown) return;
+      tornDown = true;
       dropContextListeners();
       dropActiveListeners();
       off(why);
@@ -203,7 +205,7 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
         failPermanent("no WebGL", null);
         return false;
       }
-      if (ctx.isContextLost?.()) {
+      if (isContextLostSafe(ctx)) {
         if (contextListeners) off("context lost");
         else failPermanent("context lost", null);
         return false;
@@ -224,7 +226,7 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
       if (!vs || !fs) {
         if (vs) ctx.deleteShader?.(vs);
         if (fs) ctx.deleteShader?.(fs);
-        if (ctx.isContextLost?.()) {
+        if (isContextLostSafe(ctx)) {
           if (contextListeners) off("context lost");
           else failPermanent("context lost", null);
           return false;
@@ -236,7 +238,7 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
       if (!p) {
         ctx.deleteShader?.(vs);
         ctx.deleteShader?.(fs);
-        if (ctx.isContextLost?.()) {
+        if (isContextLostSafe(ctx)) {
           if (contextListeners) off("context lost");
           else failPermanent("context lost", null);
           return false;
@@ -249,7 +251,7 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
         ctx.deleteProgram?.(p);
         ctx.deleteShader?.(vs);
         ctx.deleteShader?.(fs);
-        if (ctx.isContextLost?.()) {
+        if (isContextLostSafe(ctx)) {
           if (contextListeners) off("context lost");
           else failPermanent("context lost", null);
           return false;

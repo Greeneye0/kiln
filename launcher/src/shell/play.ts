@@ -67,20 +67,21 @@ function seedLaunch(qc: ReturnType<typeof useQueryClient>, gameId: string, again
     const now = playNow();
     const seed = seededLaunch(tl, now);
     // Play pressed or authoritative game transition happened meanwhile: do not revive a stale pending wait
-    if (seed == null || captureGameActiveEpoch(gameId) !== epoch || useLaunchMemo.getState().at[gameId] !== undefined || qc.isMutating({ mutationKey: ["launch_play"] }) > 0) return;
-    useLaunchMemo.setState((m) => ({ at: { ...m.at, [gameId]: seed.at }, mode: { ...m.mode, [gameId]: m.mode[gameId] ?? seed.mode } }));
+    if (seed == null || useLaunchMemo.getState().at[gameId] !== undefined || qc.isMutating({ mutationKey: ["launch_play"] }) > 0) return;
     const remaining = STEAM_WAIT_MS - (now - seed.at);
-    if (remaining > 0) markGameLaunchPending(gameId, remaining, { ifEpoch: epoch });
+    if (remaining <= 0 || !markGameLaunchPending(gameId, remaining, { ifEpoch: epoch })) return;
+    useLaunchMemo.setState((m) => ({ at: { ...m.at, [gameId]: seed.at }, mode: { ...m.mode, [gameId]: m.mode[gameId] ?? seed.mode } }));
   }).catch(() => {});
 }
 
 /** The window stops following the start it asked Steam for (its time and mode go): Play again. */
-function forgetLaunch(gameId: string) {
-  clearGameLaunchPending(gameId);
+function forgetLaunch(gameId: string, opts?: { ifEpoch?: number }): boolean {
+  if (!clearGameLaunchPending(gameId, opts)) return false;
   useLaunchMemo.setState((m) => {
     const drop = <T,>(r: Record<string, T>) => { const n = { ...r }; delete n[gameId]; return n; };
     return { at: drop(m.at), mode: drop(m.mode) };
   });
+  return true;
 }
 
 export interface PlayControl {
@@ -299,12 +300,14 @@ export function usePlayControl(): PlayControl {
     // the game may have come since the last status: then it is left alone, and its running views take over
     const epoch = captureGameActiveEpoch(gameId);
     const fresh = await api.gameStatus(gameId).catch(() => null);
-    if (fresh) qc.setQueryData(qk.gameStatus(gameId), fresh);
     if (fresh?.running) {
-      noteGameRunning(gameId, true, { flush: true, ifEpoch: epoch });
+      if (noteGameRunning(gameId, true, { flush: true, ifEpoch: epoch })) {
+        qc.setQueryData(qk.gameStatus(gameId), fresh);
+      }
       return;
     }
-    forgetLaunch(gameId);
+    if (!forgetLaunch(gameId, { ifEpoch: epoch })) return;
+    if (fresh) qc.setQueryData(qk.gameStatus(gameId), fresh);
     qc.setQueryData(["launch_progress", gameId], null);
     // the backend forgets the start too (its Steam step, its timings): no later launch_progress brings the wait back
     await api.launchEnd(gameId).catch(() => {});

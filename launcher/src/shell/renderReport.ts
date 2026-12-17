@@ -6,7 +6,7 @@
 // and one IPC call each; a failure is ignored.
 import * as api from "../api/commands";
 import type { FrameSample, PageRender } from "../api/commands";
-import { flatDrawing } from "./Stage";
+import { flatDrawing, isContextLostSafe } from "./Stage";
 import { pageHidden } from "./pageHidden";
 
 /** How long the frame sample runs (ms), and how long Play must have been up before it starts (the mouth's spring, the
@@ -34,23 +34,29 @@ export function frameStats(times: number[]): FrameSample | null {
 
 /** WebGL's version and renderer ("none" without it), from a throwaway context that is released at once. */
 export function webglName(doc: Document = document): string {
+  let canvas: HTMLCanvasElement | null = null;
+  let gl: WebGLRenderingContext | null = null;
   try {
-    const canvas = doc.createElement("canvas");
-    const gl = canvas.getContext("webgl");
-    if (!gl) {
-      canvas.width = 1;
-      canvas.height = 1;
-      return "none";
-    }
+    canvas = doc.createElement("canvas");
+    gl = canvas.getContext("webgl");
+    if (!gl) return "none";
     const dbg = gl.getExtension("WEBGL_debug_renderer_info");
     const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-    const name = `${gl.getParameter(gl.VERSION)} / ${renderer}`;
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
-    canvas.width = 1;
-    canvas.height = 1;
-    return name;
+    return `${gl.getParameter(gl.VERSION)} / ${renderer}`;
   } catch {
     return "none";
+  } finally {
+    if (gl) {
+      try {
+        if (!isContextLostSafe(gl)) gl.getExtension?.("WEBGL_lose_context")?.loseContext();
+      } catch {
+        // Ignore driver errors during throwaway probe teardown.
+      }
+    }
+    if (canvas) {
+      canvas.width = 1;
+      canvas.height = 1;
+    }
   }
 }
 

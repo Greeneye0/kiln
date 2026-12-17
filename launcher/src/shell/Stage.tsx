@@ -275,13 +275,23 @@ export interface GlResources {
   shaders?: readonly (WebGLShader | null | undefined)[];
 }
 
+/** Safely queries WebGLRenderingContext.isContextLost(), treating a throwing driver as lost. */
+export function isContextLostSafe(gl: WebGLRenderingContext | null): boolean {
+  if (!gl) return false;
+  try {
+    return !!gl.isContextLost?.();
+  } catch {
+    return true;
+  }
+}
+
 /** Explicitly releases WebGL GPU/ANGLE backing resources and shrinks the canvas to 1x1 so a game starting on a
  *  hybrid-GPU laptop never contends with a lingering WebGL context (KR-PQ84). Remove webglcontextlost/restored
  *  listeners BEFORE calling this so intentional loseContext() never triggers a spurious warning or restore loop. */
 export function releaseWebGl(gl: WebGLRenderingContext | null, canvas: HTMLCanvasElement | null, res: GlResources = {}) {
   if (gl) {
     try {
-      if (!gl.isContextLost?.()) {
+      if (!isContextLostSafe(gl)) {
         gl.useProgram?.(null);
         gl.bindBuffer?.(gl.ARRAY_BUFFER, null);
         if (res.buffer) gl.deleteBuffer?.(res.buffer);
@@ -421,7 +431,7 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
     };
 
     const loop = (ms: number) => {
-      if (!gl || !canvas || tornDown || gl.isContextLost?.()) return;
+      if (!gl || !canvas || tornDown || isContextLostSafe(gl)) return;
       if (pageHidden()) { raf = 0; parked = true; return; }
       raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, Math.max(0.001, (ms - last) / 1000));
@@ -534,6 +544,8 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       }
     };
     const failPermanent = (why: string, ctx: WebGLRenderingContext | null) => {
+      if (tornDown) return;
+      tornDown = true;
       dropContextListeners();
       dropActiveListeners();
       off(why);
@@ -552,7 +564,7 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
         failPermanent("no WebGL", null);
         return false;
       }
-      if (ctx.isContextLost?.()) {
+      if (isContextLostSafe(ctx)) {
         if (contextListeners) off("context lost");
         else failPermanent("context lost", null);
         return false;
@@ -603,7 +615,7 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
         built = build(FRAG);
       }
       if (typeof built === "string") {
-        if (ctx.isContextLost?.()) {
+        if (isContextLostSafe(ctx)) {
           if (contextListeners) off("context lost");
           else failPermanent("context lost", null);
           return false;

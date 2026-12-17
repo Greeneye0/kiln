@@ -2,7 +2,7 @@
 // explicit WebGL resource release (shell/Stage.tsx releaseWebGl).
 import { describe, expect, test } from "bun:test";
 import { createGameActiveController, GAME_EXIT_GRACE_MS } from "../src/shell/gameActive";
-import { releaseWebGl } from "../src/shell/Stage";
+import { isContextLostSafe, releaseWebGl } from "../src/shell/Stage";
 
 function fakeClock() {
   let time = 10_000;
@@ -258,8 +258,62 @@ describe("gameActive controller", () => {
     // seedLaunch (markPending) that started at the same epoch.
     const statusPollEpoch = ctl.captureEpoch("client-steam");
     const concurrentSeedEpoch = ctl.captureEpoch("client-steam");
-    ctl.setRunning("client-steam", false, { flush: false, ifEpoch: statusPollEpoch });
-    ctl.markPending("client-steam", 30_000, { ifEpoch: concurrentSeedEpoch });
+    expect(ctl.setRunning("client-steam", false, { flush: false, ifEpoch: statusPollEpoch })).toBe(true);
+    expect(ctl.markPending("client-steam", 30_000, { ifEpoch: concurrentSeedEpoch })).toBe(true);
+    expect(ctl.isActive()).toBe(true);
+    ctl.clearPending("client-steam");
+    expect(ctl.isActive()).toBe(false);
+
+    // Reverse order (startup / webproc reload): seedLaunch resolves first (markPending) before concurrent
+    // fetchGameStatus returns { running: true }. setRunning(true) MUST still be accepted so active does not drop when
+    // the short remaining Steam wait expires!
+    const reloadStatusEpoch = ctl.captureEpoch("client-steam");
+    const reloadSeedEpoch = ctl.captureEpoch("client-steam");
+    expect(ctl.markPending("client-steam", 5_000, { ifEpoch: reloadSeedEpoch })).toBe(true);
+    expect(ctl.setRunning("client-steam", true, { flush: true, ifEpoch: reloadStatusEpoch })).toBe(true);
+    clock.advance(20_000);
+    expect(ctl.isActive()).toBe(true);
+    ctl.noteStopped("client-steam");
+    clock.advance(GAME_EXIT_GRACE_MS);
+    expect(ctl.isActive()).toBe(false);
+
+    // Authoritative kiln://game status { running: false } when already not running must NOT abort an in-flight
+    // seedLaunch, yet MUST still reject a stale game_status { running: true } from before that status!
+    const seedDuringStatusEpoch = ctl.captureEpoch("client-steam");
+    const staleRunningEpoch = ctl.captureEpoch("client-steam");
+    expect(ctl.setRunning("client-steam", false)).toBe(true);
+    expect(ctl.setRunning("client-steam", true, { flush: true, ifEpoch: staleRunningEpoch })).toBe(false);
+    expect(ctl.isActive()).toBe(false);
+    expect(ctl.markPending("client-steam", 15_000, { ifEpoch: seedDuringStatusEpoch })).toBe(true);
+    expect(ctl.isActive()).toBe(true);
+
+    // stopWaiting (clearPending with ifEpoch): if the game starts or a new launch starts while game_status is in
+    // flight, the stale clearPending is rejected; if a pending-only clearPending happens before an in-flight
+    // game_status returns { running: true }, setRunning(true) is still accepted!
+    const stopWaitEpoch = ctl.captureEpoch("client-steam");
+    ctl.setRunning("client-steam", true, { flush: true });
+    expect(ctl.clearPending("client-steam", { ifEpoch: stopWaitEpoch })).toBe(false);
+    expect(ctl.isActive()).toBe(true);
+    ctl.noteStopped("client-steam");
+    clock.advance(GAME_EXIT_GRACE_MS);
+    expect(ctl.isActive()).toBe(false);
+
+    ctl.markPending("client-steam", 10_000);
+    const stopWaitRaceEpoch = ctl.captureEpoch("client-steam");
+    expect(ctl.clearPending("client-steam")).toBe(true);
+    expect(ctl.isActive()).toBe(false);
+    expect(ctl.setRunning("client-steam", true, { flush: true, ifEpoch: stopWaitRaceEpoch })).toBe(true);
+    expect(ctl.isActive()).toBe(true);
+    ctl.noteStopped("client-steam");
+    clock.advance(GAME_EXIT_GRACE_MS);
+    expect(ctl.isActive()).toBe(false);
+
+    ctl.markPending("client-steam", 10_000);
+    const oldStopWaitEpoch = ctl.captureEpoch("client-steam");
+    const nextHold = ctl.beginLaunch("client-steam");
+    ctl.markPending("client-steam", 30_000);
+    nextHold.release();
+    expect(ctl.clearPending("client-steam", { ifEpoch: oldStopWaitEpoch })).toBe(false);
     expect(ctl.isActive()).toBe(true);
     ctl.clearPending("client-steam");
     expect(ctl.isActive()).toBe(false);
@@ -269,18 +323,43 @@ describe("gameActive controller", () => {
     const clock = fakeClock();
     const ctl = createGameActiveController({ ...clock, flush: (fn) => fn() });
 
-    // Known server installs are completely ignored by running/pending/stopped events.
+    // Known server installs are completely ignored by beginLaunch/running/pending/stopped events.
     ctl.syncKnownClients(["client-steam"], ["server-local"]);
-    ctl.setRunning("server-local", true, { flush: true });
+    const serverHold = ctl.beginLaunch("server-local");
     expect(ctl.isActive()).toBe(false);
-    ctl.markPending("server-local", 30_000);
+    serverHold.release();
+    expect(ctl.setRunning("server-local", true, { flush: true })).toBe(false);
+    expect(ctl.isActive()).toBe(false);
+    expect(ctl.markPending("server-local", 30_000)).toBe(false);
     expect(ctl.isActive()).toBe(false);
     ctl.noteStopped("server-local");
     expect(ctl.isActive()).toBe(false);
 
-    // Even if an event for a server arrives before game_list resolved, syncKnownClients purges it immediately (no 3 s grace).
+    // Even if an event or beginLaunch for a server arrives before game_list resolved, syncKnownClients purges it
+    // immediately (including holds and server-owned exit grace, with no 3 s grace).
     ctl.reset();
     ctl.setRunning("server-early", true, { flush: true });
+    expect(ctl.isActive()).toBe(true);
+    ctl.syncKnownClients(["client-steam"], ["server-early"]);
+    expect(ctl.isActive()).toBe(false);
+    expect(clock.pendingTimers()).toBe(0);
+
+    ctl.reset();
+    const earlyServerHold = ctl.beginLaunch("server-early");
+    const earlyClientHold = ctl.beginLaunch("client-steam");
+    expect(ctl.isActive()).toBe(true);
+    ctl.syncKnownClients(["client-steam"], ["server-early"]);
+    // client-steam hold remains intact, while server-early hold was purged.
+    expect(ctl.isActive()).toBe(true);
+    earlyClientHold.release();
+    expect(ctl.isActive()).toBe(false);
+    earlyServerHold.release();
+    expect(ctl.isActive()).toBe(false);
+
+    // Early server started + stopped (entering 3 s grace) before game_list resolved -> purged immediately once classified.
+    ctl.reset();
+    ctl.setRunning("server-early", true, { flush: true });
+    ctl.noteStopped("server-early");
     expect(ctl.isActive()).toBe(true);
     ctl.syncKnownClients(["client-steam"], ["server-early"]);
     expect(ctl.isActive()).toBe(false);
@@ -374,5 +453,13 @@ describe("releaseWebGl", () => {
     expect(() => releaseWebGl(null, canvas2)).not.toThrow();
     expect(canvas2.width).toBe(1);
     expect(canvas2.height).toBe(1);
+  });
+
+  test("isContextLostSafe handles null, missing, false, true, and throwing isContextLost safely", () => {
+    expect(isContextLostSafe(null)).toBe(false);
+    expect(isContextLostSafe({} as WebGLRenderingContext)).toBe(false);
+    expect(isContextLostSafe({ isContextLost: () => false } as WebGLRenderingContext)).toBe(false);
+    expect(isContextLostSafe({ isContextLost: () => true } as WebGLRenderingContext)).toBe(true);
+    expect(isContextLostSafe({ isContextLost: () => { throw new Error("boom"); } } as WebGLRenderingContext)).toBe(true);
   });
 });

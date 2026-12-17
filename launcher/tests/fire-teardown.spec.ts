@@ -598,3 +598,79 @@ test("Just once (Without mods / Vanilla) and ModpackOffer launch tear down WebGL
   await mock(page, "stopGame", "client-steam");
   await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
 });
+
+test("reportFacts defers while game is active at startup, fires once after exit, and never re-fires; stopWaiting racing with game start never calls launch_end or remounts fire", async ({ page }) => {
+  await page.addInitScript(() => {
+    const runningStatus = {
+      id: "client-steam",
+      running: true,
+      pid: 4242,
+      runtime: { installed: true, modified: [] },
+      newerMods: [],
+      playOncePending: false,
+      steamUpdating: false,
+    };
+    (window as unknown as { __kilnMockPlans: Record<string, unknown[]> }).__kilnMockPlans = {
+      game_status: [{ result: runningStatus }],
+    };
+  });
+
+  await installFireProbe(page);
+  await page.goto("/#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  test.skip(!(await hasWebGl(page)), "no WebGL in this browser");
+
+  const app = page.locator(".k-app");
+  // Game was already running on startup: fire stays off and reportFacts does NOT probe WebGL while running.
+  await expect(app).toHaveAttribute("data-game-active", "1");
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await page.waitForTimeout(1_300);
+  const reportsWhileRunning = (await mock<string[]>(page, "calls")).filter((c) => c === "app_render_report").length;
+  expect(reportsWhileRunning).toBe(0);
+
+  // Stop the game: after 3 s exit grace + 1 s reportFacts timer, facts report fires ONCE (and frames sample at most once -> <= 2 calls total).
+  await mock(page, "stopGame", "client-steam");
+  await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+  await expect.poll(async () => (await mock<string[]>(page, "calls")).filter((c) => c === "app_render_report").length, { timeout: 5_000 }).toBeGreaterThanOrEqual(1);
+  // Let the single frame sample (if running) finish so we can verify zero extra app_render_report calls on later cycles.
+  await page.waitForTimeout(4_000);
+  const reportsAfterFirstExit = (await mock<string[]>(page, "calls")).filter((c) => c === "app_render_report").length;
+  expect(reportsAfterFirstExit).toBeLessThanOrEqual(2);
+
+  // Another start/stop cycle must NEVER re-fire reportFacts (or reportFrames).
+  await mock(page, "externalStart", "client-steam");
+  await expect(app).toHaveAttribute("data-game-active", "1");
+  await mock(page, "stopGame", "client-steam");
+  await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+  await page.waitForTimeout(1_500);
+  expect((await mock<string[]>(page, "calls")).filter((c) => c === "app_render_report").length).toBe(reportsAfterFirstExit);
+
+  // stopWaiting racing with externalStart: click Stop waiting while its game_status is gated with stale running:false,
+  // fire externalStart before the gate opens -> must stay active, never remount WebGL, and never call launch_end!
+  await mock(page, "scriptStart", { scale: 0.05, noProcess: true });
+  await page.locator(".k-door").click();
+  const stopBtn = page.getByRole("button", { name: "Stop waiting" });
+  await expect(stopBtn).toBeVisible({ timeout: 15_000 });
+  await expect(app).toHaveAttribute("data-game-active", "1");
+
+  const statusBeforeStopWait = (await mock<string[]>(page, "calls")).filter((c) => c === "game_status").length;
+  const launchEndBefore = (await mock<string[]>(page, "calls")).filter((c) => c === "launch_end").length;
+  await mock(page, "planCommand", "game_status", {
+    gate: "stop-wait-race",
+    result: { id: "client-steam", running: false, pid: null, runtime: { installed: true, modified: [] }, newerMods: [], playOncePending: false, steamUpdating: false },
+  });
+  await stopBtn.click();
+  await expect.poll(async () => (await mock<string[]>(page, "calls")).filter((c) => c === "game_status").length).toBeGreaterThan(statusBeforeStopWait);
+
+  // Game starts BEFORE stopWaiting's stale running:false resolves!
+  await mock(page, "externalStart", "client-steam");
+  await mock(page, "openGate", "stop-wait-race");
+  await page.waitForTimeout(400);
+  await expect(app).toHaveAttribute("data-game-active", "1");
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await expect(page.locator(".k-stage-gl")).toHaveCount(0);
+  expect((await mock<string[]>(page, "calls")).filter((c) => c === "launch_end").length).toBe(launchEndBefore);
+
+  await mock(page, "stopGame", "client-steam");
+  await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+});

@@ -27,7 +27,8 @@ import { ModUpdatesWatcher } from "./modUpdates";
 import { TrayHost } from "./TrayHost";
 import { InstallKilnModal, detectGames, useAutoDetect, useDetect, useInstallPrompt, useKilnInstall } from "./firstRun";
 import { clock, usePlayControl, type PlayControl } from "./play";
-import { useGameActive } from "./gameActive";
+import { isGameActive, useGameActive } from "./gameActive";
+import { pageHidden, subscribePageHidden } from "./pageHidden";
 import { applyingWord } from "./applying";
 import { Stage, flatDrawing, stageInput, wakeStage, type Heat } from "./Stage";
 import { useSeason } from "./season";
@@ -286,19 +287,22 @@ export function AppShell() {
   onPlay.current = isPlay && !gameActive;
   useEffect(() => {
     if (!ready || gameActive) return;
-    const timer = setTimeout(() => reportFacts(litNow.current), 1000);
+    const timer = setTimeout(() => {
+      if (!isGameActive()) reportFacts(litNow.current);
+    }, 1000);
     return () => clearTimeout(timer);
   }, [ready, gameActive]);
   useEffect(() => {
     if (!ready || !isPlay || gameActive) return;
-    let cancel = reportFrames(() => onPlay.current);
+    const canSample = () => onPlay.current && !isGameActive();
+    let cancel = reportFrames(canSample);
     const shown = () => {
-      if (document.visibilityState !== "visible") return;
+      if (pageHidden() || !canSample()) return;
       cancel();
-      cancel = reportFrames(() => onPlay.current);
+      cancel = reportFrames(canSample);
     };
-    document.addEventListener("visibilitychange", shown);
-    return () => { document.removeEventListener("visibilitychange", shown); cancel(); };
+    const off = subscribePageHidden(shown);
+    return () => { off(); cancel(); };
   }, [ready, isPlay, gameActive]);
   useEffect(() => {
     const app = root.current, l = light.current;

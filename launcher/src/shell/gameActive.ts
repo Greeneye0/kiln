@@ -53,12 +53,14 @@ export interface GameActiveController {
   /** Synchronously holds the fire off before launch_begin / Steam handoff; release() clears the hold cleanly on cancel
    *  or error without waiting for the post-run exit grace. */
   beginLaunch: (gameId: string, opts?: { flush?: boolean }) => LaunchHold;
-  /** Tracks a launch Steam was asked for (rememberLaunch / seedLaunch) until the game runs, is forgotten, or times out. */
-  markPending: (gameId: string, remainingMs?: number, opts?: { flush?: boolean; ifEpoch?: number }) => void;
-  /** Drops a pending wait (e.g. "Stop waiting" or wait timeout). */
-  clearPending: (gameId: string) => void;
-  /** Updates whether a client game install is currently running (from kiln://game or game_status). */
-  setRunning: (gameId: string, isRunning: boolean, opts?: { flush?: boolean; ifEpoch?: number }) => void;
+  /** Tracks a launch Steam was asked for (rememberLaunch / seedLaunch) until the game runs, is forgotten, or times out.
+   *  Returns true if the pending wait was accepted, false if ignored (stale ifEpoch, already running, or non-client). */
+  markPending: (gameId: string, remainingMs?: number, opts?: { flush?: boolean; ifEpoch?: number }) => boolean;
+  /** Drops a pending wait (e.g. "Stop waiting" or wait timeout). Returns true if accepted, false if stale or non-client. */
+  clearPending: (gameId: string, opts?: { ifEpoch?: number }) => boolean;
+  /** Updates whether a client game install is currently running (from kiln://game or game_status). Returns true if
+   *  accepted, false if ignored (stale ifEpoch or non-client). */
+  setRunning: (gameId: string, isRunning: boolean, opts?: { flush?: boolean; ifEpoch?: number }) => boolean;
   /** Records an explicit kiln://game "stopped" event: clears running and any pending launch for that game, holding the
    *  exit grace if a game run or pending launch was active. */
   noteStopped: (gameId: string) => void;
@@ -80,20 +82,40 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
   const holds = new Map<number, string>();
   const pending = new Map<string, number>();
   const running = new Set<string>();
-  const epochs = new Map<string, number>();
+  // Independent per-game ordering watermarks driven by a single monotonic sequence:
+  // - runEpochs tracks running/stopped/install-removal/non-client transitions (guards setRunning).
+  // - launchEpochs tracks launch/pending/clearPending transitions as well as running/stop/removal transitions
+  //   (guards markPending / clearPending), so a concurrent seedLaunch or rememberLaunch never blocks an in-flight
+  //   game_status poll from advancing pending -> running, and an authoritative running:false status when not running
+  //   never aborts an in-flight seedLaunch.
+  let epochSeq = 0;
+  const runEpochs = new Map<string, number>();
+  const launchEpochs = new Map<string, number>();
   let knownClients: Set<string> | null = null;
   const knownNonClients = new Set<string>();
   let nextToken = 0;
   let coolingDown = false;
+  let graceOwner: string | null = null;
   let graceTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingTimer: ReturnType<typeof setTimeout> | null = null;
   let active = false;
   const listeners = new Set<() => void>();
 
-  const getEpoch = (gameId: string) => epochs.get(gameId) ?? 0;
-  const bumpEpoch = (gameId: string) => {
+  const getRunEpoch = (gameId: string) => runEpochs.get(gameId) ?? 0;
+  const getLaunchEpoch = (gameId: string) => launchEpochs.get(gameId) ?? 0;
+  const bumpRun = (gameId: string) => {
     if (!gameId) return;
-    epochs.set(gameId, getEpoch(gameId) + 1);
+    runEpochs.set(gameId, ++epochSeq);
+  };
+  const bumpLaunch = (gameId: string) => {
+    if (!gameId) return;
+    launchEpochs.set(gameId, ++epochSeq);
+  };
+  const bumpBoth = (gameId: string) => {
+    if (!gameId) return;
+    const next = ++epochSeq;
+    runEpochs.set(gameId, next);
+    launchEpochs.set(gameId, next);
   };
 
   const cancelGrace = () => {
@@ -102,6 +124,7 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
       graceTimer = null;
     }
     coolingDown = false;
+    graceOwner = null;
   };
 
   const pruneExpiredPending = () => {
@@ -148,20 +171,23 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
     emit(wantFlush && rising);
   };
 
-  const startGrace = () => {
+  const startGrace = (owner: string | null) => {
     if (graceTimer !== null) {
       clearTimer(graceTimer);
       graceTimer = null;
     }
     if (graceMs <= 0) {
       coolingDown = false;
+      graceOwner = null;
       sync(false);
       return;
     }
     coolingDown = true;
+    graceOwner = owner;
     graceTimer = setTimer(() => {
       graceTimer = null;
       coolingDown = false;
+      graceOwner = null;
       sync(false);
     }, graceMs);
     sync(false);
@@ -173,10 +199,13 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    captureEpoch: (gameId) => (gameId ? getEpoch(gameId) : 0),
+    captureEpoch: (gameId) => (gameId ? epochSeq : 0),
     beginLaunch: (gameId, callOpts) => {
+      if (gameId && knownNonClients.has(gameId)) {
+        return { release: () => {} };
+      }
       const token = ++nextToken;
-      if (gameId) bumpEpoch(gameId);
+      if (gameId) bumpLaunch(gameId);
       holds.set(token, gameId);
       cancelGrace();
       sync(callOpts?.flush !== false);
@@ -193,53 +222,58 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
       };
     },
     markPending: (gameId, remainingMs, callOpts) => {
-      if (!gameId || knownNonClients.has(gameId)) return;
-      if (callOpts?.ifEpoch !== undefined && getEpoch(gameId) !== callOpts.ifEpoch) return;
-      if (running.has(gameId)) return;
+      if (!gameId || knownNonClients.has(gameId)) return false;
+      if (callOpts?.ifEpoch !== undefined && getLaunchEpoch(gameId) > callOpts.ifEpoch) return false;
+      if (running.has(gameId)) return false;
       const ms = remainingMs ?? steamWaitMs;
-      if (ms <= 0) return;
-      bumpEpoch(gameId);
+      if (ms <= 0) return false;
+      bumpLaunch(gameId);
       cancelGrace();
       pending.set(gameId, now() + ms);
       reschedulePendingTimer();
       sync(callOpts?.flush !== false);
+      return true;
     },
-    clearPending: (gameId) => {
-      if (!gameId || knownNonClients.has(gameId)) return;
-      bumpEpoch(gameId);
-      if (!pending.delete(gameId)) return;
+    clearPending: (gameId, callOpts) => {
+      if (!gameId || knownNonClients.has(gameId)) return false;
+      if (callOpts?.ifEpoch !== undefined && (getLaunchEpoch(gameId) > callOpts.ifEpoch || running.has(gameId))) return false;
+      bumpLaunch(gameId);
+      if (!pending.delete(gameId)) return true;
       reschedulePendingTimer();
       sync(false);
+      return true;
     },
     setRunning: (gameId, isRunning, callOpts) => {
-      if (!gameId || knownNonClients.has(gameId)) return;
-      if (callOpts?.ifEpoch !== undefined && getEpoch(gameId) !== callOpts.ifEpoch) return;
+      if (!gameId || knownNonClients.has(gameId)) return false;
+      if (callOpts?.ifEpoch !== undefined && getRunEpoch(gameId) > callOpts.ifEpoch) return false;
       if (isRunning) {
-        if (!running.has(gameId) || callOpts?.ifEpoch === undefined) bumpEpoch(gameId);
+        if (!running.has(gameId) || callOpts?.ifEpoch === undefined) bumpBoth(gameId);
         cancelGrace();
         running.add(gameId);
         if (pending.delete(gameId)) reschedulePendingTimer();
         sync(callOpts?.flush === true);
-        return;
+        return true;
       }
       const wasRunning = running.delete(gameId);
-      if (wasRunning || callOpts?.ifEpoch === undefined) bumpEpoch(gameId);
-      if (!wasRunning) return;
+      if (wasRunning) bumpBoth(gameId);
+      else if (callOpts?.ifEpoch === undefined) bumpRun(gameId);
+      if (!wasRunning) return true;
       pending.delete(gameId);
       pruneExpiredPending();
       reschedulePendingTimer();
-      if (!rawActive()) startGrace();
+      if (!rawActive()) startGrace(gameId);
       else sync(false);
+      return true;
     },
     noteStopped: (gameId) => {
       if (!gameId || knownNonClients.has(gameId)) return;
-      bumpEpoch(gameId);
+      bumpBoth(gameId);
       const wasRunning = running.delete(gameId);
       const wasPending = pending.delete(gameId);
       pruneExpiredPending();
       reschedulePendingTimer();
       if (!rawActive()) {
-        if (wasRunning || wasPending || coolingDown) startGrace();
+        if (wasRunning || wasPending || coolingDown) startGrace(wasRunning || wasPending ? gameId : graceOwner);
         else sync(false);
       } else {
         sync(false);
@@ -252,27 +286,44 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
       if (nonClientIds) {
         for (const nid of nonClientIds) {
           if (!nid || nextSet.has(nid)) continue;
+          let changed = false;
           if (!knownNonClients.has(nid)) {
             knownNonClients.add(nid);
-            bumpEpoch(nid);
+            changed = true;
+          }
+          for (const [tok, gid] of holds) {
+            if (gid === nid) {
+              holds.delete(tok);
+              droppedNonClient = true;
+              changed = true;
+            }
           }
           if (running.delete(nid)) {
             droppedNonClient = true;
-            bumpEpoch(nid);
+            changed = true;
           }
           if (pending.delete(nid)) {
             droppedNonClient = true;
-            bumpEpoch(nid);
+            changed = true;
           }
+          if (changed) bumpBoth(nid);
+        }
+        if (coolingDown && graceOwner && knownNonClients.has(graceOwner) && !rawActive()) {
+          cancelGrace();
+          droppedNonClient = true;
         }
       }
       let droppedRunning = false;
       let droppedPending = false;
+      let lastDroppedRunning: string | null = null;
       if (knownClients !== null) {
         for (const prev of knownClients) {
           if (nextSet.has(prev)) continue;
-          bumpEpoch(prev);
-          if (running.delete(prev)) droppedRunning = true;
+          bumpBoth(prev);
+          if (running.delete(prev)) {
+            droppedRunning = true;
+            lastDroppedRunning = prev;
+          }
           if (pending.delete(prev)) droppedPending = true;
         }
       }
@@ -281,7 +332,7 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
         pruneExpiredPending();
         reschedulePendingTimer();
       }
-      if (droppedRunning && !rawActive()) startGrace();
+      if (droppedRunning && !rawActive()) startGrace(lastDroppedRunning);
       else if (droppedRunning || droppedPending || droppedNonClient) sync(false);
     },
     reset: () => {
@@ -290,10 +341,13 @@ export function createGameActiveController(opts: GameActiveOptions = {}): GameAc
       holds.clear();
       pending.clear();
       running.clear();
-      epochs.clear();
+      epochSeq = 0;
+      runEpochs.clear();
+      launchEpochs.clear();
       knownNonClients.clear();
       knownClients = null;
       coolingDown = false;
+      graceOwner = null;
       if (active) {
         active = false;
         emit(false);
@@ -307,7 +361,7 @@ export const gameActive = createGameActiveController();
 export const captureGameActiveEpoch = (gameId: string) => gameActive.captureEpoch(gameId);
 export const beginGameFireHold = (gameId: string) => gameActive.beginLaunch(gameId, { flush: true });
 export const markGameLaunchPending = (gameId: string, remainingMs?: number, opts?: { flush?: boolean; ifEpoch?: number }) => gameActive.markPending(gameId, remainingMs, opts);
-export const clearGameLaunchPending = (gameId: string) => gameActive.clearPending(gameId);
+export const clearGameLaunchPending = (gameId: string, opts?: { ifEpoch?: number }) => gameActive.clearPending(gameId, opts);
 export const noteGameRunning = (gameId: string, isRunning: boolean, opts?: { flush?: boolean; ifEpoch?: number }) => gameActive.setRunning(gameId, isRunning, opts);
 export const noteGameStopped = (gameId: string) => gameActive.noteStopped(gameId);
 export const syncKnownClientGames = (clientIds: readonly string[], nonClientIds?: readonly string[]) => gameActive.syncKnownClients(clientIds, nonClientIds);
