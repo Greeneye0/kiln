@@ -180,6 +180,7 @@ internal static unsafe partial class VisualsRuntime
 
     // Currently pushed effective presentation state in native kiln.render (client only)
     private static readonly Dictionary<uint, WeaponGlow> AppliedNativeGlows = new();
+    private static bool _glowNativeSyncPending;
 
     internal static bool IsHeldGlowAvailable()
     {
@@ -200,6 +201,7 @@ internal static unsafe partial class VisualsRuntime
             SyncedClientGlows.Clear();
             GlowPreviewOwners.Clear();
             AppliedNativeGlows.Clear();
+            _glowNativeSyncPending = false;
             _heldGlowChanged = [];
             _glowClientOwner = 0;
             _glowBadPackets = 0;
@@ -795,12 +797,14 @@ internal static unsafe partial class VisualsRuntime
             GlowPreviewOwners.Clear();
             _glowPreviewEntityId = 0;
             _glowPreviewClientSession = 0;
+            _glowNativeSyncPending = false;
             ClearAllNativeGlowsLocked();
         }
     }
 
     private static bool HasGlowClientStateLocked() =>
-        GlowPreviewOwners.Count > 0 || SyncedClientGlows.Count > 0 || AppliedNativeGlows.Count > 0;
+        GlowPreviewOwners.Count > 0 || SyncedClientGlows.Count > 0 || AppliedNativeGlows.Count > 0 ||
+        _glowNativeSyncPending;
 
     internal static void PumpGlowClient()
     {
@@ -808,6 +812,9 @@ internal static unsafe partial class VisualsRuntime
         var session = _glowHost.ClientWorldSession;
         var local = _glowHost.LocalPlayer;
         var hosting = _glowHost.IsHosting;
+        bool needRetry;
+        lock (StateLock) needRetry = _glowNativeSyncPending;
+        var nativeReady = needRetry && _glowHost.IsClient && _glowHost.NativeRenderGlowAvailable;
 
         lock (StateLock)
         {
@@ -827,6 +834,36 @@ internal static unsafe partial class VisualsRuntime
                         SyncNativeGlowForEntityLocked(old[i]);
                 }
             }
+
+            if (_glowNativeSyncPending)
+            {
+                var anyDesired = GlowPreviewOwners.Count > 0 ||
+                    (hosting ? ServerGlowWinners.Count > 0 : SyncedClientGlows.Count > 0);
+                if (!anyDesired)
+                    _glowNativeSyncPending = false;
+                else if (nativeReady)
+                    ReconcilePendingNativeGlowsLocked(hosting, local);
+            }
+        }
+    }
+
+    private static void ReconcilePendingNativeGlowsLocked(bool hosting, EntityId local)
+    {
+        _glowNativeSyncPending = false;
+        if (hosting)
+        {
+            foreach (var eid in ServerGlowWinners.Keys)
+                SyncNativeGlowForEntityLocked(eid);
+        }
+        else
+        {
+            foreach (var eid in SyncedClientGlows.Keys)
+                SyncNativeGlowForEntityLocked(eid);
+        }
+        if (GlowPreviewOwners.Count > 0)
+        {
+            var previewId = _glowPreviewEntityId != 0 ? _glowPreviewEntityId : local.Value;
+            if (previewId != 0) SyncNativeGlowForEntityLocked(previewId);
         }
     }
 
@@ -1008,10 +1045,16 @@ internal static unsafe partial class VisualsRuntime
             if (AppliedNativeGlows.TryGetValue(entityId, out var cur) && SameWireGlow(cur, g))
                 return;
             var owner = EnsureGlowClientOwnerLocked();
-            if (owner == 0) return;
+            if (owner == 0)
+            {
+                _glowNativeSyncPending = true;
+                return;
+            }
             var native = VisualsGlowNative.ToNative(entityId, in g);
             if (_glowHost.NativeGlowSet(owner, in native) == VisualsNative.Ok)
                 AppliedNativeGlows[entityId] = g;
+            else
+                _glowNativeSyncPending = true;
         }
         else if (AppliedNativeGlows.Remove(entityId))
         {

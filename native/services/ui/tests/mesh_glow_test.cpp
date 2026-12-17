@@ -49,8 +49,12 @@ struct FixtureOpts {
     bool read_reserved_m4 = false;
     bool second_extract_m3_reserved = false;
     bool direct_access_chain_m4 = false;
+    bool chained_access_chain_m3 = false;
+    bool aliasing_m3_m4_offsets = false;
     bool loop_merge_in_merge_block = false;
     bool literal_collision_em_phi = false;
+    bool opline_between_phis = false;
+    bool array_length_literal_collision = false;
     uint32_t stride = 128;
 };
 
@@ -128,7 +132,15 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
         id_ci4 = 69,
         id_lbl_sw_case = 70,
         id_lbl_sw_merge = 71,
-        id_bound = 72
+        id_ci3 = 72,
+        id_dbg_file = 73,
+        id_extra_phi = 74,
+        id_u32_rarr = 75,
+        id_arr_buf_st = 76,
+        id_ptr_arr_buf = 77,
+        id_var_arr_buf = 78,
+        id_arr_len = 79,
+        id_bound = 80
     };
 
     std::vector<uint32_t> w;
@@ -142,14 +154,22 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
     push({inst(6, 11), id_glsl, pack4('G', 'L', 'S', 'L'), pack4('.', 's', 't', 'd'), pack4('.', '4', '5', '0'), 0u});
     // OpMemoryModel Logical GLSL450
     push({inst(3, 14), 0, 1});
-    // OpEntryPoint Fragment %main "fs_main" %out3 [%out5] %in_view %in_norm %var_insts %var_ubo
+    // OpEntryPoint Fragment %main "fs_main" %out3 [%out5] %in_view %in_norm %var_insts %var_ubo [%var_arr_buf]
     // SPIR-V 1.4+ requires all statically used global OpVariables (incl. StorageBuffer/Uniform) in the interface list.
-    if (opt.include_loc5_out)
-        push({inst(11, 15), 4, id_main, pack4('f', 's', '_', 'm'), pack4('a', 'i', 'n', 0), id_out3, id_out5, id_in_view, id_in_norm, id_var_insts, id_var_ubo});
-    else
-        push({inst(10, 15), 4, id_main, pack4('f', 's', '_', 'm'), pack4('a', 'i', 'n', 0), id_out3, id_in_view, id_in_norm, id_var_insts, id_var_ubo});
+    {
+        std::vector<uint32_t> ep = {4, id_main, pack4('f', 's', '_', 'm'), pack4('a', 'i', 'n', 0), id_out3};
+        if (opt.include_loc5_out) ep.push_back(id_out5);
+        ep.push_back(id_in_view);
+        ep.push_back(id_in_norm);
+        ep.push_back(id_var_insts);
+        ep.push_back(id_var_ubo);
+        if (opt.array_length_literal_collision) ep.push_back(id_var_arr_buf);
+        w.push_back(inst(uint32_t(ep.size() + 1), 15));
+        w.insert(w.end(), ep.begin(), ep.end());
+    }
     // OpExecutionMode %main OriginUpperLeft
     push({inst(3, 16), id_main, 7});
+    if (opt.opline_between_phis) push({inst(4, 7), id_dbg_file, pack4('g', '.', 'h', 'l'), pack4('s', 'l', 0, 0)});
 
     // Decorations
     push({inst(4, 71), id_out3, 30, 3});  // Location 3
@@ -161,7 +181,7 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
     push({inst(5, 72), id_inst_st, 1, 35, 32});
     push({inst(5, 72), id_inst_st, 2, 35, 36});
     push({inst(5, 72), id_inst_st, 3, 35, 40});
-    push({inst(5, 72), id_inst_st, 4, 35, 44});
+    push({inst(5, 72), id_inst_st, 4, 35, opt.aliasing_m3_m4_offsets ? 40u : 44u});
     push({inst(4, 71), id_inst_rarr, 6, opt.stride});  // ArrayStride
     push({inst(5, 72), id_inst_buf_st, 0, 35, 0});
     push({inst(3, 71), id_inst_buf_st, 2});            // Block
@@ -172,6 +192,13 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
     push({inst(3, 71), id_ubo_st, 2});                 // Block
     push({inst(4, 71), id_var_ubo, 34, 0});            // DescriptorSet 0
     push({inst(4, 71), id_var_ubo, 33, 1});            // Binding 1
+    if (opt.array_length_literal_collision) {
+        push({inst(4, 71), id_u32_rarr, 6, 4});  // ArrayStride 4
+        for (uint32_t m = 0; m <= id_em_phi; ++m) push({inst(5, 72), id_arr_buf_st, m, 35, m * 4u});
+        push({inst(3, 71), id_arr_buf_st, 2});   // Block
+        push({inst(4, 71), id_var_arr_buf, 34, 0});
+        push({inst(4, 71), id_var_arr_buf, 33, 2});
+    }
 
     // Types
     push({inst(2, 19), id_void});
@@ -188,8 +215,17 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
     push({inst(3, 30), id_inst_buf_st, id_inst_rarr});
     push({inst(4, 32), id_ptr_sb_buf, 12, id_inst_buf_st});
     push({inst(4, 32), id_ptr_sb_inst, 12, id_inst_st});
-    if (opt.direct_access_chain_m4) push({inst(4, 32), id_ptr_sb_u32, 12, id_u32});
+    if (opt.direct_access_chain_m4 || opt.chained_access_chain_m3) push({inst(4, 32), id_ptr_sb_u32, 12, id_u32});
     push({inst(4, 59), id_ptr_sb_buf, id_var_insts, 12});
+    if (opt.array_length_literal_collision) {
+        push({inst(3, 29), id_u32_rarr, id_u32});
+        w.push_back(inst(2u + id_em_phi + 1u, 30));  // OpTypeStruct: 61 uints + member 61 (== id_em_phi) = RuntimeArray
+        w.push_back(id_arr_buf_st);
+        for (uint32_t m = 0; m < id_em_phi; ++m) w.push_back(id_u32);
+        w.push_back(id_u32_rarr);
+        push({inst(4, 32), id_ptr_arr_buf, 12, id_arr_buf_st});
+        push({inst(4, 59), id_ptr_arr_buf, id_var_arr_buf, 12});
+    }
     push({inst(4, 30), id_ubo_st, id_f32, id_f32});
     push({inst(4, 32), id_ptr_ubo, 2, id_ubo_st});
     push({inst(4, 32), id_ptr_ubo_f32, 2, id_f32});
@@ -209,6 +245,7 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
     push({inst(4, 43), id_i32, id_ci0, 0u});
     push({inst(4, 43), id_i32, id_ci1, 1u});
     if (opt.direct_access_chain_m4) push({inst(4, 43), id_i32, id_ci4, 4u});
+    if (opt.chained_access_chain_m3) push({inst(4, 43), id_i32, id_ci3, 3u});
     push({inst(4, 43), id_f32, id_cf0, fbits(0.0f)});
     push({inst(4, 43), id_f32, id_cf1, fbits(1.0f)});
     push({inst(6, 44), id_v3f, id_cv3_0, id_cf0, id_cf0, id_cf0});
@@ -238,6 +275,10 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
     if (opt.direct_access_chain_m4) {
         push({inst(7, 65), id_ptr_sb_u32, id_res_viol, id_var_insts, id_ci0, id_cu0, id_ci4});
     }
+    if (opt.chained_access_chain_m3) {
+        // Two-step chained OpAccessChain through element pointer id_ac_inst into member 3!
+        push({inst(5, 65), id_ptr_sb_u32, id_res_viol, id_ac_inst, id_ci3});
+    }
 
     // Exposure uniform read + FMix(1.0, exposure, 0.0)
     push({inst(5, 65), id_ptr_ubo_f32, id_ac_exp, id_var_ubo, id_ci0});
@@ -263,6 +304,11 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
 
         push({inst(2, 248), id_lbl_hl_merge});
         push({inst(7, 245), id_v3f, id_em_phi, id_cv3_0, id_lbl_entry, id_hl_emis, id_lbl_hl_then});
+        if (opt.opline_between_phis) {
+            // SPIR-V 2.16.1 allows OpLine between consecutive OpPhi instructions in a block.
+            push({inst(4, 8), id_dbg_file, 42u, 0u});
+            push({inst(7, 245), id_f32, id_extra_phi, id_cf0, id_lbl_entry, id_hli, id_lbl_hl_then});
+        }
         if (opt.loop_merge_in_merge_block) {
             push({inst(4, 246), id_lbl_post_merge, id_lbl_post_then, 0});
             push({inst(2, 249), id_lbl_post_then});
@@ -286,6 +332,10 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
                 push({inst(2, 248), id_lbl_sw_case});
                 push({inst(2, 249), id_lbl_sw_merge});
                 push({inst(2, 248), id_lbl_sw_merge});
+            }
+            if (opt.array_length_literal_collision) {
+                // OpArrayLength member-index literal equals id_em_phi (61): must NOT be rewritten to em_final!
+                push({inst(5, 68), id_u32, id_arr_len, id_var_arr_buf, id_em_phi});
             }
             final_em = id_em_post_phi;
         }
@@ -578,24 +628,31 @@ void test_spirv_patcher(const char* dump_path, const char* dump_collision_path) 
             f.write(reinterpret_cast<const char*>(out.data()), std::streamsize(out.size() * 4));
         }
     }
-    // 1b. Literal collision regression: OpSwitch case literal == id_em_phi (61) must NOT be rewritten to em_final!
+    // 1b. Literal collision & OpLine-between-OpPhis regression: OpSwitch case literal and OpArrayLength member index
+    // both numerically equal id_em_phi (61), and OpLine sits between two OpPhis in merge_blk; spirv-val verifies output!
     {
         FixtureOpts opt;
         opt.literal_collision_em_phi = true;
+        opt.opline_between_phis = true;
+        opt.array_length_literal_collision = true;
         auto spv = build_gbuffer_fixture(opt);
         std::vector<uint32_t> out;
         Info info;
         CHECK(patch(spv.data(), spv.size(), &out, &info) == Verdict::patched);
-        bool saw_switch_61 = false;
+        bool saw_switch_61 = false, saw_arrlen_61 = false;
         for (size_t i = 5; i < out.size();) {
             const uint32_t wc = out[i] >> 16, op = out[i] & 0xFFFFu;
             if (op == 251 && wc == 5) {
                 CHECK(out[i + 3] == info.em_phi_id);  // literal case 61 preserved!
                 saw_switch_61 = true;
             }
+            if (op == 68 && wc == 5) {
+                CHECK(out[i + 4] == info.em_phi_id);  // OpArrayLength member literal 61 preserved!
+                saw_arrlen_61 = true;
+            }
             i += wc;
         }
-        CHECK(saw_switch_61);
+        CHECK(saw_switch_61 && saw_arrlen_61);
         if (dump_collision_path && dump_collision_path[0]) {
             std::ofstream f(dump_collision_path, std::ios::binary);
             f.write(reinterpret_cast<const char*>(out.data()), std::streamsize(out.size() * 4));
@@ -641,7 +698,7 @@ void test_spirv_patcher(const char* dump_path, const char* dump_collision_path) 
         CHECK(patch(spv.data(), spv.size(), &out, &info) == Verdict::reserved_bits);
         CHECK(out.empty());
     }
-    // 4c. Direct OpAccessChain into member 4 -> Verdict::reserved_bits
+    // 4c. Direct and chained OpAccessChain into member 3/4 -> Verdict::reserved_bits
     {
         FixtureOpts opt;
         opt.direct_access_chain_m4 = true;
@@ -649,6 +706,25 @@ void test_spirv_patcher(const char* dump_path, const char* dump_collision_path) 
         std::vector<uint32_t> out;
         Info info;
         CHECK(patch(spv.data(), spv.size(), &out, &info) == Verdict::reserved_bits);
+        CHECK(out.empty());
+    }
+    {
+        FixtureOpts opt;
+        opt.chained_access_chain_m3 = true;
+        auto spv = build_gbuffer_fixture(opt);
+        std::vector<uint32_t> out;
+        Info info;
+        CHECK(patch(spv.data(), spv.size(), &out, &info) == Verdict::reserved_bits);
+        CHECK(out.empty());
+    }
+    // 4c2. Aliasing member 3 & member 4 byte offsets -> refused (no_site)
+    {
+        FixtureOpts opt;
+        opt.aliasing_m3_m4_offsets = true;
+        auto spv = build_gbuffer_fixture(opt);
+        std::vector<uint32_t> out;
+        Info info;
+        CHECK(patch(spv.data(), spv.size(), &out, &info) == Verdict::no_site);
         CHECK(out.empty());
     }
     // 4d. OpLoopMerge in highlight merge block -> refused (never splits a loop header)

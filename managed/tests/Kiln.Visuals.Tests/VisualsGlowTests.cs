@@ -544,4 +544,44 @@ public sealed unsafe class VisualsGlowTests : IDisposable
         VisualsRuntime.OnGlowServerStopping();
         Assert.Null(Visuals.EffectiveHeldGlow(new EntityId(30)));
     }
+
+    [Fact]
+    public void Client_reconciles_synced_glows_after_transient_native_unavailable_recovery()
+    {
+        var snapBytes = VisualsGlowWire.EncodeSnapshotChunks(
+        [
+            GlowWireRecord.FromGlow(10, WeaponGlow.Steady(FireOrange, 2.0f)),
+            GlowWireRecord.FromGlow(20, WeaponGlow.Pulsing(IceBlue, 3.0f, 0.9f, 0.4f)),
+        ], VisualsWire.MaxMessageBytes)[0];
+
+        // Remote client receives snapshot while native mesh glow is transiently unavailable (e.g. >600 presents before
+        // first Model_GBuffer compile); synced glows are retained and reconciled once native recovers.
+        var clientHost = new MockGlowHost
+        {
+            IsClient = true,
+            IsHosting = false,
+            InGame = true,
+            ClientWorldSession = 5,
+            LocalPlayer = new EntityId(99),
+            NativeRenderGlowAvailable = false,
+        };
+        VisualsRuntime.ResetGlows(clientHost);
+        Assert.True(VisualsRuntime.OnGlowWireMessage(toServer: false, VisualsGlowWire.MsgSnapshot, snapBytes));
+        Assert.Empty(clientHost.NativeGlows);
+        Assert.Equal(FireOrange, Visuals.EffectiveHeldGlow(new EntityId(10))!.Value.Color);
+
+        // Pump while still unavailable: remains pending without pushing
+        VisualsRuntime.PumpGlowClient();
+        Assert.Empty(clientHost.NativeGlows);
+
+        // Native shader patcher recovers: PumpGlowClient pushes all pending synced glows once
+        clientHost.NativeRenderGlowAvailable = true;
+        VisualsRuntime.PumpGlowClient();
+        Assert.Equal(2, clientHost.NativeGlows.Count);
+        Assert.Equal(2, clientHost.NativeSetCalls);
+
+        // Subsequent steady-state ticks do not re-push
+        VisualsRuntime.PumpGlowClient();
+        Assert.Equal(2, clientHost.NativeSetCalls);
+    }
 }

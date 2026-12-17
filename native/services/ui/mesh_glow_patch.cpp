@@ -37,6 +37,7 @@ enum : uint32_t {
     OpTypePointer = 32,
     OpConstant = 43,
     OpFunction = 54,
+    OpFunctionParameter = 55,
     OpFunctionEnd = 56,
     OpVariable = 59,
     OpLoad = 61,
@@ -45,6 +46,9 @@ enum : uint32_t {
     OpCopyMemorySized = 64,
     OpAccessChain = 65,
     OpInBoundsAccessChain = 66,
+    OpPtrAccessChain = 67,
+    OpArrayLength = 68,
+    OpInBoundsPtrAccessChain = 70,
     OpDecorate = 71,
     OpMemberDecorate = 72,
     OpVectorShuffle = 79,
@@ -94,6 +98,8 @@ enum : uint32_t {
     OpUnreachable = 255,
     OpLifetimeStart = 256,
     OpLifetimeStop = 257,
+    OpGroupIAdd = 264,
+    OpGroupSMax = 271,
     OpImageSparseSampleImplicitLod = 305,
     OpImageSparseSampleExplicitLod = 306,
     OpImageSparseSampleDrefImplicitLod = 307,
@@ -106,11 +112,24 @@ enum : uint32_t {
     OpImageSparseGather = 314,
     OpImageSparseDrefGather = 315,
     OpNoLine = 317,
+    OpAtomicFlagClear = 319,
     OpImageSparseRead = 320,
+    OpGroupNonUniformBallotBitCount = 342,
     OpGroupNonUniformIAdd = 349,
-    OpGroupNonUniformLogicalXor = 363,
+    OpGroupNonUniformLogicalXor = 364,
     OpCopyLogical = 400,
     OpTerminateInvocation = 4416,
+    OpExtInstWithForwardRefsKHR = 4433,
+    OpIgnoreIntersectionKHR = 4448,
+    OpTerminateRayKHR = 4449,
+    OpSDot = 4450,
+    OpUDot = 4451,
+    OpSUDot = 4452,
+    OpSDotAccSat = 4453,
+    OpUDotAccSat = 4454,
+    OpSUDotAccSat = 4455,
+    OpGroupIAddNonUniformAMD = 5000,
+    OpGroupSMaxNonUniformAMD = 5007,
     OpDemoteToHelperInvocation = 5380,
 };
 
@@ -118,9 +137,8 @@ constexpr uint32_t kModelFragment = 4;
 constexpr uint32_t kUniform = 2;
 constexpr uint32_t kOutput = 3;
 constexpr uint32_t kStorageBuffer = 12;
-constexpr uint32_t kDecArrayStride = 6;
-constexpr uint32_t kDecLocation = 30;
-constexpr uint32_t kDecOffset = 35;
+// kiln-game-value: not a game value: SPIR-V 1.x standard decoration enumerants (ArrayStride, Location, Offset)
+constexpr uint32_t kDecArrayStride = 6, kDecLocation = 30, kDecOffset = 35;
 
 // GLSL.std.450 extended instruction opcodes.
 constexpr uint32_t kGlslFAbs = 4;
@@ -144,6 +162,9 @@ void for_each_ssa_use_slot(uint32_t op, uint32_t wc, Fn&& fn) {
         case OpNop:
         case OpLine:
         case OpNoLine:
+        case OpFunction:
+        case OpFunctionParameter:
+        case OpFunctionEnd:
         case OpLabel:
         case OpBranch:
         case OpSelectionMerge:
@@ -152,6 +173,8 @@ void for_each_ssa_use_slot(uint32_t op, uint32_t wc, Fn&& fn) {
         case OpReturn:
         case OpUnreachable:
         case OpTerminateInvocation:
+        case OpIgnoreIntersectionKHR:
+        case OpTerminateRayKHR:
         case OpDemoteToHelperInvocation:
         case OpEmitVertex:
         case OpEndPrimitive:
@@ -171,11 +194,13 @@ void for_each_ssa_use_slot(uint32_t op, uint32_t wc, Fn&& fn) {
             for (uint32_t k = 3; k < wc; k += 2) fn(k);
             return;
         case OpExtInst:
+        case OpExtInstWithForwardRefsKHR:
             visit_range(5);  // w[3]=extSet, w[4]=literal instruction opcode
             return;
         case OpLoad:
+        case OpArrayLength:
         case OpCompositeExtract:
-            visit(3);  // w[4..]=memory access / literal indices
+            visit(3);  // w[4..]=memory access / array member / literal indices
             return;
         case OpStore:
         case OpCopyMemory:
@@ -183,6 +208,7 @@ void for_each_ssa_use_slot(uint32_t op, uint32_t wc, Fn&& fn) {
             visit(2);  // w[3..]=memory access literals
             return;
         case OpCopyMemorySized:
+        case OpAtomicFlagClear:
             visit(1);
             visit(2);
             visit(3);
@@ -198,8 +224,22 @@ void for_each_ssa_use_slot(uint32_t op, uint32_t wc, Fn&& fn) {
             return;
         case OpVectorShuffle:
         case OpCompositeInsert:
+        case OpSDot:
+        case OpUDot:
+        case OpSUDot:
             visit(3);
-            visit(4);  // w[5..]=literal components / indices
+            visit(4);  // w[5..]=literal components / indices / optional PackedVectorFormat
+            return;
+        case OpSDotAccSat:
+        case OpUDotAccSat:
+        case OpSUDotAccSat:
+            visit(3);
+            visit(4);
+            visit(5);  // w[6]=optional PackedVectorFormat literal
+            return;
+        case OpGroupNonUniformBallotBitCount:
+            visit(3);
+            visit_range(5);  // w[4]=GroupOperation literal
             return;
         case OpImageSampleImplicitLod:
         case OpImageSampleExplicitLod:
@@ -241,7 +281,9 @@ void for_each_ssa_use_slot(uint32_t op, uint32_t wc, Fn&& fn) {
             visit_range(5);  // w[4]=optional ImageOperands bitmask literal
             return;
         default:
-            if (op >= OpGroupNonUniformIAdd && op <= OpGroupNonUniformLogicalXor) {
+            if ((op >= OpGroupIAdd && op <= OpGroupSMax) ||
+                (op >= OpGroupNonUniformIAdd && op <= OpGroupNonUniformLogicalXor) ||
+                (op >= OpGroupIAddNonUniformAMD && op <= OpGroupSMaxNonUniformAMD)) {
                 visit(3);
                 visit_range(5);  // w[4]=GroupOperation literal
                 return;
@@ -511,6 +553,8 @@ bool Analysis::run(const uint32_t* words, size_t count, uint32_t max_bound) {
             case OpLoad:
             case OpAccessChain:
             case OpInBoundsAccessChain:
+            case OpPtrAccessChain:
+            case OpInBoundsPtrAccessChain:
             case OpCopyLogical:
             case OpCompositeExtract:
             case OpExtInst:
@@ -583,13 +627,14 @@ bool Analysis::is_instance_struct_value(uint32_t val_id, uint32_t* out_m3_off, u
 
     const auto off3 = get_member_offset(loaded_struct_t, kMember3Index);
     const auto off4 = get_member_offset(loaded_struct_t, kMember4Index);
-    if (!off3 || !off4) return false;
+    if (!off3 || !off4 || *off3 == *off4) return false;
     if (*off3 + 4 > kInstanceStride || *off4 + 4 > kInstanceStride || (*off3 & 3u) != 0 || (*off4 & 3u) != 0)
         return false;
 
     // Verify the load comes from a StorageBuffer containing an OpTypeRuntimeArray of `loaded_struct_t` with stride 128.
     const Rec* ptr_chain = find(w[r->off + 3]);
-    if (!ptr_chain || ptr_chain->op != OpAccessChain || ptr_chain->wc < 6) return false;
+    if (!ptr_chain || (ptr_chain->op != OpAccessChain && ptr_chain->op != OpInBoundsAccessChain) || ptr_chain->wc < 6)
+        return false;
     // First index must select member 0 of the StorageBuffer block struct (the runtime array).
     if (cval_u32(w[ptr_chain->off + 4]) != 0u) return false;
     const Rec* ptr_t = find(w[ptr_chain->off + 1]);
@@ -617,26 +662,75 @@ bool Analysis::reserved_bits_free(uint32_t fn_idx, uint32_t comp_id, uint32_t in
                                   const Rec& m4) const {
     const Func& f = funcs[fn_idx];
     // Collect EVERY extract of member 3 and member 4 from comp_id (and any other load of inst_var_id),
-    // and refuse any direct OpAccessChain/OpInBoundsAccessChain into member 3 or member 4 on inst_var_id.
+    // and refuse any direct or chained AccessChain/PtrAccessChain into member 3 or member 4 on inst_var_id.
     std::unordered_set<uint32_t> m3_ids{m3.id};
     std::unordered_set<uint32_t> m4_ids{m4.id};
-    for (const Rec& r : recs) {
-        if (r.fn != fn_idx) continue;
-        if (r.op == OpCompositeExtract && r.wc == 5) {
-            const uint32_t src = w[r.off + 3];
-            const uint32_t mem = w[r.off + 4];
-            if (mem != kMember3Index && mem != kMember4Index) continue;
-            uint32_t o3 = 0, o4 = 0, bvar = 0;
-            if (src == comp_id || (is_instance_struct_value(src, &o3, &o4, &bvar) && bvar == inst_var_id)) {
-                if (mem == kMember3Index)
-                    m3_ids.insert(r.id);
-                else
-                    m4_ids.insert(r.id);
+    std::unordered_set<uint32_t> block_ptrs{inst_var_id};  // depth 0: StorageBuffer block pointer
+    std::unordered_set<uint32_t> arr_ptrs;                 // depth 1: runtime-array pointer
+    std::unordered_set<uint32_t> elem_ptrs;                // depth 2: RenderInstanceData element pointer
+
+    bool grew = true;
+    while (grew) {
+        grew = false;
+        for (const Rec& r : recs) {
+            if (r.fn != fn_idx) continue;
+            if (r.op == OpPtrAccessChain || r.op == OpInBoundsPtrAccessChain) {
+                if (r.wc >= 4) {
+                    const uint32_t base = w[r.off + 3];
+                    if (block_ptrs.count(base) || arr_ptrs.count(base) || elem_ptrs.count(base)) return false;
+                }
+                continue;
             }
-        } else if ((r.op == OpAccessChain || r.op == OpInBoundsAccessChain) && r.wc >= 7 &&
-                   w[r.off + 3] == inst_var_id) {
-            const auto mem = cval_u32(w[r.off + 6]);
-            if (!mem || *mem == kMember3Index || *mem == kMember4Index) return false;
+            if ((r.op != OpAccessChain && r.op != OpInBoundsAccessChain) || r.wc < 4) continue;
+            const uint32_t base = w[r.off + 3];
+            if (block_ptrs.count(base)) {
+                if (r.wc == 4) {
+                    if (block_ptrs.insert(r.id).second) grew = true;
+                } else if (r.wc == 5) {
+                    if (arr_ptrs.insert(r.id).second) grew = true;
+                } else if (r.wc == 6) {
+                    if (elem_ptrs.insert(r.id).second) grew = true;
+                } else {
+                    const auto mem = cval_u32(w[r.off + 6]);
+                    if (!mem || *mem == kMember3Index || *mem == kMember4Index) return false;
+                }
+            } else if (arr_ptrs.count(base)) {
+                if (r.wc == 4) {
+                    if (arr_ptrs.insert(r.id).second) grew = true;
+                } else if (r.wc == 5) {
+                    if (elem_ptrs.insert(r.id).second) grew = true;
+                } else {
+                    const auto mem = cval_u32(w[r.off + 5]);
+                    if (!mem || *mem == kMember3Index || *mem == kMember4Index) return false;
+                }
+            } else if (elem_ptrs.count(base)) {
+                if (r.wc == 4) {
+                    if (elem_ptrs.insert(r.id).second) grew = true;
+                } else {
+                    const auto mem = cval_u32(w[r.off + 4]);
+                    if (!mem || *mem == kMember3Index || *mem == kMember4Index) return false;
+                }
+            }
+        }
+    }
+
+    for (const Rec& r : recs) {
+        if (r.fn != fn_idx || r.op != OpCompositeExtract || r.wc != 5) continue;
+        const uint32_t src = w[r.off + 3];
+        const uint32_t mem = w[r.off + 4];
+        if (mem != kMember3Index && mem != kMember4Index) continue;
+        uint32_t o3 = 0, o4 = 0, bvar = 0;
+        bool from_inst = (src == comp_id) || (is_instance_struct_value(src, &o3, &o4, &bvar) && bvar == inst_var_id);
+        if (!from_inst) {
+            const Rec* sr = find(src);
+            if (sr && sr->op == OpCopyLogical && sr->wc == 4) sr = find(w[sr->off + 3]);
+            if (sr && sr->op == OpLoad && sr->wc >= 4 && elem_ptrs.count(w[sr->off + 3])) from_inst = true;
+        }
+        if (from_inst) {
+            if (mem == kMember3Index)
+                m3_ids.insert(r.id);
+            else
+                m4_ids.insert(r.id);
         }
     }
 
@@ -790,10 +884,21 @@ std::vector<Site> Analysis::sites() const {
                 // Splitting a loop header would move OpLoopMerge out of the back-edge target block.
                 if (merge_blk.has_loop_merge) continue;
 
-                // Locate insertion point in merge_block (immediately after all OpPhis).
-                uint32_t insert_off = merge_blk.off + 2;  // right past OpLabel
-                while (insert_off < merge_blk.end_off && (w[insert_off] & 0xffffu) == OpPhi) {
-                    insert_off += (w[insert_off] >> 16);
+                // Locate insertion point in merge_block (immediately after the last OpPhi, skipping intervening
+                // OpLine/OpNoLine allowed by SPIR-V 2.16.1 so no OpPhi is ever moved into lbl_merge).
+                uint32_t scan = merge_blk.off + 2;  // right past OpLabel
+                uint32_t insert_off = scan;
+                while (scan < merge_blk.end_off) {
+                    const uint32_t op = w[scan] & 0xffffu;
+                    const uint32_t wc = w[scan] >> 16;
+                    if (op == OpPhi) {
+                        scan += wc;
+                        insert_off = scan;
+                    } else if (op == OpLine || op == OpNoLine) {
+                        scan += wc;
+                    } else {
+                        break;
+                    }
                 }
                 if (insert_off >= merge_blk.end_off) continue;
 
@@ -802,7 +907,7 @@ std::vector<Site> Analysis::sites() const {
                 //  - %negV = OpFNegate(%viewDir)
                 //  - OpDot(%shadingNormal, %negV) (or (%negV, %shadingNormal)) where %shadingNormal dominates merge_block
                 //  - %hlEmis = OpFAdd(%baseEmissive, %hlScaled) where %hlScaled = OpVectorTimesScalar(_, %uboFloat)
-                uint32_t view_vec = 0, view_dir = 0, neg_v = 0, normal_id = 0, ubo_var = 0;
+                uint32_t view_vec = 0, view_vec_t = 0, view_dir = 0, neg_v = 0, normal_id = 0, ubo_var = 0;
                 uint32_t hl_emis_id = 0, base_emis_id = 0;
                 bool ok_then = true;
 
@@ -814,6 +919,7 @@ std::vector<Site> Analysis::sites() const {
                             ok_then = false;
                             break;
                         }
+                        view_vec_t = w[i + 1];
                         view_dir = w[i + 2];
                         view_vec = w[i + 5];
                     } else if (op == OpFNegate && wc == 4 && view_dir != 0 && w[i + 3] == view_dir) {
@@ -874,7 +980,11 @@ std::vector<Site> Analysis::sites() const {
 
                 const uint32_t v3f_t = w[recs[em_phi_rec].off + 1];
                 const Rec* v3_rec = find(v3f_t);
-                if (!v3_rec || v3_rec->op != OpTypeVector) continue;
+                const Rec* exp_rec = find(exposure_id);
+                if (!v3_rec || v3_rec->op != OpTypeVector || !exp_rec) continue;
+                const uint32_t float_t = w[v3_rec->off + 2];
+                const uint32_t uint_t = w[m3.off + 1];
+                if (w[m4.off + 1] != uint_t || view_vec_t != v3f_t || w[exp_rec->off + 1] != float_t) continue;
 
                 Site s;
                 s.fn = fn;
@@ -890,8 +1000,8 @@ std::vector<Site> Analysis::sites() const {
                 s.normal_id = normal_id;
                 s.exposure_id = exposure_id;
                 s.bool_t = w[neq.off + 1];
-                s.uint_t = w[m3.off + 1];
-                s.float_t = w[v3_rec->off + 2];
+                s.uint_t = uint_t;
+                s.float_t = float_t;
                 s.v3float_t = v3f_t;
                 s.m3_off = p.m3_off;
                 s.m4_off = p.m4_off;

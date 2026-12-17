@@ -256,7 +256,7 @@
     "native/services/ui/menu_page.cpp:281": "P.sound = feat(\"ui.menu_page_sound",
     "native/services/ui/menu_scroll.cpp:155": "static const char kRow",
     "native/services/ui/mesh_glow.cpp:157": "__declspec(noinline) bool seh_inject_glow",
-    "native/services/ui/mesh_glow.cpp:424": "auto sub = rgf::instanceUpload",
+    "native/services/ui/mesh_glow.cpp:429": "auto sub = rgf::instanceUpload",
     "native/services/ui/mesh_glow_shader.cpp:1": "// SPDX-License-Identifier: MIT",
     "native/services/ui/native_images.cpp:145-161": "alignas(16) uint8_t scratch",
     "native/services/ui/native_images.cpp:188-213": "const auto res = kiln::gate::functions::ui::imageRegister",

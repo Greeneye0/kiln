@@ -494,13 +494,17 @@ void case_watch_600_and_late_recovery() {
     EXPECT(!mesh_glow_shader_watch_missed() && logged("no Model_GBuffer") == 0);
     mesh_glow_shader_after_present();
     EXPECT(mesh_glow_shader_watch_missed() && logged("no Model_GBuffer") == 1);
-    // Late compile still recovers cleanly!
+    uint32_t o3 = 0, o4 = 0;
+    EXPECT(!mesh_glow_shader_offsets(&o3, &o4));
+    // Late compile still recovers cleanly and publishes verified offsets!
     const auto w = build_gbuffer_spv();
     VkShaderModule m = VK_NULL_HANDLE;
     EXPECT(create_module_via_hook(w, &m) == VK_SUCCESS);
+    EXPECT(!mesh_glow_shader_offsets(&o3, &o4));  // still uncompiled until pipeline succeeds
     std::vector<VkPipeline> pipes(1, VK_NULL_HANDLE);
     EXPECT(create_pipe_via_hook({m}, pipes) == VK_SUCCESS);
     EXPECT(!mesh_glow_shader_watch_missed() && mesh_glow_shaders_patched() == 1);
+    EXPECT(mesh_glow_shader_offsets(&o3, &o4) && o3 == 40 && o4 == 44);
 }
 
 struct Case {

@@ -2680,7 +2680,7 @@
         {
           "symbol": "outline/InstanceUpload",
           "mode": "steer",
-          "at": "native/services/ui/mesh_glow.cpp:424"
+          "at": "native/services/ui/mesh_glow.cpp:429"
         }
       ],
       "writes": [
@@ -2706,7 +2706,7 @@
       "evidence": [
         "sigdb/symbols/client.d/outline.json:118",
         "native/services/ui/mesh_glow.cpp:157",
-        "native/services/ui/mesh_glow.cpp:424",
+        "native/services/ui/mesh_glow.cpp:429",
         "native/services/ui/mesh_glow_shader.cpp:1",
         "docs/re/client-render.md:427"
       ],

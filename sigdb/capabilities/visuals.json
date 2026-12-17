@@ -476,7 +476,7 @@
       "writes": [
         {
           "what": "Server-authoritative held-weapon mesh glows replicated over kiln:visuals_glow v1 (required: false) to ready Kiln clients and applied on the viewing client through kiln.render glow_set / glow_clear (ui.mesh_glow); no game ECS or save memory is written",
-          "at": "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:348"
+          "at": "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:350"
         }
       ],
       "api": [
@@ -492,7 +492,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Visuals/VisualsCapabilities.cs:15",
-        "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:348",
+        "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:350",
         "managed/services/Kiln.Visuals/VisualsGlowWire.cs:1",
         "managed/services/Kiln.Visuals/Visuals.cs:258"
       ],

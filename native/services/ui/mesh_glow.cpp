@@ -308,6 +308,11 @@ void KILN_CALL stage_dyn(KilnGameSlice* slice, void*) {
     }
     if (sess != g_cur_session.load(std::memory_order_acquire)) return;
 
+    // Wait until at least one Model_GBuffer shader is patched and its verified member offsets are published; otherwise
+    // on_instance_upload skips injection while g_applied would cache the weapon and suppress future MarkDirty calls.
+    uint32_t off3 = 0, off4 = 0;
+    if (!mesh_glow_shader_offsets(&off3, &off4)) return;
+
     // Lock-free fast exit before touching std::atomic<std::shared_ptr<...>> when no glows are active or applied.
     if (g_target_count.load(std::memory_order_acquire) == 0 && g_applied.count() == 0) return;
 
@@ -391,12 +396,12 @@ bool ensure_types() {
 
     uint64_t parent_off = 0, slot_off = 0, model_off = 0;
     uint32_t psz = 0, ssz = 0, msz = 0;
-    const bool ok_parent = kiln::game_enum::field(t, "keen::ecs::DespawnLink", "parentEntityId", &parent_off, &psz) && psz == 4;
+    const bool ok_parent = kiln::game_enum::field(t, "keen::ecs::DespawnLink", "parentEntityId", &parent_off, &psz) && psz == sizeof(uint32_t);
     const bool ok_slot =
         (kiln::game_enum::field(t, "keen::ecs::SlotAttachment", "attachmentSlot", &slot_off, &ssz) ||
          kiln::game_enum::field(t, "keen::ecs::SlotAttachmentBase", "attachmentSlot", &slot_off, &ssz)) &&
-        ssz == 1;
-    const bool ok_model = kiln::game_enum::field(t, "keen::ecs::ModelComponent", "modelHandle", &model_off, &msz) && msz == 4;
+        ssz == sizeof(uint8_t);
+    const bool ok_model = kiln::game_enum::field(t, "keen::ecs::ModelComponent", "modelHandle", &model_off, &msz) && msz == sizeof(uint32_t);
     const int64_t hand_r = kiln::game_enum::value(t, "keen::AttachmentSlot", "HandR");
     const int64_t hand_l = kiln::game_enum::value(t, "keen::AttachmentSlot", "HandL");
     if (!ok_parent || !ok_slot || !ok_model || hand_r < 0 || hand_r > 255 || hand_l < 0 || hand_l > 255) {
