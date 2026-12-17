@@ -139,4 +139,43 @@ public sealed class HostedPauseTests
         p.Stepped(1, 20_000, lines.Add);      // its first step: no "resumed"
         Assert.Single(lines);
     }
+
+    [Fact]
+    public void A_step_held_by_a_mods_Post_names_it_in_both_paused_and_resumed_lines()
+    {
+        PreTiming.ResetForTests();
+        long now = 1_000_000;
+        PreTiming.Clock = () => now;
+        try
+        {
+            var lines = new List<string>();
+            var p = new HostedPause();
+            p.Stepped(7, 10_000, lines.Add, PreTiming.LastWorst);
+            var postLabel = new PreTiming.Label("mod reward-overhaul (Post)", "Post", "mod reward-overhaul");
+
+            // Pre finished quickly; then Post enters the mod's Post handler and stalls.
+            PreTiming.BeginStep();
+            PreTiming.BeginWork();
+            now += PreTiming.TicksOf(2);
+            PreTiming.EndWork();
+
+            PreTiming.BeginWork();
+            PreTiming.Enter(postLabel, now);
+            now += PreTiming.TicksOf(1000);
+            p.Frame(11_002, lines.Add, PreTiming.Holding);
+            Assert.Equal([Paused + "7 (no step for 1002 ms; held by Kiln's tick, not the pause menu: \"mod reward-overhaul (Post)\" has run for 1000 ms (Kiln's part of the step: 1000 ms))"], lines);
+
+            now += PreTiming.TicksOf(2554);
+            PreTiming.Leave();
+            PreTiming.Account(postLabel, PreTiming.TicksOf(3554));
+            PreTiming.EndWork();
+
+            p.Stepped(8, 13_560, lines.Add, PreTiming.LastWorst);
+            Assert.Equal("lifecycle: hosted world resumed at step 8 after 3.6 s (Kiln's slowest in the held step: \"mod reward-overhaul (Post)\" took 3554 ms)", lines[1]);
+        }
+        finally
+        {
+            PreTiming.ResetForTests();
+        }
+    }
 }

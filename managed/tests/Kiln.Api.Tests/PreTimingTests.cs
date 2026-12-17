@@ -191,4 +191,29 @@ public sealed class PreTimingTests : KilnTest
         // and skips the post-account re-read when no slow warning was written), down from 3 reads per handler.
         Assert.Equal(5, reads - baseline);
     }
+
+    [Fact]
+    public void A_Post_label_warns_with_Post_phase_and_GC_context()
+    {
+        Assert.Equal("mod x took 3554 ms in Post", PreTiming.WarnText("mod x", 3554, 49, "Post"));
+        Assert.StartsWith("mod x took 3554 ms in Post (120 ms of this step were GC pauses",
+            PreTiming.WarnText("mod x", 3554, 120, "Post"));
+
+        var label = new PreTiming.Label("mod slow-post (Post)", "Post", "mod slow-post");
+        PreTiming.BeginStep();
+        PreTiming.Account(label, PreTiming.TicksOf(3554));
+        Assert.Equal(new[] { "mod slow-post took 3554 ms in Post" }, _warned);
+        Assert.Equal("mod slow-post (Post)", PreTiming.Worst(out var ms)?.Name);
+        Assert.Equal(3554, ms, 3);
+        Assert.Equal("\"mod slow-post (Post)\" took 3554 ms", PreTiming.LastWorst());
+
+        // Once per session for Post, independent of Pre.
+        PreTiming.BeginStep();
+        PreTiming.Account(label, PreTiming.TicksOf(400));
+        Assert.Single(_warned);
+        PreTiming.NewSession();
+        PreTiming.Account(label, PreTiming.TicksOf(400));
+        Assert.Equal(2, _warned.Count);
+        Assert.Equal("mod slow-post took 400 ms in Post", _warned[1]);
+    }
 }

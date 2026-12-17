@@ -3,6 +3,8 @@
 // to <configDir>/<id>.json (kiln/config unless the profile names another configDir), a schema snapshot to
 // <configDir>/.schema/<id>.json, keeps the user's values, validates and clamps them, reloads the file while the server runs
 // and keeps a registry the dashboard can edit. Usage: docs/kiln/config.md.
+using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -846,6 +848,14 @@ public abstract class ConfigFile
     // Reading a config never fails because its file cannot be rewritten: the load paths log and go on.
     private void Write(string? text = null) => TryWrite(out _, text);
 
+    /// <summary>Synchronous config writes that take at least this long log a warning so slow-disk holds are pinned.</summary>
+    internal const double SlowWriteWarnMs = 250;
+
+    internal static readonly long SlowWriteWarnTicks = (long)(SlowWriteWarnMs * Stopwatch.Frequency / 1000.0);
+
+    /// <summary>Tests: a clock in Stopwatch ticks in place of <see cref="Stopwatch.GetTimestamp"/> for <see cref="TryWrite"/>.</summary>
+    internal static Func<long>? WriteClock;
+
     // False (logged, `error` = "cannot write <file>: <why>", also in LastWriteError) when the file could not be written;
     // its earlier content is then still there. True also for a per-world config while no world is open: its values
     // live in memory.
@@ -855,6 +865,7 @@ public abstract class ConfigFile
         if (FilePath.Length == 0) return true;  // per-world, no world open
         text ??= Generate();
         var tmp = FilePath + ".tmp";
+        var start = WriteClock is null ? Stopwatch.GetTimestamp() : WriteClock();
         try
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath)!);
@@ -881,6 +892,34 @@ public abstract class ConfigFile
             }
             return false;
         }
+        finally
+        {
+            NoteSlowWrite(start);
+        }
+    }
+
+    private void NoteSlowWrite(long start)
+    {
+        var elapsed = (WriteClock is null ? Stopwatch.GetTimestamp() : WriteClock()) - start;
+        if (elapsed < SlowWriteWarnTicks) return;
+        try
+        {
+            var ms = elapsed * 1000.0 / Stopwatch.Frequency;
+            Log(LogLevel.Warn, SlowWriteText(Id, FilePath, ms, Game.IsTickThread));
+        }
+        catch
+        {
+            // diagnostic logging never fails or interrupts a config write
+        }
+    }
+
+    internal static string SlowWriteText(string id, string filePath, double ms, bool onTickThread)
+    {
+        var file = System.IO.Path.GetFileName(filePath);
+        if (string.IsNullOrEmpty(file)) file = filePath;
+        return onTickThread
+            ? string.Create(CultureInfo.InvariantCulture, $"config {id}: writing {file} took {ms:F0} ms on the tick thread")
+            : string.Create(CultureInfo.InvariantCulture, $"config {id}: writing {file} took {ms:F0} ms");
     }
 
     internal (long, long) ReadStamp() => FilePath.Length == 0 ? (0, 0) : StampOf(FilePath);
@@ -1342,6 +1381,7 @@ public static partial class Config
         watcher?.Dispose(); // a callback may be waiting for Lock
         WorldConfigs.Reset();
         ConfigLocks.Reset();
+        ConfigFile.WriteClock = null;
     }
 
     /// <summary>One look at every file and a load of those that changed, on the calling thread (tests; Kiln itself looks

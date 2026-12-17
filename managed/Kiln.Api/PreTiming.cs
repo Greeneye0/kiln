@@ -5,12 +5,12 @@ using System.Text;
 namespace Kiln;
 
 /// <summary>
-/// The managed host's Pre, timed per handler (0.2.0-dev.32.17; player report Dw7ar2f5D: a 2.3 s Pre of the whole
-/// "host" that tick-stats.jsonl could not attribute): each Kiln service tick handler and queued event
-/// (<see cref="ServiceTick"/>), each part of Kiln.Host's own step and each mod's Pre. A call longer than
-/// <see cref="WarnMs"/> logs "&lt;name&gt; took N ms in Pre" once per name per session (<see cref="NewSession"/>); the
-/// step's longest call of at least <see cref="NoteMs"/> (<see cref="Worst"/>) is what Kiln.Host hands the core for
-/// tick-stats.jsonl's worst step (<c>worst.hostSlow</c>).
+/// The managed host's Pre and Post, timed per handler (0.2.0-dev.32.17; player report Dw7ar2f5D: a 2.3 s Pre of the
+/// whole "host" that tick-stats.jsonl could not attribute): each Kiln service tick handler and queued event
+/// (<see cref="ServiceTick"/>), each part of Kiln.Host's own step and each mod's Pre and Post. A call longer than
+/// <see cref="WarnMs"/> logs "&lt;name&gt; took N ms in Pre" (or Post) once per name per session
+/// (<see cref="NewSession"/>); the step's longest call of at least <see cref="NoteMs"/> (<see cref="Worst"/>) is what
+/// Kiln.Host hands the core for tick-stats.jsonl's worst step (<c>worst.hostSlow</c>).
 /// </summary>
 /// <remarks>The thread that drives the mods (Kiln.Host drives one world at a time, under its drive lock). A timed call
 /// uses <see cref="Stopwatch.GetTimestamp"/> and compares and allocates nothing: a handler's name is made once,
@@ -18,9 +18,11 @@ namespace Kiln;
 internal static class PreTiming
 {
     /// <summary>One timed handler: its name, made once, and the session it last warned in.</summary>
-    internal sealed class Label(string name)
+    internal sealed class Label(string name, string phase = "Pre", string? warnName = null)
     {
         public readonly string Name = name;
+        public readonly string Phase = phase;
+        public readonly string WarnName = warnName ?? name;
         internal int WarnedIn = -1;
         /// <summary>The name as UTF-8, prepared with the label, never on its first slow note.</summary>
         public byte[] Utf8 { get; } = Encoding.UTF8.GetBytes(name);
@@ -71,7 +73,7 @@ internal static class PreTiming
         label.WarnedIn = _session;
         try
         {
-            Warn(WarnText(label.Name, MsOf(ticks), (Pause() - _stepPause).TotalMilliseconds));
+            Warn(WarnText(label.WarnName, MsOf(ticks), (Pause() - _stepPause).TotalMilliseconds, label.Phase));
         }
         catch
         {
@@ -97,10 +99,10 @@ internal static class PreTiming
     /// gen0 collection that waited 1.3 s for the runtime to stop the other threads, and the next stats line said "pause
     /// +1369.59 ms". When the step's GC pauses reach <see cref="NoteMs"/> the line says so, so a GC's wait is not taken for
     /// the named handler's own work.</summary>
-    internal static string WarnText(string name, double ms, double gcMs) =>
+    internal static string WarnText(string name, double ms, double gcMs, string phase = "Pre") =>
         gcMs < NoteMs
-            ? $"{name} took {ms:F0} ms in Pre"
-            : $"{name} took {ms:F0} ms in Pre ({gcMs:F0} ms of this step were GC pauses: a collection stops every managed thread, and " +
+            ? $"{name} took {ms:F0} ms in {phase}"
+            : $"{name} took {ms:F0} ms in {phase} ({gcMs:F0} ms of this step were GC pauses: a collection stops every managed thread, and " +
               "under Wine that waits for wineserver, which a slow file create or rename on a busy disk holds)";
 
     // ---- what the tick thread runs now, for another thread to name ----
@@ -120,7 +122,7 @@ internal static class PreTiming
         Volatile.Write(ref _workSince, 0);
     }
 
-    /// <summary>A timed call begins (a service tick handler, a mod's Pre); <see cref="Leave"/> when it returns.</summary>
+    /// <summary>A timed call begins (a service tick handler, a mod's Pre or Post); <see cref="Leave"/> when it returns.</summary>
     public static void Enter(Label label) => Enter(label, Now());
 
     /// <summary>A timed call begins at an already-read timestamp <paramref name="now"/>; <see cref="Leave"/> when it returns.</summary>

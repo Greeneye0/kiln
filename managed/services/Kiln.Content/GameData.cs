@@ -114,7 +114,11 @@ internal static unsafe class GameDataSectionStarter
 
     /// <summary>Notifies the starter that a runtime or synced pack apply may have stashed a waiting external section
     /// without moving kiln.content's disk-pack counters.</summary>
-    internal static void MarkDirty() => Volatile.Write(ref _dirty, 1);
+    internal static void MarkDirty()
+    {
+        Volatile.Write(ref _dirty, 1);
+        GameDataMissing.MarkDirty();
+    }
 
     [ModuleInitializer]
     internal static void Init()
@@ -559,6 +563,8 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         var r = JsonNode.Parse(string.IsNullOrEmpty(text) ? "{}" : text) as JsonObject;
         if (rc == ContentNative.Unavailable) throw ContentCaps.Off(ContentCaps.Clones, (string?)r?["error"] ?? $"{Section}: clones are not available");
         if (rc != ContentNative.Ok) throw new ArgumentException($"{Section} clone {(string?)definition["name"]}: {(string?)r?["error"] ?? ContentNative.Message(rc)}");
+        if (Section is GameDataSection.Perks or GameDataSection.Buffs && !string.Equals((string?)r?["state"], "unchanged", StringComparison.Ordinal))
+            GameDataMissing.MarkDirty();
         // the report carries the definition as Definitions() lists it: listing them all for each one makes defining many slow
         if (r?["entry"] is JsonObject entry && GameDataDefinition.From(entry) is { } listed) return listed;
         var guid = Guid.TryParse((string?)definition["guid"], out var g) ? g : Guid.Empty;
@@ -656,6 +662,7 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         if (rc == ContentNative.WrongThread) throw new InvalidOperationException($"GameDataRegistry.Define: {ReasonOf(report) ?? "not on the world's thread"}");
         if (rc != ContentNative.Ok) throw new InvalidOperationException($"GameDataRegistry.Define({name}): {ContentNative.Message(rc)}");
         var result = DefinitionRegistration.ToResult(reply, report);
+        if (result.State == DefinitionRegistrationState.Registered) GameDataMissing.MarkDirty();
         BuffBudgetWatch.Defined(mod.Info.Id, result);
         return result;
     }
@@ -1228,11 +1235,124 @@ internal static unsafe class GameDataMissing
         public DateTime LastSeen { get; set; }
     }
 
+    /// <summary>Fallback safety pass when kiln.internal.registry v6 export_revision is unavailable (~50 s at 60 Hz).</summary>
+    internal const ulong SafetyPassEverySteps = 3000;
+
+    private readonly struct ProbeState(bool hasStatus, byte ready, ulong generation, uint packs, uint changed,
+        bool hasCounts, uint perks, uint buffs, bool hasExportRev, ulong exportRev)
+    {
+        public readonly bool HasStatus = hasStatus;
+        public readonly byte Ready = ready;
+        public readonly ulong Generation = generation;
+        public readonly uint Packs = packs;
+        public readonly uint Changed = changed;
+        public readonly bool HasCounts = hasCounts;
+        public readonly uint Perks = perks;
+        public readonly uint Buffs = buffs;
+        public readonly bool HasExportRev = hasExportRev;
+        public readonly ulong ExportRev = exportRev;
+
+        public bool HasSignal => HasStatus || HasCounts || HasExportRev;
+
+        public ProbeSnapshot ToSnapshot() =>
+            new(HasStatus, Ready, Generation, Packs, Changed, HasCounts, Perks, Buffs, HasExportRev, ExportRev);
+    }
+
+    private sealed class ProbeSnapshot(bool hasStatus, byte ready, ulong generation, uint packs, uint changed,
+        bool hasCounts, uint perks, uint buffs, bool hasExportRev, ulong exportRev)
+    {
+        public bool Matches(in ProbeState other) =>
+            hasStatus == other.HasStatus && ready == other.Ready && generation == other.Generation &&
+            packs == other.Packs && changed == other.Changed &&
+            hasCounts == other.HasCounts && perks == other.Perks && buffs == other.Buffs &&
+            hasExportRev == other.HasExportRev && exportRev == other.ExportRev;
+    }
+
+    private sealed record RegistryCache(IKilnBackend Backend, nint Table);
+
     private static ModContext? _ctx;
     private static ulong _owner, _handle;
     private static string? _world;
     private static int _lastCount = -1;
+    private static int _dirty;
+    private static volatile ProbeSnapshot? _lastProbe;
+    private static volatile RegistryCache? _registryCache;
     private static readonly List<string> _placed = new();
+
+    /// <summary>Notifies the watcher that a runtime perk/buff define or pack apply may have changed the clone list.</summary>
+    internal static void MarkDirty() => Volatile.Write(ref _dirty, 1);
+
+    internal static void ResetForTests()
+    {
+        _ctx = null;
+        _owner = 0;
+        _handle = 0;
+        _world = null;
+        _lastCount = -1;
+        _placed.Clear();
+        Volatile.Write(ref _dirty, 0);
+        _lastProbe = null;
+        _registryCache = null;
+    }
+
+    private static bool TryReadStatus(out ContentNative.Status status)
+    {
+        ContentNative.Status s = default;
+        var ct = Content.T;
+        if (ct == null || ct->GetStatus == null)
+        {
+            status = default;
+            return false;
+        }
+        s.Size = (uint)sizeof(ContentNative.Status);
+        var ok = ct->GetStatus(&s) == ContentNative.Ok;
+        status = s;
+        return ok;
+    }
+
+    private static bool TryReadExportRevision(out ulong revision)
+    {
+        var backend = Backend.Current;
+        var cache = _registryCache;
+        if (cache is null || !ReferenceEquals(cache.Backend, backend))
+        {
+            var raw = (ContentSync.BalanceRevisionTable*)backend.Service(
+                ContentSync.BalanceRevisionTable.Name, ContentSync.BalanceRevisionTable.Version5);
+            var valid = raw != null &&
+                        raw->Version >= ContentSync.BalanceRevisionTable.Version6 &&
+                        raw->Size >= ContentSync.BalanceRevisionTable.SizeV6 &&
+                        raw->ExportRevision != null
+                ? (nint)raw
+                : 0;
+            cache = new RegistryCache(backend, valid);
+            _registryCache = cache;
+        }
+        var table = (ContentSync.BalanceRevisionTable*)cache.Table;
+        if (table == null)
+        {
+            revision = 0;
+            return false;
+        }
+        revision = table->ExportRevision();
+        return true;
+    }
+
+    private static ProbeState ReadProbe(bool hasStatus, in ContentNative.Status status)
+    {
+        var gd = Content.GD;
+        var hasCounts = gd != null && gd->Count != null;
+        var perks = hasCounts ? gd->Count((uint)GameDataSection.Perks) : 0u;
+        var buffs = hasCounts ? gd->Count((uint)GameDataSection.Buffs) : 0u;
+        var hasExportRev = TryReadExportRevision(out var exportRev);
+        return new ProbeState(hasStatus, status.Ready, status.Generation, status.Packs, status.Changed,
+            hasCounts, perks, buffs, hasExportRev, exportRev);
+    }
+
+    private static ProbeState CaptureProbe()
+    {
+        var hasStatus = TryReadStatus(out var status);
+        return ReadProbe(hasStatus, in status);
+    }
 
     /// <summary>Placeholders made at the last world load ("perks mod:name (0x...)").</summary>
     public static IReadOnlyList<string> Placed => _placed;
@@ -1321,8 +1441,11 @@ internal static unsafe class GameDataMissing
     internal static void OnReady(bool reload)
     {
         if (Content.GD == null || !HasServerWorld || !Ensure()) return;
+        _lastProbe = null;
         var world = Saves.WorldId;
         var rec = AsKiln(() => WorldData.Get<Record>(Key));
+        Interlocked.Exchange(ref _dirty, 0);
+        var probe = CaptureProbe();
         var defs = Content.GameDataDefinitions();
         if (!reload || world != _world)
         {
@@ -1355,18 +1478,22 @@ internal static unsafe class GameDataMissing
             }
             else if (rec.Clones.Count > 0)
                 Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
+            Interlocked.Exchange(ref _dirty, 0);
+            probe = CaptureProbe();
             defs = Content.GameDataDefinitions();
         }
         Update(rec, defs);
+        _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
     }
 
-    private static void Tick(ulong step)
+    internal static void Tick(ulong step)
     {
         if (_handle == 0 && step % 25 == 5) Subscribe();
         if (step % 100 != 7 || _ctx == null || !HasServerWorld) return;
+        var dirty = false;
         try
         {
-            if (!Content.Ready) return;
+            if (!TryReadStatus(out var status) || status.Ready == 0) return;
             if (Saves.WorldId != _world)
             {
                 // a hosted world's registries come up before the game loads it: now its own record is there
@@ -1374,12 +1501,20 @@ internal static unsafe class GameDataMissing
                 return;
             }
             if (_world == null) return;
+            dirty = Interlocked.Exchange(ref _dirty, 0) != 0;
+            var probe = ReadProbe(true, in status);
+            var last = _lastProbe;
+            var safetyDue = !probe.HasExportRev && step >= SafetyPassEverySteps && step % SafetyPassEverySteps == 7;
+            if (!dirty && !safetyDue && last is not null && probe.HasSignal && last.Matches(in probe))
+                return;
             var defs = Content.GameDataDefinitions();
-            if (Recordable(defs).Count() == _lastCount) return;
-            Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);
+            if (Recordable(defs).Count() != _lastCount)
+                Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);
+            _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
         }
         catch (Exception e)
         {
+            if (dirty) Volatile.Write(ref _dirty, 1);
             Log(LogLevel.Warn, $"record update failed: {e.Message}");
         }
     }

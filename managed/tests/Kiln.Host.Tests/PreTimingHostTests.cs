@@ -90,4 +90,103 @@ public sealed class PreTimingHostTests : ModsFixture
         var line = Assert.Single(mods.TakeStats(1), l => l.StartsWith("hello: ", StringComparison.Ordinal));
         Assert.Contains("(pre 320.000", line);
     }
+
+    [Fact]
+    public void A_mods_Post_timing_label_is_ready_before_its_first_Post()
+    {
+        InstallHello();
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        var mod = mods.Find("hello")!;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        _ = mod.PostLabel.Utf8;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, allocated);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct FakeTickStatsHostApi
+    {
+        public uint Size, Version;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, float, void> NoteSlow;
+    }
+
+    private static readonly List<(string Name, float Ms)> NotedSlow = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void RecordNoteSlow(byte* name, nuint len, float ms) =>
+        NotedSlow.Add((System.Text.Encoding.UTF8.GetString(name, (int)len), ms));
+
+    [Fact]
+    public unsafe void A_slow_mod_Post_is_attributed_in_warnings_worst_held_step_and_tickstats()
+    {
+        NotedSlow.Clear();
+        InstallHello();
+        var host = new FakeHost();
+        var statsApi = new FakeTickStatsHostApi
+        {
+            Size = (uint)sizeof(FakeTickStatsHostApi),
+            Version = 1,
+            NoteSlow = &RecordNoteSlow,
+        };
+        host.Services["kiln.internal.tickstats.host"] = (nint)(&statsApi);
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        var mod = mods.Find("hello")!;
+        string? holdingDuringPost = null;
+        mod.ModContext.Tick.Post += (in TickInfo t) =>
+        {
+            if (t.Step < 2) return;
+            _now += PreTiming.TicksOf(120);
+            if (t.Step == 2) holdingDuringPost = PreTiming.Holding();
+            _now += PreTiming.TicksOf(200);
+        };
+
+        // Fast step: no worst, no warning, no tick-stats note.
+        PreTiming.BeginStep();
+        PreTiming.BeginWork();
+        mods.Pre(Tick(1), []);
+        PreTiming.EndWork();
+        PreTiming.BeginWork();
+        mods.Post(Tick(1));
+        PreTiming.EndWork();
+        Assert.Null(PreTiming.Worst(out _));
+        Assert.False(host.Has("took"));
+        Assert.Empty(NotedSlow);
+
+        // Slow Post steps: named while holding, warned once per session, recorded as worst & hostSlow.
+        for (ulong s = 2; s <= 4; s++)
+        {
+            PreTiming.BeginStep();
+            PreTiming.BeginWork();
+            mods.Pre(Tick(s), []);
+            PreTiming.EndWork();
+            PreTiming.BeginWork();
+            mods.Post(Tick(s));
+            PreTiming.EndWork();
+        }
+        Assert.NotNull(holdingDuringPost);
+        Assert.Contains("\"mod hello (Post)\" has run for 120 ms", holdingDuringPost);
+        Assert.Equal("mod hello (Post)", PreTiming.Worst(out var ms)?.Name);
+        Assert.Equal(320, ms, 3);
+        Assert.Equal("\"mod hello (Post)\" took 320 ms", PreTiming.LastWorst());
+        Assert.Single(host.Lines, l => l == "Warn: mod hello took 320 ms in Post");
+        Assert.Equal(3, NotedSlow.Count);
+        Assert.All(NotedSlow, n =>
+        {
+            Assert.Equal("mod hello (Post)", n.Name);
+            Assert.Equal(320f, n.Ms, 1);
+        });
+
+        // New session lets the Post warning fire once more.
+        PreTiming.NewSession();
+        PreTiming.BeginStep();
+        mods.Post(Tick(5));
+        Assert.Equal(2, host.Lines.Count(l => l == "Warn: mod hello took 320 ms in Post"));
+
+        // Per-mod stats see the same Post time.
+        var line = Assert.Single(mods.TakeStats(1), l => l.StartsWith("hello: ", StringComparison.Ordinal));
+        Assert.Contains("/ post 320.000)", line);
+    }
 }
