@@ -120,11 +120,14 @@ pub(crate) struct ReportAppSnap {
     version: String,
     facts: Vec<(String, String)>,
     findings: Vec<kiln_manage::report::Finding>,
+    app: Option<tauri::AppHandle>,
 }
 
 /// Fast, in-memory launcher state for a support report (`blocking` collects the disk/process/network parts).
 pub(crate) fn report_app_snap(app: &tauri::AppHandle) -> ReportAppSnap {
-    report_app_snap_of(app.package_info().version.to_string())
+    let mut snap = report_app_snap_of(app.package_info().version.to_string());
+    snap.app = Some(app.clone());
+    snap
 }
 
 /// [`report_app_snap`] for the launcher of this release version (the MCP server's `diagnose`: crate::mcp::read).
@@ -142,7 +145,50 @@ pub(crate) fn report_app_snap_of(version: String) -> ReportAppSnap {
         facts.push(("WebKit sandbox".into(), s.says()));
         findings.extend(crate::sandbox::finding(s));
     }
-    ReportAppSnap { version, facts, findings }
+    ReportAppSnap { version, facts, findings, app: None }
+}
+
+/// WebView runtime version from Tauri (`WebView2` on Windows, `WebKitGTK` on Linux, `WKWebView` on macOS).
+/// Safe to call inside `blocking` (Windows queries the WebView2 registry/loader; Linux reads WebKit version getters).
+fn current_webview_version() -> Option<String> {
+    let raw = tauri::webview_version().ok()?;
+    let ver = raw.trim();
+    if ver.is_empty() {
+        return None;
+    }
+    #[cfg(target_os = "windows")]
+    let engine = "WebView2";
+    #[cfg(target_os = "linux")]
+    let engine = "WebKitGTK";
+    #[cfg(target_os = "macos")]
+    let engine = "WKWebView";
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    let engine = "WebView";
+    Some(format!("{engine} {ver}"))
+}
+
+/// Active keyboard layout for support reports (Windows: queries the GUI main thread when an `AppHandle` is available
+/// so per-window input layout switches are captured accurately, with a bounded timeout and current-thread fallback;
+/// non-Windows: delegates to `kiln_manage::report::build`'s non-PII XKB env probe).
+#[cfg(target_os = "windows")]
+fn current_keyboard_layout(app: Option<&tauri::AppHandle>) -> Option<String> {
+    if let Some(app) = app {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        if app.run_on_main_thread(move || {
+            let _ = tx.send(kiln_manage::report::current_keyboard_layout());
+        }).is_ok()
+            && let Ok(layout) = rx.recv_timeout(std::time::Duration::from_millis(150))
+            && layout.is_some()
+        {
+            return layout;
+        }
+    }
+    kiln_manage::report::current_keyboard_layout()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn current_keyboard_layout(_app: Option<&tauri::AppHandle>) -> Option<String> {
+    None
 }
 
 /// What a report covers: a game, a local server, or (None) the system and the launcher only. Reads every time, keeps
@@ -153,6 +199,11 @@ pub(crate) fn report_input_from_snap(snap: ReportAppSnap, target: Option<LogTarg
     if let Some(d) = crate::render::dmabuf_report() {
         facts.push(("Launcher DMA-BUF".into(), d));
     }
+    let save_roots = crate::state::save_roots();
+    let roots_incomplete = save_roots.is_err();
+    let roots = save_roots.unwrap_or_else(|_| crate::state::steam_roots());
+    let webview_version = current_webview_version();
+    let keyboard_layout = current_keyboard_layout(snap.app.as_ref());
     let mut input = kiln_manage::report::ReportInput {
         // a test build says so in the tool's name and in the channel line (dev.29)
         tool: match crate::distribution::beta() {
@@ -162,9 +213,12 @@ pub(crate) fn report_input_from_snap(snap: ReportAppSnap, target: Option<LogTarg
         channel: Some(report_channel(&snap.version)),
         dirs: crate::state::dirs().ok(),
         deck: Some(crate::deck::detect::current().detected),
-        roots: Some(crate::state::steam_roots()),
+        roots: Some(roots),
+        roots_incomplete,
         facts,
         findings: snap.findings,
+        webview_version,
+        keyboard_layout,
         ..Default::default()
     };
     // Windows: the launcher's own exe or uninstaller gone from its folder (an antivirus; crate::own_files)
@@ -506,6 +560,22 @@ mod tests {
                 }
                 Err(e) => panic!("expected recovery after stalled workers finished, got {e:?}"),
             }
+        }
+    }
+
+    #[test]
+    fn launcher_support_report_collects_webview_version() {
+        let input = report_input_from_snap(report_app_snap_of("0.2.0-dev.33.10".into()), None).unwrap();
+        if let Ok(raw) = tauri::webview_version()
+            && !raw.trim().is_empty()
+        {
+            let wv = input.webview_version.as_deref().expect("webview_version populated");
+            assert!(wv.contains(raw.trim()), "unexpected webview_version: {wv}");
+            let rep = kiln_manage::report::build(&input);
+            assert!(rep.summary.contains("WebView:"), "{}", rep.summary);
+            let raw_json = rep.files.iter().find(|(n, _)| n == "report.json").map(|(_, b)| b.as_slice()).unwrap();
+            let doc: serde_json::Value = serde_json::from_slice(raw_json).unwrap();
+            assert!(doc["webviewVersion"].as_str().is_some_and(|s| s.contains(raw.trim())), "{doc}");
         }
     }
 }

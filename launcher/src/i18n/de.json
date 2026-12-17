@@ -5964,7 +5964,10 @@
       "other": "{count} Dateien"
     },
     "kilnDataBadge": "Kiln-Daten",
-    "steamCloudBadge": "Steam Cloud"
+    "steamCloudBadge": "Steam Cloud",
+    "needsKilnBadge": "Benötigt Kiln 33.10+",
+    "needsKilnTip": "Diese Welt braucht möglicherweise mehr Speicher für Bauten. Kiln ab Version {version} erweitert ihn automatisch. Standardmäßig können Spieler ohne Kiln nicht beitreten.",
+    "backupsCount": "Sicherungen ({count})"
   },
   "ticks": {
     "now": "jetzt",
@@ -8249,8 +8252,8 @@
     "pendingRecovery": "Ein unterbrochener Spielstand-Wechsel wurde erkannt. Kiln stellt ihn beim nächsten Spielstand- oder Profilvorgang sicher wieder her.",
     "steamCloudHint": "Steam Cloud synchronisiert den aktiven Spielstandordner. Wähle nach einem Profilwechsel bei einem Cloud-Konflikt lokale Dateien.",
     "stashedSummary": "Verwahrte Spielstandsets: {list}",
-    "enableAction": "Eigene Spielstände nutzen…",
-    "disableAction": "Trennung verwalten…",
+    "enableAction": "Eigene Spielstände für {name} nutzen…",
+    "disableAction": "Eigene Spielstände für {name} verwalten…",
     "configureAction": "Einrichten…",
     "fieldLabel": "Welten & Charaktere",
     "fieldHint": "Optional: Gib diesem Profil eigene Welten und Charaktere statt der gemeinsamen Spielplätze von Enshrouded.",
@@ -8483,6 +8486,13 @@
           "one": "Deine Bibliothek enthält {count} als Mod importierte Kiln- oder .NET-Laufzeitdatei ({files}). Sie ist keine Mod und überlädt deine Mod-Liste. Schließe das Spiel, entferne sie, falls sie einem Profil hinzugefügt wurde, und öffne dann Einstellungen > Mods & Profile > Bibliothek > Aufräumen.",
           "other": "Deine Bibliothek enthält {count} als Mods importierte Kiln- oder .NET-Laufzeitdateien ({files}). Sie sind keine Mods und überladen deine Mod-Liste. Schließe das Spiel, entferne alle Einträge, die einem Profil hinzugefügt wurden, und öffne dann Einstellungen > Mods & Profile > Bibliothek > Aufräumen."
         }
+      },
+      "voxel-store": {
+        "title": "Welt überschreitet den Vanilla-Bauspeicher",
+        "text": "Diese Welt braucht möglicherweise mehr Speicher für Bauten. Kiln ab Version {version} erweitert ihn automatisch. Standardmäßig können Spieler ohne Kiln nicht beitreten. Sichere deine Spielstände, bevor du ohne Kiln spielst.",
+        "worldsNote": "Betroffene lokale Spielstände: {worlds}.",
+        "cappedTitle": "Bauspeicher-Erweiterung hat ihr Limit erreicht",
+        "capped": "Kiln konnte den Speicher für Bauten in der letzten Sitzung nicht erweitern. Prüfe den freien Arbeitsspeicher und das Limit {setting} in {config}. Falls du {setting} selbst festgelegt hast, ist der Wert möglicherweise zu niedrig."
       }
     },
     "steps": {
@@ -8499,7 +8509,8 @@
         "shroudforgeOff": "Starte das Spiel und öffne MODS > Mods > ShroudForge.\nSchalte {mods} ein und starte das Spiel neu.\nOder entferne den manuell abgelegten Ordner aus mods/ und füge die Mod über „Mods hinzufügen“ hinzu, damit Kiln sie verwaltet.",
         "shroudforgeOffServer": "Entferne den manuell abgelegten Ordner für {mods} aus mods/ auf dem Server.\nFüge die Mod über „Mods hinzufügen“ hinzu, damit Kiln eine eigene eingeschaltete Kopie ablegt, und starte den Server neu."
       },
-      "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen."
+      "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen.",
+      "voxel-store": "Schließe speicherintensive Apps (wie Browser oder andere Spiele), bevor du große Welten lädst, damit Kiln genug freien Arbeitsspeicher hat.\nWenn du ein manuelles Limit gesetzt hast, öffne {config} und erhöhe {setting} (oder setze es auf 0, um verfügbaren RAM automatisch zu nutzen)."
     },
     "change": {
       "move": "Verschiebt {file} in die Sicherungen von Kiln Doctor.",
@@ -8757,6 +8768,39 @@
       "doctorUndo": "Rückgängig auf der Doctor-Seite legt es zurück.",
       "doctorPutBack": "Legt {file} zurück in den Spielordner.",
       "doctorChainBack": "Schaltet die Zeile {line} in kiln/chain.ini wieder ein."
+    }
+  },
+  "voxelGuard": {
+    "incompleteTitle": "Einige Welten konnten nicht geprüft werden",
+    "incomplete": "Kiln konnte nicht alle Spielstände prüfen. Wenn du große Welten ohne Kiln {minVersion} oder neuer öffnest, können beim nächsten automatischen Speichern Blöcke dauerhaft verloren gehen.",
+    "backupFailed": "Nicht alle Spielstände konnten gesichert werden",
+    "dangerTitle": "Risiko dauerhafter Weltschäden beim automatischen Speichern",
+    "affectedHeading": {
+      "one": "Betroffene Welt ({count}):",
+      "other": "Betroffene Welten ({count}):"
+    },
+    "worldItem": {
+      "one": "{name} ({altars} Altar, ~{chunks:N0} Chunks)",
+      "other": "{name} ({altars} Altäre, ~{chunks:N0} Chunks)"
+    },
+    "backupFirst": "Spielstände zuerst sichern",
+    "backingUp": "Sichere…",
+    "backedUp": "Spielstände gesichert",
+    "backupDoneTitle": "Sicherung gespeichert",
+    "backupDoneHint": "Deine Spielstände sind gesichert. Du kannst sie jederzeit unter Spielstände → Sicherungen wiederherstellen.",
+    "vanilla": {
+      "title": "Welten überschreiten Enshroudeds Vanilla-Limit",
+      "lead": "Diese Welten brauchen möglicherweise mehr Speicher für Bauten, als Enshrouded ohne Mods bereitstellt. Ohne Kiln {minVersion} oder neuer können Blöcke fehlen und Texturen verschwimmen. Beim nächsten automatischen Speichern können fehlende Blöcke dauerhaft verloren gehen.",
+      "advice": "Sichere deine Spielstände jetzt (oder unter Spielstände → Sicherungen → Jetzt sichern) und öffne im Vanilla-Modus nur kleinere Welten.",
+      "continue": "Vanilla trotzdem starten",
+      "backupNote": "Vor dem Start im Vanilla-Modus"
+    },
+    "rollback": {
+      "title": "Älteres Kiln kann große Welten nicht laden",
+      "lead": "Kiln {version} ist älter als {minVersion} und kann den Speicher für Bauten nicht erweitern. Blöcke können fehlen und Texturen verschwimmen. Beim nächsten automatischen Speichern können fehlende Blöcke dauerhaft verloren gehen.",
+      "advice": "Sichere deine Spielstände jetzt (oder unter Spielstände → Sicherungen → Jetzt sichern), bevor du zu einer älteren Kiln-Version wechselst.",
+      "continue": "Rollback trotzdem fortsetzen",
+      "backupNote": "Vor dem Rollback auf Kiln {version}"
     }
   }
 }

@@ -134,8 +134,8 @@ export function SaveTransferCard({
       ) : summary.isLoading ? (
         <Skeleton lines={2} />
       ) : d ? (
-        <div className="k-stack" style={{ gap: 6 }} data-testid="save-transfer-summary">
-          <div className="k-row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <div className="k-stack" style={{ gap: 6, minWidth: 0 }} data-testid="save-transfer-summary">
+          <div className="k-row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center", minWidth: 0 }}>
             <span>
               {tr("saveTransfer.summaryLine", {
                 chars: d.characterDataFiles,
@@ -144,7 +144,13 @@ export function SaveTransferCard({
               })}
             </span>
             {d.profile && (
-              <Badge tone="idle">{tr("saveTransfer.activeProfileBadge", { name: d.profile.name })}</Badge>
+              <span
+                className="k-badge k-tone-idle"
+                title={tr("saveTransfer.activeProfileBadge", { name: d.profile.name })}
+                style={{ maxWidth: "100%", minWidth: 0 }}
+              >
+                <span className="k-ellipsis">{tr("saveTransfer.activeProfileBadge", { name: d.profile.name })}</span>
+              </span>
             )}
             {d.steamCloud && <Badge tone="idle">{tr("saves.steamCloudBadge")}</Badge>}
           </div>

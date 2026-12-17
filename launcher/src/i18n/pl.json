@@ -7546,7 +7546,10 @@
       "other": "{count} pliku"
     },
     "kilnDataBadge": "Dane Kiln",
-    "steamCloudBadge": "Steam Cloud"
+    "steamCloudBadge": "Steam Cloud",
+    "needsKilnBadge": "Wymaga Kiln 33.10+",
+    "needsKilnTip": "Ten świat może wymagać więcej pamięci na budowle. Kiln w wersji {version} lub nowszej zwiększa ją automatycznie. Domyślnie gracze bez Kiln nie mogą dołączyć.",
+    "backupsCount": "Kopie zapasowe ({count})"
   },
   "ticks": {
     "now": "teraz",
@@ -10057,8 +10060,8 @@
     "pendingRecovery": "Wykryto przerwaną zamianę zapisów profilu. Kiln bezpiecznie ją dokończy przy następnej operacji.",
     "steamCloudHint": "Steam Cloud synchronizuje aktywny folder zapisów. Jeśli po zmianie profilu pojawi się konflikt chmury, wybierz pliki lokalne.",
     "stashedSummary": "Odłożone zestawy zapisów: {list}",
-    "enableAction": "Używaj własnych zapisów…",
-    "disableAction": "Zarządzaj izolacją…",
+    "enableAction": "Używaj własnych zapisów dla {name}…",
+    "disableAction": "Zarządzaj własnymi zapisami dla {name}…",
     "configureAction": "Konfiguruj…",
     "fieldLabel": "Światy i postacie",
     "fieldHint": "Opcjonalnie: nadaj temu profilowi własne światy i postacie zamiast współdzielić miejsca zapisu Enshrouded.",
@@ -10313,6 +10316,13 @@
           "many": "Twoja biblioteka zawiera {count} plików środowiska uruchomieniowego Kiln lub .NET zaimportowanych jako mody ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść.",
           "other": "Twoja biblioteka zawiera {count} pliku środowiska uruchomieniowego Kiln lub .NET zaimportowanego jako mod ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść."
         }
+      },
+      "voxel-store": {
+        "title": "Świat przekracza standardową pamięć budowania",
+        "text": "Ten świat może wymagać więcej pamięci na budowle. Kiln w wersji {version} lub nowszej zwiększa ją automatycznie. Domyślnie gracze bez Kiln nie mogą dołączyć. Przed grą bez Kiln zrób kopię zapasową zapisów.",
+        "worldsNote": "Dotyczy lokalnych zapisów: {worlds}.",
+        "cappedTitle": "Rozszerzenie pamięci budowania osiągnęło limit",
+        "capped": "W ostatniej sesji Kiln nie mógł zwiększyć pamięci na budowle. Sprawdź ilość wolnej pamięci RAM i limit {setting} w pliku {config}. Ręcznie ustawiona wartość {setting} może być zbyt niska."
       }
     },
     "steps": {
@@ -10329,7 +10339,8 @@
         "shroudforgeOff": "Uruchom grę i otwórz MODS > Mods > ShroudForge.\nWłącz {mods}, a następnie uruchom grę ponownie.\nMożesz też usunąć ręcznie umieszczony folder z mods/ i dodać mod przez „Dodaj mody”, aby zarządzał nim Kiln.",
         "shroudforgeOffServer": "Usuń ręcznie umieszczony folder dla {mods} z mods/ na serwerze.\nDodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię, a następnie uruchom serwer ponownie."
       },
-      "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie."
+      "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",
+      "voxel-store": "Zamknij aplikacje zużywające dużo pamięci (np. przeglądarki lub inne gry) przed wczytaniem dużych światów, aby Kiln miał wystarczająco wolnego RAM-u.\nJeśli ustawiono ręczny limit, otwórz {config} i zwiększ {setting} (lub ustaw 0, aby automatycznie korzystać z dostępnego RAM-u)."
     },
     "change": {
       "move": "Przenosi {file} do kopii zapasowych Kiln Doctor.",
@@ -10597,6 +10608,43 @@
       "doctorUndo": "Cofnij na stronie Doctor przywraca to.",
       "doctorPutBack": "Przywraca {file} do folderu gry.",
       "doctorChainBack": "Ponownie włącza linię {line} w kiln/chain.ini."
+    }
+  },
+  "voxelGuard": {
+    "incompleteTitle": "Nie udało się sprawdzić wszystkich światów",
+    "incomplete": "Kiln nie mógł sprawdzić wszystkich zapisów. Jeśli otworzysz duży świat bez Kiln w wersji {minVersion} lub nowszej, przy następnym autozapisie możesz trwale utracić bloki.",
+    "backupFailed": "Nie udało się utworzyć kopii wszystkich zapisów",
+    "dangerTitle": "Ryzyko trwałego uszkodzenia świata przy autozapisie",
+    "affectedHeading": {
+      "one": "Świat objęty ostrzeżeniem ({count}):",
+      "few": "Światy objęte ostrzeżeniem ({count}):",
+      "many": "Światy objęte ostrzeżeniem ({count}):",
+      "other": "Światy objęte ostrzeżeniem ({count}):"
+    },
+    "worldItem": {
+      "one": "{name} ({altars} ołtarz, ~{chunks:N0} chunków)",
+      "few": "{name} ({altars} ołtarze, ~{chunks:N0} chunków)",
+      "many": "{name} ({altars} ołtarzy, ~{chunks:N0} chunków)",
+      "other": "{name} ({altars} ołtarzy, ~{chunks:N0} chunków)"
+    },
+    "backupFirst": "Najpierw utwórz kopię zapisów",
+    "backingUp": "Tworzenie kopii…",
+    "backedUp": "Kopia zapisów utworzona",
+    "backupDoneTitle": "Kopia zapisana",
+    "backupDoneHint": "Twoje zapisy zostały zabezpieczone. Możesz je w każdej chwili przywrócić w Zapisy → Kopie zapasowe.",
+    "vanilla": {
+      "title": "Światy przekraczają limit wersji vanilla Enshrouded",
+      "lead": "Te światy mogą wymagać więcej pamięci na budowle, niż zapewnia podstawowa wersja gry. Bez Kiln w wersji {minVersion} lub nowszej niektóre bloki mogą się nie wczytać, a tekstury mogą być rozmyte. Przy następnym autozapisie brakujące bloki mogą zniknąć na stałe.",
+      "advice": "Utwórz teraz kopię zapasową (lub w Zapisy → Kopie zapasowe → Zrób kopię teraz) i w wersji vanilla otwieraj wyłącznie mniejsze światy.",
+      "continue": "Uruchom vanilla mimo to",
+      "backupNote": "Przed uruchomieniem w wersji vanilla"
+    },
+    "rollback": {
+      "title": "Starszy Kiln nie wczyta dużych światów",
+      "lead": "Kiln {version} jest starszy niż {minVersion} i nie może zwiększyć pamięci na budowle. Niektóre bloki mogą się nie wczytać, a tekstury mogą być rozmyte. Przy następnym autozapisie brakujące bloki mogą zniknąć na stałe.",
+      "advice": "Utwórz teraz kopię zapasową (lub w Zapisy → Kopie zapasowe → Zrób kopię teraz) przed przełączeniem na starszą wersję Kiln.",
+      "continue": "Kontynuuj cofnięcie mimo to",
+      "backupNote": "Przed cofnięciem do Kiln {version}"
     }
   }
 }

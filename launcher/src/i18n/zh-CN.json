@@ -6349,7 +6349,10 @@
       "other": "{count} 个文件"
     },
     "kilnDataBadge": "Kiln 数据",
-    "steamCloudBadge": "Steam 云存档"
+    "steamCloudBadge": "Steam 云存档",
+    "needsKilnBadge": "需要 Kiln 33.10+",
+    "needsKilnTip": "这个世界的建筑可能需要更多内存。Kiln {version} 或更高版本会自动扩展建筑内存。默认情况下，未安装 Kiln 的玩家无法加入。",
+    "backupsCount": "备份 ({count})"
   },
   "ticks": {
     "now": "现在",
@@ -8613,8 +8616,8 @@
     "pendingRecovery": "检测到上次配置存档切换被中断，Kiln 将在下一次存档或配置操作时安全恢复。",
     "steamCloudHint": "Steam 云会同步当前活动存档目录。切换配置后若提示云冲突，请选择本地文件。",
     "stashedSummary": "已暂存的存档集：{list}",
-    "enableAction": "启用独立存档…",
-    "disableAction": "管理隔离设置…",
+    "enableAction": "为 {name} 启用独立存档…",
+    "disableAction": "管理 {name} 的独立存档…",
     "configureAction": "配置…",
     "fieldLabel": "世界与角色",
     "fieldHint": "可选：为此配置提供独立的世界与角色，而不与其他配置共享 Enshrouded 存档槽位。",
@@ -8836,6 +8839,13 @@
         "text": {
           "other": "你的模组库中有 {count} 个被当作模组导入的 Kiln 或 .NET 运行时文件（{files}）。它们不是模组，会使模组列表杂乱。请关闭游戏，先从配置方案中移除已添加的条目，然后打开 设置 > 模组与配置方案 > 模组库 > 清理。"
         }
+      },
+      "voxel-store": {
+        "title": "世界超出原版建筑内存上限",
+        "text": "这个世界的建筑可能需要更多内存。Kiln {version} 或更高版本会自动扩展建筑内存。默认情况下，未安装 Kiln 的玩家无法加入。不使用 Kiln 游玩前，请先备份存档。",
+        "worldsNote": "受影响的本地存档：{worlds}。",
+        "cappedTitle": "建筑内存扩展已达上限",
+        "capped": "上次游戏时，Kiln 未能为建筑分配更多内存。请检查可用内存和 {config} 中的 {setting} 上限。如果手动设置了 {setting}，请确认其值是否过低。"
       }
     },
     "steps": {
@@ -8852,7 +8862,8 @@
         "shroudforgeOff": "启动游戏并打开 MODS > Mods > ShroudForge。\n开启 {mods}，然后重启游戏。\n或者，若想改由 Kiln 管理该模组，请从 mods/ 移除手动目录并通过「添加模组」重新添加。",
         "shroudforgeOffServer": "从服务器的 mods/ 中移除 {mods} 的手动目录。\n通过「添加模组」添加该模组，让 Kiln 放置自己开启的副本，然后重启服务器。"
       },
-      "runtime-in-library": "如果这些运行时 DLL 中有被添加到配置方案的，请先将其从配置方案中移除。\n关闭 Enshrouded，然后打开 设置 > 模组与配置方案 > 模组库，点击「清理」移除未使用的副本。"
+      "runtime-in-library": "如果这些运行时 DLL 中有被添加到配置方案的，请先将其从配置方案中移除。\n关闭 Enshrouded，然后打开 设置 > 模组与配置方案 > 模组库，点击「清理」移除未使用的副本。",
+      "voxel-store": "在加载大型世界前，关闭占用大量内存的程序（如浏览器或其他游戏），确保 Kiln 拥有足够的可用内存。\n如果你设置了手动上限，请打开 {config} 并调高 {setting}（或设为 0 以按系统可用内存自动扩展）。"
     },
     "change": {
       "move": "把 {file} 移到 Kiln Doctor 的备份中。",
@@ -9106,6 +9117,37 @@
       "doctorUndo": "在 Doctor 页面点撤销即可放回。",
       "doctorPutBack": "把 {file} 放回游戏文件夹。",
       "doctorChainBack": "重新启用 kiln/chain.ini 中的 {line} 这一行。"
+    }
+  },
+  "voxelGuard": {
+    "incompleteTitle": "部分世界未能完成检查",
+    "incomplete": "Kiln 未能检查所有存档。如果打开大型世界时未使用 Kiln {minVersion} 或更高版本，下次自动保存可能会导致方块永久丢失。",
+    "backupFailed": "未能备份所有存档",
+    "dangerTitle": "自动保存时存在永久损坏世界的风险",
+    "affectedHeading": {
+      "other": "受影响的世界（{count}）："
+    },
+    "worldItem": {
+      "other": "{name}（{altars} 座祭坛，约 {chunks:N0} 个区块）"
+    },
+    "backupFirst": "先备份存档",
+    "backingUp": "正在备份…",
+    "backedUp": "存档已备份",
+    "backupDoneTitle": "备份已保存",
+    "backupDoneHint": "你的存档已备份，可随时在「存档 → 备份」中恢复。",
+    "vanilla": {
+      "title": "世界超出 Enshrouded 原版上限",
+      "lead": "这些世界的建筑可能需要比原版游戏更多的内存。如果未使用 Kiln {minVersion} 或更高版本，部分方块可能无法加载，纹理也可能变得模糊。下次自动保存可能会让缺失的方块永久丢失。",
+      "advice": "请立即备份存档（或在「存档 → 备份 → 立即备份」中操作），并在原版模式下仅打开较小的世界。",
+      "continue": "仍以原版启动",
+      "backupNote": "以原版启动前备份"
+    },
+    "rollback": {
+      "title": "旧版 Kiln 无法加载大型世界",
+      "lead": "Kiln {version} 早于 {minVersion}，无法为建筑分配更多内存。部分方块可能无法加载，纹理也可能变得模糊。下次自动保存可能会让缺失的方块永久丢失。",
+      "advice": "在切换到旧版 Kiln 之前，请立即备份存档（或在「存档 → 备份 → 立即备份」中操作）。",
+      "continue": "仍继续回退",
+      "backupNote": "回退到 Kiln {version} 前备份"
     }
   }
 }

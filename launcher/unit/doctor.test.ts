@@ -6,7 +6,7 @@ import en from "../src/i18n/en.json";
 import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -437,6 +437,46 @@ describe("Kiln Doctor", () => {
         expect(rtSteps.length, `${name} runtime-in-library steps`).toBe(2);
         expect(rtSteps.join("\n"), `${name} runtime-in-library steps`).not.toContain("Backend step");
       }
+
+      const voxelOver = doctorWords(tLocal, {
+        id: "voxel-store-over-vanilla",
+        check: "voxel-store",
+        level: "info",
+        title: "Backend title",
+        text: "Backend text",
+        args: { reason: "overVanilla", version: "0.2.0-dev.33.10", worldCount: "1", worlds: "Mega Citadel" },
+      });
+      expect(voxelOver.title, `${name} voxel-store overVanilla`).not.toContain("{");
+      expect(voxelOver.text, `${name} voxel-store overVanilla`).toContain("0.2.0-dev.33.10");
+      expect(voxelOver.text, `${name} voxel-store overVanilla`).toContain("Mega Citadel");
+      expect(voxelOver.text, `${name} voxel-store overVanilla`).not.toContain("{");
+
+      const voxelCappedFinding = {
+        id: "voxel-store-capped",
+        check: "voxel-store" as const,
+        level: "warning" as const,
+        title: "Backend title",
+        text: "Backend text",
+        args: { reason: "capped", config: "kiln/config/build.json", setting: "voxelStoreMaxMiB" },
+        fix: {
+          kind: "advice" as const,
+          changes: [],
+          lines: [],
+          undo: false,
+          gameClosed: false,
+          steps: ["Backend step"],
+          token: "",
+        },
+      };
+      const voxelCapped = doctorWords(tLocal, voxelCappedFinding);
+      expect(voxelCapped.title, `${name} voxel-store capped`).not.toContain("{");
+      expect(voxelCapped.text, `${name} voxel-store capped`).toContain("voxelStoreMaxMiB");
+      expect(voxelCapped.text, `${name} voxel-store capped`).toContain("kiln/config/build.json");
+      expect(voxelCapped.text, `${name} voxel-store capped`).not.toContain("{");
+      const voxelSteps = doctorSteps(tLocal, voxelCappedFinding);
+      expect(voxelSteps.length, `${name} voxel-store steps`).toBe(2);
+      expect(voxelSteps.join("\n"), `${name} voxel-store steps`).toContain("voxelStoreMaxMiB");
+      expect(voxelSteps.join("\n"), `${name} voxel-store steps`).not.toContain("Backend step");
     }
   });
 });

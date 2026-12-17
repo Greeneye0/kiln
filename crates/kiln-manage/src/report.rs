@@ -390,6 +390,7 @@ pub fn redact(text: &str, r: &Redactor) -> String {
     if r.players_overflow {
         return "Contents withheld: player-name safety limit exceeded.".into();
     }
+    let text = without_voxel_peers(text);
     let mut chars: Vec<char> = text.chars().collect();
     if !r.paths.is_empty() {
         chars = redact_paths(&chars, &r.paths);
@@ -515,6 +516,47 @@ fn hex_paren(s: &str) -> Option<usize> {
     None
 }
 
+fn is_kiln_log_line(line: &str) -> bool {
+    let line = line.trim_end_matches(['\r', '\n']);
+    let Some(rest) = line.strip_prefix('[') else { return false };
+    let Some((head, rest)) = rest.split_once("] [") else { return false };
+    let Some((source, tail)) = rest.split_once(']') else { return false };
+    let b = head.as_bytes();
+    b.len() == 14
+        && matches!(b[0], b'I' | b'W' | b'E' | b'D' | b'T')
+        && b[1] == b' '
+        && b[4] == b':' && b[7] == b':' && b[10] == b'.'
+        && [2, 3, 5, 6, 8, 9, 11, 12, 13].into_iter().all(|i| b[i].is_ascii_digit())
+        && !source.is_empty()
+        && (tail.is_empty() || tail.starts_with(' '))
+}
+
+/// Remove Kiln.Network's free-form peer list before a user, host or player name
+/// can replace part of its marker. The logger preserves newlines in names.
+fn without_voxel_peers(text: &str) -> std::borrow::Cow<'_, str> {
+    const MARKER: &str = "net: voxel store: world crossed vanilla limit mid-session (";
+    if !text.contains(MARKER) {
+        return text.into();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut peers = false;
+    for line in text.split_inclusive('\n') {
+        if peers && !is_kiln_log_line(line) {
+            continue;
+        }
+        peers = false;
+        if line.contains(MARKER) && let Some((counts, _)) = line.split_once("; already-connected peer(s)") {
+            out.push_str(counts);
+            out.push_str("; already-connected peer(s): <player>");
+            if line.ends_with('\n') { out.push('\n'); }
+            peers = is_kiln_log_line(line);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out.into()
+}
+
 /// Every name [`player_spans`] finds becomes `<player>` in its line.
 fn redact_player_lines(text: &str) -> String {
     if !text.contains("players: ") && !text.contains("net: ") && !text.contains("Kiln.Saves: ") && !text.contains(" client ")
@@ -554,6 +596,7 @@ pub fn player_names(text: &str) -> Vec<String> {
 }
 
 fn bounded_player_names(text: &str) -> (Vec<String>, bool) {
+    let text = without_voxel_peers(text);
     let mut names = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for line in text.lines() {
@@ -1076,6 +1119,8 @@ pub struct ReportInput {
     pub deck: Option<bool>,
     /// Steam roots (default `steam::roots()`).
     pub roots: Option<Vec<SteamRoot>>,
+    /// True when the caller could not resolve all configured Steam roots (e.g. unreadable settings).
+    pub roots_incomplete: bool,
     /// Extra facts for summary.txt (kilnctl: the instance's Wine runner).
     pub facts: Vec<(String, String)>,
     /// (dev.29.18) Findings only the caller can know (the Linux launcher: WebKit's sandbox, `webkit-sandbox`), listed
@@ -1094,6 +1139,13 @@ pub struct ReportInput {
     pub exclude: Vec<String>,
     /// Windows `PreferSystem32Images` status of the launcher, `steam.exe`, and running game (`None`: probed on Windows).
     pub prefer_system32: Option<PreferSystem32Report>,
+    /// Webview runtime version reported by the launcher (Windows: WebView2 runtime version; Linux: WebKitGTK version;
+    /// `None` for CLI/headless callers). Sanitized to safe non-PII version characters before inclusion.
+    pub webview_version: Option<String>,
+    /// Active keyboard layout identifier (Windows: standard 8-hex KLID like `00000409` plus HKL; Linux: safe non-PII
+    /// XKB layout code like `us` or `de (nodeadkeys)`). `None` probes the current OS automatically (or omits when
+    /// unavailable); `Some("")` suppresses probing.
+    pub keyboard_layout: Option<String>,
 }
 
 /// Windows `PreferSystem32Images` status of the launcher, `steam.exe`, and the running game process
@@ -1154,7 +1206,7 @@ pub enum Level {
 pub struct Finding {
     /// Stable name: `not-installed`, `proxy-not-kiln`, `files-missing`, `files-changed`, `not-loaded`,
     /// `proton-override`, `proton-chained-override`, `unknown-build`, `safe-idle`, `own-loader`, `loader-in-folder`, `unlisted-mods`,
-    /// `runtime-in-library`,
+    /// `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`,
     /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
@@ -1604,6 +1656,168 @@ pub fn os_info() -> OsInfo {
         deck: !signals.is_empty(),
         deck_signals: signals,
     }
+}
+
+/// Sanitizes a launcher-supplied webview runtime version into a safe non-PII form
+/// (`WebView2 v131.0.2903.112`, `WebView2 v134.0.3124.93 beta`, `WebKitGTK v2.50.4`).
+/// Prefixing the version digits with `v` ensures 4-part versions whose octets all happen to be `<= 255`
+/// (e.g. `135.0.200.45`) are never mistaken for IPv4 addresses by [`redact_ips`].
+pub fn sanitize_webview_version(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    let parts: Vec<&str> = trimmed.split_ascii_whitespace().collect();
+    if parts.is_empty() || parts.len() > 3 {
+        return None;
+    }
+    let mut idx = 0;
+    let engine = match parts[idx].to_ascii_lowercase().as_str() {
+        "webview2" => { idx += 1; Some("WebView2") }
+        "webkitgtk" => { idx += 1; Some("WebKitGTK") }
+        "wkwebview" => { idx += 1; Some("WKWebView") }
+        "webview" => { idx += 1; Some("WebView") }
+        _ => None,
+    };
+    let ver_tok = *parts.get(idx)?;
+    idx += 1;
+    let ver = ver_tok.strip_prefix(['v', 'V']).unwrap_or(ver_tok);
+    let ver_ok = !ver.is_empty()
+        && ver.len() <= 40
+        && ver.as_bytes()[0].is_ascii_digit()
+        && ver.contains('.')
+        && !ver.ends_with('.')
+        && !ver.contains("..")
+        && ver.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'));
+    if !ver_ok {
+        return None;
+    }
+    let channel = match parts.get(idx).copied() {
+        None => None,
+        Some(ch) if idx + 1 == parts.len() => match ch.to_ascii_lowercase().as_str() {
+            "beta" => Some("beta"),
+            "dev" => Some("dev"),
+            "canary" => Some("canary"),
+            _ => return None,
+        },
+        Some(_) => return None,
+    };
+    let mut out = String::new();
+    if let Some(eng) = engine {
+        out.push_str(eng);
+        out.push(' ');
+    }
+    out.push('v');
+    out.push_str(ver);
+    if let Some(ch) = channel {
+        out.push(' ');
+        out.push_str(ch);
+    }
+    Some(out)
+}
+
+fn is_hex8(s: &str) -> bool {
+    s.len() == 8 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn sanitize_xkb_token(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 32 || s.chars().any(char::is_control) {
+        return None;
+    }
+    let segs: Vec<&str> = s.split(',').collect();
+    if segs.len() > 4 {
+        return None;
+    }
+    let mut has_non_empty = false;
+    for seg in &segs {
+        if seg.is_empty() {
+            continue;
+        }
+        has_non_empty = true;
+        if seg.len() > 16 || !seg.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) {
+            return None;
+        }
+    }
+    has_non_empty.then(|| s.to_string())
+}
+
+/// Formats Windows `GetKeyboardLayoutNameW` (8-hex KLID) and `GetKeyboardLayout(0)` (HKL) into a privacy-safe
+/// diagnostic string (zero PII; pure hex layout identifiers).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn format_windows_keyboard_layout(klid: Option<&str>, hkl: usize) -> Option<String> {
+    let klid = klid.map(str::trim).filter(|s| is_hex8(s)).map(|s| s.to_ascii_uppercase());
+    let hkl32 = (hkl & 0xFFFF_FFFF) as u32;
+    match (klid, hkl32) {
+        (Some(k), 0) => Some(k),
+        (Some(k), h) => Some(format!("{k} (hkl 0x{h:08X})")),
+        (None, 0) => None,
+        (None, h) => Some(format!("hkl 0x{h:08X}")),
+    }
+}
+
+/// Extracts non-PII Linux XKB layout (and optional variant) from environment variables.
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn linux_keyboard_layout(mut env: impl FnMut(&str) -> Option<String>) -> Option<String> {
+    let layout = env("XKB_DEFAULT_LAYOUT").and_then(|v| sanitize_xkb_token(&v))?;
+    match env("XKB_DEFAULT_VARIANT").and_then(|v| sanitize_xkb_token(&v)) {
+        Some(variant) => Some(format!("{layout} ({variant})")),
+        None => Some(layout),
+    }
+}
+
+/// Sanitizes a keyboard layout identifier to safe non-PII values: Windows KLID (`00000409`),
+/// Windows KLID + HKL (`00000409 (hkl 0x04090409)`), Windows HKL (`hkl 0x04090409`), or Linux XKB
+/// layout (`us`, `de (nodeadkeys)`). Rejects paths, emails, control characters, and free-form text.
+pub fn sanitize_keyboard_layout(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 67 || s.chars().any(char::is_control) {
+        return None;
+    }
+    if is_hex8(s) {
+        return Some(s.to_ascii_uppercase());
+    }
+    if let Some(rest) = s.strip_prefix("hkl 0x").or_else(|| s.strip_prefix("HKL 0x")) {
+        return is_hex8(rest).then(|| format!("hkl 0x{}", rest.to_ascii_uppercase()));
+    }
+    if let Some((head, tail)) = s.split_once(" (")
+        && let Some(inner) = tail.strip_suffix(')')
+    {
+        if is_hex8(head)
+            && let Some(hex) = inner.strip_prefix("hkl 0x").or_else(|| inner.strip_prefix("HKL 0x"))
+            && is_hex8(hex)
+        {
+            return Some(format!("{} (hkl 0x{})", head.to_ascii_uppercase(), hex.to_ascii_uppercase()));
+        }
+        let layout = sanitize_xkb_token(head)?;
+        let variant = sanitize_xkb_token(inner)?;
+        return Some(format!("{layout} ({variant})"));
+    }
+    sanitize_xkb_token(s)
+}
+
+/// Active keyboard layout of the calling thread (Windows: `GetKeyboardLayoutNameW` + `GetKeyboardLayout(0)`)
+/// or XKB environment (Linux: `XKB_DEFAULT_LAYOUT` [+ `XKB_DEFAULT_VARIANT`]). Zero PII.
+#[cfg(windows)]
+pub fn current_keyboard_layout() -> Option<String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutNameW};
+    const KL_NAMELENGTH: usize = 9;
+    let mut buf = [0u16; KL_NAMELENGTH];
+    // SAFETY: `buf` is a writable UTF-16 buffer of `KL_NAMELENGTH` code units per Win32 docs.
+    let ok = unsafe { GetKeyboardLayoutNameW(buf.as_mut_ptr()) };
+    let klid = (ok != 0).then(|| {
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..len])
+    });
+    // SAFETY: `GetKeyboardLayout(0)` queries the calling thread's active input locale identifier (HKL).
+    let hkl = unsafe { GetKeyboardLayout(0) } as usize;
+    format_windows_keyboard_layout(klid.as_deref(), hkl)
+}
+
+/// Active keyboard layout on non-Windows systems from safe non-PII XKB environment variables, or `None` if unset.
+#[cfg(not(windows))]
+pub fn current_keyboard_layout() -> Option<String> {
+    linux_keyboard_layout(|k| std::env::var(k).ok())
 }
 
 // ---------------------------------------------------------------- reading helpers
@@ -2957,7 +3171,13 @@ impl Ctx<'_> {
 /// summary.txt) and the rest is still there.
 pub fn build(input: &ReportInput) -> Report {
     let now = SystemTime::now();
-    let roots = input.roots.clone().unwrap_or_else(|| crate::steam::roots().unwrap_or_default());
+    let (roots, roots_incomplete) = match &input.roots {
+        Some(r) => (r.clone(), input.roots_incomplete),
+        None => match crate::steam::roots() {
+            Ok(r) => (r, input.roots_incomplete),
+            Err(_) => (Vec::new(), true),
+        },
+    };
     let mut red = input.redactor.clone().unwrap_or_else(|| Redactor::current(&roots));
     let dirs = input.dirs.clone().or_else(|| DataDirs::locate().ok());
     let install: Option<GameInstall> = input.install.clone().or_else(|| {
@@ -3036,6 +3256,21 @@ pub fn build(input: &ReportInput) -> Report {
     if let Some(c) = &input.channel {
         let _ = writeln!(sys, "{:<15}{}", "Channel:", c.words());
     }
+    let webview = input.webview_version.as_deref().and_then(sanitize_webview_version);
+    let keyboard = match &input.keyboard_layout {
+        Some(raw) => sanitize_keyboard_layout(raw),
+        None => current_keyboard_layout().as_deref().and_then(sanitize_keyboard_layout),
+    };
+    if let Some(wv) = &webview
+        && !input.facts.iter().any(|(k, _)| k == "WebView")
+    {
+        let _ = writeln!(sys, "{:<15}{wv}", "WebView:");
+    }
+    if let Some(kb) = &keyboard
+        && !input.facts.iter().any(|(k, _)| k == "Keyboard layout")
+    {
+        let _ = writeln!(sys, "Keyboard layout: {kb}");
+    }
     for (k, v) in &input.facts {
         let _ = writeln!(sys, "{:<15}{v}", format!("{k}:"));
     }
@@ -3059,11 +3294,15 @@ pub fn build(input: &ReportInput) -> Report {
         cx.find(&f.id, f.level, f.text.clone());
     }
 
+    let mut facts = Facts {
+        webview_version: webview,
+        keyboard_layout: keyboard,
+        ..Facts::default()
+    };
     let Some(game) = game_dir.as_deref() else {
         cx.find("no-game", Level::Info, "No game folder was given: this report has the system and the launcher's log only.");
-        return finish(cx, s, sys, String::new(), input, dirs.as_ref(), &tool, now, &Facts::default());
+        return finish(cx, s, sys, String::new(), input, dirs.as_ref(), &tool, now, &facts);
     };
-    let mut facts = Facts::default();
     let mut g = String::new();
 
     // ---- the game
@@ -3956,6 +4195,27 @@ pub fn build(input: &ReportInput) -> Report {
     } else {
         let _ = writeln!(ls, "kiln.log:      none");
     }
+    {
+        let voxel_log = kiln_text
+            .as_deref()
+            .map(crate::doctor::voxel_store::parse_voxel_store_log)
+            .unwrap_or_default();
+        let mut voxel_saves = install
+            .as_ref()
+            .filter(|i| i.kind == GameKind::Client)
+            .map(|i| crate::saves::voxel_envelope::scan_install_in(i, &roots))
+            .unwrap_or_default();
+        if install.as_ref().is_some_and(|i| i.kind == GameKind::Client) {
+            voxel_saves.incomplete |= roots_incomplete;
+        }
+        let (voxel_lines, voxel_findings) = crate::doctor::voxel_store::report_entries(&voxel_log, &voxel_saves);
+        for line in voxel_lines {
+            let _ = writeln!(ls, "{}", redact(&line, cx.red));
+        }
+        for f in voxel_findings {
+            cx.find(&f.id, f.level, f.text);
+        }
+    }
     if !facts.running && install.as_ref().is_none_or(|i| i.kind == GameKind::Client) {
         let platform = facts.platform.unwrap_or(if cfg!(windows) { Platform::Windows } else { Platform::Proton });
         if let Some(f) = crate::doctor::ual_startup_report_finding(game, platform, kiln_log_boot.as_ref()) {
@@ -4247,6 +4507,10 @@ struct Facts {
     game: Option<PathBuf>,
     /// When the receipt was written last (an install, update or Repair that worked), Unix seconds.
     receipt_at: Option<i64>,
+    /// Sanitized webview runtime version (e.g. `WebView2 v131.0.2903.112`, `WebKitGTK v2.50.4`).
+    webview_version: Option<String>,
+    /// Sanitized active keyboard layout (e.g. `00000409 (hkl 0x04090409)`, `us`, `de (nodeadkeys)`).
+    keyboard_layout: Option<String>,
 }
 
 // ---------------------------------------------------------------- build verification and build packs
@@ -6737,6 +7001,12 @@ fn finish(mut cx: Ctx, mut s: String, sys: String, body: String, input: &ReportI
         if let Some(b) = &build_json {
             doc["build"] = b.clone();
         }
+        if let Some(wv) = &facts.webview_version {
+            doc["webviewVersion"] = serde_json::Value::String(redact(wv, cx.red));
+        }
+        if let Some(kb) = &facts.keyboard_layout {
+            doc["keyboardLayout"] = serde_json::Value::String(redact(kb, cx.red));
+        }
         doc
     });
     let mut files = vec![("summary.txt".to_string(), report.summary.clone().into_bytes()), ("report.json".to_string(), json)];
@@ -7466,5 +7736,155 @@ mod prefer_system32_report_tests {
         assert_eq!(cx.findings[0].id, "not-loaded");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn webview_version_sanitizes_and_survives_ip_redaction() {
+        assert_eq!(sanitize_webview_version("WebView2 131.0.2903.112").as_deref(), Some("WebView2 v131.0.2903.112"));
+        assert_eq!(sanitize_webview_version("WebView2 v131.0.2903.112").as_deref(), Some("WebView2 v131.0.2903.112"));
+        assert_eq!(sanitize_webview_version("WebView2 134.0.3124.93 beta").as_deref(), Some("WebView2 v134.0.3124.93 beta"));
+        assert_eq!(sanitize_webview_version("WebKitGTK 2.50.4").as_deref(), Some("WebKitGTK v2.50.4"));
+        assert_eq!(sanitize_webview_version("WKWebView 619.1.26").as_deref(), Some("WKWebView v619.1.26"));
+        assert_eq!(sanitize_webview_version("135.0.200.45").as_deref(), Some("v135.0.200.45"));
+
+        // Rejects paths, emails, usernames, control characters, and unknown tokens.
+        assert_eq!(sanitize_webview_version(""), None);
+        assert_eq!(sanitize_webview_version("C:\\Users\\alice\\WebView2 131.0.2903.112"), None);
+        assert_eq!(sanitize_webview_version("alice@example.com"), None);
+        assert_eq!(sanitize_webview_version("WebView2 131.0.2903.112\ninjected"), None);
+        assert_eq!(sanitize_webview_version("WebView2 131.0.2903.112 custom"), None);
+
+        // 4-part version with every octet <= 255 must NOT be redacted as an IPv4 address.
+        let red = Redactor::new(Some("/home/alice"), Some("alice"), Some("workstation"));
+        let wv = sanitize_webview_version("WebView2 135.0.200.45").unwrap();
+        let line = format!("WebView:       {wv}");
+        let redacted = redact(&line, &red);
+        assert_eq!(redacted, "WebView:       WebView2 v135.0.200.45");
+        assert!(!redacted.contains("<ip>"), "{redacted}");
+    }
+
+    #[test]
+    fn keyboard_layout_formats_windows_klid_hkl_and_linux_xkb_without_pii() {
+        assert_eq!(
+            format_windows_keyboard_layout(Some("00000409"), 0x0409_0409).as_deref(),
+            Some("00000409 (hkl 0x04090409)")
+        );
+        assert_eq!(
+            format_windows_keyboard_layout(Some("00000407"), 0x0407_0407).as_deref(),
+            Some("00000407 (hkl 0x04070407)")
+        );
+        assert_eq!(
+            format_windows_keyboard_layout(Some("00020409"), 0xF001_0409).as_deref(),
+            Some("00020409 (hkl 0xF0010409)")
+        );
+        assert_eq!(format_windows_keyboard_layout(Some("00000409"), 0).as_deref(), Some("00000409"));
+        assert_eq!(format_windows_keyboard_layout(None, 0x0409_0409).as_deref(), Some("hkl 0x04090409"));
+        assert_eq!(format_windows_keyboard_layout(Some("not-hex!"), 0x0407_0409).as_deref(), Some("hkl 0x04070409"));
+        assert_eq!(format_windows_keyboard_layout(None, 0), None);
+
+        // Linux XKB layout + optional variant
+        let empty = |_: &str| -> Option<String> { None };
+        assert_eq!(linux_keyboard_layout(empty), None);
+        let us_only = |k: &str| (k == "XKB_DEFAULT_LAYOUT").then(|| "us".to_string());
+        assert_eq!(linux_keyboard_layout(us_only).as_deref(), Some("us"));
+        let de_var = |k: &str| match k {
+            "XKB_DEFAULT_LAYOUT" => Some("de".into()),
+            "XKB_DEFAULT_VARIANT" => Some("nodeadkeys".into()),
+            _ => None,
+        };
+        assert_eq!(linux_keyboard_layout(de_var).as_deref(), Some("de (nodeadkeys)"));
+        let multi = |k: &str| match k {
+            "XKB_DEFAULT_LAYOUT" => Some("us,de".into()),
+            "XKB_DEFAULT_VARIANT" => Some(",nodeadkeys".into()),
+            _ => None,
+        };
+        assert_eq!(linux_keyboard_layout(multi).as_deref(), Some("us,de (,nodeadkeys)"));
+        let long_multi = |k: &str| match k {
+            "XKB_DEFAULT_LAYOUT" => Some("us,de,fr,ru".into()),
+            "XKB_DEFAULT_VARIANT" => Some("altgr-intl,nodeadkeys,oss_latin9".into()),
+            _ => None,
+        };
+        let long_xkb = linux_keyboard_layout(long_multi).expect("valid 4-layout XKB should be accepted");
+        assert_eq!(long_xkb, "us,de,fr,ru (altgr-intl,nodeadkeys,oss_latin9)");
+        assert_eq!(sanitize_keyboard_layout(&long_xkb).as_deref(), Some(long_xkb.as_str()));
+        let pii = |k: &str| (k == "XKB_DEFAULT_LAYOUT").then(|| "/home/alice/keymap".to_string());
+        assert_eq!(linux_keyboard_layout(pii), None);
+
+        // Direct sanitizer checks
+        assert_eq!(sanitize_keyboard_layout("00000409").as_deref(), Some("00000409"));
+        assert_eq!(sanitize_keyboard_layout("00000407 (hkl 0x04070407)").as_deref(), Some("00000407 (hkl 0x04070407)"));
+        assert_eq!(sanitize_keyboard_layout("hkl 0x04090409").as_deref(), Some("hkl 0x04090409"));
+        assert_eq!(sanitize_keyboard_layout("us").as_deref(), Some("us"));
+        assert_eq!(sanitize_keyboard_layout("de (nodeadkeys)").as_deref(), Some("de (nodeadkeys)"));
+        assert_eq!(sanitize_keyboard_layout(""), None);
+        assert_eq!(sanitize_keyboard_layout("alice@example.com"), None);
+        assert_eq!(sanitize_keyboard_layout("C:\\Users\\alice"), None);
+        assert_eq!(sanitize_keyboard_layout("us\ninjected"), None);
+    }
+
+    #[test]
+    fn report_records_webview_version_and_keyboard_layout_without_leaking_to_public_json() {
+        assert!(!is_secret_key("webviewVersion"));
+        assert!(!is_secret_key("keyboardLayout"));
+
+        let red = Redactor::new(Some("/home/alice"), Some("alice"), Some("workstation"));
+        let input = ReportInput {
+            tool: "kiln-launcher 0.2.0-dev.33.10".into(),
+            roots: Some(Vec::new()),
+            redactor: Some(red.clone()),
+            webview_version: Some("WebView2 135.0.200.45".into()),
+            keyboard_layout: Some("00000407 (hkl 0x04070407)".into()),
+            ..Default::default()
+        };
+        let r = build(&input);
+        assert!(r.summary.contains("WebView:       WebView2 v135.0.200.45\n"), "{}", r.summary);
+        assert!(r.summary.contains("Keyboard layout: 00000407 (hkl 0x04070407)\n"), "{}", r.summary);
+        assert!(!r.summary.contains("WebView:       WebView2 <ip>"), "{}", r.summary);
+
+        let raw_json = r.files.iter().find(|(n, _)| n == "report.json").map(|(_, b)| b.as_slice()).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(raw_json).unwrap();
+        assert_eq!(doc["webviewVersion"], "WebView2 v135.0.200.45");
+        assert_eq!(doc["keyboardLayout"], "00000407 (hkl 0x04070407)");
+
+        // Public JSON contract stays strictly bounded to {findings, format, tool, versions}.
+        let pub_doc: serde_json::Value = serde_json::from_slice(&public_json(&r)).unwrap();
+        let mut pub_keys: Vec<&str> = pub_doc.as_object().unwrap().keys().map(String::as_str).collect();
+        pub_keys.sort();
+        assert_eq!(pub_keys, ["findings", "format", "tool", "versions"]);
+        assert!(pub_doc["versions"].get("webviewVersion").is_none());
+        assert!(pub_doc["versions"].get("keyboardLayout").is_none());
+
+        // When omitted/empty, neither summary.txt nor report.json carries empty lines/fields.
+        let omitted = build(&ReportInput {
+            tool: "kiln-launcher 0.2.0-dev.33.10".into(),
+            roots: Some(Vec::new()),
+            redactor: Some(red),
+            webview_version: None,
+            keyboard_layout: Some(String::new()),
+            ..Default::default()
+        });
+        assert!(!omitted.summary.contains("WebView:"), "{}", omitted.summary);
+        assert!(!omitted.summary.contains("Keyboard layout:"), "{}", omitted.summary);
+        let omitted_raw = omitted.files.iter().find(|(n, _)| n == "report.json").map(|(_, b)| b.as_slice()).unwrap();
+        let omitted_doc: serde_json::Value = serde_json::from_slice(omitted_raw).unwrap();
+        assert!(omitted_doc.get("webviewVersion").is_none());
+        assert!(omitted_doc.get("keyboardLayout").is_none());
+
+        // Custom XKB variant/version suffix matching a username or IP is redacted in BOTH summary.txt and report.json.
+        let red_pii = Redactor::new(Some("/home/alice"), Some("alice"), Some("workstation"));
+        let pii_report = build(&ReportInput {
+            tool: "kiln-launcher 0.2.0-dev.33.10".into(),
+            roots: Some(Vec::new()),
+            redactor: Some(red_pii),
+            webview_version: Some("WebView2 135.0.200.45-alice".into()),
+            keyboard_layout: Some("us (alice_dvorak)".into()),
+            ..Default::default()
+        });
+        assert!(!pii_report.summary.contains("alice"), "{}", pii_report.summary);
+        let pii_raw = pii_report.files.iter().find(|(n, _)| n == "report.json").map(|(_, b)| b.as_slice()).unwrap();
+        let pii_doc: serde_json::Value = serde_json::from_slice(pii_raw).unwrap();
+        assert_eq!(pii_doc["webviewVersion"], "WebView2 v135.0.200.45-<user>");
+        assert_eq!(pii_doc["keyboardLayout"], "us (<user>_dvorak)");
+        assert!(!String::from_utf8_lossy(pii_raw).contains("alice"));
     }
 }

@@ -7266,7 +7266,10 @@
       "other": "{count} file"
     },
     "kilnDataBadge": "Dati Kiln",
-    "steamCloudBadge": "Steam Cloud"
+    "steamCloudBadge": "Steam Cloud",
+    "needsKilnBadge": "Richiede Kiln 33.10+",
+    "needsKilnTip": "Questo mondo potrebbe richiedere più memoria per le costruzioni. Kiln {version} e le versioni successive la aumentano automaticamente. Per impostazione predefinita, i giocatori senza Kiln non possono entrare.",
+    "backupsCount": "Backup ({count})"
   },
   "ticks": {
     "now": "ora",
@@ -9609,8 +9612,8 @@
     "pendingRecovery": "È stato rilevato uno scambio salvataggi interrotto. Kiln lo ripristinerà in sicurezza alla prossima operazione.",
     "steamCloudHint": "Steam Cloud sincronizza la cartella salvataggi attiva. In caso di conflitto Cloud dopo un cambio profilo, scegli i file locali.",
     "stashedSummary": "Set messi da parte: {list}",
-    "enableAction": "Usa salvataggi propri…",
-    "disableAction": "Gestisci isolamento…",
+    "enableAction": "Usa salvataggi propri per {name}…",
+    "disableAction": "Gestisci salvataggi propri di {name}…",
     "configureAction": "Configura…",
     "fieldLabel": "Mondi e personaggi",
     "fieldHint": "Facoltativo: assegna a questo profilo mondi e personaggi propri invece di condividere gli slot di Enshrouded.",
@@ -9843,6 +9846,13 @@
           "one": "La tua libreria contiene {count} file di runtime Kiln o .NET importato come mod ({files}). Non è una mod e affolla l'elenco. Chiudi il gioco, rimuovilo se è stato aggiunto a un profilo, poi apri Impostazioni > Mod e profili > Libreria > Pulisci.",
           "other": "La tua libreria contiene {count} file di runtime Kiln o .NET importati come mod ({files}). Non sono mod e affollano l'elenco. Chiudi il gioco, rimuovi quelli aggiunti a un profilo, poi apri Impostazioni > Mod e profili > Libreria > Pulisci."
         }
+      },
+      "voxel-store": {
+        "title": "Il mondo supera la memoria di costruzione vanilla",
+        "text": "Questo mondo potrebbe richiedere più memoria per le costruzioni. Kiln {version} e le versioni successive la aumentano automaticamente. Per impostazione predefinita, i giocatori senza Kiln non possono entrare. Esegui un backup prima di giocare senza Kiln.",
+        "worldsNote": "Salvataggi locali interessati: {worlds}.",
+        "cappedTitle": "L'espansione della memoria di costruzione ha raggiunto il limite",
+        "capped": "Nell’ultima sessione Kiln non ha potuto aumentare la memoria per le costruzioni. Controlla la RAM disponibile e il limite {setting} in {config}. Se hai impostato {setting} manualmente, il valore potrebbe essere troppo basso."
       }
     },
     "steps": {
@@ -9859,7 +9869,8 @@
         "shroudforgeOff": "Avvia il gioco e apri MODS > Mods > ShroudForge.\nAttiva {mods}, quindi riavvia il gioco.\nOppure, per far gestire la mod a Kiln, rimuovi la sua cartella manuale da mods/ e aggiungila con «Aggiungi mod».",
         "shroudforgeOffServer": "Rimuovi la cartella manuale di {mods} da mods/ sul server.\nAggiungi la mod con «Aggiungi mod» così Kiln installerà la propria copia attiva, quindi riavvia il server."
       },
-      "runtime-in-library": "Se alcune di queste DLL di runtime sono state aggiunte a un profilo, rimuovile prima dal profilo.\nChiudi Enshrouded, poi apri Impostazioni > Mod e profili > Libreria e fai clic su Pulisci per rimuovere le copie inutilizzate."
+      "runtime-in-library": "Se alcune di queste DLL di runtime sono state aggiunte a un profilo, rimuovile prima dal profilo.\nChiudi Enshrouded, poi apri Impostazioni > Mod e profili > Libreria e fai clic su Pulisci per rimuovere le copie inutilizzate.",
+      "voxel-store": "Chiudi le app che usano molta memoria (come browser o altri giochi) prima di caricare mondi grandi così Kiln ha abbastanza RAM libera.\nSe hai impostato un limite manuale, apri {config} e aumenta {setting} (oppure impostalo su 0 per usare automaticamente la RAM disponibile)."
     },
     "change": {
       "move": "Sposta {file} nei backup di Kiln Doctor.",
@@ -10117,6 +10128,39 @@
       "doctorUndo": "Annulla nella pagina Doctor la rimette a posto.",
       "doctorPutBack": "Rimette {file} nella cartella del gioco.",
       "doctorChainBack": "Riattiva la riga {line} in kiln/chain.ini."
+    }
+  },
+  "voxelGuard": {
+    "incompleteTitle": "Impossibile controllare tutti i mondi",
+    "incomplete": "Kiln non ha potuto controllare tutti i salvataggi. Se apri mondi grandi senza Kiln {minVersion} o successivo, il prossimo salvataggio automatico potrebbe cancellare definitivamente alcuni blocchi.",
+    "backupFailed": "Backup dei salvataggi non riuscito",
+    "dangerTitle": "Rischio di danni permanenti al mondo al salvataggio automatico",
+    "affectedHeading": {
+      "one": "Mondo interessato ({count}):",
+      "other": "Mondi interessati ({count}):"
+    },
+    "worldItem": {
+      "one": "{name} ({altars} altare, ~{chunks:N0} chunk)",
+      "other": "{name} ({altars} altari, ~{chunks:N0} chunk)"
+    },
+    "backupFirst": "Fai prima il backup dei salvataggi",
+    "backingUp": "Backup in corso…",
+    "backedUp": "Salvataggi sottoposti a backup",
+    "backupDoneTitle": "Backup salvato",
+    "backupDoneHint": "I tuoi salvataggi sono al sicuro. Puoi ripristinarli in qualsiasi momento da Salvataggi → Backup.",
+    "vanilla": {
+      "title": "I mondi superano il limite vanilla di Enshrouded",
+      "lead": "Questi mondi potrebbero richiedere più memoria per le costruzioni di quella disponibile nel gioco base. Senza Kiln {minVersion} o successivo, alcuni blocchi potrebbero mancare e le texture apparire sfocate. Il prossimo salvataggio automatico può rendere definitiva la perdita dei blocchi.",
+      "advice": "Fai un backup dei salvataggi ora (o in Salvataggi → Backup → Backup ora) e apri solo mondi più piccoli in modalità vanilla.",
+      "continue": "Avvia comunque in vanilla",
+      "backupNote": "Prima di avviare in vanilla"
+    },
+    "rollback": {
+      "title": "Una versione precedente di Kiln non può caricare mondi grandi",
+      "lead": "Kiln {version} è precedente a {minVersion} e non può aumentare la memoria per le costruzioni. Alcuni blocchi potrebbero mancare e le texture apparire sfocate. Il prossimo salvataggio automatico può rendere definitiva la perdita dei blocchi.",
+      "advice": "Fai un backup dei salvataggi ora (o in Salvataggi → Backup → Backup ora) prima di tornare a una versione precedente di Kiln.",
+      "continue": "Torna indietro comunque",
+      "backupNote": "Prima del rollback a Kiln {version}"
     }
   }
 }

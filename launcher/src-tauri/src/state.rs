@@ -102,13 +102,19 @@ pub fn open_external(target: &std::ffi::OsStr) -> Result<(), Error> {
 
 /// Steam roots: what kiln-manage finds (or `$KILN_STEAM_ROOTS`) plus the settings' extra folders.
 pub fn steam_roots() -> Vec<kiln_manage::steam::SteamRoot> {
-    let mut roots = kiln_manage::steam::roots().unwrap_or_default();
-    if let Ok(s) = read_settings() {
-        for r in s.steam_roots {
-            let p = std::path::PathBuf::from(&r);
-            if !roots.iter().any(|x| x.path == p) {
-                roots.push(kiln_manage::steam::SteamRoot { flavor: kiln_manage::steam::flavor_of(&p), path: p });
-            }
+    with_extra_roots(kiln_manage::steam::roots().unwrap_or_default(), read_settings().map(|s| s.steam_roots).unwrap_or_default())
+}
+
+/// A save check cannot treat an unreadable settings file as an empty list of extra Steam folders.
+pub(crate) fn save_roots() -> Result<Vec<kiln_manage::steam::SteamRoot>, Error> {
+    Ok(with_extra_roots(kiln_manage::steam::roots()?, read_settings()?.steam_roots))
+}
+
+fn with_extra_roots(mut roots: Vec<kiln_manage::steam::SteamRoot>, extra: Vec<String>) -> Vec<kiln_manage::steam::SteamRoot> {
+    for r in extra {
+        let p = std::path::PathBuf::from(&r);
+        if !roots.iter().any(|x| x.path == p) {
+            roots.push(kiln_manage::steam::SteamRoot { flavor: kiln_manage::steam::flavor_of(&p), path: p });
         }
     }
     roots

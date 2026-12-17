@@ -12,6 +12,7 @@ use kiln_manage::saves::transfer::{
     self, TransferExportResult, TransferImportResult, TransferInspectResult, TransferScope,
     TransferSummary,
 };
+use kiln_manage::saves::voxel_envelope::{self, VoxelEnvelopeReport};
 use kiln_manage::saves::{self, BackupReason, SaveBackup, SaveSlot};
 use std::path::PathBuf;
 use tauri::AppHandle;
@@ -22,15 +23,26 @@ pub async fn saves_list(game_id: String) -> Result<Vec<SaveSlot>, Error> {
 }
 
 #[tauri::command]
+pub async fn saves_voxel_envelope(game_id: String) -> Result<VoxelEnvelopeReport, Error> {
+    blocking(move || Ok(voxel_envelope::scan_install_in(&crate::state::game(&game_id)?, &crate::state::save_roots()?))).await
+}
+
+#[tauri::command]
 pub async fn saves_backups(game_id: String) -> Result<Vec<SaveBackup>, Error> {
     blocking(move || saves::backups(&dirs()?, &crate::state::game(&game_id)?)).await
 }
 
 #[tauri::command]
-pub async fn saves_backup(game_id: String, note: Option<String>) -> Result<SaveBackup, Error> {
+pub async fn saves_backup(game_id: String, note: Option<String>, expected_worlds: Option<Vec<String>>) -> Result<SaveBackup, Error> {
     blocking(move || {
         let note = note.as_deref().map(str::trim).filter(|n| !n.is_empty());
-        saves::backup(&dirs()?, &crate::state::game(&game_id)?, BackupReason::Manual, note)
+        let game = crate::state::game(&game_id)?;
+        let roots = crate::state::save_roots()?;
+        if let Some(worlds) = expected_worlds {
+            crate::state::refuse_running(&game)?;
+            return saves::backup_for_voxel_guard(&dirs()?, &game, &roots, note, &worlds);
+        }
+        saves::backup_from(&dirs()?, &game, &saves::backup_dirs_in(&game, &roots), BackupReason::Manual, note, None)
     })
     .await
 }
@@ -40,7 +52,8 @@ pub async fn saves_restore(game_id: String, backup_id: String) -> Result<(), Err
     blocking(move || {
         let g = crate::state::game(&game_id)?;
         crate::state::refuse_running(&g)?;
-        saves::restore(&dirs()?, &g, &backup_id)
+        let saves = saves::backup_dirs_in(&g, &crate::state::save_roots()?);
+        saves::restore_to(&dirs()?, &g, &saves, &backup_id)
     })
     .await
 }

@@ -229,6 +229,7 @@ pub fn run() {
             commands::saves::saves_export_transfer,
             commands::saves::saves_inspect_transfer,
             commands::saves::saves_import_transfer,
+            commands::saves::saves_voxel_envelope,
             commands::editor::editor_list_saves,
             commands::editor::editor_file_info,
             commands::editor::editor_read_file,

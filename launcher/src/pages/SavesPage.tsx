@@ -1,15 +1,16 @@
 // /saves: per-profile save isolation status, logical world/character slots with archive-to-free-slot,
 // managed save archives, raw save files, and save backups of the selected game.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, MoreHorizontal } from "lucide-react";
-import { useState } from "react";
+import { Archive, MoreHorizontal, Save } from "lucide-react";
+import { useRef, useState } from "react";
 import * as api from "../api/commands";
 import type { LogicalSaveSlot, SaveSlot } from "../api/commands";
 import { qk, useGame, useGameStatus } from "../api/hooks";
-import { ArchiveSlotModal, ProfileSavesCard, SaveArchivesCard, formatSlotLabel } from "../components/SaveArchives";
+import { ActionColumnSpacer, ArchiveSlotModal, ProfileSavesCard, SaveArchivesCard, formatSlotLabel } from "../components/SaveArchives";
 import { SaveBackups } from "../components/SaveBackups";
 import { SaveTransferCard } from "../components/SaveTransfer";
 import { useT, type TFunction } from "../i18n";
+import { formatOvergrownWorld, matchWorldEnvelope, MIN_SAFE_KILN_VERSION } from "../shell/voxelGuard";
 import { Badge, Banner, Button, Card, EmptyState, Menu, Page, PageHeader, Table, errorText, fmtAgo, fmtBytes, toast, type Column } from "../ui";
 
 /** A slot's kind as a word (lower case: the Badge capitalizes it). */
@@ -30,7 +31,11 @@ export default function SavesPage() {
   const rawFiles = useQuery({ queryKey: qk.saves(game?.id ?? ""), queryFn: () => api.savesList(game!.id), enabled: !!game });
   const logicalSlots = useQuery({ queryKey: qk.saveSlots(game?.id ?? ""), queryFn: () => api.savesSlots(game!.id), enabled: !!game });
   const profileSaves = useQuery({ queryKey: qk.profileSaves(game?.id ?? ""), queryFn: () => api.savesProfileStatus(game!.id), enabled: !!game });
+  const voxelEnvelope = useQuery({ queryKey: qk.voxelEnvelope(game?.id ?? ""), queryFn: () => api.savesVoxelEnvelope(game!.id), enabled: !!game });
+  const backups = useQuery({ queryKey: qk.backups(game?.id ?? ""), queryFn: () => api.savesBackups(game!.id), enabled: !!game });
   const [archiving, setArchiving] = useState<{ slot: LogicalSaveSlot; freeSlot: boolean } | null>(null);
+  const [makingBackup, setMakingBackup] = useState(false);
+  const backupsRef = useRef<HTMLDivElement>(null);
 
   if (!game) return <Page><PageHeader title={t("saves.title")} sub={t("saves.noGame")} /></Page>;
   const running = !!status.data?.running;
@@ -41,11 +46,16 @@ export default function SavesPage() {
     qc.invalidateQueries({ queryKey: qk.saveArchives(game.id) });
     qc.invalidateQueries({ queryKey: qk.profileSaves(game.id) });
     qc.invalidateQueries({ queryKey: qk.saveTransferSummary(game.id) });
+    qc.invalidateQueries({ queryKey: qk.voxelEnvelope(game.id) });
     qc.invalidateQueries({ queryKey: qk.backups(game.id) });
     void qc.resetQueries({ queryKey: ["saves_archive_slots", game.id] });
   };
 
   const slotRows = logicalSlots.data ?? [];
+  // Extra Steam folders and partial archive listings can leave a warning without a row.
+  const worlds = voxelEnvelope.data?.worlds ?? [];
+  const unlisted = logicalSlots.isPending ? [] : worlds.filter(w => !slotRows.some(s => matchWorldEnvelope(s, [w])));
+  const minVersion = voxelEnvelope.data?.minSafeKilnVersion ?? MIN_SAFE_KILN_VERSION;
   const worldCount = slotRows.filter((s) => s.kind === "world").length;
   const charCount = slotRows.filter((s) => s.kind === "character").length;
   const hasKsd = slotRows.some((s) => s.format === "ksd");
@@ -60,17 +70,31 @@ export default function SavesPage() {
       key: "name",
       header: t("saves.col.save"),
       width: "minmax(0, 1.5fr)",
-      render: (s) => (
-        <span className="k-row" style={{ gap: 6, minWidth: 0 }}>
-          <span className={s.displayName ? "k-ellipsis" : "k-mono k-ellipsis"} style={{ fontWeight: 500 }}>
-            {s.displayName ?? s.primaryFile}
+      render: (s) => {
+        const over = matchWorldEnvelope(s, voxelEnvelope.data?.worlds);
+        const tip = over ? t("saves.needsKilnTip", { version: minVersion }) : undefined;
+        const nameTitle = s.displayName ? `${s.displayName} (${s.primaryFile})` : s.primaryFile;
+        return (
+          <span className="k-stack" style={{ gap: 3, minWidth: 0 }}>
+            <span className="k-row" style={{ gap: 6, minWidth: 0, flexWrap: "nowrap" }} title={nameTitle}>
+              <span className={s.displayName ? "k-ellipsis" : "k-mono k-ellipsis"} style={{ fontWeight: 500 }}>
+                {s.displayName ?? s.primaryFile}
+              </span>
+              {s.displayName && <span className="k-mono k-muted k-ellipsis">{s.primaryFile}</span>}
+            </span>
+            <span className="k-row" style={{ gap: 6, minWidth: 0, flexWrap: "nowrap" }}>
+              {over && (
+                <span data-testid="saves-needs-kiln-badge" title={tip} aria-label={tip} tabIndex={0} style={{ flexShrink: 0 }}>
+                  <Badge tone="warn" title={tip}>{t("saves.needsKilnBadge")}</Badge>
+                </span>
+              )}
+              {s.fileCount > 1 && <Badge tone="idle">{t("saves.fileCount", { count: s.fileCount })}</Badge>}
+              {s.hasKilnData && <Badge tone="idle">{t("saves.kilnDataBadge")}</Badge>}
+              {s.steamCloud && <Badge tone="idle">{t("saves.steamCloudBadge")}</Badge>}
+            </span>
           </span>
-          {s.displayName && <span className="k-mono k-muted">{s.primaryFile}</span>}
-          {s.fileCount > 1 && <Badge tone="idle">{t("saves.fileCount", { count: s.fileCount })}</Badge>}
-          {s.hasKilnData && <Badge tone="idle">{t("saves.kilnDataBadge")}</Badge>}
-          {s.steamCloud && <Badge tone="idle">{t("saves.steamCloudBadge")}</Badge>}
-        </span>
-      ),
+        );
+      },
     },
     {
       key: "kind",
@@ -82,7 +106,10 @@ export default function SavesPage() {
       key: "slot",
       header: t("saves.col.slot"),
       width: "minmax(0, 0.9fr)",
-      render: (s) => <span className="k-mono k-muted">{formatSlotLabel(s.kind, s.format, s.slotKey, s.slotIndex)}</span>,
+      render: (s) => {
+        const slotLbl = formatSlotLabel(s.kind, s.format, s.slotKey, s.slotIndex);
+        return <span className="k-mono k-muted k-ellipsis" title={slotLbl}>{slotLbl}</span>;
+      },
     },
     {
       key: "modified",
@@ -100,11 +127,11 @@ export default function SavesPage() {
     },
     {
       key: "act",
-      header: "",
-      width: "160px",
+      header: <ActionColumnSpacer label={t("saveArchives.freeSlot")} />,
+      width: "max-content",
       align: "right",
       render: (s) => (
-        <span className="k-row" style={{ justifyContent: "flex-end", gap: 4 }}>
+        <span className="k-row" style={{ justifyContent: "flex-end", gap: 4, flexWrap: "nowrap", whiteSpace: "nowrap" }}>
           <Button
             size="s"
             icon={<Archive />}
@@ -140,6 +167,20 @@ export default function SavesPage() {
   const firstPath = rawFiles.data?.[0]?.path ?? slotRows[0]?.primaryPath;
   const dir = firstPath?.replace(/[\\/][^\\/]+$/, "");
   const ps = profileSaves.data;
+  const psProfileName = ps?.activeProfileName?.trim() || ps?.activeProfileId || "";
+  const modePillLabel = ps
+    ? ps.isolated
+      ? t("profileSaves.pillIsolated", { name: psProfileName })
+      : t("profileSaves.pillShared")
+    : "";
+
+  const scrollToBackups = () => {
+    const el = backupsRef.current;
+    if (!el) return;
+    const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    el.focus({ preventScroll: true });
+  };
 
   return (
     <Page>
@@ -147,12 +188,32 @@ export default function SavesPage() {
         title={t("saves.title")}
         sub={t("saves.sub", { count: rawFiles.data?.length ?? 0 })}
         meta={ps && (
-          <span className={ps.isolated ? "k-pill k-tone-gold" : "k-pill k-tone-info"} data-testid="saves-profile-mode-pill">
-            {ps.isolated
-              ? t("profileSaves.pillIsolated", { name: ps.activeProfileName ?? ps.activeProfileId ?? "" })
-              : t("profileSaves.pillShared")}
+          <span
+            className={ps.isolated ? "k-pill k-tone-gold" : "k-pill k-tone-info"}
+            data-testid="saves-profile-mode-pill"
+            title={modePillLabel}
+            style={{ maxWidth: "100%", minWidth: 0 }}
+          >
+            <span className="k-ellipsis">{modePillLabel}</span>
           </span>
         )}
+        actions={
+          <>
+            <Button data-testid="saves-header-backups-jump" onClick={scrollToBackups}>
+              {backups.data !== undefined
+                ? t("saves.backupsCount", { count: backups.data.length })
+                : t("saveBackups.title")}
+            </Button>
+            <Button
+              variant="primary"
+              icon={<Save />}
+              data-testid="saves-header-backup-btn"
+              onClick={() => setMakingBackup(true)}
+            >
+              {t("saveBackups.backUpNow")}
+            </Button>
+          </>
+        }
       />
       <ProfileSavesCard gameId={game.id} />
       <SaveTransferCard gameId={game.id} running={running} onDone={refreshAll} />
@@ -162,6 +223,15 @@ export default function SavesPage() {
         sub={slotSub}
         actions={dir && <Button size="s" onClick={() => api.appOpenPath(dir).catch((e) => toast.error(e))}>{t("saves.openFolder")}</Button>}
       >
+        {(voxelEnvelope.error || voxelEnvelope.data?.incomplete) && <Banner tone="warn" title={t("voxelGuard.incompleteTitle")}>
+          {t("voxelGuard.incomplete", { minVersion: MIN_SAFE_KILN_VERSION })}
+        </Banner>}
+        {unlisted.length > 0 && <Banner tone="warn" title={t("saves.needsKilnBadge")}>
+          <div data-testid="voxel-guard-unlisted">
+            {t("saves.needsKilnTip", { version: minVersion })}
+            {unlisted.map(w => <div key={w.path}>{formatOvergrownWorld(w, t)}</div>)}
+          </div>
+        </Banner>}
         {running && <div style={{ padding: "0 16px 12px" }}><Banner tone="warn">{t("saves.runningSaves")}</Banner></div>}
         {logicalSlots.error ? (
           <EmptyState title={t("saves.unavailable")} hint={errorText(logicalSlots.error)} />
@@ -171,13 +241,15 @@ export default function SavesPage() {
             columns={logicalCols}
             rows={slotRows}
             rowKey={(s) => s.primaryPath}
-            rowHeight={46}
+            rowHeight={56}
             empty={<EmptyState title={t("saves.noneSlots")} />}
           />
         )}
       </Card>
       <SaveArchivesCard gameId={game.id} />
-      <SaveBackups gameId={game.id} />
+      <div ref={backupsRef} data-testid="saves-backups-section" tabIndex={-1}>
+        <SaveBackups gameId={game.id} making={makingBackup} onMakingChange={setMakingBackup} />
+      </div>
       <Card
         flush
         title={t("saves.files")}

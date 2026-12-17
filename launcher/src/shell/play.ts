@@ -29,7 +29,7 @@ import { blockedLine } from "./RuntimeFailure";
 import { isAlreadyStarting, isVanillaStart, quietIsKiln, quietText, seededLaunch, showsProgress, STEAM_WAIT_MS } from "./startProgress";
 import { t } from "../i18n";
 // the warning before Play
-import { canceledStart, confirmProfileChoice, isCanceledStart, launchWithPreflight } from "./sfiWarnings";
+import { confirmRollbackVoxelSafety, canceledStart, confirmProfileChoice, isCanceledStart, launchWithPreflight } from "./sfiWarnings";
 
 // A shared monotonic clock: changing the system clock while a start is pending cannot restart its grace period.
 const epoch = Date.now(), tick = performance.now();
@@ -326,6 +326,7 @@ export async function switchBackFirst(gameId: string, req: api.LaunchRequest): P
   if (req.mode === "vanilla") return false;
   const back = await api.gameStatus(gameId).then((s) => s.runtime.switchBack ?? null).catch(() => null);
   if (!back) return false;
+  if (!(await confirmRollbackVoxelSafety(gameId, back.to))) throw canceledStart();
   try {
     const r = await runTask<api.InstallResult>(() => api.runtimeInstall(gameId, back.to, {}), {
       done: t("shell.play.kilnInstalled", { version: back.to }), detail: () => t("shell.play.switchBackDetail", { from: back.from }), quiet: true,

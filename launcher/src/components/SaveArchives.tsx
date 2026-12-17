@@ -37,6 +37,33 @@ import {
   type Column,
 } from "../ui";
 
+/** Zero-height invisible mirror of a table row's action controls (small button + menu trigger) so `width: "max-content"`
+ *  keeps `.k-table-head` and `.k-table-row` tracks identically sized across all 11 locales without overlapping Size. */
+export function ActionColumnSpacer({ label }: { label: string }) {
+  return (
+    <span
+      className="k-row"
+      aria-hidden="true"
+      style={{
+        visibility: "hidden",
+        height: 0,
+        overflow: "hidden",
+        pointerEvents: "none",
+        justifyContent: "flex-end",
+        gap: 4,
+        flexWrap: "nowrap",
+        whiteSpace: "nowrap",
+        fontFamily: "var(--k-font-ui)",
+        fontWeight: 400,
+        letterSpacing: "normal",
+      }}
+    >
+      <span className="k-btn k-btn-s" style={{ minHeight: 0, flex: "none" }}>{label}</span>
+      <span className="k-btn k-btn-ghost k-btn-icon" style={{ minHeight: 0, flex: "none" }} />
+    </span>
+  );
+}
+
 /** Formats a slot identifier cleanly for UI display. */
 export function formatSlotLabel(
   kind: ArchiveKind,
@@ -75,20 +102,25 @@ export function SteamCloudFreeWarning() {
 /** Status summary of whether the active profile uses shared saves or its own isolated worlds & characters. */
 export function ProfileSavesBanner({ status }: { status: ProfileSavesStatus }) {
   const tr = useT();
-  const profileName = status.activeProfileName ?? status.activeProfileId ?? "";
+  const profileName = status.activeProfileName?.trim() || status.activeProfileId || "";
+  const statusTitle = status.isolated
+    ? tr("profileSaves.isolatedTitle", { name: profileName })
+    : tr("profileSaves.sharedTitle");
   return (
-    <div className="k-stack" style={{ gap: 8 }} data-testid="profile-saves-status">
+    <div className="k-stack" style={{ gap: 8, minWidth: 0 }} data-testid="profile-saves-status">
       {status.pendingRecovery && <Banner tone="warn">{tr("profileSaves.pendingRecovery")}</Banner>}
       {status.recoveryNote && <Banner tone="info">{status.recoveryNote}</Banner>}
-      <div className="k-row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        <Badge tone={status.isolated ? "ember" : "idle"}>
-          {status.isolated
-            ? tr("profileSaves.isolatedTitle", { name: profileName })
-            : tr("profileSaves.sharedTitle")}
-        </Badge>
+      <div className="k-row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center", minWidth: 0 }}>
+        <span
+          className={`k-badge k-tone-${status.isolated ? "ember" : "idle"}`}
+          title={statusTitle}
+          style={{ maxWidth: "100%", minWidth: 0 }}
+        >
+          <span className="k-ellipsis">{statusTitle}</span>
+        </span>
         {status.steamCloud && <Badge tone="idle">{tr("saves.steamCloudBadge")}</Badge>}
       </div>
-      <p className="k-hint" style={{ margin: 0 }}>
+      <p className="k-hint" style={{ margin: 0, overflowWrap: "anywhere" }}>
         {status.isolated
           ? tr("profileSaves.isolatedDesc")
           : profileName
@@ -99,7 +131,7 @@ export function ProfileSavesBanner({ status }: { status: ProfileSavesStatus }) {
         <p className="k-hint" style={{ margin: 0 }}>{tr("profileSaves.steamCloudHint")}</p>
       )}
       {status.stashedProfiles.length > 0 && (
-        <p className="k-hint" style={{ margin: 0 }}>
+        <p className="k-hint" style={{ margin: 0, overflowWrap: "anywhere" }}>
           {tr("profileSaves.stashedSummary", {
             list: status.stashedProfiles
               .map((s) => `${s.profileName} (${tr("saves.fileCount", { count: s.files })})`)
@@ -123,7 +155,12 @@ export function ProfileSavesCard({ gameId }: { gameId: string }) {
   const running = !!status.data?.running;
   const data = q.data;
   const activeProfileId = data?.activeProfileId ?? null;
-  const activeProfileName = data?.activeProfileName ?? activeProfileId ?? "";
+  const activeProfileName = data?.activeProfileName?.trim() || activeProfileId || "";
+  const actionLabel = data && activeProfileId
+    ? data.isolated
+      ? tr("profileSaves.disableAction", { name: activeProfileName })
+      : tr("profileSaves.enableAction", { name: activeProfileName })
+    : "";
 
   if (!data && q.isLoading) return null;
   return (
@@ -134,11 +171,13 @@ export function ProfileSavesCard({ gameId }: { gameId: string }) {
           <Button
             size="s"
             icon={<FolderSync />}
+            data-testid="profile-saves-action"
             disabled={running}
-            title={running ? tr("saveArchives.closeGame") : undefined}
+            title={running ? tr("saveArchives.closeGame") : actionLabel}
+            style={{ maxWidth: "100%", minWidth: 0 }}
             onClick={() => setConfiguring(true)}
           >
-            {data.isolated ? tr("profileSaves.disableAction") : tr("profileSaves.enableAction")}
+            <span className="k-ellipsis">{actionLabel}</span>
           </Button>
         )
       }
@@ -665,6 +704,7 @@ export function SaveArchivesCard({ gameId }: { gameId: string }) {
     qc.invalidateQueries({ queryKey: qk.saveSlots(gameId) });
     qc.invalidateQueries({ queryKey: qk.saves(gameId) });
     qc.invalidateQueries({ queryKey: qk.saveTransferSummary(gameId) });
+    qc.invalidateQueries({ queryKey: qk.voxelEnvelope(gameId) });
     qc.invalidateQueries({ queryKey: qk.backups(gameId) });
     void qc.resetQueries({ queryKey: ["saves_archive_slots", gameId] });
   };
@@ -696,11 +736,14 @@ export function SaveArchivesCard({ gameId }: { gameId: string }) {
       key: "slot",
       header: tr("saveArchives.col.originalSlot"),
       width: "minmax(0, 1fr)",
-      render: (a) => (
-        <span className="k-mono k-muted">
-          {formatSlotLabel(a.kind, a.slotFormat, a.originalSlot, a.originalSlotIndex)}
-        </span>
-      ),
+      render: (a) => {
+        const slotLbl = formatSlotLabel(a.kind, a.slotFormat, a.originalSlot, a.originalSlotIndex);
+        return (
+          <span className="k-mono k-muted k-ellipsis" title={slotLbl}>
+            {slotLbl}
+          </span>
+        );
+      },
     },
     {
       key: "created",
@@ -722,11 +765,11 @@ export function SaveArchivesCard({ gameId }: { gameId: string }) {
     },
     {
       key: "act",
-      header: "",
-      width: "130px",
+      header: <ActionColumnSpacer label={tr("saveArchives.restore")} />,
+      width: "max-content",
       align: "right",
       render: (a) => (
-        <span className="k-row" style={{ justifyContent: "flex-end", gap: 4 }}>
+        <span className="k-row" style={{ justifyContent: "flex-end", gap: 4, flexWrap: "nowrap", whiteSpace: "nowrap" }}>
           <Button
             size="s"
             icon={<RotateCcw />}

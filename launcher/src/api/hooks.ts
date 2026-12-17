@@ -36,6 +36,7 @@ export const qk = {
   saveArchiveSlots: (g: GameId, a: string) => ["saves_archive_slots", g, a] as const,
   profileSaves: (g: GameId) => ["saves_profile_status", g] as const,
   saveTransferSummary: (g: GameId) => ["saves_transfer_summary", g] as const,
+  voxelEnvelope: (g: GameId) => ["saves_voxel_envelope", g] as const,
   backups: (g: GameId) => ["saves_backups", g] as const,
   pending: (g: GameId) => ["modpack_pending", g] as const,
   dataFolder: ["data_folder_get"] as const,
@@ -206,7 +207,7 @@ export const useRuntimeChanges = create<RuntimeChanges>((set, get) => ({
 export function invalidateGame(qc: QueryClient, g: GameId) {
   // the game list too: an install's id changes once Kiln is installed (path hash -> receipt id)
   // (cook_plan: which mods need a cook follows the profile in the game and the game's build)
-  for (const k of [qk.games, qk.gameStatus(g), qk.launchState(g), qk.runtimeStatus(g), qk.active(g), qk.pending(g), qk.profiles, qk.saves(g), qk.saveSlots(g), qk.saveArchives(g), qk.profileSaves(g), qk.saveTransferSummary(g), qk.backups(g), ["cook_plan", g], ["launch_progress", g]])
+  for (const k of [qk.games, qk.gameStatus(g), qk.launchState(g), qk.runtimeStatus(g), qk.active(g), qk.pending(g), qk.profiles, qk.saves(g), qk.saveSlots(g), qk.saveArchives(g), qk.profileSaves(g), qk.saveTransferSummary(g), qk.voxelEnvelope(g), qk.backups(g), ["cook_plan", g], ["launch_progress", g]])
     qc.invalidateQueries({ queryKey: k });
   // Drop cached archive slot occupancy immediately on activation/save changes so RestoreArchiveModal
   // never shows or confirms against another profile's slots while refetching.
