@@ -43,7 +43,7 @@
         },
         {
           "title": "Marker outline alpha fade and Simplified Chinese translations",
-          "text": "Scales compass and world-marker outline alpha with marker transparency (#330, thanks to sdfox945) and adds 40 Simplified Chinese launcher mod-overlap warning translations (PR #246 by felix-windsor).",
+          "text": "Scales compass and world-marker outline alpha with marker transparency (#330, thanks to Lumenlytics (Marshall)) and adds 40 Simplified Chinese launcher mod-overlap warning translations (PR #246 by felix-windsor).",
           "area": "content",
           "kind": "fix",
           "gamePending": true
