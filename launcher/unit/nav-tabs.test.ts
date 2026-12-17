@@ -1,6 +1,7 @@
-// The header's tabs (src/shell/navTabs.ts; Settings > General > Tabs): the defaults (Catalog, Runtime, Conflicts and
-// Community hidden), the player's choices winning over them and over a later default, the open page's tab showing while
-// it is open, Community's while Kiln support has a new reply, a tab this launcher does not have, Show all and Reset.
+// The header's tabs (src/shell/navTabs.ts; Settings > General > Tabs): the defaults (Profiles, Catalog, Runtime,
+// Conflicts and Community hidden), the player's choices winning over them and over a later default, the open page's
+// tab showing while it is open, Community's while Kiln support has a new reply, a tab this launcher does not have,
+// Show all and Reset.
 import { expect, test } from "bun:test";
 import { NAV_MAIN, NAV_SIDE, navFor } from "../src/shell/nav";
 import {
@@ -17,17 +18,18 @@ test("every header tab has an id, unique, and the fixed and default-hidden ones 
   for (const id of [...NAV_FIXED, ...NAV_DEFAULT_HIDDEN]) expect(every).toContain(id);
   expect(NAV_DEFAULT_HIDDEN.some(isFixedTab)).toBe(false);
   // a page's tab is found from its path (the open page's own shows while it is open)
+  expect(navFor("/profiles")?.id).toBe("profiles");
   expect(navFor("/runtime")?.id).toBe("runtime");
   expect(navFor("/catalog")?.id).toBe("catalog");
   expect(navFor("/studio/pack-1/mods")?.id).toBe("studio");
   expect(navFor("/")?.id).toBe("play");
 });
 
-test("never touched: Catalog, Runtime, Conflicts and Community are hidden, the rest shown", () => {
+test("never touched: Profiles, Catalog, Runtime, Conflicts and Community are hidden, the rest shown", () => {
   for (const choices of [undefined, null, {}]) {
     expect(ids({ choices, available: all })).toEqual(["play", "logs", "doctor", "saves", "editor", "studio", "servers"]);
   }
-  for (const id of ["catalog", "runtime", "conflicts", "community"]) expect(tabWanted(id, {})).toBe(false);
+  for (const id of ["profiles", "catalog", "runtime", "conflicts", "community"]) expect(tabWanted(id, {})).toBe(false);
   for (const id of ["play", "logs", "doctor", "saves", "editor", "studio", "servers", "settings", "about"]) expect(tabWanted(id, undefined)).toBe(true);
 });
 
@@ -108,7 +110,7 @@ test("Settings finds the Tabs row by a page's name and opens it from /settings#t
   const { buildIndex } = await import("../src/pages/settings/searchIndex");
   const { resolveAnchor, search } = await import("../src/pages/settings/model");
   const items = buildIndex({ dist: "direct", nexus: true, crucible: true, tauri: false, client: true });
-  for (const q of ["Conflicts", "runtime", "hide tabs", "Community"]) expect(search(items, q).map((i) => i.id), q).toContain("navTabs");
+  for (const q of ["Profiles", "Conflicts", "runtime", "hide tabs", "Community"]) expect(search(items, q).map((i) => i.id), q).toContain("navTabs");
   expect(resolveAnchor("tabs")).toEqual({ section: "general", group: "tabs" });
   expect(resolveAnchor("header")).toEqual({ section: "general", group: "tabs" });
 });

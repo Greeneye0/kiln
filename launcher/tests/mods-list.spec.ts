@@ -303,8 +303,8 @@ test("Settings > Profiles saves the current set under a new name, loads another,
   await desktop(page, "/settings/mods");
   const sec = page.getByRole("region", { name: "Profiles" });
   await expect(sec.getByRole("listitem").filter({ hasText: "Ember run" })).toContainText("Loaded");
-  await sec.getByRole("button", { name: "Save current as…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Save current as" });
+  await sec.getByRole("button", { name: "Copy this profile…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Copy this profile" });
   await dialog.getByLabel("Name").fill("Night run");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(sec.getByRole("listitem").filter({ hasText: "Night run" })).toBeVisible();
@@ -359,8 +359,9 @@ test("the old routes send the player to the new places", async ({ page }) => {
     await page.locator(".k-splash").waitFor({ state: "detached" });
   };
   await open("/profiles");
-  await expect(page).toHaveURL(/#\/settings#profiles$/);
-  await expect(page.getByRole("region", { name: "Profiles" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/profiles$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Profiles" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Saved profiles" })).toBeVisible();
   await open("/library");
   await expect(page).toHaveURL(/#\/$/);
   await open("/profiles/ember-run/native");

@@ -1629,7 +1629,7 @@ const TABS_Q = typeof location !== "undefined" ? new URLSearchParams(location.se
 let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, backUpSaves: true, updateCheck: true, animatedFire: true,
   addToActiveProfile: true, modFolderNotes: true, keepVersions: 1, removeReplacedVersions: false, trayOnClose: false, desktopNotifications: true,
   mcpEnabled: false,
-  ...(TABS_Q === "all" ? { navTabs: Object.fromEntries(["catalog", "runtime", "logs", "doctor", "conflicts", "saves", "editor", "studio", "servers", "community"].map((id) => [id, true])) } : {}) };
+  ...(TABS_Q === "all" ? { navTabs: Object.fromEntries(["profiles", "catalog", "runtime", "logs", "doctor", "conflicts", "saves", "editor", "studio", "servers", "community"].map((id) => [id, true])) } : {}) };
 // how the (Linux) launcher draws its window
 // `?render=software`: the fallback's restart; `?render=marker`: a later start, from the marker the fallback wrote
 /** `?ownFiles=uninstall.exe`: the launcher's own files an antivirus took (app_info.ownFilesMissing, inbox 92). */
@@ -3174,8 +3174,16 @@ const handlers: Record<string, Handler> = {
             }
           }
         } else if (!cur.isolatedSaves) {
+          if (running[gid]) {
+            reject(
+              "game_running",
+              seed === "copy-current"
+                ? "Quit Enshrouded before copying active saves into another profile."
+                : "Quit Enshrouded before preparing isolated saves for another profile.",
+            );
+          }
+          backupId = makeBackup(gid, "profile-swap", `before isolating saves for profile "${cur.name}"`).id;
           if (seed === "copy-current") {
-            if (running[gid]) reject("game_running", "Quit Enshrouded before copying active saves into another profile.");
             stashes[ownerKey(profOwner)] = { files: clone(gameSaveFiles(gid).filter((s) => s.kind !== "other")), updated: now() };
           } else if (seed === "empty") {
             stashes[ownerKey(profOwner)] = { files: [], updated: now() };

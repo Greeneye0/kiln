@@ -107,8 +107,8 @@ test("a profile saved in Settings and loaded from its toast shows what the activ
   await page.clock.install();
   await page.goto("/#/settings/mods");
   await page.locator(".k-splash").waitFor({ state: "detached" });
-  await page.getByRole("region", { name: "Profiles" }).getByRole("button", { name: "Save current as…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Save current as" });
+  await page.getByRole("region", { name: "Profiles" }).getByRole("button", { name: "Copy this profile…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Copy this profile" });
   await dialog.getByLabel("Name").fill("Copy run");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await planActivation(page);

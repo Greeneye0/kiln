@@ -37,8 +37,8 @@ test("a profile deleted and made again under the same name takes the next switch
   await confirm.getByLabel(/Type/).fill("ember-run");
   await confirm.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(sec.getByRole("listitem").filter({ hasText: "Ember run" })).toHaveCount(0);
-  await sec.getByRole("button", { name: "Save current as…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Save current as" });
+  await sec.getByRole("button", { name: "Copy this profile…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Copy this profile" });
   await dialog.getByLabel("Name").fill("Ember run");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   const again = sec.getByRole("listitem").filter({ hasText: "Ember run" });

@@ -1,7 +1,8 @@
 // Header navigation: words only, no icons. Settings and About sit at the right of the header. Server and admin pages
 // are reached through Servers (one grouped list per server: shell/serverNav.ts). Mods are seen and switched on Play;
-// profiles are in Settings; the mods' advanced views (/mods/*) are reached from Play's list. Which of the main words
-// show is the player's (Settings > General > Tabs: shell/navTabs.ts); a hidden page keeps its route and its links.
+// profiles live in Settings and also have an optional header tab (hidden by default); the mods' advanced views
+// (/mods/*) are reached from Play's list. Which of the main words show is the player's (Settings > General > Tabs:
+// shell/navTabs.ts); a hidden page keeps its route and its links.
 import { t } from "../i18n";
 
 export interface NavItem {
@@ -15,6 +16,7 @@ export interface NavItem {
 // each label is read when it is shown, so a language change shows at the next render
 export const NAV_MAIN: NavItem[] = [
   { get label() { return t("nav.play"); }, to: "/", id: "play" },
+  { get label() { return t("nav.profiles"); }, to: "/profiles", id: "profiles" },
   { get label() { return t("nav.catalog"); }, to: "/catalog", id: "catalog" },
   { get label() { return t("nav.runtime"); }, to: "/runtime", id: "runtime" },
   { get label() { return t("nav.logs"); }, to: "/logs", id: "logs" },

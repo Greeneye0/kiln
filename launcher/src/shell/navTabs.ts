@@ -8,9 +8,9 @@ import type { NavItem } from "./nav";
 /** settings.json `navTabs`: tab id -> shown by the player (true) or hidden (false). */
 export type TabChoices = Readonly<Record<string, boolean>>;
 
-/** Hidden until the player shows them (owner 2026-12-13, 0.2.0-dev.33.1: "to keep it clean"). Existing installs too:
- *  they have no choice for these yet. */
-export const NAV_DEFAULT_HIDDEN: readonly string[] = ["catalog", "runtime", "conflicts", "community"];
+/** Hidden until the player shows them (owner 2026-12-13, 0.2.0-dev.33.1: "to keep it clean"; Profiles added as an
+ *  optional tab in 0.2.0-dev.33.10). Existing installs too: they have no choice for these yet. */
+export const NAV_DEFAULT_HIDDEN: readonly string[] = ["profiles", "catalog", "runtime", "conflicts", "community"];
 
 /** Always shown: Play is the home page, Settings is where hidden tabs come back, About has the version and help. */
 export const NAV_FIXED: readonly string[] = ["play", "settings", "about"];

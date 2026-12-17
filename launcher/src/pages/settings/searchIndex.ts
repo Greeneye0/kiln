@@ -163,7 +163,7 @@ export function buildIndex(c: SettingsCtx): SearchItem[] {
 
   // Mods & profiles
   add("mods", "profiles", "profiles", t("profilesSettings.title"), t("profilesSettings.sub"),
-    join(t("profilesSettings.saveAs"), t("profilesSettings.noProfile"), t("profilesSettings.noProfileSub"), t("profilesSettings.rename"), t("profilesSettings.folders")));
+    join(t("profilesSettings.saveAs"), t("profilesSettings.createEmpty"), t("profilesSettings.noProfile"), t("profilesSettings.noProfileSub"), t("profilesSettings.rename"), t("profilesSettings.folders"), t("profilesSettings.savesIsolation")));
   if (c.crucible) add("mods", "crucible", "crucible", t("crucible.profiles.cardTitle"), t("crucible.profiles.cardSub"), undefined, ["Crucible", "pack", "modpack"]);
   add("mods", "adding", "addToActive", t("settings.launcher.addToActive"), t("settings.launcher.addToActiveHint"));
   add("mods", "adding", "folderNotes", t("settings.launcher.folderNotes"), t("settings.rows.folderNotes"), textOr("settings.rows.folderNotesMore", "settings.launcher.folderNotesHint"));

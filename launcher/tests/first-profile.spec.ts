@@ -69,8 +69,9 @@ test("foreign pointer and empty local folder: Got a code, preview and Install ma
 
 test("Settings creates the first empty local profile without activation or a Load it toast", async ({ page }) => {
   await foreignEmpty(page);
-  await profiles(page).getByRole("button", { name: "Create empty local profile…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Create empty local profile", exact: true });
+  await expect(profiles(page).getByRole("button", { name: "Copy this profile…" })).toBeDisabled();
+  await profiles(page).getByRole("button", { name: "New empty profile…" }).click();
+  const dialog = page.getByRole("dialog", { name: "New empty profile", exact: true });
   await expect(dialog).toContainText("No mods or settings are copied. This only saves a profile in this launcher's data folder; it does not load it into the game.");
   await dialog.getByLabel("Name").fill("My mods");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -102,18 +103,19 @@ test("loading profiles cannot be mistaken for No profile", async ({ page }) => {
   });
   await page.goto("/?mock=1#/settings/mods");
   await page.locator(".k-splash").waitFor({ state: "detached" });
-  await expect(profiles(page).locator(".k-card-actions button")).toBeDisabled();
-  await expect(profiles(page).getByRole("button", { name: "Create empty local profile…" })).toHaveCount(0);
+  await expect(profiles(page).getByRole("button", { name: "Copy this profile…" })).toBeDisabled();
+  await expect(profiles(page).getByRole("button", { name: "New empty profile…" })).toBeDisabled();
   await mock(page, (h) => h.openGate("profiles-ready"));
-  await expect(profiles(page).getByRole("button", { name: "Save current as…" })).toBeEnabled();
+  await expect(profiles(page).getByRole("button", { name: "Copy this profile…" })).toBeEnabled();
+  await expect(profiles(page).getByRole("button", { name: "New empty profile…" })).toBeEnabled();
 });
 
 test("copy intent survives ownership and selection changes, never becoming empty creation", async ({ page }) => {
   await page.goto("/?mock=1#/settings/mods");
   await page.locator(".k-splash").waitFor({ state: "detached" });
   const original = await api<Profile>(page, "profileGet", "ember-run");
-  await profiles(page).getByRole("button", { name: "Save current as…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Save current as", exact: true });
+  await profiles(page).getByRole("button", { name: "Copy this profile…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Copy this profile", exact: true });
   await dialog.getByLabel("Name").fill("My copied mods");
   await mock(page, (h) => h.setOtherFolderProfile({ id: "my-mods", root: "/mnt/other-launcher/Kiln" }));
   await expect(page.getByTestId("other-folder-profile")).toBeVisible();
@@ -138,8 +140,8 @@ test("copy intent survives ownership and selection changes, never becoming empty
 test("copy failure stays a copy error, with no blank fallback", async ({ page }) => {
   await page.goto("/?mock=1#/settings/mods");
   await page.locator(".k-splash").waitFor({ state: "detached" });
-  await profiles(page).getByRole("button", { name: "Save current as…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Save current as", exact: true });
+  await profiles(page).getByRole("button", { name: "Copy this profile…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Copy this profile", exact: true });
   await dialog.getByLabel("Name").fill("Failed copy");
   await mock(page, (h) => {
     h.planCommand("profile_create", { error: { code: "not_found", message: "No such profile to copy." } });
@@ -162,8 +164,8 @@ for (const cmd of ["profile_list", "profile_active"]) {
     await page.goto("/?mock=1#/settings/mods");
     await page.locator(".k-splash").waitFor({ state: "detached" });
     await expect.poll(async () => (await mock(page, (h) => h.calls())).filter((c) => c === cmd).length).toBeGreaterThanOrEqual(4);
-    await expect(profiles(page).locator(".k-card-actions button")).toBeDisabled();
-    await expect(profiles(page).getByRole("button", { name: "Create empty local profile…" })).toHaveCount(0);
+    await expect(profiles(page).getByRole("button", { name: "Copy this profile…" })).toBeDisabled();
+    await expect(profiles(page).getByRole("button", { name: "New empty profile…" })).toBeDisabled();
     expect(await mock(page, (h) => h.calls())).not.toContain("profile_create");
   });
 }

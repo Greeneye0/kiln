@@ -1474,15 +1474,29 @@ pub fn set_profile_isolation_in(
                     }
                 }
             } else if !prof.isolated_saves {
-                // Inactive profile: prepare its stash without touching live saves.
+                // Inactive profile: always take an automatic safety backup before preparing its Own saves stash
+                // (whether copying current saves or starting empty, and whether or not it will be loaded right away),
+                // without touching live saves.
+                if running()? {
+                    return Err(Error::new(
+                        ErrorCode::GameRunning,
+                        match seed {
+                            SeedMode::CopyCurrent => "Quit Enshrouded before copying active saves into another profile.",
+                            SeedMode::Empty | SeedMode::KeepExisting => {
+                                "Quit Enshrouded before preparing isolated saves for another profile."
+                            }
+                        },
+                    ));
+                }
+                let store = client_store(dirs, inst, active_profile(dirs, inst));
+                let all_dirs = with_kiln_world_dirs(inst, saves);
+                let note = format!("before isolating saves for profile \"{}\"", prof.name);
+                let bk = backup_into(&store, &all_dirs, BackupReason::ProfileSwap, Some(&note), None, None)?;
+                let _ = prune_in(&store, Some(&bk.id));
+                backup_id = Some(bk.id);
+
                 match seed {
                     SeedMode::CopyCurrent => {
-                        if running()? {
-                            return Err(Error::new(
-                                ErrorCode::GameRunning,
-                                "Quit Enshrouded before copying active saves into another profile.",
-                            ));
-                        }
                         stash_live_saves(inst, saves, &prof_owner, &p_stash)?;
                     }
                     SeedMode::Empty => {
@@ -1892,5 +1906,48 @@ mod tests {
         );
         assert_eq!(std::fs::read(env.remote.join("world0.ksd")).unwrap(), b"SV2C-creative-world");
         assert_eq!(std::fs::read(&creative_sidecar).unwrap(), b"{\"side\":\"creative\"}");
+    }
+
+    #[test]
+    fn inactive_isolation_always_takes_automatic_backup_for_copy_and_empty_and_refuses_while_running() {
+        let env = TempEnv::new("inactive-auto-backup");
+        crate::saves::set_test_save_dirs(Some(env.saves.clone()));
+
+        let main_prof = profile::create(&env.dirs, "Main", None).unwrap();
+        let copy_prof = profile::create(&env.dirs, "Copy With Saves", Some(&main_prof.id)).unwrap();
+        let empty_prof = profile::create(&env.dirs, "Empty Isolated", None).unwrap();
+        profile::activate(&env.dirs, &main_prof.id, &env.install).unwrap();
+        std::fs::write(env.remote.join("world0.ksd"), b"SV2C-main-world").unwrap();
+
+        // While game is running, both CopyCurrent and Empty refuse before taking a backup.
+        for (pid, mode) in [(&copy_prof.id, SeedMode::CopyCurrent), (&empty_prof.id, SeedMode::Empty)] {
+            let err = set_profile_isolation_in(
+                &env.dirs, pid, Some((&env.install, &env.saves)), true, Some(mode), &|| Ok(true),
+            ).unwrap_err();
+            assert_eq!(err.code, ErrorCode::GameRunning);
+        }
+        assert!(crate::saves::backups(&env.dirs, &env.install).unwrap().is_empty());
+
+        // CopyCurrent on inactive profile takes an automatic ProfileSwap backup and returns backup_id.
+        let res_copy = set_profile_isolation_in(
+            &env.dirs, &copy_prof.id, Some((&env.install, &env.saves)), true, Some(SeedMode::CopyCurrent), &|| Ok(false),
+        ).unwrap();
+        assert!(res_copy.profile.isolated_saves);
+        let bk_copy_id = res_copy.backup_id.expect("CopyCurrent on inactive profile must return backup_id");
+
+        // Empty on inactive profile ALSO takes an automatic ProfileSwap backup and returns backup_id.
+        let res_empty = set_profile_isolation_in(
+            &env.dirs, &empty_prof.id, Some((&env.install, &env.saves)), true, Some(SeedMode::Empty), &|| Ok(false),
+        ).unwrap();
+        assert!(res_empty.profile.isolated_saves);
+        let bk_empty_id = res_empty.backup_id.expect("Empty on inactive profile must return backup_id");
+        assert_ne!(bk_copy_id, bk_empty_id);
+
+        // Both backups exist in the game's backups list with BackupReason::ProfileSwap and live saves are untouched.
+        let bks = crate::saves::backups(&env.dirs, &env.install).unwrap();
+        assert!(bks.iter().any(|b| b.id == bk_copy_id && b.reason == BackupReason::ProfileSwap));
+        assert!(bks.iter().any(|b| b.id == bk_empty_id && b.reason == BackupReason::ProfileSwap));
+        assert_eq!(read_owner_state(&env.dirs, &env.install.id).unwrap().active, SaveOwner::Shared);
+        assert_eq!(std::fs::read(env.remote.join("world0.ksd")).unwrap(), b"SV2C-main-world");
     }
 }
