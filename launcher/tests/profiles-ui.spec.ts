@@ -190,13 +190,25 @@ test("New empty profile supports Empty slots + automatic backup, and running gam
   await expect(sec.getByRole("listitem").filter({ hasText: "Running Copy" })).toBeVisible();
 });
 
-test("isolation failure after profile_create closes cleanly without duplicating and shows error toast", async ({ page }) => {
+test("isolation failure replaces any prior summary with an honest warning banner and retry action", async ({ page }) => {
   await open(page, "/?mock=1#/settings/mods");
   const sec = page.getByRole("region", { name: "Profiles", exact: true });
+
+  // First create a profile cleanly so a green summary banner is already visible
+  await sec.getByRole("button", { name: "New empty profile…", exact: true }).click();
+  let dialog = page.getByRole("dialog", { name: "New empty profile", exact: true });
+  await dialog.getByLabel("Name").fill("Prior Ok");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const summary = sec.getByTestId("profile-create-summary");
+  await expect(summary).toHaveAttribute("data-tone", "ok");
+
+  // Next create with Own saves + Load now, where saves_profile_set_isolation fails
   await sec.getByRole("button", { name: "Copy this profile…", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Copy this profile", exact: true });
+  dialog = page.getByRole("dialog", { name: "Copy this profile", exact: true });
   await dialog.getByLabel("Name").fill("Partial Fail");
   await dialog.getByTestId("profile-create-saves-choice").locator('[data-choice="copy-current"]').click();
+  await dialog.getByRole("switch", { name: /Load this profile now/ }).click({ force: true });
   await page.evaluate(() => {
     (window as unknown as {
       __kilnMock: { planCommand: (cmd: string, plan: { error: { code: string; message: string } }) => void };
@@ -207,9 +219,119 @@ test("isolation failure after profile_create closes cleanly without duplicating 
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(".k-toast").filter({ hasText: "Created Partial Fail with shared saves" })).toBeVisible();
+
+  // Stale green banner is replaced with a warning banner showing exact error, shared saves, and Worlds & characters retry
+  await expect(summary).toHaveAttribute("data-tone", "warn");
+  await expect(summary).toContainText("Created Partial Fail with shared saves, but Own saves could not be turned on yet.");
+  await expect(summary.getByTestId("profile-create-issue")).toContainText("Another install shares this save folder.");
+  await expect(summary).toContainText("Ember run stays loaded");
+  await expect(summary.getByRole("button", { name: "Worlds & characters…", exact: true })).toBeVisible();
+
   const row = sec.getByRole("listitem").filter({ hasText: "Partial Fail" });
   await expect(row).toBeVisible();
   await expect(row.getByTestId("own-saves-pill")).toHaveCount(0);
+  await expect(sec.getByRole("listitem").filter({ hasText: "Ember run" })).toContainText("Loaded");
+
+  // Clicking "Worlds & characters…" on the warning banner lets the user turn on Own saves directly, clearing the warning
+  await summary.getByRole("button", { name: "Worlds & characters…", exact: true }).click();
+  const isoDialog = page.getByRole("dialog", { name: /Worlds & characters/ });
+  await expect(isoDialog).toBeVisible();
+  await isoDialog.getByRole("radio", { name: "Own saves", exact: true }).click();
+  await isoDialog.getByRole("button", { name: "Apply save setting", exact: true }).click();
+  await expect(isoDialog).toHaveCount(0);
+  await expect(row.getByTestId("own-saves-pill")).toHaveText("Own saves");
+  await expect(summary).toHaveCount(0);
+});
+
+test("load-now failure shows an honest warning banner instead of a false ok banner", async ({ page }) => {
+  await open(page, "/?mock=1#/settings/mods");
+  const sec = page.getByRole("region", { name: "Profiles", exact: true });
+  await sec.getByRole("button", { name: "Copy this profile…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Copy this profile", exact: true });
+  await dialog.getByLabel("Name").fill("Load Fail");
+  await dialog.getByTestId("profile-create-saves-choice").locator('[data-choice="copy-current"]').click();
+  await dialog.getByRole("switch", { name: /Load this profile now/ }).click({ force: true });
+  await page.evaluate(() => {
+    (window as unknown as {
+      __kilnMock: { planCommand: (cmd: string, plan: { error: { code: string; message: string } }) => void };
+    }).__kilnMock.planCommand("profile_activate", {
+      error: { code: "game_running", message: "Quit Enshrouded before switching profiles." },
+    });
+  });
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await expect(page.locator(".k-toast").filter({ hasText: "Created Load Fail, but could not load it yet." })).toBeVisible();
+  const summary = sec.getByTestId("profile-create-summary");
+  await expect(summary).toBeVisible();
+  await expect(summary).toHaveAttribute("data-tone", "warn");
+  await expect(summary).toContainText("Created Load Fail, but could not load it yet.");
+  await expect(summary.getByTestId("profile-create-issue")).toContainText("Quit Enshrouded before switching profiles.");
+  await expect(summary).toContainText("Own copy of your current worlds and characters");
+  await expect(summary).toContainText("automatic backup");
+  await expect(summary).toContainText("Ember run stays loaded");
+  const row = sec.getByRole("listitem").filter({ hasText: "Load Fail" });
+  await expect(row.getByTestId("own-saves-pill")).toHaveText("Own saves");
+  await expect(sec.getByRole("listitem").filter({ hasText: "Ember run" })).toContainText("Loaded");
+});
+
+test("game launching mid-dialog after enabling Load now does not trap the Save button", async ({ page }) => {
+  await open(page, "/?mock=1#/settings/mods");
+  const sec = page.getByRole("region", { name: "Profiles", exact: true });
+  await sec.getByRole("button", { name: "Copy this profile…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Copy this profile", exact: true });
+  await dialog.getByLabel("Name").fill("Mid Launch");
+  const loadToggle = dialog.getByRole("switch", { name: /Load this profile now/ });
+  const loadLabel = dialog.locator('label[for="pf-load-now"]');
+  await loadLabel.click();
+  await expect(loadToggle).toBeChecked();
+
+  // Game starts while dialog is open -> Save blocks (honoring Load now) AND toggle stays enabled so user can turn it off
+  await page.evaluate(async () => {
+    const { mockStartOutside } = await import("/src/api/mock.ts");
+    mockStartOutside(0, "client-steam");
+  });
+  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await expect(loadToggle).toBeChecked();
+  await expect(loadToggle).toBeEnabled();
+
+  // Turning Load now off unblocks Save cleanly for shared saves without cancelling the dialog
+  await loadLabel.click();
+  await expect(loadToggle).not.toBeChecked();
+  await expect(loadToggle).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(sec.getByRole("listitem").filter({ hasText: "Mid Launch" })).toBeVisible();
+});
+
+test("guided modal supports keyboard radio selection and narrow Deck viewport without horizontal overflow", async ({ page }) => {
+  // Minimum desktop window / compact Steam Deck size (app min-width 1024x640)
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await open(page, "/?mock=1#/profiles");
+  await expect(page.getByRole("heading", { level: 1, name: "Profiles", exact: true })).toBeVisible();
+  const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(pageOverflow).toBeLessThanOrEqual(1);
+
+  await page.getByRole("button", { name: "Copy this profile…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Copy this profile", exact: true });
+  await expect(dialog).toBeVisible();
+  const modalBox = await dialog.boundingBox();
+  expect(modalBox).not.toBeNull();
+  expect(modalBox!.width).toBeLessThanOrEqual(1024);
+  expect(modalBox!.height).toBeLessThanOrEqual(640);
+
+  // Keyboard: type name, Tab to radio group, ArrowDown to choose "Own copy of the current ones", Save visible & works
+  await page.keyboard.type("Deck Keyboard");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowDown");
+  await expect(dialog.getByTestId("profile-create-saves-choice").locator('input[value="copy-current"]')).toBeChecked();
+  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("profile-create-summary")).toBeVisible();
+  const afterOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(afterOverflow).toBeLessThanOrEqual(1);
 });
 
 test("optional Profiles top-bar tab is hidden by default, toggles cleanly, and opens /profiles", async ({ page }) => {

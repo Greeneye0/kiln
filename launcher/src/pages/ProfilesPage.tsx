@@ -8,7 +8,7 @@ import { Page } from "../ui";
 export default function ProfilesPage() {
   const crucible = useCrucibleOn();
   return (
-    <Page>
+    <Page className="k-profiles-page">
       <ProfilesCard standalone />
       {crucible && <CruciblePacksCard />}
     </Page>

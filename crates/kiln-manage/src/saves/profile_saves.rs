@@ -1497,6 +1497,12 @@ pub fn set_profile_isolation_in(
 
                 match seed {
                     SeedMode::CopyCurrent => {
+                        if running()? {
+                            return Err(Error::new(
+                                ErrorCode::GameRunning,
+                                "Enshrouded started during profile save preparation; active saves were not changed.",
+                            ));
+                        }
                         stash_live_saves(inst, saves, &prof_owner, &p_stash)?;
                     }
                     SeedMode::Empty => {
@@ -1948,6 +1954,108 @@ mod tests {
         assert!(bks.iter().any(|b| b.id == bk_copy_id && b.reason == BackupReason::ProfileSwap));
         assert!(bks.iter().any(|b| b.id == bk_empty_id && b.reason == BackupReason::ProfileSwap));
         assert_eq!(read_owner_state(&env.dirs, &env.install.id).unwrap().active, SaveOwner::Shared);
+        assert_eq!(std::fs::read(env.remote.join("world0.ksd")).unwrap(), b"SV2C-main-world");
+    }
+
+    #[test]
+    fn inactive_isolation_handles_missing_and_empty_save_dirs_and_never_mutates_on_backup_failure() {
+        let env = TempEnv::new("inactive-edges");
+        crate::saves::set_test_save_dirs(Some(env.saves.clone()));
+
+        let main_prof = profile::create(&env.dirs, "Main", None).unwrap();
+        profile::activate(&env.dirs, &main_prof.id, &env.install).unwrap();
+
+        // 1. Missing save directory (brand-new install that has never created saves): both CopyCurrent and Empty succeed cleanly.
+        let missing_dir = env.root.join("does-not-exist-yet");
+        let missing_saves = vec![SaveDir {
+            label: "steam-12345".into(),
+            path: missing_dir.clone(),
+            steam_id: Some("12345".into()),
+            recursive: false,
+        }];
+        let p_copy_missing = profile::create(&env.dirs, "Missing Copy", Some(&main_prof.id)).unwrap();
+        let res_copy = set_profile_isolation_in(
+            &env.dirs, &p_copy_missing.id, Some((&env.install, &missing_saves)), true, Some(SeedMode::CopyCurrent), &|| Ok(false),
+        ).unwrap();
+        assert!(res_copy.profile.isolated_saves);
+        assert!(res_copy.backup_id.is_some());
+
+        let p_empty_missing = profile::create(&env.dirs, "Missing Empty", None).unwrap();
+        let res_empty = set_profile_isolation_in(
+            &env.dirs, &p_empty_missing.id, Some((&env.install, &missing_saves)), true, Some(SeedMode::Empty), &|| Ok(false),
+        ).unwrap();
+        assert!(res_empty.profile.isolated_saves);
+        assert!(res_empty.backup_id.is_some());
+
+        // 2. Empty save dir (0 files) also succeeds cleanly.
+        let p_empty_dir = profile::create(&env.dirs, "Zero Files", None).unwrap();
+        let res_zero = set_profile_isolation_in(
+            &env.dirs, &p_empty_dir.id, Some((&env.install, &env.saves)), true, Some(SeedMode::CopyCurrent), &|| Ok(false),
+        ).unwrap();
+        assert!(res_zero.profile.isolated_saves);
+        assert!(res_zero.backup_id.is_some());
+
+        // 3. Backup failure (block backup root with a regular file — fails deterministically on Linux & Windows):
+        // must NOT be swallowed, must NOT create a stash, and must NOT flip isolated_saves to true.
+        std::fs::write(env.remote.join("world0.ksd"), b"SV2C-untouched").unwrap();
+        let fail_prof = profile::create(&env.dirs, "Backup Blocked", Some(&main_prof.id)).unwrap();
+        let backup_root = env.dirs.profile(&main_prof.id).join("save-backups");
+        let _ = std::fs::remove_dir_all(&backup_root);
+        std::fs::write(&backup_root, b"not-a-directory").unwrap();
+
+        let err = set_profile_isolation_in(
+            &env.dirs, &fail_prof.id, Some((&env.install, &env.saves)), true, Some(SeedMode::CopyCurrent), &|| Ok(false),
+        ).unwrap_err();
+        assert_ne!(err.code, ErrorCode::GameRunning);
+        assert!(!profile::get(&env.dirs, &fail_prof.id).unwrap().isolated_saves);
+        let fail_stash = stash_dir(&env.dirs, &env.install.id, &SaveOwner::Profile { profile_id: fail_prof.id.clone() });
+        assert!(!fail_stash.join(SET_JSON).exists());
+        assert_eq!(std::fs::read(env.remote.join("world0.ksd")).unwrap(), b"SV2C-untouched");
+        assert_eq!(read_owner_state(&env.dirs, &env.install.id).unwrap().active, SaveOwner::Shared);
+    }
+
+    #[test]
+    fn inactive_isolation_then_immediate_activate_keeps_distinct_clean_backups_and_expected_saves() {
+        let env = TempEnv::new("inactive-then-activate");
+        crate::saves::set_test_save_dirs(Some(env.saves.clone()));
+
+        let main_prof = profile::create(&env.dirs, "Main", None).unwrap();
+        profile::activate(&env.dirs, &main_prof.id, &env.install).unwrap();
+        std::fs::write(env.remote.join("world0.ksd"), b"SV2C-main-world").unwrap();
+
+        // Flow A: CopyCurrent -> immediate activate ("Load this profile now")
+        let copy_now = profile::create(&env.dirs, "Copy Load Now", Some(&main_prof.id)).unwrap();
+        let iso = set_profile_isolation_in(
+            &env.dirs, &copy_now.id, Some((&env.install, &env.saves)), true, Some(SeedMode::CopyCurrent), &|| Ok(false),
+        ).unwrap();
+        let bk1 = iso.backup_id.expect("isolation backup");
+        profile::activate(&env.dirs, &copy_now.id, &env.install).unwrap();
+
+        assert_eq!(
+            read_owner_state(&env.dirs, &env.install.id).unwrap().active,
+            SaveOwner::Profile { profile_id: copy_now.id.clone() }
+        );
+        assert_eq!(std::fs::read(env.remote.join("world0.ksd")).unwrap(), b"SV2C-main-world");
+
+        let bks = crate::saves::backups(&env.dirs, &env.install).unwrap();
+        let swap_bks: Vec<_> = bks.iter().filter(|b| b.reason == BackupReason::ProfileSwap).collect();
+        assert_eq!(swap_bks.len(), 2);
+        assert_ne!(swap_bks[0].id, swap_bks[1].id);
+        assert!(swap_bks.iter().any(|b| b.id == bk1 && b.note.as_deref().unwrap_or("").contains("Copy Load Now")));
+        assert!(swap_bks.iter().any(|b| b.id != bk1 && b.note.as_deref().unwrap_or("").contains(&copy_now.id)));
+
+        // Flow B: Empty -> immediate activate clears live world while preserving Main in Shared stash
+        profile::activate(&env.dirs, &main_prof.id, &env.install).unwrap();
+        let empty_now = profile::create(&env.dirs, "Empty Load Now", None).unwrap();
+        let iso_e = set_profile_isolation_in(
+            &env.dirs, &empty_now.id, Some((&env.install, &env.saves)), true, Some(SeedMode::Empty), &|| Ok(false),
+        ).unwrap();
+        assert!(iso_e.backup_id.is_some());
+        profile::activate(&env.dirs, &empty_now.id, &env.install).unwrap();
+        assert!(!env.remote.join("world0.ksd").exists());
+
+        // Switching back to Main restores original world cleanly.
+        profile::activate(&env.dirs, &main_prof.id, &env.install).unwrap();
         assert_eq!(std::fs::read(env.remote.join("world0.ksd")).unwrap(), b"SV2C-main-world");
     }
 }

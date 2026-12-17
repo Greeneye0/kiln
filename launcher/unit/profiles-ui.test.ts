@@ -127,7 +127,8 @@ test("mock inactive Own saves setup takes an automatic backup for both copy-curr
   expect(emptyStash).toBeDefined();
   expect(emptyStash!.files).toBe(0);
 
-  // 3. Both automatic backups are recorded in saves_backups and profile_list exposes isolatedSaves
+  // 3. Both automatic backups are recorded with distinct IDs in saves_backups and profile_list exposes isolatedSaves
+  expect(isoCopy.backupId).not.toBe(isoEmpty.backupId);
   const backups = await mockInvoke<SaveBackup[]>("saves_backups", { gameId: gid });
   expect(backups.some((b) => b.id === isoCopy.backupId && b.reason === "profile-swap")).toBe(true);
   expect(backups.some((b) => b.id === isoEmpty.backupId && b.reason === "profile-swap")).toBe(true);
@@ -135,4 +136,19 @@ test("mock inactive Own saves setup takes an automatic backup for both copy-curr
   const list = await mockInvoke<ProfileSummary[]>("profile_list", {});
   expect(list.find((p) => p.id === copied.id)?.isolatedSaves).toBe(true);
   expect(list.find((p) => p.id === fresh.id)?.isolatedSaves).toBe(true);
+});
+
+test("existing user navTabs upgrade cleanly without unexpectedly showing Profiles", async () => {
+  const { NAV_MAIN } = await import("../src/shell/nav");
+  const { allTabsShown, headerTabs, tabWanted } = await import("../src/shell/navTabs");
+  // Pre-33.10 user who customized other tabs or even clicked "Show all" before `profiles` existed:
+  const preUpgradeShowAll: Record<string, boolean> = {
+    catalog: true, runtime: true, logs: true, doctor: true, conflicts: true,
+    saves: true, editor: true, studio: true, servers: true, community: true,
+  };
+  expect(tabWanted("profiles", preUpgradeShowAll)).toBe(false);
+  expect(tabWanted("profiles", { runtime: true, logs: false })).toBe(false);
+  const visible = headerTabs(NAV_MAIN, { choices: preUpgradeShowAll, available: () => true }).map((n) => n.id);
+  expect(visible).not.toContain("profiles");
+  expect(allTabsShown(preUpgradeShowAll, NAV_MAIN.map((n) => n.id))).toBe(false);
 });

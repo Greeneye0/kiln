@@ -1306,11 +1306,21 @@ const backups: Record<string, SaveBackup[]> = FRESH ? {} : {
 function makeBackup(gameId: string, reason: SaveBackup["reason"], note: string | null, profileId: string | null = activations[gameId]?.profileId ?? null,
   withoutMods: SaveBackup["withoutMods"] = null): SaveBackup {
   const d = new Date();
-  const id = d.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const base = d.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const existing = backups[gameId] ?? [];
+  let maxN = 0;
+  for (const prev of existing) {
+    if (prev.id === base) maxN = Math.max(maxN, 1);
+    else if (prev.id.startsWith(`${base}-`)) {
+      const n = Number(prev.id.slice(base.length + 1));
+      if (Number.isInteger(n) && n >= 1) maxN = Math.max(maxN, n);
+    }
+  }
+  const id = maxN > 0 ? `${base}-${maxN + 1}` : base;
   const live = gameSaveFiles(gameId);
   const b: SaveBackup = { id, created: d.toISOString(), reason, profileId, fingerprint: profileId && profiles.get(profileId) ? fingerprint(profiles.get(profileId)!) : null, note,
     files: live.length, bytes: live.reduce((s, x) => s + x.size, 0), ...(withoutMods ? { withoutMods } : {}) };
-  backups[gameId] = [b, ...(backups[gameId] ?? [])].slice(0, settings.savesKeep);
+  backups[gameId] = [b, ...existing].slice(0, settings.savesKeep);
   return b;
 }
 

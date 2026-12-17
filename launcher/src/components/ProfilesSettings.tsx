@@ -35,6 +35,7 @@ type SaveProfile =
   | { kind: "copy"; from: ProfileSummary; gameId: string | null; prev: ProfileSummary | null };
 
 interface CreationSummary {
+  profileId: string;
   kind: "empty" | "copy";
   name: string;
   fromName: string | null;
@@ -43,6 +44,7 @@ interface CreationSummary {
   loadedNow: boolean;
   previousName: string | null;
   gameId: string | null;
+  issue?: { kind: "isolation" | "load"; detail: string } | null;
 }
 
 export function ProfilesCard({ standalone = false }: { standalone?: boolean } = {}) {
@@ -62,7 +64,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
   const [summary, setSummary] = useState<CreationSummary | null>(null);
   const [rename, setRename] = useState<ProfileSummary | null>(null);
   const [folders, setFolders] = useState<string | null>(null);
-  const [isolationFor, setIsolationFor] = useState<ProfileSummary | null>(null);
+  const [isolationFor, setIsolationFor] = useState<Pick<ProfileSummary, "id" | "name" | "isolatedSaves"> | null>(null);
   const [del, setDel] = useState<ProfileSummary | null>(null);
   // (dev.30) Crucible packs: a profile made from a pack is an instance (its pack, version, update, Undo, Uninstall)
   const crucible = useCrucibleOn();
@@ -82,6 +84,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
     onSuccess: (r, pid) => {
       qc.setQueryData(qk.active(game!.id), r);
       invalidateGame(qc, game!.id);
+      setSummary(null);
       toast.ok(pid ? t("profilesSettings.loadedToast", { name: nameOf(pid) }) : t("profilesSettings.noneLoadedToast"), pid ? (status.data?.start === "direct" ? t("profilesSettings.loadedDetailDirect") : t("profilesSettings.loadedDetail")) : t("profilesSettings.noneLoadedDetail"));
       notifyActivation(r);
     },
@@ -111,48 +114,71 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
     </>
   );
 
+  const visibleSummary =
+    summary && summary.issue?.kind === "isolation" && list.find((p) => p.id === summary.profileId)?.isolatedSaves
+      ? null
+      : summary;
+
   const body = (
     <>
-      {summary && (
-        <div data-testid="profile-create-summary">
+      {visibleSummary && (
+        <div data-testid="profile-create-summary" data-tone={visibleSummary.issue ? "warn" : "ok"}>
           <Banner
-            tone="ok"
+            tone={visibleSummary.issue ? "warn" : "ok"}
             title={
-              summary.kind === "copy"
-                ? t(summary.loadedNow ? "profilesSettings.summaryTitleCopyLoaded" : "profilesSettings.summaryTitleCopy", { from: summary.fromName ?? "", name: summary.name })
-                : t(summary.loadedNow ? "profilesSettings.summaryTitleEmptyLoaded" : "profilesSettings.summaryTitleEmpty", { name: summary.name })
+              visibleSummary.issue?.kind === "isolation"
+                ? t("profilesSettings.ownSavesFailed", { name: visibleSummary.name })
+                : visibleSummary.issue?.kind === "load"
+                  ? t("profilesSettings.loadNowFailed", { name: visibleSummary.name })
+                  : visibleSummary.kind === "copy"
+                    ? t(visibleSummary.loadedNow ? "profilesSettings.summaryTitleCopyLoaded" : "profilesSettings.summaryTitleCopy", { from: visibleSummary.fromName ?? "", name: visibleSummary.name })
+                    : t(visibleSummary.loadedNow ? "profilesSettings.summaryTitleEmptyLoaded" : "profilesSettings.summaryTitleEmpty", { name: visibleSummary.name })
             }
             actions={
               <>
-                {summary.gameId && <Button size="s" onClick={() => nav("/saves")}>{t("profilesSettings.openSaves")}</Button>}
+                {visibleSummary.issue?.kind === "isolation" && (
+                  <Button
+                    size="s"
+                    onClick={() => {
+                      const target = list.find((x) => x.id === visibleSummary.profileId) ?? { id: visibleSummary.profileId, name: visibleSummary.name, isolatedSaves: false };
+                      setIsolationFor(target);
+                    }}
+                  >
+                    {t("profilesSettings.savesIsolation")}
+                  </Button>
+                )}
+                {visibleSummary.gameId && visibleSummary.issue?.kind !== "isolation" && <Button size="s" onClick={() => nav("/saves")}>{t("profilesSettings.openSaves")}</Button>}
                 <Button size="s" variant="ghost" onClick={() => setSummary(null)}>{t("common.ok")}</Button>
               </>
             }
           >
             <div className="k-stack k-pf-summary-list">
+              {visibleSummary.issue && (
+                <p className="k-tone-warn" data-testid="profile-create-issue">{visibleSummary.issue.detail}</p>
+              )}
               <p>
-                {summary.kind === "copy"
-                  ? t("profilesSettings.summaryWhatCopy", { from: summary.fromName ?? "" })
+                {visibleSummary.kind === "copy"
+                  ? t("profilesSettings.summaryWhatCopy", { from: visibleSummary.fromName ?? "" })
                   : t("profilesSettings.summaryWhatEmpty")}
               </p>
               <p>
-                {summary.savesChoice === "copy-current"
+                {visibleSummary.savesChoice === "copy-current"
                   ? t("profilesSettings.summarySavesCopy")
-                  : summary.savesChoice === "empty"
+                  : visibleSummary.savesChoice === "empty"
                     ? t("profilesSettings.summarySavesEmpty")
                     : t("profilesSettings.summarySavesShared")}
               </p>
               <p>
-                {t(summary.backupMade ? "profilesSettings.summaryBackupMade" : "profilesSettings.summaryBackupUntouched")}
+                {t(visibleSummary.backupMade ? "profilesSettings.summaryBackupMade" : "profilesSettings.summaryBackupUntouched")}
               </p>
               <p>
-                {summary.loadedNow
-                  ? summary.previousName
-                    ? t("profilesSettings.summaryReturnLoaded", { name: summary.previousName })
+                {visibleSummary.loadedNow
+                  ? visibleSummary.previousName
+                    ? t("profilesSettings.summaryReturnLoaded", { name: visibleSummary.previousName })
                     : t("profilesSettings.summaryReturnLoadedNone")
-                  : summary.previousName
-                    ? t("profilesSettings.summaryReturnStayed", { previous: summary.previousName, name: summary.name })
-                    : t("profilesSettings.summaryReturnStayedNone", { name: summary.name })}
+                  : visibleSummary.previousName
+                    ? t("profilesSettings.summaryReturnStayed", { previous: visibleSummary.previousName, name: visibleSummary.name })
+                    : t("profilesSettings.summaryReturnStayedNone", { name: visibleSummary.name })}
               </p>
             </div>
           </Banner>
@@ -205,11 +231,11 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
       )}
       {saveAs && <SaveAsModal creation={saveAs} onClose={() => setSaveAs(null)} onSaved={(p, outcome, errs) => {
         qc.invalidateQueries({ queryKey: qk.profiles });
+        setSummary(outcome);
         if (errs.isolationError) {
           toast.error(errs.isolationError, t("profilesSettings.ownSavesFailed", { name: p.name }));
           return;
         }
-        setSummary(outcome);
         if (errs.loadError) {
           toast.error(errs.loadError, t("profilesSettings.loadNowFailed", { name: p.name }));
           return;
@@ -260,6 +286,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
             qc.removeQueries({ queryKey: qk.profile(id) });
             qc.removeQueries({ queryKey: ["profile_resolve", id] });
             toast.ok(t("profilesSettings.deleted"));
+            setSummary((s) => (s?.profileId === id ? null : s));
             qc.invalidateQueries({ queryKey: qk.profiles });
             qc.invalidateQueries({ queryKey: ["saves_profile_status"] });
           }
@@ -304,7 +331,8 @@ function SaveAsModal({
   const installed = !!gameStatus.data?.runtime.installed;
   const foreign = !!gameStatus.data?.otherFolderProfile;
   const sameGame = !!creation.gameId && !!liveGame && liveGame.id === creation.gameId;
-  const canLoadNow = sameGame && installed && !running && !foreign;
+  const canToggleLoadNow = sameGame && installed && !foreign;
+  const canLoadNow = canToggleLoadNow && !running;
   const loadWhy = !creation.gameId || !liveGame
     ? t("profilesSettings.findGame")
     : foreign
@@ -319,20 +347,22 @@ function SaveAsModal({
   const [savesChoice, setSavesChoice] = useState<SavesChoice>("shared");
   const [loadNow, setLoadNow] = useState(false);
 
-  const runningBlocked = running && ((savesChoice !== "shared" && !!creation.gameId) || loadNow);
+  const wantLoadNow = loadNow && canToggleLoadNow;
+  const runningBlocked = running && ((savesChoice !== "shared" && !!creation.gameId) || wantLoadNow);
   const copySavesDisabled = !creation.gameId;
 
   const save = useMutation({
     mutationFn: async () => {
+      const requestedSaves = savesChoice;
       const made = await api.profileCreate(name.trim(), from ? from.id : null);
       let finalProfile = made;
       let isolationStatus: api.ProfileSavesStatus | null = null;
       let backupId: string | null = null;
-      let effectiveSavesChoice: SavesChoice = savesChoice;
+      let effectiveSavesChoice: SavesChoice = requestedSaves;
       let isolationError: unknown = null;
 
-      if (savesChoice !== "shared") {
-        const effectiveSeed: api.SeedMode = creation.gameId ? savesChoice : "empty";
+      if (requestedSaves !== "shared") {
+        const effectiveSeed: api.SeedMode = creation.gameId ? requestedSaves : "empty";
         try {
           const res = await api.savesProfileSetIsolation(made.id, creation.gameId, true, effectiveSeed);
           finalProfile = res.profile;
@@ -346,7 +376,7 @@ function SaveAsModal({
 
       let activation: api.Activation | null = null;
       let loadError: unknown = null;
-      if (!isolationError && loadNow && canLoadNow && creation.gameId) {
+      if (!isolationError && wantLoadNow && canLoadNow && creation.gameId) {
         try {
           activation = await api.profileActivate(finalProfile.id, creation.gameId);
         } catch (e) {
@@ -356,6 +386,7 @@ function SaveAsModal({
 
       return {
         profile: finalProfile,
+        requestedSaves,
         isolationStatus,
         backupId,
         effectiveSavesChoice,
@@ -364,21 +395,22 @@ function SaveAsModal({
         loadError,
       };
     },
-    onSuccess: ({ profile, isolationStatus, backupId, effectiveSavesChoice, isolationError, activation, loadError }) => {
+    onSuccess: ({ profile, requestedSaves, isolationStatus, backupId, effectiveSavesChoice, isolationError, activation, loadError }) => {
       qc.setQueryData(qk.profile(profile.id), profile);
       if (creation.gameId) {
-        if (isolationStatus) qc.setQueryData(qk.profileSaves(creation.gameId), isolationStatus);
-        else if (savesChoice !== "shared") qc.invalidateQueries({ queryKey: qk.profileSaves(creation.gameId) });
-        if (backupId || activation) qc.invalidateQueries({ queryKey: qk.backups(creation.gameId) });
+        if (isolationStatus && !activation) qc.setQueryData(qk.profileSaves(creation.gameId), isolationStatus);
+        else if (requestedSaves !== "shared" || loadError) qc.invalidateQueries({ queryKey: qk.profileSaves(creation.gameId) });
+        if (backupId || activation || requestedSaves !== "shared" || loadError) qc.invalidateQueries({ queryKey: qk.backups(creation.gameId) });
         if (activation) {
           qc.setQueryData(qk.active(creation.gameId), activation);
           invalidateGame(qc, creation.gameId);
           notifyActivation(activation);
         }
-      } else if (savesChoice !== "shared") {
+      } else if (requestedSaves !== "shared") {
         qc.invalidateQueries({ queryKey: ["saves_profile_status"] });
       }
       const outcome: CreationSummary = {
+        profileId: profile.id,
         kind: creation.kind,
         name: profile.name,
         fromName: from?.name ?? null,
@@ -387,6 +419,11 @@ function SaveAsModal({
         loadedNow: !!activation,
         previousName: creation.prev?.name ?? null,
         gameId: creation.gameId,
+        issue: isolationError
+          ? { kind: "isolation", detail: errorText(isolationError) }
+          : loadError
+            ? { kind: "load", detail: errorText(loadError) }
+            : null,
       };
       setName("");
       onClose();
@@ -427,10 +464,10 @@ function SaveAsModal({
           label={t("profilesSettings.name")}
           hint={from
             ? t("profilesSettings.copyOf", { name: from.name })
-            : t(loadNow && canLoadNow ? "profilesSettings.createEmptyLoadHint" : "profilesSettings.createEmptyHint")}
+            : t(wantLoadNow && canLoadNow ? "profilesSettings.createEmptyLoadHint" : "profilesSettings.createEmptyHint")}
           htmlFor="pf-save-as"
         >
-          <TextInput id="pf-save-as" data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder={from ? t("profilesSettings.copyName", { name: from.name }) : ""}
+          <TextInput id="pf-save-as" data-autofocus disabled={save.isPending} value={name} onChange={(e) => setName(e.target.value)} placeholder={from ? t("profilesSettings.copyName", { name: from.name }) : ""}
             onKeyDown={(e) => { if (e.key === "Enter" && canSubmit) save.mutate(); }} />
         </Field>
 
@@ -470,8 +507,8 @@ function SaveAsModal({
 
         <Toggle
           id="pf-load-now"
-          checked={loadNow && canLoadNow}
-          disabled={!canLoadNow || save.isPending}
+          checked={wantLoadNow}
+          disabled={(!canLoadNow && !wantLoadNow) || save.isPending}
           onChange={setLoadNow}
           label={t("profilesSettings.loadNow")}
           hint={canLoadNow
