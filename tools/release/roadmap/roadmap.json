@@ -1,6 +1,56 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.11",
+      "date": "2026-12-17",
+      "title": "Cached altar saves, twin-item bonuses, hitch fixes and Ui.OpenSettings",
+      "summary": "Caches enlarged-altar terrain compaction across autosaves, preserves twin-item bonuses on join, removes remaining registry and perk-poll hitches, tears down launcher WebGL fire while the game runs, and provides Ui.OpenSettings.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Cached enlarged-altar voxel save compaction",
+          "text": "Caches validated enlarged-altar terrain records across 30-second autosaves and incrementally re-compacts only edited chunks, removing ~1 s autosave hitches on multi-altar worlds while naming native voxel-save and service holds accurately in logs. Thanks to Sammy for the report.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Twin-item bonus preservation and tighter wall-stand matching",
+          "text": "Scopes cross-link item checks per fingerprint so twin rings and player-storage items keep their mod imprints on join, narrows static display/wall-stand matching to 0.05 m with safe legacy recovery, and persists witness ordering across saves and storage transitions. Thanks to RuinousRaccoon.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Lock-free registry publishing and perk/Post performance fixes",
+          "text": "Moves registry snapshots and publishing off the registry lock to remove remaining 120-250 ms world holds, gates the 100-step perk/buff check on a zero-allocation probe, attributes mod Post handlers in tick timing, and warns on slow synchronous config writes. Thanks to RuinousRaccoon and HTR.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Launcher WebGL fire teardown while playing",
+          "text": "Destroys the launcher's Animated fire WebGL context before Steam handoff and on external Steam starts, pauses decorative CSS animations and defers GPU render probes until the game exits to avoid VRAM-related stutter on hybrid/8 GB laptops. Thanks to Hunter.M.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Ui.OpenSettings deep-link framework",
+          "text": "Provides the framework in Kiln.Ui (Ui.OpenSettings, mod API 0.2.66, experimental KILNX033) for mods to open Kiln's Settings directory or jump straight to a mod's settings page (PR #338 by crypticjunk).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Marker outline alpha fade and Simplified Chinese translations",
+          "text": "Scales compass and world-marker outline alpha with marker transparency (#330, thanks to sdfox945) and adds 40 Simplified Chinese launcher mod-overlap warning translations (PR #246 by felix-windsor).",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.10",
       "date": "2026-12-16",
       "title": "Uncapped building memory, held-weapon glow API and launcher polish",
@@ -7788,58 +7838,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.11",
-      "status": "next",
-      "title": "Cached altar saves, twin-item bonuses, hitch fixes and Ui.OpenSettings",
-      "summary": "Caches enlarged-altar terrain compaction across autosaves, preserves twin-item bonuses on join, removes remaining registry and perk-poll hitches, tears down launcher WebGL fire while the game runs, and provides Ui.OpenSettings.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Cached enlarged-altar voxel save compaction",
-          "text": "Caches validated enlarged-altar terrain records across 30-second autosaves and incrementally re-compacts only edited chunks, removing ~1 s autosave hitches on multi-altar worlds while naming native voxel-save and service holds accurately in logs. Thanks to Sammy for the report.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Twin-item bonus preservation and tighter wall-stand matching",
-          "text": "Scopes cross-link item checks per fingerprint so twin rings and player-storage items keep their mod imprints on join, narrows static display/wall-stand matching to 0.05 m with safe legacy recovery, and persists witness ordering across saves and storage transitions. Thanks to RuinousRaccoon.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Lock-free registry publishing and perk/Post performance fixes",
-          "text": "Moves registry snapshots and publishing off the registry lock to remove remaining 120-250 ms world holds, gates the 100-step perk/buff check on a zero-allocation probe, attributes mod Post handlers in tick timing, and warns on slow synchronous config writes. Thanks to RuinousRaccoon and HTR.",
-          "area": "core",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Launcher WebGL fire teardown while playing",
-          "text": "Destroys the launcher's Animated fire WebGL context before Steam handoff and on external Steam starts, pauses decorative CSS animations and defers GPU render probes until the game exits to avoid VRAM-related stutter on hybrid/8 GB laptops. Thanks to Hunter.M.",
-          "area": "launcher",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Ui.OpenSettings deep-link framework",
-          "text": "Provides the framework in Kiln.Ui (Ui.OpenSettings, mod API 0.2.66, experimental KILNX033) for mods to open Kiln's Settings directory or jump straight to a mod's settings page (PR #338 by crypticjunk).",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Marker outline alpha fade and Simplified Chinese translations",
-          "text": "Scales compass and world-marker outline alpha with marker transparency (#330, thanks to sdfox945) and adds 40 Simplified Chinese launcher mod-overlap warning translations (PR #246 by felix-windsor).",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "Nexus catalog back",
