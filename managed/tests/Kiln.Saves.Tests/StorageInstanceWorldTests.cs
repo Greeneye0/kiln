@@ -269,4 +269,45 @@ public sealed class StorageInstanceWorldTests
         Assert.Equal(ParkedState.Waiting, parked.State);
         Assert.Equal(PlayerStorageStore.BandBase, parked.FlatSlot);
     }
+
+    [Fact]
+    public void Disabled_storage_parked_return_temp_holder_reattaches_metadata_before_move_to_backpack()
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        var lantern = Rec.Of(Rec.Can, level: 10);
+        using var h = new InstanceHarness();
+        var player = h.World.Join(InstanceHarness.Hero);
+        h.World.Give(player, 10, sword);
+        var holder = h.World.Chest(Guid.NewGuid(), default);
+        var stored = h.World.Give(holder, 0, lantern);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == holder ? new(player, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == player ? [player, holder] : [p], _ => true);
+        h.Tag(stored, 33);
+        h.Tick();
+        h.Save(1);
+        var snap = h.World.SaveGame();
+
+        // Session 2: storage mod is disabled (no ordinary holder). Initially stored lantern stays parked.
+        var world2 = FakeInstanceWorld.Load(snap, firstId: 12554);
+        var p2 = world2.Join(InstanceHarness.Hero);
+        h.Restart(1, world2, tick: false);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(world2, p => p, p => [p], _ => true);
+        h.Events.Clear();
+        h.Tick();
+        Assert.Equal(ParkedState.Waiting, Assert.Single(h.Parked()).State);
+
+        // Player releases parked storage: native builds a temporary return holder mapped to BandBase + 64 (temp half-band).
+        var tempHolder = world2.Chest(Guid.NewGuid(), default);
+        var returned = world2.Give(tempHolder, 0, lantern);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(world2,
+            p => p.Holder == tempHolder ? new(p2, PlayerStorageStore.BandBase + 64 + p.FlatSlot) : p,
+            p => p == p2 ? [p2, tempHolder] : [p], _ => true);
+        InstanceHarness.Store.Instances.StorageRestored(InstanceHarness.Hero, p2);
+
+        Assert.Equal(33, h.Count(returned));
+        Assert.Empty(h.Parked());
+        h.Tick();
+        Assert.Equal(InstanceMatch.Moved, Assert.Single(h.Of<InstanceDataRestoredEvent>()).Match);
+    }
 }
