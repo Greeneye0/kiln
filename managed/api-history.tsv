@@ -21754,6 +21754,8 @@ managed	Kiln.Creatures	Kiln.AnimalTargetInfo.Entity.init -> void	0.2.0-dev.32.37
 managed	Kiln.Creatures	Kiln.AnimalTargetInfo.Equals(Kiln.AnimalTargetInfo? other) -> bool	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalTargetInfo.Fits(Kiln.AnimalInfo! animal) -> bool	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalTargetInfo.Fits(Kiln.AnimalKind kind) -> bool	0.2.0-dev.32.37	0.2.56
+managed	Kiln.Creatures	Kiln.AnimalTargetInfo.FoodItem.get -> Kiln.ItemId	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Creatures	Kiln.AnimalTargetInfo.FoodItem.init -> void	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Creatures	Kiln.AnimalTargetInfo.IsBed.get -> bool	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalTargetInfo.IsBed.init -> void	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Creatures	Kiln.AnimalTargetInfo.IsFood.get -> bool	0.2.0-dev.32.37	0.2.56
@@ -51210,15 +51212,34 @@ managed	Kiln.Visuals	Kiln.VisualSlot.MainHand = 6 -> Kiln.VisualSlot	0.2.0-dev.3
 managed	Kiln.Visuals	Kiln.VisualSlot.Shield = 5 -> Kiln.VisualSlot	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	Kiln.VisualSlot.UpperBody = 1 -> Kiln.VisualSlot	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	Kiln.Visuals	0.2.0-dev.32.30	0.2.51
+managed	Kiln.Visuals	Kiln.WeaponGlow	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.ClearOnUnequip.get -> bool	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.ClearOnUnequip.init -> void	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.Color.get -> Kiln.Color	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.Color.init -> void	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.Deconstruct(out Kiln.Color Color, out float Intensity, out float PulseSpeed, out float PulseMinFactor, out bool ClearOnUnequip, out int Priority) -> void	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.Equals(Kiln.WeaponGlow other) -> bool	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.Intensity.get -> float	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.Intensity.init -> void	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.Priority.get -> int	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.Priority.init -> void	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.PulseMinFactor.get -> float	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.PulseMinFactor.init -> void	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.PulseSpeed.get -> float	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.PulseSpeed.init -> void	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.WeaponGlow() -> void	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseSpeed = 0, float PulseMinFactor = 0.4, bool ClearOnUnequip = true, int Priority = 0) -> void	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	const Kiln.CreatureAttachments.ListCapability = "visuals.creature_attachments" -> string!	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Visuals	const Kiln.CreatureAttachments.VisibilityCapability = "visuals.attachment_visibility" -> string!	0.2.0-dev.33.7	0.2.63
 managed	Kiln.Visuals	const Kiln.Visuals.ColorsCapability = "visuals.colors" -> string!	0.2.0-dev.32.35	0.2.54
 managed	Kiln.Visuals	const Kiln.Visuals.EquipmentCapability = "visuals.equipment" -> string!	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	const Kiln.Visuals.GliderCapability = "visuals.glider" -> string!	0.2.0-dev.32.30	0.2.51
+managed	Kiln.Visuals	const Kiln.Visuals.HeldGlowCapability = "visuals.held_glow" -> string!	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	const Kiln.Visuals.SyncCapability = "visuals.sync" -> string!	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	override Kiln.CreatureAttachment.ToString() -> string!	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Visuals	override Kiln.VisualColors.GetHashCode() -> int	0.2.0-dev.32.35	0.2.54
 managed	Kiln.Visuals	override Kiln.VisualOverride.GetHashCode() -> int	0.2.0-dev.32.30	0.2.51
+managed	Kiln.Visuals	override Kiln.WeaponGlow.GetHashCode() -> int	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	static Kiln.CreatureAttachments.DisplayName.get -> string!	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Visuals	static Kiln.CreatureAttachments.List(Kiln.EntityRef creature) -> System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>!	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Visuals	static Kiln.CreatureAttachments.ListForHiding(Kiln.EntityRef creature) -> System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>!	0.2.0-dev.33.7	0.2.63
@@ -51236,23 +51257,36 @@ managed	Kiln.Visuals	static Kiln.Visuals.Available.get -> bool	0.2.0-dev.32.30	0
 managed	Kiln.Visuals	static Kiln.Visuals.Clear(Kiln.EntityId entity, Kiln.VisualSlot slot) -> void	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	static Kiln.Visuals.ClearAll(Kiln.EntityId entity) -> void	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	static Kiln.Visuals.ClearAllLocalPreview() -> void	0.2.0-dev.32.30	0.2.51
+managed	Kiln.Visuals	static Kiln.Visuals.ClearHeldGlow(Kiln.EntityId entity) -> void	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	static Kiln.Visuals.ClearItemColors(Kiln.ItemInstanceRef item) -> bool	0.2.0-dev.32.35	0.2.54
+managed	Kiln.Visuals	static Kiln.Visuals.ClearLocalHeldGlowPreview() -> void	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	static Kiln.Visuals.ClearLocalPreview(Kiln.VisualSlot slot) -> void	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	static Kiln.Visuals.ColorsAvailable.get -> bool	0.2.0-dev.32.35	0.2.54
 managed	Kiln.Visuals	static Kiln.Visuals.Effective(Kiln.EntityId entity, Kiln.VisualSlot slot) -> Kiln.VisualOverride?	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	static Kiln.Visuals.EffectiveChanged -> System.Action<Kiln.EntityId, Kiln.VisualSlot>?	0.2.0-dev.32.30	0.2.51
+managed	Kiln.Visuals	static Kiln.Visuals.EffectiveHeldGlow(Kiln.EntityId entity) -> Kiln.WeaponGlow?	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	static Kiln.Visuals.GliderAvailable.get -> bool	0.2.0-dev.32.30	0.2.51
+managed	Kiln.Visuals	static Kiln.Visuals.HeldGlowAvailable.get -> bool	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	static Kiln.Visuals.HeldGlowChanged -> System.Action<Kiln.EntityId, Kiln.WeaponGlow?>?	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	static Kiln.Visuals.ItemColors(Kiln.ItemInstanceRef item) -> Kiln.VisualColors?	0.2.0-dev.32.35	0.2.54
 managed	Kiln.Visuals	static Kiln.Visuals.Set(Kiln.EntityId entity, Kiln.VisualOverride entry) -> void	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	static Kiln.Visuals.Set(Kiln.EntityId entity, System.ReadOnlySpan<Kiln.VisualOverride> entries) -> void	0.2.0-dev.32.30	0.2.51
+managed	Kiln.Visuals	static Kiln.Visuals.SetHeldGlow(Kiln.EntityId entity, Kiln.WeaponGlow glow) -> void	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	static Kiln.Visuals.SetItemColors(Kiln.ItemInstanceRef item, Kiln.VisualColors colors) -> void	0.2.0-dev.32.35	0.2.54
+managed	Kiln.Visuals	static Kiln.Visuals.SetLocalHeldGlowPreview(Kiln.WeaponGlow glow) -> void	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	static Kiln.Visuals.SetLocalPreview(Kiln.VisualOverride entry) -> void	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	static Kiln.Visuals.SetLocalPreview(System.ReadOnlySpan<Kiln.VisualOverride> entries) -> void	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	static Kiln.Visuals.TryGetModelBounds(Kiln.GameModelRef model, out System.Numerics.Vector3 min, out System.Numerics.Vector3 max) -> bool	0.2.0-dev.33.7	0.2.63
+managed	Kiln.Visuals	static Kiln.WeaponGlow.Pulsing(Kiln.Color color, float intensity = 1.5, float pulseSpeed = 0.8, float minFactor = 0.4, bool clearOnUnequip = true, int priority = 0) -> Kiln.WeaponGlow	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	static Kiln.WeaponGlow.Steady(Kiln.Color color, float intensity = 1.5, bool clearOnUnequip = true, int priority = 0) -> Kiln.WeaponGlow	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	static Kiln.WeaponGlow.operator !=(Kiln.WeaponGlow left, Kiln.WeaponGlow right) -> bool	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	static Kiln.WeaponGlow.operator ==(Kiln.WeaponGlow left, Kiln.WeaponGlow right) -> bool	0.2.0-dev.33.10	0.2.65
 managed	Kiln.Visuals	~override Kiln.VisualColors.Equals(object obj) -> bool	0.2.0-dev.32.35	0.2.54
 managed	Kiln.Visuals	~override Kiln.VisualColors.ToString() -> string	0.2.0-dev.32.35	0.2.54
 managed	Kiln.Visuals	~override Kiln.VisualOverride.Equals(object obj) -> bool	0.2.0-dev.32.30	0.2.51
 managed	Kiln.Visuals	~override Kiln.VisualOverride.ToString() -> string	0.2.0-dev.32.30	0.2.51
+managed	Kiln.Visuals	~override Kiln.WeaponGlow.Equals(object obj) -> bool	0.2.0-dev.33.10	0.2.65
+managed	Kiln.Visuals	~override Kiln.WeaponGlow.ToString() -> string	0.2.0-dev.33.10	0.2.65
 managed	Kiln.World	Kiln.AreaLease	0.2.0-dev.32.14	0.2.42
 managed	Kiln.World	Kiln.AreaLease.Center.get -> Kiln.WorldPosition	0.2.0-dev.32.14	0.2.42
 managed	Kiln.World	Kiln.AreaLease.DisplayName.get -> string!	0.2.0-dev.32.14	0.2.42
@@ -52486,6 +52520,7 @@ native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:shape_by	0.2.0-d
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:status	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:terrain_budget_charge	0.2.0-dev.29	0.2.4
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:terrain_budget_reserve	0.2.0-dev.29	0.2.4
+native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:voxel_store_stats	0.2.0-dev.33.10	0.2.65
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:write	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:write_blocks	0.2.0-dev.32.18	0.2.46
 native	services/kiln_build.h	services/kiln_build.h:KilnBuildApi:write_by	0.2.0-dev.32	0.2.33
@@ -53406,6 +53441,10 @@ native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:faces_options
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:faces_release	0.2.0-dev.32.16	0.2.44
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:faces_set	0.2.0-dev.32.16	0.2.44
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:faces_status	0.2.0-dev.32.16	0.2.44
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:glow_clear	0.2.0-dev.33.10	0.2.65
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:glow_clear_owner	0.2.0-dev.33.10	0.2.65
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:glow_set	0.2.0-dev.33.10	0.2.65
+native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:glow_status	0.2.0-dev.33.10	0.2.65
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:gpu_frames	0.2.0-dev.32.17	0.2.45
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:image	0.2.0-dev.16	0.2.0
 native	services/kiln_render.h	services/kiln_render.h:KilnRenderApi:image_quad	0.2.0-dev.32.14	0.2.42

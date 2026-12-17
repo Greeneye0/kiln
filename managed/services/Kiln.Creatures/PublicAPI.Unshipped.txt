@@ -1,3 +1,1 @@
 #nullable enable
-Kiln.AnimalTargetInfo.FoodItem.get -> Kiln.ItemId
-Kiln.AnimalTargetInfo.FoodItem.init -> void

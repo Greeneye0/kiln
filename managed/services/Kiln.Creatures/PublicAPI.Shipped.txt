@@ -139,6 +139,8 @@ Kiln.AnimalTargetInfo.Entity.init -> void
 Kiln.AnimalTargetInfo.Equals(Kiln.AnimalTargetInfo? other) -> bool
 Kiln.AnimalTargetInfo.Fits(Kiln.AnimalInfo! animal) -> bool
 Kiln.AnimalTargetInfo.Fits(Kiln.AnimalKind kind) -> bool
+Kiln.AnimalTargetInfo.FoodItem.get -> Kiln.ItemId
+Kiln.AnimalTargetInfo.FoodItem.init -> void
 Kiln.AnimalTargetInfo.IsBed.get -> bool
 Kiln.AnimalTargetInfo.IsBed.init -> void
 Kiln.AnimalTargetInfo.IsFood.get -> bool
