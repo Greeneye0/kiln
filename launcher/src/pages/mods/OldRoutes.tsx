@@ -1,6 +1,7 @@
-// The places before dev.24, so a bookmark, a link in a mod's page or an old note does not strand anyone: /profiles goes
-// to Settings, Profiles; /profiles/<id>/<tab> to that tab's new place when <id> is the loaded profile (Saves to the
-// Saves page in any case), else to Settings, Profiles, where it can be loaded. /library is the main list (App.tsx).
+// The places before dev.24, so a bookmark, a link in a mod's page or an old note does not strand anyone: /profiles is
+// now its own page (optional header tab); /profiles/<id>/<tab> goes to that tab's new place when <id> is the loaded
+// profile (Saves to the Saves page in any case), else to Settings, Profiles, where it can be loaded. /library is the
+// main list (App.tsx).
 import { Navigate, useParams } from "react-router-dom";
 import { useActiveProfile, useGame } from "../../api/hooks";
 

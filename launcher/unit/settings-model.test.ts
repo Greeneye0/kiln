@@ -60,6 +60,10 @@ test("search: every word in the name, the help, the More text or a keyword; acce
   expect(search(items, "upscaler").every((i) => i.section === "graphics")).toBe(true);
   expect(ids("FSR")).toContain("upscaler.amd");
   expect(ids("animated fire")).toEqual(["fire"]);
+  // Profiles actions and optional tab are indexed
+  expect(ids("Copy this profile")).toContain("profiles");
+  expect(ids("New empty profile")).toContain("profiles");
+  expect(ids("Profiles")).toEqual(expect.arrayContaining(["navTabs", "profiles"]));
   // only in the More text
   const weak = search(items, "weak GPUs");
   expect(weak.map((i) => i.id)).toEqual(["fire"]);

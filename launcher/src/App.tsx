@@ -16,6 +16,7 @@ import ProfileNativePage from "./pages/profiles/ProfileNativePage";
 import ProfileConfigsPage from "./pages/profiles/ProfileConfigsPage";
 import EnginesView from "./pages/mods/EnginesView";
 import { OldProfileRoute } from "./pages/mods/OldRoutes";
+import ProfilesPage from "./pages/ProfilesPage";
 import CatalogPage from "./pages/CatalogPage";
 import { NexusRoute } from "./components/NexusGate";
 import RuntimePage from "./pages/RuntimePage";
@@ -78,7 +79,8 @@ export default function App() {
           <Route path="engines" element={<EnginesView />} />
           <Route path="configs" element={<ProfileConfigsPage />} />
         </Route>
-        {/* the old places (before dev.24): Profiles moved into Settings, the Library into the main list */}
+        {/* Profiles page (optional top-bar tab, hidden by default) and old /profiles/:id/<tab> redirects */}
+        <Route path="profiles" element={<ProfilesPage />} />
         <Route path="profiles/*" element={<OldProfileRoute />} />
         <Route path="library" element={<Navigate to="/" replace />} />
         <Route path="catalog" element={<NexusRoute home="/"><CatalogPage /></NexusRoute>} />

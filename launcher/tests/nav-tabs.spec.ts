@@ -1,8 +1,8 @@
 // The header's tabs in mock mode (src/shell/navTabs.ts; Settings > General > Tabs; docs/kiln/launcher/app.md "Header
-// tabs"): Catalog, Runtime, Conflicts and Community hidden until the player shows them; a switch hides or shows a tab at
-// once and is kept in settings.json `navTabs`; a hidden page still opens from its links (Play's "update ready", a deep
-// link, Settings' own list, Settings' "Kiln is not installed", GreenEye support turned off in Logs > Engines and on the
-// mod's row) and its tab shows only while it is open; Send to Kiln
+// tabs"): Profiles, Catalog, Runtime, Conflicts and Community hidden until the player shows them; a switch hides or
+// shows a tab at once and is kept in settings.json `navTabs`; a hidden page still opens from its links (Play's "update
+// ready", a deep link, Settings' own list, Settings' "Kiln is not installed", GreenEye support turned off in Logs >
+// Engines and on the mod's row) and its tab shows only while it is open; Send to Kiln
 // support still works with Community hidden; Show all and Reset to default; "Show the Community page" on (desktop or
 // Deck) shows its tab.
 import { expect, test, type Page } from "@playwright/test";
@@ -20,11 +20,11 @@ const settings = (page: Page) => page.evaluate(async () => {
   return (await m.appSettingsGet()).navTabs ?? null;
 });
 
-test("by default Catalog, Runtime, Conflicts and Community have no tab; the pages still open", async ({ page }) => {
+test("by default Profiles, Catalog, Runtime, Conflicts and Community have no tab; the pages still open", async ({ page }) => {
   await open(page, "/?mock=1#/");
   await expect(tab(page, "Logs")).toBeVisible();
   for (const word of ["Play", "Logs", "Doctor", "Saves", "Editor", "Servers"]) await expect(tab(page, word)).toBeVisible();
-  for (const word of ["Catalog", "Runtime", "Conflicts"]) await expect(tab(page, word)).toHaveCount(0);
+  for (const word of ["Profiles", "Catalog", "Runtime", "Conflicts"]) await expect(tab(page, word)).toHaveCount(0);
   await expect(nav(page).getByRole("link", { name: /^Community\b/ })).toHaveCount(0);
   // Settings and About stay at the right
   for (const word of ["Settings", "About"]) await expect(page.locator(".k-head-link", { hasText: word })).toBeVisible();
@@ -37,6 +37,7 @@ test("a switch hides or shows a tab at once, kept as the player's choice; Reset 
   await expect(group).toBeVisible();
   // every tab is listed, the fixed ones locked
   for (const word of ["Play", "Settings", "About"]) await expect(picker(page).getByRole("switch", { name: word, exact: true })).toBeDisabled();
+  await expect(picker(page).getByRole("switch", { name: "Profiles", exact: true })).toHaveAttribute("aria-checked", "false");
   await expect(picker(page).getByRole("switch", { name: "Runtime", exact: true })).toHaveAttribute("aria-checked", "false");
   await expect(picker(page).getByRole("switch", { name: "Logs", exact: true })).toHaveAttribute("aria-checked", "true");
   await expect(group).toContainText("Play, Settings and About always show");
@@ -61,12 +62,12 @@ test("a switch hides or shows a tab at once, kept as the player's choice; Reset 
 
   // Show all: every tab, each a choice of the player's
   await group.getByRole("button", { name: "Show all" }).click();
-  for (const word of ["Catalog", "Runtime", "Conflicts"]) await expect(tab(page, word)).toBeVisible();
+  for (const word of ["Profiles", "Catalog", "Runtime", "Conflicts"]) await expect(tab(page, word)).toBeVisible();
   await expect(nav(page).getByRole("link", { name: /^Community\b/ })).toBeVisible();
   await expect(group.getByRole("button", { name: "Show all" })).toBeDisabled();
   await expect(page.getByTestId("nav-tabs-hidden")).toHaveCount(0);
   const all = await settings(page);
-  for (const id of ["catalog", "runtime", "conflicts", "community", "logs"]) expect(all?.[id]).toBe(true);
+  for (const id of ["profiles", "catalog", "runtime", "conflicts", "community", "logs"]) expect(all?.[id]).toBe(true);
 });
 
 test("Settings finds the tabs by a page's name, and opens a hidden page from its list", async ({ page }) => {

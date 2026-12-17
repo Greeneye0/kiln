@@ -11,9 +11,9 @@ const SHOTS = join(import.meta.dirname, "..", "..", ".out", "launcher", "shots")
 
 /** The launcher's own routes: must render without console errors. */
 const CLIENT_ROUTES = [
-  "/", "/mods/order", "/mods/native", "/mods/engines", "/mods/configs", "/runtime", "/logs", "/conflicts", "/saves", "/editor", "/settings", "/about", "/servers",
+  "/", "/profiles", "/mods/order", "/mods/native", "/mods/engines", "/mods/configs", "/runtime", "/logs", "/conflicts", "/saves", "/editor", "/settings", "/about", "/servers",
   // the places before dev.24: they redirect to the new ones
-  "/profiles", "/profiles/ember-run/mods", "/profiles/ember-run/native", "/profiles/ember-run/emf", "/profiles/ember-run/configs",
+  "/profiles/ember-run/mods", "/profiles/ember-run/native", "/profiles/ember-run/emf", "/profiles/ember-run/configs",
   "/profiles/ember-run/saves", "/library",
 ];
 /** Server and admin routes: rendered inside the shell, checked softly. */
@@ -713,9 +713,9 @@ test("destructive actions need the typed word, in the arch", async ({ page }) =>
   // a profile's Delete (Settings, Profiles) keeps its typed word whatever "Type a mod's name to remove it" says
   await open(page, "/settings/mods");
   const sec = page.getByRole("region", { name: "Profiles" });
-  await sec.getByRole("button", { name: "Save current as…" }).click();
-  await page.getByRole("dialog", { name: "Save current as" }).getByLabel("Name").fill("Throwaway");
-  await page.getByRole("dialog", { name: "Save current as" }).getByRole("button", { name: "Save", exact: true }).click();
+  await sec.getByRole("button", { name: "Copy this profile…" }).click();
+  await page.getByRole("dialog", { name: "Copy this profile" }).getByLabel("Name").fill("Throwaway");
+  await page.getByRole("dialog", { name: "Copy this profile" }).getByRole("button", { name: "Save", exact: true }).click();
   const row = sec.getByRole("listitem").filter({ hasText: "Throwaway" });
   await expect(row).toBeVisible();
   await row.getByLabel("More for Throwaway").click();

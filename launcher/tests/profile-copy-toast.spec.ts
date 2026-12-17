@@ -11,8 +11,8 @@ for (const foreign of [false, true]) {
     await page.locator(".k-splash").waitFor({ state: "detached" });
     const original = await page.evaluate(async () => (await import("/src/api/commands.ts")).profileGet("ember-run"));
     const profiles = page.getByRole("region", { name: "Profiles", exact: true });
-    await profiles.getByRole("button", { name: "Save current as…" }).click();
-    const dialog = page.getByRole("dialog", { name: "Save current as", exact: true });
+    await profiles.getByRole("button", { name: "Copy this profile…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Copy this profile", exact: true });
     await dialog.getByLabel("Name").fill("Toast copy");
     if (foreign) {
       await page.evaluate(() => (window as unknown as { __kilnMock: {
