@@ -725,4 +725,29 @@ public sealed partial class ServerCharacterTests
         Assert.Equal(ParkedState.SetAside, aside.State);
         Assert.Equal(99, aside.Value!.Count);
     }
+
+    [Fact]
+    public void Review_StorageParkedOnRetiredVisitIsNoOpAndDoesNotRecreateEntry()
+    {
+        var manager = Open();
+        manager.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        var p1 = w.Join(Hero);
+        var band1 = w.Chest(Guid.NewGuid(), default);
+        var stored1 = w.Give(band1, 0, Twin);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(w,
+            p => p.Holder == band1 ? new(p1, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p1 ? [p1, band1] : [p], _ => true);
+        _world.Tag(stored1, 42);
+        _world.Tick();
+        Assert.Single(InstanceHarness.Store.Instances.Holders, h => h.Key.Character == Hero);
+
+        // Full reset retires p1's visit and deletes the character's HolderEntry.
+        // A late StorageParked callback while w.Holder(p1) still reports the retired visit must be a complete no-op.
+        InstanceHarness.Store.Instances.EnterServerCharacter(Hero, null);
+        Assert.DoesNotContain(InstanceHarness.Store.Instances.Holders, h => h.Key.Character == Hero);
+
+        InstanceHarness.Store.Instances.StorageParked(Hero, p1, band1, PlayerStorageStore.BandBase, "mod:bag");
+        Assert.DoesNotContain(InstanceHarness.Store.Instances.Holders, h => h.Key.Character == Hero);
+    }
 }

@@ -1025,4 +1025,254 @@ public sealed class StorageInstanceWorldTests
         Assert.Empty(h.Parked());
         Assert.Empty(h.Of<InstanceDataLostEvent>());
     }
+
+    [Fact]
+    public void TryBindPlayer_settles_prior_visit_pending_before_clearing_states_and_never_swaps_or_strands()
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        using var h = new InstanceHarness();
+
+        // Part A: Visit 1 swaps twins after Save 1 (client keeps Save 1), runs Save 2, crashes without Tick() yet
+        // (leaving both twins in _pending). Visit 2 joins immediately and triggers StorageRestored BEFORE Tick().
+        // TryBindPlayer must settle Visit 1's _pending while Visit 1's States are still intact so the twins are set aside,
+        // never silently swapped onto each other's slots.
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var s1 = h.World.Give(p1, 10, sword);
+        var s2 = h.World.Give(p1, 11, sword);
+        h.Tag(s1, 11);
+        h.Tag(s2, 22);
+        h.Tick();
+        h.Save(1);
+        h.World.SendCharacter(p1); // Client holds Save 1: s1@10, s2@11
+        h.World.Swap(s1, s2);      // Now s1@11, s2@10
+        h.Save(2);                 // Client misses Save 2
+        h.World.Crash(p1);         // No Tick() yet: s1 & s2 sit in _pending
+
+        var p2 = h.World.Join(InstanceHarness.Hero, reuseId: p1);
+        InstanceHarness.Store.Instances.StorageRestored(InstanceHarness.Hero, p2);
+        h.Tick();
+
+        Assert.Null(h.Count(h.World.At(p2, 10)));
+        Assert.Null(h.Count(h.World.At(p2, 11)));
+        Assert.Equal(2, h.Parked().Count(x => x.State == ParkedState.SetAside));
+
+        // Part B: Unswapped pending leave item is NOT stranded when StorageParked runs on Visit 2 before Tick().
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        entry.Records.Clear();
+        var bow = Rec.Of(Rec.Bow, level: 7);
+        var b1 = h.World.Give(p2, 12, bow);
+        h.Tag(b1, 55);
+        h.Save(3);
+        h.World.SendCharacter(p2);
+        h.World.Leave(p2); // No Tick() yet: b1 sits in _pending while entry.Records is empty
+
+        var p3 = h.World.Join(InstanceHarness.Hero, reuseId: p1);
+        var band3 = h.World.Chest(Guid.NewGuid(), default);
+        var extra3 = h.World.Give(band3, 0, Rec.Of(Rec.Ring, level: 2));
+        var band3Visible = true;
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band3 ? new(p3, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p3 ? (band3Visible ? [p3, band3] : [p3]) : [p], _ => true);
+
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p3, band3, PlayerStorageStore.BandBase, "mod:bag");
+        band3Visible = false;
+        h.World.Destroy(extra3);
+        h.World.Holders.Remove(band3.Value);
+        Assert.False(entry.Matched);
+
+        h.Tick();
+        Assert.Equal(55, h.Count(h.World.At(p3, 12)));
+        Assert.Empty(h.Parked());
+
+        // Part C: Delayed teardown (DestroyPlayerEntity -> next visit binds via Tick() -> TearDown fires later):
+        // TryBindPlayer must preserve prior-visit States while prior-visit live items are still in _live so swapped
+        // twins parked after TearDown still retain their Alt observations and are set aside on rejoin.
+        InstanceHarness.Store.Instances.World = h.World;
+        var s3 = h.World.At(p3, 10);
+        var s4 = h.World.At(p3, 11);
+        h.Tag(s3, 111);
+        h.Tag(s4, 222);
+        h.Save(4);
+        h.World.SendCharacter(p3); // Client holds Save 4: s3@10, s4@11
+        h.World.Swap(s3, s4);      // Now s3@11, s4@10
+        h.Save(5);                 // Client misses Save 5
+        h.World.DestroyPlayerEntity(p3); // Delayed teardown: s3 & s4 remain in _live until TearDown
+
+        var p4 = h.World.Join(InstanceHarness.Hero, reuseId: p1);
+        h.Tick();                  // Visit 4 binds BEFORE Visit 3's TearDown
+        h.World.TearDown(p3);      // Now Visit 3's items go into _pending
+        h.World.Step += InstanceStore.LeaveWindowSteps + 1;
+        h.Tick();                  // ParkLeft must still see Save 4 in entry.States!
+
+        h.World.Leave(p4);
+        h.Tick();
+        var p5 = h.World.Join(InstanceHarness.Hero, reuseId: p1); // Rejoins with Save 4 file: s3@10, s4@11
+        h.Tick();
+        Assert.Null(h.Count(h.World.At(p5, 10)));
+        Assert.Null(h.Count(h.World.At(p5, 11)));
+        Assert.Equal(55, h.Count(h.World.At(p5, 12)));
+        Assert.Equal(2, h.Parked().Count(x => x.State == ParkedState.SetAside));
+    }
+
+    [Fact]
+    public void StageSnapshot_unresolved_zero_visit_never_writes_false_witness_or_clobbers_prior_visit_and_coalesces_blind_known()
+    {
+        var bow = Rec.Of(Rec.Bow, level: 6);
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        using var h = new InstanceHarness();
+
+        // Part A: Visit 1 joins with untagged bow0@12, replaces it with brand-new twin bow1@12 (no Join1 items left),
+        // tags bow1 while leaving (Visit == 0, !InGame), and saves gen 1. Unresolved Visit == 0 must NOT write a
+        // settled Witness[1] / Seen = 1 with Alt = [] (which would falsely attach bow1's data to bow0 on rollback!).
+        var chest = h.World.Chest(Guid.NewGuid(), default);
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var bow0 = h.World.Give(p1, 12, bow);
+        h.World.SendCharacter(p1); // Client file has Join1: untagged bow0@12
+        h.Tick();
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        var visit1 = entry.BoundVisit;
+
+        h.World.Move(bow0, chest, 0);
+        var bow1 = h.World.Give(p1, 12, bow);
+        h.World.BeginLeave(p1);
+        h.World.Holders[p1.Value].Identity = h.World.Holders[p1.Value].Identity with { Visit = 0 };
+        h.Tag(bow1, 44);
+        Assert.Equal(0UL, InstanceHarness.Store.Instances.LiveOf(bow1)!.Holder.Visit);
+
+        h.Save(1);
+        Assert.False(entry.Witness.ContainsKey(1));
+        Assert.Equal(0u, InstanceHarness.Store.Instances.LiveOf(bow1)!.Seen);
+
+        // Client crashes (never receives Save 1) and rejoins after restart with Join1's untagged bow0@12:
+        // bow0 must NEVER falsely receive bow1's metadata.
+        var snap = h.World.SaveGame();
+        var world2 = FakeInstanceWorld.Load(snap, firstId: 14000);
+        var p2 = world2.Join(InstanceHarness.Hero);
+        h.Restart(1, world2, tick: false);
+        h.Tick();
+        Assert.Null(h.Count(world2.At(p2, 12)));
+        Assert.Equal(ParkedState.SetAside, Assert.Single(h.Parked()).State);
+
+        // Part B: Blind save with split (p2, Hero, visit2) + (p2, Hero, 0) fresh items must coalesce both into Known
+        // without clobbering either item or leaving Visit == 0 on the newly tagged item.
+        var entry2 = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        entry2.Records.Clear();
+        var visit2 = entry2.BoundVisit;
+        var sword2 = world2.Give(p2, 10, sword);
+        h.Tag(sword2, 11);
+        world2.Holders[p2.Value].Identity = world2.Holders[p2.Value].Identity with { Visit = 0 };
+        var bow2 = world2.Give(p2, 14, bow);
+        h.Tag(bow2, 77);
+        Assert.Equal(0UL, InstanceHarness.Store.Instances.LiveOf(bow2)!.Holder.Visit);
+
+        world2.Unreadable.Add(p2.Value);
+        h.Save(2);
+        world2.Unreadable.Clear();
+
+        Assert.Equal(visit2, InstanceHarness.Store.Instances.LiveOf(bow2)!.Holder.Visit);
+        var blindState = Assert.Single(entry2.States, st => st.Id == 2);
+        Assert.Equal(visit2, blindState.Visit);
+        Assert.NotNull(blindState.Known);
+        Assert.Equal(10, blindState.Known![sword2.Entity.Id.Value]);
+        Assert.Equal(14, blindState.Known![bow2.Entity.Id.Value]);
+
+        // Part C: Cross-visit Staging 1 (Visit 2) -> leave -> Visit 3 reuses p2 with Visit == 0 -> Staging 2 (gen 3):
+        // unresolved Visit == 0 must not overwrite Visit 2's Witness[3] or wipe Visit 2's pending Seen == 3.
+        world2.Holders[p2.Value].Identity = world2.Holders[p2.Value].Identity with { Visit = visit2 };
+        InstanceHarness.Store.Stage(3, SaveReason.Autosave, late: false, snapshot: false);
+        Assert.True(entry2.Witness.ContainsKey(3));
+        Assert.Equal(3u, InstanceHarness.Store.Instances.LiveOf(sword2)!.Seen);
+        var visit2WitnessSlots = entry2.Witness[3].Entries.Select(e => e.Slot).Order().ToArray();
+
+        world2.Leave(p2); // sword2 & bow2 sit in _pending with Seen == 3
+        var p3 = world2.Join(InstanceHarness.Hero, reuseId: p2);
+        var ring3 = world2.Give(p3, 20, Rec.Of(Rec.Ring, level: 3));
+        world2.Holders[p3.Value].Identity = world2.Holders[p3.Value].Identity with { Visit = 0 };
+        world2.Holders[p3.Value].InGame = false;
+        h.Tag(ring3, 88);
+
+        InstanceHarness.Store.Stage(3, SaveReason.Autosave, late: false, snapshot: true);
+        Assert.Equal(visit2WitnessSlots, entry2.Witness[3].Entries.Select(e => e.Slot).Order().ToArray());
+        Assert.Equal(0u, InstanceHarness.Store.Instances.LiveOf(ring3)!.Seen);
+        _ = visit1;
+    }
+
+    [Fact]
+    public void StorageParked_uncertain_before_first_match_leaves_Matched_false_and_preserves_join_witness()
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        using var h = new InstanceHarness();
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var s1 = h.World.Give(p1, 10, sword);
+        var s2 = h.World.Give(p1, 11, sword);
+        var band = h.World.Chest(Guid.NewGuid(), default);
+        var ready = false;
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band ? new(p1, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p1 ? [p1, band] : [p], _ => ready);
+
+        // StorageParked runs before Tick() while wholeReady == false (certain == false) and entry.Records is empty:
+        // must NOT set entry.Matched = true without recording a join state.
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p1, band, PlayerStorageStore.BandBase, "mod:bag");
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        Assert.False(entry.Matched);
+        Assert.Empty(entry.States);
+
+        ready = true;
+        h.Tick();
+        Assert.True(entry.Matched);
+        Assert.Single(entry.States);
+        Assert.Equal(10, entry.States[0].SlotOf![s1.Entity.Id.Value]);
+        Assert.Equal(11, entry.States[0].SlotOf![s2.Entity.Id.Value]);
+    }
+
+    [Fact]
+    public void ResolveVisitFromItems_never_resurrects_older_entity_visit_after_intervening_visit_on_another_entity()
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        var bow = Rec.Of(Rec.Bow, level: 5);
+        using var h = new InstanceHarness();
+        var chest = h.World.Chest(Guid.NewGuid(), default);
+
+        // Visit 1 on p1 has untagged sharedSword, moves it to chest, and leaves.
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var sharedSword = h.World.Give(p1, 10, sword);
+        h.Tick();
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        var visit1 = entry.BoundVisit;
+        h.World.Move(sharedSword, chest, 0);
+        h.World.SendCharacter(p1);
+        h.World.Leave(p1);
+        h.Tick();
+
+        // Visit 2 on a DIFFERENT entity p2 saves before Tick(), so entry.States holds [(p1, visit1), (p2, visit2)], then leaves.
+        var p2 = h.World.Join(InstanceHarness.Hero);
+        Assert.NotEqual(p1, p2);
+        var visit2 = h.World.Holders[p2.Value].Identity.Visit;
+        h.World.Give(p2, 11, bow);
+        h.Save(1);
+        Assert.Contains(entry.States, st => st.Entity == p1 && st.Visit == visit1);
+        Assert.Contains(entry.States, st => st.Entity == p2 && st.Visit == visit2);
+        h.World.SendCharacter(p2);
+        h.World.Leave(p2);
+        h.Tick();
+
+        // Visit 3 reuses p1, receives sharedSword from chest, and triggers StorageRestored while Visit == 0:
+        // latest state in entry.States is (p2, visit2) (a different entity), so ResolveVisitFromItems must NOT resurrect visit1.
+        var p3 = h.World.Join(InstanceHarness.Hero, reuseId: p1);
+        var visit3 = h.World.Holders[p3.Value].Identity.Visit;
+        h.World.Move(sharedSword, p3, 10);
+        h.World.Holders[p3.Value].Identity = h.World.Holders[p3.Value].Identity with { Visit = 0 };
+        h.World.Holders[p3.Value].InGame = false;
+
+        InstanceHarness.Store.Instances.StorageRestored(InstanceHarness.Hero, p3);
+        Assert.False(entry.IsBound);
+        Assert.DoesNotContain(entry.States, st => st.Visit == 0);
+
+        h.World.Holders[p3.Value].Identity = h.World.Holders[p3.Value].Identity with { Visit = visit3 };
+        h.World.Holders[p3.Value].InGame = true;
+        h.Tick();
+        Assert.Equal(visit3, entry.BoundVisit);
+        Assert.All(entry.States, st => Assert.Equal(visit3, st.Visit));
+    }
 }

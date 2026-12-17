@@ -11,7 +11,6 @@ internal sealed partial class InstanceStore
         _housekeeping++;
         try
         {
-            var entry = EntryOfCharacter(character, create: true)!;
             IReadOnlyList<InstanceItem> part = [], whole = [];
             var partReady = false;
             var wholeReady = false;
@@ -34,24 +33,31 @@ internal sealed partial class InstanceStore
             {
                 // An unavailable read never authorizes deletion or a guessed certain witness.
             }
+            if (RetiredVisit(player, visit)) return;
+            var entry = EntryOfCharacter(character, create: true)!;
             if (visit == 0) visit = ResolveVisitFromItems(entry, player, whole);
-            var validVisit = visit != 0 && !RetiredVisit(player, visit);
+            if (RetiredVisit(player, visit)) return;
+            var validVisit = visit != 0;
             var wasMatchedForVisit = validVisit && entry.Bound == player && entry.BoundVisit == visit && entry.Matched;
             var hadPriorRecords = entry.Records.Count > 0;
+            var hadPending = _pending.Any(p => p.Character == character);
             if (playerMatches && validVisit && (entry.Bound != player || entry.BoundVisit != visit))
             {
                 if (entry.IsBound) Unbind(entry);
                 if (_byEntity.TryGetValue(player.Value, out var other)) Unbind(other);
                 Bind(entry, player, visit);
             }
+            var ids = part.Select(i => i.Ref.Entity.Id.Value).ToHashSet();
+            var parkedLive = _live.Values.Where(l => ids.Contains(l.Ref.Entity.Id.Value) ||
+                (!partReady && l.Place.Holder == player && l.Place.FlatSlot >= offset && l.Place.FlatSlot < offset + 64)).ToArray();
             var certain = partReady && wholeReady && whole.Select(i => i.Place.FlatSlot).Distinct().Count() == whole.Count;
-            if (certain)
+            if (certain && (validVisit || parkedLive.Length > 0))
             {
                 var id = JoinIdBase | (++entry.Joins & ~JoinIdBase);
                 entry.Witness[id] = new Witness(whole.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), true, ++entry.WitnessOrder);
                 if (validVisit) AddState(entry, id, player, whole, visit: visit);
                 foreach (var item in whole)
-                    if (LiveOf(item.Ref) is { } observed)
+                    if ((validVisit || ids.Contains(item.Ref.Entity.Id.Value)) && LiveOf(item.Ref) is { } observed)
                     {
                         observed.Seen = id;
                         observed.SeenSlot = item.Place.FlatSlot;
@@ -61,9 +67,7 @@ internal sealed partial class InstanceStore
                             observed.Holder = observed.Holder with { Visit = visit };
                     }
             }
-            var ids = part.Select(i => i.Ref.Entity.Id.Value).ToHashSet();
-            foreach (var live in _live.Values.Where(l => ids.Contains(l.Ref.Entity.Id.Value) ||
-                (!partReady && l.Place.Holder == player && l.Place.FlatSlot >= offset && l.Place.FlatSlot < offset + 64)).ToArray())
+            foreach (var live in parkedLive)
             {
                 if (part.FirstOrDefault(i => i.Ref == live.Ref) is { Ref.IsNone: false } fresh)
                 {
@@ -86,7 +90,8 @@ internal sealed partial class InstanceStore
                 entry.Records.Add(record);
                 Parked(entry, record, InstanceParkReason.NoCandidate);
             }
-            if (validVisit && entry.Bound == player && entry.BoundVisit == visit && (wasMatchedForVisit || !hadPriorRecords))
+            if (validVisit && entry.Bound == player && entry.BoundVisit == visit &&
+                (wasMatchedForVisit || (certain && !hadPriorRecords && !hadPending)))
                 entry.Matched = true; // Rebuilt invalidates this; ordinary ticks must not retry the deleted holder.
         }
         finally { _housekeeping--; }
