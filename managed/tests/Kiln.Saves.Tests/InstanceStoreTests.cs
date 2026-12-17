@@ -1231,6 +1231,180 @@ public sealed class InstanceHardeningTests : IDisposable
         Assert.Empty(_h.Of<InstanceDataRestoredEvent>());
         Assert.Equal(ParkedState.SetAside, Assert.Single(_h.Parked()).State);
     }
+
+    [Fact]
+    public void TwinRingsReattachAcrossRejoinsWhenUnrelatedCrossLinkDuplicatesAreIdentical()
+    {
+        // RuinousRaccoon's exact case end-to-end across multiple rejoins: twin rings in worn Link 1 (slots 266 & 267)
+        // plus identical consumables/full-durability items across worn/hotbar (256, 257) and backpack (10, 11).
+        var consumable = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0);
+        var fullSword = Rec.Of(Rec.Sword, level: 10, durability: 200, durabilityMax: 200);
+        var w = _h.World;
+        w.PlayerLoaderWornFirst = true;
+        var p = w.Join(Hero);
+        w.Give(p, 256, consumable);
+        w.Give(p, 257, fullSword);
+        var r1 = w.Give(p, 266, Ring);
+        var r2 = w.Give(p, 267, Ring);
+        w.Give(p, 10, consumable);
+        w.Give(p, 11, fullSword);
+        _h.Tag(r1, 101);
+        _h.Tag(r2, 202);
+        _h.Tick();
+        _h.Save(1);
+        w.SendCharacter(p);
+        w.Crash(p);
+        _h.Tick();
+
+        // Rejoin #1 (same server session) and Rejoin #2 (after restart, exercising JoinIdBase per-fingerprint settledness).
+        var p2 = w.Join(Hero);
+        _h.Events.Clear();
+        _h.Tick();
+        Assert.Equal(101, _h.Count(w.At(p2, 266)));
+        Assert.Equal(202, _h.Count(w.At(p2, 267)));
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+        Assert.Empty(_h.Parked());
+
+        _h.Save(2);
+        w.SendCharacter(p2);
+        var snap = w.SaveGame();
+        var nextWorld = FakeInstanceWorld.Load(snap);
+        nextWorld.PlayerLoaderWornFirst = true;
+        _h.Restart(2, nextWorld);
+        var p3 = nextWorld.Join(Hero);
+        _h.Events.Clear();
+        _h.Tick();
+        Assert.Equal(101, _h.Count(nextWorld.At(p3, 266)));
+        Assert.Equal(202, _h.Count(nextWorld.At(p3, 267)));
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+        Assert.Empty(_h.Parked());
+    }
+
+    [Fact]
+    public void CrossLinkLookAlikesThemselvesStayProtectedWhileUnrelatedTwinsAttach()
+    {
+        // Two tagged identical swords split across worn (256) and backpack (10) alongside two tagged twin rings in
+        // worn Link 1 (266, 267). Even if the two swords swap between load and match, neither gets the other's data
+        // (both swords are set aside), while both twin rings still attach cleanly via Rule 1.
+        var fullSword = Rec.Of(Rec.Sword, level: 10, durability: 200, durabilityMax: 200);
+        var w = _h.World;
+        w.PlayerLoaderWornFirst = true;
+        var p = w.Join(Hero);
+        var sWorn = w.Give(p, 256, fullSword);
+        var r1 = w.Give(p, 266, Ring);
+        var r2 = w.Give(p, 267, Ring);
+        var sBag = w.Give(p, 10, fullSword);
+        _h.Tag(sWorn, 11);
+        _h.Tag(sBag, 22);
+        _h.Tag(r1, 33);
+        _h.Tag(r2, 44);
+        _h.Tick();
+        _h.Save(1);
+        w.SendCharacter(p);
+        w.Crash(p);
+        _h.Tick();
+
+        var back = w.Join(Hero);
+        // Unobserved swap of the two 1-item link groups (link 0 slot 256 <-> backpack slot 10) before match!
+        w.Swap(w.At(back, 256), w.At(back, 10), seen: false);
+        _h.Events.Clear();
+        _h.Tick();
+
+        Assert.Equal(33, _h.Count(w.At(back, 266)));
+        Assert.Equal(44, _h.Count(w.At(back, 267)));
+        Assert.Null(_h.Count(w.At(back, 256)));
+        Assert.Null(_h.Count(w.At(back, 10)));
+        Assert.Equal(2, _h.Parked().Count(x => x.State == ParkedState.SetAside && x.Item == Rec.Sword));
+    }
+
+    [Fact]
+    public void CrossLinkLookAlikesWithDifferingDurabilityPreventWitnessAliasingSwapAttack()
+    {
+        // Witness-aliasing counterexample end-to-end:
+        // Save 1: (256: Sword dur 100, 10: Sword dur 50, 266: RingA=111, 267: RingB=222).
+        // Save 2: player swaps both the swords and the rings -> (256: Sword dur 50, 10: Sword dur 100, 266: RingB=222, 267: RingA=111).
+        // Client crashes without receiving Save 2 (keeps Save 1's file), rejoins, and swaps the two swords before match
+        // so the live inventory matches Save 2! Whole-holder AsMadeByLinks MUST return false so neither ring swaps data.
+        var fullSword = Rec.Of(Rec.Sword, level: 10, durability: 100, durabilityMax: 100);
+        var wornSword = Rec.Of(Rec.Sword, level: 10, durability: 50, durabilityMax: 100);
+        var w = _h.World;
+        w.PlayerLoaderWornFirst = true;
+        var p = w.Join(Hero);
+        var sFull = w.Give(p, 256, fullSword);
+        var rA = w.Give(p, 266, Ring);
+        var rB = w.Give(p, 267, Ring);
+        var sWorn = w.Give(p, 10, wornSword);
+        _h.Tag(rA, 111);
+        _h.Tag(rB, 222);
+        _h.Tick();
+        _h.Save(1);
+        w.SendCharacter(p); // Client receives Save 1
+
+        w.Swap(sFull, sWorn);
+        w.Swap(rA, rB);
+        _h.Save(2);         // Server saves Save 2, client crashes before receiving it!
+        w.Crash(p);
+        _h.Tick();
+
+        var back = w.Join(Hero); // Loads Save 1: 256=full, 10=worn, 266=RingA, 267=RingB
+        // Swap the two swords before match -> live inventory aliases Save 2 while rings are still in Save 1 positions!
+        w.Swap(w.At(back, 256), w.At(back, 10), seen: false);
+        _h.Events.Clear();
+        _h.Tick();
+
+        Assert.Null(_h.Count(w.At(back, 266)));
+        Assert.Null(_h.Count(w.At(back, 267)));
+        Assert.Equal(2, _h.Parked().Count(x => x.State == ParkedState.SetAside && x.Item == Rec.Ring));
+    }
+
+    [Fact]
+    public void TwinRingsPlayerStorageAndCrossLinkDuplicatesAllAttachOnRejoin()
+    {
+        // Combined end-to-end case: twin rings in worn Link 1 (266, 267) + Kiln player storage (link 96, slot 1024,
+        // restored >350 entity ids later) + identical consumables across backpack (10) & worn Link 0 (256).
+        var consumable = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0);
+        var lantern = Rec.Of(Rec.Can, level: 7, fuel: 80, fuelMax: 100);
+        var w = _h.World;
+        w.PlayerLoaderWornFirst = true;
+        var p = w.Join(Hero);
+        w.Give(p, 256, consumable);
+        var r1 = w.Give(p, 266, Ring);
+        var r2 = w.Give(p, 267, Ring);
+        w.Give(p, 10, consumable);
+        var storageHolder = w.Chest(Guid.NewGuid(), default);
+        var storedLantern = w.Give(storageHolder, 0, lantern);
+        Store.Instances.World = new StorageInstanceWorld(w,
+            place => place.Holder == storageHolder ? new(p, PlayerStorageStore.BandBase + place.FlatSlot) : place,
+            player => player == p ? [p, storageHolder] : [player], _ => true);
+        _h.Tag(r1, 101);
+        _h.Tag(r2, 202);
+        _h.Tag(storedLantern, 303);
+        _h.Tick();
+        _h.Save(1);
+        w.SendCharacter(p);
+        var snap = w.SaveGame();
+
+        // Rejoin in a fresh world where the storage holder restores >400 entity ids after the player's vanilla items.
+        var w2 = new FakeInstanceWorld(12550) { PlayerLoaderWornFirst = true };
+        w2.CharacterFiles[Hero] = snap.Characters[Hero].ToList();
+        _h.Restart(1, w2, tick: false);
+        var p2 = w2.Join(Hero);
+        for (var i = 0; i < 400; i++) w2.Bag(); // Advance entity counter past PlayerSpanSlack
+        var storageHolder2 = w2.Chest(Guid.NewGuid(), default);
+        var storedLantern2 = w2.Give(storageHolder2, 0, lantern);
+        Store.Instances.World = new StorageInstanceWorld(w2,
+            place => place.Holder == storageHolder2 ? new(p2, PlayerStorageStore.BandBase + place.FlatSlot) : place,
+            player => player == p2 ? [p2, storageHolder2] : [player], _ => true);
+        _h.Events.Clear();
+        Store.Instances.StorageRestored(Hero, p2);
+        _h.Tick();
+
+        Assert.Equal(101, _h.Count(w2.At(p2, 266)));
+        Assert.Equal(202, _h.Count(w2.At(p2, 267)));
+        Assert.Equal(303, _h.Count(storedLantern2));
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+        Assert.Empty(_h.Parked());
+    }
 }
 
 [Collection("instance data")]

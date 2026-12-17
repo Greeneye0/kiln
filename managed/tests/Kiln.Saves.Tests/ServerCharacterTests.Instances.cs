@@ -398,4 +398,45 @@ public sealed partial class ServerCharacterTests
         Assert.Null(_world.Count(w.At(player, 256)));
         Assert.Empty(_world.Parked());
     }
+
+    [Fact]
+    public void Review_CrossPartSwapBeforeJoinMatchNeverAttachesAfterSelectiveResetToEmpty()
+    {
+        // Case G defense: Visit 1 joins with identical Twin in Equipment (256) and Inventory (10). Before TryBindPlayer,
+        // the two swap across parts; then slot 256 is tagged (Seen = join1) alongside unrelated twin rings (266, 267).
+        // Visit 1 crashes (client keeps pre-Visit-1 Equipment), Inventory is selectively reset to empty -> Visit 2
+        // brings back the UNTAGGED copy at 256. That record must be set aside, while unrelated twin rings still attach.
+        var ring = Rec.Of(Rec.Ring, level: 2, perksAvailable: 2);
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        w.PlayerLoaderWornFirst = true;
+        w.CharacterFiles[Hero] = [(10, Twin), (256, Twin), (266, ring), (267, ring)];
+        var p1 = w.Join(Hero);
+        // Unobserved swap across parts before TryBindPlayer runs on Visit 1:
+        w.Swap(w.At(p1, 256), w.At(p1, 10), seen: false);
+        _world.Tick(); // TryBindPlayer records join1 witness
+        _world.Tag(w.At(p1, 256), 99);
+        _world.Tag(w.At(p1, 266), 11);
+        _world.Tag(w.At(p1, 267), 22);
+        _world.Save(1);
+        // Simulate crash before client received Save 1 (Equipment still holds pre-Visit-1 file) + Inventory reset to empty.
+        w.Crash(p1);
+        _world.Tick();
+        first.Schedule(Hero, null, [CharacterPart.Inventory]);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        w.PlayerLoaderWornFirst = true;
+        _world.Restart(1, w);
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        w.CharacterFiles[Hero] = [(256, Twin), (266, ring), (267, ring)]; // Inventory reset to empty, Equipment retained!
+        var p2 = w.Join(Hero);
+        _world.Tick();
+
+        Assert.Null(_world.Count(w.At(p2, 256)));
+        Assert.Equal(11, _world.Count(w.At(p2, 266)));
+        Assert.Equal(22, _world.Count(w.At(p2, 267)));
+        var aside = Assert.Single(_world.Parked());
+        Assert.Equal(ParkedState.SetAside, aside.State);
+        Assert.Equal(99, aside.Value!.Count);
+    }
 }

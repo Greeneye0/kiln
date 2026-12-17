@@ -198,6 +198,8 @@ internal static class LoadOrder
         return $"storage {band}{(temp ? " temp" : "")} (slots {lo}-{lo + StorageSlotStep - 1})";
     }
 
+    private static readonly IReadOnlySet<StableFingerprint> EmptyCrossGroup = new HashSet<StableFingerprint>();
+
     /// <summary>The same question for a player's inventory just after its join, where the character loader's order is not
     /// the flat-slot order: a real join (dev26-playtest, 2026-11-12) made the item in flat slot 256 (worn) before the
     /// backpack's, and Kiln player storage restores each storage holder asynchronously after the character load. So the
@@ -213,10 +215,11 @@ internal static class LoadOrder
     /// physical storage holder entity that owns those normalized slots.</param>
     /// <remarks>What the ids cannot show is a swap between two groups when nothing else breaks: two one-item groups trading
     /// their items, or equal groups trading all of them. That needs look-alikes in two groups (a move of one item to another
-    /// group, with every slot's fingerprint as before, leaves a look-alike of it behind), so a holder with look-alikes in two
-    /// groups (a sword worn and its twin in the backpack, or one in vanilla and one in Kiln storage) is not "as made": its
-    /// twins are set aside, a unique item still comes back by rule 2. Like <see cref="AsMade"/>, ascending ids prove that
-    /// nothing changed places, not that nothing moved to an empty slot.</remarks>
+    /// group, with every slot's fingerprint as before, leaves a look-alike of it behind). Without full
+    /// <see cref="InstanceFields"/> (to prove witness invariance) and an out-set of cross-group fingerprints (to keep rule 1
+    /// off for them), any look-alike in two groups fails the whole holder; see the <see cref="InstanceFields"/> overload
+    /// for per-fingerprint scoping. Like <see cref="AsMade"/>, ascending ids prove that nothing changed places, not that
+    /// nothing moved to an empty slot.</remarks>
     public static bool AsMadeByLinks(IReadOnlyList<(int Slot, uint Id, StableFingerprint Stable)> items, out string why,
         IReadOnlyDictionary<int, EntityId>? storageHolders = null)
     {
@@ -225,11 +228,89 @@ internal static class LoadOrder
             why = "no items";
             return true;
         }
+        if (!CheckLinkOrder(items.Select(i => (i.Slot, i.Id)).ToArray(), storageHolders, out var runs, out why))
+            return false;
+        // 4. look-alikes in two groups: without full InstanceFields and per-fingerprint exclusion, fail the whole holder
+        foreach (var same in items.GroupBy(i => i.Stable))
+        {
+            var where = same.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
+            if (where.Length > 1)
+            {
+                why = $"look-alikes {same.Key} in {GroupName(where[0])} and {GroupName(where[1])} (slots " +
+                      $"{string.Join(", ", same.Select(i => i.Slot).Order())}): a swap between links would not show in the ids; ids by link: {runs}";
+                return false;
+            }
+        }
+        why = $"entity ids ascend in slot order within each link, one link after the other: {runs}";
+        return true;
+    }
+
+    /// <summary>Checks player join load order per link group with per-<see cref="StableFingerprint"/> scoping for
+    /// cross-group look-alikes. When checks 1–3 pass and every live item of each cross-group look-alike fingerprint has
+    /// exact identical <c>(Durability, DurabilityMax, Fuel, FuelMax)</c>, swapping those cross-group look-alikes cannot
+    /// change <see cref="InstanceMatcher.SameAsWitness"/> for any witness and cannot affect unrelated single-group
+    /// fingerprints; returns <c>true</c> and reports the cross-group fingerprints in <paramref name="crossGroupLookAlikes"/>
+    /// so <see cref="InstanceMatcher.Match"/> keeps rule 1 and <see cref="InstanceMatcher.PossibleFiles"/> narrowing off for
+    /// them. If any cross-group look-alike has differing durability or fuel across live items, fails the whole holder
+    /// (<c>false</c>) to prevent witness-aliasing swaps.</summary>
+    public static bool AsMadeByLinks(IReadOnlyList<(int Slot, uint Id, InstanceFields Fields)> items, out string why,
+        out IReadOnlySet<StableFingerprint> crossGroupLookAlikes,
+        IReadOnlyDictionary<int, EntityId>? storageHolders = null)
+    {
+        if (items.Count == 0)
+        {
+            why = "no items";
+            crossGroupLookAlikes = EmptyCrossGroup;
+            return true;
+        }
+        if (!CheckLinkOrder(items.Select(i => (i.Slot, i.Id)).ToArray(), storageHolders, out var runs, out why))
+        {
+            crossGroupLookAlikes = EmptyCrossGroup;
+            return false;
+        }
+        // 4. cross-group look-alikes: scope per StableFingerprint only when every live item of that fingerprint has
+        // exact identical (Durability, DurabilityMax, Fuel, FuelMax) — exact integer equality, never fuzzy RatioTolerance,
+        // so swapping them across links is strictly invariant under SameFull/SameAsWitness for every witness.
+        HashSet<StableFingerprint>? crossGroup = null;
+        List<string>? crossNotes = null;
+        foreach (var same in items.GroupBy(i => i.Fields.Stable))
+        {
+            var where = same.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
+            if (where.Length <= 1) continue;
+            var all = same.ToArray();
+            var first = all[0].Fields;
+            for (var i = 1; i < all.Length; i++)
+            {
+                var f = all[i].Fields;
+                if (f.Durability != first.Durability || f.DurabilityMax != first.DurabilityMax ||
+                    f.Fuel != first.Fuel || f.FuelMax != first.FuelMax)
+                {
+                    why = $"look-alikes {same.Key} with differing durability/fuel in {GroupName(where[0])} and {GroupName(where[1])} " +
+                          $"(slots {string.Join(", ", all.Select(x => x.Slot).Order())}): a swap between links could change which saved state matches; ids by link: {runs}";
+                    crossGroupLookAlikes = EmptyCrossGroup;
+                    return false;
+                }
+            }
+            crossGroup ??= [];
+            crossGroup.Add(same.Key);
+            crossNotes ??= [];
+            crossNotes.Add($"{same.Key} in {string.Join(", ", where.Select(GroupName))} (slots {string.Join(", ", all.Select(x => x.Slot).Order())})");
+        }
+        crossGroupLookAlikes = crossGroup is null ? EmptyCrossGroup : crossGroup;
+        why = crossNotes is null
+            ? $"entity ids ascend in slot order within each link, one link after the other: {runs}"
+            : $"entity ids ascend in slot order within each link, one link after the other (cross-link look-alikes excluded from slot match: {string.Join("; ", crossNotes)}): {runs}";
+        return true;
+    }
+
+    private static bool CheckLinkOrder((int Slot, uint Id)[] items, IReadOnlyDictionary<int, EntityId>? storageHolders,
+        out string runs, out string why)
+    {
         var groups = items.GroupBy(i => LinkGroup(i.Slot))
             .Select(g => (Group: g.Key, Items: g.OrderBy(i => i.Slot).ToArray()))
             .OrderBy(g => g.Items.Min(i => i.Id))
             .ToArray();
-        var runs = string.Join(", ", groups.Select(g =>
+        runs = string.Join(", ", groups.Select(g =>
         {
             var lo = g.Items.Min(i => i.Id);
             var hi = g.Items.Max(i => i.Id);
@@ -315,18 +396,7 @@ internal static class LoadOrder
                 }
             }
         }
-        // 4. look-alikes in two groups: a swap between them would leave every check above as it was
-        foreach (var same in items.GroupBy(i => i.Stable))
-        {
-            var where = same.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
-            if (where.Length > 1)
-            {
-                why = $"look-alikes {same.Key} in {GroupName(where[0])} and {GroupName(where[1])} (slots " +
-                      $"{string.Join(", ", same.Select(i => i.Slot).Order())}): a swap between links would not show in the ids; ids by link: {runs}";
-                return false;
-            }
-        }
-        why = $"entity ids ascend in slot order within each link, one link after the other: {runs}";
+        why = "";
         return true;
     }
 }
@@ -434,7 +504,29 @@ internal static class InstanceMatcher
         LoadOrder.LinkGroup(liveSlot) == LoadOrder.StorageBandPartner(LoadOrder.LinkGroup(savedSlot)) &&
         activeStorageGroups.Contains(LoadOrder.LinkGroup(liveSlot));
 
-    private const uint JoinIdBase = 0x80000000u;
+    internal const uint JoinIdBase = 0x80000000u;
+
+    /// <summary>Whether <paramref name="stable"/> appears in two or more distinct player link groups in
+    /// <paramref name="entries"/>.</summary>
+    internal static bool HasCrossGroup(IReadOnlyList<WitnessEntry> entries, StableFingerprint stable)
+    {
+        var first = int.MinValue;
+        foreach (var e in entries)
+        {
+            if (e.Fields.Stable != stable) continue;
+            var g = LoadOrder.LinkGroup(e.Slot);
+            if (first == int.MinValue) first = g;
+            else if (g != first) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether witness <paramref name="w"/> is settled for <paramref name="stable"/>: a join witness
+    /// (<see cref="JoinIdBase"/>) may have recorded <c>Settled = true</c> while cross-group look-alikes with identical
+    /// durability/fuel stood in two links, so it is settled for every single-group fingerprint and unsettled for any
+    /// fingerprint that appeared across multiple link groups in that join.</summary>
+    private static bool IsSettledFor(uint obsId, Witness w, StableFingerprint stable) =>
+        w.Settled && (obsId < JoinIdBase || !HasCrossGroup(w.Entries, stable));
 
     private static bool IsNewerObservation(uint candidate, uint baseline)
     {
@@ -499,8 +591,10 @@ internal static class InstanceMatcher
                 : (Vouch.No, -1, "");
         var obs = r.Observations.ToList();
         if (obs.Count == 0 || obs.Any(o => !witnesses.ContainsKey(o.Seen))) return (Vouch.No, -1, "");
-        // a state read one step early may differ from the file the client got by a swap nobody saw
-        if (obs.Any(o => !witnesses[o.Seen].Settled)) return (Vouch.No, -1, "");
+        var stable = r.Stable;
+        // a state read one step early (or a join where this item's fingerprint appeared across two links) may differ
+        // from the file the client got by a swap nobody saw
+        if (obs.Any(o => !IsSettledFor(o.Seen, witnesses[o.Seen], stable))) return (Vouch.No, -1, "");
 
         bool Observable(int slot) => IsObservable(slot, activeStorageGroups);
         int ObservedSlot(int slot) => slot >= 0 && !Observable(slot) ? -1 : slot;
@@ -508,7 +602,6 @@ internal static class InstanceMatcher
 
         var same = obs.Where(o => SameFiltered(witnesses[o.Seen].Entries, items, Observable)).ToList();
         var vanillaSame = obs.Where(o => SameFiltered(witnesses[o.Seen].Entries, items, Vanilla)).ToList();
-        var stable = r.Stable;
         var seen = r.Seen;
 
         if (same.Count > 0)
@@ -679,7 +772,7 @@ internal static class InstanceMatcher
                 return all;
             var partnerGroups = itemGroups.Select(LoadOrder.StorageBandPartner).ToHashSet();
             var latestSeen = r.Seen;
-            var storagePossible = all.Where(o => !witnesses[o.Seen].Settled
+            var storagePossible = all.Where(o => !IsSettledFor(o.Seen, witnesses[o.Seen], stable)
                 || o.Seen == latestSeen
                 || IsNewerObservation(o.Seen, latestSeen)
                 || SameFiltered(witnesses[o.Seen].Entries, items, static s => !LoadOrder.IsStorageSlot(s))
@@ -697,7 +790,7 @@ internal static class InstanceMatcher
                      witnesses[o.Seen].Entries.Any(e => !IsObservable(e.Slot, activeStorageGroups) && e.Fields.Stable == stable)))).ToList();
             return storagePossible.Count > 0 ? storagePossible : all;
         }
-        var possible = all.Where(o => !witnesses[o.Seen].Settled
+        var possible = all.Where(o => !IsSettledFor(o.Seen, witnesses[o.Seen], stable)
             || SameFiltered(witnesses[o.Seen].Entries, items, static s => !LoadOrder.IsStorageSlot(s))).ToList();
         return possible.Count > 0 ? possible : all;
     }
@@ -715,8 +808,13 @@ internal static class InstanceMatcher
     /// list alone).</param>
     /// <param name="activeStorageGroups">For a player backed by <see cref="StorageInstanceWorld"/>: the Kiln storage
     /// link groups that have a live holder right now (null when storage bands are not tracked separately).</param>
+    /// <param name="crossGroupLookAlikes">Optional set of <see cref="StableFingerprint"/>s that appeared in two or more
+    /// distinct link groups in <see cref="LoadOrder.AsMadeByLinks"/> with exact identical durability/fuel: for records
+    /// matching these fingerprints, rule 1 is disabled and <see cref="PossibleFiles"/> treats <paramref name="asMade"/> as
+    /// <c>false</c>, while unrelated single-group fingerprints keep rule 1.</param>
     public static MatchOutcome[] Match(IReadOnlyList<MatchRecord> records, IReadOnlyDictionary<uint, Witness> witnesses,
-        IReadOnlyList<MatchItem> items, uint? trustedGeneration, bool asMade, bool world, IReadOnlySet<int>? activeStorageGroups = null)
+        IReadOnlyList<MatchItem> items, uint? trustedGeneration, bool asMade, bool world, IReadOnlySet<int>? activeStorageGroups = null,
+        IReadOnlySet<StableFingerprint>? crossGroupLookAlikes = null)
     {
         var outcome = new MatchOutcome?[records.Count];
         var bySlot = new Dictionary<int, int>();
@@ -784,6 +882,8 @@ internal static class InstanceMatcher
                 untrusted.Add(r);
                 continue;
             }
+            var crossGroup = crossGroupLookAlikes is not null && crossGroupLookAlikes.Contains(rec.Stable);
+            var recordAsMade = asMade && !crossGroup;
             var v = Vouched(rec, witnesses, items, trustedGeneration, world, activeStorageGroups);
             if (v.Kind == Vouch.Ambiguous)
             {
@@ -795,7 +895,7 @@ internal static class InstanceMatcher
                 outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1, v.Why);
                 continue;
             }
-            if (asMade && v.Kind == Vouch.Slot)
+            if (recordAsMade && v.Kind == Vouch.Slot)
             {
                 // Rule 1: nothing moved unseen, so the slot the holder's state gives is the item, twins included.
                 if (bySlot.TryGetValue(v.Slot, out var it) && items[it].Fields.Stable == rec.Stable)
@@ -809,7 +909,9 @@ internal static class InstanceMatcher
             if (rec.OnlyTrusted)
             {
                 outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1,
-                    "it was gone from the player's inventory at the save, so it only comes back to an unchanged inventory, and this one has changed");
+                    asMade && crossGroup
+                        ? "it was gone from the player's inventory at the save, and a look-alike stands in another link, so it cannot be matched by slot"
+                        : "it was gone from the player's inventory at the save, so it only comes back to an unchanged inventory, and this one has changed");
                 continue;
             }
             untrusted.Add(r);
@@ -823,6 +925,8 @@ internal static class InstanceMatcher
         foreach (var group in untrusted.GroupBy(r => records[r].Stable))
         {
             var fp = group.Key;
+            var fpCrossGroup = crossGroupLookAlikes is not null && crossGroupLookAlikes.Contains(fp);
+            var fpAsMade = asMade && !fpCrossGroup;
             var remaining = new List<int>();
             foreach (var r in group)
             {
@@ -848,7 +952,7 @@ internal static class InstanceMatcher
                 var it = candidates[0];
                 // At a save the holder had a look-alike of this item too, and one of the two is gone: which one is not known.
                 // (A state in which the item was not there but a look-alike was: the look-alike may be what came back.)
-                var possible = PossibleFiles(records[r], witnesses, items, asMade, world, activeStorageGroups).ToList();
+                var possible = PossibleFiles(records[r], witnesses, items, fpAsMade, world, activeStorageGroups).ToList();
                 var doubt = possible
                     .Select(o => (o.Slot, Twins: witnesses[o.Seen].Entries.Count(e => e.Fields.Stable == fp)))
                     .FirstOrDefault(o => o.Slot >= 0 ? o.Twins > 1 : o.Twins > 0);
@@ -875,13 +979,17 @@ internal static class InstanceMatcher
                 }
                 var cause = unread.Contains(r)
                     ? "the list of a saved state was not read (the item was read in it), so not by its slot"
-                    : "the holder changed";
+                    : asMade && fpCrossGroup
+                        ? "a look-alike stands in another link, so not by its slot"
+                        : "the holder changed";
                 proposal[r] = items[it].Slot == records[r].Slot
                     ? (it, MatchKind.AttachExact, $"{cause}; the one item {fp} is still in its slot {records[r].Slot}")
                     : (it, MatchKind.AttachMoved, $"{cause}; the one item {fp} moved from slot {records[r].Slot} to {items[it].Slot}");
                 continue;
             }
-            var why = $"{candidates.Length} item{(candidates.Length == 1 ? "" : "s")} and {wanting} record{(wanting == 1 ? "" : "s")} {fp} in a holder that changed since the save";
+            var why = asMade && fpCrossGroup
+                ? $"{candidates.Length} item{(candidates.Length == 1 ? "" : "s")} and {wanting} record{(wanting == 1 ? "" : "s")} {fp} across links: a swap between links would not show in the ids"
+                : $"{candidates.Length} item{(candidates.Length == 1 ? "" : "s")} and {wanting} record{(wanting == 1 ? "" : "s")} {fp} in a holder that changed since the save";
             foreach (var r in remaining) outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, why);
         }
 

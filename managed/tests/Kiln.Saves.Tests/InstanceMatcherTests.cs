@@ -1462,4 +1462,202 @@ public sealed class InstanceMatcherTests
             InstanceMatcher.Match([blindVanillaToStorageRec], blindCrossStates,
                 [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
     }
+
+    // ---- Per-fingerprint cross-link look-alike scoping (Task 1D, 0.2.0-dev.33.11) ----
+
+    [Fact]
+    public void CrossLinkIdenticalLookAlikesExcludeOnlyTheirOwnFingerprintNotUnrelatedTwins()
+    {
+        // RuinousRaccoon's exact geometry: twin rings in worn Link 1 (slots 266 & 267) plus two identical consumables/
+        // full-durability items in two other link groups (backpack slot 10 + worn Link 0 slot 256).
+        var consumable = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0);
+        var fullSword = Rec.Of(Rec.Sword, level: 10, durability: 200, durabilityMax: 200);
+        List<(int Slot, uint Id, InstanceFields Fields)> join =
+        [
+            (256, 12555u, consumable),          // link 0
+            (257, 12556u, fullSword),           // link 0
+            (266, 12557u, Ring),                // link 1 (twin ring #1)
+            (267, 12558u, Ring),                // link 1 (twin ring #2)
+            (10, 12559u, consumable),           // backpack (cross-link look-alike #1)
+            (11, 12560u, fullSword),            // backpack (cross-link look-alike #2)
+        ];
+
+        Assert.True(LoadOrder.AsMadeByLinks(join, out var why, out var cross), why);
+        Assert.Contains("cross-link look-alikes excluded from slot match", why);
+        Assert.Contains(consumable.Stable, cross);
+        Assert.Contains(fullSword.Stable, cross);
+        Assert.DoesNotContain(Ring.Stable, cross);
+
+        // Matching with crossGroupLookAlikes: BOTH twin rings attach cleanly via Rule 1, while the cross-link swords
+        // and consumables do NOT use Rule 1 and are set aside (zero wrong-item attachments).
+        var live = join.Select(x => I(x.Slot, x.Fields)).ToArray();
+        var states = W(1, join.Select(x => (x.Slot, x.Fields)).ToArray());
+        MatchRecord[] recs =
+        [
+            R(266, Ring, seen: 1),
+            R(267, Ring, seen: 1),
+            R(257, fullSword, seen: 1),
+            R(11, fullSword, seen: 1),
+            R(256, consumable, seen: 1, onlyTrusted: true),
+        ];
+
+        var outcomes = InstanceMatcher.Match(recs, states, live, null, asMade: true, world: false, crossGroupLookAlikes: cross);
+        Assert.Equal((MatchKind.AttachExact, 2), (outcomes[0].Kind, outcomes[0].Item));   // Ring@266
+        Assert.Equal((MatchKind.AttachExact, 3), (outcomes[1].Kind, outcomes[1].Item));   // Ring@267
+        Assert.Equal(MatchKind.SetAside, outcomes[2].Kind);                               // Sword@257 (cross-link!)
+        Assert.Equal(MatchKind.SetAside, outcomes[3].Kind);                               // Sword@11 (cross-link!)
+        Assert.Contains("across links", outcomes[2].Reason);
+        Assert.Equal(MatchKind.Parked, outcomes[4].Kind);                                 // OnlyTrusted cross-link!
+        Assert.Contains("another link", outcomes[4].Reason);
+    }
+
+    [Fact]
+    public void CrossLinkLookAlikesWithDifferingDurabilityOrFuelFailWholeHolderAsMade()
+    {
+        // Witness-aliasing attack defense: Save 1 has (256: Sword 100, 10: Sword 50, 266: RingA, 267: RingB),
+        // Save 2 swaps both (256: Sword 50, 10: Sword 100, 266: RingB, 267: RingA). Swapping the two Swords between
+        // 1-item links passes Checks 1-3 and flips SameAsWitness from Save 1 to Save 2!
+        var fullSword = Rec.Of(Rec.Sword, level: 10, durability: 100, durabilityMax: 100);
+        var wornSword = Rec.Of(Rec.Sword, level: 10, durability: 50, durabilityMax: 100);
+        var nearToleranceSword = Rec.Of(Rec.Sword, level: 10, durability: 999, durabilityMax: 1000);
+        var fullThousandSword = Rec.Of(Rec.Sword, level: 10, durability: 1000, durabilityMax: 1000);
+        var diffMaxSword = Rec.Of(Rec.Sword, level: 10, durability: 100, durabilityMax: 200);
+        var fullLantern = Rec.Of(Rec.Can, level: 7, durability: 0, durabilityMax: 0, fuel: 100, fuelMax: 100);
+        var halfLantern = Rec.Of(Rec.Can, level: 7, durability: 0, durabilityMax: 0, fuel: 50, fuelMax: 100);
+        var diffFuelMax = Rec.Of(Rec.Can, level: 7, durability: 0, durabilityMax: 0, fuel: 100, fuelMax: 200);
+
+        // 1. Differing durability across links fails whole holder.
+        List<(int Slot, uint Id, InstanceFields Fields)> diffDur =
+        [
+            (256, 500u, fullSword),
+            (266, 501u, Ring),
+            (267, 502u, Ring),
+            (10, 503u, wornSword),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(diffDur, out var why, out var cross));
+        Assert.Contains("differing durability/fuel", why);
+        Assert.Empty(cross);
+
+        // 2. Even within RatioTolerance (999/1000 vs 1000/1000 -> diff 0.001 <= 0.002), exact equality rejects it!
+        List<(int Slot, uint Id, InstanceFields Fields)> nearTol =
+        [
+            (256, 500u, fullThousandSword),
+            (266, 501u, Ring),
+            (267, 502u, Ring),
+            (10, 503u, nearToleranceSword),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(nearTol, out why, out cross));
+        Assert.Contains("differing durability/fuel", why);
+        Assert.Empty(cross);
+
+        // 3. Differing DurabilityMax fails whole holder.
+        List<(int Slot, uint Id, InstanceFields Fields)> diffMax =
+        [
+            (256, 500u, fullSword),
+            (10, 501u, diffMaxSword),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(diffMax, out _, out cross));
+        Assert.Empty(cross);
+
+        // 4. Differing Fuel and FuelMax fail whole holder.
+        Assert.False(LoadOrder.AsMadeByLinks([(256, 500u, fullLantern), (10, 501u, halfLantern)], out _, out _));
+        Assert.False(LoadOrder.AsMadeByLinks([(256, 500u, fullLantern), (10, 501u, diffFuelMax)], out _, out _));
+
+        // 5. Third item in the same group with differing durability also fails whole holder (prevents 3-item rotation).
+        List<(int Slot, uint Id, InstanceFields Fields)> thirdDiff =
+        [
+            (256, 500u, fullSword),
+            (10, 501u, fullSword),
+            (11, 502u, wornSword),
+            (266, 503u, Ring),
+            (267, 504u, Ring),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(thirdDiff, out _, out cross));
+        Assert.Empty(cross);
+    }
+
+    [Fact]
+    public void CrossLinkPossibleFilesTreatsExcludedFingerprintAsNotAsMadeAndJoinWitnessAsUnsettled()
+    {
+        var consumable = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0);
+
+        // 1. Even if a caller passes a fingerprint in crossGroupLookAlikes with a single live item (e.g. partial view),
+        //    PossibleFiles must treat asMade as false for that fingerprint and keep the older twin-bearing save!
+        var states = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (256, consumable), (10, consumable), (266, Ring), (267, Ring)),
+            [2] = Saw(true, (256, consumable), (266, Ring), (267, Ring)),
+        };
+        var rec = new MatchRecord(256, consumable.Stable, 2, Alt: [(1, 256)]);
+        var cross = new HashSet<StableFingerprint> { consumable.Stable };
+        var outcomes = InstanceMatcher.Match([rec], states, [I(256, consumable), I(266, Ring), I(267, Ring)],
+            null, asMade: true, world: false, crossGroupLookAlikes: cross);
+        Assert.Equal(MatchKind.SetAside, outcomes[0].Kind);
+
+        // 2. Per-fingerprint settledness on a JoinIdBase witness: join1 had cross-group consumables (slots 10 & 256)
+        //    plus single-group twin rings (266 & 267). On a later rejoin with ONLY slot 256 consumable left (Save2),
+        //    join1 stays settled for Ring (attaches via Rule 1) and unsettled for consumable (kept in PossibleFiles -> SetAside).
+        var joinStates = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(true, (10, consumable), (256, consumable), (266, Ring), (267, Ring)),
+            [2] = Saw(true, (256, consumable), (266, Ring), (267, Ring)),
+        };
+        MatchRecord[] recs =
+        [
+            new(266, Ring.Stable, 2, Alt: [(0x80000001, 266)]),
+            new(267, Ring.Stable, 2, Alt: [(0x80000001, 267)]),
+            new(256, consumable.Stable, 2, Alt: [(0x80000001, 256)]),
+        ];
+        var live = new[] { I(256, consumable), I(266, Ring), I(267, Ring) };
+        var res = InstanceMatcher.Match(recs, joinStates, live, null, asMade: true, world: false);
+        Assert.Equal((MatchKind.AttachExact, 1), (res[0].Kind, res[0].Item));   // Ring@266
+        Assert.Equal((MatchKind.AttachExact, 2), (res[1].Kind, res[1].Item));   // Ring@267
+        Assert.Equal(MatchKind.SetAside, res[2].Kind);                          // consumable@256 unsettled at join1!
+    }
+
+    [Fact]
+    public void CombinedTwinRingsPlayerStorageAndCrossLinkDuplicatesAttachRingsAndStorage()
+    {
+        // Combined case: twin rings in worn Link 1 (266, 267) + Kiln player storage item at 1024 (storage 0, holder 12960)
+        // + identical consumables across backpack (10) & worn Link 0 (256) + identical bows across backpack (11) & storage (1025).
+        var lantern = Rec.Of(Rec.Can, level: 7, fuel: 80, fuelMax: 100);
+        var consumable = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0);
+        var bow = Rec.Of(Rec.Bow, level: 9, durability: 150, durabilityMax: 150);
+        var holders = new Dictionary<int, EntityId> { [LoadOrder.LinkGroup(1024)] = new(12960) };
+        var active = new HashSet<int> { LoadOrder.LinkGroup(1024) };
+
+        List<(int Slot, uint Id, InstanceFields Fields)> join =
+        [
+            (256, 12555u, consumable),          // link 0
+            (266, 12556u, Ring),                // link 1 (twin ring #1)
+            (267, 12557u, Ring),                // link 1 (twin ring #2)
+            (10, 12558u, consumable),           // backpack
+            (11, 12559u, bow),                  // backpack
+            (1024, 12962u, lantern),            // storage 0 (restored >400 ids later)
+            (1025, 12963u, bow),                // storage 0 (cross-link duplicate of backpack bow)
+        ];
+
+        Assert.True(LoadOrder.AsMadeByLinks(join, out var why, out var cross, holders), why);
+        Assert.Contains(consumable.Stable, cross);
+        Assert.Contains(bow.Stable, cross);
+        Assert.DoesNotContain(Ring.Stable, cross);
+        Assert.DoesNotContain(lantern.Stable, cross);
+
+        var live = join.Select(x => I(x.Slot, x.Fields)).ToArray();
+        var states = W(1, join.Select(x => (x.Slot, x.Fields)).ToArray());
+        MatchRecord[] recs =
+        [
+            R(266, Ring, seen: 1),
+            R(267, Ring, seen: 1),
+            R(1024, lantern, seen: 1),
+            R(1025, bow, seen: 1),
+        ];
+
+        var outcomes = InstanceMatcher.Match(recs, states, live, null, asMade: true, world: false,
+            activeStorageGroups: active, crossGroupLookAlikes: cross);
+        Assert.Equal((MatchKind.AttachExact, 1), (outcomes[0].Kind, outcomes[0].Item));   // Ring@266
+        Assert.Equal((MatchKind.AttachExact, 2), (outcomes[1].Kind, outcomes[1].Item));   // Ring@267
+        Assert.Equal((MatchKind.AttachExact, 5), (outcomes[2].Kind, outcomes[2].Item));   // Lantern@1024
+        Assert.Equal(MatchKind.SetAside, outcomes[3].Kind);                               // Bow@1025 (cross-link!)
+    }
 }

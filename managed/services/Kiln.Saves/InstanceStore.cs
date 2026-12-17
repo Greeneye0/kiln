@@ -1596,16 +1596,18 @@ internal sealed partial class InstanceStore
         var activeStorageGroups = storageHolders is null ? null : (IReadOnlySet<int>)storageHolders.Keys.ToHashSet();
         // A player's character loader does not make the items in flat-slot order (worn gear first): checked per link.
         string order;
+        IReadOnlySet<StableFingerprint>? crossGroupLookAlikes = null;
         var asMade = h.Key.Kind == HolderKind.Player
-            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, i.Fields.Stable)).ToList(), out order, storageHolders)
+            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, i.Fields)).ToList(), out order, out crossGroupLookAlikes, storageHolders)
             : LoadOrder.AsMade(h.Bound, h.Key.Kind == HolderKind.World, items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value)).ToList(),
                 made, loadSlots, out order);
         // A client's character file can be newer than a restored world, including an invisible swap of twins.
         // Only the newest loaded data can vouch for all the states the client may bring.
         var slotMatch = asMade && (h.Key.Kind == HolderKind.World || _playerGenerationTrusted);
-        var outcomes = InstanceMatcher.Match(input, h.Witness, now, trusted, slotMatch, world: h.Key.Kind == HolderKind.World, activeStorageGroups: activeStorageGroups);
+        var outcomes = InstanceMatcher.Match(input, h.Witness, now, trusted, slotMatch, world: h.Key.Kind == HolderKind.World,
+            activeStorageGroups: activeStorageGroups, crossGroupLookAlikes: crossGroupLookAlikes);
         if (h.Key.Kind == HolderKind.Player && recs.Any(r => r.PartOnly))
-            MatchRetainedPart(recs, input, h.Witness, now, slotMatch, outcomes, activeStorageGroups);
+            MatchRetainedPart(recs, input, h.Witness, now, slotMatch, outcomes, activeStorageGroups, crossGroupLookAlikes);
         int attached = 0, aside = 0, parked = 0, retried = 0;
         foreach (var o in outcomes)
         {
