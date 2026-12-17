@@ -1327,4 +1327,139 @@ public sealed class InstanceMatcherTests
         Assert.Equal(MatchKind.AttachMoved,
             InstanceMatcher.Match([soleStorageMoveRec], soleStorageMoveStates, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
     }
+
+    [Fact]
+    public void StorageShrinkRemapStaleSeenAndBlindSavesNeverAttachToWrongItem()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var bow = Rec.Of(Rec.Bow, level: 8);
+        var ordBand0 = new HashSet<int> { LoadOrder.LinkGroup(1024) };
+        var tempBand0 = new HashSet<int> { LoadOrder.LinkGroup(1088) };
+        var parkedAll = new HashSet<int>();
+
+        // 1. Band shrink / overflow with DIFFERENT vanilla when record was absent (-1) at Save2 (including OnlyTrusted
+        //    and unsettled join), plus parked-entry slot remapping (Save2 had LanternB at 1025, remapped into 1024).
+        var shrinkAbsentDiffVanilla = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, lantern), (1025, bow)),
+        };
+        var shrinkAbsentRec = new MatchRecord(1024, lantern.Stable, 1, Alt: [(2, -1)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(shrinkAbsentRec, shrinkAbsentDiffVanilla, [I(10, Sword), I(1024, lantern)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([shrinkAbsentRec], shrinkAbsentDiffVanilla, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.Parked,
+            InstanceMatcher.Match([shrinkAbsentRec with { OnlyTrusted = true }], shrinkAbsentDiffVanilla, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        var shrinkAbsentUnsettled = new Dictionary<uint, Witness>(shrinkAbsentDiffVanilla)
+        {
+            [0x80000001] = Saw(false, (10, Sword), (1024, lantern)),
+        };
+        var shrinkAbsentUnsettledRec = new MatchRecord(1024, lantern.Stable, 1, Alt: [(0x80000001, 1024), (2, -1)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([shrinkAbsentUnsettledRec], shrinkAbsentUnsettled, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        var shrinkAbsentRemapped = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1025, lantern)),
+        };
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(shrinkAbsentRec, shrinkAbsentRemapped, [I(10, Sword), I(1024, lantern)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([shrinkAbsentRec], shrinkAbsentRemapped, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        // 2. Three-save band shrink in PossibleFiles: Save1 (1024:A), Save2 (1024:B, 1025:A), Save3 (1025:A).
+        //    Live (1024:B) after shrinking Save2 must keep Save2 in PossibleFiles -> SetAside!
+        var threeSaveShrink = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, lantern), (1025, lantern)),
+            [3] = Saw(true, (10, Sword), (12, bow), (1025, lantern)),
+        };
+        var threeSaveRec = new MatchRecord(1025, lantern.Stable, 3, Alt: [(1, 1024), (2, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([threeSaveRec], threeSaveShrink, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        // 3. Stale r.Seen in vanilla (11 or 257) while a strictly newer save in Alt moved the item into storage (1025):
+        //    must neither vouch the older vanilla slot nor drop Save2 in PossibleFiles (active or inactive Band 0).
+        var staleSeenStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)),
+        };
+        var staleSeenRec = new MatchRecord(11, lantern.Stable, 1, Alt: [(2, 1025)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(staleSeenRec, staleSeenStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSeenRec], staleSeenStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSeenRec], staleSeenStates, [I(10, Sword), I(11, lantern)], null, true, false, parkedAll)[0].Kind);
+
+        var staleSeenUnsettled = new Dictionary<uint, Witness>(staleSeenStates)
+        {
+            [0x80000001] = Saw(false, (10, Sword), (11, lantern), (1024, bow)),
+        };
+        var staleSeenUnsettledRec = new MatchRecord(11, lantern.Stable, 1, Alt: [(0x80000001, 11), (2, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSeenUnsettledRec], staleSeenUnsettled, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        var staleRingStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (257, Ring), (258, Ring), (1024, bow)),
+            [2] = Saw(true, (258, Ring), (1024, bow), (1025, Ring)),
+        };
+        var staleRingRec = new MatchRecord(257, Ring.Stable, 1, Alt: [(2, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleRingRec], staleRingStates, [I(257, Ring), I(258, Ring), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        // 4. Blind/unlisted save involving storage must never attach via Rule 2 (active band shrink, cross-domain
+        //    vanilla look-alike, partner temp return, or vanilla blind save with storage look-alike).
+        var blindStorageStates = new Dictionary<uint, Witness> { [1] = Saw(true, (10, Sword), (1024, lantern)) };
+        var blindStorageRec = new MatchRecord(1024, lantern.Stable, 1, Alt: [(99, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([blindStorageRec], blindStorageStates, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([blindStorageRec], blindStorageStates, [I(10, Sword), I(1088, lantern)], null, true, false, tempBand0)[0].Kind);
+
+        var blindCrossStates = new Dictionary<uint, Witness> { [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)) };
+        var blindCrossRec = new MatchRecord(11, lantern.Stable, 1, Alt: [(99, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([blindCrossRec], blindCrossStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        var blindVanillaToStorageRec = new MatchRecord(11, lantern.Stable, 1, Alt: [(99, 11)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([blindVanillaToStorageRec], blindCrossStates, [I(10, Sword), I(1024, bow), I(1025, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        // 5. Normal-flow non-regressions:
+        //    (a) OnlyTrusted clean rollback to Save1 when Save2 had no look-alike in Band 0 still attaches.
+        var cleanRollbackStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm)),
+        };
+        Assert.Equal(MatchKind.AttachExact,
+            InstanceMatcher.Match([shrinkAbsentRec with { OnlyTrusted = true }], cleanRollbackStates,
+                [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        //    (b) Twin ring legitimately moved from vanilla 257 into Band 0 slot 1024 alongside Ring2 at 1025 still attaches.
+        var moveIntoStorageTwinStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (257, Ring), (1025, Ring)),
+            [2] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring)),
+        };
+        MatchRecord[] movedIntoTwins =
+        [
+            new(1024, Ring.Stable, 2, Alt: [(1, 257)]),
+            new(1025, Ring.Stable, 2, Alt: [(1, 1025)]),
+        ];
+        Assert.All(InstanceMatcher.Match(movedIntoTwins, moveIntoStorageTwinStates,
+            [I(10, Sword), I(1024, Ring), I(1025, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
+        //    (c) Pure vanilla blind save (unrelated Bow in storage) still attaches via Rule 2.
+        Assert.Equal(MatchKind.AttachExact,
+            InstanceMatcher.Match([blindVanillaToStorageRec], blindCrossStates,
+                [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+    }
 }
