@@ -629,3 +629,72 @@ fn emf_lua_bundle_respects_explicit_hosts_but_not_unused_emf_loaders() {
     put(&g.path, "dbghelp.dll", &build_test_dll(&["emf_loader_identity"], b""));
     assert_eq!(one(&scan(&dirs, &g, &p), "emf/mods/script").state, FoundState::Loads);
 }
+
+/// kiln#317 follow-up (Greeneye: Air Time + Air Time Settings in the game folder): a Kiln settings companion found in
+/// the game folder carries its `settingsFor`, validated by the Library's own reader and rules (one declaration naming
+/// one other mod by engine and id), and says it as JSON `settingsFor`. A declaration the Library would ignore
+/// (SETTINGS_WARNING), none at all, or a mod of another kind carries nothing: never a guess by name.
+#[test]
+fn found_kiln_mod_carries_its_validated_settings_for() {
+    let t = tmp("settings-for");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0, true);
+    let man = |id: &str, extra: &str| {
+        format!(r#"{{"id":"{id}","name":"{id} name","version":"1.0.0","apiVersion":"0.2","side":"client"{extra}}}"#)
+    };
+    let pair = r#","settingsFor":{"engine":"greeneye","id":"air-time"}"#;
+    put(&g.path, "kiln/mods/air-time-settings/kiln.mod.json", man("air-time-settings", pair).as_bytes());
+    // what the Library ignores: itself as the target, an extra member, an engine it does not know, a duplicate member
+    put(&g.path, "kiln/mods/self-settings/kiln.mod.json", man("self-settings", r#","settingsFor":{"engine":"kiln","id":"self-settings"}"#).as_bytes());
+    put(&g.path, "kiln/mods/odd-settings/kiln.mod.json", man("odd-settings", r#","settingsFor":{"engine":"greeneye","id":"air-time","x":1}"#).as_bytes());
+    put(&g.path, "kiln/mods/nowhere-settings/kiln.mod.json", man("nowhere-settings", r#","settingsFor":{"engine":"nope","id":"air-time"}"#).as_bytes());
+    put(&g.path, "kiln/mods/twice-settings/kiln.mod.json", man("twice-settings", r#","settingsFor":{"engine":"greeneye","id":"map","id":"air-time"}"#).as_bytes());
+    // named like a companion, no declaration
+    put(&g.path, "kiln/mods/air-time-kiln/kiln.mod.json", man("air-time-kiln", "").as_bytes());
+    // the gameplay mod itself (another kind): never carries one
+    put(&g.path, "greeneye/air-time/mod.json", br#"{"id":"air-time","name":"Air Time","version":"1.0.0","settingsFor":{"engine":"kiln","id":"x"}}"#);
+    put(&g.path, "greeneye/air-time/air-time.dll", &build_test_dll(&["DllMain"], b""));
+    let r = scan(&dirs, &g, &profile(&[ModKind::Kiln], true));
+
+    let found = one(&r, "kiln/mods/air-time-settings");
+    assert_eq!(found.kind, Some(ModKind::Kiln), "{found:#?}");
+    assert_eq!(found.settings_for, Some(crate::manifest::SettingsFor { engine: ModKind::Greeneye, id: "air-time".into() }));
+    let json = serde_json::to_value(found).unwrap();
+    assert_eq!(json["settingsFor"], serde_json::json!({ "engine": "greeneye", "id": "air-time" }), "the Library's JSON casing");
+    let back: FoundMod = serde_json::from_value(json).unwrap();
+    assert_eq!(&back, found, "round trip");
+
+    for path in ["kiln/mods/self-settings", "kiln/mods/odd-settings", "kiln/mods/nowhere-settings", "kiln/mods/twice-settings", "kiln/mods/air-time-kiln"] {
+        let m = one(&r, path);
+        assert_eq!(m.kind, Some(ModKind::Kiln), "{path} is still a Kiln mod: {m:#?}");
+        assert_eq!(m.settings_for, None, "{path}");
+        assert!(serde_json::to_value(m).unwrap().get("settingsFor").is_none(), "{path}: left out of the JSON when none");
+    }
+    for m in r.mods.iter().filter(|m| m.kind != Some(ModKind::Kiln)) {
+        assert_eq!(m.settings_for, None, "{m:#?}");
+    }
+}
+
+/// A `.kiln` package in kiln/mods: its packed manifest's `settingsFor`, by the reader the Library uses for packages.
+#[cfg(feature = "zip")]
+#[test]
+fn found_kiln_package_carries_its_settings_for() {
+    use std::io::Write;
+    let t = tmp("settings-for-pkg");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0, true);
+    let pack = |name: &str, id: &str, extra: &str| {
+        let path = g.path.join("kiln/mods").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        z.start_file("kiln.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+        write!(z, r#"{{"id":"{id}","name":"{id}","version":"1.0.0","apiVersion":"0.2","side":"client"{extra}}}"#).unwrap();
+        z.finish().unwrap();
+    };
+    pack("continue-settings.kiln", "continue-settings", r#","settingsFor":{"engine":"greeneye","id":"continue"}"#);
+    pack("plain-pack.kiln", "plain-pack", "");
+    let r = scan(&dirs, &g, &profile(&[ModKind::Kiln], true));
+    assert_eq!(one(&r, "kiln/mods/continue-settings.kiln").settings_for,
+        Some(crate::manifest::SettingsFor { engine: ModKind::Greeneye, id: "continue".into() }), "{r:#?}");
+    assert_eq!(one(&r, "kiln/mods/plain-pack.kiln").settings_for, None);
+}

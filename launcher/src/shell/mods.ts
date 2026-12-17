@@ -605,6 +605,7 @@ export function buildRows(x: ModInputs): ModRow[] {
     if (f.kind === "kiln" && f.id && folders.get(f.id) === 1) addLibraryReport(row, libraries.get(`dropin/${f.id}`), librariesLive);
     return row;
   });
+  attachFoundPairs(rows, folder);
   folder.sort(byName);
   return [...groupMods(rows).flat(), ...folder];
 }
@@ -664,6 +665,42 @@ function attachPairs(rows: ModRow[], profile: Profile | null): void {
   }
 }
 
+/** (0.2.0-dev.33.12, kiln#317 follow-up) A Kiln settings companion found in the game folder (`FoundMod.settingsFor`)
+ *  shows inside its gameplay mod's row, as a Library pair does, only when that is unambiguous: exactly one gameplay mod
+ *  for `<engine>/<id>` (found in the game folder, or an entry of the loaded profile) and exactly one settings companion
+ *  for it (found, or a Library entry: a Library companion keeps its own pairing, and the found one stays its own row).
+ *  A game-folder copy of a mod the profile lists ("inProfile") is never a candidate: the profile's copy wins, as before.
+ *  Game-folder rows stay as they are: no switch, the Game folder mark, nothing imported. Never by name. */
+function attachFoundPairs(rows: readonly ModRow[], folder: readonly ModRow[]): void {
+  const keyOf = (kind: ModKind, id: string) => `${kind}/${lower(id)}`;
+  const gameplay = new Map<string, ModRow[]>();
+  const companions = new Map<string, ModRow[]>();
+  const push = (m: Map<string, ModRow[]>, k: string, r: ModRow) => m.set(k, [...(m.get(k) ?? []), r]);
+  for (const r of folder) {
+    const f = r.found;
+    if (!f || f.state === "inProfile" || !f.kind || !f.id) continue;
+    if (f.settingsFor) {
+      if (f.kind === "kiln") push(companions, keyOf(f.settingsFor.engine, f.settingsFor.id), r);
+    } else if (!NOT_RUNNING_KINDS.includes(f.kind)) push(gameplay, keyOf(f.kind, f.id), r);
+  }
+  for (const r of rows) {
+    if (r.settingsFor) push(companions, lower(r.settingsFor), r);
+    else if (r.entry && r.kind && !hasRawSettingsFor(r) && !NOT_RUNNING_KINDS.includes(r.kind)) push(gameplay, keyOf(r.kind, r.id), r);
+  }
+  for (const [key, comps] of companions) {
+    const games = gameplay.get(key);
+    if (comps.length !== 1 || games?.length !== 1) continue;
+    const companion = comps[0], game = games[0];
+    const target = companion.found?.settingsFor;
+    if (!target || game.pairedCompanion || companion.pairedInto) continue;
+    game.pairedCompanion = companion;
+    // nothing to opt out of: the launcher does not switch a mod in the game folder
+    game.companionOptedOut = false;
+    companion.pairedInto = game.key;
+    companion.settingsFor = `${target.engine}/${target.id}`;
+  }
+}
+
 /** Player-facing mod list: paired settings companions are folded into their gameplay rows; standalone/orphan companions
  *  and independent mods stay as their own entries. */
 export function displayRows(rows: readonly ModRow[]): ModRow[] {
@@ -673,6 +710,13 @@ export function displayRows(rows: readonly ModRow[]): ModRow[] {
 /** Surfaces independent problems on a paired settings companion (changed files, last-start failure, missing Kiln
  *  dependency, integration warning, etc.) while avoiding duplicate wording when gameplay itself already explains why. */
 export function companionIssueNote(gameplay: ModRow, companion: ModRow): ModNote | null {
+  // a companion in the game folder (kiln#317 follow-up) has no switch: what it does there is its note, said unless its
+  // gameplay row (in the game folder too) already says the same
+  if (companion.found) {
+    const n = companion.note;
+    if (!n || (gameplay.found && gameplay.note?.text === n.text)) return null;
+    return { text: t("companions.pairedNote", { note: n.text }), tone: n.tone, title: n.title, link: n.link };
+  }
   if (companion.changed) {
     return {
       text: t("companions.pairedNote", { note: t("shell.mods.changed") }),
@@ -879,7 +923,8 @@ export function bulkPlan(rows: ModRow[], on: boolean, profile?: Pick<Profile, "c
   const keys = new Set(plan.change.map(changeKey));
   for (const r of rows) {
     const comp = r.pairedCompanion;
-    if (!comp || !comp.kind || !keys.has(r.key) || keys.has(comp.key)) continue;
+    // a companion in the game folder is not the profile's to switch (or to opt out of)
+    if (!comp || !comp.kind || comp.found || !keys.has(r.key) || keys.has(comp.key)) continue;
     if (on) {
       if (comp.on || isCompanionOptedOut(profile, r, comp)) continue;
       if (comp.entry) {

@@ -2863,6 +2863,8 @@ export const modAge = (gameId: GameId, found?: { kind: ModKind | null; path: str
 /** loads: at the next start with this profile (`via`); off: not with this profile (`reason`, `fix`); inProfile: the
  *  profile has the same mod and its copy wins; cannotRun: nothing Kiln can run. */
 export type FoundState = "loads" | "off" | "inProfile" | "cannotRun";
+/** A Kiln mod's validated `settingsFor` (kiln.mod.json): the gameplay mod it holds the settings of, by engine and id. */
+export interface SettingsFor { engine: ModKind; id: string }
 export interface FoundMod {
   kind: ModKind | null;
   name: string;
@@ -2881,6 +2883,9 @@ export interface FoundMod {
    *  the game's install does not have that part: a hand copy, perhaps from an older Kiln, that updates and Repair do
    *  not touch. Installing the part replaces it. The part's name. */
   partCopy?: string;
+  /** (0.2.0-dev.33.12, kiln#317) A found Kiln mod's validated `settingsFor`, read as the Library reads its own copies;
+   *  absent when it declares none (or one the Library ignores). The mod list pairs it only when unambiguous. */
+  settingsFor?: SettingsFor;
 }
 export interface OwnLoader { engine: string; name: string; kinds: ModKind[]; file: string }
 export interface FoundReport {
