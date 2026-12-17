@@ -30,9 +30,10 @@ export function useSummaries(values: unknown): Summaries {
   const account = useNexusAccount();
 
   const language = languageName(lang);
-  const fire = !info.data?.noWebgl && s.data?.animatedFire !== false;
+  const newLook = s.data?.newLook === true;
+  const fire = !info.data?.noWebgl && (newLook ? s.data?.newLookWebgl === true : s.data?.animatedFire !== false);
   const mode = uiModeOf(s.data);
-  const general = [language, fire ? t("settings.summary.fireOn") : t("settings.summary.fireOff"), t(`settings.summary.deck.${mode}`)].join(" · ");
+  const general = [language, ...(newLook ? [t("newLook.summaryOn")] : []), fire ? t("settings.summary.fireOn") : t("settings.summary.fireOff"), t(`settings.summary.deck.${mode}`)].join(" · ");
 
   const loadedId = active.data?.profileId ?? null;
   const loaded = loadedId ? profiles.data?.find((p) => p.id === loadedId) : null;

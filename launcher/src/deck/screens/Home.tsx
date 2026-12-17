@@ -6,21 +6,33 @@ import { StoppedStartNotice } from "../../shell/StoppedStartNotice";
 // so and a button opens the whole text (what happened, the mods it left out, what to change) in a dialog the right stick
 // scrolls: on a Deck nothing else shows it (player report 327). When the pass failed in one mod and ran again without it
 // (`startupSkipped`), the same line and dialog name that mod; the other mods loaded.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, ArrowUp, BookOpen, Plus } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as api from "../../api/commands";
-import { GAME_POLL_MS, useGame, useGameStatus, useLaunchState, usePoll, useRuntimeChanges } from "../../api/hooks";
+import { GAME_POLL_MS, invalidateGame, qk, showActive, useGame, useGameStatus, useLaunchState, useNexusEnabled, usePoll, useProfiles, useRuntimeChanges } from "../../api/hooks";
+import { KIND_SHORT } from "../../api/kinds";
+import * as up from "../../api/updates";
+import type { ModUpdateStatus } from "../../api/updates";
 import { engineStatusKey } from "../../components/EngineStatus";
-import { errorText } from "../../ui";
+import { KilnArch, errorText, toast } from "../../ui";
+import { glimmerProps } from "../../ui/motion";
 import { clock, usePlayControl } from "../../shell/play";
 import { applyingWord } from "../../shell/applying";
 import { startWords } from "../../shell/startProgress";
 import { StartBar } from "../../shell/StartPanel";
 import { detectGames, useDetect, useEnsureProfile, useKilnInstall } from "../../shell/firstRun";
+import { notifyLibraryChanged } from "../../shell/libraryChanged";
+import { ModIcon, iconRef } from "../../shell/modIcons";
+import { crossEngineNames, displayRows, rowLabel, rowSide, type ModRow } from "../../shell/mods";
+import { availableUpdate, countAvailableUpdates, modUpdatesQueryOptions, openUpdatePage, statusOf } from "../../shell/modUpdates";
+import { useNewLook } from "../../shell/newLook";
+import { notifyActivation } from "../../shell/notices";
 import { isDefaultProfile, useMods } from "../../shell/useMods";
-import { FindGameDialog, InstallDialog, PlayOnceDialog } from "../dialogs";
-import { DeckButton, Dialog, Screen, Word } from "../ui";
+import { extractModDetails, safeExternalUrl } from "../../pages/mods/details";
+import { FindGameDialog, InstallDialog, PlayOnceDialog, ProfileDialog } from "../dialogs";
+import { DeckButton, Dialog, Row, Screen, Word } from "../ui";
 import { bootLine, kilnLabel } from "../status";
 import { deckFire } from "../Fire";
 import type { Heat } from "../../shell/Stage";
@@ -31,22 +43,29 @@ import { crashLine, useCrashNotice } from "../../community/crash";
 import { DeckCodeDialog, DeckShareDialog } from "../../crucible/DeckCrucible";
 import { DeckExportDialog } from "../../crucible/DeckExport";
 import { useCrucibleOn } from "../../crucible/state";
+import CRUCIBLE_MARK from "../../assets/crucible/mark-128.png";
 
-type Open = null | "install" | "update" | "once" | "find" | "share" | "code" | "export";
+type Open = null | "install" | "update" | "once" | "find" | "share" | "code" | "export" | "profile" | "modpacks";
 
 export default function Home() {
   const t = useT();
   const qc = useQueryClient();
   const nav = useNavigate();
   const ctl = usePlayControl();
+  const newLook = useNewLook();
+  const nexusEnabled = useNexusEnabled();
   const { game, loading, error } = useGame();
   const looking = useDetect((s) => s.busy);
   const tried = useDetect((s) => s.tried);
   const kiln = useKilnInstall(game);
   const status = useGameStatus(game?.id);
   const launch = useLaunchState(game?.id);
+  const profiles = useProfiles();
   const mods = useMods(game);
   useEnsureProfile(game);
+  const updates = useQuery({ ...modUpdatesQueryOptions(), enabled: newLook });
+  const [focusModKey, setFocusModKey] = useState<string | null>(null);
+  const [detailModKey, setDetailModKey] = useState<string | null>(null);
   const change = useRuntimeChanges((s) => (game ? s.last[game.id] : undefined));
   const engines = useQuery({ queryKey: engineStatusKey(game?.id ?? ""), queryFn: () => api.engineStatus(game!.id), enabled: !!game,
     refetchInterval: usePoll(GAME_POLL_MS) });
@@ -109,11 +128,330 @@ export default function Home() {
   const crash = useCrashNotice(game?.id);
   const advice = rt?.installed && s?.launchOptions?.advice && (!s.launchOptions.hasDllOverride || s.launchOptions.chainedOverrideMissing);
 
-  // (dev.30) Crucible: share the loaded profile, open a pack by its code
   const canExport = !!game && !!rt?.installed && !!mods.profileId;
   const crucible = useCrucibleOn() && canExport;
+  const visibleRows = useMemo(() => mods.displayRows ?? displayRows(mods.rows), [mods.displayRows, mods.rows]);
+  const sharedNames = useMemo(() => crossEngineNames(visibleRows), [visibleRows]);
+  const labelOf = (r: ModRow) => rowLabel(r, sharedNames);
+  const profileList = profiles.data ?? [];
+  const visibleProfiles = useMemo(() => {
+    if (profileList.length <= 3) return profileList;
+    const idx = profileList.findIndex((p) => p.id === mods.profileId);
+    if (idx < 0 || idx < 3) return profileList.slice(0, 3);
+    return [profileList[0], profileList[1], profileList[idx]];
+  }, [profileList, mods.profileId]);
+  const loadProfile = useMutation({
+    mutationFn: (pid: string) => api.profileActivate(pid, game!.id),
+    onMutate: (pid) => showActive(qc, game!.id, pid),
+    onSuccess: (r, pid) => {
+      qc.setQueryData(qk.active(game!.id), r);
+      invalidateGame(qc, game!.id);
+      const pName = profileList.find((p) => p.id === pid)?.name ?? pid;
+      toast.ok(t("profilesSettings.loadedToast", { name: pName }));
+      notifyActivation(r);
+    },
+    onError: (e, pid, undo) => {
+      undo?.();
+      if (!notifyLibraryChanged(qc, e, () => loadProfile.mutate(pid))) toast.error(e);
+    },
+  });
+  const updateOf = (r: ModRow): ModUpdateStatus | undefined => (newLook && !r.found ? statusOf(updates.data, r.kind, r.id) : undefined);
+  const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, updates.data) : 0,
+    [newLook, updates.data, mods.rows]);
+  const focusedMod = focusModKey ? visibleRows.find((r) => r.key === focusModKey) ?? null : null;
+  const detailMod = detailModKey ? visibleRows.find((r) => r.key === detailModKey) ?? null : null;
   const actions: DeckAction[] = [];
-  if (game && rt?.installed) actions.push({ button: "x", label: t("deck.dialogs.playOnce"), run: () => setOpen("once"), disabled: !ctl.canPlay || kiln.installing });
+  if (newLook && focusedMod) {
+    const key = focusedMod.key;
+    actions.push({ button: "y", label: t("newLook.deck.modDetails"), run: () => setDetailModKey(key) });
+  }
+  if (game && rt?.installed) {
+    const playFromList = newLook && focusedMod && word === t("deck.home.play") ? act : null;
+    actions.push({
+      button: "x",
+      label: playFromList ? t("deck.home.play") : t("deck.dialogs.playOnce"),
+      run: playFromList ?? (() => setOpen("once")),
+      disabled: !ctl.canPlay || kiln.installing,
+    });
+  }
+  const playDisabled = !act && !ctl.starting && !ctl.running && !ctl.applying && !kiln.installing;
+  const glimmer = glimmerProps(newLook);
+
+  const dialogs = (
+    <>
+      {(open === "install" || open === "update") && game && <InstallDialog game={game} update={open === "update"} onClose={() => setOpen(null)} />}
+      {open === "once" && <PlayOnceDialog onClose={() => setOpen(null)} onPlay={(m) => ctl.play(m)} />}
+      {open === "find" && <FindGameDialog onClose={() => setOpen(null)} />}
+      {open === "profile" && game && <ProfileDialog game={game} onClose={() => setOpen(null)} />}
+      {open === "modpacks" && (
+        <ModpacksShareDialog
+          canExport={canExport}
+          crucible={crucible}
+          profileName={mods.summary?.name ?? mods.profileId ?? ""}
+          onPick={(which) => setOpen(which)}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open === "export" && mods.profileId && <DeckExportDialog profileId={mods.profileId} profileName={mods.summary?.name ?? mods.profileId} onClose={() => setOpen(null)} />}
+      {open === "share" && mods.profileId && <DeckShareDialog profileId={mods.profileId} profileName={mods.summary?.name ?? mods.profileId} onClose={() => setOpen(null)} />}
+      {open === "code" && <DeckCodeDialog onClose={() => setOpen(null)} />}
+      {sfOpen && <SfStartupDialog note={sfOpen} onClose={() => setSfOpen(null)} />}
+      {detailMod && (
+        <DeckHomeModDetailDialog
+          row={detailMod}
+          title={labelOf(detailMod)}
+          updateStatus={updateOf(detailMod)}
+          nexusEnabled={nexusEnabled}
+          canToggle={!!mods.profile && !detailMod.found}
+          onToggle={() => mods.toggle(detailMod, !detailMod.on)}
+          onClose={() => setDetailModKey(null)}
+        />
+      )}
+    </>
+  );
+
+  if (newLook) {
+    const setup = !rt?.installed && !tl && !ctl.running && !crash && !sfNote && change?.state !== "failed";
+    const isPlainPlay = !!act && word === t("deck.home.play");
+    const runtimeTone = kilnWord.tone === "ok" ? "ok" : kilnWord.tone === "err" ? "err" : "warn";
+    const blocked = mods.rows.filter((r) => r.on && r.wontRun).length;
+    const warnings = mods.preview.data?.warnings.length ?? 0;
+    const healthTone = blocked || boot.tone === "err" ? "err" : warnings || updateCount || boot.tone === "warn" ? "warn" : "ok";
+    const profileBlocked = !game || !rt?.installed || ctl.running || loadProfile.isPending;
+    const sideLabelOf = (r: ModRow) => {
+      const s = rowSide(r);
+      return s === "client" ? t("mods.details.sideClient") : s === "server" ? t("mods.details.sideServer") : s === "both" ? t("mods.details.sideBoth") : "";
+    };
+    const shownMods = visibleRows.slice(0, 12);
+    return (
+      <Screen name="home" className="deck-home deck-d6-home" actions={actions}>
+        <div className={setup ? "deck-d6-grid setup" : "deck-d6-grid"}>
+          <section className="deck-d6-card deck-d6-command">
+            <div className="deck-d6-hero">
+              <KilnArch heat={heat} />
+              <h1 className="deck-name">Enshrouded</h1>
+            </div>
+
+            <StoppedStartNotice ctl={ctl} deck />
+            {game && crash && !ctl.running && <p className="deck-d6-alert err" data-testid="deck-crash"><Word tone="err">{t("community.banner.crashTitle")}</Word> <span>{crashLine(crash)}</span></p>}
+            {game && sfNote && <p className="deck-d6-alert warn" data-testid="deck-sf-startup"><Word tone="warn">{sfNote.word}</Word></p>}
+
+            {/* Keep aria-disabled focus parking while starting, running, applying a profile, or installing Kiln. */}
+            <button
+              type="button"
+              className={"deck-d6-play" + (ctl.running ? " running" : "") + (ctl.starting ? " starting" : "") + (!act ? " parked" : "")}
+              disabled={playDisabled && !loading && !looking && v.phase !== "none"}
+              aria-disabled={!act || undefined}
+              onClick={() => act?.()}
+              data-deck-autofocus=""
+              data-deck-id="mouth"
+              data-deck-a={act ? word : undefined}
+              data-glimmer={act ? "" : undefined}
+              aria-label={sub ? t("deck.home.mouthAria", { word, sub }) : word}
+              onPointerEnter={act ? glimmer.onPointerEnter : undefined}
+              onFocus={(e) => { setFocusModKey(null); deckFire.hot = !!act; if (act) glimmer.onFocus?.(e); }}
+              onBlur={() => { deckFire.hot = false; }}
+            >
+              <span className="deck-d6-play-main">
+                {isPlainPlay && (
+                  <svg width="18" height="20" viewBox="0 0 18 20" aria-hidden="true">
+                    <path fill="currentColor" d="M2 3Q2 0 5 1.6L16 8.4Q18 10 16 11.6L5 18.4Q2 20 2 17Z" />
+                  </svg>
+                )}
+                <span>{word}</span>
+              </span>
+              {sub && <span className="deck-d6-play-sub">{sub}</span>}
+            </button>
+
+            {game && rt?.installed && visibleProfiles.length > 0 && (
+              <div className="deck-d6-profiles" role="group" aria-label={t("profilesSettings.title")} data-testid="deck-profile">
+                {visibleProfiles.map((p) => {
+                  const active = p.id === mods.profileId;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={"deck-d6-profile-seg" + (active ? " on" : "")}
+                      aria-pressed={active}
+                      title={p.name}
+                      data-deck-id={`profile-${p.id}`}
+                      data-deck-a={active ? t("deck.shared.change") : t("profilesSettings.load")}
+                      disabled={!active && profileBlocked}
+                      onFocus={() => setFocusModKey(null)}
+                      onClick={() => {
+                        if (active) setOpen("profile");
+                        else if (!profileBlocked) loadProfile.mutate(p.id);
+                      }}
+                    >
+                      <span>{p.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {setup && !game && !looking && tried && (
+              <DeckButton id="pick-folder" a={t("common.open")} onClick={() => setOpen("find")}>{t("deck.home.pickFolder")}</DeckButton>
+            )}
+            {!setup && <div className="deck-d6-stats">
+              <button
+                type="button"
+                className="deck-d6-stat-btn"
+                data-deck-id="home-runtime"
+                data-deck-a={t("common.open")}
+                onFocus={() => setFocusModKey(null)}
+                onClick={() => {
+                  if (!game) setOpen("find");
+                  else if (!rt?.installed && !kiln.shroudforge) setOpen("install");
+                  else if (rt?.upgradeAvailable) setOpen("update");
+                  else nav("/deck/kiln");
+                }}
+              >
+                <i className={`deck-d6-dot ${runtimeTone}`} aria-hidden />
+                <span className="deck-d6-stat-label">
+                  {t("newLook.runtimeLabel")}
+                  {kilnVer && <code className="deck-mono" title={kilnLabel(kilnVer)}>{kilnVer.split("+")[0]}</code>}
+                </span>
+                <span className={`deck-d6-stat-val ${runtimeTone}`} data-testid="deck-kiln-state">
+                  {rt?.installed && !rt.upgradeAvailable && !rt.switchBack && change?.state !== "failed" ? t("newLook.runtimeReady") : kilnWord.text}
+                </span>
+              </button>
+
+              {game && rt?.installed && <button
+                type="button"
+                className="deck-d6-stat-btn"
+                data-deck-id="home-health"
+                data-deck-a={t("common.open")}
+                onFocus={() => setFocusModKey(null)}
+                onClick={() => nav("/deck/mods")}
+              >
+                <i className={`deck-d6-dot ${healthTone}`} aria-hidden />
+                <span className="deck-d6-stat-label">{t("newLook.modHealth")}</span>
+                <span className="deck-d6-stat-val" data-testid="deck-last-boot">
+                  {game && (boot.tone === "err" || boot.tone === "warn")
+                    ? <Word tone={boot.tone}>{boot.text}</Word>
+                    : <><span>{blocked ? t("newLook.issuesCount", { count: blocked }) : warnings ? t("newLook.warningsCount", { count: warnings }) : t("newLook.noIssues")} · </span><span className={updateCount > 0 ? "gold" : ""}>{t("newLook.updatesCount", { count: updateCount })}</span></>}
+                </span>
+              </button>}
+
+              {(canExport || crucible) && (
+                <button
+                  type="button"
+                  className="deck-d6-stat-btn"
+                  data-deck-id="modpacks-share"
+                  data-deck-a={t("common.open")}
+                  onFocus={() => setFocusModKey(null)}
+                  onClick={() => setOpen("modpacks")}
+                >
+                  <img className="deck-d6-crucible-mark" src={CRUCIBLE_MARK} alt="" aria-hidden width={28} height={28} />
+                  <span className="deck-d6-stat-label">{t("newLook.cruciblePack")}</span>
+                  <span className="deck-d6-stat-val gold">{t("newLook.shareImport")} <ArrowRight size={17} aria-hidden /></span>
+                </button>
+              )}
+            </div>}
+          </section>
+
+          {!setup && <section className="deck-d6-card deck-d6-load">
+            <div className="deck-d6-load-head">
+              <div className="deck-d6-load-titlewrap">
+                <h2>{t("newLook.modsTitle")}</h2>
+                <span className="deck-d6-lit" data-testid="deck-mods">
+                  {count ? t("newLook.litCount", { on: mods.count.on, total: visibleRows.length }) : mods.loading ? t("deck.mods.reading") : null}
+                </span>
+              </div>
+              <div className="deck-d6-load-tools">
+                {game && rt?.installed && (
+                  <button type="button" className="deck-d6-tool-btn" data-deck-id="home-add" data-deck-a={t("common.open")} onFocus={() => setFocusModKey(null)} onClick={() => nav("/deck/add")}>
+                    <Plus size={18} aria-hidden /><span>{t("newLook.addShort")}</span>
+                  </button>
+                )}
+                {game && rt?.installed && nexusEnabled && (
+                  <button type="button" className="deck-d6-tool-btn" data-deck-id="home-catalog" data-deck-a={t("common.open")} onFocus={() => setFocusModKey(null)} onClick={() => nav("/deck/catalog")}>
+                    <BookOpen size={18} aria-hidden /><span>{t("deck.app.tabs.catalog")}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {tl && tw ? (
+              <div className="deck-d6-start-wrap" data-testid="deck-start">
+                <p className="deck-line deck-start-line" role="status">{tw.line}</p>
+                <StartBar t={tl} words={tw} className="k-start-bar deck-start-bar" />
+                <p className={"deck-line deck-start-left" + (tl.estimate.slow ? " k-tone-warn" : "")}>{tw.left}{tw.basis && <span className="deck-start-basis"> {tw.basis}.</span>}</p>
+                {ctl.waitingForGame && <DeckButton id="stop-waiting" onClick={ctl.stopWaiting}>{t("shell.play.stopWaiting")}</DeckButton>}
+              </div>
+            ) : (
+              <>
+                {((crash && !ctl.running) || (ctl.stuck && rt?.installed) || ctl.kilnMissing || change?.state === "failed" || !!sfNote || advice || (!game && !looking && tried)) && (
+                  <div className="deck-d6-quick-fixes">
+                    {game && rt && v.phase !== "none" && ((crash && !ctl.running) || (ctl.stuck && rt.installed) || ctl.kilnMissing || change?.state === "failed" || !!sfNote) && (
+                      <DeckSendToSupport target={{ game: game.id }} kind={crash && !ctl.running ? "crash" : sfNote ? "mod" : "noload"} />
+                    )}
+                    {game && rt && v.phase !== "none" && sfNote && <DeckButton id="sf-startup" a={t("deck.shared.read")} onClick={() => setSfOpen(sfNote)}>{t("deck.home.sfWhy")}</DeckButton>}
+                    {!game && !looking && tried && <DeckButton id="pick-folder" a={t("common.open")} onClick={() => setOpen("find")}>{t("deck.home.pickFolder")}</DeckButton>}
+                    {(advice || (ctl.stuck && rt?.installed)) && <DeckButton id="steam-setting" a={t("deck.home.how")} onClick={() => nav("/deck/help")}>{s?.launchOptions?.hasDllOverride && s.launchOptions.chainedOverrideMissing ? t("deck.home.steamSettingAsi") : ctl.stuck ? t("deck.home.notLoading") : t("deck.shared.steamSetting")}</DeckButton>}
+                  </div>
+                )}
+
+                <div className="deck-d6-list deck-scroll" role="group" aria-label={t("deck.app.tabs.mods")}>
+                  {shownMods.length === 0 ? (
+                    <p className="deck-d6-empty">{!game ? t("deck.shared.noGame") : !rt?.installed ? t("deck.shared.kilnNotInGame") : mods.loading ? t("deck.mods.reading") : t("mods.list.firstMod")}</p>
+                  ) : (
+                    <>
+                      {shownMods.map((r) => {
+                        const label = labelOf(r);
+                        const upd = updateOf(r);
+                        const hasUpd = availableUpdate(upd, r.entry?.version);
+                        const side = sideLabelOf(r);
+                        const kindBadge = r.found ? t("deck.mods.gameFolder") : r.kind ? KIND_SHORT[r.kind] : "";
+                        return (
+                          <button
+                            key={r.key}
+                            type="button"
+                            aria-pressed={r.found ? undefined : r.on}
+                            className={"deck-d6-row" + (r.on || r.found ? " on" : " off")}
+                            data-deck-id={`home-mod-${r.key}`}
+                            data-deck-a={r.found ? t("common.open") : t("newLook.deck.toggleMod")}
+                            disabled={!r.found && !mods.profile}
+                            onFocus={() => setFocusModKey(r.key)}
+                            onClick={() => (r.found ? nav("/deck/mods") : mods.toggle(r, !r.on))}
+                          >
+                            <span className={"k-mod-switch deck-d6-medal" + (r.found ? " found" : r.on ? " on" : " off")} aria-hidden="true">
+                              <ModIcon kind={r.kind ?? r.found?.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} />
+                              {!r.found && <span className="k-mod-switch-mark" />}
+                            </span>
+                            <span className="deck-d6-row-main">
+                              <span className="deck-d6-row-name">{label}</span>
+                              <span className="deck-d6-row-meta">
+                                {r.version && <code className="deck-mono">{r.version}</code>}
+                                {r.version && (side || !r.on) && " · "}
+                                {!r.on && !r.found ? t("newLook.disabled") : side}
+                              </span>
+                            </span>
+                            <span className="deck-d6-row-end">
+                              {hasUpd && <span className="deck-d6-upd"><ArrowUp size={14} aria-hidden />{t("common.update")}</span>}
+                              {kindBadge && <span className="deck-d6-engine" data-engine={r.kind ?? undefined}>{kindBadge}</span>}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      {visibleRows.length > shownMods.length && (
+                        <button type="button" className="deck-d6-more-mods" data-deck-id="home-all-mods" data-deck-a={t("common.open")} onFocus={() => setFocusModKey(null)} onClick={() => nav("/deck/mods")}>
+                          <span>{t("newLook.deck.moreMods", { count: visibleRows.length })}</span>
+                          <ArrowRight size={18} aria-hidden />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </section>}
+        </div>
+        {dialogs}
+      </Screen>
+    );
+  }
 
   return (
     <Screen name="home" className="deck-home" actions={actions}>
@@ -159,7 +497,7 @@ export default function Home() {
       {/* while the game starts or runs, a profile is being applied or Kiln is installed, the mouth keeps the focus
           (aria-disabled, A does nothing): a gamepad is never left with nothing focused for the two minutes of a start,
           or after it, nor when an install's task has ended a moment before its change has */}
-      <button type="button" className={`deck-mouth heat-${heat}`} disabled={!act && !ctl.starting && !ctl.running && !ctl.applying && !kiln.installing} aria-disabled={!act || undefined} onClick={() => act?.()}
+      <button type="button" className={`deck-mouth heat-${heat}`} disabled={playDisabled} aria-disabled={!act || undefined} onClick={() => act?.()}
         data-deck-autofocus="" data-deck-id="mouth" data-deck-a={act ? word : undefined} aria-label={sub ? t("deck.home.mouthAria", { word, sub }) : word}
         onFocus={() => { deckFire.hot = !!act; }} onBlur={() => { deckFire.hot = false; }}>
         <span className="deck-mouth-fire" aria-hidden />
@@ -171,14 +509,37 @@ export default function Home() {
           {sub && <span className="deck-mouth-sub">{sub}</span>}
         </span>
       </button>
-      {(open === "install" || open === "update") && game && <InstallDialog game={game} update={open === "update"} onClose={() => setOpen(null)} />}
-      {open === "once" && <PlayOnceDialog onClose={() => setOpen(null)} onPlay={(m) => ctl.play(m)} />}
-      {open === "find" && <FindGameDialog onClose={() => setOpen(null)} />}
-      {open === "export" && mods.profileId && <DeckExportDialog profileId={mods.profileId} profileName={mods.summary?.name ?? mods.profileId} onClose={() => setOpen(null)} />}
-      {open === "share" && mods.profileId && <DeckShareDialog profileId={mods.profileId} profileName={mods.summary?.name ?? mods.profileId} onClose={() => setOpen(null)} />}
-      {open === "code" && <DeckCodeDialog onClose={() => setOpen(null)} />}
-      {sfOpen && <SfStartupDialog note={sfOpen} onClose={() => setSfOpen(null)} />}
+      {dialogs}
     </Screen>
+  );
+}
+
+/** Consolidated Modpacks & Share dialog (New Look Home): Share to Crucible, Save as file, Enter a code. */
+function ModpacksShareDialog({ canExport, crucible, profileName, onPick, onClose }: {
+  canExport: boolean; crucible: boolean; profileName: string;
+  onPick: (which: "share" | "export" | "code") => void; onClose: () => void;
+}) {
+  const t = useT();
+  return (
+    <Dialog name="modpacks-share" title={t("newLook.deck.modpacksShare")} wide onClose={onClose} backLabel={t("common.close")}>
+      <div className="deck-list">
+        {crucible && (
+          <Row id="crucible-share" title={t("crucible.share.button")}
+            sub={t("crucible.deck.shareTitle", { name: profileName })}
+            a={t("crucible.share.button")} onClick={() => onPick("share")} />
+        )}
+        {canExport && (
+          <Row id="pack-export" title={t("crucible.save.button")}
+            sub={<span className="deck-wrap">{t("crucible.deck.exportLocal")}</span>}
+            a={t("common.open")} onClick={() => onPick("export")} />
+        )}
+        {crucible && (
+          <Row id="crucible-code" title={t("crucible.deck.enterCode")}
+            sub={t("crucible.deck.codeHint")}
+            a={t("common.open")} onClick={() => onPick("code")} />
+        )}
+      </div>
+    </Dialog>
   );
 }
 
@@ -193,6 +554,56 @@ function SfStartupDialog({ note, onClose }: { note: SfNote; onClose: () => void 
     <Dialog name="sf-startup" title={note.title} wide onClose={onClose}
       backLabel={t("common.close")} buttons={<DeckButton primary onClick={onClose}>{t("common.ok")}</DeckButton>}>
       <div className="deck-scroll" data-kind="warn" style={{ overflowWrap: "anywhere" }}>{note.text}.</div>
+    </Dialog>
+  );
+}
+
+/** Focused mod details dialog on Deck Home (Y button in New Look). */
+function DeckHomeModDetailDialog({ row, title, updateStatus, nexusEnabled, canToggle, onToggle, onClose }: {
+  row: ModRow; title: string; updateStatus: ModUpdateStatus | undefined; nexusEnabled: boolean;
+  canToggle: boolean; onToggle: () => void; onClose: () => void;
+}) {
+  const t = useT();
+  const info = extractModDetails(row, updateStatus, nexusEnabled);
+  const showUpdate = availableUpdate(updateStatus, row.entry?.version);
+  const homepage = info.homepage ? safeExternalUrl(info.homepage) : null;
+  return (
+    <Dialog name="home-mod-details" title={title} wide onClose={onClose} backLabel={t("common.close")}
+      buttons={<>
+        {canToggle && (
+          <DeckButton primary={!row.on} onClick={() => { onToggle(); onClose(); }}>
+            {row.on ? t("mods.details.turnOff") : t("mods.details.turnOn")}
+          </DeckButton>
+        )}
+        {showUpdate && updateStatus && (
+          <DeckButton onClick={() => openUpdatePage(updateStatus)}>
+            {up.updateWords(updateStatus).word}
+          </DeckButton>
+        )}
+        {homepage && (
+          <DeckButton onClick={() => void api.appOpenUrl(homepage).catch((e) => toast.error(e))}>
+            {t("mods.details.homepage")}
+          </DeckButton>
+        )}
+        <DeckButton onClick={onClose}>{t("common.close")}</DeckButton>
+      </>}>
+      <div className="deck-nl-details-head">
+        <span className={"k-mod-switch deck-d6-medal" + (row.found ? " found" : row.on ? " on" : " off")} aria-hidden="true">
+          <ModIcon kind={row.kind ?? row.found?.kind ?? null} entry={iconRef(row.kind, row.lib, row.entry)} />
+          {!row.found && <span className="k-mod-switch-mark" />}
+        </span>
+        <div className="deck-nl-details-meta">
+          <div className="deck-nl-details-tags">
+            {info.kind && <span className="deck-nl-badge" data-engine={info.kind}>{KIND_SHORT[info.kind]}</span>}
+            {info.version && <span className="deck-mono deck-dim">{info.version}</span>}
+            <Word tone={row.on || row.found ? "ok" : "idle"}>{row.on || row.found ? t("newLook.enabled") : t("newLook.disabled")}</Word>
+          </div>
+          {info.authors.length > 0 && <span className="deck-note">{t("mods.details.author")}: {info.authors.join(", ")}</span>}
+        </div>
+      </div>
+      {(info.description || info.found) && <div className="deck-scroll">
+        <p className="deck-nl-details-desc">{info.description || t("mods.details.foundEmpty")}</p>
+      </div>}
     </Dialog>
   );
 }

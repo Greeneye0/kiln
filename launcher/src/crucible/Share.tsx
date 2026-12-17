@@ -15,7 +15,9 @@ import { useGame, useGameSel, useLibrary, useProfile, useProfiles } from "../api
 import { t, useT } from "../i18n";
 import { Button, ProgressBar, Spinner, TextInput, fmtBytes, toast, useTasks, waitTask } from "../ui";
 import { create } from "zustand";
+import { ArrowRight } from "lucide-react";
 import MARK from "../assets/crucible/mark-64.png";
+import MARK_HI from "../assets/crucible/mark-128.png";
 import { useCommunityUi } from "../community/state";
 import { libraryChangedOf, notifyLibraryChanged } from "../shell/libraryChanged";
 import { anyChange, codeInput, countsOf, crucibleTarget, shareEstimate } from "./code";
@@ -85,7 +87,7 @@ export function useProfileShare(profileId: ProfileId | null) {
 
 // ---------------------------------------------------------------- the dock under Play
 
-export function ShareDock({ game, profileId, profileName }: { game: GameInstall; profileId: ProfileId | null; profileName: string }) {
+export function ShareDock({ game, profileId, profileName, variant = "dock" }: { game: GameInstall; profileId: ProfileId | null; profileName: string; variant?: "dock" | "row" }) {
   const t = useT();
   const open = useDock((s) => s.open);
   const setOpen = useDock((s) => s.set);
@@ -109,6 +111,50 @@ export function ShareDock({ game, profileId, profileName }: { game: GameInstall;
   }, [open, setOpen]);
   // A different game or loaded profile must not inherit the previous profile's share popover.
   useEffect(() => { setOpen(null); return () => setOpen(null); }, [game.id, profileId, setOpen]);
+  if (variant === "row") {
+    const defaultTab = profileId ? "share" : "code";
+    const activeCode = shared.data?.pack.code;
+    return (
+      <div className="kcr-dock k-d6-crucible" ref={dock}>
+        <button
+          type="button"
+          className={"k-d6-stat-btn k-d6-crucible-btn" + (open ? " open" : "")}
+          aria-expanded={!!open}
+          data-testid="crucible-share"
+          onClick={() => setOpen(open ? null : defaultTab)}
+        >
+          <img className="k-d6-crucible-mark" src={MARK_HI} alt="" aria-hidden width={26} height={26} />
+          <span className="k-d6-stat-label">
+            {t("newLook.cruciblePack")}
+            {activeCode && !uploading && <code className="k-mono k-d6-stat-ver">{activeCode}</code>}
+          </span>
+          <span className="k-d6-stat-val k-d6-stat-gold">
+            {uploading ? t("crucible.share.uploadingShort") : changed ? t("crucible.share.changedPill") : t("newLook.shareImport")}
+            <ArrowRight size={15} aria-hidden />
+          </span>
+        </button>
+        {open && (
+          <div className="k-d6-crucible-pop">
+            <div className="k-d6-crucible-tabs" role="tablist">
+              {profileId && (
+                <button type="button" role="tab" aria-selected={open === "share"} className={open === "share" ? "on" : ""} onClick={() => setOpen("share")}>
+                  {t("crucible.share.button")}
+                </button>
+              )}
+              <button type="button" role="tab" aria-selected={open === "code"} className={open === "code" ? "on" : ""} data-testid="crucible-got-code" onClick={() => setOpen("code")}>
+                {t("crucible.code.link")}
+              </button>
+              <button type="button" className="k-d6-crucible-wiki" data-testid="crucible-what" onClick={openCrucibleWiki}>
+                {t("crucible.share.what")}
+              </button>
+            </div>
+            {open === "share" && profileId && <SharePanel game={game} profileId={profileId} profileName={profileName} />}
+            {open === "code" && <CodePanel onDone={() => setOpen(null)} />}
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="kcr-dock" ref={dock}>
       <div className="kcr-dock-row">

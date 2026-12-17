@@ -259,6 +259,7 @@ pub fn game_status(install: &GameInstall) -> Result<kiln_manage::game::GameStatu
     let manifest = install.library.as_deref().and_then(|l| kiln_manage::steam::app_manifest(l, install.app_id).ok().flatten());
     let steam_updating = manifest.as_ref().is_some_and(|m| m.updating);
     let steam_update_queued = manifest.as_ref().is_some_and(|m| m.update_queued);
+    let steam_build = steam_build_from_manifest(install, manifest);
     let runtime = install_state(install, false)?;
     // this data folder's profile, or another data folder's (a launcher before dev.26 after a move, KILN_DATA_DIR,
     // another launcher): that one is said, never shown as loaded
@@ -293,7 +294,7 @@ pub fn game_status(install: &GameInstall) -> Result<kiln_manage::game::GameStatu
         start,
         build,
         // (0.2.0-dev.32.7) the app manifest's build id now: the install record's is the one seen when it was added
-        steam_build: kiln_manage::game::steam_build_now(install),
+        steam_build,
         // (dev.29.18) OptiScaler next to the game: what Kiln's overlay does with it
         graphics_tools: if client { kiln_manage::game::graphics_tools(&install.path) } else { Vec::new() },
         // (dev.29.18) tools next to which Kiln's frame cap and DLSS settings step aside
@@ -301,6 +302,20 @@ pub fn game_status(install: &GameInstall) -> Result<kiln_manage::game::GameStatu
         // (dev.29.18) state/graphics.json: what Kiln's graphics tools did in the last run ("Now" while it runs)
         graphics_state: kiln_manage::game::graphics_now(install, proc.as_ref().map(|p| p.pid)),
     })
+}
+
+/// Reuses the already-read `appmanifest` when `install.library.is_some()` (matching `kiln_manage::game::steam_build_now`),
+/// only falling back to `steam_build_now` when `install.library.is_none()`.
+fn steam_build_from_manifest(install: &GameInstall, manifest: Option<kiln_manage::steam::AppManifest>) -> Option<String> {
+    if install.library.is_some() {
+        let m = manifest?;
+        if !kiln_manage::steam::same_path(&kiln_manage::steam::canon(&m.install_dir), &kiln_manage::steam::canon(&install.path)) {
+            return None;
+        }
+        m.build_id
+    } else {
+        kiln_manage::game::steam_build_now(install)
+    }
 }
 
 /// The runtime zip Play would install into this game: the launcher's shipped one when it has it, else the newest for
@@ -569,6 +584,39 @@ mod tests {
         let k3 = StatusKey::of(&dirs, &g);
         assert_ne!(k2, k3, "restoring or replacing kiln-greeneye.dll must invalidate cached install status");
         assert_ne!(k1, k3, "different size kiln-greeneye.dll must invalidate cached install status");
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn steam_build_reuses_manifest_for_library_installs() {
+        let t = std::env::temp_dir().join(format!("kl-steambuild-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let lib = t.join("SteamLibrary");
+        let game_dir = lib.join("steamapps/common/Enshrouded");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        let g = GameInstall {
+            id: "g-steambuild".into(), kind: GameKind::Client, path: game_dir.clone(), exe: "enshrouded.exe".into(),
+            app_id: kiln_manage::CLIENT_APP_ID, library: Some(lib.clone()), platform: Platform::Windows, prefix: None,
+            build_id: None, exe_sha256: None, steam_flavor: None, path_mode: PathMode::Native, source: "steam".into(),
+        };
+        let manifest = kiln_manage::steam::AppManifest {
+            app_id: g.app_id, name: "Enshrouded".into(), install_dir: game_dir.clone(),
+            build_id: Some("123456".into()), state_flags: 4, updating: false, update_queued: false,
+        };
+        // No appmanifest file exists on disk: returning Some proves we reused `manifest`.
+        assert_eq!(steam_build_from_manifest(&g, Some(manifest.clone())).as_deref(), Some("123456"));
+        assert_eq!(steam_build_from_manifest(&g, None), None);
+        // Mismatched install_dir must return None, matching steam_build_now.
+        let other = kiln_manage::steam::AppManifest { install_dir: t.join("other"), ..manifest };
+        assert_eq!(steam_build_from_manifest(&g, Some(other)), None);
+
+        // When install.library is None, fall back to steam_build_now (discovers library from path).
+        put(
+            &lib.join(format!("steamapps/appmanifest_{}.acf", g.app_id)),
+            "\"AppState\"\n{\n\"appid\" \"1203620\"\n\"name\" \"Enshrouded\"\n\"installdir\" \"Enshrouded\"\n\"buildid\" \"999999\"\n\"StateFlags\" \"4\"\n}\n",
+        );
+        let manual = GameInstall { library: None, ..g };
+        assert_eq!(steam_build_from_manifest(&manual, None).as_deref(), Some("999999"));
         let _ = std::fs::remove_dir_all(&t);
     }
 }

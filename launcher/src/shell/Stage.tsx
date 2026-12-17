@@ -369,10 +369,15 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
     const m = [0, 0];
     let last = performance.now(), lastDraw = 0, lastCss = 0, lastDoor = "", lastSize = "", lastStill = "", lastHeight = "";
     let door: HTMLElement | null = null, lab: HTMLElement | null = null;
+    let focused = document.hasFocus?.() ?? true;
     const loop = (ms: number) => {
       if (!gl) return;
+      if (document.hidden) {
+        raf = 0;
+        parked = true;
+        return;
+      }
       raf = requestAnimationFrame(loop);
-      if (document.hidden) { last = ms; return; }
       const dt = Math.min(0.05, Math.max(0.001, (ms - last) / 1000));
       last = ms;
       const i = stageInput;
@@ -418,12 +423,19 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
         lastStill = what;
       } else {
         lastStill = "";
+        if (!focused && document.hasFocus?.()) focused = true;
+        const away = i.game || !focused;
         const moving = Math.abs(kv) > 0.004 || Math.abs(k - tgt) > 0.002 || Math.abs(h - heat) > 0.02;
-        const gap = moving || size !== lastSize ? 0 : i.game ? Infinity : i.play ? playMs : 110;
+        const gap = moving || size !== lastSize ? 0 : away ? Infinity : i.play ? playMs : 110;
         if (gap === Infinity) {
-          // the game runs and the frame stands: look again in 250 ms, not every frame
+          // the game runs or the window is unfocused: stand still and park RAF until focus/visibility/wakeStage
           cancelAnimationFrame(raf);
-          nap = window.setTimeout(() => { nap = 0; raf = requestAnimationFrame(loop); }, 250);
+          raf = 0;
+          if (i.game) {
+            nap = window.setTimeout(() => { nap = 0; if (gl && !document.hidden) raf = requestAnimationFrame(loop); }, 250);
+          } else {
+            parked = true;
+          }
           return;
         }
         if (ms - lastDraw < gap) return;
@@ -457,11 +469,16 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       if (mantel) stageFrame.fn?.(still ? 12 : t, F, k);
     };
     const resume = () => {
-      if (!gl || !parked) return;
+      if (!gl || document.hidden) return;
+      if (nap) { clearTimeout(nap); nap = 0; }
+      if (!parked && raf) return;
       parked = false;
       last = performance.now();
       raf = requestAnimationFrame(loop);
     };
+    const onFocus = () => { focused = true; resume(); };
+    const onBlur = () => { focused = false; };
+    const onVis = () => { if (!document.hidden) resume(); };
     const onMotion = () => {
       still = !!motion?.matches;
       if (still) unflicker();
@@ -469,6 +486,9 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
     };
     motion?.addEventListener?.("change", onMotion);
     window.addEventListener("resize", resume);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVis);
     wakeFire = resume;
     raf = requestAnimationFrame(loop);
     return () => {
@@ -480,6 +500,9 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       canvas.removeEventListener("webglcontextrestored", restored);
       motion?.removeEventListener?.("change", onMotion);
       window.removeEventListener("resize", resume);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVis);
       if (wakeFire === resume) wakeFire = null;
       delete app.dataset.gl;
       delete app.dataset.turkey;

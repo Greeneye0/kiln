@@ -2,7 +2,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Download, ExternalLink, Info,
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as api from "../api/commands";
 import type { FeedAnnouncement, NoticeSeverity } from "../api/commands";
-import { useAppInfo, useDistribution, useSettings } from "../api/hooks";
+import { useAppInfo, useDistribution, useSettings, useWindowActive } from "../api/hooks";
 import {
   currentBuildVersion,
   filterAnnouncements,
@@ -75,10 +75,14 @@ export function LiveNoticeDock({ rootRef }: { rootRef: RefObject<HTMLDivElement>
   const [busyAction, setBusyAction] = useState<"install" | "restart" | "ack" | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
+  const windowActive = useWindowActive((s) => s.active);
+  const hasTimedAnnouncements = (statusFeed?.feed?.announcements?.length ?? 0) > 0;
   useEffect(() => {
+    if (!windowActive || !hasTimedAnnouncements) return;
+    setNowMs(Date.now());
     const id = setInterval(() => setNowMs(Date.now()), 30_000);
     return () => clearInterval(id);
-  }, []);
+  }, [windowActive, hasTimedAnnouncements]);
 
   const currentVersion = currentBuildVersion(info.data?.version, distribution === "direct" ? update?.beta : null);
   const channelFromSetting = distribution === "direct" ? settings.data?.updateChannel : null;

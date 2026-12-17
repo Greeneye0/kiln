@@ -182,11 +182,15 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   const refetchEngines = engines.refetch;
   const enginesOn = !!gameId && installed && hasEmf;
   useEffect(() => { if (bootWritten && enginesOn) void refetchEngines(); }, [bootWritten, enginesOn, refetchEngines]);
-  // mods made before the game's current update (mod_age, 0.2.0-dev.32.17): read again when the Library, the game folder's
-  // mods or the game's build change
+  // mods made before the game's current update (mod_age, 0.2.0-dev.32.17): read again when the Library contents, the
+  // game folder's mods or the game's build change (not merely when library_list refetches identical data)
+  const libSig = useMemo(
+    () => (lib.data ?? []).map((e) => `${e.kind}/${e.id}@${e.versions.map((v) => v.hash).join(",")}`).join("|"),
+    [lib.data],
+  );
   const foundRefs = useMemo(() => (found.data?.mods ?? []).map((m) => ({ kind: m.kind, path: m.path })), [found.data]);
   const age = useQuery({
-    queryKey: ["mod_age", gameId, lib.dataUpdatedAt, foundRefs, status.data?.steamBuild ?? null, status.data?.build?.sha256 ?? null],
+    queryKey: ["mod_age", gameId, libSig, foundRefs, status.data?.steamBuild ?? null, status.data?.build?.sha256 ?? null],
     queryFn: () => api.modAge(gameId!, foundRefs), enabled: !!gameId && !!lib.data,
   });
   const retained = useRetained((s) => (gameId ? s.byGame[gameId] : undefined));

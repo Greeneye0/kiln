@@ -203,17 +203,35 @@ export const useRuntimeChanges = create<RuntimeChanges>((set, get) => ({
 }));
 
 /** Refetches everything about a game (after install, activation, launch). */
-export function invalidateGame(qc: QueryClient, g: GameId) {
+export function invalidateGame(qc: QueryClient, g: GameId, opts?: { skipStatus?: boolean }) {
   // the game list too: an install's id changes once Kiln is installed (path hash -> receipt id)
   // (cook_plan: which mods need a cook follows the profile in the game and the game's build)
-  for (const k of [qk.games, qk.gameStatus(g), qk.launchState(g), qk.runtimeStatus(g), qk.active(g), qk.pending(g), qk.profiles, qk.saves(g), qk.saveSlots(g), qk.saveArchives(g), qk.profileSaves(g), qk.saveTransferSummary(g), qk.backups(g), ["cook_plan", g], ["launch_progress", g]])
-    qc.invalidateQueries({ queryKey: k });
+  const keys = [
+    qk.games,
+    ...(opts?.skipStatus ? [] : [qk.gameStatus(g)]),
+    qk.launchState(g), qk.runtimeStatus(g), qk.active(g), qk.pending(g), qk.profiles,
+    qk.saves(g), qk.saveSlots(g), qk.saveArchives(g), qk.profileSaves(g), qk.saveTransferSummary(g), qk.backups(g),
+    ["cook_plan", g], ["launch_progress", g],
+  ];
+  for (const k of keys) qc.invalidateQueries({ queryKey: k });
   // Drop cached archive slot occupancy immediately on activation/save changes so RestoreArchiveModal
   // never shows or confirms against another profile's slots while refetching.
   void qc.resetQueries({ queryKey: ["saves_archive_slots", g] });
   // Native compatibility follows this game's installed runtime, which an install or rollback can change without
   // changing its id. Keep other games' and unbound previews separate (the game is last in qk.resolve).
   qc.invalidateQueries({ queryKey: ["profile_resolve"], predicate: (q) => q.queryKey[3] === g });
+}
+
+/** Narrow invalidation for boot state-file events (boot.json, mods.json, native.json): avoids invalidating saves,
+ *  backups, archives, profiles and the game list up to 4x in rapid succession during a single game boot. */
+function invalidateBootFiles(qc: QueryClient, g: GameId, skipStatus: boolean) {
+  const keys = [
+    ...(skipStatus ? [] : [qk.gameStatus(g)]),
+    qk.launchState(g),
+    qk.runtimeStatus(g),
+    ["launch_progress", g],
+  ];
+  for (const k of keys) qc.invalidateQueries({ queryKey: k });
 }
 
 /** Mount once (the shell): backend events refresh queries. */
@@ -239,7 +257,11 @@ export function useBackendEvents() {
         qc.setQueryData<api.BootState | undefined>(qk.launchState(e.gameId), (old) => (old?.preferSystem32 ? { ...old, preferSystem32: null } : old));
       }
       if (e.status) qc.setQueryData(qk.gameStatus(e.gameId), e.status);
-      invalidateGame(qc, e.gameId);
+      if (e.kind === "boot" || e.kind === "mods" || e.kind === "native") {
+        invalidateBootFiles(qc, e.gameId, !!e.status);
+      } else {
+        invalidateGame(qc, e.gameId, { skipStatus: !!e.status });
+      }
     }));
     add(api.onKilnEvent("kiln://last-server", (e) => qc.invalidateQueries({ queryKey: qk.pending(e.gameId) })));
     // a profile written again after an edit, a change outside the launcher or at start-up: what it kept in the game

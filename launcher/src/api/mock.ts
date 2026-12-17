@@ -75,6 +75,9 @@ function reject(code: KilnError["code"], message: string, detail?: unknown): nev
  *  library. `?mock=empty`: the same, and Detect finds nothing. Anything else: the seeded launcher below. */
 const MODE = typeof location !== "undefined" ? new URLSearchParams(location.search).get("mock") : null;
 /** `?mock=no-steam` (a PC without Steam) starts as empty does: nothing found. */
+// An installed library before the first launch or multiplayer connection.
+// The default seed still exercises a refused connection and a failed boot.
+const READY = MODE === "ready";
 const FRESH = MODE === "fresh" || MODE === "empty" || MODE === "no-steam";
 /** `?dist=nexus`: the Nexus Mods build (app_info.distribution "nexus": no self-update; mockUpdate.ts answers
  *  "disabled"). Anything else: a direct build. */
@@ -287,6 +290,15 @@ function emfProblems(p: Profile): EmfDepProblem[] {
 const library: LibraryEntry[] = FRESH ? [] : MOD_KINDS.flatMap((kind) => [...seedMods[kind]].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   .map((m) => entryFor(kind, m, "2026-11-0" + (2 + (m.id.length % 3)) + "T09:00:00Z")));
 
+if (READY) {
+  const beastmaster = library.find((entry) => entry.id === "beastmaster")!.versions[0];
+  beastmaster.manifest = {
+    ...(beastmaster.manifest as object),
+    description: "Tame wild creatures and bring them along on expeditions. Choose how many can travel with you.",
+    changelog: [{ version: beastmaster.version, notes: ["Companions now follow you through fast travel.", "Improved pathfinding on steep terrain."] }],
+  };
+}
+
 /** `?kept=1`: Zoom Out's earlier version 0.1.0 is kept for a roll back (kiln_manage::kept), with a settings file. */
 const KEPT_SEED = typeof location !== "undefined" && new URLSearchParams(location.search).has("kept");
 if (KEPT_SEED) {
@@ -451,6 +463,14 @@ const profiles = new Map<string, Profile>(FRESH ? [] : [
     server: { id: "srv-4b8e2c", name: "Ember Isles", address: "203.0.113.7:15636" },
   }],
 ]);
+// The standard fixture deliberately pairs incompatible mods and a missing dependency.
+if (READY) {
+  const { mods } = profiles.get("ember-run")!;
+  mods.kiln = [pm("kiln", "new-items"), pm("kiln", "big-stacks"), pm("kiln", "weather-plus")];
+  mods.native = [pm("native", "creative-mode"), pm("native", "hud-tweaks"), pm("native", "free-cam")];
+  mods.eml = [pm("eml", "loot-tables-x")];
+}
+
 const activations: Record<string, Activation | null> = {};
 /** The profile the launcher remembers per game (`<data>/installs/<id>.active.json`): it outlives an uninstall of Kiln,
  *  a deliberate "No profile" clears it. */
@@ -912,7 +932,7 @@ const launched = new Set<string>();
 
 function bootFor(gameId: string): BootJson | null {
   const r = live(gameId);
-  if (!r && FRESH && !launched.has(gameId)) return null;
+  if (!r && (FRESH || READY) && !launched.has(gameId)) return null;
   if (r && noProxy) return null;
   const bootAt = r?.bootAt ?? (r ? r.at + 2500 : 0);
   if (!r || Date.now() < bootAt || r.mode === "vanilla") return r ? null : clone(bootExample as unknown as BootJson);
@@ -1070,7 +1090,7 @@ export function mockStopGame(gameId = "client-steam") {
 
 // <game>/kiln/state/last-server.json and dismissed.json, filtered like commands/modpack.rs (worth_showing_in; the mock's
 // game has no server id of its own, so only `hosted` says its own world).
-let lastServer: LastServer | null = FRESH ? null : clone(lastServerExample as unknown as LastServer);
+let lastServer: LastServer | null = FRESH || READY ? null : clone(lastServerExample as unknown as LastServer);
 const dismissedOffers: Record<string, string> = {};
 const dismissKey = (l: LastServer) => (l.modpack ? l.modpack.sha256 : `refused ${l.written}`);
 function pendingLastServer(): LastServer | null {
@@ -1626,7 +1646,7 @@ const runtimeInstallCalls: { version: string; options: Record<string, unknown> }
 // `?tabs=all`: every header tab shown by the player (Settings > General > Tabs, shell/navTabs.ts); absent: no choice yet,
 // the defaults (Catalog, Runtime, Conflicts and Community hidden)
 const TABS_Q = typeof location !== "undefined" ? new URLSearchParams(location.search).get("tabs") : null;
-let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, backUpSaves: true, updateCheck: true, animatedFire: true,
+let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, backUpSaves: true, updateCheck: true, animatedFire: true, newLook: false, newLookWebgl: false,
   addToActiveProfile: true, modFolderNotes: true, keepVersions: 1, removeReplacedVersions: false, trayOnClose: false, desktopNotifications: true,
   mcpEnabled: false,
   ...(TABS_Q === "all" ? { navTabs: Object.fromEntries(["catalog", "runtime", "logs", "doctor", "conflicts", "saves", "editor", "studio", "servers", "community"].map((id) => [id, true])) } : {}) };
@@ -4065,7 +4085,7 @@ function mockLibraryRemove(r: LibraryRef, force: boolean | string[]) {
 // ---------------------------------------------------------------- the game folder (kiln_manage::found)
 
 /** What a player extracted into the mock game folder. Kiln drops none of these there. */
-const gameFolder: { kind: ModKind | null; name: string; id: string | null; version: string | null; path: string; why?: string; wrong?: string }[] = FRESH ? [] : [
+const gameFolder: { kind: ModKind | null; name: string; id: string | null; version: string | null; path: string; why?: string; wrong?: string }[] = FRESH || READY ? [] : [
   { kind: "eml", name: "Hoarder's Helper", id: "HoardersHelper", version: "1.0.1", path: "mods/HoardersHelper" },
   { kind: "eml", name: "Less Dense Shroud Fog", id: "Less Dense Shroud Fog", version: "1.2.0", path: "mods/Less Dense Shroud Fog" },
   { kind: "greeneye", name: "Better Map", id: "better-map", version: "2.0.0", path: "greeneye/better-map" },

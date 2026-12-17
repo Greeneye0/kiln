@@ -29,7 +29,7 @@ export function parseCredits(md: string): { rows: Credit[]; notes: string[] } {
 
 /** The launcher's own third-party pieces and their licences (names stay as they are). */
 const launcherPieces = (t: TFunction): [string, string][] => [
-  ["Grenze Gotisch, Alegreya Sans, Alegreya Sans SC, Inconsolata", "SIL Open Font License 1.1"],
+  ["Fraunces, Grenze Gotisch, Alegreya Sans, Alegreya Sans SC, Inconsolata", "SIL Open Font License 1.1"],
   [t("about.lucideIcons"), "ISC"],
   ["React, TanStack Query, TanStack Virtual, zustand", "MIT"],
   ["Tauri", t("about.mitOrApache")],

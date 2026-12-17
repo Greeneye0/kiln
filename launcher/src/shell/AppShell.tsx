@@ -3,14 +3,20 @@
 // Play button, which shrinks to a pilot light in the corner while a sheet is up), toasts and the splash.
 // Mounts the backend event feeds once, the first run's game detection, the window-wide mod drop, the rows' right click
 // (ui/Menu.tsx) and the Install Kiln confirm.
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate, useNavigationType, useOutlet } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
+import { Activity, BookOpen, ChevronDown, Compass, FileText, Gamepad2, Info, Layers, Play, Search, Settings as SettingsIcon, ShieldAlert, Sparkles, Stethoscope, Users } from "lucide-react";
 import { useAppInfo, useBackendEvents, useNexusEnabled, useSettings } from "../api/hooks";
 import { isTauri } from "../api/commands";
 import { mockFallbackActive, useMockFallback } from "../api/fallback";
-import { Lockup, Skeleton, Splash, TaskTray, Toaster, useRowContextMenu, useTaskFeed } from "../ui";
+import { Lockup, Mark, Skeleton, Splash, TaskTray, Toaster, useRowContextMenu, useTaskFeed } from "../ui";
+import { glimmerProps } from "../ui/motion";
 import { GameArtAuto } from "../components/GameArt";
+import { switchUi } from "../deck/mode";
+import { CommandPalette, PALETTE_MOD, useCommandPalette } from "./CommandPalette";
+import { setNewLook, useFireEnabled, useNewLook } from "./newLook";
 import { UpdateTray } from "./UpdateNotice";
 import { LiveNoticeDock } from "./LiveNoticeDock";
 import { BetaMark, ChannelSwitchDialog } from "./ChannelSwitch";
@@ -26,11 +32,13 @@ import { ModUpdatesWatcher } from "./modUpdates";
 // the tray icon's menu and what it asks, the desktop notifications
 import { TrayHost } from "./TrayHost";
 import { InstallKilnModal, detectGames, useAutoDetect, useDetect, useInstallPrompt, useKilnInstall } from "./firstRun";
-import { clock, usePlayControl, type PlayControl } from "./play";
+import { ElapsedClock, PlayControlProvider, clock, usePlayControlSource, type PlayControl } from "./play";
 import { applyingWord } from "./applying";
 import { Stage, flatDrawing, stageInput, wakeStage, type Heat } from "./Stage";
 import { useSeason } from "./season";
-import { FestiveHearth, FestiveMantel, FestiveRim } from "./Festive";
+const FestiveHearth = lazy(() => import("./Festive").then((m) => ({ default: m.FestiveHearth })));
+const FestiveMantel = lazy(() => import("./Festive").then((m) => ({ default: m.FestiveMantel })));
+const FestiveRim = lazy(() => import("./Festive").then((m) => ({ default: m.FestiveRim })));
 import { reportFacts, reportFrames } from "./renderReport";
 import { startWords } from "./startProgress";
 import { useT } from "../i18n";
@@ -73,9 +81,117 @@ function useLinger<T>(value: T, show: boolean, ms: number): T | null {
   return show ? value : last.current;
 }
 
-function Header({ isPlay, ctl }: { isPlay: boolean; ctl: PlayControl }) {
+/** Streamlined core top-level tabs shown directly in the New Look capsule; diagnostics & secondary views sit inside Tools ▾. */
+const NEW_LOOK_TOOLS = new Set(["doctor", "logs", "runtime", "conflicts", "catalog", "community", "about"]);
+
+function ToolsMenu({ nexusEnabled, community, unread, active }: { nexusEnabled: boolean; community: boolean; unread: number; active: boolean }) {
+  const t = useT();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const loc = useLocation();
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<CSSProperties>({});
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const node = e.target as Node;
+      if (!wrapRef.current?.contains(node) && !menuRef.current?.contains(node)) setOpen(false);
+    };
+    const trigger = wrapRef.current?.querySelector("button");
+    const buttons = [...(menuRef.current?.querySelectorAll("button") ?? [])];
+    buttons[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Tab") {
+        setOpen(false);
+        trigger?.focus();
+        return;
+      }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const at = buttons.findIndex((b) => b === document.activeElement);
+      buttons[(at + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+    };
+    const onResize = () => setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open]);
+
+  const toggle = () => {
+    const r = wrapRef.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom + 8, left: Math.max(12, r.right - 238) });
+    setOpen((o) => !o);
+  };
+
+  const go = (to: string) => { setOpen(false); nav(to); };
+  const items: { to: string; title: string; desc: string; icon: ReactNode; extra?: ReactNode }[] = [
+    { to: "/doctor", title: t("nav.doctor"), desc: t("newLook.toolsDesc.health"), icon: <Stethoscope /> },
+    { to: "/logs", title: t("nav.logs"), desc: t("newLook.toolsDesc.logs"), icon: <FileText /> },
+    { to: "/runtime", title: t("nav.runtime"), desc: t("newLook.toolsDesc.runtime"), icon: <Layers /> },
+    { to: "/conflicts", title: t("nav.conflicts"), desc: t("newLook.toolsDesc.conflicts"), icon: <ShieldAlert /> },
+    { to: "/mods/order", title: t("mods.tabs.order"), desc: t("newLook.toolsDesc.order"), icon: <Activity /> },
+    { to: "/mods/engines", title: t("mods.tabs.engines"), desc: t("newLook.toolsDesc.engines"), icon: <Compass /> },
+    ...(nexusEnabled ? [{ to: "/catalog", title: t("nav.catalog"), desc: t("newLook.toolsDesc.catalog"), icon: <BookOpen /> }] : []),
+    ...(community ? [{ to: "/community", title: t("community.nav"), desc: t("newLook.toolsDesc.community"), icon: <Users />, extra: <NavCount /> }] : []),
+    { to: "/about", title: t("nav.about"), desc: t("newLook.aboutDesc"), icon: <Info /> },
+  ];
+
+  return (
+    <div ref={wrapRef} className="k-nl-tools-wrap">
+      <button
+        type="button"
+        className={"k-nl-tools-btn" + (open ? " open" : "") + (active ? " on" : "")}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={t("newLook.toolsAria")}
+        data-testid="newlook-tools-btn"
+        onClick={toggle}
+      >
+        <span>{t("newLook.tools")}</span>
+        {community && unread > 0 && <NavCount />}
+        <ChevronDown aria-hidden />
+      </button>
+      {open && createPortal(
+        <div ref={menuRef} className="k-nl-tools-menu" role="menu" aria-label={t("newLook.toolsAria")} style={pos}>
+          {items.map((it) => {
+            const on = loc.pathname === it.to || loc.pathname.startsWith(it.to + "/");
+            return (
+              <button key={it.to} type="button" role="menuitem" className={"k-nl-tools-item" + (on ? " on" : "")} title={it.desc} onClick={() => go(it.to)}>
+                {it.icon}
+                <span className="k-nl-tools-item-text">
+                  <span className="k-nl-tools-item-title">{it.title} {it.extra}</span>
+                </span>
+              </button>
+            );
+          })}
+          <div className="k-menu-sep" role="separator" />
+          <button type="button" role="menuitem" className="k-nl-tools-item" onClick={() => { setOpen(false); void setNewLook(qc, false); }}>
+            <Sparkles />
+            <span className="k-nl-tools-item-text">
+              <span className="k-nl-tools-item-title">{t("newLook.classicButton")}</span>
+            </span>
+          </button>
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}
+
+function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayControl; newLook: boolean; fire: boolean }) {
   const t = useT();
   const loc = useLocation();
+  const navTo = useNavigate();
+  const qc = useQueryClient();
   const info = useAppInfo();
   const fallback = useMockFallback();
   const nav = useRef<HTMLElement>(null);
@@ -84,62 +200,144 @@ function Header({ isPlay, ctl }: { isPlay: boolean; ctl: PlayControl }) {
   const community = useShown();
   const crucible = useCrucibleOn();
   const settings = useSettings();
+  const kiln = useKilnInstall(ctl.game);
   // a new reply from Kiln support brings a hidden Community tab back, with its count, until it is read
   const unread = useCommunity().data?.unread ?? 0;
   // the player's tabs (Settings > General > Tabs: shell/navTabs.ts), and the open page's own while it is open
-  const main = headerTabs(NAV_MAIN, {
+  const rawMain = headerTabs(NAV_MAIN, {
     choices: settings.data?.navTabs,
     available: (id) => (nexusEnabled || id !== "catalog") && (community || id !== "community") && (crucible || id !== "studio"),
     active: active?.id,
     calling: community && unread > 0 ? ["community"] : undefined,
   });
+  // In the New Look, keep the top bar focused on core primary workspaces while diagnostics/power tools live under Tools ▾
+  // (still showing any explicitly pinned tab so users never lose orientation).
+  const main = newLook
+    ? rawMain.filter((n) => !NEW_LOOK_TOOLS.has(n.id) || settings.data?.navTabs?.[n.id] === true)
+    : rawMain;
   const shownKey = main.map((n) => n.id).join(" ");
-  // the gold diamond sits under the active word (placed from its offset: words differ in width)
+  // Position the sliding gold diamond under the active nav item (both Classic underline and New Look capsule).
   useLayoutEffect(() => {
     const place = () => {
-      const b = nav.current?.querySelector<HTMLElement>(".k-navb.on");
+      const b = nav.current?.querySelector<HTMLElement>(".k-navb.on, .k-nl-tools-btn.on");
+      if (newLook && nav.current) nav.current.toggleAttribute("data-scroll", nav.current.scrollWidth > nav.current.clientWidth + 1);
       if (b && nav.current && nav.current.scrollWidth > nav.current.clientWidth) {
         b.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
-      nav.current?.style.setProperty("--dx", b ? `${(b.offsetLeft + b.offsetWidth / 2).toFixed(1)}px` : "-40px");
+      if (b && nav.current) {
+        const nr = nav.current.getBoundingClientRect();
+        const br = b.getBoundingClientRect();
+        const dx = br.left - nr.left + nav.current.scrollLeft + br.width / 2;
+        nav.current.style.setProperty("--dx", `${dx.toFixed(1)}px`);
+        nav.current.dataset.hasActive = "1";
+      } else if (nav.current) {
+        nav.current.style.setProperty("--dx", "-40px");
+        delete nav.current.dataset.hasActive;
+      }
     };
     place();
     window.addEventListener("resize", place);
     document.fonts?.ready.then(place).catch(() => {});
-    return () => window.removeEventListener("resize", place);
-  }, [active?.to, shownKey]);
+    const observer = newLook && typeof ResizeObserver !== "undefined" ? new ResizeObserver(place) : null;
+    if (nav.current) observer?.observe(nav.current);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", place); };
+  }, [active?.to, loc.pathname, shownKey, newLook]);
   const v = ctl.view;
   // a start that says what it does: its step, and the time left (else how far, in percent)
   const tl = ctl.timeline;
   const tw = tl ? startWords(tl) : null;
   const stepNow = tl?.running != null ? tl.steps[tl.running].label : t("shell.gameState.starting");
-  const word = tl && tw ? t("shell.appShell.headStart", { progress: tw.first ? t("shell.appShell.pct", { pct: tw.pct }) : tw.short, step: stepNow })
+  const word: ReactNode = tl && tw ? t("shell.appShell.headStart", { progress: tw.first ? t("shell.appShell.pct", { pct: tw.pct }) : tw.short, step: stepNow })
     : ctl.starting ? t("shell.gameState.starting") : v.phase === "running" || v.phase === "vanilla"
-    ? (ctl.elapsed !== null ? t("shell.appShell.labelTime", { label: v.label, time: clock(ctl.elapsed) }) : v.label)
+    ? (ctl.startedAt !== null ? <ElapsedClock since={ctl.startedAt} format={(sec) => t("shell.appShell.labelTime", { label: v.label, time: clock(sec) })} /> : v.label)
     : v.label;
   const tone = ctl.starting ? "ember" : v.phase === "running" ? (v.tone === "warn" ? "warn" : "ember") : v.phase === "vanilla" ? "info" : v.phase === "updating" ? "warn" : "idle";
   const mock = info.data?.mock || mockFallbackActive(fallback);
+
+  // Compact header Play button on non-Play pages in the New Look (replaces the corner pilot light when WebGL fire is off)
+  const headPlayAction = !ctl.game
+    ? () => void detectGames(qc)
+    : !ctl.installed && !ctl.running && !kiln.installing
+      ? (kiln.shroudforge ? () => navTo("/runtime") : () => useInstallPrompt.getState().show())
+      : ctl.canPlay
+        ? () => ctl.play("profile")
+        : null;
+  const headPlayLabel = !ctl.game ? t("shell.appShell.addGame") : !ctl.installed && !ctl.running ? t("common.install") : ctl.starting ? t("shell.gameState.starting") : t("nav.play");
+
+  const onSettings = loc.pathname === "/settings" || loc.pathname.startsWith("/settings/");
+  const isToolActive = !!active && (NEW_LOOK_TOOLS.has(active.id) || loc.pathname.startsWith("/mods") || loc.pathname === "/about");
+
   return (
     <header className="k-head">
-      <NavLink to="/" className="k-logo" aria-label={t("shell.appShell.logoAria")} title={info.data ? t("shell.appShell.logoTitle", { version: info.data.version }) : "Kiln"}><Lockup height={30} /></NavLink>
+      <NavLink to="/" className="k-logo" aria-label={t("shell.appShell.logoAria")} title={info.data ? t("shell.appShell.logoTitle", { version: info.data.version }) : "Kiln"}>
+        {newLook ? <><Mark size={42} /><span className="k-nl-wordmark">Kiln</span></> : <Lockup height={30} />}
+      </NavLink>
       <nav ref={nav} className="k-nav" aria-label={t("shell.appShell.navAria")}>
         {main.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.to === "/"} className={"k-navb" + (active?.to === n.to ? " on" : "")} aria-current={active?.to === n.to ? "page" : undefined}>
-            <span>{n.label}</span>{n.to === "/community" && <NavCount />}
+            <span>{newLook && n.id === "studio" ? t("studio.title") : n.label}</span>{n.to === "/community" && <NavCount />}
           </NavLink>
         ))}
-        {active && main.includes(active) && <span className="k-nav-dia" aria-hidden><i className="k-dia" /></span>}
+        {newLook && <ToolsMenu active={isToolActive && !main.includes(active)} nexusEnabled={nexusEnabled} community={community} unread={unread} />}
+        {((!newLook && active && main.includes(active)) || (newLook && ((active && main.includes(active)) || isToolActive))) && (
+          <span className="k-nav-dia" aria-hidden><i className="k-dia" /></span>
+        )}
       </nav>
       <div className="k-head-right">
         <UpdateTray />
         <TaskTray />
-        {NAV_SIDE.map((n) => (
+        {!newLook && NAV_SIDE.map((n) => (
           <NavLink key={n.to} to={n.to} className={({ isActive }) => "k-head-link" + (isActive ? " on" : "")}>{n.label}</NavLink>
         ))}
         {mock && <span className="k-mock-flag" title={info.data?.mock ? t("shell.appShell.browserMock") : t("shell.appShell.mockFor", { list: fallback.join(", ") })}>{t("shell.appShell.mock")}</span>}
         {info.data?.distribution !== "nexus" && <BetaMark />}
-        <span role="status" aria-live={tl ? "off" : undefined} className={`k-head-state k-tone-${tone}${tl ? " k-head-start" : ""}`} style={{ opacity: isPlay ? 0 : 1 }}
+        <span role="status" aria-live={tl ? "off" : undefined} data-quiet={newLook && v.phase === "stopped" && !tl || undefined} className={`k-head-state k-tone-${tone}${tl ? " k-head-start" : ""}`} style={{ opacity: isPlay ? 0 : 1 }}
           title={tw ? t("shell.appShell.lineLeft", { line: tw.line, left: tw.left }) : v.detail ?? undefined} data-testid="head-state">{word}</span>
+        {newLook && !isPlay && !fire && !ctl.running && (
+          <button
+            type="button"
+            className="k-nl-head-play"
+            disabled={!headPlayAction}
+            onClick={() => headPlayAction?.()}
+            {...glimmerProps(!!headPlayAction)}
+          >
+            <Play aria-hidden />
+            <span>{headPlayLabel}</span>
+          </button>
+        )}
+        {newLook && (
+          <>
+            <button
+              type="button"
+              className="k-nl-find"
+              aria-label={t("newLook.searchAria")}
+              title={t("newLook.searchPlaceholder")}
+              data-testid="command-palette-trigger"
+              onClick={() => useCommandPalette.getState().setOpen(true)}
+            >
+              <Search aria-hidden />
+              <kbd>{PALETTE_MOD}K</kbd>
+            </button>
+            <NavLink
+              to="/settings"
+              className={"k-nl-icon-btn" + (onSettings ? " on" : "")}
+              aria-label={t("nav.settings")}
+              title={t("nav.settings")}
+            >
+              <SettingsIcon aria-hidden />
+            </NavLink>
+            <button
+              type="button"
+              className="k-nl-icon-btn"
+              aria-label={t("newLook.deckMode")}
+              title={t("newLook.deckMode")}
+              data-testid="newlook-deck-btn"
+              onClick={() => switchUi(navTo, "deck")}
+            >
+              <Gamepad2 aria-hidden />
+            </button>
+          </>
+        )}
       </div>
     </header>
   );
@@ -155,38 +353,40 @@ function Mouth({ isPlay, ctl }: { isPlay: boolean; ctl: PlayControl }) {
   const kiln = useKilnInstall(ctl.game);
   const v = ctl.view;
   const name = ctl.profileName ?? "Enshrouded";
-  let word: string, sub: string, heat: Heat, act: (() => void) | null, aria: string;
+  let word: ReactNode, wordLen = 0, sub: string, heat: Heat, act: (() => void) | null, aria: string;
   if (!ctl.game && looking) {
-    word = t("shell.appShell.looking"); sub = t("shell.appShell.lookingSub"); heat = "unlit"; act = null; aria = t("shell.appShell.lookingAria");
+    word = t("shell.appShell.looking"); wordLen = String(word).length; sub = t("shell.appShell.lookingSub"); heat = "unlit"; act = null; aria = t("shell.appShell.lookingAria");
   } else if (!ctl.game) {
-    word = t("shell.appShell.addGame"); sub = t("shell.appShell.addGameSub"); heat = "unlit"; act = () => void detectGames(qc); aria = t("shell.appShell.addGameAria");
+    word = t("shell.appShell.addGame"); wordLen = String(word).length; sub = t("shell.appShell.addGameSub"); heat = "unlit"; act = () => void detectGames(qc); aria = t("shell.appShell.addGameAria");
   } else if (v.phase === "none") {
-    word = t("nav.play"); sub = t("shell.appShell.checkingGame"); heat = "unlit"; act = null; aria = t("shell.appShell.checkingGame");
+    word = t("nav.play"); wordLen = String(word).length; sub = t("shell.appShell.checkingGame"); heat = "unlit"; act = null; aria = t("shell.appShell.checkingGame");
   } else if (v.phase === "updating") {
-    word = t("shell.gameState.updating"); sub = t("shell.gameState.steamUpdating"); heat = "low"; act = null; aria = t("shell.gameState.steamUpdating");
+    word = t("shell.gameState.updating"); wordLen = String(word).length; sub = t("shell.gameState.steamUpdating"); heat = "low"; act = null; aria = t("shell.gameState.steamUpdating");
   } else if (!ctl.installed && !ctl.running && kiln.installing) {
-    word = t("shell.appShell.installing"); sub = t("shell.appShell.installSub"); heat = "low"; act = null; aria = t("shell.appShell.installingAria");
+    word = t("shell.appShell.installing"); wordLen = String(word).length; sub = t("shell.appShell.installSub"); heat = "low"; act = null; aria = t("shell.appShell.installingAria");
   } else if (!ctl.installed && !ctl.running) {
     // the main action of a first start: the install's confirm opens right here (ShroudForge's switch is typed, on Runtime)
-    word = t("common.install"); sub = t("shell.appShell.installSub"); heat = "idle"; aria = t("shell.appShell.installKiln");
+    word = t("common.install"); wordLen = String(word).length; sub = t("shell.appShell.installSub"); heat = "idle"; aria = t("shell.appShell.installKiln");
     act = kiln.shroudforge ? () => nav("/runtime") : () => useInstallPrompt.getState().show();
   } else if (ctl.timeline) {
     const tw = startWords(ctl.timeline);
-    word = t("shell.gameState.starting"); sub = tw.first ? tw.stepOf : tw.short; heat = "flare"; act = null;
+    word = t("shell.gameState.starting"); wordLen = String(word).length; sub = tw.first ? tw.stepOf : tw.short; heat = "flare"; act = null;
     aria = t("shell.appShell.startingAria", { line: tw.line, left: tw.left });
   } else if (ctl.starting) {
-    word = t("shell.gameState.starting"); sub = t("shell.play.waitingForKiln"); heat = "flare"; act = null; aria = t("shell.gameState.starting");
+    word = t("shell.gameState.starting"); wordLen = String(word).length; sub = t("shell.play.waitingForKiln"); heat = "flare"; act = null; aria = t("shell.gameState.starting");
   } else if (ctl.running) {
-    const time = ctl.elapsed !== null ? clock(ctl.elapsed) : v.label;
-    word = time; sub = v.label; heat = v.word === "safeIdle" ? "low" : "embers"; act = null;
-    aria = ctl.elapsed !== null ? t("shell.appShell.labelFor", { label: v.label, time }) : v.label;
+    const timeStr = ctl.elapsed !== null ? clock(ctl.elapsed) : v.label;
+    word = ctl.startedAt !== null ? <ElapsedClock since={ctl.startedAt} /> : v.label;
+    wordLen = timeStr.length;
+    sub = v.label; heat = v.word === "safeIdle" ? "low" : "embers"; act = null;
+    aria = ctl.elapsed !== null ? t("shell.appShell.labelFor", { label: v.label, time: timeStr }) : v.label;
   } else if (ctl.applying) {
     // (29.18) a profile is being applied to the game, whatever started it: Play waits for it (shell/applying.ts)
     const what = applyingWord(ctl.applying);
-    word = t("nav.play"); sub = what; heat = "low"; act = null;
+    word = t("nav.play"); wordLen = String(word).length; sub = what; heat = "low"; act = null;
     aria = ctl.applying.title ? t("shell.play.applyingAria", { what, title: ctl.applying.title }) : what;
   } else {
-    word = t("nav.play"); sub = ""; heat = "idle"; act = ctl.canPlay ? () => ctl.play("profile") : null; aria = t("shell.appShell.playName", { name });
+    word = t("nav.play"); wordLen = String(word).length; sub = ""; heat = "idle"; act = ctl.canPlay ? () => ctl.play("profile") : null; aria = t("shell.appShell.playName", { name });
   }
   stageInput.heat = heat;
   stageInput.hover = hot && !!act;
@@ -199,7 +399,7 @@ function Mouth({ isPlay, ctl }: { isPlay: boolean; ctl: PlayControl }) {
       onClick={() => act?.()} onMouseEnter={() => setHot(true)} onMouseLeave={() => setHot(false)} aria-label={aria} title={isPlay ? undefined : aria}>
       <span className="k-door-fire" aria-hidden />
       <span className="k-door-lab" aria-hidden>
-        <span className={"k-door-word" + (word.length > 6 ? " long" : "")}>{word}</span>
+        <span className={"k-door-word" + (wordLen > 6 ? " long" : "")}>{word}</span>
         {sub && <span className={"k-door-sub" + subTone}>{sub}</span>}
       </span>
     </button>
@@ -211,15 +411,14 @@ export function AppShell() {
   // the crash notice follows every run from the launcher's start, whichever page is open (community/crash.ts)
   useEffect(() => watchCrashes(), []);
   const info = useAppInfo();
-  const settings = useSettings();
-  // the WebGL fire, unless turned off (Settings, Appearance) or KILN_LAUNCHER_NO_WEBGL=1; decided once both are known
-  // (the splash covers that), so a machine set to the plain button never starts the fire
-  const fire = info.isFetched && settings.isFetched && !info.data?.noWebgl && settings.data?.animatedFire !== false;
+  const newLook = useNewLook();
+  // Classic: WebGL fire on unless turned off (animatedFire === false). New Look: OFF by default unless opted in (newLookWebgl === true).
+  const fire = useFireEnabled(newLook);
   // the seasons (season.ts), one at a time, looked at again every 10 minutes. Thanksgiving weekend: the fire roasts a
   // turkey; its greeting shows only while that fire burns (not with the fire off). The festive season (to 7 January): the
   // mantel over the mouth, snow in the fire, a garland on the sheets; the player can switch it off in Settings
   const season = useSeason();
-  const turkey = season === "turkey", festive = season === "festive";
+  const turkey = !newLook && season === "turkey", festive = season === "festive";
   const loc = useLocation();
   const outlet = useOutlet();
   useTaskFeed();
@@ -227,7 +426,7 @@ export function AppShell() {
   useAutoDetect();
   useRowContextMenu();
   const addMods = useAddMods();
-  const ctl = usePlayControl();
+  const ctl = usePlayControlSource();
   // browser-mock mode only (never in the app): tests start the game through this control's own start path, the one
   // Play uses (Play once with another profile has no button of its own yet)
   useEffect(() => {
@@ -236,9 +435,8 @@ export function AppShell() {
     w.__kilnPlay = ctl.play;
     return () => { delete w.__kilnPlay; };
   }, [ctl.play]);
-  const [minShown, setMinShown] = useState(false);
-  useEffect(() => { const timer = setTimeout(() => setMinShown(true), 650); return () => clearTimeout(timer); }, []);
-  const ready = minShown && (info.isSuccess || info.isError);
+  // Drop the splash as soon as app_info resolves (no artificial 650ms floor).
+  const ready = info.isSuccess || info.isError;
   const isPlay = loc.pathname === "/" || loc.pathname === "";
   stageInput.play = isPlay;
   // a new page starts over (an error in one does not stay); Settings' sections (/settings/<section>) are one page, whose
@@ -272,7 +470,7 @@ export function AppShell() {
   const torchOn = lit && !still && !flat;
   // the festive mantel and the threshold's diyas: not there while the fire burns (each of its frames would paint them
   // again on the CPU, about three times the Play page's own cost); with the fire off they are drawn once
-  const mantel = festive && !(flat && lit);
+  const mantel = !newLook && festive && !(flat && lit);
   // what the page sees of WebKit's drawing, into launcher.log (renderReport.ts): the facts once the splash is gone (the
   // fire decided by then), a frame sample on Play while the window is visible (tried again when it comes back)
   const litNow = useRef(lit);
@@ -299,29 +497,41 @@ export function AppShell() {
     const app = root.current, l = light.current;
     if (!torchOn || !app || !l) return;
     let frame = 0, x = 0, y = 0;
+    let rect = app.getBoundingClientRect();
+    const measure = () => { rect = app.getBoundingClientRect(); };
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(app);
+    window.addEventListener("resize", measure);
     const show = () => {
       frame = 0;
-      const b = app.getBoundingClientRect();
-      if (b.width) { stageInput.mx = ((x - b.left) / b.width) * 2 - 1; stageInput.my = 1 - ((y - b.top) / b.height) * 2; }
-      l.style.setProperty("--mx", `${x}px`);
-      l.style.setProperty("--my", `${y}px`);
-      if (!l.dataset.at) l.dataset.at = "1";
+      if (rect.width) { stageInput.mx = ((x - rect.left) / rect.width) * 2 - 1; stageInput.my = 1 - ((y - rect.top) / rect.height) * 2; }
+      if (!onPlay.current) {
+        l.style.setProperty("--mx", `${x}px`);
+        l.style.setProperty("--my", `${y}px`);
+        if (!l.dataset.at) l.dataset.at = "1";
+      }
     };
     const move = (e: MouseEvent) => {
       x = e.clientX; y = e.clientY;
       if (!frame) frame = requestAnimationFrame(show);
     };
-    app.addEventListener("mousemove", move);
-    return () => { app.removeEventListener("mousemove", move); cancelAnimationFrame(frame); };
+    app.addEventListener("mousemove", move, { passive: true });
+    return () => {
+      app.removeEventListener("mousemove", move);
+      window.removeEventListener("resize", measure);
+      ro?.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [torchOn]);
   // `t` changes with the language: the title follows it
   useEffect(() => { document.title = isPlay ? "Kiln" : t("shell.appShell.docTitle", { page: navFor(loc.pathname)?.label ?? "Kiln" }); }, [isPlay, loc.pathname, t]);
   return (
-    <div ref={root} className={"k-app" + (isPlay ? " is-play" : " is-sheet")} data-theme={festive ? "festive" : undefined}
+    <PlayControlProvider value={ctl}>
+    <div ref={root} className={"k-app" + (isPlay ? " is-play" : " is-sheet")} data-look={newLook ? "new" : undefined} data-theme={festive ? "festive" : undefined}
       data-render={info.data?.render?.mode === "software" ? "software" : flat ? "flat" : undefined}>
-      <div className="k-stage" aria-hidden><Stage root={root} key={fire ? (turkey ? "turkey" : festive ? "festive" : "fire") : "plain"} enabled={fire} turkey={turkey} festive={festive} onLit={setLit} /><div className="k-fall" /></div>
-      {mantel && <FestiveMantel />}
-      <Header isPlay={isPlay} ctl={ctl} />
+      <div className="k-stage" aria-hidden>{(!newLook || fire) && <Stage root={root} key={fire ? (turkey ? "turkey" : festive ? "festive" : "fire") : "plain"} enabled={fire} turkey={turkey} festive={festive} onLit={setLit} />}<div className="k-fall" /></div>
+      {mantel && <Suspense fallback={null}><FestiveMantel /></Suspense>}
+      <Header isPlay={isPlay} ctl={ctl} newLook={newLook} fire={fire} />
       <LiveNoticeDock rootRef={root} />
       <div className={"k-hero-layer" + (isPlay ? " on" : "")} aria-hidden={!isPlay}>
         {/* Thanksgiving weekend: a greeting on the wall over the mouth, lit by the fire (--fire, FIRE_READERS); a leaf */}
@@ -332,11 +542,12 @@ export function AppShell() {
         {/* leaves: the lit top edge (the flicker's --fire) and the torch (--mx, --my); nothing goes inside them */}
         <div className="k-sheet-rim" aria-hidden />
         <div ref={light} className="k-torch" aria-hidden />
-        {festive && <FestiveRim />}
+        {!newLook && festive && <Suspense fallback={null}><FestiveRim /></Suspense>}
         <div className="k-sheet-in">{sheet}</div>
       </main>
-      <Mouth isPlay={isPlay} ctl={ctl} />
-      {mantel && <FestiveHearth />}
+      {(!newLook || fire) && <Mouth isPlay={isPlay} ctl={ctl} />}
+      {mantel && <Suspense fallback={null}><FestiveHearth /></Suspense>}
+      <CommandPalette />
       <GameArtAuto />
       <DropAnywhere add={(p) => void addMods(p)} />
       <InstallKilnModal onAdd={(p, g) => void addMods(p, g)} />
@@ -357,5 +568,6 @@ export function AppShell() {
       <Toaster />
       <Splash done={ready} />
     </div>
+    </PlayControlProvider>
   );
 }

@@ -1,13 +1,14 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { X } from "lucide-react";
+import { MoreHorizontal, Settings, X } from "lucide-react";
 import * as api from "../../api/commands";
 import { KIND_NAME, KIND_SHORT, KIND_TONE } from "../../api/kinds";
 import type { ModUpdateStatus } from "../../api/updates";
 import { useT } from "../../i18n";
-import { ModIcon, iconRef } from "../../shell/modIcons";
+import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
 import { companionIssueNote, crossEngineNames, displayRows, rowLabel, type ModRow } from "../../shell/mods";
-import { UpdateBadge } from "../../shell/modUpdates";
-import { Badge, Button, IconButton, toast } from "../../ui";
+import { useNewLook } from "../../shell/newLook";
+import { availableUpdate, UpdateBadge } from "../../shell/modUpdates";
+import { Badge, Button, IconButton, Menu, toast, type MenuItem } from "../../ui";
 import { extractModDetails, hostOfUrl, safeExternalUrl } from "./details";
 import type { FolderOffer } from "./openFolder";
 import { IntegrationDetails } from "./IntegrationDetails";
@@ -42,6 +43,11 @@ export interface ModDetailsProps {
   updateStatus: ModUpdateStatus | undefined;
   nexusEnabled: boolean;
   actions?: ModDetailsActions;
+  inspector?: {
+    settings: { label: string; run: () => void } | null;
+    menu: () => MenuItem[];
+    onUse?: (ref: api.LibraryRef) => void;
+  };
   companion?: ModDetailsCompanion;
   /** Where the mod's folders are (pages/mods/openFolder.ts): Open folder, Open library copy, Open game folder. */
   folders?: FolderOffer;
@@ -64,6 +70,7 @@ export function ModDetails({
   updateStatus,
   nexusEnabled,
   actions,
+  inspector,
   companion,
   folders,
   onClose,
@@ -71,12 +78,13 @@ export function ModDetails({
   onOpenPath = api.appOpenPath,
 }: ModDetailsProps) {
   const t = useT();
-  const [changelogOpen, setChangelogOpen] = useState(false);
+  const newLook = useNewLook();
+  const [changelogOpen, setChangelogOpen] = useState(newLook);
   const titleId = useId();
 
   useEffect(() => {
-    setChangelogOpen(false);
-  }, [row.key]);
+    setChangelogOpen(newLook);
+  }, [row.key, newLook]);
 
   const info = extractModDetails(row, updateStatus, nexusEnabled);
   const paired = row.pairedCompanion ?? null;
@@ -113,6 +121,14 @@ export function ModDetails({
   };
 
   const openPath = (path: string, base?: string) => void onOpenPath(path, base).catch((e) => toast.error(e));
+  const offered = availableUpdate(updateStatus, row.entry?.version);
+  const description = info.description ? (
+    <p className="k-mod-detail-desc" data-testid="mod-details-description">{info.description}</p>
+  ) : info.found || !newLook ? (
+    <p className="k-mod-detail-empty" data-testid="mod-details-empty">
+      {info.found ? t("mods.details.foundEmpty") : t("mods.details.noDescription")}
+    </p>
+  ) : null;
   const folderButtons = folders && (folders.open || folders.library || folders.gameFolder);
 
   return (
@@ -132,23 +148,54 @@ export function ModDetails({
         onClick={onClose}
       />
       <div className="k-mod-detail-head">
-        <ModIcon kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} />
+        {newLook && actions?.toggle ? (
+          <IconSwitch kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} on={actions.toggle.on} name={displayTitle} onChange={() => actions.toggle!.onClick()} />
+        ) : (
+          <ModIcon kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} />
+        )}
         <div className="k-mod-detail-titlewrap">
           <h3 className="k-mod-detail-title" id={titleId}>{displayTitle}</h3>
           <div className="k-mod-detail-sub">
             {info.kind && (
-              <Badge tone={KIND_TONE[info.kind]} title={KIND_NAME[info.kind]}>
-                {KIND_SHORT[info.kind]}
-              </Badge>
+              <span className="k-mod-kind" data-engine={info.kind}>
+                <Badge tone={KIND_TONE[info.kind]} title={KIND_NAME[info.kind]}>
+                  {KIND_SHORT[info.kind]}
+                </Badge>
+              </span>
             )}
             {info.version && <span className="k-mono k-mod-detail-ver">{info.version}</span>}
+            {newLook && actions?.toggle && (
+              <span className={"k-d6-detail-state " + (actions.toggle.on ? "on" : "off")}>
+                {actions.toggle.on ? t("newLook.enabled") : t("newLook.disabled")}
+              </span>
+            )}
             {info.found && <Badge tone="idle">{t("mods.order.gameFolder")}</Badge>}
-            <UpdateBadge status={updateStatus} installed={row.entry?.version} />
+            {(!newLook || !offered) && <UpdateBadge status={updateStatus} installed={row.entry?.version} />}
           </div>
         </div>
       </div>
 
-      {(actions?.toggle || actions?.remove) && (
+      {newLook && offered && (
+        <div className="k-d6-upd-strip">
+          <span>{updateStatus.candidateVersion ? t("newLook.updateAvailable", { version: updateStatus.candidateVersion }) : t("mods.list.updates")}</span>
+          <UpdateBadge status={updateStatus} installed={row.entry?.version} onUse={inspector?.onUse} />
+        </div>
+      )}
+
+      {newLook && description}
+      {inspector ? (
+        <div className="k-mod-detail-actions" role="group" aria-labelledby={titleId} data-testid="mod-details-actions">
+          {inspector.settings && (
+            <Button variant="secondary" onClick={inspector.settings.run}><Settings size={16} aria-hidden />{inspector.settings.label}</Button>
+          )}
+          {actions?.toggle && (
+            <Button variant="secondary" data-testid="mod-details-toggle" onClick={actions.toggle.onClick}>
+              {actions.toggle.on ? t("mods.details.turnOff") : t("mods.details.turnOn")}
+            </Button>
+          )}
+          <Menu label={t("mods.list.moreFor", { name: displayTitle })} icon={<MoreHorizontal />} items={inspector.menu} variant="secondary" />
+        </div>
+      ) : (actions?.toggle || actions?.remove) && (
         // a group named by the title: a screen reader says whose Turn off and Remove these are
         <div className="k-mod-detail-actions" role="group" aria-labelledby={titleId} data-testid="mod-details-actions">
           {actions.toggle && (
@@ -164,7 +211,7 @@ export function ModDetails({
         </div>
       )}
 
-      {folderButtons && (
+      {!inspector && folderButtons && (
         <div className="k-mod-detail-actions" role="group" aria-label={t("mods.details.foldersLabel")} data-testid="mod-details-folders">
           {folders.open && (
             <Button size="s" variant="secondary" data-testid="mod-details-open-folder" title={t("mods.list.openFolderHint")}
@@ -186,13 +233,7 @@ export function ModDetails({
         </div>
       )}
 
-      {info.description ? (
-        <p className="k-mod-detail-desc" data-testid="mod-details-description">{info.description}</p>
-      ) : (
-        <p className="k-mod-detail-empty" data-testid="mod-details-empty">
-          {info.found ? t("mods.details.foundEmpty") : t("mods.details.noDescription")}
-        </p>
-      )}
+      {!newLook && description}
 
       {paired && pairedInfo && (
         <section className="k-mod-detail-companion" data-testid="mod-details-companion" data-companion-key={paired.key}>
@@ -416,10 +457,12 @@ export function ModDetails({
           <div className="k-mod-detail-notes">
             {info.changelog.map((entry, entryIdx) => (
               <div key={`${entry.version}-${entry.date ?? ""}-${entryIdx}`} className="k-mod-detail-entry">
-                <div className="k-mod-detail-entry-head">
-                  <span className="k-mono">{entry.version}</span>
-                  {entry.date && <span className="k-mod-detail-entry-date">{entry.date}</span>}
-                </div>
+                {(!newLook || entryIdx > 0 || entry.date) && (
+                  <div className="k-mod-detail-entry-head">
+                    {(!newLook || entryIdx > 0) && <span className="k-mono">{entry.version}</span>}
+                    {entry.date && <span className="k-mod-detail-entry-date">{entry.date}</span>}
+                  </div>
+                )}
                 <ul>
                   {entry.notes.map((note, idx) => (
                     <li key={idx}>{note}</li>

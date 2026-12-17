@@ -11,12 +11,12 @@ import { acknowledgedLabel, partitionClashes } from "../shell/foreignClash";
 import { Banner, Button, Modal, fmtAgo, toast } from "../ui";
 import { DeckButton, Dialog, Row } from "../deck/ui";
 
-export function useForeignClashes(game: api.GameInstall | null, mods: ReturnType<typeof useMods>) {
+export function useForeignClashes(game: api.GameInstall | null, mods: ReturnType<typeof useMods>, enabled = true) {
   const pid = mods.profileId;
   return useQuery({
     queryKey: ["foreign_clashes", game?.id, pid, mods.profile?.generation],
     queryFn: () => api.foreignClashes(pid!, game!.id),
-    enabled: !!game && !!pid && mods.installed,
+    enabled: enabled && !!game && !!pid && mods.installed,
     refetchInterval: usePoll(GAME_POLL_MS),
   });
 }
@@ -120,7 +120,7 @@ export function AcknowledgedClashesModal({
   const t = useT();
   const qc = useQueryClient();
   const pid = mods.profileId;
-  const query = useForeignClashes(game, mods);
+  const query = useForeignClashes(game, mods, open);
   const acknowledged = query.data?.acknowledged ?? [];
   const clashes = query.data?.clashes ?? [];
   const unack = useMutation({

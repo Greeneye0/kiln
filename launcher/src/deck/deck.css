@@ -26,6 +26,7 @@
 .deck-top { position: relative; z-index: 2; display: grid; grid-template-columns: 7rem minmax(0, 1fr) 13rem; gap: .5rem; align-items: center; padding: 0 1.5rem;
   box-shadow: inset 0 -1px 0 var(--k-line); background: linear-gradient(rgba(8, 5, 4, .7), rgba(8, 5, 4, .2)); }
 .deck-logo img { height: 1.875rem !important; width: auto !important; }
+.deck-tabs-shell { display: flex; justify-content: center; align-items: center; gap: .125rem; min-width: 0; }
 .deck-tabs { display: flex; justify-content: center; align-items: center; gap: .125rem; }
 .deck-tab { position: relative; height: 4.5rem; padding: 0 .5rem; border: 0; background: none; font-family: var(--k-font-label) !important; font-weight: 500;
   font-size: 1.375rem; color: var(--k-text-2) !important; white-space: nowrap; transition: color .15s; }
@@ -257,3 +258,840 @@
 .deck-license { margin: 0; max-height: 18rem; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--k-font-mono); font-size: 1rem; line-height: 1.45; color: var(--k-text-1); background: var(--k-well); padding: .75rem 1rem; border-radius: .5rem; }
 /* the upscaler's rows (Upscaler.tsx): their lines wrap (several sentences); a long one-line sub would widen the screen */
 .deck-row-sub .deck-wrap { white-space: normal; }
+.deck-btn-inline { display: inline-flex; align-items: center; gap: .5rem; }
+
+/* Shared banners inside Deck mode (SfSelfHostedNotice, EmlRNotice, ShroudlinkNotice, ForeignClashNotice):
+   scale cleanly in rem with the Deck frame in both Classic and New Look. */
+.deck .k-banner { padding: .625rem 1rem; border-radius: .625rem; gap: .375rem 1rem; font-size: 1.125rem; line-height: 1.35; }
+.deck .k-banner-title { font-size: 1.1875rem; }
+.deck .k-banner-fold, .deck .k-banner .k-link { font-size: 1.125rem; }
+.deck .k-banner .deck-btn { min-height: 2.75rem; font-size: 1.125rem; padding: 0 1.125rem; }
+
+/* Software & flat renderers (BOTH Classic and New Look): disable infinite CPU animations and heavy drop-shadow chains. */
+.deck[data-render="flat"] .deck-row.lit .deck-flame i,
+.deck[data-render="software"] .deck-row.lit .deck-flame i,
+.deck[data-render="flat"] .deck-mouth-fire,
+.deck[data-render="software"] .deck-mouth-fire,
+.deck[data-render="flat"] .deck-mouth.heat-flare .deck-mouth-fire,
+.deck[data-render="software"] .deck-mouth.heat-flare .deck-mouth-fire {
+  animation: none;
+}
+.deck[data-render="flat"] .deck-mouth:focus,
+.deck[data-render="software"] .deck-mouth:focus {
+  filter: none;
+  outline: .1875rem solid var(--k-gold-400) !important;
+  outline-offset: .1875rem;
+}
+.deck[data-render="flat"] .deck-mouth-ring,
+.deck[data-render="software"] .deck-mouth-ring,
+.deck[data-render="flat"] .k-mod-switch.on .k-mod-icon,
+.deck[data-render="software"] .k-mod-switch.on .k-mod-icon {
+  filter: none;
+}
+
+/* Non-focusable small-caps section dividers (Settings & ModDetailsDialog) */
+.deck-sec-head {
+  flex: none;
+  margin: .75rem 0 .125rem;
+  padding: 0 .25rem .375rem;
+  border-bottom: 1px solid var(--k-line);
+  font-family: var(--k-font-ui);
+  font-size: .875rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--k-gold-400);
+}
+.deck-sec-head:first-child { margin-top: 0; }
+
+/* ========================================================================
+   OPT-IN HEARTH DUSK DIRECTION 6 STEAM DECK UI (.deck[data-look="new"])
+   Unified with Desktop Direction 6: sculpted dark Kiln Mouth arch, capsule LB/RB
+   nav with gold diamond, two-column Home + Active Loadout, backlit IconSwitch
+   medallions, and crisp gold controller focus ring.
+   ======================================================================== */
+.deck[data-look="new"] {
+  /* Inherit the desktop palette and type from :root[data-look="new"]. */
+  --k-gold-400: #ffd173;
+  grid-template-rows: 5rem minmax(0, 1fr) 3.5rem;
+  background: var(--k-bg-0);
+  color: var(--k-text-0);
+  font-family: var(--k-font-ui);
+}
+
+.deck[data-look="new"] .deck-glow {
+  background:
+    radial-gradient(ellipse at 22% 66%, rgba(38, 22, 15, .42), transparent 60%),
+    linear-gradient(180deg, rgba(33, 26, 22, .38), transparent 10rem);
+}
+
+/* Crisp 2.5px luminous gold gamepad focus ring (clearly distinct from orange Play) */
+.deck[data-look="new"] :focus {
+  outline: .15625rem solid #ffd173;
+  outline-offset: .125rem;
+  box-shadow: 0 0 1rem rgba(255, 169, 40, .18);
+}
+
+/* ---------------------------------------------------------------- Top Capsule Bar */
+.deck[data-look="new"] .deck-top {
+  grid-template-columns: 9.5rem minmax(0, 1fr) 9.5rem;
+  gap: 1rem;
+  padding: 0 2rem;
+  background: linear-gradient(rgba(33, 26, 22, .45), rgba(15, 13, 12, .78));
+  box-shadow: inset 0 -1px 0 var(--k-line);
+}
+.deck[data-look="new"][data-gl] .deck-top {
+  background: rgba(15, 13, 12, .72);
+}
+.deck[data-look="new"] .deck-logo {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: .625rem;
+}
+.deck[data-look="new"] .deck-logo img {
+  height: 2.625rem !important;
+  width: 2.625rem !important;
+}
+.deck[data-look="new"] .deck-nl-wordmark {
+  font-family: var(--k-font-display);
+  font-weight: 560;
+  font-size: 1.875rem;
+  line-height: 1;
+  letter-spacing: -.035em;
+  color: var(--k-text-0);
+}
+
+.deck[data-look="new"] .deck-tabs-shell {
+  gap: .875rem;
+  justify-content: center;
+  min-width: 0;
+}
+.deck[data-look="new"] .deck-tabs {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .125rem;
+  padding: .25rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .03);
+  border: 1px solid rgba(255, 220, 187, .16);
+  overflow: visible;
+}
+.deck[data-look="new"] .deck-tab {
+  height: 2.625rem;
+  padding: 0 1.0625rem;
+  border-radius: 999px;
+  font-family: var(--k-font-ui) !important;
+  font-weight: 460;
+  font-size: 1.0625rem;
+  letter-spacing: 0;
+  color: var(--k-text-1) !important;
+  transition: color .16s ease, background .16s ease, box-shadow .16s ease;
+}
+.deck[data-look="new"] .deck-tab.on {
+  color: #ffcf9c !important;
+  font-weight: 560;
+  background: linear-gradient(#69391f, #482817);
+  box-shadow: inset 0 0 0 1px rgba(251, 162, 99, .34), inset 0 1px rgba(255, 217, 175, .16);
+}
+.deck[data-look="new"] .deck-tab-dia {
+  bottom: -.0625rem;
+  transition: transform .28s cubic-bezier(.22, 1, .36, 1);
+}
+.deck[data-look="new"] .deck-tab-dia i {
+  width: .53125rem;
+  height: .53125rem;
+  background: #ffcb70;
+  box-shadow: 0 0 .5625rem rgba(255, 148, 43, .65);
+}
+.deck[data-look="new"] .deck-state {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .3125rem .75rem;
+  border-radius: 999px;
+  border: 1px solid var(--k-line);
+  background: rgba(255, 255, 255, .03);
+  font-family: var(--k-font-mono);
+  font-size: .9375rem;
+  font-weight: 500;
+}
+.deck[data-look="new"] .deck-state::before {
+  content: "";
+  width: .45rem;
+  height: .45rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.deck[data-look="new"] .deck-state.deck-state-quiet {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- Screen Shell & Shared Primitives */
+.deck[data-look="new"] .deck-main {
+  padding: 1.125rem 1.75rem 1.25rem;
+}
+.deck[data-look="new"] .deck-title {
+  font-family: var(--k-font-display);
+  font-weight: 560;
+  font-size: 2.75rem;
+  line-height: 1.04;
+  letter-spacing: -.03em;
+  background-image: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  color: var(--k-text-0);
+}
+.deck[data-look="new"] .deck-say {
+  font-size: 1.1875rem;
+  color: var(--k-text-2);
+}
+.deck[data-look="new"] .deck-label {
+  font-family: var(--k-font-ui);
+  font-size: .875rem;
+  font-weight: 650;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--k-text-2);
+}
+
+/* Secondary-screen hairline rows & buttons */
+.deck[data-look="new"] .deck-row {
+  min-height: 4.625rem;
+  padding: .75rem 1.25rem;
+  border: 1px solid var(--k-line);
+  border-radius: .875rem;
+  background: linear-gradient(155deg, #221c18, #181412 52%);
+  box-shadow: inset 0 1px rgba(255, 204, 156, .12);
+  transition: background .14s ease, border-color .14s ease;
+}
+.deck[data-look="new"] .deck-row:focus {
+  background: linear-gradient(105deg, rgba(88, 49, 29, .5), rgba(72, 41, 24, .28));
+  border-color: rgba(255, 209, 115, .55);
+}
+.deck[data-look="new"] .deck-row.dim .deck-row-title {
+  color: #cdbfb5;
+}
+.deck[data-look="new"] .deck-row-title {
+  font-size: 1.25rem;
+  font-weight: 560;
+}
+.deck[data-look="new"] .deck-row-sub {
+  font-size: 1rem;
+  color: var(--k-text-2);
+}
+
+.deck[data-look="new"] .deck-btn {
+  min-height: 3.125rem;
+  padding: 0 1.25rem;
+  border: 1px solid rgba(255, 224, 192, .17);
+  border-radius: .6875rem;
+  background: linear-gradient(rgba(255, 255, 255, .05), rgba(255, 255, 255, .016));
+  box-shadow: none;
+  font-family: var(--k-font-ui) !important;
+  font-weight: 560 !important;
+  font-size: 1.0625rem;
+  letter-spacing: 0;
+  color: #efdfd0;
+}
+.deck[data-look="new"] .deck-btn:focus {
+  background: rgba(255, 255, 255, .08);
+  border-color: rgba(255, 209, 115, .75);
+}
+.deck[data-look="new"] .deck-btn.primary {
+  background: linear-gradient(#ff984e, #ff701f 92%);
+  border-color: #ffa25b;
+  color: #240e03 !important;
+  font-weight: 680 !important;
+  box-shadow: inset 0 1px rgba(255, 212, 165, .6), 0 .25rem 1rem rgba(255, 100, 25, .24);
+}
+.deck[data-look="new"] .deck-btn.on {
+  background: linear-gradient(#69391f, #482817);
+  border-color: rgba(251, 162, 99, .4);
+  color: #ffcf9c;
+  box-shadow: inset 0 1px rgba(255, 217, 175, .16);
+}
+.deck[data-look="new"] .deck-btn.danger {
+  border-color: rgba(255, 125, 102, .6);
+  color: var(--k-err) !important;
+}
+
+.deck[data-look="new"] .deck-facts,
+.deck[data-look="new"] .deck-block {
+  border: 1px solid rgba(255, 213, 177, .14);
+  border-radius: 1rem;
+  background: linear-gradient(155deg, #241d18, #191513 50%, #161311);
+  box-shadow: inset 0 1px rgba(255, 204, 156, .13);
+}
+.deck[data-look="new"] .deck-facts dt {
+  font-family: var(--k-font-ui);
+  font-size: .8125rem;
+  font-weight: 650;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--k-text-2);
+}
+.deck[data-look="new"] .deck-facts dd { font-size: 1.1875rem; color: var(--k-text-0); }
+.deck[data-look="new"] .k-banner {
+  border: 1px solid var(--k-line-strong);
+  border-radius: .875rem;
+  background: rgba(26, 21, 19, .95);
+  box-shadow: inset 0 1px rgba(255, 204, 156, .12);
+}
+.deck[data-look="new"] .deck-dialog {
+  border: 1px solid rgba(255, 220, 187, .2);
+  border-radius: 1.125rem;
+  background: linear-gradient(155deg, #241d18, #171412 52%);
+  box-shadow: 0 1.75rem 5rem rgba(0, 0, 0, .74), inset 0 1px rgba(255, 204, 156, .16);
+}
+.deck[data-look="new"] .deck-dialog-title {
+  font-family: var(--k-font-display);
+  font-weight: 560;
+  font-size: 2.125rem;
+  letter-spacing: -.025em;
+  color: var(--k-text-0);
+}
+.deck[data-look="new"] .deck-veil { background: rgba(9, 8, 12, .78); }
+.deck[data-look="new"] .deck-toast {
+  border: 1px solid var(--k-line-strong);
+  background: #1c1714;
+  box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, .6), inset 0 1px rgba(255, 204, 156, .12);
+}
+.deck[data-look="new"] .deck-hints {
+  background: #181412;
+  box-shadow: inset 0 1px 0 var(--k-line);
+  padding: 0 1.75rem;
+}
+.deck[data-look="new"] .deck-hint {
+  font-family: var(--k-font-ui) !important;
+  font-size: 1.0625rem;
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------- Direction 6 Steam Deck Home */
+.deck[data-look="new"] .deck-d6-home {
+  gap: 0;
+}
+.deck[data-look="new"] .deck-d6-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 28.75rem minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: stretch;
+}
+.deck[data-look="new"] .deck-d6-card {
+  border: 1px solid rgba(255, 213, 177, .16);
+  border-radius: 1.25rem;
+  background: linear-gradient(155deg, #251e19, #1b1714 46%, #171412);
+  box-shadow: inset 0 1px rgba(255, 204, 156, .15), 0 .75rem 2rem rgba(0, 0, 0, .24);
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.deck[data-look="new"] .deck-d6-grid.setup {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 31.25rem);
+  max-height: 34rem;
+  margin: auto;
+}
+.deck[data-look="new"] .setup .deck-d6-command {
+  padding-bottom: 1.5rem;
+}
+.deck[data-look="new"] .setup .deck-d6-play + button { margin-top: 1rem; }
+
+/* Left Command Card (Deck) */
+.deck[data-look="new"] .deck-d6-command {
+  display: flex;
+  flex-direction: column;
+  padding: 0 1.5rem .5rem;
+  background: var(--k-hearth);
+}
+.deck[data-look="new"] .deck-d6-hero {
+  position: relative;
+  flex: 1 1 10rem;
+  min-height: 5.5rem;
+  container: hearth / size;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  text-align: center;
+  margin: 0 -1.5rem;
+  padding: 0 1.5rem;
+  overflow: hidden;
+}
+.deck[data-look="new"] .deck-d6-hero .k-d6-arch {
+  width: 100%;
+  height: clamp(55cqw, 102%, 82cqw);
+}
+.deck[data-look="new"] .deck-d6-hero .deck-name {
+  position: relative;
+  z-index: 2;
+  margin: 0 0 9cqh;
+  font-family: var(--k-font-display);
+  font-weight: 560;
+  font-size: 2.75rem;
+  line-height: 1;
+  letter-spacing: -.032em;
+  background-image: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  color: #f8eee2;
+  text-shadow: 0 .1875rem .75rem rgba(23, 12, 6, .85);
+}
+.deck[data-look="new"] .deck-d6-alert {
+  margin: 0 0 .5rem;
+  font-size: .95rem;
+  color: var(--k-text-1);
+}
+
+.deck[data-look="new"] .deck-d6-play {
+  width: 100%;
+  min-height: 4rem;
+  padding: .625rem 1.25rem;
+  border-radius: .75rem;
+  border: 1px solid #ffa25b;
+  background: linear-gradient(#ff984e, #ff701f 92%);
+  color: #240e03;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .15rem;
+  box-shadow:
+    inset 0 1px rgba(255, 212, 165, .6),
+    inset 0 -2px rgba(172, 56, 4, .34),
+    0 .1875rem 1rem rgba(255, 100, 25, .24),
+    0 -1.125rem 3.5rem rgba(228, 90, 21, .16);
+  flex: none;
+}
+.deck[data-look="new"] .deck-d6-play-main {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .625rem;
+  font-size: 1.5rem;
+  font-weight: 680;
+  line-height: 1.1;
+}
+.deck[data-look="new"] .deck-d6-play-sub {
+  font-size: .9375rem;
+  font-weight: 500;
+  opacity: .86;
+}
+.deck[data-look="new"] .deck-d6-play.parked {
+  background: linear-gradient(rgba(255, 255, 255, .06), rgba(255, 255, 255, .02));
+  border-color: var(--k-line-strong);
+  color: var(--k-text-0);
+  box-shadow: inset 0 1px rgba(255, 204, 156, .12);
+}
+.deck[data-look="new"] .deck-d6-play.running,
+.deck[data-look="new"] .deck-d6-play.starting {
+  background: linear-gradient(125deg, rgba(255, 112, 31, .22), rgba(33, 25, 20, .94));
+  border-color: rgba(255, 152, 78, .5);
+  color: #ffcf9c;
+  box-shadow: inset 0 1px rgba(255, 204, 156, .16);
+}
+
+/* Segmented Profile Track (Deck) */
+.deck[data-look="new"] .deck-d6-profiles {
+  display: flex;
+  align-items: center;
+  gap: .125rem;
+  margin: 1rem 0 .875rem;
+  padding: .25rem;
+  border-radius: .75rem;
+  border: 1px solid rgba(255, 220, 187, .16);
+  background: rgba(14, 11, 9, .48);
+  flex: none;
+}
+.deck[data-look="new"] .deck-d6-profile-seg {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 2.625rem;
+  padding: 0 .375rem;
+  border: 0;
+  border-radius: .5rem;
+  background: transparent;
+  color: var(--k-text-1);
+  font-size: 1rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.deck[data-look="new"] .deck-d6-profile-seg > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deck[data-look="new"] .deck-d6-profile-seg.on {
+  flex-grow: 1.25;
+  color: #ffcf9c;
+  font-weight: 560;
+  background: linear-gradient(#69391f, #482817);
+  box-shadow: inset 0 0 0 1px rgba(251, 162, 99, .34), inset 0 1px rgba(255, 217, 175, .16);
+}
+
+/* Aligned 3-Row Status & Action Stack (Deck) */
+.deck[data-look="new"] .deck-d6-stats {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+}
+.deck[data-look="new"] .deck-d6-stat-btn {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  height: 3.75rem;
+  padding: 0 .25rem;
+  border: 0;
+  border-top: 1px solid var(--k-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--k-text-0);
+  font-size: 1rem;
+  font-weight: 500;
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+}
+.deck[data-look="new"] .deck-d6-stat-btn:focus {
+  border-radius: .5rem;
+  background: rgba(255, 255, 255, .04);
+}
+.deck[data-look="new"] .deck-d6-dot {
+  display: block;
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  margin: 0 .5625rem;
+  flex: none;
+}
+.deck[data-look="new"] .deck-d6-dot.ok { background: var(--k-ok); box-shadow: 0 0 .625rem rgba(112, 255, 173, .55); }
+.deck[data-look="new"] .deck-d6-dot.warn { background: var(--k-warn); box-shadow: 0 0 .625rem rgba(255, 183, 78, .55); }
+.deck[data-look="new"] .deck-d6-dot.err { background: var(--k-err); box-shadow: 0 0 .625rem rgba(255, 125, 102, .55); }
+.deck[data-look="new"] .deck-d6-crucible-mark {
+  width: 1.75rem;
+  height: 1.75rem;
+  object-fit: contain;
+  flex: none;
+}
+.deck[data-look="new"] .deck-d6-stat-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .5rem;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.deck[data-look="new"] .deck-d6-stat-label code {
+  font-size: .875rem;
+  color: var(--k-text-2);
+}
+.deck[data-look="new"] .deck-d6-stat-val {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  font-size: .9375rem;
+  color: var(--k-text-2);
+  white-space: nowrap;
+  flex: none;
+}
+.deck[data-look="new"] .deck-d6-stat-val.ok { color: var(--k-ok); }
+.deck[data-look="new"] .deck-d6-stat-val.warn { color: var(--k-warn); }
+.deck[data-look="new"] .deck-d6-stat-val.err { color: var(--k-err); }
+.deck[data-look="new"] .deck-d6-stat-val.gold,
+.deck[data-look="new"] .deck-d6-stat-val .gold { color: var(--k-ember-300); }
+
+/* Right Active Loadout Card (Deck Home) */
+.deck[data-look="new"] .deck-d6-load {
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem 1.25rem .75rem;
+}
+.deck[data-look="new"] .deck-d6-load-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-bottom: .875rem;
+  flex: none;
+}
+.deck[data-look="new"] .deck-d6-load-titlewrap {
+  display: flex;
+  align-items: baseline;
+  gap: .75rem;
+  min-width: 0;
+}
+.deck[data-look="new"] .deck-d6-load-titlewrap h2 {
+  margin: 0;
+  font-family: var(--k-font-display);
+  font-weight: 560;
+  font-size: 1.625rem;
+  line-height: 1.1;
+  letter-spacing: -.03em;
+  color: var(--k-text-0);
+}
+.deck[data-look="new"] .deck-d6-lit {
+  font-size: .9375rem;
+  color: var(--k-text-2);
+  white-space: nowrap;
+}
+.deck[data-look="new"] .deck-d6-load-tools {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex: none;
+}
+.deck[data-look="new"] .deck-d6-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  height: 2.625rem;
+  padding: 0 .875rem;
+  border-radius: .5625rem;
+  border: 1px solid rgba(255, 224, 192, .17);
+  background: linear-gradient(rgba(255, 255, 255, .05), rgba(255, 255, 255, .016));
+  color: #efdfd0;
+  font-size: 1rem;
+  font-weight: 500;
+}
+.deck[data-look="new"] .deck-d6-quick-fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-bottom: .75rem;
+  flex: none;
+}
+.deck[data-look="new"] .deck-d6-start-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: .875rem;
+}
+
+/* Flat Hairline-Divided Mod List on Deck Home */
+.deck[data-look="new"] .deck-d6-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: .25rem .375rem .75rem;
+  margin: -.25rem -.375rem 0;
+}
+.deck[data-look="new"] .deck-d6-empty {
+  margin: auto 0;
+  text-align: center;
+  font-size: 1.1875rem;
+  color: var(--k-text-2);
+}
+.deck[data-look="new"] .deck-d6-row {
+  width: 100%;
+  min-height: 5.5rem;
+  padding: .625rem .875rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border: 0;
+  border-top: 1px solid var(--k-line);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  flex: none;
+  scroll-margin: .75rem;
+}
+.deck[data-look="new"] .deck-d6-row:first-child {
+  border-top-color: transparent;
+}
+.deck[data-look="new"] .deck-d6-row:focus {
+  background: linear-gradient(105deg, rgba(88, 49, 29, .52), rgba(72, 41, 24, .3));
+  border-radius: .75rem;
+  border-top-color: transparent;
+}
+.deck[data-look="new"] .deck-d6-row:focus + .deck-d6-row {
+  border-top-color: transparent;
+}
+
+/* 54px Chamfered-Square Backlit IconSwitch Medallions (Deck) */
+.deck[data-look="new"] .deck-d6-medal {
+  width: 3.375rem;
+  height: 3.375rem;
+  flex: none;
+  pointer-events: none;
+}
+.deck[data-look="new"] .deck-d6-medal .k-mod-icon {
+  width: 3.375rem;
+  height: 3.375rem;
+}
+.deck[data-look="new"] .deck-d6-medal.on .k-mod-icon {
+  filter: drop-shadow(0 0 6px rgba(255, 121, 36, .28));
+}
+.deck[data-look="new"] .deck-d6-medal.off .k-mod-icon {
+  filter: grayscale(1);
+  opacity: .68;
+}
+.deck[data-look="new"] .deck-d6-medal.on .k-mod-switch-mark {
+  width: .6875rem;
+  height: .6875rem;
+  right: 0;
+  bottom: 0;
+  background: #ffb459;
+  border: 0;
+  box-shadow: 0 0 0 2px #24160e, 0 0 10px rgba(255, 133, 20, .85);
+}
+.deck[data-look="new"] .deck-d6-medal.off .k-mod-switch-mark {
+  width: .875rem;
+  height: .875rem;
+  right: -.0625rem;
+  bottom: -.0625rem;
+  background: #211c18;
+  border: 1.5px solid #dbcbbc;
+}
+.deck[data-look="new"] .deck-d6-medal.off .k-mod-switch-mark::after {
+  background: #dbcbbc;
+}
+
+.deck[data-look="new"] .deck-d6-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+}
+.deck[data-look="new"] .deck-d6-row-name {
+  font-size: 1.25rem;
+  font-weight: 570;
+  color: #f8eee2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.deck[data-look="new"] .deck-d6-row.off .deck-d6-row-name {
+  color: #cdbfb5;
+}
+.deck[data-look="new"] .deck-d6-row-meta {
+  font-size: 1rem;
+  color: var(--k-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.deck[data-look="new"] .deck-d6-row-meta code { font-size: .9375rem; }
+.deck[data-look="new"] .deck-d6-medal.on::before { opacity: .55; }
+.deck[data-look="new"] .deck-d6-row-end {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  flex: none;
+  margin-left: auto;
+}
+.deck[data-look="new"] .deck-d6-upd {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  padding: .25rem .625rem;
+  border-radius: 999px;
+  font-size: .9375rem;
+  font-weight: 500;
+  color: #ffca78;
+  background: rgba(252, 186, 58, .08);
+  border: 1px solid rgba(255, 197, 86, .3);
+}
+.deck[data-look="new"] .deck-d6-engine,
+.deck[data-look="new"] .deck-nl-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .25rem .6875rem;
+  border-radius: 999px;
+  font-family: var(--k-font-ui);
+  font-size: .9375rem;
+  font-weight: 500;
+  color: #ffbc87;
+  background: rgba(255, 144, 71, .08);
+  border: 1px solid rgba(255, 150, 69, .18);
+  white-space: nowrap;
+}
+.deck[data-look="new"] :is(.deck-d6-engine, .deck-nl-badge)[data-engine="emf"] {
+  color: #b3d1f2;
+  background: #79b6ed10;
+  border-color: #79b6ed33;
+}
+.deck[data-look="new"] :is(.deck-d6-engine, .deck-nl-badge)[data-engine="eml"] {
+  color: #9edbc1;
+  background: rgba(97, 222, 188, .07);
+  border-color: rgba(97, 222, 188, .18);
+}
+.deck[data-look="new"] .deck-d6-engine[data-engine="shroudforge"],
+.deck[data-look="new"] .deck-nl-badge[data-engine="shroudforge"] {
+  color: #d9b4ef;
+  background: rgba(202, 139, 255, .08);
+  border-color: rgba(202, 139, 255, .2);
+}
+.deck[data-look="new"] .deck-d6-engine[data-engine="xhl"],
+.deck[data-look="new"] .deck-nl-badge[data-engine="xhl"] {
+  color: #c3d88e;
+  background: rgba(179, 217, 106, .08);
+  border-color: rgba(185, 234, 97, .2);
+}
+.deck[data-look="new"] .deck-nl-badge.update {
+  border-color: rgba(255, 197, 86, .35);
+  background: rgba(252, 186, 58, .1);
+  color: #ffca78;
+}
+.deck[data-look="new"] .deck-d6-more-mods {
+  margin-top: .5rem;
+  height: 3.25rem;
+  padding: 0 1rem;
+  border-radius: .75rem;
+  border: 1px solid var(--k-line);
+  background: rgba(255, 255, 255, .025);
+  color: var(--k-ember-300);
+  font-size: 1rem;
+  font-weight: 460;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  flex: none;
+}
+
+/* ---------------------------------------------------------------- Modern Deck Mods & Details Dialog */
+.deck[data-look="new"] .deck-nl-mods-quick { gap: .625rem; }
+.deck[data-look="new"] .deck-nl-mod-switch {
+  width: 3rem;
+  height: 3rem;
+  border-radius: .625rem;
+  flex: none;
+  pointer-events: none;
+}
+.deck[data-look="new"] .deck-nl-mod-switch .k-mod-icon { width: 2.75rem; height: 2.75rem; }
+.deck[data-look="new"] .deck-nl-mod-switch .k-mod-switch-mark { width: .6875rem; height: .6875rem; right: 0; bottom: 0; }
+.deck[data-look="new"] .deck-nl-mod-end { display: inline-flex; align-items: center; gap: .5rem; }
+.deck[data-look="new"] .deck-nl-details-head { display: flex; align-items: center; gap: 1rem; }
+.deck[data-look="new"] .deck-nl-details-meta { display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
+.deck[data-look="new"] .deck-nl-details-tags { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.deck[data-look="new"] .deck-nl-details-desc {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.48;
+  color: #ddcec1;
+  overflow-wrap: anywhere;
+}
+
+/* Software / flat WebKit renderer guards */
+.deck[data-look="new"][data-render="flat"] .deck-d6-medal.on .k-mod-icon,
+.deck[data-look="new"][data-render="software"] .deck-d6-medal.on .k-mod-icon {
+  filter: none;
+}
+.deck[data-look="new"][data-render="flat"] .deck-d6-card,
+.deck[data-look="new"][data-render="software"] .deck-d6-card {
+  box-shadow: inset 0 1px rgba(255, 204, 156, .14);
+}

@@ -92,5 +92,9 @@
 .deck:has(.deck-editor) .deck-tab { font-size: 1.0625rem; padding-inline: .375rem; }
 .deck:has(.deck-editor) .deck-hints { flex-wrap: wrap; gap: 0 .5rem; padding: .5rem 1.5rem; }
 .deck:has(.deck-editor) .deck-hints-left { flex: 1 1 auto; flex-wrap: wrap; gap: 0 .25rem; }
-.deck:has(.deck-editor) .deck-hints-right { flex: none; margin-left: auto; }
+/* Keep history compact and let the action group wrap when its localized labels no longer fit. An
+   overflowing hint row can otherwise scroll a pointer target between press and release. */
+.deck:has(.deck-editor) .deck-hints-right { flex: none; margin-left: auto; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
 .deck:has(.deck-editor) .deck-hint { height: 2.75rem; padding-inline: .5rem; font-size: 1.0625rem; }
+.dke-buttons [data-deck-id="ed-undo"], .dke-buttons [data-deck-id="ed-redo"] { width: 3.25rem; padding: 0; display: grid; place-items: center; }
+.deck-hints [data-hint="ls"], .deck-hints [data-hint="rs"] { padding: 0 .25rem; gap: .25rem; font-size: 1rem; }

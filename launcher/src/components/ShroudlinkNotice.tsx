@@ -13,8 +13,12 @@ export function ShroudlinkNotice({ game, mods, deck = false }: { game: api.GameI
   const profile = mods.profile;
   const owner = ownerOf(mods.profileId, profile);
   const enabled = game?.kind === "client" && !!owner && !!profile?.mods.shroudlink?.some((m) => m.enabled);
+  const libSig = mods.rows
+    .map((r) => (r.lib ? `${r.kind}:${r.id}:${r.lib.versions[0]?.hash ?? ""}` : ""))
+    .filter(Boolean)
+    .join("|");
   const query = useQuery({
-    queryKey: ["shroudlink_notice", game?.id, owner, profile, mods.rows.map((r) => r.lib)],
+    queryKey: ["shroudlink_notice", game?.id, owner, profile?.generation ?? null, libSig],
     queryFn: () => api.shroudlinkNotice(profile!, game!.id), enabled, refetchInterval: usePoll(GAME_POLL_MS),
   });
   const text = shroudlinkNoticeText(game, mods.profileId, profile, query.data);

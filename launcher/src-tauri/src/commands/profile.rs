@@ -258,9 +258,62 @@ pub(crate) fn emit_status_later(app: AppHandle, game_id: String) {
     emit_status_later_to(Sink::App(app), game_id);
 }
 
-/// [`emit_status_later`] to a [`Sink`].
+/// Per-game active status emitter state: absent = idle, `None` = worker running with no pending trailing pass,
+/// `Some(sink)` = worker running and another request arrived that must run once more after the current pass finishes.
+static STATUS_EMITTERS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Option<Sink>>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn schedule_status_emit(
+    active: &'static std::sync::Mutex<std::collections::HashMap<String, Option<Sink>>>,
+    sink: Sink,
+    game_id: String,
+    emit: impl Fn(&Sink, &str) + Send + 'static,
+) {
+    {
+        let mut map = active.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pending) = map.get_mut(&game_id) {
+            *pending = Some(sink);
+            return;
+        }
+        map.insert(game_id.clone(), None);
+    }
+    struct Guard {
+        active: &'static std::sync::Mutex<std::collections::HashMap<String, Option<Sink>>>,
+        game_id: String,
+        armed: bool,
+    }
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if self.armed {
+                self.active.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.game_id);
+            }
+        }
+    }
+    let worker_id = game_id.clone();
+    let spawned = std::thread::Builder::new().spawn(move || {
+        let mut guard = Guard { active, game_id: worker_id.clone(), armed: true };
+        let mut current = sink;
+        loop {
+            emit(&current, &worker_id);
+            let mut map = active.lock().unwrap_or_else(|e| e.into_inner());
+            match map.get_mut(&worker_id).and_then(Option::take) {
+                Some(next) => current = next,
+                None => {
+                    map.remove(&worker_id);
+                    guard.armed = false;
+                    break;
+                }
+            }
+        }
+    });
+    if spawned.is_err() {
+        active.lock().unwrap_or_else(|e| e.into_inner()).remove(&game_id);
+    }
+}
+
+/// [`emit_status_later`] to a [`Sink`], coalescing rapid updates for the same game onto one worker thread.
 pub(crate) fn emit_status_later_to(sink: Sink, game_id: String) {
-    std::thread::spawn(move || crate::watch::emit_status_to(&sink, &game_id));
+    schedule_status_emit(&STATUS_EMITTERS, sink, game_id, crate::watch::emit_status_to);
 }
 
 /// What an activation kept in the game folder and its notes (Activation.warnings: among them what the compat rules
@@ -428,5 +481,47 @@ mod tests {
         kiln_manage::notices::mark_seen(&d, "g", &["note:own folder".to_string()]).unwrap();
         assert!(unseen_lines(&d, "g", true, lines()).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rapid_status_emits_for_same_game_coalesce_to_latest_sink() {
+        use std::sync::{Arc, Barrier, LazyLock, Mutex};
+        static ACTIVE: LazyLock<Mutex<std::collections::HashMap<String, Option<Sink>>>> = LazyLock::new(Default::default);
+        let entered = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        let done = Arc::new(Barrier::new(2));
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let make_sink = |tag: &'static str| {
+            let seen = seen.clone();
+            Sink::Fn(Arc::new(move |ev, _| seen.lock().unwrap().push(format!("{tag}:{ev}"))))
+        };
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (entered_w, release_w, done_w, calls_w) = (entered.clone(), release.clone(), done.clone(), calls.clone());
+        schedule_status_emit(&ACTIVE, make_sink("first"), "g1".into(), move |sink, game_id| {
+            let n = calls_w.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if n == 0 {
+                entered_w.wait();
+                release_w.wait();
+            }
+            sink.emit(game_id, serde_json::json!({}));
+            if n == 1 {
+                done_w.wait();
+            }
+        });
+        // Wait until pass 1 is inside `emit`, then enqueue three rapid updates; only the latest runs as pass 2.
+        entered.wait();
+        for tag in ["second", "third", "latest"] {
+            schedule_status_emit(&ACTIVE, make_sink(tag), "g1".into(), |_, _| panic!("must not spawn while active"));
+        }
+        release.wait();
+        done.wait();
+        // Wait briefly for the worker to remove the entry and exit.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while ACTIVE.lock().unwrap().contains_key("g1") {
+            assert!(std::time::Instant::now() < deadline, "active entry was not cleaned up");
+            std::thread::yield_now();
+        }
+        assert_eq!(*seen.lock().unwrap(), vec!["first:g1", "latest:g1"]);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 }

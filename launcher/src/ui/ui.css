@@ -629,9 +629,9 @@
 .k-chain-top { position: relative; display: flex; align-items: flex-end; height: 54px; }
 .k-chain-top svg { display: block; flex: none; width: 36px; height: 52px; }
 .k-chain-top svg path { stroke-width: 1.5; }
-.k-chain-link { position: relative; flex: 1; height: 1px; margin: 0 8px 16px; background: var(--k-line-hot); }
-.k-chain-link i { position: absolute; top: -3px; left: 0; display: block; width: 7px; height: 7px; transform: rotate(45deg); background: var(--k-ember-400); animation: k-run 1.5s linear infinite; }
-@keyframes k-run { from { left: 0; } to { left: calc(100% - 7px); } }
+.k-chain-link { position: relative; flex: 1; height: 1px; margin: 0 8px 16px; background: var(--k-line-hot); overflow: visible; container-type: inline-size; }
+.k-chain-link i { position: absolute; top: -3px; left: 0; right: 0; display: block; width: 7px; height: 7px; transform: translateX(0) rotate(45deg); background: var(--k-ember-400); animation: k-run 1.5s linear infinite; will-change: transform; }
+@keyframes k-run { from { transform: translateX(0) rotate(45deg); } to { transform: translateX(calc(100cqi - 7px)) rotate(45deg); } }
 
 /* ---------------------------------------------------------------- the load order of every kind (pages/mods/LoadOrder.tsx) */
 .k-order-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; max-width: 980px; }

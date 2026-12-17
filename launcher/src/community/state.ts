@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import * as api from "../api/commands";
 import type { CommunitySettings, LogTarget, ProblemKind, ReportDraft, SendFrom } from "../api/commands";
+import { usePoll } from "../api/hooks";
 import { currentLocale, t } from "../i18n";
 import { toast } from "../ui";
 
@@ -45,11 +46,13 @@ export function useShown(): boolean {
 }
 export function useCommunity() {
   const shown = useShown();
-  return useQuery({ queryKey: cq.status, queryFn: api.communityStatus, enabled: shown, refetchInterval: 60_000 });
+  const poll = usePoll(60_000);
+  return useQuery({ queryKey: cq.status, queryFn: api.communityStatus, enabled: shown, refetchInterval: poll });
 }
 /** The player's posts: asked for by the Community page (open) while signed in. */
 export function usePosts(enabled: boolean) {
-  return useQuery({ queryKey: cq.posts, queryFn: api.communityPosts, enabled, refetchInterval: 5 * 60_000, retry: false });
+  const poll = usePoll(5 * 60_000);
+  return useQuery({ queryKey: cq.posts, queryFn: api.communityPosts, enabled, refetchInterval: poll, retry: false });
 }
 /** The reports sent without Discord, as last read (no request): the Community page and the Deck's tab. */
 export function useReports() {

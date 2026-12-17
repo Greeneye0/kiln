@@ -90,6 +90,12 @@ pub struct LauncherSettings {
     /// The fire on Play (WebGL). Off: the plain Play button (Settings, Appearance).
     #[serde(default = "yes")]
     pub animated_fire: bool,
+    /// Opt-in "Try the new look" redesign (Settings, Appearance). Off by default; left out while off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_look: bool,
+    /// Optional WebGL fire inside the new look (Settings, Appearance). Off by default; left out while off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_look_webgl: bool,
     /// A dropped mod goes into the game's active profile (import, add, apply: `library_add`); off: it is only imported
     /// into the library (Settings, Launcher).
     #[serde(default = "yes")]
@@ -181,6 +187,8 @@ impl Default for LauncherSettings {
             update_check: true,
             update_channel: None,
             animated_fire: true,
+            new_look: false,
+            new_look_webgl: false,
             add_to_active_profile: true,
             ui_mode: None,
             mod_folder_notes: true,
@@ -1559,5 +1567,24 @@ mod locale_tests {
         assert!(none.nav_tabs.is_empty());
         let null: LauncherSettings = serde_json::from_str(r#"{"navTabs": null}"#).unwrap();
         assert!(null.nav_tabs.is_empty());
+    }
+
+    #[test]
+    fn new_look_settings_are_opt_in_and_omitted_while_off() {
+        let def = LauncherSettings::default();
+        assert!(def.animated_fire);
+        assert!(!def.new_look && !def.new_look_webgl);
+        let raw = serde_json::to_value(&def).unwrap();
+        assert!(raw.get("newLook").is_none());
+        assert!(raw.get("newLookWebgl").is_none());
+
+        let old: LauncherSettings = serde_json::from_str(r#"{"savesKeep": 3}"#).unwrap();
+        assert!(old.animated_fire && !old.new_look && !old.new_look_webgl);
+
+        let on: LauncherSettings = serde_json::from_str(r#"{"newLook": true, "newLookWebgl": true}"#).unwrap();
+        assert!(on.new_look && on.new_look_webgl);
+        let serialized = serde_json::to_value(&on).unwrap();
+        assert_eq!(serialized["newLook"], serde_json::json!(true));
+        assert_eq!(serialized["newLookWebgl"], serde_json::json!(true));
     }
 }

@@ -20,7 +20,7 @@ const TITLE: Record<ArtKind, string> = { editor: "Prepare game art", admin: "Ext
 const RETRY_MS = 10 * 60 * 1000;
 
 export function useAssetsStatus() {
-  return useQuery({ queryKey: ASSETS_KEY, queryFn: api.appAssetsStatus, staleTime: 10_000, refetchInterval: usePoll(15_000), refetchOnWindowFocus: true });
+  return useQuery({ queryKey: ASSETS_KEY, queryFn: api.appAssetsStatus, staleTime: 30_000, refetchInterval: usePoll(60_000) });
 }
 
 const running = (task?: Task) => !!task && (task.state === "running" || task.state === "queued");

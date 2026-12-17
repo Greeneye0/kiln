@@ -77,7 +77,7 @@ export const groupsOf = (s: SectionId, c: SettingsCtx) => GROUPS.filter((g) => g
 /** Other words for an anchor (older names, the data folder's row). */
 const ALIASES: Record<string, string> = {
   "data-folder": "library", data: "library", kept: "library", "kiln-json": "kilnjson", kilnJson: "kilnjson",
-  appearance: "look", fire: "look", festive: "look", launcher: "adding", sandbox: "protection", render: "drawing", gameart: "art",
+  appearance: "look", fire: "look", festive: "look", newLook: "look", redesign: "look", modern: "look", launcher: "adding", sandbox: "protection", render: "drawing", gameart: "art",
   upscaler: "upscaler", dlss: "graphics", discord: "community", privacy: "sends", dev: "developer",
   notifications: "tray", notify: "tray", background: "tray",
   "nav-tabs": "tabs", navTabs: "tabs", header: "tabs", navigation: "tabs",

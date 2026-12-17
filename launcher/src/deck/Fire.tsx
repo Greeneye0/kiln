@@ -16,12 +16,16 @@
 //  - a lost WebGL context is built again when the driver gives it back (webglcontextrestored), instead of leaving the CSS
 //    arch in the shader's place until the launcher restarts.
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { FRAG, UNIFORMS, VERT, type Heat } from "../shell/Stage";
+import { FRAG, UNIFORMS, VERT, flatDrawing, stageCanvas, type Heat } from "../shell/Stage";
 
 /** Written by the Deck screens; read by the loop each frame. `heat` is the top bar's (the game's state, on every tab);
  *  `home` is Home's own while it is mounted (null away from it): Home knows more than the bar does (a profile being applied,
  *  Kiln being installed), and the two used to write the same field, so whichever rendered last decided the heat. */
 export const deckFire = { play: false, heat: "idle" as Heat, home: null as Heat | null, hot: false, game: false };
+
+let wakeDeck: (() => void) | null = null;
+/** Nudges a parked DeckFire loop (reduced motion, unfocused, or after state/route changes). */
+export function wakeDeckFire() { wakeDeck?.(); }
 
 /** The heat the fire burns at: Home's while Home is up, else the top bar's. */
 export function fireHeat(i: Pick<typeof deckFire, "play" | "heat" | "home">): Heat {
@@ -46,13 +50,17 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
   useEffect(() => {
     const app = root.current, canvas = ref.current;
     if (!app || !canvas) return;
-    const still = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    let still = !!motion?.matches;
+    const playMs = flatDrawing() ? 66 : 33;
     let gl: WebGLRenderingContext | null = null;
     const U: Partial<Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>> = {};
-    let raf = 0;
+    let raf = 0, nap = 0, parked = false;
     const off = (why: string) => {
       gl = null;
       cancelAnimationFrame(raf);
+      clearTimeout(nap);
+      raf = nap = 0;
       delete app.dataset.gl;
       if (why) console.warn("Deck fire off:", why);
     };
@@ -78,35 +86,23 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     for (const n of UNIFORMS) U[n] = gl.getUniformLocation(prog, n);
-    // a lost context (the driver reset, a compositor that suspended the window) takes the shader with it: the CSS arch
-    // stands in until the driver gives the context back (preventDefault asks for that), then the effect builds it again
     const lost = (e: Event) => { e.preventDefault(); off("context lost"); };
     const restored = () => setEpoch((n) => n + 1);
     canvas.addEventListener("webglcontextlost", lost);
     canvas.addEventListener("webglcontextrestored", restored);
     app.dataset.gl = "1";
     let focused = document.hasFocus?.() ?? true;
-    const onFocus = () => { focused = true; };
-    const onBlur = () => { focused = false; };
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("blur", onBlur);
 
-    let k = deckFire.play ? 0 : 1, kv = 0;
-    let h = deckFire.play && !still ? 0.02 : fireTarget(deckFire);
-    const m = [0, 0];
-    // the last place the Play mouth stood (its button is gone on other tabs)
+    // Cached geometry: measured via ResizeObserver / focusin instead of forcing layout reflows at 60Hz inside RAF.
+    let W = app.clientWidth || 1280, H = app.clientHeight || 800;
+    let rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     let mouth = { x: 0, y: 0, w: 0 };
-    let last = performance.now(), lastDraw = 0, lastSize = "";
-    const loop = (ms: number) => {
-      if (!gl) return;
-      raf = requestAnimationFrame(loop);
-      if (document.hidden) { last = ms; return; }
-      const dt = Math.min(0.05, Math.max(0.001, (ms - last) / 1000));
-      last = ms;
-      const i = deckFire;
-      const W = app.clientWidth, H = app.clientHeight;
-      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      const btn = i.play ? app.querySelector<HTMLElement>(".deck-mouth") : null;
+    let focusPos = { x: 0, y: 0 };
+    const measureLayout = () => {
+      W = app.clientWidth || 1280;
+      H = app.clientHeight || 800;
+      rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const btn = deckFire.play ? app.querySelector<HTMLElement>(".deck-mouth") : null;
       if (btn) {
         const r = btn.getBoundingClientRect();
         const a = app.getBoundingClientRect();
@@ -115,35 +111,88 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
         const w = 25 * rem;
         mouth = { x: W - 3 * rem - w, y: H - 5.25 * rem - w * 0.88, w };
       }
+    };
+    const measureFocus = () => {
+      const ae = document.activeElement;
+      if (ae instanceof HTMLElement && app.contains(ae)) {
+        const f = ae.getBoundingClientRect();
+        focusPos = {
+          x: W > 0 ? ((f.left + f.width / 2) / W) * 2 - 1 : 0,
+          y: H > 0 ? 1 - ((f.top + f.height / 2) / H) * 2 : 0,
+        };
+        if (deckFire.play && ae.classList.contains("deck-mouth")) {
+          const a = app.getBoundingClientRect();
+          mouth = { x: f.left - a.left, y: f.top - a.top, w: f.width };
+        }
+      } else {
+        focusPos = { x: 0, y: 0 };
+      }
+    };
+    measureLayout();
+    measureFocus();
+
+    let k = deckFire.play ? 0 : 1, kv = 0;
+    let h = deckFire.play && !still ? 0.02 : fireTarget(deckFire);
+    const m = [0, 0];
+    let last = performance.now(), lastDraw = 0, lastSize = "", lastStill = "", lastHeight = "", lastPlay = deckFire.play;
+    const loop = (ms: number) => {
+      if (!gl) return;
+      if (document.hidden) { raf = 0; parked = true; return; }
+      raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, Math.max(0.001, (ms - last) / 1000));
+      last = ms;
+      const i = deckFire;
+      if (i.play !== lastPlay) {
+        lastPlay = i.play;
+        if (i.play) measureLayout();
+      }
       const tgt = i.play ? 0 : 1;
-      if (still) { k = tgt; kv = 0; }
-      else for (let s = 0; s < 2; s += 1) { kv += (-170 * (k - tgt) - 24 * kv) * (dt / 2); k += kv * (dt / 2); }
+      if (still) { k = tgt; kv = 0; h = fireTarget(i); m[0] = focusPos.x * 0.6; m[1] = focusPos.y * 0.4; }
+      else {
+        for (let s = 0; s < 2; s += 1) { kv += (-170 * (k - tgt) - 24 * kv) * (dt / 2); k += kv * (dt / 2); }
+        h += (fireTarget(i) - h) * (1 - Math.exp(-dt * 2.2));
+        m[0] += (focusPos.x * 0.6 - m[0]) * 0.04; m[1] += (focusPos.y * 0.4 - m[1]) * 0.04;
+      }
       const heat = fireTarget(i);
-      h += (heat - h) * (1 - Math.exp(-dt * 2.2));
-      // the camera leans toward the focused control
-      const f = document.activeElement instanceof HTMLElement && app.contains(document.activeElement) ? document.activeElement.getBoundingClientRect() : null;
-      const fx = f ? ((f.left + f.width / 2) / W) * 2 - 1 : 0, fy = f ? 1 - ((f.top + f.height / 2) / H) * 2 : 0;
-      m[0] += (fx * 0.6 - m[0]) * 0.04; m[1] += (fy * 0.4 - m[1]) * 0.04;
       const t = ms / 1000;
-      const F = Math.max(0, Math.min(1, 0.5 + 0.22 * Math.sin(t * 11.3) + 0.16 * Math.sin(t * 6.1 + 1.1) + 0.12 * Math.sin(t * 2.7 + 0.3)));
-      // the pilot light: top right, in the tab bar
+      const F = still ? 0.5 : Math.max(0, Math.min(1, 0.5 + 0.22 * Math.sin(t * 11.3) + 0.16 * Math.sin(t * 6.1 + 1.1) + 0.12 * Math.sin(t * 2.7 + 0.3)));
       const pw = 2.25 * rem, px = W - 1.75 * rem - pw, py = (4.5 * rem - pw * 0.88) / 2;
       const dw = Math.max(14, mouth.w + (pw - mouth.w) * k), dh = dw * 0.88;
       const dx = mouth.x + (px - mouth.x) * k, dy = mouth.y + (py - mouth.y) * k;
       const floor = Math.max(0, H - (mouth.y + mouth.w * 0.88));
-      const moving = Math.abs(kv) > 0.004 || Math.abs(k - tgt) > 0.002 || Math.abs(h - heat) > 0.02;
-      const size = `${W}x${H}`;
-      // a focus event that never came (the window had focus before the page listened) must not leave the fire still
-      if (!focused && document.hasFocus?.()) focused = true;
-      const away = i.game || !focused;
-      const gap = moving || size !== lastSize ? 0 : away ? Infinity : i.play ? 33 : 110;
-      if (ms - lastDraw < gap) return;
+      const band = !i.play && Math.abs(k - 1) < 0.002 && Math.abs(kv) < 0.004;
+      const geo = stageCanvas(W, H, band);
+      const size = `${W}x${H}x${geo.ch}`;
+      if (still) {
+        const what = `${dx.toFixed(1)} ${dy.toFixed(1)} ${dw.toFixed(1)} ${heat} ${m[0].toFixed(2)} ${m[1].toFixed(2)} ${size}`;
+        if (what === lastStill) { cancelAnimationFrame(raf); raf = 0; parked = true; return; }
+        lastStill = what;
+      } else {
+        lastStill = "";
+        if (!focused && document.hasFocus?.()) focused = true;
+        const away = i.game || !focused;
+        const moving = Math.abs(kv) > 0.004 || Math.abs(k - tgt) > 0.002 || Math.abs(h - heat) > 0.02;
+        const gap = moving || size !== lastSize ? 0 : away ? Infinity : i.play ? playMs : 110;
+        if (gap === Infinity) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+          if (i.game) {
+            nap = window.setTimeout(() => { nap = 0; if (gl && !document.hidden) raf = requestAnimationFrame(loop); }, 250);
+          } else {
+            parked = true;
+          }
+          return;
+        }
+        if (ms - lastDraw < gap) return;
+      }
       lastDraw = ms;
       lastSize = size;
-      const S = Math.min(0.72, 1000 / Math.max(W, 1));
-      const cw = Math.max(2, Math.round(W * S)), ch = Math.max(2, Math.round(H * S));
+      const { S, cw, ch } = geo;
+      const cssH = geo.offset ? `${geo.cssH.toFixed(3)}px` : "";
+      if (cssH !== lastHeight) { lastHeight = cssH; if (cssH) canvas.style.height = cssH; else canvas.style.removeProperty("height"); }
       if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; gl.viewport(0, 0, cw, ch); }
-      gl.uniform2f(U.uR!, cw, ch);
+      gl.uniform2f(U.uR!, cw, geo.fullCh);
+      gl.uniform1f(U.uO!, geo.offset);
       gl.uniform1f(U.uT!, still ? 12 : t % 1000);
       gl.uniform1f(U.uH!, h);
       gl.uniform1f(U.uF!, F);
@@ -154,13 +203,46 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
       gl.uniform1f(U.uK!, k);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
+    const resume = () => {
+      if (!gl || document.hidden) return;
+      if (nap) { clearTimeout(nap); nap = 0; }
+      if (!parked && raf) return;
+      parked = false;
+      last = performance.now();
+      raf = requestAnimationFrame(loop);
+    };
+    const onFocus = () => { focused = true; resume(); };
+    const onBlur = () => { focused = false; };
+    const onVis = () => { if (!document.hidden) resume(); };
+    const onFocusIn = () => { measureFocus(); resume(); };
+    const onResize = () => { measureLayout(); measureFocus(); resume(); };
+    const onMotion = () => { still = !!motion?.matches; resume(); };
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
+    ro?.observe(app);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("resize", onResize);
+    document.addEventListener("visibilitychange", onVis);
+    app.addEventListener("focusin", onFocusIn);
+    motion?.addEventListener?.("change", onMotion);
+    wakeDeck = resume;
     raf = requestAnimationFrame(loop);
     return () => {
+      gl = null;
       cancelAnimationFrame(raf);
+      clearTimeout(nap);
+      raf = nap = 0;
+      ro?.disconnect();
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("visibilitychange", onVis);
+      app.removeEventListener("focusin", onFocusIn);
+      motion?.removeEventListener?.("change", onMotion);
+      if (wakeDeck === resume) wakeDeck = null;
+      canvas.style.removeProperty("height");
       delete app.dataset.gl;
     };
   }, [root, enabled, epoch]);
