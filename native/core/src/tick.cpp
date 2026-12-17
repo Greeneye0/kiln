@@ -350,21 +350,41 @@ const KilnTickStatsInternalApi kTickStatsInternal = {
 // kiln.internal.tickstats.host v2: lock-free native hold stack and last-slow snapshot for the server world.
 hold::NativeHoldState g_hold;
 hold::LastSlowState g_last_slow;
+thread_local uint32_t t_server_step_depth = 0;
 
 struct ServerStepAttributionScope {
-    const uint32_t saved_hold_depth = g_hold.depth();
-    ~ServerStepAttributionScope() noexcept {
-        g_hold.unwind_to(saved_hold_depth);
-        g_last_slow.publish(t_host_slow.name, t_host_slow.len, t_host_slow.ms);
+    uint32_t saved_hold_depth = 0;
+    ServerStepAttributionScope() noexcept {
+        if (t_server_step_depth == 0) {
+            g_hold.clear();  // unwind any leaked between-step hold (e.g. SEH fault during serverSaveTick)
+            saved_hold_depth = 0;
+        } else {
+            saved_hold_depth = g_hold.depth();
+        }
+        ++t_server_step_depth;
     }
+    ~ServerStepAttributionScope() noexcept {
+        --t_server_step_depth;
+        g_hold.unwind_to(saved_hold_depth);
+        if (t_server_step_depth == 0) g_last_slow.publish(t_host_slow.name, t_host_slow.len, t_host_slow.ms);
+    }
+    ServerStepAttributionScope(const ServerStepAttributionScope&) = delete;
+    ServerStepAttributionScope& operator=(const ServerStepAttributionScope&) = delete;
 };
 
-// kiln.internal.tickstats.host note_slow: on the world's thread, during its Pre (Kiln.Host's PreTiming). Copies; never
-// allocates or locks.
-void KILN_CALL tickstats_note_slow(const char* name, size_t len, float ms) { stats::note(t_host_slow, name, len, ms); }
+// kiln.internal.tickstats.host note_slow: during a world's step, copies into this thread's step (no lock, no
+// allocation); on the server world's thread between steps (e.g. voxel_save during serverSaveTick after SimStep
+// returns), updates g_last_slow directly without dirtying t_host_slow.
+void KILN_CALL tickstats_note_slow(const char* name, size_t len, float ms) {
+    if (t_server_step_depth == 0 && on_tick_thread() && worldinfo::server_world() != 0) {
+        g_last_slow.note(name, len, ms);
+        return;
+    }
+    stats::note(t_host_slow, name, len, ms);
+}
 
 uint64_t KILN_CALL tickstats_enter_hold(const char* name, size_t len) {
-    if (!on_tick_thread()) return 0;
+    if (!on_tick_thread() || !worldinfo::server_world()) return 0;
     return g_hold.enter(name, len);
 }
 
@@ -376,8 +396,8 @@ void KILN_CALL tickstats_leave_hold(uint64_t token) {
 size_t KILN_CALL tickstats_current_hold(char* out, size_t cap) { return g_hold.current(out, cap); }
 
 size_t KILN_CALL tickstats_last_slow(char* out, size_t cap, float* ms_out) {
-    return g_last_slow.read_for_thread(on_tick_thread(), t_host_slow.name, t_host_slow.len, t_host_slow.ms, out, cap,
-                                       ms_out);
+    return g_last_slow.read_for_thread(t_server_step_depth > 0 && on_tick_thread(), t_host_slow.name, t_host_slow.len,
+                                       t_host_slow.ms, out, cap, ms_out);
 }
 
 const KilnTickStatsHostApi kTickStatsHost = {
@@ -559,6 +579,11 @@ void dispatch_event(uint32_t event, uint32_t kind, uintptr_t world, uint32_t ses
 void begin_world(uint32_t kind, uintptr_t world) {
     const uintptr_t old = worldinfo::world(kind);
     const uint32_t session = g_sessions[kind].fetch_add(1) + 1;
+    if (kind == KILN_WORLD_SERVER) {
+        g_thread.store(GetCurrentThreadId(), std::memory_order_release);
+        g_hold.clear();
+        g_last_slow.clear();
+    }
     g_idle.publish([&] { worldinfo::set_world(kind, world); });  // after a running run_idle fn, before anything else
     if (session > 1) {  // tick-stats windows per session: a window must not span the main menu between two worlds
         if (kind == KILN_WORLD_SERVER) {
@@ -570,11 +595,6 @@ void begin_world(uint32_t kind, uintptr_t world) {
         }
     }
     g_kind_thread[kind].store(GetCurrentThreadId());
-    if (kind == KILN_WORLD_SERVER) {
-        g_thread.store(GetCurrentThreadId(), std::memory_order_release);
-        g_hold.clear();
-        g_last_slow.clear();
-    }
     g_generation.fetch_add(1);
     if (kind == KILN_WORLD_SERVER) window_clock::world_started();  // a new world epoch, before any subscriber hears of it
     if (kind == KILN_WORLD_SERVER && session == 1) KLOG_I("tick: first server-world step on thread %lu", GetCurrentThreadId());

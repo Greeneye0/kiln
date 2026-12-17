@@ -164,13 +164,7 @@ struct HoldGuard {
 
     HoldGuard(NativeHoldState& st, const char* name, size_t len) noexcept
         : state(st), saved_depth(st.depth()), token(st.enter(name, len)) {}
-    ~HoldGuard() noexcept {
-        if (state.depth() > saved_depth + (token != 0 ? 1u : 0u)) {
-            state.unwind_to(saved_depth);
-        } else if (token != 0) {
-            state.leave(token);
-        }
-    }
+    ~HoldGuard() noexcept { state.unwind_to(saved_depth); }
 
     HoldGuard(const HoldGuard&) = delete;
     HoldGuard& operator=(const HoldGuard&) = delete;
@@ -204,6 +198,22 @@ public:
         pub_ms_bits_.store(ms_bits, std::memory_order_relaxed);
         for (size_t i = 0; i < nw; ++i) pub_words_[i].store(words[i], std::memory_order_relaxed);
         seq_.store(s + 2, std::memory_order_release);
+    }
+
+    // Updates the published snapshot when `ms` is strictly slower than the currently published value (single writer).
+    // Used when note_slow is called on the server world's thread between server_step() calls (e.g. voxel_save in
+    // serverSaveTick after SimStep returns).
+    void note(const char* name, size_t len, float ms) noexcept {
+        if (!name || len == 0 || !(ms > 0.0f) || !std::isfinite(ms)) return;
+        float cur_ms = 0.0f;
+        if (pub_len_.load(std::memory_order_relaxed) != 0) {
+            const uint32_t cur_bits = pub_ms_bits_.load(std::memory_order_relaxed);
+            std::memcpy(&cur_ms, &cur_bits, sizeof cur_ms);
+        }
+        if (!(ms > cur_ms)) return;
+        const size_t n = utf8_clamp(name, len, kHoldNameCap - 1);
+        if (n == 0) return;
+        publish(name, n, ms);
     }
 
     void clear() noexcept { publish(nullptr, 0, 0.0f); }

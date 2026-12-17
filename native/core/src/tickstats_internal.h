@@ -21,18 +21,21 @@
  * nobody publishes the name, the plugins' view never resolves it.
  *  - note_slow(name, len, ms): Kiln.Host's slowest handler of this step (a Kiln service tick handler, a queued event, a
  *    part of its own step or a mod's Pre; PreTiming.cs) or a slow native service part (e.g. kiln.content's Pre or
- *    kiln.build's voxel save), called on the world's thread during a step when that handler or part took at least 50 ms.
- *    The world's step keeps the slowest it was told (name cut to 63 bytes, copied: `name` need not outlive the call) and,
- *    when the step is the window's worst, tick-stats.jsonl says it as worst.hostSlow (tick_stats.h). A call off a world's
- *    step changes nothing that is written.
+ *    kiln.build's voxel save), called on the world's thread when that handler or part took at least 50 ms. During a
+ *    world's step, the step keeps the slowest it was told (name cut to 63 bytes, copied: `name` need not outlive the
+ *    call) and, when the step is the window's worst, tick-stats.jsonl says it as worst.hostSlow (tick_stats.h). On the
+ *    server world's thread between steps (e.g. serverSaveTick after SimStep returns), note_slow updates last_slow
+ *    directly (keeping the slowest until the next server step ends) without writing to tick-stats.jsonl.
  *  - enter_hold(name, len) / leave_hold(token) (v2): lock-free active hold stack on the server world's thread (up to 63
- *    UTF-8 bytes, depth 4). Never allocates or blocks. enter_hold returns a non-zero token on the server thread (0 off-thread,
- *    on empty/null name, or when full); leave_hold pops only the matching top token on the server thread (no-op otherwise).
+ *    UTF-8 bytes, depth 4). Never allocates or blocks. enter_hold returns a non-zero token on the server thread while a
+ *    server world is live (0 off-thread, without a server world, on empty/null name, or when full); leave_hold pops only
+ *    the matching top token on the server thread (no-op otherwise).
  *  - current_hold(out, cap) (v2): callable from ANY thread (e.g. UI thread in HostedPause.Frame). Reads the active native
  *    hold label via bounded lock-free seqlock retry into `out` (returns bytes written, 0 when idle or cap == 0).
- *  - last_slow(out, cap, ms_out) (v2): reads the slowest note_slow recorded on the most recent server step (updated/cleared
- *    at server step boundaries; on the server thread also includes the current in-progress step's note_slow so pre-Host
- *    native stalls are seen by HostedPause.Stepped). Returns bytes written, 0 when none.
+ *  - last_slow(out, cap, ms_out) (v2): reads the slowest note_slow recorded on the most recent server step or between
+ *    server steps (updated/cleared at server step boundaries; inside server_step on the server thread also includes the
+ *    current in-progress step's note_slow so pre-Host native stalls are seen by HostedPause.Stepped). Returns bytes
+ *    written, 0 when none.
  */
 #pragma once
 #include <cstddef>

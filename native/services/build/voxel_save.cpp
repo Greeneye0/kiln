@@ -49,6 +49,7 @@ struct PassStats {
     size_t cold = 0;
     size_t unchanged = 0;
     std::chrono::steady_clock::duration elapsed{};
+    float noted_ms = 0.0f;
 };
 struct Plan {
     SaveStep when;
@@ -70,7 +71,8 @@ const KilnTickStatsHostApi* tickstats_host() noexcept {
     if (!g_api || !g_api->service) return nullptr;
     const auto* t = static_cast<const KilnTickStatsHostApi*>(
         g_api->service(kstr(KILN_TICKSTATS_HOST_SERVICE), 1u));
-    if (!t || t->header.size < offsetof(KilnTickStatsHostApi, note_slow) + sizeof(t->note_slow)) return nullptr;
+    if (!t || t->header.version < 1u || t->header.size < offsetof(KilnTickStatsHostApi, note_slow) + sizeof(t->note_slow))
+        return nullptr;
     return t;
 }
 
@@ -80,9 +82,10 @@ bool has_hold_api(const KilnTickStatsHostApi* t) noexcept {
            t->enter_hold && t->leave_hold;
 }
 
-void note_voxel_save_slow(const KilnTickStatsHostApi* t, float ms) noexcept {
-    if (ms < kSlowNoteMs || !t || !t->note_slow) return;
+bool note_voxel_save_slow(const KilnTickStatsHostApi* t, float ms) noexcept {
+    if (ms < kSlowNoteMs || !t || !t->note_slow) return false;
     t->note_slow(kVoxelSaveHoldName.data(), kVoxelSaveHoldName.size(), ms);
+    return true;
 }
 
 struct HoldScope {
@@ -379,7 +382,8 @@ void after(Event& ev) {
             const auto& s = plan.stats;
             if (!s.enlarged) return;
             const float total_ms = std::chrono::duration<float, std::milli>(s.elapsed).count();
-            if (total_ms >= kSlowNoteMs) note_voxel_save_slow(ts, total_ms);
+            if (total_ms >= kSlowNoteMs && total_ms > s.noted_ms && note_voxel_save_slow(ts, total_ms))
+                plan.stats.noted_ms = total_ms;
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(s.elapsed).count();
             const bool any_rebuilt = s.cold > 0 || s.incremental > 0;
             if (any_rebuilt || ms >= kSlowPassLogMs) {
@@ -402,7 +406,8 @@ void after(Event& ev) {
             const auto elapsed = std::chrono::steady_clock::now() - start;
             plan.stats.elapsed += elapsed;
             const float ms = std::chrono::duration<float, std::milli>(elapsed).count();
-            if (ms >= kSlowNoteMs) note_voxel_save_slow(ts, ms);
+            if (ms >= kSlowNoteMs && ms > plan.stats.noted_ms && note_voxel_save_slow(ts, ms))
+                plan.stats.noted_ms = ms;
         }
     } timer{ts_host};
 

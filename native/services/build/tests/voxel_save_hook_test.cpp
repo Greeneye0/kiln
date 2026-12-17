@@ -709,7 +709,7 @@ int main(int argc, char** argv) {
         assert(ts_enters == 1 && ts_leaves == 1 && ts_depth == 0 && ts_tokens_ok);
         assert(ts_notes == 0);
 
-        // 2. Slow enlarged compaction (>= 50 ms): enters/leaves hold AND calls note_slow("kiln-build voxel save", >= 50 ms).
+        // 2. Slow enlarged compaction (>= 50 ms): enters/leaves hold AND calls note_slow ONCE (no duplicate pass call).
         reset_ts();
         voxel_save_reset();
         sleep_in_read_ms = 60;
@@ -718,7 +718,38 @@ int main(int argc, char** argv) {
         sleep_in_read_ms = 0;
         assert(ts_observed_in_read == "kiln-build voxel save");
         assert(ts_enters == 1 && ts_leaves == 1 && ts_depth == 0 && ts_tokens_ok);
-        assert(ts_notes >= 1 && ts_last_note_name == "kiln-build voxel save" && ts_last_note_ms >= 50.0f);
+        assert(ts_notes == 1 && ts_last_note_name == "kiln-build voxel save" && ts_last_note_ms >= 50.0f);
+
+        // 2b. Multi-record pass where each record is < 50 ms (~15 ms) but total pass >= 50 ms (~60 ms) reports once.
+        reset_ts();
+        voxel_save_reset();
+        std::array<Zone, 4> slow_zones{};
+        std::array<Region, 4> slow_regions{};
+        for (size_t idx = 0; idx < slow_zones.size(); ++idx) {
+            slow_zones[idx] = zones[1];
+            slow_zones[idx].altar = 10 + static_cast<uint32_t>(idx);
+            slow_zones[idx].id = {uint8_t(idx + 10)};
+            slow_zones[idx].lo[0] += static_cast<int64_t>(idx * 4) << 32;
+            slow_zones[idx].hi[0] += static_cast<int64_t>(idx * 4) << 32;
+            slow_regions[idx] = {slow_zones[idx].id, base.box};
+            slow_regions[idx].box.lo[0] += static_cast<float>(idx * 4);
+            slow_regions[idx].box.hi[0] += static_cast<float>(idx * 4);
+        }
+        Array<Zone> slow_bzs{slow_zones.data(), slow_zones.size(), slow_zones.size()};
+        Array<Region> slow_list{slow_regions.data(), slow_regions.size(), slow_regions.size()};
+        active_bzs = &slow_bzs;
+        sleep_in_read_ms = 15;
+        voxel_save_begin(&slow_list, &slow_bzs);
+        for (size_t idx = 0; idx < slow_zones.size(); ++idx) {
+            auto data = original;
+            blob = {data.data(), data.size(), data.size()};
+            auto call = gf::build::voxelSaveRecord::invoke_for_test(&blob, store, &slow_regions[idx].box, materials);
+            assert(call.ok() && call.value == 1 && blob.count == header_size);
+        }
+        sleep_in_read_ms = 0;
+        active_bzs = &bzs;
+        assert(ts_enters == 4 && ts_leaves == 4 && ts_depth == 0 && ts_tokens_ok);
+        assert(ts_notes == 1 && ts_last_note_name == "kiln-build voxel save" && ts_last_note_ms >= 50.0f);
 
         // 3. Early-warn abort path (Skip::Baked) still leaves the hold cleanly (no leaked hold).
         reset_ts();
@@ -768,7 +799,18 @@ int main(int argc, char** argv) {
         save(true);
         sleep_in_read_ms = 0;
         assert(ts_enters == 0 && ts_leaves == 0 && ts_depth == 0);
-        assert(ts_notes >= 1 && ts_last_note_name == "kiln-build voxel save" && ts_last_note_ms >= 50.0f);
+        assert(ts_notes == 1 && ts_last_note_name == "kiln-build voxel save" && ts_last_note_ms >= 50.0f);
+
+        // 5b. Version 0 table header is rejected cleanly.
+        TickStatsV1 ts_v0{{sizeof(TickStatsV1), 0u}, ts_v2.note_slow};
+        active_ts_table = &ts_v0;
+        reset_ts();
+        voxel_save_reset();
+        sleep_in_read_ms = 60;
+        prepare();
+        save(true);
+        sleep_in_read_ms = 0;
+        assert(ts_enters == 0 && ts_notes == 0);
 
         // 6. Null api.service on minimal mock KilnApi works cleanly without crashing.
         active_ts_table = nullptr;

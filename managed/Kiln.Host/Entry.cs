@@ -854,7 +854,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         fixed (byte* p = service)
         {
             var candidate = (TickStatsHostApi*)_api->Service(new KilnStr { Ptr = p, Len = (nuint)service.Length }, 1);
-            if (candidate != null && candidate->Size >= TickStatsHostV1Size) table = candidate;
+            if (candidate != null && candidate->Version >= 1 && candidate->Size >= TickStatsHostV1Size) table = candidate;
         }
         Volatile.Write(ref _tickStatsHost, table != null ? (nint)table : -1);
         return table;
@@ -878,8 +878,15 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     internal string? ReadHoldingWords() => PreTiming.Holding() ?? NativeHolding();
 
     /// <summary>Kiln's slowest call in the held server step (server thread, only when a pause ends):
-    /// managed <see cref="PreTiming.LastWorst"/> first, then native <c>kiln.internal.tickstats.host</c> v2.</summary>
-    internal string? ReadLastWorstWords() => PreTiming.LastWorst() ?? NativeLastSlow();
+    /// compares managed <see cref="PreTiming.Worst"/> against native <c>kiln.internal.tickstats.host</c> v2
+    /// and picks whichever took longer (ties prefer managed so <see cref="NoteSlowest"/> echoes keep the full label).</summary>
+    internal string? ReadLastWorstWords()
+    {
+        var managedLabel = PreTiming.Worst(out var managedMs);
+        var minMs = managedLabel is not null && double.IsFinite(managedMs) && managedMs > 0 ? (float)managedMs : 0f;
+        if (TryReadNativeLastSlow(minMs, out var nativeWords)) return nativeWords;
+        return PreTiming.LastWorst();
+    }
 
     private string? NativeHolding()
     {
@@ -889,24 +896,26 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
         byte* buf = stackalloc byte[128];
         var n = table->CurrentHold(buf, 128);
         if (n == 0) return null;
-        var len = (int)Math.Min(n, 128);
+        var len = (int)Math.Min(n, (nuint)128);
         var name = System.Text.Encoding.UTF8.GetString(buf, len);
         return string.IsNullOrEmpty(name) ? null : $"\"{name}\"";
     }
 
-    private string? NativeLastSlow()
+    private bool TryReadNativeLastSlow(float minMsExclusive, out string? words)
     {
+        words = null;
         var table = ResolveTickStatsHost();
         if (table == null || table->Version < 2 || table->Size < (uint)sizeof(TickStatsHostApi) || table->LastSlow == null)
-            return null;
+            return false;
         byte* buf = stackalloc byte[128];
         float ms = 0;
         var n = table->LastSlow(buf, 128, &ms);
-        if (n == 0 || !float.IsFinite(ms) || !(ms > 0)) return null;
-        var len = (int)Math.Min(n, 128);
+        if (n == 0 || !float.IsFinite(ms) || !(ms > minMsExclusive)) return false;
+        var len = (int)Math.Min(n, (nuint)128);
         var name = System.Text.Encoding.UTF8.GetString(buf, len);
-        return string.IsNullOrEmpty(name) ? null
-            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"\"{name}\" took {ms:F0} ms");
+        if (string.IsNullOrEmpty(name)) return false;
+        words = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"\"{name}\" took {ms:F0} ms");
+        return true;
     }
 
     /// <summary>A hosted session's server world is live (its first step, on its thread): the server-side mods load, as

@@ -254,14 +254,14 @@ public sealed class HostedPauseTests
     }
 
     [Fact]
-    public unsafe void Managed_PreTiming_is_preferred_over_native_hold_and_last_slow_when_active()
+    public unsafe void Managed_holding_wins_over_outer_native_hold_and_slower_handler_wins_on_resume()
     {
         PreTiming.ResetForTests();
         long now = 1_000_000;
         PreTiming.Clock = () => now;
         s_fakeNativeHold = "kiln service host";
         s_fakeNativeLastSlowName = "kiln-build voxel save";
-        s_fakeNativeLastSlowMs = 3500f;
+        s_fakeNativeLastSlowMs = 1200f;
         var table = new HostRuntime.TickStatsHostApi
         {
             Size = (uint)sizeof(HostRuntime.TickStatsHostApi),
@@ -286,17 +286,30 @@ public sealed class HostedPauseTests
             PreTiming.Enter(label);
             now += PreTiming.TicksOf(1200);
 
-            // Both managed PreTiming ("mod my-mod") and native ("kiln service host") are active -> prefers managed!
+            // Both managed PreTiming ("mod my-mod") and outer native ("kiln service host") are active -> prefers managed!
             p.Frame(11_205, lines.Add, host.ReadHoldingWords);
             Assert.Equal([Paused + "7 (no step for 1205 ms; held by Kiln's tick, not the pause menu: \"mod my-mod\" has run for 1200 ms (Kiln's part of the step: 1205 ms))"], lines);
 
+            // Case 1: Managed had a 60 ms call while native had a 1200 ms stall -> slower native wins on resume!
             PreTiming.Leave();
-            PreTiming.Account(label, PreTiming.TicksOf(1800));
+            PreTiming.Account(label, PreTiming.TicksOf(60));
             PreTiming.EndWork();
-
-            // Both managed PreTiming.LastWorst and native LastSlow are set -> prefers managed!
             p.Stepped(8, 11_805, lines.Add, host.ReadLastWorstWords);
-            Assert.Equal("lifecycle: hosted world resumed at step 8 after 1.8 s (Kiln's slowest in the held step: \"mod my-mod\" took 1800 ms)", lines[1]);
+            Assert.Equal("lifecycle: hosted world resumed at step 8 after 1.8 s (Kiln's slowest in the held step: \"kiln-build voxel save\" took 1200 ms)", lines[1]);
+
+            // Case 2: Managed had an 1800 ms call while native had a 1200 ms stall -> slower managed wins on resume!
+            PreTiming.BeginStep();
+            PreTiming.Account(label, PreTiming.TicksOf(1800));
+            p.Frame(13_500, lines.Add, host.ReadHoldingWords);
+            p.Stepped(9, 13_805, lines.Add, host.ReadLastWorstWords);
+            Assert.Equal("lifecycle: hosted world resumed at step 9 after 2.0 s (Kiln's slowest in the held step: \"mod my-mod\" took 1800 ms)", lines[3]);
+
+            // Case 3: Exact tie (e.g. NoteSlowest echoed managed ms into native) -> prefers managed full label!
+            s_fakeNativeLastSlowName = "truncated-echo";
+            s_fakeNativeLastSlowMs = 1800f;
+            p.Frame(15_500, lines.Add, host.ReadHoldingWords);
+            p.Stepped(10, 15_805, lines.Add, host.ReadLastWorstWords);
+            Assert.Equal("lifecycle: hosted world resumed at step 10 after 2.0 s (Kiln's slowest in the held step: \"mod my-mod\" took 1800 ms)", lines[5]);
         }
         finally
         {
@@ -306,6 +319,22 @@ public sealed class HostedPauseTests
             s_fakeNativeLastSlowMs = 0;
             PreTiming.ResetForTests();
         }
+    }
+
+    [Fact]
+    public unsafe void TickStatsHostApi_layout_matches_native_v2_header()
+    {
+        if (IntPtr.Size != 8) return;
+        Assert.Equal(48, sizeof(HostRuntime.TickStatsHostApi));
+        HostRuntime.TickStatsHostApi s = default;
+        var basePtr = (byte*)&s;
+        Assert.Equal(0, (long)((byte*)&s.Size - basePtr));
+        Assert.Equal(4, (long)((byte*)&s.Version - basePtr));
+        Assert.Equal(8, (long)((byte*)&s.NoteSlow - basePtr));
+        Assert.Equal(16, (long)((byte*)&s.EnterHold - basePtr));
+        Assert.Equal(24, (long)((byte*)&s.LeaveHold - basePtr));
+        Assert.Equal(32, (long)((byte*)&s.CurrentHold - basePtr));
+        Assert.Equal(40, (long)((byte*)&s.LastSlow - basePtr));
     }
 
     [StructLayout(LayoutKind.Sequential)]

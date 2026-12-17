@@ -625,6 +625,35 @@ int main(int argc, char** argv) {
                                             &ms) == 0 &&
                       ms == 0.0f,
                   "a fast step clears last_slow cleanly for the next step");
+
+            // Between-step note (e.g. voxel_save during serverSaveTick after SimStep returns):
+            // updates published snapshot directly, keeps max, ignores slower/invalid inputs without clearing.
+            last_slow.note("kiln-build voxel save", 21, 3500.0f);
+            n = last_slow.read_for_thread(true, empty_step.name, empty_step.len, empty_step.ms, buf, sizeof buf, &ms);
+            check(n == 21 && std::string(buf, n) == "kiln-build voxel save" && ms == 3500.0f,
+                  "between-step note updates last_slow directly after a fast step");
+
+            last_slow.note("faster-op", 9, 120.0f);
+            last_slow.note(nullptr, 0, 9999.0f);
+            last_slow.note("nan-op", 6, std::nanf(""));
+            last_slow.note("inf-op", 6, std::numeric_limits<float>::infinity());
+            const std::string bad_cont(64, '\x80');
+            last_slow.note(bad_cont.data(), bad_cont.size(), 9999.0f);
+            n = last_slow.read_for_thread(false, nullptr, 0, 0.0f, buf, sizeof buf, &ms);
+            check(n == 21 && std::string(buf, n) == "kiln-build voxel save" && ms == 3500.0f,
+                  "slower or invalid between-step notes do not overwrite or clear last_slow");
+
+            last_slow.note("kiln-build voxel save", 21, 4100.0f);
+            n = last_slow.read_for_thread(false, nullptr, 0, 0.0f, buf, sizeof buf, &ms);
+            check(n == 21 && std::string(buf, n) == "kiln-build voxel save" && ms == 4100.0f,
+                  "slower cumulative between-step note replaces earlier published value");
+
+            // Next fast step clears the between-step note cleanly at step exit.
+            last_slow.publish(empty_step.name, empty_step.len, empty_step.ms);
+            check(last_slow.read_for_thread(true, empty_step.name, empty_step.len, empty_step.ms, buf, sizeof buf,
+                                            &ms) == 0 &&
+                      ms == 0.0f,
+                  "next fast step clears between-step last_slow at step exit");
         }
 
         // Concurrent reader + writer TSan stress test (no races, no torn labels or mismatched (name, ms) pairs).
@@ -692,6 +721,9 @@ int main(int argc, char** argv) {
                 if ((iter & 7) == 0) {
                     const auto& [sname, sms] = kSlowPairs[iter % 3];
                     stress_slow.publish(sname, std::strlen(sname), sms);
+                } else if ((iter & 7) == 2) {
+                    const auto& [sname, sms] = kSlowPairs[(iter + 1) % 3];
+                    stress_slow.note(sname, std::strlen(sname), sms);
                 } else if ((iter & 7) == 4) {
                     stress_slow.clear();
                 }
@@ -768,9 +800,12 @@ int main(int argc, char** argv) {
     check(body("void account_worst(").find("w.worst.host_slow = t_host_slow;") != std::string::npos &&
               line.find("l.worst_host_slow = w.worst.host_slow;") != std::string::npos,
           "the worst step keeps the host's slowest handler and the line says it");
-    check(src.find("void KILN_CALL tickstats_note_slow(const char* name, size_t len, float ms) { stats::note(t_host_slow, name, len, ms); }") !=
-              std::string::npos,
-          "the host's note only copies into this thread's step (no lock, no allocation)");
+    const std::string note_slow_body = body("void KILN_CALL tickstats_note_slow(");
+    check(note_slow_body.find("stats::note(t_host_slow, name, len, ms);") != std::string::npos &&
+              note_slow_body.find("t_server_step_depth == 0") != std::string::npos &&
+              note_slow_body.find("g_last_slow.note(name, len, ms);") != std::string::npos &&
+              note_slow_body.find("worldinfo::server_world()") != std::string::npos,
+          "tickstats_note_slow copies into t_host_slow during a step and updates g_last_slow directly between server steps");
     const std::string rem = body("KilnResult KILN_CALL tickstats_remove(");
     check(rem.find("std::lock_guard calls(g_section_calls);") != std::string::npos, "remove_section waits for a running line");
 
@@ -791,12 +826,18 @@ int main(int argc, char** argv) {
                   std::string::npos,
           "server Pre and Post subscribers push/pop cached hold_label without per-tick allocation");
     const std::string begin_body = body("void begin_world(");
-    check(begin_body.find("g_hold.clear();") != std::string::npos &&
-              begin_body.find("g_last_slow.clear();") != std::string::npos,
-          "begin_world clears hold and last_slow when a new server world starts");
-    check(body("uint64_t KILN_CALL tickstats_enter_hold(").find("if (!on_tick_thread()) return 0;") != std::string::npos &&
+    const size_t begin_hold_clear = begin_body.find("g_hold.clear();");
+    const size_t begin_slow_clear = begin_body.find("g_last_slow.clear();");
+    const size_t begin_publish = begin_body.find("g_idle.publish(");
+    check(begin_hold_clear != std::string::npos && begin_slow_clear != std::string::npos &&
+              begin_publish != std::string::npos && begin_hold_clear < begin_publish &&
+              begin_slow_clear < begin_publish,
+          "begin_world clears hold and last_slow before publishing a new server world");
+    const std::string enter_hold_body = body("uint64_t KILN_CALL tickstats_enter_hold(");
+    check(enter_hold_body.find("!on_tick_thread()") != std::string::npos &&
+              enter_hold_body.find("!worldinfo::server_world()") != std::string::npos &&
               body("void KILN_CALL tickstats_leave_hold(").find("!on_tick_thread()") != std::string::npos,
-          "enter_hold and leave_hold ignore calls off the server world's thread");
+          "enter_hold and leave_hold ignore calls off the server world's thread (and enter_hold requires a live server world)");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
