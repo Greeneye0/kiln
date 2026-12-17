@@ -24,6 +24,9 @@
 # files under content-hashed names and puts the navigation and the release into docfx.json; after docfx build,
 # search_index.py writes the search's two files (search/: types and guide pages, members) from the metadata and the built
 # guide pages and checks every page and anchor they name. DocFX's own index.json (the text of every page) is not shipped.
+# palette_index.py then writes frostdev.io's command palette index (palette-index.json, palette-members.json: the same rows
+# with namespaces and C# declarations) and the Kiln AI chat's text (palette-corpus.json); the template loads the palette from
+# frostdev.io (/kiln/palette/palette.js), which takes over the search box when it is there.
 # publish.sh --sdk-site puts the folder at <version>/sdk/api/ and points /kiln/api/ (the latest alias) at the newest one.
 #   KILN_OUT=<build dir> [KILN_DOCS_STAGE=<folder of Kiln.*.dll and Kiln.*.xml>] tools/docs-site/build.sh --gate-only
 # runs only the first docfx metadata pass and the undocumented gate (no annotate, no services, no site), over KILN_DOCS_STAGE
@@ -129,6 +132,7 @@ docfx build docfx.json --output "$site" 2>&1 | tee -a "$log"
 # (the text of every page, 10 MB) nor its table-of-contents files (and ships none of the modern template's public/)
 rm -f "$site/manifest.json" "$site/index.json" "$site"/toc.{html,json} "$site"/api/toc.{html,json}
 python3 -I "$here/search_index.py" "$site" "$work/api" "$work/stage"
+python3 -I "$here/palette_index.py" "$site" "$work/api" "$work/stage"
 python3 - "$log" <<'PY'
 import collections, re, sys
 kinds = collections.Counter()

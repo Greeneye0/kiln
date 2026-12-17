@@ -115,8 +115,12 @@ class Template(unittest.TestCase):
         self.assertNotIn("docfx.min", self.master)
 
     def test_every_asset_link_is_relative(self):
-        # a release's pinned copy at /kiln/downloads/<version>/sdk/api/ needs its own files
+        # a release's pinned copy at /kiln/downloads/<version>/sdk/api/ needs its own files. The one exception is the
+        # site's search palette: one loader for every copy, which reads the copy's own palette-index.json (kiln:rel);
+        # where it is missing (an unpacked SDK), kiln-docs.js keeps its own search.
         for ref in re.findall(r'(?:href|src)="([^"]+)"', self.master):
+            if ref == "/kiln/palette/palette.js":
+                continue
             if not ref.startswith(("https://frostdev.io/", "https://github.com/", "mailto:", "#")):
                 self.assertTrue(ref.startswith("{{_rel}}"), ref)
 
@@ -134,6 +138,14 @@ class Template(unittest.TestCase):
 
     def test_cloudflare_does_not_hold_back_the_script(self):
         self.assertIn('<script defer data-cfasync="false" src="{{_rel}}{{_kilnAssets.js}}"></script>', self.master)
+
+    def test_palette_loader_and_pinned_reference_context(self):
+        self.assertIn('<script type="module" data-cfasync="false" src="/kiln/palette/palette.js"></script>', self.master)
+        self.assertIn('<meta name="kiln:rel" content="{{_rel}}">', self.master)
+        self.assertIn('<meta name="kiln:asm"', self.master)
+        self.assertIn('data-kiln-palette aria-label=', self.master)
+        self.assertIn('.kiln-search-trigger', self.css)
+        self.assertNotRegex(self.master, r'(?i)<style\b|\s(?:style|on\w+)=|<script\b(?![^>]*\ssrc=)')
 
     def test_the_layout_shows_the_release(self):
         self.assertIn("Kiln {{_kilnRelease}}", self.master)

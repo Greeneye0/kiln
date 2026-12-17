@@ -8,7 +8,7 @@ searches.
 Run by build.sh after `docfx build`: <api folder> is the ManagedReference YAML (docs-work/api), <stage folder> the annotated
 Kiln.*.xml docs, <site> the built site. DocFX's own index.json holds the whole text of every page (10 MB on 0.2.0-dev.30.6,
 1.8 MB with brotli) and its template's worker parsed and indexed it on every page before the search box worked; the
-template's search (template/public/kiln-docs.js) loads these two files instead, on first use, and matches names:
+template's search (template/static/kiln-docs.js) loads these two files instead, on first use, and matches names:
   pages.json    {"v":1, "asm":[assembly], "t":[[name, page, kind, assembly index, summary, generated]...],
                  "g":[[title, href, kind, page title, text]...]}
                 t: every type (page relative to api/; kind c s e i d; generated 1 for the game types typegen writes into
@@ -21,7 +21,8 @@ template's search (template/public/kiln-docs.js) loads these two files instead, 
                 #; an id is DocFX's: the uid with every non-word character as _.
                 Left out, as they are noise in a search of 35,000 names: the members the compiler writes for a record
                 (Equals, GetHashCode, ToString, ==, !=, Deconstruct, PrintMembers, EqualityContract) when they have no
-                summary, and of the game types typegen generates everything but their fields, which have no summary here.
+                summary, and of the generated game layouts everything but their fields, which have no summary here.
+                Generated ECS program views expose their components through properties, which stay searchable.
 Summaries are the first sentence of the XML summary, cut short. Every page and anchor is checked against the built HTML: a
 name the template cannot find stops the build. Standard library only.
 """
@@ -107,11 +108,23 @@ def bare(name):
     return name.split("(", 1)[0].strip()
 
 
+def program_view(uid):
+    """The generated program catalog and its typed views use different summaries from the game layouts."""
+    return uid == "Kiln.Ecs.Programs" or uid.startswith("Kiln.Ecs.Programs.")
+
+
 def api_entries(api, stage):
     """(assemblies, types, members) for the index, from the metadata (one YAML file per type, its members in it)."""
+    return api_rows(api, stage)[:3]
+
+
+def api_rows(api, stage):
+    """api_entries' (assemblies, types, members) and, in the same order, the YAML item of each type and of each member's first
+    overload, with the metadata file it came from (the command palette's index, palette_index.py, adds their declarations)."""
     sums = summaries(stage)
     files = sorted(p for p in Path(api).glob("*.yml") if p.name != "toc.yml")
     asms, types, members = [], [], []
+    type_items, member_items = [], []
     asm_index, type_index = {}, {}
     pending = []
     for f in files:
@@ -126,8 +139,9 @@ def api_entries(api, stage):
                 asm_index[asm] = len(asms)
                 asms.append(asm)
             text, gen = sums.get(item.get("commentId"), ("", False))
-            gen = gen and item["uid"].startswith(undocumented.GENERATED_ROOT)
+            gen = program_view(item["uid"]) or (gen and item["uid"].startswith(undocumented.GENERATED_ROOT))
             type_index[item["uid"]] = len(types)
+            type_items.append((item, f))
             types.append([services.display(item, asm), page, TYPE_KINDS[kind], asm_index[asm],
                           short(text, 60 if gen else TYPE_SUMMARY), 1 if gen else 0])
         for item in items:
@@ -137,8 +151,8 @@ def api_entries(api, stage):
     for item in pending:
         kind = item["type"]
         ti = type_index[item["parent"]]
-        generated = types[ti][5]
-        if generated and kind != "Field":
+        layout = types[ti][5] and not program_view(item["parent"])
+        if layout and kind != "Field":
             continue
         name = bare(item.get("name") or item["uid"].rsplit(".", 1)[-1])
         text, _ = sums.get(item.get("commentId"), ("", False))
@@ -149,10 +163,11 @@ def api_entries(api, stage):
         if g is None:
             page = types[ti][1]
             code = encode(page, name, html_id(item.get("overload") or item["uid"]))
-            g = groups[key] = [ti, name, MEMBER_KINDS[kind], code, 0, "" if generated else short(text, MEMBER_SUMMARY)]
+            g = groups[key] = [ti, name, MEMBER_KINDS[kind], code, 0, "" if layout else short(text, MEMBER_SUMMARY)]
             members.append(g)
+            member_items.append(item)
         g[4] += 1
-    return asms, types, members
+    return asms, types, members, type_items, member_items
 
 
 def page_entries(site, toc_index=None):

@@ -24,7 +24,7 @@ class Build(unittest.TestCase):
         self.here.mkdir(parents=True)
         for name in ("build.sh", "docfx.json", "index.md", "toc.yml", "filterConfig.yml", "annotate.py", "apiids.py", "docxml.py",
                      "samples.py", "services.json", "services.py", "since.py", "undocumented.py", "undocumented-baseline.txt",
-                     "stage-guide.py", "check-links.py", "theme.py", "search_index.py", "wiki.json"):
+                     "stage-guide.py", "check-links.py", "theme.py", "search_index.py", "palette_index.py", "wiki.json"):
             shutil.copy2(HERE / name, self.here / name)
         shutil.copytree(HERE / "template", self.here / "template")
         # since.py reads the release tooling's ordering of releases; the ledger and Mods.cs are what annotate.py --repo reads
@@ -151,6 +151,12 @@ else:
         pages = json.loads((site / "search/pages.json").read_text())
         self.assertEqual(pages["t"], [["Mock", "Kiln.Mock.html", "c", 0, "A mock.", 0]])
         self.assertIn("search: 1 types, 0 members", result.stdout)
+        # frostdev.io's command palette: the same types with their declarations, and the chat's text
+        palette = json.loads((site / "palette-index.json").read_text())
+        self.assertEqual([t[0] for t in palette["t"]], ["Mock"])
+        self.assertEqual(json.loads((site / "palette-members.json").read_text()), {"v": 1, "n": 0, "m": []})
+        self.assertEqual(json.loads((site / "palette-corpus.json").read_text())["chunks"][0][:3], ["Mock", "api/Kiln.Mock.html", "type"])
+        self.assertIn("palette: 1 types, 0 members", result.stdout)
 
     def test_a_search_entry_without_its_page_stops_the_build(self):
         (self.out / "mdk-stage/Kiln.Api.xml").write_text(

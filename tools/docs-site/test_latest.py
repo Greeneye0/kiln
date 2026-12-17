@@ -43,6 +43,7 @@ class Decide(unittest.TestCase):
 
     def test_releases_order_as_numbers_and_a_stable_release_is_newer_than_its_dev_builds(self):
         self.assertFalse(latest.newer("0.2.0-dev.9", "0.2.0-dev.10")[0])
+        self.assertTrue(latest.newer("0.2.0-dev.33.10", "downloads/0.2.0-dev.33.9/sdk/api")[0])
         self.assertTrue(latest.newer("0.2.0-dev.31", "0.2.0-dev.30.5")[0])
         self.assertTrue(latest.newer("0.2.0", "0.2.0-dev.31")[0])
         self.assertFalse(latest.newer("0.2.0-dev.31", "0.2.0")[0])
@@ -145,6 +146,8 @@ class DryRun(unittest.TestCase):
         if with_api:
             (d / "sdk/api").mkdir(parents=True)
             (d / "sdk/api/index.html").write_text("built")
+            for part in ("index", "members", "corpus"):
+                (d / f"sdk/api/palette-{part}.json").write_text("{}")
             subprocess.run([sys.executable, "-I", str(RELEASE / "lib/release.py"), "sums", str(d)], check=True, capture_output=True)
         return d
 
@@ -154,6 +157,7 @@ class DryRun(unittest.TestCase):
     def test_a_release_with_sdk_site_moves_the_alias(self):
         r = self.publish(self.folder("0.2.0-dev.29"), "--sdk-site")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("--exclude /sdk/api/", r.stdout)
         self.assertIn("would read which release example-host:/opt/frostdev-downloads/kiln/api names", r.stdout)
         self.assertIn("ln\\ -sfn\\ downloads/0.2.0-dev.29/sdk/api\\ /opt/frostdev-downloads/kiln/.api.new\\ \\&\\&\\ mv\\ -T", r.stdout)
         self.assertLess(r.stdout.index("--chmod=D755"), r.stdout.index(".api.new"))           # after the upload of the folder
@@ -161,6 +165,7 @@ class DryRun(unittest.TestCase):
     def test_without_sdk_site_the_alias_stays(self):
         r = self.publish(self.folder("0.2.0-dev.29"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("--exclude /sdk/api/", r.stdout)
         self.assertNotIn(".api.new", r.stdout)
 
     def test_a_test_build_never_moves_it(self):
