@@ -8,6 +8,7 @@ import type { Distribution, GameId, GameInstall, ModKind, ProfileId } from "./co
 import { distributionOf } from "./distribution";
 import { profileSwitched } from "./oneActivation";
 import { notifyActivation } from "../shell/notices";
+import { noteGameRunning, noteGameStopped, syncKnownClientGames } from "../shell/gameActive";
 
 /** Query keys, one place. */
 export const qk = {
@@ -123,15 +124,21 @@ export function useRefetchOnFocus() {
   }, [qc]);
 }
 
+async function fetchGameStatus(g: GameId): Promise<api.GameStatus> {
+  const st = await api.gameStatus(g);
+  noteGameRunning(g, !!st.running, { flush: !!st.running });
+  return st;
+}
+
 export const useGameStatus = (g: GameId | null | undefined) =>
-  useQuery({ queryKey: qk.gameStatus(g ?? ""), queryFn: () => api.gameStatus(g!), enabled: !!g, refetchInterval: usePoll(GAME_POLL_MS) });
+  useQuery({ queryKey: qk.gameStatus(g ?? ""), queryFn: () => fetchGameStatus(g!), enabled: !!g, refetchInterval: usePoll(GAME_POLL_MS) });
 
 /** launch_state polls only while the game runs (or is not known to be stopped): kiln.log's error count grows then.
  *  A game that is not running writes none of its files, and its start, stop and state files arrive as kiln://game,
  *  which refetches this query (invalidateGame). */
 export function useLaunchState(g: GameId | null | undefined) {
   // the same game_status query, read without a timer of its own
-  const running = useQuery({ queryKey: qk.gameStatus(g ?? ""), queryFn: () => api.gameStatus(g!), enabled: !!g, select: (s) => s.running,
+  const running = useQuery({ queryKey: qk.gameStatus(g ?? ""), queryFn: () => fetchGameStatus(g!), enabled: !!g, select: (s) => s.running,
     refetchOnMount: false, refetchOnWindowFocus: false }).data;
   const poll = usePoll(5000);
   return useQuery({ queryKey: qk.launchState(g ?? ""), queryFn: () => api.launchState(g!), enabled: !!g, refetchInterval: running === false ? false : poll });
@@ -221,11 +228,35 @@ export function invalidateGame(qc: QueryClient, g: GameId) {
 export function useBackendEvents() {
   const qc = useQueryClient();
   useRefetchOnFocus();
+  const games = useGames();
+  // Seed running status for all known client installs (including non-selected installs already running at startup),
+  // and prune removed installs from the active-game tracker (KR-PQ84).
+  useEffect(() => {
+    if (!games.isSuccess) return;
+    const clientIds = games.data.filter((g) => g.kind === "client").map((g) => g.id);
+    syncKnownClientGames(clientIds);
+    for (const gid of clientIds) {
+      void qc.ensureQueryData({
+        queryKey: qk.gameStatus(gid),
+        queryFn: () => fetchGameStatus(gid),
+        staleTime: 5_000,
+      }).catch(() => {});
+    }
+  }, [games.isSuccess, games.data, qc]);
   useEffect(() => {
     const offs: (() => void)[] = [];
     let live = true;
     const add = (p: Promise<() => void>) => p.then((f) => (live ? offs.push(f) : f()));
     add(api.onKilnEvent("kiln://game", (e) => {
+      if (e.kind === "started") {
+        noteGameRunning(e.gameId, true, { flush: true });
+      } else if (e.kind === "stopped") {
+        noteGameStopped(e.gameId);
+      } else if (e.status) {
+        noteGameRunning(e.gameId, !!e.status.running, { flush: !!e.status.running });
+      } else if (e.kind === "progress" && e.pid != null) {
+        noteGameRunning(e.gameId, true, { flush: true });
+      }
       // the running game wrote progress.json: the start is looked at again, also when the window had stopped following
       // it (a decision such as No Kiln is then re-checked against what Kiln says); nothing else is refetched
       if (e.kind === "progress") {
