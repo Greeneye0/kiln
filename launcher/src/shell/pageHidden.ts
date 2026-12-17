@@ -30,21 +30,21 @@ function follow() {
   void trayHidden().then((on) => { if (!heard) setInTray(on); }, () => {});
 }
 
-function subscribe(changed: () => void) {
+export function subscribePageHidden(changed: () => void) {
   follow();
   changes.add(changed);
-  document.addEventListener("visibilitychange", changed);
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", changed);
   return () => {
     changes.delete(changed);
-    document.removeEventListener("visibilitychange", changed);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", changed);
   };
 }
 
 /** The page is out of sight: hidden in the tray (the backend says it), or document.visibilityState says hidden. */
 export function pageHidden(): boolean {
-  return inTray || (typeof document !== "undefined" && document.visibilityState === "hidden");
+  return inTray || (typeof document !== "undefined" && (document.hidden || document.visibilityState === "hidden"));
 }
 
 export function usePageHidden(): boolean {
-  return useSyncExternalStore(subscribe, pageHidden, () => false);
+  return useSyncExternalStore(subscribePageHidden, pageHidden, () => false);
 }

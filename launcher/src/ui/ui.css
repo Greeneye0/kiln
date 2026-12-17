@@ -304,7 +304,7 @@
    data-render): a lit flame stands still. Every frame of the flicker repainted each flame and its glow on the CPU, most
    of the launcher's time on a page full of lit mods (inbox 94); with more than ten flames WebKit repaints the box round
    all of them, and with the fire's frames the whole window */
-.k-app[data-render="software"] .k-flame.on svg, .k-app[data-render="flat"] .k-flame.on svg { animation: none; }
+.k-app[data-render="software"] .k-flame.on svg, .k-app[data-render="flat"] .k-flame.on svg, .k-app[data-game-active] .k-flame.on svg { animation: none; }
 
 /* ---------------------------------------------------------------- tables: small-caps heads, rules, one line per row */
 .k-table { display: flex; flex-direction: column; min-width: 0; min-height: 0; font-size: 16.5px; }

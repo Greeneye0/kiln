@@ -14,6 +14,7 @@ import { Banner, Button, KeyValue, Modal, Skeleton, Toggle, errorText, fmtBytes,
 import { notifyActivation, notifyActivationOf } from "../../shell/notices";
 import { cookBeforePlay, cookingNotice } from "../../shell/cook";
 import { rememberLaunch } from "../../shell/play";
+import { beginGameFireHold } from "../../shell/gameActive";
 import { isAlreadyStarting } from "../../shell/startProgress";
 import { useT } from "../../i18n";
 // the warning before Play
@@ -61,27 +62,33 @@ export default function ModpackOffer({ gameId, lastServer, open, onClose }: { ga
   const start = useMutation({
     mutationKey: ["launch_play"],
     mutationFn: async () => {
-      // installed while the game ran: load it now, after a save backup, as the install would have
-      if (done && !done.activation) {
-        await api.savesBackup(gameId, null);
-        const a = await api.profileActivate(done.profile.id, gameId);
-        setDone({ ...done, activation: a });
-        invalidateGame(qc, gameId);
+      const hold = beginGameFireHold(gameId);
+      try {
+        // installed while the game ran: load it now, after a save backup, as the install would have
+        if (done && !done.activation) {
+          await api.savesBackup(gameId, null);
+          const a = await api.profileActivate(done.profile.id, gameId);
+          setDone({ ...done, activation: a });
+          invalidateGame(qc, gameId);
+        }
+        await api.launchBegin(gameId, "profile").catch((e) => { if (isAlreadyStarting(e)) throw e; });
+        qc.setQueryData(["launch_progress", gameId], null);
+        qc.setQueryData<api.BootState | undefined>(qk.launchState(gameId), (old) => (old ? { ...old, preferSystem32: null } : old));
+        void qc.invalidateQueries({ queryKey: ["launch_progress", gameId] });
+        await cookBeforePlay(gameId, cookingNotice);
+        // the warning before Play, as Play's own start has it
+        const r = await launchWithPreflight(gameId, { mode: "profile", profileId: done?.profile.id });
+        rememberLaunch(gameId, r.mode);
+        return r;
+      } finally {
+        hold.release();
       }
-      await api.launchBegin(gameId, "profile").catch((e) => { if (isAlreadyStarting(e)) throw e; });
-      qc.setQueryData(["launch_progress", gameId], null);
-      qc.setQueryData<api.BootState | undefined>(qk.launchState(gameId), (old) => (old ? { ...old, preferSystem32: null } : old));
-      void qc.invalidateQueries({ queryKey: ["launch_progress", gameId] });
-      await cookBeforePlay(gameId, cookingNotice);
-      // the warning before Play, as Play's own start has it
-      return launchWithPreflight(gameId, { mode: "profile", profileId: done?.profile.id });
     },
   });
   const launch = async () => {
     setBusy(true);
     try {
       const r = await start.mutateAsync();
-      rememberLaunch(gameId, r.mode);
       notifyActivation(r.activation);
       onClose();
     } catch (e) {

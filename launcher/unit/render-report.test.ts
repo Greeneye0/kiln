@@ -1,6 +1,6 @@
 // shell/renderReport.ts: the frame sample's numbers and its life (inbox 94: a slow path shows as numbers in launcher.log).
 import { describe, expect, test } from "bun:test";
-import { FRAME_DELAY, FRAME_MS, frameStats, sampleFrames, type FrameDeps } from "../src/shell/renderReport";
+import { FRAME_DELAY, FRAME_MS, frameStats, sampleFrames, webglName, type FrameDeps } from "../src/shell/renderReport";
 
 describe("frameStats", () => {
   test("gaps between frames: count, median, 95th percentile, longest, the ones over 50 ms", () => {
@@ -72,5 +72,81 @@ describe("sampleFrames", () => {
     f.fire();
     f.run(1000);
     expect(f.sent).toHaveLength(0);
+  });
+});
+
+describe("webglName", () => {
+  test("releases throwaway context via WEBGL_lose_context and shrinks canvas to 1x1", () => {
+    let lost = 0;
+    const canvas = {
+      width: 300,
+      height: 150,
+      getContext: () => ({
+        VERSION: 1,
+        RENDERER: 2,
+        isContextLost: () => false,
+        getExtension: (n: string) =>
+          n === "WEBGL_debug_renderer_info" ? { UNMASKED_RENDERER_WEBGL: 99 }
+            : n === "WEBGL_lose_context" ? { loseContext: () => { lost += 1; } }
+            : null,
+        getParameter: (p: number) => (p === 1 ? "WebGL 1.0" : p === 99 ? "Mock GPU" : "Fallback"),
+      }),
+    };
+    const doc = { createElement: () => canvas } as unknown as Document;
+    expect(webglName(doc)).toBe("WebGL 1.0 / Mock GPU");
+    expect(lost).toBe(1);
+    expect(canvas.width).toBe(1);
+    expect(canvas.height).toBe(1);
+  });
+
+  test("handles missing WEBGL_lose_context, null context, and throwing loseContext/getParameter cleanly", () => {
+    // 1. Missing WEBGL_lose_context
+    const c1 = {
+      width: 300,
+      height: 150,
+      getContext: () => ({
+        VERSION: 1,
+        RENDERER: 2,
+        getExtension: () => null,
+        getParameter: (p: number) => (p === 1 ? "WebGL 1.0" : "Fallback GPU"),
+      }),
+    };
+    expect(webglName({ createElement: () => c1 } as unknown as Document)).toBe("WebGL 1.0 / Fallback GPU");
+    expect([c1.width, c1.height]).toEqual([1, 1]);
+
+    // 2. Null context
+    const c2 = { width: 300, height: 150, getContext: () => null };
+    expect(webglName({ createElement: () => c2 } as unknown as Document)).toBe("none");
+    expect([c2.width, c2.height]).toEqual([1, 1]);
+
+    // 3. Throwing loseContext still preserves renderer name and shrinks canvas
+    const c3 = {
+      width: 300,
+      height: 150,
+      getContext: () => ({
+        VERSION: 1,
+        RENDERER: 2,
+        getExtension: (n: string) => (n === "WEBGL_lose_context" ? { loseContext: () => { throw new Error("fail"); } } : null),
+        getParameter: (p: number) => (p === 1 ? "WebGL 1.0" : "Good GPU"),
+      }),
+    };
+    expect(webglName({ createElement: () => c3 } as unknown as Document)).toBe("WebGL 1.0 / Good GPU");
+    expect([c3.width, c3.height]).toEqual([1, 1]);
+
+    // 4. Throwing getParameter still calls loseContext and shrinks canvas
+    let lost4 = 0;
+    const c4 = {
+      width: 300,
+      height: 150,
+      getContext: () => ({
+        VERSION: 1,
+        RENDERER: 2,
+        getExtension: (n: string) => (n === "WEBGL_lose_context" ? { loseContext: () => { lost4 += 1; } } : null),
+        getParameter: () => { throw new Error("driver error"); },
+      }),
+    };
+    expect(webglName({ createElement: () => c4 } as unknown as Document)).toBe("none");
+    expect(lost4).toBe(1);
+    expect([c4.width, c4.height]).toEqual([1, 1]);
   });
 });

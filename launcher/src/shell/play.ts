@@ -30,6 +30,7 @@ import { isAlreadyStarting, isVanillaStart, quietIsKiln, quietText, seededLaunch
 import { t } from "../i18n";
 // the warning before Play
 import { confirmRollbackVoxelSafety, canceledStart, confirmProfileChoice, isCanceledStart, launchWithPreflight } from "./sfiWarnings";
+import { beginGameFireHold, captureGameActiveEpoch, clearGameLaunchPending, markGameLaunchPending, noteGameRunning } from "./gameActive";
 
 // A shared monotonic clock: changing the system clock while a start is pending cannot restart its grace period.
 const epoch = Date.now(), tick = performance.now();
@@ -47,6 +48,7 @@ export const useLaunchMemo = create<LaunchMemo>(() => ({ at: {}, mode: {}, since
 /** A start this launcher asked Steam for (Play, a modpack offer's Launch): the window follows it until the game runs. */
 export function rememberLaunch(gameId: string, mode: LaunchMode) {
   useLaunchMemo.setState((m) => ({ at: { ...m.at, [gameId]: playNow() }, mode: { ...m.mode, [gameId]: mode } }));
+  markGameLaunchPending(gameId, STEAM_WAIT_MS);
 }
 
 /** Games whose start the backend was asked about since this page loaded (seedLaunch). */
@@ -60,20 +62,26 @@ const seeded = new Set<string>();
 function seedLaunch(qc: ReturnType<typeof useQueryClient>, gameId: string, again = false) {
   if (!gameId || (seeded.has(gameId) && !again)) return;
   seeded.add(gameId);
+  const epoch = captureGameActiveEpoch(gameId);
   void api.launchProgress(gameId).then((tl) => {
-    const seed = seededLaunch(tl, playNow());
-    // Play pressed here meanwhile: its own memo wins
+    const now = playNow();
+    const seed = seededLaunch(tl, now);
+    // Play pressed or authoritative game transition happened meanwhile: do not revive a stale pending wait
     if (seed == null || useLaunchMemo.getState().at[gameId] !== undefined || qc.isMutating({ mutationKey: ["launch_play"] }) > 0) return;
+    const remaining = STEAM_WAIT_MS - (now - seed.at);
+    if (remaining <= 0 || !markGameLaunchPending(gameId, remaining, { ifEpoch: epoch })) return;
     useLaunchMemo.setState((m) => ({ at: { ...m.at, [gameId]: seed.at }, mode: { ...m.mode, [gameId]: m.mode[gameId] ?? seed.mode } }));
   }).catch(() => {});
 }
 
 /** The window stops following the start it asked Steam for (its time and mode go): Play again. */
-function forgetLaunch(gameId: string) {
+function forgetLaunch(gameId: string, opts?: { ifEpoch?: number }): boolean {
+  if (!clearGameLaunchPending(gameId, opts)) return false;
   useLaunchMemo.setState((m) => {
     const drop = <T,>(r: Record<string, T>) => { const n = { ...r }; delete n[gameId]; return n; };
     return { at: drop(m.at), mode: drop(m.mode) };
   });
+  return true;
 }
 
 export interface PlayControl {
@@ -200,22 +208,30 @@ export function usePlayControl(): PlayControl {
     // the game travels with the request: TanStack gives a pending mutation the options of the latest render, so a
     // closure's game id may be another game's by the time the request ends (another one selected meanwhile)
     mutationFn: async ({ gameId, req, installed }: { gameId: string; req: api.LaunchRequest; installed: boolean }) => {
-      // the start is timed from here: its own steps (cook, profile, Steam), then what the game's Kiln says
-      clearStop(gameId);
-      qc.setQueryData(["launch_state", gameId], (old: api.BootState | undefined) => old ? { ...old, stoppedStart: null, preferSystem32: null } : old);
-      // (0.2.0-dev.31.13) another start of the game is pending (a page loaded again while Steam was asked): refused
-      await api.launchBegin(gameId, req.mode).catch((e) => { if (isAlreadyStarting(e)) throw e; });
-      qc.setQueryData(["launch_progress", gameId], null);
-      void qc.invalidateQueries({ queryKey: ["launch_progress", gameId] });
-      await confirmProfileChoice(req, installed);
-      if (await switchBackFirst(gameId, req)) invalidateGame(qc, gameId);
-      if (await partsFirst(gameId, req)) invalidateGame(qc, gameId);
-      await beforeStart(gameId, req, qc);
-      // the warning before Play: launch_play as the prepare, its dialog, the confirm of that token
-      return launchWithPreflight(gameId, req);
+      // Tear down the WebGL fire synchronously before launch_begin / Steam handoff (KR-PQ84).
+      const hold = beginGameFireHold(gameId);
+      try {
+        // the start is timed from here: its own steps (cook, profile, Steam), then what the game's Kiln says
+        clearStop(gameId);
+        qc.setQueryData(["launch_state", gameId], (old: api.BootState | undefined) => old ? { ...old, stoppedStart: null, preferSystem32: null } : old);
+        // (0.2.0-dev.31.13) another start of the game is pending (a page loaded again while Steam was asked): refused
+        await api.launchBegin(gameId, req.mode).catch((e) => { if (isAlreadyStarting(e)) throw e; });
+        qc.setQueryData(["launch_progress", gameId], null);
+        void qc.invalidateQueries({ queryKey: ["launch_progress", gameId] });
+        await confirmProfileChoice(req, installed);
+        if (await switchBackFirst(gameId, req)) invalidateGame(qc, gameId);
+        if (await partsFirst(gameId, req)) invalidateGame(qc, gameId);
+        await beforeStart(gameId, req, qc);
+        // the warning before Play: launch_play as the prepare, its dialog, the confirm of that token
+        const result = await launchWithPreflight(gameId, req);
+        // Latch pending Steam wait BEFORE releasing the launch hold so gameActive stays continuously true.
+        rememberLaunch(gameId, result.mode);
+        return result;
+      } finally {
+        hold.release();
+      }
     },
     onSuccess: (r, { gameId }) => {
-      rememberLaunch(gameId, r.mode);
       invalidateGame(qc, gameId);
       toast.ok(r.mode === "vanilla" ? t("shell.play.startingVanilla") : r.mode === "no-mods" ? t("shell.play.startingNoMods") : t("shell.gameState.starting"),
         r.backup ? t("shell.play.savesBackedUp") : r.via === "direct" ? t("shell.play.directly") : t("shell.play.throughSteam"));
@@ -259,6 +275,7 @@ export function usePlayControl(): PlayControl {
     } else if (!running && since) {
       // the run this launcher saw has ended: its launch (time, mode) is over too, so a later start from Steam is not
       // taken for it
+      clearGameLaunchPending(id);
       useLaunchMemo.setState((m) => {
         const drop = <T,>(r: Record<string, T>) => { const n = { ...r }; delete n[id]; return n; };
         return { since: drop(m.since), at: drop(m.at), mode: drop(m.mode), process: drop(m.process) };
@@ -281,10 +298,16 @@ export function usePlayControl(): PlayControl {
   const waitingForGame = !!game && starting && pending && launching === 0;
   const stopWaiting = async (gameId: string) => {
     // the game may have come since the last status: then it is left alone, and its running views take over
+    const epoch = captureGameActiveEpoch(gameId);
     const fresh = await api.gameStatus(gameId).catch(() => null);
+    if (fresh?.running) {
+      if (noteGameRunning(gameId, true, { flush: true, ifEpoch: epoch })) {
+        qc.setQueryData(qk.gameStatus(gameId), fresh);
+      }
+      return;
+    }
+    if (!forgetLaunch(gameId, { ifEpoch: epoch })) return;
     if (fresh) qc.setQueryData(qk.gameStatus(gameId), fresh);
-    if (fresh?.running) return;
-    forgetLaunch(gameId);
     qc.setQueryData(["launch_progress", gameId], null);
     // the backend forgets the start too (its Steam step, its timings): no later launch_progress brings the wait back
     await api.launchEnd(gameId).catch(() => {});

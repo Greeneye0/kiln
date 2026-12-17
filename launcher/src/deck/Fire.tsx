@@ -15,8 +15,9 @@
 //    again before it settles for a still frame);
 //  - a lost WebGL context is built again when the driver gives it back (webglcontextrestored), instead of leaving the CSS
 //    arch in the shader's place until the launcher restarts.
-import { useEffect, useRef, useState, type RefObject } from "react";
-import { FRAG, UNIFORMS, VERT, type Heat } from "../shell/Stage";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { FRAG, UNIFORMS, VERT, isContextLostSafe, releaseWebGl, type Heat } from "../shell/Stage";
+import { pageHidden, subscribePageHidden } from "../shell/pageHidden";
 
 /** Written by the Deck screens; read by the loop each frame. `heat` is the top bar's (the game's state, on every tab);
  *  `home` is Home's own while it is mounted (null away from it): Home knows more than the bar does (a profile being applied,
@@ -40,67 +41,58 @@ export function fireTarget(i: typeof deckFire): number {
 }
 
 export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | null>; enabled: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  // counts the contexts the driver gave back: the effect builds the shader again for each
-  const [epoch, setEpoch] = useState(0);
+  const anchor = useRef<HTMLSpanElement>(null);
+  // Synchronous unmount cleanup when flushSync unmounts DeckFire before Steam launches the game (KR-PQ84).
+  const teardownRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => { teardownRef.current?.(); }, []);
+
   useEffect(() => {
-    const app = root.current, canvas = ref.current;
-    if (!app || !canvas) return;
+    const app = root.current, mark = anchor.current, parent = mark?.parentElement;
+    if (!app || !mark || !parent) return;
     const still = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     let gl: WebGLRenderingContext | null = null;
+    let buf: WebGLBuffer | null = null;
+    let prog: WebGLProgram | null = null;
+    let vertShader: WebGLShader | null = null;
+    let fragShader: WebGLShader | null = null;
     const U: Partial<Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>> = {};
-    let raf = 0;
+    let raf = 0, parked = false, tornDown = false;
+    let canvas: HTMLCanvasElement | null = null;
+    let contextListeners = false;
+    let activeListeners = false;
+    let unsubHidden: (() => void) | null = null;
+
     const off = (why: string) => {
       gl = null;
+      buf = null;
+      prog = null;
+      vertShader = null;
+      fragShader = null;
       cancelAnimationFrame(raf);
+      raf = 0;
+      parked = false;
       delete app.dataset.gl;
       if (why) console.warn("Deck fire off:", why);
     };
     if (!enabled) { off(""); return; }
-    try { gl = canvas.getContext("webgl", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "low-power" }); } catch { gl = null; }
-    if (!gl) { off("no WebGL"); return; }
-    const mk = (type: number, src: string) => {
-      const o = gl!.createShader(type)!;
-      gl!.shaderSource(o, src);
-      gl!.compileShader(o);
-      if (!gl!.getShaderParameter(o, gl!.COMPILE_STATUS)) { console.warn(gl!.getShaderInfoLog(o)); return null; }
-      return o;
-    };
-    const vs = mk(gl.VERTEX_SHADER, VERT), fs = mk(gl.FRAGMENT_SHADER, FRAG);
-    if (!vs || !fs) { off("shader"); return; }
-    const prog = gl.createProgram()!;
-    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { off("link"); return; }
-    gl.useProgram(prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, "p");
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    for (const n of UNIFORMS) U[n] = gl.getUniformLocation(prog, n);
-    // a lost context (the driver reset, a compositor that suspended the window) takes the shader with it: the CSS arch
-    // stands in until the driver gives the context back (preventDefault asks for that), then the effect builds it again
-    const lost = (e: Event) => { e.preventDefault(); off("context lost"); };
-    const restored = () => setEpoch((n) => n + 1);
-    canvas.addEventListener("webglcontextlost", lost);
-    canvas.addEventListener("webglcontextrestored", restored);
-    app.dataset.gl = "1";
-    let focused = document.hasFocus?.() ?? true;
-    const onFocus = () => { focused = true; };
-    const onBlur = () => { focused = false; };
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("blur", onBlur);
 
+    canvas = document.createElement("canvas");
+    canvas.className = "deck-fire-gl";
+    canvas.setAttribute("aria-hidden", "true");
+    parent.insertBefore(canvas, mark);
+
+    let focused = document.hasFocus?.() ?? true;
     let k = deckFire.play ? 0 : 1, kv = 0;
     let h = deckFire.play && !still ? 0.02 : fireTarget(deckFire);
     const m = [0, 0];
     // the last place the Play mouth stood (its button is gone on other tabs)
     let mouth = { x: 0, y: 0, w: 0 };
     let last = performance.now(), lastDraw = 0, lastSize = "";
+
     const loop = (ms: number) => {
-      if (!gl) return;
+      if (!gl || !canvas || tornDown || isContextLostSafe(gl)) return;
+      if (pageHidden()) { raf = 0; parked = true; return; }
       raf = requestAnimationFrame(loop);
-      if (document.hidden) { last = ms; return; }
       const dt = Math.min(0.05, Math.max(0.001, (ms - last) / 1000));
       last = ms;
       const i = deckFire;
@@ -154,15 +146,187 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
       gl.uniform1f(U.uK!, k);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
-    raf = requestAnimationFrame(loop);
-    return () => {
+
+    const resume = () => {
+      if (!gl || tornDown || !parked || pageHidden()) return;
+      parked = false;
+      last = performance.now();
+      raf = requestAnimationFrame(loop);
+    };
+    const onFocus = () => { focused = true; resume(); };
+    const onBlur = () => { focused = false; };
+    const onVisibility = () => {
+      if (tornDown || !gl) return;
+      if (pageHidden()) {
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        parked = true;
+      } else {
+        resume();
+      }
+    };
+    // a lost context (the driver reset, a compositor that suspended the window) takes the shader with it: the CSS arch
+    // stands in until the driver gives the context back (preventDefault asks for that), then start() builds it again
+    const lost = (e: Event) => { if (tornDown) return; e.preventDefault(); off("context lost"); };
+    const restored = () => { if (tornDown) return; start(); };
+
+    const dropContextListeners = () => {
+      if (canvas && contextListeners) {
+        canvas.removeEventListener("webglcontextlost", lost);
+        canvas.removeEventListener("webglcontextrestored", restored);
+        contextListeners = false;
+      }
+    };
+    const dropActiveListeners = () => {
+      if (activeListeners) {
+        window.removeEventListener("focus", onFocus);
+        window.removeEventListener("blur", onBlur);
+        unsubHidden?.();
+        unsubHidden = null;
+        activeListeners = false;
+      }
+    };
+    const failPermanent = (why: string, ctx: WebGLRenderingContext | null) => {
+      if (tornDown) return;
+      tornDown = true;
+      dropContextListeners();
+      dropActiveListeners();
+      off(why);
+      const c = canvas;
+      canvas = null;
+      releaseWebGl(ctx, c);
+      c?.remove();
+    };
+
+    const start = () => {
+      if (tornDown || !canvas) return false;
+      let ctx: WebGLRenderingContext | null = null;
+      try { ctx = canvas.getContext("webgl", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "low-power" }); } catch { ctx = null; }
+      if (!ctx) {
+        failPermanent("no WebGL", null);
+        return false;
+      }
+      if (isContextLostSafe(ctx)) {
+        if (contextListeners) off("context lost");
+        else failPermanent("context lost", null);
+        return false;
+      }
+      const mk = (type: number, src: string) => {
+        const o = ctx!.createShader(type);
+        if (!o) return null;
+        ctx!.shaderSource(o, src);
+        ctx!.compileShader(o);
+        if (!ctx!.getShaderParameter(o, ctx!.COMPILE_STATUS)) {
+          console.warn(ctx!.getShaderInfoLog(o));
+          ctx!.deleteShader?.(o);
+          return null;
+        }
+        return o;
+      };
+      const vs = mk(ctx.VERTEX_SHADER, VERT), fs = mk(ctx.FRAGMENT_SHADER, FRAG);
+      if (!vs || !fs) {
+        if (vs) ctx.deleteShader?.(vs);
+        if (fs) ctx.deleteShader?.(fs);
+        if (isContextLostSafe(ctx)) {
+          if (contextListeners) off("context lost");
+          else failPermanent("context lost", null);
+          return false;
+        }
+        failPermanent("shader", ctx);
+        return false;
+      }
+      const p = ctx.createProgram();
+      if (!p) {
+        ctx.deleteShader?.(vs);
+        ctx.deleteShader?.(fs);
+        if (isContextLostSafe(ctx)) {
+          if (contextListeners) off("context lost");
+          else failPermanent("context lost", null);
+          return false;
+        }
+        failPermanent("link", ctx);
+        return false;
+      }
+      ctx.attachShader(p, vs); ctx.attachShader(p, fs); ctx.linkProgram(p);
+      if (!ctx.getProgramParameter(p, ctx.LINK_STATUS)) {
+        ctx.deleteProgram?.(p);
+        ctx.deleteShader?.(vs);
+        ctx.deleteShader?.(fs);
+        if (isContextLostSafe(ctx)) {
+          if (contextListeners) off("context lost");
+          else failPermanent("context lost", null);
+          return false;
+        }
+        failPermanent("link", ctx);
+        return false;
+      }
+      gl = ctx;
+      prog = p;
+      vertShader = vs;
+      fragShader = fs;
+      gl.useProgram(prog);
+      buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, "p");
+      if (loc >= 0) {
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      }
+      for (const n of UNIFORMS) U[n] = gl.getUniformLocation(prog, n);
+      if (!contextListeners) {
+        canvas.addEventListener("webglcontextlost", lost);
+        canvas.addEventListener("webglcontextrestored", restored);
+        contextListeners = true;
+      }
+      if (!activeListeners) {
+        window.addEventListener("focus", onFocus);
+        window.addEventListener("blur", onBlur);
+        unsubHidden = subscribePageHidden(onVisibility);
+        activeListeners = true;
+      }
+      focused = document.hasFocus?.() ?? true;
+      k = deckFire.play ? 0 : 1;
+      kv = 0;
+      h = deckFire.play && !still ? 0.02 : fireTarget(deckFire);
+      last = performance.now();
+      lastDraw = 0;
+      lastSize = "";
+      app.dataset.gl = "1";
+      if (pageHidden()) {
+        parked = true;
+      } else {
+        parked = false;
+        raf = requestAnimationFrame(loop);
+      }
+      return true;
+    };
+
+    const teardown = () => {
+      if (tornDown) return;
+      tornDown = true;
+      if (teardownRef.current === teardown) teardownRef.current = null;
       cancelAnimationFrame(raf);
-      canvas.removeEventListener("webglcontextlost", lost);
-      canvas.removeEventListener("webglcontextrestored", restored);
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("blur", onBlur);
+      raf = 0;
+      parked = false;
+      // Remove lost/restored listeners FIRST so intentional loseContext() never fires a warning or restore.
+      dropContextListeners();
+      dropActiveListeners();
+      const ctx = gl, b = buf, p = prog, v = vertShader, f = fragShader;
+      gl = null;
+      buf = null;
+      prog = null;
+      vertShader = null;
+      fragShader = null;
+      const c = canvas;
+      canvas = null;
+      releaseWebGl(ctx, c, { buffer: b, program: p, shaders: [v, f] });
+      c?.remove();
       delete app.dataset.gl;
     };
-  }, [root, enabled, epoch]);
-  return <canvas ref={ref} className="deck-fire-gl" aria-hidden />;
+
+    teardownRef.current = teardown;
+    if (!start()) teardownRef.current = null;
+    return teardown;
+  }, [root, enabled]);
+  return <span ref={anchor} hidden aria-hidden />;
 }

@@ -27,6 +27,8 @@ import { ModUpdatesWatcher } from "./modUpdates";
 import { TrayHost } from "./TrayHost";
 import { InstallKilnModal, detectGames, useAutoDetect, useDetect, useInstallPrompt, useKilnInstall } from "./firstRun";
 import { clock, usePlayControl, type PlayControl } from "./play";
+import { isGameActive, useGameActive } from "./gameActive";
+import { pageHidden, subscribePageHidden } from "./pageHidden";
 import { applyingWord } from "./applying";
 import { Stage, flatDrawing, stageInput, wakeStage, type Heat } from "./Stage";
 import { useSeason } from "./season";
@@ -212,9 +214,12 @@ export function AppShell() {
   useEffect(() => watchCrashes(), []);
   const info = useAppInfo();
   const settings = useSettings();
-  // the WebGL fire, unless turned off (Settings, Appearance) or KILN_LAUNCHER_NO_WEBGL=1; decided once both are known
-  // (the splash covers that), so a machine set to the plain button never starts the fire
+  // the WebGL fire, unless turned off (Settings, Appearance), KILN_LAUNCHER_NO_WEBGL=1, or a client game is starting/running
+  // (shell/gameActive.ts, KR-PQ84); decided once both are known (the splash covers that), so a machine set to the plain
+  // button never starts the fire
   const fire = info.isFetched && settings.isFetched && !info.data?.noWebgl && settings.data?.animatedFire !== false;
+  const gameActive = useGameActive();
+  const fireNow = fire && !gameActive;
   // the seasons (season.ts), one at a time, looked at again every 10 minutes. Thanksgiving weekend: the fire roasts a
   // turkey; its greeting shows only while that fire burns (not with the fire off). The festive season (to 7 January): the
   // mantel over the mouth, snow in the fire, a garland on the sheets; the player can switch it off in Settings
@@ -269,32 +274,36 @@ export function AppShell() {
   // WebKit without compositing (Stage.tsx flatDrawing): each move of the light repainted its 634 x 490 px of the page on
   // the CPU, about 24 ms a move in a 2560 x 1440 window; it stands still there, as without the GPU
   const [flat] = useState(flatDrawing);
-  const torchOn = lit && !still && !flat;
+  const litActive = fireNow && lit;
+  const torchOn = litActive && !still && !flat;
   // the festive mantel and the threshold's diyas: not there while the fire burns (each of its frames would paint them
   // again on the CPU, about three times the Play page's own cost); with the fire off they are drawn once
-  const mantel = festive && !(flat && lit);
+  const mantel = festive && !(flat && (litActive || (fire && gameActive)));
   // what the page sees of WebKit's drawing, into launcher.log (renderReport.ts): the facts once the splash is gone (the
   // fire decided by then), a frame sample on Play while the window is visible (tried again when it comes back)
-  const litNow = useRef(lit);
-  litNow.current = lit;
-  const onPlay = useRef(isPlay);
-  onPlay.current = isPlay;
+  const litNow = useRef(litActive);
+  litNow.current = litActive;
+  const onPlay = useRef(isPlay && !gameActive);
+  onPlay.current = isPlay && !gameActive;
   useEffect(() => {
-    if (!ready) return;
-    const timer = setTimeout(() => reportFacts(litNow.current), 1000);
+    if (!ready || gameActive) return;
+    const timer = setTimeout(() => {
+      if (!isGameActive()) reportFacts(litNow.current);
+    }, 1000);
     return () => clearTimeout(timer);
-  }, [ready]);
+  }, [ready, gameActive]);
   useEffect(() => {
-    if (!ready || !isPlay) return;
-    let cancel = reportFrames(() => onPlay.current);
+    if (!ready || !isPlay || gameActive) return;
+    const canSample = () => onPlay.current && !isGameActive();
+    let cancel = reportFrames(canSample);
     const shown = () => {
-      if (document.visibilityState !== "visible") return;
+      if (pageHidden() || !canSample()) return;
       cancel();
-      cancel = reportFrames(() => onPlay.current);
+      cancel = reportFrames(canSample);
     };
-    document.addEventListener("visibilitychange", shown);
-    return () => { document.removeEventListener("visibilitychange", shown); cancel(); };
-  }, [ready, isPlay]);
+    const off = subscribePageHidden(shown);
+    return () => { off(); cancel(); };
+  }, [ready, isPlay, gameActive]);
   useEffect(() => {
     const app = root.current, l = light.current;
     if (!torchOn || !app || !l) return;
@@ -318,14 +327,15 @@ export function AppShell() {
   useEffect(() => { document.title = isPlay ? "Kiln" : t("shell.appShell.docTitle", { page: navFor(loc.pathname)?.label ?? "Kiln" }); }, [isPlay, loc.pathname, t]);
   return (
     <div ref={root} className={"k-app" + (isPlay ? " is-play" : " is-sheet")} data-theme={festive ? "festive" : undefined}
+      data-game-active={gameActive ? "1" : undefined}
       data-render={info.data?.render?.mode === "software" ? "software" : flat ? "flat" : undefined}>
-      <div className="k-stage" aria-hidden><Stage root={root} key={fire ? (turkey ? "turkey" : festive ? "festive" : "fire") : "plain"} enabled={fire} turkey={turkey} festive={festive} onLit={setLit} /><div className="k-fall" /></div>
+      <div className="k-stage" aria-hidden>{fireNow && <Stage root={root} key={turkey ? "turkey" : festive ? "festive" : "fire"} enabled turkey={turkey} festive={festive} onLit={setLit} />}<div className="k-fall" /></div>
       {mantel && <FestiveMantel />}
       <Header isPlay={isPlay} ctl={ctl} />
       <LiveNoticeDock rootRef={root} />
       <div className={"k-hero-layer" + (isPlay ? " on" : "")} aria-hidden={!isPlay}>
         {/* Thanksgiving weekend: a greeting on the wall over the mouth, lit by the fire (--fire, FIRE_READERS); a leaf */}
-        {turkey && lit && <div className="k-thanks">{t("shell.appShell.thanksgiving")}</div>}
+        {turkey && litActive && <div className="k-thanks">{t("shell.appShell.thanksgiving")}</div>}
         {hero}
       </div>
       <main className={"k-sheet" + (isPlay ? " down" : " up")} id="main" aria-hidden={isPlay}>

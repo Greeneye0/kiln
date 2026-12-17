@@ -8,9 +8,11 @@
 // flatDrawing), ~9 fps behind a sheet, full rate only while the mouth moves or the heat changes; behind a sheet, once
 // the mouth is the pilot light, only the header band (stageCanvas: the rest is under the sheet, and where WebKitGTK
 // composites nothing each frame repainted the whole window and the page with it, inbox 94); nothing while the window is
-// hidden, and a still frame while the game runs (the GPU is the game's then; the loop then looks four times a second instead of every frame). With reduced motion a still
-// frame, drawn again only when what it shows changes (wakeStage), and no flicker.
-import { useEffect, useRef, useState, type RefObject } from "react";
+// hidden (including hidden in the tray on WebView2, shell/pageHidden.ts), and torn down completely while a game starts
+// or runs (shell/gameActive.ts, KR-PQ84). With reduced motion a still frame, drawn again only when what it shows
+// changes (wakeStage), and no flicker.
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { pageHidden, subscribePageHidden } from "./pageHidden";
 
 export type Heat = "unlit" | "idle" | "flare" | "embers" | "low";
 
@@ -267,33 +269,87 @@ export function wakeStage() {
   wakeFire?.();
 }
 
+export interface GlResources {
+  buffer?: WebGLBuffer | null;
+  program?: WebGLProgram | null;
+  shaders?: readonly (WebGLShader | null | undefined)[];
+}
+
+/** Safely queries WebGLRenderingContext.isContextLost(), treating a throwing driver as lost. */
+export function isContextLostSafe(gl: WebGLRenderingContext | null): boolean {
+  if (!gl) return false;
+  try {
+    return !!gl.isContextLost?.();
+  } catch {
+    return true;
+  }
+}
+
+/** Explicitly releases WebGL GPU/ANGLE backing resources and shrinks the canvas to 1x1 so a game starting on a
+ *  hybrid-GPU laptop never contends with a lingering WebGL context (KR-PQ84). Remove webglcontextlost/restored
+ *  listeners BEFORE calling this so intentional loseContext() never triggers a spurious warning or restore loop. */
+export function releaseWebGl(gl: WebGLRenderingContext | null, canvas: HTMLCanvasElement | null, res: GlResources = {}) {
+  if (gl) {
+    try {
+      if (!isContextLostSafe(gl)) {
+        gl.useProgram?.(null);
+        gl.bindBuffer?.(gl.ARRAY_BUFFER, null);
+        if (res.buffer) gl.deleteBuffer?.(res.buffer);
+        if (res.program) gl.deleteProgram?.(res.program);
+        if (res.shaders) {
+          for (const s of res.shaders) if (s) gl.deleteShader?.(s);
+        }
+        gl.getExtension?.("WEBGL_lose_context")?.loseContext();
+      }
+    } catch {
+      // Mocked or already-torn-down drivers may throw during teardown.
+    }
+  }
+  if (canvas) {
+    canvas.width = 1;
+    canvas.height = 1;
+  }
+}
+
 /** The canvas behind everything. `root` is .k-app: its size, data-gl, the .k-door it moves (and --k on the door's label)
- *  and the flicker on FIRE_READERS. `enabled` false takes the no-WebGL path without asking for a context (give the
- *  canvas a new key to turn it back on). `onLit` hears whether the fire burns (the torch follows it).
+ *  and the flicker on FIRE_READERS. `enabled` false takes the no-WebGL path without asking for a context. `onLit` hears
+ *  whether the fire burns (the torch follows it).
  *  prefers-reduced-motion is followed while the fire runs (KDE's animation speed "Instant" turns it on): the fire stands
  *  still, writes no flicker and draws only when what it shows changed (wakeStage, a resize), with no timer meanwhile.
- *  `turkey`: Thanksgiving weekend's shader (FRAG_TURKEY; give the canvas a new key to switch); `festive`: the festive
- *  season's (FRAG_FESTIVE, and stageFrame after each frame; turkey wins); otherwise FRAG, as always.
+ *  `turkey`: Thanksgiving weekend's shader (FRAG_TURKEY); `festive`: the festive season's (FRAG_FESTIVE, and stageFrame
+ *  after each frame; turkey wins); otherwise FRAG, as always.
  *  A driver that cannot build FRAG_TURKEY or FRAG_FESTIVE gets FRAG instead: the fire never goes out for a season. For the
  *  turkey no `data-turkey` on the app, so no greeting; for the festive season no snow (it is in the shader), and the
  *  rest of the season's look stays, the mantel moving on FRAG's frames (stageFrame) as on the festive fire's. */
 export function Stage({ root, enabled = true, turkey = false, festive = false, onLit }: { root: RefObject<HTMLDivElement>; enabled?: boolean; turkey?: boolean; festive?: boolean; onLit?: (lit: boolean) => void }) {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const anchor = useRef<HTMLSpanElement>(null);
   // the latest callback, without restarting the fire when the parent renders a new one
   const litCb = useRef(onLit);
   litCb.current = onLit;
-  // counts the contexts the driver gave back: the effect builds the shader again for each (0.2.0-dev.33.4; before, a lost
-  // context left the CSS mouth until the launcher restarted)
-  const [epoch, setEpoch] = useState(0);
+  // Synchronous unmount cleanup (used when flushSync unmounts Stage before Steam launches the game).
+  const teardownRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => { teardownRef.current?.(); }, []);
+
   useEffect(() => {
-    const app = root.current, canvas = ref.current;
-    if (!app || !canvas) return;
+    const app = root.current, mark = anchor.current, parent = mark?.parentElement;
+    if (!app || !mark || !parent) return;
     const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     const playMs = flatDrawing() ? FLAT_PLAY_MS : 33;
     let still = !!motion?.matches;
     let gl: WebGLRenderingContext | null = null;
+    let buf: WebGLBuffer | null = null;
+    let prog: WebGLProgram | null = null;
+    let vertShader: WebGLShader | null = null;
+    let fragShader: WebGLShader | null = null;
+    let uV: WebGLUniformLocation | null = null;
+    let roast = turkey;
+    const mantel = festive && !turkey;
     const U: Partial<Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>> = {};
-    let raf = 0, nap = 0, parked = false;
+    let raf = 0, parked = false, tornDown = false;
+    let canvas: HTMLCanvasElement | null = null;
+    let contextListeners = false;
+    let activeListeners = false;
+    let unsubHidden: (() => void) | null = null;
     // the flicker's two readers (base.css --fire), looked up again when React replaced them
     let lit: HTMLElement[] = [];
     // back to base.css's .5 (a still fire, or none)
@@ -301,67 +357,48 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       for (const e of app.querySelectorAll<HTMLElement>(FIRE_READERS)) e.style.removeProperty("--fire");
       lit = [];
     };
+    const clearDoorAndFlags = () => {
+      const hadGl = "gl" in app.dataset;
+      const doorEl = app.querySelector<HTMLElement>(".k-door");
+      if (doorEl) {
+        if (hadGl) doorEl.style.transition = "none";
+        for (const p of ["transform", "width", "height"]) doorEl.style.removeProperty(p);
+        app.querySelector<HTMLElement>(".k-door-lab")?.style.removeProperty("--k");
+        delete app.dataset.gl;
+        if (hadGl) {
+          // Commit the CSS left/top position without triggering .k-door's 0.66 s transition from (0,0).
+          void doorEl.offsetWidth;
+          doorEl.style.removeProperty("transition");
+        }
+      } else {
+        delete app.dataset.gl;
+      }
+      delete app.dataset.turkey;
+    };
     const off = (why: string) => {
       gl = null;
+      buf = null;
+      prog = null;
+      vertShader = null;
+      fragShader = null;
+      uV = null;
       cancelAnimationFrame(raf);
-      clearTimeout(nap);
-      raf = nap = 0;
-      delete app.dataset.gl;
-      delete app.dataset.turkey;
-      canvas.style.removeProperty("height");
-      for (const p of ["transform", "width", "height"]) app.querySelector<HTMLElement>(".k-door")?.style.removeProperty(p);
-      app.querySelector<HTMLElement>(".k-door-lab")?.style.removeProperty("--k");
+      raf = 0;
+      parked = false;
+      clearDoorAndFlags();
+      canvas?.style.removeProperty("height");
       unflicker();
       litCb.current?.(false);
       if (why) console.warn("Hearth fire off:", why);
     };
     if (!enabled) { off(""); return; } // turned off, or not decided yet: the CSS mouth, quietly
-    try { gl = canvas.getContext("webgl", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "low-power" }); } catch { gl = null; }
-    if (!gl) { off("no WebGL"); return; }
-    const mk = (type: number, src: string) => {
-      const o = gl!.createShader(type)!;
-      gl!.shaderSource(o, src);
-      gl!.compileShader(o);
-      if (!gl!.getShaderParameter(o, gl!.COMPILE_STATUS)) { console.warn(gl!.getShaderInfoLog(o)); return null; }
-      return o;
-    };
-    const build = (frag: string): WebGLProgram | string => {
-      const vs = mk(gl!.VERTEX_SHADER, VERT), fs = mk(gl!.FRAGMENT_SHADER, frag);
-      if (!vs || !fs) return "shader";
-      const p = gl!.createProgram()!;
-      gl!.attachShader(p, vs); gl!.attachShader(p, fs); gl!.linkProgram(p);
-      return gl!.getProgramParameter(p, gl!.LINK_STATUS) ? p : "link";
-    };
-    // Thanksgiving weekend and the festive season: a driver that cannot build the season's bigger shader (ANGLE's D3D
-    // back-end compiles it only at the link) keeps every day's fire. The turkey's greeting stays away with the bird
-    // (data-turkey, base.css); the festive look keeps its mantel, burning on this fire's frames, without the snow
-    let roast = turkey;
-    const want = roast ? FRAG_TURKEY : festive ? FRAG_FESTIVE : FRAG;
-    let prog = build(want);
-    if (typeof prog === "string" && want !== FRAG) {
-      console.warn(`Hearth fire: the ${roast ? "Thanksgiving turkey's" : "festive season's"} shader did not build (${prog}); every day's fire instead`);
-      roast = false;
-      prog = build(FRAG);
-    }
-    if (typeof prog === "string") { off(prog); return; }
-    gl.useProgram(prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, "p");
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    for (const n of UNIFORMS) U[n] = gl.getUniformLocation(prog, n);
-    const uV = roast ? gl.getUniformLocation(prog, "uV") : null;
-    const mantel = festive && !turkey;
-    // a lost context (a driver reset, a GPU switch) takes the shader with it: the CSS mouth stands in until the driver
-    // gives the context back (preventDefault asks for that), then the effect builds it again
-    const lost = (e: Event) => { e.preventDefault(); off("context lost"); };
-    const restored = () => setEpoch((n) => n + 1);
-    canvas.addEventListener("webglcontextlost", lost);
-    canvas.addEventListener("webglcontextrestored", restored);
-    app.dataset.gl = "1";
-    if (roast) app.dataset.turkey = "1";
-    litCb.current?.(true);
+
+    // Own a fresh <canvas> per effect lifecycle so intentional loseContext() on teardown / StrictMode unmount never
+    // leaves a permanently lost context attached to a reused DOM node.
+    canvas = document.createElement("canvas");
+    canvas.className = "k-stage-gl";
+    canvas.setAttribute("aria-hidden", "true");
+    parent.insertBefore(canvas, mark);
 
     // the mouth's spring (k: 0 Play, 1 pilot light), the eased heat and the eased pointer
     let k = stageInput.play ? 0 : 1, kv = 0;
@@ -369,10 +406,34 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
     const m = [0, 0];
     let last = performance.now(), lastDraw = 0, lastCss = 0, lastDoor = "", lastSize = "", lastStill = "", lastHeight = "";
     let door: HTMLElement | null = null, lab: HTMLElement | null = null;
+
+    const placeDoor = (W: number, H: number, curK: number) => {
+      // the Play mouth (40% of the width, 62.5% of the height, at most 800 px: base.css --kiln; 48 px from the right,
+      // standing on the 84 px floor) and the pilot light
+      const bw = Math.min(800, W * 0.4, H * 0.625), bh = bw * 0.88, bx = W - 48 - bw, by = H - 84 - bh, px = W - 60, py = 7;
+      const dw = Math.max(14, bw + (36 - bw) * curK), dh = dw * 0.88, dx = bx + (px - bx) * curK, dy = by + (py - by) * curK;
+      const key = `${dx.toFixed(1)} ${dy.toFixed(1)} ${dw.toFixed(1)}`;
+      if (!door?.isConnected || !lab?.isConnected) {
+        door = app.querySelector<HTMLElement>(".k-door");
+        lab = door?.querySelector<HTMLElement>(".k-door-lab") ?? null;
+        lastDoor = "";
+      }
+      if (key !== lastDoor && door) {
+        lastDoor = key;
+        door.style.transform = `translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px)`;
+        door.style.width = `${dw.toFixed(1)}px`;
+        door.style.height = `${dh.toFixed(1)}px`;
+        // on its only reader (the label fades as the mouth shrinks), not on .k-app: there it restyled the whole window
+        // every frame of the spring
+        lab?.style.setProperty("--k", curK.toFixed(3));
+      }
+      return { dx, dy, dw, dh, key };
+    };
+
     const loop = (ms: number) => {
-      if (!gl) return;
+      if (!gl || !canvas || tornDown || isContextLostSafe(gl)) return;
+      if (pageHidden()) { raf = 0; parked = true; return; }
       raf = requestAnimationFrame(loop);
-      if (document.hidden) { last = ms; return; }
       const dt = Math.min(0.05, Math.max(0.001, (ms - last) / 1000));
       last = ms;
       const i = stageInput;
@@ -388,25 +449,7 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       const t = ms / 1000;
       // a still frame does not flicker: base.css's --fire stays at its .5
       const F = still ? 0.5 : Math.max(0, Math.min(1, 0.5 + 0.22 * Math.sin(t * 11.3) + 0.16 * Math.sin(t * 6.1 + 1.1) + 0.12 * Math.sin(t * 2.7 + 0.3)));
-      // the Play mouth (40% of the width, 62.5% of the height, at most 800 px: base.css --kiln; 48 px from the right,
-      // standing on the 84 px floor) and the pilot light
-      const bw = Math.min(800, W * 0.4, H * 0.625), bh = bw * 0.88, bx = W - 48 - bw, by = H - 84 - bh, px = W - 60, py = 7;
-      const dw = Math.max(14, bw + (36 - bw) * k), dh = dw * 0.88, dx = bx + (px - bx) * k, dy = by + (py - by) * k;
-      const key = `${dx.toFixed(1)} ${dy.toFixed(1)} ${dw.toFixed(1)}`;
-      if (!door?.isConnected || !lab?.isConnected) {
-        door = app.querySelector<HTMLElement>(".k-door");
-        lab = door?.querySelector<HTMLElement>(".k-door-lab") ?? null;
-        lastDoor = "";
-      }
-      if (key !== lastDoor && door) {
-        lastDoor = key;
-        door.style.transform = `translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px)`;
-        door.style.width = `${dw.toFixed(1)}px`;
-        door.style.height = `${dh.toFixed(1)}px`;
-        // on its only reader (the label fades as the mouth shrinks), not on .k-app: there it restyled the whole window
-        // every frame of the spring
-        lab?.style.setProperty("--k", k.toFixed(3));
-      }
+      const { dx, dy, dw, dh, key } = placeDoor(W, H, k);
       // behind a sheet with the mouth settled as the pilot light: only the header band (the canvas grows back to the whole
       // window on the frame Play is asked for, before the spring moves the mouth)
       const geo = stageCanvas(W, H, !i.play && Math.abs(k - 1) < 0.002 && Math.abs(kv) < 0.004);
@@ -421,9 +464,10 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
         const moving = Math.abs(kv) > 0.004 || Math.abs(k - tgt) > 0.002 || Math.abs(h - heat) > 0.02;
         const gap = moving || size !== lastSize ? 0 : i.game ? Infinity : i.play ? playMs : 110;
         if (gap === Infinity) {
-          // the game runs and the frame stands: look again in 250 ms, not every frame
+          // parked without a polling timer; wakeStage() or visibility/resize resumes when state changes
           cancelAnimationFrame(raf);
-          nap = window.setTimeout(() => { nap = 0; raf = requestAnimationFrame(loop); }, 250);
+          raf = 0;
+          parked = true;
           return;
         }
         if (ms - lastDraw < gap) return;
@@ -456,8 +500,9 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (mantel) stageFrame.fn?.(still ? 12 : t, F, k);
     };
+
     const resume = () => {
-      if (!gl || !parked) return;
+      if (!gl || tornDown || !parked || pageHidden()) return;
       parked = false;
       last = performance.now();
       raf = requestAnimationFrame(loop);
@@ -467,26 +512,198 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       if (still) unflicker();
       resume();
     };
-    motion?.addEventListener?.("change", onMotion);
-    window.addEventListener("resize", resume);
-    wakeFire = resume;
-    raf = requestAnimationFrame(loop);
-    return () => {
-      gl = null;
+    const onVisibility = () => {
+      if (tornDown || !gl) return;
+      if (pageHidden()) {
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        parked = true;
+      } else {
+        resume();
+      }
+    };
+    // a lost context (a driver reset, a GPU switch) takes the shader with it: the CSS mouth stands in until the driver
+    // gives the context back (preventDefault asks for that), then start() builds it again on the restored context
+    const lost = (e: Event) => { if (tornDown) return; e.preventDefault(); off("context lost"); };
+    const restored = () => { if (tornDown) return; start(); };
+
+    const dropContextListeners = () => {
+      if (canvas && contextListeners) {
+        canvas.removeEventListener("webglcontextlost", lost);
+        canvas.removeEventListener("webglcontextrestored", restored);
+        contextListeners = false;
+      }
+    };
+    const dropActiveListeners = () => {
+      if (activeListeners) {
+        motion?.removeEventListener?.("change", onMotion);
+        window.removeEventListener("resize", resume);
+        unsubHidden?.();
+        unsubHidden = null;
+        if (wakeFire === resume) wakeFire = null;
+        activeListeners = false;
+      }
+    };
+    const failPermanent = (why: string, ctx: WebGLRenderingContext | null) => {
+      if (tornDown) return;
+      tornDown = true;
+      dropContextListeners();
+      dropActiveListeners();
+      off(why);
+      const c = canvas;
+      canvas = null;
+      releaseWebGl(ctx, c);
+      c?.style.removeProperty("height");
+      c?.remove();
+    };
+
+    const start = () => {
+      if (tornDown || !canvas) return false;
+      let ctx: WebGLRenderingContext | null = null;
+      try { ctx = canvas.getContext("webgl", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "low-power" }); } catch { ctx = null; }
+      if (!ctx) {
+        failPermanent("no WebGL", null);
+        return false;
+      }
+      if (isContextLostSafe(ctx)) {
+        if (contextListeners) off("context lost");
+        else failPermanent("context lost", null);
+        return false;
+      }
+      const mk = (type: number, src: string) => {
+        const o = ctx!.createShader(type);
+        if (!o) return null;
+        ctx!.shaderSource(o, src);
+        ctx!.compileShader(o);
+        if (!ctx!.getShaderParameter(o, ctx!.COMPILE_STATUS)) {
+          console.warn(ctx!.getShaderInfoLog(o));
+          ctx!.deleteShader?.(o);
+          return null;
+        }
+        return o;
+      };
+      const build = (frag: string): { p: WebGLProgram; vs: WebGLShader; fs: WebGLShader } | string => {
+        const vs = mk(ctx!.VERTEX_SHADER, VERT), fs = mk(ctx!.FRAGMENT_SHADER, frag);
+        if (!vs || !fs) {
+          if (vs) ctx!.deleteShader?.(vs);
+          if (fs) ctx!.deleteShader?.(fs);
+          return "shader";
+        }
+        const p = ctx!.createProgram();
+        if (!p) {
+          ctx!.deleteShader?.(vs);
+          ctx!.deleteShader?.(fs);
+          return "link";
+        }
+        ctx!.attachShader(p, vs); ctx!.attachShader(p, fs); ctx!.linkProgram(p);
+        if (!ctx!.getProgramParameter(p, ctx!.LINK_STATUS)) {
+          ctx!.deleteProgram?.(p);
+          ctx!.deleteShader?.(vs);
+          ctx!.deleteShader?.(fs);
+          return "link";
+        }
+        return { p, vs, fs };
+      };
+      // Thanksgiving weekend and the festive season: a driver that cannot build the season's bigger shader (ANGLE's D3D
+      // back-end compiles it only at the link) keeps every day's fire. The turkey's greeting stays away with the bird
+      // (data-turkey, base.css); the festive look keeps its mantel, burning on this fire's frames, without the snow
+      roast = turkey;
+      const want = roast ? FRAG_TURKEY : festive ? FRAG_FESTIVE : FRAG;
+      let built = build(want);
+      if (typeof built === "string" && want !== FRAG) {
+        console.warn(`Hearth fire: the ${roast ? "Thanksgiving turkey's" : "festive season's"} shader did not build (${built}); every day's fire instead`);
+        roast = false;
+        built = build(FRAG);
+      }
+      if (typeof built === "string") {
+        if (isContextLostSafe(ctx)) {
+          if (contextListeners) off("context lost");
+          else failPermanent("context lost", null);
+          return false;
+        }
+        failPermanent(built, ctx);
+        return false;
+      }
+      gl = ctx;
+      prog = built.p;
+      vertShader = built.vs;
+      fragShader = built.fs;
+      gl.useProgram(prog);
+      buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, "p");
+      if (loc >= 0) {
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      }
+      for (const n of UNIFORMS) U[n] = gl.getUniformLocation(prog, n);
+      uV = roast ? gl.getUniformLocation(prog, "uV") : null;
+      if (!contextListeners) {
+        canvas.addEventListener("webglcontextlost", lost);
+        canvas.addEventListener("webglcontextrestored", restored);
+        contextListeners = true;
+      }
+      if (!activeListeners) {
+        motion?.addEventListener?.("change", onMotion);
+        window.addEventListener("resize", resume);
+        unsubHidden = subscribePageHidden(onVisibility);
+        wakeFire = resume;
+        activeListeners = true;
+      }
+      k = stageInput.play ? 0 : 1;
+      kv = 0;
+      h = stageInput.play && !still ? 0.02 : target(stageInput);
+      last = performance.now();
+      lastDraw = 0;
+      lastCss = 0;
+      lastDoor = "";
+      lastSize = "";
+      lastStill = "";
+      lastHeight = "";
+      lit = [];
+      app.dataset.gl = "1";
+      if (roast) app.dataset.turkey = "1";
+      if (app.clientWidth > 0 && app.clientHeight > 0) placeDoor(app.clientWidth, app.clientHeight, k);
+      litCb.current?.(true);
+      if (pageHidden()) {
+        parked = true;
+      } else {
+        parked = false;
+        raf = requestAnimationFrame(loop);
+      }
+      return true;
+    };
+
+    const teardown = () => {
+      if (tornDown) return;
+      tornDown = true;
+      if (teardownRef.current === teardown) teardownRef.current = null;
       cancelAnimationFrame(raf);
-      clearTimeout(nap);
-      raf = nap = 0;
-      canvas.removeEventListener("webglcontextlost", lost);
-      canvas.removeEventListener("webglcontextrestored", restored);
-      motion?.removeEventListener?.("change", onMotion);
-      window.removeEventListener("resize", resume);
-      if (wakeFire === resume) wakeFire = null;
-      delete app.dataset.gl;
-      delete app.dataset.turkey;
-      canvas.style.removeProperty("height");
+      raf = 0;
+      parked = false;
+      // Remove lost/restored listeners FIRST so intentional loseContext() never fires a warning or restore.
+      dropContextListeners();
+      dropActiveListeners();
+      const ctx = gl, b = buf, p = prog, v = vertShader, f = fragShader;
+      gl = null;
+      buf = null;
+      prog = null;
+      vertShader = null;
+      fragShader = null;
+      uV = null;
+      const c = canvas;
+      canvas = null;
+      releaseWebGl(ctx, c, { buffer: b, program: p, shaders: [v, f] });
+      c?.style.removeProperty("height");
+      c?.remove();
+      clearDoorAndFlags();
       unflicker();
       litCb.current?.(false);
     };
-  }, [root, enabled, turkey, festive, epoch]);
-  return <canvas ref={ref} className="k-stage-gl" aria-hidden />;
+
+    teardownRef.current = teardown;
+    if (!start()) teardownRef.current = null;
+    return teardown;
+  }, [root, enabled, turkey, festive]);
+  return <span ref={anchor} hidden aria-hidden />;
 }

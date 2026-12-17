@@ -13,6 +13,7 @@ import type { UpdateStatus } from "../api/commands";
 import { useTaskFeed, Lockup } from "../ui";
 import { useAutoDetect } from "../shell/firstRun";
 import { clock, usePlayControl } from "../shell/play";
+import { useGameActive } from "../shell/gameActive";
 import { startWords } from "../shell/startProgress";
 import { QuitDialog } from "./dialogs";
 import { DeckFire, deckFire } from "./Fire";
@@ -185,8 +186,11 @@ export default function DeckApp() {
   const [menu, setMenu] = useState(false);
   const info = useAppInfo();
   const settings = useSettings();
-  // the Hearth fire, as on the desktop: unless Settings' Animated fire is off or KILN_LAUNCHER_NO_WEBGL=1
+  // the Hearth fire, as on the desktop: unless Settings' Animated fire is off, KILN_LAUNCHER_NO_WEBGL=1, or a client game
+  // is starting/running (shell/gameActive.ts, KR-PQ84)
   const fire = info.isFetched && settings.isFetched && !info.data?.noWebgl && settings.data?.animatedFire !== false;
+  const gameActive = useGameActive();
+  const fireNow = fire && !gameActive;
   const tabs = tabsFor(useNexusEnabled(), useShown());
   const tab = tabOf(loc.pathname, tabs);
   const tabRef = useRef(tab);
@@ -255,8 +259,8 @@ export default function DeckApp() {
   });
 
   return (
-    <div ref={root} className="deck" data-deck-root="">
-      <DeckFire root={root} key={fire ? "fire" : "plain"} enabled={fire} />
+    <div ref={root} className="deck" data-deck-root="" data-game-active={gameActive ? "1" : undefined}>
+      {fireNow && <DeckFire root={root} key="fire" enabled />}
       <div className="deck-glow" aria-hidden />
       <TopBar tab={tab} tabs={tabs} goTab={goTab} />
       <main className="deck-main">
