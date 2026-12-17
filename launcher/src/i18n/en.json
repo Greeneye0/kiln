@@ -6692,6 +6692,9 @@
       "undone": "Undone",
       "updatedFromTo": "Updated {name}: {from} → {to}",
       "addedAndUpdated": "Added {added}, updated {updated}",
+      "pairSettings.one": "And its Kiln settings.",
+      "pairSettings.other": "And their Kiln settings.",
+      "pairSettingsOf": "And the Kiln settings of {names}.",
       "noGame": "No game yet",
       "noGameModpack": "Find Enshrouded on Play before installing a modpack.",
       "headingAddedOff": "Added, switched off",
@@ -7317,7 +7320,17 @@
       "keptFolders": "Some mod folders were kept",
       "keptFoldersDetail": "{detail}. These mods may still run through Kiln or another loader. With the game closed, review or move the listed folders to stop them; your settings have not been deleted.",
       "showLess": "Show less",
-      "showAll": "Show all"
+      "showAll": "Show all",
+      "closeAll": "Close all",
+      "closeAllAria": {
+        "one": "Close {count} notice",
+        "other": "Close all {count} notices"
+      },
+      "closedAll": {
+        "one": "Closed {count} notice",
+        "other": "Closed {count} notices"
+      },
+      "closeAllCount": "Close all ({count})"
     },
     "banner": {
       "hide": "Hide",

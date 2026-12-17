@@ -9,13 +9,13 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { create } from "zustand";
 import * as api from "../api/commands";
-import type { Activation, AddReport, GameInstall, GameStatus, ImportReport, LauncherSettings, ModpackInstallResult } from "../api/commands";
+import type { Activation, AddedMod, AddReport, GameInstall, GameStatus, ImportReport, LauncherSettings, ModpackInstallResult } from "../api/commands";
 import { invalidateGame, qk, useActiveProfile, useGame, useGameStatus, useProfiles, useSettings } from "../api/hooks";
 import { Banner, Button, KeyValue, Modal, Skeleton, Toggle, errorText, runTask, toast } from "../ui";
 import { useInstallPrompt } from "./firstRun";
 import { detailsAction, leftOutLine, names as nameList, staysIfDetails, summarize, usePickProfile } from "./importResult";
 import { notifyActivation, notifyAdd } from "./notices";
-import { addTitle, goneBefore, removedLine } from "./addWords";
+import { addTitle, goneBefore, loadPairs, pairLine, removedLine, withoutCompanions } from "./addWords";
 import { t, useT } from "../i18n";
 import { useCrucibleUi } from "../crucible/state";
 
@@ -62,7 +62,11 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
     if (gameId) invalidateGame(qc, gameId);
   };
 
-  const undo = async (r: AddReport, gameId: string) => {
+  /** (33.12, HTR O2) The settingsFor companions among `mods` added with their gameplay mod, from the Library as the add
+   *  left it (the refresh's read when one is running): their toast names the gameplay mod once. */
+  const pairsOf = (mods: AddedMod[]) => loadPairs(mods, () => qc.fetchQuery({ queryKey: qk.library(null), queryFn: () => api.libraryList(null) }));
+
+  const undo = async (r: AddReport, gameId: string, pairs?: ReadonlyMap<string, string>) => {
     try {
       const p = await api.profileRevert(r.profileId!, r.changes);
       refresh(r.profileId, gameId);
@@ -76,7 +80,8 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
       if (later) { toast.info(t("shell.drop.undoKept"), [t("shell.drop.undoKeptDetail", { count: later }), gone ? t("shell.drop.undoGone", { count: gone }) : ""].filter(Boolean).join(" ")); return; }
       if (gone) { toast.info(t("shell.drop.undoGone", { count: gone })); return; }
       // new entries leave the profile; one that replaced another version (or was switched on) goes back to that
-      toast.ok(r.changes.every((c) => !c.before) ? t("shell.catalogInstall.removed", { name: names(r.added) }) : t("shell.drop.undone"));
+      if (r.changes.every((c) => !c.before)) toast.ok(t("shell.catalogInstall.removed", { name: names(withoutCompanions(r.added, pairs)) }), pairLine(r.added, pairs) || undefined);
+      else toast.ok(t("shell.drop.undone"));
     } catch (e) { toast.error(e, t("shell.catalogInstall.undoFailed")); }
   };
 
@@ -114,7 +119,7 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
   };
 
   /** After the player picked a profile for a mod that only reached the Library. */
-  const pickedAdd = (r: AddReport, game: GameInstall) => {
+  const pickedAdd = async (r: AddReport, game: GameInstall) => {
     refresh(r.profileId, game.id);
     offerAdded(qc, game, r);
     notifyAdd(r); // what writing the picked profile again kept in the game folder, and what else changed in it
@@ -124,8 +129,10 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
       : r.profileName ? (load.length ? t("shell.drop.notLoadedLoad", { name: r.profileName }) : t("shell.drop.notLoaded", { name: r.profileName }))
       : (load.length ? t("shell.drop.itNotLoadedLoad") : t("shell.drop.itNotLoaded"));
     if (r.added.length) {
-      toast.ok(r.profileName ? t("shell.drop.addedTo", { names: names(r.added), profile: r.profileName }) : t("shell.drop.addedToProfile", { names: names(r.added) }),
-        notLoaded, { actions: [...load, { label: t("common.undo"), onClick: () => void undo(r, game.id) }] });
+      const pairs = await pairsOf(r.added);
+      const shown = names(withoutCompanions(r.added, pairs));
+      toast.ok(r.profileName ? t("shell.drop.addedTo", { names: shown, profile: r.profileName }) : t("shell.drop.addedToProfile", { names: shown }),
+        [pairLine(r.added, pairs), notLoaded].filter(Boolean).join(" ") || undefined, { actions: [...load, { label: t("common.undo"), onClick: () => void undo(r, game.id, pairs) }] });
     } else toast.info(r.profileName ? t("shell.drop.alreadyIn", { profile: r.profileName }) : t("shell.drop.alreadyInProfile"), notLoaded, { actions: load });
   };
 
@@ -152,7 +159,12 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
     const found = [...r.import.imported, ...r.import.existing];
     const sum = summarize(r.import);
     const detail = (heading: string) => ({ heading, summary: sum, libraryOnly: r.libraryOnly });
+    // a "not needed" note (a loader the package carries) is said once per batch of adds, in the newest toast; a file
+    // left out is a warning about this add and stays with it
+    const note = sum.left.length ? undefined : leftOutLine(sum);
+    const shared = note ? [note] : undefined;
     if (r.added.length) {
+      const pairs = await pairsOf(r.added);
       const more = [
         r.missing.length ? t("shell.catalogInstall.needs", { list: r.missing.map((m) => m.id).join(", ") }) : "",
         r.resumed ? t("shell.drop.resumed") : "",
@@ -162,10 +174,10 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
       ].filter(Boolean).join(" ");
       const d = detail(t("shell.drop.headingAddedOn"));
       // "Updated Night Owl: 1.2.0 → 1.3.0" when the profile had another version of it (29.18, inbox 90)
-      toast.ok(addTitle(r), more || t("shell.drop.onNextPlay"), { actions: [{ label: t("common.undo"), onClick: () => void undo(r, game.id) }, ...detailsAction(d)], ...staysIfDetails(d) });
+      toast.ok(addTitle(r, pairs), [pairLine(r.added, pairs), more || t("shell.drop.onNextPlay")].filter(Boolean).join(" "), { actions: [{ label: t("common.undo"), onClick: () => void undo(r, game.id, pairs) }, ...detailsAction(d)], ...staysIfDetails(d), shared });
     } else if (r.already.length) {
       const d = detail(t("shell.drop.headingAlreadyOn"));
-      toast.info(t("shell.drop.alreadyOn", { names: names(r.already), count: r.already.length }), leftOutLine(sum), { actions: detailsAction(d), ...staysIfDetails(d) });
+      toast.info(t("shell.drop.alreadyOn", { names: names(r.already), count: r.already.length }), leftOutLine(sum), { actions: detailsAction(d), ...staysIfDetails(d), shared });
     } else if (r.libraryOnly && found.length) {
       // no profile is active in this game and none is remembered: the mod waits in the Library, and the player can pick a profile
       const label = nameList(sum.taken);

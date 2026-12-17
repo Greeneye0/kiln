@@ -17,7 +17,7 @@ import { DeckButton, Row, Screen, Word } from "../ui";
 import { KIND_WORD, ago, size } from "../status";
 import type { DeckAction } from "../layers";
 import { t, useT } from "../../i18n";
-import { deckAddTitle } from "../../shell/addWords";
+import { deckAddTitle, loadPairs } from "../../shell/addWords";
 
 /** A zip or folder holding one mod: that mod. */
 const one = (m: DeckFoundMod) => (m.detected.kind === "unknown" && m.detected.items.length === 1 ? m.detected.items[0] : m.detected);
@@ -72,7 +72,8 @@ export default function AddMods() {
         summary: summarize(r.import), libraryOnly: r.libraryOnly });
       if (r.modpacks.length) setPack(r.modpacks[0]);
       // "Updated Night Owl: 1.2.0 → 1.3.0" when the profile had another version of it (29.18, inbox 90)
-      else if (r.added.length) toast.ok(deckAddTitle(r),
+      // (33.12, HTR O2) a gameplay mod and its Kiln settings companion count as one mod
+      else if (r.added.length) toast.ok(deckAddTitle(r, await loadPairs(r.added, () => qc.fetchQuery({ queryKey: qk.library(null), queryFn: () => api.libraryList(null) }))),
         r.missing.length ? t("deck.addMods.needs", { ids: r.missing.map((x) => x.id).join(", ") }) : undefined);
       else if (r.already.length) toast.info(r.already.length === 1 ? t("deck.addMods.alreadyOne", { name: r.already[0].name }) : t("deck.addMods.alreadyMany", { count: r.already.length }));
       else if (r.libraryOnly && (r.import.imported.length || r.import.existing.length)) toast.info(t("deck.addMods.addedOff"), t("deck.addMods.noProfileLoaded"));

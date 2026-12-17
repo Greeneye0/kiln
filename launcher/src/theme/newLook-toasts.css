@@ -1,0 +1,67 @@
+/* Kiln Launcher, Hearth Dusk: the toast stack and its Close all tray (0.2.0-dev.33.12, HTR O1/O3; ui/Toast.tsx).
+   Its own file, loaded right after newLook.css (main.tsx), so the toast work and the look's tokens/header never touch
+   the same lines. Classic's rules are in ui/ui.css ("toasts"); these only restyle them under :root[data-look="new"]. */
+
+/* a card leaving looks like the card it was (newLook.css restyles .k-toast; a leaving one has .k-toast-gone instead) */
+:root[data-look="new"] .k-toast-gone {
+  border-radius: 12px;
+  border: 1px solid var(--k-line-strong);
+  background: #1c1714;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.56);
+}
+
+/* the tray: espresso soot one step behind the cards, a hairline rim open at the bottom where it tucks behind the top
+   card. Text #d3c6bb on #171310 = 10.4:1; hover #ffcf9c = 12.6:1; the count #f8eee2 on #2a231f = 13.9:1. */
+:root[data-look="new"] .k-toast-tray {
+  border: 1px solid var(--k-line-strong);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: #171310;
+  color: #d3c6bb;
+  box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.42), inset 0 1px rgba(255, 204, 156, 0.1);
+  font: 600 13px/1 var(--k-font-ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  gap: 7px;
+}
+:root[data-look="new"] .k-toast-tray-count {
+  background: var(--k-bg-3);
+  color: var(--k-text-0);
+  box-shadow: inset 0 0 0 1px var(--k-line);
+  letter-spacing: 0;
+}
+/* hover: warm text, an ember X, and the nav's gold diamond glinting in left of the X */
+:root[data-look="new"] .k-toast-tray-glint {
+  display: block;
+  flex: none;
+  width: 8.5px;
+  height: 8.5px;
+  margin-right: -2px;
+  transform: rotate(45deg) scale(0.4);
+  opacity: 0;
+  background: linear-gradient(135deg, #ffe08a, #ffb347);
+  box-shadow: 0 0 6px rgba(255, 203, 112, 0.65);
+  transition: transform 0.18s cubic-bezier(.22, 1.36, .36, 1), opacity 0.14s ease-out, margin 0.18s ease-out;
+}
+:root[data-look="new"] .k-toast-tray:not([data-shown]) .k-toast-tray-glint { display: none; }
+:root[data-look="new"] .k-toast-tray:is(:hover, :focus-visible) {
+  color: #ffcf9c;
+  border-color: rgba(255, 152, 78, 0.45);
+  box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.42), inset 0 1px rgba(255, 204, 156, 0.16), 0 0 0 1px rgba(255, 152, 78, 0.12);
+}
+:root[data-look="new"] .k-toast-tray:is(:hover, :focus-visible) .k-toast-tray-x { color: var(--k-ember-400); }
+:root[data-look="new"] .k-toast-tray:is(:hover, :focus-visible) .k-toast-tray-glint {
+  opacity: 1;
+  margin-right: 0;
+  transform: rotate(45deg) scale(1);
+}
+:root[data-look="new"] .k-toast-tray:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+
+/* (O3) the button row under a detail */
+:root[data-look="new"] .k-toast-foot > .k-toast-actions { margin-top: 8px; }
+
+/* while a client game starts or runs (KR-PQ84) nothing here loops; the short finite moves end static by themselves.
+   Reduced motion: no glint slide either (newLook.css's kill switch stops the transitions). */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look="new"] .k-toast-tray-glint { transform: rotate(45deg); }
+}
