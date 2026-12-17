@@ -12,6 +12,7 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <cstdio>
 #include <functional>
@@ -230,6 +231,23 @@ std::string ms_text(double ms) {
 // writer) is written as U+FFFD; nlohmann's default throws, which would leave the file stale on the report writer's thread and
 // throw across the kiln.registry C ABI from report_json (review of Q1).
 std::string report_dump(const json& doc, int indent = -1) { return doc.dump(indent, ' ', false, json::error_handler_t::replace); }
+
+void apply_standin_replay(ReportMeta* meta, const Result& r) {
+    // J3c: a replayed package the live back-end took out of this world whole (a field's saves check refused it, or a
+    // field it could not write here): registry.json "replay" says so for this world
+    if ((!r.stand_ins_out.empty() || !r.stand_ins_partial.empty()) && meta->replay.is_array()) {
+        for (json& row : meta->replay) {
+            if (row.value("state", std::string()) != "replayed") continue;
+            // review-j3c: a package that stays though a drop table loaded later refused it: its row says so
+            if (const auto part = r.stand_ins_partial.find(row.value("mod", std::string())); part != r.stand_ins_partial.end())
+                row["text"] = row.value("text", std::string()) + "; in this world: " + part->second;
+            const auto out = r.stand_ins_out.find(row.value("mod", std::string()));
+            if (out == r.stand_ins_out.end()) continue;
+            row["state"] = "refused";
+            row["text"] = "refused in this world: " + out->second;  // the live back-end's words: why, and what stays of it (review-j3c)
+        }
+    }
+}
 
 }  // namespace
 
@@ -536,10 +554,15 @@ struct Runner::Impl {
             if (declared::is_declared_name(x.registry)) out.refused.push_back(x);
         return out;
     }
-    // review-gate-g13 R8: a recompose of the declared registries after the stage writes registry.json again (finish sets it:
-    // the live reports' publish without a world event), and the Host's callback outlives no runner (runner_token)
-    std::function<void()> republish;
-    std::shared_ptr<int> runner_token = std::make_shared<int>(0);
+    // review-gate-g13 R8: a recompose of the declared registries after the stage writes registry.json again; the gate
+    // synchronizes on_recomposed callbacks against Runner::~Runner() so a concurrent shutdown never use-after-frees Impl.
+    struct RepublishGate {
+        std::mutex mu;
+        Runner* runner = nullptr;
+        uint32_t active = 0;
+        std::condition_variable cv;
+    };
+    std::shared_ptr<RepublishGate> republish_gate = std::make_shared<RepublishGate>();
     std::vector<ModInput> declared_inputs() const {
         std::vector<ModInput> out;
         // Keep the effective stage order (also on rollback). Insert mods without stage inputs before
@@ -628,14 +651,23 @@ struct Runner::Impl {
     };
     std::optional<Turn> turn;
     // the stage's result: stage_result is mutated only under mu before Phase::Start and reset before Phase::Start is
-    // published; from Phase::Start onward *base, *result and *live_result are immutable shared snapshots.
+    // published; from Phase::Start onward *base, *result, *live_result and *live_maps are immutable shared snapshots.
+    struct LiveMaps {
+        std::vector<OldWrite> old;
+        std::map<std::string, std::string> ids;
+        std::map<std::string, uint32_t> nums;
+        std::set<std::string> decoded;
+    };
     std::shared_ptr<const BaseModel> base = std::make_shared<const BaseModel>();
     std::shared_ptr<Result> stage_result = std::make_shared<Result>();
     std::shared_ptr<const Result> result = stage_result;
     std::shared_ptr<const Result> live_result = std::make_shared<const Result>();
-    // Pins the raw LiveHandoff::result and LiveHandoff::base pointers valid and immutable for Runner's lifetime.
+    std::shared_ptr<const Result> empty_result = std::make_shared<const Result>();
+    std::shared_ptr<const LiveMaps> live_maps;
+    // Pins the raw LiveHandoff::result, LiveHandoff::base, and ids/nums/old/decoded pointers valid and immutable for Runner's lifetime.
     std::shared_ptr<const Result> handoff_result;
     std::shared_ptr<const BaseModel> handoff_base;
+    std::shared_ptr<const LiveMaps> handoff_maps;
     bool full_live = false, installing_live = false;
     std::atomic<bool> full_live_atomic{false};
     std::atomic<bool> preparing_ready{false};
@@ -729,27 +761,42 @@ struct Runner::Impl {
     std::shared_ptr<const GameTextsSnap> game_texts_snap;
     std::shared_ptr<const std::string> report = std::make_shared<const std::string>();
     ReportMeta meta;
-    std::shared_ptr<const ReportMeta> start_meta;           // immutable start-time fields of meta (base/saves/hook_lines live separately)
-    std::shared_ptr<const ReportMeta::Base> base_meta;      // updated only at finish() and deferred prepare_live()
-    uint64_t base_meta_ver = 0;
-    std::shared_ptr<const std::vector<Line>> hook_lines_snap;  // updated only at finish() and set_hook_lines()
-    uint64_t hook_lines_ver = 0;
-    std::shared_ptr<const json> latest_saves;               // latest registry.json "saves" snapshot, for set_hook_lines()
-    // Live reports are made off the world tick (owner 11-26, registry-followups review Q1): a publish keeps its result and
-    // meta as one job; env.post_report's thread makes its JSON and state/registry.json (a newer job replaces one not yet
-    // written), and report_json() makes the text itself when asked before that thread got to it.
+    std::shared_ptr<const ReportMeta> start_meta;  // immutable start-time fields of meta (base/saves/hook_lines live separately)
+    std::shared_ptr<const ReportMeta::Base> base_meta;  // updated only at finish() and deferred prepare_live()
+    std::shared_ptr<const std::vector<Line>> hook_lines_snap = std::make_shared<const std::vector<Line>>();  // updated at finish() and set_hook_lines()
+    std::shared_ptr<const json> latest_saves;  // latest registry.json "saves" snapshot, shared by publish() and set_hook_lines()
+    // Live reports are made off the world tick (owner 11-26, registry-followups review Q1): a publish keeps immutable
+    // snapshot pointers as one job (O(1) swaps under mu); env.post_report's thread makes its JSON and state/registry.json
+    // (a newer job replaces one not yet written), and report_json() makes the text itself when asked before that thread got to it.
     struct ReportJob {
         uint64_t seq = 0;
         std::shared_ptr<const Result> result;
-        ReportMeta meta;
+        std::shared_ptr<const ReportMeta> start_meta;
+        std::shared_ptr<const ReportMeta::Base> base_meta;
+        std::shared_ptr<const json> saves;
+        std::shared_ptr<const std::vector<Line>> hook_lines;
+        uint64_t generation = 0;
+        bool world_load = false;
+        std::string written;
     };
     std::shared_ptr<const ReportJob> report_job;  // the newest live report; null: the start's report is the newest
     uint64_t report_seq = 0;                      // the newest report (the start's or a live one)
     uint64_t report_built = 0;                    // the report whose text `report` holds
     std::mutex write_mu;                          // one writer of state/registry.json at a time (taken before mu, never after)
     uint64_t report_written = 0;                  // under write_mu: the newest report in the file
-    // The JSON of a live report: outside mu (the schema does not change after the start; the job is its own copy).
-    json report_doc(const ReportJob& job) const { return ::kc::registry::report_json(schema, *job.result, job.meta); }
+    // The JSON of a live report: outside mu (the schema does not change after the start; every job snapshot is immutable).
+    json report_doc(const ReportJob& job) const {
+        ReportMeta m = job.start_meta ? *job.start_meta : ReportMeta{};
+        if (job.base_meta) m.base = *job.base_meta;
+        if (job.saves) m.saves = *job.saves;
+        if (job.hook_lines) m.hook_lines = *job.hook_lines;
+        m.generation = job.generation;
+        m.world_load = job.world_load;
+        m.written = job.written;
+        const Result& res = job.result ? *job.result : *empty_result;
+        apply_standin_replay(&m, res);
+        return ::kc::registry::report_json(schema, res, m);
+    }
     // Writes the newest live report to state/registry.json (env.post_report's thread, or the publishing one without it).
     void write_live_report() {
         std::lock_guard w(write_mu);
@@ -1568,20 +1615,6 @@ struct Runner::Impl {
         return reason;
     }
 
-    // A live report may contain just the fields that changed, or a fresh composition of the original
-    // batches. Neither can replace the accepted GameStart presentation plan or revive a refused slot.
-    void keep_game_texts(Result& next) const {
-        if (game_texts_snap) {
-            apply_game_texts(next, *game_texts_snap);
-            return;
-        }
-        if (!result) return;
-        next.game_texts = result->game_texts;
-        std::erase_if(next.refused, [](const Refusal& r) { return r.field == "game_texts"; });
-        for (const auto& r : result->refused)
-            if (r.field == "game_texts") next.refused.push_back(r);
-    }
-
     void report_caps() {
         if (!env.report_cap) return;
         const bool verified_build = rm.verified();  // a record of another regmap/common enables nothing (review3 S4)
@@ -1681,8 +1714,15 @@ struct Runner::Impl {
 Runner::Runner(Env env) : d_(std::make_unique<Impl>()) {
     d_->env = std::move(env);
     if (d_->env.schema) d_->schema = *d_->env.schema;
+    d_->republish_gate->runner = this;
 }
-Runner::~Runner() = default;
+Runner::~Runner() {
+    if (d_ && d_->republish_gate) {
+        std::unique_lock lk(d_->republish_gate->mu);
+        d_->republish_gate->runner = nullptr;
+        d_->republish_gate->cv.wait(lk, [&] { return d_->republish_gate->active == 0; });
+    }
+}
 
 uint8_t Runner::generation_of(const std::string& mod) {
     {
@@ -1791,8 +1831,8 @@ bool Runner::preparing() const {
 
 bool Runner::live_for_read(std::string* why) {
     Impl& d = *d_;
+    if (d.full_live_atomic.load(std::memory_order_acquire)) return true;
     if (d.env.post_work && d.env.on_world_thread && d.env.on_world_thread()) {
-        if (d.full_live_atomic.load(std::memory_order_acquire)) return true;
         warm();  // posts the preparation once; the world's thread never waits for it (nor for prep_mu)
         *why = "the registry's values are being prepared on Kiln's worker";
         return false;
@@ -3165,30 +3205,34 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
     std::lock_guard prep(d.prep_mu);
     std::unique_ptr<model::Source> source;
     OldWritesFn lazy_old;
-    std::vector<OldWrite> old;
+    std::shared_ptr<const Impl::LiveMaps> start_maps;
+    std::shared_ptr<const ReportMeta::Base> base_meta_snap;
     std::vector<Refusal> outside;
     std::vector<ModInput> inputs;  // a data-only start's (G2): its edits, composed again over the whole base
     std::shared_ptr<const BaseModel> already_base;
     std::shared_ptr<const Result> already_result;
+    std::shared_ptr<const Impl::LiveMaps> already_maps;
     {
         std::lock_guard lock(d.mu);
         if (phase_.load(std::memory_order_acquire) < Phase::Start || !d.env.prepare_live) { *why = "the registry stage is not ready"; return false; }
         if (d.full_live) {
             already_base = d.base;
             already_result = d.live_result;
+            already_maps = d.live_maps;
         } else {
             if (d.installing_live) { *why = "the registry live handoff is still in progress"; return false; }
             if (!d.inputs.empty() && !d.data_only) { *why = "the initial registry base failed; a restart is required"; return false; }
             if (!d.lazy_error.empty()) { *why = d.lazy_error; return false; }
             // what the preparation reads is taken here: nothing else touches the kept source, and the rest is fixed after the start
             source = std::move(d.lazy_source);
-            lazy_old = d.lazy_old, old = d.old, outside = d.outside;
+            lazy_old = d.lazy_old, start_maps = d.live_maps, base_meta_snap = d.base_meta, outside = d.outside;
             if (d.data_only) inputs = d.inputs;
         }
     }
     if (already_base) {
-        // Once full_live is true, *already_base, *already_result, d.old, d.ids, d.nums and d.decoded are immutable.
-        if (out) *out = {*already_base, d.old, already_result ? *already_result : Result{}, d.ids, d.nums, d.decoded};
+        static const Impl::LiveMaps kEmptyMaps;
+        const Impl::LiveMaps& maps = already_maps ? *already_maps : kEmptyMaps;
+        if (out) *out = {*already_base, maps.old, already_result ? *already_result : Result{}, maps.ids, maps.nums, maps.decoded};
         return true;
     }
     // a failed preparation leaves the kept source for the next first use, as before
@@ -3230,17 +3274,18 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
             ReportMeta::Base::Journal journal_meta;
             json advisory_meta = nullptr;
             d.name_archive(&data.base, data.ids, &model, &journal_meta, &advisory_meta);
+            auto next_journal_base = std::make_shared<ReportMeta::Base>(base_meta_snap ? *base_meta_snap : ReportMeta::Base{});
+            next_journal_base->journal = std::move(journal_meta);
+            if (!advisory_meta.is_null()) next_journal_base->template_advisory = std::move(advisory_meta);
+            base_meta_snap = next_journal_base;
             {
                 std::shared_ptr<const ReportMeta::Base> old_base_meta;
                 {
                     std::lock_guard lock(d.mu);
-                    d.meta.base.journal = std::move(journal_meta);
-                    if (!advisory_meta.is_null()) d.meta.base.template_advisory = std::move(advisory_meta);
-                    old_base_meta = std::exchange(d.base_meta, std::make_shared<const ReportMeta::Base>(d.meta.base));
-                    ++d.base_meta_ver;
+                    old_base_meta = std::exchange(d.base_meta, base_meta_snap);
                 }
             }
-            data.old = lazy_old ? lazy_old(model) : old;
+            data.old = lazy_old ? lazy_old(model) : (start_maps ? start_maps->old : std::vector<OldWrite>{});
             // no inputs (above), or a data-only start's (G2): its edits over the whole base, as the start composed them over the part
             d.decl().base_into(&data.base);  // G13: the declared registries' entries
             data.result = compose(d.schema, data.base, data.old, inputs);
@@ -3278,30 +3323,47 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
         if (out) *out = {data.base, data.old, data.result, data.ids, data.nums, data.decoded};
         auto next_base = std::make_shared<const BaseModel>(std::move(data.base));
         auto next_res = std::make_shared<const Result>(std::move(data.result));
+        auto next_maps = std::make_shared<const Impl::LiveMaps>(
+            Impl::LiveMaps{std::move(data.old), std::move(data.ids), std::move(data.nums), std::move(data.decoded)});
+        auto final_base_meta = std::make_shared<ReportMeta::Base>(base_meta_snap ? *base_meta_snap : ReportMeta::Base{});
+        final_base_meta->origin = origin;
+        std::shared_ptr<const ReportMeta::Base> next_base_meta = std::move(final_base_meta);
         std::shared_ptr<const BaseModel> old_base;
+        std::shared_ptr<const Impl::LiveMaps> old_maps;
         std::shared_ptr<const Result> old_live_result, old_result;
-        std::vector<OldWrite> old_old;
-        std::map<std::string, std::string> old_ids;
-        std::map<std::string, uint32_t> old_nums;
-        std::set<std::string> old_decoded;
         std::shared_ptr<const ReportMeta::Base> old_base_meta;
         OldWritesFn old_lazy_old;
-        {
-            std::lock_guard lock(d.mu);
-            old_base = std::exchange(d.base, std::move(next_base));
-            old_old = std::exchange(d.old, std::move(data.old));
-            old_live_result = std::exchange(d.live_result, next_res);
-            old_result = std::exchange(d.result, std::move(next_res));
-            old_ids = std::exchange(d.ids, std::move(data.ids));
-            old_nums = std::exchange(d.nums, std::move(data.nums));
-            old_decoded = std::exchange(d.decoded, std::move(data.decoded));
-            d.meta.base.origin = origin;
-            old_base_meta = std::exchange(d.base_meta, std::make_shared<const ReportMeta::Base>(d.meta.base));
-            ++d.base_meta_ver;
-            d.full_live = true;
-            d.full_live_atomic.store(true, std::memory_order_release);
-            old_lazy_old = std::exchange(d.lazy_old, OldWritesFn{});
-            d.sync_preparing_ready();
+        for (;;) {
+            std::shared_ptr<const Impl::GameTextsSnap> cur_gt;
+            bool handoff_busy = false;
+            {
+                std::lock_guard lock(d.mu);
+                if (d.installing_live) {
+                    handoff_busy = true;
+                } else if (d.game_texts_snap != gt_snap) {
+                    cur_gt = d.game_texts_snap;
+                } else {
+                    old_base = std::exchange(d.base, std::move(next_base));
+                    old_maps = std::exchange(d.live_maps, std::move(next_maps));
+                    old_live_result = std::exchange(d.live_result, next_res);
+                    old_result = std::exchange(d.result, std::move(next_res));
+                    old_base_meta = std::exchange(d.base_meta, std::move(next_base_meta));
+                    d.full_live = true;
+                    d.full_live_atomic.store(true, std::memory_order_release);
+                    old_lazy_old = std::exchange(d.lazy_old, OldWritesFn{});
+                    d.sync_preparing_ready();
+                    break;
+                }
+            }
+            if (handoff_busy) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                continue;
+            }
+            gt_snap = std::move(cur_gt);
+            Result rebuilt = *next_res;
+            if (gt_snap) Impl::apply_game_texts(rebuilt, *gt_snap);
+            if (out) out->result = rebuilt;
+            next_res = std::make_shared<const Result>(std::move(rebuilt));
         }
         // old_* locals destruct outside d.mu!
         source.reset();  // after the model and inventory above
@@ -3329,9 +3391,22 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
     std::shared_ptr<json> named;                   // this start's report for its names (Env::names), after the file was written
     std::shared_ptr<const Result> start_result;    // keeps live.result immutable and alive across live_(live)
     std::shared_ptr<const BaseModel> start_base;   // keeps live.base immutable and alive across live_(live)
+    std::shared_ptr<const Impl::LiveMaps> start_maps;  // keeps live.ids/nums/old/decoded immutable and alive across live_(live)
+    struct HandoffGuard {
+        Impl* impl = nullptr;
+        bool active = false;
+        void finish() {
+            if (!active) return;
+            active = false;
+            std::lock_guard lock(impl->mu);
+            impl->installing_live = false;
+        }
+        ~HandoffGuard() { finish(); }
+    } handoff_guard{&d, false};
     {
         std::lock_guard lk(d.mu);
         if (phase_.load(std::memory_order_acquire) == Phase::Start || phase_.load(std::memory_order_acquire) == Phase::WorldLoad) return;
+        d.load_regmap();
         if (!d.stage_result) d.stage_result = std::make_shared<Result>(d.result ? *d.result : Result{});
         Result& res = *d.stage_result;
         // the front-ends: what the resource patch writer did with each candidate the stage handed it. One it does not name
@@ -3725,6 +3800,8 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         d.stage_result.reset();  // *d.result is immutable from Phase::Start onward
         start_result = d.handoff_result = d.result;
         start_base = d.handoff_base = d.base;
+        start_maps = d.handoff_maps = d.live_maps = std::make_shared<const Impl::LiveMaps>(
+            Impl::LiveMaps{std::move(d.old), std::move(d.ids), std::move(d.nums), std::move(d.decoded)});
         d.game_texts_snap = Impl::make_game_texts_snap(*start_result);
         {
             auto sm = std::make_shared<ReportMeta>(d.meta);
@@ -3733,9 +3810,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             sm->hook_lines.clear();
             d.start_meta = std::move(sm);
             d.base_meta = std::make_shared<const ReportMeta::Base>(d.meta.base);
-            d.base_meta_ver = 1;
             d.hook_lines_snap = std::make_shared<const std::vector<Line>>(d.meta.hook_lines);
-            d.hook_lines_ver = 1;
             d.latest_saves = std::make_shared<const json>(d.meta.saves);
         }
         // refusals first (warnings, never crowded out by conflict lines), then the conflict lines, then one total
@@ -3747,12 +3822,17 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         d.log(0, "registry: the stage ran (" + d.meta.order_source + " order, " + std::to_string(d.meta.order.size()) + " mod(s)): " + std::to_string(d.counts.edits) +
                      " edit(s) in effect or waiting for the world, " + std::to_string(d.counts.refused) + " refused, " + std::to_string(d.counts.conflicts) +
                      " conflict line(s); restart fields are final (phase start)");
+        // Mark installing_live BEFORE publishing Phase::Start so prepare_live() cannot race ahead of live_(live) or
+        // snapshot game_texts_snap before handoff reconciliation completes.
+        d.installing_live = true;
+        handoff_guard.active = true;
         d.sync_snapshot();
         d.sync_preparing_ready();
         phase_.store(Phase::Start, std::memory_order_release);
         gen = d.generation;
         for (const auto& [h, s] : d.ready_subs) ready.push_back(h);
-        live = {&d.schema, &d.rm, start_result.get(), &d.ids, &d.nums, start_base.get(), &d.old, &d.inputs, &d.decoded, nullptr, &d.outside, &d.boot_fields, nullptr};
+        live = {&d.schema, &d.rm, start_result.get(), &start_maps->ids, &start_maps->nums, start_base.get(), &start_maps->old,
+                &d.inputs, &start_maps->decoded, nullptr, &d.outside, &d.boot_fields, nullptr};
         live.rollback = d.rollback;
         live.left_out = d.left_out;
         live.generations = &d.generations;
@@ -3778,10 +3858,10 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                             const auto key = edit.registry + "|" + id;
                             const auto side = d.sides.find(mod.id);
                             const bool send = side != d.sides.end() && side->second == "server" && batch.source != "kiln.settings";
-                            const auto id_it = d.ids.find(key);
-                            const auto guid = id_it != d.ids.end() ? id_it->second : std::string();
+                            const auto id_it = start_maps->ids.find(key);
+                            const auto guid = id_it != start_maps->ids.end() ? id_it->second : std::string();
                             for (const auto& [slot, texts] : edit.texts)
-                                live.game_text_rows.push_back({edit.registry, id, d.nums.at(key), slot, texts, mod.id,
+                                live.game_text_rows.push_back({edit.registry, id, start_maps->nums.at(key), slot, texts, mod.id,
                                                                guid, edit.text_owner, send});
                         }
         }
@@ -3791,7 +3871,6 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         };
         live.report = [this](Result r, bool application) { publish(std::move(r), application, application, application); };
         live.changed = [this](Result r, bool world) { publish(std::move(r), true, false, world); };
-        d.republish = [this] { publish(std::nullopt, false, false, false); };
         if (d.env.prepare_live && !d.full_live) live.prepare = [this](LiveData* data, std::string* why) { return prepare_live(data, why); };
     }
     const bool plan_written = !plan_rel.empty() && d.env.write_data(plan_rel, plan_text);
@@ -3807,23 +3886,19 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
     if (named && d.env.post_report) d.env.post_report([d = d_.get(), named, start_seq] { d->write_start_names(*named, start_seq); });
     else if (named) d.write_start_names(*named, start_seq);
     // The installer copies borrowed handoff maps outside this lock (store -> runner is the lock order).
-    // Fail closed for polling readers until that copy completes; preparation must not mutate those maps concurrently.
+    // Fail closed for polling readers until that copy completes (installing_live was already armed before Phase::Start).
     const double t_handoff = d.ms();
-    { std::lock_guard lock(d.mu); d.installing_live = true; }
-    auto complete_handoff = [&d] { std::lock_guard lock(d.mu); d.installing_live = false; };
-    try {
-        if (live_) live_(live);
-        else {
-            bool any = false;
-            for (const auto& [ref, fo] : start_result->fields) {
-                const RegistrySpec* rs = d.schema.registry(ref.registry);
-                const FieldSpec* f = rs && !is_raw_field(ref.field) ? rs->field(ref.field) : nullptr;
-                any = any || !f || f->applies != Applies::Restart;
-            }
-            if (any) d.log(1, "registry: this build of kiln.content has no live back-end: now and worldLoad fields are composed and reported, not applied");
+    if (live_) live_(live);
+    else {
+        bool any = false;
+        for (const auto& [ref, fo] : start_result->fields) {
+            const RegistrySpec* rs = d.schema.registry(ref.registry);
+            const FieldSpec* f = rs && !is_raw_field(ref.field) ? rs->field(ref.field) : nullptr;
+            any = any || !f || f->applies != Applies::Restart;
         }
-    } catch (...) { complete_handoff(); throw; }
-    complete_handoff();
+        if (any) d.log(1, "registry: this build of kiln.content has no live back-end: now and worldLoad fields are composed and reported, not applied");
+    }
+    handoff_guard.finish();
     {
         const double t_end = d.ms();
         std::lock_guard lk(d.mu);
@@ -3848,14 +3923,24 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         d.decl().take(part, in);
         for (const std::string& line : d.decl().summary_lines(part)) d.log(line.find("refused") != std::string::npos ? 1 : 0, line);
         // review-gate-g13 R8: after a recompose (a binder's entries, a live change) registry.json shows what it applied
-        d.decl().on_recomposed([this, token = std::weak_ptr<int>(d.runner_token)] {
-            if (token.expired()) return;
-            std::function<void()> fn;
+        d.decl().on_recomposed([gate = std::weak_ptr<Impl::RepublishGate>(d.republish_gate)] {
+            auto g = gate.lock();
+            if (!g) return;
+            Runner* self = nullptr;
             {
-                std::lock_guard lock(d_->mu);
-                fn = d_->republish;
+                std::lock_guard lk(g->mu);
+                if (!g->runner) return;
+                self = g->runner;
+                ++g->active;
             }
-            if (fn) fn();
+            struct ActiveGuard {
+                std::shared_ptr<Impl::RepublishGate> g;
+                ~ActiveGuard() {
+                    std::lock_guard lk(g->mu);
+                    if (--g->active == 0) g->cv.notify_all();
+                }
+            } active_guard{std::move(g)};
+            self->publish(std::nullopt, false, false, false);
         });
     }
     if (d.env.warm_views && d.view_catalog) d.env.warm_views();  // review of J1d: the view catalog on Kiln's worker, never on the tick
@@ -3865,32 +3950,13 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
     if (plan_written) prune_plans();
 }
 
-namespace {
-void apply_standin_replay(ReportMeta* meta, const Result& r) {
-    // J3c: a replayed package the live back-end took out of this world whole (a field's saves check refused it, or a
-    // field it could not write here): registry.json "replay" says so for this world
-    if ((!r.stand_ins_out.empty() || !r.stand_ins_partial.empty()) && meta->replay.is_array()) {
-        for (json& row : meta->replay) {
-            if (row.value("state", std::string()) != "replayed") continue;
-            // review-j3c: a package that stays though a drop table loaded later refused it: its row says so
-            if (const auto part = r.stand_ins_partial.find(row.value("mod", std::string())); part != r.stand_ins_partial.end())
-                row["text"] = row.value("text", std::string()) + "; in this world: " + part->second;
-            const auto out = r.stand_ins_out.find(row.value("mod", std::string()));
-            if (out == r.stand_ins_out.end()) continue;
-            row["state"] = "refused";
-            row["text"] = "refused in this world: " + out->second;  // the live back-end's words: why, and what stays of it (review-j3c)
-        }
-    }
-}
-}  // namespace
-
 void Runner::publish(std::optional<Result> incoming, bool application, bool world_event, bool world) {
     std::vector<uint64_t> handles;
     uint64_t g2 = 0;
     bool index_write_failed = false;
     std::vector<std::pair<int, std::string>> save_logs;
     // Superseded objects kept here so destruction happens outside both mu and publish_mu.
-    std::shared_ptr<const Result> old_result;
+    std::shared_ptr<const Result> old_result, snap_cur;
     std::shared_ptr<const Impl::ReportJob> old_job;
     std::shared_ptr<const Impl::GameTextsSnap> old_gt_snap;
     std::shared_ptr<const json> old_saves;
@@ -3903,23 +3969,17 @@ void Runner::publish(std::optional<Result> incoming, bool application, bool worl
         } else {
             // Declared-registry republish: snapshot the newest published Result under publish_mu so a stale
             // copy can never overwrite a newer live publish.
-            std::shared_ptr<const Result> cur;
             {
                 std::lock_guard l2(d_->mu);
-                cur = d_->result;
+                snap_cur = d_->result;
             }
-            if (cur) r = *cur;
+            if (snap_cur) r = *snap_cur;
         }
         r = d_->decl().overlay(std::move(r));  // review-gate-g13 R8: the declared registries' rows as the Host composed them last
 
         // 1. Snapshot tiny/immutable inputs under mu (O(1) shared_ptr copies).
         bool keep_gt = false;
         std::shared_ptr<const Impl::GameTextsSnap> gt_snap;
-        std::shared_ptr<const ReportMeta> start_meta;
-        std::shared_ptr<const ReportMeta::Base> base_meta;
-        uint64_t base_meta_ver = 0;
-        std::shared_ptr<const std::vector<Line>> hook_lines_snap;
-        uint64_t hook_lines_ver = 0;
         bool failed_flag = false;
         std::string plan_hash;
         json idx_copy;
@@ -3927,11 +3987,6 @@ void Runner::publish(std::optional<Result> incoming, bool application, bool worl
             std::lock_guard l2(d_->mu);
             keep_gt = application || !d_->installing_live;
             if (keep_gt) gt_snap = d_->game_texts_snap;
-            start_meta = d_->start_meta;
-            base_meta = d_->base_meta;
-            base_meta_ver = d_->base_meta_ver;
-            hook_lines_snap = d_->hook_lines_snap;
-            hook_lines_ver = d_->hook_lines_ver;
             failed_flag = d_->counts.failed;
             plan_hash = d_->meta.plan.hash;
             if (world_event && !plan_hash.empty() && d_->env.write_data) idx_copy = d_->index;
@@ -3976,43 +4031,40 @@ void Runner::publish(std::optional<Result> incoming, bool application, bool worl
         }
 
         const std::string written_ts = d_->env.now ? d_->env.now() : "";
-        json saves_doc = d_->compute_saves_json(r, &save_logs);
-        auto next_saves = std::make_shared<const json>(saves_doc);
-
-        auto job = std::make_shared<Impl::ReportJob>();
-        if (start_meta) job->meta = *start_meta;
-        if (base_meta) job->meta.base = *base_meta;
-        if (hook_lines_snap) job->meta.hook_lines = *hook_lines_snap;
-        job->meta.written = written_ts;
-        job->meta.saves = std::move(saves_doc);
-        apply_standin_replay(&job->meta, r);
-
+        auto next_saves = std::make_shared<const json>(d_->compute_saves_json(r, &save_logs));
+        const size_t result_lines = r.lines.size();
         // Move r once into an immutable shared_ptr shared by d_->result and job->result (zero deep copies).
         auto next_result = std::make_shared<const Result>(std::move(r));
-        job->result = next_result;
 
-        // 3. Commit under mu: O(1) pointer swaps and scalar updates only (microseconds).
+        auto job = std::make_shared<Impl::ReportJob>();
+        job->result = next_result;
+        job->saves = next_saves;
+        job->written = written_ts;
+
+        // 3. Commit under mu: pure O(1) pointer swaps and scalar updates only (microseconds, zero copies/allocations).
         {
             std::lock_guard l2(d_->mu);
             if (next_gt_snap) old_gt_snap = std::exchange(d_->game_texts_snap, std::move(next_gt_snap));
             if (update_index) old_index = std::exchange(d_->index, std::move(idx_copy));
-            if (d_->base_meta_ver != base_meta_ver && d_->base_meta) job->meta.base = *d_->base_meta;
-            if (d_->hook_lines_ver != hook_lines_ver) job->meta.hook_lines = d_->meta.hook_lines;
 
-            old_result = std::exchange(d_->result, next_result);
+            job->start_meta = d_->start_meta;
+            job->base_meta = d_->base_meta;
+            job->hook_lines = d_->hook_lines_snap;
+
+            const size_t hook_lines_n = d_->hook_lines_snap ? d_->hook_lines_snap->size() : 0;
+            old_result = std::exchange(d_->result, std::move(next_result));
             old_saves = std::exchange(d_->latest_saves, std::move(next_saves));
 
             d_->counts.refused = refused_cnt;
-            d_->counts.conflicts = static_cast<uint32_t>(next_result->lines.size() + d_->meta.hook_lines.size());
+            d_->counts.conflicts = static_cast<uint32_t>(result_lines + hook_lines_n);
             d_->counts.edits = edits_cnt;
             if (application) {
                 d_->meta.generation = ++d_->generation;
                 d_->meta.world_load = world;
                 g2 = d_->generation;
             }
-            job->meta.generation = d_->meta.generation;
-            job->meta.world_load = d_->meta.world_load;
-            d_->meta.written = job->meta.written;
+            job->generation = d_->meta.generation;
+            job->world_load = d_->meta.world_load;
             job->seq = ++d_->report_seq;
             old_job = std::exchange(d_->report_job, std::move(job));
 
@@ -4029,6 +4081,7 @@ void Runner::publish(std::optional<Result> incoming, bool application, bool worl
     // 4. Destroy superseded objects outside both mu and publish_mu.
     old_job.reset();
     old_result.reset();
+    snap_cur.reset();
     old_gt_snap.reset();
     old_saves.reset();
     old_index = json();
@@ -4273,9 +4326,6 @@ KilnResult Runner::select(uint32_t view, const std::string& registry, const std:
         const std::string glob = s.is_string() ? s.get<std::string>() : s.is_object() && s.contains("id") && s["id"].is_string() ? s["id"].get<std::string>() : "*";
         return static_cast<KilnResult>(d_->decl().select(view, registry, glob, out));
     }
-    if (view != 1 && phase_.load(std::memory_order_acquire) >= Phase::Start && d_->env.prepare_live) {
-        std::string why; if (!live_for_read(&why)) return KILN_ERR_UNAVAILABLE;
-    }
     const json s = json::parse(selector, nullptr, false);
     std::string glob;
     std::vector<std::string> has, has_not;
@@ -4331,11 +4381,11 @@ KilnResult Runner::select(uint32_t view, const std::string& registry, const std:
     for (;;) {
         const Phase ph = phase_.load(std::memory_order_acquire);
         if (ph >= Phase::Start) {
+            if (!d_->schema.registry(registry) || view > 2) return KILN_ERR_INVALID_ARGUMENT;
             if (d_->env.prepare_live) {
                 std::string why;
                 if (!live_for_read(&why)) return KILN_ERR_UNAVAILABLE;
             }
-            if (!d_->schema.registry(registry) || view > 2) return KILN_ERR_INVALID_ARGUMENT;
             std::shared_ptr<const BaseModel> base;
             std::shared_ptr<const Result> res;
             {
@@ -4398,62 +4448,47 @@ void Runner::set_hook_lines(std::vector<Line> lines) {
                 return false;
         return true;
     };
+    // Fast no-op check outside mu (O(1) shared_ptr copy under mu; zero allocations when unchanged).
+    {
+        std::shared_ptr<const std::vector<Line>> cur_hooks;
+        {
+            std::lock_guard lk(d_->mu);
+            cur_hooks = d_->hook_lines_snap;
+        }
+        if (cur_hooks && same(lines, *cur_hooks)) return;
+    }
+    // Prepare the immutable snapshot and ReportJob shell outside mu, then commit in one O(1) critical section
+    // (no retry loop, so concurrent publish() storms can never starve or livelock set_hook_lines()).
+    auto next_hook_snap = std::make_shared<const std::vector<Line>>(lines);
+    auto job = std::make_shared<Impl::ReportJob>();
+    job->written = d_->env.now ? d_->env.now() : "";
     std::vector<Line> old_hook_lines;
     std::shared_ptr<const std::vector<Line>> old_hook_snap;
     std::shared_ptr<const Impl::ReportJob> old_job;
-    for (;;) {
-        uint64_t ver = 0;
-        uint64_t bm_ver = 0;
-        std::shared_ptr<const Result> cur_res;
-        std::shared_ptr<const ReportMeta> start_meta;
-        std::shared_ptr<const ReportMeta::Base> base_meta;
-        std::shared_ptr<const json> latest_saves;
-        {
-            std::lock_guard lk(d_->mu);
-            if (same(lines, d_->meta.hook_lines)) return;
-            const Phase ph = phase_.load(std::memory_order_acquire);
-            if (ph != Phase::Start && ph != Phase::WorldLoad) {
-                old_hook_lines = std::exchange(d_->meta.hook_lines, std::move(lines));
-                old_hook_snap = std::exchange(d_->hook_lines_snap, std::make_shared<const std::vector<Line>>(d_->meta.hook_lines));
-                ++d_->hook_lines_ver;
-                d_->counts.conflicts = static_cast<uint32_t>((d_->result ? d_->result->lines.size() : 0) + d_->meta.hook_lines.size());
-                d_->sync_snapshot();
-                return;  // the start's report (finish) takes them
-            }
-            ver = d_->report_seq;
-            bm_ver = d_->base_meta_ver;
-            cur_res = d_->result;
-            start_meta = d_->start_meta;
-            base_meta = d_->base_meta;
-            latest_saves = d_->latest_saves;
-        }
-        // Build the ReportJob outside mu without copying Result (shares cur_res).
-        auto next_hook_snap = std::make_shared<const std::vector<Line>>(lines);
-        auto job = std::make_shared<Impl::ReportJob>();
-        if (start_meta) job->meta = *start_meta;
-        if (base_meta) job->meta.base = *base_meta;
-        if (latest_saves) job->meta.saves = *latest_saves;
-        job->meta.hook_lines = *next_hook_snap;
-        job->meta.written = d_->env.now ? d_->env.now() : "";
-        if (cur_res) apply_standin_replay(&job->meta, *cur_res);
-        job->result = cur_res ? cur_res : std::make_shared<const Result>();
-        {
-            std::lock_guard lk(d_->mu);
-            if (same(lines, d_->meta.hook_lines)) return;
-            if (d_->report_seq != ver || d_->base_meta_ver != bm_ver || (cur_res && d_->result != cur_res))
-                continue;  // a concurrent publish() or prepare_live() moved state while preparing: re-snapshot
+    {
+        std::lock_guard lk(d_->mu);
+        if (d_->hook_lines_snap && same(*next_hook_snap, *d_->hook_lines_snap)) return;
+        const Phase ph = phase_.load(std::memory_order_acquire);
+        if (ph != Phase::Start && ph != Phase::WorldLoad) {
             old_hook_lines = std::exchange(d_->meta.hook_lines, std::move(lines));
             old_hook_snap = std::exchange(d_->hook_lines_snap, std::move(next_hook_snap));
-            ++d_->hook_lines_ver;
-            d_->counts.conflicts = static_cast<uint32_t>((d_->result ? d_->result->lines.size() : 0) + d_->meta.hook_lines.size());
-            job->meta.generation = d_->meta.generation;
-            job->meta.world_load = d_->meta.world_load;
-            d_->meta.written = job->meta.written;
-            job->seq = ++d_->report_seq;
-            old_job = std::exchange(d_->report_job, std::move(job));
+            d_->counts.conflicts = static_cast<uint32_t>((d_->result ? d_->result->lines.size() : 0) + d_->hook_lines_snap->size());
             d_->sync_snapshot();
-            break;
+            return;  // the start's report (finish) takes them
         }
+        const size_t hook_n = next_hook_snap->size();
+        job->result = d_->result ? d_->result : d_->empty_result;
+        job->start_meta = d_->start_meta;
+        job->base_meta = d_->base_meta;
+        job->saves = d_->latest_saves;
+        job->hook_lines = next_hook_snap;
+        job->generation = d_->meta.generation;
+        job->world_load = d_->meta.world_load;
+        job->seq = ++d_->report_seq;
+        old_hook_snap = std::exchange(d_->hook_lines_snap, std::move(next_hook_snap));
+        d_->counts.conflicts = static_cast<uint32_t>(job->result->lines.size() + hook_n);
+        old_job = std::exchange(d_->report_job, std::move(job));
+        d_->sync_snapshot();
     }
     old_job.reset();
     old_hook_snap.reset();

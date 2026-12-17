@@ -4910,7 +4910,9 @@ std::string report_trigger_text(uint32_t mask) {
     return out.empty() ? std::string("apply") : out;
 }
 void log_report_pass(uint32_t trigger, uint32_t tables, const std::string& late_field, size_t fields, bool async) {
-    const uint32_t seen = g.report_trigger_logged[trigger]++;
+    uint32_t& count = g.report_trigger_logged[trigger];
+    const uint32_t seen = count;
+    if (count < 5) ++count;
     const int level = seen < 5 ? KILN_LOG_INFO : KILN_LOG_DEBUG;
     std::string detail = report_trigger_text(trigger);
     if (tables > 0) detail += ", " + std::to_string(tables) + (tables == 1 ? " table" : " tables");
@@ -6104,12 +6106,20 @@ bool build_report_sliced(bool as_change, uint32_t trigger = kTriggerNone, uint32
                              "registry (live): ... and %zu more (state/registry.json)", to_log - 50);
         g.skipped_logged = skipped.size();
         // Do not clear g.tables_changed here: registry_live_publish() checks failed_drop_exclusions(true) before clearing it.
+        uint32_t effective_trigger = trigger ? trigger : (as_change ? kTriggerReportOwed : kTriggerApply);
+        uint32_t effective_tables = tables;
+        std::string effective_late = late_field;
+        if (g.bg_report_dirty) {
+            effective_trigger |= g.bg_report_triggers;
+            effective_tables += g.bg_report_tables;
+            if (effective_late.empty() && !g.late_trigger_field.empty()) effective_late = g.late_trigger_field;
+        }
         g.bg_report_dirty = false;
         g.bg_report_immediate = false;
         g.bg_report_triggers = kTriggerNone;
         g.bg_report_tables = 0;
         g.late_trigger_field.clear();
-        log_report_pass(trigger ? trigger : (as_change ? kTriggerReportOwed : kTriggerApply), tables, late_field, snap->fields.size(), true);
+        log_report_pass(effective_trigger, effective_tables, effective_late, snap->fields.size(), true);
         old_reported = std::move(g.reported);
         g.reported = snap;
         g.have_report = true;

@@ -2102,6 +2102,113 @@ void concurrent_publish_report_and_reads_parity(const std::string& dir) {
             check(n == 1, "saves log line logged exactly once (got " + std::to_string(n) + "): " + line);
     }
 }
+
+// KR-4VGP R1 audit: installing_live is armed BEFORE Phase::Start is published (blocking prepare_live during the
+// write_report -> live_() handoff window), and LiveHandoff's raw ids/nums/old/decoded pointers stay pinned and
+// immutable even after deferred prepare_live() installs the full base.
+void handoff_maps_pinned_and_prepare_blocked_until_handoff_done(const std::string& dir) {
+    TreeView view = world();
+    Files files = warm_id_table(dir);
+    auto env = env_of(&view, &files, dir, &no_sections);
+    env.prepare_live = true;
+    std::unique_ptr<stage::Runner> runner;
+    KilnResult during_write = KILN_OK;
+    bool checked_write_window = false;
+    auto orig_write = env.write_report;
+    env.write_report = [&](const std::string& t) {
+        if (!checked_write_window && runner) {
+            checked_write_window = true;
+            std::string v;
+            // Inside write_report(), phase_ is already Phase::Start, BEFORE live_() has run:
+            // prepare_live() MUST fail closed until live_() finishes so handoff maps cannot race or tear.
+            std::thread reader([&] { during_write = runner->read(0, "items", "game:material_t1_wood_logs", "maxStack", &v); });
+            reader.join();
+        }
+        return orig_write(t);
+    };
+    runner = std::make_unique<stage::Runner>(std::move(env));
+    stage::LiveHandoff live;
+    runner->set_live([&](const stage::LiveHandoff& h) { live = h; });
+    runner->run({});
+    runner->finish({});
+    check(checked_write_window && during_write == KILN_ERR_UNAVAILABLE,
+          "prepare_live is blocked during write_report before live_() completes");
+    check(live.ids && live.nums && live.old && live.decoded && live.ids->empty() && live.decoded->empty(),
+          "deferred handoff maps start empty");
+    stage::LiveData full;
+    std::string why;
+    check(live.prepare && live.prepare(&full, &why) && !full.ids.empty() && !full.decoded.empty(),
+          "deferred prepare_live succeeds after handoff: " + why);
+    check(live.ids->empty() && live.nums->empty() && live.decoded->empty() && live.base->registries.empty(),
+          "retained LiveHandoff raw pointers stay pinned and immutable after prepare_live");
+}
+
+// KR-4VGP R1 audit: destroying Runner while declared::Host::provide() fires on_recomposed -> publish()
+// synchronizes cleanly via RepublishGate with zero use-after-free or data races.
+void republish_gate_safe_during_runner_shutdown(const std::string& dir) {
+    TreeView view = world();
+    Files files;
+    std::mutex files_mu;
+    declared::Host decl_host;
+    std::vector<std::string> decl_errs;
+    const json decl_doc = {
+        {"registrySchema", 1}, {"registry", "bigmod:gate"}, {"declaredBy", "bigmod"}, {"backend", "binder"},
+        {"version", "1.0.0"}, {"doc", "Shutdown gate test."}, {"applies", "now"},
+        {"fields", {{"power", {{"type", "int"}, {"min", 0}, {"max", 1000}, {"ops", "number"}, {"default", 10}}}}}};
+    check(decl_host.declare(decl_doc, "bigmod", "registries/gate.json", 11, false, generated_schema(), &decl_errs) &&
+              decl_errs.empty(),
+          "declared gate test registry registered");
+
+    auto env = env_of(&view, &files, dir, &sections);
+    env.declared = &decl_host;
+    env.write_report = [&](const std::string& t) {
+        std::lock_guard lk(files_mu);
+        files.report = t;
+        return true;
+    };
+    env.write_data = [&](const std::string& rel, const std::string& t) {
+        std::lock_guard lk(files_mu);
+        files.data[rel] = t;
+        return true;
+    };
+    env.read_data = [&](const std::string& rel) -> std::optional<std::string> {
+        std::lock_guard lk(files_mu);
+        const auto it = files.data.find(rel);
+        return it == files.data.end() ? std::nullopt : std::optional<std::string>(it->second);
+    };
+    env.log = [&](int level, const std::string& l) {
+        std::lock_guard lk(files_mu);
+        files.log.push_back(std::to_string(level) + " " + l);
+    };
+
+    auto runner = std::make_unique<stage::Runner>(std::move(env));
+    runner->run({});
+    runner->finish({});
+
+    std::atomic<bool> started{false};
+    std::atomic<bool> stop{false};
+    std::atomic<bool> failed{false};
+    std::thread provider([&] {
+        int v = 1;
+        while (!stop.load(std::memory_order_acquire)) {
+            std::string why;
+            if (!decl_host.provide("bigmod:gate", "bigmod", false, {{"bigmod:hero", {{"power", (v++ % 500) + 1}}}}, &why)) {
+                failed.store(true, std::memory_order_relaxed);
+                break;
+            }
+            started.store(true, std::memory_order_release);
+        }
+    });
+    while (!started.load(std::memory_order_acquire)) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    // Destroy Runner while provider is actively firing on_recomposed -> publish().
+    runner.reset();
+    // Let provider run several more recomposes after Runner is gone.
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    stop.store(true, std::memory_order_release);
+    provider.join();
+    check(!failed.load(), "declared::Host::provide stayed clean across concurrent Runner destruction");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2166,7 +2273,9 @@ int main(int argc, char** argv) {
         {"P2 core_dead_admission_all", [&] { core_dead_admission_all(dir); }},
         {"P2 cancelled_turn_keeps_other_owner_refusal", [&] { cancelled_turn_keeps_other_owner_refusal(dir); }},
         {"KR-4VGP publish_never_blocks_world_thread_queries", [&] { publish_never_blocks_world_thread_queries(dir); }},
-        {"KR-4VGP concurrent_publish_report_and_reads_parity", [&] { concurrent_publish_report_and_reads_parity(dir); }}};
+        {"KR-4VGP concurrent_publish_report_and_reads_parity", [&] { concurrent_publish_report_and_reads_parity(dir); }},
+        {"KR-4VGP handoff_maps_pinned_and_prepare_blocked_until_handoff_done", [&] { handoff_maps_pinned_and_prepare_blocked_until_handoff_done(dir); }},
+        {"KR-4VGP republish_gate_safe_during_runner_shutdown", [&] { republish_gate_safe_during_runner_shutdown(dir); }}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();

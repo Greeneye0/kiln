@@ -5229,6 +5229,43 @@ void live_report_trigger_logging_and_coalescing() {
                   logs[0].find("(tables_changed, 1 table;") != std::string::npos,
               "tables_changed pass " + std::to_string(pass) + " logged at expected level: " + (logs.empty() ? "<none>" : logs[0]));
     }
+
+    // 9. A report_owed pass that absorbs pending coalesced tables_changed preserves both in the log line.
+    mark = g_log_lines.size();
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries.back());
+    registry_live_publish();  // folds 2 tables into bg_report_dirty (debouncing)
+    check(posted.empty(), "tables_changed still debouncing before report_owed");
+    {
+        std::lock_guard lock(store_mutex());
+        g.report_owed = true;
+        g.report_owed_at = now;
+        g.change_report_immediate = true;
+    }
+    registry_live_publish();
+    check(posted.size() == 1, "report_owed posts immediate off-tick pass");
+    run_posted();
+    logs = pass_logs_since(mark);
+    check(logs.size() == 1 && logs[0].rfind("3 ", 0) == 0 &&
+              logs[0].find("(tables_changed+report_owed, 2 tables;") != std::string::npos,
+          "report_owed absorbing pending tables_changed logs combined trigger + table count: " + (logs.empty() ? "<none>" : logs[0]));
+
+    // 10. World stop + begin resets per-world trigger throttling back to INFO.
+    registry_live_world_stop();
+    registry_live_publish();
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files(files);
+    registry_live_publish();
+    mark = g_log_lines.size();
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+    registry_live_publish();
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    run_posted();
+    logs = pass_logs_since(mark);
+    check(logs.size() == 1 && logs[0].rfind("3 ", 0) == 0 &&
+              logs[0].find("(tables_changed, 1 table;") != std::string::npos,
+          "new world resets tables_changed throttling back to INFO: " + (logs.empty() ? "<none>" : logs[0]));
 }
 
 int main() {
