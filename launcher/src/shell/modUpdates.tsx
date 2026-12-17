@@ -6,6 +6,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import * as api from "../api/commands";
+import type { ModRow } from "./mods";
 import type { LibraryRef, ModKind } from "../api/commands";
 import { useGame, useGameStatus, useNexusEnabled, useSettings } from "../api/hooks";
 import * as nx from "../api/nexus";
@@ -100,6 +101,17 @@ export async function checkNow(qc: QueryClient) {
 export const noticeable = (s: ModUpdateStatus | undefined, installed?: string): s is ModUpdateStatus =>
   !!s && !!s.source && ((up.hasUpdate(s) && rowOffered(s, installed))
     || (s.state === "unknown" && s.reason !== "not_checked" && (s.stale || s.reason !== "same_version_unbound")));
+
+/** A stale or failed check is useful in the list but is not an available update. */
+export const availableUpdate = (s: ModUpdateStatus | undefined, installed?: string): s is ModUpdateStatus =>
+  noticeable(s, installed) && up.hasUpdate(s);
+
+/** Count real offers once per library entry, including paired companions. */
+export function countAvailableUpdates(rows: readonly ModRow[], report?: CheckReport): number {
+  if (!report) return 0;
+  const byKey = new Map(report.mods.map((s) => [`${s.libraryRef.kind}/${s.libraryRef.id}`, s]));
+  return rows.filter((r) => r.lib && availableUpdate(byKey.get(r.key), r.entry?.version)).length;
+}
 
 /** Whether an update is still something for the row's copy. Only where the status counts in the Library's versions
  *  (GitHub: tags against manifests); Nexus Mods numbers its uploads its own way, which says nothing about the row's. */

@@ -3,7 +3,7 @@
 // (a vanilla start writes no boot.json). The elapsed time counts from the game process's real start (game status
 // `started`), whoever started it; only without one from what this launcher saw.
 import { useIsMutating, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -99,6 +99,8 @@ export interface PlayControl {
   starting: boolean;
   /** Seconds since the game started (while running). */
   elapsed: number | null;
+  /** Monotonic timestamp (playNow() space) when the game started, for isolated <ElapsedClock /> ticks. */
+  startedAt: number | null;
   /** Kiln did not load: play-once.ini still there 120 s after our launch, or `kilnMissing`. */
   stuck: boolean;
   /** The game runs, and Kiln did not load into it: the play-once flag was not consumed (KILN_LOAD_GRACE_MS after the
@@ -129,11 +131,32 @@ export interface PlayControl {
 const tlSpoke = (tl: StartTimeline | null | undefined) =>
   !!tl && !tl.preferSystem32 && ["booting", "loading", "quiet", "ready", "idle", "failed"].includes(tl.phase);
 
+const PlayControlContext = createContext<PlayControl | null>(null);
+
+/** Mount once in AppShell / DeckApp so descendant pages share a single PlayControl state without duplicating hooks. */
+export function PlayControlProvider({ value, children }: { value: PlayControl; children: ReactNode }) {
+  return createElement(PlayControlContext.Provider, { value }, children);
+}
+
+/** Leaf elapsed timer: re-renders only this span once per second while the game runs instead of the whole shell tree. */
+export function ElapsedClock({ since, format = clock }: { since: number; format?: (sec: number) => string }) {
+  const now = useNow(1000);
+  return createElement("span", null, format(Math.max(0, Math.round((now - since) / 1000))));
+}
+
+/** Reads the shared PlayControl from the enclosing shell when available, falling back to a local instance in unit tests. */
 export function usePlayControl(): PlayControl {
+  const shared = useContext(PlayControlContext);
+  const local = usePlayControlSource(!shared);
+  return shared ?? local;
+}
+
+export function usePlayControlSource(activeOwner = true): PlayControl {
   const qc = useQueryClient();
   const nav = useNavigate();
   const { pathname } = useLocation();
-  const { game } = useGame();
+  const { game: rawGame } = useGame();
+  const game = activeOwner ? rawGame : null;
   const status = useGameStatus(game?.id);
   const launchState = useLaunchState(game?.id);
   const active = useActiveProfile(game?.id);
@@ -143,30 +166,40 @@ export function usePlayControl(): PlayControl {
   const memo = useLaunchMemo();
   const id = game?.id ?? "";
   // a page loaded again after its web process ended: the wait for Steam goes on (no second Play meanwhile)
-  useEffect(() => { seedLaunch(qc, id); }, [qc, id]);
+  useEffect(() => { if (activeOwner) seedLaunch(qc, id); }, [activeOwner, qc, id]);
   const stops = useStops();
-  const evidence = launchState.data?.stoppedStart;
+  const evidence = activeOwner ? launchState.data?.stoppedStart : undefined;
   useEffect(() => {
+    if (!activeOwner) return;
     if (evidence && stops.dismissed[id] !== stopKey(evidence)
       && (!stops.notices[id] || stopKey(stops.notices[id]) !== stopKey(evidence)))
       useStops.setState((m) => ({ notices: { ...m.notices, [id]: evidence } }));
-  }, [id, evidence, stops.dismissed, stops.notices]);
+  }, [activeOwner, id, evidence, stops.dismissed, stops.notices]);
   const savedStop = stops.notices[id] ?? null;
   const stoppedStart = stopForProcess(savedStop, status.data);
   useEffect(() => {
-    if (savedStop && !stoppedStart) clearStop(id);
-  }, [id, savedStop, stoppedStart]);
+    if (activeOwner && savedStop && !stoppedStart) clearStop(id);
+  }, [activeOwner, id, savedStop, stoppedStart]);
   const s = status.data;
   const running = !!s?.running;
   const at = memo.at[id];
   const process = running ? String(s?.pid ?? s?.started ?? "running") : null;
   const sameRun = !memo.process[id] || memo.process[id] === process;
-  const now = useNow(running || at !== undefined ? 1000 : 0);
+  const known = activeOwner ? (qc.getQueryData<StartTimeline | null>(["launch_progress", id]) ?? null) : null;
+  const heard = tlSpoke(known);
+  const bootFresh = !!launchState.data?.boot && !launchState.data?.stale;
+  const isVanillaRun = running && sameRun && memo.mode[id] === "vanilla";
+  // Tick at 1s ONLY during launch/boot transitions (waiting for Steam or the 60s Kiln-load grace window). Once the game
+  // is steadily running, ElapsedClock ticks in isolation so AppShell/PlayPage/MainList stay idle.
+  const needsTick = activeOwner && (
+    (at !== undefined && !running)
+    || (running && !bootFresh && !heard && !isVanillaRun && !s?.steamUpdating)
+  );
+  const now = useNow(needsTick ? 1000 : 0);
   const launching = useIsMutating({ mutationKey: ["launch_play"] });
   // a start Steam was asked for and no game came: over when the backend gives it up too (start_progress STEAM_WAIT_MS)
   const pending = at !== undefined && !running && now - at < STEAM_WAIT_MS;
-  const known = qc.getQueryData<StartTimeline | null>(["launch_progress", id]) ?? null;
-  const tlAt = qc.getQueryState(["launch_progress", id])?.dataUpdatedAt ?? 0;
+  const tlAt = activeOwner ? (qc.getQueryState(["launch_progress", id])?.dataUpdatedAt ?? 0) : 0;
   const tlPrefer = running && known?.preferSystem32 && (s?.pid == null || known.preferSystem32.pid === s.pid)
     && (!launchState.data || tlAt >= launchState.dataUpdatedAt)
     ? known.preferSystem32 : null;
@@ -177,9 +210,8 @@ export function usePlayControl(): PlayControl {
       : launchState.data;
   const state = playState(game ? s : null, launchData, sameRun ? { at, mode: memo.mode[id], seen: memo.since[id] } : {}, now, !!game && status.isLoading);
   // the window's own final decisions end the following too: a vanilla game, No Kiln (with no word from Kiln so far)
-  const heard = tlSpoke(known);
   const decided = running && (state.view.phase === "vanilla" || (state.kilnMissing && !heard));
-  const following = !!game && !decided && (running || launching > 0 || pending);
+  const following = activeOwner && !!game && !decided && (running || launching > 0 || pending);
   const tlq = useStartTimeline(id, following, running);
   // an answer of a start that is not followed any more (refused, given up, decided, the game gone) is not shown
   const tl = following ? tlq.data ?? null : null;
@@ -322,6 +354,7 @@ export function usePlayControl(): PlayControl {
     busy: launching > 0 || starting,
     starting,
     elapsed: running && since ? Math.max(0, Math.round((now - since) / 1000)) : null,
+    startedAt: running && since ? since : null,
     stuck: kilnMissing || (!!s?.playOncePending && !running && memo.mode[id] !== "vanilla" && at !== undefined && now - at > 120_000),
     kilnMissing,
     preferSystem32: kilnMissing ? state.preferSystem32 : null,

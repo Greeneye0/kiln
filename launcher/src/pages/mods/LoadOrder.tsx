@@ -12,7 +12,7 @@ import type { ModKind, NativePhase, ResolvePreview, RunSide } from "../../api/co
 import { qk, useActiveProfile, useGame } from "../../api/hooks";
 import { KIND_NAME, KIND_PLUGIN, KIND_SHORT, KIND_TONE, MOD_KINDS, NOT_RUNNING_KINDS } from "../../api/kinds";
 import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
-import { crossEngineNames, fromGameFolder, isCrossEngineSameName, rowLabel, type ModRow } from "../../shell/mods";
+import { crossEngineNames, fromGameFolder, isCrossEngineSameName, rowBaseLabel, rowKind, rowLabel, type ModRow } from "../../shell/mods";
 import { useMods } from "../../shell/useMods";
 import { Badge, Button, Menu, Segmented, Skeleton, errorText, toast } from "../../ui";
 import { ProfileAside, useActivation, useOpenSettings } from "../profiles/ProfileLayout";
@@ -224,13 +224,20 @@ export default function LoadOrder() {
   const sharedNames = crossEngineNames(mods.rows);
   const row = (r: ModRow, num?: number, note?: string): ReactNode => {
     const label = rowLabel(r, sharedNames);
+    const duplicateKind = isCrossEngineSameName(r, sharedNames) ? rowKind(r) : null;
     return (
       <li key={r.key} className={"k-mod k-order-mod" + (r.on ? " on" : "")} data-kind={r.kind ?? undefined}>
         <span className="k-order-n" aria-hidden>{num ?? ""}</span>
         {r.found ? <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} /></span>
           : <IconSwitch kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} on={r.on} name={label} onChange={(v) => mods.toggle(r, v)} />}
         <span className="k-mod-text">
-          <span className="k-mod-name" title={isCrossEngineSameName(r, sharedNames) ? label : r.id}>{label}</span>
+          <span className="k-mod-name" title={duplicateKind ? label : r.id}>
+            {duplicateKind ? rich("companions.sameName", {
+              name: <span className="k-mod-name-label">{rowBaseLabel(r)}</span>,
+              engine: <span className="k-mod-disambig">{KIND_SHORT[duplicateKind]}</span>,
+              id: <span className="k-mod-disambig k-mono">{r.id}</span>,
+            }) : label}
+          </span>
           {note && <span className="k-mod-note"><span title={note}>{note}</span></span>}
         </span>
         <span className="k-mod-kind">{r.kind && <Badge tone={KIND_TONE[r.kind]} title={KIND_NAME[r.kind]}>{KIND_SHORT[r.kind]}</Badge>}</span>

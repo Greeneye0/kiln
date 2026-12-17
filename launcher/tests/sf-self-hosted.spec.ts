@@ -13,7 +13,7 @@ for (const deck of [false, true]) {
           await expect(notice).toContainText(mode === "takeover" ? "(dinput8.dll)" : "(dbghelp.dll)");
           if (mode === "takeover") {
             const link = notice.getByRole("link", { name: "Let Kiln manage ShroudForge" });
-            await expect(link).toHaveAttribute("href", "#/runtime");
+            await expect(link).toHaveAttribute("href", deck ? "#/deck/kiln" : "#/runtime");
             await link.focus();
             await expect(link).toBeFocused();
           }

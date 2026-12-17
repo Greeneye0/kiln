@@ -345,6 +345,25 @@ impl Router {
         }
     }
 
+    /// Earliest remaining wait until a held direction repeat or an active right-stick scroll falls due,
+    /// `Some(Duration::ZERO)` if already due, or `None` when completely idle.
+    pub fn next_deadline(&self, now: Instant) -> Option<Duration> {
+        let mut soonest: Option<Duration> = None;
+        let mut consider = |wait: Duration| {
+            soonest = Some(soonest.map_or(wait, |cur| cur.min(wait)));
+        };
+        if let Some((_, _, _, next)) = self.repeat {
+            consider(next.saturating_duration_since(now));
+        }
+        for (_, (v, at)) in &self.axes {
+            if *v != 0.0 {
+                let wait = at.map_or(Duration::ZERO, |t| (t + SCROLL_EVERY).saturating_duration_since(now));
+                consider(wait);
+            }
+        }
+        soonest
+    }
+
     /// Drops a device's holds (unplugged): releases what only it held.
     pub fn forget(&mut self, device: &str, now: Instant, out: &mut Vec<PadEvent>) {
         let keys: Vec<_> = self.held.keys().filter(|(d, _, _)| d == device).cloned().collect();
@@ -395,6 +414,7 @@ pub struct DeviceInfo {
 #[cfg(target_os = "linux")]
 mod reader {
     use super::*;
+    use std::os::fd::AsRawFd;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, LazyLock, Mutex};
@@ -491,16 +511,25 @@ mod reader {
         }
     }
 
+    fn node_id(path: &Path) -> Option<(u64, u64)> {
+        use std::os::unix::fs::MetadataExt;
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        Some((meta.dev(), meta.ino()))
+    }
+
     fn run(dir: &Path, stop: &AtomicBool, emit: &dyn Fn(PadEvent)) {
         let mut open: Vec<Open> = Vec::new();
-        // Probe unopened nodes each scan: udev can grant access later, and hotplug can reuse a former non-pad's
-        // event number without changing the set of paths in /dev/input.
+        // Cache non-gamepad /dev/input/event* rejections by (path, (dev, ino)) so the 2 s rescan skips re-opening
+        // them until hotplug replaces the node or it disappears; permission-denied nodes stay uncached so udev rule
+        // changes still get picked up.
+        let mut ignored: HashMap<PathBuf, (u64, u64)> = HashMap::new();
         let mut denied = usize::MAX;
         let mut router = Router::default();
         let mut last_scan: Option<Instant> = None;
         let mut nodes_seen: Vec<PathBuf> = Vec::new();
         let mut raws = Vec::new();
         let mut out = Vec::new();
+        let mut pfds: Vec<libc::pollfd> = Vec::new();
         while !stop.load(Ordering::Relaxed) {
             let now = Instant::now();
             if last_scan.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(2)) {
@@ -510,21 +539,32 @@ mod reader {
                 if changed {
                     nodes_seen = nodes.clone();
                 }
+                ignored.retain(|p, _| nodes.binary_search(p).is_ok());
                 let mut no_access = 0;
                 for p in nodes {
                     let id = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     if open.iter().any(|o| o.id == id) {
                         continue;
                     }
+                    let meta = node_id(&p);
+                    if meta.is_some() && ignored.get(&p).copied() == meta {
+                        continue;
+                    }
                     match open_node(&p) {
                         Ok(Some(o)) => {
+                            ignored.remove(&p);
                             emit(PadEvent::Connected { device: o.id.clone(), name: o.name.clone(), vendor: o.dev.input_id().vendor(), product: o.dev.input_id().product() });
                             crate::commands::app::launcher_log("gamepad", &format!("{} connected: {}", o.id, o.name));
                             open.push(o);
                             changed = true;
                         }
-                        Ok(None) => {},
+                        Ok(None) => {
+                            if let Some(m) = meta {
+                                ignored.insert(p, m);
+                            }
+                        }
                         Err(e) => {
+                            ignored.remove(&p);
                             if e.kind() == std::io::ErrorKind::PermissionDenied && looks_like_gamepad(&p) {
                                 no_access += 1;
                             }
@@ -567,7 +607,18 @@ mod reader {
             for e in out.drain(..) {
                 emit(e);
             }
-            std::thread::sleep(Duration::from_millis(if open.is_empty() { 100 } else { 8 }));
+            if open.is_empty() {
+                std::thread::sleep(Duration::from_millis(100));
+            } else {
+                let timeout: libc::c_int = match router.next_deadline(Instant::now()) {
+                    Some(d) => d.as_millis().clamp(1, 40) as libc::c_int,
+                    None => 200,
+                };
+                pfds.clear();
+                pfds.extend(open.iter().map(|o| libc::pollfd { fd: o.dev.as_raw_fd(), events: libc::POLLIN, revents: 0 }));
+                // SAFETY: `pfds` holds `pfds.len()` initialized `pollfd` entries for the duration of the call.
+                let _ = unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as libc::nfds_t, timeout) };
+            }
         }
         let now = Instant::now();
         for o in &open {
@@ -927,5 +978,41 @@ mod tests {
         assert_eq!(serde_json::to_value(&e).unwrap(), serde_json::json!({"kind": "axis", "axis": "ry", "value": -0.5, "device": "event3"}));
         let e = PadEvent::Connected { device: "event3".into(), name: "Steam Deck".into(), vendor: 0x28de, product: 0x1205 };
         assert_eq!(serde_json::to_value(&e).unwrap()["kind"], "connected");
+    }
+
+    #[test]
+    fn router_next_deadline_tracks_earliest_repeat_or_scroll() {
+        let t0 = Instant::now();
+        let mut r = Router::default();
+        let mut out = vec![];
+        assert_eq!(r.next_deadline(t0), None, "idle router has no deadline");
+
+        // Face buttons do not repeat.
+        r.feed("e", Raw::Press(Source::Key, Button::A), t0, &mut out);
+        assert_eq!(r.next_deadline(t0), None);
+        r.feed("e", Raw::Release(Source::Key, Button::A), t0, &mut out);
+
+        // Held direction schedules REPEAT_FIRST, then REPEAT_EVERY after tick.
+        r.feed("e", Raw::Press(Source::Hat, Button::Down), t0, &mut out);
+        assert_eq!(r.next_deadline(t0), Some(REPEAT_FIRST));
+        assert_eq!(r.next_deadline(t0 + Duration::from_millis(100)), Some(REPEAT_FIRST - Duration::from_millis(100)));
+        assert_eq!(r.next_deadline(t0 + REPEAT_FIRST), Some(Duration::ZERO));
+        assert_eq!(r.next_deadline(t0 + REPEAT_FIRST + Duration::from_millis(25)), Some(Duration::ZERO));
+
+        // Active right stick takes priority when sooner than repeat.
+        r.feed("e", Raw::Axis(Axis::Ry, 0.8), t0 + Duration::from_millis(100), &mut out);
+        assert_eq!(r.next_deadline(t0 + Duration::from_millis(115)), Some(SCROLL_EVERY - Duration::from_millis(15)));
+        // When repeat is sooner than scroll, repeat wins.
+        r.feed("e", Raw::Axis(Axis::Ry, 0.8), t0 + REPEAT_FIRST - Duration::from_millis(10), &mut out);
+        assert_eq!(r.next_deadline(t0 + REPEAT_FIRST - Duration::from_millis(10)), Some(Duration::from_millis(10)));
+
+        // After repeat fires and scroll is due, already-due scroll yields ZERO.
+        r.tick(t0 + REPEAT_FIRST, &mut out);
+        assert_eq!(r.next_deadline(t0 + REPEAT_FIRST + SCROLL_EVERY), Some(Duration::ZERO));
+
+        // Releasing both returns to idle (None).
+        r.feed("e", Raw::Release(Source::Hat, Button::Down), t0 + Duration::from_millis(500), &mut out);
+        r.feed("e", Raw::Axis(Axis::Ry, 0.0), t0 + Duration::from_millis(500), &mut out);
+        assert_eq!(r.next_deadline(t0 + Duration::from_millis(500)), None);
     }
 }

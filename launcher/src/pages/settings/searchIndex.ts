@@ -145,6 +145,8 @@ export function buildIndex(c: SettingsCtx): SearchItem[] {
   add("general", "language", "language.launcher", t("languageSettings.launcher"), t("settings.rows.languageLauncher"), t("languageSettings.launcherHint"), ["language", "translation"]);
   add("general", "language", "language.game", t("languageSettings.game"), t("settings.rows.languageGame"), t("languageSettings.gameHint"), ["language", "ui.language"]);
   const forced = !!info?.noWebgl;
+  add("general", "look", "newLook", t("newLook.settingLabel"), t("newLook.settingHint"), undefined, ["redesign", "modern", "theme", "frostdev", "editorial", "palette"]);
+  add("general", "look", "newLookWebgl", t("newLook.webglLabel"), forced ? fireOff(info) : t("newLook.webglHint"), undefined, ["WebGL", "backdrop", "embers", "hearth", "gpu"]);
   add("general", "look", "fire", t("settings.appearance.fire"), forced ? fireOff(info) : t("settings.rows.fire"), forced ? undefined : textOr("settings.rows.fireMore", "settings.appearance.fireHint"), ["WebGL", "animation"]);
   // the festive season's look (shell/season.ts): offered only during the season
   if (c.festive) add("general", "look", "festive", t("settings.appearance.festive"), t("settings.appearance.festiveHint"), t("settings.appearance.festiveMore"), ["holiday", "winter", "snow", "season", "theme"]);

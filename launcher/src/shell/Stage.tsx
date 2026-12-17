@@ -406,6 +406,8 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
     const m = [0, 0];
     let last = performance.now(), lastDraw = 0, lastCss = 0, lastDoor = "", lastSize = "", lastStill = "", lastHeight = "";
     let door: HTMLElement | null = null, lab: HTMLElement | null = null;
+    // an unfocused window parks a settled fire as a running game does (focus, wakeStage, visibility or a resize wakes it)
+    let focused = document.hasFocus?.() ?? true;
 
     const placeDoor = (W: number, H: number, curK: number) => {
       // the Play mouth (40% of the width, 62.5% of the height, at most 800 px: base.css --kiln; 48 px from the right,
@@ -461,10 +463,14 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
         lastStill = what;
       } else {
         lastStill = "";
+        // a focus event that never came (the window had focus before the page listened) must not leave the fire still
+        if (!focused && document.hasFocus?.()) focused = true;
+        const away = i.game || !focused;
         const moving = Math.abs(kv) > 0.004 || Math.abs(k - tgt) > 0.002 || Math.abs(h - heat) > 0.02;
-        const gap = moving || size !== lastSize ? 0 : i.game ? Infinity : i.play ? playMs : 110;
+        const gap = moving || size !== lastSize ? 0 : away ? Infinity : i.play ? playMs : 110;
         if (gap === Infinity) {
-          // parked without a polling timer; wakeStage() or visibility/resize resumes when state changes
+          // the game runs or the window is unfocused: parked without a polling timer; wakeStage(), focus, visibility or
+          // a resize resumes when state changes
           cancelAnimationFrame(raf);
           raf = 0;
           parked = true;
@@ -507,6 +513,8 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       last = performance.now();
       raf = requestAnimationFrame(loop);
     };
+    const onFocus = () => { focused = true; resume(); };
+    const onBlur = () => { focused = false; };
     const onMotion = () => {
       still = !!motion?.matches;
       if (still) unflicker();
@@ -537,6 +545,8 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       if (activeListeners) {
         motion?.removeEventListener?.("change", onMotion);
         window.removeEventListener("resize", resume);
+        window.removeEventListener("focus", onFocus);
+        window.removeEventListener("blur", onBlur);
         unsubHidden?.();
         unsubHidden = null;
         if (wakeFire === resume) wakeFire = null;
@@ -646,6 +656,8 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       if (!activeListeners) {
         motion?.addEventListener?.("change", onMotion);
         window.addEventListener("resize", resume);
+        window.addEventListener("focus", onFocus);
+        window.addEventListener("blur", onBlur);
         unsubHidden = subscribePageHidden(onVisibility);
         wakeFire = resume;
         activeListeners = true;
@@ -661,6 +673,7 @@ export function Stage({ root, enabled = true, turkey = false, festive = false, o
       lastStill = "";
       lastHeight = "";
       lit = [];
+      focused = document.hasFocus?.() ?? true;
       app.dataset.gl = "1";
       if (roast) app.dataset.turkey = "1";
       if (app.clientWidth > 0 && app.clientHeight > 0) placeDoor(app.clientWidth, app.clientHeight, k);

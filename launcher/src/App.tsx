@@ -10,23 +10,25 @@ import { AppShell } from "./shell/AppShell";
 import { NotFound } from "./shell/NotFound";
 import { ServersIndex } from "./shell/ServersIndex";
 import PlayPage from "./pages/PlayPage";
-import ModsLayout from "./pages/profiles/ProfileLayout";
-import LoadOrder from "./pages/mods/LoadOrder";
-import ProfileNativePage from "./pages/profiles/ProfileNativePage";
-import ProfileConfigsPage from "./pages/profiles/ProfileConfigsPage";
-import EnginesView from "./pages/mods/EnginesView";
-import { OldProfileRoute } from "./pages/mods/OldRoutes";
-import ProfilesPage from "./pages/ProfilesPage";
-import CatalogPage from "./pages/CatalogPage";
 import { NexusRoute } from "./components/NexusGate";
-import RuntimePage from "./pages/RuntimePage";
-import LogsPage from "./pages/LogsPage";
-import DoctorPage from "./pages/DoctorPage";
-import RegistryConflictsPage from "./registry/RegistryConflictsPage";
-import SavesPage from "./pages/SavesPage";
-import SettingsPage from "./pages/SettingsPage";
-import AboutPage from "./pages/AboutPage";
 import { CommunityRoute } from "./community/CommunityPage";
+
+// Non-Play desktop routes load lazily so cold start to Play (and Steam Deck mode) does not eagerly parse every page.
+const ModsLayout = lazy(() => import("./pages/profiles/ProfileLayout"));
+const LoadOrder = lazy(() => import("./pages/mods/LoadOrder"));
+const ProfileNativePage = lazy(() => import("./pages/profiles/ProfileNativePage"));
+const ProfileConfigsPage = lazy(() => import("./pages/profiles/ProfileConfigsPage"));
+const EnginesView = lazy(() => import("./pages/mods/EnginesView"));
+const OldProfileRoute = lazy(() => import("./pages/mods/OldRoutes").then((m) => ({ default: m.OldProfileRoute })));
+const ProfilesPage = lazy(() => import("./pages/ProfilesPage"));
+const CatalogPage = lazy(() => import("./pages/CatalogPage"));
+const RuntimePage = lazy(() => import("./pages/RuntimePage"));
+const LogsPage = lazy(() => import("./pages/LogsPage"));
+const DoctorPage = lazy(() => import("./pages/DoctorPage"));
+const RegistryConflictsPage = lazy(() => import("./registry/RegistryConflictsPage"));
+const SavesPage = lazy(() => import("./pages/SavesPage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+const AboutPage = lazy(() => import("./pages/AboutPage"));
 
 // Server and admin pages load lazily: a page that is mid-edit (or broken) fails alone, inside the shell's error
 // boundary, instead of blanking the launcher.

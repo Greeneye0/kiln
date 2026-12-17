@@ -18,8 +18,9 @@ export interface MenuItem {
   title?: string;
 }
 
-/** `buttonClass`: a class on the trigger button (the main list's More button draws its dot and pulse over it). */
-export function Menu({ label, icon, items, align = "right", variant, size, buttonClass }: { label: string; icon: ReactNode; items: MenuItem[]; align?: "left" | "right"; variant?: ButtonVariant; size?: ButtonSize; buttonClass?: string }) {
+/** `buttonClass`: a class on the trigger button (the main list's More button draws its dot and pulse over it).
+ *  `items` may be a thunk `() => MenuItem[]` so rows avoid allocating menu item arrays while closed. */
+export function Menu({ label, icon, items, align = "right", variant, size, buttonClass }: { label: string; icon: ReactNode; items: MenuItem[] | (() => MenuItem[]); align?: "left" | "right"; variant?: ButtonVariant; size?: ButtonSize; buttonClass?: string }) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<CSSProperties>({});
   const ref = useRef<HTMLDivElement>(null);
@@ -73,7 +74,7 @@ export function Menu({ label, icon, items, align = "right", variant, size, butto
       const below = window.innerHeight - y - 16, above = y - 16;
       const flip = below < 240 && above > below;
       const right = x > window.innerWidth - 260;
-      setPlace({ position: "fixed", ...(right ? { right: Math.max(8, window.innerWidth - x) } : { left: x }), maxHeight: Math.max(120, flip ? above : below), overflowY: "auto",
+      setPlace({ position: "fixed", transformOrigin: `${right ? "right" : "left"} ${flip ? "bottom" : "top"}`, ...(right ? { right: Math.max(8, window.innerWidth - x) } : { left: x }), maxHeight: Math.max(120, flip ? above : below), overflowY: "auto",
         ...(flip ? { bottom: window.innerHeight - y } : { top: y }) });
       setOpen(true);
     };
@@ -108,7 +109,7 @@ export function Menu({ label, icon, items, align = "right", variant, size, butto
       <IconButton label={label} icon={icon} variant={variant} size={size} className={buttonClass} onClick={toggle} aria-haspopup="menu" aria-expanded={open} />
       {open && createPortal(
         <div ref={list} className="k-popover" role="menu" aria-label={label} style={place} onKeyDown={move}>
-          {items.map((it, i) => (
+          {(typeof items === "function" ? items() : items).map((it, i) => (
             <Fragment key={i}>
               {it.sep && i > 0 && <div className="k-menu-sep" role="separator" />}
               <button type="button" role="menuitem" className={"k-menu-item" + (it.danger ? " danger" : "")} disabled={it.disabled} title={it.title}

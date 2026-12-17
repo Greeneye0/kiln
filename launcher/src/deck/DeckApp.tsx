@@ -8,15 +8,17 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "re
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAppInfo, useBackendEvents, useDistribution, useNexusEnabled, useSettings } from "../api/hooks";
+import { useAppInfo, useBackendEvents, useDistribution, useNexusEnabled } from "../api/hooks";
 import type { UpdateStatus } from "../api/commands";
-import { useTaskFeed, Lockup } from "../ui";
+import { useTaskFeed, Lockup, Mark, stopMotion } from "../ui";
 import { useAutoDetect } from "../shell/firstRun";
-import { clock, usePlayControl } from "../shell/play";
+import { ElapsedClock, PlayControlProvider, clock, usePlayControl, usePlayControlSource } from "../shell/play";
+import { useFireEnabled, useNewLook } from "../shell/newLook";
+import { flatDrawing } from "../shell/Stage";
 import { useGameActive } from "../shell/gameActive";
 import { startWords } from "../shell/startProgress";
 import { QuitDialog } from "./dialogs";
-import { DeckFire, deckFire } from "./Fire";
+import { DeckFire, deckFire, wakeDeckFire } from "./Fire";
 import { focusable, focusFirst, move } from "./focus";
 import { Glyph, useGlyphStyle } from "./glyphs";
 import { isDir, nativeReaderOff, nativeReaderOn, useDeckInput, usePads, type Press } from "./input";
@@ -61,23 +63,37 @@ export const TABS = [
 
 type Tab = typeof TABS[number];
 /** A tab's word, in the current language. */
-export function tabLabel(tab: Tab): string {
+export function tabLabel(tab: Tab, newLook = false): string {
   switch (tab.to) {
-    case "/deck": return t("deck.app.tabs.home");
+    case "/deck": return t(newLook ? "newLook.deck.tabPlay" : "deck.app.tabs.home");
     case "/deck/mods": return t("deck.app.tabs.mods");
     case "/deck/add": return t("deck.app.tabs.addMods");
     case "/deck/catalog": return t("deck.app.tabs.catalog");
-    case "/deck/kiln": return t("deck.app.tabs.kiln");
+    case "/deck/kiln": return t(newLook ? "newLook.deck.tabRuntime" : "deck.app.tabs.kiln");
     case "/deck/editor": return t("deck.app.tabs.editor");
     case "/deck/community": return t("community.deck.tab");
     case "/deck/help": return t("deck.app.tabs.help");
     case "/deck/settings": return t("deck.app.tabs.settings");
   }
 }
-/** The tabs this launcher shows: Catalog only with Nexus, Community only while it is shown. */
-const tabsFor = (nexus: boolean, community: boolean): readonly Tab[] =>
-  TABS.filter((x) => (nexus || x.to !== "/deck/catalog") && (community || x.to !== "/deck/community"));
-const tabOf = (path: string, tabs: readonly Tab[] = TABS) => Math.max(0, tabs.findIndex((x) => x.to === path.replace(/\/+$/, "")));
+/** Routes hidden from the streamlined New Look top tab bar (still routable; reachable via Mods, Select/View and Start Menu). */
+const NEW_LOOK_HIDDEN = new Set<Tab["to"]>(["/deck/add", "/deck/catalog", "/deck/help"]);
+const normPath = (path: string) => path.replace(/\/+$/, "");
+
+/** The tabs this launcher shows: Catalog only with Nexus, Community only while it is shown.
+ *  When `newLook` is active, Add mods, Catalog and Help leave the top LB/RB bar for a crisp 5-6 tab strip. */
+const tabsFor = (nexus: boolean, community: boolean, newLook = false): readonly Tab[] =>
+  TABS.filter((x) =>
+    (nexus || x.to !== "/deck/catalog")
+    && (community || x.to !== "/deck/community")
+    && (!newLook || !NEW_LOOK_HIDDEN.has(x.to)));
+const activeTabOf = (path: string, tabs: readonly Tab[], newLook: boolean) => {
+  const p = normPath(path);
+  const direct = tabs.findIndex((x) => x.to === p);
+  if (direct >= 0) return direct;
+  if (newLook && (p === "/deck/add" || p === "/deck/catalog")) return tabs.findIndex((x) => x.to === "/deck/mods");
+  return newLook ? -1 : 0;
+};
 
 /** 1 rem = 16 px at 1280×800; other window sizes scale the whole frame. */
 function useScale() {
@@ -114,19 +130,38 @@ function useNative() {
   }, []);
 }
 
-/** Focus is never left on nothing: when the focused control goes away (a row removed, a screen changed under a
- *  closing dialog), the top layer's first stop takes it, as soon as that layer is live. */
+/** Focus is never left on nothing: event-driven recovery when focus leaves or the active DOM node vanishes,
+ *  avoiding continuous 200ms layout polling while idle. */
 function useKeepFocus(root: React.RefObject<HTMLDivElement | null>) {
+  const stackLen = useLayers((s) => s.stack.length);
+  const { pathname } = useLocation();
   useEffect(() => {
-    const timer = setInterval(() => {
+    let raf = 0;
+    const ensure = () => {
+      raf = 0;
       const a = document.activeElement;
       const scope = topLayer()?.el.current ?? root.current;
       if (!scope || scope.hasAttribute("inert") || scope.closest("[inert]")) return;
       if (a instanceof HTMLElement && scope.contains(a) && focusable(a)) return;
       focusFirst(scope);
-    }, 200);
-    return () => clearInterval(timer);
-  }, [root]);
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(ensure); };
+    const onOut = () => setTimeout(schedule, 0);
+    const mo = new MutationObserver(() => {
+      const a = document.activeElement;
+      if (!a || a === document.body || !a.isConnected) schedule();
+    });
+    if (root.current) mo.observe(root.current, { childList: true, subtree: true });
+    document.addEventListener("focusout", onOut);
+    window.addEventListener("focus", schedule);
+    schedule();
+    return () => {
+      cancelAnimationFrame(raf);
+      mo.disconnect();
+      document.removeEventListener("focusout", onOut);
+      window.removeEventListener("focus", schedule);
+    };
+  }, [root, stackLen, pathname]);
 }
 
 /** The focused control's word for A ("Play", "Turn off"), or null when nothing is focused. */
@@ -185,35 +220,47 @@ export default function DeckApp() {
   useKeepFocus(root);
   const [menu, setMenu] = useState(false);
   const info = useAppInfo();
-  const settings = useSettings();
-  // the Hearth fire, as on the desktop: unless Settings' Animated fire is off, KILN_LAUNCHER_NO_WEBGL=1, or a client game
-  // is starting/running (shell/gameActive.ts, KR-PQ84)
-  const fire = info.isFetched && settings.isFetched && !info.data?.noWebgl && settings.data?.animatedFire !== false;
+  const newLook = useNewLook();
+  // the Hearth fire, as on the desktop. Classic: on unless Settings' Animated fire is off or KILN_LAUNCHER_NO_WEBGL=1.
+  // New look: off unless the player opted in (newLookWebgl). Either way never while a client game is starting/running
+  // (shell/gameActive.ts, KR-PQ84).
+  const fire = useFireEnabled(newLook);
   const gameActive = useGameActive();
   const fireNow = fire && !gameActive;
-  const tabs = tabsFor(useNexusEnabled(), useShown());
-  const tab = tabOf(loc.pathname, tabs);
+  // the new look's ember glimmers and entrances stop with the fire (ui/motion.ts; its CSS: theme/newLook.css)
+  useLayoutEffect(() => { if (gameActive) stopMotion(); }, [gameActive]);
+  const tabs = tabsFor(useNexusEnabled(), useShown(), newLook);
+  const tab = activeTabOf(loc.pathname, tabs, newLook);
   const tabRef = useRef(tab);
   tabRef.current = tab;
+  const pathRef = useRef(loc.pathname);
+  pathRef.current = loc.pathname;
+  const newLookRef = useRef(newLook);
+  newLookRef.current = newLook;
   // the tab L1/R1 has asked for and the router has not shown yet: the next press counts from it, so a tab that takes
   // long to draw (the save editor's inventory) does not swallow a press. Forgotten once shown, or after a moment (a
   // route that sends the player elsewhere).
   const asked = useRef<{ tab: number; at: number } | null>(null);
   if (asked.current?.tab === tab) asked.current = null;
-  useEffect(() => { document.title = t("deck.app.docTitle", { tab: tabLabel(tabs[tab]) }); }, [tab, tabs, t]);
+  const routeTab = TABS.find((x) => x.to === normPath(loc.pathname)) ?? tabs[Math.max(0, tab)] ?? TABS[0];
+  useEffect(() => { document.title = t("deck.app.docTitle", { tab: tabLabel(routeTab, newLook) }); }, [routeTab, newLook, t]);
 
-  const goTab = (i: number) => { if (i >= 0 && i < tabs.length && i !== tabRef.current) nav(tabs[i].to); };
+  const goTab = (i: number) => { if (i >= 0 && i < tabs.length && (i !== tabRef.current || normPath(pathRef.current) !== tabs[i].to)) nav(tabs[i].to); };
   const stepTab = (d: number) => {
     const from = asked.current && performance.now() - asked.current.at < 1500 ? asked.current.tab : tabRef.current;
-    const i = from + d;
+    const i = from < 0 ? (d > 0 ? 0 : tabs.length - 1) : from + d;
     if (i < 0 || i >= tabs.length) return;
     asked.current = { tab: i, at: performance.now() };
     nav(tabs[i].to);
   };
   const back = () => {
     const top = topLayer();
+    const p = normPath(pathRef.current);
     if (top?.back) top.back();
-    else if (!top?.modal && tabRef.current !== 0) { asked.current = null; nav("/deck"); }
+    else if (!top?.modal && p !== "/deck") {
+      asked.current = null;
+      nav(newLookRef.current && (p === "/deck/add" || p === "/deck/catalog") ? "/deck/mods" : "/deck");
+    }
   };
   const runAction = (b: Press["button"]): boolean => {
     const act = topLayer()?.actions.find((a) => a.button === b);
@@ -248,21 +295,29 @@ export default function DeckApp() {
     }
   };
 
+  const ctl = usePlayControlSource();
+  const [flat] = useState(flatDrawing);
+  const lastScrollAt = useRef(0);
   useDeckInput({
     press,
     scroll: (axis, value) => {
       if (axis !== "ry" || !value) return;
+      const now = performance.now();
+      const dt = lastScrollAt.current ? Math.min(80, Math.max(8, now - lastScrollAt.current)) : 40;
+      lastScrollAt.current = now;
       const scope = topLayer()?.el.current ?? root.current;
       const el = (document.activeElement?.closest(".deck-scroll") as HTMLElement | null) ?? scope?.querySelector<HTMLElement>(".deck-scroll");
-      el?.scrollBy({ top: value * 36 });
+      // Normalize against 40ms baseline so 25Hz native evdev and 60Hz browser Gamepad API scroll at the same speed.
+      el?.scrollBy({ top: value * 36 * (dt / 40) });
     },
   });
 
   return (
-    <div ref={root} className="deck" data-deck-root="" data-game-active={gameActive ? "1" : undefined}>
+    <PlayControlProvider value={ctl}>
+    <div ref={root} className="deck" data-deck-root="" data-look={newLook ? "new" : undefined} data-render={info.data?.render?.mode === "software" ? "software" : flat ? "flat" : undefined} data-game-active={gameActive ? "1" : undefined}>
       {fireNow && <DeckFire root={root} key="fire" enabled />}
       <div className="deck-glow" aria-hidden />
-      <TopBar tab={tab} tabs={tabs} goTab={goTab} />
+      <TopBar tab={tab} tabs={tabs} goTab={goTab} stepTab={stepTab} newLook={newLook} />
       <main className="deck-main">
         <Routes>
           <Route index element={<Home />} />
@@ -277,7 +332,7 @@ export default function DeckApp() {
           <Route path="*" element={<Navigate to="/deck" replace />} />
         </Routes>
       </main>
-      <HintBar press={press} />
+      <HintBar press={press} newLook={newLook} />
       {menu && <MenuDialog onClose={() => setMenu(false)} />}
       <div className="deck-overlays" />
       <CommunityDeckHost />
@@ -288,10 +343,11 @@ export default function DeckApp() {
       <DeckToaster />
       <DeckDataFolderNotice />
     </div>
+    </PlayControlProvider>
   );
 }
 
-function TopBar({ tab, tabs, goTab }: { tab: number; tabs: readonly Tab[]; goTab: (i: number) => void }) {
+function TopBar({ tab, tabs, goTab, stepTab, newLook }: { tab: number; tabs: readonly Tab[]; goTab: (i: number) => void; stepTab: (d: number) => void; newLook: boolean }) {
   const t = useT();
   const style = useGlyphStyle();
   const ctl = usePlayControl();
@@ -299,48 +355,66 @@ function TopBar({ tab, tabs, goTab }: { tab: number; tabs: readonly Tab[]; goTab
   // a start that says what it does: "Starting · about 40 s left" ("Starting · 42%" while it is being timed)
   const tw = ctl.timeline ? startWords(ctl.timeline) : null;
   const word = tw ? (tw.first ? t("deck.app.startingPct", { pct: tw.pct }) : t("deck.app.startingLeft", { left: tw.short })) : ctl.starting ? t("deck.shared.starting")
-    : ctl.running ? (ctl.elapsed !== null ? t("deck.app.stateTime", { state: v.label, time: clock(ctl.elapsed) }) : v.label) : v.label;
+    : ctl.running ? (ctl.startedAt !== null ? <ElapsedClock since={ctl.startedAt} format={(sec) => t("deck.app.stateTime", { state: v.label, time: clock(sec) })} /> : v.label) : v.label;
   const tone = ctl.kilnMissing || v.tone === "warn" ? "warn" : ctl.starting || v.phase === "running" ? "ember" : v.phase === "vanilla" ? "info" : "idle";
   // the fire's heat from the game's state, on every tab (Home's own, deckFire.home, wins while Home is up: Fire.tsx fireHeat)
   deckFire.game = ctl.running && !ctl.starting;
   deckFire.heat = !ctl.game ? "unlit" : v.phase === "updating" ? "low" : ctl.starting ? "flare" : ctl.running ? (v.word === "safeIdle" ? "low" : "embers") : "idle";
-  // the gold diamond slides under the current tab
+  useEffect(() => wakeDeckFire());
+  // the gold diamond slides under the current tab (both Classic and New Look capsule)
   const nav = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const place = () => {
       const b = nav.current?.querySelector<HTMLElement>(".deck-tab.on");
-      nav.current?.style.setProperty("--dx", b ? `${(b.offsetLeft + b.offsetWidth / 2).toFixed(1)}px` : "-40px");
+      if (b && nav.current && nav.current.scrollWidth > nav.current.clientWidth) {
+        b.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+      if (b && nav.current) {
+        const nr = nav.current.getBoundingClientRect();
+        const br = b.getBoundingClientRect();
+        const dx = br.left - nr.left + nav.current.scrollLeft + br.width / 2;
+        nav.current.style.setProperty("--dx", `${dx.toFixed(1)}px`);
+      } else {
+        nav.current?.style.setProperty("--dx", "-40px");
+      }
     };
     place();
     window.addEventListener("resize", place);
     document.fonts?.ready.then(place).catch(() => {});
     return () => window.removeEventListener("resize", place);
-  }, [tab, tabs]);
+  }, [tab, tabs, newLook]);
+  const showState = !newLook || ctl.starting || ctl.running || tone === "warn";
   return (
     <header className="deck-top">
-      <div className="deck-logo"><Lockup height={30} /><DeckBetaMark /></div>
-      <nav ref={nav} className="deck-tabs" aria-label={t("deck.app.tabsAria")} data-deck-skip="">
-        <span className="deck-tab-dia" aria-hidden><i /></span>
-        <button type="button" tabIndex={-1} className="deck-tab-glyph" aria-label={t("deck.app.previousTab")} onClick={() => goTab(tab - 1)}><Glyph button="lb" style={style} size={1.6} /></button>
-        {tabs.map((x, i) => (
-          <button key={x.to} type="button" tabIndex={-1} className={"deck-tab" + (i === tab ? " on" : "")} aria-current={i === tab ? "page" : undefined} onClick={() => goTab(i)}>{tabLabel(x)}{x.to === "/deck/community" && <NavCount />}</button>
-        ))}
-        <button type="button" tabIndex={-1} className="deck-tab-glyph" aria-label={t("deck.app.nextTab")} onClick={() => goTab(tab + 1)}><Glyph button="rb" style={style} size={1.6} /></button>
-      </nav>
-      <span className={`deck-state deck-word ${tone}`} role="status" aria-live={tw ? "off" : undefined} data-testid="deck-state">{word}</span>
+      <div className="deck-logo">
+        {newLook ? <><Mark size={32} /><span className="deck-nl-wordmark">Kiln</span><DeckBetaMark /></> : <><Lockup height={30} /><DeckBetaMark /></>}
+      </div>
+      <div className="deck-tabs-shell" data-deck-skip="">
+        <button type="button" tabIndex={-1} className="deck-tab-glyph" aria-label={t("deck.app.previousTab")} onClick={() => stepTab(-1)}><Glyph button="lb" style={style} size={1.6} /></button>
+        <nav ref={nav} className="deck-tabs" aria-label={t("deck.app.tabsAria")}>
+          {tabs.map((x, i) => (
+            <button key={x.to} type="button" tabIndex={-1} className={"deck-tab" + (i === tab ? " on" : "")} aria-current={i === tab ? "page" : undefined} onClick={() => goTab(i)}>{tabLabel(x, newLook)}{x.to === "/deck/community" && <NavCount />}</button>
+          ))}
+          {tab >= 0 && <span className="deck-tab-dia" aria-hidden><i /></span>}
+        </nav>
+        <button type="button" tabIndex={-1} className="deck-tab-glyph" aria-label={t("deck.app.nextTab")} onClick={() => stepTab(1)}><Glyph button="rb" style={style} size={1.6} /></button>
+      </div>
+      <span className={`deck-state deck-word ${tone}` + (!showState ? " deck-state-quiet" : "")} role="status" aria-live={tw ? "off" : undefined} data-testid="deck-state">{word}</span>
     </header>
   );
 }
 
-function HintBar({ press }: { press: (p: Press) => void }) {
+function HintBar({ press, newLook }: { press: (p: Press) => void; newLook: boolean }) {
   const t = useT();
   const style = useGlyphStyle();
   const stack = useLayers((s) => s.stack);
   const a = useALabel();
   const top = stack.at(-1) ?? null;
   const loc = useLocation();
-  const atHome = tabOf(loc.pathname) === 0;
-  const bLabel = top?.back ? top.backLabel ?? t("common.back") : top?.modal ? null : atHome ? null : t("deck.shared.home");
+  const p = normPath(loc.pathname);
+  const atHome = p === "/deck";
+  const backToMods = newLook && (p === "/deck/add" || p === "/deck/catalog");
+  const bLabel = top?.back ? top.backLabel ?? t("common.back") : top?.modal ? null : atHome ? null : backToMods ? t("deck.app.tabs.mods") : t("deck.shared.home");
   const acts: DeckAction[] = top?.actions ?? [];
   const tap = (button: Press["button"]) => () => { press({ button, pressed: true, repeat: false, source: "key" }); press({ button, pressed: false, repeat: false, source: "key" }); };
   const hint = (button: Press["button"], label: string, disabled = false) => (
@@ -369,8 +443,9 @@ function MenuDialog({ onClose }: { onClose: () => void }) {
   const nav = useNavigate();
   const loc = useLocation();
   const [quit, setQuit] = useState(false);
-  const tabs = tabsFor(useNexusEnabled(), useShown());
-  const cur = tabOf(loc.pathname, tabs);
+  // Start Menu always lists every available Deck screen (including Help, Add mods, Catalog) in both Classic and New Look.
+  const tabs = tabsFor(useNexusEnabled(), useShown(), false);
+  const cur = tabs.findIndex((x) => x.to === normPath(loc.pathname));
   if (quit) return <QuitDialog onClose={() => { setQuit(false); onClose(); }} />;
   return (
     <Dialog name="menu" title={t("deck.app.menu")} onClose={onClose} backLabel={t("common.close")} actions={[{ button: "start", label: t("common.close"), run: onClose }]}>

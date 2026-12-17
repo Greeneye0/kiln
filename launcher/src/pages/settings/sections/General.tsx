@@ -12,6 +12,7 @@ import { languageName, languages, useT } from "../../../i18n";
 import { applyLanguage, userLocalesKey, useUserLocales } from "../../../i18n/LanguageSync";
 import { Button, IconButton, PathText, Segmented, Select, Toggle, getPath, toast } from "../../../ui";
 import { Group, Hi, SettingRow, useSettingsView } from "../parts";
+import { setNewLook, setNewLookWebgl, useNewLook } from "../../../shell/newLook";
 import { setFestive, useFestiveSwitch } from "../../../shell/season";
 import { trayKey } from "../../../shell/trayNotify";
 import { NAV_MAIN, NAV_SIDE } from "../../../shell/nav";
@@ -108,11 +109,24 @@ function LookGroup() {
   const info = useAppInfo();
   const forced = !!info.data?.noWebgl;
   const festive = useFestiveSwitch();
+  const newLook = useNewLook();
+  const items = newLook
+    ? (festive.offered ? ["newLook", "newLookWebgl", "festive"] : ["newLook", "newLookWebgl"])
+    : (festive.offered ? ["newLook", "fire", "festive"] : ["newLook", "fire"]);
   return (
-    <Group id="look" items={festive.offered ? ["fire", "festive"] : ["fire"]}>
-      <SettingRow id="fire" htmlFor="st-fire"
-        control={<Toggle id="st-fire" checked={!forced && s.data?.animatedFire !== false} disabled={forced || !s.data}
-          onChange={(on) => void saveSettings(qc, () => ({ animatedFire: on }))} />} />
+    <Group id="look" items={items}>
+      <SettingRow id="newLook" htmlFor="st-new-look"
+        control={<Toggle id="st-new-look" checked={newLook} disabled={!s.data}
+          onChange={(on) => void setNewLook(qc, on)} />} />
+      {newLook ? (
+        <SettingRow id="newLookWebgl" htmlFor="st-new-look-webgl"
+          control={<Toggle id="st-new-look-webgl" checked={!forced && s.data?.newLookWebgl === true} disabled={forced || !s.data}
+            onChange={(on) => void setNewLookWebgl(qc, on)} />} />
+      ) : (
+        <SettingRow id="fire" htmlFor="st-fire"
+          control={<Toggle id="st-fire" checked={!forced && s.data?.animatedFire !== false} disabled={forced || !s.data}
+            onChange={(on) => void saveSettings(qc, () => ({ animatedFire: on }))} />} />
+      )}
       {festive.offered && (
         <SettingRow id="festive" htmlFor="st-festive"
           control={<Toggle id="st-festive" checked={festive.on} onChange={(on) => setFestive(on)} />} />

@@ -19,7 +19,7 @@ export function useProfileId(): string {
 }
 
 export type Edit = (p: Profile) => void;
-const clone = (p: Profile): Profile => JSON.parse(JSON.stringify(p));
+const clone = (p: Profile): Profile => (typeof structuredClone === "function" ? structuredClone(p) : JSON.parse(JSON.stringify(p)));
 
 /** One save queue per profile, shared by every tab and the layout that edit it. */
 interface Q { server: Profile | null; queue: Edit[]; busy: boolean; listeners: Set<(busy: boolean) => void>; waiters: ((saved: boolean) => void)[];

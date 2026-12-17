@@ -27,6 +27,9 @@ interface Locale {
 
 /** Built in (en.json and the files beside it), by normalized tag. */
 const builtIn = new Map<string, Locale>([[FALLBACK, { tag: "en", table: flatten(en) }]]);
+/** Lazy built-in loaders (src/i18n/locales.ts): loaded on demand instead of eagerly bundling 5 MB of JSON at startup. */
+const loaders = new Map<string, { tag: string; load: () => Promise<{ default: unknown }> }>();
+const loading = new Map<string, Promise<void>>();
 /** From the data folder's locales/ (setUserLocales): a translator's file wins over a built-in one of its language. */
 let user = new Map<string, Locale>();
 /** What answers: user over built in. */
@@ -57,9 +60,42 @@ function rebuild() {
 
 /** Adds (or replaces) a built-in language: its tag as the file is named and the file's object. */
 export function registerLocale(tag: string, file: unknown): void {
-  if (normalizeTag(tag) === FALLBACK) return; // English is en.json
-  builtIn.set(normalizeTag(tag), { tag, table: flatten(file) });
+  const norm = normalizeTag(tag);
+  if (norm === FALLBACK) return; // English is en.json
+  builtIn.set(norm, { tag, table: flatten(file) });
   rebuild();
+}
+
+/** Registers a lazy loader for a built-in locale file so only the active language is fetched and flattened. */
+export function registerLocaleLoader(tag: string, load: () => Promise<{ default: unknown }>): void {
+  const norm = normalizeTag(tag);
+  if (norm === FALLBACK) return;
+  loaders.set(norm, { tag, load });
+}
+
+function loadLocaleTag(norm: string): Promise<void> | null {
+  if (builtIn.has(norm) || !loaders.has(norm)) return null;
+  const inflight = loading.get(norm);
+  if (inflight) return inflight;
+  const entry = loaders.get(norm)!;
+  const p = entry.load().then(
+    (mod) => {
+      loading.delete(norm);
+      if (!builtIn.has(norm)) registerLocale(entry.tag, mod.default);
+    },
+    () => {
+      loading.delete(norm);
+    },
+  );
+  loading.set(norm, p);
+  return p;
+}
+
+/** Ensures the built-in translation file(s) needed by preference `p` are loaded before rendering. */
+export async function ensureLanguage(p: LanguagePref | null | undefined): Promise<void> {
+  const next = resolveLanguage(!p || p === "system" ? "system" : p);
+  const pending = lookupOrder(next).map(loadLocaleTag).filter((x): x is Promise<void> => x !== null);
+  if (pending.length) await Promise.all(pending);
 }
 
 /** Replaces the languages read from the data folder (a translator's files; English stays en.json's). */
@@ -72,6 +108,8 @@ export function setUserLocales(files: readonly { tag: string; file: unknown }[])
 export function resetLocalesForTests(): void {
   builtIn.clear();
   builtIn.set(FALLBACK, { tag: "en", table: flatten(en) });
+  loaders.clear();
+  loading.clear();
   user = new Map();
   pref = "system";
   rebuild();
@@ -79,12 +117,30 @@ export function resetLocalesForTests(): void {
 
 /** The languages with a file, English first, then by tag: `{ tag, name }` with the name in its own language. */
 export function languages(): { tag: string; name: string }[] {
-  const all = [...tables.values()].sort((a, b) => (a.tag === "en" ? -1 : b.tag === "en" ? 1 : a.tag.localeCompare(b.tag)));
-  return all.map((l) => ({ tag: l.tag, name: languageName(l.tag) }));
+  const seen = new Map<string, string>();
+  for (const [k, v] of tables) seen.set(k, v.tag);
+  for (const [k, v] of loaders) if (!seen.has(k)) seen.set(k, v.tag);
+  const all = [...seen.values()].sort((a, b) => (a === "en" ? -1 : b === "en" ? 1 : a.localeCompare(b)));
+  return all.map((tag) => ({ tag, name: languageName(tag) }));
 }
 
-/** Names Intl does not give the way players know them ("中文（中国）" for zh-CN). */
-const KNOWN_NAMES: Record<string, string> = { "zh-cn": "简体中文", "zh-tw": "繁體中文", "zh-hans": "简体中文", "zh-hant": "繁體中文" };
+/** Names used before a lazy locale loads (or where Intl differs from how players know the language). */
+const KNOWN_NAMES: Record<string, string> = {
+  de: "Deutsch",
+  en: "English",
+  es: "Español",
+  fr: "Français",
+  it: "Italiano",
+  ja: "日本語",
+  ko: "한국어",
+  pl: "Polski",
+  "pt-br": "Português (Brasil)",
+  ru: "Русский",
+  "zh-cn": "简体中文",
+  "zh-tw": "繁體中文",
+  "zh-hans": "简体中文",
+  "zh-hant": "繁體中文",
+};
 
 /** A language's name in that language: its file's own `language.name`, else a known name, else the system's name for
  * it, else the tag. */
@@ -110,7 +166,7 @@ function systemLanguages(): string[] {
 export function resolveLanguage(p: LanguagePref, system: readonly string[] = systemLanguages()): string {
   if (p !== "system") return normalizeTag(p);
   for (const s of system) {
-    const hit = lookupOrder(s).find((x) => x !== FALLBACK && tables.has(x));
+    const hit = lookupOrder(s).find((x) => x !== FALLBACK && (tables.has(x) || loaders.has(x)));
     if (hit) return normalizeTag(s);
   }
   return FALLBACK;
@@ -118,6 +174,7 @@ export function resolveLanguage(p: LanguagePref, system: readonly string[] = sys
 
 function apply(force = false) {
   const next = resolveLanguage(pref);
+  for (const x of lookupOrder(next)) loadLocaleTag(x);
   const nextChain = lookupOrder(next).filter((x) => tables.has(x));
   if (!force && next === active && nextChain.join() === chain.join()) return;
   active = next;

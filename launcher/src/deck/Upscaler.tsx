@@ -112,7 +112,7 @@ function DeckLicense({ c, onAgree, onClose }: { c: VendorComponent; onAgree: (sh
       </>}>
       {licenseFacts(c).map(([k, v]) => <p key={k} className="deck-note"><b>{k}:</b> {v}</p>)}
       <p className="deck-note">{t("settings.upscalers.dialog.licenseLead", { vendor: c.vendorName, license: c.license.name })}</p>
-      <pre className="deck-scroll deck-license" tabIndex={-1} aria-label={c.license.name} data-testid="deck-license">{lic.data?.text ?? (lic.error ? String((lic.error as { message?: string }).message ?? "") : "")}</pre>
+      <pre className="deck-scroll deck-license" tabIndex={0} data-deck-id="vendor-license-text" data-deck-a="-" aria-label={c.license.name} data-testid="deck-license">{lic.data?.text ?? (lic.error ? String((lic.error as { message?: string }).message ?? "") : "")}</pre>
       <p className="deck-note" data-testid="deck-license-privacy">{t("settings.upscalers.dialog.privacy", { host })}</p>
     </Dialog>
   );

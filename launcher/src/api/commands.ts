@@ -199,6 +199,10 @@ export interface LauncherSettings {
   updateChannel?: UpdateChannel | null;
   /** The WebGL fire on Play (default on); off draws the plain Play button. */
   animatedFire?: boolean;
+  /** Opt-in modern frostdev.io/kiln editorial redesign (Desktop & Deck). Off by default. */
+  newLook?: boolean;
+  /** Optional WebGL fire background while the new look is active. Off by default. */
+  newLookWebgl?: boolean;
   /** A dropped mod goes into the active profile (library_add; default on); off: it is only imported. */
   addToActiveProfile?: boolean;
   /** The UI to start in; "auto" or absent: the Deck UI on a Steam Deck, SteamOS or gamescope (docs/kiln/launcher/deck.md). */

@@ -13,20 +13,31 @@ import { DataFolderGate } from "./shell/DataFolderGate";
 import { DatapackHost } from "./shell/DatapackHost";
 import { Started } from "./shell/started";
 import { installCloseGuard } from "./shell/closeGuard";
-import { setLanguage } from "./i18n";
+import { setLanguage, ensureLanguage } from "./i18n/index";
 import "./i18n/locales";
 import { LanguageSync, storedLanguage } from "./i18n/LanguageSync";
+import { syncInitialLook } from "./shell/newLook";
 import "./theme/base.css";
 import "./theme/festive.css";
+import "./theme/newLook.css";
 
-const queryClient = new QueryClient();
+// Disable TanStack's own focus refetch so useRefetchOnFocus() (hooks.ts) owns the throttled 5s focus refresh without
+// triggering a duplicate burst of IPC calls on every window activation.
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { refetchOnWindowFocus: false } },
+});
 
 // a plain browser (development, the Playwright tests): the mock answers every command, so it is there before the first
 // render, as when it was part of the bundle (the desktop app never loads it)
 if (!isTauri()) await loadMock();
 
-// the language the last start chose, before the first render (settings load later: i18n/LanguageSync.tsx)
-setLanguage(storedLanguage());
+// Sync the persisted opt-in look before first paint so there is no flash between Classic and New Look.
+syncInitialLook();
+
+// the language the last start chose, before the first render (only its chunk loads; settings load later: LanguageSync)
+const initialLang = storedLanguage();
+await ensureLanguage(initialLang);
+setLanguage(initialLang);
 
 // closing the window while work would be lost asks first (the desktop app only: shell/closeGuard.ts)
 installCloseGuard();

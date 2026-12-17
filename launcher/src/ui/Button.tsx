@@ -3,6 +3,7 @@
 // Text first: a button with words shows no icon; icon-only buttons are IconButton (with a label).
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { useT } from "../i18n";
+import { sparkGlimmer } from "./motion";
 
 export type ButtonVariant = "primary" | "molten" | "secondary" | "ghost" | "danger" | "danger-fill";
 export type ButtonSize = "s" | "m" | "l";
@@ -18,13 +19,31 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "secondary", size = "m", icon, loading, disabled, className, children, type = "button", ...rest }, ref,
+  { variant = "secondary", size = "m", icon, loading, disabled, className, children, type = "button", onPointerEnter, onFocus, ...rest }, ref,
 ) {
   const v = variant === "molten" ? "primary" : variant;
   const cls = ["k-btn", v !== "secondary" && `k-btn-${v}`, size !== "m" && `k-btn-${size}`, className].filter(Boolean).join(" ");
   const words = children !== undefined && children !== null && children !== false && children !== "";
+  const isDisabled = disabled || loading;
+  const isPrimary = v === "primary" && !isDisabled;
   return (
-    <button ref={ref} type={type} className={cls} disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>
+    <button
+      ref={ref}
+      type={type}
+      className={cls}
+      disabled={isDisabled}
+      aria-busy={loading || undefined}
+      data-glimmer={isPrimary ? "" : undefined}
+      onPointerEnter={(e) => {
+        if (isPrimary && typeof document !== "undefined" && document.documentElement.dataset.look === "new") sparkGlimmer(e.currentTarget);
+        onPointerEnter?.(e);
+      }}
+      onFocus={(e) => {
+        if (isPrimary && typeof document !== "undefined" && document.documentElement.dataset.look === "new" && e.currentTarget.matches?.(":focus-visible")) sparkGlimmer(e.currentTarget);
+        onFocus?.(e);
+      }}
+      {...rest}
+    >
       {loading ? <Spinner /> : words ? null : icon}
       {children}
     </button>

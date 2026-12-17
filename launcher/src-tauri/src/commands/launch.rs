@@ -67,6 +67,17 @@ fn counted_error(line: &[u8]) -> bool {
     line.starts_with(b"[E ") && !line.windows(SLOW_WRITER.len()).any(|w| w == SLOW_WRITER)
 }
 
+fn scan_error_lines(slice: &[u8], errors: &mut u32, first: &mut Vec<String>) {
+    for line in slice.split(|&b| b == b'\n') {
+        if counted_error(line) {
+            *errors += 1;
+            if first.len() < 5 {
+                first.push(String::from_utf8_lossy(line).trim_end().chars().take(300).collect());
+            }
+        }
+    }
+}
+
 fn count_errors(path: &Path) -> Option<(String, LogErrors)> {
     use std::io::{BufRead, Read, Seek, SeekFrom};
     let f = std::fs::File::open(path).ok()?;
@@ -75,26 +86,60 @@ fn count_errors(path: &Path) -> Option<(String, LogErrors)> {
     let mut head = Vec::new();
     r.by_ref().take(512).read_until(b'\n', &mut head).ok()?;
     let head = String::from_utf8_lossy(&head).trim_end().to_string();
-    let mut scans = SCANS.lock().ok()?;
-    let s = scans.entry(path.to_path_buf()).or_default();
-    if s.head != head || len < s.offset {
-        *s = LogScan { head: head.clone(), ..Default::default() };
-    }
-    r.seek(SeekFrom::Start(s.offset)).ok()?;
+
+    // Snapshot offset under a brief lock, then drop SCANS before seeking, reading, and scanning.
+    let (start_offset, head_matches, base) = {
+        let scans = SCANS.lock().ok()?;
+        match scans.get(path) {
+            Some(s) if s.head == head && len >= s.offset => (s.offset, true, (s.errors, s.first.clone())),
+            _ => (0, false, (0, Vec::new())),
+        }
+    };
+
+    r.seek(SeekFrom::Start(start_offset)).ok()?;
     let mut buf = Vec::new();
     r.read_to_end(&mut buf).ok()?;
     // whole lines only: a line being written is counted next time
     let end = buf.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-    for line in buf[..end].split(|&b| b == b'\n') {
-        if counted_error(line) {
-            s.errors += 1;
-            if s.first.len() < 5 {
-                s.first.push(String::from_utf8_lossy(line).trim_end().chars().take(300).collect());
+    let mut added_errors = 0u32;
+    let mut added_first = Vec::new();
+    scan_error_lines(&buf[..end], &mut added_errors, &mut added_first);
+    let new_offset = start_offset + end as u64;
+
+    let mut scans = SCANS.lock().ok()?;
+    let s = scans.entry(path.to_path_buf()).or_default();
+    if !head_matches {
+        if s.head != head || len < s.offset || new_offset > s.offset {
+            *s = LogScan { head: head.clone(), offset: new_offset, errors: added_errors, first: added_first };
+        }
+        return Some((head, LogErrors { errors: s.errors, first: s.first.clone() }));
+    }
+    if s.head == head {
+        if s.offset == start_offset {
+            s.errors += added_errors;
+            for line in added_first {
+                if s.first.len() >= 5 { break; }
+                s.first.push(line);
             }
+            s.offset = new_offset;
+            return Some((head, LogErrors { errors: s.errors, first: s.first.clone() }));
+        } else if s.offset > start_offset {
+            if s.offset < new_offset {
+                // Another caller advanced part-way through `buf` while SCANS was unlocked; scan only the unread tail.
+                let delta = (s.offset - start_offset) as usize;
+                scan_error_lines(&buf[delta..end], &mut s.errors, &mut s.first);
+                s.offset = new_offset;
+            }
+            return Some((head, LogErrors { errors: s.errors, first: s.first.clone() }));
         }
     }
-    s.offset += end as u64;
-    Some((head, LogErrors { errors: s.errors, first: s.first.clone() }))
+    let (mut errors, mut first) = base;
+    errors += added_errors;
+    for line in added_first {
+        if first.len() >= 5 { break; }
+        first.push(line);
+    }
+    Some((head, LogErrors { errors, first }))
 }
 
 /// kiln.log's errors when it is the log of the run that wrote `boot`: its start line names boot.json's pid, and
@@ -618,6 +663,31 @@ mod tests {
         assert!(e.first.iter().all(|l| !l.contains("bounded barrier wait expired")), "{e:?}");
         assert!(e.first[0].contains("writing mod data generation 123 failed"), "{e:?}");
         let _ = std::fs::remove_dir_all(&game);
+    }
+
+    #[test]
+    fn concurrent_count_errors_does_not_double_count() {
+        let dir = std::env::temp_dir().join(format!("kl-logerr-conc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("kiln.log");
+        let t0 = SystemTime::now();
+        let mut text = String::from("[I 02:00:00.000] [kiln] Kiln 0.2.0-dev starting (pid 777)\n");
+        for i in 0..20 {
+            text.push_str(&format!("[E 02:00:{i:02}.000] [kiln] boom {i}\n"));
+        }
+        put(&path, &text, t0);
+        let threads: Vec<_> = (0..6)
+            .map(|_| {
+                let p = path.clone();
+                std::thread::spawn(move || count_errors(&p).unwrap().1)
+            })
+            .collect();
+        for th in threads {
+            let res = th.join().unwrap();
+            assert_eq!(res.errors, 20);
+            assert_eq!(res.first.len(), 5);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

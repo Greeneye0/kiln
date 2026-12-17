@@ -2,6 +2,13 @@
    google/fonts; licences next to the files in src/assets/fonts/. No web-font URLs.
    Grenze Gotisch: weights 600-700 (variable). Inconsolata: width 90, weights 400-600 (variable). */
 @font-face {
+  font-family: "Kiln Fraunces";
+  src: url("../assets/fonts/Fraunces-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
   font-family: "Grenze Gotisch";
   src: url("../assets/fonts/GrenzeGotisch-Variable.woff2") format("woff2");
   font-weight: 600 700;

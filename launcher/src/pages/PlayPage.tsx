@@ -14,18 +14,25 @@ import { noticeFailures, startKey, useDismissedStart } from "../shell/startFailu
 // none; only another one than that is named here, in one small line that leads to Settings.
 // The modpack offer is a working dialog (src/pages/servers/ModpackOffer.tsx, loaded when it exists).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { ArrowRight, ChevronDown, FolderPlus, MoreHorizontal, Sparkles } from "lucide-react";
 import * as api from "../api/commands";
 import type { BootState, GameInstall, LastServer, ProxyKind, StartFailure } from "../api/commands";
 import { otherFolderProfile, otherFolderTitle } from "../shell/dataFolderText";
-import { qk, useGame, useGameSel, useGameStatus, useLaunchState, usePoll, usePreStart, useProfiles, useRuntimeChanges } from "../api/hooks";
+import { invalidateGame, qk, showActive, useGame, useGameSel, useGameStatus, useLaunchState, usePreStart, useProfiles, useRuntimeChanges } from "../api/hooks";
 import { detectGames, useDetect, useEnsureProfile, useInstallPrompt, useKilnInstall } from "../shell/firstRun";
-import { clock, usePlayControl, type PlayControl } from "../shell/play";
+import { setNewLook, useNewLook } from "../shell/newLook";
+import { ElapsedClock, clock, usePlayControl, type PlayControl } from "../shell/play";
+import { glimmerProps } from "../ui/motion";
 import { RuntimeFailure } from "../shell/RuntimeFailure";
 import { updateGame } from "../shell/runtimeChange";
 import { applyKey, autoTried, gameBehind, type GameBehind } from "../shell/updateApply";
 import { isDefaultProfile, useMods } from "../shell/useMods";
+import { checkNow, countAvailableUpdates, useModUpdates } from "../shell/modUpdates";
+import { notifyLibraryChanged } from "../shell/libraryChanged";
+import { notifyActivation } from "../shell/notices";
+import type { Heat } from "../shell/Stage";
 import { MainList } from "./mods/MainList";
 import { StartProgress } from "../shell/StartPanel";
 import { preStartLine } from "../shell/startProgress";
@@ -33,7 +40,7 @@ import { buildLine, buildTip, currentBuild } from "../shell/gameBuild";
 import { channelNotice } from "../api/channel";
 import { useUpdate } from "../api/update";
 import { rich, t, useT } from "../i18n";
-import { ArchText, Banner, Button, Field, KeyValue, Modal, PathPicker, StepTrack, TaskProgress, errorText, toast } from "../ui";
+import { ArchText, Banner, Button, Field, KeyValue, KilnArch, Menu, Modal, PathPicker, StepTrack, TaskProgress, errorText, toast, type MenuItem } from "../ui";
 import { BuildPackNote, StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
 import { PreferSystem32Notice, clearPreferSystem32Dismissed } from "../components/PreferSystem32Banner";
 import { WithoutModsNote, withoutModsLines } from "../components/WithoutModsNote";
@@ -67,20 +74,55 @@ export default function PlayPage() {
 function NoGame({ error, hasOther, onAdded }: { error: unknown; hasOther: boolean; onAdded: (g: GameInstall) => void }) {
   const t = useT();
   const qc = useQueryClient();
+  const newLook = useNewLook();
   const [adding, setAdding] = useState(false);
   const { busy, tried } = useDetect();
   const looking = busy || (!tried && !error);
+  const kicker = looking ? t("play.noGame.firstStart") : hasOther ? t("play.noGame.noClient") : t("play.noGame.notFound");
+  const msg = error ? errorText(error) : looking ? t("play.noGame.looking") : t("play.noGame.notFoundText");
+  if (newLook) {
+    return (
+      <>
+        <div className="k-d6-shell">
+          <div className="k-d6-grid setup">
+            <section className="k-d6-card k-d6-command" aria-label={t("play.label")}>
+              <div className="k-d6-hero">
+                <KilnArch heat="unlit" />
+                <h1 className="k-d6-title">Enshrouded</h1>
+              </div>
+              <p className="k-d6-setup-status" role="status">{msg}</p>
+              {!looking && (
+                <>
+                  <div className="k-d6-launch">
+                    <button type="button" className="k-d6-play" onClick={() => setAdding(true)} {...glimmerProps(true)}>
+                      <FolderPlus size={22} aria-hidden />
+                      <span>{t("play.noGame.addFolder")}</span>
+                    </button>
+                  </div>
+                  <Button variant="ghost" onClick={() => void detectGames(qc)}>{t("play.noGame.lookAgain")}</Button>
+                </>
+              )}
+            </section>
+          </div>
+        </div>
+        <AddGameModal open={adding} onClose={() => setAdding(false)} onAdded={onAdded} />
+      </>
+    );
+  }
   return (
     <>
       <section className="k-hero" aria-label={t("play.label")}>
-        <div className="k-hero-kicker">{looking ? t("play.noGame.firstStart") : hasOther ? t("play.noGame.noClient") : t("play.noGame.notFound")}</div>
+        <div className="k-hero-kicker">{kicker}</div>
         <h1 className="k-hero-name"><span className="k-title static">Enshrouded</span></h1>
         <div className="k-hero-state">
-          <p className="k-hero-say" role="status">{error ? errorText(error) : looking ? t("play.noGame.looking") : t("play.noGame.notFoundText")}</p>
+          <p className="k-hero-say" role="status">{msg}</p>
           {!looking && (
             <div className="k-hero-once">
               <button type="button" className="k-link" onClick={() => setAdding(true)}>{t("play.noGame.addFolder")}</button>
               <button type="button" className="k-link" onClick={() => void detectGames(qc)}>{t("play.noGame.lookAgain")}</button>
+              <button type="button" className="k-look-pill" data-testid="try-new-look" onClick={() => void setNewLook(qc, true)}>
+                <Sparkles aria-hidden /><span>{t("newLook.tryButton")}</span>
+              </button>
             </div>
           )}
         </div>
@@ -153,7 +195,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   useEffect(() => {
     if (!ctl.preferSystem32) clearPreferSystem32Dismissed(game.id);
   }, [game.id, ctl.preferSystem32]);
-  const pending = useQuery({ queryKey: qk.pending(game.id), queryFn: () => api.modpackPending(game.id), refetchInterval: usePoll(15000) });
+  // Pushed immediately on kiln://last-server (hooks.ts) and refetched on focus; no 15s polling needed.
+  const pending = useQuery({ queryKey: qk.pending(game.id), queryFn: () => api.modpackPending(game.id) });
   const [vanillaOpen, setVanillaOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -189,12 +232,14 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   else say = mods.count.text;
   const kiln = rt?.receipt?.runtime.version ?? boot?.kiln ?? null;
   const on = mods.count.on;
+  const newLook = useNewLook();
+  const launchVersion = (newLook ? kiln?.split("+")[0] : kiln) ?? "";
   // a start the runtime ended in safe idle or could not go on with says so, boot.json or not (progress.json's `why`)
   const safeIdle = (why: string | null | undefined) => (why != null ? t("play.run.safeIdle", { why }) : t("play.run.safeIdleOff"));
   const runLine = v.word === "noWord" ? v.detail ?? "" : prep && !fresh ? preStartLine(prep)
     : v.word === "kilnStopped" ? (ctl.lastTimeline?.why != null ? t("play.run.stopped", { why: ctl.lastTimeline.why }) : t("play.run.stoppedSeeLog"))
-    : v.word === "safeIdle" && !fresh ? safeIdle(ctl.lastTimeline?.why) : v.phase === "vanilla" ? t("play.run.vanilla") : ctl.preferSystem32 ? t("play.run.kilnMissingPreferSystem32") : ctl.kilnMissing ? (direct ? t("play.run.kilnMissingDirect") : t("play.run.kilnMissing")) : !fresh ? t("play.run.noBootRecord") : boot?.profile?.mode === "no-mods" ? t("play.run.noMods", { version: String(boot?.kiln) })
-    : v.word === "safeIdle" ? safeIdle(boot?.safeIdle ?? ctl.lastTimeline?.why) : mods.profile ? t("play.run.withMods", { version: kiln ?? "", count: on }) : t("play.run.with", { version: kiln ?? "" });
+    : v.word === "safeIdle" && !fresh ? safeIdle(ctl.lastTimeline?.why) : v.phase === "vanilla" ? t("play.run.vanilla") : ctl.preferSystem32 ? t("play.run.kilnMissingPreferSystem32") : ctl.kilnMissing ? (direct ? t("play.run.kilnMissingDirect") : t("play.run.kilnMissing")) : !fresh ? t("play.run.noBootRecord") : boot?.profile?.mode === "no-mods" ? t("play.run.noMods", { version: newLook ? launchVersion : String(boot?.kiln) })
+    : v.word === "safeIdle" ? safeIdle(boot?.safeIdle ?? ctl.lastTimeline?.why) : mods.profile ? t("play.run.withMods", { version: launchVersion, count: on }) : t("play.run.with", { version: launchVersion });
   const stages = [{ id: "steam", label: direct ? t("play.stage.start") : "Steam" }, { id: "game", label: t("play.stage.game") }, { id: "kiln", label: "Kiln" }, { id: "mods", label: t("play.stage.mods") }];
   const starting = ctl.starting;
   const stageAt = !ctl.running ? 0 : !fresh ? 1 : 3;
@@ -210,11 +255,306 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   // install record's build id and the last boot's word: both stale after a game update (shell/gameBuild.ts)
   const cb = currentBuild(game, s);
   const build = buildLine(cb, "play") ?? t("play.buildUnknown");
-  // only a profile other than the default is named on the main screen
+  // only a profile other than the default is named on the main screen in Classic; New Look always surfaces a profile pill
   const other = rt?.installed && cur && !isDefaultProfile(cur) ? cur : null;
   const showList = !!rt?.installed && (!!mods.profileId || list.length > 0);
-  // Receiving a pack needs no local profile (or Kiln in the game); sharing and updates still do.
   const crucible = useCrucibleOn();
+  const modUpdates = useModUpdates();
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+
+  const loadProfile = useMutation({
+    mutationFn: (pid: string) => api.profileActivate(pid, game.id),
+    onMutate: (pid) => showActive(qc, game.id, pid),
+    onSuccess: (r, pid) => {
+      qc.setQueryData(qk.active(game.id), r);
+      invalidateGame(qc, game.id);
+      const pName = list.find((p) => p.id === pid)?.name ?? pid;
+      toast.ok(
+        t("profilesSettings.loadedToast", { name: pName }),
+        s?.start === "direct" ? t("profilesSettings.loadedDetailDirect") : t("profilesSettings.loadedDetail"),
+      );
+      notifyActivation(r);
+    },
+    onError: (e, pid, undo) => {
+      undo?.();
+      if (!notifyLibraryChanged(qc, e, () => loadProfile.mutate(pid))) toast.error(e);
+    },
+  });
+
+  const visibleProfiles = useMemo(() => {
+    if (list.length <= 3) return list;
+    const activeIdx = list.findIndex((p) => p.id === mods.profileId);
+    if (activeIdx < 0 || activeIdx < 3) return list.slice(0, 3);
+    return [list[0], list[1], list[activeIdx]];
+  }, [list, mods.profileId]);
+
+  const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, modUpdates.data) : 0,
+    [newLook, modUpdates.data, mods.rows]);
+
+  if (newLook) {
+    const setup = !rt?.installed && !ctl.running && !starting && !ctl.timeline;
+    const primaryAction = setup
+      ? s && !kilnInstall.installing ? askInstall : null
+      : ctl.canPlay ? () => ctl.play("profile") : null;
+    const primaryLabel = v.phase === "updating"
+      ? t("shell.gameState.updating")
+      : setup
+        ? (kilnInstall.installing ? t("shell.appShell.installing") : t("play.installKiln"))
+        : ctl.starting
+          ? t("shell.gameState.starting")
+          : ctl.running
+            ? v.label
+            : t("nav.play");
+    const isPlainPlay = !!rt?.installed && !ctl.running && !ctl.starting && v.phase !== "updating";
+    const archHeat: Heat = !rt?.installed && !ctl.running
+      ? "unlit"
+      : v.phase === "updating" || kilnInstall.installing || ctl.applying
+        ? "low"
+        : ctl.starting
+          ? "flare"
+          : ctl.running
+            ? (v.word === "safeIdle" ? "low" : "embers")
+            : "idle";
+
+    const launchMenuItems: MenuItem[] = [
+      ...(rt?.installed && !ctl.running && !starting ? [
+        { label: t("play.withoutMods"), disabled: !ctl.canPlay, title: withoutModsLines(t).join(" "), onSelect: () => ctl.play("no-mods") },
+        { label: t("play.vanilla"), disabled: !ctl.canPlay, onSelect: () => setVanillaOpen(true) },
+      ] : []),
+      ...(s?.start ? [{ label: t("play.startsVia", { how: startWord(s.start) }), sep: true, onSelect: () => setStartOpen(true) }] : []),
+      { label: t("newLook.palette.openFolderAction"), sep: !s?.start, onSelect: () => void api.appOpenPath(game.path).catch((e) => toast.error(e)) },
+      { label: t("play.detect"), disabled: detect.isPending, onSelect: () => detect.mutate() },
+      { label: t("play.addGame.title"), onSelect: () => setAdding(true) },
+      { label: t("newLook.manageProfiles"), sep: true, onSelect: () => nav("/settings#profiles") },
+      { label: t("newLook.classicButton"), sep: true, onSelect: () => void setNewLook(qc, false) },
+    ];
+
+    const runtimeDotTone = !rt?.installed || kilnNote?.tone === "warn" ? "warn" : kilnNote?.tone === "err" ? "err" : "ok";
+    const blocked = mods.rows.filter((r) => r.on && r.wontRun);
+    const warnings = mods.preview.data?.warnings ?? [];
+    const healthDotTone = blocked.length || problems.count ? "err" : warnings.length || updateCount ? "warn" : "ok";
+    const healthTitle = problems.count ? lastBoot : blocked.length
+      ? blocked.map((r) => `${r.name}: ${r.wontRun}`).join("\n") : warnings.join("\n") || undefined;
+    const profileBlocked = !rt?.installed || starting || ctl.running || loadProfile.isPending;
+    const buildView = rt?.installed ? partialMode(fresh ? boot : null, fresh ? state.data?.capabilities : null, s?.build) : null;
+    const showBuildAlert = !!buildView && (buildView.state !== "verified" || !!buildView.safeIdle || (buildView.off?.length ?? 0) > 0 || buildView.pending > 0);
+
+    return (
+      <>
+        <div className="k-d6-shell">
+          <div className="k-d6-banners">
+            <StoppedStartNotice ctl={ctl} />
+            <Banners game={game} ctl={ctl} pending={pending.data ?? null} onOffer={() => setOfferOpen(true)} boot={fresh ? boot : null}
+              state={state.data} nameOf={(f) => mods.rows.find((r) => r.kind === f.source && r.id === f.id)?.name} />
+            {crucible && rt?.installed && mods.profileId && <CrucibleUpdateBanner game={game} profileId={mods.profileId} />}
+            {showBuildAlert && <BuildFeatures key={game.id} view={buildView} />}
+          </div>
+
+          <div className={setup ? "k-d6-grid setup" : "k-d6-grid"}>
+            <section className="k-d6-card k-d6-command" aria-label={t("play.label")}>
+              <div className="k-d6-hero">
+                {clients.length > 1 && (
+                  <div className="k-d6-install-pick">
+                    <select className="k-kicker-select" aria-label={t("play.game")} value={game.id} onChange={(e) => setGameId(e.target.value)}>
+                      {clients.map((g) => <option key={g.id} value={g.id}>{g.path.split(/[\\/]/).filter(Boolean).slice(-3).join("/")} · {sourceWord(g)}</option>)}
+                    </select>
+                  </div>
+                )}
+                <KilnArch heat={archHeat} />
+                <h1 className="k-d6-title" data-testid="game-build" title={buildTip(cb)}>Enshrouded</h1>
+              </div>
+
+              {setup && !installTask && <p className="k-d6-setup-status" role="status">{say}</p>}
+              {installTask && <div className="k-d6-inline-task"><TaskProgress taskId={installTask} cancel={false} /></div>}
+
+              {starting && !ctl.timeline && (
+                <div className="k-d6-live-status" role="status">
+                  <p>{prep ? preStartLine(prep) : t("play.waiting")}</p>
+                  <ol className="k-boot k-d6-boot" aria-label={t("play.bootStages")}>
+                    {stages.map((stage, i) => (
+                      <li key={stage.id} aria-current={i === stageAt ? "step" : undefined}>
+                        <StepTrack step={i < stageAt ? 1 : i === stageAt ? 0 : -1} count={1} />
+                        <span className="k-sc" style={{ color: i <= stageAt ? "var(--k-text-0)" : "var(--k-text-2)" }}>{stage.label}</span>
+                      </li>
+                    ))}
+                  </ol>
+                  {ctl.waitingForGame && <StopWaiting ctl={ctl} />}
+                </div>
+              )}
+
+              {ctl.running && !starting && !ctl.timeline && (
+                <div className="k-d6-live-status" role="status" title={v.detail ?? undefined}>
+                  <p>{runLine}</p>
+                  {rt?.installed && <span className="k-muted">{t("newLook.nextStart")}</span>}
+                </div>
+              )}
+
+              <div className="k-d6-launch">
+                <button
+                  type="button"
+                  className={"k-d6-play" + (ctl.running ? " running" : "") + (ctl.starting ? " starting" : "")}
+                  disabled={!primaryAction}
+                  data-testid="newlook-play-btn"
+                  onClick={() => primaryAction?.()}
+                  {...glimmerProps(!!primaryAction)}
+                >
+                  {isPlainPlay && (
+                    <svg className="k-d6-play-tri" width="16" height="18" viewBox="0 0 18 20" aria-hidden="true">
+                      <path fill="currentColor" d="M2 3Q2 0 5 1.6L16 8.4Q18 10 16 11.6L5 18.4Q2 20 2 17Z" />
+                    </svg>
+                  )}
+                  <span>
+                    {ctl.running && !starting && ctl.startedAt !== null
+                      ? <>{v.label} · <ElapsedClock since={ctl.startedAt} /></>
+                      : primaryLabel}
+                  </span>
+                </button>
+                <Menu
+                  label={t("newLook.playOptions")}
+                  icon={<MoreHorizontal aria-hidden />}
+                  buttonClass="k-d6-launch-more"
+                  items={launchMenuItems}
+                />
+              </div>
+
+              {s?.otherFolderProfile ? (
+                <Link className="k-d6-profiles-warn" to="/settings#profiles" title={otherFolderTitle(s.otherFolderProfile)}>
+                  {otherFolderProfile()}
+                </Link>
+              ) : rt?.installed && visibleProfiles.length > 0 ? (
+                <div className="k-d6-profiles" role="group" aria-label={t("profilesSettings.title")}>
+                  {visibleProfiles.map((p) => {
+                    const active = p.id === mods.profileId;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={"k-d6-profile-seg" + (active ? " on" : "")}
+                        aria-pressed={active}
+                        disabled={!active && profileBlocked}
+                        title={p.name}
+                        onClick={() => { if (!active && !profileBlocked) loadProfile.mutate(p.id); }}
+                      >
+                        <span>{p.name}</span>
+                      </button>
+                    );
+                  })}
+                  {list.length > 3 && (
+                    <Menu
+                      label={t("newLook.allProfiles")}
+                      icon={<ChevronDown size={14} aria-hidden />}
+                      buttonClass="k-d6-profile-more"
+                      items={[
+                        ...list.map((p): MenuItem => ({
+                          label: p.name,
+                          disabled: p.id === mods.profileId || profileBlocked,
+                          onSelect: () => loadProfile.mutate(p.id),
+                        })),
+                        { label: t("newLook.manageProfiles"), sep: true, onSelect: () => nav("/settings#profiles") },
+                      ]}
+                    />
+                  )}
+                </div>
+              ) : rt?.installed && !mods.profileId && !profiles.isLoading && (
+                <Link className="k-d6-profiles-warn" to="/settings#profiles">
+                  {t("play.noProfileLoaded")}
+                </Link>
+              )}
+
+              {setup && s && <Button variant="ghost" disabled={!ctl.canPlay || kilnInstall.installing} onClick={() => setVanillaOpen(true)}>{t("play.playVanilla")}</Button>}
+              {!setup && <div className="k-d6-stats">
+                <button
+                  type="button"
+                  className="k-d6-stat-btn"
+                  title={kilnNote?.title ?? (kiln ? kilnLabel(kiln) : undefined)}
+                  onClick={() => (!rt?.installed && !ctl.running ? askInstall() : nav("/runtime"))}
+                >
+                  <i className={`k-d6-dot ${runtimeDotTone}`} aria-hidden />
+                  <span className="k-d6-stat-label">
+                    {t("newLook.runtimeLabel")}
+                    {kiln && <code className="k-mono k-d6-stat-ver">{kiln.split("+")[0]}</code>}
+                  </span>
+                  <span className={`k-d6-stat-val k-tone-${runtimeDotTone}`}>
+                    {!rt?.installed ? t("play.notInstalled") : kilnNote ? kilnNote.text : t("newLook.runtimeReady")}
+                  </span>
+                </button>
+
+                <div className="k-d6-stat">
+                  <i className={`k-d6-dot ${healthDotTone}`} aria-hidden />
+                  <span className="k-d6-stat-label">{t("newLook.modHealth")}</span>
+                  <span className="k-d6-stat-val k-d6-stat-health">
+                    <button
+                      type="button"
+                      className={"k-d6-stat-inline k-d6-stat-clip" + (healthDotTone === "err" ? " err" : "")}
+                      title={healthTitle}
+                      aria-label={healthTitle}
+                      onClick={() => nav(problems.count ? "/logs" : blocked.length || warnings.length ? "/mods/order" : "/conflicts")}
+                    >
+                      {problems.count || blocked.length ? t("newLook.issuesCount", { count: problems.count || blocked.length })
+                        : warnings.length ? t("newLook.warningsCount", { count: warnings.length })
+                        : t("newLook.noIssues")}
+                    </button>
+                    <span className="k-d6-stat-sep" aria-hidden>·</span>
+                    <button
+                      type="button"
+                      className={"k-d6-stat-inline" + (updateCount > 0 ? " hot" : "")}
+                      disabled={checkingUpdates}
+                      onClick={() => {
+                        setCheckingUpdates(true);
+                        void checkNow(qc).finally(() => setCheckingUpdates(false));
+                      }}
+                    >
+                      {checkingUpdates ? t("mods.list.checking") : t("newLook.updatesCount", { count: updateCount })}
+                    </button>
+                  </span>
+                </div>
+
+                {crucible ? (
+                  <ShareDock game={game} profileId={rt?.installed ? mods.profileId : null} profileName={cur?.name ?? mods.profileId ?? ""} variant="row" />
+                ) : (
+                  <button type="button" className="k-d6-stat-btn" title={game.path} onClick={() => void api.appOpenPath(game.path).catch((e) => toast.error(e))}>
+                    <i className="k-d6-dot ok" aria-hidden />
+                    <span className="k-d6-stat-label">{build}</span>
+                    <span className="k-d6-stat-val k-d6-stat-gold">{t("common.open")} <ArrowRight size={14} aria-hidden /></span>
+                  </button>
+                )}
+              </div>}
+            </section>
+
+            {!setup && <section className="k-d6-card k-d6-load" aria-label={t("newLook.modsTitle")}>
+              {ctl.timeline ? (
+                <div className="k-d6-start-pane">
+                  <h2>{t("shell.gameState.starting")}</h2>
+                  <StartProgress t={ctl.timeline} prep={prep} action={ctl.waitingForGame && <StopWaiting ctl={ctl} />} />
+                </div>
+              ) : showList ? (
+                <MainList game={game} mods={mods} running={ctl.running} />
+              ) : (
+                <div className="k-d6-empty-pane">
+                  <div className="k-d6-empty-in">
+                    <h2>{t("newLook.modsTitle")}</h2>
+                    <p>{say}</p>
+                  </div>
+                </div>
+              )}
+            </section>}
+          </div>
+        </div>
+
+        <VanillaOnceModal open={vanillaOpen} onClose={() => setVanillaOpen(false)} onPlay={() => { setVanillaOpen(false); ctl.play("vanilla"); }} />
+        <AddGameModal open={adding} onClose={() => setAdding(false)} onAdded={onAdded} />
+        <StartModal game={game} open={startOpen} onClose={() => setStartOpen(false)} />
+        {pending.data && offerOpen && (ModpackOffer ? (
+          <Suspense fallback={null}><ModpackOffer gameId={game.id} lastServer={pending.data} open={offerOpen} onClose={() => setOfferOpen(false)} /></Suspense>
+        ) : (
+          <Modal open onClose={() => setOfferOpen(false)} title={t("play.modpack.title")} footer={<Button onClick={() => setOfferOpen(false)}>{t("common.close")}</Button>}>
+            <KeyValue rows={[[t("play.modpack.server"), pending.data.server.name ?? pending.data.server.id], [t("play.modpack.missing"), pending.data.missing.join(", ") || "-"], [t("play.modpack.url"), <span className="k-mono">{pending.data.modpack?.url}</span>]]} />
+            <span className="k-hint">{t("play.modpack.notAvailable")}</span>
+          </Modal>
+        ))}
+      </>
+    );
+  }
 
   return (
     <>
@@ -259,9 +599,11 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
         ) : ctl.running ? (
           <div className="k-hero-state" key="run">
             <p className="k-hero-say">{runLine}</p>
-            {ctl.elapsed !== null && <span className="k-muted">{v.detail && !(v.detailKiln ?? v.detail.startsWith("Kiln"))
-              ? t("play.startedAgoDetail", { time: clock(ctl.elapsed), detail: v.detail })
-              : t("play.startedAgo", { time: clock(ctl.elapsed) })}</span>}
+            {ctl.startedAt !== null && <span className="k-muted"><ElapsedClock since={ctl.startedAt} format={(sec) =>
+              v.detail && !(v.detailKiln ?? v.detail.startsWith("Kiln"))
+                ? t("play.startedAgoDetail", { time: clock(sec), detail: v.detail })
+                : t("play.startedAgo", { time: clock(sec) })
+            } /></span>}
           </div>
         ) : (
           <div className="k-hero-state" key="stop">
@@ -307,6 +649,9 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
           <button type="button" className="k-link" data-testid="start-mode" onClick={() => setStartOpen(true)}
             title={direct ? t("gameStart.directHint") : t("gameStart.steamHint")}>{t("play.startsVia", { how: startWord(s.start) })}</button>
         )}
+        <button type="button" className="k-look-pill" data-testid="try-new-look" onClick={() => void setNewLook(qc, true)}>
+          <Sparkles aria-hidden /><span>{t("newLook.tryButton")}</span>
+        </button>
       </div>
 
       <VanillaOnceModal open={vanillaOpen} onClose={() => setVanillaOpen(false)} onPlay={() => { setVanillaOpen(false); ctl.play("vanilla"); }} />

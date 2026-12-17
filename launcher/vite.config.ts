@@ -28,7 +28,8 @@ export default defineConfig({
   optimizeDeps: { include: ["buffer", "hash-wasm", "@tauri-apps/plugin-dialog", "@tauri-apps/api/webview"] },
   build: {
     target: "es2022",
-    sourcemap: true,
+    // Keep production Tauri frontendDist lean by default; set KILN_SOURCEMAP=1 when debugging prod bundles.
+    sourcemap: process.env.KILN_SOURCEMAP === "1",
     // the save editor chunk (lazy) carries its item/skill data (~2.3 MB)
     chunkSizeWarningLimit: 2600,
   },

@@ -36,6 +36,7 @@ import { folderNotesCount } from "../../shell/notices";
 import { languageName, languages, t, useT } from "../../i18n";
 import { applyLanguage } from "../../i18n/LanguageSync";
 import { DeckCommunityRow } from "../../community/parts";
+import { setNewLook, setNewLookWebgl, useNewLook } from "../../shell/newLook";
 
 const MODES: { id: UiMode }[] = [{ id: "auto" }, { id: "deck" }, { id: "desktop" }];
 const GLYPHS: { id: GlyphPref }[] = [{ id: "auto" }, { id: "deck" }, { id: "xbox" }];
@@ -63,6 +64,7 @@ export default function Settings() {
   const nav = useNavigate();
   const info = useAppInfo();
   const settings = useSettings();
+  const newLook = useNewLook();
   const glyph = useGlyphPref();
   const pads = usePads();
   const [quit, setQuit] = useState(false);
@@ -154,71 +156,146 @@ export default function Settings() {
     if (switchKind(u, channelTarget)) setSwitchTo(channelTarget);
     else void saveSettings(qc, () => ({ updateChannel: channelTarget })).then(() => api.updateStatus().then((x) => qc.setQueryData(["update_status"], x)).catch(() => {}));
   };
+  const desktopRow = <Row id="set-desktop" title={t("deck.shared.desktopUi")} sub={t("deck.settings.desktopSub")} a={t("deck.settings.switch")} onClick={() => switchUi(nav, "desktop")} />;
+  const startRow = (
+    <Row id="set-start" title={t("deck.settings.startIn")} a={t("deck.shared.change")} end={<Word tone="ember">{modeWord(mode)}</Word>}
+      sub={mode === "auto" ? (d?.detected ? t("deck.settings.deckOnDevice") : t("deck.settings.desktopOnDevice")) : undefined}
+      onClick={() => void saveUiMode(qc, (cur) => next(MODES, cur))} />
+  );
+  const newLookRow = (
+    <Row id="set-new-look" title={t("newLook.settingLabel")} a={t("deck.shared.change")} disabled={!settings.data}
+      sub={<span className="deck-wrap">{t("newLook.settingHint")}</span>}
+      end={<Word tone={newLook ? "ember" : "idle"}>{newLook ? t("deck.shared.on") : t("deck.shared.off")}</Word>}
+      onClick={() => void setNewLook(qc, !newLook)} />
+  );
+  const fireRow = newLook ? (
+    <Row id="set-fire" title={t("newLook.webglLabel")} a={t("deck.shared.change")}
+      sub={info.data?.noWebgl ? (info.data.render?.mode === "software" ? t("deck.settings.fireSoftware") : t("deck.settings.fireNoWebgl")) : <span className="deck-wrap">{t("newLook.webglHint")}</span>}
+      disabled={!!info.data?.noWebgl || !settings.data}
+      end={<Word tone={!info.data?.noWebgl && settings.data?.newLookWebgl === true ? "ember" : "idle"}>{!info.data?.noWebgl && settings.data?.newLookWebgl === true ? t("deck.shared.on") : t("deck.shared.off")}</Word>}
+      onClick={() => void setNewLookWebgl(qc, !settings.data?.newLookWebgl)} />
+  ) : (
+    <Row id="set-fire" title={t("deck.settings.fire")} a={t("deck.shared.change")} sub={info.data?.noWebgl ? (info.data.render?.mode === "software" ? t("deck.settings.fireSoftware") : t("deck.settings.fireNoWebgl")) : undefined}
+      disabled={!!info.data?.noWebgl || !settings.data}
+      end={<Word tone="ember">{!info.data?.noWebgl && settings.data?.animatedFire !== false ? t("deck.shared.on") : t("deck.shared.off")}</Word>}
+      onClick={() => void saveSettings(qc, (cur) => ({ animatedFire: cur.animatedFire === false }))} />
+  );
+  const glyphsRow = (
+    <Row id="set-glyphs" title={t("deck.settings.glyphs")} a={t("deck.shared.change")} end={<Word tone="ember">{GLYPHS.some((g) => g.id === glyph.pref) ? glyphWord(glyph.pref) : undefined}</Word>}
+      onClick={() => glyph.set(next(GLYPHS, glyph.pref))} />
+  );
+  const languageRow = (
+    <Row id="set-language" title={t("languageSettings.title")} a={t("deck.shared.change")} disabled={!settings.data}
+      end={<Word tone="ember">{language === "system" ? t("languageSettings.system") : languageName(language)}</Word>}
+      onClick={() => {
+        applyLanguage(nextLanguage);
+        void saveSettings(qc, () => ({ language: nextLanguage === "system" ? null : nextLanguage }));
+      }} />
+  );
+  const fullRow = api.isTauri() && !d?.gamescope ? (
+    <Row id="set-full" title={t("deck.settings.fullscreen")} a={t("deck.shared.change")} end={<Word tone="ember">{full === false ? t("deck.shared.off") : t("deck.shared.on")}</Word>}
+      onClick={() => api.deckFullscreen(full === false).then(setFull).catch((e) => toast.error(e))} />
+  ) : null;
+  const updateRow = selfUpdates ? (
+    <Row id="set-update" title={t("deck.settings.updates")} a={u?.ready ? t("deck.dataFolder.restart") : u?.available && u.install.inPlace ? t("common.install") : t("deck.settings.check")}
+      sub={upSub} end={upWord ? <Word tone={upTone}>{upWord}</Word> : undefined}
+      disabled={upBusy || u?.phase === "checking" || u?.phase === "downloading"}
+      onClick={() => void update()} />
+  ) : null;
+  const channelRow = selfUpdates && u ? (
+    <Row id="set-channel" title={t("deck.settings.channel")} a={onBeta ? t("deck.settings.switchBack") : t("deck.shared.change")}
+      sub={onBeta ? t("deck.shared.testBuild", { beta: u.beta ?? "", current: u.current }) : channelName(u.channel)}
+      end={<Word tone={onBeta ? "warn" : "ember"}>{onBeta ? t("deck.shared.beta", { beta: u.beta ?? "" }) : channelWord(u.channel)}</Word>}
+      disabled={upBusy || u.phase === "downloading"} onClick={changeChannel} />
+  ) : null;
+  const versionsRow = dist === "nexus" ? (
+    <Row id="set-versions" title={t("deck.settings.newVersions")} a={t("common.open")} sub={info.data ? t("deck.settings.launcherVersion", { version: info.data.version }) : undefined}
+      end={<Word tone="info">Nexus Mods</Word>} onClick={() => void api.appOpenUrl(NEXUS_PAGE).catch((e) => toast.error(e))} />
+  ) : null;
+  const testBuildsRow = dist === "nexus" ? (
+    <Row id="set-test-builds" title={t("deck.settings.testBuilds")} a={t("common.open")} sub={t("deck.settings.testBuildsSub")}
+      end={<Word tone="info">{t("deck.settings.downloadPage")}</Word>} onClick={() => void api.appOpenUrl(DIRECT_DOWNLOAD_PAGE).catch((e) => toast.error(e))} />
+  ) : null;
+  const nexusRow = nexusEnabled ? (
+    <Row id="set-nexus" title="Nexus Mods" a={nexusDisconnect ? t("deck.settings.signOut") : t("deck.settings.signIn")}
+      disabled={nexusBusy || !nexus.data || (!nexus.data.configured && !nexusDisconnect)}
+      sub={nexus.data?.error?.message ?? (nexus.data?.configured === false ? t("deck.settings.signInUnavailable") : undefined)}
+      end={<Word tone={nexus.data?.signedIn ? "ok" : "idle"}>{nexus.data?.signedIn ? nexus.data.name ?? t("deck.settings.signedIn") : t("deck.settings.notSignedIn")}</Word>}
+      onClick={() => void nexusAccount()} />
+  ) : null;
+  const profileRow = game && gameStatus.data?.runtime.installed ? (
+    <Row id="set-profile" title={t("deck.dialogs.profile")} a={t("deck.shared.change")}
+      sub={gameStatus.data?.otherFolderProfile ? otherFolderProfile() : t("deck.settings.profileSub")}
+      end={gameStatus.data?.otherFolderProfile ? <Word tone="warn">{t("deck.settings.otherFolder")}</Word> : <Word tone="ember">{loadedName}</Word>} onClick={() => setProfiles(true)} />
+  ) : null;
+  const notesSwitchRow = (
+    <Row id="set-notes-switch" title={t("deck.settings.notesSwitch")} a={t("deck.shared.change")} disabled={!settings.data}
+      sub={t("deck.settings.notesSwitchSub")}
+      end={<Word tone="ember">{settings.data?.modFolderNotes !== false ? t("deck.shared.on") : t("deck.shared.off")}</Word>}
+      onClick={() => void saveSettings(qc, (cur) => ({ modFolderNotes: cur.modFolderNotes === false }))} />
+  );
+  const notesRow = game ? (
+    <Row id="set-notes" title={t("deck.settings.modNotes")} a={t("deck.shared.read")} disabled={!noteCount} sub={t("deck.settings.modNotesSub")}
+      end={<Word tone={noteCount ? "info" : "idle"}>{String(noteCount)}</Word>} onClick={() => setNotesOpen(true)} />
+  ) : null;
+  const quitRow = <Row id="set-quit" title={t("deck.dialogs.quit")} a={t("deck.dialogs.quit")} onClick={() => setQuit(true)} />;
+  const hasUpscaler = !!game && game.kind === "client" && !!gameStatus.data?.runtime.installed;
+
   return (
     <Screen name="settings" title={t("deck.app.tabs.settings")}>
       <div className="deck-list deck-scroll">
-        <Row id="set-desktop" title={t("deck.shared.desktopUi")} sub={t("deck.settings.desktopSub")} a={t("deck.settings.switch")} onClick={() => switchUi(nav, "desktop")} />
-        <Row id="set-start" title={t("deck.settings.startIn")} a={t("deck.shared.change")} end={<Word tone="ember">{modeWord(mode)}</Word>}
-          sub={mode === "auto" ? (d?.detected ? t("deck.settings.deckOnDevice") : t("deck.settings.desktopOnDevice")) : undefined}
-          onClick={() => void saveUiMode(qc, (cur) => next(MODES, cur))} />
-        <Row id="set-fire" title={t("deck.settings.fire")} a={t("deck.shared.change")} sub={info.data?.noWebgl ? (info.data.render?.mode === "software" ? t("deck.settings.fireSoftware") : t("deck.settings.fireNoWebgl")) : undefined}
-          disabled={!!info.data?.noWebgl || !settings.data}
-          end={<Word tone="ember">{!info.data?.noWebgl && settings.data?.animatedFire !== false ? t("deck.shared.on") : t("deck.shared.off")}</Word>}
-          onClick={() => void saveSettings(qc, (cur) => ({ animatedFire: cur.animatedFire === false }))} />
-        <Row id="set-glyphs" title={t("deck.settings.glyphs")} a={t("deck.shared.change")} end={<Word tone="ember">{GLYPHS.some((g) => g.id === glyph.pref) ? glyphWord(glyph.pref) : undefined}</Word>}
-          onClick={() => glyph.set(next(GLYPHS, glyph.pref))} />
-        <Row id="set-language" title={t("languageSettings.title")} a={t("deck.shared.change")} disabled={!settings.data}
-          end={<Word tone="ember">{language === "system" ? t("languageSettings.system") : languageName(language)}</Word>}
-          onClick={() => {
-            applyLanguage(nextLanguage);
-            void saveSettings(qc, () => ({ language: nextLanguage === "system" ? null : nextLanguage }));
-          }} />
-        {api.isTauri() && !d?.gamescope && (
-          <Row id="set-full" title={t("deck.settings.fullscreen")} a={t("deck.shared.change")} end={<Word tone="ember">{full === false ? t("deck.shared.off") : t("deck.shared.on")}</Word>}
-            onClick={() => api.deckFullscreen(full === false).then(setFull).catch((e) => toast.error(e))} />
+        {newLook ? (
+          <>
+            <h2 className="deck-sec-head">{t("newLook.deck.sectionDisplay")}</h2>
+            {desktopRow}
+            {startRow}
+            {newLookRow}
+            {fireRow}
+            {glyphsRow}
+            {languageRow}
+            {fullRow}
+
+            <h2 className="deck-sec-head">{t("newLook.deck.sectionMods")}</h2>
+            {profileRow}
+            {nexusRow}
+            {notesSwitchRow}
+            {notesRow}
+            <DeckCommunityRow />
+
+            {hasUpscaler && <h2 className="deck-sec-head">{t("newLook.deck.sectionGraphics")}</h2>}
+            {game && <DeckUpscalerRows game={game} />}
+
+            <h2 className="deck-sec-head">{t("newLook.deck.sectionLauncher")}</h2>
+            {updateRow}
+            {channelRow}
+            {versionsRow}
+            {testBuildsRow}
+            <DeckDataFolderRow />
+            {quitRow}
+          </>
+        ) : (
+          <>
+            {desktopRow}
+            {startRow}
+            {newLookRow}
+            {fireRow}
+            {glyphsRow}
+            {languageRow}
+            {fullRow}
+            {updateRow}
+            {channelRow}
+            {versionsRow}
+            {testBuildsRow}
+            {nexusRow}
+            {profileRow}
+            {notesSwitchRow}
+            <DeckCommunityRow />
+            {notesRow}
+            {game && <DeckUpscalerRows game={game} />}
+            <DeckDataFolderRow />
+            {quitRow}
+          </>
         )}
-        {selfUpdates && (
-          <Row id="set-update" title={t("deck.settings.updates")} a={u?.ready ? t("deck.dataFolder.restart") : u?.available && u.install.inPlace ? t("common.install") : t("deck.settings.check")}
-            sub={upSub} end={upWord ? <Word tone={upTone}>{upWord}</Word> : undefined}
-            disabled={upBusy || u?.phase === "checking" || u?.phase === "downloading"}
-            onClick={() => void update()} />
-        )}
-        {selfUpdates && u && (
-          <Row id="set-channel" title={t("deck.settings.channel")} a={onBeta ? t("deck.settings.switchBack") : t("deck.shared.change")}
-            sub={onBeta ? t("deck.shared.testBuild", { beta: u.beta ?? "", current: u.current }) : channelName(u.channel)}
-            end={<Word tone={onBeta ? "warn" : "ember"}>{onBeta ? t("deck.shared.beta", { beta: u.beta ?? "" }) : channelWord(u.channel)}</Word>}
-            disabled={upBusy || u.phase === "downloading"} onClick={changeChannel} />
-        )}
-        {dist === "nexus" && (
-          <Row id="set-versions" title={t("deck.settings.newVersions")} a={t("common.open")} sub={info.data ? t("deck.settings.launcherVersion", { version: info.data.version }) : undefined}
-            end={<Word tone="info">Nexus Mods</Word>} onClick={() => void api.appOpenUrl(NEXUS_PAGE).catch((e) => toast.error(e))} />
-        )}
-        {dist === "nexus" && (
-          <Row id="set-test-builds" title={t("deck.settings.testBuilds")} a={t("common.open")} sub={t("deck.settings.testBuildsSub")}
-            end={<Word tone="info">{t("deck.settings.downloadPage")}</Word>} onClick={() => void api.appOpenUrl(DIRECT_DOWNLOAD_PAGE).catch((e) => toast.error(e))} />
-        )}
-        {nexusEnabled && <Row id="set-nexus" title="Nexus Mods" a={nexusDisconnect ? t("deck.settings.signOut") : t("deck.settings.signIn")}
-          disabled={nexusBusy || !nexus.data || (!nexus.data.configured && !nexusDisconnect)}
-          sub={nexus.data?.error?.message ?? (nexus.data?.configured === false ? t("deck.settings.signInUnavailable") : undefined)}
-          end={<Word tone={nexus.data?.signedIn ? "ok" : "idle"}>{nexus.data?.signedIn ? nexus.data.name ?? t("deck.settings.signedIn") : t("deck.settings.notSignedIn")}</Word>}
-          onClick={() => void nexusAccount()} />}
-        {game && gameStatus.data?.runtime.installed && (
-          <Row id="set-profile" title={t("deck.dialogs.profile")} a={t("deck.shared.change")}
-            sub={gameStatus.data?.otherFolderProfile ? otherFolderProfile() : t("deck.settings.profileSub")}
-            end={gameStatus.data?.otherFolderProfile ? <Word tone="warn">{t("deck.settings.otherFolder")}</Word> : <Word tone="ember">{loadedName}</Word>} onClick={() => setProfiles(true)} />
-        )}
-        <Row id="set-notes-switch" title={t("deck.settings.notesSwitch")} a={t("deck.shared.change")} disabled={!settings.data}
-          sub={t("deck.settings.notesSwitchSub")}
-          end={<Word tone="ember">{settings.data?.modFolderNotes !== false ? t("deck.shared.on") : t("deck.shared.off")}</Word>}
-          onClick={() => void saveSettings(qc, (cur) => ({ modFolderNotes: cur.modFolderNotes === false }))} />
-        <DeckCommunityRow />
-        {game && (
-          <Row id="set-notes" title={t("deck.settings.modNotes")} a={t("deck.shared.read")} disabled={!noteCount} sub={t("deck.settings.modNotesSub")}
-            end={<Word tone={noteCount ? "info" : "idle"}>{String(noteCount)}</Word>} onClick={() => setNotesOpen(true)} />
-        )}
-        {game && <DeckUpscalerRows game={game} />}
-        <DeckDataFolderRow />
-        <Row id="set-quit" title={t("deck.dialogs.quit")} a={t("deck.dialogs.quit")} onClick={() => setQuit(true)} />
       </div>
       <p className="deck-foot-note" data-testid="deck-detection">
         {info.data ? t("deck.settings.footVersions", { launcher: info.data.version, kiln: info.data.kiln }) : ""}

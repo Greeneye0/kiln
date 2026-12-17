@@ -15,7 +15,8 @@ import { EmlRNotice } from "../../components/EmlRNotice";
 import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
 import { AcknowledgedClashesModal, ForeignClashNotice, useForeignClashes } from "../../components/ForeignClashNotice";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, MoreHorizontal } from "lucide-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { ArrowUp, Check, MoreHorizontal, Plus, Search, Settings as SettingsIcon, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
@@ -34,12 +35,12 @@ import { changedFilesLabel, takeOver } from "../../shell/libraryChanged";
 import { MOD_FILE_FILTERS, modFileWords } from "../../shell/modFiles";
 import {
   bulkPlan, changeKey, companionIssueNote, crossEngineNames, displayRows, engineIdLabel, filterRows,
-  isCrossEngineSameName, kindsOf, modSetsOf, restorePlan, rowBaseLabel, rowKind, rowLabel, sideCounts,
+  isCrossEngineSameName, kindsOf, modSetsOf, restorePlan, rowBaseLabel, rowKind, rowLabel, rowSide as modRowSide, sideCounts,
   sideNow as sideAsShown, sidesOf, switchOffCompanionMessage, type BulkPlan, type ModRow, type RowSide,
 } from "../../shell/mods";
-import { SideChips } from "../../components/SideChips";
+import { SideChips, SIDE_WORD } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
-import { checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
+import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
   notRemovableText, removable, removalCompanionNotes, removalCompanionsForTarget, removalSameNameNote,
@@ -54,6 +55,8 @@ import {
 } from "../../shell/useMods";
 import { withDropin } from "../profiles/dropins";
 import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
+import { useNewLook } from "../../shell/newLook";
+import { sparkGlimmer } from "../../ui/motion";
 import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
 import { formatLocale, useT } from "../../i18n";
 import { MoreDot, moreLabel, useBarGenie } from "./barMore";
@@ -147,7 +150,10 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
     const kids = [...a.children].filter((k) => (k as HTMLElement).offsetParent !== null) as HTMLElement[];
     const used = kids.reduce((w, k) => w + k.getBoundingClientRect().width, 0) + gap * Math.max(0, kids.length - 1);
     const bs = getComputedStyle(b);
-    const line = b.clientWidth - (parseFloat(bs.paddingLeft) || 0) - (parseFloat(bs.paddingRight) || 0);
+    // When the two groups share a single line, make the same allowance
+    // for the filter chips when removing a link and when putting it back.
+    const line = bs.flexWrap === "nowrap" ? a.clientWidth
+      : b.clientWidth - (parseFloat(bs.paddingLeft) || 0) - (parseFloat(bs.paddingRight) || 0);
     if (used > a.clientWidth + 0.5 && n > 0) setFit(n - 1);
     else if (n < links.length) {
       const next = m.querySelector<HTMLElement>(`[data-link="${links[n]}"]`);
@@ -173,6 +179,7 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
       if (newWidth(seen[seen.length - 1]?.contentRect.width ?? -1)) step.current();
     });
     watch.observe(el);
+    if (el.classList.contains("k-d6-subbar")) watch.observe(group);
     // the window resized: the fit is done before the frame is painted (the observers' steps come after it, so for one
     // frame the actions would overflow the bar; Sol 12-02)
     const resized = () => {
@@ -202,17 +209,25 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
     comings.observe(group, { childList: true });
     return () => { watch.disconnect(); window.removeEventListener("resize", resized); sized.disconnect(); comings.disconnect(); };
   }, [bar, acts]);
-  useLayoutEffect(() => step.current());
+  useLayoutEffect(() => step.current(), [links.length, moreOwn]);
   return n;
 }
+
+const VIRTUALIZE_FROM = 50;
 
 export function MainList({ game, mods, running }: { game: GameInstall; mods: Mods; running: boolean }) {
   const t = useT();
   const qc = useQueryClient();
   const nexus = useNexusEnabled();
+  const newLook = useNewLook();
   const addMods = useAddMods();
   const [params] = useSearchParams();
   const [text, setText] = useState(params.get("filter") ?? "");
+  const [searchExpanded, setSearchExpanded] = useState(false);
+  const searchEl = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (searchExpanded) searchEl.current?.focus();
+  }, [searchExpanded]);
   const [ackedClashesOpen, setAckedClashesOpen] = useState(false);
   const foreignClashesQuery = useForeignClashes(game, mods);
   const ackedClashes = foreignClashesQuery.data?.acknowledged ?? [];
@@ -257,22 +272,29 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     } catch (e) { toast.error(e, t("mods.list.openDllFailed")); }
   };
   const cfg = useQuery({ queryKey: qk.configs({ profile: pid ?? "" }), queryFn: () => api.configList({ profile: pid! }), enabled: !!pid });
-  const withConfig = new Set((cfg.data ?? []).map((f) => f.mod).filter(Boolean) as string[]);
+  const withConfig = useMemo(() => new Set((cfg.data ?? []).map((f) => f.mod).filter(Boolean) as string[]), [cfg.data]);
   // the mods the launcher cooks for this game (models, animations, sounds made from the game): "Cook again" in their menu
   const cook = useQuery({ queryKey: ["cook_plan", game.id], queryFn: () => api.cookPlan(game.id) });
-  const cookable = new Map((cook.data ?? []).map((j) => [j.id, j]));
+  const cookable = useMemo(() => new Map((cook.data ?? []).map((j) => [j.id, j])), [cook.data]);
   // where each mod is installed in this game: what "Open folder" opens (pages/mods/openFolder.ts)
   const folders = useModFolders(game.id, pid).data;
   const visibleRows = useMemo(() => mods.displayRows ?? displayRows(mods.rows), [mods.displayRows, mods.rows]);
-  const kinds = kindsOf(visibleRows);
-  const many = !!text || visibleRows.length > FILTER_FROM;
+  const rowsByKey = useMemo(() => new Map(mods.rows.map((x) => [x.key, x])), [mods.rows]);
+  const updatesMap = useMemo(() => {
+    const m = new Map<string, ReturnType<typeof statusOf>>();
+    for (const s of updates.data?.mods ?? []) m.set(`${s.libraryRef.kind}:${s.libraryRef.id}`, s);
+    return m;
+  }, [updates.data]);
+  const updateOf = (k: ModKind | null | undefined, id: string) => (k ? updatesMap.get(`${k}:${id}`) : undefined);
+  const kinds = useMemo(() => kindsOf(visibleRows), [visibleRows]);
+  const many = newLook || !!text || visibleRows.length > FILTER_FROM;
   // where it runs (server, both, client): its chips show while the mods run in more than one place; a choice whose
   // mods are all gone (removed, or another profile) is not kept, as it could not be seen or cleared
   const sides = useMemo(() => sidesOf(visibleRows), [visibleRows]);
   const sideNow = many ? sideAsShown(side, sides) : "";
-  const named = filterRows(visibleRows, many ? text : "", many ? kind : "");
-  const sideCount = sideCounts(named);
-  const shown = sideNow ? filterRows(named, "", "", sideNow) : named;
+  const named = useMemo(() => filterRows(visibleRows, many ? text : "", many ? kind : ""), [visibleRows, many, text, kind]);
+  const sideCount = useMemo(() => sideCounts(named), [named]);
+  const shown = useMemo(() => (sideNow ? filterRows(named, "", "", sideNow) : named), [named, sideNow]);
   // a choice that no longer shows ends, so it does not come back by itself when the list grows again
   useEffect(() => { if (side && !sideNow) setSide(""); }, [side, sideNow]);
   const loaded = !!mods.profile;
@@ -280,11 +302,15 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const [rmIncludeCompanion, setRmIncludeCompanion] = useState(true);
   const check = useRemoveCheck(rm, pid, rmIncludeCompanion);
 
-  useEffect(() => { setText(params.get("filter") ?? ""); }, [params]);
+  useEffect(() => {
+    const filter = params.get("filter");
+    setText(filter ?? "");
+    if (filter) { setKind(""); setSide(""); }
+  }, [params]);
   // All on / All off: the rows shown now (the filter narrows them), one save, Undo under the bar
   const filtered = shown.length !== visibleRows.length;
-  const planOn = bulkPlan(shown, true, mods.profile);
-  const planOff = bulkPlan(shown, false, mods.profile);
+  const planOn = useMemo(() => bulkPlan(shown, true, mods.profile), [shown, mods.profile]);
+  const planOff = useMemo(() => bulkPlan(shown, false, mods.profile), [shown, mods.profile]);
   const bulkTitle = (on: boolean) => {
     const p = on ? planOn : planOff;
     if (!loaded) return t("mods.list.loadProfileFirst");
@@ -444,9 +470,23 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       if (r) keepRowWhole(list, r, list.parentElement?.querySelector<HTMLElement>(".k-mod-detail") ?? null);
     });
     ro.observe(list);
+    // A toggle can add a note to this row without resizing the list.
+    ro.observe(row);
     for (const el of column ? [...column.children] : [list.closest(".k-mods")]) if (el) ro.observe(el);
     return () => ro.disconnect();
   }, [inspectedKey]);
+  // WebKit leaves focus on the body after a pointer presses a button.
+  // Keep Escape local to the inspector when no other control took focus.
+  useEffect(() => {
+    if (!newLook || !inspectedKey) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.target !== document.body
+          || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      setDetailKey(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [newLook, inspectedKey]);
   const keys = (e: KeyboardEvent) => {
     const el = e.target as HTMLElement;
     if (el.closest('[role="menu"], [role="dialog"]')) return;
@@ -467,8 +507,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     if (!inList) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "a" || e.key === "A") && order.length) { e.preventDefault(); setSelection(game.id, owner, selectAll(order)); }
   };
-  const selOn = bulkPlan(picked, true, mods.profile);
-  const selOff = bulkPlan(picked, false, mods.profile);
+  const selectedSet = useMemo(() => new Set(sel.keys), [sel.keys]);
+  const selOn = useMemo(() => (picked.length ? bulkPlan(picked, true, mods.profile) : { change: [], left: [] }), [picked, mods.profile]);
+  const selOff = useMemo(() => (picked.length ? bulkPlan(picked, false, mods.profile) : { change: [], left: [] }), [picked, mods.profile]);
   const toRemove = picked.filter(removable);
   const skipRemove = picked.length - toRemove.length;
   const [removing, setRemoving] = useState<ModRow[] | null>(null);
@@ -561,11 +602,12 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     };
   };
 
-  const menu = (r: ModRow): MenuItem[] => {
+  const menu = (r: ModRow, inInspector = false): MenuItem[] => {
+    const details = inInspector ? [] : [{ label: t("mods.details.menuItem"), onSelect: () => openDetails(r.key) }];
     if (r.found) {
       const f = r.found;
       return [
-        { label: t("mods.details.menuItem"), onSelect: () => openDetails(r.key) },
+        ...details,
         ...(f.fix === "dropins" && f.kind ? [{ label: t("mods.list.loadDropins", { kind: KIND_SHORT[f.kind] }), onSelect: () => void fixFound(r) }] : []),
         ...(f.fix === "add" ? [{ label: t("mods.list.addToMyMods"), onSelect: () => void fixFound(r) }] : []),
         ...folderItems(offerOf(r)),
@@ -610,7 +652,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       // an earlier version an update kept, with its settings (shell/rollback.ts)
       ...(r.kind && r.entry && pid ? rollbackTargets(r.lib, r.entry, pid).map((v) => ({ label: v.version === r.entry!.version ? t("mods.list.rollBackEarlier", { version: v.version }) : t("mods.list.rollBack", { version: v.version }), disabled: !!busy,
         onSelect: () => void rollBack(qc, game.id, pid, r.kind!, r.id, labelOf(r), v, mods.edit.flush) })) : []),
-      { label: t("mods.details.menuItem"), onSelect: () => openDetails(r.key) },
+      ...details,
       ...folderItems(offerOf(r)),
       ...(r.kind && r.lib ? [{ label: t("mods.list.updates"), onSelect: () => setSource({ kind: r.kind!, id: r.id, name: labelOf(r) }) }] : []),
       ...compItems,
@@ -684,8 +726,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   // the More menu's own items: the bulk switches (with mods listed) and the mod sets to restore
   const bulkShown = visibleRows.length > 0 && !mods.error;
   const sets = mods.error ? [] : modSetsOf(mods.profile).slice(0, RESTORE_SHOWN);
-  const fit = useBarFit(barEl, actsEl, measureEl, links, bulkShown || sets.length > 0 || ackedClashes.length > 0);
-  const inline = links.slice(0, fit);
+  const candidates = newLook ? (detailMod ? [] : links.filter((l) => l === "updates" || l === "order")) : links;
+  const fit = useBarFit(barEl, actsEl, measureEl, candidates, newLook || bulkShown || sets.length > 0 || ackedClashes.length > 0);
+  const inline = candidates.slice(0, fit);
   const linkText = (l: BarLink): string => l === "updates" ? (checking ? t("mods.list.checking") : t("mods.list.checkUpdates"))
     : l === "order" ? t("mods.tabs.order") : l === "engines" ? t("mods.tabs.engines") : t("mods.list.catalog");
   // the links in the More menu, in the bar's order: the button names them and shows its dot (./barMore.tsx)
@@ -738,37 +781,329 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     ...(ackedClashes.length > 0 ? [{ label: t("foreignClashNotice.manageMenu", { count: ackedClashes.length }), sep: true, onSelect: () => setAckedClashesOpen(true) }] : []),
   ];
 
-  const foundStart = shown.findIndex((r) => r.found);
+  const foundStart = useMemo(() => shown.findIndex((r) => r.found), [shown]);
+  // Classic rows wrap freely and rely on native tab order across the whole list.
+  const virtualize = newLook && shown.length > VIRTUALIZE_FROM;
+  const virtualizer = useVirtualizer({
+    count: virtualize ? shown.length : 0,
+    getScrollElement: () => listEl.current,
+    estimateSize: () => 75,
+    overscan: 8,
+    enabled: virtualize,
+  });
+  const sideTextOf = (r: ModRow): string | null => {
+    const s = modRowSide(r);
+    if (s === "client") return t("mods.details.sideClient");
+    if (s === "server") return t("mods.details.sideServer");
+    if (s === "both") return t("mods.details.sideBoth");
+    return null;
+  };
+  const quickSettings = (r: ModRow) => {
+    if (r.found || !pid) return null;
+    const kind = r.kind;
+    if (kind && SETTINGS_KINDS.includes(kind)) {
+      return { label: t("mods.list.settings"), run: () => setSettings({ kind, id: r.id, name: labelOf(r) }) };
+    }
+    return withConfig.has(r.id) ? { label: t("mods.list.configs"), run: () => setConfigs(r.id) } : null;
+  };
+  const renderModRow = (r: ModRow, style?: React.CSSProperties, index?: number) => {
+    const base = rowBaseLabel(r);
+    const label = labelOf(r);
+    const kindOf = rowKind(r);
+    const disambig = kindOf && isCrossEngineSameName(r, sharedNames) ? engineIdLabel(kindOf, r.id) : null;
+    const rtRow = r.restoreTarget && loaded ? rowsByKey.get(r.restoreTarget.key) : undefined;
+    const restoreTarget = rtRow && !rtRow.on ? rtRow : null;
+    const comp = r.pairedCompanion ?? null;
+    const compIssue = comp ? companionIssueNote(r, comp) : null;
+    const rowUpdate = r.lib ? updateOf(r.kind, r.id) : undefined;
+    const compUpdate = comp?.lib ? updateOf(comp.kind, comp.id) : undefined;
+    const rowHasUpdate = !!(r.lib && noticeable(rowUpdate, r.entry?.version));
+    const compUpdateNoticeable = !!(comp?.lib && noticeable(compUpdate, comp.entry?.version));
+    const hasNoteLine = !!(r.found || r.note || r.age || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable);
+    const verTitle = comp?.version
+      ? t("companions.pairedVersion", { version: r.version ?? "", companionVersion: comp.version })
+      : (r.lib?.versions.length ?? 0) > 1
+        ? t("mods.list.versionsInLibrary", { count: r.lib!.versions.length })
+        : r.version ?? undefined;
+    const isPicked = selectedSet.has(r.key);
+    const quickGear = newLook ? quickSettings(r) : null;
+    const rowSide = sideTextOf(r);
+    return (
+      <li key={r.key}
+        style={style}
+        data-index={index}
+        ref={index !== undefined ? virtualizer.measureElement : undefined}
+        className={"k-mod" + (r.on ? " on" : " off") + (r.found ? " found" : "") + (comp ? " paired" : "") + (r === shown[foundStart] && foundStart > 0 ? " first-found" : "") + (isPicked ? " picked" : "") + (detailMod?.key === r.key ? " inspected" : "")}
+        data-kind={r.kind ?? undefined}
+        data-companion-key={comp?.key}
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest("button, a, input, select, textarea, [role='switch'], [role='checkbox'], [role='menu'], [role='menuitem'], [role='dialog'], [data-k-menu]")) return;
+          if (typeof window !== "undefined" && window.getSelection()?.toString()) return;
+          toggleDetail(r.key);
+        }}>
+        <button type="button" role="checkbox" className="k-mod-check" aria-checked={isPicked} aria-label={t("mods.list.select", { name: label })}
+          title={t("mods.list.selectHint")}
+          onClick={(e) => choose(r.key, e.shiftKey)}
+          onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); choose(r.key, e.shiftKey); } }}>
+          {isPicked && <Check aria-hidden strokeWidth={3} />}
+        </button>
+        {r.found ? (
+          <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} /></span>
+        ) : (
+          <IconSwitch kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} on={r.on} name={label} disabled={!loaded}
+            title={loaded ? undefined : t("mods.list.loadProfileFirst")}
+            onChange={(on) => {
+              mods.toggle(r, on);
+              if (newLook && on) {
+                const sw = listEl.current?.querySelector<HTMLElement>(`li[data-kind] button[aria-label="${CSS.escape(label)}"]`);
+                if (sw) sparkGlimmer(sw);
+              }
+            }} />
+        )}
+        <span className="k-mod-text">
+          <button type="button" className={"k-mod-name" + (disambig ? " same-name" : "")}
+            data-mod-key={r.key}
+            aria-expanded={detailMod?.key === r.key}
+            aria-controls={detailMod?.key === r.key ? MOD_DETAILS_ID : undefined}
+            title={disambig ? label : r.name !== r.id ? t("mods.list.nameWithId", { name: r.name, id: r.id }) : r.name}
+            // Enter or Space (a click with no pointer, detail 0): the focus goes into the panel, as from the More
+            // menu's Details, so the keyboard need not Tab past every row after it to reach it (Escape comes back);
+            // a pointer's click leaves the focus on the name
+            onClick={(e) => { if (e.detail === 0 && detailMod?.key !== r.key) openDetails(r.key); else toggleDetail(r.key); }}>
+            {disambig ? (
+              <>
+                <span className="k-mod-name-label">{base}</span>
+                <span className="k-mod-disambig k-mono" data-testid="mod-disambig"> ({disambig})</span>
+              </>
+            ) : base}
+          </button>
+          {(newLook || hasNoteLine) && (
+            <span className="k-mod-note">
+              {newLook && (
+                <span className="k-d6-mod-sub" title={verTitle}>
+                  {r.version && <code className="k-mono">{r.version}{replacedNote(r)}</code>}
+                  {r.version && (rowSide || !r.on || r.found) && <span className="k-d6-sub-dot" aria-hidden>·</span>}
+                  {r.found ? <span className="k-mod-where">{t("mods.order.gameFolder")}</span>
+                    : !r.on ? <span>{t("newLook.disabled")}</span>
+                    : rowSide ? <span>{rowSide}</span> : null}
+                </span>
+              )}
+              {comp && (
+                <button
+                  type="button"
+                  className={"k-mod-companion-pill" + (!r.on || r.companionOptedOut ? " off" : "") + (compIssue ? ` tone-${compIssue.tone}` : "")}
+                  data-testid="paired-companion-badge"
+                  title={t("companions.pairedBadgeTitle", { id: `${comp.kind}:${comp.id}` })}
+                  onClick={() => { if (detailMod?.key !== r.key) openDetails(r.key); else toggleDetail(r.key); }}>
+                  {r.companionOptedOut ? t("companions.pairedBadgeOff") : t("companions.pairedBadge")}
+                </button>
+              )}
+              {!newLook && r.lib && <UpdateBadge status={rowUpdate} installed={r.entry?.version}
+                onUse={loaded ? (ref) => mods.setVersion(r, ref.version, ref.hash) : undefined} />}
+              {comp && compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version}
+                onUse={loaded ? (ref) => mods.setVersion(comp, ref.version, ref.hash) : undefined} />}
+              {!newLook && r.found && <span className="k-mod-where">{t("mods.order.gameFolder")}</span>}
+              {r.note && <span className={`k-tone-${r.note.tone}`} title={r.note.title}>{r.note.text}</span>}
+              {r.age && r.age !== r.note && <span className={`k-tone-${r.age.tone}`} title={r.age.title}>{r.age.text}</span>}
+              {compIssue && <span className={`k-tone-${compIssue.tone}`} title={compIssue.title} data-testid="paired-companion-issue">{compIssue.text}</span>}
+              {/* a launcher page (`to`: Runtime, whose header tab may be hidden), else the browser (`url`) */}
+              {r.note?.link?.to ? <Link className="k-link" to={r.note.link.to} title={r.note.link.title}>{r.note.link.label}</Link> : r.note?.link && (
+                <button type="button" className="k-link" title={r.note.link.title}
+                  onClick={() => { const url = r.note?.link?.url; if (url) api.appOpenUrl(url).catch((e) => toast.error(e)); }}>
+                  {r.note.link.label}
+                </button>
+              )}
+              {compIssue?.link && (compIssue.link.to !== r.note?.link?.to || compIssue.link.url !== r.note?.link?.url) && (
+                compIssue.link.to ? <Link className="k-link" to={compIssue.link.to} title={compIssue.link.title}>{compIssue.link.label}</Link> : (
+                  <button type="button" className="k-link" title={compIssue.link.title}
+                    onClick={() => { const url = compIssue.link?.url; if (url) api.appOpenUrl(url).catch((e) => toast.error(e)); }}>
+                    {compIssue.link.label}
+                  </button>
+                )
+              )}
+              {restoreTarget && (
+                <button type="button" className="k-link" data-testid="companion-restore" onClick={() => mods.toggle(restoreTarget, true)}>
+                  {t("companions.turnOnTarget", { name: labelOf(restoreTarget) })}
+                </button>
+              )}
+              {r.greeneye && r.greeneye !== "unverified" && (
+                <button type="button" className="k-link" onClick={() => void offerGreeneye(qc, game, [{ kind: "greeneye", id: r.id, name: r.name }])}>
+                  {t("companions.retry")}
+                </button>
+              )}
+              {r.changed && (
+                <button type="button" className="k-link" disabled={!!busy || running} onClick={() => void takeChanged(r)}
+                  aria-label={t("mods.list.useChangedOf", { action: changedFilesLabel(), name: label })} title={t("mods.list.useChangedHint")}>
+                  {busy === r.key ? t("mods.list.takingOver") : changedFilesLabel()}
+                </button>
+              )}
+              {!r.changed && comp?.changed && (
+                <button type="button" className="k-link" disabled={!!busy || running} onClick={() => void takeChanged(comp)}
+                  aria-label={t("mods.list.useChangedOf", { action: changedFilesLabel(), name: fullLabelOf(comp) })} title={t("mods.list.useChangedHint")}>
+                  {busy === comp.key ? t("mods.list.takingOver") : changedFilesLabel()}
+                </button>
+              )}
+              {r.found?.fix && (
+                <button type="button" className="k-link" disabled={!!busy || !loaded} onClick={() => void fixFound(r)}
+                  aria-label={r.found.fix === "dropins" && r.found.kind ? t("mods.list.loadDropins", { kind: KIND_SHORT[r.found.kind] }) : t("mods.list.addNamed", { name: label })}
+                  title={r.found.fix === "dropins" && r.found.kind ? t("mods.list.loadDropinsHint", { kind: KIND_SHORT[r.found.kind] }) : t("mods.list.addHint")}>
+                  {busy === r.key ? t("mods.list.adding") : r.found.fix === "dropins" ? t("mods.list.loadThem") : t("mods.list.addIt")}
+                </button>
+              )}
+            </span>
+          )}
+        </span>
+        {newLook && rowHasUpdate && (!detailMod || availableUpdate(rowUpdate, r.entry?.version)) && (
+          <span className="k-d6-row-upd">
+            {detailMod ? (
+              <span className="k-d6-upd-arrow" title={t("mods.list.updates")}><ArrowUp size={15} aria-hidden /></span>
+            ) : (
+              <UpdateBadge status={rowUpdate} installed={r.entry?.version}
+                onUse={loaded ? (ref) => mods.setVersion(r, ref.version, ref.hash) : undefined} />
+            )}
+          </span>
+        )}
+        <span className="k-mod-kind" data-engine={r.kind ?? undefined}>
+          {r.kind && <Badge tone={KIND_TONE[r.kind]} title={KIND_NAME[r.kind]}>{KIND_SHORT[r.kind]}</Badge>}
+        </span>
+        {!newLook && <span className="k-mono k-mod-ver" title={verTitle}>{r.version ?? ""}{replacedNote(r)}</span>}
+        {newLook ? (
+          <span className="k-d6-row-actions">
+            {quickGear ? (
+              <button
+                type="button"
+                className="k-d6-row-gear"
+                aria-label={quickGear.label}
+                title={quickGear.label}
+                onClick={quickGear.run}
+              >
+                <SettingsIcon size={16} aria-hidden />
+              </button>
+            ) : <span className="k-d6-row-gear-gap" aria-hidden />}
+            <Menu key={pid} label={t("mods.list.moreFor", { name: label })} icon={<MoreHorizontal />} size="s" items={() => menu(r)} />
+          </span>
+        ) : (
+          <Menu key={pid} label={t("mods.list.moreFor", { name: label })} icon={<MoreHorizontal />} size="s" items={() => menu(r)} />
+        )}
+      </li>
+    );
+  };
   return (
-    <div className={"k-mods" + (visibleRows.length ? "" : " empty") + (selecting ? " selecting" : "")} onKeyDown={keys}>
+    <div className={"k-mods" + (visibleRows.length ? "" : " empty") + (selecting ? " selecting" : "") + (detailMod ? " has-detail" : "")} onKeyDown={keys}>
       <SfSelfHostedNotice profile={mods.profile} found={mods.found.data} />
       <EmlRNotice found={mods.found.data} />
       <ShroudlinkNotice game={game} mods={mods} />
       <ForeignClashNotice game={game} mods={mods} />
-      <div ref={barEl} className="k-mods-bar">
-        <canvas ref={fxEl} className="k-mods-fx" width={0} height={0} aria-hidden="true" />
-        {many && (
-          <div className="k-mods-find">
-            <WellInput label={t("mods.list.filter")} compact value={text} onChange={(e) => setText(e.target.value)} onClear={() => setText("")} wellStyle={{ flex: "1 1 130px", maxWidth: 250 }}
-              note={text || kind || sideNow ? `${shown.length}/${visibleRows.length}` : undefined} />
-            {kinds.length > 1 && (
-              <Select aria-label={t("mods.list.kind")} className="k-mods-kind" value={kind} onChange={(v) => setKind(v as ModKind | "")}
-                options={[{ value: "", label: t("mods.list.everyKind") }, ...kinds.map((k) => ({ value: k, label: KIND_SHORT[k] }))]} />
-            )}
+      {newLook ? (
+        <div className={"k-d6-load-top" + (detailMod && (searchExpanded || text) ? " searching" : "")}>
+          <div className="k-d6-load-head">
+            <div className="k-d6-load-titlewrap">
+              <h2 className="k-d6-load-title">{t("newLook.modsTitle")}</h2>
+              {visibleRows.length > 0 && (
+                <span className="k-d6-lit-count">{t("newLook.litCount", { on: mods.count.on, total: visibleRows.length })}</span>
+              )}
+            </div>
+            <div className="k-d6-load-tools">
+              {(!detailMod || searchExpanded || !!text) ? (
+                <div className="k-d6-search">
+                  <Search size={15} aria-hidden />
+                  <input
+                    ref={searchEl}
+                    type="search"
+                    value={text}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        if (text) setText("");
+                        else if (detailMod) { setSearchExpanded(false); requestAnimationFrame(() => barEl.current?.parentElement?.querySelector<HTMLButtonElement>(".k-d6-search-open")?.focus()); }
+                      }
+                    }}
+                    placeholder={t("newLook.searchMods")}
+                    aria-label={t("mods.list.filter")}
+                    onChange={(e) => setText(e.target.value)}
+                    onBlur={() => { if (!text) setSearchExpanded(false); }}
+                  />
+                  {text && (
+                    <button type="button" className="k-d6-search-clear" aria-label={t("mods.list.clear")} onClick={() => { setText(""); searchEl.current?.focus(); }}>
+                      <X size={13} aria-hidden />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <button type="button" className="k-d6-tool-btn icon k-d6-search-open" aria-label={t("mods.list.filter")} title={t("newLook.searchMods")} onClick={() => setSearchExpanded(true)}>
+                  <Search size={16} aria-hidden />
+                </button>
+              )}
+              {kinds.length > 1 && (
+                <label className={"k-d6-tool-btn icon k-d6-kind" + (kind ? " active" : "")} title={kind ? KIND_SHORT[kind] : t("mods.list.kind")}>
+                  <SlidersHorizontal size={16} aria-hidden />
+                  <Select aria-label={t("mods.list.kind")} className="k-mods-kind" value={kind} onChange={(v) => setKind(v as ModKind | "")}
+                    options={[{ value: "", label: t("mods.list.everyKind") }, ...kinds.map((k) => ({ value: k, label: KIND_SHORT[k] }))]} />
+                </label>
+              )}
+              <button
+                type="button"
+                className={"k-d6-tool-btn" + (detailMod ? " icon" : "")}
+                aria-label={t("mods.list.addMods")}
+                disabled={!api.isTauri() && !nexus}
+                title={api.isTauri() ? t("mods.list.addModsHint") : nexus ? t("mods.list.catalog") : t("mods.list.needsDesktop")}
+                onClick={() => api.isTauri() ? void pick() : navigate("/catalog")}
+              >
+                <Plus size={16} aria-hidden />
+                {!detailMod && <span>{t("newLook.addShort")}</span>}
+              </button>
+            </div>
           </div>
-        )}
-        <div ref={actsEl} className="k-mods-acts">
-          {BAR_ORDER.filter((l) => inline.includes(l)).map((l) => <span key={l} className="k-mods-act" data-link={l}>{barLink(l)}</span>)}
-          <FolderNotesButton gameId={game.id} />
-          <RecentAddsButton />
-          <button type="button" className="k-link" disabled={!api.isTauri()} title={api.isTauri() ? t("mods.list.addModsHint") : t("mods.list.needsDesktop")} onClick={() => void pick()}>{t("mods.list.addMods")}</button>
-          {moreItems.length > 0 && <Menu label={moreName} icon={<><MoreHorizontal /><MoreDot inMenu={inMenu.length} /></>} buttonClass="k-mods-more" size="s" items={moreItems} />}
+          <div ref={barEl} className="k-mods-bar k-d6-subbar">
+            <canvas ref={fxEl} className="k-mods-fx" width={0} height={0} aria-hidden="true" />
+            {detailMod && sides.length > 1 ? (
+              <Select className="k-d6-side-select" aria-label={t("mods.list.sideFilter")} value={sideNow}
+                onChange={(v) => setSide(v as RowSide | "")} options={[
+                  { value: "", label: `${t("mods.list.sideAll")} · ${named.length}` },
+                  ...sides.map((v) => ({ value: v, label: `${t(SIDE_WORD[v])} · ${sideCount[v]}` })),
+                ]} />
+            ) : (
+              <SideChips present={sides} counts={sideCount} total={named.length} value={sideNow} onChange={(v) => setSide(v as RowSide | "")} className="k-d6-sides" />
+            )}
+            <div ref={actsEl} className="k-mods-acts">
+              {inline.map((l) => <span key={l} className="k-mods-act" data-link={l}>{barLink(l)}</span>)}
+              <FolderNotesButton gameId={game.id} />
+              <RecentAddsButton />
+              {moreItems.length > 0 && <Menu label={moreName} icon={<><MoreHorizontal /><MoreDot inMenu={inMenu.length} /></>} buttonClass="k-mods-more k-d6-more-btn" size="s" items={moreItems} />}
+            </div>
+            <div ref={measureEl} className="k-mods-measure" aria-hidden="true">
+              {links.map((l) => <span key={l} className="k-link" data-link={l}>{linkText(l)}</span>)}
+            </div>
+          </div>
         </div>
-        <div ref={measureEl} className="k-mods-measure" aria-hidden="true">
-          {links.map((l) => <span key={l} className="k-link" data-link={l}>{linkText(l)}</span>)}
-        </div>
-      </div>
-      {many && <SideChips present={sides} counts={sideCount} total={named.length} value={sideNow} onChange={(v) => setSide(v as RowSide | "")} />}
+      ) : (
+        <>
+          <div ref={barEl} className="k-mods-bar">
+            <canvas ref={fxEl} className="k-mods-fx" width={0} height={0} aria-hidden="true" />
+            {many && (
+              <div className="k-mods-find">
+                <WellInput label={t("mods.list.filter")} compact value={text} onChange={(e) => setText(e.target.value)} onClear={() => setText("")} wellStyle={{ flex: "1 1 130px", maxWidth: 250 }}
+                  note={text || kind || sideNow ? `${shown.length}/${visibleRows.length}` : undefined} />
+                {kinds.length > 1 && (
+                  <Select aria-label={t("mods.list.kind")} className="k-mods-kind" value={kind} onChange={(v) => setKind(v as ModKind | "")}
+                    options={[{ value: "", label: t("mods.list.everyKind") }, ...kinds.map((k) => ({ value: k, label: KIND_SHORT[k] }))]} />
+                )}
+              </div>
+            )}
+            <div ref={actsEl} className="k-mods-acts">
+              {BAR_ORDER.filter((l) => inline.includes(l)).map((l) => <span key={l} className="k-mods-act" data-link={l}>{barLink(l)}</span>)}
+              <FolderNotesButton gameId={game.id} />
+              <RecentAddsButton />
+              <button type="button" className="k-link" disabled={!api.isTauri()} title={api.isTauri() ? t("mods.list.addModsHint") : t("mods.list.needsDesktop")} onClick={() => void pick()}>{t("mods.list.addMods")}</button>
+              {moreItems.length > 0 && <Menu label={moreName} icon={<><MoreHorizontal /><MoreDot inMenu={inMenu.length} /></>} buttonClass="k-mods-more" size="s" items={moreItems} />}
+            </div>
+            <div ref={measureEl} className="k-mods-measure" aria-hidden="true">
+              {links.map((l) => <span key={l} className="k-link" data-link={l}>{linkText(l)}</span>)}
+            </div>
+          </div>
+          {many && <SideChips present={sides} counts={sideCount} total={named.length} value={sideNow} onChange={(v) => setSide(v as RowSide | "")} />}
+        </>
+      )}
       {undoHere && (
         <div className={"k-mods-undo" + (undoHere.warn ? " k-mods-companion" : "")} role="status" data-testid={undoHere.warn ? "companion-off-notice" : undefined}>
           <span className="k-mods-undo-text">{undoHere.text}</span>
@@ -811,135 +1146,22 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
         </div>
       ) : (
         <div className={"k-mods-body" + (detailMod ? " has-detail" : "")}>
-          <ul ref={listEl} className="k-mods-list" aria-label={t("mods.list.mods")}>
-            {shown.map((r) => {
-              const base = rowBaseLabel(r);
-              const label = labelOf(r);
-              const kindOf = rowKind(r);
-              const disambig = kindOf && isCrossEngineSameName(r, sharedNames) ? engineIdLabel(kindOf, r.id) : null;
-              const restoreTarget = r.restoreTarget && loaded ? mods.rows.find((x) => x.key === r.restoreTarget!.key && !x.on) ?? null : null;
-              const comp = r.pairedCompanion ?? null;
-              const compIssue = comp ? companionIssueNote(r, comp) : null;
-              const compUpdate = comp?.lib ? statusOf(updates.data, comp.kind, comp.id) : undefined;
-              const compUpdateNoticeable = !!(comp?.lib && noticeable(compUpdate, comp.entry?.version));
-              const hasNoteLine = !!(r.found || r.note || r.age || restoreTarget || comp || (r.lib && noticeable(statusOf(updates.data, r.kind, r.id), r.entry?.version)));
-              const verTitle = comp?.version
-                ? t("companions.pairedVersion", { version: r.version ?? "", companionVersion: comp.version })
-                : (r.lib?.versions.length ?? 0) > 1
-                  ? t("mods.list.versionsInLibrary", { count: r.lib!.versions.length })
-                  : r.version ?? undefined;
-              return (
-              <li key={r.key}
-                className={"k-mod" + (r.on ? " on" : "") + (r.found ? " found" : "") + (comp ? " paired" : "") + (r === shown[foundStart] && foundStart > 0 ? " first-found" : "") + (sel.keys.includes(r.key) ? " picked" : "") + (detailMod?.key === r.key ? " inspected" : "")}
-                data-kind={r.kind ?? undefined}
-                data-companion-key={comp?.key}
-                onClick={(e) => {
-                  if ((e.target as HTMLElement).closest("button, a, input, select, textarea, [role='switch'], [role='checkbox'], [role='menu'], [role='menuitem'], [role='dialog'], [data-k-menu]")) return;
-                  if (typeof window !== "undefined" && window.getSelection()?.toString()) return;
-                  toggleDetail(r.key);
-                }}>
-                <button type="button" role="checkbox" className="k-mod-check" aria-checked={sel.keys.includes(r.key)} aria-label={t("mods.list.select", { name: label })}
-                  title={t("mods.list.selectHint")}
-                  onClick={(e) => choose(r.key, e.shiftKey)}
-                  onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); choose(r.key, e.shiftKey); } }}>
-                  {sel.keys.includes(r.key) && <Check aria-hidden strokeWidth={3} />}
-                </button>
-                {r.found ? (
-                  <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} /></span>
-                ) : (
-                  <IconSwitch kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} on={r.on} name={label} disabled={!loaded}
-                    title={loaded ? undefined : t("mods.list.loadProfileFirst")} onChange={(on) => mods.toggle(r, on)} />
+          <ul ref={listEl} className="k-mods-list" aria-label={t("mods.list.mods")}
+            onFocus={(event) => {
+              // Returning from a row menu can leave the button visible but clip the row.
+              const row = event.target.closest<HTMLElement>("li.inspected");
+              const list = event.currentTarget;
+              if (row) keepRowWhole(list, row, list.parentElement?.querySelector(".k-mod-detail") ?? null);
+            }}>
+            {virtualize ? (
+              <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+                {virtualizer.getVirtualItems().map((vi) =>
+                  renderModRow(shown[vi.index], { position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vi.start}px)` }, vi.index),
                 )}
-                <span className="k-mod-text">
-                  <button type="button" className={"k-mod-name" + (disambig ? " same-name" : "")}
-                    data-mod-key={r.key}
-                    aria-expanded={detailMod?.key === r.key}
-                    aria-controls={detailMod?.key === r.key ? MOD_DETAILS_ID : undefined}
-                    title={disambig ? label : r.name !== r.id ? t("mods.list.nameWithId", { name: r.name, id: r.id }) : r.name}
-                    // Enter or Space (a click with no pointer, detail 0): the focus goes into the panel, as from the More
-                    // menu's Details, so the keyboard need not Tab past every row after it to reach it (Escape comes back);
-                    // a pointer's click leaves the focus on the name
-                    onClick={(e) => { if (e.detail === 0 && detailMod?.key !== r.key) openDetails(r.key); else toggleDetail(r.key); }}>
-                    {disambig ? (
-                      <>
-                        <span className="k-mod-name-label">{base}</span>
-                        <span className="k-mod-disambig k-mono" data-testid="mod-disambig"> ({disambig})</span>
-                      </>
-                    ) : base}
-                  </button>
-                  {hasNoteLine && (
-                    <span className="k-mod-note">
-                      {comp && (
-                        <button
-                          type="button"
-                          className={"k-mod-companion-pill" + (!r.on || r.companionOptedOut ? " off" : "") + (compIssue ? ` tone-${compIssue.tone}` : "")}
-                          data-testid="paired-companion-badge"
-                          title={t("companions.pairedBadgeTitle", { id: `${comp.kind}:${comp.id}` })}
-                          onClick={() => { if (detailMod?.key !== r.key) openDetails(r.key); else toggleDetail(r.key); }}>
-                          {r.companionOptedOut ? t("companions.pairedBadgeOff") : t("companions.pairedBadge")}
-                        </button>
-                      )}
-                      {r.lib && <UpdateBadge status={statusOf(updates.data, r.kind, r.id)} installed={r.entry?.version}
-                        onUse={loaded ? (ref) => mods.setVersion(r, ref.version, ref.hash) : undefined} />}
-                      {comp && compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version}
-                        onUse={loaded ? (ref) => mods.setVersion(comp, ref.version, ref.hash) : undefined} />}
-                      {r.found && <span className="k-mod-where">{t("mods.order.gameFolder")}</span>}
-                      {r.note && <span className={`k-tone-${r.note.tone}`} title={r.note.title}>{r.note.text}</span>}
-                      {r.age && r.age !== r.note && <span className={`k-tone-${r.age.tone}`} title={r.age.title}>{r.age.text}</span>}
-                      {compIssue && <span className={`k-tone-${compIssue.tone}`} title={compIssue.title} data-testid="paired-companion-issue">{compIssue.text}</span>}
-                      {/* a launcher page (`to`: Runtime, whose header tab may be hidden), else the browser (`url`) */}
-                      {r.note?.link?.to ? <Link className="k-link" to={r.note.link.to} title={r.note.link.title}>{r.note.link.label}</Link> : r.note?.link && (
-                        <button type="button" className="k-link" title={r.note.link.title}
-                          onClick={() => { const url = r.note?.link?.url; if (url) api.appOpenUrl(url).catch((e) => toast.error(e)); }}>
-                          {r.note.link.label}
-                        </button>
-                      )}
-                      {compIssue?.link && (compIssue.link.to !== r.note?.link?.to || compIssue.link.url !== r.note?.link?.url) && (
-                        compIssue.link.to ? <Link className="k-link" to={compIssue.link.to} title={compIssue.link.title}>{compIssue.link.label}</Link> : (
-                          <button type="button" className="k-link" title={compIssue.link.title}
-                            onClick={() => { const url = compIssue.link?.url; if (url) api.appOpenUrl(url).catch((e) => toast.error(e)); }}>
-                            {compIssue.link.label}
-                          </button>
-                        )
-                      )}
-                      {restoreTarget && (
-                        <button type="button" className="k-link" data-testid="companion-restore" onClick={() => mods.toggle(restoreTarget, true)}>
-                          {t("companions.turnOnTarget", { name: labelOf(restoreTarget) })}
-                        </button>
-                      )}
-                      {r.greeneye && r.greeneye !== "unverified" && (
-                        <button type="button" className="k-link" onClick={() => void offerGreeneye(qc, game, [{ kind: "greeneye", id: r.id, name: r.name }])}>
-                          {t("companions.retry")}
-                        </button>
-                      )}
-                      {r.changed && (
-                        <button type="button" className="k-link" disabled={!!busy || running} onClick={() => void takeChanged(r)}
-                          aria-label={t("mods.list.useChangedOf", { action: changedFilesLabel(), name: label })} title={t("mods.list.useChangedHint")}>
-                          {busy === r.key ? t("mods.list.takingOver") : changedFilesLabel()}
-                        </button>
-                      )}
-                      {!r.changed && comp?.changed && (
-                        <button type="button" className="k-link" disabled={!!busy || running} onClick={() => void takeChanged(comp)}
-                          aria-label={t("mods.list.useChangedOf", { action: changedFilesLabel(), name: fullLabelOf(comp) })} title={t("mods.list.useChangedHint")}>
-                          {busy === comp.key ? t("mods.list.takingOver") : changedFilesLabel()}
-                        </button>
-                      )}
-                      {r.found?.fix && (
-                        <button type="button" className="k-link" disabled={!!busy || !loaded} onClick={() => void fixFound(r)}
-                          aria-label={r.found.fix === "dropins" && r.found.kind ? t("mods.list.loadDropins", { kind: KIND_SHORT[r.found.kind] }) : t("mods.list.addNamed", { name: label })}
-                          title={r.found.fix === "dropins" && r.found.kind ? t("mods.list.loadDropinsHint", { kind: KIND_SHORT[r.found.kind] }) : t("mods.list.addHint")}>
-                          {busy === r.key ? t("mods.list.adding") : r.found.fix === "dropins" ? t("mods.list.loadThem") : t("mods.list.addIt")}
-                        </button>
-                      )}
-                    </span>
-                  )}
-                </span>
-                <span className="k-mod-kind">{r.kind && <Badge tone={KIND_TONE[r.kind]} title={KIND_NAME[r.kind]}>{KIND_SHORT[r.kind]}</Badge>}</span>
-                <span className="k-mono k-mod-ver" title={verTitle}>{r.version ?? ""}{replacedNote(r)}</span>
-                <Menu key={pid} label={t("mods.list.moreFor", { name: label })} icon={<MoreHorizontal />} size="s" items={menu(r)} />
-              </li>
-              );
-            })}
+              </div>
+            ) : (
+              shown.map((r) => renderModRow(r))
+            )}
             {!shown.length && <li className="k-mods-none">{t("mods.list.noMatch")}</li>}
           </ul>
           {detailMod && (
@@ -947,9 +1169,14 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               row={detailMod}
               rows={mods.rows}
               previewWarnings={mods.preview.data?.warnings}
-              updateStatus={statusOf(updates.data, detailMod.kind, detailMod.id)}
+              updateStatus={updateOf(detailMod.kind, detailMod.id)}
               nexusEnabled={nexus}
               actions={detailActions(detailMod)}
+              inspector={newLook ? {
+                settings: quickSettings(detailMod),
+                menu: () => menu(detailMod, true),
+                onUse: loaded ? (ref) => mods.setVersion(detailMod, ref.version, ref.hash) : undefined,
+              } : undefined}
               companion={detailCompanion(detailMod)}
               folders={offerOf(detailMod)}
               onClose={() => closeDetails(true)}
