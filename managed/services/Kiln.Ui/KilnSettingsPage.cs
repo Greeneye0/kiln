@@ -47,6 +47,18 @@ internal static class SettingsOwners
     /// <summary>An owner's id for a mod: its mod id, unless that is one of Kiln's own owners' ("kiln", "graphics").</summary>
     internal static string IdOf(string modId) => modId is KilnId or GraphicsId ? "mod:" + modId : modId;
 
+    /// <summary>The Settings directory's owner id for the mod <paramref name="modId"/> when it has a form in Settings
+    /// (a typed config, a page of its own, an action row, or an EMF setting), else null. Never matches Kiln's own built-in
+    /// owners ("kiln", "graphics") nor an unresolvable owner id (such as "mod:kiln"). Any thread.</summary>
+    internal static string? ModOwnerId(string modId)
+    {
+        if (string.IsNullOrEmpty(modId) || modId == KilnId || modId.StartsWith("mod:", StringComparison.Ordinal)) return null;
+        if (HasKiln(modId)) return IdOf(modId);
+        return EmfSettingsStore.Get(modId) is { Defs.Count: > 0 } emf && string.Equals(emf.Id, modId, StringComparison.Ordinal)
+            ? IdOf(emf.Id)
+            : null;
+    }
+
     /// <summary>The mods with something in Settings: a typed config, a page of their own, an action row.</summary>
     internal static IReadOnlyList<string> ModIds()
     {

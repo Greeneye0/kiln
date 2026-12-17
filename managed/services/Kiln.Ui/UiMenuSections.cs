@@ -287,11 +287,11 @@ public static unsafe partial class Ui
     {
         if (string.IsNullOrWhiteSpace(modId))
         {
-            KilnShell.Request(ShellSection.Settings);  // the directory of owners
+            KilnShell.Request(ShellSection.Settings, PageSettings.DirectoryTarget);  // the directory of owners
             return true;
         }
-        if (!SettingsOwners.Has(modId)) return false;
-        KilnShell.Request(ShellSection.Settings, "owner:" + SettingsOwners.IdOf(modId));  // the owner is checked again on the render thread: the mod may unload before
+        if (SettingsOwners.ModOwnerId(modId) is not { } ownerId) return false;
+        KilnShell.Request(ShellSection.Settings, "owner:" + ownerId);  // the owner is checked again on the render thread: the mod may unload before
         return true;
     }
 }

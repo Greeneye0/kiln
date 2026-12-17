@@ -447,6 +447,7 @@ internal static partial class KilnShell
         Nav.SetListed(ShellSection.Commands, false);  // the main menu's rail
         Nav.SetListed(ShellSection.Hud, false);
         SetForTests(open: false);
+        Volatile.Write(ref _request, null);
         Nav.ForgetRoutesForTests();
         Motion.Stop();
     }

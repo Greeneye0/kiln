@@ -469,8 +469,17 @@ internal sealed partial class PageSettings : IKilnPage
             hints.Add(ShellHintAction.Search, KilnText.T("shell.hints.search"));
     }
 
+    /// <summary>Target for <see cref="Open"/> that opens the Settings directory (popping any open owner form).</summary>
+    internal const string DirectoryTarget = "directory";
+
     public bool Open(string target, ShellPageContext ctx)
     {
+        if (target == DirectoryTarget)
+        {
+            _carried = null;
+            if (ctx.Route.Length > 0) ctx.PopToRoot();
+            return true;
+        }
         if (!target.StartsWith("owner:", StringComparison.Ordinal)) return false;
         var id = target[6..];
         _carried = null;  // from another page: the form shows all of it
