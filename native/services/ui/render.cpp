@@ -27,6 +27,7 @@
 #include "faces.h"
 #include "gpu_frames.h"
 #include "scene_surface.h"
+#include "mesh_glow.h"
 #include "ui.h"
 
 namespace kui {
@@ -392,10 +393,13 @@ const KilnRenderApi kTable = {
     &kui::gpu_frames::query,  // v8 (0.2.0-dev.32.17): the GPU frame clock (gpu_frames.cpp)
     // 0.2.0-dev.33.3, appended without a version bump: scene surfaces (scene_surface.cpp)
     &kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene::clear, &kui::scene::status,
+    // 0.2.0-dev.33.10, appended without a version bump: held-weapon mesh glow (mesh_glow.cpp, kiln#325)
+    &kui::mglow::set, &kui::mglow::clear, &kui::mglow::clear_owner, &kui::mglow::status,
 };
 // kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
-static_assert(sizeof(kTable) == 352 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312,
-              "kiln.render v9 with scene surfaces (0.2.0-dev.33.3): 352 bytes");
+static_assert(sizeof(kTable) == 384 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
+              offsetof(KilnRenderApi, glow_set) == 352,
+              "kiln.render v9 with scene surfaces (33.3) and mesh glow (33.10): 384 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
@@ -487,9 +491,12 @@ KilnResult styled_text(ImDrawList* d, uint32_t id, float x, float y, const char*
 const void* render_table() { return &kTable; }
 
 void render_owner_retired(KilnOwner owner) {
-    std::lock_guard lk(g_mu);
-    if (std::erase_if(g_holders, [&](const Holder& x) { return owner && x.owner == owner; }))
-        g_render_demand.store(demand_locked(), std::memory_order_relaxed);
+    {
+        std::lock_guard lk(g_mu);
+        if (std::erase_if(g_holders, [&](const Holder& x) { return owner && x.owner == owner; }))
+            g_render_demand.store(demand_locked(), std::memory_order_relaxed);
+    }
+    mglow::clear_owner(owner);
 }
 bool render_camera(krender::Camera* out) { return out && math_camera(out); }
 void render_surface_demand(uint32_t surfaces) {

@@ -12,11 +12,13 @@ internal static unsafe class VisualsCaps
     public const string Glider = Visuals.GliderCapability;
     public const string Sync = Visuals.SyncCapability;
     public const string Colors = Visuals.ColorsCapability;
+    public const string HeldGlow = Visuals.HeldGlowCapability;
 
     internal static readonly ServiceCapRows Rows = new(Service, Report, everySteps: 300);
 
     internal static bool EquipmentOn => VisualsRuntime.IsEquipmentAvailable();
     internal static bool GliderOn => VisualsRuntime.IsGliderAvailable();
+    internal static bool HeldGlowOn => VisualsRuntime.IsHeldGlowAvailable();
 
     internal static void Require(string capability)
     {
@@ -25,6 +27,7 @@ internal static unsafe class VisualsCaps
         if (capability == Glider && GliderOn) return;
         if (capability == Sync && VisualsRuntime.IsSyncAvailable()) return;
         if (capability == Colors && VisualsRuntime.IsColorsAvailable()) return;
+        if (capability == HeldGlow && HeldGlowOn) return;
         throw ServiceCaps.Unavailable(capability);
     }
 
@@ -93,5 +96,28 @@ internal static unsafe class VisualsCaps
 
         ServiceCaps.Static(Sync, here && Network.Available, CapabilityReason.ServiceMissing,
             !here ? "kiln.visuals is not loaded" : "kiln.net is not available", Service, "kiln.net");
+
+        var isClient = Client.Available && Client.IsClient;
+        if (!isClient)
+        {
+            ServiceCaps.Static(HeldGlow, true, CapabilityReason.None, string.Empty, Service);
+        }
+        else if (VisualsGlowNative.Tail == null)
+        {
+            ServiceCaps.Static(HeldGlow, false, CapabilityReason.ServiceOlder,
+                "kiln.render is missing or older than 0.2.0-dev.33.10 (held-weapon mesh glow)", VisualsGlowNative.RenderService);
+        }
+        else if (VisualsGlowNative.TryStatus(out var gst))
+        {
+            var gdetail = VisualsGlowNative.DetailText(in gst);
+            ServiceCaps.Static(HeldGlow, gst.Available != 0, CapabilityReason.Faulted,
+                gdetail.Length > 0 ? gdetail : "kiln.render held-weapon mesh glow is unavailable on this client",
+                VisualsGlowNative.RenderService);
+        }
+        else
+        {
+            ServiceCaps.Static(HeldGlow, false, CapabilityReason.Faulted,
+                "kiln.render glow status could not be queried", VisualsGlowNative.RenderService);
+        }
     }
 }

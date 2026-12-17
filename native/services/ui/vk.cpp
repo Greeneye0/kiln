@@ -52,6 +52,7 @@
 #include "scene_surface.h"
 #include "faces.h"
 #include "fog_shader.h"
+#include "mesh_glow_shader.h"
 #include "chat_setting.h"
 #include "ui.h"
 #include "upscale.h"
@@ -200,8 +201,9 @@ struct Real {
     std::atomic<PFN_vkDestroySwapchainKHR> destroy_swapchain{nullptr};
     std::atomic<PFN_vkQueuePresentKHR> present{nullptr};
     std::atomic<PFN_vkCreateWin32SurfaceKHR> create_surface{nullptr};
-    std::atomic<PFN_vkCreateShaderModule> create_shader_module{nullptr};          // the fog shader patch (fog_shader.cpp)
+    std::atomic<PFN_vkCreateShaderModule> create_shader_module{nullptr};          // fog & mesh glow shader patches
     std::atomic<PFN_vkCreateComputePipelines> create_compute_pipelines{nullptr};
+    std::atomic<PFN_vkCreateGraphicsPipelines> create_graphics_pipelines{nullptr};
 } R;
 
 struct HookState {
@@ -217,10 +219,10 @@ struct HookState {
 static_assert(std::atomic<uintptr_t>::is_always_lock_free && std::atomic<uint64_t>::is_always_lock_free);
 HookState h_destroy_instance, h_gipa, h_gdpa, h_create_instance, h_create_device, h_destroy_device, h_get_queue,
     h_get_queue2, h_create_swapchain, h_destroy_swapchain, h_present, h_create_surface, h_create_shader_module,
-    h_create_compute_pipelines;
+    h_create_compute_pipelines, h_create_graphics_pipelines;
 HookState* const g_hooks[] = {&h_destroy_instance, &h_gipa, &h_gdpa, &h_create_instance, &h_create_device,
     &h_destroy_device, &h_get_queue, &h_get_queue2, &h_create_swapchain, &h_destroy_swapchain, &h_present, &h_create_surface,
-    &h_create_shader_module, &h_create_compute_pipelines};
+    &h_create_shader_module, &h_create_compute_pipelines, &h_create_graphics_pipelines};
 
 // Device-level functions Kiln calls itself (from the game device's vkGetDeviceProcAddr).
 struct DeviceFns {
@@ -1117,6 +1119,9 @@ KUI_VK_NOINLINE rtss_decl::Result VKAPI_CALL hk_create_shader_module(VkDevice de
 KUI_VK_NOINLINE rtss_decl::Result VKAPI_CALL hk_create_compute_pipelines(VkDevice dev, VkPipelineCache cache, uint32_t count,
                                                                        const VkComputePipelineCreateInfo* infos, const VkAllocationCallbacks* a,
                                                                        VkPipeline* out);
+KUI_VK_NOINLINE rtss_decl::Result VKAPI_CALL hk_create_graphics_pipelines(VkDevice dev, VkPipelineCache cache, uint32_t count,
+                                                                        const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* a,
+                                                                        VkPipeline* out);
 KUI_VK_NOINLINE rtss_decl::Result VKAPI_CALL hk_create_swapchain(VkDevice dev, const VkSwapchainCreateInfoKHR* ci, const VkAllocationCallbacks* a,
                                                                VkSwapchainKHR* out);
 KUI_VK_NOINLINE rtss_decl::Void VKAPI_CALL hk_destroy_swapchain(VkDevice dev, VkSwapchainKHR sc, const VkAllocationCallbacks* a);
@@ -1361,14 +1366,27 @@ VkResult VKAPI_CALL hk_create_surface(VkInstance inst, const VkWin32SurfaceCreat
 FogReal fog_real() {
     return {R.create_shader_module.load(), R.create_compute_pipelines.load(), R.gdpa.load()};
 }
+MeshGlowReal mesh_glow_real() {
+    return {R.create_shader_module.load(), R.create_graphics_pipelines.load(), R.gdpa.load()};
+}
 VkResult VKAPI_CALL hk_create_shader_module(VkDevice dev, const VkShaderModuleCreateInfo* info, const VkAllocationCallbacks* a,
                                             VkShaderModule* out) {
-    return fog_create_shader_module(fog_real(), dev, info, a, out);
+    if (mesh_glow_shader_on()) {
+        VkResult r = VK_SUCCESS;
+        if (mesh_glow_create_shader_module(mesh_glow_real(), dev, info, a, out, &r)) return r;
+    }
+    if (fog_shader_on()) return fog_create_shader_module(fog_real(), dev, info, a, out);
+    return R.create_shader_module.load()(dev, info, a, out);
 }
 VkResult VKAPI_CALL hk_create_compute_pipelines(VkDevice dev, VkPipelineCache cache, uint32_t count,
                                                 const VkComputePipelineCreateInfo* infos, const VkAllocationCallbacks* a,
                                                 VkPipeline* out) {
     return fog_create_compute_pipelines(fog_real(), dev, cache, count, infos, a, out);
+}
+VkResult VKAPI_CALL hk_create_graphics_pipelines(VkDevice dev, VkPipelineCache cache, uint32_t count,
+                                                 const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* a,
+                                                 VkPipeline* out) {
+    return mesh_glow_create_graphics_pipelines(mesh_glow_real(), dev, cache, count, infos, a, out);
 }
 
 void describe_patch(const void* target, char* out, size_t cap);
@@ -1759,6 +1777,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
     }
     graphics_after_present();  // Kiln's frame cap after the present (g_mu was released by guarded_draw)
     fog_shader_after_present();
+    mesh_glow_shader_after_present();
     return result;
 }
 
@@ -1787,6 +1806,10 @@ KUI_VK_RTSS_STUB(rtss_hk_create_compute_pipelines, VkResult,
                  (VkDevice dev, VkPipelineCache cache, uint32_t count, const VkComputePipelineCreateInfo* infos,
                   const VkAllocationCallbacks* a, VkPipeline* out),
                  hk_create_compute_pipelines)
+KUI_VK_RTSS_STUB(rtss_hk_create_graphics_pipelines, VkResult,
+                 (VkDevice dev, VkPipelineCache cache, uint32_t count, const VkGraphicsPipelineCreateInfo* infos,
+                  const VkAllocationCallbacks* a, VkPipeline* out),
+                 hk_create_graphics_pipelines)
 #endif
 
 PFN_vkVoidFunction swap_in(const char* name, PFN_vkVoidFunction real) {
@@ -1808,9 +1831,14 @@ PFN_vkVoidFunction swap_in(const char* name, PFN_vkVoidFunction real) {
     KUI_SWAP("vkCreateSwapchainKHR", create_swapchain, hk_create_swapchain)
     KUI_SWAP("vkDestroySwapchainKHR", destroy_swapchain, hk_destroy_swapchain)
     KUI_SWAP("vkQueuePresentKHR", present, hk_present)
-    if (fog_shader_on()) {  // the fog shader patch (kiln#203): only when it is on
+    if (fog_shader_on() || mesh_glow_shader_on()) {  // fog (#203) and held-weapon mesh glow (#325) shader patches
         KUI_SWAP("vkCreateShaderModule", create_shader_module, hk_create_shader_module)
+    }
+    if (fog_shader_on()) {
         KUI_SWAP("vkCreateComputePipelines", create_compute_pipelines, hk_create_compute_pipelines)
+    }
+    if (mesh_glow_shader_on()) {
+        KUI_SWAP("vkCreateGraphicsPipelines", create_graphics_pipelines, hk_create_graphics_pipelines)
     }
     return real;
 }
@@ -2111,13 +2139,20 @@ bool enable_hook(const PreparedHook& p) {
 // of what the patch needs installed, kept apart so that an installer which hooks only these two (with the overlay's drawing off)
 // can call it (kiln#203, DESIGN 8: not built, the owner chose overlay-only).
 void prepare_fog_shader_hooks(HMODULE vulkan, bool& attempted, std::vector<PreparedHook>& prepared) {
-    if (!fog_shader_on()) return;
+    if (!fog_shader_on() && !mesh_glow_shader_on()) return;
     auto P = [&](const char* n) { return reinterpret_cast<void*>(GetProcAddress(vulkan, n)); };
     hook(h_create_shader_module, P("vkCreateShaderModule"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_shader_module)),
          R.create_shader_module, "vkCreateShaderModule", attempted, prepared, false);
-    hook(h_create_compute_pipelines, P("vkCreateComputePipelines"),
-         reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_compute_pipelines)), R.create_compute_pipelines,
-         "vkCreateComputePipelines", attempted, prepared, false);
+    if (fog_shader_on()) {
+        hook(h_create_compute_pipelines, P("vkCreateComputePipelines"),
+             reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_compute_pipelines)), R.create_compute_pipelines,
+             "vkCreateComputePipelines", attempted, prepared, false);
+    }
+    if (mesh_glow_shader_on()) {
+        hook(h_create_graphics_pipelines, P("vkCreateGraphicsPipelines"),
+             reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_graphics_pipelines)), R.create_graphics_pipelines,
+             "vkCreateGraphicsPipelines", attempted, prepared, false);
+    }
 }
 
 }  // namespace

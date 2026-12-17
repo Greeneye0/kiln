@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.34, stable
+- Version: 0.1.35, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -80,6 +80,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.outlineSetDissolve` | Outline Set Dissolve | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetDissolve` | - |
 | `render.outlineSetDissolveEdge` | Outline Set Dissolve Edge | client | clientMain | internal | call | `ui.self_invisible` | `outline/SetDissolveEdge` | - |
 | `render.outlineInstance` | Outline Instance Lookup | client | clientMain | internal | call | `-` | `outline/Instance` | - |
+| `render.outlineMarkDirty` | Outline Mark Instance Dirty | client | clientMain | internal | call | `ui.mesh_glow` | `outline/MarkDirty` | - |
 | `render.passDeclareUse` | Render Pass Declare Resource Use | client | render | internal | call | `ui.world_faces.depth` | `upscale/client.DeclareUse` | - |
 | `render.passFlushBarriers` | Render Pass Flush Barriers | client | render | internal | call | `-` | `upscale/client.FlushBarriers` | - |
 | `render.cmdChunkAlloc` | Render Command Chunk Alloc | client | render | internal | call | `-` | `upscale/client.CmdChunkAlloc` | - |
@@ -534,6 +535,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `client.cursorTrace` | Client Cursor And Crosshair Trace | client | clientMain | internal | taps only | `-` | `client/CrosshairObserved` | crosshairObserved, cursorQueryObserved |
 | `render.outlinePalette0` | Outline Colour Palette Pass 0 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette0.Group1` | group1, group2 |
 | `render.outlinePalette1` | Outline Colour Palette Pass 1 | client | render | internal | taps only | `ui.world_outline` | `outline/Palette1.Group1` | group1, group2 |
+| `render.instanceUpload` | Render Instance Data Upload | client | render | internal | taps only | `ui.mesh_glow` | `outline/InstanceUpload` | upload |
 | `items.createPide` | Items: Create Pide | both | jobWorker | internal | taps only | `-` | `items/CreatePide` | pideSpawn, pideRarity |
 | `items.armorSlot` | Items: Armor Slot | both | jobWorker | internal | taps only | `items.gear.armor` | `items/ArmorSlot` | armorSlotBase, armorSlotEnd |
 | `gameplay.inventorySort` | Gameplay: Inventory Sort | both | jobWorker | internal | taps only | `-` | `gameplay/InventorySort` | sortTxReady, sortTake, sortPut |
@@ -1316,6 +1318,16 @@ Looks up a render model instance record by handle.
 - Stability: internal; capability: `-`
 - Parameters: renderer: opaquePtr (rcx), handle: u32 (edx), checked: bool (r8b)
 - Returns: `opaquePtr`
+
+### `render.outlineMarkDirty`
+
+Marks a render model instance dirty so the renderer re-packs and uploads its GPU instance record on the next frame.
+
+- Stable id: `0x00360265`
+- Symbol: `outline/MarkDirty` (client, clientMain, win64)
+- Stability: internal; capability: `ui.mesh_glow`
+- Parameters: renderer: opaquePtr (rcx), instance: opaquePtr (rdx), flags: u8 (r8b)
+- Returns: `void`
 
 ### `render.passDeclareUse`
 
@@ -6140,6 +6152,20 @@ Second outline palette colour conversion function (no parent function entry symb
 |---|---|---|---|---|---|---|
 | `group1` | `outline/Palette1.Group1` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
 | `group2` | `outline/Palette1.Group2` | modify | yes | `ui.world_outline` | rgba:u32 (edx) | rgba:u32 (edx) |
+
+### `render.instanceUpload`
+
+Render instance packer upload site (no parent function entry symbol in sigdb; anchored on outline/InstanceUpload).
+
+- Stable id: `0x00360266`
+- Symbol: `outline/InstanceUpload` (client, render, win64)
+- Stability: internal; capability: `ui.mesh_glow`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `upload` | `outline/InstanceUpload` | observe | yes | `ui.mesh_glow` | renderer:opaquePtr (r15), index:u32 (edx), instanceData:opaquePtr (r9) | - |
 
 ### `items.createPide`
 

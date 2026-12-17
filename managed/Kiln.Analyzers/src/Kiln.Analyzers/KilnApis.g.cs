@@ -619,7 +619,7 @@ internal static partial class KilnApis
         "M:Kiln.ItemInstanceDataExtensions.Get``1(Kiln.ItemInstanceRef,Kiln.InstanceKey{``0})", // ItemInstanceDataExtensions.Get<T>(ItemInstanceRef, InstanceKey<T>): via InstanceData.Use<T>(string, InstanceKey<T>)
         "M:Kiln.ItemInstanceDataExtensions.Has``1(Kiln.ItemInstanceRef,Kiln.InstanceKey{``0})", // ItemInstanceDataExtensions.Has<T>(ItemInstanceRef, InstanceKey<T>): via InstanceData.Use<T>(string, InstanceKey<T>)
         "M:Kiln.ItemInstanceDataExtensions.Remove``1(Kiln.ItemInstanceRef,Kiln.InstanceKey{``0})", // ItemInstanceDataExtensions.Remove<T>(ItemInstanceRef, InstanceKey<T>): via InstanceData.Use<T>(string, InstanceKey<T>)
-        "M:Kiln.ItemInstanceDataExtensions.Set``1(Kiln.ItemInstanceRef,Kiln.InstanceKey{``0},``0)", // ItemInstanceDataExtensions.Set<T>(ItemInstanceRef, InstanceKey<T>, T): via InstanceData.Use<T>(string, InstanceKey<T>)
+        "M:Kiln.ItemInstanceDataExtensions.Set``1(Kiln.ItemInstanceRef,Kiln.InstanceKey{``0},``0)", // ItemInstanceDataExtensions.Set<T>(ItemInstanceRef, InstanceKey<T>, T): via ItemInstanceDataExtensions.SetCore<T>(ItemInstanceRef, InstanceKey<T>, T, bool)
         "M:Kiln.ItemInstanceDataExtensions.TryGetUid(Kiln.ItemInstanceRef,Kiln.ItemUid@)", // ItemInstanceDataExtensions.TryGetUid(ItemInstanceRef, out ItemUid): via InstanceData.UseUids(string)
         "M:Kiln.ItemInstanceDataExtensions.TryGet``1(Kiln.ItemInstanceRef,Kiln.InstanceKey{``0},``0@)", // ItemInstanceDataExtensions.TryGet<T>(ItemInstanceRef, InstanceKey<T>, out T?): via InstanceData.Use<T>(string, InstanceKey<T>)
         "M:Kiln.ItemInstanceExtensions.Location(Kiln.ItemInstanceRef)", // ItemInstanceExtensions.Location(ItemInstanceRef): Services.RequireTickThread
@@ -1164,10 +1164,12 @@ internal static partial class KilnApis
         "M:Kiln.Villagers.remove_AppearedOrPresent(System.Action{Kiln.Villager})", // Villagers.AppearedOrPresent.remove: Services.RequireTickThread
         "M:Kiln.Visuals.Clear(Kiln.EntityId,Kiln.VisualSlot)", // Visuals.Clear(EntityId, VisualSlot): via VisualsRuntime.Clear(EntityId, VisualSlot)
         "M:Kiln.Visuals.ClearAll(Kiln.EntityId)", // Visuals.ClearAll(EntityId): via VisualsRuntime.ClearAll(EntityId)
+        "M:Kiln.Visuals.ClearHeldGlow(Kiln.EntityId)", // Visuals.ClearHeldGlow(EntityId): via VisualsRuntime.ClearHeldGlow(EntityId)
         "M:Kiln.Visuals.ClearItemColors(Kiln.ItemInstanceRef)", // Visuals.ClearItemColors(ItemInstanceRef): via VisualsItemColors.Clear(ItemInstanceRef)
         "M:Kiln.Visuals.ItemColors(Kiln.ItemInstanceRef)", // Visuals.ItemColors(ItemInstanceRef): via VisualsItemColors.Get(ItemInstanceRef)
         "M:Kiln.Visuals.Set(Kiln.EntityId,Kiln.VisualOverride)", // Visuals.Set(EntityId, VisualOverride): via VisualsRuntime.Set(EntityId, VisualOverride)
         "M:Kiln.Visuals.Set(Kiln.EntityId,System.ReadOnlySpan{Kiln.VisualOverride})", // Visuals.Set(EntityId, ReadOnlySpan<VisualOverride>): via VisualsRuntime.SetBatch(EntityId, ReadOnlySpan<VisualOverride>)
+        "M:Kiln.Visuals.SetHeldGlow(Kiln.EntityId,Kiln.WeaponGlow)", // Visuals.SetHeldGlow(EntityId, WeaponGlow): via VisualsRuntime.SetHeldGlow(EntityId, WeaponGlow)
         "M:Kiln.Visuals.SetItemColors(Kiln.ItemInstanceRef,Kiln.VisualColors)", // Visuals.SetItemColors(ItemInstanceRef, VisualColors): via VisualsItemColors.Set(ItemInstanceRef, VisualColors)
         "M:Kiln.Visuals.TryGetModelBounds(Kiln.GameModelRef,System.Numerics.Vector3@,System.Numerics.Vector3@)", // Visuals.TryGetModelBounds(GameModelRef, out Vector3, out Vector3): Services.RequireTickThread
         "M:Kiln.Voiceover.Narrate(Kiln.VoiceoverId,Kiln.UiText,System.UInt32,System.UInt32)", // Voiceover.Narrate(VoiceoverId, UiText?, uint, uint): via AudioRelay.Voice(byte, VoiceoverId, EntityId, WorldPosition?, EntityId, float)
@@ -1432,6 +1434,7 @@ internal static partial class KilnApis
         "P:Kiln.Visuals.Available=visuals.equipment", // [CapabilityGuard("visuals.equipment")]
         "P:Kiln.Visuals.ColorsAvailable=visuals.colors", // [CapabilityGuard("visuals.colors")]
         "P:Kiln.Visuals.GliderAvailable=visuals.glider", // [CapabilityGuard("visuals.glider")]
+        "P:Kiln.Visuals.HeldGlowAvailable=visuals.held_glow", // [CapabilityGuard("visuals.held_glow")]
         "P:Kiln.Water.Available=build.read,build.water,kiln.build,kiln.queries,queries.water", // [CapabilityGuard("build.water")]; via Kiln.Water.RawAvailable; via Kiln.Build.Available; via Kiln.Queries.WaterAvailable
         "P:Kiln.Water.LakesAvailable=kiln.queries,queries.water_lakes", // [CapabilityGuard("queries.water_lakes")]; via Kiln.QueriesNative.LakesAvailable
         "P:Kiln.World.Available=kiln.world", // WorldNative.T != null: Services.Get("kiln.world")

@@ -25,6 +25,7 @@ EXPECTED_HOOKS = (
     'hk_create_surface',
     'hk_create_shader_module',
     'hk_create_compute_pipelines',
+    'hk_create_graphics_pipelines',
 )
 
 EXPECTED_PROLOGUE = bytes.fromhex(

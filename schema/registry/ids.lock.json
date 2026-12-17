@@ -8872,7 +8872,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.34",
+      "version": "0.1.35",
       "since": "0.1.0",
       "history": [
         {
@@ -8979,6 +8979,9 @@
         },
         {
           "version": "0.1.34"
+        },
+        {
+          "version": "0.1.35"
         }
       ],
       "fields": {
@@ -25407,6 +25410,58 @@
               "checked": false,
               "reads": [
                 "config:opaquePtr@r8"
+              ],
+              "writes": []
+            }
+          ]
+        },
+        "render.outlineMarkDirty": {
+          "id": 613,
+          "since": "0.1.35",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "outline/MarkDirty",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "renderer:opaquePtr@rcx",
+            "instance:opaquePtr@rdx",
+            "flags:u8@r8b"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "render.instanceUpload": {
+          "id": 614,
+          "since": "0.1.35",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "outline/InstanceUpload",
+          "modes": [],
+          "taps": [
+            "upload"
+          ],
+          "thread": "render",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "upload",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "renderer:opaquePtr@r15",
+                "index:u32@edx",
+                "instanceData:opaquePtr@r9"
               ],
               "writes": []
             }

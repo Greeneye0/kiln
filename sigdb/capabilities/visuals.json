@@ -159,7 +159,7 @@
       "writes": [
         {
           "what": "Server-to-client kiln:visuals v1 snapshots, deltas, and ClearEntity messages written into client kiln.visuals under kiln.visuals.sync owner",
-          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1213"
+          "at": "managed/services/Kiln.Visuals/VisualsRuntime.cs:1221"
         }
       ],
       "api": [
@@ -171,7 +171,7 @@
       "evidence": [
         "managed/services/Kiln.Visuals/VisualsCapabilities.cs:13",
         "managed/services/Kiln.Visuals/VisualsWire.cs:23",
-        "managed/services/Kiln.Visuals/VisualsRuntime.cs:361"
+        "managed/services/Kiln.Visuals/VisualsRuntime.cs:364"
       ],
       "confidence": "checked",
       "note": "Internal kiln:visuals v1 (required: false) replication channel syncing winning server overrides to ready non-host Kiln clients"
@@ -458,6 +458,46 @@
       ],
       "confidence": "checked",
       "note": "A qualified draw call on the client matches the current client session, exact ECS profile, child, parent, template and model. Hosted worlds additionally verify both server incarnations. Static checks and host tests only."
+    },
+    "visuals.held_glow": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "managed",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "ui.mesh_glow",
+          "kiln.net"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Server-authoritative held-weapon mesh glows replicated over kiln:visuals_glow v1 (required: false) to ready Kiln clients and applied on the viewing client through kiln.render glow_set / glow_clear (ui.mesh_glow); no game ECS or save memory is written",
+          "at": "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:319"
+        }
+      ],
+      "api": [
+        "Visuals.HeldGlowCapability",
+        "Visuals.HeldGlowAvailable",
+        "Visuals.SetHeldGlow",
+        "Visuals.ClearHeldGlow",
+        "Visuals.EffectiveHeldGlow",
+        "Visuals.SetLocalHeldGlowPreview",
+        "Visuals.ClearLocalHeldGlowPreview",
+        "Visuals.HeldGlowChanged",
+        "WeaponGlow"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Visuals/VisualsCapabilities.cs:15",
+        "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:319",
+        "managed/services/Kiln.Visuals/VisualsGlowWire.cs:1",
+        "managed/services/Kiln.Visuals/Visuals.cs:258"
+      ],
+      "confidence": "checked",
+      "note": "Server-authoritative held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): available on dedicated servers so server mods can set/replicate glows to Kiln clients while vanilla clients join safely; on clients reflects kiln.render's ui.mesh_glow status."
     }
   }
 }

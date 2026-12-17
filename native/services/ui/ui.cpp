@@ -36,6 +36,7 @@
 #include "render_texture.h"
 #include "faces.h"
 #include "scene_surface.h"
+#include "mesh_glow.h"
 #include "gpu_frames.h"
 #include "native_images.h"
 #include "load_hook.h"
@@ -1030,6 +1031,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
              g_imgui_errors == imerr::Mode::Break ? "; with a debugger attached, Kiln breaks at each new one" : "");
     overlay_guard_start();
     fog_shader_start();  // kiln#203: the fog shader patch's switch and state files; its Vulkan hooks ride the overlay's install (vk.cpp)
+    mesh_glow_shader_start();  // kiln#325: held-weapon G-buffer shader patch; rides the overlay's Vulkan hooks (vk.cpp)
     vk_memory_check_start();  // the overlay's graphics-memory check: kiln.json ui.overlayMemoryCheck, KILN_UI_MEMORY_CHECK
     {
         // Kiln's own graphics tools: kiln.json "graphics" and what they step aside for (graphics.cpp)
@@ -1056,6 +1058,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     render_install();  // kiln.render's camera (screen drawing works without it)
     outline_init();    // kiln.render's outlines: what sigdb found; hooks only with the first request
     self_invisible_init();  // invisible players (0.2.0-dev.32.37): hide attached items on this client
+    mglow::init();          // held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): lazy hooks on first glow request
     info->on_ready = [](void*) {
         game_ready();
         preview_ready(g_api, g_owner);

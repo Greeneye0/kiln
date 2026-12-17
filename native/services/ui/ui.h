@@ -596,6 +596,14 @@ KilnResult graphics_status(KilnUiGraphicsStatus* out);     // any thread
 void fog_shader_start();  // plugin main, right after overlay_guard_start: kiln.json ui.fogPatch, KILN_FOG_PATCH, the state files
 bool fog_shader_on();     // the patch is on: vk.cpp hands the game its two hooks (never while Kiln's overlay hooks are off)
 
+// ---- mesh_glow_shader.cpp (kiln#325: held-weapon G-buffer shader patch; Vulkan hooks in mesh_glow_shader.h) ----
+void mesh_glow_shader_start();
+bool mesh_glow_shader_on();
+uint32_t mesh_glow_shaders_patched();
+bool mesh_glow_shader_offsets(uint32_t* member3_off, uint32_t* member4_off);
+bool mesh_glow_shader_watch_missed();
+std::string mesh_glow_shader_off_reason();
+
 // ---- upscale.cpp (phase B): declared in upscale.h, which needs the Vulkan headers ----
 
 // ---- vk.cpp ----

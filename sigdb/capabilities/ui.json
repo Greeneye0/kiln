@@ -417,8 +417,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1020",
-        "native/services/ui/ui.cpp:1118-1120",
+        "native/services/ui/ui.cpp:1021",
+        "native/services/ui/ui.cpp:1121-1123",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:419-422",
@@ -784,7 +784,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1119-1121",
+        "native/services/ui/ui.cpp:1122-1124",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:824-830"
@@ -1079,14 +1079,14 @@
         {
           "symbol": "render/client.CameraWritten",
           "mode": "observe",
-          "at": "native/services/ui/render.cpp:420"
+          "at": "native/services/ui/render.cpp:424"
         }
       ],
       "api": [
         "Render.WorldToScreen"
       ],
       "evidence": [
-        "native/services/ui/render.cpp:407-422"
+        "native/services/ui/render.cpp:411-426"
       ],
       "confidence": "checked",
       "note": "the game's camera read at render/client.CameraWritten for world-space drawing; the log line says read only"
@@ -1133,7 +1133,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:251-255"
+        "native/services/ui/ui.cpp:252-256"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -1837,7 +1837,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:251-255"
+        "native/services/ui/ui.cpp:252-256"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -2536,7 +2536,7 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:251-255"
+        "native/services/ui/ui.cpp:252-256"
       ],
       "confidence": "guess",
       "note": "kiln.ui's overlay parts (windows, draw lists); reported unavailable with the policy reason in safe idle; draws in Kiln's own overlay"
@@ -2562,7 +2562,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Ui/UiCapabilities.cs:252",
-        "native/services/ui/render.cpp:365"
+        "native/services/ui/render.cpp:366"
       ],
       "confidence": "checked",
       "note": "images over four-cornered areas in Kiln's overlay (kiln.render v6 image_quad), WorldDraw.Image's planes in the world; the camera is render.camera's row"
@@ -2649,6 +2649,69 @@
       ],
       "confidence": "guess",
       "note": "a through-walls outline's silhouette in the model's shape (reads the instance's pose and model only; kiln.render v5)"
+    },
+    "ui.mesh_glow": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "ui.mesh_glow"
+        ],
+        "capabilities": [
+          "kiln.ui",
+          "kiln.world",
+          "kiln.types"
+        ],
+        "constants": [
+          "outline/scene.renderer"
+        ],
+        "layouts": [
+          "keen::ecs::DespawnLink.parentEntityId",
+          "keen::ecs::SlotAttachmentBase.attachmentSlot",
+          "keen::ecs::ModelComponent.modelHandle",
+          "keen::AttachmentSlot@size"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "outline/InstanceUpload",
+          "mode": "steer",
+          "at": "native/services/ui/mesh_glow.cpp:393"
+        }
+      ],
+      "writes": [
+        {
+          "what": "23 unused zero-initialized bits of the transient stack RenderInstanceData (member 3 bits 8..23 RGB565 colour, member 4 bits 1..7 nonlinear HDR intensity) right before UploadInstance, plus Model_GBuffer_*GpuCulling2* fragment SPIR-V patched at vkCreateShaderModule/vkCreateGraphicsPipelines to decode those bits into exposure-compensated Fresnel emissive; CPU RenderInstance is only dirtied with outline/MarkDirty(flag 2)",
+          "via": [
+            "outline/InstanceUpload",
+            "outline/Instance",
+            "outline/MarkDirty"
+          ],
+          "constants": [
+            "outline/scene.renderer"
+          ],
+          "at": "native/services/ui/mesh_glow.cpp:152"
+        }
+      ],
+      "api": [
+        "KilnRenderApi.glow_set",
+        "KilnRenderApi.glow_clear",
+        "KilnRenderApi.glow_clear_owner",
+        "KilnRenderApi.glow_status"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/outline.json:118",
+        "native/services/ui/mesh_glow.cpp:152",
+        "native/services/ui/mesh_glow.cpp:393",
+        "native/services/ui/mesh_glow_shader.cpp:1",
+        "docs/re/client-render.md:427"
+      ],
+      "confidence": "checked",
+      "note": "held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): hooks install lazily on the first glow_set call; SPIR-V patching follows fog_shader's 4-layer safety (structural matcher, driver-refusal fallback, mesh-glow-patch.trying/.off crash marker, kiln.json ui.meshGlowPatch / KILN_MESH_GLOW_PATCH=0). Verified statically on 6 archived client builds (26430625..27410447) and spirv-val across all 1,516 KFC shaders; live in-game client check still pending."
     },
     "upscale.swap": {
       "kind": "sigdb-feature",

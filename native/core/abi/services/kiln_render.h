@@ -598,6 +598,41 @@ typedef struct KilnRenderSurfaceStatus {
     char detail[128];       /* why surfaces (or their depth) are off; "" when nothing is */
 } KilnRenderSurfaceStatus;  /* 160 bytes */
 
+/* ---- held-weapon mesh glow (0.2.0-dev.33.10, issue #325; ui.mesh_glow) ----
+ * Per-entity emissive glow rendered directly on the entity's held weapon mesh(es) (HandR / HandL visual attachments,
+ * including both blades of dual-wield daggers) in the game's Model_GBuffer_*GpuCulling2* fragment shaders via 23 unused
+ * bits of RenderInstanceData. Client presentation only: writes no game ECS components and leaves vanilla clients and
+ * saves untouched. Threads: any. */
+enum {
+    KILN_RENDER_GLOW_FLAG_NONE = 0u,
+};
+
+typedef struct KilnRenderGlow {
+    uint32_t size;          /* sizeof(KilnRenderGlow) = 32 */
+    KilnEntity entity;      /* owning character entity (player or NPC); must be nonzero */
+    uint32_t rgb;           /* 0x00RRGGBB sRGB tint colour (top byte must be 0) */
+    float intensity;        /* finite > 0 HDR radiance scale (1.0 standard; up to 16.0 in the shader) */
+    float pulse_speed;      /* finite >= 0 cycles per second (0 = steady) */
+    float pulse_min_factor; /* finite in [0, 1] minimum intensity fraction at pulse trough */
+    uint32_t flags;         /* KILN_RENDER_GLOW_FLAG_* (must be 0) */
+    uint32_t reserved;      /* 0 */
+} KilnRenderGlow;           /* 32 bytes */
+
+typedef struct KilnRenderGlowStatus {
+    uint32_t size;            /* set to sizeof(KilnRenderGlowStatus) before calling */
+    uint8_t available;        /* 1: mesh glow is available on this client; 0: detail says why */
+    uint8_t shader_on;        /* 1: Vulkan Model_GBuffer shader patcher is enabled */
+    uint8_t tap_installed;    /* 1: RenderInstanceData upload tap is installed */
+    uint8_t staged;           /* 1: client ECS stages are active */
+    uint32_t shaders_patched; /* Model_GBuffer fragment shader pipelines patched so far */
+    uint32_t targets;         /* distinct owning entities with a live glow */
+    uint32_t applied;         /* weapon render instances currently glowing */
+    uint32_t reserved;
+    uint64_t uploads;         /* RenderInstanceData uploads injected by the tap */
+    uint64_t marks;           /* renderer MarkDirty calls made by Kiln */
+    char detail[152];         /* why mesh glow is off or faulted, NUL-terminated; "" when ready */
+} KilnRenderGlowStatus;       /* 192 bytes */
+
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
     KilnResult(KILN_CALL* status)(KilnRenderStatus* out);
@@ -739,6 +774,18 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* surface_release)(KilnHandle surface);
     KilnResult(KILN_CALL* surface_clear)(KilnOwner owner);
     KilnResult(KILN_CALL* surface_status)(KilnRenderSurfaceStatus* out);
+    /* ---- held-weapon mesh glow (0.2.0-dev.33.10, appended without a version bump: check
+     * header.size >= offsetof(KilnRenderApi, glow_status) + sizeof(void*) and non-NULL) ----
+     * glow_set: sets or updates this owner's glow for glow->entity. KILN_ERR_INVALID_ARGUMENT for bad size/entity/
+     *   colour/intensity/pulse/flags/reserved. KILN_ERR_REVOKED for a retired owner. KILN_ERR_UNAVAILABLE when the
+     *   client mechanism is off or faulted (glow_status says why).
+     * glow_clear: removes this owner's glow for entity (idempotent).
+     * glow_clear_owner: removes all glows of owner (also called automatically on owner retirement).
+     * glow_status: counts and availability detail. */
+    KilnResult(KILN_CALL* glow_set)(KilnOwner owner, const KilnRenderGlow* glow);
+    KilnResult(KILN_CALL* glow_clear)(KilnOwner owner, KilnEntity entity);
+    KilnResult(KILN_CALL* glow_clear_owner)(KilnOwner owner);
+    KilnResult(KILN_CALL* glow_status)(KilnRenderGlowStatus* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -759,8 +806,14 @@ static_assert(offsetof(KilnRenderApi, texture_status) == 240, "kiln.render v6 en
 static_assert(offsetof(KilnRenderApi, faces_create) == 248 && offsetof(KilnRenderApi, faces_status) == 296,
               "kiln.render v7 world faces are appended at 248 (v7 ends at 304 bytes)");
 static_assert(offsetof(KilnRenderApi, gpu_frames) == 304, "kiln.render v8's GPU frame clock is appended at 304 (312 bytes)");
-static_assert(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, surface_status) == 344 &&
-              sizeof(KilnRenderApi) == 352, "scene surfaces (0.2.0-dev.33.3) are appended at 312 (352 bytes)");
+static_assert(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, surface_status) == 344,
+              "scene surfaces (0.2.0-dev.33.3) are appended at 312");
+static_assert(offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, glow_status) == 376 &&
+              sizeof(KilnRenderApi) == 384, "held-weapon mesh glow (0.2.0-dev.33.10) is appended at 352 (384 bytes)");
+static_assert(sizeof(KilnRenderGlow) == 32 && offsetof(KilnRenderGlow, intensity) == 12 &&
+              offsetof(KilnRenderGlow, reserved) == 28, "KilnRenderGlow is 32 bytes");
+static_assert(sizeof(KilnRenderGlowStatus) == 192 && offsetof(KilnRenderGlowStatus, uploads) == 24 &&
+              offsetof(KilnRenderGlowStatus, detail) == 40, "KilnRenderGlowStatus is 192 bytes");
 static_assert(offsetof(KilnRenderSurface, center) == 8 && offsetof(KilnRenderSurface, texture) == 64 &&
               offsetof(KilnRenderSurface, depth_mode) == 104 && offsetof(KilnRenderSurface, replaces) == 120 &&
               sizeof(KilnRenderSurface) == 128, "KilnRenderSurface is 128 bytes");

@@ -423,3 +423,57 @@ were not mapped: the box is a fixed 1.2 m.
   it is given then was not read: presumably its `HighlightColor` index or 0). With "game-first" Kiln applies its groups
   in the first slice of the step only, so such a model, when it lies in a later slice, may show no outline while it
   fades ("mods-first" applies again in each slice). Seen in the game: not yet.
+
+## Held-weapon mesh glow (client 27410447)
+
+Client Steam build 27410447 (`enshrouded.exe` sha256 `189a2b130a91ebcd…`, hotfix 9) and archived clients 26430625..27234833.
+Static analysis (python capstone, `pefile`, KFC template/material/shader survey over all 1,516 SPIR-V modules in
+`enshrouded.kfc`, verified with `spirv-val --target-env vulkan1.2 --scalar-block-layout`). Used by `kiln.render`
+(`sigdb/symbols/client.d/outline.json`, feature `ui.mesh_glow`, `native/services/ui/mesh_glow*`) and `Kiln.Visuals`
+(`Visuals.SetHeldGlow` / `Visuals.ClearHeldGlow`, `kiln#325`, since 0.2.0-dev.33.10).
+
+### RenderInstanceData packing and unused bits [static] [data]
+- On client 27410447: `outline/SetGroups` = `0x114190`, `outline/Instance` = `0xf99a0`, `outline/MarkDirty` = `0xf9b50`
+  (`void(Renderer* rcx, void* inst rdx, uint8_t flags r8b)`), `outline/SceneSetGroups` = `0xf8410`
+  (`outline/scene.renderer` = `0x98`).
+- The per-instance GPU upload packer (`0x1173b0`, called on the render thread for dirty instances with flag bit `2`)
+  populates a 128-byte `keen::RenderInstanceData` struct on the stack (`[rsp+0x50]`) and calls `UploadInstance` at
+  `outline/InstanceUpload` = `0x117d18` (pattern starts at `0x117d01`, offset `+23`; matches uniquely on all six archived
+  client builds 26430625..27410447). At the call site, `r15` is `Renderer*`, `edx` is the instance index, and `r9` points
+  to the populated 128-byte `RenderInstanceData` on the stack.
+- An audit of all 74 graphics pipelines and all 1,516 SPIR-V shaders in `enshrouded.kfc` confirms 23 bits in
+  `RenderInstanceData` are zero-initialized by the packer and never read by any vanilla shader:
+  - Member 3 (`+40`, `highlightColorPaletteIndexTransparency`): bits `0..7` hold the highlight palette index, bits `24..31`
+    hold quantized transparency; **bits `8..23` (16 bits)** are unused (`RGB565`: B5 = bits `8..12`, G6 = bits `13..18`,
+    R5 = bits `19..23`).
+  - Member 4 (`+44`, flags): bit `0` is read by vertex/mesh shaders and left untouched; **bits `1..7` (7 bits)** are
+    unused (nonlinear HDR intensity `(u / 127)^2 * 16.0`, range `0..16`, `0` = glow off).
+- Because the mid-hook (`render.instanceUpload.tap_upload`) edits only the 23 unused bits of the transient stack buffer
+  immediately before `UploadInstance` without touching the 432-byte CPU `RenderInstance`, vanilla highlight groups (0..7),
+  transparency, dissolve, and Greeneye's groups 6/7 are completely unaffected.
+
+### G-buffer fragment shaders [data] [static]
+- All dynamic world weapon meshes draw through four distinct SPIR-V fragment shaders across 12 pipeline variants:
+  `Model_GBuffer_[DoubleSided_]GpuCulling2_{Instanced,Meshlet,MeshletEmulation_Instanced}`.
+- Each variant computes emissive output (`%emPhi`) and applies scene exposure compensation (`ubo[18][5]`, structurally
+  identified via `FMix(1.0, exposure, _)`). `native/services/ui/mesh_glow_patch.h` structurally matches these shaders
+  (verifying member 3 bits `8..23` and member 4 bits `1..7` are unread) and injects an exposure-compensated Fresnel
+  core+rim glow right after `%emPhi`:
+  `emissive += rgbLinear * (hdr * (0.35 + 0.65 * (1 - clamp(|dot(N, normalize(V))|, 0, 1))^2) * exposure)`.
+- Tested offline across all 1,516 SPIR-V modules in `C-27410447`: 1,502 rejected in the fast preamble, 2 billboard
+  G-buffer shaders rejected (`no_site`), and all 12/12 `Model_GBuffer_*GpuCulling2*` variants patched with
+  `m3_off=40, m4_off=44` and passed `spirv-val --target-env vulkan1.2 --scalar-block-layout`.
+- Why not `SetEmissiveFactor` or `SpecialAbilityChargeFx`? 246/336 (73%) weapon materials lack an `emissiveMap` (so
+  emissive-factor scaling has no effect on unlit steel/wood), and `SpecialAbilityChargeFx` (`#259`) triggers a 10-second
+  local particle burst on `Root` rather than a lasting per-mesh shader glow.
+
+### Held-weapon ECS attachment resolution [data] [refl]
+- Across all `Visuals_*` templates in `enshrouded.kfc`, 471/471 held weapons (`keen::AttachmentSlot::HandR` or `HandL`,
+  covering 1H/2H melee weapons, bows, staves, wands, tools, and dual-wield daggers) carry `VisualEquipment`,
+  `DespawnLink`, `SlotAttachment`, `Hide`, and `ModelComponent` (shields use `ArmL` and are excluded).
+- Dual-wield daggers use a 2-hop `DespawnLink` chain (`blade -> wrapper -> player`). `native/services/ui/mesh_glow.cpp`
+  observes `DespawnLink.parentEntityId` after `local_visual_equipment_hide`, records `HandR`/`HandL` after
+  `slot_attachment`, and walks 1–2 hops inside an After stage on `dynamic_render_model` (which owns `RenderScene`),
+  calling `outlineInstance` + `outlineMarkDirty(renderer, inst, 2)` only when a weapon's packed glow changes or clears.
+- Real-game visual observation on a live Vulkan client remains unverified (unit/ASan/UBSan/`spirv-val` + 6-build sigdb
+  verified).
