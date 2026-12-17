@@ -1063,7 +1063,7 @@ pub fn assets_status() -> Result<AssetsStatus, Error> {
             current: kiln_manage::gameart::modded::current(&inp, &editor_dir),
             version: info.as_ref().map(|i| i.fingerprint.chars().skip(5).take(12).collect::<String>() + &i.generated),
             generated: info.as_ref().map(|i| i.generated.clone()),
-            mods: inp.mods.iter().map(|m| m.id.clone()).collect(),
+            mods: kiln_manage::gameart::modded::unique_mod_ids(&inp.mods),
         }
     });
     Ok(AssetsStatus {
