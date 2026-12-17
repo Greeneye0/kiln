@@ -60,22 +60,19 @@ internal sealed partial class InstanceStore
                 Bind(entry, player, visit);
             }
             var certain = partReady && wholeReady && whole.Select(i => i.Place.FlatSlot).Distinct().Count() == whole.Count;
-            if (certain && (validVisit || parkedLive.Length > 0))
+            if (certain && validVisit)
             {
                 var id = JoinIdBase | (++entry.Joins & ~JoinIdBase);
                 entry.Witness[id] = new Witness(whole.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), true, ++entry.WitnessOrder);
-                if (validVisit)
-                {
-                    entry.States.RemoveAll(st => st.PreInit && st.Entity == player && st.Visit == visit);
-                    AddState(entry, id, player, whole, visit: visit);
-                }
+                entry.States.RemoveAll(st => st.PreInit && st.Entity == player && st.Visit == visit);
+                AddState(entry, id, player, whole, visit: visit);
                 foreach (var item in whole)
-                    if ((validVisit || ids.Contains(item.Ref.Entity.Id.Value)) && LiveOf(item.Ref) is { } observed)
+                    if (LiveOf(item.Ref) is { } observed)
                     {
                         observed.Seen = id;
                         observed.SeenSlot = item.Place.FlatSlot;
                         observed.SeenEntry = entry;
-                        if (validVisit && observed.Holder.Kind == HolderKind.Player && observed.Holder.Character == character &&
+                        if (observed.Holder.Kind == HolderKind.Player && observed.Holder.Character == character &&
                             observed.Place.Holder == player && observed.Holder.Visit == 0)
                             observed.Holder = observed.Holder with { Visit = visit };
                     }

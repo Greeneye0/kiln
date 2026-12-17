@@ -1001,7 +1001,9 @@ public sealed class StorageInstanceWorldTests
         h.World.Holders[p2.Value].Identity = h.World.Holders[p2.Value].Identity with { Visit = 0 };
         h.World.Holders[p2.Value].InGame = false;
 
-        // Tag lantern2 while Visit == 0, then park band2 and save: Visit 1's state must never leak into lantern2.Alt.
+        // Tag lantern2 while Visit == 0, then park band2 and save: Visit 1's state must never leak into lantern2.Alt,
+        // and unresolved Visit == 0 must never write a settled witness without Alt.
+        var witnessCountBeforePark = entry.Witness.Count;
         h.Tag(lantern2, 99);
         InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p2, band2, PlayerStorageStore.BandBase, "mod:bag");
         band2Visible = false;
@@ -1010,10 +1012,14 @@ public sealed class StorageInstanceWorldTests
         h.Save(2);
 
         var parkedLantern = Assert.Single(entry.Records);
+        Assert.Equal(0u, parkedLantern.Seen);
+        Assert.True(parkedLantern.OnlyTrusted);
         Assert.Empty(parkedLantern.Alt);
+        Assert.Equal(witnessCountBeforePark, entry.Witness.Count);
         Assert.DoesNotContain(entry.States, st => st.Visit == 0);
 
-        // Rebuilding band2 and entering Visit 2 InGame attaches lantern2 cleanly (zero Vouch.Ambiguous / SetAside).
+        // Rebuilding band2 and entering Visit 2 InGame binds Visit 2 cleanly and sets aside the unwitnessed zero-visit record
+        // (matching StageSnapshot: unresolved Visit == 0 cannot distinguish Visit 2 from a Visit 1 rollback).
         band2 = h.World.Chest(Guid.NewGuid(), default);
         var lantern2Rebuilt = h.World.Give(band2, 0, lantern);
         band2Visible = true;
@@ -1021,9 +1027,10 @@ public sealed class StorageInstanceWorldTests
         h.World.Holders[p2.Value].InGame = true;
         h.Tick();
 
-        Assert.Equal(99, h.Count(lantern2Rebuilt));
-        Assert.Empty(h.Parked());
-        Assert.Empty(h.Of<InstanceDataLostEvent>());
+        Assert.Equal(visit2, entry.BoundVisit);
+        Assert.All(entry.States, st => Assert.Equal(visit2, st.Visit));
+        Assert.Null(h.Count(lantern2Rebuilt));
+        Assert.Equal(ParkedState.SetAside, Assert.Single(h.Parked()).State);
     }
 
     [Fact]
@@ -1303,15 +1310,18 @@ public sealed class StorageInstanceWorldTests
         h.Tag(bow1, 77);
         Assert.Equal(0UL, InstanceHarness.Store.Instances.LiveOf(bow1)!.Holder.Visit);
 
-        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p1, band1, PlayerStorageStore.BandBase, "mod:bag");
         var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        var witnessCountBeforePark = entry.Witness.Count;
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p1, band1, PlayerStorageStore.BandBase, "mod:bag");
         var parked = Assert.Single(entry.Records);
+        Assert.Equal(0u, parked.Seen);
         Assert.True(parked.OnlyTrusted);
         Assert.Empty(parked.Alt);
+        Assert.Equal(witnessCountBeforePark, entry.Witness.Count);
 
         // Band1 is destroyed and p1 crashes without receiving any later save; client rejoins with Join1's untagged bow0@10
         // while storage band2 is active and empty (e.g. bow1 remained filtered/shrunk/parked in storage).
-        // Rule 2 must NEVER steal bow1's metadata onto untagged bow0@10.
+        // Neither Rule 1 nor Rule 2 may ever steal bow1's metadata onto untagged bow0@10.
         band1Visible = false;
         h.World.Destroy(bow1);
         h.World.Holders.Remove(band1.Value);
@@ -1326,7 +1336,63 @@ public sealed class StorageInstanceWorldTests
         h.Tick();
 
         Assert.Null(h.Count(h.World.At(p2, 10)));
-        Assert.Equal(ParkedState.Waiting, Assert.Single(h.Parked()).State);
+        Assert.Equal(ParkedState.SetAside, Assert.Single(h.Parked()).State);
+    }
+
+    [Fact]
+    public void StorageParked_unresolved_zero_visit_never_writes_settled_witness_or_falsely_attaches_same_slot_rollback_twin()
+    {
+        var bow = Rec.Of(Rec.Bow, level: 6);
+        using var h = new InstanceHarness();
+        var chest = h.World.Chest(Guid.NewGuid(), default);
+
+        // Visit 1 joins with empty vanilla inventory and untagged bow0 in storage band1@BandBase; Join1 records bow0@BandBase.
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var band1 = h.World.Chest(Guid.NewGuid(), default);
+        var bow0 = h.World.Give(band1, 0, bow);
+        var band1Visible = true;
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band1 ? new(p1, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p1 ? (band1Visible ? [p1, band1] : [p1]) : [p], _ => true);
+        h.World.SendCharacter(p1);
+        h.Tick();
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        var witnessCountBeforePark = entry.Witness.Count;
+
+        // Move bow0 out to chest so no Join1 item remains on p1, place brand-new twin bow1 in the same storage slot,
+        // tag bow1 while Visit == 0, and park band1 while Visit == 0 (cannot resolve visit or gather Join1 into Alt).
+        h.World.Move(bow0, chest, 0);
+        var bow1 = h.World.Give(band1, 0, bow);
+        h.World.BeginLeave(p1);
+        h.World.Holders[p1.Value].Identity = h.World.Holders[p1.Value].Identity with { Visit = 0 };
+        h.Tag(bow1, 77);
+        Assert.Equal(0UL, InstanceHarness.Store.Instances.LiveOf(bow1)!.Holder.Visit);
+
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p1, band1, PlayerStorageStore.BandBase, "mod:bag");
+        var parked = Assert.Single(entry.Records);
+        Assert.Equal(0u, parked.Seen);
+        Assert.True(parked.OnlyTrusted);
+        Assert.Empty(parked.Alt);
+        Assert.Equal(witnessCountBeforePark, entry.Witness.Count);
+
+        // Band1 is destroyed and p1 crashes before any world save freezes storage; on rejoin, PlayerStorageStore restores
+        // Join1's untagged bow0@BandBase into band2. Rule 1 must NEVER steal bow1's metadata onto untagged bow0@BandBase.
+        band1Visible = false;
+        h.World.Destroy(bow1);
+        h.World.Holders.Remove(band1.Value);
+        h.World.Crash(p1);
+        h.Tick();
+
+        var p2 = h.World.Join(InstanceHarness.Hero);
+        var band2 = h.World.Chest(Guid.NewGuid(), default);
+        var bow0Rejoined = h.World.Give(band2, 0, bow);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band2 ? new(p2, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p2 ? [p2, band2] : [p], _ => true);
+        h.Tick();
+
+        Assert.Null(h.Count(bow0Rejoined));
+        Assert.Equal(ParkedState.SetAside, Assert.Single(h.Parked()).State);
     }
 
     [Fact]
