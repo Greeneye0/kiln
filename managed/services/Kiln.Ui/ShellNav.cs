@@ -332,6 +332,8 @@ internal sealed class ShellNav
     internal void EnsureHistoryCurrent()
     {
         if (!IsOpen) return;
+        _pendingUnwind = null;
+        _reopenLocation = null;
         var cur = CurrentLocation;
         if (_history.Count == 0 || _historyIndex < 0 || !_history[_historyIndex].Equals(cur))
             RecordVisit(cur);

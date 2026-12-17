@@ -469,14 +469,25 @@ internal sealed partial class PageSettings : IKilnPage
             hints.Add(ShellHintAction.Search, KilnText.T("shell.hints.search"));
     }
 
+    /// <summary>Target for <see cref="Open"/> that opens the Settings directory (popping any open owner form).</summary>
+    internal const string DirectoryTarget = "directory";
+
     public bool Open(string target, ShellPageContext ctx)
     {
+        if (target == DirectoryTarget)
+        {
+            _carried = null;
+            _confirmReset = null;
+            if (ctx.Route.Length > 0) ctx.PopToRoot();
+            return true;
+        }
         if (!target.StartsWith("owner:", StringComparison.Ordinal)) return false;
         var id = target[6..];
         _carried = null;  // from another page: the form shows all of it
         if (SourceOf(id) is null)
         {
             ForgetOwner(id);
+            _confirmReset = null;
             if (ctx.Route.Length > 0) ctx.PopToRoot();  // an owner that is gone (or never was): the directory, not a stale form
             return false;
         }
@@ -486,6 +497,7 @@ internal sealed partial class PageSettings : IKilnPage
             Retry();  // its form shows (Settings again from the Mods page): one that threw is read again
             return true;
         }
+        _confirmReset = null;
         using (ctx.Nav.BatchNavigation())
         {
             if (ctx.Route.Length > 0) ctx.PopToRoot();

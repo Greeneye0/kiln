@@ -273,6 +273,32 @@ public static unsafe partial class Ui
         KilnShell.RequestModSection(modId, sectionId, target);  // found again on the render thread: the slot may change before
         return true;
     }
+
+    /// <summary>
+    /// Opens the Kiln menu on its Settings section: with no <paramref name="modId"/> (or a blank one) on the directory of
+    /// owners, with one on that mod's settings form (the directory's row focused, as the Mods page's Settings button does).
+    /// False when Kiln's overlay is unavailable (such as on a dedicated server or with overlay drawing off) or the mod has
+    /// nothing in Settings (a typed config, a page of its own, an action row, an EMF setting), and nothing opens. Any thread.
+    /// Experimental (KILNX033).
+    /// </summary>
+    /// <example><c>Ui.OpenSettings("lantern-keeper")</c></example>
+    [ClientOnly, AnyThread]
+    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
+    public static bool OpenSettings(string? modId = null)
+    {
+        if (!UiNative.Available || UiNative.DrawingOffReason is not null || ModsBackend.Current?.Side == ModSide.Server || KilnShell.Disabled)
+            return false;
+        if (string.IsNullOrWhiteSpace(modId))
+        {
+            UiEngine.EnsureStarted();
+            KilnShell.Request(ShellSection.Settings, PageSettings.DirectoryTarget);  // the directory of owners
+            return true;
+        }
+        if (SettingsOwners.ModOwnerId(modId) is not { } ownerId) return false;
+        UiEngine.EnsureStarted();
+        KilnShell.Request(ShellSection.Settings, "owner:" + ownerId);  // the owner is checked again on the render thread: the mod may unload before
+        return true;
+    }
 }
 
 /// <summary>The sections mods added (Ui.AddMenuSection). Any thread, but for the calls into the mods (the render thread).</summary>
