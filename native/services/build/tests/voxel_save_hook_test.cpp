@@ -40,6 +40,13 @@ uint16_t baked_cell = 0;
 std::string config_dir;
 void* fail_once = nullptr;
 int reads = 0, warnings = 0, infos = 0, debugs = 0;
+int sleep_in_read_ms = 0;
+const void* active_ts_table = nullptr;
+int ts_enters = 0, ts_leaves = 0, ts_depth = 0, ts_notes = 0;
+uint64_t ts_next_tok = 1, ts_active_tok = 0;
+bool ts_tokens_ok = true;
+std::string ts_active_name, ts_observed_in_read, ts_last_note_name;
+float ts_last_note_ms = 0.0f;
 }
 const KilnApi* g_api = &api;
 const KilnWorldApi* g_world = &world;
@@ -59,6 +66,8 @@ void block_base_fault() { std::abort(); }
 int block_base_brick(uintptr_t editor, const int32_t brick[3], KilnVoxel* cells, KilnOwner) {
     assert(editor == grid.voxels && (brick[0] == 8 || brick[0] == 9 || brick[0] == 24) && !brick[1] && !brick[2]);
     ++reads;
+    ts_observed_in_read = ts_active_name;
+    if (sleep_in_read_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(sleep_in_read_ms));
     if (missing) return 0;
     if (switch_world) ++world_id;
     if (remap_during_read) kb::editor.map.values[0] = 1;
@@ -103,6 +112,7 @@ int main(int argc, char** argv) {
     api.service = [](KilnStr name, uint32_t) -> const void* {
         if (sv(name) == KILN_TYPES_SERVICE) return &types;
         if (sv(name) == KILN_BASE_RULES_SERVICE) return &rules;
+        if (sv(name) == KILN_TICKSTATS_HOST_SERVICE) return active_ts_table;
         return nullptr;
     };
     api.session = [](KilnSessionInfo* info) -> KilnResult {
@@ -651,5 +661,168 @@ int main(int argc, char** argv) {
         assert(reads == r0 + 1 && decodes == d0 + 1);
     }
 
-    std::puts("voxel save: simulated world save, level selection, refusal paths, rollback and cache passed");
+    // ---- Native hold attribution & slow-note tests (kiln.internal.tickstats.host v2 + v1 fallback) ----
+    {
+        auto reset_ts = [&] {
+            ts_enters = ts_leaves = ts_depth = ts_notes = 0;
+            ts_next_tok = 1;
+            ts_active_tok = 0;
+            ts_tokens_ok = true;
+            ts_active_name.clear();
+            ts_observed_in_read.clear();
+            ts_last_note_name.clear();
+            ts_last_note_ms = 0.0f;
+            sleep_in_read_ms = 0;
+        };
+
+        KilnTickStatsHostApi ts_v2{};
+        ts_v2.header = {sizeof ts_v2, KILN_TICKSTATS_HOST_VERSION};
+        ts_v2.note_slow = [](const char* name, size_t len, float ms) {
+            ++ts_notes;
+            ts_last_note_name.assign(name, len);
+            ts_last_note_ms = ms;
+        };
+        ts_v2.enter_hold = [](const char* name, size_t len) -> uint64_t {
+            ++ts_enters;
+            ++ts_depth;
+            ts_active_tok = ts_next_tok++;
+            ts_active_name.assign(name, len);
+            return ts_active_tok;
+        };
+        ts_v2.leave_hold = [](uint64_t tok) {
+            ++ts_leaves;
+            if (tok != ts_active_tok || ts_depth <= 0) ts_tokens_ok = false;
+            --ts_depth;
+            ts_active_tok = 0;
+            ts_active_name.clear();
+        };
+
+        active_ts_table = &ts_v2;
+
+        // 1. Fast enlarged compaction: enters & leaves "kiln-build voxel save" around read/compaction, no note_slow.
+        reset_ts();
+        voxel_save_reset();
+        level.current = 1;
+        prepare();
+        save(true);
+        assert(ts_observed_in_read == "kiln-build voxel save");
+        assert(ts_enters == 1 && ts_leaves == 1 && ts_depth == 0 && ts_tokens_ok);
+        assert(ts_notes == 0);
+
+        // 2. Slow enlarged compaction (>= 50 ms): enters/leaves hold AND calls note_slow ONCE (no duplicate pass call).
+        reset_ts();
+        voxel_save_reset();
+        sleep_in_read_ms = 60;
+        prepare();
+        save(true);
+        sleep_in_read_ms = 0;
+        assert(ts_observed_in_read == "kiln-build voxel save");
+        assert(ts_enters == 1 && ts_leaves == 1 && ts_depth == 0 && ts_tokens_ok);
+        assert(ts_notes == 1 && ts_last_note_name == "kiln-build voxel save" && ts_last_note_ms >= 50.0f);
+
+        // 2b. Multi-record pass where each record is < 50 ms (~15 ms) but total pass >= 50 ms (~60 ms) reports once.
+        reset_ts();
+        voxel_save_reset();
+        std::array<Zone, 4> slow_zones{};
+        std::array<Region, 4> slow_regions{};
+        for (size_t idx = 0; idx < slow_zones.size(); ++idx) {
+            slow_zones[idx] = zones[1];
+            slow_zones[idx].altar = 10 + static_cast<uint32_t>(idx);
+            slow_zones[idx].id = {uint8_t(idx + 10)};
+            slow_zones[idx].lo[0] += static_cast<int64_t>(idx * 4) << 32;
+            slow_zones[idx].hi[0] += static_cast<int64_t>(idx * 4) << 32;
+            slow_regions[idx] = {slow_zones[idx].id, base.box};
+            slow_regions[idx].box.lo[0] += static_cast<float>(idx * 4);
+            slow_regions[idx].box.hi[0] += static_cast<float>(idx * 4);
+        }
+        Array<Zone> slow_bzs{slow_zones.data(), slow_zones.size(), slow_zones.size()};
+        Array<Region> slow_list{slow_regions.data(), slow_regions.size(), slow_regions.size()};
+        active_bzs = &slow_bzs;
+        sleep_in_read_ms = 15;
+        voxel_save_begin(&slow_list, &slow_bzs);
+        for (size_t idx = 0; idx < slow_zones.size(); ++idx) {
+            auto data = original;
+            blob = {data.data(), data.size(), data.size()};
+            auto call = gf::build::voxelSaveRecord::invoke_for_test(&blob, store, &slow_regions[idx].box, materials);
+            assert(call.ok() && call.value == 1 && blob.count == header_size);
+        }
+        sleep_in_read_ms = 0;
+        active_bzs = &bzs;
+        assert(ts_enters == 4 && ts_leaves == 4 && ts_depth == 0 && ts_tokens_ok);
+        assert(ts_notes == 1 && ts_last_note_name == "kiln-build voxel save" && ts_last_note_ms >= 50.0f);
+
+        // 3. Early-warn abort path (Skip::Baked) still leaves the hold cleanly (no leaked hold).
+        reset_ts();
+        voxel_save_reset();
+        missing = true;
+        prepare();
+        save(false);
+        missing = false;
+        assert(ts_observed_in_read == "kiln-build voxel save");
+        assert(ts_enters == 1 && ts_leaves == 1 && ts_depth == 0 && ts_tokens_ok);
+
+        // 4. Stock-size base does NOT enter the voxel-save hold.
+        reset_ts();
+        voxel_save_reset();
+        Region stock_base{{42}, {{-80, -80, -80}, {80, 80, 80}}};
+        Zone stock_zone = zones[1];
+        for (int a = 0; a < 3; ++a) {
+            stock_zone.lo[a] = -(80LL << 32);
+            stock_zone.hi[a] = 80LL << 32;
+        }
+        Array<Zone> one_stock_bzs{&stock_zone, 1, 1};
+        Array<Region> one_stock_list{&stock_base, 1, 1};
+        active_bzs = &one_stock_bzs;
+        level.current = 4; // 160m stock at level 4 -> not enlarged
+        voxel_save_begin(&one_stock_list, &one_stock_bzs);
+        {
+            auto data = original;
+            blob = {data.data(), data.size(), data.size()};
+            auto call = gf::build::voxelSaveRecord::invoke_for_test(&blob, store, &stock_base.box, materials);
+            assert(call.ok() && call.value == 1 && blob.count == original.size());
+        }
+        assert(ts_enters == 0 && ts_leaves == 0 && ts_depth == 0 && ts_notes == 0);
+        active_bzs = &bzs;
+        level.current = 1;
+
+        // 5. Smaller v1 table (header + note_slow only): skips v2 enter_hold/leave_hold safely and still calls note_slow.
+        struct TickStatsV1 {
+            KilnServiceHeader header;
+            void(KILN_CALL* note_slow)(const char* name, size_t len, float ms);
+        };
+        TickStatsV1 ts_v1{{sizeof(TickStatsV1), 1u}, ts_v2.note_slow};
+        active_ts_table = &ts_v1;
+        reset_ts();
+        voxel_save_reset();
+        sleep_in_read_ms = 60;
+        prepare();
+        save(true);
+        sleep_in_read_ms = 0;
+        assert(ts_enters == 0 && ts_leaves == 0 && ts_depth == 0);
+        assert(ts_notes == 1 && ts_last_note_name == "kiln-build voxel save" && ts_last_note_ms >= 50.0f);
+
+        // 5b. Version 0 table header is rejected cleanly.
+        TickStatsV1 ts_v0{{sizeof(TickStatsV1), 0u}, ts_v2.note_slow};
+        active_ts_table = &ts_v0;
+        reset_ts();
+        voxel_save_reset();
+        sleep_in_read_ms = 60;
+        prepare();
+        save(true);
+        sleep_in_read_ms = 0;
+        assert(ts_enters == 0 && ts_notes == 0);
+
+        // 6. Null api.service on minimal mock KilnApi works cleanly without crashing.
+        active_ts_table = nullptr;
+        auto saved_service = api.service;
+        reset_ts();
+        voxel_save_reset();
+        prepare();
+        api.service = nullptr;
+        save(true);
+        api.service = saved_service;
+        assert(ts_enters == 0 && ts_notes == 0);
+    }
+
+    std::puts("voxel save: simulated world save, level selection, refusal paths, rollback, cache and hold attribution passed");
 }

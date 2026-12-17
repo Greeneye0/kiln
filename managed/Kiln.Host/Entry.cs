@@ -239,8 +239,10 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     // Client hosting its world: a line when the hosted world stops stepping (the pause menu of a world hosted offline) and
     // one when it steps again (HostedPause)
     private readonly HostedPause _hostedPause = new();
-    // made once: the server's step passes one every step (no delegate allocated per step)
-    private static readonly Func<string?> LastWorstWords = PreTiming.LastWorst, HoldingWords = PreTiming.Holding;
+    // made once: the server's step and UI frame pass these without allocating per step
+    private Func<string?>? _lastWorstWords, _holdingWords;
+    private Func<string?> LastWorstWords => _lastWorstWords ??= ReadLastWorstWords;
+    private Func<string?> HoldingWords => _holdingWords ??= ReadHoldingWords;
     private Action<string>? _infoLine;
     private Action<string> InfoLine => _infoLine ??= text => Log(LogLevel.Info, text);
     private readonly DateTime _startedAt = DateTime.UtcNow;
@@ -833,35 +835,92 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
 
     /// <summary>kiln.internal.tickstats.host's table (native/core/src/tickstats_internal.h, KilnTickStatsHostApi).</summary>
     [StructLayout(LayoutKind.Sequential)]
-    private struct TickStatsHostApi
+    internal struct TickStatsHostApi
     {
         public uint Size, Version;
         public delegate* unmanaged[Cdecl]<byte*, nuint, float, void> NoteSlow;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, ulong> EnterHold;
+        public delegate* unmanaged[Cdecl]<ulong, void> LeaveHold;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, nuint> CurrentHold;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, float*, nuint> LastSlow;
     }
 
-    private TickStatsHostApi* _tickStatsHost;
-    private bool _tickStatsHostLooked;
+    private static uint TickStatsHostV1Size => (uint)(sizeof(uint) * 2 + IntPtr.Size);
+    private nint _tickStatsHost;  // 0: not looked up yet; -1: unavailable; else TickStatsHostApi* (process lifetime)
+
+    private TickStatsHostApi* ResolveTickStatsHost()
+    {
+        var raw = Volatile.Read(ref _tickStatsHost);
+        if (raw != 0) return raw == -1 ? null : (TickStatsHostApi*)raw;
+        if (_api == null || _api->Service == null) return null;
+        // A static UTF-8 literal, not Service()/NativeCalls.WithUtf8: even this first lookup allocates nothing.
+        TickStatsHostApi* table = null;
+        ReadOnlySpan<byte> service = "kiln.internal.tickstats.host"u8;
+        fixed (byte* p = service)
+        {
+            var candidate = (TickStatsHostApi*)_api->Service(new KilnStr { Ptr = p, Len = (nuint)service.Length }, 1);
+            if (candidate != null && candidate->Version >= 1 && candidate->Size >= TickStatsHostV1Size) table = candidate;
+        }
+        Volatile.Write(ref _tickStatsHost, table != null ? (nint)table : -1);
+        return table;
+    }
 
     /// <summary>The step's slowest handler of at least 50 ms (PreTiming.Worst), handed to the core for this world's
     /// tick-stats.jsonl worst step (worst.hostSlow). Nothing on a normal step; the table is looked up at the first slow one.</summary>
-    private void NoteSlowest()
+    internal void NoteSlowest()
     {
         var label = PreTiming.Worst(out var ms);
         if (label is null) return;
-        if (!_tickStatsHostLooked)
-        {
-            _tickStatsHostLooked = true;
-            // A static UTF-8 literal, not Service()/NativeCalls.WithUtf8: even this first slow step allocates nothing.
-            ReadOnlySpan<byte> service = "kiln.internal.tickstats.host"u8;
-            fixed (byte* p = service)
-            {
-                var table = (TickStatsHostApi*)_api->Service(new KilnStr { Ptr = p, Len = (nuint)service.Length }, 1);
-                if (table != null && table->Size >= (uint)sizeof(TickStatsHostApi) && table->NoteSlow != null) _tickStatsHost = table;
-            }
-        }
-        if (_tickStatsHost == null) return;
+        var table = ResolveTickStatsHost();
+        if (table == null || table->NoteSlow == null) return;
         var name = label.Utf8;
-        fixed (byte* p = name) _tickStatsHost->NoteSlow(p, (nuint)name.Length, (float)ms);
+        fixed (byte* p = name) table->NoteSlow(p, (nuint)name.Length, (float)ms);
+    }
+
+    /// <summary>What currently holds the hosted server world's step (UI thread, only when HostedPause trips):
+    /// managed <see cref="PreTiming.Holding"/> first (so mods and managed services keep their finer-grained names
+    /// instead of the outer "kiln service host" hold), then native <c>kiln.internal.tickstats.host</c> v2.</summary>
+    internal string? ReadHoldingWords() => PreTiming.Holding() ?? NativeHolding();
+
+    /// <summary>Kiln's slowest call in the held server step (server thread, only when a pause ends):
+    /// compares managed <see cref="PreTiming.Worst"/> against native <c>kiln.internal.tickstats.host</c> v2
+    /// and picks whichever took longer (ties prefer managed so <see cref="NoteSlowest"/> echoes keep the full label).</summary>
+    internal string? ReadLastWorstWords()
+    {
+        var managedLabel = PreTiming.Worst(out var managedMs);
+        var minMs = managedLabel is not null && double.IsFinite(managedMs) && managedMs > 0 ? (float)managedMs : 0f;
+        if (TryReadNativeLastSlow(minMs, out var nativeWords)) return nativeWords;
+        return PreTiming.LastWorst();
+    }
+
+    private string? NativeHolding()
+    {
+        var table = ResolveTickStatsHost();
+        if (table == null || table->Version < 2 || table->Size < (uint)sizeof(TickStatsHostApi) || table->CurrentHold == null)
+            return null;
+        byte* buf = stackalloc byte[128];
+        var n = table->CurrentHold(buf, 128);
+        if (n == 0) return null;
+        var len = (int)Math.Min(n, (nuint)128);
+        var name = System.Text.Encoding.UTF8.GetString(buf, len);
+        return string.IsNullOrEmpty(name) ? null : $"\"{name}\"";
+    }
+
+    private bool TryReadNativeLastSlow(float minMsExclusive, out string? words)
+    {
+        words = null;
+        var table = ResolveTickStatsHost();
+        if (table == null || table->Version < 2 || table->Size < (uint)sizeof(TickStatsHostApi) || table->LastSlow == null)
+            return false;
+        byte* buf = stackalloc byte[128];
+        float ms = 0;
+        var n = table->LastSlow(buf, 128, &ms);
+        if (n == 0 || !float.IsFinite(ms) || !(ms > minMsExclusive)) return false;
+        var len = (int)Math.Min(n, (nuint)128);
+        var name = System.Text.Encoding.UTF8.GetString(buf, len);
+        if (string.IsNullOrEmpty(name)) return false;
+        words = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"\"{name}\" took {ms:F0} ms");
+        return true;
     }
 
     /// <summary>A hosted session's server world is live (its first step, on its thread): the server-side mods load, as

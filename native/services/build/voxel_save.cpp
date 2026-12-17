@@ -8,6 +8,7 @@
 #include "game_functions/build.g.h"
 #include "kiln_game_enum.hpp"
 #include "services/kiln_base_rules.h"
+#include "../../core/src/tickstats_internal.h"
 #include "nlohmann/json.hpp"
 #include <chrono>
 #include <exception>
@@ -48,6 +49,7 @@ struct PassStats {
     size_t cold = 0;
     size_t unchanged = 0;
     std::chrono::steady_clock::duration elapsed{};
+    float noted_ms = 0.0f;
 };
 struct Plan {
     SaveStep when;
@@ -62,6 +64,44 @@ Cache cache;
 std::atomic<uint64_t> reset_epoch{0};
 std::atomic<bool> installed{false};
 constexpr int64_t kSlowPassLogMs = 50;
+constexpr float kSlowNoteMs = 50.0f;
+constexpr std::string_view kVoxelSaveHoldName = "kiln-build voxel save";
+
+const KilnTickStatsHostApi* tickstats_host() noexcept {
+    if (!g_api || !g_api->service) return nullptr;
+    const auto* t = static_cast<const KilnTickStatsHostApi*>(
+        g_api->service(kstr(KILN_TICKSTATS_HOST_SERVICE), 1u));
+    if (!t || t->header.version < 1u || t->header.size < offsetof(KilnTickStatsHostApi, note_slow) + sizeof(t->note_slow))
+        return nullptr;
+    return t;
+}
+
+bool has_hold_api(const KilnTickStatsHostApi* t) noexcept {
+    return t && t->header.version >= 2u &&
+           t->header.size >= offsetof(KilnTickStatsHostApi, leave_hold) + sizeof(t->leave_hold) &&
+           t->enter_hold && t->leave_hold;
+}
+
+bool note_voxel_save_slow(const KilnTickStatsHostApi* t, float ms) noexcept {
+    if (ms < kSlowNoteMs || !t || !t->note_slow) return false;
+    t->note_slow(kVoxelSaveHoldName.data(), kVoxelSaveHoldName.size(), ms);
+    return true;
+}
+
+struct HoldScope {
+    const KilnTickStatsHostApi* table = nullptr;
+    uint64_t token = 0;
+
+    explicit HoldScope(const KilnTickStatsHostApi* t) noexcept : table(t) {
+        if (has_hold_api(table)) token = table->enter_hold(kVoxelSaveHoldName.data(), kVoxelSaveHoldName.size());
+    }
+    ~HoldScope() noexcept {
+        if (token != 0 && has_hold_api(table)) table->leave_hold(token);
+    }
+
+    HoldScope(const HoldScope&) = delete;
+    HoldScope& operator=(const HoldScope&) = delete;
+};
 
 void clear_cache_and_bump_epoch() noexcept {
     reset_epoch.fetch_add(1, std::memory_order_acq_rel);
@@ -330,14 +370,20 @@ void after(Event& ev) {
         return warn(Skip::Record, "writer failed or record sequence changed");
     }
 
+    const KilnTickStatsHostApi* const ts_host = (entry.stock || plan.stats.enlarged > 0) ? tickstats_host() : nullptr;
+
     struct PassFinalizer {
         uint64_t epoch;
+        const KilnTickStatsHostApi* ts;
         int uncaught = std::uncaught_exceptions();
         ~PassFinalizer() {
             if (std::uncaught_exceptions() != uncaught || reset_epoch.load(std::memory_order_acquire) != epoch ||
                 plan.records.empty() || plan.next != plan.records.size()) return;
             const auto& s = plan.stats;
             if (!s.enlarged) return;
+            const float total_ms = std::chrono::duration<float, std::milli>(s.elapsed).count();
+            if (total_ms >= kSlowNoteMs && total_ms > s.noted_ms && note_voxel_save_slow(ts, total_ms))
+                plan.stats.noted_ms = total_ms;
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(s.elapsed).count();
             const bool any_rebuilt = s.cold > 0 || s.incremental > 0;
             if (any_rebuilt || ms >= kSlowPassLogMs) {
@@ -348,14 +394,22 @@ void after(Event& ev) {
                      static_cast<long long>(ms), s.enlarged, s.cached, s.incremental, s.cold, s.unchanged);
             }
         }
-    } finalizer{epoch};
+    } finalizer{epoch, ts_host};
 
     if (!entry.stock) return;
     ++plan.stats.enlarged;
+    const HoldScope hold(ts_host);
     struct RecordTimer {
+        const KilnTickStatsHostApi* ts;
         std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-        ~RecordTimer() { plan.stats.elapsed += std::chrono::steady_clock::now() - start; }
-    } timer;
+        ~RecordTimer() {
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            plan.stats.elapsed += elapsed;
+            const float ms = std::chrono::duration<float, std::milli>(elapsed).count();
+            if (ms >= kSlowNoteMs && ms > plan.stats.noted_ms && note_voxel_save_slow(ts, ms))
+                plan.stats.noted_ms = ms;
+        }
+    } timer{ts_host};
 
     const auto* v = vox();
     void* store = nullptr;

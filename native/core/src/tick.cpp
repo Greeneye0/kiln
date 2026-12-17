@@ -2,6 +2,7 @@
 // gate: binder tick (the world clock and step every binder reads; the Gate turn runs here after each world's Pre)
 #include "tick.h"
 #include "tick_control.h"
+#include "tick_hold.h"
 #include "tick_idle.h"
 #include "tick_post.h"
 #include "tick_stats.h"
@@ -346,13 +347,66 @@ const KilnTickStatsInternalApi kTickStatsInternal = {
     &tickstats_remove,
 };
 
-// kiln.internal.tickstats.host note_slow: on the world's thread, during its Pre (Kiln.Host's PreTiming). Copies; never
-// allocates or locks.
-void KILN_CALL tickstats_note_slow(const char* name, size_t len, float ms) { stats::note(t_host_slow, name, len, ms); }
+// kiln.internal.tickstats.host v2: lock-free native hold stack and last-slow snapshot for the server world.
+hold::NativeHoldState g_hold;
+hold::LastSlowState g_last_slow;
+thread_local uint32_t t_server_step_depth = 0;
+
+struct ServerStepAttributionScope {
+    uint32_t saved_hold_depth = 0;
+    ServerStepAttributionScope() noexcept {
+        if (t_server_step_depth == 0) {
+            g_hold.clear();  // unwind any leaked between-step hold (e.g. SEH fault during serverSaveTick)
+            saved_hold_depth = 0;
+        } else {
+            saved_hold_depth = g_hold.depth();
+        }
+        ++t_server_step_depth;
+    }
+    ~ServerStepAttributionScope() noexcept {
+        --t_server_step_depth;
+        g_hold.unwind_to(saved_hold_depth);
+        if (t_server_step_depth == 0) g_last_slow.publish(t_host_slow.name, t_host_slow.len, t_host_slow.ms);
+    }
+    ServerStepAttributionScope(const ServerStepAttributionScope&) = delete;
+    ServerStepAttributionScope& operator=(const ServerStepAttributionScope&) = delete;
+};
+
+// kiln.internal.tickstats.host note_slow: during a world's step, copies into this thread's step (no lock, no
+// allocation); on the server world's thread between steps (e.g. voxel_save during serverSaveTick after SimStep
+// returns), updates g_last_slow directly without dirtying t_host_slow.
+void KILN_CALL tickstats_note_slow(const char* name, size_t len, float ms) {
+    if (t_server_step_depth == 0 && on_tick_thread() && worldinfo::server_world() != 0) {
+        g_last_slow.note(name, len, ms);
+        return;
+    }
+    stats::note(t_host_slow, name, len, ms);
+}
+
+uint64_t KILN_CALL tickstats_enter_hold(const char* name, size_t len) {
+    if (!on_tick_thread() || !worldinfo::server_world()) return 0;
+    return g_hold.enter(name, len);
+}
+
+void KILN_CALL tickstats_leave_hold(uint64_t token) {
+    if (token == 0 || !on_tick_thread()) return;
+    g_hold.leave(token);
+}
+
+size_t KILN_CALL tickstats_current_hold(char* out, size_t cap) { return g_hold.current(out, cap); }
+
+size_t KILN_CALL tickstats_last_slow(char* out, size_t cap, float* ms_out) {
+    return g_last_slow.read_for_thread(t_server_step_depth > 0 && on_tick_thread(), t_host_slow.name, t_host_slow.len,
+                                       t_host_slow.ms, out, cap, ms_out);
+}
 
 const KilnTickStatsHostApi kTickStatsHost = {
     {sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION},
     &tickstats_note_slow,
+    &tickstats_enter_hold,
+    &tickstats_leave_hold,
+    &tickstats_current_hold,
+    &tickstats_last_slow,
 };
 
 // The sections for the server world's line (write_line), in the order they were added. A section that throws, returns
@@ -525,6 +579,11 @@ void dispatch_event(uint32_t event, uint32_t kind, uintptr_t world, uint32_t ses
 void begin_world(uint32_t kind, uintptr_t world) {
     const uintptr_t old = worldinfo::world(kind);
     const uint32_t session = g_sessions[kind].fetch_add(1) + 1;
+    if (kind == KILN_WORLD_SERVER) {
+        g_thread.store(GetCurrentThreadId(), std::memory_order_release);
+        g_hold.clear();
+        g_last_slow.clear();
+    }
     g_idle.publish([&] { worldinfo::set_world(kind, world); });  // after a running run_idle fn, before anything else
     if (session > 1) {  // tick-stats windows per session: a window must not span the main menu between two worlds
         if (kind == KILN_WORLD_SERVER) {
@@ -536,7 +595,6 @@ void begin_world(uint32_t kind, uintptr_t world) {
         }
     }
     g_kind_thread[kind].store(GetCurrentThreadId());
-    if (kind == KILN_WORLD_SERVER) g_thread.store(GetCurrentThreadId());
     g_generation.fetch_add(1);
     if (kind == KILN_WORLD_SERVER) window_clock::world_started();  // a new world epoch, before any subscriber hears of it
     if (kind == KILN_WORLD_SERVER && session == 1) KLOG_I("tick: first server-world step on thread %lu", GetCurrentThreadId());
@@ -563,7 +621,12 @@ void run(std::vector<std::shared_ptr<reg::TickSub>>& subs, std::vector<stats::Sl
             continue;
         }
         unsigned long code = 0;
-        if (!guard::tick(s->fn, &info, s->user, &code)) {
+        bool ok = false;
+        {
+            const hold::HoldGuard hold(g_hold, s->hold_label.data(), s->hold_label.size());
+            ok = guard::tick(s->fn, &info, s->user, &code);
+        }
+        if (!ok) {
             s->live.store(false);
             reg::remove(s->handle);
             KLOG_E("tick subscriber of '%s' faulted (0x%08lx) and was removed", reg::owner_name(s->owner).c_str(),
@@ -629,7 +692,12 @@ void run_post(std::vector<std::shared_ptr<reg::TickSub>>& subs, std::vector<stat
             continue;
         }
         unsigned long code = 0;
-        if (!guard::tick(s->fn, &info, s->user, &code)) {
+        bool ok = false;
+        {
+            const hold::HoldGuard hold(g_hold, s->hold_label.data(), s->hold_label.size());
+            ok = guard::tick(s->fn, &info, s->user, &code);
+        }
+        if (!ok) {
             fault_post_sub(s, code, "tick subscriber");
         }
         const double e = now_ms();
@@ -665,6 +733,7 @@ uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr
     const double t0 = now_ms();
     KilnTickInfo info{};
     const HostSlowScope host_slow;  // Kiln.Host has named no slow handler in this step yet
+    const ServerStepAttributionScope step_attr;
     try {
         hooks::chain::timing_snapshot(g_win.hook_start);
         TypedPreScope safe(true);
@@ -1086,7 +1155,7 @@ inline DWORD current_tid() noexcept {
 }  // namespace
 
 bool on_tick_thread() {
-    return g_thread.load(std::memory_order_relaxed) == current_tid() && !g_faulted.load(std::memory_order_relaxed);
+    return g_thread.load(std::memory_order_acquire) == current_tid() && !g_faulted.load(std::memory_order_relaxed);
 }
 
 bool on_world_thread(uint32_t kind) {
