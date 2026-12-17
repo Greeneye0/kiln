@@ -517,12 +517,18 @@ fn hex_paren(s: &str) -> Option<usize> {
 }
 
 fn is_kiln_log_line(line: &str) -> bool {
-    let Some(parsed) = crate::logs::parse_line(line) else { return false };
-    let t = parsed.time.as_bytes();
-    matches!(parsed.level, 'I' | 'W' | 'E' | 'D' | 'T')
-        && t.len() == 12
-        && t[2] == b':' && t[5] == b':' && t[8] == b'.'
-        && [0, 1, 3, 4, 6, 7, 9, 10, 11].into_iter().all(|i| t[i].is_ascii_digit())
+    let line = line.trim_end_matches(['\r', '\n']);
+    let Some(rest) = line.strip_prefix('[') else { return false };
+    let Some((head, rest)) = rest.split_once("] [") else { return false };
+    let Some((source, tail)) = rest.split_once(']') else { return false };
+    let b = head.as_bytes();
+    b.len() == 14
+        && matches!(b[0], b'I' | b'W' | b'E' | b'D' | b'T')
+        && b[1] == b' '
+        && b[4] == b':' && b[7] == b':' && b[10] == b'.'
+        && [2, 3, 5, 6, 8, 9, 11, 12, 13].into_iter().all(|i| b[i].is_ascii_digit())
+        && !source.is_empty()
+        && (tail.is_empty() || tail.starts_with(' '))
 }
 
 /// Remove Kiln.Network's free-form peer list before a user, host or player name
@@ -543,7 +549,7 @@ fn without_voxel_peers(text: &str) -> std::borrow::Cow<'_, str> {
             out.push_str(counts);
             out.push_str("; already-connected peer(s): <player>");
             if line.ends_with('\n') { out.push('\n'); }
-            peers = true;
+            peers = is_kiln_log_line(line);
         } else {
             out.push_str(line);
         }

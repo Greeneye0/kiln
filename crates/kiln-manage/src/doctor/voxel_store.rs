@@ -399,10 +399,40 @@ mod tests {
         let split = text.replace("PrivatePlayer", "Private\nOtherPlayer");
         let red = crate::report::redact(&split, &crate::report::Redactor::default());
         assert!(!red.contains("OtherPlayer") && !red.contains("0xabcdef") && red.contains("next line"), "{red}");
-        // Bracketed clan/tag prefixes after an embedded newline must not look like a new kiln.log entry.
-        let bracketed = text.replace("PrivatePlayer", "Private\n[X 1] [Clan] SecretPlayer");
-        let red = crate::report::redact(&bracketed, &crate::report::Redactor::default());
-        assert!(!red.contains("SecretPlayer") && !red.contains("0xabcdef") && red.contains("next line"), "{red}");
+        // Bracketed clan/tag prefixes, empty sources, missing post-bracket spaces, or game-log
+        // comma timestamps after an embedded newline must not look like a new kiln.log entry.
+        for forged in [
+            "Private\n[X 1] [Clan] SecretPlayer",
+            "Private\n[I 12:10:00.000] [] SecretPlayer",
+            "Private\n[I 12:10:00.000] [Clan]SecretPlayer",
+            "Private\n[I 00:01:25,021] [server] SecretPlayer",
+        ] {
+            let injected = text.replace("PrivatePlayer", forged);
+            let red = crate::report::redact(&injected, &crate::report::Redactor::default());
+            assert!(!red.contains("SecretPlayer") && !red.contains("0xabcdef") && red.contains("next line"), "{forged}: {red}");
+        }
+
+        // Non-kiln logs (game logs with comma timestamps, launcher.log) containing the marker must
+        // redact that line's peer suffix without truncating the rest of the file or blinding player extraction.
+        let game_log = "\
+[I 00:01:25,021] [server] chat: net: voxel store: world crossed vanilla limit mid-session (39 MiB, 31200 chunks, 2 pool(s)); already-connected peer(s): LeakedPeer (vanilla)
+[I 00:01:26,000] [server] Player 'LaterVictim' logged in with Permissions:
+[I 00:01:27,000] [server] fatal diagnostic stays visible
+";
+        assert_eq!(crate::report::player_names(game_log), vec!["LaterVictim"]);
+        let mut game_redactor = crate::report::Redactor::new(None, None, None);
+        game_redactor.add_players_from(game_log);
+        let red_game = crate::report::redact(game_log, &game_redactor);
+        assert!(!red_game.contains("LeakedPeer") && !red_game.contains("LaterVictim"), "{red_game}");
+        assert!(red_game.contains("fatal diagnostic stays visible"), "{red_game}");
+        assert!(!crate::report::redact("mod log mentioned LaterVictim", &game_redactor).contains("LaterVictim"));
+
+        let launcher_log = "\
+2026-12-16T19:00:01Z quoted: net: voxel store: world crossed vanilla limit mid-session (39 MiB, 31200 chunks, 2 pool(s)); already-connected peer(s): SecretPeer (vanilla)
+2026-12-16T19:00:02Z launcher: next line preserved
+";
+        let red_launcher = crate::report::redact(launcher_log, &crate::report::Redactor::default());
+        assert!(!red_launcher.contains("SecretPeer") && red_launcher.contains("next line preserved"), "{red_launcher}");
     }
 
     #[test]

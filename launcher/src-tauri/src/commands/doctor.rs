@@ -96,12 +96,13 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("kl-doctor-save-roots-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let game = tmp.join("game");
-        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir_all(game.join("kiln")).unwrap();
+        std::fs::write(game.join("kiln/chain.ini"), "[chain]\nmissing_mod.dll\n").unwrap();
         let dirs = DataDirs::at(tmp.join("data"));
         let client = GameInstall {
             id: "doctor-roots".into(),
             kind: GameKind::Client,
-            path: game,
+            path: game.clone(),
             exe: "enshrouded.exe".into(),
             app_id: kiln_manage::CLIENT_APP_ID,
             library: None,
@@ -115,7 +116,43 @@ mod tests {
         };
         let err = Error::new(kiln_manage::ErrorCode::Io, "unreadable settings.json");
         let scan = scan_with_save_roots(&dirs, &client, Err(err), Vec::new);
-        assert!(scan.skipped.iter().any(|s| s == doctor::voxel_store::INCOMPLETE_SKIP), "{:?}", scan.skipped);
+        assert_eq!(
+            scan.skipped.iter().filter(|s| s.as_str() == doctor::voxel_store::INCOMPLETE_SKIP).count(),
+            1,
+            "{:?}",
+            scan.skipped
+        );
+        // Unrelated Doctor checks still run cleanly when save_roots fails.
+        assert!(scan.findings.iter().any(|f| f.id == "chain-missing"), "{:?}", scan.findings);
+
+        // If the fallback root itself is incomplete, INCOMPLETE_SKIP is not duplicated.
+        let missing_fallback = || vec![kiln_manage::steam::SteamRoot {
+            path: tmp.join("unmounted-steam"),
+            flavor: kiln_manage::steam::SteamFlavor::Native,
+        }];
+        let scan_dup = scan_with_save_roots(
+            &dirs,
+            &client,
+            Err(Error::new(kiln_manage::ErrorCode::Io, "unreadable settings.json")),
+            missing_fallback,
+        );
+        assert_eq!(
+            scan_dup.skipped.iter().filter(|s| s.as_str() == doctor::voxel_store::INCOMPLETE_SKIP).count(),
+            1,
+            "{:?}",
+            scan_dup.skipped
+        );
+
+        // Servers do not check client local save roots, so failed save_roots does not add INCOMPLETE_SKIP.
+        let mut server = client;
+        server.kind = GameKind::Server;
+        let scan_server = scan_with_save_roots(
+            &dirs,
+            &server,
+            Err(Error::new(kiln_manage::ErrorCode::Io, "unreadable settings.json")),
+            Vec::new,
+        );
+        assert!(!scan_server.skipped.iter().any(|s| s == doctor::voxel_store::INCOMPLETE_SKIP), "{:?}", scan_server.skipped);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
