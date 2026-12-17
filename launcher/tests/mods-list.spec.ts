@@ -388,8 +388,8 @@ test("Load order and Engines are reached from the list", async ({ page }) => {
   // every kind, not only Kiln's: the native phases, the other loaders' plugins with their mods, Kiln's resolved order,
   // the world, and the game folder's mods that load
   for (const [step, name] of [["In the proxy, before Kiln", "FPS Unlock"], ["As Kiln starts", "Creative Mode"], ["Kiln's plugins", "Beastmaster"], ["Kiln's plugins", "Better Chests"],
-    ["Kiln's plugins", "Zoom Out"], ["Kiln's plugins", "Fly Mode"], ["At the main menu", "New Items"], ["At the main menu", "Weather Plus"], ["With your world", "HUD Tweaks"],
-    ["From the game folder", "Fly Mode"]]) {
+    ["Kiln's plugins", "Zoom Out"], ["Kiln's plugins", "Fly Mode (Shroudtopia · fly-mode)"], ["At the main menu", "New Items"], ["At the main menu", "Weather Plus"], ["With your world", "HUD Tweaks"],
+    ["From the game folder", "Fly Mode (SET · FlyMode)"]]) {
     await expect(order.locator(".k-order-step").filter({ hasText: step }).getByText(name, { exact: true }).first(), `${step}: ${name}`).toBeVisible();
   }
   await expect(page.getByRole("region", { name: "On, but not loading" })).toContainText("More Hotbars");

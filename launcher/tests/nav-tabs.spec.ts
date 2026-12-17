@@ -157,7 +157,7 @@ test("GreenEye support turned off: Logs > Engines and the Greeneye mod's note op
   await expect(tab(page, "Runtime")).toHaveCount(0);
   await page.getByRole("tab", { name: "Engines" }).click();
   const engine = page.getByLabel("Engine plugins").locator('[data-engine="greeneye"]');
-  await expect(engine).toContainText("Turned off in Runtime");
+  await expect(engine).toContainText("GreenEye support is turned off in Runtime");
   await engine.getByRole("link", { name: "Open Runtime" }).click();
   await expect(page).toHaveURL(/#\/runtime$/);
   await expect(tab(page, "Runtime")).toHaveAttribute("aria-current", "page");

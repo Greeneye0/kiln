@@ -23824,7 +23824,7 @@
         }
       ],
       "returns": "opaquePtr",
-      "notes": "Before-hook restores the original vtable and VirtualFrees all Kiln-added dynamic pools before the engine frees the primary 38 MiB pool."
+      "notes": "Before-hook marks teardown and drains active calls; Observe-hook restores the original vtable and VirtualFrees all Kiln-added dynamic pools after destroyFixed."
     },
     {
       "id": "build.voxelUsedBudget",
