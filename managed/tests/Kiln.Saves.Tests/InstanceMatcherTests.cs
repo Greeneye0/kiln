@@ -951,4 +951,111 @@ public sealed class InstanceMatcherTests
         Assert.Equal(MatchKind.AttachMoved, restored[0].Kind);
         Assert.Equal(1, restored[0].Item);
     }
+
+    [Fact]
+    public void HalfBandPartnerNeverFalselySatisfiesObservabilityOrMasksSwappedStorageTwins()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var bow = Rec.Of(Rec.Bow, level: 8);
+        var ordBand0 = new HashSet<int> { LoadOrder.LinkGroup(1024) };                     // ordinary 96 active, temp 97 inactive
+        var tempBand0 = new HashSet<int> { LoadOrder.LinkGroup(1088) };                    // temp 97 active, ordinary 96 inactive
+        var bothHalfBand0 = new HashSet<int> { LoadOrder.LinkGroup(1024), LoadOrder.LinkGroup(1088) };
+
+        // 1. Ordinary 96 active, temp 97 inactive: record whose latest save was in temp 1088 (e.g. re-parked from failed
+        // return) with an earlier vanilla 11 save MUST NOT vouch vanilla 11 or attach via Rule 2 to vanilla look-alike!
+        var tempThenVanillaStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (1024, bow), (1088, lantern)),
+        };
+        var tempLatestRec = new MatchRecord(1088, lantern.Stable, 2, Alt: [(1, 11)]);
+        var tempLatestOut = InstanceMatcher.Match([tempLatestRec], tempThenVanillaStates,
+            [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0);
+        Assert.Equal(MatchKind.SetAside, tempLatestOut[0].Kind);
+
+        // 2. Ordinary 96 active, temp 97 inactive: record ONLY observed in temp 1088 stays Parked (never hijacks vanilla 11).
+        var tempOnlyStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, bow), (1088, lantern)),
+        };
+        var tempOnlyRec = new MatchRecord(1088, lantern.Stable, 1);
+        var tempOnlyOut = InstanceMatcher.Match([tempOnlyRec], tempOnlyStates,
+            [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0);
+        Assert.Equal(MatchKind.Parked, tempOnlyOut[0].Kind);
+
+        // 3. Temp 97 active (returning a different item Bow in batch 1), ordinary 96 inactive: record saved in ordinary 1024
+        // (still parked for batch 2) stays Parked and NEVER hijacks unrelated vanilla look-alike at slot 11!
+        var batchStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern), (1025, bow)),
+        };
+        var batchRec = new MatchRecord(1024, lantern.Stable, 1);
+        var batchOut = InstanceMatcher.Match([batchRec], batchStates,
+            [I(10, Sword), I(11, lantern), I(1088, bow)], null, true, false, tempBand0);
+        Assert.Equal(MatchKind.Parked, batchOut[0].Kind);
+
+        // 4. Ordinary 96 active, temp 97 inactive: swapped twins in ordinary 96 where Save2 also had a transient temp-return
+        // item at 1088 -> neither SameFiltered(..., Observable) nor storageSame may drop Save2! Both same-vanilla and
+        // different-vanilla variants MUST SetAside, never swap the twin rings.
+        var transientTempSameVanilla = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring)),
+            [2] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring), (1088, bow)),
+        };
+        MatchRecord[] swappedOrdRecs =
+        [
+            new(1025, Ring.Stable, 2, Alt: [(1, 1024)]),
+            new(1024, Ring.Stable, 2, Alt: [(1, 1025)]),
+        ];
+        Assert.All(InstanceMatcher.Match(swappedOrdRecs, transientTempSameVanilla,
+            [I(10, Sword), I(1024, Ring), I(1025, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+
+        var transientTempDiffVanilla = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, Ring), (1025, Ring), (1088, bow)),
+        };
+        Assert.All(InstanceMatcher.Match(swappedOrdRecs, transientTempDiffVanilla,
+            [I(10, Sword), I(1024, Ring), I(1025, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+
+        // 5. PossibleFiles: unsettled join + Save1 matching now + Save2 where item was absent (-1) alongside a look-alike
+        // at 1024 and a transient temp-return Bow at 1088 -> Save2 MUST stay in PossibleFiles (SetAside, never steal!).
+        var transientPossibleStates = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(false, (10, Sword), (1024, Ring)),
+            [1] = Saw(true, (10, Sword), (1024, Ring)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, Ring), (1088, bow)),
+        };
+        var transientPossibleRec = new MatchRecord(1024, Ring.Stable, 1, Alt: [(0x80000001, 1024), (2, -1)]);
+        var transientPossibleOut = InstanceMatcher.Match([transientPossibleRec], transientPossibleStates,
+            [I(10, Sword), I(1024, Ring)], null, true, false, ordBand0);
+        Assert.Equal(MatchKind.SetAside, transientPossibleOut[0].Kind);
+
+        // 6. Band 0 temp return (1088) must NOT satisfy an observation from a different inactive band (Band 1: 1152).
+        var crossBandStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (1152, lantern)),
+        };
+        var crossBandRec = new MatchRecord(1152, lantern.Stable, 2, Alt: [(1, 1024)]);
+        var crossBandOut = InstanceMatcher.Match([crossBandRec], crossBandStates,
+            [I(10, Sword), I(1088, lantern)], null, true, false, tempBand0);
+        Assert.Equal(MatchKind.SetAside, crossBandOut[0].Kind);
+
+        // 7. When BOTH ordinary 96 and temp 97 exist simultaneously and match the witness, unswapped twins in 96 still attach.
+        var bothLiveStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring), (1088, bow)),
+        };
+        MatchRecord[] bothLiveRecs =
+        [
+            new(1024, Ring.Stable, 1),
+            new(1025, Ring.Stable, 1),
+        ];
+        Assert.All(InstanceMatcher.Match(bothLiveRecs, bothLiveStates,
+            [I(10, Sword), I(1024, Ring), I(1025, Ring), I(1088, bow)], null, true, false, bothHalfBand0),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+    }
 }

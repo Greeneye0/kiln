@@ -176,7 +176,6 @@ internal static class LoadOrder
 
     internal static bool IsStorageSlot(int flatSlot) => flatSlot >= StorageSlotBase;
     internal static bool IsStorageGroup(int group) => group >= StorageGroupBase;
-    internal static int StorageBand(int flatSlot) => (flatSlot - StorageSlotBase) / PlayerStorageStore.BandWidth;
     internal static int StorageBandPartner(int group) => StorageGroupBase + ((group - StorageGroupBase) ^ 1);
 
     /// <summary>A player's link group of a flat slot: -1 for the backpack (the saved slots 0-255, which the character
@@ -423,13 +422,17 @@ internal static class InstanceMatcher
     public static bool Trusted(in MatchRecord r, IReadOnlyDictionary<uint, Witness> witnesses, IReadOnlyList<MatchItem> items, uint? trustedGeneration,
         bool world) => Vouched(r, witnesses, items, trustedGeneration, world).Kind == Vouch.Slot;
 
-    private static bool IsObservable(int slot, IReadOnlySet<int>? activeStorageGroups)
-    {
-        if (activeStorageGroups is null || !LoadOrder.IsStorageSlot(slot)) return true;
-        var group = LoadOrder.LinkGroup(slot);
-        // Ordinary (band * 2) and temporary parked-return (band * 2 + 1) half-bands represent the same logical storage band.
-        return activeStorageGroups.Contains(group) || activeStorageGroups.Contains(LoadOrder.StorageBandPartner(group));
-    }
+    private static bool IsObservable(int slot, IReadOnlySet<int>? activeStorageGroups) =>
+        activeStorageGroups is null || !LoadOrder.IsStorageSlot(slot) || activeStorageGroups.Contains(LoadOrder.LinkGroup(slot));
+
+    /// <summary>Whether <paramref name="savedSlot"/> and <paramref name="liveSlot"/> are opposite half-bands
+    /// (ordinary &lt;-&gt; temporary parked-return) of the same logical player-storage band and the live half-band is active.
+    /// Used only in Rule 2 so a parked item returning via a temporary holder (or recovering into its ordinary holder)
+    /// can reattach to its partner half-band without making the inactive half-band observable to unrelated slots.</summary>
+    private static bool IsPartnerActiveSlot(int savedSlot, int liveSlot, IReadOnlySet<int> activeStorageGroups) =>
+        LoadOrder.IsStorageSlot(savedSlot) && LoadOrder.IsStorageSlot(liveSlot) &&
+        LoadOrder.LinkGroup(liveSlot) == LoadOrder.StorageBandPartner(LoadOrder.LinkGroup(savedSlot)) &&
+        activeStorageGroups.Contains(LoadOrder.LinkGroup(liveSlot));
 
     private static bool SameFiltered(IReadOnlyList<WitnessEntry> witness, IReadOnlyList<MatchItem> items, Func<int, bool> include)
     {
@@ -496,9 +499,9 @@ internal static class InstanceMatcher
             }
             else
             {
-                var targetBand = LoadOrder.StorageBand(target);
+                var targetGroup = LoadOrder.LinkGroup(target);
                 var storageSame = obs.Where(o => SameFiltered(witnesses[o.Seen].Entries, items,
-                    s => LoadOrder.IsStorageSlot(s) && LoadOrder.StorageBand(s) == targetBand)).ToList();
+                    s => LoadOrder.LinkGroup(s) == targetGroup)).ToList();
                 var storageSlots = storageSame.Select(o => o.Slot).Distinct().ToList();
                 if (storageSlots.Count > 1)
                     return (Vouch.Ambiguous, -1, $"the player storage is as it was at {storageSame.Count} saved states that put the item in different places " +
@@ -519,7 +522,8 @@ internal static class InstanceMatcher
         {
             var vanillaSlots = vanillaSame.Select(o => o.Slot).Distinct().ToList();
             if (vanillaSlots.Count == 1 && vanillaSlots[0] >= 0 && !LoadOrder.IsStorageSlot(vanillaSlots[0]) &&
-                !obs.Any(o => witnesses[o.Seen].Entries.Any(e => LoadOrder.IsStorageSlot(e.Slot) && e.Fields.Stable == stable)) &&
+                !obs.Any(o => LoadOrder.IsStorageSlot(o.Slot) ||
+                              witnesses[o.Seen].Entries.Any(e => LoadOrder.IsStorageSlot(e.Slot) && e.Fields.Stable == stable)) &&
                 !items.Any(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable))
             {
                 var target = vanillaSlots[0];
@@ -540,10 +544,23 @@ internal static class InstanceMatcher
             || items.Any(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable);
     }
 
-    private static bool OnlyInInactiveStorage(in MatchRecord r, IReadOnlySet<int>? activeStorageGroups) =>
-        activeStorageGroups is not null &&
-        !IsObservable(r.Slot, activeStorageGroups) &&
-        r.Observations.All(o => o.Slot < 0 || !IsObservable(o.Slot, activeStorageGroups));
+    private static bool OnlyInInactiveStorage(in MatchRecord r, IReadOnlyList<MatchItem> items, IReadOnlySet<int>? activeStorageGroups)
+    {
+        if (activeStorageGroups is null || r.Slot < 0 || IsObservable(r.Slot, activeStorageGroups)) return false;
+        if (r.Observations.Any(o => o.Slot >= 0 && IsObservable(o.Slot, activeStorageGroups))) return false;
+        var stable = r.Stable;
+        // If a candidate of this item's kind now stands in the active partner half-band (ordinary <-> temporary
+        // parked-return of the same logical storage band), let Rule 2 evaluate it (reattach if sole, set aside if twins).
+        foreach (var item in items)
+        {
+            if (item.Fields.Stable != stable) continue;
+            if (IsPartnerActiveSlot(r.Slot, item.Slot, activeStorageGroups)) return false;
+            foreach (var o in r.Observations)
+                if (o.Slot >= 0 && IsPartnerActiveSlot(o.Slot, item.Slot, activeStorageGroups))
+                    return false;
+        }
+        return true;
+    }
 
     /// <summary>The record's states that rule 2's look-alike doubt has to consider: every one, except for a player whose
     /// inventory is as the loader made it from the client's file (<paramref name="asMade"/>, which for a player also means
@@ -568,12 +585,12 @@ internal static class InstanceMatcher
             // band, or unobservable storage band could still account for the item or a look-alike.
             if (!all.Any(o => SameFiltered(witnesses[o.Seen].Entries, items, s => IsObservable(s, activeStorageGroups))))
                 return all;
-            var itemBands = items.Where(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable)
-                .Select(i => LoadOrder.StorageBand(i.Slot)).Distinct().ToArray();
+            var itemGroups = items.Where(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable)
+                .Select(i => LoadOrder.LinkGroup(i.Slot)).Distinct().ToArray();
             var storagePossible = all.Where(o => !witnesses[o.Seen].Settled
                 || SameFiltered(witnesses[o.Seen].Entries, items, static s => !LoadOrder.IsStorageSlot(s))
-                || itemBands.Any(band => SameFiltered(witnesses[o.Seen].Entries, items,
-                    s => LoadOrder.IsStorageSlot(s) && LoadOrder.StorageBand(s) == band))
+                || itemGroups.Any(group => SameFiltered(witnesses[o.Seen].Entries, items,
+                    s => LoadOrder.LinkGroup(s) == group))
                 || (activeStorageGroups is not null &&
                     ((o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups)) ||
                      witnesses[o.Seen].Entries.Any(e => !IsObservable(e.Slot, activeStorageGroups) && e.Fields.Stable == stable)))).ToList();
@@ -710,7 +727,7 @@ internal static class InstanceMatcher
             {
                 // A record whose item was only ever observed in an inactive/unloaded storage band must wait for its
                 // storage band rather than attaching to (or being set aside by) an unrelated item outside that band.
-                if (OnlyInInactiveStorage(records[r], activeStorageGroups))
+                if (OnlyInInactiveStorage(records[r], items, activeStorageGroups))
                     outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1, "its storage band is not active; it waits for its storage to return");
                 else
                     remaining.Add(r);
@@ -741,9 +758,13 @@ internal static class InstanceMatcher
                         : $"at a saved state without this item the holder had a look-alike {fp}; the one now may be that one");
                     continue;
                 }
+                var candSlot = items[it].Slot;
                 if (activeStorageGroups is not null &&
-                    (possible.Any(o => o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups)) ||
-                     records[r].Observations.Any(o => !witnesses.ContainsKey(o.Seen) && o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups))))
+                    (possible.Any(o => o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups) &&
+                                       !IsPartnerActiveSlot(o.Slot, candSlot, activeStorageGroups)) ||
+                     records[r].Observations.Any(o => !witnesses.ContainsKey(o.Seen) && o.Slot >= 0 &&
+                                                      !IsObservable(o.Slot, activeStorageGroups) &&
+                                                      !IsPartnerActiveSlot(o.Slot, candSlot, activeStorageGroups))))
                 {
                     outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1,
                         $"at a saved state the item {fp} was in an inactive storage band; whether it is still parked there is not known");
@@ -770,7 +791,7 @@ internal static class InstanceMatcher
         {
             var fp = records[r].Stable;
             if (activeStorageGroups is not null &&
-                (OnlyInInactiveStorage(records[r], activeStorageGroups) ||
+                ((records[r].Slot >= 0 && !IsObservable(records[r].Slot, activeStorageGroups)) ||
                  records[r].Observations.Any(o => o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups))))
             {
                 outcome[r] = NotCertain(r, $"at a saved state the item {fp} was in an inactive storage band");
