@@ -502,6 +502,31 @@ typedef struct KilnBuildOverlapResult {
     uint32_t undecided;  /* candidates whose requested extents could neither match nor be ruled out */
 } KilnBuildOverlapResult;
 
+/* ---- Live Solid VoxelStore dynamic-expansion telemetry (since 0.2.0-dev.33.10, voxel_store_stats).
+ * Any thread: read-only snapshot used by Kiln.Network admission/handshake and diagnostics. ---- */
+typedef struct KilnBuildVoxelStoreStats {
+    uint32_t size;                  /* in: sizeof(KilnBuildVoxelStoreStats) = 120 */
+    uint32_t dynamic_enabled;       /* 1 if dynamic Solid VoxelStore expansion is installed and active */
+    uint32_t server_chunks;         /* live chunk count in server Solid VoxelStore */
+    uint32_t server_pool_count;     /* 0 = none, 1 = primary 38 MiB only, >1 = dynamically expanded */
+    uint32_t server_pending_mips;   /* queued coarse-mip rebuild keys on server Solid VoxelStore */
+    uint32_t client_chunks;         /* live chunk count in client Solid VoxelStore */
+    uint32_t client_pool_count;     /* 0 = none, 1 = primary 38 MiB only, >1 = dynamically expanded */
+    uint32_t client_pending_mips;   /* queued coarse-mip rebuild keys on client Solid VoxelStore */
+    uint64_t server_used_payload;   /* server stats[0]: sum of tlsf_block_size(ptr) */
+    uint64_t server_true_physical;  /* server stats[0] + liveAllocCount*8 + 0x1988 + poolCount*0x10 */
+    uint64_t server_capacity_bytes; /* server stats[10]: primary + all added dynamic pools */
+    uint64_t client_used_payload;   /* client stats[0] */
+    uint64_t client_true_physical;  /* client true physical occupancy (including TLSF headers) */
+    uint64_t client_capacity_bytes; /* client stats[10]: primary + all added dynamic pools */
+    uint64_t os_safe_headroom;      /* current OS safe memory headroom in bytes */
+    uint64_t configured_max_bytes;  /* 0 = uncapped; else voxelStoreMaxMiB << 20 */
+    uint64_t os_total_phys;         /* total physical RAM reported by OS (0 if unavailable) */
+    uint64_t os_avail_phys;         /* available physical RAM reported by OS (0 if unavailable) */
+    uint32_t server_active;         /* 1 if a live server Solid VoxelStore is currently tracked */
+    uint32_t client_active;         /* 1 if a live client Solid VoxelStore is currently tracked */
+} KilnBuildVoxelStoreStats;
+
 /* Damage follows the game's mining setting: floor(255*damage[hardness]/health) per hit, healing after 20 seconds;
  * cracks and drops require their qualified engine seams. INSTANT still spares Unbreakable. Drops use each material's
  * reflected item/rate, with fractional volume per owner and server session (legacy calls use the service owner).
@@ -625,6 +650,10 @@ typedef struct KilnBuildApi {
      * Same thread, result layout and errors as prop_geometry. Measures authored shapes including loaded parts
      * in their current poses. Does not establish contact, placement clearance or registration with physics. */
     KilnResult(KILN_CALL* prop_collider_bounds)(KilnEntity entity, KilnBuildPropGeometry* out);
+    /* Appended at 272 (since 0.2.0-dev.33.10; check header.size). Any thread: thread-safe snapshot of dynamic Solid
+     * VoxelStore stats (server & client sides, OS headroom, configured cap). KILN_ERR_INVALID_ARGUMENT for null or
+     * short out->size; KILN_OK otherwise (with dynamic_enabled/server_active/client_active reflecting live state). */
+    KilnResult(KILN_CALL* voxel_store_stats)(KilnBuildVoxelStoreStats* out);
 } KilnBuildApi;
 
 #ifdef __cplusplus
@@ -644,8 +673,16 @@ static_assert(offsetof(KilnBuildApi, break_box_by) == 216 && offsetof(KilnBuildA
 static_assert(offsetof(KilnBuildApi, write_blocks) == 232 && offsetof(KilnBuildApi, kept_chunks) == 240,
               "write_blocks (0.2.0-dev.32.18) appends at 232; kept_chunks (0.2.0-dev.33.2) at 240");
 static_assert(offsetof(KilnBuildApi, prop_geometry) == 248 && offsetof(KilnBuildApi, props_overlapping) == 256 &&
-                  offsetof(KilnBuildApi, prop_collider_bounds) == 264 && sizeof(KilnBuildApi) == 272,
-              "prop_geometry and props_overlapping at 248, prop_collider_bounds at 264 (table 272 bytes, x64)");
+                  offsetof(KilnBuildApi, prop_collider_bounds) == 264 &&
+                  offsetof(KilnBuildApi, voxel_store_stats) == 272 && sizeof(KilnBuildApi) == 280,
+              "prop_geometry and props_overlapping at 248, prop_collider_bounds at 264, voxel_store_stats at 272 (table 280 bytes, x64)");
+static_assert(sizeof(KilnBuildVoxelStoreStats) == 120 &&
+                  offsetof(KilnBuildVoxelStoreStats, server_used_payload) == 32 &&
+                  offsetof(KilnBuildVoxelStoreStats, client_used_payload) == 56 &&
+                  offsetof(KilnBuildVoxelStoreStats, os_safe_headroom) == 80 &&
+                  offsetof(KilnBuildVoxelStoreStats, server_active) == 112 &&
+                  offsetof(KilnBuildVoxelStoreStats, client_active) == 116,
+              "KilnBuildVoxelStoreStats layout (x64)");
 static_assert(sizeof(KilnBuildKeptChunk) == 16 && offsetof(KilnBuildKeptChunk, flags) == 12, "KilnBuildKeptChunk layout");
 static_assert(sizeof(KilnBuildPropGeometry) == 288 && offsetof(KilnBuildPropGeometry, prop) == 8 &&
                   offsetof(KilnBuildPropGeometry, model_min) == 224 &&
@@ -674,9 +711,17 @@ _Static_assert(offsetof(KilnBuildApi, grid_for_session) == 152 && offsetof(KilnB
                    offsetof(KilnBuildApi, zone_query) == 224 && offsetof(KilnBuildApi, write_blocks) == 232 &&
                    offsetof(KilnBuildApi, kept_chunks) == 240 && offsetof(KilnBuildApi, prop_geometry) == 248 &&
                    offsetof(KilnBuildApi, props_overlapping) == 256 &&
-                   offsetof(KilnBuildApi, prop_collider_bounds) == 264 && sizeof(KilnBuildApi) == 272,
+                   offsetof(KilnBuildApi, prop_collider_bounds) == 264 &&
+                   offsetof(KilnBuildApi, voxel_store_stats) == 272 && sizeof(KilnBuildApi) == 280,
                "grid_for_session stays at 152; the owner members append at 184; zone_query at 224; write_blocks at 232; "
-               "kept_chunks at 240; prop extents at 248, prop_collider_bounds at 264 (table 272 bytes, x64)");
+               "kept_chunks at 240; prop extents at 248, prop_collider_bounds at 264, voxel_store_stats at 272 (table 280 bytes, x64)");
+_Static_assert(sizeof(KilnBuildVoxelStoreStats) == 120 &&
+                   offsetof(KilnBuildVoxelStoreStats, server_used_payload) == 32 &&
+                   offsetof(KilnBuildVoxelStoreStats, client_used_payload) == 56 &&
+                   offsetof(KilnBuildVoxelStoreStats, os_safe_headroom) == 80 &&
+                   offsetof(KilnBuildVoxelStoreStats, server_active) == 112 &&
+                   offsetof(KilnBuildVoxelStoreStats, client_active) == 116,
+               "KilnBuildVoxelStoreStats layout (x64)");
 _Static_assert(sizeof(KilnBuildKeptChunk) == 16 && offsetof(KilnBuildKeptChunk, flags) == 12, "KilnBuildKeptChunk layout");
 _Static_assert(sizeof(KilnBuildPropGeometry) == 288 && offsetof(KilnBuildPropGeometry, model_min) == 224 &&
                    sizeof(KilnBuildOverlapQuery) == 64 && sizeof(KilnBuildOverlapResult) == 24,

@@ -23772,6 +23772,172 @@
           "notes": "The neutral branch commits the current creature's velocity. Change only the two low floats of velocityXY and the low float of velocityZ while the flight lease is active."
         }
       ]
+    },
+    {
+      "id": "build.voxelStoreCreate",
+      "displayName": "Create Voxel Store",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/VoxelStoreCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "after"
+      ],
+      "capability": "build.voxel_store_dynamic",
+      "doc": "Allocates and initializes a Solid or Fog VoxelStore and its embedded Terraforming TLSF allocator (native/services/build/voxel_store_dynamic.cpp).",
+      "params": [
+        {
+          "name": "params",
+          "type": "constOpaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "After-hook filters Solid VoxelStore instances by terraformingSize (38 MiB) and installs the per-instance dynamic TLSF vtable."
+    },
+    {
+      "id": "build.tlsfAllocatorDestroy",
+      "displayName": "Destroy TLSF Allocator",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/TlsfAllocatorDestroy",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before"
+      ],
+      "capability": "build.voxel_store_dynamic",
+      "doc": "Destroys a TlsfAllocator, tearing down its fixed heap and returning the primary pool to its parent allocator (native/services/build/voxel_store_dynamic.cpp).",
+      "params": [
+        {
+          "name": "self",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "outSlice",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Before-hook restores the original vtable and VirtualFrees all Kiln-added dynamic pools before the engine frees the primary 38 MiB pool."
+    },
+    {
+      "id": "build.voxelUsedBudget",
+      "displayName": "Get Used Terraforming Budget",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/VoxelUsedBudget",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "after"
+      ],
+      "capability": "build.voxel_store_dynamic",
+      "doc": "Returns the Voxels % HUD occupancy ratio for a VoxelWorld (native/services/build/voxel_store_dynamic.cpp).",
+      "params": [
+        {
+          "name": "voxelWorld",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "f32",
+      "notes": "After-hook replaces the ratio with OS-headroom-relative truePhysical / effectiveBudget for dynamically expanded Solid VoxelStore instances."
+    },
+    {
+      "id": "build.tlsfAddPool",
+      "displayName": "Add TLSF Pool",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/TlsfAddPool",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "build.voxel_store_dynamic",
+      "doc": "Attaches a newly VirtualAlloc'd memory slab to a TLSF 3.1 control structure (native/services/build/voxel_store_dynamic.cpp).",
+      "params": [
+        {
+          "name": "control",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "mem",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "bytes",
+          "type": "u64",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Must be called while holding the TlsfAllocator spinlock."
+    },
+    {
+      "id": "build.tlsfFree",
+      "displayName": "Free TLSF Block",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/TlsfFree",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "build.voxel_store_dynamic",
+      "doc": "Frees a TLSF 3.1 allocation from any pool attached to the control structure (native/services/build/voxel_store_dynamic.cpp).",
+      "params": [
+        {
+          "name": "control",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "ptr",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Must be called while holding the TlsfAllocator spinlock."
+    },
+    {
+      "id": "build.allocatorGetStats",
+      "displayName": "Get Allocator Stats",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/AllocatorGetStats",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "build.voxel_store_dynamic",
+      "doc": "Copies the 88-byte AllocatorStats snapshot out of an Allocator instance (native/services/build/voxel_store_dynamic.cpp).",
+      "params": [
+        {
+          "name": "alloc",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "outStats",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Lockless SSE copy of the 11 uint64_t AllocatorStats words."
     }
   ]
 }

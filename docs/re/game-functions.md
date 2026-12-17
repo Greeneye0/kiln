@@ -626,6 +626,12 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.entityRetire` | Retire Entity Record | both | any | internal | before | `world.entity_incarnation` | `world/EntityRetire` | - |
 | `world.entityMapEmplace` | Insert Entity Record | both | any | internal | before, after | `world.entity_incarnation` | `world/EntityMapEmplace` | - |
 | `creatureFlight.flyingStep` | Flying Creature Movement | both | jobWorker | internal | taps only | `creature_flight.velocity_stores` | `creature-flight/FlyingStep` | activeVelocityStore, neutralVelocityStore |
+| `build.voxelStoreCreate` | Create Voxel Store | both | any | internal | observe, after | `build.voxel_store_dynamic` | `build/VoxelStoreCreate` | - |
+| `build.tlsfAllocatorDestroy` | Destroy TLSF Allocator | both | any | internal | observe, before | `build.voxel_store_dynamic` | `build/TlsfAllocatorDestroy` | - |
+| `build.voxelUsedBudget` | Get Used Terraforming Budget | both | any | internal | observe, after | `build.voxel_store_dynamic` | `build/VoxelUsedBudget` | - |
+| `build.tlsfAddPool` | Add TLSF Pool | both | any | internal | call | `build.voxel_store_dynamic` | `build/TlsfAddPool` | - |
+| `build.tlsfFree` | Free TLSF Block | both | any | internal | call | `build.voxel_store_dynamic` | `build/TlsfFree` | - |
+| `build.allocatorGetStats` | Get Allocator Stats | both | any | internal | call | `build.voxel_store_dynamic` | `build/AllocatorGetStats` | - |
 
 ## Signatures and taps
 
@@ -7385,4 +7391,64 @@ Updates a flying creature during the server movement step. Active input and neut
 |---|---|---|---|---|---|---|
 | `activeVelocityStore` | `creature-flight/ActiveVelocityStore` | modify | yes | `creature_flight.velocity_stores` | iterator:constOpaquePtr (rsi), destination:constOpaquePtr (rax), velocityXY:xmm128 (xmm6), velocityZ:u64 (rbx) | velocityXY:xmm128 (xmm6), velocityZ:u64 (rbx) |
 | `neutralVelocityStore` | `creature-flight/NeutralVelocityStore` | modify | yes | `creature_flight.velocity_stores` | iterator:constOpaquePtr (rsi), destination:constOpaquePtr (rax), velocityXY:xmm128 (xmm6), velocityZ:u64 (rbx) | velocityXY:xmm128 (xmm6), velocityZ:u64 (rbx) |
+
+### `build.voxelStoreCreate`
+
+Allocates and initializes a Solid or Fog VoxelStore and its embedded Terraforming TLSF allocator (native/services/build/voxel_store_dynamic.cpp).
+
+- Stable id: `0x00360265`
+- Symbol: `build/VoxelStoreCreate` (both, any, win64)
+- Stability: internal; capability: `build.voxel_store_dynamic`
+- Parameters: params: constOpaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `build.tlsfAllocatorDestroy`
+
+Destroys a TlsfAllocator, tearing down its fixed heap and returning the primary pool to its parent allocator (native/services/build/voxel_store_dynamic.cpp).
+
+- Stable id: `0x00360266`
+- Symbol: `build/TlsfAllocatorDestroy` (both, any, win64)
+- Stability: internal; capability: `build.voxel_store_dynamic`
+- Parameters: self: opaquePtr (rcx), outSlice: opaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `build.voxelUsedBudget`
+
+Returns the Voxels % HUD occupancy ratio for a VoxelWorld (native/services/build/voxel_store_dynamic.cpp).
+
+- Stable id: `0x00360267`
+- Symbol: `build/VoxelUsedBudget` (both, any, win64)
+- Stability: internal; capability: `build.voxel_store_dynamic`
+- Parameters: voxelWorld: opaquePtr (rcx)
+- Returns: `f32`
+
+### `build.tlsfAddPool`
+
+Attaches a newly VirtualAlloc'd memory slab to a TLSF 3.1 control structure (native/services/build/voxel_store_dynamic.cpp).
+
+- Stable id: `0x00360268`
+- Symbol: `build/TlsfAddPool` (both, any, win64)
+- Stability: internal; capability: `build.voxel_store_dynamic`
+- Parameters: control: opaquePtr (rcx), mem: opaquePtr (rdx), bytes: u64 (r8)
+- Returns: `opaquePtr`
+
+### `build.tlsfFree`
+
+Frees a TLSF 3.1 allocation from any pool attached to the control structure (native/services/build/voxel_store_dynamic.cpp).
+
+- Stable id: `0x00360269`
+- Symbol: `build/TlsfFree` (both, any, win64)
+- Stability: internal; capability: `build.voxel_store_dynamic`
+- Parameters: control: opaquePtr (rcx), ptr: opaquePtr (rdx)
+- Returns: `void`
+
+### `build.allocatorGetStats`
+
+Copies the 88-byte AllocatorStats snapshot out of an Allocator instance (native/services/build/voxel_store_dynamic.cpp).
+
+- Stable id: `0x0036026a`
+- Symbol: `build/AllocatorGetStats` (both, any, win64)
+- Stability: internal; capability: `build.voxel_store_dynamic`
+- Parameters: alloc: opaquePtr (rcx), outStats: opaquePtr (rdx)
+- Returns: `void`
 

@@ -3688,6 +3688,35 @@ inline constexpr TapDesc kTaps_CreatureFlight_FlyingStep[] = {
     {"neutralVelocityStore", "creature-flight/NeutralVelocityStore", "creature_flight.velocity_stores", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RSI | KILN_GF_REG_RAX | KILN_GF_REG_XMM6 | KILN_GF_REG_RBX, KILN_GF_REG_XMM6 | KILN_GF_REG_RBX},
 };
 
+inline constexpr KilnSigArg kParams_Build_VoxelStoreCreate[] = {
+    {{"params", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Build_TlsfAllocatorDestroy[] = {
+    {{"self", 4}, KILN_SIG_PTR, 8u},
+    {{"outSlice", 8}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Build_VoxelUsedBudget[] = {
+    {{"voxelWorld", 10}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Build_TlsfAddPool[] = {
+    {{"control", 7}, KILN_SIG_PTR, 8u},
+    {{"mem", 3}, KILN_SIG_PTR, 8u},
+    {{"bytes", 5}, KILN_SIG_U64, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Build_TlsfFree[] = {
+    {{"control", 7}, KILN_SIG_PTR, 8u},
+    {{"ptr", 3}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Build_AllocatorGetStats[] = {
+    {{"alloc", 5}, KILN_SIG_PTR, 8u},
+    {{"outStats", 8}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -4301,6 +4330,12 @@ inline constexpr FuncDesc kFunctions[] = {
     {"world.entityRetire", "Retire Entity Record", "world/EntityRetire", "world.entity_incarnation", 0x00360251u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
     {"world.entityMapEmplace", "Insert Entity Record", "world/EntityMapEmplace", "world.entity_incarnation", 0x00360252u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"creatureFlight.flyingStep", "Flying Creature Movement", "creature-flight/FlyingStep", "creature_flight.velocity_stores", 0x00360253u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_CreatureFlight_FlyingStep, 2u},
+    {"build.voxelStoreCreate", "Create Voxel Store", "build/VoxelStoreCreate", "build.voxel_store_dynamic", 0x00360265u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"build.tlsfAllocatorDestroy", "Destroy TLSF Allocator", "build/TlsfAllocatorDestroy", "build.voxel_store_dynamic", 0x00360266u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"build.voxelUsedBudget", "Get Used Terraforming Budget", "build/VoxelUsedBudget", "build.voxel_store_dynamic", 0x00360267u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
+    {"build.tlsfAddPool", "Add TLSF Pool", "build/TlsfAddPool", "build.voxel_store_dynamic", 0x00360268u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"build.tlsfFree", "Free TLSF Block", "build/TlsfFree", "build.voxel_store_dynamic", 0x00360269u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"build.allocatorGetStats", "Get Allocator Stats", "build/AllocatorGetStats", "build.voxel_store_dynamic", 0x0036026au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -4918,6 +4953,12 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 3u, kParams_World_EntityRetire, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_World_EntityMapEmplace, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Build_VoxelStoreCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Build_TlsfAllocatorDestroy, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Build_VoxelUsedBudget, KILN_SIG_F32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Build_TlsfAddPool, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Build_TlsfFree, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Build_AllocatorGetStats, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

@@ -465,6 +465,8 @@ internal static class NetAdmission
     {
         get
         {
+            // Ending a hold can lower the native mode between ticks. Both lower modes release proved peers.
+            if (VoxelStoreGate.HoldForCompatibility || VoxelStoreGate.OverVanillaEnvelope) return true;
             lock (Lock)
                 if (JoinHolds.Count > 0 || PeerHolds.Count > 0 || Deciders.Count > 0 || Protocols.Count > 0) return true;
             var now = DateTime.UtcNow;
@@ -503,7 +505,7 @@ internal static class NetAdmission
     /// <paramref name="refuse"/>, else let in when it was held. One place decides it, with the reason.</summary>
     internal static void DecideVanilla(NetPeer p, bool refuse, string rejectReason, DateTime now)
     {
-        if (_stopping) return;
+        if (_stopping || IsLocalMachine(p)) return;
         if (IncompleteHandshake(p))
         {
             refuse = true;
@@ -556,7 +558,11 @@ internal static class NetAdmission
     {
         if (IsLocalMachine(p)) return;
         Decider[] ds;
-        lock (Lock) ds = Deciders.ToArray();
+        lock (Lock)
+        {
+            PendingVanilla.Remove(p.Id); // A late, accepted HELLO supersedes the vanilla timeout decision.
+            ds = Deciders.ToArray();
+        }
         foreach (var d in ds)
         {
             if (!NetModCalls.Invoke(d.Owner, () => d.Decide(p), $"admission: {d.Holder}'s join decision"))
@@ -574,6 +580,7 @@ internal static class NetAdmission
     {
         get
         {
+            if (VoxelStoreGate.HoldForCompatibility) return true;
             lock (Lock) return JoinHolds.Count > 0 || PeerHolds.Count > 0 || Deciders.Count > 0 || Protocols.Count > 0 || PendingVanilla.Count > 0;
         }
     }
@@ -605,6 +612,12 @@ internal static class NetAdmission
             }
             if (MayRelease(p, out var holder))
             {
+                // A client can pass HELLO before a load or edit crosses the threshold, then wait on another hold.
+                if (p.State == NetPeerState.Ready && VoxelStoreGate.PeerRefusal(p) is { } voxelReason)
+                {
+                    RefusePeer(p, voxelReason, VoxelStoreGate.AdmissionHolder);
+                    continue;
+                }
                 var since = p.HeldSince.Value;
                 Release(p);
                 if (InWorld(p)) NetEngine.Log(LogLevel.Info, $"admission: {p.Name} (0x{p.Id:x}) let in after {(now - since).TotalMilliseconds:0} ms held");
@@ -754,7 +767,7 @@ internal static class NetAdmission
 
     /// <summary>A requirement came or went: the gate's mode follows at once (a proved peer must not slip through before
     /// "hold all" is on), and the engine's next tick runs a full pass.</summary>
-    private static void Changed()
+    internal static void Changed()
     {
         NetEngine.AdmissionChanged = true;
         if (ServerRole) UpdateGate(_modListKnown, _builtInRefuse, _kilnTemplates);
@@ -766,6 +779,7 @@ internal static class NetAdmission
     internal static void ResetForTests()
     {
         NetLibrarySession.Reserved?.ResetForTests();
+        VoxelStoreGate.OnAdmissionResetForTests();
         lock (Lock)
         {
             Protocols.Clear();

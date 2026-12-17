@@ -142,6 +142,9 @@ bool regions_install();  // kiln_plugin_main: hook the game's save-region builde
 void voxel_save_install(bool world_site);
 void voxel_save_reset() noexcept;
 void voxel_save_begin(const void* list, const void* zones) noexcept;
+// ---- dynamic uncapped Solid VoxelStore expansion (voxel_store_dynamic.cpp) ----
+void voxel_store_dynamic_install();  // kiln_plugin_main: hook Solid VoxelStore create/destroy/budget before any world loads
+KilnResult voxel_store_stats_snapshot(KilnBuildVoxelStoreStats* out);  // any thread
 void terrain_budget_reset();
 bool terrain_budget_reserve(uint32_t read, uint32_t write);
 void terrain_budget_charge(double ms);

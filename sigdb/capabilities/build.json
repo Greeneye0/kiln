@@ -95,7 +95,7 @@
         "managed/services/Kiln.Build/Build.cs:69-71",
         "managed/services/Kiln.Build/Patches.cs:529-538",
         "managed/services/Kiln.Build/Patches.cs:709",
-        "native/services/build/build.cpp:244-252"
+        "native/services/build/build.cpp:304-312"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.18; on when the kiln.build table has write_blocks (240 bytes). Build.PatchesAvailable and the calls also need build.read and build.write, read when asked. No new symbols, layouts or game values: write_blocks commits through vox_commit_block, build.write's path."
@@ -363,7 +363,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:623 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
           ],
@@ -511,7 +511,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:623 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
           ],
@@ -614,11 +614,11 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/build/build.cpp:639 item.material_id and item.placed_entity must be < 0x828 (ItemInfo size bound)"
+          "native/services/build/build.cpp:717 item.material_id and item.placed_entity must be < 0x828 (ItemInfo size bound)"
         ]
       },
       "evidence": [
-        "native/services/build/build.cpp:637-642",
+        "native/services/build/build.cpp:715-720",
         "native/services/build/props.cpp:533-544",
         "native/services/build/props.cpp:108"
       ],
@@ -639,19 +639,19 @@
           "world.lifecycle"
         ],
         "literals": [
-          "native/services/build/build.cpp:659 build/region.size == 0x30"
+          "native/services/build/build.cpp:737 build/region.size == 0x30"
         ]
       },
       "hooks": [
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:1121"
+          "at": "native/services/build/regions.cpp:1153"
         },
         {
           "symbol": "build/WaterSaveRecord",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:1141"
+          "at": "native/services/build/regions.cpp:1173"
         }
       ],
       "writes": [
@@ -675,13 +675,13 @@
           "via": [
             "build/WaterSaveRecord"
           ],
-          "at": "native/services/build/regions.cpp:1051-1087"
+          "at": "native/services/build/regions.cpp:1083-1119"
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:657-660",
-        "native/services/build/regions.cpp:1022-1049",
-        "native/services/build/regions.cpp:1096-1141",
+        "native/services/build/build.cpp:735-738",
+        "native/services/build/regions.cpp:1048-1075",
+        "native/services/build/regions.cpp:1128-1173",
         "native/services/build/regions.cpp:740-773",
         "native/services/build/regions.cpp:775-862"
       ],
@@ -709,7 +709,7 @@
         {
           "symbol": "build/SaveRegions",
           "mode": "steer",
-          "at": "native/services/build/regions.cpp:1121"
+          "at": "native/services/build/regions.cpp:1153"
         }
       ],
       "writes": [
@@ -724,12 +724,12 @@
           "literals": [
             "native/services/build/regions.cpp:74 kEntry = 0x30"
           ],
-          "at": "native/services/build/regions.cpp:1039-1045"
+          "at": "native/services/build/regions.cpp:1058-1064"
         }
       ],
       "evidence": [
         "native/services/build/regions.cpp:334-369",
-        "native/services/build/regions.cpp:1115-1120"
+        "native/services/build/regions.cpp:1147-1152"
       ],
       "confidence": "checked"
     },
@@ -796,13 +796,13 @@
           "build/world.resources"
         ],
         "literals": [
-          "native/services/build/build.cpp:623 level.stride == 40, grid.interface < 0x1000, voxel.level < 12",
+          "native/services/build/build.cpp:701 level.stride == 40, grid.interface < 0x1000, voxel.level < 12",
           "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7]: wrapper [0], read [1], ready [3]",
           "native/services/build/voxel.cpp:77 level entry read as uint32_t[4] {tile x, tile z, tiles x, tiles z}"
         ]
       },
       "evidence": [
-        "native/services/build/build.cpp:607-624",
+        "native/services/build/build.cpp:685-702",
         "native/services/build/voxel.cpp:41-96"
       ],
       "confidence": "checked",
@@ -881,7 +881,7 @@
             "build/world.levels",
             "build/level.stride"
           ],
-          "at": "native/services/build/voxel_tasks.cpp:121",
+          "at": "native/services/build/voxel_tasks.cpp:123",
           "engineProfile": [
             "ecsWriteLayout"
           ]
@@ -891,9 +891,9 @@
         "kiln.build grid_for_session"
       ],
       "evidence": [
-        "native/services/build/build.cpp:481-513",
+        "native/services/build/build.cpp:547-579",
         "native/services/build/voxel_tasks.cpp:41-56",
-        "native/services/build/voxel_tasks.cpp:110-134"
+        "native/services/build/voxel_tasks.cpp:112-136"
       ],
       "confidence": "checked",
       "note": "reported unavailable unless kiln.engine has an exact profile with write.enabled; the grid itself is only read"
@@ -970,7 +970,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/regions.cpp:1041-1044",
+        "native/services/build/regions.cpp:1075-1078",
         "native/services/build/voxel_save.cpp:77-142",
         "native/services/build/voxel_save.cpp:160-200",
         "native/services/build/voxel_save.cpp:205-271",
@@ -979,6 +979,104 @@
       ],
       "confidence": "checked",
       "note": "The feature resolves the optional writer gate and both world material offsets. The default compactBaseTerrain handler also needs the world save on the server tick thread and readable baked columns. Any unresolved record keeps its original bytes."
+    },
+    "build.voxel_store_dynamic": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "constants": [
+          "build/world.store",
+          "build/vstore.alloc",
+          "build/vstore_params.terraforming_size",
+          "build/vstore.chunk_map",
+          "content/hmap.count",
+          "build/vstore.mip_set",
+          "build/mip_set.count",
+          "build/tlsf.heap",
+          "build/tlsf.parent_alloc",
+          "build/tlsf.spinlock",
+          "build/tlsf.primary_ptr",
+          "build/tlsf.primary_size",
+          "build/tlsf.control",
+          "build/tlsf.stats_live_count",
+          "build/tlsf.stats_used",
+          "build/tlsf.is_frozen",
+          "build/tlsf.flags",
+          "build/heap.name_ptr",
+          "build/heap.name_len",
+          "build/heap.pool_count",
+          "build/heap.peak_pools",
+          "build/heap.committed",
+          "build/heap.peak_committed",
+          "build/heap.capacity"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "build/VoxelStoreCreate",
+          "mode": "steer",
+          "at": "native/services/build/voxel_store_dynamic.cpp:557"
+        },
+        {
+          "symbol": "build/TlsfAllocatorDestroy",
+          "mode": "steer",
+          "at": "native/services/build/voxel_store_dynamic.cpp:530"
+        },
+        {
+          "symbol": "build/TlsfAllocatorDestroy",
+          "mode": "observe",
+          "at": "native/services/build/voxel_store_dynamic.cpp:545"
+        },
+        {
+          "symbol": "build/VoxelUsedBudget",
+          "mode": "steer",
+          "at": "native/services/build/voxel_store_dynamic.cpp:571"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Replaces vtable[1] (alloc) and vtable[2] (free) on Solid VoxelStore's embedded TlsfAllocator instance after verifying all 5 slots lie in the main executable image, attaches VirtualAlloc slabs via tlsf_add_pool under the allocator spinlock, updates sigdb-captured pool/capacity/usage stats, closes dispatch and VirtualFrees all added slabs in TlsfAllocator::destroy Before, restores the original vtable in Observe, and adjusts the VoxelWorld::getUsedTerraformingBudget HUD ratio to OS-headroom-relative occupancy.",
+          "via": [
+            "build/VoxelStoreCreate",
+            "build/TlsfAllocatorDestroy",
+            "build/VoxelUsedBudget",
+            "build/TlsfAddPool",
+            "build/TlsfFree",
+            "build/AllocatorGetStats"
+          ],
+          "constants": [
+            "build/vstore.alloc",
+            "build/tlsf.spinlock",
+            "build/tlsf.control",
+            "build/tlsf.stats_live_count",
+            "build/tlsf.stats_used",
+            "build/heap.pool_count",
+            "build/heap.peak_pools",
+            "build/heap.committed",
+            "build/heap.peak_committed",
+            "build/heap.capacity"
+          ],
+          "literals": [
+            "native/services/build/voxel_store_dynamic.h:27 stock Solid VoxelStore primary size (38 MiB)",
+            "native/services/build/voxel_store_dynamic.h:43 TlsfAllocator spinlock bit, AllowNull/DebugPoison flags, and poison word",
+            "native/services/build/voxel_store_dynamic.h:239 88-byte AllocatorStatsSnapshot layout cross-checked against sigdb offsets at boot"
+          ],
+          "at": "native/services/build/voxel_store_dynamic.cpp:287-384"
+        }
+      ],
+      "evidence": [
+        "native/services/build/voxel_store_dynamic.h:136-209",
+        "native/services/build/voxel_store_dynamic.cpp:226-284",
+        "native/services/build/voxel_store_dynamic.cpp:505-600",
+        "managed/services/Kiln.Network/VoxelStoreGate.cs:162-275"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.33.10. Default on (kiln/config/build.json voxelStoreDynamic: true, voxelStoreMaxMiB: 0 = uncapped). Fails closed to stock 38 MiB Solid VoxelStore if any symbol, constant, layout invariant, or 5-slot vtable check fails."
     },
     "build.write": {
       "kind": "sigdb-feature",
@@ -1006,7 +1104,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:623 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
           ],
@@ -1014,7 +1112,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:628-637",
+        "native/services/build/build.cpp:706-715",
         "native/services/build/voxel.cpp:244-411",
         "native/services/build/voxel.cpp:414-422",
         "native/services/build/voxel.cpp:417-419"
@@ -1035,7 +1133,7 @@
           "build/zone.abandoned"
         ],
         "literals": [
-          "native/services/build/build.cpp:644 zone.stride >= 0x48 and zone.entity + 7 <= zone.stride"
+          "native/services/build/build.cpp:722 zone.stride >= 0x48 and zone.entity + 7 <= zone.stride"
         ]
       },
       "writes": [
@@ -1053,7 +1151,7 @@
         }
       ],
       "evidence": [
-        "native/services/build/build.cpp:642-645",
+        "native/services/build/build.cpp:720-723",
         "native/services/build/policy.cpp:23-48"
       ],
       "confidence": "checked",
@@ -1077,7 +1175,7 @@
           "native/services/build/placement.cpp:31 the no-build box is f32 {min xyz, pad, max xyz, pad}, 16-byte aligned",
           "native/services/build/placement.cpp:44 the playable-area test takes an i64[3] 32.32 position (m_to_fixed)",
           "native/services/build/placement.cpp:39 NoBuildZoneQuery(out, bzs, box, kinds, exclude 0)",
-          "native/services/build/build.cpp:649 each answer bit must be one bit and the kinds a byte"
+          "native/services/build/build.cpp:727 each answer bit must be one bit and the kinds a byte"
         ]
       },
       "api": [
@@ -1086,7 +1184,7 @@
         "Build.CheckPlacement"
       ],
       "evidence": [
-        "native/services/build/build.cpp:646-655",
+        "native/services/build/build.cpp:724-733",
         "native/services/build/placement.cpp:17-56",
         "native/services/build/placement.cpp:38-59"
       ],
@@ -1126,7 +1224,7 @@
             "build/voxel.write_level"
           ],
           "literals": [
-            "native/services/build/build.cpp:623 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
+            "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
             "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
           ],
@@ -1177,8 +1275,8 @@
         "Build"
       ],
       "evidence": [
-        "native/services/build/build.cpp:544-573",
-        "native/services/build/build.cpp:685-706",
+        "native/services/build/build.cpp:615-644",
+        "native/services/build/build.cpp:763-784",
         "native/services/build/props.cpp:548-659",
         "native/core/abi/services/kiln_build.h:48"
       ],

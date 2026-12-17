@@ -25411,6 +25411,134 @@
               "writes": []
             }
           ]
+        },
+        "build.voxelStoreCreate": {
+          "id": 613,
+          "since": "0.1.34",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/VoxelStoreCreate",
+          "modes": [
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "params:constOpaquePtr@rcx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.tlsfAllocatorDestroy": {
+          "id": 614,
+          "since": "0.1.34",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/TlsfAllocatorDestroy",
+          "modes": [
+            "observe",
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "self:opaquePtr@rcx",
+            "outSlice:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.voxelUsedBudget": {
+          "id": 615,
+          "since": "0.1.34",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/VoxelUsedBudget",
+          "modes": [
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "voxelWorld:opaquePtr@rcx"
+          ],
+          "returns": "f32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.tlsfAddPool": {
+          "id": 616,
+          "since": "0.1.34",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/TlsfAddPool",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "control:opaquePtr@rcx",
+            "mem:opaquePtr@rdx",
+            "bytes:u64@r8"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.tlsfFree": {
+          "id": 617,
+          "since": "0.1.34",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/TlsfFree",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "control:opaquePtr@rcx",
+            "ptr:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.allocatorGetStats": {
+          "id": 618,
+          "since": "0.1.34",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/AllocatorGetStats",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "alloc:opaquePtr@rcx",
+            "outStats:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},

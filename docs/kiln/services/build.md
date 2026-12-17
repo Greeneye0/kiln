@@ -8,7 +8,7 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
 |---|---|
 | C table | `native/core/abi/services/kiln_build.h` (`kiln.build` v1) |
 | Native | `native/services/build/` → `kiln/services/kiln-build.dll` |
-| Symbols | `sigdb/symbols/server.d/build.json` (features `build.read`, `build.write`, `build.items`, `build.zones`, `build.persist`, `build.voxel_save`) |
+| Symbols | `sigdb/symbols/server.d/build.json` (features `build.read`, `build.write`, `build.items`, `build.zones`, `build.persist`, `build.voxel_save`, `build.voxel_store_dynamic`) |
 | Managed | `managed/services/Kiln.Build/` → `kiln/host/Kiln.Build.dll` (`Build`, `Schematic`, `BuildCommands`, events) |
 | Sample | `mods/samples/Schematics` (the `/build` commands, a built-in outpost, outposts placed once per world) |
 | Test | `mods/tests/build-test` (four boots: SIGINT, kill -9, cleanup) |
@@ -964,6 +964,37 @@ still applies before compaction.
 
 To turn this off, set `"compactBaseTerrain": false` in the host's `kiln/config/build.json` (or the active
 profile's config directory) and restart. The optional gate is `build.voxel_save`. Water saves are independent.
+
+### Dynamic Solid VoxelStore expansion (since 0.2.0-dev.33.10)
+
+Vanilla Enshrouded gives Solid `VoxelWorld` a fixed 38 MiB `"Terraforming"` TLSF arena and an initial 32,768-chunk
+map on both server and client. Large worlds or dense base builds can exhaust that arena and silently drop newly placed
+blocks on the server or drop coarse mip chunks (levels 5 through 0) on the client, causing missing building blocks or
+"hall-of-mirrors" texture smearing on intact close-range meshes.
+
+With the `build.voxel_store_dynamic` gate active, Kiln replaces only the Solid `VoxelStore` allocator instance's
+`alloc` and `free` vtable slots (leaving Fog `VoxelWorld` and all other allocators untouched):
+
+- **Zero upfront cost:** Worlds within vanilla's 38 MiB arena allocate zero extra memory and stay 100% vanilla-compatible.
+- **Uncapped on-demand growth:** When the 38 MiB primary pool fills, Kiln allocates additional 64 KiB-aligned slabs
+  (`32 -> 64 -> 128 -> 256 MiB`, or at least `2 * req + align + 64 KiB` for large hash-table grows) and attaches them
+  with `tlsf_add_pool`, leaving an adaptive OS memory reserve (`clamp(totalPhys / 8, 512 MiB, 2 GiB)`) so the engine's
+  root allocator never hits OS commit exhaustion.
+- **Clean teardown:** On world close or reload, every Kiln-added slab is released with `VirtualFree(MEM_RELEASE)`
+  before `TlsfAllocator::destroy` frees the primary 38 MiB pool.
+- **OS-relative `Voxels %` meter:** The HUD bar reports `truePhysical / effectiveBudget` (including TLSF headers)
+  against OS headroom (or `"voxelStoreMaxMiB"` if set), avoiding false sawtooth yellow/red warnings while still
+  warning at 90% / 100% near real memory exhaustion.
+- **Configuration (`kiln/config/build.json`):**
+  - `"voxelStoreDynamic"`: default `true`; set `false` to disable dynamic expansion and keep vanilla's fixed 38 MiB limit.
+  - `"voxelStoreMaxMiB"`: default `0` (uncapped, bounded only by OS headroom); set a non-zero MiB cap (clamped `>= 38`)
+    on memory-constrained shared hosts or Docker containers.
+- **Multiplayer safety:** Once a server world crosses the vanilla envelope (more than one pool, `>= 30,000` chunks,
+  `>= 32 MiB` physical usage, or `>= 25,000` chunks while coarse mips are still queued), `Kiln.Network` refuses vanilla
+  clients (unless `kiln/config/network.json` sets `"allowVanillaOverVoxelCap": true`), refuses older Kiln `< 0.2.0-dev.33.10`
+  clients, and admits Kiln `0.2.0-dev.33.10+` clients automatically when their available memory headroom covers the
+  world's voxel usage plus a 16 MiB margin. Worlds that cross the threshold mid-session emit a warning in `kiln.log`
+  and server chat for any already-connected incompatible peers.
 
 ## The `.kschem` format (version 1)
 Little-endian binary:

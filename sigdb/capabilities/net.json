@@ -240,7 +240,7 @@
             "net/SendLoginResult",
             "net/SessionKickMachine"
           ],
-          "at": "managed/services/Kiln.Network/Admission.cs:504-553"
+          "at": "managed/services/Kiln.Network/Admission.cs:506-555"
         }
       ],
       "api": [
@@ -253,7 +253,7 @@
       "evidence": [
         "managed/services/Kiln.Network/Admission.cs:96-126",
         "managed/services/Kiln.Network/Admission.cs:229-245",
-        "managed/services/Kiln.Network/Admission.cs:504-553"
+        "managed/services/Kiln.Network/Admission.cs:506-555"
       ],
       "confidence": "checked"
     },
@@ -564,7 +564,7 @@
           "via": [
             "net/MachineLogin"
           ],
-          "at": "managed/services/Kiln.Network/Admission.cs:658-666"
+          "at": "managed/services/Kiln.Network/Admission.cs:671-679"
         }
       ],
       "api": [
@@ -574,7 +574,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Network/Admission.cs:96-126",
-        "managed/services/Kiln.Network/Admission.cs:658-666",
+        "managed/services/Kiln.Network/Admission.cs:671-679",
         "native/services/net/net.cpp:1859-1866"
       ],
       "confidence": "checked"
@@ -1036,7 +1036,7 @@
             "net/SendLoginResult",
             "net/SessionKickMachine"
           ],
-          "at": "managed/services/Kiln.Network/Engine.cs:959"
+          "at": "managed/services/Kiln.Network/Engine.cs:984"
         }
       ],
       "api": [
@@ -1048,7 +1048,7 @@
         "managed/services/Kiln.Network/PlayerGate.cs:22-71",
         "managed/services/Kiln.Network/Network.cs:552",
         "managed/services/Kiln.Players/PlayerAdmin.cs:259",
-        "managed/services/Kiln.Network/Engine.cs:959"
+        "managed/services/Kiln.Network/Engine.cs:984"
       ],
       "confidence": "checked"
     }

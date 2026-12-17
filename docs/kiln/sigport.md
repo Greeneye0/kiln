@@ -159,6 +159,10 @@ gate also needs `build/world.material_guids` and `build/world.material_map`. The
 `@build/VoxelSaveRecord.materials` probe requires each offset to agree between resource setup
 and its save or load wrapper. Recheck the column height and control bit count in
 `build.block_provenance` when porting the reader. See [terrain compaction](../re/build.md#16-compacting-the-terrain-saved-for-enlarged-altar-zones-3238).
+`build.voxel_store_dynamic` (feature, both sides, `warn`) resolves the 8 symbols and scoped field
+captures behind dynamic uncapped Solid `VoxelStore` expansion (since 0.2.0-dev.33.10). Without it
+Kiln falls back cleanly to vanilla's fixed 38 MiB arena and 32,768-chunk map, so oversized worlds
+can drop blocks or smear client textures ([dynamic VoxelStore expansion](../re/build.md#18-dynamic-uncapped-solid-voxelstore-expansion-and-client-mip-smearing-3310)).
 
 | Where | What fails (a `fail` name) | A `warn` name |
 |---|---|---|
