@@ -101,6 +101,7 @@ enum: Unknown, Invalid, Init, Start, Idle, Roam, Sitting, Sleep, Wakeup, Eating,
 - `Entity { get; init; } -> EntityId` — The bed's or feeder's entity.
 - `Fits(AnimalInfo animal) -> bool` — Whether it serves `animal`'s kind: the test the game's own searches make (its kinds, FarmAnimal for every farm...
 - `Fits(AnimalKind kind) -> bool` — Whether it serves animals of `kind` (the same test as `AnimalTargetInfo.Fits`).
+- `FoodItem { get; init; } -> ItemId` `0.2.65` — The first nonzero `itemId` in slot order in the feeder template's first `ItemCollectionComponent` (since...
 - `IsBed { get; init; } -> bool` — It is a bed (a pillow).
 - `IsFood { get; init; } -> bool` — It is a feeder (a bowl or trough).
 - `Kinds { get; init; } -> IReadOnlyList<AnimalKind>` — The kinds it serves; empty: every kind.

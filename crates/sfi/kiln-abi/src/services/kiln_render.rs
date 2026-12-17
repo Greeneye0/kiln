@@ -34,6 +34,7 @@ pub const KILN_RENDER_FACES_SHOWN_WAITING: i32 = 1;
 pub const KILN_RENDER_FACES_TOTAL_LIMIT: i32 = 7;
 pub const KILN_RENDER_FACES_UNAVAILABLE: i32 = 3;
 pub const KILN_RENDER_FACES_WORLD: i32 = 5;
+pub const KILN_RENDER_GLOW_FLAG_NONE: i32 = 0;
 pub const KILN_RENDER_OUTLINE_DESPAWNED: i32 = 17;
 pub const KILN_RENDER_OUTLINE_ENDED: i32 = 3;
 pub const KILN_RENDER_OUTLINE_EXPIRED: i32 = 19;
@@ -397,6 +398,36 @@ pub struct KilnRenderSurfaceStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderGlow {
+    pub size: u32,
+    pub entity: KilnEntity,
+    pub rgb: u32,
+    pub intensity: f32,
+    pub pulse_speed: f32,
+    pub pulse_min_factor: f32,
+    pub flags: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderGlowStatus {
+    pub size: u32,
+    pub available: u8,
+    pub shader_on: u8,
+    pub tap_installed: u8,
+    pub staged: u8,
+    pub shaders_patched: u32,
+    pub targets: u32,
+    pub applied: u32,
+    pub reserved: u32,
+    pub uploads: u64,
+    pub marks: u64,
+    pub detail: [core::ffi::c_char; 152],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRenderStatus) -> KilnResult>,
@@ -442,4 +473,8 @@ pub struct KilnRenderApi {
     pub surface_release: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub surface_clear: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub surface_status: Option<unsafe extern "C" fn(*mut KilnRenderSurfaceStatus) -> KilnResult>,
+    pub glow_set: Option<unsafe extern "C" fn(KilnOwner, *const KilnRenderGlow) -> KilnResult>,
+    pub glow_clear: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
+    pub glow_clear_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
+    pub glow_status: Option<unsafe extern "C" fn(*mut KilnRenderGlowStatus) -> KilnResult>,
 }

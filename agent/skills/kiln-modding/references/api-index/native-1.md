@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.64): part 1 of 4
+# Native ABI rows (mod API 0.2.65): part 1 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -209,7 +209,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_boot.h `KilnBootApiV1.stop_start` @96 `0.2.4` — Appended (0.2.0-dev.29); check header.size before calling.
 
 ## services/kiln_build.h — service `kiln.build`
-### KilnBuildApi — 272 bytes
+### KilnBuildApi — 280 bytes
 - kiln_build.h `KilnBuildApi.status` @8 — any thread
 - kiln_build.h `KilnBuildApi.grid` @16 — Grid geometry.
 - kiln_build.h `KilnBuildApi.ready` @24 — KILN_OK when every streaming tile under the box is loaded.
@@ -243,6 +243,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.prop_geometry` @248 `0.2.61` — since 0.2.0-dev.33.3 at offset 248 (check header.size; api-geometry): prop extents ("Prop extents" above).
 - kiln_build.h `KilnBuildApi.props_overlapping` @256 `0.2.61`
 - kiln_build.h `KilnBuildApi.prop_collider_bounds` @264 `0.2.63` — Appended at 264.
+- kiln_build.h `KilnBuildApi.voxel_store_stats` @272 `0.2.65` — Appended at 272 (since 0.2.0-dev.33.10; check header.size).
 
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 88 bytes

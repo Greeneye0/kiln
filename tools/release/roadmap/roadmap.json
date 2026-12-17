@@ -30,7 +30,7 @@
         },
         {
           "title": "Larger shared mod player storage",
-          "text": "Raises shared player storage from 256 to 1,024 slots per player (32 per mod, 128 storages, 128 KiB saved/offline limit with chunked sync) and lists per-mod slot usage when full. Thanks to Gaby for the feedback.",
+          "text": "Raises shared player storage from 256 to 1,024 slots per player for all mods together (up to 32 storages per mod, with up to 64 slots each; 128 storages, 128 KiB saved/offline limit with chunked sync) and lists per-mod slot usage when full. Thanks to Gaby for the feedback.",
           "area": "core",
           "kind": "improved",
           "gamePending": true
@@ -7740,7 +7740,56 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.10",
+      "status": "next",
+      "title": "Uncapped building memory, held-weapon glow API and launcher polish",
+      "summary": "Grows building memory dynamically past the 38 MiB cap to fix texture smearing on large worlds, adds vanilla-safety save warnings in the launcher, ships held-weapon glow and feeder food APIs, and polishes Profiles and Saves.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Dynamic uncapped building memory and smearing fix",
+          "text": "Grows the game's terrain and building memory pool on demand past the 38 MiB vanilla limit on both client and server, fixing texture smearing on heavily built worlds, and guards multiplayer joins once a world exceeds vanilla limits. Thanks to Mel for the report and diagnostics.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Launcher vanilla-safety save guard and Doctor diagnostics",
+          "text": "Scans local worlds before launching Vanilla, rolling back to older Kiln builds, or uninstalling Kiln, warns when a save has grown past vanilla building memory with a one-click backup on Desktop and Steam Deck, and surfaces voxel-pool diagnostics in Doctor.",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Held-weapon mesh glow framework",
+          "text": "Provides the framework in Kiln.Visuals for mods to apply lasting, tinted, per-entity emissive glows to held weapons with multiplayer replication and Vulkan shader support (#325).",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Animal feeder food item API",
+          "text": "Exposes AnimalTargetInfo.FoodItem so mods can read which food item a feeder takes from its template (#326, PR #327 by crypticjunk).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Reliable boot-time arena for skill tree labels",
+          "text": "Reserves near memory for skills.labels at boot so custom SKILLS page labels allocate reliably on every start (#328, thanks to cykel-far).",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Guided Profiles flow, Saves polish and API search palette",
+          "text": "Adds a single guided dialog for copying or creating profiles with save isolation and automatic backups, an optional Profiles top-bar tab, Saves table overlap fixes and quick top-of-page backup controls, Game art mod deduplication, WebView/keyboard report diagnostics (thanks to HTR), and the unified API reference search palette.",
+          "area": "launcher",
+          "kind": "improved"
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",

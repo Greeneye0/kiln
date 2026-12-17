@@ -382,6 +382,31 @@ pub struct KilnBuildOverlapResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnBuildVoxelStoreStats {
+    pub size: u32,
+    pub dynamic_enabled: u32,
+    pub server_chunks: u32,
+    pub server_pool_count: u32,
+    pub server_pending_mips: u32,
+    pub client_chunks: u32,
+    pub client_pool_count: u32,
+    pub client_pending_mips: u32,
+    pub server_used_payload: u64,
+    pub server_true_physical: u64,
+    pub server_capacity_bytes: u64,
+    pub client_used_payload: u64,
+    pub client_true_physical: u64,
+    pub client_capacity_bytes: u64,
+    pub os_safe_headroom: u64,
+    pub configured_max_bytes: u64,
+    pub os_total_phys: u64,
+    pub os_avail_phys: u64,
+    pub server_active: u32,
+    pub client_active: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnBuildApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnBuildStatus) -> KilnResult>,
@@ -417,4 +442,5 @@ pub struct KilnBuildApi {
     pub prop_geometry: Option<unsafe extern "C" fn(KilnEntity, *mut KilnBuildPropGeometry) -> KilnResult>,
     pub props_overlapping: Option<unsafe extern "C" fn(*const KilnBuildOverlapQuery, *mut KilnBuildPropGeometry, usize, *mut KilnBuildOverlapResult) -> KilnResult>,
     pub prop_collider_bounds: Option<unsafe extern "C" fn(KilnEntity, *mut KilnBuildPropGeometry) -> KilnResult>,
+    pub voxel_store_stats: Option<unsafe extern "C" fn(*mut KilnBuildVoxelStoreStats) -> KilnResult>,
 }

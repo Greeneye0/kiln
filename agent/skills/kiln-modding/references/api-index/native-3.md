@@ -1,14 +1,6 @@
-# Native ABI rows (mod API 0.2.64): part 3 of 4
+# Native ABI rows (mod API 0.2.65): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
-
-## services/kiln_pacing.h — service `kiln.pacing`
-### KilnPacingApi — 48 bytes
-- kiln_pacing.h `KilnPacingApi.sites` @8 `0.2.0` — The places this build has (KILN_PACING_*).
-- kiln_pacing.h `KilnPacingApi.set_receiver` @16 `0.2.0` — The one receiver of loop and server waits (the managed half; either may be NULL).
-- kiln_pacing.h `KilnPacingApi.arm` @24 `0.2.0` — Which places deliver now (KILN_PACING_LOOP_WAIT | MESSAGE_WAIT | SERVER_WAIT).
-- kiln_pacing.h `KilnPacingApi.cap_task_workers` @32 `0.2.0` — Caps the worker threads each task group starts with (0: leave a group).
-- kiln_pacing.h `KilnPacingApi.status` @40 `0.2.0`
 
 ## services/kiln_pets.h — service `kiln.pets`
 ### KilnPetsApi — 112 bytes
@@ -221,7 +213,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 352 bytes
+### KilnRenderApi — 384 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -265,6 +257,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.surface_release` @328 `0.2.61`
 - kiln_render.h `KilnRenderApi.surface_clear` @336 `0.2.61`
 - kiln_render.h `KilnRenderApi.surface_status` @344 `0.2.61`
+- kiln_render.h `KilnRenderApi.glow_set` @352 `0.2.65` — held-weapon mesh glow (0.2.0-dev.33.10, appended without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.glow_clear` @360 `0.2.65`
+- kiln_render.h `KilnRenderApi.glow_clear_owner` @368 `0.2.65`
+- kiln_render.h `KilnRenderApi.glow_status` @376 `0.2.65`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes

@@ -1252,12 +1252,13 @@
             "status": 8,
             "terrain_budget_charge": 144,
             "terrain_budget_reserve": 136,
+            "voxel_store_stats": 272,
             "write": 40,
             "write_blocks": 232,
             "write_by": 184,
             "zone_query": 224
           },
-          "size": 272
+          "size": 280
         },
         "KilnBuildBase": {
           "align": 8,
@@ -1530,6 +1531,32 @@
           },
           "size": 264
         },
+        "KilnBuildVoxelStoreStats": {
+          "align": 8,
+          "fields": {
+            "client_active": 116,
+            "client_capacity_bytes": 72,
+            "client_chunks": 20,
+            "client_pending_mips": 28,
+            "client_pool_count": 24,
+            "client_true_physical": 64,
+            "client_used_payload": 56,
+            "configured_max_bytes": 88,
+            "dynamic_enabled": 4,
+            "os_avail_phys": 104,
+            "os_safe_headroom": 80,
+            "os_total_phys": 96,
+            "server_active": 112,
+            "server_capacity_bytes": 48,
+            "server_chunks": 8,
+            "server_pending_mips": 16,
+            "server_pool_count": 12,
+            "server_true_physical": 40,
+            "server_used_payload": 32,
+            "size": 0
+          },
+          "size": 120
+        },
         "KilnBuildWrite": {
           "align": 8,
           "fields": {
@@ -1558,7 +1585,7 @@
           "size": 104
         }
       },
-      "sha256": "3d22c042d4a1786846069e8431641a2bad35ce4156d165dcda25003faa1aa529"
+      "sha256": "296b24da5940626d9432d43cb7d083e984da1a6db2632069b2ccf43b8ef3f188"
     },
     "native/core/abi/services/kiln_camera.h": {
       "function_macros": [],
@@ -9783,6 +9810,10 @@
             "faces_release": 280,
             "faces_set": 256,
             "faces_status": 296,
+            "glow_clear": 360,
+            "glow_clear_owner": 368,
+            "glow_set": 352,
+            "glow_status": 376,
             "gpu_frames": 304,
             "header": 0,
             "image": 104,
@@ -9818,7 +9849,7 @@
             "triangle": 72,
             "world_to_screen": 40
           },
-          "size": 352
+          "size": 384
         },
         "KilnRenderCamera": {
           "align": 8,
@@ -9917,6 +9948,38 @@
             "size": 0
           },
           "size": 312
+        },
+        "KilnRenderGlow": {
+          "align": 4,
+          "fields": {
+            "entity": 4,
+            "flags": 24,
+            "intensity": 12,
+            "pulse_min_factor": 20,
+            "pulse_speed": 16,
+            "reserved": 28,
+            "rgb": 8,
+            "size": 0
+          },
+          "size": 32
+        },
+        "KilnRenderGlowStatus": {
+          "align": 8,
+          "fields": {
+            "applied": 16,
+            "available": 4,
+            "detail": 40,
+            "marks": 32,
+            "reserved": 20,
+            "shader_on": 5,
+            "shaders_patched": 8,
+            "size": 0,
+            "staged": 7,
+            "tap_installed": 6,
+            "targets": 12,
+            "uploads": 24
+          },
+          "size": 192
         },
         "KilnRenderGpuFrames": {
           "align": 8,
@@ -10100,7 +10163,7 @@
           "size": 168
         }
       },
-      "sha256": "f8eeb33938078a5c9bb0305a62e971029f2a44cf6de4cb019fd11a986ea35aca"
+      "sha256": "3d2414c31f3ab8e791b776d134947ff7066f06aa0b697b6ba6570d253715c096"
     },
     "native/core/abi/services/kiln_repl.h": {
       "function_macros": [],
@@ -16410,7 +16473,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "b03e3859257390672360b3a7a73471b5b5de398d68c6304c7b262fe9333c7453",
+    "src/layout.rs": "7e09b8a929ee195a60dbcca400d74e7473546c9fd2629fac98f9a596a84a75dc",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16421,7 +16484,7 @@
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
-    "src/services/kiln_build.rs": "4d320812f4c8753e546e2cfa24fafe5e435d43fd01d8ba5df0b26acbd8aff5bc",
+    "src/services/kiln_build.rs": "f1dd43d0d4f943d3dcf77a4338dde88a39facc06f8f992487cefa3d03f4ecc83",
     "src/services/kiln_camera.rs": "ae8af992fc075f61140c42b7864c0391b93a31ea214fe47ac9c8200cd157c0f7",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "d5e14ce35b9c5f41a77678c11587a1f18688acb11081eb4acac06e5823ec065a",
@@ -16500,7 +16563,7 @@
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
-    "src/services/kiln_render.rs": "0bf0d7c40364768a9a8df3ef4c2379794e8f13f06465269f5ad24257f8e870d2",
+    "src/services/kiln_render.rs": "500a3e4ccb5bcbd20440279e9b1c598b8844fef770c974b605eab58c8d8c2485",
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
     "src/services/kiln_routines.rs": "0fc673ffd0779da62c111ea49bd1d31c40c47edbf6a6ca6659d5f49bdf959c21",
     "src/services/kiln_rules.rs": "7bb5cd7c8f2cbc9fde64144074ebd1e94475db406023ee31e04215bf8322d687",
