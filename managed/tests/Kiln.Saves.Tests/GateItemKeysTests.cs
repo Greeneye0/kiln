@@ -331,7 +331,7 @@ public sealed class GateItemKeysTests : IDisposable
     public void An_uncertain_record_is_ambiguous_and_a_record_nothing_carries_is_unmatched()
     {
         var a = _h.World.Chest(ChestTemplate, A);
-        _h.World.Chest(ChestTemplate, new WorldPosition(A.X + 0.3, A.Y, A.Z));  // a twin at the save: that holder is never a guess
+        _h.World.Chest(ChestTemplate, new WorldPosition(A.X + 0.03, A.Y, A.Z));  // a twin at the save: that holder is never a guess
         Hold(_h.World.Give(a, 3, Rec.Of(Rec.Ring)));
         _h.Save(5);
         var key = Assert.Single(_core.Saved);

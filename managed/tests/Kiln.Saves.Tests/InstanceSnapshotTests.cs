@@ -37,13 +37,14 @@ public sealed class InstanceSnapshotTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0.5, true)]
-    [InlineData(0.5001, false)]
+    [InlineData(0.05, true)]
+    [InlineData(0.0501, false)]
     public void CrowdingKeepsTheNativeInclusiveRadius(double distance, bool crowded)
     {
         var w = _h.World;
-        var a = w.Chest(ChestTemplate, A);
-        w.Chest(ChestTemplate, new WorldPosition(A.X + distance, A.Y, A.Z));
+        var origin = new WorldPosition(0, 0, 0);
+        var a = w.Chest(ChestTemplate, origin);
+        w.Chest(ChestTemplate, new WorldPosition(distance, 0, 0));
         _h.Tag(w.Give(a, 0, Rec.Of(Rec.Sword)), 1);
         _h.Save(1);
         Assert.Equal(crowded, _h.Bundle(1, "instances/sword-mod")!["holders"]![0]!["crowded"]?.GetValue<bool>() ?? false);
@@ -64,7 +65,7 @@ public sealed class InstanceSnapshotTests : IDisposable
         {
             if (holder != b) return;
             w.BeforeReadHolder = null;
-            var near = new WorldPosition(A.X + 0.1, A.Y, A.Z);
+            var near = new WorldPosition(A.X + 0.02, A.Y, A.Z);
             if (moveExisting) w.Holders[candidate.Value].Identity = w.Holders[candidate.Value].Identity with { Position = near };
             else w.Chest(ChestTemplate, near);
         };
@@ -80,7 +81,7 @@ public sealed class InstanceSnapshotTests : IDisposable
     {
         var w = _h.World;
         var a = w.Chest(ChestTemplate, A);
-        var b = w.Chest(ChestTemplate, new WorldPosition(A.X + 0.1, A.Y, A.Z));
+        var b = w.Chest(ChestTemplate, new WorldPosition(A.X + 0.02, A.Y, A.Z));
         _h.Tag(w.Give(a, 0, Rec.Of(Rec.Sword)), 1);
         _h.Save(1);
         w.Holders[b.Value].Identity = w.Holders[b.Value].Identity with { Position = B };

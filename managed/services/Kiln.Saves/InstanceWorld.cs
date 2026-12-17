@@ -54,7 +54,7 @@ internal enum HolderKind
 /// <param name="Kind">World, player, or none.</param>
 /// <param name="Template">A world holder's template.</param>
 /// <param name="Position">A world holder's position now.</param>
-/// <param name="Mobile">A creature or NPC (found within 16 m), else a prop (0.5 m).</param>
+/// <param name="Mobile">A creature or NPC (found within 16 m), else a prop (0.05 m).</param>
 /// <param name="Character">A player's character.</param>
 /// <param name="Name">For the log and the admin command.</param>
 internal readonly record struct HolderIdentity(HolderKind Kind, Guid Template, WorldPosition Position, bool Mobile, CharacterKey Character, string? Name = null)

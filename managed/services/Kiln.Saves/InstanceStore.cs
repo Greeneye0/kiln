@@ -186,7 +186,8 @@ internal sealed record InventoryState(uint Id, EntityId Entity, Dictionary<uint,
 /// <summary>Who a holder is across sessions: a world holder's template and position, or a player's character.</summary>
 internal readonly record struct HolderKey(HolderKind Kind, Guid Template, WorldPosition Position, bool Mobile, CharacterKey Character)
 {
-    public const double StaticRadius = 0.5, MobileRadius = 16;
+    public const double StaticRadius = 0.05, MobileRadius = 16;
+    internal const double LegacyStaticRadius = 0.5;
 
     public static HolderKey Of(in HolderIdentity h) => new(h.Kind, h.Template, h.Position, h.Mobile, h.Character);
 
@@ -223,6 +224,8 @@ internal sealed class HolderEntry
     public bool FindUnavailable; // this session cannot count towards dropping records
     public string? Aside;
     public bool Crowded;
+    public double? CrowdRadius;
+    public bool LegacyCrowded;
     public uint LastWitness;
 
     /// <summary>A world holder: searches in a row that found no free entity of its template within reach, and the tick
@@ -1186,12 +1189,15 @@ internal sealed partial class InstanceStore
     private bool TryBindPlayer(IInstanceWorld w, HolderEntry entry, EntityId entity, ulong visit)
     {
         if (RetiredVisit(entity, visit)) return false;
-        var items = w.ReadHolder(entity, out var initialized);
+        Dictionary<int, EntityId>? storageHolders = null;
+        var items = w is StorageInstanceWorld storage
+            ? storage.ReadHolder(entity, out var initialized, out storageHolders)
+            : w.ReadHolder(entity, out initialized);
         if (!initialized) return false;
         if (entry.IsBound) Unbind(entry);
         if (_byEntity.TryGetValue(entity.Value, out var other)) Unbind(other);
         Bind(entry, entity, visit);
-        var asMade = RunMatch(w, entry, items);
+        var asMade = RunMatch(w, entry, items, storageHolders);
         // The join: the character file the client brought. A later file is this one or a later save's; earlier ones are
         // gone. Settled only when the items are as the loader made them (else the read may not be the file).
         var id = JoinIdBase | (++entry.Joins & ~JoinIdBase);
@@ -1244,6 +1250,11 @@ internal sealed partial class InstanceStore
         return (seen, slot, alt);
     }
 
+    private static bool CanRetryLegacyStatic(HolderEntry h) =>
+        h.Key.Kind == HolderKind.World && !h.Key.Mobile &&
+        ((h.Crowded && h.LegacyCrowded && (h.Aside is null || InstanceMatcher.IsLegacyStaticHolderReason(h.Aside))) ||
+         (!h.Crowded && InstanceMatcher.IsLegacyStaticHolderReason(h.Aside)));
+
     /// <summary>Up to <see cref="ResolvePerTick"/> unbound world holders that are due, in turn, so a holder that streams in
     /// late is matched within a pass (200 unbound holders: 13 ticks) instead of when a mod happens to touch one of its
     /// items. Holders of one template share one world search per pass (<see cref="HolderSearch"/>); a holder that keeps
@@ -1251,7 +1262,7 @@ internal sealed partial class InstanceStore
     private void ResolveWorldHolders(IInstanceWorld w)
     {
         var pass = ++_resolvePass;
-        var waiting = _holders.Where(h => h.Key.Kind == HolderKind.World && !h.IsBound && h.Aside is null && h.Records.Count > 0).ToArray();
+        var waiting = _holders.Where(h => h.Key.Kind == HolderKind.World && !h.IsBound && (h.Aside is null || CanRetryLegacyStatic(h)) && h.Records.Count > 0).ToArray();
         if (waiting.Length == 0) return;
         var due = waiting.Where(h => h.ResolveNext <= pass).ToArray();
         if (due.Length == 0) return;
@@ -1263,10 +1274,10 @@ internal sealed partial class InstanceStore
 
         // One capture per template when two or more waiting holders can use it (the picked ones now, the others to see
         // whether they are worth looking for); a lone holder keeps kiln.spawn's own radius find. A crowded holder is set
-        // aside without a search, as before.
+        // aside without a search, as before (except legacy 0.5 m static holders getting their one-time check).
         var search = new HolderSearch(w);
-        var sharing = waiting.Where(h => !h.Crowded).GroupBy(h => h.Key.Template).ToDictionary(g => g.Key, g => g.Count());
-        foreach (var template in picked.Where(h => !h.Crowded).Select(h => h.Key.Template).Distinct())
+        var sharing = waiting.Where(h => !h.Crowded || CanRetryLegacyStatic(h)).GroupBy(h => h.Key.Template).ToDictionary(g => g.Key, g => g.Count());
+        foreach (var template in picked.Where(h => !h.Crowded || CanRetryLegacyStatic(h)).Select(h => h.Key.Template).Distinct())
             if (sharing[template] >= 2) search.Capture(template);
         foreach (var h in picked) TryResolve(w, h, search, pass);
 
@@ -1275,7 +1286,7 @@ internal sealed partial class InstanceStore
         var tried = new HashSet<HolderEntry>(picked, ReferenceEqualityComparer.Instance);
         foreach (var h in waiting)
         {
-            if (tried.Contains(h) || h.IsBound || h.Aside is not null || h.Crowded) continue;
+            if (tried.Contains(h) || h.IsBound || (h.Aside is not null && !CanRetryLegacyStatic(h)) || (h.Crowded && !CanRetryLegacyStatic(h))) continue;
             if (search.Peek(h.Key) is not { } found) continue;
             if (found.Any(e => !_byEntity.ContainsKey(e.Value))) h.ResolveNext = 0;
             else FoundNothing(h, pass);
@@ -1309,13 +1320,17 @@ internal sealed partial class InstanceStore
             }
         }
 
-        public IReadOnlyList<EntityId> Find(HolderKey key) =>
-            Peek(key) ?? w.FindHolders(key.Template, key.Position, key.Radius);
+        public IReadOnlyList<EntityId> Find(HolderKey key) => Find(key.Template, key.Position, key.Radius);
+
+        public IReadOnlyList<EntityId> Find(Guid template, WorldPosition near, double radius) =>
+            Peek(template, near, radius) ?? w.FindHolders(template, near, radius);
 
         /// <summary>The answer from this pass's capture; null when there is none for the query.</summary>
-        public IReadOnlyList<EntityId>? Peek(HolderKey key) =>
-            _captured.TryGetValue(key.Template, out var all) && key.Radius > 0 && Searchable(key.Position)
-                ? Nearest(all, key.Position, key.Radius, InstanceGame.FindLimit)
+        public IReadOnlyList<EntityId>? Peek(HolderKey key) => Peek(key.Template, key.Position, key.Radius);
+
+        private IReadOnlyList<EntityId>? Peek(Guid template, WorldPosition near, double radius) =>
+            _captured.TryGetValue(template, out var all) && radius > 0 && Searchable(near)
+                ? Nearest(all, near, radius, InstanceGame.FindLimit)
                 : null;
 
         // kiln.spawn refuses a centre that is not finite or 1e6 m or more out (KILN_ERR_INVALID_ARGUMENT)
@@ -1346,9 +1361,11 @@ internal sealed partial class InstanceStore
     /// are set aside; none yet: it is looked for again (from the tick: later and later, <see cref="ResolveBackoffPasses"/>).</summary>
     private bool TryResolve(IInstanceWorld w, HolderEntry h, HolderSearch? search = null, ulong pass = 0)
     {
-        if (h.Crowded)
+        var radiusText = h.Key.Radius.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var legacyRetry = CanRetryLegacyStatic(h);
+        if (h.Crowded && !legacyRetry)
         {
-            SetHolderAside(h, $"another entity of its template stood within {h.Key.Radius} m of it at the save");
+            SetHolderAside(h, $"another entity of its template stood within {radiusText} m of it at the save");
             return false;
         }
         IReadOnlyList<EntityId> found;
@@ -1367,9 +1384,69 @@ internal sealed partial class InstanceStore
             if (search is not null && !h.IsBound) FoundNothing(h, pass);
             return false;
         }
+        if (legacyRetry)
+        {
+            var foundCount = found.Distinct().Count();
+            if (foundCount > 1 || free.Length > 1)
+            {
+                FailLegacyStatic(h, $"{Math.Max(foundCount, free.Length)} entities of its template within {radiusText} m: not certain which one it is");
+                return false;
+            }
+            HolderIdentity candId;
+            try
+            {
+                candId = HolderOf(w, free[0]);
+            }
+            catch (KilnUnavailableException)
+            {
+                h.FindUnavailable = true;
+                return false;
+            }
+            if (candId.Kind != HolderKind.World || candId.Template != h.Key.Template || candId.Position.DistanceTo(h.Key.Position) >= 0.01)
+            {
+                FailLegacyStatic(h, $"the entity within {radiusText} m does not stand at the saved static position");
+                return false;
+            }
+            if (h.Crowded)
+            {
+                // Confirm that another entity of the same template in (StaticRadius, LegacyStaticRadius] actually
+                // explains the legacy 0.5 m crowded flag; otherwise two entities may have overlapped at the exact spot
+                // and one been removed.
+                IReadOnlyList<EntityId> legacyFound;
+                try
+                {
+                    legacyFound = search is null
+                        ? w.FindHolders(h.Key.Template, h.Key.Position, HolderKey.LegacyStaticRadius)
+                        : search.Find(h.Key.Template, h.Key.Position, HolderKey.LegacyStaticRadius);
+                }
+                catch (KilnUnavailableException)
+                {
+                    h.FindUnavailable = true;
+                    return false;
+                }
+                if (legacyFound.Distinct().Count() < 2)
+                {
+                    FailLegacyStatic(h, InstanceMatcher.LegacyStaticCrowdedReason);
+                    return false;
+                }
+            }
+            var legacyItems = w.ReadHolder(free[0], out var legacyInit);
+            if (!legacyInit) return false;
+            var hadAside = h.Aside is not null;
+            h.Crowded = false;
+            h.LegacyCrowded = false;
+            h.CrowdRadius = null;
+            h.Aside = null;
+            Bind(h, free[0]);
+            h.Name ??= candId.Name;
+            RunMatch(w, h, legacyItems);
+            if (hadAside)
+                SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: static holder {h.Describe} re-evaluated under {radiusText} m radius and bound to entity {free[0]}");
+            return true;
+        }
         if (free.Length > 1)
         {
-            SetHolderAside(h, $"{free.Length} entities of its template within {h.Key.Radius} m: not certain which one it is");
+            SetHolderAside(h, $"{free.Length} entities of its template within {radiusText} m: not certain which one it is");
             return false;
         }
         var items = w.ReadHolder(free[0], out var initialized);
@@ -1380,6 +1457,21 @@ internal sealed partial class InstanceStore
         return true;
     }
 
+    private void FailLegacyStatic(HolderEntry h, string reason)
+    {
+        h.LegacyCrowded = false;
+        if (h.Crowded) h.CrowdRadius ??= HolderKey.LegacyStaticRadius;
+        if (h.Aside is null)
+        {
+            SetHolderAside(h, reason);
+            return;
+        }
+        // Already set aside in an earlier session: stays aside, unannounced, and not checked again.
+        h.Aside = InstanceMatcher.RetriedStaticPrefix + reason;
+        foreach (var r in h.Records.Where(r => r.Aside && InstanceMatcher.IsLegacyStaticRecordReason(r.Reason)))
+            r.Reason = InstanceMatcher.RetriedStaticPrefix + reason;
+    }
+
     /// <summary>A mod touches an item whose holder has saved records not matched yet: match that holder now.</summary>
     private void MatchHolderOf(IInstanceWorld w, in InstanceItem item)
     {
@@ -1388,7 +1480,7 @@ internal sealed partial class InstanceStore
         var id = HolderOf(w, holder);
         if (id.Kind == HolderKind.World)
         {
-            foreach (var h in _holders.Where(h => h.Key.Kind == HolderKind.World && !h.IsBound && h.Aside is null && h.Records.Count > 0 &&
+            foreach (var h in _holders.Where(h => h.Key.Kind == HolderKind.World && !h.IsBound && (h.Aside is null || CanRetryLegacyStatic(h)) && h.Records.Count > 0 &&
                                                   h.Key.Template == id.Template && h.Key.Position.DistanceTo(id.Position) <= h.Key.Radius).ToArray())
                 if (TryResolve(w, h) && _byEntity.ContainsKey(holder.Value)) return;
         }
@@ -1455,12 +1547,12 @@ internal sealed partial class InstanceStore
     }
 
     /// <summary>Runs the matcher over a holder that was just found and acts on its decisions.</summary>
-    private bool RunMatch(IInstanceWorld w, HolderEntry h, IReadOnlyList<InstanceItem> items)
+    private bool RunMatch(IInstanceWorld w, HolderEntry h, IReadOnlyList<InstanceItem> items, Dictionary<int, EntityId>? storageHolders = null)
     {
         BeginPass();
         try
         {
-            return RunMatchPass(w, h, items);
+            return RunMatchPass(w, h, items, storageHolders);
         }
         finally
         {
@@ -1468,13 +1560,15 @@ internal sealed partial class InstanceStore
         }
     }
 
-    private bool RunMatchPass(IInstanceWorld w, HolderEntry h, IReadOnlyList<InstanceItem> items)
+    private bool RunMatchPass(IInstanceWorld w, HolderEntry h, IReadOnlyList<InstanceItem> items, Dictionary<int, EntityId>? storageHolders = null)
     {
         h.Matched = true;
         var recs = h.Records.ToArray();
-        // A player's record set aside before 0.2.0-dev.32.18 only for a state that was not read is checked once more.
+        // A player's record set aside before 0.2.0-dev.32.18 only for a state that was not read, or a static world
+        // holder's record set aside before 0.2.0-dev.33.11 only for the 0.5 m radius, is checked once more by rule 2.
         var input = recs.Select(r => new MatchRecord(r.Slot, r.Fields.Stable, r.Seen, r.Aside, r.OnlyTrusted, r.Alt.Count > 0 ? r.Alt : null,
-            Retry: r.Aside && h.Key.Kind == HolderKind.Player && r.Reason == InstanceMatcher.LegacyUnreadReason)).ToArray();
+            Retry: r.Aside && ((h.Key.Kind == HolderKind.Player && r.Reason == InstanceMatcher.LegacyUnreadReason) ||
+                               (h.Key.Kind == HolderKind.World && !h.Key.Mobile && InstanceMatcher.IsLegacyStaticRecordReason(r.Reason))))).ToArray();
         var now = items.Select(i => new MatchItem(i.Place.FlatSlot, i.Fields, LiveOf(i.Ref) is not null)).ToArray();
         uint? trusted = h.Key.Kind == HolderKind.World && _loadedMatch is DataMatch.Exact or DataMatch.Staged ? _loadedGeneration : null;
         // Rule 1 also needs the holder's items as the loader made them in this session (nothing swapped or brought in
@@ -1487,18 +1581,19 @@ internal sealed partial class InstanceStore
             made = gw.Entries.Count;
             loadSlots = gw.Entries.Select(e => e.Slot).ToList();
         }
+        var activeStorageGroups = storageHolders is null ? null : (IReadOnlySet<int>)storageHolders.Keys.ToHashSet();
         // A player's character loader does not make the items in flat-slot order (worn gear first): checked per link.
         string order;
         var asMade = h.Key.Kind == HolderKind.Player
-            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, i.Fields.Stable)).ToList(), out order)
+            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, i.Fields.Stable)).ToList(), out order, storageHolders)
             : LoadOrder.AsMade(h.Bound, h.Key.Kind == HolderKind.World, items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value)).ToList(),
                 made, loadSlots, out order);
         // A client's character file can be newer than a restored world, including an invisible swap of twins.
         // Only the newest loaded data can vouch for all the states the client may bring.
         var slotMatch = asMade && (h.Key.Kind == HolderKind.World || _playerGenerationTrusted);
-        var outcomes = InstanceMatcher.Match(input, h.Witness, now, trusted, slotMatch, world: h.Key.Kind == HolderKind.World);
+        var outcomes = InstanceMatcher.Match(input, h.Witness, now, trusted, slotMatch, world: h.Key.Kind == HolderKind.World, activeStorageGroups: activeStorageGroups);
         if (h.Key.Kind == HolderKind.Player && recs.Any(r => r.PartOnly))
-            MatchRetainedPart(recs, input, h.Witness, now, slotMatch, outcomes);
+            MatchRetainedPart(recs, input, h.Witness, now, slotMatch, outcomes, activeStorageGroups);
         int attached = 0, aside = 0, parked = 0, retried = 0;
         foreach (var o in outcomes)
         {
@@ -1690,6 +1785,11 @@ internal sealed partial class InstanceStore
             _ = h["name"]?.GetValue<string>();
             _ = o["missed"]?.GetValue<int>();
             _ = o["crowded"]?.GetValue<bool>();
+            if (o["crowdRadius"] is { } crNode)
+            {
+                var cr = crNode.GetValue<double>();
+                if (!double.IsFinite(cr) || cr <= 0) throw new InvalidDataException("invalid crowdRadius");
+            }
             _ = o["aside"]?.GetValue<string>();
             _ = o["last"]?.GetValue<uint>();
             _ = o["joins"]?.GetValue<uint>();
@@ -1750,7 +1850,21 @@ internal sealed partial class InstanceStore
         if (h is null) _holders.Add(h = new HolderEntry { Key = key });
         h.Name ??= ho["name"]?.GetValue<string>();
         h.Missed = Math.Max(h.Missed, o["missed"]?.GetValue<int>() ?? 0);
-        h.Crowded |= o["crowded"]?.GetValue<bool>() ?? false;
+        var crowded = o["crowded"]?.GetValue<bool>() ?? false;
+        var crowdRadius = o["crowdRadius"]?.GetValue<double>();
+        if (crowded)
+        {
+            h.Crowded = true;
+            if (crowdRadius is { } cr)
+            {
+                h.CrowdRadius = h.CrowdRadius is { } prev ? Math.Min(prev, cr) : cr;
+                h.LegacyCrowded = false;
+            }
+            else if (!key.Mobile && h.CrowdRadius is null)
+            {
+                h.LegacyCrowded = true;
+            }
+        }
         h.Aside ??= o["aside"]?.GetValue<string>();
         h.LastWitness = Math.Max(h.LastWitness, o["last"]?.GetValue<uint>() ?? 0);
         h.Joins = Math.Max(h.Joins, o["joins"]?.GetValue<uint>() ?? 0);
@@ -2087,6 +2201,8 @@ internal sealed partial class InstanceStore
                         entry.Crowded = candidates is null
                             ? w.FindHolders(query.Key.Template, query.Key.Position, query.Key.Radius).Any(e => e != query.Holder)
                             : candidates.Any(c => c.Entity != query.Holder && Near(c.Position, query.Key.Position, query.Key.Radius));
+                        entry.CrowdRadius = entry.Crowded ? query.Key.Radius : null;
+                        entry.LegacyCrowded = false;
                     }
                     catch (KilnUnavailableException) { unobserved.Add(entry); }
                 }
@@ -2181,7 +2297,7 @@ internal sealed partial class InstanceStore
             {
                 var holder = new HolderEntry
                 {
-                    Key = h.Key, Name = h.Name, Missed = h.Missed, Crowded = h.Crowded, Aside = h.Aside,
+                    Key = h.Key, Name = h.Name, Missed = h.Missed, Crowded = h.Crowded, CrowdRadius = h.CrowdRadius, LegacyCrowded = h.LegacyCrowded, Aside = h.Aside,
                     LastWitness = h.LastWitness, Joins = h.Joins,
                 };
                 foreach (var (generation, witness) in h.Witness)
@@ -2255,7 +2371,11 @@ internal sealed partial class InstanceStore
         if (h.Name is not null) ho["name"] = h.Name;
         var o = new JsonObject { ["holder"] = ho };
         if (h.Missed > 0) o["missed"] = h.Missed;
-        if (h.Crowded) o["crowded"] = true;
+        if (h.Crowded)
+        {
+            o["crowded"] = true;
+            if (!h.LegacyCrowded) o["crowdRadius"] = h.CrowdRadius ?? h.Key.Radius;
+        }
         if (h.Aside is not null) o["aside"] = h.Aside;
         if (h.LastWitness != 0) o["last"] = h.LastWitness;
         if (h.Joins != 0) o["joins"] = h.Joins;

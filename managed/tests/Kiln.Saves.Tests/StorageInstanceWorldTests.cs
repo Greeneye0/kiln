@@ -48,4 +48,191 @@ public sealed class StorageInstanceWorldTests
         Assert.Empty(map.ReadHolder(player, out var ready));
         Assert.False(ready);
     }
+
+    [Fact]
+    public void Twin_rings_and_stored_item_reattach_on_rejoin_despite_large_entity_id_gap_to_storage()
+    {
+        // Reproduced Bug 1A: 30 vanilla items (including two identical twin rings in worn slots 257 & 258) plus a
+        // Kiln player-storage item restored >350 entity ids later on rejoin. Both twin rings must attach via Rule 1
+        // and the stored item must retain its own instance data.
+        var ring = Rec.Of(Rec.Ring, level: 25, perksAvailable: 3, perksUnlocked: 3);
+        var lantern = Rec.Of(Rec.Can, level: 10);
+        using var h = new InstanceHarness();
+        h.World.PlayerLoaderWornFirst = true;
+        var player = h.World.Join(InstanceHarness.Hero);
+        var r1 = h.World.Give(player, 257, ring);
+        var r2 = h.World.Give(player, 258, ring);
+        for (var s = 0; s < 28; s++) h.World.Give(player, s, Rec.Of(Rec.Sword, level: 10 + s));
+        var holder = h.World.Chest(Guid.NewGuid(), default);
+        var stored = h.World.Give(holder, 0, lantern);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == holder ? new(player, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == player ? [player, holder] : [p], _ => true);
+        h.Tag(r1, 11);
+        h.Tag(r2, 22);
+        h.Tag(stored, 33);
+        h.Tick();
+        h.Save(1);
+        var snap = h.World.SaveGame();
+
+        // Simulate rejoin: vanilla character loads at 12555..12584, ~375 entities are created in the world while
+        // storage restore runs, then storage holder 12960 + stored lantern 12961 are built.
+        var world = FakeInstanceWorld.Load(snap, firstId: 12554);
+        world.PlayerLoaderWornFirst = true;
+        var newPlayer = world.Join(InstanceHarness.Hero);
+        for (var i = 0; i < 375; i++) world.Chest(Guid.NewGuid(), new WorldPosition(i, 0, 0));
+        var newHolder = world.Chest(Guid.NewGuid(), default);
+        var newStored = world.Give(newHolder, 0, lantern);
+        h.Restart(1, world, tick: false);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(world,
+            p => p.Holder == newHolder ? new(newPlayer, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == newPlayer ? [newPlayer, newHolder] : [p], _ => true);
+        h.Events.Clear();
+        h.Tick();
+
+        Assert.Equal(11, h.Count(world.At(newPlayer, 257)));
+        Assert.Equal(22, h.Count(world.At(newPlayer, 258)));
+        Assert.Equal(33, h.Count(newStored));
+        Assert.Empty(h.Of<InstanceDataLostEvent>());
+        Assert.Empty(h.Parked());
+        Assert.Equal(3, h.Of<InstanceDataRestoredEvent>().Count(e => e.Match == InstanceMatch.Exact));
+    }
+
+    [Fact]
+    public void Look_alike_across_vanilla_and_player_storage_still_blocks_rule_one()
+    {
+        var ring = Rec.Of(Rec.Ring, level: 25, perksAvailable: 3, perksUnlocked: 3);
+        using var h = new InstanceHarness();
+        h.World.PlayerLoaderWornFirst = true;
+        var player = h.World.Join(InstanceHarness.Hero);
+        var r1 = h.World.Give(player, 257, ring);
+        var holder = h.World.Chest(Guid.NewGuid(), default);
+        var r2 = h.World.Give(holder, 0, ring);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == holder ? new(player, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == player ? [player, holder] : [p], _ => true);
+        h.Tag(r1, 11);
+        h.Tag(r2, 22);
+        h.Tick();
+        h.Save(1);
+        var snap = h.World.SaveGame();
+
+        var world = FakeInstanceWorld.Load(snap, firstId: 12554);
+        world.PlayerLoaderWornFirst = true;
+        var newPlayer = world.Join(InstanceHarness.Hero);
+        for (var i = 0; i < 100; i++) world.Chest(Guid.NewGuid(), new WorldPosition(i, 0, 0));
+        var newHolder = world.Chest(Guid.NewGuid(), default);
+        var newStored = world.Give(newHolder, 0, ring);
+        h.Restart(1, world, tick: false);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(world,
+            p => p.Holder == newHolder ? new(newPlayer, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == newPlayer ? [newPlayer, newHolder] : [p], _ => true);
+        h.Tick();
+
+        Assert.Null(h.Count(world.At(newPlayer, 257)));
+        Assert.Null(h.Count(newStored));
+        Assert.Equal(2, h.Parked().Count(p => p.State == ParkedState.SetAside));
+    }
+
+    [Fact]
+    public void External_non_storage_item_with_large_id_gap_still_blocks_twin_rings_when_storage_is_present()
+    {
+        var ring = Rec.Of(Rec.Ring, level: 25, perksAvailable: 3, perksUnlocked: 3);
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        var lantern = Rec.Of(Rec.Can, level: 10);
+        using var h = new InstanceHarness();
+        h.World.PlayerLoaderWornFirst = true;
+        var player = h.World.Join(InstanceHarness.Hero);
+        var r1 = h.World.Give(player, 257, ring);
+        var r2 = h.World.Give(player, 258, ring);
+        h.World.Give(player, 10, sword);
+        var holder = h.World.Chest(Guid.NewGuid(), default);
+        h.World.Give(holder, 0, lantern);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == holder ? new(player, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == player ? [player, holder] : [p], _ => true);
+        h.Tag(r1, 11);
+        h.Tag(r2, 22);
+        h.Tick();
+        h.Save(1);
+        var snap = h.World.SaveGame();
+
+        var world = FakeInstanceWorld.Load(snap, firstId: 12554);
+        world.PlayerLoaderWornFirst = true;
+        var newPlayer = world.Join(InstanceHarness.Hero);
+        // Before match runs, the vanilla sword at slot 10 is replaced by an item created >100 ids later.
+        world.Destroy(world.At(newPlayer, 10));
+        for (var i = 0; i < 120; i++) world.Chest(Guid.NewGuid(), new WorldPosition(i, 0, 0));
+        world.Give(newPlayer, 10, sword);
+        var newHolder = world.Chest(Guid.NewGuid(), default);
+        world.Give(newHolder, 0, lantern);
+        h.Restart(1, world, tick: false);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(world,
+            p => p.Holder == newHolder ? new(newPlayer, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == newPlayer ? [newPlayer, newHolder] : [p], _ => true);
+        h.Tick();
+
+        Assert.Null(h.Count(world.At(newPlayer, 257)));
+        Assert.Null(h.Count(world.At(newPlayer, 258)));
+        Assert.Equal(2, h.Parked().Count(p => p.State == ParkedState.SetAside));
+    }
+
+    [Fact]
+    public void Vanilla_twins_attach_when_storage_mod_is_disabled_and_stored_item_recovers_when_reenabled()
+    {
+        var ring = Rec.Of(Rec.Ring, level: 25, perksAvailable: 3, perksUnlocked: 3);
+        var lantern = Rec.Of(Rec.Can, level: 10);
+        using var h = new InstanceHarness();
+        h.World.PlayerLoaderWornFirst = true;
+        var player = h.World.Join(InstanceHarness.Hero);
+        var r1 = h.World.Give(player, 257, ring);
+        var r2 = h.World.Give(player, 258, ring);
+        var holder = h.World.Chest(Guid.NewGuid(), default);
+        var stored = h.World.Give(holder, 0, lantern);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == holder ? new(player, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == player ? [player, holder] : [p], _ => true);
+        h.Tag(r1, 11);
+        h.Tag(r2, 22);
+        h.Tag(stored, 33);
+        h.Tick();
+        h.Save(1);
+        var snap = h.World.SaveGame();
+
+        // Session 2: storage mod disabled (no storage holder in _parts). Vanilla twins attach; stored lantern stays parked.
+        var world2 = FakeInstanceWorld.Load(snap, firstId: 12554);
+        world2.PlayerLoaderWornFirst = true;
+        var p2 = world2.Join(InstanceHarness.Hero);
+        h.Restart(1, world2, tick: false);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(world2, p => p, p => [p], _ => true);
+        h.Events.Clear();
+        h.Tick();
+
+        Assert.Equal(11, h.Count(world2.At(p2, 257)));
+        Assert.Equal(22, h.Count(world2.At(p2, 258)));
+        Assert.Empty(h.Of<InstanceDataLostEvent>());
+        var parked = Assert.Single(h.Parked());
+        Assert.Equal(ParkedState.Waiting, parked.State);
+        Assert.Equal(PlayerStorageStore.BandBase, parked.FlatSlot);
+        h.Save(2);
+        var snap2 = world2.SaveGame();
+
+        // Session 3: storage mod comes back and restores the lantern -> all three items carry their data.
+        var world3 = FakeInstanceWorld.Load(snap2, firstId: 20000);
+        world3.PlayerLoaderWornFirst = true;
+        var p3 = world3.Join(InstanceHarness.Hero);
+        for (var i = 0; i < 200; i++) world3.Chest(Guid.NewGuid(), new WorldPosition(i, 0, 0));
+        var h3 = world3.Chest(Guid.NewGuid(), default);
+        var stored3 = world3.Give(h3, 0, lantern);
+        h.Restart(2, world3, tick: false);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(world3,
+            p => p.Holder == h3 ? new(p3, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p3 ? [p3, h3] : [p], _ => true);
+        h.Tick();
+
+        Assert.Equal(11, h.Count(world3.At(p3, 257)));
+        Assert.Equal(22, h.Count(world3.At(p3, 258)));
+        Assert.Equal(33, h.Count(stored3));
+        Assert.Empty(h.Parked());
+    }
 }

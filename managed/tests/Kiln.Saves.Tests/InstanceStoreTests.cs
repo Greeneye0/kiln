@@ -279,7 +279,7 @@ public sealed class InstanceStoreTests : IDisposable
         _h.Tag(w.Give(a, 3, Ring), 5);
         _h.Save(1);
         var loaded = FakeInstanceWorld.Load(w.SaveGame(), streamed: false);   // not matched before the second one is there
-        var twin = loaded.Chest(ChestTemplate, new WorldPosition(A.X + 0.3, A.Y, A.Z));
+        var twin = loaded.Chest(ChestTemplate, new WorldPosition(A.X + 0.03, A.Y, A.Z));
         loaded.Give(twin, 3, Ring);
         _h.Restart(1, loaded);
         Assert.Equal(InstanceLossReason.Ambiguous, Assert.Single(_h.Of<InstanceDataLostEvent>()).Reason);
@@ -292,7 +292,7 @@ public sealed class InstanceStoreTests : IDisposable
     {
         var w = _h.World;
         var a = w.Chest(ChestTemplate, A);
-        w.Chest(ChestTemplate, new WorldPosition(A.X + 0.3, A.Y, A.Z));
+        w.Chest(ChestTemplate, new WorldPosition(A.X + 0.03, A.Y, A.Z));
         _h.Tag(w.Give(a, 3, Ring), 5);
         _h.Save(1);
         Assert.True(_h.Bundle(1, "instances/sword-mod")!["holders"]![0]!["crowded"]!.GetValue<bool>());
@@ -876,6 +876,291 @@ public sealed class InstanceHardeningTests : IDisposable
         var doc = System.Text.Json.Nodes.JsonNode.Parse("{\"format\":1,\"scope\":\"instances/sword-mod\",\"holders\":[{\"holder\":{\"kind\":\"world\",\"template\":\"" + ChestTemplate + "\",\"pos\":[10,0,10],\"mobile\":false},\"witness\":{\"1\":[[3," + Rec.Sword.Value + ",1,5,100,100,0,0,0,0,0,0,0],[5," + Rec.Sword.Value + ",1,5,100,100,0,0,0,0,0,0,0]]},\"records\":[{\"id\":\"00000000000000a1\",\"slot\":3,\"rec\":[" + Rec.Sword.Value + ",1,5,100,100,0,0,0,0,0,0,0],\"seen\":1,\"state\":\"live\",\"keys\":{\"kills\":{\"Count\":10}}},{\"id\":\"00000000000000a2\",\"slot\":5,\"rec\":[" + Rec.Sword.Value + ",1,5,100,100,0,0,0,0,0,0,0],\"seen\":1,\"state\":\"live\",\"keys\":{\"kills\":{\"Count\":20}}}]}]}")!.AsObject();
         Store.Instances.Absorb("instances/sword-mod", doc);
         Assert.False(Store.Instances.Holders.Single().Witness[1].Settled);
+    }
+
+    // ---- 0.2.0-dev.33.11: tight static holder radius & legacy 0.5 m crowding recovery ----
+
+    private static readonly Guid WallStandTemplate = Guid.Parse("0000c4e5-0000-0000-0000-000000000099");
+
+    private void LoadRawWorldBundle(System.Text.Json.Nodes.JsonObject doc, FakeInstanceWorld world, uint loadedGen, DataMatch match = DataMatch.Exact, bool tick = true)
+    {
+        InstanceStore.ValidateHolders("instances/sword-mod", doc);
+        _h.World = world;
+        Store.Instances.Clear();
+        Store.Instances.World = world;
+        Store.Instances.Absorb("instances/sword-mod", doc);
+        Store.Instances.OnLoaded(loadedGen, match, newerOnDisk: false);
+        Store.Instances.StartMatching();
+        if (tick) _h.Tick();
+    }
+
+    [Fact]
+    public void TightlyPlacedStaticWeaponWallStandsAtZeroPointFourMetresResolveUniquely()
+    {
+        // Exact coordinate geometry from Bug 1B (stands 2 and 3 are 0.4 m apart on X).
+        var p1 = new WorldPosition(4217.8, 891.2, 2451.5);
+        var p2 = new WorldPosition(4218.2, 893.2, 2451.5);
+        var p3 = new WorldPosition(4217.8, 893.2, 2451.5);
+        var w = _h.World;
+        var s1 = w.Chest(WallStandTemplate, p1, name: "Prop_Collection_WeaponStand_Wall_1Hander_01_melee");
+        var s2 = w.Chest(WallStandTemplate, p2, name: "Prop_Collection_WeaponStand_Wall_1Hander_01_melee");
+        var s3 = w.Chest(WallStandTemplate, p3, name: "Prop_Collection_WeaponStand_Wall_1Hander_01_melee");
+        _h.Tag(w.Give(s1, 0, Sword), 11);
+        _h.Tag(w.Give(s2, 0, Sword), 22);
+        _h.Tag(w.Give(s3, 0, Sword), 33);
+        _h.Save(1);
+
+        var bundle = _h.Bundle(1, "instances/sword-mod")!;
+        Assert.Equal(3, bundle["holders"]!.AsArray().Count);
+        Assert.All(bundle["holders"]!.AsArray(), h => Assert.Null(h!["crowded"]));
+
+        Assert.Equal(DataMatch.Exact, _h.Restart(1, FakeInstanceWorld.Load(w.SaveGame())));
+        var lw = _h.World;
+        Assert.Equal(11, _h.Count(lw.At(lw.HolderAt(WallStandTemplate, p1), 0)));
+        Assert.Equal(22, _h.Count(lw.At(lw.HolderAt(WallStandTemplate, p2), 0)));
+        Assert.Equal(33, _h.Count(lw.At(lw.HolderAt(WallStandTemplate, p3), 0)));
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+        Assert.Empty(_h.Parked());
+    }
+
+    [Fact]
+    public void OverlappingStaticHoldersWithinFiveCentimetresAreStillCrowdedAndSetAside()
+    {
+        var w = _h.World;
+        var a = w.Chest(WallStandTemplate, A);
+        w.Chest(WallStandTemplate, new WorldPosition(A.X + 0.03, A.Y, A.Z));
+        _h.Tag(w.Give(a, 0, Sword), 11);
+        _h.Save(1);
+
+        var holder = _h.Bundle(1, "instances/sword-mod")!["holders"]![0]!;
+        Assert.True(holder["crowded"]!.GetValue<bool>());
+        Assert.Equal(HolderKey.StaticRadius, holder["crowdRadius"]!.GetValue<double>());
+
+        _h.Restart(1, FakeInstanceWorld.Load(w.SaveGame()));
+        Assert.Equal(ParkedState.SetAside, Assert.Single(_h.Parked()).State);
+        Assert.Equal(InstanceLossReason.Ambiguous, Assert.Single(_h.Of<InstanceDataLostEvent>()).Reason);
+    }
+
+    [Theory]
+    [InlineData(null, false)]                                                                        // State alpha: saved in 33.10 with crowded:true, not restarted yet
+    [InlineData("another entity of its template stood within 0.5 m of it at the save", true)]       // State beta: already set aside in 33.10
+    [InlineData("another entity of its template stood within 0,5 m of it at the save", true)]       // State beta (comma decimal locale)
+    [InlineData("2 entities of its template within 0.5 m: not certain which one it is", false)]     // State gamma: uncrowded at save, multi-entity within 0.5 m at load
+    public void LegacyHalfMetreCrowdedStaticHolderRecoversOnUpgradeWhenTightRadiusIsUnique(string? legacyAside, bool legacyCrowded)
+    {
+        var p2 = new WorldPosition(4218.2, 893.2, 2451.5);
+        var p3 = new WorldPosition(4217.8, 893.2, 2451.5);                                          // 0.4 m away
+        var w = _h.World;
+        var s2 = w.Chest(WallStandTemplate, p2);
+        var s3 = w.Chest(WallStandTemplate, p3);
+        _h.Tag(w.Give(s2, 0, Sword), 22);
+        _h.Tag(w.Give(s3, 0, Ring), 33);
+        _h.Save(1);
+        var snap = w.SaveGame();
+
+        // Rewrite the saved bundle as Kiln 33.10 would have persisted it (no crowdRadius, legacy 0.5 m crowding/aside).
+        var doc = _h.Bundle(1, "instances/sword-mod")!;
+        foreach (var hn in doc["holders"]!.AsArray())
+        {
+            var ho = hn!.AsObject();
+            ho.Remove("crowdRadius");
+            if (legacyAside is null || legacyCrowded) ho["crowded"] = true;
+            else ho.Remove("crowded");
+            if (legacyAside is not null)
+            {
+                ho["aside"] = legacyAside;
+                foreach (var rn in ho["records"]!.AsArray())
+                {
+                    var ro = rn!.AsObject();
+                    ro["state"] = "aside";
+                    ro["why"] = "holder: " + legacyAside;
+                }
+            }
+        }
+
+        var loadedGen = legacyAside is null ? 1u : 2u;                                              // State beta/gamma saved in a later session
+        _h.Events.Clear();
+        LoadRawWorldBundle(doc, FakeInstanceWorld.Load(snap), loadedGen);
+
+        var lw = _h.World;
+        Assert.Equal(22, _h.Count(lw.At(lw.HolderAt(WallStandTemplate, p2), 0)));
+        Assert.Equal(33, _h.Count(lw.At(lw.HolderAt(WallStandTemplate, p3), 0)));
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+        Assert.Empty(_h.Parked());
+
+        // Next save clears legacy crowding/aside cleanly.
+        _h.Save(loadedGen + 1);
+        var saved = _h.Bundle(loadedGen + 1, "instances/sword-mod")!;
+        Assert.All(saved["holders"]!.AsArray(), h =>
+        {
+            Assert.Null(h!["crowded"]);
+            Assert.Null(h["aside"]);
+        });
+    }
+
+    [Fact]
+    public void LegacyHalfMetreCrowdedStaticHolderDoesNotOverwriteLiveData()
+    {
+        var p2 = new WorldPosition(4218.2, 893.2, 2451.5);
+        var p3 = new WorldPosition(4217.8, 893.2, 2451.5);
+        var w = _h.World;
+        var s2 = w.Chest(WallStandTemplate, p2);
+        w.Chest(WallStandTemplate, p3);
+        _h.Tag(w.Give(s2, 0, Sword), 22);
+        _h.Save(1);
+        var snap = w.SaveGame();
+
+        var doc = _h.Bundle(1, "instances/sword-mod")!;
+        var ho = doc["holders"]![0]!.AsObject();
+        ho.Remove("crowdRadius");
+        ho["crowded"] = true;
+        ho["aside"] = InstanceMatcher.LegacyStaticCrowdedReason;
+        var ro = ho["records"]![0]!.AsObject();
+        ro["state"] = "aside";
+        ro["why"] = "holder: " + InstanceMatcher.LegacyStaticCrowdedReason;
+
+        var loaded = FakeInstanceWorld.Load(snap);
+        LoadRawWorldBundle(doc, loaded, loadedGen: 2, tick: false);
+        // Before the legacy holder resolves, put live data of this session directly on the weapon.
+        var liveWeapon = loaded.At(loaded.HolderAt(WallStandTemplate, p2), 0);
+        // Bypass MatchHolderOf by tagging while the holder's inventory is not initialized yet, then initialize and tick.
+        loaded.Holders[loaded.HolderAt(WallStandTemplate, p2).Value].Initialized = false;
+        _h.Tag(liveWeapon, 99);
+        loaded.Holders[loaded.HolderAt(WallStandTemplate, p2).Value].Initialized = true;
+        _h.Events.Clear();
+        _h.Tick();
+
+        Assert.Equal(99, _h.Count(liveWeapon));                                                     // live data never overwritten
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());                                               // stays aside unannounced
+        var parked = Assert.Single(_h.Parked());
+        Assert.Equal(ParkedState.SetAside, parked.State);
+        Assert.StartsWith(InstanceMatcher.RetriedStaticPrefix, parked.Reason);
+    }
+
+    [Fact]
+    public void LegacyHalfMetreCrowdedStaticHolderRefusesTwinsOverlapsAndUnexplainedSingle()
+    {
+        var p2 = new WorldPosition(4218.2, 893.2, 2451.5);
+        var p3 = new WorldPosition(4217.8, 893.2, 2451.5);
+
+        // 1. State beta with twin items inside the holder: Rule 2 retry refuses to guess between twins.
+        var w = _h.World;
+        var stand = w.Chest(WallStandTemplate, p2);
+        w.Chest(WallStandTemplate, p3);
+        _h.Tag(w.Give(stand, 0, Sword), 10);
+        _h.Tag(w.Give(stand, 1, Sword), 20);
+        _h.Save(1);
+        var twinsSnap = w.SaveGame();
+        var twinsDoc = _h.Bundle(1, "instances/sword-mod")!;
+        var tho = twinsDoc["holders"]![0]!.AsObject();
+        tho.Remove("crowdRadius");
+        tho["crowded"] = true;
+        tho["aside"] = InstanceMatcher.LegacyStaticCrowdedReason;
+        foreach (var rn in tho["records"]!.AsArray())
+        {
+            rn!.AsObject()["state"] = "aside";
+            rn.AsObject()["why"] = "holder: " + InstanceMatcher.LegacyStaticCrowdedReason;
+        }
+        _h.Events.Clear();
+        LoadRawWorldBundle(twinsDoc, FakeInstanceWorld.Load(twinsSnap), loadedGen: 2);
+        var tw = _h.World;
+        Assert.Null(_h.Count(tw.At(tw.HolderAt(WallStandTemplate, p2), 0)));
+        Assert.Null(_h.Count(tw.At(tw.HolderAt(WallStandTemplate, p2), 1)));
+        Assert.Equal(2, _h.Parked().Count(p => p.State == ParkedState.SetAside));
+        Assert.All(_h.Parked(), p => Assert.StartsWith(InstanceMatcher.RetriedStaticPrefix, p.Reason));
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+
+        // 2. Unexplained single entity in legacy crowded:true (the second entity at the exact spot may have been deleted).
+        var onlyOne = new FakeInstanceWorld.Snapshot(twinsSnap.World.Where(x => x.Holder.Position == p2).Select(x => (x.Holder, x.Items.Take(1).ToList())).ToList(), []);
+        var singleDoc = System.Text.Json.Nodes.JsonNode.Parse(twinsDoc.ToJsonString())!.AsObject();
+        singleDoc["holders"]![0]!["records"]!.AsArray().RemoveAt(1);
+        singleDoc["holders"]![0]!["witness"]!["1"]!["items"]!.AsArray().RemoveAt(1);
+        LoadRawWorldBundle(singleDoc, FakeInstanceWorld.Load(onlyOne), loadedGen: 2);
+        Assert.Null(_h.Count(_h.World.At(_h.World.HolderAt(WallStandTemplate, p2), 0)));
+        Assert.StartsWith(InstanceMatcher.RetriedStaticPrefix, Assert.Single(_h.Parked()).Reason);
+
+        // 3. Entity shifted 0.02 m from saved static position (e.g. A deleted, overlapping B at +0.02 m + C at +0.4 m): refused.
+        var shifted = new FakeInstanceWorld.Snapshot([
+            (HolderIdentity.OfWorld(WallStandTemplate, p2 with { X = p2.X + 0.02 }, false), [(0, Sword)]),
+            (HolderIdentity.OfWorld(WallStandTemplate, p3, false), []),
+        ], []);
+        LoadRawWorldBundle(System.Text.Json.Nodes.JsonNode.Parse(singleDoc.ToJsonString())!.AsObject(), FakeInstanceWorld.Load(shifted), loadedGen: 2);
+        Assert.Null(_h.Count(_h.World.At(_h.World.HolderAt(WallStandTemplate, p2 with { X = p2.X + 0.02 }), 0)));
+        Assert.StartsWith(InstanceMatcher.RetriedStaticPrefix, Assert.Single(_h.Parked()).Reason);
+
+        // 4. Genuinely overlapping legacy entities (0.03 m apart): still crowded under 0.05 m -> refused.
+        var overlap = new FakeInstanceWorld.Snapshot([
+            (HolderIdentity.OfWorld(WallStandTemplate, p2, false), [(0, Sword)]),
+            (HolderIdentity.OfWorld(WallStandTemplate, p2 with { X = p2.X + 0.03 }, false), []),
+        ], []);
+        LoadRawWorldBundle(System.Text.Json.Nodes.JsonNode.Parse(singleDoc.ToJsonString())!.AsObject(), FakeInstanceWorld.Load(overlap), loadedGen: 2);
+        Assert.Null(_h.Count(_h.World.At(_h.World.HolderAt(WallStandTemplate, p2), 0)));
+        Assert.StartsWith(InstanceMatcher.RetriedStaticPrefix, Assert.Single(_h.Parked()).Reason);
+    }
+
+    [Fact]
+    public void UnloadedLegacyHalfMetreCrowdedHolderKeepsItsRecoveryChanceAcrossAnIntermediateSave()
+    {
+        var p2 = new WorldPosition(4218.2, 893.2, 2451.5);
+        var p3 = new WorldPosition(4217.8, 893.2, 2451.5);
+        var w = _h.World;
+        var s2 = w.Chest(WallStandTemplate, p2);
+        w.Chest(WallStandTemplate, p3);
+        _h.Tag(w.Give(s2, 0, Sword), 22);
+        _h.Save(1);
+        var snap = w.SaveGame();
+
+        var doc = _h.Bundle(1, "instances/sword-mod")!;
+        var ho = doc["holders"]![0]!.AsObject();
+        ho.Remove("crowdRadius");
+        ho["crowded"] = true;
+        ho["aside"] = InstanceMatcher.LegacyStaticCrowdedReason;
+        ho["records"]![0]!["state"] = "aside";
+        ho["records"]![0]!["why"] = "holder: " + InstanceMatcher.LegacyStaticCrowdedReason;
+
+        // Session 1 on 33.11: distant base never streams in, world saves gen 2.
+        LoadRawWorldBundle(doc, new FakeInstanceWorld(6000), loadedGen: 1);
+        _h.Save(2);
+        Assert.Null(_h.Bundle(2, "instances/sword-mod")!["holders"]![0]!["crowdRadius"]);          // still marked legacy
+
+        // Session 2 on 33.11: distant base is loaded -> recovers cleanly!
+        _h.Restart(2, FakeInstanceWorld.Load(snap));
+        Assert.Equal(22, _h.Count(_h.World.At(_h.World.HolderAt(WallStandTemplate, p2), 0)));
+        Assert.Empty(_h.Parked());
+    }
+
+    [Fact]
+    public void AlreadyAsidePlayerTwinRecordsAreNeverAutoRecovered()
+    {
+        // Question 1C.2: player twin records set aside in an earlier session (e.g. by Bug 1A) cannot safely be
+        // auto-recovered because the twins could have been swapped while unfollowed during that session.
+        var w = _h.World;
+        var p = w.Join(Hero);
+        var r1 = w.Give(p, 257, Ring);
+        var r2 = w.Give(p, 258, Ring);
+        _h.Tag(r1, 11);
+        _h.Tag(r2, 22);
+        _h.Tick();
+        _h.Save(1);
+        w.SendCharacter(p);
+        w.Crash(p);
+        _h.Tick();
+        foreach (var r in Store.Instances.Holders.Single(x => x.Key.Kind == HolderKind.Player).Records)
+        {
+            r.Aside = true;
+            r.Reason = $"2 items and 2 records {Ring.Stable} in a holder that changed since the save";
+        }
+        _h.Save(2);
+
+        _h.Restart(2, FakeInstanceWorld.Load(w.SaveGame()));
+        var back = _h.World.Join(Hero);
+        _h.Events.Clear();
+        _h.Tick();
+
+        Assert.Null(_h.Count(_h.World.At(back, 257)));
+        Assert.Null(_h.Count(_h.World.At(back, 258)));
+        Assert.Equal(2, _h.Parked().Count(x => x.State == ParkedState.SetAside));
+        Assert.Empty(_h.Of<InstanceDataRestoredEvent>());
     }
 }
 

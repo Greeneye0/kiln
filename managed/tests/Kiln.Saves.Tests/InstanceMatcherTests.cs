@@ -521,4 +521,169 @@ public sealed class InstanceMatcherTests
         List<(int, uint, StableFingerprint)> backpack = [(256, 500u, Helm.Stable), (10, 501u, Sword.Stable), (11, 502u, Sword.Stable)];
         Assert.True(LoadOrder.AsMadeByLinks(backpack, out _));
     }
+
+    // ---- Kiln player storage (0.2.0-dev.33.11) ----
+
+    [Fact]
+    public void APlayersJoinWithRestoredPlayerStoragePastSpanSlackIsStillAsMade()
+    {
+        // Reproduced Bug 1A geometry: 30 vanilla items (12555..12591, including twin rings in worn slots 257 & 258)
+        // plus a Kiln player-storage item restored >350 entity ids later (holder 12960, item 12962 at flat slot 1024).
+        var items = new List<(int Slot, uint Id, StableFingerprint Stable)>();
+        uint id = 12555;
+        items.Add((256, id++, Helm.Stable));
+        items.Add((257, id++, Ring.Stable));                                           // twin ring #1 (link 0)
+        items.Add((258, id++, Ring.Stable));                                           // twin ring #2 (link 0)
+        for (var s = 259; s <= 263; s++) items.Add((s, id++, Rec.Of(Rec.Bow, level: s).Stable));
+        for (var s = 0; s < 22; s++) items.Add((s, id++, Rec.Of(Rec.Sword, level: 20 + s).Stable));
+        var lantern = Rec.Of(Rec.Can, level: 7).Stable;
+        items.Add((1024, 12962u, lantern));                                            // lampenfach:fach (storage 0)
+        var holders = new Dictionary<int, EntityId> { [LoadOrder.LinkGroup(1024)] = new(12960) };
+
+        Assert.True(LoadOrder.AsMadeByLinks(items, out var why, holders), why);
+        Assert.Contains("storage 0", why);
+        Assert.True(LoadOrder.AsMadeByLinks(items, out why), why);
+
+        // Multi-page storage (16+ slots in one storage holder): twins on different pages (1024 & 1032) stay in one group;
+        // ascending ids pass and a swap across pages fails check 1.
+        var multiPage = new List<(int Slot, uint Id, StableFingerprint Stable)>(items)
+        {
+            (1032, 12963u, lantern),
+        };
+        Assert.True(LoadOrder.AsMadeByLinks(multiPage, out why, holders), why);
+        var swappedPages = multiPage.Select(i => i.Slot == 1024 ? (1032, i.Id, i.Stable) : i.Slot == 1032 ? (1024, i.Id, i.Stable) : i).ToList();
+        Assert.False(LoadOrder.AsMadeByLinks(swappedPages, out why, holders));
+        Assert.Contains("changed places", why);
+
+        // A second storage holder (band 1, slots 1152..1215) restored later still passes.
+        var twoHolders = new Dictionary<int, EntityId>(holders) { [LoadOrder.LinkGroup(1152)] = new(13400) };
+        var twoStorages = new List<(int Slot, uint Id, StableFingerprint Stable)>(items)
+        {
+            (1152, 13402u, Rec.Of(Rec.Can, level: 8).Stable),
+        };
+        Assert.True(LoadOrder.AsMadeByLinks(twoStorages, out why, twoHolders), why);
+    }
+
+    [Fact]
+    public void APlayersJoinWithLookAlikesAcrossVanillaAndPlayerStorageIsNotAsMade()
+    {
+        var items = new List<(int Slot, uint Id, StableFingerprint Stable)>
+        {
+            (257, 12555u, Ring.Stable),
+            (10, 12556u, Sword.Stable),
+            (1024, 12962u, Ring.Stable),                                               // look-alike of worn ring in storage 0
+        };
+        var holders = new Dictionary<int, EntityId> { [LoadOrder.LinkGroup(1024)] = new(12960) };
+        Assert.False(LoadOrder.AsMadeByLinks(items, out var why, holders));
+        Assert.Contains("look-alikes", why);
+        Assert.Contains("slots 257, 1024", why);
+
+        // Look-alikes across two distinct player-storage holders also trip check 4.
+        var twoStorages = new List<(int Slot, uint Id, StableFingerprint Stable)>
+        {
+            (10, 12556u, Sword.Stable),
+            (1024, 12962u, Ring.Stable),
+            (1152, 13402u, Ring.Stable),
+        };
+        var twoHolders = new Dictionary<int, EntityId>
+        {
+            [LoadOrder.LinkGroup(1024)] = new(12960),
+            [LoadOrder.LinkGroup(1152)] = new(13400),
+        };
+        Assert.False(LoadOrder.AsMadeByLinks(twoStorages, out why, twoHolders));
+        Assert.Contains("look-alikes", why);
+    }
+
+    [Fact]
+    public void APlayersJoinWithExternalItemsInVanillaOrStorageStillFailsLoadOrder()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7).Stable;
+        var holders = new Dictionary<int, EntityId> { [LoadOrder.LinkGroup(1024)] = new(12960) };
+
+        // Genuine external non-storage item with large entity id gap in vanilla still trips check 3a even with storage present.
+        var externalVanilla = new List<(int Slot, uint Id, StableFingerprint Stable)>
+        {
+            (257, 12555u, Ring.Stable),
+            (258, 12556u, Ring.Stable),
+            (10, 12900u, Sword.Stable),                                                // >64 ids past 12556
+            (1024, 12962u, lantern),
+        };
+        Assert.False(LoadOrder.AsMadeByLinks(externalVanilla, out var why, holders));
+        Assert.Contains("came in", why);
+
+        // Pre-existing chest item (older than vanilla and holder) placed into player storage trips check 3b.
+        var chestInStorage = new List<(int Slot, uint Id, StableFingerprint Stable)>
+        {
+            (257, 12555u, Ring.Stable),
+            (258, 12556u, Ring.Stable),
+            (1024, 5000u, lantern),
+        };
+        Assert.False(LoadOrder.AsMadeByLinks(chestInStorage, out why, holders));
+        Assert.Contains("came in", why);
+        Assert.False(LoadOrder.AsMadeByLinks(chestInStorage, out why));                // even without holder map
+
+        // Item crafted/spawned long after storage holder creation placed into storage trips anchor check.
+        var lateInStorage = new List<(int Slot, uint Id, StableFingerprint Stable)>
+        {
+            (257, 12555u, Ring.Stable),
+            (258, 12556u, Ring.Stable),
+            (1024, 15000u, lantern),                                                   // far past holder 12960
+        };
+        Assert.False(LoadOrder.AsMadeByLinks(lateInStorage, out why, holders));
+        Assert.Contains("were not made with storage holder", why);
+    }
+
+    [Fact]
+    public void PlayerStorageNeverMasksSwappedVanillaTwinsInVouchedOrPossibleFiles()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var active = new HashSet<int> { LoadOrder.LinkGroup(1024) };
+        var parked = new HashSet<int>();
+
+        // Join0: Ring1@257, Ring2@258, storage empty. Save1: swapped (Ring1@258, Ring2@257), Lantern@1024 added.
+        // Client brings Join0's vanilla file (same vanilla hash -> storage restores Save1's Lantern@1024) OR mod is disabled.
+        var states = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(true, (257, Ring), (258, Ring)),
+            [1] = Saw(true, (257, Ring), (258, Ring), (1024, lantern)),
+        };
+        MatchRecord[] swapped =
+        [
+            new(258, Ring.Stable, 1, Alt: [(0x80000001, 257)]),
+            new(257, Ring.Stable, 1, Alt: [(0x80000001, 258)]),
+        ];
+        // Both restored and disabled-storage views MUST treat swapped vanilla twins as ambiguous (never swap data).
+        Assert.All(InstanceMatcher.Match(swapped, states, [I(257, Ring), I(258, Ring), I(1024, lantern)], null, true, false, active),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+        Assert.All(InstanceMatcher.Match(swapped, states, [I(257, Ring), I(258, Ring)], null, true, false, parked),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+        Assert.All(InstanceMatcher.Match(swapped, states, [I(257, Ring), I(258, Ring)], null, true, false, active),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+
+        // When the vanilla twins were NOT swapped (Ring1@257, Ring2@258 in both states), they attach cleanly whether
+        // storage is restored, disabled/parked, or emptied elsewhere.
+        MatchRecord[] unswapped =
+        [
+            new(257, Ring.Stable, 1, Alt: [(0x80000001, 257)]),
+            new(258, Ring.Stable, 1, Alt: [(0x80000001, 258)]),
+        ];
+        Assert.All(InstanceMatcher.Match(unswapped, states, [I(257, Ring), I(258, Ring), I(1024, lantern)], null, true, false, active),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+        Assert.All(InstanceMatcher.Match(unswapped, states, [I(257, Ring), I(258, Ring)], null, true, false, parked),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+        Assert.All(InstanceMatcher.Match(unswapped, states, [I(257, Ring), I(258, Ring)], null, true, false, active),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
+        // PossibleFiles: Join0 had an untagged Sword@26 (record absent: -1); Save1 replaced it with tagged Sword@26 and
+        // added Lantern@1024; Save2 unsettled. Rejoin with Join0's vanilla + Save1's Lantern must still doubt Join0!
+        var doubtStates = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(true, (26, Sword)),
+            [1] = Saw(true, (26, Sword), (1024, lantern)),
+            [2] = Saw(false, (26, Sword), (1024, lantern)),
+        };
+        var swordRec = new MatchRecord(26, Sword.Stable, 2, Alt: [(0x80000001, -1), (1, 26)]);
+        var doubtOut = InstanceMatcher.Match([swordRec], doubtStates, [I(26, Sword), I(1024, lantern)], null, true, false, active);
+        Assert.Equal(MatchKind.SetAside, doubtOut[0].Kind);
+    }
 }

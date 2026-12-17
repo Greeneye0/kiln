@@ -151,7 +151,7 @@ internal sealed partial class InstanceStore
     // records to just the retained part of each witness. Never use the new items as candidates,
     // and retain the full load-order check: twins across the two parts can still have swapped.
     private static void MatchRetainedPart(SavedRecord[] records, MatchRecord[] input, Dictionary<uint, Witness> witnesses,
-        MatchItem[] items, bool asMade, MatchOutcome[] outcomes)
+        MatchItem[] items, bool asMade, MatchOutcome[] outcomes, IReadOnlySet<int>? activeStorageGroups = null)
     {
         foreach (var part in records.Where(r => r.PartOnly).Select(r => Equipped(r.PlacedSlot)).Distinct())
         {
@@ -167,7 +167,7 @@ internal sealed partial class InstanceStore
             var indices = Enumerable.Range(0, items.Length).Where(i => Kept(items[i].Slot)).ToArray();
             var retained = indices.Select(i => items[i]).ToArray();
             var replacements = items.Where(i => !Kept(i.Slot)).Select(i => i.Fields.Stable).ToHashSet();
-            foreach (var match in InstanceMatcher.Match(projected, history, retained, null, asMade, world: false))
+            foreach (var match in InstanceMatcher.Match(projected, history, retained, null, asMade, world: false, activeStorageGroups: activeStorageGroups))
             {
                 var r = records[match.Record];
                 if (!r.PartOnly || !Kept(r.PlacedSlot)) continue;
