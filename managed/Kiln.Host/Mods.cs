@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Text;
 using Kiln.Testing;
@@ -13,6 +14,7 @@ namespace Kiln.Host;
 internal interface IHostServices
 {
     nint Service(string name, uint minVersion) => 0;
+    nint ServiceUtf8(ReadOnlySpan<byte> name, uint minVersion) => Service(Encoding.UTF8.GetString(name), minVersion);
     ulong OwnerCreate(string id);
     void OwnerRevoke(ulong owner);
     void Log(LogLevel level, string text);
@@ -204,10 +206,13 @@ internal sealed class LoadedMod
     public string? NeedsNewerRuntime;
     public string Id => Manifest.Id;
 
-    private PreTiming.Label? _preLabel;
+    private PreTiming.Label? _preLabel, _postLabel;
 
     /// <summary>The mod's Pre in the host's per-handler timing (PreTiming): "mod &lt;id&gt;", made once.</summary>
     public PreTiming.Label PreLabel => _preLabel ??= new PreTiming.Label("mod " + Id);
+
+    /// <summary>The mod's Post in the host's per-handler timing (PreTiming): "mod &lt;id&gt; (Post)", made once.</summary>
+    public PreTiming.Label PostLabel => _postLabel ??= new PreTiming.Label("mod " + Id + " (Post)", "Post", "mod " + Id);
 
     private ModAttribution.FlowToken? _flowToken;
 
@@ -913,6 +918,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 Owner = owner, ResolvedDependencies = dependencies,
             };
             _ = mod.PreLabel; // prepare timing identity/UTF-8 at load, not at the first Pre
+            _ = mod.PostLabel; // prepare Post timing identity/UTF-8 at load, not at the first Post
             if (publication is not null) mod.Library = _libraries!.Stage(mod, publication);
             _mods.Add(mod);
             _tickView = null;
@@ -1801,9 +1807,38 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     // ---- tick ----
 
-    // Kiln's own parts of the mods' Pre, timed like each mod's Pre (PreTiming)
+    // Kiln's own parts of the mods' Pre and Post, timed like each mod's Pre and Post (PreTiming)
     private static readonly PreTiming.Label RegistryLabel = new("kiln registry dispatch"),
-        UnloadsLabel = new("kiln mod unloads"), TestsLabel = new("kiln mod tests"), DeferredLabel = new("kiln deferred events");
+        UnloadsLabel = new("kiln mod unloads"), TestsLabel = new("kiln mod tests"),
+        DeferredLabel = new("kiln deferred events"),
+        PostDeferredLabel = new("kiln deferred events (Post)", "Post", "kiln deferred events");
+
+    /// <summary>kiln.internal.tickstats.host's table (native/core/src/tickstats_internal.h, KilnTickStatsHostApi).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct TickStatsHostApi
+    {
+        public uint Size, Version;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, float, void> NoteSlow;
+    }
+
+    private unsafe TickStatsHostApi* _tickStatsHost;
+    private bool _tickStatsHostLooked;
+
+    /// <summary>Hands a slow Post handler (at least <see cref="PreTiming.NoteMs"/>) to the core for this world's
+    /// tick-stats.jsonl worst step (<c>worst.hostSlow</c>): <see cref="HostRuntime"/> calls <c>NoteSlowest</c> after Pre,
+    /// before Post runs. Nothing on a normal Post step; the table is looked up once at the first slow one without allocating.</summary>
+    private unsafe void NoteSlowPost(PreTiming.Label label, long ticks)
+    {
+        if (!_tickStatsHostLooked)
+        {
+            _tickStatsHostLooked = true;
+            var table = (TickStatsHostApi*)_host.ServiceUtf8("kiln.internal.tickstats.host"u8, 1);
+            if (table != null && table->Size >= (uint)sizeof(TickStatsHostApi) && table->NoteSlow != null) _tickStatsHost = table;
+        }
+        if (_tickStatsHost == null) return;
+        var name = label.Utf8;
+        fixed (byte* p = name) _tickStatsHost->NoteSlow(p, (nuint)name.Length, (float)PreTiming.MsOf(ticks));
+    }
 
     public void Pre(in TickInfo tick, IReadOnlyList<(LogLevel Level, string Text)> gameLines)
     {
@@ -1836,15 +1871,38 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     public void Post(in TickInfo tick)
     {
+        PreTiming.Label? postWorst = null;
+        long postWorstTicks = 0;
         foreach (var mod in TickView)
         {
             if (mod.Disabled || !mod.ModContext.Tick.HasPost || _libraries is not null && mod.ModContext.Unloading) continue;
-            var start = Stopwatch.GetTimestamp();
-            PreTiming.Enter(mod.PreLabel);  // named while it runs (the hosted-world line: a held step is no pause menu)
+            var start = PreTiming.Now();
+            PreTiming.Enter(mod.PostLabel, start);  // named while it runs (the hosted-world line: a held step is no pause menu)
             DeliverTick(mod, tick, LibraryRole.None, null);
-            Account(mod, Stopwatch.GetTimestamp() - start, pre: false);
+            var ticks = PreTiming.Now() - start;
+            Account(mod, ticks, pre: false);
+            PreTiming.Account(mod.PostLabel, ticks);  // over 250 ms: "mod <id> took N ms in Post", once per session
+            if (ticks >= PreTiming.NoteTicks && ticks > postWorstTicks)
+            {
+                postWorst = mod.PostLabel;
+                postWorstTicks = ticks;
+            }
         }
-        FlushDeferred();
+        if (_deferred.Count > 0)
+        {
+            var start = PreTiming.Now();
+            PreTiming.Enter(PostDeferredLabel, start);
+            try { FlushDeferred(); }
+            finally { PreTiming.Leave(); }
+            var ticks = PreTiming.Now() - start;
+            PreTiming.Account(PostDeferredLabel, ticks);
+            if (ticks >= PreTiming.NoteTicks && ticks > postWorstTicks)
+            {
+                postWorst = PostDeferredLabel;
+                postWorstTicks = ticks;
+            }
+        }
+        if (postWorst is not null) NoteSlowPost(postWorst, postWorstTicks);
     }
 
     // Enter the same cached flow for the whole tick. Creating a fresh outer

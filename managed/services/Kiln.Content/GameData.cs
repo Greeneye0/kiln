@@ -114,7 +114,11 @@ internal static unsafe class GameDataSectionStarter
 
     /// <summary>Notifies the starter that a runtime or synced pack apply may have stashed a waiting external section
     /// without moving kiln.content's disk-pack counters.</summary>
-    internal static void MarkDirty() => Volatile.Write(ref _dirty, 1);
+    internal static void MarkDirty()
+    {
+        Volatile.Write(ref _dirty, 1);
+        GameDataMissing.MarkDirty();
+    }
 
     [ModuleInitializer]
     internal static void Init()
@@ -335,16 +339,28 @@ public static unsafe partial class Content
 
     /// <summary>Every clone definition of kiln.gamedata (templates, sequences, perks, buffs; data packs, code, the
     /// content sync, placeholders). Any thread.</summary>
-    public static IReadOnlyList<GameDataDefinition> GameDataDefinitions()
+    public static IReadOnlyList<GameDataDefinition> GameDataDefinitions() =>
+        TryGameDataDefinitions(out var definitions) ? definitions : [];
+
+    internal static bool TryGameDataDefinitions(out IReadOnlyList<GameDataDefinition> definitions)
     {
         var t = GD;
-        if (t == null) return [];
-        var (rc, text) = GameDataNative.Json((b, c, l) => Content.GD->Definitions((byte*)b, c, (nuint*)l), 1 << 16);
-        if (rc != ContentNative.Ok) return [];
+        if (t == null || t->Definitions == null)
+        {
+            definitions = [];
+            return false;
+        }
+        var (rc, text) = GameDataNative.Json((b, c, l) => t->Definitions((byte*)b, c, (nuint*)l), 1 << 16);
+        if (rc != ContentNative.Ok)
+        {
+            definitions = [];
+            return false;
+        }
         var list = new List<GameDataDefinition>();
         foreach (var x in (JsonNode.Parse(text) as JsonArray) ?? [])
             if (x is JsonObject o && GameDataDefinition.From(o) is { } d) list.Add(d);
-        return list;
+        definitions = list;
+        return true;
     }
 
     // Per-world sequence registration is an additive field of definitions JSON; no ABI slot is required.
@@ -559,6 +575,8 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         var r = JsonNode.Parse(string.IsNullOrEmpty(text) ? "{}" : text) as JsonObject;
         if (rc == ContentNative.Unavailable) throw ContentCaps.Off(ContentCaps.Clones, (string?)r?["error"] ?? $"{Section}: clones are not available");
         if (rc != ContentNative.Ok) throw new ArgumentException($"{Section} clone {(string?)definition["name"]}: {(string?)r?["error"] ?? ContentNative.Message(rc)}");
+        if (Section is GameDataSection.Perks or GameDataSection.Buffs && !string.Equals((string?)r?["state"], "unchanged", StringComparison.Ordinal))
+            GameDataMissing.MarkDirty();
         // the report carries the definition as Definitions() lists it: listing them all for each one makes defining many slow
         if (r?["entry"] is JsonObject entry && GameDataDefinition.From(entry) is { } listed) return listed;
         var guid = Guid.TryParse((string?)definition["guid"], out var g) ? g : Guid.Empty;
@@ -656,6 +674,7 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         if (rc == ContentNative.WrongThread) throw new InvalidOperationException($"GameDataRegistry.Define: {ReasonOf(report) ?? "not on the world's thread"}");
         if (rc != ContentNative.Ok) throw new InvalidOperationException($"GameDataRegistry.Define({name}): {ContentNative.Message(rc)}");
         var result = DefinitionRegistration.ToResult(reply, report);
+        if (result.State == DefinitionRegistrationState.Registered) GameDataMissing.MarkDirty();
         BuffBudgetWatch.Defined(mod.Info.Id, result);
         return result;
     }
@@ -1228,11 +1247,126 @@ internal static unsafe class GameDataMissing
         public DateTime LastSeen { get; set; }
     }
 
+    /// <summary>Fallback safety pass when kiln.internal.registry v6 export_revision is unavailable (~50 s at 60 Hz).</summary>
+    internal const ulong SafetyPassEverySteps = 3000;
+
+    private readonly struct ProbeState(bool hasStatus, byte ready, ulong generation, uint packs, uint changed,
+        bool hasCounts, uint perks, uint buffs, bool hasExportRev, ulong exportRev)
+    {
+        public readonly bool HasStatus = hasStatus;
+        public readonly byte Ready = ready;
+        public readonly ulong Generation = generation;
+        public readonly uint Packs = packs;
+        public readonly uint Changed = changed;
+        public readonly bool HasCounts = hasCounts;
+        public readonly uint Perks = perks;
+        public readonly uint Buffs = buffs;
+        public readonly bool HasExportRev = hasExportRev;
+        public readonly ulong ExportRev = exportRev;
+
+        public bool HasSignal => HasStatus || HasCounts || HasExportRev;
+
+        public ProbeSnapshot ToSnapshot() =>
+            new(HasStatus, Ready, Generation, Packs, Changed, HasCounts, Perks, Buffs, HasExportRev, ExportRev);
+    }
+
+    private sealed class ProbeSnapshot(bool hasStatus, byte ready, ulong generation, uint packs, uint changed,
+        bool hasCounts, uint perks, uint buffs, bool hasExportRev, ulong exportRev)
+    {
+        public bool Matches(in ProbeState other) =>
+            hasStatus == other.HasStatus && ready == other.Ready && generation == other.Generation &&
+            packs == other.Packs && changed == other.Changed &&
+            hasCounts == other.HasCounts && perks == other.Perks && buffs == other.Buffs &&
+            hasExportRev == other.HasExportRev && exportRev == other.ExportRev;
+    }
+
+    private sealed record RegistryCache(IKilnBackend Backend, nint Table);
+
     private static ModContext? _ctx;
     private static ulong _owner, _handle;
     private static string? _world;
     private static int _lastCount = -1;
+    private static ulong _lastSignature;
+    private static int _dirty;
+    private static volatile ProbeSnapshot? _lastProbe;
+    private static volatile RegistryCache? _registryCache;
     private static readonly List<string> _placed = new();
+
+    /// <summary>Notifies the watcher that a runtime perk/buff define or pack apply may have changed the clone list.</summary>
+    internal static void MarkDirty() => Volatile.Write(ref _dirty, 1);
+
+    internal static void ResetForTests()
+    {
+        _ctx = null;
+        _owner = 0;
+        _handle = 0;
+        _world = null;
+        _lastCount = -1;
+        _lastSignature = 0;
+        _placed.Clear();
+        Volatile.Write(ref _dirty, 0);
+        _lastProbe = null;
+        _registryCache = null;
+    }
+
+    private static bool TryReadStatus(out ContentNative.Status status)
+    {
+        ContentNative.Status s = default;
+        var ct = Content.T;
+        if (ct == null || ct->GetStatus == null)
+        {
+            status = default;
+            return false;
+        }
+        s.Size = (uint)sizeof(ContentNative.Status);
+        var ok = ct->GetStatus(&s) == ContentNative.Ok;
+        status = s;
+        return ok;
+    }
+
+    private static bool TryReadExportRevision(out ulong revision)
+    {
+        var backend = Backend.Current;
+        var cache = _registryCache;
+        if (cache is null || !ReferenceEquals(cache.Backend, backend))
+        {
+            var raw = (ContentSync.BalanceRevisionTable*)backend.Service(
+                ContentSync.BalanceRevisionTable.Name, ContentSync.BalanceRevisionTable.Version5);
+            var valid = raw != null &&
+                        raw->Version >= ContentSync.BalanceRevisionTable.Version6 &&
+                        raw->Size >= ContentSync.BalanceRevisionTable.SizeV6 &&
+                        raw->ExportRevision != null
+                ? (nint)raw
+                : 0;
+            cache = new RegistryCache(backend, valid);
+            _registryCache = cache;
+        }
+        var table = (ContentSync.BalanceRevisionTable*)cache.Table;
+        if (table == null)
+        {
+            revision = 0;
+            return false;
+        }
+        revision = table->ExportRevision();
+        return true;
+    }
+
+    private static ProbeState ReadProbe(bool hasStatus, in ContentNative.Status status)
+    {
+        var gd = Content.GD;
+        var hasCounts = gd != null && gd->Count != null;
+        var perks = hasCounts ? gd->Count((uint)GameDataSection.Perks) : 0u;
+        var buffs = hasCounts ? gd->Count((uint)GameDataSection.Buffs) : 0u;
+        var hasExportRev = TryReadExportRevision(out var exportRev);
+        return new ProbeState(hasStatus, status.Ready, status.Generation, status.Packs, status.Changed,
+            hasCounts, perks, buffs, hasExportRev, exportRev);
+    }
+
+    private static ProbeState CaptureProbe()
+    {
+        var hasStatus = TryReadStatus(out var status);
+        return ReadProbe(hasStatus, in status);
+    }
 
     /// <summary>Placeholders made at the last world load ("perks mod:name (0x...)").</summary>
     public static IReadOnlyList<string> Placed => _placed;
@@ -1321,80 +1455,170 @@ internal static unsafe class GameDataMissing
     internal static void OnReady(bool reload)
     {
         if (Content.GD == null || !HasServerWorld || !Ensure()) return;
+        _lastProbe = null;
         var world = Saves.WorldId;
         var rec = AsKiln(() => WorldData.Get<Record>(Key));
-        var defs = Content.GameDataDefinitions();
-        if (!reload || world != _world)
+        var dirty = false;
+        try
         {
-            _world = world;
-            _placed.Clear();
-            var byGuid = new Dictionary<Guid, GameDataDefinition>();
-            foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
-            var todo = new List<(Guid Guid, SeenClone Seen)>();
-            foreach (var (g, seen) in rec.Clones)
+            dirty = Interlocked.Exchange(ref _dirty, 0) != 0;
+            var probe = CaptureProbe();
+            if (!Content.TryGameDataDefinitions(out var defs))
             {
-                if (!Guid.TryParse(g, out var guid)) continue;
-                if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned") continue;  // defined (or already a placeholder)
-                todo.Add((guid, seen));
+                if (dirty) Volatile.Write(ref _dirty, 1);
+                return;
             }
-            PlaceAll(todo);
-            if (_placed.Count > 0)
+            if (!reload || world != _world)
             {
-                // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and
-                // an offline player's character cannot be checked, so a placeholder is never dropped while the world has it.
-                // A perk placeholder takes no mod's room where the game's perk list grows (gamedata.perk_room; on a build where
-                // it cannot, it holds a slot of the game's own room); a buff placeholder holds a record of Kiln's buff room until
-                // its mod takes it back.
-                var perks = _placed.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
-                Log(LogLevel.Warn, $"{_placed.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
-                                   $"({perks} perk(s), {_placed.Count - perks} buff(s)): items, characters and the world may still " +
-                                   "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
-                                   "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
-                                   "a buff placeholder keeps " +
-                                   $"its record of the buff room: {string.Join(", ", _placed)}");
+                _world = world;
+                _lastCount = -1;
+                _lastSignature = 0;
+                _placed.Clear();
+                var byGuid = new Dictionary<Guid, GameDataDefinition>();
+                foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
+                var todo = new List<(Guid Guid, SeenClone Seen)>();
+                foreach (var (g, seen) in rec.Clones)
+                {
+                    if (!Guid.TryParse(g, out var guid)) continue;
+                    if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned") continue;  // defined (or already a placeholder)
+                    todo.Add((guid, seen));
+                }
+                PlaceAll(todo);
+                if (_placed.Count > 0)
+                {
+                    // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and
+                    // an offline player's character cannot be checked, so a placeholder is never dropped while the world has it.
+                    // A perk placeholder takes no mod's room where the game's perk list grows (gamedata.perk_room; on a build where
+                    // it cannot, it holds a slot of the game's own room); a buff placeholder holds a record of Kiln's buff room until
+                    // its mod takes it back.
+                    var perks = _placed.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
+                    Log(LogLevel.Warn, $"{_placed.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
+                                       $"({perks} perk(s), {_placed.Count - perks} buff(s)): items, characters and the world may still " +
+                                       "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
+                                       "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
+                                       "a buff placeholder keeps " +
+                                       $"its record of the buff room: {string.Join(", ", _placed)}");
+                }
+                else if (rec.Clones.Count > 0)
+                    Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
+                if (Interlocked.Exchange(ref _dirty, 0) != 0) dirty = true;
+                probe = CaptureProbe();
+                if (!Content.TryGameDataDefinitions(out defs))
+                {
+                    if (dirty) Volatile.Write(ref _dirty, 1);
+                    return;
+                }
             }
-            else if (rec.Clones.Count > 0)
-                Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
-            defs = Content.GameDataDefinitions();
+            Update(rec, defs);
+            _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
         }
-        Update(rec, defs);
+        catch
+        {
+            if (dirty) Volatile.Write(ref _dirty, 1);
+            throw;
+        }
     }
 
-    private static void Tick(ulong step)
+    internal static void Tick(ulong step)
     {
         if (_handle == 0 && step % 25 == 5) Subscribe();
         if (step % 100 != 7 || _ctx == null || !HasServerWorld) return;
+        var dirty = false;
+        var safetyDue = false;
         try
         {
-            if (!Content.Ready) return;
-            if (Saves.WorldId != _world)
+            if (!TryReadStatus(out var status) || status.Ready == 0)
             {
+                _lastProbe = null;
+                return;
+            }
+            var world = Saves.WorldId;
+            if (world != _world)
+            {
+                _lastProbe = null;
                 // a hosted world's registries come up before the game loads it: now its own record is there
-                if (Saves.WorldDataReady && Saves.WorldId is not null) OnReady(false);
+                if (Saves.WorldDataReady && world is not null) OnReady(false);
                 return;
             }
             if (_world == null) return;
-            var defs = Content.GameDataDefinitions();
-            if (Recordable(defs).Count() == _lastCount) return;
-            Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);
+            dirty = Interlocked.Exchange(ref _dirty, 0) != 0;
+            var probe = ReadProbe(true, in status);
+            var last = _lastProbe;
+            safetyDue = !probe.HasExportRev && step >= SafetyPassEverySteps && step % SafetyPassEverySteps == 7;
+            if (!dirty && !safetyDue && last is not null && probe.HasSignal && last.Matches(in probe))
+                return;
+            if (!Content.TryGameDataDefinitions(out var defs))
+            {
+                if (dirty || safetyDue) Volatile.Write(ref _dirty, 1);
+                return;
+            }
+            var sig = RecordableSignature(defs, out var count);
+            if (count != _lastCount || sig != _lastSignature)
+                Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);
+            _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
         }
         catch (Exception e)
         {
+            if (dirty || safetyDue) Volatile.Write(ref _dirty, 1);
             Log(LogLevel.Warn, $"record update failed: {e.Message}");
         }
     }
 
-    private static IEnumerable<GameDataDefinition> Recordable(IReadOnlyList<GameDataDefinition> defs) =>
-        defs.Where(d => d.Section is GameDataSection.Perks or GameDataSection.Buffs && d.State == "registered" && !d.IsPlaceholder &&
-                        d.Owner != "server sync" && d.Owner != "sync");
+    private static bool IsRecordable(GameDataDefinition d) =>
+        d.Section is GameDataSection.Perks or GameDataSection.Buffs && d.State == "registered" && !d.IsPlaceholder &&
+        d.Owner != "server sync" && d.Owner != "sync";
+
+    private static ulong RecordableSignature(IReadOnlyList<GameDataDefinition> defs, out int count)
+    {
+        count = 0;
+        ulong sig = 0;
+        for (var i = 0; i < defs.Count; i++)
+        {
+            var d = defs[i];
+            if (!IsRecordable(d)) continue;
+            count++;
+            unchecked { sig += EntryHash(d); }
+        }
+        return sig;
+    }
+
+    private static ulong EntryHash(GameDataDefinition d)
+    {
+        const ulong offset = 14695981039346656037UL;
+        const ulong prime = 1099511628211UL;
+        var h = offset;
+        static ulong MixUInt(ulong h, uint v) => (h ^ v) * prime;
+        static ulong MixString(ulong h, string? s)
+        {
+            if (s is null) return (h ^ 0xffUL) * prime;
+            h = (h ^ (uint)s.Length) * prime;
+            for (var i = 0; i < s.Length; i++) h = (h ^ s[i]) * prime;
+            return h;
+        }
+        h = MixUInt(h, (uint)d.Section);
+        h = MixUInt(h, d.Id);
+        Span<byte> guid = stackalloc byte[16];
+        d.Guid.TryWriteBytes(guid);
+        for (var i = 0; i < 16; i++) h = (h ^ guid[i]) * prime;
+        h = MixString(h, d.Name);
+        h = MixString(h, d.Base);
+        h = MixString(h, d.Mod);
+        h = MixString(h, d.DefinitionJson);
+        return h;
+    }
 
     private static void Update(Record rec, IReadOnlyList<GameDataDefinition> defs)
     {
         var now = DateTime.UtcNow;
         var added = 0;
-        var list = Recordable(defs).ToList();
-        foreach (var d in list)
+        var count = 0;
+        ulong sig = 0;
+        for (var i = 0; i < defs.Count; i++)
         {
+            var d = defs[i];
+            if (!IsRecordable(d)) continue;
+            count++;
+            unchecked { sig += EntryHash(d); }
             var key = d.Guid.ToString("D");
             if (!rec.Clones.TryGetValue(key, out var s))
             {
@@ -1410,7 +1634,8 @@ internal static unsafe class GameDataMissing
             s.DisplayName = DisplayOf(d.DefinitionJson);
             s.LastSeen = now;
         }
-        _lastCount = list.Count;
+        _lastCount = count;
+        _lastSignature = sig;
         if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new perk / buff clone(s) recorded ({rec.Clones.Count} in all): kept as placeholders if their mod goes away");
     }
 
