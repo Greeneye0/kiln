@@ -500,6 +500,7 @@ internal static class InstanceMatcher
             else
             {
                 var targetGroup = LoadOrder.LinkGroup(target);
+                var partnerGroup = LoadOrder.StorageBandPartner(targetGroup);
                 var storageSame = obs.Where(o => SameFiltered(witnesses[o.Seen].Entries, items,
                     s => LoadOrder.LinkGroup(s) == targetGroup)).ToList();
                 var storageSlots = storageSame.Select(o => o.Slot).Distinct().ToList();
@@ -508,6 +509,13 @@ internal static class InstanceMatcher
                                                  $"(slots {string.Join(", ", storageSlots.Select(x => x < 0 ? "none" : x.ToString()))}); which one the storage came back as is not known");
                 if (activeStorageGroups is not null &&
                     storageSame.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable)))
+                    return (Vouch.No, -1, "");
+                // Ordinary and temporary parked-return half-bands share one logical storage band and can re-materialize
+                // into each other across park/release/re-enable; if any saved state (or the record's latest slot) had
+                // this item or a look-alike in the partner half-band, defer to Rule 2's look-alike doubt.
+                if ((r.Slot >= 0 && LoadOrder.LinkGroup(r.Slot) == partnerGroup) ||
+                    obs.Any(o => (o.Slot >= 0 && LoadOrder.LinkGroup(o.Slot) == partnerGroup) ||
+                                 witnesses[o.Seen].Entries.Any(e => LoadOrder.LinkGroup(e.Slot) == partnerGroup && e.Fields.Stable == stable)))
                     return (Vouch.No, -1, "");
             }
             return (Vouch.Slot, target, target == r.Slot
@@ -522,6 +530,7 @@ internal static class InstanceMatcher
         {
             var vanillaSlots = vanillaSame.Select(o => o.Slot).Distinct().ToList();
             if (vanillaSlots.Count == 1 && vanillaSlots[0] >= 0 && !LoadOrder.IsStorageSlot(vanillaSlots[0]) &&
+                !LoadOrder.IsStorageSlot(r.Slot) &&
                 !obs.Any(o => LoadOrder.IsStorageSlot(o.Slot) ||
                               witnesses[o.Seen].Entries.Any(e => LoadOrder.IsStorageSlot(e.Slot) && e.Fields.Stable == stable)) &&
                 !items.Any(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable))
@@ -539,7 +548,8 @@ internal static class InstanceMatcher
     private static bool InvolvesStorage(in MatchRecord r, IReadOnlyDictionary<uint, Witness> witnesses, IReadOnlyList<MatchItem> items)
     {
         var stable = r.Stable;
-        return r.Observations.Any(o => LoadOrder.IsStorageSlot(o.Slot)
+        return LoadOrder.IsStorageSlot(r.Slot)
+            || r.Observations.Any(o => LoadOrder.IsStorageSlot(o.Slot)
                 || (witnesses.TryGetValue(o.Seen, out var w) && w.Entries.Any(e => LoadOrder.IsStorageSlot(e.Slot) && e.Fields.Stable == stable)))
             || items.Any(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable);
     }
@@ -587,10 +597,14 @@ internal static class InstanceMatcher
                 return all;
             var itemGroups = items.Where(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable)
                 .Select(i => LoadOrder.LinkGroup(i.Slot)).Distinct().ToArray();
+            var partnerGroups = itemGroups.Select(LoadOrder.StorageBandPartner).ToHashSet();
             var storagePossible = all.Where(o => !witnesses[o.Seen].Settled
                 || SameFiltered(witnesses[o.Seen].Entries, items, static s => !LoadOrder.IsStorageSlot(s))
                 || itemGroups.Any(group => SameFiltered(witnesses[o.Seen].Entries, items,
                     s => LoadOrder.LinkGroup(s) == group))
+                || (partnerGroups.Count > 0 &&
+                    ((o.Slot >= 0 && partnerGroups.Contains(LoadOrder.LinkGroup(o.Slot))) ||
+                     witnesses[o.Seen].Entries.Any(e => partnerGroups.Contains(LoadOrder.LinkGroup(e.Slot)) && e.Fields.Stable == stable)))
                 || (activeStorageGroups is not null &&
                     ((o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups)) ||
                      witnesses[o.Seen].Entries.Any(e => !IsObservable(e.Slot, activeStorageGroups) && e.Fields.Stable == stable)))).ToList();
@@ -760,7 +774,9 @@ internal static class InstanceMatcher
                 }
                 var candSlot = items[it].Slot;
                 if (activeStorageGroups is not null &&
-                    (possible.Any(o => o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups) &&
+                    ((records[r].Slot >= 0 && !IsObservable(records[r].Slot, activeStorageGroups) &&
+                      !IsPartnerActiveSlot(records[r].Slot, candSlot, activeStorageGroups)) ||
+                     possible.Any(o => o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups) &&
                                        !IsPartnerActiveSlot(o.Slot, candSlot, activeStorageGroups)) ||
                      records[r].Observations.Any(o => !witnesses.ContainsKey(o.Seen) && o.Slot >= 0 &&
                                                       !IsObservable(o.Slot, activeStorageGroups) &&
