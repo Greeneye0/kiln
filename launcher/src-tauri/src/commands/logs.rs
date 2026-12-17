@@ -153,6 +153,9 @@ pub(crate) fn report_input_from_snap(snap: ReportAppSnap, target: Option<LogTarg
     if let Some(d) = crate::render::dmabuf_report() {
         facts.push(("Launcher DMA-BUF".into(), d));
     }
+    let save_roots = crate::state::save_roots();
+    let roots_incomplete = save_roots.is_err();
+    let roots = save_roots.unwrap_or_else(|_| crate::state::steam_roots());
     let mut input = kiln_manage::report::ReportInput {
         // a test build says so in the tool's name and in the channel line (dev.29)
         tool: match crate::distribution::beta() {
@@ -162,7 +165,8 @@ pub(crate) fn report_input_from_snap(snap: ReportAppSnap, target: Option<LogTarg
         channel: Some(report_channel(&snap.version)),
         dirs: crate::state::dirs().ok(),
         deck: Some(crate::deck::detect::current().detected),
-        roots: Some(crate::state::steam_roots()),
+        roots: Some(roots),
+        roots_incomplete,
         facts,
         findings: snap.findings,
         ..Default::default()

@@ -516,6 +516,15 @@ fn hex_paren(s: &str) -> Option<usize> {
     None
 }
 
+fn is_kiln_log_line(line: &str) -> bool {
+    let Some(parsed) = crate::logs::parse_line(line) else { return false };
+    let t = parsed.time.as_bytes();
+    matches!(parsed.level, 'I' | 'W' | 'E' | 'D' | 'T')
+        && t.len() == 12
+        && t[2] == b':' && t[5] == b':' && t[8] == b'.'
+        && [0, 1, 3, 4, 6, 7, 9, 10, 11].into_iter().all(|i| t[i].is_ascii_digit())
+}
+
 /// Remove Kiln.Network's free-form peer list before a user, host or player name
 /// can replace part of its marker. The logger preserves newlines in names.
 fn without_voxel_peers(text: &str) -> std::borrow::Cow<'_, str> {
@@ -526,7 +535,7 @@ fn without_voxel_peers(text: &str) -> std::borrow::Cow<'_, str> {
     let mut out = String::with_capacity(text.len());
     let mut peers = false;
     for line in text.split_inclusive('\n') {
-        if peers && crate::logs::parse_line(line).is_none() {
+        if peers && !is_kiln_log_line(line) {
             continue;
         }
         peers = false;
@@ -1104,6 +1113,8 @@ pub struct ReportInput {
     pub deck: Option<bool>,
     /// Steam roots (default `steam::roots()`).
     pub roots: Option<Vec<SteamRoot>>,
+    /// True when the caller could not resolve all configured Steam roots (e.g. unreadable settings).
+    pub roots_incomplete: bool,
     /// Extra facts for summary.txt (kilnctl: the instance's Wine runner).
     pub facts: Vec<(String, String)>,
     /// (dev.29.18) Findings only the caller can know (the Linux launcher: WebKit's sandbox, `webkit-sandbox`), listed
@@ -2985,7 +2996,13 @@ impl Ctx<'_> {
 /// summary.txt) and the rest is still there.
 pub fn build(input: &ReportInput) -> Report {
     let now = SystemTime::now();
-    let roots = input.roots.clone().unwrap_or_else(|| crate::steam::roots().unwrap_or_default());
+    let (roots, roots_incomplete) = match &input.roots {
+        Some(r) => (r.clone(), input.roots_incomplete),
+        None => match crate::steam::roots() {
+            Ok(r) => (r, input.roots_incomplete),
+            Err(_) => (Vec::new(), true),
+        },
+    };
     let mut red = input.redactor.clone().unwrap_or_else(|| Redactor::current(&roots));
     let dirs = input.dirs.clone().or_else(|| DataDirs::locate().ok());
     let install: Option<GameInstall> = input.install.clone().or_else(|| {
@@ -3989,11 +4006,14 @@ pub fn build(input: &ReportInput) -> Report {
             .as_deref()
             .map(crate::doctor::voxel_store::parse_voxel_store_log)
             .unwrap_or_default();
-        let voxel_saves = install
+        let mut voxel_saves = install
             .as_ref()
             .filter(|i| i.kind == GameKind::Client)
             .map(|i| crate::saves::voxel_envelope::scan_install_in(i, &roots))
             .unwrap_or_default();
+        if install.as_ref().is_some_and(|i| i.kind == GameKind::Client) {
+            voxel_saves.incomplete |= roots_incomplete;
+        }
         let (voxel_lines, voxel_findings) = crate::doctor::voxel_store::report_entries(&voxel_log, &voxel_saves);
         for line in voxel_lines {
             let _ = writeln!(ls, "{}", redact(&line, cx.red));

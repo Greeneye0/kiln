@@ -19,11 +19,27 @@ pub fn scan_game(game_id: &str) -> Result<Scan, Error> {
 
 pub(crate) fn scan_install(g: &kiln_manage::game::GameInstall) -> Result<Scan, Error> {
     let d = dirs()?;
-    let roots = crate::state::steam_roots();
-    let state = crate::state::install_state_now(&d, g).ok();
-    Ok(doctor::scan(&doctor::ScanInput {
-        dirs: &d, install: g, roots: Some(&roots), install_state: state, steam_prefers_system32: prefers_system32(),
-    }))
+    Ok(scan_with_save_roots(&d, g, crate::state::save_roots(), crate::state::steam_roots))
+}
+
+fn scan_with_save_roots(
+    d: &kiln_manage::paths::DataDirs,
+    g: &kiln_manage::game::GameInstall,
+    save_roots: Result<Vec<kiln_manage::steam::SteamRoot>, Error>,
+    fallback: impl FnOnce() -> Vec<kiln_manage::steam::SteamRoot>,
+) -> Scan {
+    let roots_incomplete = save_roots.is_err();
+    let roots = save_roots.unwrap_or_else(|_| fallback());
+    let state = crate::state::install_state_now(d, g).ok();
+    let mut scan = doctor::scan(&doctor::ScanInput {
+        dirs: d, install: g, roots: Some(&roots), install_state: state, steam_prefers_system32: prefers_system32(),
+    });
+    if roots_incomplete && g.kind == kiln_manage::game::GameKind::Client
+        && !scan.skipped.iter().any(|s| s == doctor::voxel_store::INCOMPLETE_SKIP)
+    {
+        scan.skipped.push(doctor::voxel_store::INCOMPLETE_SKIP.into());
+    }
+    scan
 }
 
 /// Runs Kiln Doctor's repair of `finding_id` (the one its preview showed with `token`) and says so in launcher.log.
@@ -67,4 +83,39 @@ pub async fn doctor_repair(game_id: String, finding_id: String, token: String) -
 #[tauri::command]
 pub async fn doctor_undo(game_id: String, record_id: String) -> Result<RepairRecord, Error> {
     blocking(move || undo_game(&game_id, &record_id, By::Launcher)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kiln_manage::game::{GameInstall, GameKind, PathMode, Platform};
+    use kiln_manage::paths::DataDirs;
+
+    #[test]
+    fn failed_save_roots_marks_doctor_voxel_check_skipped() {
+        let tmp = std::env::temp_dir().join(format!("kl-doctor-save-roots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let game = tmp.join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        let dirs = DataDirs::at(tmp.join("data"));
+        let client = GameInstall {
+            id: "doctor-roots".into(),
+            kind: GameKind::Client,
+            path: game,
+            exe: "enshrouded.exe".into(),
+            app_id: kiln_manage::CLIENT_APP_ID,
+            library: None,
+            platform: Platform::Proton,
+            prefix: Some(tmp.join("pfx")),
+            build_id: None,
+            exe_sha256: None,
+            steam_flavor: None,
+            path_mode: PathMode::Native,
+            source: "manual".into(),
+        };
+        let err = Error::new(kiln_manage::ErrorCode::Io, "unreadable settings.json");
+        let scan = scan_with_save_roots(&dirs, &client, Err(err), Vec::new);
+        assert!(scan.skipped.iter().any(|s| s == doctor::voxel_store::INCOMPLETE_SKIP), "{:?}", scan.skipped);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

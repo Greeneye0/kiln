@@ -274,15 +274,23 @@ fn discover_save_dirs(install: &GameInstall, roots: &[SteamRoot], guarded: bool)
     }
     let mut incomplete = false;
     let mut remaining = voxel_envelope::MAX_VISITED_ENTRIES;
-    let mut seen = std::collections::HashSet::new();
+    let mut seen: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
     let preferred: Vec<SteamRoot> = match install.library.as_deref().and_then(|l| steam::root_of_library(roots, l)) {
         Some(r) => vec![r],
         None => roots.to_vec(),
     };
     for r in &preferred {
         let userdata = r.path.join("userdata");
-        if guarded && !available(&userdata, 1, &mut incomplete) {
-            continue;
+        if guarded {
+            // Steam itself may be reached through a symlink, so follow links on r.path
+            // while still failing closed on missing/unmounted roots, broken symlinks, or files.
+            if !std::fs::metadata(&r.path).is_ok_and(|md| md.is_dir()) {
+                incomplete = true;
+                continue;
+            }
+            if !available(&userdata, 1, &mut incomplete) {
+                continue;
+            }
         }
         let Ok(entries) = std::fs::read_dir(userdata) else { incomplete |= guarded; continue };
         let mut users = Vec::new();
@@ -303,8 +311,18 @@ fn discover_save_dirs(install: &GameInstall, roots: &[SteamRoot], guarded: bool)
             };
             let remote = u.join(install.app_id.to_string()).join("remote");
             let present = if guarded { available(&remote, 3, &mut incomplete) } else { remote.is_dir() };
-            if present && seen.insert(id.to_string()) {
-                out.push(SaveDir { label: format!("steam-{id}"), path: remote, steam_id: Some(id.to_string()), recursive: false });
+            if present {
+                let canon_remote = steam::canon(&remote);
+                match seen.get(id) {
+                    None => {
+                        seen.insert(id.to_string(), canon_remote);
+                        out.push(SaveDir { label: format!("steam-{id}"), path: remote, steam_id: Some(id.to_string()), recursive: false });
+                    }
+                    Some(prev) if steam::same_path(prev, &canon_remote) => {}
+                    Some(_) => {
+                        incomplete |= guarded;
+                    }
+                }
             }
         }
     }

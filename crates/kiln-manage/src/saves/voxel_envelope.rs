@@ -975,6 +975,51 @@ mod tests {
         let copy = saves::backup_root(&dirs, &install, None).join(backup().unwrap().id).join("steam-123");
         assert_eq!(std::fs::read(copy.join("world0.ksd")).unwrap(), bytes);
         assert_eq!(std::fs::read(copy.join("world1.ksd")).unwrap(), b"SV2C");
+
+        // Missing/unmounted, regular-file, or broken-symlink Steam roots must never report clean.
+        let missing_root = [SteamRoot { path: tmp.join("unmounted-steam"), flavor: crate::steam::SteamFlavor::Native }];
+        assert!(scan_install_in(&install, &missing_root).incomplete);
+        assert!(saves::backup_for_voxel_guard(&dirs, &install, &missing_root, None, &[]).is_err());
+
+        let file_root_path = tmp.join("steam-is-a-file");
+        std::fs::write(&file_root_path, b"not a dir").unwrap();
+        let file_root = [SteamRoot { path: file_root_path, flavor: crate::steam::SteamFlavor::Native }];
+        assert!(scan_install_in(&install, &file_root).incomplete);
+
+        #[cfg(unix)]
+        {
+            let broken_link = tmp.join("broken-steam-link");
+            std::os::unix::fs::symlink(tmp.join("does-not-exist"), &broken_link).unwrap();
+            let broken_root = [SteamRoot { path: broken_link, flavor: crate::steam::SteamFlavor::Native }];
+            assert!(scan_install_in(&install, &broken_root).incomplete);
+
+            // A symlinked alias pointing to the same Steam root (e.g. ~/.steam/steam) stays clean.
+            let alias = tmp.join("steam-alias");
+            std::os::unix::fs::symlink(&roots[0].path, &alias).unwrap();
+            std::fs::remove_file(&bad).unwrap();
+            let aliased_roots = [
+                roots[0].clone(),
+                SteamRoot { path: alias, flavor: crate::steam::SteamFlavor::Native },
+            ];
+            let aliased = scan_install_in(&install, &aliased_roots);
+            assert!(!aliased.incomplete && aliased.worlds.len() == 1);
+        }
+
+        // Two distinct Steam roots with the same account ID must not silently drop the second root's saves.
+        let _ = std::fs::remove_file(&bad);
+        let second_steam = tmp.join("steam-second");
+        let second_remote = second_steam.join("userdata/123").join(install.app_id.to_string()).join("remote");
+        std::fs::create_dir_all(&second_remote).unwrap();
+        std::fs::write(second_remote.join("world0.ksd"), &bytes).unwrap();
+        let colliding_roots = [
+            roots[0].clone(),
+            SteamRoot { path: second_steam, flavor: crate::steam::SteamFlavor::Native },
+        ];
+        assert!(scan_install_in(&install, &colliding_roots).incomplete);
+        assert!(saves::backup_for_voxel_guard(&dirs, &install, &colliding_roots, None, &[]).is_err());
+
+        #[cfg(windows)]
+        saves::TEST_SAVED_GAMES.with(|p| *p.borrow_mut() = None);
         std::fs::remove_dir_all(tmp).unwrap();
     }
 

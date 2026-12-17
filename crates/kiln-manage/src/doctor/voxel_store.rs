@@ -237,6 +237,9 @@ pub fn findings_from(log: &VoxelStoreLogSummary, saves: &VoxelEnvelopeReport) ->
     out
 }
 
+/// Doctor `skipped` notice when local save discovery or scanning is incomplete.
+pub const INCOMPLETE_SKIP: &str = "Kiln could not check building memory for every local world.";
+
 /// Runs the Doctor voxel-store check against `kiln.log` and local client saves (read-only).
 pub(crate) fn check(input: &ScanInput<'_>, skipped: &mut Vec<String>) -> Vec<DoctorFinding> {
     let log = read_log_summary(&input.install.path);
@@ -249,7 +252,7 @@ pub(crate) fn check(input: &ScanInput<'_>, skipped: &mut Vec<String>) -> Vec<Doc
         VoxelEnvelopeReport::default()
     };
     if saves.incomplete {
-        skipped.push("Kiln could not check building memory for every local world.".into());
+        skipped.push(INCOMPLETE_SKIP.into());
     }
     findings_from(&log, &saves)
 }
@@ -396,6 +399,10 @@ mod tests {
         let split = text.replace("PrivatePlayer", "Private\nOtherPlayer");
         let red = crate::report::redact(&split, &crate::report::Redactor::default());
         assert!(!red.contains("OtherPlayer") && !red.contains("0xabcdef") && red.contains("next line"), "{red}");
+        // Bracketed clan/tag prefixes after an embedded newline must not look like a new kiln.log entry.
+        let bracketed = text.replace("PrivatePlayer", "Private\n[X 1] [Clan] SecretPlayer");
+        let red = crate::report::redact(&bracketed, &crate::report::Redactor::default());
+        assert!(!red.contains("SecretPlayer") && !red.contains("0xabcdef") && red.contains("next line"), "{red}");
     }
 
     #[test]
@@ -739,6 +746,34 @@ mod tests {
             assert!(!text.contains("PrivatePlayer") && !text.contains("0xabcdef"));
         }
 
+        // 3. Failed Steam-root / settings discovery marks the report's voxel scan incomplete even on a clean world.
+        std::fs::remove_file(worlds.join("world0.ksd")).unwrap();
+        let rep_roots_err = crate::report::build(&crate::report::ReportInput {
+            dirs: Some(crate::paths::DataDirs::at(data)),
+            install: Some(crate::game::GameInstall {
+                id: "test-client".into(),
+                kind: GameKind::Client,
+                path: game,
+                exe: "enshrouded.exe".into(),
+                app_id: crate::CLIENT_APP_ID,
+                library: None,
+                platform: crate::game::Platform::Proton,
+                prefix: Some(tmp.join("prefix")),
+                build_id: None,
+                exe_sha256: None,
+                steam_flavor: None,
+                path_mode: crate::game::PathMode::Native,
+                source: "manual".into(),
+            }),
+            roots: Some(Vec::new()),
+            roots_incomplete: true,
+            redactor: Some(crate::report::Redactor::new(None, None, None)),
+            ..Default::default()
+        });
+        assert!(rep_roots_err.summary.contains("incomplete scan of local world slots"), "{}", rep_roots_err.summary);
+
+        #[cfg(windows)]
+        crate::saves::TEST_SAVED_GAMES.with(|p| *p.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
