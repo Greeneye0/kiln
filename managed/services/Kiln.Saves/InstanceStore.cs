@@ -1190,6 +1190,25 @@ internal sealed partial class InstanceStore
         }
     }
 
+    private ulong ResolveVisitFromItems(HolderEntry entry, EntityId player, IReadOnlyList<InstanceItem> items)
+    {
+        if (items.Count == 0) return 0;
+        var fromLive = items.Select(i => LiveOf(i.Ref) is { Place.Holder: var ph } l && ph == player &&
+            l.Holder.Kind == HolderKind.Player && l.Holder.Character == entry.Key.Character ? l.Holder.Visit : 0).FirstOrDefault(v => v != 0);
+        if (fromLive != 0) return fromLive;
+        HashSet<uint>? ids = null;
+        for (var i = entry.States.Count - 1; i >= 0; i--)
+        {
+            var st = entry.States[i];
+            if (st.Entity != player || st.Visit == 0) continue;
+            ids ??= items.Select(x => x.Ref.Entity.Id.Value).ToHashSet();
+            if ((st.SlotOf is { } slots && ids.Overlaps(slots.Keys)) ||
+                (st.Known is { } known && ids.Overlaps(known.Keys)))
+                return st.Visit;
+        }
+        return 0;
+    }
+
     private bool TryBindPlayer(IInstanceWorld w, HolderEntry entry, EntityId entity, ulong visit)
     {
         if (RetiredVisit(entity, visit)) return false;
@@ -1198,6 +1217,14 @@ internal sealed partial class InstanceStore
             ? storage.ReadHolder(entity, out var initialized, out storageHolders)
             : w.ReadHolder(entity, out initialized);
         if (!initialized) return false;
+        if (visit == 0)
+        {
+            visit = ResolveVisitFromItems(entry, entity, items);
+            if (visit == 0 && ((entry.Bound == entity && entry.BoundVisit != 0) ||
+                               entry.States.Any(st => st.Entity == entity && st.Visit != 0)))
+                return false;
+            if (RetiredVisit(entity, visit)) return false;
+        }
         if (entry.IsBound) Unbind(entry);
         if (_byEntity.TryGetValue(entity.Value, out var other)) Unbind(other);
         Bind(entry, entity, visit);
@@ -1505,7 +1532,7 @@ internal sealed partial class InstanceStore
         }
         else if (id.Kind == HolderKind.Player && !id.Character.IsNone && !id.Character.IsAccountOnly &&
                  EntryOfCharacter(id.Character, create: false) is { Records.Count: > 0 } entry &&
-                 !(entry.Bound == holder && entry.BoundVisit == id.Visit && entry.Matched))
+                 !(entry.Bound == holder && entry.Matched && (id.Visit == 0 || entry.BoundVisit == id.Visit)))
         {
             TryBindPlayer(w, entry, holder, id.Visit);
         }
@@ -1673,13 +1700,16 @@ internal sealed partial class InstanceStore
 
     private void Attach(IInstanceWorld w, HolderEntry h, SavedRecord r, in InstanceItem item, InstanceMatch match, string reason)
     {
+        var holder = HolderOf(w, item.Place.Holder);
+        if (h.Key.Kind == HolderKind.Player && holder.Kind == HolderKind.Player && holder.Visit == 0 && h.Bound == item.Place.Holder)
+            holder = holder with { Visit = h.BoundVisit };
         var live = new LiveItem
         {
             Ref = item.Ref,
             RecordId = r.Id,
             Place = item.Place,
             Fields = item.Fields,
-            Holder = HolderOf(w, item.Place.Holder),
+            Holder = holder,
             Seen = r.Seen,
             SeenSlot = r.Slot,
         };

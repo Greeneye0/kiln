@@ -512,4 +512,190 @@ public sealed class StorageInstanceWorldTests
         Assert.DoesNotContain(entry.States, st => st.Visit == 0);
         Assert.True(visit1StateIds.Count >= 2);
     }
+
+    [Theory]
+    [InlineData(false)] // Visit 1 already unbound by CheckBound before Visit 2 reuses EntityId
+    [InlineData(true)]  // Visit 1 still bound (no Tick between leave and rejoin) when Visit 2 reuses EntityId
+    public void StorageRestored_with_zero_visit_on_reused_slot_defers_and_does_not_contaminate_visits(bool stillBound)
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        var lantern = Rec.Of(Rec.Can, level: 5);
+        using var h = new InstanceHarness();
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var bag1 = h.World.Give(p1, 10, sword);
+        var band1 = h.World.Chest(Guid.NewGuid(), default);
+        var stored1 = h.World.Give(band1, 0, lantern);
+        var band1Visible = true;
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band1 ? new(p1, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p1 ? (band1Visible ? [p1, band1] : [p1]) : [p], _ => true);
+        h.Tag(bag1, 11);
+        h.Tag(stored1, 22);
+        h.Tick();
+        h.Save(1);
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        var visit1 = entry.BoundVisit;
+        Assert.NotEqual(0UL, visit1);
+
+        // Leave Visit 1: park storage band, send character, leave.
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p1, band1, PlayerStorageStore.BandBase, "mod:bag");
+        band1Visible = false;
+        h.World.Destroy(stored1);
+        h.World.Holders.Remove(band1.Value);
+        h.World.SendCharacter(p1);
+        h.World.Leave(p1);
+        if (!stillBound) h.Tick();
+
+        // Visit 2 reuses the exact same EntityId p1, with brand-new item entities; Holder(p2) temporarily returns Visit == 0.
+        var p2 = h.World.Join(InstanceHarness.Hero, reuseId: p1);
+        var visit2 = h.World.Holders[p2.Value].Identity.Visit;
+        Assert.NotEqual(visit1, visit2);
+        var band2 = h.World.Chest(Guid.NewGuid(), default);
+        var stored2 = h.World.Give(band2, 0, lantern);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band2 ? new(p2, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p2 ? [p2, band2] : [p], _ => true);
+        h.World.Holders[p2.Value].Identity = h.World.Holders[p2.Value].Identity with { Visit = 0 };
+        h.World.Holders[p2.Value].InGame = false;
+
+        // StorageRestored with Visit == 0 on a reused slot must defer rather than clobber BoundVisit or mix Visit 1 states.
+        InstanceHarness.Store.Instances.StorageRestored(InstanceHarness.Hero, p2);
+        Assert.False(entry.Matched);
+        Assert.Null(h.Count(stored2));
+        Assert.DoesNotContain(entry.States, st => st.Visit == 0);
+        if (stillBound) Assert.Equal(visit1, entry.BoundVisit);
+
+        // Once Players reports Visit 2 InGame, Tick() drops Visit 1 states and binds/attaches Visit 2 cleanly.
+        h.World.Holders[p2.Value].Identity = h.World.Holders[p2.Value].Identity with { Visit = visit2 };
+        h.World.Holders[p2.Value].InGame = true;
+        h.Tick();
+        Assert.Equal(visit2, entry.BoundVisit);
+        Assert.All(entry.States, st => Assert.Equal(visit2, st.Visit));
+        Assert.Equal(22, h.Count(stored2));
+        Assert.Equal(11, h.Count(h.World.At(p2, 10)));
+
+        // Save Visit 2, leave cleanly, and rejoin Visit 3: must attach cleanly with zero Vouch.Ambiguous / SetAside.
+        h.Save(2);
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p2, band2, PlayerStorageStore.BandBase, "mod:bag");
+        h.World.Destroy(stored2);
+        h.World.Holders.Remove(band2.Value);
+        h.World.SendCharacter(p2);
+        h.World.Leave(p2);
+        h.Tick();
+
+        var p3 = h.World.Join(InstanceHarness.Hero, reuseId: p1);
+        var band3 = h.World.Chest(Guid.NewGuid(), default);
+        var stored3 = h.World.Give(band3, 0, lantern);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band3 ? new(p3, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p3 ? [p3, band3] : [p], _ => true);
+        h.Tick();
+        Assert.Equal(11, h.Count(h.World.At(p3, 10)));
+        Assert.Equal(22, h.Count(stored3));
+        Assert.Empty(h.Parked());
+        Assert.Empty(h.Of<InstanceDataLostEvent>());
+    }
+
+    [Fact]
+    public void StorageRestored_mid_visit_with_zero_visit_recovers_visit_from_live_items()
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        var lantern = Rec.Of(Rec.Can, level: 5);
+        using var h = new InstanceHarness();
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var bagItem = h.World.Give(p1, 10, sword);
+        var band = h.World.Chest(Guid.NewGuid(), default);
+        var storedItem = h.World.Give(band, 0, lantern);
+        var bandVisible = true;
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band ? new(p1, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p1 ? (bandVisible ? [p1, band] : [p1]) : [p], _ => true);
+        h.Tag(bagItem, 11);
+        h.Tag(storedItem, 22);
+        h.Tick();
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        var visit1 = entry.BoundVisit;
+
+        // Park and rebuild storage band mid-visit while Holder(p1) transiently reports Visit == 0.
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p1, band, PlayerStorageStore.BandBase, "mod:bag");
+        bandVisible = false;
+        h.World.Destroy(storedItem);
+        h.World.Holders.Remove(band.Value);
+        band = h.World.Chest(Guid.NewGuid(), default);
+        var rebuilt = h.World.Give(band, 0, lantern);
+        bandVisible = true;
+        h.World.Holders[p1.Value].Identity = h.World.Holders[p1.Value].Identity with { Visit = 0 };
+
+        InstanceHarness.Store.Instances.StorageRestored(InstanceHarness.Hero, p1);
+        Assert.Equal(visit1, entry.BoundVisit);
+        Assert.Equal(22, h.Count(rebuilt));
+        Assert.Equal(visit1, InstanceHarness.Store.Instances.LiveOf(rebuilt)!.Holder.Visit);
+        Assert.All(entry.States, st => Assert.Equal(visit1, st.Visit));
+
+        // MatchHolderOf on an untagged item while a parked record waits and Holder(p1) reports Visit == 0 must not clobber BoundVisit.
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p1, band, PlayerStorageStore.BandBase, "mod:bag");
+        bandVisible = false;
+        h.World.Destroy(rebuilt);
+        h.World.Holders.Remove(band.Value);
+        var extra = h.World.Give(p1, 12, Rec.Of(Rec.Bow, level: 3));
+        Assert.Null(h.Count(extra));
+        Assert.Equal(visit1, entry.BoundVisit);
+        Assert.All(entry.States, st => Assert.Equal(visit1, st.Visit));
+    }
+
+    [Fact]
+    public void StorageParked_after_unbind_recovers_visit_and_never_steals_prior_visit_on_reused_slot()
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        var lantern = Rec.Of(Rec.Can, level: 5);
+        using var h = new InstanceHarness();
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var bag1 = h.World.Give(p1, 10, sword);
+        var band1 = h.World.Chest(Guid.NewGuid(), default);
+        var stored1 = h.World.Give(band1, 0, lantern);
+        var band1Visible = true;
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band1 ? new(p1, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p1 ? (band1Visible ? [p1, band1] : [p1]) : [p], _ => true);
+        h.Tag(bag1, 11);
+        h.Tag(stored1, 22);
+        h.Tick();
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        var visit1 = entry.BoundVisit;
+
+        // 1. CheckBound unbinds entry while player is leaving (InGame == false, Visit == 0) before StorageParked runs:
+        //    StorageParked must recover visit1 BEFORE Bind (never clobbering BoundVisit to 0).
+        h.World.BeginLeave(p1);
+        h.Tick();
+        Assert.False(entry.IsBound);
+        h.World.Holders[p1.Value].Identity = h.World.Holders[p1.Value].Identity with { Visit = 0 };
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p1, band1, PlayerStorageStore.BandBase, "mod:bag");
+        Assert.Equal(visit1, entry.BoundVisit);
+        Assert.All(entry.States, st => Assert.Equal(visit1, st.Visit));
+
+        // 2. Finish Visit 1 leave and unbind via Tick(), then let Visit 2 reuse EntityId p1 with brand-new untagged items
+        //    and Visit == 0 when StorageParked runs: it must neither steal visit1 nor inject a Visit == 0 state.
+        band1Visible = false;
+        h.World.Destroy(stored1);
+        h.World.Holders.Remove(band1.Value);
+        h.World.SendCharacter(p1);
+        h.World.Leave(p1);
+        h.Tick();
+        Assert.False(entry.IsBound);
+
+        var p2 = h.World.Join(InstanceHarness.Hero, reuseId: p1);
+        var band2 = h.World.Chest(Guid.NewGuid(), default);
+        _ = h.World.Give(band2, 0, Rec.Of(Rec.Bow, level: 3));
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band2 ? new(p2, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p2 ? [p2, band2] : [p], _ => true);
+        h.World.Holders[p2.Value].Identity = h.World.Holders[p2.Value].Identity with { Visit = 0 };
+        h.World.Holders[p2.Value].InGame = false;
+        var stateIdsBeforeVisit2Park = entry.States.Select(st => st.Id).ToHashSet();
+
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p2, band2, PlayerStorageStore.BandBase, "mod:bag");
+        Assert.Equal(stateIdsBeforeVisit2Park, entry.States.Select(st => st.Id).ToHashSet());
+        Assert.DoesNotContain(entry.States, st => st.Visit == 0);
+        Assert.False(entry.IsBound);
+    }
 }

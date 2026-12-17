@@ -16,6 +16,7 @@ internal sealed partial class InstanceStore
             var partReady = false;
             var wholeReady = false;
             ulong visit = 0;
+            var playerMatches = false;
             try
             {
                 w.Require();
@@ -25,29 +26,28 @@ internal sealed partial class InstanceStore
                 whole = w.ReadHolder(player, out wholeReady).Concat(part).DistinctBy(i => i.Ref.Entity.Id.Value).OrderBy(i => i.Place.FlatSlot).ToArray();
                 if (w.Holder(player) is { Kind: HolderKind.Player } identity && identity.Character == character)
                 {
-                    visit = identity.Visit != 0 ? identity.Visit : entry.Bound == player ? entry.BoundVisit : 0;
-                    if (entry.Bound != player || entry.BoundVisit != visit)
-                    {
-                        if (entry.IsBound) Unbind(entry);
-                        Bind(entry, player, visit);
-                    }
+                    playerMatches = true;
+                    visit = identity.Visit;
                 }
             }
             catch (KilnUnavailableException)
             {
                 // An unavailable read never authorizes deletion or a guessed certain witness.
             }
+            if (visit == 0) visit = ResolveVisitFromItems(entry, player, whole);
+            if (visit == 0 && entry.Bound == player) visit = entry.BoundVisit;
+            var hasPriorVisits = visit == 0 && entry.States.Any(st => st.Entity == player && st.Visit != 0);
+            if (playerMatches && !hasPriorVisits && (entry.Bound != player || entry.BoundVisit != visit))
+            {
+                if (entry.IsBound) Unbind(entry);
+                Bind(entry, player, visit);
+            }
             var certain = partReady && wholeReady && whole.Select(i => i.Place.FlatSlot).Distinct().Count() == whole.Count;
             if (certain)
             {
                 var id = JoinIdBase | (++entry.Joins & ~JoinIdBase);
                 entry.Witness[id] = new Witness(whole.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), true, ++entry.WitnessOrder);
-                if (visit == 0 && entry.Bound == player) visit = entry.BoundVisit;
-                if (visit == 0)
-                    visit = whole.Select(i => LiveOf(i.Ref) is { Place.Holder: var ph } l && ph == player ? l.Holder.Visit : 0).FirstOrDefault(v => v != 0);
-                if (visit == 0)
-                    visit = entry.States.LastOrDefault(st => st.Entity == player && st.Visit != 0)?.Visit ?? 0;
-                AddState(entry, id, player, whole, visit: visit);
+                if (!hasPriorVisits) AddState(entry, id, player, whole, visit: visit);
                 foreach (var item in whole)
                     if (LiveOf(item.Ref) is { } observed)
                     {
@@ -89,10 +89,9 @@ internal sealed partial class InstanceStore
         _housekeeping++;
         try
         {
-            var prevVisit = entry.Bound == player ? entry.BoundVisit : 0;
             entry.Matched = false;
             if (w.Holder(player) is { Kind: HolderKind.Player } identity && identity.Character == character)
-                TryBindPlayer(w, entry, player, identity.Visit != 0 ? identity.Visit : prevVisit);
+                TryBindPlayer(w, entry, player, identity.Visit);
         }
         catch (KilnUnavailableException)
         {

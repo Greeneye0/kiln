@@ -581,11 +581,10 @@ internal static class InstanceMatcher
         if (candidate == 0) return false;
         if (baseline == 0) return true;
         if (candidate == baseline) return false;
-        if (witnesses.TryGetValue(candidate, out var cw) && witnesses.TryGetValue(baseline, out var bw))
-        {
-            if (cw.Order > 0 && bw.Order > 0) return cw.Order > bw.Order;
-            if (cw.Order > 0) return true;
-        }
+        var cOrder = witnesses.TryGetValue(candidate, out var cw) ? cw.Order : 0;
+        var bOrder = witnesses.TryGetValue(baseline, out var bw) ? bw.Order : 0;
+        if (cOrder > 0 && bOrder > 0) return cOrder > bOrder;
+        if (cOrder > 0) return true;
         var candJoin = candidate >= JoinIdBase;
         var baseJoin = baseline >= JoinIdBase;
         return candJoin != baseJoin || candidate > baseline;
