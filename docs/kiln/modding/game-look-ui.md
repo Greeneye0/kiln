@@ -804,8 +804,9 @@ caption only shows while a mod has a section; without one the rail is the six se
   "place:12")` on the section `"map"` with a target its `Open` callback handles (push a route, select a row). False when
   the mod has no such section.
 - **Opening the Settings section.** `Ui.OpenSettings(modId)` (experimental `KILNX033`) opens the menu on **Settings** — on your mod's settings form
-  when it has something there (a typed config, a page of its own, an action row; false and nothing opens when it has
-  none), on the directory with no mod named (`Ui.OpenSettings()`). Your own rail sections open with `Ui.OpenMenuSection`.
+  when it has something there (a typed config, a page of its own, an action row, or EMF settings; false and nothing opens
+  when it has none or Kiln's overlay is unavailable), on the directory with no mod named (`Ui.OpenSettings()`). Your own rail
+  sections open with `Ui.OpenMenuSection`.
 - **Threads and faults.** The callbacks run on the render thread as your mod's code: keep them cheap (a `Draw` over 8 ms
   or another callback over 4 ms is logged once) and post world changes to the tick. What `page` asks of the menu (`Push`,
   `Focused`, `Close` ...) acts only on the render thread while your section shows: after an `await` (which continues on
