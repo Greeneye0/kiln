@@ -151,8 +151,12 @@ internal sealed partial class InstanceStore
     // records to just the retained part of each witness. Never use the new items as candidates,
     // and retain the full load-order check: twins across the two parts can still have swapped.
     private static void MatchRetainedPart(SavedRecord[] records, MatchRecord[] input, Dictionary<uint, Witness> witnesses,
-        MatchItem[] items, bool asMade, MatchOutcome[] outcomes)
+        MatchItem[] items, bool asMade, MatchOutcome[] outcomes, IReadOnlySet<int>? activeStorageGroups = null,
+        IReadOnlySet<StableFingerprint>? crossGroupLookAlikes = null)
     {
+        MatchOutcome NotCertain(int recIdx, string why) => input[recIdx].Retry
+            ? new MatchOutcome(recIdx, MatchKind.AlreadyAside, -1, InstanceMatcher.RetriedPrefix + why)
+            : new MatchOutcome(recIdx, MatchKind.SetAside, -1, why);
         foreach (var part in records.Where(r => r.PartOnly).Select(r => Equipped(r.PlacedSlot)).Distinct())
         {
             bool Kept(int slot) => Equipped(slot) == part;
@@ -163,19 +167,38 @@ internal sealed partial class InstanceStore
                 Alt = r.Alt?.Select(a => (a.Seen, At(a.Slot))).ToArray(),
             }).ToArray();
             var history = witnesses.ToDictionary(p => p.Key,
-                p => new Witness(p.Value.Entries.Where(e => Kept(e.Slot)).ToArray(), p.Value.Settled));
+                p => new Witness(p.Value.Entries.Where(e => Kept(e.Slot)).ToArray(), p.Value.Settled, p.Value.Order));
             var indices = Enumerable.Range(0, items.Length).Where(i => Kept(items[i].Slot)).ToArray();
             var retained = indices.Select(i => items[i]).ToArray();
             var replacements = items.Where(i => !Kept(i.Slot)).Select(i => i.Fields.Stable).ToHashSet();
-            foreach (var match in InstanceMatcher.Match(projected, history, retained, null, asMade, world: false))
+            foreach (var match in InstanceMatcher.Match(projected, history, retained, null, asMade, world: false,
+                activeStorageGroups: activeStorageGroups, crossGroupLookAlikes: crossGroupLookAlikes))
             {
                 var r = records[match.Record];
                 if (!r.PartOnly || !Kept(r.PlacedSlot)) continue;
                 // Even if currently absent, it cannot be retried after a replacement has had
                 // a chance to move into the retained part on a subsequent visit.
                 if (match.Kind != MatchKind.AlreadyAside && replacements.Contains(r.Fields.Stable))
-                    outcomes[match.Record] = new MatchOutcome(match.Record, MatchKind.SetAside, -1,
+                    outcomes[match.Record] = NotCertain(match.Record,
                         "a look-alike in a replaced part could have changed links");
+                // Projecting out the replaced part must not erase ambiguity from an earlier observation:
+                // (1) a blind save whose inventory list was not read cannot prove no look-alike stood in the
+                //     replaced part,
+                // (2) any witness where this fingerprint had a copy in the replaced part (whether this item
+                //     or a look-alike) alongside at least one other copy (in either part) could have swapped
+                //     or dropped this item across the part boundary (this also covers join witnesses where
+                //     this fingerprint spanned two or more link groups with at least one copy in the replaced part).
+                else if (match.Kind is not (MatchKind.AlreadyAside or MatchKind.SetAside) &&
+                         input[match.Record].Observations.Any(o => !witnesses.ContainsKey(o.Seen)))
+                    outcomes[match.Record] = NotCertain(match.Record,
+                        "a save could not read the inventory, so whether a look-alike stood in a replaced part is not known");
+                else if (match.Kind is not (MatchKind.AlreadyAside or MatchKind.SetAside) &&
+                         input[match.Record].Observations.Any(o => witnesses.TryGetValue(o.Seen, out var full) &&
+                             ((o.Slot >= 0 && !Kept(o.Slot)) ||
+                              full.Entries.Any(e => !Kept(e.Slot) && e.Fields.Stable == r.Fields.Stable)) &&
+                             full.Entries.Any(e => e.Slot != o.Slot && e.Fields.Stable == r.Fields.Stable)))
+                    outcomes[match.Record] = NotCertain(match.Record,
+                        "a look-alike in a replaced part at an earlier save or join could have changed links");
                 else outcomes[match.Record] = match.Attached ? match with { Item = indices[match.Item] } : match;
             }
         }
@@ -183,6 +206,6 @@ internal sealed partial class InstanceStore
         // views must never award the same item to different records.
         foreach (var group in outcomes.Where(o => o.Attached).GroupBy(o => o.Item).Where(g => g.Count() > 1))
             foreach (var o in group)
-                outcomes[o.Record] = new MatchOutcome(o.Record, MatchKind.SetAside, -1, "two records want the same item after a selective reset");
+                outcomes[o.Record] = NotCertain(o.Record, "two records want the same item after a selective reset");
     }
 }

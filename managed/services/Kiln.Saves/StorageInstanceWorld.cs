@@ -21,15 +21,37 @@ internal sealed class StorageInstanceWorld : IInstanceWorld
     private InstanceItem? Map(InstanceItem? item) => item is { } i ? i with { Place = _normalize(i.Place) } : null;
     public InstanceItem? Read(ItemInstanceRef item) => Map(_inner.Read(item));
     public IReadOnlyList<InstanceItem?> Read(IReadOnlyList<ItemInstanceRef> items) => _inner.Read(items).Select(Map).ToArray();
-    public IReadOnlyList<InstanceItem> ReadHolder(EntityId holder, out bool initialized)
+    public IReadOnlyList<InstanceItem> ReadHolder(EntityId holder, out bool initialized) =>
+        ReadHolderCore(holder, out initialized, storageHolders: null);
+
+    /// <summary>Reads the holder and also maps each active Kiln player-storage link group to its physical holder entity
+    /// (including empty active storage holders) so the load-order and witness checks know which bands are live.</summary>
+    internal IReadOnlyList<InstanceItem> ReadHolder(EntityId holder, out bool initialized, out Dictionary<int, EntityId> storageHolders)
+    {
+        storageHolders = new Dictionary<int, EntityId>();
+        return ReadHolderCore(holder, out initialized, storageHolders);
+    }
+
+    private IReadOnlyList<InstanceItem> ReadHolderCore(EntityId holder, out bool initialized, Dictionary<int, EntityId>? storageHolders)
     {
         initialized = _ready(holder);
         if (!initialized) return [];
         var items = new List<InstanceItem>();
         foreach (var part in _parts(holder))
         {
+            if (storageHolders is not null && part != holder)
+            {
+                var basePlace = _normalize(new InstancePlace(part, 0));
+                if (basePlace.Holder == holder && LoadOrder.IsStorageSlot(basePlace.FlatSlot))
+                    storageHolders[LoadOrder.LinkGroup(basePlace.FlatSlot)] = part;
+            }
             var rows = _inner.ReadHolder(part, out var ready);
-            if (!ready) { initialized = false; return []; }
+            if (!ready)
+            {
+                initialized = false;
+                storageHolders?.Clear();
+                return [];
+            }
             items.AddRange(rows.Select(i => i with { Place = _normalize(i.Place) }));
         }
         return items.OrderBy(i => i.Place.FlatSlot).ToArray();

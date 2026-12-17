@@ -521,4 +521,1462 @@ public sealed class InstanceMatcherTests
         List<(int, uint, StableFingerprint)> backpack = [(256, 500u, Helm.Stable), (10, 501u, Sword.Stable), (11, 502u, Sword.Stable)];
         Assert.True(LoadOrder.AsMadeByLinks(backpack, out _));
     }
+
+    // ---- Kiln player storage (0.2.0-dev.33.11) ----
+
+    [Fact]
+    public void APlayersJoinWithRestoredPlayerStoragePastSpanSlackIsStillAsMade()
+    {
+        // Reproduced Bug 1A geometry: 30 vanilla items (12555..12591, including twin rings in worn slots 257 & 258)
+        // plus a Kiln player-storage item restored >350 entity ids later (holder 12960, item 12962 at flat slot 1024).
+        var items = new List<(int Slot, uint Id, StableFingerprint Stable)>();
+        uint id = 12555;
+        items.Add((256, id++, Helm.Stable));
+        items.Add((257, id++, Ring.Stable));                                           // twin ring #1 (link 0)
+        items.Add((258, id++, Ring.Stable));                                           // twin ring #2 (link 0)
+        for (var s = 259; s <= 263; s++) items.Add((s, id++, Rec.Of(Rec.Bow, level: s).Stable));
+        for (var s = 0; s < 22; s++) items.Add((s, id++, Rec.Of(Rec.Sword, level: 20 + s).Stable));
+        var lantern = Rec.Of(Rec.Can, level: 7).Stable;
+        items.Add((1024, 12962u, lantern));                                            // lampenfach:fach (storage 0)
+        var holders = new Dictionary<int, EntityId> { [LoadOrder.LinkGroup(1024)] = new(12960) };
+
+        Assert.True(LoadOrder.AsMadeByLinks(items, out var why, holders), why);
+        Assert.Contains("storage 0", why);
+        Assert.True(LoadOrder.AsMadeByLinks(items, out why), why);
+
+        // Multi-page storage (16+ slots in one storage holder): twins on different pages (1024 & 1032) stay in one group;
+        // ascending ids pass and a swap across pages fails check 1.
+        var multiPage = new List<(int Slot, uint Id, StableFingerprint Stable)>(items)
+        {
+            (1032, 12963u, lantern),
+        };
+        Assert.True(LoadOrder.AsMadeByLinks(multiPage, out why, holders), why);
+        var swappedPages = multiPage.Select(i => i.Slot == 1024 ? (1032, i.Id, i.Stable) : i.Slot == 1032 ? (1024, i.Id, i.Stable) : i).ToList();
+        Assert.False(LoadOrder.AsMadeByLinks(swappedPages, out why, holders));
+        Assert.Contains("changed places", why);
+
+        // A second storage holder (band 1, slots 1152..1215) restored later still passes.
+        var twoHolders = new Dictionary<int, EntityId>(holders) { [LoadOrder.LinkGroup(1152)] = new(13400) };
+        var twoStorages = new List<(int Slot, uint Id, StableFingerprint Stable)>(items)
+        {
+            (1152, 13402u, Rec.Of(Rec.Can, level: 8).Stable),
+        };
+        Assert.True(LoadOrder.AsMadeByLinks(twoStorages, out why, twoHolders), why);
+    }
+
+    [Fact]
+    public void APlayersJoinWithLookAlikesAcrossVanillaAndPlayerStorageIsNotAsMade()
+    {
+        var items = new List<(int Slot, uint Id, StableFingerprint Stable)>
+        {
+            (257, 12555u, Ring.Stable),
+            (10, 12556u, Sword.Stable),
+            (1024, 12962u, Ring.Stable),                                               // look-alike of worn ring in storage 0
+        };
+        var holders = new Dictionary<int, EntityId> { [LoadOrder.LinkGroup(1024)] = new(12960) };
+        Assert.False(LoadOrder.AsMadeByLinks(items, out var why, holders));
+        Assert.Contains("look-alikes", why);
+        Assert.Contains("slots 257, 1024", why);
+
+        // Look-alikes across two distinct player-storage holders also trip check 4.
+        var twoStorages = new List<(int Slot, uint Id, StableFingerprint Stable)>
+        {
+            (10, 12556u, Sword.Stable),
+            (1024, 12962u, Ring.Stable),
+            (1152, 13402u, Ring.Stable),
+        };
+        var twoHolders = new Dictionary<int, EntityId>
+        {
+            [LoadOrder.LinkGroup(1024)] = new(12960),
+            [LoadOrder.LinkGroup(1152)] = new(13400),
+        };
+        Assert.False(LoadOrder.AsMadeByLinks(twoStorages, out why, twoHolders));
+        Assert.Contains("look-alikes", why);
+    }
+
+    [Fact]
+    public void APlayersJoinWithExternalItemsInVanillaOrStorageStillFailsLoadOrder()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7).Stable;
+        var holders = new Dictionary<int, EntityId> { [LoadOrder.LinkGroup(1024)] = new(12960) };
+
+        // Genuine external non-storage item with large entity id gap in vanilla still trips check 3a even with storage present.
+        var externalVanilla = new List<(int Slot, uint Id, StableFingerprint Stable)>
+        {
+            (257, 12555u, Ring.Stable),
+            (258, 12556u, Ring.Stable),
+            (10, 12900u, Sword.Stable),                                                // >64 ids past 12556
+            (1024, 12962u, lantern),
+        };
+        Assert.False(LoadOrder.AsMadeByLinks(externalVanilla, out var why, holders));
+        Assert.Contains("came in", why);
+
+        // Pre-existing chest item (older than vanilla and holder) placed into player storage trips check 3b.
+        var chestInStorage = new List<(int Slot, uint Id, StableFingerprint Stable)>
+        {
+            (257, 12555u, Ring.Stable),
+            (258, 12556u, Ring.Stable),
+            (1024, 5000u, lantern),
+        };
+        Assert.False(LoadOrder.AsMadeByLinks(chestInStorage, out why, holders));
+        Assert.Contains("came in", why);
+        Assert.False(LoadOrder.AsMadeByLinks(chestInStorage, out why));                // even without holder map
+
+        // Item crafted/spawned long after storage holder creation placed into storage trips anchor check.
+        var lateInStorage = new List<(int Slot, uint Id, StableFingerprint Stable)>
+        {
+            (257, 12555u, Ring.Stable),
+            (258, 12556u, Ring.Stable),
+            (1024, 15000u, lantern),                                                   // far past holder 12960
+        };
+        Assert.False(LoadOrder.AsMadeByLinks(lateInStorage, out why, holders));
+        Assert.Contains("were not made with storage holder", why);
+    }
+
+    [Fact]
+    public void PlayerStorageNeverMasksSwappedVanillaTwinsInVouchedOrPossibleFiles()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var active = new HashSet<int> { LoadOrder.LinkGroup(1024) };
+        var parked = new HashSet<int>();
+
+        // Join0: Ring1@257, Ring2@258, storage empty. Save1: swapped (Ring1@258, Ring2@257), Lantern@1024 added.
+        // Client brings Join0's vanilla file (same vanilla hash -> storage restores Save1's Lantern@1024) OR mod is disabled.
+        var states = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(true, (257, Ring), (258, Ring)),
+            [1] = Saw(true, (257, Ring), (258, Ring), (1024, lantern)),
+        };
+        MatchRecord[] swapped =
+        [
+            new(258, Ring.Stable, 1, Alt: [(0x80000001, 257)]),
+            new(257, Ring.Stable, 1, Alt: [(0x80000001, 258)]),
+        ];
+        // Both restored and disabled-storage views MUST treat swapped vanilla twins as ambiguous (never swap data).
+        Assert.All(InstanceMatcher.Match(swapped, states, [I(257, Ring), I(258, Ring), I(1024, lantern)], null, true, false, active),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+        Assert.All(InstanceMatcher.Match(swapped, states, [I(257, Ring), I(258, Ring)], null, true, false, parked),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+        Assert.All(InstanceMatcher.Match(swapped, states, [I(257, Ring), I(258, Ring)], null, true, false, active),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+
+        // When the vanilla twins were NOT swapped (Ring1@257, Ring2@258 in both states), they attach cleanly whether
+        // storage is restored, disabled/parked, or emptied elsewhere.
+        MatchRecord[] unswapped =
+        [
+            new(257, Ring.Stable, 1, Alt: [(0x80000001, 257)]),
+            new(258, Ring.Stable, 1, Alt: [(0x80000001, 258)]),
+        ];
+        Assert.All(InstanceMatcher.Match(unswapped, states, [I(257, Ring), I(258, Ring), I(1024, lantern)], null, true, false, active),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+        Assert.All(InstanceMatcher.Match(unswapped, states, [I(257, Ring), I(258, Ring)], null, true, false, parked),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+        Assert.All(InstanceMatcher.Match(unswapped, states, [I(257, Ring), I(258, Ring)], null, true, false, active),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
+        // PossibleFiles: Join0 had an untagged Sword@26 (record absent: -1); Save1 replaced it with tagged Sword@26 and
+        // added Lantern@1024; Save2 unsettled. Rejoin with Join0's vanilla + Save1's Lantern must still doubt Join0!
+        var doubtStates = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(true, (26, Sword)),
+            [1] = Saw(true, (26, Sword), (1024, lantern)),
+            [2] = Saw(false, (26, Sword), (1024, lantern)),
+        };
+        var swordRec = new MatchRecord(26, Sword.Stable, 2, Alt: [(0x80000001, -1), (1, 26)]);
+        var doubtOut = InstanceMatcher.Match([swordRec], doubtStates, [I(26, Sword), I(1024, lantern)], null, true, false, active);
+        Assert.Equal(MatchKind.SetAside, doubtOut[0].Kind);
+    }
+
+    [Fact]
+    public void PossibleFilesNeverDropsStorageTwinStateWhenStorageMatchesNoWitness()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var active = new HashSet<int> { LoadOrder.LinkGroup(1024) };
+
+        // Save1: vanilla [10:Sword], storage [1024:LanternA].
+        // Save2: vanilla [10:Sword, 11:Bow], storage [1024:LanternA, 1025:LanternB] (twins!).
+        // Rejoin: vanilla [10:Sword] (matches Save1 vanilla), storage [1025:LanternB] (matches NO witness!).
+        // Vanilla-only agreement with Save1 MUST NOT drop Save2's storage twin doubt.
+        var states = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, lantern), (1025, lantern)),
+        };
+        var rec = new MatchRecord(1024, lantern.Stable, 2, Alt: [(1, 1024)]);
+        var result = InstanceMatcher.Match([rec], states, [I(10, Sword), I(1025, lantern)], null, true, false, active);
+        Assert.Equal(MatchKind.SetAside, result[0].Kind);
+
+        // Even with an extra unsettled Save3 (whose storage does not match now), Save2 must still not be dropped.
+        states[3] = Saw(false, (10, Sword), (11, Helm), (12, Ring), (1024, lantern));
+        var rec3 = new MatchRecord(1024, lantern.Stable, 3, Alt: [(1, 1024), (2, 1024)]);
+        var result3 = InstanceMatcher.Match([rec3], states, [I(10, Sword), I(1025, lantern)], null, true, false, active);
+        Assert.Equal(MatchKind.SetAside, result3[0].Kind);
+    }
+
+    [Fact]
+    public void InactiveStorageRecordNeverHijacksVanillaItemViaRuleTwo()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var parked = new HashSet<int>();                                                   // Band 0 (group 96) is disabled
+
+        // Save1: vanilla [10:Sword], Band 0 [1024:LanternA].
+        // Session2: Band 0 disabled, player looted an unrelated vanilla Lantern at slot 11.
+        // Record for LanternA must stay Parked (waiting for Band 0), NEVER AttachMoved to vanilla slot 11!
+        var states = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+        };
+        var storedRec = new MatchRecord(1024, lantern.Stable, 1);
+        var oneVanilla = InstanceMatcher.Match([storedRec], states, [I(10, Sword), I(11, lantern)], null, true, false, parked);
+        Assert.Equal(MatchKind.Parked, oneVanilla[0].Kind);
+
+        // Even with two vanilla lanterns while Band 0 is disabled, storedRec stays Parked (not prematurely SetAside).
+        var twoVanilla = InstanceMatcher.Match([storedRec], states, [I(10, Sword), I(11, lantern), I(12, lantern)], null, true, false, parked);
+        Assert.Equal(MatchKind.Parked, twoVanilla[0].Kind);
+
+        // Mixed observations (vanilla at Join0, moved to Band 0 at Save1): when Band 0 is disabled and vanilla changed,
+        // Rule 2 cannot know whether the item is still parked in Band 0 -> SetAside, never attach to vanilla slot 12.
+        var mixedStates = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(true, (10, Sword), (11, lantern)),
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+        };
+        var mixedRec = new MatchRecord(1024, lantern.Stable, 1, Alt: [(0x80000001, 11)]);
+        var mixedOut = InstanceMatcher.Match([mixedRec], mixedStates, [I(10, Sword), I(12, lantern), I(13, Helm)], null, true, false, parked);
+        Assert.Equal(MatchKind.SetAside, mixedOut[0].Kind);
+    }
+
+    [Fact]
+    public void VouchedRejectsVanillaTwinsWhenEarlierVanillaSameStateHadUnobservableStorageLookAlike()
+    {
+        var activeBand1Only = new HashSet<int> { LoadOrder.LinkGroup(1152) };              // Band 0 (1024) disabled, Band 1 (1152) active
+
+        // Save1: vanilla [257:Ring1, 258:Ring2], Band 0 [1024:Ring3 (untagged)], Band 1 empty.
+        // Save2: vanilla [257:Ring1, 258:Ring2], Band 0 empty, Band 1 [1152:Sword].
+        // Rejoin with Band 0 disabled & Band 1 [1152:Sword]: client may have brought Save1's vanilla swapped with
+        // Save1's Band 0 Ring3 elsewhere while server restored Save2's Band 1 -> Vouched must refuse, Rule 2 sets aside!
+        var states = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (257, Ring), (258, Ring), (1024, Ring)),
+            [2] = Saw(true, (257, Ring), (258, Ring), (1152, Sword)),
+        };
+        MatchRecord[] recs =
+        [
+            new(257, Ring.Stable, 2, Alt: [(1, 257)]),
+            new(258, Ring.Stable, 2, Alt: [(1, 258)]),
+        ];
+        var result = InstanceMatcher.Match(recs, states, [I(257, Ring), I(258, Ring), I(1152, Sword)], null, true, false, activeBand1Only);
+        Assert.All(result, x => Assert.Equal(MatchKind.SetAside, x.Kind));
+    }
+
+    [Fact]
+    public void LoadOrderRejectsItemMovedFromNewerEmptiedStorageHolderAndHandlesTempHalfBandAndStorageOnly()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7).Stable;
+        var sword = Rec.Of(Rec.Sword, level: 10).Stable;
+
+        // Two storage holders created sequentially: H1=13000 (band 0), H2=13005 (band 1, now emptied).
+        // Item 13007 was created with H2 (> 13005) and moved into H1 slot 1025: still within 2*2+64 of 13000,
+        // so the newer-holder boundary check must catch it!
+        var twoHolders = new Dictionary<int, EntityId>
+        {
+            [LoadOrder.LinkGroup(1024)] = new(13000),
+            [LoadOrder.LinkGroup(1152)] = new(13005),
+        };
+        List<(int Slot, uint Id, StableFingerprint Stable)> movedFromH2 =
+        [
+            (257, 12555u, Ring.Stable),
+            (1024, 13003u, lantern),
+            (1025, 13007u, sword),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(movedFromH2, out var why, twoHolders));
+        Assert.Contains("were not made with storage holder", why);
+
+        // Ordinary (1024..1087 -> group 96) and temp (1088..1151 -> group 97) half-bands are distinct link groups.
+        Assert.NotEqual(LoadOrder.LinkGroup(1024), LoadOrder.LinkGroup(1088));
+        var ordAndTempHolders = new Dictionary<int, EntityId>
+        {
+            [LoadOrder.LinkGroup(1024)] = new(13000),
+            [LoadOrder.LinkGroup(1088)] = new(13100),
+        };
+        List<(int Slot, uint Id, StableFingerprint Stable)> storageOnly =
+        [
+            (1024, 13002u, lantern),
+            (1088, 13102u, sword),
+        ];
+        Assert.True(LoadOrder.AsMadeByLinks(storageOnly, out why, ordAndTempHolders), why);
+        Assert.Contains("storage 0 temp", why);
+
+        // Empty live storage holder built after vanilla load still passes when > vanillaMax, and catches a vanilla item
+        // created after that empty holder (within PlayerSpanSlack of vanillaLo).
+        var emptyAfterVanilla = new Dictionary<int, EntityId> { [LoadOrder.LinkGroup(1024)] = new(12600) };
+        List<(int Slot, uint Id, StableFingerprint Stable)> cleanVanilla =
+        [
+            (257, 12554u, Ring.Stable),
+            (258, 12555u, Ring.Stable),
+        ];
+        Assert.True(LoadOrder.AsMadeByLinks(cleanVanilla, out why, emptyAfterVanilla), why);
+        List<(int Slot, uint Id, StableFingerprint Stable)> craftedAfterEmptyHolder =
+        [
+            (257, 12554u, Ring.Stable),
+            (258, 12605u, Ring.Stable),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(craftedAfterEmptyHolder, out why, emptyAfterVanilla));
+        Assert.Contains("not older than a live storage holder", why);
+    }
+
+    [Fact]
+    public void VouchedAndPossibleFilesNeverAllowSwappedOrReplacedStorageItemsToReceiveWrongData()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var bow = Rec.Of(Rec.Bow, level: 8);
+        var activeBand0 = new HashSet<int> { LoadOrder.LinkGroup(1024) };
+        var activeBothBands = new HashSet<int> { LoadOrder.LinkGroup(1024), LoadOrder.LinkGroup(1152) };
+        var parkedAll = new HashSet<int>();
+
+        // 1. Swapped twins in Band 0 across saves with different vanilla: client brings Save1's vanilla while server
+        // restores Save2's storage -> Vouched MUST return Ambiguous (SetAside), never swap data!
+        var swappedStorageStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, Ring), (1025, Ring)),
+        };
+        MatchRecord[] swappedStorageRecs =
+        [
+            new(1025, Ring.Stable, 2, Alt: [(1, 1024)]),
+            new(1024, Ring.Stable, 2, Alt: [(1, 1025)]),
+        ];
+        var swappedOut = InstanceMatcher.Match(swappedStorageRecs, swappedStorageStates,
+            [I(10, Sword), I(1024, Ring), I(1025, Ring)], null, true, false, activeBand0);
+        Assert.All(swappedOut, x => Assert.Equal(MatchKind.SetAside, x.Kind));
+
+        // Unswapped storage twins across saves with different vanilla still attach cleanly!
+        MatchRecord[] unswappedStorageRecs =
+        [
+            new(1024, Ring.Stable, 2, Alt: [(1, 1024)]),
+            new(1025, Ring.Stable, 2, Alt: [(1, 1025)]),
+        ];
+        var unswappedOut = InstanceMatcher.Match(unswappedStorageRecs, swappedStorageStates,
+            [I(10, Sword), I(11, Helm), I(1024, Ring), I(1025, Ring)], null, true, false, activeBand0);
+        Assert.All(unswappedOut, x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
+        // 2. Storage item moved to vanilla and replaced by untagged look-alike in Band 0 (even if Band 1 toggled):
+        // Save1: vanilla [10:Sword], Band 0 [1024:LanternA], Band 1 [1152:Bow].
+        // Save2 (Band 1 off): vanilla [10:Sword, 11:LanternA], Band 0 [1024:LanternX].
+        // Player banks LanternA offline, rejoins with Band 1 back on: [10:Sword, 1024:LanternX, 1152:Bow].
+        // Both Vouched (all settled) and PossibleFiles (with an unsettled Join0) MUST SetAside, never attach to LanternX!
+        var replacedStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern), (1152, bow)),
+            [2] = Saw(true, (10, Sword), (11, lantern), (1024, lantern)),
+        };
+        var replacedRec = new MatchRecord(11, lantern.Stable, 2, Alt: [(1, 1024)]);
+        var replacedOut = InstanceMatcher.Match([replacedRec], replacedStates,
+            [I(10, Sword), I(1024, lantern), I(1152, bow)], null, true, false, activeBothBands);
+        Assert.Equal(MatchKind.SetAside, replacedOut[0].Kind);
+
+        replacedStates[0x80000001] = Saw(false, (10, Sword), (1024, lantern), (1152, bow));
+        var replacedUnsettledRec = new MatchRecord(11, lantern.Stable, 2, Alt: [(0x80000001, 1024), (1, 1024)]);
+        var replacedUnsettledOut = InstanceMatcher.Match([replacedUnsettledRec], replacedStates,
+            [I(10, Sword), I(1024, lantern), I(1152, bow)], null, true, false, activeBothBands);
+        Assert.Equal(MatchKind.SetAside, replacedUnsettledOut[0].Kind);
+
+        // 3. Record whose latest saved slot is in disabled Band 0 (1024) must never vouch an older vanilla observation
+        // matching an untagged look-alike (settled or unsettled), nor via an unlisted blind save in disabled Band 0.
+        var inactiveLatestStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern)),
+            [2] = Saw(true, (10, Sword), (11, lantern), (12, Helm), (1024, lantern)),
+        };
+        var inactiveLatestRec = new MatchRecord(1024, lantern.Stable, 2, Alt: [(1, 11)]);
+        var inactiveLatestOut = InstanceMatcher.Match([inactiveLatestRec], inactiveLatestStates,
+            [I(10, Sword), I(11, lantern)], null, true, false, parkedAll);
+        Assert.Equal(MatchKind.SetAside, inactiveLatestOut[0].Kind);
+
+        inactiveLatestStates[0x80000001] = Saw(false, (10, Sword), (11, lantern));
+        var inactiveLatestUnsettled = new MatchRecord(1024, lantern.Stable, 2, Alt: [(0x80000001, 11), (1, 11)]);
+        var inactiveLatestUnsettledOut = InstanceMatcher.Match([inactiveLatestUnsettled], inactiveLatestStates,
+            [I(10, Sword), I(11, lantern)], null, true, false, parkedAll);
+        Assert.Equal(MatchKind.SetAside, inactiveLatestUnsettledOut[0].Kind);
+
+        // Blind save (unlisted witness 99) read the item in disabled Band 0 (1024): must SetAside, never attach to vanilla.
+        var blindStates = new Dictionary<uint, Witness> { [1] = Saw(true, (10, Sword), (11, lantern)) };
+        var blindRec = new MatchRecord(11, lantern.Stable, 1, Alt: [(99, 1024)]);
+        var blindOut = InstanceMatcher.Match([blindRec], blindStates, [I(10, Sword), I(12, lantern)], null, true, false, parkedAll);
+        Assert.Equal(MatchKind.SetAside, blindOut[0].Kind);
+
+        // 4. Legitimate case: player had 2 lanterns in Band 0 at Save1, dropped one + looted Helm at Save2, unsettled
+        // Save3 -> clean rejoin with Save2 still drops Save1's stale twin doubt and attaches!
+        var clearedTwinsStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern), (1025, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, lantern)),
+            [3] = Saw(false, (10, Sword), (11, Helm), (1024, lantern)),
+        };
+        var clearedRec = new MatchRecord(1024, lantern.Stable, 3, Alt: [(1, 1024), (2, 1024)]);
+        var clearedOut = InstanceMatcher.Match([clearedRec], clearedTwinsStates,
+            [I(10, Sword), I(11, Helm), I(1024, lantern)], null, true, false, activeBand0);
+        Assert.Equal(MatchKind.AttachExact, clearedOut[0].Kind);
+    }
+
+    [Fact]
+    public void ParkedStorageTempReturnHalfBandReattachesOrdinaryHalfBandMetadata()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var tempBand0 = new HashSet<int> { LoadOrder.LinkGroup(1088) };                    // Band 0 temp return holder active (ordinary 96 off)
+        var ordBand0 = new HashSet<int> { LoadOrder.LinkGroup(1024) };                     // Band 0 ordinary active (temp 97 off)
+
+        var states = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+        };
+        var storedRec = new MatchRecord(1024, lantern.Stable, 1);
+        // When Band 0 returns via its temporary holder (1088), the record saved at ordinary 1024 attaches (AttachMoved)!
+        var returned = InstanceMatcher.Match([storedRec], states, [I(10, Sword), I(1088, lantern)], null, true, false, tempBand0);
+        Assert.Equal(MatchKind.AttachMoved, returned[0].Kind);
+        Assert.Equal(1, returned[0].Item);
+
+        // If an unrelated vanilla look-alike also exists alongside the returned item, never guess -> SetAside.
+        var withVanillaTwin = InstanceMatcher.Match([storedRec], states, [I(10, Sword), I(11, lantern), I(1088, lantern)], null, true, false, tempBand0);
+        Assert.Equal(MatchKind.SetAside, withVanillaTwin[0].Kind);
+
+        // Reverse direction: a record re-parked from a temp return holder (1088, e.g. full backpack) recovers when ordinary
+        // Band 0 (1024) is later re-enabled.
+        var tempStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1088, lantern)),
+        };
+        var tempRec = new MatchRecord(1088, lantern.Stable, 1);
+        var restored = InstanceMatcher.Match([tempRec], tempStates, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0);
+        Assert.Equal(MatchKind.AttachMoved, restored[0].Kind);
+        Assert.Equal(1, restored[0].Item);
+    }
+
+    [Fact]
+    public void HalfBandPartnerNeverFalselySatisfiesObservabilityOrMasksSwappedStorageTwins()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var bow = Rec.Of(Rec.Bow, level: 8);
+        var ordBand0 = new HashSet<int> { LoadOrder.LinkGroup(1024) };                     // ordinary 96 active, temp 97 inactive
+        var tempBand0 = new HashSet<int> { LoadOrder.LinkGroup(1088) };                    // temp 97 active, ordinary 96 inactive
+        var bothHalfBand0 = new HashSet<int> { LoadOrder.LinkGroup(1024), LoadOrder.LinkGroup(1088) };
+
+        // 1. Ordinary 96 active, temp 97 inactive: record whose latest save was in temp 1088 (e.g. re-parked from failed
+        // return) with an earlier vanilla 11 save MUST NOT vouch vanilla 11 or attach via Rule 2 to vanilla look-alike!
+        var tempThenVanillaStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (1024, bow), (1088, lantern)),
+        };
+        var tempLatestRec = new MatchRecord(1088, lantern.Stable, 2, Alt: [(1, 11)]);
+        var tempLatestOut = InstanceMatcher.Match([tempLatestRec], tempThenVanillaStates,
+            [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0);
+        Assert.Equal(MatchKind.SetAside, tempLatestOut[0].Kind);
+
+        // 2. Ordinary 96 active, temp 97 inactive: record ONLY observed in temp 1088 stays Parked (never hijacks vanilla 11).
+        var tempOnlyStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, bow), (1088, lantern)),
+        };
+        var tempOnlyRec = new MatchRecord(1088, lantern.Stable, 1);
+        var tempOnlyOut = InstanceMatcher.Match([tempOnlyRec], tempOnlyStates,
+            [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0);
+        Assert.Equal(MatchKind.Parked, tempOnlyOut[0].Kind);
+
+        // 3. Temp 97 active (returning a different item Bow in batch 1), ordinary 96 inactive: record saved in ordinary 1024
+        // (still parked for batch 2) stays Parked and NEVER hijacks unrelated vanilla look-alike at slot 11!
+        var batchStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern), (1025, bow)),
+        };
+        var batchRec = new MatchRecord(1024, lantern.Stable, 1);
+        var batchOut = InstanceMatcher.Match([batchRec], batchStates,
+            [I(10, Sword), I(11, lantern), I(1088, bow)], null, true, false, tempBand0);
+        Assert.Equal(MatchKind.Parked, batchOut[0].Kind);
+
+        // 4. Ordinary 96 active, temp 97 inactive: swapped twins in ordinary 96 where Save2 also had a transient temp-return
+        // item at 1088 -> neither SameFiltered(..., Observable) nor storageSame may drop Save2! Both same-vanilla and
+        // different-vanilla variants MUST SetAside, never swap the twin rings.
+        var transientTempSameVanilla = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring)),
+            [2] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring), (1088, bow)),
+        };
+        MatchRecord[] swappedOrdRecs =
+        [
+            new(1025, Ring.Stable, 2, Alt: [(1, 1024)]),
+            new(1024, Ring.Stable, 2, Alt: [(1, 1025)]),
+        ];
+        Assert.All(InstanceMatcher.Match(swappedOrdRecs, transientTempSameVanilla,
+            [I(10, Sword), I(1024, Ring), I(1025, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+
+        var transientTempDiffVanilla = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, Ring), (1025, Ring), (1088, bow)),
+        };
+        Assert.All(InstanceMatcher.Match(swappedOrdRecs, transientTempDiffVanilla,
+            [I(10, Sword), I(1024, Ring), I(1025, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+
+        // 5. PossibleFiles: unsettled join + Save1 matching now + Save2 where item was absent (-1) alongside a look-alike
+        // at 1024 and a transient temp-return Bow at 1088 -> Save2 MUST stay in PossibleFiles (SetAside, never steal!).
+        var transientPossibleStates = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(false, (10, Sword), (1024, Ring)),
+            [1] = Saw(true, (10, Sword), (1024, Ring)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, Ring), (1088, bow)),
+        };
+        var transientPossibleRec = new MatchRecord(1024, Ring.Stable, 1, Alt: [(0x80000001, 1024), (2, -1)]);
+        var transientPossibleOut = InstanceMatcher.Match([transientPossibleRec], transientPossibleStates,
+            [I(10, Sword), I(1024, Ring)], null, true, false, ordBand0);
+        Assert.Equal(MatchKind.SetAside, transientPossibleOut[0].Kind);
+
+        // 6. Band 0 temp return (1088) must NOT satisfy an observation from a different inactive band (Band 1: 1152).
+        var crossBandStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (1152, lantern)),
+        };
+        var crossBandRec = new MatchRecord(1152, lantern.Stable, 2, Alt: [(1, 1024)]);
+        var crossBandOut = InstanceMatcher.Match([crossBandRec], crossBandStates,
+            [I(10, Sword), I(1088, lantern)], null, true, false, tempBand0);
+        Assert.Equal(MatchKind.SetAside, crossBandOut[0].Kind);
+
+        // 7. When BOTH ordinary 96 and temp 97 exist simultaneously and match the witness, unswapped twins in 96 still attach.
+        var bothLiveStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring), (1088, bow)),
+        };
+        MatchRecord[] bothLiveRecs =
+        [
+            new(1024, Ring.Stable, 1),
+            new(1025, Ring.Stable, 1),
+        ];
+        Assert.All(InstanceMatcher.Match(bothLiveRecs, bothLiveStates,
+            [I(10, Sword), I(1024, Ring), I(1025, Ring), I(1088, bow)], null, true, false, bothHalfBand0),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+    }
+
+    [Fact]
+    public void PartnerHalfBandRematerializationAndUnwitnessedStorageSlotNeverAttachToWrongItem()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var bow = Rec.Of(Rec.Bow, level: 8);
+        var ordBand0 = new HashSet<int> { LoadOrder.LinkGroup(1024) };                     // ordinary 96 active, temp 97 inactive
+        var tempBand0 = new HashSet<int> { LoadOrder.LinkGroup(1088) };                    // temp 97 active, ordinary 96 inactive
+        var bothHalfBand0 = new HashSet<int> { LoadOrder.LinkGroup(1024), LoadOrder.LinkGroup(1088) };
+        var parkedAll = new HashSet<int>();
+
+        // 1. Temp 1088 slot reuse with ordinary 1024 look-alike:
+        // Save1: temp 97 (1088: LanternA). Save2: vanilla (11: LanternA) + ordinary 96 (1024: untagged LanternB).
+        // Later LanternA is removed offline and parked Band 0 releases LanternB into temp 97 slot 1088.
+        // Both Vouched (settled) and PossibleFiles (with unsettled join), under {97} or {96, 97}, MUST SetAside!
+        var tempReuseStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1088, lantern)),
+            [2] = Saw(true, (10, Sword), (11, lantern), (1024, lantern)),
+        };
+        var tempReuseRec = new MatchRecord(11, lantern.Stable, 2, Alt: [(1, 1088)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([tempReuseRec], tempReuseStates, [I(10, Sword), I(1088, lantern)], null, true, false, tempBand0)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([tempReuseRec], tempReuseStates, [I(10, Sword), I(1088, lantern)], null, true, false, bothHalfBand0)[0].Kind);
+
+        var tempReuseUnsettledStates = new Dictionary<uint, Witness>(tempReuseStates)
+        {
+            [0x80000001] = Saw(false, (10, Sword), (1088, lantern)),
+        };
+        var tempReuseUnsettledRec = new MatchRecord(11, lantern.Stable, 2, Alt: [(0x80000001, 1088), (1, 1088)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([tempReuseUnsettledRec], tempReuseUnsettledStates, [I(10, Sword), I(1088, lantern)], null, true, false, tempBand0)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([tempReuseUnsettledRec], tempReuseUnsettledStates, [I(10, Sword), I(1088, lantern)], null, true, false, bothHalfBand0)[0].Kind);
+
+        // 2. Reverse direction: ordinary 1024 slot reuse with temp 1088 look-alike when record was absent (-1) at Save2.
+        var ordReuseStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1088, lantern)),
+        };
+        var ordReuseRec = new MatchRecord(1024, lantern.Stable, 1, Alt: [(2, -1)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([ordReuseRec], ordReuseStates, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([ordReuseRec], ordReuseStates, [I(10, Sword), I(1024, lantern)], null, true, false, bothHalfBand0)[0].Kind);
+
+        var ordReuseUnsettledStates = new Dictionary<uint, Witness>(ordReuseStates)
+        {
+            [0x80000001] = Saw(false, (10, Sword), (1024, lantern)),
+        };
+        var ordReuseUnsettledRec = new MatchRecord(1024, lantern.Stable, 1, Alt: [(0x80000001, 1024), (2, -1)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([ordReuseUnsettledRec], ordReuseUnsettledStates, [I(10, Sword), I(1024, lantern)], null, true, false, bothHalfBand0)[0].Kind);
+
+        // 3. Swapped twin rings across half-bands: Save1 had temp 97 (1088: Ring2, 1089: Ring1), Save2 had ordinary 96
+        // (1024: Ring1, 1025: Ring2). Live ordinary 96 (1024, 1025) could have re-materialized from Save1 -> SetAside!
+        var crossHalfSwapStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1088, Ring), (1089, Ring)),
+            [2] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring)),
+        };
+        MatchRecord[] crossHalfSwapRecs =
+        [
+            new(1024, Ring.Stable, 2, Alt: [(1, 1089)]),
+            new(1025, Ring.Stable, 2, Alt: [(1, 1088)]),
+        ];
+        Assert.All(InstanceMatcher.Match(crossHalfSwapRecs, crossHalfSwapStates,
+            [I(10, Sword), I(1024, Ring), I(1025, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+
+        // 4. Legitimate sole item moved across half-bands with no look-alikes still attaches cleanly in both directions.
+        var soleHalfStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1088, lantern)),
+            [2] = Saw(true, (10, Sword), (1024, lantern)),
+        };
+        var soleToOrd = new MatchRecord(1024, lantern.Stable, 2, Alt: [(1, 1088)]);
+        Assert.Equal(MatchKind.AttachExact,
+            InstanceMatcher.Match([soleToOrd], soleHalfStates, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+        var soleToTemp = new MatchRecord(1088, lantern.Stable, 1, Alt: [(2, 1024)]);
+        Assert.Equal(MatchKind.AttachExact,
+            InstanceMatcher.Match([soleToTemp], soleHalfStates, [I(10, Sword), I(1088, lantern)], null, true, false, tempBand0)[0].Kind);
+
+        // 5. Seen == 0 with r.Slot in storage (1024, e.g. ParkLeft after item returned from a world chest into Band 0)
+        // and Alt holding an earlier vanilla observation (11):
+        // (a) Band 0 disabled -> Rule 2 must SetAside, NEVER attach to an unrelated vanilla look-alike (slot 11 or 12)!
+        // (b) Band 0 active & changed (empty instead of Bow) -> Vouched vanillaSame fallback must NOT vouch slot 11 when
+        //     Save2 had an absent-record look-alike; PossibleFiles must keep Save2 (InvolvesStorage includes r.Slot)!
+        // (c) Band 0 temp 97 active with sole returned item at 1088 -> legitimate partner return still attaches (AttachMoved)!
+        var unseenStorageStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (1024, bow)),
+        };
+        var unseenStorageRec = new MatchRecord(1024, lantern.Stable, 0, Alt: [(1, 11), (2, -1)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([unseenStorageRec], unseenStorageStates, [I(10, Sword), I(12, lantern)], null, true, false, parkedAll)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([unseenStorageRec], unseenStorageStates, [I(10, Sword), I(11, lantern)], null, true, false, parkedAll)[0].Kind);
+
+        var unseenLookAlikeStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow)),
+        };
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(unseenStorageRec, unseenStorageStates, [I(10, Sword), I(11, lantern)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([unseenStorageRec], unseenLookAlikeStates, [I(10, Sword), I(11, lantern)], null, true, false, ordBand0)[0].Kind);
+        var unseenLookAlikeUnsettled = new Dictionary<uint, Witness>(unseenLookAlikeStates)
+        {
+            [0x80000001] = Saw(false, (10, Sword), (11, lantern), (1024, bow)),
+        };
+        var unseenLookAlikeUnsettledRec = new MatchRecord(1024, lantern.Stable, 0, Alt: [(0x80000001, 11), (1, 11), (2, -1)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([unseenLookAlikeUnsettledRec], unseenLookAlikeUnsettled, [I(10, Sword), I(11, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        var unseenPartnerReturn = InstanceMatcher.Match([unseenStorageRec], unseenStorageStates,
+            [I(10, Sword), I(1088, lantern)], null, true, false, tempBand0);
+        Assert.Equal(MatchKind.AttachMoved, unseenPartnerReturn[0].Kind);
+        Assert.Equal(1, unseenPartnerReturn[0].Item);
+    }
+
+    [Fact]
+    public void ActiveStorageUnwitnessedSlotCrossDomainAndBandShrinkNeverAttachToWrongItem()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var bow = Rec.Of(Rec.Bow, level: 8);
+        var ordBand0 = new HashSet<int> { LoadOrder.LinkGroup(1024) };
+        var bothBands = new HashSet<int> { LoadOrder.LinkGroup(1024), LoadOrder.LinkGroup(1152) };
+
+        // 1. Seen == 0 with r.Slot (1025) in ACTIVE Band 0 while Band 0 still holds (1024, bow) matching Save1:
+        //    Vouched (same.Count > 0) must return No, OnlyTrusted must Park (not attach to vanilla 11), and
+        //    PossibleFiles must keep Save2's absent-record look-alike (12, lantern) -> SetAside!
+        var unseenActiveStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow)),
+        };
+        var unseenActiveRec = new MatchRecord(1025, lantern.Stable, 0, Alt: [(1, 11), (2, -1)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(unseenActiveRec, unseenActiveStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([unseenActiveRec], unseenActiveStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        var unseenOnlyTrusted = unseenActiveRec with { OnlyTrusted = true };
+        Assert.Equal(MatchKind.Parked,
+            InstanceMatcher.Match([unseenOnlyTrusted], unseenActiveStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        var unseenActiveUnsettled = new Dictionary<uint, Witness>(unseenActiveStates)
+        {
+            [0x80000001] = Saw(false, (10, Sword), (11, lantern), (1024, bow)),
+        };
+        var unseenActiveUnsettledRec = new MatchRecord(1025, lantern.Stable, 0, Alt: [(0x80000001, 11), (1, 11), (2, -1)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([unseenActiveUnsettledRec], unseenActiveUnsettled, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        // Storage-target variant (r.Slot in active Band 1 = 1152, older Alt in Band 0 = 1024): must also SetAside.
+        var unseenCrossBandStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (1024, Helm), (1025, lantern)),
+        };
+        var unseenCrossBandRec = new MatchRecord(1152, lantern.Stable, 0, Alt: [(1, 1024), (2, -1)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(unseenCrossBandRec, unseenCrossBandStates, [I(10, Sword), I(1024, lantern)], null, false, bothBands).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([unseenCrossBandRec], unseenCrossBandStates, [I(10, Sword), I(1024, lantern)], null, true, false, bothBands)[0].Kind);
+        // Legitimate sole Seen == 0 record returning to its own active storage slot 1025 (no look-alikes) attaches.
+        var unseenSoleStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (1024, bow)),
+        };
+        Assert.Equal(MatchKind.AttachExact,
+            InstanceMatcher.Match([unseenActiveRec], unseenSoleStates, [I(10, Sword), I(1024, bow), I(1025, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        // 2. Storage-latest (Seen != 0, r.Slot = 1025) must never vouch an older vanilla slot (11) or drop Save2 in
+        //    PossibleFiles when Band 0 is active without 1025 (e.g. overflow-parked or vanilla-hash paired to Save1).
+        var storageLatestStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)),
+        };
+        var storageLatestRec = new MatchRecord(1025, lantern.Stable, 2, Alt: [(1, 11)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(storageLatestRec, storageLatestStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([storageLatestRec], storageLatestStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        // Twin rings: Ring1 moved to storage 1025 at Save2 (StorageParked); player looted Ring3 at 257; Band 0 returns
+        // without 1025 -> Ring1 must NOT vouch 257 (Ring3)!
+        var movedRingStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (257, Ring), (258, Ring), (1024, bow)),
+            [2] = Saw(true, (258, Ring), (1024, bow), (1025, Ring)),
+        };
+        var movedRingRec = new MatchRecord(1025, Ring.Stable, 2, Alt: [(1, 257)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([movedRingRec], movedRingStates, [I(257, Ring), I(258, Ring), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        // Legitimate sole item moved vanilla 11 -> storage 1025 then rolled back to Save1 (no look-alikes) attaches.
+        var soleRollbackStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (1024, bow), (1025, lantern)),
+        };
+        var soleRollback = InstanceMatcher.Match([storageLatestRec], soleRollbackStates,
+            [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0);
+        Assert.Equal(MatchKind.AttachMoved, soleRollback[0].Kind);
+        Assert.Equal(1, soleRollback[0].Item);
+
+        // 3. Band 0 shrink/overflow (or rollback) where Save1 had (1024, LanternA) and Save2 had (1024, LanternB) +
+        //    (1025, LanternA) or (1025, Bow) with record absent: neither same-vanilla nor different-vanilla may attach!
+        var shrinkSameVanilla = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (1024, lantern), (1025, lantern)),
+        };
+        var shrinkRec = new MatchRecord(1025, lantern.Stable, 2, Alt: [(1, 1024)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(shrinkRec, shrinkSameVanilla, [I(10, Sword), I(1024, lantern)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([shrinkRec], shrinkSameVanilla, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        var shrinkAbsentSameVanilla = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (1024, lantern), (1025, bow)),
+        };
+        var shrinkAbsentRec = new MatchRecord(1024, lantern.Stable, 1, Alt: [(2, -1)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(shrinkAbsentRec, shrinkAbsentSameVanilla, [I(10, Sword), I(1024, lantern)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([shrinkAbsentRec], shrinkAbsentSameVanilla, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        var shrinkDiffVanilla = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, lantern), (1025, lantern)),
+        };
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(shrinkRec, shrinkDiffVanilla, [I(10, Sword), I(1024, lantern)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([shrinkRec], shrinkDiffVanilla, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        var shrinkTwinsSameVanilla = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring), (1026, Ring), (1027, Ring)),
+            [2] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring)),
+        };
+        MatchRecord[] shrinkTwinsRecs =
+        [
+            new(1024, Ring.Stable, 2, Alt: [(1, 1026)]),
+            new(1025, Ring.Stable, 2, Alt: [(1, 1027)]),
+        ];
+        Assert.All(InstanceMatcher.Match(shrinkTwinsRecs, shrinkTwinsSameVanilla,
+            [I(10, Sword), I(1024, Ring), I(1025, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.SetAside, x.Kind));
+
+        // Legitimate sole item moved 1024 -> 1025 within Band 0 while vanilla stayed unchanged still attaches!
+        var soleStorageMoveStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (1025, lantern)),
+        };
+        var soleStorageMoveRec = new MatchRecord(1025, lantern.Stable, 2, Alt: [(1, 1024)]);
+        Assert.Equal(MatchKind.AttachExact,
+            InstanceMatcher.Match([soleStorageMoveRec], soleStorageMoveStates, [I(10, Sword), I(1025, lantern)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.AttachMoved,
+            InstanceMatcher.Match([soleStorageMoveRec], soleStorageMoveStates, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+    }
+
+    [Fact]
+    public void StorageShrinkRemapStaleSeenAndBlindSavesNeverAttachToWrongItem()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var bow = Rec.Of(Rec.Bow, level: 8);
+        var ordBand0 = new HashSet<int> { LoadOrder.LinkGroup(1024) };
+        var tempBand0 = new HashSet<int> { LoadOrder.LinkGroup(1088) };
+        var parkedAll = new HashSet<int>();
+
+        // 1. Band shrink / overflow with DIFFERENT vanilla when record was absent (-1) at Save2 (including OnlyTrusted
+        //    and unsettled join), plus parked-entry slot remapping (Save2 had LanternB at 1025, remapped into 1024).
+        var shrinkAbsentDiffVanilla = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, lantern), (1025, bow)),
+        };
+        var shrinkAbsentRec = new MatchRecord(1024, lantern.Stable, 1, Alt: [(2, -1)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(shrinkAbsentRec, shrinkAbsentDiffVanilla, [I(10, Sword), I(1024, lantern)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([shrinkAbsentRec], shrinkAbsentDiffVanilla, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.Parked,
+            InstanceMatcher.Match([shrinkAbsentRec with { OnlyTrusted = true }], shrinkAbsentDiffVanilla, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        var shrinkAbsentUnsettled = new Dictionary<uint, Witness>(shrinkAbsentDiffVanilla)
+        {
+            [0x80000001] = Saw(false, (10, Sword), (1024, lantern)),
+        };
+        var shrinkAbsentUnsettledRec = new MatchRecord(1024, lantern.Stable, 1, Alt: [(0x80000001, 1024), (2, -1)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([shrinkAbsentUnsettledRec], shrinkAbsentUnsettled, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        var shrinkAbsentRemapped = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1025, lantern)),
+        };
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(shrinkAbsentRec, shrinkAbsentRemapped, [I(10, Sword), I(1024, lantern)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([shrinkAbsentRec], shrinkAbsentRemapped, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        // 2. Three-save band shrink in PossibleFiles: Save1 (1024:A), Save2 (1024:B, 1025:A), Save3 (1025:A).
+        //    Live (1024:B) after shrinking Save2 must keep Save2 in PossibleFiles -> SetAside!
+        var threeSaveShrink = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, lantern), (1025, lantern)),
+            [3] = Saw(true, (10, Sword), (12, bow), (1025, lantern)),
+        };
+        var threeSaveRec = new MatchRecord(1025, lantern.Stable, 3, Alt: [(1, 1024), (2, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([threeSaveRec], threeSaveShrink, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        // 3. Stale r.Seen in vanilla (11 or 257) while a strictly newer save in Alt moved the item into storage (1025):
+        //    must neither vouch the older vanilla slot nor drop Save2 in PossibleFiles (active or inactive Band 0).
+        var staleSeenStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)),
+        };
+        var staleSeenRec = new MatchRecord(11, lantern.Stable, 1, Alt: [(2, 1025)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(staleSeenRec, staleSeenStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSeenRec], staleSeenStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSeenRec], staleSeenStates, [I(10, Sword), I(11, lantern)], null, true, false, parkedAll)[0].Kind);
+
+        var staleSeenUnsettled = new Dictionary<uint, Witness>(staleSeenStates)
+        {
+            [0x80000001] = Saw(false, (10, Sword), (11, lantern), (1024, bow)),
+        };
+        var staleSeenUnsettledRec = new MatchRecord(11, lantern.Stable, 1, Alt: [(0x80000001, 11), (2, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSeenUnsettledRec], staleSeenUnsettled, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        var staleRingStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (257, Ring), (258, Ring), (1024, bow)),
+            [2] = Saw(true, (258, Ring), (1024, bow), (1025, Ring)),
+        };
+        var staleRingRec = new MatchRecord(257, Ring.Stable, 1, Alt: [(2, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleRingRec], staleRingStates, [I(257, Ring), I(258, Ring), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        // 3b. Stale r.Seen from a join witness (JoinIdBase | 1) while a newer save (2 < JoinIdBase) moved the item
+        //     into storage (1025): saves in a visit are strictly newer than the visit's join, so Vouched must defer
+        //     and PossibleFiles must keep Save 2 (both active and inactive Band 0, and for twin rings).
+        const uint join1 = InstanceMatcher.JoinIdBase | 1u;
+        var staleJoinStates = new Dictionary<uint, Witness>
+        {
+            [join1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)),
+        };
+        var staleJoinRec = new MatchRecord(11, lantern.Stable, join1, Alt: [(2, 1025)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(staleJoinRec, staleJoinStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleJoinRec], staleJoinStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleJoinRec], staleJoinStates, [I(10, Sword), I(11, lantern)], null, true, false, parkedAll)[0].Kind);
+
+        var staleJoinRingStates = new Dictionary<uint, Witness>
+        {
+            [join1] = Saw(true, (257, Ring), (258, Ring), (1024, bow)),
+            [2] = Saw(true, (258, Ring), (1024, bow), (1025, Ring)),
+        };
+        var staleJoinRingRec = new MatchRecord(257, Ring.Stable, join1, Alt: [(2, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleJoinRingRec], staleJoinRingStates, [I(257, Ring), I(258, Ring), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        // 3c. Reverse cross-domain without explicit Witness.Order: stale r.Seen from Save 1 (< JoinIdBase) while a
+        //     newer JoinIdBase | 2 witness (e.g. mid-visit StorageParked/StorageRestored) moved the item into storage
+        //     (1025). Without Order, cross-domain ids cannot prove JoinIdBase | 2 is older, so Vouched must defer and
+        //     PossibleFiles must keep JoinIdBase | 2 (never attach to a look-alike).
+        const uint join2 = InstanceMatcher.JoinIdBase | 2u;
+        var staleSaveVsJoin2States = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [join2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)),
+        };
+        var staleSaveVsJoin2Rec = new MatchRecord(11, lantern.Stable, 1, Alt: [(join2, 1025)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(staleSaveVsJoin2Rec, staleSaveVsJoin2States, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSaveVsJoin2Rec], staleSaveVsJoin2States, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSaveVsJoin2Rec], staleSaveVsJoin2States, [I(10, Sword), I(11, lantern)], null, true, false, parkedAll)[0].Kind);
+
+        var staleSaveVsJoin2Rings = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (257, Ring), (258, Ring), (1024, bow)),
+            [join2] = Saw(true, (258, Ring), (1024, bow), (1025, Ring)),
+        };
+        var staleSaveVsJoin2RingRec = new MatchRecord(257, Ring.Stable, 1, Alt: [(join2, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSaveVsJoin2RingRec], staleSaveVsJoin2Rings, [I(257, Ring), I(258, Ring), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        // 3d. Exact chronological ordering with Witness.Order across interleaved saves (< JoinIdBase) and join/storage
+        //     witnesses (>= JoinIdBase):
+        //     - Save 1 (Order=1) -> mid-visit StorageParked JoinIdBase | 2 (Order=2): moving Ring1 from storage 1024 to
+        //       backpack 11 (or storage 1024 -> 1025) before JoinIdBase | 2 must attach BOTH twin rings cleanly on
+        //       exact rejoin (Save 1 is older, not newer!).
+        var orderedMoveOutStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (12, Ring), (1024, Ring)) with { Order = 1 },
+            [join2] = Saw(true, (10, Sword), (11, Ring), (12, Ring)) with { Order = 2 },
+        };
+        MatchRecord[] orderedMoveOutRecs =
+        [
+            new(11, Ring.Stable, join2, Alt: [(1, 1024)]),
+            new(12, Ring.Stable, join2, Alt: [(1, 12)]),
+        ];
+        Assert.All(InstanceMatcher.Match(orderedMoveOutRecs, orderedMoveOutStates,
+                [I(10, Sword), I(11, Ring), I(12, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
+        var orderedMoveIntoStorageStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (257, Ring), (1025, Ring)) with { Order = 1 },
+            [join2] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring)) with { Order = 2 },
+        };
+        MatchRecord[] orderedMoveIntoStorageRecs =
+        [
+            new(1024, Ring.Stable, join2, Alt: [(1, 257)]),
+            new(1025, Ring.Stable, join2, Alt: [(1, 1025)]),
+        ];
+        Assert.All(InstanceMatcher.Match(orderedMoveIntoStorageRecs, orderedMoveIntoStorageStates,
+                [I(10, Sword), I(1024, Ring), I(1025, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
+        //     - PossibleFiles with Witness.Order drops older Save 1 (Order=1, had twin) when newer JoinIdBase | 2
+        //       (Order=2, twin & bow dropped) matches live items (otherwise R8's IsNewerObservation(1, join2)=true kept Save 1).
+        var orderedDroppedTwinStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, Ring), (1024, bow), (1025, Ring)) with { Order = 1 },
+            [join2] = Saw(true, (10, Helm), (1025, Ring)) with { Order = 2 },
+        };
+        var orderedDroppedTwinRec = new MatchRecord(1025, Ring.Stable, join2, Alt: [(1, 1025)]);
+        Assert.Equal([join2],
+            InstanceMatcher.PossibleFiles(orderedDroppedTwinRec, orderedDroppedTwinStates,
+                [I(10, Helm), I(1025, Ring)], asMade: true, world: false, ordBand0).Select(o => o.Seen).ToArray());
+        Assert.Equal(MatchKind.AttachExact,
+            InstanceMatcher.Match([orderedDroppedTwinRec], orderedDroppedTwinStates,
+                [I(10, Helm), I(1025, Ring)], null, true, false, ordBand0)[0].Kind);
+
+        //     - Reverse with Witness.Order: stale Save 1 (Order=1) vs newer JoinIdBase | 2 (Order=2) still defers and
+        //       sets aside; normal JoinIdBase | 1 (Order=1) -> Save 1 (Order=2) attaches both moved-out twins cleanly.
+        var orderedStaleSaveStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)) with { Order = 1 },
+            [join2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)) with { Order = 2 },
+        };
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(staleSaveVsJoin2Rec, orderedStaleSaveStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSaveVsJoin2Rec], orderedStaleSaveStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        var orderedJoinThenSaveStates = new Dictionary<uint, Witness>
+        {
+            [join1] = Saw(true, (10, Sword), (1024, Ring), (1026, Ring)) with { Order = 1 },
+            [1] = Saw(true, (10, Sword), (11, Ring), (12, Ring)) with { Order = 2 },
+        };
+        MatchRecord[] orderedJoinThenSaveRecs =
+        [
+            new(11, Ring.Stable, 1, Alt: [(join1, 1024)]),
+            new(12, Ring.Stable, 1, Alt: [(join1, 1026)]),
+        ];
+        Assert.All(InstanceMatcher.Match(orderedJoinThenSaveRecs, orderedJoinThenSaveStates,
+                [I(10, Sword), I(11, Ring), I(12, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
+        // 3e. Mixed legacy (Order=0) and ordered (Order>0) witnesses in one holder (both directions):
+        //     - Ordered candidate (Order>0) vs legacy baseline (Order=0): always potentially newer (true),
+        //       even in the same numeric domain with a smaller id, and cross-domain.
+        //     - Legacy candidate (Order=0) vs ordered baseline (Order>0): cross-domain and same-domain larger id
+        //       stay conservative (true), while same-domain smaller id (both order and id older) returns false.
+        var mixedOrderedCandidateStates = new Dictionary<uint, Witness>
+        {
+            [5] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),                                           // legacy Order=0
+            [2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)) with { Order = 1 },
+        };
+        var mixedOrderedCandidateRec = new MatchRecord(11, lantern.Stable, 5, Alt: [(2, 1025)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(mixedOrderedCandidateRec, mixedOrderedCandidateStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([mixedOrderedCandidateRec], mixedOrderedCandidateStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        var mixedOrderedCrossDomainStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),                                           // legacy Order=0 (baseline)
+            [join2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)) with { Order = 1 }, // ordered candidate
+        };
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(staleSaveVsJoin2Rec, mixedOrderedCrossDomainStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSaveVsJoin2Rec], mixedOrderedCrossDomainStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        // Reverse direction: legacy candidate (Order=0) vs ordered baseline (Order>0), cross-domain (true -> Vouch.No / SetAside)
+        var mixedLegacyCandCrossStates = new Dictionary<uint, Witness>
+        {
+            [join2] = Saw(true, (10, Sword), (11, lantern), (1024, bow)) with { Order = 1 },                    // ordered baseline
+            [1] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)),              // legacy Order=0 candidate
+        };
+        var mixedLegacyCandCrossRec = new MatchRecord(11, lantern.Stable, join2, Alt: [(1, 1025)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(mixedLegacyCandCrossRec, mixedLegacyCandCrossStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([mixedLegacyCandCrossRec], mixedLegacyCandCrossStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        // Reverse direction: legacy candidate (Order=0) vs ordered baseline (Order>0), same-domain larger id (5 > 2 -> true -> Vouch.No / SetAside)
+        var mixedLegacyCandLargerStates = new Dictionary<uint, Witness>
+        {
+            [2] = Saw(true, (10, Sword), (11, lantern), (1024, bow)) with { Order = 1 },                        // ordered baseline
+            [5] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)),              // legacy Order=0 candidate (5 > 2)
+        };
+        var mixedLegacyCandLargerRec = new MatchRecord(11, lantern.Stable, 2, Alt: [(5, 1025)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(mixedLegacyCandLargerRec, mixedLegacyCandLargerStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([mixedLegacyCandLargerRec], mixedLegacyCandLargerStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        // Reverse direction: legacy candidate (Order=0) vs ordered baseline (Order>0), same-domain smaller id (1 < 5 -> false -> attaches cleanly)
+        var mixedLegacyCandOlderStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (12, Ring), (1024, Ring)),                                             // legacy Order=0 older save
+            [5] = Saw(true, (10, Sword), (11, Ring), (12, Ring)) with { Order = 1 },                            // newer ordered save (baseline)
+        };
+        MatchRecord[] mixedLegacyCandOlderRecs =
+        [
+            new(11, Ring.Stable, 5, Alt: [(1, 1024)]),
+            new(12, Ring.Stable, 5, Alt: [(1, 12)]),
+        ];
+        Assert.All(InstanceMatcher.Match(mixedLegacyCandOlderRecs, mixedLegacyCandOlderStates,
+                [I(10, Sword), I(11, Ring), I(12, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
+        // 4. Blind/unlisted save involving storage must never attach via Rule 2 (active band shrink, cross-domain
+        //    vanilla look-alike, partner temp return, or vanilla blind save with storage look-alike).
+        var blindStorageStates = new Dictionary<uint, Witness> { [1] = Saw(true, (10, Sword), (1024, lantern)) };
+        var blindStorageRec = new MatchRecord(1024, lantern.Stable, 1, Alt: [(99, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([blindStorageRec], blindStorageStates, [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([blindStorageRec], blindStorageStates, [I(10, Sword), I(1088, lantern)], null, true, false, tempBand0)[0].Kind);
+
+        var blindCrossStates = new Dictionary<uint, Witness> { [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)) };
+        var blindCrossRec = new MatchRecord(11, lantern.Stable, 1, Alt: [(99, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([blindCrossRec], blindCrossStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        var blindVanillaToStorageRec = new MatchRecord(11, lantern.Stable, 1, Alt: [(99, 11)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([blindVanillaToStorageRec], blindCrossStates, [I(10, Sword), I(1024, bow), I(1025, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        // 5. Normal-flow non-regressions:
+        //    (a) OnlyTrusted clean rollback to Save1 when Save2 had no look-alike in Band 0 still attaches.
+        var cleanRollbackStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm)),
+        };
+        Assert.Equal(MatchKind.AttachExact,
+            InstanceMatcher.Match([shrinkAbsentRec with { OnlyTrusted = true }], cleanRollbackStates,
+                [I(10, Sword), I(1024, lantern)], null, true, false, ordBand0)[0].Kind);
+
+        //    (b) Twin ring legitimately moved from vanilla 257 into Band 0 slot 1024 alongside Ring2 at 1025 still attaches.
+        var moveIntoStorageTwinStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (257, Ring), (1025, Ring)),
+            [2] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring)),
+        };
+        MatchRecord[] movedIntoTwins =
+        [
+            new(1024, Ring.Stable, 2, Alt: [(1, 257)]),
+            new(1025, Ring.Stable, 2, Alt: [(1, 1025)]),
+        ];
+        Assert.All(InstanceMatcher.Match(movedIntoTwins, moveIntoStorageTwinStates,
+            [I(10, Sword), I(1024, Ring), I(1025, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
+        //    (c) Pure vanilla blind save (unrelated Bow in storage) still attaches via Rule 2.
+        Assert.Equal(MatchKind.AttachExact,
+            InstanceMatcher.Match([blindVanillaToStorageRec], blindCrossStates,
+                [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+    }
+
+    // ---- Per-fingerprint cross-link look-alike scoping (Task 1D, 0.2.0-dev.33.11) ----
+
+    [Fact]
+    public void CrossLinkIdenticalLookAlikesExcludeOnlyTheirOwnFingerprintNotUnrelatedTwins()
+    {
+        // RuinousRaccoon's exact geometry: twin rings in worn Link 1 (slots 266 & 267) plus two identical consumables/
+        // full-durability items in two other link groups (backpack slot 10 + worn Link 0 slot 256).
+        var consumable = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0);
+        var fullSword = Rec.Of(Rec.Sword, level: 10, durability: 200, durabilityMax: 200);
+        List<(int Slot, uint Id, InstanceFields Fields)> join =
+        [
+            (256, 12555u, consumable),          // link 0
+            (257, 12556u, fullSword),           // link 0
+            (266, 12557u, Ring),                // link 1 (twin ring #1)
+            (267, 12558u, Ring),                // link 1 (twin ring #2)
+            (10, 12559u, consumable),           // backpack (cross-link look-alike #1)
+            (11, 12560u, fullSword),            // backpack (cross-link look-alike #2)
+        ];
+
+        Assert.True(LoadOrder.AsMadeByLinks(join, out var why, out var cross), why);
+        Assert.Contains("cross-link look-alikes excluded from slot match", why);
+        Assert.Contains(consumable.Stable, cross);
+        Assert.Contains(fullSword.Stable, cross);
+        Assert.DoesNotContain(Ring.Stable, cross);
+
+        // Matching with crossGroupLookAlikes: BOTH twin rings attach cleanly via Rule 1, while the cross-link swords
+        // and consumables do NOT use Rule 1 and are set aside (zero wrong-item attachments).
+        var live = join.Select(x => I(x.Slot, x.Fields)).ToArray();
+        var states = W(1, join.Select(x => (x.Slot, x.Fields)).ToArray());
+        MatchRecord[] recs =
+        [
+            R(266, Ring, seen: 1),
+            R(267, Ring, seen: 1),
+            R(257, fullSword, seen: 1),
+            R(11, fullSword, seen: 1),
+            R(256, consumable, seen: 1, onlyTrusted: true),
+        ];
+
+        var outcomes = InstanceMatcher.Match(recs, states, live, null, asMade: true, world: false, crossGroupLookAlikes: cross);
+        Assert.Equal((MatchKind.AttachExact, 2), (outcomes[0].Kind, outcomes[0].Item));   // Ring@266
+        Assert.Equal((MatchKind.AttachExact, 3), (outcomes[1].Kind, outcomes[1].Item));   // Ring@267
+        Assert.Equal(MatchKind.SetAside, outcomes[2].Kind);                               // Sword@257 (cross-link!)
+        Assert.Equal(MatchKind.SetAside, outcomes[3].Kind);                               // Sword@11 (cross-link!)
+        Assert.Contains("across links", outcomes[2].Reason);
+        Assert.Equal(MatchKind.Parked, outcomes[4].Kind);                                 // OnlyTrusted cross-link!
+        Assert.Contains("another link", outcomes[4].Reason);
+    }
+
+    [Fact]
+    public void CrossLinkLookAlikesWithDifferingDurabilityOrFuelFailWholeHolderAsMade()
+    {
+        // Witness-aliasing attack defense: Save 1 has (256: Sword 100, 10: Sword 50, 266: RingA, 267: RingB),
+        // Save 2 swaps both (256: Sword 50, 10: Sword 100, 266: RingB, 267: RingA). Swapping the two Swords between
+        // 1-item links passes Checks 1-3 and flips SameAsWitness from Save 1 to Save 2!
+        var fullSword = Rec.Of(Rec.Sword, level: 10, durability: 100, durabilityMax: 100);
+        var wornSword = Rec.Of(Rec.Sword, level: 10, durability: 50, durabilityMax: 100);
+        var nearToleranceSword = Rec.Of(Rec.Sword, level: 10, durability: 999, durabilityMax: 1000);
+        var fullThousandSword = Rec.Of(Rec.Sword, level: 10, durability: 1000, durabilityMax: 1000);
+        var diffMaxSword = Rec.Of(Rec.Sword, level: 10, durability: 100, durabilityMax: 200);
+        var fullLantern = Rec.Of(Rec.Can, level: 7, durability: 0, durabilityMax: 0, fuel: 100, fuelMax: 100);
+        var halfLantern = Rec.Of(Rec.Can, level: 7, durability: 0, durabilityMax: 0, fuel: 50, fuelMax: 100);
+        var diffFuelMax = Rec.Of(Rec.Can, level: 7, durability: 0, durabilityMax: 0, fuel: 100, fuelMax: 200);
+
+        // 1. Differing durability across links fails whole holder.
+        List<(int Slot, uint Id, InstanceFields Fields)> diffDur =
+        [
+            (256, 500u, fullSword),
+            (266, 501u, Ring),
+            (267, 502u, Ring),
+            (10, 503u, wornSword),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(diffDur, out var why, out var cross));
+        Assert.Contains("differing durability/fuel", why);
+        Assert.Empty(cross);
+
+        // 2. Even within RatioTolerance (999/1000 vs 1000/1000 -> diff 0.001 <= 0.002), exact equality rejects it!
+        List<(int Slot, uint Id, InstanceFields Fields)> nearTol =
+        [
+            (256, 500u, fullThousandSword),
+            (266, 501u, Ring),
+            (267, 502u, Ring),
+            (10, 503u, nearToleranceSword),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(nearTol, out why, out cross));
+        Assert.Contains("differing durability/fuel", why);
+        Assert.Empty(cross);
+
+        // 3. Differing DurabilityMax fails whole holder.
+        List<(int Slot, uint Id, InstanceFields Fields)> diffMax =
+        [
+            (256, 500u, fullSword),
+            (10, 501u, diffMaxSword),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(diffMax, out _, out cross));
+        Assert.Empty(cross);
+
+        // 4. Differing Fuel and FuelMax fail whole holder.
+        Assert.False(LoadOrder.AsMadeByLinks([(256, 500u, fullLantern), (10, 501u, halfLantern)], out _, out _));
+        Assert.False(LoadOrder.AsMadeByLinks([(256, 500u, fullLantern), (10, 501u, diffFuelMax)], out _, out _));
+
+        // 5. Third item in the same group with differing durability also fails whole holder (prevents 3-item rotation).
+        List<(int Slot, uint Id, InstanceFields Fields)> thirdDiff =
+        [
+            (256, 500u, fullSword),
+            (10, 501u, fullSword),
+            (11, 502u, wornSword),
+            (266, 503u, Ring),
+            (267, 504u, Ring),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(thirdDiff, out _, out cross));
+        Assert.Empty(cross);
+    }
+
+    [Fact]
+    public void CrossLinkPossibleFilesTreatsExcludedFingerprintAsNotAsMadeAndJoinWitnessAsUnsettled()
+    {
+        var consumable = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0);
+
+        // 1. Even if a caller passes a fingerprint in crossGroupLookAlikes with a single live item (e.g. partial view),
+        //    PossibleFiles must treat asMade as false for that fingerprint and keep the older twin-bearing save!
+        var states = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (256, consumable), (10, consumable), (266, Ring), (267, Ring)),
+            [2] = Saw(true, (256, consumable), (266, Ring), (267, Ring)),
+        };
+        var rec = new MatchRecord(256, consumable.Stable, 2, Alt: [(1, 256)]);
+        var cross = new HashSet<StableFingerprint> { consumable.Stable };
+        var outcomes = InstanceMatcher.Match([rec], states, [I(256, consumable), I(266, Ring), I(267, Ring)],
+            null, asMade: true, world: false, crossGroupLookAlikes: cross);
+        Assert.Equal(MatchKind.SetAside, outcomes[0].Kind);
+
+        // 2. Per-fingerprint settledness on a JoinIdBase witness: join1 had cross-group consumables (slots 10 & 256)
+        //    plus single-group twin rings (266 & 267). On a later rejoin with ONLY slot 256 consumable left (Save2),
+        //    join1 stays settled for Ring (attaches via Rule 1) and unsettled for consumable (kept in PossibleFiles -> SetAside).
+        var joinStates = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(true, (10, consumable), (256, consumable), (266, Ring), (267, Ring)),
+            [2] = Saw(true, (256, consumable), (266, Ring), (267, Ring)),
+        };
+        MatchRecord[] recs =
+        [
+            new(266, Ring.Stable, 2, Alt: [(0x80000001, 266)]),
+            new(267, Ring.Stable, 2, Alt: [(0x80000001, 267)]),
+            new(256, consumable.Stable, 2, Alt: [(0x80000001, 256)]),
+        ];
+        var live = new[] { I(256, consumable), I(266, Ring), I(267, Ring) };
+        var res = InstanceMatcher.Match(recs, joinStates, live, null, asMade: true, world: false);
+        Assert.Equal((MatchKind.AttachExact, 1), (res[0].Kind, res[0].Item));   // Ring@266
+        Assert.Equal((MatchKind.AttachExact, 2), (res[1].Kind, res[1].Item));   // Ring@267
+        Assert.Equal(MatchKind.SetAside, res[2].Kind);                          // consumable@256 unsettled at join1!
+    }
+
+    [Fact]
+    public void CombinedTwinRingsPlayerStorageAndCrossLinkDuplicatesAttachRingsAndStorage()
+    {
+        // Combined case: twin rings in worn Link 1 (266, 267) + Kiln player storage item at 1024 (storage 0, holder 12960)
+        // + identical consumables across backpack (10) & worn Link 0 (256) + identical bows across backpack (11) & storage (1025).
+        var lantern = Rec.Of(Rec.Can, level: 7, fuel: 80, fuelMax: 100);
+        var consumable = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0);
+        var bow = Rec.Of(Rec.Bow, level: 9, durability: 150, durabilityMax: 150);
+        var holders = new Dictionary<int, EntityId> { [LoadOrder.LinkGroup(1024)] = new(12960) };
+        var active = new HashSet<int> { LoadOrder.LinkGroup(1024) };
+
+        List<(int Slot, uint Id, InstanceFields Fields)> join =
+        [
+            (256, 12555u, consumable),          // link 0
+            (266, 12556u, Ring),                // link 1 (twin ring #1)
+            (267, 12557u, Ring),                // link 1 (twin ring #2)
+            (10, 12558u, consumable),           // backpack
+            (11, 12559u, bow),                  // backpack
+            (1024, 12962u, lantern),            // storage 0 (restored >400 ids later)
+            (1025, 12963u, bow),                // storage 0 (cross-link duplicate of backpack bow)
+        ];
+
+        Assert.True(LoadOrder.AsMadeByLinks(join, out var why, out var cross, holders), why);
+        Assert.Contains(consumable.Stable, cross);
+        Assert.Contains(bow.Stable, cross);
+        Assert.DoesNotContain(Ring.Stable, cross);
+        Assert.DoesNotContain(lantern.Stable, cross);
+
+        var live = join.Select(x => I(x.Slot, x.Fields)).ToArray();
+        var states = W(1, join.Select(x => (x.Slot, x.Fields)).ToArray());
+        MatchRecord[] recs =
+        [
+            R(266, Ring, seen: 1),
+            R(267, Ring, seen: 1),
+            R(1024, lantern, seen: 1),
+            R(1025, bow, seen: 1),
+        ];
+
+        var outcomes = InstanceMatcher.Match(recs, states, live, null, asMade: true, world: false,
+            activeStorageGroups: active, crossGroupLookAlikes: cross);
+        Assert.Equal((MatchKind.AttachExact, 1), (outcomes[0].Kind, outcomes[0].Item));   // Ring@266
+        Assert.Equal((MatchKind.AttachExact, 2), (outcomes[1].Kind, outcomes[1].Item));   // Ring@267
+        Assert.Equal((MatchKind.AttachExact, 5), (outcomes[2].Kind, outcomes[2].Item));   // Lantern@1024
+        Assert.Equal(MatchKind.SetAside, outcomes[3].Kind);                               // Bow@1025 (cross-link!)
+    }
+
+    [Fact]
+    public void CrossLinkLookAlikeWhyLogIsBoundedWhenManyFingerprintsAndSlotsSpanLinks()
+    {
+        // 10 distinct cross-group fingerprints (8 worn slots + 8 backpack slots + 2 extra in link 1) plus one
+        // fingerprint spanning 10 slots across links: crossGroupLookAlikes must contain ALL 10 fingerprints,
+        // while the diagnostic why string stays bounded with "+N more" summaries instead of dumping everything.
+        var join = new List<(int Slot, uint Id, InstanceFields Fields)>();
+        uint id = 5000;
+        var expected = new List<StableFingerprint>();
+        for (var k = 0; k < 10; k++)
+        {
+            var f = Rec.Of(new ItemId((uint)(700 + k)), level: 1, durability: 100, durabilityMax: 100);
+            expected.Add(f.Stable);
+            // Put one in worn links (256 + k: spans link 0 and link 1)
+            join.Add((256 + k, id++, f));
+        }
+        // Add 10 backpack copies of fingerprint 0 (total 11 slots across links for fp0) plus 1 each for 1..9
+        for (var s = 0; s < 10; s++)
+            join.Add((s, id++, Rec.Of(new ItemId(700u), level: 1, durability: 100, durabilityMax: 100)));
+        for (var k = 1; k < 10; k++)
+            join.Add((10 + k, id++, Rec.Of(new ItemId((uint)(700 + k)), level: 1, durability: 100, durabilityMax: 100)));
+
+        Assert.True(LoadOrder.AsMadeByLinks(join, out var why, out var cross), why);
+        Assert.Equal(10, cross.Count);
+        foreach (var fp in expected) Assert.Contains(fp, cross);
+        Assert.Contains("and 6 more", why);
+        Assert.Contains("+3 more", why); // 11 slots capped at 8 (+3 more)
+
+        // Differing durability with 11 slots across links also bounds its slot list in why.
+        join[^1] = (19, id - 1, Rec.Of(new ItemId(700u), level: 1, durability: 50, durabilityMax: 100));
+        // Replace slot 19's item with fp0 (now 12 slots for fp0 with differing durability)
+        Assert.False(LoadOrder.AsMadeByLinks(join, out var failWhy, out var failCross));
+        Assert.Empty(failCross);
+        Assert.Contains("differing durability/fuel", failWhy);
+        Assert.Contains("+4 more", failWhy); // 12 slots capped at 8 (+4 more)
+
+        // One fingerprint spanning 6 distinct link groups (backpack + worn links 0..4) bounds its group list at 4 (+2 more).
+        var sixGroups = new List<(int Slot, uint Id, InstanceFields Fields)>
+        {
+            (256, 6000u, Ring), (264, 6001u, Ring), (272, 6002u, Ring),
+            (280, 6003u, Ring), (288, 6004u, Ring), (0, 6005u, Ring),
+        };
+        Assert.True(LoadOrder.AsMadeByLinks(sixGroups, out var groupWhy, out var groupCross), groupWhy);
+        Assert.Single(groupCross, Ring.Stable);
+        Assert.Contains("+2 more", groupWhy); // 6 groups capped at 4 (+2 more)
+    }
+
+    [Fact]
+    public void CrossLinkJoinWitnessTransitionsBothDirectionsStaySafe()
+    {
+        var fullSword = Rec.Of(Rec.Sword, level: 10, durability: 100, durabilityMax: 100);
+        var wornSword = Rec.Of(Rec.Sword, level: 10, durability: 50, durabilityMax: 100);
+        var bow = Rec.Of(Rec.Bow, level: 5, durability: 100, durabilityMax: 100);
+        var wornBow = Rec.Of(Rec.Bow, level: 5, durability: 40, durabilityMax: 100);
+        const uint join1 = InstanceMatcher.JoinIdBase | 1u;
+
+        // Direction 1: join1 has X single-group (Settled = true), Save 2 has X cross-group (slots 256 & 10).
+        var dir1States = new Dictionary<uint, Witness>
+        {
+            [join1] = Saw(true, (256, fullSword), (266, Ring), (267, Ring)),
+            [2] = Saw(true, (256, fullSword), (10, fullSword), (266, Ring), (267, Ring)),
+        };
+        MatchRecord[] dir1Recs =
+        [
+            new(256, fullSword.Stable, 2, Alt: [(join1, 256)]),
+            new(266, Ring.Stable, 2, Alt: [(join1, 266)]),
+            new(267, Ring.Stable, 2, Alt: [(join1, 267)]),
+        ];
+        // Live brings Save 2 (cross-group X): X must NOT attach via join1 or Save 2, while twin rings attach.
+        var dir1LiveCross = new[] { I(256, fullSword), I(10, fullSword), I(266, Ring), I(267, Ring) };
+        var dir1CrossSet = new HashSet<StableFingerprint> { fullSword.Stable };
+        var dir1Res = InstanceMatcher.Match(dir1Recs, dir1States, dir1LiveCross, null, asMade: true, world: false,
+            crossGroupLookAlikes: dir1CrossSet);
+        Assert.Equal(MatchKind.SetAside, dir1Res[0].Kind);
+        Assert.Equal((MatchKind.AttachExact, 2), (dir1Res[1].Kind, dir1Res[1].Item));
+        Assert.Equal((MatchKind.AttachExact, 3), (dir1Res[2].Kind, dir1Res[2].Item));
+        // Live brings join1 (single-group X): X was single-group at join1 AND now -> safe to attach!
+        var dir1LiveSingle = new[] { I(256, fullSword), I(266, Ring), I(267, Ring) };
+        var dir1SingleRes = InstanceMatcher.Match(dir1Recs, dir1States, dir1LiveSingle, null, asMade: true, world: false);
+        Assert.Equal((MatchKind.AttachExact, 0), (dir1SingleRes[0].Kind, dir1SingleRes[0].Item));
+
+        // Mixed cross-group fingerprints: identical Y (Sword) + differing Z (Bow) -> whole holder AsMadeByLinks = false.
+        List<(int Slot, uint Id, InstanceFields Fields)> mixed =
+        [
+            (256, 100u, fullSword),
+            (257, 101u, bow),
+            (266, 102u, Ring),
+            (267, 103u, Ring),
+            (10, 104u, fullSword),
+            (11, 105u, wornBow),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(mixed, out var mixedWhy, out var mixedCross));
+        Assert.Contains("differing durability/fuel", mixedWhy);
+        Assert.Empty(mixedCross);
+
+        // Direction 3: join1 had Y identical cross-group + twin rings R; Save 2 has Y worn down (differing dur)
+        // and swapped rings R. Live with Save 2 fails whole-holder AsMadeByLinks (rings set aside); live with join1
+        // passes AsMadeByLinks with cross={Y} and attaches rings cleanly to join1's slots!
+        var dir3States = new Dictionary<uint, Witness>
+        {
+            [join1] = Saw(true, (256, fullSword), (10, fullSword), (266, Ring), (267, Ring)),
+            [2] = Saw(true, (256, wornSword), (10, fullSword), (266, Ring), (267, Ring)),
+        };
+        MatchRecord[] dir3Rings =
+        [
+            new(267, Ring.Stable, 2, Alt: [(join1, 266)]), // Ring A: 266 at join1 -> 267 at Save 2
+            new(266, Ring.Stable, 2, Alt: [(join1, 267)]), // Ring B: 267 at join1 -> 266 at Save 2
+        ];
+        // Live = join1 (identical swords): attaches Ring A -> 266, Ring B -> 267!
+        List<(int Slot, uint Id, InstanceFields Fields)> liveJoin1 =
+            [(256, 200u, fullSword), (266, 201u, Ring), (267, 202u, Ring), (10, 203u, fullSword)];
+        Assert.True(LoadOrder.AsMadeByLinks(liveJoin1, out _, out var crossJoin1));
+        var rJoin1 = InstanceMatcher.Match(dir3Rings, dir3States, liveJoin1.Select(x => I(x.Slot, x.Fields)).ToArray(),
+            null, asMade: true, world: false, crossGroupLookAlikes: crossJoin1);
+        Assert.Equal((MatchKind.AttachExact, 1), (rJoin1[0].Kind, rJoin1[0].Item)); // Ring A -> 266
+        Assert.Equal((MatchKind.AttachExact, 2), (rJoin1[1].Kind, rJoin1[1].Item)); // Ring B -> 267
+
+        // Live = Save 2 (differing swords): AsMadeByLinks = false -> both rings set aside!
+        List<(int Slot, uint Id, InstanceFields Fields)> liveSave2 =
+            [(256, 200u, wornSword), (266, 201u, Ring), (267, 202u, Ring), (10, 203u, fullSword)];
+        Assert.False(LoadOrder.AsMadeByLinks(liveSave2, out _, out var crossSave2));
+        var rSave2 = InstanceMatcher.Match(dir3Rings, dir3States, liveSave2.Select(x => I(x.Slot, x.Fields)).ToArray(),
+            null, asMade: false, world: false, crossGroupLookAlikes: crossSave2);
+        Assert.Equal(MatchKind.SetAside, rSave2[0].Kind);
+        Assert.Equal(MatchKind.SetAside, rSave2[1].Kind);
+    }
 }

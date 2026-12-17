@@ -254,14 +254,14 @@ public sealed class InstanceHolderSearchTests
         Assert.Equal(single.State, batched.State);
     }
 
-    /// <summary>Static holders A (x 0) and B (x 0.6), 0.5 m reach, both gone; a third holder of the template keeps the
+    /// <summary>Static holders A (x 0) and B (x 0.06), 0.05 m reach, both gone; a third holder of the template keeps the
     /// capture on. Look-alikes at the given x: one within both reaches can go to one holder only, and a holder bound
     /// earlier in the pass takes its entity out of a later holder's candidates.</summary>
     [Theory]
-    [InlineData(new[] { 0.3 })]          // one entity in both reaches: the holder searched first takes it, the other finds nothing
-    [InlineData(new[] { 0.3, 0.9 })]     // A takes 0.3; B then has 0.9 alone (0.3 is claimed) and binds it
-    [InlineData(new[] { 0.3, 0.8, 0.9 })]  // B has two free after A: set aside, not certain which
-    [InlineData(new[] { 0.05, 0.3 })]    // A has two free: set aside; B then has 0.3 alone
+    [InlineData(new[] { 0.03 })]           // one entity in both reaches: the holder searched first takes it, the other finds nothing
+    [InlineData(new[] { 0.03, 0.09 })]     // A takes 0.03; B then has 0.09 alone (0.03 is claimed) and binds it
+    [InlineData(new[] { 0.03, 0.08, 0.09 })]  // B has two free after A: set aside, not certain which
+    [InlineData(new[] { 0.005, 0.03 })]    // A has two free: set aside; B then has 0.03 alone
     public void Holders_that_compete_for_an_entity_in_one_pass_bind_as_with_one_search_per_holder(double[] xs)
     {
         (string State, List<string> Events) Run(bool capture)
@@ -269,12 +269,12 @@ public sealed class InstanceHolderSearchTests
             using var h = new InstanceHarness();
             var w = h.World;
             h.Tag(w.Give(w.Chest(ChestTemplate, new WorldPosition(0, 0, 0)), 0, Ring), 0);
-            h.Tag(w.Give(w.Chest(ChestTemplate, new WorldPosition(0.6, 0, 0)), 0, Ring), 1);
+            h.Tag(w.Give(w.Chest(ChestTemplate, new WorldPosition(0.06, 0, 0)), 0, Ring), 1);
             h.Tag(w.Give(w.Chest(ChestTemplate, new WorldPosition(3000, 0, 0)), 0, Ring), 2);
             h.Save(1);
             var loaded = FakeInstanceWorld.Load(w.SaveGame());
             loaded.CaptureOff = !capture;
-            foreach (var at in new[] { 0, 0.6, 3000 }) loaded.Unload(loaded.HolderAt(ChestTemplate, new WorldPosition(at, 0, 0)));
+            foreach (var at in new[] { 0, 0.06, 3000 }) loaded.Unload(loaded.HolderAt(ChestTemplate, new WorldPosition(at, 0, 0)));
             foreach (var x in xs) loaded.Chest(ChestTemplate, new WorldPosition(x, 0, 0));
             h.Restart(1, loaded, tick: false);
             Pass(h);
@@ -331,7 +331,7 @@ public sealed class InstanceHolderSearchTests
             var mobile = rng.Next(6) == 0;
             h.Tag(w.Give(w.Chest(template, at, mobile), 0, Ring), n++);
             if (rng.Next(6) == 0)  // a second one within reach at the save: crowded
-                h.Tag(w.Give(w.Chest(template, at with { X = at.X + (mobile ? 9 : 0.3) }), 1, Ring), n++);
+                h.Tag(w.Give(w.Chest(template, at with { X = at.X + (mobile ? 9 : 0.03) }), 1, Ring), n++);
         }
         h.Save(1);
         var loaded = FakeInstanceWorld.Load(w.SaveGame());
@@ -356,10 +356,10 @@ public sealed class InstanceHolderSearchTests
                     later.Add((rng.Next(2, 30), () => holder.Initialized = true));
                     break;
                 case 3:  // a look-alike placed next to it after the load
-                    loaded.Chest(id.Template, id.Position with { Z = id.Position.Z + (id.Mobile ? 5 : 0.2) });
+                    loaded.Chest(id.Template, id.Position with { Z = id.Position.Z + (id.Mobile ? 5 : 0.02) });
                     break;
                 case 4:  // a look-alike placed next to it later
-                    later.Add((rng.Next(2, 30), () => loaded.Chest(id.Template, id.Position with { Z = id.Position.Z + 0.1 })));
+                    later.Add((rng.Next(2, 30), () => loaded.Chest(id.Template, id.Position with { Z = id.Position.Z + 0.01 })));
                     break;
             }
         }

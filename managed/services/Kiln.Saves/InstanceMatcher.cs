@@ -13,7 +13,7 @@ internal readonly record struct WitnessEntry(int Slot, InstanceFields Fields);
 /// <param name="Entries">Every item entity of the holder then, with or without data.</param>
 /// <param name="Settled">Read where no simulation step could follow before the game's snapshot (the snapshot staging, or
 /// a shutdown save). Only a settled observation can vouch that the holder was saved as Kiln read it.</param>
-internal sealed record Witness(IReadOnlyList<WitnessEntry> Entries, bool Settled);
+internal sealed record Witness(IReadOnlyList<WitnessEntry> Entries, bool Settled, ulong Order = 0);
 
 /// <summary>A saved record as the matcher sees it.</summary>
 /// <param name="Slot">The flat slot it was saved at.</param>
@@ -164,50 +164,204 @@ internal static class LoadOrder
     /// link's position in the holder's link tree x 8 + index).</summary>
     internal const int UnsavedSlotBase = 256;
 
+    /// <summary>Flat slots from here on belong to Kiln player storage (normalized onto the player entity by
+    /// <see cref="StorageInstanceWorld"/>: 64 slots per physical storage holder, ordinary then temporary per band).</summary>
+    internal const int StorageSlotBase = PlayerStorageStore.BandBase;
+    internal const int StorageSlotStep = 64;
+    internal const int StorageGroupBase = (StorageSlotBase - UnsavedSlotBase) / 8;
+
     /// <summary>A player's run: at most this many ids that are not the inventory's items may lie among them (the link
     /// inventories, anything the loader makes for an item). Not measured yet; the join's log line lists the runs.</summary>
     internal const int PlayerSpanSlack = 64;
 
-    /// <summary>A player's link group of a flat slot: -1 for the backpack (the saved slots 0-255, which the character
-    /// saver numbers in one sequence), else the link tree position of an unsaved link.</summary>
-    internal static int LinkGroup(int flatSlot) => flatSlot < UnsavedSlotBase ? -1 : (flatSlot - UnsavedSlotBase) / 8;
+    internal static bool IsStorageSlot(int flatSlot) => flatSlot >= StorageSlotBase;
+    internal static bool IsStorageGroup(int group) => group >= StorageGroupBase;
+    internal static int StorageBandPartner(int group) => StorageGroupBase + ((group - StorageGroupBase) ^ 1);
 
-    private static string GroupName(int group) =>
-        group < 0 ? "the backpack" : $"link {group} (slots {UnsavedSlotBase + group * 8}-{UnsavedSlotBase + group * 8 + 7})";
+    /// <summary>A player's link group of a flat slot: -1 for the backpack (the saved slots 0-255, which the character
+    /// saver numbers in one sequence), 0..95 for the game's unsaved links (256-1023, 8 slots per link), and 96+ for
+    /// Kiln player-storage holders (1024+, 64 slots per physical storage holder).</summary>
+    internal static int LinkGroup(int flatSlot) =>
+        flatSlot < UnsavedSlotBase ? -1
+        : flatSlot < StorageSlotBase ? (flatSlot - UnsavedSlotBase) / 8
+        : StorageGroupBase + (flatSlot - StorageSlotBase) / StorageSlotStep;
+
+    private static string GroupName(int group)
+    {
+        if (group < 0) return "the backpack";
+        if (group < StorageGroupBase)
+            return $"link {group} (slots {UnsavedSlotBase + group * 8}-{UnsavedSlotBase + group * 8 + 7})";
+        var block = group - StorageGroupBase;
+        var band = block / 2;
+        var temp = (block & 1) != 0;
+        var lo = StorageSlotBase + block * StorageSlotStep;
+        return $"storage {band}{(temp ? " temp" : "")} (slots {lo}-{lo + StorageSlotStep - 1})";
+    }
+
+    private static readonly IReadOnlySet<StableFingerprint> EmptyCrossGroup = new HashSet<StableFingerprint>();
+    private const int MaxCrossNotes = 4;
+    private const int MaxGroupsInNote = 4;
+    private const int MaxSlotsInNote = 8;
+
+    private static string FormatSlots(IEnumerable<int> slots)
+    {
+        var ordered = slots.Order().ToArray();
+        return ordered.Length <= MaxSlotsInNote
+            ? string.Join(", ", ordered)
+            : $"{string.Join(", ", ordered.Take(MaxSlotsInNote))}, ... (+{ordered.Length - MaxSlotsInNote} more)";
+    }
+
+    private static string FormatGroups(int[] groups) =>
+        groups.Length <= MaxGroupsInNote
+            ? string.Join(", ", groups.Select(GroupName))
+            : $"{string.Join(", ", groups.Take(MaxGroupsInNote).Select(GroupName))}, ... (+{groups.Length - MaxGroupsInNote} more)";
 
     /// <summary>The same question for a player's inventory just after its join, where the character loader's order is not
     /// the flat-slot order: a real join (dev26-playtest, 2026-11-12) made the item in flat slot 256 (worn) before the
-    /// backpack's. So the order is checked per link group (the backpack's saved slots as one group, each other link as its
-    /// own): within each group the ids ascend with the slot, and the groups' id ranges do not overlap, in whatever order the
-    /// loader made the groups. All ids lie within one run (<see cref="PlayerSpanSlack"/>), so an item from elsewhere shows.</summary>
+    /// backpack's, and Kiln player storage restores each storage holder asynchronously after the character load. So the
+    /// order is checked per link group (the backpack's saved slots as one group, each other vanilla link as its own, and
+    /// each 64-slot Kiln player-storage holder as its own): within each group the ids ascend with the slot, and no two
+    /// groups' id ranges overlap. Vanilla character items must lie within one run (<see cref="PlayerSpanSlack"/>), and
+    /// each Kiln storage holder's items must be newer than the vanilla items and lie within their own run (anchored to
+    /// their storage holder entity when <paramref name="storageHolders"/> is given), so an item from elsewhere shows.</summary>
     /// <param name="items">The inventory now: flat slot, entity id, stable fingerprint.</param>
     /// <param name="why">The reason in words; it lists each group's id range, so a join's log line shows the loader's
     /// order.</param>
+    /// <param name="storageHolders">Optional map from storage link group (>= <see cref="StorageGroupBase"/>) to the
+    /// physical storage holder entity that owns those normalized slots.</param>
     /// <remarks>What the ids cannot show is a swap between two groups when nothing else breaks: two one-item groups trading
     /// their items, or equal groups trading all of them. That needs look-alikes in two groups (a move of one item to another
-    /// group, with every slot's fingerprint as before, leaves a look-alike of it behind), so a holder with look-alikes in two
-    /// groups (a sword worn and its twin in the backpack) is not "as made": its twins are set aside, a unique item still
-    /// comes back by rule 2. Like <see cref="AsMade"/>, ascending ids prove that nothing changed places, not that nothing
-    /// moved to an empty slot.</remarks>
-    public static bool AsMadeByLinks(IReadOnlyList<(int Slot, uint Id, StableFingerprint Stable)> items, out string why)
+    /// group, with every slot's fingerprint as before, leaves a look-alike of it behind). Without full
+    /// <see cref="InstanceFields"/> (to prove witness invariance) and an out-set of cross-group fingerprints (to keep rule 1
+    /// off for them), any look-alike in two groups fails the whole holder; see the <see cref="InstanceFields"/> overload
+    /// for per-fingerprint scoping. Like <see cref="AsMade"/>, ascending ids prove that nothing changed places, not that
+    /// nothing moved to an empty slot.</remarks>
+    public static bool AsMadeByLinks(IReadOnlyList<(int Slot, uint Id, StableFingerprint Stable)> items, out string why,
+        IReadOnlyDictionary<int, EntityId>? storageHolders = null)
     {
         if (items.Count == 0)
         {
             why = "no items";
             return true;
         }
-        var groups = items.GroupBy(i => LinkGroup(i.Slot))
-            .Select(g => (Group: g.Key, Items: g.OrderBy(i => i.Slot).ToArray()))
-            .OrderBy(g => g.Items.Min(i => i.Id))
-            .ToArray();
-        var runs = string.Join(", ", groups.Select(g =>
+        if (!CheckLinkOrder(items.Select(i => (i.Slot, i.Id)).ToArray(), storageHolders, out var runs, out why))
+            return false;
+        // 4. look-alikes in two groups: without full InstanceFields and per-fingerprint exclusion, fail the whole holder
+        foreach (var same in items.GroupBy(i => i.Stable))
         {
-            var lo = g.Items.Min(i => i.Id);
-            var hi = g.Items.Max(i => i.Id);
-            return $"{GroupName(g.Group)} {lo}{(hi != lo ? $"-{hi}" : "")} ({g.Items.Length})";
-        }));
+            var where = same.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
+            if (where.Length > 1)
+            {
+                why = $"look-alikes {same.Key} in {GroupName(where[0])} and {GroupName(where[1])} (slots " +
+                      $"{FormatSlots(same.Select(i => i.Slot))}): a swap between links would not show in the ids; ids by link: {runs}";
+                return false;
+            }
+        }
+        why = $"entity ids ascend in slot order within each link, one link after the other: {runs}";
+        return true;
+    }
+
+    /// <summary>Checks player join load order per link group with per-<see cref="StableFingerprint"/> scoping for
+    /// cross-group look-alikes. When checks 1–3 pass and every live item of each cross-group look-alike fingerprint has
+    /// exact identical <c>(Durability, DurabilityMax, Fuel, FuelMax)</c>, swapping those cross-group look-alikes cannot
+    /// change <see cref="InstanceMatcher.SameAsWitness"/> for any witness and cannot affect unrelated single-group
+    /// fingerprints; returns <c>true</c> and reports the cross-group fingerprints in <paramref name="crossGroupLookAlikes"/>
+    /// so <see cref="InstanceMatcher.Match"/> keeps rule 1 and <see cref="InstanceMatcher.PossibleFiles"/> narrowing off for
+    /// them. If any cross-group look-alike has differing durability or fuel across live items, fails the whole holder
+    /// (<c>false</c>) to prevent witness-aliasing swaps.</summary>
+    public static bool AsMadeByLinks(IReadOnlyList<(int Slot, uint Id, InstanceFields Fields)> items, out string why,
+        out IReadOnlySet<StableFingerprint> crossGroupLookAlikes,
+        IReadOnlyDictionary<int, EntityId>? storageHolders = null)
+    {
+        if (items.Count == 0)
+        {
+            why = "no items";
+            crossGroupLookAlikes = EmptyCrossGroup;
+            return true;
+        }
+        if (!CheckLinkOrder(items.Select(i => (i.Slot, i.Id)).ToArray(), storageHolders, out var runs, out why))
+        {
+            crossGroupLookAlikes = EmptyCrossGroup;
+            return false;
+        }
+        // 4. cross-group look-alikes: scope per StableFingerprint only when every live item of that fingerprint has
+        // exact identical (Durability, DurabilityMax, Fuel, FuelMax) — exact integer equality, never fuzzy RatioTolerance,
+        // so swapping them across links is strictly invariant under SameFull/SameAsWitness for every witness.
+        HashSet<StableFingerprint>? crossGroup = null;
+        List<string>? crossNotes = null;
+        foreach (var same in items.GroupBy(i => i.Fields.Stable))
+        {
+            var firstGroup = int.MinValue;
+            var secondGroup = int.MinValue;
+            InstanceFields first = default;
+            var diffFields = false;
+            foreach (var item in same)
+            {
+                var g = LinkGroup(item.Slot);
+                if (firstGroup == int.MinValue)
+                {
+                    firstGroup = g;
+                    first = item.Fields;
+                }
+                else
+                {
+                    if (g != firstGroup && secondGroup == int.MinValue) secondGroup = g;
+                    var f = item.Fields;
+                    if (f.Durability != first.Durability || f.DurabilityMax != first.DurabilityMax ||
+                        f.Fuel != first.Fuel || f.FuelMax != first.FuelMax)
+                        diffFields = true;
+                }
+            }
+            if (secondGroup == int.MinValue) continue;
+            if (diffFields)
+            {
+                why = $"look-alikes {same.Key} with differing durability/fuel in {GroupName(firstGroup)} and {GroupName(secondGroup)} " +
+                      $"(slots {FormatSlots(same.Select(x => x.Slot))}): a swap between links could change which saved state matches; ids by link: {runs}";
+                crossGroupLookAlikes = EmptyCrossGroup;
+                return false;
+            }
+            crossGroup ??= [];
+            crossGroup.Add(same.Key);
+            if ((crossNotes?.Count ?? 0) < MaxCrossNotes)
+            {
+                var where = same.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
+                crossNotes ??= [];
+                crossNotes.Add($"{same.Key} in {FormatGroups(where)} (slots {FormatSlots(same.Select(x => x.Slot))})");
+            }
+        }
+        crossGroupLookAlikes = crossGroup is null ? EmptyCrossGroup : crossGroup;
+        if (crossNotes is null)
+            why = $"entity ids ascend in slot order within each link, one link after the other: {runs}";
+        else
+        {
+            var extra = crossGroup!.Count - crossNotes.Count;
+            var detail = extra > 0 ? $"{string.Join("; ", crossNotes)}; and {extra} more" : string.Join("; ", crossNotes);
+            why = $"entity ids ascend in slot order within each link, one link after the other (cross-link look-alikes excluded from slot match: {detail}): {runs}";
+        }
+        return true;
+    }
+
+    private static bool CheckLinkOrder((int Slot, uint Id)[] items, IReadOnlyDictionary<int, EntityId>? storageHolders,
+        out string runs, out string why)
+    {
+        var groups = items.GroupBy(i => LinkGroup(i.Slot))
+            .Select(g =>
+            {
+                var sorted = g.OrderBy(i => i.Slot).ToArray();
+                uint lo = uint.MaxValue, hi = 0;
+                foreach (var it in sorted)
+                {
+                    if (it.Id < lo) lo = it.Id;
+                    if (it.Id > hi) hi = it.Id;
+                }
+                return (Group: g.Key, Items: sorted, Lo: lo, Hi: hi);
+            })
+            .OrderBy(g => g.Lo)
+            .ToArray();
+        runs = string.Join(", ", groups.Select(g =>
+            $"{GroupName(g.Group)} {g.Lo}{(g.Hi != g.Lo ? $"-{g.Hi}" : "")} ({g.Items.Length})"));
         // 1. within a group, ids strictly ascending in slot order: no two of its items changed places
-        foreach (var (group, sorted) in groups)
+        foreach (var (group, sorted, _, _) in groups)
             for (var i = 1; i < sorted.Length; i++)
                 if (sorted[i].Id <= sorted[i - 1].Id)
                 {
@@ -220,33 +374,71 @@ internal static class LoadOrder
         {
             var below = groups[g - 1];
             var above = groups[g];
-            if (below.Items.Max(i => i.Id) > above.Items.Min(i => i.Id))
+            if (below.Hi >= above.Lo)
             {
                 why = $"the ids of {GroupName(below.Group)} and {GroupName(above.Group)} overlap: items changed places between links since " +
                       $"they were made; ids by link: {runs}";
                 return false;
             }
         }
-        // 3. one run: an item brought in from elsewhere lies far outside it
-        var span = (long)items.Max(i => i.Id) - items.Min(i => i.Id);
-        if (span > items.Count - 1 + PlayerSpanSlack)
+        // 3a. vanilla character items form one run: an item brought into vanilla slots from elsewhere lies far outside it
+        var vanilla = items.Where(i => !IsStorageSlot(i.Slot)).ToArray();
+        uint vanillaMax = 0;
+        if (vanilla.Length > 0)
         {
-            why = $"entity ids {items.Min(i => i.Id)} to {items.Max(i => i.Id)} for {items.Count} item(s): an item came in from elsewhere since " +
-                  $"the join; ids by link: {runs}";
-            return false;
-        }
-        // 4. look-alikes in two groups: a swap between them would leave every check above as it was
-        foreach (var same in items.GroupBy(i => i.Stable))
-        {
-            var where = same.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
-            if (where.Length > 1)
+            var lo = vanilla.Min(i => i.Id);
+            vanillaMax = vanilla.Max(i => i.Id);
+            var span = (long)vanillaMax - lo;
+            if (span > vanilla.Length - 1 + PlayerSpanSlack)
             {
-                why = $"look-alikes {same.Key} in {GroupName(where[0])} and {GroupName(where[1])} (slots " +
-                      $"{string.Join(", ", same.Select(i => i.Slot).Order())}): a swap between links would not show in the ids; ids by link: {runs}";
+                why = $"entity ids {lo} to {vanillaMax} for {vanilla.Length} item(s): an item came in from elsewhere since " +
+                      $"the join; ids by link: {runs}";
+                return false;
+            }
+            if (storageHolders is not null && storageHolders.Values.Any(h => !h.IsNone && h.Value <= vanillaMax))
+            {
+                why = $"character item entity ids up to {vanillaMax} are not older than a live storage holder: an item came in from " +
+                      $"elsewhere since the join; ids by link: {runs}";
                 return false;
             }
         }
-        why = $"entity ids ascend in slot order within each link, one link after the other: {runs}";
+        // 3b. each Kiln player-storage holder restores after the character load, right after its own holder entity
+        foreach (var (group, sorted, lo, hi) in groups)
+        {
+            if (!IsStorageGroup(group)) continue;
+            if (vanilla.Length > 0 && lo <= vanillaMax)
+            {
+                why = $"in {GroupName(group)} entity ids {lo} to {hi} are not newer than the character's loaded items " +
+                      $"(up to {vanillaMax}): an item came in from elsewhere since the restore; ids by link: {runs}";
+                return false;
+            }
+            if (storageHolders is not null)
+            {
+                if (!storageHolders.TryGetValue(group, out var holder) || holder.IsNone)
+                {
+                    why = $"{GroupName(group)} has no live storage holder for entity ids {lo} to {hi}; ids by link: {runs}";
+                    return false;
+                }
+                if (lo <= holder.Value || (long)hi - holder.Value > (long)sorted.Length * 2 + PlayerSpanSlack ||
+                    storageHolders.Any(kv => kv.Key != group && !kv.Value.IsNone && kv.Value.Value > holder.Value && kv.Value.Value <= hi))
+                {
+                    why = $"in {GroupName(group)} entity ids {lo} to {hi} were not made with storage holder {holder}: an item came in from elsewhere since " +
+                          $"the restore; ids by link: {runs}";
+                    return false;
+                }
+            }
+            else
+            {
+                var span = (long)hi - lo;
+                if (span > sorted.Length - 1 + PlayerSpanSlack)
+                {
+                    why = $"in {GroupName(group)} entity ids {lo} to {hi} for {sorted.Length} item(s): an item came in from elsewhere since " +
+                          $"the restore; ids by link: {runs}";
+                    return false;
+                }
+            }
+        }
+        why = "";
         return true;
     }
 }
@@ -272,6 +464,28 @@ internal static class InstanceMatcher
     /// <summary>The start of the reason a <see cref="MatchRecord.Retry"/> record keeps when this check does not bring it
     /// back (it is not checked again).</summary>
     internal const string RetriedPrefix = "set aside by an earlier Kiln because a save could not read the inventory; checked again: ";
+
+    /// <summary>Reasons Kiln before 0.2.0-dev.33.11 gave a static world holder set aside solely because of the old
+    /// 0.5 m static crowding/search radius (checked once more under <see cref="HolderKey.StaticRadius"/>).</summary>
+    internal const string LegacyStaticCrowdedReason = "another entity of its template stood within 0.5 m of it at the save";
+    private const string LegacyStaticCrowdedReasonComma = "another entity of its template stood within 0,5 m of it at the save";
+    private const string LegacyStaticMultiSuffix = " entities of its template within 0.5 m: not certain which one it is";
+    private const string LegacyStaticMultiSuffixComma = " entities of its template within 0,5 m: not certain which one it is";
+    internal const string RetriedStaticPrefix = "set aside by an earlier Kiln because of the 0.5 m static holder radius; checked again: ";
+
+    internal static bool IsLegacyStaticHolderReason(string? reason)
+    {
+        if (reason is null) return false;
+        if (reason == LegacyStaticCrowdedReason || reason == LegacyStaticCrowdedReasonComma) return true;
+        var suffix = reason.EndsWith(LegacyStaticMultiSuffix, StringComparison.Ordinal) ? LegacyStaticMultiSuffix
+            : reason.EndsWith(LegacyStaticMultiSuffixComma, StringComparison.Ordinal) ? LegacyStaticMultiSuffixComma
+            : null;
+        if (suffix is null) return false;
+        return int.TryParse(reason[..^suffix.Length], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= 2;
+    }
+
+    internal static bool IsLegacyStaticRecordReason(string? reason) =>
+        reason is not null && reason.StartsWith("holder: ", StringComparison.Ordinal) && IsLegacyStaticHolderReason(reason["holder: ".Length..]);
 
     /// <summary>The start of the reason of a record saved by a Kiln before 0.2.0-dev.32.18 with a state it did not read
     /// (<see cref="LegacyNotReadSlot"/>) that the same check sets aside at its first match.</summary>
@@ -320,11 +534,109 @@ internal static class InstanceMatcher
     public static bool Trusted(in MatchRecord r, IReadOnlyDictionary<uint, Witness> witnesses, IReadOnlyList<MatchItem> items, uint? trustedGeneration,
         bool world) => Vouched(r, witnesses, items, trustedGeneration, world).Kind == Vouch.Slot;
 
+    private static bool IsObservable(int slot, IReadOnlySet<int>? activeStorageGroups) =>
+        activeStorageGroups is null || !LoadOrder.IsStorageSlot(slot) || activeStorageGroups.Contains(LoadOrder.LinkGroup(slot));
+
+    /// <summary>Whether <paramref name="savedSlot"/> and <paramref name="liveSlot"/> are opposite half-bands
+    /// (ordinary &lt;-&gt; temporary parked-return) of the same logical player-storage band and the live half-band is active.
+    /// Used only in Rule 2 so a parked item returning via a temporary holder (or recovering into its ordinary holder)
+    /// can reattach to its partner half-band without making the inactive half-band observable to unrelated slots.</summary>
+    private static bool IsPartnerActiveSlot(int savedSlot, int liveSlot, IReadOnlySet<int> activeStorageGroups) =>
+        LoadOrder.IsStorageSlot(savedSlot) && LoadOrder.IsStorageSlot(liveSlot) &&
+        LoadOrder.LinkGroup(liveSlot) == LoadOrder.StorageBandPartner(LoadOrder.LinkGroup(savedSlot)) &&
+        activeStorageGroups.Contains(LoadOrder.LinkGroup(liveSlot));
+
+    internal const uint JoinIdBase = 0x80000000u;
+
+    /// <summary>Whether <paramref name="stable"/> appears in two or more distinct player link groups in
+    /// <paramref name="entries"/>.</summary>
+    internal static bool HasCrossGroup(IReadOnlyList<WitnessEntry> entries, StableFingerprint stable)
+    {
+        var first = int.MinValue;
+        foreach (var e in entries)
+        {
+            if (e.Fields.Stable != stable) continue;
+            var g = LoadOrder.LinkGroup(e.Slot);
+            if (first == int.MinValue) first = g;
+            else if (g != first) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether witness <paramref name="w"/> is settled for <paramref name="stable"/>: a join witness
+    /// (<see cref="JoinIdBase"/>) may have recorded <c>Settled = true</c> while cross-group look-alikes with identical
+    /// durability/fuel stood in two links, so it is settled for every single-group fingerprint and unsettled for any
+    /// fingerprint that appeared across multiple link groups in that join.</summary>
+    private static bool IsSettledFor(uint obsId, Witness w, StableFingerprint stable) =>
+        w.Settled && (obsId < JoinIdBase || !HasCrossGroup(w.Entries, stable));
+
+    /// <summary>Whether <paramref name="candidate"/> may be strictly newer than <paramref name="baseline"/>.
+    /// When both witnesses carry a monotonic per-holder <see cref="Witness.Order"/>, ordering is exact even across
+    /// interleaved world saves (&lt; <see cref="JoinIdBase"/>) and join/storage witnesses (&gt;= <see cref="JoinIdBase"/>).
+    /// In mixed legacy/ordered holders, an ordered candidate may always be newer than an unordered legacy baseline;
+    /// otherwise same-domain ids compare numerically and cross-domain pairs return <c>true</c> because save generations
+    /// and join/storage ids are independent counters and cannot prove one precedes the other.</summary>
+    private static bool IsNewerObservation(uint candidate, uint baseline, IReadOnlyDictionary<uint, Witness> witnesses)
+    {
+        if (candidate == 0) return false;
+        if (baseline == 0) return true;
+        if (candidate == baseline) return false;
+        var cOrder = witnesses.TryGetValue(candidate, out var cw) ? cw.Order : 0;
+        var bOrder = witnesses.TryGetValue(baseline, out var bw) ? bw.Order : 0;
+        if (cOrder > 0 && bOrder > 0) return cOrder > bOrder;
+        if (cOrder > 0) return true;
+        var candJoin = candidate >= JoinIdBase;
+        var baseJoin = baseline >= JoinIdBase;
+        return candJoin != baseJoin || candidate > baseline;
+    }
+
+    /// <summary>Whether the live items in storage link group <paramref name="group"/> could have materialized from
+    /// <paramref name="witness"/>'s entries in that group (via exact restore, band shrink/overflow parking, per-slot
+    /// filtering/quarantine, or parked-entry slot remapping into free lower slots).</summary>
+    private static bool BandCouldMaterialize(IReadOnlyList<WitnessEntry> witness, IReadOnlyList<MatchItem> items, int group)
+    {
+        var live = items.Where(i => LoadOrder.LinkGroup(i.Slot) == group).ToArray();
+        if (live.Length == 0) return true;
+        var saved = witness.Where(w => LoadOrder.LinkGroup(w.Slot) == group).ToArray();
+        if (saved.Length < live.Length) return false;
+        var matchSaved = new int[saved.Length];
+        Array.Fill(matchSaved, -1);
+        bool TryMatch(int li, bool[] seen)
+        {
+            for (var si = 0; si < saved.Length; si++)
+            {
+                if (seen[si] || !SameFull(saved[si].Fields, live[li].Fields)) continue;
+                seen[si] = true;
+                if (matchSaved[si] < 0 || TryMatch(matchSaved[si], seen))
+                {
+                    matchSaved[si] = li;
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (var li = 0; li < live.Length; li++)
+            if (!TryMatch(li, new bool[saved.Length]))
+                return false;
+        return true;
+    }
+
+    private static bool SameFiltered(IReadOnlyList<WitnessEntry> witness, IReadOnlyList<MatchItem> items, Func<int, bool> include)
+    {
+        var a = witness.Where(w => include(w.Slot)).OrderBy(w => w.Slot).ToArray();
+        var b = items.Where(i => include(i.Slot)).OrderBy(i => i.Slot).ToArray();
+        if (a.Length != b.Length) return false;
+        for (var i = 0; i < a.Length; i++)
+            if (a[i].Slot != b[i].Slot || !SameFull(a[i].Fields, b[i].Fields))
+                return false;
+        return true;
+    }
+
     /// <summary>What the record's states say about the holder now. A world holder: its one observation, the world file's own
     /// generation, settled, with an equal list. A player: every state the client may have brought back as its file whose
     /// list equals the inventory now; all settled; they must agree on the item's slot (or all lack it).</summary>
     public static (Vouch Kind, int Slot, string Why) Vouched(in MatchRecord r, IReadOnlyDictionary<uint, Witness> witnesses, IReadOnlyList<MatchItem> items,
-        uint? trustedGeneration, bool world)
+        uint? trustedGeneration, bool world, IReadOnlySet<int>? activeStorageGroups = null)
     {
         if (world)
             return r.Seen != 0 && witnesses.TryGetValue(r.Seen, out var w) && w.Settled && SameAsWitness(w.Entries, items) &&
@@ -333,19 +645,149 @@ internal static class InstanceMatcher
                 : (Vouch.No, -1, "");
         var obs = r.Observations.ToList();
         if (obs.Count == 0 || obs.Any(o => !witnesses.ContainsKey(o.Seen))) return (Vouch.No, -1, "");
-        // a state read one step early may differ from the file the client got by a swap nobody saw
-        if (obs.Any(o => !witnesses[o.Seen].Settled)) return (Vouch.No, -1, "");
-        var same = obs.Where(o => SameAsWitness(witnesses[o.Seen].Entries, items)).ToList();
-        if (same.Count == 0) return (Vouch.No, -1, "");
-        var slots = same.Select(o => o.Slot).Distinct().ToList();
-        if (slots.Count > 1)
-            return (Vouch.Ambiguous, -1, $"the inventory is as it was at {same.Count} saved states that put the item in different places " +
-                                         $"(slots {string.Join(", ", slots.Select(x => x < 0 ? "none" : x.ToString()))}); which one the character came back as is not known");
-        return slots[0] < 0
-            ? (Vouch.Absent, -1, "the inventory is as it was when the item was not in it")
-            : (Vouch.Slot, slots[0], slots[0] == r.Slot
+        var stable = r.Stable;
+        // a state read one step early (or a join where this item's fingerprint appeared across two links) may differ
+        // from the file the client got by a swap nobody saw
+        if (obs.Any(o => !IsSettledFor(o.Seen, witnesses[o.Seen], stable))) return (Vouch.No, -1, "");
+
+        bool Observable(int slot) => IsObservable(slot, activeStorageGroups);
+        int ObservedSlot(int slot) => slot >= 0 && !Observable(slot) ? -1 : slot;
+        static bool Vanilla(int slot) => !LoadOrder.IsStorageSlot(slot);
+
+        var same = obs.Where(o => SameFiltered(witnesses[o.Seen].Entries, items, Observable)).ToList();
+        var vanillaSame = obs.Where(o => SameFiltered(witnesses[o.Seen].Entries, items, Vanilla)).ToList();
+        var seen = r.Seen;
+
+        if (same.Count > 0)
+        {
+            var slots = same.Select(o => ObservedSlot(o.Slot)).Distinct().ToList();
+            if (slots.Count > 1)
+                return (Vouch.Ambiguous, -1, $"the inventory is as it was at {same.Count} saved states that put the item in different places " +
+                                             $"(slots {string.Join(", ", slots.Select(x => x < 0 ? "none" : x.ToString()))}); which one the character came back as is not known");
+            var target = slots[0];
+            if (target < 0)
+                return (Vouch.Absent, -1, "the inventory is as it was when the item was not in it");
+            // If the record's latest saved slot (or a strictly newer observation in Alt) lives in an inactive/unloaded
+            // storage band, we cannot inspect that band to prove the item is not still parked there.
+            if (activeStorageGroups is not null &&
+                ((r.Slot >= 0 && !Observable(r.Slot)) ||
+                 obs.Any(o => o.Slot >= 0 && !Observable(o.Slot) && IsNewerObservation(o.Seen, seen, witnesses))))
+                return (Vouch.No, -1, "");
+            // An unwitnessed latest storage slot (Seen == 0) is absent from obs; matching an older witness cannot
+            // prove the item did not stay in (or get lost from) storage while a look-alike took the older slot.
+            if (seen == 0 && LoadOrder.IsStorageSlot(r.Slot))
+                return (Vouch.No, -1, "");
+            // A client's vanilla character file holds only slots < StorageSlotBase; Kiln player storage is paired by
+            // its vanilla hash and restored separately, so a change in storage cannot rule out an earlier vanilla state
+            // with identical vanilla items (e.g. swapped twins before a crash). Symmetrically, for a storage target,
+            // a change in vanilla or another storage band cannot rule out another state with identical items in that band.
+            if (!LoadOrder.IsStorageSlot(target))
+            {
+                var vanillaSlots = vanillaSame.Select(o => o.Slot).Distinct().ToList();
+                if (vanillaSlots.Count > 1)
+                    return (Vouch.Ambiguous, -1, $"the character inventory is as it was at {vanillaSame.Count} saved states that put the item in different places " +
+                                                 $"(slots {string.Join(", ", vanillaSlots.Select(x => x < 0 ? "none" : x.ToString()))}); which one the character came back as is not known");
+                // If the record's latest saved slot (or a strictly newer observation in Alt) moved into storage, an
+                // older vanilla state matching now cannot rule out that the item remained parked/overflowed in storage
+                // while a look-alike took the vanilla slot.
+                if (LoadOrder.IsStorageSlot(r.Slot) ||
+                    obs.Any(o => LoadOrder.IsStorageSlot(o.Slot) && IsNewerObservation(o.Seen, seen, witnesses)))
+                    return (Vouch.No, -1, "");
+                // An unloaded/parked storage band holding a look-alike at a matching state cannot be proved unswapped.
+                if (activeStorageGroups is not null &&
+                    vanillaSame.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable)))
+                    return (Vouch.No, -1, "");
+            }
+            else
+            {
+                var targetGroup = LoadOrder.LinkGroup(target);
+                var partnerGroup = LoadOrder.StorageBandPartner(targetGroup);
+                var storageSame = obs.Where(o => SameFiltered(witnesses[o.Seen].Entries, items,
+                    s => LoadOrder.LinkGroup(s) == targetGroup)).ToList();
+                var storageSlots = storageSame.Select(o => o.Slot).Distinct().ToList();
+                if (storageSlots.Count > 1)
+                    return (Vouch.Ambiguous, -1, $"the player storage is as it was at {storageSame.Count} saved states that put the item in different places " +
+                                                 $"(slots {string.Join(", ", storageSlots.Select(x => x < 0 ? "none" : x.ToString()))}); which one the storage came back as is not known");
+                // If the record's latest saved slot (or a strictly newer observation in Alt) differs from the vouched
+                // storage slot, defer to Rule 2 rather than vouching an older storage slot that could now hold a
+                // look-alike (e.g. after band shrink/overflow or storage rollback).
+                if (r.Slot != target || obs.Any(o => o.Slot >= 0 && o.Slot != target && IsNewerObservation(o.Seen, seen, witnesses)))
+                    return (Vouch.No, -1, "");
+                if (activeStorageGroups is not null &&
+                    (storageSame.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable)) ||
+                     vanillaSame.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable))))
+                    return (Vouch.No, -1, "");
+                // Another state with the same vanilla inventory (which pairs player storage) placing this item elsewhere
+                // or absent cannot be ruled out by storage-only agreement (e.g. band shrink/overflow or storage rollback).
+                if (vanillaSame.Select(o => o.Slot).Distinct().Skip(1).Any())
+                    return (Vouch.No, -1, "");
+                // Another state whose targetGroup entries could materialize the live targetGroup entries (via band
+                // shrink/overflow, per-slot filtering/quarantine, or parked-entry slot remapping) while placing this
+                // item elsewhere or absent alongside a look-alike in targetGroup cannot be ruled out.
+                if (obs.Any(o => o.Slot != target &&
+                                 BandCouldMaterialize(witnesses[o.Seen].Entries, items, targetGroup) &&
+                                 witnesses[o.Seen].Entries.Any(e => LoadOrder.LinkGroup(e.Slot) == targetGroup &&
+                                                                    e.Slot != o.Slot && e.Fields.Stable == stable)))
+                    return (Vouch.No, -1, "");
+                // Ordinary and temporary parked-return half-bands share one logical storage band and can re-materialize
+                // into each other across park/release/re-enable; if any saved state had this item or a look-alike in
+                // the partner half-band, defer to Rule 2's look-alike doubt.
+                if (obs.Any(o => (o.Slot >= 0 && LoadOrder.LinkGroup(o.Slot) == partnerGroup) ||
+                                 witnesses[o.Seen].Entries.Any(e => LoadOrder.LinkGroup(e.Slot) == partnerGroup && e.Fields.Stable == stable)))
+                    return (Vouch.No, -1, "");
+            }
+            return (Vouch.Slot, target, target == r.Slot
                 ? $"the inventory is as it was saved: the item in its own slot {r.Slot}"
-                : $"the inventory is as the character's file of an earlier save had it: the item in slot {slots[0]}");
+                : $"the inventory is as the character's file of an earlier save had it: the item in slot {target}");
+        }
+
+        // Player storage changed (e.g., emptied elsewhere or older copy restored on timeout) while the vanilla
+        // character inventory matches saved state(s). Safe for a purely vanilla item only when no look-alike lived in
+        // storage at any saved state or now.
+        if (vanillaSame.Count > 0)
+        {
+            var vanillaSlots = vanillaSame.Select(o => o.Slot).Distinct().ToList();
+            if (vanillaSlots.Count == 1 && vanillaSlots[0] >= 0 && !LoadOrder.IsStorageSlot(vanillaSlots[0]) &&
+                !LoadOrder.IsStorageSlot(r.Slot) &&
+                !obs.Any(o => LoadOrder.IsStorageSlot(o.Slot) ||
+                              witnesses[o.Seen].Entries.Any(e => LoadOrder.IsStorageSlot(e.Slot) && e.Fields.Stable == stable)) &&
+                !items.Any(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable))
+            {
+                var target = vanillaSlots[0];
+                return (Vouch.Slot, target, target == r.Slot
+                    ? $"the character inventory is as it was saved: the item in its own slot {r.Slot}"
+                    : $"the character inventory is as the character's file of an earlier save had it: the item in slot {target}");
+            }
+        }
+
+        return (Vouch.No, -1, "");
+    }
+
+    private static bool InvolvesStorage(in MatchRecord r, IReadOnlyDictionary<uint, Witness> witnesses, IReadOnlyList<MatchItem> items)
+    {
+        var stable = r.Stable;
+        return LoadOrder.IsStorageSlot(r.Slot)
+            || r.Observations.Any(o => LoadOrder.IsStorageSlot(o.Slot)
+                || (witnesses.TryGetValue(o.Seen, out var w) && w.Entries.Any(e => LoadOrder.IsStorageSlot(e.Slot) && e.Fields.Stable == stable)))
+            || items.Any(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable);
+    }
+
+    private static bool OnlyInInactiveStorage(in MatchRecord r, IReadOnlyList<MatchItem> items, IReadOnlySet<int>? activeStorageGroups)
+    {
+        if (activeStorageGroups is null || r.Slot < 0 || IsObservable(r.Slot, activeStorageGroups)) return false;
+        if (r.Observations.Any(o => o.Slot >= 0 && IsObservable(o.Slot, activeStorageGroups))) return false;
+        var stable = r.Stable;
+        // If a candidate of this item's kind now stands in the active partner half-band (ordinary <-> temporary
+        // parked-return of the same logical storage band), let Rule 2 evaluate it (reattach if sole, set aside if twins).
+        foreach (var item in items)
+        {
+            if (item.Fields.Stable != stable) continue;
+            if (IsPartnerActiveSlot(r.Slot, item.Slot, activeStorageGroups)) return false;
+            foreach (var o in r.Observations)
+                if (o.Slot >= 0 && IsPartnerActiveSlot(o.Slot, item.Slot, activeStorageGroups))
+                    return false;
+        }
+        return true;
     }
 
     /// <summary>The record's states that rule 2's look-alike doubt has to consider: every one, except for a player whose
@@ -357,12 +799,53 @@ internal static class InstanceMatcher
     /// leave set the record aside, although no file the client can have holds it (the second real rejoin of
     /// 2026-11-12).</remarks>
     internal static IEnumerable<(uint Seen, int Slot)> PossibleFiles(in MatchRecord r, IReadOnlyDictionary<uint, Witness> witnesses,
-        IReadOnlyList<MatchItem> items, bool asMade, bool world)
+        IReadOnlyList<MatchItem> items, bool asMade, bool world, IReadOnlySet<int>? activeStorageGroups = null)
     {
         // a state whose list was not read has nothing to doubt with: the save read the item in it (else no rule 2 at all)
         var all = r.Observations.Where(o => witnesses.ContainsKey(o.Seen)).ToList();
         if (world || !asMade) return all;
-        var possible = all.Where(o => !witnesses[o.Seen].Settled || SameAsWitness(witnesses[o.Seen].Entries, items)).ToList();
+        var stable = r.Stable;
+        if (InvolvesStorage(r, witnesses, items))
+        {
+            // An unwitnessed latest storage slot (Seen == 0) has no witness reflecting its storage state, so matching
+            // an earlier state must never rule out other witnesses (e.g. an absent-record look-alike).
+            if (r.Seen == 0 && LoadOrder.IsStorageSlot(r.Slot))
+                return all;
+            // When storage is involved (either the record or a look-alike lived in storage) and NO saved state matches
+            // the observable inventory (including active storage bands), vanilla-only agreement must never rule out a
+            // state whose storage had twins. Even when one state matches, keep any state whose vanilla, matching storage
+            // band, latest saved state, partner half-band, or unobservable storage band could still account for the
+            // item or a look-alike.
+            if (!all.Any(o => SameFiltered(witnesses[o.Seen].Entries, items, s => IsObservable(s, activeStorageGroups))))
+                return all;
+            var itemGroups = items.Where(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable)
+                .Select(i => LoadOrder.LinkGroup(i.Slot)).Distinct().ToArray();
+            if (r.Slot >= 0 && (LoadOrder.IsStorageSlot(r.Slot)
+                ? !itemGroups.Contains(LoadOrder.LinkGroup(r.Slot))
+                : !items.Any(i => !LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable)))
+                return all;
+            var partnerGroups = itemGroups.Select(LoadOrder.StorageBandPartner).ToHashSet();
+            var latestSeen = r.Seen;
+            var storagePossible = all.Where(o => !IsSettledFor(o.Seen, witnesses[o.Seen], stable)
+                || o.Seen == latestSeen
+                || IsNewerObservation(o.Seen, latestSeen, witnesses)
+                || SameFiltered(witnesses[o.Seen].Entries, items, static s => !LoadOrder.IsStorageSlot(s))
+                || itemGroups.Any(group => SameFiltered(witnesses[o.Seen].Entries, items,
+                    s => LoadOrder.LinkGroup(s) == group))
+                || itemGroups.Any(group => BandCouldMaterialize(witnesses[o.Seen].Entries, items, group) &&
+                    !items.Any(i => i.Slot == o.Slot && i.Fields.Stable == stable) &&
+                    witnesses[o.Seen].Entries.Any(e => LoadOrder.LinkGroup(e.Slot) == group &&
+                                                       e.Slot != o.Slot && e.Fields.Stable == stable))
+                || (partnerGroups.Count > 0 &&
+                    ((o.Slot >= 0 && partnerGroups.Contains(LoadOrder.LinkGroup(o.Slot))) ||
+                     witnesses[o.Seen].Entries.Any(e => partnerGroups.Contains(LoadOrder.LinkGroup(e.Slot)) && e.Fields.Stable == stable)))
+                || (activeStorageGroups is not null &&
+                    ((o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups)) ||
+                     witnesses[o.Seen].Entries.Any(e => !IsObservable(e.Slot, activeStorageGroups) && e.Fields.Stable == stable)))).ToList();
+            return storagePossible.Count > 0 ? storagePossible : all;
+        }
+        var possible = all.Where(o => !IsSettledFor(o.Seen, witnesses[o.Seen], stable)
+            || SameFiltered(witnesses[o.Seen].Entries, items, static s => !LoadOrder.IsStorageSlot(s))).ToList();
         return possible.Count > 0 ? possible : all;
     }
 
@@ -377,8 +860,15 @@ internal static class InstanceMatcher
     /// look-alike doubt looks at every state of a player's record (<see cref="PossibleFiles"/>).</param>
     /// <param name="world">A world holder: rule 1 needs the world file's own generation and an equal list (a player: the
     /// list alone).</param>
+    /// <param name="activeStorageGroups">For a player backed by <see cref="StorageInstanceWorld"/>: the Kiln storage
+    /// link groups that have a live holder right now (null when storage bands are not tracked separately).</param>
+    /// <param name="crossGroupLookAlikes">Optional set of <see cref="StableFingerprint"/>s that appeared in two or more
+    /// distinct link groups in <see cref="LoadOrder.AsMadeByLinks"/> with exact identical durability/fuel: for records
+    /// matching these fingerprints, rule 1 is disabled and <see cref="PossibleFiles"/> treats <paramref name="asMade"/> as
+    /// <c>false</c>, while unrelated single-group fingerprints keep rule 1.</param>
     public static MatchOutcome[] Match(IReadOnlyList<MatchRecord> records, IReadOnlyDictionary<uint, Witness> witnesses,
-        IReadOnlyList<MatchItem> items, uint? trustedGeneration, bool asMade, bool world)
+        IReadOnlyList<MatchItem> items, uint? trustedGeneration, bool asMade, bool world, IReadOnlySet<int>? activeStorageGroups = null,
+        IReadOnlySet<StableFingerprint>? crossGroupLookAlikes = null)
     {
         var outcome = new MatchOutcome?[records.Count];
         var bySlot = new Dictionary<int, int>();
@@ -390,12 +880,13 @@ internal static class InstanceMatcher
         var proposal = new Dictionary<int, (int item, MatchKind kind, string reason)>();
         var untrusted = new List<int>();
         var unread = new HashSet<int>();  // rule 2 only: a state's list was not read, but the item was read in it
-        var retry = new List<int>();      // one check by rule 2: set aside before 0.2.0-dev.32.18 for a state not read, or saved then with one
+        var retry = new List<int>();      // one check by rule 2: set aside before 0.2.0-dev.32.18 for a state not read, or before 0.2.0-dev.33.11 for the 0.5 m static radius
         var legacy = new HashSet<int>();  // of those, the ones saved with such a state and matched for the first time now
 
-        // Not certain: set aside (rule 3); a record set aside before 0.2.0-dev.32.18 and checked again stays aside, unannounced.
+        var retryPrefix = world ? RetriedStaticPrefix : RetriedPrefix;
+        // Not certain: set aside (rule 3); a record set aside by an earlier Kiln and checked again stays aside, unannounced.
         MatchOutcome NotCertain(int r, string why) => records[r].Retry
-            ? new MatchOutcome(r, MatchKind.AlreadyAside, -1, RetriedPrefix + why)
+            ? new MatchOutcome(r, MatchKind.AlreadyAside, -1, retryPrefix + why)
             : new MatchOutcome(r, MatchKind.SetAside, -1, legacy.Contains(r) ? LegacyCheckedPrefix + why : why);
 
         for (var r = 0; r < records.Count; r++)
@@ -411,7 +902,7 @@ internal static class InstanceMatcher
             if (!rec.Observations.Any() || (rec.Seen != 0 && !witnesses.ContainsKey(rec.Seen)))
             {
                 outcome[r] = rec.Retry
-                    ? new MatchOutcome(r, MatchKind.AlreadyAside, -1, RetriedPrefix + NoListReason)
+                    ? new MatchOutcome(r, MatchKind.AlreadyAside, -1, retryPrefix + NoListReason)
                     : new MatchOutcome(r, MatchKind.SetAside, -1, NoListReason);
                 continue;
             }
@@ -423,7 +914,8 @@ internal static class InstanceMatcher
             // Before 0.2.0-dev.32.18 a leave's teardown left such a state at every quit of a hosted world (a save after the
             // player entity was gone, which sends nothing), with the item not read in it (LegacyNotReadSlot). A record set
             // aside for it then (Retry), or saved with it by that Kiln's last session and matched for the first time now,
-            // gets one check by rule 2 with every read state counting.
+            // gets one check by rule 2 with every read state counting. Static world holders set aside before 0.2.0-dev.33.11
+            // solely for the 0.5 m radius also get one check by rule 2 here.
             if (rec.Retry || (rec.Seen != 0 && unlisted.Any(o => o.Slot == LegacyNotReadSlot)))
             {
                 if (!rec.Retry) legacy.Add(r);
@@ -435,7 +927,7 @@ internal static class InstanceMatcher
             }
             if (unlisted.Count > 0)
             {
-                if (rec.OnlyTrusted || unlisted.Any(o => o.Slot < 0))
+                if (rec.OnlyTrusted || unlisted.Any(o => o.Slot < 0) || InvolvesStorage(rec, witnesses, items))
                 {
                     outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, rec.OnlyTrusted ? UnreadGoneReason : UnreadReason);
                     continue;
@@ -444,7 +936,9 @@ internal static class InstanceMatcher
                 untrusted.Add(r);
                 continue;
             }
-            var v = Vouched(rec, witnesses, items, trustedGeneration, world);
+            var crossGroup = crossGroupLookAlikes is not null && crossGroupLookAlikes.Contains(rec.Stable);
+            var recordAsMade = asMade && !crossGroup;
+            var v = Vouched(rec, witnesses, items, trustedGeneration, world, activeStorageGroups);
             if (v.Kind == Vouch.Ambiguous)
             {
                 outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, v.Why);
@@ -455,7 +949,7 @@ internal static class InstanceMatcher
                 outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1, v.Why);
                 continue;
             }
-            if (asMade && v.Kind == Vouch.Slot)
+            if (recordAsMade && v.Kind == Vouch.Slot)
             {
                 // Rule 1: nothing moved unseen, so the slot the holder's state gives is the item, twins included.
                 if (bySlot.TryGetValue(v.Slot, out var it) && items[it].Fields.Stable == rec.Stable)
@@ -469,7 +963,9 @@ internal static class InstanceMatcher
             if (rec.OnlyTrusted)
             {
                 outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1,
-                    "it was gone from the player's inventory at the save, so it only comes back to an unchanged inventory, and this one has changed");
+                    v.Kind == Vouch.Slot && asMade && crossGroup
+                        ? "it was gone from the player's inventory at the save, and a look-alike stands in another link, so it cannot be matched by slot"
+                        : "it was gone from the player's inventory at the save, so it only comes back to an unchanged inventory, and this one has changed");
                 continue;
             }
             untrusted.Add(r);
@@ -483,21 +979,35 @@ internal static class InstanceMatcher
         foreach (var group in untrusted.GroupBy(r => records[r].Stable))
         {
             var fp = group.Key;
+            var fpCrossGroup = crossGroupLookAlikes is not null && crossGroupLookAlikes.Contains(fp);
+            var fpAsMade = asMade && !fpCrossGroup;
+            var remaining = new List<int>();
+            foreach (var r in group)
+            {
+                // A record whose item was only ever observed in an inactive/unloaded storage band must wait for its
+                // storage band rather than attaching to (or being set aside by) an unrelated item outside that band.
+                if (OnlyInInactiveStorage(records[r], items, activeStorageGroups))
+                    outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1, "its storage band is not active; it waits for its storage to return");
+                else
+                    remaining.Add(r);
+            }
+            if (remaining.Count == 0) continue;
             var candidates = Enumerable.Range(0, items.Count).Where(i => items[i].Fields.Stable == fp).ToArray();
             var wanting = active.Count(r => records[r].Stable == fp);
             if (candidates.Length == 0)
             {
-                foreach (var r in group)
+                foreach (var r in remaining)
                     outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1, $"no item {fp} in the holder");
                 continue;
             }
             if (candidates.Length == 1 && wanting == 1)
             {
-                var r = group.Single();
+                var r = remaining.Single();
                 var it = candidates[0];
                 // At a save the holder had a look-alike of this item too, and one of the two is gone: which one is not known.
                 // (A state in which the item was not there but a look-alike was: the look-alike may be what came back.)
-                var doubt = PossibleFiles(records[r], witnesses, items, asMade, world)
+                var possible = PossibleFiles(records[r], witnesses, items, fpAsMade, world, activeStorageGroups).ToList();
+                var doubt = possible
                     .Select(o => (o.Slot, Twins: witnesses[o.Seen].Entries.Count(e => e.Fields.Stable == fp)))
                     .FirstOrDefault(o => o.Slot >= 0 ? o.Twins > 1 : o.Twins > 0);
                 if (doubt.Twins > 0)
@@ -507,25 +1017,51 @@ internal static class InstanceMatcher
                         : $"at a saved state without this item the holder had a look-alike {fp}; the one now may be that one");
                     continue;
                 }
+                var candSlot = items[it].Slot;
+                if (activeStorageGroups is not null &&
+                    ((records[r].Slot >= 0 && !IsObservable(records[r].Slot, activeStorageGroups) &&
+                      !IsPartnerActiveSlot(records[r].Slot, candSlot, activeStorageGroups)) ||
+                     possible.Any(o => o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups) &&
+                                       !IsPartnerActiveSlot(o.Slot, candSlot, activeStorageGroups)) ||
+                     records[r].Observations.Any(o => !witnesses.ContainsKey(o.Seen) && o.Slot >= 0 &&
+                                                      !IsObservable(o.Slot, activeStorageGroups) &&
+                                                      !IsPartnerActiveSlot(o.Slot, candSlot, activeStorageGroups))))
+                {
+                    outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1,
+                        $"at a saved state the item {fp} was in an inactive storage band; whether it is still parked there is not known");
+                    continue;
+                }
                 var cause = unread.Contains(r)
                     ? "the list of a saved state was not read (the item was read in it), so not by its slot"
-                    : "the holder changed";
+                    : asMade && fpCrossGroup
+                        ? "a look-alike stands in another link, so not by its slot"
+                        : "the holder changed";
                 proposal[r] = items[it].Slot == records[r].Slot
                     ? (it, MatchKind.AttachExact, $"{cause}; the one item {fp} is still in its slot {records[r].Slot}")
                     : (it, MatchKind.AttachMoved, $"{cause}; the one item {fp} moved from slot {records[r].Slot} to {items[it].Slot}");
                 continue;
             }
-            var why = $"{candidates.Length} item{(candidates.Length == 1 ? "" : "s")} and {wanting} record{(wanting == 1 ? "" : "s")} {fp} in a holder that changed since the save";
-            foreach (var r in group) outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, why);
+            var why = asMade && fpCrossGroup
+                ? $"{candidates.Length} item{(candidates.Length == 1 ? "" : "s")} and {wanting} record{(wanting == 1 ? "" : "s")} {fp} across links: a swap between links would not show in the ids"
+                : $"{candidates.Length} item{(candidates.Length == 1 ? "" : "s")} and {wanting} record{(wanting == 1 ? "" : "s")} {fp} in a holder that changed since the save";
+            foreach (var r in remaining) outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, why);
         }
 
-        // A record of a state not read before 0.2.0-dev.32.18: rule 2 once, with every state Kiln read counting for the
-        // look-alike doubt (the state not read may be the file, so none is ruled out). One set aside then counts every other
-        // record of the holder (set aside or not) as wanting its item and otherwise stays aside, unannounced; one saved
-        // then and matched for the first time counts the active ones, as rule 2 does, and otherwise is set aside.
+        // A record of a state not read before 0.2.0-dev.32.18, or a static world holder set aside before 0.2.0-dev.33.11
+        // for the 0.5 m radius: rule 2 once, with every state Kiln read counting for the look-alike doubt. One set aside
+        // then counts every other record of the holder (set aside or not) as wanting its item and otherwise stays aside,
+        // unannounced; one saved then and matched for the first time counts the active ones, as rule 2 does, and otherwise
+        // is set aside.
         foreach (var r in retry)
         {
             var fp = records[r].Stable;
+            if (activeStorageGroups is not null &&
+                ((records[r].Slot >= 0 && !IsObservable(records[r].Slot, activeStorageGroups)) ||
+                 records[r].Observations.Any(o => o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups))))
+            {
+                outcome[r] = NotCertain(r, $"at a saved state the item {fp} was in an inactive storage band");
+                continue;
+            }
             var candidates = Enumerable.Range(0, items.Count).Where(i => items[i].Fields.Stable == fp).ToArray();
             var wanting = records[r].Retry ? records.Count(x => x.Stable == fp) : active.Count(x => records[x].Stable == fp);
             if (candidates.Length != 1 || wanting != 1)
@@ -546,7 +1082,9 @@ internal static class InstanceMatcher
             }
             var it = candidates[0];
             var cause = records[r].Retry
-                ? "set aside by an earlier Kiln only because a save could not read the inventory"
+                ? world
+                    ? "set aside by an earlier Kiln only because of the 0.5 m static holder radius"
+                    : "set aside by an earlier Kiln only because a save could not read the inventory"
                 : "a save of an earlier Kiln could not read the inventory, so not by its slot";
             proposal[r] = items[it].Slot == records[r].Slot
                 ? (it, MatchKind.AttachExact, $"{cause}; the one item {fp} is in its slot {records[r].Slot}")

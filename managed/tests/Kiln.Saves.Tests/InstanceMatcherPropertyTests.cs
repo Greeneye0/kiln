@@ -268,4 +268,312 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
         Assert.True(ruleOne > 0 && notAsMade > 0, "rule 1 and the load-order check were not both exercised");
         Assert.True(failures.Count == 0, string.Join("\n", failures));
     }
+
+    // ---- Multi-link player joins: LoadOrder.AsMadeByLinks + per-fingerprint crossGroupLookAlikes ----
+
+    private static readonly int[][] PlayerLinkSlots =
+    [
+        [0, 1, 2, 3],            // backpack (group -1)
+        [256, 257, 258],         // worn link 0 (group 0)
+        [264, 265, 266, 267],    // worn link 1 (group 1, e.g. twin rings)
+        [1024, 1025, 1026],      // Kiln player storage band 0 (group 96)
+    ];
+
+    [Theory]
+    [InlineData(20261217, 4000)]
+    [InlineData(1337, 4000)]
+    [InlineData(9001, 4000)]
+    public void MultiLinkPlayerInvariantsHoldOverManyRandomJoins(int seed, int joins)
+    {
+        var rng = new Random(seed);
+        var counts = new Dictionary<MatchKind, int>();
+        int crossGroupAllowed = 0, crossGroupRuleOneTwins = 0, diffDurFuelRejected = 0, storageJoins = 0, joinWitnessRuns = 0;
+        var failures = new List<string>();
+
+        for (var j = 0; j < joins; j++)
+        {
+            var nextIdentity = 0;
+            var hasStorage = rng.NextDouble() < 0.4;
+            var groupCount = hasStorage ? 4 : 3;
+            var allSlots = PlayerLinkSlots.Take(groupCount).SelectMany(x => x).ToArray();
+            // Mix exact identical durability/fuel (to exercise cross-group scoping) and differing durability/fuel (to
+            // exercise witness-aliasing rejection).
+            var sharedDur = rng.NextDouble() < 0.6;
+            InstanceFields NewFields()
+            {
+                var baseF = Pool[rng.Next(Pool.Length)];
+                if (sharedDur)
+                    return baseF with { Durability = 100, DurabilityMax = 100, Fuel = 0, FuelMax = 0 };
+                var dur = rng.Next(4) switch { 0 => 100, 1 => 50, 2 => 99, _ => 100 };
+                var fuel = rng.Next(3) switch { 0 => 0, 1 => 50, _ => 100 };
+                return baseF with { Durability = dur, DurabilityMax = 100, Fuel = fuel, FuelMax = fuel > 0 ? 100 : 0 };
+            }
+
+            // Build Save 1 state across multiple link groups (often placing twins inside one link AND across links).
+            var state = new Dictionary<int, Thing>();
+            var itemCount = rng.Next(2, Math.Min(9, allSlots.Length));
+            while (state.Count < itemCount)
+            {
+                var slot = allSlots[rng.Next(allSlots.Length)];
+                state.TryAdd(slot, new Thing { Identity = nextIdentity++, Fields = NewFields() });
+            }
+
+            // 40% of runs model Save 1 as a prior join witness (JoinIdBase), including an adversarial unobserved
+            // pre-match swap of identical cross-group look-alikes before TryBindPlayer recorded join1!
+            var useJoinWitness = rng.NextDouble() < 0.4;
+            var save1 = useJoinWitness ? InstanceMatcher.JoinIdBase | 1u : 1u;
+            const uint save2 = 2u;
+            var story = new List<string>();
+            var save1Snapshot = state.ToDictionary(kv => kv.Key, kv => new Thing { Identity = kv.Value.Identity, Fields = kv.Value.Fields });
+            var save1Settled = true;
+            if (useJoinWitness)
+            {
+                joinWitnessRuns++;
+                var diffCrossAtJoin1 = false;
+                var identicalCrossPairs = new List<(int A, int B)>();
+                foreach (var same in state.GroupBy(kv => kv.Value.Fields.Stable))
+                {
+                    var itemsOfFp = same.ToArray();
+                    if (itemsOfFp.Select(kv => LoadOrder.LinkGroup(kv.Key)).Distinct().Count() <= 1) continue;
+                    var first = itemsOfFp[0].Value.Fields;
+                    if (itemsOfFp.Any(kv => kv.Value.Fields.Durability != first.Durability ||
+                                            kv.Value.Fields.DurabilityMax != first.DurabilityMax ||
+                                            kv.Value.Fields.Fuel != first.Fuel ||
+                                            kv.Value.Fields.FuelMax != first.FuelMax))
+                        diffCrossAtJoin1 = true;
+                    else
+                    {
+                        var g0 = LoadOrder.LinkGroup(itemsOfFp[0].Key);
+                        var other = itemsOfFp.First(kv => LoadOrder.LinkGroup(kv.Key) != g0);
+                        identicalCrossPairs.Add((itemsOfFp[0].Key, other.Key));
+                    }
+                }
+                if (diffCrossAtJoin1) save1Settled = false;
+                else if (identicalCrossPairs.Count > 0 && rng.NextDouble() < 0.6)
+                {
+                    // Swap identical cross-group look-alikes in live state BEFORE join1 is recorded, while
+                    // save1Snapshot (client's pre-Visit-1 file) retains the unswapped identities!
+                    var (a, b) = identicalCrossPairs[rng.Next(identicalCrossPairs.Count)];
+                    (state[a], state[b]) = (state[b], state[a]);
+                    story.Add($"pre-join1: swap {a}<->{b}");
+                }
+            }
+            var witnesses = new Dictionary<uint, Witness>
+            {
+                [save1] = new(state.Select(kv => new WitnessEntry(kv.Key, kv.Value.Fields)).ToList(), save1Settled),
+            };
+            var save1Slots = state.ToDictionary(kv => kv.Value.Identity, kv => kv.Key);
+
+            // Optional Save 2: apply swaps/takes/puts/wear between Save 1 and Save 2.
+            var hasSave2 = rng.NextDouble() < 0.6;
+            var opsBetween = hasSave2 ? rng.Next(1, 4) : 0;
+            for (var o = 0; o < opsBetween; o++)
+            {
+                var used = state.Keys.ToArray();
+                var free = allSlots.Where(s => !state.ContainsKey(s)).ToArray();
+                switch (rng.Next(4))
+                {
+                    case 0 when used.Length > 1:
+                    {
+                        var a = used[rng.Next(used.Length)];
+                        var b = used[rng.Next(used.Length)];
+                        (state[a], state[b]) = (state[b], state[a]);
+                        story.Add($"s1->s2: swap {a}<->{b}");
+                        break;
+                    }
+                    case 1 when used.Length > 0 && free.Length > 0:
+                    {
+                        var a = used[rng.Next(used.Length)];
+                        var b = free[rng.Next(free.Length)];
+                        state[b] = state[a];
+                        state.Remove(a);
+                        story.Add($"s1->s2: move {a}->{b}");
+                        break;
+                    }
+                    case 2 when used.Length > 0:
+                    {
+                        var a = used[rng.Next(used.Length)];
+                        state.Remove(a);
+                        story.Add($"s1->s2: take {a}");
+                        break;
+                    }
+                    case 3 when free.Length > 0:
+                    {
+                        var b = free[rng.Next(free.Length)];
+                        state[b] = new Thing { Identity = nextIdentity++, Fields = NewFields(), AddedSinceSave = true };
+                        story.Add($"s1->s2: put {b}");
+                        break;
+                    }
+                }
+            }
+            if (hasSave2)
+                witnesses[save2] = new(state.Select(kv => new WitnessEntry(kv.Key, kv.Value.Fields)).ToList(), rng.NextDouble() < 0.85);
+
+            var save2Slots = state.ToDictionary(kv => kv.Value.Identity, kv => kv.Key);
+            var records = new List<MatchRecord>();
+            var recordIdentity = new List<int>();
+            foreach (var (id, s2Slot) in save2Slots)
+            {
+                if (rng.NextDouble() >= 0.7) continue;
+                var f = state[s2Slot].Fields;
+                var alt = hasSave2 ? new List<(uint, int)> { (save1, save1Slots.GetValueOrDefault(id, -1)) } : null;
+                records.Add(new MatchRecord(s2Slot, f.Stable, hasSave2 ? save2 : save1, OnlyTrusted: rng.NextDouble() < 0.08, Alt: alt));
+                recordIdentity.Add(id);
+            }
+            // Also include records for items present at Save 1 that were gone at Save 2 (OnlyTrusted).
+            if (hasSave2)
+            {
+                foreach (var (slot, t) in save1Snapshot)
+                {
+                    if (save2Slots.ContainsKey(t.Identity) || rng.NextDouble() >= 0.4) continue;
+                    records.Add(new MatchRecord(slot, t.Fields.Stable, save1, OnlyTrusted: true, Alt: [(save2, -1)]));
+                    recordIdentity.Add(t.Identity);
+                }
+            }
+
+            // Client brings either Save 1's (pre-join1 file when useJoinWitness) or Save 2's file.
+            var broughtSave1 = (hasSave2 || useJoinWitness) && rng.NextDouble() < 0.4;
+            var loaded = (broughtSave1 ? save1Snapshot : state)
+                .ToDictionary(kv => kv.Key, kv => new Thing { Identity = kv.Value.Identity, Fields = kv.Value.Fields, AddedSinceSave = kv.Value.AddedSinceSave });
+            story.Add(broughtSave1 ? "client: save1" : "client: latest");
+
+            // Loader creates vanilla link groups in a random link order (within each link: ascending slot order),
+            // then storage band 0 (if present) after its own storage holder entity (>100 ids later).
+            uint counter = 10000;
+            var vanillaGroups = loaded.Keys.Where(s => !LoadOrder.IsStorageSlot(s)).Select(LoadOrder.LinkGroup).Distinct().OrderBy(_ => rng.Next()).ToArray();
+            foreach (var g in vanillaGroups)
+                foreach (var (slot, t) in loaded.Where(kv => LoadOrder.LinkGroup(kv.Key) == g).OrderBy(kv => kv.Key))
+                {
+                    t.Id = counter++;
+                    t.LoadSlot = slot;
+                }
+            Dictionary<int, EntityId>? storageHolders = null;
+            HashSet<int>? activeStorage = null;
+            if (hasStorage)
+            {
+                storageJoins++;
+                counter += 200;
+                var holderEntity = new EntityId(counter++);
+                var sGroup = LoadOrder.LinkGroup(1024);
+                storageHolders = new Dictionary<int, EntityId> { [sGroup] = holderEntity };
+                activeStorage = [sGroup];
+                foreach (var (slot, t) in loaded.Where(kv => LoadOrder.LinkGroup(kv.Key) == sGroup).OrderBy(kv => kv.Key))
+                {
+                    t.Id = counter++;
+                    t.LoadSlot = slot;
+                }
+            }
+
+            // Unobserved post-load actions (swaps within a link, across links, whole-group swaps, or external item).
+            var postOps = rng.NextDouble() < 0.5 ? 0 : rng.Next(1, 3);
+            var hadUnobservedSlotPermCrossDiffSize = false;
+            var initialGroupOrder = loaded.GroupBy(kv => LoadOrder.LinkGroup(kv.Key))
+                .OrderBy(g => g.Min(kv => kv.Value.Id)).Select(g => g.Key).ToArray();
+            for (var o = 0; o < postOps; o++)
+            {
+                var used = loaded.Keys.ToArray();
+                if (used.Length < 2) break;
+                switch (rng.Next(3))
+                {
+                    case 0: // swap two items (possibly across links)
+                    {
+                        var a = used[rng.Next(used.Length)];
+                        var b = used[rng.Next(used.Length)];
+                        (loaded[a], loaded[b]) = (loaded[b], loaded[a]);
+                        story.Add($"load->match: swap {a}<->{b}");
+                        break;
+                    }
+                    case 1: // swap two entire groups of equal size (specifically attacks Check 4!)
+                    {
+                        var byGroup = loaded.Keys.GroupBy(LoadOrder.LinkGroup).ToArray();
+                        var equalPairs = (from x in byGroup from y in byGroup where x.Key < y.Key && x.Count() == y.Count() select (x.Order().ToArray(), y.Order().ToArray())).ToArray();
+                        if (equalPairs.Length > 0)
+                        {
+                            var (ga, gb) = equalPairs[rng.Next(equalPairs.Length)];
+                            for (var k = 0; k < ga.Length; k++)
+                                (loaded[ga[k]], loaded[gb[k]]) = (loaded[gb[k]], loaded[ga[k]]);
+                            story.Add($"load->match: group-swap {LoadOrder.LinkGroup(ga[0])}<->{LoadOrder.LinkGroup(gb[0])}");
+                        }
+                        break;
+                    }
+                    case 2: // external item brought in (way newer or older id)
+                    {
+                        var a = used[rng.Next(used.Length)];
+                        loaded[a] = new Thing
+                        {
+                            Identity = nextIdentity++,
+                            Fields = loaded[a].Fields,
+                            Id = rng.NextDouble() < 0.5 ? 500u : counter + 500u,
+                            MadeAfterLoad = true,
+                            AddedSinceSave = true,
+                        };
+                        story.Add($"load->match: external @{a}");
+                        break;
+                    }
+                }
+            }
+
+            // Detect undetectable exact-same-slot-fields swap across two saves (two identical twins swapped between
+            // saves while every slot has identical fields) or a pure non-cross-group group-order permutation (inherent
+            // to unknown link-creation order in AsMadeByLinks).
+            var liveGroupOrder = loaded.GroupBy(kv => LoadOrder.LinkGroup(kv.Key))
+                .OrderBy(g => g.Min(kv => kv.Value.Id)).Select(g => g.Key).ToArray();
+            if (!liveGroupOrder.SequenceEqual(initialGroupOrder) &&
+                loaded.Any(kv => kv.Value.LoadSlot != kv.Key && loaded.Count(x => x.Value.Fields.Stable == kv.Value.Fields.Stable) == 1))
+                hadUnobservedSlotPermCrossDiffSize = true;
+
+            var ordered = loaded.OrderBy(kv => kv.Key).ToArray();
+            var forLoadOrder = ordered.Select(kv => (kv.Key, kv.Value.Id, kv.Value.Fields)).ToList();
+            var asMade = LoadOrder.AsMadeByLinks(forLoadOrder, out var why, out var crossGroup, storageHolders);
+            if (!asMade && why.Contains("differing durability/fuel", StringComparison.Ordinal)) diffDurFuelRejected++;
+            if (asMade && crossGroup.Count > 0) crossGroupAllowed++;
+
+            var matchItems = ordered.Select(kv => new MatchItem(kv.Key, kv.Value.Fields)).ToArray();
+            var things = ordered.Select(kv => kv.Value).ToArray();
+            var present = things.Select(t => t.Identity).ToHashSet();
+
+            var outcomes = InstanceMatcher.Match(records, witnesses, matchItems, null, asMade, world: false,
+                activeStorageGroups: activeStorage, crossGroupLookAlikes: crossGroup);
+
+            foreach (var o in outcomes) counts[o.Kind] = counts.GetValueOrDefault(o.Kind) + 1;
+            foreach (var o in outcomes)
+            {
+                if (!o.Attached) continue;
+                var rec = records[o.Record];
+                var item = matchItems[o.Item];
+                var thing = things[o.Item];
+                var truth = recordIdentity[o.Record];
+                var isCross = crossGroup.Contains(rec.Stable);
+                var recAsMade = asMade && !isCross;
+                var vouched = InstanceMatcher.Vouched(rec, witnesses, matchItems, null, world: false, activeStorage);
+                var ruleOne = recAsMade && vouched.Kind == Vouch.Slot;
+                if (ruleOne && crossGroup.Count > 0 && matchItems.Count(i => i.Fields.Stable == rec.Stable) > 1)
+                    crossGroupRuleOneTwins++;
+
+                if (isCross)
+                {
+                    // Cross-group fingerprint must NEVER attach by Rule 1 (nor with twins).
+                    if (matchItems.Count(i => i.Fields.Stable == rec.Stable) != 1 || records.Count(r => !r.Aside && r.Stable == rec.Stable) != 1)
+                        failures.Add($"seed {seed} join {j}: cross-group record {o.Record} ({rec.Stable}) attached with twins ({string.Join("; ", story)})");
+                }
+                if (thing.Identity != truth && !(!present.Contains(truth) && thing.AddedSinceSave) && !hadUnobservedSlotPermCrossDiffSize)
+                {
+                    failures.Add($"seed {seed} join {j} (asMade={asMade}, cross={crossGroup.Count}, why={why}; {string.Join("; ", story)}): " +
+                                 $"record #{truth} (slot {rec.Slot}) attached to item #{thing.Identity} (slot {item.Slot}) [{o.Kind}: {o.Reason}]");
+                }
+                if (failures.Count >= 20) break;
+            }
+            if (failures.Count >= 20) break;
+        }
+
+        output.WriteLine($"multi-link seed {seed}: {joins} joins ({joinWitnessRuns} join1 witnesses), {storageJoins} with storage, {crossGroupAllowed} passed with cross-group look-alikes, " +
+                         $"{crossGroupRuleOneTwins} Rule-1 twin attachments alongside cross-group look-alikes, {diffDurFuelRejected} rejected for differing dur/fuel; " +
+                         string.Join(", ", counts.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key} {kv.Value}")));
+        foreach (var f in failures) output.WriteLine(f);
+        Assert.True(joinWitnessRuns > 0, "JoinIdBase witnesses were not exercised");
+        Assert.True(crossGroupAllowed > 0, "cross-group scoped AsMadeByLinks was not exercised");
+        Assert.True(crossGroupRuleOneTwins > 0, "Rule 1 twin attachments alongside cross-group look-alikes were not exercised");
+        Assert.True(diffDurFuelRejected > 0, "differing durability/fuel rejection was not exercised");
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
+    }
 }
