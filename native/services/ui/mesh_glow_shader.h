@@ -29,6 +29,11 @@ VkResult mesh_glow_create_graphics_pipelines(const MeshGlowReal& real, VkDevice 
                                            const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* allocator,
                                            VkPipeline* pipelines);
 
+// Removes a destroyed (or reassigned) shader module handle so a driver-reused VkShaderModule handle never matches an
+// older patched G-buffer entry.
+void mesh_glow_destroy_shader_module(VkDevice device, VkShaderModule module);
+void mesh_glow_device_gone(VkDevice device);
+
 extern std::atomic<bool> g_mesh_glow_watch;
 void mesh_glow_shader_present();
 inline void mesh_glow_shader_after_present() {

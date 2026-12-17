@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -179,6 +180,7 @@ class LinkTable {
         std::atomic<uint64_t> step{0};
     };
     Slot slots_[Cap];
+    std::atomic<bool> has_entries_{false};
 
     static uint32_t hash(uint32_t x) noexcept {
         x ^= x >> 16;
@@ -188,16 +190,20 @@ class LinkTable {
     }
 
 public:
+    bool has_any() const noexcept { return has_entries_.load(std::memory_order_acquire); }
+
     void clear() noexcept {
         for (auto& s : slots_) {
             s.child.store(0, std::memory_order_relaxed);
             s.parent.store(0, std::memory_order_relaxed);
             s.step.store(0, std::memory_order_relaxed);
         }
+        has_entries_.store(false, std::memory_order_release);
     }
 
     void put(uint32_t child, uint32_t parent, uint64_t step) noexcept {
         if (!child || child == kTombstone || !parent) return;
+        const uint64_t enc = step + 1;  // 0 is reserved for unwritten / cleared slots
         const uint32_t h = hash(child);
         uint32_t reuse = Cap;
         for (uint32_t p = 0; p < 32; ++p) {
@@ -206,7 +212,8 @@ public:
             uint32_t cur = s.child.load(std::memory_order_acquire);
             if (cur == child) {
                 s.parent.store(parent, std::memory_order_relaxed);
-                s.step.store(step, std::memory_order_release);
+                s.step.store(enc, std::memory_order_release);
+                has_entries_.store(true, std::memory_order_release);
                 return;
             }
             if (cur == kTombstone) {
@@ -218,18 +225,21 @@ public:
                     uint32_t exp = kTombstone;
                     if (slots_[reuse].child.compare_exchange_strong(exp, child, std::memory_order_acq_rel)) {
                         slots_[reuse].parent.store(parent, std::memory_order_relaxed);
-                        slots_[reuse].step.store(step, std::memory_order_release);
+                        slots_[reuse].step.store(enc, std::memory_order_release);
+                        has_entries_.store(true, std::memory_order_release);
                         return;
                     }
                 }
                 if (s.child.compare_exchange_strong(cur, child, std::memory_order_acq_rel)) {
                     s.parent.store(parent, std::memory_order_relaxed);
-                    s.step.store(step, std::memory_order_release);
+                    s.step.store(enc, std::memory_order_release);
+                    has_entries_.store(true, std::memory_order_release);
                     return;
                 }
                 if (cur == child) {
                     s.parent.store(parent, std::memory_order_relaxed);
-                    s.step.store(step, std::memory_order_release);
+                    s.step.store(enc, std::memory_order_release);
+                    has_entries_.store(true, std::memory_order_release);
                     return;
                 }
             }
@@ -238,22 +248,25 @@ public:
             uint32_t exp = kTombstone;
             if (slots_[reuse].child.compare_exchange_strong(exp, child, std::memory_order_acq_rel)) {
                 slots_[reuse].parent.store(parent, std::memory_order_relaxed);
-                slots_[reuse].step.store(step, std::memory_order_release);
+                slots_[reuse].step.store(enc, std::memory_order_release);
+                has_entries_.store(true, std::memory_order_release);
             }
         }
     }
 
     uint32_t parent_of(uint32_t child, uint64_t step, uint64_t fresh) const noexcept {
-        if (!child || child == kTombstone) return 0;
+        if (!child || child == kTombstone || !has_entries_.load(std::memory_order_acquire)) return 0;
         const uint32_t h = hash(child);
         for (uint32_t p = 0; p < 32; ++p) {
             const Slot& s = slots_[(h + p) & (Cap - 1)];
             const uint32_t cur = s.child.load(std::memory_order_acquire);
             if (cur == 0) return 0;
             if (cur == child) {
-                const uint64_t st = s.step.load(std::memory_order_acquire);
-                if (st + fresh >= step && st <= step + fresh)
-                    return s.parent.load(std::memory_order_relaxed);
+                const uint64_t enc = s.step.load(std::memory_order_acquire);
+                if (enc == 0) return 0;
+                const uint64_t st = enc - 1;
+                const uint64_t diff = st <= step ? step - st : st - step;
+                if (diff <= fresh) return s.parent.load(std::memory_order_relaxed);
                 return 0;
             }
         }
@@ -261,6 +274,7 @@ public:
     }
 
     void purge(uint64_t step, uint64_t keep) noexcept {
+        if (!has_entries_.load(std::memory_order_acquire)) return;
         uint32_t live = 0, dead = 0;
         for (auto& s : slots_) {
             const uint32_t c = s.child.load(std::memory_order_relaxed);
@@ -269,8 +283,8 @@ public:
                 ++dead;
                 continue;
             }
-            const uint64_t st = s.step.load(std::memory_order_acquire);
-            if (step > st + keep) {
+            const uint64_t enc = s.step.load(std::memory_order_acquire);
+            if (enc == 0 || (enc - 1 <= step && step - (enc - 1) > keep)) {
                 s.parent.store(0, std::memory_order_relaxed);
                 s.step.store(0, std::memory_order_relaxed);
                 s.child.store(kTombstone, std::memory_order_release);
@@ -279,16 +293,18 @@ public:
                 ++live;
             }
         }
-        if (live == 0 && dead > 0) {
-            clear();
+        if (live == 0) {
+            if (dead > 0) clear();
+            else has_entries_.store(false, std::memory_order_release);
         } else if (dead > Cap / 4) {
             struct Live { uint32_t c, p; uint64_t st; };
             std::vector<Live> keep_live;
             keep_live.reserve(live);
             for (const auto& s : slots_) {
                 const uint32_t c = s.child.load(std::memory_order_relaxed);
-                if (c != 0 && c != kTombstone)
-                    keep_live.push_back({c, s.parent.load(std::memory_order_relaxed), s.step.load(std::memory_order_relaxed)});
+                const uint64_t enc = s.step.load(std::memory_order_relaxed);
+                if (c != 0 && c != kTombstone && enc != 0)
+                    keep_live.push_back({c, s.parent.load(std::memory_order_relaxed), enc - 1});
             }
             clear();
             for (const auto& e : keep_live) put(e.c, e.p, e.st);
@@ -306,6 +322,7 @@ class HandSlotTable {
         std::atomic<uint64_t> step{0};
     };
     Slot slots_[Cap];
+    std::atomic<bool> has_entries_{false};
 
     static uint32_t hash(uint32_t x) noexcept {
         x ^= x >> 16;
@@ -315,15 +332,19 @@ class HandSlotTable {
     }
 
 public:
+    bool has_any() const noexcept { return has_entries_.load(std::memory_order_acquire); }
+
     void clear() noexcept {
         for (auto& s : slots_) {
             s.entity.store(0, std::memory_order_relaxed);
             s.step.store(0, std::memory_order_relaxed);
         }
+        has_entries_.store(false, std::memory_order_release);
     }
 
     void mark(uint32_t entity, uint64_t step) noexcept {
         if (!entity || entity == kTombstone) return;
+        const uint64_t enc = step + 1;  // 0 is reserved for unwritten / unmarked slots
         const uint32_t h = hash(entity);
         uint32_t reuse = Cap;
         for (uint32_t p = 0; p < 32; ++p) {
@@ -331,7 +352,8 @@ public:
             Slot& s = slots_[idx];
             uint32_t cur = s.entity.load(std::memory_order_acquire);
             if (cur == entity) {
-                s.step.store(step, std::memory_order_release);
+                s.step.store(enc, std::memory_order_release);
+                has_entries_.store(true, std::memory_order_release);
                 return;
             }
             if (cur == kTombstone) {
@@ -342,43 +364,67 @@ public:
                 if (reuse != Cap) {
                     uint32_t exp = kTombstone;
                     if (slots_[reuse].entity.compare_exchange_strong(exp, entity, std::memory_order_acq_rel)) {
-                        slots_[reuse].step.store(step, std::memory_order_release);
+                        slots_[reuse].step.store(enc, std::memory_order_release);
+                        has_entries_.store(true, std::memory_order_release);
                         return;
                     }
                 }
                 if (s.entity.compare_exchange_strong(cur, entity, std::memory_order_acq_rel)) {
-                    s.step.store(step, std::memory_order_release);
+                    s.step.store(enc, std::memory_order_release);
+                    has_entries_.store(true, std::memory_order_release);
                     return;
                 }
                 if (cur == entity) {
-                    s.step.store(step, std::memory_order_release);
+                    s.step.store(enc, std::memory_order_release);
+                    has_entries_.store(true, std::memory_order_release);
                     return;
                 }
             }
         }
         if (reuse != Cap) {
             uint32_t exp = kTombstone;
-            if (slots_[reuse].entity.compare_exchange_strong(exp, entity, std::memory_order_acq_rel))
-                slots_[reuse].step.store(step, std::memory_order_release);
+            if (slots_[reuse].entity.compare_exchange_strong(exp, entity, std::memory_order_acq_rel)) {
+                slots_[reuse].step.store(enc, std::memory_order_release);
+                has_entries_.store(true, std::memory_order_release);
+            }
+        }
+    }
+
+    // Wait-free unmark when an entity moves off HandR/HandL (e.g. holstered to Back): zeros step without breaking probe chains.
+    void unmark(uint32_t entity) noexcept {
+        if (!entity || entity == kTombstone || !has_entries_.load(std::memory_order_acquire)) return;
+        const uint32_t h = hash(entity);
+        for (uint32_t p = 0; p < 32; ++p) {
+            Slot& s = slots_[(h + p) & (Cap - 1)];
+            const uint32_t cur = s.entity.load(std::memory_order_acquire);
+            if (cur == 0) return;
+            if (cur == entity) {
+                s.step.store(0, std::memory_order_release);
+                return;
+            }
         }
     }
 
     bool is_hand(uint32_t entity, uint64_t step, uint64_t fresh) const noexcept {
-        if (!entity || entity == kTombstone) return false;
+        if (!entity || entity == kTombstone || !has_entries_.load(std::memory_order_acquire)) return false;
         const uint32_t h = hash(entity);
         for (uint32_t p = 0; p < 32; ++p) {
             const Slot& s = slots_[(h + p) & (Cap - 1)];
             const uint32_t cur = s.entity.load(std::memory_order_acquire);
             if (cur == 0) return false;
             if (cur == entity) {
-                const uint64_t st = s.step.load(std::memory_order_acquire);
-                return st + fresh >= step && st <= step + fresh;
+                const uint64_t enc = s.step.load(std::memory_order_acquire);
+                if (enc == 0) return false;
+                const uint64_t st = enc - 1;
+                const uint64_t diff = st <= step ? step - st : st - step;
+                return diff <= fresh;
             }
         }
         return false;
     }
 
     void purge(uint64_t step, uint64_t keep) noexcept {
+        if (!has_entries_.load(std::memory_order_acquire)) return;
         uint32_t live = 0, dead = 0;
         for (auto& s : slots_) {
             const uint32_t e = s.entity.load(std::memory_order_relaxed);
@@ -387,8 +433,8 @@ public:
                 ++dead;
                 continue;
             }
-            const uint64_t st = s.step.load(std::memory_order_acquire);
-            if (step > st + keep) {
+            const uint64_t enc = s.step.load(std::memory_order_acquire);
+            if (enc == 0 || (enc - 1 <= step && step - (enc - 1) > keep)) {
                 s.step.store(0, std::memory_order_relaxed);
                 s.entity.store(kTombstone, std::memory_order_release);
                 ++dead;
@@ -396,16 +442,18 @@ public:
                 ++live;
             }
         }
-        if (live == 0 && dead > 0) {
-            clear();
+        if (live == 0) {
+            if (dead > 0) clear();
+            else has_entries_.store(false, std::memory_order_release);
         } else if (dead > Cap / 4) {
             struct Live { uint32_t e; uint64_t st; };
             std::vector<Live> keep_live;
             keep_live.reserve(live);
             for (const auto& s : slots_) {
                 const uint32_t e = s.entity.load(std::memory_order_relaxed);
-                if (e != 0 && e != kTombstone)
-                    keep_live.push_back({e, s.step.load(std::memory_order_relaxed)});
+                const uint64_t enc = s.step.load(std::memory_order_relaxed);
+                if (e != 0 && e != kTombstone && enc != 0)
+                    keep_live.push_back({e, enc - 1});
             }
             clear();
             for (const auto& l : keep_live) mark(l.e, l.st);
@@ -425,7 +473,8 @@ inline KilnEntity resolve_glow_owner(const LinkTable<Cap>& links, uint32_t entit
     return 0;
 }
 
-// Single-writer (world thread), multi-reader (render thread) lock-free seqlock table mapping (renderer, index) -> PackedGlow.
+// Serialized-writer (world/main/clear threads), lock-free multi-reader (render thread) 4-slot ring table mapping
+// (renderer, index) -> PackedGlow.
 struct UploadEntry {
     uintptr_t renderer = 0;
     uint32_t index = 0;
@@ -440,6 +489,7 @@ public:
     void clear() noexcept { publish(nullptr, 0); }
 
     void publish(const UploadEntry* src, uint32_t count) noexcept {
+        std::lock_guard<std::mutex> lk(write_mu_);
         const uint32_t n = std::min(count, Cap);
         const uint64_t next = gen_.load(std::memory_order_relaxed) + 1;
         Slot& dst = slots_[next & (kSlots - 1)];
@@ -462,15 +512,16 @@ public:
             const uint64_t g1 = gen_.load(std::memory_order_acquire);
             if (g1 == 0) return PackedGlow{};
             const Slot& src = slots_[g1 & (kSlots - 1)];
-            const uint32_t n = std::min(src.count.load(std::memory_order_relaxed), Cap);
+            const uint32_t n = std::min(src.count.load(std::memory_order_acquire), Cap);
             uint32_t found = 0;
             for (uint32_t i = 0; i < n; ++i) {
-                if (src.entries[i].index.load(std::memory_order_relaxed) == index &&
-                    src.entries[i].renderer.load(std::memory_order_relaxed) == renderer) {
-                    found = src.entries[i].packed.load(std::memory_order_relaxed);
+                if (src.entries[i].index.load(std::memory_order_acquire) == index &&
+                    src.entries[i].renderer.load(std::memory_order_acquire) == renderer) {
+                    found = src.entries[i].packed.load(std::memory_order_acquire);
                     break;
                 }
             }
+            // Acquire loads above prevent g2 from being reordered ahead of reading `src` (and keep TSan clean).
             const uint64_t g2 = gen_.load(std::memory_order_acquire);
             if (g2 - g1 < kSlots - 1) return PackedGlow::from_u32(found);
         }
@@ -487,6 +538,7 @@ private:
         std::atomic<uint32_t> count{0};
         AtomicEntry entries[Cap];
     };
+    mutable std::mutex write_mu_;
     std::atomic<uint64_t> gen_{0};
     std::atomic<uint32_t> fast_count_{0};
     Slot slots_[kSlots];
@@ -521,6 +573,17 @@ public:
             return remove_weapon(weapon_entity, marks);
         }
         const uint32_t index = handle & 0x00FFFFFFu;
+        // Evict any stale weapon entry that previously held this same (renderer, index) slot so UploadTable never has
+        // duplicate (renderer, index) entries after same-step handle recycling.
+        bool evicted = false;
+        for (auto eit = applied_.begin(); eit != applied_.end();) {
+            if (eit->first != weapon_entity && eit->second.renderer == renderer && eit->second.index == index) {
+                eit = applied_.erase(eit);
+                evicted = true;
+            } else {
+                ++eit;
+            }
+        }
         auto it = applied_.find(weapon_entity);
         if (it == applied_.end()) {
             applied_[weapon_entity] = AppliedInstance{owner, renderer, handle, index, packed, step};
@@ -542,7 +605,7 @@ public:
             marks.push_back({renderer, handle});
             return true;
         }
-        return false;
+        return evicted;
     }
 
     bool remove_weapon(KilnEntity weapon_entity, std::vector<DirtyMark>& marks) {
@@ -551,6 +614,23 @@ public:
         if (it->second.renderer && it->second.handle) marks.push_back({it->second.renderer, it->second.handle});
         applied_.erase(it);
         return true;
+    }
+
+    // Immediately drops entries whose renderer handle is already destroyed (prevents recycled-index glow bleed onto an
+    // unrelated prop before the 1-step grace sweep expires).
+    template <typename Pred>
+    bool prune_dead(Pred&& is_alive) {
+        bool changed = false;
+        for (auto it = applied_.begin(); it != applied_.end();) {
+            const AppliedInstance& a = it->second;
+            if (!is_alive(a.renderer, a.handle)) {
+                it = applied_.erase(it);
+                changed = true;
+            } else {
+                ++it;
+            }
+        }
+        return changed;
     }
 
     // Sweeps entries whose owner no longer has an active glow (immediate on step advance) or that were not observed

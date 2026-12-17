@@ -220,6 +220,83 @@ public sealed unsafe class VisualsGlowTests : IDisposable
         Assert.False(VisualsGlowWire.TryDecodeDelta(clearDelta, VisualsWire.MaxMessageBytes, out _));
     }
 
+    [Fact]
+    public void Wire_accepts_4byte_zero_padded_kiln_net_frames_and_chunks_within_padded_mtu()
+    {
+        // kiln.net pads every payload to a 4-byte multiple with trailing zeros; glow frames are 6 + 20*N (== 2 mod 4).
+        static byte[] PadTo4(byte[] raw)
+        {
+            var pad = (4 - (raw.Length & 3)) & 3;
+            var padded = new byte[raw.Length + pad];
+            Buffer.BlockCopy(raw, 0, padded, 0, raw.Length);
+            return padded;
+        }
+
+        // Empty snapshot: 6 bytes -> 8 bytes padded
+        var emptyRaw = VisualsGlowWire.EncodeSnapshotChunks([], VisualsWire.MaxMessageBytes)[0];
+        Assert.Equal(6, emptyRaw.Length);
+        var emptyPadded = PadTo4(emptyRaw);
+        Assert.Equal(8, emptyPadded.Length);
+        Assert.True(VisualsGlowWire.TryDecodeSnapshot(emptyPadded, VisualsWire.MaxMessageBytes, out var reset0, out var recs0));
+        Assert.True(reset0);
+        Assert.Empty(recs0!);
+
+        // 1-record snapshot: 26 bytes -> 28 bytes padded
+        var snapRec = GlowWireRecord.FromGlow(10, WeaponGlow.Steady(FireOrange, 2.2f));
+        var snapRaw = VisualsGlowWire.EncodeSnapshotChunks([snapRec], VisualsWire.MaxMessageBytes)[0];
+        Assert.Equal(26, snapRaw.Length);
+        var snapPadded = PadTo4(snapRaw);
+        Assert.Equal(28, snapPadded.Length);
+        Assert.True(VisualsGlowWire.TryDecodeSnapshot(snapPadded, VisualsWire.MaxMessageBytes, out var reset1, out var recs1));
+        Assert.True(reset1);
+        Assert.Equal([snapRec], recs1);
+
+        // 2-record delta: 46 bytes -> 48 bytes padded
+        var deltaRecs = new List<GlowWireRecord>
+        {
+            GlowWireRecord.FromGlow(10, WeaponGlow.Pulsing(IceBlue, 1.8f, 0.9f, 0.4f)),
+            GlowWireRecord.Clear(20),
+        };
+        var deltaRaw = VisualsGlowWire.EncodeDeltaChunks(deltaRecs, VisualsWire.MaxMessageBytes)[0];
+        Assert.Equal(46, deltaRaw.Length);
+        var deltaPadded = PadTo4(deltaRaw);
+        Assert.Equal(48, deltaPadded.Length);
+        Assert.True(VisualsGlowWire.TryDecodeDelta(deltaPadded, VisualsWire.MaxMessageBytes, out var decodedDelta));
+        Assert.Equal(deltaRecs, decodedDelta);
+
+        // Non-zero byte in pad trailer MUST be rejected
+        var badPad = (byte[])snapPadded.Clone();
+        badPad[^1] = 0x01;
+        Assert.False(VisualsGlowWire.TryDecodeSnapshot(badPad, VisualsWire.MaxMessageBytes, out _, out _));
+        var badDeltaPad = (byte[])deltaPadded.Clone();
+        badDeltaPad[^2] = 0xFF;
+        Assert.False(VisualsGlowWire.TryDecodeDelta(badDeltaPad, VisualsWire.MaxMessageBytes, out _));
+
+        // Wrong pad lengths (+1, +3, +4 zero bytes) MUST be rejected
+        Assert.False(VisualsGlowWire.TryDecodeSnapshot([.. snapRaw, 0], VisualsWire.MaxMessageBytes, out _, out _));
+        Assert.False(VisualsGlowWire.TryDecodeSnapshot([.. snapRaw, 0, 0, 0], VisualsWire.MaxMessageBytes, out _, out _));
+        Assert.False(VisualsGlowWire.TryDecodeSnapshot([.. snapRaw, 0, 0, 0, 0], VisualsWire.MaxMessageBytes, out _, out _));
+
+        // Non-multiple-of-4 MTU (46): 2 records = 46 B raw -> pads to 48 B > 46 B, so chunker must cap at 44 B (1 rec/chunk)!
+        var chunks46 = VisualsGlowWire.EncodeSnapshotChunks(
+            [GlowWireRecord.FromGlow(10, WeaponGlow.Steady(FireOrange)), GlowWireRecord.FromGlow(20, WeaponGlow.Steady(IceBlue))],
+            46);
+        Assert.Equal(2, chunks46.Count);
+        foreach (var ch in chunks46) Assert.True(PadTo4(ch).Length <= 46);
+
+        var dChunks46 = VisualsGlowWire.EncodeDeltaChunks(deltaRecs, 46);
+        Assert.Equal(2, dChunks46.Count);
+        foreach (var ch in dChunks46) Assert.True(PadTo4(ch).Length <= 46);
+
+        // End-to-end remote client apply of 4-byte-padded snapshot + delta
+        var clientHost = new MockGlowHost { IsClient = true, IsHosting = false, InGame = true, LocalPlayer = new EntityId(99) };
+        VisualsRuntime.ResetGlows(clientHost);
+        Assert.True(VisualsRuntime.OnGlowWireMessage(toServer: false, VisualsGlowWire.MsgSnapshot, snapPadded));
+        Assert.Equal(FireOrange, Visuals.EffectiveHeldGlow(new EntityId(10))!.Value.Color);
+        Assert.True(VisualsRuntime.OnGlowWireMessage(toServer: false, VisualsGlowWire.MsgDelta, deltaPadded));
+        Assert.Equal(IceBlue, Visuals.EffectiveHeldGlow(new EntityId(10))!.Value.Color);
+    }
+
     // ---- 3. Validation & Availability ----
 
     [Fact]

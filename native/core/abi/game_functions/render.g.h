@@ -1637,7 +1637,7 @@ struct tap_upload {
     static constexpr const char* kSymbol = "outline/InstanceUpload";
     static constexpr uint32_t kMode = KILN_GF_TAP_OBSERVE;
     static constexpr bool kChecked = true;
-    static constexpr bool kMutatesMemory = false;
+    static constexpr bool kMutatesMemory = true;
     static constexpr uint64_t kReadMask = KILN_GF_REG_R15 | KILN_GF_REG_RDX | KILN_GF_REG_R9;
     static constexpr uint64_t kWriteMask = 0ull;
 

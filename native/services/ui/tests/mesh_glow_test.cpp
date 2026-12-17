@@ -47,6 +47,10 @@ struct FixtureOpts {
     bool include_highlight = true;
     bool read_reserved_m3 = false;
     bool read_reserved_m4 = false;
+    bool second_extract_m3_reserved = false;
+    bool direct_access_chain_m4 = false;
+    bool loop_merge_in_merge_block = false;
+    bool literal_collision_em_phi = false;
     uint32_t stride = 128;
 };
 
@@ -119,7 +123,12 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
         id_em_post_phi = 64,
         id_em_v4 = 65,
         id_res_viol = 66,
-        id_bound = 67
+        id_m3_dup = 67,
+        id_ptr_sb_u32 = 68,
+        id_ci4 = 69,
+        id_lbl_sw_case = 70,
+        id_lbl_sw_merge = 71,
+        id_bound = 72
     };
 
     std::vector<uint32_t> w;
@@ -133,11 +142,12 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
     push({inst(6, 11), id_glsl, pack4('G', 'L', 'S', 'L'), pack4('.', 's', 't', 'd'), pack4('.', '4', '5', '0'), 0u});
     // OpMemoryModel Logical GLSL450
     push({inst(3, 14), 0, 1});
-    // OpEntryPoint Fragment %main "fs_main" %out3 [%out5] %in_view %in_norm
+    // OpEntryPoint Fragment %main "fs_main" %out3 [%out5] %in_view %in_norm %var_insts %var_ubo
+    // SPIR-V 1.4+ requires all statically used global OpVariables (incl. StorageBuffer/Uniform) in the interface list.
     if (opt.include_loc5_out)
-        push({inst(9, 15), 4, id_main, pack4('f', 's', '_', 'm'), pack4('a', 'i', 'n', 0), id_out3, id_out5, id_in_view, id_in_norm});
+        push({inst(11, 15), 4, id_main, pack4('f', 's', '_', 'm'), pack4('a', 'i', 'n', 0), id_out3, id_out5, id_in_view, id_in_norm, id_var_insts, id_var_ubo});
     else
-        push({inst(8, 15), 4, id_main, pack4('f', 's', '_', 'm'), pack4('a', 'i', 'n', 0), id_out3, id_in_view, id_in_norm});
+        push({inst(10, 15), 4, id_main, pack4('f', 's', '_', 'm'), pack4('a', 'i', 'n', 0), id_out3, id_in_view, id_in_norm, id_var_insts, id_var_ubo});
     // OpExecutionMode %main OriginUpperLeft
     push({inst(3, 16), id_main, 7});
 
@@ -178,6 +188,7 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
     push({inst(3, 30), id_inst_buf_st, id_inst_rarr});
     push({inst(4, 32), id_ptr_sb_buf, 12, id_inst_buf_st});
     push({inst(4, 32), id_ptr_sb_inst, 12, id_inst_st});
+    if (opt.direct_access_chain_m4) push({inst(4, 32), id_ptr_sb_u32, 12, id_u32});
     push({inst(4, 59), id_ptr_sb_buf, id_var_insts, 12});
     push({inst(4, 30), id_ubo_st, id_f32, id_f32});
     push({inst(4, 32), id_ptr_ubo, 2, id_ubo_st});
@@ -197,6 +208,7 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
     push({inst(4, 43), id_u32, id_cu65535, 65535u});
     push({inst(4, 43), id_i32, id_ci0, 0u});
     push({inst(4, 43), id_i32, id_ci1, 1u});
+    if (opt.direct_access_chain_m4) push({inst(4, 43), id_i32, id_ci4, 4u});
     push({inst(4, 43), id_f32, id_cf0, fbits(0.0f)});
     push({inst(4, 43), id_f32, id_cf1, fbits(1.0f)});
     push({inst(6, 44), id_v3f, id_cv3_0, id_cf0, id_cf0, id_cf0});
@@ -219,6 +231,13 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
     push({inst(5, 194), id_u32, id_m4_shr8, id_m4, id_cu8});
     if (opt.read_reserved_m3) push({inst(5, 199), id_u32, id_res_viol, id_m3, id_cu65535});
     if (opt.read_reserved_m4) push({inst(5, 199), id_u32, id_res_viol, id_m4, id_cu255});
+    if (opt.second_extract_m3_reserved) {
+        push({inst(5, 81), id_u32, id_m3_dup, inst_val, 3});
+        push({inst(5, 199), id_u32, id_res_viol, id_m3_dup, id_cu65535});
+    }
+    if (opt.direct_access_chain_m4) {
+        push({inst(7, 65), id_ptr_sb_u32, id_res_viol, id_var_insts, id_ci0, id_cu0, id_ci4});
+    }
 
     // Exposure uniform read + FMix(1.0, exposure, 0.0)
     push({inst(5, 65), id_ptr_ubo_f32, id_ac_exp, id_var_ubo, id_ci0});
@@ -244,15 +263,32 @@ std::vector<uint32_t> build_gbuffer_fixture(const FixtureOpts& opt = {}) {
 
         push({inst(2, 248), id_lbl_hl_merge});
         push({inst(7, 245), id_v3f, id_em_phi, id_cv3_0, id_lbl_entry, id_hl_emis, id_lbl_hl_then});
-        // Downstream branch directly inside merge_block whose target OpPhi cites id_lbl_hl_merge!
-        // This explicitly tests that splitting id_lbl_hl_merge updates downstream OpPhi block predecessors!
-        push({inst(3, 247), id_lbl_post_merge, 0});
-        push({inst(4, 250), id_has_hl, id_lbl_post_then, id_lbl_post_merge});
-        push({inst(2, 248), id_lbl_post_then});
-        push({inst(2, 249), id_lbl_post_merge});
-        push({inst(2, 248), id_lbl_post_merge});
-        push({inst(7, 245), id_v3f, id_em_post_phi, id_em_phi, id_lbl_hl_merge, id_em_phi, id_lbl_post_then});
-        final_em = id_em_post_phi;
+        if (opt.loop_merge_in_merge_block) {
+            push({inst(4, 246), id_lbl_post_merge, id_lbl_post_then, 0});
+            push({inst(2, 249), id_lbl_post_then});
+            push({inst(2, 248), id_lbl_post_then});
+            push({inst(4, 250), id_has_hl, id_lbl_hl_merge, id_lbl_post_merge});
+            push({inst(2, 248), id_lbl_post_merge});
+            final_em = id_em_phi;
+        } else {
+            // Downstream branch directly inside merge_block whose target OpPhi cites id_lbl_hl_merge!
+            // This explicitly tests that splitting id_lbl_hl_merge updates downstream OpPhi block predecessors!
+            push({inst(3, 247), id_lbl_post_merge, 0});
+            push({inst(4, 250), id_has_hl, id_lbl_post_then, id_lbl_post_merge});
+            push({inst(2, 248), id_lbl_post_then});
+            push({inst(2, 249), id_lbl_post_merge});
+            push({inst(2, 248), id_lbl_post_merge});
+            push({inst(7, 245), id_v3f, id_em_post_phi, id_em_phi, id_lbl_hl_merge, id_em_phi, id_lbl_post_then});
+            if (opt.literal_collision_em_phi) {
+                // OpSwitch case literal numerically equals id_em_phi (61): rewriter must NOT rewrite literal slots!
+                push({inst(3, 247), id_lbl_sw_merge, 0});
+                push({inst(5, 251), id_hl_idx, id_lbl_sw_merge, id_em_phi, id_lbl_sw_case});
+                push({inst(2, 248), id_lbl_sw_case});
+                push({inst(2, 249), id_lbl_sw_merge});
+                push({inst(2, 248), id_lbl_sw_merge});
+            }
+            final_em = id_em_post_phi;
+        }
     }
 
     push({inst(5, 80), id_v4f, id_em_v4, final_em, id_cf1});
@@ -401,10 +437,32 @@ void test_book_links_and_tracker() {
         // Expiring a single colliding entry (below compaction threshold) also preserves probe chain via tombstones.
         small_links.put(100, 1000, 21);
         small_hands.mark(100, 21);
-        small_links.purge(26, 5);  // expires 6..10? wait: 26 > 20+5 -> expires 6..10, keeps 100
+        small_links.purge(26, 5);  // expires 6..10 (26 - 20 > 5), keeps 100 (26 - 21 <= 5)
         small_hands.purge(26, 5);
         CHECK(small_links.parent_of(100, 26, 6) == 1000);
         CHECK(small_hands.is_hand(100, 26, 6));
+    }
+
+    // Step-0 freshness regression: an unwritten/cleared slot (encoded step 0) must NEVER look fresh at step 0..3,
+    // and HandSlotTable::unmark clears immediately without breaking colliding probe chains.
+    {
+        LinkTable<16> zero_links;
+        HandSlotTable<16> zero_hands;
+        CHECK(!zero_links.has_any() && !zero_hands.has_any());
+        CHECK(zero_links.parent_of(42, 0, kFreshSteps) == 0);
+        CHECK(!zero_hands.is_hand(42, 0, kFreshSteps));
+        zero_links.put(42, 99, 0);
+        zero_hands.mark(42, 0);
+        zero_hands.mark(58, 0);  // collides in Cap=16
+        CHECK(zero_links.parent_of(42, 0, kFreshSteps) == 99);
+        CHECK(zero_hands.is_hand(42, 0, kFreshSteps) && zero_hands.is_hand(58, 0, kFreshSteps));
+        zero_hands.unmark(42);
+        CHECK(!zero_hands.is_hand(42, 0, kFreshSteps));
+        CHECK(zero_hands.is_hand(58, 0, kFreshSteps));  // probe chain preserved!
+        zero_links.purge(0, kKeepSteps);
+        zero_hands.purge(0, kKeepSteps);
+        CHECK(zero_links.parent_of(42, 0, kFreshSteps) == 99);
+        CHECK(zero_hands.is_hand(58, 0, kFreshSteps));
     }
 
     // AppliedTracker lifecycle: set -> steady (no redundant marks) -> pulse change -> handle change -> unequip -> clear
@@ -443,6 +501,20 @@ void test_book_links_and_tracker() {
     CHECK(!tr.sweep(21, [&](KilnEntity o) { return o == player; }, marks));  // 1 step grace
     CHECK(tr.sweep(22, [&](KilnEntity o) { return o == player; }, marks));   // missed whole step 21 -> swept
     CHECK(marks.size() == 1 && marks[0].handle == 0x01000010u && tr.count() == 0);
+    marks.clear();
+
+    // Same-step (renderer, index) handle reuse across distinct weapon entities evicts the stale entry
+    // so UploadTable never contains duplicate/stale packed glows for the recycled index.
+    CHECK(tr.observe_weapon(sword, player, R, 0x01000030u, p1, 30, marks));
+    marks.clear();
+    CHECK(tr.observe_weapon(dagger_r, player, R, 0x02000030u, p2, 30, marks));  // same index 0x30, new generation!
+    CHECK(tr.count() == 1);
+    std::vector<UploadEntry> ups;
+    tr.build_uploads(ups);
+    CHECK(ups.size() == 1 && ups[0].index == 0x30u && ups[0].packed == p2.to_u32());
+    // prune_dead evicts destroyed handles before recycled-index uploads without generating spurious marks.
+    CHECK(tr.prune_dead([](uintptr_t, uint32_t) { return false; }));
+    CHECK(tr.count() == 0);
 }
 
 void test_upload_table_concurrent() {
@@ -451,7 +523,7 @@ void test_upload_table_concurrent() {
     CHECK(!tbl.lookup(0x1000, 7).active());
 
     std::atomic<bool> stop{false};
-    std::thread reader([&] {
+    std::thread reader1([&] {
         while (!stop.load(std::memory_order_relaxed)) {
             const PackedGlow g = tbl.lookup(0x2000, 42);
             if (g.active()) {
@@ -459,6 +531,10 @@ void test_upload_table_concurrent() {
                 CHECK((g.rgb565 == 0xF800 && g.intensity7 == 32) || (g.rgb565 == 0x001F && g.intensity7 == 96));
             }
         }
+    });
+    // Second concurrent writer calling clear() exercises UploadTable's write_mu_ serialization (main thread clear vs world thread publish).
+    std::thread clearer([&] {
+        while (!stop.load(std::memory_order_relaxed)) tbl.clear();
     });
 
     for (int i = 0; i < 4000; ++i) {
@@ -468,13 +544,14 @@ void test_upload_table_concurrent() {
         tbl.publish(&e, 1);
     }
     stop.store(true, std::memory_order_relaxed);
-    reader.join();
+    clearer.join();
+    reader1.join();
     tbl.clear();
     CHECK(tbl.empty_fast());
 }
 
-void test_spirv_patcher(const char* dump_path) {
-    // 1. Valid fixture with OpCopyLogical -> patched + verified offsets + downstream OpPhi predecessor rewrite
+void test_spirv_patcher(const char* dump_path, const char* dump_collision_path) {
+    // 1. Valid fixture with OpCopyLogical -> patched + verified offsets + downstream OpPhi predecessor rewrite + NaN-safe Fresnel
     {
         auto spv = build_gbuffer_fixture();
         CHECK(candidate(spv.data(), spv.size()));
@@ -483,9 +560,44 @@ void test_spirv_patcher(const char* dump_path) {
         CHECK(patch(spv.data(), spv.size(), &out, &info) == Verdict::patched);
         CHECK(info.sites == 1 && info.member3_offset == 40 && info.member4_offset == 44);
         CHECK(info.em_phi_id == 61 && info.exposure_id == 48);
-        CHECK(out.size() > spv.size() && out[3] == spv[3] + 52);
+        CHECK(out.size() > spv.size() && out[3] == spv[3] + 57);
+        // Verify injected Fresnel uses NaN-safe InverseSqrt(NMax(dot(V,V), eps)) + NClamp instead of Normalize/FClamp
+        bool saw_inv_sqrt = false, saw_nmax = false, saw_nclamp = false;
+        for (size_t i = 5; i < out.size();) {
+            const uint32_t wc = out[i] >> 16, op = out[i] & 0xFFFFu;
+            if (op == 12 && wc >= 5) {  // OpExtInst
+                if (out[i + 4] == 32) saw_inv_sqrt = true;
+                if (out[i + 4] == 80) saw_nmax = true;
+                if (out[i + 4] == 81) saw_nclamp = true;
+            }
+            i += wc;
+        }
+        CHECK(saw_inv_sqrt && saw_nmax && saw_nclamp);
         if (dump_path && dump_path[0]) {
             std::ofstream f(dump_path, std::ios::binary);
+            f.write(reinterpret_cast<const char*>(out.data()), std::streamsize(out.size() * 4));
+        }
+    }
+    // 1b. Literal collision regression: OpSwitch case literal == id_em_phi (61) must NOT be rewritten to em_final!
+    {
+        FixtureOpts opt;
+        opt.literal_collision_em_phi = true;
+        auto spv = build_gbuffer_fixture(opt);
+        std::vector<uint32_t> out;
+        Info info;
+        CHECK(patch(spv.data(), spv.size(), &out, &info) == Verdict::patched);
+        bool saw_switch_61 = false;
+        for (size_t i = 5; i < out.size();) {
+            const uint32_t wc = out[i] >> 16, op = out[i] & 0xFFFFu;
+            if (op == 251 && wc == 5) {
+                CHECK(out[i + 3] == info.em_phi_id);  // literal case 61 preserved!
+                saw_switch_61 = true;
+            }
+            i += wc;
+        }
+        CHECK(saw_switch_61);
+        if (dump_collision_path && dump_collision_path[0]) {
+            std::ofstream f(dump_collision_path, std::ios::binary);
             f.write(reinterpret_cast<const char*>(out.data()), std::streamsize(out.size() * 4));
         }
     }
@@ -517,6 +629,36 @@ void test_spirv_patcher(const char* dump_path) {
         std::vector<uint32_t> out;
         Info info;
         CHECK(patch(spv.data(), spv.size(), &out, &info) == Verdict::reserved_bits);
+        CHECK(out.empty());
+    }
+    // 4b. Second OpCompositeExtract of member 3 reading reserved bits -> Verdict::reserved_bits
+    {
+        FixtureOpts opt;
+        opt.second_extract_m3_reserved = true;
+        auto spv = build_gbuffer_fixture(opt);
+        std::vector<uint32_t> out;
+        Info info;
+        CHECK(patch(spv.data(), spv.size(), &out, &info) == Verdict::reserved_bits);
+        CHECK(out.empty());
+    }
+    // 4c. Direct OpAccessChain into member 4 -> Verdict::reserved_bits
+    {
+        FixtureOpts opt;
+        opt.direct_access_chain_m4 = true;
+        auto spv = build_gbuffer_fixture(opt);
+        std::vector<uint32_t> out;
+        Info info;
+        CHECK(patch(spv.data(), spv.size(), &out, &info) == Verdict::reserved_bits);
+        CHECK(out.empty());
+    }
+    // 4d. OpLoopMerge in highlight merge block -> refused (never splits a loop header)
+    {
+        FixtureOpts opt;
+        opt.loop_merge_in_merge_block = true;
+        auto spv = build_gbuffer_fixture(opt);
+        std::vector<uint32_t> out;
+        Info info;
+        CHECK(patch(spv.data(), spv.size(), &out, &info) == Verdict::no_site);
         CHECK(out.empty());
     }
     // 5. No highlight block -> Verdict::no_site
@@ -564,7 +706,7 @@ int main(int argc, char** argv) {
     test_pulse_and_validation();
     test_book_links_and_tracker();
     test_upload_table_concurrent();
-    test_spirv_patcher(argc > 1 ? argv[1] : nullptr);
+    test_spirv_patcher(argc > 1 ? argv[1] : nullptr, argc > 2 ? argv[2] : nullptr);
     std::printf("mesh_glow_test: %d checks passed\n", g_checks);
     return 0;
 }

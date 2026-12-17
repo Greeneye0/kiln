@@ -69,6 +69,7 @@ std::atomic<int32_t> g_att_slot{-1};
 std::atomic<int32_t> g_dyn_scene_slot{-1};
 std::atomic<int32_t> g_dyn_model_slot{-1};
 uint32_t g_wrap_tries = 0;
+uint32_t g_tap_tries = 0;
 
 // Mid-hook subscription on render.instanceUpload.tap_upload (heap-allocated so static dtors never touch kiln-core).
 kiln::gate::functions::Subscription& upload_sub() {
@@ -84,6 +85,8 @@ UploadTable<kUploadCap> g_uploads;
 
 // World-thread-only state inside dynamic_render_model.
 AppliedTracker g_applied;
+std::vector<DirtyMark> g_dyn_marks;
+std::vector<UploadEntry> g_dyn_uploads;
 uint64_t g_dyn_last_step = ~uint64_t{0};
 uint64_t g_dyn_session = 0;
 std::atomic<uint64_t> g_cur_session{0};
@@ -93,6 +96,7 @@ std::atomic<uint64_t> g_mark_calls{0};
 std::atomic<bool> g_stage_fault{false};
 uint64_t g_pre_session = 0;
 uint64_t g_pre_count = 0;
+bool g_watch_cap_down = false;
 
 KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
@@ -123,6 +127,7 @@ void publish_targets_locked() {
     const uint32_t n = static_cast<uint32_t>(snap->size());
     g_targets.store(std::move(snap), std::memory_order_release);
     g_target_count.store(n, std::memory_order_release);
+    if (n == 0) g_uploads.clear();
 }
 
 void fail(const std::string& why) {
@@ -223,6 +228,8 @@ uint32_t KILN_CALL slot_one(uint64_t* iter, uint32_t, KilnEntity e, void* user) 
         const uint8_t slot = att[at];
         if (slot == g_hand_r.load(std::memory_order_relaxed) || slot == g_hand_l.load(std::memory_order_relaxed))
             g_hands.mark(e, slice->step);
+        else if (g_hands.has_any())
+            g_hands.unmark(e);
     }
     return 0;
 }
@@ -239,7 +246,7 @@ struct DynCtx {
     uintptr_t renderer;
     const TargetMap* targets;
     uint64_t now_ms;
-    std::vector<DirtyMark> marks;
+    std::vector<DirtyMark>* marks;
     bool upload_dirty;
 };
 
@@ -252,10 +259,11 @@ uint32_t KILN_CALL dyn_one(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
                                                      g_dyn_scene_slot.load(std::memory_order_relaxed), &ssz, &swr);
         if (!scene) return 1;
         uintptr_t r = 0;
-        if (!seh_read_ptr(reinterpret_cast<uintptr_t>(scene) + static_cast<uintptr_t>(g_renderer_off), &r) || !r) {
+        if (!seh_read_ptr(reinterpret_cast<uintptr_t>(scene) + static_cast<uintptr_t>(g_renderer_off), &r)) {
             g_stage_fault.store(true, std::memory_order_release);
             return 1;
         }
+        if (!r) return 1;  // transient null renderer during world startup/teardown (matches outline.cpp)
         c->renderer = r;
     }
 
@@ -278,7 +286,7 @@ uint32_t KILN_CALL dyn_one(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
     const auto tit = c->targets->find(owner);
     if (tit == c->targets->end()) return 0;
     const PackedGlow packed = tit->second.pack(c->now_ms);
-    if (g_applied.observe_weapon(e, owner, c->renderer, handle, packed, c->slice->step, c->marks))
+    if (g_applied.observe_weapon(e, owner, c->renderer, handle, packed, c->slice->step, *c->marks))
         c->upload_dirty = true;
     return 0;
 }
@@ -288,7 +296,9 @@ void KILN_CALL stage_dyn(KilnGameSlice* slice, void*) {
         return;
     if (!slice->thread_is_world) return;  // dynamic_render_model is pinned to the world thread
 
-    const uint64_t sess = g_cur_session.load(std::memory_order_acquire);
+    // Query live client world session directly so we NEVER call outlineInstance on a dangling Renderer* from an older
+    // world if a slice runs before on_client_pre (same guard as outline.cpp).
+    const uint64_t sess = g_world->game_world_session(KILN_WORLD_CLIENT);
     if (sess != g_dyn_session) {
         g_dyn_session = sess;
         g_dyn_last_step = ~uint64_t{0};
@@ -296,14 +306,36 @@ void KILN_CALL stage_dyn(KilnGameSlice* slice, void*) {
         g_uploads.clear();
         g_applied_count.store(0, std::memory_order_relaxed);
     }
+    if (sess != g_cur_session.load(std::memory_order_acquire)) return;
+
+    // Lock-free fast exit before touching std::atomic<std::shared_ptr<...>> when no glows are active or applied.
+    if (g_target_count.load(std::memory_order_acquire) == 0 && g_applied.count() == 0) return;
 
     const auto targets = g_targets.load(std::memory_order_acquire);
     if (targets->empty() && g_applied.count() == 0) return;
 
-    DynCtx ctx{slice, 0, targets.get(), GetTickCount64(), {}, false};
+    g_dyn_marks.clear();
+    DynCtx ctx{slice, 0, targets.get(), GetTickCount64(), &g_dyn_marks, false};
     if (slice->step != g_dyn_last_step) {
         g_dyn_last_step = slice->step;
-        if (g_applied.sweep(slice->step, [&](KilnEntity owner) { return targets->find(owner) != targets->end(); }, ctx.marks))
+        bool probe_fault = false;
+        if (g_applied.count() > 0 &&
+            g_applied.prune_dead([&](uintptr_t renderer, uint32_t handle) -> bool {
+                if (probe_fault) return true;
+                void* inst = nullptr;
+                if (!call_instance(renderer, handle, &inst)) {
+                    probe_fault = true;
+                    return true;
+                }
+                return inst != nullptr;
+            })) {
+            ctx.upload_dirty = true;
+        }
+        if (probe_fault) {
+            g_stage_fault.store(true, std::memory_order_release);
+            return;
+        }
+        if (g_applied.sweep(slice->step, [&](KilnEntity owner) { return targets->find(owner) != targets->end(); }, g_dyn_marks))
             ctx.upload_dirty = true;
     }
 
@@ -312,14 +344,13 @@ void KILN_CALL stage_dyn(KilnGameSlice* slice, void*) {
     }
 
     if (ctx.upload_dirty) {
-        std::vector<UploadEntry> uploads;
-        g_applied.build_uploads(uploads);
-        g_uploads.publish(uploads.data(), static_cast<uint32_t>(uploads.size()));
+        g_applied.build_uploads(g_dyn_uploads);
+        g_uploads.publish(g_dyn_uploads.data(), static_cast<uint32_t>(g_dyn_uploads.size()));
         g_applied_count.store(g_applied.count(), std::memory_order_relaxed);
     }
 
     // Mark dirty AFTER publishing the new UploadTable so the render thread immediately sees the updated glow/clear bits!
-    for (const DirtyMark& dm : ctx.marks) {
+    for (const DirtyMark& dm : g_dyn_marks) {
         void* inst = nullptr;
         if (!call_instance(dm.renderer, dm.handle, &inst)) {
             g_stage_fault.store(true, std::memory_order_release);
@@ -390,12 +421,16 @@ bool ensure_tap() {
         fail("kiln.gate.functions lacks render.instanceUpload / outlineInstance / outlineMarkDirty on this build");
         return false;
     }
-    auto sub = rgf::instanceUpload::tap_upload::observe<&on_instance_upload>(gf, g_owner, /*priority=*/0, /*flags=*/0,
-                                                                            "ui/mesh_glow.InstanceUpload");
+    auto sub = rgf::instanceUpload::tap_upload::observe<&on_instance_upload>(
+        gf, g_owner, /*priority=*/0, KILN_GF_SUB_CHECKED | KILN_GF_SUB_NO_CALLER, "ui/mesh_glow.InstanceUpload");
     if (!sub) {
-        fail("installing the RenderInstanceData upload tap failed (" + std::to_string(static_cast<int>(sub.status())) + ")");
+        // A thread inside the 5 bytes (the render thread uploading) refuses one checked install try (matches outline.cpp).
+        if (++g_tap_tries >= 20) {
+            fail("installing the RenderInstanceData upload tap failed (" + std::to_string(static_cast<int>(sub.status())) + ")");
+        }
         return false;
     }
+    g_tap_tries = 0;
     upload_sub() = std::move(sub);
     g_tap_installed.store(true, std::memory_order_release);
     return true;
@@ -475,6 +510,18 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     if (g_stage_fault.load(std::memory_order_acquire)) {
         fail("a client render stage faulted while reading or marking a weapon instance");
         return;
+    }
+    if (mesh_glow_shader_watch_missed()) {
+        if (!g_watch_cap_down) {
+            g_watch_cap_down = true;
+            g_uploads.clear();
+            report_cap(false, "no Model_GBuffer fragment shader was patched on this game build");
+        }
+        return;
+    }
+    if (g_watch_cap_down) {
+        g_watch_cap_down = false;
+        report_cap(true, "");
     }
     if (!g_want_hooks.load(std::memory_order_acquire)) return;
     if (!ensure_types()) return;

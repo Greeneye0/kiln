@@ -11,7 +11,7 @@
     "managed/services/Kiln.Visuals/Visuals.cs:258": "public static void SetHeldGlow",
     "managed/services/Kiln.Visuals/VisualsCapabilities.cs:13": "public const string Sync",
     "managed/services/Kiln.Visuals/VisualsCapabilities.cs:15": "public const string HeldGlow",
-    "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:319": "SyncNativeGlowForEntityLocked(entity.Value);",
+    "managed/services/Kiln.Visuals/VisualsGlowRuntime.cs:348": "SyncNativeGlowForEntityLocked(entity.Value);",
     "managed/services/Kiln.Visuals/VisualsGlowWire.cs:1": "// SPDX-License-Identifier: MIT",
     "managed/services/Kiln.Visuals/VisualsNative.cs:11": "{\npublic const string Service = \"kiln.visuals\";",
     "managed/services/Kiln.Visuals/VisualsRuntime.cs:364": "\nif (Network.Available)",

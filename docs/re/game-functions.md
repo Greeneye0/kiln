@@ -6165,7 +6165,7 @@ Render instance packer upload site (no parent function entry symbol in sigdb; an
 
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
-| `upload` | `outline/InstanceUpload` | observe | yes | `ui.mesh_glow` | renderer:opaquePtr (r15), index:u32 (edx), instanceData:opaquePtr (r9) | - |
+| `upload` | `outline/InstanceUpload` | observe (mutates memory) | yes | `ui.mesh_glow` | renderer:opaquePtr (r15), index:u32 (edx), instanceData:opaquePtr (r9) | - |
 
 ### `items.createPide`
 

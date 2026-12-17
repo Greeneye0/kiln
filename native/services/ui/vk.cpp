@@ -202,6 +202,7 @@ struct Real {
     std::atomic<PFN_vkQueuePresentKHR> present{nullptr};
     std::atomic<PFN_vkCreateWin32SurfaceKHR> create_surface{nullptr};
     std::atomic<PFN_vkCreateShaderModule> create_shader_module{nullptr};          // fog & mesh glow shader patches
+    std::atomic<PFN_vkDestroyShaderModule> destroy_shader_module{nullptr};
     std::atomic<PFN_vkCreateComputePipelines> create_compute_pipelines{nullptr};
     std::atomic<PFN_vkCreateGraphicsPipelines> create_graphics_pipelines{nullptr};
 } R;
@@ -219,10 +220,10 @@ struct HookState {
 static_assert(std::atomic<uintptr_t>::is_always_lock_free && std::atomic<uint64_t>::is_always_lock_free);
 HookState h_destroy_instance, h_gipa, h_gdpa, h_create_instance, h_create_device, h_destroy_device, h_get_queue,
     h_get_queue2, h_create_swapchain, h_destroy_swapchain, h_present, h_create_surface, h_create_shader_module,
-    h_create_compute_pipelines, h_create_graphics_pipelines;
+    h_destroy_shader_module, h_create_compute_pipelines, h_create_graphics_pipelines;
 HookState* const g_hooks[] = {&h_destroy_instance, &h_gipa, &h_gdpa, &h_create_instance, &h_create_device,
     &h_destroy_device, &h_get_queue, &h_get_queue2, &h_create_swapchain, &h_destroy_swapchain, &h_present, &h_create_surface,
-    &h_create_shader_module, &h_create_compute_pipelines, &h_create_graphics_pipelines};
+    &h_create_shader_module, &h_destroy_shader_module, &h_create_compute_pipelines, &h_create_graphics_pipelines};
 
 // Device-level functions Kiln calls itself (from the game device's vkGetDeviceProcAddr).
 struct DeviceFns {
@@ -1116,6 +1117,7 @@ KUI_VK_NOINLINE rtss_decl::Result VKAPI_CALL hk_create_surface(VkInstance inst, 
                                                              VkSurfaceKHR* out);
 KUI_VK_NOINLINE rtss_decl::Result VKAPI_CALL hk_create_shader_module(VkDevice dev, const VkShaderModuleCreateInfo* info, const VkAllocationCallbacks* a,
                                                                    VkShaderModule* out);
+KUI_VK_NOINLINE rtss_decl::Void VKAPI_CALL hk_destroy_shader_module(VkDevice dev, VkShaderModule mod, const VkAllocationCallbacks* a);
 KUI_VK_NOINLINE rtss_decl::Result VKAPI_CALL hk_create_compute_pipelines(VkDevice dev, VkPipelineCache cache, uint32_t count,
                                                                        const VkComputePipelineCreateInfo* infos, const VkAllocationCallbacks* a,
                                                                        VkPipeline* out);
@@ -1324,6 +1326,7 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
         }
     }
     tell_overlay();
+    mesh_glow_device_gone(dev);
     R.destroy_device.load()(dev, a);
 }
 
@@ -1375,8 +1378,16 @@ VkResult VKAPI_CALL hk_create_shader_module(VkDevice dev, const VkShaderModuleCr
         VkResult r = VK_SUCCESS;
         if (mesh_glow_create_shader_module(mesh_glow_real(), dev, info, a, out, &r)) return r;
     }
-    if (fog_shader_on()) return fog_create_shader_module(fog_real(), dev, info, a, out);
-    return R.create_shader_module.load()(dev, info, a, out);
+    const VkResult r = fog_shader_on() ? fog_create_shader_module(fog_real(), dev, info, a, out)
+                                       : R.create_shader_module.load()(dev, info, a, out);
+    // Double defense against driver handle reuse: a non-candidate module can never refer to an older patched entry.
+    if (r == VK_SUCCESS && out && *out != VK_NULL_HANDLE && mesh_glow_shader_on())
+        mesh_glow_destroy_shader_module(dev, *out);
+    return r;
+}
+void VKAPI_CALL hk_destroy_shader_module(VkDevice dev, VkShaderModule mod, const VkAllocationCallbacks* a) {
+    if (mesh_glow_shader_on()) mesh_glow_destroy_shader_module(dev, mod);
+    if (const auto fn = R.destroy_shader_module.load()) fn(dev, mod, a);
 }
 VkResult VKAPI_CALL hk_create_compute_pipelines(VkDevice dev, VkPipelineCache cache, uint32_t count,
                                                 const VkComputePipelineCreateInfo* infos, const VkAllocationCallbacks* a,
@@ -1739,6 +1750,7 @@ VkResult VKAPI_CALL hk_present(VkQueue queue, const VkPresentInfoKHR* info) {
         // starts the next one, as a limiter in the game would (one relaxed load while off). No lock is held here.
         graphics_after_present();
         fog_shader_after_present();  // kiln#203: counts toward the "light loop not found" line
+        mesh_glow_shader_after_present();  // kiln#325: counts toward the G-buffer watch on pass-through presents too
         return result;
     }
     // the crash guard watches the overlay's first draw of this process from inside draw(), once its checks found a
@@ -1802,6 +1814,9 @@ KUI_VK_RTSS_STUB(rtss_hk_create_surface, VkResult,
 KUI_VK_RTSS_STUB(rtss_hk_create_shader_module, VkResult,
                  (VkDevice dev, const VkShaderModuleCreateInfo* info, const VkAllocationCallbacks* a, VkShaderModule* out),
                  hk_create_shader_module)
+KUI_VK_RTSS_STUB(rtss_hk_destroy_shader_module, void,
+                 (VkDevice dev, VkShaderModule mod, const VkAllocationCallbacks* a),
+                 hk_destroy_shader_module)
 KUI_VK_RTSS_STUB(rtss_hk_create_compute_pipelines, VkResult,
                  (VkDevice dev, VkPipelineCache cache, uint32_t count, const VkComputePipelineCreateInfo* infos,
                   const VkAllocationCallbacks* a, VkPipeline* out),
@@ -1838,6 +1853,7 @@ PFN_vkVoidFunction swap_in(const char* name, PFN_vkVoidFunction real) {
         KUI_SWAP("vkCreateComputePipelines", create_compute_pipelines, hk_create_compute_pipelines)
     }
     if (mesh_glow_shader_on()) {
+        KUI_SWAP("vkDestroyShaderModule", destroy_shader_module, hk_destroy_shader_module)
         KUI_SWAP("vkCreateGraphicsPipelines", create_graphics_pipelines, hk_create_graphics_pipelines)
     }
     return real;
@@ -2149,6 +2165,9 @@ void prepare_fog_shader_hooks(HMODULE vulkan, bool& attempted, std::vector<Prepa
              "vkCreateComputePipelines", attempted, prepared, false);
     }
     if (mesh_glow_shader_on()) {
+        hook(h_destroy_shader_module, P("vkDestroyShaderModule"),
+             reinterpret_cast<void*>(KUI_VK_ENTRY(hk_destroy_shader_module)), R.destroy_shader_module,
+             "vkDestroyShaderModule", attempted, prepared, false);
         hook(h_create_graphics_pipelines, P("vkCreateGraphicsPipelines"),
              reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_graphics_pipelines)), R.create_graphics_pipelines,
              "vkCreateGraphicsPipelines", attempted, prepared, false);

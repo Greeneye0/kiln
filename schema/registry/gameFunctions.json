@@ -19501,6 +19501,7 @@
           "symbol": "outline/InstanceUpload",
           "mode": "observe",
           "checked": true,
+          "mutatesMemory": true,
           "reads": [
             {
               "name": "renderer",

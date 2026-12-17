@@ -41,7 +41,8 @@ internal static class VisualsGlowWire
     internal static List<byte[]> EncodeSnapshotChunks(IReadOnlyList<GlowWireRecord> records, int maxMessageBytes)
     {
         var limit = Math.Min(maxMessageBytes, VisualsWire.MaxMessageBytes);
-        var perChunk = (limit - HeaderBytes) / RecordBytes;
+        // Reserve room for kiln.net's 4-byte zero padding on the real game transport (native/services/net/session_io.cpp).
+        var perChunk = ((limit & ~3) - HeaderBytes) / RecordBytes;
         if (perChunk < 1) throw new ArgumentOutOfRangeException(nameof(maxMessageBytes));
 
         var chunks = new List<byte[]>();
@@ -76,7 +77,8 @@ internal static class VisualsGlowWire
     internal static List<byte[]> EncodeDeltaChunks(IReadOnlyList<GlowWireRecord> changes, int maxMessageBytes)
     {
         var limit = Math.Min(maxMessageBytes, VisualsWire.MaxMessageBytes);
-        var perChunk = (limit - HeaderBytes) / RecordBytes;
+        // Reserve room for kiln.net's 4-byte zero padding on the real game transport (native/services/net/session_io.cpp).
+        var perChunk = ((limit & ~3) - HeaderBytes) / RecordBytes;
         if (perChunk < 1) throw new ArgumentOutOfRangeException(nameof(maxMessageBytes));
 
         var chunks = new List<byte[]>();
@@ -109,7 +111,7 @@ internal static class VisualsGlowWire
         if ((flags & ~FlagReset) != 0) return false;
         var count = ReadUInt16LittleEndian(body[2..]);
         if (ReadUInt16LittleEndian(body[4..]) != 0) return false;
-        if (body.Length != HeaderBytes + count * RecordBytes) return false;
+        if (!VisualsWire.EndsAt(body, HeaderBytes + count * RecordBytes)) return false;
 
         reset = (flags & FlagReset) != 0;
         var list = new List<GlowWireRecord>(count);
@@ -131,7 +133,7 @@ internal static class VisualsGlowWire
         if (body[0] != FormatVersion || body[1] != 0) return false;
         var count = ReadUInt16LittleEndian(body[2..]);
         if (ReadUInt16LittleEndian(body[4..]) != 0) return false;
-        if (body.Length != HeaderBytes + count * RecordBytes) return false;
+        if (!VisualsWire.EndsAt(body, HeaderBytes + count * RecordBytes)) return false;
 
         var list = new List<GlowWireRecord>(count);
         for (var i = 0; i < count; i++)

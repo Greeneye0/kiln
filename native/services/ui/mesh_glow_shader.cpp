@@ -113,9 +113,10 @@ std::mutex g_mu;
 std::vector<std::unique_ptr<Entry>> g_cache;  // never shrinks: Entry* remains valid for process lifetime
 std::vector<LiveModule> g_live_modules;
 std::vector<Key> g_off;
+std::vector<Key> g_trying_keys;
 std::filesystem::path g_off_path, g_trying_path;
-unsigned g_marker_users = 0;
-bool g_said_cache_full = false;
+uint32_t g_cached_m3_off = UINT32_MAX, g_cached_m4_off = UINT32_MAX;
+bool g_said_cache_full = false, g_said_marker = false;
 std::string g_off_reason;
 
 void say(int level, const char* fmt, ...) {
@@ -182,16 +183,57 @@ void add_off(const Key& key) {
         if (e->key == key) e->usable.store(false, std::memory_order_release);
 }
 
-bool marker_begin(const Key& key) {
+bool write_trying_locked() {
+    if (g_trying_keys.empty()) {
+        remove_file(g_trying_path);
+        return true;
+    }
+    std::string text;
+    std::vector<Key> uniq;
+    for (const Key& k : g_trying_keys) {
+        bool dup = false;
+        for (const Key& u : uniq)
+            if (u == k) dup = true;
+        if (!dup) {
+            uniq.push_back(k);
+            text += record_of(k);
+            text += '\n';
+        }
+    }
+    return write_text(g_trying_path, text, false);
+}
+
+bool marker_begin(const std::vector<Key>& keys) {
+    if (keys.empty()) return false;
     std::lock_guard<std::mutex> lk(g_mu);
-    if (g_marker_users == 0 && !write_text(g_trying_path, record_of(key) + "\n", false)) return false;
-    ++g_marker_users;
+    const size_t prev = g_trying_keys.size();
+    g_trying_keys.insert(g_trying_keys.end(), keys.begin(), keys.end());
+    if (!write_trying_locked()) {
+        g_trying_keys.resize(prev);
+        if (g_trying_keys.empty()) remove_file(g_trying_path);
+        return false;
+    }
     return true;
 }
 
-void marker_end() {
+void marker_end(const std::vector<Key>& keys) {
     std::lock_guard<std::mutex> lk(g_mu);
-    if (g_marker_users && --g_marker_users == 0) remove_file(g_trying_path);
+    for (const Key& k : keys) {
+        for (auto it = g_trying_keys.begin(); it != g_trying_keys.end(); ++it) {
+            if (*it == k) {
+                g_trying_keys.erase(it);
+                break;
+            }
+        }
+    }
+    write_trying_locked();
+}
+
+void forget_live_module(VkDevice device, VkShaderModule mod) {
+    if (mod == VK_NULL_HANDLE || g_live_count.load(std::memory_order_acquire) == 0) return;
+    std::lock_guard<std::mutex> lk(g_mu);
+    std::erase_if(g_live_modules, [&](const LiveModule& lm) { return lm.device == device && lm.module == mod; });
+    g_live_count.store(static_cast<uint32_t>(g_live_modules.size()), std::memory_order_release);
 }
 
 void remember_live_module(VkDevice device, VkShaderModule mod, Entry* entry) {
@@ -248,9 +290,19 @@ Entry* entry_for(const VkShaderModuleCreateInfo* info) noexcept {
             mesh_glow::Info found;
             const auto verdict = mesh_glow::patch(e->original.data(), e->original.size(), &e->patched, &found);
             if (verdict == mesh_glow::Verdict::patched) {
-                e->m3_off = found.member3_offset;
-                e->m4_off = found.member4_offset;
-                e->usable.store(true, std::memory_order_release);
+                if (g_cached_m3_off != UINT32_MAX &&
+                    (found.member3_offset != g_cached_m3_off || found.member4_offset != g_cached_m4_off)) {
+                    say(KILN_LOG_WARN,
+                        "a G-buffer shader (%llu B) had mismatched RenderInstanceData offsets (+%u/+%u vs +%u/+%u): left as the game made it",
+                        static_cast<unsigned long long>(key.size), found.member3_offset, found.member4_offset,
+                        g_cached_m3_off, g_cached_m4_off);
+                } else {
+                    g_cached_m3_off = found.member3_offset;
+                    g_cached_m4_off = found.member4_offset;
+                    e->m3_off = found.member3_offset;
+                    e->m4_off = found.member4_offset;
+                    e->usable.store(true, std::memory_order_release);
+                }
             } else if (verdict != mesh_glow::Verdict::no_site && verdict != mesh_glow::Verdict::not_candidate) {
                 // Billboard_GBuffer_GpuCulling2_Instanced has no highlight block (no_site); only warn on real mismatches.
                 say(KILN_LOG_WARN, "a G-buffer shader (%llu B) was left as the game made it: %s",
@@ -352,12 +404,25 @@ void mesh_glow_shader_start() {
     std::error_code ec;
     if (!g_trying_path.empty() && std::filesystem::exists(g_trying_path, ec)) {
         const std::string trying = read_text(g_trying_path);
-        Key key;
-        unsigned version = 0;
-        const bool known = parse_record(trying, &key, &version);
-        if (known) write_text(g_off_path, (!trying.empty() && trying.back() == '\n') ? trying : trying + "\n", true);
+        bool any_known = false;
+        std::string append_lines;
+        for (size_t at = 0; at < trying.size();) {
+            size_t end = trying.find('\n', at);
+            if (end == std::string::npos) end = trying.size();
+            const std::string line = trying.substr(at, end - at);
+            Key key;
+            unsigned version = 0;
+            if (parse_record(line, &key, &version)) {
+                any_known = true;
+                append_lines += line;
+                if (!append_lines.empty() && append_lines.back() == '\r') append_lines.pop_back();
+                append_lines += '\n';
+            }
+            at = end + 1;
+        }
+        if (any_known) write_text(g_off_path, append_lines, true);
         remove_file(g_trying_path);
-        if (known)
+        if (any_known)
             say(KILN_LOG_WARN,
                 "the game ended while its patched G-buffer shader was being compiled last time: that shader stays as the game made it (delete kiln/state/mesh-glow-patch.off to try again)");
     }
@@ -435,9 +500,25 @@ bool mesh_glow_create_shader_module(const MeshGlowReal& real, VkDevice device, c
         *out_result = r;
         return true;
     }
+    if (r == VK_ERROR_DEVICE_LOST) {
+        *out_result = r;
+        return true;
+    }
     told_refused(*entry, r);
     *out_result = real.create_shader_module(device, info, allocator, module);
+    if (*out_result == VK_SUCCESS && *module != VK_NULL_HANDLE) forget_live_module(device, *module);
     return true;
+}
+
+void mesh_glow_destroy_shader_module(VkDevice device, VkShaderModule module) {
+    forget_live_module(device, module);
+}
+
+void mesh_glow_device_gone(VkDevice device) {
+    if (device == VK_NULL_HANDLE || g_live_count.load(std::memory_order_acquire) == 0) return;
+    std::lock_guard<std::mutex> lk(g_mu);
+    std::erase_if(g_live_modules, [&](const LiveModule& lm) { return lm.device == device; });
+    g_live_count.store(static_cast<uint32_t>(g_live_modules.size()), std::memory_order_release);
 }
 
 VkResult mesh_glow_create_graphics_pipelines(const MeshGlowReal& real, VkDevice device, VkPipelineCache cache, uint32_t count,
@@ -449,12 +530,17 @@ VkResult mesh_glow_create_graphics_pipelines(const MeshGlowReal& real, VkDevice 
     }
 
     std::vector<std::pair<VkShaderModule, Entry*>> matched;
+    std::vector<Key> batch_keys;
     for (uint32_t i = 0; i < count; ++i) {
         if (!infos[i].pStages) continue;
         for (uint32_t s = 0; s < infos[i].stageCount; ++s) {
             const VkShaderModule m = infos[i].pStages[s].module;
             if (Entry* e = find_live_module(device, m)) {
                 matched.emplace_back(m, e);
+                bool dup = false;
+                for (const Key& k : batch_keys)
+                    if (k == e->key) dup = true;
+                if (!dup) batch_keys.push_back(e->key);
             }
         }
     }
@@ -469,17 +555,40 @@ VkResult mesh_glow_create_graphics_pipelines(const MeshGlowReal& real, VkDevice 
         VkResult fallback = VK_SUCCESS;
         if (remake_graphics_with_game_modules(real, device, cache, count, infos, allocator, pipelines, false, matched, &fallback))
             return fallback;
+        return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
     }
 
-    const bool marked = marker_begin(matched[0].second->key);
+    if (!marker_begin(batch_keys)) {
+        // No crash marker, so no patched compile: the shader stays as the game made it for this start (fog_shader.cpp).
+        bool say_it = false;
+        {
+            std::lock_guard<std::mutex> lk(g_mu);
+            say_it = !g_said_marker;
+            g_said_marker = true;
+        }
+        if (say_it)
+            say(KILN_LOG_WARN,
+                "kiln/state/mesh-glow-patch.trying cannot be written: the game's own G-buffer shader is used for this start");
+        VkResult fallback = VK_SUCCESS;
+        if (remake_graphics_with_game_modules(real, device, cache, count, infos, allocator, pipelines, false, matched, &fallback))
+            return fallback;
+        return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
+    }
+
+    // Zero output slots first so an early driver error can never leave uninitialized handles for fallback destroy.
+    for (uint32_t i = 0; i < count; ++i) pipelines[i] = VK_NULL_HANDLE;
     const VkResult r = real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
-    if (marked) marker_end();
+    marker_end(batch_keys);
     if (r == VK_SUCCESS) {
         for (const auto& [_, e] : matched) told_patched(*e);
         return r;
     }
+    // Positive status (e.g. VK_PIPELINE_COMPILE_REQUIRED) or device loss is NOT a shader refusal.
+    if (r > VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) return r;
 
-    for (const auto& [_, e] : matched) told_refused(*e, r);
+    for (const auto& [_, e] : matched) {
+        if (e->usable.exchange(false, std::memory_order_acq_rel)) told_refused(*e, r);
+    }
     VkResult fallback = r;
     if (remake_graphics_with_game_modules(real, device, cache, count, infos, allocator, pipelines, true, matched, &fallback))
         return fallback;

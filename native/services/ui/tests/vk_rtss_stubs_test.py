@@ -24,6 +24,7 @@ EXPECTED_HOOKS = (
     'hk_present',
     'hk_create_surface',
     'hk_create_shader_module',
+    'hk_destroy_shader_module',
     'hk_create_compute_pipelines',
     'hk_create_graphics_pipelines',
 )
@@ -279,7 +280,7 @@ def verify_fallback_clang_cl(ui_dir: Path, out_dir: Path) -> bool:
         for hk in EXPECTED_HOOKS:
             lines.append(f'        reinterpret_cast<const void*>(&kui::rtss_{hk}),')
         lines.append('    };')
-        lines.append('    return kStubs[i % 14];')
+        lines.append(f'    return kStubs[i % {len(EXPECTED_HOOKS)}];')
         lines.append('}')
         probe_cpp.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 

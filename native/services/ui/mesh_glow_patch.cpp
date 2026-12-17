@@ -18,11 +18,13 @@ constexpr uint32_t kMagic = 0x07230203u, kMaxVersion = 0x00010600u, kMaxId = 0x3
 constexpr size_t kMaxWords = size_t{1} << 26;
 constexpr uint32_t kNone = UINT32_MAX;
 
-// 16 OpConstants + 36 body/branch/label/phi result IDs = 52 new IDs.
-constexpr uint32_t kNewIds = 52;
+// 17 OpConstants + 40 body/branch/label/phi result IDs = 57 new IDs.
+constexpr uint32_t kNewIds = 57;
 
 // SPIR-V opcodes and enumerants read or emitted here.
 enum : uint32_t {
+    OpNop = 0,
+    OpLine = 8,
     OpExtInstImport = 11,
     OpExtInst = 12,
     OpEntryPoint = 15,
@@ -38,11 +40,30 @@ enum : uint32_t {
     OpFunctionEnd = 56,
     OpVariable = 59,
     OpLoad = 61,
+    OpStore = 62,
+    OpCopyMemory = 63,
+    OpCopyMemorySized = 64,
     OpAccessChain = 65,
+    OpInBoundsAccessChain = 66,
     OpDecorate = 71,
     OpMemberDecorate = 72,
+    OpVectorShuffle = 79,
     OpCompositeConstruct = 80,
     OpCompositeExtract = 81,
+    OpCompositeInsert = 82,
+    OpImageSampleImplicitLod = 87,
+    OpImageSampleExplicitLod = 88,
+    OpImageSampleDrefImplicitLod = 89,
+    OpImageSampleDrefExplicitLod = 90,
+    OpImageSampleProjImplicitLod = 91,
+    OpImageSampleProjExplicitLod = 92,
+    OpImageSampleProjDrefImplicitLod = 93,
+    OpImageSampleProjDrefExplicitLod = 94,
+    OpImageFetch = 95,
+    OpImageGather = 96,
+    OpImageDrefGather = 97,
+    OpImageRead = 98,
+    OpImageWrite = 99,
     OpConvertUToF = 112,
     OpFNegate = 127,
     OpFAdd = 129,
@@ -53,13 +74,44 @@ enum : uint32_t {
     OpINotEqual = 171,
     OpShiftRightLogical = 194,
     OpBitwiseAnd = 199,
+    OpEmitVertex = 218,
+    OpEndPrimitive = 219,
+    OpEmitStreamVertex = 220,
+    OpEndStreamPrimitive = 221,
+    OpControlBarrier = 224,
+    OpMemoryBarrier = 225,
+    OpAtomicStore = 228,
     OpPhi = 245,
+    OpLoopMerge = 246,
     OpSelectionMerge = 247,
     OpLabel = 248,
     OpBranch = 249,
     OpBranchConditional = 250,
     OpSwitch = 251,
+    OpKill = 252,
+    OpReturn = 253,
+    OpReturnValue = 254,
+    OpUnreachable = 255,
+    OpLifetimeStart = 256,
+    OpLifetimeStop = 257,
+    OpImageSparseSampleImplicitLod = 305,
+    OpImageSparseSampleExplicitLod = 306,
+    OpImageSparseSampleDrefImplicitLod = 307,
+    OpImageSparseSampleDrefExplicitLod = 308,
+    OpImageSparseSampleProjImplicitLod = 309,
+    OpImageSparseSampleProjExplicitLod = 310,
+    OpImageSparseSampleProjDrefImplicitLod = 311,
+    OpImageSparseSampleProjDrefExplicitLod = 312,
+    OpImageSparseFetch = 313,
+    OpImageSparseGather = 314,
+    OpImageSparseDrefGather = 315,
+    OpNoLine = 317,
+    OpImageSparseRead = 320,
+    OpGroupNonUniformIAdd = 349,
+    OpGroupNonUniformLogicalXor = 363,
     OpCopyLogical = 400,
+    OpTerminateInvocation = 4416,
+    OpDemoteToHelperInvocation = 5380,
 };
 
 constexpr uint32_t kModelFragment = 4;
@@ -72,9 +124,133 @@ constexpr uint32_t kDecOffset = 35;
 
 // GLSL.std.450 extended instruction opcodes.
 constexpr uint32_t kGlslFAbs = 4;
-constexpr uint32_t kGlslFClamp = 43;
+constexpr uint32_t kGlslInverseSqrt = 32;
 constexpr uint32_t kGlslFMix = 46;
 constexpr uint32_t kGlslNormalize = 69;
+constexpr uint32_t kGlslNMax = 80;
+constexpr uint32_t kGlslNClamp = 81;
+
+// Visits every operand word offset k in [1, wc) of a function-body instruction that holds an SSA value-use ID
+// (never result type, result ID, literal operands, or OpPhi incoming block labels).
+template <typename Fn>
+void for_each_ssa_use_slot(uint32_t op, uint32_t wc, Fn&& fn) {
+    auto visit = [&](uint32_t k) {
+        if (k < wc) fn(k);
+    };
+    auto visit_range = [&](uint32_t first) {
+        for (uint32_t k = first; k < wc; ++k) fn(k);
+    };
+    switch (op) {
+        case OpNop:
+        case OpLine:
+        case OpNoLine:
+        case OpLabel:
+        case OpBranch:
+        case OpSelectionMerge:
+        case OpLoopMerge:
+        case OpKill:
+        case OpReturn:
+        case OpUnreachable:
+        case OpTerminateInvocation:
+        case OpDemoteToHelperInvocation:
+        case OpEmitVertex:
+        case OpEndPrimitive:
+        case OpEmitStreamVertex:
+        case OpEndStreamPrimitive:
+        case OpControlBarrier:
+        case OpMemoryBarrier:
+        case OpLifetimeStart:
+        case OpLifetimeStop:
+            return;
+        case OpBranchConditional:
+        case OpSwitch:
+        case OpReturnValue:
+            visit(1);
+            return;
+        case OpPhi:
+            for (uint32_t k = 3; k < wc; k += 2) fn(k);
+            return;
+        case OpExtInst:
+            visit_range(5);  // w[3]=extSet, w[4]=literal instruction opcode
+            return;
+        case OpLoad:
+        case OpCompositeExtract:
+            visit(3);  // w[4..]=memory access / literal indices
+            return;
+        case OpStore:
+        case OpCopyMemory:
+            visit(1);
+            visit(2);  // w[3..]=memory access literals
+            return;
+        case OpCopyMemorySized:
+            visit(1);
+            visit(2);
+            visit(3);
+            return;
+        case OpAtomicStore:
+            visit(1);
+            visit(2);
+            visit(3);
+            visit(4);
+            return;
+        case OpVariable:
+            visit(4);  // w[3]=storage class literal; w[4]=optional initializer ID
+            return;
+        case OpVectorShuffle:
+        case OpCompositeInsert:
+            visit(3);
+            visit(4);  // w[5..]=literal components / indices
+            return;
+        case OpImageSampleImplicitLod:
+        case OpImageSampleExplicitLod:
+        case OpImageSampleProjImplicitLod:
+        case OpImageSampleProjExplicitLod:
+        case OpImageFetch:
+        case OpImageRead:
+        case OpImageSparseSampleImplicitLod:
+        case OpImageSparseSampleExplicitLod:
+        case OpImageSparseSampleProjImplicitLod:
+        case OpImageSparseSampleProjExplicitLod:
+        case OpImageSparseFetch:
+        case OpImageSparseRead:
+            visit(3);
+            visit(4);
+            visit_range(6);  // w[5]=optional ImageOperands bitmask literal
+            return;
+        case OpImageSampleDrefImplicitLod:
+        case OpImageSampleDrefExplicitLod:
+        case OpImageSampleProjDrefImplicitLod:
+        case OpImageSampleProjDrefExplicitLod:
+        case OpImageGather:
+        case OpImageDrefGather:
+        case OpImageSparseSampleDrefImplicitLod:
+        case OpImageSparseSampleDrefExplicitLod:
+        case OpImageSparseSampleProjDrefImplicitLod:
+        case OpImageSparseSampleProjDrefExplicitLod:
+        case OpImageSparseGather:
+        case OpImageSparseDrefGather:
+            visit(3);
+            visit(4);
+            visit(5);
+            visit_range(7);  // w[6]=optional ImageOperands bitmask literal
+            return;
+        case OpImageWrite:
+            visit(1);
+            visit(2);
+            visit(3);
+            visit_range(5);  // w[4]=optional ImageOperands bitmask literal
+            return;
+        default:
+            if (op >= OpGroupNonUniformIAdd && op <= OpGroupNonUniformLogicalXor) {
+                visit(3);
+                visit_range(5);  // w[4]=GroupOperation literal
+                return;
+            }
+            // Standard value-producing instructions: w[1]=result type, w[2]=result ID, w[3..]=operand IDs.
+            visit_range(3);
+            return;
+    }
+}
 
 constexpr uint32_t pack4(char a, char b, char c, char d) {
     return uint32_t(uint8_t(a)) | uint32_t(uint8_t(b)) << 8 | uint32_t(uint8_t(c)) << 16 | uint32_t(uint8_t(d)) << 24;
@@ -113,6 +289,7 @@ struct Block {
     uint32_t label, fn, off, end_off;  // word offsets of OpLabel and just past block's terminator
     uint32_t succ_begin, succ_count;
     uint32_t merge_label;  // from OpSelectionMerge if present, else 0
+    bool has_loop_merge;   // true if OpLoopMerge appears in this block
 };
 
 struct Func {
@@ -121,6 +298,8 @@ struct Func {
 
 struct Site {
     uint32_t fn = kNone;
+    uint32_t comp_id = 0;
+    uint32_t inst_var_id = 0;
     uint32_t m3_rec = kNone;
     uint32_t m4_rec = kNone;
     uint32_t pre_block = kNone;
@@ -225,11 +404,13 @@ struct Analysis {
     }
 
     // Traces an instance struct value (OpLoad or OpCopyLogical of OpLoad) back to an ArrayStride-128 StorageBuffer
-    // runtime array element struct, and returns its layout struct type ID and member 3/4 byte offsets.
-    bool is_instance_struct_value(uint32_t val_id, uint32_t* out_m3_off, uint32_t* out_m4_off) const;
+    // runtime array element struct, and returns its base variable ID and member 3/4 byte offsets.
+    bool is_instance_struct_value(uint32_t val_id, uint32_t* out_m3_off, uint32_t* out_m4_off,
+                                  uint32_t* out_base_var = nullptr) const;
 
-    // Verifies no instruction in the function reads reserved bits of member 3 (bits 8..23) or member 4 (bits 1..7).
-    bool reserved_bits_free(const Rec& m3, const Rec& m4) const;
+    // Verifies no instruction in the function reads reserved bits of member 3 (bits 8..23) or member 4 (bits 1..7),
+    // checking every extract of member 3/4 from comp_id and any direct AccessChain into those members on inst_var_id.
+    bool reserved_bits_free(uint32_t fn, uint32_t comp_id, uint32_t inst_var_id, const Rec& m3, const Rec& m4) const;
 
     // Finds the exposure float loaded from ubo_var that feeds FMix(1.0, exposure, _) and dominates merge_block.
     uint32_t find_exposure(uint32_t fn, uint32_t ubo_var, uint32_t merge_block, uint32_t insert_off) const;
@@ -297,11 +478,15 @@ bool Analysis::run(const uint32_t* words, size_t count, uint32_t max_bound) {
                 if (!local || wc != 2 || w[i + 1] == 0 || w[i + 1] >= bound) return false;
                 if (block != kNone) blocks[block].end_off = off;
                 if (!label_block.emplace(w[i + 1], uint32_t(blocks.size())).second) return false;
-                blocks.push_back({w[i + 1], fn, off, 0, uint32_t(succ_label.size()), 0, 0});
+                blocks.push_back({w[i + 1], fn, off, 0, uint32_t(succ_label.size()), 0, 0, false});
                 block = uint32_t(blocks.size() - 1);
                 ++funcs[fn].block_count;
                 break;
             }
+            case OpLoopMerge:
+                if (block == kNone || wc < 4) return false;
+                blocks[block].has_loop_merge = true;
+                break;
             case OpSelectionMerge:
                 if (block == kNone || wc != 3) return false;
                 blocks[block].merge_label = w[i + 1];
@@ -325,6 +510,7 @@ bool Analysis::run(const uint32_t* words, size_t count, uint32_t max_bound) {
             }
             case OpLoad:
             case OpAccessChain:
+            case OpInBoundsAccessChain:
             case OpCopyLogical:
             case OpCompositeExtract:
             case OpExtInst:
@@ -383,7 +569,8 @@ bool Analysis::reach(uint32_t fn, uint32_t avoid, uint32_t target) const {
     return false;
 }
 
-bool Analysis::is_instance_struct_value(uint32_t val_id, uint32_t* out_m3_off, uint32_t* out_m4_off) const {
+bool Analysis::is_instance_struct_value(uint32_t val_id, uint32_t* out_m3_off, uint32_t* out_m4_off,
+                                        uint32_t* out_base_var) const {
     const Rec* r = find(val_id);
     if (!r) return false;
     // Unwrap OpCopyLogical if present (SPIR-V logical copy from StorageBuffer layout struct to Function struct).
@@ -402,7 +589,9 @@ bool Analysis::is_instance_struct_value(uint32_t val_id, uint32_t* out_m3_off, u
 
     // Verify the load comes from a StorageBuffer containing an OpTypeRuntimeArray of `loaded_struct_t` with stride 128.
     const Rec* ptr_chain = find(w[r->off + 3]);
-    if (!ptr_chain || ptr_chain->op != OpAccessChain || ptr_chain->wc < 5) return false;
+    if (!ptr_chain || ptr_chain->op != OpAccessChain || ptr_chain->wc < 6) return false;
+    // First index must select member 0 of the StorageBuffer block struct (the runtime array).
+    if (cval_u32(w[ptr_chain->off + 4]) != 0u) return false;
     const Rec* ptr_t = find(w[ptr_chain->off + 1]);
     if (!ptr_t || ptr_t->op != OpTypePointer || w[ptr_t->off + 2] != kStorageBuffer ||
         w[ptr_t->off + 3] != loaded_struct_t)
@@ -420,16 +609,44 @@ bool Analysis::is_instance_struct_value(uint32_t val_id, uint32_t* out_m3_off, u
 
     *out_m3_off = *off3;
     *out_m4_off = *off4;
+    if (out_base_var) *out_base_var = base_var->id;
     return true;
 }
 
-bool Analysis::reserved_bits_free(const Rec& m3, const Rec& m4) const {
-    const Func& f = funcs[m3.fn];
+bool Analysis::reserved_bits_free(uint32_t fn_idx, uint32_t comp_id, uint32_t inst_var_id, const Rec& m3,
+                                  const Rec& m4) const {
+    const Func& f = funcs[fn_idx];
+    // Collect EVERY extract of member 3 and member 4 from comp_id (and any other load of inst_var_id),
+    // and refuse any direct OpAccessChain/OpInBoundsAccessChain into member 3 or member 4 on inst_var_id.
+    std::unordered_set<uint32_t> m3_ids{m3.id};
+    std::unordered_set<uint32_t> m4_ids{m4.id};
+    for (const Rec& r : recs) {
+        if (r.fn != fn_idx) continue;
+        if (r.op == OpCompositeExtract && r.wc == 5) {
+            const uint32_t src = w[r.off + 3];
+            const uint32_t mem = w[r.off + 4];
+            if (mem != kMember3Index && mem != kMember4Index) continue;
+            uint32_t o3 = 0, o4 = 0, bvar = 0;
+            if (src == comp_id || (is_instance_struct_value(src, &o3, &o4, &bvar) && bvar == inst_var_id)) {
+                if (mem == kMember3Index)
+                    m3_ids.insert(r.id);
+                else
+                    m4_ids.insert(r.id);
+            }
+        } else if ((r.op == OpAccessChain || r.op == OpInBoundsAccessChain) && r.wc >= 7 &&
+                   w[r.off + 3] == inst_var_id) {
+            const auto mem = cval_u32(w[r.off + 6]);
+            if (!mem || *mem == kMember3Index || *mem == kMember4Index) return false;
+        }
+    }
+
     for (size_t i = f.begin; i < f.end;) {
         const uint32_t wc = w[i] >> 16, op = w[i] & 0xffffu;
-        for (uint32_t k = 1; k < wc; ++k) {
+        bool bad = false;
+        for_each_ssa_use_slot(op, wc, [&](uint32_t k) {
+            if (bad) return;
             const uint32_t id = w[i + k];
-            if (id == m3.id && !(i == m3.off && k == 2)) {
+            if (m3_ids.count(id)) {
                 bool ok = false;
                 if (op == OpBitwiseAnd && wc == 5 && (k == 3 || k == 4)) {
                     const auto mask = cval_u32(w[i + (k == 3 ? 4 : 3)]);
@@ -438,9 +655,9 @@ bool Analysis::reserved_bits_free(const Rec& m3, const Rec& m4) const {
                     const auto shift = cval_u32(w[i + 4]);
                     ok = shift && *shift >= 24u;
                 }
-                if (!ok) return false;
+                if (!ok) bad = true;
             }
-            if (id == m4.id && !(i == m4.off && k == 2)) {
+            if (m4_ids.count(id)) {
                 bool ok = false;
                 if (op == OpShiftRightLogical && wc == 5 && k == 3) {
                     const auto shift = cval_u32(w[i + 4]);
@@ -449,9 +666,10 @@ bool Analysis::reserved_bits_free(const Rec& m3, const Rec& m4) const {
                     const auto mask = cval_u32(w[i + (k == 3 ? 4 : 3)]);
                     ok = mask && (*mask & kMember4GlowMask) == 0u;
                 }
-                if (!ok) return false;
+                if (!ok) bad = true;
             }
-        }
+        });
+        if (bad) return false;
         i += wc;
     }
     return true;
@@ -488,10 +706,11 @@ std::vector<Site> Analysis::sites() const {
     std::vector<Site> out;
     if (!glsl_ext) return out;
 
-    // 1. Collect all (instStruct -> {m3_rec, m4_rec, m3_off, m4_off}) pairs.
+    // 1. Collect all (instStruct -> {m3_rec, m4_rec, m3_off, m4_off, inst_var_id}) pairs.
     struct InstPair {
         uint32_t m3 = kNone, m4 = kNone;
         uint32_t m3_off = UINT32_MAX, m4_off = UINT32_MAX;
+        uint32_t inst_var_id = 0;
     };
     std::unordered_map<uint32_t, InstPair> pairs;
     for (uint32_t idx = 0; idx < recs.size(); ++idx) {
@@ -501,11 +720,12 @@ std::vector<Site> Analysis::sites() const {
         const uint32_t comp = w[r.off + 3];
         const uint32_t member = w[r.off + 4];
         if (member != kMember3Index && member != kMember4Index) continue;
-        uint32_t o3 = 0, o4 = 0;
-        if (!is_instance_struct_value(comp, &o3, &o4)) continue;
+        uint32_t o3 = 0, o4 = 0, bvar = 0;
+        if (!is_instance_struct_value(comp, &o3, &o4, &bvar)) continue;
         auto& p = pairs[comp];
         p.m3_off = o3;
         p.m4_off = o4;
+        p.inst_var_id = bvar;
         if (member == kMember3Index && p.m3 == kNone)
             p.m3 = idx;
         else if (member == kMember4Index && p.m4 == kNone)
@@ -518,7 +738,6 @@ std::vector<Site> Analysis::sites() const {
     //    OpSelectionMerge %merge None
     //    OpBranchConditional %hasHl %then %merge
     for (const auto& [comp_id, p] : pairs) {
-        (void)comp_id;
         if (p.m3 == kNone || p.m4 == kNone) continue;
         const Rec& m3 = recs[p.m3];
         const Rec& m4 = recs[p.m4];
@@ -568,6 +787,8 @@ std::vector<Site> Analysis::sites() const {
                 const uint32_t merge_b = it_merge->second;
                 const Block& then_blk = blocks[then_b];
                 const Block& merge_blk = blocks[merge_b];
+                // Splitting a loop header would move OpLoopMerge out of the back-edge target block.
+                if (merge_blk.has_loop_merge) continue;
 
                 // Locate insertion point in merge_block (immediately after all OpPhis).
                 uint32_t insert_off = merge_blk.off + 2;  // right past OpLabel
@@ -657,6 +878,8 @@ std::vector<Site> Analysis::sites() const {
 
                 Site s;
                 s.fn = fn;
+                s.comp_id = comp_id;
+                s.inst_var_id = p.inst_var_id;
                 s.m3_rec = p.m3;
                 s.m4_rec = p.m4;
                 s.pre_block = neq.block;
@@ -765,20 +988,21 @@ Verdict patch(const uint32_t* w, size_t n, std::vector<uint32_t>* out, Info* inf
     I.em_phi_id = em_phi.id;
     I.exposure_id = s.exposure_id;
 
-    if (!a.reserved_bits_free(m3, m4))
+    if (!a.reserved_bits_free(s.fn, s.comp_id, s.inst_var_id, m3, m4))
         return done(I, Verdict::reserved_bits, "the game reads reserved RenderInstanceData glow bits");
 
-    // Ensure em_phi has no uses before insert_off in its function.
+    // Ensure em_phi has no SSA value uses before insert_off in its function.
     for (size_t i = fn.begin; i < s.insert_off;) {
-        const uint32_t wc = w[i] >> 16;
-        for (uint32_t k = 1; k < wc; ++k) {
-            if (w[i + k] == em_phi.id && !(i == em_phi.off && k == 2))
-                return done(I, Verdict::refused, "emissive phi used before insertion point");
-        }
+        const uint32_t wc = w[i] >> 16, op = w[i] & 0xffffu;
+        bool early_use = false;
+        for_each_ssa_use_slot(op, wc, [&](uint32_t k) {
+            if (w[i + k] == em_phi.id) early_use = true;
+        });
+        if (early_use) return done(I, Verdict::refused, "emissive phi used before insertion point");
         i += wc;
     }
 
-    // Allocate 52 fresh IDs starting at a.bound.
+    // Allocate 57 fresh IDs starting at a.bound.
     uint32_t next_id = a.bound;
     const uint32_t cu0 = next_id++;
     const uint32_t cu1 = next_id++;
@@ -796,6 +1020,7 @@ Verdict patch(const uint32_t* w, size_t n, std::vector<uint32_t>* out, Info* inf
     const uint32_t cf16 = next_id++;
     const uint32_t cf035 = next_id++;
     const uint32_t cf065 = next_id++;
+    const uint32_t cf_eps = next_id++;
 
     const uint32_t g_shr = next_id++;
     const uint32_t g_bits = next_id++;
@@ -823,6 +1048,9 @@ Verdict patch(const uint32_t* w, size_t n, std::vector<uint32_t>* out, Info* inf
     const uint32_t int_t2 = next_id++;
     const uint32_t hdr = next_id++;
 
+    const uint32_t vdot = next_id++;
+    const uint32_t vdot_s = next_id++;
+    const uint32_t invlen = next_id++;
     const uint32_t vdir = next_id++;
     const uint32_t ndotv = next_id++;
     const uint32_t absnv = next_id++;
@@ -832,6 +1060,7 @@ Verdict patch(const uint32_t* w, size_t n, std::vector<uint32_t>* out, Info* inf
     const uint32_t w_rim = next_id++;
     const uint32_t weight = next_id++;
     const uint32_t scale0 = next_id++;
+    const uint32_t exp_pos = next_id++;
     const uint32_t scale = next_id++;
     const uint32_t glow = next_id++;
     const uint32_t em_add = next_id++;
@@ -856,6 +1085,7 @@ Verdict patch(const uint32_t* w, size_t n, std::vector<uint32_t>* out, Info* inf
         inst(4, OpConstant), s.float_t, cf16,      f32_bits(kMaxHdrIntensity),
         inst(4, OpConstant), s.float_t, cf035,     f32_bits(0.35f),
         inst(4, OpConstant), s.float_t, cf065,     f32_bits(0.65f),
+        inst(4, OpConstant), s.float_t, cf_eps,    f32_bits(1e-12f),
     };
 
     const uint32_t body[] = {
@@ -889,17 +1119,23 @@ Verdict patch(const uint32_t* w, size_t n, std::vector<uint32_t>* out, Info* inf
         inst(5, OpFMul), s.float_t, int_t2, int_t, int_t,
         inst(5, OpFMul), s.float_t, hdr, int_t2, cf16,
 
-        // Fresnel core + silhouette rim: 0.35 + 0.65 * (1 - clamp(|dot(N, normalize(V))|, 0, 1))^2
-        inst(6, OpExtInst), s.v3float_t, vdir, a.glsl_ext, kGlslNormalize, s.view_vec_id,
+        // NaN-safe Fresnel core + silhouette rim:
+        //   vdir = V * inversesqrt(NMax(dot(V, V), 1e-12))
+        //   weight = 0.35 + 0.65 * (1 - NClamp(|dot(N, vdir)|, 0, 1))^2
+        inst(5, OpDot), s.float_t, vdot, s.view_vec_id, s.view_vec_id,
+        inst(7, OpExtInst), s.float_t, vdot_s, a.glsl_ext, kGlslNMax, vdot, cf_eps,
+        inst(6, OpExtInst), s.float_t, invlen, a.glsl_ext, kGlslInverseSqrt, vdot_s,
+        inst(5, OpVectorTimesScalar), s.v3float_t, vdir, s.view_vec_id, invlen,
         inst(5, OpDot), s.float_t, ndotv, s.normal_id, vdir,
         inst(6, OpExtInst), s.float_t, absnv, a.glsl_ext, kGlslFAbs, ndotv,
-        inst(8, OpExtInst), s.float_t, clnv, a.glsl_ext, kGlslFClamp, absnv, cf0, cf1,
+        inst(8, OpExtInst), s.float_t, clnv, a.glsl_ext, kGlslNClamp, absnv, cf0, cf1,
         inst(5, OpFSub), s.float_t, rim, cf1, clnv,
         inst(5, OpFMul), s.float_t, rim2, rim, rim,
         inst(5, OpFMul), s.float_t, w_rim, rim2, cf065,
         inst(5, OpFAdd), s.float_t, weight, cf035, w_rim,
         inst(5, OpFMul), s.float_t, scale0, hdr, weight,
-        inst(5, OpFMul), s.float_t, scale, scale0, s.exposure_id,
+        inst(7, OpExtInst), s.float_t, exp_pos, a.glsl_ext, kGlslNMax, s.exposure_id, cf0,
+        inst(5, OpFMul), s.float_t, scale, scale0, exp_pos,
         inst(5, OpVectorTimesScalar), s.v3float_t, glow, col_lin, scale,
         inst(5, OpFAdd), s.v3float_t, em_add, em_phi.id, glow,
         inst(2, OpBranch), lbl_merge,
@@ -922,8 +1158,8 @@ Verdict patch(const uint32_t* w, size_t n, std::vector<uint32_t>* out, Info* inf
 
     // Rewrite references in the target function:
     //  1) In the original tail [s.insert_off + const_words + body_words, fn.end + const_words + body_words):
-    //     replace any operand == em_phi.id with em_final.
-    //  2) In ANY OpPhi in the function (other than our inserted em_final and merge_blk's own leading OpPhis):
+    //     replace any SSA value-use operand == em_phi.id with em_final (never touching literal operands!).
+    //  2) In ANY OpPhi in the function (other than our inserted em_final):
     //     replace any incoming block label operand == merge_blk.label with lbl_merge, because the tail of merge_blk
     //     (and its terminating branch) now lives in lbl_merge.
     const size_t fn_begin_out = fn.begin + const_words;
@@ -946,9 +1182,9 @@ Verdict patch(const uint32_t* w, size_t n, std::vector<uint32_t>* out, Info* inf
             }
         }
         if (i >= tail_begin_out) {
-            for (uint32_t k = 1; k < wc; ++k) {
+            for_each_ssa_use_slot(op, wc, [&](uint32_t k) {
                 if (result[i + k] == em_phi.id) result[i + k] = em_final;
-            }
+            });
         }
         i += wc;
     }

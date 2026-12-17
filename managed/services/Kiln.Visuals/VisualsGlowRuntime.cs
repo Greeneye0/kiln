@@ -45,9 +45,9 @@ internal sealed unsafe class LiveGlowHost : IGlowHost
     public bool InGame => Client.Available && Client.InGame;
     public uint ClientWorldSession => Client.Available ? Client.ClientWorldSession : 0u;
     public uint ServerWorldSession => Client.Available ? Client.ServerWorldSession : 0u;
-    public EntityId LocalPlayer => VisualsRuntime.LocalPlayerOverride ?? (Client.Available ? Client.LocalPlayer : EntityId.None);
+    public EntityId LocalPlayer => VisualsRuntime.LocalPlayerOverride ?? (Client.Available && Client.HasLocalPlayer ? Client.LocalPlayer : EntityId.None);
     public bool WorldAvailable => World.Available;
-    public bool WorldExists(EntityId entity) => World.Exists(entity);
+    public bool WorldExists(EntityId entity) => World.Available && World.Exists(entity);
 
     public bool NativeRenderGlowAvailable =>
         VisualsGlowNative.TryStatus(out var st) && st.Available != 0;
@@ -260,15 +260,44 @@ internal static unsafe partial class VisualsRuntime
         GlowChangedHandler[] snapshot;
         lock (StateLock) snapshot = _heldGlowChanged;
         if (snapshot.Length == 0) return;
-        for (var i = 0; i < events.Count; i++)
+
+        var outer = ModAttribution.Capture();
+        try
         {
-            var (entity, glow) = events[i];
-            for (var h = 0; h < snapshot.Length; h++)
+            for (var i = 0; i < events.Count; i++)
             {
-                if (snapshot[h].Mod is { Alive: false }) continue;
-                try { snapshot[h].Fn(entity, glow); }
-                catch (Exception e) { _glowHost.Log(LogLevel.Warn, $"HeldGlowChanged subscriber threw: {e.Message}"); }
+                var (entity, glow) = events[i];
+                for (var h = 0; h < snapshot.Length; h++)
+                {
+                    var sub = snapshot[h];
+                    if (sub.Mod is { Alive: false }) continue;
+                    using var admission = ModAttribution.Admit(sub.Mod);
+                    if (admission.Refused) continue;
+                    outer.SwitchTo(sub.Mod);
+                    try
+                    {
+                        sub.Fn(entity, glow);
+                    }
+                    catch (Exception e)
+                    {
+                        try
+                        {
+                            if (sub.Mod is not null)
+                                sub.Mod.Log.Error(e, $"Visuals.HeldGlowChanged handler {sub.Fn.Method.DeclaringType?.Name}.{sub.Fn.Method.Name} threw");
+                            else
+                                _glowHost.Log(LogLevel.Error, $"Visuals.HeldGlowChanged handler threw: {e.Message}");
+                        }
+                        catch
+                        {
+                            // logging must never break other handlers
+                        }
+                    }
+                }
             }
+        }
+        finally
+        {
+            outer.Restore();
         }
     }
 

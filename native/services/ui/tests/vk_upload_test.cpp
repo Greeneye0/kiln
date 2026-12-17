@@ -810,8 +810,8 @@ struct Real {
     REAL(create_device, vkCreateDevice) REAL(destroy_device, vkDestroyDevice) REAL(get_queue, vkGetDeviceQueue)
     REAL(get_queue2, vkGetDeviceQueue2) REAL(create_swapchain, vkCreateSwapchainKHR) REAL(destroy_swapchain, vkDestroySwapchainKHR)
     REAL(present, vkQueuePresentKHR) REAL(create_surface, vkCreateWin32SurfaceKHR)
-    REAL(create_shader_module, vkCreateShaderModule) REAL(create_compute_pipelines, vkCreateComputePipelines)
-    REAL(create_graphics_pipelines, vkCreateGraphicsPipelines)
+    REAL(create_shader_module, vkCreateShaderModule) REAL(destroy_shader_module, vkDestroyShaderModule)
+    REAL(create_compute_pipelines, vkCreateComputePipelines) REAL(create_graphics_pipelines, vkCreateGraphicsPipelines)
 #undef REAL
 } R;
 
@@ -861,6 +861,7 @@ void fog_shader_after_present() {}
 bool fog_shader_on() { return false; }
 void mesh_glow_shader_after_present() {}
 bool mesh_glow_shader_on() { return false; }
+void mesh_glow_device_gone(VkDevice) {}
 void set_error(const char*) {}
 bool imgui_ready() { return ImGui::GetCurrentContext() != nullptr; }
 bool imgui_create(HWND, float) { return true; }
@@ -935,6 +936,7 @@ VkResult VKAPI_CALL hk_create_surface(VkInstance, const VkWin32SurfaceCreateInfo
 VkResult VKAPI_CALL hk_create_instance(const VkInstanceCreateInfo*, const VkAllocationCallbacks*, VkInstance*) { return VK_SUCCESS; }
 void VKAPI_CALL hk_destroy_instance(VkInstance, const VkAllocationCallbacks*) {}
 VkResult VKAPI_CALL hk_create_shader_module(VkDevice, const VkShaderModuleCreateInfo*, const VkAllocationCallbacks*, VkShaderModule*) { return VK_SUCCESS; }
+void VKAPI_CALL hk_destroy_shader_module(VkDevice, VkShaderModule, const VkAllocationCallbacks*) {}
 VkResult VKAPI_CALL hk_create_compute_pipelines(VkDevice, VkPipelineCache, uint32_t, const VkComputePipelineCreateInfo*, const VkAllocationCallbacks*, VkPipeline*) { return VK_SUCCESS; }
 VkResult VKAPI_CALL hk_create_graphics_pipelines(VkDevice, VkPipelineCache, uint32_t, const VkGraphicsPipelineCreateInfo*, const VkAllocationCallbacks*, VkPipeline*) { return VK_SUCCESS; }
 #include "upload_dispatch_under_test.inc"
