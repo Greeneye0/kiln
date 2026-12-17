@@ -197,9 +197,24 @@ function KilnFileGroup() {
   );
 }
 
+/** Deduplicate modded-art mod names case-insensitively while preserving first-seen display order. */
+export function uniqueModNames(mods: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of mods) {
+    const name = raw.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
 /** The art the launcher makes from the player's own game, on its own: status only (components/GameArt.tsx,
  *  docs/kiln/launcher/gameart.md). */
-function ArtGroup() {
+export function ArtGroup() {
   const t = useT();
   const shown = useShown("art");
   const st = useAssetsStatus();
@@ -209,6 +224,7 @@ function ArtGroup() {
   const e = d?.editor;
   const a = d?.admin;
   if (!shown) return null;
+  const moddedMods = e?.modded ? uniqueModNames(e.modded.mods) : [];
   const when = (at?: string | null) => (at ? fmtAgo(at) : null);
   // a count from the art's counts, in words ("1,234 icons"); null when there is none
   const n = (c: Record<string, number> | undefined, k: "icons" | "ui" | "tiles") => {
@@ -237,7 +253,7 @@ function ArtGroup() {
               e.source === "game" ? t("settings.art.fromGame", { build: e.build ?? "?" }) : e.source === "copy" ? t("settings.art.fromFolder") : null,
               n(e.counts, "icons"), n(e.counts, "ui"), e.bytes ? fmtBytes(e.bytes) : null, when(e.extracted)),
             e.modded ? join(e.modded.icons ? t("settings.art.modItemsIcons", { items: e.modded.items, icons: e.modded.icons }) : t("settings.art.modItems", { items: e.modded.items }),
-              e.modded.mods.length ? e.modded.mods.join(", ") : t("settings.art.noMods"), when(e.modded.generated)) : "",
+              moddedMods.length ? moddedMods.join(", ") : t("settings.art.noMods"), when(e.modded.generated)) : "",
           ])}
           {row(t("settings.art.admin"), badge(a.map, a.current, adminTask), [
             !a.canExtract && !a.map ? t("settings.art.noClient") : join(
