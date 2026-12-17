@@ -1833,7 +1833,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         {
             _tickStatsHostLooked = true;
             var table = (TickStatsHostApi*)_host.ServiceUtf8("kiln.internal.tickstats.host"u8, 1);
-            if (table != null && table->Size >= (uint)sizeof(TickStatsHostApi) && table->NoteSlow != null) _tickStatsHost = table;
+            if (table != null && table->Size >= (uint)sizeof(TickStatsHostApi) && table->Version >= 1 && table->NoteSlow != null) _tickStatsHost = table;
         }
         if (_tickStatsHost == null) return;
         var name = label.Utf8;

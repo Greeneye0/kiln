@@ -180,7 +180,7 @@ printf 'publish' > "$2/Kiln.LibraryCheck"
         self.assertEqual(manifest["format"], 1)
         self.assertEqual(manifest["tool"], "Kiln.LibraryCheck")
         self.assertEqual(manifest["kiln"], v)
-        self.assertEqual(manifest["api"], "0.2.64")
+        self.assertEqual(manifest["api"], lc.read_repo_contract(REPO)[0])
         self.assertEqual(manifest["bindingPin"], "csharp/1/1/0.2.63")
         self.assertEqual(manifest["platforms"], {
             "linux-x86_64": "Kiln.LibraryCheck",
