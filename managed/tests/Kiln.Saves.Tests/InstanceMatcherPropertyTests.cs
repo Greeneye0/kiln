@@ -287,7 +287,7 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
     {
         var rng = new Random(seed);
         var counts = new Dictionary<MatchKind, int>();
-        int crossGroupAllowed = 0, crossGroupRuleOneTwins = 0, diffDurFuelRejected = 0, storageJoins = 0;
+        int crossGroupAllowed = 0, crossGroupRuleOneTwins = 0, diffDurFuelRejected = 0, storageJoins = 0, joinWitnessRuns = 0;
         var failures = new List<string>();
 
         for (var j = 0; j < joins; j++)
@@ -318,18 +318,55 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                 state.TryAdd(slot, new Thing { Identity = nextIdentity++, Fields = NewFields() });
             }
 
-            const uint save1 = 1, save2 = 2;
+            // 40% of runs model Save 1 as a prior join witness (JoinIdBase), including an adversarial unobserved
+            // pre-match swap of identical cross-group look-alikes before TryBindPlayer recorded join1!
+            var useJoinWitness = rng.NextDouble() < 0.4;
+            var save1 = useJoinWitness ? InstanceMatcher.JoinIdBase | 1u : 1u;
+            const uint save2 = 2u;
+            var story = new List<string>();
+            var save1Snapshot = state.ToDictionary(kv => kv.Key, kv => new Thing { Identity = kv.Value.Identity, Fields = kv.Value.Fields });
+            var save1Settled = true;
+            if (useJoinWitness)
+            {
+                joinWitnessRuns++;
+                var diffCrossAtJoin1 = false;
+                var identicalCrossPairs = new List<(int A, int B)>();
+                foreach (var same in state.GroupBy(kv => kv.Value.Fields.Stable))
+                {
+                    var itemsOfFp = same.ToArray();
+                    if (itemsOfFp.Select(kv => LoadOrder.LinkGroup(kv.Key)).Distinct().Count() <= 1) continue;
+                    var first = itemsOfFp[0].Value.Fields;
+                    if (itemsOfFp.Any(kv => kv.Value.Fields.Durability != first.Durability ||
+                                            kv.Value.Fields.DurabilityMax != first.DurabilityMax ||
+                                            kv.Value.Fields.Fuel != first.Fuel ||
+                                            kv.Value.Fields.FuelMax != first.FuelMax))
+                        diffCrossAtJoin1 = true;
+                    else
+                    {
+                        var g0 = LoadOrder.LinkGroup(itemsOfFp[0].Key);
+                        var other = itemsOfFp.First(kv => LoadOrder.LinkGroup(kv.Key) != g0);
+                        identicalCrossPairs.Add((itemsOfFp[0].Key, other.Key));
+                    }
+                }
+                if (diffCrossAtJoin1) save1Settled = false;
+                else if (identicalCrossPairs.Count > 0 && rng.NextDouble() < 0.6)
+                {
+                    // Swap identical cross-group look-alikes in live state BEFORE join1 is recorded, while
+                    // save1Snapshot (client's pre-Visit-1 file) retains the unswapped identities!
+                    var (a, b) = identicalCrossPairs[rng.Next(identicalCrossPairs.Count)];
+                    (state[a], state[b]) = (state[b], state[a]);
+                    story.Add($"pre-join1: swap {a}<->{b}");
+                }
+            }
             var witnesses = new Dictionary<uint, Witness>
             {
-                [save1] = new(state.Select(kv => new WitnessEntry(kv.Key, kv.Value.Fields)).ToList(), true),
+                [save1] = new(state.Select(kv => new WitnessEntry(kv.Key, kv.Value.Fields)).ToList(), save1Settled),
             };
             var save1Slots = state.ToDictionary(kv => kv.Value.Identity, kv => kv.Key);
-            var save1Snapshot = state.ToDictionary(kv => kv.Key, kv => new Thing { Identity = kv.Value.Identity, Fields = kv.Value.Fields });
 
             // Optional Save 2: apply swaps/takes/puts/wear between Save 1 and Save 2.
             var hasSave2 = rng.NextDouble() < 0.6;
             var opsBetween = hasSave2 ? rng.Next(1, 4) : 0;
-            var story = new List<string>();
             for (var o = 0; o < opsBetween; o++)
             {
                 var used = state.Keys.ToArray();
@@ -394,8 +431,8 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                 }
             }
 
-            // Client brings either Save 1's or Save 2's file (storage always paired to same save here for clean load).
-            var broughtSave1 = hasSave2 && rng.NextDouble() < 0.4;
+            // Client brings either Save 1's (pre-join1 file when useJoinWitness) or Save 2's file.
+            var broughtSave1 = (hasSave2 || useJoinWitness) && rng.NextDouble() < 0.4;
             var loaded = (broughtSave1 ? save1Snapshot : state)
                 .ToDictionary(kv => kv.Key, kv => new Thing { Identity = kv.Value.Identity, Fields = kv.Value.Fields, AddedSinceSave = kv.Value.AddedSinceSave });
             story.Add(broughtSave1 ? "client: save1" : "client: latest");
@@ -529,10 +566,11 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
             if (failures.Count >= 20) break;
         }
 
-        output.WriteLine($"multi-link seed {seed}: {joins} joins, {storageJoins} with storage, {crossGroupAllowed} passed with cross-group look-alikes, " +
+        output.WriteLine($"multi-link seed {seed}: {joins} joins ({joinWitnessRuns} join1 witnesses), {storageJoins} with storage, {crossGroupAllowed} passed with cross-group look-alikes, " +
                          $"{crossGroupRuleOneTwins} Rule-1 twin attachments alongside cross-group look-alikes, {diffDurFuelRejected} rejected for differing dur/fuel; " +
                          string.Join(", ", counts.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key} {kv.Value}")));
         foreach (var f in failures) output.WriteLine(f);
+        Assert.True(joinWitnessRuns > 0, "JoinIdBase witnesses were not exercised");
         Assert.True(crossGroupAllowed > 0, "cross-group scoped AsMadeByLinks was not exercised");
         Assert.True(crossGroupRuleOneTwins > 0, "Rule 1 twin attachments alongside cross-group look-alikes were not exercised");
         Assert.True(diffDurFuelRejected > 0, "differing durability/fuel rejection was not exercised");

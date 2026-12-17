@@ -199,6 +199,22 @@ internal static class LoadOrder
     }
 
     private static readonly IReadOnlySet<StableFingerprint> EmptyCrossGroup = new HashSet<StableFingerprint>();
+    private const int MaxCrossNotes = 4;
+    private const int MaxGroupsInNote = 4;
+    private const int MaxSlotsInNote = 8;
+
+    private static string FormatSlots(IEnumerable<int> slots)
+    {
+        var ordered = slots.Order().ToArray();
+        return ordered.Length <= MaxSlotsInNote
+            ? string.Join(", ", ordered)
+            : $"{string.Join(", ", ordered.Take(MaxSlotsInNote))}, ... (+{ordered.Length - MaxSlotsInNote} more)";
+    }
+
+    private static string FormatGroups(int[] groups) =>
+        groups.Length <= MaxGroupsInNote
+            ? string.Join(", ", groups.Select(GroupName))
+            : $"{string.Join(", ", groups.Take(MaxGroupsInNote).Select(GroupName))}, ... (+{groups.Length - MaxGroupsInNote} more)";
 
     /// <summary>The same question for a player's inventory just after its join, where the character loader's order is not
     /// the flat-slot order: a real join (dev26-playtest, 2026-11-12) made the item in flat slot 256 (worn) before the
@@ -275,31 +291,53 @@ internal static class LoadOrder
         List<string>? crossNotes = null;
         foreach (var same in items.GroupBy(i => i.Fields.Stable))
         {
-            var where = same.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
-            if (where.Length <= 1) continue;
-            var all = same.ToArray();
-            var first = all[0].Fields;
-            for (var i = 1; i < all.Length; i++)
+            var firstGroup = int.MinValue;
+            var secondGroup = int.MinValue;
+            InstanceFields first = default;
+            var diffFields = false;
+            foreach (var item in same)
             {
-                var f = all[i].Fields;
-                if (f.Durability != first.Durability || f.DurabilityMax != first.DurabilityMax ||
-                    f.Fuel != first.Fuel || f.FuelMax != first.FuelMax)
+                var g = LinkGroup(item.Slot);
+                if (firstGroup == int.MinValue)
                 {
-                    why = $"look-alikes {same.Key} with differing durability/fuel in {GroupName(where[0])} and {GroupName(where[1])} " +
-                          $"(slots {string.Join(", ", all.Select(x => x.Slot).Order())}): a swap between links could change which saved state matches; ids by link: {runs}";
-                    crossGroupLookAlikes = EmptyCrossGroup;
-                    return false;
+                    firstGroup = g;
+                    first = item.Fields;
                 }
+                else
+                {
+                    if (g != firstGroup && secondGroup == int.MinValue) secondGroup = g;
+                    var f = item.Fields;
+                    if (f.Durability != first.Durability || f.DurabilityMax != first.DurabilityMax ||
+                        f.Fuel != first.Fuel || f.FuelMax != first.FuelMax)
+                        diffFields = true;
+                }
+            }
+            if (secondGroup == int.MinValue) continue;
+            if (diffFields)
+            {
+                why = $"look-alikes {same.Key} with differing durability/fuel in {GroupName(firstGroup)} and {GroupName(secondGroup)} " +
+                      $"(slots {FormatSlots(same.Select(x => x.Slot))}): a swap between links could change which saved state matches; ids by link: {runs}";
+                crossGroupLookAlikes = EmptyCrossGroup;
+                return false;
             }
             crossGroup ??= [];
             crossGroup.Add(same.Key);
-            crossNotes ??= [];
-            crossNotes.Add($"{same.Key} in {string.Join(", ", where.Select(GroupName))} (slots {string.Join(", ", all.Select(x => x.Slot).Order())})");
+            if ((crossNotes?.Count ?? 0) < MaxCrossNotes)
+            {
+                var where = same.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
+                crossNotes ??= [];
+                crossNotes.Add($"{same.Key} in {FormatGroups(where)} (slots {FormatSlots(same.Select(x => x.Slot))})");
+            }
         }
         crossGroupLookAlikes = crossGroup is null ? EmptyCrossGroup : crossGroup;
-        why = crossNotes is null
-            ? $"entity ids ascend in slot order within each link, one link after the other: {runs}"
-            : $"entity ids ascend in slot order within each link, one link after the other (cross-link look-alikes excluded from slot match: {string.Join("; ", crossNotes)}): {runs}";
+        if (crossNotes is null)
+            why = $"entity ids ascend in slot order within each link, one link after the other: {runs}";
+        else
+        {
+            var extra = crossGroup!.Count - crossNotes.Count;
+            var detail = extra > 0 ? $"{string.Join("; ", crossNotes)}; and {extra} more" : string.Join("; ", crossNotes);
+            why = $"entity ids ascend in slot order within each link, one link after the other (cross-link look-alikes excluded from slot match: {detail}): {runs}";
+        }
         return true;
     }
 
@@ -307,17 +345,23 @@ internal static class LoadOrder
         out string runs, out string why)
     {
         var groups = items.GroupBy(i => LinkGroup(i.Slot))
-            .Select(g => (Group: g.Key, Items: g.OrderBy(i => i.Slot).ToArray()))
-            .OrderBy(g => g.Items.Min(i => i.Id))
+            .Select(g =>
+            {
+                var sorted = g.OrderBy(i => i.Slot).ToArray();
+                uint lo = uint.MaxValue, hi = 0;
+                foreach (var it in sorted)
+                {
+                    if (it.Id < lo) lo = it.Id;
+                    if (it.Id > hi) hi = it.Id;
+                }
+                return (Group: g.Key, Items: sorted, Lo: lo, Hi: hi);
+            })
+            .OrderBy(g => g.Lo)
             .ToArray();
         runs = string.Join(", ", groups.Select(g =>
-        {
-            var lo = g.Items.Min(i => i.Id);
-            var hi = g.Items.Max(i => i.Id);
-            return $"{GroupName(g.Group)} {lo}{(hi != lo ? $"-{hi}" : "")} ({g.Items.Length})";
-        }));
+            $"{GroupName(g.Group)} {g.Lo}{(g.Hi != g.Lo ? $"-{g.Hi}" : "")} ({g.Items.Length})"));
         // 1. within a group, ids strictly ascending in slot order: no two of its items changed places
-        foreach (var (group, sorted) in groups)
+        foreach (var (group, sorted, _, _) in groups)
             for (var i = 1; i < sorted.Length; i++)
                 if (sorted[i].Id <= sorted[i - 1].Id)
                 {
@@ -330,7 +374,7 @@ internal static class LoadOrder
         {
             var below = groups[g - 1];
             var above = groups[g];
-            if (below.Items.Max(i => i.Id) >= above.Items.Min(i => i.Id))
+            if (below.Hi >= above.Lo)
             {
                 why = $"the ids of {GroupName(below.Group)} and {GroupName(above.Group)} overlap: items changed places between links since " +
                       $"they were made; ids by link: {runs}";
@@ -359,11 +403,9 @@ internal static class LoadOrder
             }
         }
         // 3b. each Kiln player-storage holder restores after the character load, right after its own holder entity
-        foreach (var (group, sorted) in groups)
+        foreach (var (group, sorted, lo, hi) in groups)
         {
             if (!IsStorageGroup(group)) continue;
-            var lo = sorted[0].Id;
-            var hi = sorted[^1].Id;
             if (vanilla.Length > 0 && lo <= vanillaMax)
             {
                 why = $"in {GroupName(group)} entity ids {lo} to {hi} are not newer than the character's loaded items " +
@@ -909,7 +951,7 @@ internal static class InstanceMatcher
             if (rec.OnlyTrusted)
             {
                 outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1,
-                    asMade && crossGroup
+                    v.Kind == Vouch.Slot && asMade && crossGroup
                         ? "it was gone from the player's inventory at the save, and a look-alike stands in another link, so it cannot be matched by slot"
                         : "it was gone from the player's inventory at the save, so it only comes back to an unchanged inventory, and this one has changed");
                 continue;

@@ -1660,4 +1660,121 @@ public sealed class InstanceMatcherTests
         Assert.Equal((MatchKind.AttachExact, 5), (outcomes[2].Kind, outcomes[2].Item));   // Lantern@1024
         Assert.Equal(MatchKind.SetAside, outcomes[3].Kind);                               // Bow@1025 (cross-link!)
     }
+
+    [Fact]
+    public void CrossLinkLookAlikeWhyLogIsBoundedWhenManyFingerprintsAndSlotsSpanLinks()
+    {
+        // 10 distinct cross-group fingerprints (8 worn slots + 8 backpack slots + 2 extra in link 1) plus one
+        // fingerprint spanning 10 slots across links: crossGroupLookAlikes must contain ALL 10 fingerprints,
+        // while the diagnostic why string stays bounded with "+N more" summaries instead of dumping everything.
+        var join = new List<(int Slot, uint Id, InstanceFields Fields)>();
+        uint id = 5000;
+        var expected = new List<StableFingerprint>();
+        for (var k = 0; k < 10; k++)
+        {
+            var f = Rec.Of(new ItemId((uint)(700 + k)), level: 1, durability: 100, durabilityMax: 100);
+            expected.Add(f.Stable);
+            // Put one in worn links (256 + k: spans link 0 and link 1)
+            join.Add((256 + k, id++, f));
+        }
+        // Add 10 backpack copies of fingerprint 0 (total 11 slots across links for fp0) plus 1 each for 1..9
+        for (var s = 0; s < 10; s++)
+            join.Add((s, id++, Rec.Of(new ItemId(700u), level: 1, durability: 100, durabilityMax: 100)));
+        for (var k = 1; k < 10; k++)
+            join.Add((10 + k, id++, Rec.Of(new ItemId((uint)(700 + k)), level: 1, durability: 100, durabilityMax: 100)));
+
+        Assert.True(LoadOrder.AsMadeByLinks(join, out var why, out var cross), why);
+        Assert.Equal(10, cross.Count);
+        foreach (var fp in expected) Assert.Contains(fp, cross);
+        Assert.Contains("and 6 more", why);
+        Assert.Contains("+3 more", why); // 11 slots capped at 8 (+3 more)
+
+        // Differing durability with 11 slots across links also bounds its slot list in why.
+        join[^1] = (19, id - 1, Rec.Of(new ItemId(700u), level: 1, durability: 50, durabilityMax: 100));
+        // Replace slot 19's item with fp0 (now 12 slots for fp0 with differing durability)
+        Assert.False(LoadOrder.AsMadeByLinks(join, out var failWhy, out var failCross));
+        Assert.Empty(failCross);
+        Assert.Contains("differing durability/fuel", failWhy);
+        Assert.Contains("+4 more", failWhy); // 12 slots capped at 8 (+4 more)
+    }
+
+    [Fact]
+    public void CrossLinkJoinWitnessTransitionsBothDirectionsStaySafe()
+    {
+        var fullSword = Rec.Of(Rec.Sword, level: 10, durability: 100, durabilityMax: 100);
+        var wornSword = Rec.Of(Rec.Sword, level: 10, durability: 50, durabilityMax: 100);
+        var bow = Rec.Of(Rec.Bow, level: 5, durability: 100, durabilityMax: 100);
+        var wornBow = Rec.Of(Rec.Bow, level: 5, durability: 40, durabilityMax: 100);
+        const uint join1 = InstanceMatcher.JoinIdBase | 1u;
+
+        // Direction 1: join1 has X single-group (Settled = true), Save 2 has X cross-group (slots 256 & 10).
+        var dir1States = new Dictionary<uint, Witness>
+        {
+            [join1] = Saw(true, (256, fullSword), (266, Ring), (267, Ring)),
+            [2] = Saw(true, (256, fullSword), (10, fullSword), (266, Ring), (267, Ring)),
+        };
+        MatchRecord[] dir1Recs =
+        [
+            new(256, fullSword.Stable, 2, Alt: [(join1, 256)]),
+            new(266, Ring.Stable, 2, Alt: [(join1, 266)]),
+            new(267, Ring.Stable, 2, Alt: [(join1, 267)]),
+        ];
+        // Live brings Save 2 (cross-group X): X must NOT attach via join1 or Save 2, while twin rings attach.
+        var dir1LiveCross = new[] { I(256, fullSword), I(10, fullSword), I(266, Ring), I(267, Ring) };
+        var dir1CrossSet = new HashSet<StableFingerprint> { fullSword.Stable };
+        var dir1Res = InstanceMatcher.Match(dir1Recs, dir1States, dir1LiveCross, null, asMade: true, world: false,
+            crossGroupLookAlikes: dir1CrossSet);
+        Assert.Equal(MatchKind.SetAside, dir1Res[0].Kind);
+        Assert.Equal((MatchKind.AttachExact, 2), (dir1Res[1].Kind, dir1Res[1].Item));
+        Assert.Equal((MatchKind.AttachExact, 3), (dir1Res[2].Kind, dir1Res[2].Item));
+        // Live brings join1 (single-group X): X was single-group at join1 AND now -> safe to attach!
+        var dir1LiveSingle = new[] { I(256, fullSword), I(266, Ring), I(267, Ring) };
+        var dir1SingleRes = InstanceMatcher.Match(dir1Recs, dir1States, dir1LiveSingle, null, asMade: true, world: false);
+        Assert.Equal((MatchKind.AttachExact, 0), (dir1SingleRes[0].Kind, dir1SingleRes[0].Item));
+
+        // Mixed cross-group fingerprints: identical Y (Sword) + differing Z (Bow) -> whole holder AsMadeByLinks = false.
+        List<(int Slot, uint Id, InstanceFields Fields)> mixed =
+        [
+            (256, 100u, fullSword),
+            (257, 101u, bow),
+            (266, 102u, Ring),
+            (267, 103u, Ring),
+            (10, 104u, fullSword),
+            (11, 105u, wornBow),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(mixed, out var mixedWhy, out var mixedCross));
+        Assert.Contains("differing durability/fuel", mixedWhy);
+        Assert.Empty(mixedCross);
+
+        // Direction 3: join1 had Y identical cross-group + twin rings R; Save 2 has Y worn down (differing dur)
+        // and swapped rings R. Live with Save 2 fails whole-holder AsMadeByLinks (rings set aside); live with join1
+        // passes AsMadeByLinks with cross={Y} and attaches rings cleanly to join1's slots!
+        var dir3States = new Dictionary<uint, Witness>
+        {
+            [join1] = Saw(true, (256, fullSword), (10, fullSword), (266, Ring), (267, Ring)),
+            [2] = Saw(true, (256, wornSword), (10, fullSword), (266, Ring), (267, Ring)),
+        };
+        MatchRecord[] dir3Rings =
+        [
+            new(267, Ring.Stable, 2, Alt: [(join1, 266)]), // Ring A: 266 at join1 -> 267 at Save 2
+            new(266, Ring.Stable, 2, Alt: [(join1, 267)]), // Ring B: 267 at join1 -> 266 at Save 2
+        ];
+        // Live = join1 (identical swords): attaches Ring A -> 266, Ring B -> 267!
+        List<(int Slot, uint Id, InstanceFields Fields)> liveJoin1 =
+            [(256, 200u, fullSword), (266, 201u, Ring), (267, 202u, Ring), (10, 203u, fullSword)];
+        Assert.True(LoadOrder.AsMadeByLinks(liveJoin1, out _, out var crossJoin1));
+        var rJoin1 = InstanceMatcher.Match(dir3Rings, dir3States, liveJoin1.Select(x => I(x.Slot, x.Fields)).ToArray(),
+            null, asMade: true, world: false, crossGroupLookAlikes: crossJoin1);
+        Assert.Equal((MatchKind.AttachExact, 1), (rJoin1[0].Kind, rJoin1[0].Item)); // Ring A -> 266
+        Assert.Equal((MatchKind.AttachExact, 2), (rJoin1[1].Kind, rJoin1[1].Item)); // Ring B -> 267
+
+        // Live = Save 2 (differing swords): AsMadeByLinks = false -> both rings set aside!
+        List<(int Slot, uint Id, InstanceFields Fields)> liveSave2 =
+            [(256, 200u, wornSword), (266, 201u, Ring), (267, 202u, Ring), (10, 203u, fullSword)];
+        Assert.False(LoadOrder.AsMadeByLinks(liveSave2, out _, out var crossSave2));
+        var rSave2 = InstanceMatcher.Match(dir3Rings, dir3States, liveSave2.Select(x => I(x.Slot, x.Fields)).ToArray(),
+            null, asMade: false, world: false, crossGroupLookAlikes: crossSave2);
+        Assert.Equal(MatchKind.SetAside, rSave2[0].Kind);
+        Assert.Equal(MatchKind.SetAside, rSave2[1].Kind);
+    }
 }

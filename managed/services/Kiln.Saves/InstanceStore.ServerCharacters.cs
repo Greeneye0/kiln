@@ -178,16 +178,20 @@ internal sealed partial class InstanceStore
                 if (match.Kind != MatchKind.AlreadyAside && replacements.Contains(r.Fields.Stable))
                     outcomes[match.Record] = new MatchOutcome(match.Record, MatchKind.SetAside, -1,
                         "a look-alike in a replaced part could have changed links");
-                // A join witness with a look-alike in both the retained and replaced parts could have
-                // swapped across parts before TryBindPlayer; projecting out the replaced part must not
-                // erase that ambiguity.
-                else if (match.Kind != MatchKind.AlreadyAside &&
-                         input[match.Record].Observations.Any(o => o.Seen >= InstanceMatcher.JoinIdBase &&
-                             witnesses.TryGetValue(o.Seen, out var full) &&
-                             full.Entries.Any(e => !Kept(e.Slot) && e.Fields.Stable == r.Fields.Stable) &&
-                             full.Entries.Any(e => Kept(e.Slot) && e.Fields.Stable == r.Fields.Stable)))
+                // Projecting out the replaced part must not erase ambiguity from an earlier witness:
+                // (1) a join witness where this fingerprint spanned two or more link groups with at least one
+                //     copy in the replaced part (including two links both in the replaced part, e.g. two
+                //     equipment links while inventory is kept) was unsettled for it,
+                // (2) any witness where a look-alike of this item stood in the replaced part could have swapped
+                //     with or replaced this item between the world snapshot and the separate character upload.
+                else if (match.Kind is not (MatchKind.AlreadyAside or MatchKind.SetAside) &&
+                         input[match.Record].Observations.Any(o => witnesses.TryGetValue(o.Seen, out var full) &&
+                             ((o.Seen >= InstanceMatcher.JoinIdBase &&
+                               InstanceMatcher.HasCrossGroup(full.Entries, r.Fields.Stable) &&
+                               full.Entries.Any(e => !Kept(e.Slot) && e.Fields.Stable == r.Fields.Stable)) ||
+                              full.Entries.Any(e => !Kept(e.Slot) && e.Slot != o.Slot && e.Fields.Stable == r.Fields.Stable))))
                     outcomes[match.Record] = new MatchOutcome(match.Record, MatchKind.SetAside, -1,
-                        "a look-alike in a replaced part at a previous join could have changed links");
+                        "a look-alike in a replaced part at an earlier save or join could have changed links");
                 else outcomes[match.Record] = match.Attached ? match with { Item = indices[match.Item] } : match;
             }
         }

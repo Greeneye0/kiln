@@ -439,4 +439,174 @@ public sealed partial class ServerCharacterTests
         Assert.Equal(ParkedState.SetAside, aside.State);
         Assert.Equal(99, aside.Value!.Count);
     }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(11)]
+    public void Review_CrossLinkBothInReplacedPartAtPreviousJoinNeverAttachesAfterSelectiveReset(int liveSlot)
+    {
+        // Both cross-group copies stood in the replaced part (Equipment link 0 slot 256 & link 1 slot 264) at join1,
+        // while Inventory (kept) held unrelated twin rings (4 & 5) and a unique bow (3). Projecting join1 to Inventory
+        // must not turn an unsettled cross-group join witness into an empty settled witness.
+        var ring = Rec.Of(Rec.Ring, level: 2, perksAvailable: 2);
+        var bow = Rec.Of(Rec.Bow, level: 4);
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        w.PlayerLoaderWornFirst = true;
+        w.CharacterFiles[Hero] = [(3, bow), (4, ring), (5, ring), (256, Twin), (264, Twin)];
+        var p1 = w.Join(Hero);
+        w.Swap(w.At(p1, 256), w.At(p1, 264), seen: false);
+        _world.Tick(); // join1 records Twin in Equipment link 0 & link 1
+        var moved = w.At(p1, 256);
+        w.Move(moved, p1, 10);
+        _world.Tag(moved, 99);
+        _world.Tag(w.At(p1, 3), 33);
+        _world.Tag(w.At(p1, 4), 11);
+        _world.Tag(w.At(p1, 5), 22);
+        _world.Save(1);
+        w.Crash(p1);
+        _world.Tick();
+        first.Schedule(Hero, null, [CharacterPart.Equipment]);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        w.PlayerLoaderWornFirst = true;
+        _world.Restart(1, w);
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        w.CharacterFiles[Hero] = [(3, bow), (4, ring), (5, ring), (liveSlot, Twin)];
+        var p2 = w.Join(Hero);
+        _world.Tick();
+
+        Assert.Null(_world.Count(w.At(p2, liveSlot)));
+        Assert.Equal(33, _world.Count(w.At(p2, 3)));
+        if (liveSlot == 10)
+        {
+            Assert.Equal(11, _world.Count(w.At(p2, 4)));
+            Assert.Equal(22, _world.Count(w.At(p2, 5)));
+            var aside = Assert.Single(_world.Parked());
+            Assert.Equal(ParkedState.SetAside, aside.State);
+            Assert.Equal(99, aside.Value!.Count);
+        }
+        else
+        {
+            Assert.Contains(_world.Parked(), p => p.State == ParkedState.SetAside && p.Value!.Count == 99);
+        }
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(11)]
+    public void Review_LookAlikeInReplacedPartAtNormalSaveNeverAttachesAfterUploadDriftAndReset(int liveSlot)
+    {
+        // Save 1 (normal settled save) had tagged Twin in Inventory (10) and untagged look-alike in Equipment (256).
+        // Between Save 1 and the separate server-character upload, the untagged copy moved into Inventory (swapped to 10
+        // or unequipped to 11 after dropping 10); then Equipment was reset to empty. Projecting Save 1 to Inventory must
+        // not erase the Equipment look-alike and attach tagged data onto the untagged copy.
+        var ring = Rec.Of(Rec.Ring, level: 2, perksAvailable: 2);
+        var bow = Rec.Of(Rec.Bow, level: 4);
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        w.PlayerLoaderWornFirst = true;
+        var p1 = w.Join(Hero);
+        _world.Tag(w.Give(p1, 3, bow), 33);
+        _world.Tag(w.Give(p1, 4, ring), 11);
+        _world.Tag(w.Give(p1, 5, ring), 22);
+        _world.Tag(w.Give(p1, 10, Twin), 99);
+        w.Give(p1, 256, Twin);
+        _world.Tick();
+        _world.Save(1);
+        w.Crash(p1);
+        _world.Tick();
+        first.Schedule(Hero, null, [CharacterPart.Equipment]);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        w.PlayerLoaderWornFirst = true;
+        _world.Restart(1, w);
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        w.CharacterFiles[Hero] = [(3, bow), (4, ring), (5, ring), (liveSlot, Twin)];
+        var p2 = w.Join(Hero);
+        _world.Tick();
+
+        Assert.Null(_world.Count(w.At(p2, liveSlot)));
+        Assert.Equal(33, _world.Count(w.At(p2, 3)));
+        if (liveSlot == 10)
+        {
+            Assert.Equal(11, _world.Count(w.At(p2, 4)));
+            Assert.Equal(22, _world.Count(w.At(p2, 5)));
+            var aside = Assert.Single(_world.Parked());
+            Assert.Equal(ParkedState.SetAside, aside.State);
+            Assert.Equal(99, aside.Value!.Count);
+        }
+        else
+        {
+            Assert.Contains(_world.Parked(), p => p.State == ParkedState.SetAside && p.Value!.Count == 99);
+        }
+    }
+
+    [Fact]
+    public void Review_UnsettledSaveLookAlikesInReplacedPartNeverAttachAfterSelectiveReset()
+    {
+        // Unsettled Save 1 had tagged Twin (256) and untagged look-alike (264) both in Equipment, Inventory empty.
+        // Between staging 1 and snapshot, the untagged copy moved to Inventory slot 10; Save 2 later recorded the
+        // tagged copy in slot 10. If the character upload kept Save 1's Inventory (untagged @ 10) and Equipment is
+        // reset to empty, projecting Save 1 must not hide the Equipment look-alike from Rule 2.
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        w.PlayerLoaderWornFirst = true;
+        var p1 = w.Join(Hero);
+        var tagged = w.Give(p1, 256, Twin);
+        w.Give(p1, 264, Twin);
+        _world.Tag(tagged, 99);
+        _world.Tick();
+        _world.SaveFirstStagingOnly(1);
+        w.Move(tagged, p1, 10);
+        _world.Save(2);
+        w.Crash(p1);
+        _world.Tick();
+        first.Schedule(Hero, null, [CharacterPart.Equipment]);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        w.PlayerLoaderWornFirst = true;
+        _world.Restart(2, w);
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        w.CharacterFiles[Hero] = [(10, Twin)];
+        var p2 = w.Join(Hero);
+        _world.Tick();
+
+        Assert.Null(_world.Count(w.At(p2, 10)));
+        var aside = Assert.Single(_world.Parked());
+        Assert.Equal(ParkedState.SetAside, aside.State);
+        Assert.Equal(99, aside.Value!.Count);
+    }
+
+    [Fact]
+    public void Review_SingleItemMovedFromReplacedPartBeforeResetStillAttaches()
+    {
+        // A lone item (no look-alike anywhere) that moved from Equipment (256) to Inventory (10) before Equipment
+        // was reset to empty must still attach cleanly.
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        w.PlayerLoaderWornFirst = true;
+        var p1 = w.Join(Hero);
+        var lone = w.Give(p1, 256, Twin);
+        _world.Tag(lone, 77);
+        _world.Tick();
+        _world.Save(1);
+        w.Move(lone, p1, 10);
+        _world.Save(2);
+        w.SendCharacter(p1);
+        w.Leave(p1);
+        _world.Tick();
+        first.Schedule(Hero, null, [CharacterPart.Equipment]);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        w.PlayerLoaderWornFirst = true;
+        _world.Restart(2, w);
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        w.CharacterFiles[Hero] = [(10, Twin)];
+        var p2 = w.Join(Hero);
+        _world.Tick();
+
+        Assert.Equal(77, _world.Count(w.At(p2, 10)));
+        Assert.Empty(_world.Parked());
+    }
 }

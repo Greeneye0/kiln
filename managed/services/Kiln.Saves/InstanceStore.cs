@@ -270,7 +270,7 @@ internal sealed partial class InstanceStore
     internal const ulong LeaveWindowSteps = 50;
 
     /// <summary>Witness ids of a player's join states have this bit set (save witnesses are generation numbers).</summary>
-    internal const uint JoinIdBase = 0x80000000;
+    internal const uint JoinIdBase = InstanceMatcher.JoinIdBase;
 
     /// <summary>A player's states kept as possible character files: the join and the saves after it, the newest this many.
     /// A client brings back the file of the last save it received; the server times out a dead connection well within
