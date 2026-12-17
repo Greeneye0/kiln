@@ -609,4 +609,120 @@ public sealed partial class ServerCharacterTests
         Assert.Equal(77, _world.Count(w.At(p2, 10)));
         Assert.Empty(_world.Parked());
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Review_MovedFromReplacedPartWithLookAlikeInRetainedPartNeverAttachesAfterCrashAndReset(bool uploadDrift)
+    {
+        // Save 1 had tagged Twin A in Equipment (256) and untagged Twin B in Inventory (10) alongside an extra item (1).
+        // Before Save 2, Twin B and slot 1 were dropped and Twin A moved from Equipment (256) to Inventory (11).
+        // After a crash (or upload drift where Twin B moved to 11 before Equipment was reset to empty), Equipment reset
+        // wipes Twin A; projecting Save 1 must not hide the Save 1 cross-part twin either immediately (uploadDrift) or by
+        // parking Twin A until Visit 3 when Twin B moves to slot 11 (!uploadDrift).
+        var can = Rec.Of(Rec.Can, level: 3);
+        var bow = Rec.Of(Rec.Bow, level: 4);
+        var ring = Rec.Of(Rec.Ring, level: 2, perksAvailable: 2);
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        w.PlayerLoaderWornFirst = true;
+        var p1 = w.Join(Hero);
+        var extra = w.Give(p1, 1, can);
+        _world.Tag(w.Give(p1, 3, bow), 33);
+        _world.Tag(w.Give(p1, 4, ring), 11);
+        _world.Tag(w.Give(p1, 5, ring), 22);
+        var untagged = w.Give(p1, 10, Twin);
+        var tagged = w.Give(p1, 256, Twin);
+        _world.Tag(tagged, 99);
+        _world.Tick();
+        _world.Save(1);
+        w.SendCharacter(p1);
+        w.Destroy(extra);
+        w.Destroy(untagged);
+        w.Move(tagged, p1, 11);
+        _world.Save(2);
+        w.Crash(p1);
+        _world.Tick();
+        first.Schedule(Hero, null, [CharacterPart.Equipment]);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        w.PlayerLoaderWornFirst = true;
+        _world.Restart(2, w);
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        w.CharacterFiles[Hero] = uploadDrift
+            ? [(3, bow), (4, ring), (5, ring), (11, Twin)]
+            : [(1, can), (3, bow), (4, ring), (5, ring), (10, Twin)];
+        var p2 = w.Join(Hero);
+        _world.Tick();
+
+        Assert.Equal(33, _world.Count(w.At(p2, 3)));
+        Assert.Equal(11, _world.Count(w.At(p2, 4)));
+        Assert.Equal(22, _world.Count(w.At(p2, 5)));
+        Assert.Null(_world.Count(w.At(p2, uploadDrift ? 11 : 10)));
+        var aside = Assert.Single(_world.Parked());
+        Assert.Equal(ParkedState.SetAside, aside.State);
+        Assert.Equal(99, aside.Value!.Count);
+
+        if (!uploadDrift)
+        {
+            // Normal gameplay on Visit 2: drop slot 1 and move untagged Twin B from 10 to 11.
+            // On Visit 3, Twin A must remain set aside and never attach to Twin B at slot 11.
+            w.Destroy(w.At(p2, 1));
+            w.Move(w.At(p2, 10), p2, 11);
+            _world.Save(3);
+            w.SendCharacter(p2);
+            w.Leave(p2);
+            _world.Tick();
+            w = FakeInstanceWorld.Load(w.SaveGame());
+            w.PlayerLoaderWornFirst = true;
+            _world.Restart(3, w);
+            Open().Join(3, Hero, "Hero", null, [8, 2, 1]);
+            var p3 = w.Join(Hero);
+            _world.Tick();
+
+            Assert.Null(_world.Count(w.At(p3, 11)));
+            Assert.Equal(33, _world.Count(w.At(p3, 3)));
+            Assert.Equal(11, _world.Count(w.At(p3, 4)));
+            Assert.Equal(22, _world.Count(w.At(p3, 5)));
+            var stillAside = Assert.Single(_world.Parked());
+            Assert.Equal(ParkedState.SetAside, stillAside.State);
+            Assert.Equal(99, stillAside.Value!.Count);
+        }
+    }
+
+    [Fact]
+    public void Review_BlindSaveBeforeSelectiveResetNeverAttachesLookAlike()
+    {
+        // Save 1 had tagged Twin A in Inventory (10) alone. Before blind Save 2 (inventory list unreadable while item
+        // was read at 10), an untagged Twin B stood in Equipment (256); between Save 2 and reset, Twin B swapped into
+        // Inventory (10) in the character upload and Equipment was reset to empty. Without a witness for Save 2,
+        // MatchRetainedPart cannot prove no look-alike stood in the replaced part and must set Twin A aside.
+        var first = Open();
+        first.Join(1, Hero, "Hero", null, [8, 2, 1]);
+        var w = _world.World;
+        w.PlayerLoaderWornFirst = true;
+        var p1 = w.Join(Hero);
+        _world.Tag(w.Give(p1, 10, Twin), 99);
+        _world.Tick();
+        _world.Save(1);
+        w.Give(p1, 256, Twin);
+        w.Unreadable.Add(p1.Value);
+        _world.Save(2);
+        w.Unreadable.Clear();
+        w.Crash(p1);
+        _world.Tick();
+        first.Schedule(Hero, null, [CharacterPart.Equipment]);
+        w = FakeInstanceWorld.Load(w.SaveGame());
+        w.PlayerLoaderWornFirst = true;
+        _world.Restart(2, w);
+        Open().Join(2, Hero, "Hero", null, [8, 2, 1]);
+        w.CharacterFiles[Hero] = [(10, Twin)];
+        var p2 = w.Join(Hero);
+        _world.Tick();
+
+        Assert.Null(_world.Count(w.At(p2, 10)));
+        var aside = Assert.Single(_world.Parked());
+        Assert.Equal(ParkedState.SetAside, aside.State);
+        Assert.Equal(99, aside.Value!.Count);
+    }
 }

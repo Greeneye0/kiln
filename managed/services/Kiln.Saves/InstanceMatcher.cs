@@ -253,7 +253,7 @@ internal static class LoadOrder
             if (where.Length > 1)
             {
                 why = $"look-alikes {same.Key} in {GroupName(where[0])} and {GroupName(where[1])} (slots " +
-                      $"{string.Join(", ", same.Select(i => i.Slot).Order())}): a swap between links would not show in the ids; ids by link: {runs}";
+                      $"{FormatSlots(same.Select(i => i.Slot))}): a swap between links would not show in the ids; ids by link: {runs}";
                 return false;
             }
         }
@@ -572,10 +572,12 @@ internal static class InstanceMatcher
 
     private static bool IsNewerObservation(uint candidate, uint baseline)
     {
-        if (baseline == 0) return candidate != 0;
+        if (candidate == 0) return false;
+        if (baseline == 0) return true;
         var candJoin = candidate >= JoinIdBase;
         var baseJoin = baseline >= JoinIdBase;
-        return candJoin == baseJoin && candidate > baseline;
+        // Within a visit, join states (JoinIdBase | n) precede subsequent save generations (< JoinIdBase).
+        return candJoin == baseJoin ? candidate > baseline : baseJoin;
     }
 
     /// <summary>Whether the live items in storage link group <paramref name="group"/> could have materialized from

@@ -1414,6 +1414,32 @@ public sealed class InstanceMatcherTests
         Assert.Equal(MatchKind.SetAside,
             InstanceMatcher.Match([staleRingRec], staleRingStates, [I(257, Ring), I(258, Ring), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
 
+        // 3b. Stale r.Seen from a join witness (JoinIdBase | 1) while a newer save (2 < JoinIdBase) moved the item
+        //     into storage (1025): saves in a visit are strictly newer than the visit's join, so Vouched must defer
+        //     and PossibleFiles must keep Save 2 (both active and inactive Band 0, and for twin rings).
+        const uint join1 = InstanceMatcher.JoinIdBase | 1u;
+        var staleJoinStates = new Dictionary<uint, Witness>
+        {
+            [join1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)),
+        };
+        var staleJoinRec = new MatchRecord(11, lantern.Stable, join1, Alt: [(2, 1025)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(staleJoinRec, staleJoinStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleJoinRec], staleJoinStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleJoinRec], staleJoinStates, [I(10, Sword), I(11, lantern)], null, true, false, parkedAll)[0].Kind);
+
+        var staleJoinRingStates = new Dictionary<uint, Witness>
+        {
+            [join1] = Saw(true, (257, Ring), (258, Ring), (1024, bow)),
+            [2] = Saw(true, (258, Ring), (1024, bow), (1025, Ring)),
+        };
+        var staleJoinRingRec = new MatchRecord(257, Ring.Stable, join1, Alt: [(2, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleJoinRingRec], staleJoinRingStates, [I(257, Ring), I(258, Ring), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
         // 4. Blind/unlisted save involving storage must never attach via Rule 2 (active band shrink, cross-domain
         //    vanilla look-alike, partner temp return, or vanilla blind save with storage look-alike).
         var blindStorageStates = new Dictionary<uint, Witness> { [1] = Saw(true, (10, Sword), (1024, lantern)) };
@@ -1696,6 +1722,16 @@ public sealed class InstanceMatcherTests
         Assert.Empty(failCross);
         Assert.Contains("differing durability/fuel", failWhy);
         Assert.Contains("+4 more", failWhy); // 12 slots capped at 8 (+4 more)
+
+        // One fingerprint spanning 6 distinct link groups (backpack + worn links 0..4) bounds its group list at 4 (+2 more).
+        var sixGroups = new List<(int Slot, uint Id, InstanceFields Fields)>
+        {
+            (256, 6000u, Ring), (264, 6001u, Ring), (272, 6002u, Ring),
+            (280, 6003u, Ring), (288, 6004u, Ring), (0, 6005u, Ring),
+        };
+        Assert.True(LoadOrder.AsMadeByLinks(sixGroups, out var groupWhy, out var groupCross), groupWhy);
+        Assert.Single(groupCross, Ring.Stable);
+        Assert.Contains("+2 more", groupWhy); // 6 groups capped at 4 (+2 more)
     }
 
     [Fact]
