@@ -49931,6 +49931,7 @@ managed	Kiln.Ui	[KILNX033]static Kiln.Ui.Crafting.FocusPanel(System.IDisposable!
 managed	Kiln.Ui	[KILNX033]static Kiln.Ui.Crafting.PanelFocused(System.IDisposable! panel) -> bool	0.2.0-dev.32.24	0.2.48
 managed	Kiln.Ui	[KILNX033]static Kiln.Ui.Crafting.ReturnFocus() -> void	0.2.0-dev.32.24	0.2.48
 managed	Kiln.Ui	[KILNX033]static Kiln.Ui.OpenMenuSection(string! modId, string? sectionId = null, string? target = null) -> bool	0.2.0-dev.32.3	0.2.36
+managed	Kiln.Ui	[KILNX033]static Kiln.Ui.OpenSettings(string? modId = null) -> bool	0.2.0-dev.33.11	0.2.66
 managed	Kiln.Ui	[KILNX033]static Kiln.UiBody.operator !=(Kiln.UiBody left, Kiln.UiBody right) -> bool	0.2.0-dev.32.24	0.2.48
 managed	Kiln.Ui	[KILNX033]static Kiln.UiBody.operator ==(Kiln.UiBody left, Kiln.UiBody right) -> bool	0.2.0-dev.32.24	0.2.48
 managed	Kiln.Ui	[KILNX033]static Kiln.UiGameLook.Art(Kiln.UiArt art) -> Kiln.UiGameArt?	0.2.0-dev.32.2	0.2.35

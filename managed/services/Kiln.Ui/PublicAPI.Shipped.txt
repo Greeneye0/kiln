@@ -3598,6 +3598,7 @@ Kiln.WorldOutline.State.get -> Kiln.OutlineState
 [KILNX033]static Kiln.Ui.Crafting.PanelFocused(System.IDisposable! panel) -> bool
 [KILNX033]static Kiln.Ui.Crafting.ReturnFocus() -> void
 [KILNX033]static Kiln.Ui.OpenMenuSection(string! modId, string? sectionId = null, string? target = null) -> bool
+[KILNX033]static Kiln.Ui.OpenSettings(string? modId = null) -> bool
 [KILNX033]static Kiln.UiBody.operator !=(Kiln.UiBody left, Kiln.UiBody right) -> bool
 [KILNX033]static Kiln.UiBody.operator ==(Kiln.UiBody left, Kiln.UiBody right) -> bool
 [KILNX033]static Kiln.UiGameLook.Art(Kiln.UiArt art) -> Kiln.UiGameArt?
