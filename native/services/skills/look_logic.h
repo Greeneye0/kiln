@@ -596,4 +596,13 @@ inline Outcome build_labels(const std::vector<Hint>& game, const std::vector<con
     return o;
 }
 
+// Honest warning / capability-lower text when a SKILLS look feature faults or exhausts near memory.
+// Never promises that restarting the game will fix a persistent address-space or layout failure (kiln#328).
+inline constexpr const char* kNoNearMemoryReason = "could not allocate memory within 2 GB of the UI bundle for the labels";
+
+inline std::string disabled_message(const char* feature, const char* what,
+                                    const char* fallback = "the SKILLS page draws the game's own") {
+    return std::string(feature) + ": " + what + "; " + fallback + " (feature disabled)";
+}
+
 }  // namespace kiln::skills::look

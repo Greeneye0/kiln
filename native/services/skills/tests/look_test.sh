@@ -11,7 +11,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$KILN_OUT/skills-look-test
 mkdir -p "$out"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-  -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/test_look.cpp" "$here/../tree.cpp" \
+  -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+  "$here/test_look.cpp" "$here/../tree.cpp" "$here/../../content/nearmem.cpp" \
   -o "$out/test_look"
 "$out/test_look"
 if "$out/test_look" --vanilla >"$out/test_look.vanilla.txt" 2>&1; then

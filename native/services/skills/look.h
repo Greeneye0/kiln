@@ -23,6 +23,9 @@ void init(const KilnApi* api, KilnOwner owner);
 // on_ready: turns them on.
 void ready(bool node_texts);
 
+// Kiln's exit callback closes label draws and releases their reservations after the last reader.
+void shutdown_labels();
+
 // The labels the mods define, in apply order (mod id, then definition order). Any thread; the page draws them from its
 // next frame.
 void set_labels(std::vector<LabelDef> defs);

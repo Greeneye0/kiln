@@ -14,8 +14,8 @@
 //   skills.labels       The page's only reader of classHints (skills/ClassHints, once a frame while the page is open)
 //                       is linked: before it runs, when the mods' labels or the game's rows changed, Kiln writes the
 //                       game's rows as the mods changed them, then the mods' own, into near memory and points the
-//                       bundle's classHints header (self-relative offset, count) at that copy; with no change left it
-//                       puts the game's header back. The game draws the copy as its own labels.
+//                       bundle's classHints header (self-relative offset, count) at that copy for the draw only.
+//                       The hook restores it before returning so shutdown never needs to touch game memory.
 //   skills.node_colors  skills/TreePageDrawNodeVisual (a node's frame, icon and glow) and skills/TreePageDrawTooltip (the
 //                       hover card) pick colours by the class of the node's page record. Around a call for a node with a
 //                       colour, the class's glow pair (16 bytes) or key colour (8 bytes) in the bundle holds the node's
@@ -41,8 +41,8 @@
 #include <new>
 #include <set>
 
-#include "../content/nearmem.h"
 #include "../content/nearwin.h"
+#include "look_near.h"
 #include "kiln_hook.hpp"
 #include "game_functions/skills.g.h"
 #include "services/kiln_caps.h"
@@ -128,26 +128,23 @@ uintptr_t current_bundle() {
 
 void turn_off(const char* feature, std::atomic<bool>& on, uint32_t reason, const char* what) {
     if (!on.exchange(false)) return;
-    char why[240];
-    std::snprintf(why, sizeof why, "%s: %s; the SKILLS page draws the game's own until the game restarts", feature, what);
-    logf(KILN_LOG_WARN, "skills: %s", why);
-    lower(feature, reason, why);
+    const std::string why = disabled_message(feature, what);
+    logf(KILN_LOG_WARN, "skills: %s", why.c_str());
+    lower(feature, reason, why.c_str());
 }
 
 void disable_links(const char* what) {
     if (!g_links_state.disable()) return;
-    char why[240];
-    std::snprintf(why, sizeof why, "%s: %s; the SKILLS page draws the game's own until the game restarts", kLinks, what);
-    logf(KILN_LOG_WARN, "skills: %s", why);
-    lower(kLinks, KILN_CAP_REASON_FAULTED, why);
+    const std::string why = disabled_message(kLinks, what);
+    logf(KILN_LOG_WARN, "skills: %s", why.c_str());
+    lower(kLinks, KILN_CAP_REASON_FAULTED, why.c_str());
 }
 
 void disable_descriptions(const char* what) {
     if (!g_descriptions_state.disable()) return;
-    char why[240];
-    std::snprintf(why, sizeof why, "%s: %s; level-scaled descriptions stay at level one until the game restarts", kDescriptions, what);
-    logf(KILN_LOG_WARN, "skills: %s", why);
-    lower(kDescriptions, KILN_CAP_REASON_FAULTED, why);
+    const std::string why = disabled_message(kDescriptions, what, "level-scaled descriptions stay at level one");
+    logf(KILN_LOG_WARN, "skills: %s", why.c_str());
+    lower(kDescriptions, KILN_CAP_REASON_FAULTED, why.c_str());
 }
 
 // ---- the bundle's bytes Kiln writes: made writable once per bundle ----
@@ -219,13 +216,15 @@ void unprepare(int feature) {
 std::mutex g_mu;  // the definitions, the colours and the label state below
 std::shared_ptr<const std::vector<LabelDef>> g_label_defs;
 uint64_t g_label_gen = 1;
-std::atomic<bool> g_labels_active{false};  // definitions exist, or the header is Kiln's
+std::atomic<bool> g_labels_active{false};  // definitions exist, or a draw is using the copy
 
-kc::nearmem::NearMemory& near_memory() {
+// Dedicated lightweight near-memory allocator for skills.labels, reserved at boot (kiln#328) so the client's
+// FbUiBundle stays within signed 32-bit offset reach even after the game and kiln.content fill surrounding VA space.
+LabelMemory& label_memory() {
     static kc::nearmem::WinSpace space;
-    static kc::nearmem::NearMemory memory(space, kc::nearmem::Config{}, [](int level, const std::string& text) {
+    static LabelMemory memory(space, [](int level, const std::string& text) {
         logf(level ? KILN_LOG_WARN : KILN_LOG_INFO, "skills: %s", text.c_str());
-    });
+    }, [](uintptr_t base) { VirtualFree(reinterpret_cast<void*>(base), 0, MEM_RELEASE); });
     return memory;
 }
 
@@ -234,6 +233,7 @@ struct LabelState {
     uint64_t orig = 0;        // the game's header: offset (low half), count (high half)
     uint64_t ours = 0;        // the header Kiln wrote
     bool redirected = false;
+    unsigned draws = 0;
     uint64_t gen = 0;         // the definitions it was built from (0: none yet)
     UiColor keys[4];          // the class key colours read at that build (the hover-card swap never runs then)
     uintptr_t buf = 0;
@@ -242,6 +242,20 @@ struct LabelState {
     Geometry geo;
     std::set<std::string> told;  // problems logged
 } g_ls;
+
+void boot_label_memory() {
+    std::lock_guard lock(g_mu);
+    if (g_ls.redirected) return;  // a previous instance has not retired its last reader
+    label_memory().boot();
+    g_labels_hooked = true;
+}
+
+void reset_labels_locked() {
+    g_labels_active = false;
+    g_ls = LabelState{};
+    unprepare(0);
+    label_memory().reset();
+}
 
 constexpr uint32_t kMaxHints = 4096;  // kiln-game-value: not a game value: Kiln's bound on a sane row count
 
@@ -276,13 +290,22 @@ std::vector<const LabelDef*> defs_of(const std::shared_ptr<const std::vector<Lab
     return out;
 }
 
-// skills.labels faulted: the game's header goes back first if Kiln's copy is in (best effort: the fault may be the header
-// itself), so the page draws the game's own labels as the log says, not a stale copy. g_mu held.
 void labels_fault_locked(const char* what) {
-    LabelState& s = g_ls;
-    uint64_t now = 0;
-    if (s.redirected && rd(s.header, &now) && now == s.ours && wrn(s.header, &s.orig, 8)) s.redirected = false;
     turn_off(kLabels, g_labels_on, KILN_CAP_REASON_FAULTED, what);
+}
+
+void redirect_locked() {
+    if (!g_ls.ours) return;  // unchanged rows
+    if (!wrn(g_ls.header, &g_ls.ours, 8)) return labels_fault_locked("the labels' header could not be written");
+    g_ls.redirected = true;
+}
+
+// Another draw hook can narrow the displayed range. A count change or a slice of our rows still
+// references our allocation, while a replacement pointing elsewhere must be left alone.
+bool points_into_copy_locked(uint64_t header_value) {
+    const int64_t offset = static_cast<int32_t>(header_value);
+    const int64_t delta = offset - static_cast<int32_t>(g_ls.ours);
+    return delta >= 0 && static_cast<size_t>(delta) < g_ls.cap * static_cast<size_t>(L.hint.size);
 }
 
 // Before the page's labels draw (the UI thread; g_mu held).
@@ -293,14 +316,14 @@ void labels_frame_locked() {
     const uintptr_t header = bundle + static_cast<uintptr_t>(L.hints);
     uint64_t now = 0;
     if (!rd(header, &now)) return labels_fault_locked("the labels' header could not be read");
-    if (bundle != s.bundle || now != (s.redirected ? s.ours : s.orig)) {  // another bundle, or the header is someone else's now
-        const uintptr_t buf = s.bundle == bundle ? s.buf : 0;  // Kiln's copy is never freed: an old header may still point at it
-        const size_t cap = s.bundle == bundle ? s.cap : 0;
+    if (bundle != s.bundle || now != s.orig) {  // another bundle, or the header is someone else's now
+        const uintptr_t buf = label_offset_in_reach(header, s.buf) ? s.buf : 0;
+        const size_t cap = buf ? s.cap : 0;
         s = LabelState{};
         s.bundle = bundle, s.header = header, s.orig = now, s.buf = buf, s.cap = cap;
         unprepare(0);
     }
-    if (s.gen == g_label_gen) return;  // built from these definitions already (the game's rows never change under a bundle)
+    if (s.gen == g_label_gen) return redirect_locked();  // reuse the prepared rows
     if (!prepare(0, bundle)) return;
     std::vector<uint8_t> rows;
     std::vector<Hint> game;
@@ -313,18 +336,15 @@ void labels_frame_locked() {
     s.gen = g_label_gen, s.drawn = o.drawn, s.geo = geo;
     std::copy(keys, keys + 4, s.keys);
     if (!o.changed) {
-        if (s.redirected && !wrn(header, &s.orig, 8)) return labels_fault_locked("the labels' header could not be put back");
-        s.redirected = false;
-        g_labels_active = g_label_defs && !g_label_defs->empty();
+        s.ours = 0;
         return;
     }
     const size_t n = o.drawn.size(), size = static_cast<size_t>(L.hint.size);
     if (s.cap < n || !s.buf) {
-        const size_t want = std::max<size_t>(n, 64);
-        const uintptr_t b = near_memory().alloc(header, want * size);
-        const int64_t d = static_cast<int64_t>(b) - static_cast<int64_t>(header);
-        if (!b || d < INT32_MIN || d > INT32_MAX) return labels_fault_locked("no memory within reach of the UI bundle for the labels");
-        s.buf = b, s.cap = want;
+        size_t cap = 0;
+        const uintptr_t b = label_memory().alloc_rows(header, n, size, &cap);
+        if (!b) return labels_fault_locked(kNoNearMemoryReason);
+        s.buf = b, s.cap = cap;
     }
     std::vector<uint8_t> copy(n * size, 0);
     size_t gi = 0;
@@ -336,20 +356,42 @@ void labels_frame_locked() {
         }
         write_hint(row, L.hint, o.drawn[i].hint);
     }
-    std::memcpy(reinterpret_cast<void*>(s.buf), copy.data(), copy.size());
-    const int64_t rel = static_cast<int64_t>(s.buf) - static_cast<int64_t>(header);
+    if (!copy.empty()) std::memcpy(reinterpret_cast<void*>(s.buf), copy.data(), copy.size());
+    int32_t rel = 0;
+    if (!label_offset_in_reach(header, s.buf, &rel)) return labels_fault_locked(kNoNearMemoryReason);
     // the header the page reads: the copy's offset from the header itself, then the count (the BlobArray's own form)
-    const uint64_t hv = static_cast<uint64_t>(static_cast<uint32_t>(static_cast<int32_t>(rel))) | static_cast<uint64_t>(n) << 32;
-    if (!wrn(header, &hv, 8)) return labels_fault_locked("the labels' header could not be written");
-    s.ours = hv, s.redirected = true;
-    g_labels_active = true;
+    s.ours = static_cast<uint64_t>(static_cast<uint32_t>(rel)) | static_cast<uint64_t>(n) << 32;
+    redirect_locked();
 }
 
-void hk_hints(void* state) {
-    if (g_labels_on.load(std::memory_order_relaxed) && g_labels_active.load(std::memory_order_relaxed)) {
+// Keep the reservation alive across the continuation without holding g_mu over game code. Nested draws
+// share the published rows. An exit racing the draw closes admission and leaves cleanup to the last reader.
+struct LabelDraw {
+    bool reading = false;
+    LabelDraw() {
+        if (!g_labels_active.load(std::memory_order_acquire)) return;
         std::lock_guard lock(g_mu);
-        labels_frame_locked();
+        if (!g_ls.redirected && g_labels_on && g_labels_active) labels_frame_locked();
+        if (g_ls.redirected) ++g_ls.draws, reading = true;
     }
+    ~LabelDraw() {
+        if (!reading) return;
+        std::lock_guard lock(g_mu);
+        if (--g_ls.draws) return;
+        uint64_t now = 0;
+        if (!rd(g_ls.header, &now) || (points_into_copy_locked(now) && !wrn(g_ls.header, &g_ls.orig, 8))) {
+            // The header could still point at our copy. Keep the reservation until restoration succeeds or exit.
+            labels_fault_locked("the labels' header could not be put back");
+            return;
+        }
+        g_ls.redirected = false;
+        g_labels_active = g_label_defs && !g_label_defs->empty();
+        if (!g_labels_hooked) reset_labels_locked();
+    }
+};
+
+void hk_hints(void* state) {
+    LabelDraw draw;
     g_hk_hints.call<void>(state);
 }
 
@@ -641,7 +683,7 @@ void init(const KilnApi* api, KilnOwner owner) {
             logf(KILN_LOG_WARN, "skills: the SKILLS page's labels stay the game's: its hook did not install");
             lower(kLabels, KILN_CAP_REASON_FAULTED, "the hook of the page's labels did not install");
         } else {
-            g_labels_hooked = true;
+            boot_label_memory();
         }
     }
     if (want_colors) {
@@ -669,12 +711,23 @@ void ready(bool node_texts) {
     } else if (g_descriptions_state.ready()) {
         logf(KILN_LOG_INFO, "skills: node descriptions can show level-scaled values (skills.tooltip_values)");
     }
-    if (g_labels_hooked && !g_labels_on.exchange(true))
-        logf(KILN_LOG_INFO, "skills: mods can move, recolour, retext and hide the SKILLS page's labels and add their own (skills.labels)");
+    {
+        std::lock_guard lock(g_mu);
+        if (g_labels_hooked && !g_labels_on.exchange(true))
+            logf(KILN_LOG_INFO, "skills: mods can move, recolour, retext and hide the SKILLS page's labels and add their own (skills.labels)");
+    }
     if (g_colors_hooked && !g_colors_on.exchange(true))
         logf(KILN_LOG_INFO, "skills: mods can give the SKILLS page's nodes their own colours (skills.node_colors)");
     if (g_links_state.ready())
         logf(KILN_LOG_INFO, "skills: mods can tint incoming links on the SKILLS page (skills.link_colors)");
+}
+
+void shutdown_labels() {
+    std::lock_guard lock(g_mu);
+    if (!g_labels_hooked.exchange(false)) return;
+    g_labels_on = false;
+    g_label_defs.reset();
+    if (!g_ls.redirected) reset_labels_locked();
 }
 
 bool labels_on() { return g_labels_on.load(); }
@@ -690,6 +743,7 @@ void set_descriptions(tooltip::Descriptions descriptions) {
 
 void set_labels(std::vector<LabelDef> defs) {
     std::lock_guard lock(g_mu);
+    if (!g_labels_hooked) return;
     const bool any = !defs.empty();
     g_label_defs = std::make_shared<const std::vector<LabelDef>>(std::move(defs));
     ++g_label_gen;
@@ -711,6 +765,7 @@ KilnResult labels(std::vector<KilnSkillsCanvasLabel>* out) {
     out->clear();
     if (!g_labels_on.load()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mu);
+    if (!g_labels_on) return KILN_ERR_UNAVAILABLE;
     const uintptr_t bundle = current_bundle();
     if (!bundle) return KILN_ERR_NOT_FOUND;
     std::vector<Drawn> drawn;
@@ -723,7 +778,7 @@ KilnResult labels(std::vector<KilnSkillsCanvasLabel>* out) {
         const uintptr_t header = bundle + static_cast<uintptr_t>(L.hints);
         uint64_t hv = 0;
         if (!rd(header, &hv)) return KILN_ERR_NOT_FOUND;
-        if (g_ls.bundle == bundle && g_ls.redirected && hv == g_ls.ours) hv = g_ls.orig;
+        if (g_ls.bundle == bundle && g_ls.redirected && points_into_copy_locked(hv)) hv = g_ls.orig;
         std::vector<uint8_t> rows;
         std::vector<Hint> game;
         UiColor keys[4];
