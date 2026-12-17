@@ -109,6 +109,7 @@ int main() {
     KilnWorldEvent stop{KILN_WORLD_SERVER, KILN_WORLD_STOPPING};
     kb::on_world(&stop, nullptr);
     check(kb::voxel_closes == 1, "world stop invalidates cached voxel pointers even if the next world reuses its address");
+    check(kb::voxel_save_closes == 1, "world stop clears the voxel-save compaction cache");
     check(kb::transient_closes == 1, "world stop unbinds the journal even when no menu server tick occurs");
     check(kb::block_closes == 1, "world stop discards accumulated terrain damage even without a menu tick");
     // write_blocks (since 0.2.0-dev.32.18): every committed block's chunks, under one lock and one dirty mark

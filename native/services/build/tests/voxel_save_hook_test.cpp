@@ -5,6 +5,7 @@
 #include "services/game_functions_core.h"
 #include <cassert>
 #include <cstdio>
+#include <thread>
 
 namespace kb {
 namespace {
@@ -34,17 +35,22 @@ Level level{0x724bf568, 8, 1, 2, 1, 5};
 uint64_t world_id = 1, step = 1;
 bool on_tick = true, missing = false, have_level = true, switch_world = false, gate_on = true;
 bool remap_during_read = false;
+bool close_from_thread_during_read = false;
 uint16_t baked_cell = 0;
 std::string config_dir;
 void* fail_once = nullptr;
-int reads = 0, warnings = 0;
+int reads = 0, warnings = 0, infos = 0, debugs = 0;
 }
 const KilnApi* g_api = &api;
 const KilnWorldApi* g_world = &world;
 KilnOwner g_owner = 1;
 Layout L;
 Features F;
-void logf(int severity, const char*, ...) { if (severity == KILN_LOG_WARN) ++warnings; }
+void logf(int severity, const char*, ...) {
+    if (severity == KILN_LOG_WARN) ++warnings;
+    else if (severity == KILN_LOG_INFO) ++infos;
+    else if (severity == KILN_LOG_DEBUG) ++debugs;
+}
 bool tick_thread() { return on_tick; }
 uintptr_t server_world() { return 1; }
 const VoxelWorld* vox() { return &grid; }
@@ -56,6 +62,10 @@ int block_base_brick(uintptr_t editor, const int32_t brick[3], KilnVoxel* cells,
     if (missing) return 0;
     if (switch_world) ++world_id;
     if (remap_during_read) kb::editor.map.values[0] = 1;
+    if (close_from_thread_during_read) {
+        close_from_thread_during_read = false;
+        std::thread([] { voxel_save_world_closed(); }).join();
+    }
     std::fill_n(cells, 512, baked_cell);
     return 1;
 }
@@ -329,6 +339,7 @@ int main(int argc, char** argv) {
     kept.erase(kept.begin() + header_size + 9, kept.begin() + header_size + 13);
     prepare();
     save(true, &kept);
+    voxel_save_reset(); // clear cache so the cold-path mid-read session switch runs
     const auto prior = reads;
     switch_world = true;
     prepare();
@@ -352,6 +363,7 @@ int main(int argc, char** argv) {
         save(true);
     }
     level.current = 5;
+    voxel_save_reset(); // clear cache so the cold-path mid-read material remap runs
     remap_during_read = true;
     prepare();
     save(false);
@@ -404,6 +416,7 @@ int main(int argc, char** argv) {
     stock_zones.back().altar = 10 + many - 1;
     stock_zones.back().id = stock_regions.back().id;
     stock_regions.back().box = base.box;
+    voxel_save_reset(); // cold baseline for the enlarged tail entry
     voxel_save_begin(&stock_list, &stock_bzs);
     assert(plan.records.size() == many && plan.records.back().stock);
     for (size_t i = 0; i < many; ++i) {
@@ -415,5 +428,228 @@ int main(int argc, char** argv) {
     }
     assert(reads == reads_before_stock + 1 && warnings == warnings_before_stock);
     active_bzs = &bzs;
-    std::puts("voxel save: simulated world save, level selection, refusal paths and rollback passed");
+
+    // ---- Session-scoped compaction cache hook integration tests ----
+    {
+        voxel_save_reset();
+        level.current = 1; // stock 40 m inside 239 m box; x=64 (32 m) and x=192 (96 m) are both in ring
+        baked_cell = 0;
+        const auto append_chunk = [](Bytes& dst, int16_t x, std::initializer_list<Bytes> blocks) {
+            const int16_t key[4] = {x, 0, 0, 6};
+            const auto* kp = reinterpret_cast<const uint8_t*>(key);
+            dst.insert(dst.end(), kp, kp + sizeof key);
+            for (const auto& blk : blocks) dst.insert(dst.end(), blk.begin(), blk.end());
+            dst.insert(dst.end(), 64 - blocks.size(), 0);
+        };
+        const Bytes compressed_zero{0xc0, 3, 42, 0x41, 0x79};
+
+        // Two-chunk enlarged record: chunk x=64 (block 0 compressed zero, block 1 uniform air -> both cleared)
+        // and chunk x=192 (block 0 compressed zero -> cleared).
+        original.assign(header_size, 0);
+        original[0] = 6;
+        std::memcpy(original.data() + 1, editor.guids.data(), sizeof editor.guids);
+        append_chunk(original, 64, {compressed_zero, {1}});
+        append_chunk(original, 192, {compressed_zero});
+
+        // Save 1 (cold): compacts both chunks, reads=3, decodes=2, logs INFO (record + pass summary).
+        int r0 = reads, d0 = decodes, i0 = infos;
+        prepare();
+        save(true);
+        assert(reads == r0 + 3 && decodes == d0 + 2);
+        assert(infos == i0 + 2); // compacted record + pass finished summary
+
+        // Save 2 (identical enlarged blob): Tier 1 exact cache hit -> 0 reads, 0 decodes, 0 INFO logs!
+        r0 = reads; d0 = decodes; i0 = infos;
+        const int dbg0 = debugs;
+        ++step;
+        prepare();
+        save(true);
+        assert(reads == r0 && decodes == d0);
+        assert(infos == i0 && debugs > dbg0);
+
+        // Save 3 (edit ONLY chunk x=192 block 0 to uniform {3} != baked_cell 0):
+        // Tier 2 incremental -> chunk x=64 reused (0 reads, 0 decodes!), ONLY chunk x=192 rebuilt (1 read, 0 decodes).
+        original.assign(header_size, 0);
+        original[0] = 6;
+        std::memcpy(original.data() + 1, editor.guids.data(), sizeof editor.guids);
+        append_chunk(original, 64, {compressed_zero, {1}});
+        append_chunk(original, 192, {{3}});
+        Bytes expected_edited(header_size, 0);
+        expected_edited[0] = 6;
+        std::memcpy(expected_edited.data() + 1, editor.guids.data(), sizeof editor.guids);
+        append_chunk(expected_edited, 192, {{3}});
+        r0 = reads; d0 = decodes; i0 = infos;
+        ++step;
+        prepare();
+        save(true, &expected_edited);
+        assert(reads == r0 + 1 && decodes == d0);
+        assert(infos == i0 + 2); // incremental compacted record + pass finished summary
+
+        // Save 4 (repeat Save 3 bytes): Tier 1 hit publishes exact edited compacted blob with 0 reads/decodes/INFO!
+        r0 = reads; d0 = decodes; i0 = infos;
+        ++step;
+        prepare();
+        save(true, &expected_edited);
+        assert(reads == r0 && decodes == d0 && infos == i0);
+
+        // voxel_save_reset_plan() clears only the pending plan, preserving the session cache across autosaves.
+        prepare();
+        voxel_save_reset_plan();
+        save(false); // plan was cleared so this save call is ignored
+        r0 = reads; d0 = decodes; i0 = infos;
+        prepare();
+        save(true, &expected_edited); // still hits Tier 1 cache!
+        assert(reads == r0 && decodes == d0 && infos == i0);
+
+        // voxel_save_reset() clears BOTH plan and cache -> next save runs cold (reads all 3 ring blocks again).
+        voxel_save_reset();
+        r0 = reads; d0 = decodes;
+        prepare();
+        save(true, &expected_edited);
+        assert(reads == r0 + 3 && decodes == d0 + 1);
+
+        // voxel_save_world_closed() clears cache -> next save runs cold.
+        voxel_save_world_closed();
+        r0 = reads; d0 = decodes;
+        prepare();
+        save(true, &expected_edited);
+        assert(reads == r0 + 3 && decodes == d0 + 1);
+
+        // Unchanged enlarged record: Save A runs cold (reads=1), Save B hits Tier 1 (0 reads, 0 INFO).
+        voxel_save_reset();
+        original.assign(header_size, 0);
+        original[0] = 6;
+        std::memcpy(original.data() + 1, editor.guids.data(), sizeof editor.guids);
+        append_chunk(original, 192, {{3}});
+        r0 = reads; d0 = decodes; i0 = infos;
+        prepare();
+        save(false); // Unchanged
+        assert(reads == r0 + 1 && decodes == d0);
+        assert(infos == i0 + 1); // pass finished summary (cold == 1)
+        r0 = reads; d0 = decodes; i0 = infos;
+        ++step;
+        prepare();
+        save(false); // Tier 1 Unchanged hit
+        assert(reads == r0 && decodes == d0 && infos == i0);
+
+        // Scope change (world_id) clears cache.
+        ++world_id;
+        r0 = reads;
+        prepare();
+        save(false);
+        assert(reads == r0 + 1);
+
+        // Scope change (columns_x via grid.tiles[0]) clears cache.
+        grid.tiles[0] = 79;
+        r0 = reads;
+        prepare();
+        save(false);
+        assert(reads == r0 + 1);
+        grid.tiles[0] = 80;
+
+        // Failed publish() does not populate cache.
+        voxel_save_reset();
+        original.assign(header_size, 0);
+        original[0] = 6;
+        std::memcpy(original.data() + 1, editor.guids.data(), sizeof editor.guids);
+        append_chunk(original, 192, {compressed_zero});
+        r0 = reads; d0 = decodes;
+        prepare();
+        fail_once = &blob.count;
+        save(false); // publish failed -> not cached
+        assert(reads == r0 + 1 && decodes == d0 + 1 && !fail_once);
+        r0 = reads; d0 = decodes;
+        prepare();
+        save(true); // must run cold because failed publish was not cached
+        assert(reads == r0 + 1 && decodes == d0 + 1);
+
+        // Multi-record pass where the final record is stock-size still logs the pass summary for earlier rebuilt records.
+        voxel_save_reset();
+        std::array<Zone, 2> mixed_zones{};
+        std::array<Region, 2> mixed_regions{};
+        mixed_zones[0] = zones[1];
+        mixed_zones[0].altar = 10;
+        mixed_zones[0].id = {1};
+        mixed_regions[0] = {mixed_zones[0].id, base.box};
+        // Zone 1 is stock-size 40m at level 1.
+        mixed_zones[1].altar = 11;
+        mixed_zones[1].id = {2};
+        mixed_regions[1].id = mixed_zones[1].id;
+        for (int a = 0; a < 3; ++a) {
+            mixed_zones[1].lo[a] = -(20LL << 32);
+            mixed_zones[1].hi[a] = (20LL << 32);
+            mixed_regions[1].box.lo[a] = -20.0f;
+            mixed_regions[1].box.hi[a] = 20.0f;
+        }
+        Array<Zone> mixed_bzs{mixed_zones.data(), 2, 2};
+        Array<Region> mixed_list{mixed_regions.data(), 2, 2};
+        active_bzs = &mixed_bzs;
+        i0 = infos;
+        voxel_save_begin(&mixed_list, &mixed_bzs);
+        for (size_t idx = 0; idx < 2; ++idx) {
+            auto data = original;
+            blob = {data.data(), data.size(), data.size()};
+            auto call = gf::build::voxelSaveRecord::invoke_for_test(&blob, store, &mixed_regions[idx].box, materials);
+            assert(call.ok() && call.value == 1);
+            assert(blob.count == (idx == 0 ? header_size : original.size()));
+        }
+        assert(infos == i0 + 2); // 1 for compacted record 0 + 1 pass summary on final (stock) record 1
+
+        // Multi-record pass where the final record hits an early warn() skip STILL logs the pass summary once.
+        voxel_save_reset();
+        mixed_zones[1] = zones[1];
+        mixed_zones[1].altar = 11;
+        mixed_zones[1].id = {2};
+        mixed_zones[1].lo[0] += 4LL << 32;
+        mixed_zones[1].hi[0] += 4LL << 32;
+        mixed_regions[1] = {mixed_zones[1].id, base.box};
+        mixed_regions[1].box.lo[0] += 4.0f;
+        mixed_regions[1].box.hi[0] += 4.0f;
+        i0 = infos;
+        voxel_save_begin(&mixed_list, &mixed_bzs);
+        for (size_t idx = 0; idx < 2; ++idx) {
+            missing = (idx == 1); // record 0 compacts cold; final record 1 returns early with Skip::Baked
+            auto data = original;
+            blob = {data.data(), data.size(), data.size()};
+            auto call = gf::build::voxelSaveRecord::invoke_for_test(&blob, store, &mixed_regions[idx].box, materials);
+            assert(call.ok() && call.value == 1);
+            assert(blob.count == (idx == 0 ? header_size : original.size()));
+        }
+        missing = false;
+        assert(infos == i0 + 2); // 1 for compacted record 0 + 1 pass summary even though final record warned
+        active_bzs = &bzs;
+
+        // Cross-thread voxel_save_reset() invalidates the tick thread's thread_local plan AND clears the cache.
+        voxel_save_reset();
+        r0 = reads; d0 = decodes;
+        prepare();
+        save(true); // seed cache
+        assert(reads == r0 + 1 && decodes == d0 + 1);
+        prepare(); // sets tick thread's thread_local plan
+        const int w0 = warnings;
+        std::thread([] { voxel_save_reset(); }).join();
+        r0 = reads; d0 = decodes;
+        save(false); // must silently ignore invalidated plan (0 reads, 0 warnings)
+        assert(reads == r0 && decodes == d0 && warnings == w0);
+        r0 = reads; d0 = decodes;
+        prepare();
+        save(true); // cache was also cleared by the other thread -> runs cold
+        assert(reads == r0 + 1 && decodes == d0 + 1);
+
+        // Cross-thread voxel_save_world_closed() mid-compaction aborts publish, clears plan, and prevents stale commit.
+        voxel_save_reset();
+        r0 = reads; d0 = decodes; i0 = infos;
+        prepare();
+        close_from_thread_during_read = true;
+        save(false); // mid-read world_closed on another thread rejects publication & commit
+        assert(!close_from_thread_during_read && reads == r0 + 1 && decodes == d0 + 1);
+        assert(infos == i0); // aborted pass emits no summary
+        assert(plan.records.empty());
+        r0 = reads; d0 = decodes;
+        prepare();
+        save(true); // must run cold (stale mid-compaction result was NOT committed)
+        assert(reads == r0 + 1 && decodes == d0 + 1);
+    }
+
+    std::puts("voxel save: simulated world save, level selection, refusal paths, rollback and cache passed");
 }

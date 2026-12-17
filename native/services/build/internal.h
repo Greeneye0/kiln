@@ -140,7 +140,9 @@ KilnResult item_template(uint32_t item, KilnGuid* out);
 // ---- Kiln save regions (regions.cpp) ----
 bool regions_install();  // kiln_plugin_main: hook the game's save-region builder
 void voxel_save_install(bool world_site);
-void voxel_save_reset() noexcept;
+void voxel_save_reset() noexcept;         // clears plan (all threads) AND session compaction cache
+void voxel_save_reset_plan() noexcept;    // clears per-pass plan only (keeps session cache across autosaves)
+void voxel_save_world_closed() noexcept;  // clears plan (all threads) and session compaction cache on world stop (thread-safe)
 void voxel_save_begin(const void* list, const void* zones) noexcept;
 // ---- dynamic uncapped Solid VoxelStore expansion (voxel_store_dynamic.cpp) ----
 void voxel_store_dynamic_install();  // kiln_plugin_main: hook Solid VoxelStore create/destroy/budget before any world loads
