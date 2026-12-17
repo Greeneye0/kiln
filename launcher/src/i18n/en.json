@@ -7527,7 +7527,8 @@
     "kilnDataBadge": "Kiln data",
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Needs Kiln 33.10+",
-    "needsKilnTip": "This world may need extra building memory. Kiln {version} or later expands it automatically. By default, players without Kiln cannot join."
+    "needsKilnTip": "This world may need extra building memory. Kiln {version} or later expands it automatically. By default, players without Kiln cannot join.",
+    "backupsCount": "Backups ({count})"
   },
   "ticks": {
     "now": "now",
@@ -9870,8 +9871,8 @@
     "pendingRecovery": "An interrupted profile save swap was detected. Kiln will recover it safely on the next save or profile action.",
     "steamCloudHint": "Steam Cloud syncs the active save folder. If Steam asks about a Cloud conflict after switching profiles, pick local files.",
     "stashedSummary": "Stashed save sets: {list}",
-    "enableAction": "Use own saves…",
-    "disableAction": "Manage isolation…",
+    "enableAction": "Use own saves for {name}…",
+    "disableAction": "Manage own saves for {name}…",
     "configureAction": "Configure…",
     "fieldLabel": "Worlds & characters",
     "fieldHint": "Optional: give this profile its own worlds and characters instead of sharing Enshrouded's save slots.",

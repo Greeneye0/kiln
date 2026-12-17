@@ -7548,7 +7548,8 @@
     "kilnDataBadge": "Dane Kiln",
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Wymaga Kiln 33.10+",
-    "needsKilnTip": "Ten świat może wymagać więcej pamięci na budowle. Kiln w wersji {version} lub nowszej zwiększa ją automatycznie. Domyślnie gracze bez Kiln nie mogą dołączyć."
+    "needsKilnTip": "Ten świat może wymagać więcej pamięci na budowle. Kiln w wersji {version} lub nowszej zwiększa ją automatycznie. Domyślnie gracze bez Kiln nie mogą dołączyć.",
+    "backupsCount": "Kopie zapasowe ({count})"
   },
   "ticks": {
     "now": "teraz",
@@ -10059,8 +10060,8 @@
     "pendingRecovery": "Wykryto przerwaną zamianę zapisów profilu. Kiln bezpiecznie ją dokończy przy następnej operacji.",
     "steamCloudHint": "Steam Cloud synchronizuje aktywny folder zapisów. Jeśli po zmianie profilu pojawi się konflikt chmury, wybierz pliki lokalne.",
     "stashedSummary": "Odłożone zestawy zapisów: {list}",
-    "enableAction": "Używaj własnych zapisów…",
-    "disableAction": "Zarządzaj izolacją…",
+    "enableAction": "Używaj własnych zapisów dla {name}…",
+    "disableAction": "Zarządzaj własnymi zapisami dla {name}…",
     "configureAction": "Konfiguruj…",
     "fieldLabel": "Światy i postacie",
     "fieldHint": "Opcjonalnie: nadaj temu profilowi własne światy i postacie zamiast współdzielić miejsca zapisu Enshrouded.",

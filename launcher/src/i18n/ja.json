@@ -5852,7 +5852,8 @@
     "kilnDataBadge": "Kiln データ",
     "steamCloudBadge": "Steam クラウド",
     "needsKilnBadge": "Kiln 33.10+ が必要",
-    "needsKilnTip": "このワールドでは建築用メモリが不足する可能性があります。Kiln {version} 以降は建築用メモリを自動で拡張します。既定では、Kiln を導入していないプレイヤーは参加できません。"
+    "needsKilnTip": "このワールドでは建築用メモリが不足する可能性があります。Kiln {version} 以降は建築用メモリを自動で拡張します。既定では、Kiln を導入していないプレイヤーは参加できません。",
+    "backupsCount": "バックアップ ({count})"
   },
   "ticks": {
     "now": "現在",
@@ -8069,8 +8070,8 @@
     "pendingRecovery": "中断されたプロファイルセーブ切替を検出しました。次のセーブまたはプロファイル操作時に安全に復旧します。",
     "steamCloudHint": "Steam クラウドは有効なセーブフォルダを同期します。プロファイル切替後に競合が表示された場合はローカルファイルを選んでください。",
     "stashedSummary": "退避済みのセーブセット: {list}",
-    "enableAction": "専用セーブを使う…",
-    "disableAction": "分離を管理…",
+    "enableAction": "{name} で専用セーブを使う…",
+    "disableAction": "{name} の専用セーブを管理…",
     "configureAction": "設定…",
     "fieldLabel": "ワールドとキャラクター",
     "fieldHint": "任意: Enshrouded のセーブスロットを共有せず、このプロファイル専用のワールドとキャラクターを持たせます。",

@@ -37,6 +37,33 @@ import {
   type Column,
 } from "../ui";
 
+/** Zero-height invisible mirror of a table row's action controls (small button + menu trigger) so `width: "max-content"`
+ *  keeps `.k-table-head` and `.k-table-row` tracks identically sized across all 11 locales without overlapping Size. */
+export function ActionColumnSpacer({ label }: { label: string }) {
+  return (
+    <span
+      className="k-row"
+      aria-hidden="true"
+      style={{
+        visibility: "hidden",
+        height: 0,
+        overflow: "hidden",
+        pointerEvents: "none",
+        justifyContent: "flex-end",
+        gap: 4,
+        flexWrap: "nowrap",
+        whiteSpace: "nowrap",
+        fontFamily: "var(--k-font-ui)",
+        fontWeight: 400,
+        letterSpacing: "normal",
+      }}
+    >
+      <span className="k-btn k-btn-s" style={{ minHeight: 0, flex: "none" }}>{label}</span>
+      <span className="k-btn k-btn-ghost k-btn-icon" style={{ minHeight: 0, flex: "none" }} />
+    </span>
+  );
+}
+
 /** Formats a slot identifier cleanly for UI display. */
 export function formatSlotLabel(
   kind: ArchiveKind,
@@ -123,7 +150,12 @@ export function ProfileSavesCard({ gameId }: { gameId: string }) {
   const running = !!status.data?.running;
   const data = q.data;
   const activeProfileId = data?.activeProfileId ?? null;
-  const activeProfileName = data?.activeProfileName ?? activeProfileId ?? "";
+  const activeProfileName = data?.activeProfileName?.trim() || activeProfileId || "";
+  const actionLabel = data && activeProfileId
+    ? data.isolated
+      ? tr("profileSaves.disableAction", { name: activeProfileName })
+      : tr("profileSaves.enableAction", { name: activeProfileName })
+    : "";
 
   if (!data && q.isLoading) return null;
   return (
@@ -134,11 +166,13 @@ export function ProfileSavesCard({ gameId }: { gameId: string }) {
           <Button
             size="s"
             icon={<FolderSync />}
+            data-testid="profile-saves-action"
             disabled={running}
-            title={running ? tr("saveArchives.closeGame") : undefined}
+            title={running ? tr("saveArchives.closeGame") : actionLabel}
+            style={{ maxWidth: "100%", minWidth: 0 }}
             onClick={() => setConfiguring(true)}
           >
-            {data.isolated ? tr("profileSaves.disableAction") : tr("profileSaves.enableAction")}
+            <span className="k-ellipsis">{actionLabel}</span>
           </Button>
         )
       }
@@ -697,11 +731,14 @@ export function SaveArchivesCard({ gameId }: { gameId: string }) {
       key: "slot",
       header: tr("saveArchives.col.originalSlot"),
       width: "minmax(0, 1fr)",
-      render: (a) => (
-        <span className="k-mono k-muted">
-          {formatSlotLabel(a.kind, a.slotFormat, a.originalSlot, a.originalSlotIndex)}
-        </span>
-      ),
+      render: (a) => {
+        const slotLbl = formatSlotLabel(a.kind, a.slotFormat, a.originalSlot, a.originalSlotIndex);
+        return (
+          <span className="k-mono k-muted k-ellipsis" title={slotLbl}>
+            {slotLbl}
+          </span>
+        );
+      },
     },
     {
       key: "created",
@@ -723,11 +760,11 @@ export function SaveArchivesCard({ gameId }: { gameId: string }) {
     },
     {
       key: "act",
-      header: "",
-      width: "130px",
+      header: <ActionColumnSpacer label={tr("saveArchives.restore")} />,
+      width: "max-content",
       align: "right",
       render: (a) => (
-        <span className="k-row" style={{ justifyContent: "flex-end", gap: 4 }}>
+        <span className="k-row" style={{ justifyContent: "flex-end", gap: 4, flexWrap: "nowrap", whiteSpace: "nowrap" }}>
           <Button
             size="s"
             icon={<RotateCcw />}

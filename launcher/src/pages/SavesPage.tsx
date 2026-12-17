@@ -1,12 +1,12 @@
 // /saves: per-profile save isolation status, logical world/character slots with archive-to-free-slot,
 // managed save archives, raw save files, and save backups of the selected game.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, MoreHorizontal } from "lucide-react";
-import { useState } from "react";
+import { Archive, MoreHorizontal, Save } from "lucide-react";
+import { useRef, useState } from "react";
 import * as api from "../api/commands";
 import type { LogicalSaveSlot, SaveSlot } from "../api/commands";
 import { qk, useGame, useGameStatus } from "../api/hooks";
-import { ArchiveSlotModal, ProfileSavesCard, SaveArchivesCard, formatSlotLabel } from "../components/SaveArchives";
+import { ActionColumnSpacer, ArchiveSlotModal, ProfileSavesCard, SaveArchivesCard, formatSlotLabel } from "../components/SaveArchives";
 import { SaveBackups } from "../components/SaveBackups";
 import { SaveTransferCard } from "../components/SaveTransfer";
 import { useT, type TFunction } from "../i18n";
@@ -32,7 +32,10 @@ export default function SavesPage() {
   const logicalSlots = useQuery({ queryKey: qk.saveSlots(game?.id ?? ""), queryFn: () => api.savesSlots(game!.id), enabled: !!game });
   const profileSaves = useQuery({ queryKey: qk.profileSaves(game?.id ?? ""), queryFn: () => api.savesProfileStatus(game!.id), enabled: !!game });
   const voxelEnvelope = useQuery({ queryKey: qk.voxelEnvelope(game?.id ?? ""), queryFn: () => api.savesVoxelEnvelope(game!.id), enabled: !!game });
+  const backups = useQuery({ queryKey: qk.backups(game?.id ?? ""), queryFn: () => api.savesBackups(game!.id), enabled: !!game });
   const [archiving, setArchiving] = useState<{ slot: LogicalSaveSlot; freeSlot: boolean } | null>(null);
+  const [makingBackup, setMakingBackup] = useState(false);
+  const backupsRef = useRef<HTMLDivElement>(null);
 
   if (!game) return <Page><PageHeader title={t("saves.title")} sub={t("saves.noGame")} /></Page>;
   const running = !!status.data?.running;
@@ -70,13 +73,14 @@ export default function SavesPage() {
       render: (s) => {
         const over = matchWorldEnvelope(s, voxelEnvelope.data?.worlds);
         const tip = over ? t("saves.needsKilnTip", { version: minVersion }) : undefined;
+        const nameTitle = s.displayName ? `${s.displayName} (${s.primaryFile})` : s.primaryFile;
         return (
           <span className="k-stack" style={{ gap: 3, minWidth: 0 }}>
-            <span className="k-row" style={{ gap: 6, minWidth: 0, flexWrap: "nowrap" }}>
+            <span className="k-row" style={{ gap: 6, minWidth: 0, flexWrap: "nowrap" }} title={nameTitle}>
               <span className={s.displayName ? "k-ellipsis" : "k-mono k-ellipsis"} style={{ fontWeight: 500 }}>
                 {s.displayName ?? s.primaryFile}
               </span>
-              {s.displayName && <span className="k-mono k-muted">{s.primaryFile}</span>}
+              {s.displayName && <span className="k-mono k-muted k-ellipsis">{s.primaryFile}</span>}
             </span>
             <span className="k-row" style={{ gap: 6, minWidth: 0, flexWrap: "nowrap" }}>
               {over && (
@@ -102,7 +106,10 @@ export default function SavesPage() {
       key: "slot",
       header: t("saves.col.slot"),
       width: "minmax(0, 0.9fr)",
-      render: (s) => <span className="k-mono k-muted">{formatSlotLabel(s.kind, s.format, s.slotKey, s.slotIndex)}</span>,
+      render: (s) => {
+        const slotLbl = formatSlotLabel(s.kind, s.format, s.slotKey, s.slotIndex);
+        return <span className="k-mono k-muted k-ellipsis" title={slotLbl}>{slotLbl}</span>;
+      },
     },
     {
       key: "modified",
@@ -120,11 +127,11 @@ export default function SavesPage() {
     },
     {
       key: "act",
-      header: "",
-      width: "160px",
+      header: <ActionColumnSpacer label={t("saveArchives.freeSlot")} />,
+      width: "max-content",
       align: "right",
       render: (s) => (
-        <span className="k-row" style={{ justifyContent: "flex-end", gap: 4 }}>
+        <span className="k-row" style={{ justifyContent: "flex-end", gap: 4, flexWrap: "nowrap", whiteSpace: "nowrap" }}>
           <Button
             size="s"
             icon={<Archive />}
@@ -161,6 +168,11 @@ export default function SavesPage() {
   const dir = firstPath?.replace(/[\\/][^\\/]+$/, "");
   const ps = profileSaves.data;
 
+  const scrollToBackups = () => {
+    const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    backupsRef.current?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  };
+
   return (
     <Page>
       <PageHeader
@@ -173,6 +185,24 @@ export default function SavesPage() {
               : t("profileSaves.pillShared")}
           </span>
         )}
+        actions={
+          <>
+            <Button data-testid="saves-header-backups-jump" onClick={scrollToBackups}>
+              {backups.data !== undefined
+                ? t("saves.backupsCount", { count: backups.data.length })
+                : t("saveBackups.title")}
+            </Button>
+            <Button
+              variant="primary"
+              icon={<Save />}
+              data-testid="saves-header-backup-btn"
+              disabled={makingBackup}
+              onClick={() => setMakingBackup(true)}
+            >
+              {t("saveBackups.backUpNow")}
+            </Button>
+          </>
+        }
       />
       <ProfileSavesCard gameId={game.id} />
       <SaveTransferCard gameId={game.id} running={running} onDone={refreshAll} />
@@ -206,7 +236,9 @@ export default function SavesPage() {
         )}
       </Card>
       <SaveArchivesCard gameId={game.id} />
-      <SaveBackups gameId={game.id} />
+      <div ref={backupsRef} data-testid="saves-backups-section">
+        <SaveBackups gameId={game.id} making={makingBackup} onMakingChange={setMakingBackup} />
+      </div>
       <Card
         flush
         title={t("saves.files")}

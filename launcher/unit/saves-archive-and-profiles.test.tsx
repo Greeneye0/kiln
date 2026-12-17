@@ -8,6 +8,7 @@ import * as api from "../src/api/commands";
 import { invalidateGame, qk } from "../src/api/hooks";
 import {
   ProfileSavesBanner,
+  ProfileSavesCard,
   RestoreArchiveModal,
   RestoreArchiveModalView,
   SteamCloudFreeWarning,
@@ -90,6 +91,25 @@ test("Steam Cloud warning and profile save status banner render clear safety gui
   };
   const sharedHtml = renderToStaticMarkup(<ProfileSavesBanner status={sharedStatus} />);
   expect(sharedHtml.replace(/&amp;/g, "&")).toContain(t("profileSaves.sharedTitle"));
+
+  // ProfileSavesCard action button explicitly names the active profile in both shared and isolated states.
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  qc.setQueryData(qk.profileSaves("client-steam"), sharedStatus);
+  const sharedCardHtml = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <ProfileSavesCard gameId="client-steam" />
+    </QueryClientProvider>,
+  );
+  expect(sharedCardHtml).toContain("Use own saves for Creative");
+
+  qc.setQueryData(qk.profileSaves("client-steam"), isolatedStatus);
+  const isolatedCardHtml = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <ProfileSavesCard gameId="client-steam" />
+    </QueryClientProvider>,
+  );
+  expect(isolatedCardHtml).toContain("Manage own saves for Creative");
+  qc.clear();
 });
 
 test("mock archive, free-slot, game-running refusal, slot-remapping restore, and delete work end to end", async () => {
@@ -349,6 +369,9 @@ test("every locale translates all new save archive and per-profile save keys", (
       expect(typeof table[k], `${f} missing ${k}`).toBe("string");
       expect(table[k], `${f} ${k} still English`).not.toBe(english[k]);
     }
+    expect(table["profileSaves.enableAction"], `${f} missing {name}`).toContain("{name}");
+    expect(table["profileSaves.disableAction"], `${f} missing {name}`).toContain("{name}");
+    expect(table["saves.backupsCount"], `${f} missing {count}`).toContain("{count}");
   }
 });
 

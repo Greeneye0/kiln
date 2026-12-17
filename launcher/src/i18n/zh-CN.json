@@ -6351,7 +6351,8 @@
     "kilnDataBadge": "Kiln 数据",
     "steamCloudBadge": "Steam 云存档",
     "needsKilnBadge": "需要 Kiln 33.10+",
-    "needsKilnTip": "这个世界的建筑可能需要更多内存。Kiln {version} 或更高版本会自动扩展建筑内存。默认情况下，未安装 Kiln 的玩家无法加入。"
+    "needsKilnTip": "这个世界的建筑可能需要更多内存。Kiln {version} 或更高版本会自动扩展建筑内存。默认情况下，未安装 Kiln 的玩家无法加入。",
+    "backupsCount": "备份 ({count})"
   },
   "ticks": {
     "now": "现在",
@@ -8615,8 +8616,8 @@
     "pendingRecovery": "检测到上次配置存档切换被中断，Kiln 将在下一次存档或配置操作时安全恢复。",
     "steamCloudHint": "Steam 云会同步当前活动存档目录。切换配置后若提示云冲突，请选择本地文件。",
     "stashedSummary": "已暂存的存档集：{list}",
-    "enableAction": "启用独立存档…",
-    "disableAction": "管理隔离设置…",
+    "enableAction": "为 {name} 启用独立存档…",
+    "disableAction": "管理 {name} 的独立存档…",
     "configureAction": "配置…",
     "fieldLabel": "世界与角色",
     "fieldHint": "可选：为此配置提供独立的世界与角色，而不与其他配置共享 Enshrouded 存档槽位。",

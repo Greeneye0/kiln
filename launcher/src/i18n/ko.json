@@ -6113,7 +6113,8 @@
     "kilnDataBadge": "Kiln 데이터",
     "steamCloudBadge": "Steam 클라우드",
     "needsKilnBadge": "Kiln 33.10+ 필요",
-    "needsKilnTip": "이 월드는 건축용 메모리가 더 필요할 수 있습니다. Kiln {version} 이상에서는 메모리를 자동으로 늘립니다. 기본 설정에서는 Kiln이 없는 플레이어가 참가할 수 없습니다."
+    "needsKilnTip": "이 월드는 건축용 메모리가 더 필요할 수 있습니다. Kiln {version} 이상에서는 메모리를 자동으로 늘립니다. 기본 설정에서는 Kiln이 없는 플레이어가 참가할 수 없습니다.",
+    "backupsCount": "백업 ({count})"
   },
   "ticks": {
     "now": "지금",
@@ -8330,8 +8331,8 @@
     "pendingRecovery": "중단된 프로필 세이브 교체가 감지되었습니다. 다음 세이브 또는 프로필 작업 시 안전하게 복구합니다.",
     "steamCloudHint": "Steam 클라우드는 활성 세이브 폴더를 동기화합니다. 프로필 전환 후 클라우드 충돌이 뜨면 로컬 파일을 선택하세요.",
     "stashedSummary": "보관된 세이브 세트: {list}",
-    "enableAction": "전용 세이브 사용…",
-    "disableAction": "분리 관리…",
+    "enableAction": "{name}에 전용 세이브 사용…",
+    "disableAction": "{name}의 전용 세이브 관리…",
     "configureAction": "설정…",
     "fieldLabel": "월드 및 캐릭터",
     "fieldHint": "선택 사항: Enshrouded의 세이브 슬롯을 공유하는 대신 이 프로필만의 월드와 캐릭터를 사용합니다.",

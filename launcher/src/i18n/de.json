@@ -5966,7 +5966,8 @@
     "kilnDataBadge": "Kiln-Daten",
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Benötigt Kiln 33.10+",
-    "needsKilnTip": "Diese Welt braucht möglicherweise mehr Speicher für Bauten. Kiln ab Version {version} erweitert ihn automatisch. Standardmäßig können Spieler ohne Kiln nicht beitreten."
+    "needsKilnTip": "Diese Welt braucht möglicherweise mehr Speicher für Bauten. Kiln ab Version {version} erweitert ihn automatisch. Standardmäßig können Spieler ohne Kiln nicht beitreten.",
+    "backupsCount": "Sicherungen ({count})"
   },
   "ticks": {
     "now": "jetzt",
@@ -8251,8 +8252,8 @@
     "pendingRecovery": "Ein unterbrochener Spielstand-Wechsel wurde erkannt. Kiln stellt ihn beim nächsten Spielstand- oder Profilvorgang sicher wieder her.",
     "steamCloudHint": "Steam Cloud synchronisiert den aktiven Spielstandordner. Wähle nach einem Profilwechsel bei einem Cloud-Konflikt lokale Dateien.",
     "stashedSummary": "Verwahrte Spielstandsets: {list}",
-    "enableAction": "Eigene Spielstände nutzen…",
-    "disableAction": "Trennung verwalten…",
+    "enableAction": "Eigene Spielstände für {name} nutzen…",
+    "disableAction": "Eigene Spielstände für {name} verwalten…",
     "configureAction": "Einrichten…",
     "fieldLabel": "Welten & Charaktere",
     "fieldHint": "Optional: Gib diesem Profil eigene Welten und Charaktere statt der gemeinsamen Spielplätze von Enshrouded.",

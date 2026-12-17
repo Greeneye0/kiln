@@ -5966,7 +5966,8 @@
     "kilnDataBadge": "Données Kiln",
     "steamCloudBadge": "Steam Cloud",
     "needsKilnBadge": "Requiert Kiln 33.10+",
-    "needsKilnTip": "Ce monde peut nécessiter plus de mémoire pour les constructions. Kiln {version} et les versions ultérieures l’augmentent automatiquement. Par défaut, les joueurs sans Kiln ne peuvent pas rejoindre ce monde."
+    "needsKilnTip": "Ce monde peut nécessiter plus de mémoire pour les constructions. Kiln {version} et les versions ultérieures l’augmentent automatiquement. Par défaut, les joueurs sans Kiln ne peuvent pas rejoindre ce monde.",
+    "backupsCount": "Copies de secours ({count})"
   },
   "ticks": {
     "now": "maintenant",
@@ -8251,8 +8252,8 @@
     "pendingRecovery": "Un échange de sauvegardes interrompu a été détecté. Kiln le récupérera en toute sécurité à la prochaine action.",
     "steamCloudHint": "Steam Cloud synchronise le dossier de sauvegardes actif. En cas de conflit Cloud après un changement de profil, choisissez les fichiers locaux.",
     "stashedSummary": "Jeux mis de côté : {list}",
-    "enableAction": "Utiliser ses propres sauvegardes…",
-    "disableAction": "Gérer l'isolation…",
+    "enableAction": "Utiliser des sauvegardes propres pour {name}…",
+    "disableAction": "Gérer les sauvegardes propres de {name}…",
     "configureAction": "Configurer…",
     "fieldLabel": "Mondes et personnages",
     "fieldHint": "Optionnel : donne à ce profil ses propres mondes et personnages au lieu de partager les emplacements d'Enshrouded.",

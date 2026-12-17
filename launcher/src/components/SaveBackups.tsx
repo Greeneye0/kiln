@@ -7,6 +7,7 @@ import type { SaveBackup } from "../api/commands";
 import { qk, useGameStatus } from "../api/hooks";
 import { rich, t, useT } from "../i18n";
 import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, Menu, Modal, Table, TextInput, fmtAgo, fmtBytes, fmtTime, errorText, toast, type Column } from "../ui";
+import { ActionColumnSpacer } from "./SaveArchives";
 
 /** Why a backup was made, in words: (0.2.0-dev.32.8) one before a start without Kiln's mods says so, and so does one
  *  before an unverified start whose question may start it without them; (0.2.0-dev.32.14) one Kiln made itself at a new
@@ -24,14 +25,28 @@ export function backupReasonText(b: Pick<SaveBackup, "reason" | "withoutMods" | 
   }
 }
 
-export function SaveBackups({ gameId, profileId, title }: { gameId: string; profileId?: string; title?: string }) {
+export function SaveBackups({
+  gameId,
+  profileId,
+  title,
+  making: controlledMaking,
+  onMakingChange,
+}: {
+  gameId: string;
+  profileId?: string;
+  title?: string;
+  making?: boolean;
+  onMakingChange?: (open: boolean) => void;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const status = useGameStatus(gameId);
   const q = useQuery({ queryKey: qk.backups(gameId), queryFn: () => api.savesBackups(gameId) });
   const [restore, setRestore] = useState<SaveBackup | null>(null);
   const [del, setDel] = useState<SaveBackup | null>(null);
-  const [making, setMaking] = useState(false);
+  const [localMaking, setLocalMaking] = useState(false);
+  const making = controlledMaking ?? localMaking;
+  const setMaking = onMakingChange ?? setLocalMaking;
   const running = !!status.data?.running;
   const rows = (q.data ?? []).filter((b) => !profileId || b.profileId === profileId);
   const refresh = () => qc.invalidateQueries({ queryKey: qk.backups(gameId) });
@@ -46,11 +61,11 @@ export function SaveBackups({ gameId, profileId, title }: { gameId: string; prof
 
   const cols: Column<SaveBackup>[] = [
     { key: "created", header: t("saveBackups.when"), width: "minmax(0, 1.2fr)", sort: (a, b) => a.created.localeCompare(b.created), render: (b) => <span title={fmtTime(b.created)}>{fmtAgo(b.created)}</span> },
-    { key: "reason", header: t("saveBackups.why"), width: "minmax(0, 1fr)", render: (b) => <span className="k-row" style={{ gap: 6 }}><Badge tone={b.reason === "manual" ? "ember" : b.withoutMods || b.newBuild ? "warn" : "idle"}>{backupReasonText(b)}</Badge>{b.note && <span className="k-muted k-ellipsis">{b.note}</span>}</span> },
-    ...(profileId ? [] : [{ key: "profile", header: t("saveBackups.profile"), width: "minmax(0, 1fr)", render: (b: SaveBackup) => <span className="k-mono k-muted">{b.profileId ?? "-"}</span> }]),
+    { key: "reason", header: t("saveBackups.why"), width: "minmax(0, 1fr)", render: (b) => <span className="k-row" style={{ gap: 6, minWidth: 0 }}><Badge tone={b.reason === "manual" ? "ember" : b.withoutMods || b.newBuild ? "warn" : "idle"}>{backupReasonText(b)}</Badge>{b.note && <span className="k-muted k-ellipsis">{b.note}</span>}</span> },
+    ...(profileId ? [] : [{ key: "profile", header: t("saveBackups.profile"), width: "minmax(0, 1fr)", render: (b: SaveBackup) => <span className="k-mono k-muted k-ellipsis" title={b.profileId ?? undefined}>{b.profileId ?? "-"}</span> }]),
     { key: "size", header: t("saveBackups.size"), width: "90px", align: "right", render: (b) => <span className="k-num">{fmtBytes(b.bytes)}</span> },
-    { key: "act", header: "", width: "120px", align: "right", render: (b) => (
-      <span className="k-row" style={{ justifyContent: "flex-end", gap: 4 }}>
+    { key: "act", header: <ActionColumnSpacer label={t("saveBackups.restore")} />, width: "max-content", align: "right", render: (b) => (
+      <span className="k-row" style={{ justifyContent: "flex-end", gap: 4, flexWrap: "nowrap", whiteSpace: "nowrap" }}>
         <Button size="s" icon={<RotateCcw />} disabled={running} title={running ? t("saveBackups.closeGame") : undefined} onClick={() => setRestore(b)}>{t("saveBackups.restore")}</Button>
         <Menu label={t("saveBackups.more")} icon={<MoreHorizontal />} items={[{ label: t("common.delete"), icon: <Trash2 />, danger: true, onSelect: () => setDel(b) }]} />
       </span>
@@ -85,10 +100,10 @@ function BackupNow({ open, onClose, gameId, onDone }: { open: boolean; onClose: 
     onError: (e) => toast.error(e),
   });
   return (
-    <Modal open={open} onClose={onClose} title={t("saveBackups.backUpTitle")}
-      footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button><Button variant="primary" loading={m.isPending} onClick={() => m.mutate()}>{t("saveBackups.backUp")}</Button></>}>
+    <Modal open={open} onClose={onClose} locked={m.isPending} title={t("saveBackups.backUpTitle")}
+      footer={<><Button variant="ghost" disabled={m.isPending} onClick={onClose}>{t("common.cancel")}</Button><Button variant="primary" loading={m.isPending} onClick={() => m.mutate()}>{t("saveBackups.backUp")}</Button></>}>
       <Field label={t("saveBackups.note")} hint={t("saveBackups.optional")} htmlFor="bk-note">
-        <TextInput id="bk-note" data-autofocus value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("saveBackups.notePlaceholder")} onKeyDown={(e) => { if (e.key === "Enter") m.mutate(); }} />
+        <TextInput id="bk-note" data-autofocus value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("saveBackups.notePlaceholder")} onKeyDown={(e) => { if (e.key === "Enter" && !m.isPending) m.mutate(); }} />
       </Field>
     </Modal>
   );
