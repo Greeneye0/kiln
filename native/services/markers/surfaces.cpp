@@ -1033,12 +1033,6 @@ void set_lease(bool want) {
     }
 }
 
-void diamond(float x, float y, float r, uint32_t rgba) {
-    const float xy[8] = {x, y - r, x + r, y, x, y + r, x - r, y};
-    g_render->polyline(xy, 4, rgba, 1.0f, 1, 1);
-    g_render->polyline(xy, 4, 0x000000c0u, 1.0f, 1, 0);
-}
-
 // Inside kiln.ui's frame: only on the play screen (in game or typing in chat), the Kiln menu closed, a fresh camera.
 void KILN_CALL on_frame(const KilnUiFrame* f, void*) {
     if (!f || f->menu_open || !g_render || !g_screen_ok) return;
@@ -1057,8 +1051,9 @@ void KILN_CALL on_frame(const KilnUiFrame* f, void*) {
     s_heading = heading_of(fwd, s_heading);
     const float scale = f->dpi_scale > 0 && std::isfinite(f->dpi_scale) ? f->dpi_scale : 1.0f;
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s->at).count();
-    char line[192];
+    const bool styled_ok = has_text_styles(g_render);
     for (const Drawable& d : s->world) {
+        if (!world_label_has_draw(d.rgba, d.text, d.text_style, styled_ok)) continue;
         double p[3];
         interpolate(d.from, d.to, ms, p);
         p[1] += d.height;
@@ -1070,19 +1065,22 @@ void KILN_CALL on_frame(const KilnUiFrame* f, void*) {
     }
     if (!s->compass.empty()) {
         const Strip st = strip_of(f->width, scale);
-        g_render->line(st.cx - st.width / 2, st.y, st.cx + st.width / 2, st.y, 0xffffff60u, 1.0f * scale);
+        std::array<CompassItem, kCompassBudget> items;
+        size_t count = 0;
         for (const Drawable& d : s->compass) {
+            if ((d.rgba & 0xffu) == 0) continue;
+            if (count == items.size()) break;
             double p[3];
             interpolate(d.from, d.to, ms, p);
-            const float x = strip_x(st, s_heading, bearing_to(c.position, p[0], p[2]));
-            diamond(x, st.y, 8 * scale, d.rgba);
             const double dx = p[0] - c.position[0], dy = p[1] - c.position[1], dz = p[2] - c.position[2];
-            const int n = std::snprintf(line, sizeof line, "%.*s %.0fm", static_cast<int>(d.text.size() > 128 ? 128 : d.text.size()),
-                                        d.text.data(), std::sqrt(dx * dx + dy * dy + dz * dz));
-            if (n > 0)
-                g_render->text(x, st.y + 12 * scale, d.rgba, 12 * scale, KILN_RENDER_TEXT_CENTER_X | KILN_RENDER_TEXT_OUTLINE,
-                               KilnStr{line, static_cast<size_t>(n < static_cast<int>(sizeof line) ? n : sizeof line - 1)});
+            items[count++] = CompassItem{
+                strip_x(st, s_heading, bearing_to(c.position, p[0], p[2])),
+                d.rgba,
+                d.text,
+                std::sqrt(dx * dx + dy * dy + dz * dz),
+            };
         }
+        draw_compass_strip(*g_render, st, items.data(), count);
     }
 }
 
@@ -1156,7 +1154,20 @@ void post_frame(const std::vector<uint32_t>& world, const std::vector<uint32_t>&
     for (uint32_t i : world) s->world.push_back(make(i));
     for (uint32_t i : compass) s->compass.push_back(make(i));
     g_drawn_at.swap(drawn);
-    const bool any = !s->world.empty() || !s->compass.empty();
+    const bool styled_ok = has_text_styles(g_render);
+    bool any = false;
+    for (const Drawable& d : s->world)
+        if (world_label_has_draw(d.rgba, d.text, d.text_style, styled_ok)) {
+            any = true;
+            break;
+        }
+    if (!any) {
+        for (const Drawable& d : s->compass)
+            if ((d.rgba & 0xffu) != 0) {
+                any = true;
+                break;
+            }
+    }
     publish_frame(std::move(s));
     set_lease(any);
 }
