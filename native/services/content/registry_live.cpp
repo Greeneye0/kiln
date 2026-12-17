@@ -199,6 +199,7 @@ struct LiveState {
     std::map<registry::FieldRef, LiveField> fields;  // bound world fields and their report readers
     bool tables_changed = false;
     uint64_t tables_changed_at = 0;  // timestamp when tables_changed last became true
+    uint32_t tables_changed_count = 0;  // coalesced drop-table rebinds waiting for registry_live_publish
     bool defer_table_bind = false;  // scoped inside drops_table_loaded: avoids redundant registry_live_table calls
     bool bg_report_dirty = false;
     bool bg_report_immediate = false;
@@ -206,6 +207,10 @@ struct LiveState {
     uint64_t bg_report_first_at = 0;
     uint64_t bg_report_last_at = 0;
     uint64_t bg_report_token = 0;
+    uint32_t bg_report_triggers = 0;  // ReportTrigger bitmask for the pending off-tick refresh
+    uint32_t bg_report_tables = 0;    // coalesced drop-table rebinds in the pending off-tick refresh
+    std::string late_trigger_field;   // bound field name (from slot_places) that last triggered late_check
+    std::map<uint32_t, uint32_t> report_trigger_logged;  // per-trigger-mask log count in this world (caps INFO spam)
     std::shared_ptr<const registry::Result> pending;  // the last application's report, waiting for registry_live_publish
     bool pending_set = false;
     bool pending_application = false;
@@ -4884,14 +4889,49 @@ void apply_standin_report(registry::Result& r, const registry::Schema& schema,
         r.refused.push_back(std::move(x));
     }
 }
-void report(bool application = true) {
+enum ReportTrigger : uint32_t {
+    kTriggerNone = 0,
+    kTriggerApply = 1u << 0,
+    kTriggerTablesChanged = 1u << 1,
+    kTriggerLateCheck = 1u << 2,
+    kTriggerReportOwed = 1u << 3,
+};
+std::string report_trigger_text(uint32_t mask) {
+    std::string out;
+    auto add = [&](uint32_t bit, const char* name) {
+        if (!(mask & bit)) return;
+        if (!out.empty()) out += '+';
+        out += name;
+    };
+    add(kTriggerTablesChanged, "tables_changed");
+    add(kTriggerLateCheck, "late_check");
+    add(kTriggerReportOwed, "report_owed");
+    add(kTriggerApply, "apply");
+    return out.empty() ? std::string("apply") : out;
+}
+void log_report_pass(uint32_t trigger, uint32_t tables, const std::string& late_field, size_t fields, bool async) {
+    uint32_t& count = g.report_trigger_logged[trigger];
+    const uint32_t seen = count;
+    if (count < 5) ++count;
+    const int level = seen < 5 ? KILN_LOG_INFO : KILN_LOG_DEBUG;
+    std::string detail = report_trigger_text(trigger);
+    if (tables > 0) detail += ", " + std::to_string(tables) + (tables == 1 ? " table" : " tables");
+    if ((trigger & kTriggerLateCheck) && !late_field.empty()) detail += ", field " + late_field;
+    logf(level, "registry (live): registry reads pass (%s; %zu field(s), %s)",
+         detail.c_str(), fields, async ? "off-tick" : "tick");
+}
+void report(bool application = true, uint32_t trigger = kTriggerApply, uint32_t tables = 0, const std::string& late_field = {}) {
     g.report_owed = false;
     g.change_report_immediate = false;
     g.report_owed_at = 0;
     g.tables_changed = false;
     g.tables_changed_at = 0;
+    g.tables_changed_count = 0;
     g.bg_report_dirty = false;
     g.bg_report_immediate = false;
+    g.bg_report_triggers = kTriggerNone;
+    g.bg_report_tables = 0;
+    g.late_trigger_field.clear();
     g.runtime_asked = false;  // this report asks kiln.assets' records again when a row needs a name (sfi R3)
     g.runtime = {};
     registry::Result r = g.in->result;
@@ -4948,6 +4988,7 @@ void report(bool application = true) {
                              "registry (live): ... and %zu more (state/registry.json)", to_log - 50);
     g.skipped_logged = skipped.size();
     auto snap = std::make_shared<const registry::Result>(std::move(r));
+    log_report_pass(trigger, tables, late_field, snap->fields.size(), false);
     g.reported = snap;
     g.have_report = true;
     g.pending = std::move(snap);  // written by registry_live_publish, outside the store's lock (review finding 10)
@@ -4965,7 +5006,7 @@ void queue_change_report() {
         g.change_report_immediate = true;
         return;
     }
-    report(false);
+    report(false, kTriggerReportOwed);
     g.pending_change = true;
 }
 
@@ -5029,6 +5070,8 @@ void late_check() {
     for (; g.late_next < end; ++g.late_next) {
         const LateSlot& s = g.late_slots[g.late_next];
         if (late_signature(s.addr, s.size) == s.sig) continue;
+        const auto place_it = g.slot_places.find(s.addr);
+        const std::string field = place_it != g.slot_places.end() ? place_it->second : std::string();
         const uint64_t wait = std::max(g.late_wait, kLateWaitMs);
         if (++g.late_rebuilds == 1)
             LOGI("registry (live): a field the registry writes changed after the last report (a later code change or another writer): "
@@ -5042,11 +5085,13 @@ void late_check() {
             g.bg_report_last_at = now;
             g.bg_report_dirty = true;
             g.bg_report_immediate = true;
+            g.bg_report_triggers |= kTriggerLateCheck;
+            if (!field.empty()) g.late_trigger_field = field;
             g.late_next = g.late_slots.size();
             g.late_wait = std::min(wait * 2, kLateWaitMaxMs);
             return;
         }
-        report(false);  // late_seen: what this report saw, no look going on
+        report(false, kTriggerLateCheck, 0, field);  // late_seen: what this report saw, no look going on
         g.late_wait = std::min(wait * 2, kLateWaitMaxMs);
         return;
     }
@@ -5375,9 +5420,10 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
                 keep_row(r);
                 if (candidates.count(handle)) out.entries[handle].push_back(r);
             }
-    if (application) report();
+    if (application) report(true, kTriggerApply);
     else if (as_change) queue_change_report();
     else if (g.world != 0 && g.in && g.in->post_live_report) {
+        const uint32_t tbls = std::exchange(g.tables_changed_count, 0);
         g.tables_changed = false;
         g.tables_changed_at = 0;
         if (!g.report_owed) {
@@ -5386,8 +5432,18 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
             g.bg_report_last_at = now;
             g.bg_report_dirty = true;
             g.bg_report_immediate = true;
+            g.bg_report_triggers |= kTriggerApply;
+            if (tbls > 0) {
+                g.bg_report_triggers |= kTriggerTablesChanged;
+                g.bg_report_tables += tbls;
+            }
         }
-    } else report(false);
+    } else {
+        uint32_t trig = kTriggerApply;
+        const uint32_t tbls = std::exchange(g.tables_changed_count, 0);
+        if (tbls > 0) trig |= kTriggerTablesChanged;
+        report(false, trig, tbls);
+    }
     return out;
 }
 
@@ -5761,6 +5817,7 @@ void registry_live_install(RegistryLive in) {
     g.report_owed_at = 0;
     g.tables_changed = false;
     g.tables_changed_at = 0;
+    g.tables_changed_count = 0;
     g.defer_table_bind = false;
     g.bg_report_dirty = false;
     g.bg_report_immediate = false;
@@ -5768,6 +5825,10 @@ void registry_live_install(RegistryLive in) {
     g.bg_report_first_at = 0;
     g.bg_report_last_at = 0;
     ++g.bg_report_token;
+    g.bg_report_triggers = kTriggerNone;
+    g.bg_report_tables = 0;
+    g.late_trigger_field.clear();
+    g.report_trigger_logged.clear();
     g.skipped_logged = 0;
     g.slot_places.clear();
     g.late_gen = g.late_at = g.late_wait = 0;
@@ -5874,7 +5935,7 @@ void deliver(uint64_t seq, const decltype(RegistryLive::report)& fn, const std::
 // and background table/late-write refreshes posted through RegistryLive::post_live_report (as_change=false, report(..., false)).
 // Holds store_mutex() only for kReportSlice items at a time and yields between slices so neither DefaultInventoryAcquire
 // nor client Pre stalls on the lock. Returns false if the live state moved mid-build.
-bool build_report_sliced(bool as_change) {
+bool build_report_sliced(bool as_change, uint32_t trigger = kTriggerNone, uint32_t tables = 0, const std::string& late_field = {}) {
     std::unique_lock<std::mutex> build_lock(g_build_mu);
     uint64_t epoch = 0, bind = 0, gen = 0, start_seq = 0;
     registry::Result r;
@@ -6045,8 +6106,20 @@ bool build_report_sliced(bool as_change) {
                              "registry (live): ... and %zu more (state/registry.json)", to_log - 50);
         g.skipped_logged = skipped.size();
         // Do not clear g.tables_changed here: registry_live_publish() checks failed_drop_exclusions(true) before clearing it.
+        uint32_t effective_trigger = trigger ? trigger : (as_change ? kTriggerReportOwed : kTriggerApply);
+        uint32_t effective_tables = tables;
+        std::string effective_late = late_field;
+        if (g.bg_report_dirty) {
+            effective_trigger |= g.bg_report_triggers;
+            effective_tables += g.bg_report_tables;
+            if (effective_late.empty() && !g.late_trigger_field.empty()) effective_late = g.late_trigger_field;
+        }
         g.bg_report_dirty = false;
         g.bg_report_immediate = false;
+        g.bg_report_triggers = kTriggerNone;
+        g.bg_report_tables = 0;
+        g.late_trigger_field.clear();
+        log_report_pass(effective_trigger, effective_tables, effective_late, snap->fields.size(), true);
         old_reported = std::move(g.reported);
         g.reported = snap;
         g.have_report = true;
@@ -6127,6 +6200,7 @@ void registry_live_publish() {
             } else if (async_reports) {
                 const uint64_t now = g_registry_now_ms();
                 const uint64_t changed_at = g.tables_changed_at ? g.tables_changed_at : now;
+                const uint32_t tbls = std::max<uint32_t>(std::exchange(g.tables_changed_count, 0), 1u);
                 g.tables_changed = false;
                 g.tables_changed_at = 0;
                 if (!g.bg_report_dirty) {
@@ -6136,8 +6210,11 @@ void registry_live_publish() {
                     g.bg_report_last_at = std::max(g.bg_report_last_at, changed_at);
                 }
                 g.bg_report_dirty = true;
+                g.bg_report_triggers |= kTriggerTablesChanged;
+                g.bg_report_tables += tbls;
             } else {
-                report(false);
+                const uint32_t tbls = std::max<uint32_t>(std::exchange(g.tables_changed_count, 0), 1u);
+                report(false, kTriggerTablesChanged, tbls);
             }
         }
         // a landed turn's report not built off the world thread in time (no worker asked for it), or an immediate
@@ -6182,15 +6259,25 @@ void registry_live_publish() {
                 g.bg_report_running = true;
                 const uint64_t token = ++g.bg_report_token;
                 const uint64_t launch_seq = g.report_seq;
+                uint32_t trigger = kTriggerReportOwed;
+                uint32_t tables = 0;
+                std::string late_field;
                 if (launch_refresh) {
                     g.bg_report_dirty = false;
                     g.bg_report_immediate = false;
+                    trigger = std::exchange(g.bg_report_triggers, kTriggerNone);
+                    if (!trigger) trigger = kTriggerApply;
+                    tables = std::exchange(g.bg_report_tables, 0);
+                    late_field = std::exchange(g.late_trigger_field, {});
                 }
                 post_bg = g.in->post_live_report;
                 struct BgGuard {
                     uint64_t token = 0;
                     uint64_t launch_seq = 0;
                     bool launch_change = false;
+                    uint32_t trigger = kTriggerNone;
+                    uint32_t tables = 0;
+                    std::string late_field;
                     bool done = false;
                     bool stale_before_run() const {
                         std::lock_guard lock(store_mutex());
@@ -6217,6 +6304,9 @@ void registry_live_publish() {
                             if (!g.bg_report_dirty) g.bg_report_first_at = now;
                             g.bg_report_last_at = now;
                             g.bg_report_dirty = true;
+                            g.bg_report_triggers |= trigger;
+                            g.bg_report_tables += tables;
+                            if (g.late_trigger_field.empty() && !late_field.empty()) g.late_trigger_field = late_field;
                         }
                     }
                     ~BgGuard() { finish(true); }
@@ -6225,14 +6315,17 @@ void registry_live_publish() {
                 guard->token = token;
                 guard->launch_seq = launch_seq;
                 guard->launch_change = launch_change;
-                bg_job = [guard = std::move(guard), launch_change]() mutable {
+                guard->trigger = trigger;
+                guard->tables = tables;
+                guard->late_field = late_field;
+                bg_job = [guard = std::move(guard), launch_change, trigger, tables, late_field = std::move(late_field)]() mutable {
                     if (guard->stale_before_run()) {
                         guard->finish(false);
                         return;
                     }
                     bool ok = false;
                     try {
-                        ok = build_report_sliced(launch_change);
+                        ok = build_report_sliced(launch_change, trigger, tables, late_field);
                     } catch (...) {
                         guard->finish(false);
                         throw;
@@ -6297,6 +6390,7 @@ void registry_live_table(const Entry& table) {
         ++g.bind_epoch;
         g.tables_changed = true;
         g.tables_changed_at = g_registry_now_ms();
+        ++g.tables_changed_count;
     }
 }
 
@@ -7478,7 +7572,7 @@ void registry_live_discard(uint64_t ticket) {
 }
 
 bool registry_live_build_report() {
-    return build_report_sliced(true);
+    return build_report_sliced(true, kTriggerReportOwed, 0, {});
 }
 
 KilnResult registry_live_revert(KilnOwner owner, uint64_t handle, RegistryLiveReply* out) {
@@ -7521,6 +7615,7 @@ void registry_live_world_begin(uint32_t kind) {
     const bool ask = suspects && !store_locked_here();
     std::vector<std::string> named = ask ? suspects() : std::vector<std::string>{};
     std::unique_lock lock(store_mutex()); g.world = ++g_next_world; g.world_kind = kind; ++g.epoch, ++g.bind_epoch;
+    g.report_trigger_logged.clear();
     if (ask) g.suspects = std::move(named);
     // G6: the older front-ends' definitions as registry entries, before this world binds anything: those of the boot and of
     // the mods' OnLoad (on a dedicated server it runs after the stage's hand-over), registered by the world's ready just now.
@@ -7569,7 +7664,8 @@ void registry_live_world_stop() {
     g.standin_partial.clear(); g.standin_kept_out.clear();
     g.bg_report_dirty = false; g.bg_report_immediate = false; g.bg_report_running = false;
     g.bg_report_first_at = 0; g.bg_report_last_at = 0; ++g.bg_report_token;
-    g.tables_changed = false; g.tables_changed_at = 0; g.report_owed = false; g.change_report_immediate = false; g.report_owed_at = 0;
+    g.bg_report_triggers = kTriggerNone; g.bg_report_tables = 0; g.late_trigger_field.clear(); g.report_trigger_logged.clear();
+    g.tables_changed = false; g.tables_changed_at = 0; g.tables_changed_count = 0; g.report_owed = false; g.change_report_immediate = false; g.report_owed_at = 0;
     if (g.in) {
         compose_changes();
         queue_change_report();  // review2 N4: registry.json drops the ended world's live rows at the next pump

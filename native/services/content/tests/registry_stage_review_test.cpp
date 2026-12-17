@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "../registry/boot_hooks.h"
+#include "../registry/declared.h"
 #include "../registry/schema_ir.h"
 #include "../registry/stage.h"
 #include "../registry/report_writer.h"
@@ -1684,6 +1685,530 @@ void callback_batches_survive_handoff(const std::string& dir) {
         check(it != replay.fields.end() && it->second.result == Value::integer(25), "replay applies the relative callback once without accumulating it");
     }
 }
+
+// KR-4VGP: live publish() prepares (keep_game_texts, counts, saves_json, ReportJob) and destroys superseded
+// Results outside Runner::mu; world-thread queries (generation, counts, report_number, preparing, phase,
+// on_stage_thread, field_info, read, select, winner_of, report_json, set_hook_lines) never block on publish().
+void publish_never_blocks_world_thread_queries(const std::string& dir) {
+    TreeView view = world();
+    Files files;
+    std::mutex files_mu;
+    std::mutex gate_mu;
+    std::condition_variable gate_cv;
+    bool arm_gate = false, parked = false, release_gate = false;
+    ReportWriter writer;
+    auto env = env_of(&view, &files, dir, &sections);
+    env.write_report = [&](const std::string& t) {
+        std::lock_guard lk(files_mu);
+        files.report = t;
+        return true;
+    };
+    env.write_data = [&](const std::string& rel, const std::string& t) {
+        std::lock_guard lk(files_mu);
+        files.data[rel] = t;
+        return true;
+    };
+    env.read_data = [&](const std::string& rel) -> std::optional<std::string> {
+        std::lock_guard lk(files_mu);
+        const auto it = files.data.find(rel);
+        return it == files.data.end() ? std::nullopt : std::optional<std::string>(it->second);
+    };
+    env.log = [&](int level, const std::string& l) {
+        std::lock_guard lk(files_mu);
+        files.log.push_back(std::to_string(level) + " " + l);
+    };
+    env.post_report = [&](std::function<void()> fn) { writer.post(std::move(fn)); };
+    env.now = [&] {
+        std::unique_lock lk(gate_mu);
+        if (arm_gate && !parked) {
+            parked = true;
+            gate_cv.notify_all();
+            gate_cv.wait(lk, [&] { return release_gate; });
+        }
+        return std::string("2026-12-16T12:00:00Z");
+    };
+    stage::Runner runner(std::move(env));
+    stage::LiveHandoff live;
+    Result base_result;
+    runner.set_live([&](const stage::LiveHandoff& h) { live = h; base_result = *h.result; });
+    runner.run({});
+    runner.finish({});
+
+    // Build a large Result (~2,500 fields + chains + lines + a lowered-stack save note) to stress prep & destruction.
+    auto make_large = [&](int tag, int stack_val, size_t extra_fields, size_t extra_lines) {
+        Result r = base_result;
+        auto& plank = r.fields[{"items", "game:plank", "maxStack"}];
+        plank.base = Value::integer(20);
+        plank.result = Value::integer(stack_val);
+        plank.winner = "mod" + std::to_string(tag);
+        plank.chain.clear();
+        ChainRow cr;
+        cr.kind = WriterKind::Registry;
+        cr.mod = plank.winner;
+        cr.who = plank.winner;
+        cr.source = "content/big.json";
+        cr.op.set = true;
+        cr.op.value = Value::integer(stack_val);
+        cr.after = Value::integer(stack_val);
+        plank.chain.push_back(std::move(cr));
+        for (size_t i = 0; i < extra_fields; ++i) {
+            FieldOutcome fo;
+            fo.base = Value::integer(10);
+            fo.result = Value::integer(100 + tag);
+            fo.winner = "bulk";
+            ChainRow c;
+            c.kind = WriterKind::Registry;
+            c.mod = "bulk";
+            c.who = "bulk";
+            c.source = "content/bulk.json";
+            c.after = fo.result;
+            fo.chain.push_back(std::move(c));
+            r.fields[{"items", "game:synth_" + std::to_string(i), "maxStack"}] = std::move(fo);
+        }
+        r.lines.clear();
+        for (size_t i = 0; i < extra_lines; ++i)
+            r.lines.push_back({LineKind::Overridden, {"items", "game:synth_" + std::to_string(i), "maxStack"},
+                               "bulk", "other", "synthetic line " + std::to_string(tag), Certainty::Certain});
+        return r;
+    };
+
+    const uint64_t gen_before = runner.generation();
+    const uint64_t rep_before = runner.report_number();
+    const auto counts_before = runner.counts();
+    Result parked_res = make_large(1, 5, 2500, 3);
+
+    {
+        std::lock_guard lk(gate_mu);
+        arm_gate = true;
+    }
+    std::thread publisher([&] { live.report(parked_res, false); });
+    {
+        std::unique_lock lk(gate_mu);
+        check(gate_cv.wait_for(lk, std::chrono::seconds(5), [&] { return parked; }),
+              "publisher reached off-lock preparation gate");
+    }
+
+    // While publish() is parked inside preparation (holding publish_mu), every world-thread query and set_hook_lines
+    // must complete immediately without blocking.
+    const Line hook_line{LineKind::Overridden, {"items", "game:plank", "maxStack"}, "hookA", "hookB", "hook conflict", Certainty::Certain};
+    auto queries = std::async(std::launch::async, [&] {
+        stage::Runner::FieldInfo fi;
+        std::string val, ids, rep;
+        const bool ok_status =
+            runner.generation() == gen_before &&
+            runner.report_number() == rep_before &&
+            runner.counts().edits == counts_before.edits &&
+            runner.counts().refused == counts_before.refused &&
+            runner.counts().conflicts == counts_before.conflicts &&
+            !runner.preparing() &&
+            runner.phase() == stage::Phase::Start &&
+            !runner.on_stage_thread();
+        const bool ok_reads =
+            runner.field_info("items.maxStack", &fi) &&
+            runner.read(2, "items", "game:plank", "maxStack", &val) == KILN_OK && val == "160" &&
+            runner.select(2, "items", "\"*\"", &ids) == KILN_OK && ids.find("game:plank") != std::string::npos &&
+            !runner.winner_of({"items", "game:plank", "maxStack"}).empty() &&
+            runner.report_json(&rep) == KILN_OK && !rep.empty();
+        runner.set_hook_lines({hook_line});
+        const bool ok_hook =
+            runner.report_number() == rep_before + 1 &&
+            runner.counts().conflicts == counts_before.conflicts + 1;
+        return ok_status && ok_reads && ok_hook;
+    });
+    check(queries.wait_for(std::chrono::seconds(2)) == std::future_status::ready && queries.get(),
+          "world-thread queries and set_hook_lines completed without waiting on parked publish()");
+
+    {
+        std::lock_guard lk(gate_mu);
+        release_gate = true;
+    }
+    gate_cv.notify_all();
+    publisher.join();
+    writer.wait_idle();
+
+    // After publish() commits, state reflects BOTH parked_res AND the concurrent hook line.
+    const auto counts_after = runner.counts();
+    check(runner.generation() == gen_before, "non-application publish keeps generation");
+    check(runner.report_number() == rep_before + 2, "both set_hook_lines and publish advanced report_number");
+    check(counts_after.conflicts == 4, "published conflicts preserve concurrent hook line (3 + 1 = 4, got " +
+                                           std::to_string(counts_after.conflicts) + ")");
+    std::string plank_val, rep_after;
+    check(runner.read(2, "items", "game:plank", "maxStack", &plank_val) == KILN_OK && plank_val == "5",
+          "resolved read sees published maxStack 5 (got " + plank_val + ")");
+    check(runner.report_json(&rep_after) == KILN_OK && rep_after.find("hook conflict") != std::string::npos &&
+              rep_after.find("synthetic line 1") != std::string::npos,
+          "report_json merges published result with concurrent hook line");
+
+    // Multi-thread latency & consistency stress: publisher alternates two distinct large Results while two reader
+    // threads (client + server world threads) hammer lock-free status queries and reads.
+    const Result largeA = make_large(2, 40, 2000, 2);
+    const Result largeB = make_large(3, 60, 2200, 5);
+    const uint32_t editsA = static_cast<uint32_t>(largeA.added.size() + largeA.removed.size() + largeA.game_texts.size() +
+                                                  largeA.fields.size());  // each synthetic + plank has 1 Registry row
+    auto count_edits = [](const Result& r) {
+        uint32_t e = static_cast<uint32_t>(r.added.size() + r.removed.size() + r.game_texts.size());
+        for (const auto& [ref, f] : r.fields)
+            for (const auto& c : f.chain) e += c.kind == WriterKind::Registry;
+        return e;
+    };
+    const uint32_t exp_edits_0 = counts_after.edits;
+    const uint32_t exp_edits_A = count_edits(largeA);
+    const uint32_t exp_edits_B = count_edits(largeB);
+    (void)editsA;
+    std::atomic<bool> stop{false};
+    std::atomic<bool> torn{false};
+    std::atomic<bool> non_mono{false};
+    std::atomic<uint64_t> max_poll_us{0};
+    std::atomic<uint64_t> total_polls{0};
+    auto reader_loop = [&] {
+        uint64_t last_gen = 0, last_rep = 0;
+        while (!stop.load(std::memory_order_acquire)) {
+            const auto t0 = std::chrono::steady_clock::now();
+            const uint64_t gen = runner.generation();
+            const auto c = runner.counts();
+            const uint64_t rep = runner.report_number();
+            const auto dt = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
+            uint64_t prev_max = max_poll_us.load(std::memory_order_relaxed);
+            while (dt > prev_max && !max_poll_us.compare_exchange_weak(prev_max, dt, std::memory_order_relaxed)) {}
+            total_polls.fetch_add(1, std::memory_order_relaxed);
+            if (gen < last_gen || rep < last_rep) non_mono.store(true, std::memory_order_relaxed);
+            last_gen = gen;
+            last_rep = rep;
+            const bool valid =
+                (c.edits == exp_edits_0 && c.conflicts == 4) ||
+                (c.edits == exp_edits_A && c.conflicts == 3) ||
+                (c.edits == exp_edits_B && c.conflicts == 6);
+            if (!valid || c.failed) torn.store(true, std::memory_order_relaxed);
+            std::string v;
+            runner.read(2, "items", "game:plank", "maxStack", &v);
+            (void)runner.winner_of({"items", "game:plank", "maxStack"});
+        }
+    };
+    std::thread r1(reader_loop), r2(reader_loop);
+    for (int i = 0; i < 12; ++i) live.report(i % 2 == 0 ? largeA : largeB, i % 4 == 0);
+    stop.store(true, std::memory_order_release);
+    r1.join();
+    r2.join();
+    writer.wait_idle();
+    check(!torn.load(), "counts() snapshots never tear across concurrent large publishes");
+    check(!non_mono.load(), "generation() and report_number() stay monotonic across concurrent publishes");
+    check(total_polls.load() > 100, "world-thread readers completed high-rate lock-free polls (" +
+                                        std::to_string(total_polls.load()) + ")");
+    check(max_poll_us.load() < 50000, "lock-free status polls stayed well below 50 ms even under heavy publish load (max " +
+                                          std::to_string(max_poll_us.load()) + " us)");
+}
+
+// KR-4VGP: concurrent publish() + write_live_report() + report_json() + read()/select()/winner_of() +
+// set_hook_lines() + declared::Host on_recomposed republish preserve game_texts, game_texts refusals,
+// saves_json (with deduplicated save logs), and counts with zero races.
+void concurrent_publish_report_and_reads_parity(const std::string& dir) {
+    TreeView view = world();
+    Files files;
+    std::mutex files_mu;
+    declared::Host decl_host;
+    std::vector<std::string> decl_errs;
+    const json decl_doc = {
+        {"registrySchema", 1}, {"registry", "bigmod:stats"}, {"declaredBy", "bigmod"}, {"backend", "binder"},
+        {"version", "1.0.0"}, {"doc", "Bigmod stats."}, {"applies", "now"},
+        {"fields", {{"power", {{"type", "int"}, {"min", 0}, {"max", 1000}, {"ops", "number"}, {"default", 10}}}}}};
+    check(decl_host.declare(decl_doc, "bigmod", "registries/stats.json", 10, false, generated_schema(), &decl_errs) &&
+              decl_errs.empty(),
+          "declared binder registry registered cleanly" + (decl_errs.empty() ? std::string() : (": " + decl_errs.front())));
+
+    ReportWriter writer;
+    auto env = env_of(&view, &files, dir, &sections);
+    env.declared = &decl_host;
+    env.write_report = [&](const std::string& t) {
+        std::lock_guard lk(files_mu);
+        files.report = t;
+        return true;
+    };
+    env.write_data = [&](const std::string& rel, const std::string& t) {
+        std::lock_guard lk(files_mu);
+        files.data[rel] = t;
+        return true;
+    };
+    env.read_data = [&](const std::string& rel) -> std::optional<std::string> {
+        std::lock_guard lk(files_mu);
+        const auto it = files.data.find(rel);
+        return it == files.data.end() ? std::nullopt : std::optional<std::string>(it->second);
+    };
+    env.log = [&](int level, const std::string& l) {
+        std::lock_guard lk(files_mu);
+        files.log.push_back(std::to_string(level) + " " + l);
+    };
+    env.post_report = [&](std::function<void()> fn) { writer.post(std::move(fn)); };
+
+    stage::Runner runner(std::move(env));
+    stage::LiveHandoff live;
+    Result reconciled_start;
+    runner.set_live([&](const stage::LiveHandoff& h) {
+        live = h;
+        reconciled_start = *h.result;
+        // Simulate hand_game_texts reconciliation during installing_live == true: sets canonical game_texts + refusal.
+        GameTexts gt;
+        gt.texts["name"]["en"] = "Oak Plank";
+        gt.mods.push_back("bigmod");
+        reconciled_start.game_texts[{"items", "game:plank"}] = gt;
+        Refusal gtr;
+        gtr.mod = "late";
+        gtr.source = "content/x.json";
+        gtr.stage = Stage::Alter;
+        gtr.registry = "items";
+        gtr.id = "game:material_t1_wood_logs";
+        gtr.field = "game_texts";
+        gtr.reason = "game text slot refused at handoff";
+        reconciled_start.refused.push_back(gtr);
+        h.report(reconciled_start, false);
+    });
+    runner.run({});
+    runner.finish({});
+    writer.wait_idle();
+
+    auto make_variant = [&](int stack_val, const std::string& winner_mod) {
+        Result r = reconciled_start;
+        // Inject bogus game_texts + bogus game_texts refusal to verify publish() always enforces the GameStart snapshot.
+        r.game_texts.clear();
+        GameTexts bogus;
+        bogus.texts["name"]["en"] = "BOGUS OVERWRITE";
+        bogus.mods.push_back("evil");
+        r.game_texts[{"items", "game:plank"}] = bogus;
+        std::erase_if(r.refused, [](const Refusal& x) { return x.field == "game_texts"; });
+        auto& plank = r.fields[{"items", "game:plank", "maxStack"}];
+        plank.base = Value::integer(20);
+        plank.result = Value::integer(stack_val);  // < 20 triggers saves::notes (stackCut)
+        plank.winner = winner_mod;
+        plank.chain.clear();
+        ChainRow c;
+        c.kind = WriterKind::Registry;
+        c.mod = winner_mod;
+        c.who = winner_mod;
+        c.source = "content/live.json";
+        c.op.set = true;
+        c.op.value = Value::integer(stack_val);
+        c.after = Value::integer(stack_val);
+        plank.chain.push_back(std::move(c));
+        return r;
+    };
+    const Result varA = make_variant(5, "bigmod");
+    const Result varB = make_variant(8, "late");
+    const uint32_t expected_refused = static_cast<uint32_t>(refusal_count(reconciled_start.refused));
+
+    std::atomic<bool> stop{false};
+    std::atomic<bool> bad{false};
+    std::string first_err;
+    std::mutex err_mu;
+    auto fail_with = [&](const std::string& msg) {
+        bad.store(true, std::memory_order_relaxed);
+        std::lock_guard lk(err_mu);
+        if (first_err.empty()) first_err = msg;
+    };
+
+    // Thread 1: alternates live.report() and live.changed()
+    std::thread t_pub([&] {
+        for (int i = 0; i < 40; ++i) {
+            if (i % 3 == 0) live.changed(i % 2 == 0 ? varA : varB, true);
+            else live.report(i % 2 == 0 ? varA : varB, i % 5 == 0);
+        }
+    });
+    // Thread 2: hammers lock-free status queries
+    std::thread t_status([&] {
+        uint64_t last_gen = 0, last_rep = 0;
+        while (!stop.load(std::memory_order_acquire)) {
+            const uint64_t g_now = runner.generation();
+            const auto c = runner.counts();
+            const uint64_t r_now = runner.report_number();
+            if (g_now < last_gen) fail_with("generation decreased");
+            if (r_now < last_rep) fail_with("report_number decreased");
+            if (c.refused != expected_refused) fail_with("refused count lost game_texts refusal: " + std::to_string(c.refused));
+            last_gen = g_now;
+            last_rep = r_now;
+        }
+    });
+    // Thread 3: concurrent report_json(), read(), select(), winner_of()
+    std::thread t_read([&] {
+        while (!stop.load(std::memory_order_acquire)) {
+            std::string rep, val, ids;
+            if (runner.report_json(&rep) != KILN_OK || rep.empty()) {
+                fail_with("report_json failed");
+                break;
+            }
+            if (rep.find("Oak Plank") == std::string::npos || rep.find("BOGUS OVERWRITE") != std::string::npos) {
+                fail_with("report_json lost game_texts parity");
+                break;
+            }
+            if (rep.find("game text slot refused at handoff") == std::string::npos) {
+                fail_with("report_json lost game_texts refusal");
+                break;
+            }
+            if (runner.read(2, "items", "game:plank", "maxStack", &val) != KILN_OK ||
+                (val != "160" && val != "5" && val != "8")) {
+                fail_with("unexpected plank maxStack: " + val);
+                break;
+            }
+            if (runner.select(2, "items", "\"*\"", &ids) != KILN_OK || ids.find("game:plank") == std::string::npos) {
+                fail_with("select failed: " + ids);
+                break;
+            }
+            const std::string w = runner.winner_of({"items", "game:plank", "maxStack"});
+            if (w != "late" && w != "bigmod") {
+                fail_with("unexpected winner: " + w);
+                break;
+            }
+        }
+    });
+    // Thread 4: concurrent set_hook_lines() + declared::Host::provide() triggering on_recomposed republish()
+    std::thread t_hooks_decl([&] {
+        const Line hl{LineKind::Overridden, {"items", "game:plank", "maxStack"}, "hook1", "hook2", "concurrent hook", Certainty::Certain};
+        for (int i = 0; i < 30; ++i) {
+            runner.set_hook_lines(i % 2 == 0 ? std::vector<Line>{hl} : std::vector<Line>{});
+            std::string why;
+            if (!decl_host.provide("bigmod:stats", "bigmod", false, {{"bigmod:hero", {{"power", 10 + i}}}}, &why))
+                fail_with("declared provide failed: " + why);
+        }
+    });
+
+    t_pub.join();
+    t_hooks_decl.join();
+    stop.store(true, std::memory_order_release);
+    t_status.join();
+    t_read.join();
+    writer.wait_idle();
+
+    check(!bad.load(), "concurrent publish/report/read/hooks/declared parity: " + first_err);
+
+    // Final report_json and written file must both hold intact game_texts, game_texts refusal, and saves notes.
+    std::string final_rep;
+    check(runner.report_json(&final_rep) == KILN_OK, "final report_json succeeds");
+    const json parsed = json::parse(final_rep);
+    check(parsed.contains("saves") && parsed["saves"].is_array() && !parsed["saves"].empty(),
+          "final report includes saves notes");
+    check(final_rep.find("Oak Plank") != std::string::npos && final_rep.find("BOGUS OVERWRITE") == std::string::npos,
+          "final report preserves reconciled game_texts");
+    check(final_rep.find("game text slot refused at handoff") != std::string::npos,
+          "final report preserves game_texts refusal");
+    {
+        std::lock_guard lk(files_mu);
+        check(!files.report.empty() && files.report.find("Oak Plank") != std::string::npos &&
+                  files.report.find("\"saves\"") != std::string::npos,
+              "written state/registry.json matches final parity");
+        // Verify each distinct saves log line was deduplicated (logged once even across 40+ publishes).
+        std::map<std::string, int> save_line_counts;
+        for (const std::string& l : files.log)
+            if (l.find("registry: saves:") != std::string::npos) ++save_line_counts[l];
+        check(!save_line_counts.empty(), "at least one saves note was logged");
+        for (const auto& [line, n] : save_line_counts)
+            check(n == 1, "saves log line logged exactly once (got " + std::to_string(n) + "): " + line);
+    }
+}
+
+// KR-4VGP R1 audit: installing_live is armed BEFORE Phase::Start is published (blocking prepare_live during the
+// write_report -> live_() handoff window), and LiveHandoff's raw ids/nums/old/decoded pointers stay pinned and
+// immutable even after deferred prepare_live() installs the full base.
+void handoff_maps_pinned_and_prepare_blocked_until_handoff_done(const std::string& dir) {
+    TreeView view = world();
+    Files files = warm_id_table(dir);
+    auto env = env_of(&view, &files, dir, &no_sections);
+    env.prepare_live = true;
+    std::unique_ptr<stage::Runner> runner;
+    KilnResult during_write = KILN_OK;
+    bool checked_write_window = false;
+    auto orig_write = env.write_report;
+    env.write_report = [&](const std::string& t) {
+        if (!checked_write_window && runner) {
+            checked_write_window = true;
+            std::string v;
+            // Inside write_report(), phase_ is already Phase::Start, BEFORE live_() has run:
+            // prepare_live() MUST fail closed until live_() finishes so handoff maps cannot race or tear.
+            std::thread reader([&] { during_write = runner->read(0, "items", "game:material_t1_wood_logs", "maxStack", &v); });
+            reader.join();
+        }
+        return orig_write(t);
+    };
+    runner = std::make_unique<stage::Runner>(std::move(env));
+    stage::LiveHandoff live;
+    runner->set_live([&](const stage::LiveHandoff& h) { live = h; });
+    runner->run({});
+    runner->finish({});
+    check(checked_write_window && during_write == KILN_ERR_UNAVAILABLE,
+          "prepare_live is blocked during write_report before live_() completes");
+    check(live.ids && live.nums && live.old && live.decoded && live.ids->empty() && live.decoded->empty(),
+          "deferred handoff maps start empty");
+    stage::LiveData full;
+    std::string why;
+    check(live.prepare && live.prepare(&full, &why) && !full.ids.empty() && !full.decoded.empty(),
+          "deferred prepare_live succeeds after handoff: " + why);
+    check(live.ids->empty() && live.nums->empty() && live.decoded->empty() && live.base->registries.empty(),
+          "retained LiveHandoff raw pointers stay pinned and immutable after prepare_live");
+}
+
+// KR-4VGP R1 audit: destroying Runner while declared::Host::provide() fires on_recomposed -> publish()
+// synchronizes cleanly via RepublishGate with zero use-after-free or data races.
+void republish_gate_safe_during_runner_shutdown(const std::string& dir) {
+    TreeView view = world();
+    Files files;
+    std::mutex files_mu;
+    declared::Host decl_host;
+    std::vector<std::string> decl_errs;
+    const json decl_doc = {
+        {"registrySchema", 1}, {"registry", "bigmod:gate"}, {"declaredBy", "bigmod"}, {"backend", "binder"},
+        {"version", "1.0.0"}, {"doc", "Shutdown gate test."}, {"applies", "now"},
+        {"fields", {{"power", {{"type", "int"}, {"min", 0}, {"max", 1000}, {"ops", "number"}, {"default", 10}}}}}};
+    check(decl_host.declare(decl_doc, "bigmod", "registries/gate.json", 11, false, generated_schema(), &decl_errs) &&
+              decl_errs.empty(),
+          "declared gate test registry registered");
+
+    auto env = env_of(&view, &files, dir, &sections);
+    env.declared = &decl_host;
+    env.write_report = [&](const std::string& t) {
+        std::lock_guard lk(files_mu);
+        files.report = t;
+        return true;
+    };
+    env.write_data = [&](const std::string& rel, const std::string& t) {
+        std::lock_guard lk(files_mu);
+        files.data[rel] = t;
+        return true;
+    };
+    env.read_data = [&](const std::string& rel) -> std::optional<std::string> {
+        std::lock_guard lk(files_mu);
+        const auto it = files.data.find(rel);
+        return it == files.data.end() ? std::nullopt : std::optional<std::string>(it->second);
+    };
+    env.log = [&](int level, const std::string& l) {
+        std::lock_guard lk(files_mu);
+        files.log.push_back(std::to_string(level) + " " + l);
+    };
+
+    auto runner = std::make_unique<stage::Runner>(std::move(env));
+    runner->run({});
+    runner->finish({});
+
+    std::atomic<bool> started{false};
+    std::atomic<bool> stop{false};
+    std::atomic<bool> failed{false};
+    std::thread provider([&] {
+        int v = 1;
+        while (!stop.load(std::memory_order_acquire)) {
+            std::string why;
+            if (!decl_host.provide("bigmod:gate", "bigmod", false, {{"bigmod:hero", {{"power", (v++ % 500) + 1}}}}, &why)) {
+                failed.store(true, std::memory_order_relaxed);
+                break;
+            }
+            started.store(true, std::memory_order_release);
+        }
+    });
+    while (!started.load(std::memory_order_acquire)) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    // Destroy Runner while provider is actively firing on_recomposed -> publish().
+    runner.reset();
+    // Let provider run several more recomposes after Runner is gone.
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    stop.store(true, std::memory_order_release);
+    provider.join();
+    check(!failed.load(), "declared::Host::provide stayed clean across concurrent Runner destruction");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1746,7 +2271,11 @@ int main(int argc, char** argv) {
         {"P2 stage_cross_revoke", [&] { stage_cross_removal(dir, true); }},
         {"P2 stage_self_unsubscribe", [&] { stage_self_unsubscribe(dir); }},
         {"P2 core_dead_admission_all", [&] { core_dead_admission_all(dir); }},
-        {"P2 cancelled_turn_keeps_other_owner_refusal", [&] { cancelled_turn_keeps_other_owner_refusal(dir); }}};
+        {"P2 cancelled_turn_keeps_other_owner_refusal", [&] { cancelled_turn_keeps_other_owner_refusal(dir); }},
+        {"KR-4VGP publish_never_blocks_world_thread_queries", [&] { publish_never_blocks_world_thread_queries(dir); }},
+        {"KR-4VGP concurrent_publish_report_and_reads_parity", [&] { concurrent_publish_report_and_reads_parity(dir); }},
+        {"KR-4VGP handoff_maps_pinned_and_prepare_blocked_until_handoff_done", [&] { handoff_maps_pinned_and_prepare_blocked_until_handoff_done(dir); }},
+        {"KR-4VGP republish_gate_safe_during_runner_shutdown", [&] { republish_gate_safe_during_runner_shutdown(dir); }}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();
