@@ -228,4 +228,34 @@ public sealed class InstanceReviewTests : IDisposable
         Assert.Equal(3, _h.Count(_h.World.At(player, 2)));
         Assert.Equal(2, _h.Parked().Count(p => p.State == ParkedState.SetAside));
     }
+
+    [Fact]
+    public void ReusedPlayerSlotAcrossThreeVisitsDoesNotLeakPriorVisitStatesIntoAlt()
+    {
+        var w = _h.World;
+        var p1 = w.Join(Hero);
+        _h.Tag(w.Give(p1, 0, Sword), 7);
+        _h.Tick();
+        _h.Save(1);
+        w.SendCharacter(p1);
+        w.Leave(p1);
+        _h.Tick();
+
+        // Visit 2 reuses the exact same player entity slot in the same server session.
+        var p2 = w.Join(Hero, reuseId: p1);
+        _h.Tick();
+        var entry = Assert.Single(Store.Instances.Holders, h => h.Key.Character == Hero);
+        Assert.Single(entry.States);
+        Assert.Equal(7, _h.Count(w.At(p2, 0)));
+
+        // Visit 2 leaves cleanly and Visit 3 rejoins on the same slot: must not hit Vouch.Ambiguous from Visit 1's states.
+        w.SendCharacter(p2);
+        w.Leave(p2);
+        _h.Tick();
+        var p3 = w.Join(Hero, reuseId: p1);
+        _h.Tick();
+        Assert.Equal(7, _h.Count(w.At(p3, 0)));
+        Assert.Empty(_h.Parked());
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+    }
 }

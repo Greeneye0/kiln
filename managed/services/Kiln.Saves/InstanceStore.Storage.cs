@@ -39,8 +39,8 @@ internal sealed partial class InstanceStore
             if (certain)
             {
                 var id = JoinIdBase | (++entry.Joins & ~JoinIdBase);
-                entry.Witness[id] = new Witness(whole.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), true);
-                AddState(entry, id, player, whole);
+                entry.Witness[id] = new Witness(whole.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), true, ++entry.WitnessOrder);
+                AddState(entry, id, player, whole, visit: entry.Bound == player ? entry.BoundVisit : 0);
                 foreach (var item in whole)
                     if (LiveOf(item.Ref) is { } observed)
                     {
@@ -82,9 +82,11 @@ internal sealed partial class InstanceStore
         _housekeeping++;
         try
         {
+            var wasBound = entry.IsBound && entry.Bound == player && entry.Matched;
+            var prevVisit = entry.BoundVisit;
             entry.Matched = false;
             if (w.Holder(player) is { Kind: HolderKind.Player } identity && identity.Character == character)
-                TryBindPlayer(w, entry, player, identity.Visit);
+                TryBindPlayer(w, entry, player, identity.Visit, midVisit: wasBound && prevVisit == identity.Visit);
         }
         catch (KilnUnavailableException)
         {

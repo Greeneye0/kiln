@@ -1440,6 +1440,107 @@ public sealed class InstanceMatcherTests
         Assert.Equal(MatchKind.SetAside,
             InstanceMatcher.Match([staleJoinRingRec], staleJoinRingStates, [I(257, Ring), I(258, Ring), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
 
+        // 3c. Reverse cross-domain without explicit Witness.Order: stale r.Seen from Save 1 (< JoinIdBase) while a
+        //     newer JoinIdBase | 2 witness (e.g. mid-visit StorageParked/StorageRestored) moved the item into storage
+        //     (1025). Without Order, cross-domain ids cannot prove JoinIdBase | 2 is older, so Vouched must defer and
+        //     PossibleFiles must keep JoinIdBase | 2 (never attach to a look-alike).
+        const uint join2 = InstanceMatcher.JoinIdBase | 2u;
+        var staleSaveVsJoin2States = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)),
+            [join2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)),
+        };
+        var staleSaveVsJoin2Rec = new MatchRecord(11, lantern.Stable, 1, Alt: [(join2, 1025)]);
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(staleSaveVsJoin2Rec, staleSaveVsJoin2States, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSaveVsJoin2Rec], staleSaveVsJoin2States, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSaveVsJoin2Rec], staleSaveVsJoin2States, [I(10, Sword), I(11, lantern)], null, true, false, parkedAll)[0].Kind);
+
+        var staleSaveVsJoin2Rings = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (257, Ring), (258, Ring), (1024, bow)),
+            [join2] = Saw(true, (258, Ring), (1024, bow), (1025, Ring)),
+        };
+        var staleSaveVsJoin2RingRec = new MatchRecord(257, Ring.Stable, 1, Alt: [(join2, 1025)]);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSaveVsJoin2RingRec], staleSaveVsJoin2Rings, [I(257, Ring), I(258, Ring), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        // 3d. Exact chronological ordering with Witness.Order across interleaved saves (< JoinIdBase) and join/storage
+        //     witnesses (>= JoinIdBase):
+        //     - Save 1 (Order=1) -> mid-visit StorageParked JoinIdBase | 2 (Order=2): moving Ring1 from storage 1024 to
+        //       backpack 11 (or storage 1024 -> 1025) before JoinIdBase | 2 must attach BOTH twin rings cleanly on
+        //       exact rejoin (Save 1 is older, not newer!).
+        var orderedMoveOutStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (12, Ring), (1024, Ring)) with { Order = 1 },
+            [join2] = Saw(true, (10, Sword), (11, Ring), (12, Ring)) with { Order = 2 },
+        };
+        MatchRecord[] orderedMoveOutRecs =
+        [
+            new(11, Ring.Stable, join2, Alt: [(1, 1024)]),
+            new(12, Ring.Stable, join2, Alt: [(1, 12)]),
+        ];
+        Assert.All(InstanceMatcher.Match(orderedMoveOutRecs, orderedMoveOutStates,
+                [I(10, Sword), I(11, Ring), I(12, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
+        var orderedMoveIntoStorageStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (257, Ring), (1025, Ring)) with { Order = 1 },
+            [join2] = Saw(true, (10, Sword), (1024, Ring), (1025, Ring)) with { Order = 2 },
+        };
+        MatchRecord[] orderedMoveIntoStorageRecs =
+        [
+            new(1024, Ring.Stable, join2, Alt: [(1, 257)]),
+            new(1025, Ring.Stable, join2, Alt: [(1, 1025)]),
+        ];
+        Assert.All(InstanceMatcher.Match(orderedMoveIntoStorageRecs, orderedMoveIntoStorageStates,
+                [I(10, Sword), I(1024, Ring), I(1025, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
+        //     - PossibleFiles with Witness.Order drops older Save 1 (Order=1, had twin) when newer JoinIdBase | 2
+        //       (Order=2, twin & bow dropped) matches live items (otherwise R8's IsNewerObservation(1, join2)=true kept Save 1).
+        var orderedDroppedTwinStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, Ring), (1024, bow), (1025, Ring)) with { Order = 1 },
+            [join2] = Saw(true, (10, Helm), (1025, Ring)) with { Order = 2 },
+        };
+        var orderedDroppedTwinRec = new MatchRecord(1025, Ring.Stable, join2, Alt: [(1, 1025)]);
+        Assert.Equal([join2],
+            InstanceMatcher.PossibleFiles(orderedDroppedTwinRec, orderedDroppedTwinStates,
+                [I(10, Helm), I(1025, Ring)], asMade: true, world: false, ordBand0).Select(o => o.Seen).ToArray());
+        Assert.Equal(MatchKind.AttachExact,
+            InstanceMatcher.Match([orderedDroppedTwinRec], orderedDroppedTwinStates,
+                [I(10, Helm), I(1025, Ring)], null, true, false, ordBand0)[0].Kind);
+
+        //     - Reverse with Witness.Order: stale Save 1 (Order=1) vs newer JoinIdBase | 2 (Order=2) still defers and
+        //       sets aside; normal JoinIdBase | 1 (Order=1) -> Save 1 (Order=2) attaches both moved-out twins cleanly.
+        var orderedStaleSaveStates = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (11, lantern), (1024, bow)) with { Order = 1 },
+            [join2] = Saw(true, (10, Sword), (11, Helm), (12, lantern), (1024, bow), (1025, lantern)) with { Order = 2 },
+        };
+        Assert.Equal(Vouch.No,
+            InstanceMatcher.Vouched(staleSaveVsJoin2Rec, orderedStaleSaveStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, false, ordBand0).Kind);
+        Assert.Equal(MatchKind.SetAside,
+            InstanceMatcher.Match([staleSaveVsJoin2Rec], orderedStaleSaveStates, [I(10, Sword), I(11, lantern), I(1024, bow)], null, true, false, ordBand0)[0].Kind);
+
+        var orderedJoinThenSaveStates = new Dictionary<uint, Witness>
+        {
+            [join1] = Saw(true, (10, Sword), (1024, Ring), (1026, Ring)) with { Order = 1 },
+            [1] = Saw(true, (10, Sword), (11, Ring), (12, Ring)) with { Order = 2 },
+        };
+        MatchRecord[] orderedJoinThenSaveRecs =
+        [
+            new(11, Ring.Stable, 1, Alt: [(join1, 1024)]),
+            new(12, Ring.Stable, 1, Alt: [(join1, 1026)]),
+        ];
+        Assert.All(InstanceMatcher.Match(orderedJoinThenSaveRecs, orderedJoinThenSaveStates,
+                [I(10, Sword), I(11, Ring), I(12, Ring)], null, true, false, ordBand0),
+            x => Assert.Equal(MatchKind.AttachExact, x.Kind));
+
         // 4. Blind/unlisted save involving storage must never attach via Rule 2 (active band shrink, cross-domain
         //    vanilla look-alike, partner temp return, or vanilla blind save with storage look-alike).
         var blindStorageStates = new Dictionary<uint, Witness> { [1] = Saw(true, (10, Sword), (1024, lantern)) };

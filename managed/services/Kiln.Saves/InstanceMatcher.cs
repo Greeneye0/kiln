@@ -13,7 +13,7 @@ internal readonly record struct WitnessEntry(int Slot, InstanceFields Fields);
 /// <param name="Entries">Every item entity of the holder then, with or without data.</param>
 /// <param name="Settled">Read where no simulation step could follow before the game's snapshot (the snapshot staging, or
 /// a shutdown save). Only a settled observation can vouch that the holder was saved as Kiln read it.</param>
-internal sealed record Witness(IReadOnlyList<WitnessEntry> Entries, bool Settled);
+internal sealed record Witness(IReadOnlyList<WitnessEntry> Entries, bool Settled, ulong Order = 0);
 
 /// <summary>A saved record as the matcher sees it.</summary>
 /// <param name="Slot">The flat slot it was saved at.</param>
@@ -570,14 +570,23 @@ internal static class InstanceMatcher
     private static bool IsSettledFor(uint obsId, Witness w, StableFingerprint stable) =>
         w.Settled && (obsId < JoinIdBase || !HasCrossGroup(w.Entries, stable));
 
-    private static bool IsNewerObservation(uint candidate, uint baseline)
+    /// <summary>Whether <paramref name="candidate"/> may be strictly newer than <paramref name="baseline"/>.
+    /// When both witnesses carry a monotonic per-holder <see cref="Witness.Order"/>, ordering is exact even across
+    /// interleaved world saves (&lt; <see cref="JoinIdBase"/>) and join/storage witnesses (&gt;= <see cref="JoinIdBase"/>).
+    /// Without explicit order (legacy saves or unordered unit witnesses), same-domain ids compare numerically, and
+    /// cross-domain pairs return <c>true</c> because save generations and join/storage ids are independent counters
+    /// and cannot prove one precedes the other.</summary>
+    private static bool IsNewerObservation(uint candidate, uint baseline, IReadOnlyDictionary<uint, Witness> witnesses)
     {
         if (candidate == 0) return false;
         if (baseline == 0) return true;
+        if (candidate == baseline) return false;
+        if (witnesses.TryGetValue(candidate, out var cw) && cw.Order > 0 &&
+            witnesses.TryGetValue(baseline, out var bw) && bw.Order > 0)
+            return cw.Order > bw.Order;
         var candJoin = candidate >= JoinIdBase;
         var baseJoin = baseline >= JoinIdBase;
-        // Within a visit, join states (JoinIdBase | n) precede subsequent save generations (< JoinIdBase).
-        return candJoin == baseJoin ? candidate > baseline : baseJoin;
+        return candJoin != baseJoin || candidate > baseline;
     }
 
     /// <summary>Whether the live items in storage link group <paramref name="group"/> could have materialized from
@@ -661,7 +670,7 @@ internal static class InstanceMatcher
             // storage band, we cannot inspect that band to prove the item is not still parked there.
             if (activeStorageGroups is not null &&
                 ((r.Slot >= 0 && !Observable(r.Slot)) ||
-                 obs.Any(o => o.Slot >= 0 && !Observable(o.Slot) && IsNewerObservation(o.Seen, seen))))
+                 obs.Any(o => o.Slot >= 0 && !Observable(o.Slot) && IsNewerObservation(o.Seen, seen, witnesses))))
                 return (Vouch.No, -1, "");
             // An unwitnessed latest storage slot (Seen == 0) is absent from obs; matching an older witness cannot
             // prove the item did not stay in (or get lost from) storage while a look-alike took the older slot.
@@ -681,7 +690,7 @@ internal static class InstanceMatcher
                 // older vanilla state matching now cannot rule out that the item remained parked/overflowed in storage
                 // while a look-alike took the vanilla slot.
                 if (LoadOrder.IsStorageSlot(r.Slot) ||
-                    obs.Any(o => LoadOrder.IsStorageSlot(o.Slot) && IsNewerObservation(o.Seen, seen)))
+                    obs.Any(o => LoadOrder.IsStorageSlot(o.Slot) && IsNewerObservation(o.Seen, seen, witnesses)))
                     return (Vouch.No, -1, "");
                 // An unloaded/parked storage band holding a look-alike at a matching state cannot be proved unswapped.
                 if (activeStorageGroups is not null &&
@@ -701,7 +710,7 @@ internal static class InstanceMatcher
                 // If the record's latest saved slot (or a strictly newer observation in Alt) differs from the vouched
                 // storage slot, defer to Rule 2 rather than vouching an older storage slot that could now hold a
                 // look-alike (e.g. after band shrink/overflow or storage rollback).
-                if (r.Slot != target || obs.Any(o => o.Slot >= 0 && o.Slot != target && IsNewerObservation(o.Seen, seen)))
+                if (r.Slot != target || obs.Any(o => o.Slot >= 0 && o.Slot != target && IsNewerObservation(o.Seen, seen, witnesses)))
                     return (Vouch.No, -1, "");
                 if (activeStorageGroups is not null &&
                     (storageSame.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable)) ||
@@ -818,7 +827,7 @@ internal static class InstanceMatcher
             var latestSeen = r.Seen;
             var storagePossible = all.Where(o => !IsSettledFor(o.Seen, witnesses[o.Seen], stable)
                 || o.Seen == latestSeen
-                || IsNewerObservation(o.Seen, latestSeen)
+                || IsNewerObservation(o.Seen, latestSeen, witnesses)
                 || SameFiltered(witnesses[o.Seen].Entries, items, static s => !LoadOrder.IsStorageSlot(s))
                 || itemGroups.Any(group => SameFiltered(witnesses[o.Seen].Entries, items,
                     s => LoadOrder.LinkGroup(s) == group))

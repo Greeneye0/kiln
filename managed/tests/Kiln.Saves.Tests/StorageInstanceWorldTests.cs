@@ -310,4 +310,94 @@ public sealed class StorageInstanceWorldTests
         h.Tick();
         Assert.Equal(InstanceMatch.Moved, Assert.Single(h.Of<InstanceDataRestoredEvent>()).Match);
     }
+
+    [Fact]
+    public void Mid_visit_storage_park_after_save_preserves_witness_order_and_reattaches_twins()
+    {
+        // End-to-end persistence test: Save 1 (< JoinIdBase) has Ring1 in Band 0 (1024) and Ring2 in backpack (12).
+        // Player moves Ring1 to backpack (11), then a second storage band parks via StorageParked, allocating a newer
+        // JoinIdBase | 2 witness AFTER Save 1. After saving and restarting, Witness.Order round-trips through JSON so
+        // IsNewerObservation knows Save 1 is older than JoinIdBase | 2 and both twin rings attach via Rule 1.
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        var ring = Rec.Of(Rec.Ring, level: 25, perksAvailable: 3, perksUnlocked: 3);
+        var bow = Rec.Of(Rec.Bow, level: 5);
+        using var h = new InstanceHarness();
+        h.World.PlayerLoaderWornFirst = true;
+        var player = h.World.Join(InstanceHarness.Hero);
+        h.World.Give(player, 10, sword);
+        var band0 = h.World.Chest(Guid.NewGuid(), default);
+        var band1 = h.World.Chest(Guid.NewGuid(), default);
+        var b1Item = h.World.Give(band1, 0, bow);
+        var band1Visible = true;
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band0 ? new(player, PlayerStorageStore.BandBase + p.FlatSlot)
+                : p.Holder == band1 ? new(player, PlayerStorageStore.BandBase + 128 + p.FlatSlot)
+                : p,
+            p => p == player ? (band1Visible ? [player, band0, band1] : [player, band0]) : [p],
+            _ => true);
+        h.Tick();
+        var r2 = h.World.Give(player, 12, ring);
+        var r1 = h.World.Give(band0, 0, ring);
+        h.Tag(r1, 11);
+        h.Tag(r2, 22);
+        h.Save(1);
+
+        // Move Ring1 out of Band 0 into backpack slot 11 alongside Ring2 (slot 12), then park Band 1 mid-visit.
+        h.World.Move(r1, player, 11);
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, player, band1, PlayerStorageStore.BandBase + 128, "mod:extra");
+        band1Visible = false;
+        h.World.Destroy(b1Item);
+        h.World.Holders.Remove(band1.Value);
+
+        // Player leaves cleanly so Ring1 and Ring2 park with Seen = JoinIdBase | 2 and Alt containing older Save 1.
+        h.World.SendCharacter(player);
+        h.World.Leave(player);
+        h.Tick();
+        h.Save(2);
+        var snap = h.World.SaveGame();
+
+        // Restart from generation 2 (loading persisted Witness.Order) and rejoin with Band 0 empty & active.
+        var world2 = FakeInstanceWorld.Load(snap, firstId: 15000);
+        world2.PlayerLoaderWornFirst = true;
+        var p2 = world2.Join(InstanceHarness.Hero);
+        var band0Next = world2.Chest(Guid.NewGuid(), default);
+        h.Restart(2, world2, tick: false);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(world2,
+            p => p.Holder == band0Next ? new(p2, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p2 ? [p2, band0Next] : [p], _ => true);
+        h.Events.Clear();
+        h.Tick();
+
+        Assert.Equal(11, h.Count(world2.At(p2, 11)));
+        Assert.Equal(22, h.Count(world2.At(p2, 12)));
+        Assert.Empty(h.Parked());
+        Assert.Empty(h.Of<InstanceDataLostEvent>());
+        Assert.Equal(2, h.Of<InstanceDataRestoredEvent>().Count(e => e.Match == InstanceMatch.Exact));
+    }
+
+    [Fact]
+    public void Mid_visit_storage_restore_after_full_state_window_keeps_new_state_and_blind_save()
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        using var h = new InstanceHarness();
+        var player = h.World.Join(InstanceHarness.Hero);
+        var s = h.World.Give(player, 0, sword);
+        var holder = h.World.Chest(Guid.NewGuid(), default);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == holder ? new(player, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == player ? [player, holder] : [p], _ => true);
+        h.Tag(s, 5);
+        h.Tick();
+        for (uint g = 1; g <= 4; g++) h.Save(g);
+        // Save 5 is blind mid-visit (inventory list unreadable while player is already playing).
+        h.World.Unreadable.Add(player.Value);
+        h.Save(5);
+        h.World.Unreadable.Clear();
+
+        InstanceHarness.Store.Instances.StorageRestored(InstanceHarness.Hero, player);
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        Assert.Equal(InstanceStore.PlayerStatesKept, entry.States.Count);
+        Assert.True(entry.States[^1].Id >= InstanceStore.JoinIdBase);
+        Assert.Contains(entry.States, st => st.Id == 5 && st.SlotOf is null);
+    }
 }

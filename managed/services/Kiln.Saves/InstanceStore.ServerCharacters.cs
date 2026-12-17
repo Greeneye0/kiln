@@ -167,7 +167,7 @@ internal sealed partial class InstanceStore
                 Alt = r.Alt?.Select(a => (a.Seen, At(a.Slot))).ToArray(),
             }).ToArray();
             var history = witnesses.ToDictionary(p => p.Key,
-                p => new Witness(p.Value.Entries.Where(e => Kept(e.Slot)).ToArray(), p.Value.Settled));
+                p => new Witness(p.Value.Entries.Where(e => Kept(e.Slot)).ToArray(), p.Value.Settled, p.Value.Order));
             var indices = Enumerable.Range(0, items.Length).Where(i => Kept(items[i].Slot)).ToArray();
             var retained = indices.Select(i => items[i]).ToArray();
             var replacements = items.Where(i => !Kept(i.Slot)).Select(i => i.Fields.Stable).ToHashSet();
