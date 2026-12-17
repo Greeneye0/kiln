@@ -21,6 +21,8 @@ public sealed unsafe class GameDataMissingTests : FakeTableTest
 
     private static string _definitions = "[]";
     private static int _definitionsCalls;
+    private static int _definitionsRc = ContentNative.Ok;
+    private static Action? _onDefinitions;
     private static byte _ready = 1;
     private static ulong _generation = 1;
     private static uint _packs = 1, _changed;
@@ -40,6 +42,8 @@ public sealed unsafe class GameDataMissingTests : FakeTableTest
 
         _definitions = "[]";
         _definitionsCalls = 0;
+        _definitionsRc = ContentNative.Ok;
+        _onDefinitions = null;
         _ready = 1;
         _generation = 1;
         _packs = 1;
@@ -92,6 +96,8 @@ public sealed unsafe class GameDataMissingTests : FakeTableTest
 
     public override void Dispose()
     {
+        _definitionsRc = ContentNative.Ok;
+        _onDefinitions = null;
         GameDataMissing.ResetForTests();
         SavesRuntime.Store.CloseWorld();
         base.Dispose();
@@ -138,6 +144,12 @@ public sealed unsafe class GameDataMissingTests : FakeTableTest
     private static int FakeDefinitions(byte* buf, nuint cap, nuint* len)
     {
         _definitionsCalls++;
+        _onDefinitions?.Invoke();
+        if (_definitionsRc != ContentNative.Ok)
+        {
+            *len = 0;
+            return _definitionsRc;
+        }
         return CopyJson(_definitions, buf, cap, len);
     }
 
@@ -341,5 +353,137 @@ public sealed unsafe class GameDataMissingTests : FakeTableTest
         GameDataMissing.Tick(507);
         GameDataMissing.Tick(607);
         Assert.Equal(afterMissing, _definitionsCalls);
+    }
+
+    [Fact]
+    public void Transient_definitions_error_does_not_poison_probe_or_place_bogus_placeholders()
+    {
+        var perkA = Guid.Parse("aaaaaaaa-5555-4555-8555-555555555555");
+        var perkB = Guid.Parse("bbbbbbbb-5555-4555-8555-555555555555");
+        _definitions = "[" + DefJson("perks", perkA, 1, "perk_a") + "]";
+        _perkCount = 1;
+
+        GameDataMissing.OnReady(reload: false);
+        var baseline = _definitionsCalls;
+
+        // New clone arrives and dirty is marked, but Definitions() transiently fails.
+        _definitions = "[" + DefJson("perks", perkA, 1, "perk_a") + "," + DefJson("perks", perkB, 2, "perk_b") + "]";
+        _perkCount = 2;
+        _exportRevision++;
+        GameDataMissing.MarkDirty();
+        _definitionsRc = ContentNative.Unavailable;
+
+        GameDataMissing.Tick(107);
+        Assert.Equal(baseline + 1, _definitionsCalls);
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("(2 in all)", StringComparison.Ordinal));
+
+        // Once Definitions() recovers, the next 100-step tick retries (probe was NOT poisoned) and records perk_b.
+        _definitionsRc = ContentNative.Ok;
+        GameDataMissing.Tick(207);
+        Assert.Equal(baseline + 2, _definitionsCalls);
+        Assert.Contains(Backend.Lines, l => l.Contains("1 new perk / buff clone(s) recorded (2 in all)", StringComparison.Ordinal));
+
+        // Steady ticks skip again after recovery.
+        GameDataMissing.Tick(307);
+        Assert.Equal(baseline + 2, _definitionsCalls);
+
+        // A transient Definitions() failure in OnReady must NOT place bogus placeholders for live clones.
+        AppliedPlaceholders.Clear();
+        _definitionsRc = ContentNative.Unavailable;
+        GameDataMissing.OnReady(reload: false);
+        Assert.Empty(AppliedPlaceholders);
+        _definitionsRc = ContentNative.Ok;
+        GameDataMissing.Tick(407);
+        Assert.Equal(baseline + 4, _definitionsCalls);
+        GameDataMissing.Tick(507);
+        Assert.Equal(baseline + 4, _definitionsCalls);
+    }
+
+    [Fact]
+    public void Ready_false_to_true_transition_and_mid_scan_dirty_mark_trigger_rescan()
+    {
+        var perk = Guid.Parse("aaaaaaaa-6666-4666-8666-666666666666");
+        _definitions = "[" + DefJson("perks", perk, 1, "perk_one") + "]";
+        _perkCount = 1;
+
+        GameDataMissing.OnReady(reload: false);
+        var baseline = _definitionsCalls;
+
+        // Ready drops to 0 then returns to 1 without OnReady or counter bumps: must rescan once.
+        _ready = 0;
+        GameDataMissing.Tick(107);
+        Assert.Equal(baseline, _definitionsCalls);
+        _ready = 1;
+        GameDataMissing.Tick(207);
+        Assert.Equal(baseline + 1, _definitionsCalls);
+        GameDataMissing.Tick(307);
+        Assert.Equal(baseline + 1, _definitionsCalls);
+
+        // Concurrent MarkDirty() arriving mid-scan must not be lost.
+        var marked = false;
+        _onDefinitions = () =>
+        {
+            if (marked) return;
+            marked = true;
+            GameDataMissing.MarkDirty();
+        };
+        GameDataMissing.MarkDirty();
+        GameDataMissing.Tick(407);
+        Assert.Equal(baseline + 2, _definitionsCalls);
+        _onDefinitions = null;
+        GameDataMissing.Tick(507);
+        Assert.Equal(baseline + 3, _definitionsCalls);
+        GameDataMissing.Tick(607);
+        Assert.Equal(baseline + 3, _definitionsCalls);
+    }
+
+    [Fact]
+    public void Redefined_or_swapped_clone_with_unchanged_count_is_recorded()
+    {
+        var perkA = Guid.Parse("aaaaaaaa-7777-4777-8777-777777777777");
+        var perkB = Guid.Parse("bbbbbbbb-7777-4777-8777-777777777777");
+        _definitions = "[" + DefJson("perks", perkA, 1, "perk_a") + "]";
+        _perkCount = 1;
+
+        GameDataMissing.OnReady(reload: false);
+        var baseline = _definitionsCalls;
+
+        // 1-for-1 swap: perk_a gone, perk_b registered -> recordable count is still 1, but signature changes.
+        _definitions = "[" + DefJson("perks", perkB, 2, "perk_b") + "]";
+        _exportRevision++;
+        GameDataMissing.Tick(107);
+        Assert.Equal(baseline + 1, _definitionsCalls);
+        Assert.Contains(Backend.Lines, l => l.Contains("1 new perk / buff clone(s) recorded (2 in all)", StringComparison.Ordinal));
+
+        // Reload with no clones defined: both perk_a and perk_b get placeholders.
+        _definitions = "[]";
+        _perkCount = 0;
+        AppliedPlaceholders.Clear();
+        GameDataMissing.OnReady(reload: false);
+        Assert.Single(AppliedPlaceholders);
+        Assert.Contains("perk_a", AppliedPlaceholders[0], StringComparison.Ordinal);
+        Assert.Contains("perk_b", AppliedPlaceholders[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Skipped_100_step_tick_allocates_zero_bytes_in_steady_state()
+    {
+        var perk = Guid.Parse("aaaaaaaa-8888-4888-8888-888888888888");
+        _definitions = "[" + DefJson("perks", perk, 1, "perk_one") + "]";
+        _perkCount = 1;
+        // Bind Store.WorldId as a real loaded world does so Saves.WorldId returns the cached string.
+        SavesRuntime.Store.OnWorldLoaded(_worldGuid.ToString("D"), 1, 0, false);
+
+        GameDataMissing.OnReady(reload: false);
+        GameDataMissing.Tick(107); // warm up probe & registry cache
+        var calls = _definitionsCalls;
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (ulong step = 207; step <= 5107; step += 100)
+            GameDataMissing.Tick(step);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(calls, _definitionsCalls);
+        Assert.Equal(0, allocated);
     }
 }

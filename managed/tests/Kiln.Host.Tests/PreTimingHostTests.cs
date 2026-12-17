@@ -22,6 +22,7 @@ public sealed class PreTimingHostTests : ModsFixture
 
     public override void Dispose()
     {
+        NotedSlow.Clear();
         PreTiming.ResetForTests();
         base.Dispose();
     }
@@ -188,5 +189,121 @@ public sealed class PreTimingHostTests : ModsFixture
         // Per-mod stats see the same Post time.
         var line = Assert.Single(mods.TakeStats(1), l => l.StartsWith("hello: ", StringComparison.Ordinal));
         Assert.Contains("/ post 320.000)", line);
+    }
+
+    [Fact]
+    public unsafe void Pre_and_Post_worst_compete_without_clobbering_and_warn_independently_per_session()
+    {
+        NotedSlow.Clear();
+        InstallHello();
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        var mod = mods.Find("hello")!;
+        double preMs = 0, postMs = 0;
+        mod.ModContext.Tick.Pre += (in TickInfo _) => _now += PreTiming.TicksOf(preMs);
+        mod.ModContext.Tick.Post += (in TickInfo _) => _now += PreTiming.TicksOf(postMs);
+
+        // Step 1: 400 ms Pre + 260 ms Post -> Worst keeps 400 ms Pre; both Pre and Post warn once.
+        preMs = 400; postMs = 260;
+        PreTiming.BeginStep();
+        mods.Pre(Tick(1), []);
+        mods.Post(Tick(1));
+        Assert.Equal("mod hello", PreTiming.Worst(out var ms)?.Name);
+        Assert.Equal(400, ms, 3);
+        Assert.Equal("\"mod hello\" took 400 ms", PreTiming.LastWorst());
+        Assert.Single(host.Lines, l => l == "Warn: mod hello took 400 ms in Pre");
+        Assert.Single(host.Lines, l => l == "Warn: mod hello took 260 ms in Post");
+
+        // Step 2: 100 ms Pre + 350 ms Post -> Worst reports 350 ms Post; no duplicate warnings in same session.
+        preMs = 100; postMs = 350;
+        PreTiming.BeginStep();
+        mods.Pre(Tick(2), []);
+        mods.Post(Tick(2));
+        Assert.Equal("mod hello (Post)", PreTiming.Worst(out ms)?.Name);
+        Assert.Equal(350, ms, 3);
+        Assert.Equal("\"mod hello (Post)\" took 350 ms", PreTiming.LastWorst());
+        Assert.Single(host.Lines, l => l.Contains(" in Pre", StringComparison.Ordinal));
+        Assert.Single(host.Lines, l => l.Contains(" in Post", StringComparison.Ordinal));
+
+        // NewSession resets both Pre and Post warn-once independently.
+        PreTiming.NewSession();
+        preMs = 300; postMs = 310;
+        PreTiming.BeginStep();
+        mods.Pre(Tick(3), []);
+        mods.Post(Tick(3));
+        Assert.Equal(2, host.Lines.Count(l => l.Contains(" in Pre", StringComparison.Ordinal)));
+        Assert.Equal(2, host.Lines.Count(l => l.Contains(" in Post", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public unsafe void Multiple_slow_Post_handlers_report_only_the_slowest_and_throwing_Post_leaves_Holding_clean()
+    {
+        NotedSlow.Clear();
+        InstallHello();
+        Install("SampleLib", "sample-lib");
+        var host = new FakeHost();
+        var statsApi = new FakeTickStatsHostApi
+        {
+            Size = (uint)sizeof(FakeTickStatsHostApi),
+            Version = 1,
+            NoteSlow = &RecordNoteSlow,
+        };
+        host.Services["kiln.internal.tickstats.host"] = (nint)(&statsApi);
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        var hello = mods.Find("hello")!;
+        var lib = mods.Find("sample-lib")!;
+
+        hello.ModContext.Tick.Post += (in TickInfo t) =>
+        {
+            _now += PreTiming.TicksOf(t.Step == 1 ? 100 : 300);
+            if (t.Step == 2) throw new InvalidOperationException("post boom");
+        };
+        lib.ModContext.Tick.Post += (in TickInfo t) =>
+        {
+            if (t.Step == 1) _now += PreTiming.TicksOf(280);
+        };
+
+        // Step 1: two slow Post handlers (100 ms and 280 ms) -> NoteSlow receives only the slowest once.
+        PreTiming.BeginStep();
+        PreTiming.BeginWork();
+        mods.Post(Tick(1));
+        PreTiming.EndWork();
+        var noted = Assert.Single(NotedSlow);
+        Assert.Equal("mod sample-lib (Post)", noted.Name);
+        Assert.Equal(280f, noted.Ms, 1);
+
+        // Step 2: throwing slow Post leaves Holding() clean (Leave ran in finally) and still attributes the time.
+        NotedSlow.Clear();
+        PreTiming.BeginStep();
+        PreTiming.BeginWork();
+        mods.Post(Tick(2));
+        var holdingAfterPost = PreTiming.Holding();
+        PreTiming.EndWork();
+        Assert.NotNull(holdingAfterPost);
+        Assert.DoesNotContain("mod hello (Post)", holdingAfterPost);
+        Assert.Null(PreTiming.Holding());
+        Assert.Equal("mod hello (Post)", PreTiming.Worst(out var ms)?.Name);
+        Assert.Equal(300, ms, 3);
+        Assert.Single(host.Lines, l => l == "Warn: mod hello took 300 ms in Post");
+        var noted2 = Assert.Single(NotedSlow);
+        Assert.Equal("mod hello (Post)", noted2.Name);
+        Assert.Equal(300f, noted2.Ms, 1);
+    }
+
+    [Fact]
+    public unsafe void First_slow_Post_table_lookup_through_HostRuntime_allocates_nothing()
+    {
+        var api = new KilnApi { Service = &NoTimingTable };
+        _ = api.Service(default, 1);
+        var runtime = (HostRuntime)RuntimeHelpers.GetUninitializedObject(typeof(HostRuntime));
+        typeof(HostRuntime).GetField("_api", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(runtime, Pointer.Box(&api, typeof(KilnApi*)));
+        _ = runtime.ServiceUtf8("kiln.internal.tickstats.host"u8, 1);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        _ = runtime.ServiceUtf8("kiln.internal.tickstats.host"u8, 1);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0, allocated);
     }
 }

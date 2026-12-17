@@ -851,7 +851,7 @@ public abstract class ConfigFile
     /// <summary>Synchronous config writes that take at least this long log a warning so slow-disk holds are pinned.</summary>
     internal const double SlowWriteWarnMs = 250;
 
-    internal static readonly long SlowWriteWarnTicks = (long)(SlowWriteWarnMs * Stopwatch.Frequency / 1000.0);
+    internal static readonly long SlowWriteWarnTicks = (long)Math.Ceiling(SlowWriteWarnMs * Stopwatch.Frequency / 1000.0);
 
     /// <summary>Tests: a clock in Stopwatch ticks in place of <see cref="Stopwatch.GetTimestamp"/> for <see cref="TryWrite"/>.</summary>
     internal static Func<long>? WriteClock;
@@ -865,7 +865,8 @@ public abstract class ConfigFile
         if (FilePath.Length == 0) return true;  // per-world, no world open
         text ??= Generate();
         var tmp = FilePath + ".tmp";
-        var start = WriteClock is null ? Stopwatch.GetTimestamp() : WriteClock();
+        var clock = WriteClock;
+        var start = Quiet ? 0L : (clock is null ? Stopwatch.GetTimestamp() : clock());
         try
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath)!);
@@ -894,16 +895,17 @@ public abstract class ConfigFile
         }
         finally
         {
-            NoteSlowWrite(start);
+            NoteSlowWrite(start, clock);
         }
     }
 
-    private void NoteSlowWrite(long start)
+    private void NoteSlowWrite(long start, Func<long>? clock)
     {
-        var elapsed = (WriteClock is null ? Stopwatch.GetTimestamp() : WriteClock()) - start;
-        if (elapsed < SlowWriteWarnTicks) return;
+        if (Quiet) return;
         try
         {
+            var elapsed = (clock is null ? Stopwatch.GetTimestamp() : clock()) - start;
+            if (elapsed < SlowWriteWarnTicks) return;
             var ms = elapsed * 1000.0 / Stopwatch.Frequency;
             Log(LogLevel.Warn, SlowWriteText(Id, FilePath, ms, Game.IsTickThread));
         }

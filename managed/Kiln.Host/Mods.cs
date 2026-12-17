@@ -14,6 +14,7 @@ namespace Kiln.Host;
 internal interface IHostServices
 {
     nint Service(string name, uint minVersion) => 0;
+    nint ServiceUtf8(ReadOnlySpan<byte> name, uint minVersion) => Service(Encoding.UTF8.GetString(name), minVersion);
     ulong OwnerCreate(string id);
     void OwnerRevoke(ulong owner);
     void Log(LogLevel level, string text);
@@ -1825,13 +1826,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     /// <summary>Hands a slow Post handler (at least <see cref="PreTiming.NoteMs"/>) to the core for this world's
     /// tick-stats.jsonl worst step (<c>worst.hostSlow</c>): <see cref="HostRuntime"/> calls <c>NoteSlowest</c> after Pre,
-    /// before Post runs. Nothing on a normal Post step; the table is looked up once at the first slow one.</summary>
+    /// before Post runs. Nothing on a normal Post step; the table is looked up once at the first slow one without allocating.</summary>
     private unsafe void NoteSlowPost(PreTiming.Label label, long ticks)
     {
         if (!_tickStatsHostLooked)
         {
             _tickStatsHostLooked = true;
-            var table = (TickStatsHostApi*)_host.Service("kiln.internal.tickstats.host", 1);
+            var table = (TickStatsHostApi*)_host.ServiceUtf8("kiln.internal.tickstats.host"u8, 1);
             if (table != null && table->Size >= (uint)sizeof(TickStatsHostApi) && table->NoteSlow != null) _tickStatsHost = table;
         }
         if (_tickStatsHost == null) return;
@@ -1870,6 +1871,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     public void Post(in TickInfo tick)
     {
+        PreTiming.Label? postWorst = null;
+        long postWorstTicks = 0;
         foreach (var mod in TickView)
         {
             if (mod.Disabled || !mod.ModContext.Tick.HasPost || _libraries is not null && mod.ModContext.Unloading) continue;
@@ -1879,7 +1882,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             var ticks = PreTiming.Now() - start;
             Account(mod, ticks, pre: false);
             PreTiming.Account(mod.PostLabel, ticks);  // over 250 ms: "mod <id> took N ms in Post", once per session
-            if (ticks >= PreTiming.NoteTicks) NoteSlowPost(mod.PostLabel, ticks);
+            if (ticks >= PreTiming.NoteTicks && ticks > postWorstTicks)
+            {
+                postWorst = mod.PostLabel;
+                postWorstTicks = ticks;
+            }
         }
         if (_deferred.Count > 0)
         {
@@ -1889,8 +1896,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             finally { PreTiming.Leave(); }
             var ticks = PreTiming.Now() - start;
             PreTiming.Account(PostDeferredLabel, ticks);
-            if (ticks >= PreTiming.NoteTicks) NoteSlowPost(PostDeferredLabel, ticks);
+            if (ticks >= PreTiming.NoteTicks && ticks > postWorstTicks)
+            {
+                postWorst = PostDeferredLabel;
+                postWorstTicks = ticks;
+            }
         }
+        if (postWorst is not null) NoteSlowPost(postWorst, postWorstTicks);
     }
 
     // Enter the same cached flow for the whole tick. Creating a fresh outer

@@ -642,9 +642,60 @@ public sealed class ConfigTests : KilnTest
                 ConfigFile.SlowWriteText("m", "/tmp/config/m.json", 400, onTickThread: false));
             Assert.Equal("config m: writing m.json took 400 ms on the tick thread",
                 ConfigFile.SlowWriteText("m", "/tmp/config/m.json", 400, onTickThread: true));
+
+            // Actual off-tick-thread slow write (via Poll -> LoadMissing -> Write) omits "on the tick thread".
+            delta = (long)(300.0 * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+            Backend.TickThread = false;
+            System.IO.File.Delete(cfg.FilePath);
+            Config.Poll();
+            Assert.Contains(Backend.Lines, l => l == "Warn: config auto-loot: writing auto-loot.json took 300 ms");
+            Backend.TickThread = true;
         }
         finally
         {
+            Backend.TickThread = true;
+            ConfigFile.WriteClock = null;
+        }
+    }
+
+    private sealed class ThrowingLogBackend(IKilnBackend inner) : IKilnBackend
+    {
+        public string Version => inner.Version;
+        public bool IsTickThread => inner.IsTickThread;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public nint Service(string name, uint minVersion) => inner.Service(name, minVersion);
+        public void Log(ulong owner, LogLevel level, string text)
+        {
+            if (level == LogLevel.Warn && text.Contains("took", StringComparison.Ordinal))
+                throw new InvalidOperationException("logger exploded");
+            inner.Log(owner, level, text);
+        }
+    }
+
+    [Fact]
+    public void Slow_write_diagnostic_log_exception_never_fails_TrySet_or_Save()
+    {
+        var cfg = Register(NewMod("throw-log"));
+        long now = 1_000_000;
+        var reads = 0;
+        var prev = Kiln.Backend.Current;
+        try
+        {
+            Kiln.Backend.Current = new ThrowingLogBackend(prev);
+            ConfigFile.WriteClock = () =>
+            {
+                if (reads++ % 2 == 1) now += ConfigFile.SlowWriteWarnTicks;
+                return now;
+            };
+            Assert.True(cfg.TrySet("maxHomes", 9, out var err), err);
+            Assert.Equal(9, cfg.Value.MaxHomes);
+            cfg.Value.MaxHomes = 10;
+            cfg.Save();
+            Assert.Null(cfg.LastWriteError);
+        }
+        finally
+        {
+            Kiln.Backend.Current = prev;
             ConfigFile.WriteClock = null;
         }
     }

@@ -339,16 +339,28 @@ public static unsafe partial class Content
 
     /// <summary>Every clone definition of kiln.gamedata (templates, sequences, perks, buffs; data packs, code, the
     /// content sync, placeholders). Any thread.</summary>
-    public static IReadOnlyList<GameDataDefinition> GameDataDefinitions()
+    public static IReadOnlyList<GameDataDefinition> GameDataDefinitions() =>
+        TryGameDataDefinitions(out var definitions) ? definitions : [];
+
+    internal static bool TryGameDataDefinitions(out IReadOnlyList<GameDataDefinition> definitions)
     {
         var t = GD;
-        if (t == null) return [];
-        var (rc, text) = GameDataNative.Json((b, c, l) => Content.GD->Definitions((byte*)b, c, (nuint*)l), 1 << 16);
-        if (rc != ContentNative.Ok) return [];
+        if (t == null)
+        {
+            definitions = [];
+            return false;
+        }
+        var (rc, text) = GameDataNative.Json((b, c, l) => t->Definitions((byte*)b, c, (nuint*)l), 1 << 16);
+        if (rc != ContentNative.Ok)
+        {
+            definitions = [];
+            return false;
+        }
         var list = new List<GameDataDefinition>();
         foreach (var x in (JsonNode.Parse(text) as JsonArray) ?? [])
             if (x is JsonObject o && GameDataDefinition.From(o) is { } d) list.Add(d);
-        return list;
+        definitions = list;
+        return true;
     }
 
     // Per-world sequence registration is an additive field of definitions JSON; no ABI slot is required.
@@ -1274,6 +1286,7 @@ internal static unsafe class GameDataMissing
     private static ulong _owner, _handle;
     private static string? _world;
     private static int _lastCount = -1;
+    private static ulong _lastSignature;
     private static int _dirty;
     private static volatile ProbeSnapshot? _lastProbe;
     private static volatile RegistryCache? _registryCache;
@@ -1289,6 +1302,7 @@ internal static unsafe class GameDataMissing
         _handle = 0;
         _world = null;
         _lastCount = -1;
+        _lastSignature = 0;
         _placed.Clear();
         Volatile.Write(ref _dirty, 0);
         _lastProbe = null;
@@ -1444,9 +1458,13 @@ internal static unsafe class GameDataMissing
         _lastProbe = null;
         var world = Saves.WorldId;
         var rec = AsKiln(() => WorldData.Get<Record>(Key));
-        Interlocked.Exchange(ref _dirty, 0);
+        var dirty = Interlocked.Exchange(ref _dirty, 0) != 0;
         var probe = CaptureProbe();
-        var defs = Content.GameDataDefinitions();
+        if (!Content.TryGameDataDefinitions(out var defs))
+        {
+            if (dirty) Volatile.Write(ref _dirty, 1);
+            return;
+        }
         if (!reload || world != _world)
         {
             _world = world;
@@ -1478,9 +1496,13 @@ internal static unsafe class GameDataMissing
             }
             else if (rec.Clones.Count > 0)
                 Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
-            Interlocked.Exchange(ref _dirty, 0);
+            var postDirty = Interlocked.Exchange(ref _dirty, 0) != 0;
             probe = CaptureProbe();
-            defs = Content.GameDataDefinitions();
+            if (!Content.TryGameDataDefinitions(out defs))
+            {
+                if (postDirty) Volatile.Write(ref _dirty, 1);
+                return;
+            }
         }
         Update(rec, defs);
         _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
@@ -1493,11 +1515,17 @@ internal static unsafe class GameDataMissing
         var dirty = false;
         try
         {
-            if (!TryReadStatus(out var status) || status.Ready == 0) return;
-            if (Saves.WorldId != _world)
+            if (!TryReadStatus(out var status) || status.Ready == 0)
             {
+                _lastProbe = null;
+                return;
+            }
+            var world = Saves.WorldId;
+            if (world != _world)
+            {
+                _lastProbe = null;
                 // a hosted world's registries come up before the game loads it: now its own record is there
-                if (Saves.WorldDataReady && Saves.WorldId is not null) OnReady(false);
+                if (Saves.WorldDataReady && world is not null) OnReady(false);
                 return;
             }
             if (_world == null) return;
@@ -1507,8 +1535,13 @@ internal static unsafe class GameDataMissing
             var safetyDue = !probe.HasExportRev && step >= SafetyPassEverySteps && step % SafetyPassEverySteps == 7;
             if (!dirty && !safetyDue && last is not null && probe.HasSignal && last.Matches(in probe))
                 return;
-            var defs = Content.GameDataDefinitions();
-            if (Recordable(defs).Count() != _lastCount)
+            if (!Content.TryGameDataDefinitions(out var defs))
+            {
+                if (dirty) Volatile.Write(ref _dirty, 1);
+                return;
+            }
+            var sig = RecordableSignature(defs, out var count);
+            if (count != _lastCount || sig != _lastSignature)
                 Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);
             _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
         }
@@ -1519,17 +1552,61 @@ internal static unsafe class GameDataMissing
         }
     }
 
-    private static IEnumerable<GameDataDefinition> Recordable(IReadOnlyList<GameDataDefinition> defs) =>
-        defs.Where(d => d.Section is GameDataSection.Perks or GameDataSection.Buffs && d.State == "registered" && !d.IsPlaceholder &&
-                        d.Owner != "server sync" && d.Owner != "sync");
+    private static bool IsRecordable(GameDataDefinition d) =>
+        d.Section is GameDataSection.Perks or GameDataSection.Buffs && d.State == "registered" && !d.IsPlaceholder &&
+        d.Owner != "server sync" && d.Owner != "sync";
+
+    private static ulong RecordableSignature(IReadOnlyList<GameDataDefinition> defs, out int count)
+    {
+        count = 0;
+        ulong sig = 0;
+        for (var i = 0; i < defs.Count; i++)
+        {
+            var d = defs[i];
+            if (!IsRecordable(d)) continue;
+            count++;
+            unchecked { sig += EntryHash(d); }
+        }
+        return sig;
+    }
+
+    private static ulong EntryHash(GameDataDefinition d)
+    {
+        const ulong offset = 14695981039346656037UL;
+        const ulong prime = 1099511628211UL;
+        var h = offset;
+        static ulong MixUInt(ulong h, uint v) => (h ^ v) * prime;
+        static ulong MixString(ulong h, string? s)
+        {
+            if (s is null) return (h ^ 0xffUL) * prime;
+            h = (h ^ (uint)s.Length) * prime;
+            for (var i = 0; i < s.Length; i++) h = (h ^ s[i]) * prime;
+            return h;
+        }
+        h = MixUInt(h, (uint)d.Section);
+        h = MixUInt(h, d.Id);
+        Span<byte> guid = stackalloc byte[16];
+        d.Guid.TryWriteBytes(guid);
+        for (var i = 0; i < 16; i++) h = (h ^ guid[i]) * prime;
+        h = MixString(h, d.Name);
+        h = MixString(h, d.Base);
+        h = MixString(h, d.Mod);
+        h = MixString(h, d.DefinitionJson);
+        return h;
+    }
 
     private static void Update(Record rec, IReadOnlyList<GameDataDefinition> defs)
     {
         var now = DateTime.UtcNow;
         var added = 0;
-        var list = Recordable(defs).ToList();
-        foreach (var d in list)
+        var count = 0;
+        ulong sig = 0;
+        for (var i = 0; i < defs.Count; i++)
         {
+            var d = defs[i];
+            if (!IsRecordable(d)) continue;
+            count++;
+            unchecked { sig += EntryHash(d); }
             var key = d.Guid.ToString("D");
             if (!rec.Clones.TryGetValue(key, out var s))
             {
@@ -1545,7 +1622,8 @@ internal static unsafe class GameDataMissing
             s.DisplayName = DisplayOf(d.DefinitionJson);
             s.LastSeen = now;
         }
-        _lastCount = list.Count;
+        _lastCount = count;
+        _lastSignature = sig;
         if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new perk / buff clone(s) recorded ({rec.Clones.Count} in all): kept as placeholders if their mod goes away");
     }
 
