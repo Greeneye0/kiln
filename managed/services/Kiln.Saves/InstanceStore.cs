@@ -620,13 +620,20 @@ internal sealed partial class InstanceStore
         MatchHolderOf(w, n);
         if (_live.TryGetValue(id, out live) && live.Ref.Entity.Serial == item.Entity.Serial) return live;
         if (!create) return null;
+        var holder = HolderOf(w, n.Place.Holder);
+        if (holder.Kind == HolderKind.Player && holder.Visit == 0 && !holder.Character.IsNone && !holder.Character.IsAccountOnly &&
+            EntryOfCharacter(holder.Character, create: false) is { } holderEntry)
+        {
+            var resolved = ResolveVisitFromItems(holderEntry, n.Place.Holder, [n]);
+            if (resolved != 0) holder = holder with { Visit = resolved };
+        }
         live = new LiveItem
         {
             Ref = new ItemInstanceRef(item.Entity, n.Fields.Item),
             RecordId = NewRecordId(),
             Place = n.Place,
             Fields = n.Fields,
-            Holder = HolderOf(w, n.Place.Holder),
+            Holder = holder,
         };
         if (live.Holder.Kind == HolderKind.Player && RetiredVisit(live.Place.Holder, live.Holder.Visit)) return null;
         live.Follow = w.Follow(live.Ref);
@@ -1194,17 +1201,28 @@ internal sealed partial class InstanceStore
     {
         if (items.Count == 0) return 0;
         var fromLive = items.Select(i => LiveOf(i.Ref) is { Place.Holder: var ph } l && ph == player &&
-            l.Holder.Kind == HolderKind.Player && l.Holder.Character == entry.Key.Character ? l.Holder.Visit : 0).FirstOrDefault(v => v != 0);
+            l.Holder.Kind == HolderKind.Player && l.Holder.Character == entry.Key.Character &&
+            !RetiredVisit(player, l.Holder.Visit) ? l.Holder.Visit : 0).FirstOrDefault(v => v != 0);
         if (fromLive != 0) return fromLive;
+        ulong latestVisit = 0;
         HashSet<uint>? ids = null;
         for (var i = entry.States.Count - 1; i >= 0; i--)
         {
             var st = entry.States[i];
             if (st.Entity != player || st.Visit == 0) continue;
+            if (latestVisit == 0)
+            {
+                latestVisit = st.Visit;
+                if (RetiredVisit(player, latestVisit)) return 0;
+            }
+            else if (st.Visit != latestVisit)
+            {
+                continue;
+            }
             ids ??= items.Select(x => x.Ref.Entity.Id.Value).ToHashSet();
             if ((st.SlotOf is { } slots && ids.Overlaps(slots.Keys)) ||
                 (st.Known is { } known && ids.Overlaps(known.Keys)))
-                return st.Visit;
+                return latestVisit;
         }
         return 0;
     }
@@ -1220,10 +1238,7 @@ internal sealed partial class InstanceStore
         if (visit == 0)
         {
             visit = ResolveVisitFromItems(entry, entity, items);
-            if (visit == 0 && ((entry.Bound == entity && entry.BoundVisit != 0) ||
-                               entry.States.Any(st => st.Entity == entity && st.Visit != 0)))
-                return false;
-            if (RetiredVisit(entity, visit)) return false;
+            if (visit == 0 || RetiredVisit(entity, visit)) return false;
         }
         if (entry.IsBound) Unbind(entry);
         if (_byEntity.TryGetValue(entity.Value, out var other)) Unbind(other);
@@ -1233,7 +1248,7 @@ internal sealed partial class InstanceStore
         // gone. Settled only when the items are as the loader made them (else the read may not be the file).
         var id = JoinIdBase | (++entry.Joins & ~JoinIdBase);
         entry.Witness[id] = new Witness(items.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), asMade, ++entry.WitnessOrder);
-        entry.States.RemoveAll(st => st.Entity != entity || (visit != 0 && st.Visit != visit) || st.Id == id || st.PreInit);
+        entry.States.RemoveAll(st => st.Entity != entity || st.Visit != visit || st.Id == id || st.PreInit);
         entry.States.Add(new InventoryState(id, entity, items.ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot), Visit: visit));
         Trim(entry);
         foreach (var i in items)
@@ -1242,6 +1257,9 @@ internal sealed partial class InstanceStore
                 live.Seen = id;
                 live.SeenSlot = i.Place.FlatSlot;
                 live.SeenEntry = entry;
+                if (live.Holder.Kind == HolderKind.Player && live.Holder.Character == entry.Key.Character &&
+                    live.Place.Holder == entity && live.Holder.Visit == 0)
+                    live.Holder = live.Holder with { Visit = visit };
             }
         return true;
     }
@@ -1276,7 +1294,7 @@ internal sealed partial class InstanceStore
         if (e.Key.Kind == HolderKind.Player)
             foreach (var st in e.States)
                 if (st.Entity == live.Place.Holder &&
-                    (live.Holder.Visit == 0 || st.Visit == 0 || st.Visit == live.Holder.Visit) &&
+                    st.Visit == live.Holder.Visit &&
                     st.Id != seen)
                     alt.Add((st.Id, st.SlotOf is null
                         ? st.Known is { } known && known.TryGetValue(live.Ref.Entity.Id.Value, out var read) ? read : InstanceMatcher.NotReadSlot
@@ -1701,8 +1719,13 @@ internal sealed partial class InstanceStore
     private void Attach(IInstanceWorld w, HolderEntry h, SavedRecord r, in InstanceItem item, InstanceMatch match, string reason)
     {
         var holder = HolderOf(w, item.Place.Holder);
-        if (h.Key.Kind == HolderKind.Player && holder.Kind == HolderKind.Player && holder.Visit == 0 && h.Bound == item.Place.Holder)
-            holder = holder with { Visit = h.BoundVisit };
+        if (h.Key.Kind == HolderKind.Player && holder.Kind == HolderKind.Player &&
+            (holder.Character == h.Key.Character || holder.Character.IsNone) &&
+            h.Bound == item.Place.Holder && h.BoundVisit != 0)
+        {
+            if (holder.Character.IsNone) holder = holder with { Character = h.Key.Character };
+            if (holder.Visit == 0) holder = holder with { Visit = h.BoundVisit };
+        }
         var live = new LiveItem
         {
             Ref = item.Ref,
@@ -2162,20 +2185,36 @@ internal sealed partial class InstanceStore
                 continue;
             }
             var key = HolderKey.Of(identity);
-            // Stale items keep their character's records, but do not reclaim a slot now owned by another visit.
-            var entry = key.Kind == HolderKind.Player && !items.Any(i => i.Fresh)
-                ? EntryOfCharacter(key.Character, create: true)!
-                : EntryForWrite(holder, key, identity.Name, identity.Visit);
+            var hasFresh = items.Any(i => i.Fresh);
+            var visit = key.Kind == HolderKind.Player ? group.Visit : 0;
+            // Stale items (and unresolved Visit == 0 items) keep their character's records,
+            // but never reclaim a slot or clobber BoundVisit to 0.
+            var entry = key.Kind == HolderKind.Player
+                ? (hasFresh && visit != 0 && !RetiredVisit(holder, visit)
+                    ? EntryForWrite(holder, key, identity.Name, visit)
+                    : EntryOfCharacter(key.Character, create: true)!)
+                : EntryForWrite(holder, key, identity.Name, 0);
             uint obs = 0;
             var blind = !reads;  // the reads could not answer: this save may have sent a file Kiln could not read
             Dictionary<uint, int>? known = null;
-            if (reads && items.Any(i => i.Fresh))
+            if (reads && hasFresh)
             {
                 try
                 {
                     var list = w!.ReadHolder(holder, out var initialized);
                     if (initialized)
                     {
+                        if (key.Kind == HolderKind.Player && visit == 0)
+                        {
+                            visit = ResolveVisitFromItems(entry, holder, list);
+                            if (visit != 0 && !RetiredVisit(holder, visit))
+                            {
+                                foreach (var live in items)
+                                    if (live.Fresh && live.Holder.Kind == HolderKind.Player && live.Holder.Character == key.Character && live.Holder.Visit == 0)
+                                        live.Holder = live.Holder with { Visit = visit };
+                                EntryForWrite(holder, key, identity.Name, visit);
+                            }
+                        }
                         entry.Witness[gen] = new Witness(list.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), settled,
                             key.Kind == HolderKind.Player ? ++entry.WitnessOrder : 0);
                         witnessed.Add(entry);
@@ -2183,8 +2222,11 @@ internal sealed partial class InstanceStore
                         if (key.Kind == HolderKind.Player)
                         {
                             entry.LastWitness = gen;
-                            AddState(entry, gen, holder, list, visit: group.Visit);
-                            playersRead.Add(group);
+                            if (visit != 0 && !RetiredVisit(holder, visit))
+                            {
+                                AddState(entry, gen, holder, list, visit: visit);
+                                playersRead.Add((holderId, key.Character, visit));
+                            }
                         }
                     }
                     if (key.Kind == HolderKind.World) crowding[entry] = (holder, key);
@@ -2197,12 +2239,24 @@ internal sealed partial class InstanceStore
                     known = items.Where(i => i.Fresh && i.Place.Holder == holder).ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot);
                 }
             }
+            if (key.Kind == HolderKind.Player && visit == 0 && obs == 0 && blind)
+            {
+                visit = ResolveVisitFromItems(entry, holder,
+                    items.Where(i => i.Place.Holder == holder).Select(i => new InstanceItem(i.Ref, i.Place, i.Fields)).ToArray());
+                if (visit != 0 && !RetiredVisit(holder, visit))
+                {
+                    foreach (var live in items)
+                        if (live.Holder.Kind == HolderKind.Player && live.Holder.Character == key.Character && live.Holder.Visit == 0)
+                            live.Holder = live.Holder with { Visit = visit };
+                    if (hasFresh) EntryForWrite(holder, key, identity.Name, visit);
+                }
+            }
             // A player whose inventory could not be read: this save may send a file Kiln never saw. (Not when the entity
             // is gone: nothing is sent to a client whose player entity was destroyed.)
-            if (key.Kind == HolderKind.Player && obs == 0 && blind)
+            if (key.Kind == HolderKind.Player && obs == 0 && blind && visit != 0 && !RetiredVisit(holder, visit))
             {
-                AddState(entry, gen, holder, null, known, visit: group.Visit);
-                playersRead.Add(group);
+                AddState(entry, gen, holder, null, known, visit: visit);
+                playersRead.Add((holderId, key.Character, visit));
             }
             foreach (var live in items.OrderBy(i => i.Place.FlatSlot))
             {
@@ -2227,8 +2281,9 @@ internal sealed partial class InstanceStore
             {
                 players = [];
             }
-            foreach (var (entity, character, visit) in players)
+            foreach (var (entity, character, rawVisit) in players)
             {
+                var visit = rawVisit;
                 if (character.IsNone || character.IsAccountOnly || RetiredVisit(entity, visit) || playersRead.Contains((entity.Value, character, visit))) continue;
                 var entry = EntryOfCharacter(character, create: true)!;
                 IReadOnlyList<InstanceItem>? list = null;
@@ -2263,13 +2318,15 @@ internal sealed partial class InstanceStore
                         list = null;
                     }
                 }
+                if (visit == 0 && list is not null) visit = ResolveVisitFromItems(entry, entity, list);
+                if (visit != 0 && (RetiredVisit(entity, visit) || playersRead.Contains((entity.Value, character, visit)))) continue;
                 if (list is not null)
                 {
                     entry.Witness[gen] = new Witness(list.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), settled, ++entry.WitnessOrder);
                     witnessed.Add(entry);
                     entry.LastWitness = gen;
                 }
-                AddState(entry, gen, entity, list, visit: visit, preInit: preInit);
+                if (visit != 0) AddState(entry, gen, entity, list, visit: visit, preInit: preInit);
             }
         }
 

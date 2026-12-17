@@ -35,11 +35,13 @@ internal sealed partial class InstanceStore
                 // An unavailable read never authorizes deletion or a guessed certain witness.
             }
             if (visit == 0) visit = ResolveVisitFromItems(entry, player, whole);
-            if (visit == 0 && entry.Bound == player) visit = entry.BoundVisit;
-            var hasPriorVisits = visit == 0 && entry.States.Any(st => st.Entity == player && st.Visit != 0);
-            if (playerMatches && !hasPriorVisits && (entry.Bound != player || entry.BoundVisit != visit))
+            var validVisit = visit != 0 && !RetiredVisit(player, visit);
+            var wasMatchedForVisit = validVisit && entry.Bound == player && entry.BoundVisit == visit && entry.Matched;
+            var hadPriorRecords = entry.Records.Count > 0;
+            if (playerMatches && validVisit && (entry.Bound != player || entry.BoundVisit != visit))
             {
                 if (entry.IsBound) Unbind(entry);
+                if (_byEntity.TryGetValue(player.Value, out var other)) Unbind(other);
                 Bind(entry, player, visit);
             }
             var certain = partReady && wholeReady && whole.Select(i => i.Place.FlatSlot).Distinct().Count() == whole.Count;
@@ -47,13 +49,16 @@ internal sealed partial class InstanceStore
             {
                 var id = JoinIdBase | (++entry.Joins & ~JoinIdBase);
                 entry.Witness[id] = new Witness(whole.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), true, ++entry.WitnessOrder);
-                if (!hasPriorVisits) AddState(entry, id, player, whole, visit: visit);
+                if (validVisit) AddState(entry, id, player, whole, visit: visit);
                 foreach (var item in whole)
                     if (LiveOf(item.Ref) is { } observed)
                     {
                         observed.Seen = id;
                         observed.SeenSlot = item.Place.FlatSlot;
                         observed.SeenEntry = entry;
+                        if (validVisit && observed.Holder.Kind == HolderKind.Player && observed.Holder.Character == character &&
+                            observed.Place.Holder == player && observed.Holder.Visit == 0)
+                            observed.Holder = observed.Holder with { Visit = visit };
                     }
             }
             var ids = part.Select(i => i.Ref.Entity.Id.Value).ToHashSet();
@@ -65,6 +70,9 @@ internal sealed partial class InstanceStore
                     live.Fields = fresh.Fields;
                     live.Place = fresh.Place;
                 }
+                if (validVisit && live.Holder.Kind == HolderKind.Player && live.Holder.Character == character &&
+                    live.Place.Holder == player && live.Holder.Visit == 0)
+                    live.Holder = live.Holder with { Visit = visit };
                 _live.Remove(live.Ref.Entity.Id.Value);
                 Unfollow(live); // Later tracker Gone belongs to the frozen record, not an item destruction.
                 var (seen, slot, alt) = Observe(live, entry);
@@ -78,7 +86,8 @@ internal sealed partial class InstanceStore
                 entry.Records.Add(record);
                 Parked(entry, record, InstanceParkReason.NoCandidate);
             }
-            entry.Matched = true; // Rebuilt invalidates this; ordinary ticks must not retry the deleted holder.
+            if (validVisit && entry.Bound == player && entry.BoundVisit == visit && (wasMatchedForVisit || !hadPriorRecords))
+                entry.Matched = true; // Rebuilt invalidates this; ordinary ticks must not retry the deleted holder.
         }
         finally { _housekeeping--; }
     }
