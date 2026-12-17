@@ -213,7 +213,8 @@ internal static partial class KilnShell
 
     private static bool _padBack, _heldKeysBefore;  // this frame's B press; the page held the keys last frame (a text field)
     private static bool _unclaimedBackHandled;      // this frame's unclaimed fallback path already handled Escape / B / Mouse4
-    private static bool _started, _claimed, _closeAsked, _appearing, _navVisible, _disabled, _visibleWas;
+    private static bool _started, _claimed, _closeAsked, _appearing, _navVisible, _visibleWas;
+    private static volatile bool _disabled;
     // the shell asked the game to leave its main-menu page; frames since (the page shows until the game's next UI frame)
     private static bool _leaving;
     private static int _leavingFrames;
@@ -234,6 +235,9 @@ internal static partial class KilnShell
     /// <summary>Frames the shell needs drawn (kiln.ui's demand): 1 while visible, so the closing motion and a re-open after a
     /// native close still get frames; 0 once it turned itself off.</summary>
     internal static uint Demand => !_disabled && (Motion.Visible || _open) ? 1u : 0u;
+
+    /// <summary>The shell faulted and turned itself off for this session (<see cref="TurnOff"/>). Any thread.</summary>
+    internal static bool Disabled => _disabled;
 
     /// <summary>The shell can draw here: kiln.ui with the layout calls and kiln.ui.theme (else UiEngine keeps the old hosts:
     /// an older kiln.ui, or the shell turned itself off after a fault).</summary>
@@ -447,6 +451,7 @@ internal static partial class KilnShell
         Nav.SetListed(ShellSection.Commands, false);  // the main menu's rail
         Nav.SetListed(ShellSection.Hud, false);
         SetForTests(open: false);
+        Volatile.Write(ref _request, null);
         Nav.ForgetRoutesForTests();
         Motion.Stop();
     }
@@ -491,6 +496,7 @@ internal static partial class KilnShell
         _open = false;
         _holdKeys = false;
         _leaving = false;
+        Volatile.Write(ref _request, null);
         Nav.Close();
         Motion.Stop();
         Interlocked.Exchange(ref _steps, 0);

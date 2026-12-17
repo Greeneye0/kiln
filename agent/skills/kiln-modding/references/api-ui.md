@@ -172,7 +172,8 @@ load it instead of failing at the first call. Pages: `docs/kiln/modding/game-loo
   becomes a Settings form with no code; `Ui.AddSettingsActions(modId, new UiSettingsActions { ... })` adds a row of buttons under it.
   `Ui.AddMenuSection(modId, new UiMenuSection { Title, Draw, ... })` (mod API 0.2.36) adds a page of your own to the menu's rail: two
   per mod, refused with a reason on the handle (`Added`, `RefusedReason`) and never thrown; `Ui.OpenMenuSection(modId)` opens it.
-  `await Ui.Confirm(title, body, yes, no, token)` asks a yes or no (the safe choice focused). `Ui.OpenEntityScreen`,
+  `Ui.OpenSettings(modId)` (experimental `KILNX033`) opens the menu's **Settings** section on your mod's settings form (the directory with no mod
+  named; false when the mod has nothing in Settings or the overlay is unavailable). `await Ui.Confirm(title, body, yes, no, token)` asks a yes or no (the safe choice focused). `Ui.OpenEntityScreen`,
   `Ui.CreateCharacterPreview` and `Ui.CharacterPreviewCapability` open the game's own screens and draw a character (check their
   capabilities first). Since 0.2.0-dev.32.30, `UiCharacterPreview.Rotation` gets or sets the preview's yaw angle in radians from
   any thread without invalidating `Ready` (non-finite values throw `ArgumentOutOfRangeException`).
