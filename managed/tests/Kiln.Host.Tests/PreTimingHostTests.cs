@@ -305,5 +305,12 @@ public sealed class PreTimingHostTests : ModsFixture
         _ = runtime.ServiceUtf8("kiln.internal.tickstats.host"u8, 1);
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(0, allocated);
+        Assert.Equal(0, runtime.ServiceUtf8(ReadOnlySpan<byte>.Empty, 1));
+        var emptyApi = new KilnApi();
+        typeof(HostRuntime).GetField("_api", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(runtime, Pointer.Box(&emptyApi, typeof(KilnApi*)));
+        Assert.Equal(0, runtime.ServiceUtf8("kiln.internal.tickstats.host"u8, 1));
+        var uninit = (HostRuntime)RuntimeHelpers.GetUninitializedObject(typeof(HostRuntime));
+        Assert.Equal(0, uninit.ServiceUtf8("kiln.internal.tickstats.host"u8, 1));
     }
 }

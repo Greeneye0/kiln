@@ -462,6 +462,7 @@ internal sealed unsafe class HostRuntime : IHostServices, IKilnBackend
     public nint Service(string name, uint minVersion) => NativeCalls.WithUtf8(name, s => (nint)_api->Service(s, minVersion));
     public nint ServiceUtf8(ReadOnlySpan<byte> name, uint minVersion)
     {
+        if (name.IsEmpty || _api == null || _api->Service == null) return 0;
         fixed (byte* p = name) return (nint)_api->Service(new KilnStr { Ptr = p, Len = (nuint)name.Length }, minVersion);
     }
     public ulong OwnerCreate(string id) => NativeCalls.WithUtf8(id, s => _api->OwnerCreate(s));

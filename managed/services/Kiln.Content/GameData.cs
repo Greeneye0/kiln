@@ -345,7 +345,7 @@ public static unsafe partial class Content
     internal static bool TryGameDataDefinitions(out IReadOnlyList<GameDataDefinition> definitions)
     {
         var t = GD;
-        if (t == null)
+        if (t == null || t->Definitions == null)
         {
             definitions = [];
             return false;
@@ -1458,54 +1458,65 @@ internal static unsafe class GameDataMissing
         _lastProbe = null;
         var world = Saves.WorldId;
         var rec = AsKiln(() => WorldData.Get<Record>(Key));
-        var dirty = Interlocked.Exchange(ref _dirty, 0) != 0;
-        var probe = CaptureProbe();
-        if (!Content.TryGameDataDefinitions(out var defs))
+        var dirty = false;
+        try
         {
-            if (dirty) Volatile.Write(ref _dirty, 1);
-            return;
-        }
-        if (!reload || world != _world)
-        {
-            _world = world;
-            _placed.Clear();
-            var byGuid = new Dictionary<Guid, GameDataDefinition>();
-            foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
-            var todo = new List<(Guid Guid, SeenClone Seen)>();
-            foreach (var (g, seen) in rec.Clones)
+            dirty = Interlocked.Exchange(ref _dirty, 0) != 0;
+            var probe = CaptureProbe();
+            if (!Content.TryGameDataDefinitions(out var defs))
             {
-                if (!Guid.TryParse(g, out var guid)) continue;
-                if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned") continue;  // defined (or already a placeholder)
-                todo.Add((guid, seen));
-            }
-            PlaceAll(todo);
-            if (_placed.Count > 0)
-            {
-                // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and
-                // an offline player's character cannot be checked, so a placeholder is never dropped while the world has it.
-                // A perk placeholder takes no mod's room where the game's perk list grows (gamedata.perk_room; on a build where
-                // it cannot, it holds a slot of the game's own room); a buff placeholder holds a record of Kiln's buff room until
-                // its mod takes it back.
-                var perks = _placed.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
-                Log(LogLevel.Warn, $"{_placed.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
-                                   $"({perks} perk(s), {_placed.Count - perks} buff(s)): items, characters and the world may still " +
-                                   "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
-                                   "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
-                                   "a buff placeholder keeps " +
-                                   $"its record of the buff room: {string.Join(", ", _placed)}");
-            }
-            else if (rec.Clones.Count > 0)
-                Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
-            var postDirty = Interlocked.Exchange(ref _dirty, 0) != 0;
-            probe = CaptureProbe();
-            if (!Content.TryGameDataDefinitions(out defs))
-            {
-                if (postDirty) Volatile.Write(ref _dirty, 1);
+                if (dirty) Volatile.Write(ref _dirty, 1);
                 return;
             }
+            if (!reload || world != _world)
+            {
+                _world = world;
+                _lastCount = -1;
+                _lastSignature = 0;
+                _placed.Clear();
+                var byGuid = new Dictionary<Guid, GameDataDefinition>();
+                foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
+                var todo = new List<(Guid Guid, SeenClone Seen)>();
+                foreach (var (g, seen) in rec.Clones)
+                {
+                    if (!Guid.TryParse(g, out var guid)) continue;
+                    if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned") continue;  // defined (or already a placeholder)
+                    todo.Add((guid, seen));
+                }
+                PlaceAll(todo);
+                if (_placed.Count > 0)
+                {
+                    // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and
+                    // an offline player's character cannot be checked, so a placeholder is never dropped while the world has it.
+                    // A perk placeholder takes no mod's room where the game's perk list grows (gamedata.perk_room; on a build where
+                    // it cannot, it holds a slot of the game's own room); a buff placeholder holds a record of Kiln's buff room until
+                    // its mod takes it back.
+                    var perks = _placed.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
+                    Log(LogLevel.Warn, $"{_placed.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
+                                       $"({perks} perk(s), {_placed.Count - perks} buff(s)): items, characters and the world may still " +
+                                       "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
+                                       "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
+                                       "a buff placeholder keeps " +
+                                       $"its record of the buff room: {string.Join(", ", _placed)}");
+                }
+                else if (rec.Clones.Count > 0)
+                    Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
+                if (Interlocked.Exchange(ref _dirty, 0) != 0) dirty = true;
+                probe = CaptureProbe();
+                if (!Content.TryGameDataDefinitions(out defs))
+                {
+                    if (dirty) Volatile.Write(ref _dirty, 1);
+                    return;
+                }
+            }
+            Update(rec, defs);
+            _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
         }
-        Update(rec, defs);
-        _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
+        catch
+        {
+            if (dirty) Volatile.Write(ref _dirty, 1);
+            throw;
+        }
     }
 
     internal static void Tick(ulong step)
@@ -1513,6 +1524,7 @@ internal static unsafe class GameDataMissing
         if (_handle == 0 && step % 25 == 5) Subscribe();
         if (step % 100 != 7 || _ctx == null || !HasServerWorld) return;
         var dirty = false;
+        var safetyDue = false;
         try
         {
             if (!TryReadStatus(out var status) || status.Ready == 0)
@@ -1532,12 +1544,12 @@ internal static unsafe class GameDataMissing
             dirty = Interlocked.Exchange(ref _dirty, 0) != 0;
             var probe = ReadProbe(true, in status);
             var last = _lastProbe;
-            var safetyDue = !probe.HasExportRev && step >= SafetyPassEverySteps && step % SafetyPassEverySteps == 7;
+            safetyDue = !probe.HasExportRev && step >= SafetyPassEverySteps && step % SafetyPassEverySteps == 7;
             if (!dirty && !safetyDue && last is not null && probe.HasSignal && last.Matches(in probe))
                 return;
             if (!Content.TryGameDataDefinitions(out var defs))
             {
-                if (dirty) Volatile.Write(ref _dirty, 1);
+                if (dirty || safetyDue) Volatile.Write(ref _dirty, 1);
                 return;
             }
             var sig = RecordableSignature(defs, out var count);
@@ -1547,7 +1559,7 @@ internal static unsafe class GameDataMissing
         }
         catch (Exception e)
         {
-            if (dirty) Volatile.Write(ref _dirty, 1);
+            if (dirty || safetyDue) Volatile.Write(ref _dirty, 1);
             Log(LogLevel.Warn, $"record update failed: {e.Message}");
         }
     }

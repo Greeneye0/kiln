@@ -455,7 +455,13 @@ public sealed unsafe class GameDataMissingTests : FakeTableTest
         Assert.Equal(baseline + 1, _definitionsCalls);
         Assert.Contains(Backend.Lines, l => l.Contains("1 new perk / buff clone(s) recorded (2 in all)", StringComparison.Ordinal));
 
-        // Reload with no clones defined: both perk_a and perk_b get placeholders.
+        // In-place redefine: same GUID and count, changed displayName in definition JSON -> signature changes and updates record.
+        _definitions = "[" + DefJson("perks", perkB, 2, "perk_b").Replace("\"displayName\":\"perk_b\"", "\"displayName\":\"Perk B Renamed\"", StringComparison.Ordinal) + "]";
+        _exportRevision++;
+        GameDataMissing.Tick(207);
+        Assert.Equal(baseline + 2, _definitionsCalls);
+
+        // Reload with no clones defined: both perk_a and updated perk_b get placeholders with latest metadata.
         _definitions = "[]";
         _perkCount = 0;
         AppliedPlaceholders.Clear();
@@ -463,6 +469,45 @@ public sealed unsafe class GameDataMissingTests : FakeTableTest
         Assert.Single(AppliedPlaceholders);
         Assert.Contains("perk_a", AppliedPlaceholders[0], StringComparison.Ordinal);
         Assert.Contains("perk_b", AppliedPlaceholders[0], StringComparison.Ordinal);
+        Assert.Contains("Perk B Renamed", AppliedPlaceholders[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void World_switch_with_identical_clones_recovers_after_post_placement_definitions_failure()
+    {
+        var perk = Guid.Parse("aaaaaaaa-9999-4999-8999-999999999999");
+        _definitions = "[" + DefJson("perks", perk, 1, "perk_same") + "]";
+        _perkCount = 1;
+
+        // World A loads and records perk_same (_lastCount = 1, _lastSignature = sig(perk_same)).
+        GameDataMissing.OnReady(reload: false);
+        Assert.Contains(Backend.Lines, l => l.Contains($"world {_worldGuid:D}: 1 new perk / buff clone(s) recorded (1 in all)", StringComparison.Ordinal));
+
+        // Switch to fresh World B with the exact same clone set; fail the post-placement Definitions() call in OnReady.
+        SavesRuntime.Store.CloseWorld();
+        var worldB = Guid.Parse("33333333-2222-4333-8444-555555555555");
+        _worldGuid = worldB;
+        var callsDuringSwitch = 0;
+        _onDefinitions = () =>
+        {
+            if (++callsDuringSwitch == 2) _definitionsRc = ContentNative.Unavailable;
+        };
+        GameDataMissing.Tick(107);
+        _onDefinitions = null;
+        _definitionsRc = ContentNative.Ok;
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains($"world {worldB:D}: 1 new perk / buff clone(s) recorded", StringComparison.Ordinal));
+
+        // Next tick must NOT skip Update() due to World A's stale _lastCount/_lastSignature: World B records perk_same.
+        GameDataMissing.Tick(207);
+        Assert.Contains(Backend.Lines, l => l.Contains($"world {worldB:D}: 1 new perk / buff clone(s) recorded (1 in all)", StringComparison.Ordinal));
+
+        // Reload World B without the mod: perk_same is kept as a placeholder.
+        _definitions = "[]";
+        _perkCount = 0;
+        AppliedPlaceholders.Clear();
+        GameDataMissing.OnReady(reload: false);
+        Assert.Single(AppliedPlaceholders);
+        Assert.Contains("perk_same", AppliedPlaceholders[0], StringComparison.Ordinal);
     }
 
     [Fact]
