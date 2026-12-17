@@ -9,6 +9,8 @@
 #include "kiln_game_enum.hpp"
 #include "services/kiln_base_rules.h"
 #include "nlohmann/json.hpp"
+#include <chrono>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 
@@ -38,13 +40,34 @@ struct SaveStep {
     uint64_t step = 0;
     bool operator==(const SaveStep&) const = default;
 };
+struct PassStats {
+    size_t enlarged = 0;
+    size_t cached = 0;
+    size_t incremental = 0;
+    size_t rebuilt_chunks = 0;
+    size_t cold = 0;
+    size_t unchanged = 0;
+    std::chrono::steady_clock::duration elapsed{};
+};
 struct Plan {
     SaveStep when;
     size_t next = 0;
     std::vector<Entry> records;
+    PassStats stats;
 };
 thread_local Plan plan;
+std::mutex cache_mu;
+Cache cache;
 std::atomic<bool> installed{false};
+constexpr int64_t kSlowPassLogMs = 50;
+
+void clear_cache() noexcept {
+    try {
+        std::lock_guard lock(cache_mu);
+        cache.clear();
+    } catch (...) {
+    }
+}
 
 enum class Skip { Hook, World, List, Rules, Level, Record, Materials, Baked, Invalid, Publish, Failure, Count };
 void warn(Skip reason, const char* why) {
@@ -196,7 +219,7 @@ void begin(const void* list, const void* zones) {
         entries.push_back({box, zone.altar, stock});
     }
     if (entries.size() != bases.size()) return warn(Skip::List, "unmatched base records");
-    plan = {when, 0, std::move(entries)};
+    plan = {when, 0, std::move(entries), {}};
 }
 
 // The save wrapper forwards VoxelWorld's copy of the baked resource table. The loader
@@ -295,7 +318,31 @@ void after(Event& ev) {
         plan = {};
         return warn(Skip::Record, "writer failed or record sequence changed");
     }
+
+    struct PassFinalizer {
+        ~PassFinalizer() {
+            if (std::uncaught_exceptions() != 0 || plan.records.empty() || plan.next != plan.records.size()) return;
+            const auto& s = plan.stats;
+            if (!s.enlarged) return;
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(s.elapsed).count();
+            const bool any_rebuilt = s.cold > 0 || s.incremental > 0;
+            if (any_rebuilt || ms >= kSlowPassLogMs) {
+                KB_I("voxel save: pass finished in %lld ms (%zu enlarged: %zu cached, %zu incremental [%zu chunks rebuilt], %zu cold, %zu unchanged)",
+                     static_cast<long long>(ms), s.enlarged, s.cached, s.incremental, s.rebuilt_chunks, s.cold, s.unchanged);
+            } else {
+                KB_D("voxel save: pass finished in %lld ms (%zu enlarged: %zu cached, %zu incremental, %zu cold, %zu unchanged)",
+                     static_cast<long long>(ms), s.enlarged, s.cached, s.incremental, s.cold, s.unchanged);
+            }
+        }
+    } finalizer;
+
     if (!entry.stock) return;
+    ++plan.stats.enlarged;
+    struct RecordTimer {
+        std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        ~RecordTimer() { plan.stats.elapsed += std::chrono::steady_clock::now() - start; }
+    } timer;
+
     const auto* v = vox();
     void* store = nullptr;
     if (!v || v->cell != 0.5 || L.level != 6 || v->origin[0] || v->origin[1] || v->origin[2] ||
@@ -310,23 +357,91 @@ void after(Event& ev) {
     if (original[0] != 6) return warn(Skip::Invalid, "unsupported terrain version");
     if (!same_materials(v->voxels, ev.materials, original))
         return warn(Skip::Materials, "missing or remapped terrain materials");
+
     Reader reader{v->voxels, uint64_t(v->tile[0]) * v->tiles[0] / kBlock, uint64_t(v->tile[1]) * v->tiles[1] / kBlock};
-    const auto result = compact(original, *entry.stock, reader);
-    if (result.status == Status::Unchanged) return;
+    const CacheScope scope{when.session, reader.editor, reader.columns_x, reader.columns_z};
+    Cache::Lookup lk;
+    {
+        std::lock_guard lock(cache_mu);
+        lk = cache.lookup(scope, entry.box, *entry.stock, original);
+    }
+
+    auto live_guards_ok = [&] {
+        return save_step() == when && plan.when == when && block_base_available() && v->voxels == reader.editor &&
+               seh_copy(&store, reinterpret_cast<void*>(reader.editor + L.world_store), sizeof store) &&
+               store == ev.store && same_materials(reader.editor, ev.materials, original);
+    };
+
+    if (lk.kind == CacheHit::Tier1Exact) {
+        if (lk.exact_result.status == Status::Unchanged) {
+            if (!live_guards_ok()) return warn(Skip::Publish, "world or material mapping changed during compaction");
+            ++plan.stats.cached;
+            ++plan.stats.unchanged;
+            KB_D("voxel save: record %zu (altar %u) unchanged (cached)", index, entry.altar);
+            return;
+        }
+        if (lk.exact_result.status != Status::Compacted)
+            return warn(Skip::Invalid, "v6 terrain decode or validation failed");
+        if (!live_guards_ok()) return warn(Skip::Publish, "world or material mapping changed during compaction");
+        if (!publish(ev.blob, a, original, lk.exact_result.bytes))
+            return warn(Skip::Publish, "could not publish terrain");
+        ++plan.stats.cached;
+        KB_D("voxel save: compacted record %zu (altar %u), %zu -> %zu chunks (cached)",
+             index, entry.altar, lk.exact_result.before, lk.exact_result.after);
+        return;
+    }
+
+    std::vector<ChunkSummary> summaries;
+    size_t reused_chunks = 0, rebuilt_chunks = 0;
+    const auto result = compact_with_prior(original, *entry.stock, reader,
+                                           lk.kind == CacheHit::Tier2Chunk ? &lk.prior_chunks : nullptr,
+                                           summaries, reused_chunks, rebuilt_chunks);
     if (result.status == Status::Unresolved) return warn(Skip::Baked, "baked brick unavailable");
-    if (result.status != Status::Compacted) return warn(Skip::Invalid, "v6 terrain decode or validation failed");
-    if (save_step() != when || plan.when != when || !block_base_available() || v->voxels != reader.editor ||
-        !seh_copy(&store, reinterpret_cast<void*>(reader.editor + L.world_store), sizeof store) || store != ev.store ||
-        !same_materials(reader.editor, ev.materials, original))
-        return warn(Skip::Publish, "world or material mapping changed during compaction");
-    if (!publish(ev.blob, a, original, result.bytes)) return warn(Skip::Publish, "could not publish terrain");
-    KB_I("voxel save: compacted record %zu (altar %u), %zu -> %zu chunks", index, entry.altar, result.before, result.after);
+    if (result.status != Status::Compacted && result.status != Status::Unchanged)
+        return warn(Skip::Invalid, "v6 terrain decode or validation failed");
+    if (!live_guards_ok()) return warn(Skip::Publish, "world or material mapping changed during compaction");
+    if (result.status == Status::Compacted && !publish(ev.blob, a, original, result.bytes))
+        return warn(Skip::Publish, "could not publish terrain");
+
+    {
+        std::lock_guard lock(cache_mu);
+        cache.commit(scope, lk.generation, lk.region, lk.original_size, lk.record_digest, result, std::move(summaries));
+    }
+
+    if (lk.kind == CacheHit::Tier2Chunk) {
+        ++plan.stats.incremental;
+        plan.stats.rebuilt_chunks += rebuilt_chunks;
+    } else {
+        ++plan.stats.cold;
+    }
+    if (result.status == Status::Unchanged) {
+        ++plan.stats.unchanged;
+        KB_D("voxel save: record %zu (altar %u) unchanged (%s)",
+             index, entry.altar, lk.kind == CacheHit::Tier2Chunk ? "incremental" : "cold");
+        return;
+    }
+    if (lk.kind == CacheHit::Tier2Chunk) {
+        KB_I("voxel save: compacted record %zu (altar %u), %zu -> %zu chunks (incremental: %zu reused, %zu rebuilt)",
+             index, entry.altar, result.before, result.after, reused_chunks, rebuilt_chunks);
+    } else {
+        KB_I("voxel save: compacted record %zu (altar %u), %zu -> %zu chunks",
+             index, entry.altar, result.before, result.after);
+    }
 }
 } // namespace
 } // namespace voxel_save
 
 void voxel_save_reset() noexcept {
+    voxel_save::plan = {};
+    voxel_save::clear_cache();
+}
+
+void voxel_save_reset_plan() noexcept {
     if (voxel_save::installed) voxel_save::plan = {};
+}
+
+void voxel_save_world_closed() noexcept {
+    voxel_save::clear_cache();
 }
 
 void voxel_save_begin(const void* list, const void* zones) noexcept {

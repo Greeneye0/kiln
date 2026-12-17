@@ -508,6 +508,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER || ev->event != KILN_WORLD_STOPPING) return;
     terrain_budget_reset();
     vox_world_closed();
+    voxel_save_world_closed();
     transient_world_closed();
     block_world_closed();
     std::lock_guard lock(g_mu);
@@ -1065,7 +1066,10 @@ void on_save_regions_after(kiln::gate::functions::build::saveRegions::AfterEvent
                             ? &status
                             : nullptr;
         auto* list = static_cast<GameArray*>(ev.list);
-        if (act.reset_voxel_save) voxel_save_reset();  // a failed save can leave an unconsumed list, even on this same step
+        // A qualified world save resets only its per-pass plan so the session-scoped compaction cache
+        // survives across 30s autosaves. Unknown/unqualified callers clear both plan and cache.
+        if (act.reset_voxel_save && !act.begin_voxel_save) voxel_save_reset();
+        else if (act.reset_voxel_save) voxel_save_reset_plan();  // a failed save can leave an unconsumed list, even on this same step
         if (act.compact_transient) {
             try {
                 transient_before_save();

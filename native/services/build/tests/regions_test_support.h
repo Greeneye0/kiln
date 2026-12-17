@@ -11,10 +11,11 @@
 struct KilnWorldEvent { int kind, event; };
 constexpr int KILN_WORLD_SERVER = 1, KILN_WORLD_STOPPING = 2;
 namespace kb {
-int voxel_closes = 0, transient_closes = 0, block_closes = 0, warnings = 0, errors = 0;
+int voxel_closes = 0, voxel_save_closes = 0, transient_closes = 0, block_closes = 0, warnings = 0, errors = 0;
 void block_world_closed() { ++block_closes; }
 void terrain_budget_reset() {}
 void vox_world_closed() { ++voxel_closes; }
+void voxel_save_world_closed() noexcept { ++voxel_save_closes; }
 void transient_world_closed() { ++transient_closes; }
 
 struct { bool persist = true; } F;
