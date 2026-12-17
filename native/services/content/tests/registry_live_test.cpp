@@ -5048,6 +5048,189 @@ void live_row_added_parity_and_async_change_report() {
     for (auto& fn : std::exchange(posted, {})) fn();
 }
 
+// KR-4VGP: live registry reads passes log their concrete trigger reason (apply, tables_changed with coalesced count,
+// late_check with changed field, report_owed), preserve trigger metadata across mid-build aborts/retries, and throttle
+// repeated passes from INFO to DEBUG after 5 per trigger mask per world.
+void live_report_trigger_logging_and_coalescing() {
+    static uint64_t now = 80'000;
+    struct Restore {
+        ~Restore() {
+            g_registry_now_ms = &steady_ms;
+            g_report_slice_gap = nullptr;
+            g_stage_extra = {};
+        }
+    } restore;
+    g_registry_now_ms = [] { return now; };
+
+    world();
+    boar_table();
+    g_files = {{"m/content/a.json", R"({"registry":{"alter":[
+        {"registry":"items","select":{"id":"game:material_t1_wood_logs"},"field":"maxStack","op":20},
+        {"registry":"drops","select":{"id":"game:dt_wolf"},"field":"entries[*].count.max","op":{"mul":2}},
+        {"registry":"drops","select":{"id":"game:dt_boar"},"field":"entries[*].count.max","op":{"mul":3}}
+    ]}})"}};
+    const auto files = files_of({{"m", "m/content/a.json"}});
+    stage(files);
+
+    std::vector<std::function<void()>> posted;
+    int report_calls = 0, changed_calls = 0;
+    {
+        std::lock_guard lock(store_mutex());
+        g.in->post_live_report = [&](std::function<void()> fn) { posted.push_back(std::move(fn)); };
+        g.in->report = [&](registry::Result, bool) { ++report_calls; };
+        g.in->changed = [&](registry::Result, bool) { ++changed_calls; };
+    }
+    auto pass_logs_since = [&](size_t from) {
+        std::vector<std::string> out;
+        for (size_t i = from; i < g_log_lines.size(); ++i)
+            if (g_log_lines[i].find("registry (live): registry reads pass (") != std::string::npos) out.push_back(g_log_lines[i]);
+        return out;
+    };
+    auto run_posted = [&] {
+        check(!posted.empty(), "expected a posted off-tick job");
+        auto fn = std::move(posted.front());
+        posted.erase(posted.begin());
+        std::thread worker(std::move(fn));
+        worker.join();
+    };
+
+    // 1. Initial world load logs synchronous apply pass at INFO (level 3).
+    size_t mark = g_log_lines.size();
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files(files);
+    auto logs = pass_logs_since(mark);
+    check(logs.size() == 1 && logs[0].rfind("3 ", 0) == 0 && logs[0].find("(apply;") != std::string::npos &&
+              logs[0].find(", tick)") != std::string::npos,
+          "initial world load logs INFO apply pass: " + (logs.empty() ? "<none>" : logs[0]));
+
+    // 2. Two coalesced drop-table loads within kTableReportDebounceMs log 0 passes before debounce and 1 pass after with "tables_changed, 2 tables".
+    mark = g_log_lines.size();
+    add_drop_table();
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries.back());
+    { std::string err; store_flush(&err); }
+    registry_live_publish();
+    now += 1000;
+    add_entry(g_regs[KILN_CONTENT_DROPS], BOAR, "DT_Boar", BOAR_AT, G5);
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries.back());
+    { std::string err; store_flush(&err); }
+    registry_live_publish();
+    check(posted.empty() && pass_logs_since(mark).empty(), "coalescing drop-table loads emit no pass log before debounce");
+
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "debounce expiry posts one coalesced pass");
+    run_posted();
+    logs = pass_logs_since(mark);
+    check(logs.size() == 1 && logs[0].rfind("3 ", 0) == 0 &&
+              logs[0].find("(tables_changed, 2 tables;") != std::string::npos &&
+              logs[0].find(", off-tick)") != std::string::npos,
+          "coalesced pass logs INFO tables_changed with 2 tables: " + (logs.empty() ? "<none>" : logs[0]));
+
+    // 3. Mid-build abort via moved() logs 0 passes; retry preserves tables_changed and counts both table loads.
+    mark = g_log_lines.size();
+    registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+    registry_live_publish();
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "posted job before mid-build table arrival");
+    static bool injected_trigger = false;
+    injected_trigger = false;
+    g_report_slice_gap = [] {
+        if (!injected_trigger) {
+            injected_trigger = true;
+            registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+        }
+    };
+    run_posted();
+    g_report_slice_gap = nullptr;
+    check(injected_trigger && pass_logs_since(mark).empty(), "aborted mid-build pass emits no pass log");
+    registry_live_publish();  // folds mid-build tables_changed into bg_report_tables
+    now += kTableReportDebounceMs;
+    registry_live_publish();
+    check(posted.size() == 1, "retried job posted after debounce");
+    run_posted();
+    logs = pass_logs_since(mark);
+    check(logs.size() == 1 && logs[0].rfind("3 ", 0) == 0 &&
+              logs[0].find("(tables_changed, 2 tables;") != std::string::npos,
+          "retried pass preserves tables_changed + accumulated table count: " + (logs.empty() ? "<none>" : logs[0]));
+
+    // 4. late_check logs the concrete changed field name.
+    mark = g_log_lines.size();
+    mem<uint32_t>(WOOD_AT, 77);
+    now += kLateScanMs + 1;
+    registry_live_publish();
+    check(posted.size() == 1, "late_check posts immediate off-tick pass");
+    run_posted();
+    logs = pass_logs_since(mark);
+    check(logs.size() == 1 && logs[0].rfind("3 ", 0) == 0 &&
+              logs[0].find("(late_check, field items[game:material_t1_wood_logs].maxStack;") != std::string::npos &&
+              logs[0].find(", off-tick)") != std::string::npos,
+          "late_check pass logs field name: " + (logs.empty() ? "<none>" : logs[0]));
+
+    // 5. report_owed via live commit logs report_owed (off-tick).
+    mark = g_log_lines.size();
+    RegistryLiveReply reply;
+    uint64_t h = 0;
+    check(registry_live_begin(93, "live", KILN_REGISTRY_LIVE_MANUAL, &h) == KILN_OK, "begin live change for trigger log");
+    check(registry_live_submit(93, h, R"({"ir":1,"mod":"live","stage":"alter","edits":[{"registry":"items","select":"game:material_stone","field":"maxStack","op":111}]})",
+                               &reply, nullptr) == KILN_OK, "submit live change for trigger log");
+    check(registry_live_commit(93, h, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Applied, "commit live change for trigger log");
+    registry_live_publish();
+    check(posted.size() == 1, "commit posts immediate report_owed pass");
+    run_posted();
+    logs = pass_logs_since(mark);
+    check(logs.size() == 1 && logs[0].rfind("3 ", 0) == 0 &&
+              logs[0].find("(report_owed;") != std::string::npos &&
+              logs[0].find(", off-tick)") != std::string::npos,
+          "commit report_owed pass logs report_owed: " + (logs.empty() ? "<none>" : logs[0]));
+    registry_live_revert(93, h, &reply);
+    registry_live_publish();
+    run_posted();
+
+    // 6. Direct registry_live_build_report() also logs report_owed.
+    mark = g_log_lines.size();
+    {
+        std::lock_guard lock(store_mutex());
+        g.report_owed = true;
+        g.report_owed_at = now;
+    }
+    check(registry_live_build_report(), "direct registry_live_build_report succeeds");
+    logs = pass_logs_since(mark);
+    check(logs.size() == 1 && logs[0].rfind("3 ", 0) == 0 && logs[0].find("(report_owed;") != std::string::npos,
+          "direct build_report logs report_owed: " + (logs.empty() ? "<none>" : logs[0]));
+
+    // 7. Generic off-tick refresh logs apply.
+    mark = g_log_lines.size();
+    {
+        std::lock_guard lock(store_mutex());
+        g.bg_report_dirty = true;
+        g.bg_report_immediate = true;
+    }
+    registry_live_publish();
+    check(posted.size() == 1, "generic refresh posts off-tick pass");
+    run_posted();
+    logs = pass_logs_since(mark);
+    check(logs.size() == 1 && logs[0].rfind("3 ", 0) == 0 && logs[0].find("(apply;") != std::string::npos &&
+              logs[0].find(", off-tick)") != std::string::npos,
+          "generic off-tick refresh logs apply: " + (logs.empty() ? "<none>" : logs[0]));
+
+    // 8. INFO throttling: 2 tables_changed passes already logged at INFO above; passes 3..5 stay INFO (level 3),
+    // and pass 6 drops to DEBUG (level 4) so repeated exploration table loads never spam kiln.log.
+    for (int pass = 3; pass <= 6; ++pass) {
+        mark = g_log_lines.size();
+        registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+        registry_live_publish();
+        now += kTableReportDebounceMs;
+        registry_live_publish();
+        run_posted();
+        logs = pass_logs_since(mark);
+        const char* want_prefix = pass <= 5 ? "3 " : "4 ";
+        check(logs.size() == 1 && logs[0].rfind(want_prefix, 0) == 0 &&
+                  logs[0].find("(tables_changed, 1 table;") != std::string::npos,
+              "tables_changed pass " + std::to_string(pass) + " logged at expected level: " + (logs.empty() ? "<none>" : logs[0]));
+    }
+}
+
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -5132,6 +5315,7 @@ int main() {
         {"P2-3 node_ref_bytes_cache_and_determinism", node_ref_bytes_cache_and_determinism},
         {"P2-3 row_list_eval_index_and_bounded_list_copies", row_list_eval_index_and_bounded_list_copies},
         {"P2-1 live_row_added_parity_and_async_change_report", live_row_added_parity_and_async_change_report},
+        {"KR-4VGP live_report_trigger_logging_and_coalescing", live_report_trigger_logging_and_coalescing},
     };
     int failed = 0;
     const char* only = std::getenv("KILN_TEST_ONLY");  // one case by name (gate_writes_cost_test.sh)

@@ -13,7 +13,8 @@
 //
 // The Runner holds no game state of its own: the environment (Env) gives it the base source, its files and its log, so the
 // host tests run it as kiln-content.dll does (stage_service.cpp binds it to the tables, kiln.assets and the files).
-// Threads: every member takes the runner's lock; no lock is held while a mod's callback runs.
+// Threads: world-thread status queries (phase, mode, generation, counts, report_number, preparing, on_stage_thread) are
+// lock-free; live publish() prepares and destroys results outside the runner's lock; no lock is held while a mod's callback runs.
 #pragma once
 #include <atomic>
 #include <functional>
@@ -260,7 +261,7 @@ class Runner {
     // table): the boot back-end's documents of a mod built for the Gate are its registry edits.
     uint8_t generation_of(const std::string& mod);
     KilnResult set_mode(uint32_t mode);
-    Mode mode() const { return mode_.load(); }
+    Mode mode() const { return mode_.load(std::memory_order_acquire); }
     // A stage callback of mod's (one per mod): it submits its edits from inside; false: it faulted (the edits it submitted in
     // that turn are dropped, the subscription removed, reported).
     using StageFn = std::function<bool(Stage, const View&)>;
@@ -307,7 +308,7 @@ class Runner {
     // It stays set until the base is ready or its preparation failed; a start that needs no registry values keeps its base
     // deferred until the first read asks for it. Any thread.
     bool preparing() const;
-    Phase phase() const { return phase_.load(); }
+    Phase phase() const { return phase_.load(std::memory_order_acquire); }
     uint64_t generation() const;
     struct Counts {
         uint32_t edits = 0, refused = 0, conflicts = 0;
@@ -348,6 +349,7 @@ class Runner {
     void prune_plans();  // at the end of a successful start (finish): the plans no start needs any more (registry-fixes item 6)
     bool prepare_live(LiveData* out, std::string* why);
     bool live_for_read(std::string* why);  // read/select: prepare_live, never waited for on a world's thread
+    void publish(std::optional<Result> incoming, bool application, bool world_event, bool world);
     void notify_ready(const std::vector<uint64_t>& handles, Phase phase, uint64_t generation);
     struct Impl;
     std::unique_ptr<Impl> d_;
