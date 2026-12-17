@@ -302,6 +302,9 @@ internal interface IAnimalGame
     /// watch's allocation-free reads); false when it has no such component or the bytes lie outside it.</summary>
     bool Peek(EntityId entity, string component, int offset, Span<byte> into);
     (Guid? Template, string? TemplateName, string DisplayName, DisplayNameSource Source) Names(EntityId entity);
+    /// <summary>The first explicit item in the feeder template's collection, or <see cref="ItemId.None"/>
+    /// when no slot names an item or the template cannot be read.</summary>
+    ItemId FoodItem(Guid? template);
     /// <summary>A tracked write that runs <paramref name="edit"/> on the live component (at least <paramref name="size"/> bytes).</summary>
     Task<WorldWriteResult> Edit(EntityId entity, string component, int size, AnimalEdit edit);
 }
@@ -326,7 +329,8 @@ internal static class AnimalReads
         // a bed or a feeder is a placed prop by definition: the item that placed it names it, ungated (kiln#303);
         // with none, or nothing naming its item, the template chain above answers
         if (GameAnimals.PlacedItemName(g, e) is { } placed) (display, source) = (placed.Name, placed.Source);
-        return l.ReadTarget(e, dyn, tpl, g.Read(e, AnimalComponents.Shelter) ?? [], g.Position(e), display, source, template, name);
+        return l.ReadTarget(e, dyn, tpl, g.Read(e, AnimalComponents.Shelter) ?? [], g.Position(e), display, source, template, name,
+            AnimalLayout.U8(tpl, l.IsFood) != 0 ? g.FoodItem(template) : ItemId.None);
     }
 
     /// <summary>Every bed and feeder now, with the animal linked to it (0: none).</summary>
@@ -509,6 +513,88 @@ internal sealed unsafe class GameAnimals : IAnimalGame
         // the creature catalog names the animals the game data does not (it falls back to a name made from the template's)
         var (name, source) = Creatures.NameOf(info?.Template ?? Guid.Empty, info?.TemplateName, entity);
         return (info?.Template, info?.TemplateName, name, source);
+    }
+
+    public ItemId FoodItem(Guid? template) => template is { } t && t != Guid.Empty ? FoodItemOf(t) : ItemId.None;
+
+    // Store just the layout. A loaded scalar write can change an item id in place. A replacement or
+    // removal changes which copy is served, and a hosted world can change without a ServiceTick reset.
+    // Bound the cache even if mods keep adding templates in one world (stock has ten feeders).
+    internal const int MaxFoodTemplates = 1024;
+    private static readonly Dictionary<Guid, (ResourceId Id, nuint Copy, int Length, FoodSlots Slots)> FoodByTemplate = [];
+    private static (long Session, int Generation) _foodWorld;
+
+    internal static ItemId FoodItemOf(Guid template)
+    {
+        try
+        {
+            lock (FoodByTemplate)
+            {
+                var world = (Lifecycle.ServerSession, ServiceTick.Generation);
+                if (_foodWorld != world)
+                {
+                    FoodByTemplate.Clear();
+                    _foodWorld = world;
+                }
+                if (!ReflectedResources.Available) return ItemId.None;
+                if (FoodByTemplate.TryGetValue(template, out var cached))
+                {
+                    var current = ResourceStore.ResidentView(cached.Id, out var address);
+                    if (address == cached.Copy && current.Length == cached.Length) return cached.Slots.FirstItem(current);
+                    FoodByTemplate.Remove(template);
+                }
+                if (ReflectedResources.Get(template, "keen::ecs::TemplateResource") is not { } resource) return ItemId.None;
+                // Walk the same view that supplies the identity. Two address checks around a separate read
+                // can both see the original while that read sees a temporary override.
+                var bytes = ResourceStore.ResidentView(resource.Id, out var copy);
+                if (bytes.IsEmpty) bytes = resource.Bytes; // older table: one snapshot, no caching
+                var slots = LocateFoodSlots(bytes, resource.Type);
+                if (copy != 0 && FoodByTemplate.Count < MaxFoodTemplates)
+                    FoodByTemplate[template] = (resource.Id, copy, bytes.Length, slots);
+                return slots.FirstItem(bytes);
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidDataException or KeyNotFoundException or InvalidCastException
+                                      or FormatException or OverflowException or InvalidOperationException or NotSupportedException)
+        {
+            return ItemId.None;  // no such resource on this build, or a path it does not have
+        }
+    }
+
+    private readonly record struct FoodSlots(int Offset, int Stride, int Count)
+    {
+        public ItemId FirstItem(ReadOnlySpan<byte> bytes)
+        {
+            for (var i = 0; i < Count; i++)
+            {
+                var item = AnimalLayout.U32(bytes, Offset + i * Stride);
+                if (item != 0) return new ItemId(item);
+            }
+            return ItemId.None;
+        }
+    }
+
+    // Both arrays extend beyond the component bytes kiln.world copies. LocateList validates each full
+    // array against this template. Only an empty or absent collection can cache an empty layout.
+    private static FoodSlots LocateFoodSlots(ReadOnlySpan<byte> bytes, GameType root)
+    {
+        var components = ResourceLayout.LocateList(bytes, root, "components");
+        if (components.ElementType.Kind != GameTypeKind.BlobVariant || components.Stride < sizeof(uint) ||
+            GameTypes.Find("keen::ecs::ItemCollectionComponent") is not { } collection)
+            throw new InvalidDataException("Cannot identify the template's item collection");
+        for (var i = 0; i < components.Count; i++)
+        {
+            // Only resolve the collection variant. Other components may be unknown to this build.
+            if (AnimalLayout.U32(bytes, (int)components.Start + i * components.Stride) != collection.Hash) continue;
+            var slots = ResourceLayout.LocateList(bytes, root, $"components[{i}].slots");
+            if (slots.Count == 0) return default;
+            var first = (int)slots.Start;
+            var item = ResourceLayout.Locate(bytes.Slice(first, slots.Stride), slots.ElementType, "itemId");
+            if (item.Type.Kind != GameTypeKind.U32 || item.Type.Size != sizeof(uint))
+                throw new InvalidDataException("Expected a 32-bit item id in a collection slot");
+            return new FoodSlots(first + item.Offset, slots.Stride, slots.Count);
+        }
+        return default;
     }
 
     /// <summary>The name of a placed prop's placing item: the game's text of the item on a game client, its English

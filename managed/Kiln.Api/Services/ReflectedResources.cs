@@ -521,14 +521,15 @@ internal static unsafe class ResourceStore
     }
 
     /// <summary>The kiln.assets table as far as texture_rgba: the slots after resource_list that these reads call (blob_read,
-    /// resource_is_new, texture_rgba); the others are placeholders.</summary>
+    /// resource_data, resource_is_new, texture_rgba); the others are placeholders.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct TableReads
     {
         public Table Front;
         public void* BlobAdd, BlobOverride, BlobRemove;
         public delegate* unmanaged[Cdecl]<ContentHash*, void*, nuint, nuint*, int> BlobRead;
-        public void* TextureOverridePng, Dump, Status, RevertOwner, LoadManifest, ResourceData;
+        public void* TextureOverridePng, Dump, Status, RevertOwner, LoadManifest;
+        public delegate* unmanaged[Cdecl]<Key*, void**, nuint*, int> ResourceData;
         public delegate* unmanaged[Cdecl]<Key*, int> ResourceIsNew;
         public void* ResourceNewCount, WhenResourcesReady, BlobAddEx, BlobOverrideEx, BlobCatalogOpen, BlobCatalogRead, BlobCatalogClose;
         public delegate* unmanaged[Cdecl]<Key*, uint, byte*, nuint, uint*, uint*, int> TextureRgba;
@@ -542,6 +543,24 @@ internal static unsafe class ResourceStore
     }
 
     private static int EndOf(string slot) => (int)Marshal.OffsetOf<TableReads>(slot) + sizeof(nint);
+
+    private static readonly int ResourceDataEnd = EndOf(nameof(TableReads.ResourceData));
+
+    // Tick thread, resident resources only. The span is borrowed until the next tick. Its address can
+    // identify a served copy, but never read through a saved address. Always get a fresh view.
+    internal static ReadOnlySpan<byte> ResidentView(ResourceId id, out nuint copy)
+    {
+        copy = 0;
+        var r = Reads(ResourceDataEnd);
+        if (r == null || r->ResourceData == null || !Backend.Current.IsTickThread) return default;
+        var k = MakeKey(id);
+        void* data = null;
+        nuint length = 0;
+        if (r->ResourceData(&k, &data, &length) != Ok || data == null || length == 0 || length > int.MaxValue)
+            return default;
+        copy = (nuint)data;
+        return new ReadOnlySpan<byte>(data, (int)length);
+    }
 
     /// <summary>Whether kiln.assets has texture_rgba (0.2.0-dev.29.15 and later).</summary>
     public static bool HasTextureRgba
@@ -916,11 +935,11 @@ internal static class ResourceLayout
         return sb.ToString();
     }
 
-    private readonly record struct ListSpan(GameType ElementType, long Start, int Count, int Stride);
+    internal readonly record struct ListSpan(GameType ElementType, long Start, int Count, int Stride);
     private readonly record struct PathSegment(string Name, int[] Indexes);
     private readonly record struct ElementFieldPlan(bool IsStatic, long StaticOffset, GameType? StaticType, PathSegment[]? Segments, string DisplayPath);
 
-    private static ListSpan LocateList(ReadOnlySpan<byte> d, GameType root, string listPath)
+    internal static ListSpan LocateList(ReadOnlySpan<byte> d, GameType root, string listPath)
     {
         var spot = Locate(d, root, listPath);
         switch (spot.Type.Kind)

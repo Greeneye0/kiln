@@ -75,15 +75,21 @@ Cat, Dog...; `KindName` is the game's name, for a kind this Kiln has no name for
   found.
 
 **`AnimalTargetInfo`**: `Entity`, `Template`, `TemplateName`, `DisplayName`, `IsBed`, `IsFood`, `Kinds` (empty: every
-kind; `FarmAnimal` serves every farm animal, `Pet` every pet), `Available` (false while it stands in water), `Occupant`
-(a bed's sleeper; a feeder's eater while it goes there), `Position`, `Sheltered` (the place's own shelter check, null
-without one), `Fits(animal)` and `Fits(kind)`: the kinds test the game's own searches make (`Animals.Fits(animal,
+kind; `FarmAnimal` serves every farm animal, `Pet` every pet), `FoodItem` (see below), `Available` (false while it stands
+in water), `Occupant` (a bed's sleeper; a feeder's eater while it goes there), `Position`, `Sheltered` (the place's own
+shelter check, null without one), `Fits(animal)` and `Fits(kind)`: the kinds test the game's own searches make (`Animals.Fits(animal,
 target)` takes the two entities). `Animals.BedsFor(animal)` runs the rest of the game's bed search too: the beds that fit
 its kind, are usable (not in water), are free or its own, and stand within `BedRadius` of its home, nearest to the animal
 first. `DisplayName` is the name of the item that placed the bed or feeder — the game's text of it on a client, its
 English catalog name on a server (since 0.2.0-dev.33.7; ungated: a bed or feeder is a placed prop by definition) — else
 the template's display name, else one made from the template's name; a tamed animal (`AnimalInfo`) is never named by a
 placing item and is named through its template.
+
+**`FoodItem`** (since 0.2.0-dev.33.10) gives the first nonzero `itemId` in the feeder template's first
+`ItemCollectionComponent`, in slot order. If slot 0 names only a category and slots 1 and 2 name items, Kiln returns
+slot 1's item. A bed or other non-feeder, an unreadable template and a collection with no explicit item all give
+`ItemId.None`. The Cozy Winter piglet trough is category-only. Use `IsFood` to identify feeders even when
+`FoodItem.IsNone` is true. The [meal check](creatures.md#feeders-and-meals) uses the actual inventory.
 
 ### Reset: what picking an animal up and putting it down does
 

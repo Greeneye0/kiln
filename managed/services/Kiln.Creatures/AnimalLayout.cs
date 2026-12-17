@@ -243,9 +243,11 @@ internal sealed record AnimalLayout
         };
     }
 
-    /// <summary>A bed or feeder from its bytes (<paramref name="shelter"/> empty: it has no shelter check).</summary>
+    /// <summary>A bed or feeder from its bytes (<paramref name="shelter"/> empty: it has no shelter check;
+    /// <paramref name="food"/> the item its template's collection lists, read by the caller — the slots live past the
+    /// component's bytes, in the template resource).</summary>
     internal AnimalTargetInfo ReadTarget(EntityId entity, ReadOnlySpan<byte> dyn, ReadOnlySpan<byte> tpl, ReadOnlySpan<byte> shelter,
-        WorldPosition? position, string displayName, DisplayNameSource source, Guid? template, string? templateName)
+        WorldPosition? position, string displayName, DisplayNameSource source, Guid? template, string? templateName, ItemId food)
     {
         var mask = U16(tpl, Kinds);
         bool? sheltered = Sheltered >= 0 && shelter.Length > Math.Max(Sheltered, ShelterSet) && shelter[ShelterSet] != 0
@@ -253,7 +255,7 @@ internal sealed record AnimalLayout
         return new AnimalTargetInfo
         {
             Entity = entity, Template = template, TemplateName = templateName, DisplayName = displayName, DisplayNameSource = source,
-            IsBed = U8(tpl, IsBed) != 0, IsFood = U8(tpl, IsFood) != 0, RawKinds = mask, Kinds = KindsOf(mask),
+            IsBed = U8(tpl, IsBed) != 0, IsFood = U8(tpl, IsFood) != 0, RawKinds = mask, Kinds = KindsOf(mask), FoodItem = food,
             Available = U8(dyn, Available) != 0, Occupant = new EntityId(U32(dyn, Occupant)), Position = position, Sheltered = sheltered,
         };
     }

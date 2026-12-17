@@ -10,7 +10,7 @@ namespace Kiln.Contract.Tests;
 public abstract unsafe class ManagedReflectionTest : FakeTableTest
 {
     private sealed record Entry(string Name, int Size, (string Name, long Value)[] Values,
-        GameTypeKind Kind = GameTypeKind.Enum, (string Name, nint Type, int Offset)[]? Fields = null);
+        GameTypeKind Kind = GameTypeKind.Enum, (string Name, nint Type, int Offset)[]? Fields = null, nint Inner = 0);
     private static readonly Dictionary<nint, Entry> Types = [];
     private static readonly Dictionary<string, nint> Names = [];
     private static long _next = 100000;
@@ -25,6 +25,7 @@ public abstract unsafe class ManagedReflectionTest : FakeTableTest
         t->Header = new ServiceHeader { Size = (uint)sizeof(TypesNative.Table), Version = 1 };
         t->TypeCount = &Count;
         t->TypeByName = &Find;
+        t->TypeByHash = &ByHash;
         t->TypeInfo = &Info;
         t->TypeField = &Field;
         t->TypeEnum = &Value;
@@ -44,6 +45,19 @@ public abstract unsafe class ManagedReflectionTest : FakeTableTest
         Types[handle] = new Entry(name, size, [], kind);
         Names[name] = handle;
     }
+
+    protected static void BlobType(string name, int size, GameTypeKind kind, string inner)
+    {
+        var handle = (nint)Interlocked.Increment(ref _next);
+        Types[handle] = new Entry(name, size, [], kind, Inner: Names[inner]);
+        Names[name] = handle;
+    }
+
+    // Fake hashes are the unique handles, so variants can name their concrete type.
+    protected static uint TypeHash(string name) => (uint)Names[name];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void* ByHash(uint hash) => Types.ContainsKey((nint)hash) ? (void*)(nint)hash : null;
 
     protected static void StructType(string name, int size, params (string Name, string Type, int Offset)[] fields)
     {
@@ -75,6 +89,8 @@ public abstract unsafe class ManagedReflectionTest : FakeTableTest
         if (!Types.TryGetValue((nint)handle, out var e)) return 2;
         info->Name = info->QualifiedName = Text(e.Name);
         info->TypeSize = (uint)e.Size;
+        info->Hash = (uint)(nint)handle;
+        info->Inner = (void*)e.Inner;
         info->Kind = (byte)e.Kind;
         info->FieldCount = (uint)(e.Fields?.Length ?? e.Values.Length);
         return 0;

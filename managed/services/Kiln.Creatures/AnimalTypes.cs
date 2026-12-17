@@ -226,6 +226,14 @@ public sealed record AnimalTargetInfo
     /// <see cref="AnimalKind.Pet"/> every pet.</summary>
     public IReadOnlyList<AnimalKind> Kinds { get; init; } = [];
 
+    /// <summary>The first nonzero <c>itemId</c> in slot order in the feeder template's first
+    /// <c>ItemCollectionComponent</c> (since 0.2.0-dev.33.10). Kiln skips category-only slots and returns
+    /// <see cref="ItemId.None"/> for non-feeders, unreadable templates and collections with no explicit item
+    /// (including the Cozy Winter piglet trough). Use <c>Items.DisplayName(target.FoodItem)</c> to name it.</summary>
+    /// <remarks>This describes the template. At meal time the game takes one item by the first occupied
+    /// inventory slot's id, which can differ on a multi-slot feeder.</remarks>
+    public ItemId FoodItem { get; init; }
+
     /// <summary>The game counts it usable (false while it stands in water).</summary>
     public bool Available { get; init; }
 
