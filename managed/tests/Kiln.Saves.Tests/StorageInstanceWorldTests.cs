@@ -1275,4 +1275,154 @@ public sealed class StorageInstanceWorldTests
         Assert.Equal(visit3, entry.BoundVisit);
         Assert.All(entry.States, st => Assert.Equal(visit3, st.Visit));
     }
+
+    [Fact]
+    public void StorageParked_unresolved_zero_visit_sets_OnlyTrusted_and_never_falsely_attaches_to_rollback_twin()
+    {
+        var bow = Rec.Of(Rec.Bow, level: 6);
+        using var h = new InstanceHarness();
+        var chest = h.World.Chest(Guid.NewGuid(), default);
+
+        // Visit 1 joins with untagged bow0@10; client file holds Join1.
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var bow0 = h.World.Give(p1, 10, bow);
+        var band1 = h.World.Chest(Guid.NewGuid(), default);
+        var band1Visible = true;
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band1 ? new(p1, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p1 ? (band1Visible ? [p1, band1] : [p1]) : [p], _ => true);
+        h.World.SendCharacter(p1);
+        h.Tick();
+
+        // Move bow0 out to chest so no Join1 item remains on p1, place brand-new twin bow1 in storage,
+        // tag bow1 while Visit == 0, and park band1 while Visit == 0 (cannot resolve visit or gather Join1 into Alt).
+        h.World.Move(bow0, chest, 0);
+        var bow1 = h.World.Give(band1, 0, bow);
+        h.World.BeginLeave(p1);
+        h.World.Holders[p1.Value].Identity = h.World.Holders[p1.Value].Identity with { Visit = 0 };
+        h.Tag(bow1, 77);
+        Assert.Equal(0UL, InstanceHarness.Store.Instances.LiveOf(bow1)!.Holder.Visit);
+
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p1, band1, PlayerStorageStore.BandBase, "mod:bag");
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        var parked = Assert.Single(entry.Records);
+        Assert.True(parked.OnlyTrusted);
+        Assert.Empty(parked.Alt);
+
+        // Band1 is destroyed and p1 crashes without receiving any later save; client rejoins with Join1's untagged bow0@10
+        // while storage band2 is active and empty (e.g. bow1 remained filtered/shrunk/parked in storage).
+        // Rule 2 must NEVER steal bow1's metadata onto untagged bow0@10.
+        band1Visible = false;
+        h.World.Destroy(bow1);
+        h.World.Holders.Remove(band1.Value);
+        h.World.Crash(p1);
+        h.Tick();
+
+        var p2 = h.World.Join(InstanceHarness.Hero);
+        var band2 = h.World.Chest(Guid.NewGuid(), default);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band2 ? new(p2, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p2 ? [p2, band2] : [p], _ => true);
+        h.Tick();
+
+        Assert.Null(h.Count(h.World.At(p2, 10)));
+        Assert.Equal(ParkedState.Waiting, Assert.Single(h.Parked()).State);
+    }
+
+    [Fact]
+    public void StorageParked_drops_PreInit_state_before_Observe_and_Matched()
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        var ring = Rec.Of(Rec.Ring, level: 4);
+        using var h = new InstanceHarness();
+
+        // Autosave runs while p1's inventory is not yet initialized: Loop 2b records a PreInit blind state.
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var sword1 = h.World.Give(p1, 10, sword);
+        var band1 = h.World.Chest(Guid.NewGuid(), default);
+        var ring1 = h.World.Give(band1, 0, ring);
+        var ready = false;
+        var band1Visible = true;
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band1 ? new(p1, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p1 ? (band1Visible ? [p1, band1] : [p1]) : [p], _ => ready);
+        h.World.Holders[p1.Value].Initialized = false;
+        h.Save(1);
+        var entry = InstanceHarness.Store.Instances.Holders.Single(x => x.Key.Character == InstanceHarness.Hero);
+        Assert.Contains(entry.States, st => st.Id == 1 && st.PreInit);
+
+        // Inventory finishes initializing; ring1 is tagged and band1 parks BEFORE Tick() (setting entry.Matched = true).
+        // StorageParked must drop the PreInit state before Observe() and Matched = true so neither ring1 nor later items
+        // get poisoned with (1, NotReadSlot).
+        h.World.Holders[p1.Value].Initialized = true;
+        ready = true;
+        h.Tag(ring1, 33);
+        InstanceHarness.Store.Instances.StorageParked(InstanceHarness.Hero, p1, band1, PlayerStorageStore.BandBase, "mod:bag");
+        Assert.True(entry.Matched);
+        Assert.DoesNotContain(entry.States, st => st.PreInit);
+        var parkedRing = Assert.Single(entry.Records);
+        Assert.DoesNotContain(parkedRing.Alt, a => a.Seen == 1);
+
+        band1Visible = false;
+        h.World.Destroy(ring1);
+        h.World.Holders.Remove(band1.Value);
+        h.Tick();
+
+        // Tag sword1 later in the same visit, save, leave, and rejoin with rebuilt band2: both items must restore cleanly.
+        h.Tag(sword1, 44);
+        h.Save(2);
+        h.World.SendCharacter(p1);
+        h.World.Leave(p1);
+        h.Tick();
+
+        var p2 = h.World.Join(InstanceHarness.Hero);
+        var band2 = h.World.Chest(Guid.NewGuid(), default);
+        var ring2 = h.World.Give(band2, 0, ring);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == band2 ? new(p2, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == p2 ? [p2, band2] : [p], _ => true);
+        h.Tick();
+
+        Assert.Equal(44, h.Count(h.World.At(p2, 10)));
+        Assert.Equal(33, h.Count(ring2));
+        Assert.Empty(h.Parked());
+        Assert.Empty(h.Of<InstanceDataLostEvent>());
+    }
+
+    [Fact]
+    public void Lookup_before_tick_settles_prior_visit_pending_and_attaches_without_conflict()
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        using var h = new InstanceHarness();
+
+        // Visit 1 tags sword@10, saves, and leaves without Tick() yet (sword sits in _pending; entry.Records is empty).
+        var p1 = h.World.Join(InstanceHarness.Hero);
+        var s1 = h.World.Give(p1, 10, sword);
+        h.Tag(s1, 55);
+        h.Tick();
+        h.Save(1);
+        h.World.SendCharacter(p1);
+        h.World.Leave(p1);
+
+        // Visit 2 joins before Tick(): reading the item via Lookup must trigger TryBindPlayer, settle _pending, and restore 55.
+        var p2 = h.World.Join(InstanceHarness.Hero, reuseId: p1);
+        Assert.Equal(55, h.Count(h.World.At(p2, 10)));
+        h.Tick();
+        Assert.Equal(55, h.Count(h.World.At(p2, 10)));
+        Assert.Empty(h.Parked());
+        Assert.Empty(h.Of<InstanceDataLostEvent>());
+
+        // Visit 2 leaves without Tick() yet; Visit 3 joins before Tick() and immediately writes via Lookup(create: true):
+        // must attach the pending record first instead of creating a conflicting LiveItem that sets the record aside on Tick().
+        h.Save(2);
+        h.World.SendCharacter(p2);
+        h.World.Leave(p2);
+
+        var p3 = h.World.Join(InstanceHarness.Hero, reuseId: p1);
+        h.Tag(h.World.At(p3, 10), 66);
+        h.Tick();
+        Assert.Equal(66, h.Count(h.World.At(p3, 10)));
+        Assert.Empty(h.Parked());
+        Assert.Empty(h.Of<InstanceDataLostEvent>());
+    }
 }

@@ -1578,7 +1578,8 @@ internal sealed partial class InstanceStore
                 if (TryResolve(w, h) && _byEntity.ContainsKey(holder.Value)) return;
         }
         else if (id.Kind == HolderKind.Player && !id.Character.IsNone && !id.Character.IsAccountOnly &&
-                 EntryOfCharacter(id.Character, create: false) is { Records.Count: > 0 } entry &&
+                 EntryOfCharacter(id.Character, create: false) is { } entry &&
+                 (entry.Records.Count > 0 || _pending.Any(p => p.Character == id.Character && (p.Player != holder || p.Visit != id.Visit))) &&
                  !(entry.Bound == holder && entry.Matched && (id.Visit == 0 || entry.BoundVisit == id.Visit)))
         {
             TryBindPlayer(w, entry, holder, id.Visit);

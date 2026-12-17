@@ -749,5 +749,10 @@ public sealed partial class ServerCharacterTests
 
         InstanceHarness.Store.Instances.StorageParked(Hero, p1, band1, PlayerStorageStore.BandBase, "mod:bag");
         Assert.DoesNotContain(InstanceHarness.Store.Instances.Holders, h => h.Key.Character == Hero);
+
+        // Even once the retired player's Visit reads as 0, an empty late StorageParked must not recreate HolderEntry.
+        w.Holders[p1.Value].Identity = w.Holders[p1.Value].Identity with { Visit = 0 };
+        InstanceHarness.Store.Instances.StorageParked(Hero, p1, band1, PlayerStorageStore.BandBase, "mod:bag");
+        Assert.DoesNotContain(InstanceHarness.Store.Instances.Holders, h => h.Key.Character == Hero);
     }
 }
