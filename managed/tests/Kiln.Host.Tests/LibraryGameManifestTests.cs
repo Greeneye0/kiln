@@ -216,7 +216,7 @@ public sealed class LibraryGameManifestTests : ModsFixture
 
         var installed = LibraryInstallation.Installed;
         Assert.NotNull(installed);
-        Assert.Equal(SemVersion.Parse("0.2.64"), installed.Api);
+        Assert.Equal(SemVersion.Parse(Mods.RuntimeApiVersion), installed.Api);
         var env = new ResolveEnvironment(SemVersion.Parse("0.2"), installed.Api, ManifestSide.Server,
             _ => true, ResolveEnvironment.NoneLoaded) { Libraries = installed };
         var resolved = Resolver.Resolve([shop063, market063, travel063], env);
@@ -432,7 +432,7 @@ public sealed class LibraryGameManifestTests : ModsFixture
         Assert.False(installed.AllowTestProviders);
         Assert.False(installed.AllowTestPeers);
         Assert.Equal(LibraryManifest.LocalPin, installed.BindingPin);
-        Assert.Equal(SemVersion.Parse("0.2.64"), installed.Api);
+        Assert.Equal(SemVersion.Parse(Mods.RuntimeApiVersion), installed.Api);
 
         var provider = LibraryManifestTests.Candidate(OrchardProviderJson());
         var consumer = LibraryManifestTests.Candidate(OrchardConsumerJson());

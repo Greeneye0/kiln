@@ -183,7 +183,8 @@ public abstract class LibraryGameDispatchHarness : ModsFixture
 
     internal void Plan(ManifestSide side, params ModCandidate[] packages)
     {
-        var api = SemVersion.Parse("0.2.64");
+        var installed = LibraryInstallation.Installed;
+        var api = installed?.Api ?? SemVersion.Parse(Mods.RuntimeApiVersion);
         var env = new ResolveEnvironment(
             SemVersion.Parse("0.2"),
             api,
@@ -191,7 +192,7 @@ public abstract class LibraryGameDispatchHarness : ModsFixture
             _ => true,
             _active.Where(p => !p.Value.Closing).ToDictionary(p => p.Key, p => p.Value.Mod.Manifest, StringComparer.Ordinal))
         {
-            Libraries = LibraryInstallation.Installed ?? new LibraryTarget(api, 1, 1) { BindingPin = LibraryManifest.LocalPin },
+            Libraries = installed ?? new LibraryTarget(api, 1, 1) { BindingPin = LibraryManifest.LocalPin },
         };
         var result = Resolver.Resolve(packages, env);
         Assert.Empty(result.Rejected);

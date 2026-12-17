@@ -18,6 +18,7 @@ public sealed unsafe class VisualsGlowTests : IDisposable
         public bool IsClient { get; set; }
         public bool IsHosting { get; set; }
         public bool InGame { get; set; } = true;
+        public bool ServerAvailable { get; set; } = true;
         public uint ClientWorldSession { get; set; } = 1;
         public uint ServerWorldSession { get; set; } = 1;
         public EntityId LocalPlayer { get; set; } = new(10);
@@ -312,10 +313,15 @@ public sealed unsafe class VisualsGlowTests : IDisposable
         Assert.Throws<ArgumentOutOfRangeException>(() => Visuals.SetHeldGlow(new EntityId(10), new WeaponGlow(FireOrange, 1.5f, 1f, PulseMinFactor: -0.1f)));
         Assert.Throws<ArgumentOutOfRangeException>(() => Visuals.SetHeldGlow(new EntityId(10), new WeaponGlow(FireOrange, 1.5f, 1f, PulseMinFactor: 1.1f)));
 
-        // Dedicated server: always available even when NativeRenderGlowAvailable == false
+        // Dedicated server: available when server runtime is loaded even when NativeRenderGlowAvailable == false,
+        // and unavailable when no game runtime is loaded (ConformanceTests / ServiceStartTests).
         _gHost.IsClient = false;
+        _gHost.ServerAvailable = true;
         _gHost.NativeRenderGlowAvailable = false;
         Assert.True(Visuals.HeldGlowAvailable);
+        _gHost.ServerAvailable = false;
+        Assert.False(Visuals.HeldGlowAvailable);
+        _gHost.ServerAvailable = true;
 
         // Hosted client with native renderer glow off -> unavailable
         _gHost.IsClient = true;

@@ -100,7 +100,8 @@ internal static unsafe class VisualsCaps
         var isClient = Client.Available && Client.IsClient;
         if (!isClient)
         {
-            ServiceCaps.Static(HeldGlow, true, CapabilityReason.None, string.Empty, Service);
+            ServiceCaps.Static(HeldGlow, here || Network.Available, CapabilityReason.ServiceMissing,
+                "neither kiln.visuals nor kiln.net is loaded", Service, "kiln.net");
         }
         else if (VisualsGlowNative.Tail == null)
         {

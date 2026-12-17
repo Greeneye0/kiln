@@ -10,6 +10,7 @@ internal interface IGlowHost
     bool IsClient { get; }
     bool IsHosting { get; }
     bool InGame { get; }
+    bool ServerAvailable { get; }
     uint ClientWorldSession { get; }
     uint ServerWorldSession { get; }
     EntityId LocalPlayer { get; }
@@ -43,6 +44,7 @@ internal sealed unsafe class LiveGlowHost : IGlowHost
     public bool IsClient => Client.Available && Client.IsClient;
     public bool IsHosting => Client.Available && Client.IsHosting;
     public bool InGame => Client.Available && Client.InGame;
+    public bool ServerAvailable => VisualsNative.T != null || Network.Available;
     public uint ClientWorldSession => Client.Available ? Client.ClientWorldSession : 0u;
     public uint ServerWorldSession => Client.Available ? Client.ServerWorldSession : 0u;
     public EntityId LocalPlayer => VisualsRuntime.LocalPlayerOverride ?? (Client.Available && Client.HasLocalPlayer ? Client.LocalPlayer : EntityId.None);
@@ -184,8 +186,9 @@ internal static unsafe partial class VisualsRuntime
 
     internal static bool IsHeldGlowAvailable()
     {
-        // Dedicated servers have no local GPU/renderer; they store, track unequip, and replicate glows to Kiln clients.
-        if (!_glowHost.IsClient) return true;
+        // Dedicated servers have no local GPU/renderer; they store, track unequip, and replicate glows to Kiln clients
+        // whenever Kiln's server runtime (kiln.visuals or kiln.net) is loaded.
+        if (!_glowHost.IsClient) return _glowHost.ServerAvailable;
         return _glowHost.NativeRenderGlowAvailable;
     }
 

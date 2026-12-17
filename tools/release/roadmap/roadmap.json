@@ -7745,12 +7745,12 @@
       "version": "0.2.0-dev.33.10",
       "status": "next",
       "title": "Uncapped building memory, held-weapon glow API and launcher polish",
-      "summary": "Grows building memory dynamically past the 38 MiB cap to fix texture smearing on large worlds, adds vanilla-safety save warnings in the launcher, ships held-weapon glow and feeder food APIs, and polishes Profiles and Saves.",
+      "summary": "Grows building memory dynamically past the 38 MiB cap on large worlds, adds vanilla-safety save warnings in the launcher, ships held-weapon glow and feeder food APIs, and polishes Profiles and Saves.",
       "patch": true,
       "features": [
         {
-          "title": "Dynamic uncapped building memory and smearing fix",
-          "text": "Grows the game's terrain and building memory pool on demand past the 38 MiB vanilla limit on both client and server, fixing texture smearing on heavily built worlds, and guards multiplayer joins once a world exceeds vanilla limits. Thanks to Mel for the report and diagnostics.",
+          "title": "Dynamic uncapped building memory",
+          "text": "Grows the game's terrain and building memory pool on demand past the 38 MiB vanilla limit on both client and server (verified in a dedicated-server lab on a 35-altar world; client-hosted worlds and texture smearing still pending live client check), and guards multiplayer joins once a world exceeds vanilla limits. Thanks to Mel for the report and diagnostics.",
           "area": "core",
           "kind": "improved",
           "gamePending": true
