@@ -1162,6 +1162,75 @@ public sealed class InstanceHardeningTests : IDisposable
         Assert.Equal(2, _h.Parked().Count(x => x.State == ParkedState.SetAside));
         Assert.Empty(_h.Of<InstanceDataRestoredEvent>());
     }
+
+    [Fact]
+    public void InvalidCrowdRadiusIsRejectedByValidationAndAbsorb()
+    {
+        var w = _h.World;
+        var a = w.Chest(WallStandTemplate, A);
+        w.Chest(WallStandTemplate, new WorldPosition(A.X + 0.03, A.Y, A.Z));
+        _h.Tag(w.Give(a, 0, Sword), 11);
+        _h.Save(1);
+        var templateJson = _h.Bundle(1, "instances/sword-mod")!.ToJsonString();
+
+        foreach (var bad in new[] { 0.0, -0.5, double.NaN, double.PositiveInfinity })
+        {
+            var doc = System.Text.Json.Nodes.JsonNode.Parse(templateJson)!.AsObject();
+            doc["holders"]![0]!["crowdRadius"] = bad;
+            Assert.Throws<InvalidDataException>(() => InstanceStore.ValidateHolders("instances/sword-mod", doc));
+
+            Store.Instances.Clear();
+            Store.Instances.Absorb("instances/sword-mod", doc);
+            Assert.Empty(Store.Instances.Holders);
+        }
+
+        var badType = System.Text.Json.Nodes.JsonNode.Parse(templateJson)!.AsObject();
+        badType["holders"]![0]!["crowdRadius"] = "0.05";
+        Assert.Throws<InvalidOperationException>(() => InstanceStore.ValidateHolders("instances/sword-mod", badType));
+    }
+
+    [Fact]
+    public void FailedLegacyStaticHolderCheckNeverRetriggersOnSubsequentSession()
+    {
+        var p2 = new WorldPosition(4218.2, 893.2, 2451.5);
+        var p3 = new WorldPosition(4217.8, 893.2, 2451.5);
+        var w = _h.World;
+        var stand = w.Chest(WallStandTemplate, p2);
+        _h.Tag(w.Give(stand, 0, Sword), 22);
+        _h.Save(1);
+        var onlyOneSnap = w.SaveGame();
+
+        // State alpha (saved crowded:true in 33.10, no crowdRadius, no aside) where only 1 entity remains within 0.5 m.
+        var doc = _h.Bundle(1, "instances/sword-mod")!;
+        var ho = doc["holders"]![0]!.AsObject();
+        ho.Remove("crowdRadius");
+        ho["crowded"] = true;
+        ho.Remove("aside");
+
+        _h.Events.Clear();
+        LoadRawWorldBundle(doc, FakeInstanceWorld.Load(onlyOneSnap), loadedGen: 1);
+        Assert.Null(_h.Count(_h.World.At(_h.World.HolderAt(WallStandTemplate, p2), 0)));
+        Assert.Equal(InstanceLossReason.Ambiguous, Assert.Single(_h.Of<InstanceDataLostEvent>()).Reason);
+        var asideRec = Assert.Single(_h.Parked());
+        Assert.Equal(ParkedState.SetAside, asideRec.State);
+        Assert.False(InstanceMatcher.IsLegacyStaticRecordReason(asideRec.Reason));
+        _h.Save(2);
+        var saved2 = _h.Bundle(2, "instances/sword-mod")!;
+        Assert.Equal(HolderKey.LegacyStaticRadius, saved2["holders"]![0]!["crowdRadius"]!.GetValue<double>());
+        Assert.False(InstanceMatcher.IsLegacyStaticHolderReason(saved2["holders"]![0]!["aside"]!.GetValue<string>()));
+
+        // Even if another prop is later placed 0.4 m away in a subsequent session, the failed holder is NOT retried!
+        var withSecondProp = new FakeInstanceWorld.Snapshot([
+            (HolderIdentity.OfWorld(WallStandTemplate, p2, false), [(0, Sword)]),
+            (HolderIdentity.OfWorld(WallStandTemplate, p3, false), []),
+        ], []);
+        _h.Events.Clear();
+        _h.Restart(2, FakeInstanceWorld.Load(withSecondProp));
+        Assert.Null(_h.Count(_h.World.At(_h.World.HolderAt(WallStandTemplate, p2), 0)));
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+        Assert.Empty(_h.Of<InstanceDataRestoredEvent>());
+        Assert.Equal(ParkedState.SetAside, Assert.Single(_h.Parked()).State);
+    }
 }
 
 [Collection("instance data")]

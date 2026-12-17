@@ -235,4 +235,38 @@ public sealed class StorageInstanceWorldTests
         Assert.Equal(33, h.Count(stored3));
         Assert.Empty(h.Parked());
     }
+
+    [Fact]
+    public void Disabled_storage_item_never_steals_unrelated_vanilla_item_when_player_loots_look_alike()
+    {
+        var sword = Rec.Of(Rec.Sword, level: 10);
+        var lantern = Rec.Of(Rec.Can, level: 10);
+        using var h = new InstanceHarness();
+        var player = h.World.Join(InstanceHarness.Hero);
+        h.World.Give(player, 10, sword);
+        var holder = h.World.Chest(Guid.NewGuid(), default);
+        var stored = h.World.Give(holder, 0, lantern);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(h.World,
+            p => p.Holder == holder ? new(player, PlayerStorageStore.BandBase + p.FlatSlot) : p,
+            p => p == player ? [player, holder] : [p], _ => true);
+        h.Tag(stored, 33);
+        h.Tick();
+        h.Save(1);
+        var snap = h.World.SaveGame();
+
+        // Session 2: storage mod disabled, player also has a brand-new untagged lantern in vanilla slot 11.
+        var world2 = FakeInstanceWorld.Load(snap, firstId: 12554);
+        var p2 = world2.Join(InstanceHarness.Hero);
+        var newVanillaLantern = world2.Give(p2, 11, lantern);
+        h.Restart(1, world2, tick: false);
+        InstanceHarness.Store.Instances.World = new StorageInstanceWorld(world2, p => p, p => [p], _ => true);
+        h.Events.Clear();
+        h.Tick();
+
+        Assert.Null(h.Count(newVanillaLantern));
+        Assert.Empty(h.Of<InstanceDataLostEvent>());
+        var parked = Assert.Single(h.Parked());
+        Assert.Equal(ParkedState.Waiting, parked.State);
+        Assert.Equal(PlayerStorageStore.BandBase, parked.FlatSlot);
+    }
 }

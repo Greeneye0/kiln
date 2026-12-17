@@ -289,7 +289,8 @@ internal static class LoadOrder
                     why = $"{GroupName(group)} has no live storage holder for entity ids {lo} to {hi}; ids by link: {runs}";
                     return false;
                 }
-                if (lo <= holder.Value || (long)hi - holder.Value > (long)sorted.Length * 2 + PlayerSpanSlack)
+                if (lo <= holder.Value || (long)hi - holder.Value > (long)sorted.Length * 2 + PlayerSpanSlack ||
+                    storageHolders.Any(kv => kv.Key != group && !kv.Value.IsNone && kv.Value.Value > holder.Value && kv.Value.Value <= hi))
                 {
                     why = $"in {GroupName(group)} entity ids {lo} to {hi} were not made with storage holder {holder}: an item came in from elsewhere since " +
                           $"the restore; ids by link: {runs}";
@@ -473,7 +474,9 @@ internal static class InstanceMatcher
             }
             // An unloaded/parked storage band holding a look-alike at a matching state cannot be proved unswapped.
             if (activeStorageGroups is not null &&
-                same.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable)))
+                (same.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable)) ||
+                 (!LoadOrder.IsStorageSlot(target) &&
+                  vanillaSame.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable)))))
                 return (Vouch.No, -1, "");
             return (Vouch.Slot, target, target == r.Slot
                 ? $"the inventory is as it was saved: the item in its own slot {r.Slot}"
@@ -500,6 +503,19 @@ internal static class InstanceMatcher
         return (Vouch.No, -1, "");
     }
 
+    private static bool InvolvesStorage(in MatchRecord r, IReadOnlyDictionary<uint, Witness> witnesses, IReadOnlyList<MatchItem> items)
+    {
+        var stable = r.Stable;
+        return r.Observations.Any(o => LoadOrder.IsStorageSlot(o.Slot)
+                || (witnesses.TryGetValue(o.Seen, out var w) && w.Entries.Any(e => LoadOrder.IsStorageSlot(e.Slot) && e.Fields.Stable == stable)))
+            || items.Any(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable);
+    }
+
+    private static bool OnlyInInactiveStorage(in MatchRecord r, IReadOnlySet<int>? activeStorageGroups) =>
+        activeStorageGroups is not null &&
+        !IsObservable(r.Slot, activeStorageGroups) &&
+        r.Observations.All(o => o.Slot < 0 || !IsObservable(o.Slot, activeStorageGroups));
+
     /// <summary>The record's states that rule 2's look-alike doubt has to consider: every one, except for a player whose
     /// inventory is as the loader made it from the client's file (<paramref name="asMade"/>, which for a player also means
     /// the loaded generation is the newest). Then the file is the inventory now, so it is not a settled state whose list
@@ -514,8 +530,13 @@ internal static class InstanceMatcher
         // a state whose list was not read has nothing to doubt with: the save read the item in it (else no rule 2 at all)
         var all = r.Observations.Where(o => witnesses.ContainsKey(o.Seen)).ToList();
         if (world || !asMade) return all;
+        // When storage is involved (either the record or a look-alike lived in storage) and NO saved state matches the
+        // observable inventory (including active storage bands), vanilla-only agreement must never rule out a state
+        // whose storage had twins.
+        if (InvolvesStorage(r, witnesses, items) &&
+            !all.Any(o => SameFiltered(witnesses[o.Seen].Entries, items, s => IsObservable(s, activeStorageGroups))))
+            return all;
         var possible = all.Where(o => !witnesses[o.Seen].Settled
-            || SameFiltered(witnesses[o.Seen].Entries, items, s => IsObservable(s, activeStorageGroups))
             || SameFiltered(witnesses[o.Seen].Entries, items, static s => !LoadOrder.IsStorageSlot(s))).ToList();
         return possible.Count > 0 ? possible : all;
     }
@@ -641,21 +662,33 @@ internal static class InstanceMatcher
         foreach (var group in untrusted.GroupBy(r => records[r].Stable))
         {
             var fp = group.Key;
+            var remaining = new List<int>();
+            foreach (var r in group)
+            {
+                // A record whose item was only ever observed in an inactive/unloaded storage band must wait for its
+                // storage band rather than attaching to (or being set aside by) an unrelated item outside that band.
+                if (OnlyInInactiveStorage(records[r], activeStorageGroups))
+                    outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1, "its storage band is not active; it waits for its storage to return");
+                else
+                    remaining.Add(r);
+            }
+            if (remaining.Count == 0) continue;
             var candidates = Enumerable.Range(0, items.Count).Where(i => items[i].Fields.Stable == fp).ToArray();
             var wanting = active.Count(r => records[r].Stable == fp);
             if (candidates.Length == 0)
             {
-                foreach (var r in group)
+                foreach (var r in remaining)
                     outcome[r] = new MatchOutcome(r, MatchKind.Parked, -1, $"no item {fp} in the holder");
                 continue;
             }
             if (candidates.Length == 1 && wanting == 1)
             {
-                var r = group.Single();
+                var r = remaining.Single();
                 var it = candidates[0];
                 // At a save the holder had a look-alike of this item too, and one of the two is gone: which one is not known.
                 // (A state in which the item was not there but a look-alike was: the look-alike may be what came back.)
-                var doubt = PossibleFiles(records[r], witnesses, items, asMade, world, activeStorageGroups)
+                var possible = PossibleFiles(records[r], witnesses, items, asMade, world, activeStorageGroups).ToList();
+                var doubt = possible
                     .Select(o => (o.Slot, Twins: witnesses[o.Seen].Entries.Count(e => e.Fields.Stable == fp)))
                     .FirstOrDefault(o => o.Slot >= 0 ? o.Twins > 1 : o.Twins > 0);
                 if (doubt.Twins > 0)
@@ -663,6 +696,12 @@ internal static class InstanceMatcher
                     outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, doubt.Slot >= 0
                         ? $"at a save the holder had {doubt.Twins} items {fp}; now it has one, and which one is gone is not known"
                         : $"at a saved state without this item the holder had a look-alike {fp}; the one now may be that one");
+                    continue;
+                }
+                if (activeStorageGroups is not null && possible.Any(o => o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups)))
+                {
+                    outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1,
+                        $"at a saved state the item {fp} was in an inactive storage band; whether it is still parked there is not known");
                     continue;
                 }
                 var cause = unread.Contains(r)
@@ -674,7 +713,7 @@ internal static class InstanceMatcher
                 continue;
             }
             var why = $"{candidates.Length} item{(candidates.Length == 1 ? "" : "s")} and {wanting} record{(wanting == 1 ? "" : "s")} {fp} in a holder that changed since the save";
-            foreach (var r in group) outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, why);
+            foreach (var r in remaining) outcome[r] = new MatchOutcome(r, MatchKind.SetAside, -1, why);
         }
 
         // A record of a state not read before 0.2.0-dev.32.18, or a static world holder set aside before 0.2.0-dev.33.11
@@ -685,6 +724,13 @@ internal static class InstanceMatcher
         foreach (var r in retry)
         {
             var fp = records[r].Stable;
+            if (activeStorageGroups is not null &&
+                (OnlyInInactiveStorage(records[r], activeStorageGroups) ||
+                 records[r].Observations.Any(o => o.Slot >= 0 && !IsObservable(o.Slot, activeStorageGroups))))
+            {
+                outcome[r] = NotCertain(r, $"at a saved state the item {fp} was in an inactive storage band");
+                continue;
+            }
             var candidates = Enumerable.Range(0, items.Count).Where(i => items[i].Fields.Stable == fp).ToArray();
             var wanting = records[r].Retry ? records.Count(x => x.Stable == fp) : active.Count(x => records[x].Stable == fp);
             if (candidates.Length != 1 || wanting != 1)

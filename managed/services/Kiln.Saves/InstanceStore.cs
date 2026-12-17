@@ -1426,7 +1426,7 @@ internal sealed partial class InstanceStore
                 }
                 if (legacyFound.Distinct().Count() < 2)
                 {
-                    FailLegacyStatic(h, InstanceMatcher.LegacyStaticCrowdedReason);
+                    FailLegacyStatic(h, InstanceMatcher.LegacyStaticCrowdedReason + ", and no second entity remains within 0.5 m to explain it");
                     return false;
                 }
             }
@@ -1468,8 +1468,20 @@ internal sealed partial class InstanceStore
         }
         // Already set aside in an earlier session: stays aside, unannounced, and not checked again.
         h.Aside = InstanceMatcher.RetriedStaticPrefix + reason;
-        foreach (var r in h.Records.Where(r => r.Aside && InstanceMatcher.IsLegacyStaticRecordReason(r.Reason)))
-            r.Reason = InstanceMatcher.RetriedStaticPrefix + reason;
+        foreach (var r in h.Records)
+        {
+            if (!r.Aside)
+            {
+                r.Aside = true;
+                r.Reason = "holder: " + reason;
+                r.Since = _owner.Generation;
+                Lost(r.Values, r.Fields.Item, ItemInstanceRef.None, InstanceLossReason.Ambiguous, $"{h.Describe}: {reason}");
+            }
+            else if (InstanceMatcher.IsLegacyStaticRecordReason(r.Reason))
+            {
+                r.Reason = InstanceMatcher.RetriedStaticPrefix + reason;
+            }
+        }
     }
 
     /// <summary>A mod touches an item whose holder has saved records not matched yet: match that holder now.</summary>
@@ -1846,12 +1858,14 @@ internal sealed partial class InstanceStore
         if (key.Kind == HolderKind.Player && (key.Character.IsNone || key.Character.IsAccountOnly ||
             ServerCharacters.DataKey(key.Character) != character)) return;
         if (key.Kind == HolderKind.World && !character.IsNone) return;
+        var crowded = o["crowded"]?.GetValue<bool>() ?? false;
+        var crowdRadius = o["crowdRadius"]?.GetValue<double>();
+        if (crowdRadius is { } crCheck && (!double.IsFinite(crCheck) || crCheck <= 0))
+            throw new FormatException("invalid crowdRadius");
         var h = _holders.FirstOrDefault(x => x.Key.Same(key));
         if (h is null) _holders.Add(h = new HolderEntry { Key = key });
         h.Name ??= ho["name"]?.GetValue<string>();
         h.Missed = Math.Max(h.Missed, o["missed"]?.GetValue<int>() ?? 0);
-        var crowded = o["crowded"]?.GetValue<bool>() ?? false;
-        var crowdRadius = o["crowdRadius"]?.GetValue<double>();
         if (crowded)
         {
             h.Crowded = true;

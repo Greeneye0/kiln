@@ -686,4 +686,125 @@ public sealed class InstanceMatcherTests
         var doubtOut = InstanceMatcher.Match([swordRec], doubtStates, [I(26, Sword), I(1024, lantern)], null, true, false, active);
         Assert.Equal(MatchKind.SetAside, doubtOut[0].Kind);
     }
+
+    [Fact]
+    public void PossibleFilesNeverDropsStorageTwinStateWhenStorageMatchesNoWitness()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var active = new HashSet<int> { LoadOrder.LinkGroup(1024) };
+
+        // Save1: vanilla [10:Sword], storage [1024:LanternA].
+        // Save2: vanilla [10:Sword, 11:Bow], storage [1024:LanternA, 1025:LanternB] (twins!).
+        // Rejoin: vanilla [10:Sword] (matches Save1 vanilla), storage [1025:LanternB] (matches NO witness!).
+        // Vanilla-only agreement with Save1 MUST NOT drop Save2's storage twin doubt.
+        var states = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+            [2] = Saw(true, (10, Sword), (11, Helm), (1024, lantern), (1025, lantern)),
+        };
+        var rec = new MatchRecord(1024, lantern.Stable, 2, Alt: [(1, 1024)]);
+        var result = InstanceMatcher.Match([rec], states, [I(10, Sword), I(1025, lantern)], null, true, false, active);
+        Assert.Equal(MatchKind.SetAside, result[0].Kind);
+
+        // Even with an extra unsettled Save3 (whose storage does not match now), Save2 must still not be dropped.
+        states[3] = Saw(false, (10, Sword), (11, Helm), (12, Ring), (1024, lantern));
+        var rec3 = new MatchRecord(1024, lantern.Stable, 3, Alt: [(1, 1024), (2, 1024)]);
+        var result3 = InstanceMatcher.Match([rec3], states, [I(10, Sword), I(1025, lantern)], null, true, false, active);
+        Assert.Equal(MatchKind.SetAside, result3[0].Kind);
+    }
+
+    [Fact]
+    public void InactiveStorageRecordNeverHijacksVanillaItemViaRuleTwo()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7);
+        var parked = new HashSet<int>();                                                   // Band 0 (group 96) is disabled
+
+        // Save1: vanilla [10:Sword], Band 0 [1024:LanternA].
+        // Session2: Band 0 disabled, player looted an unrelated vanilla Lantern at slot 11.
+        // Record for LanternA must stay Parked (waiting for Band 0), NEVER AttachMoved to vanilla slot 11!
+        var states = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+        };
+        var storedRec = new MatchRecord(1024, lantern.Stable, 1);
+        var oneVanilla = InstanceMatcher.Match([storedRec], states, [I(10, Sword), I(11, lantern)], null, true, false, parked);
+        Assert.Equal(MatchKind.Parked, oneVanilla[0].Kind);
+
+        // Even with two vanilla lanterns while Band 0 is disabled, storedRec stays Parked (not prematurely SetAside).
+        var twoVanilla = InstanceMatcher.Match([storedRec], states, [I(10, Sword), I(11, lantern), I(12, lantern)], null, true, false, parked);
+        Assert.Equal(MatchKind.Parked, twoVanilla[0].Kind);
+
+        // Mixed observations (vanilla at Join0, moved to Band 0 at Save1): when Band 0 is disabled and vanilla changed,
+        // Rule 2 cannot know whether the item is still parked in Band 0 -> SetAside, never attach to vanilla slot 12.
+        var mixedStates = new Dictionary<uint, Witness>
+        {
+            [0x80000001] = Saw(true, (10, Sword), (11, lantern)),
+            [1] = Saw(true, (10, Sword), (1024, lantern)),
+        };
+        var mixedRec = new MatchRecord(1024, lantern.Stable, 1, Alt: [(0x80000001, 11)]);
+        var mixedOut = InstanceMatcher.Match([mixedRec], mixedStates, [I(10, Sword), I(12, lantern), I(13, Helm)], null, true, false, parked);
+        Assert.Equal(MatchKind.SetAside, mixedOut[0].Kind);
+    }
+
+    [Fact]
+    public void VouchedRejectsVanillaTwinsWhenEarlierVanillaSameStateHadUnobservableStorageLookAlike()
+    {
+        var activeBand1Only = new HashSet<int> { LoadOrder.LinkGroup(1152) };              // Band 0 (1024) disabled, Band 1 (1152) active
+
+        // Save1: vanilla [257:Ring1, 258:Ring2], Band 0 [1024:Ring3 (untagged)], Band 1 empty.
+        // Save2: vanilla [257:Ring1, 258:Ring2], Band 0 empty, Band 1 [1152:Sword].
+        // Rejoin with Band 0 disabled & Band 1 [1152:Sword]: client may have brought Save1's vanilla swapped with
+        // Save1's Band 0 Ring3 elsewhere while server restored Save2's Band 1 -> Vouched must refuse, Rule 2 sets aside!
+        var states = new Dictionary<uint, Witness>
+        {
+            [1] = Saw(true, (257, Ring), (258, Ring), (1024, Ring)),
+            [2] = Saw(true, (257, Ring), (258, Ring), (1152, Sword)),
+        };
+        MatchRecord[] recs =
+        [
+            new(257, Ring.Stable, 2, Alt: [(1, 257)]),
+            new(258, Ring.Stable, 2, Alt: [(1, 258)]),
+        ];
+        var result = InstanceMatcher.Match(recs, states, [I(257, Ring), I(258, Ring), I(1152, Sword)], null, true, false, activeBand1Only);
+        Assert.All(result, x => Assert.Equal(MatchKind.SetAside, x.Kind));
+    }
+
+    [Fact]
+    public void LoadOrderRejectsItemMovedFromNewerEmptiedStorageHolderAndHandlesTempHalfBandAndStorageOnly()
+    {
+        var lantern = Rec.Of(Rec.Can, level: 7).Stable;
+        var sword = Rec.Of(Rec.Sword, level: 10).Stable;
+
+        // Two storage holders created sequentially: H1=13000 (band 0), H2=13005 (band 1, now emptied).
+        // Item 13007 was created with H2 (> 13005) and moved into H1 slot 1025: still within 2*2+64 of 13000,
+        // so the newer-holder boundary check must catch it!
+        var twoHolders = new Dictionary<int, EntityId>
+        {
+            [LoadOrder.LinkGroup(1024)] = new(13000),
+            [LoadOrder.LinkGroup(1152)] = new(13005),
+        };
+        List<(int Slot, uint Id, StableFingerprint Stable)> movedFromH2 =
+        [
+            (257, 12555u, Ring.Stable),
+            (1024, 13003u, lantern),
+            (1025, 13007u, sword),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(movedFromH2, out var why, twoHolders));
+        Assert.Contains("were not made with storage holder", why);
+
+        // Ordinary (1024..1087 -> group 96) and temp (1088..1151 -> group 97) half-bands are distinct link groups.
+        Assert.NotEqual(LoadOrder.LinkGroup(1024), LoadOrder.LinkGroup(1088));
+        var ordAndTempHolders = new Dictionary<int, EntityId>
+        {
+            [LoadOrder.LinkGroup(1024)] = new(13000),
+            [LoadOrder.LinkGroup(1088)] = new(13100),
+        };
+        List<(int Slot, uint Id, StableFingerprint Stable)> storageOnly =
+        [
+            (1024, 13002u, lantern),
+            (1088, 13102u, sword),
+        ];
+        Assert.True(LoadOrder.AsMadeByLinks(storageOnly, out why, ordAndTempHolders), why);
+        Assert.Contains("storage 0 temp", why);
+    }
 }
