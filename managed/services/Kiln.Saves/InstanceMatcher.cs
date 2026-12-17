@@ -482,6 +482,10 @@ internal static class InstanceMatcher
             // to prove the item is not still parked there (an older state matching vanilla must never steal a look-alike).
             if (activeStorageGroups is not null && r.Slot >= 0 && !Observable(r.Slot))
                 return (Vouch.No, -1, "");
+            // An unwitnessed latest storage slot (Seen == 0) is absent from obs; matching an older witness cannot
+            // prove the item did not stay in (or get lost from) storage while a look-alike took the older slot.
+            if (r.Seen == 0 && LoadOrder.IsStorageSlot(r.Slot))
+                return (Vouch.No, -1, "");
             // A client's vanilla character file holds only slots < StorageSlotBase; Kiln player storage is paired by
             // its vanilla hash and restored separately, so a change in storage cannot rule out an earlier vanilla state
             // with identical vanilla items (e.g. swapped twins before a crash). Symmetrically, for a storage target,
@@ -492,6 +496,10 @@ internal static class InstanceMatcher
                 if (vanillaSlots.Count > 1)
                     return (Vouch.Ambiguous, -1, $"the character inventory is as it was at {vanillaSame.Count} saved states that put the item in different places " +
                                                  $"(slots {string.Join(", ", vanillaSlots.Select(x => x < 0 ? "none" : x.ToString()))}); which one the character came back as is not known");
+                // If the record's latest saved slot moved into storage, an older vanilla state matching now cannot rule
+                // out that the item remained parked/overflowed in storage while a look-alike took the vanilla slot.
+                if (LoadOrder.IsStorageSlot(r.Slot))
+                    return (Vouch.No, -1, "");
                 // An unloaded/parked storage band holding a look-alike at a matching state cannot be proved unswapped.
                 if (activeStorageGroups is not null &&
                     vanillaSame.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable)))
@@ -507,14 +515,23 @@ internal static class InstanceMatcher
                 if (storageSlots.Count > 1)
                     return (Vouch.Ambiguous, -1, $"the player storage is as it was at {storageSame.Count} saved states that put the item in different places " +
                                                  $"(slots {string.Join(", ", storageSlots.Select(x => x < 0 ? "none" : x.ToString()))}); which one the storage came back as is not known");
+                // If the record's latest saved slot differs from the vouched storage slot (moved within storage, to
+                // vanilla, to another band, or to the partner half-band), defer to Rule 2 rather than vouching an older
+                // storage slot that could now hold a look-alike (e.g. after band shrink/overflow or storage rollback).
+                if (r.Slot != target)
+                    return (Vouch.No, -1, "");
                 if (activeStorageGroups is not null &&
-                    storageSame.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable)))
+                    (storageSame.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable)) ||
+                     vanillaSame.Any(o => witnesses[o.Seen].Entries.Any(e => !Observable(e.Slot) && e.Fields.Stable == stable))))
+                    return (Vouch.No, -1, "");
+                // Another state with the same vanilla inventory (which pairs player storage) placing this item elsewhere
+                // or absent cannot be ruled out by storage-only agreement (e.g. band shrink/overflow or storage rollback).
+                if (vanillaSame.Select(o => o.Slot).Distinct().Skip(1).Any())
                     return (Vouch.No, -1, "");
                 // Ordinary and temporary parked-return half-bands share one logical storage band and can re-materialize
-                // into each other across park/release/re-enable; if any saved state (or the record's latest slot) had
-                // this item or a look-alike in the partner half-band, defer to Rule 2's look-alike doubt.
-                if ((r.Slot >= 0 && LoadOrder.LinkGroup(r.Slot) == partnerGroup) ||
-                    obs.Any(o => (o.Slot >= 0 && LoadOrder.LinkGroup(o.Slot) == partnerGroup) ||
+                // into each other across park/release/re-enable; if any saved state had this item or a look-alike in
+                // the partner half-band, defer to Rule 2's look-alike doubt.
+                if (obs.Any(o => (o.Slot >= 0 && LoadOrder.LinkGroup(o.Slot) == partnerGroup) ||
                                  witnesses[o.Seen].Entries.Any(e => LoadOrder.LinkGroup(e.Slot) == partnerGroup && e.Fields.Stable == stable)))
                     return (Vouch.No, -1, "");
             }
@@ -589,16 +606,27 @@ internal static class InstanceMatcher
         var stable = r.Stable;
         if (InvolvesStorage(r, witnesses, items))
         {
+            // An unwitnessed latest storage slot (Seen == 0) has no witness reflecting its storage state, so matching
+            // an earlier state must never rule out other witnesses (e.g. an absent-record look-alike).
+            if (r.Seen == 0 && LoadOrder.IsStorageSlot(r.Slot))
+                return all;
             // When storage is involved (either the record or a look-alike lived in storage) and NO saved state matches
             // the observable inventory (including active storage bands), vanilla-only agreement must never rule out a
             // state whose storage had twins. Even when one state matches, keep any state whose vanilla, matching storage
-            // band, or unobservable storage band could still account for the item or a look-alike.
+            // band, latest saved state, partner half-band, or unobservable storage band could still account for the
+            // item or a look-alike.
             if (!all.Any(o => SameFiltered(witnesses[o.Seen].Entries, items, s => IsObservable(s, activeStorageGroups))))
                 return all;
             var itemGroups = items.Where(i => LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable)
                 .Select(i => LoadOrder.LinkGroup(i.Slot)).Distinct().ToArray();
+            if (r.Slot >= 0 && (LoadOrder.IsStorageSlot(r.Slot)
+                ? !itemGroups.Contains(LoadOrder.LinkGroup(r.Slot))
+                : !items.Any(i => !LoadOrder.IsStorageSlot(i.Slot) && i.Fields.Stable == stable)))
+                return all;
             var partnerGroups = itemGroups.Select(LoadOrder.StorageBandPartner).ToHashSet();
+            var latestSeen = r.Seen;
             var storagePossible = all.Where(o => !witnesses[o.Seen].Settled
+                || o.Seen == latestSeen
                 || SameFiltered(witnesses[o.Seen].Entries, items, static s => !LoadOrder.IsStorageSlot(s))
                 || itemGroups.Any(group => SameFiltered(witnesses[o.Seen].Entries, items,
                     s => LoadOrder.LinkGroup(s) == group))
