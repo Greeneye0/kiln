@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using Kiln.Host;
 using Xunit;
 using Assert = Xunit.Assert;
@@ -138,5 +139,218 @@ public sealed class HostedPauseTests
         p.Frame(9_000, lines.Add);            // no step of the new world yet
         p.Stepped(1, 20_000, lines.Add);      // its first step: no "resumed"
         Assert.Single(lines);
+    }
+
+    // ---- Native hold / last_slow attribution through kiln.internal.tickstats.host v2 (and v1 fallback) ----
+
+    private static string? s_fakeNativeHold;
+    private static string? s_fakeNativeLastSlowName;
+    private static float s_fakeNativeLastSlowMs;
+    private static string? s_recordedNoteSlowName;
+    private static float s_recordedNoteSlowMs;
+    private static unsafe void* s_fakeServiceTable;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void* FakeService(KilnStr name, uint minVersion)
+    {
+        if (name.ToString() == "kiln.internal.tickstats.host" && minVersion <= 2) return s_fakeServiceTable;
+        return null;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void FakeNoteSlow(byte* name, nuint len, float ms)
+    {
+        s_recordedNoteSlowName = name != null && len > 0 ? Encoding.UTF8.GetString(name, (int)len) : null;
+        s_recordedNoteSlowMs = ms;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe nuint FakeCurrentHold(byte* dst, nuint cap)
+    {
+        var s = s_fakeNativeHold;
+        if (string.IsNullOrEmpty(s) || dst == null || cap == 0) return 0;
+        var bytes = Encoding.UTF8.GetBytes(s);
+        var n = Math.Min((nuint)bytes.Length, cap);
+        bytes.AsSpan(0, (int)n).CopyTo(new Span<byte>(dst, (int)n));
+        return n;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe nuint FakeLastSlow(byte* dst, nuint cap, float* msOut)
+    {
+        if (msOut != null) *msOut = 0;
+        var s = s_fakeNativeLastSlowName;
+        if (string.IsNullOrEmpty(s) || dst == null || cap == 0 || s_fakeNativeLastSlowMs <= 0) return 0;
+        var bytes = Encoding.UTF8.GetBytes(s);
+        var n = Math.Min((nuint)bytes.Length, cap);
+        bytes.AsSpan(0, (int)n).CopyTo(new Span<byte>(dst, (int)n));
+        if (msOut != null) *msOut = s_fakeNativeLastSlowMs;
+        return n;
+    }
+
+    private static unsafe HostRuntime NewTestRuntime(KilnApi* api, HostedPause pause, List<string> lines)
+    {
+        var host = (HostRuntime)RuntimeHelpers.GetUninitializedObject(typeof(HostRuntime));
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(HostRuntime).GetField("_api", fields)!.SetValue(host, Pointer.Box(api, typeof(KilnApi*)));
+        typeof(HostRuntime).GetField("_hostedPause", fields)!.SetValue(host, pause);
+        typeof(HostRuntime).GetField("_infoLine", fields)!.SetValue(host, (Action<string>)lines.Add);
+        return host;
+    }
+
+    [Fact]
+    public unsafe void Native_hold_and_last_slow_attribute_pause_and_resume_when_managed_PreTiming_is_idle()
+    {
+        PreTiming.ResetForTests();
+        s_fakeNativeHold = "kiln-build voxel save";
+        s_fakeNativeLastSlowName = "kiln-build voxel save";
+        s_fakeNativeLastSlowMs = 3512.4f;
+        var table = new HostRuntime.TickStatsHostApi
+        {
+            Size = (uint)sizeof(HostRuntime.TickStatsHostApi),
+            Version = 2,
+            NoteSlow = &FakeNoteSlow,
+            CurrentHold = &FakeCurrentHold,
+            LastSlow = &FakeLastSlow,
+        };
+        s_fakeServiceTable = &table;
+        try
+        {
+            var lines = new List<string>();
+            var p = new HostedPause();
+            var stepAt = Environment.TickCount64 - HostedPause.PausedMs - 250;
+            p.Stepped(42, stepAt, lines.Add);
+            var api = new KilnApi { World = &HostedWorld, Service = &FakeService };
+            var host = NewTestRuntime(&api, p, lines);
+
+            // UiTick trips HostedPause.Frame while managed PreTiming is idle -> reports native hold label.
+            host.UiTick(1);
+            Assert.True(p.Paused);
+            Assert.Single(lines);
+            Assert.Contains("held by Kiln's tick, not the pause menu: \"kiln-build voxel save\"", lines[0], StringComparison.Ordinal);
+
+            // Stepped resumes while managed PreTiming is idle -> reports native last_slow label and ms.
+            p.Stepped(43, stepAt + 3_500, lines.Add, host.ReadLastWorstWords);
+            Assert.False(p.Paused);
+            Assert.Equal("lifecycle: hosted world resumed at step 43 after 3.5 s (Kiln's slowest in the held step: \"kiln-build voxel save\" took 3512 ms)", lines[1]);
+
+            // When both managed and native are idle, falls back to the pause-menu line and no resume tail.
+            s_fakeNativeHold = null;
+            s_fakeNativeLastSlowName = null;
+            s_fakeNativeLastSlowMs = 0;
+            p.Frame(stepAt + 5_000, lines.Add, host.ReadHoldingWords);
+            Assert.Contains("the pause menu of a world hosted offline stops it", lines[2], StringComparison.Ordinal);
+            p.Stepped(44, stepAt + 7_000, lines.Add, host.ReadLastWorstWords);
+            Assert.Equal("lifecycle: hosted world resumed at step 44 after 3.5 s", lines[3]);
+        }
+        finally
+        {
+            s_fakeServiceTable = null;
+            s_fakeNativeHold = null;
+            s_fakeNativeLastSlowName = null;
+            s_fakeNativeLastSlowMs = 0;
+            PreTiming.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public unsafe void Managed_PreTiming_is_preferred_over_native_hold_and_last_slow_when_active()
+    {
+        PreTiming.ResetForTests();
+        long now = 1_000_000;
+        PreTiming.Clock = () => now;
+        s_fakeNativeHold = "kiln service host";
+        s_fakeNativeLastSlowName = "kiln-build voxel save";
+        s_fakeNativeLastSlowMs = 3500f;
+        var table = new HostRuntime.TickStatsHostApi
+        {
+            Size = (uint)sizeof(HostRuntime.TickStatsHostApi),
+            Version = 2,
+            NoteSlow = &FakeNoteSlow,
+            CurrentHold = &FakeCurrentHold,
+            LastSlow = &FakeLastSlow,
+        };
+        s_fakeServiceTable = &table;
+        try
+        {
+            var lines = new List<string>();
+            var p = new HostedPause();
+            p.Stepped(7, 10_000, lines.Add);
+            var api = new KilnApi { World = &HostedWorld, Service = &FakeService };
+            var host = NewTestRuntime(&api, p, lines);
+
+            var label = new PreTiming.Label("mod my-mod");
+            PreTiming.BeginStep();
+            PreTiming.BeginWork();
+            now += PreTiming.TicksOf(5);
+            PreTiming.Enter(label);
+            now += PreTiming.TicksOf(1200);
+
+            // Both managed PreTiming ("mod my-mod") and native ("kiln service host") are active -> prefers managed!
+            p.Frame(11_205, lines.Add, host.ReadHoldingWords);
+            Assert.Equal([Paused + "7 (no step for 1205 ms; held by Kiln's tick, not the pause menu: \"mod my-mod\" has run for 1200 ms (Kiln's part of the step: 1205 ms))"], lines);
+
+            PreTiming.Leave();
+            PreTiming.Account(label, PreTiming.TicksOf(1800));
+            PreTiming.EndWork();
+
+            // Both managed PreTiming.LastWorst and native LastSlow are set -> prefers managed!
+            p.Stepped(8, 11_805, lines.Add, host.ReadLastWorstWords);
+            Assert.Equal("lifecycle: hosted world resumed at step 8 after 1.8 s (Kiln's slowest in the held step: \"mod my-mod\" took 1800 ms)", lines[1]);
+        }
+        finally
+        {
+            s_fakeServiceTable = null;
+            s_fakeNativeHold = null;
+            s_fakeNativeLastSlowName = null;
+            s_fakeNativeLastSlowMs = 0;
+            PreTiming.ResetForTests();
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct TickStatsHostV1
+    {
+        public uint Size, Version;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, float, void> NoteSlow;
+    }
+
+    [Fact]
+    public unsafe void V1_tickstats_host_table_still_supports_NoteSlow_and_ignores_v2_fields()
+    {
+        PreTiming.ResetForTests();
+        s_recordedNoteSlowName = null;
+        s_recordedNoteSlowMs = 0;
+        var v1 = new TickStatsHostV1
+        {
+            Size = (uint)sizeof(TickStatsHostV1),
+            Version = 1,
+            NoteSlow = &FakeNoteSlow,
+        };
+        s_fakeServiceTable = &v1;
+        try
+        {
+            var lines = new List<string>();
+            var p = new HostedPause();
+            var api = new KilnApi { World = &HostedWorld, Service = &FakeService };
+            var host = NewTestRuntime(&api, p, lines);
+
+            Assert.Null(host.ReadHoldingWords());
+            Assert.Null(host.ReadLastWorstWords());
+
+            var label = new PreTiming.Label("kiln v1 compat");
+            PreTiming.BeginStep();
+            PreTiming.Account(label, PreTiming.TicksOf(85));
+            host.NoteSlowest();
+            Assert.Equal("kiln v1 compat", s_recordedNoteSlowName);
+            Assert.InRange(s_recordedNoteSlowMs, 84f, 86f);
+        }
+        finally
+        {
+            s_fakeServiceTable = null;
+            s_recordedNoteSlowName = null;
+            s_recordedNoteSlowMs = 0;
+            PreTiming.ResetForTests();
+        }
     }
 }

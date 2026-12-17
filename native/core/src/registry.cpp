@@ -9,6 +9,7 @@
 
 #include "guard.h"
 #include "log.h"
+#include "tick_hold.h"
 
 namespace kiln::hooks::seh {
 // hooks_seh.cpp: the observer call under a structured-exception guard (false = it faulted).
@@ -237,13 +238,19 @@ size_t owner_retiring_count() {
 KilnResult add_tick(KilnOwner owner, int phase, KilnTickFn fn, void* user, KilnHandle* out) {
     if (!fn || (phase != KILN_TICK_PRE && phase != KILN_TICK_POST)) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mutex);
-    if (owner != 0 && !g_owners.count(owner)) return KILN_ERR_REVOKED;
+    std::string_view owner_id = "kiln";
+    if (owner != 0) {
+        const auto it = g_owners.find(owner);
+        if (it == g_owners.end()) return KILN_ERR_REVOKED;
+        owner_id = it->second;
+    }
     auto s = std::make_shared<TickSub>();
     s->handle = g_next_handle++;
     s->owner = owner;
     s->phase = phase;
     s->fn = fn;
     s->user = user;
+    s->hold_label = tick::hold::format_sub_hold_label(owner_id);
     g_tick[phase].push_back(s);
     if (out) *out = s->handle;
     bump();

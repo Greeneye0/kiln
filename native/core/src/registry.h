@@ -17,6 +17,7 @@ struct TickSub {
     int phase;
     KilnTickFn fn;
     void* user;
+    std::string hold_label;  // precomputed at subscribe time (zero per-tick allocation)
     std::atomic<bool> live{true};
     uint32_t faults = 0;
 };

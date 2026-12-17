@@ -112,7 +112,8 @@ namespace tick {
 const KilnTickStatsInternalApi internal_own{{sizeof(KilnTickStatsInternalApi), KILN_TICKSTATS_INTERNAL_VERSION}, nullptr,
                                            nullptr};
 const KilnTickStatsInternalApi* tickstats_internal_table() { return &internal_own; }
-const KilnTickStatsHostApi host_own{{sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION}, nullptr};
+const KilnTickStatsHostApi host_own{{sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION}, nullptr, nullptr, nullptr,
+                                    nullptr, nullptr};
 const KilnTickStatsHostApi* tickstats_host_table() { return &host_own; }
 const KilnTickPostInternalApi post_own{{sizeof(KilnTickPostInternalApi), KILN_TICK_POST_INTERNAL_VERSION}, nullptr};
 const KilnTickPostInternalApi* tick_post_internal_table() { return &post_own; }
@@ -503,11 +504,18 @@ void tickstats_views() {
     const KilnStr host{KILN_TICKSTATS_HOST_SERVICE, std::strlen(KILN_TICKSTATS_HOST_SERVICE)};
     check(std::string_view(KILN_TICKSTATS_HOST_SERVICE) == "kiln.internal.tickstats.host" && internal_name(sv(host)),
           "the host's tick-stats note has a Kiln-internal name");
-    check(api_service_managed_host(host, 1) == &tick::host_own, "the managed host's view resolves kiln.internal.tickstats.host");
-    check(api_service_managed_host(host, 2) == nullptr, "...not for a later version");
-    check(api_service_services(host, 1) == &tick::host_own && api_service_services(host, 2) == nullptr,
-          "the services' view resolves it too (kiln.content's Pre parts), not for a later version");
-    check(api_service(host, 1) == nullptr, "the plugins' view never resolves it");
+    check(KILN_TICKSTATS_HOST_VERSION == 2u && sizeof(KilnTickStatsHostApi) == 48,
+          "kiln.internal.tickstats.host is append-only v2 (48 bytes)");
+    check(api_service_managed_host(host, 1) == &tick::host_own &&
+              api_service_managed_host(host, KILN_TICKSTATS_HOST_VERSION) == &tick::host_own,
+          "the managed host's view resolves kiln.internal.tickstats.host v1 and v2");
+    check(api_service_managed_host(host, KILN_TICKSTATS_HOST_VERSION + 1) == nullptr, "...not for a later version");
+    check(api_service_services(host, 1) == &tick::host_own &&
+              api_service_services(host, KILN_TICKSTATS_HOST_VERSION) == &tick::host_own &&
+              api_service_services(host, KILN_TICKSTATS_HOST_VERSION + 1) == nullptr,
+          "the services' view resolves v1 and v2 (kiln.content's Pre parts, kiln.build's voxel save), not for a later version");
+    check(api_service(host, 1) == nullptr && api_service(host, KILN_TICKSTATS_HOST_VERSION) == nullptr,
+          "the plugins' view never resolves it");
     const KilnServiceHeader spoof{sizeof(KilnServiceHeader), 1};
     alive.insert(10);
     service_owner_add(10);

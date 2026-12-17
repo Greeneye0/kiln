@@ -15,14 +15,24 @@
  *  - remove_section(handle): no call after it returns (it waits for a running one). An owner that goes is skipped.
  * Any thread for add/remove; never call them from inside fn.
  *
- * kiln.internal.tickstats.host v1 (since 0.2.0-dev.32.17): the managed host's one table here, resolved through the
- * managed host's KilnApi (api_service_managed_host) and, since 0.2.0-dev.32.25, the services' one (kiln.content's Pre
- * parts, services/content/pre_parts.h); nobody publishes the name, the plugins' view never resolves it.
+ * kiln.internal.tickstats.host v1 (since 0.2.0-dev.32.17) / v2 (append-only, since 0.2.0-dev.33.11): the managed host's
+ * one table here, resolved through the managed host's KilnApi (api_service_managed_host) and, since 0.2.0-dev.32.25, the
+ * services' one (kiln.content's Pre parts, services/content/pre_parts.h; kiln.build's voxel save, services/build/voxel_save.cpp);
+ * nobody publishes the name, the plugins' view never resolves it.
  *  - note_slow(name, len, ms): Kiln.Host's slowest handler of this step (a Kiln service tick handler, a queued event, a
- *    part of its own step or a mod's Pre; PreTiming.cs) or a part of kiln.content's Pre, called on the world's thread
- *    during its Pre when that handler or part took at least 50 ms. The world's step keeps the slowest it was told (name cut to 63 bytes, copied: `name` need not
- *    outlive the call) and, when the step is the window's worst, tick-stats.jsonl says it as worst.hostSlow
- *    (tick_stats.h). A call off a world's step changes nothing that is written.
+ *    part of its own step or a mod's Pre; PreTiming.cs) or a slow native service part (e.g. kiln.content's Pre or
+ *    kiln.build's voxel save), called on the world's thread during a step when that handler or part took at least 50 ms.
+ *    The world's step keeps the slowest it was told (name cut to 63 bytes, copied: `name` need not outlive the call) and,
+ *    when the step is the window's worst, tick-stats.jsonl says it as worst.hostSlow (tick_stats.h). A call off a world's
+ *    step changes nothing that is written.
+ *  - enter_hold(name, len) / leave_hold(token) (v2): lock-free active hold stack on the server world's thread (up to 63
+ *    UTF-8 bytes, depth 4). Never allocates or blocks. enter_hold returns a non-zero token on the server thread (0 off-thread,
+ *    on empty/null name, or when full); leave_hold pops only the matching top token on the server thread (no-op otherwise).
+ *  - current_hold(out, cap) (v2): callable from ANY thread (e.g. UI thread in HostedPause.Frame). Reads the active native
+ *    hold label via bounded lock-free seqlock retry into `out` (returns bytes written, 0 when idle or cap == 0).
+ *  - last_slow(out, cap, ms_out) (v2): reads the slowest note_slow recorded on the most recent server step (updated/cleared
+ *    at server step boundaries; on the server thread also includes the current in-progress step's note_slow so pre-Host
+ *    native stalls are seen by HostedPause.Stepped). Returns bytes written, 0 when none.
  */
 #pragma once
 #include <cstddef>
@@ -45,17 +55,23 @@ typedef struct KilnTickStatsInternalApi {
 } KilnTickStatsInternalApi;
 
 #define KILN_TICKSTATS_HOST_SERVICE "kiln.internal.tickstats.host"
-#define KILN_TICKSTATS_HOST_VERSION 1u
+#define KILN_TICKSTATS_HOST_VERSION 2u
 
 typedef struct KilnTickStatsHostApi {
     KilnServiceHeader header; /* { sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION } */
     void(KILN_CALL* note_slow)(const char* name, size_t len, float ms);
+    uint64_t(KILN_CALL* enter_hold)(const char* name, size_t len);
+    void(KILN_CALL* leave_hold)(uint64_t token);
+    size_t(KILN_CALL* current_hold)(char* out, size_t cap);
+    size_t(KILN_CALL* last_slow)(char* out, size_t cap, float* ms_out);
 } KilnTickStatsHostApi;
 
 }  // extern "C"
 
-static_assert(sizeof(KilnTickStatsHostApi) == 16 && offsetof(KilnTickStatsHostApi, note_slow) == 8,
-              "kiln.internal.tickstats.host v1 (Kiln.Host's TickStatsHostApi binds this layout)");
+static_assert(sizeof(KilnTickStatsHostApi) == 48 && offsetof(KilnTickStatsHostApi, note_slow) == 8 &&
+                  offsetof(KilnTickStatsHostApi, enter_hold) == 16 && offsetof(KilnTickStatsHostApi, leave_hold) == 24 &&
+                  offsetof(KilnTickStatsHostApi, current_hold) == 32 && offsetof(KilnTickStatsHostApi, last_slow) == 40,
+              "kiln.internal.tickstats.host v2 (append-only over v1; Kiln.Host's TickStatsHostApi binds this layout)");
 static_assert(sizeof(KilnTickStatsInternalApi) == 24 && offsetof(KilnTickStatsInternalApi, add_section) == 8 &&
                   offsetof(KilnTickStatsInternalApi, remove_section) == 16,
               "kiln.internal.tickstats v1 (Kiln-internal; checked with the build stamp, not an ABI promise)");

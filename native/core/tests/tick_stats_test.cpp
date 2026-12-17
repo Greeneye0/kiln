@@ -3,6 +3,7 @@
 // fields byte for byte, the job wait, the window services' end, the subscribers by owner name, the Pre top 8, the worst step,
 // what a subscriber list change keeps, and that the step's bookkeeping allocates nothing. tick.cpp is checked as source
 // (its hooks need the game). Prints the sample server line (crates/kiln-manage/src/logs.rs reads the same line).
+#include <atomic>
 #include <cstdio>
 #include <cmath>
 #include <cstring>
@@ -11,9 +12,12 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "../src/tick_hold.h"
 #include "../src/tick_stats.h"
+#include "../src/tickstats_internal.h"
 
 namespace {
 int checks = 0, failures = 0;
@@ -456,6 +460,254 @@ int main(int argc, char** argv) {
         check(got.find("nan") == std::string::npos && got.find("inf") == std::string::npos, "non-finite numbers are 0");
     }
 
+    // ---- kiln.internal.tickstats.host v2: native hold stack, last_slow across server steps, and TSan concurrency ----
+    {
+        using namespace kiln::tick::hold;
+        check(KILN_TICKSTATS_HOST_VERSION == 2u && sizeof(KilnTickStatsHostApi) == 48 &&
+                  offsetof(KilnTickStatsHostApi, note_slow) == 8 && offsetof(KilnTickStatsHostApi, enter_hold) == 16 &&
+                  offsetof(KilnTickStatsHostApi, leave_hold) == 24 &&
+                  offsetof(KilnTickStatsHostApi, current_hold) == 32 &&
+                  offsetof(KilnTickStatsHostApi, last_slow) == 40,
+              "tickstats.host v2 layout and append-only offsets match");
+
+        check_eq(format_sub_hold_label("service:kiln-content.dll"), "kiln service kiln-content.dll",
+                 "hold label strips service: prefix");
+        check_eq(format_sub_hold_label("plugin:kiln-emf.dll"), "kiln plugin kiln-emf.dll",
+                 "hold label formats plugin: prefix");
+        check_eq(format_sub_hold_label("host"), "kiln service host", "hold label formats host owner");
+        check_eq(format_sub_hold_label(""), "kiln service kiln", "hold label formats empty owner");
+        const std::string long_owner = "service:" + std::string(70, 'x');
+        check(format_sub_hold_label(long_owner).size() == kHoldNameCap - 1,
+              "overlong hold label is clamped to 63 bytes");
+
+        // Single-threaded stack behavior: empty/null, nesting up to depth 4, overflow, mismatched leave, UTF-8 cuts.
+        NativeHoldState holds;
+        char buf[kHoldNameCap];
+        buf[0] = 'X';
+        check(holds.current(buf, sizeof buf) == 0 && buf[0] == '\0', "idle hold reports 0 and NUL-terminates");
+        check(holds.current(nullptr, sizeof buf) == 0 && holds.current(buf, 0) == 0,
+              "null/zero-cap current_hold returns 0 safely");
+        check(holds.enter(nullptr, 5) == 0 && holds.enter("abc", 0) == 0 && holds.depth() == 0,
+              "null/empty enter_hold returns 0");
+
+        const uint64_t t1 = holds.enter("kiln service kiln-saves.dll", 27);
+        check(t1 != 0 && holds.depth() == 1, "enter_hold pushes depth 1");
+        size_t n = holds.current(buf, sizeof buf);
+        check(n == 27 && std::string(buf, n) == "kiln service kiln-saves.dll" && buf[n] == '\0',
+              "current_hold reads active hold label");
+
+        const uint64_t t2 = holds.enter("kiln-build voxel save", 21);
+        const uint64_t t3 = holds.enter("hold-3", 6);
+        const uint64_t t4 = holds.enter("hold-4", 6);
+        check(t2 != 0 && t3 != 0 && t4 != 0 && holds.depth() == kHoldMaxDepth, "nested holds up to depth 4");
+        check(holds.enter("overflow-5", 10) == 0 && holds.depth() == kHoldMaxDepth,
+              "5th nested enter_hold returns 0 without corrupting stack");
+        n = holds.current(buf, sizeof buf);
+        check(n == 6 && std::string(buf, n) == "hold-4", "top of stack is hold-4");
+
+        // Mismatched / zero tokens are no-ops.
+        holds.leave(0);
+        holds.leave(999999);
+        holds.leave(t1);  // out-of-order: t4 is on top
+        check(holds.depth() == kHoldMaxDepth && holds.current(buf, sizeof buf) == 6 && std::string(buf, 6) == "hold-4",
+              "zero, bogus, and out-of-order leave_hold tokens are no-ops");
+
+        // LIFO pops restore each outer hold cleanly.
+        holds.leave(t4);
+        check(holds.current(buf, sizeof buf) == 6 && std::string(buf, 6) == "hold-3", "pop t4 restores hold-3");
+        holds.leave(t3);
+        check(holds.current(buf, sizeof buf) == 21 && std::string(buf, 21) == "kiln-build voxel save",
+              "pop t3 restores kiln-build voxel save");
+        holds.leave(t2);
+        check(holds.current(buf, sizeof buf) == 27 && std::string(buf, 27) == "kiln service kiln-saves.dll",
+              "pop t2 restores kiln service kiln-saves.dll");
+        holds.leave(t1);
+        check(holds.depth() == 0 && holds.current(buf, sizeof buf) == 0, "pop t1 returns to idle");
+
+        // UTF-8 boundary clamping on enter and small-cap current.
+        std::string utf8_long(62, 'a');
+        utf8_long += "\xc3\xa9tape";
+        const uint64_t tu = holds.enter(utf8_long.data(), utf8_long.size());
+        check(tu != 0, "enter_hold accepts long UTF-8 string");
+        n = holds.current(buf, sizeof buf);
+        check(n == 62 && std::string(buf, n) == std::string(62, 'a'),
+              "enter_hold cuts overlong UTF-8 at a character boundary");
+        holds.leave(tu);
+
+        const std::string short_utf8 = "ab\xc3\xa9";  // 4 bytes: a, b, 0xC3, 0xA9
+        const uint64_t ts = holds.enter(short_utf8.data(), short_utf8.size());
+        char tiny[3] = {'?', '?', '?'};
+        n = holds.current(tiny, sizeof tiny);
+        check(n == 2 && std::string(tiny, n) == "ab" && tiny[2] == '\0',
+              "small-cap current_hold cuts cleanly at a UTF-8 boundary");
+        holds.leave(ts);
+
+        // HoldGuard unwinds leaked inner holds (simulating SEH fault inside a callback).
+        {
+            const HoldGuard outer(holds, "kiln service faulted", 20);
+            check(holds.depth() == 1, "HoldGuard enters outer hold");
+            const uint64_t leaked = holds.enter("leaked inner hold", 17);
+            check(leaked != 0 && holds.depth() == 2, "inner hold pushed before simulated fault");
+        }
+        check(holds.depth() == 0 && holds.current(buf, sizeof buf) == 0,
+              "HoldGuard unwinds leaked inner hold cleanly on scope exit");
+
+        // Off-thread gating (as tick.cpp enforces with on_tick_thread()).
+        {
+            const std::thread::id server_tid = std::this_thread::get_id();
+            auto enter_gated = [&](const char* name, size_t len) -> uint64_t {
+                return std::this_thread::get_id() == server_tid ? holds.enter(name, len) : 0;
+            };
+            auto leave_gated = [&](uint64_t tok) {
+                if (tok != 0 && std::this_thread::get_id() == server_tid) holds.leave(tok);
+            };
+            const uint64_t tok = enter_gated("kiln-build voxel save", 21);
+            check(tok != 0, "server thread enters hold");
+            uint64_t off_tok = 99;
+            std::string off_seen;
+            std::thread other([&] {
+                off_tok = enter_gated("off-thread", 10);
+                leave_gated(tok);  // off-thread leave must be ignored
+                char obuf[kHoldNameCap]{};
+                const size_t on = holds.current(obuf, sizeof obuf);
+                off_seen.assign(obuf, on);
+            });
+            other.join();
+            check(off_tok == 0, "off-thread enter_hold returns 0");
+            check_eq(off_seen, "kiln-build voxel save",
+                     "off-thread leave_hold is ignored and current_hold reads the server hold");
+            leave_gated(tok);
+            check(holds.depth() == 0, "server thread leaves hold cleanly");
+        }
+
+        // LastSlowState across server steps (including pre-Host current-step slow and clean clear).
+        {
+            LastSlowState last_slow;
+            float ms = 99.0f;
+            check(last_slow.read_for_thread(true, nullptr, 0, 0.0f, buf, sizeof buf, &ms) == 0 && ms == 0.0f,
+                  "last_slow starts empty");
+
+            // Step 1: voxel save records 3512.5 ms during step; step 1 finishes and publishes it.
+            HostSlow step1;
+            note(step1, "kiln-build voxel save", 21, 3512.5f);
+            last_slow.publish(step1.name, step1.len, step1.ms);
+
+            // Start of Step 2 (current step empty): HostedPause.Stepped on server thread sees Step 1's slow.
+            HostSlow step2;
+            n = last_slow.read_for_thread(true, step2.name, step2.len, step2.ms, buf, sizeof buf, &ms);
+            check(n == 21 && std::string(buf, n) == "kiln-build voxel save" && ms == 3512.5f,
+                  "step 2 sees step 1's native note_slow");
+
+            // Off-thread read also sees Step 1's published snapshot and ignores caller-thread cur_ms.
+            float off_ms = 0.0f;
+            n = last_slow.read_for_thread(false, "client-thread", 13, 9999.0f, buf, sizeof buf, &off_ms);
+            check(n == 21 && std::string(buf, n) == "kiln-build voxel save" && off_ms == 3512.5f,
+                  "off-thread last_slow reads published server snapshot only");
+
+            // Pre-Host native Pre stall in Step 2 (slower than Step 1): server thread sees Step 2's slower note.
+            note(step2, "kiln.content: data packs", 24, 4200.0f);
+            n = last_slow.read_for_thread(true, step2.name, step2.len, step2.ms, buf, sizeof buf, &ms);
+            check(n == 24 && std::string(buf, n) == "kiln.content: data packs" && ms == 4200.0f,
+                  "server thread prefers slower current-step pre-Host note_slow");
+
+            // Null ms_out and zero cap are handled safely.
+            check(last_slow.read_for_thread(true, step2.name, step2.len, step2.ms, buf, sizeof buf, nullptr) == 24,
+                  "last_slow works with null ms_out");
+            ms = 7.0f;
+            check(last_slow.read_for_thread(true, step2.name, step2.len, step2.ms, buf, 0, &ms) == 0 && ms == 0.0f,
+                  "last_slow with zero cap returns 0 and zeroes ms_out");
+
+            // Step 2 ends fast (no slow note): clears Step 1's stale note before Step 3!
+            HostSlow empty_step;
+            last_slow.publish(empty_step.name, empty_step.len, empty_step.ms);
+            ms = 1.0f;
+            check(last_slow.read_for_thread(true, empty_step.name, empty_step.len, empty_step.ms, buf, sizeof buf,
+                                            &ms) == 0 &&
+                      ms == 0.0f,
+                  "a fast step clears last_slow cleanly for the next step");
+        }
+
+        // Concurrent reader + writer TSan stress test (no races, no torn labels or mismatched (name, ms) pairs).
+        {
+            NativeHoldState stress_holds;
+            LastSlowState stress_slow;
+            static const char* const kHoldLabels[] = {
+                "kiln-build voxel save",
+                "kiln service kiln-saves.dll",
+                "kiln service kiln-content.dll",
+                "kiln service a-very-long-service-name-spanning-all-eight-words!",
+            };
+            static const std::pair<const char*, float> kSlowPairs[] = {
+                {"kiln-build voxel save", 3500.25f},
+                {"kiln.content: data packs", 1850.5f},
+                {"kiln service a-very-long-service-name-spanning-all-eight-words!", 912.75f},
+            };
+            check(std::strlen(kHoldLabels[3]) == kHoldNameCap - 1, "longest stress label fills all 63 bytes");
+
+            std::atomic<bool> stop{false};
+            std::atomic<uint64_t> hold_reads{0}, slow_reads{0};
+            std::atomic<uint64_t> torn_holds{0}, torn_slows{0};
+
+            std::vector<std::thread> readers;
+            for (int r = 0; r < 4; ++r) {
+                readers.emplace_back([&] {
+                    char rbuf[kHoldNameCap];
+                    while (!stop.load(std::memory_order_acquire)) {
+                        const size_t hn = stress_holds.current(rbuf, sizeof rbuf);
+                        if (hn > 0) {
+                            const std::string_view sv(rbuf, hn);
+                            bool matched = false;
+                            for (const char* valid : kHoldLabels) {
+                                if (sv == valid) {
+                                    matched = true;
+                                    break;
+                                }
+                            }
+                            if (!matched) torn_holds.fetch_add(1, std::memory_order_relaxed);
+                            hold_reads.fetch_add(1, std::memory_order_relaxed);
+                        }
+                        float rms = 0.0f;
+                        const size_t sn = stress_slow.read_for_thread(false, nullptr, 0, 0.0f, rbuf, sizeof rbuf, &rms);
+                        if (sn > 0) {
+                            const std::string_view sv(rbuf, sn);
+                            bool matched = false;
+                            for (const auto& [vname, vms] : kSlowPairs) {
+                                if (sv == vname && rms == vms) {
+                                    matched = true;
+                                    break;
+                                }
+                            }
+                            if (!matched) torn_slows.fetch_add(1, std::memory_order_relaxed);
+                            slow_reads.fetch_add(1, std::memory_order_relaxed);
+                        }
+                    }
+                });
+            }
+
+            for (int iter = 0; iter < 25000; ++iter) {
+                const char* l0 = kHoldLabels[iter & 3];
+                const char* l1 = kHoldLabels[(iter + 1) & 3];
+                const uint64_t a = stress_holds.enter(l0, std::strlen(l0));
+                const uint64_t b = stress_holds.enter(l1, std::strlen(l1));
+                if ((iter & 7) == 0) {
+                    const auto& [sname, sms] = kSlowPairs[iter % 3];
+                    stress_slow.publish(sname, std::strlen(sname), sms);
+                } else if ((iter & 7) == 4) {
+                    stress_slow.clear();
+                }
+                stress_holds.leave(b);
+                stress_holds.leave(a);
+            }
+
+            stop.store(true, std::memory_order_release);
+            for (auto& th : readers) th.join();
+
+            check(torn_holds.load() == 0, "TSan stress: zero torn native hold labels across concurrent readers");
+            check(torn_slows.load() == 0, "TSan stress: zero torn last_slow (name, ms) pairs across concurrent readers");
+            check(stress_holds.depth() == 0, "TSan stress: hold stack balanced after writer completes");
+        }
+    }
+
     // ---- tick.cpp uses it as described ----
     if (argc < 2) {
         std::printf("usage: tick_stats_test <tick.cpp>\n");
@@ -521,6 +773,30 @@ int main(int argc, char** argv) {
           "the host's note only copies into this thread's step (no lock, no allocation)");
     const std::string rem = body("KilnResult KILN_CALL tickstats_remove(");
     check(rem.find("std::lock_guard calls(g_section_calls);") != std::string::npos, "remove_section waits for a running line");
+
+    // kiln.internal.tickstats.host v2 wiring in tick.cpp: hold stack around server Pre/Post and step-boundary last_slow
+    check(src.find("#include \"tick_hold.h\"") != std::string::npos &&
+              src.find("&tickstats_enter_hold") != std::string::npos &&
+              src.find("&tickstats_leave_hold") != std::string::npos &&
+              src.find("&tickstats_current_hold") != std::string::npos &&
+              src.find("&tickstats_last_slow") != std::string::npos,
+          "tick.cpp wires v2 enter_hold/leave_hold/current_hold/last_slow into kTickStatsHost");
+    check(server.find("const ServerStepAttributionScope step_attr;") != std::string::npos,
+          "server_step unwinds leaked holds and publishes last_slow at step exit");
+    const std::string run_pre_body = body("void run(");
+    const std::string run_post_body = body("void run_post(");
+    check(run_pre_body.find("hold::HoldGuard hold(g_hold, s->hold_label.data(), s->hold_label.size());") !=
+                  std::string::npos &&
+              run_post_body.find("hold::HoldGuard hold(g_hold, s->hold_label.data(), s->hold_label.size());") !=
+                  std::string::npos,
+          "server Pre and Post subscribers push/pop cached hold_label without per-tick allocation");
+    const std::string begin_body = body("void begin_world(");
+    check(begin_body.find("g_hold.clear();") != std::string::npos &&
+              begin_body.find("g_last_slow.clear();") != std::string::npos,
+          "begin_world clears hold and last_slow when a new server world starts");
+    check(body("uint64_t KILN_CALL tickstats_enter_hold(").find("if (!on_tick_thread()) return 0;") != std::string::npos &&
+              body("void KILN_CALL tickstats_leave_hold(").find("!on_tick_thread()") != std::string::npos,
+          "enter_hold and leave_hold ignore calls off the server world's thread");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
