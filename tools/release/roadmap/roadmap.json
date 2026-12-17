@@ -1,6 +1,54 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.10",
+      "date": "2026-12-16",
+      "title": "Uncapped building memory, held-weapon glow API and launcher polish",
+      "summary": "Grows building memory dynamically past the 38 MiB cap on large worlds, adds vanilla-safety save warnings in the launcher, ships held-weapon glow and feeder food APIs, and polishes Profiles and Saves.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Dynamic uncapped building memory",
+          "text": "Grows the game's terrain and building memory pool on demand past the 38 MiB vanilla limit on both client and server (verified in a dedicated-server lab on a 35-altar world; client-hosted worlds and texture smearing still pending live client check), and guards multiplayer joins once a world exceeds vanilla limits. Thanks to Mel for the report and diagnostics.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Launcher vanilla-safety save guard and Doctor diagnostics",
+          "text": "Scans local worlds before launching Vanilla or rolling back to older Kiln builds, warns when a save has grown past vanilla building memory with a one-click backup on Desktop and Steam Deck, and surfaces voxel-pool diagnostics in Doctor.",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Held-weapon mesh glow framework",
+          "text": "Provides the framework in Kiln.Visuals for mods to apply lasting, tinted, per-entity emissive glows to held weapons with multiplayer replication and Vulkan shader support (#325).",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "Animal feeder food item API",
+          "text": "Exposes AnimalTargetInfo.FoodItem so mods can read which food item a feeder takes from its template (#326, PR #327 by crypticjunk).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Reliable boot-time arena for skill tree labels",
+          "text": "Reserves near memory for skills.labels at boot so custom SKILLS page labels allocate reliably on every start (#328, thanks to cykel-far).",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Guided Profiles flow, Saves polish and API search palette",
+          "text": "Adds a single guided dialog for copying or creating profiles with save isolation and automatic backups, an optional Profiles top-bar tab, Saves table overlap fixes and quick top-of-page backup controls, Game art mod deduplication, WebView/keyboard report diagnostics (thanks to HTR), and the unified API reference search palette.",
+          "area": "launcher",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.9",
       "date": "2026-12-16",
       "title": "Runtime performance, boot-mod fix and skill bridges",
@@ -7740,56 +7788,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.10",
-      "status": "next",
-      "title": "Uncapped building memory, held-weapon glow API and launcher polish",
-      "summary": "Grows building memory dynamically past the 38 MiB cap on large worlds, adds vanilla-safety save warnings in the launcher, ships held-weapon glow and feeder food APIs, and polishes Profiles and Saves.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Dynamic uncapped building memory",
-          "text": "Grows the game's terrain and building memory pool on demand past the 38 MiB vanilla limit on both client and server (verified in a dedicated-server lab on a 35-altar world; client-hosted worlds and texture smearing still pending live client check), and guards multiplayer joins once a world exceeds vanilla limits. Thanks to Mel for the report and diagnostics.",
-          "area": "core",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Launcher vanilla-safety save guard and Doctor diagnostics",
-          "text": "Scans local worlds before launching Vanilla or rolling back to older Kiln builds, warns when a save has grown past vanilla building memory with a one-click backup on Desktop and Steam Deck, and surfaces voxel-pool diagnostics in Doctor.",
-          "area": "launcher",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Held-weapon mesh glow framework",
-          "text": "Provides the framework in Kiln.Visuals for mods to apply lasting, tinted, per-entity emissive glows to held weapons with multiplayer replication and Vulkan shader support (#325).",
-          "area": "content",
-          "gamePending": true
-        },
-        {
-          "title": "Animal feeder food item API",
-          "text": "Exposes AnimalTargetInfo.FoodItem so mods can read which food item a feeder takes from its template (#326, PR #327 by crypticjunk).",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Reliable boot-time arena for skill tree labels",
-          "text": "Reserves near memory for skills.labels at boot so custom SKILLS page labels allocate reliably on every start (#328, thanks to cykel-far).",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Guided Profiles flow, Saves polish and API search palette",
-          "text": "Adds a single guided dialog for copying or creating profiles with save isolation and automatic backups, an optional Profiles top-bar tab, Saves table overlap fixes and quick top-of-page backup controls, Game art mod deduplication, WebView/keyboard report diagnostics (thanks to HTR), and the unified API reference search palette.",
-          "area": "launcher",
-          "kind": "improved"
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "Nexus catalog back",
