@@ -8,7 +8,7 @@
 // itself. Crucible's packs sit under it (pages/settings/sections/Mods.tsx and pages/ProfilesPage.tsx).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import type { ProfileSummary } from "../api/commands";
@@ -42,6 +42,7 @@ interface CreationSummary {
   savesChoice: SavesChoice;
   backupMade: boolean;
   loadedNow: boolean;
+  previousId: string | null;
   previousName: string | null;
   gameId: string | null;
   issue?: { kind: "isolation" | "load"; detail: string } | null;
@@ -114,10 +115,12 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
     </>
   );
 
-  const visibleSummary =
-    summary && summary.issue?.kind === "isolation" && list.find((p) => p.id === summary.profileId)?.isolatedSaves
-      ? null
-      : summary;
+  const isolationResolved =
+    !!summary && summary.issue?.kind === "isolation" && !!list.find((p) => p.id === summary.profileId)?.isolatedSaves;
+  useEffect(() => {
+    if (isolationResolved) setSummary(null);
+  }, [isolationResolved]);
+  const visibleSummary = isolationResolved ? null : summary;
 
   const body = (
     <>
@@ -274,6 +277,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
           existingStashFiles={profileSaves.data?.stashedProfiles.find((s) => s.profileId === isolationFor.id)?.files ?? 0}
           steamCloud={!!profileSaves.data?.steamCloud}
           running={running}
+          onApplied={(res) => setSummary((s) => (s?.profileId === res.profile.id ? null : s))}
         />
       )}
       <ConfirmDanger open={!!del} onClose={() => setDel(null)} title={t("profilesSettings.deleteAsk", { name: del?.name ?? "" })} message={t("profilesSettings.deleteMessage")} word={del?.id ?? ""}
@@ -286,7 +290,7 @@ export function ProfilesCard({ standalone = false }: { standalone?: boolean } = 
             qc.removeQueries({ queryKey: qk.profile(id) });
             qc.removeQueries({ queryKey: ["profile_resolve", id] });
             toast.ok(t("profilesSettings.deleted"));
-            setSummary((s) => (s?.profileId === id ? null : s));
+            setSummary((s) => (s && (s.profileId === id || s.previousId === id) ? null : s));
             qc.invalidateQueries({ queryKey: qk.profiles });
             qc.invalidateQueries({ queryKey: ["saves_profile_status"] });
           }
@@ -398,9 +402,13 @@ function SaveAsModal({
     onSuccess: ({ profile, requestedSaves, isolationStatus, backupId, effectiveSavesChoice, isolationError, activation, loadError }) => {
       qc.setQueryData(qk.profile(profile.id), profile);
       if (creation.gameId) {
-        if (isolationStatus && !activation) qc.setQueryData(qk.profileSaves(creation.gameId), isolationStatus);
+        if (isolationStatus && !activation && !loadError) qc.setQueryData(qk.profileSaves(creation.gameId), isolationStatus);
         else if (requestedSaves !== "shared" || loadError) qc.invalidateQueries({ queryKey: qk.profileSaves(creation.gameId) });
         if (backupId || activation || requestedSaves !== "shared" || loadError) qc.invalidateQueries({ queryKey: qk.backups(creation.gameId) });
+        if (loadError) {
+          qc.invalidateQueries({ queryKey: qk.gameStatus(creation.gameId) });
+          qc.invalidateQueries({ queryKey: qk.active(creation.gameId) });
+        }
         if (activation) {
           qc.setQueryData(qk.active(creation.gameId), activation);
           invalidateGame(qc, creation.gameId);
@@ -417,6 +425,7 @@ function SaveAsModal({
         savesChoice: effectiveSavesChoice,
         backupMade: !!backupId || (!!activation && !!creation.prev?.isolatedSaves),
         loadedNow: !!activation,
+        previousId: creation.prev?.id ?? null,
         previousName: creation.prev?.name ?? null,
         gameId: creation.gameId,
         issue: isolationError

@@ -2012,6 +2012,31 @@ mod tests {
         assert!(!fail_stash.join(SET_JSON).exists());
         assert_eq!(std::fs::read(env.remote.join("world0.ksd")).unwrap(), b"SV2C-untouched");
         assert_eq!(read_owner_state(&env.dirs, &env.install.id).unwrap().active, SaveOwner::Shared);
+
+        // 4. Mid-preparation game launch (running() becomes true after backup, before stash_live_saves):
+        // must return GameRunning, must NOT create a stash, and must NOT flip isolated_saves to true.
+        let _ = std::fs::remove_file(&backup_root);
+        let mid_prof = profile::create(&env.dirs, "Mid Launch Copy", Some(&main_prof.id)).unwrap();
+        let checks = std::cell::Cell::new(0u32);
+        let mid_err = set_profile_isolation_in(
+            &env.dirs,
+            &mid_prof.id,
+            Some((&env.install, &env.saves)),
+            true,
+            Some(SeedMode::CopyCurrent),
+            &|| {
+                let n = checks.get();
+                checks.set(n + 1);
+                Ok(n >= 1)
+            },
+        ).unwrap_err();
+        assert_eq!(mid_err.code, ErrorCode::GameRunning);
+        assert!(checks.get() >= 2, "must re-check running() before stash_live_saves");
+        assert!(!profile::get(&env.dirs, &mid_prof.id).unwrap().isolated_saves);
+        let mid_stash = stash_dir(&env.dirs, &env.install.id, &SaveOwner::Profile { profile_id: mid_prof.id.clone() });
+        assert!(!mid_stash.join(SET_JSON).exists());
+        assert_eq!(std::fs::read(env.remote.join("world0.ksd")).unwrap(), b"SV2C-untouched");
+        assert_eq!(read_owner_state(&env.dirs, &env.install.id).unwrap().active, SaveOwner::Shared);
     }
 
     #[test]

@@ -178,6 +178,7 @@ export function ProfileIsolationModal({
   existingStashFiles = 0,
   steamCloud = false,
   running = false,
+  onApplied,
 }: {
   open: boolean;
   onClose: () => void;
@@ -189,6 +190,7 @@ export function ProfileIsolationModal({
   existingStashFiles?: number;
   steamCloud?: boolean;
   running?: boolean;
+  onApplied?: (res: api.SetIsolationResult) => void;
 }) {
   const tr = useT();
   const qc = useQueryClient();
@@ -224,6 +226,7 @@ export function ProfileIsolationModal({
           : tr("profileSaves.disabledToast", { name: profileName }),
         res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : undefined,
       );
+      onApplied?.(res);
       onClose();
     },
     onError: (e) => toast.error(e),

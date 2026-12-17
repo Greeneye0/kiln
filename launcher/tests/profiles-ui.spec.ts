@@ -241,6 +241,17 @@ test("isolation failure replaces any prior summary with an honest warning banner
   await expect(isoDialog).toHaveCount(0);
   await expect(row.getByTestId("own-saves-pill")).toHaveText("Own saves");
   await expect(summary).toHaveCount(0);
+
+  // Turning Own saves back OFF afterwards must NOT resurrect the cleared warning banner
+  await row.getByLabel("More for Partial Fail").click();
+  await page.getByRole("menuitem", { name: "Worlds & characters…", exact: true }).click();
+  const offDialog = page.getByRole("dialog", { name: /Worlds & characters/ });
+  await expect(offDialog).toBeVisible();
+  await offDialog.getByRole("radio", { name: "Shared saves", exact: true }).click();
+  await offDialog.getByRole("button", { name: "Apply save setting", exact: true }).click();
+  await expect(offDialog).toHaveCount(0);
+  await expect(row.getByTestId("own-saves-pill")).toHaveCount(0);
+  await expect(summary).toHaveCount(0);
 });
 
 test("load-now failure shows an honest warning banner instead of a false ok banner", async ({ page }) => {
@@ -251,6 +262,11 @@ test("load-now failure shows an honest warning banner instead of a false ok bann
   await dialog.getByLabel("Name").fill("Load Fail");
   await dialog.getByTestId("profile-create-saves-choice").locator('[data-choice="copy-current"]').click();
   await dialog.getByRole("switch", { name: /Load this profile now/ }).click({ force: true });
+  const statusCallsBefore = await page.evaluate(() =>
+    (window as unknown as { __kilnMock: { calls: () => string[] } }).__kilnMock
+      .calls()
+      .filter((c) => c === "saves_profile_status").length,
+  );
   await page.evaluate(() => {
     (window as unknown as {
       __kilnMock: { planCommand: (cmd: string, plan: { error: { code: string; message: string } }) => void };
@@ -273,6 +289,37 @@ test("load-now failure shows an honest warning banner instead of a false ok bann
   const row = sec.getByRole("listitem").filter({ hasText: "Load Fail" });
   await expect(row.getByTestId("own-saves-pill")).toHaveText("Own saves");
   await expect(sec.getByRole("listitem").filter({ hasText: "Ember run" })).toContainText("Loaded");
+  // Failed activation after Own saves setup must still invalidate saves_profile_status so cache cannot stay stale
+  await expect
+    .poll(async () =>
+      page.evaluate(() =>
+        (window as unknown as { __kilnMock: { calls: () => string[] } }).__kilnMock
+          .calls()
+          .filter((c) => c === "saves_profile_status").length,
+      ),
+    )
+    .toBeGreaterThan(statusCallsBefore);
+
+  // Loading the profile clears the warning banner cleanly
+  await row.getByRole("button", { name: "Load", exact: true }).click();
+  await expect(row).toContainText("Loaded");
+  await expect(summary).toHaveCount(0);
+
+  // Deleting a newly created profile also clears its summary banner
+  await sec.getByRole("button", { name: "New empty profile…", exact: true }).click();
+  const emptyDialog = page.getByRole("dialog", { name: "New empty profile", exact: true });
+  await emptyDialog.getByLabel("Name").fill("Delete Me");
+  await emptyDialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(emptyDialog).toHaveCount(0);
+  await expect(summary).toBeVisible();
+  const delRow = sec.getByRole("listitem").filter({ hasText: "Delete Me" });
+  await delRow.getByLabel("More for Delete Me").click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: "Delete Delete Me?", exact: true });
+  await confirm.getByLabel(/Type/).fill("delete-me");
+  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(summary).toHaveCount(0);
 });
 
 test("game launching mid-dialog after enabling Load now does not trap the Save button", async ({ page }) => {
