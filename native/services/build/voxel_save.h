@@ -50,6 +50,7 @@ inline std::optional<Box> original_zone(const Box& zone, const Sizes& sizes, uin
         const double centre = (static_cast<double>(zone.lo[a]) + zone.hi[a]) / 2;
         stock.lo[a] = static_cast<float>(centre - side / 2);
         stock.hi[a] = static_cast<float>(centre + side / 2);
+        if (!std::isfinite(stock.lo[a]) || !std::isfinite(stock.hi[a])) return {};
     }
     return stock;
 }
@@ -291,13 +292,33 @@ struct BoxKey {
     bool operator==(const BoxKey&) const = default;
 };
 
+inline bool box_finite(const Box& b) {
+    for (int a = 0; a < 3; ++a)
+        if (!std::isfinite(b.lo[a]) || !std::isfinite(b.hi[a])) return false;
+    return true;
+}
+
+inline uint32_t float_key_bits(float v) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &v, sizeof bits);
+    // kiln-game-value: not a game value: IEEE-754 float magnitude mask to fold -0.0f to +0.0f regardless of DAZ/FTZ
+    if ((bits & 0x7fffffffu) == 0u) return 0u;
+    return bits;
+}
+
+inline bool box_key_finite(const BoxKey& k) {
+    // kiln-game-value: not a game value: IEEE-754 float exponent mask (all-ones = Inf or NaN)
+    constexpr uint32_t kExpMask = 0x7f800000u;
+    for (const uint32_t bits : k.bits)
+        if ((bits & kExpMask) == kExpMask) return false;
+    return true;
+}
+
 inline BoxKey make_box_key(const Box& b) {
     BoxKey k{};
     for (int a = 0; a < 3; ++a) {
-        const float lo = b.lo[a] == 0.0f ? 0.0f : b.lo[a];
-        const float hi = b.hi[a] == 0.0f ? 0.0f : b.hi[a];
-        std::memcpy(&k.bits[a], &lo, sizeof lo);
-        std::memcpy(&k.bits[a + 3], &hi, sizeof hi);
+        k.bits[a] = float_key_bits(b.lo[a]);
+        k.bits[a + 3] = float_key_bits(b.hi[a]);
     }
     return k;
 }
@@ -337,6 +358,8 @@ inline const ChunkSummary* find_chunk_summary(const std::vector<ChunkSummary>& s
     return it != sorted.end() && it->key == key ? &*it : nullptr;
 }
 
+// Precondition: when prior_chunks is non-null, it was produced for the same stock box, material header,
+// and baked world (enforced by Cache via RegionKey + CacheScope).
 template<class Reader>
 Result compact_with_prior(View original, const Box& stock, Reader& reader,
                           const std::vector<ChunkSummary>* prior_chunks,
@@ -473,6 +496,7 @@ public:
         Digest256 record_digest{};
         size_t original_size = 0;
         uint64_t generation = 0;
+        bool cacheable = false;
     };
 
     explicit Cache(size_t max_entries = kDefaultMaxEntries, size_t max_bytes = kDefaultMaxBytes)
@@ -499,10 +523,11 @@ public:
         sync_scope(scope);
         Lookup out{};
         out.generation = generation_;
-        if (original.size() < header_size) return out;
+        if (original.size() < header_size || original[0] != 6 || !box_finite(box) || !box_finite(stock)) return out;
         out.region = {make_box_key(box), make_box_key(stock), digest256(original.first(header_size))};
         out.record_digest = digest256(original);
         out.original_size = original.size();
+        out.cacheable = true;
 
         const auto it = index_.find(out.region);
         if (it == index_.end()) return out;
@@ -524,22 +549,22 @@ public:
                 size_t original_size, const Digest256& record_digest, const Result& result,
                 std::vector<ChunkSummary>&& chunks) {
         if (!has_scope_ || !(scope_ == scope) || generation_ != expected_generation) return false;
+        if (original_size < header_size || !box_key_finite(region.box) || !box_key_finite(region.stock)) return false;
         if (result.status != Status::Compacted && result.status != Status::Unchanged) return false;
 
-        Bytes payload;
-        if (result.status == Status::Compacted) payload.assign(result.bytes.begin(), result.bytes.end());
-        std::vector<ChunkSummary> compact_chunks;
-        if (chunks.capacity() > chunks.size()) compact_chunks.assign(chunks.begin(), chunks.end());
-        else compact_chunks = std::move(chunks);
+        Bytes payload = result.status == Status::Compacted
+                            ? Bytes(result.bytes.begin(), result.bytes.end())
+                            : Bytes{};
+        std::vector<ChunkSummary> compact_chunks =
+            chunks.capacity() > chunks.size()
+                ? std::vector<ChunkSummary>(chunks.begin(), chunks.end())
+                : std::move(chunks);
         const size_t entry_bytes = payload.size() + compact_chunks.size() * sizeof(ChunkSummary);
 
-        if (max_entries_ == 0 || entry_bytes > max_bytes_) {
-            erase_key(region);
-            return false;
-        }
+        if (max_entries_ == 0 || entry_bytes > max_bytes_) return false;
 
         erase_key(region);
-        while (!lru_.empty() && (lru_.size() >= max_entries_ || total_bytes_ + entry_bytes > max_bytes_)) {
+        while (!lru_.empty() && (lru_.size() >= max_entries_ || total_bytes_ > max_bytes_ - entry_bytes)) {
             const auto& victim = lru_.back();
             total_bytes_ -= victim.accounted_bytes;
             index_.erase(victim.region);
@@ -557,7 +582,12 @@ public:
             std::move(compact_chunks),
             entry_bytes,
         });
-        index_[region] = lru_.begin();
+        try {
+            index_.emplace(region, lru_.begin());
+        } catch (...) {
+            lru_.pop_front();
+            throw;
+        }
         total_bytes_ += entry_bytes;
         return true;
     }
@@ -574,7 +604,7 @@ public:
         auto res = compact_with_prior(original, stock, reader,
                                       lk.kind == CacheHit::Tier2Chunk ? &lk.prior_chunks : nullptr,
                                       summaries, reused, rebuilt);
-        if (res.status == Status::Compacted || res.status == Status::Unchanged) {
+        if (lk.cacheable && (res.status == Status::Compacted || res.status == Status::Unchanged)) {
             commit(scope, lk.generation, lk.region, lk.original_size, lk.record_digest, res, std::move(summaries));
         }
         return {std::move(res), lk.kind, reused, rebuilt};

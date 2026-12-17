@@ -2,6 +2,7 @@
 #include "../voxel_save.h"
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 
 using namespace kb::voxel_save;
 namespace {
@@ -553,6 +554,193 @@ int main() {
             reader = {};
             check(lru_bytes.compact(base_scope, box_i(99), stock, huge, reader).hit == CacheHit::Cold,
                   "oversized entry stays uncached");
+
+            // 7d. Oversized update to an EXISTING cached region neither enters nor evicts that valid entry.
+            const Box existing_box = box_i(2);
+            reader = {};
+            check(lru_bytes.compact(base_scope, existing_box, stock, rec, reader).hit == CacheHit::Tier1Exact,
+                  "existing box 2 cached before oversized update");
+            const size_t before_upd_count = lru_bytes.entry_count();
+            const size_t before_upd_bytes = lru_bytes.total_bytes();
+            reader = {};
+            const auto huge_upd = lru_bytes.compact(base_scope, existing_box, stock, huge, reader);
+            check(huge_upd.result.status == Status::Compacted &&
+                  lru_bytes.entry_count() == before_upd_count && lru_bytes.total_bytes() == before_upd_bytes,
+                  "oversized update to existing cached region preserves existing entry");
+            reader = {};
+            check(lru_bytes.compact(base_scope, existing_box, stock, rec, reader).hit == CacheHit::Tier1Exact &&
+                  reader.reads == 0 && reader.decodes == 0,
+                  "prior valid entry for same region still hits Tier 1 after oversized update refused");
+
+            // 7e. SIZE_MAX byte budget does not overflow during eviction check.
+            Cache huge_budget(64, std::numeric_limits<size_t>::max());
+            reader = {};
+            check(huge_budget.compact(base_scope, box_i(0), stock, rec, reader).hit == CacheHit::Cold &&
+                  huge_budget.entry_count() == 1,
+                  "SIZE_MAX max_bytes commits first entry without overflow");
+            check(huge_budget.compact(base_scope, box_i(1), stock, rec, reader).hit == CacheHit::Cold &&
+                  huge_budget.entry_count() == 2,
+                  "SIZE_MAX max_bytes commits second entry without overflow");
+        }
+
+        // 8. FlatKeySet capacity/growth, BoxKey NaN/Inf/subnormal, header boundaries, Tier 2 corruption & transitions.
+        {
+            // 8a. FlatKeySet: rejects 0, handles 4096 keys without error, rejects duplicates, grows past 4096.
+            FlatKeySet fks(4096);
+            check(!fks.insert(0), "FlatKeySet rejects sentinel 0");
+            for (uint64_t k = 1; k <= 5000; ++k) {
+                const uint64_t v6_key = (uint64_t{6} << 48) | k;
+                check(fks.insert(v6_key), "FlatKeySet inserts distinct key");
+                check(!fks.insert(v6_key), "FlatKeySet rejects duplicate key");
+            }
+
+            // 8b. NaN / Inf in box or stock never cache or falsely hit; NaN / Inf in padding lane [3] still hit Tier 1.
+            Cache float_cache;
+            Bytes rec = header();
+            chunk(rec, 64, {{1}, edit});
+            const float qnan = std::numeric_limits<float>::quiet_NaN();
+            const float inf = std::numeric_limits<float>::infinity();
+            const Box nan_box{{qnan, -64, -64}, {64, 64, 64}};
+            const Box inf_box{{-inf, -64, -64}, {64, 64, 64}};
+            const Box nan_stock{{qnan, -20, -20}, {20, 20, 20}};
+            reader = {};
+            const auto nan_r1 = float_cache.compact(base_scope, nan_box, stock, rec, reader);
+            check(nan_r1.hit == CacheHit::Cold && nan_r1.result.status == Status::Compacted &&
+                  float_cache.entry_count() == 0, "NaN box is never cached");
+            reader = {};
+            const auto nan_r2 = float_cache.compact(base_scope, nan_box, stock, rec, reader);
+            check(nan_r2.hit == CacheHit::Cold && float_cache.entry_count() == 0,
+                  "identical NaN box bits never falsely hit cache");
+            reader = {};
+            check(float_cache.compact(base_scope, inf_box, stock, rec, reader).hit == CacheHit::Cold &&
+                  float_cache.entry_count() == 0, "Inf box is never cached");
+            reader = {};
+            check(float_cache.compact(base_scope, grown, nan_stock, rec, reader).hit == CacheHit::Cold &&
+                  float_cache.entry_count() == 0, "NaN stock is never cached");
+            // Padding lane [3] containing NaN / Inf is strictly ignored.
+            Box pad_nan_grown = grown;
+            pad_nan_grown.lo[3] = qnan;
+            pad_nan_grown.hi[3] = inf;
+            Box pad_nan_stock = stock;
+            pad_nan_stock.lo[3] = -inf;
+            pad_nan_stock.hi[3] = qnan;
+            reader = {};
+            check(float_cache.compact(base_scope, grown, stock, rec, reader).hit == CacheHit::Cold &&
+                  float_cache.entry_count() == 1, "seed finite box");
+            reader = {};
+            check(float_cache.compact(base_scope, pad_nan_grown, pad_nan_stock, rec, reader).hit == CacheHit::Tier1Exact &&
+                  reader.reads == 0 && reader.decodes == 0,
+                  "NaN/Inf in padding lane [3] ignored by RegionKey and box_finite");
+            // Subnormal float bound stays distinct from +0.0f.
+            const float sub = std::numeric_limits<float>::denorm_min();
+            const Box sub_box{{sub, -64, -64}, {64, 64, 64}};
+            const Box z_box{{0.0f, -64, -64}, {64, 64, 64}};
+            check(!(make_box_key(sub_box) == make_box_key(z_box)), "subnormal bound distinct from 0.0f");
+            // Extreme float zone overflowing stock to Inf is rejected by original_zone.
+            Sizes big_sizes = sizes;
+            big_sizes[1] = {std::numeric_limits<float>::max(), 40.0f, 40.0f};
+            const Box near_max{{std::numeric_limits<float>::max() * 0.75f, -20.0f, -20.0f},
+                               {std::numeric_limits<float>::max() * 0.9f, 20.0f, 20.0f}};
+            check(!original_zone(near_max, big_sizes, 1), "original_zone rejects Inf overflow");
+
+            // 8c. Header boundary bytes (byte 0, byte 1, byte header_size - 1) strictly miss both Tier 1 and Tier 2.
+            Cache hdr_cache;
+            reader = {};
+            check(hdr_cache.compact(base_scope, grown, stock, rec, reader).hit == CacheHit::Cold, "seed hdr_cache");
+            for (size_t pos : {size_t{1}, header_size - 1}) {
+                Bytes flipped = rec;
+                flipped[pos] ^= 0x80;
+                reader = {};
+                const auto r = hdr_cache.compact(base_scope, grown, stock, flipped, reader);
+                check(r.hit == CacheHit::Cold && r.reused_chunks == 0 && r.rebuilt_chunks == 1,
+                      "header first/last material byte flip misses both Tier 1 and Tier 2");
+            }
+            Bytes bad_ver = rec;
+            bad_ver[0] = 7;
+            reader = {};
+            check(hdr_cache.compact(base_scope, grown, stock, bad_ver, reader).result.status == Status::Invalid &&
+                  reader.reads == 0, "version byte flip rejected without cache hit");
+
+            // 8d. Unchanged -> Compacted catches corrupt_decode on untouched inside-stock compressed block!
+            {
+                Cache cd_cache;
+                reader = {};
+                Cells collision{};
+                collision[511] = 0x0209;
+                Bytes u_rec = header();
+                chunk(u_rec, 32, {compressed(collision)}); // inside stock -> Unchanged, validated == 0
+                const auto r1 = cd_cache.compact(base_scope, grown, stock, u_rec, reader);
+                check(r1.result.status == Status::Unchanged && reader.decodes == 0, "seed Unchanged inside-stock");
+                // Add a clearable uniform ring chunk so record transitions Unchanged -> Compacted.
+                Bytes c_rec = u_rec;
+                chunk(c_rec, 64, {{1}});
+                // Force corrupt_decode on the 2nd decode of chunk 32's inside-stock block during validate_chunks.
+                // Chunk 64 block 0 is uniform {1} (doesn't call reader.decode), so decodes 1 & 2 are chunk 32's block 0!
+                reader.decodes = 0;
+                reader.corrupt_decode = 2;
+                const auto r2 = cd_cache.compact(base_scope, grown, stock, c_rec, reader);
+                check(r2.result.status == Status::Invalid && r2.result.bytes.empty(),
+                      "Unchanged -> Compacted catches corrupt_decode on untouched inside-stock block");
+                // And the prior Unchanged entry was NOT marked validated or overwritten!
+                reader.corrupt_decode = 0;
+                reader.reads = 0;
+                reader.decodes = 0;
+                const auto r3 = cd_cache.compact(base_scope, grown, stock, u_rec, reader);
+                check(r3.hit == CacheHit::Tier1Exact && r3.result.status == Status::Unchanged,
+                      "failed Unchanged -> Compacted preserves prior Unchanged entry");
+            }
+
+            // 8e. Compacted -> Unchanged -> Compacted validates newly-added inside-stock chunk from the Unchanged pass.
+            {
+                Cache trans_cache;
+                reader = {};
+                Bytes p1 = header();
+                chunk(p1, 32, {{1}});           // inside stock
+                chunk(p1, 64, {{1}});           // ring matching base -> cleared -> Compacted
+                const auto r1 = trans_cache.compact(base_scope, grown, stock, p1, reader);
+                check(r1.result.status == Status::Compacted, "Compacted -> Unchanged -> Compacted step 1");
+                // Step 2: remove clearable chunk 64, add chunk 0 with corrupt inside-stock block -> Unchanged!
+                auto broken = compressed(reader.base);
+                broken.back() ^= 1;
+                Bytes p2 = header();
+                chunk(p2, 0, {broken});         // inside stock, new -> validated = 0
+                chunk(p2, 32, {{1}});           // reused from p1 -> validated = 1
+                reader = {};
+                const auto r2 = trans_cache.compact(base_scope, grown, stock, p2, reader);
+                check(r2.hit == CacheHit::Tier2Chunk && r2.result.status == Status::Unchanged,
+                      "Compacted -> Unchanged -> Compacted step 2 transitions to Unchanged");
+                // Step 3: re-add clearable chunk 64 -> must validate chunk 0 and reject!
+                Bytes p3 = p2;
+                chunk(p3, 64, {{1}});
+                reader = {};
+                const auto r3 = trans_cache.compact(base_scope, grown, stock, p3, reader);
+                check(r3.result.status == Status::Invalid && r3.result.bytes.empty(),
+                      "Compacted -> Unchanged -> Compacted step 3 rejects unvalidated corrupt chunk from Unchanged pass");
+            }
+
+            // 8f. Tier 2 duplicate chunk key and truncated trailing chunk fail safely without poisoning prior entry.
+            {
+                Cache dup_cache;
+                reader = {};
+                const auto seeded = dup_cache.compact(base_scope, grown, stock, rec, reader);
+                check(seeded.result.status == Status::Compacted, "seed dup/trunc safety cache");
+                Bytes dup = rec;
+                chunk(dup, 64, {{1}, edit}); // duplicate key x=64
+                reader = {};
+                check(dup_cache.compact(base_scope, grown, stock, dup, reader).result.status == Status::Invalid,
+                      "Tier 2 duplicate key rejected");
+                Bytes trunc_t2 = rec;
+                chunk(trunc_t2, 96, {{1}});
+                trunc_t2.pop_back(); // truncated trailing chunk
+                reader = {};
+                check(dup_cache.compact(base_scope, grown, stock, trunc_t2, reader).result.status == Status::Invalid,
+                      "Tier 2 truncated trailing chunk rejected");
+                reader = {};
+                const auto still_ok = dup_cache.compact(base_scope, grown, stock, rec, reader);
+                check(still_ok.hit == CacheHit::Tier1Exact && still_ok.result.bytes == seeded.result.bytes &&
+                      reader.reads == 0 && reader.decodes == 0,
+                      "duplicate/truncated Tier 2 failures preserve prior valid cache entry");
+            }
         }
     }
 

@@ -5,6 +5,7 @@
 #include "services/game_functions_core.h"
 #include <cassert>
 #include <cstdio>
+#include <thread>
 
 namespace kb {
 namespace {
@@ -34,6 +35,7 @@ Level level{0x724bf568, 8, 1, 2, 1, 5};
 uint64_t world_id = 1, step = 1;
 bool on_tick = true, missing = false, have_level = true, switch_world = false, gate_on = true;
 bool remap_during_read = false;
+bool close_from_thread_during_read = false;
 uint16_t baked_cell = 0;
 std::string config_dir;
 void* fail_once = nullptr;
@@ -60,6 +62,10 @@ int block_base_brick(uintptr_t editor, const int32_t brick[3], KilnVoxel* cells,
     if (missing) return 0;
     if (switch_world) ++world_id;
     if (remap_during_read) kb::editor.map.values[0] = 1;
+    if (close_from_thread_during_read) {
+        close_from_thread_during_read = false;
+        std::thread([] { voxel_save_world_closed(); }).join();
+    }
     std::fill_n(cells, 512, baked_cell);
     return 1;
 }
@@ -588,7 +594,61 @@ int main(int argc, char** argv) {
             assert(blob.count == (idx == 0 ? header_size : original.size()));
         }
         assert(infos == i0 + 2); // 1 for compacted record 0 + 1 pass summary on final (stock) record 1
+
+        // Multi-record pass where the final record hits an early warn() skip STILL logs the pass summary once.
+        voxel_save_reset();
+        mixed_zones[1] = zones[1];
+        mixed_zones[1].altar = 11;
+        mixed_zones[1].id = {2};
+        mixed_zones[1].lo[0] += 4LL << 32;
+        mixed_zones[1].hi[0] += 4LL << 32;
+        mixed_regions[1] = {mixed_zones[1].id, base.box};
+        mixed_regions[1].box.lo[0] += 4.0f;
+        mixed_regions[1].box.hi[0] += 4.0f;
+        i0 = infos;
+        voxel_save_begin(&mixed_list, &mixed_bzs);
+        for (size_t idx = 0; idx < 2; ++idx) {
+            missing = (idx == 1); // record 0 compacts cold; final record 1 returns early with Skip::Baked
+            auto data = original;
+            blob = {data.data(), data.size(), data.size()};
+            auto call = gf::build::voxelSaveRecord::invoke_for_test(&blob, store, &mixed_regions[idx].box, materials);
+            assert(call.ok() && call.value == 1);
+            assert(blob.count == (idx == 0 ? header_size : original.size()));
+        }
+        missing = false;
+        assert(infos == i0 + 2); // 1 for compacted record 0 + 1 pass summary even though final record warned
         active_bzs = &bzs;
+
+        // Cross-thread voxel_save_reset() invalidates the tick thread's thread_local plan AND clears the cache.
+        voxel_save_reset();
+        r0 = reads; d0 = decodes;
+        prepare();
+        save(true); // seed cache
+        assert(reads == r0 + 1 && decodes == d0 + 1);
+        prepare(); // sets tick thread's thread_local plan
+        const int w0 = warnings;
+        std::thread([] { voxel_save_reset(); }).join();
+        r0 = reads; d0 = decodes;
+        save(false); // must silently ignore invalidated plan (0 reads, 0 warnings)
+        assert(reads == r0 && decodes == d0 && warnings == w0);
+        r0 = reads; d0 = decodes;
+        prepare();
+        save(true); // cache was also cleared by the other thread -> runs cold
+        assert(reads == r0 + 1 && decodes == d0 + 1);
+
+        // Cross-thread voxel_save_world_closed() mid-compaction aborts publish, clears plan, and prevents stale commit.
+        voxel_save_reset();
+        r0 = reads; d0 = decodes; i0 = infos;
+        prepare();
+        close_from_thread_during_read = true;
+        save(false); // mid-read world_closed on another thread rejects publication & commit
+        assert(!close_from_thread_during_read && reads == r0 + 1 && decodes == d0 + 1);
+        assert(infos == i0); // aborted pass emits no summary
+        assert(plan.records.empty());
+        r0 = reads; d0 = decodes;
+        prepare();
+        save(true); // must run cold (stale mid-compaction result was NOT committed)
+        assert(reads == r0 + 1 && decodes == d0 + 1);
     }
 
     std::puts("voxel save: simulated world save, level selection, refusal paths, rollback and cache passed");

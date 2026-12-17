@@ -51,6 +51,7 @@ struct PassStats {
 };
 struct Plan {
     SaveStep when;
+    uint64_t epoch = 0;
     size_t next = 0;
     std::vector<Entry> records;
     PassStats stats;
@@ -58,13 +59,16 @@ struct Plan {
 thread_local Plan plan;
 std::mutex cache_mu;
 Cache cache;
+std::atomic<uint64_t> reset_epoch{0};
 std::atomic<bool> installed{false};
 constexpr int64_t kSlowPassLogMs = 50;
 
-void clear_cache() noexcept {
+void clear_cache_and_bump_epoch() noexcept {
+    reset_epoch.fetch_add(1, std::memory_order_acq_rel);
     try {
         std::lock_guard lock(cache_mu);
         cache.clear();
+        reset_epoch.fetch_add(1, std::memory_order_acq_rel);
     } catch (...) {
     }
 }
@@ -181,6 +185,7 @@ bool matches(const Region& region, const Zone& zone) {
 }
 
 void begin(const void* list, const void* zones) {
+    const uint64_t epoch = reset_epoch.load(std::memory_order_acquire);
     const SaveStep when = save_step();
     if (!when.session || !zones || !F.zones || !block_base_available() || L.bzs_bases < 0 ||
         L.zone_stride != sizeof(Zone) || L.zone_entity != offsetof(Zone, altar) ||
@@ -219,7 +224,8 @@ void begin(const void* list, const void* zones) {
         entries.push_back({box, zone.altar, stock});
     }
     if (entries.size() != bases.size()) return warn(Skip::List, "unmatched base records");
-    plan = {when, 0, std::move(entries), {}};
+    if (reset_epoch.load(std::memory_order_acquire) != epoch) return;
+    plan = {when, epoch, 0, std::move(entries), {}};
 }
 
 // The save wrapper forwards VoxelWorld's copy of the baked resource table. The loader
@@ -309,6 +315,11 @@ bool publish(void* blob, const Array<uint8_t>& a, View original, View replacemen
 
 void after(Event& ev) {
     if (plan.next >= plan.records.size()) return;
+    const uint64_t epoch = plan.epoch;
+    if (reset_epoch.load(std::memory_order_acquire) != epoch) {
+        plan = {};
+        return;
+    }
     const size_t index = plan.next++;
     const Entry entry = plan.records[index];
     const SaveStep when = plan.when;
@@ -320,8 +331,11 @@ void after(Event& ev) {
     }
 
     struct PassFinalizer {
+        uint64_t epoch;
+        int uncaught = std::uncaught_exceptions();
         ~PassFinalizer() {
-            if (std::uncaught_exceptions() != 0 || plan.records.empty() || plan.next != plan.records.size()) return;
+            if (std::uncaught_exceptions() != uncaught || reset_epoch.load(std::memory_order_acquire) != epoch ||
+                plan.records.empty() || plan.next != plan.records.size()) return;
             const auto& s = plan.stats;
             if (!s.enlarged) return;
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(s.elapsed).count();
@@ -334,7 +348,7 @@ void after(Event& ev) {
                      static_cast<long long>(ms), s.enlarged, s.cached, s.incremental, s.cold, s.unchanged);
             }
         }
-    } finalizer;
+    } finalizer{epoch};
 
     if (!entry.stock) return;
     ++plan.stats.enlarged;
@@ -367,6 +381,10 @@ void after(Event& ev) {
     }
 
     auto live_guards_ok = [&] {
+        if (reset_epoch.load(std::memory_order_acquire) != epoch) {
+            plan = {};
+            return false;
+        }
         return save_step() == when && plan.when == when && block_base_available() && v->voxels == reader.editor &&
                seh_copy(&store, reinterpret_cast<void*>(reader.editor + L.world_store), sizeof store) &&
                store == ev.store && same_materials(reader.editor, ev.materials, original);
@@ -403,7 +421,7 @@ void after(Event& ev) {
     if (result.status == Status::Compacted && !publish(ev.blob, a, original, result.bytes))
         return warn(Skip::Publish, "could not publish terrain");
 
-    {
+    if (lk.cacheable) {
         std::lock_guard lock(cache_mu);
         cache.commit(scope, lk.generation, lk.region, lk.original_size, lk.record_digest, result, std::move(summaries));
     }
@@ -432,8 +450,8 @@ void after(Event& ev) {
 } // namespace voxel_save
 
 void voxel_save_reset() noexcept {
-    voxel_save::plan = {};
-    voxel_save::clear_cache();
+    voxel_save::clear_cache_and_bump_epoch();
+    if (voxel_save::installed) voxel_save::plan = {};
 }
 
 void voxel_save_reset_plan() noexcept {
@@ -441,7 +459,8 @@ void voxel_save_reset_plan() noexcept {
 }
 
 void voxel_save_world_closed() noexcept {
-    voxel_save::clear_cache();
+    voxel_save::clear_cache_and_bump_epoch();
+    if (voxel_save::installed) voxel_save::plan = {};
 }
 
 void voxel_save_begin(const void* list, const void* zones) noexcept {
