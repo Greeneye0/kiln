@@ -247,6 +247,15 @@ colour. See [What is not coloured](#what-is-not-coloured).)
 Kiln gives the mechanism only: no cost, no limit on how many items or players have colours, no allowed palette, and no
 rule about who may colour what. A mod that wants a dye cost, an unlock or a palette builds it on top.
 
+## Held-weapon mesh glow (since 0.2.0-dev.33.10)
+
+Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visuals.HeldGlowCapability` / `"visuals.held_glow"`) to render a lasting, arbitrarily tinted, per-entity HDR emissive glow directly on an entity's held weapon mesh (`HandR` and `HandL`, including bows, two-handed weapons, staves, wands, and both blades of dual-wield daggers) without altering item stats, saves, shields, armour, or vanilla clients.
+
+- **Server-authoritative & replicated**: Replicated automatically to ready Kiln clients over `kiln:visuals_glow` v1 (`required: false`), including late joiners and players entering streaming range. Vanilla clients ignore it safely. Dedicated servers report `Visuals.HeldGlowAvailable` as `true` so server mods can set and replicate glows to Kiln clients.
+- **Auto-clear on unequip**: With `WeaponGlow.ClearOnUnequip` set to `true` (the default), the server automatically clears the glow when the player unequips or switches away from that weapon instance (even to another copy of the same item type). Pass `clearOnUnequip: false` to keep the glow across weapon swaps.
+- **Priority & local preview**: Higher `WeaponGlow.Priority` wins across mods; `Visuals.SetLocalHeldGlowPreview` / `Visuals.ClearLocalHeldGlowPreview` provide client-only preview on the local player; `Visuals.EffectiveHeldGlow` and `Visuals.HeldGlowChanged` expose effective state and changes.
+- See [Held-weapon mesh glow](../modding/held-weapon-glow.md) for a complete elemental enchantment example and client configuration notes.
+
 ## Replication (`kiln:visuals` v1, `kiln:visuals2`)
 
 - Opened automatically at startup by `VisualsStartup` as `Network.Channel("kiln:visuals", "1", required: false)`, and
@@ -272,3 +281,4 @@ rule about who may colour what. A mod that wants a dye cost, an unlock or a pale
 | `visuals.glider` | `Visuals.GliderCapability` | Client and server | `ResolveSpawnEntityRequest` glider mid-hook active (`Visuals.GliderAvailable`) |
 | `visuals.sync` | `Visuals.SyncCapability` | Client and server | `kiln:visuals` v1 synchronization available (`kiln.visuals` and `kiln.net`) |
 | `visuals.colors` | `Visuals.ColorsCapability` | Client and server | Since 0.2.0-dev.32.35: kiln.visuals v2 with its equipment hook in and `ItemInfo`'s colour fields found in the type data (`Visuals.ColorsAvailable`). Lowered when the managed side finds no v2 table. Per-item colours also need `saves.instance_data` |
+| `visuals.held_glow` | `Visuals.HeldGlowCapability` | Client and server | Since 0.2.0-dev.33.10: held-weapon mesh glows (`Visuals.HeldGlowAvailable`). Active on dedicated servers (replication over `kiln:visuals_glow` v1) and on Kiln clients when `ui.mesh_glow` is active |

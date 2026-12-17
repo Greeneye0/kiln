@@ -8872,7 +8872,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.34",
+      "version": "0.1.35",
       "since": "0.1.0",
       "history": [
         {
@@ -8979,6 +8979,9 @@
         },
         {
           "version": "0.1.34"
+        },
+        {
+          "version": "0.1.35"
         }
       ],
       "fields": {
@@ -25412,9 +25415,61 @@
             }
           ]
         },
-        "build.voxelStoreCreate": {
+        "render.outlineMarkDirty": {
           "id": 613,
-          "since": "0.1.34",
+          "since": "0.1.35",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "outline/MarkDirty",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "renderer:opaquePtr@rcx",
+            "instance:opaquePtr@rdx",
+            "flags:u8@r8b"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "render.instanceUpload": {
+          "id": 614,
+          "since": "0.1.35",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "outline/InstanceUpload",
+          "modes": [],
+          "taps": [
+            "upload"
+          ],
+          "thread": "render",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "upload",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "renderer:opaquePtr@r15",
+                "index:u32@edx",
+                "instanceData:opaquePtr@r9"
+              ],
+              "writes": []
+            }
+          ]
+        },
+        "build.voxelStoreCreate": {
+          "id": 615,
+          "since": "0.1.35",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -25434,8 +25489,8 @@
           "tapMasks": []
         },
         "build.tlsfAllocatorDestroy": {
-          "id": 614,
-          "since": "0.1.34",
+          "id": 616,
+          "since": "0.1.35",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -25456,8 +25511,8 @@
           "tapMasks": []
         },
         "build.voxelUsedBudget": {
-          "id": 615,
-          "since": "0.1.34",
+          "id": 617,
+          "since": "0.1.35",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -25477,8 +25532,8 @@
           "tapMasks": []
         },
         "build.tlsfAddPool": {
-          "id": 616,
-          "since": "0.1.34",
+          "id": 618,
+          "since": "0.1.35",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -25499,8 +25554,8 @@
           "tapMasks": []
         },
         "build.tlsfFree": {
-          "id": 617,
-          "since": "0.1.34",
+          "id": 619,
+          "since": "0.1.35",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -25520,8 +25575,8 @@
           "tapMasks": []
         },
         "build.allocatorGetStats": {
-          "id": 618,
-          "since": "0.1.34",
+          "id": 620,
+          "since": "0.1.35",
           "kind": "function",
           "side": "both",
           "stability": "internal",

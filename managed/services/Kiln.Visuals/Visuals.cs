@@ -65,6 +65,12 @@ public static class Visuals
     /// data. Since 0.2.0-dev.32.35.</summary>
     public const string ColorsCapability = "visuals.colors";
 
+    /// <summary>Capability row for held-weapon mesh glows (<see cref="SetHeldGlow"/>, <see cref="SetLocalHeldGlowPreview"/>):
+    /// active on servers (including dedicated servers, which track unequip state and replicate glows over
+    /// <c>kiln:visuals_glow</c> v1) and on Kiln clients whose G-buffer shader patch and instance upload tap are active.
+    /// Since 0.2.0-dev.33.10.</summary>
+    public const string HeldGlowCapability = "visuals.held_glow";
+
     /// <summary>True when equipment visual overrides (<see cref="EquipmentCapability"/>) are active in this process. Any thread.</summary>
     [AnyThread, CapabilityGuard(EquipmentCapability)]
     public static bool Available => VisualsCaps.EquipmentOn;
@@ -77,6 +83,13 @@ public static class Visuals
     /// 0.2.0-dev.32.35.</summary>
     [AnyThread, CapabilityGuard(ColorsCapability)]
     public static bool ColorsAvailable => VisualsRuntime.IsColorsAvailable();
+
+    /// <summary>True when held-weapon mesh glows (<see cref="HeldGlowCapability"/>) are available in this process.
+    /// On a dedicated server this is true whenever <see cref="Visuals"/> can store and replicate glows to Kiln clients;
+    /// on a client (including hosted play) it requires the native G-buffer shader patch and instance upload hooks.
+    /// Any thread. Since 0.2.0-dev.33.10.</summary>
+    [AnyThread, CapabilityGuard(HeldGlowCapability)]
+    public static bool HeldGlowAvailable => VisualsCaps.HeldGlowOn;
 
     /// <summary>Keeps tint colours on one item: whoever wears or holds it (in its armour, vanity, shield or hand slot) is
     /// drawn with them on Kiln clients, until <see cref="ClearItemColors"/>. The colours stay with the item through moves
@@ -228,5 +241,70 @@ public static class Visuals
         [MethodImpl(MethodImplOptions.NoInlining)]
         add => VisualsRuntime.AddEffectiveChanged(value, Assembly.GetCallingAssembly());
         remove => VisualsRuntime.RemoveEffectiveChanged(value);
+    }
+
+    /// <summary>Sets or updates the calling mod's server-authoritative emissive glow on <paramref name="entity"/>'s
+    /// held weapon mesh(es) and replicates the winning glow to all ready Kiln clients over <c>kiln:visuals_glow</c> v1
+    /// (<c>required: false</c>; vanilla clients ignore it safely without errors). When
+    /// <see cref="WeaponGlow.ClearOnUnequip"/> is true (the default), the server automatically clears this glow when the
+    /// entity unequips or switches away from the weapon held at call time. Since 0.2.0-dev.33.10.</summary>
+    /// <param name="entity">Target entity (player, villager, or NPC holding a weapon); must not be <see cref="EntityId.None"/>.</param>
+    /// <param name="glow">Glow colour, intensity, optional pulse settings, unequip behaviour, and priority.</param>
+    /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>, or
+    /// <paramref name="glow"/> has invalid intensity or pulse parameters.</exception>
+    /// <exception cref="InvalidOperationException">Not called on the server tick thread, called on a joined client, or called outside mod code.</exception>
+    /// <exception cref="KilnUnavailableException"><see cref="HeldGlowCapability"/> is unavailable.</exception>
+    [ServerOnly, TickThreadOnly, RequiresCapability(HeldGlowCapability)]
+    public static void SetHeldGlow(EntityId entity, WeaponGlow glow) =>
+        VisualsRuntime.SetHeldGlow(entity, glow);
+
+    /// <summary>Clears the calling mod's server-authoritative held-weapon glow on <paramref name="entity"/>, falling
+    /// back to any lower-priority mod glow and syncing any winning change to ready Kiln clients.
+    /// Since 0.2.0-dev.33.10.</summary>
+    /// <param name="entity">Target entity; must not be <see cref="EntityId.None"/>.</param>
+    /// <exception cref="ArgumentException"><paramref name="entity"/> is <see cref="EntityId.None"/>.</exception>
+    /// <exception cref="InvalidOperationException">Not called on the server tick thread, called on a joined client, or called outside mod code.</exception>
+    [ServerOnly, TickThreadOnly]
+    public static void ClearHeldGlow(EntityId entity) =>
+        VisualsRuntime.ClearHeldGlow(entity);
+
+    /// <summary>Returns the current effective winning held-weapon glow on <paramref name="entity"/> across all active
+    /// layers (including any client local preview on the local player), or null when no glow is active. Any thread.
+    /// Since 0.2.0-dev.33.10.</summary>
+    /// <param name="entity">The entity to query.</param>
+    /// <returns>The winning <see cref="WeaponGlow"/>, or null if none is active.</returns>
+    [AnyThread]
+    public static WeaponGlow? EffectiveHeldGlow(EntityId entity) =>
+        VisualsRuntime.EffectiveHeldGlow(entity);
+
+    /// <summary>Sets a client-only local preview glow on the local player's held weapon. Local preview glows always
+    /// take precedence locally over synced server glows on this client, are never sent to the server, and clear
+    /// automatically when disconnecting, changing worlds, or unloading the mod. Since 0.2.0-dev.33.10.</summary>
+    /// <param name="glow">Glow parameters to preview locally.</param>
+    /// <exception cref="ArgumentException"><paramref name="glow"/> has invalid intensity or pulse parameters.</exception>
+    /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
+    /// <exception cref="KilnUnavailableException"><see cref="HeldGlowCapability"/> is unavailable on this client.</exception>
+    [ClientOnly, AnyThread, RequiresCapability(HeldGlowCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void SetLocalHeldGlowPreview(WeaponGlow glow) =>
+        VisualsRuntime.SetLocalHeldGlowPreview(glow, Assembly.GetCallingAssembly());
+
+    /// <summary>Clears the calling mod's client-only local held-weapon glow preview on the local player, revealing any
+    /// underlying synced server glow. Since 0.2.0-dev.33.10.</summary>
+    /// <exception cref="InvalidOperationException">Called on a dedicated server or outside mod code.</exception>
+    [ClientOnly, AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ClearLocalHeldGlowPreview() =>
+        VisualsRuntime.ClearLocalHeldGlowPreview(Assembly.GetCallingAssembly());
+
+    /// <summary>Raised on the server tick thread when the winning server-authoritative held-weapon glow on an entity
+    /// changes (from <see cref="SetHeldGlow"/>, <see cref="ClearHeldGlow"/>, automatic unequip clear, player departure,
+    /// entity despawn, or mod unload). Owned by the subscribing mod and removed automatically when that mod unloads.
+    /// Since 0.2.0-dev.33.10.</summary>
+    public static event Action<EntityId, WeaponGlow?>? HeldGlowChanged
+    {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        add => VisualsRuntime.AddHeldGlowChanged(value, Assembly.GetCallingAssembly());
+        remove => VisualsRuntime.RemoveHeldGlowChanged(value);
     }
 }

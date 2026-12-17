@@ -1404,7 +1404,7 @@ inline CallResult<uint8_t> invoke_for_test(void* blob, void* store, const void* 
 namespace build::voxelStoreCreate {
 
 inline constexpr const char* kId = "build.voxelStoreCreate";
-inline constexpr uint32_t kStableId = 0x00360265u;
+inline constexpr uint32_t kStableId = 0x00360267u;
 inline constexpr const char* kSymbol = "build/VoxelStoreCreate";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
@@ -1502,7 +1502,7 @@ inline CallResult<void*> invoke_for_test(const void* params, uintptr_t kiln_call
 namespace build::tlsfAllocatorDestroy {
 
 inline constexpr const char* kId = "build.tlsfAllocatorDestroy";
-inline constexpr uint32_t kStableId = 0x00360266u;
+inline constexpr uint32_t kStableId = 0x00360268u;
 inline constexpr const char* kSymbol = "build/TlsfAllocatorDestroy";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
@@ -1604,7 +1604,7 @@ inline CallResult<void*> invoke_for_test(void* self, void* outSlice, uintptr_t k
 namespace build::voxelUsedBudget {
 
 inline constexpr const char* kId = "build.voxelUsedBudget";
-inline constexpr uint32_t kStableId = 0x00360267u;
+inline constexpr uint32_t kStableId = 0x00360269u;
 inline constexpr const char* kSymbol = "build/VoxelUsedBudget";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
@@ -1702,7 +1702,7 @@ inline CallResult<float> invoke_for_test(void* voxelWorld, uintptr_t kiln_caller
 namespace build::tlsfAddPool {
 
 inline constexpr const char* kId = "build.tlsfAddPool";
-inline constexpr uint32_t kStableId = 0x00360268u;
+inline constexpr uint32_t kStableId = 0x0036026au;
 inline constexpr const char* kSymbol = "build/TlsfAddPool";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
@@ -1772,7 +1772,7 @@ inline CallResult<void*> invoke_for_test(void* control, void* mem, uint64_t byte
 namespace build::tlsfFree {
 
 inline constexpr const char* kId = "build.tlsfFree";
-inline constexpr uint32_t kStableId = 0x00360269u;
+inline constexpr uint32_t kStableId = 0x0036026bu;
 inline constexpr const char* kSymbol = "build/TlsfFree";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
@@ -1839,7 +1839,7 @@ inline CallResult<void> invoke_for_test(void* control, void* ptr, uintptr_t kiln
 namespace build::allocatorGetStats {
 
 inline constexpr const char* kId = "build.allocatorGetStats";
-inline constexpr uint32_t kStableId = 0x0036026au;
+inline constexpr uint32_t kStableId = 0x0036026cu;
 inline constexpr const char* kSymbol = "build/AllocatorGetStats";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_BOTH;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;

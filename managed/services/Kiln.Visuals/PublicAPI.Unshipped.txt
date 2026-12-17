@@ -1,1 +1,33 @@
 #nullable enable
+const Kiln.Visuals.HeldGlowCapability = "visuals.held_glow" -> string!
+Kiln.WeaponGlow
+Kiln.WeaponGlow.ClearOnUnequip.get -> bool
+Kiln.WeaponGlow.ClearOnUnequip.init -> void
+Kiln.WeaponGlow.Color.get -> Kiln.Color
+Kiln.WeaponGlow.Color.init -> void
+Kiln.WeaponGlow.Deconstruct(out Kiln.Color Color, out float Intensity, out float PulseSpeed, out float PulseMinFactor, out bool ClearOnUnequip, out int Priority) -> void
+Kiln.WeaponGlow.Equals(Kiln.WeaponGlow other) -> bool
+Kiln.WeaponGlow.Intensity.get -> float
+Kiln.WeaponGlow.Intensity.init -> void
+Kiln.WeaponGlow.Priority.get -> int
+Kiln.WeaponGlow.Priority.init -> void
+Kiln.WeaponGlow.PulseMinFactor.get -> float
+Kiln.WeaponGlow.PulseMinFactor.init -> void
+Kiln.WeaponGlow.PulseSpeed.get -> float
+Kiln.WeaponGlow.PulseSpeed.init -> void
+Kiln.WeaponGlow.WeaponGlow() -> void
+Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseSpeed = 0, float PulseMinFactor = 0.4, bool ClearOnUnequip = true, int Priority = 0) -> void
+override Kiln.WeaponGlow.GetHashCode() -> int
+static Kiln.Visuals.ClearHeldGlow(Kiln.EntityId entity) -> void
+static Kiln.Visuals.ClearLocalHeldGlowPreview() -> void
+static Kiln.Visuals.EffectiveHeldGlow(Kiln.EntityId entity) -> Kiln.WeaponGlow?
+static Kiln.Visuals.HeldGlowAvailable.get -> bool
+static Kiln.Visuals.HeldGlowChanged -> System.Action<Kiln.EntityId, Kiln.WeaponGlow?>?
+static Kiln.Visuals.SetHeldGlow(Kiln.EntityId entity, Kiln.WeaponGlow glow) -> void
+static Kiln.Visuals.SetLocalHeldGlowPreview(Kiln.WeaponGlow glow) -> void
+static Kiln.WeaponGlow.operator !=(Kiln.WeaponGlow left, Kiln.WeaponGlow right) -> bool
+static Kiln.WeaponGlow.operator ==(Kiln.WeaponGlow left, Kiln.WeaponGlow right) -> bool
+static Kiln.WeaponGlow.Pulsing(Kiln.Color color, float intensity = 1.5, float pulseSpeed = 0.8, float minFactor = 0.4, bool clearOnUnequip = true, int priority = 0) -> Kiln.WeaponGlow
+static Kiln.WeaponGlow.Steady(Kiln.Color color, float intensity = 1.5, bool clearOnUnequip = true, int priority = 0) -> Kiln.WeaponGlow
+~override Kiln.WeaponGlow.Equals(object obj) -> bool
+~override Kiln.WeaponGlow.ToString() -> string

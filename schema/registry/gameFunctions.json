@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.34",
+  "version": "0.1.35",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -2210,6 +2210,38 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "render.outlineMarkDirty",
+      "displayName": "Outline Mark Instance Dirty",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "outline/MarkDirty",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.mesh_glow",
+      "doc": "Marks a render model instance dirty so the renderer re-packs and uploads its GPU instance record on the next frame.",
+      "params": [
+        {
+          "name": "renderer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "instance",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "flags",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "void"
     },
     {
       "id": "render.passDeclareUse",
@@ -19447,6 +19479,48 @@
             }
           ],
           "notes": "Checked mid-hook on render thread replacing Group 2 highlight RGBA colour in EDX."
+        }
+      ]
+    },
+    {
+      "id": "render.instanceUpload",
+      "displayName": "Render Instance Data Upload",
+      "side": "client",
+      "thread": "render",
+      "symbol": "outline/InstanceUpload",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.mesh_glow",
+      "doc": "Render instance packer upload site (no parent function entry symbol in sigdb; anchored on outline/InstanceUpload).",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "upload",
+          "symbol": "outline/InstanceUpload",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "reads": [
+            {
+              "name": "renderer",
+              "reg": "r15",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "index",
+              "reg": "edx",
+              "type": "u32"
+            },
+            {
+              "name": "instanceData",
+              "reg": "r9",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [],
+          "notes": "Checked mid-hook on render thread observing renderer (R15), instance index (EDX), and stack GPU instance data pointer (R9) right before upload."
         }
       ]
     },

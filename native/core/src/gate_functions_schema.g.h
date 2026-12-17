@@ -427,6 +427,12 @@ inline constexpr KilnSigArg kParams_Render_OutlineInstance[] = {
     {{"checked", 7}, KILN_SIG_BOOL, 1u},
 };
 
+inline constexpr KilnSigArg kParams_Render_OutlineMarkDirty[] = {
+    {{"renderer", 8}, KILN_SIG_PTR, 8u},
+    {{"instance", 8}, KILN_SIG_PTR, 8u},
+    {{"flags", 5}, KILN_SIG_U8, 1u},
+};
+
 inline constexpr KilnSigArg kParams_Render_PassDeclareUse[] = {
     {{"ctx", 3}, KILN_SIG_PTR, 8u},
     {{"handle", 6}, KILN_SIG_PTR, 8u},
@@ -3247,6 +3253,10 @@ inline constexpr TapDesc kTaps_Render_OutlinePalette1[] = {
     {"group2", "outline/Palette1.Group2", "ui.world_outline", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RDX, KILN_GF_REG_RDX},
 };
 
+inline constexpr TapDesc kTaps_Render_InstanceUpload[] = {
+    {"upload", "outline/InstanceUpload", "ui.mesh_glow", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_R15 | KILN_GF_REG_RDX | KILN_GF_REG_R9, 0ull},
+};
+
 inline constexpr TapDesc kTaps_Items_CreatePide[] = {
     {"pideSpawn", "items/PideSpawn", "", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RBP | KILN_GF_REG_RDI, 0ull},
     {"pideRarity", "items/PideRarity", "items.gear.rolls", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RDI | KILN_GF_REG_RBX, KILN_GF_REG_RBX},
@@ -3784,6 +3794,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"render.outlineSetDissolve", "Outline Set Dissolve", "outline/SetDissolve", "ui.self_invisible", 0x0036024du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.outlineSetDissolveEdge", "Outline Set Dissolve Edge", "outline/SetDissolveEdge", "ui.self_invisible", 0x0036024eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.outlineInstance", "Outline Instance Lookup", "outline/Instance", "", 0x0036003du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"render.outlineMarkDirty", "Outline Mark Instance Dirty", "outline/MarkDirty", "ui.mesh_glow", 0x00360265u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.passDeclareUse", "Render Pass Declare Resource Use", "upscale/client.DeclareUse", "ui.world_faces.depth", 0x0036003eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.passFlushBarriers", "Render Pass Flush Barriers", "upscale/client.FlushBarriers", "", 0x0036003fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.cmdChunkAlloc", "Render Command Chunk Alloc", "upscale/client.CmdChunkAlloc", "", 0x00360040u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -4238,6 +4249,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"client.cursorTrace", "Client Cursor And Crosshair Trace", "client/CrosshairObserved", "", 0x003601eeu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Client_CursorTrace, 2u},
     {"render.outlinePalette0", "Outline Colour Palette Pass 0", "outline/Palette0.Group1", "ui.world_outline", 0x003601efu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Render_OutlinePalette0, 2u},
     {"render.outlinePalette1", "Outline Colour Palette Pass 1", "outline/Palette1.Group1", "ui.world_outline", 0x003601f0u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Render_OutlinePalette1, 2u},
+    {"render.instanceUpload", "Render Instance Data Upload", "outline/InstanceUpload", "ui.mesh_glow", 0x00360266u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Render_InstanceUpload, 1u},
     {"items.createPide", "Items: Create Pide", "items/CreatePide", "", 0x003601f1u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Items_CreatePide, 2u},
     {"items.armorSlot", "Items: Armor Slot", "items/ArmorSlot", "items.gear.armor", 0x003601f2u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Items_ArmorSlot, 2u},
     {"gameplay.inventorySort", "Gameplay: Inventory Sort", "gameplay/InventorySort", "", 0x003601f3u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Gameplay_InventorySort, 3u},
@@ -4330,12 +4342,12 @@ inline constexpr FuncDesc kFunctions[] = {
     {"world.entityRetire", "Retire Entity Record", "world/EntityRetire", "world.entity_incarnation", 0x00360251u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
     {"world.entityMapEmplace", "Insert Entity Record", "world/EntityMapEmplace", "world.entity_incarnation", 0x00360252u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"creatureFlight.flyingStep", "Flying Creature Movement", "creature-flight/FlyingStep", "creature_flight.velocity_stores", 0x00360253u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_CreatureFlight_FlyingStep, 2u},
-    {"build.voxelStoreCreate", "Create Voxel Store", "build/VoxelStoreCreate", "build.voxel_store_dynamic", 0x00360265u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
-    {"build.tlsfAllocatorDestroy", "Destroy TLSF Allocator", "build/TlsfAllocatorDestroy", "build.voxel_store_dynamic", 0x00360266u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
-    {"build.voxelUsedBudget", "Get Used Terraforming Budget", "build/VoxelUsedBudget", "build.voxel_store_dynamic", 0x00360267u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
-    {"build.tlsfAddPool", "Add TLSF Pool", "build/TlsfAddPool", "build.voxel_store_dynamic", 0x00360268u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
-    {"build.tlsfFree", "Free TLSF Block", "build/TlsfFree", "build.voxel_store_dynamic", 0x00360269u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
-    {"build.allocatorGetStats", "Get Allocator Stats", "build/AllocatorGetStats", "build.voxel_store_dynamic", 0x0036026au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"build.voxelStoreCreate", "Create Voxel Store", "build/VoxelStoreCreate", "build.voxel_store_dynamic", 0x00360267u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"build.tlsfAllocatorDestroy", "Destroy TLSF Allocator", "build/TlsfAllocatorDestroy", "build.voxel_store_dynamic", 0x00360268u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"build.voxelUsedBudget", "Get Used Terraforming Budget", "build/VoxelUsedBudget", "build.voxel_store_dynamic", 0x00360269u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
+    {"build.tlsfAddPool", "Add TLSF Pool", "build/TlsfAddPool", "build.voxel_store_dynamic", 0x0036026au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"build.tlsfFree", "Free TLSF Block", "build/TlsfFree", "build.voxel_store_dynamic", 0x0036026bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"build.allocatorGetStats", "Get Allocator Stats", "build/AllocatorGetStats", "build.voxel_store_dynamic", 0x0036026cu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -4407,6 +4419,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 3u, kParams_Render_OutlineSetDissolve, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Render_OutlineSetDissolveEdge, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Render_OutlineInstance, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Render_OutlineMarkDirty, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Render_PassDeclareUse, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Render_PassFlushBarriers, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Render_CmdChunkAlloc, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
@@ -4850,6 +4863,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Preview_RendererInit, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

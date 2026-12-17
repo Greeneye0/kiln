@@ -382,6 +382,8 @@ internal static unsafe partial class VisualsRuntime
                 }
                 try { OpenAttachmentChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"attachment sync unavailable ({ex.Message})"); }
+                try { OpenGlowChannel(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"held-glow sync unavailable ({ex.Message})"); }
                 _peerLeftSub?.Dispose();
                 _peerLeftSub = Events.On<NetPeerLeftEvent>(OnNetPeerLeft, EventPriority.Monitor);
                 if (!_netDisconnectedHooked && Client.Available && Client.IsClient)
@@ -445,6 +447,7 @@ internal static unsafe partial class VisualsRuntime
             _host = host ?? LiveVisualsHost.Instance;
         }
         VisualsItemColors.Reset();
+        ResetGlows();
     }
 
     // ---- EffectiveChanged subscription ----
@@ -1259,7 +1262,11 @@ internal static unsafe partial class VisualsRuntime
 
     // ---- Lifecycle Cleanup (PlayerLeave, Entity Despawn, Client Disconnect/World Transition, Mod Unload) ----
 
-    private static void OnPlayerLeft(PlayerLeftEvent e) => PurgeEntity(e.Player.Entity);
+    private static void OnPlayerLeft(PlayerLeftEvent e)
+    {
+        PurgeEntity(e.Player.Entity);
+        PurgeGlowEntity(e.Player.Entity);
+    }
 
     internal static void PurgeEntity(EntityId entity)
     {
@@ -1348,7 +1355,7 @@ internal static unsafe partial class VisualsRuntime
     {
         lock (StateLock)
             return PreviewOwnerMasks.Count > 0 || PendingPreviews.Count > 0 || SyncedClientEntities.Count > 0 ||
-                   HasAttachmentClientStateLocked();
+                   HasAttachmentClientStateLocked() || HasGlowClientStateLocked();
     }
 
     internal static void ServerPump()
@@ -1372,6 +1379,7 @@ internal static unsafe partial class VisualsRuntime
         }
 
         PumpAttachments();
+        PumpGlows();
 
         lock (StateLock)
         {
@@ -1415,12 +1423,16 @@ internal static unsafe partial class VisualsRuntime
         }
         if (all is not null)
             PurgeEntities(all, broadcast: false);
+        OnGlowServerStopping();
     }
 
     private static void OnNetPeerLeft(NetPeerLeftEvent e)
     {
         if (!e.Peer.IsServer && !e.Peer.Player.IsNone)
+        {
             PurgeEntity(e.Peer.Player);
+            PurgeGlowEntity(e.Peer.Player);
+        }
     }
 
     private static void OnNetworkDisconnected(NetPeer _) => OnClientDisconnected();
@@ -1430,12 +1442,14 @@ internal static unsafe partial class VisualsRuntime
         lock (StateLock) ResetAttachmentClientLocked();
         ClearClientSyncedOverrides();
         ClearAllClientLocalPreviews();
+        OnGlowClientDisconnected();
     }
 
     private static void OnClientTick(in TickInfo _) => ClientPump();
 
     internal static void ClientPump()
     {
+        PumpGlowClient();
         lock (StateLock)
         {
             PumpAttachmentClientLocked();
@@ -1519,6 +1533,7 @@ internal static unsafe partial class VisualsRuntime
         {
             WatchedMods.Remove(mod);
             _effectiveChanged = Array.FindAll(_effectiveChanged, h => !ReferenceEquals(h.Mod, mod));
+            OnGlowModUnloadedLocked(mod);
         }
         OnOwnerUnloaded(mod.Owner);
     }
@@ -1526,6 +1541,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void OnOwnerUnloaded(ulong owner)
     {
         if (owner == 0) return;
+        OnGlowOwnerUnloaded(owner);
         lock (StateLock)
             OnAttachmentOwnerRetiredLocked(owner);
 

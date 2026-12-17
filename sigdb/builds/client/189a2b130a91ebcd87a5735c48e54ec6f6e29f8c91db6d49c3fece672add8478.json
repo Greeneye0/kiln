@@ -64,9 +64,9 @@
     }
   },
   "declared": {
-    "symbols": 2376,
+    "symbols": 2378,
     "constants": 2604,
-    "features": 507
+    "features": 508
   },
   "features": {
     "abilities.attributes": true,
@@ -517,6 +517,7 @@
     "ui.menu_page": true,
     "ui.menu_page_sound": true,
     "ui.menu_scroll": true,
+    "ui.mesh_glow": true,
     "ui.native_images": true,
     "ui.player_bar_edits": true,
     "ui.player_bar_panel": true,
@@ -1154,6 +1155,8 @@
     "outline/ColorConvert": "0x127510",
     "outline/DynamicModelSet": "0x30cf05",
     "outline/Instance": "0xf99a0",
+    "outline/InstanceUpload": "0x117d18",
+    "outline/MarkDirty": "0xf9b50",
     "outline/Palette0.Group1": "0x126329",
     "outline/Palette0.Group2": "0x126387",
     "outline/Palette1.Group1": "0x142436",
@@ -8290,6 +8293,8 @@
         "outline/ColorConvert": "static",
         "outline/DynamicModelSet": "static",
         "outline/Instance": "static",
+        "outline/InstanceUpload": "static",
+        "outline/MarkDirty": "static",
         "outline/Palette0.Group1": "static",
         "outline/Palette0.Group2": "static",
         "outline/Palette1.Group1": "static",
@@ -8315,6 +8320,7 @@
         "outline/scene.renderer": "static"
       },
       "features": {
+        "ui.mesh_glow": "static",
         "ui.self_invisible": "static",
         "ui.world_outline": "static",
         "ui.world_outline.mesh": "static"

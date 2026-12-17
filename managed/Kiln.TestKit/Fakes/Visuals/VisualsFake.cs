@@ -44,12 +44,13 @@ internal sealed unsafe class VisualsFake : IKitFake
             _table = t;
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
-        FakeTables.Features([Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.ColorsCapability]);
+        FakeTables.Features([Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.ColorsCapability, Visuals.HeldGlowCapability]);
     }
 
     public void Start(KilnHarness harness)
     {
         VisualsRuntime.Reset();
+        VisualsRuntime.ResetGlows();
         VisualsNative.Reset();
         _ = KitFakes.State<VisualsFakeState>(harness);
     }
@@ -69,13 +70,14 @@ internal sealed unsafe class VisualsFake : IKitFake
             state.Calls.Clear();
         }
         VisualsRuntime.Reset();
+        VisualsRuntime.ResetGlows();
         VisualsNative.Reset();
     }
 
     public void AddCoverage(List<CoverageRow> rows) => rows.Add(new CoverageRow(
         "Visuals",
         CoverageKind.RecordingFake,
-        [VisualsNative.Service, Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.SyncCapability, Visuals.ColorsCapability],
+        [VisualsNative.Service, Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.SyncCapability, Visuals.ColorsCapability, Visuals.HeldGlowCapability],
         "Kiln.Visuals' own code on the kit's kiln.visuals v2 table. Models per-owner priority layering, deterministic " +
         "owner tie-breaking, client local preview precedence over normal overrides, the base layer under every other " +
         "entry, Show/Hide/Recolor/Clear/ClearAll, dye, colour and behaviour flags, Effective queries, EffectiveChanged " +
