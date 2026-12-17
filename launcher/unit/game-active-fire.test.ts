@@ -213,17 +213,116 @@ describe("gameActive controller", () => {
     ctl.syncKnownClients(["client-steam"]);
     expect(ctl.isActive()).toBe(true);
   });
+
+  test("stale async game_status / seedLaunch replies cannot overwrite newer stopped, started, or removed state", () => {
+    const clock = fakeClock();
+    const ctl = createGameActiveController({ ...clock, steamWaitMs: 60_000, flush: (fn) => fn() });
+    ctl.syncKnownClients(["client-steam", "client-alt"]);
+
+    // 1. Stale running:true after stopped must NOT re-lock the fire off.
+    ctl.setRunning("client-steam", true, { flush: true });
+    const seedBeforeStop = ctl.captureEpoch("client-steam");
+    ctl.noteStopped("client-steam");
+    ctl.setRunning("client-steam", true, { flush: true, ifEpoch: seedBeforeStop });
+    clock.advance(GAME_EXIT_GRACE_MS);
+    expect(ctl.isActive()).toBe(false);
+
+    // 2. Stale running:false after started must NOT remount the fire while the game is still running.
+    const pollBeforeStart = ctl.captureEpoch("client-steam");
+    ctl.setRunning("client-steam", true, { flush: true });
+    ctl.setRunning("client-steam", false, { ifEpoch: pollBeforeStart });
+    clock.advance(GAME_EXIT_GRACE_MS + 5_000);
+    expect(ctl.isActive()).toBe(true);
+    ctl.noteStopped("client-steam");
+    clock.advance(GAME_EXIT_GRACE_MS);
+    expect(ctl.isActive()).toBe(false);
+
+    // 3. Stale running:true after an install is removed from game_list must NOT resurrect it permanently.
+    const seedBeforeRemove = ctl.captureEpoch("client-alt");
+    ctl.syncKnownClients(["client-steam"]);
+    ctl.setRunning("client-alt", true, { flush: true, ifEpoch: seedBeforeRemove });
+    expect(ctl.isActive()).toBe(false);
+
+    // 4. Stale seedLaunch (markPending) resolving after stopped or clearPending must NOT re-arm pending.
+    const launchSeedEpoch = ctl.captureEpoch("client-steam");
+    ctl.noteStopped("client-steam");
+    ctl.markPending("client-steam", 30_000, { ifEpoch: launchSeedEpoch });
+    expect(ctl.isActive()).toBe(false);
+
+    const launchSeedEpoch2 = ctl.captureEpoch("client-steam");
+    ctl.clearPending("client-steam");
+    ctl.markPending("client-steam", 30_000, { ifEpoch: launchSeedEpoch2 });
+    expect(ctl.isActive()).toBe(false);
+
+    // Concurrent startup poll observing "still not running" (ifEpoch set, no transition) must NOT reject a concurrent
+    // seedLaunch (markPending) that started at the same epoch.
+    const statusPollEpoch = ctl.captureEpoch("client-steam");
+    const concurrentSeedEpoch = ctl.captureEpoch("client-steam");
+    ctl.setRunning("client-steam", false, { flush: false, ifEpoch: statusPollEpoch });
+    ctl.markPending("client-steam", 30_000, { ifEpoch: concurrentSeedEpoch });
+    expect(ctl.isActive()).toBe(true);
+    ctl.clearPending("client-steam");
+    expect(ctl.isActive()).toBe(false);
+  });
+
+  test("dedicated server (non-client) installs never tear down the fire and are purged immediately if seen early", () => {
+    const clock = fakeClock();
+    const ctl = createGameActiveController({ ...clock, flush: (fn) => fn() });
+
+    // Known server installs are completely ignored by running/pending/stopped events.
+    ctl.syncKnownClients(["client-steam"], ["server-local"]);
+    ctl.setRunning("server-local", true, { flush: true });
+    expect(ctl.isActive()).toBe(false);
+    ctl.markPending("server-local", 30_000);
+    expect(ctl.isActive()).toBe(false);
+    ctl.noteStopped("server-local");
+    expect(ctl.isActive()).toBe(false);
+
+    // Even if an event for a server arrives before game_list resolved, syncKnownClients purges it immediately (no 3 s grace).
+    ctl.reset();
+    ctl.setRunning("server-early", true, { flush: true });
+    expect(ctl.isActive()).toBe(true);
+    ctl.syncKnownClients(["client-steam"], ["server-early"]);
+    expect(ctl.isActive()).toBe(false);
+    expect(clock.pendingTimers()).toBe(0);
+  });
+
+  test("beginLaunch during exit grace clears the grace timer so it cannot expire during the new launch", () => {
+    const clock = fakeClock();
+    const transitions: boolean[] = [];
+    const ctl = createGameActiveController({ ...clock, flush: (fn) => fn() });
+    ctl.subscribe(() => transitions.push(ctl.isActive()));
+
+    ctl.setRunning("client-steam", true, { flush: true });
+    ctl.noteStopped("client-steam");
+    clock.advance(1_500);
+    expect(ctl.isActive()).toBe(true);
+
+    // User clicks Play inside the 3 s exit grace window.
+    const hold = ctl.beginLaunch("client-steam");
+    clock.advance(5_000);
+    expect(ctl.isActive()).toBe(true);
+    expect(transitions).toEqual([true]);
+
+    // Canceling preflight releases the hold cleanly without a lingering timer.
+    hold.release();
+    expect(ctl.isActive()).toBe(false);
+    expect(clock.pendingTimers()).toBe(0);
+  });
 });
 
 describe("releaseWebGl", () => {
-  test("deletes buffer, program, shaders, invokes WEBGL_lose_context.loseContext(), and shrinks canvas to 1x1", () => {
+  test("unbinds program/buffer, deletes buffer, program, shaders, invokes WEBGL_lose_context.loseContext(), and shrinks canvas to 1x1", () => {
     const ops: string[] = [];
     const buf = { id: "buf" } as unknown as WebGLBuffer;
     const prog = { id: "prog" } as unknown as WebGLProgram;
     const vs = { id: "vs" } as unknown as WebGLShader;
     const fs = { id: "fs" } as unknown as WebGLShader;
     const gl = {
+      ARRAY_BUFFER: 0x8892,
       isContextLost: () => false,
+      useProgram: (p: WebGLProgram | null) => ops.push(`useProgram:${p === null ? "null" : "prog"}`),
+      bindBuffer: (t: number, b: WebGLBuffer | null) => ops.push(`bindBuffer:${t}:${b === null ? "null" : "buf"}`),
       deleteBuffer: (b: WebGLBuffer) => ops.push(`deleteBuffer:${(b as unknown as { id: string }).id}`),
       deleteProgram: (p: WebGLProgram) => ops.push(`deleteProgram:${(p as unknown as { id: string }).id}`),
       deleteShader: (s: WebGLShader) => ops.push(`deleteShader:${(s as unknown as { id: string }).id}`),
@@ -233,7 +332,15 @@ describe("releaseWebGl", () => {
 
     releaseWebGl(gl, canvas, { buffer: buf, program: prog, shaders: [vs, fs] });
 
-    expect(ops).toEqual(["deleteBuffer:buf", "deleteProgram:prog", "deleteShader:vs", "deleteShader:fs", "loseContext"]);
+    expect(ops).toEqual([
+      "useProgram:null",
+      `bindBuffer:${0x8892}:null`,
+      "deleteBuffer:buf",
+      "deleteProgram:prog",
+      "deleteShader:vs",
+      "deleteShader:fs",
+      "loseContext",
+    ]);
     expect(canvas.width).toBe(1);
     expect(canvas.height).toBe(1);
   });

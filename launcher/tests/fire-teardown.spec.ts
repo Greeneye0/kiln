@@ -96,9 +96,13 @@ async function openDesktop(page: Page, query = "", route = "/") {
   await expect(page.locator(".k-door")).toBeEnabled({ timeout: 10_000 });
 }
 
-test("Play tears down Stage WebGL (loseContext + 1x1 + unmount) BEFORE launch_begin/launch_play, with zero layout jump, and restores across repeated cycles", async ({ page }) => {
+test("Play tears down Stage WebGL (loseContext + 1x1 + unmount) BEFORE launch_begin/launch_play, with zero layout jump, pauses CSS flare animation, and restores across repeated cycles", async ({ page }) => {
   const warnings: string[] = [];
-  page.on("console", (m) => { if (m.type() === "warning") warnings.push(m.text()); });
+  const errors: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "warning") warnings.push(m.text());
+    if (m.type() === "error") errors.push(m.text());
+  });
 
   await installFireProbe(page);
   await openDesktop(page);
@@ -106,6 +110,7 @@ test("Play tears down Stage WebGL (loseContext + 1x1 + unmount) BEFORE launch_be
 
   const app = page.locator(".k-app");
   await expect(app).toHaveAttribute("data-gl", "1");
+  await expect(app).not.toHaveAttribute("data-game-active", "1");
   await expect(page.locator(".k-stage-gl")).toBeVisible();
   const doorBefore = (await page.locator(".k-door").boundingBox())!;
 
@@ -126,11 +131,13 @@ test("Play tears down Stage WebGL (loseContext + 1x1 + unmount) BEFORE launch_be
     expect(latestLose.callsAtLose.filter((c) => c === "launch_begin").length).toBe(cycle - 1);
     expect(latestLose.callsAtLose.filter((c) => c === "launch_play").length).toBe(cycle - 1);
 
-    // Canvas was shrunk to 1x1 and detached; data-gl was removed; Play mouth kept its exact position.
+    // Canvas was shrunk to 1x1 and detached; data-gl was removed; data-game-active paused .k-door-fire animation; Play mouth kept its exact position.
     const latestCanvas = atGate.canvasSizes.at(-1)!;
     expect(latestCanvas).toEqual({ cls: "k-stage-gl", w: 1, h: 1, connected: false });
     await expect(app).not.toHaveAttribute("data-gl", "1");
+    await expect(app).toHaveAttribute("data-game-active", "1");
     await expect(page.locator(".k-stage-gl")).toHaveCount(0);
+    await expect(page.locator(".k-door-fire")).toHaveCSS("animation-name", "none");
     const doorAfter = (await page.locator(".k-door").boundingBox())!;
     expect(Math.abs(doorAfter.x - doorBefore.x)).toBeLessThan(2);
     expect(Math.abs(doorAfter.y - doorBefore.y)).toBeLessThan(2);
@@ -144,6 +151,7 @@ test("Play tears down Stage WebGL (loseContext + 1x1 + unmount) BEFORE launch_be
     await page.waitForTimeout(500);
     expect((await readProbe(page)).draws).toBe(runningDraws);
     await expect(app).not.toHaveAttribute("data-gl", "1");
+    await expect(app).toHaveAttribute("data-game-active", "1");
 
     // Stop the game: stays off during ~3 s grace, then remounts cleanly.
     await mock(page, "stopGame");
@@ -151,13 +159,15 @@ test("Play tears down Stage WebGL (loseContext + 1x1 + unmount) BEFORE launch_be
     await expect(app).not.toHaveAttribute("data-gl", "1");
 
     await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+    await expect(app).not.toHaveAttribute("data-game-active", "1");
     await expect(page.locator(".k-stage-gl")).toBeVisible();
     const afterRestoreDraws = (await readProbe(page)).draws;
     await expect.poll(async () => (await readProbe(page)).draws).toBeGreaterThan(afterRestoreDraws + 2);
   }
 
-  // Intentional teardown must NEVER log a spurious "context lost" warning.
+  // Intentional teardown must NEVER log a spurious "context lost" warning or React flushSync/lifecycle error.
   expect(warnings.filter((w) => w.includes("context lost"))).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test("preflight cancel and launch error restore the fire cleanly (never stuck off)", async ({ page }) => {
@@ -247,9 +257,13 @@ test("external Steam start (even on a secondary client install) tears down fire 
   await expect.poll(async () => (await readProbe(page)).festSets).toBeGreaterThan(afterRestore.festSets + 5);
 });
 
-test("Deck mode (deck/Fire.tsx) performs loseContext + 1x1 teardown before launch_begin and restores after exit grace", async ({ page }) => {
+test("Deck mode (deck/Fire.tsx) performs loseContext + 1x1 teardown before launch_begin, pauses CSS mouth animation, and restores after exit grace", async ({ page }) => {
   const warnings: string[] = [];
-  page.on("console", (m) => { if (m.type() === "warning") warnings.push(m.text()); });
+  const errors: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "warning") warnings.push(m.text());
+    if (m.type() === "error") errors.push(m.text());
+  });
 
   await installFireProbe(page);
   await page.goto("/?deck=steamdeck#/");
@@ -273,8 +287,10 @@ test("Deck mode (deck/Fire.tsx) performs loseContext + 1x1 teardown before launc
   expect(latestLose.callsAtLose).toEqual([]);
   expect(atGate.canvasSizes.at(-1)).toEqual({ cls: "deck-fire-gl", w: 1, h: 1, connected: false });
   await expect(deck).not.toHaveAttribute("data-gl", "1");
+  await expect(deck).toHaveAttribute("data-game-active", "1");
   await expect(page.locator(".deck-fire-gl")).toHaveCount(0);
   await expect(page.locator(".deck-mouth-fire")).toBeVisible();
+  await expect(page.locator(".deck-mouth-fire")).toHaveCSS("animation-name", "none");
 
   await mock(page, "openGate", "deck-begin");
   await expect.poll(() => mock<boolean>(page, "gameRunning")).toBe(true);
@@ -284,10 +300,12 @@ test("Deck mode (deck/Fire.tsx) performs loseContext + 1x1 teardown before launc
   await expect(deck).not.toHaveAttribute("data-gl", "1");
 
   await expect(deck).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+  await expect(deck).not.toHaveAttribute("data-game-active", "1");
   await expect(page.locator(".deck-fire-gl")).toBeVisible();
   const d0 = (await readProbe(page)).draws;
   await expect.poll(async () => (await readProbe(page)).draws).toBeGreaterThan(d0 + 2);
   expect(warnings.filter((w) => w.includes("context lost"))).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test("pageHidden (kiln://tray hidden/shown) pauses WebGL rendering in Desktop and Deck and resumes cleanly", async ({ page }) => {
@@ -324,4 +342,259 @@ test("pageHidden (kiln://tray hidden/shown) pauses WebGL rendering in Desktop an
 
   await mock(page, "emit", "kiln://tray", { kind: "shown" });
   await expect.poll(async () => (await readProbe(page)).draws).toBeGreaterThan(deckHiddenA + 3);
+});
+
+test("survives 12 consecutive teardown/restore cycles without exhausting WebGL contexts or logging context-lost warnings", async ({ page }) => {
+  const warnings: string[] = [];
+  const errors: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "warning") warnings.push(m.text());
+    if (m.type() === "error") errors.push(m.text());
+  });
+
+  await installFireProbe(page);
+  await openDesktop(page);
+  test.skip(!(await hasWebGl(page)), "no WebGL in this browser");
+
+  const app = page.locator(".k-app");
+  await expect(app).toHaveAttribute("data-gl", "1");
+
+  for (let i = 1; i <= 12; i += 1) {
+    const before = await readProbe(page);
+    await mock(page, "planCommand", "launch_play", { error: { code: "io", message: `cycle-${i}` } });
+    await page.locator(".k-door").click();
+    // Wait for teardown to happen and then immediate restore after error.
+    await expect.poll(async () => (await readProbe(page)).loses.length).toBeGreaterThan(before.loses.length);
+    await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+    await expect(page.locator(".k-stage-gl")).toHaveCount(1);
+    // Verify previous canvas was shrunk to 1x1 and detached, and only the current canvas is connected.
+    const after = await readProbe(page);
+    const connected = after.canvasSizes.filter((c) => c.connected);
+    expect(connected).toHaveLength(1);
+    const detached = after.canvasSizes.filter((c) => !c.connected);
+    for (const c of detached) expect({ w: c.w, h: c.h }).toEqual({ w: 1, h: 1 });
+  }
+
+  // Final context still draws frames cleanly after 12 cycles.
+  const d0 = (await readProbe(page)).draws;
+  await expect.poll(async () => (await readProbe(page)).draws).toBeGreaterThan(d0 + 2);
+  expect(warnings.filter((w) => w.includes("context lost"))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("external Steam start while hidden in tray immediately tears down WebGL and restores cleanly on exit + show", async ({ page }) => {
+  await installFireProbe(page);
+  await openDesktop(page);
+  test.skip(!(await hasWebGl(page)), "no WebGL in this browser");
+
+  const app = page.locator(".k-app");
+  await expect(app).toHaveAttribute("data-gl", "1");
+
+  // Hide to tray: WebGL pauses while still mounted.
+  await mock(page, "emit", "kiln://tray", { kind: "hidden" });
+  await page.waitForTimeout(200);
+  const beforeStart = await readProbe(page);
+
+  // External Steam start while still hidden in tray: MUST unmount & loseContext immediately!
+  await mock(page, "externalStart", "client-steam");
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await expect(app).toHaveAttribute("data-game-active", "1");
+  await expect(page.locator(".k-stage-gl")).toHaveCount(0);
+  const afterStart = await readProbe(page);
+  expect(afterStart.loses.length).toBeGreaterThan(beforeStart.loses.length);
+  expect(afterStart.canvasSizes.at(-1)).toEqual({ cls: "k-stage-gl", w: 1, h: 1, connected: false });
+
+  // Game stops while still hidden; after grace, show from tray -> fire draws again.
+  await mock(page, "stopGame", "client-steam");
+  await expect(app).not.toHaveAttribute("data-game-active", "1", { timeout: 5_000 });
+  await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+  const drawsHidden = (await readProbe(page)).draws;
+  await mock(page, "emit", "kiln://tray", { kind: "shown" });
+  await expect.poll(async () => (await readProbe(page)).draws).toBeGreaterThan(drawsHidden + 2);
+});
+
+test("dedicated server installs never tear down the fire, and stale game_status replies never stick the fire off or remount mid-run", async ({ page }) => {
+  await page.addInitScript(() => {
+    const serverInstall = {
+      id: "server-local",
+      kind: "server",
+      path: "/home/player/EnshroudedServer",
+      exe: "enshrouded_server.exe",
+      appId: 2278520,
+      library: null,
+      platform: "proton",
+      prefix: null,
+      buildId: "26404966",
+      exeSha256: null,
+      steamFlavor: null,
+      pathMode: "z",
+      source: "manual",
+    };
+    const clientInstall = {
+      id: "client-steam",
+      kind: "client",
+      path: "/home/player/.local/share/Steam/steamapps/common/Enshrouded",
+      exe: "enshrouded.exe",
+      appId: 1203620,
+      library: "/home/player/.local/share/Steam",
+      platform: "proton",
+      prefix: "/home/player/.local/share/Steam/steamapps/compatdata/1203620/pfx",
+      buildId: "26404966",
+      exeSha256: "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+      steamFlavor: "native",
+      pathMode: "z",
+      source: "steam",
+    };
+    (window as unknown as { __kilnMockPlans: Record<string, unknown[]> }).__kilnMockPlans = {
+      game_list: [{ result: [clientInstall, serverInstall] }],
+    };
+  });
+
+  await installFireProbe(page);
+  await openDesktop(page);
+  test.skip(!(await hasWebGl(page)), "no WebGL in this browser");
+
+  const app = page.locator(".k-app");
+  await expect(app).toHaveAttribute("data-gl", "1");
+
+  // 1. Dedicated server running events on kiln://game must NEVER tear down the fire.
+  const losesBeforeServer = (await readProbe(page)).loses.length;
+  await mock(page, "emit", "kiln://game", {
+    gameId: "server-local",
+    kind: "status",
+    pid: 9999,
+    status: { id: "server-local", running: true, pid: 9999, runtime: { installed: true, modified: [] }, newerMods: [], playOncePending: false, steamUpdating: false },
+  });
+  await mock(page, "emit", "kiln://game", {
+    gameId: "server-local",
+    kind: "started",
+    pid: 9999,
+    status: { id: "server-local", running: true, pid: 9999, runtime: { installed: true, modified: [] }, newerMods: [], playOncePending: false, steamUpdating: false },
+  });
+  await page.waitForTimeout(300);
+  await expect(app).toHaveAttribute("data-gl", "1");
+  await expect(app).not.toHaveAttribute("data-game-active", "1");
+  expect((await readProbe(page)).loses.length).toBe(losesBeforeServer);
+
+  // 2. Stale game_status { running: true } resolving AFTER stopGame must NOT leave the fire stuck off.
+  await mock(page, "externalStart", "client-steam");
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  const statusCallsBefore = (await mock<string[]>(page, "calls")).filter((c) => c === "game_status").length;
+  await mock(page, "planCommand", "game_status", {
+    gate: "stale-running-true",
+    result: { id: "client-steam", running: true, pid: 4101, runtime: { installed: true, modified: [] }, newerMods: [], playOncePending: false, steamUpdating: false },
+  });
+  // Trigger a status refetch while running via a non-stop event, wait for game_status to hit the gate, then stopGame!
+  await mock(page, "emit", "kiln://game", { gameId: "client-steam", kind: "boot", pid: 4101, status: null });
+  await expect.poll(async () => (await mock<string[]>(page, "calls")).filter((c) => c === "game_status").length).toBeGreaterThan(statusCallsBefore);
+  await mock(page, "stopGame", "client-steam");
+  // Now resolve the stale running:true status reply AFTER stopped!
+  await mock(page, "openGate", "stale-running-true");
+  await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+  await expect(app).not.toHaveAttribute("data-game-active", "1");
+
+  // 3. Stale game_status { running: false } resolving AFTER externalStart must NOT remount the fire mid-run.
+  const statusCallsBefore2 = (await mock<string[]>(page, "calls")).filter((c) => c === "game_status").length;
+  await mock(page, "planCommand", "game_status", {
+    gate: "stale-running-false",
+    result: { id: "client-steam", running: false, pid: null, runtime: { installed: true, modified: [] }, newerMods: [], playOncePending: false, steamUpdating: false },
+  });
+  await mock(page, "emit", "kiln://game", { gameId: "client-steam", kind: "status", pid: null, status: null });
+  await expect.poll(async () => (await mock<string[]>(page, "calls")).filter((c) => c === "game_status").length).toBeGreaterThan(statusCallsBefore2);
+  await mock(page, "externalStart", "client-steam");
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await mock(page, "openGate", "stale-running-false");
+  // Wait beyond GAME_EXIT_GRACE_MS (3 s): fire must stay torn down because the game is still running!
+  await page.waitForTimeout(3_400);
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await expect(page.locator(".k-stage-gl")).toHaveCount(0);
+  await mock(page, "stopGame", "client-steam");
+  await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+});
+
+test("Just once (Without mods / Vanilla) and ModpackOffer launch tear down WebGL before launch_begin, and toggling Animated fire during run/grace behaves cleanly", async ({ page }) => {
+  await installFireProbe(page);
+  await openDesktop(page);
+  test.skip(!(await hasWebGl(page)), "no WebGL in this browser");
+
+  const app = page.locator(".k-app");
+  await expect(app).toHaveAttribute("data-gl", "1");
+
+  // 1. "Just once -> Without mods" tears down WebGL BEFORE launch_begin.
+  const beforeNoMods = await readProbe(page);
+  await mock(page, "planCommand", "launch_begin", { gate: "nomods-begin" });
+  await page.getByRole("button", { name: "Without mods" }).click();
+  await expect.poll(async () => (await mock<string[]>(page, "calls")).filter((c) => c === "launch_begin").length).toBe(1);
+  const atNoMods = await readProbe(page);
+  expect(atNoMods.loses.length).toBeGreaterThan(beforeNoMods.loses.length);
+  expect(atNoMods.loses.at(-1)!.callsAtLose).toEqual([]);
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await mock(page, "openGate", "nomods-begin");
+  await expect.poll(() => mock<boolean>(page, "gameRunning")).toBe(true);
+
+  // 2. Toggle Animated fire OFF in Settings while the game is running: stays off after game stops + grace.
+  await page.locator(".k-head-link", { hasText: "Settings" }).click();
+  const fireSwitch = page.getByRole("switch", { name: /^Animated fire/ });
+  await expect(fireSwitch).toBeChecked();
+  await page.getByText("Animated fire", { exact: true }).click();
+  await expect(fireSwitch).not.toBeChecked();
+  await mock(page, "stopGame", "client-steam");
+  await page.waitForTimeout(3_400);
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await expect(page.locator(".k-stage-gl")).toHaveCount(0);
+
+  // 3. Start game externally, toggle Animated fire ON while running: MUST NOT mount WebGL until after stop + grace.
+  await mock(page, "externalStart", "client-steam");
+  await expect(app).toHaveAttribute("data-game-active", "1");
+  await page.getByText("Animated fire", { exact: true }).click();
+  await expect(fireSwitch).toBeChecked();
+  await page.waitForTimeout(300);
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await expect(page.locator(".k-stage-gl")).toHaveCount(0);
+  await mock(page, "stopGame", "client-steam");
+  await page.waitForTimeout(1_000);
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+  await expect(page.locator(".k-stage-gl")).toBeVisible();
+
+  // 4. "Just once -> Vanilla" tears down WebGL BEFORE launch_begin.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Play" }).click();
+  await page.getByRole("button", { name: "Vanilla", exact: true }).click();
+  const vanillaDlg = page.getByRole("dialog");
+  await expect(vanillaDlg).toBeVisible();
+  const beforeVanilla = await readProbe(page);
+  const beginsBeforeVanilla = (await mock<string[]>(page, "calls")).filter((c) => c === "launch_begin").length;
+  await mock(page, "planCommand", "launch_begin", { gate: "vanilla-begin" });
+  await vanillaDlg.getByRole("button", { name: "Play vanilla" }).click();
+  await expect.poll(async () => (await mock<string[]>(page, "calls")).filter((c) => c === "launch_begin").length).toBe(beginsBeforeVanilla + 1);
+  const atVanilla = await readProbe(page);
+  expect(atVanilla.loses.length).toBeGreaterThan(beforeVanilla.loses.length);
+  expect(atVanilla.loses.at(-1)!.callsAtLose.filter((c) => c === "launch_begin").length).toBe(beginsBeforeVanilla);
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await mock(page, "openGate", "vanilla-begin");
+  await expect.poll(() => mock<boolean>(page, "gameRunning")).toBe(true);
+  await mock(page, "stopGame", "client-steam");
+  await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+
+  // 5. ModpackOffer Launch tears down WebGL BEFORE launch_begin.
+  await page.getByRole("button", { name: "Get modpack" }).click();
+  const offer = page.getByRole("dialog");
+  await expect(offer).toBeVisible();
+  await offer.locator(".k-toggle").click();
+  await offer.getByRole("button", { name: "Download and install" }).click();
+  const launchBtn = offer.getByRole("button", { name: "Launch" });
+  await expect(launchBtn).toBeVisible({ timeout: 10_000 });
+  const beforeOffer = await readProbe(page);
+  const beginsBeforeOffer = (await mock<string[]>(page, "calls")).filter((c) => c === "launch_begin").length;
+  await mock(page, "planCommand", "launch_begin", { gate: "offer-begin" });
+  await launchBtn.click();
+  await expect.poll(async () => (await mock<string[]>(page, "calls")).filter((c) => c === "launch_begin").length).toBe(beginsBeforeOffer + 1);
+  const atOffer = await readProbe(page);
+  expect(atOffer.loses.length).toBeGreaterThan(beforeOffer.loses.length);
+  expect(atOffer.loses.at(-1)!.callsAtLose.filter((c) => c === "launch_begin").length).toBe(beginsBeforeOffer);
+  await expect(app).not.toHaveAttribute("data-gl", "1");
+  await mock(page, "openGate", "offer-begin");
+  await expect.poll(() => mock<boolean>(page, "gameRunning")).toBe(true);
+  await mock(page, "stopGame", "client-steam");
+  await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
 });

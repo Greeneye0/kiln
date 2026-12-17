@@ -595,6 +595,11 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 .k-app[data-gl] .k-door { left: 0; top: 0; --w: var(--kiln); transition: none; will-change: transform; }
 .k-app[data-gl] .k-door-fire { display: none; }
 .k-app[data-gl] .k-door-lab { opacity: calc(1 - var(--k, 0) * 3); transition: transform .35s var(--k-spring); }
+/* While a client game starts or runs (KR-PQ84), pause continuous decorative CSS animations so the launcher never keeps
+   GPU-composited animations ticking behind the game. */
+.k-app[data-game-active] .k-door.heat-flare .k-door-fire,
+.k-app[data-game-active] .k-start-step.is-running .k-start-dot,
+.k-app[data-game-active] .k-boot .k-step.active > i::after { animation: none; }
 
 /* ---------------------------------------------------------------- editor host (the vendored Save Editor keeps its own CSS) */
 .k-editor-host { position: relative; flex: 1; min-width: 0; overflow: hidden; border-radius: 20px 20px 0 0; }

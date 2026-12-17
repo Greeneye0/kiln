@@ -90,7 +90,7 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
     let last = performance.now(), lastDraw = 0, lastSize = "";
 
     const loop = (ms: number) => {
-      if (!gl || !canvas || tornDown) return;
+      if (!gl || !canvas || tornDown || gl.isContextLost?.()) return;
       if (pageHidden()) { raf = 0; parked = true; return; }
       raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, Math.max(0.001, (ms - last) / 1000));
@@ -169,20 +169,43 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
     const lost = (e: Event) => { if (tornDown) return; e.preventDefault(); off("context lost"); };
     const restored = () => { if (tornDown) return; start(); };
 
+    const dropContextListeners = () => {
+      if (canvas && contextListeners) {
+        canvas.removeEventListener("webglcontextlost", lost);
+        canvas.removeEventListener("webglcontextrestored", restored);
+        contextListeners = false;
+      }
+    };
+    const dropActiveListeners = () => {
+      if (activeListeners) {
+        window.removeEventListener("focus", onFocus);
+        window.removeEventListener("blur", onBlur);
+        unsubHidden?.();
+        unsubHidden = null;
+        activeListeners = false;
+      }
+    };
+    const failPermanent = (why: string, ctx: WebGLRenderingContext | null) => {
+      dropContextListeners();
+      dropActiveListeners();
+      off(why);
+      const c = canvas;
+      canvas = null;
+      releaseWebGl(ctx, c);
+      c?.remove();
+    };
+
     const start = () => {
       if (tornDown || !canvas) return false;
       let ctx: WebGLRenderingContext | null = null;
       try { ctx = canvas.getContext("webgl", { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "low-power" }); } catch { ctx = null; }
       if (!ctx) {
-        off("no WebGL");
-        if (contextListeners) {
-          canvas.removeEventListener("webglcontextlost", lost);
-          canvas.removeEventListener("webglcontextrestored", restored);
-          contextListeners = false;
-        }
-        releaseWebGl(null, canvas);
-        canvas.remove();
-        canvas = null;
+        failPermanent("no WebGL", null);
+        return false;
+      }
+      if (ctx.isContextLost?.()) {
+        if (contextListeners) off("context lost");
+        else failPermanent("context lost", null);
         return false;
       }
       const mk = (type: number, src: string) => {
@@ -201,24 +224,24 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
       if (!vs || !fs) {
         if (vs) ctx.deleteShader?.(vs);
         if (fs) ctx.deleteShader?.(fs);
-        off("shader");
-        if (!contextListeners) {
-          releaseWebGl(ctx, canvas);
-          canvas.remove();
-          canvas = null;
+        if (ctx.isContextLost?.()) {
+          if (contextListeners) off("context lost");
+          else failPermanent("context lost", null);
+          return false;
         }
+        failPermanent("shader", ctx);
         return false;
       }
       const p = ctx.createProgram();
       if (!p) {
         ctx.deleteShader?.(vs);
         ctx.deleteShader?.(fs);
-        off("link");
-        if (!contextListeners) {
-          releaseWebGl(ctx, canvas);
-          canvas.remove();
-          canvas = null;
+        if (ctx.isContextLost?.()) {
+          if (contextListeners) off("context lost");
+          else failPermanent("context lost", null);
+          return false;
         }
+        failPermanent("link", ctx);
         return false;
       }
       ctx.attachShader(p, vs); ctx.attachShader(p, fs); ctx.linkProgram(p);
@@ -226,12 +249,12 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
         ctx.deleteProgram?.(p);
         ctx.deleteShader?.(vs);
         ctx.deleteShader?.(fs);
-        off("link");
-        if (!contextListeners) {
-          releaseWebGl(ctx, canvas);
-          canvas.remove();
-          canvas = null;
+        if (ctx.isContextLost?.()) {
+          if (contextListeners) off("context lost");
+          else failPermanent("context lost", null);
+          return false;
         }
+        failPermanent("link", ctx);
         return false;
       }
       gl = ctx;
@@ -243,8 +266,10 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
       const loc = gl.getAttribLocation(prog, "p");
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      if (loc >= 0) {
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      }
       for (const n of UNIFORMS) U[n] = gl.getUniformLocation(prog, n);
       if (!contextListeners) {
         canvas.addEventListener("webglcontextlost", lost);
@@ -282,18 +307,8 @@ export function DeckFire({ root, enabled }: { root: RefObject<HTMLDivElement | n
       raf = 0;
       parked = false;
       // Remove lost/restored listeners FIRST so intentional loseContext() never fires a warning or restore.
-      if (canvas && contextListeners) {
-        canvas.removeEventListener("webglcontextlost", lost);
-        canvas.removeEventListener("webglcontextrestored", restored);
-        contextListeners = false;
-      }
-      if (activeListeners) {
-        window.removeEventListener("focus", onFocus);
-        window.removeEventListener("blur", onBlur);
-        unsubHidden?.();
-        unsubHidden = null;
-        activeListeners = false;
-      }
+      dropContextListeners();
+      dropActiveListeners();
       const ctx = gl, b = buf, p = prog, v = vertShader, f = fragShader;
       gl = null;
       buf = null;

@@ -233,6 +233,9 @@
 .deck-mouth:focus .deck-mouth-lab { transform: translateY(-.25rem); }
 .deck-row.lit .deck-flame i { animation: deck-pop .3s var(--k-spring), deck-flicker 1.9s ease-in-out .3s infinite; }
 @keyframes deck-pop { from { transform: rotate(45deg) translate(-.1rem, -.1rem) scale(.3); } }
+.deck[data-game-active] .deck-mouth-fire,
+.deck[data-game-active] .deck-mouth.heat-flare .deck-mouth-fire,
+.deck[data-game-active] .deck-row.lit .deck-flame i { animation: none; }
 .deck-toast { animation: k-toast .3s var(--k-out) backwards; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -259,7 +259,7 @@ export default function DeckApp() {
   });
 
   return (
-    <div ref={root} className="deck" data-deck-root="">
+    <div ref={root} className="deck" data-deck-root="" data-game-active={gameActive ? "1" : undefined}>
       {fireNow && <DeckFire root={root} key="fire" enabled />}
       <div className="deck-glow" aria-hidden />
       <TopBar tab={tab} tabs={tabs} goTab={goTab} />

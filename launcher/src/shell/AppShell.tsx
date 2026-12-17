@@ -285,10 +285,10 @@ export function AppShell() {
   const onPlay = useRef(isPlay && !gameActive);
   onPlay.current = isPlay && !gameActive;
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || gameActive) return;
     const timer = setTimeout(() => reportFacts(litNow.current), 1000);
     return () => clearTimeout(timer);
-  }, [ready]);
+  }, [ready, gameActive]);
   useEffect(() => {
     if (!ready || !isPlay || gameActive) return;
     let cancel = reportFrames(() => onPlay.current);
@@ -323,6 +323,7 @@ export function AppShell() {
   useEffect(() => { document.title = isPlay ? "Kiln" : t("shell.appShell.docTitle", { page: navFor(loc.pathname)?.label ?? "Kiln" }); }, [isPlay, loc.pathname, t]);
   return (
     <div ref={root} className={"k-app" + (isPlay ? " is-play" : " is-sheet")} data-theme={festive ? "festive" : undefined}
+      data-game-active={gameActive ? "1" : undefined}
       data-render={info.data?.render?.mode === "software" ? "software" : flat ? "flat" : undefined}>
       <div className="k-stage" aria-hidden>{fireNow && <Stage root={root} key={turkey ? "turkey" : festive ? "festive" : "fire"} enabled turkey={turkey} festive={festive} onLit={setLit} />}<div className="k-fall" /></div>
       {mantel && <FestiveMantel />}
