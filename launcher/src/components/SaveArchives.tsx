@@ -102,20 +102,25 @@ export function SteamCloudFreeWarning() {
 /** Status summary of whether the active profile uses shared saves or its own isolated worlds & characters. */
 export function ProfileSavesBanner({ status }: { status: ProfileSavesStatus }) {
   const tr = useT();
-  const profileName = status.activeProfileName ?? status.activeProfileId ?? "";
+  const profileName = status.activeProfileName?.trim() || status.activeProfileId || "";
+  const statusTitle = status.isolated
+    ? tr("profileSaves.isolatedTitle", { name: profileName })
+    : tr("profileSaves.sharedTitle");
   return (
-    <div className="k-stack" style={{ gap: 8 }} data-testid="profile-saves-status">
+    <div className="k-stack" style={{ gap: 8, minWidth: 0 }} data-testid="profile-saves-status">
       {status.pendingRecovery && <Banner tone="warn">{tr("profileSaves.pendingRecovery")}</Banner>}
       {status.recoveryNote && <Banner tone="info">{status.recoveryNote}</Banner>}
-      <div className="k-row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        <Badge tone={status.isolated ? "ember" : "idle"}>
-          {status.isolated
-            ? tr("profileSaves.isolatedTitle", { name: profileName })
-            : tr("profileSaves.sharedTitle")}
-        </Badge>
+      <div className="k-row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center", minWidth: 0 }}>
+        <span
+          className={`k-badge k-tone-${status.isolated ? "ember" : "idle"}`}
+          title={statusTitle}
+          style={{ maxWidth: "100%", minWidth: 0 }}
+        >
+          <span className="k-ellipsis">{statusTitle}</span>
+        </span>
         {status.steamCloud && <Badge tone="idle">{tr("saves.steamCloudBadge")}</Badge>}
       </div>
-      <p className="k-hint" style={{ margin: 0 }}>
+      <p className="k-hint" style={{ margin: 0, overflowWrap: "anywhere" }}>
         {status.isolated
           ? tr("profileSaves.isolatedDesc")
           : profileName
@@ -126,7 +131,7 @@ export function ProfileSavesBanner({ status }: { status: ProfileSavesStatus }) {
         <p className="k-hint" style={{ margin: 0 }}>{tr("profileSaves.steamCloudHint")}</p>
       )}
       {status.stashedProfiles.length > 0 && (
-        <p className="k-hint" style={{ margin: 0 }}>
+        <p className="k-hint" style={{ margin: 0, overflowWrap: "anywhere" }}>
           {tr("profileSaves.stashedSummary", {
             list: status.stashedProfiles
               .map((s) => `${s.profileName} (${tr("saves.fileCount", { count: s.files })})`)

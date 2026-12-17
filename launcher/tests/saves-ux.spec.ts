@@ -57,6 +57,9 @@ async function assertTableActionLayoutClean(table: Locator, label: string) {
     });
     const scroll = el.querySelector(".k-table-scroll") as HTMLElement;
     const headEl = el.querySelector(".k-table-head") as HTMLElement;
+    const actHead = el.querySelectorAll('.k-table-head [role="columnheader"]')[heads.length - 1];
+    const spacer = actHead?.firstElementChild as HTMLElement | null;
+    const actHeadSpacerHidden = spacer?.getAttribute("aria-hidden") === "true" && spacer.childElementCount === 2 && actHead.childNodes.length === 1;
     const scrollbarW = headEl.clientWidth - scroll.clientWidth;
     return {
       heads,
@@ -64,12 +67,14 @@ async function assertTableActionLayoutClean(table: Locator, label: string) {
       sizeNumRight: sizeNum.right,
       actCellRect: { left: actCellRect.left, right: actCellRect.right },
       actButtons,
+      actHeadSpacerHidden,
       scrollbarW,
       tableClient: el.clientWidth,
       tableScroll: el.scrollWidth,
     };
   });
 
+  expect(m.actHeadSpacerHidden, `${label}: action columnheader spacer is aria-hidden`).toBe(true);
   expect(m.tableScroll, `${label}: table has no horizontal overflow`).toBeLessThanOrEqual(m.tableClient + 1);
   expect(m.actButtons.length, `${label}: action cell has button + menu`).toBe(2);
 
@@ -165,9 +170,26 @@ test("Back up now and Backups jump sit at the top of Saves and wire to the same 
   const backupsSection = page.getByTestId("saves-backups-section");
   await expect(backupsSection).toContainText("top-bar safety backup");
 
-  // Jump button scrolls the Backups section into view.
+  // Opening and cancelling Backup now from the header restores focus to the trigger button.
+  await headerBackupBtn.focus();
+  await page.keyboard.press("Enter");
+  await expect(dlg).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dlg).toHaveCount(0);
+  await expect(headerBackupBtn).toBeFocused();
+
+  // Jump button scrolls the Backups section into view and moves keyboard focus to it.
   await headerJumpBtn.click();
   await expect(backupsSection).toBeInViewport();
+  await expect(backupsSection).toBeFocused();
+
+  // While the game is running, mutating slot/restore/isolation buttons disable while manual snapshot Back up now stays enabled.
+  await page.evaluate(() => (window as unknown as { __kilnMock: { startOutside: (s: number) => void } }).__kilnMock.startOutside(0));
+  await expect(page.getByTestId("profile-saves-action")).toBeDisabled();
+  await expect(page.getByRole("table", { name: "Worlds & characters" }).getByRole("button", { name: "Archive & free slot" }).first()).toBeDisabled();
+  await expect(backupsSection.getByRole("button", { name: "Restore" }).first()).toBeDisabled();
+  await expect(headerBackupBtn).toBeEnabled();
+  await expect(headerJumpBtn).toBeEnabled();
 });
 
 test("Profile saves button explicitly names the active profile across shared, isolated, and switched profiles", async ({ page }) => {
@@ -196,4 +218,55 @@ test("Profile saves button explicitly names the active profile across shared, is
   });
   await reopenSaves(page);
   await expect(page.getByTestId("profile-saves-action")).toHaveText("Use own saves for Main Survival…");
+});
+
+test("Very long profile names truncate cleanly without horizontal overflow at 1024x768 in shared and isolated modes", async ({ page }) => {
+  await openSaves(page, { width: 1024, height: 768 });
+  const longName = "WorldCampaign" + "W".repeat(115);
+
+  await page.evaluate(async (name) => {
+    const api = (await import("/src/api/commands.ts")) as unknown as {
+      profileCreate: (n: string, copyFrom: string | null) => Promise<{ id: string }>;
+      profileActivate: (profileId: string, gameId: string) => Promise<unknown>;
+    };
+    const p = await api.profileCreate(name, null);
+    await api.profileActivate(p.id, "client-steam");
+  }, longName);
+  await reopenSaves(page);
+
+  const checkNoOverflow = async (phase: string) => {
+    const m = await page.evaluate(() => {
+      const pageEl = document.querySelector(".k-page") as HTMLElement | null;
+      const btn = document.querySelector('[data-testid="profile-saves-action"]') as HTMLElement | null;
+      const pill = document.querySelector('[data-testid="saves-profile-mode-pill"]') as HTMLElement | null;
+      const headerBackup = document.querySelector('[data-testid="saves-header-backup-btn"]') as HTMLElement | null;
+      const card = btn?.closest(".k-card") as HTMLElement | null;
+      return {
+        docOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        pageOverflow: pageEl ? pageEl.scrollWidth > pageEl.clientWidth + 1 : false,
+        btnRight: btn?.getBoundingClientRect().right ?? 0,
+        cardRight: card?.getBoundingClientRect().right ?? 0,
+        pillRight: pill?.getBoundingClientRect().right ?? 0,
+        headerBackupRight: headerBackup?.getBoundingClientRect().right ?? 0,
+        innerWidth: window.innerWidth,
+      };
+    });
+    expect(m.docOverflow, `${phase}: no document x-overflow`).toBe(false);
+    expect(m.pageOverflow, `${phase}: no .k-page x-overflow`).toBe(false);
+    expect(m.btnRight, `${phase}: profile-saves-action stays inside card`).toBeLessThanOrEqual(m.cardRight + 1);
+    expect(m.pillRight, `${phase}: mode pill stays inside viewport`).toBeLessThanOrEqual(m.innerWidth + 1);
+    expect(m.headerBackupRight, `${phase}: header Back up now stays inside viewport`).toBeLessThanOrEqual(m.innerWidth + 1);
+  };
+
+  await expect(page.getByTestId("profile-saves-action")).toContainText(longName);
+  await checkNoOverflow("shared@1024x768");
+
+  // Switch the long-named profile to isolated saves and re-verify header pill, status badge, and action button.
+  await page.getByTestId("profile-saves-action").click();
+  const modal = page.getByRole("dialog");
+  await expect(modal).toBeVisible();
+  await modal.getByRole("button", { name: "Apply save setting" }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(page.getByTestId("profile-saves-action")).toContainText("Manage own saves for");
+  await checkNoOverflow("isolated@1024x768");
 });

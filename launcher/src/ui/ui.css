@@ -88,7 +88,7 @@
 .k-page-head > .k-page-actions { flex: none; }
 .k-page-name { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 18px; }
 .k-page-title { margin: 0; font-family: var(--k-font-display); font-weight: 600; font-size: 60px; line-height: .95; color: var(--k-name); overflow-wrap: anywhere; }
-.k-page-meta { padding-bottom: 8px; display: inline-flex; align-items: baseline; gap: 14px; }
+.k-page-meta { padding-bottom: 8px; display: inline-flex; align-items: baseline; gap: 14px; min-width: 0; max-width: 100%; }
 .k-page-sub { margin: 3px 0 0; font-size: 20px; line-height: 1.25; color: var(--k-say); text-wrap: pretty; }
 .k-page-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 12px; }
 .k-split-page { flex: 1; min-height: 0; display: flex; gap: 28px; }
@@ -126,7 +126,7 @@
 .k-card-titles { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 14px; min-width: 0; flex: 1 1 auto; }
 .k-card-title { margin: 0; font-family: var(--k-font-label); font-weight: 500; font-size: 18px; letter-spacing: .012em; color: var(--k-head); }
 .k-card-sub { font-size: 15.5px; color: var(--k-text-2); min-width: 0; }
-.k-card-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.k-card-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; max-width: 100%; }
 .k-card-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .k-card-foot { display: flex; gap: 8px; align-items: center; }
 .k-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

@@ -1,7 +1,7 @@
 // Save backups of a game: list, manual backup, restore (refused while the game runs), delete.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, MoreHorizontal, RotateCcw, Save, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import * as api from "../api/commands";
 import type { SaveBackup } from "../api/commands";
 import { qk, useGameStatus } from "../api/hooks";
@@ -94,16 +94,23 @@ export function SaveBackups({
 function BackupNow({ open, onClose, gameId, onDone }: { open: boolean; onClose: () => void; gameId: string; onDone: () => void }) {
   const t = useT();
   const [note, setNote] = useState("");
+  const submitting = useRef(false);
   const m = useMutation({
     mutationFn: () => api.savesBackup(gameId, note.trim() || null),
     onSuccess: () => { toast.ok(t("saveBackups.backedUp")); setNote(""); onDone(); onClose(); },
     onError: (e) => toast.error(e),
+    onSettled: () => { submitting.current = false; },
   });
+  const submit = () => {
+    if (submitting.current || m.isPending) return;
+    submitting.current = true;
+    m.mutate();
+  };
   return (
     <Modal open={open} onClose={onClose} locked={m.isPending} title={t("saveBackups.backUpTitle")}
-      footer={<><Button variant="ghost" disabled={m.isPending} onClick={onClose}>{t("common.cancel")}</Button><Button variant="primary" loading={m.isPending} onClick={() => m.mutate()}>{t("saveBackups.backUp")}</Button></>}>
+      footer={<><Button variant="ghost" disabled={m.isPending} onClick={onClose}>{t("common.cancel")}</Button><Button variant="primary" loading={m.isPending} onClick={submit}>{t("saveBackups.backUp")}</Button></>}>
       <Field label={t("saveBackups.note")} hint={t("saveBackups.optional")} htmlFor="bk-note">
-        <TextInput id="bk-note" data-autofocus value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("saveBackups.notePlaceholder")} onKeyDown={(e) => { if (e.key === "Enter" && !m.isPending) m.mutate(); }} />
+        <TextInput id="bk-note" data-autofocus value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("saveBackups.notePlaceholder")} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
       </Field>
     </Modal>
   );

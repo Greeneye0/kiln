@@ -109,6 +109,35 @@ test("Steam Cloud warning and profile save status banner render clear safety gui
     </QueryClientProvider>,
   );
   expect(isolatedCardHtml).toContain("Manage own saves for Creative");
+
+  // Unset active profile ("No profile"): omits the per-profile action button and shows shared-no-profile guidance.
+  const noProfileStatus: ProfileSavesStatus = {
+    ...sharedStatus,
+    activeProfileId: null,
+    activeProfileName: null,
+  };
+  qc.setQueryData(qk.profileSaves("client-steam"), noProfileStatus);
+  const noProfileHtml = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <ProfileSavesCard gameId="client-steam" />
+    </QueryClientProvider>,
+  );
+  expect(noProfileHtml).not.toContain('data-testid="profile-saves-action"');
+  expect(noProfileHtml.replace(/&#x27;/g, "'")).toContain(t("profileSaves.sharedDescNoProfile"));
+
+  // Whitespace-only activeProfileName falls back cleanly to activeProfileId in both banner and card button.
+  const blankNameStatus: ProfileSavesStatus = {
+    ...isolatedStatus,
+    activeProfileName: "   ",
+  };
+  qc.setQueryData(qk.profileSaves("client-steam"), blankNameStatus);
+  const blankNameHtml = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <ProfileSavesCard gameId="client-steam" />
+    </QueryClientProvider>,
+  );
+  expect(blankNameHtml).toContain("Manage own saves for creative");
+  expect(blankNameHtml.replace(/&amp;/g, "&")).toContain(t("profileSaves.isolatedTitle", { name: "creative" }));
   qc.clear();
 });
 

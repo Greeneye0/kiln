@@ -1771,7 +1771,7 @@ pub(crate) fn linux_keyboard_layout(mut env: impl FnMut(&str) -> Option<String>)
 /// layout (`us`, `de (nodeadkeys)`). Rejects paths, emails, control characters, and free-form text.
 pub fn sanitize_keyboard_layout(raw: &str) -> Option<String> {
     let s = raw.trim();
-    if s.is_empty() || s.len() > 40 || s.chars().any(char::is_control) {
+    if s.is_empty() || s.len() > 67 || s.chars().any(char::is_control) {
         return None;
     }
     if is_hex8(s) {
@@ -7002,10 +7002,10 @@ fn finish(mut cx: Ctx, mut s: String, sys: String, body: String, input: &ReportI
             doc["build"] = b.clone();
         }
         if let Some(wv) = &facts.webview_version {
-            doc["webviewVersion"] = serde_json::Value::String(wv.clone());
+            doc["webviewVersion"] = serde_json::Value::String(redact(wv, cx.red));
         }
         if let Some(kb) = &facts.keyboard_layout {
-            doc["keyboardLayout"] = serde_json::Value::String(kb.clone());
+            doc["keyboardLayout"] = serde_json::Value::String(redact(kb, cx.red));
         }
         doc
     });
@@ -7799,6 +7799,14 @@ mod prefer_system32_report_tests {
             _ => None,
         };
         assert_eq!(linux_keyboard_layout(multi).as_deref(), Some("us,de (,nodeadkeys)"));
+        let long_multi = |k: &str| match k {
+            "XKB_DEFAULT_LAYOUT" => Some("us,de,fr,ru".into()),
+            "XKB_DEFAULT_VARIANT" => Some("altgr-intl,nodeadkeys,oss_latin9".into()),
+            _ => None,
+        };
+        let long_xkb = linux_keyboard_layout(long_multi).expect("valid 4-layout XKB should be accepted");
+        assert_eq!(long_xkb, "us,de,fr,ru (altgr-intl,nodeadkeys,oss_latin9)");
+        assert_eq!(sanitize_keyboard_layout(&long_xkb).as_deref(), Some(long_xkb.as_str()));
         let pii = |k: &str| (k == "XKB_DEFAULT_LAYOUT").then(|| "/home/alice/keymap".to_string());
         assert_eq!(linux_keyboard_layout(pii), None);
 
@@ -7861,5 +7869,22 @@ mod prefer_system32_report_tests {
         let omitted_doc: serde_json::Value = serde_json::from_slice(omitted_raw).unwrap();
         assert!(omitted_doc.get("webviewVersion").is_none());
         assert!(omitted_doc.get("keyboardLayout").is_none());
+
+        // Custom XKB variant/version suffix matching a username or IP is redacted in BOTH summary.txt and report.json.
+        let red_pii = Redactor::new(Some("/home/alice"), Some("alice"), Some("workstation"));
+        let pii_report = build(&ReportInput {
+            tool: "kiln-launcher 0.2.0-dev.33.10".into(),
+            roots: Some(Vec::new()),
+            redactor: Some(red_pii),
+            webview_version: Some("WebView2 135.0.200.45-alice".into()),
+            keyboard_layout: Some("us (alice_dvorak)".into()),
+            ..Default::default()
+        });
+        assert!(!pii_report.summary.contains("alice"), "{}", pii_report.summary);
+        let pii_raw = pii_report.files.iter().find(|(n, _)| n == "report.json").map(|(_, b)| b.as_slice()).unwrap();
+        let pii_doc: serde_json::Value = serde_json::from_slice(pii_raw).unwrap();
+        assert_eq!(pii_doc["webviewVersion"], "WebView2 v135.0.200.45-<user>");
+        assert_eq!(pii_doc["keyboardLayout"], "us (<user>_dvorak)");
+        assert!(!String::from_utf8_lossy(pii_raw).contains("alice"));
     }
 }

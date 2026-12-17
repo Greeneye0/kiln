@@ -167,10 +167,19 @@ export default function SavesPage() {
   const firstPath = rawFiles.data?.[0]?.path ?? slotRows[0]?.primaryPath;
   const dir = firstPath?.replace(/[\\/][^\\/]+$/, "");
   const ps = profileSaves.data;
+  const psProfileName = ps?.activeProfileName?.trim() || ps?.activeProfileId || "";
+  const modePillLabel = ps
+    ? ps.isolated
+      ? t("profileSaves.pillIsolated", { name: psProfileName })
+      : t("profileSaves.pillShared")
+    : "";
 
   const scrollToBackups = () => {
+    const el = backupsRef.current;
+    if (!el) return;
     const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    backupsRef.current?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    el.focus({ preventScroll: true });
   };
 
   return (
@@ -179,10 +188,13 @@ export default function SavesPage() {
         title={t("saves.title")}
         sub={t("saves.sub", { count: rawFiles.data?.length ?? 0 })}
         meta={ps && (
-          <span className={ps.isolated ? "k-pill k-tone-gold" : "k-pill k-tone-info"} data-testid="saves-profile-mode-pill">
-            {ps.isolated
-              ? t("profileSaves.pillIsolated", { name: ps.activeProfileName ?? ps.activeProfileId ?? "" })
-              : t("profileSaves.pillShared")}
+          <span
+            className={ps.isolated ? "k-pill k-tone-gold" : "k-pill k-tone-info"}
+            data-testid="saves-profile-mode-pill"
+            title={modePillLabel}
+            style={{ maxWidth: "100%", minWidth: 0 }}
+          >
+            <span className="k-ellipsis">{modePillLabel}</span>
           </span>
         )}
         actions={
@@ -196,7 +208,6 @@ export default function SavesPage() {
               variant="primary"
               icon={<Save />}
               data-testid="saves-header-backup-btn"
-              disabled={makingBackup}
               onClick={() => setMakingBackup(true)}
             >
               {t("saveBackups.backUpNow")}
@@ -236,7 +247,7 @@ export default function SavesPage() {
         )}
       </Card>
       <SaveArchivesCard gameId={game.id} />
-      <div ref={backupsRef} data-testid="saves-backups-section">
+      <div ref={backupsRef} data-testid="saves-backups-section" tabIndex={-1}>
         <SaveBackups gameId={game.id} making={makingBackup} onMakingChange={setMakingBackup} />
       </div>
       <Card
