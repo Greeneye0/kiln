@@ -124,12 +124,22 @@ fn mod_id_of(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("kiln.mod.json"))
         .ok()
         .and_then(|t| parse_jsonc(&t).ok())
-        .and_then(|v| v.get("id").and_then(Value::as_str).map(String::from))
+        .and_then(|v| v.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(String::from))
         .unwrap_or_else(|| dir.file_name().unwrap_or_default().to_string_lossy().into_owned())
 }
 
 fn has_content(dir: &Path) -> bool {
     dir.join("content").is_dir() || dir.join("assets/assets.json").is_file()
+}
+
+fn is_removing_aside(name: &str) -> bool {
+    name.rsplit_once(".removing-")
+        .is_some_and(|(_, tag)| tag.len() == 8 && tag.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn is_library_host_candidate(game_path: &str) -> bool {
+    let trimmed = game_path.trim();
+    crate::winpath::is_absolute_game_path(trimmed) || trimmed.starts_with('/')
 }
 
 fn canon_key(path: &Path) -> Option<PathBuf> {
@@ -144,6 +154,26 @@ fn join_key_child(parent: &Path, name: &std::ffi::OsStr) -> PathBuf {
 fn path_key(path: &Path) -> PathBuf {
     let c = crate::steam::canon(path);
     if cfg!(windows) { PathBuf::from(c.to_string_lossy().to_lowercase()) } else { c }
+}
+
+fn is_library_version_dir(host_dir: &Path, host_key: &Path, lib_kiln_key: &Path) -> bool {
+    if host_dir.file_name().is_some_and(|n| {
+        let s = n.to_string_lossy();
+        s.starts_with('.') || is_removing_aside(&s)
+    }) {
+        return false;
+    }
+    if host_key.strip_prefix(lib_kiln_key).is_ok_and(|rel| rel.components().count() == 2) {
+        return true;
+    }
+    if host_dir.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::CurDir)) {
+        return false;
+    }
+    host_dir
+        .parent()
+        .and_then(Path::parent)
+        .and_then(canon_key)
+        .is_some_and(|gp| gp == lib_kiln_key)
 }
 
 fn resolve_moved_hash<'a>(moved: &'a [crate::library::MigratedEntry], id: &str, version: &str, hash: &'a str) -> &'a str {
@@ -172,26 +202,81 @@ fn safe_library_entry(dirs: &crate::paths::DataDirs, id: &str, version: &str, ha
     dirs.library_entry(crate::manifest::ModKind::Kiln, id, version, hash).ok()
 }
 
-fn existing_library_entry(
-    dirs: &crate::paths::DataDirs,
-    moved: &[crate::library::MigratedEntry],
-    id: &str,
-    version: &str,
-    hash: &str,
-) -> Option<PathBuf> {
-    if let Some(dir) = safe_library_entry(dirs, id, version, hash)
-        && dir.is_dir()
-    {
-        return Some(dir);
+/// Resolves library references `(id, version, hash)` (including `kiln-moved.json` migrations) to their
+/// `(dir, canonical_key)` once per unique ref, avoiding per-ref `canonicalize()` calls for plain directories.
+struct LibraryLookup<'a> {
+    dirs: &'a crate::paths::DataDirs,
+    moved: Vec<crate::library::MigratedEntry>,
+    lib_kiln: PathBuf,
+    lib_kiln_canon: Option<PathBuf>,
+    lib_kiln_key: PathBuf,
+    mod_dir_keys: HashMap<String, Option<PathBuf>>,
+    entries: HashMap<(String, String, String), Option<(PathBuf, PathBuf)>>,
+}
+
+impl<'a> LibraryLookup<'a> {
+    fn new(dirs: &'a crate::paths::DataDirs, lib_kiln: PathBuf) -> Self {
+        let lib_kiln_canon = canon_key(&lib_kiln);
+        let lib_kiln_key = lib_kiln_canon.clone().unwrap_or_else(|| path_key(&lib_kiln));
+        let moved = crate::library::moved(dirs);
+        Self {
+            dirs,
+            moved,
+            lib_kiln,
+            lib_kiln_canon,
+            lib_kiln_key,
+            mod_dir_keys: HashMap::new(),
+            entries: HashMap::new(),
+        }
     }
-    let resolved = resolve_moved_hash(moved, id, version, hash);
-    if resolved != hash
-        && let Some(dir) = safe_library_entry(dirs, id, version, resolved)
-        && dir.is_dir()
-    {
-        return Some(dir);
+
+    fn plain_mod_key(&mut self, id: &str) -> Option<&PathBuf> {
+        let base = self.lib_kiln_canon.as_ref()?;
+        if !self.mod_dir_keys.contains_key(id) {
+            let is_plain_dir = std::fs::symlink_metadata(self.lib_kiln.join(id))
+                .is_ok_and(|m| m.file_type().is_dir() && !crate::hash::is_reparse_point(&m));
+            let key = is_plain_dir.then(|| join_key_child(base, std::ffi::OsStr::new(id)));
+            self.mod_dir_keys.insert(id.to_string(), key);
+        }
+        self.mod_dir_keys.get(id).and_then(Option::as_ref)
     }
-    None
+
+    fn resolve_single(&mut self, id: &str, version: &str, hash: &str) -> Option<(PathBuf, PathBuf)> {
+        let dir = safe_library_entry(self.dirs, id, version, hash)?;
+        let meta = std::fs::symlink_metadata(&dir).ok()?;
+        let ft = meta.file_type();
+        if ft.is_dir() && !crate::hash::is_reparse_point(&meta) {
+            let key = if let (Some(mod_key), Some(ver_name)) = (self.plain_mod_key(id), dir.file_name()) {
+                join_key_child(mod_key, ver_name)
+            } else {
+                path_key(&dir)
+            };
+            return Some((dir, key));
+        }
+        if (ft.is_symlink() || crate::hash::is_reparse_point(&meta)) && dir.is_dir() {
+            let key = path_key(&dir);
+            return Some((dir, key));
+        }
+        None
+    }
+
+    fn resolve(&mut self, id: &str, version: &str, hash: &str) -> Option<(PathBuf, PathBuf)> {
+        let cache_key = (id.to_string(), version.to_string(), hash.to_string());
+        if let Some(cached) = self.entries.get(&cache_key) {
+            return cached.clone();
+        }
+        let found = self.resolve_single(id, version, hash).or_else(|| {
+            let resolved = resolve_moved_hash(&self.moved, id, version, hash);
+            if resolved != hash {
+                let resolved = resolved.to_string();
+                self.resolve_single(id, version, &resolved)
+            } else {
+                None
+            }
+        });
+        self.entries.insert(cache_key, found.clone());
+        found
+    }
 }
 
 fn parse_version_dir_name(name: &str) -> Option<crate::semver::SemVersion> {
@@ -308,8 +393,12 @@ pub fn unique_mod_ids(mods: &[ModSource]) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for m in mods {
-        if seen.insert(m.id.to_ascii_lowercase()) {
-            out.push(m.id.clone());
+        let id = m.id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        if seen.insert(id.to_lowercase()) {
+            out.push(id.to_string());
         }
     }
     out
@@ -321,8 +410,12 @@ fn summarize_mods(mods: &[ModSource]) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for m in mods {
-        if seen.insert(m.id.to_ascii_lowercase()) {
-            out.push(format!("{} ({})", m.id, m.origin));
+        let id = m.id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        if seen.insert(id.to_lowercase()) {
+            out.push(format!("{id} ({})", m.origin));
         }
     }
     out
@@ -343,14 +436,6 @@ fn push_mod_with_key(
     Some(id)
 }
 
-fn push_mod(mods: &mut Vec<ModSource>, seen_dirs: &mut HashSet<PathBuf>, dir: PathBuf, origin: &str) -> Option<String> {
-    if !has_content(&dir) {
-        return None;
-    }
-    let key = path_key(&dir);
-    push_mod_with_key(mods, seen_dirs, dir, key, origin)
-}
-
 #[derive(Deserialize)]
 struct ProfileKilnFile {
     #[serde(default)]
@@ -361,6 +446,28 @@ struct ProfileKilnFile {
 struct ProfileKilnMods {
     #[serde(default)]
     kiln: Vec<crate::profile::ProfileMod>,
+}
+
+#[derive(Deserialize)]
+struct GameProfileKilnFile {
+    #[serde(default)]
+    mods: GameProfileKilnMods,
+}
+
+#[derive(Default, Deserialize)]
+struct GameProfileKilnMods {
+    #[serde(default)]
+    kiln: Vec<crate::profile::FolderMod>,
+}
+
+fn read_game_profile_kiln(game_dir: &Path) -> Option<GameProfileKilnFile> {
+    crate::util::read_json::<GameProfileKilnFile>(&game_dir.join(crate::paths::game::PROFILE)).ok().flatten()
+}
+
+struct LibModGroup {
+    has_referenced: bool,
+    referenced: Vec<(PathBuf, PathBuf)>,
+    unreferenced: Vec<(PathBuf, PathBuf)>,
 }
 
 /// The inputs for a client: its runtime export and mods (active profile, `kiln/mods`), plus profile-referenced
@@ -377,44 +484,43 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
         inp.exports.extend(std::env::split_paths(&list).filter(|p| p.is_file()));
     }
     let lib_kiln = dirs.library().join("kiln");
-    let has_lib_kiln = lib_kiln.is_dir();
-    let lib_kiln_canon = has_lib_kiln.then(|| canon_key(&lib_kiln)).flatten();
-    let lib_kiln_key = lib_kiln_canon.clone().unwrap_or_else(|| path_key(&lib_kiln));
-    let moved = if has_lib_kiln { crate::library::moved(dirs) } else { Vec::new() };
+    let mut lib_lookup = lib_kiln.is_dir().then(|| LibraryLookup::new(dirs, lib_kiln));
     let mut seen_dirs: HashSet<PathBuf> = HashSet::new();
     let mut ref_dirs: HashSet<PathBuf> = HashSet::new();
     let mut ref_mod_ids: HashSet<String> = HashSet::new();
     if let Some(g) = game {
-        if let Ok(Some(p)) = crate::profile::read_game_profile(&g.path) {
+        if let Some(p) = read_game_profile_kiln(&g.path) {
             for m in &p.mods.kiln {
                 let host = crate::winpath::to_host(&m.path, g).ok();
-                let lib = if has_lib_kiln {
-                    m.version
-                        .as_deref()
-                        .zip(m.hash.as_deref())
-                        .and_then(|(v, h)| existing_library_entry(dirs, &moved, &m.id, v, h))
-                } else {
-                    None
-                };
+                let lib = lib_lookup.as_mut().and_then(|lk| {
+                    m.version.as_deref().zip(m.hash.as_deref()).and_then(|(v, h)| lk.resolve(&m.id, v, h))
+                });
                 if m.enabled {
                     let mut active_exists = false;
                     let mut pushed = None;
-                    if let Some(host_dir) = &host
-                        && host_dir.exists()
-                    {
-                        active_exists = true;
-                        let hk = path_key(host_dir);
-                        ref_dirs.insert(hk.clone());
-                        if has_content(host_dir) {
-                            pushed = push_mod_with_key(&mut inp.mods, &mut seen_dirs, host_dir.clone(), hk, "profile");
+                    if let Some(host_dir) = &host {
+                        if let Some((lib_dir, lib_key)) = &lib
+                            && host_dir == lib_dir
+                        {
+                            active_exists = true;
+                            ref_dirs.insert(lib_key.clone());
+                            if has_content(host_dir) {
+                                pushed = push_mod_with_key(&mut inp.mods, &mut seen_dirs, host_dir.clone(), lib_key.clone(), "profile");
+                            }
+                        } else if host_dir.is_dir() {
+                            active_exists = true;
+                            let hk = path_key(host_dir);
+                            ref_dirs.insert(hk.clone());
+                            if has_content(host_dir) {
+                                pushed = push_mod_with_key(&mut inp.mods, &mut seen_dirs, host_dir.clone(), hk, "profile");
+                            }
                         }
                     }
                     if let Some(id) = &pushed {
                         ref_mod_ids.insert(id.to_ascii_lowercase());
                     }
-                    if let Some(lib_dir) = &lib {
+                    if let Some((_, lib_key)) = lib {
                         active_exists = true;
-                        let lib_key = path_key(lib_dir);
                         ref_dirs.insert(lib_key.clone());
                         // In copy mode the active game copy already covers this exact library entry.
                         if pushed.is_some() {
@@ -424,17 +530,22 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                     if active_exists {
                         ref_mod_ids.insert(m.id.to_ascii_lowercase());
                     }
-                } else if has_lib_kiln {
+                } else if let Some(lk) = lib_lookup.as_ref() {
                     let mut matched = false;
-                    if let Some(lib_dir) = &lib {
-                        ref_dirs.insert(path_key(lib_dir));
+                    let same_as_lib = if let Some((lib_dir, lib_key)) = &lib {
+                        ref_dirs.insert(lib_key.clone());
                         matched = true;
-                    }
-                    if let Some(host_dir) = &host
-                        && host_dir.exists()
+                        host.as_ref() == Some(lib_dir)
+                    } else {
+                        false
+                    };
+                    if !same_as_lib
+                        && is_library_host_candidate(&m.path)
+                        && let Some(host_dir) = &host
+                        && host_dir.is_dir()
                     {
                         let host_key = path_key(host_dir);
-                        if host_key != lib_kiln_key && host_key.starts_with(&lib_kiln_key) {
+                        if is_library_version_dir(host_dir, &host_key, &lk.lib_kiln_key) {
                             ref_dirs.insert(host_key);
                             matched = true;
                         }
@@ -449,62 +560,73 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
             let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir() && !p.join(".disabled").exists()).collect();
             v.sort();
             for d in v {
-                if let Some(id) = push_mod(&mut inp.mods, &mut seen_dirs, d.clone(), "game") {
-                    ref_mod_ids.insert(id.to_ascii_lowercase());
+                let key = path_key(&d);
+                if seen_dirs.contains(&key) {
+                    continue;
+                }
+                if has_content(&d) {
+                    if let Some(id) = push_mod_with_key(&mut inp.mods, &mut seen_dirs, d, key, "game") {
+                        ref_mod_ids.insert(id.to_ascii_lowercase());
+                    }
                 } else if d.join("kiln.mod.json").is_file() {
                     ref_mod_ids.insert(mod_id_of(&d).to_ascii_lowercase());
                 }
             }
         }
     }
-    if has_lib_kiln {
-        let mut checked_profile_refs: HashSet<(String, String, String)> = HashSet::new();
+    if let Some(mut lk) = lib_lookup {
         // Collect versions referenced by any launcher profile so saves from older pinned profiles keep their art.
         if let Ok(rd) = std::fs::read_dir(dirs.profiles()) {
             for e in rd.flatten() {
                 let pdir = e.path();
-                if !e.file_type().is_ok_and(|t| t.is_dir()) && !pdir.is_dir() {
+                let ft = e.file_type().ok();
+                let is_dir = ft.as_ref().is_some_and(|t| t.is_dir())
+                    || (ft.as_ref().is_none_or(|t| t.is_symlink()) && pdir.is_dir());
+                if !is_dir {
                     continue;
                 }
                 let Ok(Some(p)) = crate::util::read_json::<ProfileKilnFile>(&pdir.join("meta.json")) else { continue };
                 for m in p.mods.kiln {
-                    let id_low = m.id.to_ascii_lowercase();
-                    if !checked_profile_refs.insert((m.id.clone(), m.version.clone(), m.hash.clone())) {
-                        continue;
-                    }
-                    if let Some(dir) = existing_library_entry(dirs, &moved, &m.id, &m.version, &m.hash) {
-                        ref_dirs.insert(path_key(&dir));
-                        ref_mod_ids.insert(id_low);
+                    if let Some((_, key)) = lk.resolve(&m.id, &m.version, &m.hash) {
+                        ref_dirs.insert(key);
+                        ref_mod_ids.insert(m.id.to_ascii_lowercase());
                     }
                 }
             }
         }
         // Also honor library versions pinned in other known game installs' active profile.json.
-        let current_game_key = game.map(|g| path_key(&g.path));
+        let mut current_game_key: Option<PathBuf> = None;
         for install in crate::game::known(dirs).unwrap_or_default() {
-            if current_game_key.as_deref() == Some(path_key(&install.path).as_path()) {
-                continue;
+            if let Some(g) = game {
+                if g.path == install.path {
+                    continue;
+                }
+                let cur = current_game_key.get_or_insert_with(|| path_key(&g.path));
+                if cur.as_path() == path_key(&install.path).as_path() {
+                    continue;
+                }
             }
-            let Ok(Some(p)) = crate::profile::read_game_profile(&install.path) else { continue };
+            let Some(p) = read_game_profile_kiln(&install.path) else { continue };
             for m in &p.mods.kiln {
                 let mut matched = false;
-                if let Ok(host) = crate::winpath::to_host(&m.path, &install)
-                    && host.exists()
+                let lib = m.version.as_deref().zip(m.hash.as_deref()).and_then(|(v, h)| lk.resolve(&m.id, v, h));
+                let lib_dir = if let Some((dir, key)) = lib {
+                    ref_dirs.insert(key);
+                    matched = true;
+                    Some(dir)
+                } else {
+                    None
+                };
+                if is_library_host_candidate(&m.path)
+                    && let Ok(host) = crate::winpath::to_host(&m.path, &install)
+                    && lib_dir.as_ref() != Some(&host)
+                    && host.is_dir()
                 {
                     let hk = path_key(&host);
-                    if hk != lib_kiln_key && hk.starts_with(&lib_kiln_key) {
+                    if is_library_version_dir(&host, &hk, &lk.lib_kiln_key) {
                         ref_dirs.insert(hk);
                         matched = true;
                     }
-                }
-                if let Some(lib_dir) = m
-                    .version
-                    .as_deref()
-                    .zip(m.hash.as_deref())
-                    .and_then(|(v, h)| existing_library_entry(dirs, &moved, &m.id, v, h))
-                {
-                    ref_dirs.insert(path_key(&lib_dir));
-                    matched = true;
                 }
                 if matched {
                     ref_mod_ids.insert(m.id.to_ascii_lowercase());
@@ -512,8 +634,8 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
             }
         }
         // library: library/kiln/<id>/<version>+<hash8>/
-        if let Ok(rd) = std::fs::read_dir(&lib_kiln) {
-            let mut by_mod: BTreeMap<String, Vec<(PathBuf, PathBuf)>> = BTreeMap::new();
+        if let Ok(rd) = std::fs::read_dir(&lk.lib_kiln) {
+            let mut by_mod: BTreeMap<String, LibModGroup> = BTreeMap::new();
             for e in rd.flatten() {
                 let mod_name = e.file_name();
                 if mod_name.to_string_lossy().starts_with('.') {
@@ -527,46 +649,59 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
                     continue;
                 }
                 let mod_key_path = (!mod_is_symlink)
-                    .then(|| lib_kiln_canon.as_ref().map(|base| join_key_child(base, &mod_name)))
+                    .then(|| lk.lib_kiln_canon.as_ref().map(|base| join_key_child(base, &mod_name)))
                     .flatten();
-                let key = mod_name.to_string_lossy().to_ascii_lowercase();
-                let entry = by_mod.entry(key).or_default();
+                let mod_key = mod_name.to_string_lossy().to_ascii_lowercase();
+                let mod_already_ref = ref_mod_ids.contains(&mod_key);
+                let group = by_mod.entry(mod_key).or_insert_with(|| LibModGroup {
+                    has_referenced: false,
+                    referenced: Vec::new(),
+                    unreferenced: Vec::new(),
+                });
                 for x in std::fs::read_dir(&mod_dir).into_iter().flatten().flatten() {
                     let ver_name = x.file_name();
-                    if ver_name.to_string_lossy().starts_with('.') {
+                    let ver_name_lossy = ver_name.to_string_lossy();
+                    if ver_name_lossy.starts_with('.') || is_removing_aside(&ver_name_lossy) {
                         continue;
                     }
                     let ver_dir = x.path();
                     let ver_ft = x.file_type().ok();
                     let ver_is_symlink = ver_ft.as_ref().is_none_or(|ft| ft.is_symlink());
                     let ver_is_dir = ver_ft.as_ref().is_some_and(|ft| ft.is_dir()) || (ver_is_symlink && ver_dir.is_dir());
-                    if !ver_is_dir || !has_content(&ver_dir) {
+                    if !ver_is_dir {
                         continue;
                     }
                     let ver_key = match (&mod_key_path, ver_is_symlink) {
                         (Some(mp), false) => join_key_child(mp, &ver_name),
                         _ => path_key(&ver_dir),
                     };
-                    entry.push((ver_dir, ver_key));
+                    if ref_dirs.contains(&ver_key) {
+                        group.has_referenced = true;
+                        if !seen_dirs.contains(&ver_key) && has_content(&ver_dir) {
+                            group.referenced.push((ver_dir, ver_key));
+                        }
+                    } else if !mod_already_ref && !group.has_referenced {
+                        group.unreferenced.push((ver_dir, ver_key));
+                    }
                 }
             }
-            for (mod_key, versions) in by_mod {
-                if versions.is_empty() {
-                    continue;
-                }
-                let (mut referenced, mut unreferenced): (Vec<(PathBuf, PathBuf)>, Vec<(PathBuf, PathBuf)>) =
-                    versions.into_iter().partition(|(_, key)| ref_dirs.contains(key));
-                if !referenced.is_empty() || ref_mod_ids.contains(&mod_key) {
-                    sort_library_dirs_newest_first(&mut referenced);
-                    for (d, key) in referenced {
+            for (mod_key, mut group) in by_mod {
+                if group.has_referenced || ref_mod_ids.contains(&mod_key) {
+                    sort_library_dirs_newest_first(&mut group.referenced);
+                    for (d, key) in group.referenced {
                         push_mod_with_key(&mut inp.mods, &mut seen_dirs, d, key, "profile");
                     }
-                } else {
-                    sort_library_dirs_newest_first(&mut unreferenced);
-                    if let Some((newest, key)) = unreferenced.into_iter().next()
-                        && !ref_mod_ids.contains(&mod_id_of(&newest).to_ascii_lowercase())
-                    {
-                        push_mod_with_key(&mut inp.mods, &mut seen_dirs, newest, key, "library");
+                } else if !group.unreferenced.is_empty() {
+                    sort_library_dirs_newest_first(&mut group.unreferenced);
+                    for (cand, key) in group.unreferenced {
+                        if !has_content(&cand) {
+                            continue;
+                        }
+                        let id = mod_id_of(&cand);
+                        if !ref_mod_ids.contains(&id.to_ascii_lowercase()) && seen_dirs.insert(key) {
+                            inp.mods.push(ModSource { id, dir: cand, origin: "library".into() });
+                        }
+                        break;
                     }
                 }
             }
@@ -595,9 +730,14 @@ fn files_of(dir: &Path, sub: &str, ext: &str) -> Vec<PathBuf> {
 
 /// A cheap fingerprint of everything the overlay depends on (paths, sizes, mtimes; the editor art's build).
 pub fn fingerprint(inp: &ModdedInputs, editor_dest: &Path) -> String {
+    fingerprint_with_source(inp, super::read_source(editor_dest).as_ref())
+}
+
+/// [`fingerprint`] using an already-read `editor-assets/source.json` so periodic status polls do not re-read it.
+pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::SourceInfo>) -> String {
     let mut s = format!("modded {MODDED_RECIPE}\n");
-    if let Some(src) = super::read_source(editor_dest) {
-        s.push_str(&format!("art {} {}\n", src.extracted, src.game.map(|g| g.kfc_version).unwrap_or_default()));
+    if let Some(src) = art_source {
+        s.push_str(&format!("art {} {}\n", src.extracted, src.game.as_ref().map(|g| g.kfc_version.as_str()).unwrap_or_default()));
     }
     for e in &inp.exports {
         s.push_str(&stat_line(e).unwrap_or_default());
@@ -1023,7 +1163,14 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
 
 /// true when `<editor_dest>/modded/` was made from exactly these inputs.
 pub fn current(inp: &ModdedInputs, editor_dest: &Path) -> bool {
-    read_info(editor_dest).is_some_and(|i| i.recipe == MODDED_RECIPE && i.fingerprint == fingerprint(inp, editor_dest))
+    let info = read_info(editor_dest);
+    let Some(info) = info.as_ref() else { return false };
+    info.recipe == MODDED_RECIPE && info.fingerprint == fingerprint(inp, editor_dest)
+}
+
+/// [`current`] using already-read `modded/source.json` and `editor-assets/source.json` metadata.
+pub fn current_with(inp: &ModdedInputs, info: Option<&ModdedInfo>, art_source: Option<&super::SourceInfo>) -> bool {
+    info.is_some_and(|i| i.recipe == MODDED_RECIPE && i.fingerprint == fingerprint_with_source(inp, art_source))
 }
 
 #[cfg(test)]
@@ -1647,6 +1794,242 @@ mod tests {
         let inp = collect_inputs(&dirs, Some(&game));
         assert_eq!(inp.mods.len(), 1, "symlinked active v1 deduplicated against library and unreferenced v2 pruned: {:?}", inp.mods);
         assert_eq!(path_key(&inp.mods[0].dir), path_key(&ext_v1));
+
+        // Also test a symlinked mod parent directory (library/kiln/sym-parent -> ext_parent) and a disabled
+        // path-only reference (no version/hash) to a symlinked version directory.
+        let ext_parent = root.join("external-parent");
+        let ext_p_v1 = ext_parent.join(format!("0.1.0+{}", &fake_hash(5)[5..13]));
+        let ext_p_v2 = ext_parent.join(format!("0.2.0+{}", &fake_hash(6)[5..13]));
+        write_pack_mod(&ext_p_v1, "sym-parent", "0.1.0", serde_json::json!([]));
+        write_pack_mod(&ext_p_v2, "sym-parent", "0.2.0", serde_json::json!([]));
+        symlink(&ext_parent, dirs.library().join("kiln/sym-parent")).unwrap();
+        write_profile_meta(
+            &dirs,
+            "p-sym-parent",
+            vec![crate::profile::ProfileMod { id: "sym-parent".into(), version: "0.1.0".into(), hash: fake_hash(5), enabled: true }],
+        );
+        let z_v1_link = format!("Z:{}", v1_link.display()).replace('/', "\\");
+        std::fs::write(
+            game.path.join("kiln/profile.json"),
+            serde_json::json!({
+                "format": 1,
+                "id": "p-sym",
+                "name": "Sym",
+                "generation": 2,
+                "mods": {
+                    "kiln": [{
+                        "id": "sym-mod",
+                        "path": z_v1_link,
+                        "enabled": false
+                    }]
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        // Remove meta.json for p-sym so only the path-only disabled ref pins sym-mod v1.
+        std::fs::remove_dir_all(dirs.profile("p-sym")).unwrap();
+
+        let inp2 = collect_inputs(&dirs, Some(&game));
+        let keys: Vec<PathBuf> = inp2.mods.iter().map(|m| path_key(&m.dir)).collect();
+        assert_eq!(inp2.mods.len(), 2, "expected symlinked v1 and symlinked parent v1 only: {:?}", inp2.mods);
+        assert!(keys.contains(&path_key(&ext_v1)));
+        assert!(keys.contains(&path_key(&ext_p_v1)));
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_junctioned_library_mod_and_version_match_profile_refs_without_duplicates() {
+        let root = tmp("win-junctions");
+        let dirs = crate::paths::DataDirs::at(root.join("data"));
+
+        let ext_v1 = root.join("external-v1");
+        write_pack_mod(&ext_v1, "junc-mod", "0.1.0", serde_json::json!([]));
+        let v1_junc = dirs.library_entry(crate::manifest::ModKind::Kiln, "junc-mod", "0.1.0", &fake_hash(1)).unwrap();
+        std::fs::create_dir_all(v1_junc.parent().unwrap()).unwrap();
+        crate::util::test_junction(&v1_junc, &ext_v1);
+        let v2 = dirs.library_entry(crate::manifest::ModKind::Kiln, "junc-mod", "0.2.0", &fake_hash(2)).unwrap();
+        write_pack_mod(&v2, "junc-mod", "0.2.0", serde_json::json!([]));
+
+        let ext_parent = root.join("external-parent");
+        let ext_p_v1 = ext_parent.join(format!("0.1.0+{}", &fake_hash(3)[5..13]));
+        let ext_p_v2 = ext_parent.join(format!("0.2.0+{}", &fake_hash(4)[5..13]));
+        write_pack_mod(&ext_p_v1, "junc-parent", "0.1.0", serde_json::json!([]));
+        write_pack_mod(&ext_p_v2, "junc-parent", "0.2.0", serde_json::json!([]));
+        crate::util::test_junction(&dirs.library().join("kiln/junc-parent"), &ext_parent);
+
+        let game_dir = root.join("game");
+        std::fs::create_dir_all(game_dir.join("kiln")).unwrap();
+        std::fs::write(
+            game_dir.join("kiln/profile.json"),
+            serde_json::json!({
+                "format": 1,
+                "id": "p-junc",
+                "name": "Junc",
+                "generation": 1,
+                "mods": {
+                    "kiln": [{
+                        "id": "junc-mod",
+                        "version": "0.1.0",
+                        "path": v1_junc.display().to_string(),
+                        "hash": fake_hash(1),
+                        "enabled": true
+                    }]
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        write_profile_meta(
+            &dirs,
+            "p-junc",
+            vec![
+                crate::profile::ProfileMod { id: "junc-mod".into(), version: "0.1.0".into(), hash: fake_hash(1), enabled: true },
+                crate::profile::ProfileMod { id: "junc-parent".into(), version: "0.1.0".into(), hash: fake_hash(3), enabled: true },
+            ],
+        );
+        let game = crate::game::GameInstall {
+            id: "test-junc".into(),
+            kind: crate::game::GameKind::Client,
+            app_id: 1203620,
+            path: game_dir,
+            exe: "enshrouded.exe".into(),
+            library: None,
+            build_id: None,
+            exe_sha256: None,
+            platform: crate::game::Platform::Windows,
+            prefix: None,
+            steam_flavor: None,
+            path_mode: crate::game::PathMode::Native,
+            source: "manual".into(),
+        };
+
+        let inp = collect_inputs(&dirs, Some(&game));
+        assert_eq!(inp.mods.len(), 2, "junctioned entries deduplicated and unreferenced versions pruned: {:?}", inp.mods);
+        assert_eq!(path_key(&inp.mods[0].dir), path_key(&ext_v1));
+        assert_eq!(path_key(&inp.mods[1].dir), path_key(&ext_p_v1));
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn removing_asides_future_game_profile_and_corrupt_paths_handled_safely() {
+        let root = tmp("round2-edge");
+        let dirs = crate::paths::DataDirs::at(root.join("data"));
+
+        // 1. `.removing-<8hex>` aside folder from an interrupted removal must be ignored even if its version is newer.
+        let keep_v1 = dirs.library_entry(crate::manifest::ModKind::Kiln, "rem-mod", "1.0.0", &fake_hash(1)).unwrap();
+        write_pack_mod(&keep_v1, "rem-mod", "1.0.0", serde_json::json!([]));
+        let removing_v2 = dirs.library().join("kiln/rem-mod/2.0.0+deadbeef.removing-a1b2c3d4");
+        write_pack_mod(&removing_v2, "rem-mod", "2.0.0", serde_json::json!([]));
+        let removing_only = dirs.library().join("kiln/gone-mod/1.0.0+deadbeef.removing-01234567");
+        write_pack_mod(&removing_only, "gone-mod", "1.0.0", serde_json::json!([]));
+
+        // 2. Active game profile.json with unknown future `dropins` still honors active Copy-mode priority
+        //    and ignores corrupt file / parent-dir paths so valid library mods are not suppressed.
+        let fut_v1 = dirs.library_entry(crate::manifest::ModKind::Kiln, "fut-game-mod", "0.1.0", &fake_hash(11)).unwrap();
+        let fut_v2 = dirs.library_entry(crate::manifest::ModKind::Kiln, "fut-game-mod", "0.2.0", &fake_hash(12)).unwrap();
+        write_pack_mod(&fut_v1, "fut-game-mod", "0.1.0", serde_json::json!([]));
+        write_pack_mod(&fut_v2, "fut-game-mod", "0.2.0", serde_json::json!([]));
+        let parent_bug_v1 = dirs.library_entry(crate::manifest::ModKind::Kiln, "parent-bug", "0.1.0", &fake_hash(21)).unwrap();
+        write_pack_mod(&parent_bug_v1, "parent-bug", "0.1.0", serde_json::json!([]));
+        let file_bug_v1 = dirs.library_entry(crate::manifest::ModKind::Kiln, "file-bug", "0.1.0", &fake_hash(31)).unwrap();
+        write_pack_mod(&file_bug_v1, "file-bug", "0.1.0", serde_json::json!([]));
+
+        let game_dir = root.join("game");
+        std::fs::create_dir_all(game_dir.join("kiln")).unwrap();
+        let copy_v1 = game_dir.join("kiln/profiles/p-fut/kiln/fut-game-mod");
+        write_pack_mod(&copy_v1, "fut-game-mod", "0.1.0", serde_json::json!([]));
+        let stray_file = game_dir.join("kiln/not-a-dir");
+        std::fs::write(&stray_file, "x").unwrap();
+
+        let parent_path = if cfg!(windows) {
+            dirs.library().join("kiln/parent-bug").display().to_string()
+        } else {
+            format!("Z:{}", dirs.library().join("kiln/parent-bug").display()).replace('/', "\\")
+        };
+        std::fs::write(
+            game_dir.join("kiln/profile.json"),
+            serde_json::json!({
+                "format": 1,
+                "id": "p-fut",
+                "name": "Future",
+                "generation": 1,
+                "dropins": ["some_future_engine"],
+                "mods": {
+                    "kiln": [
+                        {
+                            "id": "fut-game-mod",
+                            "version": "0.1.0",
+                            "path": "profiles/p-fut/kiln/fut-game-mod",
+                            "hash": fake_hash(11),
+                            "enabled": true
+                        },
+                        {
+                            "id": "parent-bug",
+                            "path": parent_path,
+                            "enabled": false
+                        },
+                        {
+                            "id": "file-bug",
+                            "path": "not-a-dir",
+                            "enabled": true
+                        }
+                    ]
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let game = crate::game::GameInstall {
+            id: "test-r2".into(),
+            kind: crate::game::GameKind::Client,
+            app_id: 1203620,
+            path: game_dir,
+            exe: "enshrouded.exe".into(),
+            library: None,
+            build_id: None,
+            exe_sha256: None,
+            platform: if cfg!(windows) { crate::game::Platform::Windows } else { crate::game::Platform::Proton },
+            prefix: None,
+            steam_flavor: None,
+            path_mode: crate::game::PathMode::Copy,
+            source: "manual".into(),
+        };
+
+        let inp = collect_inputs(&dirs, Some(&game));
+        let picked = |id: &str| {
+            inp.mods
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| (m.origin.clone(), m.dir.file_name().unwrap().to_string_lossy().into_owned()))
+        };
+        assert_eq!(picked("rem-mod"), Some(("library".into(), format!("1.0.0+{}", &fake_hash(1)[5..13]))));
+        assert_eq!(picked("gone-mod"), None, "removing-aside-only mod must be ignored");
+        assert_eq!(picked("fut-game-mod"), Some(("profile".into(), "fut-game-mod".into())));
+        assert_eq!(picked("parent-bug"), Some(("library".into(), format!("0.1.0+{}", &fake_hash(21)[5..13]))));
+        assert_eq!(picked("file-bug"), Some(("library".into(), format!("0.1.0+{}", &fake_hash(31)[5..13]))));
+        assert_eq!(inp.mods.len(), 4, "unexpected inputs: {:?}", inp.mods);
+
+        // 3. `unique_mod_ids` and `summarize_mods` trim whitespace and drop empty entries consistently with UI.
+        let messy = vec![
+            ModSource { id: "  ".into(), dir: PathBuf::from("/x"), origin: "library".into() },
+            ModSource { id: " Foo ".into(), dir: PathBuf::from("/a"), origin: "profile".into() },
+            ModSource { id: "foo".into(), dir: PathBuf::from("/b"), origin: "library".into() },
+        ];
+        assert_eq!(unique_mod_ids(&messy), vec!["Foo"]);
+        assert_eq!(summarize_mods(&messy), vec!["Foo (profile)"]);
+
+        // 4. `current_with` matches `current`.
+        let art = root.join("editor-assets");
+        std::fs::create_dir_all(art.join("icons")).unwrap();
+        let info = build(&inp, &art, &mut crate::task::NoProgress).unwrap();
+        let art_src = crate::gameart::read_source(&art);
+        assert!(current(&inp, &art));
+        assert!(current_with(&inp, Some(&info), art_src.as_ref()));
+        assert!(!current_with(&inp, None, art_src.as_ref()));
 
         std::fs::remove_dir_all(&root).unwrap();
     }
