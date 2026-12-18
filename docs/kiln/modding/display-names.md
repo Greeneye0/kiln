@@ -49,13 +49,18 @@ The Game step of an item name — `ItemInfo.DisplayName`, the item-name step of 
 any thread):
 
 1. **The item's name tag.** `GameNames` indexes the game's `keen::ItemInfo` resources on the first read and answers
-   `null` until that lands — so read #1 falls back to the Catalog (English), and the second load has not started yet.
-   `Items.TextTags(item)` answers an item's tags and is `null` until the game's item list has been read; the first call
-   starts that read, so calling it warms this step.
-2. **The language's text table.** Once a name tag is known, the next read resolves it against the client's own text
-   table for the game's language (`GameLanguage.Current`, the game's `Ui.Screens.Current.LanguageId`, read through
-   `kiln.gate`): `GameTextStore` loads that table in the background — about a quarter of a second for a client
-   language — and answers `null` while it does, so read #2 falls back to the Catalog too.
+   `null` until that lands — so read #1 falls back to the Catalog (English). `Items.TextTags(item)` answers an item's
+   tags and is `null` until the game's item list has been read; the first call starts that read, so calling it warms
+   this step.
+2. **The language's text table.** Once a name tag is known, a read resolves it against the client's own text table for
+   the game's language (`GameLanguage.Current`, the game's `Ui.Screens.Current.LanguageId`, read through `kiln.gate`):
+   `GameTextStore` loads that table in the background — about a quarter of a second for a client language — and
+   answers `null` while it does, so a read in that time falls back to the Catalog too.
+
+Since 0.2.0-dev.33.18 the first item-name read starts **both** loads at once (`ItemNames.Known` calls
+`GameNames.Preload()` once per load of the game's data; kiln#322 follow-up, crypticjunk). Before, the text table only
+started loading at a read made after the item list was in, so a second read still got the Catalog name. Re-resolving
+what the Catalog answered (below) is still needed: the first read itself never waits.
 
 Both loads run on a game client even in the main menu once `kiln.assets` and `kiln.types` are ready, and do not wait
 for a world's load (`Items.TextTags` also works on a dedicated server; only the game's text table is client-only). They

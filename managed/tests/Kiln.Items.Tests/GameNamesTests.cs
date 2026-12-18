@@ -82,6 +82,25 @@ public sealed class GameNamesTests : IDisposable
     }
 
     [Fact]
+    public void An_item_names_first_read_starts_the_text_table_together_with_the_item_list()
+    {
+        // kiln#322 follow-up (crypticjunk): ItemNames.Known calls GameNames.PreloadOnce, so the first read asks for the text table
+        // of the game's language while the item list is still unread. Before, only a read made after the list was in started
+        // the table, so a caching mod's second read still fell back to the catalog.
+        var source = new Texts(new() { ["de-de"] = new() { [7] = "Holzscheite" } });
+        GameTextStore.UseSource(source);
+        GameNames.LanguageOverride = () => "de-de";
+        Assert.Equal(0, Volatile.Read(ref source.Reads));
+        _ = ItemNames.Known(0x7a11e5edu, null);                               // no item list in a unit test: it stays unread
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref source.Reads) > 0, TimeSpan.FromSeconds(10)));
+        Assert.True(GameTextStore.LoadAsync("de-de", CancellationToken.None).Wait(TimeSpan.FromSeconds(10)));
+        var reads = Volatile.Read(ref source.Reads);
+        _ = ItemNames.Known(0x7a11e5edu, null);                               // once per load of the data: nothing new asked
+        Assert.Equal(reads, Volatile.Read(ref source.Reads));
+        Assert.Equal("Holzscheite", GameNames.Text(7));
+    }
+
+    [Fact]
     public void Texts_come_from_GameTextStore_Kilns_one_loca_reader_with_the_markup_taken_out()
     {
         // GameNames no longer parses the loca tables itself (dev.32 G3b): its texts are the store's (the Gate's localTexts),

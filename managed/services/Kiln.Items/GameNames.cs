@@ -353,4 +353,20 @@ internal static class GameNames
         _ = Data();
         _ = Text(1);
     }
+
+    private static long _preloaded = -1;  // the _generation Preload last ran for (kiln#322 follow-up)
+
+    /// <summary><see cref="Preload"/> once per load of the game's data (a test's reset counts as a new one): an item name's first
+    /// read starts both background reads together, the item list and the text table of the game's language, instead of the
+    /// text table only once the list is in (a second read later). Any thread; never waits. Since 0.2.0-dev.33.18 (kiln#322
+    /// follow-up, crypticjunk).</summary>
+    internal static void PreloadOnce()
+    {
+        lock (Gate)
+        {
+            if (_preloaded == _generation) return;
+            _preloaded = _generation;
+        }
+        Preload();
+    }
 }
