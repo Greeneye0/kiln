@@ -32,8 +32,13 @@ export function frameStats(times: number[]): FrameSample | null {
   };
 }
 
-/** WebGL's version and renderer ("none" without it), from a throwaway context that is released at once. */
+/** What the facts line says of WebGL under Hearth Dusk: nothing there draws with it, so nothing asks it. */
+export const WEBGL_NOT_PROBED = "not probed (Hearth Dusk)";
+
+/** WebGL's version and renderer ("none" without it), from a throwaway context that is released at once. Not under Hearth
+ *  Dusk (33.12 R3): its hearth is CSS, so no WebGL context is ever made there, not even this one. */
 export function webglName(doc: Document = document): string {
+  if (doc.documentElement?.dataset?.look === "new") return WEBGL_NOT_PROBED;
   let canvas: HTMLCanvasElement | null = null;
   let gl: WebGLRenderingContext | null = null;
   try {

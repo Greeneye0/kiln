@@ -15,6 +15,7 @@ import { useGame, useGameSel, useLibrary, useProfile, useProfiles } from "../api
 import { t, useT } from "../i18n";
 import { Button, ProgressBar, Spinner, TextInput, fmtBytes, toast, useTasks, waitTask } from "../ui";
 import { create } from "zustand";
+import { useExitGhost } from "../ui/motion";
 import { ArrowRight } from "lucide-react";
 import MARK from "../assets/crucible/mark-64.png";
 import MARK_HI from "../assets/crucible/mark-128.png";
@@ -111,6 +112,9 @@ export function ShareDock({ game, profileId, profileName, variant = "dock" }: { 
   }, [open, setOpen]);
   // A different game or loaded profile must not inherit the previous profile's share popover.
   useEffect(() => { setOpen(null); return () => setOpen(null); }, [game.id, profileId, setOpen]);
+  // Hearth Dusk's popover leaves with a 110 ms fade (ui/motion.ts: its picture fades, the popover itself is gone at once)
+  const pop = useRef<HTMLDivElement>(null);
+  useExitGhost(pop, !!open && variant === "row");
   if (variant === "row") {
     const defaultTab = profileId ? "share" : "code";
     const activeCode = shared.data?.pack.code;
@@ -134,7 +138,7 @@ export function ShareDock({ game, profileId, profileName, variant = "dock" }: { 
           </span>
         </button>
         {open && (
-          <div className="k-d6-crucible-pop">
+          <div ref={pop} className="k-d6-crucible-pop">
             <div className="k-d6-crucible-tabs" role="tablist">
               {profileId && (
                 <button type="button" role="tab" aria-selected={open === "share"} className={open === "share" ? "on" : ""} onClick={() => setOpen("share")}>

@@ -78,9 +78,10 @@ describe("new look opt-in & motion", () => {
     const idleHtml = renderToStaticMarkup(createElement(KilnArch, { heat: "idle" }));
     const unlitHtml = renderToStaticMarkup(createElement(KilnArch, { heat: "unlit" }));
     expect(idleHtml).toContain("k-d6-arch heat-idle");
-    expect(idleHtml).toContain("k-d6-arch-embers");
+    expect(idleHtml).toContain('data-pose="idle"');
     expect(unlitHtml).toContain("k-d6-arch heat-unlit");
-    expect(unlitHtml).not.toContain("k-d6-arch-embers");
+    // (33.12 R3) the embers are always there, shown by the pose (unit/kiln-arch.test.ts holds the poses)
+    expect(unlitHtml).toContain('data-pose="unlit"');
   });
 });
 
@@ -178,24 +179,16 @@ describe("the look picker and the welcome card", () => {
 });
 
 // 33.12 B2 and the CPU runners' slow Play page: no live SVG filter, no group layers per spark, no re-render per Play render.
+// (33.12 R3: the embers became two pre-drawn tiles; unit/kiln-arch.test.ts covers the rest.)
 describe("KilnArch draws cheaply", () => {
   it("has no feTurbulence or SVG filter, only a baked grain tile", () => {
     const html = renderToStaticMarkup(createElement(KilnArch, { heat: "idle" }));
     expect(html).not.toContain("feTurbulence");
     expect(html).not.toContain("<filter");
     expect(html).not.toMatch(/ filter="/);
-    expect(html).toContain("<pattern");
+    expect(html).toContain("k-d6-arch-grain");
     expect(KILN_ARCH_GRAIN.startsWith("data:image/png;base64,")).toBe(true);
     expect(KILN_ARCH_GRAIN.length).toBeLessThan(4096);
-  });
-
-  it("puts each spark's opacity on its fills, not on a group", () => {
-    const html = renderToStaticMarkup(createElement(KilnArch, { heat: "idle" }));
-    const embers = /<g class="k-d6-arch-embers">([\s\S]*?)<\/g>/.exec(html)?.[1] ?? "";
-    expect(embers.match(/<ellipse/g)).toHaveLength(98);
-    expect(embers).not.toContain("<g");
-    expect(embers).not.toMatch(/ opacity="/);
-    expect(embers).toContain("fill-opacity=");
   });
 
   it("is memoized: a parent re-render with the same heat does not redraw it", () => {

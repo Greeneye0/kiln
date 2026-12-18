@@ -8,11 +8,11 @@ import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate, useNavigationType, useOutlet } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Activity, BookOpen, ChevronDown, Compass, FileText, Gamepad2, Info, Layers, Play, Search, Settings as SettingsIcon, ShieldAlert, Sparkles, Stethoscope, Users, UsersRound } from "lucide-react";
-import { useAppInfo, useBackendEvents, useNexusEnabled, useSettings } from "../api/hooks";
+import { useAppInfo, useBackendEvents, useNexusEnabled, useSettings, useWindowActive } from "../api/hooks";
 import { isTauri } from "../api/commands";
 import { mockFallbackActive, useMockFallback } from "../api/fallback";
 import { Lockup, Mark, Skeleton, Splash, TaskTray, Toaster, useRowContextMenu, useTaskFeed } from "../ui";
-import { glimmerProps, stopMotion } from "../ui/motion";
+import { EASE_SPRING, animateGated, glimmerProps, staggerStyle, stopMotion, useExitGhost } from "../ui/motion";
 import { GameArtAuto } from "../components/GameArt";
 import { switchUi } from "../deck/mode";
 import { CommandPalette, PALETTE_MOD, useCommandPalette } from "./CommandPalette";
@@ -211,10 +211,13 @@ function ToolsMenu({ nexusEnabled, community, unread, active, doctor, deckItem }
     { run: () => void setNewLook(qc, false), title: t("newLook.classicButton"), icon: <Sparkles /> },
     ...(deckItem ? [{ run: deckItem, title: t("newLook.toolsDeckMode"), icon: <Gamepad2 />, testId: "newlook-tools-deck" }] : []),
   ];
+  // the items enter one after another (33.12 R3: 14 ms apart, the first 8), in the order they are drawn
+  let drawn = 0;
   const item = (it: ToolItem, foot = false) => {
     const on = !!it.to && (loc.pathname === it.to || loc.pathname.startsWith(it.to + "/"));
     return (
-      <button key={it.to ?? it.title} type="button" role="menuitem" className={"k-nl-tools-item" + (on ? " on" : "") + (foot ? " foot" : "")}
+      <button key={it.to ?? it.title} type="button" role="menuitem" className={"k-nl-tools-item k-pop-item" + (on ? " on" : "") + (foot ? " foot" : "")}
+        style={staggerStyle(drawn++)}
         aria-current={on ? "page" : undefined} data-testid={it.testId} title={foot ? it.title : undefined} onClick={() => pick(it)}>
         {it.icon}
         <span className="k-nl-tools-item-text">
@@ -227,6 +230,8 @@ function ToolsMenu({ nexusEnabled, community, unread, active, doctor, deckItem }
   // one dot on the trigger: Doctor found something at its last scan, or Community has unread posts (their number is on
   // the Community item inside)
   const attention = doctor > 0 || (community && unread > 0);
+  // closing: the menu goes at once (focus back on the trigger), its picture fades out over 110 ms
+  useExitGhost(menuRef, open);
 
   return (
     <div ref={wrapRef} className="k-nl-tools-wrap">
@@ -299,31 +304,58 @@ function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayCont
   // SteamOS / Game Mode) or with a gamepad seen; else it is an item of Tools
   const padSeen = usePadSeen();
   const deckHere = !!info.data?.deck?.detected || padSeen;
-  // Position the sliding gold diamond under the active nav item (both Classic underline and New Look capsule).
+  // Position the sliding gold diamond under the active nav item (both Classic underline and New Look capsule), and in
+  // the New Look the capsule's pill behind it (33.12 R3 §3.2: one element that slides, so the links keep only their
+  // colour). The first layout, a resize and the fonts arriving place both without travel (data-still); a page change
+  // slides them, the diamond with a one-frame squash.
+  const placedOnce = useRef(false);
   useLayoutEffect(() => {
-    const place = () => {
-      const b = nav.current?.querySelector<HTMLElement>(".k-navb.on, .k-nl-tools-btn.on");
-      if (newLook && nav.current) nav.current.toggleAttribute("data-scroll", nav.current.scrollWidth > nav.current.clientWidth + 1);
-      if (b && nav.current && nav.current.scrollWidth > nav.current.clientWidth) {
+    const place = (still: boolean) => {
+      const n = nav.current;
+      const b = n?.querySelector<HTMLElement>(".k-navb.on, .k-nl-tools-btn.on");
+      if (newLook && n) n.toggleAttribute("data-scroll", n.scrollWidth > n.clientWidth + 1);
+      if (b && n && n.scrollWidth > n.clientWidth) {
         b.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
-      if (b && nav.current) {
-        const nr = nav.current.getBoundingClientRect();
+      if (!n) return;
+      const before = n.style.getPropertyValue("--dx");
+      if (still) n.setAttribute("data-still", "");
+      if (b) {
+        const nr = n.getBoundingClientRect();
+        // the Tools button's capsule is its wrapper's button; the pill sits behind the button itself
         const br = b.getBoundingClientRect();
-        const dx = br.left - nr.left + nav.current.scrollLeft + br.width / 2;
-        nav.current.style.setProperty("--dx", `${dx.toFixed(1)}px`);
-        nav.current.dataset.hasActive = "1";
-      } else if (nav.current) {
-        nav.current.style.setProperty("--dx", "-40px");
-        delete nav.current.dataset.hasActive;
+        const left = br.left - nr.left + n.scrollLeft;
+        const dx = left + br.width / 2;
+        n.style.setProperty("--dx", `${dx.toFixed(1)}px`);
+        if (newLook) {
+          n.style.setProperty("--px", `${(left - n.clientLeft).toFixed(1)}px`);
+          n.style.setProperty("--py", `${(br.top - nr.top - n.clientTop).toFixed(1)}px`);
+          n.style.setProperty("--pw", `${br.width.toFixed(1)}px`);
+          n.style.setProperty("--ph", `${br.height.toFixed(1)}px`);
+        }
+        n.dataset.hasActive = "1";
+      } else {
+        n.style.setProperty("--dx", "-40px");
+        delete n.dataset.hasActive;
+      }
+      if (still) {
+        // the new place is drawn without a transition, then travel is on again (one style flush, no frame wait)
+        void n.offsetWidth;
+        n.removeAttribute("data-still");
+      } else if (newLook && b && before && before !== n.style.getPropertyValue("--dx")) {
+        // the diamond's travel: squashed for its first frame, then it springs back as it slides
+        animateGated(n.querySelector(".k-nav-dia .k-dia"), [{ scale: "1.25 1" }, { scale: "1.25 1", offset: .06 }, { scale: "1 1" }],
+          { duration: 300, easing: EASE_SPRING });
       }
     };
-    place();
-    window.addEventListener("resize", place);
-    document.fonts?.ready.then(place).catch(() => {});
-    const observer = newLook && typeof ResizeObserver !== "undefined" ? new ResizeObserver(place) : null;
+    place(!placedOnce.current);
+    placedOnce.current = true;
+    const settle = () => place(true);
+    window.addEventListener("resize", settle);
+    document.fonts?.ready.then(settle).catch(() => {});
+    const observer = newLook && typeof ResizeObserver !== "undefined" ? new ResizeObserver(settle) : null;
     if (nav.current) observer?.observe(nav.current);
-    return () => { observer?.disconnect(); window.removeEventListener("resize", place); };
+    return () => { observer?.disconnect(); window.removeEventListener("resize", settle); };
   }, [active?.to, loc.pathname, shownKey, newLook]);
   const v = ctl.view;
   // a start that says what it does: its step, and the time left (else how far, in percent)
@@ -360,7 +392,8 @@ function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayCont
       <NavLink to="/" className="k-logo" aria-label={t("shell.appShell.logoAria")} title={info.data ? t("shell.appShell.logoTitle", { version: info.data.version }) : "Kiln"}>
         {newLook ? <><Mark size={42} /><span className="k-nl-wordmark">Kiln</span></> : <Lockup height={30} />}
       </NavLink>
-      <nav ref={nav} className="k-nav" aria-label={t("shell.appShell.navAria")}>
+      <nav ref={nav} className="k-nav" aria-label={t("shell.appShell.navAria")} data-pill={newLook || undefined}>
+        {newLook && <span className="k-nav-pill" aria-hidden />}
         {main.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.to === "/"} className={"k-navb" + (active?.to === n.to ? " on" : "")} aria-current={active?.to === n.to ? "page" : undefined}>
             <span>{newLook && n.id === "studio" ? t("studio.title") : n.label}</span>{n.to === "/community" && <NavCount />}
@@ -596,6 +629,16 @@ export function AppShell() {
     const off = subscribePageHidden(shown);
     return () => { off(); cancel(); };
   }, [ready, isPlay, gameActive]);
+  // (33.12 R3) the window in the background (the game in front, another app): data-window-blurred on the root, so no
+  // infinite animation runs behind it (theme/newLook-motion.css's kill switch, ui/motion.ts motionAllowed). Set on the
+  // element straight from the window-focus store: a focus change re-renders nothing.
+  useLayoutEffect(() => {
+    const app = root.current;
+    if (!app) return;
+    const mark = (active: boolean) => app.toggleAttribute("data-window-blurred", !active);
+    mark(useWindowActive.getState().active);
+    return useWindowActive.subscribe((st) => mark(st.active));
+  }, []);
   useEffect(() => {
     const app = root.current, l = light.current;
     if (!torchOn || !app || !l) return;

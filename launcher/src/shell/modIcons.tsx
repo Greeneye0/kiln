@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { LibraryEntry, LibraryRef, ModKind, ProfileMod } from "../api/commands";
 import { useT, type TFunction } from "../i18n";
+import { switchFx } from "../ui/motion";
 import kilnEmblem from "../assets/mod-icons/default-kiln.png";
 import shroudforgeEmblem from "../assets/mod-icons/default-shroudforge.png";
 import emlEmblem from "../assets/mod-icons/default-eml.png";
@@ -75,8 +76,10 @@ export function iconSwitchProps({ on, name, disabled, title, onChange, t }:
 export function IconSwitch({ kind, entry, ...rest }: { kind: ModKind | null; entry: LibraryRef | null; on: boolean; name: string; disabled?: boolean;
   title?: string; onChange: (on: boolean) => void }) {
   const t = useT();
+  const { on, onChange } = rest;
+  // (33.12 R3) the medallion ignites or quenches as it flips (Hearth Dusk, where motion is allowed; Space/Enter click too)
   return (
-    <button {...iconSwitchProps({ ...rest, t })}>
+    <button {...iconSwitchProps({ ...rest, t })} onClick={(e) => { switchFx(e.currentTarget, !on); onChange(!on); }}>
       <ModIcon kind={kind} entry={entry} />
       <span className="k-mod-switch-mark" aria-hidden />
     </button>

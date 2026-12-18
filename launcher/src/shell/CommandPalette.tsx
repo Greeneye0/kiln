@@ -2,7 +2,7 @@
 // Indexes every page (including hidden/Tools views), core actions, profiles, installed mods, servers, and Settings groups.
 // HTR O4/O5 (plan §2.6): localized badges, accent-insensitive matching with marked hits, the player's everyday
 // actions, Recent (ids only), a live result count, and global shortcuts that never fire while typing.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,6 +22,7 @@ import { useCrucibleOn } from "../crucible/state";
 import { Button, toast } from "../ui";
 import { closableIds, closeAllToasts, noticeCount, useToasts } from "../ui/Toast";
 import { useCoverPage } from "../ui/Modal";
+import { useExitGhost } from "../ui/motion";
 import { usePlayControl } from "./play";
 import { iconRef, ModIcon } from "./modIcons";
 import { setNewLook, useNewLook } from "./newLook";
@@ -88,8 +89,12 @@ export function CommandPalette() {
     return () => window.removeEventListener("keydown", onKey);
   }, [newLook]);
 
+  // closing: the palette goes at once (focus and the page come back), its picture fades out over 100 ms (Hearth Dusk)
+  const backdrop = useRef<HTMLDivElement>(null);
+  useExitGhost(backdrop, open, 100);
+
   if (!open) return null;
-  return createPortal(<PaletteModal onClose={() => setOpen(false)} />, document.body);
+  return createPortal(<PaletteModal onClose={() => setOpen(false)} backdropRef={backdrop} />, document.body);
 }
 
 /** The title with its matched parts marked. */
@@ -100,7 +105,7 @@ function Marked({ text, ranges }: { text: string; ranges: HitRange[] | undefined
 
 interface SwapAsk { profile: ProfileSummary; swap: SavesSwap; title: string; question: string }
 
-function PaletteModal({ onClose }: { onClose: () => void }) {
+function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropRef?: RefObject<HTMLDivElement> }) {
   const t = useT();
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -549,6 +554,7 @@ function PaletteModal({ onClose }: { onClose: () => void }) {
     return { grouped, filtered };
   }, [hits]);
   const safeIdx = Math.min(idx, Math.max(0, filtered.length - 1));
+  const hitsKey = useMemo(() => filtered.map((i) => i.id).join("\n"), [filtered]);
   const selected = filtered[safeIdx];
 
   const exec = (item: CmdItem) => {
@@ -588,9 +594,29 @@ function PaletteModal({ onClose }: { onClose: () => void }) {
     el?.scrollIntoView({ block: "nearest" });
   }, [safeIdx, selected?.id]);
 
+  // (33.12 R3) the active row's ember bar: one element that slides between rows (120 ms) as the arrows or the pointer
+  // move; placed without travel the first time and when the results change under it
+  const barPlaced = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const el = list?.querySelector<HTMLElement>(".k-cmd-item.active");
+    if (!list) return;
+    if (!el) { list.removeAttribute("data-bar"); barPlaced.current = null; return; }
+    const still = barPlaced.current !== hitsKey;
+    if (still) list.setAttribute("data-still", "");
+    list.setAttribute("data-bar", "");
+    list.style.setProperty("--by", `${el.offsetTop + 8}px`);
+    list.style.setProperty("--bh", `${Math.max(0, el.offsetHeight - 16)}px`);
+    if (still) {
+      void list.offsetWidth;
+      list.removeAttribute("data-still");
+    }
+    barPlaced.current = hitsKey;
+  });
+
   const modsGroup = t("newLook.palette.groupMods");
   return (
-    <div className="k-cmd-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div ref={backdropRef} className="k-cmd-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="k-palette-dialog" role="dialog" aria-modal="true" aria-label={t("newLook.palette.title")} data-testid="command-palette" onKeyDown={onKeyDown}>
         <div className="k-cmd-head">
           <div className="k-cmd-input-wrap">
@@ -630,6 +656,7 @@ function PaletteModal({ onClose }: { onClose: () => void }) {
             </div>
           ) : (
             <div ref={listRef} id="kiln-command-list" className="k-cmd-list" role="listbox" aria-label={t("newLook.palette.title")}>
+              <span className="k-cmd-bar" aria-hidden />
               {grouped.length === 0 ? (
                 <div className="k-cmd-empty">{t("newLook.palette.empty")}</div>
               ) : (

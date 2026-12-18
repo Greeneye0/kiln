@@ -1,6 +1,6 @@
 // shell/renderReport.ts: the frame sample's numbers and its life (inbox 94: a slow path shows as numbers in launcher.log).
 import { describe, expect, test } from "bun:test";
-import { FRAME_DELAY, FRAME_MS, frameStats, sampleFrames, webglName, type FrameDeps } from "../src/shell/renderReport";
+import { FRAME_DELAY, FRAME_MS, WEBGL_NOT_PROBED, frameStats, sampleFrames, webglName, type FrameDeps } from "../src/shell/renderReport";
 
 describe("frameStats", () => {
   test("gaps between frames: count, median, 95th percentile, longest, the ones over 50 ms", () => {
@@ -76,6 +76,20 @@ describe("sampleFrames", () => {
 });
 
 describe("webglName", () => {
+  test("Hearth Dusk: no throwaway context at all (33.12 R3: its hearth is CSS, zero WebGL contexts)", () => {
+    let made = 0;
+    const doc = {
+      documentElement: { dataset: { look: "new" } },
+      createElement: () => { made += 1; return { getContext: () => { made += 1; return null; } }; },
+    } as unknown as Document;
+    expect(webglName(doc)).toBe(WEBGL_NOT_PROBED);
+    expect(made).toBe(0);
+    // Classic still asks
+    (doc.documentElement as unknown as { dataset: { look?: string } }).dataset.look = undefined;
+    expect(webglName(doc)).toBe("none");
+    expect(made).toBe(2);
+  });
+
   test("releases throwaway context via WEBGL_lose_context and shrinks canvas to 1x1", () => {
     let lost = 0;
     const canvas = {

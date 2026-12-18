@@ -56,7 +56,7 @@ import {
 import { withDropin } from "../profiles/dropins";
 import { ModIcon, iconRef, iconSwitchProps } from "../../shell/modIcons";
 import { useNewLook } from "../../shell/newLook";
-import { sparkGlimmer } from "../../ui/motion";
+import { EASE_OUT, animateGated, switchFx } from "../../ui/motion";
 import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
 import { formatLocale, useT } from "../../i18n";
 import { MoreDot, moreLabel, useBarGenie } from "./barMore";
@@ -215,6 +215,8 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
 }
 
 const VIRTUALIZE_FROM = 50;
+/** The Active Loadout's rows rose in once already this session (33.12 R3): never again. */
+let loadoutEntered = false;
 
 export function MainList({ game, mods, running }: { game: GameInstall; mods: Mods; running: boolean }) {
   const t = useT();
@@ -890,6 +892,26 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     };
     requestAnimationFrame(again);
   };
+  // (33.12 R3 §3.2) the Active Loadout's first showing in this session: the rows on screen rise in, 18 ms apart (the
+  // first 10). Never again (a module flag), and not when the list opens scrolled or onto a mod the address asked for.
+  // `translate`, not `transform`: a virtual list's rows are placed by their transform
+  const hasRows = shown.length > 0;
+  useLayoutEffect(() => {
+    const list = listEl.current;
+    if (!newLook || loadoutEntered || !list || !hasRows) return;
+    loadoutEntered = true;
+    if (pendingInspect || detailKey || list.scrollTop > 0) return;
+    [...list.querySelectorAll<HTMLElement>("li.k-mod")].slice(0, 10).forEach((li, i) =>
+      animateGated(li, [{ opacity: 0, translate: "0 8px" }, { opacity: 1, translate: "0 0" }], { duration: 220, delay: i * 18, easing: EASE_OUT, fill: "backwards" }));
+  }, [newLook, hasRows]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a filter chip switched (kind, side, updates): the list's new rows fade in, crisp (120 ms); typing does not flicker it
+  const chipKey = `${kind}|${side}|${updatesOnly}`;
+  const lastChips = useRef(chipKey);
+  useLayoutEffect(() => {
+    if (lastChips.current === chipKey) return;
+    lastChips.current = chipKey;
+    if (newLook) animateGated(listEl.current, [{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: EASE_OUT });
+  }, [chipKey, newLook]);
   // a row the address asked to open (the command palette's mod): opened once the list has read its rows, scrolled to
   useEffect(() => {
     if (!pendingInspect || mods.loading || (!visibleRows.length && !mods.profile)) return;
@@ -961,12 +983,13 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
         {r.found ? (
           <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} /></span>
         ) : (
-          // IconSwitch's own button, with the pressed switch itself for the glimmer (no look-up by its name)
+          // IconSwitch's own button, with the pressed switch itself for its ignite/quench (no look-up by its name)
           <button {...iconSwitchProps({ on: r.on, name: label, disabled: !loaded, title: loaded ? undefined : t("mods.list.loadProfileFirst"), onChange: () => {}, t })}
             onClick={(e) => {
               const on = !r.on;
               mods.toggle(r, on);
-              if (newLook && on) sparkGlimmer(e.currentTarget);
+              // ignite or quench the medallion (Hearth Dusk; a keyboard's Space/Enter clicks it too)
+              switchFx(e.currentTarget, on);
             }}>
             <ModIcon kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} />
             <span className="k-mod-switch-mark" aria-hidden />

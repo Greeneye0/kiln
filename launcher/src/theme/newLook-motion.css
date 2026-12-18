@@ -1,0 +1,428 @@
+/* 0.2.0-dev.33.12 Launcher Refresh, Round 3 (desktop): signature craft. The living hearth (ui/KilnArch.tsx), navigation
+ * and workspace choreography, tactile switches, the palette's spotlight and the step track's polish. Loaded right after
+ * newLook-nav.css (main.tsx).
+ *
+ * The envelope (refresh plan Appendix A; ui/motion.ts motionAllowed is the same list for WAAPI):
+ *   transform and opacity only (filter only on the <=64 px medallions); no rAF loops; no 1 Hz tree renders;
+ *   infinite animations on at most three composited layers, and only while the window is visible and focused, no client
+ *   game starts or runs, motion is not reduced and the page draws with the GPU. Under [data-game-active] only finite
+ *   transitions of 700 ms or less, ending static. The one kill-switch block is right below the tokens. */
+
+/* ---------------------------------------------------------------- motion tokens */
+:root[data-look="new"] {
+  --k-spring: cubic-bezier(.22, 1.36, .36, 1);
+  --k-spring-soft: cubic-bezier(.25, 1.18, .4, 1);
+  --k-out: cubic-bezier(.22, 1, .36, 1);
+  --k-in: cubic-bezier(.55, 0, .78, .3);
+  --k-dur-xs: 120ms;
+  --k-dur-s: 180ms;
+  --k-dur-m: 280ms;
+  --k-dur-l: 420ms;
+}
+/* engines that know CSS linear() (ui/motion.ts detectLinearEasing marks the root): a 12-point spring, ~6% overshoot */
+:root[data-look="new"][data-spring="linear"] {
+  --k-spring: linear(0, .218 5%, .6 12%, .875 20%, 1.03 30%, 1.06 38%, 1.045 48%, 1.018 60%, 1.002 72%, .997 84%, 1);
+}
+
+/* ---------------------------------------------------------------- THE KILL SWITCH (one block)
+   Every infinite animation of the launcher stops while a client game starts or runs (KR-PQ84), while the window is in
+   the background, and without the GPU; portalled layers (menus, dialogs, the tasks list) follow the shell's root;
+   reduced motion stops everything here (with the existing blocks of newLook.css and deck.css). The hearth's finite
+   ignition and pose changes are not infinite: they end static. */
+:is(.k-app, .deck):is([data-game-active], [data-window-blurred], [data-render="software"], [data-render="flat"])
+  :is(.k-arch-fire, .k-arch-embers > i, .k-arch-sheen > i, .k-step.active > i::after, .k-nl-garland i, .k-spin,
+    .k-d6-tool-btn.k-d6-upd-pin svg, .k-flame.on svg, .k-niche.hot .k-niche-fire i, .k-chain-link i, .k-start-step.is-running .k-start-dot,
+    .k-strip-prog.indeterminate > i, .k-door.heat-flare .k-door-fire) {
+  animation: none !important;
+}
+:root:has(:is(.k-app, .deck):is([data-game-active], [data-window-blurred], [data-render="software"], [data-render="flat"]))
+  body > :not(#root) :is(.k-step.active > i::after, .k-spin, .k-d6-tool-btn.k-d6-upd-pin svg) {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.k-d6-arch, .k-d6-arch *, .k-nav-pill, .k-nav-dia, .k-nav-dia *, .k-cmd-bar, .k-mod-switch, .k-mod-switch *, .k-tray-count, .k-step > i),
+  :is(.k-mod-switch, .k-step > i)::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .k-ghost { display: none !important; }
+}
+
+/* ---------------------------------------------------------------- §3.1 THE HEARTH (ui/KilnArch.tsx)
+   Poses: the wrapper's data-pose sets them as custom properties; unit/kiln-arch.test.ts holds ARCH_POSES to these numbers.
+   --pose-glow × --pose-fire is the glow's resting opacity (the flame breathes on its own layer: .878 ↔ 1 of it). */
+.k-d6-arch {
+  container: k-arch / size;
+  --pose-glow: .82; --pose-fire: .951; --pose-scale: 1; --pose-coal: .85; --pose-gem: 1; --pose-warm: 1; --pose-far: 1; --pose-near: 1;
+}
+.k-d6-arch[data-pose="unlit"] { --pose-glow: 0; --pose-fire: 1; --pose-scale: .92; --pose-coal: 0; --pose-gem: 0; --pose-warm: 0; --pose-far: 0; --pose-near: 0; }
+.k-d6-arch[data-pose="low"] { --pose-glow: .45; --pose-fire: 1; --pose-scale: .97; --pose-coal: .55; --pose-gem: .6; --pose-warm: .7; --pose-far: 1; --pose-near: 0; }
+.k-d6-arch[data-pose="idle"] { --pose-glow: .82; --pose-fire: .951; --pose-scale: 1; --pose-coal: .85; --pose-gem: 1; --pose-warm: 1; --pose-far: 1; --pose-near: 1; }
+.k-d6-arch[data-pose="hover"] { --pose-glow: .967; --pose-fire: .951; --pose-scale: 1.04; --pose-coal: 1; --pose-gem: 1; --pose-warm: 1; --pose-far: 1; --pose-near: 1; }
+.k-d6-arch[data-pose="flare-hold"] { --pose-glow: .6; --pose-fire: 1; --pose-scale: 1; --pose-coal: 1; --pose-gem: 1; --pose-warm: 1; --pose-far: 0; --pose-near: 0; }
+.k-d6-arch[data-pose="embers"] { --pose-glow: .32; --pose-fire: 1; --pose-scale: .96; --pose-coal: .45; --pose-gem: .7; --pose-warm: .6; --pose-far: 0; --pose-near: 0; }
+/* a client game starting or running: everything but unlit and the flare-hold eases to the cool-down, static */
+:is(.k-app, .deck)[data-game-active] .k-d6-arch:not([data-pose="unlit"], [data-pose="flare-hold"]) {
+  --pose-glow: .32; --pose-fire: 1; --pose-scale: .96; --pose-coal: .45; --pose-far: 0; --pose-near: 0;
+}
+
+/* the stage: the 480×350 view of the drawing, bottom-centred and as large as fits (the SVG's xMidYMax meet) */
+.k-arch-stage {
+  position: absolute;
+  inset: auto 0 0;
+  margin-inline: auto;
+  width: min(100cqw, 100cqh * 480 / 350);
+  aspect-ratio: 480 / 350;
+  overflow: hidden;
+}
+.k-arch-frame,
+.k-arch-gem-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.k-arch-frame.warm,
+.k-arch-gem-art,
+.k-arch-coal,
+.k-arch-embers > i,
+.k-arch-masterwork,
+.k-arch-gem-glint {
+  transition: opacity var(--k-dur-l) var(--k-out);
+}
+.k-arch-frame.warm { opacity: var(--pose-warm); }
+.k-arch-coal {
+  position: absolute;
+  left: .833%;
+  width: 98.333%;
+  top: 77.43%;
+  height: 48.57%;
+  background: radial-gradient(closest-side, rgba(255, 120, 32, .35), rgba(255, 92, 24, 0));
+  opacity: var(--pose-coal);
+}
+/* the mouth: the inner arch (r 162), masked to its shape (KilnArch sets the mask) */
+.k-arch-mouth {
+  position: absolute;
+  left: 16.25%;
+  width: 67.5%;
+  top: 19.143%;
+  height: 80.857%;
+  -webkit-mask: var(--k-arch-mouth) center / 100% 100% no-repeat;
+  mask: var(--k-arch-mouth) center / 100% 100% no-repeat;
+}
+.k-arch-glow,
+.k-arch-fire,
+.k-arch-masterwork {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+}
+/* layer 2: the glow. Its pose crossfades (420 ms); the bellows draw sinks it (120 ms); a game's start or end changes it
+   over 600 ms, the rekindle after the exit grace over 900 ms (data-rekindle) */
+.k-arch-glow {
+  opacity: min(1, calc(var(--pose-glow) + var(--k-arch-stoke, 0) * .06));
+  transform: scale(var(--pose-scale)) scale(var(--k-arch-draw, 1));
+  transition: opacity var(--k-dur-l) var(--k-out), transform var(--k-dur-l) var(--k-out);
+}
+.k-d6-arch[data-draw] { --k-arch-draw: .97; }
+.k-d6-arch[data-draw] .k-arch-glow { transition-duration: var(--k-dur-xs); }
+.k-d6-arch[data-ignite] .k-arch-glow { transition: none; }
+:is(.k-app, .deck)[data-game-active] .k-arch-glow { transition-duration: 600ms; }
+.k-d6-arch[data-rekindle] .k-arch-glow { transition-duration: 900ms; }
+.k-arch-fire {
+  opacity: var(--pose-fire);
+  background: radial-gradient(84% 87% at 50% 103.5%, #ffb148 0%, rgba(255, 105, 27, .8) 15%, rgba(207, 67, 12, .42) 38%,
+    rgba(140, 50, 14, .14) 76%, rgba(140, 50, 14, 0) 100%);
+}
+.k-d6-arch:is([data-pose="idle"], [data-pose="hover"]) .k-arch-fire { animation: k-arch-breathe 5.6s ease-in-out infinite; }
+/* starts and ends at the resting value (.951), so starting or stopping never jumps */
+@keyframes k-arch-breathe {
+  0%, 100% { opacity: .951; transform: scale(1.015); }
+  25% { opacity: 1; transform: scale(1.03); }
+  75% { opacity: .878; transform: scale(1); }
+}
+/* Round 4 E1's masterwork flame: a blue-white core, hidden until data-masterwork */
+.k-arch-masterwork {
+  opacity: 0;
+  background: radial-gradient(56% 50% at 50% 86%, rgba(244, 249, 255, .96), rgba(178, 214, 255, .62) 34%,
+    rgba(96, 156, 255, .2) 66%, rgba(96, 156, 255, 0) 88%);
+}
+.k-d6-arch[data-masterwork] .k-arch-masterwork { opacity: 1; }
+/* layer 3: convection. Two pre-rendered ember fields drift up one tile (translate3d -50%) and loop; faded to the crown */
+.k-arch-embers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent 2%, rgba(0, 0, 0, .3) 24%, #000 60%);
+  mask-image: linear-gradient(transparent 2%, rgba(0, 0, 0, .3) 24%, #000 60%);
+}
+.k-arch-embers > i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 200%;
+  background-repeat: repeat-y;
+  background-size: 100% 50%;
+  opacity: var(--pose-far);
+  will-change: transform;
+}
+.k-arch-embers > .far { animation: k-arch-rise 14s linear infinite; }
+.k-arch-embers > .near { opacity: var(--pose-near); animation: k-arch-rise 9s linear infinite; }
+.k-d6-arch[data-pose="low"] .k-arch-embers > .far { animation-duration: 16s; }
+/* a hidden plane does not move (paused, not removed: it picks up where it was) */
+.k-d6-arch:is([data-pose="unlit"], [data-pose="flare-hold"], [data-pose="embers"]) .k-arch-embers > i,
+.k-d6-arch[data-pose="low"] .k-arch-embers > .near {
+  animation-play-state: paused;
+}
+@keyframes k-arch-rise {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, -50%, 0); }
+}
+/* the ignition's 16-spark burst (WAAPI from KilnArch's ignite(); hidden at rest) */
+.k-arch-burst {
+  position: absolute;
+  left: 31%;
+  width: 38%;
+  bottom: 3%;
+  aspect-ratio: 120 / 92;
+  background: center / 100% 100% no-repeat;
+  opacity: 0;
+}
+/* the grain, over the glow as the old drawing had it: a baked 32-unit tile */
+.k-d6-arch .k-d6-arch-grain {
+  position: absolute;
+  inset: 0;
+  background-repeat: repeat;
+  background-size: 6.6667% auto;
+  opacity: .05;
+}
+/* layer 4: the rim sheen, masked to the outer forged ring; one 2 s sweep (-60° → +60°) when the hearth kindles,
+   at once on Play's hover or focus, and when it rekindles after a game */
+.k-arch-sheen {
+  position: absolute;
+  inset: 0;
+  -webkit-mask: var(--k-arch-ring) center / 100% 100% no-repeat;
+  mask: var(--k-arch-ring) center / 100% 100% no-repeat;
+}
+.k-arch-sheen > i {
+  position: absolute;
+  left: 46.875%;
+  width: 6.25%;
+  bottom: 34.571%;
+  height: 66%;
+  transform-origin: 50% 100%;
+  transform: rotate(-60deg);
+  opacity: 0;
+  background: linear-gradient(90deg, rgba(255, 238, 205, 0) 15%, rgba(255, 238, 205, .82) 50%, rgba(255, 238, 205, 0) 85%);
+}
+.k-d6-arch[data-pose="idle"] .k-arch-sheen > i { animation: k-arch-sheen 2s var(--k-out) 1.4s 1 backwards; }
+.k-d6-arch[data-pose="hover"] .k-arch-sheen > i { animation: k-arch-sheen-hot 2s var(--k-out) 1 backwards; }
+.k-d6-arch[data-rekindle][data-pose="idle"] .k-arch-sheen > i { animation: k-arch-sheen-re 2s var(--k-out) .5s 1 backwards; }
+@keyframes k-arch-sheen { 0% { transform: rotate(-60deg); opacity: 0; } 12%, 84% { opacity: 1; } 100% { transform: rotate(60deg); opacity: 0; } }
+@keyframes k-arch-sheen-hot { 0% { transform: rotate(-60deg); opacity: 0; } 12%, 84% { opacity: 1; } 100% { transform: rotate(60deg); opacity: 0; } }
+@keyframes k-arch-sheen-re { 0% { transform: rotate(-60deg); opacity: 0; } 12%, 84% { opacity: 1; } 100% { transform: rotate(60deg); opacity: 0; } }
+/* the diamond: cold and lit drawings crossfade with the heat; a soft gold glint behind it while Play is hot */
+.k-arch-gem { position: absolute; inset: 0; }
+.k-arch-gem-art.cold { opacity: calc(1 - var(--pose-gem)); }
+.k-arch-gem-art.lit { opacity: var(--pose-gem); }
+.k-arch-gem-glint {
+  position: absolute;
+  left: 42.71%;
+  top: 41.71%;
+  width: 14.58%;
+  height: 20%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 214, 140, .5), rgba(255, 180, 90, 0));
+  opacity: 0;
+}
+.k-d6-arch[data-pose="hover"] .k-arch-gem-glint { opacity: 1; }
+/* without the GPU: no convection, no sheen, no burst, no masks; the glow stands still */
+:is(.k-app, .deck):is([data-render="software"], [data-render="flat"]) :is(.k-arch-embers, .k-arch-sheen, .k-arch-burst) { display: none; }
+:is(.k-app, .deck):is([data-render="software"], [data-render="flat"]) .k-arch-mouth { -webkit-mask: none; mask: none; clip-path: inset(9% 0 0 round 46% 46% 0 0); }
+/* a game: no convection or sheen layers at all (they are still; this also drops their compositing) */
+:is(.k-app, .deck)[data-game-active] :is(.k-arch-embers, .k-arch-sheen) { visibility: hidden; }
+
+/* ---------------------------------------------------------------- Play: the bellows (pressed) */
+.k-d6-play { transition: filter .16s ease, transform var(--k-dur-xs) var(--k-out), box-shadow .18s ease; }
+.k-d6-play:is(:active, [data-draw]):not(:disabled) { transform: scale(.98); }
+
+/* ---------------------------------------------------------------- §3.2 the capsule pill and the gold diamond */
+:root[data-look="new"] .k-nav-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  width: var(--pw, 0px);
+  height: var(--ph, 36px);
+  transform: translate3d(var(--px, 0px), var(--py, 4px), 0);
+  border-radius: 32px;
+  background: linear-gradient(#69391f, #482817);
+  box-shadow: inset 0 0 0 1px rgba(251, 162, 99, .34), inset 0 1px rgba(255, 217, 175, .16);
+  contain: layout paint;
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 320ms var(--k-spring-soft), width 320ms var(--k-spring-soft), height 320ms var(--k-spring-soft), opacity var(--k-dur-s) var(--k-out);
+}
+:root[data-look="new"] .k-nav[data-has-active] > .k-nav-pill { opacity: 1; }
+/* the links keep only their colour: the pill is their background */
+:root[data-look="new"] .k-nav[data-pill] :is(.k-navb.on, .k-nl-tools-btn.on) { background: transparent; box-shadow: none; }
+:root[data-look="new"] .k-nav[data-pill] :is(.k-navb, .k-nl-tools-wrap) { z-index: 1; }
+:root[data-look="new"] .k-nav-dia { transition: transform 300ms var(--k-spring); }
+/* the first layout and a resize place them without travel */
+:root[data-look="new"] .k-nav[data-still] :is(.k-nav-pill, .k-nav-dia) { transition: none; }
+
+/* ---------------------------------------------------------------- popovers: Tools ▾, menus, Crucible, tasks */
+:root[data-look="new"] :is(.k-nl-tools-menu, .k-popover, .k-d6-crucible-pop, .k-tray-pop):not([data-leaving]) {
+  animation: k-pop-in 160ms var(--k-out) both;
+}
+:root[data-look="new"] .k-nl-tools-menu { transform-origin: top right; }
+:root[data-look="new"] .k-d6-crucible-pop { transform-origin: bottom center; --pop-dy: 4px; }
+:root[data-look="new"] .k-tray-pop { transform-origin: top right; }
+:root[data-look="new"] :is(.k-nl-tools-menu, .k-popover, .k-d6-crucible-pop, .k-tray-pop)[data-leaving] {
+  animation: k-pop-out 110ms var(--k-in) both;
+  pointer-events: none;
+}
+@keyframes k-pop-in {
+  from { opacity: 0; transform: translateY(var(--pop-dy, -4px)) scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes k-pop-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(var(--pop-dy, -4px)) scale(.96); }
+}
+/* the items follow, 14 ms apart (the first 8; ui/motion.ts staggerStyle sets --i) */
+:root[data-look="new"] :is(.k-nl-tools-menu, .k-popover):not([data-leaving]) .k-pop-item {
+  animation: k-pop-item 160ms var(--k-out) both;
+  animation-delay: calc(var(--i, 0) * 14ms);
+}
+@keyframes k-pop-item { from { opacity: 0; transform: translateY(-3px); } }
+/* an exit ghost (ui/motion.ts exitGhost) is a picture: it takes no pointer */
+.k-ghost { pointer-events: none !important; }
+
+/* ---------------------------------------------------------------- the Mods inspector */
+:root[data-look="new"] .k-d6-load .k-mod-detail:not(.k-ghost) { animation: k-insp-in 220ms var(--k-out) both; }
+@keyframes k-insp-in { from { opacity: 0; transform: translateX(24px); } }
+/* its top: a sentinel the IntersectionObserver watches (no scroll handlers); the head stays and lifts once scrolled */
+.k-mod-detail-top { position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; }
+:root[data-look="new"] .k-d6-load .k-mod-detail-head { position: sticky; top: 10px; z-index: 2; }
+:root[data-look="new"] .k-d6-load .k-mod-detail-head::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -10px calc(-1 * clamp(14px, 5cqw, 22px)) -12px;
+  background: #1d1714;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, .35);
+  opacity: 0;
+  transition: opacity 160ms var(--k-out);
+  pointer-events: none;
+}
+:root[data-look="new"] .k-d6-load .k-mod-detail[data-scrolled] .k-mod-detail-head::before { opacity: 1; }
+:is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) .k-mod-detail-head::before { box-shadow: 0 1px 0 var(--k-line); }
+
+/* ---------------------------------------------------------------- tactile switches (IconSwitch, ui/motion.ts switchFx) */
+:root[data-look="new"] .k-d6-load .k-mod-switch.on .k-mod-icon {
+  filter: grayscale(0) brightness(1) drop-shadow(0 0 6px rgba(255, 121, 36, .28));
+}
+:root[data-look="new"] .k-d6-load .k-mod-switch.off .k-mod-icon {
+  filter: grayscale(1) brightness(.85) drop-shadow(0 0 6px rgba(255, 121, 36, 0));
+}
+:root[data-look="new"] .k-d6-load .k-mod-switch .k-mod-icon {
+  transition: filter 200ms var(--k-out), opacity 200ms var(--k-out);
+}
+:root[data-look="new"] .k-mod-switch[data-fx="ignite"] .k-mod-icon { animation: k-sw-bounce 260ms var(--k-spring); }
+@keyframes k-sw-bounce {
+  0% { transform: scale(1); }
+  30% { transform: scale(.92); }
+  72% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+:root[data-look="new"] .k-mod-switch[data-fx]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+}
+/* the ember ring: out from the medallion, gone */
+:root[data-look="new"] .k-mod-switch[data-fx="ignite"]::after {
+  inset: -6px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 170, 80, 0) 54%, rgba(255, 146, 58, .9) 72%, rgba(255, 120, 40, 0) 100%);
+  animation: k-sw-ring 420ms var(--k-out);
+}
+@keyframes k-sw-ring {
+  from { opacity: .9; transform: scale(.6); }
+  to { opacity: 0; transform: scale(1.5); }
+}
+/* the quench: a 6 px wisp of steam rises off it */
+:root[data-look="new"] .k-mod-switch[data-fx="quench"]::after {
+  left: 50%;
+  top: 2px;
+  width: 6px;
+  height: 12px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(236, 226, 216, .75), rgba(236, 226, 216, 0));
+  animation: k-sw-steam 300ms var(--k-out);
+}
+@keyframes k-sw-steam {
+  from { opacity: .8; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-10px) scale(1.3, 1.5); }
+}
+
+/* ---------------------------------------------------------------- the command palette: spotlight and sliding bar */
+:root[data-look="new"] .k-cmd-backdrop:not([data-leaving]) { animation: k-cmd-fade 120ms var(--k-out) both; }
+:root[data-look="new"] .k-cmd-backdrop:not([data-leaving]) .k-palette-dialog { animation: k-cmd-in 160ms var(--k-out) both; }
+:root[data-look="new"] .k-cmd-backdrop[data-leaving] { animation: k-cmd-fade-out 100ms var(--k-in) both; pointer-events: none; }
+:root[data-look="new"] .k-cmd-backdrop[data-leaving] .k-palette-dialog { animation: k-cmd-out 100ms var(--k-in) both; }
+@keyframes k-cmd-fade { from { opacity: 0; } }
+@keyframes k-cmd-fade-out { to { opacity: 0; } }
+@keyframes k-cmd-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+@keyframes k-cmd-out { to { opacity: 0; transform: translateY(-4px) scale(.985); } }
+:root[data-look="new"] .k-cmd-list { position: relative; }
+:root[data-look="new"] .k-cmd-bar {
+  position: absolute;
+  left: 17px;
+  top: 0;
+  z-index: 1;
+  width: 2px;
+  height: var(--bh, 0px);
+  border-radius: 2px;
+  background: #ff853d;
+  box-shadow: 0 0 6px rgba(255, 133, 61, .55);
+  transform: translate3d(0, var(--by, 0px), 0);
+  transition: transform var(--k-dur-xs) var(--k-out), height var(--k-dur-xs) var(--k-out);
+  pointer-events: none;
+}
+:root[data-look="new"] .k-cmd-list[data-bar] .k-cmd-item.active::before { background: transparent; }
+:root[data-look="new"] .k-cmd-list:not([data-bar]) .k-cmd-bar { display: none; }
+:root[data-look="new"] .k-cmd-list[data-still] .k-cmd-bar { transition: none; }
+
+/* ---------------------------------------------------------------- §3.3 the step track and the tasks badge */
+/* a step that finishes: one gold glint (300 ms), then it stands still */
+:root[data-look="new"] .k-step.done > i::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 62%;
+  translate: 205% 0;
+  background: linear-gradient(90deg, rgba(255, 246, 214, 0), rgba(255, 246, 214, .8), rgba(255, 246, 214, 0));
+  animation: k-step-glint 300ms var(--k-out) 1 backwards;
+}
+@keyframes k-step-glint { from { translate: -125% 0; } to { translate: 205% 0; } }
+/* the header's count of running tasks pops when it changes (ui/TaskProgress.tsx keys it by the count) */
+.k-tray-count {
+  display: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--k-ember-500);
+  color: var(--k-text-on-ember, #170803);
+  font: 700 11.5px/18px var(--k-font-ui);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-look="new"] .k-tray-count { display: inline-block; animation: k-tray-pop 160ms var(--k-spring) backwards; }
+@keyframes k-tray-pop { from { transform: scale(.6); opacity: .4; } }

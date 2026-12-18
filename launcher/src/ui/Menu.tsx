@@ -5,6 +5,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type Keyboar
 import { createPortal } from "react-dom";
 import { IconButton, type ButtonSize, type ButtonVariant } from "./Button";
 import { COVERED } from "./Modal";
+import { staggerStyle, useExitGhost } from "./motion";
 
 export interface MenuItem {
   label: ReactNode;
@@ -74,7 +75,7 @@ export function Menu({ label, icon, items, align = "right", variant, size, butto
       const below = window.innerHeight - y - 16, above = y - 16;
       const flip = below < 240 && above > below;
       const right = x > window.innerWidth - 260;
-      setPlace({ position: "fixed", transformOrigin: `${right ? "right" : "left"} ${flip ? "bottom" : "top"}`, ...(right ? { right: Math.max(8, window.innerWidth - x) } : { left: x }), maxHeight: Math.max(120, flip ? above : below), overflowY: "auto",
+      setPlace({ position: "fixed", transformOrigin: `${right ? "right" : "left"} ${flip ? "bottom" : "top"}`, ...(flip ? { "--pop-dy": "4px" } as CSSProperties : {}), ...(right ? { right: Math.max(8, window.innerWidth - x) } : { left: x }), maxHeight: Math.max(120, flip ? above : below), overflowY: "auto",
         ...(flip ? { bottom: window.innerHeight - y } : { top: y }) });
       setOpen(true);
     };
@@ -88,11 +89,15 @@ export function Menu({ label, icon, items, align = "right", variant, size, butto
       const below = window.innerHeight - r.bottom - 22, above = r.top - 22;
       const flip = below < 240 && above > below;
       // never past the window's edge: a long list scrolls inside
+      // it grows out of the trigger's corner (33.12 R3), downwards, or upwards when it opens above
       setPlace({ position: "fixed", ...side, maxHeight: Math.max(120, flip ? above : below), overflowY: "auto",
+        transformOrigin: `${align === "right" ? "right" : "left"} ${flip ? "bottom" : "top"}`, ...(flip ? { "--pop-dy": "4px" } as CSSProperties : {}),
         ...(flip ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
     }
     setOpen((o) => !o);
   };
+  // closing: the list goes at once (focus back where it was), its picture fades out over 110 ms (Hearth Dusk)
+  useExitGhost(list, open);
   // a menu's keys: the arrows, Home and End move between the items that can act
   const move = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const items = [...(list.current?.querySelectorAll<HTMLElement>(".k-menu-item:not(:disabled)") ?? [])];
@@ -112,7 +117,8 @@ export function Menu({ label, icon, items, align = "right", variant, size, butto
           {(typeof items === "function" ? items() : items).map((it, i) => (
             <Fragment key={i}>
               {it.sep && i > 0 && <div className="k-menu-sep" role="separator" />}
-              <button type="button" role="menuitem" className={"k-menu-item" + (it.danger ? " danger" : "")} disabled={it.disabled} title={it.title}
+              <button type="button" role="menuitem" className={"k-menu-item k-pop-item" + (it.danger ? " danger" : "")} disabled={it.disabled} title={it.title}
+                style={staggerStyle(i)}
                 onClick={() => { setOpen(false); it.onSelect(); }}>
                 {it.icon}{it.label}
               </button>

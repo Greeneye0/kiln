@@ -22,6 +22,7 @@ import "./theme/festive.css";
 import "./theme/newLook.css";
 import "./theme/newLook-toasts.css";
 import "./theme/newLook-nav.css";
+import "./theme/newLook-motion.css";
 
 // Disable TanStack's own focus refetch so useRefetchOnFocus() (hooks.ts) owns the throttled 5s focus refresh without
 // triggering a duplicate burst of IPC calls on every window activation.

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FolderOpen, MoreHorizontal, Settings, X } from "lucide-react";
 import * as api from "../../api/commands";
 import { KIND_NAME, KIND_SHORT, KIND_TONE } from "../../api/kinds";
@@ -9,6 +9,7 @@ import { companionIssueNote, crossEngineNames, displayRows, rowLabel, type ModRo
 import { useNewLook } from "../../shell/newLook";
 import { availableUpdate, UpdateBadge } from "../../shell/modUpdates";
 import { Badge, Button, IconButton, Menu, toast, type MenuItem } from "../../ui";
+import { SwapFade, switchFx } from "../../ui/motion";
 import { extractModDetails, hostOfUrl, safeExternalUrl } from "./details";
 import type { FolderOffer } from "./openFolder";
 import { IntegrationDetails } from "./IntegrationDetails";
@@ -86,6 +87,29 @@ export function ModDetails({
     setChangelogOpen(newLook);
   }, [row.key, newLook]);
 
+  // (33.12 R3 §3.2) the head stays at the top and lifts off the page once the pane scrolls: a sentinel at the very top,
+  // watched by an IntersectionObserver (no scroll handler), marks the pane `data-scrolled` while it is out of view
+  const pane = useRef<HTMLElement>(null);
+  const top = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = pane.current;
+    const mark = top.current;
+    if (!newLook || !el || !mark || typeof IntersectionObserver !== "function") return;
+    const io = new IntersectionObserver(([e]) => el.toggleAttribute("data-scrolled", !e.isIntersecting), { root: el });
+    io.observe(mark);
+    return () => { io.disconnect(); el.removeAttribute("data-scrolled"); };
+  }, [newLook]);
+  // the medallion ignites or quenches when this mod is switched (here, on its row, or by "Turn on/off"), not when the
+  // pane moves to another mod
+  const medal = useRef<HTMLButtonElement>(null);
+  const toggleOn = actions?.toggle?.on;
+  const lastToggle = useRef({ key: row.key, on: toggleOn });
+  useEffect(() => {
+    const was = lastToggle.current;
+    lastToggle.current = { key: row.key, on: toggleOn };
+    if (was.key === row.key && toggleOn !== undefined && was.on !== undefined && was.on !== toggleOn) switchFx(medal.current, toggleOn);
+  }, [row.key, toggleOn]);
+
   const info = extractModDetails(row, updateStatus, nexusEnabled);
   const paired = row.pairedCompanion ?? null;
   const pairedInfo = paired ? extractModDetails(paired, companion?.updateStatus, nexusEnabled) : null;
@@ -137,12 +161,16 @@ export function ModDetails({
   const folderButtons = folders && (folders.open || folders.library || folders.gameFolder);
 
   return (
+    // switching mods crossfades the pane (140 ms out over 180 ms in; Hearth Dusk, where motion is allowed)
+    <SwapFade swapKey={row.key} target={pane}>
     <aside
+      ref={pane}
       id={MOD_DETAILS_ID}
       className="k-mod-detail"
       aria-label={t("mods.details.label", { name: displayTitle })}
       data-testid="mod-details"
       data-mod-key={row.key}>
+      {newLook && <i ref={top} className="k-mod-detail-top" aria-hidden />}
       <IconButton
         className="k-mod-detail-close"
         size="s"
@@ -157,7 +185,7 @@ export function ModDetails({
           // the lit medallion, as on the row; decorative here (33.12): "Turn on/off" below is the one switch a keyboard
           // and a screen reader meet, never two toggles for one action
           <button {...iconSwitchProps({ on: actions.toggle.on, name: displayTitle, onChange: () => actions.toggle!.onClick(), t })}
-            aria-hidden tabIndex={-1} data-testid="mod-details-medallion">
+            ref={medal} aria-hidden tabIndex={-1} data-testid="mod-details-medallion">
             <ModIcon kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} />
             <span className="k-mod-switch-mark" aria-hidden />
           </button>
@@ -492,5 +520,6 @@ export function ModDetails({
         </details>
       )}
     </aside>
+    </SwapFade>
   );
 }

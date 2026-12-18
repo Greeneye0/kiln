@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { onKilnEvent, taskCancel, taskList, type CookRun, type KilnError, type Task, type TaskId } from "../api/commands";
 import { t, useT } from "../i18n";
 import { IconButton } from "./Button";
+import { useExitGhost } from "./motion";
 import { toast } from "./Toast";
 
 interface Waiter { resolve: (r: unknown) => void; reject: (e: KilnError) => void }
@@ -225,6 +226,8 @@ export function TaskTray() {
   const runningIds = order.filter((id) => !finished(tasks[id]));
   const lead = runningIds.length ? tasks[runningIds[0]] : undefined;
   const step = useTaskStep(lead);
+  const pop = useRef<HTMLDivElement>(null);
+  useExitGhost(pop, open);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -240,10 +243,12 @@ export function TaskTray() {
       <button type="button" className={"k-tray-btn" + (lead ? "" : " idle")} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog"
         aria-label={lead ? t("ui.taskProgress.tasksLabel", { label }) : t("ui.taskProgress.tasks")} title={label}>
         <span className="k-sc">{label}</span>
+        {/* (33.12 R3 §3.3) Hearth Dusk's count of running tasks: keyed by the count, so it pops (160 ms) when it changes */}
+        {lead && <span className="k-tray-count" key={runningIds.length} aria-hidden>{runningIds.length}</span>}
         {lead && <StepTrack step={step} small />}
       </button>
       {open && (
-        <div className="k-tray-pop" role="dialog" aria-label={t("ui.taskProgress.tasks")}>
+        <div ref={pop} className="k-tray-pop" role="dialog" aria-label={t("ui.taskProgress.tasks")}>
           <div className="k-tray-head">
             <span className="k-panel-title">{t("ui.taskProgress.tasks")}</span>
             {order.length > runningIds.length && <button type="button" className="k-link" style={{ fontSize: 15 }} onClick={clearFinished}>{t("ui.taskProgress.clearFinished")}</button>}

@@ -25,6 +25,7 @@ import { detectGames, useDetect, useEnsureProfile, useInstallPrompt, useKilnInst
 import { setNewLook, useNewLook } from "../shell/newLook";
 import { ElapsedClock, clock, usePlayControl, type PlayControl } from "../shell/play";
 import { glimmerProps } from "../ui/motion";
+import { hearthPlayProps, type KilnArchHandle } from "../ui/KilnArch";
 import { RuntimeFailure } from "../shell/RuntimeFailure";
 import { updateGame } from "../shell/runtimeChange";
 import { applyKey, autoTried, gameBehind, type GameBehind } from "../shell/updateApply";
@@ -190,6 +191,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const t = useT();
   const qc = useQueryClient();
   const nav = useNavigate();
+  // the hearth's handle: Play's hover, press and launch click drive it without re-rendering the page
+  const archRef = useRef<KilnArchHandle>(null);
   const status = useGameStatus(game.id);
   const state = useLaunchState(game.id);
   const profiles = useProfiles();
@@ -373,7 +376,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                     </select>
                   </div>
                 )}
-                <KilnArch heat={archHeat} />
+                <KilnArch ref={archRef} heat={archHeat} />
                 <h1 className="k-d6-title" data-testid="game-build" title={buildTip(cb)}>Enshrouded</h1>
               </div>
 
@@ -408,8 +411,12 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                   className={"k-d6-play" + (ctl.running ? " running" : "") + (ctl.starting ? " starting" : "")}
                   disabled={!primaryAction}
                   data-testid="newlook-play-btn"
-                  onClick={() => primaryAction?.()}
-                  {...glimmerProps(!!primaryAction)}
+                  onClick={() => {
+                    // the hearth ignites in the click's own frame, before the launch's fire hold flushes (finite, 420 ms)
+                    if (isPlainPlay && primaryAction) archRef.current?.ignite();
+                    primaryAction?.();
+                  }}
+                  {...hearthPlayProps(archRef, !!primaryAction)}
                 >
                   {isPlainPlay && (
                     <svg className="k-d6-play-tri" width="16" height="18" viewBox="0 0 18 20" aria-hidden="true">
