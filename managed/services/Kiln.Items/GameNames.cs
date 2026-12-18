@@ -358,15 +358,12 @@ internal static class GameNames
 
     /// <summary><see cref="Preload"/> once per load of the game's data (a test's reset counts as a new one): an item name's first
     /// read starts both background reads together, the item list and the text table of the game's language, instead of the
-    /// text table only once the list is in (a second read later). Any thread; never waits. Since 0.2.0-dev.33.18 (kiln#322
-    /// follow-up, crypticjunk).</summary>
+    /// text table only once the list is in (a second read later). Any thread; never waits, and takes no lock once done (it
+    /// runs on every item name read). Since 0.2.0-dev.33.18 (kiln#322 follow-up, crypticjunk).</summary>
     internal static void PreloadOnce()
     {
-        lock (Gate)
-        {
-            if (_preloaded == _generation) return;
-            _preloaded = _generation;
-        }
+        var generation = Interlocked.Read(ref _generation);
+        if (Interlocked.Exchange(ref _preloaded, generation) == generation) return;
         Preload();
     }
 }
