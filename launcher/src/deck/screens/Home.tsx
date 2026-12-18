@@ -9,7 +9,7 @@ import { StoppedStartNotice } from "../../shell/StoppedStartNotice";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ProfileSummary } from "../../api/commands";
 import { ArrowRight, ArrowUp, BookOpen, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import * as api from "../../api/commands";
 import { GAME_POLL_MS, invalidateGame, qk, showActive, useGame, useGameStatus, useLaunchState, useNexusEnabled, usePoll, useProfiles, useRuntimeChanges } from "../../api/hooks";
@@ -37,6 +37,7 @@ import { FindGameDialog, InstallDialog, PlayOnceDialog, ProfileDialog } from "..
 import { DeckButton, Dialog, Row, Screen, Word } from "../ui";
 import { bootLine, kilnLabel } from "../status";
 import { deckFire } from "../Fire";
+import { archHeat, HEARTH_POSE, hearthHeat, igniteHearth } from "../deckMotion";
 import type { Heat } from "../../shell/Stage";
 import type { DeckAction } from "../layers";
 import { useT } from "../../i18n";
@@ -48,6 +49,36 @@ import { useCrucibleOn } from "../../crucible/state";
 import CRUCIBLE_MARK from "../../assets/crucible/mark-128.png";
 
 type Open = null | "install" | "update" | "once" | "find" | "share" | "code" | "export" | "profile" | "modpacks";
+
+/** (33.12 Round 3) The Deck hearth: KilnArch at Home's heat, warmed to "hover" while Play has the focus and would act
+ *  (deckMotion.ts hearthHeat), over a compositor-only glow layer posed per heat (HEARTH_POSE; deck.css .deck-hearth).
+ *  The focus is this component's own state: moving the focus re-renders the hearth alone, never Home. */
+const DeckHearth = memo(function DeckHearth({ heat, ready }: { heat: Heat; ready: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [playFocused, setPlayFocused] = useState(false);
+  useEffect(() => {
+    const card = ref.current?.closest(".deck-d6-command");
+    if (!card) return;
+    const check = () => {
+      const a = document.activeElement;
+      setPlayFocused(!!a && card.contains(a) && a.matches('[data-deck-id="mouth"]'));
+    };
+    check();
+    card.addEventListener("focusin", check);
+    card.addEventListener("focusout", check);
+    return () => { card.removeEventListener("focusin", check); card.removeEventListener("focusout", check); };
+  }, []);
+  const h = hearthHeat(heat, playFocused, ready);
+  const pose = HEARTH_POSE[h];
+  return (
+    <>
+      <KilnArch heat={archHeat(h)} className={h === "hover" ? "heat-hover" : undefined} />
+      <div ref={ref} className="deck-hearth" data-heat={h} data-testid="deck-hearth" aria-hidden>
+        <div className="deck-hearth-glow" style={{ "--hg-o": pose.opacity, "--hg-s": pose.scale } as CSSProperties} />
+      </div>
+    </>
+  );
+});
 
 export default function Home() {
   const t = useT();
@@ -267,7 +298,7 @@ export default function Home() {
         <div className={setup ? "deck-d6-grid setup" : "deck-d6-grid"}>
           <section className="deck-d6-card deck-d6-command">
             <div className="deck-d6-hero">
-              <KilnArch heat={heat} />
+              <DeckHearth heat={heat} ready={!!act} />
               <h1 className="deck-name">Enshrouded</h1>
             </div>
 
@@ -281,7 +312,11 @@ export default function Home() {
               className={"deck-d6-play" + (ctl.running ? " running" : "") + (ctl.starting ? " starting" : "") + (!act ? " parked" : "")}
               disabled={playDisabled && !loading && !looking && v.phase !== "none"}
               aria-disabled={!act || undefined}
-              onClick={() => act?.()}
+              onClick={(e) => {
+                // the bellows' breath starts in this click, before the start holds the game's fire (deckMotion.ts)
+                if (isPlainPlay) igniteHearth(e.currentTarget.closest(".deck-d6-command")?.querySelector(".deck-hearth-glow"));
+                act?.();
+              }}
               data-deck-autofocus=""
               data-deck-id="mouth"
               data-deck-a={act ? word : undefined}
@@ -306,6 +341,9 @@ export default function Home() {
               <div className="deck-d6-profiles" role="group" aria-label={t("profilesSettings.title")} data-testid="deck-profile">
                 {visibleProfiles.map((p) => {
                   const active = p.id === mods.profileId;
+                  // (33.12 Round 3) mid-game the other profiles stay on the pad's path, parked: A shakes them (DeckApp
+                  // press) instead of the focus skipping them without a word
+                  const parked = !active && profileBlocked;
                   return (
                     <button
                       key={p.id}
@@ -314,8 +352,8 @@ export default function Home() {
                       aria-pressed={active}
                       title={p.name}
                       data-deck-id={`profile-${p.id}`}
-                      data-deck-a={active ? t("deck.shared.change") : t("profilesSettings.load")}
-                      disabled={!active && profileBlocked}
+                      data-deck-a={parked ? "-" : active ? t("deck.shared.change") : t("profilesSettings.load")}
+                      aria-disabled={parked || undefined}
                       onFocus={() => setFocusModKey(null)}
                       onClick={() => {
                         if (active) setOpen("profile");
