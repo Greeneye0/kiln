@@ -585,7 +585,7 @@ public sealed unsafe partial class WidgetsTests : IDisposable
     {
         var c = Constants();
         string[] results = ["CLICKED", "CHANGED", "HOVERED", "FOCUSED", "ACTIVE", "GESTURE_BEGIN", "GESTURE_END", "SUBMITTED", "CANCELLED"];
-        string[] flags = ["DISABLED", "ERROR", "DEFAULT_FOCUS", "SELECTED", "COMPACT", "INLINE", "NO_FIND_KEYS"];
+        string[] flags = ["DISABLED", "ERROR", "DEFAULT_FOCUS", "SELECTED", "COMPACT", "INLINE", "NO_FIND_KEYS", "REPEAT", "NUDGE"];
         Assert.Equal(results.Length + flags.Length, c.Keys.Count(k => k.StartsWith("KILN_UI_W_", StringComparison.Ordinal)));
         foreach (var r in results) Assert.Equal(c["KILN_UI_W_" + r], (uint)Enum.Parse<UiWidgetResult>(Pascal(r)));
         Assert.Equal(results.Length, Enum.GetValues<UiWidgetResult>().Length - 1);
@@ -647,6 +647,9 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         _answer = WidgetsNative.Clicked;
         Assert.True(_ui.ActionButton("Undo", UiButtonKind.Secondary, new() { Disabled = true, DefaultFocus = true, Compact = true }));
         Assert.Equal("button Undo|Undo|1|0|21|", Last);  // DISABLED | DEFAULT_FOCUS | COMPACT
+        // a held - / + stepper (0.2.0-dev.33.18): REPEAT, and every press or repeat the native side answers is a click
+        Assert.True(_ui.ActionButton("+##count", UiButtonKind.Secondary, new() { Repeat = true, Width = 48 }));
+        Assert.Equal("button +##count|+|1|48|128|", Last);
     }
 
     [Fact]
@@ -658,6 +661,9 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         Assert.Equal(WidgetsNative.FError, new UiWidgetOptions { Error = "x" }.Flags);
         Assert.Equal(0u, new UiWidgetOptions { Error = "" }.Flags);
         Assert.Equal(WidgetsNative.FSelected | WidgetsNative.FNoFindKeys, new UiWidgetOptions { Selected = true, NoFindKeys = true }.Flags);
+        Assert.Equal(WidgetsNative.FRepeat, new UiWidgetOptions { Repeat = true }.Flags);
+        Assert.Equal(WidgetsNative.FNudge, new UiWidgetOptions { NudgeButtons = true }.Flags);
+        Assert.Equal(1u << 7 | 1u << 8 | WidgetsNative.FCompact, new UiWidgetOptions { Repeat = true, NudgeButtons = true, Compact = true }.Flags);
     }
 
     [Fact]
@@ -701,6 +707,12 @@ public sealed unsafe partial class WidgetsTests : IDisposable
         Assert.False(_ui.ValueSlider("Range", ref v, 1, 100));
         Assert.Equal(0.75f, v);
         Assert.Equal("slider Range|Range|0.75|1|100|0||0|", Last);
+        // - / + buttons at the track's ends (0.2.0-dev.33.18): NUDGE; a step they make is a change as any other
+        _setFloat = 0.8f;
+        _answer = WidgetsNative.Changed | WidgetsNative.Active | WidgetsNative.GestureBegin;
+        Assert.True(_ui.ValueSlider("Volume##ui", ref v, 0, 1, 0.05f, "", new() { NudgeButtons = true }));
+        Assert.Equal(0.8f, v);
+        Assert.Equal("slider Volume##ui|Volume|0.75|0|1|0.05||256|", Last);
     }
 
     [Theory]

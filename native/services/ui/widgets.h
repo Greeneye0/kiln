@@ -25,6 +25,9 @@ const KilnUiWidgetsApi* widgets_table();
 // A scroll region moved now (a list that scrolls by itself, not by its ImGui window's scroll; region: its ImGui id): the
 // slider wheel rule waits 200 ms after it. Windows' own scrolling is seen without this. Render thread.
 void widgets_note_scroll(uint32_t region);
+// The overlay frame's end (ui.cpp, after every window and callback, before ImGui::Render): a slider that held the mouse
+// wheel and was not drawn this frame nor the last lets go of it (slider_wheel.h frame_end). Render thread.
+void widgets_frame_end();
 
 // The offline harness's plate-13 states: the next widget drawn as if hovered, pressed or focused, and (open) a drop-down
 // with its list in place, without input or sounds. Render thread; reset after that widget.

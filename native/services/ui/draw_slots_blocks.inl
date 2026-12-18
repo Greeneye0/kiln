@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui.blocks v1 drawing slots (kiln_ui_blocks.h): controlled tabs and trees, the last item's edit state and a text
-// field with Kiln's own flags, for the richer UI blocks (dossier 09); masked fields (KUI_INPUT_PASSWORD, mod API 0.2.30). Included by draw_slots.h inside its namespace;
+// field with Kiln's own flags, for the richer UI blocks (dossier 09); masked fields (KUI_INPUT_PASSWORD, mod API 0.2.30);
+// a repeating button (button_ex, 0.2.0-dev.33.18). Included by draw_slots.h inside its namespace;
 // plain Dear ImGui calls. Kiln's flag values are mapped to ImGui's by name, never passed through.
 
 bool KILN_CALL t_begin_tab_item_ex(KilnStr l, uint32_t flags) {
@@ -72,3 +73,13 @@ bool KILN_CALL t_input_text_ex(KilnStr l, char* buf, size_t cap, uint32_t flags,
     return ImGui::InputText(label, buf, cap, f);
 }
 uint32_t KILN_CALL t_input_flags() { return KUI_INPUT_ENTER_RETURNS | KUI_INPUT_READ_ONLY | KUI_INPUT_MULTILINE | KUI_INPUT_PASSWORD; }
+// button_ex (0.2.0-dev.33.18): kiln.ui's button, with Dear ImGui's repeat mode for KUI_BUTTON_REPEAT (a - / + stepper
+// held with the mouse, or with Space / A while it has the focus). The flag is pushed for this item only.
+bool KILN_CALL t_button_ex(KilnStr l, float w, float h, uint32_t flags) {
+    IN_FRAME(false);
+    const bool repeat = (flags & KUI_BUTTON_REPEAT) != 0;
+    if (repeat) ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+    const bool pressed = ImGui::Button(z(l), ImVec2(w, h));
+    if (repeat) ImGui::PopItemFlag();
+    return pressed;
+}

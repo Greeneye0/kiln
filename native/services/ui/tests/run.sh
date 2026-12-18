@@ -373,6 +373,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,unde
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined \
     -I"$here/../../../core/abi" -I"$imgui" "$here/blocks_slots_test.cpp" "${objs[@]}" -o "$out/blocks_slots_test"
 "$out/blocks_slots_test"
+# a slider's mouse wheel against Dear ImGui's own wheel: the lock-in, the owner's scrolled-past rule (slider_wheel.h)
+bash "$here/wheel_lock_test.sh"
 # the looks: the game's colours through reflection, the player's look, themes, mod fonts (style.cpp, look_palette.h, font_budget.h)
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -pthread -fsanitize=address,undefined \
     -I"$here/stubs" -I"$here/.." -I"$here/../../../core/abi" -I"$imgui" -I"$here/../../../third_party" \

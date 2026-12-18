@@ -15,8 +15,9 @@ When a player has ShroudForge installed, the same adapter can drive the player's
 and a missing or broken copy falls back to the bundled one. Kiln's own `kiln-shroudforge.dll` stays MIT. Sections 5,
 7 and 10 describe the result.
 
-**Current pin.** 0.2.0-dev.32.9 bundles ShroudForge 1.8.2 (unchanged since 0.2.0-dev.32.8) with every Kiln patch kept; the
-adapter accepts 1.7.8 to 1.8.2. The pins of earlier releases follow as history.
+**Current pin.** 0.2.0-dev.33.18 bundles ShroudForge 1.8.5 with every Kiln patch kept; the adapter accepts 1.7.8 to
+1.8.5 bundled, and an installed ShroudForge from 1.7.8 to 1.8.4 (1.8.5 and newer keep their runtime inside their own
+`dbghelp.dll`: section 11b). The pins of earlier releases follow as history.
 
 ## Pin history
 
@@ -73,7 +74,14 @@ profiles for client 27410447 and dedicated server 27410843 are identical to the 
 0.2.0-dev.33.15 pins `b201e058` (on `6e5e56a6`, profiles unchanged): only SF's Updater counts as an installation when the
 outdated working backups are set aside after a game update, so a leftover `shroudforge-runtime.dll` no longer keeps them
 (KR-GDZD, KR-9ADC: "After a game update, without SF's Updater" in section 5), and a mod's
-ShroudForge release requirement is checked against the running runtime's release (KR-PA47: section 11a).
+ShroudForge release requirement is checked against the running runtime's release (KR-PA47: section 11a). Kiln
+0.2.0-dev.33.18 bundles upstream ShroudForge 1.8.5 (`v1.8.5-build.49872768295`, `c914d54f`, upstream's latest release;
+1.8.6 and 1.9.0 had only dev builds), merged into the fork's `kiln` branch on `b201e058`: fork commits `928c3a0b`
+(the merge) to `3e094b30` (the review's: `d5a1d895`, no Updater asked from inside the game while its post-install
+steps are pending, section 11b; `3e094b30`, `kiln/build.sh` builds again into a folder another checkout built). Every
+Kiln patch kept; runtime ABI 12 and the bootstrap exports unchanged; Kiln still ships `shroudforge-runtime.dll` and
+`kfc-runtime.dll`, now built from upstream's static parts. Section 11b lists what 1.8.5 changes next to Kiln (KR-PA47:
+mods that need ShroudForge 1.8.5).
 
 ## 1. How ShroudForge loads (source facts)
 
@@ -570,9 +578,10 @@ raised through a real Lua call), `plan_mod_load_order.rs` (1) and `read_configur
 The runtime choice comes first. **Bundled**: `kiln/plugins/shroudforge/`, the default. **Installed**: `<game>/shroudforge/`,
 used when `kiln.json` has `"shroudforge": {"useInstalled": true}` (the launcher Settings toggle "Use my installed
 ShroudForge"; env `KILN_SHROUDFORGE_RUNTIME=installed|bundled` overrides). It logs which one runs
-(`ShroudForge runtime: bundled 1.8.2 kiln.<commit> from ...` since dev.30). When both are present it says how to switch. A chosen
+(`ShroudForge runtime: bundled 1.8.5 kiln.<commit> from ...` since dev.30). When both are present it says how to switch. A chosen
 runtime that is missing, unsafe, fails to load, has an unsupported version or lacks compatible exports falls back to
-the other one with a warning. Supported unversioned bootstrap contracts are SF 1.7.8, 1.7.9, 1.8.0, 1.8.1 and 1.8.2; the native DLL must
+the other one with a warning. Supported unversioned bootstrap contracts are SF 1.7.8, 1.7.9, 1.8.0, 1.8.1, 1.8.2, 1.8.3, 1.8.4 and 1.8.5 (an
+installed copy only up to 1.8.4: section 11b); the native DLL must
 provide all five required exports and ABI 12. Missing `version.json` is incompatible. The runtime directory and its
 children cannot be reparse points; ancestors above that authorized root are the player's Steam/Wine layout and are
 not judged. Resolved paths must stay inside the root; Wine file links are excluded by the installer. When loading either
@@ -1657,6 +1666,76 @@ what each kept: the fork's `kiln/UPSTREAM-PATCHES.md`.
 - **Modpacks** in the mods folder (`mods/<pack>/modpack.json`, with the pack's mods inside that folder): ShroudForge loads
   their mods. Kiln's launcher lists `mods/<id>/` only, so it does not show them. Kiln never installs such packs; only
   ShroudForge's own app does.
+
+## 11b. ShroudForge 1.8.5 next to Kiln (0.2.0-dev.33.18)
+
+What upstream 1.8.3 to 1.8.5 change that touches Kiln, checked when the bundled runtime moved to 1.8.5 (KR-PA47: mods
+that need ShroudForge 1.8.5 or newer). Upstream added 22 commits since 1.8.2. The merge's conflicts and the fork's
+edits: the fork's `kiln/UPSTREAM-PATCHES.md` and `kiln/README.md` ("Merging upstream").
+
+- **One entry DLL.** 1.8.5 links its dbghelp proxy, its bootstrap, the Rust runtime and the native runtime into one
+  `dbghelp.dll` in the game folder, with exports from a generated `.def`; `winmm.dll` and `dinput8.dll` are no longer
+  ShroudForge's. Kiln's bundle keeps its two DLLs in `kiln/plugins/shroudforge/`: the fork's `kiln/build.sh` builds the
+  Rust runtime as a `cdylib` and links the native runtime's objects into `kfc-runtime.dll`, then checks both export
+  tables. The exports are 1.8.2's plus upstream's new optional ones, which the adapter does not use; the imports are
+  unchanged (`shroudforge-runtime.dll`: `version.dll`, `winmm.dll` and system DLLs; `kfc-runtime.dll`: `bcrypt.dll`,
+  `kernel32.dll`), and the Zydis licence resources are still in `kfc-runtime.dll`.
+- **Where the runtime finds the native runtime.** Upstream's Rust code looks for the `KfcRuntime*` functions in
+  `GetModuleHandleW("dbghelp.dll")` (the game-runtime bridge, building input, the Steam transport, the runtime health
+  snapshot). In a game that runs Kiln that is Windows' own `dbghelp.dll`, so every live game call of a ShroudForge mod
+  would have answered `missing-export:KfcRuntimeAbi` for the whole session. The fork's Kiln layer asks the module that
+  exports `KfcRuntimeAbi`: its own module (upstream's `dbghelp.dll`), otherwise `kfc-runtime.dll`
+  (`shroudforge_loader_config::kiln_native_runtime`); the profile discovery log sink does the same. Wine test:
+  `kiln_native_runtime_tests` with the built `kfc-runtime.dll`.
+- **An installed ShroudForge 1.8.5 or newer can't be driven.** Its runtime lives in its own `dbghelp.dll`: there is no
+  `shroudforge-runtime.dll` to load, and its bootstrap starts the runtime itself when the game loads that DLL. The adapter
+  (`src/contract.h` `runtime_in_dbghelp`: `version.json` MAJOR.MINOR.PATCH 1.8.5 or newer) never loads an installed copy
+  of that version, chosen or as a fallback. With "Use my installed ShroudForge" on, kiln.log says `"Use my installed
+  ShroudForge" is on, but the installed ShroudForge 1.8.5 keeps its runtime inside its own dbghelp.dll, which Kiln can't
+  drive: using Kiln's bundled ShroudForge runtime`; with it off, one info line says the same. A `shroudforge-runtime.dll`
+  in such a folder was left there by an older release (a player's report of 2026-12-18: a 2026-11-05 DLL beside
+  `version.json` 1.8.5). Before this release the adapter accepted no version past 1.8.2, so it refused that copy as
+  unsupported; now that it accepts 1.8.5 for its own bundle, the check above keeps an installed one out. When the game
+  itself loads ShroudForge's `dbghelp.dll` (Steam launch options, a `dbghelp` DLL override), ShroudForge runs itself and
+  Kiln steps aside as before (a module exporting `ShroudforgeStop`; `run.py` `menu-self-hosted`). With no bundled
+  runtime either, the status (`not-installed`) and kiln.log say the installed copy keeps its runtime in its
+  `dbghelp.dll`, not that ShroudForge is not installed. Tests: `run.py` `installed-185-chosen`, `installed-185-beside`,
+  `installed-185-no-fallback`, `installed-185-alone`, `installed-185-only`, `installed-184-chosen`;
+  `tests/early_test.cpp`.
+- **Game profiles.** All of the fork's profiles are upstream's files byte for byte now. Upstream published its own
+  profiles for the builds Kiln had ported (client 27093864 and 27234833, server 27054986, 27094742 and 27235125; 1.8.4
+  took Kiln's two 27054986 values): every value equals Kiln's copy in `sigdb/engine`, only the provenance notes differ,
+  and packaging still overlays Kiln's copies (`tools/package/stage.sh`). Client 27410447 and server 27410843 are
+  identical to `sigdb/engine`'s. The bundled catalog now also has 27234833 and 27235125, which the 1.8.2 fork lacked.
+- **DirectInput chain providers.** A ShroudForge package's native DLL in the DirectInput start mode needs
+  `ShroudforgeSetDinput8Provider` from the chain host: up to 1.8.4 in the game folder's `dinput8.dll`, since 1.8.5 in
+  its `dbghelp.dll`. Kiln's `dinput8.dll` never exported it, so under Kiln such a DLL did not load before either; only
+  the message changed ("Install the matching ShroudForge dbghelp.dll"). Native DLLs in the ordinary mode load as before.
+- **The Updater's legacy DLL migration.** After every install, ShroudForge 1.8.5's Updater runs
+  `migration.legacy-shroudforge-dlls`: it waits until no Enshrouded process of the game folder runs, then moves
+  `winmm.dll`, `dinput8.dll`, `shroudforge/shroudforge-runtime.dll` and `shroudforge/kfc-runtime.dll` to its recycle bin
+  when one of its two latest update records lists the path (by name, not by content). Its install step does the same
+  with the paths the installed release listed (`obsolete_managed_paths`). Kiln's bundle has no Updater and links none
+  of its code. A player's own ShroudForge Updater (1.8.5 or newer) in the same game folder does this when it installs
+  ShroudForge: if an older ShroudForge's record lists its own `dinput8.dll`, the `dinput8.dll` there (Kiln's loader)
+  goes to ShroudForge's recycle bin and Kiln does not start until it is put back. Kiln can't stop that program; the
+  launcher's Runtime page lists the missing `dinput8.dll` (`kiln_manage::install::missing_files`) and its Repair puts it
+  back, though its hint names an antivirus as the likely cause. The bundled runtime used to ask that Updater
+  for its post-install steps at every start, so with those steps still pending (the Updater's own run right after the
+  install failed or was put off) the game start waited for the Updater, the Updater for the game, and once the game was
+  ended `dinput8.dll` could go. Since 0.2.0-dev.33.18 (fork `d5a1d895`) the runtime's start does not ask an Updater
+  whose post-install steps are pending (`shroudforge_loader_config::kiln_updater`: state.json's `updates` names an
+  installed release that `update-queue.json`'s `lastAfterInstall` does not): it runs its own migration instead and
+  ShroudForge's log, mirrored in kiln.log, warns "ShroudForge's Updater has not finished installing ShroudForge ...
+  Open ShroudForge's Updater once with the game closed to finish them"; the Updater's controller is not started, and
+  outdated working backups after a game update are set aside as without an Updater. Fork tests (host and Wine); not
+  seen in a real game.
+- **Helpers.** `shroudforge.exe` and its `--module-ui`, `--world-editor-ui`, `--debug-console` and `--keyboard-input`
+  arguments are unchanged. The runtime's own start of the keyboard helper now sets `__COMPAT_LAYER` to `RunAsInvoker`
+  (the fork's `invoker_compat_layers`), as the adapter does for its helper starts (error 740, 0.2.0-dev.33.17).
+- **EML v1 Lua packages.** Nothing from 1.8.3 to 1.8.5 changes how ShroudForge starts them: they still run in the
+  startup asset pass only, never as runtime mods, so `Runtime mod initialized` lines name only ShroudForge's own runtime
+  mods. (1.8.6, dev builds only so far, does not change that either.)
 
 ## 12. Kiln's interpreter (kiln mode): the release hold and its guided checks
 

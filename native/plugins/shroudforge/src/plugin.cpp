@@ -1175,6 +1175,16 @@ void KILN_CALL on_ready(void*) {
         return finish("off", why);
     }
     if (!bundled.present && !installed.present) {
+        // an installed ShroudForge 1.8.5 or newer has no shroudforge-runtime.dll (its runtime is in its dbghelp.dll,
+        // contract.h runtime_in_dbghelp): it is installed, but not a runtime Kiln can host (0.2.0-dev.33.18)
+        if (runtime_in_dbghelp(installed.version)) {
+            const std::string why = "Kiln's bundled ShroudForge runtime is not installed (kiln/plugins/shroudforge/), and "
+                                    "the installed ShroudForge " + installed.version + " keeps its runtime inside its "
+                                    "own dbghelp.dll, which Kiln can't drive";
+            logf(KILN_LOG_INFO, "no ShroudForge runtime to host: %s", why.c_str());
+            if (g_play_once) play_once_not_run("no ShroudForge runtime Kiln can host is installed");
+            return finish("not-installed", "no ShroudForge runtime to host: " + why);
+        }
         logf(KILN_LOG_INFO, "no ShroudForge runtime: neither Kiln's bundled one (kiln/plugins/shroudforge/) nor an "
                             "installed ShroudForge (shroudforge/): nothing to host");
         if (g_play_once) play_once_not_run("no ShroudForge runtime is installed");
@@ -1204,30 +1214,43 @@ void KILN_CALL on_ready(void*) {
         set_status("hostingReason", reason);
         logf(KILN_LOG_INFO, "Hosting ShroudForge: %s", reason.c_str());
     }
-    // order of attempts: the chosen one, then the other as a fallback
+    // order of attempts: the chosen one, then the other as a fallback. An installed ShroudForge of 1.8.5 or newer keeps
+    // its runtime inside its own dbghelp.dll (contract.h runtime_in_dbghelp): never one to load, whatever
+    // shroudforge-runtime.dll an older release left in its folder (0.2.0-dev.33.18).
     std::vector<Candidate*> order;
+    std::string last_error;
+    const bool installed_in_dbghelp = runtime_in_dbghelp(installed.version);
+    const std::string in_dbghelp = "the installed ShroudForge " + installed.version + " keeps its runtime inside its "
+                                   "own dbghelp.dll, which Kiln can't drive";
+    if (installed_in_dbghelp && installed.present) last_error = in_dbghelp + " (its shroudforge-runtime.dll is left from "
+                                                                            "an older ShroudForge)";
     if (use_installed) {
-        if (installed.present) order.push_back(&installed);
+        if (installed.present && !installed_in_dbghelp) order.push_back(&installed);
+        else if (installed_in_dbghelp)
+            logf(KILN_LOG_WARN, "\"Use my installed ShroudForge\" is on, but %s: using Kiln's bundled ShroudForge runtime",
+                 in_dbghelp.c_str());
         else logf(KILN_LOG_WARN, "\"Use my installed ShroudForge\" is on, but no ShroudForge is installed in this game "
                                  "folder: using Kiln's bundled ShroudForge runtime");
         if (bundled.present) order.push_back(&bundled);
     } else {
         if (bundled.present) order.push_back(&bundled);
-        else if (installed.present) {
+        else if (installed.present && !installed_in_dbghelp) {
             logf(KILN_LOG_WARN, "Kiln's bundled ShroudForge runtime is not installed (kiln/plugins/shroudforge/): using "
                                 "the installed ShroudForge %s", installed.version.c_str());
             order.push_back(&installed);
         }
-        if (installed.present && bundled.present) {
+        if (installed.present && bundled.present && !installed_in_dbghelp) {
             order.push_back(&installed);
             logf(KILN_LOG_INFO, "an installed ShroudForge %s is here too; Kiln uses its bundled runtime (switch: launcher "
                                 "Settings \"Use my installed ShroudForge\", kiln.json shroudforge.useInstalled)",
                  installed.version.c_str());
+        } else if (installed_in_dbghelp && bundled.present) {
+            logf(KILN_LOG_INFO, "an installed ShroudForge %s is here too; Kiln uses its bundled runtime (%s)",
+                 installed.version.c_str(), in_dbghelp.c_str());
         }
     }
     PrepareStartup prepare = nullptr;
     Candidate* chosen = nullptr;
-    std::string last_error;
     // the game build check (profile_gate.h): each runtime reads ShroudForge's runtime folder, the bundled one Kiln's
     // bundled profiles/ too (seed_profiles copies them there)
     const profile_gate::Image image = running_image();
@@ -1263,7 +1286,8 @@ void KILN_CALL on_ready(void*) {
             logf(KILN_LOG_INFO, "ShroudForge profile for this game build: %s (%s)", verdict.profile_id.c_str(),
                  to_utf8(verdict.file.wstring()).c_str());
         }
-        if (!supported_version(c->version) || !safe_path(c->dir / L"kfc-runtime.dll", c->dir)) {
+        if (!(c == &installed ? installed_runtime_supported(c->version) : supported_version(c->version)) ||
+            !safe_path(c->dir / L"kfc-runtime.dll", c->dir)) {
             last_error = c->name + " runtime has an unsupported/missing version or unsafe DLL path";
             logf(KILN_LOG_WARN, "%s", last_error.c_str());
             continue;

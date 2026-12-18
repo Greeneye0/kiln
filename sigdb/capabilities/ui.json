@@ -417,8 +417,8 @@
         ]
       },
       "evidence": [
-        "native/services/ui/ui.cpp:1021",
-        "native/services/ui/ui.cpp:1121-1123",
+        "native/services/ui/ui.cpp:1024",
+        "native/services/ui/ui.cpp:1124-1126",
         "native/services/ui/owner_retire.cpp:35-40",
         "native/services/ui/hud_panels.h:31-38",
         "native/core/src/api.cpp:419-422",
@@ -495,11 +495,11 @@
       "writes": [
         {
           "what": "Kiln.Blocks' UI blocks drawn in game windows",
-          "at": "native/core/abi/services/kiln_ui_blocks.h:32"
+          "at": "native/core/abi/services/kiln_ui_blocks.h:40"
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_ui_blocks.h:32"
+        "native/core/abi/services/kiln_ui_blocks.h:40"
       ],
       "confidence": "guess",
       "note": "Kiln.Blocks' UI blocks drawn in game windows"
@@ -784,7 +784,7 @@
       },
       "evidence": [
         "native/core/abi/services/kiln_ui_hudpanels.h:51-65",
-        "native/services/ui/ui.cpp:1122-1124",
+        "native/services/ui/ui.cpp:1125-1127",
         "native/services/ui/hud_panels.h:62-69",
         "managed/services/Kiln.Ui/UiHudNativePanels.cs:176-188",
         "native/services/ui/game.cpp:824-830"

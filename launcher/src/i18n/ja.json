@@ -7687,7 +7687,7 @@
       },
       "about": {
         "hosted": "Kiln に付属する ShroudForge です。",
-        "installed": "ゲームの shroudforge フォルダーにある ShroudForge です。",
+        "installed": "ゲームの shroudforge フォルダーにある ShroudForge です（1.8.4 以前）。1.8.5 以降が入っている場合は、代わりに Kiln 同梱の ShroudForge が動きます。",
         "kiln": "Kiln が ShroudForge MOD を自分で動かします。完全に動かせない MOD は、プレイ前に理由付きでスキップされます。"
       },
       "none": "ShroudForge なし",

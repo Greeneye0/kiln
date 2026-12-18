@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // UiDraw's calls over kiln.ui.blocks (kiln_ui_blocks.h, 0.2.0-dev.31): a tab selected from code (BeginControlledTab), a
-// tree node's open state set from code, the edit state of the widget drawn last and a text field with Kiln's own flags
-// (TextField). New names, not overloads: BeginTab and InputText keep their dev.26 shapes (Kiln.Contract.Tests). The
-// richer UI blocks (Kiln.Blocks) draw with them; mods may too. On a Kiln without the table they fall back to the plain calls.
+// tree node's open state set from code, the edit state of the widget drawn last (LastItemState, ItemActive), a text field
+// with Kiln's own flags (TextField) and a button that repeats while held (RepeatButton, 0.2.0-dev.33.18). New names, not
+// overloads: BeginTab and InputText keep their dev.26 shapes (Kiln.Contract.Tests). The richer UI blocks (Kiln.Blocks) draw with them; mods may too. On a Kiln without the table they fall back to the plain calls.
 using System.Text;
 
 namespace Kiln;
@@ -44,6 +44,7 @@ public sealed unsafe partial class UiDraw
 {
     private const uint TabSelect = 1, ItemOpenAlways = 0;
     private const uint KInputEnter = 1, KInputReadOnly = 2, KInputMultiline = 4, KInputPassword = 8;
+    private const uint KButtonRepeat = 1;
 
     /// <summary>This Kiln's kiln-ui.dll masks a text field (kiln.ui.blocks' input_flags has KUI_INPUT_PASSWORD). Without
     /// it a masked field is never drawn (an older table would show the text in clear).</summary>
@@ -86,6 +87,27 @@ public sealed unsafe partial class UiDraw
             var b = UiNative.Blocks;
             return b == null ? UiItemState.None : (UiItemState)b->ItemState();
         }
+    }
+
+    /// <summary>The widget drawn last is in use right now: a button held down (by the mouse, or Space / A / Cross while it
+    /// has the focus), a slider being dragged, a text field being typed in. Read it right after the widget, as
+    /// <see cref="ItemHovered"/>: <c>ui.Button("+"); if (ui.ItemActive) ...</c>. <see cref="RepeatButton"/> repeats a held
+    /// button for you. False on a Kiln without kiln.ui.blocks. Since 0.2.0-dev.33.18.</summary>
+    public bool ItemActive => (LastItemState & UiItemState.Active) != 0;
+
+    /// <summary>
+    /// A button (as <see cref="Button"/>) that repeats while it is held: true on the frame it is pressed, then again as a
+    /// held key repeats (after the key repeat's delay, then at its rate) while the mouse holds it down over it, or Space /
+    /// A / Cross holds it while it has the focus (Enter presses it once). For - / + steppers:
+    /// <c>if (ui.RepeatButton("+##count", 30, 0)) count++;</c>. Width and height in pixels; 0 fits the label. On a Kiln older than 0.2.0-dev.33.18 it is <see cref="Button"/>
+    /// (true once per click). Since 0.2.0-dev.33.18.
+    /// </summary>
+    public bool RepeatButton(string label, float width = 0, float height = 0)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        var b = UiNative.Blocks;
+        if (b == null || !UiNative.BlocksHasButtonEx) return Button(label, width, height);
+        return b->ButtonEx(Utf8.Of(label), width, height, KButtonRepeat) != 0;
     }
 
     /// <summary>
