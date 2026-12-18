@@ -846,8 +846,9 @@ internal static class AppearanceRuntime
         var look = overlay is { } o ? o.Over(game) : game;
         // A mod's content the barber put in the game's bytes (Kiln clients list mods' hairstyles and beards): its unlock rule
         // first (a refused pick goes back to what the character had), then the split (the overlay takes it, the bytes its base).
-        var wanted = Unlocked(p, old, look);
-        var write = wanted != look || HoldsModContent(game);
+        var (wanted, splitOver) = Unlocked(p, old, s.Game, look, game);
+        var refused = wanted != look;
+        var write = refused || HoldsModContent(game);
         // while handlers decide, Of and GameLook read the look before the change (s.Bytes and the overlay Kiln holds)
         if (RaiseChanging(p, LookChangeSource.Barber, old, wanted, s.Bytes) is { } ev)
         {
@@ -866,17 +867,19 @@ internal static class AppearanceRuntime
         }
         if (write)
         {
-            // s.Overlay stays the stored one, so the write saves whatever differs from it
+            // s.Overlay stays the stored one, so the write saves whatever differs from it; a field put back is split over
+            // the bytes it had (splitOver), so players without Kiln see what they saw before too
             lock (Gate)
             {
                 s.Bytes = bytes;
                 s.Game = game;
             }
-            if (Write(p, s.Key, bytes, game, wanted, out var edited))
+            if (Write(p, s.Key, bytes, splitOver, wanted, out var edited))
             {
                 Changed(p, LookChangeSource.Barber, old, edited);
                 return;
             }
+            if (refused) _host.Log(LogLevel.Warn, $"player {p.Value}: a refused barber pick couldn't be put back (the look can't be written)");
         }
         lock (Gate)
         {
@@ -896,18 +899,28 @@ internal static class AppearanceRuntime
         ModLooks.Color(game.EyeBrows.Value) is not null || ModLooks.Color(game.Eyes.Value) is not null;
 
     /// <summary><paramref name="look"/> with every newly picked mod content its <see cref="LookUnlock"/> refuses the player
-    /// put back to <paramref name="old"/>'s.</summary>
-    private static CharacterLook Unlocked(EntityId p, CharacterLook old, CharacterLook look)
+    /// put back to <paramref name="old"/>'s, and the game's look to split it over: <paramref name="game"/> with each field put
+    /// back as it was in <paramref name="oldGame"/> (the bytes before the pick), so the bytes get their old value back too.</summary>
+    private static (CharacterLook Look, CharacterLook SplitOver) Unlocked(EntityId p, CharacterLook old, CharacterLook oldGame,
+        CharacterLook look, CharacterLook game)
     {
-        if (look.Preset != old.Preset && Refuses(ModLooks.Preset(look.Preset.Value)?.Unlock)) look = look with { Preset = old.Preset };
-        if (look.Hair != old.Hair && Refuses(ModLooks.Style(look.Hair.Value)?.Unlock)) look = look with { Hair = old.Hair };
-        if (look.Beard != old.Beard && Refuses(ModLooks.Style(look.Beard.Value)?.Unlock)) look = look with { Beard = old.Beard };
-        if (look.HairColor != old.HairColor && Refuses(ModLooks.Color(look.HairColor.Value)?.Unlock)) look = look with { HairColor = old.HairColor };
-        if (look.BeardColor != old.BeardColor && Refuses(ModLooks.Color(look.BeardColor.Value)?.Unlock)) look = look with { BeardColor = old.BeardColor };
-        if (look.Skin != old.Skin && Refuses(ModLooks.Color(look.Skin.Value)?.Unlock)) look = look with { Skin = old.Skin };
-        if (look.EyeBrows != old.EyeBrows && Refuses(ModLooks.Color(look.EyeBrows.Value)?.Unlock)) look = look with { EyeBrows = old.EyeBrows };
-        if (look.Eyes != old.Eyes && Refuses(ModLooks.Color(look.Eyes.Value)?.Unlock)) look = look with { Eyes = old.Eyes };
-        return look;
+        if (look.Preset != old.Preset && Refuses(ModLooks.Preset(look.Preset.Value)?.Unlock))
+            (look, game) = (look with { Preset = old.Preset }, game with { Preset = oldGame.Preset });
+        if (look.Hair != old.Hair && Refuses(ModLooks.Style(look.Hair.Value)?.Unlock))
+            (look, game) = (look with { Hair = old.Hair }, game with { Hair = oldGame.Hair });
+        if (look.Beard != old.Beard && Refuses(ModLooks.Style(look.Beard.Value)?.Unlock))
+            (look, game) = (look with { Beard = old.Beard }, game with { Beard = oldGame.Beard });
+        if (look.HairColor != old.HairColor && Refuses(ModLooks.Color(look.HairColor.Value)?.Unlock))
+            (look, game) = (look with { HairColor = old.HairColor }, game with { HairColor = oldGame.HairColor });
+        if (look.BeardColor != old.BeardColor && Refuses(ModLooks.Color(look.BeardColor.Value)?.Unlock))
+            (look, game) = (look with { BeardColor = old.BeardColor }, game with { BeardColor = oldGame.BeardColor });
+        if (look.Skin != old.Skin && Refuses(ModLooks.Color(look.Skin.Value)?.Unlock))
+            (look, game) = (look with { Skin = old.Skin }, game with { Skin = oldGame.Skin });
+        if (look.EyeBrows != old.EyeBrows && Refuses(ModLooks.Color(look.EyeBrows.Value)?.Unlock))
+            (look, game) = (look with { EyeBrows = old.EyeBrows }, game with { EyeBrows = oldGame.EyeBrows });
+        if (look.Eyes != old.Eyes && Refuses(ModLooks.Color(look.Eyes.Value)?.Unlock))
+            (look, game) = (look with { Eyes = old.Eyes }, game with { Eyes = oldGame.Eyes });
+        return (look, game);
 
         bool Refuses(LookUnlock? rule)
         {

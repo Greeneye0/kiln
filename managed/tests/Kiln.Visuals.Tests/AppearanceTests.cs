@@ -621,6 +621,24 @@ public sealed class AppearanceTests : IDisposable
     }
 
     [Fact]
+    public void A_refused_barber_pick_over_a_mod_hairstyle_puts_the_old_bytes_back_too()
+    {
+        ModLooksTests.RegisterRaces(LookUnlock.ModOnly);
+        // the character wears a mod hairstyle (no base of its own) over a game hairstyle in the bytes other than its preset's
+        var look = Preset().Look;
+        var bytesHair = CharacterCatalog.HairStyles.Where(h => !h.IsMod && !h.Id.IsNone && h.Id != look.Hair).ElementAt(2).Id;
+        _host.Store[Key] = new LookOverlayValue { Hair = ModHair };
+        Spawn(P, look with { Hair = bytesHair });
+        AppearanceRuntime.Pump(1);
+
+        _host.Setups[P.Value] = Component(look with { Hair = new(ModLooksTests.Braid) });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(bytesHair, _host.GameLook(P.Value).Hair);                 // the bytes it had, not a recomputed base
+        Assert.Equal(ModHair, _host.Store[Key].Hair);
+        Assert.Equal(new LookItemRef(ModHair), Appearance.Of(P)!.Hair);
+    }
+
+    [Fact]
     public void A_join_moves_a_mod_hairstyle_in_the_game_bytes_into_the_overlay()
     {
         // a Kiln client's creator lists mods' hairstyles: a character can come in with one in the game's bytes
