@@ -7838,7 +7838,52 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.12",
+      "status": "next",
+      "title": "Hearth Dusk launcher refresh and >16-altar Shroud fix",
+      "summary": "Launches the Hearth Dusk launcher refresh across Desktop and Steam Deck with zero-WebGL living hearth craft, HTR's sliding Close All toast tray and ergonomic fixes, 11-locale support and seven forge easter eggs, plus a kiln.build fix for Shroud fog inside bases past 16 Flame Altars.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Hearth Dusk launcher refresh (Desktop & Steam Deck)",
+          "text": "Makes Hearth Dusk the default look for untouched installs (with Classic Hearth one click away in the new visual Look Picker), featuring a zero-WebGL Flame Diamond hearth, forged molten-copper Play bar, sharp architectural Settings nav, deduplicated update banner, localized Ctrl+K Command Palette, Steam Deck travelling focus ring and LB/RB transitions, and 11-language support.",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": false
+        },
+        {
+          "title": "HTR launcher ergonomics, Close All tray & bottom-right notices",
+          "text": "Anchors Hearth Dusk notices bottom-right so Play is never blocked, adds a sliding Close All tray from three notices up, keeps Check for updates visible with the inspector open or at 1024x640, adds Open folder in the inspector, adds Compact rows and Updates filter, collapses companion toast titles, and backs up isolated saves on profile switch. Thanks to HTR.",
+          "area": "launcher",
+          "kind": "improved",
+          "gamePending": false
+        },
+        {
+          "title": "Seven discoverable forge easter eggs",
+          "text": "Adds seven purely in-memory, reversible Hearth Dusk secrets (Masterwork Flame stoking, hidden Command Palette forge words, Konami gilded cascade, Forge Streak glint, About Maker's Mark stamp, Deck L3+R3 stoke, and festive garland/arch snow) that pause automatically under game-active, blur, or reduced motion.",
+          "area": "launcher",
+          "kind": "new",
+          "gamePending": false
+        },
+        {
+          "title": "Shroud clearing past 16 Flame Altars",
+          "text": "Buffers and replays overflowed Shroud-removal jobs when worlds exceed Enshrouded's fixed 16-slot fog queue, preventing Shroud fog and timer from remaining inside flame-protected bases on large multi-altar worlds. Thanks to Blue, Sammy, and Asmo.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Game-folder companion pairing, Servers > Mods clarity & runtime install guard",
+          "text": "Pairs unmanaged game-folder settings companions cleanly on Play (#317, thanks to Greeneye), counts Kiln live mods separately from enabled external-engine mods on Servers > Mods (thanks to MokahTGS), and fails closed on runtime install if Enshrouded is running.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": false
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",
