@@ -52,6 +52,10 @@ if [[ -n ${KILN_SHOWN_CLIENT_EXES:-} ]]; then
 else
   echo "SKIP text pool layout: supply KILN_SHOWN_CLIENT_EXES (':'-separated static copies of the client exes)"
 fi
+# Static input files only; difficulty_ui_steps_sigdb_test.py never launches or modifies an executable (0.2.0-dev.33.17: the world
+# settings menu holds 32 steps per difficultyUi list, the schema's maxItems, on every client build of regmap/client it finds).
+echo "== difficulty_ui_steps_sigdb_test.py"
+python3 -I "$here/difficulty_ui_steps_sigdb_test.py"
 bash "$here/bootpatch_test.sh"
 bash "$here/baserules_test.sh"
 bash "$here/altar_ui_guard_test.sh"
