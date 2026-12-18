@@ -91,7 +91,7 @@
           ],
           "literals": [
             "native/services/skills/skills.cpp:121 UnlockedSkillNodes 2316 B: ids[256] +4, unlockLevel[256] +0x804 (level in the top 3 bits); PlayerSkillsUi 136 B, levels +0x20",
-            "native/services/skills/skills.cpp:1195 LoginCheck result: out[0]=1, +4=0, +8=0 = not ready"
+            "native/services/skills/skills.cpp:1196-1200 LoginCheck result: out[0]=1, +4=0, +8=0 = not ready"
           ],
           "at": "native/services/skills/skills.cpp:1020-1058"
         },
@@ -543,7 +543,7 @@
             "skills/LoginCheck"
           ],
           "literals": [
-            "native/services/skills/skills.cpp:1195 out[0]=1, out+4=0, out[8]=0"
+            "native/services/skills/skills.cpp:1196-1200 out[0]=1, out+4=0, out[8]=0"
           ],
           "at": "native/services/skills/skills.cpp:1188-1203"
         }
@@ -777,7 +777,7 @@
             "skills/hint.direction",
             "skills/hint.distance"
           ],
-          "at": "native/services/skills/look.cpp:343"
+          "at": "native/services/skills/look.cpp:299"
         }
       ],
       "api": [
