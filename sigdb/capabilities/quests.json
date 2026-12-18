@@ -314,6 +314,29 @@
       "confidence": "checked",
       "note": "journal queries evaluated with the game's QueryEval (a read)"
     },
+    "quests.local_journal": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.knowledge",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "quests.knowledge"
+        ]
+      },
+      "api": [
+        "LocalJournal.Watch",
+        "LocalJournalWatch.Read"
+      ],
+      "evidence": [
+        "native/services/quests/local_journal.cpp:38-77",
+        "native/services/quests/tests/local_journal_sigdb_test.py"
+      ],
+      "confidence": "checked",
+      "note": "the joined client's journal (kiln#329): watched queries evaluated with the client's own journal query (quests/LocalQueryEval) against the client world's G38Knowledge copy, again when its version (quests/LocalKnowledgeVersion) changes; a read, nothing written or sent"
+    },
     "quests.knowledge": {
       "kind": "sigdb-feature",
       "sides": [

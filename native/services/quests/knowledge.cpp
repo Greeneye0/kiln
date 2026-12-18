@@ -1075,6 +1075,7 @@ bool quest_on() { return g_quest_state.load() > 0; }
 // admission, then check liveness under the same lock the retiring callback takes (a racing late call cannot revive it).
 const KilnOwnersInternalApi* g_share_owners = nullptr;
 void KILN_CALL share_owner_retiring(KilnOwner owner, void*) {
+    local_journal_owner_gone(owner);  // its joined-client journal watches (0.2.0-dev.33.18)
     {
         std::lock_guard lock(g_cu_mu);
         for (share::CatchUp* c : g_book.live())
@@ -2878,6 +2879,15 @@ void report_share_rows() {
         why);
 }
 
+// local_watch with the owner checks of the other owner-bound calls: a revoked owner is refused, and the retiring
+// observer (share_owner_retiring, which ends an owner's watches) is subscribed before the first watch is admitted.
+KilnResult KILN_CALL t_local_watch(KilnOwner owner, const KilnKnowledgeQuery* queries, uint32_t count, uint32_t mode,
+                                   uint64_t* out_id) {
+    if (out_id) *out_id = 0;
+    if (owner && share_owner_check(owner) == KILN_ERR_REVOKED) return KILN_ERR_REVOKED;
+    return local_watch(owner, queries, count, mode, out_id);
+}
+
 const KilnKnowledgeApi kTable = {
     {sizeof(KilnKnowledgeApi), KILN_KNOWLEDGE_VERSION},
     &t_status, &t_info, &t_get, &t_list, &t_submit, &t_result, &t_grant, &t_revoke, &t_query, &t_resolve, &t_name_of,
@@ -2888,6 +2898,7 @@ const KilnKnowledgeApi kTable = {
     &t_share_status, &t_object_count, &t_object_at, &t_catchup_start, &t_catchup_status, &t_catchup_cancel,
     &t_experience_guard,  // since 0.2.0-dev.32.13
     &t_list_states, &t_experience_guard_ex,  // since 0.2.0-dev.32.14
+    &t_local_watch, &local_read, &local_unwatch,  // since 0.2.0-dev.33.18
 };
 static_assert(offsetof(KilnKnowledgeApi, flame_result) == 232 && offsetof(KilnKnowledgeApi, roster_world) == 240 &&
                   offsetof(KilnKnowledgeApi, roster_budget) == 248 && offsetof(KilnKnowledgeApi, npc_unlock_at) == 256,
@@ -2897,10 +2908,15 @@ static_assert(sizeof(KilnKnowledgeApi) >= 320 && offsetof(KilnKnowledgeApi, shar
                   offsetof(KilnKnowledgeApi, catchup_start) == 288 && offsetof(KilnKnowledgeApi, catchup_status) == 296 &&
                   offsetof(KilnKnowledgeApi, catchup_cancel) == 304 && offsetof(KilnKnowledgeApi, experience_guard) == 312,
               "kiln.knowledge appends shared progression at 264 (0.2.0-dev.32.13)");
-static_assert(sizeof(KilnKnowledgeApi) == 336 && offsetof(KilnKnowledgeApi, list_states) == 320 &&
+static_assert(sizeof(KilnKnowledgeApi) >= 336 && offsetof(KilnKnowledgeApi, list_states) == 320 &&
                   offsetof(KilnKnowledgeApi, experience_guard_ex) == 328 && sizeof(KilnKnowledgeListState) == 12 &&
                   offsetof(KilnKnowledgeListState, new_mask) == 10,
               "kiln.knowledge appends list_states at 320 and experience_guard_ex at 328 (0.2.0-dev.32.14)");
+static_assert(sizeof(KilnKnowledgeApi) == 360 && offsetof(KilnKnowledgeApi, local_watch) == 336 &&
+                  offsetof(KilnKnowledgeApi, local_read) == 344 && offsetof(KilnKnowledgeApi, local_unwatch) == 352 &&
+                  sizeof(KilnKnowledgeLocalInfo) == 40 && offsetof(KilnKnowledgeLocalInfo, revision) == 24 &&
+                  offsetof(KilnKnowledgeLocalInfo, passes) == 32,
+              "kiln.knowledge appends the joined-client journal at 336 (0.2.0-dev.33.18)");
 static_assert(sizeof(KilnNpcUnlockReply) == 40 && offsetof(KilnNpcUnlockReply, revision) == 32, "KilnNpcUnlockReply layout");
 
 // ------------------------------------------------------------------------------------------- setup ------------
@@ -3081,6 +3097,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->version = KilnStr{"1", 1};
     info->on_ready = &on_ready;
     if (!load_layout()) return KILN_ERR_UNAVAILABLE;
+    local_journal_main();  // the joined client's journal (0.2.0-dev.33.18): the client world's Post step
     install_hooks();
     start_stop_main();    // the state file of a start an earlier stop ended moves aside
     roster_main();        // before the build can ask for the roster's maximum

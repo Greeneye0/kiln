@@ -81,3 +81,7 @@ ASAN_OPTIONS=detect_leaks=0 "$out/survivors_flow_test"
 "$here/summon_staff_test.sh"
 # ... and its signatures on every client build at hand, with who in the game reaches the hooked grow (skips an absent exe)
 python3 -I "$here/summon_room_sigdb_test.py"
+# the joined client's journal (0.2.0-dev.33.18, kiln#329): the watch book, then the client's journal symbols on every
+# client build at hand (skips an absent exe)
+"$here/local_journal_test.sh"
+python3 -I "$here/local_journal_sigdb_test.py"

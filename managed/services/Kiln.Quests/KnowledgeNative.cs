@@ -317,8 +317,32 @@ internal static unsafe class KnowledgeNative
     internal static GuardTable* GuardEx(Table* t) =>
         Lists(t) != null && t->Header.Size >= (uint)sizeof(GuardTable) ? (GuardTable*)t : null;
 
+    // kiln_knowledge.h KilnKnowledgeLocalInfo (0.2.0-dev.33.18, kiln#329, 40 bytes): a joined-client journal watch.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct LocalInfo
+    {
+        public uint Size, Status, Why, Count, Mode, KnowledgeVersion;
+        public ulong Revision;
+        public uint Passes, Reserved;
+    }
+
+    /// <summary>The table with the joined-client journal appended in 0.2.0-dev.33.18 (local_watch, local_read,
+    /// local_unwatch at 336 .. 352). Null from <see cref="Local"/> on an older kiln.knowledge.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct LocalTable
+    {
+        public GuardTable V3214;
+        public delegate* unmanaged[Cdecl]<ulong, Query*, uint, uint, ulong*, int> LocalWatch;
+        public delegate* unmanaged[Cdecl]<ulong, byte*, uint, LocalInfo*, int> LocalRead;
+        public delegate* unmanaged[Cdecl]<ulong, int> LocalUnwatch;
+    }
+
+    /// <summary>The joined-client journal, or null when kiln.knowledge is missing or older than 0.2.0-dev.33.18.</summary>
+    internal static LocalTable* Local(Table* t) =>
+        sizeof(LocalInfo) == 40 && GuardEx(t) != null && t->Header.Size >= (uint)sizeof(LocalTable) ? (LocalTable*)t : null;
+
     internal const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5,
-        Internal = 7;
+        Revoked = 6, Internal = 7;
 
     private static Table* _table;
     private static bool _looked;

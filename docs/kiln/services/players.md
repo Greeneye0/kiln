@@ -368,10 +368,10 @@ is empty. What a joined client can read instead:
 - **Steam ids of the other players:** not readable on a joined client. The client's `BasicPlayerInfos` entries carry an
   account field whose relation to the SteamID64 is an open question ([docs/re/players.md](../../re/players.md)); proving
   it needs a client with two real Steam accounts.
-- **The local player's knowledge and quests:** not readable on a joined client yet. The client world has a
-  `G38Knowledge` registry that its programs read and that the client fills from the server's `PlayerKnowledge`
-  (docs/re/quests.md section 2), but which block is the local player's, and that every kind of knowledge is sent, needs a
-  client to confirm; quests on a client are views the game computes, not a registry. kiln.knowledge stays server-side.
+- **The local player's knowledge and quests:** since 0.2.0-dev.33.18 a joined client can ask its own journal:
+  `LocalJournal.Watch(queries)` reads requirements through the client's own journal code, against the knowledge copy
+  the client keeps from what the server sends ([knowledge.md](knowledge.md#the-journal-on-a-joined-client-since-020-dev3318-experimental),
+  experimental `KILNX002`). Read-only. The rest of kiln.knowledge (grants, the maps, events) stays server-side.
 
 ## In a game client (hosted worlds)
 - Only the server world's `ServerPlayers` / `BasicPlayerInfos` are used: a client also registers `BasicPlayerInfos` in

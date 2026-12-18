@@ -1,1 +1,36 @@
 #nullable enable
+[KILNX002]const Kiln.LocalJournal.MaxQueries = 4096 -> int
+[KILNX002]Kiln.LocalJournal
+[KILNX002]Kiln.LocalJournalReading
+[KILNX002]Kiln.LocalJournalReading.DisplayName.get -> string!
+[KILNX002]Kiln.LocalJournalReading.IsMet(int index) -> bool
+[KILNX002]Kiln.LocalJournalReading.KnowledgeVersion.get -> uint
+[KILNX002]Kiln.LocalJournalReading.MetCount.get -> int
+[KILNX002]Kiln.LocalJournalReading.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!
+[KILNX002]Kiln.LocalJournalReading.Reason.get -> string?
+[KILNX002]Kiln.LocalJournalReading.Revision.get -> ulong
+[KILNX002]Kiln.LocalJournalReading.States.get -> System.Collections.Generic.IReadOnlyList<Kiln.LocalJournalState>!
+[KILNX002]Kiln.LocalJournalReading.Status.get -> Kiln.LocalJournalStatus
+[KILNX002]Kiln.LocalJournalReading.this[int index].get -> Kiln.LocalJournalState
+[KILNX002]Kiln.LocalJournalState
+[KILNX002]Kiln.LocalJournalState.Met = 2 -> Kiln.LocalJournalState
+[KILNX002]Kiln.LocalJournalState.Unknown = 0 -> Kiln.LocalJournalState
+[KILNX002]Kiln.LocalJournalState.Unmet = 1 -> Kiln.LocalJournalState
+[KILNX002]Kiln.LocalJournalStatus
+[KILNX002]Kiln.LocalJournalStatus.NoWorld = 1 -> Kiln.LocalJournalStatus
+[KILNX002]Kiln.LocalJournalStatus.Off = 0 -> Kiln.LocalJournalStatus
+[KILNX002]Kiln.LocalJournalStatus.Ready = 3 -> Kiln.LocalJournalStatus
+[KILNX002]Kiln.LocalJournalStatus.Reading = 2 -> Kiln.LocalJournalStatus
+[KILNX002]Kiln.LocalJournalWatch
+[KILNX002]Kiln.LocalJournalWatch.DisplayName.get -> string!
+[KILNX002]Kiln.LocalJournalWatch.Dispose() -> void
+[KILNX002]Kiln.LocalJournalWatch.IsDisposed.get -> bool
+[KILNX002]Kiln.LocalJournalWatch.Mode.get -> Kiln.KnowledgeMode
+[KILNX002]Kiln.LocalJournalWatch.Queries.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnowledgeQuery>!
+[KILNX002]Kiln.LocalJournalWatch.Read() -> Kiln.LocalJournalReading!
+[KILNX002]Kiln.LocalJournalWatch.Revision.get -> ulong
+[KILNX002]Kiln.LocalJournalWatch.Status.get -> Kiln.LocalJournalStatus
+[KILNX002]override Kiln.LocalJournalReading.ToString() -> string!
+[KILNX002]override Kiln.LocalJournalWatch.ToString() -> string!
+[KILNX002]static Kiln.LocalJournal.Available.get -> bool
+[KILNX002]static Kiln.LocalJournal.Watch(System.Collections.Generic.IEnumerable<Kiln.KnowledgeQuery>! queries, Kiln.KnowledgeMode mode = Kiln.KnowledgeMode.Shared, string? displayName = null) -> Kiln.LocalJournalWatch!
