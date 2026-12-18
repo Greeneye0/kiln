@@ -365,7 +365,7 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
           ],
           "at": "native/services/build/block_ops.cpp:259"
         },
@@ -513,7 +513,7 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
           ],
           "at": "native/services/build/block_ops.cpp:259"
         },
@@ -1020,22 +1020,22 @@
         {
           "symbol": "build/VoxelStoreCreate",
           "mode": "steer",
-          "at": "native/services/build/voxel_store_dynamic.cpp:557"
+          "at": "native/services/build/voxel_store_dynamic.cpp:670"
         },
         {
           "symbol": "build/TlsfAllocatorDestroy",
           "mode": "steer",
-          "at": "native/services/build/voxel_store_dynamic.cpp:530"
+          "at": "native/services/build/voxel_store_dynamic.cpp:572"
         },
         {
           "symbol": "build/TlsfAllocatorDestroy",
           "mode": "observe",
-          "at": "native/services/build/voxel_store_dynamic.cpp:545"
+          "at": "native/services/build/voxel_store_dynamic.cpp:582"
         },
         {
           "symbol": "build/VoxelUsedBudget",
           "mode": "steer",
-          "at": "native/services/build/voxel_store_dynamic.cpp:571"
+          "at": "native/services/build/voxel_store_dynamic.cpp:684"
         }
       ],
       "writes": [
@@ -1063,20 +1063,122 @@
           ],
           "literals": [
             "native/services/build/voxel_store_dynamic.h:27 stock Solid VoxelStore primary size (38 MiB)",
-            "native/services/build/voxel_store_dynamic.h:43 TlsfAllocator spinlock bit, AllowNull/DebugPoison flags, and poison word",
-            "native/services/build/voxel_store_dynamic.h:239 88-byte AllocatorStatsSnapshot layout cross-checked against sigdb offsets at boot"
+            "native/services/build/voxel_store_dynamic.h:47 TlsfAllocator spinlock bit, AllowNull/DebugPoison flags, and poison word",
+            "native/services/build/voxel_store_dynamic.h:283 88-byte AllocatorStatsSnapshot layout cross-checked against sigdb offsets at boot"
           ],
-          "at": "native/services/build/voxel_store_dynamic.cpp:287-384"
+          "at": "native/services/build/voxel_store_dynamic.cpp:297-462"
         }
       ],
       "evidence": [
-        "native/services/build/voxel_store_dynamic.h:136-209",
-        "native/services/build/voxel_store_dynamic.cpp:226-284",
-        "native/services/build/voxel_store_dynamic.cpp:505-600",
+        "native/services/build/voxel_store_dynamic.h:180-253",
+        "native/services/build/voxel_store_dynamic.cpp:213-293",
+        "native/services/build/voxel_store_dynamic.cpp:561-605",
+        "native/services/build/voxel_store_dynamic.cpp:638-712",
         "managed/services/Kiln.Network/VoxelStoreGate.cs:162-275"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.33.10. Default on (kiln/config/build.json voxelStoreDynamic: true, voxelStoreMaxMiB: 0 = uncapped). Fails closed to stock 38 MiB Solid VoxelStore if any symbol, constant, layout invariant, or 5-slot vtable check fails."
+      "note": "Since 0.2.0-dev.33.10. Default on (kiln/config/build.json voxelStoreDynamic: true, voxelStoreMaxMiB: 0 = uncapped). Fails closed to stock 38 MiB Solid VoxelStore if any symbol, constant, layout invariant, or 5-slot vtable check fails. Since 0.2.0-dev.33.17 the registry, dispatch vtable and destroy hooks (store_growth.h, store_growth_install) are shared with the Fog store and the water heap (build.water_store_dynamic)."
+    },
+    "build.water_store_dynamic": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "constants": [
+          "build/water.heap_alloc",
+          "build/water.heap_size",
+          "build/water.sim_heap",
+          "build/water.sim_subheap",
+          "build/tlsf.heap",
+          "build/tlsf.parent_alloc",
+          "build/tlsf.spinlock",
+          "build/tlsf.primary_ptr",
+          "build/tlsf.primary_size",
+          "build/tlsf.control",
+          "build/tlsf.stats_live_count",
+          "build/tlsf.stats_used",
+          "build/tlsf.is_frozen",
+          "build/tlsf.flags",
+          "build/heap.name_ptr",
+          "build/heap.name_len",
+          "build/heap.pool_count",
+          "build/heap.peak_pools",
+          "build/heap.committed",
+          "build/heap.peak_committed",
+          "build/heap.capacity"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "build/WaterHeapCreate",
+          "mode": "steer",
+          "at": "native/services/build/water_store_dynamic.cpp:498"
+        },
+        {
+          "symbol": "build/WaterUsedBudget",
+          "mode": "steer",
+          "at": "native/services/build/water_store_dynamic.cpp:511"
+        },
+        {
+          "symbol": "build/TlsfAllocatorDestroy",
+          "mode": "steer",
+          "at": "native/services/build/voxel_store_dynamic.cpp:572"
+        },
+        {
+          "symbol": "build/TlsfAllocatorDestroy",
+          "mode": "observe",
+          "at": "native/services/build/voxel_store_dynamic.cpp:582"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Gives the water simulation's TlsfAllocator (the 190 MiB \"WaterData_Server\" heap at WaterHeapCreate's handle + build/water.heap_alloc) the shared dispatch vtable's alloc and free after the registry's 5-slot vtable check; a full heap gets VirtualAlloc'd pools (32, 64, 128, then 256 MiB) through tlsf_add_pool under its spinlock within the OS headroom guard and waterStoreMaxMiB, a call Kiln cannot grow for goes to the game's own alloc with the caller's flags, a free outside the heap and Kiln's pools goes to the game's free; destroy releases the pools and restores the vtable; WaterUsedBudget's result is replaced by the fill over the reachable room.",
+          "via": [
+            "build/WaterHeapCreate",
+            "build/WaterUsedBudget",
+            "build/TlsfAllocatorDestroy",
+            "build/TlsfAddPool",
+            "build/TlsfFree",
+            "build/AllocatorGetStats"
+          ],
+          "constants": [
+            "build/water.heap_alloc",
+            "build/water.heap_size",
+            "build/water.sim_heap",
+            "build/water.sim_subheap",
+            "build/tlsf.spinlock",
+            "build/tlsf.control",
+            "build/tlsf.primary_ptr",
+            "build/tlsf.primary_size",
+            "build/heap.capacity"
+          ],
+          "literals": [
+            "native/services/build/water_store_dynamic.h:30 the server heap's name \"WaterData_Server\" (with build/water.heap_size, the one heap Kiln attaches)",
+            "native/services/build/water_store_dynamic.h:69 the meter: (used - sub-heap) over (capacity + OS headroom, or the cap) - sub-heap"
+          ],
+          "at": "native/services/build/water_store_dynamic.cpp:161-212"
+        },
+        {
+          "what": "The shared dispatch vtable's Water slots: grow-then-hand-back alloc, routed free, the pools' release line.",
+          "via": [
+            "build/TlsfAddPool",
+            "build/TlsfFree"
+          ],
+          "at": "native/services/build/water_store_dynamic.cpp:405-451"
+        }
+      ],
+      "evidence": [
+        "native/services/build/water_store_dynamic.h:61-172",
+        "native/services/build/water_store_dynamic.cpp:471-535",
+        "sigdb/symbols/server.d/build.json:529-600",
+        "docs/re/world.md:1087-1173"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.33.17. Default on (kiln/config/build.json waterStoreDynamic: true, waterStoreMaxMiB: 0 = uncapped). Off with one warning when the feature, a constant, a gate function or the shared registry is missing; a heap whose name or size differs is left alone. Lab-tested on a dedicated server; the hosted path (client exe) is the same code at the client addresses, not seen in a game."
     },
     "build.fog_job_overflow": {
       "kind": "sigdb-feature",
@@ -1168,7 +1270,7 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
           ],
           "at": "native/services/build/voxel.cpp:417"
         }
@@ -1288,7 +1390,7 @@
           "literals": [
             "native/services/build/build.cpp:701 level.stride == 40 (and grid.interface < 0x1000) required for reads and so for writes",
             "native/services/build/voxel.cpp:49 ecs::VoxelGrid interface read as uint64_t[7] {wrapper, read, origin, ready, ...}",
-            "native/services/build/internal.h:86 kBlock = 8 (commit granularity)"
+            "native/services/build/internal.h:87 kBlock = 8 (commit granularity)"
           ],
           "at": "native/services/build/voxel.cpp:417"
         },
