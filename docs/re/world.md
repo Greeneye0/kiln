@@ -1107,9 +1107,24 @@ lab B is 90 MiB, so a fresh world's 133 MiB shows as 43.8% and the row reaches 1
 **Which side [read].** Only the machine that runs the world has this heap: the dedicated server, or the client exe
 when it hosts. The update stores the fraction at sim + 0x3e5dc; its one reader is the water memory message (type 5,
 server `0x89ea43`) that sends it to every player. Their games only show it (UI + 0x469dbc: a tooltip from 0.8, the
-colour from 0.9). A player's game has its own 40 MiB `"WaterData_Client"` heap (created at client `0x11375be`) for
-the chunks it is sent; when that is full it logs `[Client][Water] Failed to allocate new Client Chunk. Out of
-memory.` or declines the message (`Declined Message. Message data allocator is full.`) and goes on [read].
+colour from 0.9). A player's game has its own 40 MiB `"WaterData_Client"` heap for the chunks it is sent (made at
+client `0x1137570` on 27410447 with a 6 MiB message buffer carved out of it, not through `WaterHeapCreate`); when that is
+full it logs `[Client][Water] Failed to allocate new Client Chunk. Out of memory.` (error level) or declines the message
+(`[Client][Water] Declined Message. Message data allocator is full.`, warning level) and goes on [read]. Both lines are
+on all six pinned client builds; since 0.2.0-dev.33.17 Kiln says once in `kiln.log` what they mean (below).
+
+**Which water a player is sent [read, server 27410843].** The server keeps a send state per player: 17 slots of
+0x84480 bytes at `[sim + 0xd420]` (in use: byte +8), each with three chunk lists (+0x18, +0x40, +0x68: near, middle,
+far) and a bitset of the chunks already queued. A player who joins is queued every chunk the server holds (`0x86e890`
+walks both chunk lists at `[sim + 0x40] + 0x1018` and `+ 0x1040`), and a changed chunk is queued to every player
+(`0x8c61e0`). The chunk's distance from that player's position slot (sim + 0xd8 + slot * 0x2c, in chunk units) picks
+the list: under 3, under 25, else far (`0x8b76b0`, squared limits 9.0 and 625.0). The only cut-off is a radius per
+player (slot + 0xf8) that applies while that player's connection is behind (state byte slot + 0xf0, `0x918200`): it
+starts at 600 chunks and shrinks with the bytes still to send. Each step re-sorts up to 1,000 entries a list by
+distance and age (`0x9154d0`) and sends at most 50 chunks (`0x8b31a0`). So a player is sent the server's whole water,
+nearest first, not only the water near them: without Kiln the server's 190 MiB heap is what bounds it. A server whose
+heap grew can send a player more than that player's 40 MiB holds; the player's game then skips the chunks that do not
+fit (that water does not show for that player; the server's water is not touched). Not seen in a game.
 
 **What the game does above 90% [dis] [lab].** `WaterTrimCheck` (server `0x88e7c0`, client `0x1127280`) and the
 simulation update call the meter and compare it with 0.9 (float `0x3f666666`). At or below it they set the trim radius
@@ -1118,11 +1133,25 @@ simulation update call the meter and compare it with 0.9 (float `0x3f666666`). A
 down to 10 and measures every water chunk's distance against the 17 position slots at sim + 0xdc (stride 0x2c).
 In the lab, with the cap at the stock 190 MiB and 38 MiB of heap taken (`waterballast`), the game freed about 10 MiB
 and 16,000 blocks within two seconds and then held the meter between 0.88 and 0.898 for minutes (`runA2-cap190`).
-This is why the panel sits just under 90% on a busy world: Sammy's 87.9% and 89.2%. What the trim does to the water in
-the chunks it frees (dropped and simulated again later, or lost) was not traced; no game log line says.
+This is why the panel sits just under 90% on a busy world: Sammy's 87.9% and 89.2%.
+
+**What the trim does to the water [read, server 27410843; not seen in a game].** The trim pass (`0x8e2ea0`) looks only
+at chunks farther than the trim radius from every player, and keeps their water:
+- a stored chunk (the table at block + 0x800, listed at `[sim + 0x40] + 0x1040`) that holds no water columns is freed
+  (`0x8a3db0`); one that holds columns only loses two cached arrays (+0xb0, +0xd0);
+- while the meter is still above 0.9, active (flowing) chunks (listed at `+ 0x1018`) lose their cached arrays (+0x138,
+  +0x158);
+- while it is still above 0.9 (and mode byte sim + 0x3e5ec is 2), far active chunks are put to sleep (`0x911b90`): their
+  columns are copied into a new compact stored chunk, allocated from the same heap (`0x89ebe0`), the active chunk is
+  freed and the players are told (`0x8ec740`). The water stops flowing there but is kept.
+- Only when that compact chunk cannot be allocated (the heap is at its very end) is the active chunk freed without a
+  copy: that chunk's water is lost.
+The other mode's path (`0x8e3a30`, through `0x9123e0`) was not traced. The lab saw the meter held under 0.9 but did not
+look at the water itself.
 
 **At 100% [lab] [read].** With the heap at its end, the game's own allocations that did not fit came back empty
-(8 calls in the run, up to 213 KiB each): no Fallback heap use, no crash and no game log line. Per the code [read],
+(6 of the game's calls, up to 213 KiB each, some while the meter still read under 0.9; the run's count of 8 hand-backs
+includes the ballast's last refused block twice): no Fallback heap use, no crash and no game log line. Per the code [read],
 `Add` answers error 2 (out of memory) and the game has these lines for the other paths: `Cannot allocate
 WaterflowChunk(s). WaterDataAllocator out of memory!`, `Failed to allocate memory used to load water of base. Base
 contained %u FluidColumns.` (server `0x8a44c3`, error 0x27), `Failed to allocate memory used to save water of base.`
@@ -1152,7 +1181,11 @@ its vtable, whose alloc and free slots Kiln replaces (the other three slots stay
 **Saves and network.** Saves hold the water (FluidColumns inside save records), not the heap, so a world from a grown
 heap has the same format [read]. A server without the growth loads it into 190 MiB: the trim and the paths above apply,
 a base's water that does not fit fails to load (the line above) [read, not seen]. The fraction is sent to players, the
-heap is not, so players need nothing; a vanilla or older Kiln player on a Kiln server sees Kiln's meter [read].
+heap is not, so players need nothing to join; a vanilla or older Kiln player on a Kiln server sees Kiln's meter [read].
+A grown server can send more water than a player's own 40 MiB display heap holds (above); Kiln does not grow that heap.
+On a Kiln player's game, `native/services/build/water_store_dynamic.cpp` watches the game's log (the log mirror) and says
+once in `kiln.log` when either of the game's two "full" lines comes (`water store: this game's own water display memory
+is full ...`).
 
 | Build | WaterHeapCreate | WaterUsedBudget | WaterTrimCheck |
 |---|---|---|---|
@@ -1169,5 +1202,5 @@ heap is not, so players need nothing; a vanilla or older Kiln player on a Kiln s
 | client 27410447 | `0x1138cf0` | `0x111beb0` | `0x1127280` |
 
 **Not seen:** a hosted game (the client exe's heap; the same code at the client addresses), a real client's panel with
-the growth on, the trim's effect on real water, a world whose real water needs more than 190 MiB, and that world on a
-server without the growth.
+the growth on, the trim's effect on real water, a world whose real water needs more than 190 MiB, that world on a
+server without the growth, and a player's display heap filling from a grown server.
