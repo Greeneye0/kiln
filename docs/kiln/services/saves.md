@@ -23,7 +23,7 @@ Forge equivalents: `LevelEvent.Save` â†’ `WorldSavingEvent`, `LevelEvent.Load` â
 | `InstanceDataChangedEvent` | `Set` or a successful `Remove` (in-place edits of a `Get` live object are not intercepted; use `Set` to announce them) | tick thread, server only | no | `Item`, `Mod`, `Key`, `Removed` (false: set; true: removed) |
 | `InstanceDataRestoredEvent` | a saved record found its item after a load or a join, or a mod or admin claimed it onto an item (one per key) | tick thread | no | `Item`, `Mod`, `Key`, `Match` (`Exact`, `Moved`, `Claimed` since dev.27), `Detail` |
 | `InstanceDataParkedEvent` | a record waits: its holder was not found this session, the player left with the item, or no item of the holder fits it (one per mod) | tick thread | no | `Holder`, `Character`, `FlatSlot`, `Item`, `Mod`, `Keys`, `Reason` (`HolderAway`, `PlayerLeft`, `NoCandidate`), `Detail` |
-| `InstanceDataLostEvent` | a record no longer goes with an item: destroyed, not found in 3 sessions, over the cap, or set aside because it was not certain (one per mod) | tick thread | no | `Item`, `LastRef`, `Mod`, `Keys`, `Reason` (`Destroyed`, `Unmatched`, `Ambiguous`, `Capped`, `Discarded` since dev.27), `Detail` |
+| `InstanceDataLostEvent` | a record no longer goes with an item: destroyed, over the cap, discarded, or set aside because it was not certain (one per mod). A record whose holder or item is not found is not lost: it waits, never dropped for missed sessions (since 0.2.0-dev.33.16; before, `Unmatched` after 3 sessions) | tick thread | no | `Item`, `LastRef`, `Mod`, `Keys`, `Reason` (`Destroyed`, `Unmatched`, `Ambiguous`, `Capped`, `Discarded` since dev.27), `Detail` |
 | `InstanceDataSyncedEvent` (dev.27) | **client:** a copy this game holds of an item's value changed: the server sent it, removed it, moved the item, or the item left this game's view (one per key) | tick thread: the main thread in a joined game; the server thread, a step later, for the host of a world | no | `Item` (`SyncedItem`), `Mod`, `Key`, `Change` (`Set`, `Removed`, `Moved`, `Gone`) |
 
 All fields are read-only. The `InstanceData*` events name mods' values only: never Kiln's own owners, whose names have a
@@ -340,7 +340,7 @@ a rejoin only if the player's link tree comes back the same; that is not proven 
              // or { "kind": "character", "character": "<account hex>.<character id>" }
     "missed": 1,              // sessions the holder was not found (omitted: 0)
     "crowded": true,          // another entity of its template stood within the radius at the save (omitted: false)
-    "aside": "<reason>",      // the holder itself was not certain: all its records are set aside
+    "aside": "<reason>",      // the holder itself was not certain: its records of then are set aside (each by its "state")
     "last": 3011,             // a player: the newest witness taken while in game
     "joins": 1,               // a player: joins counted (a join's witness id is 2147483648 + this count)
     "witness": { "3011": { "settled": true,   // read at the snapshot staging or a shutdown save (see below)
@@ -394,7 +394,12 @@ one that read neither sets it aside (one saved so by a Kiln before 0.2.0-dev.32.
      A player is checked link by link: the character loader makes the worn gear before the backpack (seen on a real
      client's join in dev.26), so the ids ascend within each link, the links' runs do not overlap, and together they
      form one run. A look-alike that sits in two links (a sword worn and its twin in the backpack) turns rule 1 off for
-     that join, since a swap between two one-item links leaves no trace in the ids.
+     its own records, since a swap between two one-item links leaves no trace in the ids; if look-alikes in two links of
+     one zone differ in durability or fuel, for the whole join (a swap could make the inventory look like another saved
+     state). The character's links are one zone; Kiln player storage is another, since every storage id is above every
+     character id, and with the storage holders known each holder's links are one, their ids lying between that holder
+     and the next. So two lamps with different fuel, one in the backpack and one in player storage, keep rule 1 for the
+     rest of the inventory, twin rings included (0.2.0-dev.33.16; before, any differing durability or fuel failed the join).
 
    Then a record goes to the item in its own slot if item id and stable fingerprint agree, twins included. Otherwise it
    waits.
@@ -411,14 +416,25 @@ one that read neither sets it aside (one saved so by a Kiln before 0.2.0-dev.32.
    when the matching or the save that raised them is finished, so a handler never meets a half-done match. A claim
    made from a handler of a save's own event (an item found gone while saving) is in the next save; in that one the
    record is still parked.
-4. **No candidate:** the record waits (`InstanceDataParkedEvent`, `NoCandidate`); after 3 sessions without its item it
-   is dropped (`Unmatched`).
-5. **The holder:** a world holder is the one unclaimed entity of its template within 0.5 m (props) or 16 m (creatures,
+4. **No candidate:** the record waits (`InstanceDataParkedEvent`, `NoCandidate`). Its sessions without its item are
+   counted (`SessionsMissed` of `InstanceData.Parked`, "missed" in `/instances`), and it keeps waiting until its item
+   comes back, a mod claims or discards it, an admin does (`/instances claim` / `discard`), or the holder's cap pushes it
+   out. Since 0.2.0-dev.33.16; before, it was dropped after 3 sessions (`Unmatched`).
+5. **The holder:** a world holder is the one unclaimed entity of its template within 0.05 m (props) or 16 m (creatures,
    NPCs) of the saved position; two or more, or another one within the radius at the save: its records are set aside.
+   That holder is then not looked for again, but it does not take later items with it (0.2.0-dev.33.16): an entity of
+   its template that stands at its spot with items that carry data takes the entry over at the next save, and an item
+   that leaves the game with it waits in it; either way the holder is looked for again, its new records attach by these
+   rules, and the records set aside stay so. A save of an earlier Kiln that holds a second entry of the same spot beside
+   the set-aside one loads as one entry whose set-aside records stay aside and whose others wait. A static holder
+   re-evaluated for the old 0.5 m radius, or with records an earlier Kiln set aside checked once more, logs its outcome at
+   Info.
    Holders not found yet are looked for during the whole session, 16 per tick (about a second) in turn, and at once when
    a mod touches an item in one. So a chest that streams in late is matched within a pass (200 waiting holders: about
-   13 s), before players move its items about. A holder not found by the end of the first 10 minutes after a load counts
-   as missed for that session; found later, that is undone. A player is found by `CharacterKey` once the inventory is
+   13 s), before players move its items about. A holder not found by the end of the first 10 minutes after a load (wall
+   clock since 0.2.0-dev.33.16; before, 15000 steps, under 5 minutes on a server running faster than 25 steps a second)
+   counts as missed for that session; found later, that is undone. kiln.log counts the holders not found apart from the
+   ones set aside, which are not looked for. A player is found by `CharacterKey` once the inventory is
    initialized.
 
 A record read at an older save but carried into a newer generation unread (its holder was away) is not vouched for by
@@ -440,8 +456,13 @@ like nothing happened.
   out of the game (the holder entity goes one step before its items), and so does a holder taken down with its items.
   Such an item is not destroyed: its record waits with the holder (`InstanceDataParkedEvent`, `HolderAway`), the
   all-session holder search finds the holder when its area loads again and the record attaches to its item there by the
-  rules below (`InstanceDataRestoredEvent`), and a holder not found in 3 sessions drops it (`Unmatched`). Before
-  0.2.0-dev.32 these items were dropped as `Destroyed`. (Chests in a base stay loaded on a dedicated server.)
+  rules below (`InstanceDataRestoredEvent`). A holder not found keeps it waiting, sessions counted, until a mod or an
+  admin claims or discards it (before 0.2.0-dev.33.16 a holder not found in 3 sessions dropped it, `Unmatched`). Before
+  0.2.0-dev.32 these items were dropped as `Destroyed`. An item put in the holder after the last save read it, whose area
+  unloads before the next save, has no witness: when the holder is back, its record is set aside, for `/instances claim`.
+  That stays so: the holder entity goes one step before its items, so its list cannot be read any more when they go, and
+  an older list, or one put together from the items Kiln follows (only those with data), cannot show a look-alike without
+  data that stood beside the item then. (Chests in a base stay loaded on a dedicated server.)
 - **Gone from a player's inventory:** not decided in that step. If the same visit of the character is still in game
   50 steps later, or its inventory was still there when the item went, it was destroyed. Both tests compare the
   character and its session stamp, not just the reusable player entity slot. Another character using the slot, or the
@@ -521,8 +542,10 @@ server), and the client's file changes only when the server sends the character 
   set-aside records go first (`Capped`).
 - 64 KB per value as JSON, checked at `Set` (`ArgumentException`). A live object that grows past it is not written in
   that state: its last form that fit is saved, logged once per item and key, shown by `/instances`.
-- A holder never found: kept 3 sessions, then dropped (`Unmatched`). A session without kiln.items' item instances does not
-  count, nor does a session in which holder search could not answer; its records ride into the next generation unchanged.
+- A holder or an item never found: its records are kept, their missed sessions counted (`/instances` shows them), and
+  never dropped for that (since 0.2.0-dev.33.16; before, after 3 sessions, `Unmatched`). `/instances discard <record>` or
+  `InstanceData.Discard` drops one. A session without kiln.items' item instances does not count, nor does a session in
+  which holder search could not answer; its records ride into the next generation unchanged.
 
 ### On players' games (dev.27)
 A value stays on the server unless its key says who may see it. Then Kiln sends it to those players' games, where the
@@ -662,7 +685,12 @@ wait for the guided checks** `instances.synced`, `instances.synced-moves`, `inst
 ### `/instances [player|entity]`
 Admin only, owned by "kiln" (node `kiln.command.instances`). Per mod: what is attached (item, holder, slot, keys), what
 waits and what is set aside (holder, slot, item, reason, sessions missed), and values that did not fit. A player name
-or an entity id (a holder or an item) narrows it. Without an argument, once a key with `Sync` was declared, a last line
+or an entity id (a holder or an item) narrows it. A record's item shows its name next to its id when Kiln knows it
+(`item 0x9f5a3ad0 (Iron Boots)`), else the id alone. A mistyped command answers with the whole usage
+(`/instances [player|entity] | claim <record> <player|holder entity> <flat slot> | discard <record>`); a first argument
+of 16 hex characters (a record id with `claim` left out) adds `did you mean: /instances claim <record> ...?`, and a record
+id that is no parked record's says that record ids are 16 hex characters and `/instances` lists them (0.2.0-dev.33.16).
+Without an argument, once a key with `Sync` was declared, a last line
 says what goes to players' games (games served, updates, values and bytes sent, updates acknowledged, start-overs after a loss). Kiln.Saves registers it late-bound, by name, when Kiln.Chat is loaded
 (the first key's declaration, or the first service tick); a mod that only stores data does not load the chat library.
 

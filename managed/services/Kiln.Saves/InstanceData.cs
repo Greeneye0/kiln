@@ -328,7 +328,9 @@ public sealed record InstanceClaimResult : IKilnResult
 /// <summary>Whether a <see cref="ParkedInstance{T}"/> still waits for its item or is set aside.</summary>
 public enum ParkedState
 {
-    /// <summary>Its holder was not found yet, or no item there fits it (it may come back); kept for 3 sessions of that.</summary>
+    /// <summary>Its holder was not found yet, or no item there fits it (it may come back). It keeps waiting, its missed
+    /// sessions counted (<see cref="ParkedInstance{T}.SessionsMissed"/>), until a mod or an admin claims or discards it
+    /// (since 0.2.0-dev.33.16; before, it was dropped after 3 sessions).</summary>
     Waiting = 0,
 
     /// <summary>It was not certain which item it belongs to: it is never attached automatically, also not later.</summary>
@@ -577,7 +579,9 @@ public enum InstanceLossReason
     /// <summary>The item was destroyed (trash, crafting, taken away): its data is dropped.</summary>
     Destroyed = 0,
 
-    /// <summary>Its holder or its item was not found in 3 sessions: dropped.</summary>
+    /// <summary>The record could not wait for its item: it was gone from a player whose character has no id on this build
+    /// (account-only). Before 0.2.0-dev.33.16 also a record whose holder or item was not found in 3 sessions; such records
+    /// now keep waiting until claimed or discarded.</summary>
     Unmatched = 1,
 
     /// <summary>It was not certain which item the record belongs to: set aside, kept, never attached automatically
@@ -671,9 +675,10 @@ public sealed class InstanceDataParkedEvent : KilnEvent
     public override string ToString() => $"parked {Mod} [{string.Join(", ", Keys)}] of {Item} in {Holder} slot {FlatSlot} ({Reason})";
 }
 
-/// <summary>A record no longer goes with an item: the item was destroyed, it was not found in 3 sessions, the holder was
-/// over the cap, or it was set aside because it was not certain which item it belongs to (<see cref="InstanceLossReason.Ambiguous"/>:
-/// kept and listed, never attached). One event per mod. Tick thread.</summary>
+/// <summary>A record no longer goes with an item: the item was destroyed, the holder was over the cap, a mod or an admin
+/// discarded it, or it was set aside because it was not certain which item it belongs to (<see cref="InstanceLossReason.Ambiguous"/>:
+/// kept and listed, never attached). A record whose holder or item is not found is not lost: it waits
+/// (<see cref="InstanceDataParkedEvent"/>). One event per mod. Tick thread.</summary>
 [ServerOnly]
 public sealed class InstanceDataLostEvent : KilnEvent
 {

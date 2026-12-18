@@ -7,6 +7,9 @@ public sealed class StorageInstanceLifecycleTests
 {
     private static readonly InstanceFields Fields = new(new ItemId(123), 1, 6, 0, 0, 0, 0, default, 0, 0, default, 0);
 
+    /// <summary>World loads after the first: more than the three sessions after which Kiln once dropped a waiting record.</summary>
+    private const uint Sessions = 4;
+
     private sealed class Visit : IDisposable
     {
         internal readonly InstanceHarness H = new();
@@ -125,14 +128,14 @@ public sealed class StorageInstanceLifecycleTests
     [Fact]
     public void Parked_storage_keeps_item_metadata_while_its_records_stay_parked_across_sessions()
     {
-        // The storage's mod stays off for more world loads than InstanceStore's three missed sessions: the native
-        // records stay parked in the storage document, so their InstanceData must stay too.
+        // The storage's mod stays off for many world loads: the native records stay parked in the storage document, so
+        // their InstanceData must stay too.
         using var v = new Visit();
         v.Park();
         ParkedDocument(123);
         v.H.Tick();
         v.H.Save(1);
-        for (uint session = 2; session <= 2 + InstanceStore.MaxMissedSessions; session++)
+        for (uint session = 2; session <= 2 + Sessions; session++)
         {
             var world = new FakeInstanceWorld(9000 + 100 * session);
             world.Join(InstanceHarness.Hero);
@@ -141,13 +144,13 @@ public sealed class StorageInstanceLifecycleTests
             v.H.Save(session);
         }
         Assert.Empty(v.H.Of<InstanceDataLostEvent>());
-        Assert.Single(v.H.Parked());
+        Assert.Equal(0, Assert.Single(v.H.Parked()).SessionsMissed);  // parked in storage: not missing
         // The mod comes back: its storage is rebuilt and the item gets its metadata back.
         var last = new FakeInstanceWorld(20000);
         var player = last.Join(InstanceHarness.Hero);
         var holder = last.Chest(Guid.NewGuid(), default);
         var rebuilt = last.Give(holder, 3, Fields);
-        v.H.Restart(3 + InstanceStore.MaxMissedSessions, last, tick: false);
+        v.H.Restart(3 + Sessions, last, tick: false);
         InstanceHarness.Store.Instances.World = new StorageInstanceWorld(last,
             p => p.Holder == holder ? new(player, 1024 + p.FlatSlot) : p,
             p => p == player ? [player, holder] : [p], _ => true);
@@ -156,15 +159,16 @@ public sealed class StorageInstanceLifecycleTests
     }
 
     [Fact]
-    public void Storage_band_metadata_without_parked_records_still_ages_out()
+    public void Storage_band_metadata_without_parked_records_waits_with_its_missed_sessions_counted()
     {
-        // Nothing parked holds the item any more (its storage was emptied elsewhere): the ordinary three-session rule.
+        // Nothing parked holds the item any more (its storage was emptied elsewhere): the record waits for its item like any
+        // other of the character's, its missed sessions counted; Kiln never drops it for them (0.2.0-dev.33.16).
         using var v = new Visit();
         v.Park();
         ParkedDocument(456);
         v.H.Tick();
         v.H.Save(1);
-        for (uint session = 2; session <= 2 + InstanceStore.MaxMissedSessions; session++)
+        for (uint session = 2; session <= 2 + Sessions; session++)
         {
             var world = new FakeInstanceWorld(9000 + 100 * session);
             world.Join(InstanceHarness.Hero);
@@ -172,7 +176,13 @@ public sealed class StorageInstanceLifecycleTests
             v.H.Tick();
             v.H.Save(session);
         }
-        Assert.NotEmpty(v.H.Of<InstanceDataLostEvent>());
+        Assert.Empty(v.H.Of<InstanceDataLostEvent>());
+        var waiting = Assert.Single(v.H.Parked());
+        Assert.Equal(ParkedState.Waiting, waiting.State);
+        Assert.Equal((int)Sessions + 1, waiting.SessionsMissed);
+        Assert.Equal(77, waiting.Value!.Count);
+        Assert.True(TestMods.As(v.H.Mod, () => InstanceData.Discard(waiting)));  // an admin or the mod still drops it
+        Assert.Empty(v.H.Parked());
     }
 
     [Fact]

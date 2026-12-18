@@ -1769,6 +1769,62 @@ public sealed class InstanceMatcherTests
     }
 
     [Fact]
+    public void LookAlikesWithDifferingFuelInTheBackpackAndPlayerStorageKeepTheHolderAsMade()
+    {
+        // RuinousRaccoon's 33.15 log (0.2.0-dev.33.16): "look-alikes 0x9f5a3ad0 level 1 with differing durability/fuel in the
+        // backpack and storage 0 (slots 2, 1024)" turned rule 1 off for the whole character, twin rings with it. No
+        // reordering that passes checks 1-3 moves an item between the character's links and player storage: every storage
+        // id is above every character id, and each part's slots are fixed.
+        var lowLamp = Rec.Of(Rec.Can, level: 1, fuel: 20, fuelMax: 100);
+        var highLamp = Rec.Of(Rec.Can, level: 1, fuel: 80, fuelMax: 100);
+        List<(int Slot, uint Id, InstanceFields Fields)> items =
+        [
+            (266, 12555u, Ring),
+            (267, 12556u, Ring),
+            (2, 12557u, lowLamp),
+            (1024, 12962u, highLamp),
+        ];
+        var holders = new Dictionary<int, EntityId> { [LoadOrder.LinkGroup(1024)] = new(12960) };
+        Assert.True(LoadOrder.AsMadeByLinks(items, out var why, out var cross, holders), why);
+        Assert.Contains(lowLamp.Stable, cross);                                           // rule 1 stays off for the lamps only
+        Assert.DoesNotContain(Ring.Stable, cross);
+        Assert.Contains("durability/fuel differ only where the ids rule out a swap", why);
+        Assert.True(LoadOrder.AsMadeByLinks(items, out why, out cross), why);             // the holder map unknown: same zones
+        Assert.Contains(lowLamp.Stable, cross);
+
+        // A third lamp in a worn link: two links of the character's own zone with differing fuel still fail the holder.
+        List<(int Slot, uint Id, InstanceFields Fields)> inTwoCharacterLinks = [.. items, (257, 12554u, highLamp)];
+        Assert.False(LoadOrder.AsMadeByLinks(inTwoCharacterLinks, out why, out cross, holders));
+        Assert.Contains("differing durability/fuel", why);
+        Assert.Empty(cross);
+
+        // Two player-storage holders: each holder's ids lie between it and the next one, so their links are zones of their
+        // own; with the holders unknown both are one storage zone, and differing fuel fails the holder.
+        List<(int Slot, uint Id, InstanceFields Fields)> twoStorages =
+        [
+            (266, 12555u, Ring),
+            (267, 12556u, Ring),
+            (1024, 12962u, lowLamp),
+            (1152, 13402u, highLamp),
+        ];
+        var twoHolders = new Dictionary<int, EntityId>
+        {
+            [LoadOrder.LinkGroup(1024)] = new(12960),
+            [LoadOrder.LinkGroup(1152)] = new(13400),
+        };
+        Assert.True(LoadOrder.AsMadeByLinks(twoStorages, out why, out cross, twoHolders), why);
+        Assert.Contains(lowLamp.Stable, cross);
+        Assert.False(LoadOrder.AsMadeByLinks(twoStorages, out why, out _));
+        Assert.Contains("differing durability/fuel", why);
+
+        Assert.Equal(-2, LoadOrder.LinkZone(LoadOrder.LinkGroup(2), twoHolders));
+        Assert.Equal(LoadOrder.LinkZone(LoadOrder.LinkGroup(256), null), LoadOrder.LinkZone(LoadOrder.LinkGroup(2), null));
+        Assert.Equal(12960, LoadOrder.LinkZone(LoadOrder.LinkGroup(1024), twoHolders));
+        Assert.Equal(13400, LoadOrder.LinkZone(LoadOrder.LinkGroup(1152), twoHolders));
+        Assert.Equal(-1, LoadOrder.LinkZone(LoadOrder.LinkGroup(1152), null));
+    }
+
+    [Fact]
     public void CrossLinkPossibleFilesTreatsExcludedFingerprintAsNotAsMadeAndJoinWitnessAsUnsettled()
     {
         var consumable = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0);

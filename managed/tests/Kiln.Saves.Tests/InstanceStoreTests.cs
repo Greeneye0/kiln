@@ -198,32 +198,84 @@ public sealed class InstanceStoreTests : IDisposable
     // ---- holders ----
 
     [Fact]
-    public void AHolderNeverFoundIsKeptThreeSessionsThenDropped()
+    public void AHolderNeverFoundKeepsItsRecordsWaitingEverySessionUntilAnAdminDropsThem()
     {
         var w = _h.World;
         var a = w.Chest(ChestTemplate, A);
         _h.Tag(w.Give(a, 3, Ring), 5);
         _h.Save(1);
         var gone = new FakeInstanceWorld.Snapshot([], []);       // the chest is not in the world any more
-        for (uint s = 1; s <= 3; s++)
+        for (uint s = 1; s <= 5; s++)
         {
             _h.Events.Clear();
             _h.Restart(s, FakeInstanceWorld.Load(gone));
             _h.EndWindow();
-            if (s < 3)
-            {
-                Assert.Equal(InstanceParkReason.HolderAway, Assert.Single(_h.Of<InstanceDataParkedEvent>()).Reason);
-                Assert.Equal(ParkedState.Waiting, Assert.Single(_h.Parked()).State);
-                Assert.Equal((int)s, _h.Parked()[0].SessionsMissed);
-            }
-            else
-            {
-                Assert.Equal(InstanceLossReason.Unmatched, Assert.Single(_h.Of<InstanceDataLostEvent>()).Reason);
-                Assert.Empty(_h.Parked());
-            }
+            Assert.Equal(InstanceParkReason.HolderAway, Assert.Single(_h.Of<InstanceDataParkedEvent>()).Reason);
+            Assert.Empty(_h.Of<InstanceDataLostEvent>());      // never dropped by Kiln: an admin decides
+            var parked = Assert.Single(_h.Parked());
+            Assert.Equal(ParkedState.Waiting, parked.State);
+            Assert.Equal((int)s, parked.SessionsMissed);
+            Assert.Equal(5, parked.Value!.Count);
+            _h.Save(s + 1);
+            Assert.Equal((int)s, _h.Bundle(s + 1, "instances/sword-mod")!["holders"]![0]!["missed"]!.GetValue<int>());
+        }
+        // still claimable: the chest's ring turns up somewhere else and an admin's claim puts the record on it
+        var holder = _h.World.Chest(ChestTemplate, B);
+        var ring = _h.World.Give(holder, 0, Ring);
+        var waiting = Assert.Single(_h.Parked());
+        Assert.True(TestMods.As(_h.Mod, () => InstanceData.Claim(waiting, ring)).Ok);
+        Assert.Equal(5, _h.Count(ring));
+        Assert.Empty(_h.Parked());
+    }
+
+    [Fact]
+    public void ARecordWaitingSessionsForAGoneHolderCanStillBeDiscarded()
+    {
+        var w = _h.World;
+        _h.Tag(w.Give(w.Chest(ChestTemplate, A), 3, Ring), 5);
+        _h.Save(1);
+        var gone = new FakeInstanceWorld.Snapshot([], []);
+        for (uint s = 1; s <= 4; s++)
+        {
+            _h.Restart(s, FakeInstanceWorld.Load(gone));
+            _h.EndWindow();
             _h.Save(s + 1);
         }
-        Assert.Null(_h.Bundle(4, "instances/sword-mod"));
+        var waiting = Assert.Single(_h.Parked());
+        Assert.Equal(4, waiting.SessionsMissed);
+        Assert.True(TestMods.As(_h.Mod, () => InstanceData.Discard(waiting)));
+        Assert.Empty(_h.Parked());
+        _h.Save(6);
+        Assert.Null(_h.Bundle(6, "instances/sword-mod"));
+    }
+
+    [Fact]
+    public void ACharactersRecordWhoseItemIsMissingKeepsWaitingEverySessionUntilClaimed()
+    {
+        var w = _h.World;
+        var p = w.Join(Hero);
+        _h.Tag(w.Give(p, 12, Ring), 3);
+        _h.Save(1);
+        for (uint s = 1; s <= 5; s++)
+        {
+            _h.Events.Clear();
+            var world = new FakeInstanceWorld(9000 + 100 * s);       // the character comes back without the ring
+            _h.Restart(s, world);
+            world.Join(Hero);
+            _h.Tick();
+            Assert.Equal(InstanceParkReason.NoCandidate, Assert.Single(_h.Of<InstanceDataParkedEvent>()).Reason);
+            Assert.Empty(_h.Of<InstanceDataLostEvent>());           // never dropped for missed sessions
+            var parked = Assert.Single(_h.Parked());
+            Assert.Equal((ParkedState.Waiting, (int)s, 3), (parked.State, parked.SessionsMissed, parked.Value!.Count));
+            _h.Save(s + 1);
+            var saved = _h.Bundle(s + 1, $"character-instances/{Hero.Text}/sword-mod")!["holders"]![0]!["records"]![0]!;
+            Assert.Equal((int)s, saved["missed"]!.GetValue<int>());
+        }
+        // the ring turns up: a claim puts the record on it
+        var ring = _h.World.Give(_h.World.PlayerOf(Hero), 12, Ring);
+        Assert.True(TestMods.As(_h.Mod, () => InstanceData.Claim(Assert.Single(_h.Parked()), ring)).Ok);
+        Assert.Equal(3, _h.Count(ring));
+        Assert.Empty(_h.Parked());
     }
 
     [Fact]
@@ -439,7 +491,7 @@ public sealed class InstanceStoreTests : IDisposable
     }
 
     [Fact]
-    public void AChestTakenDownWithItsItemsKeepsThemThreeSessionsThenDropsThem()
+    public void AChestTakenDownWithItsItemsKeepsThemWaitingPastThreeSessions()
     {
         var w = _h.World;
         var chest = w.Chest(ChestTemplate, A);
@@ -449,16 +501,18 @@ public sealed class InstanceStoreTests : IDisposable
         Assert.Equal(InstanceParkReason.HolderAway, Assert.Single(_h.Of<InstanceDataParkedEvent>()).Reason);
         _h.Save(2);
         var gone = new FakeInstanceWorld.Snapshot([], []);
-        for (uint s = 2; s <= 4; s++)
+        for (uint s = 2; s <= 6; s++)
         {
             _h.Events.Clear();
             _h.Restart(s, FakeInstanceWorld.Load(gone));
             _h.EndWindow();
-            if (s < 4) Assert.Equal(ParkedState.Waiting, Assert.Single(_h.Parked()).State);
-            else Assert.Equal(InstanceLossReason.Unmatched, Assert.Single(_h.Of<InstanceDataLostEvent>()).Reason);
+            var parked = Assert.Single(_h.Parked());
+            Assert.Equal(ParkedState.Waiting, parked.State);
+            Assert.Equal((int)s - 1, parked.SessionsMissed);
+            Assert.Empty(_h.Of<InstanceDataLostEvent>());
             _h.Save(s + 1);
         }
-        Assert.Null(_h.Bundle(5, "instances/sword-mod"));
+        Assert.NotNull(_h.Bundle(7, "instances/sword-mod"));
     }
 
     [Fact]
@@ -1463,6 +1517,156 @@ public sealed class InstanceHardeningTests : IDisposable
         Assert.Equal(43UL, reloaded.WitnessOrder);
         Assert.Equal(6u, reloaded.Joins);
         Assert.Equal(43UL, reloaded.Witness[InstanceStore.JoinIdBase | 6u].Order);
+    }
+
+    [Fact]
+    public void LampsWithDifferentFuelInTheBackpackAndPlayerStorageDoNotStopTwinRingsAttaching()
+    {
+        // RuinousRaccoon's 33.15 report (0.2.0-dev.33.16): two lamps of one kind with different fuel and no data, one in the
+        // backpack and one in Kiln player storage, turned rule 1 off for the whole character, so imprinted twin rings were
+        // set aside at every join. Character items and storage items cannot change places unseen (every storage id is above
+        // every character id), so the lamps' fuel says nothing about the rings.
+        var lowLamp = Rec.Of(Rec.Can, level: 1, fuel: 20, fuelMax: 100);
+        var highLamp = Rec.Of(Rec.Can, level: 1, fuel: 80, fuelMax: 100);
+        var w = _h.World;
+        w.PlayerLoaderWornFirst = true;
+        var p = w.Join(Hero);
+        w.Give(p, 2, lowLamp);
+        var r1 = w.Give(p, 266, Ring);
+        var r2 = w.Give(p, 267, Ring);
+        var storageHolder = w.Chest(Guid.NewGuid(), default);
+        w.Give(storageHolder, 0, highLamp);
+        Store.Instances.World = new StorageInstanceWorld(w,
+            place => place.Holder == storageHolder ? new(p, PlayerStorageStore.BandBase + place.FlatSlot) : place,
+            player => player == p ? [p, storageHolder] : [player], _ => true);
+        _h.Tag(r1, 101);
+        _h.Tag(r2, 202);
+        _h.Tick();
+        _h.Save(1);
+        w.SendCharacter(p);
+        var snap = w.SaveGame();
+
+        var w2 = new FakeInstanceWorld(12550) { PlayerLoaderWornFirst = true };
+        w2.CharacterFiles[Hero] = snap.Characters[Hero].ToList();
+        _h.Restart(1, w2, tick: false);
+        var p2 = w2.Join(Hero);
+        var storageHolder2 = w2.Chest(Guid.NewGuid(), default);
+        w2.Give(storageHolder2, 0, highLamp);
+        Store.Instances.World = new StorageInstanceWorld(w2,
+            place => place.Holder == storageHolder2 ? new(p2, PlayerStorageStore.BandBase + place.FlatSlot) : place,
+            player => player == p2 ? [p2, storageHolder2] : [player], _ => true);
+        _h.Events.Clear();
+        Store.Instances.StorageRestored(Hero, p2);
+        _h.Tick();
+
+        Assert.Equal(101, _h.Count(w2.At(p2, 266)));
+        Assert.Equal(202, _h.Count(w2.At(p2, 267)));
+        Assert.Equal(2, _h.Of<InstanceDataRestoredEvent>().Count(e => e.Match == InstanceMatch.Exact));
+        Assert.Empty(_h.Of<InstanceDataLostEvent>());
+        Assert.Empty(_h.Parked());
+    }
+
+    // ---- B1 (0.2.0-dev.33.16): a stand set aside in an earlier session never traps items put on it later ----
+
+    private const string StandsAside = "2 entities of its template within 0.05 m: not certain which one it is";
+    private static readonly WorldPosition StandAt = new(4218.2, 893.2, 2451.5);
+
+    /// <summary>A wall stand whose saved entry was set aside in an earlier session (its ring record with it), loaded into a
+    /// world where the stand stands alone with the ring, without data, in slot 0.</summary>
+    private (FakeInstanceWorld World, EntityId Stand) StandSetAsideEarlier()
+    {
+        var w = _h.World;
+        _h.Tag(w.Give(w.Chest(WallStandTemplate, StandAt), 0, Ring), 33);
+        _h.Save(1);
+        var doc = _h.Bundle(1, "instances/sword-mod")!;
+        var ho = doc["holders"]![0]!.AsObject();
+        ho["aside"] = StandsAside;
+        var ro = ho["records"]![0]!.AsObject();
+        ro["state"] = "aside";
+        ro["why"] = "holder: " + StandsAside;
+        var loaded = FakeInstanceWorld.Load(w.SaveGame());
+        LoadRawWorldBundle(doc, loaded, loadedGen: 2);
+        var entry = Assert.Single(Store.Instances.Holders);
+        Assert.Equal(StandsAside, entry.Aside);
+        Assert.False(entry.IsBound);
+        return (loaded, loaded.HolderAt(WallStandTemplate, StandAt));
+    }
+
+    [Fact]
+    public void AnItemPutOnAStandSetAsideEarlierAttachesAfterASaveAndReloadWhileTheOldRecordStaysAside()
+    {
+        var (w, stand) = StandSetAsideEarlier();
+        _h.Tag(w.Give(stand, 1, Sword), 44);
+        _h.Save(3);
+        var saved = Assert.Single(_h.Bundle(3, "instances/sword-mod")!["holders"]!.AsArray())!;  // one entry of the spot
+        Assert.Null(saved["aside"]);
+        Assert.Equal(2, saved["records"]!.AsArray().Count);
+
+        var back = FakeInstanceWorld.Load(w.SaveGame());
+        _h.Events.Clear();
+        _h.Restart(3, back);
+        var standBack = back.HolderAt(WallStandTemplate, StandAt);
+        Assert.Equal(44, _h.Count(back.At(standBack, 1)));
+        Assert.Null(_h.Count(back.At(standBack, 0)));
+        var aside = Assert.Single(_h.Parked());
+        Assert.Equal((ParkedState.SetAside, 33), (aside.State, aside.Value!.Count));
+        Assert.Null(Assert.Single(Store.Instances.Holders).Aside);
+    }
+
+    [Fact]
+    public void ASaveWithASecondEntryBesideASetAsideOneNoLongerTrapsTheNewerItemOnLoad()
+    {
+        // Written by Kiln before 0.2.0-dev.33.16: the stand's entry set aside in an earlier session, and a second entry of
+        // the same spot (bound to the stand) with the item put on it later. The load merges them: only the old record
+        // stays aside.
+        var w = _h.World;
+        var stand = w.Chest(WallStandTemplate, StandAt);
+        _h.Tag(w.Give(stand, 0, Ring), 33);
+        _h.Tag(w.Give(stand, 1, Sword), 44);
+        _h.Save(1);
+        var doc = _h.Bundle(1, "instances/sword-mod")!;
+        var holders = doc["holders"]!.AsArray();
+        var clean = holders[0]!.AsObject();
+        var old = (JsonObject)clean.DeepClone();
+        old["aside"] = StandsAside;
+        var oldRecords = old["records"]!.AsArray();
+        foreach (var rn in oldRecords.Where(r => r!["slot"]!.GetValue<int>() != 0).ToList()) oldRecords.Remove(rn);
+        var ring = Assert.Single(oldRecords)!.AsObject();
+        ring["state"] = "aside";
+        ring["why"] = "holder: " + StandsAside;
+        var cleanRecords = clean["records"]!.AsArray();
+        foreach (var rn in cleanRecords.Where(r => r!["slot"]!.GetValue<int>() == 0).ToList()) cleanRecords.Remove(rn);
+        holders.Insert(0, old);                                                     // the old entry first, as in the store's list
+
+        var loaded = FakeInstanceWorld.Load(w.SaveGame());
+        LoadRawWorldBundle(doc, loaded, loadedGen: 2);
+        var standBack = loaded.HolderAt(WallStandTemplate, StandAt);
+        Assert.Equal(44, _h.Count(loaded.At(standBack, 1)));
+        Assert.Null(_h.Count(loaded.At(standBack, 0)));
+        var aside = Assert.Single(_h.Parked());
+        Assert.Equal((ParkedState.SetAside, 33), (aside.State, aside.Value!.Count));
+        Assert.Null(Assert.Single(Store.Instances.Holders).Aside);
+    }
+
+    [Fact]
+    public void AnItemThatLeavesWithAStandSetAsideEarlierWaitsForItInsteadOfBeingTrappedAside()
+    {
+        var (w, stand) = StandSetAsideEarlier();
+        _h.Tag(w.Give(stand, 1, Sword), 44);
+        _h.Events.Clear();
+        var (identity, items) = w.Unload(stand);                                   // its area unloads before a save read it
+        Assert.Equal(InstanceParkReason.HolderAway, Assert.Single(_h.Of<InstanceDataParkedEvent>()).Reason);
+        Assert.Null(Assert.Single(Store.Instances.Holders).Aside);                 // looked for again
+        var parked = _h.Parked();
+        Assert.Equal(ParkedState.Waiting, parked.Single(x => x.Value!.Count == 44).State);
+        Assert.Equal(ParkedState.SetAside, parked.Single(x => x.Value!.Count == 33).State);
+        _h.Save(3);
+
+        // B7: no save read the stand's list with the sword on it, so whether a look-alike stood beside it is not known;
+        // the record is set aside when the stand is back, for /instances claim
+        _h.Restart(3, FakeInstanceWorld.Load(new FakeInstanceWorld.Snapshot([(identity, items)], [])));
+        var sword = _h.Parked().Single(x => x.Value!.Count == 44);
+        Assert.Equal((ParkedState.SetAside, InstanceMatcher.NoListReason), (sword.State, sword.Reason));
     }
 
     [Fact]
