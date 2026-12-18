@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt process plumbing (pure KERNEL32 import-slot pointer comparison for kiln-assets IAT hook reassertion; no game memory or game function)
 // kiln.assets: checking the game exe's import slots Kiln hooked, just before the game makes its async IO queue
 // (0.2.0-dev.33.13). Pure: no Windows call, so the host tests build it as is (tests/test_iat_reassert.cpp,
 // tests/test_container_handle.cpp).
