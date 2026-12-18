@@ -812,6 +812,32 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     }
 
     [Fact]
+    public void Too_many_clashes_to_stack_keep_owner_and_action_on_one_42_unit_line()
+    {
+        // twelve actions on one key: owners over their actions would not all fit, so each row keeps the inspector's 42 units
+        // (the room HelpLines saves for a clash) with the owner beside the action, and as many rows show as before owners
+        KeyBinding? first = null;
+        for (var i = 1; i <= 12; i++)
+        {
+            var b = Register($"many.{i:D2}." + Guid.NewGuid().ToString("N"), "F6", $"Clash {i:D2}", $"Owner {i:D2}");
+            first ??= b;
+        }
+        var page = new PageKeys();
+        var (_, info, _, _, scale) = Draw(page, "##kiln.keys." + first!.Id + ".k");
+        var actions = info.Where(t => t.Style == (uint)GameTextStyle.UiControl && t.Text.StartsWith("Clash ", StringComparison.Ordinal))
+            .OrderBy(t => t.Y).ToList();
+        var owners = info.Where(t => t.Style == (uint)GameTextStyle.UiSecondary && t.Text.StartsWith("Owner ", StringComparison.Ordinal))
+            .OrderBy(t => t.Y).ToList();
+        Assert.InRange(actions.Count, 2, 11);
+        Assert.Equal(actions.Count, owners.Count);
+        for (var i = 0; i < actions.Count; i++)
+        {
+            Assert.True(owners[i].X < actions[i].X, $"row {i}: owner '{owners[i].Text}' is not beside '{actions[i].Text}'");
+            if (i > 0) Assert.Equal(42 * scale, actions[i].Y - actions[i - 1].Y, 0.5f);
+        }
+    }
+
+    [Fact]
     public void A_cut_conflict_row_shows_owner_and_action_whole_on_hover_in_the_texts_language()
     {
         var drag = (UiNative.TableDrag*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.TableDrag));
