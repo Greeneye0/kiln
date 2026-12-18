@@ -24,6 +24,7 @@ import { useHearthEggs } from "../../shell/forgeEggs";
 import { HearthWhisper } from "../../shell/ForgeHearth";
 import { glimmerProps } from "../../ui/motion";
 import { ElapsedClock, clock, usePlayControl } from "../../shell/play";
+import { kilnStat } from "../../shell/playWord";
 import { applyingWord } from "../../shell/applying";
 import { startWords } from "../../shell/startProgress";
 import { StartBar } from "../../shell/StartPanel";
@@ -386,7 +387,8 @@ export default function Home() {
                 onFocus={() => setFocusModKey(null)}
                 onClick={() => {
                   if (!game) setOpen("find");
-                  else if (!rt?.installed && !kiln.shroudforge) setOpen("install");
+                  // (33.17) the install only once the status says Kiln is not in the game; before it, the Kiln screen
+                  else if (kilnStat({ known: !!s, failed: !!status.error, installed: !!rt?.installed }) === "missing" && !kiln.shroudforge) setOpen("install");
                   else if (rt?.upgradeAvailable) setOpen("update");
                   else nav("/deck/kiln");
                 }}

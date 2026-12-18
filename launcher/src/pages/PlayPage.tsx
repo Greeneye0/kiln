@@ -24,7 +24,7 @@ import { invalidateGame, qk, showActive, useGame, useGameSel, useGameStatus, use
 import { detectGames, useDetect, useEnsureProfile, useInstallPrompt, useKilnInstall } from "../shell/firstRun";
 import { setNewLook, useNewLook } from "../shell/newLook";
 import { ElapsedClock, clock, usePlayControl, type PlayControl } from "../shell/play";
-import { playHero } from "../shell/playWord";
+import { kilnStat, playHero } from "../shell/playWord";
 import { glimmerProps } from "../ui/motion";
 import { hearthPlayProps, type KilnArchHandle } from "../ui/KilnArch";
 import { RuntimeFailure } from "../shell/RuntimeFailure";
@@ -320,6 +320,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     const primaryAction = setup
       ? !kilnInstall.installing ? askInstall : null
       : ctl.canPlay ? () => ctl.play("profile") : null;
+    // the Kiln row beside Play (shown during a start too, maybe before the status is read): never "Not installed" then
+    const stat = kilnStat({ known: !!s, failed: !!status.error, installed: !!rt?.installed });
     const primaryLabel = {
       updating: t("shell.gameState.updating"),
       installing: t("shell.appShell.installing"),
@@ -467,7 +469,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                   type="button"
                   className="k-d6-stat-btn"
                   title={kilnNote?.title ?? (kiln ? kilnLabel(kiln) : undefined)}
-                  onClick={() => (!rt?.installed && !ctl.running ? askInstall() : nav("/runtime"))}
+                  onClick={() => (stat === "missing" && !ctl.running ? askInstall() : nav("/runtime"))}
                 >
                   <i className={`k-d6-dot ${runtimeDotTone}`} aria-hidden />
                   <span className="k-d6-stat-label">
@@ -475,7 +477,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                     {kiln && <code className="k-mono k-d6-stat-ver">{kiln.split("+")[0]}</code>}
                   </span>
                   <span className={`k-d6-stat-val k-tone-${runtimeDotTone}`}>
-                    {!rt?.installed ? t("play.notInstalled") : kilnNote ? kilnNote.text : t("newLook.runtimeReady")}
+                    {stat === "checking" ? t("play.checking") : stat === "unread" ? "-" : stat === "missing" ? t("play.notInstalled")
+                      : kilnNote ? kilnNote.text : t("newLook.runtimeReady")}
                   </span>
                 </button>
 

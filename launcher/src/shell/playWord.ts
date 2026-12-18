@@ -36,6 +36,17 @@ export function playHero(f: HeroFacts): { word: HeroWord; card: boolean; setup: 
   return { word, card, setup };
 }
 
+/** The Kiln row beside Play (Hearth Dusk's stats, the Deck's Home stats). It shows whenever the card is not alone, so
+ *  also during a start before the status is read (a page loaded again while Steam starts the game): "checking" and
+ *  "unread" say so and open the Kiln page, never the install; "missing" (the status says Kiln is not in the game) says
+ *  Not installed and offers the install; "ready" is the runtime's own word. */
+export type KilnStat = "checking" | "unread" | "missing" | "ready";
+
+export function kilnStat(f: { known: boolean; failed: boolean; installed: boolean }): KilnStat {
+  if (!f.known) return f.failed ? "unread" : "checking";
+  return f.installed ? "ready" : "missing";
+}
+
 /** What the shell's mouth knows (shell/AppShell.tsx: the Play door on Classic's Play page, the pilot light on the others). */
 export interface MouthFacts {
   game: boolean;

@@ -6,7 +6,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mouthKind, playHero, type HeroFacts, type MouthFacts } from "../src/shell/playWord";
+import { kilnStat, mouthKind, playHero, type HeroFacts, type MouthFacts } from "../src/shell/playWord";
 
 const SRC = join(import.meta.dirname, "..", "src");
 const idle: Omit<HeroFacts, "known" | "failed" | "installed"> = { running: false, starting: false, timeline: false, updating: false, installing: false };
@@ -36,6 +36,17 @@ test("Hearth Dusk Play card: a start in flight before the status is read still s
   expect(playHero({ ...loading, starting: true })).toMatchObject({ word: "starting", setup: false });
   expect(playHero({ ...installed, running: true })).toMatchObject({ word: "running", card: false });
   expect(playHero({ ...installed, updating: true }).word).toBe("updating");
+});
+
+// (33.17 review) the Kiln row beside Play shows during a start too, maybe before the status is read (a page loaded again
+// while Steam starts the game): it said Not installed then, and a click opened the install
+test("the Kiln row beside Play: Checking… (or unread) until the status is read, Not installed only once it says so", () => {
+  expect(kilnStat(loading)).toBe("checking");
+  expect(kilnStat(unread)).toBe("unread");
+  expect(kilnStat(missing)).toBe("missing");
+  expect(kilnStat(installed)).toBe("ready");
+  // an answer that came before a later read failed is still known
+  expect(kilnStat({ ...installed, failed: true })).toBe("ready");
 });
 
 const mouth = (f: Partial<MouthFacts>): MouthFacts => ({ game: true, looking: false, phase: "stopped", known: true, installed: true, running: false,
@@ -68,11 +79,16 @@ test("the surfaces read these rules, and every language has the Checking word", 
   const play = readFileSync(join(SRC, "pages", "PlayPage.tsx"), "utf8");
   expect(play).toContain("playHero({ known: !!s, failed: !!status.error");
   expect(play).not.toContain("const setup = !rt?.installed");
+  // the Kiln row beside Play follows the rules: no install before the status says so
+  expect(play).toContain('stat === "missing" && !ctl.running ? askInstall()');
+  expect(play).not.toContain("!rt?.installed && !ctl.running ? askInstall()");
   const shell = readFileSync(join(SRC, "shell", "AppShell.tsx"), "utf8");
   expect(shell).toContain("known: ctl.known");
   // Hearth Dusk's header Play (every page but Play) too
   expect(shell).toContain("const headInstall = ctl.known && !ctl.installed && !ctl.running;");
-  expect(readFileSync(join(SRC, "deck", "screens", "Home.tsx"), "utf8")).toContain('v.phase === "none" || !ctl.known');
+  const deckHome = readFileSync(join(SRC, "deck", "screens", "Home.tsx"), "utf8");
+  expect(deckHome).toContain('v.phase === "none" || !ctl.known');
+  expect(deckHome).toContain('installed: !!rt?.installed }) === "missing" && !kiln.shroudforge) setOpen("install")');
   expect(readFileSync(join(SRC, "shell", "play.ts"), "utf8")).toContain("known: !!s,");
   const locales = ["de", "en", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN"];
   for (const loc of locales) {

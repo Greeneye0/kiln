@@ -89,6 +89,39 @@ test("Hearth Dusk with compact rows: the same Checking… first", async ({ page 
   await shot(page, "compact-loaded");
 });
 
+// (33.17 review) the Kiln row beside Play shows during a start too: a page loaded again while Steam starts the game (its
+// web process ended; the backend keeps the start) is in that start before game_status answers. It said Not installed
+// then, and a click on it opened the install.
+test("Hearth Dusk, the page loaded again during a start: the Kiln row says Checking… and opens the Kiln page, never the install", async ({ page }) => {
+  test.setTimeout(90_000);
+  // the backend keeps its starts over the reload (kiln.mock.persist); game_status is held only on the page loaded again
+  await page.addInitScript(() => {
+    sessionStorage.setItem("kiln.mock.persist", "1");
+    if (sessionStorage.getItem("kiln.test.holdStatus"))
+      (window as unknown as { __kilnMockPlans: Record<string, unknown[]> }).__kilnMockPlans = { game_status: Array.from({ length: 40 }, () => ({ gate: "status" })) };
+  });
+  await open(page, "?lookChoice=new");
+  await page.evaluate(() => (window as unknown as { __kilnMock: { scriptStart: (o: unknown) => void } }).__kilnMock.scriptStart({ scale: 0.05, noProcess: true }));
+  // a Vanilla start ("…" > Vanilla): the backend follows it while it waits for Steam, and the page loaded again takes the
+  // wait over (vanilla-guard.spec.ts); the mock's start with the profile goes on to its boot steps without a game
+  await page.getByRole("button", { name: "Launch options" }).click();
+  await page.getByRole("menuitem", { name: "Vanilla", exact: true }).click();
+  await page.getByRole("dialog", { name: "Play vanilla once" }).getByRole("button", { name: "Play vanilla" }).click();
+  await expect(page.getByRole("button", { name: "Stop waiting" })).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => sessionStorage.setItem("kiln.test.holdStatus", "1"));
+  await page.reload();
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect(page.getByRole("button", { name: "Stop waiting" })).toBeVisible({ timeout: 10_000 });
+  const kilnRow = page.locator(".k-d6-stats .k-d6-stat-btn").first();
+  await expect(kilnRow.locator(".k-d6-stat-val")).toHaveText("Checking…");
+  await noInstall(page);
+  await expect(page.getByText("Not installed", { exact: true })).toHaveCount(0);
+  await shot(page, "dusk-start-reload");
+  await kilnRow.click();
+  await expect(page).toHaveURL(/#\/runtime/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 // (33.17 review) Hearth Dusk's header Play (every page but Play; it has no fire) said Install, enabled, while the status
 // loaded: a click opened the install with Kiln in the game
 test("Hearth Dusk's header Play on another page: Play, disabled, while the game is read; then Play", async ({ page }) => {
