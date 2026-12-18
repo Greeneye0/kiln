@@ -4769,7 +4769,7 @@
     "manageEmpty": "Aucune paire n'est actuellement marquée comme OK.",
     "clearAll": "Tout réafficher",
     "pairItem": "{a} + {b}",
-    "cleanHot": "Retirer les anciennes exclusions .hot ({count})",
+    "cleanHot": "Retirer les anciennes paires .hot ({count})",
     "engineTitle": "Laissés à leur moteur",
     "engineHint": "Selon leurs auteurs, le moteur qui exécute ces mods les fait fonctionner ensemble. Ils modifient des parties différentes du même code du jeu, donc Kiln n'avertit pas. Kiln avertit toujours s'ils modifient les mêmes octets."
   },

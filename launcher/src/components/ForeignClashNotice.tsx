@@ -133,7 +133,8 @@ export function AcknowledgedClashesModal({
   const closeIfEmpty = (next: api.AcknowledgedClash[], vars: { pid: string; gameId?: string }) => {
     if (hiddenClashesEmpty(next, engine) && vars.pid === pid && vars.gameId === game?.id) onClose();
   };
-  const legacy = legacyHotKeys(query.data);
+  // optional (#346): only pairs this dialog lists as left to their engine, so it stays open after the cleanup
+  const legacy = legacyHotKeys(query.data, mods.rows);
   const unack = useMutation({
     mutationFn: restorePairs,
     onSuccess: (next, vars) => {
@@ -143,7 +144,7 @@ export function AcknowledgedClashesModal({
     onError: (e, vars) => {
       toast.error(e);
       // A batch can fail after some individual removals have succeeded.
-      void qc.invalidateQueries({ queryKey: ["foreign_clashes", vars.gameId, vars.pid] });
+      if (vars.gameId) void qc.invalidateQueries({ queryKey: ["foreign_clashes", vars.gameId, vars.pid] });
     },
   });
   const clearAll = useMutation({

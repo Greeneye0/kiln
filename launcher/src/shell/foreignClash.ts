@@ -129,29 +129,35 @@ export function engineManagedLines(report: ForeignClashes | null | undefined, ro
   return out;
 }
 
-/** Old Greeneye copies were acknowledged by temporary path before #343. Offer cleanup only when
- * both unversioned paths map to a pair the engine currently owns. Never infer safety from absence. */
-export function legacyHotKeys(report: ForeignClashes | null | undefined): string[] {
+/** Old Greeneye copies were acknowledged by temporary path before #343: a launcher before 0.2.0-dev.33.15 named a
+ *  shadow copy in a player's own `greeneye/<id>/.hot/` folder by its path, `dll:greeneye/<id>/.hot/<stem>.<pid>.<n>.dll`.
+ *  Offer cleanup only when both unversioned paths map to a pair the hidden-warnings dialog lists as left to its engine
+ *  ({@link engineManagedLines}, the same `rows`). Never infer safety from absence. */
+export function legacyHotKeys(report: ForeignClashes | null | undefined, rows: Row[] = []): string[] {
   if (!report?.session) return [];
   const matchesDll = (m: ClashMod) => m.kind === "greeneye" && m.id && m.engineManaged &&
     m.modules.some((name) => name.toLowerCase() === m.id!.toLowerCase() + ".dll");
   const managed = new Set((report.engineManaged ?? [])
-    .filter((c) => c.how === "function" && matchesDll(c.a) && matchesDll(c.b))
+    .filter((c) => c.how === "function" && matchesDll(c.a) && matchesDll(c.b) && sides(c, rows))
     .map((c) => c.key));
   if (!managed.size) return [];
-  const keys: string[] = [];
-  // Conservative subset of foreign_overlap::hot_name: require the DLL stem to equal the mod id.
-  const hot = /^dll:greeneye\/([a-z0-9_-]+)\/\.hot\/\1\.([1-9]\d{0,9})\.([1-9]\d{0,9})\.dll$/;
-  for (const a of report?.acknowledged ?? []) {
-    if (a.aVersion || a.bVersion || a.key !== normalizeClashPair(a.aId, "", a.bId, "").key) continue;
+  const acknowledged = report.acknowledged ?? [];
+  // the backend removes by key: never offer a key that also has a version-pinned record (a hand-edited file)
+  const pinned = new Set(acknowledged.filter((a) => a.aVersion || a.bVersion).map((a) => a.key));
+  const keys = new Set<string>();
+  // Conservative subset of foreign_overlap::hot_name: the folder a mod id (manifest::id_rule), the DLL stem that id,
+  // a decimal u32 process id (both copies from one start) and generation
+  const hot = /^dll:greeneye\/([a-z0-9][a-z0-9._-]{0,63})\/\.hot\/\1\.([1-9]\d{0,9})\.([1-9]\d{0,9})\.dll$/;
+  for (const a of acknowledged) {
+    if (pinned.has(a.key) || a.key !== normalizeClashPair(a.aId, "", a.bId, "").key) continue;
     const x = hot.exec(a.aId);
     const y = hot.exec(a.bId);
     if (!x || !y || x[2] !== y[2] || [x[2], x[3], y[3]].some((n) => Number(n) > 0xffffffff)) continue;
     if (report.clashes.some((c) => c.key === a.key)) continue;
     const pair = normalizeClashPair("greeneye:" + x[1], "", "greeneye:" + y[1], "");
-    if (managed.has(pair.key)) keys.push(a.key);
+    if (managed.has(pair.key)) keys.add(a.key);
   }
-  return keys;
+  return [...keys];
 }
 
 /** The hidden-warnings dialog has nothing left to show: no pair marked OK and none left to its engine. Showing the last
