@@ -828,6 +828,43 @@ The host emulator (`native/services/skills/tests/test_page_overflow.cpp`) compar
 264 drawn nodes and their links, and exercises hover, learning and refunds on selected nodes beyond slot 256. In-game
 confirmation is pending. The game's request to centre the page on opening still finds only the first 256 nodes.
 
+### The purchase burst on the node bought: `skills.purchase_burst` (since 0.2.0-dev.33.17)
+KR-G3ZC, found by Goose (author of Flameborn Skills). When a node is bought, the SKILLS page flashes a short highlight
+(0.5 s) over it. The game draws that flash off the node: `skills/TreePageDrawNode` reads the entry's canvas-local
+position (entry +4 / +8, the page's `pos × zoom`) for it, while the node itself, drawn just before, sits at the
+screen-space centre the same function stores in the entry (+0xc / +0x10). The flash misses the node by the canvas'
+screen origin and pan. Kiln changes the two displacement bytes of the flash's reads (`movss xmm1,[rdi+4]` …
+`movss xmm0,[rdi+8]` become `[rdi+0xc]` / `[rdi+0x10]`; `skills/TreePageBurstX` / `Y` in
+`sigdb/symbols/client.d/skills-burst.json`) once while kiln.skills loads, before the page can draw, through
+kiln.internal.hooks v2 `patch_code`. kiln.hooks records them as Kiln's own change. The RE notes are in
+[game-ui.md](../../re/game-ui.md#the-skills-pages-purchase-burst-kr-g3zc-clients-2643062527410447-020-dev3317-dis).
+
+- **The switch.** On by default. To turn it off, set `"purchaseBurstFix": false` in `kiln/config/skills.json` (or the
+  active profile's config directory) and restart the game. Off, the game's own flash is drawn, and the capability row
+  says `policy` (switched off; its text adds when another mod's fix draws the flash on the node all the same).
+- **The row.** `skills.purchase_burst` is available while the flash is drawn on the node: through Kiln's change, or
+  through another mod's change Kiln found in place (kiln.log says which). Otherwise it is unavailable with the reason.
+- **With Flameborn Skills (or any mod with the same fix).** Kiln checks all 13 bytes of the two reads first. If both
+  bytes already read +0xc / +0x10 (the mod changed them first), Kiln leaves them as they are, writes one line in
+  kiln.log, and records nothing as its own, so it never undoes them. If Kiln changes them first, the mod finds them
+  already reading the centre (Goose: Flameborn checks these 13 bytes and accepts either form). When kiln.skills
+  unloads, it puts back only the bytes it changed, and only while they still read what Kiln wrote: a byte someone
+  changed since stays theirs.
+- **Anything else refuses the fix**, and Kiln writes nothing: other bytes in the 13 (`conflict`, someone else hooked
+  or patched them), other offsets in the exe file itself (`symbol-missing`), or no kiln.internal.hooks table
+  (`service-missing`; Kiln never writes code directly). A `patch_code` failure is `faulted`; when the second byte
+  fails, the first goes back.
+- **With `skills.page_overflow`.** Its detour on DrawNode relocates at most 20 bytes of the function's start. The
+  flash's reads are 0x39e bytes in. Past 256 nodes it writes the same +4 / +8 for its stand-in entries and runs the
+  game's DrawNode, so the fixed flash lands on those nodes too.
+
+Capability `skills.purchase_burst` (class 4, client only) is qualified (static) on clients 27054636, 27063612, 27093864,
+27234833 and 27410447: DrawNode is the same instructions on all five, the flash's reads are 0x39e bytes in on each, and
+the screen centre is stored on every path to them (`native/services/skills/tests/purchase_burst_sigdb_test.py`). On
+26430625 DrawNode does not resolve, so the row stays off there. The rules (`purchase_burst_logic.h`) are checked
+against a fake of the game's bytes (`test_purchase_burst.cpp`: applied, mod first, other shapes refused, restore),
+through `native/services/skills/tests/purchase_burst_test.sh`. In-game confirmation is pending.
+
 ### The game's skill-tree page: highlights and the view (since 0.2.0-dev.32.14)
 `SkillTreeCanvas` (`Kiln.Skills`; native `kiln.skills.canvas`, `native/core/abi/services/kiln_skills_canvas.h`) works on
 the game's own skill-tree page on this client: it reads the nodes the page shows and where, puts a mod's highlights on
