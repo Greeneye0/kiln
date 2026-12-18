@@ -165,8 +165,10 @@ public sealed unsafe class UiPlacementPivotTests : IDisposable
         Assert.Null(o.RememberPivot);
         var w = Window(new UiWindowOptions { RememberPlacement = true, Width = 400, Height = 300, Position = (0.25f, 0.75f) });
         var (pos, size) = Frame(w);
-        Assert.Equal((480f, 810f, FirstUseEver, 0.5f, 0.5f), pos);
-        Assert.Equal((400f, 300f, FirstUseEver), size);
+        // a remembering window's options place and size apply whenever it appears (Appearing), not FirstUseEver: imgui.ini
+        // already holds this window's stable id, so FirstUseEver would be skipped and a stale place or size would win
+        Assert.Equal((480f, 810f, Appearing, 0.5f, 0.5f), pos);
+        Assert.Equal((400f, 300f, Appearing), size);
         _rect = (100, 50, 400, 300);
         Frame(w);
         var saved = Saved();

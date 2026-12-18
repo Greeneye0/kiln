@@ -236,6 +236,19 @@ internal static unsafe partial class UiEngine
         return ss.Where(s => s.IsOpen && !s.Disposed).OrderBy(s => s.OpenedAt).ToArray();
     }
 
+    /// <summary>Settings' "Clear UI placement" ran for a mod (its remembered placements are gone, <see
+    /// cref="UiPlacements.RemoveMod"/>): every window or screen of it that is open now goes back to its options' place and
+    /// size on the next frame and is not remembered again until the player moves or resizes it
+    /// (<see cref="UiPlacer.ClearRemembered"/>), so the redraw behind the settings menu does not put the cleared place
+    /// straight back. Any thread.</summary>
+    internal static void ClearPlacementOfOpen(string mod)
+    {
+        foreach (var w in Windows)
+            if (!w.Disposed && w.Open && w.OwnerId == mod) w.Placer.ClearRemembered();
+        foreach (var s in OpenScreens())
+            if (s.Owner?.Info.Id == mod) s.Placer.ClearRemembered();
+    }
+
     internal static void TrackPreview(UiCharacterPreview preview)
     {
         try

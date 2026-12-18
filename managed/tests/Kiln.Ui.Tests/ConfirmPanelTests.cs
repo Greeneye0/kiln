@@ -178,7 +178,7 @@ public sealed class ConfirmPanelTests : IDisposable
         Assert.Equal("Reset Flame Altars settings?", q.Title);
         Assert.Equal(("Keep settings", "Reset to defaults", ConfirmTone.Destructive), (q.Safe, q.Act, q.Tone));
         var c = ConfirmQuestion.ClearPlacement("Flame Altars");
-        Assert.Equal("Clear Flame Altars's UI placement?", c.Title);
+        Assert.Equal("Clear UI placement for Flame Altars?", c.Title);
         Assert.Equal(("Keep placement", "Clear placement", ConfirmTone.Destructive), (c.Safe, c.Act, c.Tone));
         Assert.Contains("Flame Altars", c.Body, StringComparison.Ordinal);
         Assert.DoesNotContain("shell.confirm", c.Title + c.Body + c.Safe + c.Act, StringComparison.Ordinal);  // no raw keys

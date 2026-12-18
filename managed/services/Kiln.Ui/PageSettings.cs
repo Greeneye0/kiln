@@ -1648,8 +1648,13 @@ internal sealed partial class PageSettings : IKilnPage
             if (ui.ActionButton(KilnText.T("settingspage.placement.button"), UiButtonKind.Secondary, new UiWidgetOptions { Compact = true }))
                 AskClearPlacement(owner.Name, () =>
                 {
+                    // RemoveMod schedules the file's write on the debounce worker; this callback runs on the render thread,
+                    // where UiPlacements.Flush is not allowed (it blocks on the write). The write lands a moment later.
                     UiPlacements.RemoveMod(mod);
-                    UiPlacements.Flush();  // written at once, as a mod's unload writes (the debounce would do it a moment later)
+                    // the mod's windows and screens that are open go back to their defaults next frame and are not
+                    // remembered again until the player moves one, so the redraw behind the settings menu does not undo
+                    // the clear (UiPlacer.ClearRemembered)
+                    UiEngine.ClearPlacementOfOpen(mod);
                     _owners = null;
                 });
         }

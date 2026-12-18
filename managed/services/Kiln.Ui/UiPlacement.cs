@@ -134,6 +134,12 @@ internal sealed class UiPlacer
     private (float W, float H)? _size;
     private UiPlacement? _placement;
     private bool _appearing = true;
+    // "Clear UI placement" cleared this window's or screen's remembered placement while it was open (ClearRemembered):
+    // _resetting puts it back at its options' place and size on the next frame (Always); _holdSave keeps Drawn from
+    // remembering it again until the player moves or resizes it (_holdArming records the baseline on the first frame
+    // after the snap-back, _holdBaseline is that rect).
+    private bool _resetting, _holdSave, _holdArming;
+    private (float X, float Y, float W, float H)? _holdBaseline;
     // render thread only: the rect drawn last, in pixels
     private (float X, float Y, float W, float H)? _last;
     // Begin may accept content on a hidden measurement frame. Wait for a visible outer rect before clamping.
@@ -236,6 +242,21 @@ internal sealed class UiPlacer
         }
     }
 
+    /// <summary>The mod's remembered placements were cleared (Settings' "Clear UI placement") while this window or screen is
+    /// open: the next frame puts it back at its options' place and size (Always, that frame only), and it is not remembered
+    /// again until the player moves or resizes it (Drawn holds the save, so the redraw behind the settings menu does not put
+    /// the cleared place straight back). Any thread.</summary>
+    internal void ClearRemembered()
+    {
+        lock (_lock)
+        {
+            _resetting = true;
+            _holdSave = true;
+            _holdArming = true;
+            _holdBaseline = null;
+        }
+    }
+
     /// <summary>A <see cref="Move"/> waits for the next frame (any thread; window docking: the window leads its group).</summary>
     public bool MovePending
     {
@@ -248,14 +269,15 @@ internal sealed class UiPlacer
     /// <summary>How many times it opened (the test kit's frames: a reopen is a frame where it appears).</summary>
     internal long Opens { get; private set; }
 
-    private ((float X, float Y, float Px, float Py)? Move, (float W, float H)? Size, bool Appearing) Take()
+    private ((float X, float Y, float Px, float Py)? Move, (float W, float H)? Size, bool Appearing, bool Resetting) Take()
     {
         lock (_lock)
         {
-            var r = (_move, _size, _appearing);
+            var r = (_move, _size, _appearing, _resetting);
             _move = null;
             _size = null;
             _appearing = false;
+            _resetting = false;
             return r;
         }
     }
@@ -266,7 +288,7 @@ internal sealed class UiPlacer
     /// (as before 0.2.0-dev.31.11 when nothing new is used), the remembered placement over them, the waiting calls over both.</summary>
     public UiPlan PlanScreen(in UiViewport vp, UiScreenOptions o)
     {
-        var (move, size, appearing) = Take();
+        var (move, size, appearing, resetting) = Take();
         var s = vp.Scale;
         var plan = default(UiPlan);
         var remembered = Remembered;
@@ -274,7 +296,8 @@ internal sealed class UiPlacer
         // a small display, no longer runs off its edges (its content lays out in the room it gets)
         var (bw, bh) = ClampSize(vp, o.Width * s, o.Height * s);
         if (remembered is { } r && o.Resizable) (bw, bh) = ClampSize(vp, r.Width * s, r.Height * s);
-        plan = plan.WithSize(bw, bh, UiPlan.Appearing);
+        // "Clear UI placement" while it was open: back to the options' place and size now (Always, this frame only)
+        plan = plan.WithSize(bw, bh, resetting ? UiPlan.Always : UiPlan.Appearing);
         if (size is { } z)
         {
             var (w, h) = ClampSize(vp, z.W * s, z.H * s);
@@ -285,9 +308,9 @@ internal sealed class UiPlacer
         if (at is { } a && float.IsFinite(a.X) && float.IsFinite(a.Y))
         {
             var (x, y) = ClampAnchor(vp, a.X * vp.Width, a.Y * vp.Height, 0.5f, 0.5f, (plan.W, plan.H));
-            plan = plan.WithPos(x, y, UiPlan.Appearing);
+            plan = plan.WithPos(x, y, resetting ? UiPlan.Always : UiPlan.Appearing);
         }
-        else plan = plan.WithPos(vp.Width / 2, vp.Height / 2, UiPlan.Appearing);
+        else plan = plan.WithPos(vp.Width / 2, vp.Height / 2, resetting ? UiPlan.Always : UiPlan.Appearing);
         return Explicit(plan, vp, move, size, appearing, effective);
     }
 
@@ -299,12 +322,17 @@ internal sealed class UiPlacer
     /// waiting calls over both.</summary>
     public UiPlan PlanWindow(in UiViewport vp, UiWindowOptions o, bool playerPlacing = false)
     {
-        var (move, size, appearing) = Take();
+        var (move, size, appearing, resetting) = Take();
         var s = vp.Scale;
         var plan = default(UiPlan);
         // a pending clamp waits for a frame that knows the size (a new appearance decides again)
         if (appearing) _clamp = ClampPhase.None;
-        if (o.Width > 0 || o.Height > 0) plan = plan.WithSize(o.Width * s, o.Height * s, UiPlan.FirstUseEver);
+        // a remembering window's options size applies whenever it appears (not FirstUseEver: imgui.ini already holds this
+        // window's id, so FirstUseEver would be skipped and a cleared window would reopen at the size it was left at);
+        // "Clear UI placement" while it was open forces the options' size back now (Always), an AutoResize window keeps its
+        // content's size
+        if (o.Width > 0 || o.Height > 0) plan = plan.WithSize(o.Width * s, o.Height * s,
+            resetting && !o.AutoResize ? UiPlan.Always : Id is null ? UiPlan.FirstUseEver : UiPlan.Appearing);
         (float W, float H)? known = _last is { } l ? (l.W, l.H) : plan.HasSize && o.Width > 0 && o.Height > 0 ? (plan.W, plan.H) : null;
         var remembered = Remembered;
         if (remembered is { } saved && !o.AutoResize)
@@ -345,9 +373,12 @@ internal sealed class UiPlacer
             {
                 // Remembering windows use their mod and placement ID, independent of ImGui's creation-order settings.
                 var (x, y) = ClampAnchor(vp, p.X * vp.Width, p.Y * vp.Height, fp.X, fp.Y, known);
-                plan = plan.WithPos(x, y, Id is null ? UiPlan.FirstUseEver : UiPlan.Appearing, fp.X, fp.Y);
+                plan = plan.WithPos(x, y, resetting ? UiPlan.Always : Id is null ? UiPlan.FirstUseEver : UiPlan.Appearing, fp.X, fp.Y);
             }
-            else plan = plan.WithPos(p.X * vp.Width, p.Y * vp.Height, UiPlan.FirstUseEver);
+            // as the size above: a remembering window's options place applies on appearance, so a cleared window reopens at
+            // its options' place instead of the spot imgui.ini last saved it at (FirstUseEver would be skipped there);
+            // "Clear UI placement" while it was open forces the options' place back now (Always)
+            else plan = plan.WithPos(p.X * vp.Width, p.Y * vp.Height, resetting ? UiPlan.Always : Id is null ? UiPlan.FirstUseEver : UiPlan.Appearing);
         }
         var effective = size is null && !appearing && _last is { } last ? (last.W, last.H) : known;
         if (ClampReady && _last is { } drawn && vp.Valid)
@@ -424,6 +455,29 @@ internal sealed class UiPlacer
         var p = UiPlacement.FromPixels(vp, x, y, w, h);
         lock (_lock) _placement = p;
         if (Id is not { } id) return;
+        // "Clear UI placement" while this was open: the snap-back frame records the baseline it went back to, and nothing is
+        // remembered again until the player moves or resizes it away from that baseline (the redraw behind the settings menu
+        // must not put the cleared place straight back). Once moved, it is remembered from there as usual.
+        bool skipSave = false;
+        lock (_lock)
+        {
+            if (_holdSave)
+            {
+                if (_holdArming)
+                {
+                    _holdArming = false;
+                    _holdBaseline = (x, y, w, h);
+                    skipSave = true;
+                }
+                else if (_holdBaseline is { } b &&
+                         MathF.Abs(x - b.X) < 0.5f && MathF.Abs(y - b.Y) < 0.5f &&
+                         MathF.Abs(w - b.W) < 0.5f && MathF.Abs(h - b.H) < 0.5f)
+                    skipSave = true;  // still where it snapped back to: the player has not touched it
+                else
+                    _holdSave = false;  // moved or resized: remember from here on
+            }
+        }
+        if (skipSave) return;
         var s = vp.SafeScale;
         var old = UiPlacements.Get(Mod, IsWindow, id);
         // the remembered point of the window (RememberPivot, 33.x): its pivot where it was drawn; the centre is written too
@@ -578,8 +632,10 @@ internal static class UiPlacements
 
     /// <summary>Forgets every placement the mod remembers — its screens and its windows: the entries go, the file is written
     /// a moment after (as a change's write; a caller that wants it at once calls <see cref="Flush"/>). The store reads live, so
-    /// the next appearance of a cleared screen or window is at its options' place; one that is open keeps its place and is
-    /// remembered again from there (the next frame saves what is on screen) — "remember again from now on". Any thread.</summary>
+    /// the next appearance of a cleared screen or window is at its options' place. RemoveMod only drops the entries: a screen or
+    /// window open at this moment is drawn again and remembered from there. Settings' "Clear UI placement" pairs this with
+    /// <see cref="UiEngine.ClearPlacementOfOpen"/>, which sends the open ones back to their options' place and holds the save
+    /// until the player moves one. Any thread.</summary>
     public static void RemoveMod(string mod)
     {
         lock (Lock)

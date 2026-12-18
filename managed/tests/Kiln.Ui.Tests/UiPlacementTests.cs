@@ -542,6 +542,65 @@ public sealed unsafe class UiPlacementTests : IDisposable
     }
 
     [Fact]
+    public void Clearing_a_mod_while_its_window_is_open_puts_it_back_at_its_options_and_holds_the_save_until_moved()
+    {
+        // a remembering window the player left at (0.8, 0.2); its options' place is (0.25, 0.75)
+        UiPlacements.Put("grimoire", window: true, "Spell list", new UiPlacements.Entry(0.8f, 0.2f, 400, 300));
+        var w = Window(new UiWindowOptions { RememberPlacement = true, Width = 400, Height = 300, Position = (0.25f, 0.75f) });
+        _rect = (0.8f * 1920 - 200, 0.2f * 1080 - 150, 400, 300);  // drawn at the remembered spot
+        FrameWindow(w);
+        Assert.NotNull(UiPlacements.Get("grimoire", window: true, "Spell list"));
+
+        // "Clear UI placement": the entry goes and the open window is told to go back to its options
+        UiPlacements.RemoveMod("grimoire");
+        w.Placer.ClearRemembered();
+        Assert.Null(UiPlacements.Get("grimoire", window: true, "Spell list"));
+
+        // the next frame plans it back at the options' place and size (Always), and the redraw behind the settings menu
+        // does not put the cleared place straight back (the hold)
+        _rect = (0.25f * 1920 - 200, 0.75f * 1080 - 150, 400, 300);
+        var (pos, size) = FrameWindow(w);
+        Assert.Equal((480f, 810f, Always, 0.5f, 0.5f), pos);
+        Assert.Equal((400f, 300f, Always), size);
+        Assert.Null(UiPlacements.Get("grimoire", window: true, "Spell list"));
+
+        // still at the options' place a frame later: still held, nothing remembered
+        FrameWindow(w);
+        Assert.Null(UiPlacements.Get("grimoire", window: true, "Spell list"));
+
+        // the player moves it: remembered again from the new spot
+        _rect = (0.5f * 1920 - 200, 0.5f * 1080 - 150, 400, 300);
+        FrameWindow(w);
+        var saved = UiPlacements.Get("grimoire", window: true, "Spell list");
+        Assert.NotNull(saved);
+        Assert.Equal(0.5f, saved.Value.X, 2);
+        Assert.Equal(0.5f, saved.Value.Y, 2);
+    }
+
+    [Fact]
+    public void ClearPlacementOfOpen_resets_only_the_named_mod_s_open_window()
+    {
+        UiPlacements.Put("grimoire", window: true, "Spell list", new UiPlacements.Entry(0.75f, 0.25f, 400, 300));
+        var w = Window(new UiWindowOptions { RememberPlacement = true, Width = 400, Height = 300, Position = (0.25f, 0.75f) });
+        _rect = (0.75f * 1920 - 200, 0.25f * 1080 - 150, 400, 300);
+        FrameWindow(w);
+
+        // clearing a different mod leaves grimoire's open window where it is (no snap-back, no hold)
+        UiEngine.ClearPlacementOfOpen("some-other-mod");
+        FrameWindow(w);
+        Assert.Equal((1440f, 270f, Appearing, 0.5f, 0.5f), Pos[^1]);
+        Assert.NotNull(UiPlacements.Get("grimoire", window: true, "Spell list"));
+
+        // clearing grimoire resets its open window
+        UiPlacements.RemoveMod("grimoire");
+        UiEngine.ClearPlacementOfOpen("grimoire");
+        _rect = (0.25f * 1920 - 200, 0.75f * 1080 - 150, 400, 300);
+        FrameWindow(w);
+        Assert.Equal((480f, 810f, Always, 0.5f, 0.5f), Pos[^1]);
+        Assert.Null(UiPlacements.Get("grimoire", window: true, "Spell list"));
+    }
+
+    [Fact]
     public void RemoveMod_of_a_mod_that_remembers_nothing_leaves_the_file_alone()
     {
         Write("""{"mods": {"betterspells": {"screens": {"x": {"x": 0.5, "y": 0.5, "width": 100, "height": 100}}}}}""");

@@ -1287,7 +1287,7 @@ public sealed class ResetAsksTests : IDisposable
         var cleared = 0;
         page.AskClearPlacement("Flame Altars", () => cleared++);
         Assert.False(page.AsksPlacementInBar);
-        Assert.Equal("Clear Flame Altars's UI placement?", ConfirmPanel.Current!.Question.Title);
+        Assert.Equal("Clear UI placement for Flame Altars?", ConfirmPanel.Current!.Question.Title);
         Assert.Equal(("Keep placement", "Clear placement", ConfirmTone.Destructive),
             (ConfirmPanel.Current.Question.Safe, ConfirmPanel.Current.Question.Act, ConfirmPanel.Current.Question.Tone));
         ConfirmPanel.Choose(false);
@@ -2065,15 +2065,17 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         _clickButton = "Clear UI placement";
         Frames(page, ctx, 1);
         Assert.Null(_clickButton);  // the button was drawn and clicked
-        Assert.Equal("Clear The Worst Map Mod's UI placement?", ConfirmPanel.Current!.Question.Title);
+        Assert.Equal("Clear UI placement for The Worst Map Mod?", ConfirmPanel.Current!.Question.Title);
         ConfirmPanel.Choose(false);
         Assert.NotNull(UiPlacements.Get(LongMod, window: true, "Spell list"));
 
-        // on the action: the mod's entries go (windows and screens), the file is written at once, the other mod stays
+        // on the action: the mod's entries go (windows and screens), the other mod stays. RemoveMod leaves the write to the
+        // debounce worker (the callback runs on the render thread, where Flush is not allowed), so the test flushes it.
         _clickButton = "Clear UI placement";
         Frames(page, ctx, 1);
         Assert.Equal("Clear placement", ConfirmPanel.Current!.Question.Act);
         ConfirmPanel.Choose(true);
+        UiPlacements.Flush();
         Assert.Null(UiPlacements.Get(LongMod, window: true, "Spell list"));
         Assert.NotNull(UiPlacements.Get("other-mod", window: false, "Atlas"));
         var file = File.ReadAllText(Path.Combine(_root, "profile-a", "ui-placement.json"));

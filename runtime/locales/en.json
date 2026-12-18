@@ -311,7 +311,7 @@
         "act": "Reset to defaults"
       },
       "placement": {
-        "title": "Clear {owner}'s UI placement?",
+        "title": "Clear UI placement for {owner}?",
         "body": "Forget where {owner}'s windows and screens were left? They open at their default place and size again, and Kiln remembers a new place as soon as you move one.",
         "safe": "Keep placement",
         "act": "Clear placement"
