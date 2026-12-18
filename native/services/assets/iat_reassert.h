@@ -60,8 +60,7 @@ struct ImportCheck {
     uint32_t put_back = 0;   // slots that held Windows' own function (each hooked again where the write was allowed)
     uint32_t foreign = 0;    // slots that held another DLL's function (left as they are)
     uint32_t failed = 0;     // put-back slots Kiln could not write
-    bool create_file_put_back = false;
-    bool get_proc_address_put_back = false;
+    bool get_proc_address_put_back = false;  // the I/O ring lookup's import: the "did not join" line says so
 };
 
 }  // namespace ka

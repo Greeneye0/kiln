@@ -533,6 +533,15 @@ and other `*IoRing*` names from the game. The game then uses its `ReadFile` and 
   decision pending`, only says the hook is in the game's `GetProcAddress` import: nothing is decided yet, and before
   0.2.0-dev.33.4 it said the game was kept off the ring even when the start then kept the ring. If the hook could not be
   installed it says so (`I/O ring lookup hook NOT installed`).
+- **Another DLL in the same imports (0.2.0-dev.33.13).** Kiln serves its container through five KERNEL32 imports of the
+  game exe (`CreateFileW`, `CreateIoCompletionPort`, `ReadFile`, `CloseHandle`, `GetProcAddress`). Just before the game
+  makes its kfc queue, Kiln checks each again (`native/services/assets/iat_reassert.h`): Kiln's hook stays; Windows' own
+  function, put back over Kiln's hook (Ultimate ASI Loader loaded before Kiln does that), gets Kiln's hook back, which
+  then calls Windows' function (one WARN naming the imports); another DLL's function is left alone (one WARN per import,
+  naming the DLL). When the game made the queue without Kiln seeing it open Kiln's container, kiln.log says that another
+  DLL replaced Kiln's `CreateFileW` hook (`Kiln never saw the game open its container`) instead of the I/O ring warning.
+  The launcher loads Ultimate ASI Loader after Kiln (the shipped `ultimate-asi-loader-after-kiln` rule,
+  [engines/README.md](../engines/README.md#closed-source-dll-mods)).
 
 ### Overrides that keep the game's layout (`KILN_ASSET_PUT_GAME_LAYOUT`, since 0.2.0-dev.32.14)
 An override swaps the bytes behind the game's handle: the game's systems read Kiln's copy from then on. The game's own copy

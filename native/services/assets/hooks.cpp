@@ -898,7 +898,6 @@ void reassert_import(const char* name, Fn hook, Fn system_export, Fn* next, Impo
     }
     ++out->put_back;
     if (!r.written) ++out->failed;
-    if (std::strcmp(name, "CreateFileW") == 0) out->create_file_put_back = true;
     if (std::strcmp(name, "GetProcAddress") == 0) out->get_proc_address_put_back = true;
     *put_back += std::string(put_back->empty() ? "" : ", ") + name + (r.written ? "" : " (the slot refused Kiln's write)");
 }
