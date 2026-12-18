@@ -144,7 +144,6 @@ struct ImageAsset {
     uint32_t width = 0;
     uint32_t height = 0;
     std::vector<uint8_t> rgba8;
-    uint32_t last_supplied_epoch = 0;
     bool needs_supply = true;
 };
 

@@ -308,7 +308,6 @@ std::vector<ImageAsset> Core::take_pending_image_uploads(uint32_t current_epoch)
     for (auto& a : images_) {
         if (a.needs_supply) {
             a.needs_supply = false;
-            a.last_supplied_epoch = current_epoch;
             out.push_back(a);
         }
     }
