@@ -5905,6 +5905,13 @@
   },
   "engineStatus": {
     "steppedAside": "stepped aside",
+    "emlAside": {
+      "shroudforge": "handled by ShroudForge",
+      "eml": "handled by EML's own loader",
+      "another": "handled by another loader",
+      "sfFailed": "not loaded: ShroudForge failed",
+      "sfFailedText": "ShroudForge's startup pass failed at its last start, so the EML mods it runs did not load either: their changes are not in the game data. ShroudForge's line says why."
+    },
     "waitingAbi": "waiting for Ember's ABI",
     "running": "running",
     "idle": "idle",

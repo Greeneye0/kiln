@@ -4401,6 +4401,13 @@
   },
   "engineStatus": {
     "steppedAside": "控え中",
+    "emlAside": {
+      "shroudforge": "ShroudForge が実行",
+      "eml": "EML 独自のローダーが実行",
+      "another": "別のローダーが実行",
+      "sfFailed": "未読み込み: ShroudForge が失敗",
+      "sfFailedText": "前回の起動で ShroudForge の起動処理に失敗したため、ShroudForge が実行する EML モッドも読み込まれませんでした。その変更はゲームデータに入っていません。理由は ShroudForge の行に表示されています。"
+    },
     "waitingAbi": "Ember の ABI 待ち",
     "running": "実行中",
     "idle": "待機中",

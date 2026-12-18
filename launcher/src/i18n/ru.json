@@ -4632,6 +4632,13 @@
   },
   "engineStatus": {
     "steppedAside": "уступил место",
+    "emlAside": {
+      "shroudforge": "запускает ShroudForge",
+      "eml": "запускает собственный загрузчик EML",
+      "another": "запускает другой загрузчик",
+      "sfFailed": "не загружены: сбой ShroudForge",
+      "sfFailedText": "Стартовый проход ShroudForge не удался при последнем запуске, поэтому EML-моды, которые он запускает, тоже не загрузились: их изменений нет в данных игры. Причина указана в строке ShroudForge."
+    },
     "waitingAbi": "ждёт ABI Ember",
     "running": "работает",
     "idle": "простаивает",

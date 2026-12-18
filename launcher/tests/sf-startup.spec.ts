@@ -78,6 +78,10 @@ test.describe("the desktop's engine list", () => {
     const eml = page.locator('[data-engine="eml"] [data-startup-failed]');
     await expect(eml).toContainText("ShroudForge's startup pass failed at its last start");
     await expect(eml).not.toContainText("WINEDLLOVERRIDES");
+    // and its word says the EML mods did not load, in the warning tone: not a flat grey "aside" (KR-9ADC)
+    const word = page.locator('[data-engine="eml"] .k-word-sm');
+    await expect(word).toHaveText("not loaded: ShroudForge failed");
+    await expect(word).toHaveClass(/k-tone-warn/);
   });
 
   test("ShroudForge's line warns when its pass ran without the one mod it failed in", async ({ page }) => {
@@ -98,6 +102,10 @@ test.describe("the desktop's engine list", () => {
     await page.locator(".k-splash").waitFor({ state: "detached" });
     await expect(page.locator('[data-engine="shroudforge"]')).toBeVisible();
     await expect(page.locator("[data-startup-failed]")).toHaveCount(0);
+    // EML stood aside for ShroudForge's loader: who runs its mods, never the raw word (KR-9ADC)
+    const word = page.locator('[data-engine="eml"] .k-word-sm');
+    await expect(word).toHaveText("handled by ShroudForge");
+    await expect(word).toHaveClass(/k-tone-info/);
   });
 });
 

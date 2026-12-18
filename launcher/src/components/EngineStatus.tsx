@@ -36,10 +36,11 @@ function headlineWord(state: Json | null): string | null {
   return null;
 }
 
-/** The launcher's own words in the current language; a state file's word as it is. */
+/** The launcher's own words in the current language; a state file's word as it is ("aside", EML's phase while another
+ *  loader runs its mods, is the launcher's "stepped aside": never the raw English word; EML's row says who, emlAside). */
 function headlineText(word: string | null): string | null {
   switch (word) {
-    case "stepped aside": return t("engineStatus.steppedAside");
+    case "stepped aside": case "aside": return t("engineStatus.steppedAside");
     case "waiting for Ember's ABI": return t("engineStatus.waitingAbi");
     case "running": return t("engineStatus.running");
     case "idle": return t("engineStatus.idle");
@@ -54,6 +55,33 @@ const toneOf = (word: string | null): Tone => {
   if (/done|hosted|loaded|running|active|started|ok/i.test(word)) return "ok";
   return "info";
 };
+
+/** Why kiln-eml stood aside at the last start (kiln/state/eml.json `phase: "aside"`, gpl/kiln-eml plugin.rs aside_outcome),
+ *  from its `aside` (else `reason`): Kiln's hosted ShroudForge asked it (eml_stand_aside: "ShroudForge owns startup asset
+ *  patching ..."), or a loader in the process patched the game files ("<file> is loaded: ShroudForge's loader (...)" /
+ *  "... EML's own loader ..."). `to`: who runs the EML mods (a file that names neither: another loader). `failed`: ShroudForge
+ *  runs them and its startup pass failed, so their changes are not in the game data either (player report KR-9ADC: a
+ *  flat grey "aside" read as "off" and hid that): the EML row's own `startupFailed` (sf_startup.rs EngineNotes::of),
+ *  ShroudForge's row's, or ShroudForge's state file of the same start (pid) with `mode: "failed"` and `startupPrepared:
+ *  false` (its startup preparation failed after it took the writer, plugin.cpp). Null: not EML's row, or not aside. */
+export interface EmlAside { to: "shroudforge" | "eml" | "other"; failed: boolean }
+
+export function emlAside(s: EngineStatus, sf?: EngineStatus | null): EmlAside | null {
+  if (s.kind !== "eml" || s.error || !isObj(s.state) || headlineWord(s.state) !== "aside") return null;
+  const said = [str(s.state.aside), str(s.state.reason)].filter((w): w is string => !!w);
+  const bySf = (w: string) => w.startsWith("ShroudForge ") || w.includes("is loaded: ShroudForge's loader");
+  const to = s.startupFailed || said.some(bySf) ? "shroudforge" : said.some((w) => w.includes("is loaded: EML's own loader")) ? "eml" : "other";
+  if (to !== "shroudforge") return { to, failed: false };
+  const sfState = sf && sf.kind === "shroudforge" && !isSfiRow(sf) && isObj(sf.state) ? sf.state : null;
+  const pid = typeof s.state.pid === "number" ? s.state.pid : null;
+  const sameStart = pid !== null && sfState?.pid === pid;
+  const failed = !!s.startupFailed || !!sf?.startupFailed || (sameStart && sfState?.mode === "failed" && sfState.startupPrepared === false);
+  return { to, failed };
+}
+
+/** EML's word while it stood aside, in the current language. */
+const asideWord = (a: EmlAside) => a.failed ? t("engineStatus.emlAside.sfFailed")
+  : a.to === "shroudforge" ? t("engineStatus.emlAside.shroudforge") : a.to === "eml" ? t("engineStatus.emlAside.eml") : t("engineStatus.emlAside.another");
 
 /** A ShroudForge effect state (its runtime-mod.schema.json, and kiln-manage's "error"): failures; the plain states
  *  (a write, a loaded DLL, nothing to change); anything else, a word this launcher does not know included, is not a
@@ -85,27 +113,35 @@ export function EngineStatusList({ gameId }: { gameId: GameId }) {
   const inProfile = (k: ModKind) => (profile.data?.mods[k] ?? []).length > 0;
   if (q.isLoading) return <Skeleton lines={3} />;
   if (q.error) return <EmptyState title={t("engineStatus.unreadable")} hint={errorText(q.error)} />;
+  // EML's row reads ShroudForge's (emlAside): every row as read, filtered or not
+  const sf = (q.data ?? []).find((s) => s.kind === "shroudforge");
   const rows = (q.data ?? []).filter((s) => s.state !== null || !!s.error || inProfile(s.kind) || !!s.ownLoader || s.prerequisite?.available || (s.effects && s.effects.state !== "unavailable")
     || (s.kind === "shroudforge" && (!!s.startupFailed || !!s.startupSkipped)))
     .sort((a, b) => MOD_KINDS.indexOf(a.kind) - MOD_KINDS.indexOf(b.kind));
   if (!rows.length) return <EmptyState title={t("engineStatus.none")} hint={t("engineStatus.noneHint")} />;
   return (
     <div className="k-list" aria-label={t("engineStatus.plugins")}>
-      {rows.map((s) => <EngineRow key={s.kind} s={s} gameId={gameId} />)}
+      {rows.map((s) => <EngineRow key={s.kind} s={s} gameId={gameId} sf={s.kind === "eml" ? sf : undefined} />)}
     </div>
   );
 }
 
-export function EngineRow({ s, gameId }: { s: EngineStatus; gameId?: GameId }) {
+/** `sf`: on EML's row, ShroudForge's row of the same list (emlAside). */
+export function EngineRow({ s, gameId, sf }: { s: EngineStatus; gameId?: GameId; sf?: EngineStatus | null }) {
   const t = useT();
   // kiln-sfi's sfi.json, kiln_manage::sfi_state
   if (isSfiRow(s)) return <SfiEngineRow s={s} />;
   const selfFile = s.kind === "shroudforge" ? s.ownLoader?.file : null;
   const selfHosted = !selfFile && s.kind === "shroudforge" && isObj(s.state) && s.state.mode === "self-hosted";
+  const aside = emlAside(s, sf);
   const raw = selfFile || selfHosted ? null : headlineWord(s.state);
-  const word = selfFile ? t("engineStatus.ownLoader", { file: selfFile }) : selfHosted ? t("engineStatus.selfHostedGone") : headlineText(raw);
-  // the tone of the English word (a translation must not change it): own loader = info, self-hosted = ok
-  const tone: Tone = selfFile ? "info" : selfHosted ? "ok" : toneOf(raw);
+  const word = selfFile ? t("engineStatus.ownLoader", { file: selfFile }) : selfHosted ? t("engineStatus.selfHostedGone")
+    : aside ? asideWord(aside) : headlineText(raw);
+  // the tone of the English word (a translation must not change it): own loader = info, self-hosted = ok; EML aside: its
+  // mods run under another loader (info), or did not load because ShroudForge's pass failed (warn)
+  const tone: Tone = selfFile ? "info" : selfHosted ? "ok" : aside ? (aside.failed ? "warn" : "info") : toneOf(raw);
+  // EML's line on ShroudForge's failed pass, in the current language (the backend's pointer is English)
+  const emlFailed = s.kind === "eml" && (!!s.startupFailed || !!aside?.failed);
   const reason = s.prerequisite?.text ?? s.error ?? (isObj(s.state) ? str(s.state.reason) ?? str(s.state.error) : null);
   const mods = modLines(s.state);
   const effects = s.kind === "shroudforge" ? s.effects : null;
@@ -160,10 +196,11 @@ export function EngineRow({ s, gameId }: { s: EngineStatus; gameId?: GameId }) {
           {s.ownLoader.text}.
         </span>
       )}
-      {/* ShroudForge's startup pass failed at the last start (sf_startup.rs): whoever ran it, with or without an own loader's note. */}
-      {s.startupFailed && (
-        <span className="k-hint k-tone-warn" data-startup-failed="" style={{ flexBasis: "100%" }}>
-          {s.startupFailed.text}. {gameId && <SendToSupport from="banner" target={{ game: gameId }} kind="mod" />}
+      {/* ShroudForge's startup pass failed at the last start (sf_startup.rs): whoever ran it, with or without an own loader's
+          note. On EML's row a pointer to ShroudForge's, which says why: the EML mods ShroudForge runs did not load either. */}
+      {(emlFailed || s.startupFailed) && (
+        <span className="k-hint k-tone-warn" data-startup-failed="" data-eml-sf-failed={emlFailed ? "" : undefined} style={{ flexBasis: "100%" }}>
+          {emlFailed ? t("engineStatus.emlAside.sfFailedText") : `${s.startupFailed!.text}.`} {gameId && <SendToSupport from="banner" target={{ game: gameId }} kind="mod" />}
         </span>
       )}
       {/* ShroudForge's pass failed in one mod and ran again without it (sf_startup.rs `skipped`): the others loaded. */}

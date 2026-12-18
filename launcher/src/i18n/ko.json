@@ -4587,6 +4587,13 @@
   },
   "engineStatus": {
     "steppedAside": "비켜섬",
+    "emlAside": {
+      "shroudforge": "ShroudForge가 실행",
+      "eml": "EML 자체 로더가 실행",
+      "another": "다른 로더가 실행",
+      "sfFailed": "로드되지 않음: ShroudForge 실패",
+      "sfFailedText": "마지막 시작에서 ShroudForge 시작 단계가 실패해서 ShroudForge가 실행하는 EML 모드도 로드되지 않았습니다. 그 변경 사항은 게임 데이터에 없습니다. 이유는 ShroudForge 줄에 나와 있습니다."
+    },
     "waitingAbi": "Ember ABI 대기 중",
     "running": "실행 중",
     "idle": "대기",
