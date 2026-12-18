@@ -543,6 +543,22 @@ kiln#244 (a level 50 enemy's fixed drops came out tier 1 at item level 5). Stati
   (the tier-7 group) plus untagged items, and `Weapon_T1-TX_2H_Bow_Enemy_Fogger_Ranger` at level 50 with `LootLevel` 50: the
   game does not skip the fill for a node of another place. `LootTiers` read 7, `Loot.Tier = 99` gave that node. An open in
   the step the container appeared was claimed and reported before the fill.
+- **Where a natural creature's node comes from [dis]** (server f0d824be, build 26430253; 0.2.0-dev.33.17, lane
+  b3317-spawn-loot, HadToRegister's report 12-18). `random_spawner` (update 0x103bb0; its iterator's `SceneLootNodeId` is
+  read slot 9, ctx `+0x48`) hands each pending spawn to 0xe7630 (calls at 0x1041cc, 0x106c13), which calls 0xec290 per
+  spawn. 0xec290 reads the spawner's `SceneLootNodeId` (0xec3f2..0xec41d: when present, `{0, id, 0}` with a present flag)
+  and pushes it as the spawn component `RandomLootContainer` 0x061dda01 (0xec927, 12 bytes); `SceneLootNodeId` itself only
+  when its args `+0x38` ask (0xecb9b). `trigger_spawner` (0x10e7e0), `multi_trigger_box_spawner` (0x100810) and
+  `whitebox_random_spawner` (0x10fe80) do the same through 0xe2b80 (`RandomLootContainer` from args `+0x5c` with flag
+  `+0x68` at 0xe2d7a; `SceneLootNodeId` from `+0x38` at 0xe2fb4). A creature's own spawns copy its node (actor spawn
+  builder 0x423e0: `RandomLootContainer {parentNodeId = params+0xc0, defaultLabelsId = params+0xc4}` at 0x44160..0x441f8,
+  `RandomLootSlotCount` 0x44271, `AreaLootOverride` 0x44300). No program adds `SceneLootNodeId`; placements carry it.
+  `transform_to_loot` (0x924e0) adds `RandomLootContainer {0, SceneLootNodeId.id, 0}` to a corpse only when the creature
+  has a `SceneLootNodeId` that is not 0 (0x931f9..0x93253). With node 0, `random_loot_on_interaction` (0x1ab520) rolls
+  nothing, and `remove_interaction_on_empty_inventory` (0xa8f80) sets `InteractionOfferRuntime.isDisabled` once the
+  container is empty (0xa9074), while the client keeps its prompt. **Kiln (0.2.0-dev.33.17):** kiln.spawn passes the
+  same `RandomLootContainer {0, node, 0}` for templates with `RandomLoot` + `RandomLootContainer`, with the nearest loaded
+  node (docs/kiln/services/spawn.md "Loot node").
 
 ### 8.4b The backpack's "new" mark and `ItemKnowledgeResource` **[dec] [dis] [refl] [data]** (client 27234833 `598f0973…`; layout also server 27235125, 27054986, 27094742)
 Lane fix-254 (kiln#254, 12-10): a mod item's yellow diamond never cleared. Ghidra headless decompiles and capstone over the

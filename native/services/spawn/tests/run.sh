@@ -17,6 +17,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread \
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" -I"$here/.." "$here/catalog_test.cpp" "$here/../catalog.cpp" -o "$KILN_OUT/spawn-tests/catalog-test"
 "$KILN_OUT/spawn-tests/catalog-test"
+# The loot node a spawn gets (loot_node.h, since 0.2.0-dev.33.17): the layout through kiln.types, the game's node rule,
+# the nearest pick and the value the game's spawners pass. The spawn path itself: gate_spawn_test's test_loot_node.
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/../../../core/abi" -I"$here/.." "$here/loot_node_test.cpp" -o "$KILN_OUT/spawn-tests/loot-node-test"
+"$KILN_OUT/spawn-tests/loot-node-test"
 # kiln.spawn's part of the Gate's worldState kind: the real spawn.cpp over a fake engine, core and hub (review of G9).
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party" -I"$here/.." \
