@@ -80,8 +80,14 @@ def subdoc(doc, features):
         constants.update({n: doc["constants"].get(n, {}) for n in doc["features"][f]["constants"]})
     while pending:
         name = pending.pop()
-        if name in symbols or name not in doc["symbols"]:
-            continue  # a name only a rel32 capture gives (body/ColorPresetLookup, speed/GraphWrap ...)
+        if name in symbols:
+            continue
+        if name not in doc["symbols"]:
+            # a name only a rel32 capture gives (body/ColorPresetLookup, speed/GraphWrap ...): the definitions whose
+            # patterns capture it come along
+            hole = "{" + name + ":rel32}"
+            pending += [n for n, d in doc["symbols"].items() if any(hole in f["pattern"] for f in d.get("find", []))]
+            continue
         symbols[name] = doc["symbols"][name]
         pending += [f["scope"]["symbol"] for f in doc["symbols"][name]["find"] if "scope" in f]
     return {"symbols": symbols, "constants": constants, "features": {f: doc["features"][f] for f in features}}
@@ -133,7 +139,7 @@ def cases(path, sha):
 
         def test_the_graph_selectors_come_from_charactersetup(self):
             # decoded: female = (gender byte == 0) with `test cl, cl; sete r8b`, new proportions = the byte at +0x28
-            insns = self.decode("body/GraphGenderInputs", 0x60)
+            insns = self.decode("body/GraphGenderInputs", 0xA0)  # the no-override path (gender read) is out of line
             text = [(i.mnemonic, i.op_str) for i in insns]
             imm = [i for i in insns if i.mnemonic == "mov" and i.op_str.startswith("edx, ")]
             self.assertEqual([i.operands[1].imm for i in imm][:2], [FEMALE, NEW_PROPORTIONS], f"{steam}: input order")
