@@ -27,9 +27,27 @@ public sealed class ServerCharacterCodecTests
     private static ItemInfo Info(uint id, string name) => new(new ItemId(id), name, name, 100, default, default, false,
         0, 100, (byte)id, 0, Guid.NewGuid());
 
-    private static ServerCharacterCodec Codec(Books? books = null) => new()
+    // Stands in for Kiln.Visuals' look catalog: knows the preset "Preset 07" and writes the body byte.
+    private sealed class Looks : IServerCharacterLooks
+    {
+        public readonly List<(AppearanceNames Names, byte[] Current)> Applied = [];
+        public void Validate(AppearanceNames names)
+        {
+            if (names.Preset is not (null or "Preset 07")) throw new InvalidDataException($"Unknown preset '{names.Preset}'.");
+        }
+        public byte[] Apply(AppearanceNames names, byte[] current)
+        {
+            Applied.Add((names, current));
+            var bytes = (byte[])current.Clone();
+            if (names.Body != null) bytes[0] = names.Body == "male" ? (byte)1 : (byte)0;
+            return bytes;
+        }
+    }
+
+    private static ServerCharacterCodec Codec(Books? books = null, Looks? looks = null) => new()
     {
         JournalOverride = books ?? new Books(),
+        LooksOverride = looks ?? new Looks(),
         LevelInfo = _ => (1000, 50),
         PointsPerLevel = () => 2,
         SkillTree = () =>
@@ -225,9 +243,48 @@ public sealed class ServerCharacterCodecTests
     [InlineData(CharacterPart.Quests, """{"values":{"4294967295":1}}""")]
     [InlineData(CharacterPart.Buffs, """{"data":"AQAAAA=="}""")]
     [InlineData(CharacterPart.Appearance, """{"data":"AAAAAA=="}""")]
+    [InlineData(CharacterPart.Appearance, """{}""")]
+    [InlineData(CharacterPart.Appearance, """{"preset":"Nope"}""")]
+    [InlineData(CharacterPart.Appearance, """{"preset":"7"}""")]
+    [InlineData(CharacterPart.Appearance, """{"skin":" Skin 03"}""")]
+    [InlineData(CharacterPart.Appearance, """{"race":"Elf"}""")]
     [InlineData(CharacterPart.Spawn, """{"kind":"base","x":1}""")]
     public void InvalidProfileFailsAtLoad(CharacterPart part, string json) =>
         Assert.ThrowsAny<Exception>(() => Codec().Validate(part, Set(json)));
+
+    [Fact]
+    public void NamedAppearanceAppliesOverTheDataOrTheCharactersOwn()
+    {
+        var bytes = Progressed().Write();
+        var looks = new Looks();
+        var codec = Codec(looks: looks);
+        byte[] Apply(string json)
+        {
+            var rule = Set(json);
+            codec.Validate(CharacterPart.Appearance, rule);
+            var built = codec.Build(Key, bytes, bytes, new Dictionary<CharacterPart, PartRule> { [CharacterPart.Appearance] = rule });
+            Assert.All(built.Parts, p => Assert.True(p.Status == CharacterPartStatus.Applied, p.Reason));
+            return ServerCharacterWire.Read(built.Upload).Appearance;
+        }
+
+        var own = Apply("""{"preset":"Preset 07","body":"male"}""");
+        byte[] male = [1, .. Appearance[1..]];
+        Assert.Equal(male, own);
+        Assert.Equal(Appearance, looks.Applied[^1].Current);
+        Assert.Equal(new AppearanceNames(Body: "male", Preset: "Preset 07"), looks.Applied[^1].Names);
+
+        var data = new byte[38];
+        data[5] = 9;
+        var over = Apply($$"""{"data":"{{Convert.ToBase64String(data)}}","body":"male"}""");
+        Assert.Equal(data, looks.Applied[^1].Current);
+        byte[] maleData = [1, 0, 0, 0, 0, 9, .. new byte[32]];
+        Assert.Equal(maleData, over);
+
+        var count = looks.Applied.Count;
+        Assert.Equal(data, Apply($$"""{"data":"{{Convert.ToBase64String(data)}}"}"""));
+        Assert.Equal(count, looks.Applied.Count); // data alone needs no catalog
+        Assert.DoesNotContain("preset", codec.Capture(Key, bytes, 37)[CharacterPart.Appearance].Value!.Value.ToString());
+    }
 
     [Fact]
     public void CaptureRejectsAnEquipmentSlotThatWouldFailOnRestore()

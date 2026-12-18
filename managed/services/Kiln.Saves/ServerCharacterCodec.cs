@@ -18,6 +18,26 @@ internal interface IServerCharacterJournal
     int Points(IReadOnlyDictionary<uint, uint> entries);
 }
 
+// Kiln.Visuals depends on Kiln.Saves, so it registers this at load. It reads the names of a typed appearance against its
+// look catalog (CharacterCatalog). The 38-byte data form needs no catalog.
+internal interface IServerCharacterLooks
+{
+    // Throws InvalidDataException for a name the catalog doesn't have.
+    void Validate(AppearanceNames names);
+
+    // The 38 creator bytes: current (38 bytes) with the named preset, then each named part, applied.
+    byte[] Apply(AppearanceNames names, byte[] current);
+}
+
+// A typed appearance: names from the look catalog; null leaves that part as it is.
+internal sealed record AppearanceNames(string? Body = null, string? Preset = null, string? Voice = null, string? Hair = null,
+    string? Beard = null, string? HairColor = null, string? BeardColor = null, string? Skin = null, string? EyeBrows = null,
+    string? Eyes = null)
+{
+    internal IEnumerable<string> All() =>
+        new[] { Body, Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes }.OfType<string>();
+}
+
 internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
 {
     [ModuleInitializer]
@@ -26,6 +46,19 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
     internal static IServerCharacterJournal? Journal { get; set; }
     internal static void PrepareJournal() =>
         (Journal ?? throw new NotSupportedException("Kiln.Quests is unavailable for server characters.")).Prepare();
+
+    internal static IServerCharacterLooks? Looks { get; set; }
+
+    internal IServerCharacterLooks? LooksOverride { get; init; }
+    private IServerCharacterLooks LookCatalog => LooksOverride ?? Looks ?? LoadLooks() ??
+        throw new NotSupportedException("Kiln.Visuals is unavailable for a named server character appearance.");
+
+    // Kiln.Visuals registers in its module initializer, which runs only once something touches the assembly.
+    private static IServerCharacterLooks? LoadLooks()
+    {
+        if (Type.GetType("Kiln.ProfileLooks, Kiln.Visuals") is { } t) RuntimeHelpers.RunModuleConstructor(t.Module.ModuleHandle);
+        return Looks;
+    }
 
     internal IServerCharacterJournal? JournalOverride { get; init; }
     private IServerCharacterJournal Books => JournalOverride ?? Journal ??
@@ -49,7 +82,16 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         RespectRequiredConstructorParameters = true,
     };
 
-    private sealed record AppearanceValue(byte[] Data);
+    private sealed record AppearanceValue(byte[]? Data = null, string? Body = null, string? Preset = null, string? Voice = null,
+        string? Hair = null, string? Beard = null, string? HairColor = null, string? BeardColor = null, string? Skin = null,
+        string? EyeBrows = null, string? Eyes = null)
+    {
+        internal AppearanceNames? Names()
+        {
+            var names = new AppearanceNames(Body, Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes);
+            return names.All().Any() ? names : null;
+        }
+    }
     private sealed record BuffValue(byte[] Data, string Hunger = "0", float[]? Attributes = null);
     private sealed record LevelValue(int Level, uint Xp = 0);
     private sealed record SkillValue(string Name, int Level = 1);
@@ -68,6 +110,11 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         Require(!string.IsNullOrWhiteSpace(name) && name == name.Trim() && !name.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
             && !uint.TryParse(name, out _), "Use a non-empty name instead of a numeric id.");
     }
+
+    // Names apply over the data, or over the character's own appearance (what keep would keep) when there is no data.
+    private byte[] AppearanceOf(AppearanceValue value, byte[] original) => value.Names() is { } names
+        ? LookCatalog.Apply(names, value.Data ?? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance)
+        : value.Data ?? throw new InvalidDataException("Appearance needs data or at least one name.");
 
     private static long Hunger(BuffValue value) => long.Parse(value.Hunger, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
 
@@ -110,7 +157,14 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                 EquipmentOf(Read<EquipmentValue>(rule), null);
                 break;
             case CharacterPart.Appearance:
-                Require(Read<AppearanceValue>(rule).Data.Length == 38, "Appearance requires 38 creator bytes.");
+                var look = Read<AppearanceValue>(rule);
+                Require(look.Data is null || look.Data.Length == 38, "Appearance data must be the 38 creator bytes.");
+                if (look.Names() is { } named)
+                {
+                    foreach (var name in named.All()) CheckName(name);
+                    LookCatalog.Validate(named);
+                }
+                else Require(look.Data != null, "Appearance needs data or at least one name.");
                 break;
             case CharacterPart.Buffs:
                 var buffs = Read<BuffValue>(rule);
@@ -190,7 +244,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                         target.Equipment = set ? EquipmentOf(Read<EquipmentValue>(rule), items ??= new(Catalog())) : input.Equipment;
                         break;
                     case CharacterPart.Appearance:
-                        target.Appearance = set ? Read<AppearanceValue>(rule).Data : input.Appearance;
+                        target.Appearance = set ? AppearanceOf(Read<AppearanceValue>(rule), original) : input.Appearance;
                         break;
                     case CharacterPart.Buffs:
                         if (set)
