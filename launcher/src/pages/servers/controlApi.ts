@@ -218,6 +218,11 @@ export const controlTrust = (serverId: ServerId, pin: string, secret: string | n
   callX<ControlTrusted>("control_trust", { serverId, pin, secret, remember });
 /** One op, its `data` (host.* and Kiln.Admin's). */
 export const controlCall = <T = unknown>(serverId: ServerId, op: string, args: Record<string, unknown> = {}) => callX<T>("control_call", { serverId, op, args });
+/** The port's list ops answer an object, not a bare list: `{mods}`, `{removed}` and `{backups}`
+ *  (crates/kiln-manage control::server::host). These hand the cards the list itself. */
+export const hostMods = (serverId: ServerId) => controlCall<{ mods?: HostMod[] | null }>(serverId, "host.mods").then((r) => r?.mods ?? []);
+export const hostRemoved = (serverId: ServerId) => controlCall<{ removed?: HostRemoved[] | null }>(serverId, "host.mods_removed").then((r) => r?.removed ?? []);
+export const hostBackups = (serverId: ServerId) => controlCall<{ backups?: HostBackup[] | null }>(serverId, "host.backups").then((r) => r?.backups ?? []);
 /** Task: one op; one that answers `{task}` is followed to its end. Result: HostTask (or the op's data). */
 export const controlTask = (serverId: ServerId, op: string, args: Record<string, unknown>, title: string) =>
   callX<TaskId>("control_task", { serverId, op, args, title });
