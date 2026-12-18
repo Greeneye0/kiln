@@ -39,13 +39,14 @@ async function setFeed(page: Page, feed: Feed | null, meta?: { lastError?: strin
 const widgets = (page: Page) => page.getByTestId("play-widgets");
 const current = (page: Page) => widgets(page).locator(".k-pw-slide[data-on]");
 
-/** The slot sits wholly above the arch's box, inside the card. */
+/** The slot sits wholly above the arch's drawn crown (its frame's outer ring starts 4% down the frame, as
+ *  PlayWidgets measures it), inside the card. */
 async function expectAboveArch(page: Page) {
   const box = (await widgets(page).boundingBox())!;
-  const arch = (await page.locator(".k-d6-command .k-d6-arch").boundingBox())!;
+  const frame = (await page.locator(".k-d6-command .k-arch-frame").boundingBox())!;
   const card = (await page.locator(".k-d6-command").boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(card.y);
-  expect(box.y + box.height).toBeLessThanOrEqual(arch.y);
+  expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height * 0.04 + 0.5);
   expect(box.x).toBeGreaterThanOrEqual(card.x);
   expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
 }
