@@ -1,4 +1,5 @@
-//! kiln:// links for Crucible and the website's data pack generator. The system starts the launcher with
+//! kiln:// links for Crucible, one .kiln mod at an https address (`kiln://mod?url=...`, crate::install_link) and the
+//! website's data pack generator. The system starts the launcher with
 //! `--link <url>`. When a launcher already runs (it holds
 //! `<data>/crucible/instance.lock`, [`find_instance`]) that process puts the link into `<data>/crucible/inbox/` and ends;
 //! else it starts with the link held in memory until its window is up (the launcher's commands/crucible.rs). The running
@@ -20,15 +21,21 @@ pub const DESKTOP_ID: &str = "kiln-launcher-links.desktop";
 pub const ARG: &str = "--link";
 
 const CRUCIBLE_MAX_BYTES: usize = 300;
+const fn larger(a: usize, b: usize) -> usize {
+    if a > b { a } else { b }
+}
 #[cfg(feature = "datapack-links")]
-const INBOX_MAX_BYTES: usize = crate::datapack::MAX_LINK_BYTES;
+const INBOX_MAX_BYTES: usize = larger(crate::datapack::MAX_LINK_BYTES, crate::install_link::MAX_LINK_BYTES);
 #[cfg(not(feature = "datapack-links"))]
-const INBOX_MAX_BYTES: usize = CRUCIBLE_MAX_BYTES;
+const INBOX_MAX_BYTES: usize = larger(CRUCIBLE_MAX_BYTES, crate::install_link::MAX_LINK_BYTES);
 
 /// A supported kiln:// link small enough for the launcher inbox.
 pub fn accepted(url: &str) -> bool {
     #[cfg(feature = "datapack-links")]
     if crate::datapack::accepted(url) {
+        return true;
+    }
+    if crate::install_link::accepted(url) {
         return true;
     }
     url.len() <= CRUCIBLE_MAX_BYTES
@@ -296,6 +303,43 @@ mod tests {
         for bad in ["nxm://enshrouded/mods/1", "kiln://crucible/", "kiln://crucible/H7QK-3MZP --selftest", "kiln://other/x", "https://frostdev.io/kiln/crucible/p/H7QK-3MZP"] {
             assert!(!accepted(bad), "{bad}");
         }
+    }
+
+    const MOD_LINK: &str = "kiln://mod?url=https%3A%2F%2Fgithub.com%2Fme%2Fnight-owl%2Freleases%2Flatest%2Fdownload%2Fnight-owl.kiln";
+
+    #[test]
+    fn mod_links_are_taken_and_their_lookalikes_are_not() {
+        assert!(accepted(MOD_LINK));
+        assert!(accepted(&format!("{MOD_LINK}&sha256={}", "a".repeat(64))));
+        let long = format!("kiln://mod?url=https%3A%2F%2Fgithub.com%2F{}.kiln", "a".repeat(1900));
+        assert!(long.len() > CRUCIBLE_MAX_BYTES && accepted(&long), "a mod link longer than a Crucible link");
+        for bad in [
+            format!("{MOD_LINK} --selftest"), format!("{MOD_LINK}\" --selftest"), format!("{MOD_LINK}&next=1"),
+            "kiln://mod?url=http%3A%2F%2Fgithub.com%2Fa.kiln".to_string(), "kiln://mod?url=file%3A%2F%2F%2Fetc%2Fpasswd".to_string(),
+            "kiln://mod?url=https%3A%2F%2F127.0.0.1%2Fa.kiln".to_string(), "kiln://mod/../crucible/H7QK-3MZP".to_string(),
+            format!("kiln://mod?url=https%3A%2F%2Fgithub.com%2F{}.kiln", "a".repeat(crate::install_link::MAX_LINK_BYTES)),
+            "https://kiln.nexus/install?mod=https%3A%2F%2Fgithub.com%2Fa.kiln".to_string(),
+        ] {
+            assert!(!accepted(&bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_running_launcher_takes_a_mod_link_from_its_inbox_once() {
+        let root = std::env::temp_dir().join(format!("km-mod-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dirs = DataDirs::at(root.clone());
+        let long = format!("kiln://mod?url=https%3A%2F%2Fgithub.com%2F{}.kiln", "a".repeat(1900));
+        queue(&dirs, MOD_LINK).unwrap();
+        queue(&dirs, &long).unwrap();
+        assert!(queue(&dirs, "kiln://mod?url=http%3A%2F%2Fgithub.com%2Fa.kiln").is_err());
+        // a file someone put there by hand: only a valid link comes out
+        std::fs::write(inbox(&dirs).join("0000000000000-bad.link"), format!("{MOD_LINK} --selftest")).unwrap();
+        let got = take(&dirs);
+        assert_eq!(got.len(), 2);
+        assert!(got.contains(&MOD_LINK.to_string()) && got.contains(&long));
+        assert!(take(&dirs).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

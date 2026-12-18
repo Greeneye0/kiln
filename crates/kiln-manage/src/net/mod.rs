@@ -90,11 +90,15 @@ pub struct Request {
     pub max_response: u64,
     /// Hosts one redirect of this call may lead to (GET without a body only). Empty: a redirect is an error.
     pub redirect_hosts: Vec<String>,
+    /// A redirect answer comes back to the caller as the response (its status and `Location`), followed by nobody:
+    /// for a caller that checks every hop itself (`crate::install_link`). GET without a body only, and never together
+    /// with `redirect_hosts`.
+    pub return_redirect: bool,
 }
 
 impl Request {
     pub fn new(method: Method, url: impl Into<String>) -> Request {
-        Request { method, url: url.into(), headers: Vec::new(), body: Body::Empty, max_response: DEFAULT_MAX_RESPONSE, redirect_hosts: Vec::new() }
+        Request { method, url: url.into(), headers: Vec::new(), body: Body::Empty, max_response: DEFAULT_MAX_RESPONSE, redirect_hosts: Vec::new(), return_redirect: false }
     }
 
     pub fn get(url: impl Into<String>) -> Request {
@@ -123,6 +127,12 @@ impl Request {
     /// Allows one redirect of this call to exactly these hosts.
     pub fn allow_redirect_to(mut self, hosts: &[&str]) -> Request {
         self.redirect_hosts = hosts.iter().map(|h| h.to_ascii_lowercase()).collect();
+        self
+    }
+
+    /// Hands a redirect answer back instead of following it or failing ([`Request::return_redirect`]).
+    pub fn return_redirect(mut self) -> Request {
+        self.return_redirect = true;
         self
     }
 }
@@ -278,11 +288,14 @@ impl<'a> Client<'a> {
             headers.push((k.clone(), v.clone()));
         }
         headers.push(("User-Agent".to_string(), self.user_agent.clone()));
-        if !req.redirect_hosts.is_empty() && (req.method != Method::Get || !req.body.is_empty()) {
+        if (!req.redirect_hosts.is_empty() || req.return_redirect) && (req.method != Method::Get || !req.body.is_empty()) {
             return Err(Error::invalid("only a GET without a body may allow a redirect"));
         }
+        if !req.redirect_hosts.is_empty() && req.return_redirect {
+            return Err(Error::invalid("a redirect is either followed or handed back, not both"));
+        }
         let first = self.wire(WireRequest { method: req.method, url: url.clone(), headers: headers.clone(), body: req.body, max_response: req.max_response }, sink.as_deref_mut())?;
-        if !first.is_redirect() {
+        if !first.is_redirect() || req.return_redirect {
             return Ok(first);
         }
         if req.redirect_hosts.is_empty() {

@@ -1,0 +1,390 @@
+use super::*;
+use crate::library::TempDir;
+use crate::net::Method;
+use crate::net::fake::{FakeTransport, Reply};
+use crate::task::NoProgress;
+
+const GH: &str = "https://github.com/me/night-owl/releases/download/v1.2.0/night-owl.kiln";
+const AGENT: &str = "kiln-test/0";
+
+fn link(url: &str) -> String {
+    format!("kiln://mod?url={}", encode(url))
+}
+
+fn sha(bytes: &[u8]) -> String {
+    crate::hash::hex(sha2::Sha256::digest(bytes).as_slice())
+}
+
+/// A `.kiln` package in memory: `kiln.mod.json` and the entries given.
+fn package(manifest: &str, entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    z.start_file("kiln.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+    z.write_all(manifest.as_bytes()).unwrap();
+    for (name, data) in entries {
+        z.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(data).unwrap();
+    }
+    z.finish().unwrap().into_inner()
+}
+
+const NIGHT_OWL: &str = r#"{ "id": "night-owl", "name": "Night Owl", "version": "1.2.0", "apiVersion": "0.2",
+    "entryAssembly": "NightOwl.dll", "side": "client", "authors": ["Moth"], "description": "Lanterns that follow you.",
+    "dependencies": { "lantern-core": "^1.0.0", "glow": { "version": "*", "optional": true } } }"#;
+
+fn night_owl() -> Vec<u8> {
+    package(NIGHT_OWL, &[("NightOwl.dll", &b"MZ night owl"[..])])
+}
+
+struct Data(TempDir, DataDirs);
+
+fn data(tag: &str) -> Data {
+    let t = TempDir::new(&std::env::temp_dir(), &format!("kiln-install-link-{tag}")).unwrap();
+    let dirs = DataDirs::at(t.path().join("data"));
+    std::fs::create_dir_all(&dirs.root).unwrap();
+    Data(t, dirs)
+}
+
+/// What is left in the staging folder.
+fn staged(d: &Data) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(staging_root(&d.1)).into_iter().flatten().flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    v.sort();
+    v
+}
+
+fn listed(allow: &[&str]) -> Sites {
+    Sites { hosts: SiteMode::Listed, allow: allow.iter().map(|s| s.to_string()).collect() }
+}
+
+// ------------------------------------------------------------------------------------------------- the link
+
+#[test]
+fn a_mod_link_reads_its_address_and_its_checksum() {
+    let l = parse(&link(GH)).unwrap();
+    assert_eq!((l.host(), l.url.wire().as_str(), l.sha256.as_deref()), ("github.com", GH, None));
+    // the scheme and the word mod in any case; the address written plainly or encoded; the keys in any order
+    let pin = "A".repeat(64);
+    for text in [format!("KILN://MOD?url={}&sha256={pin}", encode(GH)), format!("kiln://mod?sha256={pin}&url={GH}")] {
+        let l = parse(&text).unwrap();
+        assert_eq!(l.url.wire(), GH);
+        assert_eq!(l.sha256.as_deref(), Some("a".repeat(64).as_str()), "kept in lower case");
+    }
+    // the canonical form reads back the same
+    let l = parse(&format!("kiln://mod?url={GH}&sha256={pin}")).unwrap();
+    assert_eq!(l.to_link(), format!("kiln://mod?url={}&sha256={}", encode(GH), "a".repeat(64)));
+    assert_eq!(parse(&l.to_link()).unwrap(), l);
+    // a query (a signed address) goes along on the wire, never into what is shown; `+` is a plus, not a space
+    let signed = "https://files.example.org/mods/m+1.kiln?token=SECRET&x=1";
+    let l = parse(&link(signed)).unwrap();
+    assert_eq!(l.url.wire(), signed);
+    assert_eq!(l.url.redacted(), "https://files.example.org/mods/m+1.kiln");
+    assert!(accepted(&link(GH)));
+}
+
+#[test]
+fn every_other_form_is_refused() {
+    let good = link(GH);
+    let pin = "a".repeat(64);
+    let long = format!("https://github.com/{}.kiln", "a".repeat(MAX_LINK_BYTES));
+    let bad: Vec<String> = vec![
+        // not a mod link
+        "".into(), "kiln://mod".into(), "kiln://mod?".into(), "kiln://mod/?url=x".into(), "kiln://mods?url=x".into(),
+        "kiln://crucible/H7QK3MZP".into(), "nxm://enshrouded/mods/1/files/2".into(), GH.into(), format!("kiln:mod?url={GH}"),
+        "kiln://mod/../crucible/H7QK3MZP".into(), "kiln://datapack/v1/abc".into(),
+        // other schemes, local and private places, credentials, ports
+        link("http://github.com/a.kiln"), link("file:///etc/passwd"), link("ftp://example.org/a.kiln"), link("javascript:alert(1)"),
+        link("https://127.0.0.1/a.kiln"), link("https://[::1]/a.kiln"), link("https://localhost/a.kiln"), link("https://nas.local/a.kiln"),
+        link("https://0x7f.0.0.1/a.kiln"), link("https://intranet/a.kiln"), link("https://user:pass@github.com/a.kiln"),
+        link("https://github.com@evil.example/a.kiln"), link("https://github.com:8443/a.kiln"), link("https://github.com/a.kiln#x"),
+        link("https://github.com/a\\b.kiln"), link("C:\\Users\\me\\mod.kiln"), link("/home/me/mod.kiln"), link("../../mod.kiln"),
+        // structure: empty, twice, unknown keys, bad checksums
+        format!("{good}&url={}", encode(GH)), format!("{good}&"), format!("{good}&sha256="), format!("{good}&sha256={}", "a".repeat(63)),
+        format!("{good}&sha256={}", "g".repeat(64)), format!("{good}&sha256={pin}&sha256={pin}"), format!("{good}&name=Night%20Owl"),
+        format!("{good}&url"), "kiln://mod?url=".into(), "kiln://mod?sha256=".to_string() + &pin,
+        // encoding: broken, twice encoded, control and non-ASCII characters after decoding
+        "kiln://mod?url=https%3A%2F%2Fgithub.com%2Fa%ZZ.kiln".into(), "kiln://mod?url=https%3A%2F%2Fgithub.com%2Fa%2".into(),
+        format!("kiln://mod?url={}", encode(&encode(GH))), "kiln://mod?url=https%3A%2F%2Fgithub.com%2F%00.kiln".into(),
+        "kiln://mod?url=https%3A%2F%2Fgithub.com%2F%C3%A9.kiln".into(), "kiln://mod?url=https%3A%2F%2Fgithub.com%2F%20.kiln".into(),
+        // appended arguments and characters that could leave a quoted command line
+        format!("{good} --selftest"), format!("{good}\" --selftest \""), format!("{good}\n"), format!("{good}\t"), format!("{good}#x"),
+        format!("{good}|calc"), format!("{good}^"), format!("{good}`id`"), format!("{good}<x>"), format!("kiln://mod?url={GH}\\..\\x"),
+        format!("{good}%"), format!("{good}{}", '\u{e9}'),
+        // over-long
+        link(&long), format!("{good}&sha256={pin}{}", "&".repeat(MAX_LINK_BYTES)),
+    ];
+    for b in &bad {
+        assert!(parse(b).is_err(), "accepted: {b}");
+        assert!(!accepted(b));
+    }
+    // exactly at the bound is still a link; one byte more is not
+    let pad = MAX_LINK_BYTES - link("https://github.com/.kiln").len();
+    let at = link(&format!("https://github.com/{}.kiln", "a".repeat(pad)));
+    assert_eq!(at.len(), MAX_LINK_BYTES);
+    assert!(accepted(&at));
+    assert!(!accepted(&link(&format!("https://github.com/{}.kiln", "a".repeat(pad + 1)))));
+    // a refusal says what is wrong, never echoes the address
+    let e = parse(&link("http://github.com/secret-token.kiln")).unwrap_err();
+    assert!(e.message.contains("https") && !e.message.contains("secret-token"), "{}", e.message);
+}
+
+#[test]
+fn the_bridge_address_carries_the_same_links() {
+    let pin = "b".repeat(64);
+    assert_eq!(from_bridge(&format!("https://kiln.nexus/install?mod={}", encode(GH))), Some(link(GH)));
+    assert_eq!(from_bridge(&format!("https://kiln.nexus/install/?mod={GH}&sha256={pin}")), Some(format!("{}&sha256={pin}", link(GH))));
+    assert_eq!(from_bridge(&format!("  HTTPS://WWW.KILN.NEXUS/install/index.html?sha256={pin}&mod={} ", encode(GH))), Some(format!("{}&sha256={pin}", link(GH))));
+    assert_eq!(from_bridge("https://kiln.nexus/install?pack=H7QK-3MZP").as_deref(), Some("kiln://crucible/H7QK3MZP"));
+    assert_eq!(from_bridge("https://kiln.nexus/install?pack=h7qk3mzp").as_deref(), Some("kiln://crucible/H7QK3MZP"));
+    assert_eq!(from_bridge("https://kiln.nexus/install?pack=ashen-frontier").as_deref(), Some("kiln://crucible/pack/ashen-frontier"));
+    let l = parse(&format!("{}&sha256={pin}", link(GH))).unwrap();
+    assert_eq!(l.to_bridge(), format!("{BRIDGE}?mod={}&sha256={pin}", encode(GH)));
+    assert_eq!(from_bridge(&l.to_bridge()), Some(l.to_link()));
+    for bad in [
+        format!("https://evil.example/install?mod={}", encode(GH)), format!("http://kiln.nexus/install?mod={}", encode(GH)),
+        format!("https://kiln.nexus/install/x?mod={}", encode(GH)), format!("https://kiln.nexus/?mod={}", encode(GH)),
+        format!("https://kiln.nexus.evil.example/install?mod={}", encode(GH)), format!("https://kiln.nexus:444/install?mod={}", encode(GH)),
+        format!("https://kiln.nexus/install?mod={}&pack=H7QK3MZP", encode(GH)), "https://kiln.nexus/install?pack=H7QK3MZP&mod=x".into(),
+        format!("https://kiln.nexus/install?pack=H7QK3MZP&sha256={pin}"), "https://kiln.nexus/install?pack=../../x".into(),
+        "https://kiln.nexus/install?pack=Ashen%20Frontier".into(), "https://kiln.nexus/install?pack=".into(), "https://kiln.nexus/install".into(),
+        format!("https://kiln.nexus/install?mod={}", encode("http://github.com/a.kiln")), format!("https://kiln.nexus/install?mod={}#x", encode(GH)),
+        format!("https://kiln.nexus/install?url={}", encode(GH)), format!("https://kiln.nexus/install?mod={} --selftest", encode(GH)),
+        format!("https://kiln.nexus/install?mod={}", encode(&format!("https://github.com/{}.kiln", "a".repeat(MAX_LINK_BYTES)))),
+    ] {
+        assert_eq!(from_bridge(&bad), None, "{bad}");
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- sites
+
+#[test]
+fn sites_are_any_host_or_only_the_listed_ones() {
+    let any = Sites::default();
+    assert!(any.allows("files.example.org", &[]) && any.allows("github.com", &[]));
+    let l = listed(&["Mods.Example.org"]);
+    assert!(l.allows("github.com", &[]) && l.allows("codeberg.org", &[]) && l.allows("mods.example.org", &[]));
+    assert!(!l.allows("files.example.org", &[]) && !l.allows("evil-github.com", &[]) && !l.allows("github.com.evil.example", &[]));
+    // GitHub's file hosts only after a hop from github.com
+    assert!(!l.allows("release-assets.githubusercontent.com", &[]));
+    assert!(!l.allows("release-assets.githubusercontent.com", &["codeberg.org".to_string()]));
+    assert!(l.allows("release-assets.githubusercontent.com", &["github.com".to_string()]));
+    assert!(site_known("objects.githubusercontent.com", &["github.com".to_string(), "github.com".to_string()]));
+    assert!(!site_known("files.example.org", &[]));
+}
+
+#[test]
+fn the_sites_file_is_read_and_a_broken_one_is_an_error() {
+    let d = data("sites");
+    assert_eq!(Sites::read(&d.1).unwrap(), Sites::default());
+    std::fs::write(d.1.root.join(SITES_FILE), r#"{"hosts": "listed", "allow": ["mods.example.org"]}"#).unwrap();
+    assert_eq!(Sites::read(&d.1).unwrap(), listed(&["mods.example.org"]));
+    for broken in ["{", r#"{"hosts": "some"}"#, r#"{"hosts": "listed", "alow": []}"#, "[]"] {
+        std::fs::write(d.1.root.join(SITES_FILE), broken).unwrap();
+        assert!(Sites::read(&d.1).is_err(), "{broken}");
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- the download
+
+#[test]
+fn a_github_latest_link_follows_its_two_redirects_and_stages_the_package() {
+    for sites in [Sites::default(), listed(&[])] {
+        let d = data("github");
+        let pkg = night_owl();
+        let latest = "https://github.com/me/night-owl/releases/latest/download/night-owl.kiln";
+        let asset = "https://release-assets.githubusercontent.com/github-production-release-asset/1/abc?sig=SECRET&exp=1";
+        let t = FakeTransport::new();
+        t.reply(Method::Get, latest, Reply::redirect(302, GH));
+        t.reply(Method::Get, GH, Reply::redirect(302, asset));
+        t.reply(Method::Get, asset, Reply::bytes(200, &pkg));
+        let f = fetch(&d.1, &parse(&link(latest)).unwrap(), &sites, &t, AGENT, &mut NoProgress).unwrap();
+        assert_eq!((f.package.id.as_str(), f.package.name.as_str(), f.package.version.as_str()), ("night-owl", "Night Owl", "1.2.0"));
+        assert_eq!((f.package.authors.clone(), f.package.code, f.package.side), (vec!["Moth".to_string()], true, Side::Client));
+        assert_eq!(f.package.requires, ["lantern-core"], "an optional dependency is not required");
+        assert_eq!(f.hops, ["github.com", "github.com", "release-assets.githubusercontent.com"]);
+        assert_eq!((f.link_host.as_str(), f.file_host.as_str()), ("github.com", "release-assets.githubusercontent.com"));
+        assert!(f.link_site_known && f.file_site_known && !f.pinned);
+        assert_eq!((f.size, f.sha256.clone()), (pkg.len() as u64, sha(&pkg)));
+        assert_eq!(f.address, latest);
+        assert_eq!(f.link, link(latest));
+        // the reviewed file is what the install gets
+        let path = ready(&d.1, &f.id, &f.sha256).unwrap();
+        assert_eq!(path.file_name().unwrap(), "mod.kiln");
+        assert_eq!(std::fs::read(&path).unwrap(), pkg);
+        assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1, "only the package stays");
+        // every hop: no credential, no cookie, the file's own bytes, Kiln's agent and nothing about the player
+        for r in t.sent() {
+            assert!(r.headers.iter().all(|(k, _)| !crate::net::policy::is_credential_header(k) && !k.eq_ignore_ascii_case("referer")), "{r:?}");
+            assert_eq!((r.header("user-agent"), r.header("accept-encoding")), (Some(AGENT), Some("identity")));
+        }
+        assert!(t.unused().is_empty() && t.unexpected().is_empty());
+        discard(&d.1, &f.id).unwrap();
+        assert!(staged(&d).is_empty());
+        assert_eq!(ready(&d.1, &f.id, &f.sha256).unwrap_err().code, ErrorCode::NotFound);
+        discard(&d.1, &f.id).unwrap();
+    }
+}
+
+#[test]
+fn a_redirect_is_checked_hop_by_hop() {
+    let pkg = night_owl();
+    let start = "https://mods.example.org/get/night-owl";
+    let run = |sites: &Sites, script: &dyn Fn(&FakeTransport)| {
+        let d = data("hops");
+        let t = FakeTransport::new();
+        script(&t);
+        let r = fetch(&d.1, &parse(&link(start)).unwrap(), sites, &t, AGENT, &mut NoProgress);
+        assert!(staged(&d).is_empty() || r.is_ok(), "a failed download left files");
+        (r, t)
+    };
+    // a path on the same host, then another host: any mode follows and names the host that sent the file
+    let (r, _) = run(&Sites::default(), &|t| {
+        t.reply(Method::Get, start, Reply::redirect(302, "/files/night-owl.kiln"));
+        t.reply(Method::Get, "https://mods.example.org/files/night-owl.kiln", Reply::redirect(307, "https://cdn.example.net/n.kiln"));
+        t.reply(Method::Get, "https://cdn.example.net/n.kiln", Reply::bytes(200, &pkg));
+    });
+    let f = r.unwrap();
+    assert_eq!(f.hops, ["mods.example.org", "mods.example.org", "cdn.example.net"]);
+    assert!(!f.link_site_known && !f.file_site_known);
+    // refused targets: http, protocol-relative, relative without a slash, an IP, user info, a private address after DNS
+    for (to, private) in [("http://cdn.example.net/n.kiln", false), ("//cdn.example.net/n.kiln", false), ("n.kiln", false),
+        ("https://10.0.0.5/n.kiln", false), ("https://me@cdn.example.net/n.kiln", false), ("", false), ("https://nas.example.net/n.kiln", true)] {
+        let (r, t) = run(&Sites::default(), &|t| {
+            t.reply(Method::Get, start, Reply::redirect(302, to));
+            if private {
+                t.resolve("nas.example.net", &["192.168.1.20"]);
+                t.reply(Method::Get, to, Reply::bytes(200, &pkg));
+            }
+        });
+        assert_eq!(r.unwrap_err().code, ErrorCode::Refused, "{to}");
+        assert!(t.sent().iter().all(|x| x.host == "mods.example.org"), "{to}: another host was asked");
+    }
+    // more than three redirects
+    let (r, _) = run(&Sites::default(), &|t| {
+        for i in 0..4 {
+            let from = if i == 0 { start.to_string() } else { format!("https://mods.example.org/{i}") };
+            t.reply(Method::Get, &from, Reply::redirect(302, &format!("https://mods.example.org/{}", i + 1)));
+        }
+    });
+    let e = r.unwrap_err();
+    assert!(e.code == ErrorCode::Refused && e.message.contains("redirects"), "{}", e.message);
+    // listed: the link's own host must be allowed before anything is asked; each hop too
+    let (r, t) = run(&listed(&[]), &|_| {});
+    assert_eq!(r.unwrap_err().code, ErrorCode::Refused);
+    assert!(t.requests().is_empty(), "a host off the list was asked");
+    let (r, t) = run(&listed(&["mods.example.org"]), &|t| {
+        t.reply(Method::Get, start, Reply::redirect(302, "https://release-assets.githubusercontent.com/x"));
+    });
+    assert!(r.unwrap_err().message.contains("release-assets.githubusercontent.com"));
+    assert_eq!(t.sent().len(), 1);
+    let (r, _) = run(&listed(&["mods.example.org", "cdn.example.net"]), &|t| {
+        t.reply(Method::Get, start, Reply::redirect(302, "https://cdn.example.net/n.kiln"));
+        t.reply(Method::Get, "https://cdn.example.net/n.kiln", Reply::bytes(200, &pkg));
+    });
+    assert_eq!(r.unwrap().file_host, "cdn.example.net");
+}
+
+#[test]
+fn a_file_that_is_not_the_linked_package_installs_nothing() {
+    let pkg = night_owl();
+    let run = |url: &str, sha256: Option<&str>, reply: Reply| {
+        let d = data("bad-file");
+        let t = FakeTransport::new();
+        t.reply(Method::Get, url, reply);
+        let l = format!("{}{}", link(url), sha256.map(|s| format!("&sha256={s}")).unwrap_or_default());
+        let r = fetch(&d.1, &parse(&l).unwrap(), &Sites::default(), &t, AGENT, &mut NoProgress);
+        if r.is_err() {
+            assert!(staged(&d).is_empty(), "a refused download left files");
+        }
+        r
+    };
+    // the checksum the link names
+    let f = run(GH, Some(sha(&pkg).to_uppercase().as_str()), Reply::bytes(200, &pkg)).unwrap();
+    assert!(f.pinned);
+    assert_eq!(run(GH, Some("0".repeat(64).as_str()), Reply::bytes(200, &pkg)).unwrap_err().code, ErrorCode::HashMismatch);
+    // a web page, an empty answer, a missing file, a server error
+    let e = run(GH, None, Reply::bytes(200, b"<!doctype html><title>night-owl</title>")).unwrap_err();
+    assert!(e.message.contains("not a Kiln mod package"), "{}", e.message);
+    assert!(run(GH, None, Reply::bytes(200, b"")).is_err());
+    assert_eq!(run(GH, None, Reply::status(404)).unwrap_err().code, ErrorCode::NotFound);
+    assert!(run(GH, None, Reply::status(500)).is_err());
+    assert!(run(GH, None, Reply::Lost).is_err());
+    // a zip that is no Kiln mod, or that would write outside its folder
+    assert!(run(GH, None, Reply::bytes(200, &package("{}", &[]))).is_err());
+    assert!(run(GH, None, Reply::bytes(200, &package(NIGHT_OWL, &[("../../evil.dll", &b"MZ"[..])]))).is_err());
+    assert!(run(GH, None, Reply::bytes(200, &package(NIGHT_OWL, &[("NightOwl.dll", &b"1"[..]), ("nightowl.DLL", &b"2"[..])]))).is_err());
+    // a path with dots in the address never reaches the disk: the file is always <staging>/<id>/mod.kiln
+    let dotted = "https://github.com/me/x/../../../../etc/night-owl.kiln";
+    let f = run(dotted, None, Reply::bytes(200, &pkg)).unwrap();
+    assert!(f.id.len() == 16 && f.package.id == "night-owl");
+    // a data-only package has no code
+    let data_only = package(r#"{ "id": "owl-data", "name": "Owl Data", "version": "1.0.0", "apiVersion": "0.2" }"#, &[("content/changes.json", &b"{}"[..])]);
+    assert!(!run(GH, None, Reply::bytes(200, &data_only)).unwrap().package.code);
+}
+
+#[test]
+fn a_canceled_download_stops_and_keeps_nothing() {
+    struct Cancel;
+    impl Progress for Cancel {
+        fn report(&mut self, _: Option<f32>, _: &str) {}
+        fn canceled(&self) -> bool {
+            true
+        }
+    }
+    let d = data("cancel");
+    let t = FakeTransport::new();
+    t.reply(Method::Get, GH, Reply::bytes(200, &night_owl()));
+    let e = fetch(&d.1, &parse(&link(GH)).unwrap(), &Sites::default(), &t, AGENT, &mut Cancel).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Canceled);
+    assert!(staged(&d).is_empty());
+}
+
+#[test]
+fn the_install_takes_only_the_reviewed_bytes() {
+    let d = data("ready");
+    let t = FakeTransport::new();
+    t.reply(Method::Get, GH, Reply::bytes(200, &night_owl()));
+    let f = fetch(&d.1, &parse(&link(GH)).unwrap(), &Sites::default(), &t, AGENT, &mut NoProgress).unwrap();
+    assert_eq!(ready(&d.1, &f.id, &"0".repeat(64)).unwrap_err().code, ErrorCode::HashMismatch);
+    let path = ready(&d.1, &f.id, &f.sha256.to_uppercase()).unwrap();
+    std::fs::write(&path, b"changed").unwrap();
+    assert_eq!(ready(&d.1, &f.id, &f.sha256).unwrap_err().code, ErrorCode::HashMismatch);
+    for bad in ["../../x", "", "0123456789ABCDEF", "0123456789abcdeg", "0123456789abcdef0", "..", "a/b"] {
+        assert!(ready(&d.1, bad, &f.sha256).is_err(), "{bad}");
+        assert!(discard(&d.1, bad).is_err(), "{bad}");
+    }
+    discard(&d.1, &f.id).unwrap();
+    assert!(staged(&d).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn downloads_left_for_a_day_go_at_the_next_fetch() {
+    let d = data("sweep");
+    let old = staging_root(&d.1).join("00000000000000aa");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join(STAGED_NAME), b"x").unwrap();
+    std::fs::File::open(&old).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400)).unwrap();
+    let fresh = staging_root(&d.1).join("00000000000000bb");
+    std::fs::create_dir_all(&fresh).unwrap();
+    let t = FakeTransport::new();
+    t.reply(Method::Get, GH, Reply::bytes(200, &night_owl()));
+    let f = fetch(&d.1, &parse(&link(GH)).unwrap(), &Sites::default(), &t, AGENT, &mut NoProgress).unwrap();
+    let mut want = vec!["00000000000000bb".to_string(), f.id.clone()];
+    want.sort();
+    assert_eq!(staged(&d), want);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_staging_folder_is_refused() {
+    let d = data("symlink");
+    let outside = d.0.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::create_dir_all(d.1.root.join("state")).unwrap();
+    std::os::unix::fs::symlink(&outside, staging_root(&d.1)).unwrap();
+    let t = FakeTransport::new();
+    t.reply(Method::Get, GH, Reply::bytes(200, &night_owl()));
+    assert!(fetch(&d.1, &parse(&link(GH)).unwrap(), &Sites::default(), &t, AGENT, &mut NoProgress).is_err());
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    assert!(t.requests().is_empty(), "nothing is asked before the folder is checked");
+}
