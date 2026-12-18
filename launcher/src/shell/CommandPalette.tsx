@@ -20,7 +20,7 @@ import { GROUPS, sectionTitle } from "../pages/settings/model";
 import { openSendReport, useShown as useCommunityShown } from "../community/state";
 import { useCrucibleOn } from "../crucible/state";
 import { Button, toast } from "../ui";
-import { useToasts } from "../ui/Toast";
+import { closableIds, closeAllToasts, noticeCount, useToasts } from "../ui/Toast";
 import { useCoverPage } from "../ui/Modal";
 import { usePlayControl } from "./play";
 import { iconRef, ModIcon } from "./modIcons";
@@ -115,7 +115,9 @@ function PaletteModal({ onClose }: { onClose: () => void }) {
   const community = useCommunityShown();
   const crucible = useCrucibleOn();
   const newLook = useNewLook();
-  const notices = useToasts((s) => s.items.length);
+  // the command closes what the Close all tray closes (every card shown now); the hint counts each notice in a fold
+  const closable = useToasts((s) => closableIds(s.items).length);
+  const notices = useToasts((s) => noticeCount(s.items));
   const servers = useQuery({ queryKey: ["server_list"], queryFn: api.serverList, staleTime: 30_000, retry: false });
 
   const [query, setQuery] = useState("");
@@ -313,7 +315,7 @@ function PaletteModal({ onClose }: { onClose: () => void }) {
         },
       );
     }
-    if (notices > 0) {
+    if (closable > 0) {
       items.push({
         id: "act:close-notices",
         group: actionsGroup,
@@ -326,8 +328,8 @@ function PaletteModal({ onClose }: { onClose: () => void }) {
         recent: false,
         run: () => {
           onClose();
-          const store = useToasts.getState();
-          for (const it of [...store.items]) store.close(it.id);
+          // the toaster's own Close all: cards leave top first, every notice's onClosed runs, "Closed N notices"
+          closeAllToasts();
         },
       });
     }
@@ -488,7 +490,7 @@ function PaletteModal({ onClose }: { onClose: () => void }) {
     }
 
     return items;
-  }, [t, ctl, game, profiles.data, activeProfile.data?.profileId, servers.data, lib.data, nexus, community, crucible, newLook, settings.data, qc, notices, running, mods.rows, mods.profile, mods.installed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t, ctl, game, profiles.data, activeProfile.data?.profileId, servers.data, lib.data, nexus, community, crucible, newLook, settings.data, qc, closable, notices, running, mods.rows, mods.profile, mods.installed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recentGroup = t("newLook.palette.groupRecent");
   const { hits, ranges } = useMemo(() => {

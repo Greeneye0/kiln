@@ -1043,6 +1043,24 @@ export function restorePlan(p: Profile, set: ModSet): BulkPlan & { gone: number 
   return plan;
 }
 
+/** The settings-companion opt-outs a restore of `set` changes (restorePlan's own changes are the mods): a companion
+ *  the set had on is opted in again; one it had off while its gameplay mod was on is opted out. A companion found in
+ *  the game folder (kiln#317) is not the profile's: it never gets an opt-out key (`found:<path>`). */
+export function restoreOptOuts(rows: readonly ModRow[], p: Pick<Profile, "companionOptOuts">, set: Pick<ModSet, "on">): OptOutChange[] {
+  const wasOn = new Set(set.on ?? []);
+  const out: OptOutChange[] = [];
+  for (const r of rows) {
+    const comp = r.pairedCompanion;
+    if (!comp || comp.found) continue;
+    const before = hasCompanionOptOut(p.companionOptOuts, comp.key);
+    const compWillBeOn = wasOn.has(comp.key) && !!comp.entry;
+    const gameWillBeOn = wasOn.has(r.key) && !!r.entry;
+    const after = compWillBeOn ? false : (gameWillBeOn ? true : before);
+    if (after !== before) out.push({ key: comp.key, before, after });
+  }
+  return out;
+}
+
 /** Where a row's mod runs, for the side filter: the manifest's `side` as the Library keeps it (server, client or both),
  *  or "unknown" when nothing says (a mod in the game folder that the launcher did not place, a profile entry whose
  *  files are gone, a Library copy with no side on record). */

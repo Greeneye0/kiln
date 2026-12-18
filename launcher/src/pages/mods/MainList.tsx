@@ -681,7 +681,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       : "";
     const compToggleTarget = comp ? (r.on ? !comp.on : !!r.companionOptedOut) : false;
     const compItems: MenuItem[] = comp ? [
-      ...(loaded ? [{ label: compToggleLabel, onSelect: () => mods.toggleCompanion(r, comp, compToggleTarget) }] : []),
+      // (kiln#317) a companion found in the game folder is read-only: the launcher has no switch for it
+      ...(loaded && !comp.found ? [{ label: compToggleLabel, onSelect: () => mods.toggleCompanion(r, comp, compToggleTarget) }] : []),
       ...(comp.changed ? [{ label: changedFilesLabel(), disabled: running || !!busy, onSelect: () => void takeChanged(comp) }] : []),
       ...(withConfig.has(comp.id) && withConfig.has(r.id) ? [{ label: t("companions.menuConfigs"), onSelect: () => setConfigs(comp.id) }] : []),
       ...(comp.kind === "kiln" && comp.on && cookable.has(comp.id) ? [{ label: t("mods.list.cookAgain"), disabled: running,
@@ -751,7 +752,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       updateStatus: statusOf(updates.data, comp.kind, comp.id),
       folders: offerOf(comp),
       onUseUpdate: loaded ? (ref) => mods.setVersion(comp, ref.version, ref.hash) : undefined,
-      toggle: loaded ? { label: toggleLabel, onClick: () => mods.toggleCompanion(r, comp, toggleTarget) } : undefined,
+      // (kiln#317) a companion found in the game folder is read-only: no switch for it
+      toggle: loaded && !comp.found ? { label: toggleLabel, onClick: () => mods.toggleCompanion(r, comp, toggleTarget) } : undefined,
       configs: withConfig.has(comp.id) ? { onClick: () => setConfigs(comp.id) } : undefined,
       updates: comp.kind && comp.lib ? { onClick: () => setSource({ kind: comp.kind!, id: comp.id, name: fullLabelOf(comp) }) } : undefined,
       changed: comp.changed ? { label: busy === comp.key ? t("mods.list.takingOver") : changedFilesLabel(), disabled: running || !!busy, onClick: () => void takeChanged(comp) } : undefined,

@@ -8,7 +8,7 @@ import { expect, test } from "bun:test";
 import type { FoundMod, LibraryEntry, LibraryVersion, ModKind, Profile, ProfileMod } from "../src/api/commands";
 import { emptyMods } from "../src/api/kinds";
 import { t } from "../src/i18n";
-import { buildRows, bulkPlan, companionIssueNote, countLine, displayRows, filterRows, foundNote, type ModInputs, type ModRow } from "../src/shell/mods";
+import { buildRows, bulkPlan, companionIssueNote, countLine, displayRows, filterRows, foundNote, restoreOptOuts, restorePlan, type ModInputs, type ModRow } from "../src/shell/mods";
 
 const hash = (s: string) => `kdh1:${s.padEnd(64, "0").slice(0, 64)}`;
 const ver = (id: string, extra: Partial<LibraryVersion> = {}): LibraryVersion => ({
@@ -131,6 +131,30 @@ test("a found companion pairs with the profile's gameplay entry; switching that 
   // a Library entry the profile does not list is no gameplay candidate: the companion stays its own row
   const libraryOnly = buildRows(inputs({ library: [lib("greeneye", "air-time", "Air Time")], found: [airTimeSettings()] }));
   expect(displayRows(libraryOnly)).toHaveLength(2);
+});
+
+test("restoring a mod set never writes an opt-out key for a found companion; a Library companion's opt-out still follows the set", () => {
+  // the profile's Air Time (off now) with its settings found in the game folder; the set had Air Time on
+  const p = profile({ greeneye: [pm("air-time", false)] });
+  const rows = buildRows(inputs({ library: [lib("greeneye", "air-time", "Air Time")], profile: p, found: [airTimeSettings()] }));
+  const game = byKey(rows, "greeneye/air-time");
+  expect(game.pairedCompanion?.found).toBeTruthy();
+  const set = { on: ["greeneye/air-time"] };
+  expect(restorePlan(p, { ...set, at: "2026-12-17T00:00:00Z", action: "off" }).change.map((c) => `${c.kind}/${c.after.id}:${c.after.enabled}`))
+    .toEqual(["greeneye/air-time:true"]);
+  const outs = restoreOptOuts(displayRows(rows), p, set);
+  expect(outs).toEqual([]);
+  expect(outs.some((o) => o.key.startsWith("found:"))).toBe(false);
+
+  // the same restore with the companion in the Library (listed, off; the set had it off): it is opted out, by its key
+  const library = [
+    lib("greeneye", "air-time", "Air Time"),
+    lib("kiln", "air-time-settings", "Air Time Settings", { settingsFor: { engine: "greeneye", id: "air-time" } }),
+  ];
+  const lp = profile({ greeneye: [pm("air-time", false)], kiln: [pm("air-time-settings", false)] });
+  const lrows = buildRows(inputs({ library, profile: lp }));
+  expect(byKey(lrows, "greeneye/air-time").pairedCompanion?.key).toBe("kiln/air-time-settings");
+  expect(restoreOptOuts(displayRows(lrows), lp, set)).toEqual([{ key: "kiln/air-time-settings", before: false, after: true }]);
 });
 
 test("Kiln-managed pair + found duplicate: the Library pair and the profile's precedence stay as they were", () => {

@@ -7,7 +7,7 @@ import { mockStoppedFile, readMockStop, type StopScript } from "./mockStoppedSta
 import type {
   Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, CookJob, CookReason, CookedMod, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
   FoundMod, FoundReport, ModFolder, ModFolders, GameInstall, GameStatus, ImportReport, InstallReceipt, InstallResult, InstallState, Json, KilnError, LastServer, LaunchRequest, NewerKilnMod, GraphicsToolNote, GraphicsStepAside, GraphicsStateFile,
-  LaunchResult, LauncherSettings, RenderInfo, SandboxInfo, DesktopInfo, LibraryEntry, LibraryRef, LibraryVersion, RollbackReport, VersionRef, TakenOver, LogFile, LogTarget, ModKind, ModpackInstallRequest, ModpackInstallResult, ModsJson,
+  LaunchResult, LauncherSettings, RenderInfo, SettingsFor, SandboxInfo, DesktopInfo, LibraryEntry, LibraryRef, LibraryVersion, RollbackReport, VersionRef, TakenOver, LogFile, LogTarget, ModKind, ModpackInstallRequest, ModpackInstallResult, ModsJson,
   NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, SaveBackup, SaveSlot,
   LogicalSaveSlot, SaveArchive, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
   TransferScope, TransferProfileMeta, TransferSummary, TransferExportResult, TransferInspectResult, TransferImportResult,
@@ -4188,7 +4188,7 @@ function mockLibraryRemove(r: LibraryRef, force: boolean | string[]) {
 // ---------------------------------------------------------------- the game folder (kiln_manage::found)
 
 /** What a player extracted into the mock game folder. Kiln drops none of these there. */
-const gameFolder: { kind: ModKind | null; name: string; id: string | null; version: string | null; path: string; why?: string; wrong?: string }[] = FRESH || READY ? [] : [
+const gameFolder: { kind: ModKind | null; name: string; id: string | null; version: string | null; path: string; why?: string; wrong?: string; settingsFor?: SettingsFor }[] = FRESH || READY ? [] : [
   { kind: "eml", name: "Hoarder's Helper", id: "HoardersHelper", version: "1.0.1", path: "mods/HoardersHelper" },
   { kind: "eml", name: "Less Dense Shroud Fog", id: "Less Dense Shroud Fog", version: "1.2.0", path: "mods/Less Dense Shroud Fog" },
   { kind: "greeneye", name: "Better Map", id: "better-map", version: "2.0.0", path: "greeneye/better-map" },
@@ -4197,6 +4197,13 @@ const gameFolder: { kind: ModKind | null; name: string; id: string | null; versi
   // an EMF mod extracted into mods/, where nothing loads EMF mods from
   { kind: "emf", name: "Pack Mule", id: "pack-mule", version: "0.3.0", path: "mods/pack-mule", wrong: "Nothing loads EMF mods from mods: Kiln looks for them in emf/mods." },
   { kind: null, name: "screenshots", id: null, version: null, path: "mods/screenshots", why: "No mod manifest, Lua code or mod DLL in this folder." },
+  // `?companions=1` (kiln#317 follow-up, Greeneye): Air Time and its Kiln settings companion extracted into the game
+  // folder, which kiln_manage::found reports with the companion's `settingsFor` (one row on Play, read-only)
+  ...(COMPANIONS_SEED ? [
+    { kind: "greeneye" as ModKind, name: "Air Time", id: "air-time", version: "1.2.0", path: "greeneye/air-time" },
+    { kind: "kiln" as ModKind, name: "Air Time Settings", id: "air-time-settings", version: "1.0.0", path: "kiln/mods/air-time-settings",
+      settingsFor: { engine: "greeneye" as ModKind, id: "air-time" } },
+  ] : []),
 ];
 const SHORT: Partial<Record<ModKind, string>> = { eml: "EML", greeneye: "Greeneye", set: "SET", emf: "EMF" };
 
@@ -4234,7 +4241,8 @@ function foundScan(gameId: string, p: Profile): FoundReport {
   gameOf(gameId);
   const kiln = !!runtime[gameId]?.installed;
   const mods: FoundMod[] = gameFolder.map((g) => {
-    const base = { kind: g.kind, name: g.name, id: g.id, version: g.version, path: g.path };
+    // a found Kiln mod's validated settingsFor (kiln#317), as kiln_manage::found reads it from its kiln.mod.json
+    const base = { kind: g.kind, name: g.name, id: g.id, version: g.version, path: g.path, ...(g.settingsFor ? { settingsFor: g.settingsFor } : {}) };
     if (!g.kind) return { ...base, state: "cannotRun", reason: g.why ?? "Not a mod Kiln knows." };
     const mine = (p.mods[g.kind] ?? []).find((m) => g.id && (m.id.toLowerCase() === g.id.toLowerCase() || m.id === g.id.toLowerCase().replace(/[^a-z0-9._-]/g, "-")));
     if (mine) return { ...base, state: "inProfile", reason: mine.enabled ? "This profile has this mod too. The profile's copy loads." : "This profile has this mod too, switched off. The profile's copy wins.", profileMod: mine.id };

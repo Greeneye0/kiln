@@ -205,7 +205,8 @@ export default function Mods() {
   if (newLook && focus) {
     const key = focus.key;
     actions.push({ button: "y", label: t("newLook.deck.modDetails"), run: () => setDetailKey(key) });
-  } else if (focus?.pairedCompanion && loaded) {
+  } else if (focus?.pairedCompanion && !focus.pairedCompanion.found && loaded) {
+    // (kiln#317) a companion found in the game folder is read-only: nothing to manage (its badge and note stay on the row)
     const key = focus.key;
     actions.push({ button: "y", label: t("companions.deckManage"), run: () => setCompanionMenuKey(key) });
   } else if (game && focus && !focus.found && focus.kind === "kiln" && focus.on && cookable.has(focus.id)) {
@@ -374,7 +375,7 @@ export default function Mods() {
           ? (comp.on ? t("companions.menuTurnOff") : t("companions.menuTurnOn"))
           : (companionMenuRow.companionOptedOut ? t("companions.menuInclude") : t("companions.menuKeepOff"));
         const toggleTarget = companionMenuRow.on ? !comp.on : !!companionMenuRow.companionOptedOut;
-        const statusText = compIssue?.text ?? (companionMenuRow.on
+        const statusText = compIssue?.text ?? (comp.found ? t("mods.list.inGameFolder") : companionMenuRow.on
           ? (comp.on ? t("companions.detailActive") : t("companions.detailOptedOut"))
           : (companionMenuRow.companionOptedOut ? t("companions.detailOptedOut") : t("companions.detailWithMod")));
         const toggleEnd = companionMenuRow.on
@@ -387,9 +388,9 @@ export default function Mods() {
           <Dialog name="companion" title={t("companions.deckManage")} onClose={() => setCompanionMenuKey(null)} backLabel={t("common.close")}>
             <p className="deck-note">{fullLabelOf(comp)}{comp.version ? ` · ${comp.version}` : ""} · {statusText}</p>
             <div className="deck-list" role="group" aria-label={t("companions.detailHeading")}>
-              <Row id="companion-toggle" title={toggleTitle} sub={statusText} a={t("deck.shared.change")}
+              {!comp.found && <Row id="companion-toggle" title={toggleTitle} sub={statusText} a={t("deck.shared.change")}
                 end={toggleEnd}
-                onClick={() => mods.toggleCompanion(companionMenuRow, comp, toggleTarget)} />
+                onClick={() => mods.toggleCompanion(companionMenuRow, comp, toggleTarget)} />}
               {cookTargets.map((cookTarget) => (
                 <Row key={cookTarget.key} id={cookTarget === comp ? "companion-cook-settings" : "companion-cook"}
                   title={cooking === cookTarget.key ? t("deck.mods.cooking") : t("deck.mods.cookAgain")}
@@ -570,7 +571,7 @@ function ModDetailsDialog({
     : "";
   const compToggleTarget = comp ? (row.on ? !comp.on : !!row.companionOptedOut) : false;
   const compStatusText = comp
-    ? (compIssue?.text ?? (row.on
+    ? (compIssue?.text ?? (comp.found ? t("mods.list.inGameFolder") : row.on
       ? (comp.on ? t("companions.detailActive") : t("companions.detailOptedOut"))
       : (row.companionOptedOut ? t("companions.detailOptedOut") : t("companions.detailWithMod"))))
     : "";
@@ -697,8 +698,9 @@ function ModDetailsDialog({
         <>
           <h3 className="deck-sec-head">{t("newLook.deck.companions")}</h3>
           <p className="deck-note">{fullLabelOf(comp)}{comp.version ? ` · ${comp.version}` : ""} · {compStatusText}</p>
-          <div className="deck-list" role="group" aria-label={t("newLook.deck.companions")}>
-            <Row
+          {(!comp.found || companionCookable) && <div className="deck-list" role="group" aria-label={t("newLook.deck.companions")}>
+            {/* (kiln#317) a companion found in the game folder is read-only: no switch for it */}
+            {!comp.found && <Row
               id="companion-toggle"
               title={compToggleTitle}
               sub={compStatusText}
@@ -707,7 +709,7 @@ function ModDetailsDialog({
                 ? <Word tone={comp.on ? "ember" : "idle"}>{comp.on ? t("deck.shared.on") : t("deck.shared.off")}</Word>
                 : <Word tone="idle">{row.companionOptedOut ? t("deck.shared.off") : t("companions.detailWithMod")}</Word>}
               onClick={() => onToggleCompanion(comp, compToggleTarget)}
-            />
+            />}
             {companionCookable && (
               <Row
                 id="companion-cook-settings"
@@ -728,7 +730,7 @@ function ModDetailsDialog({
                 onClick={() => onRemove({ row: comp, version: null })}
               />
             )}
-          </div>
+          </div>}
         </>
       )}
     </Dialog>

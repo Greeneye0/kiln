@@ -1,6 +1,8 @@
 // KR-PQ84: WebGL "Animated fire" teardown while a game starts or runs (desktop Stage.tsx and Deck deck/Fire.tsx),
 // pre-handoff ordering before launch_begin / launch_play, clean restore after preflight cancel/error and after game
 // exit + ~3 s grace, festive mantel stillness during runs, and pageHidden (tray/minimized) pause + resume.
+// The WebGL fire is Classic Hearth's own: the mock's player chose Classic (`newLook: false`), so the tests below run there.
+// Hearth Dusk, the default look since 0.2.0-dev.33.12, never creates a WebGL context at all (the last test).
 import { expect, test, type Page } from "@playwright/test";
 
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -673,4 +675,43 @@ test("reportFacts defers while game is active at startup, fires once after exit,
 
   await mock(page, "stopGame", "client-steam");
   await expect(app).toHaveAttribute("data-gl", "1", { timeout: 5_000 });
+});
+
+test("Hearth Dusk (the default for a player who never chose) creates no WebGL context on the desktop or the Deck, Play included", async ({ page }) => {
+  // every WebGL context the page asks for on a canvas that is drawn (in the page, or classed for it as the fires'
+  // are). The render report's one throwaway probe (renderReport.ts webglName: a bare canvas, never in the page,
+  // released at once) only reads the renderer's name for launcher.log, in either look, so it is not counted.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __glContexts: string[] };
+    w.__glContexts = [];
+    const orig = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      if (/webgl/i.test(type) && (this.isConnected || this.className)) w.__glContexts.push(`${type}:${this.className || "(no class)"}`);
+      return orig.apply(this, [type, ...rest] as Parameters<typeof orig>);
+    } as typeof orig;
+  });
+  const contexts = () => page.evaluate(() => (window as unknown as { __glContexts: string[] }).__glContexts.slice());
+
+  // the desktop: never chose (?lookChoice=none), Animated fire on in the file, Animated hearth on
+  await page.goto("/?lookChoice=none#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect(page.locator("html")).toHaveAttribute("data-look", "new");
+  const play = page.locator(".k-d6-play");
+  await expect(play).toBeEnabled({ timeout: 10_000 });
+  await expect(page.locator(".k-app")).not.toHaveAttribute("data-gl", "1");
+  await expect(page.locator("canvas.k-stage-gl, canvas.deck-fire-gl")).toHaveCount(0);
+  await play.click();
+  await expect.poll(async () => (await mock<string[]>(page, "calls")).filter((c) => c === "launch_play").length, { timeout: 10_000 }).toBe(1);
+  await page.waitForTimeout(300);
+  await expect(page.locator(".k-app")).not.toHaveAttribute("data-gl", "1");
+  expect(await contexts()).toEqual([]);
+
+  // the Deck in Hearth Dusk
+  await page.goto("/?deck=steamdeck&lookChoice=none#/");
+  await expect(page.locator('[data-deck-screen="home"]')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("html")).toHaveAttribute("data-look", "new");
+  await page.waitForTimeout(300);
+  await expect(page.locator(".deck")).not.toHaveAttribute("data-gl", "1");
+  await expect(page.locator("canvas.deck-fire-gl")).toHaveCount(0);
+  expect(await contexts()).toEqual([]);
 });

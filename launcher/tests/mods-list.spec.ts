@@ -643,3 +643,50 @@ test("the mod's settings offer the same button for the player's own folder, and 
   await expect(dialog.locator("[data-own-folder]")).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Let Kiln manage this folder" })).toHaveCount(0);
 });
+
+// kiln#317 follow-up (Greeneye: Air Time + Air Time Settings showed as two Game Folder rows): a Kiln settings companion
+// found in the game folder (FoundMod.settingsFor) folds into its gameplay mod's row, both looks. Found rows stay
+// read-only: no switch on the row, and no companion switch in the row menu or the details panel (it would do nothing).
+// `?companions=1` seeds the pair in the mock game folder (off by default, so the counts above stay).
+for (const look of ["classic", "new"] as const) {
+  test(`a found Air Time and its found Kiln settings are one read-only row with the paired pill (${look === "new" ? "Hearth Dusk" : "Classic"})`, async ({ page }) => {
+    await page.goto(`/?look=${look}&companions=1#/`);
+    await page.locator(".k-splash").waitFor({ state: "detached" });
+    const mods = page.locator(look === "new" ? ".k-d6-load" : ".k-hero").getByRole("list", { name: "Mods" });
+    const byKey = (key: string) => mods.locator(`li.k-mod:has(button.k-mod-name[data-mod-key="${key}"])`);
+    const air = byKey("found:greeneye/air-time");
+    await expect(air).toHaveCount(1, { timeout: 10_000 });
+    // one row: the companion is not a row of its own
+    await expect(byKey("found:kiln/mods/air-time-settings")).toHaveCount(0);
+    await expect(mods.getByRole("listitem").filter({ has: page.getByText("Air Time Settings", { exact: true }) })).toHaveCount(0);
+    await expect(air).toHaveClass(/\bfound\b/);
+    await expect(air).toHaveClass(/\bpaired\b/);
+    await expect(air).toHaveAttribute("data-companion-key", "found:kiln/mods/air-time-settings");
+    const pill = air.getByTestId("paired-companion-badge");
+    await expect(pill).toHaveText("+ Kiln settings");
+    // read-only: the game-folder mark instead of a switch
+    await expect(air.locator(".k-mod-switch.found")).toHaveCount(1);
+    await expect(air.getByRole("switch")).toHaveCount(0);
+    // the pill opens the details: the companion is there, without a switch that would do nothing
+    await pill.click();
+    const details = page.getByTestId("mod-details");
+    await expect(details).toBeVisible();
+    const companion = details.getByTestId("mod-details-companion");
+    await expect(companion).toBeVisible();
+    await expect(companion).toHaveAttribute("data-companion-key", "found:kiln/mods/air-time-settings");
+    await expect(companion.getByTestId("mod-details-companion-id")).toHaveText("air-time-settings");
+    // no switch, so no on/off word: where it is
+    await expect(companion).toContainText("In the game folder");
+    await expect(details.getByTestId("companion-detail-toggle")).toHaveCount(0);
+    await expect(companion.getByRole("button", { name: /^(Turn (on|off)|Keep off|Include again)$/ })).toHaveCount(0);
+  });
+}
+
+test("the Deck lists a found Air Time with its found Kiln settings as one row", async ({ page }) => {
+  await page.goto("/?deck=steamdeck&companions=1#/deck/mods");
+  const mods = page.getByRole("list", { name: "Mods" });
+  const air = mods.locator('[data-deck-id="found-greeneye/air-time"]');
+  await expect(air).toHaveCount(1, { timeout: 10_000 });
+  await expect(mods.locator('[data-deck-id="found-kiln/mods/air-time-settings"]')).toHaveCount(0);
+  await expect(air).toContainText("+ Kiln settings");
+});

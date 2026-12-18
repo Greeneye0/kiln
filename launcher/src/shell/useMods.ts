@@ -13,7 +13,7 @@ import { useFound } from "../pages/profiles/GameFolder";
 import { profileQueueState, useProfileEdit, watchProfileEdits, type Edit } from "../pages/profiles/useProfileEdit";
 import {
   applyBulk, buildRows, bulkPlan, changeKey, countLine, crossEngineNames, defaultVersion, displayRows,
-  enabledSettingsLeftBehind, hasCompanionOptOut, isCompanionOptedOut, keepModSet, restorePlan, revertBulk,
+  enabledSettingsLeftBehind, hasCompanionOptOut, isCompanionOptedOut, keepModSet, restoreOptOuts, restorePlan, revertBulk,
   setCompanionOptOut, switchOffCompanionMessage,
   type BulkChange, type BulkPlan, type CompanionPair, type ModRow, type ModSetAction, type OptOutChange,
 } from "./mods";
@@ -433,17 +433,8 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   const restoreSet = (set: ModSet): { plan: BulkPlan & { gone: number }; undo: BulkUndo | null } | null => {
     if (!profile) return null;
     const plan = restorePlan(profile, set);
-    const wasOn = new Set(set.on ?? []);
-    const optOuts: OptOutChange[] = [];
-    for (const r of visibleRows) {
-      const comp = r.pairedCompanion;
-      if (!comp) continue;
-      const beforeOpt = hasCompanionOptOut(profile.companionOptOuts, comp.key);
-      const compWillBeOn = wasOn.has(comp.key) && !!comp.entry;
-      const gameWillBeOn = wasOn.has(r.key) && !!r.entry;
-      const afterOpt = compWillBeOn ? false : (gameWillBeOn ? true : beforeOpt);
-      if (afterOpt !== beforeOpt) optOuts.push({ key: comp.key, before: beforeOpt, after: afterOpt });
-    }
+    // (kiln#317) never an opt-out key for a companion found in the game folder
+    const optOuts = restoreOptOuts(visibleRows, profile, set);
     if (optOuts.length) plan.optOuts = optOuts;
     const undo = applyPlan(plan, { action: "restore", scope: "all", count: plan.change.length });
     if (undo && companionOff?.rec.profileId === profile.id && companionOff.rec.gameId === gameId) {

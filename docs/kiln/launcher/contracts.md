@@ -1770,7 +1770,15 @@ allowHttpModpacks: boolean, savesKeep: number, backUpSaves?: boolean (0.2.0-dev.
 Play when mods change", Settings > Game & Kiln > Games; off: every start of the launcher passes `skipBackup` in its
 `LaunchRequest`, so launch step 3 copies nothing; manual backups, restores and a modpack install's own copy are not
 affected; a launcher before 0.2.0-dev.33.2 drops the field when it saves its settings, which turns it on), updateCheck: boolean (default true), updateChannel?: "stable"|"dev"
-(absent: the running build's channel), animatedFire: boolean (default true), addToActiveProfile: boolean (default true;
+(absent: the running build's channel), animatedFire: boolean (default true: Classic Hearth's WebGL fire on Play),
+newLook?: boolean (0.2.0-dev.33.12: the look the player picked, Settings > General > Look or the Play page's welcome card:
+true Hearth Dusk, false Classic Hearth, kept as an explicit choice so a later release's default never undoes it; absent
+(or null on read): never chose, the release's default, `NEW_LOOK_DEFAULT` in `launcher/src/shell/newLook.ts`, Hearth
+Dusk since 0.2.0-dev.33.12; left out while unset), hearthMotion?: boolean (0.2.0-dev.33.12: "Animated hearth", Hearth
+Dusk's CSS motion around the hearth, never WebGL; absent or null: on; left out while unset), newLookIntroSeen?: boolean
+(0.2.0-dev.33.12: the Play page's "Kiln has a new look." card was answered, Keep it or Use Classic; left out while false);
+the Hearth Dusk preview's `newLookWebgl` is read once as `hearthMotion` on when that is unset and never written again
+(`commands/app.rs` `migrate_look`), addToActiveProfile: boolean (default true;
 a dropped mod goes through `library_add`; off: `library_import` only), uiMode?: "auto"|"deck"|"desktop" (the UI to start
 in; absent or auto: the Deck UI when `AppInfo.deck.detected`; [deck.md](deck.md)), modFolderNotes: boolean (dev.26,
 default true: "Show notes about mod folders"; off: an activation raises none of its notices except the first of a folder

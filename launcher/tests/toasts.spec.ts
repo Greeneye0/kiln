@@ -239,6 +239,54 @@ for (const look of ["classic", "new"] as const) {
       await expect(tray(page)).toBeHidden();
     });
 
+    test("the command palette's Close all notices is the tray's Close all, listed from one notice on", async ({ page }) => {
+      await open(page);
+      const pal = page.getByTestId("command-palette");
+      const cmd = pal.locator('[data-command-id="act:close-notices"]');
+      const palette = async (query: string) => {
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        await page.keyboard.press("Control+k");
+        await expect(pal).toBeVisible();
+        await pal.locator(".k-cmd-input").fill(query);
+      };
+      // nothing to close: not listed
+      await palette("close all notices");
+      await expect(cmd).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(pal).toHaveCount(0);
+      // one card (below the tray's three) is enough for the command
+      await page.evaluate(async () => {
+        const { toast } = await import("/src/ui/Toast.tsx");
+        const w = window as unknown as { __closed: number[]; __buttons: number };
+        w.__closed = [];
+        w.__buttons = 0;
+        toast.ok("Updated Mod 0", "And its Kiln settings.", { ms: 0, onClosed: () => w.__closed.push(0), actions: [{ label: "Undo", onClick: () => w.__buttons++ }] });
+      });
+      await expect(page.locator(".k-toast")).toHaveCount(1);
+      await expect(tray(page)).toBeHidden();
+      await palette("close all notices");
+      await expect(cmd).toBeVisible();
+      await expect(cmd).toHaveAttribute("title", "1 notice open");
+      await page.keyboard.press("Escape");
+      // more: the command closes every card, runs every onClosed, never a card's own buttons
+      await page.evaluate(async () => {
+        const { toast } = await import("/src/ui/Toast.tsx");
+        const w = window as unknown as { __closed: number[] };
+        for (let i = 1; i < 4; i++) toast.info(`Kept folder ${i}`, `mods/Mod-${i}: may still run.`, { ms: 0, onClosed: () => w.__closed.push(i) });
+      });
+      await settled(page);
+      await palette("close all notices");
+      await expect(cmd).toHaveAttribute("title", "4 notices open");
+      await cmd.click();
+      await expect(pal).toHaveCount(0);
+      await expect(page.locator(".k-toast")).toHaveCount(0);
+      await expect(page.locator(".k-toast-gone")).toHaveCount(0);
+      await expect(tray(page)).toBeHidden();
+      expect(await page.evaluate(() => (window as unknown as { __closed: number[] }).__closed)).toEqual([0, 1, 2, 3]);
+      expect(await page.evaluate(() => (window as unknown as { __buttons: number }).__buttons)).toBe(0);
+      await expect(page.locator(".k-toast-dock [aria-live]").last()).toHaveText("Closed 4 notices");
+    });
+
     test("keyboard: Tab reaches the tray, Enter closes all, focus goes back where it was", async ({ page }) => {
       await open(page);
       await push(page, 3);

@@ -3,7 +3,8 @@
    3 px gold ring with a warm glow on every control: there is no pointer to say where you are. Scoped to .deck: this
    file loads only with the Deck UI (a lazy chunk). */
 
-.deck { position: fixed; inset: 0; z-index: 0; display: grid; grid-template-rows: 4.5rem minmax(0, 1fr) 4rem; overflow: hidden;
+/* one column that never grows past the window: a long nowrap sub line (a wider fallback font) cannot push it wider */
+.deck { position: fixed; inset: 0; z-index: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 4.5rem minmax(0, 1fr) 4rem; overflow: hidden;
   background: var(--k-bg-0); color: var(--k-text-0); font-family: var(--k-font-ui); font-size: 1.375rem; line-height: 1.3;
   -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .deck * { box-sizing: border-box; }

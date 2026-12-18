@@ -90,10 +90,13 @@ export function ModDetails({
   const paired = row.pairedCompanion ?? null;
   const pairedInfo = paired ? extractModDetails(paired, companion?.updateStatus, nexusEnabled) : null;
   const pairedIssue = paired ? companionIssueNote(row, paired) : null;
+  // (kiln#317) a companion found in the game folder has no switch: it says what it does there, or where it is
   const pairedStatusText = paired
     ? pairedIssue
       ? pairedIssue.text
-      : row.on
+      : paired.found
+        ? t("mods.list.inGameFolder")
+        : row.on
         ? paired.on
           ? t("companions.detailActive")
           : row.companionOptedOut
@@ -105,7 +108,9 @@ export function ModDetails({
     : null;
   const pairedStatusTone = pairedIssue
     ? pairedIssue.tone
-    : row.on && paired?.on
+    : paired?.found
+      ? "idle"
+      : row.on && paired?.on
       ? "ok"
       : row.companionOptedOut
         ? "idle"
@@ -271,7 +276,7 @@ export function ModDetails({
           {pairedInfo.description && <p className="k-mod-detail-desc">{pairedInfo.description}</p>}
           {companion && (
             <div className="k-mod-detail-actions" role="group" aria-label={t("companions.detailHeading")}>
-              {companion.toggle && (
+              {companion.toggle && !paired.found && (
                 <Button size="s" variant="secondary" data-testid="companion-detail-toggle" disabled={companion.toggle.disabled} onClick={companion.toggle.onClick}>
                   {companion.toggle.label}
                 </Button>

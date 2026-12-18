@@ -171,6 +171,17 @@ function ToolsMenu({ nexusEnabled, community, unread, active, doctor, deckItem }
     if (r) setPos({ top: r.bottom + 8, right: Math.max(12, window.innerWidth - r.right), left: "auto" });
     setOpen((o) => !o);
   };
+  // the menu is `width: max-content` (238-340 px), so its width is only known once drawn: measure it and keep it whole
+  // inside the window, 12 px from either edge, right-aligned under the button where it fits (before the first paint)
+  useLayoutEffect(() => {
+    if (!open) return;
+    const r = wrapRef.current?.getBoundingClientRect();
+    // its layout width: the box, not its pop-in (getBoundingClientRect would read the scaled first frame)
+    const w = menuRef.current?.offsetWidth;
+    if (!r || !w) return;
+    const left = Math.round(Math.max(12, Math.min(r.right - w, window.innerWidth - 12 - w)));
+    setPos((p) => (p.left === left ? p : { top: r.bottom + 8, left, right: "auto" }));
+  }, [open]);
 
   const pick = (it: ToolItem) => {
     setOpen(false);
@@ -324,6 +335,11 @@ function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayCont
     ? (ctl.startedAt !== null ? <ElapsedClock since={ctl.startedAt} format={(sec) => t("shell.appShell.labelTime", { label: v.label, time: clock(sec) })} /> : v.label)
     : v.label;
   const tone = ctl.starting ? "ember" : v.phase === "running" ? (v.tone === "warn" ? "warn" : "ember") : v.phase === "vanilla" ? "info" : v.phase === "updating" ? "warn" : "idle";
+  // the state's words as a title, always: at 1100 px or less Hearth Dusk shows the state as a dot (newLook.css), and
+  // hovering it says what it is (a running clock as its label), then the start's line or the detail
+  const wordText = typeof word === "string" ? word : v.label;
+  const stateMore = tw ? t("shell.appShell.lineLeft", { line: tw.line, left: tw.left }) : v.detail ?? "";
+  const stateTitle = stateMore && stateMore !== wordText ? `${wordText}\n${stateMore}` : wordText;
   const mock = info.data?.mock || mockFallbackActive(fallback);
 
   // Compact header Play button on non-Play pages in the New Look (replaces the corner pilot light when WebGL fire is off)
@@ -365,7 +381,7 @@ function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayCont
         {mock && <span className="k-mock-flag" title={info.data?.mock ? t("shell.appShell.browserMock") : t("shell.appShell.mockFor", { list: fallback.join(", ") })}>{t("shell.appShell.mock")}</span>}
         {info.data?.distribution !== "nexus" && <BetaMark />}
         <span role="status" aria-live={tl ? "off" : undefined} data-quiet={newLook && v.phase === "stopped" && !tl || undefined} className={`k-head-state k-tone-${tone}${tl ? " k-head-start" : ""}`} style={{ opacity: isPlay ? 0 : 1 }}
-          title={tw ? t("shell.appShell.lineLeft", { line: tw.line, left: tw.left }) : v.detail ?? undefined} data-testid="head-state">{word}</span>
+          title={stateTitle || undefined} data-testid="head-state">{word}</span>
         {newLook && !isPlay && !fire && !ctl.running && (
           <button
             type="button"

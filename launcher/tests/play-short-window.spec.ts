@@ -99,6 +99,39 @@ test.describe("Hearth Dusk in a 1024 x 640 window", () => {
     await expect(page.locator(".k-nl-find kbd")).toBeVisible();
   });
 
+  test("the header's state dot says its words on hover, and Tools opens whole inside the window", async ({ page }) => {
+    await page.goto("/?look=new&sfSelf=started#/saves");
+    await page.locator(".k-splash").waitFor({ state: "detached" });
+    // at 1100 px or less the state is a dot: its title carries the words, always
+    const state = page.getByTestId("head-state");
+    const words = ((await state.textContent()) ?? "").trim();
+    expect(words).not.toBe("");
+    expect(await state.getAttribute("title")).toContain(words);
+    // Tools: right-aligned under its button, measured as drawn
+    const trigger = page.getByTestId("newlook-tools-btn");
+    const menu = page.getByTestId("newlook-tools-menu");
+    const inside = async () => {
+      // measured at rest (it pops in)
+      await menu.evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished)));
+      const m = (await menu.boundingBox())!;
+      expect(m.x).toBeGreaterThanOrEqual(12 - 0.5);
+      expect(m.x + m.width).toBeLessThanOrEqual(1024 - 12 + 0.5);
+      return m;
+    };
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    const m = await inside();
+    const wrap = (await page.locator(".k-nl-tools-wrap").boundingBox())!;
+    expect(Math.abs(m.x + m.width - (wrap.x + wrap.width))).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    // a menu wider than the room left of the button (a long translation) is moved in, not cut off at either edge
+    await page.addStyleTag({ content: ".k-nl-tools-menu { min-width: 900px !important; max-width: none !important; }" });
+    await trigger.click();
+    await expect(menu).toBeVisible();
+    expect((await inside()).width).toBeGreaterThanOrEqual(899);
+  });
+
   test("the hearth stays short and the list keeps its rows, with both notices too", async ({ page }) => {
     await page.goto("/?look=new&sfSelf=started#/");
     await page.locator(".k-splash").waitFor({ state: "detached" });
@@ -160,6 +193,46 @@ test("a player who never chose gets Hearth Dusk; the picker keeps Classic, by cl
   await expect.poll(() => look(page)).toBe("new");
   await expect(picker.getByRole("radio", { name: /Hearth Dusk/ })).toHaveAttribute("aria-checked", "true");
   expect(await page.evaluate(() => localStorage.getItem("kiln.newLook"))).toBe("1");
+});
+
+test("Play welcomes a player who never chose once: Keep it stays on the default, Use Classic saves Classic", async ({ page }) => {
+  await page.goto("/?lookChoice=none#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  expect(await look(page)).toBe("new");
+  const card = page.getByTestId("new-look-welcome");
+  await expect(card).toBeVisible();
+  await expect(card.getByRole("heading", { name: "Kiln has a new look." })).toBeVisible();
+  await card.getByRole("button", { name: "Keep it" }).click();
+  await expect(card).toHaveCount(0);
+  // answered, but no choice is written: the look keeps following the release default
+  expect(await look(page)).toBe("new");
+  expect(await page.evaluate(() => localStorage.getItem("kiln.newLook"))).toBeNull();
+  // answered for good: leaving Play and coming back does not bring it back
+  await page.evaluate(() => { location.hash = "#/settings"; });
+  await expect(page.getByRole("radiogroup", { name: "Look", exact: true })).toBeVisible();
+  await page.evaluate(() => { location.hash = "#/"; });
+  await expect(page.locator(".k-d6-command")).toBeVisible();
+  await expect(card).toHaveCount(0);
+  // a reload starts a fresh mock that never answered; Use Classic is an explicit, kept Classic
+  await page.reload();
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Use Classic" }).click();
+  await expect.poll(() => look(page)).toBeNull();
+  await expect(page.getByTestId("new-look-welcome")).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("kiln.newLook"))).toBe("0");
+});
+
+test("the welcome card is never shown to a player who chose a look or to a ?look= preview", async ({ page }) => {
+  await page.goto("/?lookChoice=new#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  expect(await look(page)).toBe("new");
+  await expect(page.locator(".k-d6-command")).toBeVisible();
+  await expect(page.getByTestId("new-look-welcome")).toHaveCount(0);
+  await page.goto("/?lookChoice=none&look=new#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await expect(page.locator(".k-d6-command")).toBeVisible();
+  await expect(page.getByTestId("new-look-welcome")).toHaveCount(0);
 });
 
 test("Hearth Dusk keeps failed and canceled steps apart by shape (R8)", async ({ page }) => {

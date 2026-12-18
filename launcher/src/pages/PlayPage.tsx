@@ -45,6 +45,7 @@ import { rich, t, useT } from "../i18n";
 import { ArchText, Banner, Button, Field, KeyValue, KilnArch, Menu, Modal, PathPicker, StepTrack, TaskProgress, errorText, toast, type MenuItem } from "../ui";
 import { BuildPackNote, StartModal, UnknownBuild, useStartSetup, useStartWord } from "../components/GameStart";
 import { PreferSystem32Notice, clearPreferSystem32Dismissed } from "../components/PreferSystem32Banner";
+import { NewLookWelcome } from "../components/NewLookWelcome";
 import { WithoutModsNote, withoutModsLines } from "../components/WithoutModsNote";
 import { OverlayAnyway, overlayAsideTools, overlayFrameGen } from "../components/OverlayAnyway";
 import { SendToSupport } from "../community/parts";
@@ -353,6 +354,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
       <>
         <div className="k-d6-shell">
           <div className="k-d6-banners">
+            {/* "Kiln has a new look." once, for a player who never chose a look (renders nothing for anyone else) */}
+            <NewLookWelcome />
             <StoppedStartNotice ctl={ctl} />
             <Banners game={game} ctl={ctl} pending={pending.data ?? null} onOffer={() => setOfferOpen(true)} boot={fresh ? boot : null}
               state={state.data} nameOf={(f) => mods.rows.find((r) => r.kind === f.source && r.id === f.id)?.name} />
