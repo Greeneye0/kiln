@@ -12,6 +12,8 @@
 //      plain kiln.log line only where growth could not help), the game's chunk calls (flags 8, no AllowNull) growing
 //      instead of reaching the Fallback heap and the fatal path, the reserve handing back to the game, and a hosted
 //      game's world and display heaps growing at once on many threads (TSan run too).
+//   4. The optional vanilla-player cap ("waterStoreCapForVanilla", default false): peer classification, effective config
+//      and meter ratio, pre-growth and post-growth vanilla join/leave lifecycles, and concurrent toggling under TSan.
 #include <sys/mman.h>
 
 #include <atomic>
@@ -749,6 +751,228 @@ void test_hosted_world_and_display_at_once() {
     display.destroy();
 }
 
+// ---- Part 4: optional vanilla-player cap (waterStoreCapForVanilla, default false) ----
+
+void test_vanilla_cap_policy() {
+    // default is OFF
+    WaterConfig def = normalize_water_config(true, 0, kStock);
+    CHECK(!def.cap_for_vanilla);
+    WaterConfig on = normalize_water_config(true, 0, kStock, true);
+    CHECK(on.enabled && on.max_bytes == 0 && on.cap_for_vanilla);
+    WaterConfig on_capped = normalize_water_config(true, 512, kStock, true);
+    CHECK(on_capped.max_bytes == 512 * kMiB && on_capped.cap_for_vanilla);
+
+    // effective_world_config: OFF switch ignores vanilla players; ON switch drops cap to stock while vanilla is in world
+    CHECK(effective_world_config(def, kStock, false).max_bytes == 0);
+    CHECK(effective_world_config(def, kStock, true).max_bytes == 0);
+    CHECK(effective_world_config(on, kStock, false).max_bytes == 0);
+    CHECK(effective_world_config(on, kStock, true).max_bytes == kStock);
+    CHECK(effective_world_config(on_capped, kStock, false).max_bytes == 512 * kMiB);
+    CHECK(effective_world_config(on_capped, kStock, true).max_bytes == kStock);
+    CHECK(effective_world_config(on_capped, 0, true).max_bytes == 512 * kMiB);  // defensive: stock 0 leaves cap alone
+    // display heap never gets capped
+    CHECK(display_engine_config(on).enabled && display_engine_config(on).max_bytes == 0);
+    CHECK(display_engine_config(on_capped).enabled && display_engine_config(on_capped).max_bytes == 0);
+
+    // peer classification matrix
+    const PeerSnapshot vanilla{0x101u, kPeerTransportGame, kPeerHasPlayer, kPeerStateInGame};
+    CHECK(is_vanilla_in_world(vanilla));
+    // logged-in (0x02) and withheld (0x10) flags stay true for an in-world vanilla player
+    PeerSnapshot p = vanilla;
+    p.flags |= 0x02u | 0x10u;
+    CHECK(is_vanilla_in_world(p));
+    // proved Kiln client: false
+    p = vanilla;
+    p.flags |= kPeerProved;
+    CHECK(!is_vanilla_in_world(p));
+    // local machine (host's own client, machine index 0): false
+    p = vanilla;
+    p.peer = 0x100u;
+    CHECK(!is_vanilla_in_world(p));
+    p.peer = 0x00u;
+    CHECK(!is_vanilla_in_world(p));
+    // server peer sentinel & lab peers: false
+    p = vanilla;
+    p.peer = kPeerServer;
+    CHECK(!is_vanilla_in_world(p));
+    p.peer = kPeerLabBit | 1u;
+    CHECK(!is_vanilla_in_world(p));
+    // non-game transport: false
+    p = vanilla;
+    p.transport = 2u;
+    CHECK(!is_vanilla_in_world(p));
+    p.transport = 0u;
+    CHECK(!is_vanilla_in_world(p));
+    // no player record: false
+    p = vanilla;
+    p.flags = 0u;
+    CHECK(!is_vanilla_in_world(p));
+    // record states other than 3 (in game): loading (1), waiting (2), leaving (4..6) -> false
+    for (uint32_t st : {0u, 1u, 2u, 4u, 5u, 6u}) {
+        p = vanilla;
+        p.record_state = st;
+        CHECK(!is_vanilla_in_world(p));
+    }
+    // held / refused / ending / blocked peers receive no water (or are leaving): false
+    for (uint32_t flag : {kPeerHeld, kPeerRefused, kPeerEnding, kPeerBlocked}) {
+        p = vanilla;
+        p.flags |= flag;
+        CHECK(!is_vanilla_in_world(p));
+    }
+
+    // mixed peer snapshot array
+    const PeerSnapshot list[] = {
+        {kPeerServer, kPeerTransportGame, 0, 0},
+        {0x100u, kPeerTransportGame, kPeerHasPlayer, kPeerStateInGame},              // local host
+        {0x101u, kPeerTransportGame, kPeerHasPlayer | kPeerProved, kPeerStateInGame}, // Kiln client
+        {0x102u, kPeerTransportGame, kPeerHasPlayer, 2u},                             // loading vanilla
+        {0x103u, kPeerTransportGame, kPeerHasPlayer | kPeerHeld, kPeerStateInGame},   // held vanilla
+        {0x104u, kPeerTransportGame, kPeerHasPlayer, kPeerStateInGame},               // vanilla #1
+        {0x105u, kPeerTransportGame, kPeerHasPlayer | 0x12u, kPeerStateInGame},       // vanilla #2 (logged in + withheld)
+        {kPeerLabBit | 3u, kPeerTransportGame, kPeerHasPlayer, kPeerStateInGame},     // lab
+    };
+    CHECK(count_vanilla_in_world(nullptr, 5) == 0);
+    CHECK(count_vanilla_in_world(list, 0) == 0);
+    CHECK(count_vanilla_in_world(list, sizeof(list) / sizeof(list[0])) == 2);
+
+    // effective_water_meter_ratio: stock-based when vanilla cap is active (even if already grown)
+    const uint64_t sub = 90 * kMiB;
+    const float grown_meter = effective_water_meter_ratio(180 * kMiB, 190 * kMiB, sub, 8192 * kMiB, 0, kStock, false);
+    CHECK(grown_meter < 0.05f);
+    // not yet grown + vanilla: exact game ratio (180 - 90) / (190 - 90) = 0.9
+    const float stock_meter = effective_water_meter_ratio(180 * kMiB, 190 * kMiB, sub, 8192 * kMiB, 0, kStock, true);
+    CHECK(std::fabs(stock_meter - 0.9f) < 1e-6f);
+    // already grown to 254 MiB, 200 MiB used + vanilla: ratio against 190 MiB clamps to 1.0f (> 0.9 triggers trim)
+    const float over_meter = effective_water_meter_ratio(200 * kMiB, 254 * kMiB, sub, 8192 * kMiB, 0, kStock, true);
+    CHECK(over_meter == 1.0f);
+    // already grown to 254 MiB, trimmed back to 180 MiB used + vanilla: 0.9f
+    const float trimmed_meter = effective_water_meter_ratio(180 * kMiB, 254 * kMiB, sub, 8192 * kMiB, 0, kStock, true);
+    CHECK(std::fabs(trimmed_meter - 0.9f) < 1e-6f);
+    // vanilla leaves -> restored grown meter (< 0.05f)
+    CHECK(effective_water_meter_ratio(180 * kMiB, 254 * kMiB, sub, 8192 * kMiB, 0, kStock, false) < 0.05f);
+}
+
+// End-to-end lifecycle of waterStoreCapForVanilla:
+//  A. vanilla joins before growth -> refuses growth (CapReached), hands back cleanly to game;
+//  B. vanilla leaves -> growth resumes into a Kiln pool;
+//  C. vanilla joins after growth -> existing pool still works, further growth blocked (CapReached);
+//  D. vanilla leaves again -> further growth resumes.
+void test_vanilla_cap_lifecycle() {
+    WaterHarness h;
+    h.init(1 * kMiB, 4 * kMiB);
+    const WaterConfig wcfg = normalize_water_config(true, 0, 1 * kMiB, true);
+    std::vector<void*> primary_ptrs, pool_ptrs, fb_ptrs;
+
+    // Phase A: vanilla in world before any growth
+    h.cfg = effective_world_config(wcfg, 1 * kMiB, true);
+    for (;;) {
+        const WaterAllocOutcome r = h.do_alloc(64 << 10, kFlagAllowNull);
+        if (!r.ptr) {
+            CHECK(r.game_answered && r.engine.deny == PoolDeny::CapReached);
+            break;
+        }
+        CHECK(h.in_primary(r.ptr));
+        primary_ptrs.push_back(r.ptr);
+    }
+    CHECK(h.slot.extra_pools_len == 0 && h.fallback.allocs == 0);
+    // non-AllowNull call falls back cleanly to game Fallback while vanilla cap holds
+    const WaterAllocOutcome fb1 = h.do_alloc(64 << 10, 0);
+    CHECK(fb1.ptr && fb1.game_answered && fb1.engine.deny == PoolDeny::CapReached && h.fallback.allocs == 1);
+    fb_ptrs.push_back(fb1.ptr);
+
+    // Phase B: vanilla leaves -> heap grows into first Kiln pool (32 MiB)
+    h.cfg = effective_world_config(wcfg, 1 * kMiB, false);
+    const WaterAllocOutcome g1 = h.do_alloc(64 << 10, 0);
+    CHECK(g1.ptr && g1.engine.expanded && !g1.game_answered && h.in_kiln_pool(g1.ptr));
+    pool_ptrs.push_back(g1.ptr);
+    const size_t pools_after_b = h.slot.extra_pools_len;
+    CHECK(pools_after_b == 1);
+
+    // Phase C: vanilla joins after growth -> existing pool free space still usable, but NO second pool added
+    h.cfg = effective_world_config(wcfg, 1 * kMiB, true);
+    bool hit_cap = false;
+    for (int i = 0; i < 600; ++i) {  // 600 x 64 KiB = 37.5 MiB > 32 MiB pool
+        const WaterAllocOutcome r = h.do_alloc(64 << 10, kFlagAllowNull);
+        if (!r.ptr) {
+            CHECK(r.game_answered && r.engine.deny == PoolDeny::CapReached);
+            hit_cap = true;
+            break;
+        }
+        CHECK(h.in_kiln_pool(r.ptr));
+        pool_ptrs.push_back(r.ptr);
+    }
+    CHECK(hit_cap && h.slot.extra_pools_len == pools_after_b && h.fallback.allocs == 1);
+
+    // Phase D: vanilla leaves again -> grows a second pool
+    h.cfg = effective_world_config(wcfg, 1 * kMiB, false);
+    const WaterAllocOutcome g2 = h.do_alloc(64 << 10, 0);
+    CHECK(g2.ptr && g2.engine.expanded && !g2.game_answered && h.in_kiln_pool(g2.ptr));
+    CHECK(h.slot.extra_pools_len == pools_after_b + 1);
+    pool_ptrs.push_back(g2.ptr);
+
+    for (void* p : fb_ptrs) CHECK(h.do_free(p) == FreeRoute::Game);
+    for (void* p : pool_ptrs) CHECK(h.do_free(p) == FreeRoute::KilnPool);
+    for (void* p : primary_ptrs) CHECK(h.do_free(p) == FreeRoute::Primary);
+    CHECK(h.fallback.frees == h.fallback.allocs && h.fallback.foreign_frees == 0 && h.fatal == 0);
+    CHECK(h.alloc.stats.used_bytes == 0 && h.alloc.stats.live_alloc_count == 0);
+    h.destroy();
+}
+
+// Concurrent vanilla-in-world atomic toggle (simulating tick-thread poll_vanilla_peers) while worker threads alloc/free.
+void test_vanilla_cap_concurrent_toggle() {
+    WaterHarness h;
+    h.init(2 * kMiB, 1ULL << 30);
+    const WaterConfig wcfg = normalize_water_config(true, 40, 2 * kMiB, true);
+    std::atomic<bool> vanilla_in_world{true};
+    std::atomic<bool> done{false};
+    std::atomic<int> cap_denies{0};
+
+    std::thread toggler([&] {
+        for (int i = 0; !done.load(std::memory_order_relaxed); ++i) {
+            vanilla_in_world.store((i & 1) == 0, std::memory_order_release);
+            std::this_thread::yield();
+        }
+    });
+
+    constexpr int kWorkers = 4;
+    std::vector<std::thread> ts;
+    for (int t = 0; t < kWorkers; ++t) {
+        ts.emplace_back([&, t] {
+            std::mt19937 rng(4242u + static_cast<unsigned>(t));
+            std::vector<void*> mine;
+            for (int i = 0; i < 1200; ++i) {
+                if (!mine.empty() && (rng() % 5) < 2) {
+                    const size_t k = rng() % mine.size();
+                    h.do_free(mine[k]);
+                    mine[k] = mine.back();
+                    mine.pop_back();
+                    continue;
+                }
+                const size_t size = 512 + rng() % (48 << 10);
+                const uint8_t flags = (rng() % 3) == 0 ? kFlagAllowNull : 0;
+                const Config eff = effective_world_config(wcfg, 2 * kMiB, vanilla_in_world.load(std::memory_order_acquire));
+                SlotPin pin;
+                CHECK(pin.acquire(h.slot, &h.alloc));
+                const WaterAllocOutcome r = water_alloc_impl(h.slot, &h.alloc, size, 16, flags, 0, h.off, eff, h.ops);
+                if (r.game_answered && r.engine.deny == PoolDeny::CapReached) ++cap_denies;
+                if (r.ptr) mine.push_back(r.ptr);
+            }
+            for (void* p : mine) h.do_free(p);
+        });
+    }
+    for (auto& t : ts) t.join();
+    done.store(true, std::memory_order_relaxed);
+    toggler.join();
+
+    CHECK(h.fatal == 0 && h.fallback.foreign_frees == 0);
+    CHECK(h.fallback.frees == h.fallback.allocs);
+    CHECK(h.alloc.stats.used_bytes == 0 && h.alloc.stats.live_alloc_count == 0);
+    CHECK(h.alloc.stats.total_capacity_bytes <= 40 * kMiB);
+    std::printf("  vanilla-toggle: %zu pool(s), %d cap denies, %d Fallback block(s)\n",
+                h.slot.extra_pools_len, cap_denies.load(), h.fallback.allocs.load());
+    h.destroy();
+}
+
 int main() {
     test_config();
     test_client_lines();
@@ -766,6 +990,9 @@ int main() {
     test_display_policy();
     test_display_chunk_calls_grow();
     test_hosted_world_and_display_at_once();
+    test_vanilla_cap_policy();
+    test_vanilla_cap_lifecycle();
+    test_vanilla_cap_concurrent_toggle();
     std::printf("water_store_dynamic_test: %d checks passed\n", g_checks.load());
     return 0;
 }
