@@ -16,6 +16,7 @@ internal interface ICharacterEditorHost
     bool HooksAvailable { get; }
     bool NativeTabsAvailable { get; }
     bool PreviewAvailable { get; }
+    uint ClientWorldSession { get; }
     bool IsDedicatedServer { get; }
     bool IsHosting { get; }
     EntityId LocalPlayer { get; }
@@ -60,6 +61,7 @@ internal static unsafe class CharacterEditorRuntime
         public bool HooksAvailable => ReadAvailBit(CharacterEditorNative.AvailHooks);
         public bool NativeTabsAvailable => ReadAvailBit(CharacterEditorNative.AvailNativeTabs);
         public bool PreviewAvailable => ReadAvailBit(CharacterEditorNative.AvailPreview);
+        public uint ClientWorldSession => Client.Available ? Client.ClientWorldSession : 0u;
 
         public bool IsDedicatedServer => Client.Available && !Client.IsClient;
         public bool IsHosting => Client.Available && Client.IsHosting;
@@ -385,6 +387,8 @@ internal static unsafe class CharacterEditorRuntime
     private static readonly Dictionary<ulong, HashSet<ulong>> OwnerUploadedImages = new();
     private static readonly Dictionary<ulong, OwnerPreviewState> EditorPreviews = new();
     private static readonly Dictionary<ulong, Dictionary<VisualSlot, VisualOverride>> VisualsLocalPreviews = new();
+    // World session each owner's layer-0 copy was last set in (Visuals drops its local previews on a session change).
+    private static readonly Dictionary<ulong, uint> VisualsLocalPreviewSessions = new();
     private static readonly HashSet<ModContext> WatchedMods = new(ReferenceEqualityComparer.Instance);
 
     private static CharacterEditorMode _cachedMode;
@@ -422,6 +426,7 @@ internal static unsafe class CharacterEditorRuntime
             OwnerUploadedImages.Clear();
             EditorPreviews.Clear();
             VisualsLocalPreviews.Clear();
+            VisualsLocalPreviewSessions.Clear();
             WatchedMods.Clear();
             _cachedMode = CharacterEditorMode.None;
             _cachedCharacter = CharacterKey.None;
@@ -853,12 +858,14 @@ internal static unsafe class CharacterEditorRuntime
             if (slots.Count == 0)
             {
                 VisualsLocalPreviews.Remove(owner);
+                VisualsLocalPreviewSessions.Remove(owner);
                 hasAny = false;
             }
             else
             {
                 native = BuildPreviewStruct(null, slots);
                 hasAny = native.Flags != 0;
+                VisualsLocalPreviewSessions[owner] = _host.ClientWorldSession;
             }
         }
 
@@ -878,9 +885,39 @@ internal static unsafe class CharacterEditorRuntime
         if (owner == 0) return;
         bool had;
         lock (Gate)
+        {
             had = VisualsLocalPreviews.Remove(owner);
+            VisualsLocalPreviewSessions.Remove(owner);
+        }
         if (had && _host.NativeAvailable && _host.PreviewAvailable)
             _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerVisuals);
+    }
+
+    // Native drops every layer-0 preview when the creator opens and closes; the copies here follow so a later
+    // SetLocalPreview for one slot does not bring back the others.
+    private static void ForgetVisualsLocalPreviewsLocked()
+    {
+        VisualsLocalPreviews.Clear();
+        VisualsLocalPreviewSessions.Clear();
+    }
+
+    // Visuals drops its in-world local previews when the world session changes; native layer 0 does not know sessions.
+    // When the barber opens, previews kept from another session are cleared so they do not show on its model.
+    private static List<ulong>? TakeOtherSessionVisualsPreviewsLocked(uint session)
+    {
+        List<ulong>? stale = null;
+        foreach (var (owner, setIn) in VisualsLocalPreviewSessions)
+        {
+            if (setIn != session)
+                (stale ??= []).Add(owner);
+        }
+        if (stale is null) return null;
+        foreach (var owner in stale)
+        {
+            VisualsLocalPreviews.Remove(owner);
+            VisualsLocalPreviewSessions.Remove(owner);
+        }
+        return stale;
     }
 
     // ---- Live Draft Editing (with vanilla split + sidecar/barber overlay staging) ----
@@ -997,8 +1034,13 @@ internal static unsafe class CharacterEditorRuntime
                 var key = mode == CharacterEditorMode.Creation ? ReadCharacterKey(in ev) : CharacterKey.None;
                 var name = mode == CharacterEditorMode.Creation ? ReadEventName(in ev) : "";
                 var look = DecodeEventSetup(in ev);
+                List<ulong>? staleVisuals = null;
                 lock (Gate)
                 {
+                    if (mode == CharacterEditorMode.Creation)
+                        ForgetVisualsLocalPreviewsLocked();
+                    else if (mode == CharacterEditorMode.Barber)
+                        staleVisuals = TakeOtherSessionVisualsPreviewsLocked(_host.ClientWorldSession);
                     _cachedMode = mode;
                     _cachedCharacter = key;
                     _cachedName = name;
@@ -1007,6 +1049,11 @@ internal static unsafe class CharacterEditorRuntime
                     if (!StagedForLocked(ev.Mode, key.Id))
                         ClearStagedLocked();
                     EditorPreviews.Clear();
+                }
+                if (staleVisuals is not null && _host.PreviewAvailable)
+                {
+                    foreach (var owner in staleVisuals)
+                        _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerVisuals);
                 }
                 SyncDraftOverlayPreview(null);
                 if (Events.HasSubscribers<CharacterEditorOpenedEvent>())
@@ -1032,6 +1079,8 @@ internal static unsafe class CharacterEditorRuntime
                             effectiveOverlay = ResolveEffectiveOverlayLocked(gameLook);
                         ClearStagedLocked();
                     }
+                    if (mode == CharacterEditorMode.Creation)
+                        ForgetVisualsLocalPreviewsLocked();
                     EditorPreviews.Clear();
                     _cachedMode = CharacterEditorMode.None;
                     _cachedCharacter = CharacterKey.None;
@@ -1152,6 +1201,7 @@ internal static unsafe class CharacterEditorRuntime
             OwnerUploadedImages.Remove(owner);
             EditorPreviews.Remove(owner);
             VisualsLocalPreviews.Remove(owner);
+            VisualsLocalPreviewSessions.Remove(owner);
         }
         if (_host.NativeAvailable)
             _host.ClearOwner(owner);

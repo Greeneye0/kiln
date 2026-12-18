@@ -18,6 +18,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public bool HooksAvailable { get; set; } = true;
         public bool NativeTabsAvailable { get; set; } = true;
         public bool PreviewAvailable { get; set; } = true;
+        public uint ClientWorldSession { get; set; }
         public bool IsDedicatedServer { get; set; }
         public bool IsHosting { get; set; }
         public EntityId LocalPlayer { get; set; } = EntityId.None;
@@ -140,6 +141,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             Name = name;
             DraftSetup = new byte[CharacterEditorNative.SetupBytes];
             look.EncodeComponent(DraftSetup);
+            ClearNativePreviewsOnOpenOrClose(mode);
 
             var ev = MakeEvent(CharacterEditorNative.EvOpened, mode, false, guid, name, DraftSetup);
             PendingEvents.Enqueue(ev);
@@ -158,10 +160,16 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             Mode = CharacterEditorNative.ModeNone;
             CharacterGuid = Guid.Empty;
             Name = "";
-            // Native auto-clears editor layer previews on close.
-            foreach (var k in Previews.Keys.Where(k => k.Layer == CharacterEditorNative.PreviewLayerEditor).ToArray())
-                Previews.Remove(k);
+            ClearNativePreviewsOnOpenOrClose(mode);
             PendingEvents.Enqueue(ev);
+        }
+
+        // As native: the editor layer goes on every open and close, the Visuals layer (0) too for the creator.
+        private void ClearNativePreviewsOnOpenOrClose(uint mode)
+        {
+            foreach (var k in Previews.Keys.Where(k => k.Layer == CharacterEditorNative.PreviewLayerEditor ||
+                                                       mode == CharacterEditorNative.ModeCreator).ToArray())
+                Previews.Remove(k);
         }
 
         public void EnqueueTabChanged(uint mode, uint tabIndex, ulong owner = 0, ulong tabKey = 0)
@@ -404,6 +412,47 @@ public sealed unsafe class CharacterEditorTests : IDisposable
 
         // Non-body slot rejected by CharacterEditor.SetPreview.
         Assert.Throws<ArgumentException>(() => CharacterEditor.SetPreview(VisualOverride.Hide(VisualSlot.Head)));
+    }
+
+    [Fact]
+    public void VisualsLayer0_ClearedByTheCreator_IsNotBroughtBackByTheNextSetLocalPreview()
+    {
+        var hairColor = CharacterCatalog.HairColors[0].Id;
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", BaseLook());
+        CharacterEditorRuntime.Pump();
+        Visuals.SetLocalPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Green)));
+        Visuals.SetLocalPreview(VisualOverride.HairColor(VisualSlot.Hair, hairColor));
+        Assert.True(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerVisuals)));
+
+        // Native drops layer 0 when the creator closes; a later SetLocalPreview for one slot shows only that slot.
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, applied: true, NewCharGuid, "Aldric");
+        CharacterEditorRuntime.Pump();
+        Assert.False(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerVisuals)));
+        Visuals.SetLocalPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Red)));
+        Assert.True(_host.Previews.TryGetValue((_owner, CharacterEditorNative.PreviewLayerVisuals), out var l0));
+        Assert.Equal(CharacterEditorNative.PreviewSkinColor, l0.Flags);
+        Assert.Equal(Color.Red.Rgba, l0.SkinRgba);
+    }
+
+    [Fact]
+    public void VisualsLayer0_FromAnotherWorldSession_IsClearedWhenTheBarberOpens()
+    {
+        _host.ClientWorldSession = 1;
+        Visuals.SetLocalPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Green)));
+        Assert.True(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerVisuals)));
+
+        // Same session: the barber shows it.
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", BaseLook());
+        CharacterEditorRuntime.Pump();
+        Assert.True(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerVisuals)));
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: false, Guid.Empty, "");
+        CharacterEditorRuntime.Pump();
+
+        // Another world: Visuals dropped its previews, so the barber's model does not show the old one.
+        _host.ClientWorldSession = 2;
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", BaseLook());
+        CharacterEditorRuntime.Pump();
+        Assert.False(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerVisuals)));
     }
 
     [Fact]
