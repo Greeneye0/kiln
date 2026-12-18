@@ -525,6 +525,54 @@
           "pattern": "48 8D 8B {build/fogq.jobs:d32} 45 33 C0 33 D2 E8 ?? ?? ?? ?? 48 8D 8B ?? ?? ?? ?? 48 C7 83 ?? ?? ?? ?? 00 00 00 00 48 C7 83"
         }
       ]
+    },
+    "build/WaterHeapCreate": {
+      "comment": "WaterHandle* (Allocator* parent, const WaterParams* params): makes the server's water simulation handle (0x138 bytes from parent), its TLSF heap \"WaterData_Server\" (build/water.heap_size, 190 MiB, allocator flags 0: no AllowNull) at handle + build/water.heap_alloc, then the simulation itself out of that heap. The GameServer keeps the handle at queries/water.server_sim; a hosting client makes the same heap. The World Capacity \"Water\" row is this heap's fill (build/WaterUsedBudget). kiln.build's After-hook grows the heap (0.2.0-dev.33.17; docs/re/world.md \"The water store\"). Same bytes on all 11 pinned builds.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 81 EC A0 00 00 00 48 8B 01 48 8B EA 41 B1 08 C6 44 24 20 00 BA ?? ?? 00 00 41 B8 08 00 00 00 4C 8B F1 FF 50 08"
+        }
+      ]
+    },
+    "@build/WaterHeapCreate.fields": {
+      "comment": "WaterHeapCreate's TLSF create: rcx = handle + build/water.heap_alloc, flags 0 (xor r9d, r9d), size build/water.heap_size (0xbe00000 on every pinned build), parent in rdx, the name {\"WaterData_Server\", 16} on the stack.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterHeapCreate",
+            "size": 256
+          },
+          "pattern": "48 8D 4F {build/water.heap_alloc:d8} 48 8D 44 24 30 45 33 C9 41 B8 {build/water.heap_size:d32} 48 89 44 24 20 49 8B D6 E8"
+        }
+      ]
+    },
+    "build/WaterUsedBudget": {
+      "comment": "float (WaterSimulation* sim): the World Capacity \"Water\" fraction, (used(heap) - capacity(sub)) / (capacity(heap) - capacity(sub)) with heap = [sim + build/water.sim_heap] (WaterData_Server) and sub = the TLSF embedded at sim + build/water.sim_subheap (carved out of the heap at once). The simulation's update stores it at sim + 0x3e5dc and the server sends it to every player in its water memory message; clients only show it. kiln.build's After-hook answers the grown heap's fill over the room it can still reach (0.2.0-dev.33.17).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 7C 24 10 55 48 8D 6C 24 A9 48 81 EC E0 00 00 00 33 FF 48 8D 55 97 48 8B D9 48 89 7D 97 48 8B 49 {build/water.sim_heap:d8} 48 89 7D 9F"
+        }
+      ]
+    },
+    "@build/WaterUsedBudget.fields": {
+      "comment": "WaterUsedBudget's second stats read: the embedded sub-heap at sim + build/water.sim_subheap, after the heap's AllocatorGetStats",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterUsedBudget",
+            "size": 128
+          },
+          "pattern": "E8 {build/AllocatorGetStats:rel32} 48 8D 8B {build/water.sim_subheap:d32} 48 89 7D F7"
+        }
+      ]
+    },
+    "build/WaterTrimCheck": {
+      "comment": "void (WaterSimulation* sim): the water simulation's own answer to a full heap. build/WaterUsedBudget above 0.9 runs its trim pass (S:0x8e2ea0 on 27410843), which measures each water chunk's distance against a radius; at or below 0.9 the radius at [sim + build/water.sim_world] + build/water.trim_radius goes back to 100. The update's own check (S:0x8e3d1d on 27410843) takes 10 off the radius each step the fraction stays above 0.9, down to 10. kiln.build reads the radius in its lab debug channel only (waterstore); no feature needs it.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 0F 2F 05 ?? ?? ?? ?? 76 0D 48 8B CB 48 83 C4 20 5B E9 ?? ?? ?? ?? 48 8B 43 {build/water.sim_world:d8} C7 80 {build/water.trim_radius:d32} 64 00 00 00"
+        }
+      ]
     }
   },
   "constants": {
@@ -707,6 +755,24 @@
     },
     "build/fogjob.mask": {
       "min_votes": 1
+    },
+    "build/water.heap_alloc": {
+      "min_votes": 1
+    },
+    "build/water.heap_size": {
+      "min_votes": 1
+    },
+    "build/water.sim_heap": {
+      "min_votes": 1
+    },
+    "build/water.sim_subheap": {
+      "min_votes": 1
+    },
+    "build/water.sim_world": {
+      "min_votes": 1
+    },
+    "build/water.trim_radius": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -848,6 +914,44 @@
         "build/fogjob.size",
         "build/fogjob.max",
         "build/fogjob.mask"
+      ]
+    },
+    "build.water_store_dynamic": {
+      "symbols": [
+        "build/WaterHeapCreate",
+        "@build/WaterHeapCreate.fields",
+        "build/WaterUsedBudget",
+        "@build/WaterUsedBudget.fields",
+        "build/TlsfAllocatorDestroy",
+        "build/TlsfAddPool",
+        "build/TlsfFree",
+        "build/AllocatorGetStats",
+        "build/TlsfAllocatorFreeInternal",
+        "build/TlsfAllocatorAllocInternal",
+        "build/TlsfHeapAddPool"
+      ],
+      "constants": [
+        "build/water.heap_alloc",
+        "build/water.heap_size",
+        "build/water.sim_heap",
+        "build/water.sim_subheap",
+        "build/tlsf.heap",
+        "build/tlsf.parent_alloc",
+        "build/tlsf.spinlock",
+        "build/tlsf.primary_ptr",
+        "build/tlsf.primary_size",
+        "build/tlsf.control",
+        "build/tlsf.stats_live_count",
+        "build/tlsf.stats_used",
+        "build/tlsf.is_frozen",
+        "build/tlsf.flags",
+        "build/heap.name_ptr",
+        "build/heap.name_len",
+        "build/heap.pool_count",
+        "build/heap.peak_pools",
+        "build/heap.committed",
+        "build/heap.peak_committed",
+        "build/heap.capacity"
       ]
     }
   }

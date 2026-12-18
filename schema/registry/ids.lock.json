@@ -8872,7 +8872,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.36",
+      "version": "0.1.37",
       "since": "0.1.0",
       "history": [
         {
@@ -8985,6 +8985,9 @@
         },
         {
           "version": "0.1.36"
+        },
+        {
+          "version": "0.1.37"
         }
       ],
       "fields": {
@@ -25658,6 +25661,49 @@
             "voxelWorld:opaquePtr@rcx"
           ],
           "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.waterHeapCreate": {
+          "id": 624,
+          "since": "0.1.37",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/WaterHeapCreate",
+          "modes": [
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "parent:opaquePtr@rcx",
+            "params:constOpaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.waterUsedBudget": {
+          "id": 625,
+          "since": "0.1.37",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/WaterUsedBudget",
+          "modes": [
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "simulation:opaquePtr@rcx"
+          ],
+          "returns": "f32",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

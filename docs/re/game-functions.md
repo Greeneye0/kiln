@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.36, stable
+- Version: 0.1.37, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -637,6 +637,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.fogJobPush` | Queue Shroud Removal Job | both | any | internal | call, observe | `build.fog_job_overflow` | `build/FogJobPush` | - |
 | `build.voxelWorldUpdate` | Update Voxel World | both | any | internal | before | `build.fog_job_overflow` | `build/VoxelWorldUpdate` | - |
 | `build.voxelWorldDestroy` | Destroy Voxel World | both | any | internal | before | `build.fog_job_overflow` | `build/VoxelWorldDestroy` | - |
+| `build.waterHeapCreate` | Create Water Simulation | both | any | internal | observe, after | `build.water_store_dynamic` | `build/WaterHeapCreate` | - |
+| `build.waterUsedBudget` | Get Used Water Budget | both | any | internal | observe, after | `build.water_store_dynamic` | `build/WaterUsedBudget` | - |
 
 ## Signatures and taps
 
@@ -7510,4 +7512,24 @@ Tears a VoxelWorld down and frees it, emptying its job queue first (native/servi
 - Stability: internal; capability: `build.fog_job_overflow`
 - Parameters: voxelWorld: opaquePtr (rcx)
 - Returns: `void`
+
+### `build.waterHeapCreate`
+
+Makes the server's water simulation handle, its WaterData_Server TLSF heap and the simulation in it (native/services/build/water_store_dynamic.cpp).
+
+- Stable id: `0x00360270`
+- Symbol: `build/WaterHeapCreate` (both, any, win64)
+- Stability: internal; capability: `build.water_store_dynamic`
+- Parameters: parent: opaquePtr (rcx), params: constOpaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `build.waterUsedBudget`
+
+Returns the World Capacity Water fraction the server sends its players (native/services/build/water_store_dynamic.cpp).
+
+- Stable id: `0x00360271`
+- Symbol: `build/WaterUsedBudget` (both, any, win64)
+- Stability: internal; capability: `build.water_store_dynamic`
+- Parameters: simulation: opaquePtr (rcx)
+- Returns: `f32`
 

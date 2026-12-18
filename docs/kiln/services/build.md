@@ -1001,6 +1001,64 @@ support report shows the last of these as `Fog store:` under "The last start", n
 To keep the stock 20 MiB, set `"fogStoreDynamic": false` in `kiln/config/build.json` and restart (on the host and on
 each player's game: each keeps its own fog store). `"voxelStoreDynamic": false` turns both stores' growth off.
 
+### The water store: World Capacity "Water" (since 0.2.0-dev.33.17)
+
+The Water row of the World Capacity menu is how full one memory heap is: `WaterData_Server`, which the game makes
+190 MiB, holds the whole water simulation of the world (lakes, flowing water and the water in bases). The server works
+the number out and sends it to the players' games, which only show it. Above 90% the game trims: it frees empty water
+chunks and cached data, and puts the flowing water farthest from every player to sleep (it stops flowing and is packed
+into less memory, but it is kept), until it is back under 90%. That is why a busy world's row sits at 88-89% in orange
+(the 90% hold was seen in a lab; what happens to the water is read from the game's code). When even that is not
+enough, the game's water allocations come back empty: adding water fails, a base's water can fail to save or load, and
+water that the game could not pack away is lost
+([RE notes](../../re/world.md#the-water-store-world-capacity-water-since-020-dev3317)).
+
+Kiln now grows this heap the same way it grows the building and fog stores (below): only when it is full, in pools
+of 32, 64, 128 and then 256 MiB, and only while the machine keeps free memory in reserve. A world whose water fits in
+190 MiB uses no extra memory. The Water row then shows the fill against the room the heap can still grow into, like
+the Voxels row since 0.2.0-dev.33.10: a lower number does not mean less water, it means more room. The game's own
+trimming then starts near the real limit, not at 90% of the first 190 MiB, so far water keeps flowing (more memory and
+some more server work for a big world). When Kiln cannot grow the heap any more (the cap, or too little free memory),
+the game answers exactly as it does without Kiln, and its trimming starts again. The pools Kiln adds stay until the
+world closes.
+
+`kiln.log` lines (the server's, or the host's in a hosted game):
+- `water store: growth on (uncapped; OS headroom guard active)` or `(cap N MiB)` at start, or
+  `water store: growth off (...)` with the reason;
+- `water store: Kiln grows this world's water heap when it fills (dedicated|hosted, stock 190 MiB)` when a world
+  starts;
+- `water store: world loaded, water uses X MiB of Y MiB (the game's own meter A%, Kiln's B%; N pool(s) added)` once
+  the world runs;
+- `water store: grew (...)` each time Kiln adds a pool;
+- `water store: this world's water now needs more than the game's own 190 MiB heap (...)` once, when it first does:
+  such a world needs a server with this growth (see below);
+- `water store: full and Kiln could not grow it (...)` (at most every 10 s) and `water store: the game's Fallback
+  heap holds water memory now` when the game answers itself;
+- `water store: world closed, released N pool(s) (M MiB)` when the world stops.
+
+On a player's game (hosting or not), once until the game restarts: `water store: this game's own water display memory
+is full (...)` when the game says its own water display memory is full (below).
+
+Switches in the host's `kiln/config/build.json` (restart after a change):
+- `"waterStoreDynamic"`: default `true`; `false` keeps the game's fixed 190 MiB heap and its meter.
+- `"waterStoreMaxMiB"`: default `0` (no cap; only the free-memory reserve limits it). A number caps the heap at that
+  many MiB in all, for example `1024`. A fraction is cut off; anything up to 190 keeps the game's 190 MiB (no growth,
+  the game's own meter and trimming); `0`, a negative number or a value that is not a number means no cap. Server
+  operators who want a known memory ceiling, or whose players report the line below, set this.
+
+The heap only exists on the machine that runs the world: a dedicated server, or the host of a hosted game. Players'
+games keep their own fixed 40 MiB `WaterData_Client` display heap for the water the server sends them, and show the
+server's number. Kiln does not grow that heap. The server sends each player all of its water, nearest first, not only
+the water near them, so a server whose heap grew can send a player more than that heap holds. The player's game then
+skips what does not fit: that water does not show for that player, and nothing changes on the server. The game logs
+`[Client][Water] Failed to allocate new Client Chunk. Out of memory.` or `... Message data allocator is full.` when
+this happens, and Kiln says once in `kiln.log`: `water store: this game's own water display memory is full (...)`.
+This was read from the game's code, not seen in a game.
+
+Saves hold the water itself, not the heap, so a world saved with grown water is the same save format. A server without
+this growth (no Kiln, Kiln before 0.2.0-dev.33.17, or `"waterStoreDynamic": false`) loads such a world into its fixed
+190 MiB: the water that does not fit is what the game cannot load, as before.
+
 ### Dynamic Solid VoxelStore expansion (since 0.2.0-dev.33.10)
 
 Vanilla Enshrouded gives Solid `VoxelWorld` a fixed 38 MiB `"Terraforming"` TLSF arena and an initial 32,768-chunk
@@ -1353,7 +1411,10 @@ task threads `grid_for_session`
 before boot, then write commands (`info`, `column x z`, `dump`, `surface`, `tiles`, `load`, `bases`, `props`, `item`,
 `shape`, `sing`, `vw`; since 0.2.0-dev.33.17 `fogstore`, `foglevels <hex>`, `fogpush x y z side level <hex>` and
 `fogsample x y z`: the fog world's store and job queue, its id levels, a Shroud lift job of one's own through the game's
-FogJobPush, and the game's FogSample) to `kiln/data/kiln.build/cmd` (see `native/services/build/debug.cpp`).
+FogJobPush, and the game's FogSample; `waterstore`, `waterballast <MiB> [block KiB]` and
+`waterfill x y z units radius [n] [step]`: the water heap's use, both meters and the game's trim radius, heap blocks
+taken to fill it (0 gives them back), and real water through the game's Add on an n x n grid) to
+`kiln/data/kiln.build/cmd` (see `native/services/build/debug.cpp`).
 
 ## Voxels from tasks (since 0.2.0-dev.30.3)
 

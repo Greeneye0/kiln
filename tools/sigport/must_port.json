@@ -33,6 +33,10 @@
     {
       "name": "build.fog_job_overflow", "section": "features", "sides": ["server", "client"], "level": "warn",
       "why": "kiln.build: without the fog job queue overflow fix, kiln.build warns at start (kiln.log) and a world with more than 16 Flame Altar bases keeps the Shroud over some of them although the base check says \"Flame protected area\": the game's 16-slot fog job queue drops the Shroud removal jobs past the 16th (KR-J8C6, KR-CF53; docs/re/build.md §19)"
+    },
+    {
+      "name": "build.water_store_dynamic", "section": "features", "sides": ["server", "client"], "level": "warn",
+      "why": "kiln.build: without the water heap's growth, a world whose water fills the game's 190 MiB \"WaterData_Server\" heap gets the game's own answer: past 90% on the World Capacity \"Water\" row it trims water chunks, and at the end water adds, base water saves and loads fail (docs/re/world.md \"The water store\")"
     }
   ]
 }
