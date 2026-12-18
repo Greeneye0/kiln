@@ -15,6 +15,11 @@
 // cost), and PayUsageCost reads costItem (actor_pay_usage_cost 0x45360 -> 0x40d00): the costs from the item's own
 // impactValues (a scroll's ManaCost) and, with consume, the item taken from costItem's slot (the repair kit's only
 // consume). KILN_ITEM_USE_COST_ITEM asks for that write (docs/re/abilities.md "The cost item of an item use").
+// The item instance and the entity tags (since 0.2.0-dev.33.17, kiln#339): the game's writers copy the slot's whole
+// ItemInstanceInfo (slot, item, pide: the gear item's entity, stateMask: its ItemState bits), and a weapon's damage reads
+// the item's level through the pide (a sword with none hits as level 1); the game's triggers also put the entry's entity
+// tags into the context, which an attack's hit events require (item_tags.h). Both are written here when the reflection
+// has them.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -41,6 +46,11 @@ struct Layout {
     int64_t cost_item = -1;  // ...costItem.itemId (4 bytes); KILN_ITEM_USE_COST_ITEM is unavailable (the rest works)
     int64_t ammo_slot = -1;  // ActorInput.triggerContext.usedAmmunition.slotId (8 bytes; since 0.2.0-dev.33.3); -1: not in this
     int64_t ammo_item = -1;  // build's reflection, so KILN_SEQUENCE_USE_AMMUNITION is unavailable (...usedAmmunition.itemId)
+    // since 0.2.0-dev.33.17 (kiln#339), each optional (-1: not in this build's reflection, left as the trigger cleared it):
+    // ItemInstanceInfo.pide (4 bytes) and .stateMask (2 bytes) of usedItem, costItem and usedAmmunition
+    int64_t used_pide = -1, used_state = -1, cost_pide = -1, cost_state = -1, ammo_pide = -1, ammo_state = -1;
+    int64_t tags = -1;       // ActorInput.triggerContext.entityTags (16-byte entries); -1: none, no tags are written
+    uint32_t tag_slots = 0;  // its entries (8)
     int64_t pending = -1;    // ActorInput.triggerContext.sequenceRuntimeId.sequenceId (4 bytes): a trigger waiting for the step
     int64_t context = -1;    // ActorInput.triggerContext, and its size: what actor_clear_input clears (abort())
     uint32_t context_size = 0;
@@ -53,6 +63,13 @@ struct Layout {
         return used_slot >= 0 && used_item >= 0 && pending >= 0 && context >= 0 && context_size > 0 && state >= 0 &&
                running >= 0 && dead >= 0 && ready >= 0 && primary >= 0;
     }
+};
+
+// The entity tags a trigger gets (item_tags.h derives them; write_tags puts them in the context).
+struct EntityTags {
+    static constexpr uint32_t kMax = 8;  // the context's StaticArray<EntityTagReferenceEntry,8>
+    uint8_t tag[kMax][16] = {};
+    uint32_t count = 0;
 };
 
 inline KilnStr kstr(const char* s) { return KilnStr{s, std::strlen(s)}; }
@@ -91,9 +108,10 @@ inline bool find_field(const KilnTypesApi* t, const KilnType* st, std::string_vi
     return false;
 }
 
-// The offset of a dotted field path ("triggerContext.usedItem.slotId") in the named type, and the last field's size; -1
-// when a part is missing.
-inline int64_t field_path(const KilnTypesApi* t, const char* type, std::string_view path, uint32_t* size) {
+// The offset of a dotted field path ("triggerContext.usedItem.slotId") in the named type, and the last field's size (and
+// type); -1 when a part is missing.
+inline int64_t field_path(const KilnTypesApi* t, const char* type, std::string_view path, uint32_t* size,
+                          const KilnType** type_out = nullptr) {
     const KilnType* ty = t->type_by_name(kstr(type));
     if (!ty) return -1;
     int64_t off = 0;
@@ -109,6 +127,7 @@ inline int64_t field_path(const KilnTypesApi* t, const char* type, std::string_v
     KilnTypeInfo ti{};
     if (!strip(t, ty, &ti)) return -1;
     if (size) *size = ti.type_size;
+    if (type_out) *type_out = ty;
     return off;
 }
 
@@ -155,6 +174,19 @@ inline bool resolve(const KilnTypesApi* t, Layout* L, char* why, size_t cap) {
     L->ammo_item = field_path(t, "keen::ecs::ActorInput", "triggerContext.usedAmmunition.itemId", &ai);
     if (L->ammo_slot < 0 || as != 8 || L->ammo_item < 0 || ai != 4 || !inside(L->ammo_slot, 8) || !inside(L->ammo_item, 4))
         L->ammo_slot = L->ammo_item = -1;
+    // the item instance and the entity tags (since 0.2.0-dev.33.17, kiln#339): optional, each on its own
+    const auto opt = [&](const char* path, uint32_t want) {
+        uint32_t sz = 0;
+        const int64_t off = field_path(t, "keen::ecs::ActorInput", path, &sz);
+        return off >= 0 && sz == want && inside(off, want) ? off : int64_t{-1};
+    };
+    L->used_pide = opt("triggerContext.usedItem.pide", 4), L->used_state = opt("triggerContext.usedItem.stateMask", 2);
+    L->cost_pide = opt("triggerContext.costItem.pide", 4), L->cost_state = opt("triggerContext.costItem.stateMask", 2);
+    L->ammo_pide = opt("triggerContext.usedAmmunition.pide", 4), L->ammo_state = opt("triggerContext.usedAmmunition.stateMask", 2);
+    uint32_t ts = 0;
+    L->tags = field_path(t, "keen::ecs::ActorInput", "triggerContext.entityTags", &ts);
+    L->tag_slots = ts / 16;
+    if (L->tags < 0 || ts == 0 || ts % 16 != 0 || ts / 16 > EntityTags::kMax || !inside(L->tags, ts)) L->tags = -1, L->tag_slots = 0;
     L->state = field_path(t, "keen::ecs::Actor", "currentState", &n);
     if (L->state < 0 || n != 8) return std::snprintf(why, cap, "Actor.currentState is not in this build's reflection"), false;
     L->running = field_path(t, "keen::ecs::Actor", "sequenceRuntimeId.sequenceId", &n);
@@ -183,6 +215,8 @@ struct Facts {
     uint32_t item = 0;       // the slot's stack now
     uint32_t count = 0;
     uint32_t expected = 0;   // KilnItemUse.item
+    uint32_t pide = 0;       // its item entity (gear; KilnItemsSlot.pide) and ItemState bits (KilnItemsSlot.state)
+    uint16_t item_state = 0;
     uint64_t state = 0;      // Actor.currentState
     uint32_t running = 0;    // Actor.sequenceRuntimeId.sequenceId (0: none)
     uint32_t pending = 0;    // ActorInput.triggerContext.sequenceRuntimeId.sequenceId (0: no trigger waits for the step)
@@ -213,16 +247,34 @@ inline KilnResult check_request(KilnItemUse* u) {
     return KILN_OK;
 }
 
-// The used item into a trigger context TriggerSequence has just written (it clears the context first, so the rest of
-// usedItem, the pide, stays 0 as for a stack item), and with cost the same slot and item as costItem (the hand use's
-// 0x36b60). The caller checked L.cost_slot for cost and guards the writes.
-inline void write_used(uint8_t* actor_input, const Layout& L, uint64_t slot, uint32_t item, bool cost = false) {
+// One ItemInstanceInfo's pide and stateMask, where the reflection has them.
+inline void write_instance(uint8_t* actor_input, int64_t pide_at, int64_t state_at, uint32_t pide, uint16_t state) {
+    if (pide_at >= 0) std::memcpy(actor_input + pide_at, &pide, sizeof pide);
+    if (state_at >= 0) std::memcpy(actor_input + state_at, &state, sizeof state);
+}
+
+// The used item into a trigger context TriggerSequence has just written (it clears the context first), and with cost the
+// same item as costItem (the hand use's 0x36b60). Since 0.2.0-dev.33.17 (kiln#339) the whole instance, as the game's
+// writers copy it: the slot's item entity (pide; 0 for a stack item) and its ItemState bits (stateMask). The caller
+// checked L.cost_slot for cost and guards the writes.
+inline void write_used(uint8_t* actor_input, const Layout& L, uint64_t slot, uint32_t item, bool cost = false, uint32_t pide = 0,
+                       uint16_t state = 0) {
     std::memcpy(actor_input + L.used_slot, &slot, sizeof slot);
     std::memcpy(actor_input + L.used_item, &item, sizeof item);
+    write_instance(actor_input, L.used_pide, L.used_state, pide, state);
     if (cost && L.cost_slot >= 0) {
         std::memcpy(actor_input + L.cost_slot, &slot, sizeof slot);
         std::memcpy(actor_input + L.cost_item, &item, sizeof item);
+        write_instance(actor_input, L.cost_pide, L.cost_state, pide, state);
     }
+}
+
+// The entity tags into a trigger context TriggerSequence has just cleared, in order (the game's 0x373b0 on an empty list).
+// Nothing without the field in the reflection. The caller guards the write.
+inline void write_tags(uint8_t* actor_input, const Layout& L, const EntityTags& t) {
+    if (L.tags < 0) return;
+    const uint32_t n = t.count < L.tag_slots ? t.count : L.tag_slots;
+    for (uint32_t i = 0; i < n; ++i) std::memcpy(actor_input + L.tags + 16 * static_cast<int64_t>(i), t.tag[i], 16);
 }
 
 // ---- sequence_play_used (since 0.2.0-dev.33.3, ask S): a sequence with a real used item (and ammunition) from an actor's own
@@ -235,6 +287,8 @@ struct SlotFacts {
     uint32_t item = 0;      // its stack now
     uint32_t count = 0;
     uint32_t expected = 0;  // the request's item
+    uint32_t pide = 0;      // its item entity (gear) and ItemState bits, as Facts
+    uint16_t item_state = 0;
 };
 
 // What sequence_play_used found in the game.
@@ -288,11 +342,12 @@ inline KilnResult check_sequence_use(KilnSequenceUse* u) {
     return KILN_OK;
 }
 
-// The ammunition into a trigger context TriggerSequence has just written (after write_used). The caller checked
-// L.ammo_slot and guards the writes.
-inline void write_ammo(uint8_t* actor_input, const Layout& L, uint64_t slot, uint32_t item) {
+// The ammunition into a trigger context TriggerSequence has just written (after write_used), its instance too (since
+// 0.2.0-dev.33.17). The caller checked L.ammo_slot and guards the writes.
+inline void write_ammo(uint8_t* actor_input, const Layout& L, uint64_t slot, uint32_t item, uint32_t pide = 0, uint16_t state = 0) {
     std::memcpy(actor_input + L.ammo_slot, &slot, sizeof slot);
     std::memcpy(actor_input + L.ammo_item, &item, sizeof item);
+    write_instance(actor_input, L.ammo_pide, L.ammo_state, pide, state);
 }
 
 // Takes back a trigger that did not get its used item: the context cleared as actor_clear_input clears it, so

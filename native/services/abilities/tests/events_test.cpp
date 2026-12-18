@@ -44,6 +44,8 @@ void SwitchToThread() { std::this_thread::yield(); }
 void logw(const char*, ...) {}
 void logi(const char*, ...) {}
 void holds_clear() {}
+int tag_stops = 0;  // kiln#339: a used item's entity-tag caches go at the next call after a server world's stop
+void tags_world_stopped() { ++tag_stops; }
 void recount_pending() {}
 bool bounded_lock(std::mutex& mu) { mu.lock(); return true; }
 uint8_t* instance(uintptr_t, uint32_t) { return nullptr; }
@@ -90,9 +92,11 @@ int main() {
     world.event = KILN_WORLD_STOPPING;
     on_world(&world, nullptr);
     CHECK(g_events.size() == 1 && g_batch.size() == 1);
+    CHECK(tag_stops == 0);  // a client world's stop keeps the server's item-tag caches
     world.kind = KILN_WORLD_SERVER;
     on_world(&world, nullptr);  // engine jobs have drained
     CHECK(g_events.empty() && g_batch.empty());
+    CHECK(tag_stops == 1);
     CHECK(g_listener == &cancel);
     deliver(0xB);  // B reused entity 2048
     CHECK(received == 0);
@@ -114,9 +118,11 @@ int main() {
     world.session = 2;
     on_world(&world, nullptr);
     CHECK(g_events.empty() && g_setup_world == 0 && g_prog_registry == 0 && g_programs[0].inserted_in == 0);
+    CHECK(tag_stops == 2);  // as a stop
     push_event(ev);
     on_world(&world, nullptr);
     CHECK(g_events.size() == 1);
+    CHECK(tag_stops == 2);  // a start after a stop: nothing
     std::printf("events_test: %d failures\n", failed);
     return failed ? 1 : 0;
 }
