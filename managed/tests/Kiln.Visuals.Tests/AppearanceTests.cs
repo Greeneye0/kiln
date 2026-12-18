@@ -16,6 +16,7 @@ public sealed class AppearanceTests : IDisposable
         public readonly Dictionary<uint, CharacterKey> Keys = new();
         public readonly Dictionary<CharacterKey, LookOverlayValue> Store = new();
         public readonly List<(uint Entity, VisualSlot Slot, uint Item)> Draws = [];
+        public readonly List<(uint Entity, VisualSlot Slot, VisualOverride? Entry)> Entries = [];
         public readonly List<string> Logs = [];
         public int Writes;
         /// <summary>True: writes wait for <see cref="Land"/> (a tracked write lands in a later sim step).</summary>
@@ -60,7 +61,11 @@ public sealed class AppearanceTests : IDisposable
             else Store[character] = value.Copy();
         }
 
-        public void Draw(EntityId entity, VisualSlot slot, uint item) => Draws.Add((entity.Value, slot, item));
+        public void Draw(EntityId entity, VisualSlot slot, VisualOverride? entry)
+        {
+            Draws.Add((entity.Value, slot, entry?.Item?.Value ?? 0));
+            Entries.Add((entity.Value, slot, entry));
+        }
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
 
         public CharacterLook GameLook(uint entity) => CharacterLook.DecodeComponent(Setups[entity]);
@@ -80,6 +85,7 @@ public sealed class AppearanceTests : IDisposable
     public AppearanceTests()
     {
         CharacterCatalog.ResetForTests();
+        ModLooks.ResetForTests();
         VisualsRuntime.Reset(_visuals);
         VisualsRuntime.TickThreadCheckOverride = () => true;
         AppearanceRuntime.Reset(_host);
@@ -96,6 +102,7 @@ public sealed class AppearanceTests : IDisposable
         foreach (var s in _subs) s.Dispose();
         AppearanceRuntime.Reset();
         VisualsRuntime.Reset();
+        ModLooks.ResetForTests();
         CharacterCatalog.ResetForTests();
     }
 
@@ -534,5 +541,103 @@ public sealed class AppearanceTests : IDisposable
         AppearanceRuntime.Pump(1);
         Assert.Equal(other, Appearance.Of(P)!.Body);
         Assert.False(_host.Store.ContainsKey(Key));
+    }
+
+    // ---- mods' looks (char-3-looks) ----
+
+    [Fact]
+    public void A_mod_preset_set_on_a_player_keeps_vanilla_bytes_and_draws_its_hair_and_colours()
+    {
+        ModLooksTests.RegisterRaces();
+        var start = ModLooksTests.GamePreset.Look;
+        Spawn(P, start);
+        AppearanceRuntime.Pump(1);
+        _host.Entries.Clear();
+
+        Assert.True(Appearance.Set(P, CharacterLook.FromPreset(new CharacterPresetRef(ModLooksTests.Tiefling))));
+        AppearanceRuntime.Pump(1);
+        var game = _host.GameLook(P.Value);
+        Assert.Equal(ModLooksTests.GamePreset.Id, game.Preset);
+        Assert.Equal(ModLooksTests.BraidBase, game.Hair);
+        Assert.True(CharacterCatalog.IsGameColor(game.Skin));
+        Assert.Equal((ModLooksTests.Tiefling, ModLooksTests.Braid, ModLooksTests.Ember), (_host.Store[Key].Preset, _host.Store[Key].Hair, _host.Store[Key].Skin));
+        Assert.Equal(new CharacterPresetRef(ModLooksTests.Tiefling), Appearance.Of(P)!.Preset);
+
+        var hair = _host.Entries.Last(e => e.Slot == VisualSlot.Hair).Entry!.Value;
+        Assert.Equal(new ItemId(ModLooksTests.Braid), hair.Item);
+        Assert.Equal(new VisualColors(ModLooksTests.AshRgb, ModLooksTests.AshRgb, ModLooksTests.AshTips), hair.Colors);
+        Assert.Equal(VisualColors.All(ModLooksTests.EmberRgb), _host.Entries.Last(e => e.Slot == VisualSlot.Skin).Entry!.Value.Colors);
+
+        // nothing changed: no redraw
+        var n = _host.Entries.Count;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(n, _host.Entries.Count);
+    }
+
+    [Fact]
+    public void The_barber_moves_a_mod_hairstyle_from_the_bytes_into_the_overlay()
+    {
+        ModLooksTests.RegisterRaces();
+        var look = ModLooksTests.GamePreset.Look;
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        _changed.Clear();
+
+        // Kiln clients' barber lists mods' hairstyles: the pick comes in as the mod's item in the game's bytes
+        _host.Setups[P.Value] = Component(look with { Hair = new(ModLooksTests.Braid), HairColor = new(ModLooksTests.Ash) });
+        AppearanceRuntime.Pump(1);
+        var game = _host.GameLook(P.Value);
+        Assert.Equal(ModLooksTests.BraidBase, game.Hair);                       // the bytes stay vanilla
+        Assert.True(CharacterCatalog.IsGameColor(game.HairColor));
+        Assert.Equal((ModLooksTests.Braid, ModLooksTests.Ash), (_host.Store[Key].Hair, _host.Store[Key].HairColor));
+        Assert.Equal(new LookItemRef(ModLooksTests.Braid), Assert.Single(_changed).Look.Hair);
+        Assert.Equal(new ItemId(ModLooksTests.Braid), _host.Entries.Last(e => e.Slot == VisualSlot.Hair).Entry!.Value.Item);
+
+        // the split's own write is not a second barber change
+        _changed.Clear();
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changed);
+    }
+
+    [Fact]
+    public void A_barber_pick_its_unlock_rule_refuses_goes_back_to_what_the_character_had()
+    {
+        ModLooksTests.RegisterRaces(LookUnlock.ModOnly);
+        var look = ModLooksTests.GamePreset.Look;
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+
+        _host.Setups[P.Value] = Component(look with { Hair = new(ModLooksTests.Braid), Skin = new(ModLooksTests.Ember) });
+        AppearanceRuntime.Pump(1);
+        var game = _host.GameLook(P.Value);
+        Assert.Equal(look.Hair, game.Hair);                                     // refused: the old hair
+        Assert.Equal(0u, _host.Store[Key].Hair);
+        Assert.Equal(ModLooksTests.Ember, _host.Store[Key].Skin);               // the skin colour may be picked
+        Assert.Contains(_host.Logs, l => l.Contains("put back (Mods only)", StringComparison.Ordinal));
+
+        // a mod gives it anyway: Set is not the barber
+        Assert.True(Appearance.Set(P, Appearance.Of(P)! with { Hair = new(ModLooksTests.Braid) }));
+        Assert.Equal(ModLooksTests.Braid, _host.Store[Key].Hair);
+    }
+
+    [Fact]
+    public void Mod_looks_registering_or_going_away_redraws_the_characters_that_carry_them()
+    {
+        _host.Store[Key] = new LookOverlayValue { HairColor = ModLooksTests.Ash };
+        Spawn(P, Preset().Look);
+        AppearanceRuntime.Pump(1);
+        Assert.DoesNotContain(_host.Entries, e => e.Entry is not null);       // a colour no mod has: nothing to draw
+
+        ModLooksTests.RegisterRaces();
+        AppearanceRuntime.Pump(1);
+        var hair = _host.Entries.Last(e => e.Slot == VisualSlot.Hair).Entry!.Value;
+        Assert.Null(hair.Item);
+        Assert.Equal(new VisualColors(ModLooksTests.AshRgb, ModLooksTests.AshRgb, ModLooksTests.AshTips), hair.Colors);
+
+        ModLooks.Forget("races");
+        AppearanceRuntime.Pump(1);
+        Assert.Null(_host.Entries[^1].Entry);
+        Assert.Equal(VisualSlot.Hair, _host.Entries[^1].Slot);
+        Assert.Equal(ModLooksTests.Ash, _host.Store[Key].HairColor);           // the carried look keeps it for when the mod is back
     }
 }

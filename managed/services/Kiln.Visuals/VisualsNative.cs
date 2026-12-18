@@ -396,7 +396,7 @@ internal static unsafe class VisualsNative
         }
         if (entry.Colors is { } c)
         {
-            colors = BodyColors(slotValue, in c, entry.GradientColor) ?? ColorsData.From(in c);
+            colors = BodyColors(slotValue, in c, entry.GradientColor, entry.Fallback) ?? ColorsData.From(in c);
             nativeFlags |= FlagColors;
         }
 
@@ -424,7 +424,11 @@ internal static unsafe class VisualsNative
         var body = IsBodyColorSlot(raw.Slot) || IsBodyStyleSlot(raw.Slot);
         VisualColors? publicColors = (raw.Flags & FlagColors) == 0 ? null
             : body ? VisualColors.All(ColorsData.FromKeen(colors.Color0)) : colors.ToPublic();
-        var gradient = IsBodyStyleSlot(raw.Slot) && publicColors is not null ? new CharacterColorRef(colors.Color1) : default;
+        // hair and beard: a game colour's gradient (color2 0), or Kiln's own from color0 to color2 (color1: the fallback)
+        var exact = IsBodyStyleSlot(raw.Slot) && publicColors is not null && colors.Color2 != 0;
+        if (exact) publicColors = new VisualColors(ColorsData.FromKeen(colors.Color0), ColorsData.FromKeen(colors.Color0), ColorsData.FromKeen(colors.Color2));
+        var gradient = IsBodyStyleSlot(raw.Slot) && publicColors is not null && !exact ? new CharacterColorRef(colors.Color1) : default;
+        var fallback = exact ? new CharacterColorRef(colors.Color1) : default;
         return raw.Mode switch
         {
             ModeHide => new VisualOverride(slot, null, true, null, publicFlags, raw.Priority),
@@ -432,25 +436,30 @@ internal static unsafe class VisualsNative
             {
                 Colors = publicColors,
                 GradientColor = gradient,
+                Fallback = fallback,
             },
             ModeKeep when publicColors is not null => new VisualOverride(slot, null, false, dye, publicFlags, raw.Priority)
             {
                 Colors = publicColors,
                 GradientColor = gradient,
+                Fallback = fallback,
             },
             _ => null,
         };
     }
 
-    /// <summary>A body slot's native colours: the colour in color0; for hair and beard the colour preset whose gradient
-    /// draws it in color1 (<paramref name="gradient"/> when given, else the game's hair colour closest to it, 0 when none
-    /// is known). Null for the other slots.</summary>
-    public static ColorsData? BodyColors(uint slot, in VisualColors c, CharacterColorRef gradient)
+    /// <summary>A body slot's native colours: the colour in color0. Hair and beard: with <paramref name="gradient"/> (a game
+    /// hair colour) that colour's gradient draws it (color1, color2 0); without, a free colour: color0 at the root, color2
+    /// (the colours' <see cref="VisualColors.Color2"/>) at the tips, and color1 the game colour whose gradient draws it
+    /// (<paramref name="fallback"/>, else the game's hair colour closest to color0, 0 when none is known). The native tap
+    /// reads color1 only: color2 is there for Kiln-made gradients later. Null for the other slots.</summary>
+    public static ColorsData? BodyColors(uint slot, in VisualColors c, CharacterColorRef gradient, CharacterColorRef fallback = default)
     {
         if (IsBodyColorSlot(slot)) return new ColorsData(ColorsData.Keen(c.Color0), 0, 0);
         if (!IsBodyStyleSlot(slot)) return null;
-        var preset = !gradient.IsNone ? gradient.Value
+        if (!gradient.IsNone) return new ColorsData(ColorsData.Keen(c.Color0), gradient.Value, 0);
+        var preset = !fallback.IsNone ? fallback.Value
             : CharacterCatalog.Nearest(CharacterColorKind.Hair, c.Color0)?.Id.Value ?? 0u;
-        return new ColorsData(ColorsData.Keen(c.Color0), preset, 0);
+        return new ColorsData(ColorsData.Keen(c.Color0), preset, ColorsData.Keen(c.Color2));
     }
 }

@@ -11,6 +11,7 @@
 // load the game's data on first use when kiln.assets can read it.
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text.Json;
 
 namespace Kiln;
 
@@ -32,6 +33,10 @@ public enum CharacterColorKind
 
     /// <summary>An eyebrow colour.</summary>
     EyeBrows = 4,
+
+    /// <summary>A beard colour only: a mod's (<c>CharacterColorBlock</c>). The game's beards take its hair colours, and a mod's
+    /// <see cref="Hair"/> colours are offered for beards too (<see cref="CharacterCatalog.BeardColors"/>).</summary>
+    Beard = 5,
 }
 
 /// <summary>Whether a <see cref="LookItemInfo"/> is a hairstyle or a beard. Since 0.2.0-dev.33.</summary>
@@ -56,14 +61,50 @@ public sealed class CharacterPresetInfo
     {
         Id = id; Number = number; Body = body; Voice = voice; Hair = hair; Beard = beard; HairColor = hairColor;
         BeardColor = beardColor; Skin = skin; EyeBrows = eyeBrows; Eyes = eyes;
+        Base = id;
     }
+
+    /// <summary>A mod's preset.</summary>
+    internal CharacterPresetInfo(ModPreset p) : this(new(p.Id), 0, p.Look.Body, p.Look.Voice, p.Look.Hair, p.Look.Beard,
+        p.Look.HairColor, p.Look.BeardColor, p.Look.Skin, p.Look.EyeBrows, p.Look.Eyes)
+    {
+        Mod = p.Mod; Block = p.Block; Group = p.Group; Base = p.Base; Preview = p.Preview; Data = p.Data; Unlock = p.Unlock;
+        Name = p.Name;
+    }
+
+    internal string? Name { get; }
 
     /// <summary>The preset.</summary>
     public CharacterPresetRef Id { get; }
 
     /// <summary>The creator's number of the preset (1-based, the order of its tiles), or 0 for one it doesn't offer (an
-    /// NPC's).</summary>
+    /// NPC's, or a mod's).</summary>
     public int Number { get; }
+
+    /// <summary>The mod that defines the preset (a <c>CharacterPresetBlock</c>), or null for the game's.</summary>
+    public string? Mod { get; }
+
+    /// <summary>The preset's block name in <see cref="Mod"/>, or null for the game's.</summary>
+    public string? Block { get; }
+
+    /// <summary>True for a mod's preset.</summary>
+    public bool IsMod => Mod is not null;
+
+    /// <summary>The mod's grouping of its presets ("Race", "Class": the mod's word), or null (the game's, or none).</summary>
+    public string? Group { get; }
+
+    /// <summary>The game's preset the game's bytes keep for a mod's preset: what players without Kiln, and the game itself,
+    /// draw the body from. The game's own presets: <see cref="Id"/>.</summary>
+    public CharacterPresetRef Base { get; }
+
+    /// <summary>The preset's picture for pickers: a PNG file of the mod (an absolute path), or null.</summary>
+    public string? Preview { get; }
+
+    /// <summary>The mod's own data of the preset (its <c>Data</c>, as JSON), or null.</summary>
+    public JsonElement? Data { get; }
+
+    /// <summary>Who may pick the preset (a mod's), or null for the game's (see the creator's lists).</summary>
+    public LookUnlock? Unlock { get; }
 
     /// <summary>True when the creator offers the preset (<see cref="Number"/> is not 0).</summary>
     public bool Offered => Number > 0;
@@ -95,7 +136,7 @@ public sealed class CharacterPresetInfo
     /// <summary>The eye colour a character made from the preset gets.</summary>
     public CharacterColorRef Eyes { get; }
 
-    /// <summary>The preset's name (<see cref="CharacterPresetRef.DisplayName"/>: "Preset 07").</summary>
+    /// <summary>The preset's name (<see cref="CharacterPresetRef.DisplayName"/>: "Preset 07", a mod's block <c>Name</c>).</summary>
     public string DisplayName => Id.DisplayName;
 
     /// <summary>The look of a new character made from this preset (<see cref="CharacterLook.FromPreset"/>).</summary>
@@ -113,7 +154,17 @@ public sealed class CharacterColorInfo
         Guid gradient, uint knowledge)
     {
         Id = id; Kind = kind; Number = number; Swatch = swatch; Tint = tint; Gradient = gradient; Knowledge = knowledge;
+        Tips = swatch;
     }
+
+    /// <summary>A mod's colour.</summary>
+    internal CharacterColorInfo(ModColor c) : this(new(c.Id), c.Kind, 0, c.Color, c.Color, Guid.Empty, 0)
+    {
+        Mod = c.Mod; Block = c.Block; Tips = c.Tips; Unlock = c.Unlock; _mod = c; Name = c.Name;
+    }
+
+    private readonly ModColor? _mod;
+    internal string? Name { get; }
 
     /// <summary>The colour.</summary>
     public CharacterColorRef Id { get; }
@@ -121,26 +172,46 @@ public sealed class CharacterColorInfo
     /// <summary>The creator's list the colour is in.</summary>
     public CharacterColorKind Kind { get; }
 
-    /// <summary>The creator's number of the colour in its list (1-based), or 0 when it is in none.</summary>
+    /// <summary>The creator's number of the colour in its list (1-based), or 0 when it is in none (a mod's colour).</summary>
     public int Number { get; }
 
+    /// <summary>The mod that defines the colour (a <c>CharacterColorBlock</c>), or null for the game's.</summary>
+    public string? Mod { get; }
+
+    /// <summary>The colour's block name in <see cref="Mod"/>, or null for the game's.</summary>
+    public string? Block { get; }
+
+    /// <summary>True for a mod's colour.</summary>
+    public bool IsMod => Mod is not null;
+
+    /// <summary>Hair and beard: the colour at the tips (a mod's colour runs from <see cref="Swatch"/> at the root to it on
+    /// Kiln clients). Otherwise, and for the game's colours, <see cref="Swatch"/>.</summary>
+    public Color Tips { get; }
+
+    /// <summary>The game's colour the game's bytes keep for a mod's colour (its <c>Base</c>, else the game's colour of its
+    /// kind closest to it): what players without Kiln see. The game's own colours: <see cref="Id"/>.</summary>
+    public CharacterColorRef Base => _mod is { } m ? ModLooks.BaseOf(m) : Id;
+
+    /// <summary>Who may pick the colour (a mod's), or null for the game's (see <see cref="Knowledge"/>).</summary>
+    public LookUnlock? Unlock { get; }
+
     /// <summary>The colour the creator draws the colour's swatch with (its <c>uiDisplayColor</c>, 8 bits a channel; black
-    /// when the game's data gives none).</summary>
+    /// when the game's data gives none). A mod's: its colour.</summary>
     public Color Swatch { get; }
 
-    /// <summary>The colour the game tints the body with (its <c>color</c>). Hair colours have none (black): the game draws
-    /// hair through <see cref="Gradient"/>.</summary>
+    /// <summary>The colour the game tints the body with (its <c>color</c>). The game's hair colours have none (black): the
+    /// game draws hair through <see cref="Gradient"/>. A mod's: its colour.</summary>
     public Color Tint { get; }
 
-    /// <summary>The colour gradient texture (a <c>keen::RenderTextureResource</c>, 256x1) a hair colour is drawn with, or
-    /// <see cref="Guid.Empty"/>.</summary>
+    /// <summary>The colour gradient texture (a <c>keen::RenderTextureResource</c>, 256x1) a game hair colour is drawn with,
+    /// or <see cref="Guid.Empty"/> (a mod's colour: Kiln makes its own).</summary>
     public Guid Gradient { get; }
 
     /// <summary>The knowledge query the creator and the barber check before offering the colour, or 0 when it is always
     /// offered.</summary>
     public uint Knowledge { get; }
 
-    /// <summary>The colour's name (<see cref="CharacterColorRef.DisplayName"/>: "Skin 03").</summary>
+    /// <summary>The colour's name (<see cref="CharacterColorRef.DisplayName"/>: "Skin 03", a mod's block <c>Name</c>).</summary>
     public string DisplayName => Id.DisplayName;
 
     /// <summary><see cref="DisplayName"/>.</summary>
@@ -182,6 +253,14 @@ public sealed class LookItemInfo
     internal LookItemInfo(LookItemRef id, LookItemKind kind, int number, uint knowledge)
     {
         Id = id; Kind = kind; Number = number; Knowledge = knowledge;
+        Base = id;
+    }
+
+    /// <summary>A mod's style.</summary>
+    internal LookItemInfo(ModStyle s) : this(new(s.Item), s.Kind, 0, 0)
+    {
+        Mod = s.Mod; Block = s.Block; Base = new(s.Base); Colors = [.. s.Colors.Select(c => new CharacterColorRef(c))];
+        Preview = s.Preview; Unlock = s.Unlock;
     }
 
     /// <summary>The style (an item; <see cref="LookItemRef.None"/> is the creator's "None").</summary>
@@ -190,8 +269,31 @@ public sealed class LookItemInfo
     /// <summary>Hairstyle or beard.</summary>
     public LookItemKind Kind { get; }
 
-    /// <summary>The creator's number of the style in its list (1-based).</summary>
+    /// <summary>The creator's number of the style in its list (1-based), or 0 for a mod's.</summary>
     public int Number { get; }
+
+    /// <summary>The mod that defines the style (a <c>HairBlock</c> or <c>BeardBlock</c>), or null for the game's.</summary>
+    public string? Mod { get; }
+
+    /// <summary>The style's block name in <see cref="Mod"/>, or null for the game's.</summary>
+    public string? Block { get; }
+
+    /// <summary>True for a mod's style.</summary>
+    public bool IsMod => Mod is not null;
+
+    /// <summary>The game's style the game's bytes keep for a mod's style (the one its look is <c>like</c>, when that is one of
+    /// the game's styles; <see cref="LookItemRef.None"/>: the character's own or its preset's). The game's own: <see cref="Id"/>.</summary>
+    public LookItemRef Base { get; }
+
+    /// <summary>The colours pickers offer with the style (a mod's <c>Colors</c>); empty: every colour of the list.</summary>
+    public IReadOnlyList<CharacterColorRef> Colors { get; } = [];
+
+    /// <summary>The style's picture for pickers: a PNG file of the mod (an absolute path), or null (the picture of the game
+    /// style it starts from).</summary>
+    public string? Preview { get; }
+
+    /// <summary>Who may pick the style (a mod's), or null for the game's (see <see cref="Knowledge"/>).</summary>
+    public LookUnlock? Unlock { get; }
 
     /// <summary>The knowledge query the barber checks before offering the style (the creator leaves such styles out), or 0
     /// when it is always offered.</summary>
@@ -205,85 +307,101 @@ public sealed class LookItemInfo
 }
 
 /// <summary>
-/// The game's character look lists, in the creator's order: presets, skin, hair, eye and eyebrow colours, voices,
-/// hairstyles and beards, with their names. Read from the running game when Kiln can read its data (all of it on a game
-/// client; on a dedicated server, which has no creator data, Kiln's shipped table of the lists completes the game's presets
-/// and colours). Any thread. Since 0.2.0-dev.33.
+/// The character look lists, in the creator's order: presets, skin, hair, eye and eyebrow colours, voices, hairstyles and
+/// beards, with their names; after the game's entries, the mods' (<c>CharacterPresetBlock</c>, <c>CharacterColorBlock</c>,
+/// <c>HairBlock</c>, <c>BeardBlock</c>: <see cref="CharacterPresetInfo.IsMod"/>), in mod load order. The game's are read from
+/// the running game when Kiln can read its data (all of it on a game client; on a dedicated server, which has no creator data,
+/// Kiln's shipped table of the lists completes the game's presets and colours). Any thread. Since 0.2.0-dev.33.
 /// </summary>
 /// <example><code>
-/// var preset = CharacterCatalog.FindPreset("Preset 07")!;           // or "7", or its id "0x8dda1c5c"
+/// var preset = CharacterCatalog.FindPreset("Preset 07")!;           // or "7", its id "0x8dda1c5c", a mod's "my-mod:tiefling"
 /// var look = preset.Look with { Skin = CharacterCatalog.FindColor(CharacterColorKind.Skin, "Skin 03")!.Id };
 /// foreach (var c in CharacterCatalog.HairColors) Log.Info($"{c.DisplayName}: {c.Swatch}");
 /// </code></example>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public static class CharacterCatalog
 {
-    /// <summary>Every preset: the creator's in its order, then the game's other presets (<see cref="CharacterPresetInfo.Number"/> 0).</summary>
-    public static IReadOnlyList<CharacterPresetInfo> Presets => Load().Presets;
+    /// <summary>Every preset: the creator's in its order, then the game's other presets (<see cref="CharacterPresetInfo.Number"/> 0),
+    /// then the mods'.</summary>
+    public static IReadOnlyList<CharacterPresetInfo> Presets => All().Presets;
 
-    /// <summary>The creator's skin colours, in its order.</summary>
-    public static IReadOnlyList<CharacterColorInfo> SkinColors => Load().Colors(CharacterColorKind.Skin);
+    /// <summary>The creator's skin colours, in its order, then the mods'.</summary>
+    public static IReadOnlyList<CharacterColorInfo> SkinColors => All().Colors(CharacterColorKind.Skin);
 
-    /// <summary>The creator's hair colours (hair and beard), in its order.</summary>
-    public static IReadOnlyList<CharacterColorInfo> HairColors => Load().Colors(CharacterColorKind.Hair);
+    /// <summary>The creator's hair colours, in its order, then the mods' hair colours.</summary>
+    public static IReadOnlyList<CharacterColorInfo> HairColors => All().Colors(CharacterColorKind.Hair);
 
-    /// <summary>The creator's eye colours, in its order.</summary>
-    public static IReadOnlyList<CharacterColorInfo> EyeColors => Load().Colors(CharacterColorKind.Eyes);
+    /// <summary>The colours a beard is offered in: the creator's hair colours (its beard tab lists them), then the mods' hair
+    /// colours and beard colours (<see cref="CharacterColorKind.Beard"/>).</summary>
+    public static IReadOnlyList<CharacterColorInfo> BeardColors => All().Colors(CharacterColorKind.Beard);
 
-    /// <summary>The creator's eyebrow colours, in its order.</summary>
-    public static IReadOnlyList<CharacterColorInfo> EyeBrowColors => Load().Colors(CharacterColorKind.EyeBrows);
+    /// <summary>The creator's eye colours, in its order, then the mods'.</summary>
+    public static IReadOnlyList<CharacterColorInfo> EyeColors => All().Colors(CharacterColorKind.Eyes);
 
-    /// <summary>Every colour preset the game has, the creator's lists first.</summary>
-    public static IReadOnlyList<CharacterColorInfo> AllColors => Load().AllColors;
+    /// <summary>The creator's eyebrow colours, in its order, then the mods'.</summary>
+    public static IReadOnlyList<CharacterColorInfo> EyeBrowColors => All().Colors(CharacterColorKind.EyeBrows);
+
+    /// <summary>Every colour preset the game has, the creator's lists first, then the mods' colours.</summary>
+    public static IReadOnlyList<CharacterColorInfo> AllColors => All().AllColors;
 
     /// <summary>The creator's voices, in its order.</summary>
     public static IReadOnlyList<VoicePackInfo> Voices => Load().Voices;
 
-    /// <summary>The creator's hairstyles, in its order.</summary>
-    public static IReadOnlyList<LookItemInfo> HairStyles => Load().Styles(LookItemKind.Hair);
+    /// <summary>The creator's hairstyles, in its order, then the mods' (<c>HairBlock</c>).</summary>
+    public static IReadOnlyList<LookItemInfo> HairStyles => All().Styles(LookItemKind.Hair);
 
-    /// <summary>The creator's beards, in its order.</summary>
-    public static IReadOnlyList<LookItemInfo> Beards => Load().Styles(LookItemKind.Beard);
+    /// <summary>The creator's beards, in its order, then the mods' (<c>BeardBlock</c>).</summary>
+    public static IReadOnlyList<LookItemInfo> Beards => All().Styles(LookItemKind.Beard);
 
     /// <summary>True when the lists were read from the running game; false while they are Kiln's shipped table (before the
     /// game's data can be read, or without kiln.assets).</summary>
     public static bool FromGame => Load().FromGame;
 
-    /// <summary>The preset with this id, or null when the game has none.</summary>
-    public static CharacterPresetInfo? Preset(CharacterPresetRef id) => Load().PresetById.GetValueOrDefault(id.Value);
+    /// <summary>The preset with this id (the game's or a mod's), or null when there is none.</summary>
+    public static CharacterPresetInfo? Preset(CharacterPresetRef id) =>
+        Load().PresetById.GetValueOrDefault(id.Value) ?? All().ModPresets.GetValueOrDefault(id.Value);
 
-    /// <summary>The colour preset with this id, or null when the game has none.</summary>
-    public static CharacterColorInfo? Color(CharacterColorRef id) => Load().ColorById.GetValueOrDefault(id.Value);
+    /// <summary>The colour preset with this id (the game's or a mod's), or null when there is none.</summary>
+    public static CharacterColorInfo? Color(CharacterColorRef id) =>
+        Load().ColorById.GetValueOrDefault(id.Value) ?? All().ModColors.GetValueOrDefault(id.Value);
 
     /// <summary>The voice with this id, or null when the creator doesn't list it.</summary>
     public static VoicePackInfo? Voice(VoicePackRef id) => Load().VoiceById.GetValueOrDefault(id.Value);
 
-    /// <summary>The creator's hairstyle or beard with this item, or null (a mod's item, or one the creator doesn't list).</summary>
-    public static LookItemInfo? Style(LookItemRef id) => Load().StyleById.GetValueOrDefault(id.Value);
+    /// <summary>The hairstyle or beard with this item: the creator's, or a mod's (<c>HairBlock</c>, <c>BeardBlock</c>). Null
+    /// for an item that is neither.</summary>
+    public static LookItemInfo? Style(LookItemRef id) =>
+        All().ModStyles.GetValueOrDefault(id.Value) ?? Load().StyleById.GetValueOrDefault(id.Value);
 
-    /// <summary>A preset by name: its <see cref="CharacterPresetRef.DisplayName"/> ("Preset 07", any case), its creator
-    /// number ("7", "07") or its id in hex ("0x8dda1c5c", "8dda1c5c"). Null when nothing matches.</summary>
+    /// <summary>A preset by name: its <see cref="CharacterPresetRef.DisplayName"/> ("Preset 07", a mod's "Tiefling"; any
+    /// case), a mod's block name ("my-mod:tiefling", or "tiefling"), its creator number ("7", "07") or its id in hex
+    /// ("0x8dda1c5c", "8dda1c5c"). Null when nothing matches.</summary>
     /// <param name="name">The name, number or id.</param>
-    public static CharacterPresetInfo? FindPreset(string name) => Find(Presets, name, static p => p.DisplayName, static p => p.Number, static p => p.Id.Value);
+    public static CharacterPresetInfo? FindPreset(string name) =>
+        Find(Presets, name, static p => p.DisplayName, static p => (p.Mod, p.Block), static p => p.Number, static p => p.Id.Value);
 
-    /// <summary>A colour by name in one of the creator's lists: its <see cref="CharacterColorRef.DisplayName"/> ("Skin 03",
-    /// any case), its number in the list ("3") or its id in hex. With <see cref="CharacterColorKind.Unknown"/> every colour
-    /// is searched by name and id. Null when nothing matches.</summary>
-    /// <param name="kind">The list.</param>
+    /// <summary>A colour by name in one of the lists: its <see cref="CharacterColorRef.DisplayName"/> ("Skin 03", a mod's
+    /// "Ember"; any case), a mod's block name ("my-mod:ember", or "ember"), its number in the creator's list ("3") or its id
+    /// in hex. With <see cref="CharacterColorKind.Unknown"/> every colour is searched by name and id. Null when nothing
+    /// matches.</summary>
+    /// <param name="kind">The list (<see cref="CharacterColorKind.Beard"/>: <see cref="BeardColors"/>).</param>
     /// <param name="name">The name, number or id.</param>
     public static CharacterColorInfo? FindColor(CharacterColorKind kind, string name) =>
-        Find(kind == CharacterColorKind.Unknown ? AllColors : Load().Colors(kind), name, static c => c.DisplayName,
-            c => kind == CharacterColorKind.Unknown ? 0 : c.Number, static c => c.Id.Value);
+        Find(kind == CharacterColorKind.Unknown ? AllColors : All().Colors(kind), name, static c => c.DisplayName,
+            static c => (c.Mod, c.Block), c => kind == CharacterColorKind.Unknown ? 0 : c.Number, static c => c.Id.Value);
 
-    /// <summary>The colour of a creator's list whose swatch (<see cref="CharacterColorInfo.Swatch"/>) is closest to
-    /// <paramref name="color"/> (alpha ignored; ties go to the earlier one). Hair colours without a gradient are skipped
-    /// (the game cannot draw them). Kiln draws a free hair or beard colour (<see cref="VisualSlot.Hair"/>) with this one's
-    /// gradient. Null when the list is empty.</summary>
-    /// <param name="kind">The list (<see cref="CharacterColorKind.Unknown"/>: every colour).</param>
+    /// <summary>The game's colour of a creator's list whose swatch (<see cref="CharacterColorInfo.Swatch"/>) is closest to
+    /// <paramref name="color"/> (alpha ignored; ties go to the earlier one); mods' colours are not in the running. Hair
+    /// colours without a gradient are skipped (the game cannot draw them). What the game's bytes take for a mod's colour
+    /// without a <c>Base</c>, and the game colour whose gradient draws a free hair or beard colour
+    /// (<see cref="VisualSlot.Hair"/>; Kiln makes no gradients of its own yet). Null when the list is empty.</summary>
+    /// <param name="kind">The list (<see cref="CharacterColorKind.Unknown"/>: every colour; <see cref="CharacterColorKind.Beard"/>:
+    /// the hair colours).</param>
     /// <param name="color">The colour asked for.</param>
     public static CharacterColorInfo? Nearest(CharacterColorKind kind, Color color)
     {
-        var list = kind == CharacterColorKind.Unknown ? AllColors : Load().Colors(kind);
+        if (kind == CharacterColorKind.Beard) kind = CharacterColorKind.Hair;
+        var list = kind == CharacterColorKind.Unknown ? Load().AllColors : Load().Colors(kind);
         CharacterColorInfo? best = null;
         var bestDistance = long.MaxValue;
         foreach (var c in list)
@@ -309,16 +427,17 @@ public static class CharacterCatalog
 
     /// <summary>A voice by name ("Voice 04", any case), number or id in hex. Null when nothing matches.</summary>
     /// <param name="name">The name, number or id.</param>
-    public static VoicePackInfo? FindVoice(string name) => Find(Voices, name, static v => v.DisplayName, static v => v.Number, static v => v.Id.Value);
+    public static VoicePackInfo? FindVoice(string name) =>
+        Find(Voices, name, static v => v.DisplayName, static _ => (null, null), static v => v.Number, static v => v.Id.Value);
 
-    /// <summary>A hairstyle or beard by name ("Hair: Pony Bun" or "Pony Bun", any case), number in its list or item id in
-    /// hex. Null when nothing matches.</summary>
+    /// <summary>A hairstyle or beard by name ("Hair: Pony Bun" or "Pony Bun", a mod's item name; any case), a mod's block name
+    /// ("my-mod:braids", or "braids"), number in the creator's list or item id in hex. Null when nothing matches.</summary>
     /// <param name="kind">Hairstyles or beards.</param>
     /// <param name="name">The name, number or id.</param>
     public static LookItemInfo? FindStyle(LookItemKind kind, string name)
     {
-        var list = Load().Styles(kind);
-        if (Find(list, name, static s => s.DisplayName, static s => s.Number, static s => s.Id.Value) is { } hit) return hit;
+        var list = All().Styles(kind);
+        if (Find(list, name, static s => s.DisplayName, static s => (s.Mod, s.Block), static s => s.Number, static s => s.Id.Value) is { } hit) return hit;
         var key = name?.Trim() ?? "";
         foreach (var s in list)
         {
@@ -329,13 +448,22 @@ public static class CharacterCatalog
         return null;
     }
 
-    private static T? Find<T>(IReadOnlyList<T> list, string? name, Func<T, string> display, Func<T, int> number, Func<T, uint> id)
+    private static T? Find<T>(IReadOnlyList<T> list, string? name, Func<T, string> display, Func<T, (string? Mod, string? Block)> block,
+        Func<T, int> number, Func<T, uint> id)
         where T : class
     {
         var key = name?.Trim();
         if (string.IsNullOrEmpty(key)) return null;
         foreach (var x in list)
             if (string.Equals(display(x), key, StringComparison.OrdinalIgnoreCase)) return x;
+        // a mod's block: "mod:block", or the block name alone (the first mod's, in load order)
+        var colon = key.IndexOf(':');
+        foreach (var x in list)
+        {
+            if (block(x) is not { Mod: { } m, Block: { } b }) continue;
+            if (colon > 0 ? string.Equals(m, key[..colon], StringComparison.OrdinalIgnoreCase) && string.Equals(b, key[(colon + 1)..], StringComparison.OrdinalIgnoreCase)
+                          : string.Equals(b, key, StringComparison.OrdinalIgnoreCase)) return x;
+        }
         if (int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0)
             foreach (var x in list)
                 if (number(x) == n) return x;
@@ -352,6 +480,7 @@ public static class CharacterCatalog
     {
         if (id.IsNone) return "No preset";
         var p = Loaded().PresetById.GetValueOrDefault(id.Value);
+        if (p is null && ModLooks.Preset(id.Value) is { } mp) return ModName(mp.Name, mp.Block);
         return p is { Number: > 0 } ? $"Preset {p.Number:00}" : $"Preset {LookApi.Hex(id.Value)}";
     }
 
@@ -359,6 +488,7 @@ public static class CharacterCatalog
     {
         if (id.IsNone) return "No colour";
         var c = Loaded().ColorById.GetValueOrDefault(id.Value);
+        if (c is null && ModLooks.Color(id.Value) is { } mc) return ModName(mc.Name, mc.Block);
         return c is null || c.Number == 0 ? $"Colour {LookApi.Hex(id.Value)}" : c.Kind switch
         {
             CharacterColorKind.Skin => $"Skin {c.Number:00}",
@@ -368,6 +498,8 @@ public static class CharacterCatalog
             _ => $"Colour {LookApi.Hex(id.Value)}",
         };
     }
+
+    private static string ModName(string name, string block) => string.IsNullOrWhiteSpace(name) ? block : name;
 
     internal static string NameOf(VoicePackRef id)
     {
@@ -382,6 +514,101 @@ public static class CharacterCatalog
         var debugName = Loaded().StyleDebugNames.GetValueOrDefault(id.Value);
         var name = DisplayNames.Item(id.Value, debugName).Name;
         return string.IsNullOrEmpty(name) ? $"Item {LookApi.Hex(id.Value)}" : name;
+    }
+
+    // ---- the game's entries and the mods' ----
+
+    /// <summary>The game's lists with the mods' entries after them, rebuilt when either changes.</summary>
+    private sealed class Combined
+    {
+        internal required LookCatalogData Data;
+        internal int Version;
+        internal CharacterPresetInfo[] Presets = [];
+        internal CharacterColorInfo[] AllColors = [];
+        internal readonly Dictionary<CharacterColorKind, CharacterColorInfo[]> ColorLists = [];
+        internal readonly Dictionary<LookItemKind, LookItemInfo[]> StyleLists = [];
+        internal readonly Dictionary<uint, CharacterPresetInfo> ModPresets = [];
+        internal readonly Dictionary<uint, CharacterColorInfo> ModColors = [];
+        internal readonly Dictionary<uint, LookItemInfo> ModStyles = [];
+
+        internal IReadOnlyList<CharacterColorInfo> Colors(CharacterColorKind kind) => ColorLists.GetValueOrDefault(kind) ?? [];
+        internal IReadOnlyList<LookItemInfo> Styles(LookItemKind kind) => StyleLists.GetValueOrDefault(kind) ?? [];
+    }
+
+    private static volatile Combined? _all;
+
+    private static Combined All()
+    {
+        var d = Load();
+        var c = _all;
+        if (c is not null && ReferenceEquals(c.Data, d) && c.Version == ModLooks.Version) return c;
+        var (colors, presets, styles, version) = ModLooks.Snapshot();
+        c = new Combined { Data = d, Version = version };
+        foreach (var p in presets) c.ModPresets[p.Id] = new CharacterPresetInfo(p);
+        foreach (var x in colors) c.ModColors[x.Id] = new CharacterColorInfo(x);
+        foreach (var s in styles) c.ModStyles[s.Item] = new LookItemInfo(s);
+        c.Presets = [.. d.Presets, .. c.ModPresets.Values];
+        c.AllColors = [.. d.AllColors, .. c.ModColors.Values];
+        foreach (var k in new[] { CharacterColorKind.Skin, CharacterColorKind.Hair, CharacterColorKind.Eyes, CharacterColorKind.EyeBrows })
+            c.ColorLists[k] = [.. d.Colors(k), .. c.ModColors.Values.Where(m => m.Kind == k)];
+        c.ColorLists[CharacterColorKind.Beard] =
+            [.. d.Colors(CharacterColorKind.Hair), .. c.ModColors.Values.Where(m => m.Kind is CharacterColorKind.Hair or CharacterColorKind.Beard)];
+        // a client's lists hold the mods' styles too (kiln.content's barber lists): they are listed as the mods'
+        foreach (var k in new[] { LookItemKind.Hair, LookItemKind.Beard })
+            c.StyleLists[k] = [.. d.Styles(k).Where(g => !c.ModStyles.ContainsKey(g.Id.Value)), .. c.ModStyles.Values.Where(m => m.Kind == k)];
+        _all = c;
+        return c;
+    }
+
+    /// <summary>The list <see cref="FindColor"/> searches for a kind.</summary>
+    internal static IReadOnlyList<CharacterColorInfo> FindColorList(CharacterColorKind kind) =>
+        kind == CharacterColorKind.Unknown ? AllColors : All().Colors(kind);
+
+    /// <summary>A preset of the game's own (not a mod's, not unknown).</summary>
+    internal static bool IsGamePreset(CharacterPresetRef id) => !id.IsNone && Load().PresetById.ContainsKey(id.Value);
+
+    /// <summary>A colour preset of the game's own.</summary>
+    internal static bool IsGameColor(CharacterColorRef id) => !id.IsNone && Load().ColorById.ContainsKey(id.Value);
+
+    /// <summary>A voice the creator lists.</summary>
+    internal static bool IsGameVoice(VoicePackRef id) => !id.IsNone && Load().VoiceById.ContainsKey(id.Value);
+
+    /// <summary>A game colour by name in one of the creator's lists (no mod's): as <see cref="FindColor"/>.</summary>
+    internal static CharacterColorInfo? FindGameColor(CharacterColorKind kind, string name)
+    {
+        if (kind == CharacterColorKind.Beard) kind = CharacterColorKind.Hair;
+        var list = kind == CharacterColorKind.Unknown ? Load().AllColors : Load().Colors(kind);
+        return Find(list, name, static c => c.DisplayName, static _ => (null, null), c => kind == CharacterColorKind.Unknown ? 0 : c.Number,
+            static c => c.Id.Value);
+    }
+
+    /// <summary>A game preset by name (no mod's): as <see cref="FindPreset"/>.</summary>
+    internal static CharacterPresetInfo? FindGamePreset(string name) =>
+        Find(Load().Presets, name, static p => p.DisplayName, static _ => (null, null), static p => p.Number, static p => p.Id.Value);
+
+    /// <summary>A game style by name (no mod's): as <see cref="FindStyle"/>, or the item's debug name ("VC_Hair_04_01_pixie").</summary>
+    internal static LookItemInfo? FindGameStyle(LookItemKind kind, string name)
+    {
+        var d = Load();
+        var list = d.Styles(kind).Where(s => IsGameStyle(s.Id)).ToArray();
+        if (Find(list, name, static s => s.DisplayName, static _ => (null, null), static s => s.Number, static s => s.Id.Value) is { } hit) return hit;
+        var key = name?.Trim() ?? "";
+        foreach (var s in list)
+        {
+            if (d.StyleDebugNames.TryGetValue(s.Id.Value, out var dn) && string.Equals(dn, key, StringComparison.OrdinalIgnoreCase)) return s;
+            var n = s.DisplayName;
+            var colon = n.IndexOf(": ", StringComparison.Ordinal);
+            if (colon > 0 && string.Equals(n[(colon + 2)..], key, StringComparison.OrdinalIgnoreCase)) return s;
+        }
+        return null;
+    }
+
+    /// <summary>The game style with this item debug name ("VC_Hair_04_01_pixie"), from what is loaded; null when none.</summary>
+    internal static LookItemRef? GameStyleNamed(string debugName)
+    {
+        foreach (var (id, dn) in Loaded().StyleDebugNames)
+            if (string.Equals(dn, debugName, StringComparison.OrdinalIgnoreCase) && IsGameStyle(new LookItemRef(id))) return new LookItemRef(id);
+        return null;
     }
 
     // ---- loading ----
@@ -460,6 +687,7 @@ public static class CharacterCatalog
         lock (Gate)
         {
             _data = null;
+            _all = null;
             _shippedStyles = null;
             _liveDone = false;
             LiveRows = CharacterCatalogLive.Read;
