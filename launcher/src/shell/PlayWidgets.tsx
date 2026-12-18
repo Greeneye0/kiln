@@ -399,8 +399,12 @@ function useFitSize(rootRef: RefObject<HTMLElement>, active: boolean): WidgetSiz
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     ro?.observe(card);
     card.querySelectorAll(".k-d6-hero, .k-d6-arch, .k-arch-frame").forEach((n) => ro?.observe(n));
+    // the game picker comes and goes inside the hero without resizing anything (a second install added from Play's own
+    // menu): look again then, or the plaque (above the hero) would cover the picker until the next resize
+    const mo = typeof MutationObserver === "function" ? new MutationObserver(measure) : null;
+    card.querySelectorAll(".k-d6-hero").forEach((n) => mo?.observe(n, { childList: true }));
     window.addEventListener("resize", measure);
-    return () => { ro?.disconnect(); window.removeEventListener("resize", measure); };
+    return () => { ro?.disconnect(); mo?.disconnect(); window.removeEventListener("resize", measure); };
   }, [active]);
   return size;
 }

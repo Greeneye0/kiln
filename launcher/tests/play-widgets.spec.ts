@@ -266,3 +266,24 @@ test("short and narrow windows: compact or out of the way, never over the arch",
     await shot(page, `play-widgets-${size.width}x${size.height}-${fit}`);
   }
 });
+
+test("a game picker that turns up over the arch (a second install added from Play) is never covered", async ({ page }) => {
+  await open(page);
+  await setFeed(page, { latest });
+  await expect(widgets(page)).toBeVisible();
+  // the picker as PlayPage draws it for two installs (absolute at the hero's top right), added without any resize
+  await page.locator(".k-d6-command .k-d6-hero").evaluate((hero) => {
+    const pick = document.createElement("div");
+    pick.className = "k-d6-install-pick";
+    pick.innerHTML = "<select aria-label=\"Game\"><option>a</option><option>b</option></select>";
+    hero.prepend(pick);
+  });
+  const pick = page.locator(".k-d6-command .k-d6-install-pick");
+  await expect.poll(async () => {
+    const w = widgets(page);
+    if (await w.isHidden()) return true;
+    const a = (await w.boundingBox())!;
+    const b = (await pick.boundingBox())!;
+    return a.y + a.height <= b.y;
+  }).toBe(true);
+});
