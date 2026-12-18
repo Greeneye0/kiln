@@ -163,7 +163,7 @@ internal static unsafe class CharacterEditorRuntime
                                 break;
                             case EditorTilesRow tr:
                                 nr.Kind = CharacterEditorNative.RowTiles;
-                                nr.Columns = (uint)Math.Clamp(tr.Columns, 1, 8);
+                                nr.Columns = (uint)Math.Clamp(tr.Columns, 1, 10);  // native draws 1..10 tile columns
                                 nr.TileAspect = tr.TileAspect;
                                 nr.SelectedIndex = tr.SelectedIndex;
                                 if (tr.Tiles.Count > 0)

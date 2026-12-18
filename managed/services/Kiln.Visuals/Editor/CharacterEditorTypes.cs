@@ -189,7 +189,8 @@ public abstract record EditorRow(string Id, string Label, bool Disabled = false)
 public sealed record EditorLabelRow(string Id, string Text, Color? Color = null, bool Small = false)
     : EditorRow(Id, Text, Disabled: false);
 
-/// <summary>A grid of clickable colour swatches drawn with native UI rectangles. Since 0.2.0-dev.33 (experimental).</summary>
+/// <summary>A grid of clickable colour swatches drawn with native UI rectangles; <c>Columns</c> is clamped to 1..16. Since
+/// 0.2.0-dev.33 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorSwatchesRow(
     string Id,
@@ -200,8 +201,8 @@ public sealed record EditorSwatchesRow(
     Action<int>? OnSelect = null,
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
-/// <summary>A grid of clickable visual tiles (optional RGBA image, colour fallback, and caption). Since 0.2.0-dev.33
-/// (experimental).</summary>
+/// <summary>A grid of clickable visual tiles (optional RGBA image, colour fallback, and caption); <c>Columns</c> is
+/// clamped to 1..10 and <c>TileAspect</c> (tile height, 1 = 72 px) to 0.4..2.5. Since 0.2.0-dev.33 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorTilesRow(
     string Id,

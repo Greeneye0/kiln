@@ -92,6 +92,8 @@ if (CharacterEditor.NativeTabsAvailable)
 - Disposing the returned `IDisposable` handle, calling `RemoveTab` / `ClearTabs`, or unloading the mod automatically
   removes the mod's tabs and releases its uploaded `EditorImage` assets.
 - `EditorTab.Camera` frames the 3D preview (`FullBody`, `Head`, or `Eyes`) while that tab is selected.
+- Grid sizes: `EditorSwatchesRow.Columns` is clamped to 1..16 (default 8), `EditorTilesRow.Columns` to 1..10 (default 4)
+  and `EditorTilesRow.TileAspect` (tile height, 1 = 72 px) to 0.4..2.5.
 - `EditorTile.Image` and `EditorTab.IconImage` upload RGBA8 pixels lazily through the native UI image pool; while an
   image is uploading or unavailable, the game falls back cleanly to `EditorTile.Color` or `EditorTab.Icon`.
 
