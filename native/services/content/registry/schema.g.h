@@ -83,7 +83,7 @@ inline constexpr Registry kRegistries[] = {
     {22, "spawns", "0.1.0", true, false, "", true, 436, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
     {45, "movement", "0.1.0", true, false, "", true, 446, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
     {46, "difficultyPresets", "0.1.0", true, false, "", true, 460, 39, 4096u, "Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.", "The game must be able to find each named preset when a server starts or a world session is established."},
-    {47, "difficultyUi", "0.2.0", true, false, "", true, 499, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed (an empty list is an edit of its steps)."},
+    {47, "difficultyUi", "0.2.0", true, false, "", true, 499, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed, and its list keeps one step at least."},
     {48, "fog", "0.1.0", true, false, "", true, 528, 17, 4096u, "The game has one fog setting: a mod changes its values, it cannot add another.", "The game's renderer needs its fog setting: it cannot be removed."},
     {49, "mapZoom", "0.1.0", true, false, "", true, 545, 2, 4096u, "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.", "The map needs its zoom levels: they cannot be removed."},
     {50, "intro", "0.1.0", true, false, "", true, 547, 4, 4096u, "The game has one start-up sequence: a mod changes its timing, it cannot add another.", "The game plays its start-up sequence at every start: it cannot be removed."},
@@ -646,6 +646,47 @@ inline constexpr Field kFields[] = {
     {0x00330001u, "mapMarkerLooks", "fastTravelAction", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x00350001u, "knowledge", "skillPoints", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x00350002u, "knowledge", "kind", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "shroudRoot|elixirWell", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+};
+
+// The fewest values a list takes where its schema says so (minItems; 0.2.0-dev.33.17: a difficultyUi slider needs a step,
+// docs/re/world-settings.md): the stage refuses an edit that leaves fewer (ir.cpp, compose.cpp) and the boot writer never
+// writes fewer (boot_bridge.cpp). Every other list may be empty. The last row is empty (id 0).
+struct ListMin {
+    uint32_t id;           // the field's id (kFields)
+    uint32_t min_items;    // at least this many values
+};
+
+inline constexpr ListMin kListMins[] = {
+    {0x002f0001u, 1u},
+    {0x002f0002u, 1u},
+    {0x002f0003u, 1u},
+    {0x002f0004u, 1u},
+    {0x002f0005u, 1u},
+    {0x002f0006u, 1u},
+    {0x002f0007u, 1u},
+    {0x002f0008u, 1u},
+    {0x002f0009u, 1u},
+    {0x002f000au, 1u},
+    {0x002f000bu, 1u},
+    {0x002f000cu, 1u},
+    {0x002f000du, 1u},
+    {0x002f000eu, 1u},
+    {0x002f000fu, 1u},
+    {0x002f0010u, 1u},
+    {0x002f0011u, 1u},
+    {0x002f0012u, 1u},
+    {0x002f0013u, 1u},
+    {0x002f0014u, 1u},
+    {0x002f0015u, 1u},
+    {0x002f0016u, 1u},
+    {0x002f0017u, 1u},
+    {0x002f0018u, 1u},
+    {0x002f0019u, 1u},
+    {0x002f001au, 1u},
+    {0x002f001bu, 1u},
+    {0x002f001cu, 1u},
+    {0x002f001du, 1u},
+    {0u, 0u},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest

@@ -42,8 +42,8 @@ running schema has is never renamed. A glob selector is not renamed. An edit tha
 its new one, is refused (which value it meant is unknown). kiln.log (`registry: migrated ...`) and registry.json
 `migrated` name every rename of a start's edits (a live change's: kiln.log, `registry (live): migrated ...`); a name no migration knows is refused as before ("items has no field ..."). C# mods name fields
 through the generated properties of the Kiln.Registry they run with, so their edits always carry the running names. The
-first breaking step is difficultyUi 0.2.0 (0.2.0-dev.33.17): its lists hold at most 32 steps, the game's own limit (a narrower
-contract); it renames nothing, so its migration (`difficultyUi-0.1.0-0.2.0.json`) is empty and Kiln ships no migration rows. Every
+first breaking step is difficultyUi 0.2.0 (0.2.0-dev.33.17): its lists hold 1 to 32 steps, the game's own limit (a narrower
+contract: a longer list crashed Detailed Settings, an empty one was never a working slider); it renames nothing, so its migration (`difficultyUi-0.1.0-0.2.0.json`) is empty and Kiln ships no migration rows. Every
 other schema is 0.1.x (balance 0.1.1 widened a range).
 
 **Other names** (since 0.2.0-dev.32.1, EMBER Q2). A schema may give a field another name (`"aliases"`): `balance.playerLevelMax`

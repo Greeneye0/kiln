@@ -533,6 +533,67 @@ int main() {
         bool said = false;
         for (const Refusal& r : x.refused) said = said || (r.mod == "more-steps" && r.reason.find("enemyDamage would hold 33 values; it holds at most 32") != std::string::npos);
         CHECK(said);
+
+        // and at least 1 (minItems, 0.2.0-dev.33.17 review: an empty slider draws nothing and its keys read a step past the list,
+        // docs/re/world-settings.md): an empty replace, "op" [] or {"set": []} is refused when it is read; a clear is read, and a
+        // list that is still empty after every stage loses the edits that emptied it, newest first (a clear and the appends
+        // that fill it again are one change, as C#'s Clear() then Append() makes it); one step is taken
+        size_t floored = 0;
+        for (const auto& [name, f] : ui->fields) floored += f.min_items == 1;
+        CHECK(floored == 29);
+        std::vector<Refusal> rf3;
+        ModInput emptied;
+        emptied.id = "empty-steps";
+        emptied.batches.push_back(batch(s, "empty-steps", "alter",
+                                        "[" + edit("enemyDamage", R"("list": "clear")") + ", " + edit("enemyHealth", R"("list": {"clear": true})") + ", " +
+                                            edit("enemyStamina", R"("list": {"replace": []})") + ", " + edit("bossHealth", R"("op": [])") + ", " +
+                                            edit("bossDamage", R"("op": {"set": []})") + ", " + edit("dayTime", R"("list": {"replace": [30]})") + ", " +
+                                            edit("nightTime", R"("list": "clear")") + ", " + edit("nightTime", R"("list": {"append": [5, 10]})") + "]",
+                                        &rf3));
+        const Batch& empty = emptied.batches[0];
+        CHECK(empty.edits.size() == 5 && empty.edits[2].field == "dayTime" && empty.edits[2].list_values.size() == 1);
+        CHECK(rf3.size() == 3);
+        CHECK(refused_with(rf3, 2, "difficultyUi.enemyStamina holds at least 1 value, not 0"));
+        CHECK(refused_with(rf3, 3, "bossHealth: at least 1 value, not 0"));
+        CHECK(refused_with(rf3, 4, "bossDamage: at least 1 value, not 0"));
+        const Result z = compose(s, bm, {}, {emptied});
+        auto size_of = [](const Result& r, const char* f) {
+            const FieldOutcome* o = field(r, "difficultyUi", "game:difficulty_ui", f);
+            return o ? o->result.list.size() : size_t{30};  // untouched: the game's 30
+        };
+        CHECK(size_of(z, "enemyDamage") == 30 && size_of(z, "enemyHealth") == 30);  // the clears are refused: the game's lists stay
+        CHECK(size_of(z, "dayTime") == 1 && size_of(z, "nightTime") == 2);           // one step; a clear and its appends compose
+        size_t left = 0;
+        for (const Refusal& r : z.refused)
+            left += r.mod == "empty-steps" && r.reason.find("would be left with 0 values; it holds at least 1; this edit was not applied") != std::string::npos;
+        CHECK(left == 2 && refused_with(z.refused, 0, "difficultyUi.enemyDamage would be left with 0 values") &&
+              refused_with(z.refused, 1, "difficultyUi.enemyHealth would be left with 0 values"));
+        // another mod's list stays when a later one would empty it: only the later edit is refused
+        ModInput first, later;
+        first.id = "two-steps";
+        first.code = [](Stage st, const View&, Batch* out) {
+            if (st != Stage::Alter) return;
+            Edit e;
+            e.registry = "difficultyUi", e.select.id = "game:difficulty_ui", e.field = "enemyStamina", e.list = ListOp::Replace;
+            e.list_values = {Value::number(1), Value::number(2)};
+            out->edits.push_back(e);
+        };
+        later.id = "no-steps";  // a code batch (never read from JSON): its clear meets the floor when the stages are done
+        later.code = [](Stage st, const View&, Batch* out) {
+            if (st != Stage::Alter) return;
+            Edit e;
+            e.registry = "difficultyUi", e.select.id = "game:difficulty_ui", e.field = "enemyStamina", e.list = ListOp::Clear;
+            out->edits.push_back(e);
+        };
+        const Result y = compose(s, bm, {}, {first, later});
+        const FieldOutcome* st = field(y, "difficultyUi", "game:difficulty_ui", "enemyStamina");
+        CHECK(st && st->result.list.size() == 2 && st->winner == "two-steps" && st->chain.size() == 1);
+        bool kept = false;
+        for (const Refusal& r : y.refused) kept = kept || (r.mod == "no-steps" && r.reason.find("enemyStamina would be left with 0 values; it holds at least 1") != std::string::npos);
+        CHECK(kept);
+        // alone, the same clear leaves the game's list
+        const Result y2 = compose(s, bm, {}, {later});
+        CHECK(size_of(y2, "enemyStamina") == 30);
     }
     std::printf("registry-generated-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

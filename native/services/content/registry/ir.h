@@ -58,6 +58,7 @@ struct FieldSpec {
     FieldType element = FieldType::Int;  // a list's elements
     std::optional<double> min, max;      // the range of a number (of a list's numbers)
     size_t max_items = 0;                // a list: at most this many (0 = no limit)
+    size_t min_items = 0;                // a list: at least this many (0: it may be empty; the schema's minItems, gen::kListMins)
     std::vector<std::string> enum_values;
     bool read_only = false;
     Applies applies = Applies::Restart;

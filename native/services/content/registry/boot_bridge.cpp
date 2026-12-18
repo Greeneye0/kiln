@@ -81,6 +81,8 @@ bool resize_list(const std::string& type_name, gd::Root root_kind, const map::Re
     // stage refuses a longer list first (ir.cpp, compose.cpp), and nothing reaches the game's bytes past it whatever the path
     if (f.max_items && v.list.size() > f.max_items)
         return *why = f.name + ": at most " + std::to_string(f.max_items) + " values, not " + std::to_string(v.list.size()), false;
+    if (v.list.size() < f.min_items)  // minItems: difficultyUi's slider needs a step (an empty one draws nothing, its keys read past it)
+        return *why = f.name + ": at least " + std::to_string(f.min_items) + (f.min_items == 1 ? " value" : " values") + ", not " + std::to_string(v.list.size()), false;
     std::vector<uint8_t> out(v.list.size() * es, 0);
     std::vector<char> taken(count, 0);
     const Field none{};

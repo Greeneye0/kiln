@@ -7,7 +7,7 @@
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "side": "client",
-  "doc": "The steps of the world settings menu's sliders on this player's game: for each difficulty setting the menu offers as a slider, the ordered list of numbers it lets a player choose from when a world is created or its settings are changed. Twenty-nine lists, each in the menu's own order (some run from high to low); the day, night and starving lists are in minutes as the menu shows them, the others are the factors (or Flame levels) it shows. A list may be longer or shorter than the game's, up to 32 steps: the menu copies each list into a list of 32 places with no way to grow, and the game closes to the desktop when the world settings' Detailed Settings opens with a longer one (since 0.2.0-dev.33.17 Kiln refuses an edit that would make a list longer, schema 0.2.0). Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. An edit changes what the menu offers on that player's game only: not the world's settings, their bounds (the difficulty registry) or the named presets (difficultyPresets). Not checked in a real game yet. Since 0.2.0-dev.32.2.",
+  "doc": "The steps of the world settings menu's sliders on this player's game: for each difficulty setting the menu offers as a slider, the ordered list of numbers it lets a player choose from when a world is created or its settings are changed. Twenty-nine lists, each in the menu's own order (some run from high to low); the day, night and starving lists are in minutes as the menu shows them, the others are the factors (or Flame levels) it shows. A list may be longer or shorter than the game's, 1 to 32 steps: the menu copies each list into a list of 32 places with no way to grow, and the game closes to the desktop when the world settings' Detailed Settings opens with a longer one; an empty list draws no slider and lets its keys pick a value from outside the list (since 0.2.0-dev.33.17 Kiln refuses an edit that would leave a list longer or empty, schema 0.2.0). Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. An edit changes what the menu offers on that player's game only: not the world's settings, their bounds (the difficulty registry) or the named presets (difficultyPresets). Not checked in a real game yet. Since 0.2.0-dev.32.2.",
   "ids": {
     "game": "game:difficulty_ui",
     "mod": "(none: one entry)",
@@ -23,6 +23,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -36,6 +37,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -49,6 +51,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -62,6 +65,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -75,6 +79,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -88,6 +93,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -101,6 +107,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -114,6 +121,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -127,6 +135,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -140,6 +149,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -153,6 +163,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -166,6 +177,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -179,6 +191,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -192,6 +205,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -205,6 +219,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -218,6 +233,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -232,6 +248,7 @@
         "max": 3.4028234663852886e+38,
         "unit": "min"
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -246,6 +263,7 @@
         "max": 3.4028234663852886e+38,
         "unit": "min"
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -259,6 +277,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -272,6 +291,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -285,6 +305,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -298,6 +319,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -311,6 +333,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -324,6 +347,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -337,6 +361,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -350,6 +375,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -364,6 +390,7 @@
         "max": 3.4028234663852886e+38,
         "unit": "min"
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -377,6 +404,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -390,6 +418,7 @@
         "min": -3.4028234663852886e+38,
         "max": 3.4028234663852886e+38
       },
+      "minItems": 1,
       "maxItems": 32,
       "applies": "restart",
       "ops": "list",
@@ -401,7 +430,7 @@
     "add": false,
     "addDoc": "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.",
     "remove": false,
-    "removeDoc": "The menu reads every slider's steps: one cannot be removed (an empty list is an edit of its steps)."
+    "removeDoc": "The menu reads every slider's steps: one cannot be removed, and its list keeps one step at least."
   },
   "raw": "allowed"
 }

@@ -414,15 +414,20 @@ So the limit is **32 steps per list, each list on its own** (no limit on all lis
 Settings opens. The game's own lists hold at most 17 (bossDamage). **Proven on every client build Kiln maps difficultyUi on**
 (26430625, 27054636, 27063612, 27093864, 27234833, 27410447; and 26404966, which has no regmap record) by
 `native/services/content/tests/difficulty_ui_steps_sigdb_test.py`, which finds this chain on each build from its reflection and
-code (no fixed addresses). Kiln 0.2.0-dev.33.17 holds difficultyUi's lists to it (schema 0.2.0, `maxItems` 32): a longer list is
-refused with one kiln.log line, and the slider keeps the list below.
+code (no fixed addresses). Kiln 0.2.0-dev.33.17 holds difficultyUi's lists to it (schema 0.2.0, `maxItems` 32, `minItems` 1): a
+longer or empty list is refused with one kiln.log line, and the slider keeps the list below.
 
 **Not done (inferred unsound):** giving the array an allocator so longer lists work. The config is copied (`0xb2a950`, `0xb42770`)
 and freed through that word in code Kiln does not own, with no runtime proof of the allocator's lifetime; Kiln's altar UI guard
 (`altar_ui_guard.cpp`) refuses past the same kind of inline storage rather than adding one.
 
-**Unproven:** an empty list or a list of one step: the helper copies 0 or 1 values, but what the slider does with them has not been
-seen in a game. Lists of 2 to 32 steps are the shape the game itself uses.
+**Proven (static, 27410447):** the slider (`0xcb71b0`, called by the item function `0xadd130` with the config at item `+0xce0`)
+guards one step: it divides by count-1 only after `comiss xmm14, xmm10` / `jbe` at `0xcb7d40` (count-1 above 0), so a list of one
+step is drawn with nothing to step to. It does not guard no steps: the find-index loop (`0xcb7a1d`) is skipped, and the "next
+step" key test at `0xcb7b4d` compares index 0 with count-1 unsigned (`dec rax` / `cmp r15, rax` / `jae`), which for count 0 is
+the largest value, so a focused slider's right key (keyboard or gamepad) reads `steps[1]`, a float past the list in the inline
+storage, into the setting. Kiln 0.2.0-dev.33.17 refuses an edit that would leave a list empty (schema `minItems` 1, kiln.log line).
+**Unproven:** either shape in a game. Lists of 2 to 32 steps are the shape the game itself uses.
 
 #### UI units and separate preset copies
 

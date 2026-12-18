@@ -619,7 +619,7 @@ def check_aliases(reg):
 
 
 FIELD_KEYS = {"type", "doc", "applies", "ops", "readOnly", "min", "max", "unit", "values", "registry", "fields", "of",
-              "maxItems", "formula", "side", "since", "typeName", "optional", "fixedLength", "lengthField", "lengthOffset", "joinedClient",
+              "maxItems", "minItems", "formula", "side", "since", "typeName", "optional", "fixedLength", "lengthField", "lengthOffset", "joinedClient",
               "nullValue", "csName", "keys", "tier", "addsKeys", "modAttributeKeys",
               # instance registries (the Gate, DESIGN 2.1)
               "holds", "cadence", "holdLimit", "save", "replicates", "state", "reason", "transactional"}
@@ -919,7 +919,7 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known, side
                 errors.append(f"{q}: addsKeys is true or false")
             if "modAttributeKeys" in spec and not isinstance(spec["modAttributeKeys"], bool):
                 errors.append(f"{q}: modAttributeKeys is true or false")
-            for k in ("min", "max", "values", "unit", "registry", "of", "fields", "formula", "maxItems", "typeName"):
+            for k in ("min", "max", "values", "unit", "registry", "of", "fields", "formula", "maxItems", "minItems", "typeName"):
                 if k in spec:
                     errors.append(f"{q}: {k} is not for a map (each key's value is the game's own kind, checked per entry)")
             ops = check_ops(q, spec, t, ro, errors)
@@ -970,7 +970,11 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known, side
                 check_scalar(q + "[]", of, errors, known)
                 if of["type"] in ("enum", "flags"):
                     row.enum_type = of.get("typeName") or reg.type_name + pascal(key) + "Value"
-            check_range(q, {"maxItems": spec.get("maxItems")}, errors, "maxItems")
+            check_range(q, {"maxItems": spec.get("maxItems"), "minItems": spec.get("minItems")}, errors, "maxItems", "minItems")
+            if spec.get("minItems") is not None and (ops != "list" or spec.get("fixedLength") or spec.get("lengthField")):
+                errors.append(f"{q}: minItems is for a list of ops list (a list that clear, remove and replace change)")
+            if isinstance(spec.get("minItems"), int) and isinstance(spec.get("maxItems"), int) and spec["minItems"] > spec["maxItems"]:
+                errors.append(f"{q}: minItems {spec['minItems']} is above maxItems {spec['maxItems']}")
             reg.rows.append(row)
             if of["type"] == "struct":
                 walk(reg, of.get("fields"), path + "[].", a, path, ro, errors, known, element_side, element_joined)
@@ -1139,7 +1143,7 @@ def contract(row):
         c["values"] = list(el.get("values", []))
     if s.get("optional"):
         c["optional"] = True
-    for k in ("maxItems", "fixedLength", "lengthField", "lengthOffset"):
+    for k in ("maxItems", "minItems", "fixedLength", "lengthField", "lengthOffset"):
         if s.get(k) is not None:
             c[k] = s[k]
     if row.kind == "map":  # dev.32 R2d: its keys and tier are its contract (another keys or tier is a breaking change)
@@ -1149,7 +1153,7 @@ def contract(row):
     return c
 
 
-CONTRACT_KEYS = ("kind", "applies", "ops", "readOnly", "element", "min", "max", "values", "optional", "maxItems",
+CONTRACT_KEYS = ("kind", "applies", "ops", "readOnly", "element", "min", "max", "values", "optional", "maxItems", "minItems",
                  "fixedLength", "lengthField", "lengthOffset", "keys", "tier", "addsKeys", "side", "joinedClient")
 # The signature half of a function's contract (since gameFunctions 0.1.8): what generated bindings and taps depend on.
 # Any change to one of these is breaking; a lock written before they were recorded takes them as an addition.
@@ -1247,6 +1251,8 @@ def contract_change(old, new):
             add.append(f"max {a} -> {b}")
         elif k == "maxItems" and a is not None and b is not None and b > a:
             add.append(f"maxItems {a} -> {b}")
+        elif k == "minItems" and a is not None and (b is None or b < a):
+            add.append(f"minItems {a} -> {b}")
         elif k == "values" and a is not None and b is not None and b[:len(a)] == a:
             add.append(f"values + {', '.join(b[len(a):])}")
         elif k == "applies" and a in APPLIES_RANK and b in APPLIES_RANK and APPLIES_RANK[b] < APPLIES_RANK[a]:
@@ -1480,7 +1486,8 @@ def type_text(row):
         if s.get("lengthField"):
             off = int(s.get("lengthOffset") or 0)
             return f"list of {el}, as long as {s['lengthField']}" + (f" + {off}" if off else "")
-        return f"list of {el}" + (f", at most {s['maxItems']}" if s.get("maxItems") else "")
+        return f"list of {el}" + (f", at least {s['minItems']}" if s.get("minItems") else "") + \
+            (f", at most {s['maxItems']}" if s.get("maxItems") else "")
     if row.kind == "ref":
         return f"ref {s.get('registry')}" + (", optional" if s.get("optional") else "")
     if row.kind == "map":
@@ -1635,6 +1642,20 @@ def render_native(model, lock):
                    f"{'true' if s.get('optional') else 'false'}, {int(s.get('fixedLength') or 0)}u, {cstr(s.get('lengthField'))}, "
                    f"{int(s.get('lengthOffset') or 0)}{side_init}}},")
     out += ["};", "",
+            "// The fewest values a list takes where its schema says so (minItems; 0.2.0-dev.33.17: a difficultyUi slider needs a step,",
+            "// docs/re/world-settings.md): the stage refuses an edit that leaves fewer (ir.cpp, compose.cpp) and the boot writer never",
+            "// writes fewer (boot_bridge.cpp). Every other list may be empty. The last row is empty (id 0).",
+            "struct ListMin {",
+            "    uint32_t id;           // the field's id (kFields)",
+            "    uint32_t min_items;    // at least this many values",
+            "};",
+            "",
+            "inline constexpr ListMin kListMins[] = {"]
+    for reg, r in rows:
+        if r.spec.get("minItems"):
+            out.append(f"    {{0x{field_id(lock, r):08x}u, {int(r.spec['minItems'])}u}},")
+    out += ["    {0u, 0u},",
+            "};", "",
             "// The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest",
             "// first per registry: kiln.content reads an edit naming an old field or Kiln id as the new one before it is matched",
             "// (ir.cpp parse_batch). The last row is empty (registry nullptr).",
@@ -2034,10 +2055,13 @@ def element_schema(of):
     return dict(obj(of.get("fields"), True), description="An element: its fields by name; a struct of the element as a nested object.")
 
 
-def list_schema(element, max_items=None):
+def list_schema(element, max_items=None, min_items=None):
     """The list operations of one list field with its elements' schema (the shared "list" def says the shape only).
     max_items (the field's maxItems): a replace, or an append, of more values than the list may hold is refused by Kiln
-    (ir.cpp, compose.cpp), so the schema says so too and kiln lint reports it (0.2.0-dev.33.17: difficultyUi's 32)."""
+    (ir.cpp, compose.cpp), so the schema says so too and kiln lint reports it (0.2.0-dev.33.17: difficultyUi's 32).
+    min_items (minItems): a replace of fewer values is refused by Kiln the same way; a clear (or a remove) is taken, as the
+    appends after it may fill the list again, and Kiln refuses it if the list is still shorter after every stage (compose.cpp
+    refuse_short_lists), which a schema of one edit cannot see."""
     arr = {"type": "array", "minItems": 1, "items": element}
     replace = {"type": "array", "items": element}
     if max_items:
@@ -2045,6 +2069,8 @@ def list_schema(element, max_items=None):
         append = dict(arr, maxItems=max_items)
     else:
         append = arr
+    if min_items:
+        replace["minItems"] = min_items
     return {"anyOf": [{"const": "clear"},
                       {"type": "object", "additionalProperties": False, "minProperties": 1, "maxProperties": 1,
                        "properties": {"clear": {"const": True}, "append": append, "remove": arr,
@@ -2136,13 +2162,14 @@ def render_section(model, lock):
         checks = []
         for r in lists:
             key = "list." + r.path
-            rd["$defs"][key] = list_schema(element_schema(r.spec["of"]), r.spec.get("maxItems"))
+            rd["$defs"][key] = list_schema(element_schema(r.spec["of"]), r.spec.get("maxItems"), r.spec.get("minItems"))
             then = {"list": {"$ref": f"#/$defs/{name}/$defs/{key}"}}
-            if r.spec.get("maxItems"):
-                # "op": [...] or {"set": [...]} sets the whole list: at most maxItems values too (ir.cpp value_of); maxItems
-                # holds for an array only, properties for an object only, so a value of another shape is left to "op"
-                mx = r.spec["maxItems"]
-                then["op"] = {"maxItems": mx, "properties": {"set": {"maxItems": mx}}}
+            if r.spec.get("maxItems") or r.spec.get("minItems"):
+                # "op": [...] or {"set": [...]} sets the whole list: at most maxItems (at least minItems) values too (ir.cpp
+                # value_of); maxItems holds for an array only, properties for an object only, so a value of another shape is left
+                # to "op"
+                n = {k: r.spec[k] for k in ("maxItems", "minItems") if r.spec.get(k)}
+                then["op"] = dict(n, properties={"set": dict(n)})
             checks.append({"if": {"required": ["field"], "properties": {"field": {"const": r.path}}},
                            "then": {"properties": then}})
         if e.get("add"):
@@ -2152,7 +2179,7 @@ def render_section(model, lock):
             props["fields"] = {"type": "object", "propertyNames": {"$ref": f"#/$defs/{name}/$defs/field"}}
             if lists:
                 props["fields"]["properties"] = {r.path: dict({"type": "array", "items": element_schema(r.spec["of"])},
-                                                              **({"maxItems": r.spec["maxItems"]} if r.spec.get("maxItems") else {}))
+                                                              **{k: r.spec[k] for k in ("maxItems", "minItems") if r.spec.get(k)})
                                                  for r in lists}
             # 32.37 lane G: the shown texts an added entry takes; in alter and final, an edit of an added entry's texts
             for slot in e.get("texts") or ():

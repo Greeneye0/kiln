@@ -835,6 +835,12 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
     if ((out->list == ListOp::Replace || out->list == ListOp::Append) && f->max_items && out->list_values.size() > f->max_items)
         return *err = out->registry + "." + out->field + " holds at most " + std::to_string(f->max_items) + " values, not " +
                       std::to_string(out->list_values.size()) + (out->list == ListOp::Append ? " appended" : ""), false;
+    // a list that holds at least min_items values (difficultyUi's 1 since 0.2.0-dev.33.17: an empty slider draws nothing and its
+    // keys read a value from past the list): a whole list of fewer is refused here; a clear, or a remove, that leaves fewer is
+    // refused if the list ends so after every stage (compose.cpp refuse_short_lists), as a clear and its appends are one change
+    if (out->list == ListOp::Replace && out->list_values.size() < f->min_items)
+        return *err = out->registry + "." + out->field + " holds at least " + std::to_string(f->min_items) +
+                      (f->min_items == 1 ? " value" : " values") + ", not " + std::to_string(out->list_values.size()), false;
     return true;
 }
 
@@ -847,6 +853,9 @@ bool value_of(const json& j, const FieldSpec& f, bool element, Value* out, std::
         if (!j.is_array()) return *err = f.name + ": a list is expected, not " + brief(j), false;
         if (f.max_items && j.size() > f.max_items)
             return *err = f.name + ": at most " + std::to_string(f.max_items) + " values, not " + std::to_string(j.size()), false;
+        if (j.size() < f.min_items)
+            return *err = f.name + ": at least " + std::to_string(f.min_items) + (f.min_items == 1 ? " value" : " values") + ", not " +
+                          std::to_string(j.size()), false;
         if (j.size() > kMaxListValues) return *err = f.name + ": at most " + std::to_string(kMaxListValues) + " values in one list", false;
         std::vector<Value> v;
         for (const json& x : j) {

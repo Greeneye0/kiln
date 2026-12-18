@@ -1029,6 +1029,15 @@ class Repository(unittest.TestCase):
         add, brk = rg.contract_change(new, old)  # writable -> read only still breaks writers
         self.assertTrue(brk)
 
+    def test_a_list_floor_is_breaking_and_lowering_it_is_additive(self):
+        """0.2.0-dev.33.17: minItems (a list's fewest values) refuses edits that were taken: adding or raising it is breaking;
+        lowering or dropping it is additive; a map or a list of fixed length takes none."""
+        base = {"kind": "list", "applies": "restart", "ops": "list", "element": "float"}
+        self.assertTrue(rg.contract_change(base, dict(base, minItems=1))[1])
+        self.assertTrue(rg.contract_change(dict(base, minItems=1), dict(base, minItems=2))[1])
+        self.assertEqual(rg.contract_change(dict(base, minItems=2), dict(base, minItems=1)), (["minItems 2 -> 1"], []))
+        self.assertEqual(rg.contract_change(dict(base, minItems=1), base), (["minItems 1 -> None"], []))
+
     def test_r1_registries(self):
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
@@ -1643,7 +1652,23 @@ class Repository(unittest.TestCase):
         self.assertEqual(rg.read_lock(REPO)["registries"]["difficultyUi"]["history"], [{"version": "0.1.0"}, {"version": "0.2.0", "breaking": True}])
         mig = json.loads((REPO / "schema" / "registry" / "migrations" / "difficultyUi-0.1.0-0.2.0.json").read_text(encoding="utf-8"))
         self.assertEqual((mig["ids"], mig["fields"]), ({}, {}))
-        self.assertIn("up to 32 steps", reg.doc["doc"])
+        self.assertIn("1 to 32 steps", reg.doc["doc"])
+        # and at least 1 (minItems, 0.2.0-dev.33.17 review: an empty slider draws nothing and its keys read a step past the list):
+        # in the lock's contract, the native table the stage reads (schema_ir.h), and the lint schema (no empty replace; a clear
+        # is taken, as appends may follow it: Kiln refuses a list still empty after every stage)
+        self.assertEqual({n: r.spec.get("minItems") for n, r in rows.items()}, {n: 1 for n in options})
+        self.assertEqual({n: f.get("minItems") for n, f in rg.read_lock(REPO)["registries"]["difficultyUi"]["fields"].items()}, {n: 1 for n in options})
+        header = (REPO / "native" / "services" / "content" / "registry" / "schema.g.h").read_text(encoding="utf-8")
+        mins = header[header.index("inline constexpr ListMin kListMins[] = {"):]
+        mins = mins[:mins.index("};")]
+        self.assertEqual(mins.count(", 1u},"), 29)
+        section = json.loads((REPO / "schema" / "registry-section.schema.json").read_text(encoding="utf-8"))["$defs"]["difficultyUi"]["$defs"]
+        clear, ops = section["list.enemyDamage"]["anyOf"]
+        self.assertEqual(clear, {"const": "clear"})
+        self.assertEqual((sorted(ops["properties"]), ops["properties"]["replace"]["minItems"], ops["properties"]["replace"]["maxItems"]),
+                         (["append", "clear", "remove", "replace"], 1, 32))
+        then = {c["if"]["properties"]["field"]["const"]: c["then"]["properties"] for c in section["edit"]["allOf"]}
+        self.assertEqual(then["dayTime"]["op"], {"maxItems": 32, "minItems": 1, "properties": {"set": {"maxItems": 32, "minItems": 1}}})
         flt = 3.4028234663852886e+38
         for name, r in rows.items():
             el = r.spec["of"]

@@ -1333,9 +1333,9 @@ fn content_pack_registry_section() {
 /// 0.2.0-dev.33.17 (HadToRegister's report): a difficultyUi list holds at most 32 steps, as Kiln holds it (ir.cpp): the world
 /// settings menu copies each list into 32 places that cannot grow and the game closes to the desktop when Detailed Settings
 /// opens with a longer one. lint says it where Kiln refuses it: a longer replace, append, "op" or {"set": ...}, with the length
-/// and the limit (KL108); 32 steps pass.
+/// and the limit (KL108); 32 steps pass. An empty list is an error too (1 step at least).
 #[test]
-fn difficulty_ui_lists_hold_at_most_32_steps() {
+fn difficulty_ui_lists_hold_1_to_32_steps() {
     let dir = tmp("difficulty-ui-steps");
     let steps = |n: usize| (0..n).map(|i| format!("{}", 25 + i)).collect::<Vec<_>>().join(", ");
     let edit = |field: &str, how: String| {
@@ -1354,6 +1354,25 @@ fn difficulty_ui_lists_hold_at_most_32_steps() {
     }
     let r = lint_as(&dir.join("fits"), "content/a.json", &edit("enemyDamage", format!(r#""list": {{"replace": [{}]}}"#, steps(32))));
     assert!(refuses(&r, &[]).is_empty(), "32 steps: {:?}", refuses(&r, &[]));
+    // and at least 1 step (minItems, 0.2.0-dev.33.17 review): an empty list draws no slider and its keys read past it, so an empty
+    // replace, "op" [] or {"set": []} is an error where Kiln refuses it; a clear passes (appends may fill the list again: Kiln
+    // refuses a list still empty after every stage, which one edit cannot show); one step passes
+    for (name, doc) in [
+        ("empty-replace", edit("enemyDamage", r#""list": {"replace": []}"#.into())),
+        ("empty-op", edit("dayTime", r#""op": []"#.into())),
+        ("empty-set", edit("nightTime", r#""op": {"set": []}"#.into())),
+    ] {
+        let r = lint_as(&dir.join(name), "content/a.json", &doc);
+        let said: Vec<(Severity, &str)> =
+            r.diagnostics.iter().filter(|d| d.code == "KL108").map(|d| (d.severity, d.message.as_str())).collect();
+        assert_eq!(said, [(Severity::Error, "an empty list: give at least one entry")], "{name}: {}", r.to_text());
+    }
+    for (name, how) in [("clear", r#""list": "clear""#), ("clear-object", r#""list": {"clear": true}"#)] {
+        let r = lint_as(&dir.join(name), "content/a.json", &edit("enemyHealth", how.into()));
+        assert!(refuses(&r, &[]).is_empty(), "{name}: {:?}", refuses(&r, &[]));
+    }
+    let r = lint_as(&dir.join("one"), "content/a.json", &edit("enemyDamage", r#""list": {"replace": [1]}"#.into()));
+    assert!(refuses(&r, &[]).is_empty(), "1 step: {:?}", refuses(&r, &[]));
 }
 
 /// The same boundary matrix Kiln.Blocks.Tests compiles, checked by both kiln lint and independent draft-2020-12 AJV.
