@@ -983,17 +983,20 @@ and leaves the game's behaviour as it was ([RE notes](../../re/build.md) §19).
 Clearing the Shroud writes into the fog world's own memory store, which the game makes 20 MiB. A world with many large
 altar areas over Shrouded ground fills it (in a lab, a dozen 239 m areas over Shroud roots did). After that the game
 drops every further write without a word: the altar's area says "Flame protected" while the Shroud over it stays, for a
-new altar too, and again after each world load (the game lifts every area again at load). Kiln now grows the fog store
-the same way it grows the building store (below): on demand, only past the stock 20 MiB, released when the world
-closes. A world that fits in 20 MiB uses no extra memory; one that needs more uses what the extra Shroud lifting needs
-(32 MiB for the first growth, then 64, 128 and 256 MiB at most per step).
+new altar too. A world load lifts every area again, so the same areas fill it again. Kiln now grows the fog store the
+same way it grows the building store (below): on demand, only past the stock 20 MiB, released when the world closes.
+The write that does not fit grows the store and then goes in, so a lift loses nothing while the store can grow. A world
+that fits in 20 MiB uses no extra memory; one that needs more uses what the extra Shroud lifting needs (32 MiB for the
+first growth, then 64, 128 and 256 MiB at most per step).
 
 `kiln.log` reports the fog store after each Shroud lift, with how many lift jobs it had, for example
 `fog store: 41% full after the Shroud lift (23 job(s), used 22000 KiB of 53248 KiB, peak 22010 KiB, ...)` (a world
-load lifts every altar area in one go; a change that lifts nothing logs no line), and
-`fog store: grew (...)` when Kiln grows it. Where it cannot grow (`"fogStoreDynamic": false`, a memory cap, or a game
-build Kiln does not support for this) it warns once past 90% full, and `fog store: could not grow (...)` says why a
-growth failed. The support report shows the last of these as `Fog store:` under "The last start", next to `Voxel store:`.
+load lifts every altar area in one go; a change that lifts nothing logs no line), and `fog store: grew (...)` when Kiln
+grows it. Where Kiln does not grow it (`"fogStoreDynamic": false`, `"voxelStoreDynamic": false`, or a game build Kiln
+cannot grow it on) it warns once past 90% full. Where a growth fails (the `"voxelStoreMaxMiB"` cap, or too little free
+memory), `fog store: could not grow (...)` says why, once per store; the writes it refuses stay dropped until the next
+world load. The report lines come with the fog queue fix above, so `"fogJobOverflow": false` turns them off too. The
+support report shows the last of these as `Fog store:` under "The last start", next to `Voxel store:`.
 
 To keep the stock 20 MiB, set `"fogStoreDynamic": false` in `kiln/config/build.json` and restart (on the host and on
 each player's game: each keeps its own fog store). `"voxelStoreDynamic": false` turns both stores' growth off.

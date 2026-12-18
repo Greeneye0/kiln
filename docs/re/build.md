@@ -1007,7 +1007,8 @@ TLSF arena + `32,768`-chunk initial map).
     `flags & 4` is set. `TlsfAllocator::destroy` (`C:0x8c5d10` / `S:0x59c340`) only frees the primary pool.
   - Kiln hooks `build/VoxelStoreCreate` (`After`), `build/TlsfAllocatorDestroy` (`Before` + `Observe`), and `build/VoxelUsedBudget`
     (`After`), verifying all 5 vtable slots lie in the main executable image before overriding only `vtable[1]` (`alloc`)
-    and `vtable[2]` (`free`) on Solid `VoxelStore` (`params->terraformingSize == 0x2600000`) instances.
+    and `vtable[2]` (`free`) on Solid `VoxelStore` (`params->terraformingSize == 0x2600000`) instances and, since
+    0.2.0-dev.33.17, Fog `VoxelStore` (`0x1400000`) instances (§19, "The fog store fills").
   - On OOM, `VirtualAlloc` runs outside `[self + tlsf.spinlock]` (`0xf8`, lock word `0x80000000`), then attaches the
     slab via `build/TlsfAddPool` under spinlock and updates the sigdb-captured `TlsfHeap` stats offsets (`pool_count`,
     `peak_pools`, `committed`, `peak_committed`, `capacity`). Extra-pool frees validate membership in `extraPools`,
@@ -1108,8 +1109,9 @@ Reports: more than 16 Flame Altar bases (MFA, XHL, `maxAltars`; KR-J8C6 35 altar
   0 KiB, and nothing was logged. The arena's 1.4 MiB left did not take the job's next allocation. Which of
   VoxelStore::insert's three failure paths (§17) it hit was not traced (path 1, the chunk map's 4× growth, asks
   4.03 MiB at once); all three are non-fatal and silent, so the write is dropped and counted nowhere. The lift then
-  does nothing for every later zone, including a new altar's. A world load pushes every zone again (above),
-  and the lifted fog is not saved, so a world past the arena hits it again at each load.
+  does nothing for every later zone, including a new altar's. A world load pushes every zone again (above), so a
+  world past the arena hits it again at each load (whether lifted fog is saved at all was not checked: the lab did not
+  reload).
   A new altar on a full arena, measured the same way (12 such jobs, arena at 19,099 KiB, then at each of 4 new
   Shroud spots a 74.8 m push, MFA's tier-1 box, followed by a 239 m push, the tier-4 box): neither push cleared any
   sampled point (a 3×3 grid within 25 m and a 24-point ring at 70-100 m, 4 heights each), and the arena's use
@@ -1121,12 +1123,15 @@ Reports: more than 16 Flame Altar bases (MFA, XHL, `maxAltars`; KR-J8C6 35 altar
   VoxelStoreCreate After hook that takes over the Solid store's TlsfAllocator (§18) now also takes the store made with
   terraformingSize `0x1400000` (primary `0x1400000` checked), with the same 5-slot vtable override, add-pool growth
   (32 → 64 → 128 → 256 MiB slabs, OS headroom guard, `voxelStoreMaxMiB` per store), membership-checked free (a pointer
-  outside the store's own primary and pools is never forwarded) and destroy-time release. The HUD Voxels meter, the
-  stats API and the vanilla-client envelope stay Solid-only. `kiln/config/build.json` `"fogStoreDynamic": false` keeps
-  the stock 20 MiB. kiln.build also reports the fog store (`fog_jobs.cpp`, through `build/AllocatorGetStats`): its
-  use after each lift with the lift's job count and the arena's peak, a warning past 90% when the arena cannot grow,
-  and fallback-heap use. On the client the server's fog reaches the client's own fog VoxelWorld (no push reaches it,
-  above), so a client's 20 MiB arena can fill the same way; Kiln clients grow theirs too.
+  outside the store's own primary and pools is never forwarded) and destroy-time release. The allocation that does
+  not fit adds the pool and is retried inside the same call, before the insert sees a result, so while the store can
+  grow no lift write is dropped and nothing needs pushing again; a refused growth drops the write as before, until the
+  next push-all. The HUD Voxels meter, the stats API and the vanilla-client envelope stay Solid-only.
+  `kiln/config/build.json` `"fogStoreDynamic": false` keeps the stock 20 MiB. kiln.build also reports the fog store
+  (`fog_jobs.cpp`, through `build/AllocatorGetStats`): its use after each lift with the lift's job count and the
+  arena's peak, a warning past 90% when the arena cannot grow, and fallback-heap use. A client's own fog VoxelWorld
+  (the visible fog) has its own 20 MiB arena; no push reaches it (above) and how it clears was not traced. Kiln
+  clients grow that arena too (`side=client`), not checked in a lab.
 - **Verified RVAs (11/11 builds unique; `tests/fog_jobs_sigdb_test.py`):**
 
 | Build | `FogJobPush` | `VoxelWorldUpdate` | `VoxelWorldDestroy` | VoxelWorld init |
