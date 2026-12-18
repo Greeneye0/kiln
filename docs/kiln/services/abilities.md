@@ -967,8 +967,11 @@ SequencePlayResult r = Abilities.TryPlaySequence(villager, bowShot, SequenceOpti
     level through its item entity, so a sword without it hit as level 1 (32 instead of 139).
   - `entityTags` from the item's own data: the entry of `ItemInfo.sequences` that plays the sequence gives its
     `combinedEntityTags`, which an attack's hit events require (without them the sword's `LightChain1` hit nothing).
-    Several entries for the sequence: the least demanding (fewest requirement bits and skill gates), the first on a tie
-    (the sword's plain Primary entry, not its airborne Heavy one). With `Ammunition`: the ammunition's entry first, then
+    Several entries for the sequence: one without a special interaction first (a plain press, as the game's own attack;
+    not the watering can's "use on a prop" entry), then the least demanding (fewest requirement bits and skill gates),
+    then the first (the sword's plain Primary entry, not its airborne Heavy one). For a standing actor this is the entry
+    the game itself picks, on every item; an airborne or dodging actor's own attack can use a more specific entry, and
+    Kiln still gives the standing one's tags. With `Ammunition`: the ammunition's entry first, then
     the weapon's, and the weapon's equipment tag first, as the game's ranged trigger does (the bow shot gets the bow's tag
     and the arrow's, the one its arrow spawn requires). No entry for the sequence: a combo follow-up gets the tags of the
     entry for the trigger that hands over to it (LightChain2 and 3 get the Primary entry's, as the game copies a press's
@@ -976,6 +979,10 @@ SequencePlayResult r = Abilities.TryPlaySequence(villager, bowShot, SequenceOpti
     game's extra player tags, the ranged state and chain-variation tags) is not added. Details and addresses:
     docs/re/abilities.md "The entity tags of an item's trigger". A mod that wrote these fields itself can stop; writing
     them again after `Started` still works.
+  - Clients need nothing more: hits are the server's, and the game sends the playing sequence's tags to every client
+    with the rest of the actor's state.
+  - A live edit of an item's sequences (the registry's `items.ability`, for one) counts from the next call. A change to
+    a combo's follow-ups inside the sequences themselves counts from the next world.
 - **Not proven yet [real-client check]:** the arrow spawn with the tags above is read from the game's data, not seen in a
   villager's shot yet (docs/re/villager-ranged.md §5). The pose: the villager graph has no bow states (villager-combat.md).
 - No "animation only" option: a sequence cannot lose its spawn events safely (docs/re/villager-ranged.md §5).

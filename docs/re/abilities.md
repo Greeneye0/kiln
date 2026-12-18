@@ -280,8 +280,14 @@ Counts **[data]**:
   through `0x5793e0` and dropped), `0x37310` (one tag) and `0x34e80` (clears all 8).
 - **The hand use** (`0xb7470`, the player's attack and item use). The entry picker `0x164110` (called at `0xb78c5`,
   `0xb7921`, `0xb79b7`) walks `ItemInfo.sequences` (stride 0xEC) for the pressed `triggeredBy` and
-  `specialInteractionType`. It drops an entry whose requiredSkill is not unlocked, whose forbiddenSkill is, or whose
-  requirement bits fail, and returns the one with the most satisfied conditions (skills count), the first on a tie. Then:
+  `specialInteractionType`; the hand use asks for none (`xor r8d, r8d` before each call: a plain press). It drops an
+  entry whose requiredSkill is not unlocked, whose forbiddenSkill is, or whose requirement bits fail, and returns the
+  one with the most satisfied conditions (skills count: a required skill held, a forbidden one not held), the first on a
+  tie (`0x164520`: only a higher count replaces). The bits (`keen::SequenceRequirements`): Combat_Target 0,
+  Combat_Target_Static 1 and _Not_Static 2 (the actor's target, `+0x64`/`+0x82`), TargetLockEngaged 3, IsAboveTarget 4,
+  IsEvading 5 (state 3), IsGrounded 6 (state 0), IsAirborne 7 (not state 0), IsAirborne_Falling 8 and _Not_Falling 9
+  (the vertical speed), HasNpcTarget 10, ValidPrimaryCursor 11, MaxTameAnimalCountNotReached 12, NotInBuildingFlyMode 13.
+  Then:
   the trigger (`0xb7c7e`, `0x379e0`; `0xb7d29`, `0x37b60` with a costOverride), the entry's `combinedEntityTags`
   (`0xb7d33..0xb7d6b` → `0x373b0`), player-only tags (`0xb7d70..0xb7e77`: constants, one through `0x958720`/`0xb3690`,
   the `0x17ac60` condition), `jumpType` at ActorInput+0x60 and the knowledge unlock (`0xb7ea4..0xb7f08`). The same
@@ -303,23 +309,49 @@ Counts **[data]**:
   - `combinedEntityTags` bakes the entry's `sequenceEntityTag`, its extras and the item's equipment tag. 213 entries
     have tags only there; 3 others differ.
   - Tags per entry: none 5,386; one 1,283; two 55; never more than 8.
-  - 338 sequences have several entries in one item. The only conflicting shape is a plain Primary entry with a tag
-    beside a Heavy + IsAirborne (+ forbiddenSkill) entry without one. The sword: entry 7, Primary `23542042`, tag
-    `7c353e00`; entry 9, Heavy IsGrounded `565411c6`, tag `7c353e00`; entry 10, Heavy IsAirborne + a forbidden skill,
-    `23542042`, no tag.
+  - 338 sequences have several entries in one item. Two shapes give one sequence different tags:
+    - a plain Primary entry with a tag beside a Heavy + IsAirborne (+ forbiddenSkill) entry without one. The sword:
+      entry 7, Primary `23542042`, tag `7c353e00`; entry 9, Heavy IsGrounded `565411c6`, tag `7c353e00`; entry 10, Heavy
+      IsAirborne + a forbidden skill, `23542042`, no tag;
+    - the water tools (`Tool_Water_Pouch_Refillable`, `Tool_T3_Channelled_Water_Hose_Tool`, `Tool_T1_WateringCan`: 5
+      sequences): a plain entry with tag `78216ca7` and, after it, an `ItemVsPropInteraction` (5) entry of the same
+      sequence and trigger with `787134d1`, which only a use on a prop picks.
   - LightChain1's opportunities: Primary → `b28fd813` (LightChain2, then `e9fdb3a1`, LightChain3), Heavy → `565411c6`.
   - 24 Consumables Primary entries carry tags, which `item_use` gave none before 0.2.0-dev.33.17.
+  - The bow shot `ca6fdde3`: its SpawnEntityEvents require `5f69ab04` (19 physical arrows), `b6e99650` (14 special) or
+    `deef773c` (11 magic), each the arrows' own Primary entry tag. The bow's tag `8494414e` gates two sounds and an
+    overlay; the ranged state tag `01d3077b` gates buffs, a JumpEvent, a fall-damage reset and a VFX, no spawn.
+- **Clients.** Hits, damage and costs run on the server only (§6). The server's Actor → NetworkActor sync (`0x71420`,
+  called from `0x8823a`, `0x882c8`) copies the playing context's `usedItem.itemId` (Actor+0x38) to
+  `NetworkActor.usedItemId` (+0xC8), its `triggerType` to +0xCC and its 8 entity tags (Actor+0xEC, 128 bytes: a compare
+  at `0x71bb3`, the copy from `0x71be8`) to `NetworkActor.currentActionEntityTags` (+0x48), which replicates. A
+  server-started sequence is not predicted (§9: as emotes, every client plays it from NetworkActor), so clients get the
+  tags Kiln writes the way they get the game's own; nothing is written on a client.
 - **Kiln** (since 0.2.0-dev.33.17, `native/services/abilities/item_tags.h`). `item_use` and `sequence_play_used` write the
   slot's pide and stateMask (kiln.items' `KilnItemsSlot.pide`, `.state`) and the tags from the data, players and NPCs
   alike:
-  - the entry that plays the sequence: the least demanding, the first on a tie (item_use ranks Primary entries first);
+  - the entry that plays the sequence: one without a special interaction first (the hand use's plain press), then the
+    least demanding, then the first (item_use ranks Primary entries before all that);
   - with ammunition: the ammunition's entry first, and the weapon's equipment tag first;
   - no entry for the sequence: the trigger of a follow-up that hands over to it (breadth first from the item's entries'
-    sequences, 8 links, 64 sequences) picks the entry.
+    sequences, 8 links, 64 sequences) picks the entry, with the same rank.
+
+  Kiln has no actor state to pick with, so "least demanding" stands in for the game's "most satisfied". Checked against
+  the picker above on every item (server 27410843, the bits modelled as listed): for a standing actor (grounded, with or
+  without a combat target, with no skill or every skill) both give the same tags for every sequence the game plays and
+  every follow-up trigger. They differ only off the ground and in a skill dodge: an airborne actor's Heavy takes the
+  IsAirborne entry (no tag) where Kiln gives the grounded one's tag (329 item and trigger pairs for the sequence, 269 for
+  a follow-up), and a dodge with the skill takes its IsEvading entry (394 follow-up pairs). Of the 2,214 follow-ups
+  without an entry of their own, none is reached through two triggers whose entries carry different tags, so the search
+  order does not matter on this build.
 
   Not copied: the player-only tags, the ranged state constant, the chain-variation tag and the follow-up's state tags.
   Layouts come from kiln.types. Every field is present on all six mapped server builds (26404334, 26430253, 27054986,
   27094742, 27235125, 27410843); ItemInfo.sequences is at +0x544 on the first two and +0x548 after.
+
+  Live edits: an item's sequence entries can change while a world runs (kiln.content's live registry, `items.ability`;
+  loaded scalar writes), and kiln.assets has no change event. kiln.abilities reads the items' bytes at every call and
+  derives again when they changed; the sequences a follow-up search reads are kept until the server world stops.
 
 ## 3. The Impact VM
 

@@ -33,8 +33,9 @@ public sealed record SequenceOptions
     /// <summary>The used item's ammunition, from the actor's own inventory (arrows for a bow): the trigger context's
     /// <c>usedAmmunition</c>, which a ranged shot spawns and takes one of. Only with <see cref="UsedItem"/>, and only an
     /// item of the ammunition type the used item takes. Null (the default): none. Since 0.2.0-dev.33.3. Since
-    /// 0.2.0-dev.33.17 the ammunition's sequence entry gives the tags first, as the game's ranged trigger does (an arrow's
-    /// tag is the one its spawn requires).</summary>
+    /// 0.2.0-dev.33.17 the entity tags come from the ammunition's sequence entry when it has one for the sequence (else the
+    /// used item's), after the used item's equipment tag, as the game's ranged trigger gives them (an arrow's tag is the one
+    /// its spawn requires).</summary>
     public SequenceItem? Ammunition { get; init; }
 
     /// <summary>The used item is the trigger context's cost item too, as the game's hand use makes it: the sequence's

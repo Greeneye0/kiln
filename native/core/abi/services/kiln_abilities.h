@@ -369,11 +369,12 @@ enum {
  * Since 0.2.0-dev.33.17 (kiln#339) each item goes in whole, as the game copies it (the slot's item entity as pide and its
  * ItemState bits as stateMask: a weapon's damage reads its level through the pide), and the trigger context's entityTags
  * get the item's entity tags for the sequence, which an attack's hit and spawn events require: the combinedEntityTags of
- * the item's sequence entry that plays it (the least demanding of several, the first on a tie), with ammunition the
- * ammunition's entry first and the weapon's equipment tag first (the game's ranged trigger); no entry for the sequence:
- * the entry for the trigger of a combo opportunity that hands over to it; none: no tags. Read from the game's data
- * (kiln.assets, layouts from kiln.types); a build whose reflection lacks a field leaves it as the trigger cleared it.
- * docs/re/abilities.md "The entity tags of an item's trigger". No struct change. */
+ * the item's sequence entry that plays it (of several: one without a special interaction, then the least demanding,
+ * then the first), with ammunition the ammunition's entry first and the weapon's equipment tag first (the game's ranged
+ * trigger); no entry for the sequence: the entry for the trigger of a combo opportunity that hands over to it; none: no
+ * tags. Read from the game's data (kiln.assets, layouts from kiln.types) at each call, derived again when an item's
+ * bytes changed; a build whose reflection lacks a field leaves it as the trigger cleared it. docs/re/abilities.md "The
+ * entity tags of an item's trigger". No struct change. */
 typedef struct KilnSequenceUse {
     uint32_t size;          /* in: sizeof(KilnSequenceUse) */
     KilnEntity entity;      /* in: the actor */
