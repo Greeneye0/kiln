@@ -437,11 +437,30 @@ public static class CharacterCatalog
         return r.ReadToEnd();
     }
 
+    private static HashSet<uint>? _shippedStyles;
+
+    /// <summary>A hairstyle or beard of the game's own lists, as Kiln's shipped table has them (or none). The running game's
+    /// lists can't tell: on a client Kiln adds mod styles to them (kiln.content's barber lists).</summary>
+    internal static bool IsGameStyle(LookItemRef style)
+    {
+        if (style.IsNone) return true;
+        var set = _shippedStyles;
+        if (set is null)
+        {
+            lock (Gate)
+            {
+                set = _shippedStyles ??= [.. LookRows.Parse(ShippedText()).Rows.Where(static r => r.Kind is "hairstyle" or "beard").Select(static r => r.Id)];
+            }
+        }
+        return set.Contains(style.Value);
+    }
+
     internal static void ResetForTests()
     {
         lock (Gate)
         {
             _data = null;
+            _shippedStyles = null;
             _liveDone = false;
             LiveRows = CharacterCatalogLive.Read;
             ShippedText = ReadShipped;

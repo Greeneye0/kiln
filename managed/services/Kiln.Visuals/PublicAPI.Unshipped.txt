@@ -190,3 +190,25 @@
 [KILNX037]Kiln.VisualSlot.Hair = 11 -> Kiln.VisualSlot
 [KILNX037]Kiln.VisualSlot.Beard = 12 -> Kiln.VisualSlot
 [KILNX037]static Kiln.Visuals.BodyAvailable.get -> bool
+[KILNX037]Kiln.Appearance
+[KILNX037]Kiln.CharacterLookChangedEvent
+[KILNX037]Kiln.CharacterLookChangedEvent.Character.get -> Kiln.EntityId
+[KILNX037]Kiln.CharacterLookChangedEvent.DisplayName.get -> string!
+[KILNX037]Kiln.CharacterLookChangedEvent.Look.get -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterLookChangedEvent.Old.get -> Kiln.CharacterLook?
+[KILNX037]Kiln.CharacterLookChangedEvent.Source.get -> Kiln.LookChangeSource
+[KILNX037]Kiln.CharacterLookChangingEvent
+[KILNX037]Kiln.CharacterLookChangingEvent.Character.get -> Kiln.EntityId
+[KILNX037]Kiln.CharacterLookChangingEvent.DisplayName.get -> string!
+[KILNX037]Kiln.CharacterLookChangingEvent.Look.get -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterLookChangingEvent.Look.set -> void
+[KILNX037]Kiln.CharacterLookChangingEvent.Old.get -> Kiln.CharacterLook?
+[KILNX037]Kiln.CharacterLookChangingEvent.Source.get -> Kiln.LookChangeSource
+[KILNX037]Kiln.LookChangeSource
+[KILNX037]Kiln.LookChangeSource.Barber = 1 -> Kiln.LookChangeSource
+[KILNX037]Kiln.LookChangeSource.Creator = 2 -> Kiln.LookChangeSource
+[KILNX037]Kiln.LookChangeSource.Join = 0 -> Kiln.LookChangeSource
+[KILNX037]Kiln.LookChangeSource.Mod = 3 -> Kiln.LookChangeSource
+[KILNX037]static Kiln.Appearance.GameLook(Kiln.EntityId character) -> Kiln.CharacterLook?
+[KILNX037]static Kiln.Appearance.Of(Kiln.EntityId character) -> Kiln.CharacterLook?
+[KILNX037]static Kiln.Appearance.Set(Kiln.EntityId character, Kiln.CharacterLook! look) -> bool

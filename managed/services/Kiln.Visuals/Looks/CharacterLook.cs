@@ -148,11 +148,12 @@ public readonly record struct LookItemRef(uint Value)
 /// <summary>
 /// A character's look, typed: the game's <c>keen::CharacterSetup</c> (what the creator and the barber pick). Immutable; change
 /// it with <c>with</c> (<c>look with { Skin = CharacterCatalog.SkinColors[4].Id }</c>) and apply it with
-/// <c>Appearance.Set</c>. <see cref="Decode"/> reads the three byte forms the game keeps it in and
+/// <see cref="Appearance.Set"/>. <see cref="Decode"/> reads the three byte forms the game keeps it in and
 /// <see cref="Encode"/> writes the 38-byte form saves and the creator upload hold. Since 0.2.0-dev.33.
 /// </summary>
-/// <remarks>Ids are kept as they are: a look may name a preset, colour or item the game doesn't have (the game then draws
-/// nothing in those body slots, docs/re/character-editor-body.md), and Kiln refuses none (mechanism, not policy).
+/// <remarks>Ids are kept as they are: a look may name a preset, colour or item the game doesn't have, and Kiln refuses none
+/// (mechanism, not policy). In the game's own bytes such an id draws nothing in those body slots
+/// (docs/re/character-editor-body.md), so <see cref="Appearance.Set"/> keeps it in Kiln's look overlay instead.
 /// <see cref="CharacterCatalog"/> lists the game's own.</remarks>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record CharacterLook

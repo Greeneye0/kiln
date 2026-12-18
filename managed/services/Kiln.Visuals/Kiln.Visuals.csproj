@@ -23,5 +23,7 @@
     <InternalsVisibleTo Include="Kiln.TestKit" />
     <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
     <InternalsVisibleTo Include="Kiln.Saves.Tests" />
+    <!-- since 0.2.0-dev.33: Barber.Wear puts a mod hairstyle or beard in the look overlay (AppearanceRuntime.WearStyle) -->
+    <InternalsVisibleTo Include="Kiln.Blocks" />
   </ItemGroup>
 </Project>

@@ -471,6 +471,7 @@ internal static unsafe partial class VisualsRuntime
             _host = host ?? LiveVisualsHost.Instance;
         }
         VisualsItemColors.Reset();
+        AppearanceRuntime.Reset();
         ResetGlows();
     }
 
@@ -1364,7 +1365,10 @@ internal static unsafe partial class VisualsRuntime
     {
         ServerPump();
         if (!_host.IsClient || _host.IsHosting)
+        {
             VisualsItemColors.Pump(_host.ServerWorldSession);
+            AppearanceRuntime.Pump(_host.ServerWorldSession);
+        }
         if (_host.IsClient || HasClientTrackingState())
             ClientPump();
     }

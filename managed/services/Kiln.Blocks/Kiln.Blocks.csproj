@@ -8,7 +8,7 @@
     <AssemblyName>Kiln.Blocks</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;CS1573;KILNX037</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <!-- The lab test drives what the block types do not reach yet (a wielder's program without an item). -->
@@ -38,6 +38,8 @@
     <ProjectReference Include="../Kiln.Skills/Kiln.Skills.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Items/Kiln.Items.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Players/Kiln.Players.csproj" Private="false" />
+    <!-- since 0.2.0-dev.33: Barber.Wear puts a mod hairstyle or beard in Kiln.Visuals' look overlay (Appearance) -->
+    <ProjectReference Include="../Kiln.Visuals/Kiln.Visuals.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Client/Kiln.Client.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Camera/Kiln.Camera.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Gameplay/Kiln.Gameplay.csproj" Private="false" />

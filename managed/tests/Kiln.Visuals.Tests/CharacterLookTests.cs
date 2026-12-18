@@ -7,7 +7,7 @@ using Xunit;
 
 namespace VisualsTests;
 
-[Collection("CharacterLooks")]
+[Collection("VisualsRuntime")]   // the catalog is shared with the Visuals and Appearance tests
 public sealed class CharacterLookTests : IDisposable
 {
     public CharacterLookTests() => CharacterCatalog.ResetForTests();
