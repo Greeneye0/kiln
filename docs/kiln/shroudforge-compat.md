@@ -1687,8 +1687,9 @@ edits: the fork's `kiln/UPSTREAM-PATCHES.md` and `kiln/README.md` ("Merging upst
   with the paths the installed release listed (`obsolete_managed_paths`). Kiln's bundle has no Updater and links none
   of its code. A player's own ShroudForge Updater (1.8.5 or newer) in the same game folder does this when it installs
   ShroudForge: if an older ShroudForge's record lists its own `dinput8.dll`, the `dinput8.dll` there (Kiln's loader)
-  goes to ShroudForge's recycle bin and Kiln does not start until it is installed again. Kiln can't stop that program;
-  the launcher would have to notice and put Kiln's loader back (follow-up). The bundled runtime used to ask that Updater
+  goes to ShroudForge's recycle bin and Kiln does not start until it is put back. Kiln can't stop that program; the
+  launcher's Runtime page lists the missing `dinput8.dll` (`kiln_manage::install::missing_files`) and its Repair puts it
+  back, though its hint names an antivirus as the likely cause. The bundled runtime used to ask that Updater
   for its post-install steps at every start, so with those steps still pending (the Updater's own run right after the
   install failed or was put off) the game start waited for the Updater, the Updater for the game, and once the game was
   ended `dinput8.dll` could go. Since 0.2.0-dev.33.18 (fork `d5a1d895`) the runtime's start does not ask an Updater
