@@ -846,10 +846,11 @@ kiln.internal.hooks v2 `patch_code`. kiln.hooks records them as Kiln's own chang
   through another mod's change Kiln found in place (kiln.log says which). Otherwise it is unavailable with the reason.
 - **With Flameborn Skills (or any mod with the same fix).** Kiln checks all 13 bytes of the two reads first. If both
   bytes already read +0xc / +0x10 (the mod changed them first), Kiln leaves them as they are, writes one line in
-  kiln.log, and records nothing as its own, so it never undoes them. If Kiln changes them first, the mod finds them
-  already reading the centre (Goose: Flameborn checks these 13 bytes and accepts either form). When kiln.skills
-  unloads, it puts back only the bytes it changed, and only while they still read what Kiln wrote: a byte someone
-  changed since stays theirs.
+  kiln.log, and records nothing as its own, so it never undoes them. Kiln's change goes in while the game starts, so
+  it normally comes first, and the mod then finds the bytes already reading the centre. Goose says Flameborn now
+  checks only these 13 bytes so the two can coexist; how Flameborn treats the fixed form is Flameborn's own check
+  (not seen here), but the flash is on the node either way. When the game exits, kiln.skills puts back only the bytes
+  it changed, and only while they still read what Kiln wrote: a byte someone changed since stays theirs.
 - **Anything else refuses the fix**, and Kiln writes nothing: other bytes in the 13 (`conflict`, someone else hooked
   or patched them), other offsets in the exe file itself (`symbol-missing`), or no kiln.internal.hooks table
   (`service-missing`; Kiln never writes code directly). A `patch_code` failure is `faulted`; when the second byte
