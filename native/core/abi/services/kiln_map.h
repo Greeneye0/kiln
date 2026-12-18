@@ -415,12 +415,14 @@ enum {
                                           circle when it is square) instead of the rectangle. Same centre, scale and
                                           projection. The game's UI scissor only cuts rectangles, so the map is drawn
                                           once per piece of a stepped outline (up to KILN_MAP_CANVAS_ROUND_PIECES
-                                          pieces, each a full map draw cut to its piece): the edge is within
-                                          KILN_MAP_CANVAS_ROUND_EDGE UI units of the true ellipse (a frame ring that
-                                          wide hides the steps). An older core refuses the flag (INVALID_ARGUMENT). */
+                                          pieces, each a full map draw cut to its piece). The steps are at most
+                                          KILN_MAP_CANVAS_ROUND_EDGE UI units deep on a circle up to about 160 units
+                                          across (the outline within 2 units of the circle), about 1/40 of the
+                                          diameter on a larger one (within half a step); a frame ring over the edge
+                                          hides them. An older core refuses the flag (INVALID_ARGUMENT). */
 };
 #define KILN_MAP_CANVAS_ROUND_PIECES 25u /* 1 inscribed rectangle + 4 caps of up to 6 strips */
-#define KILN_MAP_CANVAS_ROUND_EDGE 4.0f  /* UI units: no strip of a cap is taller than this, unless 6 strips do not cover it */
+#define KILN_MAP_CANVAS_ROUND_EDGE 4.0f  /* UI units: no strip of a cap is deeper than this, unless 6 strips do not cover it */
 /* KilnMapCanvasInfo.state (canvas_info) */
 enum {
     KILN_MAP_CANVAS_OFF = 0u,      /* not drawn and will not be: reason says why (feature off, faulted, a server) */

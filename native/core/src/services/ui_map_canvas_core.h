@@ -116,13 +116,20 @@ inline uint64_t fnv1a64(const char* s, size_t n) {
 
 // KILN_MAP_CANVAS_ROUND (0.2.0-dev.33.18, kiln#329): the ellipse inscribed in `clip` (x, y, width, height; a circle
 // when square) as disjoint rectangles, because the game's UI scissor only cuts rectangles. The ellipse's inscribed
-// rectangle (half-axes a/sqrt 2, b/sqrt 2) first, then four caps (top, bottom, left, right) of n strips each, n the
-// fewest strips no taller than KILN_MAP_CANVAS_ROUND_EDGE units (1..6). Strip k of a cap covers the normalised band
-// [t_k, t_k+1] of [1/sqrt 2, 1] across the ellipse's chord at the band's middle. The pieces never overlap (the map's
-// fog is translucent: an overlap would draw it twice), share exact edges (no gap between neighbours) and lie inside
-// `clip`. Returns how many pieces it wrote (1 + 4n), 0 for a clip without area.
+// rectangle (half-axes a/sqrt 2, b/sqrt 2) first, then the top and bottom caps of ny strips each, then the left and right
+// caps of nx strips each: ny (nx) the fewest strips no deeper than KILN_MAP_CANVAS_ROUND_EDGE units for the caps' depth
+// b (1 - 1/sqrt 2) (a (1 - 1/sqrt 2)), 1..6. Strip k of a cap covers the normalised band [t_k, t_k+1] of [1/sqrt 2, 1]
+// across the ellipse's chord at the band's middle, so the outline is within half a strip of the true ellipse (at most
+// 2 units while 6 strips of 4 units cover a cap: a circle up to about 160 units across; a larger one has 6 strips of
+// about 1/40 of its diameter). The pieces never overlap (the map's fog is translucent: an overlap would draw it twice),
+// share exact edges (no gap between neighbours) and lie inside `clip`. Returns how many pieces it wrote (1 + 2 ny +
+// 2 nx, at most kRoundPieces), 0 for a clip without area.
 constexpr int kRoundPieces = static_cast<int>(KILN_MAP_CANVAS_ROUND_PIECES);
 constexpr int kRoundStrips = (kRoundPieces - 1) / 4;
+inline int round_strips(double half_axis, double k) {
+    const int n = static_cast<int>(std::ceil(half_axis * (1.0 - k) / static_cast<double>(KILN_MAP_CANVAS_ROUND_EDGE)));
+    return n < 1 ? 1 : n > kRoundStrips ? kRoundStrips : n;
+}
 inline int round_pieces(const float clip[4], float out[][4]) {
     for (int i = 0; i < 4; ++i)
         if (!std::isfinite(clip[i])) return 0;
@@ -130,25 +137,31 @@ inline int round_pieces(const float clip[4], float out[][4]) {
     const double a = 0.5 * clip[2], b = 0.5 * clip[3];
     const double cx = clip[0] + a, cy = clip[1] + b;
     const double k = 1.0 / std::sqrt(2.0);
-    const double depth = std::fmax(a, b) * (1.0 - k);  // the taller cap's depth, UI units
-    int n = static_cast<int>(std::ceil(depth / static_cast<double>(KILN_MAP_CANVAS_ROUND_EDGE)));
-    n = n < 1 ? 1 : n > kRoundStrips ? kRoundStrips : n;
+    const int ny = round_strips(b, k), nx = round_strips(a, k);  // strips of the top/bottom and the left/right caps
     auto put = [&](int i, double x0, double y0, double x1, double y1) {
         out[i][0] = static_cast<float>(x0);
         out[i][1] = static_cast<float>(y0);
         out[i][2] = static_cast<float>(x1) - static_cast<float>(x0);  // from the rounded edges: neighbours share them
         out[i][3] = static_cast<float>(y1) - static_cast<float>(y0);
     };
+    // band s of n: its edges (the innermost exactly 1/sqrt 2, the inscribed rectangle's; the outermost exactly 1, the
+    // clip's own edge) and the chord's half-width at its middle (<= 1/sqrt 2)
+    auto band = [&](int s, int n, double* t0, double* t1) {
+        *t0 = s == 0 ? k : k + (1.0 - k) * s / n;
+        *t1 = s + 1 == n ? 1.0 : k + (1.0 - k) * (s + 1) / n;
+        const double tm = 0.5 * (*t0 + *t1);
+        return std::sqrt(std::fmax(0.0, 1.0 - tm * tm));
+    };
     put(0, cx - a * k, cy - b * k, cx + a * k, cy + b * k);
     int i = 1;
-    for (int s = 0; s < n; ++s) {
-        // the band's edges; the outermost is exactly 1 (the clip's own edge)
-        const double t0 = s == 0 ? k : k + (1.0 - k) * s / n;
-        const double t1 = s + 1 == n ? 1.0 : k + (1.0 - k) * (s + 1) / n;
-        const double tm = 0.5 * (t0 + t1);
-        const double u = std::sqrt(std::fmax(0.0, 1.0 - tm * tm));  // the chord's half-width there (<= k)
+    double t0 = 0, t1 = 0;
+    for (int s = 0; s < ny; ++s) {
+        const double u = band(s, ny, &t0, &t1);
         put(i++, cx - a * u, cy - b * t1, cx + a * u, cy - b * t0);  // top
         put(i++, cx - a * u, cy + b * t0, cx + a * u, cy + b * t1);  // bottom
+    }
+    for (int s = 0; s < nx; ++s) {
+        const double u = band(s, nx, &t0, &t1);
         put(i++, cx - a * t1, cy - b * u, cx - a * t0, cy + b * u);  // left
         put(i++, cx + a * t0, cy - b * u, cx + a * t1, cy + b * u);  // right
     }

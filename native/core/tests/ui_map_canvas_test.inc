@@ -741,13 +741,27 @@ void round_canvas() {
           why.c_str());
     const float wide[4] = {100, 200, 400, 120};
     n = mapcanvas::round_pieces(wide, p);
-    CHECK(n == 25 && round_covers(wide, n, p, 0.96, 1.04, &why), "an ellipse in a wide rectangle: %s", why.c_str());
+    CHECK(n == 1 + 2 * 5 + 2 * 6 && round_covers(wide, n, p, 0.96, 1.04, &why),
+          "an ellipse in a wide rectangle: 5 strips on the short axis's caps, 6 on the long one's (23 pieces) %s",
+          why.c_str());
+    const float flat[4] = {0, 500, 400, 8};
+    n = mapcanvas::round_pieces(flat, p);
+    CHECK(n == 1 + 2 * 1 + 2 * 6 && round_covers(flat, n, p, 0.85, 1.15, &why),
+          "a flat ellipse: its 1.2-unit-deep top and bottom caps take one strip each (15 pieces) %s", why.c_str());
+    const float big[4] = {200, 100, 600, 600};
+    n = mapcanvas::round_pieces(big, p);
+    CHECK(n == 25 && round_covers(big, n, p, 0.97, 1.03, &why),
+          "a 600-unit circle: 25 pieces, the outline within half a strip (2.4 %% of the radius) %s", why.c_str());
+    const float huge[4] = {-1e5f, -1e5f, 4e5f, 4e5f};
+    CHECK(mapcanvas::round_pieces(huge, p) == mapcanvas::kRoundPieces, "any size: at most 25 pieces");
     const float none[4] = {0, 0, 0, 10}, bad[4] = {0, 0, NAN, 10};
     CHECK(!mapcanvas::round_pieces(none, p) && !mapcanvas::round_pieces(bad, p), "no pieces for a clip without area");
     // neighbouring strips share their edge exactly (no seam between two scissors)
     n = mapcanvas::round_pieces(square, p);
-    CHECK(p[1][1] + p[1][3] == p[0][1] && p[5][1] + p[5][3] == p[1][1] && p[2][1] == p[0][1] + p[0][3],
-          "the top cap's strips meet each other and the inscribed square exactly; the bottom cap starts at its edge");
+    CHECK(p[1][1] + p[1][3] == p[0][1] && p[3][1] + p[3][3] == p[1][1] && p[2][1] == p[0][1] + p[0][3] &&
+              p[13][0] + p[13][2] == p[0][0] && p[14][0] == p[0][0] + p[0][2],
+          "the top cap's strips meet each other and the inscribed square exactly; the bottom, left and right caps start "
+          "at its edges");
 
     reset();
     FakeGame g;

@@ -25,7 +25,7 @@
     "native/core/tests/map_canvas_pan_sigdb_test.py:171": "# 2. canvases",
     "native/core/tests/map_canvas_pan_sigdb_test.py:467": "# 3. pan limits",
     "native/core/tests/ui_map_canvas_test.inc:617": "void draws() {",
-    "native/core/tests/ui_map_canvas_test.inc:1009": "void pan() {",
+    "native/core/tests/ui_map_canvas_test.inc:1023": "void pan() {",
     "sigdb/symbols/client.d/map-canvas.json:182": "\"map.canvas\": {",
     "sigdb/symbols/client.d/map-pan.json:51": "\"map.pan_bounds\": {"
   }

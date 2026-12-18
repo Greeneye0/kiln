@@ -49,9 +49,10 @@ public enum MapCanvasShape
     /// <summary>The circle inscribed in <see cref="MapCanvasView.Clip"/> (an ellipse when the rectangle is not square), for
     /// a round minimap. The game's UI cuts rectangles only, so the map is drawn once per piece of a stepped outline: up to
     /// <see cref="MapCanvas.RoundPieces"/> pieces, each a full map draw cut to its piece (more drawing work than a
-    /// rectangle). The steps stay within 4 UI units of the true circle on a canvas up to about 140 units across, and
-    /// within about 2 % of the radius on a larger one; a frame ring that wide over the edge hides them. Draw your own
-    /// frame and markers on top, as for a rectangle.</summary>
+    /// rectangle). The steps are at most 4 UI units deep on a canvas up to about 160 units across and about 1/40 of the
+    /// width on a larger one (6 units on a 250-unit minimap); the outline stays within half a step of the true circle,
+    /// so a frame ring that wide over the edge hides them. Draw your own frame and markers on top, as for a
+    /// rectangle.</summary>
     Round = 1,
 }
 

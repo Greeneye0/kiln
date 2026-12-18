@@ -271,7 +271,7 @@
         "native/core/src/services/ui_map_pan.cpp:164-186",
         "native/core/src/services/ui_map_pan.cpp:190-220",
         "native/core/tests/map_canvas_pan_sigdb_test.py:467",
-        "native/core/tests/ui_map_canvas_test.inc:1009"
+        "native/core/tests/ui_map_canvas_test.inc:1023"
       ],
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.3: temporary pan bounds for the world map menu: a mid link where MapViewUpdate's paths merge, taken only when the call returns into the map menu (other map views, such as the skill tree's, are left alone). A limit lasts for the client world it was set in and ends with its owner. Qualified static for client 27234833 only; not yet seen on a real client."

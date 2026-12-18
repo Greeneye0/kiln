@@ -43,8 +43,9 @@ public sealed class RegionView : IDisposable
   your own on top with Kiln.Ui at `view.ToUi(...)`.
 - **Round.** `Shape = MapCanvasShape.Round` (since 0.2.0-dev.33.18, experimental: opt in with `KILNX002`) cuts the map to
   the circle inside `Clip` (an ellipse when the clip is not square). Centre, scale and `ToUi` are unchanged, so your frame
-  and markers line up. The rim is stepped by up to 4 UI units and the map is drawn up to `MapCanvas.RoundPieces` (25)
-  times a frame; draw your own ring over the edge for a clean look.
+  and markers line up. The rim is stepped: steps up to 4 UI units deep on a minimap up to about 160 units across, about
+  1/40 of the width on a bigger one (6 units on a 250-unit minimap), and the map is drawn up to `MapCanvas.RoundPieces`
+  (25) times a frame. Draw your own ring over the edge (half a step wide covers it) for a clean look.
 - **When it shows.** On the plain in-game HUD. Set `AllScreens = true` to keep it while the inventory, the map or a menu
   is open. Hidden HUD and full-screen modes still take precedence. `Visible = false` keeps it without drawing.
 - **Ready and Reason.** `minimap.Ready` is true when the game submitted terrain in the last HUD frame. Otherwise `minimap.Reason` says

@@ -74,17 +74,25 @@ show the game's marker icons, the player's arrow, Kiln's map layers or Kiln mark
 
 Since 0.2.0-dev.33.18 (kiln#329, experimental `KILNX002`). The game's UI clip stack cuts rectangles only, so a round
 canvas is drawn as a stepped outline of rectangles: the square inscribed in the circle, then on each of its four sides a
-cap cut into strips no more than `KILN_MAP_CANVAS_ROUND_EDGE` (4) UI units deep, each strip as wide as the circle's chord
-at the strip's middle. The pieces do not overlap and share their edges (`round_pieces` in `ui_map_canvas_core.h`): at
-most `KILN_MAP_CANVAS_ROUND_PIECES` (25: the square and up to 6 strips per side), fewer for a small canvas. The centre,
-scale, world rectangle and `visible` are the rectangle's: the flag changes only what is cut away, so `ToUi` and a mod's
-own frame and markers line up with it.
+cap cut into strips, each strip as wide as the circle's chord at the strip's middle. A cap takes the fewest strips (1 to
+6) no deeper than `KILN_MAP_CANVAS_ROUND_EDGE` (4) UI units; past 6 (a circle more than about 160 units across) it keeps
+6, each about 1/40 of the diameter deep. The outline stays within half a strip of the true circle: 2 units up to about
+160 units across, 3 units on a 250-unit minimap. An ellipse counts the strips of its top and bottom caps and of its side
+caps apart. The pieces do not overlap and share their edges (`round_pieces` in `ui_map_canvas_core.h`): at most
+`KILN_MAP_CANVAS_ROUND_PIECES` (25: the square and up to 6 strips per side), fewer for a small canvas, for every size and
+UI scale. The centre, scale, world rectangle and `visible` are the rectangle's: the flag changes only what is cut away,
+so `ToUi` and a mod's own frame and markers line up with it.
 
 Each piece is one complete map draw (scope node, clip push, the game's map draw, clip pop), all in the same UI scope and
 frame, so a round canvas costs up to 25 map draws a frame where a rectangle costs one. `draws` in `canvas_info` counts
 frames, not pieces. A fault in any piece ends that frame's pieces and turns canvases off as for a rectangle. A piece with
 no area (a cap strip cut away by the parent clip or the screen edge) is skipped. The canvas is `DRAWN` when any piece
-submitted terrain. The edge is stepped by up to 4 UI units; a mod that wants a smooth rim draws its own frame over it.
+submitted terrain. A mod that wants a smooth rim draws its own frame over the edge, half a strip wide or more.
+
+The cost, estimated (not measured in a game yet): the scissor cuts each draw's pixels to its piece, so the pixels drawn
+add up to the circle's area, less than the rectangle's; the rest is paid per piece: the game's map draw setup and its
+draw calls, up to 25 times a frame instead of once. A small canvas takes fewer pieces (5 for one up to about 27 units
+across, 13 for 60 units).
 
 ### Where and when it draws
 
