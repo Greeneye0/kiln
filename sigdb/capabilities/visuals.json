@@ -469,7 +469,7 @@
             "keen::ecs::Offset.localOffset",
             "keen::ecs::Offset.worldOffset"
           ],
-          "at": "native/services/visuals/body_scale_core.h:264"
+          "at": "native/services/visuals/body_scale_core.h:265"
         }
       ],
       "api": [
@@ -479,7 +479,7 @@
       ],
       "evidence": [
         "native/services/visuals/body_scale.cpp:154",
-        "native/services/visuals/body_scale_core.h:281",
+        "native/services/visuals/body_scale_core.h:282",
         "docs/re/character-editor-body.md:32"
       ],
       "confidence": "checked",

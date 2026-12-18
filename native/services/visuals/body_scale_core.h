@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder visuals (body shapes' game-free part: the owners' row table, and UiOffsets bytes scaled through the pointer body_scale.cpp's client program hands it)
 // kiln.visuals body shapes (char-1b-body): the pure part, host-tested (tests/body_scale_test.cpp).
 //  - Table: the published entity -> factors map the client draw stages read on any thread, lock-free. Two fixed
 //    open-addressing tables; the writer fills the one nobody reads and flips. A reader announces itself on a table
