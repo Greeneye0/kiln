@@ -10300,7 +10300,7 @@
     "runtimeLabel": "Runtime di Kiln",
     "runtimeReady": "Pronto",
     "nextStart": "Le modifiche alle mod valgono dal prossimo avvio.",
-    "modHealth": "Stato delle mod",
+    "modHealth": "Mod",
     "issuesCount": {
       "one": "{count} problema",
       "other": "{count} problemi"

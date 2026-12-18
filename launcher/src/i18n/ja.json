@@ -8750,7 +8750,7 @@
     },
     "noIssues": "問題なし",
     "updatesCount": {
-      "other": "アップデート {count} 件"
+      "other": "更新 {count} 件"
     },
     "updateAvailable": "{version} を利用できます",
     "cruciblePack": "Crucible パック",

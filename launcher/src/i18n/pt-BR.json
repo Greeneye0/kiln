@@ -8945,7 +8945,7 @@
     "runtimeLabel": "Runtime do Kiln",
     "runtimeReady": "Pronto",
     "nextStart": "As mudanças nos mods valem a partir do próximo início.",
-    "modHealth": "Saúde dos mods",
+    "modHealth": "Mods",
     "issuesCount": {
       "one": "{count} problema",
       "other": "{count} problemas"

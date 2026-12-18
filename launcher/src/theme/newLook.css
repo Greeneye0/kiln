@@ -395,8 +395,11 @@
   min-width: 238px;
   max-width: min(340px, 90vw);
   width: max-content;
-  max-height: calc(100vh - var(--k-nl-head-h) - 10px);
+  /* (33.12 R5) never past the window's foot: AppShell sets the exact room under the button inline; this is the cap
+     before that first measure */
+  max-height: calc(100dvh - 76px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   border-radius: 14px;
   background: #1a1512;
@@ -1142,15 +1145,17 @@
   object-fit: contain;
 }
 .k-d6-stat-label {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
+  /* (33.12 R5) a block, not a flex box: text-overflow only cuts a block's own line, so a long label (Russian, Polish
+     at 1024 px) ends in "…" a gap before its value instead of running into it; the label gives way first */
+  display: block;
+  flex: 0 3 auto;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .k-d6-stat-label .k-d6-stat-ver {
+  margin-left: 8px;
   font: 13px var(--k-font-mono);
   text-overflow: ellipsis;
   overflow: hidden;
@@ -1494,6 +1499,8 @@
   color: #ffbd85;
 }
 :root[data-look="new"] .k-d6-load .k-d6-side-select {
+  /* never squeezed to "All ·" (33.12 R5: 1024 px with the inspector open) */
+  flex: none;
   height: 34px;
   max-width: 100%;
   width: auto;
@@ -2606,6 +2613,16 @@
   .k-look-card { border: 1px solid CanvasText; }
   .k-look-card.on { border: 3px solid Highlight; box-shadow: none; }
   .k-look-check { background: Highlight; color: HighlightText; box-shadow: none; }
+}
+/* (33.12 R5) forced colours (Windows High Contrast): an SVG keeps a colour set on it, so the icons Hearth Dusk tints with
+   its embers (Tools' items, Play's mark: about 1.4:1 on the system's white) take their control's own system colour, and
+   the nav's gold diamond and the attention dots, painted as backgrounds the system blanks to Canvas, are Highlight marks */
+@media (forced-colors: active) {
+  :root[data-look="new"] :is(svg.lucide, .k-play-glyph) { color: inherit; }
+  :root[data-look="new"] :is(.k-play-glyph-lit, .k-play-glyph-shade) { fill: none; }
+  :root[data-look="new"] :is(.k-nav-dia .k-dia, .k-nl-tools-dot) { forced-color-adjust: none; background: Highlight; box-shadow: none; }
+  /* Play's status dots (Runtime, Mod Health) stay where they stand: the words beside them carry the state */
+  :is(:root[data-look="new"] .k-d6-dot, .deck[data-look="new"] .deck-d6-dot) { forced-color-adjust: none; background: CanvasText; box-shadow: none; }
 }
 /* the Deck: both cards are D-pad stops (A picks), sized for the couch */
 /* .deck-scroll is a flex column with min-height 0: without flex none the block shrinks and the cards spill over the rows */

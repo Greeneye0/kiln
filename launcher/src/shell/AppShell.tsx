@@ -197,10 +197,13 @@ function ToolsMenu({ nexusEnabled, community, unread, active, doctor, deckItem }
     };
   }, [open]);
 
+  // (33.12 R5) the menu never runs past the window's foot (1024x640 cut Profiles, About and Classic look off): at most
+  // the room under the button, 12 px clear of the edge; it scrolls inside if it ever needs more
+  const roomBelow = (r: DOMRect) => Math.max(160, Math.floor(window.innerHeight - r.bottom - 8 - 12));
   const toggle = () => {
     const r = wrapRef.current?.getBoundingClientRect();
     // right-aligned under the button, as wide as its words need (German and Russian run longer)
-    if (r) setPos({ top: r.bottom + 8, right: Math.max(12, window.innerWidth - r.right), left: "auto" });
+    if (r) setPos({ top: r.bottom + 8, right: Math.max(12, window.innerWidth - r.right), left: "auto", maxHeight: roomBelow(r) });
     setOpen((o) => !o);
   };
   // the menu is `width: max-content` (238-340 px), so its width is only known once drawn: measure it and keep it whole
@@ -212,7 +215,7 @@ function ToolsMenu({ nexusEnabled, community, unread, active, doctor, deckItem }
     const w = menuRef.current?.offsetWidth;
     if (!r || !w) return;
     const left = Math.round(Math.max(12, Math.min(r.right - w, window.innerWidth - 12 - w)));
-    setPos((p) => (p.left === left ? p : { top: r.bottom + 8, left, right: "auto" }));
+    setPos((p) => (p.left === left ? p : { top: r.bottom + 8, left, right: "auto", maxHeight: roomBelow(r) }));
   }, [open]);
 
   const pick = (it: ToolItem) => {
@@ -290,7 +293,7 @@ function ToolsMenu({ nexusEnabled, community, unread, active, doctor, deckItem }
               {g.items.map((it) => item(it))}
             </div>
           ))}
-          <div className="k-menu-sep" role="separator" />
+          {/* the footer's own top border is the rule above it (a k-menu-sep here drew a second line) */}
           <div role="group" aria-label={t("newLook.toolsGroups.more")} className="k-nl-tools-foot">
             {footer.map((it) => item(it, true))}
           </div>

@@ -144,7 +144,13 @@
   transition: opacity var(--k-dur-l, 420ms) var(--k-out, ease-out);
 }
 .k-egg-whisper[data-on] { opacity: .92; }
-.k-egg-whisper[data-on="masterwork"] { color: #dbeaff; }
+/* (33.12 R5) Masterwork's blue-white core is the brightest thing on the card: a tight dark rim and a soft dark halo keep
+   every word readable across it (static text, drawn once while it shows) */
+.k-egg-whisper[data-on="masterwork"] {
+  color: #e6f0ff;
+  opacity: 1;
+  text-shadow: 0 1px 3px rgba(8, 6, 10, .95), 0 0 12px rgba(8, 6, 10, .85), 0 0 22px rgba(8, 6, 10, .6);
+}
 .deck .k-egg-whisper.deck-egg-whisper { bottom: clamp(.375rem, 4cqh, 1.125rem); font-size: 1rem; }
 /* E3: under the capsule, inside the header's own bottom edge */
 .k-head-whisper {

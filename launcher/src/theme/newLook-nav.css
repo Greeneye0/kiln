@@ -55,6 +55,19 @@
 }
 .k-nl-tools-foot .k-nl-tools-item svg { width: 14px; height: 14px; }
 .k-nl-tools-foot .k-nl-tools-item-title { font: 450 13px/1.2 var(--k-font-ui); }
+/* (33.12 R5) a short window (1024x640, a Deck's desktop, a laptop at 125%): the same menu a little tighter, so every
+   group and the footer stand whole under the capsule in English, German, Russian and Japanese (the menu still scrolls
+   inside, never past the window, if a longer language ever needs more) */
+@media (max-height: 700px) {
+  .k-nl-tools-menu { padding: 4px; gap: 1px; }
+  .k-nl-tools-item { padding: 5px 10px; }
+  .k-nl-tools-item-desc { line-height: 1.2; }
+  .k-nl-tools-group { gap: 1px; }
+  .k-nl-tools-group + .k-nl-tools-group { margin-top: 2px; padding-top: 2px; }
+  .k-nl-tools-group-label { padding: 4px 10px 1px; }
+  .k-nl-tools-foot { margin-top: 2px; padding-top: 2px; gap: 1px; }
+  .k-nl-tools-foot .k-nl-tools-item { padding: 6px 10px; }
+}
 
 /* a small ember dot: Doctor found problems, Community has unread posts */
 .k-nl-tools-dot {

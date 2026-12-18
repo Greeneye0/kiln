@@ -10794,7 +10794,7 @@
     "runtimeLabel": "Środowisko Kiln",
     "runtimeReady": "Gotowe",
     "nextStart": "Zmiany modów zadziałają przy następnym uruchomieniu.",
-    "modHealth": "Stan modów",
+    "modHealth": "Mody",
     "issuesCount": {
       "one": "{count} problem",
       "few": "{count} problemy",

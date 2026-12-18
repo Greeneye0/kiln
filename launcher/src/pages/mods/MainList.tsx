@@ -1250,8 +1250,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               <button type="button" className={"k-mods-upd-chip" + (updatesNow ? " on" : "")} aria-pressed={updatesNow} data-testid="updates-filter"
                 title={t("newLook.updatesCount", { count: updatesHere })} onClick={() => setUpdatesOnly((v) => !v)}>
                 <ArrowUp size={13} aria-hidden />
-                <span>{t("servers.mods.updates.label")}</span>
-                <span className="k-mods-upd-chip-n"><span aria-hidden>· </span>{updatesHere}</span>
+                {/* (33.12 R5) beside an open inspector the bar is narrow: the chip is its arrow and number (its word stays for
+                    screen readers), so the Runs-on picker keeps its whole "All · 52" */}
+                <span className={detailMod ? "k-sr-only" : undefined}>{t("servers.mods.updates.label")}</span>
+                <span className="k-mods-upd-chip-n">{!detailMod && <span aria-hidden>· </span>}{updatesHere}</span>
               </button>
             )}
             <div ref={actsEl} className="k-mods-acts">

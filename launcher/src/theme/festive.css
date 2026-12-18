@@ -29,8 +29,9 @@
 }
 .k-app[data-theme="festive"] .k-sheet { background: linear-gradient(#21110f, #150d0b 120px, var(--k-bg-1) 260px); }
 .k-app[data-theme="festive"] .k-btn-primary:hover:not(:disabled) { background: #ff6c32; }
-/* the nav's gold diamond becomes a small four-pointed star */
-.k-app[data-theme="festive"] .k-nav-dia .k-dia { width: 11px; height: 11px; transform: none; border-radius: 0; background: #ffd77a;
+/* the nav's gold diamond becomes a small four-pointed star (Classic: Hearth Dusk's capsule keeps its whole gold diamond,
+   the star's points were cut to an "x" by the capsule's foot; its season is the garland along the capsule's top) */
+:root:not([data-look="new"]) .k-app[data-theme="festive"] .k-nav-dia .k-dia { width: 11px; height: 11px; transform: none; border-radius: 0; background: #ffd77a;
   clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); box-shadow: none; filter: drop-shadow(0 0 4px rgba(255, 205, 110, .9)); }
 
 /* the threshold's diyas (Festive.tsx FestiveHearth) stand on the floor in front of the jambs, the band the Crucible dock's

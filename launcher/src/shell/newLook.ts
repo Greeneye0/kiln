@@ -5,7 +5,7 @@
 // URL override `?look=new` / `?look=classic` takes precedence for quick testing (a preview: nothing is saved).
 // Hearth Dusk never draws WebGL: its hearth is CSS/SVG ("Animated hearth", `hearthMotion`), the WebGL fire is Classic's
 // own (`animatedFire`). That keeps KR-PQ84's attack surface out of every Hearth Dusk install.
-import { useEffect, useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import type { LauncherSettings } from "../api/commands";
 import { useAppInfo, useSettings } from "../api/hooks";
@@ -113,7 +113,11 @@ export function useNewLook(): boolean {
   const choice = s.data ? lookChoice(s.data) : null;
   const on = q !== null ? q : s.data ? lookOf(choice) : storedNewLook();
   const motion = hearthMotionOf(s.data);
-  useEffect(() => {
+  // (33.12 R5) before the paint: as a passive effect a swap painted the new look's pages once under the old look's root
+  // styles and then restyled and repainted the whole window again when the attribute landed (two full repaints, slow
+  // where WebKit draws on the CPU: Classic -> Hearth Dusk with WEBKIT_DISABLE_DMABUF_RENDERER=1). The Classic fire's
+  // own teardown already runs before the paint (Stage's layout cleanup), so the swap is one restyle, one paint.
+  useLayoutEffect(() => {
     applyLookAttribute(on);
     applyHearthMotionAttribute(motion);
     if (q === null && s.data) writeMirror(choice);

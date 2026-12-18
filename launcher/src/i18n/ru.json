@@ -9367,7 +9367,7 @@
     "runtimeLabel": "Рантайм Kiln",
     "runtimeReady": "Готов",
     "nextStart": "Изменения модов вступят в силу при следующем запуске.",
-    "modHealth": "Состояние модов",
+    "modHealth": "Моды",
     "issuesCount": {
       "one": "{count} проблема",
       "few": "{count} проблемы",

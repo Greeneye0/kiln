@@ -828,15 +828,16 @@
   flex: none;
 }
 .deck[data-look="new"] .deck-d6-stat-label {
-  display: inline-flex;
-  align-items: baseline;
-  gap: .5rem;
+  /* a block (33.12 R5): text-overflow cuts only a block's own line, so a long label ends in "…" before its value */
+  display: block;
+  flex: 0 3 auto;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .deck[data-look="new"] .deck-d6-stat-label code {
+  margin-left: .5rem;
   font-size: .875rem;
   color: var(--k-text-2);
 }
