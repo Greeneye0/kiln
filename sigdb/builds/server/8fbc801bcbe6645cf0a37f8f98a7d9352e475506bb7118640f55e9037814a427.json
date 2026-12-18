@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1340,
-    "constants": 1410,
-    "features": 319
+    "symbols": 1346,
+    "constants": 1418,
+    "features": 321
   },
   "features": {
     "abilities.attributes": true,
@@ -58,6 +58,8 @@
     "abilities.special_full": true,
     "assets.content": true,
     "assets.resources": true,
+    "body.collider_scale": true,
+    "body.graph_inputs": true,
     "build.block_damage": true,
     "build.block_metadata": true,
     "build.block_provenance": true,
@@ -400,6 +402,8 @@
     "assets/ResourceInit": "0x832ee0",
     "assets/ResourceKeyOf": "0x832890",
     "assets/ResourcesByType": "0x835270",
+    "body/GraphGenderInputs": "0x1ca260",
+    "body/GraphSetBool": "0x778470",
     "build/AllocatorGetStats": "0x59d7b0",
     "build/ApplyMaterialsPaid": "0x230fc2",
     "build/BaseBrickDecode": "0x85bf90",
@@ -1245,6 +1249,14 @@
     "assets/svc.key_of": "0x7e0",
     "assets/svc.reader": "0x8",
     "assets/svc.submit": "0x808",
+    "body/collider.scale": "0x74",
+    "body/collider.template": "0x68",
+    "body/graph.bool_count": "0x11",
+    "body/graph.bool_inputs": "0xc0",
+    "body/graph.input_female": "0xd62f6dd5",
+    "body/graph.input_new_proportions": "0xcbfe8470",
+    "body/setup.new_proportions": "0x28",
+    "body/transform.scale": "0x28",
     "build/base_column.compressed": "0x50",
     "build/base_column.data": "0x20",
     "build/base_column.decode_count": "0x200",
@@ -2974,6 +2986,33 @@
         "build.block_metadata": "static",
         "build.block_provenance": "static",
         "build.box_fill_air": "static"
+      }
+    },
+    "character-body": {
+      "level": "static",
+      "date": "2026-12-18",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@body/Collider.scale": "static",
+        "@body/ColliderCreate.record": "static",
+        "@body/ColliderUpdate.template": "static",
+        "@body/GraphSetBool.inputs": "static",
+        "body/GraphGenderInputs": "static",
+        "body/GraphSetBool": "static"
+      },
+      "constants": {
+        "body/collider.scale": "static",
+        "body/collider.template": "static",
+        "body/graph.bool_count": "static",
+        "body/graph.bool_inputs": "static",
+        "body/graph.input_female": "static",
+        "body/graph.input_new_proportions": "static",
+        "body/setup.new_proportions": "static",
+        "body/transform.scale": "static"
+      },
+      "features": {
+        "body.collider_scale": "static",
+        "body.graph_inputs": "static"
       }
     },
     "characters": {
