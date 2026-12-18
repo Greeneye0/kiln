@@ -72,6 +72,8 @@ function makeRow(opts: {
 
 function renderDetails(row: ModRow, opts: { updateStatus?: ModUpdateStatus; nexusEnabled?: boolean; actions?: ModDetailsActions; rows?: ModRow[] } = {}): string {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // the Classic panel these checks were written for: since 33.12 a player who never chose gets Hearth Dusk
+  qc.setQueryData(["app_settings"], { newLook: false });
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
       <ModDetails

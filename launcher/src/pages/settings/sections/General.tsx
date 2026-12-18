@@ -12,7 +12,8 @@ import { languageName, languages, useT } from "../../../i18n";
 import { applyLanguage, userLocalesKey, useUserLocales } from "../../../i18n/LanguageSync";
 import { Button, IconButton, PathText, Segmented, Select, Toggle, getPath, toast } from "../../../ui";
 import { Group, Hi, SettingRow, useSettingsView } from "../parts";
-import { setNewLook, setNewLookWebgl, useNewLook } from "../../../shell/newLook";
+import { hearthMotionOf, setHearthMotion, useNewLook } from "../../../shell/newLook";
+import { LookPicker } from "../../../components/LookPicker";
 import { setFestive, useFestiveSwitch } from "../../../shell/season";
 import { trayKey } from "../../../shell/trayNotify";
 import { NAV_MAIN, NAV_SIDE } from "../../../shell/nav";
@@ -100,9 +101,12 @@ function LanguageGroup() {
   );
 }
 
-/** The fire on Play. Off (or KILN_LAUNCHER_NO_WEBGL=1 for one start) draws the plain Play button, the same one a machine
- *  without WebGL gets. And during the festive season (shell/season.ts) its look, on unless the player switched it off
- *  (kept in local storage for the season). */
+/** (0.2.0-dev.33.12) The launcher's look: Hearth Dusk or Classic Hearth as two cards (components/LookPicker.tsx; an
+ *  explicit choice either way: shell/newLook.ts). Under it the look's own motion: "Animated hearth" in Hearth Dusk (CSS,
+ *  never WebGL; it stops while the game runs), "Animated fire" in Classic (the WebGL fire on Play; off, or
+ *  KILN_LAUNCHER_NO_WEBGL=1 for one start, draws the plain Play button, the same one a machine without WebGL gets). And
+ *  during the festive season (shell/season.ts) its look, on unless the player switched it off (kept in local storage for
+ *  the season). */
 function LookGroup() {
   const qc = useQueryClient();
   const s = useSettings();
@@ -110,18 +114,15 @@ function LookGroup() {
   const forced = !!info.data?.noWebgl;
   const festive = useFestiveSwitch();
   const newLook = useNewLook();
-  const items = newLook
-    ? (festive.offered ? ["newLook", "newLookWebgl", "festive"] : ["newLook", "newLookWebgl"])
-    : (festive.offered ? ["newLook", "fire", "festive"] : ["newLook", "fire"]);
+  const motion = newLook ? "hearthMotion" : "fire";
+  const items = festive.offered ? ["newLook", motion, "festive"] : ["newLook", motion];
   return (
     <Group id="look" items={items}>
-      <SettingRow id="newLook" htmlFor="st-new-look"
-        control={<Toggle id="st-new-look" checked={newLook} disabled={!s.data}
-          onChange={(on) => void setNewLook(qc, on)} />} />
+      <SettingRow id="newLook" wide control={<LookPicker id="st-look" />} />
       {newLook ? (
-        <SettingRow id="newLookWebgl" htmlFor="st-new-look-webgl"
-          control={<Toggle id="st-new-look-webgl" checked={!forced && s.data?.newLookWebgl === true} disabled={forced || !s.data}
-            onChange={(on) => void setNewLookWebgl(qc, on)} />} />
+        <SettingRow id="hearthMotion" htmlFor="st-hearth-motion"
+          control={<Toggle id="st-hearth-motion" checked={hearthMotionOf(s.data)} disabled={!s.data}
+            onChange={(on) => void setHearthMotion(qc, on)} />} />
       ) : (
         <SettingRow id="fire" htmlFor="st-fire"
           control={<Toggle id="st-fire" checked={!forced && s.data?.animatedFire !== false} disabled={forced || !s.data}

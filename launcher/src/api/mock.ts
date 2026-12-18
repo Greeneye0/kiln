@@ -1678,10 +1678,29 @@ const runtimeInstallCalls: { version: string; options: Record<string, unknown> }
 // `?tabs=all`: every header tab shown by the player (Settings > General > Tabs, shell/navTabs.ts); absent: no choice yet,
 // the defaults (Catalog, Runtime, Conflicts and Community hidden)
 const TABS_Q = typeof location !== "undefined" ? new URLSearchParams(location.search).get("tabs") : null;
-let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, backUpSaves: true, updateCheck: true, animatedFire: true, newLook: false, newLookWebgl: false,
+// The player's look (LauncherSettings.newLook, shell/newLook.ts). The tests were written against Classic Hearth, so the
+// mock's player chose Classic (`newLook: false`, kept as an explicit choice). `?lookChoice=none`: an install that never
+// chose (Hearth Dusk, the release default, and its one-time welcome card on Play); `?lookChoice=new`: chose Hearth Dusk;
+// `?hearth=still`: Animated hearth off; `?legacyWebgl=1`: a Hearth Dusk preview tester's file (`newLookWebgl: true`,
+// read as Animated hearth on, as commands/app.rs migrate_look does).
+const LOOK_Q = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
+const LOOK_CHOICE: boolean | undefined = LOOK_Q?.get("lookChoice") === "none" ? undefined : LOOK_Q?.get("lookChoice") === "new" ? true : false;
+let settings: LauncherSettings = { steamRoots: [], defaultGameId: FRESH ? null : "client-steam", allowHttpModpacks: false, savesKeep: 10, backUpSaves: true, updateCheck: true, animatedFire: true,
+  ...(LOOK_CHOICE === undefined ? {} : { newLook: LOOK_CHOICE }),
+  ...(LOOK_Q?.get("hearth") === "still" ? { hearthMotion: false } : LOOK_Q?.get("legacyWebgl") === "1" ? { hearthMotion: true } : {}),
   addToActiveProfile: true, modFolderNotes: true, keepVersions: 1, removeReplacedVersions: false, trayOnClose: false, desktopNotifications: true,
   mcpEnabled: false,
   ...(TABS_Q === "all" ? { navTabs: Object.fromEntries(["profiles", "catalog", "runtime", "logs", "doctor", "conflicts", "saves", "editor", "studio", "servers", "community"].map((id) => [id, true])) } : {}) };
+// the launcher's first-paint mirror of the saved look (shell/newLook.ts `kiln.newLook`), as a later start of the desktop
+// app finds it: the mock is loaded before main.tsx paints, so the first frame already shows the mock player's look
+try {
+  if (typeof localStorage !== "undefined") {
+    if (settings.newLook === true || settings.newLook === false) localStorage.setItem("kiln.newLook", settings.newLook ? "1" : "0");
+    else localStorage.removeItem("kiln.newLook");
+  }
+} catch {
+  // storage off
+}
 // how the (Linux) launcher draws its window
 // `?render=software`: the fallback's restart; `?render=marker`: a later start, from the marker the fallback wrote
 /** `?ownFiles=uninstall.exe`: the launcher's own files an antivirus took (app_info.ownFilesMissing, inbox 92). */
@@ -2260,6 +2279,14 @@ const handlers: Record<string, Handler> = {
     const tabs = Object.entries(next.navTabs ?? {}).filter(([, v]) => typeof v === "boolean");
     if (tabs.length) next.navTabs = Object.fromEntries(tabs);
     else delete next.navTabs;
+    // the look as commands/app.rs keeps it: newLook/hearthMotion left out while unset (null), the welcome card's answer
+    // left out while false, and the preview's WebGL switch read once as Animated hearth on, never written
+    const raw = next as LauncherSettings & { newLookWebgl?: unknown };
+    if (raw.newLookWebgl === true && typeof next.hearthMotion !== "boolean") next.hearthMotion = true;
+    delete raw.newLookWebgl;
+    if (typeof next.newLook !== "boolean") delete next.newLook;
+    if (typeof next.hearthMotion !== "boolean") delete next.hearthMotion;
+    if (next.newLookIntroSeen !== true) delete next.newLookIntroSeen;
     return (settings = next);
   },
   app_open_path: (a) => { openedPaths.push(S(a.path)); return null; },

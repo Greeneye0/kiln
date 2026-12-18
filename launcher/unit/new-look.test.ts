@@ -2,10 +2,18 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { languages, registerLocaleLoader, resetLocalesForTests, resolveLanguage, ensureLanguage, setLanguage, t } from "../src/i18n";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { readFileSync } from "node:fs";
+import type { ReactElement } from "react";
 import { KILN_EASE, glimmerProps } from "../src/ui/motion";
-import { KilnArch } from "../src/ui/KilnArch";
-import { applyLookAttribute } from "../src/shell/newLook";
+import { KILN_ARCH_GRAIN, KilnArch } from "../src/ui/KilnArch";
+import {
+  NEW_LOOK_DEFAULT, applyLookAttribute, hearthMotionOf, lookChoice, lookOf, mirrorValue, parseMirror, storedNewLook,
+} from "../src/shell/newLook";
 import { useCommandPalette } from "../src/shell/CommandPalette";
+import { LookPicker } from "../src/components/LookPicker";
+import { NewLookWelcome } from "../src/components/NewLookWelcome";
+import type { LauncherSettings } from "../src/api/commands";
 
 beforeEach(() => {
   resetLocalesForTests();
@@ -73,5 +81,124 @@ describe("new look opt-in & motion", () => {
     expect(idleHtml).toContain("k-d6-arch-embers");
     expect(unlitHtml).toContain("k-d6-arch heat-unlit");
     expect(unlitHtml).not.toContain("k-d6-arch-embers");
+  });
+});
+
+// (0.2.0-dev.33.12) Hearth Dusk is the default for a player who never chose; an explicit Classic is kept.
+describe("the look: never chose, Hearth Dusk, Classic", () => {
+  const base: LauncherSettings = { steamRoots: [], defaultGameId: null, allowHttpModpacks: false, savesKeep: 10, updateCheck: true };
+
+  it("defaults to Hearth Dusk only for a player who never chose", () => {
+    expect(NEW_LOOK_DEFAULT).toBe(true);
+    expect(lookChoice(base)).toBeNull();
+    expect(lookChoice({ ...base, newLook: null })).toBeNull();
+    expect(lookChoice({ ...base, newLook: "yes" as never })).toBeNull();
+    expect(lookChoice({ ...base, newLook: false })).toBe(false);
+    expect(lookChoice({ ...base, newLook: true })).toBe(true);
+    expect(lookOf(null)).toBe(true);
+    expect(lookOf(false)).toBe(false);
+    expect(lookOf(true)).toBe(true);
+  });
+
+  it("mirrors the choice for the first paint as 1 / 0 / absent, so Classic never flashes and never chose follows the default", () => {
+    expect(mirrorValue(true)).toBe("1");
+    expect(mirrorValue(false)).toBe("0");
+    expect(mirrorValue(null)).toBeNull();
+    expect(parseMirror("1")).toBe(true);
+    expect(parseMirror("0")).toBe(false);
+    expect(parseMirror(null)).toBeNull();
+    expect(parseMirror("true")).toBeNull();
+    // no window, no storage (the unit run): the release default
+    expect(storedNewLook()).toBe(NEW_LOOK_DEFAULT);
+  });
+
+  it("keeps Animated hearth on unless the player turned it off", () => {
+    expect(hearthMotionOf(undefined)).toBe(true);
+    expect(hearthMotionOf(base)).toBe(true);
+    expect(hearthMotionOf({ ...base, hearthMotion: null })).toBe(true);
+    expect(hearthMotionOf({ ...base, hearthMotion: false })).toBe(false);
+  });
+
+  it("never asks Hearth Dusk for WebGL: the fire switch is Classic's alone", () => {
+    const src = readFileSync(new URL("../src/shell/newLook.ts", import.meta.url), "utf8");
+    expect(src).toContain("if (newLook || !info.isFetched");
+    expect(src).not.toContain("newLookWebgl");
+  });
+});
+
+const withSettings = (settings: LauncherSettings | null, el: ReactElement) => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (settings) qc.setQueryData(["app_settings"], settings);
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, el));
+};
+
+describe("the look picker and the welcome card", () => {
+  const base: LauncherSettings = { steamRoots: [], defaultGameId: null, allowHttpModpacks: false, savesKeep: 10, updateCheck: true };
+
+  it("shows the two looks as a radio group with drawings, the current one checked", () => {
+    const classic = withSettings({ ...base, newLook: false }, createElement(LookPicker));
+    expect(classic).toContain('role="radiogroup"');
+    expect(classic).toContain('aria-label="Look"');
+    expect(classic.match(/role="radio"/g)).toHaveLength(2);
+    expect(classic).toContain("Hearth Dusk");
+    expect(classic).toContain("Classic Hearth");
+    expect(classic.match(/<svg class="k-look-art"/g)).toHaveLength(2);
+    expect(classic).toMatch(/aria-checked="true"[^>]*data-look-card="classic"/);
+    expect(classic).toMatch(/aria-checked="false"[^>]*data-look-card="dusk"/);
+    // the desktop: one tab stop, the checked card
+    expect(classic).toMatch(/data-look-card="classic" tabindex="0"/);
+    expect(classic).toMatch(/data-look-card="dusk" tabindex="-1"/);
+    // never chose: Hearth Dusk, the default, is the checked one
+    const fresh = withSettings(base, createElement(LookPicker));
+    expect(fresh).toMatch(/aria-checked="true"[^>]*data-look-card="dusk"/);
+  });
+
+  it("on the Deck both cards are D-pad stops with an A hint", () => {
+    const deck = withSettings({ ...base, newLook: true }, createElement(LookPicker, { variant: "deck" }));
+    expect(deck).toContain('data-deck-id="set-look-dusk"');
+    expect(deck).toContain('data-deck-id="set-look-classic"');
+    expect(deck).not.toContain('tabindex="-1"');
+    expect(deck).toContain('data-deck-a="Use"');
+    // a bare "deck" class would pick up the Deck root's position: fixed; inset: 0 (deck.css)
+    expect(deck).toContain('class="k-look-picker k-look-picker-deck"');
+    expect(deck).not.toMatch(/class="(?:[^"]*\s)?deck[\s"]/);
+  });
+
+  it("welcomes only a player who never chose and has not answered", () => {
+    const card = withSettings(base, createElement(NewLookWelcome));
+    expect(card).toContain("Kiln has a new look.");
+    expect(card).toContain("Keep it");
+    expect(card).toContain("Use Classic");
+    expect(withSettings({ ...base, newLookIntroSeen: true }, createElement(NewLookWelcome))).toBe("");
+    expect(withSettings({ ...base, newLook: true }, createElement(NewLookWelcome))).toBe("");
+    expect(withSettings({ ...base, newLook: false }, createElement(NewLookWelcome))).toBe("");
+    // settings not loaded yet: nothing (no card that vanishes a moment later)
+    expect(withSettings(null, createElement(NewLookWelcome))).toBe("");
+  });
+});
+
+// 33.12 B2 and the CPU runners' slow Play page: no live SVG filter, no group layers per spark, no re-render per Play render.
+describe("KilnArch draws cheaply", () => {
+  it("has no feTurbulence or SVG filter, only a baked grain tile", () => {
+    const html = renderToStaticMarkup(createElement(KilnArch, { heat: "idle" }));
+    expect(html).not.toContain("feTurbulence");
+    expect(html).not.toContain("<filter");
+    expect(html).not.toMatch(/ filter="/);
+    expect(html).toContain("<pattern");
+    expect(KILN_ARCH_GRAIN.startsWith("data:image/png;base64,")).toBe(true);
+    expect(KILN_ARCH_GRAIN.length).toBeLessThan(4096);
+  });
+
+  it("puts each spark's opacity on its fills, not on a group", () => {
+    const html = renderToStaticMarkup(createElement(KilnArch, { heat: "idle" }));
+    const embers = /<g class="k-d6-arch-embers">([\s\S]*?)<\/g>/.exec(html)?.[1] ?? "";
+    expect(embers.match(/<ellipse/g)).toHaveLength(98);
+    expect(embers).not.toContain("<g");
+    expect(embers).not.toMatch(/ opacity="/);
+    expect(embers).toContain("fill-opacity=");
+  });
+
+  it("is memoized: a parent re-render with the same heat does not redraw it", () => {
+    expect((KilnArch as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for("react.memo"));
   });
 });

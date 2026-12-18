@@ -199,10 +199,15 @@ export interface LauncherSettings {
   updateChannel?: UpdateChannel | null;
   /** The WebGL fire on Play (default on); off draws the plain Play button. */
   animatedFire?: boolean;
-  /** Opt-in modern frostdev.io/kiln editorial redesign (Desktop & Deck). Off by default. */
-  newLook?: boolean;
-  /** Optional WebGL fire background while the new look is active. Off by default. */
-  newLookWebgl?: boolean;
+  /** (0.2.0-dev.33.12) The look the player picked (Settings > General > Look, the Play page's welcome card): true Hearth
+   *  Dusk, false Classic Hearth (kept, so a later default never undoes it), absent or null: never chose, the release's
+   *  default (shell/newLook.ts NEW_LOOK_DEFAULT). */
+  newLook?: boolean | null;
+  /** (0.2.0-dev.33.12) "Animated hearth" (Hearth Dusk only): the gentle CSS motion around the hearth, never WebGL;
+   *  absent or null: on. Classic's fire is `animatedFire`. */
+  hearthMotion?: boolean | null;
+  /** (0.2.0-dev.33.12) The Play page's "Kiln has a new look." card was answered (Keep it / Use Classic). */
+  newLookIntroSeen?: boolean;
   /** A dropped mod goes into the active profile (library_add; default on); off: it is only imported. */
   addToActiveProfile?: boolean;
   /** The UI to start in; "auto" or absent: the Deck UI on a Steam Deck, SteamOS or gamescope (docs/kiln/launcher/deck.md). */

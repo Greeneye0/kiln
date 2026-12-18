@@ -65,7 +65,8 @@
 }
 .k-d6-arch.heat-unlit { opacity: .64; }
 .k-d6-arch:is(.heat-low, .heat-embers) .k-d6-arch-glow { opacity: .53; }
-.k-d6-arch.heat-flare .k-d6-arch-glow { animation: k-d6-flare 1.2s ease-in-out infinite; }
+/* a few pulses, never a loop: an SVG's opacity is not composited, so each frame repaints the whole arch */
+.k-d6-arch.heat-flare .k-d6-arch-glow { animation: k-d6-flare 1.2s ease-in-out 3; }
 @keyframes k-d6-flare {
   0%, 100% { opacity: 1; }
   50% { opacity: .66; }
@@ -91,7 +92,11 @@
 /* While a client game starts or runs (shell/gameActive.ts, KR-PQ84), the hearth stands still on both shells, as the
    Classic mouth does (base.css, deck.css): no flare pulse, no ember rise, no glimmer flecks behind the game. */
 :is(.k-app, .deck)[data-game-active] :is(.k-d6-arch-glow, .k-d6-arch-embers) { animation: none !important; }
-:is(.k-app, .deck)[data-game-active] .k-glimmer { display: none; }
+:is(.k-app, .deck)[data-game-active] :is(.k-glimmer, .k-d6-arch-grain) { display: none; }
+/* "Animated hearth" off (Settings > General > Look; shell/newLook.ts sets the root's data-hearth-motion) */
+:root[data-hearth-motion="off"] :is(.k-d6-arch, .k-d6-arch *) { animation: none !important; }
+/* Without the GPU the arch's fade mask is one more full-size pass per repaint: the arch keeps its hard edge there. */
+:is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) .k-d6-arch { mask-image: none; }
 
 /* ========================================================================
    HEARTH DUSK DESIGN TOKENS (:root[data-look="new"])
@@ -105,10 +110,15 @@
   --k-line: rgba(255, 222, 188, 0.11);
   --k-line-strong: rgba(255, 220, 187, 0.18);
   --k-line-hot: rgba(255, 204, 156, 0.34);
+  /* the edge that identifies an empty field or an off switch (WCAG 1.4.11): 3:1 on every surface; the hairlines above
+     only divide and decorate */
+  --k-rim-control: rgba(255, 220, 187, 0.46);
   --k-text-0: #f8eee2;
   --k-text-1: #d3c6bb;
   --k-text-2: #c2b1a4;
-  --k-text-3: #8c7b6f;
+  /* WCAG AA (R15): every text token keeps 4.5:1 on every surface here (#9d8c7f: 4.78:1 on bg-3, its darkest
+     pairing); unit/contrast.test.ts parses this block and checks every pairing. */
+  --k-text-3: #9d8c7f;
   --k-ember-300: #ffc17d;
   --k-ember-400: #ff984e;
   --k-ember-500: #ff701f;
@@ -132,6 +142,24 @@
   --k-nl-head-h: clamp(64px, 10vh, 80px);
   --k-hearth: radial-gradient(ellipse at 50% 46%, #4c2918 0, transparent 56%),
     linear-gradient(#211c19, #171310 47%, #231913 61%, #181412 84%);
+}
+/* Fraunces is Latin-only (theme/fonts.css): Cyrillic headings take a serif that has the letters, and Chinese, Japanese
+   and Korean headings the UI face in bold (a fallback serif there is a random one). The wordmark is the name, "Kiln":
+   Fraunces in every language. */
+:root[data-look="new"]:is(:lang(ru), :lang(uk), :lang(be), :lang(bg)) {
+  --k-font-display: Georgia, "Noto Serif", "PT Serif", "DejaVu Serif", serif;
+}
+:root[data-look="new"]:is(:lang(ja), :lang(ko), :lang(zh)) {
+  --k-font-display: var(--k-font-ui);
+}
+:root[data-look="new"]:is(:lang(ja), :lang(ko), :lang(zh))
+  :is(.k-page-title, .k-d6-title, .k-modal-title, .k-arch-title, .k-st-title, .k-card-title, .k-server-title, .k-nl-welcome-title,
+    .deck-title, .deck-dialog-title, .deck-name) {
+  font-weight: 700;
+  letter-spacing: 0;
+}
+:root[data-look="new"] :is(.k-nl-wordmark, .deck-nl-wordmark) {
+  --k-font-display: "Kiln Fraunces", Georgia, ui-serif, serif;
 }
 
 :root[data-look="new"] body {
@@ -172,14 +200,14 @@
   display: grid;
   grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
   gap: 16px;
+  /* No backdrop blur: the pages start under the header, nothing scrolls behind it, so a blur drew the same calm
+     gradient again on every repaint (a full-width pass, costly without the GPU). */
   background: linear-gradient(rgba(33, 26, 22, 0.42), rgba(15, 13, 12, 0.72));
   border-bottom: 1px solid var(--k-line);
-  backdrop-filter: blur(10px);
 }
 
 :root[data-look="new"] .k-app[data-render="flat"] .k-head,
 :root[data-look="new"] .k-app[data-render="software"] .k-head {
-  backdrop-filter: none;
   background: #151210;
 }
 
@@ -231,11 +259,49 @@
   padding: 3px 8px;
   border-radius: 6px;
 }
-:root[data-look="new"] .k-head-state { max-width: 14vw; overflow: hidden; }
+:root[data-look="new"] .k-head-state { max-width: 14vw; }
+/* The header at 1024×640 (33.12 R2 §2.3): logo, capsule and the right cluster must fit side by side, so the capsule never
+   scrolls its tabs out of sight. A ladder of steps, each giving room back:
+   ≤1180 the wordmark goes (the Kiln mark stays and is the link), and the palette's key hint;
+   ≤1160 the capsule's words shrink (below);
+   ≤1100 the state line becomes its tone dot (the words stay for screen readers and in the title);
+   ≤1060 the header's Play shows its icon only (its name stays for screen readers). */
 @media (max-width: 1180px) {
-  :root[data-look="new"] .k-head { padding: 0 20px; }
+  :root[data-look="new"] .k-head { padding: 0 20px; gap: 12px; }
   :root[data-look="new"] .k-head-right { gap: 6px; }
   :root[data-look="new"] .k-nl-find kbd { display: none; }
+  :root[data-look="new"] .k-nl-find { padding: 0 10px; }
+  :root[data-look="new"] .k-nl-wordmark { display: none; }
+}
+@media (max-width: 1100px) {
+  :root[data-look="new"] .k-head-state:not([data-quiet]) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    max-width: none;
+    padding: 0;
+    font-size: 0;
+    line-height: 0;
+  }
+  :root[data-look="new"] .k-head-state::before {
+    width: 10px;
+    height: 10px;
+    margin: 0;
+  }
+}
+@media (max-width: 1060px) {
+  :root[data-look="new"] .k-nl-head-play { width: 38px; padding: 0; justify-content: center; }
+  :root[data-look="new"] .k-nl-head-play > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 :root[data-look="new"] .k-navb {
   position: relative;
@@ -322,7 +388,10 @@
 .k-nl-tools-menu {
   position: fixed;
   z-index: 60;
-  width: 238px;
+  /* wide enough for German and Russian descriptions, never wider than the window */
+  min-width: 238px;
+  max-width: min(340px, 90vw);
+  width: max-content;
   max-height: calc(100vh - var(--k-nl-head-h) - 10px);
   overflow-y: auto;
   padding: 6px;
@@ -409,10 +478,12 @@
 }
 
 :root[data-look="new"] .k-head-state {
+  /* a block line, so a long start line ends in an ellipsis instead of clipping mid-word (a flex box cannot) */
   min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   padding: 5px 10px;
   border-radius: 999px;
   border: 1px solid var(--k-line);
@@ -423,11 +494,13 @@
 }
 :root[data-look="new"] .k-head-state::before {
   content: "";
+  display: inline-block;
   width: 7px;
   height: 7px;
+  margin-right: 6px;
+  vertical-align: 1px;
   border-radius: 50%;
   background: currentColor;
-  flex: none;
 }
 :root[data-look="new"] .k-head-state[data-quiet],
 :root[data-look="new"] .k-app.is-play .k-head-state {
@@ -569,7 +642,7 @@
   .k-d6-grid { grid-template-columns: 35% minmax(0, 1fr); gap: 16px; }
 }
 @media (max-height: 720px) {
-  .k-d6-shell { padding-block: 12px 16px; gap: 10px; }
+  .k-d6-shell { padding-block: 10px 12px; gap: 8px; }
 }
 .k-d6-grid.setup {
   grid-template-columns: minmax(0, 1fr);
@@ -1028,6 +1101,22 @@
   background: transparent;
   box-shadow: none;
   padding: 14px 16px 16px;
+}
+
+/* Short windows (after the rules they tighten, which have the same weight). */
+@media (max-height: 720px) {
+  /* 1024×640 and Deck-desktop heights: the hearth gives room to the loadout, the stats close up into tight lines,
+     so the list keeps rows to see without the whole page scrolling */
+  .k-d6-grid { min-height: 330px; }
+  .k-d6-hero { min-height: 84px; max-height: min(105cqw, 28vh); }
+  .k-d6-title { margin-bottom: clamp(8px, 6cqh, 20px); }
+  .k-d6-profiles { margin-block: 8px; }
+  .k-d6-command > .k-d6-launch + .k-d6-stats { margin-top: 8px; }
+  .k-d6-stat, .k-d6-stat-btn { min-height: 34px; padding-block: 2px; font-size: 14.5px; }
+  .k-d6-stat-val { font-size: 13.5px; }
+  .k-d6-dot { margin-inline: 6px; }
+  .k-d6-play, :root[data-look="new"] .k-btn.k-d6-launch-more { height: 48px; }
+  .k-d6-banners { gap: 6px; }
 }
 
 /* ========================================================================
@@ -1834,7 +1923,8 @@
   border-color: var(--k-err);
 }
 :root[data-look="new"] .k-btn-danger-fill {
-  background: linear-gradient(125deg, #e84b3c, #c83327);
+  /* the light text keeps 4.5:1 over the whole gradient (4.89:1 at its lighter end) */
+  background: linear-gradient(125deg, #c8372a, #a92a1f);
   border: 1px solid #ff7d66;
   color: #fff6f2;
 }
@@ -1888,6 +1978,12 @@
   border-radius: 9px;
   background-color: var(--k-well);
   border-color: var(--k-line-strong);
+}
+/* An empty field and an off switch are found by their edge alone: 3:1 (--k-rim-control). Hover, focus and invalid keep
+   ui.css's own edges. */
+:root[data-look="new"] :is(.k-input, .k-select, .k-textarea):not(:hover, :focus, .invalid),
+:root[data-look="new"] .k-toggle input:not(:checked) + .k-toggle-track {
+  box-shadow: inset 0 0 0 1px var(--k-rim-control);
 }
 
 /* Tables */
@@ -2181,6 +2277,146 @@
   to { opacity: 1; transform: none; }
 }
 
+/* ========================================================================
+   LOOK PICKER (Settings > General > Look, Deck Settings; components/LookPicker.tsx)
+   Shown in both looks, so it uses the tokens every look defines.
+   ======================================================================== */
+.k-look-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 248px));
+  gap: 14px;
+  justify-content: start;
+}
+.k-look-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 7px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--k-line-strong);
+  background: var(--k-bg-1);
+  color: var(--k-text-0);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.k-look-card:hover:not(:disabled):not(.on) { border-color: var(--k-line-hot); background: var(--k-bg-2); }
+.k-look-card.on {
+  border-color: var(--k-gold-400);
+  box-shadow: inset 0 0 0 1px var(--k-gold-400);
+  cursor: default;
+}
+.k-look-card:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 3px; }
+.k-look-card:disabled { cursor: default; opacity: 0.6; }
+.k-look-thumb {
+  display: block;
+  aspect-ratio: 240 / 150;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #080504;
+}
+/* the drawings are pictures of each look's colours: kept as drawn in High Contrast too */
+.k-look-art { display: block; width: 100%; height: 100%; forced-color-adjust: none; }
+.k-look-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0 5px; }
+.k-look-name { font-weight: 600; font-size: 15px; line-height: 1.25; }
+.k-look-sub { font-size: 13px; line-height: 1.35; color: var(--k-text-2); }
+/* checked is a shape, not only a colour: the badge with its tick */
+.k-look-check {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: none;
+  place-items: center;
+  background: var(--k-gold-400);
+  color: #1a1005;
+  box-shadow: 0 0 0 2px rgba(8, 5, 4, 0.75);
+}
+.k-look-card.on .k-look-check { display: grid; }
+.k-look-check svg { width: 12px; height: 12px; }
+@media (max-width: 1100px) {
+  .k-look-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 500px; }
+}
+@media (forced-colors: active) {
+  .k-look-card { border: 1px solid CanvasText; }
+  .k-look-card.on { border: 3px solid Highlight; box-shadow: none; }
+  .k-look-check { background: Highlight; color: HighlightText; box-shadow: none; }
+}
+/* the Deck: both cards are D-pad stops (A picks), sized for the couch */
+/* .deck-scroll is a flex column with min-height 0: without flex none the block shrinks and the cards spill over the rows */
+.deck-look { flex: none; display: flex; flex-direction: column; gap: 0.625rem; padding: 0.5rem 0 0.75rem; }
+.deck-look-head { margin: 0; padding: 0 0.25rem; font-size: 1.125rem; font-weight: 600; color: var(--k-text-2); }
+.k-look-picker-deck { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; max-width: 46rem; }
+.k-look-picker-deck .k-look-card { padding: 0.5rem 0.5rem 0.875rem; border-radius: 0.875rem; gap: 0.625rem; }
+.k-look-picker-deck .k-look-card:focus { outline: 0.1875rem solid var(--k-gold-400); outline-offset: 0.1875rem; }
+.k-look-picker-deck .k-look-name { font-size: 1.375rem; }
+.k-look-picker-deck .k-look-sub { font-size: 1.0625rem; }
+.k-look-picker-deck .k-look-check { width: 1.75rem; height: 1.75rem; top: 1rem; right: 1rem; }
+.k-look-picker-deck .k-look-check svg { width: 0.875rem; height: 0.875rem; }
+
+/* ========================================================================
+   ONE-TIME WELCOME CARD ON PLAY (components/NewLookWelcome.tsx)
+   ======================================================================== */
+.k-nl-welcome {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 14px 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 203, 112, 0.34);
+  background: linear-gradient(120deg, rgba(255, 112, 31, 0.13), rgba(31, 26, 23, 0.96) 42%);
+  box-shadow: inset 0 1px rgba(255, 204, 156, 0.14);
+}
+.k-nl-welcome-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: var(--k-gold-400);
+  background: rgba(255, 203, 112, 0.1);
+}
+.k-nl-welcome-mark svg { width: 18px; height: 18px; }
+.k-nl-welcome-text { flex: 1; min-width: 0; }
+.k-nl-welcome-title { margin: 0; font: 600 17px/1.2 var(--k-font-display); letter-spacing: -0.01em; color: var(--k-text-0); }
+.k-nl-welcome-body { margin: 2px 0 0; font-size: 13.5px; line-height: 1.4; color: var(--k-text-1); }
+.k-nl-welcome-actions { flex: none; display: flex; gap: 8px; }
+@media (max-width: 1100px) {
+  .k-nl-welcome { flex-wrap: wrap; }
+  .k-nl-welcome-actions { margin-left: 48px; }
+}
+
+/* ========================================================================
+   WITHOUT THE GPU, AND WHILE A GAME RUNS: no blur passes, no wide soft shadows
+   WebKitGTK drawing without the GPU (data-render software/flat, crate::render) and CPU-only machines pay for every
+   blurred pixel on each repaint; while a client game starts or runs (KR-PQ84) the launcher draws nothing heavy.
+   ======================================================================== */
+:is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) :is(.k-d6-card, .k-strip, .k-banner, .k-d6-crucible-pop) {
+  box-shadow: inset 0 1px rgba(255, 204, 156, 0.12);
+}
+:root[data-look="new"] :is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) :is(.k-card, .k-panel, .k-server-head) {
+  box-shadow: inset 0 1px rgba(255, 204, 156, 0.12);
+}
+:is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) :is(.k-d6-play, .k-d6-play:hover:not(:disabled), .k-nl-head-play) {
+  box-shadow: inset 0 1px rgba(255, 212, 165, 0.6);
+  transition: filter 0.16s ease, transform 0.14s var(--k-out);
+}
+:is(.k-app, .deck):is([data-render="flat"], [data-render="software"]) :is(.k-d6-dot, .k-nav-dia .k-dia) { box-shadow: none; }
+:root[data-look="new"]:has(:is(.k-app, .deck):is([data-render="flat"], [data-render="software"]))
+  :is(.k-modal, .k-arch, .k-popover, .k-toast, .k-nl-tools-menu, .k-palette-dialog) {
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), inset 0 1px rgba(255, 204, 156, 0.14);
+}
+:root[data-look="new"]:has(:is(.k-app, .deck)[data-game-active]) :is(.k-modal-backdrop, .k-cmd-backdrop) {
+  backdrop-filter: none;
+  background: rgba(9, 8, 12, 0.82);
+}
+
 /* Reduced motion & software renderer fallbacks */
 @media (prefers-reduced-motion: reduce) {
   :root[data-look="new"] *,
@@ -2198,8 +2434,9 @@
   }
 }
 
-/* Dialogs are mounted in portals outside the app. */
-:root[data-look="new"]:has(.k-app:is([data-render="flat"], [data-render="software"]))
+/* Dialogs are mounted in portals outside the app: without the GPU their backdrop is a plain darker scrim, no blur. */
+:root[data-look="new"]:has(:is(.k-app, .deck):is([data-render="flat"], [data-render="software"]))
   :is(.k-modal-backdrop, .k-cmd-backdrop) {
   backdrop-filter: none;
+  background: rgba(9, 8, 12, 0.82);
 }

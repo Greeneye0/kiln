@@ -1,14 +1,23 @@
-// Opt-in modern editorial redesign ("Try the new look", matching frostdev.io/kiln).
-// Persisted in LauncherSettings (`newLook`, `newLookWebgl`) and mirrored in localStorage so startup paints the chosen
-// look immediately with zero flash. URL override `?look=new` / `?look=classic` takes precedence for quick testing.
+// The launcher's two looks: Hearth Dusk (the 0.2.0-dev.33.12 refresh, matching frostdev.io/kiln) and Classic Hearth.
+// LauncherSettings.newLook is the player's own choice: true Hearth Dusk, false Classic (kept, so a later release that
+// changes the default never undoes it), absent: never chose, NEW_LOOK_DEFAULT. localStorage mirrors it as "1" / "0" /
+// absent so the first paint of a start already shows the right look (main.tsx syncInitialLook), with no Classic flash.
+// URL override `?look=new` / `?look=classic` takes precedence for quick testing (a preview: nothing is saved).
+// Hearth Dusk never draws WebGL: its hearth is CSS/SVG ("Animated hearth", `hearthMotion`), the WebGL fire is Classic's
+// own (`animatedFire`). That keeps KR-PQ84's attack surface out of every Hearth Dusk install.
 import { useEffect, useSyncExternalStore } from "react";
 import type { QueryClient } from "@tanstack/react-query";
+import type { LauncherSettings } from "../api/commands";
 import { useAppInfo, useSettings } from "../api/hooks";
 import { saveSettings } from "../deck/mode";
 
+/** The look of an install whose player never chose one (Settings > General > Look). A release decision. */
+export const NEW_LOOK_DEFAULT = true;
+
 const STORE_KEY = "kiln.newLook";
 
-function queryLook(): boolean | null {
+/** `?look=` (a preview): true Hearth Dusk, false Classic, null none. */
+export function queryLook(): boolean | null {
   if (typeof location === "undefined") return null;
   const v = new URLSearchParams(location.search).get("look")?.toLowerCase();
   if (v === "new" || v === "1" || v === "true") return true;
@@ -27,20 +36,67 @@ function subscribePreview(refresh: () => void) {
   };
 }
 
+/** The player's own choice in a settings file: true, false, or null (never chose; null and odd values alike). */
+export function lookChoice(s: Pick<LauncherSettings, "newLook"> | null | undefined): boolean | null {
+  return typeof s?.newLook === "boolean" ? s.newLook : null;
+}
+
+/** The look a choice means: Hearth Dusk for true, Classic for false, the release default for none. */
+export function lookOf(choice: boolean | null): boolean {
+  return choice ?? NEW_LOOK_DEFAULT;
+}
+
+/** "Animated hearth" (Hearth Dusk): on unless the player turned it off. */
+export function hearthMotionOf(s: Pick<LauncherSettings, "hearthMotion"> | null | undefined): boolean {
+  return s?.hearthMotion !== false;
+}
+
+/** The first-paint mirror's value: "1" / "0" / null (absent, never chose). */
+export function mirrorValue(choice: boolean | null): "1" | "0" | null {
+  return choice === null ? null : choice ? "1" : "0";
+}
+
+/** The mirror as a choice ("1", "0", absent or anything else: none). */
+export function parseMirror(v: string | null | undefined): boolean | null {
+  return v === "1" ? true : v === "0" ? false : null;
+}
+
+function storedChoice(): boolean | null {
+  try {
+    return parseMirror(localStorage.getItem(STORE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function writeMirror(choice: boolean | null): void {
+  try {
+    const v = mirrorValue(choice);
+    if (v === null) localStorage.removeItem(STORE_KEY);
+    else localStorage.setItem(STORE_KEY, v);
+  } catch {
+    // private mode
+  }
+}
+
+/** The look before settings load: the URL preview, else the mirror of the last saved choice, else the default. */
 export function storedNewLook(): boolean {
   const q = queryLook();
   if (q !== null) return q;
-  try {
-    return localStorage.getItem(STORE_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return lookOf(storedChoice());
 }
 
 export function applyLookAttribute(on: boolean): void {
   if (typeof document === "undefined") return;
   if (on) document.documentElement.dataset.look = "new";
   else delete document.documentElement.dataset.look;
+}
+
+/** `data-hearth-motion="off"` on the root: Hearth Dusk's hearth stands still (newLook.css). */
+export function applyHearthMotionAttribute(on: boolean): void {
+  if (typeof document === "undefined") return;
+  if (on) delete document.documentElement.dataset.hearthMotion;
+  else document.documentElement.dataset.hearthMotion = "off";
 }
 
 /** Run once before React mounts so the first paint uses the persisted look without flashing. */
@@ -50,50 +106,63 @@ export function syncInitialLook(): boolean {
   return on;
 }
 
-/** Whether the opt-in modern frostdev.io/kiln look is active right now. */
+/** Whether Hearth Dusk is active right now (the preview, else the saved choice, else the default). */
 export function useNewLook(): boolean {
   const s = useSettings();
   const q = useSyncExternalStore(subscribePreview, queryLook, queryLook);
-  const on = q !== null ? q : s.isFetched ? s.data?.newLook === true : storedNewLook();
+  const choice = s.data ? lookChoice(s.data) : null;
+  const on = q !== null ? q : s.data ? lookOf(choice) : storedNewLook();
+  const motion = hearthMotionOf(s.data);
   useEffect(() => {
     applyLookAttribute(on);
-    if (q === null && s.isFetched) {
-      try {
-        if (on) localStorage.setItem(STORE_KEY, "1");
-        else localStorage.removeItem(STORE_KEY);
-      } catch {
-        // private mode
-      }
-    }
-  }, [on, q, s.isFetched]);
+    applyHearthMotionAttribute(motion);
+    if (q === null && s.data) writeMirror(choice);
+  }, [on, q, s.data, choice, motion]);
   return on;
 }
 
-/** Whether the WebGL fire background should run:
- *  - Classic look: on by default unless animatedFire === false or noWebgl.
- *  - New look: OFF by default unless the player explicitly opts in via newLookWebgl === true (and !noWebgl). */
+/** The player never chose a look and has not answered the welcome card: Play shows "Kiln has a new look." once. A
+ *  preview (`?look=`) never shows it. */
+export function useNewLookIntro(): boolean {
+  const s = useSettings();
+  const q = useSyncExternalStore(subscribePreview, queryLook, queryLook);
+  const on = useNewLook();
+  return on && q === null && !!s.data && lookChoice(s.data) === null && s.data.newLookIntroSeen !== true;
+}
+
+/** Whether the WebGL fire background runs: Classic only (on unless animatedFire === false or noWebgl). Hearth Dusk
+ *  never draws WebGL; its hearth is CSS ("Animated hearth"). */
 export function useFireEnabled(newLook: boolean): boolean {
   const info = useAppInfo();
   const s = useSettings();
-  if (!info.isFetched || !s.isFetched || info.data?.noWebgl) return false;
-  return newLook ? s.data?.newLookWebgl === true : s.data?.animatedFire !== false;
+  if (newLook || !info.isFetched || !s.isFetched || info.data?.noWebgl) return false;
+  return s.data?.animatedFire !== false;
 }
 
-/** Persists the "Try the new look" choice to settings.json and localStorage immediately. */
+function endPreview() {
+  if (queryLook() === null) return;
+  const url = new URL(location.href);
+  url.searchParams.delete("look");
+  history.replaceState(history.state, "", url);
+  window.dispatchEvent(new Event("kiln-look-change"));
+}
+
+/** Saves the player's look (the picker, the welcome card, Tools' "Classic look", the palette): written as an explicit
+ *  choice either way, so Classic stays Classic across releases. The welcome card counts as answered. */
 export async function setNewLook(qc: QueryClient, on: boolean): Promise<unknown> {
   // A deliberate choice ends the URL preview. Keep the current hash route
   // and any other development options. useNewLook mirrors the saved value.
-  const saved = await saveSettings(qc, () => ({ newLook: on }));
-  if (saved && queryLook() !== null) {
-    const url = new URL(location.href);
-    url.searchParams.delete("look");
-    history.replaceState(history.state, "", url);
-    window.dispatchEvent(new Event("kiln-look-change"));
-  }
+  const saved = await saveSettings(qc, () => ({ newLook: on, newLookIntroSeen: true }));
+  if (saved) endPreview();
   return saved;
 }
 
-/** Persists the optional WebGL fire opt-in for the new look. */
-export function setNewLookWebgl(qc: QueryClient, on: boolean): Promise<unknown> {
-  return saveSettings(qc, () => ({ newLookWebgl: on }));
+/** "Keep it" on the welcome card: answered, the look stays the release default (no choice is written). */
+export function dismissNewLookIntro(qc: QueryClient): Promise<unknown> {
+  return saveSettings(qc, () => ({ newLookIntroSeen: true }));
+}
+
+/** "Animated hearth" (Hearth Dusk). */
+export function setHearthMotion(qc: QueryClient, on: boolean): Promise<unknown> {
+  return saveSettings(qc, () => ({ hearthMotion: on }));
 }
