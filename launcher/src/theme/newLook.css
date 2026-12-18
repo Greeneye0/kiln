@@ -2621,6 +2621,9 @@
   :root[data-look="new"] :is(svg.lucide, .k-play-glyph) { color: inherit; }
   :root[data-look="new"] :is(.k-play-glyph-lit, .k-play-glyph-shade) { fill: none; }
   :root[data-look="new"] :is(.k-nav-dia .k-dia, .k-nl-tools-dot) { forced-color-adjust: none; background: Highlight; box-shadow: none; }
+  /* the list's More dot (bar links wait in its menu): blanked to Canvas it vanished and cut a notch in the button's
+     corner (the rule's own selector: it has to outweigh the dot's colour rule above) */
+  :root[data-look="new"] .k-btn.k-d6-more-btn .k-more-dot { forced-color-adjust: none; background: Highlight; box-shadow: none; }
   /* Play's status dots (Runtime, Mod Health) stay where they stand: the words beside them carry the state */
   :is(:root[data-look="new"] .k-d6-dot, .deck[data-look="new"] .deck-d6-dot) { forced-color-adjust: none; background: CanvasText; box-shadow: none; }
 }
