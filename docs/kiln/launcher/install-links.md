@@ -13,7 +13,7 @@ event), `launcher/src/shell/ModLinkHost.tsx` (the review dialog).
 | Form | Where it works | Example |
 |---|---|---|
 | `kiln:` link | anywhere a click reaches the system (browsers, Discord, a README) on a PC with Kiln | `kiln://mod?url=https%3A%2F%2Fgithub.com%2Fme%2Fmy-mod%2Freleases%2Flatest%2Fdownload%2Fmy-mod.kiln` |
-| Bridge address | anywhere, including places that only allow https links | `https://kiln.nexus/install?mod=https%3A%2F%2Fgithub.com%2Fme%2Fmy-mod%2Freleases%2Flatest%2Fdownload%2Fmy-mod.kiln` |
+| Bridge address | anywhere, including places that only allow https links | `https://kiln.nexus/install/?mod=https%3A%2F%2Fgithub.com%2Fme%2Fmy-mod%2Freleases%2Flatest%2Fdownload%2Fmy-mod.kiln` |
 
 The bridge address is a small static page. It tries to open the `kiln:` link; if Kiln is not installed, it says what
 Kiln is and offers **Get Kiln**. It holds no data and loads nothing from other sites.
@@ -45,11 +45,13 @@ Unchanged: `kiln://crucible/<CODE>` and `kiln://crucible/pack/<slug>` open Cruci
 ### The bridge address
 
 ```
-https://kiln.nexus/install?mod=<encoded https address>[&sha256=<64 hex>]
-https://kiln.nexus/install?pack=<CODE or slug>
+https://kiln.nexus/install/?mod=<encoded https address>[&sha256=<64 hex>]
+https://kiln.nexus/install/?pack=<CODE or slug>
 ```
 
-`mod` follows the same rules as `url` above. `pack` takes a Crucible code or a pack slug. The page builds the matching
+Always write it with `https://` and the slash after `install`: the site sends `/install` on to `/install/` (one extra
+hop), and its plain-http address goes to the home page, not to this page. `mod` follows the same rules as `url` above.
+`pack` takes a Crucible code or a pack slug. The page builds the matching
 `kiln:` link (`kiln://mod?url=...` or `kiln://crucible/...`) and checks it by the same rules the launcher uses, so a
 malformed address shows an error instead of a link. `kiln_manage::install_link::from_bridge` reads a bridge address
 back into its `kiln:` link (tests keep the two in step).
@@ -113,9 +115,9 @@ The download itself, for every site:
    ```js
    const file = "https://github.com/me/my-mod/releases/latest/download/my-mod.kiln";
    "kiln://mod?url=" + encodeURIComponent(file);
-   "https://kiln.nexus/install?mod=" + encodeURIComponent(file);
+   "https://kiln.nexus/install/?mod=" + encodeURIComponent(file);
    ```
-   The bridge page also has a small link maker: open `https://kiln.nexus/install` with no address.
+   The bridge page also has a small link maker: open `https://kiln.nexus/install/` with no address.
 3. For a link to one exact version, add `&sha256=<hash>` (`sha256sum my-mod.kiln` on Linux,
    `Get-FileHash my-mod.kiln` in PowerShell).
 4. Use the bridge address where only https links work, and either form elsewhere. Ready-made button and badge

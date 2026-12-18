@@ -35,8 +35,9 @@ pub const MAX_LINK_BYTES: usize = 2048;
 pub const MAX_PACKAGE_BYTES: u64 = 512 * 1024 * 1024;
 /// Redirects followed for one link (GitHub's `releases/latest/download/<file>` takes two).
 pub const MAX_REDIRECTS: usize = 3;
-/// The bridge page: the https address any page, README or chat can carry.
-pub const BRIDGE: &str = "https://kiln.nexus/install";
+/// The bridge page: the https address any page, README or chat can carry. With the slash: the site answers
+/// `/install` with a redirect to `/install/`, one hop the printed link need not take.
+pub const BRIDGE: &str = "https://kiln.nexus/install/";
 const BRIDGE_HOSTS: [&str; 2] = ["kiln.nexus", "www.kiln.nexus"];
 const BRIDGE_PATHS: [&str; 3] = ["/install", "/install/", "/install/index.html"];
 /// The player's site rules, beside settings.json.
@@ -180,7 +181,7 @@ pub fn encode(text: &str) -> String {
     out
 }
 
-/// The `kiln:` link a bridge address carries (`https://kiln.nexus/install?mod=...` -> `kiln://mod?url=...`,
+/// The `kiln:` link a bridge address carries (`https://kiln.nexus/install/?mod=...` -> `kiln://mod?url=...`,
 /// `?pack=H7QK-3MZP` -> `kiln://crucible/H7QK3MZP`, `?pack=<slug>` -> `kiln://crucible/pack/<slug>`), or None for
 /// anything else. The same rules as [`parse`]; for a paste field, never for a link the OS hands over.
 pub fn from_bridge(text: &str) -> Option<String> {

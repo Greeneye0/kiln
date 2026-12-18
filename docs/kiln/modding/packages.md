@@ -114,7 +114,7 @@ from the profile or server leaves its separate settings and saved data alone.
 ### An install link
 
 To let players install your `.kiln` with one click, share an install link to its https address, such as a GitHub
-release: `kiln://mod?url=<encoded address>` or the https bridge `https://kiln.nexus/install?mod=<encoded address>`.
+release: `kiln://mod?url=<encoded address>` or the https bridge `https://kiln.nexus/install/?mod=<encoded address>`.
 The launcher shows the player the site and the package's manifest and installs nothing until they agree; the install is
 the same as dropping the file. Put these links on your own site, your GitHub README and releases, and Discord. Format,
 checksums and ready-made buttons: [Install links](../launcher/install-links.md).

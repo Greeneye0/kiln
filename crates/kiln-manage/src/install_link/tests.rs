@@ -138,6 +138,7 @@ fn the_bridge_address_carries_the_same_links() {
     assert_eq!(from_bridge("https://kiln.nexus/install?pack=ashen-frontier").as_deref(), Some("kiln://crucible/pack/ashen-frontier"));
     let l = parse(&format!("{}&sha256={pin}", link(GH))).unwrap();
     assert_eq!(l.to_bridge(), format!("{BRIDGE}?mod={}&sha256={pin}", encode(GH)));
+    assert!(l.to_bridge().starts_with("https://kiln.nexus/install/?mod=https%3A%2F%2Fgithub.com%2F"), "{}", l.to_bridge());
     assert_eq!(from_bridge(&l.to_bridge()), Some(l.to_link()));
     for bad in [
         format!("https://evil.example/install?mod={}", encode(GH)), format!("http://kiln.nexus/install?mod={}", encode(GH)),
