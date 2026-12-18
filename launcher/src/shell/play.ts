@@ -87,6 +87,10 @@ function forgetLaunch(gameId: string, opts?: { ifEpoch?: number }): boolean {
 export interface PlayControl {
   game: GameInstall | null;
   view: GameStateView;
+  /** (0.2.0-dev.33.17) The game's status has been read (game_status answered for this game). While it loads, or when it
+   *  could not be read, `installed` is false too: that means not known, never "Kiln is not in the game" (HTR: Install
+   *  Kiln showed through the whole load). */
+  known: boolean;
   installed: boolean;
   running: boolean;
   /** Play can start now (a game, stopped, not updating, no profile being applied). */
@@ -349,6 +353,7 @@ export function usePlayControlSource(activeOwner = true): PlayControl {
   return {
     game,
     view,
+    known: !!s,
     installed: !!s?.runtime.installed,
     running,
     canPlay: !!s && !running && !s.steamUpdating && launching === 0 && !starting && !changingRuntime && !applying,

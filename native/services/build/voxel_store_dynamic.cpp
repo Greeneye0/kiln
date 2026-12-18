@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
-// gate: binder worldState (kiln.build's dynamic uncapped Solid VoxelStore multi-pool TLSF expansion)
+// gate: binder worldState (kiln.build's dynamic uncapped Solid and Fog VoxelStore multi-pool TLSF expansion)
 // Implements Approach A / Variant A1 (docs/re/build.md §18):
-//   - Zero upfront cost: VoxelData_* stays 64 MiB and Solid "Terraforming" starts at vanilla 38 MiB.
-//   - Per-instance 5-slot vtable override on Solid VoxelStore's embedded TlsfAllocator ONLY (Fog 20 MiB untouched).
+//   - Zero upfront cost: VoxelData_* stays 64 MiB, Solid "Terraforming" starts at vanilla 38 MiB and Fog at 20 MiB.
+//   - Per-instance 5-slot vtable override on the Solid VoxelStore's embedded TlsfAllocator and, since 0.2.0-dev.33.17
+//     (KR-TC92, docs/re/build.md §19), the Fog VoxelStore's: clearing the Shroud writes there and a world with many large
+//     Flame Altar areas fills its 20 MiB, after which the game drops the writes and Shroud stays. kiln/config/build.json
+//     "fogStoreDynamic": false keeps the Fog store at its stock size. The HUD meter, the stats API and the vanilla-client
+//     envelope stay Solid-only; Fog store events log as "fog store: ...".
 //   - On-demand VirtualAlloc + tlsf_add_pool with adaptive OS headroom guard and optional voxelStoreMaxMiB ceiling.
 //   - Leak-free VirtualFree(MEM_RELEASE) in TlsfAllocator::destroy Before-hook across unlimited world reloads.
 //   - OS-headroom-relative HUD Voxels % meter via VoxelWorld::getUsedTerraformingBudget After-hook.
@@ -135,7 +139,7 @@ bool read_allocator_stats(void* alloc, AllocatorStatsSnapshot& out) noexcept {
 
 void maybe_log_vanilla_exceeded(InstanceSlot& st, uint32_t pools, uint64_t true_physical,
                                 uint32_t chunks, uint32_t pending_mips) noexcept {
-    if (st.side.load(std::memory_order_acquire) != StoreSide::Server) return;
+    if (st.kind != StoreKind::Solid || st.side.load(std::memory_order_acquire) != StoreSide::Server) return;
     if (!is_over_vanilla_envelope(pools, chunks, true_physical, pending_mips)) return;
     if (!st.logged_vanilla_exceeded.exchange(true, std::memory_order_acq_rel)) {
         KB_W("voxel store: world exceeded vanilla limit (pools=%u, physical=%llu MiB, chunks=%u, pendingMips=%u); "
@@ -231,7 +235,17 @@ void* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(void* self, size_t size, size_t alig
     WinOps ops{};
     const ExpandOutcome r = dynamic_alloc_impl(*st, self, size, align, flags, tag, g_off, g_cfg, ops);
 
-    if (r.expanded) {
+    if (r.expanded && st->kind == StoreKind::Fog) {
+        AllocatorStatsSnapshot stats{};
+        const bool have_stats = read_allocator_stats(self, stats);
+        const uint32_t pools = have_stats && stats.pool_count > 0 ? stats.pool_count : r.new_pool_count;
+        const uint64_t cap = have_stats && stats.total_capacity_bytes > 0 ? stats.total_capacity_bytes : r.new_capacity_bytes;
+        KB_I("fog store: grew (side=%s, pools=%u, added=%llu MiB, capacity=%llu MiB, used=%llu MiB, osAvail=%llu MiB)",
+             side_label(st->side.load(std::memory_order_acquire)), pools,
+             static_cast<unsigned long long>(r.added_bytes >> 20), static_cast<unsigned long long>(cap >> 20),
+             static_cast<unsigned long long>(stats.used_bytes >> 20),
+             static_cast<unsigned long long>(r.os_avail_phys >> 20));
+    } else if (r.expanded) {
         AllocatorStatsSnapshot stats{};
         const bool have_stats = read_allocator_stats(self, stats);
         uint32_t chunks = 0, pending_mips = 0;
@@ -251,11 +265,12 @@ void* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(void* self, size_t size, size_t alig
 
     if (!r.ptr && size > 0 && r.deny != PoolDeny::FrozenOrDestroying) {
         // Rate-limited ceiling log (never spam every tick under OOM).
-        bool should_log = false;
+        bool should_log = false, first = false;
         {
             std::lock_guard<std::mutex> lock(st->grow_mu);
             const uint64_t now = GetTickCount64();
-            if (st->last_exhausted_log_ms == 0 || (now - st->last_exhausted_log_ms) >= kExhaustedLogIntervalMs) {
+            first = st->last_exhausted_log_ms == 0;
+            if (first || (now - st->last_exhausted_log_ms) >= kExhaustedLogIntervalMs) {
                 st->last_exhausted_log_ms = now;
                 should_log = true;
             }
@@ -263,10 +278,19 @@ void* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(void* self, size_t size, size_t alig
         if (should_log) {
             AllocatorStatsSnapshot stats{};
             (void)read_allocator_stats(self, stats);
-            KB_W("voxel store: expansion capped/exhausted (side=%s, reason=%s, req=%zu B, pools=%u, capacity=%llu MiB, osAvail=%llu MiB)",
-                 side_label(st->side.load(std::memory_order_acquire)), deny_reason_text(r), size, stats.pool_count,
-                 static_cast<unsigned long long>(stats.total_capacity_bytes >> 20),
-                 static_cast<unsigned long long>(r.os_avail_phys >> 20));
+            // A capped fog store refuses every further write of a long Shroud lift: one warning a store, then debug.
+            if (st->kind == StoreKind::Fog)
+                logf(first ? KILN_LOG_WARN : KILN_LOG_DEBUG,
+                     "fog store: could not grow (side=%s, reason=%s, req=%zu B, pools=%u, capacity=%llu MiB, osAvail=%llu "
+                     "MiB): Shroud may stay over part of a Flame Altar area",
+                     side_label(st->side.load(std::memory_order_acquire)), deny_reason_text(r), size, stats.pool_count,
+                     static_cast<unsigned long long>(stats.total_capacity_bytes >> 20),
+                     static_cast<unsigned long long>(r.os_avail_phys >> 20));
+            else
+                KB_W("voxel store: expansion capped/exhausted (side=%s, reason=%s, req=%zu B, pools=%u, capacity=%llu MiB, osAvail=%llu MiB)",
+                     side_label(st->side.load(std::memory_order_acquire)), deny_reason_text(r), size, stats.pool_count,
+                     static_cast<unsigned long long>(stats.total_capacity_bytes >> 20),
+                     static_cast<unsigned long long>(r.os_avail_phys >> 20));
         }
     }
 
@@ -295,8 +319,10 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
                   sizeof(terra_size))) {
         return;
     }
-    // Only Solid VoxelStore (38 MiB); leave Fog VoxelStore (20 MiB) untouched.
-    if (terra_size != kVanillaSolidSize) return;
+    // The Solid VoxelStore (38 MiB) and the Fog VoxelStore (20 MiB, unless "fogStoreDynamic" is off); no other store.
+    StoreKind kind{};
+    if (!store_kind_for(terra_size, kind) || (kind == StoreKind::Fog && !g_cfg.fog)) return;
+    const char* const kind_name = store_kind_label(kind);
 
     void* alloc = static_cast<uint8_t*>(store) + g_off.vstore_alloc;
     const auto* abytes = static_cast<const uint8_t*>(alloc);
@@ -311,14 +337,14 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
         !seh_copy(&primary_size, abytes + g_off.tlsf_primary_size, sizeof(primary_size)) ||
         !seh_copy(&control, abytes + g_off.tlsf_control, sizeof(control)) ||
         !seh_copy(&orig_vt_ptr, alloc, sizeof(orig_vt_ptr)) ||
-        !primary_ptr || primary_size != kVanillaSolidSize || !control || !orig_vt_ptr ||
+        !primary_ptr || primary_size != stock_size(kind) || !control || !orig_vt_ptr ||
         orig_vt_ptr == static_cast<void*>(&g_dyn_vtable)) {
-        KB_W("voxel store: skipped dynamic override (unexpected Solid VoxelStore primary state)");
+        KB_W("voxel store: skipped dynamic override (unexpected %s VoxelStore primary state)", kind_name);
         return;
     }
 
     if (!seh_copy(&vt, orig_vt_ptr, sizeof(vt)) || !verify_five_slot_vtable(vt)) {
-        KB_W("voxel store: skipped dynamic override (5-slot TlsfAllocator vtable verification failed)");
+        KB_W("voxel store: skipped dynamic override (%s: 5-slot TlsfAllocator vtable verification failed)", kind_name);
         return;
     }
 
@@ -327,7 +353,7 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
     std::lock_guard<std::mutex> reg_lock(g_reg_mu);
     void* original = g_orig_vtable_ptr.load(std::memory_order_relaxed);
     if (original != nullptr && original != orig_vt_ptr) {
-        KB_W("voxel store: skipped dynamic override (TlsfAllocator vtable pointer mismatch)");
+        KB_W("voxel store: skipped dynamic override (%s: TlsfAllocator vtable pointer mismatch)", kind_name);
         return;
     }
 
@@ -344,7 +370,7 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
         }
     }
     if (!free_slot) {
-        KB_W("voxel store: skipped dynamic override (instance registry full)");
+        KB_W("voxel store: skipped dynamic override (%s: instance registry full)", kind_name);
         return;
     }
 
@@ -362,6 +388,7 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
         free_slot->primary_base = reinterpret_cast<uintptr_t>(primary_ptr);
         free_slot->primary_size = primary_size;
         free_slot->side.store(side, std::memory_order_relaxed);
+        free_slot->kind = kind;
         free_slot->next_step = kMinStepBytes;
         free_slot->extra_pools_head = nullptr;
         free_slot->extra_pools_len = 0;
@@ -378,8 +405,15 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
         free_slot->close_and_drain(yield_win_thread);
         free_slot->alloc_ptr.store(nullptr, std::memory_order_release);
         free_slot->store_ptr.store(nullptr, std::memory_order_release);
-        KB_W("voxel store: failed to write dynamic TlsfAllocator vtable");
+        KB_W("voxel store: failed to write dynamic TlsfAllocator vtable (%s)", kind_name);
         return;
+    }
+    if (kind == StoreKind::Fog) {
+        // Once a process at info level (each world load makes one a side): the support report's sign the fog store grows.
+        static std::atomic<bool> said{false};
+        logf(said.exchange(true, std::memory_order_relaxed) ? KILN_LOG_DEBUG : KILN_LOG_INFO,
+             "fog store: Kiln grows it when it fills (side=%s, stock %llu MiB)", side_label(side),
+             static_cast<unsigned long long>(primary_size >> 20));
     }
 }
 
@@ -407,7 +441,11 @@ void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEve
         }
     }
 
-    if (had_slot) {
+    if (had_slot && outcome.kind == StoreKind::Fog) {
+        // Nothing to say of a fog store that never grew (each world close would log one).
+        if (outcome.released_pools)
+            KB_I("fog store: released %zu pool(s) (side=%s)", outcome.released_pools, side_label(outcome.side));
+    } else if (had_slot) {
         KB_I("voxel store: released %zu dynamic pool(s) (side=%s)",
              outcome.released_pools, side_label(outcome.side));
     }
@@ -424,7 +462,7 @@ void on_voxel_used_budget_after(gf::build::voxelUsedBudget::AfterEvent& ev) {
     void* alloc = static_cast<uint8_t*>(store) + g_off.vstore_alloc;
     SlotPin pin;
     InstanceSlot* st = pin_slot(alloc, pin);
-    if (!st) return;
+    if (!st || st->kind != StoreKind::Solid) return;  // the HUD's Voxels meter is the Solid store's
 
     AllocatorStatsSnapshot stats{};
     if (!read_allocator_stats(alloc, stats)) return;
@@ -444,7 +482,7 @@ void on_voxel_used_budget_after(gf::build::voxelUsedBudget::AfterEvent& ev) {
 }
 
 Config load_config() {
-    bool enabled = true;
+    bool enabled = true, fog = true;
     uint64_t max_mib = 0;
     char path[1024];
     size_t len = 0;
@@ -456,6 +494,9 @@ Config load_config() {
                 if (doc.contains("voxelStoreDynamic") && doc["voxelStoreDynamic"].is_boolean()) {
                     enabled = doc["voxelStoreDynamic"].get<bool>();
                 }
+                if (doc.contains("fogStoreDynamic") && doc["fogStoreDynamic"].is_boolean()) {
+                    fog = doc["fogStoreDynamic"].get<bool>();
+                }
                 if (doc.contains("voxelStoreMaxMiB") && doc["voxelStoreMaxMiB"].is_number()) {
                     const double raw = doc["voxelStoreMaxMiB"].get<double>();
                     if (raw > 0.0 && raw < 1e12) {
@@ -465,7 +506,7 @@ Config load_config() {
             }
         }
     }
-    return normalize_config(enabled, max_mib);
+    return normalize_config(enabled, max_mib, fog);
 }
 
 bool resolve_offsets(Offsets& out) noexcept {
@@ -588,15 +629,23 @@ void voxel_store_dynamic_install() {
         (void)sub_budget.detach();
         g_active.store(true, std::memory_order_release);
 
+        const char* const fog = g_cfg.fog ? "Solid and Fog stores" : "Solid store; Fog store off by kiln/config/build.json";
         if (g_cfg.max_bytes == 0) {
-            KB_I("voxel store: dynamic expansion on (uncapped; OS headroom guard active)");
+            KB_I("voxel store: dynamic expansion on (uncapped; OS headroom guard active; %s)", fog);
         } else {
-            KB_I("voxel store: dynamic expansion on (cap %llu MiB)",
-                 static_cast<unsigned long long>(g_cfg.max_bytes >> 20));
+            KB_I("voxel store: dynamic expansion on (cap %llu MiB per store; %s)",
+                 static_cast<unsigned long long>(g_cfg.max_bytes >> 20), fog);
         }
     } catch (...) {
         KB_W("voxel store: dynamic expansion off (unexpected exception during install)");
     }
+}
+
+bool voxel_store_dynamic_grows_fog(void* alloc) noexcept {
+    if (!g_active.load(std::memory_order_acquire)) return false;
+    SlotPin pin;
+    const InstanceSlot* st = pin_slot(alloc, pin);
+    return st && st->kind == StoreKind::Fog;
 }
 
 KilnResult voxel_store_stats_snapshot(KilnBuildVoxelStoreStats* out) {
@@ -639,6 +688,8 @@ KilnResult voxel_store_stats_snapshot(KilnBuildVoxelStoreStats* out) {
         if (!pin.acquire(slot, alloc)) continue;
         void* store = slot.store_ptr.load(std::memory_order_acquire);
         if (!store) continue;
+
+        if (slot.kind != StoreKind::Solid) continue;  // the stats API reports the Solid store
 
         StoreSide side = slot.side.load(std::memory_order_acquire);
         if (side == StoreSide::Unknown) {

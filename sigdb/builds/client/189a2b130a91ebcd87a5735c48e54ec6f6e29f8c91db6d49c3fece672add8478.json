@@ -64,9 +64,9 @@
     }
   },
   "declared": {
-    "symbols": 2385,
-    "constants": 2610,
-    "features": 509
+    "symbols": 2389,
+    "constants": 2614,
+    "features": 510
   },
   "features": {
     "abilities.attributes": true,
@@ -428,6 +428,7 @@
     "skills.login_guard": true,
     "skills.node_colors": true,
     "skills.page_overflow": true,
+    "skills.purchase_burst": true,
     "skills.shadow": true,
     "skills.shadow_ui": true,
     "skills.tooltip_values": true,
@@ -1531,6 +1532,9 @@
     "skills/TreeLoad": "0xee7fa0",
     "skills/TreePage": "0xcd3950",
     "skills/TreePageBestNode": "0xd56f10",
+    "skills/TreePageBurst": "0xcce00e",
+    "skills/TreePageBurstX": "0xcce012",
+    "skills/TreePageBurstY": "0xcce01a",
     "skills/TreePageCanUnlearn": "0xb35040",
     "skills/TreePageDescription": "0xd4ae00",
     "skills/TreePageDescriptionTag": "0xd4aeb4",
@@ -3749,6 +3753,10 @@
     "skills/page.canvas_size": "0x38",
     "skills/page.canvas_zoom": "0x10",
     "skills/page.entries": "0x80",
+    "skills/page.entry_canvas_x": "0x4",
+    "skills/page.entry_canvas_y": "0x8",
+    "skills/page.entry_centre_x": "0xc",
+    "skills/page.entry_centre_y": "0x10",
     "skills/page.entry_dist": "0x18",
     "skills/page.entry_hovered": "0x1c",
     "skills/page.entry_id": "0x0",
@@ -9811,6 +9819,26 @@
         "skills.shadow": "static",
         "skills.shadow_ui": "static",
         "skills.tree_load": "static"
+      }
+    },
+    "skills-burst": {
+      "level": "static",
+      "date": "2026-12-18",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@skills/TreePageDrawNode.burst": "static",
+        "skills/TreePageBurst": "static",
+        "skills/TreePageBurstX": "static",
+        "skills/TreePageBurstY": "static"
+      },
+      "constants": {
+        "skills/page.entry_canvas_x": "static",
+        "skills/page.entry_canvas_y": "static",
+        "skills/page.entry_centre_x": "static",
+        "skills/page.entry_centre_y": "static"
+      },
+      "features": {
+        "skills.purchase_burst": "static"
       }
     },
     "skills-canvas": {

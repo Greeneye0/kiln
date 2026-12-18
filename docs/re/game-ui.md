@@ -1694,3 +1694,58 @@ not covered.
   `entry_record=72`, `rec_max_level=64`, `rec_level=65`, `rec_low=66`, `rec_unlocked=67`), and have identical
   instructions (relocations aside) in `TreePageDescription` and the argument formatter; `26404966` and `26430625` stay
   off. Rendering still needs a client check.
+
+## The SKILLS page's purchase burst (KR-G3ZC; clients 26430625..27410447; 0.2.0-dev.33.17) [dis]
+
+Reported by Goose (author of Flameborn Skills) on 27410447 with the two-byte fix; verified statically on all six pinned
+clients. Names: `sigdb/symbols/client.d/skills-burst.json`; proofs: `native/services/skills/tests/purchase_burst_sigdb_test.py`.
+
+When a node is bought the page draws a short highlight (the "burst") over it for 0.5 s. The game draws it off the node.
+`skills/TreePageDrawNode` (RDI = the page entry, RBX = the page) does, in order:
+
+- +0x1cd..+0x214: places the node's widget at the entry's **canvas-local** position, entry +4 / +8 (the page's
+  `pos × zoom`, `skills/page.entry_screen_pos`; page_overflow_logic.h `project()` writes the same values), minus half
+  the node's size (`0x1411fe590` on 27410447 sets the widget's requested position).
+- +0x25a / +0x26b: reads the widget's laid-out rectangle back (`0x1411e5950`, the rectangle at widget +0x114) and
+  stores its **screen-space centre**, x + w / 2 and y + h / 2, at entry +0xc / +0x10. Goose's 0x140ccdeca / 0x140ccdedb.
+- +0x27d..+0x2ac: the visibility test (off screen: +0x461 clears entry +0x14 and skips the rest), then
+  `skills/TreePageDrawNodeVisual` (+0x2bf, entry and page) draws the node, its glow at the same rectangle's centre.
+- +0x2da..+0x308: the burst only while entry +0x20 (the unlock time) is set and less than 0x1dcd6500 ns (0.5 s) ago
+  (past that, +0x45b clears it).
+- +0x39e (the site): `movss xmm1,[rdi+4]; movaps xmm6,xmm0; movss xmm0,[rdi+8]` (`F3 0F 10 4F 04 0F 28 F0 F3 0F 10
+  47 08`), the burst's x / y; the rectangle is (x, y) minus half its scaled size, so (x, y) is its centre. Then
+  `0x1411f8d10` (dl = 4 before the draw, 0 after), and the draw call (`0x140a4fbb0`, +0x447: the rectangle, the image
+  looked up from UI bundle +0xd98c, the colour with the fading alpha).
+
+So the burst reads the canvas-local pair where every other draw in DrawNode uses the screen-space centre; it lands off
+the node by the canvas' screen origin and pan (only a canvas at the screen's origin, unpanned, would hide it). It is the
+game's own bug: Kiln's `skills.page_overflow` writes the same +4 / +8 for its stand-in entries and calls the game's
+DrawNode, so the burst was off there too. The fix reads +0xc / +0x10: byte +4 of the site `04 -> 0C`, byte +12
+`08 -> 10` (`skills/TreePageBurstX` / `Y`). Static proofs on each build (purchase_burst_sigdb_test.py):
+
+- the 13 bytes occur once in `.text`, the fixed 13 bytes nowhere; the function holding them (.pdata, chained unwind
+  rows followed) starts 0x39e bytes before;
+- both stores lie on every path from DrawNode's entry to the site; no path from them to the site sets RDI (it is set at
+  +0x14, and again only in the epilogue at +0x4a8) or writes entry +0xc / +0x10 again; the three calls on that path
+  that get the entry or the page (DrawNodeVisual at +0x2bf, `+0x2d5`, `+0x311`) write no +0xc / +0x10 at all, and the
+  four others (+0x2f2, +0x2fd, +0x354, +0x391) get neither;
+- a detour on DrawNode (`skills.page_overflow`'s) relocates 5 (rel32) or 20 (absolute jump) bytes of its prologue; the
+  site is 0x39e in;
+- DrawNode's 0x4ac bytes are the same instructions on all six (relocations aside), but for two UI bundle offsets on
+  26430625 (+0x9c `[rax+0x124b0]`, +0x425 `lea r8,[rbx+0xd3d0]`, both outside the site).
+
+| Name | 26430625 | 27054636 | 27063612 | 27093864 | 27234833 | 27410447 |
+|---|---|---|---|---|---|---|
+| `skills/TreePageDrawNode` | `0xcb4e20` (not resolved) | `0xccd450` | `0xccd2e0` | `0xccd920` | `0xccdba0` | `0xccdc70` |
+| centre stores (+0x25a / +0x26b) | `0xcb507a` / `08b` | `0xccd6aa` / `6bb` | `0xccd53a` / `54b` | `0xccdb7a` / `b8b` | `0xccddfa` / `e0b` | `0xccdeca` / `edb` |
+| `skills/TreePageBurst` (+0x39e) | `0xcb51be` | `0xccd7ee` | `0xccd67e` | `0xccdcbe` | `0xccdf3e` | `0xcce00e` |
+| `skills/TreePageBurstX` / `Y` | `0xcb51c2` / `ca` | `0xccd7f2` / `7fa` | `0xccd682` / `68a` | `0xccdcc2` / `cca` | `0xccdf42` / `f4a` | `0xcce012` / `01a` |
+| `skills/TreePageDrawNodeVisual` | `0xd0a2e0` | `0xd21940` | `0xd217d0` | `0xd21e20` | `0xd220a0` | `0xd22170` |
+| burst draw call (+0x447) | `0xa48cf0` | `0xa4f3b0` | `0xa4f320` | `0xa4f870` | `0xa4fae0` | `0xa4fbb0` |
+
+Constants (all five qualified builds): `skills/page.entry_canvas_x` / `_y` = 4 / 8, `skills/page.entry_centre_x` /
+`_y` = 0xc / 0x10. On 26430625 `skills/TreePageDrawNodes` does not resolve (its call in `skills/TreePage` has another
+shape), so DrawNode and the scoped site do not either and `skills.purchase_burst` stays off, as do
+`skills.page_overflow`, `skills.canvas` and the labels. The bug and the fix are the same there. What Kiln does with it:
+[skills.md](../kiln/services/skills.md#the-purchase-burst-on-the-node-bought-skillspurchase_burst-since-020-dev3317).
+Not yet seen in a real game here.

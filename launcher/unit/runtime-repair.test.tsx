@@ -33,7 +33,7 @@ afterEach(() => {
   useToasts.setState({ items: [] });
 });
 
-function render(over: Partial<InstallState> = {}, options: { running?: boolean; steamUpdating?: boolean; available?: boolean; repair?: boolean; path?: string; games?: GameInstall[] } = {}, content = <RuntimePage />) {
+function render(over: Partial<InstallState> = {}, options: { running?: boolean; steamUpdating?: boolean; available?: boolean; repair?: boolean; path?: string; games?: GameInstall[]; unread?: boolean } = {}, content = <RuntimePage />) {
   // The table is virtualized against a browser viewport; expose its one bundle row during server rendering.
   table = spyOn(virtual, "useVirtualizer").mockReturnValue({ getTotalSize: () => 50, getVirtualItems: () => [{ index: 0, start: 0 }] } as never);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
@@ -41,9 +41,10 @@ function render(over: Partial<InstallState> = {}, options: { running?: boolean; 
   const runtime: InstallState = { installed: true, receipt, proxy: null, modified: [], missingFiles: [], upgradeAvailable: null, ...over };
   qc.setQueryData(qk.games, options.games ?? [game]);
   qc.setQueryData(qk.settings, { defaultGameId: game.id });
-  for (const g of (options.games ?? [game])) qc.setQueryData(qk.gameStatus(g.id), { running: false, steamUpdating: false, ...options, runtime });
+  // `unread`: neither the game's status nor its Kiln has answered yet (a slow disk)
+  if (!options.unread) for (const g of (options.games ?? [game])) qc.setQueryData(qk.gameStatus(g.id), { running: false, steamUpdating: false, ...options, runtime });
   qc.setQueryData(qk.launchState(game.id), { boot: null, stale: true });
-  for (const g of (options.games ?? [game])) qc.setQueryData(qk.runtimeStatus(g.id), runtime);
+  if (!options.unread) for (const g of (options.games ?? [game])) qc.setQueryData(qk.runtimeStatus(g.id), runtime);
   qc.setQueryData(qk.runtimeList, options.available === false ? [] : [bundle]);
   return renderToStaticMarkup(<QueryClientProvider client={qc}><MemoryRouter initialEntries={[options.path ?? (options.repair ? "/runtime?repair=1" : "/runtime")]}>{content}</MemoryRouter></QueryClientProvider>);
 }
@@ -84,6 +85,20 @@ test("Repair waits for an existing runtime change", () => {
     expect(buttons).toHaveLength(2);
     expect(buttons.every((b) => b.includes("disabled"))).toBe(true);
   } finally { initial.last = last; }
+});
+
+// (33.17, HTR: Play's card said Install Kiln while the game was read) the page says it is reading, and offers no
+// Install, on its header or on a bundle, until the game's Kiln is known; once it is, Install shows when Kiln is not in it
+test("while the game's Kiln is read nothing offers Install; once it is known not to be there, Install shows", () => {
+  const reading = render({}, { unread: true });
+  expect(reading).toContain(t("runtime.reading"));
+  expect(reading).not.toMatch(/>(Install|Installed|Update|Roll back|Repair|Reinstall)<\/button>/);
+  table?.mockRestore();
+  const none = render({ installed: false, receipt: null });
+  expect(none).toContain(t("runtime.notInstalled"));
+  expect(none.match(/>Install<\/button>/g)).toHaveLength(2);
+  table?.mockRestore();
+  expect(render()).toMatch(/<button[^>]*disabled=""[^>]*>Installed<\/button>/);
 });
 
 test("without the installed bundle the Changed banner does not offer an unusable Repair", () => {

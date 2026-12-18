@@ -24,6 +24,7 @@ import { useHearthEggs } from "../../shell/forgeEggs";
 import { HearthWhisper } from "../../shell/ForgeHearth";
 import { glimmerProps } from "../../ui/motion";
 import { ElapsedClock, clock, usePlayControl } from "../../shell/play";
+import { kilnStat } from "../../shell/playWord";
 import { applyingWord } from "../../shell/applying";
 import { startWords } from "../../shell/startProgress";
 import { StartBar } from "../../shell/StartPanel";
@@ -136,7 +137,8 @@ export default function Home() {
   let mouthAria: string | null = null;
   if (!game && (looking || loading || (!tried && !error))) { word = t("deck.home.looking"); sub = t("deck.home.lookingSub"); heat = "unlit"; }
   else if (!game) { word = t("deck.home.findGame"); sub = t("deck.home.findGameSub"); heat = "unlit"; act = () => void detectGames(qc).then((g) => { if (!g?.some((x) => x.kind === "client")) setOpen("find"); }); }
-  else if (v.phase === "none") { word = t("deck.home.play"); sub = status.error ? errorText(status.error) : t("deck.home.checkingGame"); heat = "unlit"; }
+  // (33.17) not known until the game's status is read: never Install meanwhile (shell/playWord.ts mouthKind)
+  else if (v.phase === "none" || !ctl.known) { word = t("deck.home.play"); sub = status.error ? errorText(status.error) : t("deck.home.checkingGame"); heat = "unlit"; }
   else if (v.phase === "updating") { word = t("deck.home.updating"); sub = t("deck.shared.steamUpdating"); heat = "low"; }
   else if (!ctl.installed && !ctl.running && kiln.installing) { word = t("deck.home.installing"); sub = t("deck.home.intoFolder"); heat = "low"; }
   else if (!ctl.installed && !ctl.running && kiln.shroudforge) { word = t("deck.home.shroudforge"); sub = t("deck.home.shroudforgeSub"); heat = "unlit"; act = () => nav("/deck/kiln"); }
@@ -385,7 +387,8 @@ export default function Home() {
                 onFocus={() => setFocusModKey(null)}
                 onClick={() => {
                   if (!game) setOpen("find");
-                  else if (!rt?.installed && !kiln.shroudforge) setOpen("install");
+                  // (33.17) the install only once the status says Kiln is not in the game; before it, the Kiln screen
+                  else if (kilnStat({ known: !!s, failed: !!status.error, installed: !!rt?.installed }) === "missing" && !kiln.shroudforge) setOpen("install");
                   else if (rt?.upgradeAvailable) setOpen("update");
                   else nav("/deck/kiln");
                 }}

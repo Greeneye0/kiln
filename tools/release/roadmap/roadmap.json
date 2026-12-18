@@ -8009,7 +8009,45 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.17",
+      "status": "next",
+      "title": "Shroud stays over large altar areas fixed, Checking… instead of Install Kiln, skill purchase highlight on the node, Keys page clash owners",
+      "summary": "Grows the game's fog memory when many large Flame Altar areas fill it, so the Shroud clears everywhere again and kiln.log reports how full it is; the launcher says Checking… while it reads the game instead of offering Install Kiln; the skill-tree purchase highlight lands on the node bought; and the Keys page shows each clash's owning mod and inspects an action by its name (#347, #348).",
+      "patch": true,
+      "features": [
+        {
+          "title": "Shroud clears over every altar area in worlds with many large altars",
+          "text": "Kiln grows the game's 20 MiB fog memory when large altar areas fill it, so later clears are no longer skipped, and kiln.log and the support report say how full it is. Proven on a test server; load your world once after updating. Thanks to MiniMageSammy.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Checking… instead of Install Kiln while the launcher reads the game",
+          "text": "Play, the header Play button, the Kiln row, Classic's Kiln line, the Deck's Home and the Kiln Runtime page wait for the game to be read before offering Install. Thanks to HadToRegister.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": false
+        },
+        {
+          "title": "Skill-tree purchase highlight on the node you buy",
+          "text": "The game drew the purchase flash beside the node; Kiln now draws it on the node, and leaves Flameborn Skills' same fix alone. Thanks to Goose.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Keys page: clash owners and click-to-inspect (#347, #348)",
+          "text": "Binding Inspector rows show the owning mod, and clicking an action's name inspects its clashes without rebinding. Contributed by Greeneye0.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "Nexus catalog back",

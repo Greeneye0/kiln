@@ -3,7 +3,8 @@
 // A byte-level model of the fog VoxelWorld's job queue (FogJobPush on 27410447/27410843 and on the earlier builds,
 // VoxelWorld::update's drain with its swap-remove) driven through the same templates fog_jobs.cpp runs: <= 16 jobs pass
 // through untouched, 35 altars overflow and drain frame by frame with no job lost or doubled, the game's dedup applied
-// to kept jobs, teardown and world stop, worlds kept apart, failure paths, and threads (run under TSan too).
+// to kept jobs, teardown and world stop, worlds kept apart, failure paths, and threads (run under TSan too). And the fog
+// store watch (0.2.0-dev.33.17): when it looks at the store and what it says.
 #include "../fog_jobs.h"
 
 #include <algorithm>
@@ -677,7 +678,108 @@ void test_threads() {
 
 }  // namespace
 
+// The fog store watch (fog_jobs.h StoreWatch, 0.2.0-dev.33.17): when it looks and what it says.
+StoreUse use(uint64_t used_kib, uint32_t allocations = 100, uint64_t capacity_kib = 20480) {
+    StoreUse u;
+    u.used = used_kib << 10;
+    u.peak = u.used;
+    u.capacity = capacity_kib << 10;
+    u.allocations = allocations;
+    return u;
+}
+
+void test_store_watch() {
+    using Line = StoreSay::Line;
+    CHECK(use(0).percent() == 0 && use(10240).percent() == 50 && use(18431).percent() == 89 && use(18432).percent() == 90);
+    CHECK(StoreUse{}.percent() == 0 && !StoreUse{}.high());
+    CHECK(!use(18431).high() && use(18432).high() && use(20480).high());
+    StoreUse over = use(20480);
+    over.used = over.capacity * 20;  // a nonsense read never overflows the percent
+    CHECK(over.percent() == 999);
+
+    StoreWatch w;
+    // idle: no look
+    CHECK(!w.due(false, 0, 0) && !w.due(false, 100000, 0));
+    // the lift pushes 3 jobs: a look at the start, no line
+    CHECK(w.due(true, 1000, 3));
+    StoreSay s = w.see(true, 1000, use(4000), 3);
+    CHECK(s.line == Line::None && !s.warn_high && !s.warn_fallback && w.busy());
+    // while jobs run: a look a second at most, or at a further push
+    CHECK(!w.due(true, 1500, 3) && w.due(true, 1500, 4) && w.due(true, 2000, 3));
+    s = w.see(true, 2000, use(5000), 5);
+    CHECK(s.line == Line::None);
+    // a minute in, with the numbers moved: a running line with the jobs so far
+    CHECK(w.due(true, 61000, 5));
+    s = w.see(true, 61000, use(9000), 5);
+    CHECK(s.line == Line::Running && !s.quiet && s.jobs == 5);
+    // a minute later, nothing moved (jobs waiting for terrain): no line
+    s = w.see(true, 121000, use(9000), 5);
+    CHECK(s.line == Line::None);
+    // 90%: the warning once
+    s = w.see(true, 122000, use(18500), 5);
+    CHECK(s.warn_high && s.line == Line::None);
+    s = w.see(true, 123000, use(19000), 6);
+    CHECK(!s.warn_high);
+    // drained: the line at the first look after the jobs end, with the lift's jobs
+    CHECK(w.due(false, 123010, 6));
+    s = w.see(false, 123010, use(19000, 200), 6);
+    CHECK(s.line == Line::Drained && !s.warn_high && !w.busy() && s.jobs == 6);
+    CHECK(!w.due(false, 500000, 6));
+    // a lift whose 2 jobs all ran between two looks (a live zone change): its own drained line
+    CHECK(w.due(false, 510000, 8));
+    s = w.see(false, 510000, use(19100), 8);
+    CHECK(s.line == Line::Drained && s.jobs == 2 && !w.busy());
+    CHECK(!w.due(false, 520000, 8));
+    // a fallback allocation: the warning once
+    w.see(true, 600000, use(19000), 9);
+    StoreUse fb = use(19500);
+    fb.fallback_allocations = 2;
+    fb.fallback = 640 << 10;
+    s = w.see(true, 601000, fb, 9);
+    CHECK(s.warn_fallback);
+    s = w.see(false, 601010, fb, 9);
+    CHECK(s.line == Line::Drained && !s.warn_fallback && s.jobs == 1);
+    // another fog world: idle again, its own warnings; its first push may come before forget() (the count runs on)
+    w.forget();
+    CHECK(!w.busy() && !w.due(false, 700000, 9));
+    w.see(true, 700000, use(100), 10);
+    s = w.see(true, 701000, use(19000), 12);
+    CHECK(s.warn_high);
+    s = w.see(false, 701010, fb, 12);
+    CHECK(s.line == Line::Drained && s.warn_fallback && s.jobs == 3);
+    // Kiln's kept jobs drain without a push of the game's: a line with 0 jobs
+    w.see(true, 800000, use(19000), 12);
+    s = w.see(false, 800010, use(19001), 12);
+    CHECK(s.line == Line::Drained && s.jobs == 0);
+
+    // an arena Kiln grows (fogStoreDynamic): no 90% warning; a fallback allocation still warns
+    StoreWatch grows;
+    StoreUse g = use(19500);
+    g.grows = true;
+    grows.see(true, 1000, use(100), 1);
+    s = grows.see(true, 2000, g, 1);
+    CHECK(!s.warn_high);
+    g.fallback_allocations = 1;
+    s = grows.see(true, 3000, g, 1);
+    CHECK(!s.warn_high && s.warn_fallback);
+    // the same numbers where it cannot grow: the warning
+    s = grows.see(true, 4000, use(19500), 1);
+    CHECK(s.warn_high);
+
+    // the info lines a process: kLinesLogged, then debug level
+    StoreWatch many;
+    uint32_t loud = 0, quiet = 0;
+    for (uint32_t i = 0; i < StoreWatch::kLinesLogged + 10; ++i) {
+        many.see(true, i * 10ull, use(i), i + 1);
+        const StoreSay d = many.see(false, i * 10ull + 5, use(i + 1), i + 1);
+        CHECK(d.line == Line::Drained && d.jobs == 1);
+        (d.quiet ? quiet : loud)++;
+    }
+    CHECK(loud == StoreWatch::kLinesLogged && quiet == 10);
+}
+
 int main() {
+    test_store_watch();
     test_layout_and_predicates();
     test_passthrough(Codegen::Contained);
     test_passthrough(Codegen::Equal);
