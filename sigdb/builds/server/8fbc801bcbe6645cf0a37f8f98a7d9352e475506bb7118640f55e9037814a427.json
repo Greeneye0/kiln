@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1345,
-    "constants": 1416,
-    "features": 320
+    "symbols": 1354,
+    "constants": 1430,
+    "features": 323
   },
   "features": {
     "abilities.attributes": true,
@@ -58,6 +58,8 @@
     "abilities.special_full": true,
     "assets.content": true,
     "assets.resources": true,
+    "body.collider_scale": true,
+    "body.graph_inputs": true,
     "build.block_damage": true,
     "build.block_metadata": true,
     "build.block_provenance": true,
@@ -72,6 +74,7 @@
     "build.water_store_dynamic": true,
     "build.write": true,
     "build.zones": true,
+    "characters.customization_action": true,
     "characters.id": true,
     "characters.server": true,
     "chat.players": true,
@@ -401,6 +404,8 @@
     "assets/ResourceInit": "0x832ee0",
     "assets/ResourceKeyOf": "0x832890",
     "assets/ResourcesByType": "0x835270",
+    "body/GraphGenderInputs": "0x1ca260",
+    "body/GraphSetBool": "0x778470",
     "build/AllocatorGetStats": "0x59d7b0",
     "build/ApplyMaterialsPaid": "0x230fc2",
     "build/BaseBrickDecode": "0x85bf90",
@@ -454,6 +459,8 @@
     "build/WaterUsedBudget": "0x8831d0",
     "build/voxel.base_size": "0xbfb3e4",
     "characters/Capture": "0x731cd0",
+    "characters/ChangeCustomizationApply": "0x1a35b0",
+    "characters/CustomizationUnlockLookup": "0x947820",
     "characters/DecodeEntity": "0x4160c0",
     "characters/JoinApply": "0x7b36c0",
     "characters/ParseUpload": "0x71abb0",
@@ -1249,6 +1256,14 @@
     "assets/svc.key_of": "0x7e0",
     "assets/svc.reader": "0x8",
     "assets/svc.submit": "0x808",
+    "body/collider.scale": "0x74",
+    "body/collider.template": "0x68",
+    "body/graph.bool_count": "0x11",
+    "body/graph.bool_inputs": "0xc0",
+    "body/graph.input_female": "0xd62f6dd5",
+    "body/graph.input_new_proportions": "0xcbfe8470",
+    "body/setup.new_proportions": "0x28",
+    "body/transform.scale": "0x28",
     "build/base_column.compressed": "0x50",
     "build/base_column.data": "0x20",
     "build/base_column.decode_count": "0x200",
@@ -1335,12 +1350,18 @@
     "build/zone.abandoned": "0x46",
     "build/zone.entity": "0x40",
     "build/zone.stride": "0x48",
+    "characters/consumed_input.customization": "0x50",
+    "characters/customization_action.gender": "0x24",
+    "characters/customization_unlocks.capacity": "0xa0",
+    "characters/customization_unlocks.count": "0xe4",
     "characters/gs.state": "0x20",
     "characters/gs.world": "0x1d0",
     "characters/knowledge.base": "0x10",
     "characters/knowledge.full": "0x12",
     "characters/knowledge.ready": "0xe",
     "characters/knowledge.stride": "0x110",
+    "characters/player_input.customization": "0x148",
+    "characters/player_input.customization_version": "0x170",
     "characters/rec.character": "0x50",
     "characters/rec.is_new": "0x140",
     "characters/rec.spawn": "0x14",
@@ -2996,6 +3017,54 @@
         "build.block_metadata": "static",
         "build.block_provenance": "static",
         "build.box_fill_air": "static"
+      }
+    },
+    "character-body": {
+      "level": "static",
+      "date": "2026-12-18",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@body/Collider.scale": "static",
+        "@body/ColliderCreate.record": "static",
+        "@body/ColliderUpdate.template": "static",
+        "@body/GraphSetBool.inputs": "static",
+        "body/GraphGenderInputs": "static",
+        "body/GraphSetBool": "static"
+      },
+      "constants": {
+        "body/collider.scale": "static",
+        "body/collider.template": "static",
+        "body/graph.bool_count": "static",
+        "body/graph.bool_inputs": "static",
+        "body/graph.input_female": "static",
+        "body/graph.input_new_proportions": "static",
+        "body/setup.new_proportions": "static",
+        "body/transform.scale": "static"
+      },
+      "features": {
+        "body.collider_scale": "static",
+        "body.graph_inputs": "static"
+      }
+    },
+    "character-editor": {
+      "level": "static",
+      "date": "2026-12-18",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@characters/ChangeCustomizationConsume": "static",
+        "characters/ChangeCustomizationApply": "static",
+        "characters/CustomizationUnlockLookup": "static"
+      },
+      "constants": {
+        "characters/consumed_input.customization": "static",
+        "characters/customization_action.gender": "static",
+        "characters/customization_unlocks.capacity": "static",
+        "characters/customization_unlocks.count": "static",
+        "characters/player_input.customization": "static",
+        "characters/player_input.customization_version": "static"
+      },
+      "features": {
+        "characters.customization_action": "static"
       }
     },
     "characters": {

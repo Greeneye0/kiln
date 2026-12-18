@@ -1,0 +1,115 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Character editor RE, lane body (R4 scale, R5 animation): server-world code the client shares (docs/re/character-editor-body.md). (1) The player graph's retarget selectors: each step locomotion_animation calls a helper that writes two bool inputs of the graph from CharacterSetup: 'female' = (gender == Female) and 'new proportions' = useNewProportions. The player graph's post-process pose picks one of three RetargetSolver nodes (or none) from those two inputs. (2) Collider scale: the collider program passes CurrentTransform.scale.x into each collider record (+0x74) and the shape is scaled by it; the template element pointer (+0x68) is put back every step. Static reads only; identical bytes on every measured client and server (clients 26430625, 27054636, 27063612, 27093864, 27234833, 27410447; servers 26430253, 27054986, 27094742, 27235125, 27410843). No hook is installed by these names: they are the anchors of the character editor's phases 1B and 5.",
+  "symbols": {
+    "body/GraphGenderInputs": {
+      "comment": "locomotion_animation's helper (server 27410843 0x1ca260, client 27410447 0x42cbc0; its only caller is locomotion_animation's update). rcx = a context: [ctx+0x48] an override record (byte +0 'use it', byte +4 gender; locomotion_animation always passes it cleared), [ctx+0x30] the row's CharacterSetup (read_opt, may be null), [ctx+0x50] the row's graph inputs (ServerAnimationGraphInput's AnimationGraphInputs). Gender defaults to Male (cl = 1) and new proportions to false when the row has no CharacterSetup. Writes bool input graph.input_female = (gender == Female, keen::Gender Female = 0) and graph.input_new_proportions = CharacterSetup.useNewProportions through body/GraphSetBool, then goes on to the weapon-set inputs.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 48 8B D9 B1 01 48 8B 53 ?? 80 3A 00 74 ?? 0F B6 4A 04 48 8B 43 ?? 40 32 FF 48 85 C0 74 04 0F B6 78 {body/setup.new_proportions:d8} 84 C9 BA {body/graph.input_female:d32} 48 8B 4B ?? 41 0F 94 C0 E8 {body/GraphSetBool:rel32} 48 8B 4B ?? 44 0F B6 C7 BA {body/graph.input_new_proportions:d32} E8 {body/GraphSetBool:rel32}"
+        }
+      ]
+    },
+    "@body/GraphSetBool.inputs": {
+      "comment": "body/GraphSetBool(inputs rcx, hash edx, value r8b): finds the hash among AnimationGraphInputs.boolInputs (+graph.bool_inputs, entries {u32 hash, bool value} of 8 bytes, graph.bool_count of them) or takes the first empty entry, and stores the value; a full table logs and returns 0x27.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GraphSetBool",
+            "size": 64
+          },
+          "pattern": "48 83 EC 48 33 C0 4C 8D 89 {body/graph.bool_inputs:d32} 44 8B D0 4D 8B D9 41 39 13 74 ?? 49 FF C2 49 83 C3 08 49 83 FA {body/graph.bool_count:d8} 72 EE"
+        }
+      ]
+    },
+    "@body/Collider.scale": {
+      "comment": "The collider program's update (server 27410843 0x6bd3f0, client 27410447 0xa23360) builds the transform it hands to the collider create from CurrentTransform: position (i64 32.32, converted to float), the orientation at +0x18 and the scale's x at +transform.scale. Only x is used: a collider follows a uniform scale.",
+      "find": [
+        {
+          "pattern": "F3 48 0F 2A 51 08 F3 48 0F 2A 01 0F 28 5D ?? F3 0F 10 71 {body/transform.scale:d8} F3 0F 10 DC 0F 10 79 18"
+        }
+      ]
+    },
+    "@body/ColliderCreate.record": {
+      "comment": "The collider create (server 27410843 0x61f2e0, client 27410447 0x9864e0) fills the new record: +0x54/+0x60/+0x64 ids and flags, +collider.template = the template element (ColliderResourceComponent.colliders[mode], passed on the stack) and +collider.scale = the transform's scale (the float the program took from CurrentTransform), then builds the shape. The shape builder keys its cache on round(log(scale) * 20) and wraps the template's shape in a scaled shape when the scale is not 1.",
+      "find": [
+        {
+          "pattern": "4C 8B F8 48 85 C0 74 ?? 38 5D ?? 89 70 54 0F 45 5D ?? 89 58 64 89 78 60 48 8B 45 ?? 49 89 47 {body/collider.template:d8} 45 84 E4 74 05 41 80 4F 78 01 F3 0F 10 45 ?? 4C 8D 45 ?? 4D 8B CD F3 41 0F 11 47 {body/collider.scale:d8}"
+        }
+      ]
+    },
+    "@body/ColliderUpdate.template": {
+      "comment": "The per-step collider update (server 27410843 0x6c0980, client 27410447 0xa27160; called by move_colliders) stores the template element into the record's +collider.template again on every call (when it differs), then hashes the transform (FNV-1a) and rebuilds the shape when it changed. A record pointed at a scaled copy of the template element is put back on the next step: per-entity collider size goes through the transform scale, not the template element.",
+      "find": [
+        {
+          "pattern": "4D 8B 36 48 8B 45 ?? 49 3B 46 {body/collider.template:d8} 74 04 49 89 46 {body/collider.template:d8} 41 0F B6 04 24 35 C5 9D 1C 81"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "body/setup.new_proportions": {
+      "value": 40,
+      "comment": "CharacterSetup.useNewProportions (+0x28; gender is the byte at +0)"
+    },
+    "body/graph.input_female": {
+      "value": 3593432533,
+      "comment": "0xd62f6dd5: the player graph's bool input 'female' (FNV-1a of the input's GUID; the tool GUID is not in the game). Selects between the female and male retarget data inside each proportions branch."
+    },
+    "body/graph.input_new_proportions": {
+      "value": 3422454896,
+      "comment": "0xcbfe8470: the player graph's bool input 'new proportions' (CharacterSetup.useNewProportions). Selects the proportions branch of the post-process pose."
+    },
+    "body/graph.bool_inputs": {
+      "value": 192,
+      "comment": "AnimationGraphInputs.boolInputs (+0xc0): StaticArray<AnimationGraphBoolInput, 17> of {hash, value}"
+    },
+    "body/graph.bool_count": {
+      "value": 17,
+      "comment": "entries of AnimationGraphInputs.boolInputs"
+    },
+    "body/transform.scale": {
+      "value": 40,
+      "comment": "CurrentTransform (WorldTransform, 56 bytes): scale float3 at +0x28 (position i64x3 at +0, orientation at +0x18)"
+    },
+    "body/collider.template": {
+      "value": 104,
+      "comment": "collider record +0x68: the template element (ColliderResourceComponent.colliders[mode]) the shape was built from"
+    },
+    "body/collider.scale": {
+      "value": 116,
+      "comment": "collider record +0x74: the uniform scale the shape was built with (CurrentTransform.scale.x)"
+    }
+  },
+  "features": {
+    "body.graph_inputs": {
+      "comment": "The player graph's retarget selection: where the two bool inputs come from (character editor phase 5: a per-character retarget profile, or proportions beyond the game's two).",
+      "symbols": [
+        "body/GraphGenderInputs",
+        "body/GraphSetBool",
+        "@body/GraphSetBool.inputs"
+      ],
+      "constants": [
+        "body/setup.new_proportions",
+        "body/graph.input_female",
+        "body/graph.input_new_proportions",
+        "body/graph.bool_inputs",
+        "body/graph.bool_count"
+      ]
+    },
+    "body.collider_scale": {
+      "comment": "Colliders follow the uniform transform scale (character editor phase 1B: body scale through World.SetTransformScale, no collider copies).",
+      "symbols": [
+        "@body/Collider.scale",
+        "@body/ColliderCreate.record",
+        "@body/ColliderUpdate.template"
+      ],
+      "constants": [
+        "body/transform.scale",
+        "body/collider.template",
+        "body/collider.scale"
+      ]
+    }
+  }
+}

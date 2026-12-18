@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Compact binary protocol for the internal replication channels (Server -> Client): kiln:visuals carries format 1 frames,
 // kiln:visuals2 (since 0.2.0-dev.32.35) format 2 frames, which add KEEP entries and three colours after an entry with the
-// COLORS flag. A peer that lacks kiln:visuals2 (an older Kiln) never gets a format 2 frame: kiln.net sends a channel's
-// messages only to peers that have it, and the server gives such a peer format 1 frames with colours and KEEP entries left
-// out (docs/kiln/services/visuals.md, Replication). Every decode validates lengths, version, flags, slots, modes, and
+// COLORS flag, kiln:visuals3 (since 0.2.0-dev.33) format 3 frames, which add the body slots (Skin .. Beard, 8..12) with a
+// 16-bit slot mask in snapshots. A peer that lacks a channel (an older Kiln) never gets its frames: kiln.net sends a
+// channel's messages only to peers that have it, and the server gives such a peer the newest format it reads with what
+// that format cannot say left out (body slots for formats 1 and 2; colours and KEEP entries for format 1;
+// docs/kiln/services/visuals.md, Replication). Every decode validates lengths, version, flags, slots, modes, and
 // bounds before returning so malformed, truncated, or oversized frames never throw unhandled exceptions or leave partial
 // state; a format 1 frame is held to format 1's rules.
 using System.Buffers.Binary;
@@ -13,7 +15,7 @@ namespace Kiln;
 internal readonly record struct VisualsWireSlot(byte Slot, byte Mode, byte SyncFlags, uint ItemId, uint DyeItemId,
     VisualsNative.ColorsData Colors = default);
 
-internal readonly record struct VisualsWireEntity(uint EntityId, byte SlotMask, VisualsWireSlot[] Slots);
+internal readonly record struct VisualsWireEntity(uint EntityId, ushort SlotMask, VisualsWireSlot[] Slots);
 
 internal readonly record struct VisualsWireChange(uint EntityId, byte Slot, byte Mode, byte SyncFlags, uint ItemId, uint DyeItemId,
     VisualsNative.ColorsData Colors = default);
@@ -22,6 +24,7 @@ internal static class VisualsWire
 {
     public const string ChannelName = "kiln:visuals";
     public const string ChannelNameV2 = "kiln:visuals2";
+    public const string ChannelNameV3 = "kiln:visuals3";
     public const string ChannelVersion = "1";
 
     public const ushort MsgSnapshot = 1;
@@ -30,6 +33,7 @@ internal static class VisualsWire
 
     public const byte FormatVersion = 1;
     public const byte FormatVersionV2 = 2;
+    public const byte FormatVersionV3 = 3;
     public const byte SnapshotFlagReset = 1;
 
     public const int MaxMessageBytes = 64 * 1024;
@@ -39,7 +43,6 @@ internal static class VisualsWire
 
     private const int ColorBytes = 12;          // color0..2, format 2 only
     private const int MaxSlotBytes = 2 + 4 + 4 + ColorBytes; // mode(1) + flags(1) + itemId(4) + dyeItemId(4) + colours(12)
-    private const int MaxEntityBytes = 4 + 1 + VisualsNative.SlotCount * MaxSlotBytes;
     private const int MaxChangeBytes = 4 + 1 + 1 + 1 + 4 + 4 + ColorBytes;
 
     /// <summary>Static 4-byte empty reset snapshot (zero allocations when a client joins with no overrides active).</summary>
@@ -54,6 +57,18 @@ internal static class VisualsWire
     }
 
     private static int Padded(int limit) => (limit + 3) & ~3;
+
+    private static bool KnownVersion(byte version) => version is FormatVersion or FormatVersionV2 or FormatVersionV3;
+
+    /// <summary>The slots a frame of <paramref name="version"/> carries: the body slots need format 3.</summary>
+    public static int SlotLimit(byte version) =>
+        version == FormatVersionV3 ? VisualsNative.SlotCount : VisualsNative.LegacySlotCount;
+
+    /// <summary>Snapshot entity header: id (4) and the slot mask (1 byte; 2 in format 3).</summary>
+    private static int EntityHeaderBytes(byte version) => version == FormatVersionV3 ? 6 : 5;
+
+    /// <summary>The largest entity a frame of <paramref name="version"/> can carry (the smallest chunk limit).</summary>
+    private static int MaxEntityBytes(byte version) => EntityHeaderBytes(version) + SlotLimit(version) * MaxSlotBytes;
 
     /// <summary>The bytes after an entry's mode and flags: item (ITEM), dye (OVERRIDE_DYE on ITEM or KEEP), colours.</summary>
     private static int EntryTailBytes(byte mode, byte flags)
@@ -71,11 +86,11 @@ internal static class VisualsWire
 
     private static bool ValidSyncFlags(byte mode, byte flags, byte version)
     {
-        var mask = version == FormatVersionV2 ? VisualsNative.SyncFlagsMaskV2 : VisualsNative.SyncFlagsMask;
+        var mask = version >= FormatVersionV2 ? VisualsNative.SyncFlagsMaskV2 : VisualsNative.SyncFlagsMask;
         if ((flags & ~mask) != 0) return false;
         if (mode == VisualsNative.ModeNone) return flags == 0;
         if (mode == VisualsNative.ModeHide) return (flags & (VisualsNative.FlagOverrideDye | VisualsNative.FlagColors)) == 0;
-        if (mode == VisualsNative.ModeItem || (mode == VisualsNative.ModeKeep && version == FormatVersionV2))
+        if (mode == VisualsNative.ModeItem || (mode == VisualsNative.ModeKeep && version >= FormatVersionV2))
         {
             if ((flags & VisualsNative.FlagClearDye) != 0 && (flags & VisualsNative.FlagOverrideDye) != 0) return false;
             return true;
@@ -165,9 +180,9 @@ internal static class VisualsWire
     public static List<byte[]> EncodeSnapshotChunks(IReadOnlyList<VisualsWireEntity> entities, int maxMessageBytes = MaxMessageBytes,
         byte version = FormatVersion)
     {
-        var limit = Math.Clamp(maxMessageBytes, HeaderBytes + MaxEntityBytes, MaxMessageBytes);
+        var limit = Math.Clamp(maxMessageBytes, HeaderBytes + MaxEntityBytes(version), MaxMessageBytes);
         var chunks = new List<byte[]>(1);
-        if (version == FormatVersion) entities = DowngradeSnapshot(entities);
+        if (version != FormatVersionV3) entities = DowngradeSnapshot(entities, version);
         if (entities.Count == 0)
         {
             chunks.Add(version == FormatVersion ? EmptyResetSnapshot : [version, SnapshotFlagReset, 0, 0]);
@@ -184,7 +199,7 @@ internal static class VisualsWire
             while (index < entities.Count && count < MaxEntitiesPerMessage)
             {
                 var e = entities[index];
-                var entitySize = 5;
+                var entitySize = EntityHeaderBytes(version);
                 for (var i = 0; i < e.Slots.Length; i++)
                     entitySize += SlotPayloadBytes(e.Slots[i].Mode, e.Slots[i].SyncFlags);
                 if (count > 0 && bytes + entitySize > limit) break;
@@ -203,7 +218,15 @@ internal static class VisualsWire
                 var e = entities[i];
                 BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(at, 4), e.EntityId);
                 at += 4;
-                buf[at++] = e.SlotMask;
+                if (version == FormatVersionV3)
+                {
+                    BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(at, 2), e.SlotMask);
+                    at += 2;
+                }
+                else
+                {
+                    buf[at++] = (byte)e.SlotMask;
+                }
                 for (var s = 0; s < e.Slots.Length; s++)
                 {
                     var slot = e.Slots[s];
@@ -218,17 +241,21 @@ internal static class VisualsWire
         return chunks;
     }
 
-    /// <summary>The snapshot a format 1 reader gets: KEEP slots left out (an entity left with none is left out), colours
-    /// dropped.</summary>
-    private static IReadOnlyList<VisualsWireEntity> DowngradeSnapshot(IReadOnlyList<VisualsWireEntity> entities)
+    /// <summary>The snapshot a format 1 or 2 reader gets: body slots left out; for format 1 also KEEP slots, and colours
+    /// dropped (an entity left with no slot is left out).</summary>
+    private static IReadOnlyList<VisualsWireEntity> DowngradeSnapshot(IReadOnlyList<VisualsWireEntity> entities, byte version)
     {
         List<VisualsWireEntity>? result = null;
+        var v1 = version == FormatVersion;
         for (var i = 0; i < entities.Count; i++)
         {
             var e = entities[i];
             var needs = false;
             foreach (var slot in e.Slots)
-                needs |= slot.Mode == VisualsNative.ModeKeep || (slot.SyncFlags & ~VisualsNative.SyncFlagsMask) != 0;
+            {
+                needs |= slot.Slot >= VisualsNative.LegacySlotCount;
+                if (v1) needs |= slot.Mode == VisualsNative.ModeKeep || (slot.SyncFlags & ~VisualsNative.SyncFlagsMask) != 0;
+            }
             if (!needs)
             {
                 result?.Add(e);
@@ -240,12 +267,13 @@ internal static class VisualsWire
                 for (var j = 0; j < i; j++) result.Add(entities[j]);
             }
             var kept = new List<VisualsWireSlot>(e.Slots.Length);
-            byte mask = 0;
+            ushort mask = 0;
             foreach (var slot in e.Slots)
             {
-                if (slot.Mode == VisualsNative.ModeKeep) continue;
-                kept.Add(slot with { SyncFlags = (byte)(slot.SyncFlags & VisualsNative.SyncFlagsMask), Colors = default });
-                mask |= (byte)(1 << slot.Slot);
+                if (slot.Slot >= VisualsNative.LegacySlotCount) continue;
+                if (v1 && slot.Mode == VisualsNative.ModeKeep) continue;
+                kept.Add(v1 ? slot with { SyncFlags = (byte)(slot.SyncFlags & VisualsNative.SyncFlagsMask), Colors = default } : slot);
+                mask |= (ushort)(1 << slot.Slot);
             }
             if (mask != 0) result.Add(new VisualsWireEntity(e.EntityId, mask, kept.ToArray()));
         }
@@ -257,6 +285,7 @@ internal static class VisualsWire
     {
         var limit = Math.Clamp(maxMessageBytes, HeaderBytes + MaxChangeBytes, MaxMessageBytes);
         var chunks = new List<byte[]>(1);
+        if (version != FormatVersionV3) changes = LegacyChanges(changes);
         if (changes.Count == 0) return chunks;
 
         var index = 0;
@@ -297,6 +326,26 @@ internal static class VisualsWire
         return chunks;
     }
 
+    /// <summary>The changes a format 1 or 2 reader gets: body slots left out.</summary>
+    private static IReadOnlyList<VisualsWireChange> LegacyChanges(IReadOnlyList<VisualsWireChange> changes)
+    {
+        List<VisualsWireChange>? result = null;
+        for (var i = 0; i < changes.Count; i++)
+        {
+            if (changes[i].Slot < VisualsNative.LegacySlotCount)
+            {
+                result?.Add(changes[i]);
+                continue;
+            }
+            if (result is null)
+            {
+                result = new List<VisualsWireChange>(changes.Count);
+                for (var j = 0; j < i; j++) result.Add(changes[j]);
+            }
+        }
+        return result ?? changes;
+    }
+
     public static List<byte[]> EncodeClearEntityChunks(ReadOnlySpan<uint> entityIds, int maxMessageBytes = MaxMessageBytes,
         byte version = FormatVersion)
     {
@@ -331,7 +380,7 @@ internal static class VisualsWire
         out List<VisualsNative.OverrideEntry>? entries) =>
         TryDecodeSnapshot(body, maxMessageBytes, out reset, out entries, out _);
 
-    /// <summary>Decodes a format 1 or format 2 snapshot. <paramref name="colors"/> is null when no entry has colours, else
+    /// <summary>Decodes a format 1, 2 or 3 snapshot. <paramref name="colors"/> is null when no entry has colours, else
     /// parallel to <paramref name="entries"/>.</summary>
     public static bool TryDecodeSnapshot(ReadOnlySpan<byte> body, int maxMessageBytes, out bool reset,
         out List<VisualsNative.OverrideEntry>? entries, out List<VisualsNative.ColorsData>? colors)
@@ -342,7 +391,7 @@ internal static class VisualsWire
         var limit = Math.Min(maxMessageBytes, MaxMessageBytes);
         if (body.Length < HeaderBytes || body.Length > Padded(limit)) return false;
         var version = body[0];
-        if (version is not (FormatVersion or FormatVersionV2)) return false;
+        if (!KnownVersion(version)) return false;
         var flags = body[1];
         if ((flags & ~SnapshotFlagReset) != 0) return false;
         var entityCount = BinaryPrimitives.ReadUInt16LittleEndian(body.Slice(2, 2));
@@ -356,15 +405,16 @@ internal static class VisualsWire
         var at = HeaderBytes;
         var totalSlots = 0;
         var anyColors = false;
+        var slotLimit = SlotLimit(version);
         for (var e = 0; e < entityCount; e++)
         {
-            if (body.Length - at < 5) return false;
+            if (body.Length - at < EntityHeaderBytes(version)) return false;
             var entityId = BinaryPrimitives.ReadUInt32LittleEndian(body.Slice(at, 4));
             at += 4;
-            var mask = body[at++];
-            if (entityId == 0 || mask == 0) return false;
+            var mask = ReadMask(body, ref at, version);
+            if (entityId == 0 || mask == 0 || mask >> slotLimit != 0) return false;
 
-            for (var slot = 0; slot < VisualsNative.SlotCount; slot++)
+            for (var slot = 0; slot < slotLimit; slot++)
             {
                 if ((mask & (1 << slot)) == 0) continue;
                 if (body.Length - at < 2) return false;
@@ -390,8 +440,8 @@ internal static class VisualsWire
             var entityId = BinaryPrimitives.ReadUInt32LittleEndian(body.Slice(at, 4));
             at += 4;
             if (!seen.Add(entityId)) return false;
-            var mask = body[at++];
-            for (var slot = 0; slot < VisualsNative.SlotCount; slot++)
+            var mask = ReadMask(body, ref at, version);
+            for (var slot = 0; slot < slotLimit; slot++)
             {
                 if ((mask & (1 << slot)) == 0) continue;
                 var mode = body[at++];
@@ -407,10 +457,18 @@ internal static class VisualsWire
         return true;
     }
 
+    private static int ReadMask(ReadOnlySpan<byte> body, ref int at, byte version)
+    {
+        if (version != FormatVersionV3) return body[at++];
+        var mask = BinaryPrimitives.ReadUInt16LittleEndian(body.Slice(at, 2));
+        at += 2;
+        return mask;
+    }
+
     public static bool TryDecodeDelta(ReadOnlySpan<byte> body, int maxMessageBytes, out List<VisualsNative.OverrideEntry>? entries) =>
         TryDecodeDelta(body, maxMessageBytes, out entries, out _);
 
-    /// <summary>Decodes a format 1 or format 2 delta. <paramref name="colors"/> is null when no entry has colours, else
+    /// <summary>Decodes a format 1, 2 or 3 delta. <paramref name="colors"/> is null when no entry has colours, else
     /// parallel to <paramref name="entries"/>.</summary>
     public static bool TryDecodeDelta(ReadOnlySpan<byte> body, int maxMessageBytes, out List<VisualsNative.OverrideEntry>? entries,
         out List<VisualsNative.ColorsData>? colors)
@@ -420,10 +478,11 @@ internal static class VisualsWire
         var limit = Math.Min(maxMessageBytes, MaxMessageBytes);
         if (body.Length < HeaderBytes || body.Length > Padded(limit)) return false;
         var version = body[0];
-        if (version is not (FormatVersion or FormatVersionV2) || body[1] != 0) return false;
+        if (!KnownVersion(version) || body[1] != 0) return false;
         var count = BinaryPrimitives.ReadUInt16LittleEndian(body.Slice(2, 2));
         if (count == 0 || count > MaxChangesPerDelta) return false;
-        var maxMode = version == FormatVersionV2 ? VisualsNative.ModeKeep : VisualsNative.ModeHide;
+        var maxMode = version >= FormatVersionV2 ? VisualsNative.ModeKeep : VisualsNative.ModeHide;
+        var slotLimit = SlotLimit(version);
 
         // Pass 1: validate every record before allocating.
         var at = HeaderBytes;
@@ -436,7 +495,7 @@ internal static class VisualsWire
             var slot = body[at++];
             var mode = body[at++];
             var sFlags = body[at++];
-            if (entityId == 0 || slot >= VisualsNative.SlotCount || mode > maxMode) return false;
+            if (entityId == 0 || slot >= slotLimit || mode > maxMode) return false;
             if (!ValidSyncFlags(mode, sFlags, version)) return false;
             if (!ValidSlotForMode(slot, mode, sFlags)) return false;
             if (!SkipEntryTail(body, ref at, mode, sFlags)) return false;
@@ -464,9 +523,18 @@ internal static class VisualsWire
         return true;
     }
 
-    /// <summary>KEEP and colours are for equipment slots only (as kiln.visuals refuses them on the glider).</summary>
-    private static bool ValidSlotForMode(int slot, byte mode, byte flags) =>
-        slot != (int)VisualSlot.Glider || (mode != VisualsNative.ModeKeep && (flags & VisualsNative.FlagColors) == 0);
+    /// <summary>kiln.visuals' own rules per slot: KEEP and colours not on the glider; skin, eyebrows and eyes a colour only
+    /// (KEEP with COLORS and nothing else); hair and beard no dye or animation-set flags.</summary>
+    private static bool ValidSlotForMode(int slot, byte mode, byte flags)
+    {
+        if (slot == (int)VisualSlot.Glider)
+            return mode != VisualsNative.ModeKeep && (flags & VisualsNative.FlagColors) == 0;
+        if (VisualsNative.IsBodyColorSlot((uint)slot))
+            return mode == VisualsNative.ModeNone || (mode == VisualsNative.ModeKeep && flags == VisualsNative.FlagColors);
+        if (VisualsNative.IsBodyStyleSlot((uint)slot))
+            return (flags & (VisualsNative.FlagOverrideDye | VisualsNative.FlagClearDye | VisualsNative.FlagPreserveAnimSets)) == 0;
+        return true;
+    }
 
     private static unsafe VisualsNative.OverrideEntry Entry(uint entityId, uint slot, byte mode, byte flags, uint itemId, uint dyeId) =>
         new()
@@ -486,7 +554,7 @@ internal static class VisualsWire
         entityIds = null;
         var limit = Math.Min(maxMessageBytes, MaxMessageBytes);
         if (body.Length < HeaderBytes || body.Length > Padded(limit)) return false;
-        if (body[0] is not (FormatVersion or FormatVersionV2) || body[1] != 0) return false;
+        if (!KnownVersion(body[0]) || body[1] != 0) return false;
         var count = BinaryPrimitives.ReadUInt16LittleEndian(body.Slice(2, 2));
         if (count == 0 || count > MaxEntitiesPerMessage) return false;
 

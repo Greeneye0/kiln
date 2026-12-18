@@ -11,7 +11,12 @@ _Static_assert(KILN_VISUAL_FEET == 4, "FEET slot enum");
 _Static_assert(KILN_VISUAL_SHIELD == 5, "SHIELD slot enum");
 _Static_assert(KILN_VISUAL_MAIN_HAND == 6, "MAIN_HAND slot enum");
 _Static_assert(KILN_VISUAL_GLIDER == 7, "GLIDER slot enum");
-_Static_assert(KILN_VISUAL_SLOT_COUNT == 8, "SLOT_COUNT");
+_Static_assert(KILN_VISUAL_SKIN == 8, "SKIN slot enum");
+_Static_assert(KILN_VISUAL_EYEBROWS == 9, "EYEBROWS slot enum");
+_Static_assert(KILN_VISUAL_EYES == 10, "EYES slot enum");
+_Static_assert(KILN_VISUAL_HAIR == 11, "HAIR slot enum");
+_Static_assert(KILN_VISUAL_BEARD == 12, "BEARD slot enum");
+_Static_assert(KILN_VISUAL_SLOT_COUNT == 13, "SLOT_COUNT");
 
 _Static_assert(KILN_VISUAL_NONE == 0, "NONE mode");
 _Static_assert(KILN_VISUAL_ITEM == 1, "ITEM mode");

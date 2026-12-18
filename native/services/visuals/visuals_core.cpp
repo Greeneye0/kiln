@@ -26,6 +26,18 @@ bool validate_override(const KilnVisualOverride* entry, const KilnVisualColors* 
         if (entry->slot == KILN_VISUAL_GLIDER) return false;
         if (entry->mode != KILN_VISUAL_ITEM && entry->mode != KILN_VISUAL_KEEP) return false;
     }
+    // Body (since 0.2.0-dev.33). Skin, eyebrows and eyes are a colour and nothing else: KEEP (or NONE), no dye or item flags.
+    if (is_body_color_slot(entry->slot)) {
+        if (entry->mode != KILN_VISUAL_KEEP && entry->mode != KILN_VISUAL_NONE) return false;
+        constexpr uint32_t kItemFlags = KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY | KILN_VISUAL_FLAG_OVERRIDE_DYE |
+                                        KILN_VISUAL_FLAG_CLEAR_DYE | KILN_VISUAL_FLAG_PRESERVE_ANIM_SETS;
+        if ((entry->flags & kItemFlags) != 0) return false;
+    }
+    // Hair and beard have no animation sets and take no dye (their colour is a gradient).
+    if (is_body_style_slot(entry->slot) &&
+        (entry->flags & (KILN_VISUAL_FLAG_PRESERVE_ANIM_SETS | KILN_VISUAL_FLAG_OVERRIDE_DYE | KILN_VISUAL_FLAG_CLEAR_DYE)) != 0) {
+        return false;
+    }
     return true;
 }
 
@@ -368,21 +380,59 @@ void Store::rebuild_and_publish_locked() {
         KilnOwner          owner = 0;
         KilnVisualOverride ov{};
         KilnVisualColors   colors{};
+
+        void offer(KilnOwner o, const KilnVisualOverride& d, const KilnVisualColors& c) {
+            if (set && !wins_over(o, d, owner, ov)) return;
+            set = true;
+            owner = o;
+            ov = d;
+            colors = c;
+        }
     };
-    std::unordered_map<uint32_t, Winner[KILN_VISUAL_SLOT_COUNT]> grouped;
+    // Hair and beard (since 0.2.0-dev.33) layer their style and their colour apart: the best entry with an item or hiding
+    // gives the style, the best entry with colours the colour. So a recolour keeps the hairstyle a lower entry shows (Kiln's
+    // look overlay is a base-layer item) and a hairstyle keeps a lower entry's colour. Other slots have one winner.
+    struct BodyStyle {
+        Winner style;  // ITEM or HIDE
+        Winner color;  // KILN_VISUAL_FLAG_COLORS, not HIDE
+    };
+    struct Group {
+        Winner    slots[KILN_VISUAL_SLOT_COUNT];
+        BodyStyle body[2];  // [0] hair, [1] beard
+    };
+    std::unordered_map<uint32_t, Group> grouped;
     for (const auto& [k, v] : entries_) {
-        auto& arr = grouped[k.entity_id];
-        auto& w = arr[k.slot];
-        if (!w.set || wins_over(k.owner, v.data, w.owner, w.ov)) {
-            w.set = true;
-            w.owner = k.owner;
-            w.ov = v.data;
-            w.colors = v.colors;
+        auto& g = grouped[k.entity_id];
+        if (is_body_style_slot(k.slot)) {
+            BodyStyle& b = g.body[k.slot == KILN_VISUAL_HAIR ? 0 : 1];
+            if (v.data.mode == KILN_VISUAL_ITEM || v.data.mode == KILN_VISUAL_HIDE) b.style.offer(k.owner, v.data, v.colors);
+            if (v.data.mode != KILN_VISUAL_HIDE && (v.data.flags & KILN_VISUAL_FLAG_COLORS) != 0) b.color.offer(k.owner, v.data, v.colors);
+        }
+        g.slots[k.slot].offer(k.owner, v.data, v.colors);
+    }
+    for (auto& [entity_id, g] : grouped) {
+        for (uint32_t k = 0; k < 2; ++k) {
+            const BodyStyle& b = g.body[k];
+            Winner& w = g.slots[k == 0 ? KILN_VISUAL_HAIR : KILN_VISUAL_BEARD];
+            if (b.style.set) {
+                w = b.style;
+                if (w.ov.mode == KILN_VISUAL_HIDE) continue;  // nothing drawn: no colour
+                if (b.color.set) {
+                    w.ov.flags |= KILN_VISUAL_FLAG_COLORS;
+                    w.colors = b.color.colors;
+                } else {
+                    w.ov.flags &= ~static_cast<uint32_t>(KILN_VISUAL_FLAG_COLORS);
+                    w.colors = KilnVisualColors{};
+                }
+            } else if (b.color.set) {
+                w = b.color;
+            }
         }
     }
 
     next->entities.reserve(grouped.size());
-    for (const auto& [entity_id, arr] : grouped) {
+    for (const auto& [entity_id, g] : grouped) {
+        const auto& arr = g.slots;
         EntityEffective eff{};
         eff.entity_id = entity_id;
         for (uint32_t s = 0; s < KILN_VISUAL_SLOT_COUNT; ++s) {
@@ -390,9 +440,21 @@ void Store::rebuild_and_publish_locked() {
                 eff.has_slot[s] = 1;
                 eff.slots[s] = arr[s].ov;
                 eff.colors[s] = arr[s].colors;
-                if (s < kVisualEqSlotCount) eff.has_any_equipment = true;
+                const uint32_t mode = arr[s].ov.mode;
+                const bool colored = (arr[s].ov.flags & KILN_VISUAL_FLAG_COLORS) != 0;
+                if (s < kVisualEqSlotCount) {
+                    eff.has_any_equipment = true;
+                } else if (is_body_style_slot(s)) {
+                    // an item or a hide goes through ResolveEquipmentVisuals; a gradient through the worker's tap
+                    if (mode == KILN_VISUAL_ITEM || mode == KILN_VISUAL_HIDE) eff.has_any_equipment = true;
+                    if (colored && mode != KILN_VISUAL_HIDE && arr[s].colors.color1 != 0) eff.has_hair_colors = true;
+                } else if (is_body_color_slot(s)) {
+                    if (colored && mode == KILN_VISUAL_KEEP) eff.has_body_colors = true;
+                }
             }
         }
+        if (eff.has_body_colors) ++next->body_color_entities;
+        if (eff.has_hair_colors) ++next->hair_color_entities;
         next->entities.push_back(eff);
     }
     std::sort(next->entities.begin(), next->entities.end(),
@@ -401,6 +463,8 @@ void Store::rebuild_and_publish_locked() {
 
     const Snapshot* old = snapshot_.exchange(next, std::memory_order_seq_cst);
     active_count_.store(next->active_entries, std::memory_order_release);
+    body_color_entities_.store(next->body_color_entities, std::memory_order_release);
+    hair_color_entities_.store(next->hair_color_entities, std::memory_order_release);
     if (old) retired_.push_back(old);
     reclaim_retired_locked();
 }
@@ -742,6 +806,24 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
         }
     }
 
+    // Hair and beard (since 0.2.0-dev.33): another style item, or none. Their colour is the worker's gradient tap's.
+    if (layout.body_items_valid) {
+        for (uint32_t k = 0; k < 2; ++k) {
+            const uint32_t s = k == 0 ? KILN_VISUAL_HAIR : KILN_VISUAL_BEARD;
+            if (!ov.has_slot[s]) continue;
+            const KilnVisualOverride& o = ov.slots[s];
+            const uint32_t idx = layout.body_slot_indices[k];
+            if (idx >= layout.slot_count) continue;
+            GameVisualSlot& entry = slots[idx];
+            if (o.mode == KILN_VISUAL_HIDE) {
+                std::memset(&entry, 0, sizeof(entry));
+                touched_slots = true;
+            } else if (o.mode == KILN_VISUAL_ITEM) {
+                (void)apply_item_and_dye(o, item_registry, mem, &entry, &touched_slots);
+            }
+        }
+    }
+
     if (touched_slots) {
         if (!mem.copy_out(reinterpret_cast<uintptr_t>(span.data), slots, bytes, mem.user)) return;
     }
@@ -772,6 +854,85 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
     if (opt_out_blend_mask) {
         (void)mem.copy_out(reinterpret_cast<uintptr_t>(opt_out_blend_mask), &blend, sizeof(blend), mem.user);
     }
+}
+
+uint32_t Store::apply_body_colors(const VisualLayout& layout, const BodyTapOps& ops, uintptr_t block, uintptr_t rbp,
+                                  uintptr_t rsp) const {
+    if (!layout.body_colors_valid || body_color_entities() == 0 || !ops.copy_in || !ops.copy_out ||
+        !ops.current_entity_id || !block) {
+        return 0;
+    }
+    // Only a row with a CharacterSetup gives its body slots these colours (the worker's own test).
+    const void* setup = nullptr;
+    if (!ops.copy_in(block + layout.worker_setup_off, &setup, sizeof(setup), ops.user) || !setup) return 0;
+    const void* ctx = nullptr;
+    if (!ops.copy_in(block, &ctx, sizeof(ctx), ops.user) || !ctx) return 0;
+    uint32_t entity = 0;
+    if (!ops.current_entity_id(ctx, &entity, ops.user) || entity == 0) return 0;
+
+    uint32_t colors[3]{};
+    uint32_t want = 0;
+    {
+        ReadGuard rg(this);
+        const Snapshot* snap = rg.get();
+        const EntityEffective* e = snap ? snap->find(entity) : nullptr;
+        if (!e || !e->has_body_colors) return 0;
+        for (uint32_t k = 0; k < 3; ++k) {
+            const uint32_t s = KILN_VISUAL_SKIN + k;
+            if (!e->has_slot[s] || e->slots[s].mode != KILN_VISUAL_KEEP || (e->slots[s].flags & KILN_VISUAL_FLAG_COLORS) == 0) {
+                continue;
+            }
+            colors[k] = e->colors[s].color0;
+            want |= 1u << k;
+        }
+    }
+    const uintptr_t at[3] = {rbp + layout.worker_skin_local, rsp + layout.worker_eyebrow_local,
+                             rsp + layout.worker_eye_local};
+    uint32_t wrote = 0;
+    for (uint32_t k = 0; k < 3; ++k) {
+        if ((want & (1u << k)) != 0 && ops.copy_out(at[k], &colors[k], sizeof(uint32_t), ops.user)) wrote |= 1u << k;
+    }
+    return wrote;
+}
+
+bool Store::apply_hair_gradient(const VisualLayout& layout, const BodyTapOps& ops, uintptr_t block, uintptr_t rsp,
+                                uint32_t* in_out_handle) const {
+    if (!layout.hair_colors_valid || hair_color_entities() == 0 || !ops.copy_in || !ops.current_entity_id ||
+        !ops.gradient_lookup || !block || !in_out_handle) {
+        return false;
+    }
+    uint8_t engine_slot = 0;
+    if (!ops.copy_in(rsp + layout.worker_slot_local, &engine_slot, sizeof(engine_slot), ops.user)) return false;
+    uint32_t s = 0;
+    if (engine_slot == layout.worker_hair_slot) {
+        s = KILN_VISUAL_HAIR;
+    } else if (engine_slot == layout.worker_beard_slot) {
+        s = KILN_VISUAL_BEARD;
+    } else {
+        return false;
+    }
+    const void* ctx = nullptr;
+    if (!ops.copy_in(block, &ctx, sizeof(ctx), ops.user) || !ctx) return false;
+    uint32_t entity = 0;
+    if (!ops.current_entity_id(ctx, &entity, ops.user) || entity == 0) return false;
+
+    uint32_t color_id = 0;
+    {
+        ReadGuard rg(this);
+        const Snapshot* snap = rg.get();
+        const EntityEffective* e = snap ? snap->find(entity) : nullptr;
+        if (!e || !e->has_hair_colors || !e->has_slot[s]) return false;
+        const KilnVisualOverride& o = e->slots[s];
+        if (o.mode == KILN_VISUAL_HIDE || (o.flags & KILN_VISUAL_FLAG_COLORS) == 0) return false;
+        color_id = e->colors[s].color1;
+    }
+    if (color_id == 0) return false;
+    const void* registry = nullptr;
+    if (!ops.copy_in(block + layout.worker_gradients_off, &registry, sizeof(registry), ops.user) || !registry) return false;
+    const uint32_t handle = ops.gradient_lookup(registry, color_id, ops.user);
+    if (handle == 0) return false;  // that colour has no gradient here: the character's own stays
+    *in_out_handle = handle;
+    return true;
 }
 
 void Store::apply_equipment_visuals(const VisualLayout& layout, const VisualMemOps& mem,

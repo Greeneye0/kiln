@@ -77,7 +77,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `const SyncCapability = "visuals.sync" -> string` — Capability row for server-to-client visual synchronization (`kiln:visuals` v1).
 - `static TryGetModelBounds(GameModelRef model, out Vector3 min, out Vector3 max) -> bool` `0.2.63` — Reads the local bounding box of a prop template's model or an item's icon model before placement.
 
-## VisualSlot `0.2.51` — Equipment or glider slot targeted by a visual override (`Visuals`).
+## VisualSlot `0.2.51` — Equipment, glider or body slot targeted by a visual override (`Visuals`).
 enum: Head, UpperBody, Arms, LowerBody, Feet, Shield, MainHand, Glider
 
 ## WeaponGlow `0.2.65` — Emissive glow parameters for an entity's held weapon mesh (`Visuals.SetHeldGlow`).

@@ -562,6 +562,7 @@
         "BlobCatalog",
         "CalmBell",
         "CameraSample",
+        "CharacterLooks",
         "Claims",
         "CreatureAi",
         "CreatureBlocks",
@@ -2204,7 +2205,8 @@
       "name": "Visuals",
       "summary": "Entity equipment and glider visual overrides with priority layering, tint colours (per slot and per item), client local preview, and internal kiln:visuals replication",
       "guides": [
-        "docs/kiln/services/visuals.md"
+        "docs/kiln/services/visuals.md",
+        "docs/kiln/services/appearance.md"
       ],
       "capabilities": [
         {
@@ -2236,7 +2238,9 @@
           "members": 1
         }
       ],
-      "samples": []
+      "samples": [
+        "CharacterLooks"
+      ]
     },
     {
       "assembly": "Kiln.World",

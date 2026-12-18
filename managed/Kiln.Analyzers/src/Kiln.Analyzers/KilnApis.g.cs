@@ -128,6 +128,9 @@ internal static partial class KilnApis
         "M:Kiln.Animals.Target(Kiln.EntityId)", // Animals.Target(EntityId): via AnimalCaps.UseRead(string)
         "M:Kiln.Animals.Targets", // Animals.Targets(): via AnimalCaps.UseRead(string)
         "M:Kiln.Animals.UnassignBed(Kiln.EntityId)", // Animals.UnassignBed(EntityId): via AnimalCaps.UseWrite(string)
+        "M:Kiln.Appearance.GameLook(Kiln.EntityId)", // Appearance.GameLook(EntityId): via AppearanceRuntime.GameLook(EntityId)
+        "M:Kiln.Appearance.Of(Kiln.EntityId)", // Appearance.Of(EntityId): via AppearanceRuntime.Of(EntityId)
+        "M:Kiln.Appearance.Set(Kiln.EntityId,Kiln.CharacterLook)", // Appearance.Set(EntityId, CharacterLook): via AppearanceRuntime.Set(EntityId, CharacterLook, string)
         "M:Kiln.AreaLease.Renew(System.Nullable{System.TimeSpan})", // AreaLease.Renew(TimeSpan?): Services.RequireTickThread
         "M:Kiln.Arsenals.Define(System.String,Kiln.ArsenalSpec)", // Arsenals.Define(string, ArsenalSpec): via Arsenals.Write(Guid, ArsenalSpec, Creatures.OwnerKey, string, string)
         "M:Kiln.Arsenals.Extend(System.Guid,Kiln.ArsenalSpec)", // Arsenals.Extend(Guid, ArsenalSpec): via Arsenals.Write(Guid, ArsenalSpec, Creatures.OwnerKey, string, string)
@@ -1432,6 +1435,7 @@ internal static partial class KilnApis
         "P:Kiln.UpgradeStation.Available=blocks.upgrade_station", // Is("blocks.upgrade_station")
         "P:Kiln.Villagers.Available=kiln.creatures", // t != null: Services.Get("kiln.creatures")
         "P:Kiln.Visuals.Available=visuals.equipment", // [CapabilityGuard("visuals.equipment")]
+        "P:Kiln.Visuals.BodyAvailable=visuals.body", // [CapabilityGuard("visuals.body")]
         "P:Kiln.Visuals.ColorsAvailable=visuals.colors", // [CapabilityGuard("visuals.colors")]
         "P:Kiln.Visuals.GliderAvailable=visuals.glider", // [CapabilityGuard("visuals.glider")]
         "P:Kiln.Visuals.HeldGlowAvailable=visuals.held_glow", // [CapabilityGuard("visuals.held_glow")]

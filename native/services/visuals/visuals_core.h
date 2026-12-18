@@ -31,6 +31,10 @@ constexpr uint32_t kMaxItemInfoBytes = 64u * 1024u;               // defensive c
 constexpr uint32_t kMaxPreviewRecordBytes = 256;                  // defensive cap on the preview's appearance record size
 
 constexpr uint32_t kVisualEqSlotCount = KILN_VISUAL_MAIN_HAND + 1; // 0..6 (Head..MainHand)
+// Body slots (since 0.2.0-dev.33): skin, eyebrow and eye colours (KEEP + COLORS only) and hair and beard (ITEM, HIDE, KEEP;
+// colours pick a gradient).
+constexpr bool is_body_color_slot(uint32_t s) { return s >= KILN_VISUAL_SKIN && s <= KILN_VISUAL_EYES; }
+constexpr bool is_body_style_slot(uint32_t s) { return s == KILN_VISUAL_HAIR || s == KILN_VISUAL_BEARD; }
 constexpr uint32_t kMaxEngineVisualSlots = 32;                    // defensive cap over engine Count (24)
 
 // Dynamic engine offsets and enum indices resolved from sigdb + kiln.types at on_ready.
@@ -90,6 +94,23 @@ struct VisualLayout {
     uint32_t preview_guid_off = 0;                          // record: the model's GUID (16 bytes, zero = no model)
     uint32_t preview_color_off[3]{};                        // record: color0..2
     uint32_t preview_flag_off = 0;                          // record: the 'has colours' byte
+
+    // Body (since 0.2.0-dev.33). Hair and beard items: their VisualEquippedItems indices (kiln.types BodyPart_Hair and
+    // BodyPart_Beard, checked against sigdb body/slot.hair and body/slot.beard).
+    bool     body_items_valid = false;
+    uint32_t body_slot_indices[2]{};                        // [0] hair, [1] beard -> engine VisualEquippedItems index
+    // The render worker's frame (client, body/EquipmentWorker): where its parameter block keeps the CharacterSetup and the
+    // gradient registry, and where its frame holds the three body colours and the slot index (sigdb looks/worker.*).
+    bool     body_colors_valid = false;
+    bool     hair_colors_valid = false;
+    uint32_t worker_setup_off = 0;                          // [r15 + this] CharacterSetup*
+    uint32_t worker_gradients_off = 0;                      // [r15 + this] ColorGradientRegistry*
+    uint32_t worker_skin_local = 0;                         // [rbp + this] skin colour (u32 keen::Color)
+    uint32_t worker_eyebrow_local = 0;                      // [rsp + this] eyebrow colour
+    uint32_t worker_eye_local = 0;                          // [rsp + this] eye colour
+    uint32_t worker_slot_local = 0;                         // [rsp + this] the slot index (low byte)
+    uint32_t worker_hair_slot = 0;                          // body/slot.hair (1)
+    uint32_t worker_beard_slot = 0;                         // body/slot.beard (3)
 };
 
 // 16-byte template GUID in engine byte order.
@@ -168,7 +189,9 @@ using ResolveEquipmentOrigFn = void (*)(void* out_slots, uint32_t* in_out_hide_m
 struct EntityEffective {
     uint32_t           entity_id = 0;
     uint8_t            has_slot[KILN_VISUAL_SLOT_COUNT]{};
-    bool               has_any_equipment = false;
+    bool               has_any_equipment = false;              // an equipment slot, or a hair or beard ITEM / HIDE
+    bool               has_body_colors = false;               // skin, eyebrow or eye colours
+    bool               has_hair_colors = false;               // a hair or beard gradient
     KilnVisualOverride slots[KILN_VISUAL_SLOT_COUNT]{};
     KilnVisualColors   colors[KILN_VISUAL_SLOT_COUNT]{};    // the winner's colours (zero without KILN_VISUAL_FLAG_COLORS)
 };
@@ -176,6 +199,8 @@ struct EntityEffective {
 struct Snapshot {
     uint32_t                   active_entities = 0;
     uint32_t                   active_entries = 0;
+    uint32_t                   body_color_entities = 0;   // entities with has_body_colors (the colour tap arms on > 0)
+    uint32_t                   hair_color_entities = 0;   // entities with has_hair_colors (the gradient tap arms on > 0)
     std::vector<EntityEffective> entities; // sorted by entity_id
 
     const EntityEffective* find(uint32_t entity_id) const;
@@ -278,6 +303,16 @@ uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& me
 // Drops this thread's stash without writing (the call that follows the resolve was not AppearancePrefix's).
 void discard_preview_colors();
 
+// The body taps (client render worker, since 0.2.0-dev.33). Host-testable: the live service passes the mid link's registers.
+struct BodyTapOps {
+    bool (*copy_in)(uintptr_t addr, void* dst, size_t n, void* user) = nullptr;
+    bool (*copy_out)(uintptr_t addr, const void* src, size_t n, void* user) = nullptr;
+    bool (*current_entity_id)(const void* ctx, uint32_t* out_id, void* user) = nullptr;
+    // body/GradientLookup(registry, colorPresetId) -> texture handle (0 when the colour has none)
+    uint32_t (*gradient_lookup)(const void* registry, uint32_t color_id, void* user) = nullptr;
+    void* user = nullptr;
+};
+
 class Store {
 public:
     Store();
@@ -322,6 +357,20 @@ public:
     void apply_glider_spawn(const VisualLayout& layout, const VisualMemOps& mem,
                             uintptr_t rsi_iter, uintptr_t* in_out_rax_item_info) const;
 
+    // Body colours (the worker's colour tap, after its three colour preset lookups): for the row's entity, the skin, eyebrow
+    // and eye colours of its winning KILN_VISUAL_SKIN / EYEBROWS / EYES entries go into the worker's frame. `block` is the
+    // worker's parameter block (r15), `rbp` and `rsp` its frame. Returns a mask of the colours written (1 skin, 2 eyebrow,
+    // 4 eye); 0 when the entity has none, has no CharacterSetup, or memory does not read.
+    uint32_t apply_body_colors(const VisualLayout& layout, const BodyTapOps& ops, uintptr_t block, uintptr_t rbp,
+                               uintptr_t rsp) const;
+    // Hair and beard gradient (the worker's gradient tap, after body/GradientLookup): for the row's entity and the slot the
+    // frame names (hair or beard), the winning entry's gradient colour (color1) replaces *in_out_handle with that colour's
+    // texture. True when it did.
+    bool apply_hair_gradient(const VisualLayout& layout, const BodyTapOps& ops, uintptr_t block, uintptr_t rsp,
+                             uint32_t* in_out_handle) const;
+    uint32_t body_color_entities() const { return body_color_entities_.load(std::memory_order_acquire); }
+    uint32_t hair_color_entities() const { return hair_color_entities_.load(std::memory_order_acquire); }
+
     // Copies all entities with at least one equipment-slot override from the current RCU snapshot.
     void copy_equipment_entities(std::vector<EntityEffective>* out) const;
 
@@ -360,6 +409,8 @@ private:
 
     std::atomic<const Snapshot*>      snapshot_{nullptr};
     std::atomic<uint32_t>             active_count_{0};
+    std::atomic<uint32_t>             body_color_entities_{0};
+    std::atomic<uint32_t>             hair_color_entities_{0};
     mutable std::atomic<uintptr_t>    hazards_[kHazardSlots]{};
     mutable std::atomic<uint32_t>     hazard_cursor_{0};
 

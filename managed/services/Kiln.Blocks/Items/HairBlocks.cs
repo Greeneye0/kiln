@@ -44,29 +44,31 @@ public sealed record BeardBlock : IBlock, ITweakable
 internal enum BodyLook { Hair, Beard }
 
 /// <summary>Hair and beards on characters, on the server world. A character's choice is <c>CharacterSetup</c> on its entity, saved with the character and sent to every player's game.</summary>
+/// <remarks>Since 0.2.0-dev.33 a hairstyle or beard the game's own lists don't have (a <see cref="HairBlock"/>, a <see cref="BeardBlock"/>) goes into Kiln's look overlay
+/// (<see cref="Appearance"/>): Kiln clients draw it, and the game's bytes keep a game style (the character's own, or its preset's) that players without Kiln see, and that stays
+/// when the mod is removed. Characters that already have a mod style in the game's bytes keep drawing it while the mod is installed.</remarks>
 public static class Barber
 {
-    // keen::ecs::CharacterSetup on the builds Kiln knows. The size stands in for a layout check: a game update that moves these changes it, and these calls then decline.
-    private const string Component = "CharacterSetup";
-    private const int Size = 44, Hair = 0x0c, Beard = 0x10;
-
-    /// <summary>Puts a hair or beard block on a character: a player, or a villager. False: it has no character setup, or this build's differs.</summary>
+    /// <summary>Puts a hair or beard block on a character: a player, or a villager. False: it has no character setup, a handler of
+    /// <see cref="CharacterLookChangingEvent"/> canceled it, or this is not the server world.</summary>
     public static bool Wear(EntityId character, BlockHandle look) => look switch
     {
-        BlockHandle<HairBlock> => Write(character, Hair, look.Id),
-        BlockHandle<BeardBlock> => Write(character, Beard, look.Id),
+        BlockHandle<HairBlock> => AppearanceRuntime.WearStyle(character, look.Id, beard: false),
+        BlockHandle<BeardBlock> => AppearanceRuntime.WearStyle(character, look.Id, beard: true),
         _ => throw new ArgumentException($"{look} is no hair or beard", nameof(look)),
     };
 
-    /// <summary>The same with an item id: a game hair or beard (<c>VC_Hair_*</c>, <c>VC_Beard_*</c>), or 0 for none.</summary>
-    public static bool Wear(EntityId character, uint item, bool beard) => Write(character, beard ? Beard : Hair, item);
+    /// <summary>The same with an item id: a game hair or beard (<c>VC_Hair_*</c>, <c>VC_Beard_*</c>), a mod's, or 0 for none.</summary>
+    public static bool Wear(EntityId character, uint item, bool beard) => AppearanceRuntime.WearStyle(character, item, beard);
 
-    /// <summary>The item ids a character wears as hair and beard. Null: it has no character setup.</summary>
-    public static (uint Hair, uint Beard)? Of(EntityId character) =>
-        World.ReadBytes(character, Component) is { Length: Size } b ? (BitConverter.ToUInt32(b, Hair), BitConverter.ToUInt32(b, Beard)) : null;
-
-    private static bool Write(EntityId character, int offset, uint item) =>
-        World.ComponentSize(character, Component) == Size && World.TryWrite(character, Component, offset, item);
+    /// <summary>The item ids a character wears as hair and beard (the overlay's, else the game's). Null: it has no character setup.</summary>
+    public static (uint Hair, uint Beard)? Of(EntityId character)
+    {
+        CharacterLook? look;
+        try { look = Appearance.Of(character); }
+        catch (InvalidOperationException) { look = AppearanceRuntime.GameLookAnySide(character); }  // a joined client: the game's bytes
+        return look is null ? null : (look.Hair.Value, look.Beard.Value);
+    }
 }
 
 internal static partial class Compiler

@@ -50,6 +50,7 @@ GUIDES = {
     "Kiln.Testing": ["docs/kiln/modding/testing.md"],
     "Kiln.TestKit": ["docs/kiln/modding/unit-tests.md"],
     "Kiln.Ui": ["docs/kiln/services/client-build-cursor.md"],
+    "Kiln.Visuals": ["docs/kiln/services/appearance.md"],
     "Kiln.World": ["docs/kiln/services/attachments.md"],
 }
 ATTRIBUTE = re.compile(r"\bRequiresCapability\s*\(\s*([^()]*?)\s*\)")

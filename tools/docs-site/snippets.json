@@ -316,7 +316,13 @@
       "2": { "wrap": "method", "stubs": ["Villager villager", "ItemId dragonSword", "ItemId buckler"] },
       "3": { "wrap": "method", "stubs": ["ItemId chestItem"] },
       "4": { "wrap": "method", "stubs": ["EntityId player", "ItemId hoodItem"] },
-      "5": { "wrap": "file" }
+      "5": { "wrap": "file" },
+      "6": { "wrap": "method", "stubs": ["EntityId player"] }
+    } },
+    "docs/kiln/services/appearance.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["Player player"] },
+      "2": { "wrap": "method", "stubs": ["Player player"] },
+      "3": { "wrap": "members" }
     } },
     "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },

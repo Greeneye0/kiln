@@ -78,9 +78,9 @@
 - `Resist { get; init; } -> ArmorResist?` — Armour against one kind, on top of the two above.
 
 ## Barber — Hair and beards on characters, on the server world.
-- `static Of(EntityId character) -> (uint Hair, uint Beard)?` — The item ids a character wears as hair and beard.
+- `static Of(EntityId character) -> (uint Hair, uint Beard)?` — The item ids a character wears as hair and beard (the overlay's, else the game's).
 - `static Wear(EntityId character, BlockHandle look) -> bool` — Puts a hair or beard block on a character: a player, or a villager.
-- `static Wear(EntityId character, uint item, bool beard) -> bool` — The same with an item id: a game hair or beard (`VC_Hair_*`, `VC_Beard_*`), or 0 for none.
+- `static Wear(EntityId character, uint item, bool beard) -> bool` — The same with an item id: a game hair or beard (`VC_Hair_*`, `VC_Beard_*`), a mod's, or 0 for none.
 
 ## BeardBlock — A beard: a `WornLook` on the jaw.
 - `Description { get; init; } -> string?` — What the item says about the beard, as players read it.

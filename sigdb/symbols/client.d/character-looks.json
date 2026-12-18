@@ -1,0 +1,96 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Character looks (char-1a-look, 0.2.0-dev.33): kiln.visuals' two mid links in the world's body render worker (body/EquipmentWorker, docs/re/character-editor-body.md 2.1). The colour tap sits after the worker's three colour preset lookups, where both paths (a CharacterSetup's colours, or 0xffffffff without one) meet: the skin, eyebrow and eye colours are in the worker's frame and every body slot takes them from there. The gradient tap sits after body/GradientLookup in the hair and beard branch: rax holds the texture handle the worker binds next. The frame offsets and the parameter block's offsets are captured, so kiln.visuals writes only where this build keeps them. Read on client 27410447 (0x38e6c1 and 0x38eb73).",
+  "symbols": {
+    "looks/BodyColorsTap": {
+      "comment": "The colour tap: the first instruction after the eye colour's store (27410447 0x38e6c1, mov rax,[r15+0x48]). Here [rbp+looks/worker.skin_local] is the skin colour, [rsp+looks/worker.eyebrow_local] the eyebrow and [rsp+looks/worker.eye_local] the eye colour (u32 keen::Color each); r15 is the row's parameter block ([r15] the program context for world/CurrentEntityId, [r15+looks/worker.setup] the CharacterSetup). The match starts at the skin lookup (offset 107 to the tap).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/EquipmentWorker",
+            "size": 1792
+          },
+          "pattern": "49 8B 97 ?? ?? ?? ?? 8B 49 {body/setup.skin_color:d8} E8 {body/ColorPresetLookup:rel32} 89 85 {looks/worker.skin_local:d32} BA FF FF FF FF EB ?? 89 95 {looks/worker.skin_local:d32} 49 8B 4F {looks/worker.setup:d8} 48 85 C9 74 ?? 49 8B 97 ?? ?? ?? ?? 8B 49 {body/setup.eyebrow_color:d8} E8 {body/ColorPresetLookup:rel32} 89 44 24 {looks/worker.eyebrow_local:d8} BA FF FF FF FF EB ?? 89 54 24 {looks/worker.eyebrow_local:d8} 49 8B 4F {looks/worker.setup:d8} 48 85 C9 74 ?? 49 8B 97 ?? ?? ?? ?? 8B 49 {body/setup.eye_color:d8} E8 {body/ColorPresetLookup:rel32} 89 44 24 {looks/worker.eye_local:d8} EB ?? 89 54 24 {looks/worker.eye_local:d8} 49 8B 47 ?? 4C 89 64 24 ??",
+          "offset": 107
+        }
+      ]
+    },
+    "looks/HairGradientTap": {
+      "comment": "The gradient tap: the instruction after body/GradientLookup returns (27410447 0x38eb73, mov rcx,[r13]); eax is the texture handle the next call binds to the slot's instance. [rsp+looks/worker.slot_local] holds the slot index (low byte: body/slot.hair or body/slot.beard); [r15+looks/worker.gradients] is the ColorGradientRegistry the lookup took. Only reached when the CharacterSetup's hair (or beard) colour id is not 0. The match starts at the slot reload (offset 42 to the tap) and ends at the loop's next reload of the slot index.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/EquipmentWorker",
+            "size": 1792
+          },
+          "pattern": "48 8B 44 24 {looks/worker.slot_local:d8} 3C {body/slot.hair:d8} 75 ?? 49 8B 57 {looks/worker.setup:d8} 8B 52 {body/setup.hair_color:d8} EB ?? 3C {body/slot.beard:d8} 75 ?? 49 8B 57 {looks/worker.setup:d8} 8B 52 {body/setup.beard_color:d8} 85 D2 74 ?? 49 8B 4F {looks/worker.gradients:d8} E8 {body/GradientLookup:rel32} 49 8B 4D 00 44 8B C0 8B D3 E8 {body/InstanceGradientThunk:rel32} 45 33 C0 48 8D 8D ?? ?? ?? ?? 33 D2 E8 ?? ?? ?? ?? 4C 8B 6D ?? 48 8B 5C 24 {looks/worker.slot_local:d8}",
+          "offset": 42
+        }
+      ]
+    }
+  },
+  "constants": {
+    "looks/worker.skin_local": {
+      "min_votes": 2,
+      "comment": "the worker's frame slot of the skin colour, rbp-relative (both stores must agree; 27410447 +0x608)"
+    },
+    "looks/worker.eyebrow_local": {
+      "min_votes": 2,
+      "comment": "the eyebrow colour's frame slot, rsp-relative (27410447 +0x48)"
+    },
+    "looks/worker.eye_local": {
+      "min_votes": 2,
+      "comment": "the eye colour's frame slot, rsp-relative (27410447 +0x4c)"
+    },
+    "looks/worker.setup": {
+      "min_votes": 2,
+      "comment": "the parameter block's CharacterSetup pointer, r15-relative (27410447 +0x20)"
+    },
+    "looks/worker.slot_local": {
+      "min_votes": 2,
+      "comment": "the slot loop's index, rsp-relative (27410447 +0x30): read for the hair and beard test and again for the next slot after the bind"
+    },
+    "looks/worker.gradients": {
+      "min_votes": 1,
+      "comment": "the parameter block's ColorGradientRegistry pointer, r15-relative (27410447 +0x70)"
+    }
+  },
+  "features": {
+    "visuals.body_colors": {
+      "comment": "kiln.visuals' skin, eyebrow and eye colours (VisualSlot.Skin, EyeBrows, Eyes): a mid link after the worker's colour lookups writes the winning colours into its frame, so every body slot draws with them.",
+      "symbols": [
+        "body/EquipmentWorker",
+        "looks/BodyColorsTap",
+        "body/ColorPresetLookup"
+      ],
+      "constants": [
+        "body/setup.skin_color",
+        "body/setup.eyebrow_color",
+        "body/setup.eye_color",
+        "looks/worker.skin_local",
+        "looks/worker.eyebrow_local",
+        "looks/worker.eye_local",
+        "looks/worker.setup"
+      ]
+    },
+    "visuals.hair_colors": {
+      "comment": "kiln.visuals' hair and beard colours (VisualSlot.Hair, Beard with colours): a mid link after the worker's gradient lookup returns the gradient texture of the colour preset the entry names.",
+      "symbols": [
+        "body/EquipmentWorker",
+        "looks/HairGradientTap",
+        "body/GradientLookup",
+        "body/InstanceGradientThunk"
+      ],
+      "constants": [
+        "body/slot.hair",
+        "body/slot.beard",
+        "body/setup.hair_color",
+        "body/setup.beard_color",
+        "looks/worker.slot_local",
+        "looks/worker.setup",
+        "looks/worker.gradients"
+      ]
+    }
+  }
+}

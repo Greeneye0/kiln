@@ -1,0 +1,123 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "dev.33 character editor RE (lane creator, R2), static only; docs/re/character-editor-creator.md section 4. inventory_actions takes PlayerInput.changeCustomizationAction (ChangeCustomizationAction, 44 B, PlayerInput +0x148, version +0x170) when its version differs from ServerConsumedPlayerInput.consumedChangeCustomizationAction (+0x50), and calls ChangeCustomizationApply. The apply writes gender, voice, preset and proportions with no check, then looks each of the seven option ids (hair, beard, five colours) up in CharacterPresetRegistry's unlock map (CustomizationUnlockLookup) and asks G38Knowledge for every id that has a query; all granted: the seven ids are written (and a chosen hair goes to KnowledgeTriggerQueue), one refused: they are dropped silently and the action is consumed, a pending answer: the action stays for the next tick. No cost. The same three patterns match the client's copy (prediction), so the client overlay adds only UI names. 26430253 has the apply and the lookup but not the consume site (older PlayerInput layout): characters.customization_action is off there.",
+  "symbols": {
+    "characters/ChangeCustomizationApply": {
+      "comment": "RCX=result (u8 status: 0 consumed, 1 retry), RDX=ChangeCustomizationAction*, R8=the program's iterator (+0x18 CharacterSetup write view, +0xb8 unlock registry, +0xc0 G38Knowledge, +0xf0 KnowledgeTriggerQueue). Server 27410843 0x1a35b0; client 27410447 0x404480.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 D9 48 81 EC C0 00 00 00 0F B6 5A {characters/customization_action.gender:d8} 4C 8B E1 49 8B 48 40 4D 8B F0 4C 8B FA 48 85 C9 74 ?? 41 0F B6 40 3A"
+        }
+      ]
+    },
+    "characters/CustomizationUnlockLookup": {
+      "comment": "RCX=out KnowledgeQueryData (12 B, zero when the id has no entry), EDX=option id (HashKey32), R8=CharacterPresetRegistry. Open addressing: occupancy bits +0x98, capacity +0xa0, keys +0xb8, count +0xe4. Server 0x947820; client 0xeafd30.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 10 49 8B 98 {characters/customization_unlocks.capacity:d32} 33 C0 4D 8B D0 48 8B F9 C7 04 24 00 00 00 00 48 89 44 24 04 41 39 80 {characters/customization_unlocks.count:d32}"
+        }
+      ]
+    },
+    "@characters/ChangeCustomizationConsume": {
+      "comment": "inventory_actions' version test and call: server 0x1aa38a, client 0x40b24a (the client program predicts the same change).",
+      "find": [
+        {
+          "pattern": "48 8B 45 E8 8B 8F {characters/player_input.customization_version:d32} 39 48 {characters/consumed_input.customization:d8} 74 ?? 48 8D 93 {characters/player_input.customization:d32} 4C 8D 45 A0 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 80 38 00 75"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "characters/customization_action.gender": {
+      "value": 36
+    },
+    "characters/customization_unlocks.capacity": {
+      "value": 160
+    },
+    "characters/customization_unlocks.count": {
+      "value": 228
+    },
+    "characters/player_input.customization": {
+      "value": 328
+    },
+    "characters/player_input.customization_version": {
+      "value": 368
+    },
+    "characters/consumed_input.customization": {
+      "value": 80
+    }
+  },
+  "features": {
+    "characters.customization_action": {
+      "symbols": [
+        "characters/ChangeCustomizationApply",
+        "characters/CustomizationUnlockLookup",
+        "@characters/ChangeCustomizationConsume"
+      ],
+      "constants": [
+        "characters/consumed_input.customization",
+        "characters/customization_action.gender",
+        "characters/customization_unlocks.capacity",
+        "characters/customization_unlocks.count",
+        "characters/player_input.customization",
+        "characters/player_input.customization_version"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "characters/consumed_input.customization": 80,
+              "characters/customization_action.gender": 36,
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/player_input.customization": 328,
+              "characters/player_input.customization_version": 368
+            }
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {
+              "characters/consumed_input.customization": 80,
+              "characters/customization_action.gender": 36,
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/player_input.customization": 328,
+              "characters/player_input.customization_version": 368
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "characters/consumed_input.customization": 80,
+              "characters/customization_action.gender": 36,
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/player_input.customization": 328,
+              "characters/player_input.customization_version": 368
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "characters/consumed_input.customization": 80,
+              "characters/customization_action.gender": 36,
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/player_input.customization": 328,
+              "characters/player_input.customization_version": 368
+            }
+          }
+        ],
+        "runtime_requirement": "static only: names for the barber change's apply, its unlock lookup and its version test; no hook uses them yet. 26430253: off."
+      }
+    }
+  }
+}

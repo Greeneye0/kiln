@@ -12,7 +12,15 @@ internal static unsafe class VisualsNative
     public const string Service = "kiln.visuals";
     public const uint Version = 1;
 
-    public const int SlotCount = 8;
+    public const int SlotCount = 13;
+    /// <summary>The slots a kiln:visuals or kiln:visuals2 frame can carry (Head .. Glider); body slots need kiln:visuals3.</summary>
+    public const int LegacySlotCount = 8;
+
+    /// <summary>Skin, eyebrows, eyes: a colour (KEEP + COLORS, color0) and nothing else.</summary>
+    public static bool IsBodyColorSlot(uint slot) => slot is >= (uint)VisualSlot.Skin and <= (uint)VisualSlot.Eyes;
+
+    /// <summary>Hair, beard: a style item, hiding, or a colour (color0; color1 the colour preset whose gradient draws it).</summary>
+    public static bool IsBodyStyleSlot(uint slot) => slot is (uint)VisualSlot.Hair or (uint)VisualSlot.Beard;
 
     public const uint ModeNone = 0;
     public const uint ModeItem = 1;
@@ -325,6 +333,18 @@ internal static unsafe class VisualsNative
             if (entry.Hidden)
                 throw new ArgumentException($"{api}: a hidden override cannot also carry Colors", nameof(entry));
         }
+        var slotValue = (uint)entry.Slot;
+        if (IsBodyColorSlot(slotValue) && (entry.Item is not null || entry.Hidden || entry.Dye is not null || rawPublicFlags != 0))
+        {
+            throw new ArgumentException($"{api}: {entry.Slot} takes a colour only (VisualOverride.Recolor): no item, hiding, dye or " +
+                "flags", nameof(entry));
+        }
+        if (IsBodyStyleSlot(slotValue) &&
+            (entry.Dye is not null || (rawPublicFlags & (FlagClearDye | FlagPreserveAnimSets)) != 0))
+        {
+            throw new ArgumentException($"{api}: {entry.Slot} takes no dye, ClearDye or PreserveAnimationSets (its colour is " +
+                "VisualOverride.Colors)", nameof(entry));
+        }
 
         if (entry.Hidden)
         {
@@ -376,7 +396,7 @@ internal static unsafe class VisualsNative
         }
         if (entry.Colors is { } c)
         {
-            colors = ColorsData.From(in c);
+            colors = BodyColors(slotValue, in c, entry.GradientColor) ?? ColorsData.From(in c);
             nativeFlags |= FlagColors;
         }
 
@@ -401,19 +421,36 @@ internal static unsafe class VisualsNative
         var slot = (VisualSlot)raw.Slot;
         var publicFlags = (VisualOverrideFlags)(raw.Flags & PublicFlagsMask);
         var dye = (raw.Flags & FlagOverrideDye) != 0 && raw.DyeItemId != 0 ? new ItemId(raw.DyeItemId) : (ItemId?)null;
-        VisualColors? publicColors = (raw.Flags & FlagColors) != 0 ? colors.ToPublic() : null;
+        var body = IsBodyColorSlot(raw.Slot) || IsBodyStyleSlot(raw.Slot);
+        VisualColors? publicColors = (raw.Flags & FlagColors) == 0 ? null
+            : body ? VisualColors.All(ColorsData.FromKeen(colors.Color0)) : colors.ToPublic();
+        var gradient = IsBodyStyleSlot(raw.Slot) && publicColors is not null ? new CharacterColorRef(colors.Color1) : default;
         return raw.Mode switch
         {
             ModeHide => new VisualOverride(slot, null, true, null, publicFlags, raw.Priority),
             ModeItem when raw.ItemId != 0 => new VisualOverride(slot, new ItemId(raw.ItemId), false, dye, publicFlags, raw.Priority)
             {
                 Colors = publicColors,
+                GradientColor = gradient,
             },
             ModeKeep when publicColors is not null => new VisualOverride(slot, null, false, dye, publicFlags, raw.Priority)
             {
                 Colors = publicColors,
+                GradientColor = gradient,
             },
             _ => null,
         };
+    }
+
+    /// <summary>A body slot's native colours: the colour in color0; for hair and beard the colour preset whose gradient
+    /// draws it in color1 (<paramref name="gradient"/> when given, else the game's hair colour closest to it, 0 when none
+    /// is known). Null for the other slots.</summary>
+    public static ColorsData? BodyColors(uint slot, in VisualColors c, CharacterColorRef gradient)
+    {
+        if (IsBodyColorSlot(slot)) return new ColorsData(ColorsData.Keen(c.Color0), 0, 0);
+        if (!IsBodyStyleSlot(slot)) return null;
+        var preset = !gradient.IsNone ? gradient.Value
+            : CharacterCatalog.Nearest(CharacterColorKind.Hair, c.Color0)?.Id.Value ?? 0u;
+        return new ColorsData(ColorsData.Keen(c.Color0), preset, 0);
     }
 }

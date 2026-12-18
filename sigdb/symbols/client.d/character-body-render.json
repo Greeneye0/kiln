@@ -1,0 +1,385 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Character editor RE, lane body (R3 body-slot colours, R4 scale on the client's draw path, R5 the graph's entity retarget): client-only code (docs/re/character-editor-body.md). (1) render_equipment_models_ag2's per-entity worker looks up skin, eyebrow and eye colour once per entity (CharacterSetup colour ids through the CharacterPresetRegistry's colour map), gives all three to every body slot 0..14 and writes them as shader parameters 0, 1, 2 of the slot's model instance every frame; hair (slot 1) and beard (slot 3) also bind a gradient texture from the ColorGradientRegistry. The preview's AppearancePrefix does the same lookups (with the preset's colours as fallback) and preview/Update binds the same gradient. (2) The slot matrices and slot-attached entities are built from RenderTransform with its scale. (3) client_update_animation_graph_2 hands the template's AnimationGraphResourceComponent2.retargetData (an entity-level retarget profile) to the graph's creation. Static reads only; identical bytes on every measured client (26430625, 27054636, 27063612, 27093864, 27234833, 27410447). No hook is installed by these names: they are the anchors of the character editor's phases 1A, 1B and 5.",
+  "symbols": {
+    "body/EquipmentWorker": {
+      "comment": "render_equipment_models_ag2's per-entity worker (27410447 0x38e520; the program's update 0x38dd30 runs it per row). r15 = the row's parameter block: [r15+0x20] CharacterSetup, [r15+0x58] RenderEquipment, [r15+0x60] the render system's model instances, [r15+0x70] ColorGradientRegistry, [r15+0x90] CharacterPresetRegistry. Clears slot.count slots of its frame first.",
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 4C 8B F9 B8 {body/slot.count:d32} 48 8D 8D ?? ?? ?? ?? 45 33 E4 66 90 66 44 89 21 48 8D 49 30 48 83 E8 01 75 F2"
+        }
+      ]
+    },
+    "@body/EquipmentWorker.colors": {
+      "comment": "After visuals/ResolveEquipmentVisuals, once per entity: skin = ColorPresetLookup([setup+setup.skin_color], presets), eyebrow = ([setup+setup.eyebrow_color]), eye = ([setup+setup.eye_color]); with no CharacterSetup each is 0xffffffff (white). Return addresses (27410447): 0x38e665 skin, 0x38e690 eyebrow, 0x38e6b7 eye.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/EquipmentWorker",
+            "size": 1792
+          },
+          "pattern": "49 8B 97 ?? ?? ?? ?? 8B 49 {body/setup.skin_color:d8} E8 {body/ColorPresetLookup:rel32} 89 85 ?? ?? ?? ?? BA FF FF FF FF EB ?? 89 95 ?? ?? ?? ?? 49 8B 4F ?? 48 85 C9 74 ?? 49 8B 97 ?? ?? ?? ?? 8B 49 {body/setup.eyebrow_color:d8} E8 {body/ColorPresetLookup:rel32} 89 44 24 ?? BA FF FF FF FF EB ?? 89 54 24 ?? 49 8B 4F ?? 48 85 C9 74 ?? 49 8B 97 ?? ?? ?? ?? 8B 49 {body/setup.eye_color:d8} E8 {body/ColorPresetLookup:rel32}"
+        }
+      ]
+    },
+    "@body/EquipmentWorker.body_slots": {
+      "comment": "Per slot (rbx = VisualEquippedItems index): slots 0..slot.body_last with a CharacterSetup take {skin, eyebrow, eye} as the slot's three colours (RenderEquipment.colors[slot], 12 bytes each, r12 + r13); other slots take the dye's or the item's colours. One colour set for the whole body: no per-slot body tint in the game.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/EquipmentWorker",
+            "size": 1792
+          },
+          "pattern": "48 83 FB {body/slot.body_last:d8} 77 ?? 49 83 7F ?? 00 74 ?? 8B 85 ?? ?? ?? ?? 43 89 04 2C 8B 44 24 ?? 43 89 44 2C 04 8B 44 24 ??"
+        }
+      ]
+    },
+    "@body/EquipmentWorker.params": {
+      "comment": "Every frame, when the slot's colours are present: shader parameters 0, 1 and 2 of the slot's model instance (edx = the instance handle) get colour 0, 1 and 2 through body/InstanceColorThunk. The instance only marks itself dirty when a value changes.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/EquipmentWorker",
+            "size": 1792
+          },
+          "pattern": "80 BD ?? ?? ?? ?? 00 74 ?? 44 8B 4C 24 ?? 45 33 C0 41 8B D5 48 8B CB E8 {body/InstanceColorThunk:rel32} 44 8B 4C 24 ?? 41 B0 01 41 8B D5 48 8B CB E8 {body/InstanceColorThunk:rel32} 44 8B 8D ?? ?? ?? ?? 41 B0 02 41 8B D5 48 8B CB E8 {body/InstanceColorThunk:rel32}"
+        }
+      ]
+    },
+    "@body/EquipmentWorker.gradient": {
+      "comment": "Slot slot.hair takes [setup+setup.hair_color], slot slot.beard [setup+setup.beard_color]; a non-zero id goes through body/GradientLookup(ColorGradientRegistry, id) (a texture handle, 0 when the colour has none) and body/InstanceGradientThunk binds it to the slot's instance. Return addresses (27410447): 0x38eb73 lookup, 0x38eb81 bind.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/EquipmentWorker",
+            "size": 1792
+          },
+          "pattern": "3C {body/slot.hair:d8} 75 ?? 49 8B 57 ?? 8B 52 {body/setup.hair_color:d8} EB ?? 3C {body/slot.beard:d8} 75 ?? 49 8B 57 ?? 8B 52 {body/setup.beard_color:d8} 85 D2 74 ?? 49 8B 4F ?? E8 {body/GradientLookup:rel32} 49 8B 4D 00 44 8B C0 8B D3 E8 {body/InstanceGradientThunk:rel32}"
+        }
+      ]
+    },
+    "@body/AppearancePrefix.colors": {
+      "comment": "The preview's records (preview/AppearancePrefix): skin, eyebrow and eye ids from the setup (0 = the preset's: +preset.skin_color, +preset.eyebrow_color, +preset.eye_color of the CharacterPreset), each through body/ColorPresetLookup; a null setup leaves 0xffffffff. Records 0..14 then get the three colours at +0x48/+0x4c/+0x50 and the 'colours present' byte. Return addresses (27410447): 0x1250a7b, 0x1250a89, 0x1250a98.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/AppearancePrefix",
+            "size": 1712
+          },
+          "pattern": "8B 4A {body/setup.skin_color:d8} 85 C9 75 ?? 48 85 ED 74 ?? 8B 8D {body/preset.skin_color:d32} EB ?? 41 8B C8 8B 72 {body/setup.eyebrow_color:d8} 85 F6 75 ?? 48 85 ED 74 ?? 8B B5 {body/preset.eyebrow_color:d32} EB ?? 41 8B F0 44 8B 72 {body/setup.eye_color:d8} 45 85 F6 75 ?? 4C 8D B5 {body/preset.eye_color:d32} 48 85 ED 75 ?? 4C 8D 74 24 ?? 45 8B 36 48 85 D2 74 ?? 49 8B D5 E8 {body/ColorPresetLookup:rel32} 49 8B D5 89 44 24 ?? 8B CE E8 {body/ColorPresetLookup:rel32} 49 8B D5 89 44 24 ?? 41 8B CE E8 {body/ColorPresetLookup:rel32}"
+        }
+      ]
+    },
+    "@body/PreviewUpdate.gradient": {
+      "comment": "preview/Update binds the hair (slot 1) and beard (slot slot.beard) gradient from its copy of the options' setup through the same body/GradientLookup (registry at [r14+0x18]). Return address (27410447): 0x2472e4.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "8B 95 ?? ?? ?? ?? EB ?? 41 80 FC {body/slot.beard:d8} 75 ?? 8B 95 ?? ?? ?? ?? 85 D2 74 ?? 49 8B 4E ?? E8 {body/GradientLookup:rel32}"
+        }
+      ]
+    },
+    "@body/ColorPresetLookup.map": {
+      "comment": "body/ColorPresetLookup(colorId ecx, CharacterPresetRegistry rdx) -> keen::Color (27410447 0xeaf6d0): an open-addressing map in the registry: count at +color_map.count, capacity +color_map.capacity, occupancy bits +color_map.bits, keys (u32 ColorPresetId) +color_map.keys, values (u32 colour) +color_map.values. A missing id (or an empty map) returns 0xffffffff. Six callers: the three in body/EquipmentWorker and the three in preview/AppearancePrefix.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/ColorPresetLookup",
+            "size": 160
+          },
+          "pattern": "48 89 5C 24 08 48 89 7C 24 10 83 BA {body/color_map.count:d32} 00 4C 8B D2 48 8B 5A {body/color_map.capacity:d8} 8B C1 74 ?? 48 8B 7A {body/color_map.bits:d8} 4C 8D 43 FF 4C 23 C0 4D 8B C8 41 0F B6 C8 49 C1 E9 06 4A 8B 14 CF 48 D3 EA F6 C2 01 74 ?? 4D 8B 5A {body/color_map.keys:d8} 43 39 04 83 74 ??"
+        },
+        {
+          "scope": {
+            "symbol": "body/ColorPresetLookup",
+            "size": 160
+          },
+          "pattern": "B8 FF FF FF FF 48 8B 5C 24 08 48 8B 7C 24 10 C3 4C 3B C3 73 EB 49 8B 42 {body/color_map.values:d8}"
+        }
+      ]
+    },
+    "@body/GradientLookup.map": {
+      "comment": "body/GradientLookup(ColorGradientRegistry rcx, colorId edx) -> u32 texture handle, 0 when the id has no gradient (27410447 0x2535c0). The map: count +gradient_map.count, capacity +gradient_map.capacity, bits +gradient_map.bits, keys +gradient_map.keys. The registry is refilled from CustomizationColorResource.colorGradient (an Image GUID) whenever the preset registry's colours change. Two callers: body/EquipmentWorker and preview/Update.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GradientLookup",
+            "size": 96
+          },
+          "pattern": "48 89 5C 24 08 48 89 7C 24 10 4C 8B D1 48 85 C9 74 ?? 83 79 {body/gradient_map.count:d8} 00 48 8B 59 {body/gradient_map.capacity:d8} 74 ?? 48 8B 79 {body/gradient_map.bits:d8} 48 8D 43 FF 44 8B C2 49 23 C0 4C 8B C0 0F B6 C8 49 C1 E8 06 4E 8B 0C C7 49 D3 E9 41 F6 C1 01 74 ?? 4D 8B 5A {body/gradient_map.keys:d8}"
+        }
+      ]
+    },
+    "@body/InstanceColorThunk.target": {
+      "comment": "The render system's 'set instance colour' entry (27410447 0xf8340): rcx = [rcx + render.instances], then a jump to body/InstanceSetColor(instances, handle edx, index r8b, colour r9d).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceColorThunk",
+            "size": 12
+          },
+          "pattern": "48 8B 89 {body/render.instances:d32} E9 {body/InstanceSetColor:rel32}"
+        }
+      ]
+    },
+    "@body/InstanceGradientThunk.target": {
+      "comment": "The render system's 'set instance gradient' entry (27410447 0xf8400): rcx = [rcx + render.instances], then a jump to body/InstanceSetGradient(instances, handle edx, texture r8d).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceGradientThunk",
+            "size": 12
+          },
+          "pattern": "48 8B 89 {body/render.instances:d32} E9 {body/InstanceSetGradient:rel32}"
+        }
+      ]
+    },
+    "body/InstanceSetColor": {
+      "comment": "Model instance colour parameter (27410447 0x113c00): looks the instance up by handle and, when the value differs, stores the colour at instance + instance.colors + index * 4 and marks the instance changed.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 41 0F B6 F0 41 8B D9 41 B0 01 48 8B F9 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 39 9C B0 {body/instance.colors:d32} 74 ?? 41 B0 02 89 9C B0 {body/instance.colors:d32}"
+        }
+      ]
+    },
+    "body/InstanceSetGradient": {
+      "comment": "Model instance gradient texture (27410447 0x114140): when it differs, stores the texture handle at instance + instance.gradient and marks the instance changed.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 41 8B D8 48 8B F9 41 B0 01 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 39 98 {body/instance.gradient:d32} 74 ?? 41 B0 02 89 98 {body/instance.gradient:d32}"
+        }
+      ]
+    },
+    "body/RenderTransformMatrix": {
+      "comment": "RenderTransform -> 4x3 matrix relative to an origin (27410447 0xfa29b0): rows are the orientation scaled by the transform's scale (+render_transform.scale x, y and +render_transform.scale_z). update_animation_graph_slots_2 builds the entity matrix with it and multiplies each of the 36 pose slots by it, so the AnimationGraphSlotComponent slots (where held items and slot attachments hang) carry the entity's scale.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 30 48 8B 01 0F 57 E4 49 2B 00 0F 57 C9 F3 0F 10 05 ?? ?? ?? ?? 0F 57 D2 0F 28 5C 24 20 48 8B D9 48 8B FA F3 48 0F 2A E0"
+        }
+      ]
+    },
+    "@body/RenderTransformMatrix.scale": {
+      "comment": "the scale read: movsd [rbx + render_transform.scale] (x and y), mov eax, [rbx + render_transform.scale_z], then the rows are multiplied",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/RenderTransformMatrix",
+            "size": 256
+          },
+          "pattern": "0F 11 5A 30 E8 ?? ?? ?? ?? F2 0F 10 53 {body/render_transform.scale:d8} 8B 43 {body/render_transform.scale_z:d8} 0F 28 C2 F3 0F 59 07"
+        }
+      ]
+    },
+    "@body/SlotAttachment.scale": {
+      "comment": "slot_attachment's matrix step (27410447 0x3254f0, called by the program's update at 0x31c454): the slot's matrix (already scaled by the parent's render transform) is multiplied by the attached entity's own ScaleComponent.uniformScale when it has one ([rbp+0x67] = the optional ScaleComponent): a held item or slot attachment gets the player's scale times its own.",
+      "find": [
+        {
+          "pattern": "48 8B 45 ?? 48 85 C0 74 ?? 0F 10 44 24 ?? F3 0F 10 10 0F C6 D2 00 0F 59 C2 0F 11 44 24 ?? 0F 10 44 24 ?? 0F 59 C2 0F 11 44 24 ?? F3 0F 10 45 ?? F3 0F 59 C2 F3 0F 11 45 ??"
+        }
+      ]
+    },
+    "@body/ClientGraphUpdate.retarget": {
+      "comment": "client_update_animation_graph_2's update (27410447 0x30aaf0) fills the graph's creation parameters: gender (byte, Male when the row has no CharacterSetup), the template's AnimationGraphResourceComponent2.animationGraph (16 bytes at +0) and .retargetData (16 bytes at +graph_resource.retarget), then hands them to speed/GraphWrap. The exe's own field text: 'specify a retarget data profile to be specifically applied on this entity. other retarget profiles will be ignored'. Player templates leave it zero.",
+      "find": [
+        {
+          "pattern": "0F 10 02 0F 11 45 ?? 0F 10 4A {body/graph_resource.retarget:d8} 40 88 7D ?? C6 45 ?? 01 0F 11 4D ??"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "body/slot.count": {
+      "value": 24,
+      "comment": "VisualEquippedItems slots the worker handles (Head 0 .. MainHand 23)"
+    },
+    "body/slot.body_last": {
+      "value": 14,
+      "comment": "the last body slot (Feet): slots 0..14 take the CharacterSetup colours"
+    },
+    "body/slot.hair": {
+      "value": 1,
+      "comment": "VisualEquippedItems BodyPart_Hair"
+    },
+    "body/slot.beard": {
+      "value": 3,
+      "comment": "VisualEquippedItems BodyPart_Beard"
+    },
+    "body/setup.hair_color": {
+      "value": 20,
+      "comment": "CharacterSetup.hairColorId (+0x14)"
+    },
+    "body/setup.beard_color": {
+      "value": 24,
+      "comment": "CharacterSetup.beardColorId (+0x18)"
+    },
+    "body/setup.skin_color": {
+      "value": 28,
+      "comment": "CharacterSetup.skinColor (+0x1c)"
+    },
+    "body/setup.eyebrow_color": {
+      "value": 32,
+      "comment": "CharacterSetup.eyeBrowColor (+0x20)"
+    },
+    "body/setup.eye_color": {
+      "value": 36,
+      "comment": "CharacterSetup.eyeColor (+0x24)"
+    },
+    "body/preset.skin_color": {
+      "value": 444,
+      "comment": "the CharacterPreset's skin colour id (+0x1bc), the preview's fallback when the setup's is 0"
+    },
+    "body/preset.eyebrow_color": {
+      "value": 448,
+      "comment": "the CharacterPreset's eyebrow colour id (+0x1c0)"
+    },
+    "body/preset.eye_color": {
+      "value": 452,
+      "comment": "the CharacterPreset's eye colour id (+0x1c4)"
+    },
+    "body/color_map.count": {
+      "value": 140,
+      "comment": "CharacterPresetRegistry colour map: entry count (+0x8c)"
+    },
+    "body/color_map.capacity": {
+      "value": 72,
+      "comment": "colour map capacity (+0x48), a power of two"
+    },
+    "body/color_map.bits": {
+      "value": 64,
+      "comment": "colour map occupancy bits (+0x40)"
+    },
+    "body/color_map.keys": {
+      "value": 96,
+      "comment": "colour map keys, u32 ColorPresetId (+0x60)"
+    },
+    "body/color_map.values": {
+      "value": 120,
+      "comment": "colour map values, u32 keen::Color (+0x78)"
+    },
+    "body/gradient_map.count": {
+      "value": 108,
+      "comment": "ColorGradientRegistry map: entry count (+0x6c)"
+    },
+    "body/gradient_map.capacity": {
+      "value": 40,
+      "comment": "gradient map capacity (+0x28)"
+    },
+    "body/gradient_map.bits": {
+      "value": 32,
+      "comment": "gradient map occupancy bits (+0x20)"
+    },
+    "body/gradient_map.keys": {
+      "value": 64,
+      "comment": "gradient map keys, u32 ColorPresetId (+0x40); values (u32 texture handles) at +0x58"
+    },
+    "body/render.instances": {
+      "min_votes": 2,
+      "comment": "the render system's model-instance storage pointer, read by both thunks (which must agree): +0xa0 on 27054636 and later, +0x98 on 26430625"
+    },
+    "body/instance.colors": {
+      "value": 420,
+      "comment": "model instance: shader colour parameters 0..2, u32 each (+0x1a4)"
+    },
+    "body/instance.gradient": {
+      "value": 416,
+      "comment": "model instance: gradient texture handle (+0x1a0)"
+    },
+    "body/render_transform.scale": {
+      "value": 40,
+      "comment": "RenderTransform scale x, y (+0x28, +0x2c)"
+    },
+    "body/render_transform.scale_z": {
+      "value": 48,
+      "comment": "RenderTransform scale z (+0x30)"
+    },
+    "body/graph_resource.retarget": {
+      "value": 16,
+      "comment": "AnimationGraphResourceComponent2.retargetData (+0x10, ObjectReference<RetargetData>)"
+    }
+  },
+  "features": {
+    "body.tints": {
+      "comment": "Body colours (character editor phase 1A): where the skin, eyebrow and eye colours are looked up (world and preview), given to body slots 0..14 and set as instance shader parameters.",
+      "symbols": [
+        "body/EquipmentWorker",
+        "@body/EquipmentWorker.colors",
+        "@body/EquipmentWorker.body_slots",
+        "@body/EquipmentWorker.params",
+        "@body/AppearancePrefix.colors",
+        "body/ColorPresetLookup",
+        "@body/ColorPresetLookup.map",
+        "body/InstanceColorThunk",
+        "@body/InstanceColorThunk.target",
+        "body/InstanceSetColor"
+      ],
+      "constants": [
+        "body/slot.count",
+        "body/slot.body_last",
+        "body/setup.skin_color",
+        "body/setup.eyebrow_color",
+        "body/setup.eye_color",
+        "body/preset.skin_color",
+        "body/preset.eyebrow_color",
+        "body/preset.eye_color",
+        "body/color_map.count",
+        "body/color_map.capacity",
+        "body/color_map.bits",
+        "body/color_map.keys",
+        "body/color_map.values",
+        "body/render.instances",
+        "body/instance.colors"
+      ]
+    },
+    "body.hair_gradient": {
+      "comment": "Hair and beard colour (character editor phase 1A): a colour id becomes a gradient texture bound to the hair and beard instances (world and preview).",
+      "symbols": [
+        "body/EquipmentWorker",
+        "@body/EquipmentWorker.gradient",
+        "@body/PreviewUpdate.gradient",
+        "body/GradientLookup",
+        "@body/GradientLookup.map",
+        "body/InstanceGradientThunk",
+        "@body/InstanceGradientThunk.target",
+        "body/InstanceSetGradient"
+      ],
+      "constants": [
+        "body/slot.hair",
+        "body/slot.beard",
+        "body/setup.hair_color",
+        "body/setup.beard_color",
+        "body/gradient_map.count",
+        "body/gradient_map.capacity",
+        "body/gradient_map.bits",
+        "body/gradient_map.keys",
+        "body/render.instances",
+        "body/instance.gradient"
+      ]
+    },
+    "body.render_scale": {
+      "comment": "The client's draw path follows the entity scale (character editor phase 1B): slot matrices and slot attachments carry RenderTransform's scale.",
+      "symbols": [
+        "body/RenderTransformMatrix",
+        "@body/RenderTransformMatrix.scale",
+        "@body/SlotAttachment.scale"
+      ],
+      "constants": [
+        "body/render_transform.scale",
+        "body/render_transform.scale_z"
+      ]
+    },
+    "body.graph_retarget": {
+      "comment": "The entity-level retarget profile (character editor phase 5): the template's retargetData reaches the graph's creation.",
+      "symbols": [
+        "@body/ClientGraphUpdate.retarget",
+        "speed/GraphWrap"
+      ],
+      "constants": [
+        "body/graph_resource.retarget"
+      ]
+    }
+  }
+}

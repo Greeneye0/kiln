@@ -1,0 +1,303 @@
+# Character editor, body: tints, scale and the retarget selection
+
+Client Steam build 27410447 (`enshrouded.exe`, sha256 189a2b13...), dedicated server 27410843 (`enshrouded_server.exe`,
+8fbc801b...). RVAs are given as C (client) / S (server) on those builds unless another build is named. Static evidence only:
+the exe bytes read with `tools/sigport` (peimg, sigdb_check's resolver), capstone 5, the `.pdata` unwind table, the program
+descriptors and the reflected layouts in `sigdb/types/`, plus read-only `kfc` decodes of the game's resources (the player
+template `1_Player`, animation graph `21319e83-...`, the three `RetargetDataResource`s, `CharacterPresetCollection`). Nothing
+was run, and no lab was started (section 4.7 says why).
+
+This is lane "body" (R3, R4, R5) of the character editor's phase 0 (`out/character-editor-proposal/PROPOSAL.md` sections 3.2,
+3.3 and 3.7). Lane "creator" (R1, R2, R6) writes `character-editor-creator.md`.
+
+- Kiln's definitions: `sigdb/symbols/server.d/character-body.json` (both exes) and
+  `sigdb/symbols/client.d/character-body-render.json` (client only).
+- Checks: `native/services/characters/tests/character_body_sigdb_test.py`, run by the service's `tests/run.sh`.
+
+Evidence marks, per claim:
+- **known**: already written down in a Kiln doc, cited.
+- **read**: read in the bytes or the data here, with the RVA and the build.
+- **tested**: seen in a lab or a game. No claim here is tested; the owner's real-client checks are in section 6.
+
+## 1. Answers
+
+| Question | Answer | Evidence |
+|---|---|---|
+| R3: body-slot colours | One set of three colours per character: skin, eyebrow and eye, looked up once per pass from `CharacterSetup +0x1c/+0x20/+0x24`. Body slots 0..14 get that set; other slots take the dye's or the item's colours. The three go to the slot's render instance as shader parameters 0, 1 and 2. There is no per-part body tint in the game. | read, C 0x38e520 |
+| R3: `AppearancePrefix` | The preview's own copy of the same rule: setup ids with the preset's ids as fallback, the same lookup, records 0..14 get the colours at +0x48/+0x4c/+0x50. | read, C 0x1250770 |
+| R3: hair gradient | Hair (slot 1) and beard (slot 3) bind one gradient texture each: `hairColorId` / `beardColorId` go through the gradient registry to a 32-bit texture handle, stored in the instance at +0x1a0. The three colours are bound as well; the gradient is the extra. | read, C 0x38eb4e; preview C 0x2472df |
+| R4: collider record pointer | The collider record keeps the template's shape element at +0x68 and the scale at +0x74. The per-step update writes +0x68 back to the template element **every step**, so a pointer swap there does not hold. Shapes already follow the transform's uniform scale (`scale.x`), at creation and on every move. | read, S 0x61f2e0, 0x6c0980, 0x6c0ed0 |
+| R4: the step's template slots | `rules/ResolveActorCollider`'s 5th argument is the row's template slot array: `[+0]` `Locomotion`, `[+8]` `MovementColliderConfig`. It is read every step and no transform scale is read in the step. | read, S 0x96910 (`[rbp+0x630]`); slot order known, `players.md` |
+| R4: camera pivot source | The camera program reads no transform scale. Pivot, offset and distance come from the per-`CameraId` profile. | read, C 0x2b8ec0; the guess is confirmed |
+| R4: `UiOffsets` readers | 14 programs read the entity's own `UiOffsets`, none writes it, none reads the template's. | read, both program catalogs |
+| R4: hand `visualEntity` scale | On the client the slot matrices carry the holder's drawn scale, so held items and every slot attachment draw at the holder's scale, times the attached entity's own `ScaleComponent` when it has one. | read, C 0xfa29b0, 0x3202b0, 0x3254f0 |
+| R4: scale under replication and prediction | Not settled statically. `CurrentTransform` replicates and carries the scale (known); the codec's scale handling and the local prediction's writes are not traced. Needs a real client. | open |
+| R5: the retarget nodes | Three `RetargetSolver` nodes in the player graph's post-process chain, chosen by two bool inputs: "new proportions" and "female". Old proportions + male has **no** retarget (the raw pose). | read, graph `21319e83-...` |
+| R5: what selects them | `locomotion_animation` sets both bools every step from `CharacterSetup` (`gender == Female`, `useNewProportions`), on the server and in the client's prediction. Nothing else writes those two inputs. | read, C 0x42cbc0 / S 0x1ca260 |
+| R5: where clips are sampled | Inside the per-instance graph evaluator job (`speed/GraphEval`). The graph and its retarget profile are fixed at the instance's creation, from the template's `AnimationGraphResourceComponent2`. The sampler function itself is not isolated. | known (`action-speed.md`), creation read C 0x30ae10 |
+
+## 2. R3: body-slot colours and the hair gradient
+
+### 2.1 The world path: `render_equipment_models_ag2`'s worker **[read, C 27410447]**
+
+The program's row loop C 0x38dd30 (begin 0x9ce8d0, next 0x9c94b0, a 0xC0-byte iterator) builds a parameter block on its
+stack and calls the worker C 0x38e520 (`body/EquipmentWorker`) once per row. The block (`r15` in the worker):
+
+| Offset | Content |
+|---|---|
+| +0x00 | the program context (the update's `rcx`); `world/CurrentEntityId` takes this to give the row's entity, as in `client_update_animation_graph_2` (C 0x30aea5) |
+| +0x20 | `CharacterSetup*` (44 B, `sigdb/types`) |
+| +0x58 | `RenderEquipment*`: 24 slots; per slot a 16-byte model key at +0x60 + 16·i, the instance handle at +4·i, the three colours at +0x1e0 + 12·i |
+| +0x60 | the render instance set |
+| +0x70 | `ColorGradientRegistry` |
+| +0x90 | the colour preset registry |
+
+What the worker does, in order:
+1. `visuals/ResolveEquipmentVisuals` (C 0x388dc0, call at 0x38e619) picks each slot's model.
+2. Three lookups through `body/ColorPresetLookup` C 0xeaf6d0 `(u32 colorPresetId, registry)` -> u32 colour:
+   - skin `[cs+0x1c]`, return 0x38e665;
+   - eyebrow `[cs+0x20]`, return 0x38e690;
+   - eye `[cs+0x24]`, return 0x38e6b7.
+   - With no `CharacterSetup` all three are 0xffffffff.
+   The registry is an open-address map: count +0x8c, capacity +0x48, occupancy bits +0x40, keys +0x60, values +0x78.
+3. The slot loop, 24 slots. At 0x38e838: slot index <= 14 (`body/slot.body_last`) with a `CharacterSetup` -> the three colours
+   go to `RenderEquipment +0x1e0 + 12·i`, so **every body slot gets the same skin, eyebrow and eye colours**. Otherwise they
+   come from the item visual's `+0x73c/+0x740/+0x744` (dye or item colours), or are zero with the colours flag clear.
+4. With the colours flag set, the three colours go to the slot's instance as parameters 0, 1 and 2 through
+   `body/InstanceColorThunk` C 0xf8340 (`mov rcx,[rcx+0xa0]; jmp`) -> `body/InstanceSetColor` C 0x113c00, which stores at
+   instance `+0x1a4 + 4·index` and marks it dirty only on a change. Calls at 0x38ea16 (`r8d = 0`), 0x38ea29 (`r8b = 1`),
+   0x38ea3e (`r8b = 2`). This runs on every pass of the worker, not only when the model changes.
+5. The gradient, at 0x38eb4e: slot 1 (hair) reads `[cs+0x14]` (`hairColorId`), slot 3 (beard) `[cs+0x18]`
+   (`beardColorId`). A non-zero id goes to `body/GradientLookup` C 0x2535c0 `(registry, id)` -> u32 texture handle (0 on a
+   miss; return 0x38eb73), then `body/InstanceGradientThunk` C 0xf8400 -> `body/InstanceSetGradient` C 0x114140, which
+   stores the handle at instance `+0x1a0` (call at 0x38eb7c). The gradient registry's map: count +0x6c, capacity +0x28,
+   bits +0x20, keys +0x40.
+
+The gradient registry is created by C 0x253330 and refilled by C 0x253f00 from each `CustomizationColorResource.colorGradient`
+(a `RenderTextureResource`) **[read]**. The thunks read the instance set's `+0xa0` on 27054636 and later and `+0x98` on
+26430625 (`body/render.instances`, captured per build).
+
+Data **[read, kfc]**: `CharacterPresetCollection` holds 54 presets and 61 colour presets, 23 of them with a gradient (the hair
+and beard colours).
+
+What it means for the proposal:
+- "Skin is one tint over the skin texture" is right in shape: the body's material takes three colours, and which channel each
+  one drives is the shader's business (not read).
+- A per-part tint (`BodyHead` ... `BodyFeet`) is not something the game does, but nothing stops it: the colours are written
+  per slot (step 3), so a hook can give each body slot its own three colours.
+- Hair needs a gradient texture for a free colour. Three colours alone change only what the hair shader takes from parameters
+  0..2; the gradient handle at +0x1a0 is separate. An arbitrary hair colour means a Kiln-made gradient texture registered in
+  the gradient registry (or returned by a hook on `GradientLookup`).
+
+### 2.2 The preview path **[read, C 27410447]**
+
+- `preview/AppearancePrefix` C 0x1250770 (already Kiln's, `docs/re/building.md` 737-800, **known**): for each of skin,
+  eyebrow and eye it takes the setup's id, or the preset's (`preset +0x1bc/+0x1c0/+0x1c4`) when the setup's is 0, then the same
+  `ColorPresetLookup` (returns 0x1250a7b, 0x1250a89, 0x1250a98). Records 0..14 get the colours at +0x48/+0x4c/+0x50 and the
+  colours flag.
+- `preview/Update` C 0x2464a0 binds the gradient at 0x2472df (return 0x2472e4) with the registry at `[r14+0x18]`.
+
+### 2.3 Hook points for phase 1A **[design, on read anchors]**
+
+| Need | Where | Anchor |
+|---|---|---|
+| Whole-body skin, eyebrow or eye colour, world | AFTER `body/ColorPresetLookup`, filtered on the three world return addresses; the entity is `world/CurrentEntityId(*(void**)r15)` in the worker's frame | `body/ColorPresetLookup`, `@body/EquipmentWorker.colors` |
+| Per-slot body tints | MID at the body-slot write (C 0x38e845, `rbx` = slot, `r12` = `RenderEquipment`, `r13` = 0x1e0 + 12·slot) | `@body/EquipmentWorker.body_slots` |
+| Hair and beard colour | AFTER `body/GradientLookup` (return 0x38eb73): return a Kiln texture handle | `body/GradientLookup`, `@body/EquipmentWorker.gradient` |
+| Creator and barber try-on | kiln.visuals' existing AppearancePrefix AFTER hook rewrites records +0x48..+0x50; the gradient in `preview/Update` (return 0x2472e4) | `@body/AppearancePrefix.colors`, `@body/PreviewUpdate.gradient` |
+
+The lookups are shared code (other callers exist), so a hook keyed on the return address is the safe filter. A vanilla client
+keeps drawing the game's colours (D1).
+
+## 3. R4: scale
+
+### 3.1 The drawn size **[read, C 27410447]**
+
+`body/RenderTransformMatrix` C 0xfa29b0 builds the world matrix from `RenderTransform` and multiplies the rotation's three
+rows by `scale +0x28`, `+0x2c` and `+0x30`. All three axes count, so a non-uniform scale draws non-uniformly (a `Width`
+separate from `Height` is possible for the drawn body). `update_animation_graph_slots_2` (C 0x3202b0) builds the 36 slot
+matrices from that scaled matrix.
+
+### 3.2 Colliders: they already follow the scale **[read, S 27410843, C 27410447]**
+
+The proposal's guess (shapes come from the template, so they don't follow the scale) is **wrong**:
+- The collider creation program (S 0x6bd3f0 / C 0xa23360) reads `CurrentTransform` (and the last transform) with the scale at
+  `+0x28` (`@body/Collider.scale`) and calls the create function `body/ColliderCreate` S 0x61f2e0 / C 0x9864e0.
+- Create stores the template's shape element at record `+0x68` and the scale at `+0x74` (`@body/ColliderCreate.record`), then
+  builds the shape through S 0x6c0ed0 / C 0xa276b0.
+- The builder takes the pose's fourth float (`scale.x`), keys its shape cache on `round(log(scale) · 20)` (S 0x6c1413,
+  `logf` S 0xbb7ea0), and wraps the shape in the scaled-shape decorator (S 0x1fa20, call at S 0x6c1bf2) when the scale
+  is not 1.
+- The move program (S 0x6bde30) passes the entity's position and `scale.x` (transform `+0x28`) every step to the update
+  `body/ColliderUpdate` S 0x6c0980 / C 0xa27160. The update hashes the 32-byte pose (FNV-1a) against record `+0x7c` and calls
+  the same builder. So a scale change after creation rebuilds the shape at the new size.
+- The update also writes `+0x68` back to its template element argument whenever they differ (`@body/ColliderUpdate.template`,
+  S 0x6c0a22). A Kiln pointer to a scaled copy there is undone the next step.
+
+Only `scale.x` is used: colliders scale uniformly. A collider scale different from the drawn scale needs a hook on the pose
+the move passes (or on the builder's scale), not data copies.
+
+This contradicts `docs/kiln/services/world.md` ("What it is not": colliders, attachments and `ScaleComponent` keep their
+size). That page is not this lane's to edit; the report flags it.
+
+### 3.3 Step height and width: the template slots **[read, S 27410843]**
+
+`rules/ResolveActorCollider` (S 0x96910 / C 0x2861b0, Kiln's `rules.resolveActorCollider` seam, **known**
+`game-functions.md`) loads its 5th argument (`[rbp+0x630]`) into `r12`: the row's template slot array. `[r12+8]` is
+`MovementColliderConfig`, kept at `[rbp-0x28]` and read for `maxStepHeightVoxels` (+8), `enableCollideAndSlide` (+0x11) and
+by the query builders (S 0x3b290, `[rdx+8]`). The step reads no transform scale. The array belongs to the iterator, shared by
+every row of the template, so a per-entity step is a BEFORE hook on the seam that replaces the **5th argument** with a
+per-entity two-pointer array (`Locomotion`, scaled `MovementColliderConfig`), never a write into the shared array or the
+template. `MovementColliderConfig` is read as `tpl` by 34 programs on both exes; the width and height readers among them were
+not traced (open).
+
+### 3.4 The camera **[read, C 27410447]**
+
+`player_camera_control` (C 0x2b8ec0) reads no transform scale; the pivot, offset and distance come from the per-`CameraId`
+profile. The proposal's guess is **confirmed**. Kiln routes: its camera follow profile, or the `CameraStatesOverrideConfig`
+apply. The exact pivot write site was not isolated (candidate C 0xee6320).
+
+### 3.5 `UiOffsets` **[read, both catalogs]**
+
+Readers (14, the entity's own copy, never the template's): `animal_ui`, `factory_station_info` (other), `fill_hardlock_ui`,
+`fill_ui_healthbar`, `locomotion_animation` (other), `logic_entities_in_range`, `player_ui` (own and other), `ui_custom_name`,
+`ui_custom_name_visibility`, `ui_dialog`, `ui_non_modal_hints` (other), `ui_npc_status`, `ui_possible_interactions`. No
+program writes it, so each entity keeps what its template held at creation (as `SlopeConfig` does, **known** `players.md`).
+Whether it is in the network set was not checked; since nothing writes it after spawn, a Kiln client can write its own copy
+per entity.
+
+### 3.6 Held items and slot attachments **[read, C 27410447]**
+
+The proposal's guess (held weapons stay at scale 1) is **wrong on the client's draw path**:
+- The slot matrices come from the scaled render matrix (3.1), so every slot already carries the holder's scale.
+- The client slot attachment compute (C 0x3254f0) copies the slot's 3×4 matrix and, when the attached entity has a
+  `ScaleComponent`, multiplies it in (C 0x325660). `speed/SlotToWorld` (C 0xfa4350) then splits the matrix into rotation and scale.
+  So a held item draws at holder scale × its own scale. With `ignoreOrientation` set only the position is taken.
+- The server's rigged slot carry forcing scale 1 (**known** `mounts.md`) is the server-side attachment, a different thing.
+
+`ScaleHeldItems = true` is what the game does by itself; `false` needs a counter-scale (the item's own `ScaleComponent`, or a
+hook on the compute).
+
+### 3.7 Replication and prediction: open; why no lab run
+
+- `CurrentTransform` replicates with its own codec and the client holds it rounded (**known** `replication.md` line 331,
+  `mounts.md`). The codec's descriptor table is filled at runtime; no static reference to its scale field was found.
+- `1_Player` has `omitTransformReplication: false`, `predictEntity: true` and a `LerpTransform` that carries the scale
+  **[read, kfc]**.
+- Whether a remote client draws a player's scale, and whether the local player's prediction keeps it, needs a client that
+  decodes the stream. A lab's fake players have no client world ("nothing received", `replication.md`), so the one allowed lab
+  run could not answer it. It was not spent. The check is the existing guided client check `13-world.transform-scale` with the
+  TransformScale sample (`/tscale <entity> x y z`) on a real client, by the owner.
+
+## 4. R5: the retarget nodes and what selects them
+
+### 4.1 The graph **[read, kfc: `21319e83-5087-4fff-8795-22997843649e`, 2944 nodes, skeleton `87b29df6...`]**
+
+```
+PoseResult 0x5f555671
+  <- BipedFeetIK 0xec49cba7
+    <- SelectPoseByBool [new proportions 0xcbfe8470], blend 0.3 s
+         true:  SelectPoseByBool [female 0xd62f6dd5]
+                  true:  RetargetSolver -> RetargetData e2c3117b  (new, female)
+                  false: RetargetSolver -> RetargetData 76987d05  (new, male)
+         false: SelectPoseByBool [female]
+                  true:  RetargetSolver -> RetargetData d0c829ba  (old, female)
+                  false: UseCachedPose "MaleInputPose"            (old, male: no retarget)
+  "MaleInputPose" = SaveCachedPose <- PostProcessInput
+```
+
+- Input hashes are FNV-1a 32 of the input's GUID. Hand IK on the solvers (`applyLeft/RightHandIk`) is
+  `IdParameterEqualsConstant` on the weapon-set input 0x6287fe46 (== 0xb9dc0386 or 0x5d873232); hand bones 44 and 74,
+  targets 95 and 65.
+- The retarget data: e2c3117b 19 entries, `verticalOffset` 0.04; 76987d05 17 entries, 0.04; d0c829ba 16 entries, 0.0. Scale
+  0.915-1.084, elongation 0.90-1.03. The male skeleton (102 joints) is the base pose every solver starts from.
+- `hasGenderMapping` is true: the graph's `SampleAnimationClip` nodes carry male and female clip alternatives.
+
+### 4.2 The selector **[read, C 27410447 / S 27410843; every measured build via sigdb]**
+
+`locomotion_animation` (C 0x43d250 / S 0x1da950) calls `body/GraphGenderInputs` (C 0x42cbc0 / S 0x1ca260, byte-identical,
+called at C 0x4422c6 / S 0x1df9c6) every step:
+- `female = (gender == 0)`: `keen::Gender` Female = 0, Male = 1; the `CharacterSetup` comes from the context `+0x30`;
+- `new proportions = CharacterSetup +0x28` (`useNewProportions`);
+- no `CharacterSetup`: male, old proportions;
+- the context's `+0x48` override record (use byte +0, gender +4) is checked first, but `locomotion_animation` always clears it.
+
+It writes both through `body/GraphSetBool` (C 0x93f730 / S 0x778470), which finds the hash among
+`ServerAnimationGraphInput`'s 17 bool inputs (`+0xc0`, 8 bytes each). No other code holds those two hashes. Because the
+program runs on the server and in the client's prediction, both sides agree. The proposal's guess (`useNewProportions`
+selects the retargets) is **confirmed**, with one refinement: gender selects too, and old + male uses no retarget at all.
+
+### 4.3 The entity retarget profile **[read, C 27410447]**
+
+- `AnimationGraphResourceComponent2` (40 B, template): `animationGraph` +0, `retargetData` +0x10, `maxSnapshotPoses` +0x20,
+  `hasServerLogic` +0x24, `hasFootstepSyncLogic` +0x25.
+- `client_update_animation_graph_2` (C 0x30ae10) copies both GUIDs into the graph's create parameters
+  (`@body/ClientGraphUpdate.retarget`), with the gender (`rbp-0x30` in C 0x30aaf0; male when no `CharacterSetup`), and passes
+  them through `speed/GraphWrap` (C 0x2886b0) to C 0x926610 (request +0x18).
+- The exe's own description: "specify a retarget data profile to be specifically applied on this entity. other retarget
+  profiles will be ignored". Players leave it zero.
+- Gender also picks the cloth collider (C 0x30ad75; `update_animation_graph_pose_2` from C 0x31ff92).
+- How the profile is applied at run time was not traced (open). Since old + male bypasses every solver node, a per-entity
+  profile also needs a solver branch selected: for example an AFTER hook on `body/GraphGenderInputs` that sets the
+  new-proportions bool for that entity.
+
+### 4.4 Where clips are sampled **[known; read]**
+
+Clips are sampled inside the per-instance graph evaluator job, `speed/GraphEval` (C 0x935870 / S 0x76df30; **known**
+`action-speed.md`, `game-functions.md`). The instance's graph and retarget profile are fixed at creation (4.3); the bool,
+state and id inputs are bound each step through `speed/GraphWrap` / `speed/GraphBind`. Per-entity substitution points:
+- the graph GUID or the retarget GUID in the create parameters, at `speed/GraphWrap` (a different graph must keep the join
+  hash: proposal section 3.7);
+- the bool, state and id inputs at `speed/GraphBind` (today's `OverrideLocomotion` route);
+- the clip sampler itself, inside the evaluator: not isolated (open).
+
+## 5. The sigdb anchors
+
+Both fragments resolve on all 11 measured exes; no anchor had to be marked off on an older build. `body/render.instances` is the
+one captured value that differs by build (0x98 on 26430625, 0xa0 on 27054636 and later). Fixed values are checked on every
+build by the test.
+
+| Feature | Fragment | Names | What it pins |
+|---|---|---|---|
+| `body.graph_inputs` | server.d (both exes) | `body/GraphGenderInputs`, `@body/GraphSetBool.inputs`, captured `body/GraphSetBool` | the two input hashes, `useNewProportions` at +0x28, 17 bool inputs at +0xc0 |
+| `body.collider_scale` | server.d (both exes) | `@body/Collider.scale`, `@body/ColliderCreate.record`, `@body/ColliderUpdate.template` | `CurrentTransform.scale` +0x28, record template +0x68, record scale +0x74 |
+| `body.tints` | client.d | `body/EquipmentWorker`, `@body/EquipmentWorker.colors/.body_slots/.params`, `@body/AppearancePrefix.colors`, `@body/ColorPresetLookup.map`, `@body/InstanceColorThunk.target`, `body/InstanceSetColor`, captured `body/ColorPresetLookup`, `body/InstanceColorThunk` | setup and preset colour offsets, slot counts (24, body 0..14), the map layout, instance +0x1a4 |
+| `body.hair_gradient` | client.d | `@body/EquipmentWorker.gradient`, `@body/PreviewUpdate.gradient`, `@body/GradientLookup.map`, `@body/InstanceGradientThunk.target`, `body/InstanceSetGradient`, captured `body/GradientLookup`, `body/InstanceGradientThunk` | hair slot 1, beard slot 3, setup +0x14/+0x18, instance +0x1a0 |
+| `body.render_scale` | client.d | `body/RenderTransformMatrix`, `@body/RenderTransformMatrix.scale`, `@body/SlotAttachment.scale` | `RenderTransform` scale +0x28..+0x30 |
+| `body.graph_retarget` | client.d | `@body/ClientGraphUpdate.retarget`, `speed/GraphWrap` | `AnimationGraphResourceComponent2.retargetData` +0x10 |
+
+RVAs on each measured build **[read, resolver]**:
+
+| Build | `EquipmentWorker` | `ColorPresetLookup` | `GradientLookup` | `InstanceSetColor` | `InstanceSetGradient` | `RenderTransformMatrix` | `GraphGenderInputs` | `GraphSetBool` |
+|---|---|---|---|---|---|---|---|---|
+| C 27410447 | 0x38e520 | 0xeaf6d0 | 0x2535c0 | 0x113c00 | 0x114140 | 0xfa29b0 | 0x42cbc0 | 0x93f730 |
+| C 27234833 | 0x38e520 | 0xeaf600 | 0x2535c0 | 0x113c00 | 0x114140 | 0xfa28e0 | 0x42cbc0 | 0x93f660 |
+| C 27093864 | 0x38e430 | 0xeaf2d0 | 0x2535c0 | 0x113bb0 | 0x1140f0 | 0xfa25b0 | 0x42ca60 | 0x93f270 |
+| C 27063612 | 0x38e300 | 0xeaec40 | 0x253490 | 0x113cc0 | 0x114200 | 0xfa1d20 | 0x42c930 | 0x93f170 |
+| C 27054636 | 0x38e300 | 0xeae160 | 0x253490 | 0x113cc0 | 0x114200 | 0xfa1240 | 0x42c930 | 0x93f200 |
+| C 26430625 | 0x389ac0 | 0xe8e790 | 0x2511e0 | 0x112540 | 0x112a80 | 0xf7e670 | 0x427810 | 0x938bd0 |
+| S 27410843 | - | - | - | - | - | - | 0x1ca260 | 0x778470 |
+| S 27235125 | - | - | - | - | - | - | 0x1ca210 | 0x778410 |
+| S 27094742 | - | - | - | - | - | - | 0x1ca220 | 0x778580 |
+| S 27054986 | - | - | - | - | - | - | 0x1ca220 | 0x7781d0 |
+| S 26430253 | - | - | - | - | - | - | 0x1c7070 | 0x771930 |
+
+The test also decodes the code around the anchors: the selector's order (female, then new proportions) and its reads; the
+collider record's stores and the update's write-back; three lookups then three parameters in the world worker, three lookups
+in the preview; hair and beard sharing one gradient bind; the slot matrices' scale. Ten one-byte mutations check that each
+feature turns off when its bytes change.
+
+## 6. Real-client checks (owner)
+
+- `13-world.transform-scale` with the TransformScale sample on a player: the remote view, the local view while moving
+  (prediction), collisions (doorways, steps), held weapon size, nameplate height, camera.
+- Creator and barber after phase 1A: skin, eye and hair colours in the preview and in the world.
+
+## 7. Open
+
+- The scale's codec in `CurrentTransform` replication and the local prediction's writes (3.7): real client.
+- `MovementColliderConfig.width` and `height`'s readers among the 34 `tpl` programs (3.3).
+- The camera pivot's write site (3.4).
+- How the entity retarget profile is applied at run time (4.3).
+- The clip sampler inside the evaluator (4.4).
+- Which colour each of the three parameters drives in the body and hair shaders (2.1).

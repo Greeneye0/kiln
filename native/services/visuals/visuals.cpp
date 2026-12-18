@@ -82,10 +82,19 @@ struct VisualHookSubs {
     gf::Subscription eq_after;
     gf::Subscription eq_before;
     gf::Subscription glider_mid;
+    // Body (since 0.2.0-dev.33, client): the render worker's colour and gradient taps, each armed while an entity has such
+    // an entry (Store::body_color_entities / hair_color_entities), apart from the equipment hooks above.
+    bool can_body_colors = false;
+    bool can_hair_colors = false;
+    gf::Subscription body_colors;
+    gf::Subscription hair_gradient;
 };
 // Heap-allocated so static destruction never calls into kiln.gate.functions during DLL unload.
 VisualHookSubs&       g_subs = *new VisualHookSubs();
 std::atomic<uint64_t> g_eq_arm_epoch{0};
+// Set by the Gate's on_disabled (a tap faulted and was taken out); the next sync drops that tap for the session.
+std::atomic<bool>     g_body_colors_faulted{false};
+std::atomic<bool>     g_hair_colors_faulted{false};
 
 struct ProgSlots {
     uint64_t session = 0;
@@ -437,6 +446,21 @@ const kvis::VisualMemOps kLiveMemOps{
     nullptr,
 };
 
+// body/GradientLookup through the Gate: the texture of a hair or beard colour preset (0 when it has none).
+uint32_t mem_gradient_lookup(const void* registry, uint32_t color_id, void*) {
+    if (reinterpret_cast<uintptr_t>(registry) < kMinUserAddr || color_id == 0) return 0;
+    const auto r = gf::visuals::gradientLookup::call(g_owner, registry, color_id);
+    return r.ok() ? r.value : 0u;
+}
+
+const kvis::BodyTapOps kBodyTapOps{
+    &mem_copy_in,
+    &mem_copy_out,
+    &mem_current_entity_id,
+    &mem_gradient_lookup,
+    nullptr,
+};
+
 struct ProgCallCtx {
     KilnProgramCtx* ctx = nullptr;
     uint64_t*       iter = nullptr;
@@ -640,8 +664,84 @@ void on_resolve_spawn_entity_mid(gf::visuals::resolveSpawnEntity::tap_resolveMid
     ev.itemInfo = reinterpret_cast<void*>(item_info);
 }
 
+namespace body_worker = gf::visuals::bodyEquipmentWorker;
+
+// looks/BodyColorsTap: after the worker's three colour lookups, the row's winning skin, eyebrow and eye colours go into its
+// frame (the worker gives them to every body slot next). Rows of entities without such an entry are left alone.
+void on_body_colors(const body_worker::tap_bodyColors::Event& ev) {
+    (void)g_store.apply_body_colors(g_layout, kBodyTapOps, reinterpret_cast<uintptr_t>(ev.block),
+                                    reinterpret_cast<uintptr_t>(ev.frame), reinterpret_cast<uintptr_t>(ev.stack));
+}
+
+// looks/HairGradientTap: after body/GradientLookup for the hair or beard slot, the texture of the colour preset the row's
+// winning entry names replaces the one the character's own colour gave.
+void on_hair_gradient(body_worker::tap_hairGradient::ModifyEvent& ev) {
+    uint32_t handle = ev.texture;
+    if (g_store.apply_hair_gradient(g_layout, kBodyTapOps, reinterpret_cast<uintptr_t>(ev.block),
+                                    reinterpret_cast<uintptr_t>(ev.stack), &handle)) {
+        ev.texture = handle;
+    }
+}
+
+void body_colors_disabled(KilnHandle) {
+    g_body_colors_faulted.store(true, std::memory_order_release);
+    report_cap("visuals.body_colors", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the body colour link faulted");
+}
+
+void hair_colors_disabled(KilnHandle) {
+    g_hair_colors_faulted.store(true, std::memory_order_release);
+    report_cap("visuals.hair_colors", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the hair colour link faulted");
+}
+
+// The body taps follow their own counts (not active_count): a store with only armour entries never links the worker.
+// Caller holds g_subs.mu.
+void sync_body_hooks_locked(bool force_disarm) {
+    if (g_body_colors_faulted.load(std::memory_order_acquire) && g_subs.can_body_colors) {
+        g_subs.body_colors.reset();
+        g_subs.can_body_colors = false;
+        logf(KILN_LOG_WARN, "visuals: the body colour link faulted; skin, eyebrow and eye colours stay the game's");
+    }
+    if (g_hair_colors_faulted.load(std::memory_order_acquire) && g_subs.can_hair_colors) {
+        g_subs.hair_gradient.reset();
+        g_subs.can_hair_colors = false;
+        logf(KILN_LOG_WARN, "visuals: the hair colour link faulted; hair and beard colours stay the game's");
+    }
+    const bool live = !force_disarm && g_subs.ready;
+    const bool want_body = live && g_subs.can_body_colors && g_store.body_color_entities() > 0;
+    if (want_body != static_cast<bool>(g_subs.body_colors)) {
+        if (!want_body) {
+            g_subs.body_colors.reset();
+        } else {
+            g_subs.body_colors = body_worker::tap_bodyColors::observe<&on_body_colors>(
+                g_owner, 0, 0, "visuals/BodyColorsTap", &body_colors_disabled);
+            if (!g_subs.body_colors) {
+                const std::string why = "link failed (rc=" + std::to_string(g_subs.body_colors.status()) + ")";
+                g_subs.can_body_colors = false;  // g_layout untouched (in-flight bodies read it): never armed again
+                report_cap("visuals.body_colors", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why.c_str());
+                logf(KILN_LOG_WARN, "visuals: BodyColorsTap %s; skin, eyebrow and eye colours stay the game's", why.c_str());
+            }
+        }
+    }
+    const bool want_hair = live && g_subs.can_hair_colors && g_store.hair_color_entities() > 0;
+    if (want_hair != static_cast<bool>(g_subs.hair_gradient)) {
+        if (!want_hair) {
+            g_subs.hair_gradient.reset();
+        } else {
+            g_subs.hair_gradient = body_worker::tap_hairGradient::modify<&on_hair_gradient>(
+                g_owner, 0, 0, "visuals/HairGradientTap", &hair_colors_disabled);
+            if (!g_subs.hair_gradient) {
+                const std::string why = "link failed (rc=" + std::to_string(g_subs.hair_gradient.status()) + ")";
+                g_subs.can_hair_colors = false;
+                report_cap("visuals.hair_colors", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why.c_str());
+                logf(KILN_LOG_WARN, "visuals: HairGradientTap %s; hair and beard colours stay the game's", why.c_str());
+            }
+        }
+    }
+}
+
 void sync_visual_hooks(bool force_disarm = false) {
     std::lock_guard lk(g_subs.mu);
+    sync_body_hooks_locked(force_disarm);
     const bool want = !force_disarm && g_subs.ready && g_store.active_count() > 0;
     if (want == g_subs.armed) return;
     if (!want) {
@@ -911,11 +1011,26 @@ void KILN_CALL on_unload(void*) {
     kiln::retire::shut_down();
 }
 
+// Tracked writes owned by kiln.visuals (char-1a-look): Appearance.Set and Barber.Wear write a character's look
+// (CharacterSetup) through the game's write tracking, so the save and every player's game learn of it as they do of the
+// barber's. A service has no manifest: it declares here, before the first server world registers its programs. A joined
+// client has no tracked writes (the server decides).
+static void declare_look_writes() {
+    const auto* w = g_world;
+    if (!w || w->header.size < offsetof(KilnWorldApi, write_declare) + sizeof(w->write_declare) || !w->write_declare) return;
+    const KilnStr names[] = {{"CharacterSetup", 14}};
+    const KilnResult rc = w->write_declare(g_owner, ks(KILN_VISUALS_SERVICE), names, 1);
+    if (rc == KILN_OK) logf(KILN_LOG_INFO, "visuals: tracked writes of CharacterSetup declared (character looks)");
+    else logf(KILN_LOG_INFO, "visuals: tracked writes of CharacterSetup not declared (%d): Appearance.Set stays off",
+              static_cast<int>(rc));
+}
+
 void KILN_CALL on_ready(void*) {
     g_caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     kmr::model_ref_report(g_caps);
     kav::attachments_ready(g_caps);
     g_world = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
+    declare_look_writes();
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     } else if (kiln_caps_held(g_caps, ks("visuals.attachment_draw"))) {
@@ -1041,6 +1156,76 @@ void KILN_CALL on_ready(void*) {
         if (glider_slot_val >= 0 && glider_slot_val <= 255) {
             g_layout.glider_equip_slot = static_cast<uint8_t>(glider_slot_val);
             glider_enum_ok = true;
+        }
+    }
+
+    // Body (since 0.2.0-dev.33): the hair and beard VisualEquippedItems indices from kiln.types, checked against the
+    // client's sigdb body/slot.hair and body/slot.beard where it has them (the server's sigdb does not).
+    if (types && eq_enums_ok) {
+        const int64_t v_hair = kiln::game_enum::value(types, "keen::VisualEquippedItems", "BodyPart_Hair");
+        const int64_t v_beard = kiln::game_enum::value(types, "keen::VisualEquippedItems", "BodyPart_Beard");
+        uint32_t sig_hair = 0, sig_beard = 0;
+        const bool have_sig = cst("body/slot.hair", &sig_hair) && cst("body/slot.beard", &sig_beard);
+        if (v_hair >= 0 && v_beard >= 0 && v_hair < static_cast<int64_t>(g_layout.slot_count) &&
+            v_beard < static_cast<int64_t>(g_layout.slot_count) &&
+            (!have_sig || (static_cast<int64_t>(sig_hair) == v_hair && static_cast<int64_t>(sig_beard) == v_beard))) {
+            g_layout.body_slot_indices[0] = static_cast<uint32_t>(v_hair);
+            g_layout.body_slot_indices[1] = static_cast<uint32_t>(v_beard);
+            g_layout.body_items_valid = true;
+        } else {
+            logf(KILN_LOG_WARN, "visuals: VisualEquippedItems hair/beard mismatch (types %lld/%lld, sigdb %u/%u); hair and "
+                 "beard overrides inactive", static_cast<long long>(v_hair), static_cast<long long>(v_beard), sig_hair,
+                 sig_beard);
+        }
+    }
+
+    // Body colours and hair gradients (client): the render worker's two links and the frame offsets sigdb captured.
+    const bool server_side =
+        g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER;
+    bool        body_colors_ok = false, hair_colors_ok = false;
+    uint32_t    body_reason = KILN_CAP_REASON_SYMBOL_MISSING, hair_reason = KILN_CAP_REASON_SYMBOL_MISSING;
+    std::string body_why, hair_why;
+    if (server_side) {
+        body_reason = hair_reason = KILN_CAP_REASON_WRONG_SIDE;
+        body_why = hair_why = "client drawing only (the server keeps and syncs the entries)";
+    } else {
+        uint32_t setup = 0, skin = 0, eyebrow = 0, eye = 0;
+        if (kiln_caps_held(g_caps, ks("visuals.body_colors"))) {
+            body_reason = KILN_CAP_REASON_POLICY;
+            body_why = "held by the client gate";
+        } else if (!feat("visuals.body_colors") || !body_worker::tap_bodyColors::is_resolved() ||
+                   !gf::world::currentEntityId::is_resolved()) {
+            body_why = "need sigdb feature visuals.body_colors (looks/BodyColorsTap) and world/CurrentEntityId";
+        } else if (!cst("looks/worker.setup", &setup) || !cst("looks/worker.skin_local", &skin) ||
+                   !cst("looks/worker.eyebrow_local", &eyebrow) || !cst("looks/worker.eye_local", &eye)) {
+            body_why = "the render worker's frame offsets (looks/worker.*) are missing";
+        } else {
+            g_layout.worker_setup_off = setup;
+            g_layout.worker_skin_local = skin;
+            g_layout.worker_eyebrow_local = eyebrow;
+            g_layout.worker_eye_local = eye;
+            g_layout.body_colors_valid = true;
+            body_colors_ok = true;
+        }
+        uint32_t slot_local = 0, gradients = 0, hair_slot = 0, beard_slot = 0;
+        if (kiln_caps_held(g_caps, ks("visuals.hair_colors"))) {
+            hair_reason = KILN_CAP_REASON_POLICY;
+            hair_why = "held by the client gate";
+        } else if (!feat("visuals.hair_colors") || !body_worker::tap_hairGradient::is_resolved() ||
+                   !gf::visuals::gradientLookup::is_resolved() || !gf::world::currentEntityId::is_resolved()) {
+            hair_why = "need sigdb feature visuals.hair_colors (looks/HairGradientTap, body/GradientLookup)";
+        } else if (!cst("looks/worker.setup", &setup) || !cst("looks/worker.slot_local", &slot_local) ||
+                   !cst("looks/worker.gradients", &gradients) || !cst("body/slot.hair", &hair_slot) ||
+                   !cst("body/slot.beard", &beard_slot) || hair_slot > 0xff || beard_slot > 0xff) {
+            hair_why = "the render worker's frame offsets (looks/worker.*, body/slot.*) are missing";
+        } else {
+            g_layout.worker_setup_off = setup;
+            g_layout.worker_slot_local = slot_local;
+            g_layout.worker_gradients_off = gradients;
+            g_layout.worker_hair_slot = hair_slot;
+            g_layout.worker_beard_slot = beard_slot;
+            g_layout.hair_colors_valid = true;
+            hair_colors_ok = true;
         }
     }
 
@@ -1190,6 +1375,32 @@ void KILN_CALL on_ready(void*) {
         detail += "colors_preview:off; ";
     }
 
+    // visuals.body: hair and beard items (and hiding them) go through the equipment hook, on both sides like armour.
+    if (eq_installed && g_layout.body_items_valid) {
+        report_cap("visuals.body", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+    } else if (!eq_installed) {
+        report_cap("visuals.body", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                   "the ResolveEquipmentVisuals hook is not active");
+    } else {
+        report_cap("visuals.body", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
+                   "keen::VisualEquippedItems BodyPart_Hair/BodyPart_Beard did not resolve");
+    }
+    // visuals.body_colors / visuals.hair_colors: the worker's links, armed while an entity has such an entry.
+    if (body_colors_ok) {
+        report_cap("visuals.body_colors", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+        logf(KILN_LOG_INFO, "visuals: BodyColorsTap ready at 0x%llx (lazy link)",
+             static_cast<unsigned long long>(body_worker::tap_bodyColors::address()));
+    } else {
+        report_cap("visuals.body_colors", KILN_CAP_UNAVAILABLE, body_reason, body_why.c_str());
+    }
+    if (hair_colors_ok) {
+        report_cap("visuals.hair_colors", KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+        logf(KILN_LOG_INFO, "visuals: HairGradientTap ready at 0x%llx (lazy link)",
+             static_cast<unsigned long long>(body_worker::tap_hairGradient::address()));
+    } else {
+        report_cap("visuals.hair_colors", KILN_CAP_UNAVAILABLE, hair_reason, hair_why.c_str());
+    }
+
     if (eq_installed && glider_installed) {
         detail = colors_layout_ok ? "equipment (with colours) and glider hooks active"
                                   : "equipment and glider hooks active; colors:reflection missing";
@@ -1198,6 +1409,11 @@ void KILN_CALL on_ready(void*) {
     } else if (glider_installed) {
         detail += "; glider hook active";
     }
+    if (body_colors_ok || hair_colors_ok) {
+        detail += body_colors_ok && hair_colors_ok ? "; body and hair colour links ready"
+                  : body_colors_ok               ? "; body colour link ready"
+                                                 : "; hair colour link ready";
+    }
     g_store.set_hook_status(eq_installed, glider_installed, detail.c_str());
     {
         std::lock_guard lk(g_subs.mu);
@@ -1205,6 +1421,8 @@ void KILN_CALL on_ready(void*) {
         g_subs.can_preview = preview_installed;
         g_subs.can_glider = glider_installed;
         g_subs.colors_layout_ok = colors_layout_ok;
+        g_subs.can_body_colors = body_colors_ok;
+        g_subs.can_hair_colors = hair_colors_ok;
         g_subs.ready = true;
     }
     sync_visual_hooks();

@@ -34,6 +34,7 @@
     <!-- since 0.2.0-dev.32.37: Players.SetInvisible hides the player's weapon and back-item entities with a tracked write of
          Hide under kiln.players' own declared name (WorldWrites.Submit's who) and reads Hide in place (TryReadAt) -->
     <InternalsVisibleTo Include="Kiln.Players" />
+    <InternalsVisibleTo Include="Kiln.Visuals" />
     <!-- since 0.2.0-dev.32.17: Build.PlaceProp keeps a prop's placement scale beside the save (TransformScaleKeeper.Record) -->
     <InternalsVisibleTo Include="Kiln.Build" />
     <InternalsVisibleTo Include="Kiln.Systems.Tests" />
