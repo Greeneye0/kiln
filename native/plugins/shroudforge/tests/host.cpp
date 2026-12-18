@@ -743,8 +743,9 @@ int main(int argc, char** argv) {
         if (normal(&api, 2, &info) != KILN_OK) return 6;
         if (info.on_ready) info.on_ready(info.user);
     }
-    // KILN_SF_SLOW_CREATE (fake.cpp): the teardown waits until create has returned and the loop runs
-    if (GetEnvironmentVariableW(L"KILN_SF_SLOW_CREATE", nullptr, 0))
+    // KILN_SF_SLOW_CREATE, KILN_SF_SPAWN_KEYBOARD (fake.cpp: create sleeps, or waits for the child it starts): the
+    // teardown waits until create has returned and the loop runs
+    if (GetEnvironmentVariableW(L"KILN_SF_SLOW_CREATE", nullptr, 0) || GetEnvironmentVariableW(L"KILN_SF_SPAWN_KEYBOARD", nullptr, 0))
         for (int i = 0; i < 400 && !marked("update"); ++i) Sleep(25);
     if (info.on_unload) info.on_unload(info.user);
     Sleep(delayed ? 2500 : 150); // allow signalled, serial worker cleanup (slow writer join + final status) before exit
