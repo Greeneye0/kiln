@@ -8872,7 +8872,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.35",
+      "version": "0.1.36",
       "since": "0.1.0",
       "history": [
         {
@@ -8982,6 +8982,9 @@
         },
         {
           "version": "0.1.35"
+        },
+        {
+          "version": "0.1.36"
         }
       ],
       "fields": {
@@ -25589,6 +25592,70 @@
           "params": [
             "alloc:opaquePtr@rcx",
             "outStats:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.fogJobPush": {
+          "id": 621,
+          "since": "0.1.36",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/FogJobPush",
+          "modes": [
+            "call",
+            "observe"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "voxelWorld:opaquePtr@rcx",
+            "boxMin:constOpaquePtr@rdx",
+            "boxSize:constOpaquePtr@r8",
+            "idMask:constOpaquePtr@r9"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.voxelWorldUpdate": {
+          "id": 622,
+          "since": "0.1.36",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/VoxelWorldUpdate",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "voxelWorld:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.voxelWorldDestroy": {
+          "id": 623,
+          "since": "0.1.36",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/VoxelWorldDestroy",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "voxelWorld:opaquePtr@rcx"
           ],
           "returns": "void",
           "returnSize": 0,

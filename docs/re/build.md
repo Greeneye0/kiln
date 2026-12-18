@@ -1023,3 +1023,54 @@ TLSF arena + `32,768`-chunk initial map).
 | Client `27410447` | `0x10d8ae0` | `0x8c5d10` | `0x4c1f70` | `0x4c2780` | `0x8c7180` | `0x10e1c10` |
 | Server `27235125` | `0x83f520` | `0x59c2e0` | `0x24daf0` | `0x24e1f0` | `0x59d750` | `0x8486b0` |
 | Server `27410843` | `0x83f630` | `0x59c340` | `0x24db40` | `0x24e240` | `0x59d7b0` | `0x8487c0` |
+
+## 19. The fog VoxelWorld's 16-slot job queue and the Shroud over Flame Altar bases past the 16th (dev.33)
+
+Reports: more than 16 Flame Altar bases (MFA, XHL, `maxAltars`; KR-J8C6 35 altars, KR-CF53 21): the base check says
+"Flame protected area" while the Shroud over some bases stays. Read on all 11 pinned builds (`client-26430625`..
+`27410447`, `server-26430253`..`27410843`); RVAs below are 1.0.2.5 (`C:` client 27410447, `S:` server 27410843).
+
+- **The queue.** Each `VoxelWorld` (`0x2150` bytes) holds a job queue at `world + 0x1aa0`, a SmallVector:
+  `{T* data +0, u64 count +8, u64 capacity +0x10, grow callback +0x18, tagged allocator +0x20 (bit 0 = growable),
+  T inline[16] +0x28}`. The VoxelWorld init (`C:0x10d30b0`, `S:0x8399d0`) sets data = inline, the grow callback
+  (`C:0x10d6be0`, `S:0x83d680`, a jump to the SmallVector resize `C:0x10ed5f0`), allocator = count = `r9` (zeroed by
+  `xor r9d, r9d`) and capacity = 16. With no allocator the resize fails, so the queue never grows past 16.
+- **A job, `0x48` bytes, POD** (the game moves it with `movups`/`memmove`): `+0x00 i32 min[3]`, `+0x0c i32 max[3]`
+  (min + size), `+0x18..+0x20 i32 cursor[3]` (`(min - 12) & ~7`, advanced by 8 as the job steps through chunks),
+  `+0x24` padding, `+0x28 u64 mask[4]` (256 fog voxel ids to clear: bit `b` is `[job + (b >> 6) * 8 + 0x28] >> (b & 63)`).
+- **`build/FogJobPush`** (`C:0x10f3830`, `S:0x85a7d0`): `void (VoxelWorld*, const i32 min[3], const i32 size[3],
+  const u64 mask[4])`. It first removes every queued job whose box the new box holds (`entry.min >= min` and
+  `entry.max <= min + size` on each axis, signed; memmove), then appends: when count + 1 > capacity it calls the grow
+  callback, and when that is null or fails the job is **dropped** silently. The earlier pinned builds (`C:0x10f3670` on
+  27234833, `S:0x85a680` on 27235125) have other codegen with the same signature, layout and drop, but remove only one
+  queued job with an equal box. Either way, after the call, "the new job is the queue's last entry" holds exactly when it was
+  appended: a dropped push removed nothing, so no queued entry equals it.
+- **Who pushes.** Only the base-zone Shroud lift sync (`C:0xee04b0`, pushes at `0xee06f8`/`0xee0ba3`; `S:0x978d00`,
+  `0x978f48`/`0x9793f3`). Its context holds the BuildZoneSystem (`[world + 0x1790]`) and the fog VoxelWorld. It pushes one job
+  per zone for every zone when the flame level or a zone flag changes, and one for each new zone. It is called
+  by the server step (`C:0xe809f0` at `0xe81197`; `S:0x7c6770` at `0x7c6f8f`), which also calls
+  **`build/VoxelWorldUpdate`** (`C:0x10f52d0`, `S:0x85c300`) for the solid (`[world + 0x1778]`) and the fog
+  (`[world + 0x1780]`) VoxelWorld every 10 ms (`C:0xe80ab2`/`0xe80abe`, `S:0x7c683b`/`0x7c6847`). So push, update and
+  lift run on one thread. The update drains the queue near its end (`C:0x10f61c3..0x10f629c`, `S:0x85d1f3`): a 10 ms
+  budget, the job step `C:0x10f6970(world, job, deadline)`, a finished job swapped with the last and count - 1.
+  With more than 16 zones the lift pushes them all in one step before any update, so jobs 17 and up are dropped, and a
+  later level change re-pushes them all and drops them again.
+- **`build/VoxelWorldDestroy`** (`C:0x10da020`, `S:0x840ba0`): resizes the queue to 0, clears `+0x18`/`+0x20`, frees
+  the world. The server world teardown calls it for both worlds (`C:0xe722e2`/`0xe722fa`, `S:0x7b7902`/`0x7b791a`).
+  `C:0x10d2c20` is an unreferenced twin.
+- **Kiln (`build.fog_job_overflow`, `native/services/build/fog_jobs.{h,cpp}`).** Kiln keeps the jobs the game drops and does
+  not write game memory (option A). FogJobPush is observed (innermost, read-only): when the new job is not the queue's
+  last entry the game dropped it, and Kiln keeps it per VoxelWorld (at most 4096), first dropping the kept jobs whose box
+  it holds (the game's dedup). Before each VoxelWorldUpdate the kept jobs go back, oldest first, through the game's own
+  FogJobPush (unhooked), only while count < capacity. A job that does not end up last although a slot was free switches
+  the fix off for the session. VoxelWorldDestroy (Before) and the world stop drop kept jobs. Rejected: giving the queue
+  the world's allocator (option B: its lifetime and the tag semantics are unproven) and a bigger inline array (the
+  struct is the game's).
+- **Verified RVAs (11/11 builds unique; `tests/fog_jobs_sigdb_test.py`):**
+
+| Build | `FogJobPush` | `VoxelWorldUpdate` | `VoxelWorldDestroy` | VoxelWorld init |
+|---|---:|---:|---:|---:|
+| Client `27234833` | `0x10f3670` | `0x10f50a0` | `0x10d9ea0` | `0x10d2fe0` |
+| Client `27410447` | `0x10f3830` | `0x10f52d0` | `0x10da020` | `0x10d30b0` |
+| Server `27235125` | `0x85a680` | `0x85c140` | `0x840a90` | `0x839970` |
+| Server `27410843` | `0x85a7d0` | `0x85c300` | `0x840ba0` | `0x8399d0` |

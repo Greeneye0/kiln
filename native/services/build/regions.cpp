@@ -511,6 +511,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     voxel_save_world_closed();
     transient_world_closed();
     block_world_closed();
+    fog_jobs_world_closed();
     std::lock_guard lock(g_mu);
     close_locked();  // independent of the order kiln.saves receives the same event
 }

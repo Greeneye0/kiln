@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -24012,6 +24012,91 @@
       ],
       "returns": "void",
       "notes": "Lockless SSE copy of the 11 uint64_t AllocatorStats words."
+    },
+    {
+      "id": "build.fogJobPush",
+      "displayName": "Queue Shroud Removal Job",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/FogJobPush",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "observe"
+      ],
+      "capability": "build.fog_job_overflow",
+      "doc": "Queues one Shroud-removal job (a box and the fog voxel ids it clears) on a VoxelWorld's 16-slot job queue; the game drops the job when the queue is full (native/services/build/fog_jobs.cpp).",
+      "params": [
+        {
+          "name": "voxelWorld",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "boxMin",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "boxSize",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "idMask",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "void",
+      "notes": "Observe keeps a job the full queue dropped; the VoxelWorldUpdate Before hook calls it again (unhooked) while the queue has free slots."
+    },
+    {
+      "id": "build.voxelWorldUpdate",
+      "displayName": "Update Voxel World",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/VoxelWorldUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "build.fog_job_overflow",
+      "doc": "Runs a VoxelWorld's per-step update, which drains its Shroud-removal job queue for 10 ms (native/services/build/fog_jobs.cpp).",
+      "params": [
+        {
+          "name": "voxelWorld",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Before-hook refills the job queue's free slots from the jobs Kiln kept for this world; returns at once while Kiln keeps none."
+    },
+    {
+      "id": "build.voxelWorldDestroy",
+      "displayName": "Destroy Voxel World",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/VoxelWorldDestroy",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "build.fog_job_overflow",
+      "doc": "Tears a VoxelWorld down and frees it, emptying its job queue first (native/services/build/fog_jobs.cpp).",
+      "params": [
+        {
+          "name": "voxelWorld",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Before-hook forgets the Shroud-removal jobs Kiln kept for this world, so a later world at the same address never gets them."
     }
   ]
 }

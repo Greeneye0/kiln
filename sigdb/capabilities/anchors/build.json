@@ -4,6 +4,7 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/build.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "docs/re/build.md:762-817": "## 15. Prop scale, and",
+    "docs/re/build.md:1027-1076": "## 19. The fog VoxelWorld",
     "managed/services/Kiln.Build/BaseLimits.cs:64-94": "public static BaseLimits",
     "managed/services/Kiln.Build/BaseLimits.cs:77": "private struct NetworkServerProgress",
     "managed/services/Kiln.Build/Blocks.cs:254-255": "[TickThreadOnly, RequiresCapability(\"build.block_info",
@@ -93,6 +94,12 @@
     "native/services/build/build.cpp:763-784": "extern \"C\" KILN_EXPORT",
     "native/services/build/drop_fields.h:21": "inline DropFields drop_fields",
     "native/services/build/drop_fields.h:21-48": "inline DropFields drop_fields",
+    "native/services/build/fog_jobs.cpp:52-104": "void on_push(const gf",
+    "native/services/build/fog_jobs.cpp:71-97": "void on_update(gf::build",
+    "native/services/build/fog_jobs.cpp:148": "auto destroy = gf::build",
+    "native/services/build/fog_jobs.cpp:150": "auto update = destroy",
+    "native/services/build/fog_jobs.cpp:154": "auto push = update ?",
+    "native/services/build/fog_jobs.h:113-139": "// Is j the queue's last",
     "native/services/build/internal.h:86": "constexpr uint32_t kBlock",
     "native/services/build/placement.cpp:17-56": "KilnResult zone_query",
     "native/services/build/placement.cpp:31": "alignas(16) const float",
@@ -183,6 +190,7 @@
     "native/services/build/voxel_tasks.cpp:112-136": "// The gate's view: the",
     "native/services/build/voxel_tasks.cpp:123": "EcsGateScope scope(*",
     "native/services/build/write_blocks.cpp:194": "if (!vox_commit_block",
-    "sigdb/symbols/server.d/build-terrain.json:142": "\"build.box_fill_air\":"
+    "sigdb/symbols/server.d/build-terrain.json:142": "\"build.box_fill_air\":",
+    "sigdb/symbols/server.d/build.json:433-530": "\"build/FogJobPush\": {"
   }
 }

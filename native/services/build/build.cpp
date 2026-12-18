@@ -780,6 +780,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (!F.read) return KILN_ERR_UNAVAILABLE;
     regions_install();  // says in kiln.log when build.persist is off
     voxel_store_dynamic_install();  // dynamic uncapped Solid VoxelStore expansion (0.2.0-dev.33.10)
+    fog_jobs_install();  // Shroud removal jobs past the fog queue's 16 slots (Flame Altar bases past the 16th)
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &g_pre) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     selftest_init();
     return api->register_service(owner, KilnStr{KILN_BUILD_SERVICE, sizeof(KILN_BUILD_SERVICE) - 1}, &kTable);

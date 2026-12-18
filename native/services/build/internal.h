@@ -147,6 +147,9 @@ void voxel_save_begin(const void* list, const void* zones) noexcept;
 // ---- dynamic uncapped Solid VoxelStore expansion (voxel_store_dynamic.cpp) ----
 void voxel_store_dynamic_install();  // kiln_plugin_main: hook Solid VoxelStore create/destroy/budget before any world loads
 KilnResult voxel_store_stats_snapshot(KilnBuildVoxelStoreStats* out);  // any thread
+// ---- Shroud-removal jobs past the fog VoxelWorld's 16-slot queue (fog_jobs.cpp, docs/re/build.md §19) ----
+void fog_jobs_install();               // kiln_plugin_main: hook FogJobPush, VoxelWorldUpdate, VoxelWorldDestroy
+void fog_jobs_world_closed() noexcept; // world stop: forget every kept job
 void terrain_budget_reset();
 bool terrain_budget_reserve(uint32_t read, uint32_t write);
 void terrain_budget_charge(double ms);
