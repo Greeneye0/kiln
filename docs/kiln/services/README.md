@@ -155,6 +155,12 @@ row above and grows its own page.
 | [villager-walk-and-travel.md](villager-walk-and-travel.md) | Walking a villager to a point, and the world's preferred respawn altar (`Players.PreferredRespawnAltar`, `Players.SetRespawnAltar`: one per world, shared by every player); server tick. Guide: [modding/villager-walk-and-travel.md](../modding/villager-walk-and-travel.md). |
 | [windows-content-and-controller.md](windows-content-and-controller.md) | Windows client: the opt-in disk container for mod blobs (`assets.disk_container`) and the wired DualSense: `PadRumble` over USB and its touchpad (`PadInput.OnTouchpad`; `ui.pad_rumble.usb`, `ui.pad_touch`). Guide: [modding/windows-content-and-controller.md](../modding/windows-content-and-controller.md). |
 
+### Service pages added with the character editor (dev.33, experimental)
+
+| Page | What |
+|---|---|
+| [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog` (Kiln.Visuals, `KILNX037`): a character's look by name, Kiln's look layer for mod hairstyles and beards (carried with the character), `CharacterLookChangingEvent` / `CharacterLookChangedEvent` at join, barber and mod changes, server character profiles by name, the byte layout for save tools; body slot tints in [visuals.md](visuals.md#body-slots-since-020-dev33-experimental-kilnx037) |
+
 ### Kiln-internal pages
 
 These describe seams between Kiln's own parts. No mod or plugin can use them.

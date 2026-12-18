@@ -20,7 +20,7 @@ public sealed class CharacterLooksMod : Mod
     private readonly HashSet<EntityId> _locked = [];
 
     public override void OnLoad() =>
-        Log.Info($"character-looks: body tints {(Visuals.BodyAvailable ? "available" : $"not available ({Capabilities.Why(Visuals.BodyCapability)})")}");
+        Log.Info($"character-looks: tints {(Visuals.ColorsAvailable ? "available" : $"not available ({Capabilities.Why(Visuals.ColorsCapability)})")}");
 
     [Command("look", Description = "your look: no argument shows it; preset <name>, skin <#rrggbb|off>, hair <#rrggbb|off>, or lock")]
     private void Look(CommandContext c, string? what = null, [Greedy] string? value = null)
@@ -63,10 +63,10 @@ public sealed class CharacterLooksMod : Mod
 
     private static void Tint(CommandContext c, EntityId me, string? value, params VisualSlot[] slots)
     {
-        // Two switches: visual overrides at all, and the body slots (the game build's body colour taps). Without them the
-        // look still works; only tints are off.
-        if (!Visuals.Available || !Visuals.BodyAvailable)
-            throw new CommandException($"tints are off on this server ({Capabilities.Why(Visuals.BodyCapability)})");
+        // Two switches: visual overrides at all, and their colours. Without them the look still works; only tints are
+        // off. (Kiln clients draw body colours when their game build has the taps, visuals.body_colors there.)
+        if (!Visuals.Available || !Visuals.ColorsAvailable)
+            throw new CommandException($"tints are off on this server ({Capabilities.Why(Visuals.ColorsCapability)})");
         if (string.Equals(value, "off", StringComparison.OrdinalIgnoreCase))
         {
             foreach (var slot in slots) Visuals.Clear(me, slot);

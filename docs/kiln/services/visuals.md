@@ -1,6 +1,6 @@
 # kiln.visuals / Kiln.Visuals: equipment and glider visual overrides
 
-Since 0.2.0-dev.32.30, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets server and client mods override the visual appearance of an entity's five armour slots (`Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`), `Shield`, `MainHand`, and `Glider` without altering real equipped items, armour ratings, perks, gems, damage, hitboxes, durability, or glider flight physics. Since 0.2.0-dev.32.35 they can also give a slot or an item its own three tint colours ([Colours](#colours-since-020-dev3235)). For models on animated creature joints, see [creature visuals](../modding/creature-attachments.md).
+Since 0.2.0-dev.32.30, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) lets server and client mods override the visual appearance of an entity's five armour slots (`Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`), `Shield`, `MainHand`, and `Glider` without altering real equipped items, armour ratings, perks, gems, damage, hitboxes, durability, or glider flight physics. Since 0.2.0-dev.32.35 they can also give a slot or an item its own three tint colours ([Colours](#colours-since-020-dev3235)). Since 0.2.0-dev.33 five body slots tint a character's skin, eyebrows and eyes and change or colour its hair and beard ([Body slots](#body-slots-since-020-dev33-experimental-kilnx037)); the character's saved look is [Appearance](appearance.md). For models on animated creature joints, see [creature visuals](../modding/creature-attachments.md).
 
 | Part | Where | What |
 |---|---|---|
@@ -247,6 +247,46 @@ colour. See [What is not coloured](#what-is-not-coloured).)
 Kiln gives the mechanism only: no cost, no limit on how many items or players have colours, no allowed palette, and no
 rule about who may colour what. A mod that wants a dye cost, an unlock or a palette builds it on top.
 
+## Body slots (since 0.2.0-dev.33, experimental KILNX037)
+
+Five slots for the character's own body, beside the equipment slots. They layer like the rest (priority, per-mod clear,
+`Effective`, `EffectiveChanged`) and change what Kiln clients draw, not the character's saved look: that is
+[Appearance](appearance.md).
+
+| Slot | Takes | Needs |
+|---|---|---|
+| `VisualSlot.Skin`, `EyeBrows`, `Eyes` | `VisualOverride.Recolor` with the colour in `Color0` (no item, hiding, dye or flags) | `visuals.colors` on the server; `visuals.body_colors` to draw on a client |
+| `VisualSlot.Hair`, `Beard` | `VisualOverride.Show` with a hairstyle or beard item (a `LookItemRef` of `CharacterCatalog`, or a mod hair block's item), `Hide` for none | `visuals.body` |
+| `VisualSlot.Hair`, `Beard` | `Recolor` with any colour in `Color0`, or `VisualOverride.HairColor(slot, colour)` with one of the game's hair colours | `visuals.colors` on the server; `visuals.hair_colors` to draw on a client |
+
+```csharp
+if (Visuals.Available && Visuals.ColorsAvailable)
+{
+    Visuals.Set(player, VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(new Color(60, 125, 217))));
+    Visuals.Set(player, VisualOverride.HairColor(VisualSlot.Hair, CharacterCatalog.HairColors[3].Id));
+}
+if (Visuals.BodyAvailable)
+    Visuals.Set(player, VisualOverride.Hide(VisualSlot.Beard));
+```
+
+- **Skin, eyebrows, eyes**: the game draws every body part with the character's three colours; Kiln puts the winning
+  entry's colour in their place, so every part takes it. There is one skin colour per character, not one per part.
+- **Hair and beard colours**: the game draws hair through a colour gradient texture, one per hair colour preset. A free
+  colour is drawn with the gradient of the game's hair colour nearest to it (`CharacterCatalog.Nearest`, swatch distance);
+  `VisualOverride.GradientColor` names the preset outright. A colour no preset is close to comes out as the nearest one:
+  Kiln-made gradient textures for exact colours are planned.
+- **Kiln's look overlay** draws a character's mod hairstyle or beard ([Appearance](appearance.md)) as a base-layer entry of
+  Kiln's own: any mod's `Hair` or `Beard` entry wins over it.
+- **Not drawn yet**: the inventory and character creator previews still show the saved look's colours; body slots are
+  drawn in the world only.
+- **Players without Kiln** see the character's saved look.
+
+How it works: `visuals.bodyEquipmentWorker` (the client job that draws a character's body) has two Kiln taps. `bodyColors`
+(after the worker's three colour lookups) writes the winning skin, eyebrow and eye colours into its frame;
+`hairGradient` (after `visuals.gradientLookup` for the hair or beard slot) returns the gradient texture of the colour
+preset the winning entry names. Hairstyle and beard items go through the equipment hook as armour does. RE:
+[character-editor-body.md](../../re/character-editor-body.md) section 2.
+
 ## Held-weapon mesh glow (since 0.2.0-dev.33.10)
 
 Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visuals.HeldGlowCapability` / `"visuals.held_glow"`) to render a lasting, arbitrarily tinted, per-entity HDR emissive glow directly on an entity's held weapon mesh (`HandR` and `HandL`, including bows, two-handed weapons, staves, wands, and both blades of dual-wield daggers) without altering item stats, saves, shields, armour, or vanilla clients.
@@ -256,7 +296,7 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 - **Priority & local preview**: Higher `WeaponGlow.Priority` wins across mods; `Visuals.SetLocalHeldGlowPreview` / `Visuals.ClearLocalHeldGlowPreview` provide client-only preview on the local player; `Visuals.EffectiveHeldGlow` and `Visuals.HeldGlowChanged` expose effective state and changes.
 - See [Held-weapon mesh glow](../modding/held-weapon-glow.md) for a complete elemental enchantment example and client configuration notes.
 
-## Replication (`kiln:visuals` v1, `kiln:visuals2`)
+## Replication (`kiln:visuals` v1, `kiln:visuals2`, `kiln:visuals3`)
 
 - Opened automatically at startup by `VisualsStartup` as `Network.Channel("kiln:visuals", "1", required: false)`, and
   since 0.2.0-dev.32.35 `Network.Channel("kiln:visuals2", "1", required: false)` beside it.
@@ -266,6 +306,9 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
   (no `KEEP`, no colours), whichever channel it came on. A new client's join snapshot comes from `kiln:visuals2`'s Ready
   only.
 - A client whose kiln.visuals has no v2 table (a mismatched native core) applies format 2 frames without the colours.
+- Since 0.2.0-dev.33 `Network.Channel("kiln:visuals3", "1", required: false)` carries format 3: format 2 with the body
+  slots and a 16-bit slot mask in snapshots. A peer gets every frame in the newest format it has; a peer without
+  `kiln:visuals3` gets format 2 or 1 frames without the body slots.
 - When a Kiln client becomes ready, the server pushes a compact binary full snapshot (chunked when large; a static 4-byte reset frame when empty).
 - Subsequent winning changes broadcast compact binary deltas (or `ClearEntity` when an entity has no active overrides left).
 - In hosted single-player or co-op games (`Client.IsHosting`), the host client shares the same native `kiln.visuals` table as the server and is skipped during broadcasts so sync entries are never duplicated.
@@ -281,4 +324,7 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 | `visuals.glider` | `Visuals.GliderCapability` | Client and server | `ResolveSpawnEntityRequest` glider mid-hook active (`Visuals.GliderAvailable`) |
 | `visuals.sync` | `Visuals.SyncCapability` | Client and server | `kiln:visuals` v1 synchronization available (`kiln.visuals` and `kiln.net`) |
 | `visuals.colors` | `Visuals.ColorsCapability` | Client and server | Since 0.2.0-dev.32.35: kiln.visuals v2 with its equipment hook in and `ItemInfo`'s colour fields found in the type data (`Visuals.ColorsAvailable`). Lowered when the managed side finds no v2 table. Per-item colours also need `saves.instance_data` |
+| `visuals.body` | `Visuals.BodyCapability` | Client and server | Since 0.2.0-dev.33 (KILNX037): hairstyle and beard items and hiding (`VisualSlot.Hair`, `Beard`; `Visuals.BodyAvailable`) |
+| `visuals.body_colors` | `Visuals.BodyColorsCapability` | Client | Since 0.2.0-dev.33 (KILNX037): skin, eyebrow and eye colours drawn (`bodyColors` tap). Off on a server (wrong side): the colours are kept and sent |
+| `visuals.hair_colors` | `Visuals.HairColorsCapability` | Client | Since 0.2.0-dev.33 (KILNX037): hair and beard colours drawn (`hairGradient` tap, `visuals.gradientLookup`). Off on a server, as `visuals.body_colors` |
 | `visuals.held_glow` | `Visuals.HeldGlowCapability` | Client and server | Since 0.2.0-dev.33.10: held-weapon mesh glows (`Visuals.HeldGlowAvailable`). Active on dedicated servers (replication over `kiln:visuals_glow` v1) and on Kiln clients when `ui.mesh_glow` is active |

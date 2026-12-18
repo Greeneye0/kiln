@@ -1019,6 +1019,27 @@ need no experimental opt-in. Projects targeting earlier APIs can keep `KILNX035`
 See the [game functions catalog](registries/gameFunctions.md) for built-in entries and
 [sharing a game function](community-libraries.md#share-a-game-function) for provider contracts.
 
+<a id="kilnx037"></a>
+## KILNX037: character looks
+
+**What.** The code uses the character look API of the character editor's first phase
+([appearance.md](../services/appearance.md)): `CharacterLook` and its id types (`CharacterPresetRef`,
+`CharacterColorRef`, `VoicePackRef`, `LookItemRef`, `BodyType`), `CharacterCatalog` and its info types, `Appearance`,
+`CharacterLookChangingEvent`, `CharacterLookChangedEvent`, `LookChangeSource`, and the body slots of Kiln.Visuals
+(`VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`, `VisualOverride.HairColor`, `VisualOverride.GradientColor`,
+`Visuals.BodyAvailable` and the `visuals.body*` capability names). They are `[Experimental("KILNX037")]` while the
+editor's later phases (native creator tabs, mod presets, body shape) can still change what the look holds.
+
+**Since when.** 0.2.0-dev.33.
+
+**Fix.** Opt in once in the mod's project file:
+
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);KILNX037</NoWarn>
+</PropertyGroup>
+```
+
 ---
 
 <a id="kiln194"></a>
