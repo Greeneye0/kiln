@@ -92,9 +92,9 @@ void test_store_kinds() {
         k = StoreKind::Solid;
         CHECK(!store_kind_for(size, k) && k == StoreKind::Solid);
     }
-    // a hosted game's five stores (Solid and Fog both sides, the server's water heap), twice over a world switch, fit
-    // with room to spare
-    static_assert(kMaxTrackedInstances >= 2 * 2 * 5);
+    // a hosted game's six stores (Solid and Fog both sides, the server's water heap, the host's water display heap),
+    // twice over a world switch, fit with room to spare
+    static_assert(kMaxTrackedInstances >= 2 * 6 + 4);
 }
 
 void test_os_budget_profiles() {

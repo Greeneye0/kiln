@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.37, stable
+- Version: 0.1.38, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -639,6 +639,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.voxelWorldDestroy` | Destroy Voxel World | both | any | internal | before | `build.fog_job_overflow` | `build/VoxelWorldDestroy` | - |
 | `build.waterHeapCreate` | Create Water Simulation | both | any | internal | observe, after | `build.water_store_dynamic` | `build/WaterHeapCreate` | - |
 | `build.waterUsedBudget` | Get Used Water Budget | both | any | internal | observe, after | `build.water_store_dynamic` | `build/WaterUsedBudget` | - |
+| `build.waterDisplayCreate` | Create Water Display | client | any | internal | observe, after | `build.water_display_dynamic` | `build/WaterDisplayCreate` | - |
 
 ## Signatures and taps
 
@@ -7532,4 +7533,14 @@ Returns the World Capacity Water fraction the server sends its players (native/s
 - Stability: internal; capability: `build.water_store_dynamic`
 - Parameters: simulation: opaquePtr (rcx)
 - Returns: `f32`
+
+### `build.waterDisplayCreate`
+
+Makes a player's water display object and its WaterData_Client TLSF heap when the game connects to a world, hosting or not (native/services/build/water_store_dynamic.cpp).
+
+- Stable id: `0x00360272`
+- Symbol: `build/WaterDisplayCreate` (client, any, win64)
+- Stability: internal; capability: `build.water_display_dynamic`
+- Parameters: parent: opaquePtr (rcx)
+- Returns: `opaquePtr`
 

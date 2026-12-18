@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.build's growth of the water simulation's heap (water_store_dynamic.h over the shared engine, voxel_store_dynamic.h)
-# on the host: no game, no Wine; ASan+UBSan, then TSan. The sigdb half is water_store_dynamic_sigdb_test.py (it needs the
-# exes).
+# kiln.build's growth of the water heaps, the world's and a player's display (water_store_dynamic.h over the shared
+# engine, voxel_store_dynamic.h) on the host: no game, no Wine; ASan+UBSan, then TSan. The sigdb halves are
+# water_store_dynamic_sigdb_test.py and water_display_dynamic_sigdb_test.py (they need the exes).
 #   native/services/build/tests/water_store_dynamic_test.sh   Output: $KILN_OUT/build-water-store (default /tmp/kiln-build-tests).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

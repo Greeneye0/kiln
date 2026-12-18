@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.37",
+  "version": "0.1.38",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -24150,6 +24150,30 @@
       ],
       "returns": "f32",
       "notes": "After-hook answers the grown heap's fill over the room it can still reach (its capacity plus the OS headroom, or the configured cap)."
+    },
+    {
+      "id": "build.waterDisplayCreate",
+      "displayName": "Create Water Display",
+      "side": "client",
+      "thread": "any",
+      "symbol": "build/WaterDisplayCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "after"
+      ],
+      "capability": "build.water_display_dynamic",
+      "doc": "Makes a player's water display object and its WaterData_Client TLSF heap when the game connects to a world, hosting or not (native/services/build/water_store_dynamic.cpp).",
+      "params": [
+        {
+          "name": "parent",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "After-hook checks the display heap's stock size and name and installs the per-instance growing TLSF vtable."
     }
   ]
 }
