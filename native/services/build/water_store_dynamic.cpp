@@ -71,14 +71,11 @@ KilnHandle g_tick = 0;
 
 SlotNotes& notes_of(const InstanceSlot& st) noexcept { return g_notes[store_growth_index(st)]; }
 
+// The heap is the world's: a dedicated server's, or the game client's that hosts the world (the exe's identity, known
+// from the start, unlike the session state while a world is still being made).
 const char* host_label() noexcept {
-    KilnSessionInfo session{};
-    session.size = sizeof(session);
-    if (g_api && g_api->session && g_api->session(&session) == KILN_OK) {
-        if (session.state == KILN_SESSION_DEDICATED) return "dedicated";
-        if (session.state == KILN_SESSION_HOST) return "hosted";
-    }
-    return "starting";
+    if (!g_api || !g_api->side) return "unknown host";
+    return g_api->side() == KILN_SIDE_SERVER ? "dedicated" : "hosted";
 }
 
 const char* deny_text(const ExpandOutcome& r) noexcept {
@@ -285,12 +282,18 @@ struct Ballast {
 };
 Ballast g_ballast;  // tick thread only
 
-// The first open water heap, pinned.
+// The first open water heap, pinned. Each slot is looked at under a pin of its own: a SlotPin holds one slot, so a
+// Solid or Fog slot pinned on the way must not keep the caller's (it would refuse every later slot).
 InstanceSlot* pin_water(SlotPin& pin) noexcept {
     for (size_t i = 0; i < kMaxTrackedInstances; ++i) {
         InstanceSlot& slot = store_growth_slot(i);
-        if (pin.acquire(slot, slot.alloc_ptr.load(std::memory_order_acquire)) && slot.kind == StoreKind::Water)
-            return &slot;
+        void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
+        bool water = false;
+        {
+            SlotPin probe;
+            water = probe.acquire(slot, alloc) && slot.kind == StoreKind::Water;
+        }
+        if (water && pin.acquire(slot, alloc)) return slot.kind == StoreKind::Water ? &slot : nullptr;
     }
     return nullptr;
 }
