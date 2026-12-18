@@ -242,6 +242,11 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     {
         var id = Str(label);
         _lastSelectableFocused = _focusSelectableId is not null && id == _focusSelectableId && (flags & (uint)UiSelectableFlags.Disabled) == 0;
+        if (_clickButtonId == id && (flags & (uint)UiSelectableFlags.Disabled) == 0)
+        {
+            _clickButtonId = null;
+            return 1;
+        }
         return 0;
     }
 
@@ -470,7 +475,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     private static int WidgetHintBar(WidgetsNative.Hint* hints, uint count) => 0;
 
     private static (List<DrawnText> Book, List<DrawnText> Info, List<string> Buttons, PageRect InfoRect, float Scale) Draw(
-        PageKeys page, string? focusCell = null, float width = 1920f, float height = 1080f, float scale = 1f, float textScale = 1f)
+        PageKeys page, string? focusCell = null, float width = 1920f, float height = 1080f, float scale = 1f, float textScale = 1f, bool mouse = false)
     {
         _focusSelectableId = focusCell;
         _textScale = textScale;
@@ -498,7 +503,7 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         {
             Content = layout.Content,
             Scale = layout.Scale,
-            NavVisible = true,
+            NavVisible = !mouse,
             NowMs = 0,
             Device = ShellDevice.Keyboard,
         };
@@ -684,6 +689,29 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         var (_, infoRawBlank, _, _, _) = Draw(page, cell);
         Assert.Equal(infoRawNone, infoRawBlank);
         Assert.NotNull(other);
+    }
+
+    [Fact]
+    public void Clicking_an_action_inspects_its_conflicts_without_rebinding_and_keeps_selection()
+    {
+        var a = Register("map." + Guid.NewGuid().ToString("N"), "Shift+F", "Search the world map", "Map");
+        Register("find." + Guid.NewGuid().ToString("N"), "Shift+F", "Search off map", "Find");
+        var other = Register("other." + Guid.NewGuid().ToString("N"), "G", "Other action", "Other");
+        var page = new PageKeys();
+        var previous = "##kiln.keys." + other.Id + ".k";
+        Draw(page, previous);
+        _clickButtonId = "##kiln.keys.inspect." + a.Id;
+        var (_, info, _, _, _) = Draw(page, previous, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.Contains("Search the world map", Join(info));
+        Assert.Contains("Search off map", Join(info));
+        Assert.False(page.Capture.Armed);
+        Assert.Contains("Search off map", Join(Draw(page, mouse: true).Info));
+        Assert.Equal("Shift+F", a.KeyboardKey.ToString());
+        _clickButtonId = "##kiln.keys." + a.Id + ".k";
+        Draw(page, mouse: true);
+        Assert.True(page.Capture.Armed);
+        Assert.Equal(a.Id, page.Capture.Id);
     }
 
     [Fact]

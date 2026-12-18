@@ -96,6 +96,7 @@ internal sealed class PageKeys : IKilnPage
         {
             _keyboard = Cells(KeyDevice.Keyboard, ".k");
             _controller = Cells(KeyDevice.Controller, ".c");
+            InspectHit = "##kiln.keys.inspect." + a.Id;
             Shared = KeysModel.SharedWith(a, clashes);
             SharedLine = KeysModel.SharedLine(Shared);
 
@@ -115,6 +116,7 @@ internal sealed class PageKeys : IKilnPage
         }
 
         public readonly IReadOnlyList<KeyAction> Shared;
+        public readonly string InspectHit;
         public readonly string SharedLine;
         public CellText At(KeyDevice device, int index = 0) => (device == KeyDevice.Keyboard ? _keyboard : _controller)[index];
     }
@@ -290,7 +292,17 @@ internal sealed class PageKeys : IKilnPage
         Tick(ctx);
         var split = SystemSplit.Of(ctx.Content, d.S);
         _stick = StickPush(ctx.Device == ShellDevice.Gamepad);
+        _inspectClick = null;
         DrawBook(d, split.Book);
+        // Apply after all cells: the previously focused cell might be later in the book.
+        if (_inspectClick is { } id)
+        {
+            _selected = id;
+            _confirmGroup = null;
+            _column = KeyDevice.Keyboard;
+            _index = 0;
+            _pendingFocus = CellKey(id, _column);
+        }
         DrawInfo(d, split.Info);
         _toButtons = false;  // a Right the panel did not take (no buttons drawn) is not kept for a later frame
         if (_searchTyping) ctx.HoldKeys();  // the search has the keyboard (its Esc and B are its own): the shell's keys wait
@@ -353,6 +365,7 @@ internal sealed class PageKeys : IKilnPage
     }
 
     private string? _pendingFocus;
+    private string? _inspectClick;
 
     // ---- capture ----
 
@@ -705,6 +718,11 @@ internal sealed class PageKeys : IKilnPage
         if (!visible) return y + h;
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.6f);
         if (clashing) d.Rect(x0, y, x1, y + h, d.C(UiToken.Ember, 0.28f + 0.36f * pulse), Math.Max(1, d.U(1)));
+        // One mouse target for the name and its Shared with line. Leave the keyboard/controller
+        // navigation grid and the two binding columns alone. Never arm a capture here.
+        if (!d.Ctx.NavVisible && !d.Ctx.ModalUp && !Capture.Armed && !UiEngine.CaptureJustEnded(BoxId) &&
+            d.Hit(rowText.InspectHit, x0, y, key0 - d.U(6), y + h).Clicked)
+            _inspectClick = a.Id;
         float nx = x0 + d.U(10), nameRoom = Math.Max(0, key0 - d.U(12) - nx);
         var (_, nh) = d.Measure(a.Name, GameTextStyle.UiBody, 23);
         var cy = y + h / 2;
