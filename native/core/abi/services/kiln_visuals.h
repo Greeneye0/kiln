@@ -8,9 +8,11 @@
  * At 120 bytes v2 also exposes timed client visibility for independent creature models.
  * At 128 bytes v2 adds local model bounds for portable prop and item previews.
  * Since 0.2.0-dev.33 (char-1a-look; version still 2, the table unchanged): the body slots KILN_VISUAL_SKIN ..
- * KILN_VISUAL_BEARD (8..12) for a character's look. A core without them refuses slot 8 and up (KILN_ERR_INVALID_ARGUMENT):
- * check the capability rows visuals.body (hair and beard items), visuals.body_colors (skin, eyebrow and eye colours) and
- * visuals.hair_colors (hair and beard colour gradients) before using them.
+ * KILN_VISUAL_BEARD (8..12) for a character's look. Since char-3-parts (version still 2, the table unchanged): the
+ * remaining 13 humanoid body slots KILN_VISUAL_BODY_HEAD .. KILN_VISUAL_BODY_FEET (13..25) on the existing player rig.
+ * A core without them refuses out-of-range slots (KILN_ERR_INVALID_ARGUMENT): check the capability rows visuals.body
+ * (hair and beard items), visuals.body_parts (the remaining 13 body parts), visuals.body_colors (skin, eyebrow and eye
+ * colours) and visuals.hair_colors (hair and beard colour gradients) before using them.
  *
  * Results:
  *   KILN_OK                    request applied or queried successfully.
@@ -55,9 +57,26 @@ enum KilnVisualSlot {
     KILN_VISUAL_SKIN        = 8,  /* VisualEquippedItems 0..14: the skin colour (CharacterSetup.skinColor's) */
     KILN_VISUAL_EYEBROWS    = 9,  /* the eyebrow colour (CharacterSetup.eyeBrowColor's) */
     KILN_VISUAL_EYES        = 10, /* the eye colour (CharacterSetup.eyeColor's) */
-    KILN_VISUAL_HAIR        = 11, /* VisualEquippedItems BodyPart_Hair (1) and its gradient */
-    KILN_VISUAL_BEARD       = 12, /* VisualEquippedItems BodyPart_Beard (3) and its gradient */
-    KILN_VISUAL_SLOT_COUNT  = 13
+    KILN_VISUAL_HAIR            = 11, /* VisualEquippedItems BodyPart_Hair (1) and its gradient */
+    KILN_VISUAL_BEARD           = 12, /* VisualEquippedItems BodyPart_Beard (3) and its gradient */
+    /* Since 0.2.0-dev.33 (char-3-parts): the remaining 13 humanoid body slots on the existing player rig
+     * (VisualEquippedItems 0..14 minus BodyPart_Hair (1) and BodyPart_Beard (3) above). Take ITEM (with optional
+     * KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY, needed for BodyPart_EyeBrow which vanilla presets leave empty) and HIDE only;
+     * colours come from KILN_VISUAL_SKIN / EYEBROWS / EYES. Check capability visuals.body_parts before using them. */
+    KILN_VISUAL_BODY_HEAD       = 13, /* VisualEquippedItems::BodyPart_Head (0) */
+    KILN_VISUAL_BODY_EYEBROW    = 14, /* VisualEquippedItems::BodyPart_EyeBrow (2) */
+    KILN_VISUAL_BODY_NECK       = 15, /* VisualEquippedItems::BodyPart_Neck (4) */
+    KILN_VISUAL_BODY_COLLAR     = 16, /* VisualEquippedItems::BodyPart_Collar (5) */
+    KILN_VISUAL_BODY_CHEST      = 17, /* VisualEquippedItems::BodyPart_Chest (6) */
+    KILN_VISUAL_BODY_WAIST      = 18, /* VisualEquippedItems::BodyPart_Waist (7) */
+    KILN_VISUAL_BODY_CROTCH     = 19, /* VisualEquippedItems::BodyPart_Crotch (8) */
+    KILN_VISUAL_BODY_UPPER_ARMS = 20, /* VisualEquippedItems::BodyPart_UpperArms (9) */
+    KILN_VISUAL_BODY_LOWER_ARMS = 21, /* VisualEquippedItems::BodyPart_LowerArms (10) */
+    KILN_VISUAL_BODY_HANDS      = 22, /* VisualEquippedItems::BodyPart_Hands (11) */
+    KILN_VISUAL_BODY_UPPER_LEGS = 23, /* VisualEquippedItems::BodyPart_UpperLegs (12) */
+    KILN_VISUAL_BODY_LOWER_LEGS = 24, /* VisualEquippedItems::BodyPart_LowerLegs (13) */
+    KILN_VISUAL_BODY_FEET       = 25, /* VisualEquippedItems::BodyPart_Feet (14) */
+    KILN_VISUAL_SLOT_COUNT      = 26
 };
 
 enum KilnVisualMode {
