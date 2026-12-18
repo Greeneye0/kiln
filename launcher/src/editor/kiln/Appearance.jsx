@@ -17,7 +17,8 @@ import { readOnly, useSession } from './session.js';
 import { COLOR_FIELDS, PROFILE_FIELDS, hexId, layerLabel, lookCatalog, lookLabel, profileName, resolveProfileName, setLookBuild, swatch, withPreset } from './looks.js';
 import { clearLayer, decodeLook, layerFields, overLook } from '../shared/character-look.mjs';
 import { gameName } from './game-names.js';
-import { useGame } from '../../api/hooks';
+import { useGame, useGameStatus } from '../../api/hooks';
+import { currentBuild } from '../../shell/gameBuild';
 
 /** The sections in the creator's order: field, title, the game's own icon for it (ui/<name>.webp, when the art is there). */
 export const SECTIONS = [
@@ -138,8 +139,11 @@ export function layerLabels(catalog, layer) {
 /** The save editor's Appearance tab. */
 export default function Appearance({ model, setModel }) {
   useLanguage();
-  // the lists of the selected install's game build (data/character-looks.json has one table per build)
-  const build = useGame().game?.buildId ?? null;
+  // the lists of the selected install's game build as Steam says it now (data/character-looks.json has one table per
+  // build; the install record's buildId is the one from when the folder was added)
+  const { game } = useGame();
+  const status = useGameStatus(game?.id ?? null);
+  const build = game ? currentBuild(game, status.data).build : null;
   const env = useEditorEnv();
   const running = useSession((s) => s.running);
   const disabled = readOnly(model);
@@ -207,6 +211,8 @@ export default function Appearance({ model, setModel }) {
  *  the creator's preset tile resets the rest. */
 export function ProfileLook({ value, onChange, disabled = false }) {
   useLanguage();
+  // the newest table: a profile names the creator's choices by number, and the launcher can't tell which build a server
+  // (a rented or remote one too) runs; the server reads the names against its own lists
   const catalog = lookCatalog(null);
   const v = value ?? {};
   let captured = null;
