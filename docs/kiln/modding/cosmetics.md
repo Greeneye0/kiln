@@ -73,6 +73,7 @@ Barber.Wear(player, crop);      // on the server: the character's choice, saved 
 - Weight the mesh to the head joint of `kiln skeleton player`; `Attach` and `Fits` don't apply. Morph targets: `Female` on both; on hair `Hat` and `Hood`, the cut the game raises under a hat or a hood; on a beard `Jaw01`..`Jaw16`, its shape on each of the game's jaw shapes, which the character's head raises. `Variants` take the same flags (`[Fit.Jaw03] = "models/trim-jaw3.glb"`).
 - The barber's and the character screen's lists show a style of yours beside the game's, with the preview of the game style it starts from (its look's `Like`, else a plain one): Kiln adds it to each Kiln client's lists. `Barber.Wear(character, block)` puts one on from the server, and `Barber.Of(character)` reads what is worn.
 - `clients: mod` for a look with files of the mod's own; one like a game item's needs `kiln`.
+- Experimental (`KILNX037`): `Colors`, the colours pickers offer it in (a mod's [colour blocks](../services/appearance.md#mod-looks) or the game's, `"Hair Colour 01"`; default any); `Unlock`, who may pick it (`always`, `mods`, `knowledge:<name>`, or `LookUnlock.When` in code; the server puts back a barber pick it refuses); `Preview`, a PNG for pickers, shown where the mod's files are (the barber keeps the preview of the style it is `Like`). A character wearing it keeps the game style it is `Like` in the save: players without Kiln see that one.
 
 ## Making the model
 **Skinned.** Weight the mesh to the player's skeleton. Get it from your own game:
