@@ -9202,7 +9202,7 @@
       "played": "플레이: {ago}",
       "joined": "접속: {ago}",
       "joinedServer": "{server} 접속: {ago}",
-      "saves": "저장"
+      "saves": "세이브"
     }
   }
 }
