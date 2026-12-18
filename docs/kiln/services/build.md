@@ -1059,19 +1059,29 @@ Switches in `kiln/config/build.json` (restart after a change):
   growth, the game's own meter and trimming); `0`, a negative number or a value that is not a number means no cap. It
   does not cap a player's display memory. Server operators who want a known memory ceiling, or whose players without
   Kiln have trouble on a very big water world (below), set this.
+- `"waterStoreCapForVanilla"`: default `false`. When `true`, whenever at least one remote player without Kiln is in the
+  world (detected through `kiln.net`), Kiln holds the world's water heap at the game's stock 190 MiB and returns the
+  meter to stock 190 MiB so the game's 90% trim runs normally; growth resumes once no players without Kiln are in the
+  world. Pools added *before* a player without Kiln joins stay mapped until the world closes (further growth stops, and
+  the stock meter drives the game's trim back toward 190 MiB). It affects only the world's heap, never a player's
+  display memory, and detects non-Kiln players (not older Kiln clients that lack display growth). Leave `false` on
+  worlds whose base water genuinely requires more than 190 MiB.
 
 The world's heap only exists on the machine that runs the world: a dedicated server, or the host of a hosted game.
 Every player's game, the host's own included, has its own 40 MiB `WaterData_Client` display heap (about 33 MiB of it
 for water) for the water the server sends it, and shows the server's number. The server sends each player all of its
-water, nearest first, not only the water near them, so a server whose heap grew can send a player more than that heap
-holds. Without growth, the game drops the water it has no room for (that water does not show), keeps the small pieces
-in its spare (Fallback) memory, and stops with an out-of-memory error if that runs out too
-([RE notes](../../re/world.md#a-players-water-display-memory-since-020-dev3317)). So Kiln grows a player's display heap
-the same way: only when it is full, in the same pools, within the same free-memory reserve, with no cap. The pools go
-when the game leaves the world. A player without Kiln (or with Kiln before 0.2.0-dev.33.17) on such a server keeps the
-game's fixed 40 MiB: on a very big water world their game may not show some distant water, in the worst case run out
-of memory, and nothing on the server's side can change that; a server owner can keep the water within what they hold with
-`"waterStoreMaxMiB"`. The display growth was read from the game's code and tested on its own, not seen in a game.
+water, nearest first, not only the water near them (with distance LOD on water chunks, and full 16×16 resolution on
+active falling-water columns), so a server whose heap grew far past 190 MiB can send a player more than 40 MiB holds.
+Without growth, bulk water arrays return null first (that water does not show) while small chunk records and resizes
+spill into the game's built-in 512 MiB `Fallback` heap; the game stops with an out-of-memory error only if that 512 MiB
+Fallback heap runs out too ([RE notes](../../re/world.md#a-players-water-display-memory-since-020-dev3317)). So Kiln
+grows a player's display heap the same way: only when it is full, in the same pools, within the same free-memory
+reserve, with no cap. The pools go when the game leaves the world. A player without Kiln (or with Kiln before
+0.2.0-dev.33.17) on such a server keeps the game's fixed 40 MiB (plus the 512 MiB Fallback heap): on a very big water
+world their game may not show some water, and in extreme cases run out of Fallback memory. A server owner who wants
+automatic protection while non-Kiln players are connected can set `"waterStoreCapForVanilla": true` or a fixed
+`"waterStoreMaxMiB"`. The display growth and the vanilla-player cap were read from the game's code and tested on their
+own, not seen in a game.
 
 Saves hold the water itself, not the heap, so a world saved with grown water is the same save format. A server without
 this growth (no Kiln, Kiln before 0.2.0-dev.33.17, or `"waterStoreDynamic": false`) loads such a world into its fixed
