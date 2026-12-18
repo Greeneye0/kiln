@@ -782,6 +782,25 @@
 @container hearth (max-height: 128px) {
   .k-d6-arch-stone { visibility: hidden; }
 }
+/* (33.12 Round 4C) A tall window (960 px and up: 1920 x 1080, 2560 x 1440) left the card's spare height as a dark slab
+   over the arch: the hero stopped at 92cqw, pushed down onto Play, and the arch in it is bound by its width (a 480 x 350
+   frame), so it could grow no taller. Here the arch takes the card's whole width (a size up), the hero is exactly the
+   arch's height, still standing on Play (its fire runs to its foot, so it never floats free of Play), and the column
+   (hearth, Play, profiles, stats) stands centred in the card, the spare height shared above and below it. The overlay
+   (newLook-eggs.css .k-arch-over: E1's hit area, E7's snow) keeps the arch's box. 1440 x 900 and shorter are as before. */
+@media (min-height: 960px) {
+  /* centred by the hero's auto top margin and the last block's auto bottom margin: they share the spare height, and
+     with none to share (notices, a live start) they are 0, so nothing is ever pushed out of the card's top */
+  .k-d6-command > :last-child { margin-bottom: auto; }
+  .k-d6-hero {
+    flex: 0 1 calc((100cqw + 2 * var(--inset)) * 350 / 480);
+    max-height: none;
+  }
+  .k-d6-hero :is(.k-d6-arch, .k-arch-over) {
+    width: 100%;
+    height: min(100%, 100cqw * 350 / 480);
+  }
+}
 
 
 .k-d6-install-pick {

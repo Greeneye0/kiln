@@ -2846,6 +2846,12 @@
       "restartToApply": "重启服务器后生效。",
       "nextStart": "下次启动时生效。",
       "sayLive": "已加载 {loaded}/{total} 个模组，每步耗时 {ms} 毫秒（{pct}%）。火焰开关决定下次启动时加载哪些模组。",
+      "sayLiveMixed": "已加载 {loaded}/{total} 个 Kiln 模组 · {others} · 每步耗时 {ms} 毫秒（{pct}%）。火焰开关决定下次启动时加载哪些模组。",
+      "otherEngines": {
+        "other": "已启用 {count} 个其他引擎的模组"
+      },
+      "engineOn": "已启用",
+      "engineOnTip": "已在磁盘上启用，由 {engine} 运行。Kiln 只跟踪 Kiln 模组的实时运行状态。",
       "sayStopped": "火焰开关决定下次启动时加载哪些模组。服务器运行时才可重新加载、停止模组或运行测试。",
       "litNext": "下次启动时启用",
       "lit": "已启用",
@@ -5672,7 +5678,11 @@
       "trustToggle": "我信任此整合包，并同意安装其中的模组",
       "closeGame": "请先关闭游戏。",
       "updatedFromTo": "已更新 {name}：{from} → {to}",
-      "addedAndUpdated": "已添加：{added}；已更新：{updated}"
+      "addedAndUpdated": "已添加：{added}；已更新：{updated}",
+      "pairSettingsOf": "以及 {names} 的 Kiln 设置。",
+      "pairSettings": {
+        "other": "以及对应的 Kiln 设置。"
+      }
     },
     "errorBoundary": {
       "title": "页面加载失败",
@@ -6208,7 +6218,15 @@
       "keptFolders": "已保留部分模组文件夹",
       "keptFoldersDetail": "{detail}。这些模组仍可能通过 Kiln 或其他加载器运行。请先关闭游戏，再检查或移出列出的文件夹以停用它们。已有设置会保留。",
       "showLess": "收起",
-      "showAll": "显示全部"
+      "showAll": "显示全部",
+      "closeAll": "全部关闭",
+      "closeAllAria": {
+        "other": "关闭全部 {count} 条通知"
+      },
+      "closedAll": {
+        "other": "已关闭 {count} 条通知"
+      },
+      "closeAllCount": "全部关闭（{count}）"
     },
     "banner": {
       "hide": "收起",
@@ -9229,6 +9247,207 @@
       "advice": "在切换到旧版 Kiln 之前，请立即备份存档（或在「存档 → 备份 → 立即备份」中操作）。",
       "continue": "仍继续回退",
       "backupNote": "回退到 Kiln {version} 前备份"
+    }
+  },
+  "newLook": {
+    "egg": {
+      "masterwork": "大师之焰。熔炉在歌唱。",
+      "quenched": "淬火完成。钢材坚不可摧。",
+      "oldSmiths": "老铁匠们都还记得。",
+      "streak": "锻造连击 ×{count}！",
+      "forged": "锻造于 {date} · {version}",
+      "forgedUndated": "锻造于 Kiln · {version}",
+      "hint": "铁匠们知道那段古老的和弦。",
+      "tipBellows": "试试输入「风箱」。",
+      "secret": "熔炉的秘密",
+      "deckStoke": "火势已旺",
+      "deckQuench": "熄火",
+      "cmd": {
+        "stoke": "添火|拨火",
+        "quench": "淬火|熄火",
+        "bellows": "风箱",
+        "smith": "铁匠",
+        "temper": "回火"
+      },
+      "title": {
+        "stoke": "为炉火添柴",
+        "quench": "熄灭火焰",
+        "bellows": "拉动风箱",
+        "smith": "铁匠的印记",
+        "temper": "为钢回火"
+      }
+    },
+    "tryButton": "试用新外观",
+    "classicButton": "经典外观",
+    "settingHint": "使用分栏视图和命令面板。",
+    "webglLabel": "动态炉火",
+    "webglHint": "炉火周围的轻柔动画。游戏运行时会停止。",
+    "summaryHearthOn": "炉火动态已开启",
+    "summaryHearthOff": "炉火静止",
+    "look": {
+      "label": "外观",
+      "hint": "选择启动器的外观，随时可以切换。",
+      "dusk": "暮色炉火",
+      "duskSub": "模组就在炉火旁，一页尽览。",
+      "classic": "经典炉火",
+      "classicSub": "熟悉的大炉门，一如既往。",
+      "use": "使用"
+    },
+    "welcome": {
+      "title": "Kiln 换上了新外观。",
+      "body": "现在模组就在炉火旁边。你随时可以在设置中切回经典外观。",
+      "keep": "保留",
+      "classic": "使用经典外观"
+    },
+    "tools": "工具",
+    "toolsAria": "工具与诊断",
+    "toolsAriaAttention": "工具与诊断，有项目需要查看",
+    "toolsDoctorDot": {
+      "other": "Doctor 发现了 {count} 个问题"
+    },
+    "toolsDeckMode": "Steam Deck 模式",
+    "toolsHelp": "帮助与支持",
+    "toolsGroups": {
+      "fix": "修复与检查",
+      "kiln": "Kiln",
+      "profiles": "配置方案",
+      "more": "更多"
+    },
+    "searchPlaceholder": "搜索 Kiln",
+    "searchAria": "打开命令面板",
+    "toolsDesc": {
+      "health": "检查游戏并修复问题",
+      "logs": "查看 Kiln、游戏、代理和崩溃日志",
+      "runtime": "安装、更新或修复 Kiln 运行时",
+      "conflicts": "查看哪些模组修改了相同的游戏数据",
+      "catalog": "浏览并安装 Nexus 上的模组",
+      "community": "支持帖子、新闻和 Discord",
+      "order": "查看并复制模组加载顺序",
+      "engines": "其他模组加载器和引擎的状态",
+      "profiles": "切换、复制和分享模组配置方案"
+    },
+    "modsTitle": "当前模组配置",
+    "litCount": "已开启 {on}/{total}",
+    "runtimeLabel": "Kiln 运行时",
+    "runtimeReady": "就绪",
+    "nextStart": "模组变更将在下次启动时生效。",
+    "modHealth": "模组状态",
+    "issuesCount": {
+      "other": "{count} 个问题"
+    },
+    "warningsCount": {
+      "other": "{count} 个警告"
+    },
+    "noIssues": "没有问题",
+    "updatesCount": {
+      "other": "{count} 个更新"
+    },
+    "updateAvailable": "{version} 可用",
+    "cruciblePack": "Crucible 整合包",
+    "shareImport": "分享 / 导入",
+    "deckMode": "切换到 Steam Deck 模式",
+    "aboutDesc": "版本、许可证和鸣谢",
+    "profileLabel": "配置方案：{name}",
+    "manageProfiles": "管理配置方案",
+    "allProfiles": "所有配置方案",
+    "playOptions": "启动选项",
+    "searchMods": "搜索模组",
+    "addShort": "添加",
+    "enabled": "开",
+    "disabled": "关",
+    "density": {
+      "comfortable": "宽松行距",
+      "compact": "紧凑行距",
+      "hint": "Kiln 会记住你的选择。",
+      "autoHint": "窗口较矮时会使用紧凑行距，直到你自行选择。"
+    },
+    "profiles": {
+      "askTitle": "加载 {name}？",
+      "askOwn": "此配置方案有独立的世界。Kiln 会先备份。要加载吗？",
+      "askShared": "{current} 有独立的世界。Kiln 会先备份，再恢复你的共享世界。要加载吗？",
+      "askSharedNone": "这会恢复你的共享世界。Kiln 会先备份当前的世界。要加载吗？",
+      "swappedOwn": "已换上 {name} 的独立世界。你的其他世界已提前备份。",
+      "swappedShared": "已将 {previous} 的世界换成你的共享世界。它们已提前备份。",
+      "swappedSharedNone": "你的共享世界已恢复。其他世界已提前备份。"
+    },
+    "palette": {
+      "tips": {
+        "mods": "输入模组名称即可开启或关闭它。",
+        "settings": "设置项也会显示在这里：输入你需要的设置即可。",
+        "groups": "按 Tab 跳到下一组。"
+      },
+      "title": "搜索 Kiln",
+      "placeholder": "搜索 Kiln",
+      "empty": "没有匹配的页面、模组、设置或操作。",
+      "groupPages": "页面",
+      "groupActions": "操作",
+      "groupMods": "模组",
+      "groupProfiles": "配置方案",
+      "groupServers": "服务器",
+      "groupSettings": "设置",
+      "move": "移动",
+      "open": "打开",
+      "close": "关闭",
+      "nextGroup": "分组",
+      "toggleOn": "开启",
+      "toggleOff": "关闭",
+      "active": "当前",
+      "switchProfile": "为当前游戏加载此配置方案",
+      "playAction": "启动 Enshrouded",
+      "playVanillaAction": "启动原版游戏（仅本次）",
+      "playNoModsAction": "不加载模组启动（仅本次）",
+      "toggleLookAction": "切换到经典外观",
+      "tryLookAction": "试用新外观",
+      "openFolderAction": "打开游戏目录",
+      "openLogsAction": "打开日志目录",
+      "openLogsHint": "游戏的 kiln/logs 目录",
+      "backupAction": "立即备份存档",
+      "backupHint": "你的世界与角色的副本",
+      "sendHint": "将日志发送给 Kiln 支持",
+      "doctorScanAction": "运行 Doctor 扫描",
+      "closeNoticesAction": "关闭所有通知",
+      "closeNoticesHint": {
+        "other": "{count} 条通知未关闭"
+      },
+      "copyProfileHint": "使用相同模组的新配置方案",
+      "newProfileHint": "不含模组的新配置方案",
+      "groupRecent": "最近",
+      "clearRecent": "清除最近记录",
+      "results": {
+        "other": "{count} 个结果"
+      },
+      "esc": "Esc",
+      "badges": {
+        "play": "游戏",
+        "action": "操作",
+        "folder": "目录",
+        "theme": "主题",
+        "page": "页面",
+        "profile": "配置",
+        "server": "服务器",
+        "setting": "设置",
+        "mod": "模组"
+      }
+    },
+    "deck": {
+      "modpacksShare": "整合包与分享",
+      "modDetails": "详情",
+      "detailsTitle": "模组详情",
+      "version": "版本",
+      "kind": "类型",
+      "companions": "已配对的设置",
+      "sectionDisplay": "显示与输入",
+      "sectionMods": "模组与配置方案",
+      "sectionGraphics": "图形与超分辨率",
+      "sectionLauncher": "启动器与数据",
+      "profileAction": "配置方案：{name}",
+      "addFromFolder": "从目录添加",
+      "browseCatalog": "浏览模组目录",
+      "tabPlay": "开始游戏",
+      "tabRuntime": "运行时",
+      "toggleMod": "开启/关闭",
+      "controls": "操作说明",
+      "moreMods": "全部 {count} 个模组…"
     }
   }
 }

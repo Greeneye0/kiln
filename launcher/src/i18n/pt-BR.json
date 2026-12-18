@@ -2736,6 +2736,13 @@
       "restartToApply": "Reinicie o servidor para aplicar.",
       "nextStart": "Vale no próximo início.",
       "sayLive": "{loaded} de {total} carregados, {ms} ms por tick ({pct}%). A chama decide o que carrega no próximo início.",
+      "sayLiveMixed": "{loaded} de {total} mods do Kiln carregados · {others} · {ms} ms por tick ({pct}%). A chama decide o que carrega no próximo início.",
+      "otherEngines": {
+        "one": "{count} mod de outra engine ativado",
+        "other": "{count} mods de outras engines ativados"
+      },
+      "engineOn": "Ativado",
+      "engineOnTip": "Ativado no disco, executado por {engine}. O Kiln só acompanha o status de tick ao vivo dos mods do Kiln.",
       "sayStopped": "A chama decide o que carrega no próximo início. Recarregar, descarregar e testes precisam do servidor rodando.",
       "litNext": "Ativado no próximo início",
       "lit": "Ativado",
@@ -5247,6 +5254,7 @@
       "undone": "Desfeito",
       "updatedFromTo": "{name} atualizado: {from} → {to}",
       "addedAndUpdated": "{added} adicionado, {updated} atualizado",
+      "pairSettingsOf": "E as configurações Kiln de {names}.",
       "noGame": "Nenhum jogo ainda",
       "noGameModpack": "Encontre o Enshrouded em Jogar antes de instalar um modpack.",
       "headingAddedOff": "Adicionado, desativado",
@@ -5297,7 +5305,11 @@
       "runsCode": "Isto roda código no seu PC",
       "trustOnly": "Instale só modpacks em que você confia.",
       "trustToggle": "Confio nele e quero os mods dele",
-      "closeGame": "Feche o jogo primeiro."
+      "closeGame": "Feche o jogo primeiro.",
+      "pairSettings": {
+        "one": "E as configurações Kiln dele.",
+        "other": "E as configurações Kiln deles."
+      }
     },
     "errorBoundary": {
       "title": "Esta página falhou",
@@ -5781,7 +5793,17 @@
       "keptFolders": "Algumas pastas de mods foram mantidas",
       "keptFoldersDetail": "{detail}. Esses mods ainda podem rodar pelo Kiln ou por outro loader. Com o jogo fechado, revise ou mova as pastas listadas para pará-los; suas configurações não foram excluídas.",
       "showLess": "Mostrar menos",
-      "showAll": "Mostrar tudo"
+      "showAll": "Mostrar tudo",
+      "closeAll": "Fechar todos",
+      "closeAllAria": {
+        "one": "Fechar {count} aviso",
+        "other": "Fechar todos os {count} avisos"
+      },
+      "closedAll": {
+        "one": "{count} aviso fechado",
+        "other": "{count} avisos fechados"
+      },
+      "closeAllCount": "Fechar todos ({count})"
     }
   },
   "api": {
@@ -8838,6 +8860,213 @@
       "advice": "Faça backup dos seus saves agora (ou em Saves → Backups → Fazer backup agora) antes de mudar para uma versão anterior do Kiln.",
       "continue": "Continuar reversão mesmo assim",
       "backupNote": "Antes de reverter para o Kiln {version}"
+    }
+  },
+  "newLook": {
+    "egg": {
+      "masterwork": "Chama de mestre. A forja canta.",
+      "quenched": "Temperado. O aço aguenta.",
+      "oldSmiths": "Os velhos ferreiros se lembram.",
+      "streak": "Sequência de forja ×{count}!",
+      "forged": "Forjado em {date} · {version}",
+      "forgedUndated": "Forjado no Kiln · {version}",
+      "hint": "Ferreiros conhecem o velho acorde.",
+      "tipBellows": "Tente “fole”.",
+      "secret": "Um segredo da forja",
+      "deckStoke": "Atiçado",
+      "deckQuench": "Abafar",
+      "cmd": {
+        "stoke": "atiçar",
+        "quench": "abafar",
+        "bellows": "fole",
+        "smith": "ferreiro",
+        "temper": "temperar"
+      },
+      "title": {
+        "stoke": "Atiçar a lareira",
+        "quench": "Abafar a chama",
+        "bellows": "Acionar o fole",
+        "smith": "A marca do ferreiro",
+        "temper": "Temperar o aço"
+      }
+    },
+    "tryButton": "Experimentar o novo visual",
+    "classicButton": "Visual clássico",
+    "settingHint": "Use a visão dividida e a paleta de comandos.",
+    "webglLabel": "Lareira animada",
+    "webglHint": "Movimento suave ao redor da lareira. Para enquanto o jogo está aberto.",
+    "summaryHearthOn": "lareira animada",
+    "summaryHearthOff": "lareira parada",
+    "look": {
+      "label": "Visual",
+      "hint": "Escolha o visual do launcher. Você pode trocar quando quiser.",
+      "dusk": "Lareira ao anoitecer",
+      "duskSub": "Seus mods ao lado da lareira, tudo em uma página.",
+      "classic": "Lareira clássica",
+      "classicSub": "A grande porta de fogo, como antes.",
+      "use": "Usar"
+    },
+    "welcome": {
+      "title": "O Kiln tem um visual novo.",
+      "body": "Seus mods agora ficam ao lado da lareira. Você pode voltar ao Clássico quando quiser em Configurações.",
+      "keep": "Manter",
+      "classic": "Usar o Clássico"
+    },
+    "tools": "Ferramentas",
+    "toolsAria": "Ferramentas e diagnóstico",
+    "toolsAriaAttention": "Ferramentas e diagnóstico, algo precisa de atenção",
+    "toolsDoctorDot": {
+      "one": "O Doctor encontrou {count} problema",
+      "other": "O Doctor encontrou {count} problemas"
+    },
+    "toolsDeckMode": "Modo Steam Deck",
+    "toolsHelp": "Ajuda e suporte",
+    "toolsGroups": {
+      "fix": "Corrigir e inspecionar",
+      "kiln": "Kiln",
+      "profiles": "Perfis",
+      "more": "Mais"
+    },
+    "searchPlaceholder": "Buscar no Kiln",
+    "searchAria": "Abrir a paleta de comandos",
+    "toolsDesc": {
+      "health": "Verifique o jogo e corrija problemas",
+      "logs": "Ver logs do Kiln, do jogo, do proxy e de falhas",
+      "runtime": "Instalar, atualizar ou reparar o Runtime do Kiln",
+      "conflicts": "Ver quais mods alteram os mesmos dados do jogo",
+      "catalog": "Explorar e instalar mods do Nexus",
+      "community": "Posts de suporte, notícias e Discord",
+      "order": "Ver e copiar a ordem de carregamento dos mods",
+      "engines": "Status de outros loaders de mods e engines",
+      "profiles": "Trocar, copiar e compartilhar perfis de mods"
+    },
+    "modsTitle": "Loadout ativo",
+    "litCount": "{on} de {total} ativos",
+    "runtimeLabel": "Runtime do Kiln",
+    "runtimeReady": "Pronto",
+    "nextStart": "As mudanças nos mods valem a partir do próximo início.",
+    "modHealth": "Saúde dos mods",
+    "issuesCount": {
+      "one": "{count} problema",
+      "other": "{count} problemas"
+    },
+    "warningsCount": {
+      "one": "{count} alerta",
+      "other": "{count} alertas"
+    },
+    "noIssues": "Nenhum problema",
+    "updatesCount": {
+      "one": "{count} atualização",
+      "other": "{count} atualizações"
+    },
+    "updateAvailable": "{version} disponível",
+    "cruciblePack": "Pacote do Crucible",
+    "shareImport": "Compartilhar / Importar",
+    "deckMode": "Mudar para o modo Steam Deck",
+    "aboutDesc": "Versão, licenças e créditos",
+    "profileLabel": "Perfil: {name}",
+    "manageProfiles": "Gerenciar perfis",
+    "allProfiles": "Todos os perfis",
+    "playOptions": "Opções de início",
+    "searchMods": "Buscar mods",
+    "addShort": "Adicionar",
+    "enabled": "Ativado",
+    "disabled": "Desativado",
+    "density": {
+      "comfortable": "Linhas espaçosas",
+      "compact": "Linhas compactas",
+      "hint": "O Kiln lembra sua escolha.",
+      "autoHint": "Janelas baixas usam linhas compactas até você escolher."
+    },
+    "profiles": {
+      "askTitle": "Carregar {name}?",
+      "askOwn": "Este perfil tem mundos próprios. O Kiln faz backup deles antes. Carregar?",
+      "askShared": "{current} tem mundos próprios. O Kiln faz backup deles antes e depois traz de volta seus mundos compartilhados. Carregar?",
+      "askSharedNone": "Isso traz de volta seus mundos compartilhados. O Kiln faz backup dos atuais antes. Carregar?",
+      "swappedOwn": "Os mundos próprios de {name} entraram. Seus outros mundos receberam backup antes.",
+      "swappedShared": "Os mundos de {previous} foram trocados pelos compartilhados. Eles receberam backup antes.",
+      "swappedSharedNone": "Seus mundos compartilhados voltaram. Os outros receberam backup antes."
+    },
+    "palette": {
+      "tips": {
+        "mods": "Digite o nome de um mod para ativá-lo ou desativá-lo.",
+        "settings": "As configurações também aparecem aqui: digite a que você precisa.",
+        "groups": "Tab pula para o próximo grupo."
+      },
+      "title": "Buscar no Kiln",
+      "placeholder": "Buscar no Kiln",
+      "empty": "Nenhuma página, mod, configuração ou ação encontrada.",
+      "groupPages": "Páginas",
+      "groupActions": "Ações",
+      "groupMods": "Mods",
+      "groupProfiles": "Perfis",
+      "groupServers": "Servidores",
+      "groupSettings": "Configurações",
+      "move": "mover",
+      "open": "abrir",
+      "close": "fechar",
+      "nextGroup": "grupo",
+      "toggleOn": "Ativar",
+      "toggleOff": "Desativar",
+      "active": "ativo",
+      "switchProfile": "Carregar este perfil no jogo ativo",
+      "playAction": "Jogar Enshrouded",
+      "playVanillaAction": "Jogar o original (uma vez)",
+      "playNoModsAction": "Jogar sem mods (uma vez)",
+      "toggleLookAction": "Mudar para o visual clássico",
+      "tryLookAction": "Experimentar o novo visual",
+      "openFolderAction": "Abrir pasta do jogo",
+      "openLogsAction": "Abrir pasta de logs",
+      "openLogsHint": "A pasta kiln/logs do jogo",
+      "backupAction": "Fazer backup dos saves agora",
+      "backupHint": "Uma cópia dos seus mundos e personagens",
+      "sendHint": "Envie seus logs ao suporte do Kiln",
+      "doctorScanAction": "Rodar uma verificação do Doctor",
+      "closeNoticesAction": "Fechar todos os avisos",
+      "closeNoticesHint": {
+        "one": "{count} aviso aberto",
+        "other": "{count} avisos abertos"
+      },
+      "copyProfileHint": "Um novo perfil com os mesmos mods",
+      "newProfileHint": "Um novo perfil sem mods",
+      "groupRecent": "Recentes",
+      "clearRecent": "Limpar recentes",
+      "results": {
+        "one": "{count} resultado",
+        "other": "{count} resultados"
+      },
+      "esc": "Esc",
+      "badges": {
+        "play": "jogar",
+        "action": "ação",
+        "folder": "pasta",
+        "theme": "tema",
+        "page": "página",
+        "profile": "perfil",
+        "server": "servidor",
+        "setting": "configuração",
+        "mod": "mod"
+      }
+    },
+    "deck": {
+      "modpacksShare": "Modpacks e compartilhar",
+      "modDetails": "Detalhes",
+      "detailsTitle": "Detalhes do mod",
+      "version": "Versão",
+      "kind": "Tipo",
+      "companions": "Configurações vinculadas",
+      "sectionDisplay": "Tela e controles",
+      "sectionMods": "Mods e perfil",
+      "sectionGraphics": "Gráficos e upscaler",
+      "sectionLauncher": "Launcher e dados",
+      "profileAction": "Perfil: {name}",
+      "addFromFolder": "Adicionar de uma pasta",
+      "browseCatalog": "Explorar o catálogo",
+      "tabPlay": "Jogar",
+      "tabRuntime": "Runtime",
+      "toggleMod": "Ativar/desativar",
+      "controls": "Controles",
+      "moreMods": "Todos os {count} mods…"
     }
   }
 }

@@ -2736,6 +2736,13 @@
       "restartToApply": "Redémarrez le serveur pour appliquer.",
       "nextStart": "S'applique au prochain démarrage.",
       "sayLive": "{loaded} chargés sur {total}, {ms} ms par tick ({pct}%). La flamme décide ce qui se charge au prochain démarrage.",
+      "sayLiveMixed": "{loaded} mods Kiln chargés sur {total} · {others} · {ms} ms par tick ({pct}%). La flamme décide ce qui se charge au prochain démarrage.",
+      "otherEngines": {
+        "one": "{count} mod d'un autre moteur activé",
+        "other": "{count} mods d'autres moteurs activés"
+      },
+      "engineOn": "Activé",
+      "engineOnTip": "Activé sur le disque, exécuté par {engine}. Kiln ne suit l'état des ticks en direct que pour les mods Kiln.",
       "sayStopped": "La flamme décide ce qui se charge au prochain démarrage. Recharger, décharger et les tests nécessitent que le serveur tourne.",
       "litNext": "Allumé au prochain démarrage",
       "lit": "Allumé",
@@ -5247,6 +5254,7 @@
       "undone": "Annulé",
       "updatedFromTo": "{name} mis à jour : {from} → {to}",
       "addedAndUpdated": "Ajouté : {added}, mis à jour : {updated}",
+      "pairSettingsOf": "Et les réglages Kiln de {names}.",
       "noGame": "Pas encore de jeu",
       "noGameModpack": "Trouvez Enshrouded sur la page Jouer avant d'installer un pack de mods.",
       "headingAddedOff": "Ajouté, désactivé",
@@ -5297,7 +5305,11 @@
       "runsCode": "Ceci exécute du code sur votre PC",
       "trustOnly": "N'installez que des packs de mods de confiance.",
       "trustToggle": "Je lui fais confiance et je veux ses mods",
-      "closeGame": "Fermez d'abord le jeu."
+      "closeGame": "Fermez d'abord le jeu.",
+      "pairSettings": {
+        "one": "Et ses réglages Kiln.",
+        "other": "Et leurs réglages Kiln."
+      }
     },
     "errorBoundary": {
       "title": "Cette page a échoué",
@@ -5781,7 +5793,17 @@
       "keptFolders": "Certains dossiers de mods ont été gardés",
       "keptFoldersDetail": "{detail}. Ces mods peuvent encore tourner via Kiln ou un autre chargeur. Jeu fermé, vérifiez ou déplacez les dossiers listés pour les arrêter ; vos paramètres n'ont pas été supprimés.",
       "showLess": "Afficher moins",
-      "showAll": "Tout afficher"
+      "showAll": "Tout afficher",
+      "closeAll": "Tout fermer",
+      "closeAllAria": {
+        "one": "Fermer {count} notification",
+        "other": "Fermer les {count} notifications"
+      },
+      "closedAll": {
+        "one": "{count} notification fermée",
+        "other": "{count} notifications fermées"
+      },
+      "closeAllCount": "Tout fermer ({count})"
     }
   },
   "api": {
@@ -8838,6 +8860,213 @@
       "advice": "Sauvegardez vos parties maintenant (ou via Sauvegardes → Copies de secours → Copier maintenant) avant de revenir à une version antérieure de Kiln.",
       "continue": "Revenir en arrière quand même",
       "backupNote": "Avant de revenir à Kiln {version}"
+    }
+  },
+  "newLook": {
+    "egg": {
+      "masterwork": "Flamme de maître. La forge chante.",
+      "quenched": "Trempé. L'acier tient bon.",
+      "oldSmiths": "Les anciens forgerons se souviennent.",
+      "streak": "Série de forge ×{count} !",
+      "forged": "Forgé le {date} · {version}",
+      "forgedUndated": "Forgé dans Kiln · {version}",
+      "hint": "Les forgerons connaissent le vieil accord.",
+      "tipBellows": "Essayez « soufflet ».",
+      "secret": "Un secret de forge",
+      "deckStoke": "Attisé",
+      "deckQuench": "Éteindre",
+      "cmd": {
+        "stoke": "attiser",
+        "quench": "tremper",
+        "bellows": "soufflet",
+        "smith": "forgeron",
+        "temper": "recuire"
+      },
+      "title": {
+        "stoke": "Attiser l'âtre",
+        "quench": "Éteindre la flamme",
+        "bellows": "Actionner le soufflet",
+        "smith": "La marque du forgeron",
+        "temper": "Recuire l'acier"
+      }
+    },
+    "tryButton": "Essayer le nouveau style",
+    "classicButton": "Style classique",
+    "settingHint": "Utiliser la vue partagée et la palette de commandes.",
+    "webglLabel": "Âtre animé",
+    "webglHint": "Un léger mouvement autour de l'âtre. S'arrête pendant que le jeu tourne.",
+    "summaryHearthOn": "âtre animé",
+    "summaryHearthOff": "âtre immobile",
+    "look": {
+      "label": "Apparence",
+      "hint": "Choisissez l'apparence du launcher. Vous pouvez en changer à tout moment.",
+      "dusk": "Âtre crépusculaire",
+      "duskSub": "Vos mods à côté de l'âtre, tout sur une seule page.",
+      "classic": "Âtre classique",
+      "classicSub": "La grande porte du foyer, comme avant.",
+      "use": "Utiliser"
+    },
+    "welcome": {
+      "title": "Kiln fait peau neuve.",
+      "body": "Vos mods sont maintenant à côté de l'âtre. Vous pouvez revenir au style classique à tout moment dans les Paramètres.",
+      "keep": "Le garder",
+      "classic": "Style classique"
+    },
+    "tools": "Outils",
+    "toolsAria": "Outils et diagnostics",
+    "toolsAriaAttention": "Outils et diagnostics, quelque chose demande votre attention",
+    "toolsDoctorDot": {
+      "one": "Doctor a trouvé {count} problème",
+      "other": "Doctor a trouvé {count} problèmes"
+    },
+    "toolsDeckMode": "Mode Steam Deck",
+    "toolsHelp": "Aide et assistance",
+    "toolsGroups": {
+      "fix": "Réparer et inspecter",
+      "kiln": "Kiln",
+      "profiles": "Profils",
+      "more": "Plus"
+    },
+    "searchPlaceholder": "Rechercher dans Kiln",
+    "searchAria": "Ouvrir la palette de commandes",
+    "toolsDesc": {
+      "health": "Vérifier votre jeu et réparer les problèmes",
+      "logs": "Voir les journaux de Kiln, du jeu, du proxy et des plantages",
+      "runtime": "Installer, mettre à jour ou réparer le Runtime Kiln",
+      "conflicts": "Voir quels mods modifient les mêmes données du jeu",
+      "catalog": "Parcourir et installer des mods depuis Nexus",
+      "community": "Posts d'assistance, actualités et Discord",
+      "order": "Voir et copier l'ordre de chargement des mods",
+      "engines": "État des autres chargeurs de mods et moteurs",
+      "profiles": "Changer, copier et partager des profils de mods"
+    },
+    "modsTitle": "Équipement actif",
+    "litCount": "{on} activés sur {total}",
+    "runtimeLabel": "Runtime Kiln",
+    "runtimeReady": "Prêt",
+    "nextStart": "Les changements de mods s'appliquent au prochain démarrage.",
+    "modHealth": "État des mods",
+    "issuesCount": {
+      "one": "{count} problème",
+      "other": "{count} problèmes"
+    },
+    "warningsCount": {
+      "one": "{count} avertissement",
+      "other": "{count} avertissements"
+    },
+    "noIssues": "Aucun problème",
+    "updatesCount": {
+      "one": "{count} mise à jour",
+      "other": "{count} mises à jour"
+    },
+    "updateAvailable": "{version} disponible",
+    "cruciblePack": "Pack Crucible",
+    "shareImport": "Partager / Importer",
+    "deckMode": "Passer en mode Steam Deck",
+    "aboutDesc": "Version, licences et crédits",
+    "profileLabel": "Profil : {name}",
+    "manageProfiles": "Gérer les profils",
+    "allProfiles": "Tous les profils",
+    "playOptions": "Options de lancement",
+    "searchMods": "Rechercher des mods",
+    "addShort": "Ajouter",
+    "enabled": "Activé",
+    "disabled": "Désactivé",
+    "density": {
+      "comfortable": "Lignes aérées",
+      "compact": "Lignes compactes",
+      "hint": "Kiln retient votre choix.",
+      "autoHint": "Les fenêtres basses utilisent des lignes compactes jusqu'à ce que vous choisissiez."
+    },
+    "profiles": {
+      "askTitle": "Charger {name} ?",
+      "askOwn": "Ce profil a ses propres mondes. Kiln les sauvegarde d'abord. Charger ?",
+      "askShared": "{current} a ses propres mondes. Kiln les sauvegarde d'abord, puis rétablit vos mondes partagés. Charger ?",
+      "askSharedNone": "Cela rétablit vos mondes partagés. Kiln sauvegarde d'abord les mondes actuels. Charger ?",
+      "swappedOwn": "Les mondes de {name} sont en place. Vos autres mondes ont été sauvegardés avant.",
+      "swappedShared": "Les mondes de {previous} ont été remplacés par vos mondes partagés. Ils ont été sauvegardés avant.",
+      "swappedSharedNone": "Vos mondes partagés sont de retour. Les autres ont été sauvegardés avant."
+    },
+    "palette": {
+      "tips": {
+        "mods": "Tapez le nom d'un mod pour l'activer ou le désactiver.",
+        "settings": "Les paramètres s'affichent aussi ici : tapez celui qu'il vous faut.",
+        "groups": "Tab passe au groupe suivant."
+      },
+      "title": "Rechercher dans Kiln",
+      "placeholder": "Rechercher dans Kiln",
+      "empty": "Aucune page, aucun mod, paramètre ou action ne correspond.",
+      "groupPages": "Pages",
+      "groupActions": "Actions",
+      "groupMods": "Mods",
+      "groupProfiles": "Profils",
+      "groupServers": "Serveurs",
+      "groupSettings": "Paramètres",
+      "move": "naviguer",
+      "open": "ouvrir",
+      "close": "fermer",
+      "nextGroup": "groupe",
+      "toggleOn": "Activer",
+      "toggleOff": "Désactiver",
+      "active": "actif",
+      "switchProfile": "Charger ce profil pour le jeu actif",
+      "playAction": "Jouer à Enshrouded",
+      "playVanillaAction": "Jouer en vanilla (une fois)",
+      "playNoModsAction": "Jouer sans mods (une fois)",
+      "toggleLookAction": "Passer au style classique",
+      "tryLookAction": "Essayer le nouveau style",
+      "openFolderAction": "Ouvrir le dossier du jeu",
+      "openLogsAction": "Ouvrir le dossier des journaux",
+      "openLogsHint": "Le dossier kiln/logs du jeu",
+      "backupAction": "Sauvegarder maintenant",
+      "backupHint": "Une copie de vos mondes et personnages",
+      "sendHint": "Envoyer vos journaux à l'assistance Kiln",
+      "doctorScanAction": "Lancer une analyse Doctor",
+      "closeNoticesAction": "Fermer toutes les notifications",
+      "closeNoticesHint": {
+        "one": "{count} notification ouverte",
+        "other": "{count} notifications ouvertes"
+      },
+      "copyProfileHint": "Un nouveau profil avec les mêmes mods",
+      "newProfileHint": "Un nouveau profil sans mods",
+      "groupRecent": "Récents",
+      "clearRecent": "Effacer les récents",
+      "results": {
+        "one": "{count} résultat",
+        "other": "{count} résultats"
+      },
+      "esc": "Échap",
+      "badges": {
+        "play": "jouer",
+        "action": "action",
+        "folder": "dossier",
+        "theme": "thème",
+        "page": "page",
+        "profile": "profil",
+        "server": "serveur",
+        "setting": "paramètre",
+        "mod": "mod"
+      }
+    },
+    "deck": {
+      "modpacksShare": "Packs de mods et partage",
+      "modDetails": "Détails",
+      "detailsTitle": "Détails du mod",
+      "version": "Version",
+      "kind": "Type",
+      "companions": "Réglages associés",
+      "sectionDisplay": "Affichage et commandes",
+      "sectionMods": "Mods et profil",
+      "sectionGraphics": "Graphismes et mise à l'échelle",
+      "sectionLauncher": "Launcher et données",
+      "profileAction": "Profil : {name}",
+      "addFromFolder": "Ajouter depuis un dossier",
+      "browseCatalog": "Parcourir le catalogue",
+      "tabPlay": "Jouer",
+      "tabRuntime": "Runtime",
+      "toggleMod": "Activer/désactiver",
+      "controls": "Commandes",
+      "moreMods": "Les {count} mods…"
     }
   }
 }
