@@ -453,7 +453,7 @@ pub(crate) fn report_entries(
         findings.push(crate::report::Finding {
             id: "fog-store-full".into(),
             level: Level::Warning,
-            text: "The fog world's store, where clearing the Shroud is written, was over 90% full or full and could not grow. The game drops what does not fit without a word, so Shroud may stay over part of a Flame Altar area.".into(),
+            text: "The fog store, where the game keeps cleared Shroud, was over 90% full, or full and could not grow. The game quietly drops a clear that does not fit, so Shroud may stay over part of a Flame Altar area until the world is loaded again. Check the logged reason, free RAM, and fogStoreDynamic and voxelStoreMaxMiB in kiln/config/build.json.".into(),
         });
     }
     if !saves.worlds.is_empty() {
