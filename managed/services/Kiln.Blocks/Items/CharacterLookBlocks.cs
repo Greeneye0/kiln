@@ -55,13 +55,17 @@ internal sealed class LookUnlockConverter : JsonConverter<LookUnlock>
         return Parse(r.GetString()!) ?? throw new JsonException($"unlock \"{r.GetString()}\": use \"always\", \"mods\" or \"knowledge:<name>\"");
     }
 
+    // As schema/kiln-blocks.schema.json's lookUnlock pattern ^(always|mods|knowledge:\S.*)$ takes it, so kiln lint and Kiln agree:
+    // exactly "always" or "mods", or "knowledge:" and a name on one line that doesn't start with a space.
     internal static LookUnlock? Parse(string s)
     {
-        var v = s.Trim();
-        if (v.Equals("always", StringComparison.OrdinalIgnoreCase)) return LookUnlock.Always;
-        if (v.Equals("mods", StringComparison.OrdinalIgnoreCase)) return LookUnlock.ModOnly;
+        if (s == "always") return LookUnlock.Always;
+        if (s == "mods") return LookUnlock.ModOnly;
         const string k = "knowledge:";
-        return v.StartsWith(k, StringComparison.OrdinalIgnoreCase) && v.Length > k.Length ? LookUnlock.Knowledge(v[k.Length..]) : null;
+        return s.StartsWith(k, StringComparison.Ordinal) && s.Length > k.Length && !char.IsWhiteSpace(s[k.Length])
+               && s.AsSpan(k.Length).IndexOfAny("\n\r\u2028\u2029") < 0
+            ? LookUnlock.Knowledge(s[k.Length..])
+            : null;
     }
 
     // a rule made in code (LookUnlock.When) has no JSON form: writing it as "always" would lose what it refuses
@@ -346,10 +350,12 @@ internal static partial class Compiler
         _ => "Hair Colour 12",
     };
 
+    // As the schema's lookColor pattern ^#[0-9A-Fa-f]{6}$: no spaces around or inside it.
     private static Color LookRgb(BlockContext ctx, string? s, string path)
     {
-        var v = s?.Trim() ?? "";
-        if (v.Length == 7 && v[0] == '#' && uint.TryParse(v.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var x))
+        var v = s ?? "";
+        if (v.Length == 7 && v[0] == '#' && !v.AsSpan(1).ContainsAnyExcept("0123456789abcdefABCDEF")
+            && uint.TryParse(v.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var x))
             return new Color((byte)(x >> 16), (byte)(x >> 8), (byte)x);
         throw new BlockError(ctx.Block, path, $"\"{s}\" is no colour: \"#rrggbb\"");
     }

@@ -79,6 +79,9 @@ public sealed class CharacterLookBlockTests : IDisposable
     [Theory]
     [InlineData("color", "{\"name\":\"X\",\"kind\":\"skin\",\"color\":\"red\"}")]
     [InlineData("color", "{\"name\":\"X\",\"kind\":\"skin\",\"color\":\"#12345\"}")]
+    [InlineData("color", "{\"name\":\"X\",\"kind\":\"skin\",\"color\":\" #123456\"}")]   // the schema's lookColor has no spaces
+    [InlineData("color", "{\"name\":\"X\",\"kind\":\"skin\",\"color\":\"# 12345\"}")]
+    [InlineData("tips", "{\"name\":\"X\",\"kind\":\"hair\",\"color\":\"#123456\",\"tips\":\"#12345 \"}")]
     [InlineData("tips", "{\"name\":\"X\",\"kind\":\"skin\",\"color\":\"#123456\",\"tips\":\"#654321\"}")]   // tips are for hair and beard
     [InlineData("base", "{\"name\":\"X\",\"kind\":\"skin\",\"color\":\"#123456\",\"base\":\"Hair Colour 01\"}")]   // not a skin colour
     [InlineData("base", "{\"name\":\"X\",\"kind\":\"eyes\",\"color\":\"#123456\",\"base\":\"No Such Colour\"}")]
@@ -101,6 +104,9 @@ public sealed class CharacterLookBlockTests : IDisposable
         Assert.Equal(json.Trim('"'), back.RootElement.GetProperty("unlock").GetString());
         Assert.Throws<JsonException>(() => BlockJson.Parse<CharacterColorBlock>("{\"name\":\"X\",\"kind\":\"hair\",\"color\":\"#101010\",\"unlock\":\"vip\"}"));
         Assert.Throws<JsonException>(() => BlockJson.Parse<CharacterColorBlock>("{\"name\":\"X\",\"kind\":\"hair\",\"color\":\"#101010\",\"unlock\":3}"));
+        // what the schema's lookUnlock pattern refuses (kiln lint), Kiln refuses too
+        foreach (var bad in new[] { "Always", " mods", "MODS", "knowledge: horns", "knowledge:", "Knowledge:horns", "knowledge:a\\nb" })
+            Assert.Throws<JsonException>(() => BlockJson.Parse<CharacterColorBlock>($"{{\"name\":\"X\",\"kind\":\"hair\",\"color\":\"#101010\",\"unlock\":\"{bad}\"}}"));
     }
 
     [Fact]
