@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Tests the production on_io_create_override from hooks.cpp (io_create.inc, cut out by run.sh) over the real
 // GameFunctionsCore: appending Kiln's container, restoring cfg->paths/cfg->count, I/O ring warning, and
-// downstream fallback retry when the game's AsyncIoCreate refuses Kiln's container.
+// downstream fallback retry when the game's AsyncIoCreate refuses Kiln's container. 0.2.0-dev.33.13: Kiln's import hooks
+// are checked (reassert_content_imports) once for the kfc queue, before the game makes it, and never for another queue;
+// a queue whose container never joined the port is warned about truthfully: Kiln never saw its container opened (another
+// DLL replaced Kiln's CreateFileW hook: no I/O ring advice), or it did (the I/O ring wording).
 #include "../container_disk.h"
+#include "../iat_reassert.h"
 #include <atomic>
 #include <cstdarg>
 #include <cstdint>
@@ -24,7 +28,7 @@ using HANDLE = void*;
 namespace {
 std::vector<std::string> g_logs;
 void log_line(char kind, const char* fmt, ...) {
-    char b[512];
+    char b[1024];  // as kiln.assets' logf
     va_list a;
     va_start(a, fmt);
     std::vsnprintf(b, sizeof b, fmt, a);
@@ -58,6 +62,15 @@ std::wstring widen(const std::string& s) { return std::wstring(s.begin(), s.end(
 std::atomic<bool> g_disk_on{false};
 std::wstring g_disk_path;
 std::atomic<HANDLE> g_disk_open{nullptr};
+// hk_CreateFileW's count of the game's opens of Kiln's container (defined beside it in hooks.cpp, outside io_create.inc),
+// and reassert_content_imports (after patch_iat): counted, with what the test says it found.
+std::atomic<uint32_t> g_container_opens{0};
+int g_reasserts = 0;
+ImportCheck g_reassert_found;
+ImportCheck reassert_content_imports() {
+    ++g_reasserts;
+    return g_reassert_found;
+}
 #include "io_create.inc"
 }  // namespace ka
 
@@ -91,19 +104,25 @@ int main() {
         bool fail_with_kiln_container = false;
         bool fail_all = false;
         bool open_disk = false;
+        // the game opens Kiln's legacy container through its CreateFileW import, and Kiln's hook sees it (false: the
+        // import went past Kiln's hook, as with another DLL's function in the slot)
+        bool kiln_sees_open = false;
         std::latch *entered = nullptr, *resume = nullptr;
         bool fault_initial_with_stale_rax = false;
         void* ok_queue = reinterpret_cast<void*>(0x123400);
         void* fallback_queue = reinterpret_cast<void*>(0x567800);
         std::vector<std::vector<std::string>> seen_paths;
+        std::vector<int> reasserts_seen;  // reassert_content_imports' calls so far, at each call of the game's function
 
         void* run(void*, ka::IoCfg* cfg) {
             ++orig_calls;
+            reasserts_seen.push_back(ka::g_reasserts);
             std::vector<std::string> snap;
             if (cfg && cfg->paths) {
                 for (uint64_t i = 0; i < cfg->count; ++i)
                     snap.emplace_back(cfg->paths[i].ptr, cfg->paths[i].len);
             }
+            if (kiln_sees_open && !snap.empty() && snap.back() == ka::g_container_utf8) ka::g_container_opens.fetch_add(2);
             seen_paths.push_back(snap);
             if (cfg && cfg->count == 3 && !ka::g_disk_test_path.empty() && ka::g_container_index != 0xFFFF)
                 log_line('E', "published before open");
@@ -184,11 +203,13 @@ int main() {
 
     ka::g_container_utf8 = "C:\\kiln\\data\\assets\\kiln-content.dat";
 
-    // 1. Non-KFC config passes through unchanged.
+    // 1. Non-KFC config passes through unchanged, and Kiln's import slots are not checked for it.
     {
         g_logs.clear();
         game.orig_calls = game.cont_calls = game.reentries = 0;
         game.seen_paths.clear();
+        game.reasserts_seen.clear();
+        ka::g_reasserts = 0;
         ka::g_container_index = 0xFFFF;
         ka::IoPath p[1] = {{"audio_bank.dat", 14}};
         ka::IoCfg cfg{p, 1};
@@ -196,13 +217,18 @@ int main() {
         check(q == game.ok_queue && game.orig_calls == 1 && cfg.paths == p && cfg.count == 1 &&
                   ka::g_container_index == 0xFFFF && game.seen_paths[0].size() == 1,
               "io_create.non_kfc: passes through unchanged");
+        check(ka::g_reasserts == 0 && game.reasserts_seen == std::vector<int>{0},
+              "io_create.reassert: another queue never checks Kiln's import slots");
     }
 
-    // 2. KFC config happy path with IOCP joined: appends Kiln's container, restores cfg, no ring warning.
+    // 2. KFC config happy path with IOCP joined: appends Kiln's container, restores cfg, no ring warning. Kiln's import
+    //    slots are checked once, before the game's function runs.
     {
         g_logs.clear();
         game.orig_calls = game.cont_calls = game.reentries = 0;
         game.seen_paths.clear();
+        game.reasserts_seen.clear();
+        ka::g_reasserts = 0;
         ka::g_container_index = 0xFFFF;
         ka::g_port.store(reinterpret_cast<HANDLE>(0x999));
         ka::IoPath p[1] = {{"enshrouded_000.dat", 18}};
@@ -212,17 +238,57 @@ int main() {
                   ka::g_container_index == 1 && game.seen_paths[0].size() == 2 &&
                   game.seen_paths[0][1] == ka::g_container_utf8 && !log_has('W', "I/O ring"),
               "io_create.kfc_ok: appends container, restores cfg, sets container index 1");
+        check(ka::g_reasserts == 1 && game.reasserts_seen == std::vector<int>{1},
+              "io_create.reassert: the kfc queue checks Kiln's import slots once, before the game's function runs");
+        check(!log_has('W', "never saw"), "io_create.kfc_ok: a joined container gets no warning");
     }
 
-    // 3. KFC config happy path without IOCP port: logs I/O ring warning.
+    // 3. KFC config happy path without IOCP port. The warning says what Kiln knows: (a) the game opened Kiln's container
+    //    through Kiln's hook and it did not join: the I/O ring wording; (b) the same, and Kiln had found GetProcAddress put
+    //    back (the ring lookup's import): said too; (c) Kiln never saw the open: another DLL replaced Kiln's CreateFileW
+    //    hook (Ultimate ASI Loader), no I/O ring advice.
     {
         g_logs.clear();
         ka::g_port.store(nullptr);
+        ka::g_reasserts = 0;
+        game.reasserts_seen.clear();
+        game.kiln_sees_open = true;
         ka::IoPath p[1] = {{"enshrouded_000.dat", 18}};
         ka::IoCfg cfg{p, 1};
         void* q = invoke_live(reinterpret_cast<void*>(1), &cfg);
-        check(q == game.ok_queue && log_has('W', "--disable-ioring"),
-              "io_create.kfc_no_port: logs I/O ring warning when container did not join IOCP");
+        check(q == game.ok_queue && log_has('W', "--disable-ioring") && log_has('W', "did not join") && !log_has('W', "never saw") &&
+                  !log_has('W', "GetProcAddress"),
+              "io_create.kfc_no_port.opened: the I/O ring warning when the opened container did not join IOCP");
+        check(ka::g_reasserts == 1 && game.reasserts_seen == std::vector<int>{1}, "io_create.kfc_no_port: checked once, first");
+
+        g_logs.clear();
+        ka::g_reassert_found = ka::ImportCheck{};
+        ka::g_reassert_found.put_back = 1;
+        ka::g_reassert_found.get_proc_address_put_back = true;
+        (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
+        check(log_has('W', "--disable-ioring") &&
+                  log_has('W', "GetProcAddress put back over its hook in the game's imports (likely Ultimate ASI Loader)") &&
+                  log_has('W', "Load after Kiln and ShroudForge"),
+              "io_create.kfc_no_port.opened: GetProcAddress found put back is said too");
+        ka::g_reassert_found = ka::ImportCheck{};
+
+        g_logs.clear();
+        game.kiln_sees_open = false;
+        ka::g_reassert_found.foreign = 1;  // another DLL's function in the CreateFileW slot, left alone
+        (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
+        check(log_has('W', "Kiln never saw the game open its container (C:\\kiln\\data\\assets\\kiln-content.dat)") &&
+                  log_has('W', "another DLL (such as Ultimate ASI Loader) replaced Kiln's CreateFileW hook") &&
+                  log_has('W', "Turn on \"Load after Kiln and ShroudForge\" for that DLL") && log_has('W', "mods' models stay invisible"),
+              "io_create.kfc_no_port.never_opened: Kiln never saw the open: names the CreateFileW hook and the switch");
+        check(!log_has('W', "--disable-ioring") && !log_has('W', "I/O ring") && !log_has('W', "did not join"),
+              "io_create.kfc_no_port.never_opened: no I/O ring blame, no --disable-ioring advice");
+        // an open seen by an earlier queue does not count for this one
+        g_logs.clear();
+        ka::g_container_opens.store(5);
+        (void)invoke_live(reinterpret_cast<void*>(1), &cfg);
+        check(log_has('W', "Kiln never saw the game open its container") && !log_has('W', "--disable-ioring"),
+              "io_create.kfc_no_port.never_opened: only this queue's opens count");
+        ka::g_reassert_found = ka::ImportCheck{};
     }
 
     // 4. Fallback retry when AsyncIoCreate refuses Kiln's container: restores cfg, resets index, retries downstream of
@@ -232,6 +298,8 @@ int main() {
         g_logs.clear();
         game.orig_calls = game.cont_calls = game.reentries = 0;
         game.seen_paths.clear();
+        game.reasserts_seen.clear();
+        ka::g_reasserts = 0;
         game.fail_with_kiln_container = true;
         ka::g_container_index = 0xFFFF;
         ka::IoPath p[1] = {{"enshrouded_000.dat", 18}};
@@ -250,6 +318,8 @@ int main() {
                   game.seen_paths.size() == 2 && game.seen_paths[0].size() == 2 && game.seen_paths[1].size() == 1 &&
                   log_has('E', "refused Kiln's container"),
               "io_create.fallback_retry: restores cfg, resets index, retries downstream without re-entry, returns queue");
+        check(ka::g_reasserts == 1 && game.reasserts_seen == std::vector<int>{1, 1},
+              "io_create.reassert: checked once before the first call; the downstream retry does not check again");
         game.fail_with_kiln_container = false;
     }
 
@@ -319,20 +389,25 @@ int main() {
         ka::g_port.store(nullptr);
         ka::g_hidden = false;
         ka::g_decisions = 0;
+        ka::g_reasserts = 0;
+        game.reasserts_seen.clear();
         ka::IoPath p[2] = {{"enshrouded_000.dat", 18}, {"enshrouded_001.dat", 18}};
         ka::IoCfg cfg{p, 2};
         void* q = invoke_live(reinterpret_cast<void*>(1), &cfg);
         check(q == game.ok_queue && game.orig_calls == 1 && game.cont_calls == 0 && cfg.paths == p && cfg.count == 2 &&
                   ka::g_container_index == 0xFFFF && game.seen_paths.size() == 1 && game.seen_paths[0].size() == 2 &&
                   game.seen_paths[0][1] == "enshrouded_001.dat" && ka::g_decisions == 1 && !log_has('W', "I/O ring") &&
-                  log_has('I', "Kiln's left out") && ka::g_game_containers.size() == 2,
+                  log_has('I', "Kiln's left out") && ka::g_game_containers.size() == 2 && !log_has('W', "never saw"),
               "io_create.nothing_to_serve: the game's own queue, Kiln's container left out, no ring warning");
+        check(game.reasserts_seen == std::vector<int>{1},
+              "io_create.reassert: the game's own kfc queue gets Kiln's hooks back first too (they pass its files through)");
         // a queue of another kind (not the kfc containers) never asks for the decision
         ka::g_decisions = 0;
         ka::IoPath o[1] = {{"audio_bank.dat", 14}};
         ka::IoCfg ocfg{o, 1};
         (void)invoke_live(reinterpret_cast<void*>(1), &ocfg);
         check(ka::g_decisions == 0, "io_create.nothing_to_serve: another queue does not decide");
+        check(ka::g_reasserts == 1, "io_create.reassert: another queue does not check the import slots");
         ka::g_hidden = true;
     }
 
@@ -354,14 +429,18 @@ int main() {
         ka::disk::Container first_run(nullptr, "a"), missing(nullptr, "b"), failed(nullptr, "c"), overlap(nullptr, "d");
         ka::disk::active().store(&first_run);
         game.open_disk = true;
+        ka::g_reasserts = 0;
+        game.reasserts_seen.clear();
         void* q = invoke_live(reinterpret_cast<void*>(1), &cfg);
+        check(game.reasserts_seen == std::vector<int>{1},
+              "io_create.reassert: the disk queue gets Kiln's hooks back first (hk_CreateFileW shares the disk file)");
         check(q == game.ok_queue && game.seen_paths.size() == 1 && game.seen_paths[0].size() == 3 &&
                   game.seen_paths[0][2] == ka::g_disk_test_path && ka::g_container_index == 2 && cfg.paths == p && cfg.count == 2,
               "io_create.disk: the queue gets Kiln's disk file as #2, cfg restored");
         check(ka::queue_state == 1 && !log_has('E', "published before open"), "io_create.disk: admission follows the open");
         check(ka::g_disk_on.load() && ka::g_disk_path == ka::widen(ka::g_disk_test_path),
               "io_create.disk: hk_CreateFileW is armed for the disk file's path");
-        check(!log_has('W', "I/O ring") && !log_has('W', "did not join") && log_has('I', "on disk"),
+        check(!log_has('W', "I/O ring") && !log_has('W', "did not join") && !log_has('W', "never saw") && log_has('I', "on disk"),
               "io_create.disk: no completion-port warning (the ring reads the file itself)");
         // An earlier successful queue can still read the global map. A second KFC queue
         // cannot use a different index, even when it successfully opens a new handle.

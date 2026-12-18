@@ -29,6 +29,7 @@
 #include "assets.h"
 #include "container_disk.h"
 #include "game_functions/assets.g.h"
+#include "iat_reassert.h"
 #include "ioring_gate.h"
 #include "services/kiln_hooks.h"
 #include "vfx_preflight.h"
@@ -434,6 +435,10 @@ struct IoPath {
     size_t len;
 };
 extern std::atomic<HANDLE> g_port;  // below: the IOCP Kiln's container joined (hk_CreateIoCompletionPort)
+extern std::atomic<uint32_t> g_container_opens;  // below: the game's opens of Kiln's container hk_CreateFileW saw
+// Below: Kiln's hooks back into the game's import slots that another DLL put Windows' own functions back into
+// (iat_reassert.h). Run for the kfc queue just before the game makes it.
+ImportCheck reassert_content_imports();
 extern std::atomic<bool> g_disk_on;      // below: this start's disk container (hk_CreateFileW lets the game share it)
 extern std::wstring g_disk_path;
 extern std::atomic<HANDLE> g_disk_open;  // the game's open of it
@@ -459,6 +464,11 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
         (void)ev.call_original();
         return;
     }
+    // The game opens its containers, Kiln's among them, and looks up the I/O ring API inside the call below, through the
+    // import slots Kiln hooked at boot. A DLL that put Windows' own functions back into them since then (Ultimate ASI
+    // Loader, loaded before Kiln) gets Kiln's hooks back first; every way this queue is made below needs them.
+    const ImportCheck imports = reassert_content_imports();
+    const uint32_t opens_before = g_container_opens.load(std::memory_order_relaxed);
     std::vector<std::string> containers;
     for (uint64_t i = 0; i < cfg->count; ++i) {
         if (cfg->paths[i].ptr) containers.emplace_back(cfg->paths[i].ptr, cfg->paths[i].len);
@@ -558,14 +568,32 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     }
     LOGI("assets: async IO queue %p: %llu game container(s) + Kiln's as #%u (%s%s)", q,
          static_cast<unsigned long long>(old_count), static_cast<unsigned>(old_count), kiln_path.c_str(), disk ? ", on disk" : "");
-    if (disk) return;
+    if (disk || g_port.load()) return;
+    // The game opens every container, Kiln's among them, through its CreateFileW import while it makes the queue (on the
+    // ReadFile + IOCP queue and on the I/O ring alike). Kiln never saw one of this queue's opens: the import went past
+    // Kiln's hook (another DLL's own function in the slot, which reassert_content_imports leaves alone), so nothing about
+    // the I/O ring can be said, and the game reads Kiln's empty file itself.
+    if (g_container_opens.load(std::memory_order_relaxed) == opens_before) {
+        LOGW("assets: Kiln never saw the game open its container (%s) while the game made its async IO queue: another DLL "
+             "(such as Ultimate ASI Loader) replaced Kiln's CreateFileW hook in the game's imports, so the blobs Kiln serves "
+             "(mods' models, materials, VFX) cannot be read and mods' models stay invisible. Turn on \"Load after Kiln and "
+             "ShroudForge\" for that DLL (the profile's Native and DLLs page) so it loads after Kiln and keeps Kiln's hooks.",
+             kiln_path.c_str());
+        return;
+    }
     // The game's ReadFile + IOCP queue joins every container to its port while it makes the queue (the line above follows
-    // "joined the IO completion port"). A queue that joined none reads the containers some other way (the I/O ring:
-    // ioring_gate.h), and Kiln answers none of those reads: every blob it serves reads as the end of an empty file.
-    if (!g_port.load())
-        LOGW("assets: Kiln's container did not join the async IO queue's completion port: the game reads it another way (the "
-             "Windows 11 I/O ring?), so the blobs Kiln serves (mods' models, materials, VFX) cannot be read; the game's "
-             "--disable-ioring launch option makes it use the queue Kiln serves");
+    // "joined the IO completion port"). A queue that opened Kiln's container and joined none reads the containers some
+    // other way (the I/O ring: ioring_gate.h), and Kiln answers none of those reads: every blob it serves reads as the end
+    // of an empty file. The game looks the ring up through its GetProcAddress import: one put back over Kiln's hook (and
+    // hooked again only just now) may have answered it.
+    LOGW("assets: Kiln's container did not join the async IO queue's completion port: the game reads it another way (the "
+         "Windows 11 I/O ring?), so the blobs Kiln serves (mods' models, materials, VFX) cannot be read; the game's "
+         "--disable-ioring launch option makes it use the queue Kiln serves%s",
+         imports.get_proc_address_put_back
+             ? ". Kiln also found Windows' own GetProcAddress put back over its hook in the game's imports (likely Ultimate "
+               "ASI Loader) and hooked it again only just before this queue: if the game looked up the I/O ring before "
+               "then, turn on \"Load after Kiln and ShroudForge\" for that DLL"
+             : "");
 }
 
 // IAT hooks: only the one file handle of Kiln's container is answered; everything else passes through.
@@ -579,6 +607,13 @@ CreateIoCompletionPortFn g_CreateIoCompletionPort = nullptr;
 ReadFileFn g_ReadFile = nullptr;
 CloseHandleFn g_CloseHandle = nullptr;
 GetProcAddressFn g_GetProcAddress = nullptr;
+// kernel32's own exports as Kiln looked them up itself (install_content_hooks): what an import slot holds when another
+// DLL put Windows' function back over Kiln's hook (reassert_content_imports, iat_reassert.h).
+CreateFileWFn g_sys_CreateFileW = nullptr;
+CreateIoCompletionPortFn g_sys_CreateIoCompletionPort = nullptr;
+ReadFileFn g_sys_ReadFile = nullptr;
+CloseHandleFn g_sys_CloseHandle = nullptr;
+GetProcAddressFn g_sys_GetProcAddress = nullptr;
 std::atomic<uint32_t> g_ioring_refused{0};
 bool g_close_hook = false;
 bool g_ioring_gate = false;  // the GetProcAddress slot is hk_GetProcAddress's (install_content_hooks)
@@ -626,6 +661,9 @@ std::atomic<uint32_t> g_disk_opens{0};
 // The game's open handles of Kiln's container that have not joined a completion port (yet): candidates, never answered.
 constexpr size_t kOpenSlots = 8;
 std::atomic<HANDLE> g_opened[kOpenSlots] = {};
+// Every open of Kiln's container hk_CreateFileW saw. None while the game made its async IO queue: the game's CreateFileW
+// import went past Kiln's hook (on_io_create_override says so).
+std::atomic<uint32_t> g_container_opens{0};
 
 // hk_CloseHandle runs this for every handle the game closes, on any thread: a plain read first, so a handle that is no
 // candidate costs no locked write to the slots' shared cache line (a failed compare-exchange still takes the line).
@@ -667,6 +705,7 @@ HANDLE WINAPI hk_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY
     }
     HANDLE h = g_CreateFileW(name, access, share, sa, disp, flags, tmpl);
     if (h && h != INVALID_HANDLE_VALUE && same_path(name, g_container_path)) {
+        g_container_opens.fetch_add(1, std::memory_order_relaxed);
         bool kept = false;
         for (auto& s : g_opened) {
             HANDLE none = nullptr;
@@ -779,8 +818,10 @@ BOOL WINAPI hk_ReadFile(HANDLE h, LPVOID buf, DWORD n, LPDWORD done, LPOVERLAPPE
     return TRUE;
 }
 
-// Same technique as kiln.ui's input.cpp (patch_iat): swaps one import slot of the game exe.
-void* patch_iat(const char* dll, const char* name, void* hook) {
+// Same technique as kiln.ui's input.cpp (patch_iat), in two steps so reassert_content_imports can read a slot before it
+// writes one: find_iat_slot finds the game exe's import slot of dll!name (by name; ordinals are skipped), write_iat_slot
+// writes it.
+ULONGLONG* find_iat_slot(const char* dll, const char* name) {
     auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
     auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
     auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
@@ -794,16 +835,97 @@ void* patch_iat(const char* dll, const char* name, void* hook) {
         for (; names->u1.AddressOfData; ++names, ++slots) {
             if (IMAGE_SNAP_BY_ORDINAL64(names->u1.Ordinal)) continue;
             auto* ibn = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + names->u1.AddressOfData);
-            if (std::strcmp(reinterpret_cast<const char*>(ibn->Name), name) != 0) continue;
-            DWORD old = 0;
-            if (!VirtualProtect(&slots->u1.Function, sizeof(void*), PAGE_READWRITE, &old)) return nullptr;
-            void* prev = reinterpret_cast<void*>(slots->u1.Function);
-            slots->u1.Function = reinterpret_cast<ULONGLONG>(hook);
-            VirtualProtect(&slots->u1.Function, sizeof(void*), old, &old);
-            return prev;
+            if (std::strcmp(reinterpret_cast<const char*>(ibn->Name), name) == 0) return &slots->u1.Function;
         }
     }
     return nullptr;
+}
+
+// What an import slot holds now (another thread or DLL may write it at any time: read once).
+const void* read_iat_slot(const ULONGLONG* slot) {
+    return reinterpret_cast<const void*>(*static_cast<const volatile ULONGLONG*>(slot));
+}
+
+// Writes `value` into an import slot; returns what it held, or nullptr when Windows refused the write.
+void* write_iat_slot(ULONGLONG* slot, void* value) {
+    DWORD old = 0;
+    if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old)) return nullptr;
+    void* prev = reinterpret_cast<void*>(*slot);
+    *slot = reinterpret_cast<ULONGLONG>(value);
+    VirtualProtect(slot, sizeof(void*), old, &old);
+    return prev;
+}
+
+// Swaps one import slot of the game exe: what it held, or nullptr (no such slot, or not writable).
+void* patch_iat(const char* dll, const char* name, void* hook) {
+    ULONGLONG* slot = find_iat_slot(dll, name);
+    return slot ? write_iat_slot(slot, hook) : nullptr;
+}
+
+// "<module>+0x<offset>" for an address in a loaded module (another DLL's hook), else the bare address. For kiln.log.
+std::string where_is(const void* p) {
+    char b[400];
+    HMODULE m = nullptr;
+    wchar_t path[MAX_PATH] = {};
+    if (p && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                static_cast<LPCWSTR>(p), &m) &&
+        m && GetModuleFileNameW(m, path, MAX_PATH)) {
+        const wchar_t* file = path;
+        for (const wchar_t* c = path; *c; ++c)
+            if (*c == L'\\' || *c == L'/') file = c + 1;
+        std::snprintf(b, sizeof b, "%s+0x%llx", narrow(file).c_str(),
+                      static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(m)));
+    } else {
+        std::snprintf(b, sizeof b, "%p", p);
+    }
+    return b;
+}
+
+// One import slot Kiln hooked at boot, checked and hooked again when it was put back (iat_reassert.h reassert_slot).
+template <class Fn>
+void reassert_import(const char* name, Fn hook, Fn system_export, Fn* next, ImportCheck* out, std::string* put_back) {
+    ULONGLONG* slot = system_export ? find_iat_slot("KERNEL32.dll", name) : nullptr;
+    if (!slot) return;  // install_content_hooks found none either
+    const void* value = read_iat_slot(slot);
+    const SlotResult r = reassert_slot(value, hook, system_export, next, [slot](void* v) { return write_iat_slot(slot, v) != nullptr; });
+    if (r.state == SlotState::Ours) return;
+    if (r.state == SlotState::Foreign) {
+        ++out->foreign;
+        LOGW("assets: the game's %s import slot holds %s, neither Kiln's hook nor Windows' own function: another DLL hooked it. "
+             "Kiln leaves it as it is (that DLL may call on to Kiln's hook; if it does not, the next lines say what broke)",
+             name, where_is(value).c_str());
+        return;
+    }
+    ++out->put_back;
+    if (!r.written) ++out->failed;
+    if (std::strcmp(name, "GetProcAddress") == 0) out->get_proc_address_put_back = true;
+    *put_back += std::string(put_back->empty() ? "" : ", ") + name + (r.written ? "" : " (the slot refused Kiln's write)");
+}
+
+// The five import slots install_content_hooks hooked (CloseHandle and GetProcAddress where it found them), each checked
+// once just before the game makes its kfc async IO queue (on_io_create_override), which opens the containers and looks
+// up the I/O ring through them. Ultimate ASI Loader loaded before Kiln hooks some of these slots and later writes back
+// what it saved there, Windows' own function, over Kiln's hook: put back, Kiln's hook goes in again (iat_reassert.h).
+// Another DLL's function in a slot stays. One warning for what was put back, one per slot left to another DLL.
+ImportCheck reassert_content_imports() {
+    ImportCheck out;
+    if (!g_content_on) return out;
+    std::string put_back;
+    reassert_import<CreateFileWFn>("CreateFileW", &hk_CreateFileW, g_sys_CreateFileW, &g_CreateFileW, &out, &put_back);
+    reassert_import<CreateIoCompletionPortFn>("CreateIoCompletionPort", &hk_CreateIoCompletionPort, g_sys_CreateIoCompletionPort,
+                                              &g_CreateIoCompletionPort, &out, &put_back);
+    reassert_import<ReadFileFn>("ReadFile", &hk_ReadFile, g_sys_ReadFile, &g_ReadFile, &out, &put_back);
+    if (g_close_hook)
+        reassert_import<CloseHandleFn>("CloseHandle", &hk_CloseHandle, g_sys_CloseHandle, &g_CloseHandle, &out, &put_back);
+    if (g_ioring_gate)
+        reassert_import<GetProcAddressFn>("GetProcAddress", &hk_GetProcAddress, g_sys_GetProcAddress, &g_GetProcAddress, &out,
+                                          &put_back);
+    if (out.put_back)
+        LOGW("assets: another DLL put Windows' own %s back into the game's imports over Kiln's hooks (likely Ultimate ASI "
+             "Loader, loaded before Kiln); Kiln put its hooks back%s before the game made its async IO queue. Turning on "
+             "\"Load after Kiln and ShroudForge\" for that DLL keeps Kiln's hooks in place from the start",
+             put_back.c_str(), out.failed ? " where the slot let it" : "");
+    return out;
 }
 
 // ---- UI icons ---------------------------------------------------------------------------------------------------
@@ -1216,9 +1338,10 @@ bool install_content_hooks(std::string* why) {
     }
     if (ok) {
         HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
-        g_CreateFileW = reinterpret_cast<CreateFileWFn>(GetProcAddress(k32, "CreateFileW"));
-        g_CreateIoCompletionPort = reinterpret_cast<CreateIoCompletionPortFn>(GetProcAddress(k32, "CreateIoCompletionPort"));
-        g_ReadFile = reinterpret_cast<ReadFileFn>(GetProcAddress(k32, "ReadFile"));
+        g_CreateFileW = g_sys_CreateFileW = reinterpret_cast<CreateFileWFn>(GetProcAddress(k32, "CreateFileW"));
+        g_CreateIoCompletionPort = g_sys_CreateIoCompletionPort =
+            reinterpret_cast<CreateIoCompletionPortFn>(GetProcAddress(k32, "CreateIoCompletionPort"));
+        g_ReadFile = g_sys_ReadFile = reinterpret_cast<ReadFileFn>(GetProcAddress(k32, "ReadFile"));
         void* a = patch_iat("KERNEL32.dll", "CreateFileW", reinterpret_cast<void*>(&hk_CreateFileW));
         void* b = patch_iat("KERNEL32.dll", "CreateIoCompletionPort", reinterpret_cast<void*>(&hk_CreateIoCompletionPort));
         void* c = patch_iat("KERNEL32.dll", "ReadFile", reinterpret_cast<void*>(&hk_ReadFile));
@@ -1231,7 +1354,8 @@ bool install_content_hooks(std::string* why) {
     if (ok) {
         // So a closed container handle is forgotten before its value is reused (hk_CloseHandle). Without this slot Kiln
         // still answers only the handle that joined the port.
-        g_CloseHandle = reinterpret_cast<CloseHandleFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CloseHandle"));
+        g_CloseHandle = g_sys_CloseHandle =
+            reinterpret_cast<CloseHandleFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CloseHandle"));
         void* e = g_CloseHandle ? patch_iat("KERNEL32.dll", "CloseHandle", reinterpret_cast<void*>(&hk_CloseHandle)) : nullptr;
         g_close_hook = e != nullptr;
         if (e)
@@ -1253,7 +1377,8 @@ bool install_content_hooks(std::string* why) {
     // lookups fail, so it reads through the three imports above (KR-KZRX). Without this slot the content path still runs;
     // Windows 11 then reads Kiln's container through the ring, which hk_io_create says.
     if (ok) {
-        g_GetProcAddress = reinterpret_cast<GetProcAddressFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetProcAddress"));
+        g_GetProcAddress = g_sys_GetProcAddress =
+            reinterpret_cast<GetProcAddressFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetProcAddress"));
         void* d = g_GetProcAddress ? patch_iat("KERNEL32.dll", "GetProcAddress", reinterpret_cast<void*>(&hk_GetProcAddress)) : nullptr;
         if (d) {
             g_GetProcAddress = reinterpret_cast<GetProcAddressFn>(d);

@@ -390,6 +390,36 @@ void late_limit_cases() {
     oc = outcome_of(late_rule("nothing.dll"), {plain}, facts, ctx);
     check(!oc.applied && oc.note.find("no chain entry named nothing.dll") != std::string::npos, "late rule, no such entry");
 
+    // 0.2.0-dev.33.13: the shipped ultimate-asi-loader-after-kiln names Ultimate ASI Loader by engine (its export), whatever
+    // the launcher chained it as ([chain] or [profile]): a late UAL row is applied, an early one is the launcher's to move,
+    // a start without one has nothing to move. Never "only a chain entry can load late" (before: every start with UAL
+    // logged that warning for a rule the launcher had applied).
+    {
+        const json ual_m = {{"engine", "ultimate-asi-loader"}};
+        const Rule ual_rule = one_rule({{"id", "ual-late"}, {"when", json::array({ual_m})}, {"action", "late"}, {"subject", ual_m}, {"message", "m"}});
+        check(ual_rule.action == "late" && ual_rule.subject.kind == Matcher::Kind::Engine, "late rule by engine: read");
+        ChainRow ual_chain = late_row("xinput9_1_0.dll");
+        ual_chain.engine = "ultimate-asi-loader";
+        ChainRow ual_profile = late_row("xinput9_1_0.dll", "profile");
+        ual_profile.engine = "ultimate-asi-loader";
+        ChainRow ual_early = row("dinput8.dll", "loaded");
+        ual_early.engine = "ultimate-asi-loader";
+        oc = outcome_of(ual_rule, {plain, ual_chain}, facts, ctx);
+        check(oc.applied && oc.note == "xinput9_1_0.dll already loads late", "late rule by engine, a late [chain] UAL: applied: " + oc.note);
+        oc = outcome_of(ual_rule, {plain, ual_profile}, facts, ctx);
+        check(oc.applied && oc.note == "xinput9_1_0.dll already loads late", "late rule by engine, a late [profile] UAL: applied: " + oc.note);
+        oc = outcome_of(ual_rule, {plain, ual_early}, facts, ctx);
+        check(!oc.applied && oc.note == "rule ual-late asks dinput8.dll to load late; apply it in the launcher",
+              "late rule by engine, an early UAL: the launcher's to move: " + oc.note);
+        oc = outcome_of(ual_rule, {plain}, facts, ctx);
+        check(!oc.applied && oc.note == "no chain entry of this start is engine ultimate-asi-loader; nothing to move",
+              "late rule by engine, no UAL row: nothing to move: " + oc.note);
+        const Rule by_symbol = one_rule({{"id", "sym-late"}, {"action", "late"}, {"subject", {{"symbol", "chat/ChatLogAdd"}}}, {"message", "m"}});
+        oc = outcome_of(by_symbol, {plain}, facts, ctx);
+        check(!oc.applied && oc.note == "only a chain entry can load late, not symbol chat/ChatLogAdd; nothing was changed",
+              "late rule by symbol: names no chain entry: " + oc.note);
+    }
+
     // disable of a mod the profile lists: applied when the DLL was not running, not when the proxy had loaded it
     json off = {{"format", 1}, {"rules", json::array({{{"id", "off1"}, {"action", "disable"}, {"subject", {{"mod", "native:fps"}}}, {"message", "clash"}}})}};
     const Rule disable = parse_rules(off.dump(), "test").rules.at(0);

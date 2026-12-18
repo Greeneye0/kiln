@@ -1076,6 +1076,17 @@ fn profile_entry(id: &str, path: &str) -> PlanEntry {
     PlanEntry { path: path.to_string(), file: file_name(path).to_string(), section: Section::Profile, engine: None, mod_id: Some(id.to_string()) }
 }
 
+/// A [profile] entry of `install`. One whose DLL is Ultimate ASI Loader (the synthetic game-folder line, or a dllmain
+/// native that is UAL) names that engine, so engine rules select it as they select a [chain] one (the shipped
+/// `ultimate-asi-loader-after-kiln` and `auto-loot-plus-before-ultimate-asi-loader`). Only UAL: kiln-core names no other
+/// engine for a chain row, and a native that merely looks like another proxy is no loader of that engine here.
+fn profile_entry_in(install: &GameInstall, id: &str, path: &str) -> PlanEntry {
+    let ual = crate::engines::info(crate::engines::Engine::UltimateAsiLoader).word;
+    let mut entry = profile_entry(id, path);
+    entry.engine = entry_host_path(install, path).and_then(|h| engine_word_of(&h)).filter(|w| w == ual);
+    entry
+}
+
 /// The chain.ini plan of a profile in an install. `profile_dlls`: (native mod id, game-side DLL path) of its enabled
 /// dllmain natives (profile.rs computes them from the rendered profile). Reads chain.ini, the proxies next to the
 /// game, the last hooks.json and both rule files; never fails on a broken one (rule_errors says so). What it read of
@@ -1087,14 +1098,7 @@ pub fn plan(dirs: &DataDirs, profile: &Profile, install: &GameInstall, profile_d
     };
     let ini = chain::parse(text.as_bytes());
     let mut entries: Vec<PlanEntry> = chain_paths(&ini, &text).into_iter().map(|p| chain_entry(install, p)).collect();
-    entries.extend(profile_dlls.iter().map(|(id, p)| {
-        let mut entry = profile_entry(id, p);
-        // The synthetic game-folder UAL entry must be selectable by engine ordering rules too.
-        if p.eq_ignore_ascii_case(crate::game_files::UAL_CHAIN_LINE) {
-            entry.engine = entry_host_path(install, p).and_then(|h| engine_word_of(&h));
-        }
-        entry
-    }));
+    entries.extend(profile_dlls.iter().map(|(id, p)| profile_entry_in(install, id, p)));
 
     let mut facts = Facts::default();
     facts.add_engine("kiln");
@@ -1500,7 +1504,7 @@ pub fn find_entry(dirs: &DataDirs, profile: &Profile, install: &GameInstall, pat
     let (dlls, _) = profile_dlls(dirs, profile, install)?;
     dlls.iter()
         .find(|(_, p)| p.eq_ignore_ascii_case(path))
-        .map(|(id, p)| profile_entry(id, p))
+        .map(|(id, p)| profile_entry_in(install, id, p))
         .ok_or_else(|| Error::not_found(format!("{path} is not in this profile's chain")))
 }
 
@@ -2159,6 +2163,10 @@ mod tests {
     const UAL: &str = "..\\xinput9_1_0.dll";
     const ALP: &str = "Z:\\lib\\native\\auto-loot-plus\\0.0.0+5a9a5282\\dinput8.dll";
     const ALP_RULE: &str = "auto-loot-plus-before-ultimate-asi-loader";
+    // 0.2.0-dev.33.13 (cooked mod models invisible): UAL loaded before Kiln hooks the game's CreateFileW and GetProcAddress
+    // imports too, and later writes back what it saved there, Windows' own functions, over Kiln's hooks (kiln.assets then
+    // never sees the game open its content container). The shipped rule loads UAL late wherever it is chained.
+    const UAL_RULE: &str = "ultimate-asi-loader-after-kiln";
 
     fn shipped_rules() -> Vec<u8> {
         std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/core/compat-rules.json")).unwrap()
@@ -2241,6 +2249,97 @@ mod tests {
         }
     }
 
+    /// UAL alone in [chain] (where Kiln's installer chains it, as `..\xinput9_1_0.dll`): the shipped rule loads it late
+    /// whatever its switch says, marks the line it writes as its own (the player's own line stays the player's), shows on
+    /// the profile page as the rule's, and the next activation writes nothing.
+    #[test]
+    fn the_shipped_rule_loads_a_chain_ual_late_whatever_its_switch_says() {
+        for ual_late in [false, true] {
+            let (t, dirs, install) = alp_game(&format!("ual-late-chain-{ual_late}"), true, false, ual_late, false);
+            let p = alp_profile(&dirs, false, false);
+            let (pl, text) = activate_plan(&dirs, &p, &install, false);
+            let ctx = format!("UAL's switch {ual_late}:\n{text}\n{:?}", pl.rule_errors);
+            assert!(pl.rule_errors.is_empty(), "{ctx}");
+            let r = pl.rules.iter().find(|r| r.id == UAL_RULE).unwrap_or_else(|| panic!("{ctx}"));
+            assert!(r.fired && r.applied && r.action == RuleAction::Late && r.source == RuleSource::Kiln && r.targets == [UAL]
+                && r.message.contains("Ultimate ASI Loader loads after Kiln"), "{r:?}");
+            let ini = chain::parse(text.as_bytes());
+            assert_eq!((paths(&ini.chain), paths(&ini.profile), paths(&ini.late)), (vec![UAL], vec![], vec![UAL]), "{ctx}");
+            let want: Vec<(String, String)> = if ual_late { Vec::new() } else { vec![(UAL_RULE.into(), UAL.into())] };
+            assert_eq!(chain::rule_late_entries(&text), want, "{ctx}");
+            let again = plan(&dirs, &p, &install, &[]);
+            assert!(chain::plan_is_current(&text, &again.chain), "{ctx}");
+            assert!(!chain::write_profile_plan(&install.path, &again.chain).unwrap(), "{ctx}");
+            let v = view(&dirs, &p, &install).unwrap();
+            let row = v.entries.iter().find(|e| e.entry.path == UAL).unwrap_or_else(|| panic!("{ctx}"));
+            assert_eq!((row.entry.section, row.late, row.late_by.as_deref(), row.entry.engine.as_deref()),
+                (Section::Chain, true, Some("rule:ultimate-asi-loader-after-kiln"), Some("ultimate-asi-loader")), "{ctx}");
+            drop(t);
+        }
+    }
+
+    /// UAL as a [profile] entry: Kiln's own line for a profile's `.asi` packages (the game folder's xinput9_1_0.dll,
+    /// game_files::ual_chain_entry) and a dllmain native whose DLL is UAL (any name, any folder). The shipped rule loads
+    /// it late too; the profile's own late switch on writes the same [late] line as the profile's. A [profile] DLL that
+    /// only names UAL in its text is no UAL and stays early.
+    #[test]
+    fn the_shipped_rule_loads_a_profile_ual_late_whatever_its_switch_says() {
+        let ual_dll = crate::pe::build_test_dll(&["DirectInput8Create", "IsUltimateASILoader"], b"");
+        for (shape, profile_late) in [("synthetic", false), ("synthetic", true), ("native", false), ("native", true)] {
+            let (t, dirs, install) = scratch_absolute_install(&format!("ual-late-profile-{shape}-{profile_late}"));
+            let (id, path) = if shape == "synthetic" {
+                std::fs::write(install.path.join("xinput9_1_0.dll"), &ual_dll).unwrap();
+                ("asi-pack".to_string(), crate::game_files::UAL_CHAIN_LINE.to_string())
+            } else {
+                let lib = t.0.join("lib/native/ual/1.0.0+abc");
+                std::fs::create_dir_all(&lib).unwrap();
+                std::fs::write(lib.join("dinput8.dll"), &ual_dll).unwrap();
+                ("ual".to_string(), crate::winpath::to_game(&lib.join("dinput8.dll"), &install).unwrap())
+            };
+            std::fs::write(install.path.join("kiln/chain.ini"), "[chain]\r\n").unwrap();
+            std::fs::write(install.path.join(SHIPPED_RULES), shipped_rules()).unwrap();
+            let mut p = crate::profile::create(&dirs, "Asi", None).unwrap();
+            if profile_late {
+                p.late.push(id.clone());
+            }
+            let dlls = vec![(id.clone(), path.clone())];
+            let pl = plan(&dirs, &p, &install, &dlls);
+            let ctx = format!("{shape}, the profile's switch {profile_late}: {path}\n{:?}", pl.rule_errors);
+            assert!(pl.rule_errors.is_empty(), "{ctx}");
+            assert_eq!((pl.entries.len(), pl.entries[0].section, pl.entries[0].engine.as_deref()),
+                (1, Section::Profile, Some("ultimate-asi-loader")), "{ctx}");
+            let r = pl.rules.iter().find(|r| r.id == UAL_RULE).unwrap_or_else(|| panic!("{ctx}"));
+            assert!(r.fired && r.applied && r.targets == [path.clone()], "{r:?}");
+            if profile_late {
+                assert!(pl.chain.profile_late == [path.clone()] && pl.chain.rule_late.is_empty(), "{ctx}: {:?}", pl.chain);
+            } else {
+                assert!(pl.chain.profile_late.is_empty() && pl.chain.rule_late == [(UAL_RULE.to_string(), path.clone())], "{ctx}: {:?}", pl.chain);
+            }
+            chain::write_profile_plan(&install.path, &pl.chain).unwrap();
+            let text = chain::read_raw(&install.path).unwrap();
+            let ini = chain::parse(text.as_bytes());
+            assert_eq!((paths(&ini.profile), paths(&ini.late)), (vec![path.as_str()], vec![path.as_str()]), "{ctx}\n{text}");
+            let want: Vec<(String, String)> = if profile_late { Vec::new() } else { vec![(UAL_RULE.into(), path.clone())] };
+            assert_eq!(chain::rule_late_entries(&text), want, "{ctx}\n{text}");
+            let again = plan(&dirs, &p, &install, &dlls);
+            assert!(chain::plan_is_current(&text, &again.chain), "{ctx}\n{text}");
+            assert!(!chain::write_profile_plan(&install.path, &again.chain).unwrap(), "{ctx}\n{text}");
+            drop(t);
+        }
+        // a native that only names UAL in its text (a client looking UAL up) is not UAL: the rule does not fire
+        let (t, dirs, install) = scratch_absolute_install("ual-late-profile-text");
+        let lib = t.0.join("lib/native/other/1.0.0");
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(lib.join("dinput8.dll"), crate::pe::build_test_dll(&["DirectInput8Create"], b"looks up IsUltimateASILoader")).unwrap();
+        std::fs::write(install.path.join("kiln/chain.ini"), "[chain]\r\n").unwrap();
+        std::fs::write(install.path.join(SHIPPED_RULES), shipped_rules()).unwrap();
+        let p = crate::profile::create(&dirs, "Other", None).unwrap();
+        let path = crate::winpath::to_game(&lib.join("dinput8.dll"), &install).unwrap();
+        let pl = plan(&dirs, &p, &install, &[("other".to_string(), path)]);
+        assert!(pl.entries[0].engine.is_none() && pl.rules.iter().all(|r| !r.fired) && pl.chain.rule_late.is_empty(), "{pl:?}");
+        drop(t);
+    }
+
     #[test]
     fn an_inactive_shipped_rule_has_the_same_chain_bytes_as_no_rule_file() {
         for (ual, alp) in [(false, false), (true, false), (false, true)] {
@@ -2274,14 +2373,17 @@ mod tests {
     }
 
     #[test]
-    fn only_ual_or_only_alp_changes_nothing() {
-        // UAL without ALP: the rule does not fire, UAL loads where the player put it
+    fn only_ual_or_only_alp_changes_nothing_but_ual_s_own_rule() {
+        // UAL without ALP: the ALP rule does not fire; since 0.2.0-dev.33.13 UAL's own rule loads it late either way
         for ual_late in [false, true] {
             let (t, dirs, install) = alp_game(&format!("ual-only-{ual_late}"), true, false, ual_late, false);
             let (pl, text) = activate_plan(&dirs, &alp_profile(&dirs, false, false), &install, false);
-            assert!(pl.rule_errors.is_empty() && pl.rules.iter().all(|r| !r.fired), "{pl:?}");
-            assert_eq!(paths(&chain::parse(text.as_bytes()).late), if ual_late { vec![UAL] } else { vec![] }, "{text}");
-            assert!(!text.contains("kiln rule"), "{text}");
+            let fired: Vec<&str> = pl.rules.iter().filter(|r| r.fired).map(|r| r.id.as_str()).collect();
+            assert!(pl.rule_errors.is_empty() && fired == [UAL_RULE], "{pl:?}");
+            assert_eq!(paths(&chain::parse(text.as_bytes()).late), [UAL], "{text}");
+            let want: Vec<(String, String)> = if ual_late { Vec::new() } else { vec![(UAL_RULE.into(), UAL.into())] };
+            assert_eq!(chain::rule_late_entries(&text), want, "{text}");
+            assert!(!text.contains(ALP_RULE), "{text}");
             drop(t);
         }
         // ALP without UAL: its own switch counts
@@ -2295,8 +2397,8 @@ mod tests {
         }
     }
 
-    /// Without the shipped rule (an older runtime's game folder), or with the player's own rule of that id switching it
-    /// off (the documented way: the same id and a `when` that never holds), the switches decide as before dev.29.
+    /// Without the shipped rules (an older runtime's game folder), or with the player's own rules of their ids switching
+    /// them off (the documented way: the same id and a `when` that never holds), the switches decide as before dev.29.
     #[test]
     fn without_the_rule_the_switches_decide_as_before() {
         for case in ["no shipped file", "switched off by the player"] {
@@ -2307,7 +2409,8 @@ mod tests {
             } else {
                 let cfg = dirs.profile(&p.id).join("config");
                 std::fs::create_dir_all(&cfg).unwrap();
-                std::fs::write(cfg.join(RULES_FILE), format!(r#"{{"format":1,"rules":[{{"id":"{ALP_RULE}","when":[{{"module":"never-there.dll"}}],"action":"warn"}}]}}"#)).unwrap();
+                let off = |id: &str| format!(r#"{{"id":"{id}","when":[{{"module":"never-there.dll"}}],"action":"warn"}}"#);
+                std::fs::write(cfg.join(RULES_FILE), format!(r#"{{"format":1,"rules":[{},{}]}}"#, off(ALP_RULE), off(UAL_RULE))).unwrap();
             }
             let (pl, text) = activate_plan(&dirs, &p, &install, true);
             assert!(pl.rule_errors.is_empty(), "{case}: {:?}", pl.rule_errors);
@@ -2317,8 +2420,9 @@ mod tests {
         }
     }
 
-    /// Switching profiles: a profile without ALP takes the rule's [late] line away again (as every rule line), and the
-    /// profile with ALP puts it back; ALP's own switch comes back with the rule gone.
+    /// Switching profiles: a profile without ALP takes the ALP rule's [late] line away again (as every rule line; UAL's own
+    /// rule keeps UAL late, 0.2.0-dev.33.13), and the profile with ALP puts it back; ALP's own switch comes back with the
+    /// rules gone.
     #[test]
     fn switching_profiles_cleans_up_the_rules_lines() {
         let (t, dirs, install) = alp_game("alp-switch", true, true, false, true);
@@ -2328,7 +2432,8 @@ mod tests {
         let without = alp_profile(&dirs, false, false);
         let (_, text) = activate_plan(&dirs, &without, &install, false);
         let ini = chain::parse(text.as_bytes());
-        assert!(ini.late.is_empty() && ini.profile.is_empty() && !text.contains("kiln rule"), "{text}");
+        assert!(paths(&ini.late) == [UAL] && ini.profile.is_empty() && !text.contains(ALP_RULE), "{text}");
+        assert_eq!(chain::rule_late_entries(&text), [(UAL_RULE.to_string(), UAL.to_string())], "{text}");
         let (_, text) = activate_plan(&dirs, &with, &install, true);
         assert_eq!(paths(&chain::parse(text.as_bytes()).late), [UAL], "{text}");
         // the shipped rule gone (an older runtime): ALP's own late switch is back

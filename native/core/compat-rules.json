@@ -20,6 +20,15 @@
       "message": "Ultimate ASI Loader loads after Kiln so that Auto Loot Plus can hook the game first; Auto Loot Plus's F8 menu needs that."
     },
     {
+      "id": "ultimate-asi-loader-after-kiln",
+      "when": [
+        { "engine": "ultimate-asi-loader" }
+      ],
+      "action": "late",
+      "subject": { "engine": "ultimate-asi-loader" },
+      "message": "Ultimate ASI Loader loads after Kiln and ShroudForge. Loaded before Kiln, it puts Windows' own functions back into the game's imports over Kiln's hooks, and the models, materials and effects Kiln serves for mods stay invisible."
+    },
+    {
       "id": "auto-loot-plus-beside-kiln-auto-loot",
       "when": [
         { "mod": "native:auto-loot-plus" },

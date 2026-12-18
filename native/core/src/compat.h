@@ -7,6 +7,7 @@
 //    profile (apply_early); `late` and `disable` of chain entries belong to the launcher (it writes chain.ini) and are
 //    reported as not applied. A `disable` of a dllmain native mod the proxy loaded already is not applied either (its DLL
 //    runs); a `late` of EMF's loader, or of a DLL another loader started first, is not applied (it cannot be deferred).
+//    A `late` names its rows by module, or (0.2.0-dev.33.13) by engine or mod as a `before` does.
 //    A `before` (dev.29: the launcher loads the target late and keeps the subject early) is reported as applied when the
 //    rows show that order.
 #pragma once
