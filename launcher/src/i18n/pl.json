@@ -4352,6 +4352,7 @@
         "heldText": "Pozostaje zatrzymany, także gdy jego kontener się zrestartuje, dopóki ktoś go nie uruchomi.",
         "game": "Gra",
         "gameUp": "Działa, build {build}, online: {players}",
+        "gameUpNoCount": "Działa, build {build}",
         "gameDown": "Nie działa",
         "kiln": "Kiln",
         "image": "Obraz",

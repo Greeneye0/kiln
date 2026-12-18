@@ -7,11 +7,12 @@
 // port's own rules), and the failures said in plain words.
 import { expect, test } from "bun:test";
 import {
-  COUNTDOWNS, FULL_RETRY_S, LOG_LINES, MIN_PASSWORD, auditArgsText, auditNewestFirst, blankControlForm, can, controlFormProblems, controlSpecOf, formOfControl, fullRetrying, generatePassword,
-  hostStateWord, isFull, isLocked, controlProblem, lastExitText, logFiles, modOrder, needsSecret, pinChangeOf, pinGroups, retryAfter, serverFull, settingsChanges, splitAddress,
-  tokenNameOk, userNameOk, whenFull, whyKey,
-  type ControlForm, type HostAudit, type HostMod,
+  COUNTDOWNS, FULL_RETRY_S, HOST_LISTS, LOG_LINES, MIN_PASSWORD, auditArgsText, auditNewestFirst, blankControlForm, can, controlFormProblems, controlSpecOf, formOfControl, fullRetrying, generatePassword,
+  hostListOf, hostStateWord, isFull, isLocked, controlProblem, lastExitText, logFiles, modOrder, needsSecret, pinChangeOf, pinGroups, removedAt, removedLabel, retryAfter, serverFull, settingsChanges,
+  splitAddress, taskSaid, tokenNameOk, userNameOk, whenFull, whyKey,
+  type ControlForm, type ControlLinked, type ControlProbe, type HostAudit, type HostListOp, type HostMod, type HostTask,
 } from "../src/pages/servers/controlApi";
+import { mockInvoke } from "../src/api/mock";
 
 const form = (over: Partial<ControlForm> = {}): ControlForm => ({ ...blankControlForm(), host: "srv1.example.com", secret: "pw", ...over });
 
@@ -255,4 +256,68 @@ test("audit args show as the port kept them, on one line", () => {
   const emoji = auditArgsText({ e: "🔥".repeat(200) }, 10)!;
   expect([...emoji].length).toBe(11);
   expect(auditArgsText({ name: "x".repeat(400) }, 4200)).toBe(JSON.stringify({ name: "x".repeat(400) }));
+});
+
+// The port's list ops answer an object holding the list (control::server); a bare list was read as "not iterable" by
+// the cards (a player's report after 33.2): the list comes from its key, and a shape the launcher does not read is an
+// error the card shows, never an empty list.
+test("a list op's answer is read from its key; a bare list or another shape is an error, not an empty list", () => {
+  const mods = [{ unit: "kiln/mods/a", id: "a" }];
+  expect(hostListOf("host.mods", { mods })).toEqual(mods);
+  expect(hostListOf("host.mods_removed", { removed: [] })).toEqual([]);
+  expect(hostListOf("host.backups", {})).toEqual([]);
+  expect(hostListOf("host.audit", { entries: null })).toEqual([]);
+  expect(() => hostListOf("host.mods", mods)).toThrow(/host\.mods/);
+  expect(() => hostListOf("host.backups", { backups: { a: 1 } })).toThrow(/"backups"/);
+  expect(() => hostListOf("host.users", null)).toThrow();
+  expect(() => hostListOf("host.tokens", "x")).toThrow();
+});
+
+test("a removed mod is named by the mods in its backup or the host folder's source, its stamp read as a time", () => {
+  expect(removedLabel({ name: "island-b-20261211T081500Z", from: "server", mods: [{ id: "night-owl", name: "Night Owl" }, { id: "dusk" }] })).toBe("Night Owl, dusk");
+  expect(removedLabel({ name: "20261210T190200Z/kiln/old-maps", unit: "kiln/old-maps", from: "folder" })).toBe("kiln/old-maps");
+  expect(removedLabel({ name: "only-a-name" })).toBe("only-a-name");
+  expect(removedAt({ name: "x", at: "20261210T190200Z" })).toBe("2026-12-10T19:02:00Z");
+  expect(removedAt({ name: "x", at: "20261210T190200Z-2" })).toBe("2026-12-10T19:02:00Z");
+  expect(removedAt({ name: "x", at: "2026-12-11T08:15:00Z" })).toBe("2026-12-11T08:15:00Z");
+  expect(removedAt({ name: "x" })).toBeNull();
+});
+
+test("a done task says what its result says, never its last stage's line; held and failed ones say why", () => {
+  const task = (over: Partial<HostTask>): HostTask => ({ id: "t1", kind: "host.update", state: "done", stage: "update", progress: 1, message: "checking for updates", ...over });
+  // the port leaves the last stage's line in message (control::server::tasks)
+  expect(taskSaid(task({ result: { ok: true, action: "none", notes: [] } }))).toBeNull();
+  expect(taskSaid(task({ result: { ok: true, notes: ["Kiln is current.", "", 3, "The game is current."] } }))).toBe("Kiln is current. The game is current.");
+  expect(taskSaid(task({ kind: "host.start", result: { ok: true, message: "Server started" } }))).toBe("Server started");
+  expect(taskSaid(task({ kind: "host.restart", result: { restarted: true } }))).toBeNull();
+  expect(taskSaid(task({ state: "held", message: "held: unverified build" }))).toBe("held: unverified build");
+  expect(taskSaid(task({ state: "failed", message: "no" }))).toBe("no");
+  expect(taskSaid(null)).toBeNull();
+});
+
+// The browser mock (src/api/mock.ts) answers every list op in the port's shape, with the fields the port always writes
+// (crates/kiln-manage control::server: host/docker.rs list_backups and mods, host/local.rs entry and removed_list,
+// core_op over auth_store's UserInfo and TokenInfo, audit.rs), so the Playwright specs read what a real server sends.
+const PORT_FIELDS: Record<HostListOp, string[]> = {
+  "host.mods": ["unit", "id", "name", "version", "kind", "enabled", "origin", "changeable", "sha256", "bytes"],
+  "host.mods_removed": ["name", "at", "from"],
+  "host.backups": ["name", "at", "reason", "gameBuild", "kiln", "bytes", "sha256"],
+  "host.users": ["name", "role", "origin", "created", "changed"],
+  "host.tokens": ["id", "name", "role", "created", "lastUsed"],
+  "host.audit": ["at", "user", "role", "ip", "op", "args", "ok", "code", "ms"],
+};
+
+test("the mock answers every list op as the port does: an object with the list under its key, each with the port's fields", async () => {
+  expect(Object.keys(PORT_FIELDS).sort()).toEqual(Object.keys(HOST_LISTS).sort());
+  const probe = await mockInvoke<ControlProbe>("control_probe", { host: "srv1.example.com", port: 15637, serverId: null });
+  const linked = await mockInvoke<ControlLinked>("control_add", {
+    name: "Shape check", spec: { host: "srv1.example.com", port: 15637, user: "owner", pin: probe.pin }, secret: "s3cret-pass-word", remember: false,
+  });
+  for (const op of Object.keys(HOST_LISTS) as HostListOp[]) {
+    const data = await mockInvoke<unknown>("control_call", { serverId: linked.server.id, op, args: {} });
+    expect(Array.isArray(data)).toBe(false);
+    const list = hostListOf<Record<string, unknown>>(op, data);
+    expect(list.length).toBeGreaterThan(0);
+    for (const item of list) for (const k of PORT_FIELDS[op]) expect([op, k, k in item]).toEqual([op, k, true]);
+  }
 });

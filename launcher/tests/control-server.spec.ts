@@ -91,7 +91,7 @@ test("Stop takes a picked countdown and holds the server; Start clears the hold"
   await c.getByTestId("control-countdown-message").fill("Back soon");
   await page.getByTestId("control-countdown-go").click();
   await expect(page.getByTestId("control-status")).toContainText("Stopped and held");
-  await expect(page.getByTestId("control-held")).toContainText("Stopped by owner (launcher)");
+  await expect(page.getByTestId("control-held")).toContainText("Stopped by owner (control port)");
   const calls = await mock<Call[]>(page, "calls");
   expect(calls.find((x) => x.op === "host.stop")?.args).toEqual({ seconds: 30, message: "Back soon" });
   // the admin pages wait for the game
@@ -105,9 +105,9 @@ test("Stop takes a picked countdown and holds the server; Start clears the hold"
 test("backups: the port's {backups} answer lists, newest first", async ({ page }) => {
   await link(page);
   const card = page.getByTestId("control-backups");
-  await expect(card.getByTestId("control-backup-2026-12-13T09-30-00-update.tar.zst")).toBeVisible();
-  await expect(card.getByTestId("control-backup-2026-12-12T03-00-00-auto.tar.zst")).toBeVisible();
-  await expect(card.locator("[data-testid^='control-backup-20']").first()).toHaveAttribute("data-testid", "control-backup-2026-12-13T09-30-00-update.tar.zst");
+  await expect(card.getByTestId("control-backup-enshrouded-kiln-20261213T093000Z-update.tar.zst")).toBeVisible();
+  await expect(card.getByTestId("control-backup-enshrouded-kiln-20261212T030000Z-auto.tar.zst")).toBeVisible();
+  await expect(card.locator("[data-testid^='control-backup-enshrouded-kiln-']").first()).toHaveAttribute("data-testid", "control-backup-enshrouded-kiln-20261213T093000Z-update.tar.zst");
 });
 
 test("mods: the host's own are locked and say why; one switched off, removed and put back", async ({ page }) => {
@@ -124,8 +124,14 @@ test("mods: the host's own are locked and say why; one switched off, removed and
   await mods.getByTestId("control-mod-remove-better-chests").click();
   await page.getByRole("dialog", { name: /Remove Better Chests/ }).getByRole("button", { name: "Remove" }).click();
   await expect(mods.getByTestId("control-mod-better-chests")).toHaveCount(0);
+  // the port's {removed} answer: the server's own mod backups by their mods, the host folder's by its source, with the
+  // folder's compact stamp read as a time
   await mods.getByTestId("control-mods-putback").click();
-  await page.getByTestId("control-putback-better-chests").click();
+  const removed = page.getByTestId("control-removed");
+  await expect(removed.getByRole("listitem").filter({ hasText: "Night Owl" })).toContainText("removed");
+  await expect(removed.getByRole("listitem").filter({ hasText: "kiln/old-maps" })).toBeVisible();
+  await expect(removed).not.toContainText("20261210T190200Z");
+  await removed.getByRole("listitem").filter({ hasText: "kiln/better-chests" }).getByRole("button").click();
   await expect(mods.getByTestId("control-mod-better-chests")).toBeVisible();
   const ops = (await mock<Call[]>(page, "calls")).map((x) => x.op);
   expect(ops).toEqual(expect.arrayContaining(["host.mods_set_enabled", "host.mods_remove", "host.mods_put_back"]));

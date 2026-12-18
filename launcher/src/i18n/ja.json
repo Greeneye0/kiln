@@ -3293,6 +3293,7 @@
         "heldText": "コンテナが再起動しても、誰かが起動するまで停止したままです。",
         "game": "ゲーム",
         "gameUp": "稼働中、ビルド {build}、{players} 人がオンライン",
+        "gameUpNoCount": "稼働中、ビルド {build}",
         "gameDown": "停止中",
         "kiln": "Kiln",
         "image": "イメージ",

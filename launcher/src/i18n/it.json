@@ -4307,6 +4307,7 @@
         "heldText": "Resta fermo, anche se il suo container si riavvia, finché qualcuno non lo avvia.",
         "game": "Gioco",
         "gameUp": "In esecuzione, build {build}, {players} online",
+        "gameUpNoCount": "In esecuzione, build {build}",
         "gameDown": "Non in esecuzione",
         "kiln": "Kiln",
         "image": "Immagine",
