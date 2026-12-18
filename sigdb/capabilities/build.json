@@ -1116,12 +1116,12 @@
         {
           "symbol": "build/WaterHeapCreate",
           "mode": "steer",
-          "at": "native/services/build/water_store_dynamic.cpp:538"
+          "at": "native/services/build/water_store_dynamic.cpp:694"
         },
         {
           "symbol": "build/WaterUsedBudget",
           "mode": "steer",
-          "at": "native/services/build/water_store_dynamic.cpp:551"
+          "at": "native/services/build/water_store_dynamic.cpp:707"
         },
         {
           "symbol": "build/TlsfAllocatorDestroy",
@@ -1156,10 +1156,10 @@
             "build/heap.capacity"
           ],
           "literals": [
-            "native/services/build/water_store_dynamic.h:31 the server heap's name \"WaterData_Server\" (with build/water.heap_size, the one heap Kiln attaches)",
-            "native/services/build/water_store_dynamic.h:95 the meter: (used - sub-heap) over (capacity + OS headroom, or the cap) - sub-heap"
+            "native/services/build/water_store_dynamic.h:32 the server heap's name \"WaterData_Server\" (with build/water.heap_size, the one heap Kiln attaches)",
+            "native/services/build/water_store_dynamic.h:153 the meter: (used - sub-heap) over (capacity + OS headroom, or the cap) - sub-heap"
           ],
-          "at": "native/services/build/water_store_dynamic.cpp:163-214"
+          "at": "native/services/build/water_store_dynamic.cpp:247-339"
         },
         {
           "what": "The shared dispatch vtable's Water slots: grow-then-hand-back alloc, routed free, the pools' release line.",
@@ -1167,17 +1167,104 @@
             "build/TlsfAddPool",
             "build/TlsfFree"
           ],
-          "at": "native/services/build/water_store_dynamic.cpp:443-489"
+          "at": "native/services/build/water_store_dynamic.cpp:585-645"
         }
       ],
       "evidence": [
-        "native/services/build/water_store_dynamic.h:87-198",
-        "native/services/build/water_store_dynamic.cpp:509-575",
+        "native/services/build/water_store_dynamic.h:86-256",
+        "native/services/build/water_store_dynamic.cpp:669-728",
         "sigdb/symbols/server.d/build.json:529-600",
-        "docs/re/world.md:1087-1206"
+        "docs/re/world.md:1087-1202"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.33.17. Default on (kiln/config/build.json waterStoreDynamic: true, waterStoreMaxMiB: 0 = uncapped). Off with one warning when the feature, a constant, a gate function or the shared registry is missing; a heap whose name or size differs is left alone. Lab-tested on a dedicated server; the hosted path (client exe) is the same code at the client addresses, not seen in a game. Kiln does not grow the players' own 40 MiB \"WaterData_Client\" display heap; on a client, a game-log watch (subscribe_log, no game symbol) says once in kiln.log when the game reports it full."
+      "note": "Since 0.2.0-dev.33.17. Default on (kiln/config/build.json waterStoreDynamic: true, waterStoreMaxMiB: 0 = uncapped). Off with one warning when the feature, a constant, a gate function or the shared registry is missing; a heap whose name or size differs is left alone. Lab-tested on a dedicated server; the hosted path (client exe) is the same code at the client addresses, not seen in a game. A player's own 40 MiB \"WaterData_Client\" display heap (the host's too) grows under build.water_display_dynamic, with the same switch."
+    },
+    "build.water_display_dynamic": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "constants": [
+          "build/water.display_size",
+          "build/tlsf.heap",
+          "build/tlsf.parent_alloc",
+          "build/tlsf.spinlock",
+          "build/tlsf.primary_ptr",
+          "build/tlsf.primary_size",
+          "build/tlsf.control",
+          "build/tlsf.stats_live_count",
+          "build/tlsf.stats_used",
+          "build/tlsf.is_frozen",
+          "build/tlsf.flags",
+          "build/heap.name_ptr",
+          "build/heap.name_len",
+          "build/heap.pool_count",
+          "build/heap.peak_pools",
+          "build/heap.committed",
+          "build/heap.peak_committed",
+          "build/heap.capacity"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "build/WaterDisplayCreate",
+          "mode": "steer",
+          "at": "native/services/build/water_store_dynamic.cpp:758"
+        },
+        {
+          "symbol": "build/TlsfAllocatorDestroy",
+          "mode": "steer",
+          "at": "native/services/build/voxel_store_dynamic.cpp:572"
+        },
+        {
+          "symbol": "build/TlsfAllocatorDestroy",
+          "mode": "observe",
+          "at": "native/services/build/voxel_store_dynamic.cpp:582"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Gives a player's water display TlsfAllocator (the 40 MiB \"WaterData_Client\" heap at WaterDisplayCreate's result + 0, made on every connect, joined or hosting) the shared dispatch vtable's alloc and free after the registry's 5-slot vtable check; a full heap gets VirtualAlloc'd pools (32, 64, 128, then 256 MiB) through tlsf_add_pool under its spinlock within the OS headroom guard (no cap), a call Kiln cannot grow for goes to the game's own alloc with the caller's flags, a free outside the heap and Kiln's pools goes to the game's free; the connect's teardown (TlsfAllocator::destroy) releases the pools and restores the vtable.",
+          "via": [
+            "build/WaterDisplayCreate",
+            "build/TlsfAllocatorDestroy",
+            "build/TlsfAddPool",
+            "build/TlsfFree"
+          ],
+          "constants": [
+            "build/water.display_size",
+            "build/tlsf.spinlock",
+            "build/tlsf.control",
+            "build/tlsf.primary_ptr",
+            "build/tlsf.primary_size",
+            "build/heap.capacity"
+          ],
+          "literals": [
+            "native/services/build/water_store_dynamic.h:42 the display heap's name \"WaterData_Client\" (with build/water.display_size, the one heap Kiln attaches)",
+            "native/services/build/water_store_dynamic.h:97 a display heap has no cap (display_engine_config; waterStoreMaxMiB caps the world's heap only)"
+          ],
+          "at": "native/services/build/water_store_dynamic.cpp:282-318"
+        },
+        {
+          "what": "The shared dispatch vtable's Water slots for a display heap: the display engine config, the grew, Fallback and closed lines, and the plain once-per-run line where growth could not help.",
+          "via": [
+            "build/TlsfAddPool",
+            "build/TlsfFree"
+          ],
+          "at": "native/services/build/water_store_dynamic.cpp:585-645"
+        }
+      ],
+      "evidence": [
+        "native/services/build/water_store_dynamic.h:42-151",
+        "native/services/build/water_store_dynamic.cpp:732-777",
+        "sigdb/symbols/client.d/build.json:7-66",
+        "docs/re/world.md:1204-1268"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.33.17. Client only: a dedicated server makes no display heap (each server exe holds an uncalled copy of the function). The same switch as build.water_store_dynamic (kiln/config/build.json waterStoreDynamic: true); waterStoreMaxMiB does not apply. Off with one line when the switch is off, or with one warning when the feature, the constant, the gate function or the shared registry is missing; a heap whose name or size differs is left alone. Checked on all six pinned client builds (water_display_dynamic_sigdb_test.py) and in host tests (ASan/UBSan, TSan); not seen in a game (the lab runs no client). A game-log watch (subscribe_log, no game symbol) says once in plain words when growth could not help, and when the game's fixed 6 MiB message buffer inside the heap is full (Kiln does not grow it)."
     },
     "build.fog_job_overflow": {
       "kind": "sigdb-feature",
