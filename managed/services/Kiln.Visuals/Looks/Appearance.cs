@@ -70,10 +70,13 @@ public static class Appearance
 
     /// <summary>Gives the character <paramref name="look"/>: <see cref="CharacterLookChangingEvent"/> (source
     /// <see cref="LookChangeSource.Mod"/>) first, then the game's bytes and the overlay, then
-    /// <see cref="CharacterLookChangedEvent"/>. Every game client sees the change; Kiln clients see the overlay too.</summary>
+    /// <see cref="CharacterLookChangedEvent"/>. Every game client sees the change; Kiln clients see the overlay too. The
+    /// bytes go through the game's write tracking (<c>world.tracked_writes</c>), as the barber's do, so the save and
+    /// replication learn of them; they land in the next sim step, and <see cref="Of"/> reads the new look meanwhile.</summary>
     /// <param name="character">A player's or a villager's entity.</param>
     /// <param name="look">The look. Any ids: what the game's lists don't have goes into the overlay.</param>
-    /// <returns>False when the entity has no character setup, or a handler canceled the change.</returns>
+    /// <returns>False when the entity has no character setup, the bytes can't be written (tracked writes off on this
+    /// build), or a handler canceled the change.</returns>
     /// <exception cref="ArgumentException"><paramref name="character"/> is <see cref="EntityId.None"/>.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or on a joined client.</exception>
     [ServerOnly, TickThreadOnly]

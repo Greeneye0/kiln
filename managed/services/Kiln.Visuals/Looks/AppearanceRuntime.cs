@@ -10,6 +10,11 @@
 // join (CharacterLookChanging, Source Join); a later change Kiln didn't make is the barber's (Source Barber: the barber
 // writes the component when the server applies the player's change, docs/re/character-editor-creator.md section 6); a
 // cancel puts the old bytes back, an edit is written over the barber's. Appearance.Set raises Source Mod before it writes.
+//
+// Writes: Kiln writes the component through kiln.world's tracked writes (declared by native kiln.visuals as
+// "kiln.visuals"), so the save and every player's game learn of the change as they do of the barber's. A tracked write
+// lands in the next sim step: until it has, Kiln reads the component as its write will leave it, and the pump doesn't
+// take its own write for the barber's.
 namespace Kiln;
 
 /// <summary>The look fields the game's bytes cannot hold, as saved (0: none, the game's field shows).</summary>
@@ -59,8 +64,9 @@ internal interface IAppearanceHost
     /// <summary>A copy of the entity's CharacterSetup component (44 bytes), or null (none, or another size).</summary>
     byte[]? ReadSetup(EntityId entity);
 
-    /// <summary>Writes the whole component. False when the entity has none (or another size).</summary>
-    bool WriteSetup(EntityId entity, byte[] setup);
+    /// <summary>Writes the whole component through the game's write tracking. Null when it can't be written (no
+    /// component, another size, tracked writes off); else the write, done in a later sim step: true when it was taken.</summary>
+    Task<bool>? WriteSetup(EntityId entity, byte[] setup);
 
     /// <summary>The character a player plays (<see cref="CharacterKey.None"/>: not a player, or unknown).</summary>
     CharacterKey KeyOf(EntityId entity);
@@ -86,9 +92,13 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
     private const string Component = "CharacterSetup";
     private const string Api = "Appearance";
 
+    /// <summary>The writer native kiln.visuals declares for CharacterSetup (visuals.cpp, declare_look_writes).</summary>
+    internal const string Who = "kiln.visuals";
+
     private static ModContext? _context;
     private ulong _owner;
     private bool _drawFaultLogged;
+    private int _writeFaults;
 
     /// <summary>Kiln's owner of the carried overlay (as Kiln.Skills' "kiln-skills").</summary>
     private static ModContext Context => _context ??= HostAccess.CreateContext(
@@ -110,9 +120,32 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
     public byte[]? ReadSetup(EntityId entity) =>
         World.Available && World.ReadBytes(entity, Component) is { Length: CharacterLook.ComponentSize } b ? b : null;
 
-    public bool WriteSetup(EntityId entity, byte[] setup) =>
-        setup.Length == CharacterLook.ComponentSize && World.Available && World.ComponentSize(entity, Component) == CharacterLook.ComponentSize &&
-        World.TryWrite(entity, Component, 0, SetupBytes.From(setup));
+    public unsafe Task<bool>? WriteSetup(EntityId entity, byte[] setup)
+    {
+        if (setup.Length != CharacterLook.ComponentSize || !World.Available ||
+            World.ComponentSize(entity, Component) != CharacterLook.ComponentSize) return null;
+        try
+        {
+            var t = WorldWrites.Use(Api, entity);
+            return WorldWrites.Submit(t, entity, Component, 0, setup, whole: true, change: null, who: Who).ContinueWith(r =>
+            {
+                if (r.IsCompletedSuccessfully && r.Result.Ok) return true;
+                WriteFault(r.IsCompletedSuccessfully ? $"{r.Result.Status}: {r.Result.Reason}" : r.Exception?.GetBaseException().Message);
+                return false;
+            }, TaskContinuationOptions.ExecuteSynchronously);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            WriteFault(e.Message);
+            return null;
+        }
+    }
+
+    // The first few faults are logged (a game build without the declaration says so once per write, not every tick).
+    private void WriteFault(string? why)
+    {
+        if (Interlocked.Increment(ref _writeFaults) <= 3) Log(LogLevel.Warn, $"a character's look wasn't written ({why})");
+    }
 
     public CharacterKey KeyOf(EntityId entity)
     {
@@ -166,20 +199,6 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
     }
 
     public void Log(LogLevel level, string text) => Backend.Current.Log(0, level, "looks: " + text);
-
-    /// <summary>The 44 bytes as one value for <see cref="World.TryWrite{T}"/>.</summary>
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, Size = CharacterLook.ComponentSize)]
-    private unsafe struct SetupBytes
-    {
-        private fixed byte _b[CharacterLook.ComponentSize];
-
-        internal static SetupBytes From(ReadOnlySpan<byte> bytes)
-        {
-            var s = default(SetupBytes);
-            bytes[..CharacterLook.ComponentSize].CopyTo(new Span<byte>(s._b, CharacterLook.ComponentSize));
-            return s;
-        }
-    }
 }
 
 internal static class AppearanceRuntime
@@ -199,6 +218,8 @@ internal static class AppearanceRuntime
     private static readonly Dictionary<uint, Seen> SeenPlayers = new();
     private static readonly Dictionary<uint, (LookOverlayValue Overlay, uint Hair, uint Beard)> Others = new();
     private static readonly HashSet<CharacterKey> Reload = [];
+    /// <summary>Kiln's writes in flight, by entity: the bytes they write.</summary>
+    private static readonly Dictionary<uint, (byte[] Bytes, Task<bool> Done)> Writing = new();
     private static uint _session;
     private static IDisposable? _importedSub;
 
@@ -210,6 +231,7 @@ internal static class AppearanceRuntime
             SeenPlayers.Clear();
             Others.Clear();
             Reload.Clear();
+            Writing.Clear();
             _session = 0;
             _importedSub?.Dispose();
             _importedSub = null;
@@ -235,6 +257,41 @@ internal static class AppearanceRuntime
         public void Dispose() { }
     }
 
+    // ---- reading and writing the component ----
+
+    /// <summary>The component as it is, or as Kiln's write in flight will leave it.</summary>
+    private static byte[]? ReadSetup(EntityId entity)
+    {
+        lock (Gate)
+            if (Writing.TryGetValue(entity.Value, out var w) && !w.Done.IsCompleted) return (byte[])w.Bytes.Clone();
+        return _host.ReadSetup(entity);
+    }
+
+    /// <summary><see cref="ReadSetup(EntityId)"/> for the pump, which forgets a landed write. <paramref name="failed"/>:
+    /// Kiln's last write was refused (the bytes are the game's own still).</summary>
+    private static byte[]? PumpRead(EntityId entity, out bool failed)
+    {
+        failed = false;
+        lock (Gate)
+        {
+            if (Writing.TryGetValue(entity.Value, out var w))
+            {
+                if (!w.Done.IsCompleted) return (byte[])w.Bytes.Clone();
+                Writing.Remove(entity.Value);
+                failed = !(w.Done.IsCompletedSuccessfully && w.Done.Result);
+            }
+        }
+        return _host.ReadSetup(entity);
+    }
+
+    /// <summary>Submits a write of the whole component. False when it can't be written.</summary>
+    private static bool WriteSetup(EntityId entity, byte[] bytes)
+    {
+        if (_host.WriteSetup(entity, bytes) is not { } done) return false;
+        lock (Gate) Writing[entity.Value] = ((byte[])bytes.Clone(), done);
+        return true;
+    }
+
     // ---- reading ----
 
     /// <summary>The game's look: a 44-byte component with a preset (an all-zero one is not set up yet).</summary>
@@ -255,7 +312,7 @@ internal static class AppearanceRuntime
     internal static CharacterLook? GameLook(EntityId entity)
     {
         VisualsRuntime.RequireServerTick("Appearance.GameLook");
-        return entity.IsNone ? null : GameOf(_host.ReadSetup(entity));
+        return entity.IsNone ? null : GameOf(ReadSetup(entity));
     }
 
     /// <summary>The game's look on any side (Barber.Of on a joined client).</summary>
@@ -264,7 +321,7 @@ internal static class AppearanceRuntime
     internal static CharacterLook? Of(EntityId entity)
     {
         VisualsRuntime.RequireServerTick("Appearance.Of");
-        if (entity.IsNone || GameOf(_host.ReadSetup(entity)) is not { } game) return null;
+        if (entity.IsNone || GameOf(ReadSetup(entity)) is not { } game) return null;
         return OverlayOf(entity, _host.KeyOf(entity)) is { } o ? o.Over(game) : game;
     }
 
@@ -345,7 +402,7 @@ internal static class AppearanceRuntime
 
     private static bool SetCore(EntityId entity, CharacterLook look)
     {
-        var bytes = _host.ReadSetup(entity);
+        var bytes = ReadSetup(entity);
         if (GameOf(bytes) is not { } game) return false;
         var key = _host.KeyOf(entity);
         var overlay = OverlayOf(entity, key);
@@ -370,7 +427,7 @@ internal static class AppearanceRuntime
         var (newGame, overlay) = Split(look, game);
         var newBytes = (byte[])bytes.Clone();
         newGame.EncodeComponent(newBytes);
-        if (!newBytes.AsSpan().SequenceEqual(bytes) && !_host.WriteSetup(entity, newBytes))
+        if (!newBytes.AsSpan().SequenceEqual(bytes) && !WriteSetup(entity, newBytes))
         {
             effective = game;
             return false;
@@ -436,6 +493,7 @@ internal static class AppearanceRuntime
                 SeenPlayers.Clear();
                 Others.Clear();
                 Reload.Clear();
+                Writing.Clear();
                 _session = serverSession;
             }
         }
@@ -453,7 +511,11 @@ internal static class AppearanceRuntime
                 if (!here) (gone ??= []).Add(id);
             }
             if (gone is not null)
-                foreach (var id in gone) SeenPlayers.Remove(id);
+                foreach (var id in gone)
+                {
+                    SeenPlayers.Remove(id);
+                    Writing.Remove(id);
+                }
         }
 
         foreach (var p in players)
@@ -471,7 +533,7 @@ internal static class AppearanceRuntime
 
     private static void PumpPlayer(EntityId p)
     {
-        var bytes = _host.ReadSetup(p);
+        var bytes = PumpRead(p, out var failed);
         if (GameOf(bytes) is not { } game) return;
         Seen? s;
         bool reload;
@@ -479,6 +541,12 @@ internal static class AppearanceRuntime
         {
             SeenPlayers.TryGetValue(p.Value, out s);
             reload = s is not null && !s.Key.IsNone && Reload.Remove(s.Key);
+            if (s is not null && failed)
+            {
+                // Kiln's write was refused (the host logged why): the game's bytes are the look, not a barber's change
+                s.Bytes = bytes!;
+                s.Game = game;
+            }
         }
 
         if (s is null)
@@ -556,7 +624,7 @@ internal static class AppearanceRuntime
             if (ev.Canceled)
             {
                 // the old bytes go back (the overlay never changed)
-                if (_host.WriteSetup(p, s.Bytes)) return;
+                if (WriteSetup(p, s.Bytes)) return;
                 _host.Log(LogLevel.Warn, $"player {p.Value}: a canceled look change couldn't be undone");
             }
             else if (ev.Look != look)

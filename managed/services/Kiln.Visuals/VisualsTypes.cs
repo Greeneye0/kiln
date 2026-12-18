@@ -130,9 +130,9 @@ public readonly record struct VisualOverride(
     /// <param name="color">A hair colour (<see cref="CharacterCatalog.HairColors"/>).</param>
     /// <param name="priority">Layer priority across mods; higher wins (default 0).</param>
     /// <returns>A <see cref="VisualOverride"/> that recolours the hair or beard.</returns>
-    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="slot"/> is not <see cref="VisualSlot.Hair"/> or
     /// <see cref="VisualSlot.Beard"/>.</exception>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public static VisualOverride HairColor(VisualSlot slot, CharacterColorRef color, int priority = 0)
     {
         if (slot is not (VisualSlot.Hair or VisualSlot.Beard))

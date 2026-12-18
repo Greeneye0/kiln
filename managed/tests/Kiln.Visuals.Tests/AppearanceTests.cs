@@ -18,16 +18,36 @@ public sealed class AppearanceTests : IDisposable
         public readonly List<(uint Entity, VisualSlot Slot, uint Item)> Draws = [];
         public readonly List<string> Logs = [];
         public int Writes;
+        /// <summary>True: writes wait for <see cref="Land"/> (a tracked write lands in a later sim step).</summary>
+        public bool Hold;
+        private readonly List<(uint Entity, byte[] Bytes, TaskCompletionSource<bool> Done)> _held = [];
 
         public IReadOnlyList<EntityId> Players => PlayerList;
         public byte[]? ReadSetup(EntityId entity) => Setups.TryGetValue(entity.Value, out var b) ? (byte[])b.Clone() : null;
 
-        public bool WriteSetup(EntityId entity, byte[] setup)
+        public Task<bool>? WriteSetup(EntityId entity, byte[] setup)
         {
-            if (!Setups.ContainsKey(entity.Value) || setup.Length != CharacterLook.ComponentSize) return false;
-            Setups[entity.Value] = (byte[])setup.Clone();
+            if (!Setups.ContainsKey(entity.Value) || setup.Length != CharacterLook.ComponentSize) return null;
             Writes++;
-            return true;
+            if (Hold)
+            {
+                var done = new TaskCompletionSource<bool>();
+                _held.Add((entity.Value, (byte[])setup.Clone(), done));
+                return done.Task;
+            }
+            Setups[entity.Value] = (byte[])setup.Clone();
+            return Task.FromResult(true);
+        }
+
+        /// <summary>The held writes land (<paramref name="ok"/>) or are refused.</summary>
+        public void Land(bool ok)
+        {
+            foreach (var (e, b, done) in _held)
+            {
+                if (ok) Setups[e] = b;
+                done.SetResult(ok);
+            }
+            _held.Clear();
         }
 
         public CharacterKey KeyOf(EntityId entity) => Keys.GetValueOrDefault(entity.Value);
@@ -317,5 +337,43 @@ public sealed class AppearanceTests : IDisposable
         Assert.Equal(2, _changing.Count(e => e.Source == LookChangeSource.Join));
         AppearanceRuntime.Pump(2);
         Assert.Equal(3, _changing.Count(e => e.Source == LookChangeSource.Join));
+    }
+
+    [Fact]
+    public void A_write_in_flight_reads_as_written_and_is_not_taken_for_the_barber()
+    {
+        var look = Preset().Look;
+        Spawn(P, look);
+        AppearanceRuntime.Pump(1);
+        _changing.Clear();
+        _changed.Clear();
+
+        _host.Hold = true;
+        var skin = CharacterCatalog.SkinColors[^1].Id;
+        Assert.True(Appearance.Set(P, look with { Skin = skin }));
+        Assert.Equal(skin, Appearance.Of(P)!.Skin);                 // read as the write will leave it
+        Assert.Equal(look.Skin, _host.GameLook(P.Value).Skin);       // the game's bytes are still the old ones
+        AppearanceRuntime.Pump(1);
+        _host.Land(ok: true);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(LookChangeSource.Mod, Assert.Single(_changing).Source);
+        Assert.Equal(LookChangeSource.Mod, Assert.Single(_changed).Source);
+        Assert.Equal(skin, _host.GameLook(P.Value).Skin);
+
+        // a refused write: the game's bytes stay the look, and that isn't a barber's change either
+        var other = CharacterCatalog.SkinColors[0].Id;
+        Assert.True(Appearance.Set(P, look with { Skin = other }));
+        _host.Land(ok: false);
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(2, _changing.Count);
+        Assert.DoesNotContain(_changing, e => e.Source == LookChangeSource.Barber);
+        Assert.Equal(skin, Appearance.Of(P)!.Skin);
+
+        // the barber's own change after it is seen as one
+        _host.Hold = false;
+        _host.Setups[P.Value] = Component(look with { Skin = other });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(LookChangeSource.Barber, _changing[^1].Source);
     }
 }

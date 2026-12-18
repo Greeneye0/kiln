@@ -1011,11 +1011,26 @@ void KILN_CALL on_unload(void*) {
     kiln::retire::shut_down();
 }
 
+// Tracked writes owned by kiln.visuals (char-1a-look): Appearance.Set and Barber.Wear write a character's look
+// (CharacterSetup) through the game's write tracking, so the save and every player's game learn of it as they do of the
+// barber's. A service has no manifest: it declares here, before the first server world registers its programs. A joined
+// client has no tracked writes (the server decides).
+static void declare_look_writes() {
+    const auto* w = g_world;
+    if (!w || w->header.size < offsetof(KilnWorldApi, write_declare) + sizeof(w->write_declare) || !w->write_declare) return;
+    const KilnStr names[] = {{"CharacterSetup", 14}};
+    const KilnResult rc = w->write_declare(g_owner, ks(KILN_VISUALS_SERVICE), names, 1);
+    if (rc == KILN_OK) logf(KILN_LOG_INFO, "visuals: tracked writes of CharacterSetup declared (character looks)");
+    else logf(KILN_LOG_INFO, "visuals: tracked writes of CharacterSetup not declared (%d): Appearance.Set stays off",
+              static_cast<int>(rc));
+}
+
 void KILN_CALL on_ready(void*) {
     g_caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
     kmr::model_ref_report(g_caps);
     kav::attachments_ready(g_caps);
     g_world = static_cast<const KilnWorldApi*>(g_api->service(ks(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
+    declare_look_writes();
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     } else if (kiln_caps_held(g_caps, ks("visuals.attachment_draw"))) {
