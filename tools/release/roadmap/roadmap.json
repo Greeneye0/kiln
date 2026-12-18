@@ -8092,7 +8092,7 @@
         },
         {
           "title": "The world's water memory grows when it fills",
-          "text": "Kiln grows the server's water memory and each player's own when they fill, as it does for building and fog memory, so busy water worlds stop trimming far water. A ceiling can be set for servers with players without Kiln. Thanks to MiniMageSammy.",
+          "text": "Kiln grows the server's water memory and each player's own when they fill, as it does for building and fog memory, so busy water worlds stop trimming far water. Server owners can set a ceiling, or keep the game's own size while a player without Kiln is in the world (off by default). Thanks to MiniMageSammy.",
           "area": "core",
           "kind": "fix",
           "gamePending": true
@@ -8116,6 +8116,11 @@
           "text": "A remote server linked through its control port shows its Mods and Backups cards and its update check again. Thanks to sneh0nja.",
           "area": "servers",
           "kind": "fix"
+        },
+        {
+          "title": "Kiln Doctor fixes Windows \"Run as administrator\" settings",
+          "text": "Kiln Doctor finds \"Run as administrator\" and old compatibility-mode settings on the game, ShroudForge and the launcher that can stop ShroudForge's windows or Kiln itself, and clears them with Undo. The Runtime page says when ShroudForge's Updater moved Kiln's loader, and Repair puts it back. Thanks to MrIngramm.",
+          "area": "launcher"
         },
         {
           "title": "The admin map's graves can be hidden or cleared",
