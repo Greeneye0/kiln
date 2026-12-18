@@ -640,8 +640,34 @@ impl UndoRecord {
             before.put(&c.key, &c.name, c.before.clone());
         }
         let Ok(expected) = candidates(&before, self.action, &self.exe) else { return false };
-        expected.len() == self.changes.len() && expected.iter().all(|e| self.changes.iter().any(|c|
-            c.key.to_lowercase() == e.key.to_lowercase() && c.name == e.name && c.before == e.data && c.after == e.after))
+        let current = expected.len() == self.changes.len() && expected.iter().all(|e| self.changes.iter().any(|c|
+            c.key.to_lowercase() == e.key.to_lowercase() && c.name == e.name && c.before == e.data && c.after == e.after));
+        current || (self.action == Action::AppcompatLayer && self.legacy_layer_record())
+    }
+
+    /// A record from a helper before 0.2.0-dev.33.18, which cleared one value only (this game's `enshrouded.exe`) with
+    /// a narrower rule: RUNASADMIN and the compatibility modes went, RUNASHIGHEST and ELEVATECREATEPROCESS stayed, and
+    /// only `~` and `$` counted as markers. Its exact transition is still allowed, so an Undo made before an update
+    /// still works.
+    fn legacy_layer_record(&self) -> bool {
+        const MODES: [&str; 14] = [
+            "RUNASADMIN", "WIN95", "WIN98", "WINNT4SP5", "WIN2000", "WINXPSP2", "WINXPSP3", "WINSRV03SP1", "WINSRV08SP1",
+            "VISTARTM", "VISTASP1", "VISTASP2", "WIN7RTM", "WIN8RTM",
+        ];
+        let [c] = self.changes.as_slice() else { return false };
+        if !is_game_exe_path(&self.exe) || !c.key.eq_ignore_ascii_case(LAYERS) || !is_game_exe_path(&c.name) || !same_path(&c.name, &self.exe) {
+            return false;
+        }
+        let Some(v) = c.before.string() else { return false };
+        let marker = |w: &str| w == "~" || w == "$";
+        let mode = |w: &str| MODES.iter().any(|m| m.eq_ignore_ascii_case(w));
+        if !v.split_whitespace().any(|w| !marker(w) && mode(w)) {
+            return false;
+        }
+        let kept: Vec<&str> = v.split_whitespace().filter(|w| marker(w) || !mode(w)).collect();
+        let after = kept.iter().any(|w| !marker(w)).then(|| kept.join(" "))
+            .map(|s| if matches!(c.before, RegData::ExpandSz(_)) { RegData::ExpandSz(s) } else { RegData::Sz(s) });
+        c.after == after
     }
 }
 

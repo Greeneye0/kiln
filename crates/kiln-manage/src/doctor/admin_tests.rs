@@ -404,3 +404,55 @@ fn appcompat_layer_covers_shroudforge_launcher_and_server_with_undo_and_allowlis
     assert_eq!(run_plan(&undo_plan(&rs, &req), &mut rs, NOW).0, Exit::Done);
     assert_eq!(rs.value(LAYERS, srv).unwrap(), Some(RegData::Sz("~ RUNASADMIN".into())));
 }
+
+/// Undo records written by the helper before 0.2.0-dev.33.18 (one value, the narrower rule: RUNASHIGHEST and `#`
+/// stayed) are still undone exactly; a forged record that only looks old is still refused.
+#[test]
+fn appcompat_layer_undo_records_from_older_helpers_still_undo() {
+    let legacy = |id: &str, before: RegData, after: Option<RegData>| UndoRecord {
+        format: 1,
+        id: id.into(),
+        action: Action::AppcompatLayer,
+        at: NOW.into(),
+        exe: EXE.into(),
+        changes: vec![Kept { key: LAYERS.into(), name: EXE.into(), before, after }],
+    };
+    let store = |r: &mut Fake, rec: &UndoRecord| {
+        r.put(&record_key(&rec.id), "record", RegData::Sz(serde_json::to_string(rec).unwrap()));
+    };
+
+    // RUNASHIGHEST stayed under the old rule; the new one would take it too
+    let id = "0123456789abcdef0123456789abcdef";
+    let mut r = Fake::default();
+    r.put(LAYERS, EXE, RegData::Sz("~ RUNASHIGHEST".into()));
+    let rec = legacy(id, RegData::Sz("~ RUNASADMIN RUNASHIGHEST".into()), Some(RegData::Sz("~ RUNASHIGHEST".into())));
+    store(&mut r, &rec);
+    assert!(rec.valid(&r));
+    assert_eq!(run_plan(&undo_plan(&r, id), &mut r, NOW).0, Exit::Done);
+    assert_eq!(r.value(LAYERS, EXE).unwrap(), Some(RegData::Sz("~ RUNASADMIN RUNASHIGHEST".into())));
+
+    // `#` was a flag to the old rule, so the value stayed as `#`
+    let id = "fedcba9876543210fedcba9876543210";
+    let mut r = Fake::default();
+    r.put(LAYERS, EXE, RegData::Sz("#".into()));
+    let rec = legacy(id, RegData::Sz("# WIN8RTM".into()), Some(RegData::Sz("#".into())));
+    store(&mut r, &rec);
+    assert_eq!(run_plan(&undo_plan(&r, id), &mut r, NOW).0, Exit::Done);
+    assert_eq!(r.value(LAYERS, EXE).unwrap(), Some(RegData::Sz("# WIN8RTM".into())));
+
+    // Neither rule allows these: a different "before" than the transition, another program, two values
+    let bad = [
+        legacy(id, RegData::Sz("~ HIGHDPIAWARE".into()), Some(RegData::Sz("~ RUNASADMIN".into()))),
+        UndoRecord { changes: vec![Kept { key: LAYERS.into(), name: r"C:\Other\app.exe".into(), before: RegData::Sz("~ RUNASADMIN".into()), after: None }], ..legacy(id, RegData::Sz(String::new()), None) },
+        UndoRecord {
+            changes: vec![
+                Kept { key: LAYERS.into(), name: EXE.into(), before: RegData::Sz("~ RUNASADMIN RUNASHIGHEST".into()), after: Some(RegData::Sz("~ RUNASHIGHEST".into())) },
+                Kept { key: LAYERS.into(), name: EXE.to_uppercase(), before: RegData::Sz("~ WIN7RTM".into()), after: None },
+            ],
+            ..legacy(id, RegData::Sz(String::new()), None)
+        },
+    ];
+    for rec in bad {
+        assert!(!rec.valid(&Fake::default()), "{rec:?}");
+    }
+}
