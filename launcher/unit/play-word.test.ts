@@ -68,7 +68,10 @@ test("the surfaces read these rules, and every language has the Checking word", 
   const play = readFileSync(join(SRC, "pages", "PlayPage.tsx"), "utf8");
   expect(play).toContain("playHero({ known: !!s, failed: !!status.error");
   expect(play).not.toContain("const setup = !rt?.installed");
-  expect(readFileSync(join(SRC, "shell", "AppShell.tsx"), "utf8")).toContain("known: ctl.known");
+  const shell = readFileSync(join(SRC, "shell", "AppShell.tsx"), "utf8");
+  expect(shell).toContain("known: ctl.known");
+  // Hearth Dusk's header Play (every page but Play) too
+  expect(shell).toContain("const headInstall = ctl.known && !ctl.installed && !ctl.running;");
   expect(readFileSync(join(SRC, "deck", "screens", "Home.tsx"), "utf8")).toContain('v.phase === "none" || !ctl.known');
   expect(readFileSync(join(SRC, "shell", "play.ts"), "utf8")).toContain("known: !!s,");
   const locales = ["de", "en", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN"];

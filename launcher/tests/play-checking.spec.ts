@@ -89,6 +89,36 @@ test("Hearth Dusk with compact rows: the same Checking… first", async ({ page 
   await shot(page, "compact-loaded");
 });
 
+// (33.17 review) Hearth Dusk's header Play (every page but Play; it has no fire) said Install, enabled, while the status
+// loaded: a click opened the install with Kiln in the game
+test("Hearth Dusk's header Play on another page: Play, disabled, while the game is read; then Play", async ({ page }) => {
+  await holdStatus(page);
+  await page.goto("/?lookChoice=new#/saves");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  const head = page.locator(".k-nl-head-play");
+  await expect(head).toHaveText("Play");
+  await expect(head).toBeDisabled();
+  await noInstall(page);
+  await shot(page, "dusk-head-loading");
+  await release(page);
+  await expect(head).toHaveText("Play");
+  await expect(head).toBeEnabled();
+});
+
+test("Hearth Dusk's header Play, Kiln not in the game: Install once the status says so", async ({ page }) => {
+  const status = await notInstalled(page);
+  await holdStatus(page, { result: status });
+  await page.goto("/?lookChoice=new#/saves");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  const head = page.locator(".k-nl-head-play");
+  await expect(head).toHaveText("Play");
+  await expect(head).toBeDisabled();
+  await noInstall(page);
+  await release(page);
+  await expect(head).toHaveText("Install");
+  await expect(head).toBeEnabled();
+});
+
 test("Classic Hearth: the Play door says Checking the game and the Kiln fact Checking…, then Play and the version", async ({ page }) => {
   // the last boot's Kiln (launch_state) names a version on its own: held too, as a slow disk holds both
   await holdStatus(page, { launchState: true });

@@ -411,14 +411,16 @@ function Header({ isPlay, ctl, newLook, fire, festive }: { isPlay: boolean; ctl:
   const mock = info.data?.mock || mockFallbackActive(fallback);
 
   // Compact header Play button on non-Play pages in the New Look (replaces the corner pilot light when WebGL fire is off)
+  // (33.17) Install only once the game's status says Kiln is not in the game; while it loads, Play, disabled (as the mouth)
+  const headInstall = ctl.known && !ctl.installed && !ctl.running;
   const headPlayAction = !ctl.game
     ? () => void detectGames(qc)
-    : !ctl.installed && !ctl.running && !kiln.installing
+    : headInstall && !kiln.installing
       ? (kiln.shroudforge ? () => navTo("/runtime") : () => useInstallPrompt.getState().show())
       : ctl.canPlay
         ? () => ctl.play("profile")
         : null;
-  const headPlayLabel = !ctl.game ? t("shell.appShell.addGame") : !ctl.installed && !ctl.running ? t("common.install") : ctl.starting ? t("shell.gameState.starting") : t("nav.play");
+  const headPlayLabel = !ctl.game ? t("shell.appShell.addGame") : headInstall ? t("common.install") : ctl.starting ? t("shell.gameState.starting") : t("nav.play");
 
   const onSettings = loc.pathname === "/settings" || loc.pathname.startsWith("/settings/");
   const isToolActive = !!active && (NEW_LOOK_TOOLS.has(active.id) || loc.pathname.startsWith("/mods") || loc.pathname === "/about");
