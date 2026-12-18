@@ -11,7 +11,7 @@
 // the window is in the background), pauses on hover and focus, and its dots (arrow keys too) pick a slide.
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { Component, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import type { LastServer, LogicalSaveSlot, ReleaseEntry, WidgetSlide } from "../api/commands";
@@ -77,7 +77,30 @@ function useTargetContext(nowMs: number) {
   return { snapshot, ctx: { nowMs, channel, distribution, version } };
 }
 
+/** Nothing a feed carries may take Play down: a slot that fails to draw is left out (and tried again with the next
+ *  feed snapshot), never the page's error screen. */
+class QuietBoundary extends Component<{ children: ReactNode; resetKey: unknown }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.warn("play widgets failed:", error);
+  }
+  componentDidUpdate(prev: { resetKey: unknown }) {
+    if (this.state.failed && prev.resetKey !== this.props.resetKey) this.setState({ failed: false });
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 export function PlayWidgets({ gameId }: { gameId: string }) {
+  const snapshot = useStatusFeedSnapshot();
+  return <QuietBoundary resetKey={snapshot}><PlayWidgetsSlot gameId={gameId} /></QuietBoundary>;
+}
+
+function PlayWidgetsSlot({ gameId }: { gameId: string }) {
   const t = useT();
   const nav = useNavigate();
   const rootRef = useRef<HTMLElement>(null);
