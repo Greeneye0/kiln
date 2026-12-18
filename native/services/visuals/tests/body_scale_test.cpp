@@ -2,6 +2,8 @@
 // Host tests for kiln.visuals body shapes (body_scale_core.h): the published table, owner rows and refusals, the drawn
 // scale, label copies and passes, and lock-free reads against a writer (run under ASan/UBSan and TSan).
 #include <atomic>
+#include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -208,34 +210,48 @@ void passes() {
     check(p.next(42, 0, false, false, 20) == 0, "reset");
 }
 
-// Readers on several threads against a writer that republishes: every read is one whole published row.
-void concurrent(int seconds_tenths) {
+// Readers on several threads against a writer that republishes: every read is one whole published row, and the reads
+// really race the writes. Each reader reads only while the writer runs (it stops when the writer is done), and the
+// writer goes on past min_rounds until every reader has read rows of two different publishes, so each reader's reads
+// were interleaved with at least one publish. A busy runner only makes it take longer; the deadline is for a hang.
+void concurrent(int min_rounds) {
+    constexpr int kReaders = 4;
     kbody::Table t;
     std::atomic<bool> stop{false};
-    std::atomic<int> started{0};
+    std::atomic<int> started{0}, raced{0};
     std::atomic<uint64_t> reads{0}, torn{0};
     std::vector<std::thread> readers;
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < kReaders; ++k) {
         readers.emplace_back([&] {
             kbody::Factors f;
             uint64_t n = 0;
-            auto sweep = [&] {
-                for (uint32_t e = 1; e <= 64; ++e) {
-                    if (t.find(e, &f)) {
-                        ++n;
-                        if (!(f.height == f.width && f.width == f.labels && f.height >= 1.f)) torn.fetch_add(1);
-                    }
-                }
-            };
+            uint32_t seen = 0;  // bit v: this reader read a row of a publish with value v (1..7)
+            bool counted = false;
             started.fetch_add(1);
-            while (!stop.load()) sweep();
-            sweep();  // once more after the last publish: a reader that started late (a busy runner) still reads rows
+            while (!stop.load()) {
+                for (uint32_t e = 1; e <= 64; ++e) {
+                    if (!t.find(e, &f)) continue;
+                    ++n;
+                    if (!(f.height == f.width && f.width == f.labels && f.height >= 1.f && f.height <= 7.f)) {
+                        torn.fetch_add(1);
+                        continue;
+                    }
+                    seen |= 1u << static_cast<uint32_t>(f.height);
+                }
+                if (!counted && std::popcount(seen) >= 2) {
+                    counted = true;
+                    raced.fetch_add(1);
+                }
+            }
             reads.fetch_add(n);
         });
     }
-    while (started.load() < 4) std::this_thread::yield();  // the writer races readers that run, not ones still starting
+    while (started.load() < kReaders) std::this_thread::yield();  // the writer races readers that run
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
     std::vector<kbody::Table::Entry> rows;
-    for (int round = 0; round < seconds_tenths * 200; ++round) {
+    int round = 0;
+    for (; round < min_rounds || raced.load() < kReaders; ++round) {
+        if (std::chrono::steady_clock::now() > deadline) break;
         const float v = 1.f + static_cast<float>(round % 7);
         rows.assign(round % 3 == 0 ? 32 : 64, kbody::Table::Entry{});
         for (uint32_t i = 0; i < rows.size(); ++i) rows[i] = {i + 1, {v, v, v}};
@@ -245,7 +261,9 @@ void concurrent(int seconds_tenths) {
     stop.store(true);
     for (auto& th : readers) th.join();
     check(torn.load() == 0, "no reader saw a mixed row");
-    check(reads.load() > 0, "the readers found rows");
+    check(raced.load() == kReaders, "every reader read rows of two different publishes while the writer published");
+    std::printf("body-scale: %d publishes raced %d readers (%llu reads)\n", round, kReaders,
+                static_cast<unsigned long long>(reads.load()));
 }
 }  // namespace
 
@@ -258,7 +276,7 @@ int main(int argc, char** argv) {
         labels();
         passes();
     }
-    concurrent(threads_only ? 5 : 2);
+    concurrent(threads_only ? 1000 : 400);
     if (g_fail) {
         std::fprintf(stderr, "body-scale: %d failure(s)\n", g_fail);
         return 1;
