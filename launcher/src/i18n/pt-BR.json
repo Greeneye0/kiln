@@ -4769,6 +4769,7 @@
     "manageEmpty": "Nenhum par está marcado como OK no momento.",
     "clearAll": "Mostrar todos novamente",
     "pairItem": "{a} + {b}",
+    "cleanHot": "Remover dispensas antigas de .hot ({count})",
     "engineTitle": "Deixados ao motor deles",
     "engineHint": "Segundo os autores, o motor que executa esses mods faz com que funcionem juntos. Eles alteram partes diferentes do mesmo código do jogo, então o Kiln não avisa. Ele ainda avisa se alterarem os mesmos bytes."
   },

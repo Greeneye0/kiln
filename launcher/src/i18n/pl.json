@@ -6182,6 +6182,7 @@
     "manageEmpty": "Żadne pary nie są obecnie oznaczone jako OK.",
     "clearAll": "Pokaż wszystkie ponownie",
     "pairItem": "{a} + {b}",
+    "cleanHot": "Usuń stare wyciszenia .hot ({count})",
     "engineTitle": "Pozostawione ich silnikowi",
     "engineHint": "Według autorów silnik, który uruchamia te mody, dba o ich współpracę. Zmieniają różne części tego samego kodu gry, więc Kiln nie ostrzega. Nadal ostrzega, jeśli zmieniają te same bajty."
   },

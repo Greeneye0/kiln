@@ -129,6 +129,31 @@ export function engineManagedLines(report: ForeignClashes | null | undefined, ro
   return out;
 }
 
+/** Old Greeneye copies were acknowledged by temporary path before #343. Offer cleanup only when
+ * both unversioned paths map to a pair the engine currently owns. Never infer safety from absence. */
+export function legacyHotKeys(report: ForeignClashes | null | undefined): string[] {
+  if (!report?.session) return [];
+  const matchesDll = (m: ClashMod) => m.kind === "greeneye" && m.id && m.engineManaged &&
+    m.modules.some((name) => name.toLowerCase() === m.id!.toLowerCase() + ".dll");
+  const managed = new Set((report.engineManaged ?? [])
+    .filter((c) => c.how === "function" && matchesDll(c.a) && matchesDll(c.b))
+    .map((c) => c.key));
+  if (!managed.size) return [];
+  const keys: string[] = [];
+  // Conservative subset of foreign_overlap::hot_name: require the DLL stem to equal the mod id.
+  const hot = /^dll:greeneye\/([a-z0-9_-]+)\/\.hot\/\1\.([1-9]\d{0,9})\.([1-9]\d{0,9})\.dll$/;
+  for (const a of report?.acknowledged ?? []) {
+    if (a.aVersion || a.bVersion || a.key !== normalizeClashPair(a.aId, "", a.bId, "").key) continue;
+    const x = hot.exec(a.aId);
+    const y = hot.exec(a.bId);
+    if (!x || !y || x[2] !== y[2] || [x[2], x[3], y[3]].some((n) => Number(n) > 0xffffffff)) continue;
+    if (report.clashes.some((c) => c.key === a.key)) continue;
+    const pair = normalizeClashPair("greeneye:" + x[1], "", "greeneye:" + y[1], "");
+    if (managed.has(pair.key)) keys.push(a.key);
+  }
+  return keys;
+}
+
 /** The hidden-warnings dialog has nothing left to show: no pair marked OK and none left to its engine. Showing the last
  *  marked pair again closes it only then. */
 export function hiddenClashesEmpty(acknowledged: readonly AcknowledgedClash[], engine: readonly EngineManagedLine[]): boolean {

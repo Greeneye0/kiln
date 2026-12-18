@@ -4769,6 +4769,7 @@
     "manageEmpty": "Derzeit sind keine Paare als OK markiert.",
     "clearAll": "Alle wieder anzeigen",
     "pairItem": "{a} + {b}",
+    "cleanHot": "Alte .hot-Ausblendungen entfernen ({count})",
     "engineTitle": "Ihrer Engine überlassen",
     "engineHint": "Laut ihren Autoren sorgt die Engine, die diese Mods ausführt, dafür, dass sie zusammen funktionieren. Sie ändern verschiedene Teile desselben Spielcodes, daher warnt Kiln nicht. Ändern sie dieselben Bytes, warnt Kiln weiterhin."
   },

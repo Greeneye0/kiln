@@ -145,7 +145,9 @@ text is about Kiln's own kind it says "Kiln mods".
   with "Show again", and "Show all again"; since 0.2.0-dev.33.15 (kiln#343) also a read-only **Left to their engine**
   list: `engineManaged` pairs, two mods of one engine that both say their engine keeps shared game functions working
   (Greeneye's `"kilnSharedFunctions": "engine"`, [../engines/greeneye.md](../engines/greeneye.md#sharing-a-game-function-with-other-greeneye-mods-kilnsharedfunctions)),
-  which never show a banner. The dialog stays open while either list has a pair (`hiddenClashesEmpty`). Browser mock:
+  which never show a banner. **Remove old .hot dismissals** is optional. It only removes unversioned Greeneye
+  shadow-copy pairs from the same process whose folder and DLL names match a pair currently left to Greeneye.
+  Closing the dialog keeps all records. The dialog stays open while either list has a pair (`hiddenClashesEmpty`). Browser mock:
   `?clash` (a warning), `?clash=engine` (Air Time + Town Portals left to Greeneye), `?clash=both`.
 - **Filter** (above the list once it has more than six mods; `MainList.tsx`, `shell/mods.ts` `filterRows`): the name or id,
   the Kind menu, and the side filter (0.2.0-dev.32.37, `components/SideChips.tsx`), one line of chips under the bar

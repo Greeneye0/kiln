@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { AcknowledgedClash, ClashMod, ForeignClash, ForeignClashes, Profile, ProfileMod } from "../src/api/commands";
 import { emptyMods } from "../src/api/kinds";
 import { chainMockHandlers } from "../src/api/mockChain";
-import { acknowledgedLabel, clashLines, engineManagedLines, hiddenClashCount, hiddenClashesEmpty, normalizeClashPair, partitionClashes, placeWords } from "../src/shell/foreignClash";
+import { acknowledgedLabel, clashLines, engineManagedLines, hiddenClashCount, hiddenClashesEmpty, legacyHotKeys, normalizeClashPair, partitionClashes, placeWords } from "../src/shell/foreignClash";
 
 const entry: ProfileMod = { id: "x", version: "1.0.0", hash: "kdh1:a", enabled: true };
 const sf = (id: string, name = id, on: boolean | null = true, version?: string): ClashMod => ({ kind: "shroudforge", id, name, modules: [`${id}.dll`], on, ...(version !== undefined ? { version } : {}) });
@@ -270,4 +270,35 @@ test("the hidden-warnings item counts pairs marked OK and pairs left to their en
   expect(hiddenClashesEmpty([], [])).toBe(true);
   expect(hiddenClashesEmpty([], lines)).toBe(false);
   expect(hiddenClashesEmpty([ack], [])).toBe(false);
+});
+
+const shadow = (id: string, pid = "46808") => `dll:greeneye/${id}/.hot/${id}.${pid}.1.dll`;
+const oldPair = normalizeClashPair(shadow("town-portals"), "", shadow("air-time"), "");
+
+test("cleanup offers only redundant Greeneye shadow copies, preserving other player choices", () => {
+  const a = shadow("air-time"), b = shadow("town-portals");
+  const keep = [
+    normalizeClashPair(a, "1.0", b, ""),
+    normalizeClashPair(a, "", "greeneye:town-portals", ""),
+    normalizeClashPair("greeneye:air-time", "", "greeneye:town-portals", ""),
+    normalizeClashPair(a, "", shadow("other"), ""),
+    normalizeClashPair(a, "", shadow("town-portals", "3"), ""),
+    normalizeClashPair(a, "", b.replace(".hot/town-portals", ".hot/helper"), ""),
+    normalizeClashPair(a, "", b.replace(".1.dll", ".0.dll"), ""),
+    normalizeClashPair(a, "", b.replace(".1.dll", ".4294967296.dll"), ""),
+    normalizeClashPair(a, "", b.replace("greeneye/", "other/"), ""),
+  ];
+  const r = { ...report(), acknowledged: [...keep, oldPair], engineManaged: [left] };
+  expect(legacyHotKeys(r)).toEqual([oldPair.key]);
+  expect(r.acknowledged).toEqual([...keep, oldPair]);
+  expect(legacyHotKeys({ ...r, acknowledged: keep })).toEqual([]);
+});
+
+test("cleanup requires current ownership and never removes a dismissal matching a warning", () => {
+  const r = { ...report(), acknowledged: [oldPair], engineManaged: [left] };
+  expect(legacyHotKeys(undefined)).toEqual([]);
+  expect(legacyHotKeys({ ...r, session: null })).toEqual([]);
+  expect(legacyHotKeys({ ...r, engineManaged: [] })).toEqual([]);
+  expect(legacyHotKeys({ ...r, clashes: [{ ...left, key: oldPair.key }] })).toEqual([]);
+  expect(legacyHotKeys({ ...r, engineManaged: [{ ...left, a: { ...left.a, modules: ["different.dll"] } }] })).toEqual([]);
 });

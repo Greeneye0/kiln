@@ -87,8 +87,8 @@ function view(p: Profile, library: LibraryEntry[]): ChainView {
  *  patched one function without a byte in common, and both mod.json files say `"kilnSharedFunctions": "engine"`: no
  *  warning, the pair is left to Greeneye. `?clash=both`: both at once. Without it: none. */
 const CLASH_PARAM = typeof location !== "undefined" ? new URLSearchParams(location.search).get("clash") : null;
-const CLASH_SEED = CLASH_PARAM !== null && CLASH_PARAM !== "engine";
-const ENGINE_CLASH_SEED = CLASH_PARAM === "engine" || CLASH_PARAM === "both";
+const CLASH_SEED = CLASH_PARAM !== null && CLASH_PARAM !== "engine" && CLASH_PARAM !== "legacy";
+const ENGINE_CLASH_SEED = CLASH_PARAM === "engine" || CLASH_PARAM === "both" || CLASH_PARAM === "legacy";
 
 function normalizeMockPair(
   aId: string,
@@ -161,6 +161,13 @@ function modAge(library: LibraryEntry[]): ModAgeView {
 
 export function chainMockHandlers({ profiles, library, reject }: Deps): Record<string, Handler> {
   const ackedByProfile = new Map<string, AcknowledgedClash[]>();
+  if (CLASH_PARAM === "legacy") {
+    const hot = (id: string) => `dll:greeneye/${id}/.hot/${id}.46808.1.dll`;
+    for (const pid of profiles.keys()) ackedByProfile.set(pid, [
+      normalizeMockPair(hot("air-time"), "", hot("town-portals"), "", reject),
+      normalizeMockPair("greeneye:other", "1.2", "greeneye:another", "2.0", reject),
+    ]);
+  }
   const get = (id: unknown) => profiles.get(String(id ?? "")) ?? reject("not_found", "No such profile.");
   return {
     chain_view: (a) => view(get(a.profileId), library),

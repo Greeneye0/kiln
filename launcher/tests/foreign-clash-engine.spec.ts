@@ -73,3 +73,20 @@ test("?clash=both: showing the last marked pair again keeps the dialog open whil
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toHaveCount(0);
 });
+
+test("optional cleanup keeps versioned dismissals and the engine report across reopen", async ({ page }) => {
+  await open(page, "?clash=legacy");
+  await expect(rows(page).first()).toBeVisible();
+  const dialog = await openHidden(page, 3);
+  await expect(dialog).toContainText("air-time.46808.1.dll");
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await openHidden(page, 3);
+  await dialog.getByRole("button", { name: "Remove old .hot dismissals (1)" }).click();
+  await expect(dialog.getByTestId("foreign-clash-clean-hot")).toHaveCount(0);
+  await expect(dialog).not.toContainText("46808");
+  await expect(dialog).toContainText("another 2.0");
+  await expect(dialog.getByTestId("foreign-clash-engine")).toContainText(engineSentence);
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(banner(page)).toHaveCount(0);
+  await openHidden(page, 2);
+});
