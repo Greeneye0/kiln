@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.BaseAltar.DisplayName.get -> string!
+Kiln.BaseInfo.DisplayName.get -> string!

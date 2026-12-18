@@ -485,6 +485,11 @@ internal interface IStationsBackend
     bool HasFillUi { get; }
     int SetFillAnswers(StationsNative.FillAnswer[] rows);
     (int Rc, StationsNative.FillKey[] Keys) FillAsks();
+    /// <summary>The table has <c>base_altars</c> (every altar of a base, 0.2.0-dev.33.18).</summary>
+    bool HasBaseAltars => false;
+    /// <summary>Every altar of base record <paramref name="index"/>, in Kiln's altar order (native <c>base_altars</c>): the
+    /// record's <see cref="StationsNative.Base.Altars"/> are its first 16.</summary>
+    (int Rc, StationsNative.Altar[] Rows) BaseAltars(uint index) => (StationsNative.Unavailable, []);
 }
 
 /// <summary>Kiln.Stations' side of kiln.stations: requests, results, reads, the event pump.</summary>
@@ -575,6 +580,23 @@ internal static unsafe partial class StationsCore
         }
 
         public (int Rc, uint[] Ids) BaseList(uint index, bool water) => Ids(water ? Need()->BaseWater : Need()->BaseStorage, index);
+
+        public bool HasBaseAltars => T is var t && t != null && t->Header.Size >= (uint)StationsNative.TableBaseAltars && t->BaseAltars != null;
+
+        public (int Rc, StationsNative.Altar[] Rows) BaseAltars(uint index)
+        {
+            if (!HasBaseAltars) return (StationsNative.Unavailable, []);
+            var buf = new StationsNative.Altar[64];
+            for (var round = 0; round < 4; round++)
+            {
+                uint n = 0;
+                int rc;
+                fixed (StationsNative.Altar* p = buf) rc = T->BaseAltars(index, p, (uint)buf.Length, &n);
+                if (rc == StationsNative.BufferTooSmall && n > buf.Length) { buf = new StationsNative.Altar[n]; continue; }
+                return (rc, buf.AsSpan(0, (int)Math.Min(n, (uint)buf.Length)).ToArray());
+            }
+            return (StationsNative.BufferTooSmall, []);
+        }
 
         public (int Rc, StationsNative.Stack[] Rows) BaseStock(uint index)
         {
@@ -888,8 +910,25 @@ internal static unsafe partial class StationsCore
         var n = Math.Min(b.AltarCount, (uint)StationsNative.MaxAltars);
         fixed (uint* a = b.Altars)
             for (var i = 0; i < n; i++) altars.Add(new BaseAltar(new EntityId(a[i]), new BaseId(StationsNative.AltarIdOf(b, i))));
+        if (n == StationsNative.MaxAltars && AllAltars(b.Index, altars) is { } all) altars = all;
         return new BaseInfo(new BaseId(StationsNative.GuidOf(b.Id)), (int)b.Index, altars, new WorldPosition(b.Min.X, b.Min.Y, b.Min.Z),
             new WorldPosition(b.Max.X, b.Max.Y, b.Max.Z), (int)b.StorageCount, (int)b.WaterCount, (int)b.ZoneCount, (int)b.StationCount);
+    }
+
+    /// <summary>A base whose record lists 16 altars may have more (0.2.0-dev.33.18): base_altars lists every one, from the same
+    /// scan and in the same order, so its first 16 are the record's. When they are not (the record index names another base
+    /// by now) or the table has no base_altars, the record's 16 stay.</summary>
+    private static List<BaseAltar>? AllAltars(uint index, List<BaseAltar> first)
+    {
+        var backend = Backend;
+        if (!backend.HasBaseAltars) return null;
+        var (rc, rows) = backend.BaseAltars(index);
+        if (rc != StationsNative.Ok || rows.Length < first.Count) return null;
+        var all = new List<BaseAltar>(rows.Length);
+        foreach (var r in rows) all.Add(new BaseAltar(new EntityId(r.Entity), new BaseId(StationsNative.GuidOf(r.Id))));
+        for (var i = 0; i < first.Count; i++)
+            if (all[i] != first[i]) return null;
+        return all;
     }
 
     /// <summary>The native record of the base with this id, without building the others.</summary>
@@ -1168,7 +1207,7 @@ internal static unsafe partial class StationsCore
         lock (Gate) InFlight.Remove(key);
         var station = new EntityId(r.Station);
         if (rc == StationsNative.BufferTooSmall)
-            return Task.FromResult(Refusal(StationActionStatus.QueueFull, action, station, r.RecipeId, "1024 station actions are waiting: try again in a step"));
+            return Task.FromResult(Refusal(StationActionStatus.QueueFull, action, station, r.RecipeId, "kiln.stations' action queue is full: try again in a step"));
         if (rc == StationsNative.InvalidArgument) throw new ArgumentException($"{api}: kiln.stations refused the request's arguments");
         var cap = action == StationAction.Fill ? Stations.FillCapability : Stations.ControlCapability;
         throw new KilnUnavailableException(cap, WhyOff(Backend.Status()));

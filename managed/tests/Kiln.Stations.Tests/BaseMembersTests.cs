@@ -64,6 +64,23 @@ public sealed unsafe class BaseMembersTests : IDisposable
     private static readonly WorldPosition InBase = new(1, 0, 1), Outside = new(100, 0, 1);
 
     [Fact]
+    public void A_big_base_s_members_are_found_by_any_of_its_altars()
+    {
+        // 0.2.0-dev.33.18: a base of 40 altars lists them all, so a membership kept by its 30th altar is the base's
+        var (record, rows) = StationsTests.BigBase(1, 40);
+        _fake.BaseRows.Add(record);
+        _fake.AltarRows[1] = rows;
+        _fake.AltarsOn = true;
+        using var kiln = Kiln();
+        var thirtieth = new BaseId(StationsNative.GuidOf(rows[29].Id));
+        Assert.True(kiln.Run(() => BaseMembers.Set(thirtieth, Ann, [Bo])).Ok);
+        var big = kiln.Run(() => Bases.At(new WorldPosition(210, 0, 0)))!;
+        Assert.Equal(40, big.Altars.Count);
+        Assert.Equal(thirtieth, BaseMembers.Of(big)?.Altar);
+        Assert.Equal(BaseBuildAnswer.Member, kiln.Run(() => Bases.MayBuild(P(Bo), new WorldPosition(210, 0, 0))).Answer);
+    }
+
+    [Fact]
     public void A_base_s_members_are_kept_by_its_altar_and_read_back_from_the_file()
     {
         using var kiln = Kiln();

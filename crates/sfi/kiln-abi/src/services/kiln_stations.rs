@@ -159,6 +159,13 @@ pub struct KilnStationBase {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnStationAltar {
+    pub entity: KilnEntity,
+    pub id: KilnBaseId,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnStation {
     pub size: u32,
     pub entity: KilnEntity,
@@ -426,6 +433,7 @@ pub struct KilnStationsApi {
     pub respec_sources: Option<unsafe extern "C" fn(KilnEntity, *mut KilnRespecPayInfo, *mut KilnRespecSource, u32, *mut u32) -> KilnResult>,
     pub set_gem_stock: Option<unsafe extern "C" fn(u32, *const KilnStationStack, u32) -> KilnResult>,
     pub set_altar_stock: Option<unsafe extern "C" fn(u32, *const KilnStationStack, u32) -> KilnResult>,
+    pub base_altars: Option<unsafe extern "C" fn(u32, *mut KilnStationAltar, u32, *mut u32) -> KilnResult>,
 }
 
 #[repr(C)]
