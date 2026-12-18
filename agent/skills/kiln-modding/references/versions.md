@@ -6,7 +6,7 @@ runtime only" keeps the SDK of the patch before it. The release notes are in the
 `docs/kiln/release-notes/`; the dated wiki page https://frostdev.io/kiln/wiki/status is the source for what has
 been seen in a game.
 
-**Current:** Kiln 0.2.0-dev.33.16, mod API 0.2.66, MDK packs 0.2.0-dev.33.16.
+**Current:** Kiln 0.2.0-dev.33.17, mod API 0.2.67, MDK packs 0.2.0-dev.33.17.
 The native checks are measured on client build 27410447 and dedicated-server build 27410843 (plus earlier Hotfix 7/8 builds).
 Availability still depends on the capability row for the API you use.
 
@@ -127,6 +127,7 @@ Availability still depends on the capability row for the API you use.
 | dev.33.14 | 0.2.66 | dev.33.11 | runtime and launcher only, no API change (Clear UI placement in a mod's in-game Settings form; launcher-only mod icons from `launcher-icon.png`) |
 | dev.33.15 | 0.2.66 | dev.33.11 | runtime and launcher only, no API change (hosted ShroudForge start-up backups and version checks; Play's Mod Health opens the filtered issues in Logs; Greeneye mods can opt into engine-managed disjoint function warnings) |
 | dev.33.16 | 0.2.66 | dev.33.11 | runtime and launcher only, no API change (item imprints in distant bases are no longer deleted after 3 sessions, stand and torch look-alike fixes, `/instances` recovery; optional cleanup of old Greeneye `.hot` clash entries) |
+| dev.33.17 | 0.2.67 | dev.33.17 | Character looks, experimental `KILNX037` (`Kiln.Visuals`): `Appearance.Of`/`GameLook`/`Set`, `CharacterLook`, `CharacterCatalog` (presets, skin/hair/eye/eyebrow colours, voices, hairstyles, beards), `CharacterLookChangingEvent` (cancelable, editable)/`CharacterLookChangedEvent`/`LookChangeSource`, body slots `VisualSlot.Skin`/`EyeBrows`/`Eyes`/`Hair`/`Beard`, `VisualOverride.HairColor`/`GradientColor`, `Visuals.BodyAvailable`, wire `kiln:visuals3`, server character profiles' `appearance`; `Barber.Wear` puts a mod hairstyle in the look layer. Sliders and buttons: `UiDraw.RepeatButton`, `UiDraw.ItemActive`, `UiWidgetOptions.Repeat`/`NudgeButtons` (`KILNX033`), native `kiln.ui.blocks.button_ex` (`KUI_BUTTON_REPEAT`), `KILN_UI_W_REPEAT`/`KILN_UI_W_NUDGE`; a slider keeps the mouse wheel once it took a notch. Map add-ons, experimental `KILNX002`: `LocalJournal.Watch` (the joined client's journal, #329), `MapCanvasShape.Round` (round minimaps, #329), `MapTerrain.HeightAt`/`ReadHeights` (#330). Stations: every Flame Altar found with the same base ids every load, `BaseInfo.Altars` lists every altar, `BaseInfo.DisplayName`, `BaseAltar.DisplayName`, native `base_altars`. Bundled ShroudForge 1.8.5; `gameFunctions` registry 0.1.40. |
 | dev.32.10 | 0.2.38 | dev.32.10 | Skill-point rewards for Shroud Roots, Elixir Wells and level-ups, by data pack; `RegistryStage.Knowledge`, `KnowledgeRewardEntry` and `BalanceEntry.SkillPoints` are experimental registry APIs. Also: generator links open a launcher review, spell/ammo hooks on the updated client, and `MapActionRequest.FindGround` returns a real surface crossing. |
 
 Every API bump since dev.27 was additive: no public member was removed or changed.
