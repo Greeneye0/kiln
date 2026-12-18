@@ -69,7 +69,11 @@ exports unchanged; every Kiln patch kept. The adapter accepts 1.8.2 beside 1.7.8
 branch `kiln-dev32.13-server-27094742` (`a00c96b9`, on `808a4791`): Kiln's static port of the dedicated server hotfix
 27094742's profile (`sigdb/engine/README.md`); then `kiln-dev32.13-client-27093864` (`ef92637c`, on `a00c96b9`) adds the
 client hotfix 27093864's. Kiln 0.2.0-dev.33.6 pins the fork's `kiln` branch at `6e5e56a6`. Its Hotfix 9
-profiles for client 27410447 and dedicated server 27410843 are identical to the copies in `sigdb/engine`.
+profiles for client 27410447 and dedicated server 27410843 are identical to the copies in `sigdb/engine`. Kiln
+0.2.0-dev.33.15 pins `b201e058` (on `6e5e56a6`, profiles unchanged): only SF's Updater counts as an installation when the
+outdated working backups are set aside after a game update, so a leftover `shroudforge-runtime.dll` no longer keeps them
+(KR-GDZD, KR-9ADC: "After a game update, without SF's Updater" in section 5), and a mod's
+ShroudForge release requirement is checked against the running runtime's release (KR-PA47: section 11a).
 
 ## 1. How ShroudForge loads (source facts)
 
@@ -170,21 +174,43 @@ replay ([registries guide](modding/registries/README.md#who-else-wrote-a-field))
 the pass writes changes.
 
 **After a game update, without SF's Updater** (fork `2eb8f0b` and `112d939`, read from the fork's source, not run
-against a real game update). When the working asset backups belong to the previous game version, upstream SF has its
-Updater move them to its recycle bin before it captures new ones; the bundled component has no Updater, so that step,
-and with it every startup asset preparation after a game update, failed. In a game folder with neither
-`shroudforge/shroudforge-updater.exe` nor an installed `shroudforge/shroudforge-runtime.dll`, the fork now moves the
-outdated `<stem>.kfc_resources.bak`, kiln-eml's `<stem>.kfc.bak.integrity` and then `<stem>.kfc.bak` (header backup
-last, so an interrupted move is resumed in the same folder at the next start) to
-`<game>/shroudforge/backups/outdated-working-baseline/<stem>/<size>-<mtime>/`, named from the header backup's size and
-modification time. One generation is kept; a finished generation of the same name is replaced whole, never mixed.
-The backups, the seal and the folders from `<game>/shroudforge` down must be regular files and folders: a link among
-them is refused before a file moves.
+against a real game update; fork `b201e058`, 0.2.0-dev.33.15, KR-GDZD/KR-9ADC). When the working asset backups belong
+to the previous game version, upstream SF has its Updater move them to its recycle bin before it captures new ones; the
+bundled component has no Updater, so that step, and with it every startup asset preparation after a game update,
+failed. In a game folder without SF's Updater (`shroudforge/shroudforge-updater.exe`), the fork now moves the outdated
+`<stem>.kfc_resources.bak`, kiln-eml's seal `<stem>.kfc.bak.integrity`, its own record of the pair
+`<stem>.kfc.baseline.json` and then `<stem>.kfc.bak` (header backup last, so an interrupted move is resumed in the same
+folder at the next start) to `<game>/shroudforge/backups/outdated-working-baseline/<stem>/<size>-<mtime>/`, named from
+the header backup's size and modification time. The seal and the record move with the pair they describe: left
+behind, they would not match the new pair. Only the newest whole pair is kept; a header backup set aside without its
+companion is kept beside it, never in its place (at most two generations), and a finished generation of the same name
+is replaced whole, never mixed. The backups, the seal, the record and the folders from `<game>/shroudforge` down must
+be regular files and folders: a link among them is refused before a file moves.
 Then new backups are captured from the live files, as upstream does. A new backup appears under its name only when
 its copy is complete: until then it is `<stem>.kfc.bak.partial` / `<stem>.kfc_resources.bak.partial` in the game
 folder, flushed and then renamed, so a start that ends during the copy (the resource file is about 200 MiB) leaves a
-`.partial` file that nothing restores from, and one can stay behind after a killed start. With an SF installation in
-the game folder nothing changes: its Updater and recycle bin are used.
+`.partial` file that nothing restores from, and one can stay behind after a killed start.
+
+Only the Updater counts as an SF installation here, as in the loader's `run_post_install_migrations`. Before
+0.2.0-dev.33.15 an installed `shroudforge/shroudforge-runtime.dll` counted too: Kiln Doctor's `set-aside-loader`
+moves only the proxy DLLs next to the game (`dbghelp.dll`, `winmm.dll`) and leaves `<game>/shroudforge/` as it is, so a
+standalone install's runtime library stayed there without an Updater to ask, the fork kept the outdated pair, and every
+startup asset pass after a game update failed with "ShroudForge Updater is unavailable, so the old asset backups were
+kept" (KR-GDZD, KR-9ADC). A leftover `shroudforge-runtime.dll` no longer blocks the move and is not touched. With SF's
+Updater in the game folder (a standalone installation's, also one left beside Kiln's bundle) nothing changes: that
+Updater and its recycle bin are used, with upstream's messages; it moves only the pair (kiln-eml's seal stays), and an
+Updater older than 1.7.4 knows no such request, so the pass fails there until ShroudForge is updated or its Updater
+removed.
+
+When the step fails anyway (an Updater that is missing, cannot start or refuses, or a move the fork could not make),
+Kiln's launcher and support report (`sf_startup::failure`, the `sf-startup-failed` finding) name the way out: with the
+game closed, move `<stem>.kfc.bak`, `<stem>.kfc_resources.bak` and, when they are there, `<stem>.kfc.baseline.json` and
+`<stem>.kfc.bak.integrity` out of the game folder (keep them, don't delete them), then start the game again from Kiln.
+Steam's file check is not needed for that and does not help: it never touches the `.bak` files or `<game>/shroudforge/`.
+It is still the advice when SF refused the game's own data files (its refusal ends with "Verify the game files in
+Steam"), after the move when both happened. The support report lists `<game>/shroudforge/`'s top level
+(`listings/shroudforge-folder.txt` and summary.txt, [support report](launcher/support-report.md)), so a standalone
+install's leftovers show at once.
 
 **After a game update, when the pass fails** (fork branch `kiln-dev31-baseline`, 0.2.0-dev.31.13). On kiln-win1
 (Kiln 0.2.0-dev.31.11, 2026-11-25) no ShroudForge mod ran at any start since the game's update of 2026-11-03/04:
@@ -1585,11 +1611,18 @@ what each kept: the fork's `kiln/UPSTREAM-PATCHES.md`.
   Blueprints, Survival and World Editor are separate downloads now. Kiln's component never loaded its `mods/` copies
   (ShroudForge reads `<game>/mods`), and from this release it has none. The support report's `sf-mod-bundled-newer` note
   then has nothing to compare with.
-- **A mod can require a ShroudForge release** (dependency `{"id": "shroudforge", "version": ">=1.8.1"}`). ShroudForge
+- **A mod can require a ShroudForge release** (dependency `{"id": "shroudforge", "version": ">=1.8.1"}`). Upstream
   checks it against `<game>/shroudforge/version.json`. Kiln's bundled component keeps its `version.json` in
-  `kiln/plugins/shroudforge/`, so under it the check reads an installed ShroudForge's version, or none. With none it
-  refuses such a mod ("incompatible ShroudForge release (unknown)"). Before 1.8.2 the same mod was refused as missing
-  `shroudforge`. Not fixed yet.
+  `kiln/plugins/shroudforge/`, so under it the check read an installed ShroudForge's version, or none: with none it
+  refused such a mod ("incompatible ShroudForge release (unknown)"), and a standalone install's file left there (1.7.9)
+  stood for the bundled 1.8.2 runtime. Before 1.8.2 the same mod was refused as missing `shroudforge`. Fixed in
+  0.2.0-dev.33.15 (fork `b201e058`, KR-PA47): the requirement check (`modules/modloader/require_shroudforge_release.rs`,
+  `installed_release` and `release_dependency_status`) uses the running runtime's own release, the repository's
+  `VERSION` compiled in (1.8.2), and never reads `<game>/shroudforge/version.json`. The fork's `kiln/build.sh` refuses to
+  build when `VERSION` and `kiln/UPSTREAM-VERSION` (the bundle's `version.json`) name different releases, or when
+  `VERSION` is not a plain MAJOR.MINOR.PATCH (a pre-release would meet no requirement such as `>=1.8.2`).
+  `installed_version` (SF's release page, the multiplayer compatibility report) still reads the file, as the Updater
+  does.
 - **Modpacks** in the mods folder (`mods/<pack>/modpack.json`, with the pack's mods inside that folder): ShroudForge loads
   their mods. Kiln's launcher lists `mods/<id>/` only, so it does not show them. Kiln never installs such packs; only
   ShroudForge's own app does.

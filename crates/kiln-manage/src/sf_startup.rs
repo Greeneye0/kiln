@@ -40,6 +40,16 @@
 //! hosts ShroudForge (player report 327, 13 Nov 2026: `docs/kiln/shroudforge-compat.md` "ShroudForge's own loader under
 //! Wine and Proton"). The fork calls itself 1.7.9 too: its `version.json` says `build: kiln.<commit>` and `host: kiln`,
 //! and that, not the version alone, decides whether a build has the fault ([`has_fix`]).
+//!
+//! Another failure has a way out that Steam's file check is not (KR-GDZD, KR-9ADC, 0.2.0-dev.33.15). After a game update
+//! ShroudForge's clean copy of the game data (`<stem>.kfc.bak`, `<stem>.kfc_resources.bak`) no longer fits the game's
+//! files, and ShroudForge sets it aside before it makes a new one: with its Updater (to its recycle bin) or, in Kiln's
+//! fork where no Updater is installed, by itself. When that step fails ("ShroudForge Updater is unavailable, so the old
+//! asset backups were kept"; before 0.2.0-dev.33.15 a `shroudforge/shroudforge-runtime.dll` left there without the
+//! Updater, after Kiln Doctor set the old loader aside, kept the fork from moving the pair itself) every start fails the
+//! same way until the pair is out of the game folder, and Steam's file check leaves both files where they are. [`failure`]
+//! then names the files to move ([`KEPT_BACKUP_WORDS`], [`set_aside_cure`]); it still sends the player to Steam's file
+//! check when the game's own data files are not a clean copy either (a refusal that ends with [`VERIFY_WORDS`]).
 
 use crate::manifest::ModKind;
 use crate::own_loaders::OwnLoader;
@@ -87,6 +97,50 @@ fn verify_cure(server: bool) -> String {
             .into()
     }
 }
+
+/// The words of ShroudForge's failures to set its outdated clean copy of the game data aside (see the module's text): its
+/// Updater is not there (the fork's loader `embedded.rs` `recycle_incompatible_game_asset_backups`), could not be started,
+/// answered nothing it could read, or did not move the pair (it cannot be on Windows, it is older than 1.7.4, an update
+/// is running); or the fork could not move the pair itself (`set_aside_working_baseline.rs`). Each leaves the old pair
+/// in the game folder, where it fails the next start the same way.
+const KEPT_BACKUP_WORDS: [&str; 7] = [
+    "old asset backups were kept",
+    "ShroudForge Updater is unavailable",
+    "could not start ShroudForge Updater",
+    "ShroudForge Updater returned an invalid response",
+    "could not move the incompatible asset backups to the recycle bin",
+    "game asset backups to the recycle bin is available on Windows only",
+    "set the outdated working asset backups aside",
+];
+
+/// What a player does when ShroudForge could not set its old clean copy of the game data aside: move the pair, and the
+/// records that describe it (ShroudForge's `<stem>.kfc.baseline.json`, kiln-eml's seal `<stem>.kfc.bak.integrity`: left
+/// behind, they would not match the new pair), out of the game folder, then start again. Steam's file check does not
+/// touch those files. `verify`: the game's own data files are not a clean copy either (a refusal with [`VERIFY_WORDS`]),
+/// so Steam's file check comes after the move.
+fn set_aside_cure(server: bool, verify: bool) -> String {
+    let stem = if server { "enshrouded_server" } else { "enshrouded" };
+    let files = format!("{stem}.kfc.bak and {stem}.kfc_resources.bak (and {stem}.kfc.baseline.json and {stem}.kfc.bak.integrity, \
+        if they are there)");
+    let (data, current, own, folder, close) = if server {
+        ("the server's game data", "the server's files", "the server's own data files", "the server folder", "stop the server")
+    } else {
+        ("the game data", "the game's files", "the game's own data files", "the game folder", "close the game")
+    };
+    let lead = format!("Its old backup of {data} no longer fits {current}, and it could not move that backup aside by itself");
+    let moved = format!("{close}, move {files} out of {folder} into another folder (don't delete them)");
+    match (server, verify) {
+        (false, false) => format!("{lead}. To fix it, {moved}, then start the game again from the Kiln launcher. Steam's file check is not \
+            needed for this: it leaves those files where they are"),
+        (true, false) => format!("{lead}. To fix it, {moved}, then start the server again. SteamCMD's validate is not needed for this: it \
+            leaves those files where they are"),
+        (false, true) => format!("{lead}; {own} cannot be used for a new one either. To fix it, {moved}, then in Steam right-click \
+            Enshrouded, Properties, Installed Files, Verify integrity of game files, and start the game again from the Kiln launcher"),
+        (true, true) => format!("{lead}; {own} cannot be used for a new one either. To fix it, {moved}, then update the server files with \
+            SteamCMD's validate (app_update 2278520 validate) and start the server again"),
+    }
+}
+
 /// Mod ids named in a sentence.
 const MAX_NAMES: usize = 5;
 /// Entries of the record's `skipped` read.
@@ -121,8 +175,9 @@ pub struct SfStartupFailure {
     /// not load.
     pub mods: Vec<String>,
     /// What to change, when the failure is the one above (a ShroudForge build with the open-file fault under Wine or
-    /// Proton, "os error 5") and Kiln's own ShroudForge, which has the fix, is there to run the mods instead. A
-    /// sentence without its full stop.
+    /// Proton, "os error 5") and Kiln's own ShroudForge, which has the fix, is there to run the mods instead; else the
+    /// files to move when ShroudForge could not set its old clean copy aside ([`set_aside_cure`], 0.2.0-dev.33.15), or
+    /// Steam's file check when ShroudForge refused the game data ([`verify_cure`]). Sentences without the last full stop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cure: Option<String>,
     /// Kiln's ShroudForge (0.2.0-dev.29.18 on) ran the pass once more without the mod it failed in, and that failed too:
@@ -463,8 +518,17 @@ pub fn failure(game_dir: &Path, wine: bool) -> Option<SfStartupFailure> {
         .any(|e| e.contains(VERIFY_WORDS));
     let stale = [Some(&raw_error), raw_retry_error.as_ref(), raw_recovery_error.as_ref()].into_iter().flatten()
         .any(|e| e.contains(STALE_WORDS));
-    // a stale clean copy's line leads with the way out (text): it is not said again at the end
-    let cure = if stale { cure } else { cure.or_else(|| refused.then(|| verify_cure(server))) };
+    // (KR-GDZD, KR-9ADC) ShroudForge could not set its old clean copy aside: Steam's file check leaves that copy where it
+    // is, so the way out is to move it (and Steam's check after that only when the game's own files were refused too)
+    let kept_backups = [Some(&raw_error), raw_retry_error.as_ref(), raw_recovery_error.as_ref()].into_iter().flatten()
+        .any(|e| KEPT_BACKUP_WORDS.iter().any(|words| e.contains(words)));
+    let cure = match cure {
+        Some(cure) => Some(cure),
+        None if kept_backups => Some(set_aside_cure(server, refused)),
+        // a stale clean copy's line leads with the way out (text): it is not said again at the end
+        None if stale => None,
+        None => refused.then(|| verify_cure(server)),
+    };
     Some(SfStartupFailure { stale_game_data: stale, server, error, at: completed.and_then(|c| i64::try_from(c).ok()).map(crate::util::rfc3339), own_loader,
         version: ran.version, build: ran.build, mods, cure, skipped: skipped_mods(&assets), retry_error: raw_retry_error.as_deref().map(one_line),
         recovery_error: raw_recovery_error.as_deref().map(one_line),
@@ -1173,6 +1237,102 @@ mod tests {
         g.w("shroudforge/state.json", &std::fs::read_to_string(g.0.join("shroudforge/state.json")).unwrap().replace("keenglish", "/home/frostling/x"));
         let r = skipped(&g.0).unwrap().redacted(|t| t.replace("/home/frostling", "<home>"));
         assert!(r.text().contains("<home>/x") && !r.text().contains("frostling"), "{}", r.text());
+    }
+
+    /// KR-GDZD, KR-9ADC (0.2.0-dev.33.15): after a game update ShroudForge could not set its old clean copy of the game
+    /// data aside ("ShroudForge Updater is unavailable, so the old asset backups were kept"), and every start failed the
+    /// same way. Steam's file check, where players were sent, leaves those files where they are: the way out is to move
+    /// the pair, with the record and the seal that describe it, out of the game folder. When ShroudForge refused the game's
+    /// own data files too, Steam's file check stays, after the move; a refusal alone keeps its advice as it was.
+    #[test]
+    fn backups_that_could_not_be_set_aside_are_moved_out_of_the_game_folder_not_verified() {
+        const KEPT: &str = "pregame phase failed: ShroudForge Updater is unavailable, so the old asset backups were kept";
+        const REFUSAL: &str = "pregame phase failed: ShroudForge: the clean copy of the game data (enshrouded.kfc.bak, \
+            enshrouded.kfc_resources.bak) cannot be used: the game's files were not built from it; and the game's current files are not \
+            the files Steam installed for build 27410447 (enshrouded.kfc has other bytes than Steam's manifest lists (SHA-1)), so no new \
+            copy can be made from them. Verify the game files in Steam (or update the server files with SteamCMD's validate), then start again";
+        let g = Game::new("kept-backups");
+        g.bundled();
+        g.package("bone-caller", &["patch"], true, &["client", "server"]);
+        hosted_start(&g);
+        let put = |target: &str, fields: serde_json::Value| {
+            let mut assets = serde_json::json!({"schemaVersion": 1, "status": "failed", "phase": "startup", "target": target, "completedAt": T0 + 5});
+            for (key, value) in fields.as_object().unwrap() {
+                assets[key] = value.clone();
+            }
+            g.w("shroudforge/state.json", &serde_json::json!({"schemaVersion": 1, "assets": assets}).to_string());
+        };
+
+        // the record of KR-GDZD: the pass failed at the set-aside step, and its recovery kept the game's own files
+        put("enshrouded", serde_json::json!({"error": KEPT, "recovery": "kept"}));
+        let f = failure(&g.0, true).expect("the last start's failed pass");
+        let cure = f.cure.clone().expect("a way out");
+        assert_eq!(cure, "Its old backup of the game data no longer fits the game's files, and it could not move that backup aside by \
+            itself. To fix it, close the game, move enshrouded.kfc.bak and enshrouded.kfc_resources.bak (and enshrouded.kfc.baseline.json \
+            and enshrouded.kfc.bak.integrity, if they are there) out of the game folder into another folder (don't delete them), then start \
+            the game again from the Kiln launcher. Steam's file check is not needed for this: it leaves those files where they are");
+        assert_eq!(f.text(), format!("ShroudForge 1.7.9, hosted by Kiln, could not write its mods' changes into the game's data files at its \
+            last start (2026-11-10T11:00:05Z): pregame phase failed: ShroudForge Updater is unavailable, so the old asset backups were kept. It \
+            changed no game file, and the game started without them, so the mod that needs that step did not load (bone-caller). {cure}"));
+        assert!(!f.text().contains("Verify integrity") && !f.text().contains("[sf] lines"), "{}", f.text());
+        assert!(!f.needs_client_verify(), "Kiln Doctor does not send it to Steam's file check either");
+        assert_eq!(serde_json::to_value(&f).unwrap()["cure"].as_str(), Some(cure.as_str()), "the launcher's engine list shows it");
+        assert_eq!(f.redacted(|t| t.to_string()).cure.as_deref(), Some(cure.as_str()), "a report keeps it");
+
+        // every way the set-aside step can fail, in the first pass, its retry or its recovery
+        for words in KEPT_BACKUP_WORDS {
+            for key in ["error", "retryError", "recoveryError"] {
+                let mut fields = serde_json::json!({"error": "pregame phase failed: runtime error: [string \"bone-caller\"]:3: bones"});
+                fields[key] = format!("pregame phase failed: {words}: Access is denied. (os error 5)").into();
+                put("enshrouded", fields);
+                let f = failure(&g.0, false).unwrap();
+                assert_eq!(f.cure.as_deref(), Some(cure.as_str()), "{words} ({key})");
+                assert!(!f.needs_client_verify(), "{words} ({key})");
+            }
+        }
+
+        // a dedicated server: its own files, stopped and started again, and no SteamCMD validate
+        put("enshrouded_server", serde_json::json!({"error": KEPT, "recovery": "kept"}));
+        let f = failure(&g.0, false).unwrap();
+        assert_eq!(f.cure.as_deref(), Some("Its old backup of the server's game data no longer fits the server's files, and it could not move \
+            that backup aside by itself. To fix it, stop the server, move enshrouded_server.kfc.bak and enshrouded_server.kfc_resources.bak \
+            (and enshrouded_server.kfc.baseline.json and enshrouded_server.kfc.bak.integrity, if they are there) out of the server folder into \
+            another folder (don't delete them), then start the server again. SteamCMD's validate is not needed for this: it leaves those \
+            files where they are"));
+        assert!(!f.needs_client_verify(), "never the client's file check for a server");
+
+        // game data files that ShroudForge refused: Steam's file check, as before, and nothing about the backups
+        put("enshrouded", serde_json::json!({"error": REFUSAL, "recoveryError": REFUSAL}));
+        let f = failure(&g.0, false).unwrap();
+        assert_eq!(f.cure, Some(verify_cure(false)));
+        assert!(f.text().ends_with("Verify integrity of game files, then start the game again from the Kiln launcher"), "{}", f.text());
+        assert!(!f.text().contains(".kfc.baseline.json"), "{}", f.text());
+        assert!(f.needs_client_verify());
+
+        // both: the backups move first, then Steam's file check puts the game's own files right
+        put("enshrouded", serde_json::json!({"error": KEPT, "recoveryError": REFUSAL}));
+        let f = failure(&g.0, false).unwrap();
+        let both = f.cure.clone().unwrap();
+        assert_eq!(both, "Its old backup of the game data no longer fits the game's files, and it could not move that backup aside by \
+            itself; the game's own data files cannot be used for a new one either. To fix it, close the game, move enshrouded.kfc.bak and \
+            enshrouded.kfc_resources.bak (and enshrouded.kfc.baseline.json and enshrouded.kfc.bak.integrity, if they are there) out of the \
+            game folder into another folder (don't delete them), then in Steam right-click Enshrouded, Properties, Installed Files, Verify \
+            integrity of game files, and start the game again from the Kiln launcher");
+        assert_eq!(f.text().matches("Verify integrity").count(), 1, "said once: {}", f.text());
+        assert!(f.needs_client_verify(), "the game's own files were refused");
+        put("enshrouded_server", serde_json::json!({"error": KEPT, "recoveryError": REFUSAL}));
+        let cure = failure(&g.0, false).unwrap().cure.unwrap();
+        assert!(cure.ends_with("out of the server folder into another folder (don't delete them), then update the server files with \
+            SteamCMD's validate (app_update 2278520 validate) and start the server again"), "{cure}");
+
+        // the Wine fault's own cure still comes first (Kiln's ShroudForge has the fix: an installed 1.7.9 ran the pass)
+        let w = Game::new("kept-backups-wine");
+        w.bundled();
+        w.own_loader("1.7.9");
+        w.w("shroudforge/state.json", &serde_json::json!({"schemaVersion": 1, "assets": {"status": "failed", "phase": "startup",
+            "target": "enshrouded", "completedAt": T0, "error": DENIED, "retryError": KEPT}}).to_string());
+        let cure = failure(&w.0, true).unwrap().cure.unwrap();
+        assert!(cure.contains("WINEDLLOVERRIDES") && !cure.contains(".kfc.bak"), "{cure}");
     }
 
     #[test]

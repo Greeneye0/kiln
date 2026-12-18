@@ -173,9 +173,12 @@ This is EML's own runner (`mod_loader::lua::run`), on the listed mods:
   backups must match the live vanilla prefix before adoption; legacy header-only backups cannot restore the
   resource file byte for byte. After a game update ShroudForge replaces the pair itself when its asset mods run: Kiln's
   bundled SF, from fork commit `2eb8f0b` on (the pin `112d939` includes it; the earlier pin `724a884` kept the old
-  pair and failed every preparation after an update, as it needs its Updater for this step), moves the old pair and
-  the seal to `shroudforge/backups/outdated-working-baseline/`; an installed SF (its Updater present) replaces both
-  through its Updater and recycle bin and leaves kiln-eml's seal behind. Since 0.2.0-dev.31.13 the bundled SF does
+  pair and failed every preparation after an update, as it needs its Updater for this step), moves the old pair, the
+  seal and SF's record of the pair (`<exe>.kfc.baseline.json`) to `shroudforge/backups/outdated-working-baseline/`; an
+  installed SF (its Updater present) replaces both through its Updater and recycle bin and leaves kiln-eml's seal behind.
+  Only the Updater counts (fork `b201e058`, 0.2.0-dev.33.15): before, a standalone install's
+  `shroudforge/shroudforge-runtime.dll` left without it kept the old pair, and every preparation after an update failed
+  with "ShroudForge Updater is unavailable, so the old asset backups were kept". Since 0.2.0-dev.31.13 the bundled SF does
   this in the recovery after a failed pass too (before, a pass that failed before it reached the baseline, such as one
   refused by SF's own settings, left the old pair and no ShroudForge mod ran), and neither SF nor kiln-eml takes a new
   pair from game files that Steam's manifest of the installed build does not list as they are (size and SHA-1, read

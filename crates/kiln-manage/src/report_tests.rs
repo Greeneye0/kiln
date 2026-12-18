@@ -2424,6 +2424,96 @@ fn shroudforges_words_are_redacted_before_they_are_put_on_one_line_and_cut() {
     assert!(s.text.contains(" <home>/Games"), "redacted, then cut: {}", s.text);
 }
 
+/// KR-GDZD, KR-9ADC (0.2.0-dev.33.15): a standalone ShroudForge's runtime library left in `<game>/shroudforge/` without
+/// its Updater (Kiln Doctor had set the old loader aside) kept every startup pass failing after a game update, and no
+/// report showed that folder, so support had to guess. Its top level is now a listing of its own (type, size, modified,
+/// name: never a file's contents, never a level below) and a few lines of summary.txt, redacted as every file.
+#[test]
+fn the_shroudforge_folder_is_listed_top_level_only_without_contents() {
+    let f = Fx::healthy("sf-folder");
+    f.w("shroudforge/shroudforge-runtime.dll", b"MZ runtime");
+    f.w("shroudforge/shroudforge-updater.exe", b"MZ updater");
+    f.w("shroudforge/version.json", br#"{"version":"1.7.9","token":"s3cr3t-in-a-file"}"#);
+    f.w("shroudforge/config/modloader-config.json", br#"{"apiKey":"never-listed"}"#);
+    f.w("shroudforge/backups/outdated-working-baseline/enshrouded/1-2/enshrouded.kfc.bak", b"old");
+    f.w("shroudforge/frostling notes.txt", b"a name the player gave");
+    let r = build(&f.input());
+    let list = file(&r, SF_FOLDER_LISTING).expect("the listing of shroudforge/");
+    assert!(list.starts_with("shroudforge/, its top level only: type, size, modified, name. No file contents.\n"), "{list}");
+    for name in ["shroudforge/shroudforge-runtime.dll", "shroudforge/shroudforge-updater.exe", "shroudforge/version.json", "shroudforge/config/",
+        "shroudforge/backups/", "shroudforge/<user> notes.txt"] {
+        assert!(list.lines().any(|l| l.ends_with(name)), "{name}: {list}");
+    }
+    // kind and size ("MZ runtime": 10 bytes), a folder as a folder
+    assert!(list.lines().any(|l| l.starts_with("f  ") && l.contains("  10  ") && l.ends_with("shroudforge/shroudforge-runtime.dll")), "{list}");
+    assert!(list.lines().any(|l| l.starts_with("d  ") && l.ends_with("shroudforge/backups/")), "{list}");
+    let root = f.root.to_string_lossy();
+    for never in ["s3cr3t", "never-listed", "modloader-config.json", "outdated-working-baseline", "enshrouded.kfc.bak", "frostling", root.as_ref()] {
+        assert!(!list.contains(never), "{never}: {list}");
+    }
+    // summary.txt shows the same lines, redacted
+    assert!(r.summary.contains("ShroudForge's folder, its top level (type, size, modified, name; no contents):"), "{}", r.summary);
+    assert!(r.summary.lines().any(|l| l.trim_start().starts_with("f  ") && l.ends_with("shroudforge/shroudforge-updater.exe")), "{}", r.summary);
+    assert!(!r.summary.contains("frostling") && !r.summary.contains("s3cr3t"), "{}", r.summary);
+    // a listing (not one the player leaves out), with the other listings before the game's log
+    assert_eq!(file_kind(SF_FOLDER_LISTING), (FileGroup::Listings, "listing"));
+    assert!(!excludable(SF_FOLDER_LISTING));
+    assert!(at(&r, SF_FOLDER_LISTING) < at(&r, "game/enshrouded.log"));
+
+    // no such folder: no listing, and summary.txt says so
+    let none = Fx::healthy("sf-folder-none");
+    let r = build(&none.input());
+    assert!(file(&r, SF_FOLDER_LISTING).is_none());
+    assert!(r.summary.contains("ShroudForge's folder: none (no shroudforge/ in the game folder)"), "{}", r.summary);
+
+    // an empty folder says so; under Proton the folder is found in another case, as Windows finds it
+    let empty = Fx::healthy("sf-folder-empty");
+    std::fs::create_dir_all(empty.game.join("ShroudForge")).unwrap();
+    let r = build(&empty.input());
+    let list = file(&r, SF_FOLDER_LISTING).unwrap();
+    assert!(list.lines().nth(1).is_some_and(|l| l.starts_with("d  ") && l.ends_with("ShroudForge/ (empty)")), "{list}");
+
+    // bounded: at most SF_FOLDER_LIST_MAX lines in the listing, SF_FOLDER_SUMMARY_MAX of them in summary.txt
+    let many = Fx::healthy("sf-folder-many");
+    for i in 0..SF_FOLDER_LIST_MAX + 50 {
+        many.w(&format!("shroudforge/leftover-{i:04}.dll"), b"x");
+    }
+    let r = build(&many.input());
+    let list = file(&r, SF_FOLDER_LISTING).unwrap();
+    assert_eq!(list.lines().count(), 1 + SF_FOLDER_LIST_MAX + 1, "the note, the lines, the cut");
+    assert!(list.ends_with(&format!("... (cut at {SF_FOLDER_LIST_MAX} lines)\n")), "{}", &list[list.len().saturating_sub(200)..]);
+    assert_eq!(r.summary.lines().filter(|l| l.contains("shroudforge/leftover-")).count(), SF_FOLDER_SUMMARY_MAX);
+    assert!(r.summary.contains(&format!("  ... and {} more lines ({SF_FOLDER_LISTING})", SF_FOLDER_LIST_MAX + 1 - SF_FOLDER_SUMMARY_MAX)),
+        "{}", r.summary);
+}
+
+/// The same, safe with links: a link in the folder's place is one line and is not followed, and a link inside it is
+/// listed as a link, never followed.
+#[cfg(unix)]
+#[test]
+fn a_linked_shroudforge_folder_is_not_followed() {
+    let f = Fx::healthy("sf-folder-link");
+    let elsewhere = f.root.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("private-name.txt"), b"x").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, f.game.join("shroudforge")).unwrap();
+    let r = build(&f.input());
+    let list = file(&r, SF_FOLDER_LISTING).unwrap();
+    assert!(list.lines().nth(1).is_some_and(|l| l.starts_with("l  ") && l.ends_with("shroudforge (a link, not followed)")), "{list}");
+    assert!(!list.contains("private-name") && !r.summary.contains("private-name"), "{list}");
+
+    let g = Fx::healthy("sf-folder-inner-link");
+    let elsewhere = g.root.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("private-name.txt"), b"x").unwrap();
+    g.w("shroudforge/version.json", b"{}");
+    std::os::unix::fs::symlink(&elsewhere, g.game.join("shroudforge/inner")).unwrap();
+    let r = build(&g.input());
+    let list = file(&r, SF_FOLDER_LISTING).unwrap();
+    assert!(list.lines().any(|l| l.starts_with("l  ") && l.ends_with("shroudforge/inner")), "{list}");
+    assert!(!list.contains("private-name"), "{list}");
+}
+
 /// Review of 6e231b37, finding 2: a hosted pass failed, then the player started once without mods. That start skips
 /// Kiln's plugins, so the adapter's status and ShroudForge's record are still the earlier start's; the report is about
 /// the last start and says nothing of it.

@@ -21,7 +21,8 @@
 //! `kiln/chain.ini`, `kiln/kiln.json`, `kiln/.install.json`), `greeneye-mods/<id>/<game|library>/*.log|*.status` (tails of each Greeneye
 //! mod's own log and status files, with Greeneye Loader's logs under `game/`), `mod-data/<id>/*.log` (tails of each enabled
 //! Kiln and native mod's own logs in its data folder: [`mod_data_logs`]), `launcher/launcher.log` (tail), `listings/*.txt` (names,
-//! sizes and times of the game folder's top level, `kiln/` two levels deep, each engine's mods folder).
+//! sizes and times of the game folder's top level, `kiln/` two levels deep, each engine's mods folder, and the top level of
+//! ShroudForge's folder `shroudforge/` when there is one: [`shroudforge_folder`]).
 
 use crate::engine_mods;
 use crate::game::{GameInstall, GameKind, Platform};
@@ -2534,12 +2535,17 @@ fn head(path: &Path, max: u64) -> std::result::Result<Option<(Vec<u8>, bool)>, S
 
 /// `<kind> <size> <modified> <path>` lines, `depth` levels below `root` (symlinks are listed, never followed).
 fn listing(root: &Path, prefix: &str, depth: usize, out: &mut Vec<String>, skip: &dyn Fn(&str) -> bool) {
+    listing_max(root, prefix, depth, LIST_MAX, out, skip);
+}
+
+/// [`listing`] that stops at `max` lines (and says so in one more).
+fn listing_max(root: &Path, prefix: &str, depth: usize, max: usize, out: &mut Vec<String>, skip: &dyn Fn(&str) -> bool) {
     let Ok(rd) = std::fs::read_dir(root) else { return };
     let mut entries: Vec<_> = rd.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
-        if out.len() >= LIST_MAX {
-            out.push(format!("... (cut at {LIST_MAX} lines)"));
+        if out.len() >= max {
+            out.push(format!("... (cut at {max} lines)"));
             return;
         }
         let name = e.file_name().to_string_lossy().into_owned();
@@ -2561,12 +2567,49 @@ fn listing(root: &Path, prefix: &str, depth: usize, out: &mut Vec<String>, skip:
         };
         out.push(format!("{k}  {size:>10}  {when}  {path}{}", if k == "d" { "/" } else { "" }));
         if k == "d" && depth > 1 {
-            listing(&e.path(), &path, depth - 1, out, skip);
+            listing_max(&e.path(), &path, depth - 1, max, out, skip);
             if out.last().is_some_and(|l| l.starts_with("... (cut")) {
                 return;
             }
         }
     }
+}
+
+/// (0.2.0-dev.33.15, KR-GDZD/KR-9ADC) The listing of ShroudForge's folder in the game folder ([`shroudforge_folder`]).
+pub const SF_FOLDER_LISTING: &str = "listings/shroudforge-folder.txt";
+/// Lines of [`SF_FOLDER_LISTING`] at most (its top level only).
+pub const SF_FOLDER_LIST_MAX: usize = 200;
+/// Lines of it summary.txt shows; the rest are in the listing.
+pub const SF_FOLDER_SUMMARY_MAX: usize = 16;
+
+/// (0.2.0-dev.33.15, KR-GDZD/KR-9ADC) ShroudForge's folder in the game folder, `<game>/shroudforge/` (found as Windows finds
+/// it: another case of its name too): its top level as [`listing`]'s `<kind> <size> <modified> <name>` lines, names from
+/// the game folder down, never a file's contents, at most [`SF_FOLDER_LIST_MAX`] lines. A standalone ShroudForge's files
+/// left there beside Kiln's own (`shroudforge-runtime.dll`, `shroudforge-updater.exe`, `version.json`, `config/`,
+/// `backups/` ...) decide what ShroudForge does after a game update, and no report showed them: a leftover
+/// `shroudforge-runtime.dll` without its Updater kept every startup pass failing ("ShroudForge Updater is unavailable").
+/// None when there is no such folder. A link in its place is one line and is not followed, nor is a link inside it.
+fn shroudforge_folder(game: &Path) -> Option<Vec<String>> {
+    let dir = crate::sf_paths::ci_child(game, "shroudforge");
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "shroudforge".into());
+    let md = match std::fs::symlink_metadata(&dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return Some(vec![format!("?  {:>10}  -  {name}/ (could not be read: {e})", "-")]),
+        Ok(m) => m,
+    };
+    let when = md.modified().map(crate::util::fmt_utc).unwrap_or_else(|_| "-".into());
+    if crate::quick::import_is_link(&md) {
+        return Some(vec![format!("l  {:>10}  {when}  {name} (a link, not followed)", "-")]);
+    }
+    if !md.is_dir() {
+        return Some(vec![format!("f  {:>10}  {when}  {name} (a file, not a folder)", md.len())]);
+    }
+    let mut lines = Vec::new();
+    listing_max(&dir, &name, 1, SF_FOLDER_LIST_MAX, &mut lines, &|_| false);
+    if lines.is_empty() {
+        lines.push(format!("d  {:>10}  {when}  {name}/ (empty)", "-"));
+    }
+    Some(lines)
 }
 
 /// (support-report-gfx) A file name that matters for upscalers: NVIDIA's nvapi64.dll, fakenvapi's two files, nvngx.dll (the
@@ -3534,6 +3577,22 @@ pub fn build(input: &ReportInput) -> Report {
             }
             if more > 0 {
                 let _ = writeln!(k, "  ... and {more} more");
+            }
+        }
+    }
+    // (0.2.0-dev.33.15, KR-GDZD/KR-9ADC) ShroudForge's folder: a standalone ShroudForge's files left there change what
+    // ShroudForge does after a game update, whoever runs it
+    match shroudforge_folder(&game) {
+        None => {
+            let _ = writeln!(k, "ShroudForge's folder: none (no shroudforge/ in the game folder)");
+        }
+        Some(lines) => {
+            let _ = writeln!(k, "ShroudForge's folder, its top level (type, size, modified, name; no contents):");
+            for l in lines.iter().take(SF_FOLDER_SUMMARY_MAX) {
+                let _ = writeln!(k, "  {l}");
+            }
+            if lines.len() > SF_FOLDER_SUMMARY_MAX {
+                let _ = writeln!(k, "  ... and {} more lines ({SF_FOLDER_LISTING})", lines.len() - SF_FOLDER_SUMMARY_MAX);
             }
         }
     }
@@ -5938,6 +5997,11 @@ fn add_listings(cx: &mut Ctx, game: &Path) {
     let mut kl = Vec::new();
     listing(&game.join("kiln"), "kiln", 2, &mut kl, &skip_none);
     cx.add_text("listings/kiln-folder.txt", &(kl.join("\n") + "\n"), Some("kiln/, two levels deep: type, size, modified, name."));
+    // (0.2.0-dev.33.15, KR-GDZD/KR-9ADC) a standalone ShroudForge's files left in the game folder
+    if let Some(sf) = shroudforge_folder(game) {
+        cx.add_text(SF_FOLDER_LISTING, &(sf.join("\n") + "\n"),
+            Some("shroudforge/, its top level only: type, size, modified, name. No file contents."));
+    }
     let mut ml = Vec::new();
     let mut roots_listed: Vec<String> = Vec::new();
     for root in mod_roots(game) {
