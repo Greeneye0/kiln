@@ -7557,7 +7557,7 @@
       "layerTitle": "Apparences de mods",
       "layerBody": "Kiln affiche l'apparence de ces mods par-dessus celle du jeu. Choisir une apparence du jeu pour une partie y retire celle du mod.",
       "layerClear": "Retirer les apparences de mods",
-      "backupNote": "Chaque enregistrement sauvegarde d'abord le personnage et ses données Kiln.",
+      "backupNote": "Chaque enregistrement sauvegarde d'abord le personnage, et aussi ses données Kiln quand des apparences de mods sont retirées.",
       "female": "Féminin",
       "male": "Masculin",
       "bodyN": "Corps {n}",

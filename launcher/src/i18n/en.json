@@ -9167,7 +9167,7 @@
       "layerTitle": "Mod looks",
       "layerBody": "Kiln draws these mods' looks over the game's. Picking a game look for a part takes the mod's look off it.",
       "layerClear": "Remove mod looks",
-      "backupNote": "Each save first backs up the character and Kiln's data for it.",
+      "backupNote": "Each save backs up the character first, and Kiln's data for it when mod looks are removed.",
       "female": "Female",
       "male": "Male",
       "bodyN": "Body {n}",

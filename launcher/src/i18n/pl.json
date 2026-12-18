@@ -9344,7 +9344,7 @@
       "layerTitle": "Wygląd z modów",
       "layerBody": "Kiln pokazuje wygląd tych modów nad wyglądem gry. Wybranie wyglądu z gry dla części usuwa z niej wygląd moda.",
       "layerClear": "Usuń wygląd z modów",
-      "backupNote": "Każdy zapis najpierw tworzy kopię postaci i jej danych Kiln.",
+      "backupNote": "Każdy zapis najpierw tworzy kopię postaci, a przy usuwaniu wyglądu z modów także jej danych Kiln.",
       "female": "Kobieta",
       "male": "Mężczyzna",
       "bodyN": "Sylwetka {n}",

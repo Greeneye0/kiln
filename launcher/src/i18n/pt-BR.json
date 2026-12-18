@@ -7557,7 +7557,7 @@
       "layerTitle": "Aparências de mods",
       "layerBody": "O Kiln mostra a aparência destes mods sobre a do jogo. Escolher uma aparência do jogo para uma parte tira a do mod dela.",
       "layerClear": "Remover aparências de mods",
-      "backupNote": "Cada salvamento primeiro faz backup do personagem e dos dados do Kiln dele.",
+      "backupNote": "Cada salvamento primeiro faz backup do personagem, e também dos dados do Kiln dele quando aparências de mods são removidas.",
       "female": "Feminino",
       "male": "Masculino",
       "bodyN": "Corpo {n}",

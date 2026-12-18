@@ -8912,7 +8912,7 @@
       "layerTitle": "Aspetti delle mod",
       "layerBody": "Kiln mostra l'aspetto di queste mod sopra quello del gioco. Scegliere un aspetto del gioco per una parte toglie quello della mod.",
       "layerClear": "Rimuovi aspetti delle mod",
-      "backupNote": "Ogni salvataggio crea prima una copia del personaggio e dei suoi dati Kiln.",
+      "backupNote": "Ogni salvataggio crea prima una copia del personaggio, e anche dei suoi dati Kiln quando si tolgono aspetti delle mod.",
       "female": "Femminile",
       "male": "Maschile",
       "bodyN": "Corpo {n}",
