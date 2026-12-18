@@ -42,6 +42,10 @@ internal sealed partial class PageSettings : IKilnPage
     // one compact line for the name and its picker, a taller row only when a smaller second line (a note) is under the name,
     // a row of tiles as tall as its tiles need with a margin over and under them, and an error's line under the row
     internal const float FieldRow = 48, NoteRow = 62, ErrorLine = 22, TileMargin = 7;
+    // the scroll bar's gutter the rows give up while the form scrolls; a row of tiles is laid out leaving it whether or not the
+    // bar shows (kiln#340: tiles on two lines without the bar, a drop-down with it, would bring the bar and take it away
+    // every frame when that crossed the view's height)
+    internal const float ScrollGutter = 16;
     // a form's search box under its title (as the directory's: 47 units high, 31 in from the panel's sides), and where the fields'
     // region begins under it; a form with no fields has no box and its region begins at 137 as before
     internal const float FormSearchTop = 124, FormSearchBody = 183, FormBody = 137;
@@ -971,7 +975,9 @@ internal sealed partial class PageSettings : IKilnPage
         var s = ctx.Scale;
         var b = ui.Cursor;
         var pad = 12 * s;  // the inspected band reaches this far past the text (style.css .fieldwrap)
-        float x0 = b.ScreenX + pad, x1 = b.WindowX + b.WindowWidth - pad - (b.ScrollMaxY > 0 ? 16 * s : 0);
+        float x0 = b.ScreenX + pad, xEnd = b.WindowX + b.WindowWidth - pad;
+        var x1 = xEnd - (b.ScrollMaxY > 0 ? ScrollGutter * s : 0);
+        var tileRow = (xEnd - ScrollGutter * s - x0) / s;  // tiles: never with last frame's scroll range (ScrollGutter)
         float clipY0 = b.WindowY, clipY1 = b.WindowY + b.WindowHeight;
         var pointer = ui.Pointer;
         var pointerIn = pointer is { } pp && pp.X >= b.WindowX && pp.X < b.WindowX + b.WindowWidth && pp.Y >= clipY0 && pp.Y < clipY1;
@@ -1025,8 +1031,8 @@ internal sealed partial class PageSettings : IKilnPage
                 y = cy + CaptionToField * s * g;
             }
             first = false;
-            var tiles = SettingTiles.Of(f, (x1 - x0) / s);
-            var second = RowNote(f, _editor.Shown(owner.Id, f), tiles) is not null || RestartBadge(ui, f, x0, x1, s) is { Beside: false };
+            var tiles = SettingTiles.Of(f, tileRow);
+            var second = RowNote(f, _editor.Shown(owner.Id, f), tiles) is not null || RestartBadge(ui, f, tiles, x0, x1, s) is { Beside: false };
             var contentH = FieldRowUnits(second, false, tiles?.Height ?? 0, g) * s;
             var rowH = contentH + (f.Error is not null ? ErrorLine * s * g : 0);
             if (f.Key == _reveal) revealed = (y - b.ScreenY, rowH);
@@ -1045,7 +1051,7 @@ internal sealed partial class PageSettings : IKilnPage
                 ui.DrawRect(UiLayer.Window, x0 - pad, y, x0 - pad + 2 * s, y + rowH, t[UiToken.SelectedBar]);
             }
             ui.DrawRect(UiLayer.Window, x0, y + rowH - 1, x1, y + rowH, t[UiToken.Rule].WithAlpha(136));
-            var (focused, hovered, rowFocusReq) = FieldRowDraw(ui, ctx, t, owner, f, x0, y, x1, contentH, defaultFocus && f.Key == firstEditable);
+            var (focused, hovered, rowFocusReq) = FieldRowDraw(ui, ctx, t, owner, f, tiles, x0, y, x1, contentH, defaultFocus && f.Key == firstEditable);
             focusRequested |= rowFocusReq;
             if (rowFocusReq) _askedFocus = f.Key;
             if (focused) focusedNow = f.Key;
@@ -1238,31 +1244,30 @@ internal sealed partial class PageSettings : IKilnPage
     internal static bool BadgeBeside(float label, float badge, float room, float gap) => room - badge - gap >= Math.Min(label, room * 0.4f);
 
     // A field's Needs restart badge (a change saved for the next launch): its text, its width in pixels and whether it sits
-    // beside the name (BadgeBeside) in a row from x0 to x1; null without one
-    private static (string Text, float Width, bool Beside)? RestartBadge(UiDraw ui, SettingField f, float x0, float x1, float s)
+    // beside the name (BadgeBeside) in a row from x0 to x1 with its tiles (null: another picker); null without one
+    private static (string Text, float Width, bool Beside)? RestartBadge(UiDraw ui, SettingField f, SettingTileLayout? tiles, float x0, float x1, float s)
     {
         if (!f.RestartPending) return null;
         var text = KilnText.T("settingspage.marker.restart");
         var w = ui.MeasureStyledText(text, GameTextStyle.UiMark).Width + 36 * s;
-        var room = x1 - x0 - ControlWidth(ui, f, x1 - x0, s) - 24 * s;
+        var room = x1 - x0 - ControlWidth(ui, f, tiles, x1 - x0, s) - 24 * s;
         return (text, w, BadgeBeside(ui.MeasureStyledText(f.Label, GameTextStyle.UiBody).Width, w, room, 12 * s));
     }
 
     // One field's row, `h` pixels tall over its error's line: its name (with its Needs restart badge beside it, and under it in
     // smaller type its note: why it is locked, when a change applies, the chosen tile's name; the badge first on that line when
-    // the row is too narrow for it beside the name), its picker on the right, a refusal under the row. Answers whether its
-    // picker has the focus and whether the pointer is on it.
+    // the row is too narrow for it beside the name), its picker on the right (its tiles as Body laid them out, null for
+    // another picker), a refusal under the row. Answers whether its picker has the focus and whether the pointer is on it.
     private (bool Focused, bool Hovered, bool FocusRequested) FieldRowDraw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f,
-        float x0, float y, float x1, float h, bool defaultFocus)
+        SettingTileLayout? tiles, float x0, float y, float x1, float h, bool defaultFocus)
     {
         var s = ctx.Scale;
         var shown = _editor.Shown(owner.Id, f);
-        var tiles = SettingTiles.Of(f, (x1 - x0) / s);
         var note = RowNote(f, shown, tiles);
         var g = Grow(t);
-        var cw = ControlWidth(ui, f, x1 - x0, s);
+        var cw = ControlWidth(ui, f, tiles, x1 - x0, s);
         var labelH = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody).Height;
-        var badge = RestartBadge(ui, f, x0, x1, s);
+        var badge = RestartBadge(ui, f, tiles, x0, x1, s);
         var below = badge is { Beside: false };
         var bh = 24 * s * g;
         // the name and its second line (the note, the badge when it is not beside the name) as one block centred on the row,
@@ -1457,10 +1462,11 @@ internal sealed partial class PageSettings : IKilnPage
     }
 
     /// <summary>A picker's width in pixels in a row <paramref name="rowPx"/> pixels wide (style.css .toggle, .ranger, .select, a
-    /// text field): a drop-down as wide as its longest choice needs (at least the plate's 170 units), at most 45 % of the row.</summary>
-    internal static float ControlWidth(UiDraw ui, SettingField f, float rowPx, float s)
+    /// text field): its <paramref name="tiles"/>' block (the row's layout, <see cref="SettingTiles.Of"/>; null for another
+    /// picker), else a drop-down as wide as its longest choice needs (at least the plate's 170 units), at most 45 % of the row.</summary>
+    internal static float ControlWidth(UiDraw ui, SettingField f, SettingTileLayout? tiles, float rowPx, float s)
     {
-        if (SettingTiles.Of(f, rowPx / s) is { } tiles) return tiles.Width * s;
+        if (tiles is { } layout) return layout.Width * s;
         switch (f.Kind)
         {
             case SettingControl.Toggle:
