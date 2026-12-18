@@ -273,7 +273,8 @@
                   "items": {
                     "type": "string",
                     "pattern": ":"
-                  }
+                  },
+                  "maxItems": 5
                 },
                 "remove": {
                   "type": "array",
@@ -288,7 +289,8 @@
                   "items": {
                     "type": "string",
                     "pattern": ":"
-                  }
+                  },
+                  "maxItems": 5
                 }
               }
             }
@@ -362,7 +364,8 @@
                   "items": {
                     "type": "string",
                     "pattern": ":"
-                  }
+                  },
+                  "maxItems": 5
                 }
               }
             },
@@ -391,6 +394,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/items/$defs/list.perks"
+                  },
+                  "op": {
+                    "maxItems": 5,
+                    "properties": {
+                      "set": {
+                        "maxItems": 5
+                      }
+                    }
                   }
                 }
               }
@@ -468,7 +479,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -543,7 +555,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -581,7 +594,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -620,7 +634,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -721,7 +736,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "outputs": {
                   "type": "array",
@@ -740,7 +756,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -761,6 +778,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/recipes/$defs/list.inputs"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -780,6 +805,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/recipes/$defs/list.outputs"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -937,7 +970,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -1042,7 +1076,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -1157,7 +1192,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -1178,6 +1214,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/drops/$defs/list.entries"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -1299,7 +1343,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 1001
                 },
                 "remove": {
                   "type": "array",
@@ -1350,7 +1395,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 1001
                 }
               }
             }
@@ -1413,6 +1459,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/balance/$defs/list.buildzoneSizesPerAltarLevel"
+                  },
+                  "op": {
+                    "maxItems": 1001,
+                    "properties": {
+                      "set": {
+                        "maxItems": 1001
+                      }
+                    }
                   }
                 }
               }
@@ -1485,7 +1539,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 256
                 },
                 "remove": {
                   "type": "array",
@@ -1556,7 +1611,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 256
                 }
               }
             }
@@ -1619,6 +1675,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/arsenals/$defs/list.attacks"
+                  },
+                  "op": {
+                    "maxItems": 256,
+                    "properties": {
+                      "set": {
+                        "maxItems": 256
+                      }
+                    }
                   }
                 }
               }
@@ -2173,7 +2237,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -2320,7 +2385,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -2359,7 +2425,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -2400,7 +2467,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -2465,7 +2533,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -2558,7 +2627,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -2597,7 +2667,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -2638,7 +2709,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -2672,7 +2744,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -2703,7 +2776,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -2737,7 +2811,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -2768,7 +2843,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -2802,7 +2878,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -2833,7 +2910,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -2867,7 +2945,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -2898,7 +2977,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -3015,7 +3095,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -3212,7 +3293,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -3344,7 +3426,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "hits": {
                   "type": "array",
@@ -3364,7 +3447,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "costs": {
                   "type": "array",
@@ -3410,7 +3494,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "buffs": {
                   "type": "array",
@@ -3430,7 +3515,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "sounds": {
                   "type": "array",
@@ -3445,7 +3531,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "effects": {
                   "type": "array",
@@ -3460,7 +3547,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "shakes": {
                   "type": "array",
@@ -3475,7 +3563,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "noises": {
                   "type": "array",
@@ -3490,7 +3579,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "impulses": {
                   "type": "array",
@@ -3588,7 +3678,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -3609,6 +3700,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/abilities/$defs/list.releases"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -3628,6 +3727,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/abilities/$defs/list.hits"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -3647,6 +3754,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/abilities/$defs/list.costs"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -3666,6 +3781,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/abilities/$defs/list.buffs"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -3685,6 +3808,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/abilities/$defs/list.sounds"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -3704,6 +3835,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/abilities/$defs/list.effects"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -3723,6 +3862,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/abilities/$defs/list.shakes"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -3742,6 +3889,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/abilities/$defs/list.noises"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -3761,6 +3916,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/abilities/$defs/list.impulses"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -4073,7 +4236,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -4250,7 +4414,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -4357,7 +4522,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -4534,7 +4700,8 @@
                       }
                     },
                     "description": "An element: its fields by name; a struct of the element as a nested object."
-                  }
+                  },
+                  "maxItems": 4096
                 }
               }
             }
@@ -4597,6 +4764,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/world/$defs/list.noBuildZones"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -4616,6 +4791,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/world/$defs/list.playableAreas"
+                  },
+                  "op": {
+                    "maxItems": 4096,
+                    "properties": {
+                      "set": {
+                        "maxItems": 4096
+                      }
+                    }
                   }
                 }
               }
@@ -5218,7 +5401,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5235,7 +5419,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5262,7 +5447,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5279,7 +5465,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5306,7 +5493,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5323,7 +5511,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5350,7 +5539,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5367,7 +5557,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5394,7 +5585,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5411,7 +5603,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5438,7 +5631,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5455,7 +5649,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5482,7 +5677,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5499,7 +5695,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5526,7 +5723,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5543,7 +5741,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5570,7 +5769,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5587,7 +5787,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5614,7 +5815,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5631,7 +5833,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5658,7 +5861,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5675,7 +5879,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5702,7 +5907,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5719,7 +5925,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5746,7 +5953,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5763,7 +5971,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5790,7 +5999,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5807,7 +6017,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5834,7 +6045,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5851,7 +6063,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5878,7 +6091,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5895,7 +6109,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5922,7 +6137,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5939,7 +6155,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -5966,7 +6183,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -5983,7 +6201,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6010,7 +6229,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -6027,7 +6247,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6054,7 +6275,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -6071,7 +6293,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6098,7 +6321,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -6115,7 +6339,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6142,7 +6367,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -6159,7 +6385,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6186,7 +6413,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -6203,7 +6431,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6230,7 +6459,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -6247,7 +6477,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6274,7 +6505,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -6291,7 +6523,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6318,7 +6551,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -6335,7 +6569,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6362,7 +6597,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -6379,7 +6615,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6406,7 +6643,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -6423,7 +6661,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6450,7 +6689,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 },
                 "remove": {
                   "type": "array",
@@ -6467,7 +6707,8 @@
                     "type": "number",
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
-                  }
+                  },
+                  "maxItems": 32
                 }
               }
             }
@@ -6530,6 +6771,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.enemyDamage"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6549,6 +6798,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.enemyHealth"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6568,6 +6825,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.enemyStamina"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6587,6 +6852,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.enemyPerceptionRange"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6606,6 +6879,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.enemyAttackFrequency"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6625,6 +6906,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.bossHealth"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6644,6 +6933,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.bossDamage"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6663,6 +6960,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.miningXp"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6682,6 +6987,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.questXp"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6701,6 +7014,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.combatXp"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6720,6 +7041,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.playerHealth"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6739,6 +7068,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.playerStamina"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6758,6 +7095,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.playerMana"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6777,6 +7122,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.playerDivingTime"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6796,6 +7149,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.shroudTime"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6815,6 +7176,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.durability"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6834,6 +7203,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.dayTime"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6853,6 +7230,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.nightTime"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6872,6 +7257,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.foodDuration"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6891,6 +7284,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.productionTime"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6910,6 +7311,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.plantGrowTime"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6929,6 +7338,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.weaponUpgradeCost"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6948,6 +7365,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.perkUpgradeRecyclingFactor"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6967,6 +7392,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.worldRefreshTime"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -6986,6 +7419,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.miningDamage"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -7005,6 +7446,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.dropAmount"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -7024,6 +7473,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.starvingTime"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -7043,6 +7500,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.bodyHeat"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }
@@ -7062,6 +7527,14 @@
                 "properties": {
                   "list": {
                     "$ref": "#/$defs/difficultyUi/$defs/list.flameLevelFogRemoval"
+                  },
+                  "op": {
+                    "maxItems": 32,
+                    "properties": {
+                      "set": {
+                        "maxItems": 32
+                      }
+                    }
                   }
                 }
               }

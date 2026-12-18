@@ -77,6 +77,10 @@ bool resize_list(const std::string& type_name, gd::Root root_kind, const map::Re
     if (count != below.list.size()) return *why = f.name + ": the resource holds " + std::to_string(count) + " element(s), the value read holds " +
                                                   std::to_string(below.list.size()), false;
     if (v.list.size() > 1000000) return *why = f.name + ": the list would be too long", false;
+    // the field's maxItems is the game's own limit (difficultyUi: the menu copies each list into 32 places that cannot grow); the
+    // stage refuses a longer list first (ir.cpp, compose.cpp), and nothing reaches the game's bytes past it whatever the path
+    if (f.max_items && v.list.size() > f.max_items)
+        return *why = f.name + ": at most " + std::to_string(f.max_items) + " values, not " + std::to_string(v.list.size()), false;
     std::vector<uint8_t> out(v.list.size() * es, 0);
     std::vector<char> taken(count, 0);
     const Field none{};

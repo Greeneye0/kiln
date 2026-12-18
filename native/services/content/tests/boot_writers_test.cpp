@@ -330,6 +330,23 @@ void difficulty_ui_lists() {
                   got == nlohmann::json::array({5.0, 10.0}),
               "difficultyUi.dayTime: a shorter list: " + got.dump());
     }
+    // 0.2.0-dev.33.17: a list longer than the field's maxItems (32: the menu's copy cannot grow past it and the game closes) is
+    // never written, whatever path brought it; 32 is
+    {
+        std::vector<float> s33, s32;
+        for (int i = 0; i < 33; ++i) s33.push_back(1.0f + float(i));
+        s32.assign(s33.begin(), s33.begin() + 32);
+        std::vector<uint8_t> copy = base;
+        const auto out = write("dayTime", floats(s33), "client", &copy);
+        check(out.size() == 1 && !out[0].ok && out[0].why == "dayTime: at most 32 values, not 33" && copy == base,
+              "difficultyUi.dayTime: 33 steps not written: " + (out.empty() ? std::string() : out[0].why));
+        const auto out32 = write("dayTime", floats(s32), "client", &copy);
+        nlohmann::json got;
+        std::string why;
+        check(out32.size() == 1 && out32[0].ok &&
+                  model::bytes_member(copy.data(), copy.size(), type, "difficultySettings.settingValues.dayTime.steps", &got, &why) && got.size() == 32,
+              "difficultyUi.dayTime: 32 steps written: " + got.dump() + " " + why);
+    }
     // the server never writes a client-only field, even when one reached its plan: skipped with the reason, the bytes unchanged
     {
         std::vector<uint8_t> copy = base;

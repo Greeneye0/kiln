@@ -1330,6 +1330,32 @@ fn content_pack_registry_section() {
     }
 }
 
+/// 0.2.0-dev.33.17 (HadToRegister's report): a difficultyUi list holds at most 32 steps, as Kiln holds it (ir.cpp): the world
+/// settings menu copies each list into 32 places that cannot grow and the game closes to the desktop when Detailed Settings
+/// opens with a longer one. lint says it where Kiln refuses it: a longer replace, append, "op" or {"set": ...}, with the length
+/// and the limit (KL108); 32 steps pass.
+#[test]
+fn difficulty_ui_lists_hold_at_most_32_steps() {
+    let dir = tmp("difficulty-ui-steps");
+    let steps = |n: usize| (0..n).map(|i| format!("{}", 25 + i)).collect::<Vec<_>>().join(", ");
+    let edit = |field: &str, how: String| {
+        format!(r#"{{"registry": {{"alter": [{{"registry": "difficultyUi", "select": "game:difficulty_ui", "field": "{field}", {how}}}]}}}}"#)
+    };
+    for (name, doc, n) in [
+        ("replace", edit("enemyDamage", format!(r#""list": {{"replace": [{}]}}"#, steps(166))), 166),
+        ("append", edit("enemyHealth", format!(r#""list": {{"append": [{}]}}"#, steps(33))), 33),
+        ("op", edit("dayTime", format!(r#""op": [{}]"#, steps(33))), 33),
+        ("set", edit("nightTime", format!(r#""op": {{"set": [{}]}}"#, steps(40))), 40),
+    ] {
+        let r = lint_as(&dir.join(name), "content/a.json", &doc);
+        let said: Vec<(Severity, &str)> =
+            r.diagnostics.iter().filter(|d| d.code == "KL108").map(|d| (d.severity, d.message.as_str())).collect();
+        assert_eq!(said, [(Severity::Error, format!("{n} entries, at most 32 allowed").as_str())], "{name}: {}", r.to_text());
+    }
+    let r = lint_as(&dir.join("fits"), "content/a.json", &edit("enemyDamage", format!(r#""list": {{"replace": [{}]}}"#, steps(32))));
+    assert!(refuses(&r, &[]).is_empty(), "32 steps: {:?}", refuses(&r, &[]));
+}
+
 /// The same boundary matrix Kiln.Blocks.Tests compiles, checked by both kiln lint and independent draft-2020-12 AJV.
 #[test]
 fn block_range_boundaries_agree_with_schema_and_compiler_contract() {

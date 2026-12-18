@@ -2034,13 +2034,21 @@ def element_schema(of):
     return dict(obj(of.get("fields"), True), description="An element: its fields by name; a struct of the element as a nested object.")
 
 
-def list_schema(element):
-    """The list operations of one list field with its elements' schema (the shared "list" def says the shape only)."""
+def list_schema(element, max_items=None):
+    """The list operations of one list field with its elements' schema (the shared "list" def says the shape only).
+    max_items (the field's maxItems): a replace, or an append, of more values than the list may hold is refused by Kiln
+    (ir.cpp, compose.cpp), so the schema says so too and kiln lint reports it (0.2.0-dev.33.17: difficultyUi's 32)."""
     arr = {"type": "array", "minItems": 1, "items": element}
+    replace = {"type": "array", "items": element}
+    if max_items:
+        replace["maxItems"] = max_items
+        append = dict(arr, maxItems=max_items)
+    else:
+        append = arr
     return {"anyOf": [{"const": "clear"},
                       {"type": "object", "additionalProperties": False, "minProperties": 1, "maxProperties": 1,
-                       "properties": {"clear": {"const": True}, "append": arr, "remove": arr,
-                                      "replace": {"type": "array", "items": element}}}]}
+                       "properties": {"clear": {"const": True}, "append": append, "remove": arr,
+                                      "replace": replace}}]}
 
 
 def render_section(model, lock):
@@ -2128,16 +2136,24 @@ def render_section(model, lock):
         checks = []
         for r in lists:
             key = "list." + r.path
-            rd["$defs"][key] = list_schema(element_schema(r.spec["of"]))
+            rd["$defs"][key] = list_schema(element_schema(r.spec["of"]), r.spec.get("maxItems"))
+            then = {"list": {"$ref": f"#/$defs/{name}/$defs/{key}"}}
+            if r.spec.get("maxItems"):
+                # "op": [...] or {"set": [...]} sets the whole list: at most maxItems values too (ir.cpp value_of); maxItems
+                # holds for an array only, properties for an object only, so a value of another shape is left to "op"
+                mx = r.spec["maxItems"]
+                then["op"] = {"maxItems": mx, "properties": {"set": {"maxItems": mx}}}
             checks.append({"if": {"required": ["field"], "properties": {"field": {"const": r.path}}},
-                           "then": {"properties": {"list": {"$ref": f"#/$defs/{name}/$defs/{key}"}}}})
+                           "then": {"properties": then}})
         if e.get("add"):
             # the one id grammar (KILN_ID) for a mod's own entry: not the reserved game: and kiln:, no clash suffix
             props["id"] = {"type": "string", "pattern": "^(?!(game|kiln):)[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+$"}
             props["like"] = {"type": "string", "minLength": 1}
             props["fields"] = {"type": "object", "propertyNames": {"$ref": f"#/$defs/{name}/$defs/field"}}
             if lists:
-                props["fields"]["properties"] = {r.path: {"type": "array", "items": element_schema(r.spec["of"])} for r in lists}
+                props["fields"]["properties"] = {r.path: dict({"type": "array", "items": element_schema(r.spec["of"])},
+                                                              **({"maxItems": r.spec["maxItems"]} if r.spec.get("maxItems") else {}))
+                                                 for r in lists}
             # 32.37 lane G: the shown texts an added entry takes; in alter and final, an edit of an added entry's texts
             for slot in e.get("texts") or ():
                 props[slot] = {"$ref": "#/$defs/text",

@@ -879,6 +879,15 @@ class Outputs(unittest.TestCase):
         self.assertEqual(tag, {"type": "string", "pattern": ":"})
         # an added entry's list values are its elements too
         self.assertEqual(things["edit"]["properties"]["fields"]["properties"]["rows"]["items"], el)
+        # a list's maxItems (Kiln refuses more, ir.cpp; difficultyUi's 32 since 0.2.0-dev.33.17): on a replace, an append, a
+        # whole-list "op" or {"set": ...} and an added entry's list; a list without one has none
+        tops = next(f for f in things["list.tags"]["anyOf"] if f.get("type") == "object")["properties"]
+        self.assertEqual((tops["replace"].get("maxItems"), tops["append"].get("maxItems"), tops["remove"].get("maxItems")), (3, 3, None))
+        then = {c["if"]["properties"]["field"]["const"]: c["then"]["properties"] for c in things["edit"]["allOf"]}
+        self.assertEqual(then["tags"]["op"], {"maxItems": 3, "properties": {"set": {"maxItems": 3}}})
+        self.assertNotIn("op", then["rows"])
+        self.assertNotIn("maxItems", ops["replace"])
+        self.assertEqual(things["edit"]["properties"]["fields"]["properties"]["tags"].get("maxItems"), 3)
 
     def test_section_add_ids(self):
         s = json.loads(self.out["schema/registry-section.schema.json"])
@@ -1572,12 +1581,12 @@ class Repository(unittest.TestCase):
 
     # 0.2.0-dev.32.2 (client-looks): registries a player's own game owns (schema side client, every field restart + localOnly, regmap
     # rows boot + clientNeeds on a client-only source). The ids are fixed by the coordinator (46 and 52 are taken elsewhere).
-    def client_look(self, name, type_name, reg_id, entries, unproven=()):
+    def client_look(self, name, type_name, reg_id, entries, unproven=(), version="0.1.0"):
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
         reg = m.registries[name]
         self.assertEqual((reg.type_name, reg.version, reg.doc["stability"], reg.doc["experimentalId"], reg.doc.get("side")),
-                         (type_name, "0.1.0", "experimental", "KILNX031", "client"))
+                         (type_name, version, "experimental", "KILNX031", "client"))
         self.assertFalse(reg.doc["entry"]["add"] or reg.doc["entry"]["remove"])
         self.assertTrue(reg.doc["entry"]["addDoc"] and reg.doc["entry"]["removeDoc"])
         for words in ("Client-authored", "after a restart", "never sent to a server or compared when a player joins",
@@ -1617,7 +1626,7 @@ class Repository(unittest.TestCase):
 
     def test_difficulty_ui_registry(self):
         """47: the world settings menu's slider steps (rwl section 2): one client-only entry over the UI bundle, 29 ordered float
-        lists of any length (resize), the two without a located reader unproven; minutes for day, night and starving."""
+        lists of up to 32 steps (resize), the two without a located reader unproven; minutes for day, night and starving."""
         options = ["enemyDamage", "enemyHealth", "enemyStamina", "enemyPerceptionRange", "enemyAttackFrequency", "bossHealth",
                    "bossDamage", "miningXp", "questXp", "combatXp", "playerHealth", "playerStamina", "playerMana", "playerDivingTime",
                    "shroudTime", "durability", "dayTime", "nightTime", "foodDuration", "productionTime", "plantGrowTime",
@@ -1626,8 +1635,15 @@ class Repository(unittest.TestCase):
         reg, rows, mapping = self.client_look(
             "difficultyUi", "DifficultyUi", 47,
             {"kind": "single", "resourceType": "keen::FbUiBundle", "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
-             "unnamed": "difficulty_ui", "side": "client"}, unproven=("durability", "worldRefreshTime"))
+             "unnamed": "difficulty_ui", "side": "client"}, unproven=("durability", "worldRefreshTime"), version="0.2.0")
         self.assertEqual(list(rows), options)
+        # 0.2.0 (0.2.0-dev.33.17): every list holds at most 32 steps, the menu's own limit (its copy cannot grow past 32 and the game
+        # closes to the desktop, docs/re/world-settings.md); a narrower contract, so a breaking step, with an empty migration
+        self.assertEqual({n: r.spec.get("maxItems") for n, r in rows.items()}, {n: 32 for n in options})
+        self.assertEqual(rg.read_lock(REPO)["registries"]["difficultyUi"]["history"], [{"version": "0.1.0"}, {"version": "0.2.0", "breaking": True}])
+        mig = json.loads((REPO / "schema" / "registry" / "migrations" / "difficultyUi-0.1.0-0.2.0.json").read_text(encoding="utf-8"))
+        self.assertEqual((mig["ids"], mig["fields"]), ({}, {}))
+        self.assertIn("up to 32 steps", reg.doc["doc"])
         flt = 3.4028234663852886e+38
         for name, r in rows.items():
             el = r.spec["of"]

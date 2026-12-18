@@ -228,9 +228,9 @@ public class RegistryTests
 
     // 0.2.0-dev.32.2 (client-looks): every field of a registry a player's own game owns is restart, client-side and localOnly (never
     // in the join check), writable; its one or every entry's DisplayName is never empty
-    private static void ClientLook(string registry, int fields)
+    private static void ClientLook(string registry, int fields, string version = "0.1.0")
     {
-        Assert.Equal("0.1.0", RegistrySchema.Versions[registry]);
+        Assert.Equal(version, RegistrySchema.Versions[registry]);
         var specs = RegistrySchema.Fields.Where(f => f.Registry == registry).ToList();
         Assert.Equal(fields, specs.Count);
         foreach (var spec in specs)
@@ -240,9 +240,11 @@ public class RegistryTests
     [Fact]
     public void DifficultyUiRegistryIsTyped()
     {
-        // 47: the world settings menu's slider steps (one entry, 29 ordered lists of any length; day, night and starving in minutes)
+        // 47: the world settings menu's slider steps (one entry, 29 ordered lists; day, night and starving in minutes); 0.2.0 since
+        // 0.2.0-dev.33.17: each list holds at most 32 steps, the menu's own limit (a longer one closed the game)
         Assert.Equal(typeof(DifficultyUiEntry), typeof(RegistryStage).GetProperty("DifficultyUi")!.PropertyType);
-        ClientLook("difficultyUi", 29);
+        ClientLook("difficultyUi", 29, "0.2.0");
+        Assert.All(RegistrySchema.Fields.Where(f => f.Registry == "difficultyUi"), f => Assert.Equal(32, f.MaxItems));
         Assert.Equal("min", RegistrySchema.Find("difficultyUi.dayTime")!.Unit);
         Assert.Null(RegistrySchema.Find("difficultyUi.enemyDamage")!.Unit);
         Assert.Equal(RegistryFieldType.List, RegistrySchema.Find("difficultyUi.enemyDamage")!.Type);

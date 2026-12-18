@@ -1186,7 +1186,8 @@ bool value_fits(const Value& v, const FieldSpec& f, std::string* why, bool eleme
             return true;
         default:
             if (element || v.kind != Value::List) return *why = f.name + ": a list is expected", false;
-            if (f.max_items && v.list.size() > f.max_items) return *why = f.name + ": at most " + std::to_string(f.max_items) + " values", false;
+            if (f.max_items && v.list.size() > f.max_items)
+                return *why = f.name + ": at most " + std::to_string(f.max_items) + " values, not " + std::to_string(v.list.size()), false;
             for (const Value& x : v.list)
                 if (!value_fits(x, f, why, true)) return false;
             return true;
