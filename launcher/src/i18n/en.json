@@ -7514,6 +7514,36 @@
     "notYetTitle": "Not written yet. It appears after the next start.",
     "olderCut": "… (older lines cut)",
     "cantRead": "Can't read it",
+    "health": {
+      "chip": {
+        "one": "Mod Health · {count} issue at the last start",
+        "other": "Mod Health · {count} issues at the last start"
+      },
+      "chipBlocked": {
+        "one": "Mod Health · {count} mod that won't run",
+        "other": "Mod Health · {count} mods that won't run"
+      },
+      "exit": "Leave Mod Health and show the full log",
+      "showFull": "Show full log",
+      "doctor": "Kiln Doctor",
+      "label": "Mod Health issues",
+      "times": {
+        "one": "logged {count} time",
+        "other": "logged {count} times"
+      },
+      "lines": "Its lines in kiln.log",
+      "lineTip": "Line {line} of kiln.log",
+      "fromStart": "From Kiln's record of the last start: kiln.log has no line about it.",
+      "fromLog": "Counted in kiln.log.",
+      "fromList": "From your mod list: it is on, but it won't run in this game.",
+      "showInMods": "Show in Mods",
+      "otherStart": "kiln.log is from another start, so only Kiln's record of the last start is shown here.",
+      "truncated": "Some repeated lines are left out here. The full log has every line.",
+      "emptyTitle": "No issues at the last start",
+      "emptyHint": "Kiln's record of the last start and its kiln.log have no errors.",
+      "nativeOther": "native.json is from another start, so their names are not known. The full log may say more.",
+      "moreDetail": "Error lines of more kinds than this list keeps. The full log has every line."
+    },
     "crashes": {
       "report": "Report",
       "when": "When",

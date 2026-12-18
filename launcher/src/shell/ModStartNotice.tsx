@@ -1,6 +1,6 @@
 // The strip of mods that did not start at the last start (shell/startFailures.ts says when and with which words):
 // a warn Banner like the Play page's others, with Logs and OK (HadToRegister 2026-12-01: "Dismiss" read unclear here; OK
-// hides it for that start, as Dismiss did).
+// hides it for that start, as Dismiss did). Logs opens on Mod Health's issues (kiln#344): these mods and their log lines.
 import { useNavigate } from "react-router-dom";
 import type { StartFailure } from "../api/commands";
 import { useT } from "../i18n";
@@ -19,7 +19,7 @@ export function ModStartNotice({ gameId, startKey, failed, nameOf }: {
   const more = failed.length - rows.length;
   return (
     <Banner tone="warn" title={t("play.modStart.title", { count: failed.length })} actions={<>
-      <Button size="s" onClick={() => nav("/logs")}>{t("play.modStart.logs")}</Button>
+      <Button size="s" onClick={() => nav("/logs?show=health")}>{t("play.modStart.logs")}</Button>
       <button type="button" className="k-link" data-testid="mod-start-dismiss" onClick={() => dismissStart(gameId, startKey)}>{t("common.ok")}</button>
     </>}>
       <ul className="k-modstart" aria-label={t("play.modStart.label")} data-testid="mod-start-notice">

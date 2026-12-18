@@ -7541,6 +7541,42 @@
     "notYetTitle": "Jeszcze nie zapisano. Pojawi się po następnym uruchomieniu.",
     "olderCut": "… (starsze linie ucięte)",
     "cantRead": "Nie można odczytać",
+    "health": {
+      "chip": {
+        "one": "Mody · {count} problem przy ostatnim uruchomieniu",
+        "few": "Mody · {count} problemy przy ostatnim uruchomieniu",
+        "many": "Mody · {count} problemów przy ostatnim uruchomieniu",
+        "other": "Mody · {count} problemu przy ostatnim uruchomieniu"
+      },
+      "chipBlocked": {
+        "one": "Mody · {count} mod się nie uruchomi",
+        "few": "Mody · {count} mody się nie uruchomią",
+        "many": "Mody · {count} modów się nie uruchomi",
+        "other": "Mody · {count} modu się nie uruchomi"
+      },
+      "exit": "Zamknij problemy modów i pokaż cały log",
+      "showFull": "Pokaż cały log",
+      "doctor": "Kiln Doctor",
+      "label": "Problemy modów",
+      "times": {
+        "one": "zapisane {count} raz",
+        "few": "zapisane {count} razy",
+        "many": "zapisane {count} razy",
+        "other": "zapisane {count} razy"
+      },
+      "lines": "Jego linie w kiln.log",
+      "lineTip": "Linia {line} pliku kiln.log",
+      "fromStart": "Z zapisu Kiln o ostatnim uruchomieniu: kiln.log nie ma o tym żadnej linii.",
+      "fromLog": "Policzone w kiln.log.",
+      "fromList": "Z twojej listy modów: jest włączony, ale nie uruchomi się w tej grze.",
+      "showInMods": "Pokaż w Modach",
+      "otherStart": "kiln.log pochodzi z innego uruchomienia, więc tu widać tylko zapis Kiln o ostatnim uruchomieniu.",
+      "truncated": "Część powtórzonych linii jest tu pominięta. Cały log ma każdą linię.",
+      "emptyTitle": "Brak problemów przy ostatnim uruchomieniu",
+      "emptyHint": "Zapis Kiln o ostatnim uruchomieniu i jego kiln.log nie mają błędów.",
+      "nativeOther": "native.json pochodzi z innego uruchomienia, więc ich nazwy nie są znane. Cały log może powiedzieć więcej.",
+      "moreDetail": "Linie błędów większej liczby rodzajów, niż ta lista przechowuje. Cały log ma każdą linię."
+    },
     "crashes": {
       "report": "Raport",
       "when": "Kiedy",

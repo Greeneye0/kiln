@@ -42,7 +42,33 @@ pub struct LogErrors {
     pub errors: u32,
     /// The first few, as written (trimmed to 300 characters).
     pub first: Vec<String>,
+    /// (0.2.0-dev.33.15, kiln#344) The same lines by what they say ([`group_key`]: `threw (1x)` and `threw (2x)` are one
+    /// group), in the order each first appeared; at most [`MAX_GROUPS`]. The counts and `ungrouped` add up to `errors`.
+    #[serde(default)]
+    pub groups: Vec<LogGroup>,
+    /// Error lines past the [`MAX_GROUPS`]th distinct one, in no group.
+    #[serde(default)]
+    pub ungrouped: u32,
 }
+
+/// One kind of error line of kiln.log (`LogErrors::groups`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogGroup {
+    /// [`group_key`] of its lines: what they say without their time and numbers.
+    pub key: String,
+    /// Its first line, as written (trimmed to 300 characters).
+    pub text: String,
+    /// How many lines say it.
+    pub count: u32,
+    /// Where its first line is in kiln.log (1-based).
+    pub line: u32,
+}
+
+/// At most this many groups of error lines are kept; the lines of further kinds are counted in `ungrouped`.
+const MAX_GROUPS: usize = 64;
+/// A kept line (`first`, a group's text, a health entry and its continuation lines) is cut to this many characters.
+const LINE_CHARS: usize = 300;
 
 /// What has been counted of one kiln.log: its first line (a new run truncates the file and writes a new one), how far,
 /// and the errors so far. launch_state runs every few seconds; only new bytes are read.
@@ -50,8 +76,68 @@ pub struct LogErrors {
 struct LogScan {
     head: String,
     offset: u64,
+    tally: Tally,
+}
+
+/// The error lines of kiln.log up to some whole line: how many lines that is (for each group's line number), the count,
+/// the first few and the groups with their index by key.
+#[derive(Debug, Clone, Default)]
+struct Tally {
+    lines: u32,
     errors: u32,
     first: Vec<String>,
+    groups: Vec<LogGroup>,
+    index: std::collections::HashMap<String, usize>,
+    ungrouped: u32,
+}
+
+/// Where one line went in a [`Tally`].
+#[derive(Debug, PartialEq, Eq)]
+enum Counted {
+    /// Not an error line.
+    No,
+    /// An error line of the group at this index.
+    Group(usize),
+    /// An error line past the [`MAX_GROUPS`]th kind.
+    Ungrouped,
+}
+
+impl Tally {
+    /// Counts one whole line (its `\n` and a `\r` before it already cut off).
+    fn line(&mut self, line: &[u8]) -> Counted {
+        self.lines = self.lines.saturating_add(1);
+        if !counted_error(line) {
+            return Counted::No;
+        }
+        self.errors = self.errors.saturating_add(1);
+        let text = kept(line);
+        if self.first.len() < 5 {
+            self.first.push(text.clone());
+        }
+        let key = group_key(&String::from_utf8_lossy(line));
+        if let Some(&i) = self.index.get(&key) {
+            self.groups[i].count = self.groups[i].count.saturating_add(1);
+            return Counted::Group(i);
+        }
+        if self.groups.len() >= MAX_GROUPS {
+            self.ungrouped = self.ungrouped.saturating_add(1);
+            return Counted::Ungrouped;
+        }
+        self.index.insert(key.clone(), self.groups.len());
+        self.groups.push(LogGroup { key, text, count: 1, line: self.lines });
+        Counted::Group(self.groups.len() - 1)
+    }
+
+    /// Counts every line of `slice`, which ends with a whole line (its `\n`).
+    fn scan(&mut self, slice: &[u8]) {
+        for line in slice.split_inclusive(|&b| b == b'\n') {
+            self.line(trim_eol(line));
+        }
+    }
+
+    fn errors(&self) -> LogErrors {
+        LogErrors { errors: self.errors, first: self.first.clone(), groups: self.groups.clone(), ungrouped: self.ungrouped }
+    }
 }
 
 static SCANS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, LogScan>>> = std::sync::LazyLock::new(Default::default);
@@ -67,32 +153,100 @@ fn counted_error(line: &[u8]) -> bool {
     line.starts_with(b"[E ") && !line.windows(SLOW_WRITER.len()).any(|w| w == SLOW_WRITER)
 }
 
-fn scan_error_lines(slice: &[u8], errors: &mut u32, first: &mut Vec<String>) {
-    for line in slice.split(|&b| b == b'\n') {
-        if counted_error(line) {
-            *errors += 1;
-            if first.len() < 5 {
-                first.push(String::from_utf8_lossy(line).trim_end().chars().take(300).collect());
+/// A line without its `\n` (and a `\r` before it).
+fn trim_eol(line: &[u8]) -> &[u8] {
+    let line = line.strip_suffix(b"\n").unwrap_or(line);
+    line.strip_suffix(b"\r").unwrap_or(line)
+}
+
+/// A line as kept: text, its end trimmed, cut to [`LINE_CHARS`] characters.
+fn kept(line: &[u8]) -> String {
+    String::from_utf8_lossy(line).trim_end().chars().take(LINE_CHARS).collect()
+}
+
+/// Whether a kiln.log line starts an entry of its own (`[I ...]`, `[W]`, `[E 12:00:01.250]`): the lines after an error
+/// that do not (a stack trace, a message over several lines) are that error's.
+fn starts_entry(line: &[u8]) -> bool {
+    matches!(line, [b'[', l, b' ' | b']', ..] if l.is_ascii_uppercase())
+}
+
+/// What an error line says, the same for each time it is said (kiln#344): without its `[E hh:mm:ss.fff] ` prefix, with
+/// every number on its own (`12`, `1.5`, `02:00:20`, a repeat counter's `2x`, `0x7ff6a1b2`) written `#`, cut to
+/// [`LINE_CHARS`] characters. A number inside a word (`dinput8`, `kiln2`) stays.
+fn group_key(line: &str) -> String {
+    let line = line.trim_end();
+    let rest = if line.starts_with('[') { line.find("] ").map_or(line, |i| &line[i + 2..]) } else { line };
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let chars: Vec<char> = rest.chars().collect();
+    let mut out: Vec<char> = Vec::with_capacity(chars.len().min(LINE_CHARS));
+    let mut i = 0;
+    while i < chars.len() && out.len() < LINE_CHARS {
+        let c = chars[i];
+        if c.is_ascii_digit() && (i == 0 || !word(chars[i - 1])) {
+            let mut j = i;
+            if c == '0' && matches!(chars.get(i + 1), Some('x' | 'X')) && chars.get(i + 2).is_some_and(char::is_ascii_hexdigit) {
+                // a hex number: 0x7ff6a1b2
+                j = i + 2;
+                while chars.get(j).is_some_and(char::is_ascii_hexdigit) {
+                    j += 1;
+                }
+            } else {
+                // digits, and more digits after each `.` or `:` (1.5, 02:00:20.749)
+                while chars.get(j).is_some_and(char::is_ascii_digit) {
+                    j += 1;
+                    if matches!(chars.get(j), Some('.' | ':')) && chars.get(j + 1).is_some_and(char::is_ascii_digit) {
+                        j += 1;
+                    }
+                }
+                // a repeat counter: (2x)
+                if chars.get(j) == Some(&'x') && !chars.get(j + 1).is_some_and(|&n| word(n)) {
+                    out.extend(['#', 'x']);
+                    i = j + 1;
+                    continue;
+                }
             }
+            if !chars.get(j).is_some_and(|&n| word(n)) {
+                out.push('#');
+                i = j;
+                continue;
+            }
+            // a number that runs into a word (`2nd`, `64bit`): kept as written
+            out.extend(&chars[i..j]);
+            i = j;
+            continue;
         }
+        out.push(c);
+        i += 1;
     }
+    out.into_iter().take(LINE_CHARS).collect()
+}
+
+/// kiln.log's first line (at most 512 bytes: a new run truncates the file and writes a new one, naming its pid).
+fn read_head(r: &mut impl std::io::BufRead) -> Option<String> {
+    use std::io::{BufRead, Read};
+    let mut head = Vec::new();
+    r.by_ref().take(512).read_until(b'\n', &mut head).ok()?;
+    Some(String::from_utf8_lossy(&head).trim_end().to_string())
+}
+
+/// The pid kiln.log's first line names (`Kiln 0.2.0-dev starting (pid 384)`).
+fn head_pid(head: &str) -> Option<u32> {
+    head.split("(pid ").nth(1).and_then(|r| r.split(')').next()).and_then(|p| p.trim().parse::<u32>().ok())
 }
 
 fn count_errors(path: &Path) -> Option<(String, LogErrors)> {
-    use std::io::{BufRead, Read, Seek, SeekFrom};
+    use std::io::{Read, Seek, SeekFrom};
     let f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     let mut r = std::io::BufReader::new(f);
-    let mut head = Vec::new();
-    r.by_ref().take(512).read_until(b'\n', &mut head).ok()?;
-    let head = String::from_utf8_lossy(&head).trim_end().to_string();
+    let head = read_head(&mut r)?;
 
     // Snapshot offset under a brief lock, then drop SCANS before seeking, reading, and scanning.
     let (start_offset, head_matches, base) = {
         let scans = SCANS.lock().ok()?;
         match scans.get(path) {
-            Some(s) if s.head == head && len >= s.offset => (s.offset, true, (s.errors, s.first.clone())),
-            _ => (0, false, (0, Vec::new())),
+            Some(s) if s.head == head && len >= s.offset => (s.offset, true, s.tally.clone()),
+            _ => (0, false, Tally::default()),
         }
     };
 
@@ -101,51 +255,42 @@ fn count_errors(path: &Path) -> Option<(String, LogErrors)> {
     r.read_to_end(&mut buf).ok()?;
     // whole lines only: a line being written is counted next time
     let end = buf.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-    let mut added_errors = 0u32;
-    let mut added_first = Vec::new();
-    scan_error_lines(&buf[..end], &mut added_errors, &mut added_first);
+    // the tally at `start_offset` and the new lines on top: each group's line number and index carry on from it
+    let mut next = base;
+    next.scan(&buf[..end]);
     let new_offset = start_offset + end as u64;
 
     let mut scans = SCANS.lock().ok()?;
     let s = scans.entry(path.to_path_buf()).or_default();
     if !head_matches {
         if s.head != head || len < s.offset || new_offset > s.offset {
-            *s = LogScan { head: head.clone(), offset: new_offset, errors: added_errors, first: added_first };
+            *s = LogScan { head: head.clone(), offset: new_offset, tally: next };
         }
-        return Some((head, LogErrors { errors: s.errors, first: s.first.clone() }));
+        return Some((head, s.tally.errors()));
     }
     if s.head == head {
         if s.offset == start_offset {
-            s.errors += added_errors;
-            for line in added_first {
-                if s.first.len() >= 5 { break; }
-                s.first.push(line);
-            }
+            s.tally = next;
             s.offset = new_offset;
-            return Some((head, LogErrors { errors: s.errors, first: s.first.clone() }));
+            return Some((head, s.tally.errors()));
         } else if s.offset > start_offset {
             if s.offset < new_offset {
-                // Another caller advanced part-way through `buf` while SCANS was unlocked; scan only the unread tail.
+                // Another caller advanced part-way through `buf` while SCANS was unlocked; scan only the unread tail (its
+                // tally carries the line count and the groups up to its offset).
                 let delta = (s.offset - start_offset) as usize;
-                scan_error_lines(&buf[delta..end], &mut s.errors, &mut s.first);
+                s.tally.scan(&buf[delta..end]);
                 s.offset = new_offset;
             }
-            return Some((head, LogErrors { errors: s.errors, first: s.first.clone() }));
+            return Some((head, s.tally.errors()));
         }
     }
-    let (mut errors, mut first) = base;
-    errors += added_errors;
-    for line in added_first {
-        if first.len() >= 5 { break; }
-        first.push(line);
-    }
-    Some((head, LogErrors { errors, first }))
+    Some((head, next.errors()))
 }
 
-/// kiln.log's errors when it is the log of the run that wrote `boot`: its start line names boot.json's pid, and
-/// boot.json was written after the previous run's log (kiln.prev.log) ended. A start that died before writing boot.json
-/// leaves an older boot.json behind, which kiln.log's errors do not belong to.
-fn log_errors(game: &Path, boot: &kiln_manage::state::BootJson) -> Option<LogErrors> {
+/// kiln.log when it can be the log of the run that wrote `boot`: boot.json was written after the previous run's log
+/// (kiln.prev.log) ended. A start that died before writing boot.json leaves an older boot.json behind, which kiln.log's
+/// errors do not belong to. The caller checks that its start line names boot.json's pid (`head_pid`).
+fn run_log(game: &Path) -> Option<PathBuf> {
     let logs = game.join(kiln_manage::paths::game::LOGS);
     let boot_written = std::fs::metadata(game.join(kiln_manage::paths::game::BOOT_JSON)).and_then(|m| m.modified()).ok()?;
     if let Ok(prev) = std::fs::metadata(logs.join("kiln.prev.log")).and_then(|m| m.modified())
@@ -153,9 +298,100 @@ fn log_errors(game: &Path, boot: &kiln_manage::state::BootJson) -> Option<LogErr
     {
         return None;
     }
-    let (head, errors) = count_errors(&logs.join("kiln.log"))?;
-    let pid = head.split("(pid ").nth(1).and_then(|r| r.split(')').next()).and_then(|p| p.trim().parse::<u32>().ok());
-    (pid == Some(boot.pid)).then_some(errors)
+    Some(logs.join("kiln.log"))
+}
+
+/// kiln.log's errors when it is the log of the run that wrote `boot`: its start line names boot.json's pid, and
+/// boot.json was written after the previous run's log ended ([`run_log`]).
+fn log_errors(game: &Path, boot: &kiln_manage::state::BootJson) -> Option<LogErrors> {
+    let (head, errors) = count_errors(&run_log(game)?)?;
+    (head_pid(&head) == Some(boot.pid)).then_some(errors)
+}
+
+/// `launch_health_log`: the error lines behind Play's Mod Health count, each with the lines under it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthLog {
+    /// kiln.log's errors as `launch_state.log` counts them, from this same read.
+    pub log: LogErrors,
+    /// The error lines of the groups, in file order: at most [`HEALTH_ENTRIES`] per group.
+    pub entries: Vec<HealthLogEntry>,
+    /// Some lines were left out: a group's entries past [`HEALTH_ENTRIES`], or an entry's lines past [`HEALTH_MORE`].
+    pub truncated: bool,
+}
+
+/// One error line of kiln.log (`HealthLog::entries`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthLogEntry {
+    /// Where it is in kiln.log (1-based).
+    pub line: u32,
+    /// Its group's key (`LogGroup::key`).
+    pub key: String,
+    /// The line as written (trimmed to 300 characters).
+    pub text: String,
+    /// The lines under it that start no entry of their own (a stack trace): at most [`HEALTH_MORE`].
+    pub more: Vec<String>,
+}
+
+/// At most this many entries of one group are sent.
+const HEALTH_ENTRIES: usize = 20;
+/// At most this many lines under one entry are sent.
+const HEALTH_MORE: usize = 40;
+
+/// kiln.log's error lines read whole when it is the log of the run that wrote `boot` (None in the same cases as
+/// [`log_errors`]): its errors counted as `launch_state` counts them (whole lines only), and each group's lines with the
+/// lines under them.
+fn health_log(game: &Path, boot: &kiln_manage::state::BootJson) -> Option<HealthLog> {
+    use std::io::{BufRead, Seek, SeekFrom};
+    let path = run_log(game)?;
+    let mut r = std::io::BufReader::new(std::fs::File::open(&path).ok()?);
+    let head = read_head(&mut r)?;
+    if head_pid(&head) != Some(boot.pid) {
+        return None;
+    }
+    r.seek(SeekFrom::Start(0)).ok()?;
+    let mut tally = Tally::default();
+    let mut out = HealthLog::default();
+    let mut per_group: Vec<usize> = Vec::new();
+    // the entry the next lines without an entry of their own belong to
+    let mut open: Option<usize> = None;
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if r.read_until(b'\n', &mut line).ok()? == 0 || line.last() != Some(&b'\n') {
+            // the end, or a line still being written: counted next time, as launch_state counts it
+            break;
+        }
+        let text = trim_eol(&line);
+        match tally.line(text) {
+            Counted::Group(g) => {
+                per_group.resize(tally.groups.len(), 0);
+                if per_group[g] < HEALTH_ENTRIES {
+                    per_group[g] += 1;
+                    out.entries.push(HealthLogEntry { line: tally.lines, key: tally.groups[g].key.clone(), text: kept(text), more: Vec::new() });
+                    open = Some(out.entries.len() - 1);
+                } else {
+                    out.truncated = true;
+                    open = None;
+                }
+            }
+            Counted::Ungrouped => open = None,
+            Counted::No if starts_entry(text) => open = None,
+            Counted::No => {
+                if let Some(i) = open {
+                    let e = &mut out.entries[i];
+                    if e.more.len() < HEALTH_MORE {
+                        e.more.push(kept(text));
+                    } else {
+                        out.truncated = true;
+                    }
+                }
+            }
+        }
+    }
+    out.log = tally.errors();
+    Some(out)
 }
 
 /// `KILN_LAUNCH_DRY_RUN=1`: launch_play does everything except opening the steam:// URI or starting the exe.
@@ -580,6 +816,19 @@ pub async fn launch_state(game_id: String) -> Result<BootState, Error> {
     .await
 }
 
+/// `launch_health_log` (0.2.0-dev.33.15, kiln#344): Play's Mod Health opens Logs on the issues behind its count, and this
+/// is their kiln.log side: the error lines of the run that wrote boot.json, by group, each with the lines under it (a
+/// stack trace). None in the same cases as `launch_state.log` (no boot.json, kiln.log of another run or missing).
+#[tauri::command]
+pub async fn launch_health_log(game_id: String) -> Result<Option<HealthLog>, Error> {
+    blocking(move || {
+        let g = crate::state::game(&game_id)?;
+        let boot = kiln_manage::stopped_start::boot_state(&g.path);
+        Ok(boot.as_ref().and_then(|b| health_log(&g.path, b)))
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -615,9 +864,21 @@ mod tests {
         let e = log_errors(&game, &boot).unwrap();
         assert_eq!(e.errors, 2, "{e:?}");
         assert!(e.first[0].starts_with("[E 02:00:20.749] [kiln] kiln service tick"));
-        // the half line completes: counted once, from where the last read stopped
+        // (kiln#344) the repeated line is one group: its first line, where it is, how many times
+        assert_eq!(e.groups.len(), 1, "{e:?}");
+        assert_eq!(e.groups[0].count, 2);
+        assert_eq!(e.groups[0].line, 3);
+        assert_eq!(e.groups[0].key, "[kiln] kiln service tick 'kiln creature brains' threw (#x): boom");
+        assert!(e.groups[0].text.starts_with("[E 02:00:20.749] [kiln] kiln service tick 'kiln creature brains' threw (1x)"));
+        assert_eq!(e.ungrouped, 0);
+        // the half line completes: counted once, from where the last read stopped, with its own line number
         put(&logs.join("kiln.log"), &format!("{later}.407] [kiln] third\n"), t0 + Duration::from_secs(95));
-        assert_eq!(log_errors(&game, &boot).unwrap().errors, 3);
+        let e = log_errors(&game, &boot).unwrap();
+        assert_eq!(e.errors, 3);
+        assert_eq!(e.groups.iter().map(|g| (g.key.as_str(), g.count, g.line)).collect::<Vec<_>>(),
+            [("[kiln] kiln service tick 'kiln creature brains' threw (#x): boom", 2, 3), ("[kiln] third", 1, 7)]);
+        // read again with nothing new: the same
+        assert_eq!(log_errors(&game, &boot).unwrap().groups, e.groups);
         // another process's log (the pid differs) is not this boot's
         let other: kiln_manage::state::BootJson = serde_json::from_value(serde_json::json!({
             "format": 1, "kiln": "0.2.0-dev", "pid": 512, "written": "2026-11-06T07:00:02Z", "side": "client", "hooks": true, "profile": { "mode": "active" }
@@ -662,6 +923,14 @@ mod tests {
         assert_eq!(e.errors, 3, "{e:?}");
         assert!(e.first.iter().all(|l| !l.contains("bounded barrier wait expired")), "{e:?}");
         assert!(e.first[0].contains("writing mod data generation 123 failed"), "{e:?}");
+        // (kiln#344) no group of the slow-writer line; the three counted lines are three groups
+        assert!(e.groups.iter().all(|g| !g.text.contains("bounded barrier wait expired")), "{e:?}");
+        assert_eq!(e.groups.iter().map(|g| g.count).sum::<u32>(), 3);
+        assert_eq!(e.groups.iter().map(|g| g.line).collect::<Vec<_>>(), [6, 7, 8]);
+        let h = health_log(&game, &boot).unwrap();
+        assert_eq!(h.log.errors, 3);
+        assert_eq!(h.entries.len(), 3);
+        assert!(h.entries.iter().all(|x| !x.text.contains("bounded barrier wait expired")), "{h:?}");
         let _ = std::fs::remove_dir_all(&game);
     }
 
@@ -686,8 +955,138 @@ mod tests {
             let res = th.join().unwrap();
             assert_eq!(res.errors, 20);
             assert_eq!(res.first.len(), 5);
+            // (kiln#344) "boom 0" to "boom 19" say one thing: one group, its first line the file's second
+            assert_eq!(res.groups.iter().map(|g| g.count).sum::<u32>() + res.ungrouped, res.errors, "{res:?}");
+            assert_eq!(res.groups.iter().map(|g| (g.key.as_str(), g.count, g.line)).collect::<Vec<_>>(), [("[kiln] boom #", 20, 2)]);
+        }
+        // more lines, read by several callers at once from the kept offset: each line is counted once, in its group,
+        // with the line number it has in the file (the catch-up of a caller that another one overtook included)
+        for (i, word) in ["alpha", "beta", "gamma", "delta", "epsilon"].iter().cycle().take(30).enumerate() {
+            text.push_str(&format!("[E 02:01:{:02}.000] [kiln] {word} failed {i} times\n   at Kiln.{word}()\n", i % 60));
+        }
+        put(&path, &text, t0 + Duration::from_secs(5));
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                let p = path.clone();
+                std::thread::spawn(move || count_errors(&p).unwrap().1)
+            })
+            .collect();
+        for th in threads {
+            let res = th.join().unwrap();
+            assert_eq!(res.errors, 50, "{res:?}");
+            assert_eq!(res.groups.iter().map(|g| g.count).sum::<u32>() + res.ungrouped, res.errors, "{res:?}");
+            assert_eq!(res.groups.iter().map(|g| (g.count, g.line)).collect::<Vec<_>>(), [(20, 2), (6, 22), (6, 24), (6, 26), (6, 28), (6, 30)]);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// (kiln#344) What a line says, the same each time it is said.
+    #[test]
+    fn group_keys_leave_out_the_time_and_numbers() {
+        let k = |l: &str| group_key(l);
+        assert_eq!(k("[E 02:00:20.749] [kiln] kiln service tick 'brains' threw (1x): boom"), "[kiln] kiln service tick 'brains' threw (#x): boom");
+        assert_eq!(k("[E 02:00:22.073] [kiln] kiln service tick 'brains' threw (12x): boom"), k("[E 09:59:59.999] [kiln] kiln service tick 'brains' threw (1x): boom"));
+        assert_eq!(k("[E 01:00:00.000] [host] mod xhl-vein-mining 1.0.0 not loaded: took 12 ms at 0x7ff6a1b2"), "[host] mod xhl-vein-mining # not loaded: took # ms at #");
+        // a number inside a word stays: dinput8.dll, kiln2, a 64bit build, the 2nd try
+        assert_eq!(k("[E 01:00:00.000] [proxy] dinput8.dll from kiln2: 64bit, 2nd try"), "[proxy] dinput8.dll from kiln2: 64bit, 2nd try");
+        // without a time, and the line's end trimmed
+        assert_eq!(k("[E] [kiln] boom 3   \r"), "[kiln] boom #");
+        // cut to 300 characters
+        assert_eq!(k(&format!("[E 01:00:00.000] {}", "a".repeat(500))).chars().count(), LINE_CHARS);
+    }
+
+    /// (kiln#344) Past 64 kinds of error line, further kinds are counted, in no group; the kept kinds still count.
+    #[test]
+    fn groups_stop_at_64_and_the_rest_are_counted() {
+        let dir = std::env::temp_dir().join(format!("kl-logerr-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("kiln.log");
+        let word = |i: usize| format!("{}{}", (b'a' + (i / 26) as u8) as char, (b'a' + (i % 26) as u8) as char);
+        let mut text = String::from("[I 02:00:00.000] [kiln] Kiln 0.2.0-dev starting (pid 777)\n");
+        for i in 0..70 {
+            text.push_str(&format!("[E 02:00:01.000] [kiln] kind {} broke\n", word(i)));
+        }
+        // once more each: one kept kind, one past the cap
+        text.push_str("[E 02:00:02.000] [kiln] kind aa broke\n[E 02:00:02.000] [kiln] kind cr broke\n");
+        put(&path, &text, SystemTime::now());
+        let (_, e) = count_errors(&path).unwrap();
+        assert_eq!(e.errors, 72);
+        assert_eq!(e.groups.len(), MAX_GROUPS);
+        assert_eq!(e.ungrouped, 7, "six kinds past the cap and one of them again");
+        assert_eq!(e.groups[0].count, 2);
+        assert_eq!(e.groups.iter().map(|g| g.count).sum::<u32>() + e.ungrouped, e.errors);
+        assert_eq!(e.groups[63].line, 65);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// (kiln#344) launch_health_log: the same run's kiln.log only (None where launch_state.log is None), each error line of
+    /// a group with the lines under it, capped, and keys that are the groups' own.
+    #[test]
+    fn the_health_log_is_the_runs_error_lines_with_their_stack_traces() {
+        let game = std::env::temp_dir().join(format!("kl-healthlog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&game);
+        let t0 = SystemTime::now() - Duration::from_secs(600);
+        let boot: kiln_manage::state::BootJson = serde_json::from_str(
+            r#"{"format":1,"kiln":"0.2.0-dev","pid":384,"written":"2026-11-06T07:00:02Z","side":"client","hooks":true,"profile":{"mode":"active"}}"#,
+        )
+        .unwrap();
+        let logs = game.join("kiln/logs");
+        // no boot.json, no kiln.log: nothing, as launch_state.log
+        assert!(health_log(&game, &boot).is_none() && log_errors(&game, &boot).is_none());
+        put(&game.join("kiln/state/boot.json"), "{}", t0 + Duration::from_secs(60));
+        assert!(health_log(&game, &boot).is_none() && log_errors(&game, &boot).is_none());
+        let mut text = String::from("[I 02:00:00.000] [kiln] Kiln 0.2.0-dev starting (pid 384)\n");
+        text.push_str("[E 02:00:01.000] [host] mod xhl-vein-mining 1.0.0 not loaded: mod xhl-vein-mining: OnLoad failed (boom)\n");
+        text.push_str("System.InvalidOperationException: boom\n   at Xhl.Core.Start()\n   at Kiln.Host.Mods.Load()\n");
+        text.push_str("[W 02:00:01.500] [host] slow\n   not the error's\n");
+        // 25 of one kind: 20 sent; the first one with 45 lines under it: 40 sent
+        for i in 0..25 {
+            text.push_str(&format!("[E 02:00:{:02}.000] [kiln] tick threw ({}x): wrong thread\n", 2 + i, i + 1));
+            if i == 0 {
+                for j in 0..45 {
+                    text.push_str(&format!("   at Frame{j}()\n"));
+                }
+            }
+        }
+        text.push_str("[E 02:00:59.000] [kiln] last");
+        put(&logs.join("kiln.log"), &text, t0 + Duration::from_secs(70));
+        let h = health_log(&game, &boot).unwrap();
+        // the same count as launch_state's, from the same rules (the line still being written is not counted)
+        let e = log_errors(&game, &boot).unwrap();
+        assert_eq!((h.log.errors, &h.log.groups, h.log.ungrouped), (e.errors, &e.groups, e.ungrouped));
+        assert_eq!(h.log.errors, 26);
+        assert!(h.truncated);
+        let first = &h.entries[0];
+        assert_eq!(first.line, 2);
+        assert!(first.text.starts_with("[E 02:00:01.000] [host] mod xhl-vein-mining 1.0.0 not loaded"));
+        assert_eq!(first.more, ["System.InvalidOperationException: boom", "   at Xhl.Core.Start()", "   at Kiln.Host.Mods.Load()"]);
+        let ticks: Vec<_> = h.entries.iter().filter(|x| x.key == h.log.groups[1].key).collect();
+        assert_eq!(ticks.len(), HEALTH_ENTRIES);
+        assert_eq!(ticks[0].line, h.log.groups[1].line);
+        assert_eq!(ticks[0].line, 8);
+        assert_eq!(ticks[0].more.len(), HEALTH_MORE);
+        assert_eq!(ticks[0].more[0], "   at Frame0()");
+        assert_eq!(ticks[1].line, 8 + 46);
+        assert!(ticks[1].more.is_empty());
+        // every entry's key is its group's
+        assert!(h.entries.iter().all(|x| h.log.groups.iter().any(|g| g.key == x.key)));
+        assert_eq!(h.entries.len(), 1 + HEALTH_ENTRIES);
+        // under the caps: nothing left out
+        let small = format!("[I 02:00:00.000] [kiln] Kiln 0.2.0-dev starting (pid 384)\n[E 02:00:01.000] [kiln] once\n   at A()\n");
+        put(&logs.join("kiln.log"), &small, t0 + Duration::from_secs(80));
+        let h = health_log(&game, &boot).unwrap();
+        assert!(!h.truncated);
+        assert_eq!(h.entries, [HealthLogEntry { line: 2, key: "[kiln] once".into(), text: "[E 02:00:01.000] [kiln] once".into(), more: vec!["   at A()".into()] }]);
+        // another process's log
+        let other: kiln_manage::state::BootJson = serde_json::from_value(serde_json::json!({
+            "format": 1, "kiln": "0.2.0-dev", "pid": 512, "written": "2026-11-06T07:00:02Z", "side": "client", "hooks": true, "profile": { "mode": "active" }
+        }))
+        .unwrap();
+        assert!(health_log(&game, &other).is_none() && log_errors(&game, &other).is_none());
+        // a new start died before writing boot.json: kiln.prev.log is newer than boot.json
+        put(&logs.join("kiln.prev.log"), &small, t0 + Duration::from_secs(120));
+        assert!(health_log(&game, &boot).is_none() && log_errors(&game, &boot).is_none());
+        let _ = std::fs::remove_dir_all(&game);
     }
 }
 

@@ -5960,6 +5960,36 @@
     "notYetTitle": "Pas encore écrit. Il apparaît après le prochain lancement.",
     "olderCut": "… (lignes plus anciennes coupées)",
     "cantRead": "Illisible",
+    "health": {
+      "chip": {
+        "one": "Mods · {count} problème au dernier lancement",
+        "other": "Mods · {count} problèmes au dernier lancement"
+      },
+      "chipBlocked": {
+        "one": "Mods · {count} mod qui ne fonctionnera pas",
+        "other": "Mods · {count} mods qui ne fonctionneront pas"
+      },
+      "exit": "Quitter les problèmes des mods et afficher le journal complet",
+      "showFull": "Afficher le journal complet",
+      "doctor": "Kiln Doctor",
+      "label": "Problèmes des mods",
+      "times": {
+        "one": "consigné {count} fois",
+        "other": "consigné {count} fois"
+      },
+      "lines": "Ses lignes dans kiln.log",
+      "lineTip": "Ligne {line} de kiln.log",
+      "fromStart": "D'après le relevé de Kiln du dernier lancement : kiln.log n'a aucune ligne à ce sujet.",
+      "fromLog": "Compté dans kiln.log.",
+      "fromList": "D'après ta liste de mods : il est activé, mais il ne fonctionnera pas dans ce jeu.",
+      "showInMods": "Afficher dans Mods",
+      "otherStart": "kiln.log vient d'un autre lancement : seul le relevé de Kiln du dernier lancement est affiché ici.",
+      "truncated": "Certaines lignes répétées sont omises ici. Le journal complet a toutes les lignes.",
+      "emptyTitle": "Aucun problème au dernier lancement",
+      "emptyHint": "Le relevé de Kiln du dernier lancement et son kiln.log n'ont aucune erreur.",
+      "nativeOther": "native.json vient d'un autre lancement : leurs noms ne sont pas connus. Le journal complet en dit peut-être plus.",
+      "moreDetail": "Des lignes d'erreur de plus de sortes que cette liste n'en garde. Le journal complet a toutes les lignes."
+    },
     "crashes": {
       "report": "Rapport",
       "when": "Quand",

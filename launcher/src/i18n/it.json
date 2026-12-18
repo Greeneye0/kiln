@@ -7257,6 +7257,36 @@
     "notYetTitle": "Non ancora scritto. Appare dopo il prossimo avvio.",
     "olderCut": "… (righe più vecchie tagliate)",
     "cantRead": "Illeggibile",
+    "health": {
+      "chip": {
+        "one": "Mod · {count} problema all'ultimo avvio",
+        "other": "Mod · {count} problemi all'ultimo avvio"
+      },
+      "chipBlocked": {
+        "one": "Mod · {count} mod che non partirà",
+        "other": "Mod · {count} mod che non partiranno"
+      },
+      "exit": "Esci dai problemi delle mod e mostra il log completo",
+      "showFull": "Mostra il log completo",
+      "doctor": "Kiln Doctor",
+      "label": "Problemi delle mod",
+      "times": {
+        "one": "registrato {count} volta",
+        "other": "registrato {count} volte"
+      },
+      "lines": "Le sue righe in kiln.log",
+      "lineTip": "Riga {line} di kiln.log",
+      "fromStart": "Dal resoconto di Kiln sull'ultimo avvio: kiln.log non ha righe su questo.",
+      "fromLog": "Contato in kiln.log.",
+      "fromList": "Dalla tua lista di mod: è attiva, ma non partirà in questo gioco.",
+      "showInMods": "Mostra in Mod",
+      "otherStart": "kiln.log è di un altro avvio, quindi qui c'è solo il resoconto di Kiln sull'ultimo avvio.",
+      "truncated": "Qui mancano alcune righe ripetute. Il log completo le ha tutte.",
+      "emptyTitle": "Nessun problema all'ultimo avvio",
+      "emptyHint": "Il resoconto di Kiln sull'ultimo avvio e il suo kiln.log non hanno errori.",
+      "nativeOther": "native.json è di un altro avvio, quindi i loro nomi non sono noti. Il log completo potrebbe dire di più.",
+      "moreDetail": "Righe di errore di più tipi di quanti questa lista ne tenga. Il log completo le ha tutte."
+    },
     "crashes": {
       "report": "Rapporto",
       "when": "Quando",
