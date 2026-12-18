@@ -5,3 +5,10 @@
 [KILNX002]Kiln.MapCanvasShape.Round = 1 -> Kiln.MapCanvasShape
 [KILNX002]Kiln.MapCanvasView.Shape.get -> Kiln.MapCanvasShape
 [KILNX002]Kiln.MapCanvasView.Shape.init -> void
+[KILNX002]const Kiln.MapTerrain.MaxGridCells = 16777216 -> int
+[KILNX002]Kiln.MapTerrain
+[KILNX002]static Kiln.MapTerrain.Available.get -> bool
+[KILNX002]static Kiln.MapTerrain.HeightAt(double x, double z) -> float?
+[KILNX002]static Kiln.MapTerrain.ReadHeights(Kiln.MapWorldBounds area, int columns, int rows) -> float[]?
+[KILNX002]static Kiln.MapTerrain.UnavailableReason.get -> string!
+[KILNX002]static Kiln.MapTerrain.World.get -> Kiln.MapWorldBounds

@@ -260,3 +260,23 @@ void Draw(MapLayerFrame f)
 #line default
     }
 }
+
+namespace DocSnippets.docs_services_map_13
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 754 "docs/kiln/services/map.md"
+if (!MapTerrain.Available)
+{
+    Log.Info($"no terrain heights here: {MapTerrain.UnavailableReason}");
+    return;
+}
+float? here = MapTerrain.HeightAt(4592.7, 3153.4);                              // one spot, null outside the world
+float[]? relief = MapTerrain.ReadHeights(new MapWorldBounds(4000, 2600, 5200, 3800), 256, 256);
+// relief: 256 x 256 heights row by row from the north-west (an image's pixel order), NaN outside the world
+#line default
+        }
+    }
+}

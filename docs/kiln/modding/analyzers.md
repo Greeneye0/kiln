@@ -922,7 +922,8 @@ The task-thread world reads and writes (`WorldConcurrent`) are not lab members a
 pass settles it). `[Experimental("KILNX002")]`; today the achievement guard (`SteamGuard`, `SteamGuardRelay`),
 `NativeTaming.PlaceBait` and `PetStep`, and since 0.2.0-dev.33.18 the joined client's journal (`LocalJournal`,
 `LocalJournalWatch`, `LocalJournalReading`, `LocalJournalState`, `LocalJournalStatus`; kiln#329) and the round map
-canvas (`MapCanvasShape`, `MapCanvasView.Shape`, `MapCanvas.RoundPieces`; kiln#329).
+canvas (`MapCanvasShape`, `MapCanvasView.Shape`, `MapCanvas.RoundPieces`; kiln#329) and the map's terrain heights
+(`MapTerrain`; kiln#330).
 
 **Fix.** Opt in the same way with `KILNX002` when you accept that; the mark goes once the client pass confirms it.
 
