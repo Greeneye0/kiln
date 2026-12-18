@@ -47,6 +47,12 @@ impl Hklm {
         Hklm { root: HKEY_LOCAL_MACHINE, prefix: String::new() }
     }
 
+    /// HKCU, read only: the player's own compatibility settings for the support report (crate::compat_layers). Kiln
+    /// Doctor's helper never gets this one.
+    pub fn current_user() -> Hklm {
+        Hklm { root: windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, prefix: String::new() }
+    }
+
     /// Tests: keys under `root\prefix` instead of HKLM (HKCU and a scratch key).
     #[doc(hidden)]
     pub fn under(root: HKEY, prefix: &str) -> Hklm {
