@@ -99,16 +99,27 @@ fn verify_cure(server: bool) -> String {
 }
 
 /// The words of ShroudForge's failures to set its outdated clean copy of the game data aside (see the module's text): its
-/// Updater is not there (the fork's loader `embedded.rs` `recycle_incompatible_game_asset_backups`), could not be started,
-/// answered nothing it could read, or did not move the pair (it cannot be on Windows, it is older than 1.7.4, an update
-/// is running); or the fork could not move the pair itself (`set_aside_working_baseline.rs`). Each leaves the old pair
-/// in the game folder, where it fails the next start the same way.
-const KEPT_BACKUP_WORDS: [&str; 7] = [
+/// Updater is not there (the fork's loader `embedded.rs` `recycle_incompatible_game_asset_backups`), could not be started
+/// or asked, answered nothing it could read, or did not move the pair; or the fork could not move the pair itself
+/// (`set_aside_working_baseline.rs`). The Updater passes on its own words (`recycle_bin.rs` `recycle_game_asset_backups`:
+/// an update is running, a backup that is not a regular file, a copy in the recycle bin whose original stayed; one older
+/// than 1.7.4 knows no such request), or none ("could not move ..."); a build of the runtime for another system than
+/// Windows has no recycle bin. Each leaves the old pair in the game folder, where it fails the next start the same way.
+/// Only the set-aside step asks the Updater during the startup pass, so its words in the pass's record are this step's.
+const KEPT_BACKUP_WORDS: [&str; 15] = [
     "old asset backups were kept",
     "ShroudForge Updater is unavailable",
     "could not start ShroudForge Updater",
+    "ShroudForge Updater request stdin is unavailable",
+    "could not send recycle-bin request",
+    "could not read recycle-bin result",
     "ShroudForge Updater returned an invalid response",
     "could not move the incompatible asset backups to the recycle bin",
+    "game asset backups cannot be recycled while an update is running",
+    "an update or recovery action is already running",
+    "working asset backup is not a regular file",
+    "asset backups were saved in the recycle bin but could not remove",
+    "unsupported updater request: recycle-game-asset-backups",
     "game asset backups to the recycle bin is available on Windows only",
     "set the outdated working asset backups aside",
 ];
@@ -127,7 +138,7 @@ fn set_aside_cure(server: bool, verify: bool) -> String {
     } else {
         ("the game data", "the game's files", "the game's own data files", "the game folder", "close the game")
     };
-    let lead = format!("Its old backup of {data} no longer fits {current}, and it could not move that backup aside by itself");
+    let lead = format!("ShroudForge's old backup of {data} no longer fits {current}, and it could not move that backup aside by itself");
     let moved = format!("{close}, move {files} out of {folder} into another folder (don't delete them)");
     match (server, verify) {
         (false, false) => format!("{lead}. To fix it, {moved}, then start the game again from the Kiln launcher. Steam's file check is not \
@@ -1267,7 +1278,7 @@ mod tests {
         put("enshrouded", serde_json::json!({"error": KEPT, "recovery": "kept"}));
         let f = failure(&g.0, true).expect("the last start's failed pass");
         let cure = f.cure.clone().expect("a way out");
-        assert_eq!(cure, "Its old backup of the game data no longer fits the game's files, and it could not move that backup aside by \
+        assert_eq!(cure, "ShroudForge's old backup of the game data no longer fits the game's files, and it could not move that backup aside by \
             itself. To fix it, close the game, move enshrouded.kfc.bak and enshrouded.kfc_resources.bak (and enshrouded.kfc.baseline.json \
             and enshrouded.kfc.bak.integrity, if they are there) out of the game folder into another folder (don't delete them), then start \
             the game again from the Kiln launcher. Steam's file check is not needed for this: it leaves those files where they are");
@@ -1294,7 +1305,7 @@ mod tests {
         // a dedicated server: its own files, stopped and started again, and no SteamCMD validate
         put("enshrouded_server", serde_json::json!({"error": KEPT, "recovery": "kept"}));
         let f = failure(&g.0, false).unwrap();
-        assert_eq!(f.cure.as_deref(), Some("Its old backup of the server's game data no longer fits the server's files, and it could not move \
+        assert_eq!(f.cure.as_deref(), Some("ShroudForge's old backup of the server's game data no longer fits the server's files, and it could not move \
             that backup aside by itself. To fix it, stop the server, move enshrouded_server.kfc.bak and enshrouded_server.kfc_resources.bak \
             (and enshrouded_server.kfc.baseline.json and enshrouded_server.kfc.bak.integrity, if they are there) out of the server folder into \
             another folder (don't delete them), then start the server again. SteamCMD's validate is not needed for this: it leaves those \
@@ -1313,7 +1324,7 @@ mod tests {
         put("enshrouded", serde_json::json!({"error": KEPT, "recoveryError": REFUSAL}));
         let f = failure(&g.0, false).unwrap();
         let both = f.cure.clone().unwrap();
-        assert_eq!(both, "Its old backup of the game data no longer fits the game's files, and it could not move that backup aside by \
+        assert_eq!(both, "ShroudForge's old backup of the game data no longer fits the game's files, and it could not move that backup aside by \
             itself; the game's own data files cannot be used for a new one either. To fix it, close the game, move enshrouded.kfc.bak and \
             enshrouded.kfc_resources.bak (and enshrouded.kfc.baseline.json and enshrouded.kfc.bak.integrity, if they are there) out of the \
             game folder into another folder (don't delete them), then in Steam right-click Enshrouded, Properties, Installed Files, Verify \
