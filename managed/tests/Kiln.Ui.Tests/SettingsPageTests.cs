@@ -1230,7 +1230,7 @@ public sealed unsafe class BackOrderTests : IDisposable
 }
 
 /// <summary>Reset to defaults asks Kiln's confirmation in the shell (plate 11's words); the form's bar asks only where no Kiln
-/// surface is open.</summary>
+/// surface is open. Clear UI placement asks the same way (no delete path without asking).</summary>
 [Collection(UiSerial.Name)]
 public sealed class ResetAsksTests : IDisposable
 {
@@ -1277,6 +1277,35 @@ public sealed class ResetAsksTests : IDisposable
         page.AskReset("Flame Altars", () => reset++);
         Assert.True(page.AsksResetInBar);
         Assert.Equal(0, reset);
+    }
+
+    [Fact]
+    public void ClearPlacementAsksInTheShellAndRunsOnlyOnTheAction()
+    {
+        ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
+        var page = new PageSettings();
+        var cleared = 0;
+        page.AskClearPlacement("Flame Altars", () => cleared++);
+        Assert.False(page.AsksPlacementInBar);
+        Assert.Equal("Clear UI placement for Flame Altars?", ConfirmPanel.Current!.Question.Title);
+        Assert.Equal(("Keep placement", "Clear placement", ConfirmTone.Destructive),
+            (ConfirmPanel.Current.Question.Safe, ConfirmPanel.Current.Question.Act, ConfirmPanel.Current.Question.Tone));
+        ConfirmPanel.Choose(false);
+        Assert.Equal(0, cleared);
+        page.AskClearPlacement("Flame Altars", () => cleared++);
+        Assert.NotNull(ConfirmPanel.Current);  // the panel shows it (as its frame does), then the player answers
+        ConfirmPanel.Choose(true);
+        Assert.Equal(1, cleared);
+    }
+
+    [Fact]
+    public void WithoutAKilnSurfaceTheFormsBarAsksThePlacementQuestion()
+    {
+        var page = new PageSettings();
+        var cleared = 0;
+        page.AskClearPlacement("Flame Altars", () => cleared++);
+        Assert.True(page.AsksPlacementInBar);
+        Assert.Equal(0, cleared);
     }
 }
 
@@ -1405,6 +1434,8 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         ThemeNative.ResetForTests();
         WidgetsNative.ResetForTests();
         ConfirmPanel.ResetForTests();
+        UiPlacements.ResetForTests();
+        UiPlacements.Debounce = TimeSpan.FromHours(1);  // the tests flush themselves
         _ui.Frame.Number = 9000;
 
         _focusFieldId = _hoverFieldId = _lastFocusedWidgetId = null;
@@ -1491,6 +1522,7 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
     public void Dispose()
     {
         ConfirmPanel.ResetForTests();
+        UiPlacements.ResetForTests();
         KilnPaths.Root = _previousRoot;
         KilnPaths.Config = _previousConfig!;
         Backend.Current = _previous;
@@ -2030,6 +2062,44 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
     }
 
     [Fact]
+    public void The_clear_placement_button_shows_only_with_entries_asks_first_and_clears_only_that_mod()
+    {
+        var (page, ctx, _, _) = OpenChestForm();
+        Frames(page, ctx, 2);
+        // nothing remembered for the mod: no button (not a disabled one)
+        Assert.DoesNotContain("Clear UI placement", DrawnButtons);
+        UiPlacements.Put(LongMod, window: true, "Spell list", new UiPlacements.Entry(0.5f, 0.5f, 300, 200));
+        UiPlacements.Put("other-mod", window: false, "Atlas", new UiPlacements.Entry(0.2f, 0.2f, 100, 100));
+        Frames(page, ctx, 1);
+        Assert.Contains("Clear UI placement", DrawnButtons);
+
+        // the click never deletes straight: Kiln's question comes first, and the safe choice keeps everything
+        ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
+        _clickButton = "Clear UI placement";
+        Frames(page, ctx, 1);
+        Assert.Null(_clickButton);  // the button was drawn and clicked
+        Assert.Equal("Clear UI placement for The Worst Map Mod?", ConfirmPanel.Current!.Question.Title);
+        ConfirmPanel.Choose(false);
+        Assert.NotNull(UiPlacements.Get(LongMod, window: true, "Spell list"));
+
+        // on the action: the mod's entries go (windows and screens), the other mod stays. RemoveMod leaves the write to the
+        // debounce worker (the callback runs on the render thread, where Flush is not allowed), so the test flushes it.
+        _clickButton = "Clear UI placement";
+        Frames(page, ctx, 1);
+        Assert.Equal("Clear placement", ConfirmPanel.Current!.Question.Act);
+        ConfirmPanel.Choose(true);
+        UiPlacements.Flush();
+        Assert.Null(UiPlacements.Get(LongMod, window: true, "Spell list"));
+        Assert.NotNull(UiPlacements.Get("other-mod", window: false, "Atlas"));
+        var file = File.ReadAllText(Path.Combine(_root, "profile-a", "ui-placement.json"));
+        Assert.DoesNotContain(LongMod, file, StringComparison.Ordinal);
+        Assert.Contains("other-mod", file, StringComparison.Ordinal);
+        // and with nothing left to clear, the button is gone again
+        Frames(page, ctx, 1);
+        Assert.DoesNotContain("Clear UI placement", DrawnButtons);
+    }
+
+    [Fact]
     public void Closing_fade_pointer_hover_never_mutates_inspected_setting_or_saved_state()
     {
         var fields = MakeFields(20);
@@ -2125,5 +2195,314 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
     private sealed class RecordingTarget(Action onSet) : ISettingsTarget
     {
         public void Set(string owner, string key, object value) => onSet();
+    }
+}
+
+/// <summary>The form's bar on a narrow form (1280 x 720 at a 150 % Kiln size: the bar is 468 units wide): Undo, Reset to
+/// defaults and Clear UI placement stay inside the form panel, Clear UI placement on a second row under Undo (the bar a row
+/// taller, the fields over it a row shorter), the bar's placement question and its "(saved when a world runs)" note are never
+/// cut past the panel's edge; on a wide form the three stay on one row. A fake kiln.ui.theme measures the labels (UI buttons
+/// 9 pixels a character, secondary text 7) and a fake kiln.ui.widgets records where each button is put.</summary>
+[Collection(UiSerial.Name)]
+public sealed unsafe class SettingsBarLayoutTests : IDisposable
+{
+    private const string Mod = "worst-map-controls";
+    private const float Left = 356, Top = 154, Height = 760;  // the form panel's inside, in pixels (s = 1)
+    private const float ButtonPx = 9, SecondaryPx = 7;
+
+    private static float _windowWidth;
+    private static (float X, float Y) _cursorAt;
+    private static readonly List<(string Label, float X, float Y)> Buttons = [];
+    private static readonly List<(float X, float Y, string Text)> Texts = [];
+    private static readonly Dictionary<string, float> ChildHeights = [];
+    private static string? _click;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static uint Button(NativeStr id, NativeStr label, uint kind, float width, uint flags, NativeStr hint)
+    {
+        var s = id.ToString();
+        Buttons.Add((s, _cursorAt.X, _cursorAt.Y));
+        if (s != _click || (flags & WidgetsNative.FDisabled) != 0) return 0;
+        _click = null;
+        return WidgetsNative.Clicked;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static byte PanelBegin(NativeStr id, uint style, float w, float h) => 1;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int GetWidgetState(WidgetsNative.State* s) => 1;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int FailTokens(ThemeNative.Tokens* t) => 1;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int ThemeText(uint style, float x, float y, NativeStr text, float size, uint flags, uint layer)
+    {
+        Texts.Add((x, y, text.ToString()));
+        return 0;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void ThemeTextSize(uint style, NativeStr text, float size, float* w, float* h)
+    {
+        *w = Width(text.ToString(), (GameTextStyle)style);
+        *h = 18;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static nint Zero() => 0;
+
+    private static float Width(string text, GameTextStyle style) =>
+        new System.Globalization.StringInfo(text).LengthInTextElements * (style == GameTextStyle.UiButton ? ButtonPx : SecondaryPx);
+
+    /// <summary>A compact button's width as kiln.ui.widgets draws it (widgets_state.h button_width): the label and 19 units
+    /// each side, at least 120 units.</summary>
+    private static float ButtonWidth(string label) => Math.Max(120, Width(label, GameTextStyle.UiButton) + 38);
+
+    private sealed class Source(Func<IReadOnlyList<SettingField>> fields) : ISettingsSource
+    {
+        public SettingsOwner Owner() => new(Mod, "Worst Map Controls", SettingsOwnerKind.Mod, fields(), ModId: Mod);
+        public bool Set(string key, object value) => true;
+        public object? Typed(string key, string text) => null;
+        public IReadOnlyList<string> Notes() => [];
+    }
+
+    private readonly IKilnBackend _previous = Backend.Current;
+    private readonly string _previousRoot = KilnPaths.Root;
+    private readonly string? _previousConfig = (string?)typeof(KilnPaths).GetField("_config", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)?.GetValue(null);
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "kiln-settings-bar-" + Guid.NewGuid().ToString("N"));
+    private readonly WidgetsNative.Table* _widgets;
+    private readonly ThemeNative.Table* _theme;
+    private readonly UiDraw _ui = new();
+
+    public SettingsBarLayoutTests()
+    {
+        FakeUiTable.Install();
+        var size = sizeof(WidgetsNative.Table2);
+        _widgets = (WidgetsNative.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)size);
+        _widgets->Header = new ServiceHeader { Size = (uint)size, Version = 1 };
+        _widgets->PanelBegin = &PanelBegin;
+        _widgets->GetState = &GetWidgetState;
+        _widgets->Button = &Button;
+        FillZeroSlots((byte*)_widgets, size);
+        _theme = (ThemeNative.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(ThemeNative.Table));
+        _theme->Header = new ServiceHeader { Size = (uint)sizeof(ThemeNative.Table), Version = 1 };
+        _theme->GetTokens = &FailTokens;
+        _theme->Text = &ThemeText;
+        _theme->TextSize = &ThemeTextSize;
+        FillZeroSlots((byte*)_theme, sizeof(ThemeNative.Table));
+        FakeUiTable.Other[WidgetsNative.Service] = (nint)_widgets;
+        FakeUiTable.Other[ThemeNative.Service] = (nint)_theme;
+        Backend.Current = new FakeUiTable.Backend();
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+        ConfirmPanel.ResetForTests();
+        UiPlacements.ResetForTests();
+        UiPlacements.Debounce = TimeSpan.FromHours(1);
+        _ui.Frame.Number = 5000;
+        Buttons.Clear();
+        Texts.Clear();
+        ChildHeights.Clear();
+        _click = null;
+        _cursorAt = default;
+
+        // one window for the whole form (its panel's inside): a button's place is where the page last put the cursor
+        FakeUiTable.CustomCursor = c =>
+        {
+            c.WindowX = Left;
+            c.WindowY = Top;
+            c.WindowWidth = _windowWidth;
+            c.WindowHeight = Height;
+            c.AvailWidth = _windowWidth;
+            c.AvailHeight = Height;
+            c.ScreenX = Left;
+            c.ScreenY = Top;
+            return c;
+        };
+        FakeUiTable.OnSetCursorPos = (x, y) => _cursorAt = (x + Left, y + Top);
+        FakeUiTable.OnBeginChild = (id, w, h) => ChildHeights[id] = h;
+
+        Directory.CreateDirectory(Path.Combine(_root, "profile"));
+        KilnPaths.Root = _root;
+        KilnPaths.Config = Path.Combine(_root, "profile");
+    }
+
+    public void Dispose()
+    {
+        ConfirmPanel.ResetForTests();
+        UiPlacements.ResetForTests();
+        KilnPaths.Root = _previousRoot;
+        KilnPaths.Config = _previousConfig!;
+        Backend.Current = _previous;
+        UiNative.ResetForTests();
+        ThemeNative.ResetForTests();
+        WidgetsNative.ResetForTests();
+        FakeUiTable.Free();
+        System.Runtime.InteropServices.NativeMemory.Free(_widgets);
+        System.Runtime.InteropServices.NativeMemory.Free(_theme);
+        try { Directory.Delete(_root, true); }
+        catch (IOException) { }
+    }
+
+    private static void FillZeroSlots(byte* table, int totalBytes)
+    {
+        var slots = (nint*)(table + sizeof(ServiceHeader));
+        for (var i = 0; i < (totalBytes - sizeof(ServiceHeader)) / sizeof(nint); i++)
+            if (slots[i] == 0) slots[i] = (nint)(delegate* unmanaged[Cdecl]<nint>)&Zero;
+    }
+
+    private (PageSettings Page, ShellPageContext Ctx) OpenForm()
+    {
+        var fields = Enumerable.Range(0, 12).Select(i => new SettingField
+        {
+            Key = $"{Mod}/opt{i:D2}", Label = $"Option {i:D2}", Kind = SettingControl.Toggle, Value = false, Default = false,
+        }).ToList();
+        var src = new Source(() => fields);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(Left, Top, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == Mod ? src : null };
+        Assert.True(page.Open("owner:" + Mod, ctx));
+        return (page, ctx);
+    }
+
+    private void Frame(PageSettings page, ShellPageContext ctx)
+    {
+        _ui.Frame.Number++;
+        Buttons.Clear();
+        Texts.Clear();
+        ChildHeights.Clear();
+        ctx.Scale = 1;
+        ctx.NowMs += 16;
+        ctx.BeginFrame(ctx.Nav.TakeEntry());
+        page.Draw(_ui, ctx);
+        ctx.Nav.EndFrame();
+    }
+
+    private static (string Label, float X, float Y) Drawn(string label) => Buttons.Single(b => b.Label == label);
+
+    // every button inside the bar's run (30 units in from each side of the panel's inside) and above the panel's bottom
+    private static void InsidePanel(float width, params string[] labels)
+    {
+        foreach (var label in labels)
+        {
+            var (_, x, y) = Drawn(label);
+            Assert.True(x >= Left + 30 - 0.5f, $"{label} starts at {x}, left of the bar");
+            Assert.True(x + ButtonWidth(label) <= Left + width - 30 + 0.5f, $"{label} ends at {x + ButtonWidth(label)}, past {Left + width - 30}");
+            Assert.True(y + 40 <= Top + Height - 0.5f, $"{label} ends at {y + 40}, under the panel");
+        }
+    }
+
+    [Fact]
+    public void At_1280x720_and_150_percent_Clear_UI_placement_wraps_under_Undo_and_every_button_stays_inside_the_panel()
+    {
+        Assert.Equal(1f, ShellLayout.Fit(1280, 720, 1.5f));  // a 150 % Kiln size gives way to the 1280 x 720 canvas: s = 1
+        _windowWidth = 468 + 60;  // the bar: 468 units
+        var (page, ctx) = OpenForm();
+        Frame(page, ctx);
+        // nothing remembered for the mod: Undo and Reset to defaults on one row, the bar its usual height
+        Assert.DoesNotContain(Buttons, b => b.Label == "Clear UI placement");
+        InsidePanel(_windowWidth, "Undo", "Reset to defaults");
+        Assert.Equal(Drawn("Undo").Y, Drawn("Reset to defaults").Y);
+        var oneRow = ChildHeights["kiln.settings.body"];
+
+        UiPlacements.Put(Mod, window: true, "Atlas", new UiPlacements.Entry(0.5f, 0.5f, 300, 200));
+        Frame(page, ctx);
+        // Undo + Reset to defaults + Clear UI placement do not fit 468 units: the third starts a row of its own under Undo
+        Assert.True(ButtonWidth("Undo") + ButtonWidth("Reset to defaults") + ButtonWidth("Clear UI placement") + 20 > 468);
+        InsidePanel(_windowWidth, "Undo", "Reset to defaults", "Clear UI placement");
+        var (_, undoX, undoY) = Drawn("Undo");
+        Assert.Equal(undoY, Drawn("Reset to defaults").Y);
+        Assert.Equal((undoX, undoY + PageSettings.BarRow), (Drawn("Clear UI placement").X, Drawn("Clear UI placement").Y));
+        Assert.True(Drawn("Reset to defaults").X > undoX);  // the order the keyboard and controller walk: Undo, Reset, Clear
+        Assert.Equal(["Undo", "Reset to defaults", "Clear UI placement"],
+            Buttons.Select(b => b.Label).Where(l => l is "Undo" or "Reset to defaults" or "Clear UI placement"));
+        // the bar is a row taller, the fields over it a row shorter
+        Assert.Equal(oneRow - PageSettings.BarRow, ChildHeights["kiln.settings.body"], 1);
+
+        // the click on the second row still asks (no Kiln surface here: the bar's own question)
+        _click = "Clear UI placement";
+        Frame(page, ctx);
+        Assert.Null(_click);
+        Assert.True(page.AsksPlacementInBar);
+    }
+
+    [Fact]
+    public void On_a_wide_form_the_three_buttons_stay_on_one_row()
+    {
+        _windowWidth = 930;  // 1920 x 1080 at 100 %
+        var (page, ctx) = OpenForm();
+        Frame(page, ctx);
+        var oneRow = ChildHeights["kiln.settings.body"];
+        UiPlacements.Put(Mod, window: false, "Atlas", new UiPlacements.Entry(0.5f, 0.5f, 300, 200));
+        Frame(page, ctx);
+        InsidePanel(_windowWidth, "Undo", "Reset to defaults", "Clear UI placement");
+        var (_, undoX, undoY) = Drawn("Undo");
+        var (_, resetX, resetY) = Drawn("Reset to defaults");
+        var (_, clearX, clearY) = Drawn("Clear UI placement");
+        Assert.Equal((undoY, undoY), (resetY, clearY));
+        Assert.Equal(undoX + ButtonWidth("Undo") + 10, resetX, 1);
+        Assert.Equal(resetX + ButtonWidth("Reset to defaults") + 10, clearX, 1);
+        Assert.Equal(oneRow, ChildHeights["kiln.settings.body"], 1);  // the bar keeps its height
+    }
+
+    [Fact]
+    public void The_bar_s_placement_question_at_468_units_puts_its_words_whole_on_their_own_row()
+    {
+        _windowWidth = 468 + 60;
+        var (page, ctx) = OpenForm();
+        UiPlacements.Put(Mod, window: true, "Atlas", new UiPlacements.Entry(0.5f, 0.5f, 300, 200));
+        Frame(page, ctx);
+        var wrapped = ChildHeights["kiln.settings.body"];
+        _click = "Clear UI placement";
+        Frame(page, ctx);
+        Assert.True(page.AsksPlacementInBar);
+        Frame(page, ctx);
+        InsidePanel(_windowWidth, "Keep placement", "Clear placement");
+        var (_, keepX, keepY) = Drawn("Keep placement");
+        Assert.Equal(keepY, Drawn("Clear placement").Y);
+        const string ask = "Clear remembered window positions for Worst Map Controls?";
+        var words = Texts.Single(t => t.Text.StartsWith("Clear remembered", StringComparison.Ordinal));
+        Assert.Equal(ask, words.Text);  // whole, not cut to a few letters beside the buttons
+        Assert.Equal(keepX, words.X);   // on the row under them
+        Assert.True(words.Y > keepY + 40);
+        Assert.True(words.X + Width(ask, GameTextStyle.UiSecondary) <= Left + _windowWidth - 30);
+        Assert.Equal(wrapped, ChildHeights["kiln.settings.body"], 1);  // the bar does not change height while it asks
+
+        // keep: nothing is cleared
+        _click = "Keep placement";
+        Frame(page, ctx);
+        Assert.False(page.AsksPlacementInBar);
+        Assert.True(UiPlacements.HasEntries(Mod));
+    }
+
+    [Theory]
+    [InlineData("(saved when a world runs)")]
+    [InlineData("(wird gespeichert, wenn eine Welt läuft)")]
+    [InlineData("(se guarda cuando hay un mundo en marcha)")]
+    public void The_saved_later_note_is_cut_to_the_room_left_on_its_row(string note)
+    {
+        // the bar at 468 units without Clear UI placement: the note after Reset to defaults has only what is left of the row
+        float left = Left + 30, right = Left + 468 + 30;
+        float[] two = [ButtonWidth("Undo"), ButtonWidth("Reset to defaults")];
+        var (slots, rows) = PageSettings.BarRows(two, left, right, 1);
+        Assert.Equal(1, rows);
+        var (x, row, room) = PageSettings.BarNote(new PageSettings.BarPlan(null, ["Undo", "Reset to defaults"], two, slots, rows), right, 1);
+        Assert.Equal((0, left + two[0] + 10 + two[1] + 18), (row, x));
+        var shown = SettingsDraw.Fit(_ui, note, GameTextStyle.UiSecondary, room);
+        Assert.True(x + Width(shown, GameTextStyle.UiSecondary) <= right, $"'{shown}' runs past the panel");
+        if (Width(note, GameTextStyle.UiSecondary) > room) Assert.EndsWith("…", shown, StringComparison.Ordinal);
+
+        // with Clear UI placement wrapped under Undo, the note follows it on the second row, with room for all of it
+        float[] three = [.. two, ButtonWidth("Clear UI placement")];
+        (slots, rows) = PageSettings.BarRows(three, left, right, 1);
+        Assert.Equal(2, rows);
+        (x, row, room) = PageSettings.BarNote(new PageSettings.BarPlan(Mod, ["Undo", "Reset to defaults", "Clear UI placement"], three, slots, rows), right, 1);
+        Assert.Equal(1, row);
+        shown = SettingsDraw.Fit(_ui, note, GameTextStyle.UiSecondary, room);
+        Assert.True(x + Width(shown, GameTextStyle.UiSecondary) <= right, $"'{shown}' runs past the panel");
+        if (note.StartsWith("(saved", StringComparison.Ordinal)) Assert.Equal(note, shown);  // English: whole
     }
 }

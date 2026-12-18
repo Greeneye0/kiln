@@ -177,6 +177,11 @@ public sealed class ConfirmPanelTests : IDisposable
         var q = ConfirmQuestion.ResetSettings("Flame Altars");
         Assert.Equal("Reset Flame Altars settings?", q.Title);
         Assert.Equal(("Keep settings", "Reset to defaults", ConfirmTone.Destructive), (q.Safe, q.Act, q.Tone));
+        var c = ConfirmQuestion.ClearPlacement("Flame Altars");
+        Assert.Equal("Clear UI placement for Flame Altars?", c.Title);
+        Assert.Equal(("Keep placement", "Clear placement", ConfirmTone.Destructive), (c.Safe, c.Act, c.Tone));
+        Assert.Contains("Flame Altars", c.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("shell.confirm", c.Title + c.Body + c.Safe + c.Act, StringComparison.Ordinal);  // no raw keys
         foreach (var x in new[] { ConfirmQuestion.DisableMod("Busy Hands"), ConfirmQuestion.RemoveMod("Busy Hands") })
         {
             Assert.Contains("Busy Hands", x.Title, StringComparison.Ordinal);
@@ -491,6 +496,7 @@ public sealed class ConfirmPanelTests : IDisposable
         ConfirmQuestion[] all =
         [
             ConfirmQuestion.ResetSettings("Flame Altars"),
+            ConfirmQuestion.ClearPlacement("Flame Altars"),
             ConfirmQuestion.DisableMod("Busy Hands"),
             ConfirmQuestion.RemoveMod("Busy Hands"),
             ConfirmQuestion.HideKiln("Insert"),

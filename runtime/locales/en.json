@@ -310,6 +310,12 @@
         "safe": "Keep settings",
         "act": "Reset to defaults"
       },
+      "placement": {
+        "title": "Clear UI placement for {owner}?",
+        "body": "Kiln forgets where the windows and screens of {owner} were left. They open at their default place and size again, and Kiln remembers a new place as soon as you move one.",
+        "safe": "Keep placement",
+        "act": "Clear placement"
+      },
       "disable": {
         "title": "Disable {mod}?",
         "body": "{mod} is switched off in its own ShroudForge settings. ShroudForge stops it within a few seconds, or at the next game start if the mod changes game data. If your Kiln profile lists it, change it there too: the launcher sets this switch from the profile when it starts the game.",
@@ -846,6 +852,12 @@
       },
       "keep": "Keep settings",
       "confirm": "Reset"
+    },
+    "placement": {
+      "button": "Clear UI placement",
+      "ask": "Clear remembered window positions for {owner}?",
+      "keep": "Keep placement",
+      "confirm": "Clear placement"
     },
     "locked": {
       "server": "Set by the server",

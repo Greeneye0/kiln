@@ -11,9 +11,10 @@
 //    Apply button), a search box under the name (Ctrl+F, Y / Triangle) that leaves the matching ones under their own captions
 //    (the mod's own pages and notes hide while it has a term; cleared, the form is where it was, or at the match the player
 //    went to), the mod's own pages (Ui.AddConfigPage, drawn by the mod) and action rows (Ui.AddSettingsActions), Undo (the
-//    owner's last change) and Reset to defaults (asked first, with the number of settings the search hides; kept locked
-//    values, undoable) pinned under it, and the inspector beside it (SettingsInspector.cs) explaining the field focused or
-//    pointed at.
+//    owner's last change), Reset to defaults (asked first, with the number of settings the search hides; kept locked
+//    values, undoable) and, for a mod Kiln remembers a window or screen of, Clear UI placement (asked first too:
+//    UiPlacements.RemoveMod; on a second row of the bar where the form is too narrow for the three) pinned under it, and the
+//    inspector beside it (SettingsInspector.cs) explaining the field focused or pointed at.
 // Back leaves the form for the directory with the owner's row focused again (the shell's focus memory). Where kiln.ui has no
 // game-look widgets (an older kiln-ui.dll) today's Settings page is drawn instead. The model is SettingsForm.cs, the sources
 // KilnSettingsPage.cs. Render thread.
@@ -33,6 +34,11 @@ internal sealed partial class PageSettings : IKilnPage
 {
     // the design's sizes, UI units (style.css: .directory, .ownerrow, .settingrow, .backline, .panelhead, .actions)
     internal const float DirectoryWidth = 1120, BarHeight = 84;
+    // the bar's buttons (kiln.ui.widgets' compact .action, widgets_state.h): 40 units tall, 23 under the bar's rule, 10 apart;
+    // at least 120 units wide, else the label and 19 units each side. A button that would run past the bar's right edge
+    // (Clear UI placement on a narrow form: 1280 x 720 at a 150 % Kiln size) starts a row of its own BarRow units lower, and
+    // the bar is that much taller (BarLayout)
+    internal const float BarButtonTop = 23, BarGap = 10, BarRow = 50, BarButtonMin = 120, BarButtonPad = 19;
     // the directory's rows (HadToRegister 12-01: "only around 4-6 mods showing before you have to scroll"; were 82 units each,
     // Kiln's two rows over the mod list): Kiln's owners side by side as tiles on one line of KilnTile units, then the mod
     // list's rows of ModRow units, one line each (the name, the setting count on the right) with the mod's icon in a slot
@@ -109,6 +115,8 @@ internal sealed partial class PageSettings : IKilnPage
     private (IReadOnlyList<SettingField>? Of, string Term, IReadOnlyList<SettingField> Fields, Dictionary<string, string>? Names) _shown = (null, "", [], null);
     private readonly SettingsSearch _search = new();
     private Action? _confirmReset;  // the reset the bar's question waits to run (null: no question)
+    // the clear-placement the bar's question waits to run (null: no question): the owner's name for its words, what to run
+    private (string Owner, Action OnYes)? _confirmPlacement;
     private readonly Dictionary<string, OwnerViewState> _ownerState = new(StringComparer.Ordinal);
     private readonly List<string> _ownerOrder = [];
     private readonly HashSet<string> _seenThisSession = new(StringComparer.Ordinal);
@@ -224,6 +232,7 @@ internal sealed partial class PageSettings : IKilnPage
         ClearTransientChoice();
         _route = "";
         _confirmReset = null;
+        _confirmPlacement = null;
         _query = "";
         _formTerm = "";
         _carried = null;
@@ -366,6 +375,7 @@ internal sealed partial class PageSettings : IKilnPage
             _form = null;
             _route = ctx.Route;
             _confirmReset = null;
+            _confirmPlacement = null;
             _lastFocus = _lastHover = null;
             ClearTransientChoice();
             _inspector.ReleasePreviews();
@@ -444,6 +454,7 @@ internal sealed partial class PageSettings : IKilnPage
         _pendingScroll = null;
         _enteringForm = false;
         _confirmReset = null;
+        _confirmPlacement = null;
         ClearTransientChoice();
         _form = null;
         _owners = null;
@@ -455,9 +466,10 @@ internal sealed partial class PageSettings : IKilnPage
 
     public bool Back(ShellPageContext ctx)
     {
-        if (_confirmReset is not null)
+        if (_confirmReset is not null || _confirmPlacement is not null)
         {
-            _confirmReset = null;  // the safe choice: keep the settings
+            _confirmReset = null;      // the safe choice: keep the settings
+            _confirmPlacement = null;  // the safe choice: keep the placement
             return true;
         }
         // where the focus is (a field, the inspector's controls) is no level of its own: Back never just moves the focus
@@ -482,6 +494,7 @@ internal sealed partial class PageSettings : IKilnPage
         {
             _carried = null;
             _confirmReset = null;
+            _confirmPlacement = null;
             if (ctx.Route.Length > 0) ctx.PopToRoot();
             return true;
         }
@@ -492,6 +505,7 @@ internal sealed partial class PageSettings : IKilnPage
         {
             ForgetOwner(id);
             _confirmReset = null;
+            _confirmPlacement = null;
             if (ctx.Route.Length > 0) ctx.PopToRoot();  // an owner that is gone (or never was): the directory, not a stale form
             return false;
         }
@@ -502,6 +516,7 @@ internal sealed partial class PageSettings : IKilnPage
             return true;
         }
         _confirmReset = null;
+        _confirmPlacement = null;
         using (ctx.Nav.BatchNavigation())
         {
             if (ctx.Route.Length > 0) ctx.PopToRoot();
@@ -867,8 +882,10 @@ internal sealed partial class PageSettings : IKilnPage
         // again on the box itself would start typing
         if (inSearch) ctx.Focused(_inspected is { } at ? FieldKey(at) : "back");
 
-        // the fields, in a region of their own that scrolls; the bar stays under it
-        var barY = pb - BarHeight * s;
+        // the fields, in a region of their own that scrolls; the bar stays under it, a row taller for each row its buttons
+        // (or its question's words) wrap onto on a narrow form
+        var bar = BarLayout(ui, t, owner, px, pr, s);
+        var barY = pb - (BarHeight + (bar.Rows - 1) * BarRow) * s;
         var bodyY = py + (hasFields ? FormSearchBody + drop : FormBody) * s;
         SettingsDraw.MoveTo(ui, px + 20 * s, bodyY);
         if (ui.BeginChild("kiln.settings.body", pr - px - 40 * s, Math.Max(FieldRow * s, barY - 4 * s - bodyY), UiChildFlags.NavFlattened,
@@ -883,7 +900,7 @@ internal sealed partial class PageSettings : IKilnPage
                 ui.EndChild();
             }
         }
-        Bar(ui, ctx, t, owner, px, pr, barY);
+        Bar(ui, ctx, t, owner, px, pr, barY, bar);
     }
 
     private IReadOnlyList<SettingField> Shown(IReadOnlyList<SettingField> fields, string term)
@@ -1566,8 +1583,87 @@ internal sealed partial class PageSettings : IKilnPage
         return y;
     }
 
-    // The bar under the form: Undo and Reset to defaults, or the reset's question (keep is focused first).
-    private void Bar(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, float px, float pr, float barY)
+    /// <summary>The form's bar for a frame (<see cref="BarLayout"/>): the mod whose remembered placement it offers to clear
+    /// (null: no Clear UI placement button), its buttons' labels, widths in pixels and slots (Undo, Reset to defaults and
+    /// Clear UI placement; while the placement question waits in the bar, its keep and clear), where that question's words
+    /// go, and how many rows it takes.</summary>
+    internal sealed record BarPlan(string? ClearMod, string[] Labels, float[] Widths, (float X, int Row)[] Slots, int Rows,
+        (float X, int Row, string Text)? Ask = null);
+
+    /// <summary>A compact bar button's width in pixels for its label (kiln.ui.widgets' button_width: the label and
+    /// <see cref="BarButtonPad"/> units each side, at least <see cref="BarButtonMin"/> units).</summary>
+    internal static float BarButtonWidth(float labelW, float s) => MathF.Max(BarButtonMin * s, labelW + 2 * BarButtonPad * s);
+
+    /// <summary>Buttons <paramref name="widths"/> pixels wide laid out from <paramref name="left"/> to <paramref name="right"/>:
+    /// left to right <see cref="BarGap"/> units apart, a button that would run past <paramref name="right"/> starting a row of
+    /// its own under them (the first of a row always stays: a button wider than the bar is never moved off it). Keyboard,
+    /// controller and mouse reach them in the same order wherever they land. Answers each one's left edge and row, and how
+    /// many rows there are.</summary>
+    internal static ((float X, int Row)[] Slots, int Rows) BarRows(ReadOnlySpan<float> widths, float left, float right, float s)
+    {
+        var slots = new (float X, int Row)[widths.Length];
+        var row = 0;
+        var end = left;
+        for (var i = 0; i < widths.Length; i++)
+        {
+            var x = i == 0 ? left : end + BarGap * s;
+            if (i > 0 && x + widths[i] > right + 0.5f)
+            {
+                row++;
+                x = left;
+            }
+            slots[i] = (x, row);
+            end = x + widths[i];
+        }
+        return (slots, row + 1);
+    }
+
+    /// <summary>Where the bar's "(saved when a world runs)" note starts: 18 units after its last button, on that button's row,
+    /// and the room left there up to <paramref name="right"/> (the note is cut to it, SettingsDraw.Fit).</summary>
+    internal static (float X, int Row, float Room) BarNote(BarPlan bar, float right, float s)
+    {
+        var (x, row) = bar.Slots[^1];
+        x += bar.Widths[^1] + 18 * s;
+        return (x, row, right - x);
+    }
+
+    /// <summary>The form's bar this frame, laid out before the fields (they end over it): Undo, Reset to defaults and, for a
+    /// mod Kiln remembers a window or screen of, Clear UI placement, wrapped onto a second row where the form is too narrow
+    /// for the three (1280 x 720 at a 150 % Kiln size, or longer words in another language). While the placement question
+    /// waits in the bar its keep and clear take the buttons' place and its words go beside them when they fit there whole,
+    /// else on a row of their own under them (never cut to a few letters); the bar is never shorter than the buttons'.</summary>
+    private BarPlan BarLayout(UiDraw ui, UiTokens t, SettingsOwner owner, float px, float pr, float s)
+    {
+        float left = px + 30 * s, right = pr - 30 * s;
+        var clear = owner.Kind == SettingsOwnerKind.Mod && owner.ModId is { } mod && UiPlacements.HasEntries(mod) ? mod : null;
+        string[] labels = clear is null
+            ? [KilnText.T("settingspage.undo"), KilnText.T("settingspage.reset.button")]
+            : [KilnText.T("settingspage.undo"), KilnText.T("settingspage.reset.button"), KilnText.T("settingspage.placement.button")];
+        var widths = Widths(labels);
+        var (slots, rows) = BarRows(widths, left, right, s);
+        if (_confirmPlacement is not { } cp) return new BarPlan(clear, labels, widths, slots, rows);
+        string[] asking = [KilnText.T("settingspage.placement.keep"), KilnText.T("settingspage.placement.confirm")];
+        var askWidths = Widths(asking);
+        var (askSlots, askRows) = BarRows(askWidths, left, right, s);
+        var ask = KilnText.T("settingspage.placement.ask", ("owner", cp.Owner));
+        var last = askSlots[^1];
+        var beside = last.X + askWidths[^1] + 18 * s;
+        (float X, int Row, string Text) words = beside + SettingsDraw.Measure(ui, t, ask, GameTextStyle.UiSecondary).W <= right
+            ? (beside, last.Row, ask)
+            : (left, askRows++, ask);
+        return new BarPlan(clear, asking, askWidths, askSlots, Math.Max(rows, askRows), words);
+
+        float[] Widths(string[] of)
+        {
+            var w = new float[of.Length];
+            for (var i = 0; i < of.Length; i++) w[i] = BarButtonWidth(SettingsDraw.Measure(ui, t, of[i], GameTextStyle.UiButton).W, s);
+            return w;
+        }
+    }
+
+    // The bar under the form: Undo, Reset to defaults and (a mod's form, with something remembered for it) Clear UI
+    // placement, in the rows BarLayout gave them, or the question one of them waits on (keep is focused first).
+    private void Bar(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, float px, float pr, float barY, BarPlan bar)
     {
         var s = ctx.Scale;
         ui.DrawRect(UiLayer.Window, px + 30 * s, barY, pr - 30 * s, barY + 1 * s, t[UiToken.Rule]);
@@ -1600,14 +1696,33 @@ internal sealed partial class PageSettings : IKilnPage
                     GameTextStyle.UiSecondary, pr - 30 * s - q.ScreenX), GameTextStyle.UiSecondary, UiToken.Warn);
             return;
         }
-        if (ui.ActionButton(KilnText.T("settingspage.undo"), UiButtonKind.Secondary,
+        if (_confirmPlacement is { } cp && bar.Ask is { } words)
+        {
+            At(0);
+            if (ui.ActionButton(bar.Labels[0], UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, DefaultFocus = true }))
+                _confirmPlacement = null;
+            At(1);
+            if (ui.ActionButton(bar.Labels[1], UiButtonKind.DestructivePlain, new UiWidgetOptions { Compact = true }))
+            {
+                _confirmPlacement = null;
+                cp.OnYes();
+            }
+            // beside the buttons when the words fit there whole, else on their own row (cut only where even the bar is short)
+            var room = pr - 30 * s - words.X;
+            if (room > 24 * s)
+                SettingsDraw.Text(ui, t, words.X, barY + (BarButtonTop + 11 + words.Row * BarRow) * s,
+                    SettingsDraw.Fit(ui, words.Text, GameTextStyle.UiSecondary, room), GameTextStyle.UiSecondary, UiToken.Sub);
+            return;
+        }
+        At(0);
+        if (ui.ActionButton(bar.Labels[0], UiButtonKind.Secondary,
                 new UiWidgetOptions { Compact = true, Disabled = !_editor.History.CanUndo(owner.Id) && !_editor.HoldingAny }))
         {
             _editor.Undo(_target, owner.Id, ctx.NowMs);
             _owners = null;
         }
-        ui.SameLine(0, 10 * s);
-        if (ui.ActionButton(KilnText.T("settingspage.reset.button"), UiButtonKind.Secondary,
+        At(1);
+        if (ui.ActionButton(bar.Labels[1], UiButtonKind.Secondary,
                 new UiWidgetOptions { Compact = true, Disabled = plan.Count == 0 }))
         {
             var id = owner.Id;
@@ -1618,12 +1733,37 @@ internal sealed partial class PageSettings : IKilnPage
                 _owners = null;
             }, SettingsDirectory.HiddenBy(plan, _formTerm));
         }
+        // Clear UI placement: a mod's form only, only while Kiln remembers a window or screen of it (nothing to clear, no
+        // button — not a permanently disabled one; BarLayout). Never a delete straight from the click: it asks first
+        // (AskClearPlacement). On a narrow form it is on the bar's second row, under Undo.
+        if (bar.ClearMod is { } mod)
+        {
+            At(2);
+            if (ui.ActionButton(bar.Labels[2], UiButtonKind.Secondary, new UiWidgetOptions { Compact = true }))
+                AskClearPlacement(owner.Name, () =>
+                {
+                    // RemoveMod schedules the file's write on the debounce worker; this callback runs on the render thread,
+                    // where UiPlacements.Flush is not allowed (it blocks on the write). The write lands a moment later.
+                    UiPlacements.RemoveMod(mod);
+                    // the mod's remembering windows and screens go back to their defaults on the next frame they draw (the
+                    // closed ones at their next open) and are not remembered again until the player moves one, so neither
+                    // the redraw behind the settings menu nor imgui.ini undoes the clear (UiPlacer.ClearRemembered)
+                    UiEngine.ClearPlacementOfMod(mod);
+                    _owners = null;
+                });
+        }
         if (ConfigScreens.Waiting)
         {
-            ui.SameLine(0, 18 * s);
-            var q = ui.Cursor;
-            SettingsDraw.Text(ui, t, q.ScreenX, barY + 34 * s, KilnText.T("config.saved_later"), GameTextStyle.UiSecondary, UiToken.Muted);
+            // after the last button, cut to what is left of its row (German and Spanish say it longer than the room beside
+            // Undo and Reset to defaults on a narrow form): never past the panel's edge
+            var (x, row, room) = BarNote(bar, pr - 30 * s, s);
+            if (room > 24 * s)
+                SettingsDraw.Text(ui, t, x, barY + (BarButtonTop + 11 + row * BarRow) * s,
+                    SettingsDraw.Fit(ui, KilnText.T("config.saved_later"), GameTextStyle.UiSecondary, room), GameTextStyle.UiSecondary, UiToken.Muted);
         }
+
+        // a button's place: its slot's left edge, its row under the bar's rule
+        void At(int i) => SettingsDraw.MoveTo(ui, bar.Slots[i].X, barY + (BarButtonTop + bar.Slots[i].Row * BarRow) * s);
     }
 
     /// <summary>Reset to defaults asks first (DESIGN.md: focus starts on keeping the settings): Kiln's confirmation in the shell
@@ -1636,8 +1776,20 @@ internal sealed partial class PageSettings : IKilnPage
         _confirmReset = onYes;
     }
 
+    /// <summary>Clear UI placement asks first too (no delete path without asking — the reset's pattern; DESIGN.md: focus
+    /// starts on keeping): Kiln's confirmation in the shell (ConfirmPanel, plate 11); without one to ask in (ConfirmPanel.Ask
+    /// null: no Kiln surface, or Kiln's own questions full) the question in the form's bar, as the reset's.</summary>
+    internal void AskClearPlacement(string ownerName, Action onYes)
+    {
+        if (ConfirmPanel.Ask(ConfirmQuestion.ClearPlacement(ownerName), yes => { if (yes) onYes(); }) is not null) return;
+        _confirmPlacement = (ownerName, onYes);
+    }
+
     /// <summary>Tests: the form's bar asks the reset question (the fallback of <see cref="AskReset"/>).</summary>
     internal bool AsksResetInBar => _confirmReset is not null;
+
+    /// <summary>Tests: the form's bar asks the clear-placement question (the fallback of <see cref="AskClearPlacement"/>).</summary>
+    internal bool AsksPlacementInBar => _confirmPlacement is not null;
 }
 
 /// <summary>Drawing helpers of the Settings page: text in a token's colour, measuring, fitting and wrapping.</summary>

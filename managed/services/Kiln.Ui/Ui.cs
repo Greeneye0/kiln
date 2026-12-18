@@ -667,8 +667,10 @@ public sealed record UiWindowOptions
     /// <summary>Kiln remembers where the player left the window (and its size, unless <see cref="AutoResize"/>), per mod and
     /// <see cref="PlacementId"/>, across game starts (ui-placement.json in Kiln's config folder), and shows it there each
     /// time it appears, kept inside the current viewport. It wins over <see cref="Position"/>, <see cref="Width"/> and
-    /// <see cref="Height"/> (which still apply the first time, before anything is remembered); <see cref="UiWindow.MoveTo"/>
-    /// and <see cref="UiWindow.Resize"/> win over it. Default false.</summary>
+    /// <see cref="Height"/>, which apply each time it appears while nothing is remembered (the first time, and again after
+    /// the player clears your mod's placement with Clear UI placement in its Kiln settings; an <see cref="AutoResize"/>
+    /// window's size only the first time); <see cref="UiWindow.MoveTo"/> and <see cref="UiWindow.Resize"/> win over it.
+    /// Default false.</summary>
     /// <remarks>Since 0.2.0-dev.31.11, mod API 0.2.20.</remarks>
     public bool RememberPlacement { get; init; }
 
