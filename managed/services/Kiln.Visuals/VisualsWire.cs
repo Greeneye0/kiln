@@ -400,7 +400,7 @@ internal static class VisualsWire
         out List<VisualsNative.OverrideEntry>? entries) =>
         TryDecodeSnapshot(body, maxMessageBytes, out reset, out entries, out _);
 
-    /// <summary>Decodes a format 1, 2 or 3 snapshot. <paramref name="colors"/> is null when no entry has colours, else
+    /// <summary>Decodes a format 1, 2, 3 or 4 snapshot. <paramref name="colors"/> is null when no entry has colours, else
     /// parallel to <paramref name="entries"/>.</summary>
     public static bool TryDecodeSnapshot(ReadOnlySpan<byte> body, int maxMessageBytes, out bool reset,
         out List<VisualsNative.OverrideEntry>? entries, out List<VisualsNative.ColorsData>? colors)
@@ -497,7 +497,7 @@ internal static class VisualsWire
     public static bool TryDecodeDelta(ReadOnlySpan<byte> body, int maxMessageBytes, out List<VisualsNative.OverrideEntry>? entries) =>
         TryDecodeDelta(body, maxMessageBytes, out entries, out _);
 
-    /// <summary>Decodes a format 1, 2 or 3 delta. <paramref name="colors"/> is null when no entry has colours, else
+    /// <summary>Decodes a format 1, 2, 3 or 4 delta. <paramref name="colors"/> is null when no entry has colours, else
     /// parallel to <paramref name="entries"/>.</summary>
     public static bool TryDecodeDelta(ReadOnlySpan<byte> body, int maxMessageBytes, out List<VisualsNative.OverrideEntry>? entries,
         out List<VisualsNative.ColorsData>? colors)

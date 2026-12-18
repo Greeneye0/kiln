@@ -249,7 +249,8 @@ rule about who may colour what. A mod that wants a dye cost, an unlock or a pale
 
 ## Body slots (since 0.2.0-dev.33, experimental KILNX037)
 
-Five slots for the character's own body, beside the equipment slots. They layer like the rest (priority, per-mod clear,
+Eighteen slots for the character's own body (its colours, hair and beard, and 13 more body parts), beside the equipment
+slots. They layer like the rest (priority, per-mod clear,
 `Effective`, `EffectiveChanged`) and change what Kiln clients draw, not the character's saved look: that is
 [Appearance](appearance.md).
 

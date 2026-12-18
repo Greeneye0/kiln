@@ -88,7 +88,7 @@ BodyParts.Clear(player, BodyPartSlot.Hands);
 ```
 ```jsonc
 "bodyParts": {
-  "horns": { "name": "Horns", "part": "EyeBrow", "look": { "model": "models/horns.glb", "attach": "Head" } }
+  "horns": { "name": "Horns", "part": "eyeBrow", "look": { "model": "models/horns.glb", "attach": "Head" } }
 }
 ```
 - **Replace, add, or hide**: Slots with a preset mesh (`Head`, `Chest`, `Hands`, etc.) replace that mesh when assigned; `BodyPartSlot.EyeBrow` is empty on vanilla presets, so assigning a `BodyPartBlock` adds a mesh there (for example horns or glasses). Pass `LookItemRef.None` to `BodyParts.Wear(character, slot, LookItemRef.None)` or `CharacterLook.WithPart` to hide a slot.

@@ -1157,7 +1157,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static bool OnWireMessage(bool toServer, ushort messageId, ReadOnlySpan<byte> body)
     {
-        // kiln:visuals, kiln:visuals2 and kiln:visuals3 (v1..v3 frames) are strictly server -> client; drop any client -> server
+        // kiln:visuals and kiln:visuals2..4 (v1..v4 frames) are strictly server -> client; drop any client -> server
         // message cleanly. The decoders take either frame version, each by its own rules.
         if (toServer) return false;
         // Local host client shares the server's native kiln.visuals table: never duplicate sync entries.
