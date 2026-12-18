@@ -64,7 +64,7 @@ function Tile({ catalog, field, entry, on, ghost, disabled, onPick, deckId, labe
   const cls = ['ke-look-tile', colour ? 'swatch' : field === 'preset' ? 'preset' : 'word', on ? 'on' : '', ghost ? 'ghost' : '', entry.foreign ? 'foreign' : ''].filter(Boolean).join(' ');
   const p = field === 'preset' ? catalog.entry('preset', entry.id) : null;
   return (
-    <button type="button" className={cls} aria-pressed={!!on} aria-label={title} title={title} data-editor-cell=""
+    <button type="button" className={cls} aria-pressed={!!on} aria-label={title} title={title} data-editor-cell={entry.foreign ? undefined : ''}
       data-deck-id={deckId} disabled={disabled || entry.foreign} onKeyDown={gridKey} onClick={() => onPick(entry.id)}
       style={colour ? { '--sw': swatch(catalog, field, entry.id) ?? 'transparent' } : undefined}>
       {colour && <span className="ke-look-sw" aria-hidden="true" />}
@@ -91,6 +91,7 @@ function Tile({ catalog, field, entry, on, ghost, disabled, onPick, deckId, labe
  */
 export function LookPickers({ catalog, look, onPick, disabled = false, keep = null, keepWord = '', base = null, inGame = {}, id = 'look', filter = null }) {
   useLanguage();
+  const uid = React.useId();
   // the game's own text for a style item, when the extracted names have one (they have none for VC_ items today)
   const gameItem = (itemId) => gameName('items', String(itemId), currentLocale());
   return (
@@ -101,14 +102,16 @@ export function LookPickers({ catalog, look, onPick, disabled = false, keep = nu
         const choices = choicesOf(catalog, field, shown ?? null, filter);
         const word = typeof keepWord === 'function' ? keepWord(field) : keepWord;
         return (
-          <section key={field} className="ke-look-section" aria-label={t(title)} data-look-field={field}>
+          // a plain section (ten named regions would crowd a screen reader's landmarks); its tiles are a group named by
+          // the heading, and a tile shown only because the save holds it (disabled) is no arrow-key stop
+          <section key={field} className="ke-look-section" data-look-field={field}>
             <header className="ke-look-head">
               <GameIcon name={icon} />
-              <h3 className="k-sub">{t(title)}</h3>
+              <h3 className="k-sub" id={`${uid}-${field}`}>{t(title)}</h3>
               {shown != null && <span className="ke-look-now">{lookLabel(t, catalog, field, shown, gameItem)}</span>}
               {inGame[field] && <span className="ke-look-mod" title={t('editor.look.layerFieldHint')}>{t('editor.look.inGame', { value: inGame[field] })}</span>}
             </header>
-            <div className={'ke-look-grid ' + (COLOR_FIELDS.includes(field) ? 'swatches' : field === 'preset' ? 'presets' : 'words')} data-editor-grid="" role="group" aria-label={t(title)}>
+            <div className={'ke-look-grid ' + (COLOR_FIELDS.includes(field) ? 'swatches' : field === 'preset' ? 'presets' : 'words')} data-editor-grid="" role="group" aria-labelledby={`${uid}-${field}`}>
               {keep && (
                 <button type="button" className={'ke-look-tile word keep' + (keep[field] ? ' on' : '')} aria-pressed={!!keep[field]}
                   data-editor-cell="" data-deck-id={`${id}-${field}-keep`} disabled={disabled} onKeyDown={gridKey} onClick={() => onPick(field, null)}
