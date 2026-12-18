@@ -35,10 +35,11 @@ std::string helper_menu_key(const std::filesystem::path& root);
 void stop_helper_processes();
 // __COMPAT_LAYER=RunAsInvoker in this process while ShroudForge's runtime starts its own keyboard helper (around
 // shroudforge_create, on the worker), then the old value back (processes.cpp says why that is harmless; elevation.h).
+// Neither throws; the worker pairs them with a scope guard.
 void invoker_environment_begin();
 void invoker_environment_end();
-// ShroudForge's own [sf] line said its keyboard helper needs administrator rights (error 740): one kiln.log line on what
-// to untick, once per process.
+// ShroudForge's own [sf] line said its keyboard helper needs administrator rights (error 740): one kiln.log line, once per
+// process; the advice on what to untick unless a Kiln helper's error 740 gave it already.
 void say_helper_needs_elevation(const std::filesystem::path& root);
 
 // Engine hooks through kiln.hooks (host_hooks.cpp, kfc_host.h): the table kfc-runtime.dll accepts through

@@ -111,14 +111,24 @@ inline bool sf_helper_needs_elevation(std::string_view line) {
 }
 
 // kiln.log's line when a ShroudForge helper (`what`: "Modloader window", "ShroudForge's keyboard helper") could not
-// start because Windows asks for administrator rights for `exe` (error 740): what it means and what to untick.
+// start because Windows asks for administrator rights for `exe` (error 740): what it means and what to untick. Said
+// once per process (processes.cpp); a later helper with the same error gets advice_again.
 inline std::string advice(std::string_view what, std::string_view exe) {
     std::string s(what);
     s += " could not start (error 740): Windows is set to run ";
     s += exe;
     s += " as administrator, and the game runs without administrator rights. To fix it, right-click that "
          "shroudforge.exe, open Properties > Compatibility, untick \"Run this program as an administrator\", then click "
-         "\"Change settings for all users\" and untick it there too (Kiln's support report lists these settings)";
+         "\"Change settings for all users\" and untick it there too if it is ticked (Kiln's support report lists these "
+         "settings)";
+    return s;
+}
+
+// The line for every later helper that failed the same way in this process: the advice above is not repeated.
+inline std::string advice_again(std::string_view what) {
+    std::string s(what);
+    s += " could not start either (error 740): the same \"Run this program as an administrator\" setting, see the line "
+         "above on what to untick";
     return s;
 }
 

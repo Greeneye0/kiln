@@ -549,10 +549,16 @@ void run_loop() {
     const auto root = g_game.wstring();
     const auto t0 = std::chrono::steady_clock::now();
     void* handle = nullptr;
-    // the runtime starts its keyboard helper in here, with this process's environment (processes.cpp)
-    if (!g_server) invoker_environment_begin();
-    invoke(g_create, &handle, root.c_str());
-    if (!g_server) invoker_environment_end();
+    {
+        // the runtime starts its keyboard helper in here, with this process's environment (processes.cpp): the old
+        // __COMPAT_LAYER comes back when this block ends, on every path
+        struct InvokerWindow {
+            bool on;
+            explicit InvokerWindow(bool client) : on(client) { if (on) invoker_environment_begin(); }
+            ~InvokerWindow() { if (on) invoker_environment_end(); }
+        } const invoker(!g_server);
+        invoke(g_create, &handle, root.c_str());
+    }
     cleanup.handle = handle;
     const double create_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (!handle) {

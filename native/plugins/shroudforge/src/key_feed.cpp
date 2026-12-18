@@ -30,9 +30,13 @@
 //     0: the helper runs and keeps the key state. 1: it is not running (it could not start: 740, an antivirus, a broken
 //     exe; or no mod with a shortcut has loaded, and the runtime starts none from now on), and Kiln passes the records
 //     from then on ("kiln"). input_host.h asks for begin before shroudforge_create; the runtime takes it later too
-//     (begin after end is its documented case; the shortcut queries read the same state either way, and a helper that
-//     answers after it stops itself on its next line). Whichever of the plugin step's attach and the worker's
-//     key_feed_created comes second asks, holding nothing, under the same rules as the attach below.
+//     (begin after end is its documented case, and the shortcut queries read the same state either way). No double
+//     feed and no key left held (the fork's observe_keyboard.rs): begin answers 1 only while the helper has recorded
+//     nothing (its first record, which is its key names and never a key, sets the state active); its reader checks for
+//     a host before every record and stops, killing the helper, once one feeds, so at most that first key-name record
+//     can land after begin. Kiln asks once: a helper that runs at begin and dies later is not replaced (the runtime
+//     clears its keys as before, and shortcuts stop for that session). Whichever of the plugin step's attach and the
+//     worker's key_feed_created comes second asks, holding nothing, under the same rules as the attach below.
 //   - not yet, and kiln.hooks not served: a safe idle start, which has no plugin step: no begin ("none" or "helper").
 //
 // Threads and locks: records come on the game's window thread. It takes g_mu for one forwarded record, and the

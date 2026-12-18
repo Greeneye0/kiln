@@ -148,6 +148,24 @@ extern "C" __declspec(dllexport) void* shroudforge_create(const wchar_t* root) {
             std::fclose(f);
         }
     }
+    // KILN_SF_SPAWN_KEYBOARD: start <root>\shroudforge\shroudforge.exe --keyboard-input the way ShroudForge's runtime
+    // starts its keyboard helper inside create (Rust's Command: CreateProcessW without an environment block, so the child
+    // gets this process's environment as it is now), wait for it, and write "keyboard-spawn ok" or "keyboard-spawn error
+    // <n>" (740: Windows asked for administrator rights)
+    if (root && GetEnvironmentVariableW(L"KILN_SF_SPAWN_KEYBOARD", nullptr, 0)) {
+        const std::wstring exe = std::wstring(root) + L"\\shroudforge\\shroudforge.exe";
+        std::wstring line = L"\"" + exe + L"\" --keyboard-input --parent-pid " + std::to_wstring(GetCurrentProcessId());
+        STARTUPINFOW si{sizeof si};
+        PROCESS_INFORMATION pi{};
+        if (CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+            WaitForSingleObject(pi.hProcess, 10000);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            mark("keyboard-spawn ok");
+        } else {
+            mark(("keyboard-spawn error " + std::to_string(GetLastError())).c_str());
+        }
+    }
     // KILN_SF_SLOW_CREATE: create returns after this many ms (Kiln's plugin step comes while it runs)
     wchar_t slow[16] = L"";
     if (GetEnvironmentVariableW(L"KILN_SF_SLOW_CREATE", slow, 16)) Sleep(static_cast<DWORD>(_wtoi(slow)));

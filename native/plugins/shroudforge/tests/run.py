@@ -291,10 +291,12 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
             for flag in ('--module-ui', '--world-editor-ui'):
                 assert f'helper-compat {flag} {want}' in calls, (flag, calls)
             assert f'create-compat {want}' in calls, calls
+            # the runtime's own keyboard helper, started inside create with the process's environment (fake.cpp)
+            assert 'keyboard-spawn ok' in calls and f'helper-compat --keyboard-input {want}' in calls, calls
             assert f'update-compat {game_value or "(none)"}' in calls, calls
             assert 'could not be started' not in out and 'could not start' not in out, out
         return verify
-    shown = dict(client, KILN_SF_SHOW_COMPAT='1')
+    shown = dict(client, KILN_SF_SHOW_COMPAT='1', KILN_SF_SPAWN_KEYBOARD='1')
     case('helpers-run-as-invoker', extra_env=shown, helper=True, verify=invoker(None))
     case('helpers-run-as-invoker-game-layers', extra_env=dict(shown, __COMPAT_LAYER='HighDpiAware RunAsAdmin'), helper=True,
          verify=invoker('HighDpiAware RunAsAdmin'))

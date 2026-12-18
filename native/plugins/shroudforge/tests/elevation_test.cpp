@@ -113,6 +113,11 @@ int main() {
     expect(a.find("untick \"Run this program as an administrator\"") != std::string::npos &&
                a.find("\"Change settings for all users\"") != std::string::npos,
            "advice names both boxes", a);
+    const std::string again = el::advice_again("World Editor window");
+    expect(again.rfind("World Editor window could not start either (error 740): ", 0) == 0 &&
+               again.find("Run this program as an administrator") != std::string::npos &&
+               again.find("shroudforge.exe") == std::string::npos,
+           "a later helper gets a short line, not the advice again", again);
 
     if (failures) {
         std::printf("%d failure(s)\n", failures);
