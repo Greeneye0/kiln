@@ -162,9 +162,14 @@ export default function RuntimePage() {
         )}>
           <div data-testid="runtime-missing-files">{rich("runtime.filesMissingText", { count: files.missing.length, files: <span className="k-mono">{fewPaths(files.missing, game.platform)}</span> })}</div>
           <div>
-            {files.dll && <>{t("runtime.filesMissingAntivirus", { count: files.missing.length })} </>}
+            {files.sfUpdater && <>{t("runtime.filesMissingSfUpdater")} </>}
+            {((!files.sfUpdater && files.dll) || (files.sfUpdater && files.otherDll)) && (
+              <>{t("runtime.filesMissingAntivirus", { count: files.sfUpdater ? files.missing.filter((f) => f.toLowerCase() !== "dinput8.dll").length : files.missing.length })} </>
+            )}
             {st?.repairBlocked ? null : installedBundle ? t("runtime.filesMissingRepair", { count: files.missing.length }) : t("runtime.filesMissingNoBundle", { count: files.missing.length, version: current ?? "" })}
-            {files.dll && <> <button type="button" className="k-link" onClick={() => void api.appOpenUrl(ANTIVIRUS_DOCS).catch((e) => toast.error(e))}>{t("runtime.antivirusHelp")}</button></>}
+            {((!files.sfUpdater && files.dll) || (files.sfUpdater && files.otherDll)) && (
+              <> <button type="button" className="k-link" onClick={() => void api.appOpenUrl(ANTIVIRUS_DOCS).catch((e) => toast.error(e))}>{t("runtime.antivirusHelp")}</button></>
+            )}
           </div>
           {/* an antivirus that deletes GreenEye support after every update (Kaspersky): leave the part out instead. Only
               when that DLL is all that is gone: other missing files need Repair, not this */}

@@ -3954,6 +3954,7 @@
       "one": "Ein Virenschutz hat sie womöglich entfernt.",
       "other": "Ein Virenschutz hat sie womöglich entfernt."
     },
+    "filesMissingSfUpdater": "Der ShroudForge-Updater hat dinput8.dll in seinen Papierkorb verschoben.",
     "filesMissingRepair": {
       "one": "Reparieren legt sie zurück.",
       "other": "Reparieren legt sie zurück."
@@ -8477,6 +8478,7 @@
     "fixAria": "Reparieren: {title}",
     "openRuntime": "Runtime öffnen",
     "openPlay": "Spielen öffnen",
+    "openWindowsSettings": "In den Windows-Einstellungen prüfen",
     "blocked": "Gerade nicht möglich: {why}",
     "skippedLabel": "Was Kiln Doctor nicht prüfen konnte",
     "finding": {
@@ -8606,6 +8608,18 @@
         "worldsNote": "Betroffene lokale Spielstände: {worlds}.",
         "cappedTitle": "Bauspeicher-Erweiterung hat ihr Limit erreicht",
         "capped": "Kiln konnte den Speicher für Bauten in der letzten Sitzung nicht erweitern. Prüfe den freien Arbeitsspeicher und das Limit {setting} in {config}. Falls du {setting} selbst festgelegt hast, ist der Wert möglicherweise zu niedrig."
+      },
+      "compat-layers": {
+        "title": "Für {programs} sind Windows-Kompatibilitätseinstellungen aktiv",
+        "text": "In deinem Windows-Konto ist {flags} für {programs} gesetzt. „Als Administrator ausführen“ oder ein älterer Kompatibilitätsmodus kann den Start von Hilfsprogrammen blockieren (Windows-Fehler 740) oder verhindern, dass Kiln lädt. Die Reparatur löscht diese Einstellungen für dein Konto; Anzeigeeinstellungen bleiben, und Rückgängig stellt sie wieder her.",
+        "adminTitle": "Windows startet {programs} als Administrator",
+        "admin": "In deinem Windows-Konto ist {flags} für {programs} gesetzt. Ein Spiel ohne Administratorrechte kann kein Programm starten, das so eingestellt ist (Windows-Fehler 740) – das blockiert ShroudForge-Fenster und Tastenkürzel oder verhindert, dass Kiln lädt. Die Reparatur löscht diese Einstellungen für dein Konto; Anzeigeeinstellungen bleiben, und Rückgängig stellt sie wieder her.",
+        "compatTitle": "Für {programs} sind Windows-Kompatibilitätseinstellungen aktiv",
+        "compat": "In deinem Windows-Konto ist {flags} für {programs} gesetzt. „Als Administrator ausführen“ oder ein älterer Kompatibilitätsmodus kann den Start von Hilfsprogrammen blockieren (Windows-Fehler 740) oder verhindern, dass Kiln lädt. Die Reparatur löscht diese Einstellungen für dein Konto; Anzeigeeinstellungen bleiben, und Rückgängig stellt sie wieder her.",
+        "allUsersAdminTitle": "Windows startet {programs} für alle Benutzer als Administrator",
+        "allUsersAdmin": "Die Windows-Kompatibilitätseinstellungen für alle Benutzer (HKLM) enthalten {flags} für {programs}. Änderungen für alle Benutzer erfordern Administratorrechte, daher ändert Kiln sie nie stillschweigend. Du kannst sie unten unter „Windows-Einstellungen“ in einem Schritt (mit Rückgängig) löschen oder selbst ändern.",
+        "allUsersCompatTitle": "Für {programs} sind Windows-Kompatibilitätseinstellungen aktiv (alle Benutzer)",
+        "allUsersCompat": "Die Windows-Kompatibilitätseinstellungen für alle Benutzer (HKLM) enthalten {flags} für {programs}. Änderungen für alle Benutzer erfordern Administratorrechte, daher ändert Kiln sie nie stillschweigend. Du kannst sie unten unter „Windows-Einstellungen“ in einem Schritt (mit Rückgängig) löschen oder selbst ändern."
       }
     },
     "steps": {
@@ -8632,7 +8646,8 @@
         "shroudforgeOffServer": "Entferne den manuell abgelegten Ordner für {mods} aus mods/ auf dem Server.\nFüge die Mod über „Mods hinzufügen“ hinzu, damit Kiln eine eigene eingeschaltete Kopie ablegt, und starte den Server neu."
       },
       "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen.",
-      "voxel-store": "Schließe speicherintensive Apps (wie Browser oder andere Spiele), bevor du große Welten lädst, damit Kiln genug freien Arbeitsspeicher hat.\nWenn du ein manuelles Limit gesetzt hast, öffne {config} und erhöhe {setting} (oder setze es auf 0, um verfügbaren RAM automatisch zu nutzen)."
+      "voxel-store": "Schließe speicherintensive Apps (wie Browser oder andere Spiele), bevor du große Welten lädst, damit Kiln genug freien Arbeitsspeicher hat.\nWenn du ein manuelles Limit gesetzt hast, öffne {config} und erhöhe {setting} (oder setze es auf 0, um verfügbaren RAM automatisch zu nutzen).",
+      "compat-layers": "Um dies in einem Schritt (mit Rückgängig) zu löschen, nutze unten auf dieser Seite „Reparieren“ unter „Windows-Einstellungen“ (Windows fragt einmalig nach Administratorrechten).\nOder ändere es selbst: Rechtsklick auf {programs}, Eigenschaften > Kompatibilität öffnen, „Einstellungen für alle Benutzer ändern“ anklicken und „Programm als Administrator ausführen“ sowie jeden Kompatibilitätsmodus abwählen."
     },
     "change": {
       "move": "Verschiebt {file} in die Sicherungen von Kiln Doctor.",
@@ -8674,6 +8689,7 @@
       "steam-verify": "Steam gebeten, die Spieldateien zu prüfen",
       "set-aside-loader": "Einen anderen Loader beiseitegelegt",
       "chain-off": "Eine Kettenlade-Zeile abgeschaltet",
+      "compat-layers": "Windows-Kompatibilitätseinstellungen gelöscht",
       "steamcmd-validate": "SteamCMD hat die Dateien eines Servers geprüft"
     },
     "history": {
@@ -8805,7 +8821,9 @@
       },
       "appcompat-layer": {
         "title": "Das Spiel läuft für alle Benutzer in einem Kompatibilitätsmodus",
+        "titlePrograms": "Windows-Kompatibilitätseinstellungen für {programs} (alle Benutzer)",
         "text": "Die Kompatibilitätseinstellungen von Windows für das Spiel (für alle Benutzer) lauten: {flags}. Ein Kompatibilitätsmodus oder „Als Administrator ausführen“ kann verhindern, dass Kiln lädt. Die Reparatur löscht diese Einstellungen; die Anzeigeeinstellungen bleiben.",
+        "textPrograms": "Die Windows-Kompatibilitätseinstellungen für {programs} (für alle Benutzer) lauten: {flags}. „Als Administrator ausführen“ oder ein Kompatibilitätsmodus kann den Start von Hilfsprogrammen blockieren (Windows-Fehler 740) oder verhindern, dass Kiln lädt. Die Reparatur löscht diese; Anzeigeeinstellungen bleiben.",
         "done": "Den Kompatibilitätsmodus des Spiels gelöscht"
       },
       "knowndlls-dinput8": {
@@ -8860,6 +8878,7 @@
       "doctor_steam_verify": "Steam die Spieldateien prüfen lassen?",
       "doctor_set_aside": "Den eigenen Loader von {loader} beiseitelegen?",
       "doctor_chain_off": "Kettenlade-Zeilen zu fehlenden Dateien abschalten?",
+      "doctor_compat_layers": "Windows-Kompatibilitätseinstellungen für dieses Konto löschen?",
       "doctor_undo": "Die Reparatur von Kiln Doctor vom {when} rückgängig machen?"
     },
     "line": {
@@ -8892,7 +8911,10 @@
       "doctorOnlyThere": "Diese Mods laufen nicht mehr, bis du sie in der Bibliothek hinzufügst: {names}",
       "doctorUndo": "Rückgängig auf der Doctor-Seite legt es zurück.",
       "doctorPutBack": "Legt {file} zurück in den Spielordner.",
-      "doctorChainBack": "Schaltet die Zeile {line} in kiln/chain.ini wieder ein."
+      "doctorChainBack": "Schaltet die Zeile {line} in kiln/chain.ini wieder ein.",
+      "doctorRegChange": "Ändert {name} in HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers von {from} auf {to}.",
+      "doctorRegRemove": "Entfernt {name} ({value}) aus HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers.",
+      "doctorRegPutBack": "Stellt {name} in HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers wieder her: {value}."
     }
   },
   "voxelGuard": {

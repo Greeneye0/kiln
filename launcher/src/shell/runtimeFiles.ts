@@ -14,14 +14,23 @@ export interface FileProblems {
   changed: string[];
   /** One of the missing files is a DLL: what antivirus tools remove. */
   dll: boolean;
+  /** ShroudForge's Updater moved Kiln's dinput8.dll to its recycle bin ("Removed legacy ShroudForge DLLs"). */
+  sfUpdater: boolean;
+  /** Another missing DLL besides dinput8.dll (antivirus may still be involved). */
+  otherDll: boolean;
 }
 
 /** Splits the status's changed files into missing and changed. An older backend sends no `missingFiles`: everything
  *  is "changed" then, as before. */
-export function fileProblems(st: Pick<InstallState, "modified" | "missingFiles"> | null | undefined): FileProblems {
+export function fileProblems(
+  st: Pick<InstallState, "modified" | "missingFiles" | "dinput8RecycledByShroudforge"> | null | undefined,
+): FileProblems {
   const missing = st?.missingFiles ?? [];
   const changed = (st?.modified ?? []).filter((f) => !missing.includes(f));
-  return { missing, changed, dll: missing.some((f) => /\.dll$/i.test(f)) };
+  const dll = missing.some((f) => /\.dll$/i.test(f));
+  const sfUpdater = !!st?.dinput8RecycledByShroudforge && missing.some((f) => f.toLowerCase() === "dinput8.dll");
+  const otherDll = missing.some((f) => /\.dll$/i.test(f) && f.toLowerCase() !== "dinput8.dll");
+  return { missing, changed, dll, sfUpdater, otherDll };
 }
 
 /** A receipt path as the player's system writes it: `kiln\plugins\kiln-greeneye.dll` on Windows. */

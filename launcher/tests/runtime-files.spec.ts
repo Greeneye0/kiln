@@ -5,7 +5,13 @@
 // only for missing parts when files are intact).
 import { expect, test, type Page } from "@playwright/test";
 
-type Mock = { __kilnMock: { setMissing: (files: string[]) => void; setModified: (files: string[]) => void; opened: () => string[] } };
+type Mock = {
+  __kilnMock: {
+    setMissing: (files: string[], gameId?: string, opts?: { dinput8RecycledByShroudforge?: boolean }) => void;
+    setModified: (files: string[]) => void;
+    opened: () => string[];
+  };
+};
 
 async function runtimePage(page: Page) {
   await page.goto("/#/runtime");
@@ -75,4 +81,31 @@ test("a changed file alone offers Repair on the Changed banner and bundle row, a
   await expect(banner(page, "Changed")).toHaveCount(0);
   await expect(row.getByRole("button", { name: "Installed" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Repair" })).toHaveCount(0);
+});
+
+test("dinput8.dll moved by ShroudForge's Updater names ShroudForge's Updater instead of antivirus, and Repair puts it back", async ({ page }) => {
+  await runtimePage(page);
+  await page.evaluate(() =>
+    (window as unknown as Mock).__kilnMock.setMissing(["dinput8.dll"], "client-steam", { dinput8RecycledByShroudforge: true }),
+  );
+  const missing = banner(page, "Files missing");
+  await expect(missing.getByTestId("runtime-missing-files")).toHaveText("1 of Kiln's files is missing: dinput8.dll");
+  await expect(missing).toContainText("ShroudForge's Updater moved dinput8.dll to its recycle bin. Repair puts it back.");
+  await expect(missing).not.toContainText("antivirus");
+  await expect(missing.getByRole("button", { name: "Antivirus help" })).toHaveCount(0);
+  await missing.getByRole("button", { name: "Repair" }).click();
+  await page.getByRole("dialog", { name: "Install Kiln 0.2.0-dev" }).getByRole("button", { name: "Install" }).click();
+  await expect(page.locator(".k-toast").filter({ hasText: "Kiln 0.2.0-dev+20261104.0f1ffa6 installed" })).toBeVisible({ timeout: 8000 });
+  await expect(missing).toHaveCount(0);
+});
+
+test("dinput8.dll moved by ShroudForge's Updater plus another missing DLL names both causes", async ({ page }) => {
+  await runtimePage(page);
+  await page.evaluate(() =>
+    (window as unknown as Mock).__kilnMock.setMissing(["dinput8.dll", "kiln/plugins/kiln-greeneye.dll"], "client-steam", { dinput8RecycledByShroudforge: true }),
+  );
+  const missing = banner(page, "Files missing");
+  await expect(missing).toContainText("ShroudForge's Updater moved dinput8.dll to its recycle bin.");
+  await expect(missing).toContainText("An antivirus may have removed it. Repair puts them back.");
+  await expect(missing.getByRole("button", { name: "Antivirus help" })).toBeVisible();
 });

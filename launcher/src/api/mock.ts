@@ -2255,6 +2255,41 @@ function doctorFindings(gameId: string): DoctorFinding[] {
       fix: { kind: "doctor", action: "chain-off", changes: [{ op: "switch-off", path: "kiln/chain.ini", line: "chain\\chain-loader-dinput8.dll" }],
         lines: ["Switch off the line chain\\chain-loader-dinput8.dll in kiln/chain.ini (the file is gone; Undo switches it on again)."], undo: true, gameClosed: true, steps: [], token: "mock-cm-1" } },
   ];
+  if (DOCTOR_COMPAT) {
+    all.push({
+      id: "compat-layers", check: "compat-layers", level: "warning",
+      title: "Windows is set to run shroudforge.exe, kiln-launcher.exe as an administrator.",
+      text: "Your Windows account has RUNASADMIN set for shroudforge.exe, kiln-launcher.exe.",
+      args: { programs: "shroudforge.exe, kiln-launcher.exe", flags: "RUNASADMIN", count: "2", scope: "user", reason: "admin" },
+      fix: {
+        kind: "doctor", action: "compat-layers",
+        changes: [
+          { op: "registry-value", path: "C:\\Games\\Enshrouded\\shroudforge\\shroudforge.exe", line: "~ HIGHDPIAWARE RUNASADMIN", to: "~ HIGHDPIAWARE" },
+          { op: "registry-value", path: "C:\\Users\\player\\AppData\\Local\\Kiln Launcher\\kiln-launcher.exe", line: "~ RUNASADMIN" },
+        ],
+        lines: [
+          "Changes C:\\Games\\Enshrouded\\shroudforge\\shroudforge.exe in HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers from ~ HIGHDPIAWARE RUNASADMIN to ~ HIGHDPIAWARE.",
+          "Removes C:\\Users\\player\\AppData\\Local\\Kiln Launcher\\kiln-launcher.exe (~ RUNASADMIN) from HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers.",
+        ],
+        undo: true, gameClosed: true, steps: [], token: "mock-cl-1",
+      },
+    });
+    if (!adminFixed.has("appcompat-layer")) {
+      all.push({
+        id: "compat-layers-all-users", check: "compat-layers", level: "warning",
+        title: "Windows compatibility settings are on for enshrouded.exe, shroudforge.exe (all users).",
+        text: "Windows' all-users compatibility settings (HKLM) have RUNASADMIN, WIN8RTM set for enshrouded.exe, shroudforge.exe. Changing all-users settings needs administrator rights.",
+        args: { programs: "enshrouded.exe, shroudforge.exe", flags: "RUNASADMIN, WIN8RTM", count: "2", scope: "allUsers", reason: "allUsersCompat" },
+        fix: {
+          kind: "advice", changes: [], lines: [], undo: false, gameClosed: false, token: "mock-cl-hklm-1",
+          steps: [
+            "To clear these in one step with Undo, use Fix in Windows settings below on this page (Windows will ask for administrator rights once).",
+            "Or change it yourself: right-click enshrouded.exe, shroudforge.exe, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode.",
+          ],
+        },
+      });
+    }
+  }
   const running = !!live(gameId);
   return all.filter((f) => !doctorFixed.has(f.id) && !((running || doctorVerifying) && f.check === "game-data")).map(doctorVerifyLoop)
     .map((f) => (running || doctorVerifying) && f.fix?.gameClosed
@@ -2287,6 +2322,8 @@ const DOCTOR_QUICK = mockParam("doctorQuick");
 const DOCTOR_SERVERS = mockParam("doctorServers");
 /** `?doctorAdmin`: a Windows PC with four settings that stop Kiln loading (else not Windows: nothing shows). */
 const DOCTOR_ADMIN = mockParam("doctorAdmin");
+/** `?doctorCompat`: Windows compatibility-layer findings in HKCU (doctor repair + undo) and HKLM (advice + Windows settings). */
+const DOCTOR_COMPAT = mockParam("doctorCompat");
 const doctorServerFixed = new Set<string>();
 const doctorServerHistory: Record<string, DoctorRecord[]> = {};
 function doctorQuickOf(gameId: string): DoctorQuick {
@@ -2327,8 +2364,16 @@ function adminFindings(): DoctorAdminFinding[] {
     { id: "mitigation-prefer-system32", action: "mitigation-prefer-system32", level: "problem", title: "Exploit protection makes the game load Windows' DLLs first.", text: "",
       entries: [{ key: ADMIN_IFEO, name: "MitigationOptions", data: mitigation(true), after: mitigation(false) }], args: {}, lowersProtection: true, token: "mock-adm-ps" },
     { id: "appcompat-layer", action: "appcompat-layer", level: "warning", title: "The game is set to run in a compatibility mode for all users.", text: "",
-      entries: [{ key: ADMIN_LAYERS, name: "C:\\Games\\Enshrouded\\enshrouded.exe", data: { type: "sz", data: "~ RUNASADMIN WIN8RTM HIGHDPIAWARE" }, after: { type: "sz", data: "~ HIGHDPIAWARE" } }],
-      args: { flags: "RUNASADMIN, WIN8RTM" }, lowersProtection: false, token: "mock-adm-layer" },
+      entries: DOCTOR_COMPAT
+        ? [
+            { key: ADMIN_LAYERS, name: "C:\\Games\\Enshrouded\\enshrouded.exe", data: { type: "sz", data: "~ RUNASADMIN WIN8RTM HIGHDPIAWARE" }, after: { type: "sz", data: "~ HIGHDPIAWARE" } },
+            { key: ADMIN_LAYERS, name: "C:\\Games\\Enshrouded\\shroudforge\\shroudforge.exe", data: { type: "sz", data: "~ RUNASADMIN" } },
+          ]
+        : [{ key: ADMIN_LAYERS, name: "C:\\Games\\Enshrouded\\enshrouded.exe", data: { type: "sz", data: "~ RUNASADMIN WIN8RTM HIGHDPIAWARE" }, after: { type: "sz", data: "~ HIGHDPIAWARE" } }],
+      args: DOCTOR_COMPAT
+        ? { flags: "RUNASADMIN, WIN8RTM", programs: "enshrouded.exe, shroudforge.exe" }
+        : { flags: "RUNASADMIN, WIN8RTM" },
+      lowersProtection: false, token: "mock-adm-layer" },
   ];
   return all.filter((f) => !adminFixed.has(f.id))
     .map((f) => adminKept[f.id] ? { ...f, level: "info" as const, kept: adminKept[f.id] } : f)
@@ -2959,6 +3004,8 @@ const handlers: Record<string, Handler> = {
     } else if (f.fix.action === "set-aside-loader") {
       rec.files = [{ from: "dbghelp.dll", backup: `kiln/doctor/backups/${rec.id}/files/dbghelp.dll`, size: 482304, sha256: "9f".repeat(32) }];
       rec.summary = "Set EML's own loader aside (dbghelp.dll). Kiln runs its mods again; Undo puts it back.";
+    } else if (f.fix.action === "compat-layers") {
+      rec.summary = "Cleared Windows compatibility settings for this account.";
     } else {
       rec.summary = "Switched off chain\\chain-loader-dinput8.dll in kiln/chain.ini (the file is gone). Undo switches it on again.";
     }
@@ -2973,7 +3020,11 @@ const handlers: Record<string, Handler> = {
     if (gameId === steamGame.id && doctorVerifying) reject("steam_updating", "Wait for Steam to finish.");
     if (live(gameId)) reject("game_running", "enshrouded.exe is running: close the game first.");
     const rec = doctorHistory.find((r) => gameId === steamGame.id && r.id === id) ?? reject("not_found", `No Kiln Doctor repair ${id}.`);
-    if (rec.state !== "done" || (rec.action !== "chain-off" && rec.action !== "set-aside-loader") || (!rec.files?.length && !rec.changes.some((c) => c.op === "switch-off"))) reject("refused", "This repair has nothing to undo.");
+    const canUndo = rec.state === "done" && (
+      ((rec.action === "chain-off" || rec.action === "set-aside-loader") && ((rec.files?.length ?? 0) > 0 || rec.changes.some((c) => c.op === "switch-off")))
+      || (rec.action === "compat-layers" && rec.changes.some((c) => c.op === "registry-value"))
+    );
+    if (!canUndo) reject("refused", "This repair has nothing to undo.");
     rec.state = "undone";
     rec.undoneAt = new Date().toISOString();
     doctorFixed.delete(rec.finding);
@@ -4782,11 +4833,18 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     edited.set(editKey(kind, id, e.versions[0].hash), change);
   },
   setModified: (files: string[], gameId = "client-steam") => { if (runtime[gameId]) runtime[gameId] = { ...runtime[gameId], modified: files }; emitGame(gameId, "status"); },
-  /** Receipt files gone from the game folder (an antivirus took them): missing, and changed as the backend counts them
-   *  (install::status). An install puts them back. */
-  setMissing: (files: string[], gameId = "client-steam") => {
+  /** Receipt files gone from the game folder (an antivirus or ShroudForge's Updater took them): missing, and changed as
+   *  the backend counts them (install::status). An install puts them back. */
+  setMissing: (files: string[], gameId = "client-steam", opts?: { dinput8RecycledByShroudforge?: boolean }) => {
     const st = runtime[gameId];
-    if (st) runtime[gameId] = { ...st, modified: [...new Set([...st.modified, ...files])], missingFiles: files };
+    if (st) {
+      runtime[gameId] = {
+        ...st,
+        modified: [...new Set([...st.modified, ...files])],
+        missingFiles: files,
+        dinput8RecycledByShroudforge: !!opts?.dinput8RecycledByShroudforge,
+      };
+    }
     emitGame(gameId, "status");
   },
   startOutside: mockStartOutside, setServer: mockSetServer, opened: () => [...openedUrls],

@@ -15,7 +15,7 @@ import type { DoctorChange, DoctorFinding, DoctorRecord, DoctorScan, GameInstall
 import { useGame, usePoll } from "../api/hooks";
 import { useT, hasKey, type TFunction } from "../i18n";
 import { RestoreDataSection } from "./doctor/RestoreDataSection";
-import { WindowsSection } from "./doctor/WindowsSection";
+import { doctorAdminKey, WindowsSection } from "./doctor/WindowsSection";
 import { doctorSteps, doctorWords as words } from "./doctor/words";
 
 // the servers part loads with the server flows it runs (as the server pages do): a failure there stays there
@@ -36,6 +36,8 @@ export default function DoctorPage() {
 const TONE: Record<DoctorFinding["level"], Tone> = { problem: "err", warning: "warn", info: "info" };
 const STATE_TONE: Record<DoctorRecord["state"], Tone> = { done: "ok", waiting: "warn", failed: "err", undone: "idle" };
 
+const HKCU_LAYERS_KEY = "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+
 /** One change of a fix, for its confirm. */
 function changeLine(t: TFunction, c: DoctorChange): string {
   switch (c.op) {
@@ -44,6 +46,10 @@ function changeLine(t: TFunction, c: DoctorChange): string {
     case "switch-off": return t("doctor.change.switchOff", { line: c.line ?? "" });
     case "steam-verify": return t("doctor.change.steamVerify");
     case "install": return t("doctor.change.install", { version: c.to ?? "" });
+    case "registry-value":
+      return c.to
+        ? t("doctor.admin.changeValue", { name: c.path, key: HKCU_LAYERS_KEY, from: c.line ?? "", to: c.to })
+        : t("doctor.admin.removeValue", { name: c.path, key: HKCU_LAYERS_KEY, value: c.line ?? "" });
   }
 }
 
@@ -114,9 +120,32 @@ function DoctorFor({ game }: { game: GameInstall }) {
     }
   };
 
+  const hasAllUsersCompat = (data?.findings ?? []).some((f) => f.id === "compat-layers-all-users");
+  const adminScan = useQuery({
+    queryKey: doctorAdminKey(game.id),
+    queryFn: () => api.doctorAdminScan(game.id),
+    enabled: hasAllUsersCompat,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const canOpenWindowsSettings = !!adminScan.data?.supported;
+
   const fixButton = (f: DoctorFinding) => {
     const fix = f.fix;
-    if (!fix || fix.kind === "advice") return null;
+    if (!fix) return null;
+    if (fix.kind === "advice") {
+      if (f.id === "compat-layers-all-users" && canOpenWindowsSettings) {
+        return (
+          <Button onClick={() => {
+            const target = document.querySelector<HTMLElement>('[data-admin-finding="appcompat-layer"]')
+              ?? document.querySelector<HTMLElement>('[data-doctor-section="windows"]');
+            target?.scrollIntoView({ behavior: "smooth", block: "center" });
+            target?.querySelector<HTMLButtonElement>("button")?.focus();
+          }}>{t("doctor.openWindowsSettings")}</Button>
+        );
+      }
+      return null;
+    }
     if (fix.kind !== "doctor") {
       if (fix.kind === "page") return <Button onClick={() => navigate(fix.page ?? "/")}>{t("doctor.openPlay")}</Button>;
       const to = fix.kind === "runtime-update" ? "/runtime" : `/runtime?repair=1&game=${encodeURIComponent(game.id)}`;
@@ -213,6 +242,8 @@ function DoctorFor({ game }: { game: GameInstall }) {
             {(undoing.files ?? []).map((m) => <li key={m.from}>{t("doctor.undo.file", { file: m.from })}</li>)}
             {undoing.changes.filter((c) => c.op === "switch-off").map((c) =>
               <li key={c.line}>{t("doctor.undo.chain", { line: c.line ?? "" })}</li>)}
+            {undoing.changes.filter((c) => c.op === "registry-value").map((c) =>
+              <li key={c.path}>{t("doctor.admin.putBack", { name: c.path, key: HKCU_LAYERS_KEY, value: c.line ?? "" })}</li>)}
           </ul>
         )}
       </Modal>

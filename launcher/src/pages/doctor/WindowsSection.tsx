@@ -25,13 +25,25 @@ function dataText(d: DoctorRegData | undefined): string {
     case "dword": return `0x${d.data.toString(16)}`;
     case "qword": return d.data;
     case "binary": return d.data.map((b) => b.toString(16).padStart(2, "0")).join(" ");
-    case "other": return `${d.data.bytes.length} bytes`;
+    case "other": {
+      if ((d.data.kind === 1 || d.data.kind === 2) && d.data.bytes.length % 2 === 0) {
+        let s = "";
+        for (let i = 0; i < d.data.bytes.length; i += 2) {
+          s += String.fromCharCode(d.data.bytes[i]! | (d.data.bytes[i + 1]! << 8));
+        }
+        return s.replace(/\0+$/, "");
+      }
+      return `${d.data.bytes.length} bytes`;
+    }
   }
 }
 
 function adminWords(t: TFunction, f: { id: string; title: string; text: string; args?: Record<string, string> }) {
   const base = `doctor.admin.${f.id}`;
   if (!hasKey(`${base}.title`)) return { title: f.title, text: f.text };
+  if (f.id === "appcompat-layer" && f.args?.programs && f.args.programs.toLowerCase() !== "enshrouded.exe" && hasKey(`${base}.titlePrograms`)) {
+    return { title: t(`${base}.titlePrograms`, f.args), text: t(`${base}.textPrograms`, f.args) };
+  }
   return { title: t(`${base}.title`, f.args ?? {}), text: t(`${base}.text`, f.args ?? {}) };
 }
 

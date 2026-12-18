@@ -31,9 +31,25 @@ fn scan_with_save_roots(
     let roots_incomplete = save_roots.is_err();
     let roots = save_roots.unwrap_or_else(|_| fallback());
     let state = crate::state::install_state_now(d, g).ok();
-    let mut scan = doctor::scan(&doctor::ScanInput {
+    let input = doctor::ScanInput {
         dirs: d, install: g, roots: Some(&roots), install_state: state, steam_prefers_system32: prefers_system32(),
-    });
+    };
+    #[cfg(windows)]
+    let mut scan = {
+        let hkcu = doctor::admin::win::Hklm::current_user();
+        let hklm = doctor::admin::win::Hklm::new();
+        let launcher = std::env::current_exe().ok();
+        doctor::scan_with_compat(
+            &input,
+            Some(&doctor::CompatRegistries {
+                hkcu: &hkcu,
+                hklm: Some(&hklm),
+                launcher: launcher.as_deref(),
+            }),
+        )
+    };
+    #[cfg(not(windows))]
+    let mut scan = doctor::scan(&input);
     if roots_incomplete && g.kind == kiln_manage::game::GameKind::Client
         && !scan.skipped.iter().any(|s| s == doctor::voxel_store::INCOMPLETE_SKIP)
     {
@@ -48,6 +64,19 @@ pub fn repair_game(game_id: &str, finding_id: &str, token: &str, by: By) -> Resu
     let g = crate::state::game(game_id)?;
     let roots = crate::state::steam_roots();
     let input = doctor::ScanInput { dirs: &d, install: &g, roots: Some(&roots), install_state: None, steam_prefers_system32: prefers_system32() };
+    #[cfg(windows)]
+    let r = {
+        let mut hkcu = doctor::admin::win::Hklm::current_user();
+        let hklm = doctor::admin::win::Hklm::new();
+        let launcher = std::env::current_exe().ok();
+        let mut regs = doctor::CompatRegistriesMut {
+            hkcu: &mut hkcu,
+            hklm: Some(&hklm),
+            launcher: launcher.as_deref(),
+        };
+        doctor::repair_with_compat(&input, Some(&mut regs), finding_id, token, by, &kiln_manage::launch::desktop_open)
+    };
+    #[cfg(not(windows))]
     let r = doctor::repair(&input, finding_id, token, by, &kiln_manage::launch::desktop_open);
     match &r {
         Ok(rec) => crate::commands::app::launcher_log("doctor", &format!("{} {} for {finding_id} in {game_id}: {}", rec.id, rec.action, rec.summary)),
@@ -59,6 +88,18 @@ pub fn repair_game(game_id: &str, finding_id: &str, token: &str, by: By) -> Resu
 /// Undoes Kiln Doctor's repair `record_id` and says so in launcher.log.
 pub fn undo_game(game_id: &str, record_id: &str, by: By) -> Result<RepairRecord, Error> {
     let g = crate::state::game(game_id)?;
+    #[cfg(windows)]
+    let r = {
+        let mut hkcu = doctor::admin::win::Hklm::current_user();
+        let launcher = std::env::current_exe().ok();
+        let mut regs = doctor::CompatRegistriesMut {
+            hkcu: &mut hkcu,
+            hklm: None,
+            launcher: launcher.as_deref(),
+        };
+        doctor::undo_with_compat(&g, Some(&mut regs), record_id, by)
+    };
+    #[cfg(not(windows))]
     let r = doctor::undo(&g, record_id, by);
     match &r {
         Ok(rec) => crate::commands::app::launcher_log("doctor", &format!("undo of {} in {game_id}: {}", rec.id, rec.summary)),

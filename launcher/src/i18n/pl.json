@@ -5104,6 +5104,7 @@
       "many": "Mógł je usunąć antywirus.",
       "other": "Mógł je usunąć antywirus."
     },
+    "filesMissingSfUpdater": "Updater ShroudForge przeniósł plik dinput8.dll do swojego kosza.",
     "filesMissingRepair": {
       "one": "„Napraw” go przywróci.",
       "few": "„Napraw” je przywróci.",
@@ -10306,6 +10307,7 @@
     "fixAria": "Napraw: {title}",
     "openRuntime": "Otwórz Środowisko",
     "openPlay": "Otwórz Graj",
+    "openWindowsSettings": "Sprawdź w ustawieniach Windows",
     "blocked": "Nie teraz: {why}",
     "skippedLabel": "Czego Kiln Doctor nie mógł sprawdzić",
     "finding": {
@@ -10447,6 +10449,18 @@
         "worldsNote": "Dotyczy lokalnych zapisów: {worlds}.",
         "cappedTitle": "Rozszerzenie pamięci budowania osiągnęło limit",
         "capped": "W ostatniej sesji Kiln nie mógł zwiększyć pamięci na budowle. Sprawdź ilość wolnej pamięci RAM i limit {setting} w pliku {config}. Ręcznie ustawiona wartość {setting} może być zbyt niska."
+      },
+      "compat-layers": {
+        "title": "Dla {programs} włączone są ustawienia zgodności Windows",
+        "text": "Na Twoim koncie Windows dla {programs} ustawiono: {flags}. Uruchamianie jako administrator lub w starszym trybie zgodności może blokować uruchamianie programów pomocniczych (błąd Windows 740) albo uniemożliwić wczytanie Kiln. Naprawa czyści te ustawienia dla Twojego konta; ustawienia wyświetlania zostają, a Cofnij je przywraca.",
+        "adminTitle": "Windows uruchamia {programs} jako administrator",
+        "admin": "Na Twoim koncie Windows dla {programs} ustawiono: {flags}. Gra uruchomiona bez uprawnień administratora nie może uruchomić programu z takim ustawieniem (błąd Windows 740), co psuje okna i skróty ShroudForge albo blokuje wczytanie Kiln. Naprawa czyści te ustawienia dla Twojego konta; ustawienia wyświetlania zostają, a Cofnij je przywraca.",
+        "compatTitle": "Dla {programs} włączone są ustawienia zgodności Windows",
+        "compat": "Na Twoim koncie Windows dla {programs} ustawiono: {flags}. Uruchamianie jako administrator lub w starszym trybie zgodności może blokować uruchamianie programów pomocniczych (błąd Windows 740) albo uniemożliwić wczytanie Kiln. Naprawa czyści te ustawienia dla Twojego konta; ustawienia wyświetlania zostają, a Cofnij je przywraca.",
+        "allUsersAdminTitle": "Windows uruchamia {programs} jako administrator dla wszystkich użytkowników",
+        "allUsersAdmin": "Ustawienia zgodności Windows dla wszystkich użytkowników (HKLM) zawierają {flags} dla {programs}. Ich zmiana wymaga uprawnień administratora, więc Kiln nigdy nie zmienia ich po cichu. Możesz wyczyścić je w jednym kroku (z Cofnij) w Ustawieniach Windows poniżej albo zmienić je ręcznie.",
+        "allUsersCompatTitle": "Dla {programs} włączone są ustawienia zgodności Windows (wszyscy użytkownicy)",
+        "allUsersCompat": "Ustawienia zgodności Windows dla wszystkich użytkowników (HKLM) zawierają {flags} dla {programs}. Ich zmiana wymaga uprawnień administratora, więc Kiln nigdy nie zmienia ich po cichu. Możesz wyczyścić je w jednym kroku (z Cofnij) w Ustawieniach Windows poniżej albo zmienić je ręcznie."
       }
     },
     "steps": {
@@ -10473,7 +10487,8 @@
         "shroudforgeOffServer": "Usuń ręcznie umieszczony folder dla {mods} z mods/ na serwerze.\nDodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię, a następnie uruchom serwer ponownie."
       },
       "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",
-      "voxel-store": "Zamknij aplikacje zużywające dużo pamięci (np. przeglądarki lub inne gry) przed wczytaniem dużych światów, aby Kiln miał wystarczająco wolnego RAM-u.\nJeśli ustawiono ręczny limit, otwórz {config} i zwiększ {setting} (lub ustaw 0, aby automatycznie korzystać z dostępnego RAM-u)."
+      "voxel-store": "Zamknij aplikacje zużywające dużo pamięci (np. przeglądarki lub inne gry) przed wczytaniem dużych światów, aby Kiln miał wystarczająco wolnego RAM-u.\nJeśli ustawiono ręczny limit, otwórz {config} i zwiększ {setting} (lub ustaw 0, aby automatycznie korzystać z dostępnego RAM-u).",
+      "compat-layers": "Aby wyczyścić je w jednym kroku z opcją Cofnij, kliknij Napraw w sekcji Ustawienia Windows poniżej na tej stronie (Windows poprosi raz o uprawnienia administratora).\nLub zmień to ręcznie: kliknij prawym przyciskiem {programs}, otwórz Właściwości > Zgodność, kliknij „Zmień ustawienia dla wszystkich użytkowników” i odznacz „Uruchom ten program jako administrator” oraz tryb zgodności."
     },
     "change": {
       "move": "Przenosi {file} do kopii zapasowych Kiln Doctor.",
@@ -10515,6 +10530,7 @@
       "steam-verify": "Poproszono Steam o sprawdzenie plików gry",
       "set-aside-loader": "Odłożono na bok inny loader",
       "chain-off": "Wyłączono linię ładowania łańcuchowego",
+      "compat-layers": "Wyczyszczono ustawienia zgodności Windows",
       "steamcmd-validate": "SteamCMD sprawdził pliki serwera"
     },
     "history": {
@@ -10654,7 +10670,9 @@
       },
       "appcompat-layer": {
         "title": "Gra działa w trybie zgodności dla wszystkich użytkowników",
+        "titlePrograms": "Ustawienia zgodności Windows dla {programs} (wszyscy użytkownicy)",
         "text": "Ustawienia zgodności Windows dla gry (dla wszystkich użytkowników) mówią: {flags}. Tryb zgodności lub „uruchom jako administrator” może uniemożliwić wczytanie Kiln. Naprawa je czyści; ustawienia wyświetlania zostają.",
+        "textPrograms": "Ustawienia zgodności Windows dla {programs} (dla wszystkich użytkowników) mówią: {flags}. Uruchamianie jako administrator lub tryb zgodności może blokować uruchamianie programów pomocniczych (błąd Windows 740) albo uniemożliwić wczytanie Kiln. Naprawa je czyści; ustawienia wyświetlania zostają.",
         "done": "Wyczyszczono tryb zgodności gry"
       },
       "knowndlls-dinput8": {
@@ -10711,6 +10729,7 @@
       "doctor_steam_verify": "Poprosić Steam o sprawdzenie plików gry?",
       "doctor_set_aside": "Odłożyć na bok własny loader {loader}?",
       "doctor_chain_off": "Wyłączyć linie ładowania łańcuchowego do brakujących plików?",
+      "doctor_compat_layers": "Wyczyścić ustawienia zgodności Windows dla tego konta?",
       "doctor_undo": "Cofnąć naprawę Kiln Doctor z {when}?"
     },
     "line": {
@@ -10743,7 +10762,10 @@
       "doctorOnlyThere": "Te mody przestaną działać, dopóki nie dodasz ich w Bibliotece: {names}",
       "doctorUndo": "Cofnij na stronie Doctor przywraca to.",
       "doctorPutBack": "Przywraca {file} do folderu gry.",
-      "doctorChainBack": "Ponownie włącza linię {line} w kiln/chain.ini."
+      "doctorChainBack": "Ponownie włącza linię {line} w kiln/chain.ini.",
+      "doctorRegChange": "Zmienia {name} w HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers z {from} na {to}.",
+      "doctorRegRemove": "Usuwa {name} ({value}) z HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers.",
+      "doctorRegPutBack": "Przywraca {name} w HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers: {value}."
     }
   },
   "voxelGuard": {

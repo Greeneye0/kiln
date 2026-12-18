@@ -5150,6 +5150,7 @@
       "one": "An antivirus may have removed it.",
       "other": "An antivirus may have removed them."
     },
+    "filesMissingSfUpdater": "ShroudForge's Updater moved dinput8.dll to its recycle bin.",
     "filesMissingRepair": {
       "one": "Repair puts it back.",
       "other": "Repair puts them back."
@@ -10125,6 +10126,7 @@
     "fixAria": "Fix: {title}",
     "openRuntime": "Open Runtime",
     "openPlay": "Open Play",
+    "openWindowsSettings": "Review in Windows settings",
     "blocked": "Not now: {why}",
     "skippedLabel": "What Kiln Doctor couldn't check",
     "finding": {
@@ -10254,6 +10256,18 @@
         "worldsNote": "Affected local saves: {worlds}.",
         "cappedTitle": "Building memory expansion hit its limit",
         "capped": "Kiln could not expand building memory in the last session. Check available RAM and the {setting} limit in {config}. If you set {setting} manually, the limit may be too low."
+      },
+      "compat-layers": {
+        "title": "Windows compatibility settings are on for {programs}",
+        "text": "Your Windows account has {flags} set for {programs}. Running as administrator or in an older Windows compatibility mode can break helper starts (Windows error 740) or stop Kiln from loading. The fix clears those settings for your account; display settings stay, and Undo puts them back.",
+        "adminTitle": "Windows is set to run {programs} as an administrator",
+        "admin": "Your Windows account has {flags} set for {programs}. A game running without administrator rights can't start a program set that way (Windows error 740), which can break ShroudForge's windows and shortcuts or stop Kiln from loading. The fix clears those settings for your account; display settings stay, and Undo puts them back.",
+        "compatTitle": "Windows compatibility settings are on for {programs}",
+        "compat": "Your Windows account has {flags} set for {programs}. Running as administrator or in an older Windows compatibility mode can break helper starts (Windows error 740) or stop Kiln from loading. The fix clears those settings for your account; display settings stay, and Undo puts them back.",
+        "allUsersAdminTitle": "Windows is set to run {programs} as an administrator for all users",
+        "allUsersAdmin": "Windows' all-users compatibility settings (HKLM) have {flags} set for {programs}. Changing all-users settings needs administrator rights, so Kiln never changes them silently. You can clear them in one step with Undo in Windows settings below, or change them yourself.",
+        "allUsersCompatTitle": "Windows compatibility settings are on for {programs} (all users)",
+        "allUsersCompat": "Windows' all-users compatibility settings (HKLM) have {flags} set for {programs}. Changing all-users settings needs administrator rights, so Kiln never changes them silently. You can clear them in one step with Undo in Windows settings below, or change them yourself."
       }
     },
     "steps": {
@@ -10280,7 +10294,8 @@
         "shroudforgeOffServer": "Remove the hand-placed folder for {mods} from mods/ on the server.\nAdd the mod with Add mods so Kiln places its own copy, switched on, then restart the server."
       },
       "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.",
-      "voxel-store": "Close memory-heavy apps (such as browsers or other games) before loading large worlds so Kiln has enough free RAM.\nIf you set a manual cap, open {config} and raise {setting} (or set it to 0 to use available system RAM automatically)."
+      "voxel-store": "Close memory-heavy apps (such as browsers or other games) before loading large worlds so Kiln has enough free RAM.\nIf you set a manual cap, open {config} and raise {setting} (or set it to 0 to use available system RAM automatically).",
+      "compat-layers": "To clear these in one step with Undo, use Fix in Windows settings below on this page (Windows will ask for administrator rights once).\nOr change them yourself: right-click {programs}, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode."
     },
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",
@@ -10322,6 +10337,7 @@
       "steam-verify": "Asked Steam to check the game's files",
       "set-aside-loader": "Set another loader aside",
       "chain-off": "Switched off a chain-load line",
+      "compat-layers": "Cleared Windows compatibility settings",
       "steamcmd-validate": "SteamCMD checked a server's files"
     },
     "history": {
@@ -10453,7 +10469,9 @@
       },
       "appcompat-layer": {
         "title": "The game runs in a compatibility mode for all users",
+        "titlePrograms": "Windows compatibility settings for {programs} (all users)",
         "text": "Windows' compatibility settings for the game (for all users) say: {flags}. A compatibility mode or \"run as administrator\" can stop Kiln from loading. The fix clears those; display settings stay.",
+        "textPrograms": "Windows' compatibility settings for {programs} (for all users) say: {flags}. Running as administrator or in a compatibility mode can break helper starts (Windows error 740) or stop Kiln from loading. The fix clears those; display settings stay.",
         "done": "Cleared the game's compatibility mode"
       },
       "knowndlls-dinput8": {
@@ -10508,6 +10526,7 @@
       "doctor_steam_verify": "Ask Steam to check the game's files?",
       "doctor_set_aside": "Set {loader}'s own loader aside?",
       "doctor_chain_off": "Switch off chain-load lines to missing files?",
+      "doctor_compat_layers": "Clear Windows compatibility settings for this account?",
       "doctor_undo": "Undo Kiln Doctor's repair from {when}?"
     },
     "line": {
@@ -10540,7 +10559,10 @@
       "doctorOnlyThere": "These mods stop running until you add them in the Library: {names}",
       "doctorUndo": "Undo on the Doctor page puts it back.",
       "doctorPutBack": "Puts {file} back in the game folder.",
-      "doctorChainBack": "Switches {line} back on in kiln/chain.ini."
+      "doctorChainBack": "Switches {line} back on in kiln/chain.ini.",
+      "doctorRegChange": "Changes {name} in HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers from {from} to {to}.",
+      "doctorRegRemove": "Removes {name} ({value}) from HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers.",
+      "doctorRegPutBack": "Puts back {name} in HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers: {value}."
     }
   },
   "capabilityConflicts": {
