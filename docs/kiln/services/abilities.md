@@ -961,9 +961,23 @@ SequencePlayResult r = Abilities.TryPlaySequence(villager, bowShot, SequenceOpti
 - **What the game does then:** the shot spawns the arrow's own projectile and takes one arrow from that slot; an arrow
   taken out since the call is the game's own clean failure (no spawn). Server (the host of a hosted world), tick thread,
   between steps.
-- **Not proven yet [real-client check]:** the bow's spawn events require an item-sequence tag that a player's weapon sets
-  while its sequences play (villager-moves.md); a villager may not carry it, and then no arrow spawns
-  (docs/re/villager-ranged.md §5). The pose: the villager graph has no bow states (villager-combat.md).
+- **The item as the game gives it (since 0.2.0-dev.33.17, kiln#339, thanks cykel-far):** the trigger context gets the
+  whole item instance and the item's entity tags, players and villagers alike, as the game's own attack does:
+  - `usedItem.pide` and `stateMask` (and the cost item's and the ammunition's) from the slot: a weapon's damage reads its
+    level through its item entity, so a sword without it hit as level 1 (32 instead of 139).
+  - `entityTags` from the item's own data: the entry of `ItemInfo.sequences` that plays the sequence gives its
+    `combinedEntityTags`, which an attack's hit events require (without them the sword's `LightChain1` hit nothing).
+    Several entries for the sequence: the least demanding (fewest requirement bits and skill gates), the first on a tie
+    (the sword's plain Primary entry, not its airborne Heavy one). With `Ammunition`: the ammunition's entry first, then
+    the weapon's, and the weapon's equipment tag first, as the game's ranged trigger does (the bow shot gets the bow's tag
+    and the arrow's, the one its arrow spawn requires). No entry for the sequence: a combo follow-up gets the tags of the
+    entry for the trigger that hands over to it (LightChain2 and 3 get the Primary entry's, as the game copies a press's
+    context into its follow-up). None of those: no tags, as before. What depends on the player's state and input (the
+    game's extra player tags, the ranged state and chain-variation tags) is not added. Details and addresses:
+    docs/re/abilities.md "The entity tags of an item's trigger". A mod that wrote these fields itself can stop; writing
+    them again after `Started` still works.
+- **Not proven yet [real-client check]:** the arrow spawn with the tags above is read from the game's data, not seen in a
+  villager's shot yet (docs/re/villager-ranged.md §5). The pose: the villager graph has no bow states (villager-combat.md).
 - No "animation only" option: a sequence cannot lose its spawn events safely (docs/re/villager-ranged.md §5).
 - C: `sequence_play_used(KilnSequenceUse*)` (kiln_abilities.h, after `impact_self`).
 
@@ -1029,7 +1043,10 @@ consumables"):
    `player_control_action_sequence` does for a hand use. Since 0.2.0-dev.31.5 it writes them into
    `triggerContext.costItem` as well, as the game's hand use does for an item sequence with no `costOverride`
    (`0x36b60`): the sequence's `PayUsageCost` events read the cost item, so they pay the item's own costs (a scroll's
-   `ManaCost`) and, with `consume`, take the item from that slot. `actor_simulation_start` takes it in the same step.
+   `ManaCost`) and, with `consume`, take the item from that slot. Since 0.2.0-dev.33.17 (kiln#339) the item instance
+   (`pide`, `stateMask`) and the item entry's entity tags as well, as the hand use writes them ([Sequences with a used
+   item](#sequences-with-a-used-item-since-020-dev333); a Primary entry ranks first). `actor_simulation_start` takes it in
+   the same step.
 3. The sequence plays (animation, VFX, sounds; `NetworkActor` replicates it like any sequence). At its consume event
    (0.05 s for drinks, 0.4 s for food, 0.3 s for potions) the game's `actor_apply_buff` removes one item from that
    slot in an inventory transaction and applies the buff with the used item, so the buff entity gets the item's values

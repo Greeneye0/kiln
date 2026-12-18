@@ -265,6 +265,62 @@ Counts **[data]**:
   Block 415, Secondary 101, Evade 4, Jump 3).
 - 3,347 items with impactValues, 1,434 with an `impactEntity`, 30 with `equipment.program`.
 
+### The entity tags of an item's trigger (kiln#339; server 27410843 `8fbc801b…`) **[dis] [data]**
+
+- **What needs them.** `ActionSequenceTriggerContext.entityTags` (+0xEC, `StaticArray<EntityTagReferenceEntry,8>`;
+  ActorInput +0xF4) gates a sequence's events by their `requiredEntityTag`: `Attack_Player_1H_Single_LightChain1`
+  (`23542042-…`) `events[18]`, its hit, requires `7c353e00-…`, the tag of `Weapon_T4_1H_Sword_01`'s entry 7 (kiln#339:
+  0 hits in 71 swings without it). Its damage reads the item's level through `usedItem.pide` (none: level 1, 32 instead of
+  139).
+- **The writers.** The trigger writers clear the 0x170-byte context and copy whole 20-byte `ItemInstanceInfo`s, `pide`
+  and `stateMask` included: `0x37850` (plain, 80 callers), `0x37900` (used + cost + ammunition, 1 caller at `0xdb180`),
+  `0x379e0` (used = cost = item, 22), `0x37aa0` (cost only), `0x37b60` (used, another cost, 6). The item instance fill
+  `0x146f00` takes `stateMask` from the item entity's `ItemState`+0x0E. None of them writes `entityTags`; their callers
+  do, with `0x373b0` (adds a list: each non-empty tag not already there into the first free of the 8; a ninth is logged
+  through `0x5793e0` and dropped), `0x37310` (one tag) and `0x34e80` (clears all 8).
+- **The hand use** (`0xb7470`, the player's attack and item use). The entry picker `0x164110` (called at `0xb78c5`,
+  `0xb7921`, `0xb79b7`) walks `ItemInfo.sequences` (stride 0xEC) for the pressed `triggeredBy` and
+  `specialInteractionType`. It drops an entry whose requiredSkill is not unlocked, whose forbiddenSkill is, or whose
+  requirement bits fail, and returns the one with the most satisfied conditions (skills count), the first on a tie. Then:
+  the trigger (`0xb7c7e`, `0x379e0`; `0xb7d29`, `0x37b60` with a costOverride), the entry's `combinedEntityTags`
+  (`0xb7d33..0xb7d6b` → `0x373b0`), player-only tags (`0xb7d70..0xb7e77`: constants, one through `0x958720`/`0xb3690`,
+  the `0x17ac60` condition), `jumpType` at ActorInput+0x60 and the knowledge unlock (`0xb7ea4..0xb7f08`). The same
+  combinedEntityTags step: `0xb4e5f` (in `0xb47f0`), `0xb8e7d` (`0xb8960`), `0xce8b3` (`player_control_action_sequence`
+  `0xca800`, after `0x37aa0` at `0xce8ae`). `0xba010` adds `sequenceEntityTag` (`0xba7db`, `0x37310`) and
+  `extraSequenceEntityTags` (`0xba802`, `0x373b0`) instead.
+- **The ranged trigger** (`0xd9960`). `0x210f10` (called at `0xda6fc`) takes the entry from the **ammunition** first
+  (`0x210faf`), else from the weapon (`0x211016`). Then: the trigger (`0xdb180`, `0x37900`), clear the tags (`0xdb4df`),
+  the weapon's `ItemInfo.equipment.itemSequencesEntityTag` (ItemInfo+0x108, `0xdb4f0..0xdb508`), the entry's
+  combinedEntityTags (`0xdb50d..0xdb544`), `01d3077b-62dd-42f9-bcba-85ddf84090df` when `[rsi+0xf8] & 0x20`
+  (`0xdb54e..0xdb56f`). Last, the sequence's `SetAttackChainVariationEvent.followUpSequenceTag` (from `0x3a700`), else
+  `4d1eb59d-88ae-4998-82ad-15ea69ab6834` (`0xdb574..0xdb587`).
+- **A combo follow-up** (`0x35f90`, chunk `0x3604d`). A press may add state tags (`0x3639b..0x364a2`). It then copies
+  ActorInput+8 (0x170 bytes, `0x364b9..0x36555`) into the follow-up slot (Actor+0x1D8 + i·0x1A8). A slot with its own
+  sequence (+0x170) and the same item instance (slot, item, pide: `0x365a0..0x365cf`) gets that sequence's id
+  (`0x365d1`); `wasTriggered` is set at `0x365ec`. So a follow-up plays with the press's tags: those of the item's
+  entry for the press's trigger.
+- **The data** (`tools/kfc`, 4,386 ItemInfo, 6,724 entries).
+  - `combinedEntityTags` bakes the entry's `sequenceEntityTag`, its extras and the item's equipment tag. 213 entries
+    have tags only there; 3 others differ.
+  - Tags per entry: none 5,386; one 1,283; two 55; never more than 8.
+  - 338 sequences have several entries in one item. The only conflicting shape is a plain Primary entry with a tag
+    beside a Heavy + IsAirborne (+ forbiddenSkill) entry without one. The sword: entry 7, Primary `23542042`, tag
+    `7c353e00`; entry 9, Heavy IsGrounded `565411c6`, tag `7c353e00`; entry 10, Heavy IsAirborne + a forbidden skill,
+    `23542042`, no tag.
+  - LightChain1's opportunities: Primary → `b28fd813` (LightChain2, then `e9fdb3a1`, LightChain3), Heavy → `565411c6`.
+  - 24 Consumables Primary entries carry tags, which `item_use` gave none before 0.2.0-dev.33.17.
+- **Kiln** (since 0.2.0-dev.33.17, `native/services/abilities/item_tags.h`). `item_use` and `sequence_play_used` write the
+  slot's pide and stateMask (kiln.items' `KilnItemsSlot.pide`, `.state`) and the tags from the data, players and NPCs
+  alike:
+  - the entry that plays the sequence: the least demanding, the first on a tie (item_use ranks Primary entries first);
+  - with ammunition: the ammunition's entry first, and the weapon's equipment tag first;
+  - no entry for the sequence: the trigger of a follow-up that hands over to it (breadth first from the item's entries'
+    sequences, 8 links, 64 sequences) picks the entry.
+
+  Not copied: the player-only tags, the ranged state constant, the chain-variation tag and the follow-up's state tags.
+  Layouts come from kiln.types. Every field is present on all six mapped server builds (26404334, 26430253, 27054986,
+  27094742, 27235125, 27410843); ItemInfo.sequences is at +0x544 on the first two and +0x548 after.
+
 ## 3. The Impact VM
 
 ### Format (reflection; kfc-parser's docs agree: code, shutdown code, data) **[refl] [data]**
