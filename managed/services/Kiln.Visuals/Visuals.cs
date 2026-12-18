@@ -34,10 +34,12 @@ namespace Kiln;
 /// reach Kiln clients over <c>kiln:visuals2</c>; players without Kiln (or with an older Kiln) see the dye.</para>
 /// <para><b>Body</b> (since 0.2.0-dev.33, experimental). <see cref="VisualSlot.Skin"/>, <see cref="VisualSlot.EyeBrows"/>
 /// and <see cref="VisualSlot.Eyes"/> take a colour (<see cref="VisualOverride.Recolor"/>, <see cref="VisualColors.Color0"/>);
-/// <see cref="VisualSlot.Hair"/> and <see cref="VisualSlot.Beard"/> take a style item, hiding or a colour. Same layers,
-/// try-on and replication as the other slots, over <c>kiln:visuals3</c>; the character's saved look (its
-/// <c>CharacterSetup</c>) does not change, and players without Kiln (or with an older Kiln) see it. <c>Appearance</c>
-/// builds on these slots.</para>
+/// <see cref="VisualSlot.Hair"/> and <see cref="VisualSlot.Beard"/> take a style item, hiding or a colour;
+/// <see cref="VisualSlot.BodyHead"/> through <see cref="VisualSlot.BodyFeet"/> replace, add (with
+/// <see cref="VisualOverrideFlags.ApplyWhenEmpty"/>) or hide humanoid body parts on the existing player rig. Same layers,
+/// try-on and replication as the other slots, over <c>kiln:visuals3</c> (colours, hair, beard) and <c>kiln:visuals4</c>
+/// (body parts); the character's saved look (its <c>CharacterSetup</c>) stays vanilla-valid for players without Kiln.
+/// <c>Appearance</c> builds on these slots.</para>
 /// </remarks>
 public static class Visuals
 {
@@ -84,6 +86,12 @@ public static class Visuals
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public const string BodyCapability = "visuals.body";
 
+    /// <summary>Capability row for humanoid body-part overrides on the existing player rig (<see cref="VisualSlot.BodyHead"/>
+    /// through <see cref="VisualSlot.BodyFeet"/>): the equipment hook is in and the game's type data resolves all 13
+    /// remaining <c>BodyPart_*</c> indices. On servers and clients. Since 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public const string BodyPartsCapability = "visuals.body_parts";
+
     /// <summary>Capability row for drawing skin, eyebrow and eye colours (<see cref="VisualSlot.Skin"/>,
     /// <see cref="VisualSlot.EyeBrows"/>, <see cref="VisualSlot.Eyes"/>) on this client. A server never draws: there it is
     /// off (wrong side) and the colours are kept and sent to Kiln clients (<see cref="ColorsCapability"/>). Since
@@ -115,6 +123,13 @@ public static class Visuals
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     [AnyThread, CapabilityGuard(BodyCapability)]
     public static bool BodyAvailable => VisualsRuntime.IsBodyAvailable();
+
+    /// <summary>True when humanoid body-part overrides (<see cref="BodyPartsCapability"/>, <see cref="VisualSlot.BodyHead"/>
+    /// through <see cref="VisualSlot.BodyFeet"/>) are available in this process. Any thread. Since 0.2.0-dev.33
+    /// (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    [AnyThread, CapabilityGuard(BodyPartsCapability)]
+    public static bool BodyPartsAvailable => VisualsRuntime.IsBodyPartsAvailable();
 
     /// <summary>True when held-weapon mesh glows (<see cref="HeldGlowCapability"/>) are available in this process.
     /// On a dedicated server this is true whenever <see cref="Visuals"/> can store and replicate glows to Kiln clients;

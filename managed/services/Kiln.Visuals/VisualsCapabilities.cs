@@ -14,6 +14,7 @@ internal static unsafe class VisualsCaps
     public const string Colors = Visuals.ColorsCapability;
     public const string HeldGlow = Visuals.HeldGlowCapability;
     public const string Body = Visuals.BodyCapability;
+    public const string BodyParts = Visuals.BodyPartsCapability;
     public const string BodyColors = Visuals.BodyColorsCapability;
     public const string HairColors = Visuals.HairColorsCapability;
 
@@ -32,6 +33,7 @@ internal static unsafe class VisualsCaps
         if (capability == Colors && VisualsRuntime.IsColorsAvailable()) return;
         if (capability == HeldGlow && HeldGlowOn) return;
         if (capability == Body && VisualsRuntime.IsBodyAvailable()) return;
+        if (capability == BodyParts && VisualsRuntime.IsBodyPartsAvailable()) return;
         throw ServiceCaps.Unavailable(capability);
     }
 
@@ -47,7 +49,7 @@ internal static unsafe class VisualsCaps
         var here = VisualsNative.T != null;
         if (!here)
         {
-            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyColors, HairColors,
+            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyParts, BodyColors, HairColors,
                 CreatureAttachments.ListCapability,
                 CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref");
         }

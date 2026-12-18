@@ -211,3 +211,54 @@
 [KILNX037]static Kiln.Appearance.GameLook(Kiln.EntityId character) -> Kiln.CharacterLook?
 [KILNX037]static Kiln.Appearance.Of(Kiln.EntityId character) -> Kiln.CharacterLook?
 [KILNX037]static Kiln.Appearance.Set(Kiln.EntityId character, Kiln.CharacterLook! look) -> bool
+[KILNX037]const Kiln.Visuals.BodyPartsCapability = "visuals.body_parts" -> string!
+[KILNX037]static Kiln.Visuals.BodyPartsAvailable.get -> bool
+[KILNX037]Kiln.VisualSlot.BodyHead = 13 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyEyeBrow = 14 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyNeck = 15 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyCollar = 16 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyChest = 17 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyWaist = 18 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyCrotch = 19 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyUpperArms = 20 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyLowerArms = 21 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyHands = 22 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyUpperLegs = 23 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyLowerLegs = 24 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.BodyFeet = 25 -> Kiln.VisualSlot
+[KILNX037]Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.Head = 0 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.Hair = 1 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.EyeBrow = 2 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.Beard = 3 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.Neck = 4 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.Collar = 5 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.Chest = 6 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.Waist = 7 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.Crotch = 8 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.UpperArms = 9 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.LowerArms = 10 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.Hands = 11 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.UpperLegs = 12 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.LowerLegs = 13 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.BodyPartSlot.Feet = 14 -> Kiln.BodyPartSlot
+[KILNX037]Kiln.CharacterLook.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
+[KILNX037]Kiln.CharacterLook.Parts.init -> void
+[KILNX037]Kiln.CharacterLook.Part(Kiln.BodyPartSlot slot) -> Kiln.LookItemRef?
+[KILNX037]Kiln.CharacterLook.WithPart(Kiln.BodyPartSlot slot, Kiln.LookItemRef item) -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterLook.WithoutPart(Kiln.BodyPartSlot slot) -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterLook.WithoutParts() -> Kiln.CharacterLook!
+[KILNX037]Kiln.BodyPartInfo
+[KILNX037]Kiln.BodyPartInfo.BlockKey.get -> string?
+[KILNX037]Kiln.BodyPartInfo.DebugName.get -> string!
+[KILNX037]Kiln.BodyPartInfo.DisplayName.get -> string!
+[KILNX037]Kiln.BodyPartInfo.Id.get -> Kiln.LookItemRef
+[KILNX037]Kiln.BodyPartInfo.IsMod.get -> bool
+[KILNX037]Kiln.BodyPartInfo.Number.get -> int
+[KILNX037]Kiln.BodyPartInfo.Part.get -> Kiln.BodyPartSlot
+[KILNX037]override Kiln.BodyPartInfo.ToString() -> string!
+[KILNX037]static Kiln.CharacterCatalog.AllParts.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPartInfo!>!
+[KILNX037]static Kiln.CharacterCatalog.Parts(Kiln.BodyPartSlot part) -> System.Collections.Generic.IReadOnlyList<Kiln.BodyPartInfo!>!
+[KILNX037]static Kiln.CharacterCatalog.Part(Kiln.LookItemRef id) -> Kiln.BodyPartInfo?
+[KILNX037]static Kiln.CharacterCatalog.FindPart(Kiln.BodyPartSlot part, string! name) -> Kiln.BodyPartInfo?
+[KILNX037]static Kiln.CharacterCatalog.FindPart(string! name) -> Kiln.BodyPartInfo?

@@ -48,11 +48,15 @@ public sealed class VisualsRuntimeTests : IDisposable
         public List<(ushort MessageId, byte[] Body)> BroadcastMessagesV2 { get; } = [];
         /// <summary>Format 3 frames (kiln:visuals3 peers: body slots).</summary>
         public List<(ushort MessageId, byte[] Body)> BroadcastMessagesV3 { get; } = [];
+        /// <summary>Format 4 frames (kiln:visuals4 peers: 13 extra body-part slots).</summary>
+        public List<(ushort MessageId, byte[] Body)> BroadcastMessagesV4 { get; } = [];
         public Dictionary<object, byte> PeerVersions { get; } = new();
         public bool V1Peers { get; set; } = true;
         public bool V2Peers { get; set; } = true;
         public bool V3Peers { get; set; }
+        public bool V4Peers { get; set; }
         public bool BodyAvailable { get; set; } = true;
+        public bool BodyPartsAvailable { get; set; } = true;
         public List<string> Logs { get; } = [];
 
         public int EntryCount => _entries.Count;
@@ -61,6 +65,7 @@ public sealed class VisualsRuntimeTests : IDisposable
         public byte PeerWireVersion(object peer) => PeerVersions.TryGetValue(peer, out var v) ? v : VisualsWire.FormatVersion;
         public bool HasReadyPeers(byte wireVersion) => wireVersion switch
         {
+            VisualsWire.FormatVersionV4 => V4Peers,
             VisualsWire.FormatVersionV3 => V3Peers,
             VisualsWire.FormatVersionV2 => V2Peers,
             _ => V1Peers,
@@ -73,6 +78,7 @@ public sealed class VisualsRuntimeTests : IDisposable
         public void BroadcastToReadyNonHostPeers(byte wireVersion, ushort messageId, ReadOnlySpan<byte> body) =>
             (wireVersion switch
             {
+                VisualsWire.FormatVersionV4 => BroadcastMessagesV4,
                 VisualsWire.FormatVersionV3 => BroadcastMessagesV3,
                 VisualsWire.FormatVersionV2 => BroadcastMessagesV2,
                 _ => BroadcastMessages,

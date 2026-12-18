@@ -51,7 +51,8 @@ public sealed unsafe class VisualsAbiTests
 
         Assert.Equal("kiln.visuals", VisualsNative.Service);
         Assert.Equal(1u, VisualsNative.Version);  // the minimum managed asks for: v1 cores still serve everything but colours
-        Assert.Equal(13, VisualsNative.SlotCount);
+        Assert.Equal(26, VisualsNative.SlotCount);
+        Assert.Equal(13, VisualsNative.V3SlotCount);
         Assert.Equal(8, VisualsNative.LegacySlotCount);
 
         static int EnumVal(string text, string name)
@@ -74,6 +75,21 @@ public sealed unsafe class VisualsAbiTests
         Assert.Equal((int)VisualSlot.Eyes, EnumVal(header, "KILN_VISUAL_EYES"));
         Assert.Equal((int)VisualSlot.Hair, EnumVal(header, "KILN_VISUAL_HAIR"));
         Assert.Equal((int)VisualSlot.Beard, EnumVal(header, "KILN_VISUAL_BEARD"));
+#pragma warning disable KILNX037 // experimental humanoid body-part slots
+        Assert.Equal((int)VisualSlot.BodyHead, EnumVal(header, "KILN_VISUAL_BODY_HEAD"));
+        Assert.Equal((int)VisualSlot.BodyEyeBrow, EnumVal(header, "KILN_VISUAL_BODY_EYEBROW"));
+        Assert.Equal((int)VisualSlot.BodyNeck, EnumVal(header, "KILN_VISUAL_BODY_NECK"));
+        Assert.Equal((int)VisualSlot.BodyCollar, EnumVal(header, "KILN_VISUAL_BODY_COLLAR"));
+        Assert.Equal((int)VisualSlot.BodyChest, EnumVal(header, "KILN_VISUAL_BODY_CHEST"));
+        Assert.Equal((int)VisualSlot.BodyWaist, EnumVal(header, "KILN_VISUAL_BODY_WAIST"));
+        Assert.Equal((int)VisualSlot.BodyCrotch, EnumVal(header, "KILN_VISUAL_BODY_CROTCH"));
+        Assert.Equal((int)VisualSlot.BodyUpperArms, EnumVal(header, "KILN_VISUAL_BODY_UPPER_ARMS"));
+        Assert.Equal((int)VisualSlot.BodyLowerArms, EnumVal(header, "KILN_VISUAL_BODY_LOWER_ARMS"));
+        Assert.Equal((int)VisualSlot.BodyHands, EnumVal(header, "KILN_VISUAL_BODY_HANDS"));
+        Assert.Equal((int)VisualSlot.BodyUpperLegs, EnumVal(header, "KILN_VISUAL_BODY_UPPER_LEGS"));
+        Assert.Equal((int)VisualSlot.BodyLowerLegs, EnumVal(header, "KILN_VISUAL_BODY_LOWER_LEGS"));
+        Assert.Equal((int)VisualSlot.BodyFeet, EnumVal(header, "KILN_VISUAL_BODY_FEET"));
+#pragma warning restore KILNX037
         Assert.Equal(VisualsNative.SlotCount, EnumVal(header, "KILN_VISUAL_SLOT_COUNT"));
 
         Assert.Equal((int)VisualsNative.ModeNone, EnumVal(header, "KILN_VISUAL_NONE"));

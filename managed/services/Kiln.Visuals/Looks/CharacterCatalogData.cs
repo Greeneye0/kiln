@@ -87,19 +87,24 @@ internal sealed class LookCatalogData
     internal CharacterPresetInfo[] Presets { get; private set; } = [];
     internal CharacterColorInfo[] AllColors { get; private set; } = [];
     internal VoicePackInfo[] Voices { get; private set; } = [];
+    internal BodyPartInfo[] GameParts { get; private set; } = [];
     internal bool FromGame { get; private set; }
     internal Dictionary<uint, CharacterPresetInfo> PresetById { get; } = [];
     internal Dictionary<uint, CharacterColorInfo> ColorById { get; } = [];
     internal Dictionary<uint, VoicePackInfo> VoiceById { get; } = [];
     internal Dictionary<uint, LookItemInfo> StyleById { get; } = [];
+    internal Dictionary<uint, BodyPartInfo> GamePartById { get; } = [];
     internal Dictionary<uint, string> StyleDebugNames { get; } = [];
+    internal Dictionary<uint, string> PartDebugNames { get; } = [];
     private readonly Dictionary<CharacterColorKind, CharacterColorInfo[]> _colors = [];
     private readonly Dictionary<LookItemKind, LookItemInfo[]> _styles = [];
+    private readonly Dictionary<BodyPartSlot, BodyPartInfo[]> _gameParts = [];
 
     internal IReadOnlyList<CharacterColorInfo> Colors(CharacterColorKind kind) => _colors.GetValueOrDefault(kind) ?? [];
     internal IReadOnlyList<LookItemInfo> Styles(LookItemKind kind) => _styles.GetValueOrDefault(kind) ?? [];
+    internal IReadOnlyList<BodyPartInfo> GamePartsFor(BodyPartSlot slot) => _gameParts.GetValueOrDefault(slot) ?? [];
 
-    internal static LookCatalogData From(LookRows rows, bool fromGame)
+    internal static LookCatalogData From(LookRows rows, bool fromGame, string? partsText = null)
     {
         var presets = new List<CharacterPresetInfo>();
         var colors = new List<CharacterColorInfo>();
@@ -148,8 +153,69 @@ internal sealed class LookCatalogData
         d.Presets = presets.Where(p => p.Offered).OrderBy(p => p.Number).Concat(presets.Where(p => !p.Offered)).ToArray();
         d.AllColors = [.. colors];
         d.Voices = voices.OrderBy(v => v.Number == 0 ? int.MaxValue : v.Number).ToArray();
+        BuildGameParts(d, partsText);
         d.FromGame = fromGame;
         return d;
+    }
+
+    private static void BuildGameParts(LookCatalogData d, string? partsText)
+    {
+        var bySlot = new Dictionary<BodyPartSlot, List<BodyPartInfo>>();
+        foreach (var slot in Enum.GetValues<BodyPartSlot>()) bySlot[slot] = [];
+
+        foreach (var (kind, slot) in new[] { (LookItemKind.Hair, BodyPartSlot.Hair), (LookItemKind.Beard, BodyPartSlot.Beard) })
+        {
+            var n = 0;
+            foreach (var s in d._styles[kind])
+            {
+                if (s.Id.IsNone) continue;
+                var dbg = d.StyleDebugNames.GetValueOrDefault(s.Id.Value) ?? "";
+                var bp = new BodyPartInfo(s.Id, slot, ++n, isMod: false, blockKey: null, debugName: dbg, displayName: null);
+                if (d.GamePartById.TryAdd(s.Id.Value, bp))
+                {
+                    bySlot[slot].Add(bp);
+                    if (dbg.Length > 0) d.PartDebugNames.TryAdd(s.Id.Value, dbg);
+                }
+            }
+        }
+
+        if (!string.IsNullOrEmpty(partsText))
+        {
+            foreach (var raw in partsText.Split('\n'))
+            {
+                var line = raw.TrimEnd('\r');
+                if (line.Length == 0 || line[0] == '#') continue;
+                var f = line.Split('\t');
+                if (f.Length < 4
+                    || !TryParsePartSlot(f[0], out var slot)
+                    || !int.TryParse(f[1], NumberStyles.None, CultureInfo.InvariantCulture, out var num)
+                    || !uint.TryParse(f[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var id)
+                    || id == 0) continue;
+                var dbg = f[3] == "-" ? "" : f[3];
+                var bp = new BodyPartInfo(new(id), slot, num, isMod: false, blockKey: null, debugName: dbg, displayName: null);
+                if (d.GamePartById.TryAdd(id, bp))
+                {
+                    bySlot[slot].Add(bp);
+                    if (dbg.Length > 0) d.PartDebugNames.TryAdd(id, dbg);
+                }
+            }
+        }
+
+        var all = new List<BodyPartInfo>();
+        foreach (var slot in Enum.GetValues<BodyPartSlot>())
+        {
+            var ordered = bySlot[slot].OrderBy(p => p.Number == 0 ? int.MaxValue : p.Number).ToArray();
+            d._gameParts[slot] = ordered;
+            all.AddRange(ordered);
+        }
+        d.GameParts = [.. all];
+    }
+
+    internal static bool TryParsePartSlot(string name, out BodyPartSlot slot)
+    {
+        if (Enum.TryParse(name.Trim(), ignoreCase: true, out slot) && Enum.IsDefined(slot)) return true;
+        slot = default;
+        return false;
     }
 
     private LookCatalogData() { }

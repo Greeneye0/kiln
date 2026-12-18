@@ -112,3 +112,53 @@ def write(rows, path, build_id="", svn=""):
     for r in rows:
         counts[r[0]] = counts.get(r[0], 0) + 1
     return {"rows": len(rows), "kinds": counts, "out": str(path)}
+
+
+_BODY_PART_SLOTS = (
+    ("head", "BodyPart_Head"),
+    ("eyebrow", "BodyPart_EyeBrow"),
+    ("neck", "BodyPart_Neck"),
+    ("collar", "BodyPart_Collar"),
+    ("chest", "BodyPart_Chest"),
+    ("waist", "BodyPart_Waist"),
+    ("crotch", "BodyPart_Crotch"),
+    ("upperarms", "BodyPart_UpperArms"),
+    ("lowerarms", "BodyPart_LowerArms"),
+    ("hands", "BodyPart_Hands"),
+    ("upperlegs", "BodyPart_UpperLegs"),
+    ("lowerlegs", "BodyPart_LowerLegs"),
+    ("feet", "BodyPart_Feet"),
+)
+
+
+def build_parts(kfc, types):
+    """[(part, number, id, debugName)] for non-Dummy VC_Body_* items in keen::ItemInfo (char-3-parts)."""
+    dec = Decoder(types)
+    th = fnv1a32(b"keen::ItemInfo")
+    slot_map = {equip: part for part, equip in _BODY_PART_SLOTS}
+    by_part = {part: [] for part, _ in _BODY_PART_SLOTS}
+    for key in kfc.resources_of_type(th):
+        item = dec.decode("keen::ItemInfo", kfc.read(key))
+        dbg = (item.get("debugName") or "").replace("\t", " ")
+        if not dbg.startswith("VC_Body_") or "Dummy" in dbg:
+            continue
+        equip = (item.get("equipment") or {}).get("slot")
+        part = slot_map.get(str(equip))
+        if part is not None:
+            by_part[part].append((guid_id(str(key.guid)), dbg))
+    rows = []
+    for part, _ in _BODY_PART_SLOTS:
+        ordered = sorted(by_part[part], key=lambda x: (0 if x[1].endswith("_01") else 1, x[1]))
+        for n, (item_id, dbg) in enumerate(ordered, 1):
+            rows.append((part, n, item_id, dbg))
+    return rows
+
+
+def write_parts(rows, path, build_id="", svn=""):
+    client = f"client {build_id}, " if build_id else ""
+    lines = ["# part\tnumber\tid\tdebugName  (game humanoid body part items from keen::ItemInfo VC_Body_*; non-Dummy; "
+             f"{client}svn={svn}; tools/kfc/kfc/characterlooks.py)"]
+    for part, n, i, dbg in rows:
+        lines.append("\t".join([part, str(n), f"{i:08x}", dbg]))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {"rows": len(rows), "out": str(path)}
