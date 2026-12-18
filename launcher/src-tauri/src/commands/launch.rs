@@ -110,9 +110,8 @@ impl Tally {
             return Counted::No;
         }
         self.errors = self.errors.saturating_add(1);
-        let text = kept(line);
         if self.first.len() < 5 {
-            self.first.push(text.clone());
+            self.first.push(kept(line));
         }
         let key = group_key(&String::from_utf8_lossy(line));
         if let Some(&i) = self.index.get(&key) {
@@ -124,7 +123,7 @@ impl Tally {
             return Counted::Ungrouped;
         }
         self.index.insert(key.clone(), self.groups.len());
-        self.groups.push(LogGroup { key, text, count: 1, line: self.lines });
+        self.groups.push(LogGroup { key, text: kept(line), count: 1, line: self.lines });
         Counted::Group(self.groups.len() - 1)
     }
 
@@ -164,10 +163,11 @@ fn kept(line: &[u8]) -> String {
     String::from_utf8_lossy(line).trim_end().chars().take(LINE_CHARS).collect()
 }
 
-/// Whether a kiln.log line starts an entry of its own (`[I ...]`, `[W]`, `[E 12:00:01.250]`): the lines after an error
-/// that do not (a stack trace, a message over several lines) are that error's.
+/// Whether a kiln.log line starts an entry of its own: one of Kiln's levels (`E`, `W`, `I`, `D`, `T`: native/core
+/// log.cpp) with its time (`[E 12:00:01.250] `) or alone (`[W] `). The lines after an error that do not (a stack trace,
+/// a message over several lines) are that error's, `[0x7ff6a1b2]`, `[Kiln.Host]` or `[A] ...` at their start too.
 fn starts_entry(line: &[u8]) -> bool {
-    matches!(line, [b'[', l, b' ' | b']', ..] if l.is_ascii_uppercase())
+    matches!(line, [b'[', b'E' | b'W' | b'I' | b'D' | b'T', b']', ..] | [b'[', b'E' | b'W' | b'I' | b'D' | b'T', b' ', b'0'..=b'9', ..])
 }
 
 /// What an error line says, the same for each time it is said (kiln#344): without its `[E hh:mm:ss.fff] ` prefix, with
@@ -316,7 +316,8 @@ pub struct HealthLog {
     pub log: LogErrors,
     /// The error lines of the groups, in file order: at most [`HEALTH_ENTRIES`] per group.
     pub entries: Vec<HealthLogEntry>,
-    /// Some lines were left out: a group's entries past [`HEALTH_ENTRIES`], or an entry's lines past [`HEALTH_MORE`].
+    /// Some lines were left out: a group's entries past [`HEALTH_ENTRIES`], an entry's lines past [`HEALTH_MORE`], or
+    /// lines under entries past [`HEALTH_MORE_TOTAL`] in all.
     pub truncated: bool,
 }
 
@@ -338,6 +339,9 @@ pub struct HealthLogEntry {
 const HEALTH_ENTRIES: usize = 20;
 /// At most this many lines under one entry are sent.
 const HEALTH_MORE: usize = 40;
+/// At most this many lines under entries are sent in all (64 groups of 20 entries with 40 lines each would be 51,200):
+/// the answer and the view stay small whatever kiln.log holds; the earlier entries keep theirs.
+const HEALTH_MORE_TOTAL: usize = 4000;
 
 /// kiln.log's error lines read whole when it is the log of the run that wrote `boot` (None in the same cases as
 /// [`log_errors`]): its errors counted as `launch_state` counts them (whole lines only), and each group's lines with the
@@ -356,6 +360,7 @@ fn health_log(game: &Path, boot: &kiln_manage::state::BootJson) -> Option<Health
     let mut per_group: Vec<usize> = Vec::new();
     // the entry the next lines without an entry of their own belong to
     let mut open: Option<usize> = None;
+    let mut more_total = 0usize;
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -381,8 +386,9 @@ fn health_log(game: &Path, boot: &kiln_manage::state::BootJson) -> Option<Health
             Counted::No => {
                 if let Some(i) = open {
                     let e = &mut out.entries[i];
-                    if e.more.len() < HEALTH_MORE {
+                    if e.more.len() < HEALTH_MORE && more_total < HEALTH_MORE_TOTAL {
                         e.more.push(kept(text));
+                        more_total += 1;
                     } else {
                         out.truncated = true;
                     }
@@ -1086,6 +1092,51 @@ mod tests {
         // a new start died before writing boot.json: kiln.prev.log is newer than boot.json
         put(&logs.join("kiln.prev.log"), &small, t0 + Duration::from_secs(120));
         assert!(health_log(&game, &boot).is_none() && log_errors(&game, &boot).is_none());
+        let _ = std::fs::remove_dir_all(&game);
+    }
+
+    /// (kiln#344) Only Kiln's own entries (`[E 12:00:01.000] `, `[W] `: its five levels) end an error's stack trace; a
+    /// trace's own `[0x7ff...]`, `[Kiln.Host]` or `[A] ...` lines stay under it. The lines under entries are capped in all.
+    #[test]
+    fn stack_traces_end_at_kilns_own_entries_and_are_capped_in_all() {
+        for (line, entry) in [
+            ("[E 02:00:01.000] [kiln] x", true), ("[W 02:00:01.000] [kiln] x", true), ("[I] [kiln] x", true), ("[D 02:00:01.000] x", true),
+            ("[T 02:00:01.000] x", true), ("[E]", true), ("[0x7ff6a1b2] kiln-core.dll+0x1234", false), ("[Kiln.Host] at Load()", false),
+            ("[A] inner", false), ("[E x] not a time", false), ("[e 02:00:01.000] x", false), ("   at A()", false), ("", false), ("[", false),
+        ] {
+            assert_eq!(starts_entry(line.as_bytes()), entry, "{line:?}");
+        }
+        let game = std::env::temp_dir().join(format!("kl-healthtrace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&game);
+        let t0 = SystemTime::now() - Duration::from_secs(600);
+        let boot: kiln_manage::state::BootJson = serde_json::from_str(
+            r#"{"format":1,"kiln":"0.2.0-dev","pid":384,"written":"2026-11-06T07:00:02Z","side":"client","hooks":true,"profile":{"mode":"active"}}"#,
+        )
+        .unwrap();
+        put(&game.join("kiln/state/boot.json"), "{}", t0 + Duration::from_secs(60));
+        let mut text = String::from("[I 02:00:00.000] [kiln] Kiln 0.2.0-dev starting (pid 384)\n");
+        text.push_str("[E 02:00:01.000] [kiln] native fault in Tick\n[0x7ff6a1b2] kiln-core.dll+0x1234\n[Kiln.Host] at Load()\n[A] inner\n");
+        text.push_str("[W 02:00:01.500] [kiln] after\n[0x1] not the error's\n");
+        put(&game.join("kiln/logs/kiln.log"), &text, t0 + Duration::from_secs(70));
+        let h = health_log(&game, &boot).unwrap();
+        assert_eq!(h.entries.len(), 1);
+        assert_eq!(h.entries[0].more, ["[0x7ff6a1b2] kiln-core.dll+0x1234", "[Kiln.Host] at Load()", "[A] inner"]);
+        assert!(!h.truncated);
+        // six kinds, 20 times each, 40 lines under each: 4,800 lines, of which 4,000 are sent, the earlier entries' first
+        let mut text = String::from("[I 02:00:00.000] [kiln] Kiln 0.2.0-dev starting (pid 384)\n");
+        for i in 0..120 {
+            text.push_str(&format!("[E 02:00:01.000] [kiln] kind {} broke\n", ["a", "b", "c", "d", "e", "f"][i % 6]));
+            for j in 0..40 {
+                text.push_str(&format!("   at F{j}()\n"));
+            }
+        }
+        put(&game.join("kiln/logs/kiln.log"), &text, t0 + Duration::from_secs(80));
+        let h = health_log(&game, &boot).unwrap();
+        assert_eq!((h.log.errors, h.entries.len()), (120, 120));
+        assert_eq!(h.entries.iter().map(|e| e.more.len()).sum::<usize>(), HEALTH_MORE_TOTAL);
+        assert_eq!(h.entries[0].more.len(), HEALTH_MORE);
+        assert!(h.entries[119].more.is_empty());
+        assert!(h.truncated);
         let _ = std::fs::remove_dir_all(&game);
     }
 }

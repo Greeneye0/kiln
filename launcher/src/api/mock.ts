@@ -1680,7 +1680,7 @@ function mockHealthLog(lines: string[]): HealthLog {
       g.count++;
       open = { line: i + 1, key, text: text.slice(0, 300), more: [] };
       if (entries.filter((e) => e.key === key).length < 20) entries.push(open); else open = null;
-    } else if (/^\[[A-Z][ \]]/.test(text)) open = null;
+    } else if (/^\[[EWIDT](?:\]| \d)/.test(text)) open = null;
     else if (open && open.more.length < 40) open.more.push(text.slice(0, 300));
   });
   return { log, entries, truncated: false };

@@ -1,14 +1,14 @@
 // Mod Health (kiln#344): the issues behind Play's count, as one list for Play (Hearth Dusk's "N issues", Classic's
 // Last boot) and the Logs page's Mod Health view (pages/logs/ModHealthView.tsx), so both always say the same number and
-// show the same things. Pure: what launch_state (and launch_health_log's fresher kiln.log count) said, and the mod list.
+// show the same things. Pure: what launch_state said (the one answer both read) and the mod list.
 //
 // With a boot.json, an issue is: each mod or DLL that failed at that start (`launch_state.failed`, the same list as the
 // Play page's notice: Kiln mods, native mods, Kiln plugins, chain.ini lines, Greeneye and the other engines' mods), with
 // the kiln.log lines that name it (a failed Kiln mod's "[E] ... mod <id> ... not loaded: <reason>" line is that mod's,
-// not one more issue); each boot.json error no kiln.log line says; each other kind of kiln.log error line (its repeats
-// are one issue, "logged N times"); the error lines past the 64 kinds kiln.log's count keeps; and, when native.json is of
-// another start, boot.json's count of native mods that failed. Without any of those: the mods that are on and will not
-// run in this game (the mod list's own word), as before.
+// not one more issue); each boot.json error no kiln.log line or failure says; each other kind of kiln.log error line
+// (its repeats are one issue, "logged N times"); the error lines past the 64 kinds kiln.log's count keeps; and, when
+// native.json is of another start, boot.json's count of native mods that failed. Without any of those: the mods that are
+// on and will not run in this game (the mod list's own word), as before.
 import type { BootState, LogGroup, StartFailure } from "../api/commands";
 import { t } from "../i18n";
 import { causeLine } from "./startFailures";
@@ -56,6 +56,8 @@ export interface HealthRow {
 /** A failure's own reason is looked for in kiln.log's lines only when it says this much: "failed", "missing" (a chain
  *  line's status) or "did not start" would be found in lines about anything. */
 const SPECIFIC_REASON = 16;
+/** boot.json's error for the native mods that failed (native/core boot.cpp): the native failures say each of them. */
+const NATIVE_COUNT = /^\d+ native mod\(s\) failed \(state\/native\.json\)$/;
 /** Characters of an id (Kiln's mod ids: [a-z0-9][a-z0-9._-]*). */
 const ID_CHAR = /[a-z0-9_-]/;
 
@@ -134,10 +136,12 @@ function startIssues(st: BootState | null | undefined, rows: readonly HealthRow[
     out.push({ key: "native", kind: "native", title: t("play.problems.nativeFailed", { count: natives }), detail: t("logs.health.nativeOther"),
       source: "start", times: 0, logKeys: [], tone: "err", count: natives });
   }
-  // boot.json's errors that no kiln.log line and no failure says (kiln.log is another start's, or Kiln logged none)
+  // boot.json's errors that no kiln.log line and no failure says (kiln.log is another start's, or Kiln logged none);
+  // its "N native mod(s) failed (state/native.json)" (native/core boot.cpp) is the native mods above, not one more
+  const nativeSaid = natives > 0 || failed.some((f) => f.source === "native");
   (boot.errors ?? []).forEach((e, i) => {
     const text = e.trim();
-    if (!text) return;
+    if (!text || (nativeSaid && NATIVE_COUNT.test(text))) return;
     const said = text.slice(0, 200);
     if (groups.some((g) => g.text.includes(said)) || failed.some((f) => namesIt(f, text) || hasReason(f, text))) return;
     out.push({ key: `boot:${i}`, kind: "boot", title: text, detail: text, source: "start", times: 0, logKeys: [], tone: "err" });

@@ -134,6 +134,24 @@ test("Classic's words name each kind: mods, native mods, then errors", () => {
   expect(healthIssues(state({ boot: { ...boot, native: { loaded: 0, failed: 1, pending: 0 } } as BootJson, failed: [native] }), rows).map((i) => i.kind)).toEqual(["failed"]);
 });
 
+test("boot.json's own count of failed native mods is those mods, not one more error", () => {
+  // native/core boot.cpp writes "N native mod(s) failed (state/native.json)" into boot.json's errors
+  const native: StartFailure = { id: "fps-unlock", source: "native", sourceName: "native", reason: "LoadLibrary failed (126)", cause: "error" };
+  const line = "[E 12:00:01.000] [kiln] native mod fps-unlock 1.0.0 failed: LoadLibrary failed (126)";
+  const errors = ["1 native mod(s) failed (state/native.json)"];
+  // native.json of this start: the mod, with its kiln.log line
+  const named = healthIssues(state({ boot: { ...boot, errors, native: { loaded: 0, failed: 1, pending: 0 } } as BootJson, failed: [native], log: log([group(line)]) }), rows);
+  expect(named.map((i) => [i.kind, i.times])).toEqual([["failed", 1]]);
+  expect(lastBootText(named, true)).toBe("1 native mod failed");
+  // native.json of another start: boot.json's count stands for them, once
+  const counted = healthIssues(state({ boot: { ...boot, errors: ["2 native mod(s) failed (state/native.json)"], native: { loaded: 0, failed: 2, pending: 0 } } as BootJson }), rows);
+  expect(counted.map((i) => i.kind)).toEqual(["native"]);
+  expect(lastBootText(counted, false)).toBe("2 native mods failed");
+  // a boot.json without its native counts (older runtime) and no native failure: the error is all there is
+  const alone = healthIssues(state({ boot: { ...boot, errors } as BootJson }), rows);
+  expect(alone.map((i) => [i.kind, i.title])).toEqual([["boot", errors[0]]]);
+});
+
 test("a DLL's file name and `mod <id>` are found whole only", () => {
   const short: StartFailure = { id: "find", name: "Find", source: "kiln", sourceName: "Kiln", reason: "failed", cause: "error" };
   // "mod find" inside "mod finder" or "mod find-more" is another mod's

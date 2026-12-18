@@ -1347,7 +1347,8 @@ export interface HealthLog {
   log: LogErrors;
   /** The groups' error lines in file order, at most 20 per group. */
   entries: HealthLogEntry[];
-  /** Some lines were left out: a group's lines past 20, or an entry's lines past 40. */
+  /** Some lines were left out: a group's lines past 20, an entry's lines past 40, or lines under entries past 4,000 in
+   *  all. */
   truncated: boolean;
 }
 /** One error line of kiln.log (`HealthLog.entries`). */
@@ -1358,7 +1359,8 @@ export interface HealthLogEntry {
   key: string;
   /** The line as written (300 characters at most). */
   text: string;
-  /** The lines under it that start no entry of their own (a stack trace), at most 40. */
+  /** The lines under it that start no Kiln entry of their own (`[E 12:00:01.250] `, `[W] `: a stack trace, its
+   *  `[0x7ff...]` lines too), at most 40. */
   more: string[];
 }
 /** One mod or DLL that did not start (`launch_state.failed`). */
