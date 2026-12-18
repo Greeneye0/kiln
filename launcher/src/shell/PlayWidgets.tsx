@@ -1,0 +1,322 @@
+// (0.2.0-dev.33.17, owner request) Play's widget slot above the arch: a small carousel the live status feed drives
+// (status_feed.rs `widgets`), so its slides change without a launcher update. Data only, never remote code: `news` (the
+// latest release on the player's channel, "What's new" to its notes), `lastPlayed` (the world played last and the server
+// joined last, from this PC), `card` (plain text and at most one https link, opened in the system browser). Without a
+// `widgets` key, offline or before the first fetch: news, then last played (api/statusFeed.ts DEFAULT_WIDGET_SLIDES).
+//
+// Layout: absolute at the top of Play's card, never in the hearth's flow, so it can't shrink, move or cover the arch.
+// It shows only where the card has room above the arch's crown (measured: full with its line of text, compact without,
+// else not at all) and every slide has the same fixed height, so changing slides shifts nothing. One slide at a time;
+// it turns every `rotateSeconds` while motion is allowed (ui/motion.ts: not under reduced motion, not while a game runs or
+// the window is in the background), pauses on hover and focus, and its dots (arrow keys too) pick a slide.
+import { useQuery } from "@tanstack/react-query";
+import { ExternalLink } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useNavigate } from "react-router-dom";
+import * as api from "../api/commands";
+import type { LastServer, LogicalSaveSlot, ReleaseEntry, WidgetSlide } from "../api/commands";
+import { qk, useAppInfo, useDistribution, useSettings, useWindowActive } from "../api/hooks";
+import {
+  channelFeedEntry,
+  currentBuildVersion,
+  isSafeHttpsUrl,
+  nextWidgetChangeMs,
+  resolveWidgets,
+  useStatusFeedSnapshot,
+} from "../api/statusFeed";
+import { useUpdate } from "../api/update";
+import { useT } from "../i18n";
+import { fmtAgo } from "../ui";
+import { motionAllowed } from "../ui/motion";
+import "./playWidgets.css";
+
+/** Fixed slide heights (playWidgets.css) and the room each needs above the arch: its top inset, itself, a gap. */
+export const WIDGET_SIZES = { full: 96, compact: 54 } as const;
+const TOP = 14;
+const GAP = 8;
+export type WidgetSize = "full" | "compact" | "none";
+
+/** Which size fits `room` px between the card's top and the arch's crown. */
+export function widgetSizeFor(room: number): WidgetSize {
+  if (room >= TOP + WIDGET_SIZES.full + GAP) return "full";
+  if (room >= TOP + WIDGET_SIZES.compact + GAP) return "compact";
+  return "none";
+}
+
+/** The world played last (newest world slot) and the server joined last when it was someone else's (not this game's
+ *  own hosted world, not a refused join). */
+export function lastPlayedFrom(slots: readonly LogicalSaveSlot[] | null | undefined, server: LastServer | null | undefined) {
+  let world: LogicalSaveSlot | null = null;
+  for (const s of slots ?? []) {
+    if (s.kind !== "world" || !Number.isFinite(Date.parse(s.modified))) continue;
+    if (!world || Date.parse(s.modified) > Date.parse(world.modified)) world = s;
+  }
+  const joined = server && server.outcome !== "rejected" && !server.hosted && Number.isFinite(Date.parse(server.written))
+    && (server.server.name?.trim() || server.server.address?.trim()) ? server : null;
+  return { world, server: joined };
+}
+
+type Shown =
+  | { slide: WidgetSlide; kind: "news"; entry: ReleaseEntry }
+  | { slide: WidgetSlide; kind: "lastPlayed"; world: LogicalSaveSlot | null; server: LastServer | null }
+  | { slide: WidgetSlide; kind: "card" };
+
+/** The feed's channel, distribution and version for this launcher (the same as the live notices' LiveNoticeDock). */
+function useTargetContext(nowMs: number) {
+  const info = useAppInfo();
+  const settings = useSettings();
+  const distribution = useDistribution();
+  const update = useUpdate();
+  const snapshot = useStatusFeedSnapshot();
+  const version = currentBuildVersion(info.data?.version, distribution === "direct" ? update?.beta : null);
+  const fromSetting = distribution === "direct" ? settings.data?.updateChannel : null;
+  const channel = (fromSetting === "stable" || fromSetting === "dev" || fromSetting === "beta" ? fromSetting : null)
+    ?? snapshot?.effectiveChannel ?? (version.includes("-") ? "dev" : "stable");
+  return { snapshot, ctx: { nowMs, channel, distribution, version } };
+}
+
+export function PlayWidgets({ gameId }: { gameId: string }) {
+  const t = useT();
+  const nav = useNavigate();
+  const rootRef = useRef<HTMLElement>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const { snapshot, ctx } = useTargetContext(nowMs);
+  const resolved = useMemo(() => resolveWidgets(snapshot?.feed, ctx), [snapshot, ctx.nowMs, ctx.channel, ctx.distribution, ctx.version]);
+  const wantsLast = resolved.slides.some((s) => s.type === "lastPlayed");
+  const slots = useQuery({ queryKey: qk.saveSlots(gameId), queryFn: () => api.savesSlots(gameId), enabled: wantsLast, staleTime: 60_000, retry: false });
+  const server = useQuery({ queryKey: qk.lastServer(gameId), queryFn: () => api.lastServerGet(gameId), enabled: wantsLast, staleTime: 60_000, retry: false });
+  const last = useMemo(() => lastPlayedFrom(slots.data, server.data), [slots.data, server.data]);
+
+  // a slide's start or end while the launcher stays open, and "2 h ago" ageing: a fresh look each minute (and at the
+  // next date the feed names), only while the window is in front
+  const windowActive = useWindowActive((s) => s.active);
+  useEffect(() => {
+    if (!windowActive) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 60_000);
+    const next = nextWidgetChangeMs(snapshot?.feed, Date.now());
+    const soon = next !== null && next - Date.now() < 60_000 ? setTimeout(() => setNowMs(Date.now()), next - Date.now() + 50) : undefined;
+    return () => { clearInterval(id); if (soon) clearTimeout(soon); };
+  }, [windowActive, snapshot]);
+
+  // each slide that has something to say, in order (news without a release on this channel, last played without a world
+  // or a server, hide themselves)
+  const shown = useMemo<Shown[]>(() => {
+    const out: Shown[] = [];
+    for (const slide of resolved.slides) {
+      if (slide.type === "news") {
+        const entry = channelFeedEntry(snapshot, ctx.channel);
+        if (entry?.version) out.push({ slide, kind: "news", entry });
+      } else if (slide.type === "lastPlayed") {
+        if (last.world || last.server) out.push({ slide, kind: "lastPlayed", world: last.world, server: last.server });
+      } else if (slide.type === "card" && slide.title?.trim()) {
+        out.push({ slide, kind: "card" });
+      }
+    }
+    return out;
+  }, [resolved.slides, snapshot, ctx.channel, last]);
+
+  const size = useFitSize(rootRef, shown.length > 0);
+  const [at, setAt] = useState(0);
+  const index = shown.length ? at % shown.length : 0;
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const paused = hover || focus;
+  const rotating = shown.length > 1 && size !== "none" && !paused;
+
+  // keep the same slide when the list changes under it (a slide that ends, the feed's next poll)
+  const currentId = shown[index]?.slide.id;
+  const lastId = useRef<string | undefined>(currentId);
+  useEffect(() => {
+    if (lastId.current && currentId !== lastId.current) {
+      const keep = shown.findIndex((s) => s.slide.id === lastId.current);
+      if (keep >= 0) { setAt(keep); return; }
+    }
+    lastId.current = currentId;
+  }, [shown, currentId]);
+
+  useEffect(() => {
+    if (!rotating) return;
+    const id = setInterval(() => {
+      if (!motionAllowed(rootRef.current)) return;
+      setAt((i) => {
+        const next = (i + 1) % shown.length;
+        lastId.current = shown[next]?.slide.id;
+        return next;
+      });
+    }, resolved.rotateSeconds * 1000);
+    return () => clearInterval(id);
+  }, [rotating, shown, resolved.rotateSeconds]);
+
+  const dotsRef = useRef<HTMLDivElement>(null);
+  const go = (i: number, focusDot = false) => {
+    const n = (i + shown.length) % shown.length;
+    lastId.current = shown[n]?.slide.id;
+    setAt(n);
+    if (focusDot) dotsRef.current?.querySelectorAll<HTMLButtonElement>("button")[n]?.focus();
+  };
+  const onKey = (e: ReactKeyboardEvent) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      go(index + (e.key === "ArrowRight" ? 1 : -1), true);
+    }
+  };
+
+  const baseId = useId();
+  if (!shown.length) return null;
+  const open = (url: string | null | undefined) => {
+    if (isSafeHttpsUrl(url)) void api.appOpenUrl(url).catch(() => {});
+  };
+
+  return (
+    <section
+      ref={rootRef}
+      className="k-pw"
+      data-size={size}
+      data-testid="play-widgets"
+      hidden={size === "none"}
+      aria-roledescription={t("playWidgets.roledescription")}
+      aria-label={t("playWidgets.label")}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setFocus(true)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocus(false); }}
+    >
+      {/* polite only while it stands still: a turning carousel never talks over the page (APG carousel) */}
+      <div className="k-pw-track" aria-live={rotating ? "off" : "polite"} aria-atomic="false">
+        {shown.map((s, i) => (
+          <div
+            key={s.slide.id}
+            id={`${baseId}-${i}`}
+            className="k-pw-slide"
+            role="group"
+            aria-roledescription={t("playWidgets.slide")}
+            aria-label={t("playWidgets.position", { n: i + 1, total: shown.length })}
+            aria-hidden={i !== index || undefined}
+            data-on={i === index || undefined}
+            data-kind={s.kind}
+            data-testid={`play-widget-${s.kind}`}
+          >
+            {s.kind === "news" ? (
+              <SlideBody
+                kicker={t("playWidgets.news.kicker")}
+                title={t("playWidgets.news.title", { version: s.entry.version })}
+                body={s.entry.headline?.trim() || s.entry.summary?.trim() || null}
+                action={isSafeHttpsUrl(s.entry.notesUrl) ? { label: t("playWidgets.news.whatsNew"), external: true, run: () => open(s.entry.notesUrl) } : null}
+              />
+            ) : s.kind === "lastPlayed" ? (
+              <SlideBody
+                kicker={t("playWidgets.last.kicker")}
+                title={s.world ? worldName(s.world, t) : serverName(s.server!)}
+                body={lastLine(s.world, s.server, t, nowMs)}
+                action={s.world ? { label: t("playWidgets.last.saves"), run: () => nav("/saves") } : null}
+              />
+            ) : (
+              <SlideBody
+                kicker={s.slide.kicker?.trim() || null}
+                title={s.slide.title!.trim()}
+                body={s.slide.body?.trim() || null}
+                action={s.slide.actionLabel?.trim() && isSafeHttpsUrl(s.slide.actionUrl)
+                  ? { label: s.slide.actionLabel.trim(), external: true, run: () => open(s.slide.actionUrl) }
+                  : null}
+              />
+            )}
+          </div>
+        ))}
+      </div>
+      {shown.length > 1 && (
+        <div className="k-pw-dots" ref={dotsRef} role="group" aria-label={t("playWidgets.pick")} onKeyDown={onKey}>
+          {shown.map((s, i) => (
+            <button
+              key={s.slide.id}
+              type="button"
+              className="k-pw-dot"
+              aria-label={t("playWidgets.show", { n: i + 1, total: shown.length })}
+              aria-controls={`${baseId}-${i}`}
+              aria-current={i === index || undefined}
+              tabIndex={i === index ? 0 : -1}
+              onClick={() => go(i)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SlideBody({ kicker, title, body, action }: {
+  kicker: string | null;
+  title: string;
+  body: ReactNode | null;
+  action: { label: string; run: () => void; external?: boolean } | null;
+}) {
+  return (
+    <>
+      {kicker && <p className="k-pw-kicker">{kicker}</p>}
+      <div className="k-pw-head">
+        <p className="k-pw-title" title={title}>{title}</p>
+        {action && (
+          <button type="button" className="k-pw-action" onClick={action.run}>
+            <span>{action.label}</span>
+            {action.external && <ExternalLink size={12} aria-hidden />}
+          </button>
+        )}
+      </div>
+      {body && <p className="k-pw-body">{body}</p>}
+    </>
+  );
+}
+
+type TFn = ReturnType<typeof useT>;
+
+function worldName(w: LogicalSaveSlot, t: TFn): string {
+  const name = w.displayName?.trim();
+  if (name) return name;
+  return typeof w.slotIndex === "number" ? t("playWidgets.last.world", { n: w.slotIndex + 1 }) : w.primaryFile;
+}
+
+function serverName(s: LastServer): string {
+  return s.server.name?.trim() || s.server.address?.trim() || "";
+}
+
+/** "Played 2 h ago · Joined Ember Isles yesterday" (whichever the slide knows). */
+function lastLine(world: LogicalSaveSlot | null, server: LastServer | null, t: TFn, nowMs: number): string {
+  const parts: string[] = [];
+  if (world) parts.push(t("playWidgets.last.played", { ago: fmtAgo(world.modified, nowMs) }));
+  if (server) {
+    parts.push(world
+      ? t("playWidgets.last.joinedServer", { server: serverName(server), ago: fmtAgo(server.written, nowMs) })
+      : t("playWidgets.last.joined", { ago: fmtAgo(server.written, nowMs) }));
+  }
+  return parts.join(" · ");
+}
+
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+/** The size that fits between Play's card top and the arch's crown (and a game picker over it), measured on every
+ *  change of the card, the hearth or the arch. */
+function useFitSize(rootRef: RefObject<HTMLElement>, active: boolean): WidgetSize {
+  const [size, setSize] = useState<WidgetSize>("none");
+  useIsoLayoutEffect(() => {
+    if (!active) return;
+    const el = rootRef.current;
+    const card = el?.parentElement;
+    if (!el || !card) return;
+    const measure = () => {
+      const top = card.getBoundingClientRect().top;
+      const marks = [...card.querySelectorAll<HTMLElement>(".k-d6-arch, .k-d6-install-pick")]
+        .map((m) => m.getBoundingClientRect())
+        .filter((r) => r.height > 0)
+        .map((r) => r.top);
+      // no arch drawn (yet): nothing to stand above, so the slot waits
+      setSize(marks.length ? widgetSizeFor(Math.min(...marks) - top) : "none");
+    };
+    measure();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    ro?.observe(card);
+    card.querySelectorAll(".k-d6-hero, .k-d6-arch").forEach((n) => ro?.observe(n));
+    window.addEventListener("resize", measure);
+    return () => { ro?.disconnect(); window.removeEventListener("resize", measure); };
+  }, [active]);
+  return size;
+}

@@ -9512,5 +9512,26 @@
       "controls": "操作说明",
       "moreMods": "全部 {count} 个模组…"
     }
+  },
+  "playWidgets": {
+    "label": "Kiln 新闻和你上次的游戏",
+    "roledescription": "轮播",
+    "slide": "幻灯片",
+    "position": "第 {n} 张，共 {total} 张",
+    "pick": "选择幻灯片",
+    "show": "显示第 {n} 张，共 {total} 张",
+    "news": {
+      "kicker": "Kiln 新闻",
+      "title": "Kiln {version}",
+      "whatsNew": "新功能"
+    },
+    "last": {
+      "kicker": "上次游玩",
+      "world": "世界 {n}",
+      "played": "游玩于 {ago}",
+      "joined": "加入于 {ago}",
+      "joinedServer": "加入 {server}：{ago}",
+      "saves": "存档"
+    }
   }
 }

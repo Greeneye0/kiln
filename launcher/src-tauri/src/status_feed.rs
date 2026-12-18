@@ -66,6 +66,11 @@ pub struct StatusFeed {
     pub packs: Option<PacksFeed>,
     #[serde(default, deserialize_with = "null_as_default")]
     pub announcements: Vec<Announcement>,
+    /// (0.2.0-dev.33.17) Play page's widget carousel above the arch: additive to format 1 (a 33.16 launcher ignores the
+    /// key: none of these structs denies unknown fields). Parsed leniently ([`parse_widgets`]): a malformed value never
+    /// fails the feed, it just means "no widgets key" (the launcher's defaults: news, then last played).
+    #[serde(default, deserialize_with = "lenient_widgets", skip_serializing_if = "Option::is_none")]
+    pub widgets: Option<WidgetsFeed>,
 }
 
 impl Default for StatusFeed {
@@ -83,6 +88,7 @@ impl StatusFeed {
             latest: LatestReleases::default(),
             packs: None,
             announcements: Vec::new(),
+            widgets: None,
         }
     }
 }
@@ -154,6 +160,10 @@ pub struct ReleaseEntry {
     pub summary: Option<String>,
     #[serde(default)]
     pub notes_url: Option<String>,
+    /// (0.2.0-dev.33.17) A short player-facing line for Play's news slide (feed.py `set-release --headline`; the
+    /// release flow derives it from the notes). Capped at [`HEADLINE_MAX`] characters; absent in older feeds.
+    #[serde(default, deserialize_with = "lenient_string", skip_serializing_if = "Option::is_none")]
+    pub headline: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,6 +213,253 @@ pub struct Announcement {
     pub starts_at: Option<String>,
     #[serde(default)]
     pub expires_at: Option<String>,
+}
+
+// ---------------------------------------------------------------- Play widgets (0.2.0-dev.33.17)
+//
+// `widgets: { rotateSeconds, slides: [{ id, type: "news" | "lastPlayed" | "card", ... }] }`: data only, never remote code
+// or markup. The launcher draws each slide type itself (src/shell/PlayWidgets.tsx); a card's text is plain text and its
+// one link passes `is_safe_https_url` and opens in the system browser. Unknown types and invalid slides are skipped one
+// by one; the player's channel, distribution, version and the slide's dates are matched in the UI (statusFeed.ts
+// `resolveWidgets`, like the live notices), so a slide whose time comes while the launcher runs shows without a poll.
+
+/// Slides kept from the feed (after the invalid ones are dropped).
+pub const MAX_WIDGET_SLIDES: usize = 8;
+pub const DEFAULT_ROTATE_SECS: u32 = 8;
+pub const MIN_ROTATE_SECS: u32 = 4;
+pub const MAX_ROTATE_SECS: u32 = 60;
+/// Text caps in characters (longer text is cut at a word with "…").
+pub const KICKER_MAX: usize = 32;
+pub const TITLE_MAX: usize = 80;
+pub const BODY_MAX: usize = 200;
+pub const ACTION_LABEL_MAX: usize = 32;
+pub const HEADLINE_MAX: usize = 160;
+const VERSION_FIELD_MAX: usize = 64;
+const WIDGET_ID_MAX: usize = 64;
+const CHANNEL_NAMES: [&str; 3] = ["stable", "dev", "beta"];
+const DISTRIBUTION_NAMES: [&str; 2] = ["direct", "nexus"];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetsFeed {
+    pub rotate_seconds: u32,
+    pub slides: Vec<WidgetSlide>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WidgetKind {
+    /// The latest release on the player's channel (`latest.<channel>`: version, headline, "What's new" to `notesUrl`).
+    News,
+    /// The world the player last played and how long ago (local saves), and the server last joined.
+    LastPlayed,
+    /// Generic text with an optional https link.
+    Card,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetSlide {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: WidgetKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kicker: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub channels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub distributions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+}
+
+fn lenient_widgets<'de, D>(de: D) -> Result<Option<WidgetsFeed>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<serde_json::Value>::deserialize(de)?;
+    Ok(raw.as_ref().and_then(parse_widgets))
+}
+
+fn lenient_string<'de, D>(de: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match Option::<serde_json::Value>::deserialize(de)? {
+        Some(serde_json::Value::String(s)) => Some(s),
+        _ => None,
+    })
+}
+
+/// Feed text as one plain line: control, bidi-override and zero-width characters out, runs of whitespace one space,
+/// at most `max` characters (cut at a word with "…"); empty is `None`.
+pub fn clean_text(raw: &str, max: usize) -> Option<String> {
+    let mut out = String::with_capacity(raw.len().min(max * 4));
+    let mut space = false;
+    for c in raw.chars() {
+        let invisible = matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}');
+        if c.is_whitespace() || c.is_control() {
+            space = !out.is_empty();
+            continue;
+        }
+        if invisible {
+            continue;
+        }
+        if space {
+            out.push(' ');
+            space = false;
+        }
+        out.push(c);
+    }
+    if out.is_empty() {
+        return None;
+    }
+    if out.chars().count() <= max {
+        return Some(out);
+    }
+    let keep: String = out.chars().take(max.saturating_sub(1)).collect();
+    let cut = match keep.rfind(' ') {
+        Some(i) if keep[..i].chars().count() >= max / 2 => &keep[..i],
+        _ => keep.as_str(),
+    };
+    Some(format!("{}…", cut.trim_end_matches([' ', ',', ';', ':', '.', '-'])))
+}
+
+fn widget_id_ok(id: &str) -> bool {
+    let b = id.as_bytes();
+    !b.is_empty()
+        && b.len() <= WIDGET_ID_MAX
+        && b[0].is_ascii_alphanumeric()
+        && b.iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+}
+
+/// A list of known names (`channels`, `distributions`): unknown names dropped; `None` when it named only unknown ones
+/// (the slide is for players this launcher can't be, so it is skipped rather than shown to everyone).
+fn known_names(raw: Option<&serde_json::Value>, known: &[&str]) -> Option<Vec<String>> {
+    let list = match raw {
+        None | Some(serde_json::Value::Null) => return Some(Vec::new()),
+        Some(serde_json::Value::Array(list)) => list,
+        Some(_) => return None,
+    };
+    let mut out: Vec<String> = Vec::new();
+    for v in list {
+        if let Some(name) = v.as_str().map(|s| s.trim().to_ascii_lowercase())
+            && known.contains(&name.as_str())
+            && !out.contains(&name)
+        {
+            out.push(name);
+        }
+    }
+    (list.is_empty() || !out.is_empty()).then_some(out)
+}
+
+fn str_field<'a>(obj: &'a serde_json::Map<String, serde_json::Value>, key: &str) -> Option<&'a str> {
+    obj.get(key).and_then(|v| v.as_str())
+}
+
+/// One slide from the feed, or `None` when it must be skipped (unknown type, bad id, a card without a title, bad dates,
+/// only unknown channels or distributions).
+pub fn parse_slide(raw: &serde_json::Value) -> Option<WidgetSlide> {
+    let obj = raw.as_object()?;
+    let id = str_field(obj, "id")?.trim();
+    if !widget_id_ok(id) {
+        return None;
+    }
+    let kind = match str_field(obj, "type")? {
+        "news" => WidgetKind::News,
+        "lastPlayed" => WidgetKind::LastPlayed,
+        "card" => WidgetKind::Card,
+        _ => return None,
+    };
+    let channels = known_names(obj.get("channels"), &CHANNEL_NAMES)?;
+    let distributions = known_names(obj.get("distributions"), &DISTRIBUTION_NAMES)?;
+    let date = |key: &str| -> Result<Option<String>, ()> {
+        match obj.get(key) {
+            None | Some(serde_json::Value::Null) => Ok(None),
+            Some(serde_json::Value::String(s)) => {
+                kiln_manage::util::parse_rfc3339(s.trim()).map(|_| Some(s.trim().to_string())).ok_or(())
+            }
+            Some(_) => Err(()),
+        }
+    };
+    let starts_at = date("startsAt").ok()?;
+    let expires_at = date("expiresAt").ok()?;
+    if let (Some(a), Some(b)) = (&starts_at, &expires_at)
+        && kiln_manage::util::parse_rfc3339(b) <= kiln_manage::util::parse_rfc3339(a)
+    {
+        return None;
+    }
+    let version = |key: &str| str_field(obj, key).map(str::trim).filter(|s| !s.is_empty() && s.len() <= VERSION_FIELD_MAX).map(String::from);
+    let mut slide = WidgetSlide {
+        id: id.to_string(),
+        kind,
+        kicker: None,
+        title: None,
+        body: None,
+        action_label: None,
+        action_url: None,
+        channels,
+        distributions,
+        min_version: version("minVersion"),
+        max_version: version("maxVersion"),
+        starts_at,
+        expires_at,
+    };
+    // the built-in slides draw their own words (in the player's language); only a card carries the feed's text
+    if kind == WidgetKind::Card {
+        slide.title = Some(clean_text(str_field(obj, "title")?, TITLE_MAX)?);
+        slide.kicker = str_field(obj, "kicker").and_then(|s| clean_text(s, KICKER_MAX));
+        slide.body = str_field(obj, "body").and_then(|s| clean_text(s, BODY_MAX));
+        let label = str_field(obj, "actionLabel").and_then(|s| clean_text(s, ACTION_LABEL_MAX));
+        let url = str_field(obj, "actionUrl").filter(|u| is_safe_https_url(u));
+        if let (Some(label), Some(url)) = (label, url) {
+            slide.action_label = Some(label);
+            slide.action_url = Some(url.to_string());
+        }
+    }
+    Some(slide)
+}
+
+/// The feed's `widgets` value, or `None` (the launcher's defaults) when it is not an object, has no `slides` list, or
+/// every slide it lists was skipped. An explicit empty `slides: []` is kept: the operator turned the slot off.
+pub fn parse_widgets(raw: &serde_json::Value) -> Option<WidgetsFeed> {
+    let obj = raw.as_object()?;
+    let list = obj.get("slides")?.as_array()?;
+    let rotate_seconds = obj
+        .get("rotateSeconds")
+        .and_then(|v| v.as_f64())
+        .filter(|n| n.is_finite())
+        .map(|n| (n.round() as i64).clamp(i64::from(MIN_ROTATE_SECS), i64::from(MAX_ROTATE_SECS)) as u32)
+        .unwrap_or(DEFAULT_ROTATE_SECS);
+    let mut slides: Vec<WidgetSlide> = Vec::new();
+    for raw_slide in list {
+        if slides.len() >= MAX_WIDGET_SLIDES {
+            break;
+        }
+        if let Some(slide) = parse_slide(raw_slide)
+            && !slides.iter().any(|s| s.id == slide.id)
+        {
+            slides.push(slide);
+        }
+    }
+    if slides.is_empty() && !list.is_empty() {
+        return None;
+    }
+    Some(WidgetsFeed { rotate_seconds, slides })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,6 +529,7 @@ fn sanitize_feed(mut feed: StatusFeed) -> StatusFeed {
         if entry.notes_url.as_deref().is_some_and(|u| !is_safe_https_url(u)) {
             entry.notes_url = None;
         }
+        entry.headline = entry.headline.as_deref().and_then(|h| clean_text(h, HEADLINE_MAX));
     }
     for ann in &mut feed.announcements {
         if ann.action_url.as_deref().is_some_and(|u| !is_safe_https_url(u)) {
@@ -1539,5 +1797,254 @@ mod tests {
         assert_eq!(engine.consecutive_failures, 1);
         assert!(eff.log_line.is_some());
         assert_eq!(engine.feed, StatusFeed::empty());
+    }
+
+    // ---------------------------------------------------------------- Play widgets (0.2.0-dev.33.17)
+
+    /// The 33.16 launcher's parser, frozen: the same structs and serde attributes as `status_feed.rs` at 315a87080
+    /// (before `widgets` and `headline`), so a feed carrying the new keys is proven to still parse there.
+    #[allow(dead_code)]
+    mod v33_16 {
+        use super::super::{Announcement, PacksFeed, PollSeconds, null_as_default};
+        use serde::Deserialize;
+
+        #[derive(Debug, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct StatusFeed {
+            pub format: u32,
+            #[serde(default)]
+            pub updated_at: Option<String>,
+            #[serde(default, deserialize_with = "null_as_default")]
+            pub poll_seconds: PollSeconds,
+            #[serde(default, deserialize_with = "null_as_default")]
+            pub latest: LatestReleases,
+            #[serde(default)]
+            pub packs: Option<PacksFeed>,
+            #[serde(default, deserialize_with = "null_as_default")]
+            pub announcements: Vec<Announcement>,
+        }
+        #[derive(Debug, Default, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct LatestReleases {
+            #[serde(default)]
+            pub stable: Option<ReleaseEntry>,
+            #[serde(default)]
+            pub dev: Option<ReleaseEntry>,
+            #[serde(default)]
+            pub beta: Option<ReleaseEntry>,
+        }
+        #[derive(Debug, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct ReleaseEntry {
+            pub version: String,
+            #[serde(default)]
+            pub published_at: Option<String>,
+            #[serde(default)]
+            pub summary: Option<String>,
+            #[serde(default)]
+            pub notes_url: Option<String>,
+        }
+    }
+
+    fn widgets_feed_json(widgets: serde_json::Value) -> String {
+        let mut v: serde_json::Value = serde_json::from_str(&sample_feed_json("0.2.0-dev.33.17", "2026-12-18T20:00:00Z", None)).unwrap();
+        v["latest"]["dev"]["headline"] = serde_json::json!("Widgets above the arch");
+        v["widgets"] = widgets;
+        v.to_string()
+    }
+
+    fn full_widgets() -> serde_json::Value {
+        serde_json::json!({
+            "rotateSeconds": 10,
+            "slides": [
+                { "id": "news", "type": "news" },
+                { "id": "last", "type": "lastPlayed" },
+                { "id": "jam", "type": "card", "kicker": "Event", "title": "Build jam this weekend",
+                  "body": "Show us your best base.", "actionLabel": "Details", "actionUrl": "https://frostdev.io/kiln",
+                  "channels": ["dev", "beta"], "distributions": ["direct"], "minVersion": "0.2.0-dev.33.17",
+                  "startsAt": "2026-12-19T00:00:00Z", "expiresAt": "2026-12-22T00:00:00Z" }
+            ]
+        })
+    }
+
+    fn slide(v: serde_json::Value) -> Option<WidgetSlide> {
+        parse_slide(&v)
+    }
+
+    #[test]
+    fn widgets_key_is_additive_old_parser_accepts_it_and_new_parser_accepts_feeds_without_it() {
+        assert!(!include_str!("status_feed.rs").contains(concat!("deny_unknown", "_fields")));
+        let with = widgets_feed_json(full_widgets());
+        // a 33.16 launcher: parses, keeps everything it knows, ignores `widgets` and `headline`
+        let old: v33_16::StatusFeed = serde_json::from_str(&with).expect("33.16 parser accepts a feed with widgets");
+        assert_eq!(old.format, 1);
+        assert_eq!(old.latest.dev.as_ref().unwrap().version, "0.2.0-dev.33.17");
+        assert_eq!(old.announcements.len(), 1);
+        // even a malformed widgets value is just an unknown key there
+        let odd = widgets_feed_json(serde_json::json!("not an object"));
+        assert!(serde_json::from_str::<v33_16::StatusFeed>(&odd).is_ok());
+        // this launcher: reads them
+        let new: StatusFeed = serde_json::from_str(&with).unwrap();
+        let w = new.widgets.as_ref().expect("widgets parsed");
+        assert_eq!(w.rotate_seconds, 10);
+        assert_eq!(w.slides.iter().map(|s| s.kind).collect::<Vec<_>>(), [WidgetKind::News, WidgetKind::LastPlayed, WidgetKind::Card]);
+        assert_eq!(new.latest.dev.as_ref().unwrap().headline.as_deref(), Some("Widgets above the arch"));
+        // and a feed without the key (every feed before 33.17) has no widgets: the launcher's defaults
+        let without: StatusFeed = serde_json::from_str(&sample_feed_json("0.2.0-dev.33.16", "2026-12-18T15:29:00Z", None)).unwrap();
+        assert_eq!(without.widgets, None);
+        assert_eq!(without.latest.dev.as_ref().unwrap().headline, None);
+        assert_eq!(StatusFeed::empty().widgets, None);
+        // the snapshot's JSON (what the UI gets) names the slide type `type`, camelCase fields, no empty extras
+        let json = serde_json::to_value(&new).unwrap();
+        assert_eq!(json["widgets"]["slides"][1], serde_json::json!({ "id": "last", "type": "lastPlayed" }));
+        assert_eq!(json["widgets"]["slides"][2]["actionUrl"], "https://frostdev.io/kiln");
+        assert!(serde_json::to_value(&without).unwrap().get("widgets").is_none());
+    }
+
+    #[test]
+    fn malformed_widgets_or_headline_never_fail_the_feed() {
+        for bad in [
+            serde_json::json!("x"),
+            serde_json::json!(42),
+            serde_json::json!([]),
+            serde_json::json!({}),
+            serde_json::json!({ "slides": "x" }),
+            serde_json::json!({ "slides": [1, "two", null, { "id": 5 }, { "id": "a", "type": "video" }] }),
+        ] {
+            let mut v: serde_json::Value = serde_json::from_str(&widgets_feed_json(bad.clone())).unwrap();
+            v["latest"]["dev"]["headline"] = serde_json::json!({ "nested": true });
+            let feed: StatusFeed = serde_json::from_value(v).unwrap_or_else(|e| panic!("{bad}: {e}"));
+            assert_eq!(feed.widgets, None, "{bad} means the defaults");
+            assert_eq!(feed.latest.dev.as_ref().unwrap().headline, None);
+            assert_eq!(feed.announcements.len(), 1, "the notices survive a bad widgets value");
+        }
+        // through the engine too: a 200 with garbage widgets is a good feed, not a failure
+        let mut engine = FeedEngine::new(7);
+        let t = FakeTransport::new();
+        t.reply(Method::Get, FEED_URL, Reply::json(200, &widgets_feed_json(serde_json::json!({ "slides": 3 }))));
+        let r = fetch_with_transport(&t, FEED_URL, "frostdev.io", None, "kiln-launcher/test");
+        let eff = engine.apply_response(r, "2026-12-18T20:00:00Z".into(), "dev", "0.2.0-dev.33.17", false);
+        assert!(eff.emit_event);
+        assert_eq!(engine.last_error, None);
+        assert_eq!(engine.feed.widgets, None);
+    }
+
+    #[test]
+    fn widget_defaults_rotation_clamp_slide_cap_and_skips() {
+        let w = parse_widgets(&serde_json::json!({ "slides": [{ "id": "n", "type": "news" }] })).unwrap();
+        assert_eq!(w.rotate_seconds, DEFAULT_ROTATE_SECS);
+        for (given, want) in [(1.0, MIN_ROTATE_SECS), (3.6, MIN_ROTATE_SECS), (12.4, 12), (999.0, MAX_ROTATE_SECS), (-5.0, MIN_ROTATE_SECS)] {
+            let w = parse_widgets(&serde_json::json!({ "rotateSeconds": given, "slides": [] })).unwrap();
+            assert_eq!(w.rotate_seconds, want, "{given}");
+        }
+        assert_eq!(parse_widgets(&serde_json::json!({ "rotateSeconds": "fast", "slides": [] })).unwrap().rotate_seconds, DEFAULT_ROTATE_SECS);
+        // explicit [] = the operator turned the slot off; a list where nothing survives = the defaults
+        assert_eq!(parse_widgets(&serde_json::json!({ "slides": [] })).unwrap().slides, vec![]);
+        assert_eq!(parse_widgets(&serde_json::json!({ "slides": [{ "id": "x", "type": "poll" }] })), None);
+        // unknown types, bad ids, duplicate ids and title-less cards are skipped one by one
+        let w = parse_widgets(&serde_json::json!({ "slides": [
+            { "id": "a", "type": "poll" },
+            { "id": "-bad", "type": "news" },
+            { "id": "has space", "type": "news" },
+            { "id": "n", "type": "news" },
+            { "id": "n", "type": "lastPlayed" },
+            { "id": "c1", "type": "card" },
+            { "id": "c2", "type": "card", "title": "   " },
+            { "id": "c3", "type": "card", "title": 7 },
+            { "id": "c4", "type": "card", "title": "Kept" },
+        ] }))
+        .unwrap();
+        assert_eq!(w.slides.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["n", "c4"]);
+        // at most MAX_WIDGET_SLIDES
+        let many: Vec<_> = (0..20).map(|i| serde_json::json!({ "id": format!("c{i}"), "type": "card", "title": "T" })).collect();
+        assert_eq!(parse_widgets(&serde_json::json!({ "slides": many })).unwrap().slides.len(), MAX_WIDGET_SLIDES);
+        // the built-in slides draw their own words: feed text on them is dropped
+        let n = slide(serde_json::json!({ "id": "n", "type": "news", "title": "X", "body": "Y", "actionUrl": "https://frostdev.io", "actionLabel": "Go" })).unwrap();
+        assert_eq!((n.title, n.body, n.action_url), (None, None, None));
+    }
+
+    #[test]
+    fn widget_text_is_plain_capped_and_cleaned() {
+        let long = "word ".repeat(100);
+        let c = slide(serde_json::json!({ "id": "c", "type": "card", "kicker": "A very long kicker that goes on and on",
+            "title": format!("Title\u{202E}evil\u{200B} \n\t with   gaps {long}"), "body": long, "actionLabel": "L".repeat(80),
+            "actionUrl": "https://frostdev.io/kiln" }))
+        .unwrap();
+        let title = c.title.unwrap();
+        assert!(title.starts_with("Titleevil with gaps word"), "{title}");
+        assert!(title.chars().count() <= TITLE_MAX && title.ends_with('…'), "{title}");
+        assert!(c.kicker.unwrap().chars().count() <= KICKER_MAX);
+        let body = c.body.unwrap();
+        assert!(body.chars().count() <= BODY_MAX && body.ends_with("word…"), "{body}");
+        assert_eq!(c.action_label.unwrap().chars().count(), ACTION_LABEL_MAX);
+        assert_eq!(clean_text("  a\u{0}b \r\n c  ", 10).as_deref(), Some("a b c"));
+        assert_eq!(clean_text("\u{200B}\u{FEFF} ", 10), None);
+        assert_eq!(clean_text("Kiln ✦ 火 news", 20).as_deref(), Some("Kiln ✦ 火 news"));
+        // a headline on latest.<channel> is cleaned and capped the same way
+        let mut v: serde_json::Value = serde_json::from_str(&widgets_feed_json(serde_json::Value::Null)).unwrap();
+        v["latest"]["dev"]["headline"] = serde_json::json!(format!("Big\u{0007} {long}"));
+        let feed = sanitize_feed(serde_json::from_value(v).unwrap());
+        let h = feed.latest.dev.unwrap().headline.unwrap();
+        assert!(h.starts_with("Big word") && h.chars().count() <= HEADLINE_MAX, "{h}");
+    }
+
+    #[test]
+    fn widget_links_only_safe_https_with_a_label() {
+        let card = |url: &str, label: Option<&str>| {
+            slide(serde_json::json!({ "id": "c", "type": "card", "title": "T", "actionUrl": url, "actionLabel": label })).unwrap()
+        };
+        for bad in [
+            "http://frostdev.io/kiln",
+            "javascript:alert(1)",
+            "https://localhost/x",
+            "https://user@frostdev.io/",
+            "https://frostdev.io/a b",
+            " https://frostdev.io/",
+            "file:///etc/passwd",
+            "https://[::1]/",
+            "https://intranet/",
+        ] {
+            let c = card(bad, Some("Open"));
+            assert_eq!((c.action_url, c.action_label), (None, None), "{bad}");
+        }
+        let ok = card("https://frostdev.io/kiln/announcements/dev-33-17", Some("What's new"));
+        assert_eq!(ok.action_url.as_deref(), Some("https://frostdev.io/kiln/announcements/dev-33-17"));
+        assert_eq!(ok.action_label.as_deref(), Some("What's new"));
+        // a link without words (or words without a link) is no button
+        assert_eq!(card("https://frostdev.io/kiln", None).action_url, None);
+        assert_eq!(card("https://frostdev.io/kiln", Some("  ")).action_url, None);
+    }
+
+    #[test]
+    fn widget_targets_versions_and_dates_are_validated_for_the_ui_filter() {
+        let base = |extra: serde_json::Value| {
+            let mut v = serde_json::json!({ "id": "c", "type": "card", "title": "T" });
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            slide(v)
+        };
+        // channels / distributions: known names kept (lower case, once), unknown dropped; only unknown = skipped
+        let s = base(serde_json::json!({ "channels": ["DEV", "dev", "nightly", "beta"], "distributions": ["nexus", "steam"] })).unwrap();
+        assert_eq!(s.channels, ["dev", "beta"]);
+        assert_eq!(s.distributions, ["nexus"]);
+        assert!(base(serde_json::json!({ "channels": ["nightly"] })).is_none());
+        assert!(base(serde_json::json!({ "distributions": ["steam"] })).is_none());
+        assert!(base(serde_json::json!({ "channels": "dev" })).is_none(), "a non-list target is not 'everyone'");
+        assert_eq!(base(serde_json::json!({ "channels": [], "distributions": null })).unwrap().channels, Vec::<String>::new());
+        // versions: trimmed strings, empty or oversize ignored (the UI compares them like the notices do)
+        let s = base(serde_json::json!({ "minVersion": " 0.2.0-dev.33.17 ", "maxVersion": "x".repeat(65) })).unwrap();
+        assert_eq!((s.min_version.as_deref(), s.max_version), (Some("0.2.0-dev.33.17"), None));
+        // dates: RFC 3339 with a zone, the end after the start; anything else skips the slide (never shown forever)
+        let s = base(serde_json::json!({ "startsAt": "2026-12-19T00:00:00Z", "expiresAt": "2026-12-22T00:00:00+01:00" })).unwrap();
+        assert_eq!(s.expires_at.as_deref(), Some("2026-12-22T00:00:00+01:00"));
+        for bad in [
+            serde_json::json!({ "startsAt": "tomorrow" }),
+            serde_json::json!({ "expiresAt": "2026-12-22" }),
+            serde_json::json!({ "expiresAt": "2026-12-22T00:00:00" }),
+            serde_json::json!({ "expiresAt": 1766361600 }),
+            serde_json::json!({ "startsAt": "2026-12-22T00:00:00Z", "expiresAt": "2026-12-22T00:00:00Z" }),
+            serde_json::json!({ "startsAt": "2026-12-22T00:00:00Z", "expiresAt": "2026-12-21T00:00:00Z" }),
+        ] {
+            assert!(base(bad.clone()).is_none(), "{bad}");
+        }
     }
 }

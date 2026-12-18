@@ -98,6 +98,14 @@ pub async fn modpack_pending(app: AppHandle, game_id: String) -> Result<Option<L
     blocking(move || pending_for(&game_id)).await
 }
 
+/// (0.2.0-dev.33.17) The last server this game joined, as the game wrote it (unfiltered, unlike `modpack_pending`):
+/// Play's "last played" widget names it. `None` before the first join.
+#[tauri::command]
+pub async fn last_server_get(app: AppHandle, game_id: String) -> Result<Option<LastServer>, Error> {
+    watch_last_server(&app);
+    blocking(move || kiln_manage::state::read_last_server(&game(&game_id)?.path)).await
+}
+
 #[tauri::command]
 pub async fn modpack_inspect(app: AppHandle, game_id: String, source: Option<ModpackSource>) -> Result<ModpackPreview, Error> {
     watch_last_server(&app);

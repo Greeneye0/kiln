@@ -2,6 +2,30 @@
 """CLI for atomically maintaining Kiln Launcher's live status feed (feed.json, format 1).
 
 Zero third-party dependencies (standard library only). Safe for production operators and release/pack publish hooks.
+
+Play's widget carousel (0.2.0-dev.33.17; launcher/src-tauri/src/status_feed.rs, launcher/src/shell/PlayWidgets.tsx) is the
+optional `widgets` key, additive to format 1 (older launchers ignore it):
+
+  "widgets": {"rotateSeconds": 8, "slides": [
+    {"id": "news", "type": "news"},              latest.<player's channel>: version, headline, "What's new" (notesUrl)
+    {"id": "lastPlayed", "type": "lastPlayed"},  the world played last and the server joined last (the player's PC)
+    {"id": "jam", "type": "card", "kicker": "Event", "title": "Build jam", "body": "...", "actionLabel": "Details",
+     "actionUrl": "https://frostdev.io/...", "channels": [...], "distributions": [...], "minVersion": "...",
+     "maxVersion": "...", "startsAt": "...Z", "expiresAt": "...Z"}]}
+
+Data only: plain text, one https link per card (opened in the player's browser). Without the key the launcher shows news
+then last played; `slides: []` turns the slot off. Each slide hides itself while it has nothing to say (no release on the
+player's channel, no world played yet). Operators:
+
+  feed.py widgets set FILE [--rotate-seconds N] [--builtins [news] [lastPlayed]]   create / tune (empty --builtins: none)
+  feed.py widgets add-card FILE --id ID --title T [--kicker K] [--body B] [--action-label L --action-url URL]
+                               [--channels ...] [--distributions ...] [--min-version V] [--max-version V]
+                               [--starts-at ISO] [--expires-at ISO] [--first]     add or replace a card by id
+  feed.py widgets remove FILE --id ID      feed.py widgets order FILE ID [ID ...]      (listed first, the rest after)
+  feed.py widgets list FILE                feed.py widgets clear FILE   (drop the key: the launcher's defaults again)
+
+A release's news line: `set-release --headline TEXT` (the release flow passes `feed.py headline <latest.json>`, which
+takes a `<!-- headline: ... -->` comment in the notes, else the notes' first clause).
 """
 
 from __future__ import annotations
@@ -24,6 +48,17 @@ DEFAULT_POLL_SECONDS = {"min": 60, "max": 180}
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
 MAX_FEED_BYTES = 256 * 1024
+
+# Play widgets (must match launcher/src-tauri/src/status_feed.rs; the launcher cuts longer text, this CLI refuses it)
+WIDGET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+WIDGET_TYPES = ("news", "lastPlayed", "card")
+BUILTIN_WIDGETS = ("news", "lastPlayed")
+MAX_WIDGET_SLIDES = 8
+ROTATE_SECONDS = (4, 60)
+DEFAULT_ROTATE_SECONDS = 8
+WIDGET_TEXT_MAX = {"kicker": 32, "title": 80, "body": 200, "actionLabel": 32}
+HEADLINE_MAX = 160
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 
 
 class FeedError(Exception):
@@ -153,6 +188,12 @@ def validate_feed_doc(doc: Any) -> list[str]:
                     problems.append(f"latest.{ch}.version must be a non-empty string")
                 if entry.get("summary") is not None and not isinstance(entry["summary"], str):
                     problems.append(f"latest.{ch}.summary must be a string or null")
+                headline = entry.get("headline")
+                if headline is not None:
+                    if not isinstance(headline, str) or not headline.strip():
+                        problems.append(f"latest.{ch}.headline must be a non-empty string or null")
+                    else:
+                        problems.extend(text_problems(headline, f"latest.{ch}.headline", HEADLINE_MAX))
                 for key in ("publishedAt",):
                     if entry.get(key) is not None:
                         if not isinstance(entry[key], str):
@@ -252,6 +293,98 @@ def validate_feed_doc(doc: Any) -> list[str]:
                 for bool_key in ("dismissible", "notify"):
                     if bool_key in ann and not isinstance(ann[bool_key], bool):
                         problems.append(f"{prefix}.{bool_key} must be a boolean")
+
+    if doc.get("widgets") is not None:
+        problems.extend(widgets_problems(doc["widgets"]))
+    return problems
+
+
+def text_problems(value: str, field: str, limit: int) -> list[str]:
+    out: list[str] = []
+    if CONTROL_RE.search(value):
+        out.append(f"{field}: no line breaks, control or invisible characters (plain one-line text)")
+    if len(value) > limit:
+        out.append(f"{field}: {len(value)} characters, at most {limit}")
+    return out
+
+
+def widgets_problems(widgets: Any) -> list[str]:
+    """Strict operator-side checks of the `widgets` key (the launcher itself skips bad slides one by one)."""
+    if not isinstance(widgets, dict):
+        return ["widgets must be an object or null"]
+    problems: list[str] = []
+    rot = widgets.get("rotateSeconds")
+    if rot is not None and (not isinstance(rot, int) or isinstance(rot, bool) or not (ROTATE_SECONDS[0] <= rot <= ROTATE_SECONDS[1])):
+        problems.append(f"widgets.rotateSeconds must be an integer in {ROTATE_SECONDS[0]}..{ROTATE_SECONDS[1]}, got {rot!r}")
+    slides = widgets.get("slides")
+    if not isinstance(slides, list):
+        return problems + ["widgets.slides must be a list ([] turns the slot off)"]
+    if len(slides) > MAX_WIDGET_SLIDES:
+        problems.append(f"widgets.slides: {len(slides)} slides, at most {MAX_WIDGET_SLIDES}")
+    seen: set[str] = set()
+    for idx, sl in enumerate(slides):
+        prefix = f"widgets.slides[{idx}]"
+        if not isinstance(sl, dict):
+            problems.append(f"{prefix} must be an object")
+            continue
+        sid = sl.get("id")
+        if not isinstance(sid, str) or not WIDGET_ID_RE.fullmatch(sid):
+            problems.append(f"{prefix}.id must be 1..64 letters, digits, '.', '_' or '-', starting with a letter or digit")
+        elif sid in seen:
+            problems.append(f"{prefix}.id {sid!r} is duplicated")
+        else:
+            seen.add(sid)
+        kind = sl.get("type")
+        if kind not in WIDGET_TYPES:
+            problems.append(f"{prefix}.type must be one of {WIDGET_TYPES}, got {kind!r}")
+            continue
+        for key, limit in WIDGET_TEXT_MAX.items():
+            val = sl.get(key)
+            if val is None:
+                continue
+            if kind != "card":
+                problems.append(f"{prefix}.{key}: only a card carries text ({kind} draws its own words)")
+            elif not isinstance(val, str) or not val.strip():
+                problems.append(f"{prefix}.{key} must be a non-empty string or null")
+            else:
+                problems.extend(text_problems(val, f"{prefix}.{key}", limit))
+        if kind == "card" and not (isinstance(sl.get("title"), str) and sl["title"].strip()):
+            problems.append(f"{prefix}.title is required for a card")
+        url = sl.get("actionUrl")
+        if url is not None:
+            if kind != "card":
+                problems.append(f"{prefix}.actionUrl: only a card carries a link")
+            elif not isinstance(url, str):
+                problems.append(f"{prefix}.actionUrl must be a string or null")
+            else:
+                try:
+                    validate_https_url(url, f"{prefix}.actionUrl")
+                except FeedError as exc:
+                    problems.append(str(exc))
+        if (sl.get("actionUrl") is None) != (sl.get("actionLabel") is None):
+            problems.append(f"{prefix}: actionLabel and actionUrl go together")
+        for list_key, allowed in (("channels", CHANNELS), ("distributions", DISTRIBUTIONS)):
+            val = sl.get(list_key)
+            if val is not None and (not isinstance(val, list) or any(v not in allowed for v in val)):
+                problems.append(f"{prefix}.{list_key} must only contain {allowed}")
+        for str_key in ("minVersion", "maxVersion"):
+            val = sl.get(str_key)
+            if val is not None and (not isinstance(val, str) or not val.strip() or len(val) > 64):
+                problems.append(f"{prefix}.{str_key} must be a version string (at most 64 characters) or null")
+        parsed_ts: dict[str, datetime] = {}
+        for ts_key in ("startsAt", "expiresAt"):
+            val = sl.get(ts_key)
+            if val is None:
+                continue
+            if not isinstance(val, str):
+                problems.append(f"{prefix}.{ts_key} must be a string or null")
+                continue
+            try:
+                parsed_ts[ts_key] = parse_iso_timestamp(val, f"{prefix}.{ts_key}")
+            except FeedError as exc:
+                problems.append(str(exc))
+        if "startsAt" in parsed_ts and "expiresAt" in parsed_ts and parsed_ts["expiresAt"] <= parsed_ts["startsAt"]:
+            problems.append(f"{prefix}.expiresAt must be later than startsAt")
     return problems
 
 
@@ -320,12 +453,15 @@ def cmd_set_release(args: argparse.Namespace) -> int:
     version = args.version.strip()
     if not version:
         raise FeedError("--version must not be empty")
-    doc["latest"][args.channel] = {
+    entry: dict[str, Any] = {
         "version": version,
         "publishedAt": published_at,
         "summary": args.summary if args.summary is not None else None,
         "notesUrl": notes_url,
     }
+    if args.headline is not None and args.headline.strip():
+        entry["headline"] = clean_line(args.headline)
+    doc["latest"][args.channel] = entry
     doc["updatedAt"] = now_utc_iso()
     write_feed_atomic(path, doc)
     print(f"set latest.{args.channel} = {version} in {path}")
@@ -433,6 +569,230 @@ def cmd_announce_list(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- Play widgets
+
+def clean_line(text: str) -> str:
+    """One plain line: control and invisible characters out, whitespace runs one space."""
+    return " ".join(CONTROL_RE.sub(" ", text).split())
+
+
+def cut_words(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    keep = text[: limit - 1]
+    space = keep.rfind(" ")
+    if space >= limit // 2:
+        keep = keep[:space]
+    return keep.rstrip(" ,;:.-") + "\u2026"
+
+
+HEADLINE_COMMENT_RE = re.compile(r"<!--\s*headline:\s*(.*?)\s*-->", re.IGNORECASE | re.DOTALL)
+MD_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
+def headline_from_notes(notes: str) -> str | None:
+    """A release's news line: a `<!-- headline: ... -->` comment in its notes, else the notes' first paragraph (not a
+    heading) up to its first clause end (": " or ". "), as plain text of at most HEADLINE_MAX characters."""
+    m = HEADLINE_COMMENT_RE.search(notes)
+    if m and clean_line(m.group(1)):
+        return cut_words(clean_line(m.group(1)), HEADLINE_MAX)
+    para: list[str] = []
+    for raw in notes.splitlines():
+        line = raw.strip()
+        if not line:
+            if para:
+                break
+            continue
+        if line.startswith(("#", "<!--", "---", "|", "```")):
+            if para:
+                break
+            continue
+        para.append(line)
+    if not para:
+        return None
+    text = MD_LINK_RE.sub(r"\1", " ".join(para))
+    text = re.sub(r"[*_`]+", "", text)
+    text = clean_line(text)
+    cut = len(text)
+    for mark in (": ", ". "):
+        i = text.find(mark)
+        if 0 < i < cut:
+            cut = i
+    text = text[:cut].rstrip(" .:")
+    return cut_words(text, HEADLINE_MAX) if text else None
+
+
+def cmd_headline(args: argparse.Namespace) -> int:
+    path = Path(args.source)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise FeedError(f"{path}: {exc}") from exc
+    if path.suffix.lower() == ".json":
+        try:
+            text = json.loads(text).get("notes") or ""
+        except (json.JSONDecodeError, AttributeError) as exc:
+            raise FeedError(f"{path}: not an update manifest with notes: {exc}") from exc
+    headline = headline_from_notes(text)
+    if headline:
+        print(headline)
+    return 0
+
+
+def default_widgets() -> dict[str, Any]:
+    return {"rotateSeconds": DEFAULT_ROTATE_SECONDS, "slides": [{"id": b, "type": b} for b in BUILTIN_WIDGETS]}
+
+
+def load_widgets(doc: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(doc.get("widgets"), dict):
+        doc["widgets"] = default_widgets()
+    return doc["widgets"]
+
+
+def save_widgets(path: Path, doc: dict[str, Any], message: str) -> int:
+    doc["updatedAt"] = now_utc_iso()
+    write_feed_atomic(path, doc)
+    print(f"{message} in {path}")
+    return 0
+
+
+def cmd_widgets_set(args: argparse.Namespace) -> int:
+    path = Path(args.file)
+    doc = load_feed(path, create_if_missing=True)
+    w = load_widgets(doc)
+    if args.rotate_seconds is not None:
+        w["rotateSeconds"] = args.rotate_seconds
+    if args.builtins is not None:
+        wanted: list[str] = []
+        for item in args.builtins:
+            for tok in (t.strip() for t in item.split(",")):
+                if not tok:
+                    continue
+                if tok not in BUILTIN_WIDGETS:
+                    raise FeedError(f"--builtins: {tok!r} is not a built-in slide ({', '.join(BUILTIN_WIDGETS)})")
+                if tok not in wanted:
+                    wanted.append(tok)
+        kept = [sl for sl in w["slides"] if sl.get("type") not in BUILTIN_WIDGETS or sl.get("type") in wanted]
+        have = {sl.get("type") for sl in kept}
+        ids = {sl.get("id") for sl in kept}
+        for b in wanted:
+            if b not in have:
+                if b in ids:
+                    raise FeedError(f"--builtins: a slide already has the id {b!r}")
+                kept.append({"id": b, "type": b})
+        w["slides"] = kept
+    return save_widgets(path, doc, f"widgets: rotateSeconds {w.get('rotateSeconds', DEFAULT_ROTATE_SECONDS)}, slides {[sl.get('id') for sl in w['slides']]}")
+
+
+def cmd_widgets_add_card(args: argparse.Namespace) -> int:
+    path = Path(args.file)
+    doc = load_feed(path, create_if_missing=True)
+    sid = args.id.strip()
+    if not WIDGET_ID_RE.fullmatch(sid):
+        raise FeedError("--id must be 1..64 letters, digits, '.', '_' or '-', starting with a letter or digit")
+    if sid in BUILTIN_WIDGETS:
+        raise FeedError(f"--id {sid!r} is a built-in slide's id")
+    card: dict[str, Any] = {"id": sid, "type": "card"}
+    for key, val in (("kicker", args.kicker), ("title", args.title), ("body", args.body), ("actionLabel", args.action_label)):
+        if val is None:
+            continue
+        line = clean_line(val)
+        if not line:
+            raise FeedError(f"--{re.sub(r'([A-Z])', lambda m: '-' + m.group(1).lower(), key)} must not be empty")
+        card[key] = line
+    if args.action_url:
+        card["actionUrl"] = validate_https_url(args.action_url, "--action-url")
+    if ("actionUrl" in card) != ("actionLabel" in card):
+        raise FeedError("--action-label and --action-url go together")
+    if args.channels:
+        card["channels"] = parse_csv_enum(args.channels, CHANNELS, "--channels", list(CHANNELS))
+    if args.distributions:
+        card["distributions"] = parse_csv_enum(args.distributions, DISTRIBUTIONS, "--distributions", list(DISTRIBUTIONS))
+    if args.min_version:
+        card["minVersion"] = args.min_version.strip()
+    if args.max_version:
+        card["maxVersion"] = args.max_version.strip()
+    if args.starts_at:
+        card["startsAt"] = validate_iso_timestamp(args.starts_at, "--starts-at")
+    if args.expires_at:
+        card["expiresAt"] = validate_iso_timestamp(args.expires_at, "--expires-at")
+    w = load_widgets(doc)
+    slides = w["slides"]
+    at = next((i for i, sl in enumerate(slides) if sl.get("id") == sid), None)
+    if at is not None:
+        slides[at] = card
+        verb = "replaced"
+    else:
+        if args.first:
+            slides.insert(0, card)
+        else:
+            slides.append(card)
+        verb = "added"
+    problems = widgets_problems(w)
+    if problems:
+        raise FeedError("; ".join(problems))
+    return save_widgets(path, doc, f"{verb} widget card {sid!r}")
+
+
+def cmd_widgets_remove(args: argparse.Namespace) -> int:
+    path = Path(args.file)
+    doc = load_feed(path, create_if_missing=False)
+    w = doc.get("widgets")
+    if not isinstance(w, dict):
+        raise FeedError("the feed has no widgets key (the launcher shows its defaults)")
+    before = len(w["slides"])
+    w["slides"] = [sl for sl in w["slides"] if sl.get("id") != args.id]
+    if len(w["slides"]) == before:
+        raise FeedError(f"no widget slide with id {args.id!r}")
+    return save_widgets(path, doc, f"removed widget slide {args.id!r}")
+
+
+def cmd_widgets_order(args: argparse.Namespace) -> int:
+    path = Path(args.file)
+    doc = load_feed(path, create_if_missing=False)
+    w = doc.get("widgets")
+    if not isinstance(w, dict):
+        raise FeedError("the feed has no widgets key (widgets set creates it)")
+    by_id = {sl.get("id"): sl for sl in w["slides"]}
+    order: list[str] = []
+    for sid in args.ids:
+        if sid not in by_id:
+            raise FeedError(f"no widget slide with id {sid!r} (have {', '.join(map(str, by_id))})")
+        if sid not in order:
+            order.append(sid)
+    w["slides"] = [by_id[i] for i in order] + [sl for sl in w["slides"] if sl.get("id") not in order]
+    return save_widgets(path, doc, f"widget order {[sl.get('id') for sl in w['slides']]}")
+
+
+def cmd_widgets_list(args: argparse.Namespace) -> int:
+    path = Path(args.file)
+    doc = load_feed(path, create_if_missing=False)
+    w = doc.get("widgets")
+    if not isinstance(w, dict):
+        print("(no widgets key: the launcher shows news, then last played)")
+        return 0
+    print(f"rotateSeconds {w.get('rotateSeconds', DEFAULT_ROTATE_SECONDS)}")
+    if not w["slides"]:
+        print("(slides: [] - the slot is off)")
+    for sl in w["slides"]:
+        extra = []
+        for key in ("channels", "distributions"):
+            if sl.get(key):
+                extra.append(f"{key}={','.join(sl[key])}")
+        for key in ("minVersion", "maxVersion", "startsAt", "expiresAt"):
+            if sl.get(key):
+                extra.append(f"{key}={sl[key]}")
+        print("\t".join([sl.get("id", "?"), sl.get("type", "?"), sl.get("title") or "", " ".join(extra)]).rstrip())
+    return 0
+
+
+def cmd_widgets_clear(args: argparse.Namespace) -> int:
+    path = Path(args.file)
+    doc = load_feed(path, create_if_missing=False)
+    doc.pop("widgets", None)
+    return save_widgets(path, doc, "removed the widgets key (the launcher shows its defaults)")
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     path = Path(args.file)
     doc = load_feed(path, create_if_missing=False)
@@ -451,7 +811,12 @@ def build_parser() -> argparse.ArgumentParser:
     sr.add_argument("--published-at", default=None)
     sr.add_argument("--summary", default=None)
     sr.add_argument("--notes-url", default=None)
+    sr.add_argument("--headline", default=None, help=f"Play's news line for this release (plain text, at most {HEADLINE_MAX} characters)")
     sr.set_defaults(func=cmd_set_release)
+
+    hl = sub.add_parser("headline", help="Print a release's news line from its notes (Markdown) or update manifest (latest.json)")
+    hl.add_argument("source")
+    hl.set_defaults(func=cmd_headline)
 
     sp = sub.add_parser("set-packs", help="Set build pack index metadata")
     sp.add_argument("file")
@@ -493,6 +858,50 @@ def build_parser() -> argparse.ArgumentParser:
     al = ann_sub.add_parser("list", help="List announcements")
     al.add_argument("file")
     al.set_defaults(func=cmd_announce_list)
+
+    wid = sub.add_parser("widgets", help="Manage Play's widget carousel (the `widgets` key)")
+    wid_sub = wid.add_subparsers(dest="widgets_cmd", required=True)
+
+    ws = wid_sub.add_parser("set", help="Create the widgets key (news, last played) or change its rotation and built-in slides")
+    ws.add_argument("file")
+    ws.add_argument("--rotate-seconds", type=int, default=None, help=f"seconds per slide, {ROTATE_SECONDS[0]}..{ROTATE_SECONDS[1]}")
+    ws.add_argument("--builtins", nargs="*", default=None, help="built-in slides to keep (news, lastPlayed); none: only cards")
+    ws.set_defaults(func=cmd_widgets_set)
+
+    wa = wid_sub.add_parser("add-card", help="Add or replace a text card by id")
+    wa.add_argument("file")
+    wa.add_argument("--id", required=True)
+    wa.add_argument("--title", required=True, help=f"at most {WIDGET_TEXT_MAX['title']} characters")
+    wa.add_argument("--kicker", default=None, help=f"small line over the title, at most {WIDGET_TEXT_MAX['kicker']} characters")
+    wa.add_argument("--body", default=None, help=f"at most {WIDGET_TEXT_MAX['body']} characters (shown on one or two lines)")
+    wa.add_argument("--action-label", default=None, help=f"the link's words, at most {WIDGET_TEXT_MAX['actionLabel']} characters")
+    wa.add_argument("--action-url", default=None, help="https link opened in the player's browser")
+    wa.add_argument("--channels", nargs="+", default=None)
+    wa.add_argument("--distributions", nargs="+", default=None)
+    wa.add_argument("--min-version", default=None)
+    wa.add_argument("--max-version", default=None)
+    wa.add_argument("--starts-at", default=None)
+    wa.add_argument("--expires-at", default=None)
+    wa.add_argument("--first", action="store_true", help="put a new card first (else last)")
+    wa.set_defaults(func=cmd_widgets_add_card)
+
+    wr = wid_sub.add_parser("remove", help="Remove a slide by id")
+    wr.add_argument("file")
+    wr.add_argument("--id", required=True)
+    wr.set_defaults(func=cmd_widgets_remove)
+
+    wo = wid_sub.add_parser("order", help="Reorder slides: the ids given first, the others after them")
+    wo.add_argument("file")
+    wo.add_argument("ids", nargs="+")
+    wo.set_defaults(func=cmd_widgets_order)
+
+    wl = wid_sub.add_parser("list", help="List the slides")
+    wl.add_argument("file")
+    wl.set_defaults(func=cmd_widgets_list)
+
+    wc = wid_sub.add_parser("clear", help="Remove the widgets key (the launcher's defaults again)")
+    wc.add_argument("file")
+    wc.set_defaults(func=cmd_widgets_clear)
 
     val = sub.add_parser("validate", help="Validate feed.json schema")
     val.add_argument("file")

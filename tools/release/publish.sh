@@ -251,7 +251,7 @@ update_status_feed() {
     dry_notes_url=$(release_notes_url "$build_id")
     for ch in "${channels[@]}"; do
       local f=$dir/updates/frostdev.io/$ch/latest.json
-      echo "would run: python3 -I $feed_cli set-release $tmp_feed --channel=$ch --version=$build_id --notes-url=$dry_notes_url (from $f)"
+      echo "would run: python3 -I $feed_cli set-release $tmp_feed --channel=$ch --version=$build_id --notes-url=$dry_notes_url --headline=\"\$(feed.py headline $f)\" (from $f)"
     done
     r ssh "$host" "mkdir -p $q_status_dir"
     r rsync -a --chmod=F644 "$tmp_feed" "$host:$remote/status/.feed.json.new"
@@ -274,9 +274,13 @@ update_status_feed() {
       pub=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("pub_date") or "")' "$f" 2>/dev/null || true)
       notes=$(python3 -I -c 'import json,sys; n=(json.load(open(sys.argv[1])).get("notes") or "").strip(); print(n.splitlines()[0][:200] if n else "")' "$f" 2>/dev/null || true)
       notes_url=$(release_notes_url "$ver")
+      # Play's news slide (33.17): a <!-- headline: ... --> in the notes, else their first clause (feed.py headline)
+      local headline
+      headline=$(python3 -I "$feed_cli" headline "$f" 2>/dev/null || true)
       local args=(set-release "$tmp_feed" "--channel=$ch" "--version=$ver" "--notes-url=$notes_url")
       [[ -n $pub ]] && args+=("--published-at=$pub")
       [[ -n $notes ]] && args+=("--summary=$notes")
+      [[ -n $headline ]] && args+=("--headline=$headline")
       python3 -I "$feed_cli" "${args[@]}" || { ok=0; break; }
     done
   fi

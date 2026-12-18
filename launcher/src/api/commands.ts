@@ -2344,6 +2344,8 @@ export interface ReleaseEntry {
   publishedAt?: string | null;
   summary?: string | null;
   notesUrl?: string | null;
+  /** (0.2.0-dev.33.17) A short line for Play's news slide (feed.py set-release --headline); absent in older feeds. */
+  headline?: string | null;
 }
 export interface LatestReleases {
   stable?: ReleaseEntry | null;
@@ -2378,6 +2380,30 @@ export interface StatusFeed {
   latest: LatestReleases;
   packs?: PacksFeed | null;
   announcements: FeedAnnouncement[];
+  /** (0.2.0-dev.33.17) Play's widget carousel (status_feed.rs WidgetsFeed); absent: the launcher's defaults. */
+  widgets?: WidgetsFeed | null;
+}
+/** A slide of Play's widget carousel: data only. `news` and `lastPlayed` draw their own words; a `card` carries plain
+ *  text and at most one https link. Targets and dates work like a live notice's. */
+export type WidgetKind = "news" | "lastPlayed" | "card";
+export interface WidgetSlide {
+  id: string;
+  type: WidgetKind;
+  kicker?: string | null;
+  title?: string | null;
+  body?: string | null;
+  actionLabel?: string | null;
+  actionUrl?: string | null;
+  channels?: string[];
+  distributions?: string[];
+  minVersion?: string | null;
+  maxVersion?: string | null;
+  startsAt?: string | null;
+  expiresAt?: string | null;
+}
+export interface WidgetsFeed {
+  rotateSeconds: number;
+  slides: WidgetSlide[];
 }
 export interface StatusFeedSnapshot {
   feed: StatusFeed;
@@ -3646,6 +3672,8 @@ export const adminUnsubscribe = (session: string, topic: string) => call<null>("
 
 // modpack.rs
 export const modpackPending = (gameId: GameId) => call<LastServer | null>("modpack_pending", { gameId });
+/** (0.2.0-dev.33.17) The last server this game joined, unfiltered (Play's "last played" widget); null before a join. */
+export const lastServerGet = (gameId: GameId) => call<LastServer | null>("last_server_get", { gameId });
 /** source null: the modpack from state/last-server.json. */
 export const modpackInspect = (gameId: GameId, source: ModpackSource | null = null) => call<ModpackPreview>("modpack_inspect", { gameId, source });
 /** Task result: ModpackInstallResult. `consent` must be the user's explicit yes. */
@@ -3850,7 +3878,7 @@ export const COMMANDS = [
   "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mods_check", "server_mods_remove", "server_mods_undo", "server_mods_backups", "server_mods_match", "server_mod_enable", "rented_test", "rented_add", "rented_update", "rented_get", "rented_secret", "rented_trust", "rented_status", "rented_plan", "rented_kiln_plan", "rented_drop_plan", "rented_apply", "rented_discard", "rented_backups", "rented_players_settings", "rented_players_settings_last", "control_probe", "control_add", "control_update", "control_get", "control_secret", "control_trust", "control_call", "control_task", "control_upload_op", "control_mods_add_library", "control_download", "control_set_password", "control_user_add", "server_backups", "server_backup_create", "server_backup_restore", "server_world_reset", "server_query",
   "server_modpack_status", "server_modpack_build", "server_modpack_publish",
   "admin_connect", "admin_open_web_panel", "admin_close_web_panel", "admin_web_panels", "admin_web_panel_settings", "admin_web_panel_settings_set", "admin_disconnect", "admin_sessions", "admin_call", "admin_subscribe", "admin_unsubscribe",
-  "modpack_pending", "modpack_inspect", "modpack_install", "modpack_dismiss",
+  "modpack_pending", "last_server_get", "modpack_inspect", "modpack_install", "modpack_dismiss",
   "config_kiln_read", "config_kiln_set", "config_kiln_reset",
   // Settings' ShroudForge card
   "sfi_backend_read", "sfi_backend_preview", "sfi_backend_set",

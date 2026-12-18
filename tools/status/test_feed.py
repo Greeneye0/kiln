@@ -250,5 +250,165 @@ class FeedCliTests(unittest.TestCase):
         self.assertEqual(doc["pollSeconds"], {"min": 60, "max": 180})
 
 
+class WidgetsCliTests(unittest.TestCase):
+    """Play's widget carousel (0.2.0-dev.33.17): the `widgets` key and the news headline."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.feed_path = Path(self.tmp.name) / "status" / "feed.json"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def run_cli(self, *args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = feed.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def read_doc(self) -> dict:
+        return json.loads(self.feed_path.read_text(encoding="utf-8"))
+
+    def ok(self, *args: str) -> str:
+        code, out, err = self.run_cli(*args)
+        self.assertEqual(code, 0, err)
+        return out
+
+    def fails(self, *args: str) -> str:
+        before = self.feed_path.read_bytes() if self.feed_path.exists() else None
+        code, _, err = self.run_cli(*args)
+        self.assertEqual(code, 1)
+        after = self.feed_path.read_bytes() if self.feed_path.exists() else None
+        self.assertEqual(before, after, "a refused command leaves the file as it was")
+        return err
+
+    def slide_ids(self) -> list[str]:
+        return [s["id"] for s in self.read_doc()["widgets"]["slides"]]
+
+    def test_set_creates_defaults_tunes_rotation_and_builtins(self) -> None:
+        f = str(self.feed_path)
+        self.ok("widgets", "set", f)
+        self.assertEqual(self.read_doc()["widgets"], {"rotateSeconds": 8, "slides": [
+            {"id": "news", "type": "news"}, {"id": "lastPlayed", "type": "lastPlayed"}]})
+        self.ok("widgets", "set", f, "--rotate-seconds", "12", "--builtins", "lastPlayed")
+        self.assertEqual(self.read_doc()["widgets"]["rotateSeconds"], 12)
+        self.assertEqual(self.slide_ids(), ["lastPlayed"])
+        self.ok("widgets", "set", f, "--builtins", "news,lastPlayed")
+        self.assertEqual(self.slide_ids(), ["lastPlayed", "news"])
+        # no built-ins and no cards: slides [] (the slot is off)
+        self.ok("widgets", "set", f, "--builtins")
+        self.assertEqual(self.read_doc()["widgets"]["slides"], [])
+        self.assertIn("slot is off", self.ok("widgets", "list", f))
+        self.assertIn("rotate", self.fails("widgets", "set", f, "--rotate-seconds", "2"))
+        self.assertIn("61", self.fails("widgets", "set", f, "--rotate-seconds", "61"))
+        self.assertIn("not a built-in", self.fails("widgets", "set", f, "--builtins", "video"))
+
+    def test_cards_add_replace_order_remove_and_clear(self) -> None:
+        f = str(self.feed_path)
+        self.ok("widgets", "add-card", f, "--id", "jam", "--kicker", "Event", "--title", "Build jam", "--body", "Show us\nyour base.",
+                "--action-label", "Details", "--action-url", "https://frostdev.io/kiln", "--channels", "dev,beta",
+                "--distributions", "direct", "--min-version", "0.2.0-dev.33.17", "--starts-at", "2026-12-19T00:00:00Z",
+                "--expires-at", "2026-12-22T00:00:00Z")
+        # a first card on a feed without widgets starts from the defaults
+        self.assertEqual(self.slide_ids(), ["news", "lastPlayed", "jam"])
+        jam = self.read_doc()["widgets"]["slides"][2]
+        self.assertEqual(jam["body"], "Show us your base.", "one plain line")
+        self.assertEqual(jam["channels"], ["dev", "beta"])
+        self.assertEqual(jam["distributions"], ["direct"])
+        self.ok("widgets", "add-card", f, "--id", "tips", "--title", "Tip", "--first")
+        self.assertEqual(self.slide_ids(), ["tips", "news", "lastPlayed", "jam"])
+        self.ok("widgets", "add-card", f, "--id", "jam", "--title", "Build jam moved")
+        self.assertEqual(self.slide_ids(), ["tips", "news", "lastPlayed", "jam"], "replaced in place")
+        self.assertNotIn("actionUrl", self.read_doc()["widgets"]["slides"][3])
+        self.ok("widgets", "order", f, "jam", "news")
+        self.assertEqual(self.slide_ids(), ["jam", "news", "tips", "lastPlayed"])
+        self.assertIn("no widget slide", self.fails("widgets", "order", f, "nope"))
+        self.ok("widgets", "remove", f, "--id", "tips")
+        self.assertEqual(self.slide_ids(), ["jam", "news", "lastPlayed"])
+        self.assertIn("no widget slide", self.fails("widgets", "remove", f, "--id", "tips"))
+        listing = self.ok("widgets", "list", f)
+        self.assertIn("jam\tcard\tBuild jam moved", listing)
+        self.ok("widgets", "clear", f)
+        self.assertNotIn("widgets", self.read_doc())
+        self.assertIn("defaults", self.ok("widgets", "list", f))
+
+    def test_cards_refuse_unsafe_links_long_text_and_bad_targets(self) -> None:
+        f = str(self.feed_path)
+        self.ok("widgets", "set", f)
+        for bad in ("http://frostdev.io", "javascript:alert(1)", "https://localhost/x", "https://user@frostdev.io/"):
+            self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--action-label", "Go", "--action-url", bad)
+        self.assertIn("go together", self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--action-url", "https://frostdev.io"))
+        self.assertIn("go together", self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--action-label", "Go"))
+        self.assertIn("at most 80", self.fails("widgets", "add-card", f, "--id", "c", "--title", "x" * 81))
+        self.assertIn("at most 200", self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--body", "x" * 201))
+        self.assertIn("at most 32", self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--kicker", "x" * 33))
+        self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--channels", "nightly")
+        self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--expires-at", "2026-12-22")
+        self.assertIn("later than", self.fails("widgets", "add-card", f, "--id", "c", "--title", "T",
+                                               "--starts-at", "2026-12-22T00:00:00Z", "--expires-at", "2026-12-21T00:00:00Z"))
+        self.assertIn("built-in", self.fails("widgets", "add-card", f, "--id", "news", "--title", "T"))
+        self.fails("widgets", "add-card", f, "--id", "-x", "--title", "T")
+        self.fails("widgets", "add-card", f, "--id", "c", "--title", "   ")
+        for i in range(6):
+            self.ok("widgets", "add-card", f, "--id", f"c{i}", "--title", "T")
+        self.assertIn("at most 8", self.fails("widgets", "add-card", f, "--id", "c9", "--title", "T"))
+
+    def test_validate_rejects_bad_widgets_documents(self) -> None:
+        base = feed.empty_feed()
+        self.assertEqual(feed.validate_feed_doc({**base, "widgets": None}), [])
+        self.assertEqual(feed.validate_feed_doc({**base, "widgets": {"slides": []}}), [])
+        cases = [
+            ("x", "must be an object"),
+            ({"slides": "x"}, "must be a list"),
+            ({"rotateSeconds": 3, "slides": []}, "rotateSeconds"),
+            ({"slides": [{"id": "a", "type": "video"}]}, "type must be"),
+            ({"slides": [{"id": "a", "type": "news"}, {"id": "a", "type": "lastPlayed"}]}, "duplicated"),
+            ({"slides": [{"id": "n", "type": "news", "title": "Hi"}]}, "only a card carries text"),
+            ({"slides": [{"id": "n", "type": "news", "actionUrl": "https://frostdev.io", "actionLabel": "x"}]}, "only a card"),
+            ({"slides": [{"id": "c", "type": "card"}]}, "title is required"),
+            ({"slides": [{"id": "c", "type": "card", "title": "a\u202eb"}]}, "invisible"),
+            ({"slides": [{"id": "c", "type": "card", "title": "T", "distributions": ["steam"]}]}, "distributions"),
+        ]
+        for widgets, needle in cases:
+            problems = feed.validate_feed_doc({**base, "widgets": widgets})
+            self.assertTrue(any(needle in p for p in problems), (widgets, problems))
+        # a hand-edited bad file is refused before anything else is changed
+        self.feed_path.parent.mkdir(parents=True)
+        self.feed_path.write_text(json.dumps({**base, "widgets": {"slides": [{"id": "c", "type": "card"}]}}), encoding="utf-8")
+        self.assertIn("title is required", self.fails("announce", "list", str(self.feed_path)))
+
+    def test_widgets_survive_the_other_commands(self) -> None:
+        f = str(self.feed_path)
+        self.ok("widgets", "add-card", f, "--id", "jam", "--title", "Build jam")
+        self.ok("announce", "add", f, "--id", "patch-day", "--severity", "info", "--title", "Patch")
+        self.ok("set-release", f, "--channel", "dev", "--version", "0.2.0-dev.33.17")
+        self.ok("set-packs", f, "--updated-at", "2026-12-18T20:00:00Z")
+        self.assertEqual(self.slide_ids(), ["news", "lastPlayed", "jam"])
+
+    def test_headline_option_and_derivation(self) -> None:
+        f = str(self.feed_path)
+        self.ok("set-release", f, "--channel", "dev", "--version", "0.2.0-dev.33.17", "--headline", "  Widgets\nabove the arch ")
+        self.assertEqual(self.read_doc()["latest"]["dev"]["headline"], "Widgets above the arch")
+        self.ok("set-release", f, "--channel", "dev", "--version", "0.2.0-dev.33.18")
+        self.assertNotIn("headline", self.read_doc()["latest"]["dev"])
+        self.assertIn("at most 160", self.fails("set-release", f, "--channel", "dev", "--version", "v", "--headline", "x" * 161))
+        notes = ("# Kiln 0.2.0-dev.33.16\n\nA stability, save-protection, and **launcher** polish release for Kiln, the modding "
+                 "framework for Enshrouded: stops silent deletion. Mod API stays.\n\n## Launcher\n\n- bullet\n")
+        self.assertEqual(feed.headline_from_notes(notes),
+                         "A stability, save-protection, and launcher polish release for Kiln, the modding framework for Enshrouded")
+        self.assertEqual(feed.headline_from_notes("<!-- headline: News above the arch -->\n# Kiln\n\nLong text."), "News above the arch")
+        self.assertEqual(feed.headline_from_notes("A [linked](https://x.io) `fix`. More."), "A linked fix")
+        self.assertIsNone(feed.headline_from_notes("# Only a title\n\n## And headings\n"))
+        long = feed.headline_from_notes("word " * 100)
+        self.assertTrue(long.endswith("\u2026") and len(long) <= feed.HEADLINE_MAX, long)
+        # from an update manifest (latest.json, what the release flow has)
+        manifest = Path(self.tmp.name) / "latest.json"
+        manifest.write_text(json.dumps({"version": "0.2.0-dev.33.17", "notes": notes}), encoding="utf-8")
+        self.assertTrue(self.ok("headline", str(manifest)).startswith("A stability, save-protection"))
+        md = Path(self.tmp.name) / "notes.md"
+        md.write_text(notes, encoding="utf-8")
+        self.assertEqual(self.ok("headline", str(md)), self.ok("headline", str(manifest)))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9134,5 +9134,26 @@
       "controls": "Steuerung",
       "moreMods": "Alle {count} Mods…"
     }
+  },
+  "playWidgets": {
+    "label": "Kiln-Neuigkeiten und dein letztes Spiel",
+    "roledescription": "Karussell",
+    "slide": "Folie",
+    "position": "{n} von {total}",
+    "pick": "Folie wählen",
+    "show": "Folie {n} von {total} zeigen",
+    "news": {
+      "kicker": "Kiln-Neuigkeiten",
+      "title": "Kiln {version}",
+      "whatsNew": "Was ist neu"
+    },
+    "last": {
+      "kicker": "Zuletzt gespielt",
+      "world": "Welt {n}",
+      "played": "Gespielt: {ago}",
+      "joined": "Beigetreten: {ago}",
+      "joinedServer": "{server} beigetreten: {ago}",
+      "saves": "Spielstände"
+    }
   }
 }
