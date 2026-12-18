@@ -64,9 +64,9 @@
     }
   },
   "declared": {
-    "symbols": 2389,
-    "constants": 2614,
-    "features": 510
+    "symbols": 2394,
+    "constants": 2620,
+    "features": 511
   },
   "features": {
     "abilities.attributes": true,
@@ -94,6 +94,7 @@
     "build.read": true,
     "build.voxel_save": true,
     "build.voxel_store_dynamic": true,
+    "build.water_store_dynamic": true,
     "build.write": true,
     "build.zones": true,
     "camera.local_fov": true,
@@ -674,7 +675,10 @@
     "build/VoxelWorldDestroy": "0x10da020",
     "build/VoxelWorldUpdate": "0x10f52d0",
     "build/VoxelWrite": "0x10e36c0",
+    "build/WaterHeapCreate": "0x1138cf0",
     "build/WaterSaveRecord": "0x118eca0",
+    "build/WaterTrimCheck": "0x1127280",
+    "build/WaterUsedBudget": "0x111beb0",
     "build/client.MaterialRowAdd": "0x411450",
     "build/client.MaterialRowStock": "0x411534",
     "build/client.MaterialRows": "0x413a10",
@@ -2218,6 +2222,12 @@
     "build/vstore.chunk_map": "0x120",
     "build/vstore.mip_set": "0x5300",
     "build/vstore_params.terraforming_size": "0x18",
+    "build/water.heap_alloc": "0x8",
+    "build/water.heap_size": "0xbe00000",
+    "build/water.sim_heap": "0x10",
+    "build/water.sim_subheap": "0xd308",
+    "build/water.sim_world": "0x40",
+    "build/water.trim_radius": "0x132c",
     "build/world.global_task": "0x1a34",
     "build/world.initialized": "0x14",
     "build/world.levels": "0x40",
@@ -5091,6 +5101,8 @@
         "@build/VoxelWorldDestroy.jobs": "static",
         "@build/VoxelWorldUpdate.jobs": "static",
         "@build/VoxelWrite.commit": "static",
+        "@build/WaterHeapCreate.fields": "static",
+        "@build/WaterUsedBudget.fields": "static",
         "build/AllocatorGetStats": "static",
         "build/BuildZoneAppend": "static",
         "build/CursorZoneConfig": "static",
@@ -5125,7 +5137,10 @@
         "build/VoxelWorldDestroy": "static",
         "build/VoxelWorldUpdate": "static",
         "build/VoxelWrite": "static",
+        "build/WaterHeapCreate": "static",
         "build/WaterSaveRecord": "static",
+        "build/WaterTrimCheck": "static",
+        "build/WaterUsedBudget": "static",
         "build/voxel.base_size": "static"
       },
       "constants": {
@@ -5176,6 +5191,12 @@
         "build/vstore.chunk_map": "static",
         "build/vstore.mip_set": "static",
         "build/vstore_params.terraforming_size": "static",
+        "build/water.heap_alloc": "static",
+        "build/water.heap_size": "static",
+        "build/water.sim_heap": "static",
+        "build/water.sim_subheap": "static",
+        "build/water.sim_world": "static",
+        "build/water.trim_radius": "static",
         "build/world.global_task": "static",
         "build/world.initialized": "static",
         "build/world.levels": "static",
@@ -5198,6 +5219,7 @@
         "build.read": "static",
         "build.voxel_save": "static",
         "build.voxel_store_dynamic": "static",
+        "build.water_store_dynamic": "static",
         "build.write": "static",
         "build.zones": "static"
       }
