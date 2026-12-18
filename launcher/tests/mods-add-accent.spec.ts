@@ -1,6 +1,7 @@
 // HTR in #general (0.2.0-dev.33.16): "+ Add" beside Search mods took a while to find on Hearth Dusk, a muted edge on the
 // dark card. It is the mods card's call to action now: the hearth's ember fill (--k-ember-400 to --k-ember-500) under
-// its dark words (--k-text-on-ember), with its own hover, press and keyboard ring, and never moving on its own. Classic's
+// its dark words (--k-text-on-ember), with its own hover, press and keyboard ring, and never moving on its own (nor on a
+// press with reduced motion); switched off, it is the quiet tool button, dimmed like the others. Classic's
 // Add mods is an ember link among the bar's cream ones (a button's padding would push Load order into More at 1024:
 // mods-bulk-guard.spec.ts). At the window's smallest sizes, with the inspector open or not, it stays whole on its line.
 // Browser mock (src/api/mock.ts): "Ember run" loaded with Better Chests; Nexus on, so Hearth Dusk's Add opens the Catalog
@@ -91,6 +92,33 @@ test.describe("Hearth Dusk", () => {
     // it still does its job: with Nexus on and no desktop file picker, the Catalog
     await add.click();
     await expect(page).toHaveURL(/#\/catalog/);
+  });
+
+  test("+ Add with reduced motion: a press deepens its fill, nothing moves", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "new");
+    const add = page.getByTestId("mods-add");
+    await expect(add).toBeEnabled({ timeout: 10_000 });
+    await add.hover();
+    await page.mouse.down();
+    await expect.poll(async () => (await paint(add)).image).toBe("linear-gradient(rgb(255, 112, 31), rgb(255, 112, 31))");
+    expect((await paint(add)).transform).toBe("none");
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  });
+
+  test("+ Add switched off (no desktop file picker, no Nexus): the quiet tool button, dimmed, not a lit ember", async ({ page }) => {
+    await page.goto("/?look=new&nexus=disabled#/");
+    await page.locator(".k-splash").waitFor({ state: "detached" });
+    const add = page.getByTestId("mods-add");
+    await expect(add).toBeVisible({ timeout: 10_000 });
+    await expect(add).toBeDisabled();
+    const off = await paint(add);
+    // the tool buttons' faint white (0.048 is kept as 0.047 in 8 bits), no ember stop
+    expect(off.image).toMatch(/^linear-gradient\(rgba\(255, 255, 255, 0\.04[78]\), rgba\(255, 255, 255, 0\.016\)\)$/);
+    expect(off.color).toBe("rgb(239, 223, 208)");
+    await expect(add).toHaveCSS("opacity", "0.45");
+    await expect(add).toHaveCSS("cursor", "not-allowed");
   });
 
   for (const [width, height] of [[1024, 640], [1280, 800]] as const) {

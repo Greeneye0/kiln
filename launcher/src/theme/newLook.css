@@ -1510,6 +1510,15 @@
   outline: 2px solid var(--k-gold-400);
   outline-offset: 2px;
 }
+/* Add switched off (a browser with neither the desktop's file picker nor Nexus): the quiet tool button, dimmed like the
+   others, not a dim ember that still reads as lit (its dark words at the tool buttons' 0.45 would be 2.2:1 to 2.8:1 on
+   the card, ivory there is 3.4:1 to 3.7:1) */
+:root[data-look="new"] .k-d6-tool-btn.k-d6-add:disabled {
+  border-color: rgba(255, 224, 192, 0.17);
+  background: linear-gradient(rgba(255, 255, 255, 0.048), rgba(255, 255, 255, 0.016));
+  color: #efdfd0;
+  box-shadow: none;
+}
 .k-d6-kind {
   position: relative;
 }
@@ -2743,6 +2752,7 @@
     transition: none !important;
   }
   .k-d6-play:active,
+  .k-d6-tool-btn.k-d6-add:active,
   .k-look-pill:hover {
     transform: none !important;
   }
