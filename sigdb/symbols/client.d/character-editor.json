@@ -1,0 +1,602 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/character-editor.json",
+  "comment": "dev.33 character editor RE (lane creator, R1/R2/R6), static only; docs/re/character-editor-creator.md. The creator and the barber are one page (ui/CustomizationPage) fed a mode; the draft is two CharacterSetups; every change in the creator and the barber's apply queue UI command 0x43, which the application writes into the save slot (creator) and the game session turns into ChangeCustomizationEvent -> changeCustomizationAction (barber). Names for phase 4 (native tabs); nothing hooks them yet. 26430625 lacks most UI patterns (a different command set): ui.character_editor is off there.",
+  "symbols": {
+    "ui/CustomizationPage": {
+      "comment": "The creator's and the barber's shared page (one chunk, frame 0xef60). RCX=result {u8 finished, name text +8}, RDX=camera view out (7 floats: lookAt, distance, pitch, yaw, fov in radians), R8=draft (two CharacterSetups: A +0 the committed one, B +0x2c the shown one), R9=hint bar list, [rsp+0x28] name span, [rsp+0x30] mode (1 creation, 0 barber), [rsp+0x38] reset. Callers: creator 0xc7c6d6, barber 0xbfc832.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 20 48 89 54 24 10 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 A0 11 FF FF B8 60 EF 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 ?? ?? ?? ?? 48 8B D9 44 0F B6 B5 C8 EE 00"
+        }
+      ]
+    },
+    "@ui/CustomizationPage.state": {
+      "comment": "The page's own state (hash 0x812e58c09344b5b3; +0 selected index per tab, +0xa8 draft, +0xb0 modified-from-preset, +0xc0 tab, +0xc8 preset to re-apply, +0xd0 name text) and the end of frame: CommitSelections, then in creation PushCustomizationUpdate(draft, modified).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/CustomizationPage",
+            "size": 4365
+          },
+          "pattern": "48 BA B3 B5 44 93 C0 58 2E 81 C7 44 24 20 01 00 00 00 41 B8 {ui/customization_page.state_size:d32} E8 ?? ?? ?? ?? 48 8B C8 48 8B F8 E8 ?? ?? ?? ?? 84 C0"
+        },
+        {
+          "scope": {
+            "symbol": "ui/CustomizationPage",
+            "size": 4365
+          },
+          "pattern": "45 0F B6 C6 E8 ?? ?? ?? ?? 44 0F B6 87 {ui/customization_page.modified:d32} 48 8B 97 {ui/customization_page.draft:d32} 48 8B 0D ?? ?? ?? ?? E8"
+        }
+      ]
+    },
+    "ui/BuildCustomizationTabs": {
+      "comment": "RCX=tab list, EDX=mode. Fixed order: BodyType (presets), Skin, Hair, HairColor, Beard, BeardColor, Eye, EyeBrow, Voice, Name. A tab is 0xe50 B (type, group, label, 64 inline options of 0x38 B, columns, tile aspect). Creation lists no option with a knowledge query; the barber evaluates each.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 F0 70 FF FF B8 10 90 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 ?? ?? ?? ?? 44 0F B6 E2 4C 8B E9 0F 29 B4 24 00 90 00 00 0F 29 BC 24 F0"
+        }
+      ]
+    },
+    "ui/ApplyPresetSelect": {
+      "comment": "RCX=page state, RDX=tabs, R8D=preset id, R9B=mode: ApplyPresetToSetup on draft A, the preset's visuals, useNewProportions=1, then re-selects every option tab from A.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 81 EC A0 04 00 00 41 8B D8 41 0F B6 F9 4C 8D 44 24 30 48 8B F2 4C 8B F1 B8 18 00 00 00 45 33 FF 66 66 66 0F 1F 84 00 00 00 00 00"
+        }
+      ]
+    },
+    "ui/CommitSelections": {
+      "comment": "RCX=page state, RDX=tabs, R8B=mode: the selected option of each tab into draft B's field (type -> +4 voice, +8 preset, +0xc hair, +0x10 beard, +0x14/+0x18 hair/beard colour, +0x1c skin, +0x20 eyebrow, +0x24 eye); a preset change re-applies the preset.",
+      "find": [
+        {
+          "pattern": "48 89 6C 24 20 56 57 41 57 48 83 EC 30 48 8B 6A 08 33 F6 45 0F B6 F8 48 8B F9 48 85 ED 0F 84 ?? ?? ?? ?? 48 89 5C 24 50 4C 89 64 24 58 4C 8D 25 ?? ?? ?? ?? 4C 89 74 24 60 4C 8B 32 49 8D 5E 28"
+        }
+      ]
+    },
+    "ui/CustomizationOptionGrid": {
+      "comment": "RCX=page state, RDX=tab: the option tiles ('customizationPreviews'); returns changed.",
+      "find": [
+        {
+          "pattern": "40 55 56 41 56 41 57 48 8D AC 24 28 ED FF FF B8 D8 13 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B B9 C0 00 00 00 4C 8B F2 48 8B F1 4C 89 7D 80 4C 3B 79 08 72 10 32 C0 48 81 C4 D8 13 00 00 41 5F 41 5E"
+        }
+      ]
+    },
+    "ui/CustomizationTabBar": {
+      "comment": "RCX=page state, RDX=tab bar list ('customizationTabs'); a click sets state +0xc0.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 41 57 48 8D A8 58 FB FF FF 48 81 EC 98 05 00 00 F3 0F 10 15 ?? ?? ?? ?? 4C 8B F9 48 89 58 E8 48 89 70 E0 48 8B F2 48 89 78 D8 48 8D 54 24 30 4C 89 60 D0 4C 89 68 C8 4C 89 70 C0 4C"
+        }
+      ]
+    },
+    "ui/PushCustomizationUpdate": {
+      "comment": "RCX=UiApp, RDX=draft, R8B=has setup: queues UI command 0x43 (0x3c B: +4 user, +8 A.presetId, +0xc draft B, +0x38 has setup).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 20 48 8B 81 D0 00 00 00 45 0F B6 F0 48 8B FA 48 8B E9 48 8B B0 20 43 03 00 8B 46 10 48 3B 46 18 0F 84 ?? ?? ?? ?? 44 8B 46 40 41 8B C0 83 E0"
+        }
+      ]
+    },
+    "@ui/PushCustomizationUpdate.contract": {
+      "comment": "The command queue (GameUiData +0x34320), the tag and size, and the copy of draft B.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/PushCustomizationUpdate",
+            "size": 359
+          },
+          "pattern": "48 8B B0 {ui/game_ui.command_queue:d32} 8B 46 10 48 3B 46 18 0F 84 ?? ?? ?? ?? 44 8B 46 40"
+        },
+        {
+          "scope": {
+            "symbol": "ui/PushCustomizationUpdate",
+            "size": 359
+          },
+          "pattern": "41 8D 40 {ui/command.customization_size:d8} C6 03 43 89 46 40"
+        },
+        {
+          "scope": {
+            "symbol": "ui/PushCustomizationUpdate",
+            "size": 359
+          },
+          "pattern": "80 7B 38 00 74 ?? 8B 47 54 0F 10 4F {ui/customization_draft.shown:d8} 0F 10 57 3C F2 0F 10 47 4C 0F 11 4B 0C 0F 11 53 1C F2 0F 11 43 2C 89 43 34"
+        }
+      ]
+    },
+    "characters/ApplyPresetToSetup": {
+      "comment": "RCX=CharacterSetup out, EDX=preset id, R8=CharacterPresetRegistry: linear scan of the collection's presets (registry +0x20 -> BlobArray<CharacterPresetResource>), copies gender, voice, preset, hair, beard and the five colours (not proportions). Returns found.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 7C 24 10 4D 8B 58 {characters/preset_registry.presets:d8} 48 8B F9 4D 85 DB 74 ?? 41 8B 5B 04 45 33 C0 48 85 DB 74 ?? 4D 63 13 45 33 C9 45 85 D2 75 04 33 C0 EB 04 4B 8D 04 13 49 8D 0C 01 39 91 {characters/preset.id:d32} 74 ?? 49 FF C0 49 81 C1 {characters/preset.stride:d32} 4C 3B C3 72 ?? 32 C0"
+        }
+      ]
+    },
+    "characters/PresetVisuals": {
+      "comment": "RCX=24 slot records, EDX=preset id, R8=CharacterPresetRegistry: the preset's body and armour items for AppearancePrefix.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 0F 57 D2 33 C0 0F 57 C0 48 89 44 24 24 0F 11 44 24 14 33 F6 89 44 24 2C 0F 10 44 24 20 89 74 24 10 4C 8B D9 0F 10 4C 24 10 0F 11 11 0F 11 51 30 0F"
+        }
+      ]
+    },
+    "ui/BarberPage": {
+      "comment": "The ingame customization menu (log '[GameUi] Ingame Customization Menu opened'). State 0x110 B: +0 start view, +0x1c view, +0x3c draft (A, B), +0x94 the player's setup when opened, +0xc0 B's copy, +0xf0 name, +0x108 reset. Apply: PushCustomizationUpdate(draft, 1) and close; Reset: draft = opened setup.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 40 E3 FF FF B8 C0 1D 00 00 E8 ?? ?? ?? ?? 48 2B E0 48 8B 05 ?? ?? ?? ?? 45 33 E4 0F 29 B4 24 B0 1D 00 00 44 0F 29 84 24 A0 1D 00 00"
+        }
+      ]
+    },
+    "@ui/BarberPage.contract": {
+      "comment": "State hash 0x313abd4c1b63a1fe and size; the player's setup in the game UI player data (+0x1108); the page call and the apply.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/BarberPage",
+            "size": 4352
+          },
+          "pattern": "48 BA FE A1 63 1B 4C BD 3A 31 C7 44 24 20 01 00 00 00 41 B8 {ui/barber.state_size:d32} E8 ?? ?? ?? ?? 48 8B C8 48 8B F8"
+        },
+        {
+          "scope": {
+            "symbol": "ui/BarberPage",
+            "size": 4352
+          },
+          "pattern": "E8 ?? ?? ?? ?? 0F 10 86 {ui/barber.player_setup:d32} 0F 11 03 0F 10 8E ?? ?? ?? ?? 0F 11 4B 10"
+        },
+        {
+          "scope": {
+            "symbol": "ui/BarberPage",
+            "size": 4352
+          },
+          "pattern": "4C 8D 47 {ui/barber.draft:d8} 48 8D 8D ?? ?? ?? ?? 48 89 44 24 20 0F 29 45 ?? F2 0F 11 4D ?? E8 ?? ?? ?? ?? 0F B6 95 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 45 33 C9 44 88 A7 ?? ?? ?? ?? 41 B0 01 E8 ?? ?? ?? ?? 84 C0 74 ?? 48 8B 0D ?? ?? ?? ?? 48 8D 57 3C 41 B0 01 E8"
+        }
+      ]
+    },
+    "@ui/CreatorPage.call": {
+      "comment": "The main menu's creation sub-page (PreGame block, sub-page 3 on 27410447) calls the page with the view at PreGame +0x38, the draft at +0x178, mode 1. 27410447 0xc7c6a4.",
+      "find": [
+        {
+          "pattern": "C6 44 24 30 00 F2 0F 10 4D ?? 4D 8D 85 {ui/pregame.customization_draft:d32} 49 8D 55 {ui/pregame.customization_view:d8} C6 44 24 28 01 4D 8B CC 0F 29 45 ?? 48 8D 8D ?? ?? ?? ?? F2 0F 11 4D ?? 48 89 44 24 20 E8 ?? ?? ?? ?? 80 BD ?? ?? ?? ?? 00 0F 84"
+        }
+      ]
+    },
+    "ui/AppCommandDispatch": {
+      "comment": "RCX=application, RDX=UI command: 0x0f BeginNewCharacter (save 0xe42990 -> BeginNewCharacter), 0x10 FinishNewCharacter, 0x11 select slot, 0x12 cancel/delete, 0x13 rename, 0x43 setup = ApplyPresetToSetup(+8) overlaid by +0xc.. when +0x38, then SetCharacterSetup.",
+      "find": [
+        {
+          "pattern": "4C 8B DC 55 56 57 49 8D AB 98 FB FF FF 48 81 EC 50 05 00 00 0F B6 02 48 8B F2 83 C0 FE 48 8B F9 3D 96 00 00 00 0F 87 ?? ?? ?? ?? 49 89 5B 08 4C 8D 15 ?? ?? ?? ?? 4D 89 73 E0 48 98 41 0F B6 84"
+        }
+      ]
+    },
+    "ui/GameCommandDispatch": {
+      "comment": "RCX=client game session, RDX=UI command; 0x43 with +0x38 set emits ChangeCustomizationEvent (0x38 B) for the local player.",
+      "find": [
+        {
+          "pattern": "4C 8B DC 55 56 57 49 8D AB D8 F9 FF FF 48 81 EC 10 07 00 00 0F B6 02 48 8B F2 FF C8 48 8B F9 3D 9C 00 00 00 0F 87 ?? ?? ?? ?? 49 89 5B 08 48 8D 0D ?? ?? ?? ?? 4D 89 73 E0 4D 89 7B D8 41 0F 29"
+        }
+      ]
+    },
+    "@ui/GameCommandDispatch.customization": {
+      "comment": "The 0x43 case: event {timeStamp, playerEntityId +8, voice +0xc, preset +0x10, hair, beard, five colours .. +0x2c, gender +0x30, proportions +0x31} from the command's draft B. 27410447 0x863c0d.",
+      "find": [
+        {
+          "pattern": "80 7A 38 00 0F 84 ?? ?? ?? ?? 48 8B 8F ?? ?? ?? ?? E8 ?? ?? ?? ?? 44 0F B7 0D ?? ?? ?? ?? 41 B8 {ui/customization_event.size:d32} 8B 15 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 48 8B D8 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B 8F ?? ?? ?? ?? 48 89 08 48 8D 8F ?? ?? ?? ?? E8 ?? ?? ?? ?? 89 43 08 8B 4E 10 89 4B 0C 8B 4E 14 89 4B 10"
+        }
+      ]
+    },
+    "@characters/ChangeCustomizationActionWrite": {
+      "comment": "The client program that turns the local player's ChangeCustomizationEvent into ClientPlayerInputData.changeCustomizationAction (+0x140, new version at +0x168). 27410447 0x3b5b61 in 0x3b4200.",
+      "find": [
+        {
+          "pattern": "48 8B 48 08 E8 ?? ?? ?? ?? 41 89 86 {characters/client_input.customization_version:d32} 41 8B 04 24 41 89 86 {characters/client_input.customization:d32} 41 8B 45 00 41 89 86 44 01 00 00"
+        }
+      ]
+    },
+    "save/SetCharacterSetup": {
+      "comment": "RCX=result, RDX=save system, R8=preset visuals or null, R9=CharacterSetup or null: the current slot's record (+0x168, 44 B) and its five equipment visuals; a record not in creation (3) becomes 4.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 18 55 57 41 56 48 8B EC 48 83 EC 70 8B 82 C8 2A 00 00 4D 8B F1 49 8B F0 48 8B FA 48 8B D9 3C 01 75 0C C7 41 04 00 00 00 00 C6 01 03 EB 60 80 BA 50 02 07 00 00 74 4D"
+        }
+      ]
+    },
+    "save/BeginNewCharacter": {
+      "comment": "RCX=result, RDX=save system, R8=name span, R9W=slot: a fresh GUID (CharacterId) at record +0x130, name +0x10, state 3.",
+      "find": [
+        {
+          "pattern": "66 44 89 4C 24 20 53 57 41 57 48 83 EC 30 48 8B D9 4D 8B F8 48 8D 4C 24 68 48 8B FA E8 ?? ?? ?? ?? 84 C0 75 1C 66 C7 43 08 00 00 48 8B C3 C7 43 04 00 00 00 00 C6 03 26 48 83 C4 30 41 5F 5F 5B"
+        }
+      ]
+    },
+    "save/FinishNewCharacter": {
+      "comment": "RCX=save system, RDX=name span: the current slot must be in state 3; sets the name and state 4.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 7C 24 20 55 48 8B EC 48 83 EC 50 66 C7 45 10 00 00 48 8B D9 0F B7 45 10 48 8D 4D 20 66 89 45 20 48 8B FA E8 ?? ?? ?? ?? 84 C0 75 48 38 83 50 02 07 00 75 2F 0F 10 05 ?? ??"
+        }
+      ]
+    },
+    "ui/CharacterSelectionPreviews": {
+      "comment": "The selection screen's list: one 0x8c0 B entry per character slot, AppearancePrefix on the slot's stored setup (entry +0x870).",
+      "find": [
+        {
+          "pattern": "4C 89 4C 24 20 55 53 57 41 54 41 56 48 8D AC 24 C0 FB FF FF 48 81 EC 40 05 00 00 4C 8B E2 48 8B D9 48 8B 51 28 4D 8B F0 48 8B 49 58 8B 92 A8 5C 03 00 E8 ?? ?? ?? ?? 33 FF 48 85 C0 75 0F 41 89"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "ui/customization_page.state_size": {
+      "value": 336
+    },
+    "ui/customization_page.modified": {
+      "value": 176
+    },
+    "ui/customization_page.draft": {
+      "value": 168
+    },
+    "ui/command.customization_size": {
+      "value": 60
+    },
+    "ui/customization_draft.shown": {
+      "value": 44
+    },
+    "characters/preset_registry.presets": {
+      "value": 32
+    },
+    "characters/preset.id": {
+      "value": 424
+    },
+    "characters/preset.stride": {
+      "value": 532
+    },
+    "ui/barber.state_size": {
+      "value": 272
+    },
+    "ui/barber.draft": {
+      "value": 60
+    },
+    "ui/pregame.customization_view": {
+      "value": 56
+    },
+    "ui/customization_event.size": {
+      "value": 56
+    },
+    "characters/client_input.customization": {
+      "value": 320
+    },
+    "characters/client_input.customization_version": {
+      "value": 360
+    },
+    "ui/game_ui.command_queue": {
+      "value": 213792
+    },
+    "ui/barber.player_setup": {
+      "value": 4360
+    },
+    "ui/pregame.customization_draft": {
+      "value": 376
+    }
+  },
+  "features": {
+    "characters.customization_action": {
+      "symbols": [
+        "characters/ChangeCustomizationApply",
+        "characters/CustomizationUnlockLookup",
+        "@characters/ChangeCustomizationConsume",
+        "@characters/ChangeCustomizationActionWrite"
+      ],
+      "constants": [
+        "characters/consumed_input.customization",
+        "characters/customization_action.gender",
+        "characters/customization_unlocks.capacity",
+        "characters/customization_unlocks.count",
+        "characters/player_input.customization",
+        "characters/player_input.customization_version",
+        "characters/client_input.customization",
+        "characters/client_input.customization_version"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "characters/consumed_input.customization": 80,
+              "characters/customization_action.gender": 36,
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/player_input.customization": 328,
+              "characters/player_input.customization_version": 368,
+              "characters/client_input.customization": 320,
+              "characters/client_input.customization_version": 360
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "characters/consumed_input.customization": 80,
+              "characters/customization_action.gender": 36,
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/player_input.customization": 328,
+              "characters/player_input.customization_version": 368,
+              "characters/client_input.customization": 320,
+              "characters/client_input.customization_version": 360
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "characters/consumed_input.customization": 80,
+              "characters/customization_action.gender": 36,
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/player_input.customization": 328,
+              "characters/player_input.customization_version": 368,
+              "characters/client_input.customization": 320,
+              "characters/client_input.customization_version": 360
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "characters/consumed_input.customization": 80,
+              "characters/customization_action.gender": 36,
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/player_input.customization": 328,
+              "characters/player_input.customization_version": 368,
+              "characters/client_input.customization": 320,
+              "characters/client_input.customization_version": 360
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "characters/consumed_input.customization": 80,
+              "characters/customization_action.gender": 36,
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/player_input.customization": 328,
+              "characters/player_input.customization_version": 368,
+              "characters/client_input.customization": 320,
+              "characters/client_input.customization_version": 360
+            }
+          }
+        ],
+        "runtime_requirement": "static only: the client's prediction of the same apply and the write of changeCustomizationAction. 26430625: off."
+      }
+    },
+    "characters.preset_lookup": {
+      "symbols": [
+        "characters/ApplyPresetToSetup",
+        "characters/PresetVisuals",
+        "characters/CustomizationUnlockLookup"
+      ],
+      "constants": [
+        "characters/customization_unlocks.capacity",
+        "characters/customization_unlocks.count",
+        "characters/preset.id",
+        "characters/preset.stride",
+        "characters/preset_registry.presets"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/preset.id": 424,
+              "characters/preset.stride": 532,
+              "characters/preset_registry.presets": 32
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/preset.id": 424,
+              "characters/preset.stride": 532,
+              "characters/preset_registry.presets": 32
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/preset.id": 424,
+              "characters/preset.stride": 532,
+              "characters/preset_registry.presets": 32
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/preset.id": 424,
+              "characters/preset.stride": 532,
+              "characters/preset_registry.presets": 32
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/preset.id": 424,
+              "characters/preset.stride": 532,
+              "characters/preset_registry.presets": 32
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "characters/customization_unlocks.capacity": 160,
+              "characters/customization_unlocks.count": 228,
+              "characters/preset.id": 424,
+              "characters/preset.stride": 532,
+              "characters/preset_registry.presets": 32
+            }
+          }
+        ],
+        "runtime_requirement": "static only: the preset registry's readers (preset by id, preset visuals, option unlock); every measured client."
+      }
+    },
+    "ui.character_editor": {
+      "symbols": [
+        "ui/CustomizationPage",
+        "@ui/CustomizationPage.state",
+        "ui/BuildCustomizationTabs",
+        "ui/ApplyPresetSelect",
+        "ui/CommitSelections",
+        "ui/CustomizationOptionGrid",
+        "ui/CustomizationTabBar",
+        "ui/PushCustomizationUpdate",
+        "@ui/PushCustomizationUpdate.contract",
+        "ui/BarberPage",
+        "@ui/BarberPage.contract",
+        "@ui/CreatorPage.call",
+        "ui/AppCommandDispatch",
+        "ui/GameCommandDispatch",
+        "@ui/GameCommandDispatch.customization",
+        "save/SetCharacterSetup",
+        "save/BeginNewCharacter",
+        "save/FinishNewCharacter",
+        "ui/CharacterSelectionPreviews"
+      ],
+      "constants": [
+        "ui/barber.draft",
+        "ui/barber.player_setup",
+        "ui/barber.state_size",
+        "ui/command.customization_size",
+        "ui/customization_draft.shown",
+        "ui/customization_event.size",
+        "ui/customization_page.draft",
+        "ui/customization_page.modified",
+        "ui/customization_page.state_size",
+        "ui/game_ui.command_queue",
+        "ui/pregame.customization_draft",
+        "ui/pregame.customization_view"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "ui/barber.draft": 60,
+              "ui/barber.player_setup": 4360,
+              "ui/barber.state_size": 272,
+              "ui/command.customization_size": 60,
+              "ui/customization_draft.shown": 44,
+              "ui/customization_event.size": 56,
+              "ui/customization_page.draft": 168,
+              "ui/customization_page.modified": 176,
+              "ui/customization_page.state_size": 336,
+              "ui/game_ui.command_queue": 213792,
+              "ui/pregame.customization_draft": 376,
+              "ui/pregame.customization_view": 56
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "ui/barber.draft": 60,
+              "ui/barber.player_setup": 4360,
+              "ui/barber.state_size": 272,
+              "ui/command.customization_size": 60,
+              "ui/customization_draft.shown": 44,
+              "ui/customization_event.size": 56,
+              "ui/customization_page.draft": 168,
+              "ui/customization_page.modified": 176,
+              "ui/customization_page.state_size": 336,
+              "ui/game_ui.command_queue": 213792,
+              "ui/pregame.customization_draft": 376,
+              "ui/pregame.customization_view": 56
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "ui/barber.draft": 60,
+              "ui/barber.player_setup": 4360,
+              "ui/barber.state_size": 272,
+              "ui/command.customization_size": 60,
+              "ui/customization_draft.shown": 44,
+              "ui/customization_event.size": 56,
+              "ui/customization_page.draft": 168,
+              "ui/customization_page.modified": 176,
+              "ui/customization_page.state_size": 336,
+              "ui/game_ui.command_queue": 213792,
+              "ui/pregame.customization_draft": 376,
+              "ui/pregame.customization_view": 56
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "ui/barber.draft": 60,
+              "ui/barber.player_setup": 4360,
+              "ui/barber.state_size": 272,
+              "ui/command.customization_size": 60,
+              "ui/customization_draft.shown": 44,
+              "ui/customization_event.size": 56,
+              "ui/customization_page.draft": 168,
+              "ui/customization_page.modified": 176,
+              "ui/customization_page.state_size": 336,
+              "ui/game_ui.command_queue": 213792,
+              "ui/pregame.customization_draft": 376,
+              "ui/pregame.customization_view": 56
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "ui/barber.draft": 60,
+              "ui/barber.player_setup": 4360,
+              "ui/barber.state_size": 272,
+              "ui/command.customization_size": 60,
+              "ui/customization_draft.shown": 44,
+              "ui/customization_event.size": 56,
+              "ui/customization_page.draft": 168,
+              "ui/customization_page.modified": 176,
+              "ui/customization_page.state_size": 336,
+              "ui/game_ui.command_queue": 213792,
+              "ui/pregame.customization_draft": 376,
+              "ui/pregame.customization_view": 56
+            }
+          }
+        ],
+        "runtime_requirement": "static only: the creator and barber page, its tabs, draft, command 0x43 and the save slot writes, for phase 4 native tabs; nothing hooks them yet. 26430625: off (most of these do not match)."
+      }
+    }
+  }
+}
