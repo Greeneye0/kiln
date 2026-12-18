@@ -163,6 +163,8 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         NativeMemory.Free(_widgetsTable);
         Texts.Clear();
         ButtonIds.Clear();
+        SelectableIds.Clear();
+        Sounds.Clear();
         PushedTextColor.Clear();
         _focusSelectableId = null;
         _lastSelectableFocused = false;
@@ -356,7 +358,13 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     private static void Preload() { }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int PlaySound(uint s) => 0;
+    private static int PlaySound(uint s)
+    {
+        Sounds.Add(s);
+        return 0;
+    }
+
+    private static readonly List<uint> Sounds = [];
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int GetThemeStatus(ThemeNative.Status* s) => 0;
@@ -715,6 +723,55 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Draw(page, mouse: true);
         Assert.True(page.Capture.Armed);
         Assert.Equal(a.Id, page.Capture.Id);
+    }
+
+    [Fact]
+    public void Clicking_a_name_plays_the_focus_sound_once_as_selecting_a_cell_does()
+    {
+        var a = Register("sound.a." + Guid.NewGuid().ToString("N"), "F7", "Sound first", "Sound Owner");
+        var b = Register("sound.b." + Guid.NewGuid().ToString("N"), "F8", "Sound second", "Sound Owner");
+        var page = new PageKeys();
+        page.SearchForTests("Sound Owner");
+        Draw(page, "##kiln.keys." + a.Id + ".k");
+        Sounds.Clear();
+        _clickButtonId = "##kiln.keys." + b.Id + ".name";
+        var (_, info, _, _, _) = Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.Contains("Sound second", Join(info));
+        Assert.Equal(1, Sounds.Count(x => x == (uint)UiSound.Focus));
+
+        // the name of the action already shown: nothing changes, nothing plays
+        Sounds.Clear();
+        _clickButtonId = "##kiln.keys." + b.Id + ".name";
+        Draw(page, mouse: true);
+        Assert.Null(_clickButtonId);
+        Assert.DoesNotContain((uint)UiSound.Focus, Sounds);
+    }
+
+    [Fact]
+    public void Name_targets_stay_out_of_keyboard_and_controller_navigation_and_never_interrupt_a_capture()
+    {
+        var a = Register("nav.a." + Guid.NewGuid().ToString("N"), "F7", "Nav first", "Nav Owner");
+        var b = Register("nav.b." + Guid.NewGuid().ToString("N"), "F8", "Nav second", "Nav Owner");
+        var page = new PageKeys();
+        page.SearchForTests("Nav Owner");
+        var cellA = "##kiln.keys." + a.Id + ".k";
+        Draw(page, cellA);
+        Assert.Contains(cellA, SelectableIds);
+        Assert.DoesNotContain(SelectableIds, id => id.EndsWith(".name", StringComparison.Ordinal));
+
+        // listening for A's key: B's name is no target, so a click there neither selects B nor ends the capture
+        _clickButtonId = cellA;
+        Draw(page, mouse: true);
+        Assert.True(page.Capture.Armed);
+        _clickButtonId = "##kiln.keys." + b.Id + ".name";
+        var (_, info, _, _, _) = Draw(page, mouse: true);
+        Assert.NotNull(_clickButtonId);
+        Assert.DoesNotContain(SelectableIds, id => id.EndsWith(".name", StringComparison.Ordinal));
+        Assert.True(page.Capture.Armed);
+        Assert.Equal(a.Id, page.Capture.Id);
+        Assert.DoesNotContain("Nav second", Join(info));
+        _clickButtonId = null;
     }
 
     [Fact]

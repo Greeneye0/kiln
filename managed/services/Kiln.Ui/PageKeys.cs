@@ -297,6 +297,7 @@ internal sealed class PageKeys : IKilnPage
         // Apply after all cells: the previously focused cell might be later in the book.
         if (_inspectClick is { } id)
         {
+            if (_selected != id) UiGameLook.PlaySound(UiSound.Focus);  // a new selection sounds as a cell's does
             _selected = id;
             _confirmGroup = null;
             _column = KeyDevice.Keyboard;
