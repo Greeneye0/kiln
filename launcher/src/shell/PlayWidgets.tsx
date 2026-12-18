@@ -58,6 +58,13 @@ export function lastPlayedFrom(slots: readonly LogicalSaveSlot[] | null | undefi
   return { world, server: joined };
 }
 
+/** A release's summary as one plain line, for a feed without a headline (every release before 33.17): the summary is
+ *  the first line of the release's Markdown notes, so links keep their words and `**` and backticks go. */
+export function plainSummary(text: string | null | undefined): string | null {
+  const line = (text ?? "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
+  return line || null;
+}
+
 type Shown =
   | { slide: WidgetSlide; kind: "news"; entry: ReleaseEntry }
   | { slide: WidgetSlide; kind: "lastPlayed"; world: LogicalSaveSlot | null; server: LastServer | null }
@@ -234,7 +241,7 @@ function PlayWidgetsSlot({ gameId }: { gameId: string }) {
               <SlideBody
                 kicker={t("playWidgets.news.kicker")}
                 title={t("playWidgets.news.title", { version: s.entry.version })}
-                body={s.entry.headline?.trim() || s.entry.summary?.trim() || null}
+                body={s.entry.headline?.trim() || plainSummary(s.entry.summary)}
                 action={isSafeHttpsUrl(s.entry.notesUrl) ? { label: t("playWidgets.news.whatsNew"), external: true, run: () => open(s.entry.notesUrl) } : null}
               />
             ) : s.kind === "lastPlayed" ? (

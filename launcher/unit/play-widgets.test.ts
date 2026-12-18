@@ -12,7 +12,7 @@ import {
   nextWidgetChangeMs,
   resolveWidgets,
 } from "../src/api/statusFeed";
-import { WIDGET_SIZES, lastPlayedFrom, widgetSizeFor } from "../src/shell/PlayWidgets";
+import { WIDGET_SIZES, lastPlayedFrom, plainSummary, widgetSizeFor } from "../src/shell/PlayWidgets";
 
 const NOW = Date.parse("2026-12-20T12:00:00Z");
 const ctx = { nowMs: NOW, channel: "dev", distribution: "direct" as const, version: "0.2.0-dev.33.17" };
@@ -149,5 +149,15 @@ describe("last played", () => {
     expect(lastPlayedFrom([], server({ server: { name: " ", address: null } })).server).toBeNull();
     expect(lastPlayedFrom([], server({ server: { address: "203.0.113.7:15636" } })).server).not.toBeNull();
     expect(lastPlayedFrom([], server({ written: "garbage" })).server).toBeNull();
+  });
+});
+
+describe("the news line without a headline", () => {
+  test("the release summary as plain text: link words kept, ** and backticks gone, one line", () => {
+    expect(plainSummary("A **launcher** polish release: improves `/instances` recovery, see [the notes](https://frostdev.io/kiln).\n"))
+      .toBe("A launcher polish release: improves /instances recovery, see the notes.");
+    expect(plainSummary("  ")).toBeNull();
+    expect(plainSummary(null)).toBeNull();
+    expect(plainSummary(undefined)).toBeNull();
   });
 });
