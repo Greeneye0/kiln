@@ -8850,7 +8850,7 @@
         "standaloneEml": "{writer} 在上次启动时修改了 {file}，但未保留 Kiln 所需的完整干净备份对。只要 {writerFile} 仍留在游戏文件夹中，在 Steam 中验证文件完整性后下次启动仍会重复出现此差异。若继续使用 {writerFile}，无需重复在 Steam 中验证；若改由 Kiln 管理，请先将 {writerFile} 移出游戏文件夹，再在 Steam 中验证一次。",
         "verifyLoopTitle": "Steam 已经验证过游戏文件，但每次启动时都有程序再次修改它们",
         "verifyLoop": "这个游戏已经在 Steam 中验证过文件，但数据文件又发生了变化。另一个模组加载器或工具会在每次启动游戏时重写它们，所以再次在 Steam 中验证也无法解决。",
-        "verifyLoopLoaders": "Kiln 发现了 {staleBackupLoaders} 和旧备份 {staleBackupFiles}：再次验证前，请将它们移出游戏文件夹。"
+        "verifyLoopLoaders": "Kiln 发现了 {staleBackupLoaders} 和旧备份 {staleBackupFiles}：再次验证前，请将旧备份移出游戏文件夹，并将这些加载器也移出或关闭。"
       },
       "outside-loader": {
         "title": "{loader} 自带的加载器让 Kiln 无法加载你的 {loader} 模组",
@@ -8953,7 +8953,8 @@
     "steps": {
       "steam-system32": "关闭游戏。\n在 Steam 中打开 Steam 菜单，选择“退出”。\n重新启动 Steam。\n在 Kiln Launcher 中点击「开始游戏」。",
       "game-data": {
-        "verifyLoop": "关闭游戏。\n找到在游戏启动时修改 enshrouded.kfc 和 enshrouded.kfc_resources 的其他模组加载器或工具，将其移出游戏文件夹或将其关闭。\n在 Steam 中验证一次游戏文件的完整性，然后通过 Kiln 启动游戏。"
+        "verifyLoop": "关闭游戏。\n找到在游戏启动时修改 enshrouded.kfc 和 enshrouded.kfc_resources 的其他模组加载器或工具，将其移出游戏文件夹或将其关闭。\n在 Steam 中验证一次游戏文件的完整性，然后通过 Kiln 启动游戏。",
+        "verifyLoopLoaders": "关闭游戏。\n将 {staleBackupFiles} 移出游戏文件夹，然后将 {staleBackupLoaders} 也移出或关闭。Kiln 从不自行删除备份或其他加载器。\n在 Steam 中验证一次游戏文件的完整性，然后通过 Kiln 启动游戏。"
       },
       "kiln-update": "更新 Kiln Launcher：更新会带来这些模组所需的较新 Kiln。",
       "mixed-components": {

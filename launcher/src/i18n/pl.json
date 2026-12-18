@@ -10272,7 +10272,7 @@
         "standaloneEml": "{writer} zmodyfikował {file} podczas ostatniego uruchomienia bez zachowania pełnej pary czystych kopii zapasowych Kiln. Weryfikacja plików w Steam, dopóki {writerFile} pozostaje w folderze gry, powtórzy tę rozbieżność przy kolejnym uruchomieniu. Nadal korzystaj z {writerFile} bez powtarzania weryfikacji w Steam albo przenieś {writerFile} poza folder gry przed jednorazową weryfikacją w Steam dla Kiln.",
         "verifyLoopTitle": "Steam już sprawdził pliki gry, ale coś zmienia je ponownie przy każdym uruchomieniu",
         "verifyLoop": "Sprawdzanie plików przez Steam zostało już wykonane dla tej gry, ale dane znów się zmieniły. Inny loader modów lub inne narzędzie zapisuje je od nowa przy każdym uruchomieniu gry, więc ponowne sprawdzenie w Steam tego nie naprawi.",
-        "verifyLoopLoaders": "Kiln znalazł {staleBackupLoaders} i starą kopię zapasową {staleBackupFiles}: przenieś je poza folder gry, zanim ponownie sprawdzisz pliki."
+        "verifyLoopLoaders": "Kiln znalazł {staleBackupLoaders} i starą kopię zapasową {staleBackupFiles}: zanim ponownie sprawdzisz pliki, przenieś starą kopię poza folder gry, a te loadery też przenieś albo wyłącz."
       },
       "outside-loader": {
         "title": "Własny loader {loader} nie pozwala Kiln wczytać twoich modów {loader}",
@@ -10393,7 +10393,8 @@
     "steps": {
       "steam-system32": "Zamknij grę.\nW Steam otwórz menu Steam i wybierz Wyjdź.\nUruchom Steam ponownie.\nKliknij Graj w Kiln Launcher.",
       "game-data": {
-        "verifyLoop": "Zamknij grę.\nZnajdź inny loader modów lub narzędzie, które zmienia enshrouded.kfc i enshrouded.kfc_resources przy uruchomieniu gry, i przenieś je poza folder gry albo je wyłącz.\nW Steam raz sprawdź spójność plików gry, a potem uruchom grę przez Kiln."
+        "verifyLoop": "Zamknij grę.\nZnajdź inny loader modów lub narzędzie, które zmienia enshrouded.kfc i enshrouded.kfc_resources przy uruchomieniu gry, i przenieś je poza folder gry albo je wyłącz.\nW Steam raz sprawdź spójność plików gry, a potem uruchom grę przez Kiln.",
+        "verifyLoopLoaders": "Zamknij grę.\nPrzenieś {staleBackupFiles} poza folder gry, a potem przenieś też {staleBackupLoaders} albo je wyłącz. Kiln nigdy sam nie usuwa kopii zapasowych ani innych loaderów.\nW Steam raz sprawdź spójność plików gry, a potem uruchom grę przez Kiln."
       },
       "kiln-update": "Zaktualizuj Kiln Launcher: aktualizacja przynosi nowszy Kiln, którego potrzebują te mody.",
       "mixed-components": {

@@ -448,7 +448,9 @@ fn loader_action_hint(loaders: &[ConfirmedDataLoader]) -> String {
     }
 }
 
-fn apply_loop_enrichment(info: &StaleBackupContext, live_summary: &str, f: &mut DoctorFinding) {
+/// Returns the player's own step against this loop (the old backups, then each loader's own action and the modified
+/// EML note), for a repeated Steam check that offers only steps (`verifyLoop`, 33.13).
+fn apply_loop_enrichment(info: &StaleBackupContext, live_summary: &str, f: &mut DoctorFinding) -> String {
     let loaders_text = format_loaders(&info.loaders);
     let backups_joined = info.backup_names.join(", ");
     let backups_detail = info.backup_details.join("; ");
@@ -488,11 +490,15 @@ fn apply_loop_enrichment(info: &StaleBackupContext, live_summary: &str, f: &mut 
         parts.extend(info.loaders.iter().map(ConfirmedDataLoader::key));
         fix.token = token_of(&parts);
     }
+    format!(
+        "Move {backups_joined} out of the game folder yourself, and if you want Kiln to manage game data, {loader_hint} \
+         (Kiln never deletes backups or third-party loaders automatically).{modified_note}"
+    )
 }
 
 /// Enriches a full-scan `steam-verify` finding when stale `.bak` file(s) and confirmed separate
 /// ShroudForge/EML loader(s) can cause repeated Verify loops. Preserves `steam-verify` action and never
-/// deletes or modifies any files.
+/// deletes or modifies any files. Returns the player's step against the loop ([`apply_loop_enrichment`]) when it enriched.
 pub(super) fn enrich_steam_verify(
     input: &ScanInput<'_>,
     roots: &[SteamRoot],
@@ -502,11 +508,9 @@ pub(super) fn enrich_steam_verify(
     wanted_resources_size: u64,
     live_summary: &str,
     f: &mut DoctorFinding,
-) {
-    let Some(info) = detect(input, roots, header_bak, resources_bak, wanted_header, wanted_resources_size) else {
-        return;
-    };
-    apply_loop_enrichment(&info, live_summary, f);
+) -> Option<String> {
+    let info = detect(input, roots, header_bak, resources_bak, wanted_header, wanted_resources_size)?;
+    Some(apply_loop_enrichment(&info, live_summary, f))
 }
 
 /// Enriches the no-depot-manifest `sfStale` full-scan fallback when confirmed separate ShroudForge/EML

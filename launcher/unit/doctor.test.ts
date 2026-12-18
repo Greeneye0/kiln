@@ -510,11 +510,18 @@ describe("Kiln Doctor", () => {
       expect(steps.length, name).toBe(3);
       expect(steps.join("\n"), name).toContain("enshrouded.kfc_resources");
       expect(steps.join("\n"), name).not.toContain("Backend step");
+      // with the old backup and the other loaders Kiln found, the steps name both (moved first, then Steam's check once)
+      const staleSteps = doctorSteps(t, loop({ ...plain.args, staleBackupLoaders: "winmm.dll (ShroudForge)", staleBackupFiles: "enshrouded.kfc.bak, enshrouded.kfc_resources.bak" }));
+      expect(staleSteps.length, name).toBe(3);
+      expect(staleSteps[1], name).toContain("winmm.dll (ShroudForge)");
+      expect(staleSteps[1], name).toContain("enshrouded.kfc.bak, enshrouded.kfc_resources.bak");
+      expect(staleSteps.join("\n"), name).not.toContain("{");
+      expect(staleSteps.join("\n"), name).not.toContain("Backend step");
       // the dialog's notes for steps only
       for (const key of ["doctor.quick.noteOpen", "doctor.quick.deckOpen", "doctor.quick.remember"]) expect(table[key], `${name} ${key}`).toBeTruthy();
       if (tag !== "en") {
         for (const key of ["doctor.finding.game-data.verifyLoopTitle", "doctor.finding.game-data.verifyLoop", "doctor.finding.game-data.verifyLoopLoaders",
-          "doctor.steps.game-data.verifyLoop", "doctor.quick.noteOpen", "doctor.quick.deckOpen", "doctor.quick.remember"]) {
+          "doctor.steps.game-data.verifyLoop", "doctor.steps.game-data.verifyLoopLoaders", "doctor.quick.noteOpen", "doctor.quick.deckOpen", "doctor.quick.remember"]) {
           expect(table[key], `${name} ${key} is translated`).not.toBe(english[key]);
         }
       }

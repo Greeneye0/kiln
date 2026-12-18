@@ -8521,7 +8521,7 @@
         "standaloneEml": "마지막 실행 시 {writer}가 Kiln의 깨끗한 백업 쌍을 유지하지 않고 {file}을(를) 패치했습니다. {writerFile}이(가) 게임 폴더에 남아 있는 상태에서 Steam 무결성 검사를 실행하면 다음 실행 시 같은 불일치가 반복됩니다. {writerFile}을(를) 계속 사용하려면 Steam 검사를 반복하지 말고, Kiln이 관리하도록 하려면 {writerFile}을(를) 게임 폴더 밖으로 옮긴 뒤 Steam에서 한 번만 무결성 검사를 실행하세요.",
         "verifyLoopTitle": "Steam이 이미 게임 파일을 검사했지만, 실행할 때마다 무언가가 다시 바꿉니다",
         "verifyLoop": "이 게임은 이미 Steam 파일 검사를 실행했지만 데이터 파일이 다시 바뀌었습니다. 다른 모드 로더나 도구가 게임을 실행할 때마다 파일을 다시 쓰므로, Steam에서 다시 검사해도 해결되지 않습니다.",
-        "verifyLoopLoaders": "Kiln이 {staleBackupLoaders}와(과) 오래된 백업 {staleBackupFiles}을(를) 찾았습니다. 다시 검사하기 전에 게임 폴더 밖으로 옮기세요."
+        "verifyLoopLoaders": "Kiln이 {staleBackupLoaders}와(과) 오래된 백업 {staleBackupFiles}을(를) 찾았습니다. 다시 검사하기 전에 오래된 백업을 게임 폴더 밖으로 옮기고, 이 로더들도 옮기거나 끄세요."
       },
       "outside-loader": {
         "title": "{loader} 자체 로더 때문에 Kiln이 {loader} 모드를 불러오지 못합니다",
@@ -8624,7 +8624,8 @@
     "steps": {
       "steam-system32": "게임을 닫습니다.\nSteam에서 Steam 메뉴를 열고 종료를 선택합니다.\nSteam을 다시 시작합니다.\nKiln Launcher에서 플레이를 누릅니다.",
       "game-data": {
-        "verifyLoop": "게임을 닫습니다.\n게임을 시작할 때 enshrouded.kfc와 enshrouded.kfc_resources를 바꾸는 다른 모드 로더나 도구를 찾아 게임 폴더 밖으로 옮기거나 끕니다.\nSteam에서 게임 파일 무결성 검사를 한 번 실행한 다음 Kiln으로 게임을 시작합니다."
+        "verifyLoop": "게임을 닫습니다.\n게임을 시작할 때 enshrouded.kfc와 enshrouded.kfc_resources를 바꾸는 다른 모드 로더나 도구를 찾아 게임 폴더 밖으로 옮기거나 끕니다.\nSteam에서 게임 파일 무결성 검사를 한 번 실행한 다음 Kiln으로 게임을 시작합니다.",
+        "verifyLoopLoaders": "게임을 닫습니다.\n{staleBackupFiles}을(를) 게임 폴더 밖으로 옮긴 다음 {staleBackupLoaders}도 옮기거나 끕니다. Kiln은 백업이나 다른 로더를 직접 삭제하지 않습니다.\nSteam에서 게임 파일 무결성 검사를 한 번 실행한 다음 Kiln으로 게임을 시작합니다."
       },
       "kiln-update": "Kiln Launcher를 업데이트하세요. 업데이트하면 이 모드들에 필요한 더 새로운 Kiln이 들어옵니다.",
       "mixed-components": {

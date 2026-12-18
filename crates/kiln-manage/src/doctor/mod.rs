@@ -663,11 +663,13 @@ fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::B
         f.args.insert("steamSize".into(), if resource { res.size } else { kfc.size }.to_string());
     }
     mixed::add_mods(game, &mut f);
-    if hash {
-        stale_backup::enrich_steam_verify(input, roots, backup, backup_resources, (kfc.size, kfc.sha1), res.size, &what, &mut f);
-    }
+    let stale_step = if hash {
+        stale_backup::enrich_steam_verify(input, roots, backup, backup_resources, (kfc.size, kfc.sha1), res.size, &what, &mut f)
+    } else {
+        None
+    };
     if let Some(rec) = verify_requested(game).filter(|r| written_since(game, &r.at)) {
-        verify_loop(&mut f, &rec, &what);
+        verify_loop(&mut f, &rec, &what, stale_step.as_deref());
     }
     Ok((Some(f), false))
 }
@@ -695,15 +697,17 @@ fn written_since(game: &Path, at: &str) -> bool {
 /// Steam's file check already ran and the data files differ from Steam's again: something rewrites them at every start
 /// (another loader or tool), so a second check would only repeat the loop (33.13, a player's popup at every start).
 /// The finding stays `game-data-not-steam`, as a warning with steps ([`FixKind::Advice`], reason `verifyLoop`, the
-/// mismatch it replaces in `mismatch`): Fix can never open Steam's check again from here.
-fn verify_loop(f: &mut DoctorFinding, rec: &RepairRecord, what: &str) {
+/// mismatch it replaces in `mismatch`): Fix can never open Steam's check again from here. With a stale backup and
+/// separate loaders found on the page, `stale_step` is that enrichment's own step (the old backups, then each loader's
+/// own action: a `dinput8.dll` loader is repaired on Runtime, a chained one switched off in its chain file).
+fn verify_loop(f: &mut DoctorFinding, rec: &RepairRecord, what: &str, stale_step: Option<&str>) {
     let mismatch = f.args.get("reason").cloned().unwrap_or_default();
     f.args.insert("reason".into(), "verifyLoop".into());
     f.args.insert("mismatch".into(), mismatch);
     f.level = Level::Warning;
-    let stale = f.args.get("staleBackupLoaders").cloned().zip(f.args.get("staleBackupFiles").cloned());
-    let found = stale.as_ref().map(|(loaders, files)| {
-        format!(" Kiln found {loaders} and the old backup {files}: move them out of the game folder before you verify again.")
+    let stale = f.args.get("staleBackupLoaders").cloned().zip(f.args.get("staleBackupFiles").cloned()).zip(stale_step);
+    let found = stale.as_ref().map(|((loaders, files), step)| {
+        format!(" Kiln found {loaders} and the old backup {files}. {step}")
     }).unwrap_or_default();
     let mods = f.args.get("mods").map(|m| format!(" Affected mods include {m}.")).unwrap_or_default();
     f.title = "Steam already checked the game's files, but something changes them again at every start.".into();
@@ -714,7 +718,7 @@ fn verify_loop(f: &mut DoctorFinding, rec: &RepairRecord, what: &str) {
         rec.at, DATA_FILES[0], DATA_FILES[1],
     );
     let find = match &stale {
-        Some((loaders, files)) => format!("Move {files} and {loaders} out of the game folder (Kiln never deletes backups or other loaders itself)."),
+        Some((_, step)) => (*step).to_owned(),
         None => format!(
             "Find the other mod loader or tool that changes {} and {} when the game starts (another ShroudForge or EML install, or a mod manager) and move it out of the game folder or switch it off.",
             DATA_FILES[0], DATA_FILES[1]

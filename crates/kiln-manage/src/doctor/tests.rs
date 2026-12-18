@@ -2523,6 +2523,24 @@ fn stale_backup_with_separate_loaders_explains_repeat_verify_loop_and_preserves_
         let q = quick::check(&fx.input(), quick::BUDGET);
         assert!(!q.timed_out, "{} ms", q.ms);
         assert!(q.findings.iter().all(|x| x.id != MIXED_ID), "quick check must stay clean when live files match Steam: {:?}", q.findings);
+
+        // State C (33.13): the next start reapplies the stale pair, so the files differ again after Steam's check. The
+        // loop gives steps, never Verify again, and keeps each loader's own action and the modified EML note.
+        fx.write(DATA_FILES[0], &modded_kfc);
+        fx.write(DATA_FILES[1], stale_res);
+        std::fs::File::options().write(true).open(fx.game.join(DATA_FILES[0])).unwrap()
+            .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5)).unwrap();
+        let f = fx.finding(MIXED_ID).expect("State C loop");
+        assert_eq!((f.level, f.args.get("reason").map(String::as_str)), (Level::Warning, Some("verifyLoop")));
+        let fix = f.fix.as_ref().expect("Advice fix");
+        assert_eq!((fix.kind, fix.action.as_deref(), fix.steps.len()), (FixKind::Advice, None, 3));
+        let step = &fix.steps[1];
+        assert!(step.contains("enshrouded.kfc.bak") && step.contains("enshrouded.kfc_resources.bak"), "{step}");
+        assert!(step.contains("out of the game folder") && step.contains("winmm.dll") && step.contains("dbghelp.dll"), "{step}");
+        assert!(step.contains("built-in feature"), "the modified EML note stays: {step}");
+        assert!(!step.contains("(ShroudForge) out of"), "a loader's label is not where it goes: {step}");
+        assert!(f.text.contains("although Steam's file check ran") && f.text.contains("built-in feature"), "{}", f.text);
+        assert!(f.args["staleBackupLoaders"].contains("winmm.dll (ShroudForge)"), "{:?}", f.args);
     }
 
     // 3. Healthy & negative controls:

@@ -119,6 +119,9 @@ export function doctorSteps(t: TFunction, f: DoctorFinding): string[] {
   const steps = f.fix?.kind === "advice" ? f.fix.steps : [];
   if (!steps.length) return [];
   const reason = f.args.reason;
+  // (0.2.0-dev.33.13) a repeated Steam check with the old backup and the other loaders Kiln found: move both first
+  const staleLoop = reason === "verifyLoop" && f.args.staleBackupLoaders && f.args.staleBackupFiles ? `doctor.steps.${f.check}.verifyLoopLoaders` : "";
+  if (staleLoop && hasKey(staleLoop)) return t(staleLoop, f.args).split("\n").filter(Boolean);
   const reasonKey = reason ? `doctor.steps.${f.check}.${reason}` : "";
   if (reasonKey && hasKey(reasonKey)) return t(reasonKey, f.args).split("\n").filter(Boolean);
   if (hasKey(`doctor.steps.${f.check}`)) return t(`doctor.steps.${f.check}`, f.args).split("\n").filter(Boolean);

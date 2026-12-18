@@ -74,9 +74,13 @@ sweep to stay light.
 `Waiting` or `Done` and a live data file was written after that record's time, the mismatch came back after Steam's
 check: another loader or tool rewrites the files at every start. Then `game-data-not-steam` is a `Warning` with `Advice`
 steps (`reason` `verifyLoop`; the mismatch it replaces stays in `mismatch`), in the full scan and the quick check alike,
-so neither Fix nor the check before Play opens Steam's check again. The stale-backup loop details above stay in it.
-Files not written since the request (Steam has not started yet, or its check was called off) still get `steam-verify`.
-A tool that restores the files with their old modification times looks untouched and gets `steam-verify` as before.
+so neither Fix nor the check before Play opens Steam's check again. The stale-backup loop details above stay in it: on
+the page the steps then name the stale `.bak` files and keep each loader's own action (Runtime for a `dinput8.dll`
+loader, the chain file for a chained one) and the modified-EML note. The newest such record counts, however old: a
+client's record stays `Waiting` on disk (only a scan shows it `Done`). Files not written since the request (Steam has
+not started yet, or its check was called off) still get `steam-verify`. A check called off and then a start whose other
+loader rewrote the files also reads as the loop; its steps still end with verifying once in Steam. A tool that restores
+the files with their old modification times looks untouched and gets `steam-verify` as before.
 
 ### One EML file left after an update
 

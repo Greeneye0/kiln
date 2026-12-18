@@ -8451,7 +8451,7 @@
         "standaloneEml": "{writer} a modifié {file} au dernier lancement sans conserver la paire de sauvegardes propres de Kiln. Vérifier les fichiers dans Steam tant que {writerFile} reste dans le dossier du jeu reproduira cet écart au lancement suivant. Continuez d'utiliser {writerFile} sans répéter la vérification Steam, ou déplacez {writerFile} hors du dossier du jeu avant de vérifier une fois dans Steam pour Kiln.",
         "verifyLoopTitle": "Steam a déjà vérifié les fichiers du jeu, mais quelque chose les modifie à chaque lancement",
         "verifyLoop": "La vérification des fichiers par Steam a déjà eu lieu pour ce jeu, mais les données ont de nouveau changé. Un autre chargeur de mods ou un autre outil les réécrit à chaque lancement du jeu : une nouvelle vérification dans Steam n'y changera rien.",
-        "verifyLoopLoaders": "Kiln a trouvé {staleBackupLoaders} et l'ancienne sauvegarde {staleBackupFiles} : sortez-les du dossier du jeu avant de vérifier à nouveau."
+        "verifyLoopLoaders": "Kiln a trouvé {staleBackupLoaders} et l'ancienne sauvegarde {staleBackupFiles} : sortez l'ancienne sauvegarde du dossier du jeu, et sortez aussi ces chargeurs ou désactivez-les, avant de vérifier à nouveau."
       },
       "outside-loader": {
         "title": "Le chargeur propre de {loader} empêche Kiln de charger vos mods {loader}",
@@ -8560,7 +8560,8 @@
     "steps": {
       "steam-system32": "Fermez le jeu.\nDans Steam, ouvrez le menu Steam et choisissez Quitter.\nRedémarrez Steam.\nAppuyez sur Jouer dans le Kiln Launcher.",
       "game-data": {
-        "verifyLoop": "Fermez le jeu.\nTrouvez l'autre chargeur de mods ou l'outil qui modifie enshrouded.kfc et enshrouded.kfc_resources au lancement du jeu, puis sortez-le du dossier du jeu ou désactivez-le.\nDans Steam, vérifiez une fois l'intégrité des fichiers du jeu, puis lancez le jeu via Kiln."
+        "verifyLoop": "Fermez le jeu.\nTrouvez l'autre chargeur de mods ou l'outil qui modifie enshrouded.kfc et enshrouded.kfc_resources au lancement du jeu, puis sortez-le du dossier du jeu ou désactivez-le.\nDans Steam, vérifiez une fois l'intégrité des fichiers du jeu, puis lancez le jeu via Kiln.",
+        "verifyLoopLoaders": "Fermez le jeu.\nSortez {staleBackupFiles} du dossier du jeu, puis sortez aussi {staleBackupLoaders} ou désactivez-les. Kiln ne supprime jamais lui-même les sauvegardes ni les autres chargeurs.\nDans Steam, vérifiez une fois l'intégrité des fichiers du jeu, puis lancez le jeu via Kiln."
       },
       "kiln-update": "Mettez à jour le Kiln Launcher : la mise à jour apporte le Kiln plus récent dont ces mods ont besoin.",
       "mixed-components": {
