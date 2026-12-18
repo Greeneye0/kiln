@@ -317,8 +317,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     const hero = playHero({ known: !!s, failed: !!status.error, installed: !!rt?.installed, running: ctl.running, starting,
       timeline: !!ctl.timeline, updating: v.phase === "updating", installing: kilnInstall.installing });
     const { card, setup } = hero;
-    const primaryAction = setup
-      ? !kilnInstall.installing ? askInstall : null
+    // the action follows the word: Install Kiln installs; "Updating" (Steam updates the game) and "Installing" do nothing
+    const primaryAction = hero.word === "install" ? askInstall
       : ctl.canPlay ? () => ctl.play("profile") : null;
     // the Kiln row beside Play (shown during a start too, maybe before the status is read): never "Not installed" then
     const stat = kilnStat({ known: !!s, failed: !!status.error, installed: !!rt?.installed });

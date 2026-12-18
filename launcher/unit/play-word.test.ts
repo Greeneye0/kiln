@@ -79,9 +79,10 @@ test("the surfaces read these rules, and every language has the Checking word", 
   const play = readFileSync(join(SRC, "pages", "PlayPage.tsx"), "utf8");
   expect(play).toContain("playHero({ known: !!s, failed: !!status.error");
   expect(play).not.toContain("const setup = !rt?.installed");
-  // the Kiln row beside Play follows the rules: no install before the status says so
+  // the Kiln row and the primary action follow the rules: no install before the status says so, none while "Updating"
   expect(play).toContain('stat === "missing" && !ctl.running ? askInstall()');
   expect(play).not.toContain("!rt?.installed && !ctl.running ? askInstall()");
+  expect(play).toContain('const primaryAction = hero.word === "install" ? askInstall');
   const shell = readFileSync(join(SRC, "shell", "AppShell.tsx"), "utf8");
   expect(shell).toContain("known: ctl.known");
   // Hearth Dusk's header Play (every page but Play) too
