@@ -24,8 +24,9 @@ player's channel, no world played yet). Operators:
   feed.py widgets remove FILE --id ID      feed.py widgets order FILE ID [ID ...]      (listed first, the rest after)
   feed.py widgets list FILE                feed.py widgets clear FILE   (drop the key: the launcher's defaults again)
 
-A release's news line: `set-release --headline TEXT` (the release flow passes `feed.py headline <latest.json>`, which
-takes a `<!-- headline: ... -->` comment in the notes, else the notes' first clause).
+A release's news line: `set-release --headline TEXT` (the release flow passes `feed.py headline <latest.json>`: the notes'
+lead up to its colon, or the first change it lists when the lead is only "a ... release for Kiln, the modding framework
+for Enshrouded"). No marker comment in the notes: the site and the launcher show the notes' lead as text.
 """
 
 from __future__ import annotations
@@ -465,8 +466,9 @@ def cmd_set_release(args: argparse.Namespace) -> int:
         "summary": args.summary if args.summary is not None else None,
         "notesUrl": notes_url,
     }
-    if args.headline is not None and args.headline.strip():
-        entry["headline"] = clean_line(args.headline)
+    if args.headline is not None and clean_line(args.headline):
+        # cut like the launcher does rather than refused: the release flow passes a derived line and must not fail on it
+        entry["headline"] = cut_words(clean_line(args.headline), HEADLINE_MAX)
     doc["latest"][args.channel] = entry
     doc["updatedAt"] = now_utc_iso()
     write_feed_atomic(path, doc)
@@ -592,16 +594,31 @@ def cut_words(text: str, limit: int) -> str:
     return keep.rstrip(" ,;:.-") + "\u2026"
 
 
-HEADLINE_COMMENT_RE = re.compile(r"<!--\s*headline:\s*(.*?)\s*-->", re.IGNORECASE | re.DOTALL)
 MD_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+# the release notes' usual lead: "A fix release for Kiln, the modding framework for Enshrouded: <change>, <change>, ..."
+FRAMEWORK_LEAD_RE = re.compile(r"\bframework for Enshrouded\b", re.IGNORECASE)
+
+
+def first_item(text: str) -> str:
+    """`text` up to its first ", " or "; " outside brackets (the first change of a list)."""
+    depth = 0
+    for i, ch in enumerate(text):
+        if ch in "([":
+            depth += 1
+        elif ch in ")]" and depth:
+            depth -= 1
+        elif depth == 0 and ch in ",;" and text[i + 1 : i + 2] == " ":
+            return text[:i]
+    return text
 
 
 def headline_from_notes(notes: str) -> str | None:
-    """A release's news line: a `<!-- headline: ... -->` comment in its notes, else the notes' first paragraph (not a
-    heading) up to its first clause end (": " or ". "), as plain text of at most HEADLINE_MAX characters."""
-    m = HEADLINE_COMMENT_RE.search(notes)
-    if m and clean_line(m.group(1)):
-        return cut_words(clean_line(m.group(1)), HEADLINE_MAX)
+    """A release's news line from its notes, as plain text of at most HEADLINE_MAX characters: the first paragraph (not a
+    heading), its first sentence, up to a colon; when that part only says "a ... release for Kiln, the modding framework
+    for Enshrouded", the first change listed after the colon instead.
+
+    Deliberately no marker comment to read a hand-written line from: frostdev.io's release pages and the launcher's
+    release-notes window show the notes' lead as text, so a comment there would show to players."""
     para: list[str] = []
     for raw in notes.splitlines():
         line = raw.strip()
@@ -619,12 +636,14 @@ def headline_from_notes(notes: str) -> str | None:
     text = MD_LINK_RE.sub(r"\1", " ".join(para))
     text = re.sub(r"[*_`]+", "", text)
     text = clean_line(text)
-    cut = len(text)
-    for mark in (": ", ". "):
-        i = text.find(mark)
-        if 0 < i < cut:
-            cut = i
-    text = text[:cut].rstrip(" .:")
+    end = text.find(". ")
+    sentence = text if end < 0 else text[:end]
+    head, colon, rest = sentence.partition(": ")
+    if colon and FRAMEWORK_LEAD_RE.search(head) and first_item(rest).strip(" .:"):
+        text = first_item(rest).strip(" .:")
+        text = text[:1].upper() + text[1:]
+    else:
+        text = head.rstrip(" .:")
     return cut_words(text, HEADLINE_MAX) if text else None
 
 
@@ -817,7 +836,7 @@ def build_parser() -> argparse.ArgumentParser:
     sr.add_argument("--published-at", default=None)
     sr.add_argument("--summary", default=None)
     sr.add_argument("--notes-url", default=None)
-    sr.add_argument("--headline", default=None, help=f"Play's news line for this release (plain text, at most {HEADLINE_MAX} characters)")
+    sr.add_argument("--headline", default=None, help=f"Play's news line for this release (plain text; cut at a word to {HEADLINE_MAX} characters)")
     sr.set_defaults(func=cmd_set_release)
 
     hl = sub.add_parser("headline", help="Print a release's news line from its notes (Markdown) or update manifest (latest.json)")

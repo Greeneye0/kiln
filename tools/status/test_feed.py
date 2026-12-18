@@ -398,23 +398,41 @@ class WidgetsCliTests(unittest.TestCase):
         self.assertEqual(self.read_doc()["latest"]["dev"]["headline"], "Widgets above the arch")
         self.ok("set-release", f, "--channel", "dev", "--version", "0.2.0-dev.33.18")
         self.assertNotIn("headline", self.read_doc()["latest"]["dev"])
-        self.assertIn("at most 160", self.fails("set-release", f, "--channel", "dev", "--version", "v", "--headline", "x" * 161))
+        # too long is cut at a word, never refused: the release flow passes a derived line and must not fail on it
+        self.ok("set-release", f, "--channel", "dev", "--version", "v", "--headline", "word " * 60)
+        cut = self.read_doc()["latest"]["dev"]["headline"]
+        self.assertTrue(cut.endswith("\u2026") and len(cut) <= feed.HEADLINE_MAX, cut)
+        self.ok("set-release", f, "--channel", "dev", "--version", "v", "--headline", " \u200b ")
+        self.assertNotIn("headline", self.read_doc()["latest"]["dev"])
+        # the notes' usual lead ("... for Kiln, the modding framework for Enshrouded: change, change"): the first change
         notes = ("# Kiln 0.2.0-dev.33.16\n\nA stability, save-protection, and **launcher** polish release for Kiln, the modding "
-                 "framework for Enshrouded: stops silent deletion. Mod API stays.\n\n## Launcher\n\n- bullet\n")
-        self.assertEqual(feed.headline_from_notes(notes),
-                         "A stability, save-protection, and launcher polish release for Kiln, the modding framework for Enshrouded")
-        self.assertEqual(feed.headline_from_notes("<!-- headline: News above the arch -->\n# Kiln\n\nLong text."), "News above the arch")
+                 "framework for Enshrouded: stops silent deletion of `item` imprints, fixes stands. Mod API stays.\n\n## Launcher\n\n- bullet\n")
+        self.assertEqual(feed.headline_from_notes(notes), "Stops silent deletion of item imprints")
+        self.assertEqual(feed.headline_from_notes(
+            "A fix release for Kiln, the modding framework for Enshrouded: the water memory grows when it fills (on the "
+            "server, and on players' games), Detailed Settings no longer closes the game. Mod API stays."),
+            "The water memory grows when it fills (on the server, and on players' games)")
+        # any other lead: up to its colon or its first sentence's end
+        self.assertEqual(feed.headline_from_notes("Two improvements for players and mod authors: a button, plus icons."),
+                         "Two improvements for players and mod authors")
+        self.assertEqual(feed.headline_from_notes("A feature release for players. Kiln now grows memory: more."),
+                         "A feature release for players")
         self.assertEqual(feed.headline_from_notes("A [linked](https://x.io) `fix`. More."), "A linked fix")
+        # no marker comments: a comment line is skipped like a heading, never read as the line
+        self.assertEqual(feed.headline_from_notes("<!-- headline: Hidden -->\n# Kiln\n\nLong text. More."), "Long text")
         self.assertIsNone(feed.headline_from_notes("# Only a title\n\n## And headings\n"))
         long = feed.headline_from_notes("word " * 100)
         self.assertTrue(long.endswith("\u2026") and len(long) <= feed.HEADLINE_MAX, long)
         # from an update manifest (latest.json, what the release flow has)
         manifest = Path(self.tmp.name) / "latest.json"
         manifest.write_text(json.dumps({"version": "0.2.0-dev.33.17", "notes": notes}), encoding="utf-8")
-        self.assertTrue(self.ok("headline", str(manifest)).startswith("A stability, save-protection"))
+        self.assertEqual(self.ok("headline", str(manifest)).strip(), "Stops silent deletion of item imprints")
         md = Path(self.tmp.name) / "notes.md"
         md.write_text(notes, encoding="utf-8")
         self.assertEqual(self.ok("headline", str(md)), self.ok("headline", str(manifest)))
+        # a manifest without notes: no line, no error
+        manifest.write_text(json.dumps({"version": "0.2.0-dev.33.17"}), encoding="utf-8")
+        self.assertEqual(self.ok("headline", str(manifest)), "")
 
 
 if __name__ == "__main__":
