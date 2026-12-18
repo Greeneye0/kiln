@@ -38,7 +38,7 @@
     <ProjectReference Include="../Kiln.Skills/Kiln.Skills.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Items/Kiln.Items.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Players/Kiln.Players.csproj" Private="false" />
-    <!-- since 0.2.0-dev.33: Barber.Wear puts a mod hairstyle or beard in Kiln.Visuals' look overlay (Appearance) -->
+    <!-- since 0.2.0-dev.33.17: Barber.Wear puts a mod hairstyle or beard in Kiln.Visuals' look overlay (Appearance) -->
     <ProjectReference Include="../Kiln.Visuals/Kiln.Visuals.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Client/Kiln.Client.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Camera/Kiln.Camera.csproj" Private="false" />

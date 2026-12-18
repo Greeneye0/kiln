@@ -1,6 +1,6 @@
 # Character looks: Appearance, CharacterLook, CharacterCatalog
 
-Since 0.2.0-dev.33, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) reads and changes a character's look by name:
+Since 0.2.0-dev.33.17, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) reads and changes a character's look by name:
 its body type, voice, preset, hairstyle, beard and five colours. A mod's own hairstyle or beard can be part of the look
 too: Kiln keeps it in a look layer of its own that travels with the character, so the game's save stays a look every game
 can draw. This is phase 1A of the character editor. The API is experimental (`KILNX037`): opt in with
@@ -12,7 +12,7 @@ can draw. This is phase 1A of the character editor. The API is experimental (`KI
 | Id types | same file | `CharacterPresetRef`, `CharacterColorRef`, `VoicePackRef`, `LookItemRef` (a hairstyle or beard item), `BodyType`; each has a `DisplayName` |
 | `CharacterCatalog` | `Looks/CharacterCatalog.cs`, `Looks/Data/character-looks.tsv` | The creator's lists in its order (`Presets`, `SkinColors`, `HairColors`, `EyeColors`, `EyeBrowColors`, `Voices`, `HairStyles`, `Beards`), lookups by id, `Find*` by name, `Nearest` colour |
 | `Appearance` | `Looks/Appearance.cs`, `Looks/AppearanceRuntime.cs` | `Of`, `GameLook`, `Set`; `CharacterLookChangingEvent`, `CharacterLookChangedEvent`, `LookChangeSource` |
-| Body slots | [visuals.md](visuals.md#body-slots-since-020-dev33-experimental-kilnx037) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`: tints of any colour and drawn styles that don't change the look |
+| Body slots | [visuals.md](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`: tints of any colour and drawn styles that don't change the look |
 | Server characters | [server-characters.md](server-characters.md) | A profile's `appearance` by name |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, skin and hair tints, a lock against the barber |
 
@@ -58,7 +58,7 @@ What goes where (owner picks D1 and D2 of 2026-12-18):
 - **Kiln's look layer** gets a field no game list has: a mod's hairstyle or beard, a body type other than female or
   male, or any other unknown id. The bytes keep a value every game draws there: the character's current one, or the
   preset's hairstyle or beard when that is a mod's too. Kiln clients draw the layer's hairstyle and beard (a base-layer
-  entry of Kiln's own in the [body slots](visuals.md#body-slots-since-020-dev33-experimental-kilnx037), drawn on a bald
+  entry of Kiln's own in the [body slots](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037), drawn on a bald
   or beardless character too; a mod's `Hair` or `Beard` item or hiding wins over it, and a mod's recolour colours it);
   players without Kiln, and Kiln players without the mod, see the game's style. Other layer fields (a mod preset or
   colour, a body type) are kept and returned by `Of`, but nothing draws them yet.
@@ -69,7 +69,7 @@ What goes where (owner picks D1 and D2 of 2026-12-18):
 layer, a game style into the bytes.
 
 Tints of any colour (a blue skin, pink hair) are not part of the look: they are visual overrides on the
-[body slots](visuals.md#body-slots-since-020-dev33-experimental-kilnx037), held by the mod that sets them.
+[body slots](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037), held by the mod that sets them.
 
 ## Events
 

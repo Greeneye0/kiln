@@ -82,7 +82,7 @@ struct VisualHookSubs {
     gf::Subscription eq_after;
     gf::Subscription eq_before;
     gf::Subscription glider_mid;
-    // Body (since 0.2.0-dev.33, client): the render worker's colour and gradient taps, each armed while an entity has such
+    // Body (since 0.2.0-dev.33.17, client): the render worker's colour and gradient taps, each armed while an entity has such
     // an entry (Store::body_color_entities / hair_color_entities), apart from the equipment hooks above.
     bool can_body_colors = false;
     bool can_hair_colors = false;
@@ -1159,7 +1159,7 @@ void KILN_CALL on_ready(void*) {
         }
     }
 
-    // Body (since 0.2.0-dev.33): the hair and beard VisualEquippedItems indices from kiln.types, checked against the
+    // Body (since 0.2.0-dev.33.17): the hair and beard VisualEquippedItems indices from kiln.types, checked against the
     // client's sigdb body/slot.hair and body/slot.beard where it has them (the server's sigdb does not).
     if (types && eq_enums_ok) {
         const int64_t v_hair = kiln::game_enum::value(types, "keen::VisualEquippedItems", "BodyPart_Hair");

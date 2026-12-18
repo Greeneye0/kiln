@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// CharacterLook (0.2.0-dev.33, experimental KILNX037): the typed form of a character's appearance, the game's
+// CharacterLook (0.2.0-dev.33.17, experimental KILNX037): the typed form of a character's appearance, the game's
 // keen::CharacterSetup. Mods see the packed form a save and the creator upload hold (38 bytes: u8 gender, u32 voicePackId,
 // presetId, hair, beard, hairColorId, beardColorId, skinColor, eyeBrowColor, eyeColor, u8 useNewProportions; 37 bytes below
 // character revision 5, without the last byte; docs/re/player-storage.md). Kiln alone reads and writes the 44-byte ECS

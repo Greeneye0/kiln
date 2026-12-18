@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Compact binary protocol for the internal replication channels (Server -> Client): kiln:visuals carries format 1 frames,
 // kiln:visuals2 (since 0.2.0-dev.32.35) format 2 frames, which add KEEP entries and three colours after an entry with the
-// COLORS flag, kiln:visuals3 (since 0.2.0-dev.33) format 3 frames, which add the body slots (Skin .. Beard, 8..12) with a
+// COLORS flag, kiln:visuals3 (since 0.2.0-dev.33.17) format 3 frames, which add the body slots (Skin .. Beard, 8..12) with a
 // 16-bit slot mask in snapshots. A peer that lacks a channel (an older Kiln) never gets its frames: kiln.net sends a
 // channel's messages only to peers that have it, and the server gives such a peer the newest format it reads with what
 // that format cannot say left out (body slots for formats 1 and 2; colours and KEEP entries for format 1;

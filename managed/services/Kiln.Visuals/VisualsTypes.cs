@@ -6,7 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Kiln;
 
 /// <summary>Equipment, glider or body slot targeted by a visual override (<see cref="Visuals"/>). Since 0.2.0-dev.32.30;
-/// the body slots (<see cref="Skin"/> to <see cref="Beard"/>) since 0.2.0-dev.33 (experimental).</summary>
+/// the body slots (<see cref="Skin"/> to <see cref="Beard"/>) since 0.2.0-dev.33.17 (experimental).</summary>
 public enum VisualSlot
 {
     /// <summary>Head armour slot (<c>Armour_Head</c>).</summary>
@@ -36,15 +36,15 @@ public enum VisualSlot
     /// <summary>The character's skin colour: <see cref="VisualOverride.Recolor"/> with the colour in
     /// <see cref="VisualColors.Color0"/> (no item, not hidden). Every body part the game draws takes it, as it takes the
     /// character's own skin colour. Kiln clients draw it in the world (<see cref="Visuals.BodyColorsCapability"/>); the
-    /// character's saved look does not change. Since 0.2.0-dev.33 (experimental).</summary>
+    /// character's saved look does not change. Since 0.2.0-dev.33.17 (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     Skin = 8, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal (kiln_visuals.h)
 
-    /// <summary>The eyebrow colour, as <see cref="Skin"/>. Since 0.2.0-dev.33 (experimental).</summary>
+    /// <summary>The eyebrow colour, as <see cref="Skin"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     EyeBrows = 9, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
-    /// <summary>The eye colour, as <see cref="Skin"/>. Since 0.2.0-dev.33 (experimental).</summary>
+    /// <summary>The eye colour, as <see cref="Skin"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     Eyes = 10, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
@@ -52,11 +52,11 @@ public enum VisualSlot
     /// <see cref="LookItemRef"/>, or a mod's hair block's item), <see cref="VisualOverride.Hide"/> for none, or
     /// <see cref="VisualOverride.Recolor"/> for the hair colour (<see cref="VisualColors.Color0"/>; Kiln draws it with the
     /// game's hair colour closest to it). Items and hiding need <see cref="Visuals.BodyCapability"/>, colours
-    /// <see cref="Visuals.HairColorsCapability"/> on the client. No dye. Since 0.2.0-dev.33 (experimental).</summary>
+    /// <see cref="Visuals.HairColorsCapability"/> on the client. No dye. Since 0.2.0-dev.33.17 (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     Hair = 11, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 
-    /// <summary>The beard, as <see cref="Hair"/>. Since 0.2.0-dev.33 (experimental).</summary>
+    /// <summary>The beard, as <see cref="Hair"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     Beard = 12, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 }
@@ -120,12 +120,12 @@ public readonly record struct VisualOverride(
     /// <summary>For <see cref="VisualSlot.Hair"/> and <see cref="VisualSlot.Beard"/> with <see cref="Colors"/>: the game's
     /// hair colour whose gradient draws the hair (a <see cref="CharacterCatalog.HairColors"/> entry).
     /// <see cref="CharacterColorRef.None"/> (the default) takes the one closest to <see cref="VisualColors.Color0"/>
-    /// (<see cref="CharacterCatalog.Nearest"/>). Ignored on other slots. Since 0.2.0-dev.33 (experimental).</summary>
+    /// (<see cref="CharacterCatalog.Nearest"/>). Ignored on other slots. Since 0.2.0-dev.33.17 (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public CharacterColorRef GradientColor { get; init; }
 
     /// <summary>Creates a hair or beard colour override with one of the game's hair colours: drawn with its gradient, as the
-    /// barber draws it. Since 0.2.0-dev.33 (experimental).</summary>
+    /// barber draws it. Since 0.2.0-dev.33.17 (experimental).</summary>
     /// <param name="slot"><see cref="VisualSlot.Hair"/> or <see cref="VisualSlot.Beard"/>.</param>
     /// <param name="color">A hair colour (<see cref="CharacterCatalog.HairColors"/>).</param>
     /// <param name="priority">Layer priority across mods; higher wins (default 0).</param>

@@ -26,7 +26,7 @@ bool validate_override(const KilnVisualOverride* entry, const KilnVisualColors* 
         if (entry->slot == KILN_VISUAL_GLIDER) return false;
         if (entry->mode != KILN_VISUAL_ITEM && entry->mode != KILN_VISUAL_KEEP) return false;
     }
-    // Body (since 0.2.0-dev.33). Skin, eyebrows and eyes are a colour and nothing else: KEEP (or NONE), no dye or item flags.
+    // Body (since 0.2.0-dev.33.17). Skin, eyebrows and eyes are a colour and nothing else: KEEP (or NONE), no dye or item flags.
     if (is_body_color_slot(entry->slot)) {
         if (entry->mode != KILN_VISUAL_KEEP && entry->mode != KILN_VISUAL_NONE) return false;
         constexpr uint32_t kItemFlags = KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY | KILN_VISUAL_FLAG_OVERRIDE_DYE |
@@ -389,7 +389,7 @@ void Store::rebuild_and_publish_locked() {
             colors = c;
         }
     };
-    // Hair and beard (since 0.2.0-dev.33) layer their style and their colour apart: the best entry with an item or hiding
+    // Hair and beard (since 0.2.0-dev.33.17) layer their style and their colour apart: the best entry with an item or hiding
     // gives the style, the best entry with colours the colour. So a recolour keeps the hairstyle a lower entry shows (Kiln's
     // look overlay is a base-layer item) and a hairstyle keeps a lower entry's colour. Other slots have one winner.
     struct BodyStyle {
@@ -806,7 +806,7 @@ void Store::finish_equipment_visuals(const VisualLayout& layout, const VisualMem
         }
     }
 
-    // Hair and beard (since 0.2.0-dev.33): another style item, or none. Their colour is the worker's gradient tap's.
+    // Hair and beard (since 0.2.0-dev.33.17): another style item, or none. Their colour is the worker's gradient tap's.
     if (layout.body_items_valid) {
         for (uint32_t k = 0; k < 2; ++k) {
             const uint32_t s = k == 0 ? KILN_VISUAL_HAIR : KILN_VISUAL_BEARD;

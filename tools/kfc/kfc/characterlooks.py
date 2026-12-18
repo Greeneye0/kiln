@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The game's character look lists (0.2.0-dev.33, char-1a-look): presets, colours, voices, hair and beard styles in the
+"""The game's character look lists (0.2.0-dev.33.17, char-1a-look): presets, colours, voices, hair and beard styles in the
 creator's order, from keen::CharacterPresetCollection (both sides have it) and the client's
 FbUiBundle.characterCustomizationOptions (a keen::CharacterCustomizationResource; a dedicated server has no UI bundle). Kiln
 ships this table (managed/services/Kiln.Visuals/Data/character-looks.tsv) so CharacterCatalog knows, on a server too, which

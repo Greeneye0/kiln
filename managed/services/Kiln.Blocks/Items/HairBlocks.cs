@@ -44,7 +44,7 @@ public sealed record BeardBlock : IBlock, ITweakable
 internal enum BodyLook { Hair, Beard }
 
 /// <summary>Hair and beards on characters, on the server world. A character's choice is <c>CharacterSetup</c> on its entity, saved with the character and sent to every player's game.</summary>
-/// <remarks>Since 0.2.0-dev.33 a hairstyle or beard the game's own lists don't have (a <see cref="HairBlock"/>, a <see cref="BeardBlock"/>) goes into Kiln's look overlay
+/// <remarks>Since 0.2.0-dev.33.17 a hairstyle or beard the game's own lists don't have (a <see cref="HairBlock"/>, a <see cref="BeardBlock"/>) goes into Kiln's look overlay
 /// (<see cref="Appearance"/>): Kiln clients draw it, and the game's bytes keep a game style (the character's own, or its preset's) that players without Kiln see, and that stays
 /// when the mod is removed. Characters that already have a mod style in the game's bytes keep drawing it while the mod is installed.</remarks>
 public static class Barber

@@ -5,7 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Kiln;
 
-/// <summary>What changed a character's look (<see cref="CharacterLookChangingEvent.Source"/>). Since 0.2.0-dev.33
+/// <summary>What changed a character's look (<see cref="CharacterLookChangingEvent.Source"/>). Since 0.2.0-dev.33.17
 /// (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum LookChangeSource
@@ -27,7 +27,7 @@ public enum LookChangeSource
 }
 
 /// <summary>A character's look on the server world: what the game draws (<see cref="CharacterLook"/>) and Kiln's look
-/// overlay for what the game's own lists don't have. Server or host, tick thread. Since 0.2.0-dev.33 (experimental).</summary>
+/// overlay for what the game's own lists don't have. Server or host, tick thread. Since 0.2.0-dev.33.17 (experimental).</summary>
 /// <remarks>
 /// <para>The game keeps a character's look in its <c>CharacterSetup</c> and sends it to every player. Kiln keeps those
 /// bytes a look every game can draw: <see cref="Set"/> writes the game's presets, colours and styles there, and puts
@@ -98,7 +98,7 @@ public static class Appearance
 /// returns false, at a join the character keeps the look it came with (edits are dropped; the
 /// <see cref="CharacterLookChangedEvent"/> of the join is still raised, with that look), and when the carried look layer
 /// arrives late the character keeps the layer it had. While it is raised, <see cref="Appearance.Of"/> gives
-/// <see cref="Old"/>. Since 0.2.0-dev.33 (experimental).</summary>
+/// <see cref="Old"/>. Since 0.2.0-dev.33.17 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterLookChangingEvent : CancelableEvent
 {
@@ -136,7 +136,7 @@ public sealed class CharacterLookChangingEvent : CancelableEvent
 
 /// <summary>A character's look changed (after <see cref="CharacterLookChangingEvent"/>, with what was applied). Tick thread,
 /// on the server world. Raised at every join, a canceled one too (with the look the character keeps), and again when the
-/// character's carried overlay arrives after the look. Since 0.2.0-dev.33 (experimental).</summary>
+/// character's carried overlay arrives after the look. Since 0.2.0-dev.33.17 (experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class CharacterLookChangedEvent : KilnEvent
 {

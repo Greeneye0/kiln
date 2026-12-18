@@ -31,7 +31,7 @@ constexpr uint32_t kMaxItemInfoBytes = 64u * 1024u;               // defensive c
 constexpr uint32_t kMaxPreviewRecordBytes = 256;                  // defensive cap on the preview's appearance record size
 
 constexpr uint32_t kVisualEqSlotCount = KILN_VISUAL_MAIN_HAND + 1; // 0..6 (Head..MainHand)
-// Body slots (since 0.2.0-dev.33): skin, eyebrow and eye colours (KEEP + COLORS only) and hair and beard (ITEM, HIDE, KEEP;
+// Body slots (since 0.2.0-dev.33.17): skin, eyebrow and eye colours (KEEP + COLORS only) and hair and beard (ITEM, HIDE, KEEP;
 // colours pick a gradient).
 constexpr bool is_body_color_slot(uint32_t s) { return s >= KILN_VISUAL_SKIN && s <= KILN_VISUAL_EYES; }
 constexpr bool is_body_style_slot(uint32_t s) { return s == KILN_VISUAL_HAIR || s == KILN_VISUAL_BEARD; }
@@ -95,7 +95,7 @@ struct VisualLayout {
     uint32_t preview_color_off[3]{};                        // record: color0..2
     uint32_t preview_flag_off = 0;                          // record: the 'has colours' byte
 
-    // Body (since 0.2.0-dev.33). Hair and beard items: their VisualEquippedItems indices (kiln.types BodyPart_Hair and
+    // Body (since 0.2.0-dev.33.17). Hair and beard items: their VisualEquippedItems indices (kiln.types BodyPart_Hair and
     // BodyPart_Beard, checked against sigdb body/slot.hair and body/slot.beard).
     bool     body_items_valid = false;
     uint32_t body_slot_indices[2]{};                        // [0] hair, [1] beard -> engine VisualEquippedItems index
@@ -303,7 +303,7 @@ uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& me
 // Drops this thread's stash without writing (the call that follows the resolve was not AppearancePrefix's).
 void discard_preview_colors();
 
-// The body taps (client render worker, since 0.2.0-dev.33). Host-testable: the live service passes the mid link's registers.
+// The body taps (client render worker, since 0.2.0-dev.33.17). Host-testable: the live service passes the mid link's registers.
 struct BodyTapOps {
     bool (*copy_in)(uintptr_t addr, void* dst, size_t n, void* user) = nullptr;
     bool (*copy_out)(uintptr_t addr, const void* src, size_t n, void* user) = nullptr;

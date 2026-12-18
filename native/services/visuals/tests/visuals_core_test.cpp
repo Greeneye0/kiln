@@ -1852,7 +1852,7 @@ void test_preview_colors() {
     CHECK_EQ(g_alloc_count.load(), 0u);
 }
 
-// Body slots (since 0.2.0-dev.33): validation, the arming counts, hair and beard through the equipment hook, and the render
+// Body slots (since 0.2.0-dev.33.17): validation, the arming counts, hair and beard through the equipment hook, and the render
 // worker's two taps over a fake parameter block and frame.
 struct FakeWorkerBlock {
     const void* ctx = nullptr;        // [r15]: the program context world/CurrentEntityId takes

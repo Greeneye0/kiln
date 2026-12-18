@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// CharacterCatalog (0.2.0-dev.33, experimental KILNX037): the game's character look lists in the creator's order (presets,
+// CharacterCatalog (0.2.0-dev.33.17, experimental KILNX037): the game's character look lists in the creator's order (presets,
 // skin, hair, eye and eyebrow colours, voices, hairstyles, beards) and the names of the look id types. Two sources, one row
 // model (LookRow, the columns of tools/kfc/kfc/characterlooks.py):
 //  - Data/character-looks.tsv, shipped with Kiln (kfc.py character-looks): what a dedicated server needs, as it has no UI

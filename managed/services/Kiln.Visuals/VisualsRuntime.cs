@@ -96,7 +96,7 @@ internal static unsafe partial class VisualsRuntime
     private sealed class EntitySlots
     {
         public readonly EffectiveSlot[] Slots = new EffectiveSlot[VisualsNative.SlotCount];
-        public ushort Mask;               // bit per VisualSlot (13 slots since 0.2.0-dev.33)
+        public ushort Mask;               // bit per VisualSlot (13 slots since 0.2.0-dev.33.17)
         public bool SeenAlive;
     }
 
@@ -1718,7 +1718,7 @@ internal static unsafe partial class VisualsRuntime
             var hasBest = false;
             ulong bestOwner = 0;
             ServerEntryVal bestVal = default;
-            // Hair and beard (since 0.2.0-dev.33) layer their style and colour apart, as native kiln.visuals does: the best
+            // Hair and beard (since 0.2.0-dev.33.17) layer their style and colour apart, as native kiln.visuals does: the best
             // entry with an item or hiding gives the style, the best entry with colours the colour.
             var styleSlot = VisualsNative.IsBodyStyleSlot((uint)slot);
             bool hasStyle = false, hasColor = false;
