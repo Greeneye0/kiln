@@ -8222,7 +8222,7 @@
       },
       "about": {
         "hosted": "随 Kiln 提供的 ShroudForge。",
-        "installed": "游戏 shroudforge 文件夹中的 ShroudForge。",
+        "installed": "游戏 shroudforge 文件夹中的 ShroudForge（1.8.4 或更早）。如果那里是 1.8.5 或更新版本，则改为运行 Kiln 自带的 ShroudForge。",
         "kiln": "由 Kiln 自己运行 ShroudForge 模组。无法完整运行的模组会在开始游戏前跳过，并说明原因。"
       },
       "none": "无 ShroudForge",

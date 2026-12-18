@@ -8232,7 +8232,7 @@
       },
       "about": {
         "hosted": "ShroudForge, который поставляется с Kiln.",
-        "installed": "ShroudForge в папке shroudforge игры.",
+        "installed": "ShroudForge в папке shroudforge игры, версии 1.8.4 или более ранней. Если там 1.8.5 или новее, вместо него работает ShroudForge из комплекта Kiln.",
         "kiln": "Kiln сам запускает моды ShroudForge. Мод, который он не может запустить целиком, пропускается с указанием причины перед игрой."
       },
       "none": "без ShroudForge",

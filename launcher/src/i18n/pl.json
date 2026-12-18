@@ -9659,7 +9659,7 @@
       },
       "about": {
         "hosted": "ShroudForge dostarczany z Kiln.",
-        "installed": "ShroudForge w folderze shroudforge gry.",
+        "installed": "ShroudForge w folderze shroudforge gry, w wersji 1.8.4 lub starszej. Jeśli jest tam 1.8.5 lub nowszy, zamiast niego działa ShroudForge dołączony do Kiln.",
         "kiln": "Kiln sam uruchamia mody ShroudForge. Mod, którego nie może uruchomić w całości, jest pomijany z podaniem powodu przed grą."
       },
       "none": "brak ShroudForge",

@@ -7858,7 +7858,7 @@
       },
       "about": {
         "hosted": "Das ShroudForge, das mit Kiln kommt.",
-        "installed": "Das ShroudForge im Ordner shroudforge des Spiels.",
+        "installed": "Das ShroudForge im Ordner shroudforge des Spiels, 1.8.4 oder älter. Liegt dort 1.8.5 oder neuer, läuft stattdessen Kilns mitgeliefertes ShroudForge.",
         "kiln": "Kiln führt ShroudForge-Mods selbst aus. Ein Mod, den es nicht ganz ausführen kann, wird vor dem Spielen mit Grund übersprungen."
       },
       "none": "kein ShroudForge",

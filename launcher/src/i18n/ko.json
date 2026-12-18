@@ -7938,7 +7938,7 @@
       },
       "about": {
         "hosted": "Kiln과 함께 제공되는 ShroudForge입니다.",
-        "installed": "게임의 shroudforge 폴더에 있는 ShroudForge입니다.",
+        "installed": "게임의 shroudforge 폴더에 있는 ShroudForge입니다(1.8.4 이하). 1.8.5 이상이 있으면 대신 Kiln에 포함된 ShroudForge가 실행됩니다.",
         "kiln": "Kiln이 ShroudForge 모드를 직접 실행합니다. 온전히 실행할 수 없는 모드는 플레이 전에 이유와 함께 건너뜁니다."
       },
       "none": "ShroudForge 없음",
