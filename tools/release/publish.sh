@@ -274,14 +274,19 @@ update_status_feed() {
       pub=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("pub_date") or "")' "$f" 2>/dev/null || true)
       notes=$(python3 -I -c 'import json,sys; n=(json.load(open(sys.argv[1])).get("notes") or "").strip(); print(n.splitlines()[0][:200] if n else "")' "$f" 2>/dev/null || true)
       notes_url=$(release_notes_url "$ver")
-      # Play's news slide (33.17): a <!-- headline: ... --> in the notes, else their first clause (feed.py headline)
+      # Play's news slide (33.17): a short plain line from the notes' lead (feed.py headline). Optional: if it can't be
+      # made or set-release refuses it, the release is set without it, never not at all
       local headline
       headline=$(python3 -I "$feed_cli" headline "$f" 2>/dev/null || true)
       local args=(set-release "$tmp_feed" "--channel=$ch" "--version=$ver" "--notes-url=$notes_url")
       [[ -n $pub ]] && args+=("--published-at=$pub")
       [[ -n $notes ]] && args+=("--summary=$notes")
-      [[ -n $headline ]] && args+=("--headline=$headline")
-      python3 -I "$feed_cli" "${args[@]}" || { ok=0; break; }
+      if [[ -n $headline ]] && python3 -I "$feed_cli" "${args[@]}" "--headline=$headline"; then
+        :
+      else
+        [[ -z $headline ]] || echo "WARNING: status feed headline for $ch refused; setting the release without it." >&2
+        python3 -I "$feed_cli" "${args[@]}" || { ok=0; break; }
+      fi
     done
   fi
   if ((ok)) \
