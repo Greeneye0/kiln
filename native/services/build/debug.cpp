@@ -14,6 +14,10 @@
 //   fogpush <x> <y> <z> <side> <level> <hex offset>
 //                                         a Shroud lift job: a cube of side metres around the point, ids of levels 1..level
 //   fogsample <x> <y> <z> ...             kiln.queries' shroud sample at each point (weights: no fog, levels 0..15, removed)
+//   waterstore                            the water heap: use, capacity, pools, Fallback use, both meters, the trim radius
+//   waterballast <MiB> [block KiB]        take MiB more of the water heap (AllowNull blocks); 0 gives it all back
+//   waterfill <x> <y> <z> <units> <radius> [n] [step]
+//                                         the game's water Add (kiln.queries water_add) on an n x n grid, step metres apart
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
@@ -277,6 +281,7 @@ void run(const std::string& line) {
             KB_I("build debug: fogsample (%.1f, %.1f, %.1f) rc %d ok %u %.*s loaded %u progress %u weights%s", x, y, z, rc,
                  r.ok, static_cast<int>(r.reason.len), r.reason.ptr ? r.reason.ptr : "", r.loaded, r.progress, w.c_str());
         }
+    } else if (water_store_debug(cmd, in)) {
     } else if (cmd == "item") {
         uint32_t id = 0;
         in >> id;

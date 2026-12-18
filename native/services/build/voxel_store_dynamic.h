@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder worldState (pure policy/math and testable multi-pool TLSF engine core for dynamic Solid and Fog VoxelStores)
+// gate: binder worldState (pure policy/math and testable multi-pool TLSF engine core for dynamic Solid and Fog VoxelStores and the water heap)
 // Header-only portable core with zero Windows or game-binary dependencies so host unit tests run directly under
 // ASan/UBSan against a real TLSF 3.1 mock while kiln-build.dll executes the exact same logic in production.
 #pragma once
@@ -54,21 +54,27 @@ inline constexpr uint32_t kVanillaEnvelopeChunks = 30000u;
 inline constexpr uint32_t kVanillaEnvelopeEarlyChunks = 25000u;
 inline constexpr uint64_t kVanillaEnvelopePhysicalBytes = 32ULL * kMiB;
 
-// A hosted game holds four tracked stores at once (server and client, Solid and Fog), and a world switch can hold the
-// next world's four before the last world's close frees theirs. A store past this many is left at its stock size, so
-// keep room to spare: a lookup stops at its own slot (taken lowest first), so unused slots cost the hot path nothing.
-inline constexpr size_t kMaxTrackedInstances = 16;
+// A hosted game holds five tracked stores at once (server and client, Solid and Fog, and the server's water heap since
+// 0.2.0-dev.33.17), and a world switch can hold the next world's five before the last world's close frees theirs. A store
+// past this many is left at its stock size, so keep room to spare (twice that): a lookup stops at its own slot (taken
+// lowest first), so unused slots cost the hot path nothing.
+inline constexpr size_t kMaxTrackedInstances = 20;
 
-// Which of the world state's two VoxelStores an allocator belongs to, by its stock terraformingSize. Another store of
-// a fixed stock size would add a kind here, its size to store_kind_for and stock_size, and its own log lines in
-// voxel_store_dynamic.cpp. The HUD Voxels meter, the stats API and the vanilla-client envelope read Solid only.
+// Which grown heap an allocator is. Solid and Fog are the world state's two VoxelStores, told apart by their stock
+// terraformingSize (store_kind_for, stock_size). Water is the water simulation's own TLSF heap "WaterData_Server"
+// (0.2.0-dev.33.17, water_store_dynamic.h): not a VoxelStore; its stock size comes from sigdb (build/water.heap_size), and
+// its alloc, free, meter and log lines are water_store_dynamic.cpp's. The HUD Voxels meter, the stats API and the
+// vanilla-client envelope read Solid only.
 enum class StoreKind : uint8_t {
     Solid = 0,
     Fog = 1,
+    Water = 2,
 };
 
 // The kind's name in kiln.log lines.
-inline const char* store_kind_label(StoreKind kind) noexcept { return kind == StoreKind::Fog ? "Fog" : "Solid"; }
+inline const char* store_kind_label(StoreKind kind) noexcept {
+    return kind == StoreKind::Water ? "Water" : kind == StoreKind::Fog ? "Fog" : "Solid";
+}
 
 // The kind of a VoxelStore made with this terraformingSize; false for any other store (left alone).
 inline bool store_kind_for(uint64_t terraforming_size, StoreKind& out) noexcept {
@@ -83,7 +89,10 @@ inline bool store_kind_for(uint64_t terraforming_size, StoreKind& out) noexcept 
     return false;
 }
 
-inline uint64_t stock_size(StoreKind kind) noexcept { return kind == StoreKind::Fog ? kVanillaFogSize : kVanillaSolidSize; }
+// A VoxelStore kind's stock size; 0 for Water (sigdb's build/water.heap_size is its own).
+inline uint64_t stock_size(StoreKind kind) noexcept {
+    return kind == StoreKind::Water ? 0ULL : kind == StoreKind::Fog ? kVanillaFogSize : kVanillaSolidSize;
+}
 
 enum class StoreSide : uint8_t {
     Unknown = 0,
@@ -321,6 +330,28 @@ struct Offsets {
             vstore_chunk_map - vstore_alloc <= tlsf_is_frozen || hmap_count >= vstore_mip_set - vstore_chunk_map)
             return false;
         // Verify AllocatorStatsSnapshot fields match sigdb-captured offsets relative to tlsf_stats_used.
+        return tlsf_stats_live_count == tlsf_stats_used + static_cast<int64_t>(offsetof(AllocatorStatsSnapshot, live_alloc_count)) &&
+               (tlsf_heap + heap_pool_count) == tlsf_stats_used + static_cast<int64_t>(offsetof(AllocatorStatsSnapshot, pool_count)) &&
+               (tlsf_heap + heap_peak_pools) == tlsf_stats_used + static_cast<int64_t>(offsetof(AllocatorStatsSnapshot, peak_pool_count)) &&
+               (tlsf_heap + heap_committed) == tlsf_stats_used + static_cast<int64_t>(offsetof(AllocatorStatsSnapshot, committed_pool_bytes)) &&
+               (tlsf_heap + heap_peak_committed) == tlsf_stats_used + static_cast<int64_t>(offsetof(AllocatorStatsSnapshot, peak_committed_bytes)) &&
+               (tlsf_heap + heap_capacity) == tlsf_stats_used + static_cast<int64_t>(offsetof(AllocatorStatsSnapshot, total_capacity_bytes));
+    }
+
+    // The TlsfAllocator part alone (every grown heap's, the water heap's included): valid()'s checks minus the
+    // VoxelStore's own fields.
+    bool tlsf_valid() const noexcept {
+        if (tlsf_heap < 0 || tlsf_parent_alloc < 0 || tlsf_spinlock < 0 || tlsf_primary_ptr < 0 || tlsf_primary_size < 0 ||
+            tlsf_control < 0 || tlsf_stats_live_count < 0 || tlsf_stats_used < 0 || tlsf_is_frozen < 0 ||
+            tlsf_flags < 0 || heap_name_ptr < 0 || heap_name_len < 0 || heap_pool_count < 0 || heap_peak_pools < 0 ||
+            heap_committed < 0 || heap_peak_committed < 0 || heap_capacity < 0)
+            return false;
+        if (tlsf_heap != sizeof(void*) || tlsf_control != tlsf_heap || tlsf_primary_ptr % alignof(void*) ||
+            tlsf_primary_ptr <= tlsf_flags || tlsf_primary_size - tlsf_primary_ptr != sizeof(void*) ||
+            tlsf_stats_used <= tlsf_primary_size || tlsf_stats_used % alignof(AllocatorStatsSnapshot) ||
+            tlsf_spinlock - tlsf_stats_used != sizeof(AllocatorStatsSnapshot) ||
+            tlsf_parent_alloc - tlsf_spinlock != sizeof(void*) || tlsf_is_frozen - tlsf_parent_alloc != sizeof(void*))
+            return false;
         return tlsf_stats_live_count == tlsf_stats_used + static_cast<int64_t>(offsetof(AllocatorStatsSnapshot, live_alloc_count)) &&
                (tlsf_heap + heap_pool_count) == tlsf_stats_used + static_cast<int64_t>(offsetof(AllocatorStatsSnapshot, pool_count)) &&
                (tlsf_heap + heap_peak_pools) == tlsf_stats_used + static_cast<int64_t>(offsetof(AllocatorStatsSnapshot, peak_pool_count)) &&

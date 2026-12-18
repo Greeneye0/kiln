@@ -1,0 +1,541 @@
+// SPDX-License-Identifier: MIT
+// Host tests of the water heap's growth (water_store_dynamic.h over the shared engine, voxel_store_dynamic.h):
+//   1. Config, the heap check, the meter against the game's own fraction, the offset checks, free routing.
+//   2. A flags-0 TlsfAllocator like "WaterData_Server" (no AllowNull) whose game alloc, on a full heap, serves a caller
+//      without AllowNull from a Fallback heap and else takes its fatal path, and whose game free forwards every
+//      non-primary pointer to the Fallback heap (S:0x599410 / S:0x59c8b0 on 27410843). Kiln must grow first, hand a call
+//      it cannot grow for back to the game unchanged, never let a Kiln pool's pointer reach the Fallback free, and never
+//      drop a Fallback pointer's free. Then a multi-threaded mix of growth, Fallback and frees (TSan run too).
+#include <sys/mman.h>
+
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <random>
+#include <thread>
+#include <unordered_set>
+#include <vector>
+
+#include "../water_store_dynamic.h"
+
+using namespace kb::vstore_dyn;
+using namespace kb::wstore_dyn;
+
+namespace {
+
+std::atomic<int> g_checks{0};
+
+#define CHECK(cond)                                                                                   \
+    do {                                                                                              \
+        g_checks.fetch_add(1, std::memory_order_relaxed);                                             \
+        if (!(cond)) {                                                                                \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                      \
+            std::exit(1);                                                                             \
+        }                                                                                             \
+    } while (0)
+
+}  // namespace
+
+#include "tlsf_mock.h"
+
+namespace {
+using namespace kb_tlsf_mock;
+
+constexpr uint64_t kStock = 0xbe00000ULL;  // the game's 190 MiB (build/water.heap_size on all 11 pinned builds)
+constexpr uint8_t kFlagNoFallback = 0x02u;
+
+// ---- Part 1: policy ----
+
+void test_config() {
+    WaterConfig c = normalize_water_config(true, 0, kStock);
+    CHECK(c.enabled && c.max_bytes == 0);
+    c = normalize_water_config(false, 0, kStock);
+    CHECK(!c.enabled && c.max_bytes == 0);
+    // a cap never shrinks the heap: below the stock size it is the stock size
+    CHECK(normalize_water_config(true, 100, kStock).max_bytes == kStock);
+    CHECK(normalize_water_config(true, 190, kStock).max_bytes == kStock);
+    CHECK(normalize_water_config(true, 512, kStock).max_bytes == 512 * kMiB);
+    CHECK(normalize_water_config(true, UINT64_MAX >> 20, kStock).max_bytes == 0);  // effectively uncapped
+    CHECK(normalize_water_config(true, UINT64_MAX, kStock).max_bytes == 0);
+    const Config e = engine_config(normalize_water_config(true, 1024, kStock));
+    CHECK(e.enabled && e.max_bytes == 1024 * kMiB);
+}
+
+void test_heap_check() {
+    CHECK(kServerHeapName == "WaterData_Server" && kServerHeapName.size() == 16);
+    CHECK(is_server_water_heap(kStock, kStock, "WaterData_Server"));
+    CHECK(!is_server_water_heap(0x2800000, kStock, "WaterData_Server"));  // another size
+    CHECK(!is_server_water_heap(kStock, kStock, "WaterData_Client"));     // the client's display heap
+    CHECK(!is_server_water_heap(kStock, kStock, ""));                     // unreadable name
+    CHECK(!is_server_water_heap(kStock, kStock, "WaterData_Server2"));
+    CHECK(!is_server_water_heap(0, 0, "WaterData_Server"));               // no stock size resolved
+}
+
+void test_meter() {
+    const uint64_t sub = 10 * kMiB;
+    // Sammy's world (89.2% on the row): the game's own fraction
+    const double game = game_water_ratio(170 * kMiB, 190 * kMiB, sub);
+    CHECK(std::fabs(game - 160.0 / 180.0) < 1e-9);
+    // Kiln's: the same use over the room the heap can still reach (capacity + OS headroom)
+    const float kiln = water_meter_ratio(170 * kMiB, 190 * kMiB, sub, 8192 * kMiB, 0);
+    CHECK(std::fabs(kiln - 160.0 / (190.0 + 8192.0 - 10.0)) < 1e-6);
+    // a cap bounds the room: up to the cap, never below what the heap already holds
+    CHECK(std::fabs(water_meter_ratio(170 * kMiB, 190 * kMiB, sub, 8192 * kMiB, 512 * kMiB) - 160.0 / 502.0) < 1e-6);
+    CHECK(std::fabs(water_meter_ratio(170 * kMiB, 300 * kMiB, sub, 8192 * kMiB, 256 * kMiB) - 160.0 / 290.0) < 1e-6);
+    // no headroom left: the game's own fraction over the grown capacity
+    CHECK(std::fabs(water_meter_ratio(170 * kMiB, 190 * kMiB, sub, 0, 0) - game) < 1e-6);
+    // ends: nothing used, used below the sub-heap, full, nothing reachable, overflowing sums
+    CHECK(water_meter_ratio(0, 190 * kMiB, sub, 0, 0) == 0.0f);
+    CHECK(water_meter_ratio(sub / 2, 190 * kMiB, sub, 0, 0) == 0.0f);
+    CHECK(water_meter_ratio(190 * kMiB, 190 * kMiB, sub, 0, 0) == 1.0f);
+    CHECK(water_meter_ratio(400 * kMiB, 190 * kMiB, sub, 0, 0) == 1.0f);
+    CHECK(water_meter_ratio(5, 10, 10, 0, 0) == 1.0f);
+    CHECK(water_meter_ratio(5, 0, 0, 0, 0) == 1.0f);
+    CHECK(water_meter_ratio(UINT64_MAX, UINT64_MAX, 0, UINT64_MAX, 0) == 1.0f);
+    CHECK(game_water_ratio(5, 10, 10) == 1.0);
+    // the game trims above 0.9: Sammy's 89% world stays well under it with growth on
+    CHECK(kiln < 0.05f && game < 0.9);
+}
+
+void test_offsets() {
+    Offsets o = make_mock_offsets();
+    CHECK(o.valid() && o.tlsf_valid());
+    // a water heap's offsets: the TlsfAllocator part only (no VoxelStore fields)
+    Offsets w{};
+    w.tlsf_heap = o.tlsf_heap;
+    w.tlsf_parent_alloc = o.tlsf_parent_alloc;
+    w.tlsf_spinlock = o.tlsf_spinlock;
+    w.tlsf_primary_ptr = o.tlsf_primary_ptr;
+    w.tlsf_primary_size = o.tlsf_primary_size;
+    w.tlsf_control = o.tlsf_control;
+    w.tlsf_stats_live_count = o.tlsf_stats_live_count;
+    w.tlsf_stats_used = o.tlsf_stats_used;
+    w.tlsf_is_frozen = o.tlsf_is_frozen;
+    w.tlsf_flags = o.tlsf_flags;
+    w.heap_name_ptr = o.heap_name_ptr;
+    w.heap_name_len = o.heap_name_len;
+    w.heap_pool_count = o.heap_pool_count;
+    w.heap_peak_pools = o.heap_peak_pools;
+    w.heap_committed = o.heap_committed;
+    w.heap_peak_committed = o.heap_peak_committed;
+    w.heap_capacity = o.heap_capacity;
+    CHECK(w.tlsf_valid() && !w.valid());
+    Offsets bad = w;
+    bad.heap_capacity += 8;
+    CHECK(!bad.tlsf_valid());
+    bad = w;
+    bad.tlsf_spinlock += 4;
+    CHECK(!bad.tlsf_valid());
+    bad = w;
+    bad.tlsf_is_frozen = -1;
+    CHECK(!bad.tlsf_valid());
+
+    WaterOffsets wo{};
+    CHECK(!wo.valid());
+    wo.heap_alloc = 8;
+    wo.heap_size = static_cast<int64_t>(kStock);
+    wo.sim_heap = 0x10;
+    wo.sim_subheap = 0xd308;
+    CHECK(wo.valid());  // the trim radius (lab only) may stay unresolved
+    WaterOffsets b = wo;
+    b.heap_alloc = 4;
+    CHECK(!b.valid());
+    b = wo;
+    b.heap_size = 0;
+    CHECK(!b.valid());
+    b = wo;
+    b.sim_subheap = 0x8;
+    CHECK(!b.valid());
+}
+
+void test_route_free() {
+    alignas(16) static uint8_t a[4096], b[4096];
+    ExtraPoolNode pb{b, sizeof b, b, nullptr};
+    ExtraPoolNode pa{a, sizeof a, a, &pb};
+    const uintptr_t prim = 0x10000000, prim_size = 0x1000;
+    CHECK(route_free(prim, prim, prim_size, &pa) == FreeRoute::Primary);
+    CHECK(route_free(prim + prim_size - 1, prim, prim_size, &pa) == FreeRoute::Primary);
+    CHECK(route_free(prim + prim_size, prim, prim_size, nullptr) == FreeRoute::Game);
+    CHECK(route_free(reinterpret_cast<uintptr_t>(a) + 8, prim, prim_size, &pa) == FreeRoute::KilnPool);
+    CHECK(route_free(reinterpret_cast<uintptr_t>(b) + 64, prim, prim_size, &pa) == FreeRoute::KilnPool);
+    CHECK(route_free(reinterpret_cast<uintptr_t>(b) + sizeof b - 1, prim, prim_size, &pa) == FreeRoute::KilnPool);
+    // a pool's first 8 bytes hold no payload (the engine's membership rule); past its end is not the pool
+    CHECK(route_free(reinterpret_cast<uintptr_t>(a), prim, prim_size, &pa) == FreeRoute::Game);
+    const uintptr_t past_b = reinterpret_cast<uintptr_t>(b) + sizeof b, a0 = reinterpret_cast<uintptr_t>(a);
+    if (!(past_b >= a0 + 8 && past_b - a0 < sizeof a))  // unless the arrays happen to sit back to back
+        CHECK(route_free(past_b, prim, prim_size, &pa) == FreeRoute::Game);
+    CHECK(route_free(0x20000000, prim, prim_size, &pa) == FreeRoute::Game);
+}
+
+// ---- Part 2: the flags-0 heap ----
+
+// The game's Fallback heap: a bump arena whose free must only ever see its own pointers.
+struct FallbackHeap {
+    std::mutex mu;
+    uint8_t* base = nullptr;
+    uint64_t size = 0, top = 0;
+    std::unordered_set<void*> live;
+    std::atomic<int> allocs{0}, frees{0}, foreign_frees{0};
+
+    void init(uint64_t bytes) {
+        base = static_cast<uint8_t*>(
+            ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0));
+        CHECK(base != MAP_FAILED);
+        size = bytes;
+    }
+    void release() {
+        if (base) CHECK(::munmap(base, size) == 0);
+        base = nullptr;
+    }
+    void* alloc(size_t n) {
+        std::lock_guard<std::mutex> l(mu);
+        const uint64_t need = (n + 15) & ~15ULL;
+        if (!base || top + need > size) return nullptr;
+        void* p = base + top;
+        top += need;
+        live.insert(p);
+        ++allocs;
+        return p;
+    }
+    void free(void* p) {
+        std::lock_guard<std::mutex> l(mu);
+        if (live.erase(p)) ++frees;
+        else ++foreign_frees;  // a pointer the Fallback heap never gave: the game would corrupt or crash here
+    }
+};
+
+struct WaterHarness;
+
+// The game's TlsfAllocator alloc (allocInternal): the TLSF; on failure null for AllowNull or NoFallback (the call's or
+// the allocator's), else its Fallback heap, else its fatal out-of-memory error. A frozen heap is fatal at once.
+void* water_game_alloc(void* self, size_t size, size_t align, uint8_t flags, uint8_t tag);
+void water_game_free(void* self, void* ptr, uint8_t tag);
+void* water_game_dtor(void* self, uint32_t) { return self; }
+void* water_game_slot3(void*, void* out) { return out; }
+void* water_game_flags(void*, void* out) { return out; }
+TlsfVtable g_water_game_vt{&water_game_dtor, &water_game_alloc, &water_game_free, &water_game_slot3, &water_game_flags};
+
+// The engine's Ops plus water_alloc_impl's line before the game answers.
+struct WaterTestOps : MockHostOps {
+    std::atomic<int> cannot_grow_calls{0}, tlsf_frees{0};
+    std::atomic<int> last_deny{-1};
+    std::atomic<int> answered_with_lock_free{0};
+    bool tlsf_free(void* control, void* ptr) noexcept {
+        ++tlsf_frees;
+        return MockHostOps::tlsf_free(control, ptr);
+    }
+    void cannot_grow(InstanceSlot& st, const ExpandOutcome& r, size_t) noexcept {
+        ++cannot_grow_calls;
+        last_deny.store(static_cast<int>(r.deny));
+        // called with no lock held: the slot's growth lock is free unless another thread grows right now
+        if (st.grow_mu.try_lock()) {
+            st.grow_mu.unlock();
+            ++answered_with_lock_free;
+        }
+    }
+};
+
+struct WaterHarness {
+    Offsets off = make_mock_offsets();
+    Config cfg = engine_config(normalize_water_config(true, 0, 0));
+    WaterTestOps ops;
+    MockTlsfControl ctrl;
+    FakeTlsfAllocator alloc;
+    InstanceSlot slot;
+    FallbackHeap fallback;
+    std::atomic<int> fatal{0};
+    std::atomic<int> game_allocs{0};
+    void* primary_mem = nullptr;
+
+    void init(uint64_t primary_bytes, uint64_t fallback_bytes) {
+        primary_mem = ::mmap(nullptr, primary_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        CHECK(primary_mem != MAP_FAILED);
+        CHECK(ctrl.add_pool(primary_mem, primary_bytes) != nullptr);
+        alloc = FakeTlsfAllocator{};
+        alloc.vtable = &g_water_game_vt;
+        alloc.control = &ctrl;
+        alloc.flags = 0;  // "WaterData_Server": no AllowNull
+        alloc.primary_ptr = primary_mem;
+        alloc.primary_size = primary_bytes;
+        alloc.stats.pool_count = alloc.stats.peak_pool_count = 1;
+        alloc.stats.committed_pool_bytes = alloc.stats.peak_committed_bytes = primary_bytes;
+        alloc.stats.total_capacity_bytes = primary_bytes;
+        alloc.parent_alloc = this;
+        slot.orig_vt = g_water_game_vt;
+        slot.primary_base = reinterpret_cast<uintptr_t>(primary_mem);
+        slot.primary_size = primary_bytes;
+        slot.side.store(StoreSide::Server);
+        slot.kind = StoreKind::Water;
+        slot.next_step = kMinStepBytes;
+        slot.publish(&alloc);
+        if (fallback_bytes) fallback.init(fallback_bytes);
+    }
+
+    WaterAllocOutcome do_alloc(size_t size, uint8_t flags = 0, size_t align = 16) {
+        SlotPin pin;
+        CHECK(pin.acquire(slot, &alloc));
+        return water_alloc_impl(slot, &alloc, size, align, flags, 0, off, cfg, ops);
+    }
+    FreeRoute do_free(void* p) {
+        SlotPin pin;
+        CHECK(pin.acquire(slot, &alloc));
+        return water_free_impl(slot, &alloc, p, 0, off, ops);
+    }
+    void destroy() {
+        const DestroyOutcome d = dynamic_destroy_impl(slot, &alloc, off, ops);
+        CHECK(d.kind == StoreKind::Water);
+        CHECK(alloc.stats.pool_count == 1 && alloc.stats.total_capacity_bytes == alloc.primary_size);
+        CHECK(ops.live_mappings.empty());
+        CHECK(::munmap(primary_mem, alloc.primary_size) == 0);
+        fallback.release();
+    }
+    bool in_kiln_pool(void* p) {
+        const uintptr_t a = reinterpret_cast<uintptr_t>(p);
+        for (const ExtraPoolNode* ep = slot.extra_pools_head; ep; ep = ep->next) {
+            const uintptr_t b = reinterpret_cast<uintptr_t>(ep->base);
+            if (a >= b && a - b < ep->size) return true;
+        }
+        return false;
+    }
+    bool in_primary(void* p) const {
+        const uintptr_t a = reinterpret_cast<uintptr_t>(p), b = reinterpret_cast<uintptr_t>(primary_mem);
+        return a >= b && a - b < alloc.primary_size;
+    }
+};
+
+void* water_game_alloc(void* self, size_t size, size_t align, uint8_t flags, uint8_t) {
+    auto* a = static_cast<FakeTlsfAllocator*>(self);
+    auto* h = static_cast<WaterHarness*>(a->parent_alloc);
+    ++h->game_allocs;
+    if (std::atomic_ref<uint8_t>(a->is_frozen).load() != 0) {
+        ++h->fatal;
+        return nullptr;
+    }
+    if (size == 0) return nullptr;
+    acquire_tlsf_spinlock(&a->spinlock, &mock_yield);
+    ++a->stats.total_alloc_calls;
+    void* ptr = a->control->alloc(size, align);
+    if (ptr) {
+        uint64_t hdr = 0;
+        std::memcpy(&hdr, static_cast<const uint8_t*>(ptr) - 8, sizeof(hdr));
+        a->stats.used_bytes += hdr & ~3ULL;
+        ++a->stats.live_alloc_count;
+    }
+    release_tlsf_spinlock(&a->spinlock);
+    if (ptr) return ptr;
+    if ((flags & kFlagAllowNull) || (a->flags & kFlagAllowNull) || (flags & kFlagNoFallback) ||
+        (a->flags & kFlagNoFallback))
+        return nullptr;
+    if (void* f = h->fallback.alloc(size)) return f;
+    ++h->fatal;  // the game logs out of memory and breaks (int3)
+    return nullptr;
+}
+
+// The game's free (freeInternal): the primary's own; any other pointer goes to the Fallback heap (fatal for an
+// AllowNull/NoFallback allocator). It cannot free a Kiln pool's block: that is Kiln's job.
+void water_game_free(void* self, void* ptr, uint8_t) {
+    if (!ptr) return;
+    auto* a = static_cast<FakeTlsfAllocator*>(self);
+    auto* h = static_cast<WaterHarness*>(a->parent_alloc);
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(ptr), base = reinterpret_cast<uintptr_t>(a->primary_ptr);
+    if (addr >= base && addr - base < a->primary_size) {
+        acquire_tlsf_spinlock(&a->spinlock, &mock_yield);
+        uint64_t hdr = 0;
+        std::memcpy(&hdr, static_cast<const uint8_t*>(ptr) - 8, sizeof(hdr));
+        a->control->free(ptr);
+        CHECK(a->stats.live_alloc_count > 0 && a->stats.used_bytes >= (hdr & ~3ULL));
+        --a->stats.live_alloc_count;
+        a->stats.used_bytes -= hdr & ~3ULL;
+        release_tlsf_spinlock(&a->spinlock);
+        return;
+    }
+    if (a->flags & (kFlagAllowNull | kFlagNoFallback)) {
+        ++h->fatal;
+        return;
+    }
+    h->fallback.free(ptr);
+}
+
+// A full heap grows: nothing goes to the Fallback heap or the fatal path while Kiln can add a pool, and every free
+// takes its own route.
+void test_grows_before_the_game_answers() {
+    WaterHarness h;
+    h.init(1 * kMiB, 4 * kMiB);
+    std::vector<void*> ptrs;
+    for (int i = 0; i < 96; ++i) {  // 96 x 64 KiB = 6 MiB through a 1 MiB heap
+        const WaterAllocOutcome r = h.do_alloc(64 << 10);
+        CHECK(r.ptr && !r.game_answered);
+        CHECK(h.in_primary(r.ptr) || h.in_kiln_pool(r.ptr));
+        ptrs.push_back(r.ptr);
+    }
+    CHECK(h.slot.extra_pools_len >= 1 && h.alloc.stats.pool_count == 1 + h.slot.extra_pools_len);
+    CHECK(h.alloc.stats.total_capacity_bytes == 1 * kMiB + h.slot.extra_pool_bytes.load());
+    CHECK(h.fallback.allocs == 0 && h.fatal == 0 && h.ops.cannot_grow_calls == 0);
+    int primary = 0, pool = 0;
+    for (void* p : ptrs) {
+        const FreeRoute route = h.do_free(p);
+        CHECK(route != FreeRoute::Game);
+        (route == FreeRoute::Primary ? primary : pool)++;
+    }
+    CHECK(primary > 0 && pool > 0 && h.ops.tlsf_frees == pool);
+    CHECK(h.alloc.stats.used_bytes == 0 && h.alloc.stats.live_alloc_count == 0);
+    CHECK(h.fallback.frees == 0 && h.fallback.foreign_frees == 0 && h.fatal == 0);
+    h.destroy();
+}
+
+// Kiln cannot grow (no OS headroom): the game answers exactly as without Kiln, after the line; the Fallback block's
+// free goes back to the game; an AllowNull caller gets null; with the Fallback heap spent too, the game's fatal path.
+void test_cannot_grow_hands_back_to_the_game() {
+    WaterHarness h;
+    h.init(1 * kMiB, 256 << 10);
+    h.ops.budget = compute_os_budget(4ULL << 30, 0, 0);  // nothing to spare
+    CHECK(h.ops.budget.safe_headroom == 0);
+    std::vector<void*> heap_ptrs;
+    for (;;) {
+        const WaterAllocOutcome r = h.do_alloc(64 << 10, kFlagAllowNull);
+        if (!r.ptr) {
+            CHECK(r.game_answered && r.engine.deny == PoolDeny::OsHeadroomExhausted);
+            break;
+        }
+        CHECK(h.in_primary(r.ptr));
+        heap_ptrs.push_back(r.ptr);
+    }
+    CHECK(h.ops.cannot_grow_calls == 1 && h.ops.answered_with_lock_free == 1);
+    CHECK(h.fallback.allocs == 0 && h.fatal == 0 && h.slot.extra_pools_len == 0);
+
+    // a caller without AllowNull: the game's Fallback heap serves it
+    const WaterAllocOutcome f = h.do_alloc(64 << 10, 0);
+    CHECK(f.ptr && f.game_answered && !h.in_primary(f.ptr) && !h.in_kiln_pool(f.ptr));
+    CHECK(h.fallback.allocs == 1 && h.ops.cannot_grow_calls == 2);
+    // NoFallback: null, as the game
+    CHECK(!h.do_alloc(64 << 10, kFlagNoFallback).ptr && h.fallback.allocs == 1);
+    // its free is the game's (forwarded to the Fallback heap), never dropped, never tlsf_free
+    const int tlsf_before = h.ops.tlsf_frees;
+    CHECK(h.do_free(f.ptr) == FreeRoute::Game);
+    CHECK(h.fallback.frees == 1 && h.fallback.foreign_frees == 0 && h.ops.tlsf_frees == tlsf_before);
+
+    // the Fallback heap spent: the game's fatal path (what a full heap without Kiln does)
+    std::vector<void*> fb;
+    for (int i = 0; i < 8; ++i) {
+        const WaterAllocOutcome r = h.do_alloc(64 << 10, 0);
+        if (r.ptr) fb.push_back(r.ptr);
+    }
+    // 256 KiB of Fallback heap, 64 KiB of it already taken by the first block (a bump arena: frees do not return room)
+    CHECK(fb.size() == 3 && h.fatal == 5);
+    for (void* p : fb) CHECK(h.do_free(p) == FreeRoute::Game);
+    for (void* p : heap_ptrs) CHECK(h.do_free(p) == FreeRoute::Primary);
+    CHECK(h.fallback.foreign_frees == 0 && h.alloc.stats.used_bytes == 0 && h.alloc.stats.live_alloc_count == 0);
+    h.destroy();
+}
+
+// A cap: growth up to it, then the game's answer; a cap below the stock heap is the stock heap.
+void test_cap_then_fallback() {
+    WaterHarness h;
+    h.init(1 * kMiB, 8 * kMiB);
+    h.cfg = engine_config(normalize_water_config(true, 40, 1 * kMiB));  // 40 MiB: one 32 MiB pool and change
+    std::vector<void*> ptrs;
+    int fallback = 0;
+    for (int i = 0; i < 700; ++i) {  // 700 x 64 KiB = 43.75 MiB
+        const WaterAllocOutcome r = h.do_alloc(64 << 10);
+        CHECK(r.ptr);
+        if (r.game_answered) {
+            ++fallback;
+            CHECK(r.engine.deny == PoolDeny::CapReached && !h.in_kiln_pool(r.ptr) && !h.in_primary(r.ptr));
+        }
+        ptrs.push_back(r.ptr);
+    }
+    CHECK(h.alloc.stats.total_capacity_bytes <= 40 * kMiB && h.slot.extra_pools_len >= 1);
+    CHECK(fallback > 0 && h.fallback.allocs == fallback && h.fatal == 0);
+    for (void* p : ptrs) h.do_free(p);
+    CHECK(h.fallback.frees == fallback && h.fallback.foreign_frees == 0);
+    CHECK(h.alloc.stats.used_bytes == 0 && h.alloc.stats.live_alloc_count == 0);
+    h.destroy();
+}
+
+// A frozen heap: Kiln does not grow it and the game takes its own (fatal) path, as without Kiln.
+void test_frozen_goes_to_the_game() {
+    WaterHarness h;
+    h.init(1 * kMiB, 1 * kMiB);
+    void* p = h.do_alloc(4096).ptr;
+    CHECK(p && h.in_primary(p));
+    std::atomic_ref<uint8_t>(h.alloc.is_frozen).store(1);
+    const WaterAllocOutcome r = h.do_alloc(4096);
+    CHECK(!r.ptr && r.game_answered && r.engine.deny == PoolDeny::FrozenOrDestroying && h.fatal == 1);
+    CHECK(h.slot.extra_pools_len == 0);
+    std::atomic_ref<uint8_t>(h.alloc.is_frozen).store(0);
+    CHECK(h.do_free(p) == FreeRoute::Primary);
+    h.destroy();
+}
+
+// A world closes with blocks still in Kiln's pools and the Fallback heap: the pools go, nothing reaches the game's
+// free that is not its own.
+void test_close_with_live_blocks() {
+    WaterHarness h;
+    h.init(1 * kMiB, 1 * kMiB);
+    for (int i = 0; i < 40; ++i) CHECK(h.do_alloc(64 << 10).ptr);
+    CHECK(h.slot.extra_pools_len >= 1);
+    h.destroy();
+    CHECK(h.fallback.foreign_frees == 0 && h.fatal == 0);
+}
+
+// Threads alloc and free at once while the heap grows to its cap and then spills into the Fallback heap.
+void test_concurrent_growth_fallback_and_frees() {
+    WaterHarness h;
+    h.init(2 * kMiB, 1ULL << 30);  // the Fallback arena is never written: address room only
+    h.cfg = engine_config(normalize_water_config(true, 8, 2 * kMiB));  // one 6 MiB pool, then the game's Fallback
+    constexpr int kThreads = 6;
+    std::atomic<int> null_allownull{0};
+    std::vector<std::thread> ts;
+    for (int t = 0; t < kThreads; ++t) {
+        ts.emplace_back([&, t] {
+            std::mt19937 rng(1234u + static_cast<unsigned>(t));
+            std::vector<void*> mine;
+            for (int i = 0; i < 1500; ++i) {
+                if (!mine.empty() && (rng() % 5) < 2) {
+                    const size_t k = rng() % mine.size();
+                    h.do_free(mine[k]);
+                    mine[k] = mine.back();
+                    mine.pop_back();
+                    continue;
+                }
+                const size_t size = 256 + rng() % (32 << 10);
+                const uint8_t flags = (rng() % 4) == 0 ? kFlagAllowNull : 0;
+                const WaterAllocOutcome r = h.do_alloc(size, flags);
+                if (r.ptr) mine.push_back(r.ptr);
+                else if (flags & kFlagAllowNull) ++null_allownull;
+            }
+            for (void* p : mine) h.do_free(p);
+        });
+    }
+    for (auto& t : ts) t.join();
+    CHECK(h.fatal == 0 && h.fallback.foreign_frees == 0);
+    CHECK(h.fallback.frees == h.fallback.allocs);
+    CHECK(h.alloc.stats.used_bytes == 0 && h.alloc.stats.live_alloc_count == 0);
+    CHECK(h.alloc.stats.total_capacity_bytes == 8 * kMiB && h.slot.extra_pools_len == 1);
+    CHECK(h.fallback.allocs > 0);
+    std::printf("  concurrent: %zu pool(s), %d Fallback block(s), %d AllowNull nulls, %d hand-backs\n",
+                h.slot.extra_pools_len, h.fallback.allocs.load(), null_allownull.load(), h.ops.cannot_grow_calls.load());
+    h.destroy();
+}
+
+}  // namespace
+
+int main() {
+    test_config();
+    test_heap_check();
+    test_meter();
+    test_offsets();
+    test_route_free();
+    test_grows_before_the_game_answers();
+    test_cannot_grow_hands_back_to_the_game();
+    test_cap_then_fallback();
+    test_frozen_goes_to_the_game();
+    test_close_with_live_blocks();
+    test_concurrent_growth_fallback_and_frees();
+    std::printf("water_store_dynamic_test: %d checks passed\n", g_checks.load());
+    return 0;
+}

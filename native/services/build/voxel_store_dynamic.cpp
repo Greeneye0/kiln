@@ -11,6 +11,8 @@
 //   - Leak-free VirtualFree(MEM_RELEASE) in TlsfAllocator::destroy Before-hook across unlimited world reloads.
 //   - OS-headroom-relative HUD Voxels % meter via VoxelWorld::getUsedTerraformingBudget After-hook.
 //   - Strict total lock order: g_reg_mu -> slot.grow_mu -> [self + tlsf.spinlock].
+//   - One registry, one dispatch vtable and one pair of destroy hooks for every grown heap (store_growth.h): since
+//     0.2.0-dev.33.17 the water simulation's heap is a third kind, attached and answered by water_store_dynamic.cpp.
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -30,6 +32,7 @@
 #include "game_functions/build.g.h"
 #include "internal.h"
 #include "nlohmann/json.hpp"
+#include "store_growth.h"
 #include "voxel_store_dynamic.h"
 
 namespace kb {
@@ -43,7 +46,9 @@ constexpr uint64_t kExhaustedLogIntervalMs = 10000ULL;
 
 Offsets g_off{};
 Config g_cfg{};
-std::atomic<bool> g_active{false};
+std::atomic<bool> g_active{false};  // the Solid/Fog growth (voxelStoreDynamic); the registry itself: g_shared
+int g_shared = 0;                   // store_growth_install: 0 not yet, 1 on, -1 off (plugin main only)
+const char* g_shared_why = nullptr; // why it is off
 
 std::mutex g_reg_mu;
 std::array<InstanceSlot, kMaxTrackedInstances> g_slots{};
@@ -87,29 +92,7 @@ void update_os_cache(const OsMemBudget& fresh) noexcept {
 
 void yield_win_thread() noexcept { SwitchToThread(); }
 
-struct WinOps {
-    OsMemBudget last_os{};
-
-    OsMemBudget query_os_budget() noexcept {
-        last_os = query_os_budget_live();
-        update_os_cache(last_os);
-        return last_os;
-    }
-    void* virtual_alloc(uint64_t bytes) noexcept {
-        return VirtualAlloc(nullptr, static_cast<SIZE_T>(bytes), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    }
-    void virtual_free(void* base) noexcept {
-        if (base) VirtualFree(base, 0, MEM_RELEASE);
-    }
-    void* tlsf_add_pool(void* control, void* mem, uint64_t bytes) noexcept {
-        const auto res = gf::build::tlsfAddPool::call(g_owner, control, mem, bytes);
-        return res.ok() ? res.value : nullptr;
-    }
-    bool tlsf_free(void* control, void* ptr) noexcept {
-        return gf::build::tlsfFree::call(g_owner, control, ptr).ok();
-    }
-    void (*yield_thread)() noexcept = &yield_win_thread;
-};
+using WinOps = StoreOps;
 
 // Only a pinned slot may be dereferenced outside the registry lock.
 InstanceSlot* pin_slot(void* alloc, SlotPin& pin) noexcept {
@@ -231,6 +214,7 @@ void* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(void* self, size_t size, size_t alig
     SlotPin pin;
     InstanceSlot* st = pin_slot(self, pin);
     if (!st) return nullptr;  // stale dispatch after close: self may already have been released
+    if (st->kind == StoreKind::Water) return water_store_alloc(*st, self, size, align, flags, tag);
 
     WinOps ops{};
     const ExpandOutcome r = dynamic_alloc_impl(*st, self, size, align, flags, tag, g_off, g_cfg, ops);
@@ -303,63 +287,40 @@ void KILN_VSTORE_VCALL kiln_dyn_tlsf_free(void* self, void* ptr, uint8_t tag) {
     SlotPin pin;
     InstanceSlot* st = pin_slot(self, pin);
     if (!st) return;
+    if (st->kind == StoreKind::Water) return water_store_free(*st, self, ptr, tag);
     WinOps ops{};
     dynamic_free_impl(*st, self, ptr, tag, g_off, ops);
 }
 
-// ---- Hook 1: VoxelStore::create (After) ----
-void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
-    // A failed later subscription must never leave a live override without a destroy hook.
-    if (!g_active.load(std::memory_order_acquire) || ev.unwinding() || ev.cancelled()) return;
-    void* store = ev.result();
-    if (!store || !ev.params) return;
-
-    uint64_t terra_size = 0;
-    if (!seh_copy(&terra_size, static_cast<const uint8_t*>(ev.params) + g_off.vstore_params_terraforming_size,
-                  sizeof(terra_size))) {
-        return;
-    }
-    // The Solid VoxelStore (38 MiB) and the Fog VoxelStore (20 MiB, unless "fogStoreDynamic" is off); no other store.
-    StoreKind kind{};
-    if (!store_kind_for(terra_size, kind) || (kind == StoreKind::Fog && !g_cfg.fog)) return;
-    const char* const kind_name = store_kind_label(kind);
-
-    void* alloc = static_cast<uint8_t*>(store) + g_off.vstore_alloc;
+// The registry half of every grown heap's attach (store_growth_attach): verify the TlsfAllocator, take a slot, give it
+// the dispatch vtable. Needs the destroy hooks in place (store_growth_install) before the first.
+StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide side, uint64_t expected_primary,
+                         uint64_t* primary_out) noexcept {
     const auto* abytes = static_cast<const uint8_t*>(alloc);
-
     void* primary_ptr = nullptr;
     uint64_t primary_size = 0;
     void* control = nullptr;
     void* orig_vt_ptr = nullptr;
     TlsfVtable vt{};
 
-    if (!seh_copy(&primary_ptr, abytes + g_off.tlsf_primary_ptr, sizeof(primary_ptr)) ||
+    if (!alloc || !seh_copy(&primary_ptr, abytes + g_off.tlsf_primary_ptr, sizeof(primary_ptr)) ||
         !seh_copy(&primary_size, abytes + g_off.tlsf_primary_size, sizeof(primary_size)) ||
         !seh_copy(&control, abytes + g_off.tlsf_control, sizeof(control)) ||
         !seh_copy(&orig_vt_ptr, alloc, sizeof(orig_vt_ptr)) ||
-        !primary_ptr || primary_size != stock_size(kind) || !control || !orig_vt_ptr ||
+        !primary_ptr || primary_size != expected_primary || !control || !orig_vt_ptr ||
         orig_vt_ptr == static_cast<void*>(&g_dyn_vtable)) {
-        KB_W("voxel store: skipped dynamic override (unexpected %s VoxelStore primary state)", kind_name);
-        return;
+        return StoreAttach::BadState;
     }
-
-    if (!seh_copy(&vt, orig_vt_ptr, sizeof(vt)) || !verify_five_slot_vtable(vt)) {
-        KB_W("voxel store: skipped dynamic override (%s: 5-slot TlsfAllocator vtable verification failed)", kind_name);
-        return;
-    }
-
-    const StoreSide side = detect_store_side(alloc, orig_vt_ptr);
+    if (primary_out) *primary_out = primary_size;
+    if (!seh_copy(&vt, orig_vt_ptr, sizeof(vt)) || !verify_five_slot_vtable(vt)) return StoreAttach::BadVtable;
 
     std::lock_guard<std::mutex> reg_lock(g_reg_mu);
     void* original = g_orig_vtable_ptr.load(std::memory_order_relaxed);
-    if (original != nullptr && original != orig_vt_ptr) {
-        KB_W("voxel store: skipped dynamic override (%s: TlsfAllocator vtable pointer mismatch)", kind_name);
-        return;
-    }
+    if (original != nullptr && original != orig_vt_ptr) return StoreAttach::VtableMismatch;
 
     // Already tracked?
     for (auto& slot : g_slots) {
-        if (slot.alloc_ptr.load(std::memory_order_relaxed) == alloc) return;
+        if (slot.alloc_ptr.load(std::memory_order_relaxed) == alloc) return StoreAttach::Tracked;
     }
 
     InstanceSlot* free_slot = nullptr;
@@ -369,10 +330,7 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
             break;
         }
     }
-    if (!free_slot) {
-        KB_W("voxel store: skipped dynamic override (%s: instance registry full)", kind_name);
-        return;
-    }
+    if (!free_slot) return StoreAttach::Full;
 
     if (original == nullptr) {
         g_dyn_vtable = vt;
@@ -383,7 +341,7 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
 
     {
         std::lock_guard<std::mutex> grow_lock(free_slot->grow_mu);
-        free_slot->store_ptr.store(store, std::memory_order_relaxed);
+        free_slot->store_ptr.store(owner, std::memory_order_relaxed);
         free_slot->orig_vt = vt;
         free_slot->primary_base = reinterpret_cast<uintptr_t>(primary_ptr);
         free_slot->primary_size = primary_size;
@@ -405,8 +363,54 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
         free_slot->close_and_drain(yield_win_thread);
         free_slot->alloc_ptr.store(nullptr, std::memory_order_release);
         free_slot->store_ptr.store(nullptr, std::memory_order_release);
-        KB_W("voxel store: failed to write dynamic TlsfAllocator vtable (%s)", kind_name);
+        return StoreAttach::WriteFailed;
+    }
+    return StoreAttach::Attached;
+}
+
+// ---- Hook 1: VoxelStore::create (After) ----
+void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
+    // A failed later subscription must never leave a live override without a destroy hook.
+    if (!g_active.load(std::memory_order_acquire) || ev.unwinding() || ev.cancelled()) return;
+    void* store = ev.result();
+    if (!store || !ev.params) return;
+
+    uint64_t terra_size = 0;
+    if (!seh_copy(&terra_size, static_cast<const uint8_t*>(ev.params) + g_off.vstore_params_terraforming_size,
+                  sizeof(terra_size))) {
         return;
+    }
+    // The Solid VoxelStore (38 MiB) and the Fog VoxelStore (20 MiB, unless "fogStoreDynamic" is off); no other store.
+    StoreKind kind{};
+    if (!store_kind_for(terra_size, kind) || (kind == StoreKind::Fog && !g_cfg.fog)) return;
+    const char* const kind_name = store_kind_label(kind);
+
+    void* alloc = static_cast<uint8_t*>(store) + g_off.vstore_alloc;
+    void* orig_vt_ptr = nullptr;
+    const StoreSide side = seh_copy(&orig_vt_ptr, alloc, sizeof(orig_vt_ptr)) && orig_vt_ptr
+                               ? detect_store_side(alloc, orig_vt_ptr)
+                               : StoreSide::Unknown;
+    uint64_t primary_size = 0;
+    switch (attach_store(alloc, store, kind, side, stock_size(kind), &primary_size)) {
+        case StoreAttach::Attached:
+            break;
+        case StoreAttach::Tracked:
+            return;
+        case StoreAttach::BadState:
+            KB_W("voxel store: skipped dynamic override (unexpected %s VoxelStore primary state)", kind_name);
+            return;
+        case StoreAttach::BadVtable:
+            KB_W("voxel store: skipped dynamic override (%s: 5-slot TlsfAllocator vtable verification failed)", kind_name);
+            return;
+        case StoreAttach::VtableMismatch:
+            KB_W("voxel store: skipped dynamic override (%s: TlsfAllocator vtable pointer mismatch)", kind_name);
+            return;
+        case StoreAttach::Full:
+            KB_W("voxel store: skipped dynamic override (%s: instance registry full)", kind_name);
+            return;
+        case StoreAttach::WriteFailed:
+            KB_W("voxel store: failed to write dynamic TlsfAllocator vtable (%s)", kind_name);
+            return;
     }
     if (kind == StoreKind::Fog) {
         // Once a process at info level (each world load makes one a side): the support report's sign the fog store grows.
@@ -420,19 +424,21 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
 // ---- Hook 2: TlsfAllocator::destroy (Before) ----
 void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEvent& ev) {
     if (!ev.self) return;
-    // Fast lock-free filter so ~70 other TlsfAllocator instances pay only 8 pointer compares.
+    // Fast lock-free filter so ~70 other TlsfAllocator instances pay only kMaxTrackedInstances pointer compares.
     if (std::none_of(g_slots.begin(), g_slots.end(), [&](const auto& slot) {
             return slot.alloc_ptr.load(std::memory_order_acquire) == ev.self;
         })) return;
 
     DestroyOutcome outcome{};
     bool had_slot = false;
+    uint32_t water_game_answers = 0;
     {
         std::lock_guard<std::mutex> reg_lock(g_reg_mu);
         for (auto& slot : g_slots) {
             if (slot.alloc_ptr.load(std::memory_order_acquire) == ev.self) {
                 WinOps ops{};
                 outcome = dynamic_destroy_impl(slot, ev.self, g_off, ops);
+                if (outcome.kind == StoreKind::Water) water_game_answers = water_store_closing(store_growth_index(slot));
                 slot.alloc_ptr.store(nullptr, std::memory_order_release);
                 slot.store_ptr.store(nullptr, std::memory_order_release);
                 had_slot = true;
@@ -441,7 +447,9 @@ void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEve
         }
     }
 
-    if (had_slot && outcome.kind == StoreKind::Fog) {
+    if (had_slot && outcome.kind == StoreKind::Water) {
+        water_store_closed(outcome, water_game_answers);
+    } else if (had_slot && outcome.kind == StoreKind::Fog) {
         // Nothing to say of a fog store that never grew (each world close would log one).
         if (outcome.released_pools)
             KB_I("fog store: released %zu pool(s) (side=%s)", outcome.released_pools, side_label(outcome.side));
@@ -509,18 +517,25 @@ Config load_config() {
     return normalize_config(enabled, max_mib, fog);
 }
 
-bool resolve_offsets(Offsets& out) noexcept {
-    auto cst = [](const char* name, int64_t& dst) noexcept {
-        return g_api && g_api->constant && g_api->constant(kstr(name), &dst) == KILN_OK;
-    };
+bool constant(const char* name, int64_t& dst) noexcept {
+    return g_api && g_api->constant && g_api->constant(kstr(name), &dst) == KILN_OK;
+}
+
+// The VoxelStore's own fields; the TlsfAllocator's are resolve_tlsf_offsets' (store_growth_install).
+bool resolve_voxel_offsets(Offsets& out) noexcept {
+    const auto cst = constant;
+    return cst("build/world.store", out.world_store) &&
+           cst("build/vstore.alloc", out.vstore_alloc) &&
+           cst("build/vstore_params.terraforming_size", out.vstore_params_terraforming_size) &&
+           cst("build/vstore.chunk_map", out.vstore_chunk_map) &&
+           cst("content/hmap.count", out.hmap_count) &&
+           cst("build/vstore.mip_set", out.vstore_mip_set) &&
+           cst("build/mip_set.count", out.mip_set_count);
+}
+
+bool resolve_tlsf_offsets(Offsets& out) noexcept {
+    const auto cst = constant;
     const bool ok =
-        cst("build/world.store", out.world_store) &&
-        cst("build/vstore.alloc", out.vstore_alloc) &&
-        cst("build/vstore_params.terraforming_size", out.vstore_params_terraforming_size) &&
-        cst("build/vstore.chunk_map", out.vstore_chunk_map) &&
-        cst("content/hmap.count", out.hmap_count) &&
-        cst("build/vstore.mip_set", out.vstore_mip_set) &&
-        cst("build/mip_set.count", out.mip_set_count) &&
         cst("build/tlsf.heap", out.tlsf_heap) &&
         cst("build/tlsf.parent_alloc", out.tlsf_parent_alloc) &&
         cst("build/tlsf.spinlock", out.tlsf_spinlock) &&
@@ -538,10 +553,87 @@ bool resolve_offsets(Offsets& out) noexcept {
         cst("build/heap.committed", out.heap_committed) &&
         cst("build/heap.peak_committed", out.heap_peak_committed) &&
         cst("build/heap.capacity", out.heap_capacity);
-    return ok && out.valid();
+    return ok && out.tlsf_valid();
 }
 
 }  // namespace
+
+bool store_growth_install(const char** why) noexcept {
+    const char* reason = nullptr;
+    try {
+        if (g_shared == 0) {
+            g_shared = -1;
+            if (!resolve_tlsf_offsets(g_off)) {
+                reason = "sigdb TlsfAllocator offsets missing or layout invariant failed";
+            } else if (!gf::build::tlsfAllocatorDestroy::is_resolved() || !gf::build::tlsfAddPool::is_resolved() ||
+                       !gf::build::tlsfFree::is_resolved()) {
+                reason = "TlsfAllocator gate functions unresolved";
+            } else {
+                auto sub_destroy = gf::build::tlsfAllocatorDestroy::before(
+                    g_owner,
+                    [](gf::build::tlsfAllocatorDestroy::BeforeEvent& ev) {
+                        try {
+                            on_tlsf_allocator_destroy_before(ev);
+                        } catch (...) {
+                        }
+                    },
+                    0, 0, "build/TlsfAllocatorDestroy");
+                // Observe runs after destroyFixed, before the enclosing VoxelStore destructor (or the water handle's).
+                auto sub_restore = gf::build::tlsfAllocatorDestroy::observe(
+                    g_owner,
+                    [](const gf::build::tlsfAllocatorDestroy::Event& ev) {
+                        if (!ev.cancelled())
+                            restore_after_destroy(ev.self, &g_dyn_vtable, g_orig_vtable_ptr.load(std::memory_order_acquire));
+                    },
+                    0, 0, "build/TlsfAllocatorDestroy");
+                if (!sub_destroy || !sub_restore) {
+                    reason = "could not hook build/TlsfAllocatorDestroy";
+                } else {
+                    (void)sub_destroy.detach();
+                    (void)sub_restore.detach();
+                    g_shared = 1;
+                }
+            }
+            if (reason) g_shared_why = reason;
+        }
+    } catch (...) {
+        g_shared = -1;
+        g_shared_why = "unexpected exception during install";
+    }
+    if (why) *why = g_shared_why;
+    return g_shared == 1;
+}
+
+const Offsets& store_growth_offsets() noexcept { return g_off; }
+
+StoreAttach store_growth_attach(void* alloc, void* owner, StoreKind kind, StoreSide side,
+                                uint64_t expected_primary) noexcept {
+    if (g_shared != 1) return StoreAttach::BadState;
+    return attach_store(alloc, owner, kind, side, expected_primary, nullptr);
+}
+
+InstanceSlot* store_growth_pin(void* alloc, SlotPin& pin) noexcept { return pin_slot(alloc, pin); }
+InstanceSlot& store_growth_slot(size_t index) noexcept { return g_slots[index]; }
+size_t store_growth_index(const InstanceSlot& st) noexcept { return static_cast<size_t>(&st - g_slots.data()); }
+OsMemBudget store_growth_os_budget(uint64_t max_age_ms) noexcept { return query_os_budget_cached(max_age_ms); }
+void store_growth_yield() noexcept { yield_win_thread(); }
+
+OsMemBudget StoreOps::query_os_budget() noexcept {
+    const OsMemBudget fresh = query_os_budget_live();
+    update_os_cache(fresh);
+    return fresh;
+}
+void* StoreOps::virtual_alloc(uint64_t bytes) noexcept {
+    return VirtualAlloc(nullptr, static_cast<SIZE_T>(bytes), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+}
+void StoreOps::virtual_free(void* base) noexcept {
+    if (base) VirtualFree(base, 0, MEM_RELEASE);
+}
+void* StoreOps::tlsf_add_pool(void* control, void* mem, uint64_t bytes) noexcept {
+    const auto res = gf::build::tlsfAddPool::call(g_owner, control, mem, bytes);
+    return res.ok() ? res.value : nullptr;
+}
+bool StoreOps::tlsf_free(void* control, void* ptr) noexcept { return gf::build::tlsfFree::call(g_owner, control, ptr).ok(); }
 
 void voxel_store_dynamic_install() {
     try {
@@ -554,44 +646,24 @@ void voxel_store_dynamic_install() {
             KB_W("voxel store: dynamic expansion off (sigdb feature build.voxel_store_dynamic unavailable)");
             return;
         }
-        if (!resolve_offsets(g_off)) {
+        if (!resolve_voxel_offsets(g_off)) {
+            KB_W("voxel store: dynamic expansion off (sigdb field offsets missing or layout invariant failed)");
+            return;
+        }
+        // The registry's TlsfAllocator offsets and destroy hooks (shared with the water heap's growth).
+        const char* why = nullptr;
+        if (!store_growth_install(&why)) {
+            KB_W("voxel store: dynamic expansion off (%s)", why ? why : "grown heaps unavailable");
+            return;
+        }
+        if (!g_off.valid()) {
             KB_W("voxel store: dynamic expansion off (sigdb field offsets missing or layout invariant failed)");
             return;
         }
         if (!gf::build::voxelStoreCreate::is_resolved() ||
-            !gf::build::tlsfAllocatorDestroy::is_resolved() ||
             !gf::build::voxelUsedBudget::is_resolved() ||
-            !gf::build::tlsfAddPool::is_resolved() ||
-            !gf::build::tlsfFree::is_resolved() ||
             !gf::build::allocatorGetStats::is_resolved()) {
             KB_W("voxel store: dynamic expansion off (one or more gate functions unresolved)");
-            return;
-        }
-
-        auto sub_destroy = gf::build::tlsfAllocatorDestroy::before(
-            g_owner,
-            [](gf::build::tlsfAllocatorDestroy::BeforeEvent& ev) {
-                try {
-                    on_tlsf_allocator_destroy_before(ev);
-                } catch (...) {
-                }
-            },
-            0, 0, "build/TlsfAllocatorDestroy");
-        if (!sub_destroy) {
-            KB_W("voxel store: dynamic expansion off (could not hook build/TlsfAllocatorDestroy)");
-            return;
-        }
-
-        // Observe runs after destroyFixed, before the enclosing VoxelStore destructor.
-        auto sub_restore = gf::build::tlsfAllocatorDestroy::observe(
-            g_owner,
-            [](const gf::build::tlsfAllocatorDestroy::Event& ev) {
-                if (!ev.cancelled())
-                    restore_after_destroy(ev.self, &g_dyn_vtable, g_orig_vtable_ptr.load(std::memory_order_acquire));
-            },
-            0, 0, "build/TlsfAllocatorDestroy");
-        if (!sub_restore) {
-            KB_W("voxel store: dynamic expansion off (could not hook build/TlsfAllocatorDestroy)");
             return;
         }
 
@@ -623,8 +695,6 @@ void voxel_store_dynamic_install() {
             return;
         }
 
-        (void)sub_destroy.detach();
-        (void)sub_restore.detach();
         (void)sub_create.detach();
         (void)sub_budget.detach();
         g_active.store(true, std::memory_order_release);
