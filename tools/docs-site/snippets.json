@@ -321,7 +321,8 @@
     "docs/kiln/services/appearance.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },
       "2": { "wrap": "method", "stubs": ["Player player"] },
-      "3": { "wrap": "members" }
+      "3": { "wrap": "members" },
+      "4": { "wrap": "method", "stubs": ["Player player"] }
     } },
     "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },

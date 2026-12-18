@@ -1,9 +1,10 @@
 # Character looks: Appearance, CharacterLook, CharacterCatalog
 
 Since 0.2.0-dev.33, `Kiln.Visuals` (`<KilnServices>Visuals</KilnServices>`) reads and changes a character's look by name:
-its body type, voice, preset, hairstyle, beard and five colours. A mod's own hairstyle or beard can be part of the look
-too: Kiln keeps it in a look layer of its own that travels with the character, so the game's save stays a look every game
-can draw. This is phase 1A of the character editor. The API is experimental (`KILNX037`): opt in with
+its body type, voice, preset, hairstyle, beard and five colours, and its body shape (size). A mod's own hairstyle or
+beard can be part of the look too: Kiln keeps it in a look layer of its own that travels with the character, so the
+game's save stays a look every game can draw. The body shape lives in the same layer. This is phase 1A and phase 1B part 1
+of the character editor. The API is experimental (`KILNX037`): opt in with
 `<NoWarn>$(NoWarn);KILNX037</NoWarn>` ([analyzers.md](../modding/analyzers.md#kilnx037)).
 
 | Part | Where | What |
@@ -12,9 +13,10 @@ can draw. This is phase 1A of the character editor. The API is experimental (`KI
 | Id types | same file | `CharacterPresetRef`, `CharacterColorRef`, `VoicePackRef`, `LookItemRef` (a hairstyle or beard item), `BodyType`; each has a `DisplayName` |
 | `CharacterCatalog` | `Looks/CharacterCatalog.cs`, `Looks/Data/character-looks.tsv` | The creator's lists in its order (`Presets`, `SkinColors`, `HairColors`, `EyeColors`, `EyeBrowColors`, `Voices`, `HairStyles`, `Beards`), lookups by id, `Find*` by name, `Nearest` colour |
 | `Appearance` | `Looks/Appearance.cs`, `Looks/AppearanceRuntime.cs` | `Of`, `GameLook`, `Set`; `CharacterLookChangingEvent`, `CharacterLookChangedEvent`, `LookChangeSource` |
+| `BodyShape`, `CharacterBody` | `Looks/BodyShape.cs`, `Looks/BodyShapeSync.cs` | A character's size: `Height`, `Width`, `Labels` (drawn now), `Colliders`, `Step`, `Camera` (kept for part 2); `CharacterBody.Of`, `Set`, `Reset`; `CharacterLook.Shape` ([below](#body-shape)) |
 | Body slots | [visuals.md](visuals.md#body-slots-since-020-dev33-experimental-kilnx037) | `VisualSlot.Skin`, `EyeBrows`, `Eyes`, `Hair`, `Beard`: tints of any colour and drawn styles that don't change the look |
 | Server characters | [server-characters.md](server-characters.md) | A profile's `appearance` by name |
-| Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, skin and hair tints, a lock against the barber |
+| Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | `/look`, presets by name, skin and hair tints, `/look height 1.2` and the other size commands, a lock against the barber |
 
 ## Reading a look
 
@@ -94,6 +96,53 @@ change being decided (no second event; `Set` returns true unless the change is c
 player's bytes on the server tick to see joins and barber changes; a write of Kiln's own is not taken for the barber's.
 Both events run on the tick thread on the server world.
 
+## Body shape
+
+Since 0.2.0-dev.33 (phase 1B, part 1; `KILNX037`) a character has a size. Like a mod hairstyle, it lives in Kiln's look
+layer (owner pick 2026-12-18): the game's bytes never hold it, so a save and players without Kiln see the game's size.
+
+```csharp
+CharacterBody.Set(player.Entity, new BodyShape { Height = 1.2f });        // 1.2 times as tall and as wide
+var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;          // null until the character is set up
+CharacterBody.Set(player.Entity, shape with { Width = 0.9f });            // slimmer, same height
+CharacterBody.Reset(player.Entity);                                       // the game's size
+```
+
+| Factor | Today (part 1) |
+|---|---|
+| `Height` | The drawn body's height, about its feet; also its width while `Width` is null. Drawn on every Kiln client. |
+| `Width` | The drawn body's X and Z; null follows `Height`. |
+| `Labels` | The heights of the nameplate, health bar and interaction prompt over the character (its `UiOffsets`); null follows `Height`. |
+| `Colliders`, `Step`, `Camera` | Kept, saved and sent to Kiln clients; **nothing applies them yet** (null follows `Height`). Part 2 reads these same fields, so a mod written now works unchanged then. A mod that wants a drawn-only size sets them to 1. |
+
+Every factor is finite and above 0; Kiln refuses nothing else (mechanism, not policy): a server that wants a range edits
+the change in `CharacterLookChangingEvent`. `BodyShape.Normal` (every factor 1) is the game's size, and `DisplayName`
+reads "Normal size" or "Height 1.2, width 0.9".
+
+The shape is part of the look:
+
+- `CharacterLook.Shape` (never null) is in `Appearance.Of`. `Appearance.Set` with a look whose `Shape` changed sets it,
+  and `CharacterBody.Set` is the same as `Appearance.Set` with only the shape changed. Both raise the look events with
+  `Source` `Mod`. A handler can cancel the change or edit `e.Look.Shape` as any other field. `Encode` and `GameLook` leave
+  the shape out: it is not in the 38 bytes.
+- A player's shape travels with the character in the carried layer, so it comes back when the player joins again; the
+  barber keeps it. A villager's shape lasts for the session.
+- The server sends shapes to Kiln clients on `kiln:bodies` ([visuals.md](visuals.md#body-shapes-since-020-dev33-experimental-kilnx037)).
+  Each Kiln client draws them in its own world: the body, its worn equipment and held items, and the label heights. A
+  host draws its own world's shapes directly.
+
+What part 1 does **not** change, by design (part 2 plugs into the same fields, no public API change):
+
+- The game's transform, colliders and hit volumes, step height, the camera and eye height: a 2x character still walks
+  through a 1x door and is hit where a 1x one is. Server rules see the game's size.
+- Players without Kiln, and a Kiln client whose kiln.visuals is older than this one: the game's size (the client logs it).
+- Mounted riders and creatures: only what has a look is shaped (players; a villager through its look).
+- The inventory and creator previews: they draw at the game's size (body tints and mod styles do show there, below).
+- Animation: the same clips play on the scaled body; feet may slide a little at large factors.
+
+`CharacterBody.DrawnCapability` (`visuals.body_scale`) and `CharacterBody.LabelsCapability` (`visuals.body_labels`) are
+the client rows: `Capabilities.Why` tells why a client does not draw a shape.
+
 ## Server characters
 
 A server character profile can name a look instead of giving its 38 bytes
@@ -107,6 +156,12 @@ The fields are `body` (`female` or `male`), `preset`, `voice`, `hair`, `beard` (
 `beardColor`, `skin`, `eyeBrows` and `eyes`, by `CharacterCatalog` name. The preset applies first, as the creator applies
 it, then each named field. They apply over `data` when it is given, else over the character's own look, so a server can
 choose a race by preset and keep the rest of what the player made. Only the game's own looks can be named here.
+
+`shape` sets the [body shape](#body-shape): `"appearance": {"set": {"preset": "Preset 07", "shape": {"height": 1.2,
+"width": 1.1}}}`. Its fields are `height` (default 1), `width`, `labels`, `colliders`, `step` and `camera` (left out:
+follows `height`), each finite and above 0. A shape alone keeps the character's own 38 bytes. It is saved to the
+character's look layer when the upload is committed; without a `shape` the character keeps the one it has. A captured
+profile carries the character's shape.
 
 ## The byte forms
 
@@ -131,14 +186,21 @@ Characters before revision 5 have the 37-byte packed form (no proportions byte, 
 the 38 bytes follow the `player_character` header (`ServerCharacterWire`). Kiln's look layer is not in the game's save: it
 is in the character's carried data (`kiln/data/characters/<id>.json`, [character-data.md](character-data.md)), owner
 `kiln-looks`, key `look`, an object with the unsigned fields `Preset`, `Voice`, `Hair`, `Beard`, `HairColor`,
-`BeardColor`, `Skin`, `EyeBrows` and `Eyes` (0: the game's field shows) and `Body` (a body type other than 0 and 1; null
-or missing: the game's). A save editor that shows a character's look puts the layer's set fields over the bytes.
+`BeardColor`, `Skin`, `EyeBrows` and `Eyes` (0: the game's field shows), `Body` (a body type other than 0 and 1; null
+or missing: the game's) and `Shape` (null or missing: the game's size; else an object with `Height` and the optional
+`Width`, `Labels`, `Colliders`, `Step` and `Camera`, as `BodyShape`; a factor that is not finite and above 0 reads as 1). A
+save editor that shows a character's look puts the layer's set fields over the bytes.
 
 ## Not yet
 
-- The inventory and character creator previews draw the game's bytes: a mod hairstyle and the body slot tints show in
-  the world only.
-- Mod presets and colours (`CharacterPresetBlock`), native creator tabs and body shape are later phases.
+- Previews: the equipment screen's paper doll and `Ui.CreateCharacterPreview` show the local player's skin, eyebrow and
+  eye tints (body slot colours, when `visuals.colors_preview` and `visuals.body_colors` are both on), each preview with
+  its own copy; a mod hairstyle or beard should show there too, as the preview takes the same resolved slots the world
+  draws. They do not show the body shape (the
+  preview has no size of its own yet) or a free hair colour's gradient (the preview binds its gradient in `preview/Update`,
+  not hooked). Not seen in a real client.
+- Body shape part 2: colliders, step height, camera and eye height (the fields are there; nothing applies them).
+- Mod presets and colours (`CharacterPresetBlock`) and native creator tabs are later phases.
 - A free hair colour is drawn with the nearest game hair colour's gradient; exact colours need Kiln-made gradients.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.
 
