@@ -807,6 +807,13 @@ void world_install(const RawWaterConfig& raw) {
         return;
     }
     g_wcfg = normalize_water_config(true, raw.max_mib, static_cast<uint64_t>(g_woff.heap_size), raw.cap_for_vanilla);
+    // kiln.net names a peer's player and its in-world state only from the game's player records (net.players): without
+    // them no peer ever counts as a player without Kiln, so the switch could never act. Said once; set before any hook.
+    if (g_wcfg.cap_for_vanilla && !(g_api->feature && g_api->feature(kstr("net.players")))) {
+        KB_W("water store: waterStoreCapForVanilla is on, but Kiln cannot read this game build's player list (net.players), "
+             "so it cannot tell who plays without Kiln: the water heap grows as usual");
+        g_wcfg.cap_for_vanilla = false;
+    }
     g_cfg = engine_config(g_wcfg);
     if (!gf::build::waterHeapCreate::is_resolved() || !gf::build::waterUsedBudget::is_resolved()) {
         KB_W("water store: growth off (a gate function is unresolved)");
