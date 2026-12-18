@@ -1499,7 +1499,9 @@ internal sealed partial class PageSettings : IKilnPage
                     ui.MeasureStyledText(KilnText.T("widgets.off"), GameTextStyle.UiControl).Width);
                 return Math.Max(80 * s, 52 * s + word + 2 * s);
             }
-            case SettingControl.Slider: return (218 + SliderNudgeUnits) * s;  // the slider, and its - / + buttons' 56 units
+            // the slider and its - / + buttons' 56 units; in a narrow row (the smallest canvas) the buttons take their room
+            // from the track instead, so the name keeps the room it had: at most half the row, never under the slider alone
+            case SettingControl.Slider: return Math.Max(218 * s, Math.Min((218 + SliderNudgeUnits) * s, rowPx * 0.5f));
             case SettingControl.Choice:
             {
                 var widest = 0f;
