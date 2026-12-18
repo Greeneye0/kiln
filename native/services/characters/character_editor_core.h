@@ -190,6 +190,18 @@ struct EffectivePreview {
     uint32_t beard_color_id = 0;
 };
 
+// The tab the page moves to when its current tab is a Kiln tab that is gone (Name in the creator, Body in the barber).
+constexpr uint32_t fallback_tab_index(uint32_t mode) noexcept {
+    return mode == KILN_CHAR_EDITOR_MODE_CREATOR ? kVanillaTabName : kVanillaTabBody;
+}
+
+// True when the page's current tab names a Kiln tab at or past the tabs this frame has. The game indexes its tab list
+// with the current tab without a bounds check, so such an index must be moved back before the page reads it. Never
+// true for the game's own tabs (0..9).
+constexpr bool tab_index_stale(uint64_t current_tab, uint64_t tab_count) noexcept {
+    return current_tab >= kVanillaTabCount && current_tab >= tab_count;
+}
+
 // Slider math helper (exported for direct unit testing)
 float snap_slider(float raw, float min_v, float max_v, float step) noexcept;
 float step_slider(float cur, int delta, float min_v, float max_v, float step) noexcept;

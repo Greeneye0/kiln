@@ -4,6 +4,7 @@
 // kiln.character_editor v1 (native/core/abi/services/kiln_character_editor.h, client only, 0.2.0-dev.33, KILNX037).
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdarg>
@@ -53,6 +54,7 @@ constexpr size_t kTabOptionIdOff = 0x18;     // kiln-game-value: sigdb ui/BuildC
 constexpr size_t kTabColsOff = 0xe48;        // kiln-game-value: sigdb ui/BuildCustomizationTabs (u8 columns)
 constexpr size_t kTabAspectOff = 0xe4c;      // kiln-game-value: sigdb ui/BuildCustomizationTabs (f32 tile aspect)
 constexpr uint64_t kTabOptionsInlineCap = 64;  // kiln-game-value: sigdb ui/BuildCustomizationTabs (inline capacity)
+static_assert(kTabOptionsInlineOff + kTabOptionsInlineCap * kTabOptionStride <= kTabColsOff, "inline options end before columns");
 
 // Layout offsets inside CustomizationTabBar's stack frame at ui/CustomizationTabBarIconTap (pinned by pattern in character-editor-ui.json)
 constexpr intptr_t kTabBarFrameFromRbp = -0x50;  // kiln-game-value: sigdb ui/CustomizationTabBarIconTap (lea rcx, [rbp-0x50])
@@ -153,6 +155,10 @@ struct PageTls {
     void* draft = nullptr;
     uint32_t prev_tab = 0;
     uint8_t reset = 0;
+    // This frame's tab list as BuildCustomizationTabs left it (after Kiln's append): the page indexes it with its
+    // current tab without a bounds check, so a stale Kiln index is moved back before the page reads it.
+    uintptr_t tabs_data = 0;
+    uint64_t tab_count = kVanillaTabCount;
     bool in_barber = false;
     bool in_tab_bar = false;
     std::vector<TabBarEntryRaw> tab_bar_entries;
@@ -624,6 +630,8 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.view_out = ev.viewOut;
     t_page.draft = ev.draft;
     t_page.reset = ev.reset;
+    t_page.tabs_data = 0;
+    t_page.tab_count = kVanillaTabCount;
 
     // Apply any pending mod SetDraft right before the page draws so draft A & B are up to date for this frame!
     uint8_t new_setup[KILN_CHAR_EDITOR_SETUP_BYTES]{};
@@ -680,12 +688,16 @@ void hk_custom_page_after(gf::ui::customizationPage::AfterEvent& ev) {
 }
 
 void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
-    if (ev.unwinding() || !t_page.active || !ev.tabs || g_native_faulted.load(std::memory_order_relaxed)) return;
+    if (ev.unwinding() || !t_page.active || !ev.tabs) return;
     const uint32_t mode = ev.mode ? KILN_CHAR_EDITOR_MODE_CREATOR : KILN_CHAR_EDITOR_MODE_BARBER;
 
     SmallArrayHeader hdr{};
     const auto tabs_addr = reinterpret_cast<uintptr_t>(ev.tabs);
-    if (!rd(tabs_addr, hdr) || !hdr.data || hdr.count < kVanillaTabCount || hdr.cap < kMaxInlineTabs) return;
+    if (!rd(tabs_addr, hdr) || !hdr.data) return;
+    // Recorded even when Kiln appends nothing (faulted, no mod tabs): the tab bar hook moves a stale Kiln index back.
+    t_page.tabs_data = reinterpret_cast<uintptr_t>(hdr.data);
+    t_page.tab_count = hdr.count;
+    if (g_native_faulted.load(std::memory_order_relaxed) || hdr.count < kVanillaTabCount || hdr.cap < kMaxInlineTabs) return;
 
     // If a mod called SetDraft, synchronize vanilla tabs' selected indices to draft.B.
     if (t_page.state && t_page.draft && g_core.take_sync_vanilla_selections_flag()) {
@@ -737,11 +749,25 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
     }
 
     const uint64_t new_count = hdr.count + add_n;
-    wr(tabs_addr + 8, new_count);
+    if (wr(tabs_addr + 8, new_count)) t_page.tab_count = new_count;
+}
+
+// Moves the page's current tab back when it names a Kiln tab this frame does not have (a mod removed its tab or
+// unloaded while it was selected, or native tabs faulted). CustomizationPage reads tabs[current] right after the tab
+// bar returns, with no bounds check, so this runs before the bar reads it. The game's own tab indices are never touched.
+void move_stale_tab_back(void* state) {
+    if (!state) return;
+    const uintptr_t at = reinterpret_cast<uintptr_t>(state) + static_cast<uintptr_t>(g_l.page_current_tab);
+    uint64_t cur = 0;
+    if (!rd(at, cur) || !tab_index_stale(cur, t_page.tab_count)) return;
+    wr(at, static_cast<uint64_t>(fallback_tab_index(t_page.mode)));
 }
 
 void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
-    if (t_page.active) t_page.state = ev.state;
+    if (t_page.active) {
+        t_page.state = ev.state;
+        move_stale_tab_back(ev.state);  // before the faulted / no-tabs checks: those are exactly when a Kiln index goes stale
+    }
     if (!t_page.active || g_native_faulted.load(std::memory_order_relaxed) || !ev.entries || !g_core.has_tabs_for_mode(t_page.mode)) {
         ev.call_original();
         return;
@@ -768,6 +794,11 @@ void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
         ev.call_original();
         return;
     }
+    // A button sets the current tab to its index: offer only tabs this frame's list has (a tab added after
+    // BuildCustomizationTabs ran shows from the next frame).
+    auto& bar = t_page.tab_bar_entries;
+    bar.erase(std::remove_if(bar.begin(), bar.end(), [](const TabBarEntryRaw& e) { return e.tab_index >= t_page.tab_count; }),
+              bar.end());
 
     TabBarListView kiln_list{t_page.tab_bar_entries.data(), t_page.tab_bar_entries.size()};
     t_page.in_tab_bar = true;
@@ -792,13 +823,30 @@ void hk_tab_bar_icon_tap(const gf::ui::customizationTabBar::tap_iconDraw::Event&
 
 void hk_option_grid_override(gf::ui::customizationOptionGrid::OverrideEvent& ev) {
     if (t_page.active) t_page.state = ev.state;
-    if (!t_page.active || g_native_faulted.load(std::memory_order_relaxed) || !ev.tab) {
+    if (!t_page.active || !ev.tab) {
         ev.call_original();
         return;
     }
+    // Never let the game draw an entry past this frame's list (stale memory): the tab bar hook keeps the index in range,
+    // this is the second line of defence.
+    const auto tab_addr = reinterpret_cast<uintptr_t>(ev.tab);
+    if (t_page.tabs_data && g_l.tab_stride > 0 && tab_addr >= t_page.tabs_data &&
+        (tab_addr - t_page.tabs_data) / static_cast<uintptr_t>(g_l.tab_stride) >= t_page.tab_count) {
+        ev.set_result(false);
+        return;
+    }
     uint8_t tab_type = 0;
-    if (!rd(reinterpret_cast<uintptr_t>(ev.tab) + kTabTypeOff, tab_type) || tab_type < kVanillaTabCount) {
+    if (!rd(tab_addr + kTabTypeOff, tab_type)) {
+        ev.set_result(false);
+        return;
+    }
+    if (tab_type < kVanillaTabCount) {
         ev.call_original();
+        return;
+    }
+    // A Kiln entry (type >= 10) never reaches the game's grid, even after a fault turned native tabs off.
+    if (g_native_faulted.load(std::memory_order_relaxed)) {
+        ev.set_result(false);
         return;
     }
 
@@ -1077,6 +1125,11 @@ bool load_native_layout(std::string* why) {
     if (frame_last < 0 || static_cast<size_t>(frame_last + 1) > kFrameBufCap || text_last < 0 ||
         static_cast<size_t>(text_last + 4) > kTextBufCap) {
         *why = "game UI frame or text constructor extent exceeds Kiln's buffer";
+        return false;
+    }
+    // The synthetic tab entries are written at fixed offsets inside one tab entry: refuse a build whose entry is smaller.
+    if (g_l.tab_stride < static_cast<int64_t>(kTabAspectOff + sizeof(float)) || g_l.page_current_tab < 0) {
+        *why = "game customization tab entry is smaller than Kiln's tab layout";
         return false;
     }
     g_l.frame_bytes = static_cast<int32_t>(frame_last + 1);

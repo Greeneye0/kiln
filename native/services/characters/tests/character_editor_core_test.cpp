@@ -297,6 +297,34 @@ void test_owner_retirement_and_images() {
     assert(core.supply_image(10, 2, 2, 2, px, 8) == KILN_ERR_REVOKED);
 }
 
+// The page indexes its tab list with the current tab and no bounds check: a Kiln index past this frame's list must be
+// moved back (to Name in the creator, Body in the barber); the game's own indices never are.
+void test_stale_tab_index() {
+    for (uint64_t t = 0; t < kVanillaTabCount; ++t) {
+        assert(!tab_index_stale(t, kVanillaTabCount));  // vanilla tabs, no mod tabs
+        assert(!tab_index_stale(t, 0));                  // even when the list could not be read
+    }
+    assert(tab_index_stale(10, 10));   // the selected mod tab was removed / its mod unloaded / native tabs faulted
+    assert(tab_index_stale(15, 12));   // fewer mod tabs than before
+    assert(!tab_index_stale(11, 12));  // still there
+    assert(tab_index_stale(16, 16));   // never past the 16-entry inline list
+    assert(fallback_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR) == kVanillaTabName);
+    assert(fallback_tab_index(KILN_CHAR_EDITOR_MODE_BARBER) == kVanillaTabBody);
+
+    // The next-tab advance past the last mod tab lands on the same fallback.
+    Core core;
+    KilnCharEditorTab t{};
+    t.size = sizeof(t);
+    t.tab_id = 1;
+    t.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+    t.title = ks("One");
+    assert(core.set_tab(7, &t) == KILN_OK);
+    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR, 10) == 10);
+    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR, 11) == fallback_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR));
+    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_BARBER, 11) == fallback_tab_index(KILN_CHAR_EDITOR_MODE_BARBER));
+    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR, 8) == 8);
+}
+
 void test_concurrent_stress() {
     Core core;
     std::atomic<bool> stop{false};
@@ -342,6 +370,7 @@ void test_concurrent_stress() {
 int main() {
     test_color_and_slider_math();
     test_tab_bar_and_overflow_paging();
+    test_stale_tab_index();
     test_all_row_widgets_and_actions();
     test_lifecycle_and_preview_auto_clear();
     test_owner_retirement_and_images();

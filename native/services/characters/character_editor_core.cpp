@@ -848,10 +848,7 @@ uint64_t Core::clamp_tab_index(uint32_t mode, uint64_t current_tab) {
     const auto slots = compute_slots_locked(mode);
     const uint64_t max_tab = kVanillaTabCount + slots.size();
     if (current_tab < kVanillaTabCount) return current_tab;
-    if (current_tab >= max_tab) {
-        // Wrap back to Name (9) in Creation or Body (0) in Barber
-        return mode == KILN_CHAR_EDITOR_MODE_CREATOR ? kVanillaTabName : kVanillaTabBody;
-    }
+    if (current_tab >= max_tab) return fallback_tab_index(mode);  // Name (9) in Creation, Body (0) in Barber
     return current_tab;
 }
 
