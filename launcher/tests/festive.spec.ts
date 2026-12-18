@@ -106,6 +106,8 @@ test("behind a sheet nothing festive moves (the mantel and the threshold's diyas
 // against 0.02-0.1 s with every day's fire). In a still layer of its own it is drawn once.
 test("the garland lies in a still layer of its own: nothing that moves is in it, nothing of it is elsewhere", async ({ page }) => {
   await open(page, "?theme=festive");
+  // the mantel is a lazy chunk (AppShell's FestiveMantel): under a loaded runner the splash went before it arrived
+  await page.locator(".k-fest-mantel:not(.k-fest-hearth)").waitFor({ state: "attached" });
   const r = await page.evaluate(() => {
     const mantel = document.querySelector(".k-fest-mantel:not(.k-fest-hearth)")!;
     const still = mantel.querySelector(":scope > svg.kf-still");
