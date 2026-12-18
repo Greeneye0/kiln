@@ -137,18 +137,26 @@ export function PlayWidgets({ gameId }: { gameId: string }) {
     lastId.current = currentId;
   }, [shown, currentId]);
 
+  // one turn every rotateSeconds, timed from the slide that came last (a pick restarts it). Keyed by the slides' ids, not
+  // the list: the list is new on every minute tick and feed snapshot, and restarting on those meant a 60 s rotation never
+  // turned and a 31-59 s one turned late
+  const shownKey = shown.map((s) => s.slide.id).join("\n");
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   useEffect(() => {
     if (!rotating) return;
     const id = setInterval(() => {
       if (!motionAllowed(rootRef.current)) return;
       setAt((i) => {
-        const next = (i + 1) % shown.length;
-        lastId.current = shown[next]?.slide.id;
+        const list = shownRef.current;
+        if (!list.length) return i;
+        const next = ((i % list.length) + 1) % list.length;
+        lastId.current = list[next]?.slide.id;
         return next;
       });
     }, resolved.rotateSeconds * 1000);
     return () => clearInterval(id);
-  }, [rotating, shown, resolved.rotateSeconds]);
+  }, [rotating, shownKey, index, resolved.rotateSeconds]);
 
   const dotsRef = useRef<HTMLDivElement>(null);
   const go = (i: number, focusDot = false) => {
