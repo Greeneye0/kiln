@@ -5984,7 +5984,7 @@
       "fromList": "Aus deiner Mod-Liste: eingeschaltet, läuft in diesem Spiel aber nicht.",
       "showInMods": "In Mods zeigen",
       "otherStart": "kiln.log stammt von einem anderen Start, daher zeigt diese Liste nur Kilns Aufzeichnung des letzten Starts.",
-      "truncated": "Einige wiederholte Zeilen sind hier ausgelassen. Das ganze Protokoll hat jede Zeile.",
+      "truncated": "Einige Zeilen sind hier ausgelassen. Das ganze Protokoll hat jede Zeile.",
       "emptyTitle": "Keine Probleme beim letzten Start",
       "emptyHint": "Kilns Aufzeichnung des letzten Starts und seine kiln.log enthalten keine Fehler.",
       "nativeOther": "native.json stammt von einem anderen Start, daher sind ihre Namen nicht bekannt. Das ganze Protokoll sagt vielleicht mehr.",

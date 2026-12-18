@@ -7571,7 +7571,7 @@
       "fromList": "Z twojej listy modów: jest włączony, ale nie uruchomi się w tej grze.",
       "showInMods": "Pokaż w Modach",
       "otherStart": "kiln.log pochodzi z innego uruchomienia, więc tu widać tylko zapis Kiln o ostatnim uruchomieniu.",
-      "truncated": "Część powtórzonych linii jest tu pominięta. Cały log ma każdą linię.",
+      "truncated": "Część linii jest tu pominięta. Cały log ma każdą linię.",
       "emptyTitle": "Brak problemów przy ostatnim uruchomieniu",
       "emptyHint": "Zapis Kiln o ostatnim uruchomieniu i jego kiln.log nie mają błędów.",
       "nativeOther": "native.json pochodzi z innego uruchomienia, więc ich nazwy nie są znane. Cały log może powiedzieć więcej.",

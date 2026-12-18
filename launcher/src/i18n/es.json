@@ -5984,7 +5984,7 @@
       "fromList": "De tu lista de mods: está activado, pero no se ejecutará en este juego.",
       "showInMods": "Mostrar en Mods",
       "otherStart": "kiln.log es de otro inicio, así que aquí solo se muestra el registro de Kiln del último inicio.",
-      "truncated": "Aquí se omiten algunas líneas repetidas. El registro completo tiene todas.",
+      "truncated": "Aquí se omiten algunas líneas. El registro completo tiene todas.",
       "emptyTitle": "No hubo problemas en el último inicio",
       "emptyHint": "El registro de Kiln del último inicio y su kiln.log no tienen errores.",
       "nativeOther": "native.json es de otro inicio, así que no se conocen sus nombres. El registro completo puede decir más.",

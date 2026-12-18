@@ -7281,7 +7281,7 @@
       "fromList": "Dalla tua lista di mod: è attiva, ma non partirà in questo gioco.",
       "showInMods": "Mostra in Mod",
       "otherStart": "kiln.log è di un altro avvio, quindi qui c'è solo il resoconto di Kiln sull'ultimo avvio.",
-      "truncated": "Qui mancano alcune righe ripetute. Il log completo le ha tutte.",
+      "truncated": "Qui mancano alcune righe. Il log completo le ha tutte.",
       "emptyTitle": "Nessun problema all'ultimo avvio",
       "emptyHint": "Il resoconto di Kiln sull'ultimo avvio e il suo kiln.log non hanno errori.",
       "nativeOther": "native.json è di un altro avvio, quindi i loro nomi non sono noti. Il log completo potrebbe dire di più.",

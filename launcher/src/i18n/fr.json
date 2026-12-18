@@ -5984,7 +5984,7 @@
       "fromList": "D'après ta liste de mods : il est activé, mais il ne fonctionnera pas dans ce jeu.",
       "showInMods": "Afficher dans Mods",
       "otherStart": "kiln.log vient d'un autre lancement : seul le relevé de Kiln du dernier lancement est affiché ici.",
-      "truncated": "Certaines lignes répétées sont omises ici. Le journal complet a toutes les lignes.",
+      "truncated": "Certaines lignes sont omises ici. Le journal complet a toutes les lignes.",
       "emptyTitle": "Aucun problème au dernier lancement",
       "emptyHint": "Le relevé de Kiln du dernier lancement et son kiln.log n'ont aucune erreur.",
       "nativeOther": "native.json vient d'un autre lancement : leurs noms ne sont pas connus. Le journal complet en dit peut-être plus.",

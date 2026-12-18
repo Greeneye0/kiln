@@ -5984,7 +5984,7 @@
       "fromList": "Da sua lista de mods: está ligado, mas não vai rodar neste jogo.",
       "showInMods": "Mostrar em Mods",
       "otherStart": "O kiln.log é de outro início, então aqui aparece só o registro do Kiln sobre o último início.",
-      "truncated": "Algumas linhas repetidas ficaram de fora aqui. O log completo tem todas.",
+      "truncated": "Algumas linhas ficaram de fora aqui. O log completo tem todas.",
       "emptyTitle": "Nenhum problema no último início",
       "emptyHint": "O registro do Kiln sobre o último início e o kiln.log dele não têm erros.",
       "nativeOther": "O native.json é de outro início, então os nomes deles não são conhecidos. O log completo pode dizer mais.",

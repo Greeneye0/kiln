@@ -7538,7 +7538,7 @@
       "fromList": "From your mod list: it is on, but it won't run in this game.",
       "showInMods": "Show in Mods",
       "otherStart": "kiln.log is from another start, so only Kiln's record of the last start is shown here.",
-      "truncated": "Some repeated lines are left out here. The full log has every line.",
+      "truncated": "Some lines are left out here. The full log has every line.",
       "emptyTitle": "No issues at the last start",
       "emptyHint": "Kiln's record of the last start and its kiln.log have no errors.",
       "nativeOther": "native.json is from another start, so their names are not known. The full log may say more.",
