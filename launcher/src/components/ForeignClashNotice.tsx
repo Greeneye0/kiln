@@ -171,36 +171,40 @@ export function AcknowledgedClashesModal({
         }
       >
         {showAcked && <p className="deck-note">{t("foreignClashNotice.manageHint")}</p>}
-        {!showAcked ? null : acknowledged.length === 0 ? (
-          <p className="deck-note">{t("foreignClashNotice.manageEmpty")}</p>
-        ) : (
-          <div className="deck-list deck-scroll" role="list" aria-label={t("foreignClashNotice.manageTitle")}>
-            {acknowledged.map((a) => {
-              const label = acknowledgedLabel(a, mods.rows, clashes);
-              const left = label.aVersion ? `${label.aName} ${label.aVersion}` : label.aName;
-              const right = label.bVersion ? `${label.bName} ${label.bVersion}` : label.bName;
-              return (
-                <Row
-                  key={a.key}
-                  id={`foreign-clash-unack-${a.key}`}
-                  title={t("foreignClashNotice.pairItem", { a: left, b: right })}
-                  a={t("foreignClashNotice.showAgain")}
-                  disabled={!pid || busy}
-                  onClick={() => pid && unack.mutate({ pid, gameId: game?.id, key: a.key })}
-                />
-              );
-            })}
-          </div>
-        )}
-        {engine.length > 0 && (
-          <section className="deck-list" data-foreign-clash-engine>
-            <h3 className="deck-sec-head">{t("foreignClashNotice.engineTitle")}</h3>
-            <p className="deck-note">{t("foreignClashNotice.engineHint")}</p>
-            <ul className="deck-list" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label={t("foreignClashNotice.engineTitle")}>
-              {engine.map((l) => <li key={l.key} className="deck-note" data-foreign-clash-engine-pair={l.key}>{l.text}</li>)}
-            </ul>
-          </section>
-        )}
+        {/* one scroll area for both lists: the right stick scrolls it from a marked pair's row or from Done, so the
+            read-only pairs left to their engine (no D-pad stops) can be read however many there are */}
+        <div className="deck-list deck-scroll" style={{ overflowWrap: "anywhere" }}>
+          {!showAcked ? null : acknowledged.length === 0 ? (
+            <p className="deck-note">{t("foreignClashNotice.manageEmpty")}</p>
+          ) : (
+            <div className="deck-list" style={{ flex: "none" }} role="list" aria-label={t("foreignClashNotice.manageTitle")}>
+              {acknowledged.map((a) => {
+                const label = acknowledgedLabel(a, mods.rows, clashes);
+                const left = label.aVersion ? `${label.aName} ${label.aVersion}` : label.aName;
+                const right = label.bVersion ? `${label.bName} ${label.bVersion}` : label.bName;
+                return (
+                  <Row
+                    key={a.key}
+                    id={`foreign-clash-unack-${a.key}`}
+                    title={t("foreignClashNotice.pairItem", { a: left, b: right })}
+                    a={t("foreignClashNotice.showAgain")}
+                    disabled={!pid || busy}
+                    onClick={() => pid && unack.mutate({ pid, gameId: game?.id, key: a.key })}
+                  />
+                );
+              })}
+            </div>
+          )}
+          {engine.length > 0 && (
+            <section className="deck-list" style={{ flex: "none" }} data-foreign-clash-engine>
+              <h3 className="deck-sec-head">{t("foreignClashNotice.engineTitle")}</h3>
+              <p className="deck-note">{t("foreignClashNotice.engineHint")}</p>
+              <ul className="deck-list" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label={t("foreignClashNotice.engineTitle")}>
+                {engine.map((l) => <li key={l.key} className="deck-note" data-foreign-clash-engine-pair={l.key}>{l.text}</li>)}
+              </ul>
+            </section>
+          )}
+        </div>
       </Dialog>
     );
   }

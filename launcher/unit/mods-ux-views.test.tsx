@@ -258,6 +258,12 @@ test("the hidden-warnings dialog lists pairs left to their engine read only, wit
     expect(html).not.toContain("foreign-clash-clear-all");
     expect(html).not.toContain("Show again");
     expect(html).toContain(deck ? 'data-foreign-clash-engine-pair="greeneye:air-time|greeneye:town-portals"' : 'data-testid="foreign-clash-engine-greeneye:air-time|greeneye:town-portals"');
+    // Deck: the read-only pairs have no D-pad stops, so they sit in the dialog's one scroll area (the right stick's)
+    if (deck) {
+      const scroll = html.indexOf('class="deck-list deck-scroll"');
+      expect(scroll).toBeGreaterThanOrEqual(0);
+      expect(scroll).toBeLessThan(html.indexOf("data-foreign-clash-engine"));
+    }
     // with a pair marked OK: both sections, the marked pair can be shown again
     const acked = [{ key: "greeneye:zoom-out|shroudforge:building-tools", aId: "greeneye:zoom-out", aVersion: "1.0.0", bId: "shroudforge:building-tools", bVersion: "0.35.3" }];
     const both = render(engineData(acked, true), deck);
