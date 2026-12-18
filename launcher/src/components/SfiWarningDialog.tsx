@@ -7,6 +7,8 @@
 // never acknowledged) sit apart and claim no package is skipped. Nothing here saves, deletes or switches anything off.
 // Kiln Doctor's quick check (0.2.0-dev.33, kind "doctor"): what it found, with Fix (opens the Doctor page at that
 // finding's own confirm; the start is dropped), Play anyway and Cancel. On Deck, Fix opens the desktop Doctor for this session.
+// Findings with steps only (Advice, such as the repeated Steam check, 0.2.0-dev.33.13) offer Open Kiln Doctor at that
+// finding instead: never a repair from here. Play anyway is remembered for what it showed until that changes.
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -17,7 +19,7 @@ import { doctorWords } from "../pages/doctor/words";
 import { Banner, Button, Modal, errorText, toast } from "../ui";
 import { DeckButton, Dialog } from "../deck/ui";
 import { useT } from "../i18n";
-import { advisoryText, strongest, useStartWarningHost, warningText } from "../shell/sfiWarnings";
+import { advisoryText, playAnyway, strongest, useStartWarningHost, warningText } from "../shell/sfiWarnings";
 import type { StartAsk } from "../shell/sfiWarnings";
 import { formatOvergrownWorld, MIN_SAFE_KILN_VERSION } from "../shell/voxelGuard";
 import { WithoutModsNote } from "./WithoutModsNote";
@@ -67,6 +69,7 @@ export function DoctorQuickBody({ quick, deck }: { quick: DoctorQuick; deck?: bo
   const t = useT();
   const games = useGames();
   const game = games.data?.find((g) => g.id === quick.gameId);
+  const fixable = quick.findings.some((f) => f.fix && f.fix.kind !== "advice");
   return (
     <div className="k-col" style={{ gap: 10 }} data-testid="doctor-quick" data-game={quick.gameId}>
       {game?.path && <div className="k-hint" data-testid="doctor-quick-game" style={{ overflowWrap: "anywhere" }}>{t("doctor.confirm.lead", { path: game.path })}</div>}
@@ -83,19 +86,22 @@ export function DoctorQuickBody({ quick, deck }: { quick: DoctorQuick; deck?: bo
           );
         })}
       </ul>
-      <div className="k-hint">{deck ? t("doctor.quick.deck") : t("doctor.quick.note")}</div>
+      <div className="k-hint" data-testid="doctor-quick-note">{deck ? (fixable ? t("doctor.quick.deck") : t("doctor.quick.deckOpen")) : fixable ? t("doctor.quick.note") : t("doctor.quick.noteOpen")}</div>
+      {quick.findings.some((f) => f.fingerprint) && <div className="k-hint" data-testid="doctor-quick-remember">{t("doctor.quick.remember")}</div>}
     </div>
   );
 }
 
-/** Fix opens the desktop Doctor at the first finding with a fix. No change to the preferred UI. */
+/** Fix opens the desktop Doctor at the first finding with a fix; with steps only, Open Kiln Doctor shows the first
+ *  finding there (its steps, no confirm). No change to the preferred UI. */
 function DoctorQuickDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "doctor" }>; deck?: boolean }) {
   const t = useT();
   const navigate = useNavigate();
   const fixable = ask.quick.findings.find((f) => f.fix && f.fix.kind !== "advice");
+  const target = fixable ?? ask.quick.findings[0];
   const fix = () => {
     ask.answer(false);
-    navigate(fixable ? `/doctor?fix=${encodeURIComponent(fixable.id)}&game=${encodeURIComponent(ask.quick.gameId)}` : "/doctor");
+    navigate(target ? `/doctor?fix=${encodeURIComponent(target.id)}&game=${encodeURIComponent(ask.quick.gameId)}` : "/doctor");
   };
   if (deck) {
     return (
@@ -103,7 +109,7 @@ function DoctorQuickDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "doct
         buttons={<>
           <DeckButton autoFocus onClick={() => ask.answer(false)}>{t("common.cancel")}</DeckButton>
           <DeckButton onClick={fix}>{fixable ? t("doctor.quick.fix") : t("doctor.quick.open")}</DeckButton>
-          <DeckButton primary onClick={() => ask.answer(true)}>{t("doctor.quick.playAnyway")}</DeckButton>
+          <DeckButton primary onClick={() => playAnyway(ask)}>{t("doctor.quick.playAnyway")}</DeckButton>
         </>}>
         <DoctorQuickBody quick={ask.quick} deck />
       </Dialog>
@@ -113,7 +119,7 @@ function DoctorQuickDialog({ ask, deck }: { ask: Extract<StartAsk, { kind: "doct
     <Modal key={ask.id} open title={t("doctor.quick.title")} onClose={() => ask.answer(false)} width={600}
       footer={<>
         <Button onClick={() => ask.answer(false)} data-testid="doctor-quick-cancel">{t("common.cancel")}</Button>
-        <Button onClick={() => ask.answer(true)} data-testid="doctor-quick-play">{t("doctor.quick.playAnyway")}</Button>
+        <Button onClick={() => playAnyway(ask)} data-testid="doctor-quick-play">{t("doctor.quick.playAnyway")}</Button>
         <Button variant="primary" data-autofocus="" onClick={fix} data-testid="doctor-quick-fix">{fixable ? t("doctor.quick.fix") : t("doctor.quick.open")}</Button>
       </>}>
       <DoctorQuickBody quick={ask.quick} />

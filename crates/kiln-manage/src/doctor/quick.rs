@@ -33,7 +33,7 @@ pub struct Quick {
     /// How long it took, in milliseconds.
     pub ms: u64,
     /// What it found, worst first: the same ids, words and fixes as the Doctor page's ([`super::scan`]), without a plan
-    /// token (Fix opens the page, which checks again).
+    /// token (Fix opens the page, which checks again) and with each one's [`DoctorFinding::fingerprint`].
     pub findings: Vec<DoctorFinding>,
     /// Checks that did not run or failed, and why (English). The start goes on all the same.
     #[serde(default)]
@@ -96,12 +96,26 @@ pub fn check(input: &ScanInput<'_>, budget: Duration) -> Quick {
         out.findings.clear();
     }
     out.findings.sort_by(|a, b| a.level.cmp(&b.level).then(a.check.cmp(&b.check)).then(a.id.cmp(&b.id)));
-    // no plan to run from here: Fix opens the Doctor page, whose own full check makes the plan the player confirms
-    for fix in out.findings.iter_mut().filter_map(|f| f.fix.as_mut()) {
-        fix.token.clear();
+    // no plan to run from here: Fix opens the Doctor page, whose own full check makes the plan the player confirms.
+    // What stays is the finding's fingerprint, for the launcher's "Play anyway" until it changes.
+    for f in &mut out.findings {
+        f.fingerprint = Some(fingerprint(f));
+        if let Some(fix) = f.fix.as_mut() {
+            fix.token.clear();
+        }
     }
     out.ms = t0.elapsed().as_millis() as u64;
     out
+}
+
+/// [`DoctorFinding::fingerprint`]: SHA-256 (hex) of the finding's id, level, plan token and values. The token already
+/// binds what the check saw (the data files' sizes and Steam's record, the loader's file, the chain lines), the values
+/// what the player is told: any change there is another fingerprint. One-way: the token cannot be read back from it.
+pub fn fingerprint(f: &DoctorFinding) -> String {
+    let token = f.fix.as_ref().map(|x| x.token.clone()).unwrap_or_default();
+    let level = serde_json::to_string(&f.level).expect("a level serializes");
+    let args = serde_json::to_string(&f.args).expect("strings serialize");
+    token_of(&[f.id.clone(), level, token, args])
 }
 
 /// Read bounded local inputs only. In particular, never invoke the full loader inventory,

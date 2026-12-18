@@ -127,6 +127,9 @@ fn quick_check_compares_the_data_files_by_size_and_never_hashes_them() {
     assert!(!page.fix.as_ref().unwrap().token.is_empty());
     assert!(q.findings[0].fix.as_ref().unwrap().token.is_empty(), "no plan from before Play: the page checks again");
     page.fix.as_mut().unwrap().token.clear();
+    // only the check before Play fingerprints its findings (Play anyway is remembered per fingerprint)
+    assert!(page.fingerprint.is_none() && q.findings[0].fingerprint.is_some());
+    page.fingerprint = q.findings[0].fingerprint.clone();
     assert_eq!(q.findings[0], page, "the quick check's finding is the page's");
     // the same size with other bytes: only the page's check (it hashes the header file) sees it
     fx.write("enshrouded.kfc", b"steam's own header filX");
@@ -193,6 +196,157 @@ fn hotfix9_hosted_writer_with_three_mods_and_old_backups_requires_steam_before_p
     let quick = fx.quick();
     assert!(!quick.timed_out && !ids(&quick).contains(&"game-data-not-steam"));
     assert!(!scan(&fx.input()).findings.iter().any(|f| f.id == "game-data-not-steam"));
+}
+
+/// A KFC4 header of `len` bytes carrying the build tag `tag` (`mixed::version` reads it).
+fn kfc_header(tag: &[u8], len: usize) -> Vec<u8> {
+    let mut bytes = vec![0u8; len];
+    bytes[..4].copy_from_slice(b"KFC4");
+    bytes[16..20].copy_from_slice(&8u32.to_le_bytes());
+    bytes[20..24].copy_from_slice(&(tag.len() as u32).to_le_bytes());
+    bytes[24..24 + tag.len()].copy_from_slice(tag);
+    bytes
+}
+
+fn sized(fx: &Fx, rel: &str, len: u64) {
+    std::fs::File::create(fx.game.join(rel)).unwrap().set_len(len).unwrap();
+}
+
+#[test]
+fn quick_fingerprints_stay_while_the_files_stay_and_change_with_them() {
+    let fx = Fx::new("fingerprint");
+    let kfc = b"steam's own header file";
+    fx.steam_lists(&[("enshrouded.kfc", kfc.len() as u64, Some(sha1_of(kfc))), ("enshrouded.kfc_resources", 64, None)]);
+    fx.write("enshrouded.kfc", b"a modded header, longer than steam's one");
+    fx.write("enshrouded.kfc_resources", &[0u8; 64]);
+    fx.write("kiln/chain.ini", b"[chain]\nchain\\gone.dll\n");
+    let fps = |q: &Quick| q.findings.iter().map(|f| f.fingerprint.clone().expect("every quick finding has one")).collect::<Vec<_>>();
+    let first = fx.quick();
+    assert_eq!(ids(&first), ["game-data-not-steam", "chain-missing"]);
+    for fp in fps(&first) {
+        assert!(fp.len() == 64 && fp.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)), "SHA-256 hex: {fp}");
+    }
+    assert_ne!(fps(&first)[0], fps(&first)[1]);
+    // the token stays private: the fingerprint is not the plan's token, and the cleared token is not what it hashes
+    let page = scan(&fx.input());
+    for f in &first.findings {
+        assert!(f.fix.as_ref().unwrap().token.is_empty());
+        assert!(page.findings.iter().all(|p| p.fix.as_ref().is_none_or(|x| x.token != *f.fingerprint.as_ref().unwrap())));
+        assert_ne!(f.fingerprint, Some(fingerprint(&DoctorFinding { fingerprint: None, ..f.clone() })), "hashed before the token was cleared");
+    }
+    // the same files: the same fingerprints, check after check (a remembered Play anyway holds)
+    assert_eq!(fps(&fx.quick()), fps(&first));
+    assert_eq!(fps(&fx.quick()), fps(&first));
+    // the live header's size changes: a new fingerprint for the data finding only
+    fx.write("enshrouded.kfc", b"a modded header, longer than steam's one, and longer again");
+    let second = fx.quick();
+    assert_ne!(fps(&second)[0], fps(&first)[0]);
+    assert_eq!(fps(&second)[1], fps(&first)[1]);
+    // so does the live resources' size, and a backup that appears
+    fx.write("enshrouded.kfc_resources", &[0u8; 65]);
+    let third = fx.quick();
+    assert_ne!(fps(&third)[0], fps(&second)[0]);
+    fx.write("enshrouded.kfc.bak", b"another mod's header");
+    assert_ne!(fps(&fx.quick())[0], fps(&third)[0]);
+    // back to the first state: the first fingerprint again (the launcher forgets answers whose finding is gone)
+    std::fs::remove_file(fx.game.join("enshrouded.kfc.bak")).unwrap();
+    fx.write("enshrouded.kfc_resources", &[0u8; 64]);
+    fx.write("enshrouded.kfc", b"a modded header, longer than steam's one");
+    assert_eq!(fps(&fx.quick()), fps(&first));
+}
+
+#[test]
+fn quick_check_agrees_with_the_page_when_the_backup_pair_is_steams_and_only_the_live_tag_differs() {
+    let fx = Fx::new("bak-steam-live-tag");
+    let steam = kfc_header(b"1326332|release_1.0|2026-12-15", 65_536);
+    let live = kfc_header(b"1326332|release_1.0|2026-12-16", 65_536);
+    let (clean, modified) = (4_096u64, 8_192u64);
+    fx.steam_lists(&[(DATA_FILES[0], steam.len() as u64, Some(sha1_of(&steam))), (DATA_FILES[1], clean, None)]);
+    fx.profile_with_eml();
+    // the backup pair is exactly Steam's; the live header has Steam's size and another tag, the live resources grew
+    fx.write(DATA_FILES[0], &live);
+    fx.write(BACKUP_FILES[0], &steam);
+    sized(&fx, DATA_FILES[1], modified);
+    sized(&fx, BACKUP_FILES[1], clean);
+    let page = scan(&fx.input());
+    assert!(!page.findings.iter().any(|f| f.id == "game-data-not-steam"), "the page has nothing to fix");
+    let q = fx.quick();
+    assert!(!q.timed_out, "{} ms", q.ms);
+    assert!(!ids(&q).contains(&"game-data-not-steam"), "the quick check agrees with the page: {:?}", ids(&q));
+    // a backup header of another build (Steam's size, other bytes and tag): both still report it
+    fx.write(BACKUP_FILES[0], &kfc_header(b"1321983|release_1.0|2026-12-08", 65_536));
+    assert!(ids(&fx.quick()).contains(&"game-data-not-steam"));
+    assert!(scan(&fx.input()).findings.iter().any(|f| f.id == "game-data-not-steam"));
+}
+
+/// `kiln/doctor/history.json` with one `steam-verify` record in `state`, asked for at `at` (unix seconds).
+fn verify_record(fx: &Fx, state: &str, at: i64) {
+    let history = serde_json::json!({"format": 1, "records": [{
+        "id": format!("{}-steam-verify-0123456789abcdef", crate::util::ts_compact(at)), "action": "steam-verify",
+        "finding": "game-data-not-steam", "at": crate::util::rfc3339(at), "by": "launcher", "state": state,
+        "summary": "Asked Steam to check the game's files.", "changes": [{"op": "steam-verify", "path": ""}],
+    }]});
+    fx.write(HISTORY, serde_json::to_string(&history).unwrap().as_bytes());
+}
+
+#[test]
+fn a_mismatch_back_after_steams_check_is_a_loop_with_steps_not_another_check() {
+    let fx = Fx::new("verify-loop");
+    let kfc = b"steam's own header file";
+    fx.steam_lists(&[("enshrouded.kfc", kfc.len() as u64, Some(sha1_of(kfc))), ("enshrouded.kfc_resources", 64, None)]);
+    fx.profile_with_eml();
+    fx.write("enshrouded.kfc_resources", &[0u8; 64]);
+    // patched again at a start, no clean copy
+    fx.write("enshrouded.kfc", b"a modded header, longer than steam's one");
+    let data = |findings: Vec<DoctorFinding>| findings.into_iter().find(|f| f.id == "game-data-not-steam").expect("the data finding");
+    let action = |f: &DoctorFinding| f.fix.as_ref().and_then(|x| x.action.clone());
+    // no record yet: Steam's check, before Play and on the page
+    assert_eq!(action(&data(fx.quick().findings)).as_deref(), Some("steam-verify"));
+    let now = crate::util::now_unix();
+    for state in ["waiting", "done"] {
+        verify_record(&fx, state, now - 3600);
+        let quick = fx.quick();
+        assert!(!quick.timed_out, "{} ms", quick.ms);
+        let quick_fp = data(quick.findings.clone()).fingerprint;
+        let page = scan(&fx.input());
+        for (f, before_play) in [(data(quick.findings), true), (data(page.findings.clone()), false)] {
+            assert_eq!((f.level, f.check), (Level::Warning, Check::GameData), "{state}");
+            assert_eq!(f.args["reason"], "verifyLoop");
+            assert_eq!(f.args["mismatch"], "size");
+            assert_eq!(f.args["file"], DATA_FILES[0]);
+            assert_eq!(f.args["mods"], "some-eml-mod");
+            assert!(f.text.contains("although Steam's file check ran"), "{}", f.text);
+            assert!(f.title.starts_with("Steam already checked"), "{}", f.title);
+            let fix = f.fix.as_ref().unwrap();
+            assert_eq!((fix.kind, fix.action.as_deref(), fix.game_closed, fix.undo), (FixKind::Advice, None, false, false));
+            assert!(fix.changes.is_empty() && fix.blocked.is_none());
+            assert_eq!(fix.steps.len(), 3);
+            assert!(fix.steps.iter().all(|s| !s.contains("steam://")), "{:?}", fix.steps);
+            assert_eq!(fix.token.is_empty(), before_play);
+            assert_eq!(f.fingerprint.is_some(), before_play);
+        }
+        // the page's Fix cannot ask Steam again: Advice is the player's steps only
+        let f = data(page.findings);
+        let err = repair(&fx.input(), &f.id, &f.fix.as_ref().unwrap().token, By::Launcher, &|u| panic!("opened {u}")).unwrap_err();
+        assert!(err.message.contains("Use "), "{}", err.message);
+        assert_eq!(history(&fx.game).len(), 1, "nothing recorded");
+        // another record (a new request) is another fingerprint before Play
+        verify_record(&fx, state, now - 7200);
+        assert_ne!(data(fx.quick().findings).fingerprint, quick_fp);
+    }
+    // a failed request never reached Steam: its check is offered again
+    verify_record(&fx, "failed", now - 3600);
+    assert_eq!(action(&data(fx.quick().findings)).as_deref(), Some("steam-verify"));
+    // asked for, but the files were not written since (Steam has not started, or its check was called off)
+    verify_record(&fx, "waiting", now + 3600);
+    let quick = data(fx.quick().findings);
+    assert_eq!((quick.level, action(&quick).as_deref()), (Level::Problem, Some("steam-verify")));
+    assert_eq!(action(&data(scan(&fx.input()).findings)).as_deref(), Some("steam-verify"));
+    // Steam's files are back: nothing to say, whatever the history holds
+    verify_record(&fx, "waiting", now - 3600);
+    fx.write("enshrouded.kfc", kfc);
+    assert!(!ids(&fx.quick()).contains(&"game-data-not-steam"));
+    assert_eq!(scan(&fx.input()).history[0].state, RecordState::Done);
 }
 
 #[test]

@@ -12,7 +12,9 @@
 //! - `repair-eml` restores a single, receipt-owned file from a copy Steam verifies. Keeps the displaced file.
 //! - `steam-verify` ([`Check::GameData`]): the game's data files are not what Steam installed and there is no clean
 //!   copy of them, so ShroudForge and EML mods cannot load. Opens Steam's "Verify integrity of game files"
-//!   (`steam://validate/<app>`). Kiln records the request and waits until a later check finds Steam's files.
+//!   (`steam://validate/<app>`). Kiln records the request and waits until a later check finds Steam's files. When the
+//!   files differ again after such a request, something rewrites them at every start: the finding is then a warning
+//!   with steps (reason `verifyLoop`, [`FixKind::Advice`]), never Steam's check once more.
 //! - `set-aside-loader` ([`Check::OutsideLoader`]): another loader's own loader file next to the game makes Kiln's
 //!   adapter for that engine stand aside. Moves the file into `kiln/doctor/backups/<id>/files/` and switches its
 //!   `[chain]` lines off in `kiln/chain.ini`. Undo puts both back.
@@ -195,6 +197,11 @@ pub struct DoctorFinding {
     pub args: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix: Option<Fix>,
+    /// The quick check before Play only ([`quick::check`]; the Doctor page leaves it out): this finding as found now,
+    /// SHA-256 of its id, level, plan token and values. The launcher remembers the player's "Play anyway" for it and asks
+    /// again as soon as it changes (another file size, another record), never from the token itself, which stays private.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
 }
 
 /// What a record's repair did.
@@ -313,6 +320,7 @@ pub(crate) fn cook_finding(install: &GameInstall, file: &crate::profile::Profile
         text: format!("Models, animations or sounds may be missing or out of date for {mods}. In Mods, open the mod's menu and choose Cook again. Play also retries automatically."),
         args: BTreeMap::from([("mods".into(), mods), ("count".into(), failed.len().to_string())]),
         fix: None,
+        fingerprint: None,
     })
 }
 
@@ -551,8 +559,12 @@ fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::B
         // A patched pair normally has a perfectly good backup. Only when the live resources differ and
         // both headers could be Steam's by size, look for a build change (two tiny version reads).
         if hash || header != wanted.0 || resources == wanted.1 { return Ok((None, true)); }
+        // The page hashes the backup header and finds nothing when it is Steam's. Two version tags that differ (the
+        // live header may carry another tag) agree with it only after the same comparison, when the header is small
+        // enough to hash before Play (33.13: else Fix opened a page that had nothing to fix, at every start).
         let stale = match mixed::stale_version(game, kfc.sha1) {
-            Some(older) => older,
+            Some(false) => false,
+            Some(true) => kfc.size > 16 << 20 || read(BACKUP_FILES[0], true)? != Some((kfc.size, kfc.sha1)),
             None => kfc.size <= 16 << 20 && read(BACKUP_FILES[0], true)? != Some((kfc.size, kfc.sha1)),
         };
         if !stale { return Ok((None, true)); }
@@ -581,9 +593,10 @@ fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::B
     {
         let backup_header_stale = match backup {
             Some(_) if backup != wanted.0 => true,
+            // as the page decides it (a hashed backup header): another version tag alone does not make it stale
             Some(_) if !hash => match mixed::stale_version(game, kfc.sha1) {
-                Some(older) => older,
-                None => kfc.size > 16 << 20 || read(BACKUP_FILES[0], true)? != Some((kfc.size, kfc.sha1)),
+                Some(false) => false,
+                Some(true) | None => kfc.size > 16 << 20 || read(BACKUP_FILES[0], true)? != Some((kfc.size, kfc.sha1)),
             },
             _ => false,
         };
@@ -653,7 +666,78 @@ fn game_data(input: &ScanInput<'_>, hash: bool, log_boot: Option<&crate::logs::B
     if hash {
         stale_backup::enrich_steam_verify(input, roots, backup, backup_resources, (kfc.size, kfc.sha1), res.size, &what, &mut f);
     }
+    if let Some(rec) = verify_requested(game).filter(|r| written_since(game, &r.at)) {
+        verify_loop(&mut f, &rec, &what);
+    }
     Ok((Some(f), false))
+}
+
+/// The newest `steam-verify` record that asked Steam to check the files (`Waiting`) or saw Steam's files after it
+/// (`Done`). Read bounded, as before Play ([`quick::small_json`]); a history Kiln cannot read counts as none.
+fn verify_requested(game: &Path) -> Option<RepairRecord> {
+    let history = quick::small_json::<History>(game, HISTORY).filter(|h| h.format == 1)?;
+    history.records.into_iter().find(|r| r.action == "steam-verify" && matches!(r.state, RecordState::Done | RecordState::Waiting))
+}
+
+/// A live data file was written after `at` (the record's RFC 3339 time, whole seconds): the mismatch came back after
+/// Steam's check was asked for. Files untouched since then (Steam not started yet, its check called off) still get
+/// Steam's check. A tool that restores the files with their old times looks untouched here: Steam's check, as before.
+fn written_since(game: &Path, at: &str) -> bool {
+    let Some(at) = crate::util::parse_rfc3339(at) else { return false };
+    DATA_FILES.iter().any(|name| {
+        game_file(game, name).ok().flatten()
+            .and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|d| i64::try_from(d.as_secs()).is_ok_and(|s| s > at))
+    })
+}
+
+/// Steam's file check already ran and the data files differ from Steam's again: something rewrites them at every start
+/// (another loader or tool), so a second check would only repeat the loop (33.13, a player's popup at every start).
+/// The finding stays `game-data-not-steam`, as a warning with steps ([`FixKind::Advice`], reason `verifyLoop`, the
+/// mismatch it replaces in `mismatch`): Fix can never open Steam's check again from here.
+fn verify_loop(f: &mut DoctorFinding, rec: &RepairRecord, what: &str) {
+    let mismatch = f.args.get("reason").cloned().unwrap_or_default();
+    f.args.insert("reason".into(), "verifyLoop".into());
+    f.args.insert("mismatch".into(), mismatch);
+    f.level = Level::Warning;
+    let stale = f.args.get("staleBackupLoaders").cloned().zip(f.args.get("staleBackupFiles").cloned());
+    let found = stale.as_ref().map(|(loaders, files)| {
+        format!(" Kiln found {loaders} and the old backup {files}: move them out of the game folder before you verify again.")
+    }).unwrap_or_default();
+    let mods = f.args.get("mods").map(|m| format!(" Affected mods include {m}.")).unwrap_or_default();
+    f.title = "Steam already checked the game's files, but something changes them again at every start.".into();
+    f.text = format!(
+        "{what}, although Steam's file check ran ({}). Another mod loader or tool rewrites {} or {} each time the game starts, \
+         so checking them in Steam again would only repeat this. Find it and move it out of the game folder or switch it off, \
+         then verify once in Steam and start through Kiln.{found}{mods}",
+        rec.at, DATA_FILES[0], DATA_FILES[1],
+    );
+    let find = match &stale {
+        Some((loaders, files)) => format!("Move {files} and {loaders} out of the game folder (Kiln never deletes backups or other loaders itself)."),
+        None => format!(
+            "Find the other mod loader or tool that changes {} and {} when the game starts (another ShroudForge or EML install, or a mod manager) and move it out of the game folder or switch it off.",
+            DATA_FILES[0], DATA_FILES[1]
+        ),
+    };
+    let token = f.fix.as_ref().map(|x| x.token.clone()).unwrap_or_default();
+    f.fix = Some(Fix {
+        kind: FixKind::Advice,
+        action: None,
+        changes: Vec::new(),
+        lines: Vec::new(),
+        undo: false,
+        game_closed: false,
+        version: None,
+        page: None,
+        steps: vec![
+            "Close the game.".into(),
+            find,
+            "Verify integrity of game files in Steam once, then start the game through Kiln.".into(),
+        ],
+        token: token_of(&["verify-loop".into(), token, rec.id.clone()]),
+        blocked: None,
+    });
 }
 
 fn sf_clean_copy_failure(game: &Path, wine: bool) -> bool {
@@ -700,6 +784,7 @@ fn game_data_finding(input: &ScanInput<'_>, what: &str, steam_size: Option<u64>,
             token: token_of(&["steam-verify".into(), uri, what.to_string(), evidence.to_string()]),
             blocked: None,
         }),
+        fingerprint: None,
     }
 }
 
@@ -885,6 +970,7 @@ fn loader_finding(p: &LoaderPlan) -> DoctorFinding {
             token: token_of(&parts),
             blocked: None,
         }),
+        fingerprint: None,
     }
 }
 
@@ -1029,6 +1115,7 @@ fn chain_missing_finding(bytes: &[u8], missing: Vec<String>) -> Option<DoctorFin
             token,
             blocked: None,
         }),
+        fingerprint: None,
     })
 }
 
@@ -1090,6 +1177,7 @@ fn check_kiln_files(
             title: "Check GreenEye support".into(), text: format!("{affected}. {}", issue.advice()),
             args: BTreeMap::from([("mods".into(), affected), ("support".into(), if issue == crate::install::GreeneyeIssue::Off { "off" } else { "unverified" }.into())]),
             fix: None,
+            fingerprint: None,
         });
     }
     let sf = proxy == Some(crate::pe::ProxyKind::ShroudForge);
@@ -1172,6 +1260,7 @@ fn check_kiln_files(
             token: token_of(&["kiln-files".into(), version, files.join(",")]),
             blocked: st.repair_blocked.clone(),
         }),
+        fingerprint: None,
     })
 }
 
@@ -1290,6 +1379,7 @@ fn check_mixed_components(inv: &crate::mixed_inventory::ComponentInventory) -> O
             token: token_of(&["mixed-components".into(), reason_key.into(), files]),
             blocked: None,
         }),
+        fingerprint: None,
     })
 }
 
@@ -1342,6 +1432,7 @@ fn check_kiln_update(input: &ScanInput<'_>, st: &InstallState, profile: Option<&
         text: format!("Kiln {} is in the game. Mods made for a newer Kiln don't start with it.", receipt.runtime.version),
         args,
         fix: Some(fix),
+        fingerprint: None,
     })
 }
 
@@ -1398,6 +1489,7 @@ fn unlisted_mods_finding(found: &crate::found::FoundReport, server: bool) -> Opt
                 token: token_of(&["unlisted".into(), names.join(",")]),
                 blocked: None,
             }),
+            fingerprint: None,
         });
     }
 
@@ -1480,6 +1572,7 @@ fn unlisted_mods_finding(found: &crate::found::FoundReport, server: bool) -> Opt
                 token: token_of(&["unlisted".into(), reason.into(), sf_names.join(",")]),
                 blocked: None,
             }),
+            fingerprint: None,
         });
     }
 
@@ -1539,6 +1632,7 @@ fn unlisted_mods_finding(found: &crate::found::FoundReport, server: bool) -> Opt
             token: token_of(&["unlisted".into(), reason.into(), other_names.join(","), sf_names.join(",")]),
             blocked: None,
         }),
+        fingerprint: None,
     })
 }
 
@@ -1590,6 +1684,7 @@ fn check_runtime_in_library(dirs: &DataDirs) -> Option<DoctorFinding> {
             token: token_of(&["runtime-in-library".into(), count.to_string(), files]),
             blocked: None,
         }),
+        fingerprint: None,
     })
 }
 
@@ -1792,6 +1887,7 @@ fn incomplete_emf_finding(found: &crate::found::FoundReport) -> Option<DoctorFin
             token: token_of(&token_parts),
             blocked: None,
         }),
+        fingerprint: None,
     })
 }
 
@@ -1823,6 +1919,7 @@ fn steam_system32_finding() -> DoctorFinding {
             token: token_of(&["steam-system32".into()]),
             blocked: None,
         }),
+        fingerprint: None,
     }
 }
 
@@ -2380,6 +2477,7 @@ fn check_startup_loader(input: &ScanInput<'_>, log_boot: Option<&crate::logs::Bo
             token: token_of(&["startup-loader-ual".into(), ev.file, ev.stage.into(), plugins_joined]),
             blocked: None,
         }),
+        fingerprint: None,
     })
 }
 

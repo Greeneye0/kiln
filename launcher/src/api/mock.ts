@@ -2077,6 +2077,34 @@ const doctorFixed = new Set<string>();
 const doctorHistory: DoctorRecord[] = [];
 let doctorSequence = 0;
 let doctorVerifying = false;
+/** The game's data files as the mock has them: each `__kilnMock.doctorDataChanged()` or `repatchDoctorData()` writes
+ *  them again (another size, so another quick-check fingerprint). */
+let doctorDataRev = 0;
+/** A stand-in for the backend's SHA-256 fingerprint (64 hex digits, the same for the same input). */
+function mockFingerprint(s: string): string {
+  let out = "";
+  for (let k = 0; k < 8; k++) {
+    let h = (0x811c9dc5 ^ k) >>> 0;
+    for (const c of `${k}:${s}`) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193) >>> 0;
+    out += h.toString(16).padStart(8, "0");
+  }
+  return out;
+}
+/** (0.2.0-dev.33.13) Steam's check was asked for (a waiting or done record) and the data files differ again: steps,
+ *  never Steam's check again (kiln_manage::doctor verify_loop). */
+function doctorVerifyLoop(f: DoctorFinding): DoctorFinding {
+  const rec = doctorHistory.find((r) => r.action === "steam-verify" && (r.state === "waiting" || r.state === "done"));
+  if (!rec || f.id !== "game-data-not-steam" || f.fix?.action !== "steam-verify") return f;
+  return { ...f, level: "warning",
+    title: "Steam already checked the game's files, but something changes them again at every start.",
+    text: `enshrouded.kfc has ${f.args.size} bytes, Steam's has ${f.args.steamSize}, although Steam's file check ran (${rec.at}). Another mod loader or tool rewrites enshrouded.kfc or enshrouded.kfc_resources each time the game starts, so checking them in Steam again would only repeat this.`,
+    args: { ...f.args, reason: "verifyLoop", mismatch: f.args.reason ?? "" },
+    fix: { kind: "advice", changes: [], lines: [], undo: false, gameClosed: false, token: `mock-gd-loop-${rec.id}-${doctorDataRev}`, steps: [
+      "Close the game.",
+      "Find the other mod loader or tool that changes enshrouded.kfc and enshrouded.kfc_resources when the game starts (another ShroudForge or EML install, or a mod manager) and move it out of the game folder or switch it off.",
+      "Verify integrity of game files in Steam once, then start the game through Kiln.",
+    ] } };
+}
 function doctorFindings(gameId: string): DoctorFinding[] {
   if (FRESH || MODE === "doctor-clean" || gameId !== steamGame.id) return [];
   if (MODE === "doctor-runtime") return [{
@@ -2112,8 +2140,8 @@ function doctorFindings(gameId: string): DoctorFinding[] {
   const all: DoctorFinding[] = [
     { id: "game-data-not-steam", check: "game-data", level: "problem",
       title: "The game's data files differ from Steam's files and there is no clean backup.",
-      text: "enshrouded.kfc has 9437201 bytes, Steam's has 9437184, and there is no clean copy (enshrouded.kfc.bak is missing). ShroudForge and EML mods need a clean copy of the game's data, so they can't load.",
-      args: { reason: "size", file: "enshrouded.kfc", backupFile: "enshrouded.kfc.bak", size: "9437201", steamSize: "9437184" },
+      text: `enshrouded.kfc has ${9437201 + 16 * doctorDataRev} bytes, Steam's has 9437184, and there is no clean copy (enshrouded.kfc.bak is missing). ShroudForge and EML mods need a clean copy of the game's data, so they can't load.`,
+      args: { reason: "size", file: "enshrouded.kfc", backupFile: "enshrouded.kfc.bak", size: String(9437201 + 16 * doctorDataRev), steamSize: "9437184" },
       fix: { kind: "doctor", action: "steam-verify", changes: [{ op: "steam-verify", path: "" }], lines: ["Steam checks the game's files (steam://validate/1203620) and downloads the ones that differ. Kiln records the request. Only Steam changes game data."],
         undo: false, gameClosed: true, steps: [], token: "mock-gd-1" } },
     { id: "outside-loader-eml", check: "outside-loader", level: "problem",
@@ -2130,7 +2158,7 @@ function doctorFindings(gameId: string): DoctorFinding[] {
         lines: ["Switch off the line chain\\chain-loader-dinput8.dll in kiln/chain.ini (the file is gone; Undo switches it on again)."], undo: true, gameClosed: true, steps: [], token: "mock-cm-1" } },
   ];
   const running = !!live(gameId);
-  return all.filter((f) => !doctorFixed.has(f.id) && !((running || doctorVerifying) && f.check === "game-data"))
+  return all.filter((f) => !doctorFixed.has(f.id) && !((running || doctorVerifying) && f.check === "game-data")).map(doctorVerifyLoop)
     .map((f) => (running || doctorVerifying) && f.fix?.gameClosed
       ? { ...f, fix: { ...f.fix, blocked: running ? "Close the game first." : "Wait for Steam to finish." } } : f);
 }
@@ -2165,7 +2193,10 @@ const doctorServerFixed = new Set<string>();
 const doctorServerHistory: Record<string, DoctorRecord[]> = {};
 function doctorQuickOf(gameId: string): DoctorQuick {
   gameOf(gameId);
-  return { gameId, at: new Date().toISOString(), ms: 4, findings: DOCTOR_QUICK ? doctorFindings(gameId).map(f => ({ ...f, fix: f.fix && { ...f.fix, token: "" } })) : [], skipped: [], timedOut: false };
+  // as the backend: each finding's fingerprint (its id, level, plan token and values), then no plan token
+  return { gameId, at: new Date().toISOString(), ms: 4, skipped: [], timedOut: false, findings: DOCTOR_QUICK
+    ? doctorFindings(gameId).map(f => ({ ...f, fix: f.fix && { ...f.fix, token: "" }, fingerprint: mockFingerprint(JSON.stringify([f.id, f.level, f.fix?.token ?? "", f.args])) }))
+    : [] };
 }
 function doctorServerCheck(rec: MockServer): DoctorServerCheck {
   const id = rec.inst.id;
@@ -4486,6 +4517,10 @@ export function mockEmit(name: string, payload: unknown): void {
 // Playwright and the dev console reach the fake game through this (mock mode only).
 if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown }).__kilnMock = { community: communityMockHooks(mockEmit), crash: mockCrash, scriptStoppedStart, externalStart: mockExternalStart, stopGame: mockStopGame, emit: mockEmit, setLastServer: mockSetLastServer,
   finishDoctorSteam: () => { if (doctorVerifying) doctorFixed.add("game-data-not-steam"); doctorVerifying = false; },
+  /** (0.2.0-dev.33.13) Another start rewrote the game's data files: another size, so another quick-check fingerprint. */
+  doctorDataChanged: () => { doctorDataRev++; },
+  /** Another loader patched the data files again after Steam's check: the mismatch is back (a verify loop). */
+  repatchDoctorData: () => { doctorFixed.delete("game-data-not-steam"); doctorDataRev++; },
   /** Read-only build/feature fixtures for Play and the local dedicated server (dev.32.15). */
   setBuildFeatures: (fixture: BuildFeaturesFixture, target: "client" | "server" = "client") => {
     const f = clone(fixture);

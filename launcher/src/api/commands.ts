@@ -2949,6 +2949,9 @@ export interface DoctorFinding {
   text: string;
   args: Record<string, string>;
   fix?: DoctorFix;
+  /** The quick check before Play only (0.2.0-dev.33.13; the Doctor page has none): SHA-256 (hex) of this finding as
+   *  found now. "Play anyway" is remembered per fingerprint, until it changes (shell/sfiWarnings.ts). */
+  fingerprint?: string;
 }
 export interface DoctorMovedFile { from: string; backup: string; size: number; sha256: string }
 export interface DoctorRecord {

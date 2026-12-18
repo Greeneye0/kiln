@@ -612,5 +612,6 @@ pub(super) fn after_verify_finding(
             token: token_of(&token_parts),
             blocked: None,
         }),
+        fingerprint: None,
     })
 }

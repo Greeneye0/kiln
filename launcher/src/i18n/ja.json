@@ -8257,7 +8257,10 @@
         "affectedMods": "影響を受ける Mod には {mods} があります。",
         "changedBackup": "バックアップも Steam のコピーと異なります。",
         "standaloneEmlTitle": "スタンドアロン EML ({writerFile}) がゲームのデータファイルを変更しました",
-        "standaloneEml": "前回の起動時に {writer} が Kiln のクリーンなバックアップ一式を保持せずに {file} をパッチしました。{writerFile} がゲームフォルダに残ったまま Steam で整合性を確認しても、次回起動時に同じ不一致が繰り返されます。{writerFile} を使い続ける場合は Steam の整合性確認を繰り返さないでください。Kiln に任せる場合は {writerFile} をゲームフォルダ外へ移動してから Steam で一度だけ整合性を確認してください。"
+        "standaloneEml": "前回の起動時に {writer} が Kiln のクリーンなバックアップ一式を保持せずに {file} をパッチしました。{writerFile} がゲームフォルダに残ったまま Steam で整合性を確認しても、次回起動時に同じ不一致が繰り返されます。{writerFile} を使い続ける場合は Steam の整合性確認を繰り返さないでください。Kiln に任せる場合は {writerFile} をゲームフォルダ外へ移動してから Steam で一度だけ整合性を確認してください。",
+        "verifyLoopTitle": "Steam でゲームファイルの確認は済んでいますが、起動のたびに何かが再び書き換えています",
+        "verifyLoop": "このゲームでは Steam のファイル確認がすでに実行されましたが、データファイルが再び変わっています。別の Mod ローダーかツールがゲームの起動のたびに書き換えているため、Steam でもう一度確認しても解決しません。",
+        "verifyLoopLoaders": "Kiln は {staleBackupLoaders} と古いバックアップ {staleBackupFiles} を見つけました。もう一度確認する前に、これらをゲームフォルダの外へ移動してください。"
       },
       "outside-loader": {
         "title": "{loader} 独自のローダーが原因で、Kiln が {loader} の Mod を読み込めません",
@@ -8359,6 +8362,9 @@
     },
     "steps": {
       "steam-system32": "ゲームを終了します。\nSteam で Steam メニューを開き、「終了」を選びます。\nSteam をもう一度起動します。\nKiln Launcher で「プレイ」を押します。",
+      "game-data": {
+        "verifyLoop": "ゲームを終了します。\nゲームの起動時に enshrouded.kfc と enshrouded.kfc_resources を変更している別の Mod ローダーやツールを探し、ゲームフォルダの外へ移動するか無効にします。\nSteam でゲームファイルの整合性を一度だけ確認してから、Kiln 経由でゲームを起動します。"
+      },
       "kiln-update": "Kiln Launcher を更新します。更新すると、これらの Mod に必要な新しい Kiln が入ります。",
       "mixed-components": {
         "mixedReplacement": "「ランタイム」ページで Kiln を修復し、Kiln 自身の dinput8.dll を戻します（ブループリントや他インストーラーのファイルはそのまま残ります）。\n修復だけではエディターがチェーン読み込みで動作することは証明されません。エディターのアンインストール手順に従って競合ファイルを削除するか、dinput8.dll を置き換えない独立した Kiln/EMF 向けダウンロードを使ってください。",
@@ -8434,7 +8440,10 @@
       "playAnyway": "そのままプレイ",
       "fix": "修復",
       "open": "Kiln Doctor を開く",
-      "gone": "Kiln Doctor は、そこで修復するものを今は見つけていません。"
+      "gone": "Kiln Doctor は、そこで修復するものを今は見つけていません。",
+      "noteOpen": "何も変更していません。「Kiln Doctor を開く」で対処方法を確認できます。「そのままプレイ」は、ゲームを今の状態で起動します。",
+      "deckOpen": "「Kiln Doctor を開く」を選ぶと、デスクトップ表示で対処方法を確認できます。ここでは何も変更されません。",
+      "remember": "「そのままプレイ」を選ぶと、内容が変わるまでこの件は再び確認しません。Kiln Doctor には引き続き表示されます。"
     },
     "restore": {
       "sub": "別の Mod ローダーがゲームフォルダーにゲームデータを残し、すべての EML Mod が失敗するときのためのものです。",

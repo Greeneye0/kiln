@@ -479,4 +479,45 @@ describe("Kiln Doctor", () => {
       expect(voxelSteps.join("\n"), `${name} voxel-store steps`).not.toContain("Backend step");
     }
   });
+
+  test("(33.13) a repeated Steam check reads as a loop with steps in every locale, never as Steam's check again", () => {
+    const dir = new URL("../src/i18n/", import.meta.url);
+    const english = flatten(en);
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+      const table = flatten(JSON.parse(readFileSync(new URL(name, dir), "utf8")));
+      const tag = name.slice(0, -5);
+      const t = (key: string, ...values: unknown[]) => fill(table[key], values as Record<string, unknown>[], tag);
+      const loop = (args: Record<string, string>) => ({
+        id: "game-data-not-steam", check: "game-data" as const, level: "warning" as const, title: "Backend title", text: "Backend English", args,
+        fix: { kind: "advice" as const, changes: [], lines: [], undo: false, gameClosed: false, token: "", steps: ["Backend step 1", "Backend step 2", "Backend step 3"] },
+      });
+      const plain = loop({ reason: "verifyLoop", mismatch: "size", file: "enshrouded.kfc", size: "9437201", steamSize: "9437184", backupFile: "enshrouded.kfc.bak", mods: "mod-a" });
+      const w = doctorWords(t, plain);
+      expect(w.title, name).toBe(table["doctor.finding.game-data.verifyLoopTitle"]);
+      expect(w.text, name).toContain(fill(table["doctor.finding.game-data.size"], [plain.args], tag));
+      expect(w.text, name).toContain(table["doctor.finding.game-data.verifyLoop"]);
+      expect(w.text, name).toContain("mod-a");
+      // not the clean-copy advice that sends the player to Steam's check, and not the backend's English
+      expect(w.text, name).not.toContain(table["doctor.finding.game-data.text"]);
+      expect(w.text, name).not.toContain("Backend English");
+      expect(w.text, name).not.toContain("{");
+      const found = doctorWords(t, loop({ ...plain.args, staleBackupLoaders: "winmm.dll (ShroudForge)", staleBackupFiles: "enshrouded.kfc.bak" }));
+      expect(found.title, name).toBe(w.title);
+      expect(found.text, name).toContain("winmm.dll (ShroudForge)");
+      expect(found.text, name).toContain(fill(table["doctor.finding.game-data.verifyLoopLoaders"], [{ staleBackupLoaders: "winmm.dll (ShroudForge)", staleBackupFiles: "enshrouded.kfc.bak" }], tag));
+      expect(found.text, name).not.toContain("{");
+      const steps = doctorSteps(t, plain);
+      expect(steps.length, name).toBe(3);
+      expect(steps.join("\n"), name).toContain("enshrouded.kfc_resources");
+      expect(steps.join("\n"), name).not.toContain("Backend step");
+      // the dialog's notes for steps only
+      for (const key of ["doctor.quick.noteOpen", "doctor.quick.deckOpen", "doctor.quick.remember"]) expect(table[key], `${name} ${key}`).toBeTruthy();
+      if (tag !== "en") {
+        for (const key of ["doctor.finding.game-data.verifyLoopTitle", "doctor.finding.game-data.verifyLoop", "doctor.finding.game-data.verifyLoopLoaders",
+          "doctor.steps.game-data.verifyLoop", "doctor.quick.noteOpen", "doctor.quick.deckOpen", "doctor.quick.remember"]) {
+          expect(table[key], `${name} ${key} is translated`).not.toBe(english[key]);
+        }
+      }
+    }
+  });
 });

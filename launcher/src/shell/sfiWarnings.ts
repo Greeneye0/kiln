@@ -22,7 +22,9 @@
 // every prepare: cheap reads only (file sizes against Steam's record, other loaders, chain.ini,
 // Kiln's own files). What it finds shows with Fix (the Doctor page's own confirmed repair; the start is dropped) and
 // Play anyway. It never blocks a start by itself: an error, no answer within DOCTOR_QUICK_WAIT_MS or no dialog host
-// lets the start go on.
+// lets the start go on. (0.2.0-dev.33.13) The player's Play anyway is remembered per finding and game (its fingerprint,
+// in this launcher's localStorage): the next starts do not ask again while that finding stays as it was; any change (a
+// data file's size, another repair record) is another fingerprint and asks at once. The Doctor page still lists it all.
 import { useEffect } from "react";
 import { create } from "zustand";
 import * as api from "../api/commands";
@@ -117,6 +119,79 @@ export function quickShown(q: DoctorQuick | null | undefined): DoctorFinding[] {
   return !q || q.timedOut ? [] : q.findings.filter((f) => f.level === "warning" || f.level === "problem");
 }
 
+// ---------------------------------------------------------------- Play anyway, remembered (0.2.0-dev.33.13)
+
+/** Where Play anyway answers are kept (tests give their own). */
+export type PlayedStore = Pick<Storage, "getItem" | "setItem">;
+/** localStorage: `[[gameId, [fingerprint, ...]], ...]`, the game answered last at the end. */
+export const PLAYED_ANYWAY_KEY = "kiln.doctor.playAnyway";
+/** At most this many fingerprints per game and this many games are kept (the oldest go first). */
+export const PLAYED_ANYWAY_MAX = 32;
+export const PLAYED_ANYWAY_GAMES = 16;
+const FINGERPRINT = /^[0-9a-f]{64}$/;
+const fingerprintOf = (f: DoctorFinding): string | null => (typeof f.fingerprint === "string" && FINGERPRINT.test(f.fingerprint) ? f.fingerprint : null);
+
+/** This page's localStorage, read when used (none: nothing is remembered, every start asks). */
+export const pageStore: PlayedStore = {
+  getItem: (key) => { try { return typeof localStorage === "undefined" ? null : localStorage.getItem(key); } catch { return null; } },
+  setItem: (key, value) => { try { if (typeof localStorage !== "undefined") localStorage.setItem(key, value); } catch { /* full or blocked: not remembered */ } },
+};
+
+/** The kept answers, newest game last. Anything unreadable or malformed is no answer (the dialog asks again). */
+export function loadPlayedAnyway(store: PlayedStore | null | undefined): [string, string[]][] {
+  try {
+    const v: unknown = JSON.parse(store?.getItem(PLAYED_ANYWAY_KEY) ?? "[]");
+    if (!Array.isArray(v)) return [];
+    const out: [string, string[]][] = [];
+    for (const e of v) {
+      if (!Array.isArray(e) || e.length !== 2 || typeof e[0] !== "string" || !e[0] || !Array.isArray(e[1])) continue;
+      const fps = [...new Set((e[1] as unknown[]).filter((x): x is string => typeof x === "string" && FINGERPRINT.test(x)))].slice(-PLAYED_ANYWAY_MAX);
+      if (fps.length && !out.some(([g]) => g === e[0])) out.push([e[0], fps]);
+    }
+    return out.slice(-PLAYED_ANYWAY_GAMES);
+  } catch { return []; }
+}
+
+function savePlayedAnyway(store: PlayedStore | null | undefined, played: [string, string[]][]): void {
+  const kept = played.filter(([, fps]) => fps.length).slice(-PLAYED_ANYWAY_GAMES).map(([g, fps]): [string, string[]] => [g, fps.slice(-PLAYED_ANYWAY_MAX)]);
+  try { store?.setItem(PLAYED_ANYWAY_KEY, JSON.stringify(kept)); } catch { /* no storage: the next start asks again */ }
+}
+
+/** The player answered Play anyway to `findings` of `gameId`: remember their fingerprints (findings without one are
+ *  never remembered: they ask every time). */
+export function rememberPlayAnyway(gameId: GameId, findings: readonly DoctorFinding[], store: PlayedStore | null | undefined): void {
+  const fps = findings.map(fingerprintOf).filter((x): x is string => !!x);
+  if (!fps.length || !store) return;
+  const played = loadPlayedAnyway(store);
+  const before = played.find(([g]) => g === gameId)?.[1] ?? [];
+  savePlayedAnyway(store, [...played.filter(([g]) => g !== gameId), [gameId, [...before.filter((x) => !fps.includes(x)), ...fps]]]);
+}
+
+/** `findings` less those the player answered Play anyway to for `gameId` while they stay unchanged. */
+export function notPlayedAnyway(gameId: GameId, findings: readonly DoctorFinding[], store: PlayedStore | null | undefined): DoctorFinding[] {
+  const known = new Set(loadPlayedAnyway(store).find(([g]) => g === gameId)?.[1] ?? []);
+  return findings.filter((f) => { const fp = fingerprintOf(f); return !fp || !known.has(fp); });
+}
+
+/** A complete quick check (in time, nothing skipped): answers whose finding is no longer there are forgotten, so the
+ *  same problem coming back later asks again. A partial check forgets nothing. */
+export function forgetChangedPlayAnyway(quick: DoctorQuick, store: PlayedStore | null | undefined): void {
+  if (!store || quick.timedOut || quick.skipped.length) return;
+  const played = loadPlayedAnyway(store);
+  const list = played.find(([g]) => g === quick.gameId)?.[1];
+  if (!list) return;
+  const now = new Set(quick.findings.map(fingerprintOf).filter(Boolean));
+  const kept = list.filter((fp) => now.has(fp));
+  if (kept.length === list.length) return;
+  savePlayedAnyway(store, played.map(([g, fps]): [string, string[]] => [g, g === quick.gameId ? kept : fps]));
+}
+
+/** The quick check dialog's Play anyway (desktop and Deck): remembers what it showed for that game, then goes on. */
+export function playAnyway(ask: Extract<StartAsk, { kind: "doctor" }>, store: PlayedStore | null = pageStore): void {
+  rememberPlayAnyway(ask.quick.gameId, ask.quick.findings, store);
+  ask.answer(true);
+}
+
 /** `p`'s value, or null when it fails or takes longer than `ms`. */
 function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
@@ -174,6 +249,8 @@ export interface StartIo {
   gameBuild?: (gameId: GameId) => Promise<BuildCheck | null>;
   /** Kiln Doctor's quick check (none: not asked). */
   doctorQuick?: (gameId: GameId) => Promise<DoctorQuick | null>;
+  /** Where the player's Play anyway answers to it are kept (none: nothing remembered, every finding asks). */
+  played?: PlayedStore | null;
   /** Local save voxel-envelope check for vanilla starts (none: not asked). */
   voxelEnvelope?: (gameId: GameId) => Promise<VoxelEnvelopeReport | null>;
   play: (gameId: GameId, req: LaunchRequest) => Promise<LaunchResult>;
@@ -184,6 +261,7 @@ const apiIo: StartIo = {
   backUpSaves: async () => (await api.appSettingsGet()).backUpSaves !== false,
   gameBuild: async (gameId) => (await api.gameStatus(gameId)).build ?? null,
   doctorQuick: api.doctorQuick,
+  played: pageStore,
   voxelEnvelope: api.savesVoxelEnvelope,
   play: api.launchPlay,
   confirm: api.launchConfirm,
@@ -219,7 +297,9 @@ export async function launchWithPreflight(gameId: GameId, req: LaunchRequest, as
   try {
     const quick = io.doctorQuick ? await within(io.doctorQuick(gameId), DOCTOR_QUICK_WAIT_MS) : null;
     if (quick && quick.gameId === gameId) {
-      const shown = quickShown(quick).filter(f => req.mode === "profile" || req.mode === "once" || f.check === "game-data");
+      // answers whose finding changed are forgotten first; what the player let pass unchanged does not ask again
+      forgetChangedPlayAnyway(quick, io.played);
+      const shown = notPlayedAnyway(gameId, quickShown(quick).filter(f => req.mode === "profile" || req.mode === "once" || f.check === "game-data"), io.played);
       if (shown.length) proceed = await askDoctor({ ...quick, findings: shown });
     }
   } catch { /* Play can proceed without Doctor. The normal launch consent checks still run below. */ }

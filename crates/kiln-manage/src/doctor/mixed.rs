@@ -333,6 +333,7 @@ pub(super) fn standalone_eml_finding(
             ]),
             blocked: None,
         }),
+        fingerprint: None,
     };
     include_names(writer.mods.clone(), &mut f);
     f
@@ -609,6 +610,7 @@ impl Plan {
             args,
             fix: Some(Fix { kind: FixKind::Doctor, action: Some("repair-eml".into()), changes, lines,
                 undo: false, game_closed: true, version: None, page: None, steps: vec![], token: self.token(), blocked: None }),
+            fingerprint: None,
         };
         include_names(self.mods.clone(), &mut f);
         f

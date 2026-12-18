@@ -8847,7 +8847,10 @@
         "affectedMods": "受影响的模组包括 {mods}。",
         "changedBackup": "备份也与 Steam 的副本不一致。",
         "standaloneEmlTitle": "独立 EML（{writerFile}）已修改游戏数据文件",
-        "standaloneEml": "{writer} 在上次启动时修改了 {file}，但未保留 Kiln 所需的完整干净备份对。只要 {writerFile} 仍留在游戏文件夹中，在 Steam 中验证文件完整性后下次启动仍会重复出现此差异。若继续使用 {writerFile}，无需重复在 Steam 中验证；若改由 Kiln 管理，请先将 {writerFile} 移出游戏文件夹，再在 Steam 中验证一次。"
+        "standaloneEml": "{writer} 在上次启动时修改了 {file}，但未保留 Kiln 所需的完整干净备份对。只要 {writerFile} 仍留在游戏文件夹中，在 Steam 中验证文件完整性后下次启动仍会重复出现此差异。若继续使用 {writerFile}，无需重复在 Steam 中验证；若改由 Kiln 管理，请先将 {writerFile} 移出游戏文件夹，再在 Steam 中验证一次。",
+        "verifyLoopTitle": "Steam 已经验证过游戏文件，但每次启动时都有程序再次修改它们",
+        "verifyLoop": "这个游戏已经在 Steam 中验证过文件，但数据文件又发生了变化。另一个模组加载器或工具会在每次启动游戏时重写它们，所以再次在 Steam 中验证也无法解决。",
+        "verifyLoopLoaders": "Kiln 发现了 {staleBackupLoaders} 和旧备份 {staleBackupFiles}：再次验证前，请将它们移出游戏文件夹。"
       },
       "outside-loader": {
         "title": "{loader} 自带的加载器让 Kiln 无法加载你的 {loader} 模组",
@@ -8949,6 +8952,9 @@
     },
     "steps": {
       "steam-system32": "关闭游戏。\n在 Steam 中打开 Steam 菜单，选择“退出”。\n重新启动 Steam。\n在 Kiln Launcher 中点击「开始游戏」。",
+      "game-data": {
+        "verifyLoop": "关闭游戏。\n找到在游戏启动时修改 enshrouded.kfc 和 enshrouded.kfc_resources 的其他模组加载器或工具，将其移出游戏文件夹或将其关闭。\n在 Steam 中验证一次游戏文件的完整性，然后通过 Kiln 启动游戏。"
+      },
       "kiln-update": "更新 Kiln Launcher：更新会带来这些模组所需的较新 Kiln。",
       "mixed-components": {
         "mixedReplacement": "在「运行时」页面修复 Kiln 以恢复 Kiln 自身的 dinput8.dll（Kiln 会完整保留你的蓝图以及其他安装程序的文件）。\n仅修复并不能证明编辑器可以通过链式加载正常工作。请按该编辑器的卸载步骤移除冲突文件，或改用不替换 dinput8.dll 的独立 Kiln/EMF 下载版本。",
@@ -9024,7 +9030,10 @@
       "playAnyway": "仍然启动",
       "fix": "修复",
       "open": "打开 Kiln Doctor",
-      "gone": "Kiln Doctor 现在在那里没有发现需要修复的内容。"
+      "gone": "Kiln Doctor 现在在那里没有发现需要修复的内容。",
+      "noteOpen": "未做任何更改。“打开 Kiln Doctor”会显示该怎么做。“仍然启动”会按现状启动游戏。",
+      "deckOpen": "选择“打开 Kiln Doctor”会在桌面界面显示该怎么做。这里不会进行任何更改。",
+      "remember": "选择“仍然启动”后，在情况改变之前 Kiln 不会再就此询问。Kiln Doctor 仍会列出它。"
     },
     "restore": {
       "sub": "适用于其他模组加载器把它的游戏数据留在了游戏目录里、导致所有 EML 模组失败的情况。",

@@ -203,6 +203,7 @@ pub fn findings_from(log: &VoxelStoreLogSummary, saves: &VoxelEnvelopeReport) ->
                 token: String::new(),
                 blocked: None,
             }),
+            fingerprint: None,
         });
     }
 
@@ -231,6 +232,7 @@ pub fn findings_from(log: &VoxelStoreLogSummary, saves: &VoxelEnvelopeReport) ->
             text,
             args,
             fix: None,
+            fingerprint: None,
         });
     }
 

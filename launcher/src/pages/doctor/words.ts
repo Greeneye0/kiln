@@ -79,6 +79,15 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     const emlText = hasKey(`${base}.standaloneEml`) ? t(`${base}.standaloneEml`, args) : text;
     return { title: emlTitle, text: [emlText, mods].filter(Boolean).join(" ") };
   }
+  if (reason === "verifyLoop") {
+    // (0.2.0-dev.33.13) Steam's check already ran and the files changed again: steps, never another check. The size
+    // line of the mismatch it replaces leads; Kiln's own find of the loader and its old backup follows, when it has one.
+    if (!hasKey(`${base}.verifyLoopTitle`) || !hasKey(`${base}.verifyLoop`)) return { title: f.title || title, text: f.text || [text, mods].filter(Boolean).join(" ") };
+    const { mismatch } = f.args;
+    const detail = (mismatch === "size" || mismatch === "missing" || mismatch === "different") && hasKey(`${base}.${mismatch}`) ? t(`${base}.${mismatch}`, args) : "";
+    const found = f.args.staleBackupLoaders && f.args.staleBackupFiles && hasKey(`${base}.verifyLoopLoaders`) ? t(`${base}.verifyLoopLoaders`, args) : "";
+    return { title: t(`${base}.verifyLoopTitle`, args), text: [detail, t(`${base}.verifyLoop`, args), found, mods].filter(Boolean).join(" ") };
+  }
   if (reason === "staleBackupAfterVerify") {
     const kTitle = `${base}.staleBackupAfterVerifyTitle`;
     const kText = `${base}.staleBackupAfterVerify`;

@@ -8448,7 +8448,10 @@
         "affectedMods": "Os mods afetados incluem {mods}.",
         "changedBackup": "O backup também difere da cópia do Steam.",
         "standaloneEmlTitle": "O EML independente ({writerFile}) modificou os arquivos de dados do jogo",
-        "standaloneEml": "{writer} modificou {file} na última inicialização sem manter o par de backups limpos do Kiln. Verificar os arquivos no Steam enquanto {writerFile} permanecer na pasta do jogo repetirá essa diferença na próxima inicialização. Continue usando {writerFile} sem repetir a verificação no Steam, ou mova {writerFile} para fora da pasta do jogo antes de verificar uma vez no Steam para o Kiln."
+        "standaloneEml": "{writer} modificou {file} na última inicialização sem manter o par de backups limpos do Kiln. Verificar os arquivos no Steam enquanto {writerFile} permanecer na pasta do jogo repetirá essa diferença na próxima inicialização. Continue usando {writerFile} sem repetir a verificação no Steam, ou mova {writerFile} para fora da pasta do jogo antes de verificar uma vez no Steam para o Kiln.",
+        "verifyLoopTitle": "O Steam já verificou os arquivos do jogo, mas algo os altera de novo a cada inicialização",
+        "verifyLoop": "A verificação de arquivos do Steam já foi feita para este jogo, mas os dados mudaram de novo. Outro carregador de mods ou outra ferramenta os reescreve toda vez que o jogo inicia, então verificar de novo no Steam não resolve.",
+        "verifyLoopLoaders": "O Kiln encontrou {staleBackupLoaders} e o backup antigo {staleBackupFiles}: tire-os da pasta do jogo antes de verificar de novo."
       },
       "outside-loader": {
         "title": "O carregador próprio do {loader} impede o Kiln de carregar seus mods do {loader}",
@@ -8556,6 +8559,9 @@
     },
     "steps": {
       "steam-system32": "Feche o jogo.\nNo Steam, abra o menu Steam e escolha Sair.\nInicie o Steam de novo.\nClique em Jogar no Kiln Launcher.",
+      "game-data": {
+        "verifyLoop": "Feche o jogo.\nEncontre o outro carregador de mods ou ferramenta que altera enshrouded.kfc e enshrouded.kfc_resources quando o jogo inicia e tire-o da pasta do jogo ou desative-o.\nNo Steam, verifique a integridade dos arquivos do jogo uma vez e depois inicie o jogo pelo Kiln."
+      },
       "kiln-update": "Atualize o Kiln Launcher: a atualização traz o Kiln mais novo que esses mods precisam.",
       "mixed-components": {
         "mixedReplacement": "Repare o Kiln na página Runtime para restaurar o dinput8.dll do Kiln (o Kiln mantém suas plantas e arquivos de outros instaladores intactos).\nO reparo sozinho não comprova que um editor funcione por encadeamento. Remova os arquivos conflitantes do editor seguindo seus passos de desinstalação ou use um download separado para Kiln/EMF sem dinput8.dll substituto.",
@@ -8632,7 +8638,10 @@
       "playAnyway": "Jogar mesmo assim",
       "fix": "Reparar",
       "open": "Abrir o Kiln Doctor",
-      "gone": "O Kiln Doctor não encontra mais nada para reparar ali."
+      "gone": "O Kiln Doctor não encontra mais nada para reparar ali.",
+      "noteOpen": "Nada foi alterado. Abrir o Kiln Doctor mostra o que fazer. Jogar mesmo assim inicia o jogo como está.",
+      "deckOpen": "“Abrir o Kiln Doctor” mostra o que fazer na interface para desktop. Nada muda aqui.",
+      "remember": "Depois de “Jogar mesmo assim”, o Kiln não pergunta sobre isso de novo até que algo mude. O Kiln Doctor continua mostrando."
     },
     "restore": {
       "sub": "Para quando outro carregador de mods deixou os dados do jogo dele na pasta do jogo e todos os mods do EML falham.",

@@ -126,5 +126,6 @@ fn advice(ids: BTreeSet<String>, reason: &str, text: &str, step: &str) -> Doctor
                 "Run Doctor again after the change. After restarting, check the current host log for the affected mods.".into()],
             token: token_of(&[id, reason.into(), names]), blocked: None,
         }),
+        fingerprint: None,
     }
 }

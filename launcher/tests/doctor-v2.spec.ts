@@ -90,6 +90,125 @@ test.describe("quick check before Play", () => {
     await expect(quickDialog(page)).toHaveCount(0);
   });
 
+  test("(33.13) Play anyway is remembered while the findings stay; a change asks again at once; the Doctor page still lists all", async ({ page }) => {
+    await go(page, "/?doctorQuick=1#/");
+    const door = page.locator(".k-door");
+    await expect(door).toBeEnabled({ timeout: 10_000 });
+    await door.click();
+    const d = quickDialog(page);
+    await expect(d.getByTestId("doctor-quick-item")).toHaveCount(3);
+    await expect(d.getByTestId("doctor-quick-remember")).toContainText("Kiln doesn't ask about this again until it changes");
+    await d.getByTestId("doctor-quick-play").click();
+    await expect(d).toHaveCount(0);
+    await expect.poll(() => running(page), { timeout: 10_000 }).toBe(true);
+    await mock(page, "stopGame");
+    await expect.poll(() => running(page)).toBe(false);
+    // Play again: the same findings do not ask, the game starts at once
+    await expect(door).toBeEnabled({ timeout: 10_000 });
+    await door.click();
+    await expect.poll(() => running(page), { timeout: 10_000 }).toBe(true);
+    await expect(quickDialog(page)).toHaveCount(0);
+    await mock(page, "stopGame");
+    await expect.poll(() => running(page)).toBe(false);
+    // the data files were written again (another size): that finding asks again, the other two stay answered
+    await mock(page, "doctorDataChanged");
+    await expect(door).toBeEnabled({ timeout: 10_000 });
+    await door.click();
+    await expect(d).toBeVisible();
+    await expect(d.getByTestId("doctor-quick-item")).toHaveCount(1);
+    await expect(d.locator('[data-quick-finding="game-data-not-steam"]')).toContainText("9437217 bytes");
+    expect(await running(page)).toBe(false);
+    await d.getByTestId("doctor-quick-cancel").click();
+    await expect(d).toHaveCount(0);
+    expect(await running(page)).toBe(false);
+    // the Doctor page shows every finding, answered or not
+    await go(page, "/?doctorQuick=1#/doctor");
+    await expect(page.getByTestId("doctor-findings").locator("[data-finding]")).toHaveCount(3);
+  });
+
+  test("(33.13) after Steam's check ran, the mismatch coming back shows the loop's steps and Open Kiln Doctor, never another Verify", async ({ page }) => {
+    await go(page, "/?doctorQuick=1#/doctor");
+    const list = page.getByTestId("doctor-findings");
+    // the loader and the chain line are fixed, then Steam's check runs for the data files
+    for (const id of ["outside-loader-eml", "chain-missing", "game-data-not-steam"]) {
+      await list.locator(`[data-finding="${id}"]`).getByRole("button", { name: /^Fix: / }).click();
+      const ask = page.getByRole("dialog");
+      await ask.getByRole("button", { name: "Fix it" }).click();
+      await expect(ask).toBeHidden();
+      await expect(list.locator(`[data-finding="${id}"]`)).toHaveCount(0);
+    }
+    expect(await mock<string[]>(page, "opened")).toEqual(["steam://validate/1203620"]);
+    await mock(page, "finishDoctorSteam");
+    // another loader patches the data files again at the next start
+    await mock(page, "repatchDoctorData");
+    await page.locator(".k-door").click();
+    const d = quickDialog(page);
+    await expect(d).toBeVisible();
+    await expect(d.getByTestId("doctor-quick-item")).toHaveCount(1);
+    const item = d.locator('[data-quick-finding="game-data-not-steam"]');
+    await expect(item).toContainText("Steam already checked the game's files, but something changes them again at every start");
+    await expect(item).toContainText("Another mod loader or tool rewrites them each time the game starts");
+    await expect(d.getByTestId("doctor-quick-note")).toContainText("Open Kiln Doctor shows what to do.");
+    const open = d.getByTestId("doctor-quick-fix");
+    await expect(open).toHaveText("Open Kiln Doctor");
+    await expect(open).toBeFocused();
+    await open.click();
+    await expect(d).toHaveCount(0);
+    await expect(page).toHaveURL(/#\/doctor/);
+    await expect(page).not.toHaveURL(/fix=/);
+    // the page shows the same warning with its steps; there is no Fix, no Verify confirm, Steam is not asked again
+    const card = list.locator('[data-finding="game-data-not-steam"]');
+    await expect(card).toContainText("Steam already checked the game's files");
+    await expect(card.locator(".k-doctor-steps li")).toHaveCount(3);
+    await expect(card.getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await mock<string[]>(page, "opened")).toEqual(["steam://validate/1203620"]);
+    expect(await checks(page)).toEqual([]);
+    expect(await running(page)).toBe(false);
+  });
+
+  test("(33.13) Deck: Play anyway is remembered too, and the loop offers Open Kiln Doctor", async ({ page }) => {
+    await go(page, "/?deck=steamdeck&doctorQuick=1#/");
+    const mouth = page.locator('[data-deck-id="mouth"]');
+    const d = page.locator('[data-deck-dialog="doctor-quick"]');
+    await mouth.click();
+    await expect(d.getByTestId("doctor-quick-remember")).toBeVisible();
+    await d.getByRole("button", { name: "Play anyway" }).click();
+    await expect(d).toHaveCount(0);
+    await expect.poll(() => running(page), { timeout: 10_000 }).toBe(true);
+    await mock(page, "stopGame");
+    await expect.poll(() => running(page)).toBe(false);
+    await expect(mouth).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+    await mouth.click();
+    await expect.poll(() => running(page), { timeout: 10_000 }).toBe(true);
+    await expect(d).toHaveCount(0);
+    await mock(page, "stopGame");
+    await expect.poll(() => running(page)).toBe(false);
+    // the data files are written again: the Deck asks again, and its Fix runs Steam's check in the desktop Doctor
+    await mock(page, "doctorDataChanged");
+    await expect(mouth).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+    await mouth.click();
+    await expect(d.getByTestId("doctor-quick-item")).toHaveCount(1);
+    await d.getByRole("button", { name: "Fix", exact: true }).click();
+    const ask = page.getByRole("dialog", { name: "The game may need a clean copy of its data" });
+    await ask.getByRole("button", { name: "Fix it" }).click();
+    await expect(ask).toBeHidden();
+    expect(await mock<string[]>(page, "opened")).toEqual(["steam://validate/1203620"]);
+    await mock(page, "finishDoctorSteam");
+    // another loader patches the files again: back on the Deck's Home, the loop offers Open Kiln Doctor, never Fix
+    await mock(page, "repatchDoctorData");
+    await page.evaluate(() => { location.hash = "#/deck"; });
+    await expect(mouth).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
+    await mouth.click();
+    await expect(d.getByTestId("doctor-quick-item")).toHaveCount(1);
+    await expect(d).toContainText("Steam already checked the game's files");
+    await expect(d.getByRole("button", { name: "Open Kiln Doctor", exact: true })).toBeVisible();
+    await expect(d.getByRole("button", { name: "Fix", exact: true })).toHaveCount(0);
+    await expect(d.getByTestId("doctor-quick-note")).toContainText("Open Kiln Doctor shows what to do in the desktop view.");
+    expect(await running(page)).toBe(false);
+    expect(await mock<string[]>(page, "opened")).toEqual(["steam://validate/1203620"]);
+  });
+
   test("no findings: Play starts at once", async ({ page }) => {
     await go(page, "/#/");
     await expect(page.locator(".k-door")).toBeEnabled({ timeout: 10_000 });

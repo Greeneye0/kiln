@@ -70,6 +70,14 @@ warning that the remaining stale `.bak` files and separate loader can re-break t
 deletes or modifies `.bak` files or third-party loaders automatically, and the pre-Play quick check skips this full-scan
 sweep to stay light.
 
+(0.2.0-dev.33.13) Steam's check is offered once per loop. When the history holds a `steam-verify` record that is
+`Waiting` or `Done` and a live data file was written after that record's time, the mismatch came back after Steam's
+check: another loader or tool rewrites the files at every start. Then `game-data-not-steam` is a `Warning` with `Advice`
+steps (`reason` `verifyLoop`; the mismatch it replaces stays in `mismatch`), in the full scan and the quick check alike,
+so neither Fix nor the check before Play opens Steam's check again. The stale-backup loop details above stay in it.
+Files not written since the request (Steam has not started yet, or its check was called off) still get `steam-verify`.
+A tool that restores the files with their old modification times looks untouched and gets `steam-verify` as before.
+
 ### One EML file left after an update
 
 Steam can install a new `enshrouded.kfc` and leave the modded `enshrouded.kfc_resources` beside it.
@@ -159,9 +167,11 @@ Profile and Play once starts show all applicable problems and warnings. Vanilla 
 game-data problems. This also covers Deck Home and a modpack's Launch.
 
 - Compare sizes with the current Steam list. When the live resources differ and a same-size backup looks
-  usable, compare the two header versions. Any version mismatch is a warning. If the tags match and
+  usable, compare the two header versions. If they differ, if the tags match and
   `enshrouded.kfc.baseline.json` lists a different header SHA-1, or if the version comparison is inconclusive,
-  check the backup header's SHA-1 (up to 16 MiB). When current-start `eml.json` and PE inspection positively
+  check the backup header's SHA-1 (up to 16 MiB), as the full scan does: a backup header that is Steam's shows
+  nothing (0.2.0-dev.33.13; before, another tag alone was a warning the Doctor page then did not have). Differing
+  tags on a larger header still count as a stale backup. When current-start `eml.json` and PE inspection positively
   identify an active standalone EML writer without `#306` mixed-pair or stale-backup evidence (checking header
   versions first, and confirming bounded digests up to 16 MiB only when sizes match or version checks are
   inconclusive), the quick check surfaces the same non-looping `Advice` warning as the full scan. The quick check
@@ -176,7 +186,17 @@ game-data problems. This also covers Deck Home and a modpack's Launch.
 The quick result has no repair token. **Fix** cancels this start and opens `/doctor?fix=<finding>&game=<id>`.
 Only a successful fresh scan of the same game can open a repair confirmation. On Deck this switches to the
 desktop view without changing the preferred UI. **Cancel** drops this start. **Play anyway** continues through
-the normal launch checks, including required mod warnings.
+the normal launch checks, including required mod warnings. When every finding shown has only steps (`Advice`, such as
+`verifyLoop`), the button is **Open Kiln Doctor** instead of Fix: it opens the page at the first finding and its steps,
+never a confirm.
+
+(0.2.0-dev.33.13) Each quick-check finding has a `fingerprint`: the SHA-256 of its id, level, repair token and
+values, taken before the token is cleared (the page's findings have none). **Play anyway** remembers the shown
+fingerprints per game in the launcher's `localStorage` (`kiln.doctor.playAnyway`, at most 32 per game and 16 games).
+Later starts do not ask about an unchanged finding. A changed data file size, another history record, or any other
+value is a new fingerprint and asks at once. A complete quick check (in time, nothing skipped) forgets answers whose
+finding is gone, so the same state coming back later asks again. Cancel, Fix, a missing dialog host and findings
+without a fingerprint are never remembered. The Doctor page lists every finding as before.
 
 The worker has a cooperative 100 ms budget. It drops partial findings when it runs out of time. The UI waits
 at most 250 ms for the command, so a slow filesystem call can finish in the background. Missing hosts, errors,

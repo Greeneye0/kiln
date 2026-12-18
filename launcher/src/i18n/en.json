@@ -10096,7 +10096,10 @@
         "affectedMods": "Affected mods include {mods}.",
         "changedBackup": "The backup also differs from Steam’s copy.",
         "standaloneEmlTitle": "Standalone EML ({writerFile}) patched the game's data files",
-        "standaloneEml": "{writer} patched {file} at the last start without keeping Kiln's clean backup pair. Verifying in Steam while {writerFile} stays in the game folder will repeat this mismatch on the next start. Keep using {writerFile} without repeating Steam Verify, or move {writerFile} out of the game folder before verifying once in Steam for Kiln."
+        "standaloneEml": "{writer} patched {file} at the last start without keeping Kiln's clean backup pair. Verifying in Steam while {writerFile} stays in the game folder will repeat this mismatch on the next start. Keep using {writerFile} without repeating Steam Verify, or move {writerFile} out of the game folder before verifying once in Steam for Kiln.",
+        "verifyLoopTitle": "Steam already checked the game's files, but something changes them again at every start",
+        "verifyLoop": "Steam's file check already ran for this game, but the data files changed again. Another mod loader or tool rewrites them each time the game starts, so checking them in Steam again won't stop this.",
+        "verifyLoopLoaders": "Kiln found {staleBackupLoaders} and the old backup {staleBackupFiles}: move them out of the game folder before you verify again."
       },
       "outside-loader": {
         "title": "{loader}'s own loader stops Kiln from loading your {loader} mods",
@@ -10204,6 +10207,9 @@
     },
     "steps": {
       "steam-system32": "Close the game.\nIn Steam, open the Steam menu and pick Exit.\nStart Steam again.\nPress Play in the Kiln Launcher.",
+      "game-data": {
+        "verifyLoop": "Close the game.\nFind the other mod loader or tool that changes enshrouded.kfc and enshrouded.kfc_resources when the game starts, then move it out of the game folder or switch it off.\nIn Steam, verify integrity of game files once, then start the game through Kiln."
+      },
       "kiln-update": "Update the Kiln Launcher: the update brings the newer Kiln these mods need.",
       "mixed-components": {
         "mixedReplacement": "Repair Kiln on the Runtime page to restore Kiln's own dinput8.dll (Kiln leaves your blueprints and other installers' files intact).\nRepair alone does not establish that an editor works through chaining. Remove the conflicting editor files per its own uninstall steps, or use a separate Kiln/EMF download without a replacement dinput8.dll.",
@@ -10280,7 +10286,10 @@
       "playAnyway": "Play anyway",
       "fix": "Fix",
       "open": "Open Kiln Doctor",
-      "gone": "Kiln Doctor finds nothing to fix there now."
+      "gone": "Kiln Doctor finds nothing to fix there now.",
+      "noteOpen": "Nothing was changed. Open Kiln Doctor shows what to do. Play anyway starts the game as it is.",
+      "deckOpen": "Open Kiln Doctor shows what to do in the desktop view. Nothing changes here.",
+      "remember": "After Play anyway, Kiln doesn't ask about this again until it changes. Kiln Doctor still lists it."
     },
     "restore": {
       "sub": "For when another mod loader left its game data in the game folder and every EML mod fails.",
