@@ -55,6 +55,19 @@ internal static unsafe class VisualsCaps
         {
             ServiceCaps.LowerOff(Colors, CapabilityReason.ServiceOlder, "kiln.visuals is older than v2: no colour overrides");
         }
+        if (CharacterEditorNative.T == null)
+        {
+            ServiceCaps.LowerFeatures(CharacterEditorNative.ServiceName,
+                CharacterEditor.Capability,
+                CharacterEditor.NativeTabsCapability,
+                CharacterEditor.PreviewCapability);
+        }
+        else
+        {
+            ServiceCaps.TakeBackOff(CharacterEditor.Capability);
+            ServiceCaps.TakeBackOff(CharacterEditor.NativeTabsCapability);
+            ServiceCaps.TakeBackOff(CharacterEditor.PreviewCapability);
+        }
         if (here && VisualsNative.TAttach == null && CreatureAttachments.OfflineList == null)
         {
             const string older = "kiln.visuals is older than creature attachments (0.2.0-dev.33.3)";

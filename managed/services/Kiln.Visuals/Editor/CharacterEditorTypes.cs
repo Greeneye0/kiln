@@ -58,15 +58,25 @@ public enum CharacterEditorCamera
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public enum CharacterEditorTabIcon
 {
+    /// <summary>Body / preset tab icon.</summary>
     Body = 0,
+    /// <summary>Skin colour tab icon.</summary>
     Skin = 1,
+    /// <summary>Hairstyle tab icon.</summary>
     Hair = 2,
+    /// <summary>Hair colour tab icon.</summary>
     HairColor = 3,
+    /// <summary>Beard style tab icon.</summary>
     Beard = 4,
+    /// <summary>Beard colour tab icon.</summary>
     BeardColor = 5,
+    /// <summary>Eye colour tab icon.</summary>
     Eyes = 6,
+    /// <summary>Eyebrow colour tab icon.</summary>
     EyeBrows = 7,
+    /// <summary>Voice pack tab icon.</summary>
     Voice = 8,
+    /// <summary>Name tab icon.</summary>
     Name = 9,
 }
 
@@ -144,6 +154,7 @@ public sealed class EditorImage
         return hash == 0 ? 1ul : hash;
     }
 
+    /// <summary>Returns <see cref="DisplayName"/>.</summary>
     public override string ToString() => DisplayName;
 }
 

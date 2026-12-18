@@ -35,61 +35,72 @@ public static class CharacterEditor
     public const string PreviewCapability = "ui.character_editor.preview";
 
     /// <summary>True on a game client when character editor lifecycle hooks are active.</summary>
+    [AnyThread, CapabilityGuard(Capability)]
     public static bool Available => CharacterEditorRuntime.IsAvailable();
 
     /// <summary>True on a game client when mods can add native tabs inside the creator and barber.</summary>
+    [AnyThread, CapabilityGuard(NativeTabsCapability)]
     public static bool NativeTabsAvailable => CharacterEditorRuntime.IsNativeTabsAvailable();
 
     /// <summary>True on a game client when 3D draft preview overrides are active.</summary>
+    [AnyThread, CapabilityGuard(PreviewCapability)]
     public static bool PreviewAvailable => CharacterEditorRuntime.IsPreviewAvailable();
 
     /// <summary>True while either the main-menu character creator or the in-game barber is open on this client.</summary>
+    [AnyThread]
     public static bool IsOpen => CharacterEditorRuntime.IsOpen();
 
     /// <summary>Which customization screen is open on this client (<see cref="CharacterEditorMode.None"/> when closed).</summary>
+    [AnyThread]
     public static CharacterEditorMode CurrentMode => CharacterEditorRuntime.CurrentMode();
 
     /// <summary>The new character's identity while the main-menu character creator is open, or
     /// <see cref="CharacterKey.None"/> otherwise.</summary>
+    [AnyThread]
     public static CharacterKey CurrentCharacter => CharacterEditorRuntime.CurrentCharacter();
 
     /// <summary>The current draft name while the main-menu character creator is open, or empty otherwise.</summary>
+    [AnyThread]
     public static string CurrentName => CharacterEditorRuntime.CurrentName();
 
     /// <summary>The current draft <see cref="CharacterLook"/> (including any staged non-vanilla look overlay) while an
     /// editor is open, or null when closed.</summary>
+    [AnyThread]
     public static CharacterLook? CurrentLook => CharacterEditorRuntime.CurrentLook();
 
     /// <summary>Registers or updates a native customization tab owned by the calling mod. Disposing the returned handle
     /// removes the tab; tabs are also removed automatically when the mod unloads.</summary>
     /// <param name="tab">The tab definition and its rows.</param>
     /// <returns>A handle whose disposal removes this tab registration.</returns>
-    [RequiresCapability(NativeTabsCapability)]
+    [ClientOnly, AnyThread, RequiresCapability(NativeTabsCapability)]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDisposable SetTab(EditorTab tab) => CharacterEditorRuntime.SetTab(tab, Assembly.GetCallingAssembly());
 
     /// <summary>Removes the calling mod's tab with the given <paramref name="tabId"/>, if present.</summary>
+    [ClientOnly, AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void RemoveTab(string tabId) => CharacterEditorRuntime.RemoveTab(tabId, Assembly.GetCallingAssembly());
 
     /// <summary>Removes every native tab owned by the calling mod.</summary>
+    [ClientOnly, AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearTabs() => CharacterEditorRuntime.ClearTabs(Assembly.GetCallingAssembly());
 
     /// <summary>Previews a full <see cref="CharacterLook"/> on the creator/barber 3D model without modifying the saved
     /// draft. Pass null to clear the calling mod's editor preview. Clears automatically when the editor closes.</summary>
-    [RequiresCapability(PreviewCapability)]
+    [ClientOnly, AnyThread, RequiresCapability(PreviewCapability)]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetPreview(CharacterLook? look) => CharacterEditorRuntime.SetPreview(look, Assembly.GetCallingAssembly());
 
     /// <summary>Previews a body-slot override (<see cref="VisualSlot.Skin"/>, <see cref="VisualSlot.EyeBrows"/>,
     /// <see cref="VisualSlot.Eyes"/>, <see cref="VisualSlot.Hair"/>, or <see cref="VisualSlot.Beard"/>) on the
     /// creator/barber 3D model without modifying the saved draft. Clears automatically when the editor closes.</summary>
-    [RequiresCapability(PreviewCapability)]
+    [ClientOnly, AnyThread, RequiresCapability(PreviewCapability)]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetPreview(VisualOverride entry) => CharacterEditorRuntime.SetPreview(entry, Assembly.GetCallingAssembly());
 
     /// <summary>Clears every 3D draft preview override owned by the calling mod.</summary>
+    [ClientOnly, AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearPreview() => CharacterEditorRuntime.ClearPreview(Assembly.GetCallingAssembly());
 
@@ -97,6 +108,6 @@ public static class CharacterEditor
     /// customization draft so vanilla clients and saves remain valid; non-vanilla fields (such as mod hairstyles or beards)
     /// are staged in Kiln's look overlay and written to the character's carried sidecar on Creator finish (or applied via
     /// <see cref="Appearance.Set"/> on Barber apply when hosting).</summary>
-    [RequiresCapability(Capability)]
+    [ClientOnly, AnyThread, RequiresCapability(Capability)]
     public static void SetDraft(CharacterLook look) => CharacterEditorRuntime.SetDraft(look);
 }

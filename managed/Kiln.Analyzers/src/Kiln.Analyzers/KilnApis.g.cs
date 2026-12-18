@@ -1291,6 +1291,9 @@ internal static partial class KilnApis
         "P:Kiln.Build.TransactionsAvailable=build.transactions,kiln.build", // [CapabilityGuard("build.transactions")]; via Kiln.Build.Available
         "P:Kiln.BuildCursor.Available=client.build_cursor", // [CapabilityGuard("client.build_cursor")]
         "P:Kiln.BuildingInput.Available=client.building_input,kiln.client", // BuildingInputNative.Members != null: Services.Get("kiln.client"); Is("client.building_input")
+        "P:Kiln.CharacterEditor.Available=ui.character_editor", // [CapabilityGuard("ui.character_editor")]
+        "P:Kiln.CharacterEditor.NativeTabsAvailable=ui.character_editor.native", // [CapabilityGuard("ui.character_editor.native")]
+        "P:Kiln.CharacterEditor.PreviewAvailable=ui.character_editor.preview", // [CapabilityGuard("ui.character_editor.preview")]
         "P:Kiln.Chat.Available=kiln.chat", // T != null: Services.Get("kiln.chat")
         "P:Kiln.Client.Available=kiln.client", // T != null: Services.Get("kiln.client")
         "P:Kiln.Client.IsClientThread=kiln.client", // T != null: Services.Get("kiln.client")
