@@ -50,7 +50,10 @@ fn every_framework_keeps_its_mod_icon_through_the_library() {
     put(&named, "kiln.mod.json", br#"{ "id": "named", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "icon": "icons/named.png" }"#);
     put(&named, "M.dll", b"named");
     put(&named, "icons/named.png", &png(1));
+    put(&named, "launcher-icon.png", &png(10));
+    assert_eq!(mod_icons::read("kiln", &named), Some(png(1)));
     let conv = src.join("conv");
+    put(&conv, "launcher-icon.png", b"invalid");
     put(&conv, "kiln.mod.json", br#"{ "id": "conv", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll" }"#);
     put(&conv, "M.dll", b"conv");
     put(&conv, "mod-icon.png", &png(2));
@@ -85,7 +88,7 @@ fn every_framework_keeps_its_mod_icon_through_the_library() {
     let dirs = DataDirs::at(t.0.join("data"));
     let r = library::import(&dirs, &[named, conv, bare, emf, eml, sf, ge, set, sl], &mut NoProgress).unwrap();
     for (kind, id, tag) in [
-        (ModKind::Kiln, "named", Some(1)),
+        (ModKind::Kiln, "named", Some(10)),
         (ModKind::Kiln, "conv", Some(2)),
         (ModKind::Kiln, "bare", None),
         (ModKind::Emf, "beast", Some(3)),

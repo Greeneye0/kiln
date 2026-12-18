@@ -18,6 +18,17 @@ pub async fn found_scan(game_id: String, profile_id: String) -> Result<FoundRepo
     blocking(move || found::scan_ids(&dirs()?, &crate::state::game(&game_id)?, &profile_id)).await
 }
 
+/// A single batch per loadout, keyed by FoundMod.path. The client supplies no filesystem paths.
+#[tauri::command]
+pub async fn found_icons(game_id: String, profile_id: String) -> Result<std::collections::BTreeMap<String, String>, Error> {
+    blocking(move || {
+        let dirs = dirs()?;
+        let profile = kiln_manage::profile::get(&dirs, &profile_id)?;
+        let icons = found::launcher_icons(&dirs, &crate::state::game(&game_id)?, &profile);
+        Ok(icons.into_iter().map(|(path, png)| (path, format!("data:image/png;base64,{}", super::library::base64(&png)))).collect())
+    }).await
+}
+
 /// Where each mod of `profile_id` is installed in the game (kiln_manage::mod_folder): the folder "Open folder" opens, and
 /// the kinds that get "Open game folder". Stat calls only; a mod with no folder in the game is listed without one.
 #[tauri::command]

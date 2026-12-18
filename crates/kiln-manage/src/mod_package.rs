@@ -440,7 +440,8 @@ pub fn stage(path: &Path, parent: &Path) -> Result<crate::library::TempDir> {
     let file = filename(&parsed.id);
     crate::bundle::safe_rel_path(&file)?;
     if crate::modpack::pack::windows_device(&file) { return Err(Error::invalid("package id is a reserved file name")); }
-    for name in parsed.icon.as_deref().into_iter().filter(|n| *n != crate::mod_icons::CONVENTION).chain(Some(crate::mod_icons::CONVENTION)) {
+    let icons = [crate::mod_icons::CONVENTION, crate::mod_icons::LAUNCHER_ICON];
+    for name in parsed.icon.as_deref().into_iter().filter(|n| !icons.contains(n)).chain(icons) {
         if let Ok(mut entry) = zip.by_name(name) {
             if entry.size() > crate::mod_icons::MAX_BYTES || entry.is_dir() { continue; }
             let target = tmp.path().join(name);

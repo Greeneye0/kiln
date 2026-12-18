@@ -94,7 +94,10 @@ fn package_updates_replace_the_profile_copy_and_preserve_settings_and_data() {
     let icon = include_bytes!("../../../launcher/src/assets/mod-icons/default-other.png");
     for version in ["1.2.3", "1.2.4"] {
         let manifest = String::from_utf8(MANIFEST.to_vec()).unwrap().replace("1.2.3", version);
-        zip(&package, &[("kiln.mod.json", manifest.as_bytes()), ("Mod.dll", version.as_bytes()), ("icons/mod.png", icon)]);
+        let custom = include_bytes!("../../../launcher/src/assets/mod-icons/default-kiln.png");
+        let mut files = vec![("kiln.mod.json", manifest.as_bytes()), ("Mod.dll", version.as_bytes()), ("icons/mod.png", icon.as_slice())];
+        if version == "1.2.4" { files.push(("launcher-icon.png", custom)); }
+        zip(&package, &files);
         let r = quick::add_with(&d, &install, &[package.clone()], false, &mut NoProgress).unwrap();
         assert!(r.applied);
         let f = profile::read_game_profile(&g).unwrap().unwrap();
@@ -105,7 +108,7 @@ fn package_updates_replace_the_profile_copy_and_preserve_settings_and_data() {
         let p = profile::get(&d, &f.id).unwrap();
         let m = &p.mods.kiln[0];
         let reference = library::LibraryRef { kind: kiln_manage::manifest::ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
-        assert_eq!(library::icon_of(&d, &reference).unwrap().unwrap(), icon);
+        assert_eq!(library::icon_of(&d, &reference).unwrap().unwrap(), if version == "1.2.4" { custom.as_slice() } else { icon.as_slice() });
         assert_eq!(m.hash, reference.hash); // profile selections remain storage refs
         assert_eq!(f.mods.kiln[0].hash, library::record(&d, &reference).unwrap().content_hash);
         let direct = profile::render(&d, &p, &install, PathMode::Native).unwrap();

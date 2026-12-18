@@ -532,7 +532,7 @@ export default function Mods() {
 function DeckModIcon({ row }: { row: ModRow }) {
   return (
     <span className={"k-mod-switch deck-nl-mod-switch" + (row.found ? " found" : row.on ? " on" : " off")} aria-hidden="true">
-      <ModIcon kind={row.kind ?? row.found?.kind ?? null} entry={iconRef(row.kind, row.lib, row.entry)} />
+      <ModIcon kind={row.kind ?? row.found?.kind ?? null} entry={iconRef(row.kind, row.lib, row.entry)} folderIcon={row.folderIcon} />
       {!row.found && <span className="k-mod-switch-mark" aria-hidden="true" />}
     </span>
   );

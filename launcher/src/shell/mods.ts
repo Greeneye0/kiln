@@ -41,6 +41,7 @@ export interface ModRow {
   lib: LibraryEntry | null;
   /** A mod in the game folder that the launcher did not place. */
   found: FoundMod | null;
+  folderIcon?: string;
   note: ModNote | null;
   /** On, and it will not run in this game: why, in a few words (the count's exceptions). */
   wontRun: string | null;
@@ -83,6 +84,7 @@ export interface ModInputs {
   preview: ResolvePreview | null;
   /** found_scan of the loaded profile. */
   found: FoundMod[];
+  foundIcons?: Record<string, string>;
   /** launch_state: the last start's mods.json and native.json. */
   launch: BootState | null;
   /** Folders the last activation left in the game folder (Activation.retained). */
@@ -599,7 +601,7 @@ export function buildRows(x: ModInputs): ModRow[] {
     const last = f.kind === "emf" && f.state === "loads" ? emfLast.get(`found:${lower(f.path)}`) : null;
     const note = last && (f.version == null || emfVersion(f.version) === emfVersion(last.version)) ? limitedNote(last.reason) : foundNote(f);
     const row: ModRow = {
-      key: `found:${f.path}`, kind: f.kind, id: f.id ?? f.name, name: f.name, version: f.version, on: false, entry: null, lib: null, found: f,
+      key: `found:${f.path}`, kind: f.kind, id: f.id ?? f.name, name: f.name, version: f.version, on: false, entry: null, lib: null, found: f, folderIcon: x.foundIcons?.[f.path],
       note, wontRun: null, withWorld: false, staysOff: false, changed: null, age: age ? ageNote(age, x.age?.game ?? null) : null,
     };
     if (f.kind === "kiln" && f.id && folders.get(f.id) === 1) addLibraryReport(row, libraries.get(`dropin/${f.id}`), librariesLive);

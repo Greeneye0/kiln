@@ -648,3 +648,24 @@ fn doctor_reports_no_false_issue_for_helper_only_folders_but_still_flags_real_un
         .unwrap_or_else(|| panic!("expected unlisted-mods for nested mod wrapper: {with_nested:#?}"));
     assert!(unlisted_nested.text.contains("linux"), "{}", unlisted_nested.text);
 }
+
+#[test]
+fn launcher_art_follows_the_scanned_folder_without_importing_it() {
+    let t = tmp("launcher-icons");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0, Platform::Proton);
+    let profile = blank_profile(&[]);
+    let shared = include_bytes!("../../../launcher/src/assets/mod-icons/default-other.png");
+    let custom = include_bytes!("../../../launcher/src/assets/mod-icons/default-kiln.png");
+    put(&g.path, "greeneye/map/mod.json", br#"{"id":"map","name":"Map","version":"1.0.0","dll":"map.dll","side":"client","api":2}"#);
+    put(&g.path, "greeneye/map/map.dll", &build_test_dll(&["GreeneyeModStart"], b""));
+    put(&g.path, "greeneye/map/mod-icon.png", shared);
+    let icons = || found::launcher_icons(&dirs, &g, &profile);
+    assert_eq!(icons()["greeneye/map"], shared);
+    put(&g.path, "greeneye/map/launcher-icon.png", custom);
+    assert_eq!(icons()["greeneye/map"], custom);
+    put(&g.path, "greeneye/map/launcher-icon.png", b"bad");
+    assert_eq!(icons()["greeneye/map"], shared);
+    put(&g.path, "greeneye/map/mod-icon.png", b"bad");
+    assert!(icons().is_empty());
+}

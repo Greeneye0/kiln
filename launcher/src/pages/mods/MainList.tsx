@@ -1024,7 +1024,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           {isPicked && <Check aria-hidden strokeWidth={3} />}
         </button>
         {r.found ? (
-          <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} /></span>
+          <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} folderIcon={r.folderIcon} /></span>
         ) : (
           // IconSwitch's own button, with the pressed switch itself for its ignite/quench (no look-up by its name)
           <button {...iconSwitchProps({ on: r.on, name: label, disabled: !loaded, title: loaded ? undefined : t("mods.list.loadProfileFirst"), onChange: () => {}, t })}
@@ -1035,7 +1035,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               switchFx(e.currentTarget, on);
               if (on) noteModsLit(1);
             }}>
-            <ModIcon kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} />
+            <ModIcon kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} folderIcon={r.folderIcon} />
             <span className="k-mod-switch-mark" aria-hidden />
           </button>
         )}

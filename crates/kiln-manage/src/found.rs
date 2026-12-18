@@ -799,6 +799,24 @@ pub fn scan_ids(dirs: &DataDirs, install: &GameInstall, profile_id: &str) -> Res
     Ok(scan(dirs, install, &p))
 }
 
+/// Read only paths from a fresh scan. Keep image data out of the regularly polled scan report
+/// and bound the combined PNG payload even when a game has hundreds of mods.
+pub fn launcher_icons(dirs: &DataDirs, install: &GameInstall, profile: &Profile) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let mut remaining = 16 * 1024 * 1024usize;
+    let mut icons = std::collections::BTreeMap::new();
+    for m in scan(dirs, install, profile).mods {
+        let Some(kind) = m.kind else { continue };
+        let folder = install.path.join(&m.path);
+        if !folder.is_dir() { continue; }
+        if let Some(png) = crate::mod_icons::read_launcher(kind.as_str(), &folder) {
+            if png.len() > remaining { break; }
+            remaining -= png.len();
+            icons.insert(m.path, png);
+        }
+    }
+    icons
+}
+
 // ---- add ----
 
 /// The found entry's host path; refuses a path that is not one [`scan`] lists now.

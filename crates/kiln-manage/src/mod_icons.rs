@@ -28,6 +28,8 @@ use std::path::{Path, PathBuf};
 
 /// The file name of a mod's icon in every framework: `mod-icon.png` at the root of the mod's folder.
 pub const CONVENTION: &str = "mod-icon.png";
+/// Optional launcher-only art. The in-game Mods and Settings pages still share the regular icon.
+pub const LAUNCHER_ICON: &str = "launcher-icon.png";
 
 /// The icon's side in px (DESIGN: a 256 x 256 sRGB PNG with straight alpha).
 pub const SIZE: u32 = 256;
@@ -190,12 +192,17 @@ pub fn read(kind: &str, folder: &Path) -> Option<Vec<u8>> {
     read_file(kind, folder).map(|(_, b)| b)
 }
 
+/// A launcher override has the same size and PNG limits as the shared icon.
+pub fn read_launcher(kind: &str, folder: &Path) -> Option<Vec<u8>> {
+    readable(&folder.join(LAUNCHER_ICON)).or_else(|| read(kind, folder))
+}
+
 // Package metadata lives beside the ZIP in a Library wrapper. Its manifest and display copies are not a folder mod.
 pub(crate) fn read_package_mirror(folder: &Path) -> Option<Vec<u8>> {
     let plain = |file: &Path| crate::engine_mods::refuse_symlink_path(folder, file).is_ok();
     if !plain(folder) { return None; }
     let declared = plain(&folder.join(crate::manifest::KILN_MANIFEST)).then(|| declared_path("kiln", folder)).flatten();
-    declared.as_deref().into_iter().chain([CONVENTION]).map(|name| folder.join(name))
+    std::iter::once(LAUNCHER_ICON).chain(declared.as_deref()).chain([CONVENTION]).map(|name| folder.join(name))
         .filter(|file| plain(file)).find_map(|file| readable(&file))
 }
 

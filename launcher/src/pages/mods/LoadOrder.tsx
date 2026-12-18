@@ -228,7 +228,7 @@ export default function LoadOrder() {
     return (
       <li key={r.key} className={"k-mod k-order-mod" + (r.on ? " on" : "")} data-kind={r.kind ?? undefined}>
         <span className="k-order-n" aria-hidden>{num ?? ""}</span>
-        {r.found ? <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} /></span>
+        {r.found ? <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} folderIcon={r.folderIcon} /></span>
           : <IconSwitch kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} on={r.on} name={label} onChange={(v) => mods.toggle(r, v)} />}
         <span className="k-mod-text">
           <span className="k-mod-name" title={duplicateKind ? label : r.id}>

@@ -302,6 +302,7 @@ pub const NAMES: &[&str] = &[
     "foreign_clash_ack_clear",
     "mod_age",
     "found_scan",
+    "found_icons",
     "found_add",
     "mod_folders",
     "doctor_scan",

@@ -500,7 +500,7 @@ export default function Home() {
                             onClick={() => (r.found ? nav("/deck/mods") : mods.toggle(r, !r.on))}
                           >
                             <span className={"k-mod-switch deck-d6-medal" + (r.found ? " found" : r.on ? " on" : " off")} aria-hidden="true">
-                              <ModIcon kind={r.kind ?? r.found?.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} />
+                              <ModIcon kind={r.kind ?? r.found?.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} folderIcon={r.folderIcon} />
                               {!r.found && <span className="k-mod-switch-mark" />}
                             </span>
                             <span className="deck-d6-row-main">
@@ -672,7 +672,7 @@ function DeckHomeModDetailDialog({ row, title, updateStatus, nexusEnabled, canTo
       </>}>
       <div className="deck-nl-details-head">
         <span className={"k-mod-switch deck-d6-medal" + (row.found ? " found" : row.on ? " on" : " off")} aria-hidden="true">
-          <ModIcon kind={row.kind ?? row.found?.kind ?? null} entry={iconRef(row.kind, row.lib, row.entry)} />
+          <ModIcon kind={row.kind ?? row.found?.kind ?? null} entry={iconRef(row.kind, row.lib, row.entry)} folderIcon={row.folderIcon} />
           {!row.found && <span className="k-mod-switch-mark" />}
         </span>
         <div className="deck-nl-details-meta">

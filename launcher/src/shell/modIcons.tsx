@@ -40,8 +40,8 @@ export function iconRef(kind: ModKind | null, lib: LibraryEntry | null, entry: P
 }
 
 /** The picture of a mod row: its Library entry's own icon once read, else its engine's emblem (also while it is read, and
- *  for a mod in the game folder or a profile entry whose files are gone). */
-export function ModIcon({ kind, entry }: { kind: ModKind | null; entry: LibraryRef | null }) {
+ *  for a profile entry whose files are gone). */
+export function ModIcon({ kind, entry, folderIcon }: { kind: ModKind | null; entry: LibraryRef | null; folderIcon?: string }) {
   const own = useQuery({
     queryKey: ["library_icon", entry?.kind, entry?.id, entry?.version, entry?.hash],
     queryFn: () => api.libraryIcon(entry!),
@@ -49,8 +49,9 @@ export function ModIcon({ kind, entry }: { kind: ModKind | null; entry: LibraryR
     staleTime: Infinity,
     retry: false,
   });
-  const src = own.data ?? EMBLEMS[emblemOf(kind)];
-  return <img className="k-mod-icon" src={src} alt="" aria-hidden draggable={false} data-default={own.data ? undefined : emblemOf(kind)} />;
+  const icon = entry ? own.data : folderIcon;
+  const src = icon ?? EMBLEMS[emblemOf(kind)];
+  return <img className="k-mod-icon" src={src} alt="" aria-hidden draggable={false} data-default={icon ? undefined : emblemOf(kind)} />;
 }
 
 /** The attributes of a mod's icon as its on/off switch (IconSwitch): a switch named by the mod, "Turn off {name}" or "Turn
