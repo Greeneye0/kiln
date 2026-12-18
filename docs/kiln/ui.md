@@ -287,7 +287,9 @@ player put it (GitHub issue 146). The same units as `UiWindowOptions.Position` a
   Kiln's Settings (the button shows only while something is remembered, and asks first). Every remembering screen and
   window of the mod, open or closed, goes back to its options on the next frame it draws (a window without `Position`:
   the viewport's centre), and is not remembered again until the player moves or resizes it (an `AutoResize` window: moves
-  it), so the cleared place does not come straight back.
+  it), so the cleared place does not come straight back. A window without `Position` that stays closed until the game
+  restarts opens where imgui.ini last had it, and is remembered there again; give a remembering window a `Position` to
+  have it come back to a place of yours.
 
 Grimoire (F3) opening beside Better Spells (Shift+F3) when both are loaded:
 ```csharp
