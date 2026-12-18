@@ -347,3 +347,60 @@ fn a_partial_registry_read_is_neither_clean_nor_authority_to_change_a_subset() {
         assert_eq!(r.writes, 0);
     }
 }
+
+#[test]
+fn appcompat_layer_covers_shroudforge_launcher_and_server_with_undo_and_allowlist() {
+    let sf = r"C:\Program Files (x86)\Steam\steamapps\common\Enshrouded\shroudforge\shroudforge.exe";
+    let srv = r"C:\Program Files (x86)\Steam\steamapps\common\Enshrouded\enshrouded_server.exe";
+    let launcher = r"C:\Users\player\AppData\Local\Kiln Launcher\kiln-launcher.exe";
+    let other_game = r"D:\Other\Enshrouded\shroudforge\shroudforge.exe";
+    let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+
+    let mut r = Fake::default();
+    r.put(LAYERS, sf, RegData::Sz("~ HIGHDPIAWARE RUNASADMIN".into()));
+    r.put(LAYERS, launcher, RegData::Other { kind: 1, bytes: utf16("~ RUNASHIGHEST") });
+    r.put(LAYERS, srv, RegData::Sz("$ ~ ELEVATECREATEPROCESS".into()));
+    r.put(LAYERS, other_game, RegData::Sz("~ RUNASADMIN".into()));
+    r.put(LAYERS, r"C:\Windows\notepad.exe", RegData::Sz("~ RUNASADMIN".into()));
+    let original = r.keys.clone();
+
+    let s = scan(&r, EXE, &Choices::default()).unwrap();
+    assert_eq!(ids(&s), ["appcompat-layer"]);
+    let f = &s.findings[0];
+    assert_eq!(f.entries.len(), 3, "game dir's shroudforge, server, and launcher; never other game copy or notepad");
+    assert_eq!(f.args["programs"], "enshrouded_server.exe, shroudforge.exe, kiln-launcher.exe");
+    assert_eq!(f.args["flags"], "ELEVATECREATEPROCESS, RUNASADMIN, RUNASHIGHEST");
+    assert!(f.title.contains("shroudforge.exe"), "{}", f.title);
+
+    // Apply + Undo round-trips every entry including NUL-less REG_SZ Other
+    let (exit, why, id) = apply(&mut r, "appcompat-layer");
+    assert_eq!(exit, Exit::Done, "{why}");
+    assert_eq!(r.value(LAYERS, sf).unwrap(), Some(RegData::Sz("~ HIGHDPIAWARE".into())));
+    assert_eq!(r.value(LAYERS, launcher).unwrap(), None);
+    assert_eq!(r.value(LAYERS, srv).unwrap(), None);
+    assert_eq!(r.value(LAYERS, other_game).unwrap(), Some(RegData::Sz("~ RUNASADMIN".into())), "other copy untouched");
+    assert!(scan(&r, EXE, &Choices::default()).unwrap().findings.is_empty());
+
+    assert_eq!(run_plan(&undo_plan(&r, &id), &mut r, NOW).0, Exit::Done);
+    assert_eq!(r.keys, original, "exact original bytes (including NUL-less Other) restored");
+
+    // Allowlist guard checks
+    assert!(allowed(LAYERS, sf, None));
+    assert!(allowed(LAYERS, launcher, None));
+    assert!(allowed(LAYERS, srv, None));
+    assert!(!allowed(LAYERS, r"C:\Other\shroudforge.exe", None), "must be inside shroudforge\\");
+    assert!(!allowed(LAYERS, r"\\server\share\kiln-launcher.exe", None), "no UNC");
+
+    // Server exe scan checks appcompat-layer without erroring on client-only IFEO actions
+    let mut rs = Fake::default();
+    rs.put(LAYERS, srv, RegData::Sz("~ RUNASADMIN".into()));
+    let ss = scan(&rs, srv, &Choices::default()).unwrap();
+    assert_eq!(ids(&ss), ["appcompat-layer"]);
+    let f = &ss.findings[0];
+    let req = request_id();
+    let plan = plan_for(&ss, "appcompat-layer", &f.token, srv, &req).unwrap();
+    assert_eq!(run_plan(&plan.to_bytes(), &mut rs, NOW).0, Exit::Done);
+    assert_eq!(rs.value(LAYERS, srv).unwrap(), None);
+    assert_eq!(run_plan(&undo_plan(&rs, &req), &mut rs, NOW).0, Exit::Done);
+    assert_eq!(rs.value(LAYERS, srv).unwrap(), Some(RegData::Sz("~ RUNASADMIN".into())));
+}

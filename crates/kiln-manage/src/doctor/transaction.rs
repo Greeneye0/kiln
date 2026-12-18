@@ -49,6 +49,8 @@ struct Backup {
     chain: Option<(String, String)>,
     // Only R2 has live chain targets. R3 requires them to be absent, including at Undo.
     targets: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    registry: Vec<compat::RegistryBackup>,
 }
 
 impl Backup {
@@ -77,7 +79,7 @@ impl Backup {
     }
 
     fn load(install: &GameInstall, rec: &RepairRecord) -> Result<Self> {
-        if !matches!(rec.action.as_str(), "chain-off" | "set-aside-loader")
+        if !matches!(rec.action.as_str(), "chain-off" | "set-aside-loader" | "compat-layers")
             || rec.id.len() > 96 || !rec.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         {
             return Err(changed());
@@ -105,7 +107,12 @@ fn lines(rec: &RepairRecord) -> Vec<String> {
     rec.changes.iter().filter(|c| c.op == ChangeOp::SwitchOff).filter_map(|c| c.line.clone()).collect()
 }
 
-fn prepare(input: &ScanInput<'_>, rec: &mut RepairRecord, token: &str) -> Result<Backup> {
+fn prepare(
+    input: &ScanInput<'_>,
+    compat_regs: Option<&CompatRegistries<'_>>,
+    rec: &mut RepairRecord,
+    token: &str,
+) -> Result<Backup> {
     let install = input.install;
     let game = &install.path;
     let mut data = Backup { nonce: crate::hash::hex(&crate::util::random_bytes::<16>()?), ..Default::default() };
@@ -130,6 +137,24 @@ fn prepare(input: &ScanInput<'_>, rec: &mut RepairRecord, token: &str) -> Result
         }
         "chain-off" if !entries.is_empty() => {
             rec.summary = "Switched off missing files in kiln/chain.ini.".into();
+        }
+        "compat-layers" => {
+            let Some(regs) = compat_regs else {
+                return Err(refused("Windows compatibility settings can only be changed on Windows."));
+            };
+            let current = compat::read_entries(regs.hkcu, install, regs.launcher)?;
+            if current.is_empty() || for_game(install, &compat::plan_token(&current)) != token {
+                return Err(changed());
+            }
+            rec.summary = "Cleared Windows compatibility settings for this account.".into();
+            data.registry = current
+                .into_iter()
+                .map(|e| compat::RegistryBackup {
+                    name: e.name,
+                    before: e.before,
+                    after: e.after,
+                })
+                .collect();
         }
         _ => return Err(refused("This repair is unavailable.")),
     }
@@ -231,7 +256,28 @@ pub(super) fn move_new(from: &Path, to: &Path) -> Result<()> {
 
 /// All paths are derived from the validated id and known proxy slots. Every error after
 /// the first move, including a failed history commit, goes through the same unwind.
-fn apply(install: &GameInstall, rec: &RepairRecord, data: &Backup, undo: bool, commit: impl FnOnce() -> Result<()>) -> Result<()> {
+fn apply(
+    install: &GameInstall,
+    compat_regs: Option<&mut CompatRegistriesMut<'_>>,
+    rec: &RepairRecord,
+    data: &Backup,
+    undo: bool,
+    commit: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    if rec.action == "compat-layers" {
+        if !rec.files.is_empty() || data.chain.is_some() {
+            return Err(changed());
+        }
+        let Some(regs) = compat_regs else {
+            return Err(refused("Windows compatibility settings can only be changed on Windows."));
+        };
+        compat::validate_backup(install, regs.launcher, &data.registry)?;
+        idle(install)?;
+        return compat::apply_registry(regs.hkcu, &rec.id, &data.registry, undo, commit);
+    }
+    if !data.registry.is_empty() {
+        return Err(changed());
+    }
     let game = &install.path;
     check_chain(game, rec, data, undo)?;
     for m in &rec.files {
@@ -280,16 +326,29 @@ fn apply(install: &GameInstall, rec: &RepairRecord, data: &Backup, undo: bool, c
 #[cfg(test)]
 pub(super) fn check_unwind(install: &GameInstall, rec: &RepairRecord) {
     let data = Backup::load(install, rec).unwrap();
-    let e = apply(install, rec, &data, true, || Err(Error::new(ErrorCode::Io, "history unavailable"))).unwrap_err();
+    let e = apply(install, None, rec, &data, true, || Err(Error::new(ErrorCode::Io, "history unavailable"))).unwrap_err();
     assert_eq!(e.message, "history unavailable");
 }
 
 /// Run the previewed repair under the same lock as Play.
 pub fn repair(input: &ScanInput<'_>, id: &str, token: &str, by: By, open: &dyn Fn(&str) -> Result<()>) -> Result<RepairRecord> {
+    repair_with_compat(input, None, id, token, by, open)
+}
+
+/// Run the previewed repair under the same lock as Play, with optional Windows compatibility-layer registry access.
+pub fn repair_with_compat(
+    input: &ScanInput<'_>,
+    mut compat_regs: Option<&mut CompatRegistriesMut<'_>>,
+    id: &str,
+    token: &str,
+    by: By,
+    open: &dyn Fn(&str) -> Result<()>,
+) -> Result<RepairRecord> {
     let install = input.install;
     let game = &install.path;
     let _lock = lock(install)?;
-    let finding = find(input, id).ok_or_else(|| Error::not_found("This problem is no longer present. Check again."))?;
+    let finding = find_with_compat(input, compat_regs.as_ref().map(|c| c.as_ref()).as_ref(), id)
+        .ok_or_else(|| Error::not_found("This problem is no longer present. Check again."))?;
     let fix = finding.fix.ok_or_else(|| refused("There is no repair for this problem."))?;
     if fix.kind != FixKind::Doctor {
         return Err(refused(format!("Use {} for this repair.", kind_words(fix.kind))));
@@ -318,9 +377,9 @@ pub fn repair(input: &ScanInput<'_>, id: &str, token: &str, by: By, open: &dyn F
             push_history(game, rec.clone())?;
             open(&format!("steam://validate/{}", install.app_id))
         } else {
-            let data = prepare(input, &mut rec, token)?;
+            let data = prepare(input, compat_regs.as_ref().map(|c| c.as_ref()).as_ref(), &mut rec, token)?;
             data.store(game, &rec)?;
-            apply(install, &rec, &data, false, || push_history(game, rec.clone()))
+            apply(install, compat_regs.as_deref_mut(), &rec, &data, false, || push_history(game, rec.clone()))
         }
     })();
     if let Err(e) = result {
@@ -343,6 +402,16 @@ pub fn repair(input: &ScanInput<'_>, id: &str, token: &str, by: By, open: &dyn F
 
 /// Restore the confirmed snapshot only while the game, backups and chain targets still agree.
 pub fn undo(install: &GameInstall, record_id: &str, by: By) -> Result<RepairRecord> {
+    undo_with_compat(install, None, record_id, by)
+}
+
+/// Restore the confirmed snapshot, with optional Windows HKCU registry access for `compat-layers` repairs.
+pub fn undo_with_compat(
+    install: &GameInstall,
+    mut compat_regs: Option<&mut CompatRegistriesMut<'_>>,
+    record_id: &str,
+    by: By,
+) -> Result<RepairRecord> {
     let game = &install.path;
     let _lock = lock(install)?;
     let rec = read_history(game)?.records.into_iter().find(|r| r.id == record_id)
@@ -355,7 +424,7 @@ pub fn undo(install: &GameInstall, record_id: &str, by: By) -> Result<RepairReco
     out.state = RecordState::Undone;
     out.undone_at = Some(crate::util::now_rfc3339());
     out.summary = format!("{} Undone via {}.", rec.summary, by.word());
-    apply(install, &rec, &data, true, || replace_record(game, &out, RecordState::Done))?;
+    apply(install, compat_regs.as_deref_mut(), &rec, &data, true, || replace_record(game, &out, RecordState::Done))?;
     Ok(out)
 }
 

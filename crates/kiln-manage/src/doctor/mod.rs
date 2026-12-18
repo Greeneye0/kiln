@@ -20,13 +20,20 @@
 //!   `[chain]` lines off in `kiln/chain.ini`. Undo puts both back.
 //! - `chain-off` ([`Check::ChainMissing`]): `kiln/chain.ini` names a DLL that is gone. Switches those lines off.
 //!   Undo puts the text back.
+//! - `compat-layers` ([`Check::CompatLayers`]): Windows compatibility layers (`RUNASADMIN`, `RUNASHIGHEST`,
+//!   `ELEVATECREATEPROCESS`, and older Windows compatibility modes) set for this account (`HKCU\...\AppCompatFlags\Layers`)
+//!   on the game's exes, `shroudforge\shroudforge.exe`, or the launcher. Removes only those Kiln-relevant layers from the
+//!   player's own HKCU values (display/other flags stay), with backup and Undo. All-users (`HKLM`) values need
+//!   administrator rights and are never modified here: Doctor reports them with manual steps and points to Windows settings
+//!   ([`admin`], behind Windows' own UAC prompt).
 //!
 //! Every repair holds the game's lock ([`crate::state::lock_game`]) and refuses while the game runs or Steam changes its
 //! files. What ran is kept in `kiln/doctor/history.json` (newest first, at most [`HISTORY_MAX`]), which the support
 //! report summarizes. Nothing here needs administrator rights, and nothing lowers a protection (no antivirus, Windows
-//! security or UAC setting is read or written).
+//! security or UAC setting is read or written; `compat-layers` only edits the player's own HKCU compatibility layers).
 
 pub mod admin;
+pub mod compat;
 pub mod depot;
 mod libraries;
 pub mod quick;
@@ -35,7 +42,8 @@ mod mixed;
 mod stale_backup;
 mod transaction;
 pub mod voxel_store;
-pub use transaction::{repair, undo};
+pub use compat::{CompatRegistries, CompatRegistriesMut};
+pub use transaction::{repair, repair_with_compat, undo, undo_with_compat};
 use transaction::read_history;
 #[cfg(test)]
 mod tests;
@@ -94,6 +102,8 @@ pub enum Check {
     RuntimeInLibrary,
     /// Dynamic Solid VoxelStore expansion or worlds exceeding vanilla's building-memory envelope (0.2.0-dev.33.10+).
     VoxelStore,
+    /// Windows compatibility layers (RUNASADMIN, RUNASHIGHEST, ELEVATECREATEPROCESS, older OS modes) in HKCU/HKLM (0.2.0-dev.33.18).
+    CompatLayers,
 }
 
 /// Who carries a fix out.
@@ -128,6 +138,8 @@ pub enum ChangeOp {
     SteamVerify,
     /// Kiln's installer runs (`path`: the game folder; `to`: the version).
     Install,
+    /// A per-user Windows registry value changes or is removed (`path`: value name; `line`: old text; `to`: new text or None).
+    RegistryValue,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -255,10 +267,13 @@ pub struct RepairRecord {
 }
 
 impl RepairRecord {
-    /// Undo is possible: a Doctor repair that changed files and was not undone.
+    /// Undo is possible: a Doctor repair that changed files, chain.ini, or HKCU compatibility layers and was not undone.
     pub fn can_undo(&self) -> bool {
-        self.state == RecordState::Done && matches!(self.action.as_str(), "set-aside-loader" | "chain-off")
-            && (!self.files.is_empty() || self.changes.iter().any(|c| c.op == ChangeOp::SwitchOff))
+        self.state == RecordState::Done
+            && ((matches!(self.action.as_str(), "set-aside-loader" | "chain-off")
+                && (!self.files.is_empty() || self.changes.iter().any(|c| c.op == ChangeOp::SwitchOff)))
+                || (self.action == "compat-layers"
+                    && self.changes.iter().any(|c| c.op == ChangeOp::RegistryValue)))
     }
 }
 
@@ -326,6 +341,11 @@ pub(crate) fn cook_finding(install: &GameInstall, file: &crate::profile::Profile
 
 /// Checks the game. Reads only.
 pub fn scan(input: &ScanInput<'_>) -> Scan {
+    scan_with_compat(input, None)
+}
+
+/// Checks the game, also checking Windows `AppCompatFlags\Layers` when `compat` is supplied. Reads only.
+pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<'_>>) -> Scan {
     let install = input.install;
     let game = install.path.as_path();
     let process = crate::proc::find_game(install);
@@ -403,6 +423,7 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
     if install.platform == Platform::Windows && input.steam_prefers_system32 == Some(true) {
         findings.push(steam_system32_finding());
     }
+    findings.extend(compat::check(install, compat, &mut skipped));
     findings.extend(voxel_store::check(input, &mut skipped));
     let history = read_history(game);
     let history_problem = history.as_ref().err().map(|_| "Kiln Doctor could not read its repair history. It will leave your files alone.".to_string());
@@ -445,7 +466,12 @@ pub fn scan(input: &ScanInput<'_>) -> Scan {
 
 /// The finding `id` of a fresh check (None: not found now).
 pub fn find(input: &ScanInput<'_>, id: &str) -> Option<DoctorFinding> {
-    scan(input).findings.into_iter().find(|f| f.id == id)
+    find_with_compat(input, None, id)
+}
+
+/// The finding `id` of a fresh check with optional Windows compatibility-layer registries (None: not found now).
+pub fn find_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<'_>>, id: &str) -> Option<DoctorFinding> {
+    scan_with_compat(input, compat).findings.into_iter().find(|f| f.id == id)
 }
 
 fn steam_state(install: &GameInstall) -> Result<bool> {
@@ -1228,8 +1254,13 @@ fn check_kiln_files(
         ("Some Kiln files are missing and others have changed.".into(),
          format!("{} missing and {} changed. Repair reinstalls Kiln {version} and backs up the files it replaces.", missing.len(), changed.len()))
     } else if !missing.is_empty() {
+        let why = if st.dinput8_recycled_by_shroudforge {
+            "ShroudForge's Updater moved dinput8.dll to its recycle bin."
+        } else {
+            "An antivirus often removes DLLs like these."
+        };
         (format!("{} of Kiln's files {} missing.", missing.len(), if missing.len() == 1 { "is" } else { "are" }),
-         format!("Missing: {}. An antivirus often removes DLLs like these. Repair installs Kiln {version} again; your mods, profiles and settings stay.",
+         format!("Missing: {}. {why} Repair installs Kiln {version} again; your mods, profiles and settings stay.",
             files.join(", ")))
     } else {
         (format!("{} of Kiln's files {} changed since the install.", changed.len(), if changed.len() == 1 { "was" } else { "were" }),
@@ -2547,6 +2578,7 @@ fn action_words(action: &str) -> &'static str {
         "steam-verify" => "Steam's file check",
         "set-aside-loader" => "Setting the other loader aside",
         "chain-off" => "Switching off the missing chain-load line",
+        "compat-layers" => "Clearing Windows compatibility settings",
         _ => "The repair",
     }
 }
@@ -2565,6 +2597,7 @@ pub(crate) fn report_history(game: &Path) -> Result<(serde_json::Value, Vec<Stri
     for r in read_history(game)?.records {
         let finding = match r.action.as_str() {
             "chain-off" => "chain-missing".to_owned(),
+            "compat-layers" => "compat-layers".to_owned(),
             "steam-verify" | "repair-eml" => "game-data-not-steam".to_owned(),
             "set-aside-loader" => r.finding.strip_prefix("outside-loader-")
                 .and_then(|name| serde_json::from_value::<crate::engines::Engine>(name.into()).ok())
@@ -2611,6 +2644,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::MixedComponents => "review mixed loader components",
                 Check::RuntimeInLibrary => "clean up runtime DLLs in Library",
                 Check::VoxelStore => "check building memory",
+                Check::CompatLayers => "clear Windows compatibility settings",
             };
             format!("{label} ({})", f.id)
         })
