@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.66): part 3 of 4
+# Native ABI rows (mod API 0.2.67): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -424,7 +424,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_station_menus.h `KilnStationMenusApi.drain_applied` @64 `0.2.17` — What the menu hook built or refused since the last call, oldest first: a JSON array of {"definition"...
 
 ## services/kiln_stations.h — service `kiln.stations`
-### KilnStationsApi — 368 bytes
+### KilnStationsApi — 376 bytes
 - kiln_stations.h `KilnStationsApi.status` @8 `0.2.6`
 - kiln_stations.h `KilnStationsApi.base_count` @16 `0.2.6` — The game's bases. base_at: index 0..count-1. base_of: the base the entity stands in (KILN_ERR_NOT_FOUND...
 - kiln_stations.h `KilnStationsApi.base_at` @24 `0.2.6`
@@ -470,6 +470,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_stations.h `KilnStationsApi.respec_sources` @344 `0.2.39` — the skill reset's price data, since 0.2.0-dev.32.11 (respec-apis; header.size tells whether it is here)...
 - kiln_stations.h `KilnStationsApi.set_gem_stock` @352 `0.2.51` — A Kiln client: the server's linked gem-forge stock for the local player while the Shroud Forge is open. on...
 - kiln_stations.h `KilnStationsApi.set_altar_stock` @360 `0.2.51` — A Kiln client: the server's altar-upgrade snapshot for the local player while AltarUpgrade or FlameUpgrade...
+- kiln_stations.h `KilnStationsApi.base_altars` @368 `upcoming` — every altar of a base, since 0.2.0-dev.33.17 (header.size tells whether this is here) ---- All the flame...
 
 ## services/kiln_stations_client.h — service `kiln.stations.client`
 ### KilnStationsClientApi — 32 bytes

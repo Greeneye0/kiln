@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.66): part 4 of 4
+# Native ABI rows (mod API 0.2.67): part 4 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -164,12 +164,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
 
 ## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
-### KilnUiBlocksApi — 48 bytes
+### KilnUiBlocksApi — 56 bytes
 - kiln_ui_blocks.h `KilnUiBlocksApi.begin_tab_item_ex` @8 `0.2.17`
 - kiln_ui_blocks.h `KilnUiBlocksApi.set_next_item_open` @16 `0.2.17`
 - kiln_ui_blocks.h `KilnUiBlocksApi.item_state` @24 `0.2.17`
 - kiln_ui_blocks.h `KilnUiBlocksApi.input_text_ex` @32 `0.2.17`
 - kiln_ui_blocks.h `KilnUiBlocksApi.input_flags` @40 `0.2.30` — appended in 0.2.0-dev.31.33 (header.size >= 48)
+- kiln_ui_blocks.h `KilnUiBlocksApi.button_ex` @48 `upcoming` — appended in 0.2.0-dev.33.17 (header.size >= 56)
 
 ## services/kiln_ui_chest.h — service `kiln.ui.chest`
 ### KilnUiChestApi — 24 bytes

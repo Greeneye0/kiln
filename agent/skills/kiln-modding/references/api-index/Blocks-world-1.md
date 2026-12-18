@@ -3,6 +3,7 @@
 ## BaseAltar `0.2.6` — One flame altar of a base: its entity (this session) and its own id (the GUID the game keeps in the save with the altar; it never changes).
 - `BaseAltar()`
 - `BaseAltar(EntityId Entity, BaseId Id)`
+- `DisplayName { get; } -> string` `upcoming` — The altar's name, never null or empty: the name a player gave it with the Rename button (read when asked, on the...
 - `Entity { get; init; } -> EntityId` — The altar's entity this session.
 - `Id { get; init; } -> BaseId` — The altar's own id: the GUID the game keeps in the save.
 
@@ -38,13 +39,14 @@ enum: NotInBase, Owner, Member, Unowned, NotMember, NoGroupRight, GroupRightUnkn
 
 ## BaseInfo `0.2.6` — One of the game's bases as its crafting code sees it: the union of overlapping flame-altar zones, with the crafting-stock containers the game lists for it (the Magic...
 - `BaseInfo(BaseId Id, int Index, IReadOnlyList<BaseAltar> Altars, WorldPosition Min, WorldPosition Max, int StorageCount, int WaterCount, int ZoneCount, int StationCount)`
-- `Altars { get; init; } -> IReadOnlyList<BaseAltar>` — The flame altars whose zones make the base (more than one when their zones overlap), each with its own id: keep...
+- `Altars { get; init; } -> IReadOnlyList<BaseAltar>` — Every flame altar whose zone is part of the base (more than one when their zones overlap), each with its own id...
+- `DisplayName { get; } -> string` `upcoming` — What players call the base, never null or empty: `BaseInfo.Name` when a player named its first altar, else a name...
 - `Id { get; init; } -> BaseId` — The base's id (see `BaseId`).
 - `InBox(WorldPosition p) -> bool` — Whether `p` lies in the base's box (the game also checks the altar zones inside it: `Bases.At` answers exactly).
 - `Index { get; init; } -> int` — The game's record index this session (0..15): it changes when the bases are rebuilt.
 - `Max { get; init; } -> WorldPosition` — The opposite corner.
 - `Min { get; init; } -> WorldPosition` — The corner of the base's box with the smallest coordinates.
-- `Name { get; } -> string?` — The name a player gave the base's (first) flame altar; null when none.
+- `Name { get; } -> string?` — The name a player gave the base's first flame altar (the one whose id is the base's, since 0.2.0-dev.33.17); null...
 - `StationCount { get; init; } -> int` — Production stations standing in the base (as of the last scan).
 - `StorageCount { get; init; } -> int` — Crafting-stock containers the game lists for the base now.
 - `WaterCount { get; init; } -> int` — Water sources holding water.
