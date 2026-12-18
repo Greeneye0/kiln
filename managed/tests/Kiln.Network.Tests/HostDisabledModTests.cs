@@ -757,6 +757,27 @@ public sealed class HostDisabledModTests : IDisposable
     }
 
     [Fact]
+    public void Client_only_mod_that_does_not_state_clients_is_not_one_players_need()
+    {
+        // 0.2.0-dev.33.17 (a hosted world advertised a side: client data pack, fine-difficulty-sliders, as one players need): a
+        // side: client mod that does not state clients changes its own player's game only, so it is never in Required or
+        // KilnClientMods, hosted or dedicated; one that states clients: "mod" stays in Required (the test below), and a side:
+        // both mod's default still counts.
+        WriteMod(id: "fine-sliders", version: "0.1.0", side: "client", clients: null, name: "Fine Sliders");
+        WriteMod(id: "hud-only", version: "2.0.0", side: "client", clients: "mod", name: "HUD Only");
+        WriteMod(id: "shared-default", version: "1.0.0", side: "both", clients: null, name: "Shared Default");
+        foreach (var side in new[] { ManifestSide.Client, ManifestSide.Server })
+        {
+            using var mods = StartManager(side);
+            RefreshAndSettle();
+            Assert.DoesNotContain(NetAdvertise.Required, r => r.Id == "fine-sliders");
+            Assert.DoesNotContain("fine-sliders", NetAdvertise.KilnClientMods);
+            Assert.Contains(NetAdvertise.Required, r => r.Id == "hud-only");
+            Assert.Contains(NetAdvertise.Required, r => r.Id == "shared-default");
+        }
+    }
+
+    [Fact]
     public void Dedicated_server_and_hosted_client_only_mods_and_partial_fault_disable()
     {
         // 1. Dedicated server with a client-only (side: client, clients: mod) mod and a side: both, clients: mod mod:

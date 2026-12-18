@@ -329,7 +329,7 @@ internal static partial class NetAdvertise
             if (declared is "kiln" or "mod") kilnClient.Add(m.Id);
             // CountsStatedClient: only currently loaded side: both mods are advertised in the Kiln-client handshake.
             if (m.State == ModState.Loaded && declared == "mod" && m.Side == ModSide.Both) statedMod.Add(m.Id);
-            if (ClientsOf(manifest, "server") == "mod")
+            if (PlayersNeed(manifest))
                 candidates.Add(new Candidate("kiln", m.Id, m.Version, m.Name, m.Directory));
         }
         var nativeRoot = Path.Combine(kilnRoot, "native");
@@ -475,6 +475,29 @@ internal static partial class NetAdvertise
         catch (Exception)
         {
             return null;
+        }
+    }
+
+    /// <summary>Whether players need this Kiln mod on their game (required[], the server's modpack): its <c>clients</c> is
+    /// <c>mod</c>, stated or by default, except a <c>side: client</c> mod that does not state <c>clients</c>: it changes this
+    /// player's own game only (a world settings menu's steps, a HUD of its own), so joining players never need it, on a
+    /// hosted world or a dedicated server. One that players should get says <c>clients: "mod"</c> out loud. Since
+    /// 0.2.0-dev.33.17 (a hosted world advertised a <c>side: client</c> data pack). kiln-manage's
+    /// <c>KilnManifest::players_clients</c> is the same rule (the launcher's server modpack).</summary>
+    internal static bool PlayersNeed(string manifest)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(manifest), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            if (root.TryGetProperty("clients", out var c) && c.ValueKind == JsonValueKind.String) return c.GetString() == "mod";
+            var side = root.TryGetProperty("side", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : "server";
+            return side is not ("server" or "client");  // the default from side (ClientsOf): mod, but not for a side: client mod
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 

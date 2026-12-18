@@ -758,7 +758,8 @@ A server tells joining players what they need and where to get it; the launcher 
 (docs/kiln/launcher/modpacks.md). Nothing here downloads anything.
 
 **What players need** (`Network.Advertised.Required`): every loaded, temporarily fault-disabled, or server-skipped client-side mod in `Mods.All` with a folder whose manifest says
-`clients: "mod"` (default from `side`: `server` -> none, else mod), not switched off with `.disabled`, not failed, unloaded, pending, or skipped for profile/package reasons (transient faults keep stable vanilla-client protection and modpack advertisement intact while the handshake's stated-mod check follows loaded mods only); plus
+`clients: "mod"` (default from `side`: `server` -> none, `both` -> mod; a `side: client` mod only when it states `clients: "mod"`
+itself, since 0.2.0-dev.33.17: it changes its own player's game only), not switched off with `.disabled`, not failed, unloaded, pending, or skipped for profile/package reasons (transient faults keep stable vanilla-client protection and modpack advertisement intact while the handshake's stated-mod check follows loaded mods only); plus
 `kiln/native/<id>/native.json` folders with `clients: "mod"` (default from side: client -> mod). Each one with the kdh1
 of its folder (`DirHash`, the C# port of `schema/fixtures/dirhash/dirhash.py`; NFC through the OS's
 `NormalizeString` because the host runs with invariant globalization). A Kiln mod is advertised by its identity
