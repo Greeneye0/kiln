@@ -751,13 +751,43 @@ internal static class AppearanceRuntime
             DrawLocked(p, s);
         }
         var look = overlay is { } o ? o.Over(game) : game;
-        // canceling a join keeps the look the character came with
-        if (RaiseChanging(p, LookChangeSource.Join, null, look, null) is { Canceled: false } ev && ev.Look != look &&
-            Write(p, key, bytes, game, ev.Look, out var edited))
+        // A mod's content in the game's bytes (a Kiln client's creator and barber list mods' hairstyles and beards; older Kiln
+        // kept a barber's pick there): its unlock rule first (a refused one becomes the base the bytes keep for it), then the
+        // split (the overlay takes it, the bytes its base), so players without Kiln never get a mod's id.
+        var wanted = JoinUnlocked(p, game, overlay, look);
+        var write = wanted != look || HoldsModContent(game);
+        if (RaiseChanging(p, LookChangeSource.Join, null, wanted, null) is { } ev)
         {
-            look = edited;
+            // canceling a join keeps the look the character came with (a mod's content in it still moves to the overlay)
+            if (ev.Canceled) wanted = look;
+            else if (ev.Look != wanted)
+            {
+                wanted = ev.Look;
+                write = true;
+            }
         }
+        if (write && Write(p, key, bytes, game, wanted, out var edited)) look = edited;
         Changed(p, LookChangeSource.Join, null, look);
+    }
+
+    /// <summary><paramref name="look"/> with each mod content the joining character's game bytes name (the carried overlay's
+    /// fields are Kiln's: a mod or an earlier pick put them there) that its <see cref="LookUnlock"/> refuses the player
+    /// replaced by the base the bytes keep for it.</summary>
+    private static CharacterLook JoinUnlocked(EntityId p, CharacterLook game, LookOverlayValue? overlay, CharacterLook look)
+    {
+        if (!HoldsModContent(game)) return look;
+        var (b, _) = Split(look, game);
+        var o = overlay ?? new LookOverlayValue();
+        const string what = "a joining character's look";
+        if (o.Preset == 0 && Refuses(p, ModLooks.Preset(game.Preset.Value)?.Unlock, what)) look = look with { Preset = b.Preset };
+        if (o.Hair == 0 && Refuses(p, ModLooks.Style(game.Hair.Value)?.Unlock, what)) look = look with { Hair = b.Hair };
+        if (o.Beard == 0 && Refuses(p, ModLooks.Style(game.Beard.Value)?.Unlock, what)) look = look with { Beard = b.Beard };
+        if (o.HairColor == 0 && Refuses(p, ModLooks.Color(game.HairColor.Value)?.Unlock, what)) look = look with { HairColor = b.HairColor };
+        if (o.BeardColor == 0 && Refuses(p, ModLooks.Color(game.BeardColor.Value)?.Unlock, what)) look = look with { BeardColor = b.BeardColor };
+        if (o.Skin == 0 && Refuses(p, ModLooks.Color(game.Skin.Value)?.Unlock, what)) look = look with { Skin = b.Skin };
+        if (o.EyeBrows == 0 && Refuses(p, ModLooks.Color(game.EyeBrows.Value)?.Unlock, what)) look = look with { EyeBrows = b.EyeBrows };
+        if (o.Eyes == 0 && Refuses(p, ModLooks.Color(game.Eyes.Value)?.Unlock, what)) look = look with { Eyes = b.Eyes };
+        return look;
     }
 
     /// <summary>The player's carried overlay arrived (or changed) after the look: a Join change from the overlay Kiln held to
@@ -885,5 +915,13 @@ internal static class AppearanceRuntime
             _host.Log(LogLevel.Info, $"player {p.Value}: a barber pick was put back ({rule.DisplayName})");
             return true;
         }
+    }
+
+    /// <summary>True (and logged) when <paramref name="rule"/> refuses the player <paramref name="what"/>.</summary>
+    private static bool Refuses(EntityId p, LookUnlock? rule, string what)
+    {
+        if (rule is null || rule.Allows(p)) return false;
+        _host.Log(LogLevel.Info, $"player {p.Value}: {what} had a mod's look the player may not pick; it gets its base ({rule.DisplayName})");
+        return true;
     }
 }

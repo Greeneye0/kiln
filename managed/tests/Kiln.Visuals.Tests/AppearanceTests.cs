@@ -621,6 +621,42 @@ public sealed class AppearanceTests : IDisposable
     }
 
     [Fact]
+    public void A_join_moves_a_mod_hairstyle_in_the_game_bytes_into_the_overlay()
+    {
+        // a Kiln client's creator lists mods' hairstyles: a character can come in with one in the game's bytes
+        ModLooksTests.RegisterRaces();
+        Spawn(P, ModLooksTests.GamePreset.Look with { Hair = new(ModLooksTests.Braid) });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(ModLooksTests.BraidBase, _host.GameLook(P.Value).Hair);   // players without Kiln get the base
+        Assert.Equal(ModLooksTests.Braid, _host.Store[Key].Hair);
+        Assert.Equal(new LookItemRef(ModLooksTests.Braid), Assert.Single(_changed).Look.Hair);
+        Assert.Equal(new LookItemRef(ModLooksTests.Braid), Appearance.Of(P)!.Hair);
+
+        // the split's own write is not a barber change
+        _changed.Clear();
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changed);
+    }
+
+    [Fact]
+    public void A_join_with_a_mod_hairstyle_its_unlock_rule_refuses_gets_the_base_and_a_carried_one_stays()
+    {
+        ModLooksTests.RegisterRaces(LookUnlock.ModOnly);
+        Spawn(P, ModLooksTests.GamePreset.Look with { Hair = new(ModLooksTests.Braid) });
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(ModLooksTests.BraidBase, _host.GameLook(P.Value).Hair);
+        Assert.False(_host.Store.ContainsKey(Key));
+        Assert.Equal(ModLooksTests.BraidBase, Appearance.Of(P)!.Hair);
+        Assert.Contains(_host.Logs, l => l.Contains("(Mods only)", StringComparison.Ordinal));
+
+        // the carried overlay is Kiln's (a mod gave it): the rule doesn't take it back at a later join
+        AppearanceRuntime.Reset(_host);
+        _host.Store[Key] = new LookOverlayValue { Hair = ModLooksTests.Braid };
+        AppearanceRuntime.Pump(2);
+        Assert.Equal(new LookItemRef(ModLooksTests.Braid), Appearance.Of(P)!.Hair);
+    }
+
+    [Fact]
     public void Mod_looks_registering_or_going_away_redraws_the_characters_that_carry_them()
     {
         _host.Store[Key] = new LookOverlayValue { HairColor = ModLooksTests.Ash };
