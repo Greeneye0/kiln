@@ -5157,6 +5157,7 @@
     "manageEmpty": "当前没有标记为正常的模组组合。",
     "clearAll": "全部重新显示",
     "pairItem": "{a} + {b}",
+    "cleanHot": "清除旧的 .hot 模组组合 ({count})",
     "engineTitle": "交给其引擎处理",
     "engineHint": "据作者说明，运行这些模组的引擎会让它们协同工作。它们修改的是同一段游戏代码的不同部分，因此 Kiln 不会发出警告。如果它们修改相同的字节，Kiln 仍会警告。"
   },

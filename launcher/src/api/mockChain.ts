@@ -85,10 +85,12 @@ function view(p: Profile, library: LibraryEntry[]): ChainView {
  *  Chests patch bytes Zoom Out looks for (foreign_clashes; the Mods page's warning). `?clash=engine` (kiln#343): instead,
  *  two Greeneye mods from the player's own greeneye/ folders, Air Time (a hot-reload shadow copy) and Town Portals,
  *  patched one function without a byte in common, and both mod.json files say `"kilnSharedFunctions": "engine"`: no
- *  warning, the pair is left to Greeneye. `?clash=both`: both at once. Without it: none. */
+ *  warning, the pair is left to Greeneye. `?clash=both`: both at once. `?clash=legacy` (kiln#346): the engine pair, with
+ *  the pair a launcher before 0.2.0-dev.33.15 marked OK by its shadow copies' paths and an unrelated version-pinned
+ *  pair marked OK. Without it: none. */
 const CLASH_PARAM = typeof location !== "undefined" ? new URLSearchParams(location.search).get("clash") : null;
-const CLASH_SEED = CLASH_PARAM !== null && CLASH_PARAM !== "engine";
-const ENGINE_CLASH_SEED = CLASH_PARAM === "engine" || CLASH_PARAM === "both";
+const CLASH_SEED = CLASH_PARAM !== null && CLASH_PARAM !== "engine" && CLASH_PARAM !== "legacy";
+const ENGINE_CLASH_SEED = CLASH_PARAM === "engine" || CLASH_PARAM === "both" || CLASH_PARAM === "legacy";
 
 function normalizeMockPair(
   aId: string,
@@ -161,6 +163,13 @@ function modAge(library: LibraryEntry[]): ModAgeView {
 
 export function chainMockHandlers({ profiles, library, reject }: Deps): Record<string, Handler> {
   const ackedByProfile = new Map<string, AcknowledgedClash[]>();
+  if (CLASH_PARAM === "legacy") {
+    const hot = (id: string) => `dll:greeneye/${id}/.hot/${id}.46808.1.dll`;
+    for (const pid of profiles.keys()) ackedByProfile.set(pid, [
+      normalizeMockPair(hot("air-time"), "", hot("town-portals"), "", reject),
+      normalizeMockPair("greeneye:other", "1.2", "greeneye:another", "2.0", reject),
+    ]);
+  }
   const get = (id: unknown) => profiles.get(String(id ?? "")) ?? reject("not_found", "No such profile.");
   return {
     chain_view: (a) => view(get(a.profileId), library),

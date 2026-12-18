@@ -4769,6 +4769,7 @@
     "manageEmpty": "No hay pares marcados como correctos actualmente.",
     "clearAll": "Mostrar todos de nuevo",
     "pairItem": "{a} + {b}",
+    "cleanHot": "Quitar pares .hot antiguos ({count})",
     "engineTitle": "Dejados a su motor",
     "engineHint": "Según sus autores, el motor que ejecuta estos mods hace que funcionen juntos. Cambian partes distintas del mismo código del juego, así que Kiln no avisa. Si cambian los mismos bytes, Kiln sigue avisando."
   },

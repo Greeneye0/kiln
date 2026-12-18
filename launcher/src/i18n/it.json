@@ -5966,6 +5966,7 @@
     "manageEmpty": "Nessuna coppia è attualmente segnata come OK.",
     "clearAll": "Mostra tutto di nuovo",
     "pairItem": "{a} + {b}",
+    "cleanHot": "Rimuovi le vecchie coppie .hot ({count})",
     "engineTitle": "Lasciati al loro motore",
     "engineHint": "Secondo i loro autori, il motore che esegue queste mod le fa funzionare insieme. Modificano parti diverse dello stesso codice di gioco, quindi Kiln non avvisa. Kiln avvisa comunque se modificano gli stessi byte."
   },

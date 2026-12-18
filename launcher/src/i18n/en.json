@@ -6204,6 +6204,7 @@
     "manageEmpty": "No pairs are currently marked OK.",
     "clearAll": "Show all again",
     "pairItem": "{a} + {b}",
+    "cleanHot": "Remove old .hot pairs ({count})",
     "engineTitle": "Left to their engine",
     "engineHint": "Their authors say the engine that runs these mods keeps them working together. They change different parts of the same game code, so Kiln does not warn. It still warns if they change the same bytes."
   },

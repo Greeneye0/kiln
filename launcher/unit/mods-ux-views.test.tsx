@@ -279,6 +279,33 @@ test("the hidden-warnings dialog lists pairs left to their engine read only, wit
   expect(none).not.toContain("Left to their engine");
 });
 
+// kiln#346: a launcher before 0.2.0-dev.33.15 marked the same Greeneye pair OK by its shadow copies' paths
+test("the hidden-warnings dialog offers the optional old .hot cleanup only for pairs left to their engine, on Desktop and Deck", () => {
+  stubDocAndPortals();
+  const mods = fakeMods([]);
+  const hot = (id: string) => `dll:greeneye/${id}/.hot/${id}.46808.1.dll`;
+  const old = { key: `${hot("air-time")}|${hot("town-portals")}`, aId: hot("air-time"), aVersion: "", bId: hot("town-portals"), bVersion: "" };
+  const pinned = { key: "greeneye:zoom-out|shroudforge:building-tools", aId: "greeneye:zoom-out", aVersion: "1.0.0", bId: "shroudforge:building-tools", bVersion: "0.35.3" };
+  const render = (data: ForeignClashes, deck: boolean) => renderToStaticMarkup(
+    <QueryClientProvider client={setupQc(data)}>
+      <AcknowledgedClashesModal open onClose={() => {}} game={game} mods={mods} deck={deck} />
+    </QueryClientProvider>,
+  );
+  for (const deck of [false, true]) {
+    const id = deck ? 'data-deck-id="foreign-clash-clean-hot"' : 'data-testid="foreign-clash-clean-hot"';
+    const html = render(engineData([old, pinned]), deck);
+    expect(html).toContain(id);
+    expect(html).toContain("Remove old .hot pairs (1)");
+    // beside it, as before: each pair's Show again, Show all again, and the pair left to Greeneye
+    expect(html).toContain(deck ? 'data-deck-id="foreign-clash-clear-all"' : 'data-testid="foreign-clash-clear-all"');
+    expect(html).toContain(engineSentence);
+    // nothing to clean: no button
+    expect(render(engineData([pinned]), deck)).not.toContain("foreign-clash-clean-hot");
+    // the old pair without the pair left to its engine: nothing proves it redundant, no button
+    expect(render({ ...engineData([old]), engineManaged: [] }, deck)).not.toContain("foreign-clash-clean-hot");
+  }
+});
+
 test("Deck Mods screen counts pairs left to their engine in Hidden clash warnings", () => {
   const html = (data: ForeignClashes) => renderToStaticMarkup(
     <QueryClientProvider client={setupQc(data)}>
