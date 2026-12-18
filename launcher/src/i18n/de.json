@@ -5960,6 +5960,36 @@
     "notYetTitle": "Noch nicht geschrieben. Erscheint nach dem nächsten Start.",
     "olderCut": "… (ältere Zeilen gekürzt)",
     "cantRead": "Nicht lesbar",
+    "health": {
+      "chip": {
+        "one": "Mod-Zustand · {count} Problem beim letzten Start",
+        "other": "Mod-Zustand · {count} Probleme beim letzten Start"
+      },
+      "chipBlocked": {
+        "one": "Mod-Zustand · {count} Mod läuft nicht",
+        "other": "Mod-Zustand · {count} Mods laufen nicht"
+      },
+      "exit": "Mod-Zustand verlassen und das ganze Protokoll zeigen",
+      "showFull": "Ganzes Protokoll zeigen",
+      "doctor": "Kiln Doctor",
+      "label": "Probleme im Mod-Zustand",
+      "times": {
+        "one": "{count}-mal protokolliert",
+        "other": "{count}-mal protokolliert"
+      },
+      "lines": "Die Zeilen dazu in kiln.log",
+      "lineTip": "Zeile {line} von kiln.log",
+      "fromStart": "Aus Kilns Aufzeichnung des letzten Starts: kiln.log hat keine Zeile dazu.",
+      "fromLog": "In kiln.log gezählt.",
+      "fromList": "Aus deiner Mod-Liste: eingeschaltet, läuft in diesem Spiel aber nicht.",
+      "showInMods": "In Mods zeigen",
+      "otherStart": "kiln.log stammt von einem anderen Start, daher zeigt diese Liste nur Kilns Aufzeichnung des letzten Starts.",
+      "truncated": "Einige Zeilen sind hier ausgelassen. Das ganze Protokoll hat jede Zeile.",
+      "emptyTitle": "Keine Probleme beim letzten Start",
+      "emptyHint": "Kilns Aufzeichnung des letzten Starts und seine kiln.log enthalten keine Fehler.",
+      "nativeOther": "native.json stammt von einem anderen Start, daher sind ihre Namen nicht bekannt. Das ganze Protokoll sagt vielleicht mehr.",
+      "moreDetail": "Fehlerzeilen von mehr Arten, als diese Liste aufnimmt. Das ganze Protokoll hat jede Zeile."
+    },
     "crashes": {
       "report": "Bericht",
       "when": "Wann",

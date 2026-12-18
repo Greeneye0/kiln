@@ -1311,11 +1311,57 @@ export interface BootState {
   native: NativeJson | null;
   stale: boolean;
   /** kiln.log's error lines for the run that wrote boot.json (null: kiln.log is another run's or missing). */
-  log?: { errors: number; first: string[] } | null;
+  log?: LogErrors | null;
   /** The mods and DLLs that failed in the run that wrote boot.json (kiln_manage::start_failures; the support report's
    *  "failed at the last start" finding reads the same files). */
   failed?: StartFailure[];
   preferSystem32?: PreferSystem32 | null;
+}
+/** kiln.log's error lines of the run that wrote boot.json (`launch_state.log`). */
+export interface LogErrors {
+  /** `[E ...]` lines since the start (an older runtime's slow-writer line is not one). */
+  errors: number;
+  /** The first few, as written (300 characters at most). */
+  first: string[];
+  /** (0.2.0-dev.33.15, kiln#344) The same lines by what they say (their time and numbers left out: `threw (1x)` and
+   *  `threw (2x)` are one group), in the order each first appeared; at most 64. The counts and `ungrouped` add up to
+   *  `errors`. Absent from an older launcher's answer. */
+  groups?: LogGroup[];
+  /** Error lines past the 64th distinct kind, in no group. */
+  ungrouped?: number;
+}
+/** One kind of error line of kiln.log (`LogErrors.groups`). */
+export interface LogGroup {
+  /** What its lines say without their time and numbers (`launch_health_log` entries carry the same key). */
+  key: string;
+  /** Its first line, as written (300 characters at most). */
+  text: string;
+  /** How many lines say it. */
+  count: number;
+  /** Where its first line is in kiln.log (1-based). */
+  line: number;
+}
+/** `launch_health_log`: the error lines behind Play's Mod Health count (kiln#344). */
+export interface HealthLog {
+  /** kiln.log's errors as `launch_state.log` counts them, from the same read as `entries`. */
+  log: LogErrors;
+  /** The groups' error lines in file order, at most 20 per group. */
+  entries: HealthLogEntry[];
+  /** Some lines were left out: a group's lines past 20, an entry's lines past 40, or lines under entries past 4,000 in
+   *  all. */
+  truncated: boolean;
+}
+/** One error line of kiln.log (`HealthLog.entries`). */
+export interface HealthLogEntry {
+  /** Where it is in kiln.log (1-based). */
+  line: number;
+  /** Its group's key (`LogGroup.key`). */
+  key: string;
+  /** The line as written (300 characters at most). */
+  text: string;
+  /** The lines under it that start no Kiln entry of their own (`[E 12:00:01.250] `, `[W] `: a stack trace, its
+   *  `[0x7ff...]` lines too), at most 40. */
+  more: string[];
 }
 /** One mod or DLL that did not start (`launch_state.failed`). */
 export interface StartFailure {
@@ -3319,6 +3365,8 @@ export const sfiBackendSet = (gameId: GameId, backend: SfBackend | null, revisio
 export const launchPlay = (gameId: GameId, request: LaunchRequest) => oneActivation(gameId, () => call<LaunchResult>("launch_play", { gameId, request }), { play: true });
 export const launchState = (gameId: GameId) => call<BootState>("launch_state", { gameId });
 export const launchPrestart = (gameId: GameId) => call<PreStart | null>("launch_prestart", { gameId });
+/** The error lines behind Mod Health's count (kiln#344): null in the same cases as `launch_state.log`. */
+export const launchHealthLog = (gameId: GameId) => call<HealthLog | null>("launch_health_log", { gameId });
 /** Play was pressed (before the cook): the launcher times the start's own steps from now. */
 export const launchBegin = (gameId: GameId, mode: LaunchMode) => call<void>("launch_begin", { gameId, mode });
 /** What the start is doing now (null: nothing to show). */
@@ -3780,7 +3828,7 @@ export const COMMANDS = [
   "mod_package_files",
   "library_list", "library_detect", "library_icon", "library_import", "library_remove", "library_remove_many", "library_remove_settings", "library_unused", "library_users", "library_lint", "library_take_over", "library_rollback", "library_replace_dll",
   "config_list", "config_read", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans", "config_copy",
-  "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end",
+  "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end", "launch_health_log",
   "logs_list", "logs_read", "logs_follow", "logs_unfollow", "logs_crash_reports",
   "registry_report_read", "registry_pack_level_cap",
   "registry_rollback", "registry_replay_opt_ins", "registry_replay_opt",

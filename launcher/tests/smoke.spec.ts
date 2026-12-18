@@ -418,13 +418,17 @@ test("the loaded profile is chosen in Settings, Profiles", async ({ page }) => {
 });
 
 test("Last boot counts the mods that failed to load and later errors, and opens the logs", async ({ page }) => {
-  await open(page, "/");
-  // the example run: boot.json has no errors, mods.json has a mod that failed, kiln.log two errors after the boot
-  const last = page.getByRole("button", { name: /^Last boot: .*1 mod failed, 2 errors since start\. Open the logs\.$/ });
-  await expect(last).toHaveAttribute("title", /kiln creature brains' threw \(2x\)/);
+  // (kiln#344) the `?modsFailed` run: four mods did not start (launch_state.failed), kiln.log has the Kiln mod's own
+  // "not loaded" line (that mod's, not one more error) and a service tick that threw twice (one kind of error line)
+  await page.goto("/?modsFailed#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  const last = page.getByRole("button", { name: /^Last boot: .*4 mods failed, 1 error since start\. Open the logs\.$/ });
+  await expect(last).toHaveAttribute("title", /kiln creature brains' threw \(1x\).* \(logged 2 times\)/);
   await expect(last).toBeVisible();
   await last.click();
+  // Logs, on Mod Health's issues (the ask leaves the address)
   await expect(page).toHaveURL(/#\/logs$/);
+  await expect(page.getByTestId("mod-health-chip")).toHaveText("Mod Health · 5 issues at the last start");
 });
 
 test("Runtime orders builds of one version and day by when they were built, not by their git id", async ({ page }) => {

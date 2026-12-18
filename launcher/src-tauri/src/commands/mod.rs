@@ -126,6 +126,7 @@ pub const NAMES: &[&str] = &[
     "launch_begin",
     "launch_progress",
     "launch_end",
+    "launch_health_log",
     "logs_list",
     "logs_read",
     "logs_follow",

@@ -202,6 +202,7 @@ pub fn run() {
             commands::launch::launch_begin,
             commands::launch::launch_progress,
             commands::launch::launch_end,
+            commands::launch::launch_health_log,
             commands::logs::logs_list,
             commands::logs::logs_read,
             commands::logs::logs_follow,

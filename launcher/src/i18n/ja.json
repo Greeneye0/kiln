@@ -5844,6 +5844,33 @@
     "notYetTitle": "まだ書き込まれていません。次回の起動後に表示されます。",
     "olderCut": "…（古い行は省略）",
     "cantRead": "読み込めません",
+    "health": {
+      "chip": {
+        "other": "モッドの状態 · 前回の起動で問題 {count} 件"
+      },
+      "chipBlocked": {
+        "other": "モッドの状態 · 動かないモッド {count} 件"
+      },
+      "exit": "モッドの状態を閉じてログ全体を表示",
+      "showFull": "ログ全体を表示",
+      "doctor": "Kiln Doctor",
+      "label": "モッドの状態の問題",
+      "times": {
+        "other": "{count} 回記録"
+      },
+      "lines": "kiln.log の該当行",
+      "lineTip": "kiln.log の {line} 行目",
+      "fromStart": "前回の起動の Kiln の記録より。kiln.log にはこれに関する行がありません。",
+      "fromLog": "kiln.log で数えたもの。",
+      "fromList": "モッド一覧より。オンになっていますが、このゲームでは動きません。",
+      "showInMods": "モッドで表示",
+      "otherStart": "kiln.log は別の起動のものなので、ここには前回の起動の Kiln の記録だけを表示しています。",
+      "truncated": "一部の行はここでは省いています。ログ全体にはすべての行があります。",
+      "emptyTitle": "前回の起動で問題はありません",
+      "emptyHint": "前回の起動の Kiln の記録とその kiln.log にエラーはありません。",
+      "nativeOther": "native.json は別の起動のものなので、名前はわかりません。ログ全体に詳しく出ている場合があります。",
+      "moreDetail": "この一覧で扱える種類を超えたエラー行です。ログ全体にはすべての行があります。"
+    },
     "crashes": {
       "report": "レポート",
       "when": "日時",

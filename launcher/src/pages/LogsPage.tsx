@@ -1,8 +1,11 @@
 // /logs: kiln.log, the game log, proxy.log, the launcher's own launcher.log (kiln#164), mod logs, crash reports, tick
 // stats. A full-height well; Follow, Pause and Filter in the toolbar; the support report (one zip for a bug report)
 // above the tabs. LogsFor is reused by servers (their Logs page) with its own tabs.
+// (kiln#344) `/logs?show=health` (Play's Mod Health, its Last boot, the mods-did-not-start strip): the Kiln tab shows
+// Mod Health's issues with their kiln.log lines (logs/ModHealthView.tsx) until Show full log; a game's logs only.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import * as api from "../api/commands";
 import type { LogFile, LogTarget } from "../api/commands";
 import { qk, useGame, usePoll } from "../api/hooks";
@@ -11,6 +14,7 @@ import { Button, EmptyState, LogView, Page, PageHeader, Select, Skeleton, Table,
 import { TICKS, TickStats } from "./ticks";
 import { EngineStatusList, RestoreVanillaOffer } from "../components/EngineStatus";
 import { SupportReport } from "../components/SupportReport";
+import { ModHealthView } from "./logs/ModHealthView";
 
 export type LogTab = "kiln" | "game" | "proxy" | "launcher" | "mods" | "crash" | "ticks" | "engines";
 function tabLabel(t: TFunction, tab: LogTab): string {
@@ -29,19 +33,35 @@ function tabLabel(t: TFunction, tab: LogTab): string {
 export default function LogsPage() {
   const t = useT();
   const { game } = useGame();
+  const [params, setParams] = useSearchParams();
+  const [health, setHealth] = useState(() => params.get("show") === "health");
+  // a one-shot ask in the address: taken, then dropped from it (as the Mods list's `?show=`), so the same ask made again
+  // is a new address
+  useEffect(() => {
+    if (params.get("show") !== "health") return;
+    setHealth(true);
+    const next = new URLSearchParams(params);
+    next.delete("show");
+    setParams(next, { replace: true });
+  }, [params, setParams]);
   if (!game) return <Page><PageHeader title={t("logs.title")} sub={t("logs.noGame")} /><SupportReport target={null} /></Page>;
-  return <LogsFor target={{ game: game.id }} folder={`${game.path}/kiln/logs`} />;
+  return <LogsFor target={{ game: game.id }} folder={`${game.path}/kiln/logs`}
+    health={health ? { view: <ModHealthView game={game} onExit={() => setHealth(false)} /> } : undefined} />;
 }
 
 /** Logs of a game or a server. `embedded`: inside a layout with its own title (a server); `tabs`: which tabs show. */
 /** `mod`: a mod's id whose log opens first (the server Mods page's "Open its log", 0.2.0-dev.32.25): the Mods tab, its
- *  file (the first whose name has the id). */
-export function LogsFor({ target, folder, embedded, mod, tabs: wanted = ["kiln", "game", "proxy", "launcher", "mods", "crash", "ticks", "engines"] }: { target: LogTarget; folder?: string; embedded?: boolean; mod?: string; tabs?: LogTab[] }) {
+ *  file (the first whose name has the id). `health` (a game's, kiln#344): Mod Health's view in place of kiln.log on the
+ *  Kiln tab, which it opens. */
+export function LogsFor({ target, folder, embedded, mod, health, tabs: wanted = ["kiln", "game", "proxy", "launcher", "mods", "crash", "ticks", "engines"] }: { target: LogTarget; folder?: string; embedded?: boolean; mod?: string; health?: { view: ReactNode }; tabs?: LogTab[] }) {
   const t = useT();
   // Engines: the engine plugins' state files, a game's only (engine_status)
   const tabs = "game" in target ? wanted : wanted.filter((tb) => tb !== "engines");
   const files = useQuery({ queryKey: qk.logs(target), queryFn: () => api.logsList(target), refetchInterval: usePoll(10000) });
-  const [tab, setTab] = useState<LogTab>(mod && tabs.includes("mods") ? "mods" : tabs[0]);
+  const [tab, setTab] = useState<LogTab>(health && tabs.includes("kiln") ? "kiln" : mod && tabs.includes("mods") ? "mods" : tabs[0]);
+  const healthOn = !!health && "game" in target;
+  // asked for while another tab shows: the Kiln tab, where its view is
+  useEffect(() => { if (healthOn && tabs.includes("kiln")) setTab("kiln"); }, [healthOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const [chosen, setChosen] = useState<Partial<Record<LogTab, string>>>({});
   const [filter, setFilter] = useState("");
   const [paused, setPaused] = useState(false);
@@ -73,7 +93,7 @@ export function LogsFor({ target, folder, embedded, mod, tabs: wanted = ["kiln",
             <RestoreVanillaOffer gameId={target.game} />
             <EngineStatusList gameId={target.game} />
           </div>
-        ) : tab === "crash" ? <Crashes target={target} /> : tab === "ticks" ? <TickStats target={target} fill /> : (
+        ) : tab === "crash" ? <Crashes target={target} /> : tab === "ticks" ? <TickStats target={target} fill /> : tab === "kiln" && healthOn ? health!.view : (
           <>
             <div className="k-console-bar">
               {embedded && <span className="k-mono" style={{ color: "var(--k-text-1)" }} title={file?.path}>{file ? file.name.split("/").pop() : t("logs.noFile")}</span>}

@@ -15,7 +15,7 @@ import type {
   SchemaSnapshot, ServerInstance, ServerSpec, ServerStatus, Task, TaskState, StartMode, StartSettings, StartSetup, RunnerInfo, BuildCheck,
 } from "./commands";
 import type { SfBackend, SfBackendCard, SfBackendPreview, SfResolution, SfSetting } from "./commands";
-import type { Preflight, StartWarning, StartFailure } from "./commands";
+import type { Preflight, StartWarning, StartFailure, HealthLog, HealthLogEntry, LogErrors } from "./commands";
 import type { DataRestoreBase, EngineStatus, OpenedFile } from "./commands";
 import type { DoctorFinding, DoctorRecord, DoctorScan } from "./commands";
 import type { DoctorAdminFinding, DoctorAdminUndo, DoctorQuick, DoctorServerCheck, DoctorServerRepair } from "./commands";
@@ -1644,7 +1644,49 @@ const KILN_LOG = [
   "[I] [kiln] boot complete in 96 ms; handing control to the game",
   "[I] [world] client world started",
   "[I] [native] world: hud-tweaks 0.4.0 loaded (1.4 ms)",
+  // (kiln#344) words that are not errors (Mod Health lists none of them), then the example run's two error lines after
+  // its boot (a service tick at the menu, with its stack trace): one issue, logged 2 times
+  "[I 12:01:05.112] [kiln] services: 0 error(s), 2 warning(s)",
+  "[I 12:01:05.300] [ui] game ui: error popup on",
+  "[E 12:01:20.749] [kiln] kiln service tick 'kiln creature brains' threw (1x): System.InvalidOperationException: wrong thread",
+  "   at Kiln.Creatures.Brains.Tick() in Brains.cs:line 88",
+  "[E 12:01:22.073] [kiln] kiln service tick 'kiln creature brains' threw (2x): System.InvalidOperationException: wrong thread",
 ];
+/** `?modsFailed`'s run also logged its Kiln mod's failure (Kiln.Host's line, with its stack trace): that mod's issue in
+ *  Mod Health, not one more (kiln#344). */
+const KILN_LOG_FAILED = [
+  "[E 12:01:02.410] [host] mod xhl-vein-mining 1.0.0 not loaded: mod xhl-vein-mining: OnLoad failed (InvalidOperationException: The XHL gameplay library failed to start (2). See kiln.log. (in OnLoad))",
+  "   at Xhl.Core.Library.Start()",
+];
+/** What an error line says, the same each time (commands/launch.rs group_key): no time, numbers as `#`. */
+function mockGroupKey(line: string): string {
+  const rest = line.startsWith("[") && line.includes("] ") ? line.slice(line.indexOf("] ") + 2) : line;
+  return rest.trimEnd().replace(/(^|[^\p{L}\p{N}_])\d+x(?![\p{L}\p{N}_])/gu, "$1#x")
+    .replace(/(^|[^\p{L}\p{N}_])(?:0x[0-9a-fA-F]+|\d+(?:[.:]\d+)*)(?![\p{L}\p{N}_])/gu, "$1#").slice(0, 300);
+}
+/** kiln.log's error lines as launch_state and launch_health_log count them (commands/launch.rs health_log). */
+function mockHealthLog(lines: string[]): HealthLog {
+  const log: Required<LogErrors> = { errors: 0, first: [], groups: [], ungrouped: 0 };
+  const entries: HealthLogEntry[] = [];
+  let open: HealthLogEntry | null = null;
+  lines.forEach((text, i) => {
+    if (text.startsWith("[E ") && !text.includes("completed before storage became durable (write failed or bounded barrier wait expired)")) {
+      log.errors++;
+      if (log.first.length < 5) log.first.push(text.slice(0, 300));
+      const key = mockGroupKey(text);
+      let g = log.groups.find((x) => x.key === key);
+      if (!g && log.groups.length >= 64) { log.ungrouped++; open = null; return; }
+      if (!g) log.groups.push(g = { key, text: text.slice(0, 300), count: 0, line: i + 1 });
+      g.count++;
+      open = { line: i + 1, key, text: text.slice(0, 300), more: [] };
+      if (entries.filter((e) => e.key === key).length < 20) entries.push(open); else open = null;
+    } else if (/^\[[EWIDT](?:\]| \d)/.test(text)) open = null;
+    else if (open && open.more.length < 40) open.more.push(text.slice(0, 300));
+  });
+  return { log, entries, truncated: false };
+}
+/** The game's kiln.log as the mock's Logs page shows it. */
+const mockKilnLog = () => logFiles["kiln/logs/kiln.log"] ?? [];
 const GAME_LOG = ["Enshrouded 0.8.1.0 (svn 1285611)", "Init renderer: Vulkan", "Loading world 'Test World'", "Player Alder joined", "Autosave done (2.8 MB)"];
 const PROXY_LOG = ["proxy 0.2.0-dev abi 2", "play-once: none", "chain: kiln\\chain\\emf-dinput8.dll loaded", "profile: fps-unlock.dll loaded", "core: kiln-core.dll loaded"];
 const tickStats = Array.from({ length: 40 }, (_, i) => JSON.stringify({
@@ -1653,7 +1695,7 @@ const tickStats = Array.from({ length: 40 }, (_, i) => JSON.stringify({
   pre_ms: { p50: 0.2, p99: 2.1, max: 6 }, post_ms: { p50: 0.02, p99: 0.4, max: 1.2 }, interval_ms: { p50: 16.7, p99: 18.2, max: 25 }, subs: { pre: 14, post: 1 },
 }));
 const logFiles: Record<string, string[]> = {
-  "kiln/logs/kiln.log": KILN_LOG, "kiln/logs/proxy.log": PROXY_LOG, "enshrouded.log": GAME_LOG, "kiln/logs/tick-stats.jsonl": tickStats,
+  "kiln/logs/kiln.log": MODS_FAILED ? [...KILN_LOG.slice(0, 14), ...KILN_LOG_FAILED, ...KILN_LOG.slice(14)] : KILN_LOG, "kiln/logs/proxy.log": PROXY_LOG, "enshrouded.log": GAME_LOG, "kiln/logs/tick-stats.jsonl": tickStats,
   "kiln/logs/mods/new-items.log": ["[I] new-items: 14 items registered", "[I] new-items: loot tables patched"],
   // the launcher's own log (<data>/logs/launcher.log, kiln#164): the Logs page's Launcher tab
   "launcher.log": [
@@ -3089,11 +3131,8 @@ const handlers: Record<string, Handler> = {
     if (buildFeaturesFixture && S(a.gameId) === "client-steam") return { ...buildFeaturesFixture, stale: !!buildFeaturesFixture.stale, mods: null, native: null };
     const boot = bootFor(S(a.gameId));
     const r = live(S(a.gameId));
-    // the example's run logged two errors after its boot (a service tick at the menu); a run started here has none
-    const log = !boot ? null : r ? { errors: 0, first: [] } : { errors: 2, first: [
-      "[E 12:01:20.749] [kiln] kiln service tick 'kiln creature brains' threw (1x): System.InvalidOperationException: wrong thread",
-      "[E 12:01:22.073] [kiln] kiln service tick 'kiln creature brains' threw (2x): System.InvalidOperationException: wrong thread",
-    ] };
+    // the example's run logged errors after its boot (kiln.log's, as the Logs page shows it); a run started here has none
+    const log = !boot ? null : r ? { errors: 0, first: [], groups: [], ungrouped: 0 } : mockHealthLog(mockKilnLog()).log;
     return { stoppedStart: stoppedStarts[S(a.gameId)] ?? null, boot, mods: boot ? (modsExample as unknown as ModsJson) : null, native: boot ? (nativeExample as unknown as NativeJson) : null, stale: !r && !!boot, log,
       failed: boot && MODS_FAILED ? MODS_FAILED_EXAMPLE : [] };
   },
@@ -3101,6 +3140,13 @@ const handlers: Record<string, Handler> = {
   // what kiln-eml does before the game's window exists: only on request (tests: `__kilnMock.setPreStart`), so that a plain
   // start still says "Waiting for Kiln to boot."
   launch_prestart: (a): PreStart | null => (live(S(a.gameId)) ? preStart : null),
+  // Mod Health's lines (kiln#344): the example run's kiln.log, null where launch_state's `log` is null
+  launch_health_log: (a): HealthLog | null => {
+    if (buildFeaturesFixture && S(a.gameId) === "client-steam") return null;
+    const boot = bootFor(S(a.gameId));
+    if (!boot) return null;
+    return live(S(a.gameId)) ? { log: { errors: 0, first: [], groups: [], ungrouped: 0 }, entries: [], truncated: false } : mockHealthLog(mockKilnLog());
+  },
 
   // logs
   logs_list: (a) => {

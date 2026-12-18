@@ -32,6 +32,7 @@ import { applyKey, autoTried, gameBehind, type GameBehind } from "../shell/updat
 import { isDefaultProfile, useMods } from "../shell/useMods";
 import { checkNow, countAvailableUpdates, useModUpdates } from "../shell/modUpdates";
 import { useDoctorAttention } from "../shell/doctorAttention";
+import { healthIssues, issueLine, lastBootText, type HealthIssue, type HealthRow } from "../shell/modHealth";
 import { savesSwap, swapQuestion, swapResult, type SavesSwap } from "../shell/profileSwap";
 import { notifyLibraryChanged } from "../shell/libraryChanged";
 import { notifyActivation } from "../shell/notices";
@@ -253,7 +254,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const starting = ctl.starting;
   const stageAt = !ctl.running ? 0 : !fresh ? 1 : 3;
   // the last boot, running or not: boot.json plus what the same run wrote after it (mods.json, native.json)
-  const problems = bootProblems(state.data);
+  const problems = bootProblems(state.data, mods.rows);
   const lastBoot = boot ? boot.bootMs ? t("play.lastBoot.time", { seconds: (boot.bootMs / 1000).toFixed(1), problems: problems.text }) : t("play.lastBoot.done", { problems: problems.text }) : t("play.lastBoot.notYet");
   const change = useRuntimeChanges((x) => x.last[game.id]);
   // the build date tells two dev builds apart; an update that is ready or failed is said next to it
@@ -347,11 +348,12 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
     ];
 
     const runtimeDotTone = !rt?.installed || kilnNote?.tone === "warn" ? "warn" : kilnNote?.tone === "err" ? "err" : "ok";
-    const blocked = mods.rows.filter((r) => r.on && r.wontRun);
+    // (kiln#344) the issues of the last start, else the mods that will not run (shell/modHealth.ts): the count, and
+    // what Logs' Mod Health view lists
+    const issues = problems.issues;
     const warnings = mods.preview.data?.warnings ?? [];
-    const healthDotTone = blocked.length || problems.count ? "err" : warnings.length || updateCount ? "warn" : "ok";
-    const healthTitle = problems.count ? lastBoot : blocked.length
-      ? blocked.map((r) => `${r.name}: ${r.wontRun}`).join("\n") : warnings.join("\n") || undefined;
+    const healthDotTone = issues.length ? "err" : warnings.length || updateCount ? "warn" : "ok";
+    const healthTitle = problems.count ? lastBoot : issues.length ? issues.map(issueLine).join("\n") : warnings.join("\n") || undefined;
     const profileBlocked = !rt?.installed || starting || ctl.running || loadProfile.isPending;
     const buildView = rt?.installed ? partialMode(fresh ? boot : null, fresh ? state.data?.capabilities : null, s?.build) : null;
     const showBuildAlert = !!buildView && (buildView.state !== "verified" || !!buildView.safeIdle || (buildView.off?.length ?? 0) > 0 || buildView.pending > 0);
@@ -483,10 +485,11 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                       className={"k-d6-stat-inline k-d6-stat-clip" + (healthDotTone === "err" ? " err" : "")}
                       title={healthTitle}
                       aria-label={healthTitle}
-                      // Kiln Doctor found something at its last scan: Mod Health opens it (33.12)
-                      onClick={() => nav(doctorFindings ? "/doctor" : problems.count ? "/logs" : blocked.length || warnings.length ? "/mods/order" : "/conflicts")}
+                      // (kiln#344) its issues open Logs on them (Mod Health's view); without any, what Kiln Doctor found
+                      // at its last scan opens Doctor (33.12)
+                      onClick={() => nav(issues.length ? "/logs?show=health" : doctorFindings ? "/doctor" : warnings.length ? "/mods/order" : "/conflicts")}
                     >
-                      {problems.count || blocked.length ? t("newLook.issuesCount", { count: problems.count || blocked.length })
+                      {issues.length ? t("newLook.issuesCount", { count: issues.length })
                         : warnings.length ? t("newLook.warningsCount", { count: warnings.length })
                         : t("newLook.noIssues")}
                     </button>
@@ -634,7 +637,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
           <div><dt>{t("play.proxyLabel")}</dt><dd>{rt?.proxy ? proxyName(rt.proxy.kind) ?? rt.proxy.kind : "-"}</dd></div>
           <div><dt>{t("play.runsOn")}</dt><dd>{platform(game)}</dd></div>
           <div><dt>{t("play.lastBootLabel")}</dt><dd>{boot && problems.count ? (
-            <button type="button" className="k-link" style={{ color: "var(--k-err)" }} title={problems.detail} aria-label={t("play.lastBootOpen", { text: lastBoot })} onClick={() => nav("/logs")}>{lastBoot}</button>
+            <button type="button" className="k-link" style={{ color: "var(--k-err)" }} title={problems.detail} aria-label={t("play.lastBootOpen", { text: lastBoot })} onClick={() => nav("/logs?show=health")}>{lastBoot}</button>
           ) : <span title={lastBoot}>{lastBoot}</span>}</dd></div>
         </dl>
       </section>
@@ -981,38 +984,13 @@ function kilnLabel(v: string): string {
   return date ? `${base} (${date})` : base;
 }
 
-/** What went wrong in the last boot. boot.json is written when the boot ends, before Kiln.Host loads the mods, so
- *  its `errors` never hold mod failures: those are in mods.json (and native.json for native mods), counted when the
- *  same run wrote them, i.e. the same pid and written after boot.json (Wine reuses pids from run to run). */
-function bootProblems(st: BootState | undefined): { count: number; text: string; detail: string } {
-  const boot = st?.boot;
-  if (!boot) return { count: 0, text: t("play.problems.none"), detail: "" };
-  const since = Date.parse(boot.written) - 2000;
-  const sameRun = (f: { pid: number; written: string } | null | undefined) => !!f && f.pid === boot.pid && Date.parse(f.written) >= since;
-  const errors = [
-    ...(boot.errors ?? []),
-    ...boot.chain.filter((c) => c.status === "failed").map((c) => t("play.problems.didNotLoad", { file: c.path.split(/[\\/]/).pop() })),
-    ...(boot.plugins ?? []).filter((p) => p.status === "failed").map((p) => t("play.problems.plugin", { id: p.id ?? p.file, error: p.error ?? t("play.problems.failed") })),
-  ];
-  const mods = sameRun(st?.mods) ? st!.mods!.mods.filter((m) => m.state === "failed") : [];
-  const natives = sameRun(st?.native) ? st!.native!.mods.filter((m) => m.state === "failed") : [];
-  const nativeCount = natives.length || (boot.native?.failed ?? 0);
-  // kiln.log's error lines of this run (launch_state checks the run) also count what went wrong after the boot:
-  // a service tick that throws at the menu, a mod's later error. Boot errors are logged there too.
-  const logged = st?.log ?? null;
-  const errorCount = logged ? Math.max(logged.errors, errors.length) : errors.length;
-  const parts = [
-    mods.length ? t("play.problems.modsFailed", { count: mods.length }) : "",
-    nativeCount ? t("play.problems.nativeFailed", { count: nativeCount }) : "",
-    errorCount ? logged ? t("play.problems.errorsSinceStart", { count: errorCount }) : t("play.problems.errors", { count: errorCount }) : "",
-  ].filter(Boolean);
-  const detail = [
-    ...mods.map((m) => `${m.name ?? m.id}: ${m.reason ?? t("play.problems.failed")}`),
-    ...natives.map((m) => `${m.id}: ${m.reason ?? t("play.problems.failed")}`),
-    ...(logged?.first.length ? logged.first : errors),
-    ...(logged && logged.errors > logged.first.length ? [t("play.problems.more", { count: logged.errors - logged.first.length })] : []),
-  ].join("\n");
-  return { count: mods.length + nativeCount + errorCount, text: parts.length ? parts.join(", ") : t("play.problems.none"), detail };
+/** What went wrong in the last boot (Classic's Last boot): the last start's issues as Mod Health counts them
+ *  (shell/modHealth.ts: a failed mod and the kiln.log line that says so are one issue, a repeated line is one issue), and
+ *  `issues`, which falls back to the mods that will not run when that start had none (Hearth Dusk's Mod Health). */
+function bootProblems(st: BootState | undefined, rows: readonly HealthRow[]): { count: number; text: string; detail: string; issues: HealthIssue[] } {
+  const issues = healthIssues(st, rows);
+  const start = issues.filter((i) => i.kind !== "blocked");
+  return { count: start.length, text: lastBootText(start, !!st?.log), detail: start.map(issueLine).join("\n"), issues };
 }
 
 function platform(g: GameInstall): string {

@@ -5960,6 +5960,36 @@
     "notYetTitle": "Ainda não escrito. Aparece após o próximo início.",
     "olderCut": "… (linhas antigas cortadas)",
     "cantRead": "Não dá para ler",
+    "health": {
+      "chip": {
+        "one": "Mods · {count} problema no último início",
+        "other": "Mods · {count} problemas no último início"
+      },
+      "chipBlocked": {
+        "one": "Mods · {count} mod que não vai rodar",
+        "other": "Mods · {count} mods que não vão rodar"
+      },
+      "exit": "Sair dos problemas dos mods e mostrar o log completo",
+      "showFull": "Mostrar o log completo",
+      "doctor": "Kiln Doctor",
+      "label": "Problemas dos mods",
+      "times": {
+        "one": "registrado {count} vez",
+        "other": "registrado {count} vezes"
+      },
+      "lines": "As linhas dele no kiln.log",
+      "lineTip": "Linha {line} do kiln.log",
+      "fromStart": "Do registro do Kiln sobre o último início: o kiln.log não tem nenhuma linha sobre isso.",
+      "fromLog": "Contado no kiln.log.",
+      "fromList": "Da sua lista de mods: está ligado, mas não vai rodar neste jogo.",
+      "showInMods": "Mostrar em Mods",
+      "otherStart": "O kiln.log é de outro início, então aqui aparece só o registro do Kiln sobre o último início.",
+      "truncated": "Algumas linhas ficaram de fora aqui. O log completo tem todas.",
+      "emptyTitle": "Nenhum problema no último início",
+      "emptyHint": "O registro do Kiln sobre o último início e o kiln.log dele não têm erros.",
+      "nativeOther": "O native.json é de outro início, então os nomes deles não são conhecidos. O log completo pode dizer mais.",
+      "moreDetail": "Linhas de erro de mais tipos do que esta lista guarda. O log completo tem todas."
+    },
     "crashes": {
       "report": "Relatório",
       "when": "Quando",

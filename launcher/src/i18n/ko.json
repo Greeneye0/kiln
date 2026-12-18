@@ -6105,6 +6105,33 @@
     "notYetTitle": "아직 기록되지 않았습니다. 다음 실행 후에 나타납니다.",
     "olderCut": "… (오래된 줄 생략)",
     "cantRead": "읽을 수 없음",
+    "health": {
+      "chip": {
+        "other": "모드 상태 · 지난 실행의 문제 {count}개"
+      },
+      "chipBlocked": {
+        "other": "모드 상태 · 실행되지 않는 모드 {count}개"
+      },
+      "exit": "모드 상태를 닫고 전체 로그 보기",
+      "showFull": "전체 로그 보기",
+      "doctor": "Kiln Doctor",
+      "label": "모드 상태 문제",
+      "times": {
+        "other": "{count}번 기록됨"
+      },
+      "lines": "kiln.log의 해당 줄",
+      "lineTip": "kiln.log {line}번째 줄",
+      "fromStart": "지난 실행에 대한 Kiln의 기록에서: kiln.log에는 이에 관한 줄이 없습니다.",
+      "fromLog": "kiln.log에서 센 것입니다.",
+      "fromList": "모드 목록에서: 켜져 있지만 이 게임에서는 실행되지 않습니다.",
+      "showInMods": "모드에서 보기",
+      "otherStart": "kiln.log가 다른 실행의 것이라 여기에는 지난 실행에 대한 Kiln의 기록만 표시합니다.",
+      "truncated": "일부 줄은 여기서 생략했습니다. 전체 로그에는 모든 줄이 있습니다.",
+      "emptyTitle": "지난 실행에 문제가 없습니다",
+      "emptyHint": "지난 실행에 대한 Kiln의 기록과 kiln.log에 오류가 없습니다.",
+      "nativeOther": "native.json이 다른 실행의 것이라 이름을 알 수 없습니다. 전체 로그에 더 나와 있을 수 있습니다.",
+      "moreDetail": "이 목록이 담을 수 있는 종류보다 많은 오류 줄입니다. 전체 로그에는 모든 줄이 있습니다."
+    },
     "crashes": {
       "report": "보고서",
       "when": "시각",

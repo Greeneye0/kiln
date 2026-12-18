@@ -6387,6 +6387,33 @@
     "notYetTitle": "尚无记录，下次启动后会生成。",
     "olderCut": "…（已略去较早的记录）",
     "cantRead": "无法读取",
+    "health": {
+      "chip": {
+        "other": "模组状态 · 上次启动有 {count} 个问题"
+      },
+      "chipBlocked": {
+        "other": "模组状态 · {count} 个模组无法运行"
+      },
+      "exit": "退出模组状态并显示完整日志",
+      "showFull": "显示完整日志",
+      "doctor": "Kiln Doctor",
+      "label": "模组状态问题",
+      "times": {
+        "other": "记录了 {count} 次"
+      },
+      "lines": "kiln.log 中的相关行",
+      "lineTip": "kiln.log 第 {line} 行",
+      "fromStart": "来自 Kiln 对上次启动的记录：kiln.log 中没有相关的行。",
+      "fromLog": "在 kiln.log 中统计。",
+      "fromList": "来自你的模组列表：已开启，但在这个游戏中无法运行。",
+      "showInMods": "在模组中显示",
+      "otherStart": "kiln.log 来自另一次启动，因此这里只显示 Kiln 对上次启动的记录。",
+      "truncated": "这里省略了部分行。完整日志中有全部内容。",
+      "emptyTitle": "上次启动没有问题",
+      "emptyHint": "Kiln 对上次启动的记录及其 kiln.log 中没有错误。",
+      "nativeOther": "native.json 来自另一次启动，因此不知道它们的名称。完整日志中可能有更多信息。",
+      "moreDetail": "错误行的种类超出了这个列表能保存的数量。完整日志中有全部内容。"
+    },
     "crashes": {
       "report": "报告",
       "when": "时间",
