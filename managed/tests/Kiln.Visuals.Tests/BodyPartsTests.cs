@@ -371,6 +371,57 @@ public sealed class BodyPartsTests : IDisposable
         CharacterCatalog.UnregisterModParts("nameless-mod");
     }
 
+    [Fact]
+    public void Shipped_parts_table_matches_the_game_item_table()
+    {
+        // Data/character-parts.tsv is `kfc.py character-parts` output, never edited by hand. Kiln.Items' items.tsv comes
+        // from the game's item data too: each row's id is that item, named VC_Body_<its slot>_..., numbered 1.. in its slot
+        // (the _01 part first), and every VC_Body_ item that isn't a Dummy is in the table. When a game update adds one,
+        // run kfc.py character-parts.
+        var repo = typeof(BodyPartsTests).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a => a.Key == "KilnRepository").Value!;
+        var items = new Dictionary<uint, string>();
+        foreach (var line in File.ReadLines(Path.Combine(repo, "managed", "services", "Kiln.Items", "Data", "items.tsv")))
+        {
+            if (line.StartsWith('#')) continue;
+            var f = line.Split('\t');
+            if (f.Length > 1 && uint.TryParse(f[0], out var id)) items[id] = f[1];
+        }
+        var words = new Dictionary<string, string>
+        {
+            ["head"] = "Head", ["eyebrow"] = "EyeBrow", ["neck"] = "Neck", ["collar"] = "Collar", ["chest"] = "Chest",
+            ["waist"] = "Waist", ["crotch"] = "Crotch", ["upperarms"] = "UpperArms", ["lowerarms"] = "LowerArms",
+            ["hands"] = "Hands", ["upperlegs"] = "UpperLegs", ["lowerlegs"] = "LowerLegs", ["feet"] = "Feet",
+        };
+        var table = File.ReadAllText(Path.Combine(repo, "managed", "services", "Kiln.Visuals", "Data", "character-parts.tsv"));
+        Assert.Equal(table.ReplaceLineEndings("\n"), CharacterCatalog.ShippedPartsText().ReplaceLineEndings("\n"));
+        var rows = new List<uint>();
+        var numbers = new Dictionary<string, List<(int Number, string Name)>>();
+        foreach (var line in table.Split('\n'))
+        {
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            var f = line.Split('\t');
+            Assert.Equal(4, f.Length);
+            var id = uint.Parse(f[2], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(items.TryGetValue(id, out var name), $"{f[3]} ({f[2]}) is no game item");
+            Assert.Equal(name, f[3]);
+            Assert.StartsWith($"VC_Body_{words[f[0]]}_", f[3]);
+            Assert.DoesNotContain("Dummy", f[3]);
+            rows.Add(id);
+            if (!numbers.TryGetValue(f[0], out var inSlot)) numbers[f[0]] = inSlot = [];
+            inSlot.Add((int.Parse(f[1], System.Globalization.CultureInfo.InvariantCulture), f[3]));
+        }
+        foreach (var (part, list) in numbers)
+        {
+            Assert.Equal(Enumerable.Range(1, list.Count), list.Select(x => x.Number));
+            Assert.Equal(list.Select(x => x.Name).OrderBy(n => n.EndsWith("_01", StringComparison.Ordinal) ? 0 : 1).ThenBy(n => n, StringComparer.Ordinal),
+                list.Select(x => x.Name));
+        }
+        var game = items.Where(kv => kv.Value.StartsWith("VC_Body_", StringComparison.Ordinal) && !kv.Value.Contains("Dummy"))
+            .Select(kv => kv.Key).Order().ToArray();
+        Assert.Equal(game, rows.Order().ToArray());
+    }
+
     // ---- Appearance split, overlay, DrawPart, barber & villagers ----
 
     [Fact]

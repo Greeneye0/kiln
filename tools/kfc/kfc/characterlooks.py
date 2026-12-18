@@ -6,6 +6,7 @@ ships this table (managed/services/Kiln.Visuals/Data/character-looks.tsv) so Cha
 list a colour is in and the creator's number of each entry ("Skin 03", "Preset 12").
 
     kfc.py character-looks [-o FILE] [--build STEAM_BUILD]
+    kfc.py character-parts [-o FILE] [--build STEAM_BUILD]   (char-3-parts: Data/character-parts.tsv, build_parts below)
 
 One row per entry, tab-separated: kind, number, id, knowledge, then the kind's own columns.
   kind       preset, skin, hair, eyes, eyebrows, voice, hairstyle, beard
