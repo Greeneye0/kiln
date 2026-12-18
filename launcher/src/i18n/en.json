@@ -10520,6 +10520,16 @@
     "summaryOn": "new look",
     "tools": "Tools",
     "toolsAria": "Tools and diagnostics",
+    "toolsAriaAttention": "Tools and diagnostics, something needs a look",
+    "toolsDoctorDot": { "one": "Doctor found {count} problem", "other": "Doctor found {count} problems" },
+    "toolsDeckMode": "Steam Deck mode",
+    "toolsHelp": "Help & support",
+    "toolsGroups": {
+      "fix": "Fix & inspect",
+      "kiln": "Kiln",
+      "profiles": "Profiles",
+      "more": "More"
+    },
     "searchPlaceholder": "Search Kiln",
     "searchAria": "Open command palette",
     "toolsDesc": {
@@ -10530,7 +10540,8 @@
       "catalog": "Browse and install mods from Nexus",
       "community": "Support posts, news and Discord",
       "order": "View and copy mod boot order",
-      "engines": "Status of other mod loaders and engines"
+      "engines": "Status of other mod loaders and engines",
+      "profiles": "Switch, copy and share mod profiles"
     },
     "modsTitle": "Active Loadout",
     "litCount": "{on} of {total} on",
@@ -10555,6 +10566,21 @@
     "addShort": "Add",
     "enabled": "Enabled",
     "disabled": "Off",
+    "density": {
+      "comfortable": "Comfortable rows",
+      "compact": "Compact rows",
+      "hint": "Kiln keeps your pick.",
+      "autoHint": "Short windows use compact rows until you pick one."
+    },
+    "profiles": {
+      "askTitle": "Load {name}?",
+      "askOwn": "This profile has its own worlds. Kiln backs them up first. Load?",
+      "askShared": "{current} has its own worlds. Kiln backs them up first, then brings back your shared worlds. Load?",
+      "askSharedNone": "This brings back your shared worlds. Kiln backs up the current ones first. Load?",
+      "swappedOwn": "Swapped in {name}'s own worlds. Your other worlds were backed up first.",
+      "swappedShared": "Swapped {previous}'s worlds for your shared ones. They were backed up first.",
+      "swappedSharedNone": "Your shared worlds are back. The others were backed up first."
+    },
     "palette": {
       "title": "Search Kiln",
       "placeholder": "Search Kiln",
@@ -10578,7 +10604,32 @@
       "playNoModsAction": "Play without mods (once)",
       "toggleLookAction": "Switch to classic look",
       "tryLookAction": "Try the new look",
-      "openFolderAction": "Open game folder"
+      "openFolderAction": "Open game folder",
+      "openLogsAction": "Open logs folder",
+      "openLogsHint": "The game's kiln/logs folder",
+      "backupAction": "Back up saves now",
+      "backupHint": "A copy of your worlds and characters",
+      "sendHint": "Send your logs to Kiln support",
+      "doctorScanAction": "Run a Doctor scan",
+      "closeNoticesAction": "Close all notices",
+      "closeNoticesHint": { "one": "{count} notice open", "other": "{count} notices open" },
+      "copyProfileHint": "A new profile with the same mods",
+      "newProfileHint": "A new profile with no mods",
+      "groupRecent": "Recent",
+      "clearRecent": "Clear recent",
+      "results": { "one": "{count} result", "other": "{count} results" },
+      "esc": "Esc",
+      "badges": {
+        "play": "play",
+        "action": "action",
+        "folder": "folder",
+        "theme": "theme",
+        "page": "page",
+        "profile": "profile",
+        "server": "server",
+        "setting": "setting",
+        "mod": "mod"
+      }
     },
     "deck": {
       "modpacksShare": "Modpacks & Share",

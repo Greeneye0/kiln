@@ -16,7 +16,7 @@ import { ShroudlinkNotice } from "../../components/ShroudlinkNotice";
 import { AcknowledgedClashesModal, ForeignClashNotice, useForeignClashes } from "../../components/ForeignClashNotice";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowUp, Check, MoreHorizontal, Plus, Search, Settings as SettingsIcon, SlidersHorizontal, X } from "lucide-react";
+import { ArrowUp, Check, MoreHorizontal, Plus, RefreshCw, Search, Settings as SettingsIcon, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
@@ -54,7 +54,7 @@ import {
   subscribeCompanionOff, type BulkUndo, type CompanionWatchPair, type useMods,
 } from "../../shell/useMods";
 import { withDropin } from "../profiles/dropins";
-import { IconSwitch, ModIcon, iconRef } from "../../shell/modIcons";
+import { ModIcon, iconRef, iconSwitchProps } from "../../shell/modIcons";
 import { useNewLook } from "../../shell/newLook";
 import { sparkGlimmer } from "../../ui/motion";
 import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
@@ -65,6 +65,7 @@ import { neighbourKey, nextDetailEscapeAction, resolveDetailRow, toggleDetailKey
 import { keepRowWhole, revealDetail, scrollParentOf } from "./detailsView";
 import { folderOffer, gameFolderFor, installedIn, type FolderOffer } from "./openFolder";
 import { useModFolders } from "../profiles/GameFolder";
+import { ROW_ESTIMATE, setDensity, useDensity } from "./density";
 
 /** More rows than this: the filter shows. */
 const FILTER_FROM = 6;
@@ -221,8 +222,14 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const nexus = useNexusEnabled();
   const newLook = useNewLook();
   const addMods = useAddMods();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [text, setText] = useState(params.get("filter") ?? "");
+  // (33.12 R16) "Updates · N": only the rows with an update offered (its chip in the Runs-on row; Play's "N updates")
+  const [updatesOnly, setUpdatesOnly] = useState(false);
+  // a row the command palette (or another page) asked to open in the inspector: `?inspect=<kind>/<id>`, kept until the
+  // list has read its rows (the profile's identity change below resets the inspector)
+  const [pendingInspect, setPendingInspect] = useState<string | null>(null);
+  const { density, choice: densityChoice } = useDensity();
   const [searchExpanded, setSearchExpanded] = useState(false);
   const searchEl = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -294,9 +301,22 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const sideNow = many ? sideAsShown(side, sides) : "";
   const named = useMemo(() => filterRows(visibleRows, many ? text : "", many ? kind : ""), [visibleRows, many, text, kind]);
   const sideCount = useMemo(() => sideCounts(named), [named]);
-  const shown = useMemo(() => (sideNow ? filterRows(named, "", "", sideNow) : named), [named, sideNow]);
+  // a row with an update offered for it (or for its paired settings companion): what "Updates · N" keeps
+  const offered = useMemo(() => {
+    const has = (r: ModRow | null | undefined) => !!(r?.lib && availableUpdate(r.kind ? updatesMap.get(`${r.kind}:${r.id}`) : undefined, r.entry?.version));
+    return (r: ModRow) => has(r) || has(r.pairedCompanion);
+  }, [updatesMap]);
+  const updatesHere = useMemo(() => named.filter(offered).length, [named, offered]);
+  const updatesAll = useMemo(() => visibleRows.filter(offered).length, [visibleRows, offered]);
+  const updatesNow = many && updatesOnly;
+  const shown = useMemo(() => {
+    const bySide = sideNow ? filterRows(named, "", "", sideNow) : named;
+    return updatesNow ? bySide.filter(offered) : bySide;
+  }, [named, sideNow, updatesNow, offered]);
   // a choice that no longer shows ends, so it does not come back by itself when the list grows again
   useEffect(() => { if (side && !sideNow) setSide(""); }, [side, sideNow]);
+  // every offered update taken: the Updates filter ends with the last one (its chip goes with it)
+  useEffect(() => { if (updatesOnly && updates.data && !mods.loading && updatesAll === 0) setUpdatesOnly(false); }, [updatesOnly, updates.data, mods.loading, updatesAll]);
   const loaded = !!mods.profile;
   // "Also remove paired Kiln settings": checked by default so removing a paired entry cleans up both halves
   const [rmIncludeCompanion, setRmIncludeCompanion] = useState(true);
@@ -305,8 +325,19 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   useEffect(() => {
     const filter = params.get("filter");
     setText(filter ?? "");
-    if (filter) { setKind(""); setSide(""); }
-  }, [params]);
+    if (filter) { setKind(""); setSide(""); setUpdatesOnly(false); }
+    // one-shot asks in the address (the command palette, Play's "N updates"): taken, then dropped from it, so the same
+    // ask made again is a new address
+    const show = params.get("show"), inspect = params.get("inspect");
+    if (show === "updates") { setText(""); setKind(""); setSide(""); setUpdatesOnly(true); }
+    if (inspect) setPendingInspect(inspect);
+    if (show || inspect) {
+      const next = new URLSearchParams(params);
+      next.delete("show");
+      next.delete("inspect");
+      setParams(next, { replace: true });
+    }
+  }, [params, setParams]);
   // All on / All off: the rows shown now (the filter narrows them), one save, Undo under the bar
   const filtered = shown.length !== visibleRows.length;
   const planOn = useMemo(() => bulkPlan(shown, true, mods.profile), [shown, mods.profile]);
@@ -505,7 +536,31 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       return;
     }
     if (!inList) return;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "a" || e.key === "A") && order.length) { e.preventDefault(); setSelection(game.id, owner, selectAll(order)); }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "a" || e.key === "A") && order.length) { e.preventDefault(); setSelection(game.id, owner, selectAll(order)); return; }
+    // Hearth Dusk: Up/Down (and Home/End) go from row to row on the same kind of control, and Tab past the last row
+    // the virtual list has drawn goes on into the next one (it is scrolled to first)
+    if (!newLook || e.ctrlKey || e.metaKey || e.altKey) return;
+    const li = el.closest<HTMLElement>("li.k-mod");
+    const pos = li ? Number(li.dataset.pos) : Number.NaN;
+    if (!li || !Number.isFinite(pos)) return;
+    const sel = arrowCol.current?.el === el ? arrowCol.current.sel
+      : el.matches("button.k-mod-switch") ? "button.k-mod-switch" : el.matches("button.k-mod-check") ? "button.k-mod-check" : "button.k-mod-name";
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey) {
+      const to = pos + (e.key === "ArrowDown" ? 1 : -1);
+      if (to >= 0 && to < shown.length) { e.preventDefault(); focusRow(to, sel); }
+    } else if ((e.key === "Home" || e.key === "End") && !e.shiftKey) {
+      e.preventDefault();
+      focusRow(e.key === "Home" ? 0 : shown.length - 1, sel);
+    } else if (e.key === "Tab" && virtualize) {
+      const stops = [...li.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]")]
+        .filter((x) => x.tabIndex >= 0 && !(x as HTMLButtonElement).disabled && x.getClientRects().length > 0);
+      const to = pos + (e.shiftKey ? -1 : 1);
+      if (el === (e.shiftKey ? stops[0] : stops[stops.length - 1]) && to >= 0 && to < shown.length
+          && !listEl.current?.querySelector(`li.k-mod[data-pos="${to}"]`)) {
+        e.preventDefault();
+        focusRow(to);
+      }
+    }
   };
   const selectedSet = useMemo(() => new Set(sel.keys), [sel.keys]);
   const selOn = useMemo(() => (picked.length ? bulkPlan(picked, true, mods.profile) : { change: [], left: [] }), [picked, mods.profile]);
@@ -586,8 +641,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const library = versions.find((v) => v.version === cur)?.folder ?? versions[0]?.folder;
     return folderOffer({ installed: installedIn(folders, r.kind, r.id), library, gameFolder: gameFolderFor(folders, r.kind, game.path) });
   };
-  const folderItems = (o: FolderOffer): MenuItem[] => [
-    ...(o.open ? [{ label: t("mods.list.openFolder"), title: t("mods.list.openFolderHint"), onSelect: openThis(o.open.path, o.open.base) }] : []),
+  /** `skipOpen`: the inspector has its own Open folder button (33.12 R7), so its ⋯ menu leaves it out. */
+  const folderItems = (o: FolderOffer, skipOpen = false): MenuItem[] => [
+    ...(o.open && !skipOpen ? [{ label: t("mods.list.openFolder"), title: t("mods.list.openFolderHint"), onSelect: openThis(o.open.path, o.open.base) }] : []),
     ...(o.library ? [{ label: t("mods.list.openLibrary"), title: o.open ? t("mods.list.openLibraryHint") : t("mods.list.openLibraryNoFolderHint"), onSelect: openThis(o.library) }] : []),
     ...(o.gameFolder ? [{ label: t("mods.list.openGameFolder"), title: t("mods.list.openGameFolderHint"), onSelect: openThis(o.gameFolder) }] : []),
   ];
@@ -610,7 +666,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
         ...details,
         ...(f.fix === "dropins" && f.kind ? [{ label: t("mods.list.loadDropins", { kind: KIND_SHORT[f.kind] }), onSelect: () => void fixFound(r) }] : []),
         ...(f.fix === "add" ? [{ label: t("mods.list.addToMyMods"), onSelect: () => void fixFound(r) }] : []),
-        ...folderItems(offerOf(r)),
+        ...folderItems(offerOf(r), inInspector && newLook),
       ];
     }
     const versions = r.lib?.versions ?? [];
@@ -653,7 +709,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ...(r.kind && r.entry && pid ? rollbackTargets(r.lib, r.entry, pid).map((v) => ({ label: v.version === r.entry!.version ? t("mods.list.rollBackEarlier", { version: v.version }) : t("mods.list.rollBack", { version: v.version }), disabled: !!busy,
         onSelect: () => void rollBack(qc, game.id, pid, r.kind!, r.id, labelOf(r), v, mods.edit.flush) })) : []),
       ...details,
-      ...folderItems(offerOf(r)),
+      ...folderItems(offerOf(r), inInspector && newLook),
       ...(r.kind && r.lib ? [{ label: t("mods.list.updates"), onSelect: () => setSource({ kind: r.kind!, id: r.id, name: labelOf(r) }) }] : []),
       ...compItems,
       ...(() => {
@@ -728,7 +784,10 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const sets = mods.error ? [] : modSetsOf(mods.profile).slice(0, RESTORE_SHOWN);
   const candidates = newLook ? (detailMod ? [] : links.filter((l) => l === "updates" || l === "order")) : links;
   const fit = useBarFit(barEl, actsEl, measureEl, candidates, newLook || bulkShown || sets.length > 0 || ackedClashes.length > 0);
-  const inline = candidates.slice(0, fit);
+  // HadToRegister 12-02 (32.11, B11): Check for updates is the last link to leave the bar. With the inspector open in
+  // Hearth Dusk the bar has no room for links, so it stays as an icon with its name (33.12 R4; it never goes into More)
+  const pinUpdates = newLook && !!detailMod && links.includes("updates");
+  const inline: BarLink[] = pinUpdates ? ["updates", ...candidates.slice(0, fit)] : candidates.slice(0, fit);
   const linkText = (l: BarLink): string => l === "updates" ? (checking ? t("mods.list.checking") : t("mods.list.checkUpdates"))
     : l === "order" ? t("mods.tabs.order") : l === "engines" ? t("mods.tabs.engines") : t("mods.list.catalog");
   // the links in the More menu, in the bar's order: the button names them and shows its dot (./barMore.tsx)
@@ -737,6 +796,12 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const fxEl = useRef<HTMLCanvasElement>(null);
   useBarGenie({ bar: barEl, acts: actsEl, measure: measureEl, fx: fxEl }, links, inline);
   const runUpdates = () => { setChecking(true); void checkNow(qc).finally(() => setChecking(false)); };
+  const updatesIcon = (
+    <button type="button" className="k-d6-tool-btn icon k-d6-upd-pin" data-testid="mods-check-updates" disabled={checking} aria-busy={checking || undefined}
+      aria-label={t("mods.list.checkUpdates")} title={checking ? t("mods.list.checking") : t("mods.list.checkUpdates")} onClick={runUpdates}>
+      <RefreshCw size={15} aria-hidden />
+    </button>
+  );
   const to: Record<Exclude<BarLink, "updates">, string> = { order: "/mods/order", engines: "/mods/engines", catalog: "/catalog" };
   const barLink = (l: BarLink): ReactNode => l === "updates"
     ? <button type="button" className="k-link" disabled={checking} title={t("mods.list.checkUpdatesHint")} onClick={runUpdates}>{linkText(l)}</button>
@@ -779,6 +844,13 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     ...bulkItems,
     ...sets.map((s, i) => restoreItem(s, i === 0)),
     ...(ackedClashes.length > 0 ? [{ label: t("foreignClashNotice.manageMenu", { count: ackedClashes.length }), sep: true, onSelect: () => setAckedClashesOpen(true) }] : []),
+    // (33.12 R16) the rows' height: a pick here is kept; without one a short window gets compact rows (./density.ts)
+    ...(newLook && visibleRows.length > 0 ? [
+      { label: t("newLook.density.comfortable"), icon: density === "comfortable" ? <Check aria-hidden /> : undefined, sep: true,
+        title: t("newLook.density.hint"), onSelect: () => setDensity("comfortable") },
+      { label: t("newLook.density.compact"), icon: density === "compact" ? <Check aria-hidden /> : undefined,
+        title: densityChoice ? t("newLook.density.hint") : t("newLook.density.autoHint"), onSelect: () => setDensity("compact") },
+    ] : []),
   ];
 
   const foundStart = useMemo(() => shown.findIndex((r) => r.found), [shown]);
@@ -787,10 +859,44 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   const virtualizer = useVirtualizer({
     count: virtualize ? shown.length : 0,
     getScrollElement: () => listEl.current,
-    estimateSize: () => 75,
+    estimateSize: () => ROW_ESTIMATE[density],
     overscan: 8,
     enabled: virtualize,
   });
+  // the rows change height with the density: measured again (the rows on screen re-measure themselves)
+  useEffect(() => { if (virtualize) virtualizer.measure(); }, [density, virtualize, virtualizer]);
+  // the control kind Up/Down asked for: a row without it (a game-folder mod has no switch) lends its name for that
+  // stop, and the next row gets the asked-for kind again
+  const arrowCol = useRef<{ el: HTMLElement; sel: string } | null>(null);
+  /** The keyboard into row `pos` (Arrow keys, Home/End, Tab past the last row drawn): a row the virtual list has not
+   *  drawn is scrolled to first and focused once it is (33.12 R16; HadToRegister's 52 mods are a virtual list). */
+  const focusRow = (pos: number, sel = "button.k-mod-name") => {
+    const at = Math.max(0, Math.min(shown.length - 1, pos));
+    const find = () => {
+      const li = listEl.current?.querySelector<HTMLElement>(`li.k-mod[data-pos="${at}"]`);
+      return li?.querySelector<HTMLElement>(sel) ?? li?.querySelector<HTMLElement>("button.k-mod-name") ?? null;
+    };
+    const land = (el: HTMLElement) => { el.focus(); arrowCol.current = { el, sel }; };
+    const now = find();
+    if (virtualize) virtualizer.scrollToIndex(at, { align: "auto" });
+    if (now) { land(now); return; }
+    let tries = 0;
+    const again = () => {
+      const el = find();
+      if (el) land(el);
+      else if (tries++ < 12) requestAnimationFrame(again);
+    };
+    requestAnimationFrame(again);
+  };
+  // a row the address asked to open (the command palette's mod): opened once the list has read its rows, scrolled to
+  useEffect(() => {
+    if (!pendingInspect || mods.loading || (!visibleRows.length && !mods.profile)) return;
+    setPendingInspect(null);
+    const at = shown.findIndex((r) => r.key === pendingInspect || r.pairedCompanion?.key === pendingInspect);
+    if (at < 0) return;
+    if (virtualize) virtualizer.scrollToIndex(at, { align: "center" });
+    openDetails(shown[at].key);
+  }, [pendingInspect, mods.loading, mods.profile, visibleRows.length, shown, virtualize, virtualizer]); // eslint-disable-line react-hooks/exhaustive-deps
   const sideTextOf = (r: ModRow): string | null => {
     const s = modRowSide(r);
     if (s === "client") return t("mods.details.sideClient");
@@ -806,7 +912,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     }
     return withConfig.has(r.id) ? { label: t("mods.list.configs"), run: () => setConfigs(r.id) } : null;
   };
-  const renderModRow = (r: ModRow, style?: React.CSSProperties, index?: number) => {
+  const renderModRow = (r: ModRow, pos: number, style?: React.CSSProperties, index?: number) => {
     const base = rowBaseLabel(r);
     const label = labelOf(r);
     const kindOf = rowKind(r);
@@ -832,6 +938,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       <li key={r.key}
         style={style}
         data-index={index}
+        data-pos={pos}
+        aria-setsize={virtualize ? shown.length : undefined}
+        aria-posinset={virtualize ? pos + 1 : undefined}
         ref={index !== undefined ? virtualizer.measureElement : undefined}
         className={"k-mod" + (r.on ? " on" : " off") + (r.found ? " found" : "") + (comp ? " paired" : "") + (r === shown[foundStart] && foundStart > 0 ? " first-found" : "") + (isPicked ? " picked" : "") + (detailMod?.key === r.key ? " inspected" : "")}
         data-kind={r.kind ?? undefined}
@@ -850,15 +959,16 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
         {r.found ? (
           <span className="k-mod-switch found" title={t("mods.list.inGameFolder")}><ModIcon kind={r.kind ?? r.found.kind ?? null} entry={iconRef(r.kind, r.lib, r.entry)} /></span>
         ) : (
-          <IconSwitch kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} on={r.on} name={label} disabled={!loaded}
-            title={loaded ? undefined : t("mods.list.loadProfileFirst")}
-            onChange={(on) => {
+          // IconSwitch's own button, with the pressed switch itself for the glimmer (no look-up by its name)
+          <button {...iconSwitchProps({ on: r.on, name: label, disabled: !loaded, title: loaded ? undefined : t("mods.list.loadProfileFirst"), onChange: () => {}, t })}
+            onClick={(e) => {
+              const on = !r.on;
               mods.toggle(r, on);
-              if (newLook && on) {
-                const sw = listEl.current?.querySelector<HTMLElement>(`li[data-kind] button[aria-label="${CSS.escape(label)}"]`);
-                if (sw) sparkGlimmer(sw);
-              }
-            }} />
+              if (newLook && on) sparkGlimmer(e.currentTarget);
+            }}>
+            <ModIcon kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} />
+            <span className="k-mod-switch-mark" aria-hidden />
+          </button>
         )}
         <span className="k-mod-text">
           <button type="button" className={"k-mod-name" + (disambig ? " same-name" : "")}
@@ -989,7 +1099,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     );
   };
   return (
-    <div className={"k-mods" + (visibleRows.length ? "" : " empty") + (selecting ? " selecting" : "") + (detailMod ? " has-detail" : "")} onKeyDown={keys}>
+    <div className={"k-mods" + (visibleRows.length ? "" : " empty") + (selecting ? " selecting" : "") + (detailMod ? " has-detail" : "")}
+      data-density={newLook ? density : undefined} onKeyDown={keys}>
       <SfSelfHostedNotice profile={mods.profile} found={mods.found.data} />
       <EmlRNotice found={mods.found.data} />
       <ShroudlinkNotice game={game} mods={mods} />
@@ -1065,8 +1176,17 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
             ) : (
               <SideChips present={sides} counts={sideCount} total={named.length} value={sideNow} onChange={(v) => setSide(v as RowSide | "")} className="k-d6-sides" />
             )}
+            {/* (33.12 R16) "Updates · N" in the Runs-on row: only the rows with an update offered */}
+            {(updatesHere > 0 || updatesNow) && (
+              <button type="button" className={"k-mods-upd-chip" + (updatesNow ? " on" : "")} aria-pressed={updatesNow} data-testid="updates-filter"
+                title={t("newLook.updatesCount", { count: updatesHere })} onClick={() => setUpdatesOnly((v) => !v)}>
+                <ArrowUp size={13} aria-hidden />
+                <span>{t("servers.mods.updates.label")}</span>
+                <span className="k-mods-upd-chip-n"><span aria-hidden>· </span>{updatesHere}</span>
+              </button>
+            )}
             <div ref={actsEl} className="k-mods-acts">
-              {inline.map((l) => <span key={l} className="k-mods-act" data-link={l}>{barLink(l)}</span>)}
+              {inline.map((l) => <span key={l} className="k-mods-act" data-link={l}>{pinUpdates && l === "updates" ? updatesIcon : barLink(l)}</span>)}
               <FolderNotesButton gameId={game.id} />
               <RecentAddsButton />
               {moreItems.length > 0 && <Menu label={moreName} icon={<><MoreHorizontal /><MoreDot inMenu={inMenu.length} /></>} buttonClass="k-mods-more k-d6-more-btn" size="s" items={moreItems} />}
@@ -1154,13 +1274,14 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               if (row) keepRowWhole(list, row, list.parentElement?.querySelector(".k-mod-detail") ?? null);
             }}>
             {virtualize ? (
-              <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+              // the sizer is no list item: the rows inside it are the list's (aria-setsize/aria-posinset say where)
+              <div role="presentation" className="k-mods-virtual" style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
                 {virtualizer.getVirtualItems().map((vi) =>
-                  renderModRow(shown[vi.index], { position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vi.start}px)` }, vi.index),
+                  renderModRow(shown[vi.index], vi.index, { position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vi.start}px)` }, vi.index),
                 )}
               </div>
             ) : (
-              shown.map((r) => renderModRow(r))
+              shown.map((r, i) => renderModRow(r, i))
             )}
             {!shown.length && <li className="k-mods-none">{t("mods.list.noMatch")}</li>}
           </ul>

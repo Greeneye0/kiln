@@ -14,11 +14,11 @@ import { noticeFailures, startKey, useDismissedStart } from "../shell/startFailu
 // none; only another one than that is named here, in one small line that leads to Settings.
 // The modpack offer is a working dialog (src/pages/servers/ModpackOffer.tsx, loaded when it exists).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, ChevronDown, FolderPlus, MoreHorizontal, Sparkles } from "lucide-react";
 import * as api from "../api/commands";
-import type { BootState, GameInstall, LastServer, ProxyKind, StartFailure } from "../api/commands";
+import type { BootState, GameInstall, LastServer, ProfileSummary, ProxyKind, StartFailure } from "../api/commands";
 import { otherFolderProfile, otherFolderTitle } from "../shell/dataFolderText";
 import { invalidateGame, qk, showActive, useGame, useGameSel, useGameStatus, useLaunchState, usePreStart, useProfiles, useRuntimeChanges } from "../api/hooks";
 import { detectGames, useDetect, useEnsureProfile, useInstallPrompt, useKilnInstall } from "../shell/firstRun";
@@ -30,6 +30,8 @@ import { updateGame } from "../shell/runtimeChange";
 import { applyKey, autoTried, gameBehind, type GameBehind } from "../shell/updateApply";
 import { isDefaultProfile, useMods } from "../shell/useMods";
 import { checkNow, countAvailableUpdates, useModUpdates } from "../shell/modUpdates";
+import { useDoctorAttention } from "../shell/doctorAttention";
+import { savesSwap, swapQuestion, swapResult, type SavesSwap } from "../shell/profileSwap";
 import { notifyLibraryChanged } from "../shell/libraryChanged";
 import { notifyActivation } from "../shell/notices";
 import type { Heat } from "../shell/Stage";
@@ -262,22 +264,29 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   const modUpdates = useModUpdates();
   const [checkingUpdates, setCheckingUpdates] = useState(false);
 
+  // a load from the segments: `swap` says what it does to the saves (asked about first: ProfileSegments), and the
+  // notice after it says what moved and that Kiln backed the outgoing saves up first (33.12 O4)
   const loadProfile = useMutation({
-    mutationFn: (pid: string) => api.profileActivate(pid, game.id),
-    onMutate: (pid) => showActive(qc, game.id, pid),
-    onSuccess: (r, pid) => {
+    mutationFn: ({ id }: { id: string; swap: SavesSwap; previous: string | null }) => api.profileActivate(id, game.id),
+    onMutate: ({ id }) => showActive(qc, game.id, id),
+    onSuccess: (r, { id, swap, previous }) => {
       qc.setQueryData(qk.active(game.id), r);
       invalidateGame(qc, game.id);
-      const pName = list.find((p) => p.id === pid)?.name ?? pid;
+      const pName = list.find((p) => p.id === id)?.name ?? id;
+      if (swap) {
+        void qc.invalidateQueries({ queryKey: qk.backups(game.id) });
+        void qc.invalidateQueries({ queryKey: qk.profileSaves(game.id) });
+      }
       toast.ok(
         t("profilesSettings.loadedToast", { name: pName }),
-        s?.start === "direct" ? t("profilesSettings.loadedDetailDirect") : t("profilesSettings.loadedDetail"),
+        swap ? swapResult(t, swap, pName, previous)
+          : s?.start === "direct" ? t("profilesSettings.loadedDetailDirect") : t("profilesSettings.loadedDetail"),
       );
       notifyActivation(r);
     },
-    onError: (e, pid, undo) => {
+    onError: (e, vars, undo) => {
       undo?.();
-      if (!notifyLibraryChanged(qc, e, () => loadProfile.mutate(pid))) toast.error(e);
+      if (!notifyLibraryChanged(qc, e, () => loadProfile.mutate(vars))) toast.error(e);
     },
   });
 
@@ -290,6 +299,7 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
 
   const updateCount = useMemo(() => newLook ? countAvailableUpdates(mods.rows, modUpdates.data) : 0,
     [newLook, modUpdates.data, mods.rows]);
+  const doctorFindings = useDoctorAttention(newLook ? game.id : null);
 
   if (newLook) {
     const setup = !rt?.installed && !ctl.running && !starting && !ctl.timeline;
@@ -325,8 +335,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
       { label: t("newLook.palette.openFolderAction"), sep: !s?.start, onSelect: () => void api.appOpenPath(game.path).catch((e) => toast.error(e)) },
       { label: t("play.detect"), disabled: detect.isPending, onSelect: () => detect.mutate() },
       { label: t("play.addGame.title"), onSelect: () => setAdding(true) },
-      { label: t("newLook.manageProfiles"), sep: true, onSelect: () => nav("/settings#profiles") },
-      { label: t("newLook.classicButton"), sep: true, onSelect: () => void setNewLook(qc, false) },
+      // the Profiles page (33.10's guided dialog, the same as its optional tab); Classic look lives in Tools and Settings
+      { label: t("newLook.manageProfiles"), sep: true, onSelect: () => nav("/profiles") },
     ];
 
     const runtimeDotTone = !rt?.installed || kilnNote?.tone === "warn" ? "warn" : kilnNote?.tone === "err" ? "err" : "ok";
@@ -422,41 +432,11 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                   {otherFolderProfile()}
                 </Link>
               ) : rt?.installed && visibleProfiles.length > 0 ? (
-                <div className="k-d6-profiles" role="group" aria-label={t("profilesSettings.title")}>
-                  {visibleProfiles.map((p) => {
-                    const active = p.id === mods.profileId;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        className={"k-d6-profile-seg" + (active ? " on" : "")}
-                        aria-pressed={active}
-                        disabled={!active && profileBlocked}
-                        title={p.name}
-                        onClick={() => { if (!active && !profileBlocked) loadProfile.mutate(p.id); }}
-                      >
-                        <span>{p.name}</span>
-                      </button>
-                    );
-                  })}
-                  {list.length > 3 && (
-                    <Menu
-                      label={t("newLook.allProfiles")}
-                      icon={<ChevronDown size={14} aria-hidden />}
-                      buttonClass="k-d6-profile-more"
-                      items={[
-                        ...list.map((p): MenuItem => ({
-                          label: p.name,
-                          disabled: p.id === mods.profileId || profileBlocked,
-                          onSelect: () => loadProfile.mutate(p.id),
-                        })),
-                        { label: t("newLook.manageProfiles"), sep: true, onSelect: () => nav("/settings#profiles") },
-                      ]}
-                    />
-                  )}
-                </div>
+                <ProfileSegments shown={visibleProfiles} all={list} activeId={mods.profileId ?? null} blocked={profileBlocked}
+                  onLoad={(p, swap) => loadProfile.mutate({ id: p.id, swap, previous: cur?.name ?? null })}
+                  onManage={() => nav("/profiles")} />
               ) : rt?.installed && !mods.profileId && !profiles.isLoading && (
-                <Link className="k-d6-profiles-warn" to="/settings#profiles">
+                <Link className="k-d6-profiles-warn" to="/profiles">
                   {t("play.noProfileLoaded")}
                 </Link>
               )}
@@ -488,7 +468,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                       className={"k-d6-stat-inline k-d6-stat-clip" + (healthDotTone === "err" ? " err" : "")}
                       title={healthTitle}
                       aria-label={healthTitle}
-                      onClick={() => nav(problems.count ? "/logs" : blocked.length || warnings.length ? "/mods/order" : "/conflicts")}
+                      // Kiln Doctor found something at its last scan: Mod Health opens it (33.12)
+                      onClick={() => nav(doctorFindings ? "/doctor" : problems.count ? "/logs" : blocked.length || warnings.length ? "/mods/order" : "/conflicts")}
                     >
                       {problems.count || blocked.length ? t("newLook.issuesCount", { count: problems.count || blocked.length })
                         : warnings.length ? t("newLook.warningsCount", { count: warnings.length })
@@ -498,8 +479,12 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                     <button
                       type="button"
                       className={"k-d6-stat-inline" + (updateCount > 0 ? " hot" : "")}
+                      data-testid="play-updates-stat"
                       disabled={checkingUpdates}
+                      title={updateCount > 0 ? undefined : t("mods.list.checkUpdatesHint")}
                       onClick={() => {
+                        // with updates offered: the list shows only those (its "Updates · N" filter); else a check
+                        if (updateCount > 0) { nav("/?show=updates", { replace: true }); return; }
                         setCheckingUpdates(true);
                         void checkNow(qc).finally(() => setCheckingUpdates(false));
                       }}
@@ -665,6 +650,98 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
           <span className="k-hint">{t("play.modpack.notAvailable")}</span>
         </Modal>
       ))}
+    </>
+  );
+}
+
+/** (33.12 R12/O4) Hearth Dusk's profile segments: a radio group (the arrow keys, Home and End move between them; Enter
+ *  or Space loads one), "All profiles" for the rest and Manage profiles. A load that swaps worlds and characters (a
+ *  profile with its own saves, or back to the shared ones) asks once, right here, before it runs: the backend backs the
+ *  outgoing saves up first, and the notice after it says what moved (HadToRegister 12-16). */
+function ProfileSegments({ shown, all, activeId, blocked, onLoad, onManage }: {
+  shown: ProfileSummary[]; all: ProfileSummary[]; activeId: string | null; blocked: boolean;
+  onLoad: (p: ProfileSummary, swap: SavesSwap) => void; onManage: () => void;
+}) {
+  const t = useT();
+  const [ask, setAsk] = useState<{ p: ProfileSummary; swap: Exclude<SavesSwap, null> } | null>(null);
+  const group = useRef<HTMLDivElement>(null);
+  const askEl = useRef<HTMLDivElement>(null);
+  const titleId = useId(), textId = useId();
+  const current = all.find((p) => p.id === activeId) ?? null;
+  const pick = (p: ProfileSummary) => {
+    if (p.id === activeId || blocked) return;
+    const swap = savesSwap(p, current);
+    if (swap) setAsk({ p, swap });
+    else onLoad(p, null);
+  };
+  useEffect(() => { if (ask) askEl.current?.querySelector<HTMLButtonElement>("[data-ask-load]")?.focus(); }, [ask]);
+  // the game started meanwhile, or another load runs: the question goes
+  useEffect(() => { if (blocked) setAsk(null); }, [blocked]);
+  const backTo = (id: string) => requestAnimationFrame(() => {
+    const seg = [...(group.current?.querySelectorAll<HTMLElement>("[data-profile-id]") ?? [])].find((b) => b.dataset.profileId === id);
+    (seg ?? group.current?.querySelector<HTMLElement>(".k-d6-profile-seg.on") ?? group.current?.parentElement?.querySelector<HTMLElement>(".k-d6-profile-more"))?.focus();
+  });
+  const cancel = () => { if (!ask) return; const id = ask.p.id; setAsk(null); backTo(id); };
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || !["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const segs = [...(group.current?.querySelectorAll<HTMLButtonElement>("button.k-d6-profile-seg:not(:disabled)") ?? [])];
+    const at = segs.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0) return;
+    e.preventDefault();
+    const next = e.key === "Home" ? 0 : e.key === "End" ? segs.length - 1
+      : (at + (e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1) + segs.length) % segs.length;
+    segs[next]?.focus();
+  };
+  const activeShown = shown.some((p) => p.id === activeId);
+  return (
+    <>
+      <div className="k-d6-profiles">
+        <div ref={group} className="k-d6-profiles-radios" role="radiogroup" aria-label={t("profilesSettings.title")} onKeyDown={onKey}>
+        {shown.map((p, i) => {
+          const active = p.id === activeId;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              data-profile-id={p.id}
+              tabIndex={active || (!activeShown && i === 0) ? 0 : -1}
+              className={"k-d6-profile-seg" + (active ? " on" : "")}
+              disabled={!active && blocked}
+              title={p.isolatedSaves ? `${p.name} · ${t("profilesSettings.ownSaves")}` : p.name}
+              onClick={() => pick(p)}
+            >
+              <span>{p.name}</span>
+            </button>
+          );
+        })}
+        </div>
+        {all.length > 3 && (
+          <Menu
+            label={t("newLook.allProfiles")}
+            icon={<ChevronDown size={14} aria-hidden />}
+            buttonClass="k-d6-profile-more"
+            items={[
+              ...all.map((p): MenuItem => ({ label: p.name, disabled: p.id === activeId || blocked, onSelect: () => pick(p) })),
+              { label: t("newLook.manageProfiles"), sep: true, onSelect: onManage },
+            ]}
+          />
+        )}
+      </div>
+      {ask && (
+        <div ref={askEl} className="k-d6-profile-ask" role="alertdialog" aria-modal="false" aria-labelledby={titleId} aria-describedby={textId}
+          data-testid="profile-swap-ask" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); } }}>
+          <strong id={titleId}>{t("newLook.profiles.askTitle", { name: ask.p.name })}</strong>
+          <p id={textId}>{swapQuestion(t, ask.swap, current?.name ?? null)}</p>
+          <div className="k-d6-profile-ask-acts">
+            <Button size="s" variant="primary" data-ask-load="" onClick={() => { const a = ask; setAsk(null); onLoad(a.p, a.swap); }}>
+              {t("profilesSettings.load")}
+            </Button>
+            <Button size="s" variant="ghost" onClick={cancel}>{t("common.cancel")}</Button>
+          </div>
+        </div>
+      )}
     </>
   );
 }
