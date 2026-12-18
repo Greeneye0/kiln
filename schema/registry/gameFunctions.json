@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.37",
+  "version": "0.1.38",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -1696,7 +1696,41 @@
           "reg": "r9"
         }
       ],
-      "returns": "void"
+      "returns": "void",
+      "taps": [
+        {
+          "name": "hairGradient",
+          "symbol": "preview/HairGradientTap",
+          "mode": "modify",
+          "checked": true,
+          "capability": "ui.character_editor.preview",
+          "reads": [
+            {
+              "name": "slot",
+              "reg": "r12b",
+              "type": "u8"
+            },
+            {
+              "name": "context",
+              "reg": "r14",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "texture",
+              "reg": "eax",
+              "type": "u32"
+            }
+          ],
+          "writes": [
+            {
+              "name": "texture",
+              "reg": "eax",
+              "type": "u32"
+            }
+          ],
+          "notes": "After body/GradientLookup returns inside preview/Update: eax is the gradient texture handle bound to the hair (slot 1) or beard (slot 3) instance; [r14 + preview/update.gradients] is ColorGradientRegistry."
+        }
+      ]
     },
     {
       "id": "preview.render",
@@ -24199,6 +24233,550 @@
       ],
       "returns": "u32",
       "notes": "Read-only map lookup; kiln.visuals calls it from the hairGradient tap with the registry the worker itself passed."
+    },
+    {
+      "id": "ui.customizationPage",
+      "displayName": "Character Customization Page",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/CustomizationPage",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Shared UI page for both the character creator (mode 1) and the ingame barber (mode 0) (native/services/characters/character_editor.cpp).",
+      "stackArgs": 3,
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "viewOut",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "draft",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "hints",
+          "type": "opaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "nameSpan",
+          "type": "constOpaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "mode",
+          "type": "u8",
+          "reg": "stack1"
+        },
+        {
+          "name": "reset",
+          "type": "u8",
+          "reg": "stack2"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.buildCustomizationTabs",
+      "displayName": "Build Customization Tabs",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/BuildCustomizationTabs",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Populates the 10 vanilla customization tabs in CustomizationPage's inline SmallDynamicArray<TabEntry, 16>; after-hook appends Kiln mod tabs into free inline slots 10..15.",
+      "params": [
+        {
+          "name": "tabs",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "mode",
+          "type": "u8",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.customizationTabBar",
+      "displayName": "Customization Tab Bar",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/CustomizationTabBar",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "override"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Draws the customization icon tab bar; override appends Kiln mod tabs into a Kiln-owned TabBarList copy without overflowing the game's 10-entry stack array.",
+      "params": [
+        {
+          "name": "state",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "entries",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "iconDraw",
+          "symbol": "ui/CustomizationTabBarIconTap",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "ui.character_editor.native",
+          "reads": [
+            {
+              "name": "imageIdPtr",
+              "reg": "rax",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "frame",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "stack",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "After resolving a tab icon's UiTexture inside CustomizationTabBar: rax points to the stack u32 image id, rbp-0x50 is the UiChildFrame, [rsp+0x60] is the u8 tab index."
+        }
+      ]
+    },
+    {
+      "id": "ui.customizationOptionGrid",
+      "displayName": "Customization Option Grid",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/CustomizationOptionGrid",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "override"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Draws the active customization tab's option grid; passes vanilla tabs (type < 10) straight through and renders Kiln mod tabs (type >= 10) with native UI primitives.",
+      "params": [
+        {
+          "name": "state",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "tab",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "ui.barberPage",
+      "displayName": "Ingame Barber Page",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/BarberPage",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Ingame customization (barber) menu page; tracks open/close lifecycle and applied vs cancelled state.",
+      "params": [
+        {
+          "name": "arg1",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "arg2",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.pushCustomizationUpdate",
+      "displayName": "Push Customization Update",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PushCustomizationUpdate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "before",
+        "after"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Queues UI command 0x43 with the customization draft (writes save slot in creator; submits ChangeCustomizationEvent on barber apply).",
+      "params": [
+        {
+          "name": "uiApp",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "draft",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "hasSetup",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "save.beginNewCharacter",
+      "displayName": "Begin New Character Save Slot",
+      "side": "client",
+      "thread": "any",
+      "symbol": "save/BeginNewCharacter",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Creates a new character slot in state 3 with a fresh CharacterId GUID when the character creator opens.",
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "saveSystem",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "nameSpan",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "slot",
+          "type": "u16",
+          "reg": "r9w"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "save.finishNewCharacter",
+      "displayName": "Finish New Character Save Slot",
+      "side": "client",
+      "thread": "any",
+      "symbol": "save/FinishNewCharacter",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Commits a newly created character slot (state 3 -> 4) with its chosen name.",
+      "params": [
+        {
+          "name": "saveSystem",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "nameSpan",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "save.cancelNewCharacter",
+      "displayName": "Cancel New Character Save Slot",
+      "side": "client",
+      "thread": "any",
+      "symbol": "save/CancelNewCharacter",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Cancels/deletes a character slot; when the slot is in creation state (3), clears the record and signals creator cancellation.",
+      "params": [
+        {
+          "name": "resultOut",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "saveSystem",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "slot",
+          "type": "u16",
+          "reg": "r8w"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "save.resolveCharacterSlot",
+      "displayName": "Resolve Character Save Slot",
+      "side": "client",
+      "thread": "any",
+      "symbol": "save/ResolveCharacterSlot",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Resolves a character slot index to its CharacterRecord pointer in SaveSystem.",
+      "params": [
+        {
+          "name": "saveSystem",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "slot",
+          "type": "u16",
+          "reg": "dx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "characters.applyPresetToSetup",
+      "displayName": "Apply Character Preset To Setup",
+      "side": "client",
+      "thread": "any",
+      "symbol": "characters/ApplyPresetToSetup",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.preview",
+      "doc": "Fills a CharacterSetup from a CharacterPresetRegistry entry by preset id.",
+      "params": [
+        {
+          "name": "outSetup",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "presetId",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "presetRegistry",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "characters.presetVisuals",
+      "displayName": "Character Preset Visual Slots",
+      "side": "client",
+      "thread": "any",
+      "symbol": "characters/PresetVisuals",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.preview",
+      "doc": "Fills 24 VisualEquippedItems slot records for a character preset from CharacterPresetRegistry.",
+      "params": [
+        {
+          "name": "outSlots",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "presetId",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "presetRegistry",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.gridLayout",
+      "displayName": "UI Grid Layout",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/GridLayout",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Opens a native UI multi-column grid layout frame.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "columns",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "spacing",
+          "type": "u64",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "ui.fillRect",
+      "displayName": "UI Fill Rect",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FillRect",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Fills a native UI frame's laid-out rectangle with a solid tint colour ({u32 abgr, f32 intensity}).",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "color",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.drawImage",
+      "displayName": "UI Draw Image",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/DrawImage",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Draws a registered native UI image id inside a UI frame with a tint colour ({u32 abgr, f32 intensity}).",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "imageId",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "color",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.clickTest",
+      "displayName": "UI Click Test",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/ClickTest",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.character_editor.native",
+      "doc": "Hit-tests a native UI frame for clicks and returns its state word (byte 0 == 1 on click).",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "outState",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "arg3",
+          "type": "u8",
+          "reg": "r8b"
+        },
+        {
+          "name": "arg4",
+          "type": "u8",
+          "reg": "r9b"
+        }
+      ],
+      "returns": "opaquePtr"
     }
   ]
 }

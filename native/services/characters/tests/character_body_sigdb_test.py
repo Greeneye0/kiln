@@ -133,7 +133,8 @@ def cases(path, sha):
                 self.assertTrue(self.features.get(f), f"{steam}: {f} is off: " + str({
                     n: r for n, r in self.symbols.items() if not r.get("ok")}) + str({
                     n: r for n, r in self.constants.items() if not r.get("ok")}))
-            for name, r in self.constants.items():
+            for name in self.doc["constants"]:
+                r = self.constants[name]
                 want = RENDER_INSTANCES.get(steam, 0xA0) if name == "body/render.instances" else CONSTANTS[name]
                 self.assertEqual(r.get("value"), want, f"{steam}: {name}")
 

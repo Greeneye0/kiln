@@ -1,0 +1,411 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "dev.33 character editor native UI & draft preview anchors (lane char-2-creator, KILNX037): native widget primitives, save slot resolution/cancel, preview return-address guards, preview hair/beard gradient tap, CustomizationPage tab/camera layout, and CustomizationTabBar custom icon tap. Builds on character-editor.json, character-body-render.json, visuals-preview-colors.json, ui.json, ui-text-layout.json, and equip-tooltips.json. Static only; verified across all five newer client builds (27054636..27410447; off on 26430625 where ui.character_editor is off).",
+  "symbols": {
+    "ui/GridLayout": {
+      "comment": "Native UI grid layout builder: void*(void* frame, u32 cols, u64 spacing_xy_packed). Called by ui/CustomizationOptionGrid to lay out swatch/tile grids and multi-column rows.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 57 48 83 EC 40 48 8B 05 ?? ?? ?? ?? 48 8B F9 0F 29 74 24 30 8B DA 66 49 0F 6E F0 33 D2 45 33 C0 48 8B 48 18 48 89 0F 48 C7 47 08 00 00 00 00 48 C7 47 10 00 00 00 00 E8 ?? ?? ?? ?? 48 8B CF 48 89 47 08 C6 47 14 01"
+        }
+      ]
+    },
+    "ui/FillRect": {
+      "comment": "Native UI solid rectangle fill: void(void* frame, const UiColorTint* color) where UiColorTint is {u32 abgr, f32 intensity}. Fills the current frame's laid-out rectangle.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 60 48 8B 1A 48 8B F9 48 8B 49 08 0F 29 74 24 50 E8 ?? ?? ?? ?? 48 8B 4F 08 0F 10 70 10 E8 ?? ?? ?? ?? 4C 8B CB 66 0F 7F 74 24 30 4C 8D 44 24 30 48 89 5C 24 20 48 8D 54 24 40 48 8B CF 0F 10 00 0F 11 44 24 40 E8"
+        }
+      ]
+    },
+    "ui/DrawImage": {
+      "comment": "Native UI image draw: void(void* frame, const u32* ui_image_id, const UiColorTint* tint). Draws a registered UI image id (including ids from kiln.ui.native_image) inside the frame.",
+      "find": [
+        {
+          "pattern": "4D 8B 00 8B 12 E9 ?? ?? ?? ?? CC CC CC CC CC CC 48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 48 8B F1 49 8B D8 48 8B 49 08 8B FA E8"
+        }
+      ]
+    },
+    "ui/ClickTest": {
+      "comment": "Native UI click/hit test: u32*(void* frame, u32* out_state, u8 a, u8 b). Byte 0 of *out_state is 1 when the frame was clicked.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 30 48 8B 05 ?? ?? ?? ?? 48 8B DA 48 8B 49 08 44 88 4C 24 20 45 33 C9 48 8B 50 10 8B 52 44 E8 ?? ?? ?? ?? 89 03 48 8B C3 48 83 C4 30 5B C3"
+        }
+      ]
+    },
+    "save/CancelNewCharacter": {
+      "comment": "Cancels/deletes a character slot: void*(void* result, void* save_system, u16 slot). When the record is in creation state (3), clears the record and releases the slot.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 6C 24 20 57 48 83 EC 40 8B 82 C8 2A 00 00 41 0F B7 D8 48 8B EA 48 8B F9 3C 01 75 1D C7 41 04 00 00 00 00 48 8B C1 C6 01 03"
+        }
+      ]
+    },
+    "@save/BeginNewCharacter.resolve": {
+      "comment": "Captures save/ResolveCharacterSlot(void* save_system, u16 slot) -> CharacterRecord* from save/BeginNewCharacter.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "save/BeginNewCharacter",
+            "size": 256
+          },
+          "pattern": "0F B7 54 24 68 48 8B CF 4C 89 74 24 58 E8 {save/ResolveCharacterSlot:rel32} 4C 8B F0 48 85 C0"
+        }
+      ]
+    },
+    "@save/CharacterRecord.fields": {
+      "comment": "Pins CharacterRecord field offsets (name +0x10, guid +0x130, setup +0x168) and SaveSystem fallback slot fields (flag +0x70250, slot +0x7024e) from BeginNewCharacter, FinishNewCharacter and SetCharacterSetup.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "save/BeginNewCharacter",
+            "size": 256
+          },
+          "pattern": "48 8D 48 {save/char_record.name:d8} 48 89 6C 24 50 E8"
+        },
+        {
+          "scope": {
+            "symbol": "save/BeginNewCharacter",
+            "size": 256
+          },
+          "pattern": "4C 8B 47 28 49 8D 96 {save/char_record.guid:d32} 48 8D 4C 24 20 E8"
+        },
+        {
+          "scope": {
+            "symbol": "save/FinishNewCharacter",
+            "size": 256
+          },
+          "pattern": "38 83 {save/system.fallback_flag:d32} 75 2F"
+        },
+        {
+          "scope": {
+            "symbol": "save/FinishNewCharacter",
+            "size": 256
+          },
+          "pattern": "0F B7 93 {save/system.fallback_slot:d32} 66 89 55 20"
+        },
+        {
+          "scope": {
+            "symbol": "save/SetCharacterSetup",
+            "size": 400
+          },
+          "pattern": "80 39 03 41 0F 10 06 0F 11 80 {save/char_record.setup:d32} 41 0F 10 4E 10"
+        }
+      ]
+    },
+    "ui/BarberAppearancePrefixRet": {
+      "comment": "Return address of ui/BarberPage's call to preview/AppearancePrefix (draft B preview).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/BarberPage",
+            "size": 2500
+          },
+          "pattern": "4C 8D 47 68 48 8B 86 ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 48 89 44 24 20 E8 {preview/AppearancePrefix:rel32}",
+          "offset": 35
+        }
+      ]
+    },
+    "ui/CharSelAppearancePrefixRet": {
+      "comment": "Return address of ui/CharacterSelectionPreviews' call to preview/AppearancePrefix (selection list and creator 3D preview; out = entry + selection_preview.records).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/CharacterSelectionPreviews",
+            "size": 2500
+          },
+          "pattern": "48 8D 4E {ui/selection_preview.records:d8} 48 89 44 24 28 4C 8D 4D B0 48 8B 85 ?? ?? ?? ?? 48 8D 96 ?? ?? ?? ?? 48 89 44 24 20 E8 {preview/AppearancePrefix:rel32}",
+          "offset": 37
+        }
+      ]
+    },
+    "@ui/CharSelPreviews.slot": {
+      "comment": "Pins the slot number (u16) offset (+0x18) inside each ui/CharacterSelectionPreviews entry.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/CharacterSelectionPreviews",
+            "size": 1024
+          },
+          "pattern": "41 0F B7 47 FE 66 89 46 {ui/selection_preview.slot:d8}"
+        }
+      ]
+    },
+    "preview/HairGradientTap": {
+      "comment": "Mid-hook right after body/GradientLookup returns inside preview/Update: eax is the gradient texture handle bound next, r12b is the slot (1 hair / 3 beard), [r14 + preview/update.gradients] is the ColorGradientRegistry.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "41 80 FC {body/slot.hair:d8} 75 ?? 8B 95 ?? ?? ?? ?? EB ?? 41 80 FC {body/slot.beard:d8} 75 ?? 8B 95 ?? ?? ?? ?? 85 D2 74 ?? 49 8B 4E {preview/update.gradients:d8} E8 {body/GradientLookup:rel32} 8B 57 0A 44 8B C0 49 8B 4E 20 E8 {body/InstanceGradientThunk:rel32}",
+          "offset": 39
+        }
+      ]
+    },
+    "@ui/CustomizationPage.tabs": {
+      "comment": "Pins CustomizationPage's current_tab (+0xc0), tab entry stride (0xe50), and FbUiBundle camera view table offsets (bundle offset + FullBody/Head/Eyes for Creation and Barber).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/CustomizationPage",
+            "size": 4365
+          },
+          "pattern": "4C 8B AF {ui/customization_page.current_tab:d32} 49 83 FD 09 0F 84 ?? ?? ?? ?? 88 9F B8 00 00 00 48 8B CF 49 69 D5 {ui/customization_page.tab_stride:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/CustomizationPage",
+            "size": 4365
+          },
+          "pattern": "48 81 C2 {ui/customization_page.camera_bundle:d32} 0F B6 0C 01 83 C1 FE 83 F9 06"
+        },
+        {
+          "scope": {
+            "symbol": "ui/CustomizationPage",
+            "size": 4365
+          },
+          "pattern": "45 84 F6 74 06 48 83 C2 {ui/customization_page.cam_creation_head:d8} EB 2C 48 81 C2 {ui/customization_page.cam_barber_head:d32} EB 23 45 84 F6 74 09 48 81 C2 {ui/customization_page.cam_creation_eyes:d32} EB 15 48 81 C2 {ui/customization_page.cam_barber_eyes:d32} EB 0C 45 84 F6 75 07 48 81 C2 {ui/customization_page.cam_barber_body:d32}"
+        }
+      ]
+    },
+    "ui/CustomizationTabBarIconTap": {
+      "comment": "Mid-hook right after the tab icon UiTexture resolves inside ui/CustomizationTabBar: rax points to the stack u32 UI image id, rbp-0x50 is the tab button UiChildFrame, [rsp+0x60] is the u8 tab_index. Lets custom tabs supply a kiln.ui.native_image RGBA icon.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/CustomizationTabBar",
+            "size": 1400
+          },
+          "pattern": "4C 8D 44 24 64 48 8B C8 48 8D 95 ?? ?? ?? ?? E8 ?? ?? ?? ?? 4C 8B C0 4C 8D 4D 10 48 8D 54 24 30 48 8D 4D B0 E8",
+          "offset": 20
+        }
+      ]
+    }
+  },
+  "constants": {
+    "save/char_record.name": {
+      "value": 16
+    },
+    "save/char_record.guid": {
+      "value": 304
+    },
+    "save/char_record.setup": {
+      "value": 360
+    },
+    "save/system.fallback_flag": {
+      "value": 459344
+    },
+    "save/system.fallback_slot": {
+      "value": 459342
+    },
+    "ui/selection_preview.slot": {
+      "value": 24
+    },
+    "ui/selection_preview.records": {
+      "value": 44
+    },
+    "preview/update.gradients": {
+      "value": 24
+    },
+    "ui/customization_page.current_tab": {
+      "value": 192
+    },
+    "ui/customization_page.tab_stride": {
+      "value": 3664
+    },
+    "ui/customization_page.camera_bundle": {
+      "min_votes": 1
+    },
+    "ui/customization_page.cam_creation_head": {
+      "value": 28
+    },
+    "ui/customization_page.cam_barber_head": {
+      "value": 224
+    },
+    "ui/customization_page.cam_creation_eyes": {
+      "value": 168
+    },
+    "ui/customization_page.cam_barber_eyes": {
+      "value": 364
+    },
+    "ui/customization_page.cam_barber_body": {
+      "value": 196
+    }
+  },
+  "features": {
+    "ui.character_editor.native": {
+      "comment": "Creator and barber lifecycle hooks plus native mod tabs and controls (swatches, image tiles, sliders, toggles, buttons, labels) drawn with the game's own UI primitives.",
+      "symbols": [
+        "ui/CustomizationPage",
+        "@ui/CustomizationPage.state",
+        "@ui/CustomizationPage.tabs",
+        "ui/BuildCustomizationTabs",
+        "ui/CustomizationTabBar",
+        "ui/CustomizationTabBarIconTap",
+        "ui/CustomizationOptionGrid",
+        "ui/BarberPage",
+        "@ui/BarberPage.contract",
+        "ui/PushCustomizationUpdate",
+        "@ui/PushCustomizationUpdate.contract",
+        "save/BeginNewCharacter",
+        "@save/BeginNewCharacter.resolve",
+        "save/ResolveCharacterSlot",
+        "save/FinishNewCharacter",
+        "save/CancelNewCharacter",
+        "save/SetCharacterSetup",
+        "@save/CharacterRecord.fields",
+        "ui/GridLayout",
+        "ui/FillRect",
+        "ui/DrawImage",
+        "ui/ClickTest",
+        "ui/UiVStack",
+        "ui/UiChildFrame",
+        "ui/UiFrameEnd",
+        "ui/UiNodeAlign",
+        "ui/UiNodeSize",
+        "ui/UiNodeMargins",
+        "ui/UiNodeRect",
+        "ui/NativeTextLine",
+        "ui/NativeTextDraw",
+        "ui/TooltipDescRecipe",
+        "ui/TooltipColorRecipe",
+        "@ui/NativeTextLine.extent",
+        "@ui/UiChildFrame.extent",
+        "ui/UiApp",
+        "ui/ScrollLayoutBegin",
+        "ui/ScrollLayoutEnd",
+        "ui/ScrollParamsInit",
+        "ui/ScrollbarParamsInit",
+        "ui/UiFrameState",
+        "ui/UiStateNop"
+      ],
+      "constants": [
+        "ui/customization_page.state_size",
+        "ui/customization_page.modified",
+        "ui/customization_page.draft",
+        "ui/customization_page.current_tab",
+        "ui/customization_page.tab_stride",
+        "ui/customization_page.camera_bundle",
+        "ui/customization_page.cam_creation_head",
+        "ui/customization_page.cam_barber_head",
+        "ui/customization_page.cam_creation_eyes",
+        "ui/customization_page.cam_barber_eyes",
+        "ui/customization_page.cam_barber_body",
+        "ui/customization_draft.shown",
+        "ui/barber.state_size",
+        "ui/barber.draft",
+        "save/char_record.name",
+        "save/char_record.guid",
+        "save/char_record.setup",
+        "save/system.fallback_flag",
+        "save/system.fallback_slot",
+        "ui/ui.config",
+        "ui/text.lastDword",
+        "ui/frame.lastByte",
+        "ui/tt.descText",
+        "ui/tt.descStyle",
+        "ui/tt.descNode",
+        "ui/tt.descShown",
+        "ui/tt.descAlign",
+        "ui/tt.descWrap",
+        "ui/tt.colorText",
+        "ui/tt.colorBits",
+        "ui/tt.colorFlags",
+        "ui/tt.colorValue",
+        "ui/tt.colorFlags2"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447
+          }
+        ],
+        "runtime_requirement": "static only: creator and barber lifecycle, native mod tabs and controls. 26430625: off."
+      }
+    },
+    "ui.character_editor.preview": {
+      "comment": "Creator and barber 3D draft preview overrides (look swap, body tints, hair/beard gradient) before the look is committed.",
+      "symbols": [
+        "preview/AppearancePrefix",
+        "@preview/AppearancePrefix.colors",
+        "preview/Update",
+        "@preview/Update.colors",
+        "ui/BarberPage",
+        "ui/BarberAppearancePrefixRet",
+        "ui/CharacterSelectionPreviews",
+        "ui/CharSelAppearancePrefixRet",
+        "@ui/CharSelPreviews.slot",
+        "preview/HairGradientTap",
+        "body/GradientLookup",
+        "characters/PresetVisuals",
+        "characters/ApplyPresetToSetup"
+      ],
+      "constants": [
+        "preview/prefix.stride",
+        "preview/prefix.base",
+        "preview/prefix.color0_disp",
+        "preview/prefix.color1_disp",
+        "preview/prefix.flag_disp",
+        "preview/prefix.guid_disp",
+        "preview/selection.count",
+        "preview/selection.stride",
+        "ui/selection_preview.slot",
+        "ui/selection_preview.records",
+        "preview/update.gradients",
+        "body/slot.hair",
+        "body/slot.beard",
+        "body/slot.body_last"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447
+          }
+        ],
+        "runtime_requirement": "static only: draft preview overrides on creator and barber 3D models. 26430625: off."
+      }
+    }
+  }
+}

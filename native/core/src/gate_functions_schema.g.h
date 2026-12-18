@@ -324,6 +324,10 @@ inline constexpr KilnSigArg kParams_Preview_Destroy[] = {
     {{"preview", 7}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr TapDesc kTaps_Preview_Update[] = {
+    {"hairGradient", "preview/HairGradientTap", "ui.character_editor.preview", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_R12 | KILN_GF_REG_R14 | KILN_GF_REG_RAX, KILN_GF_REG_RAX},
+};
+
 inline constexpr KilnSigArg kParams_Preview_Update[] = {
     {{"preview", 7}, KILN_SIG_PTR, 8u},
     {{"options", 7}, KILN_SIG_PTR, 8u},
@@ -3752,6 +3756,105 @@ inline constexpr KilnSigArg kParams_Visuals_GradientLookup[] = {
     {{"colorId", 7}, KILN_SIG_U32, 4u},
 };
 
+inline constexpr KilnSigArg kParams_Ui_CustomizationPage[] = {
+    {{"resultOut", 9}, KILN_SIG_PTR, 8u},
+    {{"viewOut", 7}, KILN_SIG_PTR, 8u},
+    {{"draft", 5}, KILN_SIG_PTR, 8u},
+    {{"hints", 5}, KILN_SIG_PTR, 8u},
+    {{"nameSpan", 8}, KILN_SIG_PTR, 8u},
+    {{"mode", 4}, KILN_SIG_U8, 1u},
+    {{"reset", 5}, KILN_SIG_U8, 1u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_BuildCustomizationTabs[] = {
+    {{"tabs", 4}, KILN_SIG_PTR, 8u},
+    {{"mode", 4}, KILN_SIG_U8, 1u},
+};
+
+inline constexpr TapDesc kTaps_Ui_CustomizationTabBar[] = {
+    {"iconDraw", "ui/CustomizationTabBarIconTap", "ui.character_editor.native", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RAX | KILN_GF_REG_RBP | KILN_GF_REG_RSP, 0ull},
+};
+
+inline constexpr KilnSigArg kParams_Ui_CustomizationTabBar[] = {
+    {{"state", 5}, KILN_SIG_PTR, 8u},
+    {{"entries", 7}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_CustomizationOptionGrid[] = {
+    {{"state", 5}, KILN_SIG_PTR, 8u},
+    {{"tab", 3}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_BarberPage[] = {
+    {{"arg1", 4}, KILN_SIG_PTR, 8u},
+    {{"arg2", 4}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PushCustomizationUpdate[] = {
+    {{"uiApp", 5}, KILN_SIG_PTR, 8u},
+    {{"draft", 5}, KILN_SIG_PTR, 8u},
+    {{"hasSetup", 8}, KILN_SIG_U8, 1u},
+};
+
+inline constexpr KilnSigArg kParams_Save_BeginNewCharacter[] = {
+    {{"resultOut", 9}, KILN_SIG_PTR, 8u},
+    {{"saveSystem", 10}, KILN_SIG_PTR, 8u},
+    {{"nameSpan", 8}, KILN_SIG_PTR, 8u},
+    {{"slot", 4}, KILN_SIG_U16, 2u},
+};
+
+inline constexpr KilnSigArg kParams_Save_FinishNewCharacter[] = {
+    {{"saveSystem", 10}, KILN_SIG_PTR, 8u},
+    {{"nameSpan", 8}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Save_CancelNewCharacter[] = {
+    {{"resultOut", 9}, KILN_SIG_PTR, 8u},
+    {{"saveSystem", 10}, KILN_SIG_PTR, 8u},
+    {{"slot", 4}, KILN_SIG_U16, 2u},
+};
+
+inline constexpr KilnSigArg kParams_Save_ResolveCharacterSlot[] = {
+    {{"saveSystem", 10}, KILN_SIG_PTR, 8u},
+    {{"slot", 4}, KILN_SIG_U16, 2u},
+};
+
+inline constexpr KilnSigArg kParams_Characters_ApplyPresetToSetup[] = {
+    {{"outSetup", 8}, KILN_SIG_PTR, 8u},
+    {{"presetId", 8}, KILN_SIG_U32, 4u},
+    {{"presetRegistry", 14}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Characters_PresetVisuals[] = {
+    {{"outSlots", 8}, KILN_SIG_PTR, 8u},
+    {{"presetId", 8}, KILN_SIG_U32, 4u},
+    {{"presetRegistry", 14}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_GridLayout[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"columns", 7}, KILN_SIG_U32, 4u},
+    {{"spacing", 7}, KILN_SIG_U64, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_FillRect[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"color", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_DrawImage[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"imageId", 7}, KILN_SIG_PTR, 8u},
+    {{"color", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_ClickTest[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"outState", 8}, KILN_SIG_PTR, 8u},
+    {{"arg3", 4}, KILN_SIG_U8, 1u},
+    {{"arg4", 4}, KILN_SIG_U8, 1u},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -3801,7 +3904,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"chat.textInputFocus", "Chat Text Input Focus", "chatui/TextInputFocus", "chat.ui.padkeyboard", 0x0036002cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"preview.factory", "Character Preview Factory", "preview/Factory", "ui.character_preview_backend", 0x0036002du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"preview.destroy", "Character Preview Destroy", "preview/Destroy", "ui.character_preview_backend", 0x0036002eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
-    {"preview.update", "Character Preview Update", "preview/Update", "ui.character_preview_backend", 0x0036002fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"preview.update", "Character Preview Update", "preview/Update", "ui.character_preview_backend", 0x0036002fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Preview_Update, 1u},
     {"preview.render", "Character Preview Render", "preview/Render", "ui.character_preview_backend", 0x00360030u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"preview.imageAllocate", "Render Image Allocate", "preview/ImageAllocate", "", 0x00360031u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"preview.imageRelease", "Render Image Release", "preview/ImageRelease", "", 0x00360032u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -4378,6 +4481,22 @@ inline constexpr FuncDesc kFunctions[] = {
     {"build.voxelWorldDestroy", "Destroy Voxel World", "build/VoxelWorldDestroy", "build.fog_job_overflow", 0x0036026fu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"visuals.bodyEquipmentWorker", "Draw Character Body", "body/EquipmentWorker", "visuals.body_colors", 0x00360270u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_BodyEquipmentWorker, 2u},
     {"visuals.gradientLookup", "Colour Gradient Lookup", "body/GradientLookup", "visuals.hair_colors", 0x00360271u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
+    {"ui.customizationPage", "Character Customization Page", "ui/CustomizationPage", "ui.character_editor.native", 0x00360272u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 7u, 3u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"ui.buildCustomizationTabs", "Build Customization Tabs", "ui/BuildCustomizationTabs", "ui.character_editor.native", 0x00360273u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.customizationTabBar", "Customization Tab Bar", "ui/CustomizationTabBar", "ui.character_editor.native", 0x00360274u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_CustomizationTabBar, 1u},
+    {"ui.customizationOptionGrid", "Customization Option Grid", "ui/CustomizationOptionGrid", "ui.character_editor.native", 0x00360275u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.barberPage", "Ingame Barber Page", "ui/BarberPage", "ui.character_editor.native", 0x00360276u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.pushCustomizationUpdate", "Push Customization Update", "ui/PushCustomizationUpdate", "ui.character_editor.native", 0x00360277u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"save.beginNewCharacter", "Begin New Character Save Slot", "save/BeginNewCharacter", "ui.character_editor.native", 0x00360278u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"save.finishNewCharacter", "Finish New Character Save Slot", "save/FinishNewCharacter", "ui.character_editor.native", 0x00360279u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"save.cancelNewCharacter", "Cancel New Character Save Slot", "save/CancelNewCharacter", "ui.character_editor.native", 0x0036027au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"save.resolveCharacterSlot", "Resolve Character Save Slot", "save/ResolveCharacterSlot", "ui.character_editor.native", 0x0036027bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"characters.applyPresetToSetup", "Apply Character Preset To Setup", "characters/ApplyPresetToSetup", "ui.character_editor.preview", 0x0036027cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"characters.presetVisuals", "Character Preset Visual Slots", "characters/PresetVisuals", "ui.character_editor.preview", 0x0036027du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.gridLayout", "UI Grid Layout", "ui/GridLayout", "ui.character_editor.native", 0x0036027eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"ui.fillRect", "UI Fill Rect", "ui/FillRect", "ui.character_editor.native", 0x0036027fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.drawImage", "UI Draw Image", "ui/DrawImage", "ui.character_editor.native", 0x00360280u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.clickTest", "UI Click Test", "ui/ClickTest", "ui.character_editor.native", 0x00360281u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -5008,6 +5127,22 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 1u, kParams_Build_VoxelWorldDestroy, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Visuals_GradientLookup, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 7u, kParams_Ui_CustomizationPage, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_BuildCustomizationTabs, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_CustomizationTabBar, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_CustomizationOptionGrid, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_BarberPage, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_PushCustomizationUpdate, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Save_BeginNewCharacter, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Save_FinishNewCharacter, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Save_CancelNewCharacter, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Save_ResolveCharacterSlot, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Characters_ApplyPresetToSetup, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Characters_PresetVisuals, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_GridLayout, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_FillRect, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_DrawImage, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Ui_ClickTest, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");
