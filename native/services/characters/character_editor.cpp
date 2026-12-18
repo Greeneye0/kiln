@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <initializer_list>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -1261,6 +1262,19 @@ void initialize(const KilnApi* api, KilnOwner owner) {
                              gf::ui::gridLayout::is_resolved(gf) && gf::ui::childFrame::is_resolved(gf) &&
                              gf::ui::frameEnd::is_resolved(gf) && gf::ui::fillRect::is_resolved(gf) &&
                              gf::ui::drawImage::is_resolved(gf) && gf::ui::clickTest::is_resolved(gf);
+        // Never leave part of a set installed: a half-installed set would run hooks whose partners are missing.
+        if (!hooks_ok) {
+            for (gf::Subscription* s :
+                 {&g_subs.game_ui_frame_after, &g_subs.custom_page_before, &g_subs.custom_page_after, &g_subs.build_tabs_after,
+                  &g_subs.tab_bar_override, &g_subs.tab_bar_icon_tap, &g_subs.option_grid_override, &g_subs.barber_page_before,
+                  &g_subs.barber_page_after, &g_subs.push_update_before, &g_subs.begin_char_after, &g_subs.finish_char_before,
+                  &g_subs.finish_char_after, &g_subs.cancel_char_before, &g_subs.cancel_char_after})
+                s->reset();
+        } else if (!tabs_ok) {
+            for (gf::Subscription* s :
+                 {&g_subs.build_tabs_after, &g_subs.tab_bar_override, &g_subs.tab_bar_icon_tap, &g_subs.option_grid_override})
+                s->reset();
+        }
         if (hooks_ok) {
             g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_HOOKS, std::memory_order_relaxed);
             report_cap(kCapRoot, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
@@ -1310,6 +1324,9 @@ void initialize(const KilnApi* api, KilnOwner owner) {
             report_cap(kCapPreview, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
             logf(KILN_LOG_INFO, "character_editor: creator/barber 3D draft preview ready");
         } else {
+            g_subs.ap_before.reset();
+            g_subs.ap_after.reset();
+            g_subs.preview_gradient_tap.reset();
             preview_why = "kiln.gate.functions refused one or more preview hooks";
             report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, preview_why.c_str());
         }
