@@ -1424,10 +1424,11 @@ public sealed class InstanceHardeningTests : IDisposable
         var w = _h.World;
         w.PlayerLoaderWornFirst = true;
         var p = w.Join(Hero);
-        w.Give(p, litSlot, lit);
+        // given in the loader's order (worn links first, then the backpack), so the first join's state is settled too
         var r1 = w.Give(p, 266, Ring);
         var r2 = w.Give(p, 267, Ring);
-        w.Give(p, spareSlot, spare);
+        foreach (var (slot, torch) in new[] { (litSlot, lit), (spareSlot, spare) }.OrderBy(x => x.Item1 < 256 ? 1 : 0).ThenBy(x => x.Item1))
+            w.Give(p, slot, torch);
         _h.Tag(r1, 101);
         _h.Tag(r2, 202);
         _h.Tick();

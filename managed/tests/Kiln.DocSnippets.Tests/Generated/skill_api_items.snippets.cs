@@ -13,7 +13,7 @@ namespace DocSnippets.skill_api_items_5
     {
         public async Task Run()
         {
-#line 263 "agent/skills/kiln-modding/references/api-items.md"
+#line 264 "agent/skills/kiln-modding/references/api-items.md"
 if (!Capabilities.Is("items.costs.exact")) return;
 var twigs = Items.Lookup("Material_T1_Twigs")!.Id;
 var sel = ItemCosts.Choose(EntityRef.Of(player), twigs, 3);                              // the first plain stack that can pay; null: none
