@@ -2,6 +2,7 @@
 // Hair and beards: items of the game's own kind (category Customization, slot BodyPart_Hair or BodyPart_Beard), drawn on the head by every player's game from
 // CharacterSetup.hair and .beard, as any worn item's look is (docs/re/building.md 3.2, 3.3). A look is a WornLook, cooked for the player's skeleton like a cosmetic's.
 // The client's barber and character screens list the game's own (CharacterCustomizationResource in its UI data); Barber.Wear puts one on a character from the server.
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
@@ -17,6 +18,21 @@ public sealed record HairBlock : IBlock, ITweakable
     public string? Description { get; init; }
     /// <summary>The look worn on the head: a <see cref="WornLook"/> written in place, by handle or by block name.</summary>
     public required PartRef<WornLook> Look { get; init; }
+    /// <summary>The colours pickers offer with it: hair <see cref="CharacterColorBlock"/>s (beards: hair or beard ones) or the
+    /// game's hair colours ("Hair Colour 12"). Empty (the default): every colour. Pickers' list (<see cref="LookItemInfo.Colors"/>);
+    /// a look may still name any colour. Since 0.2.0-dev.33 (experimental KILNX037).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public IReadOnlyList<LookRef> Colors { get; init; } = [];
+    /// <summary>Who may pick it at the barber (Kiln clients list it there) and in Kiln's pickers; null: anyone. A barber pick the
+    /// rule refuses is put back; mods always may (<see cref="Barber.Wear(EntityId, BlockHandle)"/>). Since 0.2.0-dev.33
+    /// (experimental KILNX037).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    [JsonConverter(typeof(LookUnlockConverter))]
+    public LookUnlock? Unlock { get; init; }
+    /// <summary>Its picture for Kiln's pickers: a PNG in the mod's folder (at most 1024x1024); null: the picture of the game style
+    /// its look is like. The game's barber list keeps that style's picture for now. Since 0.2.0-dev.33 (experimental KILNX037).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public string? Preview { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
     /// <summary>Game fields this block does not cover, set on the item it makes.</summary>
@@ -34,6 +50,21 @@ public sealed record BeardBlock : IBlock, ITweakable
     public string? Description { get; init; }
     /// <summary>The look worn on the jaw: a <see cref="WornLook"/> written in place, by handle or by block name.</summary>
     public required PartRef<WornLook> Look { get; init; }
+    /// <summary>The colours pickers offer with it: hair <see cref="CharacterColorBlock"/>s (beards: hair or beard ones) or the
+    /// game's hair colours ("Hair Colour 12"). Empty (the default): every colour. Pickers' list (<see cref="LookItemInfo.Colors"/>);
+    /// a look may still name any colour. Since 0.2.0-dev.33 (experimental KILNX037).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public IReadOnlyList<LookRef> Colors { get; init; } = [];
+    /// <summary>Who may pick it at the barber (Kiln clients list it there) and in Kiln's pickers; null: anyone. A barber pick the
+    /// rule refuses is put back; mods always may (<see cref="Barber.Wear(EntityId, BlockHandle)"/>). Since 0.2.0-dev.33
+    /// (experimental KILNX037).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    [JsonConverter(typeof(LookUnlockConverter))]
+    public LookUnlock? Unlock { get; init; }
+    /// <summary>Its picture for Kiln's pickers: a PNG in the mod's folder (at most 1024x1024); null: the picture of the game style
+    /// its look is like. The game's barber list keeps that style's picture for now. Since 0.2.0-dev.33 (experimental KILNX037).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public string? Preview { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
     /// <summary>Game fields this block does not cover, set on the item it makes.</summary>
@@ -81,7 +112,8 @@ internal static partial class Compiler
     // The flags a hair or a beard model is chosen by (client 0xe8fe00): hair Female|Hat|Hood, a beard Female|Jaw01..16.
     private static Fit FitsOf(BodyLook kind) => kind == BodyLook.Hair ? Fit.Female | Fit.Hat | Fit.Hood : Fit.Female | Jaws;
 
-    private static BlockHandle DefineBodyLook(BlockContext ctx, Lowered low, string name, string display, string? description, PartRef<WornLook> part, string? was, IBlock block, BodyLook kind)
+    private static BlockHandle DefineBodyLook(BlockContext ctx, Lowered low, string name, string display, string? description, PartRef<WornLook> part, string? was, IBlock block, BodyLook kind,
+        IReadOnlyList<LookRef>? colors = null, LookUnlock? unlock = null, string? preview = null)
     {
         RequireName(ctx, display, kind == BodyLook.Hair ? "a hair style" : "a beard");
         var key = was ?? name;
@@ -93,9 +125,11 @@ internal static partial class Compiler
         if (look.Attach != null) throw new BlockError(ctx.Block, "look.attach", "hair and beards are skinned on the player's skeleton: weight the mesh to the head joint instead");
         if (look.Fits is { } raises && raises != Fit.None) throw new BlockError(ctx.Block, "look.fits", "hair and beards raise no flags: hats and hoods raise them for hair");
         var worn = new JsonObject();
+        string? likeName = null;
         if (look.Like is { } like)
         {
             var n = ctx.ItemName(like, "look.like");
+            likeName = n;
             d.Model = "item:" + n;
             d.Icon = "item:" + n;
             worn["like"] = n;
@@ -161,11 +195,28 @@ internal static partial class Compiler
         }
         low.Json["worn"] = worn;
         low.Json["bodyLook"] = kind == BodyLook.Hair ? "hair" : "beard";
+        // the look layer's entry (char-3-looks): its colours, unlock rule and picture, and the game style the bytes keep
+        var styleKind = kind == BodyLook.Hair ? LookItemKind.Hair : LookItemKind.Beard;
+        var colorIds = new List<uint>();
+        for (var i = 0; i < (colors?.Count ?? 0); i++)
+            colorIds.Add(LookColor(ctx, colors![i], kind == BodyLook.Hair ? CharacterColorKind.Hair : CharacterColorKind.Beard, $"colors[{i}]").Value);
+        var previewFile = preview is { } png ? BlockIcons.CheckPng(ctx, png, "preview") : null;
+        if (colorIds.Count > 0 || unlock != null || preview != null)
+            low.Json["lookLayer"] = new JsonObject
+            {
+                ["colors"] = new JsonArray(colorIds.Select(c => (JsonNode?)JsonValue.Create($"0x{LookApi.Hex(c)}")).ToArray()),
+                ["unlock"] = unlock?.DisplayName,
+                ["preview"] = preview,
+            };
         d.Commit(display, description);
-        return block switch
+        BlockHandle handle = block switch
         {
             HairBlock h => new BlockHandle<HairBlock>(ctx.Mod.Id, name, d.Guid, d.Game, h),
             _ => new BlockHandle<BeardBlock>(ctx.Mod.Id, name, d.Guid, d.Game, (BeardBlock)block),
         };
+        var baseStyle = likeName is null ? 0u : CharacterCatalog.GameStyleNamed(likeName)?.Value ?? 0u;
+        var style = new ModStyle(ctx.Mod.Id, name, handle.Id, styleKind, baseStyle, colorIds, previewFile, unlock ?? LookUnlock.Always);
+        low.AfterCommit(() => ModLooks.Register(style));
+        return handle;
     }
 }

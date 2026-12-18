@@ -28,8 +28,8 @@ internal static partial class Compiler
         InteractBlock i => Part(ctx, low, name, i, (x, b) => CheckInteract(x, b, "")),
         BlueprintBlock b => DefineBlueprint(ctx, low, name, b),
         ScaledShapeBlock s => DefineScaledShape(ctx, low, name, s),
-        HairBlock h => DefineBodyLook(ctx, low, name, h.Name, h.Description, h.Look, h.Was, h, BodyLook.Hair),
-        BeardBlock b => DefineBodyLook(ctx, low, name, b.Name, b.Description, b.Look, b.Was, b, BodyLook.Beard),
+        HairBlock h => DefineBodyLook(ctx, low, name, h.Name, h.Description, h.Look, h.Was, h, BodyLook.Hair, h.Colors, h.Unlock, h.Preview),
+        BeardBlock b => DefineBodyLook(ctx, low, name, b.Name, b.Description, b.Look, b.Was, b, BodyLook.Beard, b.Colors, b.Unlock, b.Preview),
         _ => null,
     };
 

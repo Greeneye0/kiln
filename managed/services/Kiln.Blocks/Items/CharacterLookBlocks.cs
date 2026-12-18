@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: MIT
+// Character looks as blocks (char-3-looks, experimental KILNX037; character editor PROPOSAL 3.2, 3.4, 3.5): a mod's named
+// colours (CharacterColorBlock) and presets (CharacterPresetBlock). Nothing reaches the game's data: each block is checked and
+// lowered into Kiln's look layer (ModLooks, Kiln.Visuals) when the mod's blocks commit. CharacterCatalog lists them after the
+// game's entries, Appearance keeps them in the look overlay (the game's bytes take each one's vanilla Base) and draws them for
+// Kiln clients, server character profiles name them by block name. Both are server data (clients "none"): a client draws a
+// mod's colour from the colour itself, sent with the look, and needs no mod. Ids: FNV-1a-32 of BlockIds.Derive(mod,
+// "character-color" | "character-preset", the block's oldest name), so saves keep them across renames (Was).
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+namespace Kiln;
+
+/// <summary>A look a preset or a hairstyle names: one of the game's ("Preset 07", "Hair Colour 12", "Pony Bun",
+/// "VC_Hair_04_01_pixie") or a mod's block (a handle, its block name, or <c>"other-mod:name"</c>). In JSON a string.
+/// Since 0.2.0-dev.33.</summary>
+/// <param name="Value">The name as written.</param>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+[JsonConverter(typeof(LookRefConverter))]
+public readonly record struct LookRef(string Value)
+{
+    /// <summary>A look by name.</summary>
+    public static implicit operator LookRef(string value) => new(value);
+
+    /// <summary>The block a handle names (<c>mod:name</c>).</summary>
+    public static implicit operator LookRef(BlockHandle handle) => new(handle.ToString());
+
+    /// <summary><see cref="Value"/>.</summary>
+    public override string ToString() => Value;
+}
+
+internal sealed class LookRefConverter : JsonConverter<LookRef>
+{
+    public override LookRef Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o) =>
+        r.TokenType == JsonTokenType.String ? new(r.GetString()!) : throw new JsonException("a look is named by a string");
+
+    public override void Write(Utf8JsonWriter w, LookRef v, JsonSerializerOptions o) => w.WriteStringValue(v.Value);
+}
+
+/// <summary>A <see cref="LookUnlock"/> in JSON: <c>"always"</c>, <c>"mods"</c> or <c>"knowledge:&lt;name&gt;"</c>.</summary>
+internal sealed class LookUnlockConverter : JsonConverter<LookUnlock>
+{
+    [ModuleInitializer]
+    [SuppressMessage("Usage", "CA2255", Justification = "Give Kiln.Visuals' unlock rules Kiln's knowledge test without a reverse dependency.")]
+    internal static void Register() => LookUnlock.KnowledgeTest ??= static (c, name) => Knowledge.Has(c, name);
+
+    public override LookUnlock? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        if (r.TokenType == JsonTokenType.Null) return null;
+        if (r.TokenType != JsonTokenType.String) throw new JsonException("unlock is \"always\", \"mods\" or \"knowledge:<name>\"");
+        return Parse(r.GetString()!) ?? throw new JsonException($"unlock \"{r.GetString()}\": use \"always\", \"mods\" or \"knowledge:<name>\"");
+    }
+
+    internal static LookUnlock? Parse(string s)
+    {
+        var v = s.Trim();
+        if (v.Equals("always", StringComparison.OrdinalIgnoreCase)) return LookUnlock.Always;
+        if (v.Equals("mods", StringComparison.OrdinalIgnoreCase)) return LookUnlock.ModOnly;
+        const string k = "knowledge:";
+        return v.StartsWith(k, StringComparison.OrdinalIgnoreCase) && v.Length > k.Length ? LookUnlock.Knowledge(v[k.Length..]) : null;
+    }
+
+    // a rule made in code (LookUnlock.When) has no JSON form: writing it as "always" would lose what it refuses
+    public override void Write(Utf8JsonWriter w, LookUnlock v, JsonSerializerOptions o) =>
+        w.WriteStringValue(v.IsModOnly ? "mods" : v.KnowledgeName is { } n ? $"knowledge:{n}"
+            : ReferenceEquals(v, LookUnlock.Always) ? "always"
+            : throw new JsonException($"the unlock rule \"{v.DisplayName}\" is code (LookUnlock.When): it has no JSON form"));
+}
+
+/// <summary>
+/// A named character colour of a mod: a skin, hair, beard, eye or eyebrow colour pickers offer beside the game's
+/// (<see cref="CharacterCatalog"/>) and looks name (<c>Appearance.Set</c>, a <see cref="CharacterPresetBlock"/>, a server
+/// character profile). Kiln clients draw skin, eye and eyebrow colours exactly. A hair or beard colour runs from
+/// <see cref="Color"/> at the root to <see cref="Tips"/>; the game draws hair through a gradient image, and until Kiln makes
+/// its own, clients draw it with the gradient of <see cref="Base"/>. The game's bytes keep
+/// <see cref="Base"/> (the game's colour of the kind closest to it when none is named): what players without Kiln see, and
+/// what stays when the mod is removed. In <c>blocks/*.json</c> under
+/// <c>"characterColors"</c>. Server data; asks nothing of players' games. Since 0.2.0-dev.33 (experimental).
+/// <code>
+/// var ember = Blocks.Define("ember", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
+/// Blocks.Define("ash-blond", new CharacterColorBlock { Name = "Ash Blond", Kind = CharacterColorKind.Hair, Color = "#d8c8a0", Tips = "#f2ead6" });
+/// </code>
+/// </summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+[BlockClients(ClientsLevel.None)]
+public sealed record CharacterColorBlock : IBlock
+{
+    /// <summary>The colour's name on every picker (its <c>DisplayName</c>). Required.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Which list it is in: <see cref="CharacterColorKind.Skin"/>, <see cref="CharacterColorKind.Hair"/> (hair and
+    /// beards), <see cref="CharacterColorKind.Beard"/> (beards only), <see cref="CharacterColorKind.Eyes"/> or
+    /// <see cref="CharacterColorKind.EyeBrows"/>. In JSON <c>"skin"</c>, <c>"hair"</c>, <c>"beard"</c>, <c>"eyes"</c>,
+    /// <c>"eyeBrows"</c>.</summary>
+    public required CharacterColorKind Kind { get; init; }
+
+    /// <summary>The colour, <c>"#rrggbb"</c>: a hair or beard colour's at the root.</summary>
+    public required string Color { get; init; }
+
+    /// <summary>Hair and beard: the colour at the tips, <c>"#rrggbb"</c>; null: <see cref="Color"/> all along.</summary>
+    public string? Tips { get; init; }
+
+    /// <summary>The game's colour of the same list the game's bytes keep ("Skin 03", "Hair Colour 12", its number or its id);
+    /// null: the game's colour closest to <see cref="Color"/>.</summary>
+    public string? Base { get; init; }
+
+    /// <summary>Who may pick it in the barber and Kiln's pickers (null: anyone). Mods always may.</summary>
+    [JsonConverter(typeof(LookUnlockConverter))]
+    public LookUnlock? Unlock { get; init; }
+
+    /// <inheritdoc cref="WeaponBlock.Was"/>
+    public string? Was { get; init; }
+}
+
+/// <summary>
+/// A character preset of a mod: what a character made from it looks like (body type, voice, hairstyle, beard, the five
+/// colours, body part items), grouped by the mod's own <see cref="Group"/> ("Race" is the mod's word, not Kiln's), with a
+/// picture and the mod's own <see cref="Data"/>. Every field it leaves out is its <see cref="Base"/>'s, a preset of the game:
+/// the game's bytes keep that preset (and the game's own looks the preset names), so players without Kiln, and the game
+/// itself, draw the Base. <c>Appearance.Set(character, CharacterLook.FromPreset(handle))</c> applies it; pickers list it
+/// (<see cref="CharacterCatalog.Presets"/>), server character profiles name it by block name. In <c>blocks/*.json</c> under
+/// <c>"characterPresets"</c>. Server data; asks nothing of players' games beyond the looks it names. Since 0.2.0-dev.33
+/// (experimental).
+/// <code>
+/// Blocks.Define("tiefling", new CharacterPresetBlock
+/// {
+///     Name = "Tiefling", Group = "Race", Base = "Preset 07",
+///     Skin = ember, Eyes = "my-mod:gold-eyes", Hair = braids, HairColor = "Hair Colour 03",
+///     Data = new { darkvision = 18 },
+/// });
+/// </code>
+/// </summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+[BlockClients(ClientsLevel.None)]
+public sealed record CharacterPresetBlock : IBlock
+{
+    /// <summary>The preset's name on every picker (its <c>DisplayName</c>). Required.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The mod's grouping of its presets ("Race", "Class", "Faction"): pickers show presets by group. Null: none.</summary>
+    public string? Group { get; init; }
+
+    /// <summary>The game's preset it starts from ("Preset 07", its number, or its id): every field left out is its, and the
+    /// game's bytes keep it. Required.</summary>
+    public required string Base { get; init; }
+
+    /// <summary>The body type; null: <see cref="Base"/>'s.</summary>
+    public BodyType? Body { get; init; }
+
+    /// <summary>The voice: one of the game's ("Voice 04", its number or id); null: <see cref="Base"/>'s.</summary>
+    public string? Voice { get; init; }
+
+    /// <summary>The hairstyle: a <see cref="HairBlock"/>, one of the game's ("Pony Bun", "VC_Hair_04_01_pixie") or
+    /// <c>"none"</c> (bald); null: <see cref="Base"/>'s.</summary>
+    public LookRef? Hair { get; init; }
+
+    /// <summary>The beard: a <see cref="BeardBlock"/>, one of the game's, or <c>"none"</c>; null: <see cref="Base"/>'s.</summary>
+    public LookRef? Beard { get; init; }
+
+    /// <summary>The hair colour: a hair <see cref="CharacterColorBlock"/> or one of the game's hair colours; null: <see cref="Base"/>'s.</summary>
+    public LookRef? HairColor { get; init; }
+
+    /// <summary>The beard colour: a hair or beard <see cref="CharacterColorBlock"/> or one of the game's hair colours; null: <see cref="Base"/>'s.</summary>
+    public LookRef? BeardColor { get; init; }
+
+    /// <summary>The skin colour: a skin <see cref="CharacterColorBlock"/> or one of the game's; null: <see cref="Base"/>'s.</summary>
+    public LookRef? Skin { get; init; }
+
+    /// <summary>The eyebrow colour: an eyebrow <see cref="CharacterColorBlock"/> or one of the game's; null: <see cref="Base"/>'s.</summary>
+    public LookRef? EyeBrows { get; init; }
+
+    /// <summary>The eye colour: an eye <see cref="CharacterColorBlock"/> or one of the game's; null: <see cref="Base"/>'s.</summary>
+    public LookRef? Eyes { get; init; }
+
+    /// <summary>Body part items by part: <see cref="BodyPart.Head"/> and <see cref="BodyPart.Neck"/> to
+    /// <see cref="BodyPart.Feet"/> (the parts a game preset names). Kept with the preset for the lane that draws body parts
+    /// (character editor PROPOSAL 3.6): nothing draws them yet, and parts left out are <see cref="Base"/>'s.</summary>
+    public IReadOnlyDictionary<BodyPart, ItemRef> Parts { get; init; } = new Dictionary<BodyPart, ItemRef>();
+
+    /// <summary>The preset's picture for pickers: a PNG in the mod's folder (at most 1024x1024). Shown where the mod's files
+    /// are (a client with the mod); null: none.</summary>
+    public string? Preview { get; init; }
+
+    /// <summary>Who may pick it in Kiln's pickers (null: anyone). Mods always may.</summary>
+    [JsonConverter(typeof(LookUnlockConverter))]
+    public LookUnlock? Unlock { get; init; }
+
+    /// <summary>The mod's own data of the preset (any value JSON can hold: <c>new { darkvision = 18 }</c>), handed back as
+    /// <see cref="CharacterPresetInfo.Data"/>. Null: none.</summary>
+    public object? Data { get; init; }
+
+    // Extension point (char-1b-body, the body lane): a body shape (height, proportions) will be a field here, lowered into
+    // the look layer's body scale with the rest of the preset. Left out until that lane's BodyShape lands.
+
+    /// <inheritdoc cref="WeaponBlock.Was"/>
+    public string? Was { get; init; }
+}
+
+internal static partial class Compiler
+{
+    private static BlockHandle DefineCharacterColor(BlockContext ctx, Lowered low, string name, CharacterColorBlock c)
+    {
+        RequireName(ctx, c.Name, "a character colour");
+        if (c.Kind is not (CharacterColorKind.Skin or CharacterColorKind.Hair or CharacterColorKind.Beard or CharacterColorKind.Eyes or CharacterColorKind.EyeBrows))
+            throw new BlockError(ctx.Block, "kind", "a colour is a skin, hair, beard, eyes or eyeBrows colour");
+        var color = LookRgb(ctx, c.Color, "color");
+        var hairy = c.Kind is CharacterColorKind.Hair or CharacterColorKind.Beard;
+        if (c.Tips != null && !hairy) throw new BlockError(ctx.Block, "tips", "only hair and beard colours have tips");
+        var tips = c.Tips is { } t ? LookRgb(ctx, t, "tips") : color;
+        var list = hairy ? CharacterColorKind.Hair : c.Kind;
+        var baseColor = CharacterColorRef.None;
+        if (c.Base is { } b)
+            baseColor = (CharacterCatalog.FindGameColor(list, b) ?? throw new BlockError(ctx.Block, "base",
+                $"no game {ColorKindText(list)} colour \"{b}\": a name of the creator's list, as \"{ColorExample(list)}\" (CharacterCatalog)")).Id;
+        var handle = new BlockHandle<CharacterColorBlock>(ctx.Mod.Id, name, BlockIds.Derive(ctx.Mod.Id, "character-color", c.Was ?? name),
+            $"{ctx.Mod.Id}:{name}", c);
+        var unlock = c.Unlock ?? LookUnlock.Always;
+        low.Json["characterColor"] = new JsonObject
+        {
+            ["id"] = $"0x{LookApi.Hex(handle.Id)}",
+            ["kind"] = c.Kind.ToString(),
+            ["color"] = LookHex(color),
+            ["tips"] = LookHex(tips),
+            ["base"] = baseColor.IsNone ? null : baseColor.ToString(),
+            ["unlock"] = unlock.DisplayName,
+        };
+        var entry = new ModColor(ctx.Mod.Id, name, handle.Id, c.Name, c.Kind, color, tips, baseColor, unlock);
+        low.AfterCommit(() => ModLooks.Register(entry));
+        return handle;
+    }
+
+    // The parts a game preset names: head, then neck to feet (keen::VisualEquippedItems 0 and 4..14).
+    private static bool PresetPart(BodyPart p) => p == BodyPart.Head || (p >= BodyPart.Neck && p <= BodyPart.Feet);
+
+    private static BlockHandle DefineCharacterPreset(BlockContext ctx, Lowered low, string name, CharacterPresetBlock p)
+    {
+        RequireName(ctx, p.Name, "a character preset");
+        if (string.IsNullOrWhiteSpace(p.Base)) throw new BlockError(ctx.Block, "base", "a preset starts from one of the game's presets, as \"Preset 07\"");
+        var basePreset = CharacterCatalog.FindGamePreset(p.Base) ?? throw new BlockError(ctx.Block, "base",
+            $"no game preset \"{p.Base}\": one of the game's presets, as \"Preset 07\" (CharacterCatalog.Presets)");
+        var handle = new BlockHandle<CharacterPresetBlock>(ctx.Mod.Id, name, BlockIds.Derive(ctx.Mod.Id, "character-preset", p.Was ?? name),
+            $"{ctx.Mod.Id}:{name}", p);
+        var b = CharacterLook.FromPreset(basePreset.Id);
+        var look = b with
+        {
+            Preset = new CharacterPresetRef(handle.Id),
+            Body = p.Body ?? b.Body,
+            Voice = p.Voice is { } v ? (CharacterCatalog.FindVoice(v) ?? throw new BlockError(ctx.Block, "voice",
+                $"no game voice \"{v}\": one of the creator's, as \"Voice 04\" (CharacterCatalog.Voices)")).Id : b.Voice,
+            Hair = p.Hair is { } h ? LookStyle(ctx, h, LookItemKind.Hair, "hair") : b.Hair,
+            Beard = p.Beard is { } bd ? LookStyle(ctx, bd, LookItemKind.Beard, "beard") : b.Beard,
+            HairColor = p.HairColor is { } hc ? LookColor(ctx, hc, CharacterColorKind.Hair, "hairColor") : b.HairColor,
+            BeardColor = p.BeardColor is { } bc ? LookColor(ctx, bc, CharacterColorKind.Beard, "beardColor") : b.BeardColor,
+            Skin = p.Skin is { } s ? LookColor(ctx, s, CharacterColorKind.Skin, "skin") : b.Skin,
+            EyeBrows = p.EyeBrows is { } eb ? LookColor(ctx, eb, CharacterColorKind.EyeBrows, "eyeBrows") : b.EyeBrows,
+            Eyes = p.Eyes is { } e ? LookColor(ctx, e, CharacterColorKind.Eyes, "eyes") : b.Eyes,
+        };
+        var parts = new Dictionary<int, string>();
+        foreach (var (part, item) in p.Parts ?? new Dictionary<BodyPart, ItemRef>())
+        {
+            var path = $"parts.{JsonNamingPolicy.CamelCase.ConvertName(part.ToString())}";
+            if (!PresetPart(part)) throw new BlockError(ctx.Block, path, "a preset names head and neck to feet; hair, beard and colours have fields of their own");
+            parts[(int)part] = ctx.ItemName(item, path);
+        }
+        var preview = p.Preview is { } png ? BlockIcons.CheckPng(ctx, png, "preview") : null;
+        JsonElement? data;
+        try { data = p.Data is null ? null : JsonSerializer.SerializeToElement(p.Data); }
+        catch (Exception x) when (x is NotSupportedException or JsonException or InvalidOperationException)
+        {
+            throw new BlockError(ctx.Block, "data", $"the data doesn't write as JSON ({x.Message})");
+        }
+        var unlock = p.Unlock ?? LookUnlock.Always;
+        low.Json["characterPreset"] = new JsonObject
+        {
+            ["id"] = $"0x{LookApi.Hex(handle.Id)}",
+            ["group"] = p.Group,
+            ["base"] = basePreset.Id.ToString(),
+            ["look"] = look.ToHex(),
+            ["parts"] = new JsonObject(parts.Select(kv => KeyValuePair.Create(((BodyPart)kv.Key).ToString(), (JsonNode?)JsonValue.Create(kv.Value)))),
+            ["preview"] = p.Preview,
+            ["unlock"] = unlock.DisplayName,
+        };
+        var entry = new ModPreset(ctx.Mod.Id, name, handle.Id, p.Name, string.IsNullOrWhiteSpace(p.Group) ? null : p.Group.Trim(), basePreset.Id,
+            look, parts, preview, data, unlock);
+        low.AfterCommit(() => ModLooks.Register(entry));
+        return handle;
+    }
+
+    /// <summary>A colour a look names: a <see cref="CharacterColorBlock"/> of a kind the field takes, or one of the game's.</summary>
+    internal static CharacterColorRef LookColor(BlockContext ctx, LookRef r, CharacterColorKind field, string path)
+    {
+        var name = r.Value?.Trim() ?? "";
+        if (name.Length == 0) throw new BlockError(ctx.Block, path, "a colour's name is required");
+        if (ctx.Find(name, path) is { } h)
+        {
+            if (h is not BlockHandle<CharacterColorBlock> c) throw new BlockError(ctx.Block, path, $"\"{name}\" is no character colour");
+            var ok = field switch
+            {
+                CharacterColorKind.Hair => c.Block.Kind == CharacterColorKind.Hair,
+                CharacterColorKind.Beard => c.Block.Kind is CharacterColorKind.Hair or CharacterColorKind.Beard,
+                _ => c.Block.Kind == field,
+            };
+            if (!ok) throw new BlockError(ctx.Block, path, $"\"{name}\" is a {ColorKindText(c.Block.Kind)} colour; this field takes a {ColorKindText(field)} colour");
+            return new CharacterColorRef(c.Id);
+        }
+        var list = field == CharacterColorKind.Beard ? CharacterColorKind.Hair : field;
+        return (CharacterCatalog.FindGameColor(list, name) ?? throw new BlockError(ctx.Block, path,
+            $"no {ColorKindText(field)} colour \"{name}\": a character colour block, or one of the game's, as \"{ColorExample(list)}\"")).Id;
+    }
+
+    /// <summary>A hairstyle or beard a look names: a <see cref="HairBlock"/> (<see cref="BeardBlock"/>), one of the game's, or "none".</summary>
+    internal static LookItemRef LookStyle(BlockContext ctx, LookRef r, LookItemKind kind, string path)
+    {
+        var name = r.Value?.Trim() ?? "";
+        if (name.Equals("none", StringComparison.OrdinalIgnoreCase)) return LookItemRef.None;
+        if (name.Length == 0) throw new BlockError(ctx.Block, path, "a style's name, or \"none\", is required");
+        if (ctx.Find(name, path) is { } h)
+        {
+            var ok = kind == LookItemKind.Hair ? h is BlockHandle<HairBlock> : h is BlockHandle<BeardBlock>;
+            if (!ok) throw new BlockError(ctx.Block, path, $"\"{name}\" is no {(kind == LookItemKind.Hair ? "hair" : "beard")} block");
+            return new LookItemRef(h.Id);
+        }
+        return (CharacterCatalog.FindGameStyle(kind, name) ?? throw new BlockError(ctx.Block, path,
+            $"no {(kind == LookItemKind.Hair ? "hairstyle" : "beard")} \"{name}\": a {(kind == LookItemKind.Hair ? "hair" : "beard")} block, one of the game's (CharacterCatalog), or \"none\"")).Id;
+    }
+
+    private static string ColorKindText(CharacterColorKind k) => k switch
+    {
+        CharacterColorKind.Skin => "skin",
+        CharacterColorKind.Hair => "hair",
+        CharacterColorKind.Beard => "beard",
+        CharacterColorKind.Eyes => "eye",
+        CharacterColorKind.EyeBrows => "eyebrow",
+        _ => "character",
+    };
+
+    private static string ColorExample(CharacterColorKind k) => k switch
+    {
+        CharacterColorKind.Skin => "Skin 03",
+        CharacterColorKind.Eyes => "Eye Colour 02",
+        CharacterColorKind.EyeBrows => "Eyebrow Colour 05",
+        _ => "Hair Colour 12",
+    };
+
+    private static Color LookRgb(BlockContext ctx, string? s, string path)
+    {
+        var v = s?.Trim() ?? "";
+        if (v.Length == 7 && v[0] == '#' && uint.TryParse(v.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var x))
+            return new Color((byte)(x >> 16), (byte)(x >> 8), (byte)x);
+        throw new BlockError(ctx.Block, path, $"\"{s}\" is no colour: \"#rrggbb\"");
+    }
+
+    private static string LookHex(Color c) => $"#{c.R:x2}{c.G:x2}{c.B:x2}";
+}

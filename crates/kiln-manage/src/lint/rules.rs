@@ -2533,6 +2533,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         ("windows", "window"), ("hudLines", "HUD line"), ("keyBindings", "key binding"),
         ("routines", "routine"), ("npcMotions", "NPC motion"), ("pets", "pet"), ("tamings", "taming"),
         ("affixes", "affix"), ("affixPools", "affix pool"), ("rarityRolls", "rarity roll"), ("rarityUpgrades", "rarity upgrade"),
+        ("characterColors", "character colour"), ("characterPresets", "character preset"),
         ("buildingMaterialPools", "building material pool"),
         ("buildingTools", "building tool"), ("terrainBrushes", "terrain brush"), ("toolMaterialPools", "tool material pool"),
     ];
