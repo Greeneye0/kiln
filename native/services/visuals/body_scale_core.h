@@ -58,7 +58,8 @@ public:
         Factors f;
     };
 
-    // Entries with entity 0 or more than kMaxRows are the caller's bug: publish refuses them (false, nothing changes).
+    // An entry with entity 0, or more than kMaxRows entries, is the caller's bug: publish refuses them (false, nothing
+    // changes).
     bool publish(const std::vector<Entry>& rows) {
         if (rows.size() > kMaxRows) return false;
         for (const Entry& r : rows)
@@ -77,11 +78,22 @@ public:
             if (r.entity > kMaxPlayerEntity) ++nonplayer;
         }
         s.count = static_cast<uint32_t>(rows.size());
+        // The quick checks (live, may_hold) never hide a row of the table being published: a count goes up before the
+        // flip and down after it (one writer at a time, so the read and the store are one step).
+        if (s.count > live_.load()) live_.store(s.count);
+        if (nonplayer > nonplayer_.load()) nonplayer_.store(nonplayer);
         active_.store(target);
         live_.store(s.count);
         nonplayer_.store(nonplayer);
         version_.fetch_add(1);
         return true;
+    }
+
+    // The draw stage's skip, before find (it runs for every entity the render transform programs draw): false when
+    // `entity` cannot have a row (0, no rows at all, or a non-player id while every row is a player's), so the common
+    // case costs two loads and no shared-counter write. True only means "look it up".
+    bool may_hold(uint32_t entity) const {
+        return entity && live_.load() && (entity <= kMaxPlayerEntity || nonplayer_.load());
     }
 
     // The factors of `entity`, or false (the game's own size).

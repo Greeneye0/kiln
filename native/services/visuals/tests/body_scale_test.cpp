@@ -34,15 +34,21 @@ void table_basics() {
     kbody::Table t;
     kbody::Factors f;
     check(!t.find(5, &f) && t.live() == 0 && t.version() == 0, "an empty table finds nothing");
+    check(!t.may_hold(5) && !t.may_hold(2000), "an empty table holds nobody (the draw stage looks nothing up)");
+    check(t.publish({{5, {1.2f, 1.1f, 1.3f}}}), "publish a player's row");
+    check(t.may_hold(5) && t.may_hold(6) && !t.may_hold(0), "a player id is looked up, entity 0 never");
+    check(!t.may_hold(2000) && !t.may_hold(kbody::kMaxPlayerEntity + 1),
+          "with only players' rows a non-player id is skipped without a lookup");
     check(t.publish({{5, {1.2f, 1.1f, 1.3f}}, {2000, {0.5f, 0.5f, 0.5f}}}), "publish two rows");
     check(has(t, 5, 1.2f, 1.1f, 1.3f) && has(t, 2000, 0.5f, 0.5f, 0.5f), "both rows are found");
+    check(t.may_hold(2000) && t.may_hold(3000), "with a non-player row every id is looked up");
     check(!t.find(6, &f) && !t.find(0, &f), "other entities and 0 are not");
-    check(t.live() == 2 && t.nonplayer() == 1 && t.version() == 1, "live, non-player count and version");
+    check(t.live() == 2 && t.nonplayer() == 1 && t.version() == 2, "live, non-player count and version");
     check(!t.publish({{0, {}}}), "entity 0 is refused");
     std::vector<kbody::Table::Entry> big(kbody::kMaxRows + 1);
     for (uint32_t i = 0; i < big.size(); ++i) big[i] = {i + 1, {2.f, 2.f, 2.f}};
     check(!t.publish(big), "more than kMaxRows is refused");
-    check(t.version() == 1 && has(t, 5, 1.2f, 1.1f, 1.3f), "a refused publish changes nothing");
+    check(t.version() == 2 && has(t, 5, 1.2f, 1.1f, 1.3f), "a refused publish changes nothing");
     big.pop_back();
     check(t.publish(big) && t.live() == kbody::kMaxRows, "kMaxRows rows fit");
     bool all = true;

@@ -124,7 +124,8 @@ struct ScaleRun {
 
 uint32_t KILN_CALL scale_one(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
     kbody::Factors f;
-    if (!g_table.find(e, &f) || kbody::unit_drawn(f)) return 0;
+    // may_hold first: most drawn entities are props and creatures while most shapes are players'
+    if (!g_table.may_hold(e) || !g_table.find(e, &f) || kbody::unit_drawn(f)) return 0;
     auto* run = static_cast<ScaleRun*>(user);
     uint32_t csize = 0, rsize = 0;
     uint8_t cw = 0, rw = 0;
