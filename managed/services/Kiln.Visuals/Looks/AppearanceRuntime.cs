@@ -5,6 +5,8 @@
 // (CharacterData.Carried of Kiln's own owner "kiln-looks", key "look"; a villager's for the session) and drawn for Kiln
 // clients through kiln.visuals base-layer Hair and Beard entries of Kiln's owner (players without Kiln see the game's
 // bytes: the base style). Appearance.Set splits a look between the two by itself (owner pick D1, D2 of 2026-12-18).
+// The body shape (CharacterLook.Shape, char-1b-body) is overlay only: the game's bytes have no place for it. Kiln clients
+// draw it through kiln:bodies (BodyShapeSync.cs); the barber never changes it.
 //
 // Events: on the server tick Kiln reads each player's CharacterSetup. The first readable look of a player in game is its
 // join (CharacterLookChanging, Source Join); a later change Kiln didn't make is the barber's (Source Barber: the barber
@@ -34,16 +36,26 @@ internal sealed class LookOverlayValue
     public uint Skin { get; set; }
     public uint EyeBrows { get; set; }
     public uint Eyes { get; set; }
+    /// <summary>The body shape (char-1b-body); null: the game's size.</summary>
+    public LookShapeValue? Shape { get; set; }
 
     internal bool IsEmpty => Body is null && Preset == 0 && Voice == 0 && Hair == 0 && Beard == 0 && HairColor == 0 && BeardColor == 0 &&
-                             Skin == 0 && EyeBrows == 0 && Eyes == 0;
+                             Skin == 0 && EyeBrows == 0 && Eyes == 0 && (Shape is null || Shape.ToShape().IsNormal);
 
-    internal LookOverlayValue Copy() => (LookOverlayValue)MemberwiseClone();
+    internal LookOverlayValue Copy()
+    {
+        var c = (LookOverlayValue)MemberwiseClone();
+        c.Shape = Shape?.Copy();
+        return c;
+    }
 
     internal bool SameAs(LookOverlayValue? o) =>
         o is null ? IsEmpty
         : Body == o.Body && Preset == o.Preset && Voice == o.Voice && Hair == o.Hair && Beard == o.Beard && HairColor == o.HairColor &&
-          BeardColor == o.BeardColor && Skin == o.Skin && EyeBrows == o.EyeBrows && Eyes == o.Eyes;
+          BeardColor == o.BeardColor && Skin == o.Skin && EyeBrows == o.EyeBrows && Eyes == o.Eyes && ShapeOf() == o.ShapeOf();
+
+    /// <summary>The shape the overlay holds (<see cref="BodyShape.Normal"/> without one, or with one that isn't valid).</summary>
+    internal BodyShape ShapeOf() => Shape?.ToShape() ?? BodyShape.Normal;
 
     /// <summary><paramref name="game"/> with every overlay field that is set put over it.</summary>
     internal CharacterLook Over(CharacterLook game) => IsEmpty ? game : game with
@@ -58,7 +70,36 @@ internal sealed class LookOverlayValue
         Skin = Skin != 0 ? new(Skin) : game.Skin,
         EyeBrows = EyeBrows != 0 ? new(EyeBrows) : game.EyeBrows,
         Eyes = Eyes != 0 ? new(Eyes) : game.Eyes,
+        Shape = Shape is not null ? ShapeOf() : game.Shape,
     };
+}
+
+/// <summary>A body shape as the look overlay saves it (<see cref="BodyShape"/>'s factors; null: follows the height).</summary>
+internal sealed class LookShapeValue
+{
+    public float Height { get; set; } = 1f;
+    public float? Width { get; set; }
+    public float? Labels { get; set; }
+    public float? Colliders { get; set; }
+    public float? Step { get; set; }
+    public float? Camera { get; set; }
+
+    internal LookShapeValue Copy() => (LookShapeValue)MemberwiseClone();
+
+    internal static LookShapeValue? From(BodyShape shape) => shape.IsNormal ? null : new LookShapeValue
+    {
+        Height = shape.Height, Width = shape.Width, Labels = shape.Labels, Colliders = shape.Colliders, Step = shape.Step,
+        Camera = shape.Camera,
+    };
+
+    /// <summary>The shape; a saved factor that isn't finite and above 0 (an edited file) reads as the game's size there.</summary>
+    internal BodyShape ToShape() => new()
+    {
+        Height = BodyShape.Valid(Height) ? Height : 1f,
+        Width = Opt(Width), Labels = Opt(Labels), Colliders = Opt(Colliders), Step = Opt(Step), Camera = Opt(Camera),
+    };
+
+    private static float? Opt(float? v) => v is { } f && BodyShape.Valid(f) ? f : null;
 }
 
 /// <summary>The game and the stores behind <see cref="Appearance"/> (live: <see cref="LiveAppearanceHost"/>; tests: a fake).</summary>
@@ -89,6 +130,13 @@ internal interface IAppearanceHost
 
     /// <summary>Draws <paramref name="item"/> as the entity's hair or beard on Kiln clients (0: Kiln draws nothing there).</summary>
     void Draw(EntityId entity, VisualSlot slot, uint item);
+
+    /// <summary>Sends the entity's body shape to Kiln clients, which draw it (null or normal: the game's size; also when
+    /// the entity went).</summary>
+    void DrawShape(EntityId entity, BodyShape? shape);
+
+    /// <summary>A new server world (or none): every drawn shape goes.</summary>
+    void ClearShapes();
 
     void Log(LogLevel level, string text);
 }
@@ -220,6 +268,24 @@ internal sealed class LiveAppearanceHost : IAppearanceHost
         }
     }
 
+    public void DrawShape(EntityId entity, BodyShape? shape)
+    {
+        try
+        {
+            BodyShapeSync.Set(entity, shape);
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            if (_shapeFaultLogged) return;
+            _shapeFaultLogged = true;
+            Log(LogLevel.Warn, $"a body shape can't be sent to Kiln clients ({e.Message}); players see the game's size");
+        }
+    }
+
+    private bool _shapeFaultLogged;
+
+    public void ClearShapes() => BodyShapeSync.ClearAll();
+
     public void Log(LogLevel level, string text) => Backend.Current.Log(0, level, "looks: " + text);
 }
 
@@ -233,6 +299,7 @@ internal static class AppearanceRuntime
         public LookOverlayValue? Overlay;
         public CharacterKey Key;
         public uint DrawnHair, DrawnBeard;
+        public BodyShape DrawnShape = BodyShape.Normal;
     }
 
     /// <summary>A character whose <see cref="CharacterLookChangingEvent"/> is being raised: the event (a Set or Barber.Wear
@@ -247,7 +314,7 @@ internal static class AppearanceRuntime
     private static readonly object Gate = new();
     private static IAppearanceHost _host = LiveAppearanceHost.Instance;
     private static readonly Dictionary<uint, Seen> SeenPlayers = new();
-    private static readonly Dictionary<uint, (LookOverlayValue Overlay, uint Hair, uint Beard)> Others = new();
+    private static readonly Dictionary<uint, (LookOverlayValue Overlay, uint Hair, uint Beard, BodyShape Shape)> Others = new();
     private static readonly HashSet<CharacterKey> Reload = [];
     /// <summary>Kiln's writes in flight, by entity: the bytes they write.</summary>
     private static readonly Dictionary<uint, (byte[] Bytes, Task<bool> Done)> Writing = new();
@@ -277,6 +344,22 @@ internal static class AppearanceRuntime
     {
         lock (Gate) Reload.Add(character);
     }
+
+    /// <summary>A server character profile's body shape (char-1b-body, ProfileLooks): saved into the character's carried
+    /// overlay as the upload commits. A player already in game gets it as a carried overlay change (Source Join, as
+    /// imported carried data), so the look events see it.</summary>
+    internal static void SaveCarriedShape(CharacterKey character, BodyShape shape)
+    {
+        if (character.IsNone) return;
+        var overlay = _host.LoadOverlay(character) ?? new LookOverlayValue();
+        overlay.Shape = LookShapeValue.From(shape);
+        _host.SaveOverlay(character, overlay);
+        OnImported(character);
+    }
+
+    /// <summary>The body shape the character's carried overlay holds (null: none or no carried data).</summary>
+    internal static BodyShape? CarriedShape(CharacterKey character) =>
+        character.IsNone ? null : _host.LoadOverlay(character)?.Shape?.ToShape();
 
     private static void EnsureImportWatch()
     {
@@ -369,11 +452,11 @@ internal static class AppearanceRuntime
     /// list has goes into the bytes; one no game list has (a mod's, a body type other than Female or Male) goes into the
     /// overlay, and the bytes keep a value every game draws (the current one when the game knows it, else the preset's, for
     /// hair and beard). A preset of <see cref="CharacterPresetRef.None"/> keeps the current one: without a preset the game
-    /// draws no body.</summary>
+    /// draws no body. The body shape always goes into the overlay (the bytes have no place for it).</summary>
     internal static (CharacterLook Game, LookOverlayValue Overlay) Split(CharacterLook look, CharacterLook current)
     {
-        var o = new LookOverlayValue();
-        var g = look;
+        var o = new LookOverlayValue { Shape = LookShapeValue.From(look.Shape) };
+        var g = look with { Shape = BodyShape.Normal };
         if (look.Body is not (BodyType.Female or BodyType.Male))
         {
             o.Body = (byte)look.Body;
@@ -487,6 +570,22 @@ internal static class AppearanceRuntime
         return SetCore(entity, beard ? current with { Beard = style } : current with { Hair = style });
     }
 
+    /// <summary>CharacterBody.Set: the look with <paramref name="shape"/>, through <see cref="SetCore"/>. From a handler of
+    /// the character's own CharacterLookChanging: an edit of that change's shape.</summary>
+    internal static bool SetShape(EntityId entity, BodyShape shape)
+    {
+        ArgumentNullException.ThrowIfNull(shape);
+        VisualsRuntime.RequireServerTick("CharacterBody.Set");
+        if (entity.IsNone) throw new ArgumentException("CharacterBody.Set: entity must not be EntityId.None", nameof(entity));
+        if (Pending(entity) is { } pending)
+        {
+            pending.Look = pending.Look with { Shape = shape };
+            return !pending.Canceled;
+        }
+        if (Of(entity) is not { } current) return false;
+        return SetCore(entity, current with { Shape = shape });
+    }
+
     private static bool SetCore(EntityId entity, CharacterLook look)
     {
         var bytes = ReadSetup(entity);
@@ -541,13 +640,15 @@ internal static class AppearanceRuntime
         }
         lock (Gate)
         {
-            Others.TryGetValue(entity.Value, out var was);
+            var known = Others.TryGetValue(entity.Value, out var was);
             var hair = overlay.Hair;
             var beard = overlay.Beard;
+            var shape = overlay.ShapeOf();
             if (was.Hair != hair) _host.Draw(entity, VisualSlot.Hair, hair);
             if (was.Beard != beard) _host.Draw(entity, VisualSlot.Beard, beard);
+            if ((known ? was.Shape : BodyShape.Normal) != shape) _host.DrawShape(entity, shape);
             if (overlay.IsEmpty) Others.Remove(entity.Value);
-            else Others[entity.Value] = (overlay, hair, beard);
+            else Others[entity.Value] = (overlay, hair, beard, shape);
         }
         return true;
     }
@@ -556,8 +657,10 @@ internal static class AppearanceRuntime
     {
         var hair = s.Overlay?.Hair ?? 0;
         var beard = s.Overlay?.Beard ?? 0;
+        var shape = s.Overlay?.ShapeOf() ?? BodyShape.Normal;
         if (s.DrawnHair != hair) { _host.Draw(entity, VisualSlot.Hair, hair); s.DrawnHair = hair; }
         if (s.DrawnBeard != beard) { _host.Draw(entity, VisualSlot.Beard, beard); s.DrawnBeard = beard; }
+        if (s.DrawnShape != shape) { _host.DrawShape(entity, shape); s.DrawnShape = shape; }
     }
 
     private static void Changed(EntityId entity, LookChangeSource source, CharacterLook? old, CharacterLook look)
@@ -581,6 +684,7 @@ internal static class AppearanceRuntime
                 Reload.Clear();
                 Writing.Clear();
                 _session = serverSession;
+                _host.ClearShapes();   // the shapes drawn for the last world's characters
             }
         }
         if (serverSession == 0) return;
@@ -600,7 +704,9 @@ internal static class AppearanceRuntime
             if (gone is not null)
                 foreach (var id in gone)
                 {
-                    SeenPlayers.Remove(id);
+                    // a player who left takes their drawn shape along (Kiln clients drop it); kiln.visuals drops the
+                    // entity's hair and beard entries itself
+                    if (SeenPlayers.Remove(id, out var left) && !left.DrawnShape.IsNormal) _host.DrawShape(new EntityId(id), null);
                     Writing.Remove(id);
                 }
             if (Others.Count > 0) others = [.. Others.Keys];
@@ -614,7 +720,7 @@ internal static class AppearanceRuntime
                 if (_host.Exists(new EntityId(id))) continue;
                 lock (Gate)
                 {
-                    Others.Remove(id);
+                    if (Others.Remove(id, out var went) && !went.Shape.IsNormal) _host.DrawShape(new EntityId(id), null);
                     Writing.Remove(id);
                 }
             }

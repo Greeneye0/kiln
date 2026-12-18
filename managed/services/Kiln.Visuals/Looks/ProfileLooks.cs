@@ -8,7 +8,9 @@ namespace Kiln;
 // "appearance": {"set": {"preset": "Preset 07", "skin": "Skin 03", "hair": "Pony Bun"}}.
 // Names are CharacterCatalog's (FindPreset, FindColor, FindVoice, FindStyle). The preset applies first, as the creator's
 // preset tile does, then each named part. The result is the game's 38 bytes, so only the game's own looks can be named
-// here; a mod's look travels in the look overlay (Appearance.Set), which profiles don't carry yet.
+// here; a mod's look travels in the look overlay (Appearance.Set), which profiles don't carry yet, except the body shape
+// (char-1b-body): "appearance": {"set": {"shape": {"height": 1.2}}} saves BodyShape factors into the carried overlay when
+// the upload commits, and a captured profile carries the character's shape.
 internal sealed class ProfileLooks : IServerCharacterLooks
 {
     [ModuleInitializer]
@@ -18,6 +20,22 @@ internal sealed class ProfileLooks : IServerCharacterLooks
     public void Validate(AppearanceNames names) => _ = Resolve(names, null);
 
     public byte[] Apply(AppearanceNames names, byte[] current) => Resolve(names, current).Encode();
+
+    public Action CommitShape(CharacterKey key, ShapeFactors shape)
+    {
+        var body = ShapeOf(shape);   // validated by the codec; throws here for anything it let through
+        return () => AppearanceRuntime.SaveCarriedShape(key, body);
+    }
+
+    public ShapeFactors? CaptureShape(CharacterKey key) =>
+        AppearanceRuntime.CarriedShape(key) is { IsNormal: false } s
+            ? new ShapeFactors(s.Height, s.Width, s.Labels, s.Colliders, s.Step, s.Camera)
+            : null;
+
+    internal static BodyShape ShapeOf(ShapeFactors f) => new()
+    {
+        Height = f.Height, Width = f.Width, Labels = f.Labels, Colliders = f.Colliders, Step = f.Step, Camera = f.Camera,
+    };
 
     internal static CharacterLook Resolve(AppearanceNames n, byte[]? current)
     {

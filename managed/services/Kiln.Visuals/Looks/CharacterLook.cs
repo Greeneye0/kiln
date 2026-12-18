@@ -202,10 +202,24 @@ public sealed record CharacterLook
     /// before revision 5 have it off).</summary>
     public bool NewProportions { get; init; }
 
+    private readonly BodyShape _shape = BodyShape.Normal;
+
+    /// <summary>The body's shape (its size; <see cref="BodyShape.Normal"/> by default, also when set to null). Kiln's look
+    /// layer only: the game's bytes have no place for it, so <see cref="Encode"/> leaves it out, <see cref="Decode"/> gives
+    /// <see cref="BodyShape.Normal"/>, and players without Kiln see the game's size. <see cref="CharacterBody"/> reads and
+    /// sets it on its own.</summary>
+    public BodyShape Shape
+    {
+        get => _shape;
+        init => _shape = value ?? BodyShape.Normal;
+    }
+
     /// <summary>A short name of the look, never null or empty: its preset, body, skin and hair
-    /// ("Preset 07 (Female), Skin 03, Hair: Pony Bun, Hair Colour 12"). Any thread.</summary>
+    /// ("Preset 07 (Female), Skin 03, Hair: Pony Bun, Hair Colour 12"), then the shape when it isn't the game's size
+    /// (", Height 1.2"). Any thread.</summary>
     public string DisplayName =>
-        $"{Preset.DisplayName} ({Body}), {Skin.DisplayName}, {Hair.DisplayName}, {HairColor.DisplayName}";
+        $"{Preset.DisplayName} ({Body}), {Skin.DisplayName}, {Hair.DisplayName}, {HairColor.DisplayName}" +
+        (_shape.IsNormal ? "" : $", {_shape.DisplayName}");
 
     /// <summary>Reads a look from the packed form, told apart by length: 38 bytes, or 37 (before character revision 5:
     /// <see cref="NewProportions"/> false). Little-endian.</summary>
@@ -250,7 +264,8 @@ public sealed record CharacterLook
         }
         : throw new ArgumentException($"the component is {ComponentSize} bytes, not {bytes.Length}", nameof(bytes));
 
-    /// <summary>The 38-byte packed form (what a save and the creator upload hold; the launcher's save editor reads it).</summary>
+    /// <summary>The 38-byte packed form (what a save and the creator upload hold; the launcher's save editor reads it).
+    /// <see cref="Shape"/> is not in it (Kiln's look layer keeps it).</summary>
     /// <returns>A new array of <see cref="PackedSize"/> bytes.</returns>
     public byte[] Encode()
     {
