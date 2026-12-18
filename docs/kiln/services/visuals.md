@@ -265,7 +265,7 @@ if (Visuals.Available && Visuals.ColorsAvailable)
     Visuals.Set(player, VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(new Color(60, 125, 217))));
     Visuals.Set(player, VisualOverride.HairColor(VisualSlot.Hair, CharacterCatalog.HairColors[3].Id));
 }
-if (Visuals.BodyAvailable)
+if (Visuals.Available && Visuals.BodyAvailable)
     Visuals.Set(player, VisualOverride.Hide(VisualSlot.Beard));
 ```
 
