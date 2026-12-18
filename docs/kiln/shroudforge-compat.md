@@ -755,11 +755,13 @@ runs without administrator rights. Every helper then fails: the Modloader and Wo
 ... (os error 740)`). Kiln starts its helpers with an environment block that has `__COMPAT_LAYER=RunAsInvoker` in
 front of the game's own layers (`src/elevation.h`); the runtime's keyboard helper inherits the same value, which Kiln
 sets in the process only while `shroudforge_create` runs and restores after (until the fork sets it on its own
-`Command`; the written reason is in `processes.cpp`). Proven on Windows 11 (26300, UAC on) with a limited token: a
-program with an HKCU or HKLM `RUNASADMIN` layer or a `requireAdministrator` manifest fails with 740 from CreateProcess
-and starts, unelevated, with that variable, given either way. If a helper still fails with 740, kiln.log says what it
-means and what to untick, once per helper; the support report lists the values (`compat-run-as-admin`) and the
-standby feed (section 5.6) gives mod shortcuts the game's keys.
+`Command`; the written reason is in `processes.cpp`, a scope guard in `plugin.cpp` closes the window on every path).
+Proven on Windows 11 (26300, UAC on) with a limited token: a program with an HKCU or HKLM `RUNASADMIN` layer or a
+`requireAdministrator` manifest fails with 740 from CreateProcess and starts, unelevated, with that variable, given
+either way. If a helper still fails with 740 (say, with the compatibility engine switched off by policy), kiln.log says
+what it means and what to untick once per start, and a short line for each later helper; the support report lists the
+values (`compat-run-as-admin`) and the standby feed (section 5.6) gives mod shortcuts the game's keys. Kiln Doctor
+does not repair these settings yet (a follow-up: remove `RUNASADMIN` from the player's own HKCU value).
 
 **SF's key helper is a different path.** `shroudforge.input.is_keybind_down` and `was_keybind_pressed` (for mods
 with a `control: "keybind"` setting) take key state from a hidden child,
@@ -870,7 +872,10 @@ kiln-shroudforge feeds it (`native/plugins/shroudforge/src/key_feed.cpp`):
     helper could not start, e.g. Windows error 740, or no mod with a shortcut had loaded), so Kiln feeds from then on
     (`kiln`, reason "ShroudForge's own keyboard helper ... was not running once its runtime had started"). `begin` after
     the helper failed is safe: the runtime has given up its own input by then (`observe_keyboard.rs`), and the feed
-    API supports a later `begin`. `run.py` `keys-real-ui-helper*`.
+    API supports a later `begin`. No double feed and no held key: `begin` answers 1 only while the helper has recorded
+    nothing, and the helper's reader checks for a host before each record and stops (killing the helper) once one
+    feeds, so at most its first record, the key names, lands after `begin`. Kiln asks once: a helper that runs at
+    `begin` and dies later is not replaced. `run.py` `keys-real-ui-helper*`.
   - If kiln.hooks is unavailable at the early `on_ready`, there is no `begin`: `none` (or `helper`) at once. A declined
     unverified start never reaches this callback.
   - kiln.ui already there when the worker starts (a start in which the early pass did not start it, the old test
