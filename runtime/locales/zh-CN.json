@@ -706,6 +706,7 @@
     "search": "按模组名称搜索",
     "no_match": "没有符合搜索条件的模组。",
     "shared_with": "与 {owner} 共用：{action}",
+    "owner_action": "{owner}：{action}",
     "shared_more": {
       "other": "与 {owner} 共用：{action}（+{count} 个）"
     },

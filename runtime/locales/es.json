@@ -717,6 +717,7 @@
     "search": "Buscar por nombre de mod",
     "no_match": "Ningún mod coincide con la búsqueda.",
     "shared_with": "Compartida con {owner}: {action}",
+    "owner_action": "{owner}: {action}",
     "shared_more": {
       "one": "Compartida con {owner}: {action} (+{count} más)",
       "other": "Compartida con {owner}: {action} (+{count} más)"

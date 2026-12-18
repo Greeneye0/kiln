@@ -1101,6 +1101,7 @@
       "controller": "Controller"
     },
     "shared_with": "Condivisa con {owner}: {action}",
+    "owner_action": "{owner}: {action}",
     "shared_more": {
       "one": "Condivisa con {owner}: {action} (+{count} altra)",
       "other": "Condivisa con {owner}: {action} (+altre {count})"
