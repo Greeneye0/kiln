@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -24097,6 +24097,59 @@
       ],
       "returns": "void",
       "notes": "Before-hook forgets the Shroud-removal jobs Kiln kept for this world, so a later world at the same address never gets them."
+    },
+    {
+      "id": "build.waterHeapCreate",
+      "displayName": "Create Water Simulation",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/WaterHeapCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "after"
+      ],
+      "capability": "build.water_store_dynamic",
+      "doc": "Makes the server's water simulation handle, its WaterData_Server TLSF heap and the simulation in it (native/services/build/water_store_dynamic.cpp).",
+      "params": [
+        {
+          "name": "parent",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "params",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "After-hook checks the heap's stock size and name and installs the per-instance growing TLSF vtable."
+    },
+    {
+      "id": "build.waterUsedBudget",
+      "displayName": "Get Used Water Budget",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/WaterUsedBudget",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "after"
+      ],
+      "capability": "build.water_store_dynamic",
+      "doc": "Returns the World Capacity Water fraction the server sends its players (native/services/build/water_store_dynamic.cpp).",
+      "params": [
+        {
+          "name": "simulation",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "f32",
+      "notes": "After-hook answers the grown heap's fill over the room it can still reach (its capacity plus the OS headroom, or the configured cap)."
     }
   ]
 }
