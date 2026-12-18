@@ -25,6 +25,7 @@ import { useEnsureProfile } from "../../shell/firstRun";
 import { ModIcon, iconRef } from "../../shell/modIcons";
 import { modUpdatesQueryOptions, noticeable, openUpdatePage, statusOf } from "../../shell/modUpdates";
 import { useNewLook } from "../../shell/newLook";
+import { hiddenClashCount } from "../../shell/foreignClash";
 import {
   bulkPlan, companionIssueNote, crossEngineNames, displayRows, filterRows, rowLabel, sideCounts,
   sideNow as sideAsShown, sidesOf, switchOffCompanionMessage, type ModRow, type RowSide,
@@ -66,7 +67,8 @@ export default function Mods() {
   const [busy, setBusy] = useState<string | null>(null);
   const [ackedClashesOpen, setAckedClashesOpen] = useState(false);
   const foreignClashesQuery = useForeignClashes(game, mods);
-  const ackedClashes = foreignClashesQuery.data?.acknowledged ?? [];
+  // pairs marked OK and pairs left to their engine (kiln#343): both are in the hidden-warnings dialog
+  const hiddenClashes = hiddenClashCount(foreignClashesQuery.data, mods.rows);
   const check = useRemoveCheck(removing, mods.profileId, rmIncludeCompanion);
   const running = !!status.data?.running;
   // the confirm's Remove waits for the check of what else uses the mod; once it can be pressed, it has the focus (A)
@@ -301,19 +303,19 @@ export default function Mods() {
             </DeckButton>
           )}
           {params.has("filter") && <DeckButton id="clear-filter" onClick={() => nav("/deck/mods")}>{t("deck.mods.showAll")}</DeckButton>}
-          {ackedClashes.length > 0 && (
+          {hiddenClashes > 0 && (
             <DeckButton id="foreign-clash-manage" onClick={() => setAckedClashesOpen(true)}>
-              {t("foreignClashNotice.manageMenu", { count: ackedClashes.length })}
+              {t("foreignClashNotice.manageMenu", { count: hiddenClashes })}
             </DeckButton>
           )}
         </div>
       )}
-      {!newLook && (params.has("filter") || ackedClashes.length > 0) && (
+      {!newLook && (params.has("filter") || hiddenClashes > 0) && (
         <div className="deck-places">
           {params.has("filter") && <DeckButton id="clear-filter" onClick={() => nav("/deck/mods")}>{t("deck.mods.showAll")}</DeckButton>}
-          {ackedClashes.length > 0 && (
+          {hiddenClashes > 0 && (
             <DeckButton id="foreign-clash-manage" onClick={() => setAckedClashesOpen(true)}>
-              {t("foreignClashNotice.manageMenu", { count: ackedClashes.length })}
+              {t("foreignClashNotice.manageMenu", { count: hiddenClashes })}
             </DeckButton>
           )}
         </div>

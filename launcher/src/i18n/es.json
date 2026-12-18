@@ -4768,7 +4768,9 @@
     "manageHint": "Los avisos para estos pares permanecen ocultos hasta que cambie la versión de alguno de los dos mods.",
     "manageEmpty": "No hay pares marcados como correctos actualmente.",
     "clearAll": "Mostrar todos de nuevo",
-    "pairItem": "{a} + {b}"
+    "pairItem": "{a} + {b}",
+    "engineTitle": "Dejados a su motor",
+    "engineHint": "Según sus autores, el motor que ejecuta estos mods hace que funcionen juntos. Cambian partes distintas del mismo código del juego, así que Kiln no avisa. Si cambian los mismos bytes, Kiln sigue avisando."
   },
   "reportContents": {
     "title": "Qué hay en este informe",

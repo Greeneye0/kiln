@@ -5965,7 +5965,9 @@
     "manageHint": "Gli avvisi per queste coppie restano nascosti finché non cambia la versione di una delle due mod.",
     "manageEmpty": "Nessuna coppia è attualmente segnata come OK.",
     "clearAll": "Mostra tutto di nuovo",
-    "pairItem": "{a} + {b}"
+    "pairItem": "{a} + {b}",
+    "engineTitle": "Lasciati al loro motore",
+    "engineHint": "Secondo i loro autori, il motore che esegue queste mod le fa funzionare insieme. Modificano parti diverse dello stesso codice di gioco, quindi Kiln non avvisa. Kiln avvisa comunque se modificano gli stessi byte."
   },
   "reportContents": {
     "title": "Cosa c'è in questo report",

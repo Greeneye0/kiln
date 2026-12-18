@@ -598,12 +598,18 @@ this launcher's real Library root; an unrelated folder named `library` does not 
 by Kiln's marker in its game-folder copy
 (`.kiln-library.json`), by a Library or Copy-mode path (`library/<kind>/<id>/`, `kiln/profiles/<pid>/<kind>/<id>/`), by its
 folder's name among the profile's mods (`mods/<id>/`, `greeneye/<id>/`, an EML or XHL mod's original folder), or as a
-Library native by its DLL's name; else it is named by its file and folder. Unmanaged DLLs are identified by their
+Library native by its DLL's name; else it is named by its file and folder. A Greeneye mod's own folder
+(`greeneye/<folder>/`, no marker) is its mod by the folder's `mod.json` (since 0.2.0-dev.33.15): the manifest's `id`
+equals the folder's name and the DLL is the manifest's `dll` (default `<id>.dll`). A Greeneye hot-reload shadow copy
+(`<mod folder>/.hot/<stem>.<pid>.<n>.dll`, [greeneye.md](greeneye.md#hot-reload-mod-developers)) is its mod when `<stem>`
+is the manifest `dll`'s stem and `<pid>` is that start's process id (hooks.json `pid`); the warning then names the
+real DLL (`air-time.dll`), not the shadow copy. Unmanaged DLLs are identified by their
 Windows-normalized paths (`ClashMod.modulePath`), so two folders' DLLs with the same file name do not disappear into
-one owner. Patches of one mod (two DLLs of one mod too) never pair.
+one owner. Patches of one mod (two DLLs of one mod too, two generations of one hot-reloaded DLL too) never pair.
 Before attribution, boot.json and hooks.json must both name the same nonzero PID, and boot.json must name this game
 folder and profile. Missing or mismatched identity turns the warning off, with a reason, rather than offering another
-profile's switches. Marker reads are capped and resolved inside the game or Library; external links are not read.
+profile's switches. Marker and `mod.json` reads are capped (`mod.json`: 64 KiB) and resolved inside the game or
+Library; external links are not read.
 
 **When two mods meet.**
 
@@ -631,11 +637,33 @@ rule names, one `when` matcher for each side (`module` globs against the mod's D
 to that rule only when all its conditions are accounted for by the pair: the curated rules (`compat-rules.json`, e.g.
 Creative Mode with Building Tools) warn before the first start and say more. A pair with a side switched off in the profile since that start is gone: that was the fix.
 
+**Pairs left to their engine** (kiln#343, since 0.2.0-dev.33.15). An engine that lets its own mods share a game function
+(Greeneye's hooks chain per function; two of its mods with a hook each in one function are not a problem to it) can say
+so through each mod: a mod opts in, its engine then owns that pair. Today Greeneye mods do it with
+`"kilnSharedFunctions": "engine"` at the top of `mod.json` ([greeneye.md](greeneye.md#sharing-a-game-function-with-other-greeneye-mods-kilnsharedfunctions)).
+The launcher leaves a pair to its engine, with no banner, only when all of these hold:
+
+- the pair's worst place is `function` (any `bytes` or `needs` place keeps the warning: those are about the same bytes);
+- both sides are mods of the same engine (`ClashMod.kind`; a ShroudForge mod and a Greeneye mod never qualify);
+- both sides opted in, and every module of each side Kiln attributed with certainty to that mod: its manifest `dll`
+  (or that DLL's shadow copy of this start), by a marker, Library or Copy-mode path or its own folder's `mod.json`. A
+  helper DLL beside it, a shadow copy of another start, a folder-name guess or a DLL-name guess keeps the warning.
+
+Such pairs come back as `engineManaged` next to `clashes` (`foreign_clashes`, at most 64 of each), and the launcher log
+gets one `clashes` line per new set (`left to greeneye: Air Time + Town Portals (ui/PortalList) (start of ...)`, its
+places by symbol or RVA, at most 16 pairs and 4,096 characters). The Mods page's **Hidden clash
+warnings** dialog lists them read-only under "Left to their engine"; the menu item counts hidden and left-to-engine pairs
+together. A mod that stops saying so (or changes engine) warns again at the next start. The check is generic: another
+engine needs only a reader for its own manifest.
+
 **Limits.** It sees the last start only, and only patches that were still in the code when kiln-core wrote the map
 (`codePatches`: after the boot, again at a world and on changes). Two mods writing the very same bytes leave one row,
-the last writer's, so that case shows only through the function or the registry test. A function split into chunks
+the last writer's, so that case shows only through the function or the registry test (and for two opted-in mods of
+one engine, only in the "Left to their engine" list: their engine owns it). An engine's opt-in is the mods' word, not
+proof: Kiln checks who the modules are, not how the engine chains them. A function split into chunks
 counts per chunk. `needs` knows only the mods in `sigdb/foreign` (Building Tools today). A mod Kiln does not manage has
-no switch here: the warning names its DLL. Input limits are 4,096 patch rows, 256 owners and 32 DLL labels per owner;
+no switch here: the warning names its DLL. Input limits are 4,096 patch rows, 256 owners and 32 DLL labels per owner
+(64 warnings and 64 left-to-engine pairs, each list capped on its own);
 8 places are retained per pair during calculation, not only when the result is returned. Registry reads inspect at
 most 512 directory entries, 64 files of at most 1 MiB, 128 scans per file and 1,024 scan-symbol comparisons overall.
 Signature matching uses at most 4,096 bytes per pattern. Over-limit or malformed data is ignored; no start is blocked.

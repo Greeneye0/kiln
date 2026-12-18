@@ -6181,7 +6181,9 @@
     "manageHint": "Ostrzeżenia dla tych par pozostają ukryte, dopóki nie zmieni się wersja któregokolwiek z modów.",
     "manageEmpty": "Żadne pary nie są obecnie oznaczone jako OK.",
     "clearAll": "Pokaż wszystkie ponownie",
-    "pairItem": "{a} + {b}"
+    "pairItem": "{a} + {b}",
+    "engineTitle": "Pozostawione ich silnikowi",
+    "engineHint": "Według autorów silnik, który uruchamia te mody, dba o ich współpracę. Zmieniają różne części tego samego kodu gry, więc Kiln nie ostrzega. Nadal ostrzega, jeśli zmieniają te same bajty."
   },
   "reportContents": {
     "title": "Co jest w tym raporcie",

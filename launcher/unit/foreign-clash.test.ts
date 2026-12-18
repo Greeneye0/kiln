@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { AcknowledgedClash, ClashMod, ForeignClash, ForeignClashes, Profile, ProfileMod } from "../src/api/commands";
 import { emptyMods } from "../src/api/kinds";
 import { chainMockHandlers } from "../src/api/mockChain";
-import { acknowledgedLabel, clashLines, normalizeClashPair, partitionClashes, placeWords } from "../src/shell/foreignClash";
+import { acknowledgedLabel, clashLines, engineManagedLines, hiddenClashCount, hiddenClashesEmpty, normalizeClashPair, partitionClashes, placeWords } from "../src/shell/foreignClash";
 
 const entry: ProfileMod = { id: "x", version: "1.0.0", hash: "kdh1:a", enabled: true };
 const sf = (id: string, name = id, on: boolean | null = true, version?: string): ClashMod => ({ kind: "shroudforge", id, name, modules: [`${id}.dll`], on, ...(version !== undefined ? { version } : {}) });
@@ -225,4 +225,49 @@ test("mock chain handlers isolate per instance, validate pair sides, and accept 
   expect(() => h1.foreign_clash_ack({ profileId: "p1", aId: "", aVersion: "1.0", bId: "eml:b", bVersion: "2.0" })).toThrow();
   // Reversed key unacks the sorted pair
   expect(h1.foreign_clash_unack({ profileId: "p1", key: "shroudforge:b|eml:a" })).toEqual([]);
+});
+
+// kiln#343: two Greeneye mods on one game function, no byte in common, both mod.json files "kilnSharedFunctions": "engine"
+const ge = (id: string, name: string, on: boolean | null = null, engineManaged = true): ClashMod => ({ kind: "greeneye", id, name, modules: [`${id}.dll`], on, version: "1.4.0", engineManaged });
+const left: ForeignClash = {
+  key: "greeneye:air-time|greeneye:town-portals", a: ge("air-time", "Air Time"), b: ge("town-portals", "Town Portals"), how: "function",
+  places: [{ how: "function", rva: "0x2dbe24", symbol: "ui/PortalList" }],
+};
+const geRow = (id: string, name: string, on = true) => ({ kind: "greeneye" as const, id, name, version: "1.4.0", on, entry: { ...entry, id, enabled: on } });
+
+test("pairs left to their engine: read-only lines in the warnings' words, never a warning", () => {
+  const r: ForeignClashes = { ...report(), engineManaged: [left] };
+  expect(engineManagedLines(r, [])).toEqual([{
+    key: left.key,
+    text: "Air Time and Town Portals both change the game's menu and on-screen text code (ui/PortalList). Their changes may affect each other, though they can still work together.",
+  }]);
+  // the warnings read report.clashes only
+  expect(partitionClashes(r, [])).toEqual({ lines: [], suppressed: [] });
+  expect(clashLines(r, [])).toEqual([]);
+  const both: ForeignClashes = { ...report(transmog), engineManaged: [left] };
+  expect(clashLines(both, []).map((l) => l.key)).toEqual([transmog.key]);
+  expect(engineManagedLines(both, []).map((l) => l.key)).toEqual([left.key]);
+  // each mod named as the list names it (a side the profile has); a side switched off since that start: gone
+  const listed: ForeignClash = { ...left, a: ge("air-time", "air-time", true) };
+  expect(engineManagedLines({ ...report(), engineManaged: [listed] }, [geRow("air-time", "Air Time (dev build)")])[0].text)
+    .toStartWith("Air Time (dev build) and Town Portals both change");
+  expect(engineManagedLines({ ...report(), engineManaged: [listed] }, [geRow("air-time", "Air Time", false)])).toEqual([]);
+  expect(engineManagedLines({ ...report(), engineManaged: [{ ...left, b: { ...left.b, on: false } }] }, [])).toEqual([]);
+  // none: an older launcher's answer, no answer yet
+  expect(engineManagedLines(report(transmog), [])).toEqual([]);
+  expect(engineManagedLines(null, [])).toEqual([]);
+  expect(engineManagedLines(undefined, [])).toEqual([]);
+});
+
+test("the hidden-warnings item counts pairs marked OK and pairs left to their engine; the dialog closes only when both are gone", () => {
+  const ack = normalizeClashPair("shroudforge:transmog-station", "1.2.0", "shroudforge:building-tools", "0.35.3");
+  expect(hiddenClashCount({ ...report(transmog), acknowledged: [ack], engineManaged: [left] }, [])).toBe(2);
+  expect(hiddenClashCount({ ...report(), engineManaged: [left] }, [])).toBe(1);
+  expect(hiddenClashCount({ ...report(), engineManaged: [{ ...left, a: { ...left.a, on: false } }] }, [])).toBe(0);
+  expect(hiddenClashCount({ ...report(), acknowledged: [ack] }, [])).toBe(1);
+  expect(hiddenClashCount(null, [])).toBe(0);
+  const lines = engineManagedLines({ ...report(), engineManaged: [left] }, []);
+  expect(hiddenClashesEmpty([], [])).toBe(true);
+  expect(hiddenClashesEmpty([], lines)).toBe(false);
+  expect(hiddenClashesEmpty([ack], [])).toBe(false);
 });

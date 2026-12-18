@@ -1,5 +1,6 @@
-// Two other mods on the same game code (0.2.0-dev.32.12): the Mods page's warning, in words. Backend:
-// kiln_manage::foreign_overlap (foreign_clashes). Pure, so the unit tests read the sentences without a launcher.
+// Two other mods on the same game code (0.2.0-dev.32.12): the Mods page's warning, in words, and (kiln#343) the pairs
+// left to their engine, read only. Backend: kiln_manage::foreign_overlap (foreign_clashes). Pure, so the unit tests read
+// the sentences without a launcher.
 import type { AcknowledgedClash, ClashMod, ClashPlace, ForeignClash, ForeignClashes, ModKind } from "../api/commands";
 import type { ModRow } from "./mods";
 import { hasKey, t } from "../i18n";
@@ -70,14 +71,23 @@ function sentence(c: ForeignClash, a: string, b: string): string {
   return c.how === "bytes" ? t("shell.foreignClash.bytes", { a, b, place }) : t("shell.foreignClash.function", { a, b, place });
 }
 
-/** Splits active clashes into visible warnings (`lines`) and currently suppressed warnings (`suppressed`). */
+/** Both sides of a pair as the Mods list names them, with their rows; null when a side is switched off since that start
+ *  (that is the fix). */
+function sides(c: ForeignClash, rows: Row[]): { ra: Row | null; rb: Row | null; a: string; b: string } | null {
+  const ra = rowOf(c.a, rows), rb = rowOf(c.b, rows);
+  if ((ra && !ra.on) || (rb && !rb.on) || c.a.on === false || c.b.on === false) return null;
+  return { ra, rb, a: ra?.name || c.a.name, b: rb?.name || c.b.name };
+}
+
+/** Splits active clashes into visible warnings (`lines`) and currently suppressed warnings (`suppressed`). Only
+ *  `report.clashes`: the pairs left to their engine are never warnings ({@link engineManagedLines}). */
 export function partitionClashes(report: ForeignClashes | null | undefined, rows: Row[]): { lines: ClashLine[]; suppressed: ClashLine[] } {
   const lines: ClashLine[] = [];
   const suppressed: ClashLine[] = [];
   for (const c of report?.clashes ?? []) {
-    const ra = rowOf(c.a, rows), rb = rowOf(c.b, rows);
-    if ((ra && !ra.on) || (rb && !rb.on) || c.a.on === false || c.b.on === false) continue;
-    const a = ra?.name || c.a.name, b = rb?.name || c.b.name;
+    const named = sides(c, rows);
+    if (!named) continue;
+    const { ra, rb, a, b } = named;
     const off: ClashLine["off"] = [];
     for (const [m, r, name] of [[c.a, ra, a], [c.b, rb, b]] as const) {
       if (r?.on && r.entry && m.kind && m.id) off.push({ kind: m.kind, id: m.id, name });
@@ -99,6 +109,35 @@ export function partitionClashes(report: ForeignClashes | null | undefined, rows
  *  switched off since that start or marked OK for these exact versions is gone. */
 export function clashLines(report: ForeignClashes | null | undefined, rows: Row[]): ClashLine[] {
   return partitionClashes(report, rows).lines;
+}
+
+/** A pair left to its engine (kiln#343), read only: its key and the sentence a warning would say. */
+export interface EngineManagedLine {
+  key: string;
+  text: string;
+}
+
+/** The pairs `report` left to their engine (kiln#343: both mods' own manifests say their engine manages two of its mods
+ *  on one game function, and they share nothing else), in the warnings' words, each mod named as the list shows it; a
+ *  pair with a side switched off since that start is gone. Never a Play warning: the hidden-warnings dialog lists them. */
+export function engineManagedLines(report: ForeignClashes | null | undefined, rows: Row[]): EngineManagedLine[] {
+  const out: EngineManagedLine[] = [];
+  for (const c of report?.engineManaged ?? []) {
+    const named = sides(c, rows);
+    if (named) out.push({ key: c.key, text: sentence(c, named.a, named.b) });
+  }
+  return out;
+}
+
+/** The hidden-warnings dialog has nothing left to show: no pair marked OK and none left to its engine. Showing the last
+ *  marked pair again closes it only then. */
+export function hiddenClashesEmpty(acknowledged: readonly AcknowledgedClash[], engine: readonly EngineManagedLine[]): boolean {
+  return acknowledged.length === 0 && engine.length === 0;
+}
+
+/** What the "Hidden clash warnings" item counts: the pairs marked OK and the pairs left to their engine. */
+export function hiddenClashCount(report: ForeignClashes | null | undefined, rows: Row[]): number {
+  return (report?.acknowledged?.length ?? 0) + engineManagedLines(report, rows).length;
 }
 
 function sideDisplayName(sideId: string, rows: Row[], clashes: readonly ForeignClash[]): string {
