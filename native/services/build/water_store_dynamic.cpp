@@ -143,7 +143,7 @@ const char* deny_text(const ExpandOutcome& r, bool vanilla_cap = false) noexcept
     switch (r.deny) {
         case PoolDeny::RequestTooLarge: return "one allocation above the 4 GiB a TLSF pool holds";
         case PoolDeny::CapReached:
-            return vanilla_cap ? "capped at stock size while a player without Kiln is in the world (waterStoreCapForVanilla)"
+            return vanilla_cap ? "held at the game's own size while a player without Kiln is in the world (waterStoreCapForVanilla)"
                                : "waterStoreMaxMiB reached";
         case PoolDeny::OsHeadroomExhausted: return "OS memory headroom used up";
         case PoolDeny::FrozenOrDestroying: return "heap frozen or closing";
@@ -385,8 +385,8 @@ void poll_vanilla_peers() noexcept {
     }
     if (!net_ok) {
         if (world_running() && !g_vanilla_net_warned.exchange(true, std::memory_order_acq_rel)) {
-            KB_W("water store: waterStoreCapForVanilla is on, but kiln.net server peer tracking is unavailable; "
-                 "cannot detect players without Kiln (vanilla cap inactive)");
+            KB_W("water store: waterStoreCapForVanilla is on, but kiln.net cannot list this world's players, so Kiln "
+                 "cannot tell who plays without Kiln: the water heap grows as usual");
         }
         g_vanilla_count.store(0, std::memory_order_relaxed);
         g_vanilla_in_world.store(false, std::memory_order_release);
@@ -421,22 +421,24 @@ void poll_vanilla_peers() noexcept {
     if (now && !prev) {
         const uint32_t pools = st->extra_pool_count.load(std::memory_order_relaxed);
         if (pools == 0) {
-            KB_I("water store: player without Kiln in the world (%u); holding water heap at stock %llu MiB "
-                 "(waterStoreCapForVanilla)",
+            KB_I("water store: %u player(s) without Kiln in the world: the water heap stays at the game's own %llu MiB "
+                 "until none is left, as on a server without Kiln (waterStoreCapForVanilla)",
                  vanilla, static_cast<unsigned long long>(st->primary_size >> 20));
         } else {
             void* alloc = st->alloc_ptr.load(std::memory_order_acquire);
             const AllocatorStatsSnapshot stats = alloc ? snapshot_stats(alloc, off(), &store_growth_yield)
                                                        : AllocatorStatsSnapshot{};
-            KB_W("water store: player without Kiln joined (%u) after water heap already grew (%u pool(s), %llu MiB of "
-                 "%llu MiB); stopping further growth and returning the meter to stock %llu MiB so the game trims back "
-                 "toward it (added pools stay until the world closes)",
-                 vanilla, pools, static_cast<unsigned long long>(stats.used_bytes >> 20),
-                 static_cast<unsigned long long>(stats.total_capacity_bytes >> 20),
+            KB_W("water store: %u player(s) without Kiln joined after the water heap had grown to %llu MiB (%llu MiB used, "
+                 "%u pool(s)): it grows no more while they are in, and the Water row counts against the game's own %llu "
+                 "MiB again, so the game puts far water to sleep and the row can read full. The water already there is "
+                 "still sent to them; the added memory stays until the world closes (waterStoreCapForVanilla)",
+                 vanilla, static_cast<unsigned long long>(stats.total_capacity_bytes >> 20),
+                 static_cast<unsigned long long>(stats.used_bytes >> 20), pools,
                  static_cast<unsigned long long>(st->primary_size >> 20));
         }
     } else if (!now && prev) {
-        KB_I("water store: no players without Kiln in the world; water heap growth resumed");
+        KB_I("water store: no player without Kiln is in the world now: the water heap grows again when it fills "
+             "(waterStoreCapForVanilla)");
     }
 }
 
@@ -849,10 +851,12 @@ void world_install(const RawWaterConfig& raw) {
     (void)sub_budget.detach();
     if (g_api->subscribe_tick) (void)g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_tick, nullptr, &g_tick);
     if (g_wcfg.cap_for_vanilla && g_tick == 0)
-        KB_W("water store: waterStoreCapForVanilla is on, but tick subscription failed; vanilla cap will stay inactive");
+        KB_W("water store: waterStoreCapForVanilla is on, but Kiln could not get a tick to watch who is in the world: the "
+             "water heap grows as usual");
     g_active.store(true, std::memory_order_release);
     const char* vanilla_note =
-        g_wcfg.cap_for_vanilla ? "; capped at stock while a player without Kiln is in the world (waterStoreCapForVanilla)" : "";
+        g_wcfg.cap_for_vanilla ? "; waterStoreCapForVanilla: held at the game's own size while a player without Kiln is in the world"
+                               : "";
     if (g_cfg.max_bytes == 0)
         KB_I("water store: growth on (uncapped; OS headroom guard active%s)", vanilla_note);
     else
