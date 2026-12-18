@@ -27,6 +27,7 @@ public sealed partial class ServerCharacterTests : IDisposable
         internal bool Reject, FailCommit;
         internal int Calls, Commits;
         internal uint Scene = 37;
+        internal Action<CharacterKey>? OnCommit;
         public uint? ResolveSpawn(PartRule rule) => rule.Mode switch
         {
             PartMode.Keep => null,
@@ -43,7 +44,7 @@ public sealed partial class ServerCharacterTests : IDisposable
             return new(bytes, rules.Keys.Select(p => Reject && p == CharacterPart.Inventory
                 ? new CharacterPartResult(p, CharacterPartStatus.Unsupported, "bag unavailable")
                 : new CharacterPartResult(p, CharacterPartStatus.Applied)).ToArray(),
-                () => { if (FailCommit) throw new InvalidOperationException("Journal write failed"); Commits++; },
+                () => { if (FailCommit) throw new InvalidOperationException("Journal write failed"); OnCommit?.Invoke(key); Commits++; },
                 rules.TryGetValue(CharacterPart.Spawn, out var spawn) ? ResolveSpawn(spawn) : null);
         }
 
@@ -648,5 +649,35 @@ public sealed partial class ServerCharacterTests : IDisposable
         var resumed = Open();
         Assert.Null(resumed.PlanSpawn(3, Hero, "Hero", null));
         Assert.Equal(new byte[] { 1, 0, 5 }, resumed.Join(3, Hero, "Hero", null, [6, 6, 6]));
+    }
+
+    [Fact]
+    public void ProfileModDataResetRunsBeforeCommitSoAppearanceOverlaySurvives()
+    {
+        var manager = Open();
+        CharacterStore.Replace(Hero, new Dictionary<string, Dictionary<string, string>>
+        {
+            ["old-mod"] = new() { ["score"] = "99" },
+            ["kiln-looks"] = new() { ["look"] = "{\"Hair\":1}" },
+        });
+        _codec.OnCommit = key =>
+        {
+            Assert.False(CharacterStore.Snapshot(key).ContainsKey("old-mod"));
+            CharacterStore.Merge(key, new Dictionary<string, Dictionary<string, string>>
+            {
+                ["kiln-looks"] = new() { ["look"] = "{\"Parts\":{\"Chest\":1234}}" },
+            });
+        };
+        try
+        {
+            manager.Join(1, Hero, "Hero", null, [10, 5, 2]);
+            var snap = CharacterStore.Snapshot(Hero);
+            Assert.False(snap.ContainsKey("old-mod"));
+            Assert.Equal("{\"Parts\":{\"Chest\":1234}}", snap["kiln-looks"]["look"]);
+        }
+        finally
+        {
+            _codec.OnCommit = null;
+        }
     }
 }

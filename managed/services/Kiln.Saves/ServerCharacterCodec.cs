@@ -27,15 +27,34 @@ internal interface IServerCharacterLooks
 
     // The 38 creator bytes: current (38 bytes) with the named preset, then each named part, applied.
     byte[] Apply(AppearanceNames names, byte[] current);
+
+    // Applies a named appearance for a server character: returns vanilla-valid 38 creator bytes plus an optional commit
+    // action that writes or clears the character's carried look overlay (mod styles and custom body parts).
+    (byte[] Bytes, Action? Commit) Apply(CharacterKey key, AppearanceNames names, byte[] current) =>
+        (Apply(names, current), null);
+
+    // Clears the character's carried look overlay (used on appearance reset or raw 38-byte data set).
+    Action? ClearOverlay(CharacterKey key) => null;
 }
 
 // A typed appearance: names from the look catalog; null leaves that part as it is.
 internal sealed record AppearanceNames(string? Body = null, string? Preset = null, string? Voice = null, string? Hair = null,
     string? Beard = null, string? HairColor = null, string? BeardColor = null, string? Skin = null, string? EyeBrows = null,
-    string? Eyes = null)
+    string? Eyes = null, IReadOnlyDictionary<string, string>? Parts = null)
 {
-    internal IEnumerable<string> All() =>
-        new[] { Body, Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes }.OfType<string>();
+    internal IEnumerable<string> All()
+    {
+        foreach (var s in new[] { Body, Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes })
+            if (s is not null) yield return s;
+        if (Parts is not null)
+        {
+            foreach (var kv in Parts)
+            {
+                yield return kv.Key;
+                yield return kv.Value;
+            }
+        }
+    }
 }
 
 internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
@@ -84,11 +103,13 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
 
     private sealed record AppearanceValue(byte[]? Data = null, string? Body = null, string? Preset = null, string? Voice = null,
         string? Hair = null, string? Beard = null, string? HairColor = null, string? BeardColor = null, string? Skin = null,
-        string? EyeBrows = null, string? Eyes = null)
+        string? EyeBrows = null, string? Eyes = null, Dictionary<string, string>? Parts = null)
     {
         internal AppearanceNames? Names()
         {
-            var names = new AppearanceNames(Body, Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes);
+            if (Parts is { Count: 0 })
+                throw new InvalidDataException("Appearance parts must not be empty.");
+            var names = new AppearanceNames(Body, Preset, Voice, Hair, Beard, HairColor, BeardColor, Skin, EyeBrows, Eyes, Parts);
             return names.All().Any() ? names : null;
         }
     }
@@ -112,9 +133,12 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
     }
 
     // Names apply over the data, or over the character's own appearance (what keep would keep) when there is no data.
-    private byte[] AppearanceOf(AppearanceValue value, byte[] original) => value.Names() is { } names
-        ? LookCatalog.Apply(names, value.Data ?? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance)
-        : value.Data ?? throw new InvalidDataException("Appearance needs data or at least one name.");
+    private (byte[] Bytes, Action? Commit) AppearanceOf(CharacterKey key, AppearanceValue value, byte[] original) =>
+        value.Names() is { } names
+            ? LookCatalog.Apply(key, names, value.Data ?? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance)
+            : value.Data is { } raw
+                ? (raw, (LooksOverride ?? Looks ?? LoadLooks())?.ClearOverlay(key))
+                : throw new InvalidDataException("Appearance needs data or at least one name.");
 
     private static long Hunger(BuffValue value) => long.Parse(value.Hunger, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
 
@@ -216,6 +240,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         catch (Exception e) { return new(null, rules.Keys.Select(part => Error(part, e)).ToList()); }
 
         Action? commit = null;
+        Action? lookCommit = null;
         uint? scene = null;
         ItemNames? items = null;
         foreach (var (part, rule) in rules)
@@ -244,7 +269,18 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                         target.Equipment = set ? EquipmentOf(Read<EquipmentValue>(rule), items ??= new(Catalog())) : input.Equipment;
                         break;
                     case CharacterPart.Appearance:
-                        target.Appearance = set ? AppearanceOf(Read<AppearanceValue>(rule), original) : input.Appearance;
+                        if (set)
+                        {
+                            var (appearanceBytes, appCommit) = AppearanceOf(key, Read<AppearanceValue>(rule), original);
+                            target.Appearance = appearanceBytes;
+                            lookCommit = appCommit;
+                        }
+                        else
+                        {
+                            target.Appearance = input.Appearance;
+                            if (rule.Mode == PartMode.Reset)
+                                lookCommit = (LooksOverride ?? Looks ?? LoadLooks())?.ClearOverlay(key);
+                        }
                         break;
                     case CharacterPart.Buffs:
                         if (set)
@@ -298,6 +334,12 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                 try { CheckSavedSkills(target); }
                 catch (Exception e) { foreach (var part in budget) results[part] = Error(part, e); }
             }
+        }
+        if (lookCommit != null)
+        {
+            var journalCommit = commit;
+            var overlayCommit = lookCommit;
+            commit = journalCommit == null ? overlayCommit : () => { journalCommit(); overlayCommit(); };
         }
         return results.Values.Any(r => r.Status != CharacterPartStatus.Applied)
             ? new(null, [.. results.Values])

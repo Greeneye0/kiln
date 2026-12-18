@@ -207,8 +207,8 @@ internal sealed class ServerCharacterManager(string root, ServerCharacterOptions
             origins: origins);
         try
         {
-            build.Commit?.Invoke();
             if (data != null) ServerModData.Apply(key, data);
+            build.Commit?.Invoke();
             if (rules.ContainsKey(CharacterPart.Inventory))
                 SavesRuntime.Store.Storage.ResetServerCharacter(key);
             SavesRuntime.Store.Instances.EnterServerCharacter(key, origins);
