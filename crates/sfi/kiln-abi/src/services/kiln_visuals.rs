@@ -13,9 +13,13 @@ pub const KILN_VISUALS_ATTACH_OK: i32 = 0;
 pub const KILN_VISUALS_ATTACH_RIGID: i32 = 4;
 pub const KILN_VISUALS_ATTACH_SERVER_SLOT: i32 = 16;
 pub const KILN_VISUALS_ATTACH_SERVICES: i32 = 4;
+pub const KILN_VISUALS_BODY_REPLACE: u32 = 1;
 pub const KILN_VISUALS_SERVICE: &[u8] = b"kiln.visuals\0";
 pub const KILN_VISUALS_VERSION: u32 = 2;
 pub const KILN_VISUAL_ARMS: i32 = 2;
+pub const KILN_VISUAL_BEARD: i32 = 12;
+pub const KILN_VISUAL_EYEBROWS: i32 = 9;
+pub const KILN_VISUAL_EYES: i32 = 10;
 pub const KILN_VISUAL_FEET: i32 = 4;
 pub const KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY: i32 = 1;
 pub const KILN_VISUAL_FLAG_BASE_LAYER: i32 = 64;
@@ -26,6 +30,7 @@ pub const KILN_VISUAL_FLAG_NONE: i32 = 0;
 pub const KILN_VISUAL_FLAG_OVERRIDE_DYE: i32 = 2;
 pub const KILN_VISUAL_FLAG_PRESERVE_ANIM_SETS: i32 = 8;
 pub const KILN_VISUAL_GLIDER: i32 = 7;
+pub const KILN_VISUAL_HAIR: i32 = 11;
 pub const KILN_VISUAL_HEAD: i32 = 0;
 pub const KILN_VISUAL_HIDE: i32 = 2;
 pub const KILN_VISUAL_ITEM: i32 = 1;
@@ -34,7 +39,8 @@ pub const KILN_VISUAL_LOWER_BODY: i32 = 3;
 pub const KILN_VISUAL_MAIN_HAND: i32 = 6;
 pub const KILN_VISUAL_NONE: i32 = 0;
 pub const KILN_VISUAL_SHIELD: i32 = 5;
-pub const KILN_VISUAL_SLOT_COUNT: i32 = 8;
+pub const KILN_VISUAL_SKIN: i32 = 8;
+pub const KILN_VISUAL_SLOT_COUNT: i32 = 13;
 pub const KILN_VISUAL_UPPER_BODY: i32 = 1;
 
 #[repr(C)]
@@ -116,6 +122,15 @@ pub struct KilnVisualsModelBox {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnVisualsBodyShape {
+    pub entity_id: u32,
+    pub height: f32,
+    pub width: f32,
+    pub labels: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnVisualsApi {
     pub header: KilnServiceHeader,
     pub set: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualOverride) -> KilnResult>,
@@ -133,4 +148,5 @@ pub struct KilnVisualsApi {
     pub attachment_current: Option<unsafe extern "C" fn(*const KilnVisualsAttachment) -> KilnResult>,
     pub hide_attachments: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnVisualsAttachmentHide, u32) -> KilnResult>,
     pub model_bounds: Option<unsafe extern "C" fn(u32, KilnStr, *mut KilnVisualsModelBox) -> KilnResult>,
+    pub body_shapes: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsBodyShape, u32, u32, u32) -> KilnResult>,
 }

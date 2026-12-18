@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: MIT
+// Host tests for kiln.visuals body shapes (body_scale_core.h): the published table, owner rows and refusals, the drawn
+// scale, label copies and passes, and lock-free reads against a writer (run under ASan/UBSan and TSan).
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <thread>
+#include <vector>
+
+#include "body_scale_core.h"
+
+namespace {
+int g_fail = 0;
+void check(bool ok, const char* what) {
+    if (!ok) {
+        std::fprintf(stderr, "FAIL: %s\n", what);
+        ++g_fail;
+    }
+}
+
+KilnVisualsBodyShape row(uint32_t e, float h, float w = 1.f, float l = 1.f) { return KilnVisualsBodyShape{e, h, w, l}; }
+
+bool has(const kbody::Table& t, uint32_t e, float h, float w, float l) {
+    kbody::Factors f;
+    return t.find(e, &f) && f.height == h && f.width == w && f.labels == l;
+}
+
+void table_basics() {
+    kbody::Table t;
+    kbody::Factors f;
+    check(!t.find(5, &f) && t.live() == 0 && t.version() == 0, "an empty table finds nothing");
+    check(t.publish({{5, {1.2f, 1.1f, 1.3f}}, {2000, {0.5f, 0.5f, 0.5f}}}), "publish two rows");
+    check(has(t, 5, 1.2f, 1.1f, 1.3f) && has(t, 2000, 0.5f, 0.5f, 0.5f), "both rows are found");
+    check(!t.find(6, &f) && !t.find(0, &f), "other entities and 0 are not");
+    check(t.live() == 2 && t.nonplayer() == 1 && t.version() == 1, "live, non-player count and version");
+    check(!t.publish({{0, {}}}), "entity 0 is refused");
+    std::vector<kbody::Table::Entry> big(kbody::kMaxRows + 1);
+    for (uint32_t i = 0; i < big.size(); ++i) big[i] = {i + 1, {2.f, 2.f, 2.f}};
+    check(!t.publish(big), "more than kMaxRows is refused");
+    check(t.version() == 1 && has(t, 5, 1.2f, 1.1f, 1.3f), "a refused publish changes nothing");
+    big.pop_back();
+    check(t.publish(big) && t.live() == kbody::kMaxRows, "kMaxRows rows fit");
+    bool all = true;
+    for (uint32_t i = 1; i <= kbody::kMaxRows; ++i) all = all && has(t, i, 2.f, 2.f, 2.f);
+    check(all, "every one of kMaxRows rows is found (probe chains at half load)");
+    check(!t.find(5000, &f), "a missing entity at half load ends its probe");
+    check(t.publish({}) && t.live() == 0 && !t.find(5, &f), "an empty publish clears");
+}
+
+void owners_rules() {
+    kbody::Table t;
+    kbody::Owners o(t);
+    const KilnOwner a = 11, b = 22;
+    KilnVisualsBodyShape r[3] = {row(5, 1.2f), row(6, 1.f, 0.8f), row(7, 1.f, 1.f, 1.5f)};
+    check(o.apply(0, r, 1, sizeof r[0], 0) == KILN_ERR_INVALID_ARGUMENT, "owner 0 is refused");
+    check(o.apply(a, nullptr, 1, sizeof r[0], 0) == KILN_ERR_INVALID_ARGUMENT, "rows NULL with count is refused");
+    check(o.apply(a, r, 1, sizeof r[0] - 1, 0) == KILN_ERR_INVALID_ARGUMENT, "a short row_size is refused");
+    check(o.apply(a, r, 1, sizeof r[0], 2u) == KILN_ERR_INVALID_ARGUMENT, "unknown flag bits are refused");
+    const float bad[] = {0.f, -1.f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()};
+    for (float v : bad) {
+        KilnVisualsBodyShape x[2] = {row(5, 1.2f), row(9, 1.f, 1.f, 1.f)};
+        x[1].height = v;
+        check(o.apply(a, x, 2, sizeof x[0], 0) == KILN_ERR_INVALID_ARGUMENT, "a factor that is not finite and > 0 is refused");
+        x[1].height = 1.f;
+        x[1].width = v;
+        check(o.apply(a, x, 2, sizeof x[0], 0) == KILN_ERR_INVALID_ARGUMENT, "a bad width is refused");
+        x[1].width = 1.f;
+        x[1].labels = v;
+        check(o.apply(a, x, 2, sizeof x[0], 0) == KILN_ERR_INVALID_ARGUMENT, "bad labels are refused");
+    }
+    KilnVisualsBodyShape zero = row(0, 1.2f);
+    check(o.apply(a, &zero, 1, sizeof zero, 0) == KILN_ERR_INVALID_ARGUMENT, "entity 0 is refused");
+    check(t.version() == 0 && t.live() == 0, "refused calls publish nothing (all or nothing)");
+
+    check(o.apply(a, r, 3, sizeof r[0], 0) == KILN_OK && t.live() == 3, "three rows");
+    check(has(t, 5, 1.2f, 1.f, 1.f) && has(t, 6, 1.f, 0.8f, 1.f) && has(t, 7, 1.f, 1.f, 1.5f), "the rows as given");
+    KilnVisualsBodyShape back = row(6, 1.f);
+    check(o.apply(a, &back, 1, sizeof back, 0) == KILN_OK && t.live() == 2 && !has(t, 6, 1.f, 0.8f, 1.f),
+          "an all-1 row removes the entity's row");
+
+    // A wider stride: the caller's rows may be larger than this header's record.
+    struct Wide {
+        KilnVisualsBodyShape r;
+        uint32_t extra[3];
+    } w[2] = {{row(30, 2.f), {7, 7, 7}}, {row(31, 3.f), {7, 7, 7}}};
+    check(o.apply(b, &w[0].r, 2, sizeof(Wide), 0) == KILN_OK && has(t, 30, 2.f, 1.f, 1.f) && has(t, 31, 3.f, 1.f, 1.f),
+          "row_size larger than the record steps by row_size");
+
+    // The newest row of any owner wins; dropping it shows the older owner's again.
+    KilnVisualsBodyShape mine = row(5, 0.7f);
+    check(o.apply(b, &mine, 1, sizeof mine, 0) == KILN_OK && has(t, 5, 0.7f, 1.f, 1.f), "the newer owner's row wins");
+    o.clear_owner(b);
+    check(has(t, 5, 1.2f, 1.f, 1.f) && !has(t, 30, 2.f, 1.f, 1.f), "clear_owner shows the older owner's row again");
+    KilnVisualsBodyShape again = row(5, 1.4f);
+    check(o.apply(a, &again, 1, sizeof again, 0) == KILN_OK && has(t, 5, 1.4f, 1.f, 1.f), "an owner replaces its own row");
+
+    // REPLACE drops the owner's other rows; count 0 with it clears the owner.
+    KilnVisualsBodyShape only = row(8, 1.1f);
+    check(o.apply(a, &only, 1, sizeof only, KILN_VISUALS_BODY_REPLACE) == KILN_OK && t.live() == 1 && has(t, 8, 1.1f, 1.f, 1.f),
+          "REPLACE keeps only the new rows");
+    check(o.apply(a, nullptr, 0, 0, KILN_VISUALS_BODY_REPLACE) == KILN_OK && t.live() == 0 && o.rows(a) == 0,
+          "REPLACE with no rows clears the owner");
+    check(o.apply(a, nullptr, 0, 0, 0) == KILN_OK, "an empty call without REPLACE is fine");
+
+    // Capacity across owners: the union must fit; a call that overflows it is undone.
+    std::vector<KilnVisualsBodyShape> many(kbody::kMaxRows);
+    for (uint32_t i = 0; i < many.size(); ++i) many[i] = row(i + 1, 1.5f);
+    check(o.apply(a, many.data(), static_cast<uint32_t>(many.size()), sizeof many[0], 0) == KILN_OK &&
+              t.live() == kbody::kMaxRows,
+          "kMaxRows entities fit");
+    const uint64_t v = t.version();
+    KilnVisualsBodyShape extra = row(5000, 2.f);
+    check(o.apply(b, &extra, 1, sizeof extra, 0) == KILN_ERR_INVALID_ARGUMENT && o.rows(b) == 0 && t.version() == v,
+          "one entity over the table is refused and undone");
+    KilnVisualsBodyShape same = row(3, 2.f);
+    check(o.apply(b, &same, 1, sizeof same, 0) == KILN_OK && has(t, 3, 2.f, 1.f, 1.f),
+          "another owner's row for an entity already in the table fits");
+    o.clear_all();
+    check(t.live() == 0, "clear_all");
+}
+
+void drawn() {
+    const float cur[3] = {1.f, 2.f, 0.5f};
+    float out[3];
+    kbody::drawn_scale(cur, kbody::Factors{1.5f, 0.8f, 9.f}, out);
+    check(out[0] == 0.8f && out[1] == 3.f && out[2] == 0.4f, "width scales X and Z, height Y, labels nothing");
+    kbody::drawn_scale(cur, kbody::Factors{1.5f, 0.8f, 9.f}, out);
+    check(out[1] == 3.f, "set, not multiplied: the same input gives the same output");
+    check(kbody::unit_drawn(kbody::Factors{1.f, 1.f, 2.f}) && !kbody::unit(kbody::Factors{1.f, 1.f, 2.f}),
+          "a labels-only shape draws at the game's size");
+}
+
+struct Ui {
+    float hb_local[3], hb_world[3], pad0[4];
+    float ip_local[3], ip_world[3], pad1[4];
+};
+static_assert(sizeof(Ui) == 80, "the UiOffsets fixture is 80 bytes like the game's");
+
+kbody::LabelLayout ui_layout() {
+    const uint32_t vec[4] = {offsetof(Ui, hb_local), offsetof(Ui, hb_world), offsetof(Ui, ip_local), offsetof(Ui, ip_world)};
+    kbody::LabelLayout l;
+    check(kbody::label_layout(sizeof(Ui), vec, &l), "the fixture layout is accepted");
+    return l;
+}
+
+void labels() {
+    kbody::LabelLayout l;
+    const uint32_t vec[4] = {0, 12, 40, 52};
+    check(!kbody::label_layout(0, vec, &l) && !kbody::label_layout(kbody::kLabelMax + 1, vec, &l), "bad sizes are refused");
+    const uint32_t over[4] = {0, 12, 40, 70};
+    check(!kbody::label_layout(80, over, &l), "a vector past the end is refused");
+    l = ui_layout();
+
+    Ui game{};
+    game.hb_local[1] = 2.f;
+    game.hb_world[1] = 0.25f;
+    game.ip_local[1] = 1.f;
+    game.pad0[0] = 42.f;  // not an offset: never scaled
+    Ui ui = game;
+    kbody::LabelMemos m;
+    auto* p = reinterpret_cast<uint8_t*>(&ui);
+    check(m.visit(1, p, l, 1.f, 1) == kbody::LabelDone::None && m.size() == 0, "factor 1 without a memo: nothing");
+    check(m.visit(1, p, l, 1.5f, 1) == kbody::LabelDone::Wrote && ui.hb_local[1] == 3.f && ui.hb_world[1] == 0.375f &&
+              ui.ip_local[1] == 1.5f && ui.pad0[0] == 42.f,
+          "the four offsets times the factor, nothing else");
+    check(m.visit(1, p, l, 1.5f, 2) == kbody::LabelDone::Wrote && ui.hb_local[1] == 3.f, "a second pass does not compound");
+    check(m.visit(1, p, l, 2.f, 3) == kbody::LabelDone::Wrote && ui.hb_local[1] == 4.f, "a new factor scales the game's value");
+    // The game set the entity anew (it came into view again): take its values as the original.
+    Ui fresh = game;
+    fresh.hb_local[1] = 5.f;
+    ui = fresh;
+    check(m.visit(1, p, l, 2.f, 4) == kbody::LabelDone::Retaken && ui.hb_local[1] == 10.f, "the game's new values are retaken");
+    check(m.visit(1, p, l, 1.f, 5) == kbody::LabelDone::Restored && ui.hb_local[1] == 5.f && m.size() == 0,
+          "factor 1 restores the game's values and forgets the entity");
+    check(std::memcmp(&ui, &fresh, sizeof ui) == 0, "byte for byte the game's");
+
+    // An entity the passes no longer see is gone.
+    ui = game;
+    Ui other = game;
+    check(m.visit(1, p, l, 1.5f, 6) == kbody::LabelDone::Wrote, "entity 1");
+    check(m.visit(2, reinterpret_cast<uint8_t*>(&other), l, 1.5f, 6) == kbody::LabelDone::Wrote, "entity 2");
+    check(m.visit(1, p, l, 1.5f, 7) == kbody::LabelDone::Wrote && m.prune(7) == 1 && m.size() == 1, "prune drops unseen");
+    // Factor 1 on bytes the game changed: forgotten, the game's bytes left alone.
+    Ui changed = game;
+    changed.hb_local[1] = 9.f;
+    ui = changed;
+    check(m.visit(1, p, l, 1.f, 8) == kbody::LabelDone::None && ui.hb_local[1] == 9.f && m.size() == 0,
+          "factor 1 after the game rewrote it: left as the game wrote it");
+    m.clear();
+    check(m.size() == 0, "clear");
+}
+
+void passes() {
+    kbody::PassPlan p;
+    check(p.next(1, 0, false, false, 20) == 0, "nothing changed, nothing scaled: no pass");
+    const uint64_t a = p.next(2, 1, true, false, 20);
+    check(a != 0 && p.pending() == a, "a table change plans a pass");
+    const uint64_t b = p.next(3, 1, true, false, 20);
+    check(b != 0 && b != a, "a pass that did not run is planned again");
+    check(p.next(4, 1, true, true, 20) == 0, "once it ran the table is clean");
+    check(p.next(20, 1, true, false, 20) != 0, "every 20 steps while anything is scaled");
+    check(p.next(21, 1, true, true, 20) == 0 && p.next(40, 1, false, false, 20) == 0, "not while nothing is scaled");
+    check(p.next(41, 2, false, false, 20) != 0, "a change that removed the last row still plans a pass (to restore)");
+    p.reset();
+    check(p.next(42, 0, false, false, 20) == 0, "reset");
+}
+
+// Readers on several threads against a writer that republishes: every read is one whole published row.
+void concurrent(int seconds_tenths) {
+    kbody::Table t;
+    std::atomic<bool> stop{false};
+    std::atomic<int> started{0};
+    std::atomic<uint64_t> reads{0}, torn{0};
+    std::vector<std::thread> readers;
+    for (int k = 0; k < 4; ++k) {
+        readers.emplace_back([&] {
+            kbody::Factors f;
+            uint64_t n = 0;
+            auto sweep = [&] {
+                for (uint32_t e = 1; e <= 64; ++e) {
+                    if (t.find(e, &f)) {
+                        ++n;
+                        if (!(f.height == f.width && f.width == f.labels && f.height >= 1.f)) torn.fetch_add(1);
+                    }
+                }
+            };
+            started.fetch_add(1);
+            while (!stop.load()) sweep();
+            sweep();  // once more after the last publish: a reader that started late (a busy runner) still reads rows
+            reads.fetch_add(n);
+        });
+    }
+    while (started.load() < 4) std::this_thread::yield();  // the writer races readers that run, not ones still starting
+    std::vector<kbody::Table::Entry> rows;
+    for (int round = 0; round < seconds_tenths * 200; ++round) {
+        const float v = 1.f + static_cast<float>(round % 7);
+        rows.assign(round % 3 == 0 ? 32 : 64, kbody::Table::Entry{});
+        for (uint32_t i = 0; i < rows.size(); ++i) rows[i] = {i + 1, {v, v, v}};
+        check(t.publish(rows), "publish while readers read");
+        std::this_thread::yield();
+    }
+    stop.store(true);
+    for (auto& th : readers) th.join();
+    check(torn.load() == 0, "no reader saw a mixed row");
+    check(reads.load() > 0, "the readers found rows");
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    const bool threads_only = argc > 1 && std::strcmp(argv[1], "--threads-only") == 0;
+    if (!threads_only) {
+        table_basics();
+        owners_rules();
+        drawn();
+        labels();
+        passes();
+    }
+    concurrent(threads_only ? 5 : 2);
+    if (g_fail) {
+        std::fprintf(stderr, "body-scale: %d failure(s)\n", g_fail);
+        return 1;
+    }
+    std::printf("body-scale: PASS\n");
+    return 0;
+}
