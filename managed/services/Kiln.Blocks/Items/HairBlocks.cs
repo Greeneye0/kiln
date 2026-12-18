@@ -24,13 +24,15 @@ public sealed record HairBlock : IBlock, ITweakable
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public IReadOnlyList<LookRef> Colors { get; init; } = [];
     /// <summary>Who may pick it at the barber (Kiln clients list it there) and in Kiln's pickers; null: anyone. A barber pick the
-    /// rule refuses is put back; mods always may (<see cref="Barber.Wear(EntityId, BlockHandle)"/>). Since 0.2.0-dev.33
+    /// rule refuses is put back, and a character that joins with it refused gets its base; mods always may
+    /// (<see cref="Barber.Wear(EntityId, BlockHandle)"/>). Since 0.2.0-dev.33
     /// (experimental KILNX037).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     [JsonConverter(typeof(LookUnlockConverter))]
     public LookUnlock? Unlock { get; init; }
-    /// <summary>Its picture for Kiln's pickers: a PNG in the mod's folder (at most 1024x1024); null: the picture of the game style
-    /// its look is like. The game's barber list keeps that style's picture for now. Since 0.2.0-dev.33 (experimental KILNX037).</summary>
+    /// <summary>Its picture for Kiln's pickers: a PNG in the mod's folder (at most 1024x1024; a missing or broken one is left out
+    /// with an error); null: the picture of the game style its look is like. The game's barber list keeps that style's picture
+    /// for now. Since 0.2.0-dev.33 (experimental KILNX037).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public string? Preview { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>
@@ -56,13 +58,15 @@ public sealed record BeardBlock : IBlock, ITweakable
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public IReadOnlyList<LookRef> Colors { get; init; } = [];
     /// <summary>Who may pick it at the barber (Kiln clients list it there) and in Kiln's pickers; null: anyone. A barber pick the
-    /// rule refuses is put back; mods always may (<see cref="Barber.Wear(EntityId, BlockHandle)"/>). Since 0.2.0-dev.33
+    /// rule refuses is put back, and a character that joins with it refused gets its base; mods always may
+    /// (<see cref="Barber.Wear(EntityId, BlockHandle)"/>). Since 0.2.0-dev.33
     /// (experimental KILNX037).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     [JsonConverter(typeof(LookUnlockConverter))]
     public LookUnlock? Unlock { get; init; }
-    /// <summary>Its picture for Kiln's pickers: a PNG in the mod's folder (at most 1024x1024); null: the picture of the game style
-    /// its look is like. The game's barber list keeps that style's picture for now. Since 0.2.0-dev.33 (experimental KILNX037).</summary>
+    /// <summary>Its picture for Kiln's pickers: a PNG in the mod's folder (at most 1024x1024; a missing or broken one is left out
+    /// with an error); null: the picture of the game style its look is like. The game's barber list keeps that style's picture
+    /// for now. Since 0.2.0-dev.33 (experimental KILNX037).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public string? Preview { get; init; }
     /// <inheritdoc cref="WeaponBlock.Was"/>

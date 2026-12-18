@@ -13,7 +13,9 @@ namespace Kiln;
 /// <summary>Who may pick a mod's look content (a <c>CharacterColorBlock</c>, <c>CharacterPresetBlock</c>, <c>HairBlock</c> or
 /// <c>BeardBlock</c>) in the game's own screens: the barber, and Kiln's pickers. Mods are never held back: what a mod sets
 /// through <see cref="Appearance.Set"/> or <c>Barber.Wear</c> is set. A barber pick the rule refuses is put back (the
-/// character keeps what it had). Since 0.2.0-dev.33.</summary>
+/// character keeps what it had), and a refused one a character joins with in the game's bytes (the creator's) gets its base.
+/// Kiln's look layer is not checked again: on a client-side character it is carried data, the player's like the character
+/// itself. Since 0.2.0-dev.33.</summary>
 /// <example><code>
 /// Unlock = LookUnlock.ModOnly,                                        // a reward the mod hands out
 /// Unlock = LookUnlock.Knowledge("my-mod:horns"),                      // a knowledge name (Knowledge.Has)
@@ -40,7 +42,8 @@ public sealed class LookUnlock
     /// <summary>Anyone may pick it (the default).</summary>
     public static LookUnlock Always { get; } = new("Always", null, false, null);
 
-    /// <summary>Only mods give it: the barber and Kiln's pickers don't offer it, and a barber pick of it is put back.</summary>
+    /// <summary>Only mods give it: Kiln's pickers don't offer it, and a barber pick of it is put back (the game's barber lists
+    /// a mod hairstyle for everyone).</summary>
     public static LookUnlock ModOnly { get; } = new("Mods only", null, true, null);
 
     /// <summary>A character may pick it when <paramref name="test"/> says so (server tick, when the barber's change comes in;

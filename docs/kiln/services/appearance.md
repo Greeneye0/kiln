@@ -147,11 +147,17 @@ ready for Kiln-made gradients.
 
 `Unlock` says who may pick it: `always` (the default), `mods` (only a mod gives it: `LookUnlock.ModOnly`),
 `knowledge:<name>` (a knowledge the character has, `LookUnlock.Knowledge`), or in code `LookUnlock.When(test, "VIP")`.
-A picker asks `LookUnlock.Allows` (`CharacterColorInfo.Unlock`, `CharacterPresetInfo.Unlock`, `LookItemInfo.Unlock`),
-and the server puts back a barber pick the rule refuses; mods always may (`Appearance.Set`). Previews are PNGs in the
-mod's folder for pickers, shown where the mod's files are. The game's own creator and barber lists don't offer mod
-colours and presets (pickers and mods do); a mod's hairstyle or beard is in the barber's list of Kiln clients, with the
-preview of the game style it is like.
+A picker asks `LookUnlock.Allows` (`CharacterColorInfo.Unlock`, `CharacterPresetInfo.Unlock`, `LookItemInfo.Unlock`);
+mods always may (`Appearance.Set`). The game's own creator and barber lists don't offer mod colours and presets (pickers
+and mods do); a mod's hairstyle or beard is in the barber's and the character screen's lists of Kiln clients, with the
+preview of the game style it is like, for everyone. So the server checks what comes in through the game's bytes: a barber
+pick the rule refuses is put back (the bytes and the layer as they were), and a joining character whose bytes hold a
+refused one (made in the creator) gets its base. A mod's content in a joining character's bytes moves to the layer, so
+players without Kiln get the base. The layer itself is Kiln's and is not checked again: on a client-side character it
+travels with the character's carried data, which a modified game can edit like the character itself
+([character-data.md](character-data.md)); a server that must hold looks back keeps the characters on the server
+([server-characters.md](server-characters.md)). Previews are PNGs in the mod's folder for pickers, shown where the mod's
+files are; a missing or broken one is left out with an error, and the block stays.
 
 A block removed from a mod leaves the layer's id in place: nothing draws it until the mod is back, and the bytes show its
 base. Body shape is not part of a preset yet.
@@ -209,8 +215,11 @@ or missing: the game's). A save editor that shows a character's look puts the la
 - Native creator tabs, preset preview tiles drawn from a look, and body shape in presets are later phases.
 - A free hair colour (a tint, or a mod's hair colour) is drawn with a game hair colour's gradient (its `Base`, else the
   nearest); exact colours need Kiln-made gradient images.
-- The game's barber list shows a mod hairstyle with its base style's preview and offers it to everyone: its `Preview` and
-  `Unlock` are for Kiln's pickers, and the server puts back a refused barber pick.
+- The game's barber and character screen lists show a mod hairstyle with its base style's preview and offer it to
+  everyone: its `Preview` and `Unlock` are for Kiln's pickers, and the server puts back a refused barber pick (a refused
+  one a character joins with gets its base).
+- No picker of Kiln's shows `Preview`s or asks `Unlock` yet (the creator tabs are a later phase): today only mods read
+  them, through `CharacterCatalog`.
 - A preset's `Parts` are kept, not drawn.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.
 
