@@ -200,7 +200,7 @@ internal static partial class Compiler
         var colorIds = new List<uint>();
         for (var i = 0; i < (colors?.Count ?? 0); i++)
             colorIds.Add(LookColor(ctx, colors![i], kind == BodyLook.Hair ? CharacterColorKind.Hair : CharacterColorKind.Beard, $"colors[{i}]").Value);
-        var previewFile = preview is { } png ? BlockIcons.CheckPng(ctx, png, "preview") : null;
+        var previewFile = preview is { } png ? BlockIcons.OptionalPng(ctx, png, "preview") : null;
         if (colorIds.Count > 0 || unlock != null || preview != null)
             low.Json["lookLayer"] = new JsonObject
             {

@@ -195,10 +195,15 @@ public sealed class CharacterLookBlockTests : IDisposable
         Assert.True(s.Unlock.IsModOnly);
         Assert.Equal(Path.GetFullPath(Path.Combine(_dir, "previews", "braid.png")), Path.GetFullPath(s.Preview!));
 
-        // a preview that is no PNG is refused
+        // a preview that is no PNG (or is missing) is left out with the mod's error: the hairstyle, an item in players' saves,
+        // is still defined
         File.WriteAllText(Path.Combine(_dir, "previews", "bad.png"), "not a png");
-        Assert.Equal("preview", Assert.Throws<BlockError>(() => Compiler.Define(mod, "bad-preview", new HairBlock
-            { Name = "Bad", Look = new WornLook { Like = "VC_Hair_04_01_pixie" }, Preview = "previews/bad.png" })).Field);
+        var bad = Compiler.Define(mod, "bad-preview", new HairBlock
+            { Name = "Bad", Look = new WornLook { Like = "VC_Hair_04_01_pixie" }, Preview = "previews/bad.png" });
+        Assert.Null(ModLooks.Style(bad.Id)!.Preview);
+        Assert.Contains(mod.Errors, e => e.Contains("bad-preview", StringComparison.Ordinal) && e.Contains("the preview is left out", StringComparison.Ordinal));
+        var tiefling = Compiler.Define(mod, "no-picture", new CharacterPresetBlock { Name = "No Picture", Base = "Preset 08", Preview = "previews/missing.png" });
+        Assert.Null(ModLooks.Preset(tiefling.Id)!.Preview);
         Assert.NotNull(mod.Lowered["braid"]["lookLayer"]);
 
         // a plain hairstyle registers too (the barber's mod content goes to the overlay), with no look-layer section

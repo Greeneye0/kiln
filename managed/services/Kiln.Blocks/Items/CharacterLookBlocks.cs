@@ -181,8 +181,8 @@ public sealed record CharacterPresetBlock : IBlock
     /// (character editor PROPOSAL 3.6): nothing draws them yet, and parts left out are <see cref="Base"/>'s.</summary>
     public IReadOnlyDictionary<BodyPart, ItemRef> Parts { get; init; } = new Dictionary<BodyPart, ItemRef>();
 
-    /// <summary>The preset's picture for pickers: a PNG in the mod's folder (at most 1024x1024). Shown where the mod's files
-    /// are (a client with the mod); null: none.</summary>
+    /// <summary>The preset's picture for pickers: a PNG in the mod's folder (at most 1024x1024; a missing or broken one is left
+    /// out with an error). Shown where the mod's files are (a client with the mod); null: none.</summary>
     public string? Preview { get; init; }
 
     /// <summary>Who may pick it in Kiln's pickers (null: anyone). Mods always may.</summary>
@@ -266,7 +266,7 @@ internal static partial class Compiler
             if (!PresetPart(part)) throw new BlockError(ctx.Block, path, "a preset names head and neck to feet; hair, beard and colours have fields of their own");
             parts[(int)part] = ctx.ItemName(item, path);
         }
-        var preview = p.Preview is { } png ? BlockIcons.CheckPng(ctx, png, "preview") : null;
+        var preview = p.Preview is { } png ? BlockIcons.OptionalPng(ctx, png, "preview") : null;
         JsonElement? data;
         try { data = p.Data is null ? null : JsonSerializer.SerializeToElement(p.Data); }
         catch (Exception x) when (x is NotSupportedException or JsonException or InvalidOperationException)
