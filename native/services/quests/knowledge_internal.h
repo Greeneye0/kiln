@@ -77,15 +77,14 @@ bool catalog_resolve_line(const std::string& name, uint32_t* out_id);
 std::string knowledge_resource_origin(uintptr_t res);
 
 // The joined client's journal (local_journal.cpp, 0.2.0-dev.33.18, kiln#329): the table's local_watch / local_read /
-// local_unwatch, the owner-retiring cleanup, the client-world step's subscription (kiln_plugin_main) and whether reads
-// run (the capability row).
+// local_unwatch, the owner-retiring cleanup and the client world's step and lifecycle subscriptions (kiln_plugin_main).
+// A fault reports the capability row quests.local_journal off itself.
 KilnResult KILN_CALL local_watch(KilnOwner owner, const KilnKnowledgeQuery* queries, uint32_t count, uint32_t mode,
                                  uint64_t* out_id);
 KilnResult KILN_CALL local_read(uint64_t id, uint8_t* states, uint32_t cap, KilnKnowledgeLocalInfo* out);
 KilnResult KILN_CALL local_unwatch(uint64_t id);
 void local_journal_owner_gone(KilnOwner owner);
 void local_journal_main();
-bool local_journal_on();
 
 // Mods' native quests and NPCs (native_pack.cpp): boot-time resource rebuilds.
 void native_pack_install();   // kiln_plugin_main: the hook on the game's resource service init

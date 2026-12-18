@@ -49,7 +49,7 @@
     "native/services/quests/knowledge.cpp:2844-2854": "if (g_quest_state.load() == 2",
     "native/services/quests/knowledge.cpp:2846": "auto sub_paid = gf::",
     "native/services/quests/knowledge.cpp:2849": "? gf::quests::questReward::after",
-    "native/services/quests/local_journal.cpp:39-78": "uint8_t eval_one(uintptr_t",
+    "native/services/quests/local_journal.cpp:61-111": "uint8_t eval_one(uintptr_t",
     "native/services/quests/native_pack.cpp:992": "caps->report(g_owner, kstr(\"quests.boot_pack",
     "native/services/quests/native_pack.cpp:999": "caps->report(g_owner, kstr(\"quests.npc_body\"), bodies",
     "native/services/quests/native_pack.cpp:1094": "caps->report(g_owner, kstr(\"quests.npc_body\"), KILN_CAP_UNAVAILABLE",

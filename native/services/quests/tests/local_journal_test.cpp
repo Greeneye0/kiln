@@ -40,6 +40,7 @@ struct Game {
     bool fault = false;
     local::Book* book = nullptr;
     uint64_t remove_on_call = 0;  // a watch the evaluator removes while the pass runs
+    bool stop_on_call = false;    // the client world's STOPPING arrives (another thread) while the pass runs
 };
 uint8_t eval(uintptr_t knowledge, const KilnKnowledgeQuery& query, uint32_t mode, void* user) {
     auto* g = static_cast<Game*>(user);
@@ -50,13 +51,18 @@ uint8_t eval(uintptr_t knowledge, const KilnKnowledgeQuery& query, uint32_t mode
         g->book->remove(g->remove_on_call);
         g->remove_on_call = 0;
     }
+    if (g->stop_on_call) {
+        g->book->world_stopped();
+        g->stop_on_call = false;
+    }
     if (query.id > 0x9000) return KILN_KNOW_LOCAL_UNKNOWN;
     return query.id < g->met_below ? KILN_KNOW_LOCAL_MET : KILN_KNOW_LOCAL_UNMET;
 }
 
-local::Frame in_world(uint32_t version, uintptr_t world = 0x4000) {
+local::Frame in_world(uint32_t version, uintptr_t world = 0x4000, uint32_t session = 0) {
     local::Frame f;
     f.world = world;
+    f.session = session;
     f.knowledge = 0x5000;
     f.version_ok = true;
     f.version = version;
@@ -271,6 +277,68 @@ void budget_and_removal() {
     std::puts("PASS budget and removal");
 }
 
+// The client world's lifecycle (review of 0.2.0-dev.33.18): a new world at the old address and version number is read
+// again (its session), STOPPING makes the watches NO_WORLD at once (the main menu has no client step), a pass that was
+// running when the world stopped publishes nothing, faults stop every game call, and watches take turns for the budget.
+void lifecycle_and_turns() {
+    local::Book b;
+    Game g;
+    g.book = &b;
+    const KilnKnowledgeQuery qs[2] = {q(1), q(2)};
+    uint64_t id = 0;
+    CHECK(b.add(1, qs, 2, 0, &id) == KILN_OK);
+    g.met_below = 2;
+    b.step(in_world(5, 0x4000, 1), &eval, &g);
+    auto info = info_of(b, id);
+    CHECK(g.calls == 2 && info.status == KILN_KNOW_LOCAL_READY && info.revision == 1);
+    // STOPPING: NO_WORLD now, states UNKNOWN, a new revision; no game call
+    b.world_stopped();
+    std::vector<uint8_t> st;
+    info = info_of(b, id, &st);
+    CHECK(g.calls == 2 && info.status == KILN_KNOW_LOCAL_NO_WORLD && info.revision == 2 && info.passes == 0);
+    CHECK(st == std::vector<uint8_t>(2, KILN_KNOW_LOCAL_UNKNOWN));
+    b.world_stopped();
+    CHECK(info_of(b, id).revision == 2);  // nothing was known: no new revision
+    // the next world at the same address, the same knowledge and the same version number: read again (session 2)
+    g.met_below = 3;
+    b.step(in_world(5, 0x4000, 2), &eval, &g);
+    info = info_of(b, id, &st);
+    CHECK(g.calls == 4 && info.status == KILN_KNOW_LOCAL_READY && info.revision == 3 &&
+          st == std::vector<uint8_t>(2, KILN_KNOW_LOCAL_MET));
+    // without a STOPPING (an older core or a missed event) the session alone tells the worlds apart
+    b.step(in_world(5, 0x4000, 3), &eval, &g);
+    info = info_of(b, id);
+    CHECK(g.calls == 6 && info.status == KILN_KNOW_LOCAL_READY && info.passes == 1 && info.revision == 5);
+    // the world stops while a pass runs: the pass publishes nothing
+    g.stop_on_call = true;
+    b.step(in_world(6, 0x4000, 3), &eval, &g);
+    info = info_of(b, id, &st);
+    CHECK(info.status == KILN_KNOW_LOCAL_NO_WORLD && info.passes == 0 && st == std::vector<uint8_t>(2, KILN_KNOW_LOCAL_UNKNOWN));
+    // round robin: a full-budget watch and a small one, the version moving every step: both get read
+    local::Book r;
+    Game h;
+    std::vector<KilnKnowledgeQuery> big(local::kBudget, q(1));
+    uint64_t a = 0, c = 0;
+    CHECK(r.add(1, big.data(), local::kBudget, 0, &a) == KILN_OK && r.add(1, qs, 2, 0, &c) == KILN_OK);
+    for (uint32_t v = 1; v <= 4; ++v) r.step(in_world(v), &eval, &h);
+    CHECK(info_of(r, a).passes >= 1 && info_of(r, c).passes >= 1 && h.calls == 2 * local::kBudget + 2 * 2);
+    // a fault stops every game call: faulted() is what the client step checks first
+    CHECK(!r.faulted());
+    h.fault = true;
+    r.step(in_world(9), &eval, &h);
+    CHECK(r.faulted() && info_of(r, a).why == KILN_KNOW_LOCAL_WHY_FAULTED);
+    local::Book v;
+    CHECK(v.add(1, qs, 2, 0, &id) == KILN_OK);
+    local::Frame f = in_world(1);
+    f.why_off = KILN_KNOW_LOCAL_WHY_FAULTED;  // the version getter faulted
+    v.step(f, &eval, &g);
+    CHECK(v.faulted());
+    local::Book d;
+    d.set_off(KILN_KNOW_LOCAL_WHY_NOT_CLIENT);
+    CHECK(!d.faulted());  // a permanent reason is not a fault: nothing is called anyway (no client step on a server)
+    std::puts("PASS lifecycle and turns");
+}
+
 // Readers on other threads while the client step publishes: every read is one whole pass (all met or all unmet), and
 // revisions never go back.
 void threads() {
@@ -324,6 +392,7 @@ int main() {
     faults_and_off();
     owners_and_limits();
     budget_and_removal();
+    lifecycle_and_turns();
     threads();
     std::printf("local_journal_test: %d checks passed\n", g_checks.load());
     return 0;

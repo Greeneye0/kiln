@@ -4,13 +4,16 @@
 // local_watch / local_read / local_unwatch of kiln_knowledge.h. A client, hosting or joined, keeps its own copy of the
 // knowledge its journal shows (the client world's G38Knowledge singleton). In the client world's Post step this asks
 // the client's own journal evaluator (quests/LocalQueryEval, the function the game's journal and quest pages call)
-// about each watched query, again whenever the copy's version (quests/LocalKnowledgeVersion) or the world changes.
+// about each watched query, again whenever the copy's version (quests/LocalKnowledgeVersion) or the world changes. The
+// client world's lifecycle (subscribe_world) tells the book a new world from an old one at the same address (STARTED's
+// session) and makes the watches NO_WORLD when it stops (STOPPING), since the step does not run in the main menu.
 // The watch book itself is game-free (local_journal_core.h, tests/local_journal_test.cpp). Read-only: nothing is
 // written to game memory and nothing is sent to the server. Static proof of the symbols:
 // tests/local_journal_sigdb_test.py; RE: docs/re/quests.md "The joined client's journal".
 #include <windows.h>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 
@@ -18,6 +21,7 @@
 #include "knowledge_internal.h"
 #include "local_journal_core.h"
 #include "questbuild.h"
+#include "services/kiln_caps.h"
 
 namespace kiln::knowledge {
 namespace {
@@ -32,6 +36,24 @@ local::Book& book() {
 }
 std::atomic<bool> g_local_symbols{false};
 std::atomic<bool> g_local_fault_logged{false};
+std::atomic<uint32_t> g_client_session{0};  // the client world's KilnWorldEvent.session (its STARTED); 0 before one
+
+// A fault of the game's journal code (either function): logged once, and the capability row goes off with it.
+void local_fault(const char* what, uint32_t id, uint32_t type, int status) {
+    if (g_local_fault_logged.exchange(true)) return;
+    if (id)
+        KW("the client's %s failed (query 0x%08x type %u, status %d): joined-client journal reads are off until the "
+           "game restarts",
+           what, id, type, status);
+    else
+        KW("the client's %s failed (status %d): joined-client journal reads are off until the game restarts", what,
+           status);
+    static const KilnCapsApi* c = static_cast<const KilnCapsApi*>(g_api->service(kstr(KILN_CAPS_SERVICE), 1));
+    static const char kWhy[] = "kiln.knowledge: the client's journal code faulted; joined-client journal reads are off";
+    if (c && c->report)
+        c->report(g_owner, kstr("quests.local_journal"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                  KilnStr{kWhy, sizeof kWhy - 1});
+}
 
 // The game's journal result: error byte +0, flags +8 (0x04: the requirement holds; 0x01 is the save-game mark, set
 // either way). opts: {u32 mode, u8 use the mode}: the modes the game's own callers pass (0 journal pages, 2 player
@@ -47,10 +69,7 @@ uint8_t eval_one(uintptr_t knowledge, const KilnKnowledgeQuery& q, uint32_t mode
     opts[4] = 1;
     const auto r = gf::quests::localQueryEval::call(g_owner, out, reinterpret_cast<void*>(knowledge), q12, opts);
     if (!r.ok()) {
-        if (!g_local_fault_logged.exchange(true))
-            KW("the client's journal evaluator failed (query 0x%08x type %u, status %d): joined-client journal reads "
-               "are off",
-               q.id, q.type, static_cast<int>(r.status));
+        local_fault("journal evaluator", q.id, q.type, static_cast<int>(r.status));
         return local::kFault;
     }
     if (out[0] != 0) return KILN_KNOW_LOCAL_UNKNOWN;
@@ -59,8 +78,9 @@ uint8_t eval_one(uintptr_t knowledge, const KilnKnowledgeQuery& q, uint32_t mode
 
 void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
     local::Book& b = book();
-    if (b.idle()) return;
+    if (b.idle() || b.faulted()) return;  // after a fault nothing of the game is called again
     local::Frame f;
+    f.session = g_client_session.load(std::memory_order_acquire);
     if (!g_local_symbols.load(std::memory_order_acquire)) {
         f.why_off = KILN_KNOW_LOCAL_WHY_NO_SYMBOLS;
     } else if (qb::layout_set() && !qb::layout().query_ok()) {
@@ -72,10 +92,21 @@ void KILN_CALL on_client_post(const KilnTickInfo*, void*) {
             const auto v = gf::quests::localKnowledgeVersion::call(g_owner, reinterpret_cast<void*>(f.knowledge));
             f.version_ok = v.ok();
             f.version = v.ok() ? v.value : 0;
-            if (!v.ok()) f.why_off = KILN_KNOW_LOCAL_WHY_FAULTED;
+            if (!v.ok()) {
+                local_fault("knowledge version getter", 0, 0, static_cast<int>(v.status));
+                f.why_off = KILN_KNOW_LOCAL_WHY_FAULTED;
+            }
         }
     }
     b.step(f, &eval_one, nullptr);
+}
+
+// The client world's lifecycle: STARTED gives the new world's session (a world at the old address is still a new one),
+// STOPPING ends what was read at once (the main menu has no client step to notice). Any thread.
+void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
+    if (!e || e->size < offsetof(KilnWorldEvent, session) + sizeof(e->session) || e->kind != KILN_WORLD_CLIENT) return;
+    if (e->event == KILN_WORLD_STARTED) g_client_session.store(e->session, std::memory_order_release);
+    else if (e->event == KILN_WORLD_STOPPING) book().world_stopped();
 }
 
 }  // namespace
@@ -110,11 +141,12 @@ void local_journal_main() {
         KW("joined-client journal reads off: no client world step");
         return;
     }
+    // without the lifecycle (an older core) the book tells worlds apart by address and knowledge only, and keeps the
+    // last world's states (READY) in the main menu until the next world steps
+    KilnHandle w = 0;
+    if (!g_api->subscribe_world || g_api->subscribe_world(g_owner, &on_world, nullptr, &w) != KILN_OK)
+        KW("joined-client journal: no client world lifecycle events; a watch keeps the last world's states in the main menu");
     KI("joined-client journal reads on (quests.local_journal)");
-}
-
-bool local_journal_on() {
-    return g_local_symbols.load(std::memory_order_acquire) && !g_local_fault_logged.load(std::memory_order_acquire);
 }
 
 }  // namespace kiln::knowledge

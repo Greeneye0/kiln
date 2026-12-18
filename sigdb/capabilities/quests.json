@@ -331,7 +331,7 @@
         "LocalJournalWatch.Read"
       ],
       "evidence": [
-        "native/services/quests/local_journal.cpp:39-78",
+        "native/services/quests/local_journal.cpp:61-111",
         "native/services/quests/tests/local_journal_sigdb_test.py:60-81"
       ],
       "confidence": "checked",

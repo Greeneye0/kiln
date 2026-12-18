@@ -209,6 +209,11 @@ does not know, a named query the client cannot evaluate). `LocalJournalStatus`:
   client may lack the journal code (capability `quests.local_journal`), or the game's journal code faulted once, which
   turns the reads off until the game restarts. A watch that was disposed or whose mod unloaded is Off too.
 
+Leaving a world turns every watch `NoWorld` at once (the world's stop), and the next world is read afresh, also when
+the game puts it at the same place in memory. Cost: a pass asks the game's journal code once per query, in the client's
+frame, only when the client's knowledge changed. Kiln asks at most 4096 times a frame, watches taking turns: one watch is
+read in one frame, several large ones over a few frames.
+
 It works the same on a hosting client: there it reads the host's own client copy, not the server world. How the
 client's code was found, and the static proof on every client build: [docs/re/quests.md](../../re/quests.md) "The
 joined client's journal". The C side: `KilnKnowledgeApi.local_watch` / `local_read` / `local_unwatch` (appended at 336
