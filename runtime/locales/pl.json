@@ -1129,6 +1129,7 @@
       "controller": "Kontroler"
     },
     "shared_with": "Wspólne z {owner}: {action}",
+    "owner_action": "{owner}: {action}",
     "shared_more": {
       "one": "Wspólne z {owner}: {action} (+jeszcze {count})",
       "few": "Wspólne z {owner}: {action} (+jeszcze {count})",

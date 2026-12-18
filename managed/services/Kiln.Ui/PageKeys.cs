@@ -98,6 +98,8 @@ internal sealed class PageKeys : IKilnPage
             _controller = Cells(KeyDevice.Controller, ".c");
             Shared = KeysModel.SharedWith(a, clashes);
             SharedLine = KeysModel.SharedLine(Shared);
+            // the inspector's clash row cut short shows "<owner>: <action>" whole on hover, in the texts' language
+            OwnerAndName = a.Group.Length == 0 ? a.Name : KilnText.T("keyspage.owner_action", ("owner", a.Group), ("action", a.Name));
 
             CellText[] Cells(KeyDevice device, string suffix)
             {
@@ -116,6 +118,7 @@ internal sealed class PageKeys : IKilnPage
 
         public readonly IReadOnlyList<KeyAction> Shared;
         public readonly string SharedLine;
+        public readonly string OwnerAndName;
         public CellText At(KeyDevice device, int index = 0) => (device == KeyDevice.Keyboard ? _keyboard : _controller)[index];
     }
 
@@ -1179,7 +1182,7 @@ internal sealed class PageKeys : IKilnPage
         d.Text(x0 + offset, stack ? y + d.U(5) + oh : cy - nh / 2, action, GameTextStyle.UiControl, 22, UiToken.Sub);
         if ((owner != a.Group || action != a.Name) && d.Ui.Pointer is { } p &&
             p.X >= x0 && p.X < right && p.Y >= y && p.Y < y + h)
-            d.Tip(x0, y, $"{a.Group}: {a.Name}", x1);
+            d.Tip(x0, y, TextOf(a).OwnerAndName, x1);
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.4f);
         return y + h;
     }

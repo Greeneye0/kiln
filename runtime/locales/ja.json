@@ -706,6 +706,7 @@
     "search": "モッド名で検索",
     "no_match": "検索に一致するモッドはありません。",
     "shared_with": "{owner} と共有: {action}",
+    "owner_action": "{owner}: {action}",
     "shared_more": {
       "other": "{owner} と共有: {action}（+{count} 件）"
     },
