@@ -385,7 +385,15 @@ pub fn write_for_install(install: &GameInstall, r: &LookWriteRequest) -> Result<
     }
     crate::durable::replace(&side.with_extension("json.prev"), r.expected_sidecar.as_bytes())?;
     crate::durable::replace(&side, sidecar.as_bytes())?;
-    // The layer goes first: a save write that fails after it leaves the game's look showing whole, which every game draws.
+    #[cfg(test)]
+    tests::after_sidecar();
+    // The layer goes first: a save write that fails or is refused after it leaves the game's look showing whole, which
+    // every game draws. As the storage return does, the game and both files are checked again before the save is
+    // replaced: a game started, or a save written by the game or a cloud sync meanwhile, keeps its own save.
+    running()?;
+    if std::fs::read(&p)? != actual || std::fs::read(&side)? != sidecar.as_bytes() {
+        return Err(Error::new(ErrorCode::Refused, "character or Kiln's data changed while saving; read it again"));
+    }
     editor::replace_save(&p, &r.data, None)?;
     Ok(LookWriteResult { backup: backup.display().to_string() })
 }
@@ -398,6 +406,12 @@ mod tests {
 
     const PRESET_01: u32 = 0x8dda1c5c;
     const SKIN_A: u32 = 0x2df51029;
+
+    // A test's step between the sidecar write and the save write (another writer, a game that starts).
+    thread_local! { static AFTER_SIDECAR: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = std::cell::RefCell::new(None); }
+    pub(super) fn after_sidecar() {
+        if let Some(step) = AFTER_SIDECAR.with(|s| s.borrow_mut().take()) { step(); }
+    }
 
     fn look() -> CharacterLook {
         // Preset 01 of the shipped table (male): voice, preset, hair, beard, hair colour, beard colour, skin, brows, eyes
@@ -653,5 +667,19 @@ mod tests {
         assert_eq!(std::fs::read(&f.target).unwrap(), f.request.expected_save);
         let f = Fixture::new(r#"{"keep": 1}"#);
         assert_eq!(f.write().unwrap_err().code, ErrorCode::Refused, "no layer to take fields out of");
+    }
+
+    #[test]
+    fn a_save_written_meanwhile_is_kept() {
+        // the game (or a cloud sync) writes the save after the layer is written: the editor's save must not replace it
+        let f = Fixture::new(LAYER);
+        let (target, theirs) = (f.target.clone(), character(1, &look(), 7).into_iter().chain([7u8; 8]).collect::<Vec<u8>>());
+        let written = theirs.clone();
+        AFTER_SIDECAR.with(|s| *s.borrow_mut() = Some(Box::new(move || std::fs::write(&target, &written).unwrap())));
+        assert_eq!(f.write().unwrap_err().code, ErrorCode::Refused);
+        assert_eq!(std::fs::read(&f.target).unwrap(), theirs, "the other writer's save stays");
+        // the layer was already smaller: the game's look shows whole, which every game draws
+        assert!(!f.sidecar().contains("kiln-looks"), "{}", f.sidecar());
+        assert_eq!(std::fs::read_to_string(f.side.with_extension("json.prev")).unwrap(), f.request.expected_sidecar);
     }
 }
