@@ -290,8 +290,9 @@ pub fn mods(instance: &ServerInstance) -> Result<Vec<ServerMod>> {
                 ModKind::Kiln => match crate::manifest::read_kiln(&d) {
                     Ok(m) => {
                         folder_ids.insert(m.id.clone());
+                        let clients = m.players_clients();
                         let name = Some(m.name).filter(|n| !n.is_empty());
-                        (m.id, Some(m.version), Some(m.players_clients()), m.steam_messages, name, Some(m.side))
+                        (m.id, Some(m.version), Some(clients), m.steam_messages, name, Some(m.side))
                     }
                     Err(_) => (folder.clone(), None, None, false, None, None),
                 },
