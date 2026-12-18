@@ -45,6 +45,7 @@ const FestiveMantel = lazy(() => import("./Festive").then((m) => ({ default: m.F
 const FestiveRim = lazy(() => import("./Festive").then((m) => ({ default: m.FestiveRim })));
 import { reportFacts, reportFrames } from "./renderReport";
 import { startWords } from "./startProgress";
+import { mouthKind } from "./playWord";
 import { useT } from "../i18n";
 import { CommunityDesktopHost } from "../community/Host";
 import { NavCount } from "../community/parts";
@@ -410,14 +411,16 @@ function Header({ isPlay, ctl, newLook, fire, festive }: { isPlay: boolean; ctl:
   const mock = info.data?.mock || mockFallbackActive(fallback);
 
   // Compact header Play button on non-Play pages in the New Look (replaces the corner pilot light when WebGL fire is off)
+  // (33.17) Install only once the game's status says Kiln is not in the game; while it loads, Play, disabled (as the mouth)
+  const headInstall = ctl.known && !ctl.installed && !ctl.running;
   const headPlayAction = !ctl.game
     ? () => void detectGames(qc)
-    : !ctl.installed && !ctl.running && !kiln.installing
+    : headInstall && !kiln.installing
       ? (kiln.shroudforge ? () => navTo("/runtime") : () => useInstallPrompt.getState().show())
       : ctl.canPlay
         ? () => ctl.play("profile")
         : null;
-  const headPlayLabel = !ctl.game ? t("shell.appShell.addGame") : !ctl.installed && !ctl.running ? t("common.install") : ctl.starting ? t("shell.gameState.starting") : t("nav.play");
+  const headPlayLabel = !ctl.game ? t("shell.appShell.addGame") : headInstall ? t("common.install") : ctl.starting ? t("shell.gameState.starting") : t("nav.play");
 
   const onSettings = loc.pathname === "/settings" || loc.pathname.startsWith("/settings/");
   const isToolActive = !!active && (NEW_LOOK_TOOLS.has(active.id) || loc.pathname.startsWith("/mods") || loc.pathname === "/about");
@@ -515,27 +518,31 @@ function Mouth({ isPlay, ctl }: { isPlay: boolean; ctl: PlayControl }) {
   const v = ctl.view;
   const name = ctl.profileName ?? "Enshrouded";
   let word: ReactNode, wordLen = 0, sub: string, heat: Heat, act: (() => void) | null, aria: string;
-  if (!ctl.game && looking) {
+  // (33.17) the state in the order it is decided (shell/playWord.ts): Install only once the game's status says Kiln is not
+  // in the game, never while it loads
+  const kind = mouthKind({ game: !!ctl.game, looking, phase: v.phase, known: ctl.known, installed: ctl.installed, running: ctl.running,
+    installing: kiln.installing, timeline: !!ctl.timeline, starting: ctl.starting, applying: !!ctl.applying });
+  if (kind === "looking") {
     word = t("shell.appShell.looking"); wordLen = String(word).length; sub = t("shell.appShell.lookingSub"); heat = "unlit"; act = null; aria = t("shell.appShell.lookingAria");
-  } else if (!ctl.game) {
+  } else if (kind === "addGame") {
     word = t("shell.appShell.addGame"); wordLen = String(word).length; sub = t("shell.appShell.addGameSub"); heat = "unlit"; act = () => void detectGames(qc); aria = t("shell.appShell.addGameAria");
-  } else if (v.phase === "none") {
+  } else if (kind === "checking") {
     word = t("nav.play"); wordLen = String(word).length; sub = t("shell.appShell.checkingGame"); heat = "unlit"; act = null; aria = t("shell.appShell.checkingGame");
-  } else if (v.phase === "updating") {
+  } else if (kind === "updating") {
     word = t("shell.gameState.updating"); wordLen = String(word).length; sub = t("shell.gameState.steamUpdating"); heat = "low"; act = null; aria = t("shell.gameState.steamUpdating");
-  } else if (!ctl.installed && !ctl.running && kiln.installing) {
+  } else if (kind === "installing") {
     word = t("shell.appShell.installing"); wordLen = String(word).length; sub = t("shell.appShell.installSub"); heat = "low"; act = null; aria = t("shell.appShell.installingAria");
-  } else if (!ctl.installed && !ctl.running) {
+  } else if (kind === "install") {
     // the main action of a first start: the install's confirm opens right here (ShroudForge's switch is typed, on Runtime)
     word = t("common.install"); wordLen = String(word).length; sub = t("shell.appShell.installSub"); heat = "idle"; aria = t("shell.appShell.installKiln");
     act = kiln.shroudforge ? () => nav("/runtime") : () => useInstallPrompt.getState().show();
-  } else if (ctl.timeline) {
+  } else if (kind === "timeline" && ctl.timeline) {
     const tw = startWords(ctl.timeline);
     word = t("shell.gameState.starting"); wordLen = String(word).length; sub = tw.first ? tw.stepOf : tw.short; heat = "flare"; act = null;
     aria = t("shell.appShell.startingAria", { line: tw.line, left: tw.left });
-  } else if (ctl.starting) {
+  } else if (kind === "starting") {
     word = t("shell.gameState.starting"); wordLen = String(word).length; sub = t("shell.play.waitingForKiln"); heat = "flare"; act = null; aria = t("shell.gameState.starting");
-  } else if (ctl.running) {
+  } else if (kind === "running") {
     // the shell no longer renders each second while the game runs (shell/play.ts ElapsedClock ticks alone): a time in
     // the label would be the one of the last render, read out as if it were now. The label says the state; the clock
     // on the button is its own text
@@ -543,7 +550,7 @@ function Mouth({ isPlay, ctl }: { isPlay: boolean; ctl: PlayControl }) {
     wordLen = ctl.startedAt === null ? String(v.label).length : (ctl.elapsed ?? 0) >= 3600 ? 7 : 5;
     sub = v.label; heat = v.word === "safeIdle" ? "low" : "embers"; act = null;
     aria = v.label;
-  } else if (ctl.applying) {
+  } else if (kind === "applying" && ctl.applying) {
     // (29.18) a profile is being applied to the game, whatever started it: Play waits for it (shell/applying.ts)
     const what = applyingWord(ctl.applying);
     word = t("nav.play"); wordLen = String(word).length; sub = what; heat = "low"; act = null;
