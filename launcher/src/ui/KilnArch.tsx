@@ -13,7 +13,7 @@
 // runs, the window is in the background, motion is reduced or the page draws without the GPU (theme/newLook-motion.css,
 // ui/motion.ts motionAllowed). Play's press draws the bellows; its launch click ignites the hearth once (420 ms, finite,
 // started before the game hold flushes) and leaves it standing in its flare-hold pose.
-import { forwardRef, memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { forwardRef, memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import type { Heat } from "../shell/Stage";
 import { EASE_OUT, motionAllowed, sparkGlimmer } from "./motion";
 
@@ -391,6 +391,51 @@ export const KilnArch = memo(forwardRef<KilnArchHandle, KilnArchProps>(function 
     </div>
   );
 }));
+
+// ---------------------------------------------------------------- Round 4: what lies over the hearth
+
+/** Thanksgiving's leaf drifts past the hearth once per start of the launcher (in memory, never kept). */
+let leafDrifted = false;
+
+/** The leaf: shown once, where motion is allowed; it goes when its drift ends. */
+function HearthLeaf() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (leafDrifted || !motionAllowed(document.querySelector(".k-d6-hero"))) return;
+    leafDrifted = true;
+    setShow(true);
+  }, []);
+  useEffect(() => {
+    if (!show) return;
+    const timer = window.setTimeout(() => setShow(false), 3400);
+    return () => window.clearTimeout(timer);
+  }, [show]);
+  return show ? <i className="k-arch-leaf" data-testid="hearth-leaf" onAnimationEnd={() => setShow(false)} /> : null;
+}
+
+export interface ArchOverlayProps {
+  /** Round 4 E1: a click on the hearth's mouth (window px). None: no hit area. */
+  onStoke?: (at: { x: number; y: number }) => void;
+  /** Round 4 E7: three snowflakes settled on the arch's crown (they fall once as they mount). */
+  snow?: boolean;
+  /** Round 4 E7: Thanksgiving's leaf (once per start). */
+  leaf?: boolean;
+}
+
+/** Laid over the hearth in the same 480 × 350 frame, but outside its fading mask: E1's hit area over the mouth (invisible,
+ *  no tab stop, aria-hidden; under the title, which stays on top), E7's snow on the crown and Thanksgiving's leaf. */
+export function ArchOverlay({ onStoke, snow = false, leaf = false }: ArchOverlayProps) {
+  if (!onStoke && !snow && !leaf) return null;
+  return (
+    <div className="k-arch-over" aria-hidden="true">
+      <div className="k-arch-over-stage">
+        {onStoke && <i className="k-arch-hit" data-testid="hearth-hit" onClick={(e: MouseEvent<HTMLElement>) => onStoke({ x: e.clientX, y: e.clientY })} />}
+        {snow && <span className="k-arch-snow" data-testid="hearth-snow"><i /><i /><i /></span>}
+        {leaf && <HearthLeaf />}
+      </div>
+    </div>
+  );
+}
 
 /** Play's handlers for the hearth (desktop): hovering or keyboard-focusing Play makes the hearth hot, pressing it (a
  *  pointer, Enter or Space) draws the bellows and sinks the button (`data-draw`), and Play's own primary glimmer rides

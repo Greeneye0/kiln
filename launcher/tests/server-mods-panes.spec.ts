@@ -381,3 +381,40 @@ test("a rented server asks the same before a mod that changes skill costs comes 
   await page.getByTestId("rented-write").click();
   await expect(row).toHaveCount(0, { timeout: 8000 });
 });
+
+// (0.2.0-dev.33.12, MokahTGS) Kiln reports live state for its own mods only: another engine's mods (EML, ShroudForge,
+// Flame...) never show in the live list. The head counts Kiln's own apart from the other engines' enabled mods, their
+// badges keep the engines' own names, and their state reads "Enabled" with why (not "Lit", not a failure).
+const engineMods = (page: Page) => mock(page, (m) => m.serverMods.put([
+  { id: "loot-tables-x", name: "Loot Tables X", version: "1.2.0", folder: "loot-tables-x", enabled: true, source: null, clients: "none", state: null, kind: "eml" },
+  { id: "better-chests", name: "Better Chests", version: "2.0.1", folder: "better-chests", enabled: true, source: null, clients: "none", state: null, kind: "shroudforge" },
+  { id: "creative-build", name: "Creative Build", version: "0.9.0", folder: "creative-build", enabled: false, source: null, clients: "none", state: null, kind: "flame" },
+]));
+
+test("only Kiln mods on a running server: the head's count is as it was", async ({ page }) => {
+  await open(page, "/servers/lab/mods");
+  await expect(page.locator(".k-page-sub").filter({ hasText: "The flame decides" })).toHaveText(/^5 of 7 loaded, [\d.]+ ms a tick \([\d.]+%\)\. The flame decides what loads at the next start\.$/, { timeout: 10_000 });
+  await expect(serverTable(page).getByTestId("srv-engine-on")).toHaveCount(0);
+  // a Kiln native mod keeps its badge, in its proper words
+  await expect(serverRow(page, "fps-unlock").getByTestId("srv-kind-badge")).toHaveText("Native");
+});
+
+test("other engines' mods on a running server: Kiln's count apart, their badges named, their state Enabled with why", async ({ page }) => {
+  await open(page, "/about");
+  await engineMods(page);
+  await go(page, "/servers/lab/mods");
+  await expect(page.locator(".k-page-sub").filter({ hasText: "The flame decides" })).toHaveText(
+    /^5 of 7 Kiln mods loaded · 2 other engine mods enabled · [\d.]+ ms a tick \([\d.]+%\)\. The flame decides what loads at the next start\.$/, { timeout: 10_000 });
+  await expect(serverRow(page, "loot-tables-x").getByTestId("srv-kind-badge")).toHaveText("EML");
+  await expect(serverRow(page, "better-chests").getByTestId("srv-kind-badge")).toHaveText("ShroudForge");
+  await expect(serverRow(page, "creative-build").getByTestId("srv-kind-badge")).toHaveText("Flame");
+  const on = serverRow(page, "better-chests").getByTestId("srv-engine-on");
+  await expect(on).toHaveText("Enabled");
+  await expect(on).toHaveClass(/k-tone-ok/);
+  await expect(on).toHaveAttribute("title", "Enabled on disk — run by ShroudForge. Kiln only tracks live tick status for Kiln mods.");
+  await expect(serverRow(page, "loot-tables-x").getByTestId("srv-engine-on")).toHaveAttribute("title", /^Enabled on disk — run by EML \(Enshrouded Mod Loader\)\./);
+  // switched off: Out, as any mod
+  await expect(serverRow(page, "creative-build").getByTestId("srv-engine-on")).toHaveCount(0);
+  await expect(serverRow(page, "creative-build")).toContainText("Out");
+  await shot(page, "server-mods-engines");
+});

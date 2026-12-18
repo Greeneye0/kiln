@@ -39,6 +39,7 @@ import { pageHidden, subscribePageHidden } from "./pageHidden";
 import { applyingWord } from "./applying";
 import { Stage, flatDrawing, stageInput, wakeStage, type Heat } from "./Stage";
 import { useSeason } from "./season";
+import { cancelForgeEggs, useForgeChord, useForgeEggs } from "./forgeEggs";
 const FestiveHearth = lazy(() => import("./Festive").then((m) => ({ default: m.FestiveHearth })));
 const FestiveMantel = lazy(() => import("./Festive").then((m) => ({ default: m.FestiveMantel })));
 const FestiveRim = lazy(() => import("./Festive").then((m) => ({ default: m.FestiveRim })));
@@ -98,6 +99,37 @@ function usePadSeen(): boolean {
     return () => { window.removeEventListener("gamepadconnected", check); window.removeEventListener("gamepaddisconnected", check); };
   }, []);
   return seen;
+}
+
+/** (33.12 Round 4 E7) The festive season in Hearth Dusk: a thin ember-lit garland along the capsule's top edge, six warm
+ *  bulbs on a sagging wire, drawn once. Where motion is allowed one glint visits the bulbs in turn (one every 2.4 s, one
+ *  element, opacity and a stepped move only), for a minute, then it all stands still (theme/newLook-eggs.css). */
+function NavGarland() {
+  return (
+    <span className="k-nl-garland" aria-hidden="true" data-testid="nav-garland">
+      <svg viewBox="0 0 120 10" preserveAspectRatio="none" focusable="false">
+        <path d="M0 1.5Q10 9.5 20 1.5T40 1.5T60 1.5T80 1.5T100 1.5T120 1.5" vectorEffect="non-scaling-stroke" />
+      </svg>
+      {[0, 1, 2, 3, 4, 5].map((n) => <b key={n} style={{ "--n": n } as CSSProperties} />)}
+      <i />
+    </span>
+  );
+}
+
+/** (33.12 Round 4 E3) The forge chord's whisper, under the capsule for 3 s (no toast). Its own component: the header
+ *  never re-renders for it. */
+function HeadWhisper() {
+  const t = useT();
+  const on = useForgeEggs((s) => s.headWhisper);
+  // its words stay while it fades out, then go (a screen reader never meets them hidden)
+  const [gone, setGone] = useState(true);
+  if (on && gone) setGone(false);
+  return (
+    <span className="k-head-whisper" aria-live="polite" data-testid="head-whisper" data-on={on || undefined}
+      onTransitionEnd={() => { if (!on) setGone(true); }}>
+      {gone ? "" : t("newLook.egg.oldSmiths")}
+    </span>
+  );
 }
 
 interface ToolItem { to?: string; run?: () => void; title: string; desc?: string; icon: ReactNode; extra?: ReactNode; dot?: boolean; testId?: string }
@@ -269,7 +301,7 @@ function ToolsMenu({ nexusEnabled, community, unread, active, doctor, deckItem }
   );
 }
 
-function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayControl; newLook: boolean; fire: boolean }) {
+function Header({ isPlay, ctl, newLook, fire, festive }: { isPlay: boolean; ctl: PlayControl; newLook: boolean; fire: boolean; festive: boolean }) {
   const t = useT();
   const loc = useLocation();
   const navTo = useNavigate();
@@ -394,6 +426,7 @@ function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayCont
       </NavLink>
       <nav ref={nav} className="k-nav" aria-label={t("shell.appShell.navAria")} data-pill={newLook || undefined}>
         {newLook && <span className="k-nav-pill" aria-hidden />}
+        {newLook && festive && <NavGarland />}
         {main.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.to === "/"} className={"k-navb" + (active?.to === n.to ? " on" : "")} aria-current={active?.to === n.to ? "page" : undefined}>
             <span>{newLook && n.id === "studio" ? t("studio.title") : n.label}</span>{n.to === "/community" && <NavCount />}
@@ -463,6 +496,7 @@ function Header({ isPlay, ctl, newLook, fire }: { isPlay: boolean; ctl: PlayCont
           </>
         )}
       </div>
+      {newLook && <HeadWhisper />}
     </header>
   );
 }
@@ -545,7 +579,10 @@ export function AppShell() {
   const gameActive = useGameActive();
   const fireNow = fire && !gameActive;
   // the new look's ember glimmers and entrances stop with the fire (ui/motion.ts; its CSS: theme/newLook.css)
-  useLayoutEffect(() => { if (gameActive) stopMotion(); }, [gameActive]);
+  // (33.12 Round 4) and every forge egg stops with them, in the same frame (shell/forgeEggs.ts)
+  useLayoutEffect(() => { if (gameActive) { stopMotion(); cancelForgeEggs(); } }, [gameActive]);
+  // (33.12 Round 4 E3) the forge chord, Hearth Dusk only (it only listens: the keys keep their meaning)
+  useForgeChord(newLook);
   // the seasons (season.ts), one at a time, looked at again every 10 minutes. Thanksgiving weekend: the fire roasts a
   // turkey; its greeting shows only while that fire burns (not with the fire off). The festive season (to 7 January): the
   // mantel over the mouth, snow in the fire, a garland on the sheets; the player can switch it off in Settings
@@ -678,7 +715,7 @@ export function AppShell() {
       data-render={info.data?.render?.mode === "software" ? "software" : flat ? "flat" : undefined}>
       <div className="k-stage" aria-hidden>{fireNow && <Stage root={root} key={turkey ? "turkey" : festive ? "festive" : "fire"} enabled turkey={turkey} festive={festive} onLit={setLit} />}<div className="k-fall" /></div>
       {mantel && <Suspense fallback={null}><FestiveMantel /></Suspense>}
-      <Header isPlay={isPlay} ctl={ctl} newLook={newLook} fire={fire} />
+      <Header isPlay={isPlay} ctl={ctl} newLook={newLook} fire={fire} festive={festive} />
       <LiveNoticeDock rootRef={root} />
       <div className={"k-hero-layer" + (isPlay ? " on" : "")} aria-hidden={!isPlay}>
         {/* Thanksgiving weekend: a greeting on the wall over the mouth, lit by the fire (--fire, FIRE_READERS); a leaf */}

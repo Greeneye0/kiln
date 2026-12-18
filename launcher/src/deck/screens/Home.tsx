@@ -19,6 +19,9 @@ import * as up from "../../api/updates";
 import type { ModUpdateStatus } from "../../api/updates";
 import { engineStatusKey } from "../../components/EngineStatus";
 import { KilnArch, PlayGlyph, errorText, toast } from "../../ui";
+import type { KilnArchHandle } from "../../ui/KilnArch";
+import { useHearthEggs } from "../../shell/forgeEggs";
+import { HearthWhisper } from "../../shell/ForgeHearth";
 import { glimmerProps } from "../../ui/motion";
 import { ElapsedClock, clock, usePlayControl } from "../../shell/play";
 import { applyingWord } from "../../shell/applying";
@@ -53,9 +56,12 @@ type Open = null | "install" | "update" | "once" | "find" | "share" | "code" | "
 
 /** (33.12 Round 3) The Deck hearth: KilnArch at Home's heat, warmed to "hover" while Play has the focus and would act
  *  (deckMotion.ts hearthHeat), over a compositor-only glow layer posed per heat (HEARTH_POSE; deck.css .deck-hearth).
- *  The focus is this component's own state: moving the focus re-renders the hearth alone, never Home. */
+ *  The focus is this component's own state: moving the focus re-renders the hearth alone, never Home.
+ *  (33.12 Round 4 E6) L3 + R3 stoke it and light the Masterwork Flame (deck/DeckApp.tsx, shell/forgeEggs.ts). */
 const DeckHearth = memo(function DeckHearth({ heat, ready }: { heat: Heat; ready: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const arch = useRef<KilnArchHandle>(null);
+  const egg = useHearthEggs(arch);
   const [playFocused, setPlayFocused] = useState(false);
   useEffect(() => {
     const card = ref.current?.closest(".deck-d6-command");
@@ -73,10 +79,11 @@ const DeckHearth = memo(function DeckHearth({ heat, ready }: { heat: Heat; ready
   const pose = HEARTH_POSE[h];
   return (
     <>
-      <KilnArch heat={archHeat(h)} className={h === "hover" ? "heat-hover" : undefined} />
+      <KilnArch ref={arch} heat={archHeat(h)} className={h === "hover" ? "heat-hover" : undefined} masterwork={egg.masterwork} stoke={egg.stoke} />
       <div ref={ref} className="deck-hearth" data-heat={h} data-testid="deck-hearth" aria-hidden>
         <div className="deck-hearth-glow" style={{ "--hg-o": pose.opacity, "--hg-s": pose.scale } as CSSProperties} />
       </div>
+      <HearthWhisper whisper={egg.whisper} className="deck-egg-whisper" />
     </>
   );
 });

@@ -8,6 +8,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "re
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Flame } from "lucide-react";
 import { useAppInfo, useBackendEvents, useDistribution, useNexusEnabled, useWindowActive } from "../api/hooks";
 import type { UpdateStatus } from "../api/commands";
 import { useTaskFeed, Lockup, Mark, stopMotion } from "../ui";
@@ -17,6 +18,7 @@ import { useFireEnabled, useNewLook } from "../shell/newLook";
 import { flatDrawing } from "../shell/Stage";
 import { useGameActive } from "../shell/gameActive";
 import { startWords } from "../shell/startProgress";
+import { cancelForgeEggs, deckPadPress, quenchMasterwork, useForgeEggs } from "../shell/forgeEggs";
 import { QuitDialog } from "./dialogs";
 import { DeckFire, deckFire, wakeDeckFire } from "./Fire";
 import { focusable, focusFirst, move } from "./focus";
@@ -244,7 +246,8 @@ export default function DeckApp() {
   const gameActive = useGameActive();
   const fireNow = fire && !gameActive;
   // the new look's ember glimmers and entrances stop with the fire (ui/motion.ts; its CSS: theme/newLook.css)
-  useLayoutEffect(() => { if (gameActive) stopMotion(); }, [gameActive]);
+  // (33.12 Round 4) the forge eggs stop with them, in the same frame (shell/forgeEggs.ts)
+  useLayoutEffect(() => { if (gameActive) { stopMotion(); cancelForgeEggs(); } }, [gameActive]);
   const tabs = tabsFor(useNexusEnabled(), useShown(), newLook);
   const tab = activeTabOf(loc.pathname, tabs, newLook);
   const tabRef = useRef(tab);
@@ -320,6 +323,12 @@ export default function DeckApp() {
     const top = topLayer();
     const scope = top?.el.current ?? root.current;
     if (!scope) return;
+    // (33.12 Round 4 E6) L3 + R3 together on Home stoke the hearth: the sticks' clicks have no other use on the Deck, so
+    // the chord only listens (shell/forgeEggs.ts deckPadPress)
+    if (p.button === "ls" || p.button === "rs") {
+      if (!p.pressed) deckPadPress(p.button, false);
+      else if (!p.repeat && !top?.modal && normPath(pathRef.current) === "/deck" && deckPadPress(p.button, true)) return;
+    }
     if (!p.pressed) {
       if (pressButton(p.button)) letGo(p.button);
       if (p.button === "a" && holding.current) { holding.current.dispatchEvent(new CustomEvent("deck-hold", { detail: false })); holding.current = null; }
@@ -339,7 +348,11 @@ export default function DeckApp() {
         el.click();
         return;
       }
-      case "b": back(); return;
+      case "b":
+        // (33.12 Round 4 E6) B quenches the Masterwork Flame on Home first
+        if (!top?.modal && normPath(pathRef.current) === "/deck" && quenchMasterwork()) return;
+        back();
+        return;
       case "lb": case "rb": if (!top?.modal) stepTab(p.button === "rb" ? 1 : -1); return;
       case "start": if (!runAction("start") && !top?.modal) setMenu(true); return;
       case "select": if (!runAction("select") && !top?.modal) nav("/deck/help"); return;
@@ -495,7 +508,11 @@ function HintBar({ press, newLook }: { press: (p: Press) => void; newLook: boole
   const p = normPath(loc.pathname);
   const atHome = p === "/deck";
   const backToMods = newLook && (p === "/deck/add" || p === "/deck/catalog");
-  const bLabel = top?.back ? top.backLabel ?? t("common.back") : top?.modal ? null : atHome ? null : backToMods ? t("deck.app.tabs.mods") : t("deck.shared.home");
+  // (33.12 Round 4 E6) the forge on Home: B says Quench while the Masterwork Flame burns, the forge's word shows a moment
+  // after each L3 + R3 chord
+  const masterwork = useForgeEggs((s) => s.masterwork) && atHome && !top?.modal;
+  const stoked = useForgeEggs((s) => s.deckHint) === "stoke" && atHome && !top?.modal;
+  const bLabel = top?.back ? top.backLabel ?? t("common.back") : top?.modal ? null : atHome ? (masterwork ? t("newLook.egg.deckQuench") : null) : backToMods ? t("deck.app.tabs.mods") : t("deck.shared.home");
   const acts: DeckAction[] = top?.actions ?? [];
   const tap = (button: Press["button"]) => () => { press({ button, pressed: true, repeat: false, source: "key" }); press({ button, pressed: false, repeat: false, source: "key" }); };
   const hint = (button: Press["button"], label: string, disabled = false) => (
@@ -508,6 +525,7 @@ function HintBar({ press, newLook }: { press: (p: Press) => void; newLook: boole
     <footer className="deck-hints" data-deck-skip="" aria-label={t("deck.app.buttonsAria")}>
       <div className="deck-hints-left">
         <span className="deck-hint static"><Glyph button="dpad" style={style} size={1.6} /><span>{t("deck.app.move")}</span></span>
+        {stoked && <span className="deck-hint static deck-forge-hint" data-testid="deck-forge-hint"><Flame aria-hidden /><span>{t("newLook.egg.deckStoke")}</span></span>}
       </div>
       <div className="deck-hints-right">
         {a && hint("a", a)}

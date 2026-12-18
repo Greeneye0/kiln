@@ -24,11 +24,12 @@ import { invalidateAdmin, useAdminCall, useAdminQuery, useHasOp, useInAdminProvi
 import * as api from "../../api/commands";
 import type { LibraryEntry, LibraryVersion, ServerMod } from "../../api/commands";
 import { useLibrary } from "../../api/hooks";
+import { KIND_NAME, KIND_SHORT, isEngineKind } from "../../api/kinds";
 import { confirm } from "../../admin/ui";
 import type { KilnMod, ModOpResult, TestReport } from "../../admin/types";
 import { IconSwitch } from "../../shell/modIcons";
 import {
-  Banner, Button, IconButton, KeyValue, Menu, NameId, Page, PageHeader, Table, Toggle, WellInput, fmtAgo, shortHash, toast, type Column, type MenuItem, type Tone,
+  Banner, Button, IconButton, KeyValue, Menu, NameId, Page, PageHeader, Table, Toggle, WellInput, badgeWord, fmtAgo, shortHash, toast, type Column, type MenuItem, type Tone,
 } from "../../ui";
 import { sk, useServer, useServerStatus } from "./serverApi";
 import { RemoteAddNote, ServerAddDialog, ServerDropVeil, pickMods, useServerDrop } from "./ServerModsDrop";
@@ -51,6 +52,8 @@ import { checkTargets, markCount, serverModUpdate, serverVersion, statusFor, upT
 
 const TICK_MS = 1000 / 24.5;
 const STATE_TONE: Record<string, Tone> = { Loaded: "ok", Failed: "err", Disabled: "warn", Unloaded: "idle", Skipped: "idle", Pending: "idle" };
+/** A mod another engine runs (EML, ShroudForge, Flame…): not one of Kiln's own four, so never in Kiln's live list. */
+const engineKind = (m: ServerMod) => !!m.kind && isEngineKind(m.kind);
 
 /** Test reports per server and mod, kept while the launcher runs. */
 const useTests = create<{ by: Record<string, TestReport & { at: number }> }>(() => ({ by: {} }));
@@ -256,9 +259,19 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
 
   const loaded = live?.filter((m) => m.state === "Loaded").length ?? 0;
   const cost = (live ?? []).reduce((a, m) => a + (m.preMsPerStep ?? 0) + (m.postMsPerStep ?? 0), 0);
-  const say = live
-    ? t("servers.mods.sayLive", { loaded, total: rows.length, ms: cost.toFixed(2), pct: ((cost / TICK_MS) * 100).toFixed(1) })
-    : t("servers.mods.sayStopped");
+  // (33.12, MokahTGS) Kiln reports live state for its own mods only: another engine's mods (EML, ShroudForge, Flame…)
+  // never show up in the live list, so "11 of 15 loaded" read as four failures. With any of them on the server the
+  // count is Kiln's own, and the other engines' enabled mods are told apart.
+  const untracked = live ? rows.filter((r) => !r.live && r.disk && engineKind(r.disk)) : [];
+  const tickMs = cost.toFixed(2), pct = ((cost / TICK_MS) * 100).toFixed(1);
+  const say = !live
+    ? t("servers.mods.sayStopped")
+    : untracked.length
+      ? t("servers.mods.sayLiveMixed", {
+        loaded, total: rows.length - untracked.length, ms: tickMs, pct,
+        others: t("servers.mods.otherEngines", { count: untracked.filter((r) => r.disk!.enabled).length }),
+      })
+      : t("servers.mods.sayLive", { loaded, total: rows.length, ms: tickMs, pct });
   const cols: Column<Row>[] = [
     { key: "pick", header: <span className="k-sr-only">{t("servers.mods.pickColumn")}</span>, width: "34px", render: (r) => (
       r.disk && !isAdmin(r.disk) ? <input type="checkbox" className="k-check" checked={picked.has(r.key)} aria-label={t("servers.mods.pickNamed", { name: r.name })}
@@ -276,7 +289,7 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
         {rowUpdates.get(r.key)?.mark && <ServerUpdateMark mark={rowUpdates.get(r.key)!.mark!} name={r.name} server={name} block={block} disabled={!canWrite}
           onUpdate={(v) => updateRow(r, v)} />}
         {r.disk && isPackage(r.disk.folder) && <span className="k-badge k-tone-idle" title={r.disk.folder}>.kiln</span>}
-        {r.disk && (r.disk.kind ?? "kiln") !== "kiln" && <span className="k-badge k-tone-idle">{r.disk.kind}</span>}
+        {r.disk && (r.disk.kind ?? "kiln") !== "kiln" && <span className="k-badge k-tone-idle" data-testid="srv-kind-badge">{badgeWord(KIND_SHORT[r.disk.kind!] ?? r.disk.kind!)}</span>}
         {r.disk?.side === "client" && <span className="k-badge k-tone-warn">{t("servers.mods.clientOnly")}</span>}
         <EffectBadges skillCosts={r.disk?.effects?.skillCosts} changesCharacters={r.disk?.effects?.changesCharacters}
           changesCharactersIn={r.disk?.effects?.changesCharactersIn} world={r.disk?.effects?.changesWorldOnly} />
@@ -285,6 +298,11 @@ function ModsView({ id, live, liveError, ops }: { id: string; live: KilnMod[] | 
     { key: "state", header: t("servers.list.state"), width: "86px", render: (r) => {
       if (r.disk?.folderConflict) return <span className="k-tone-warn">{t("shell.mods.folderWins")}</span>;
       if (r.live) return <span className={`k-badge k-tone-${STATE_TONE[r.live.state] ?? "idle"}`}>{r.live.state}</span>;
+      // (33.12) another engine runs this one: Kiln has no live state for it, which is fine (not "Lit", not a failure)
+      if (live && r.disk?.enabled && engineKind(r.disk)) {
+        const engine = badgeWord(KIND_NAME[r.disk.kind!] ?? r.disk.kind!);
+        return <span className="k-badge k-tone-ok" data-testid="srv-engine-on" title={t("servers.mods.engineOnTip", { engine })}>{t("servers.mods.engineOn")}</span>;
+      }
       return <span className={`k-badge k-tone-${r.disk?.enabled ? "ember" : "idle"}`}>{r.disk?.enabled ? t("servers.mods.lit") : t("servers.mods.out")}</span>;
     } },
     ...(live ? [{ key: "cost", header: t("servers.mods.msTick"), width: "64px", align: "right" as const, render: (r: Row) => (r.live?.state === "Loaded" ? <span className="k-mono">{((r.live.preMsPerStep ?? 0) + (r.live.postMsPerStep ?? 0)).toFixed(2)}</span> : null) }] : []),

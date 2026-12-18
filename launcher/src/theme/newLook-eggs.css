@@ -1,0 +1,300 @@
+/* 0.2.0-dev.33.12 Launcher Refresh, Round 4: Hearth Dusk's forge eggs (shell/forgeEggs.ts, ui/forgeFx.ts). Loaded right
+ * after newLook-motion.css (main.tsx).
+ *
+ * The rules: never in the way (nothing here takes input but E1's hit area over the hearth's mouth, nothing covers text
+ * for longer than 1.5 s), Hearth Dusk only, transform and opacity only, no infinite animation (the garland's glint ends
+ * after a minute), and nothing at all while a client game starts or runs, the window is in the background, the page
+ * draws without the GPU or motion is reduced (then a state change simply shows, 120 ms at most). */
+
+/* ---------------------------------------------------------------- the particles (ui/forgeFx.ts: one fixed layer) */
+.k-forge-fx {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+.k-fx {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  opacity: 0;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+.k-fx-spark { background: radial-gradient(circle, #fff3c4 0 28%, #ffb348 52%, rgba(255, 122, 28, 0) 72%); }
+.k-fx-gold { background: radial-gradient(circle, #fff7d6 0 26%, #f1c25a 52%, rgba(214, 150, 40, 0) 74%); }
+.k-fx-blue { background: radial-gradient(circle, #ffffff 0 26%, #bfe0ff 52%, rgba(120, 176, 255, 0) 74%); }
+.k-fx-steam { background: radial-gradient(circle, rgba(236, 232, 228, .5) 0 30%, rgba(214, 208, 202, .2) 58%, rgba(214, 208, 202, 0) 74%); }
+.k-fx-glint {
+  border-radius: 10px;
+  background: linear-gradient(rgba(255, 222, 148, 0), rgba(255, 214, 130, .42) 50%, rgba(255, 222, 148, 0));
+}
+/* the safety envelope in CSS too: wherever ui/motion.ts stops motion, no particle is drawn */
+:root:has(:is(.k-app, .deck):is([data-game-active], [data-window-blurred], [data-render="software"], [data-render="flat"])) .k-forge-fx,
+:root[data-hearth-motion="off"] .k-forge-fx {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-forge-fx { display: none; }
+}
+
+/* ---------------------------------------------------------------- E1 / E7: the hearth's overlay (ui/KilnArch.tsx ArchOverlay)
+   Play's arch box again (newLook.css .k-d6-hero .k-d6-arch), unmasked, so the hit area and the snow sit on the drawing */
+.k-arch-over {
+  position: absolute;
+  bottom: -2%;
+  left: 50%;
+  width: 102%;
+  height: min(102%, 82cqw);
+  transform: translateX(-50%);
+  container: k-arch / size;
+  pointer-events: none;
+  z-index: 1;
+}
+.k-arch-over-stage {
+  position: absolute;
+  inset: auto 0 0;
+  margin-inline: auto;
+  width: min(100cqw, 100cqh * 480 / 350);
+  aspect-ratio: 480 / 350;
+}
+/* the mouth (the inner arch, r 162): an invisible, untabbable click target; the title stays above it */
+.k-arch-hit {
+  position: absolute;
+  left: 16.25%;
+  width: 67.5%;
+  top: 19.143%;
+  height: 80.857%;
+  border-radius: 50% 50% 0 0 / 40% 40% 0 0;
+  pointer-events: auto;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+:is(.k-app, .deck)[data-game-active] .k-arch-hit { pointer-events: none; }
+
+/* E7: three snowflakes settled on the crown (the forged ring's top, y 28-38 of 350): one fall on mount, then still */
+.k-arch-snow > i {
+  position: absolute;
+  width: 1.5%;
+  aspect-ratio: 1;
+  margin: -.75% 0 0 -.75%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0 34%, rgba(238, 244, 255, .75) 58%, rgba(238, 244, 255, 0) 76%);
+  opacity: .88;
+  animation: k-snow-settle 1.2s var(--k-out, ease-out) 1 backwards;
+}
+.k-arch-snow > i:nth-child(1) { left: 42%; top: 9.6%; animation-delay: .1s; }
+.k-arch-snow > i:nth-child(2) { left: 50%; top: 8.4%; width: 1.8%; }
+.k-arch-snow > i:nth-child(3) { left: 58.4%; top: 9.9%; width: 1.3%; animation-delay: .22s; }
+@keyframes k-snow-settle {
+  from { opacity: 0; transform: translate3d(0, -260%, 0); }
+  to { opacity: .88; transform: none; }
+}
+
+/* E7 (Thanksgiving): one ember-orange leaf drifts past the hearth, once a session */
+.k-arch-leaf {
+  position: absolute;
+  left: 8%;
+  top: 4%;
+  width: 4.2%;
+  aspect-ratio: 1;
+  opacity: 0;
+  border-radius: 0 70% 0 70%;
+  background: linear-gradient(135deg, #ffb25a, #e2621c 60%, #a8400f);
+  box-shadow: inset 1px -1px 0 rgba(255, 230, 190, .35);
+  animation: k-leaf-drift 3.2s cubic-bezier(.37, .1, .52, .96) 1 forwards;
+}
+@keyframes k-leaf-drift {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(-20deg); }
+  12% { opacity: .92; }
+  35% { transform: translate3d(520%, 140%, 0) rotate(40deg); }
+  65% { transform: translate3d(1180%, 300%, 0) rotate(-10deg); }
+  88% { opacity: .9; }
+  100% { opacity: 0; transform: translate3d(1820%, 520%, 0) rotate(55deg); }
+}
+
+:is(.k-app, .deck):is([data-game-active], [data-window-blurred], [data-render="software"], [data-render="flat"]) :is(.k-arch-snow > i, .k-arch-leaf) {
+  animation: none !important;
+}
+:is(.k-app, .deck):is([data-game-active], [data-window-blurred], [data-render="software"], [data-render="flat"]) .k-arch-leaf { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .k-arch-snow > i { animation: none !important; }
+  .k-arch-leaf { display: none; }
+}
+
+/* ---------------------------------------------------------------- the whispers (E1, E3, E6) */
+/* under "Enshrouded", in the title's own bottom margin (nothing else is there) */
+.k-egg-whisper {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: max(0px, calc(clamp(12px, 9cqh, 40px) / 2 - .6em));
+  z-index: 2;
+  margin: 0;
+  font: italic 450 12.5px/1.2 var(--k-font-ui);
+  letter-spacing: .02em;
+  color: #ffd9a8;
+  text-shadow: 0 1px 8px rgba(23, 12, 6, .9);
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--k-dur-l, 420ms) var(--k-out, ease-out);
+}
+.k-egg-whisper[data-on] { opacity: .92; }
+.k-egg-whisper[data-on="masterwork"] { color: #dbeaff; }
+.deck .k-egg-whisper.deck-egg-whisper { bottom: max(0px, calc(9cqh / 2 - .6em)); font-size: 1rem; }
+/* E3: under the capsule, inside the header's own bottom edge */
+.k-head-whisper {
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  transform: translateX(-50%);
+  font: italic 450 11.5px/1.1 var(--k-font-ui);
+  letter-spacing: .03em;
+  color: #f1c25a;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--k-dur-l, 420ms) var(--k-out, ease-out);
+}
+.k-head-whisper[data-on] { opacity: .9; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.k-egg-whisper, .k-head-whisper) { transition-duration: 120ms; }
+}
+
+/* ---------------------------------------------------------------- E4: the lit count gleams */
+.k-d6-lit-count { transition: color var(--k-dur-m, 280ms) var(--k-out, ease-out), text-shadow var(--k-dur-m, 280ms) var(--k-out, ease-out); }
+.k-d6-lit-count:is([data-gleam], [data-streak]) {
+  color: #f6cf72;
+  text-shadow: 0 0 10px rgba(241, 194, 90, .45);
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-d6-lit-count { transition-duration: 120ms; }
+}
+
+/* ---------------------------------------------------------------- E5: About's version and the maker's mark */
+.k-egg-ver {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  cursor: text;
+  user-select: text;
+  border-radius: 4px;
+  transform-origin: 50% 50%;
+}
+.k-egg-ver:focus-visible { outline: 2px solid var(--k-focus, #ffc17d); outline-offset: 2px; }
+.k-egg-ver[data-mark] { cursor: pointer; user-select: none; }
+.k-maker-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 3px 12px 3px 3px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(120, 84, 38, .38), rgba(62, 40, 18, .5));
+  box-shadow: inset 0 0 0 1px rgba(232, 184, 104, .5), inset 0 1px rgba(255, 228, 176, .22);
+  color: #f3d49a;
+  font: 500 13.5px/1.2 var(--k-font-ui);
+  animation: k-maker-in 120ms linear 1;
+}
+.k-maker-seal {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #f6d995, #c08a3c 58%, #7a5220);
+  box-shadow: inset 0 0 0 2px rgba(90, 56, 18, .55), 0 1px 4px rgba(0, 0, 0, .45);
+}
+.k-maker-seal > i {
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, #fff1c8, #e7a94a);
+  box-shadow: 0 0 0 1.5px rgba(80, 48, 14, .6);
+}
+@keyframes k-maker-in { from { opacity: 0; } to { opacity: 1; } }
+/* the hint on the credits, for the curious: Hearth Dusk only */
+.k-egg-hint { display: none; }
+:root[data-look="new"] .k-egg-hint {
+  display: block;
+  margin-top: 2px;
+  font: italic 400 12px/1.3 var(--k-font-ui);
+  color: var(--k-text-2);
+  opacity: .62;
+}
+
+/* ---------------------------------------------------------------- E7: the capsule's garland (shell/AppShell.tsx NavGarland)
+   A sagging ember wire with six bulbs, drawn once; a glint visits the bulbs in turn (stepped, one element) for one minute
+   (four rounds of 14.4 s), then everything stands still. The kill switch (newLook-motion.css) lists .k-nl-garland i. */
+.k-nl-garland {
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  top: -4px;
+  height: 10px;
+  z-index: 3;
+  pointer-events: none;
+  container-type: inline-size;
+}
+.k-nl-garland svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.k-nl-garland path { fill: none; stroke: rgba(196, 140, 72, .55); stroke-width: 1; }
+.k-nl-garland b {
+  position: absolute;
+  left: calc(100% / 12 * (2 * var(--n) + 1) - 2.5px);
+  top: 4px;
+  width: 5px;
+  height: 6px;
+  border-radius: 45% 45% 50% 50%;
+  background: radial-gradient(circle at 50% 40%, #ffe2a6, #ff9a3a 60%, #c4541a);
+  box-shadow: 0 0 5px rgba(255, 150, 60, .55);
+}
+.k-nl-garland b:nth-of-type(even) { background: radial-gradient(circle at 50% 40%, #fff0c0, #f1c25a 60%, #b5802a); box-shadow: 0 0 5px rgba(241, 194, 90, .5); }
+.k-nl-garland i {
+  position: absolute;
+  left: calc(100% / 12 - 5px);
+  top: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 246, 214, .95), rgba(255, 200, 110, .35) 50%, rgba(255, 200, 110, 0) 72%);
+  opacity: 0;
+  animation: k-garland-glint 14.4s steps(1, end) 1.2s 4;
+}
+@keyframes k-garland-glint {
+  0% { opacity: .9; transform: translateX(0); }
+  16.666% { transform: translateX(calc(100cqw / 6)); }
+  33.333% { transform: translateX(calc(100cqw / 6 * 2)); }
+  50% { transform: translateX(calc(100cqw / 6 * 3)); }
+  66.666% { transform: translateX(calc(100cqw / 6 * 4)); }
+  83.333% { opacity: .9; transform: translateX(calc(100cqw / 6 * 5)); }
+  99.99% { opacity: .9; transform: translateX(calc(100cqw / 6 * 5)); }
+  100% { opacity: 0; transform: translateX(calc(100cqw / 6 * 5)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-nl-garland i { animation: none; }
+}
+
+/* ---------------------------------------------------------------- E2: the palette's dim tip */
+.k-cmd-tip {
+  color: var(--k-text-2);
+  opacity: .7;
+  font-style: italic;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- E6: the Deck's hint bar shows the forge */
+.deck-hint.deck-forge-hint { color: #ffc17d !important; }
+.deck-hint.deck-forge-hint svg { width: 1.5rem; height: 1.5rem; color: #ff9a3a; }

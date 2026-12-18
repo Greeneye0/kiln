@@ -56,6 +56,7 @@ import {
 import { withDropin } from "../profiles/dropins";
 import { ModIcon, iconRef, iconSwitchProps } from "../../shell/modIcons";
 import { useNewLook } from "../../shell/newLook";
+import { noteModsLit, useForgeEggs } from "../../shell/forgeEggs";
 import { EASE_OUT, animateGated, switchFx } from "../../ui/motion";
 import { Badge, Button, ConfirmDanger, Menu, Modal, Select, WellInput, pickPaths, runTask, toast, type MenuItem } from "../../ui";
 import { formatLocale, useT } from "../../i18n";
@@ -217,6 +218,20 @@ function useBarFit(bar: RefObject<HTMLDivElement | null>, acts: RefObject<HTMLDi
 const VIRTUALIZE_FROM = 50;
 /** The Active Loadout's rows rose in once already this session (33.12 R3): never again. */
 let loadoutEntered = false;
+
+
+/** Hearth Dusk's lit count ("4 of 9 lit"). (33.12 Round 4 E4) A forge streak gleams it gold for 1.2 s, and at ten it says
+ *  so for 2 s (shell/forgeEggs.ts noteModsLit). Its own component: the streak re-renders the chip alone. */
+function LitCount({ on, total }: { on: number; total: number }) {
+  const t = useT();
+  const gleam = useForgeEggs((s) => s.gleam);
+  const streak = useForgeEggs((s) => s.streakWhisper);
+  return (
+    <span className="k-d6-lit-count" data-testid="lit-count" data-gleam={gleam ? "" : undefined} data-streak={streak !== null ? "" : undefined}>
+      {streak !== null ? t("newLook.egg.streak", { count: streak }) : t("newLook.litCount", { on, total })}
+    </span>
+  );
+}
 
 export function MainList({ game, mods, running }: { game: GameInstall; mods: Mods; running: boolean }) {
   const t = useT();
@@ -381,6 +396,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     if (!r?.undo) return;
     const { plan, undo, companionOff: leftBehind } = r;
     const n = plan.change.filter((c) => !c.companion).length || plan.change.length;
+    // (33.12 Round 4 E4) a bulk switch-on counts toward the forge streak
+    if (on) noteModsLit(n);
     const left = plan.left.length ? t("mods.list.leftOut", { count: plan.left.length, why: [...new Set(plan.left.map((l) => l.why))].join("; ") }) : undefined;
     if (!on && leftBehind.length) {
       const msg = switchOffCompanionMessage(leftBehind, allSharedNames);
@@ -675,7 +692,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const cur = r.entry?.version ?? versions[0]?.version;
     const comp = r.pairedCompanion ?? null;
     const compCur = comp ? (comp.entry?.version ?? comp.lib?.versions[0]?.version) : undefined;
-    const sw: MenuItem[] = loaded && (r.entry || r.lib) ? [{ label: r.on ? t("mods.list.switchOff") : t("mods.list.switchOn"), onSelect: () => mods.toggle(r, !r.on) }] : [];
+    const sw: MenuItem[] = loaded && (r.entry || r.lib) ? [{ label: r.on ? t("mods.list.switchOff") : t("mods.list.switchOn"), onSelect: () => { mods.toggle(r, !r.on); if (!r.on) noteModsLit(1); } }] : [];
     const compToggleLabel = comp
       ? r.on
         ? (comp.on ? t("companions.menuTurnOff") : t("companions.menuTurnOn"))
@@ -737,7 +754,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   /** The details panel's own Turn off / Remove (the row's switch and More menu stay as they were). A mod found in the
    *  game folder has neither: its fixes are on its row. */
   const detailActions = (r: ModRow): ModDetailsActions | undefined => r.found ? undefined : {
-    toggle: loaded && (r.entry || r.lib) ? { on: r.on, onClick: () => mods.toggle(r, !r.on) } : undefined,
+    toggle: loaded && (r.entry || r.lib) ? { on: r.on, onClick: () => { mods.toggle(r, !r.on); if (!r.on) noteModsLit(1); } } : undefined,
     remove: { disabled: running, title: running ? t("mods.list.closeGameFirst") : undefined, onClick: () => setRm(removeTargetFor(r, null)) },
   };
 
@@ -992,6 +1009,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               mods.toggle(r, on);
               // ignite or quench the medallion (Hearth Dusk; a keyboard's Space/Enter clicks it too)
               switchFx(e.currentTarget, on);
+              if (on) noteModsLit(1);
             }}>
             <ModIcon kind={r.kind} entry={iconRef(r.kind, r.lib, r.entry)} />
             <span className="k-mod-switch-mark" aria-hidden />
@@ -1138,7 +1156,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
             <div className="k-d6-load-titlewrap">
               <h2 className="k-d6-load-title">{t("newLook.modsTitle")}</h2>
               {visibleRows.length > 0 && (
-                <span className="k-d6-lit-count">{t("newLook.litCount", { on: mods.count.on, total: visibleRows.length })}</span>
+                <LitCount on={mods.count.on} total={visibleRows.length} />
               )}
             </div>
             <div className="k-d6-load-tools">

@@ -38,6 +38,7 @@ import { notifyActivation } from "../shell/notices";
 import type { Heat } from "../shell/Stage";
 import { MainList } from "./mods/MainList";
 import { StartProgress } from "../shell/StartPanel";
+import { ForgeHearth } from "../shell/ForgeHearth";
 import { preStartLine } from "../shell/startProgress";
 import { buildLine, buildTip, currentBuild } from "../shell/gameBuild";
 import { channelNotice } from "../api/channel";
@@ -377,7 +378,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                     </select>
                   </div>
                 )}
-                <KilnArch ref={archRef} heat={archHeat} />
+                {/* the hearth with Round 4's forge eggs (shell/ForgeHearth.tsx: E1's stoking, E7's season touches) */}
+                <ForgeHearth archRef={archRef} heat={archHeat} />
                 <h1 className="k-d6-title" data-testid="game-build" title={buildTip(cb)}>Enshrouded</h1>
               </div>
 

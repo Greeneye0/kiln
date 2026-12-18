@@ -4,12 +4,12 @@
 // actions, Recent (ids only), a live result count, and global shortcuts that never fire while typing.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import {
-  Activity, BellOff, BookOpen, Boxes, Cog, Compass, CopyPlus, DatabaseBackup, Eraser, FilePlus, FileText, FolderOpen,
-  Gamepad2, HardDrive, History, Layers, Play, RefreshCw, ScanSearch, Search, Send, Server, ShieldAlert, Sparkles,
+  Activity, Anvil, BellOff, BookOpen, Boxes, Cog, Compass, CopyPlus, DatabaseBackup, Eraser, FilePlus, FileText, Flame, FolderOpen,
+  Gamepad2, Gem, Hammer, HardDrive, History, Layers, Play, RefreshCw, ScanSearch, Search, Send, Server, ShieldAlert, Sparkles,
   Stethoscope, ToggleLeft, ToggleRight, Users, UsersRound, Wrench,
 } from "lucide-react";
 import * as api from "../api/commands";
@@ -33,6 +33,12 @@ import { matchTitle, queryTokens, splitHits, type HitRange } from "./paletteMatc
 import { useMods } from "./useMods";
 import { paletteShortcut } from "./hotkeys";
 import { clearRecent, pushRecent, readRecent } from "./paletteRecent";
+import { FORGE_COMMANDS, matchForgeCommand, nextPaletteTip, runForgeCommand, type ForgeCommand } from "./forgeEggs";
+
+/** (33.12 Round 4 E2) The forge's secret commands: their icons (titles and keywords are newLook.egg.*). */
+const FORGE_ICONS: Record<ForgeCommand, ReactNode> = {
+  stoke: <Flame />, quench: <Gem />, bellows: <Sparkles />, smith: <Anvil />, temper: <Hammer />,
+};
 
 export const useCommandPalette = create<{
   open: boolean;
@@ -108,6 +114,7 @@ interface SwapAsk { profile: ProfileSummary; swap: SavesSwap; title: string; que
 function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropRef?: RefObject<HTMLDivElement> }) {
   const t = useT();
   const nav = useNavigate();
+  const loc = useLocation();
   const qc = useQueryClient();
   const ctl = usePlayControl();
   const { game } = useGame();
@@ -129,6 +136,9 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
   const [idx, setIdx] = useState(0);
   const [recent, setRecent] = useState<string[]>(readRecent);
   const [ask, setAsk] = useState<SwapAsk | null>(null);
+  // (33.12 Round 4 E2) the empty state's dim tip for this opening: an everyday one in turn, the forge's one time in eight
+  // (Hearth Dusk only; in memory)
+  const [tip] = useState(() => nextPaletteTip(newLook));
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const askRef = useRef<HTMLButtonElement>(null);
@@ -498,6 +508,25 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
   }, [t, ctl, game, profiles.data, activeProfile.data?.profileId, servers.data, lib.data, nexus, community, crucible, newLook, settings.data, qc, closable, notices, running, mods.rows, mods.profile, mods.installed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recentGroup = t("newLook.palette.groupRecent");
+  // (33.12 Round 4 E2) a forge secret, typed exactly (in English or the player's language): never in the empty list, never
+  // for a partial word; never kept in Recent
+  const secret = useMemo<CmdItem | null>(() => {
+    if (!newLook) return null;
+    const words = Object.fromEntries(FORGE_COMMANDS.map((c) => [c, t(`newLook.egg.cmd.${c}`)])) as Record<ForgeCommand, string>;
+    const cmd = matchForgeCommand(query, words);
+    if (!cmd) return null;
+    return {
+      id: `egg:${cmd}`,
+      group: t("newLook.palette.groupActions"),
+      title: t(`newLook.egg.title.${cmd}`),
+      sub: t("newLook.egg.secret"),
+      showSub: true,
+      desc: t("newLook.egg.secret"),
+      icon: FORGE_ICONS[cmd],
+      recent: false,
+      run: () => { onClose(); runForgeCommand(cmd, loc.pathname, (to) => nav(to)); },
+    };
+  }, [newLook, query, t, loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   const { hits, ranges } = useMemo(() => {
     const tokens = queryTokens(query);
     const ranges = new Map<string, HitRange[]>();
@@ -535,8 +564,8 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
       if (m.ranges.length) ranges.set(item.id, m.ranges);
     }
     scored.sort((a, b) => b.score - a.score);
-    return { hits: scored.slice(0, 32).map((x) => x.item), ranges };
-  }, [allItems, query, t, recent, recentGroup]);
+    return { hits: [...(secret ? [secret] : []), ...scored.slice(0, 32).map((x) => x.item)], ranges };
+  }, [allItems, query, t, recent, recentGroup, secret]);
 
   useEffect(() => { setIdx(0); }, [query]);
 
@@ -704,6 +733,7 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
           <span><kbd>↑</kbd><kbd>↓</kbd>{t("newLook.palette.move")}</span>
           <span><kbd>↵</kbd>{t("newLook.palette.open")}</span>
           <span><kbd>Tab</kbd>{t("newLook.palette.nextGroup")}</span>
+          {!query.trim() && !ask && <span className="k-cmd-tip" data-testid="command-palette-tip" data-tip={tip}>{t(tip)}</span>}
           <span className="k-cmd-foot-right">{PALETTE_MOD}K</span>
         </div>
       </div>

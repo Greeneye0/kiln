@@ -3758,6 +3758,13 @@
       "restartToApply": "Restart the server to apply.",
       "nextStart": "Applies at the next start.",
       "sayLive": "{loaded} of {total} loaded, {ms} ms a tick ({pct}%). The flame decides what loads at the next start.",
+      "sayLiveMixed": "{loaded} of {total} Kiln mods loaded · {others} · {ms} ms a tick ({pct}%). The flame decides what loads at the next start.",
+      "otherEngines": {
+        "one": "{count} other engine mod enabled",
+        "other": "{count} other engine mods enabled"
+      },
+      "engineOn": "Enabled",
+      "engineOnTip": "Enabled on disk — run by {engine}. Kiln only tracks live tick status for Kiln mods.",
       "sayStopped": "The flame decides what loads at the next start. Reload, unload and tests need the server running.",
       "litNext": "Lit at the next start",
       "lit": "Lit",
@@ -10511,6 +10518,33 @@
     }
   },
   "newLook": {
+    "egg": {
+      "masterwork": "Masterwork flame. The forge sings.",
+      "quenched": "Quenched. The steel holds.",
+      "oldSmiths": "The old smiths remember.",
+      "streak": "Forge streak ×{count}!",
+      "forged": "Forged {date} · {version}",
+      "forgedUndated": "Forged in Kiln · {version}",
+      "hint": "Smiths know the old chord.",
+      "tipBellows": "Try 'bellows'.",
+      "secret": "A forge secret",
+      "deckStoke": "Stoked",
+      "deckQuench": "Quench",
+      "cmd": {
+        "stoke": "stoke",
+        "quench": "quench",
+        "bellows": "bellows",
+        "smith": "smith",
+        "temper": "temper"
+      },
+      "title": {
+        "stoke": "Stoke the hearth",
+        "quench": "Quench the flame",
+        "bellows": "Work the bellows",
+        "smith": "The smith's mark",
+        "temper": "Temper the steel"
+      }
+    },
     "tryButton": "Try the new look",
     "classicButton": "Classic look",
     "settingHint": "Use the split view and command palette.",
@@ -10597,6 +10631,11 @@
       "swappedSharedNone": "Your shared worlds are back. The others were backed up first."
     },
     "palette": {
+      "tips": {
+        "mods": "Type a mod's name to switch it on or off.",
+        "settings": "Settings show up here too: type the one you need.",
+        "groups": "Tab jumps to the next group."
+      },
       "title": "Search Kiln",
       "placeholder": "Search Kiln",
       "empty": "No matching pages, mods, settings or actions.",
