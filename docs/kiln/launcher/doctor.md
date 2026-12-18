@@ -76,7 +76,9 @@ check: another loader or tool rewrites the files at every start. Then `game-data
 steps (`reason` `verifyLoop`; the mismatch it replaces stays in `mismatch`), in the full scan and the quick check alike,
 so neither Fix nor the check before Play opens Steam's check again. The stale-backup loop details above stay in it: on
 the page the steps then name the stale `.bak` files and keep each loader's own action (Runtime for a `dinput8.dll`
-loader, the chain file for a chained one) and the modified-EML note. The newest such record counts, however old: a
+loader, the chain file for a chained one) and the modified-EML note. The launcher words them in the player's language
+from the values `staleLoadersRuntime`, `staleLoadersMove`, `staleLoadersChain`, `staleLoadersEmfChain` and
+`modifiedEml` (without any of the first four, it shows the backend's steps). The newest such record counts, however old: a
 client's record stays `Waiting` on disk (only a scan shows it `Done`). Files not written since the request (Steam has
 not started yet, or its check was called off) still get `steam-verify`. A check called off and then a start whose other
 loader rewrote the files also reads as the loop; its steps still end with verifying once in Steam. A tool that restores

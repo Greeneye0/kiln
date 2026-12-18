@@ -8625,7 +8625,12 @@
       "steam-system32": "게임을 닫습니다.\nSteam에서 Steam 메뉴를 열고 종료를 선택합니다.\nSteam을 다시 시작합니다.\nKiln Launcher에서 플레이를 누릅니다.",
       "game-data": {
         "verifyLoop": "게임을 닫습니다.\n게임을 시작할 때 enshrouded.kfc와 enshrouded.kfc_resources를 바꾸는 다른 모드 로더나 도구를 찾아 게임 폴더 밖으로 옮기거나 끕니다.\nSteam에서 게임 파일 무결성 검사를 한 번 실행한 다음 Kiln으로 게임을 시작합니다.",
-        "verifyLoopLoaders": "게임을 닫습니다.\n{staleBackupFiles}을(를) 게임 폴더 밖으로 옮긴 다음 {staleBackupLoaders}도 옮기거나 끕니다. Kiln은 백업이나 다른 로더를 직접 삭제하지 않습니다.\nSteam에서 게임 파일 무결성 검사를 한 번 실행한 다음 Kiln으로 게임을 시작합니다."
+        "verifyLoopLoaders": "게임을 닫습니다.\n{staleBackupFiles}을(를) 직접 게임 폴더 밖으로 옮깁니다. {loaders} Kiln은 백업이나 다른 로더를 직접 삭제하지 않습니다.\nSteam에서 게임 파일 무결성 검사를 한 번 실행한 다음 Kiln으로 게임을 시작합니다.",
+        "loaderRuntime": "런타임 페이지에서 Kiln 자체 {file}을(를) 설치 또는 복구하거나, 그곳의 'ShroudForge에서 전환'을 사용합니다.",
+        "loaderMove": "{files}도 게임 폴더 밖으로 옮깁니다.",
+        "loaderChain": "kiln/chain.ini에서 {files}을(를) 끕니다.",
+        "loaderEmfChain": "dinput8-chain.ini에서 {files}을(를) 끕니다.",
+        "loaderModified": "수정된 EML 로더({modifiedEml})를 옮기면 그 내장 기능도 멈춥니다."
       },
       "kiln-update": "Kiln Launcher를 업데이트하세요. 업데이트하면 이 모드들에 필요한 더 새로운 Kiln이 들어옵니다.",
       "mixed-components": {

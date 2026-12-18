@@ -2541,6 +2541,11 @@ fn stale_backup_with_separate_loaders_explains_repeat_verify_loop_and_preserves_
         assert!(!step.contains("(ShroudForge) out of"), "a loader's label is not where it goes: {step}");
         assert!(f.text.contains("although Steam's file check ran") && f.text.contains("built-in feature"), "{}", f.text);
         assert!(f.args["staleBackupLoaders"].contains("winmm.dll (ShroudForge)"), "{:?}", f.args);
+        // the launcher's own words for that step: each loader's action, and the modified EML loader
+        let moved = &f.args["staleLoadersMove"];
+        assert!(moved.contains("winmm.dll") && moved.contains("dbghelp.dll") && !moved.contains('('), "{:?}", f.args);
+        assert!(!f.args.contains_key("staleLoadersRuntime") && !f.args.contains_key("staleLoadersChain"), "{:?}", f.args);
+        assert!(f.args["modifiedEml"].starts_with("dbghelp.dll ("), "{:?}", f.args);
     }
 
     // 3. Healthy & negative controls:

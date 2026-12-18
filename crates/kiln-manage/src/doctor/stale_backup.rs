@@ -415,21 +415,50 @@ fn modified_eml_note(loaders: &[ConfirmedDataLoader]) -> String {
     }
 }
 
-fn loader_action_hint(loaders: &[ConfirmedDataLoader]) -> String {
-    let mut has_dinput8 = false;
-    let mut root_files: Vec<&str> = Vec::new();
-    let mut kiln_chain: Vec<&str> = Vec::new();
-    let mut emf_chain: Vec<&str> = Vec::new();
+/// Each loader's own action, by where it loads from: a root `dinput8.dll` (Runtime's), other root files (moved out),
+/// lines of Kiln's chain file and of EMF's (switched off there).
+struct LoaderActions<'a> {
+    dinput8: Option<&'a str>,
+    root_files: Vec<&'a str>,
+    kiln_chain: Vec<&'a str>,
+    emf_chain: Vec<&'a str>,
+}
+
+fn loader_actions(loaders: &[ConfirmedDataLoader]) -> LoaderActions<'_> {
+    let mut a = LoaderActions { dinput8: None, root_files: Vec::new(), kiln_chain: Vec::new(), emf_chain: Vec::new() };
     for l in loaders {
         match l.chain_source {
-            None if l.file.eq_ignore_ascii_case("dinput8.dll") => has_dinput8 = true,
-            None => root_files.push(l.file.as_str()),
-            Some(src) if src == crate::paths::game::CHAIN => kiln_chain.push(l.file.as_str()),
-            Some(_) => emf_chain.push(l.file.as_str()),
+            None if l.file.eq_ignore_ascii_case("dinput8.dll") => a.dinput8 = Some(l.file.as_str()),
+            None => a.root_files.push(l.file.as_str()),
+            Some(src) if src == crate::paths::game::CHAIN => a.kiln_chain.push(l.file.as_str()),
+            Some(_) => a.emf_chain.push(l.file.as_str()),
         }
     }
+    a
+}
+
+/// [`loader_action_hint`]'s actions as values for the launcher's own words (33.13: the steps of a repeated Steam check
+/// in the player's language): `staleLoadersRuntime` (a root `dinput8.dll`), `staleLoadersMove` (other root files),
+/// `staleLoadersChain` (lines of `kiln/chain.ini`) and `staleLoadersEmfChain` (of `dinput8-chain.ini`), each only when
+/// it has files.
+fn loader_action_args(loaders: &[ConfirmedDataLoader]) -> Vec<(&'static str, String)> {
+    let a = loader_actions(loaders);
+    let mut out = Vec::new();
+    if let Some(file) = a.dinput8 {
+        out.push(("staleLoadersRuntime", file.to_owned()));
+    }
+    for (key, files) in [("staleLoadersMove", &a.root_files), ("staleLoadersChain", &a.kiln_chain), ("staleLoadersEmfChain", &a.emf_chain)] {
+        if !files.is_empty() {
+            out.push((key, files.join(", ")));
+        }
+    }
+    out
+}
+
+fn loader_action_hint(loaders: &[ConfirmedDataLoader]) -> String {
+    let LoaderActions { dinput8, root_files, kiln_chain, emf_chain } = loader_actions(loaders);
     let mut actions: Vec<String> = Vec::new();
-    if has_dinput8 {
+    if dinput8.is_some() {
         actions.push("use Runtime to install or repair Kiln's dinput8.dll (or Switch from ShroudForge)".into());
     }
     if !root_files.is_empty() {
@@ -478,6 +507,9 @@ fn apply_loop_enrichment(info: &StaleBackupContext, live_summary: &str, f: &mut 
     f.args.insert("staleBackupDetails".into(), backups_detail);
     if !modified_list.is_empty() {
         f.args.insert("modifiedEml".into(), modified_list.join(", "));
+    }
+    for (key, files) in loader_action_args(&info.loaders) {
+        f.args.insert(key.into(), files);
     }
     if !info.mods.is_empty() {
         f.args.insert("mods".into(), info.mods.clone());
@@ -618,4 +650,38 @@ pub(super) fn after_verify_finding(
         }),
         fingerprint: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn loader(file: &str, engine: Engine, chain_source: Option<&'static str>, modified: Option<&str>) -> ConfirmedDataLoader {
+        ConfirmedDataLoader { file: file.into(), engine, chain_source, modified: modified.map(Into::into) }
+    }
+
+    /// The launcher words each loader's own action from these values (33.13): the same groups as the English hint.
+    #[test]
+    fn loader_action_args_group_each_loader_as_the_english_hint_does() {
+        let loaders = [
+            loader("DINPUT8.dll", Engine::ShroudForge, None, None),
+            loader("winmm.dll", Engine::ShroudForge, None, None),
+            loader("dbghelp.dll", Engine::Eml, None, Some("Holster Toggle")),
+            loader("kiln/chain/sf.dll", Engine::ShroudForge, Some(crate::paths::game::CHAIN), None),
+            loader("eml/loader.dll", Engine::Eml, Some(crate::paths::game::EMF_CHAIN), None),
+        ];
+        assert_eq!(loader_action_args(&loaders), [
+            ("staleLoadersRuntime", "DINPUT8.dll".to_owned()),
+            ("staleLoadersMove", "winmm.dll, dbghelp.dll".to_owned()),
+            ("staleLoadersChain", "kiln/chain/sf.dll".to_owned()),
+            ("staleLoadersEmfChain", "eml/loader.dll".to_owned()),
+        ]);
+        let hint = loader_action_hint(&loaders);
+        assert!(hint.starts_with("use Runtime to install or repair Kiln's dinput8.dll"), "{hint}");
+        assert!(hint.contains("move winmm.dll, dbghelp.dll out of the game folder"), "{hint}");
+        assert!(hint.contains("switch off kiln/chain/sf.dll in kiln/chain.ini") && hint.contains("switch off eml/loader.dll in dinput8-chain.ini"), "{hint}");
+        // only the groups that have files
+        assert_eq!(loader_action_args(&loaders[1..2]), [("staleLoadersMove", "winmm.dll".to_owned())]);
+        assert!(loader_action_args(&[]).is_empty());
+    }
 }

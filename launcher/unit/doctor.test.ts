@@ -510,18 +510,40 @@ describe("Kiln Doctor", () => {
       expect(steps.length, name).toBe(3);
       expect(steps.join("\n"), name).toContain("enshrouded.kfc_resources");
       expect(steps.join("\n"), name).not.toContain("Backend step");
-      // with the old backup and the other loaders Kiln found, the steps name both (moved first, then Steam's check once)
-      const staleSteps = doctorSteps(t, loop({ ...plain.args, staleBackupLoaders: "winmm.dll (ShroudForge)", staleBackupFiles: "enshrouded.kfc.bak, enshrouded.kfc_resources.bak" }));
+      // with the old backup and the other loaders Kiln found, the steps name both (moved first, then Steam's check once):
+      // each loader with its own action (Runtime, out of the game folder, off in its chain file), never its label
+      const staleArgs = {
+        ...plain.args, staleBackupFiles: "enshrouded.kfc.bak, enshrouded.kfc_resources.bak",
+        staleBackupLoaders: "dinput8.dll (ShroudForge), winmm.dll (ShroudForge), dbghelp.dll (modified EML: Holster Toggle), kiln/chain/sf.dll (ShroudForge), eml/loader.dll (EML)",
+        staleLoadersRuntime: "dinput8.dll", staleLoadersMove: "winmm.dll, dbghelp.dll", staleLoadersChain: "kiln/chain/sf.dll", staleLoadersEmfChain: "eml/loader.dll",
+        modifiedEml: "dbghelp.dll (Holster Toggle)",
+      };
+      const staleSteps = doctorSteps(t, loop(staleArgs));
       expect(staleSteps.length, name).toBe(3);
-      expect(staleSteps[1], name).toContain("winmm.dll (ShroudForge)");
       expect(staleSteps[1], name).toContain("enshrouded.kfc.bak, enshrouded.kfc_resources.bak");
+      for (const [key, values] of [
+        ["loaderRuntime", { file: "dinput8.dll" }], ["loaderMove", { files: "winmm.dll, dbghelp.dll" }], ["loaderChain", { files: "kiln/chain/sf.dll" }],
+        ["loaderEmfChain", { files: "eml/loader.dll" }], ["loaderModified", { modifiedEml: "dbghelp.dll (Holster Toggle)" }],
+      ] as const) {
+        expect(staleSteps[1], `${name} ${key}`).toContain(fill(table[`doctor.steps.game-data.${key}`], [values], tag));
+      }
+      expect(staleSteps[1], name).not.toContain("(ShroudForge)");
       expect(staleSteps.join("\n"), name).not.toContain("{");
       expect(staleSteps.join("\n"), name).not.toContain("Backend step");
+      // only the groups the backend named; without any (no action values), the backend's own steps, never a label to move
+      const moveOnly = doctorSteps(t, loop({ ...plain.args, staleBackupFiles: "enshrouded.kfc.bak", staleBackupLoaders: "winmm.dll (ShroudForge)", staleLoadersMove: "winmm.dll" }));
+      expect(moveOnly[1], name).toContain(fill(table["doctor.steps.game-data.loaderMove"], [{ files: "winmm.dll" }], tag));
+      expect(moveOnly[1], name).not.toContain("chain.ini");
+      expect(moveOnly[1], name).not.toContain("dinput8");
+      expect(doctorSteps(t, loop({ ...plain.args, staleBackupFiles: "enshrouded.kfc.bak", staleBackupLoaders: "winmm.dll (ShroudForge)" })), name)
+        .toEqual(["Backend step 1", "Backend step 2", "Backend step 3"]);
       // the dialog's notes for steps only
       for (const key of ["doctor.quick.noteOpen", "doctor.quick.deckOpen", "doctor.quick.remember"]) expect(table[key], `${name} ${key}`).toBeTruthy();
       if (tag !== "en") {
         for (const key of ["doctor.finding.game-data.verifyLoopTitle", "doctor.finding.game-data.verifyLoop", "doctor.finding.game-data.verifyLoopLoaders",
-          "doctor.steps.game-data.verifyLoop", "doctor.steps.game-data.verifyLoopLoaders", "doctor.quick.noteOpen", "doctor.quick.deckOpen", "doctor.quick.remember"]) {
+          "doctor.steps.game-data.verifyLoop", "doctor.steps.game-data.verifyLoopLoaders", "doctor.steps.game-data.loaderRuntime", "doctor.steps.game-data.loaderMove",
+          "doctor.steps.game-data.loaderChain", "doctor.steps.game-data.loaderEmfChain", "doctor.steps.game-data.loaderModified",
+          "doctor.quick.noteOpen", "doctor.quick.deckOpen", "doctor.quick.remember"]) {
           expect(table[key], `${name} ${key} is translated`).not.toBe(english[key]);
         }
       }

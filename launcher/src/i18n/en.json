@@ -10209,7 +10209,12 @@
       "steam-system32": "Close the game.\nIn Steam, open the Steam menu and pick Exit.\nStart Steam again.\nPress Play in the Kiln Launcher.",
       "game-data": {
         "verifyLoop": "Close the game.\nFind the other mod loader or tool that changes enshrouded.kfc and enshrouded.kfc_resources when the game starts, then move it out of the game folder or switch it off.\nIn Steam, verify integrity of game files once, then start the game through Kiln.",
-        "verifyLoopLoaders": "Close the game.\nMove {staleBackupFiles} out of the game folder, then move {staleBackupLoaders} out of it too or switch them off. Kiln never deletes backups or other loaders itself.\nIn Steam, verify integrity of game files once, then start the game through Kiln."
+        "verifyLoopLoaders": "Close the game.\nMove {staleBackupFiles} out of the game folder yourself. {loaders} Kiln never deletes backups or other loaders itself.\nIn Steam, verify integrity of game files once, then start the game through Kiln.",
+        "loaderRuntime": "On the Runtime page, install or repair Kiln's own {file}, or use Switch from ShroudForge there.",
+        "loaderMove": "Move {files} out of the game folder too.",
+        "loaderChain": "Switch off {files} in kiln/chain.ini.",
+        "loaderEmfChain": "Switch off {files} in dinput8-chain.ini.",
+        "loaderModified": "Moving a modified EML loader aside also stops its built-in feature: {modifiedEml}."
       },
       "kiln-update": "Update the Kiln Launcher: the update brings the newer Kiln these mods need.",
       "mixed-components": {

@@ -8954,7 +8954,12 @@
       "steam-system32": "关闭游戏。\n在 Steam 中打开 Steam 菜单，选择“退出”。\n重新启动 Steam。\n在 Kiln Launcher 中点击「开始游戏」。",
       "game-data": {
         "verifyLoop": "关闭游戏。\n找到在游戏启动时修改 enshrouded.kfc 和 enshrouded.kfc_resources 的其他模组加载器或工具，将其移出游戏文件夹或将其关闭。\n在 Steam 中验证一次游戏文件的完整性，然后通过 Kiln 启动游戏。",
-        "verifyLoopLoaders": "关闭游戏。\n将 {staleBackupFiles} 移出游戏文件夹，然后将 {staleBackupLoaders} 也移出或关闭。Kiln 从不自行删除备份或其他加载器。\n在 Steam 中验证一次游戏文件的完整性，然后通过 Kiln 启动游戏。"
+        "verifyLoopLoaders": "关闭游戏。\n自行将 {staleBackupFiles} 移出游戏文件夹。{loaders} Kiln 从不自行删除备份或其他加载器。\n在 Steam 中验证一次游戏文件的完整性，然后通过 Kiln 启动游戏。",
+        "loaderRuntime": "在「运行时」页面安装或修复 Kiln 自身的 {file}，或在那里使用「从 ShroudForge 切换」。",
+        "loaderMove": "将 {files} 也移出游戏文件夹。",
+        "loaderChain": "在 kiln/chain.ini 中关闭 {files}。",
+        "loaderEmfChain": "在 dinput8-chain.ini 中关闭 {files}。",
+        "loaderModified": "移开修改版 EML 加载器（{modifiedEml}）也会停止其内置功能。"
       },
       "kiln-update": "更新 Kiln Launcher：更新会带来这些模组所需的较新 Kiln。",
       "mixed-components": {

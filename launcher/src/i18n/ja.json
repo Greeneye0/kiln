@@ -8364,7 +8364,12 @@
       "steam-system32": "ゲームを終了します。\nSteam で Steam メニューを開き、「終了」を選びます。\nSteam をもう一度起動します。\nKiln Launcher で「プレイ」を押します。",
       "game-data": {
         "verifyLoop": "ゲームを終了します。\nゲームの起動時に enshrouded.kfc と enshrouded.kfc_resources を変更している別の Mod ローダーやツールを探し、ゲームフォルダの外へ移動するか無効にします。\nSteam でゲームファイルの整合性を一度だけ確認してから、Kiln 経由でゲームを起動します。",
-        "verifyLoopLoaders": "ゲームを終了します。\n{staleBackupFiles} をゲームフォルダの外へ移動し、{staleBackupLoaders} も移動するか無効にします。Kiln がバックアップや他のローダーを自分で削除することはありません。\nSteam でゲームファイルの整合性を一度だけ確認してから、Kiln 経由でゲームを起動します。"
+        "verifyLoopLoaders": "ゲームを終了します。\n{staleBackupFiles} を自分でゲームフォルダの外へ移動します。{loaders} Kiln がバックアップや他のローダーを自分で削除することはありません。\nSteam でゲームファイルの整合性を一度だけ確認してから、Kiln 経由でゲームを起動します。",
+        "loaderRuntime": "「ランタイム」ページで Kiln 自身の {file} をインストールまたは修復するか、そこで「ShroudForge から切り替え」を使います。",
+        "loaderMove": "{files} もゲームフォルダの外へ移動します。",
+        "loaderChain": "kiln/chain.ini で {files} を無効にします。",
+        "loaderEmfChain": "dinput8-chain.ini で {files} を無効にします。",
+        "loaderModified": "改造版 EML ローダー（{modifiedEml}）を移動すると、その組み込み機能も止まります。"
       },
       "kiln-update": "Kiln Launcher を更新します。更新すると、これらの Mod に必要な新しい Kiln が入ります。",
       "mixed-components": {

@@ -114,14 +114,34 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
   return { title, text: [detail, backup, text, mods].filter(Boolean).join(" ") };
 }
 
+/** (0.2.0-dev.33.13) The stale-backup loop's loaders, each with its own action as the backend groups them
+ *  (kiln_manage doctor::stale_backup `loader_action_args`: Runtime for a dinput8.dll loader, out of the game folder,
+ *  off in its chain file), then the modified EML note. "" when the backend named no action. */
+function staleLoaderActions(t: TFunction, a: Record<string, string>): string {
+  const actions = [
+    a.staleLoadersRuntime ? t("doctor.steps.game-data.loaderRuntime", { file: a.staleLoadersRuntime }) : "",
+    a.staleLoadersMove ? t("doctor.steps.game-data.loaderMove", { files: a.staleLoadersMove }) : "",
+    a.staleLoadersChain ? t("doctor.steps.game-data.loaderChain", { files: a.staleLoadersChain }) : "",
+    a.staleLoadersEmfChain ? t("doctor.steps.game-data.loaderEmfChain", { files: a.staleLoadersEmfChain }) : "",
+  ].filter(Boolean);
+  if (!actions.length) return "";
+  const note = a.modifiedEml ? t("doctor.steps.game-data.loaderModified", { modifiedEml: a.modifiedEml }) : "";
+  return [...actions, note].filter(Boolean).join(" ");
+}
+
 /** An Advice finding's numbered steps in the player's language, falling back to the backend's English steps. */
 export function doctorSteps(t: TFunction, f: DoctorFinding): string[] {
   const steps = f.fix?.kind === "advice" ? f.fix.steps : [];
   if (!steps.length) return [];
   const reason = f.args.reason;
-  // (0.2.0-dev.33.13) a repeated Steam check with the old backup and the other loaders Kiln found: move both first
-  const staleLoop = reason === "verifyLoop" && f.args.staleBackupLoaders && f.args.staleBackupFiles ? `doctor.steps.${f.check}.verifyLoopLoaders` : "";
-  if (staleLoop && hasKey(staleLoop)) return t(staleLoop, f.args).split("\n").filter(Boolean);
+  // (0.2.0-dev.33.13) a repeated Steam check with the old backup and the other loaders Kiln found: the old backup goes
+  // first, then each loader's own action. Without those actions, the backend's steps (never a loader's label to move).
+  if (reason === "verifyLoop" && f.args.staleBackupLoaders && f.args.staleBackupFiles) {
+    const loaders = staleLoaderActions(t, f.args);
+    return loaders && hasKey("doctor.steps.game-data.verifyLoopLoaders")
+      ? t("doctor.steps.game-data.verifyLoopLoaders", { ...f.args, loaders }).split("\n").filter(Boolean)
+      : steps;
+  }
   const reasonKey = reason ? `doctor.steps.${f.check}.${reason}` : "";
   if (reasonKey && hasKey(reasonKey)) return t(reasonKey, f.args).split("\n").filter(Boolean);
   if (hasKey(`doctor.steps.${f.check}`)) return t(`doctor.steps.${f.check}`, f.args).split("\n").filter(Boolean);

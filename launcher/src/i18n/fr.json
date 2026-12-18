@@ -8561,7 +8561,12 @@
       "steam-system32": "Fermez le jeu.\nDans Steam, ouvrez le menu Steam et choisissez Quitter.\nRedémarrez Steam.\nAppuyez sur Jouer dans le Kiln Launcher.",
       "game-data": {
         "verifyLoop": "Fermez le jeu.\nTrouvez l'autre chargeur de mods ou l'outil qui modifie enshrouded.kfc et enshrouded.kfc_resources au lancement du jeu, puis sortez-le du dossier du jeu ou désactivez-le.\nDans Steam, vérifiez une fois l'intégrité des fichiers du jeu, puis lancez le jeu via Kiln.",
-        "verifyLoopLoaders": "Fermez le jeu.\nSortez {staleBackupFiles} du dossier du jeu, puis sortez aussi {staleBackupLoaders} ou désactivez-les. Kiln ne supprime jamais lui-même les sauvegardes ni les autres chargeurs.\nDans Steam, vérifiez une fois l'intégrité des fichiers du jeu, puis lancez le jeu via Kiln."
+        "verifyLoopLoaders": "Fermez le jeu.\nSortez vous-même {staleBackupFiles} du dossier du jeu. {loaders} Kiln ne supprime jamais lui-même les sauvegardes ni les autres chargeurs.\nDans Steam, vérifiez une fois l'intégrité des fichiers du jeu, puis lancez le jeu via Kiln.",
+        "loaderRuntime": "Sur la page Runtime, installez ou réparez le {file} de Kiln, ou utilisez « Remplacer ShroudForge ».",
+        "loaderMove": "Sortez aussi {files} du dossier du jeu.",
+        "loaderChain": "Désactivez {files} dans kiln/chain.ini.",
+        "loaderEmfChain": "Désactivez {files} dans dinput8-chain.ini.",
+        "loaderModified": "Mettre de côté un chargeur EML modifié arrête aussi sa fonction intégrée : {modifiedEml}."
       },
       "kiln-update": "Mettez à jour le Kiln Launcher : la mise à jour apporte le Kiln plus récent dont ces mods ont besoin.",
       "mixed-components": {
