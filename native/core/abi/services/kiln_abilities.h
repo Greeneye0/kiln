@@ -365,7 +365,15 @@ enum {
 
 /* sequence_play_used() (since 0.2.0-dev.33.3, ask S): a sequence played with a real used item, and optionally its ammunition,
  * from the actor's own inventory, as the game's own hand use of a ranged weapon writes them (usedItem = the weapon,
- * usedAmmunition = the arrows): for any actor with an Actor, an ActorInput and an inventory (a villager, a player). */
+ * usedAmmunition = the arrows): for any actor with an Actor, an ActorInput and an inventory (a villager, a player).
+ * Since 0.2.0-dev.33.17 (kiln#339) each item goes in whole, as the game copies it (the slot's item entity as pide and its
+ * ItemState bits as stateMask: a weapon's damage reads its level through the pide), and the trigger context's entityTags
+ * get the item's entity tags for the sequence, which an attack's hit and spawn events require: the combinedEntityTags of
+ * the item's sequence entry that plays it (the least demanding of several, the first on a tie), with ammunition the
+ * ammunition's entry first and the weapon's equipment tag first (the game's ranged trigger); no entry for the sequence:
+ * the entry for the trigger of a combo opportunity that hands over to it; none: no tags. Read from the game's data
+ * (kiln.assets, layouts from kiln.types); a build whose reflection lacks a field leaves it as the trigger cleared it.
+ * docs/re/abilities.md "The entity tags of an item's trigger". No struct change. */
 typedef struct KilnSequenceUse {
     uint32_t size;          /* in: sizeof(KilnSequenceUse) */
     KilnEntity entity;      /* in: the actor */
@@ -681,6 +689,8 @@ typedef struct KilnAbilitiesApi {
      * which the game's PayUsageCost reads (actor_pay_usage_cost 0x45360 -> 0x40d00): its costs come from the item's own
      * impactValues and a PayUsageCost with consume takes the item from that slot. Without it costItem stays empty and
      * PayUsageCost pays only its own impactValues and takes nothing (the dev.30.3 behaviour).
+     * Since 0.2.0-dev.33.17 (kiln#339) the item instance (pide, stateMask) and the item's entity tags for the sequence go
+     * into the trigger context as well, as sequence_play_used writes them (a Primary entry ranks first).
      * KILN_ERR_INVALID_ARGUMENT: NULL, size, entity, slot, item or sequence 0, a flag other than KILN_ITEM_USE_COST_ITEM. KILN_ERR_NOT_FOUND: a
      * sequence the game does not have. KILN_ERR_UNAVAILABLE: sequences off on this build (abilities.sequences), the
      * trigger context (its used item, its runtime id), Actor.sequenceRuntimeId or the state flags not in this build's

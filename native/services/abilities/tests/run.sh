@@ -32,6 +32,13 @@ Path(sys.argv[2]).write_text(s[start:end])
 PYCODE
 g++ "${flags[@]}" -I"$out" "$here/item_use_test.cpp" -o "$out/item_use_test"
 "$out/item_use_test"
+# kiln#339 (0.2.0-dev.33.17): a used item's entity tags (item_tags.h) on synthetic items and sequences; with
+# KILN_ITEMTAGS_DIR (<guid>.item / <guid>.seq extracted with tools/kfc) also on the game's own sword, bow and arrow
+g++ "${flags[@]}" "$here/item_tags_test.cpp" -o "$out/item_tags_test"
+"$out/item_tags_test"
+echo '#include "item_tags.h"' | g++ "${flags[@]}" -fsyntax-only -x c++ -
+# ... and the fields it and item_use.h read by name, on every cached game exe (read-only copies, never run; none: SKIP)
+python3 -I "$here/item_tags_types_test.py"
 
 python3 -I - "$here/../abilities.cpp" "$out/buff_item_under_test.h" <<'PYCODE'
 from pathlib import Path
