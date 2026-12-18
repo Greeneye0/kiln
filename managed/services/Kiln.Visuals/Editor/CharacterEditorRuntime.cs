@@ -393,6 +393,10 @@ internal static unsafe class CharacterEditorRuntime
     private static CharacterLook? _cachedLook;
     private static LookOverlayValue? _stagedOverlay;
     private static CharacterLook? _stagedDraftGameLook;
+    // The editor session SetDraft staged the overlay for (native mode + new character id; Guid.Empty for the barber):
+    // events are pumped later, so a SetDraft for the next character can land before the last one's FINISHED is read.
+    private static uint _stagedMode;
+    private static Guid _stagedCharacter;
     private static CharacterLook? _pendingBarberLook;
 
     // Test seams (matched to VisualsRuntime).
@@ -423,8 +427,7 @@ internal static unsafe class CharacterEditorRuntime
             _cachedCharacter = CharacterKey.None;
             _cachedName = "";
             _cachedLook = null;
-            _stagedOverlay = null;
-            _stagedDraftGameLook = null;
+            ClearStagedLocked();
             _pendingBarberLook = null;
             CallerOwnerOverride = null;
             CharacterEditorNative.ResetCache();
@@ -903,10 +906,13 @@ internal static unsafe class CharacterEditorRuntime
         var rc = _host.SetDraft(setup44);
         CheckNativeResult(rc, CharacterEditor.Capability, api);
 
+        var stagedFor = st.Mode == CharacterEditorNative.ModeCreator ? ReadCharacterKey(in st).Id : Guid.Empty;
         lock (Gate)
         {
             _stagedOverlay = overlay.IsEmpty ? null : overlay;
             _stagedDraftGameLook = overlay.IsEmpty ? null : gameLook;
+            _stagedMode = st.Mode;
+            _stagedCharacter = stagedFor;
             _cachedLook = overlay.IsEmpty ? gameLook : overlay.Over(gameLook);
         }
 
@@ -997,8 +1003,9 @@ internal static unsafe class CharacterEditorRuntime
                     _cachedCharacter = key;
                     _cachedName = name;
                     _cachedLook = look;
-                    _stagedOverlay = null;
-                    _stagedDraftGameLook = null;
+                    // A SetDraft already made for this session (its OPENED was still queued) stays.
+                    if (!StagedForLocked(ev.Mode, key.Id))
+                        ClearStagedLocked();
                     EditorPreviews.Clear();
                 }
                 SyncDraftOverlayPreview(null);
@@ -1014,12 +1021,17 @@ internal static unsafe class CharacterEditorRuntime
                 var name = mode == CharacterEditorMode.Creation ? ReadEventName(in ev) : "";
                 var gameLook = DecodeEventSetup(in ev);
 
-                LookOverlayValue? effectiveOverlay;
+                LookOverlayValue? effectiveOverlay = null;
                 lock (Gate)
                 {
-                    effectiveOverlay = applied ? ResolveEffectiveOverlayLocked(gameLook) : null;
-                    _stagedOverlay = null;
-                    _stagedDraftGameLook = null;
+                    // Only this session's staged overlay: one staged for the next session (SetDraft ran before this
+                    // event was pumped) is neither written into this character nor dropped.
+                    if (StagedForLocked(ev.Mode, key.Id))
+                    {
+                        if (applied)
+                            effectiveOverlay = ResolveEffectiveOverlayLocked(gameLook);
+                        ClearStagedLocked();
+                    }
                     EditorPreviews.Clear();
                     _cachedMode = CharacterEditorMode.None;
                     _cachedCharacter = CharacterKey.None;
@@ -1146,6 +1158,18 @@ internal static unsafe class CharacterEditorRuntime
     }
 
     // ---- Helpers ----
+
+    private static bool StagedForLocked(uint nativeMode, Guid character) =>
+        _stagedOverlay is not null && _stagedMode == nativeMode &&
+        (_stagedCharacter == Guid.Empty || character == Guid.Empty || _stagedCharacter == character);
+
+    private static void ClearStagedLocked()
+    {
+        _stagedOverlay = null;
+        _stagedDraftGameLook = null;
+        _stagedMode = CharacterEditorNative.ModeNone;
+        _stagedCharacter = Guid.Empty;
+    }
 
     private static LookOverlayValue? ResolveEffectiveOverlayLocked(CharacterLook currentGame)
     {

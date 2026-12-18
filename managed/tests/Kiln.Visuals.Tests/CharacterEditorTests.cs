@@ -290,6 +290,30 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void CreatorSetDraft_ForNextCharacter_BeforeLastFinishIsPumped_GoesToTheNextCharacterOnly()
+    {
+        var secondGuid = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var baseLook = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", baseLook);
+        CharacterEditorRuntime.Pump();
+
+        // Aldric is finished and the next creator opens before Kiln pumps either event; a mod drafts the new one.
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, applied: true, NewCharGuid, "Aldric");
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, secondGuid, "Brenna", baseLook);
+        CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
+
+        CharacterEditorRuntime.Pump();
+        Assert.Empty(_host.SavedOverlays); // Aldric never had a mod look
+        Assert.Equal(new LookItemRef(ModHairItem), CharacterEditor.CurrentLook!.Hair);
+
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, applied: true, secondGuid, "Brenna");
+        CharacterEditorRuntime.Pump();
+        Assert.Single(_host.SavedOverlays);
+        Assert.Equal(secondGuid, _host.SavedOverlays[0].Id);
+        Assert.Equal(ModHairItem, _host.SavedOverlays[0].Overlay.Hair);
+    }
+
+    [Fact]
     public void CreatorCancel_DoesNotWriteSidecar_AndClearsEditorPreview()
     {
         var finished = new List<CharacterEditorFinishedEvent>();

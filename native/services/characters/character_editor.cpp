@@ -938,6 +938,12 @@ void hk_finish_char_after(gf::save::finishNewCharacter::AfterEvent& ev) {
     const SaveOpTls cap = t_finish;
     t_finish = SaveOpTls{};
     if (ev.unwinding() || !cap.valid) return;
+    // FinishNewCharacter names a state-3 record and moves it to 4: a record still in state 3 was not finished, so no
+    // FINISHED (and no look handoff) for it.
+    if (void* rec = resolve_active_slot_record(ev.saveSystem, cap.slot, nullptr)) {
+        uint8_t state = 0;
+        if (rd(reinterpret_cast<uintptr_t>(rec), state) && state == 3u) return;
+    }
     g_core.on_creator_finish(cap.slot, cap.guid, cap.has_guid, cap.setup, cap.has_setup, cap.name);
 }
 
