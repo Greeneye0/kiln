@@ -312,6 +312,9 @@ impl Fx {
             roots: Some(Vec::new()),
             deck: Some(false),
             redactor: Some(red(&self.root)),
+            // the test machine's own Windows compatibility settings stay out (a flagged kiln-launcher.exe anywhere on
+            // it would add compat-run-as-admin to every report); the section still shows on Windows, as "none"
+            compat_layers: if cfg!(windows) { Some(Ok(Vec::new())) } else { None },
             ..Default::default()
         }
     }

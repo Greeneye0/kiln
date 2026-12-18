@@ -256,6 +256,13 @@ mod tests {
         assert_eq!(program("kiln-launcher.exe"), "kiln-launcher.exe");
     }
 
+    /// The real read on this Windows machine: HKCU is always readable by its own account (an HKLM failure is quiet).
+    #[cfg(windows)]
+    #[test]
+    fn read_works_on_windows() {
+        read().expect("HKCU's Layers key reads");
+    }
+
     #[test]
     fn advice_says_what_to_untick() {
         let user = Layer { scope: Scope::User, path: r"F:\G\shroudforge\shroudforge.exe".into(), value: "~ RUNASADMIN".into() };
