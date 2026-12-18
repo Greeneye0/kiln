@@ -453,7 +453,7 @@
       "api": [],
       "evidence": [
         "sigdb/symbols/client.d/skills-burst.json:1-5",
-        "native/services/skills/purchase_burst.cpp:131-187",
+        "native/services/skills/purchase_burst.cpp:136-192",
         "native/services/skills/purchase_burst_logic.h:102-149"
       ],
       "confidence": "checked",

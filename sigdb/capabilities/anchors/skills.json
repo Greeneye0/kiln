@@ -41,7 +41,7 @@
     "native/services/skills/page_overflow.cpp:293": "g_hk_best_node.install",
     "native/services/skills/page_overflow_logic.h:572": "inline bool update_sidecar",
     "native/services/skills/page_overflow_logic.h:919-1193": "class Pager {",
-    "native/services/skills/purchase_burst.cpp:131-187": "void init(const KilnApi",
+    "native/services/skills/purchase_burst.cpp:136-192": "void init(const KilnApi",
     "native/services/skills/purchase_burst_logic.h:102-149": "Outcome apply(Code& code",
     "native/services/skills/purchase_burst_logic.h:137": "if (!code.patch(s.x,",
     "native/services/skills/shadow.cpp:1-16": "// SPDX-License-Identifier",

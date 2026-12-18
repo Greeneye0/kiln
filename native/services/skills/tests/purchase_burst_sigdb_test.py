@@ -423,7 +423,8 @@ def main(argv):
             diff = {p[0] for p, q in zip(x, y) if p != q}
             check(len(x) == len(y) and diff == OTHER_BUNDLE and all(not p <= SITE_AT < p + 8 for p in diff),
                   f'26430625\'s DrawNode is {MEASURED}\'s but for the UI bundle offsets at {[hex(p) for p in sorted(diff)]}')
-    print(f'PASS purchase_burst_sigdb_test ({checks} checks)')
+    # the suite's runner shows only this line: name the clients whose bytes were read (a missing exe is skipped)
+    print(f'PASS purchase_burst_sigdb_test ({checks} checks; clients {", ".join(str(b) for b in sorted(SEEN, key=str))})')
     return 0
 
 
