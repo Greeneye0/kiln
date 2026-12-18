@@ -1036,24 +1036,42 @@ world closes.
   heap holds water memory now` when the game answers itself;
 - `water store: world closed, released N pool(s) (M MiB)` when the world stops.
 
-On a player's game (hosting or not), once until the game restarts: `water store: this game's own water display memory
-is full (...)` when the game says its own water display memory is full (below).
+On a player's game (hosting or not), for its own water display memory (below):
+- `water display: growth on (stock 40 MiB; uncapped; OS headroom guard active)` at start, or `water display: growth
+  off ...` with the reason (`by kiln/config/build.json (waterStoreDynamic)`, or `on this game build` when Kiln cannot
+  grow it there);
+- `water display: Kiln grows this game's water display memory when it fills (joined|hosting, stock 40 MiB)` at the
+  first connect (later connects at debug level);
+- `water display: grew (...)` each time Kiln adds a pool, and `water display: closed, released N pool(s) (M MiB)` when
+  the game leaves a world it had grown it in;
+- `water display: full and Kiln could not grow it (...)` and `water display: the game's Fallback heap holds water
+  display memory now (...)` when the game answers itself;
+- once until the game restarts, in plain words, only where Kiln's growth could not help: `water display: this game's
+  water display memory is full and <why> ...` (growth off, a game build Kiln cannot grow it on, or this PC's free-memory
+  reserve reached), and `water display: this game skipped some water updates from the server: the game's own 6 MiB
+  buffer for them was full ...` (Kiln never grows that buffer).
 
-Switches in the host's `kiln/config/build.json` (restart after a change):
-- `"waterStoreDynamic"`: default `true`; `false` keeps the game's fixed 190 MiB heap and its meter.
-- `"waterStoreMaxMiB"`: default `0` (no cap; only the free-memory reserve limits it). A number caps the heap at that
-  many MiB in all, for example `1024`. A fraction is cut off; anything up to 190 keeps the game's 190 MiB (no growth,
-  the game's own meter and trimming); `0`, a negative number or a value that is not a number means no cap. Server
-  operators who want a known memory ceiling, or whose players report the line below, set this.
+Switches in `kiln/config/build.json` (restart after a change):
+- `"waterStoreDynamic"`: default `true`; `false` keeps the game's fixed 190 MiB heap and its meter on the machine that
+  runs the world, and the game's fixed 40 MiB water display memory on a player's game. The one switch covers both.
+- `"waterStoreMaxMiB"`: default `0` (no cap; only the free-memory reserve limits it). A number caps the world's heap
+  at that many MiB in all, for example `1024`. A fraction is cut off; anything up to 190 keeps the game's 190 MiB (no
+  growth, the game's own meter and trimming); `0`, a negative number or a value that is not a number means no cap. It
+  does not cap a player's display memory. Server operators who want a known memory ceiling, or whose players without
+  Kiln have trouble on a very big water world (below), set this.
 
-The heap only exists on the machine that runs the world: a dedicated server, or the host of a hosted game. Players'
-games keep their own fixed 40 MiB `WaterData_Client` display heap for the water the server sends them, and show the
-server's number. Kiln does not grow that heap. The server sends each player all of its water, nearest first, not only
-the water near them, so a server whose heap grew can send a player more than that heap holds. The player's game then
-skips what does not fit: that water does not show for that player, and nothing changes on the server. The game logs
-`[Client][Water] Failed to allocate new Client Chunk. Out of memory.` or `... Message data allocator is full.` when
-this happens, and Kiln says once in `kiln.log`: `water store: this game's own water display memory is full (...)`.
-This was read from the game's code, not seen in a game.
+The world's heap only exists on the machine that runs the world: a dedicated server, or the host of a hosted game.
+Every player's game, the host's own included, has its own 40 MiB `WaterData_Client` display heap (about 33 MiB of it
+for water) for the water the server sends it, and shows the server's number. The server sends each player all of its
+water, nearest first, not only the water near them, so a server whose heap grew can send a player more than that heap
+holds. Without growth, the game puts the rest in its spare (Fallback) memory, and when that runs out too it stops
+with an out-of-memory error
+([RE notes](../../re/world.md#a-players-water-display-memory-since-020-dev3317)). So Kiln grows a player's display heap
+the same way: only when it is full, in the same pools, within the same free-memory reserve, with no cap. The pools go
+when the game leaves the world. A player without Kiln (or with Kiln before 0.2.0-dev.33.17) on such a server keeps the
+game's fixed 40 MiB: on a very big water world their game may not show some distant water, or run out of memory, and
+nothing on the server's side can change that; a server owner can keep the water within what they hold with
+`"waterStoreMaxMiB"`. The display growth was read from the game's code and tested on its own, not seen in a game.
 
 Saves hold the water itself, not the heap, so a world saved with grown water is the same save format. A server without
 this growth (no Kiln, Kiln before 0.2.0-dev.33.17, or `"waterStoreDynamic": false`) loads such a world into its fixed
