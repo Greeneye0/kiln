@@ -222,6 +222,11 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-mods.empty { flex: 0 0 auto; min-height: 0; }
 .k-mods-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px 8px 10px; border-bottom: 1px solid var(--k-line); }
 .k-mods-bar .k-link { font-size: 16.5px; white-space: nowrap; }
+/* (33.16, HTR in #general 12-18: Add was hard to spot) Add mods, the bar's call to action, in the hearth's ember with its
+   underline lit (--k-ember-400: 7.5:1 and more on Classic's surfaces). A link's width still: a button's padding would
+   push Load order into More at 1024 (HadToRegister 12-02, mods-bulk-guard.spec.ts) */
+.k-mods-bar .k-link.k-mods-add { color: var(--k-ember-400); font-weight: 500; text-decoration-color: rgba(255, 143, 69, .7); }
+.k-mods-bar .k-link.k-mods-add:hover:not(:disabled) { color: var(--k-ember-300); text-decoration-color: var(--k-ember-300); }
 /* the filter and the kind: one group; the actions: another, on one line (a link that does not fit goes into More) */
 .k-mods-find { display: flex; align-items: center; gap: 6px 14px; flex: 1 1 260px; max-width: 380px; min-width: 0; }
 .k-mods-acts { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 6px 14px; }
