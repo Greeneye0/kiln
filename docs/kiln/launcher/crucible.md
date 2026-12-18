@@ -525,7 +525,8 @@ Code: `crates/kiln-manage/src/crucible/` (`mod.rs` client and flows, `sign.rs` t
   `?crucible=` is set) is the site's: out/pack-layers/TO-CRUCIBLE-WEB.md.
 - **Trust**: "Always trust packs from <creator>" is kept in `<data>/crucible/trust.json` by Discord id; the warning shows
   every time.
-- **kiln:// links**: `kiln://crucible/<CODE>`, `kiln://crucible/pack/<slug>`. `--link <url>` (or a bare kiln:// argument,
+- **kiln:// links**: `kiln://crucible/<CODE>`, `kiln://crucible/pack/<slug>` (and `kiln://mod?url=...` for one `.kiln`,
+  [install-links.md](install-links.md), through the same hand-over). `--link <url>` (or a bare kiln:// argument,
   nothing else) queues it in `<data>/crucible/inbox/` when a launcher runs (it holds `<data>/crucible/instance.lock`;
   the new process exits), else that process starts with the link held in memory and gives it to its window once the data
   folder's gates open (0.2.0-dev.31.4; up to 31.3 the link was lost before the gate). Only the lock's holder reads the

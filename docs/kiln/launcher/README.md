@@ -24,6 +24,7 @@
 | [deck.md](deck.md) | the Steam Deck UI: how it is chosen, controls, screens, the Steam rule, tests and the Deck tester checklist |
 | [pack-studio.md](pack-studio.md) | Pack Studio, the creator's tool: pack sources from a profile, settings captured, the pack layer's data editors, load order and conflicts, the test instance, credits, publish (link-only or public), server packs, kilnctl pack init/add/capture-settings/lint/credits/publish |
 | [crucible.md](crucible.md) | Crucible packs (.kilnpack, format 2): the format, building from a profile, instances and their three layers, updates with a three-way merge, the server part, kilnctl pack, the API for the launcher UI and the Crucible service |
+| [install-links.md](install-links.md) | "Install with Kiln" links: `kiln://mod` for one `.kiln` at an https address and the https bridge page (also for Crucible packs), what the player sees, the site rules, making a link |
 | [perf.md](perf.md) | what the launcher costs idle and per click, the caches and poll rules that keep it low, and the two harnesses that measure it |
 | [mcp.md](mcp.md) | AI assistants: the launcher's MCP server (Settings > Advanced > AI assistants), connecting Claude Code and Claude Desktop, its tools, what it never does, its safety rules |
 
