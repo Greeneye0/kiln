@@ -2255,6 +2255,7 @@ void check_layout() {
 
 void holds_pre(uintptr_t world);  // held sequences (below, with sequence_play)
 void holds_clear();
+void tags_world_stopped();  // a used item's entity tags (below, with item_use): the caches go at the next call
 void buff_item_caps();
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
@@ -2399,6 +2400,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         }
         g_batch.clear();
         holds_clear();
+        tags_world_stopped();
         g_ecs.store(nullptr, std::memory_order_release);  // the next world gets a view of its own
         g_ecs_state.store(KILN_NATIVE_ECS_PENDING);
         g_ecs_reason.store(KILN_NATIVE_ECS_REASON_NONE);
@@ -3508,8 +3510,10 @@ KilnResult KILN_CALL t_sequence_play(KilnEntity e, uint32_t sequence, uint32_t t
 // sequence entry's combinedEntityTags (with ammunition the weapon's equipment tag first, the ammunition's entry before
 // the weapon's), read from the items' ItemInfo and the sequences' events through kiln.assets, layouts from kiln.types.
 // Without them an attack's hit events, which require the item's tag, never run (kiln#339). One derivation per item,
-// ammunition, sequence and trigger preference, kept for the process (the game's item and sequence data do not change
-// while it runs) and logged once.
+// ammunition, sequence and trigger preference, logged once. The items' bytes are read at every call and the derivation
+// is made again when they changed (a live registry edit of an item's sequence entries is seen at the next call: kiln.assets
+// has no change event for a resource). The sequences a combo follow-up search reads are kept for the world: a server
+// world's stop clears everything (seen on the tick thread at the next call).
 kab::tags::Layout g_tag_layout;  // tick thread (as everything below)
 int g_tag_state = 0;             // 0 not resolved yet, 1 on, -1 off for this process (logged once)
 std::unordered_map<uint32_t, KilnAssetKey> g_tag_item_keys;  // item id -> its ItemInfo resource
@@ -3518,7 +3522,11 @@ struct TagOpportunities {
     std::vector<kab::tags::Opportunity> ops;
 };
 std::unordered_map<uint32_t, TagOpportunities> g_tag_opportunities;  // sequence id -> its SetActionOportunity events
-std::map<std::tuple<uint32_t, uint32_t, uint32_t, int32_t>, kab::use::EntityTags> g_tag_cache;
+kab::tags::Cache g_tag_cache;
+std::atomic<uint32_t> g_tag_epoch{0};  // moved by a server world's stop (its own thread)
+uint32_t g_tag_epoch_seen = 0;         // the epoch the caches above belong to
+
+void tags_world_stopped() { g_tag_epoch.fetch_add(1, std::memory_order_acq_rel); }
 
 bool tags_ready() {
     if (g_tag_state != 0) return g_tag_state > 0;
@@ -3582,23 +3590,32 @@ bool tag_opportunities(const kab::tags::Guid& g, std::vector<kab::tags::Opportun
 // rank first (item_use: Primary; -1: none). None when the tags are off or nothing in the item's data plays the sequence.
 kab::use::EntityTags used_item_tags(uint32_t used, uint32_t ammo, uint32_t sequence, int32_t prefer) {
     if (!tags_ready()) return {};
-    const auto key = std::make_tuple(used, ammo, sequence, prefer);
-    if (auto c = g_tag_cache.find(key); c != g_tag_cache.end()) return c->second;
+    if (const uint32_t epoch = g_tag_epoch.load(std::memory_order_acquire); epoch != g_tag_epoch_seen) {
+        g_tag_cache.clear();  // a server world stopped since: the next one's sequences are read again
+        g_tag_opportunities.clear();
+        g_tag_epoch_seen = epoch;
+    }
     std::vector<uint8_t> ub, ab;
-    kab::tags::Result r;
+    const bool have_used = tag_item(used, &ub);
     const bool have_ammo = ammo && tag_item(ammo, &ab);  // an ammunition kiln.assets does not have: the weapon alone
-    if (tag_item(used, &ub))
+    const kab::tags::Cache::Key key{used, ammo, sequence, prefer};
+    const uint64_t ufp = have_used ? kab::tags::fingerprint(ub.data(), ub.size()) : 0;
+    const uint64_t afp = have_ammo ? kab::tags::fingerprint(ab.data(), ab.size()) : 0;
+    bool changed = false;
+    if (const kab::use::EntityTags* c = g_tag_cache.find(key, ufp, afp, &changed)) return *c;
+    kab::tags::Result r;
+    if (have_used)
         r = kab::tags::derive(g_tag_layout, ub.data(), ub.size(), have_ammo ? ab.data() : nullptr, ab.size(), sequence, prefer,
                               &tag_opportunities);
     else
         r.how = kab::tags::How::Unreadable;
-    if (g_tag_cache.size() >= 4096) g_tag_cache.clear();
-    g_tag_cache.emplace(key, r.tags);
+    g_tag_cache.put(key, ufp, afp, r.tags);
     char trig[32] = "";
     if (r.trigger >= 0) std::snprintf(trig, sizeof trig, ", trigger %d", r.trigger);
-    logi("kiln.abilities: item 0x%08x%s playing sequence 0x%08x: %u entity tag%s from %s (entry %u%s)", used,
+    logi("kiln.abilities: item 0x%08x%s playing sequence 0x%08x: %u entity tag%s from %s (entry %u%s)%s", used,
          ammo ? (have_ammo ? " with its ammunition" : " (its ammunition's data could not be read)") : "", sequence,
-         r.tags.count, r.tags.count == 1 ? "" : "s", kab::tags::how_name(r.how), r.entry, trig);
+         r.tags.count, r.tags.count == 1 ? "" : "s", kab::tags::how_name(r.how), r.entry, trig,
+         changed ? "; derived again, the item's data changed" : "");
     return r.tags;
 }
 

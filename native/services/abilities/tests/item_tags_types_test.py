@@ -48,6 +48,7 @@ FIELDS = [
     (IS, 'requirements', 2, None, {0x16}),
     (IS, 'requiredSkill', 16, None, {0x18}),
     (IS, 'forbiddenSkill', 16, None, {0x28}),
+    (IS, 'specialInteractionType', 1, None, {0x38}),  # optional in item_tags.h: a plain press ranks first
     (IS, 'combinedEntityTags', 8, 16, {0xE4}),
     # item_tags.h: the follow-up search
     ('keen::actor::ActorSequenceResource', 'subSequences', 8, 72, {0x10}),

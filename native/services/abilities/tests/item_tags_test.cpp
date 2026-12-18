@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Host tests of item_tags.h (since 0.2.0-dev.33.17, kiln#339): the layout from a fake kiln.types shaped as server
-// 27410843's reflection (and 26430253's ItemInfo.sequences +0x544), the entry choice (sequence, rank, trigger preference),
-// the combo follow-up search, the tag list (order, repeats, empties, 8 at most), the ammunition order and broken data, on
-// synthetic ItemInfo and ActorSequenceResource bytes. With KILN_ITEMTAGS_DIR (<guid>.item / <guid>.seq extracted with
+// 27410843's reflection (and 26430253's ItemInfo.sequences +0x544), the entry choice (sequence, special interaction, rank,
+// trigger preference), the combo follow-up search, the tag list (order, repeats, empties, 8 at most), the ammunition order,
+// broken data and the derivation cache (an edited item derived again), on synthetic ItemInfo and ActorSequenceResource
+// bytes. With KILN_ITEMTAGS_DIR (<guid>.item / <guid>.seq extracted with
 // tools/kfc from server 27410843) also the game's own sword, bow and arrow.
 #include <cstddef>
 #include <cstdint>
@@ -90,10 +91,12 @@ static void build_types() {
     auto* trig = add_type("keen::actor::ActionSequenceTrigger", KILN_TYPE_ENUM, 2);
     auto* reqm = add_type("keen::SequenceRequirementMask", KILN_TYPE_BITMASK16, 2);
     auto* node = add_type("keen::skilltree_nodes::NodeReference", KILN_TYPE_TYPEDEF, 16, guid);
+    auto* sit = add_type("keen::ecs::SpecialInteraction", KILN_TYPE_ENUM, 1);
     g_iseq = add_type("keen::ItemSequence", KILN_TYPE_STRUCT, 236);
     g_iseq->fields = {{"sequenceId", seqid, 0},        {"sequence", seqref, 4},          {"triggeredBy", trig, 0x14},
                       {"requirements", reqm, 0x16},    {"requiredSkill", node, 0x18},    {"forbiddenSkill", node, 0x28},
-                      {"sequenceEntityTag", tagref, 0xB4}, {"combinedEntityTags", g_tag_blob, 0xE4}};
+                      {"sequenceEntityTag", tagref, 0xB4}, {"specialInteractionType", sit, 0x38},
+                      {"combinedEntityTags", g_tag_blob, 0xE4}};
     auto* seqs = add_type("keen::BlobArray<keen::ItemSequence>", KILN_TYPE_BLOB_ARRAY, 8, g_iseq);
     g_equip = add_type("keen::EquipmentSetup", KILN_TYPE_STRUCT, 1092);
     g_equip->fields = {{"slot", u8, 0}, {"itemSequencesEntityTag", tagref, 4}};
@@ -132,7 +135,8 @@ struct EntrySpec {
     uint16_t trigger = kPrimary, req = 0;
     bool required = false, forbidden = false;
     std::vector<Guid> tags;
-    uint32_t id = 0;  // sequenceId; 0: FNV-1a of seq (as the game bakes it)
+    uint32_t id = 0;   // sequenceId; 0: FNV-1a of seq (as the game bakes it)
+    uint8_t sit = 0;   // specialInteractionType (5: ItemVsPropInteraction, the watering can's second Primary entry)
 };
 template <class V>
 static void put(std::vector<uint8_t>& b, size_t at, const V& v) { std::memcpy(b.data() + at, &v, sizeof v); }
@@ -155,6 +159,7 @@ static std::vector<uint8_t> item(const std::vector<EntrySpec>& es, const Guid& e
         put(b, e + 0x16, x.req);
         if (x.required) b[e + 0x18] = 1;
         if (x.forbidden) b[e + 0x28] = 1;
+        b[e + 0x38] = x.sit;
         const size_t at = b.size();
         b.resize(b.size() + x.tags.size() * 16);
         for (size_t k = 0; k < x.tags.size(); ++k) std::memcpy(b.data() + at + k * 16, x.tags[k].b, 16);
@@ -225,6 +230,7 @@ static void test_resolve() {
     CHECK(kab::tags::resolve(&g_api_types, &L, why, sizeof why));
     CHECK(L.sequences == 0x548 && L.elem == 236 && L.seq_id == 0 && L.sequence == 4 && L.trigger == 0x14 && L.requirements == 0x16);
     CHECK(L.required == 0x18 && L.forbidden == 0x28 && L.tags == 0xE4 && L.tag_elem == 16 && L.equip_tag == 0x108);
+    CHECK(L.sit == 0x38);
     CHECK(L.follow && L.subs == 0x10 && L.sub_elem == 72 && L.events == 0 && L.opp_size == 216 && L.opp_trigger == 0x60 &&
           L.follow_up == 0xA8);
     CHECK(L.opp_type == 0xF6C3E0B8u);  // the type hash of SetActionOportunity in the game's events
@@ -238,6 +244,13 @@ static void test_resolve() {
     g_equip->fields.pop_back();
     CHECK(kab::tags::resolve(&g_api_types, &L, why, sizeof why) && L.equip_tag == -1);
     g_equip->fields.push_back({"itemSequencesEntityTag", g_iseq->fields[6].type, 4});
+    // no special interaction: still on, every entry ranks as a plain press
+    {
+        auto f7 = g_iseq->fields;
+        g_iseq->fields.erase(g_iseq->fields.begin() + 7);
+        CHECK(kab::tags::resolve(&g_api_types, &L, why, sizeof why) && L.sit == -1 && L.tags == 0xE4);
+        g_iseq->fields = f7;
+    }
     // no opportunities: still on, no follow-up search
     g_opp->fields.clear();
     CHECK(kab::tags::resolve(&g_api_types, &L, why, sizeof why) && !L.follow && L.tags == 0xE4);
@@ -279,6 +292,19 @@ static void test_entries() {
     // item_use's preference: a Primary entry ranks before a less demanding one of another trigger
     two = item({{A, kHeavy, 0, false, false, {T2}}, {A, kPrimary, kIsGrounded, true, false, {T3}}});
     CHECK(tags_are(run(L, two, id_of(A), nullptr, nullptr, kPrimary), {T3}) && tags_are(run(L, two, id_of(A)), {T2}));
+    // a special interaction's entry (the watering can's ItemVsPropInteraction Primary) ranks after a plain one, before it in
+    // the list or less demanding: the hand use's picker asks for none (0xb78b2)
+    EntrySpec prop{A, kPrimary, 0, false, false, {T2}};
+    prop.sit = 5;
+    r = run(L, item({prop, {A, kPrimary, 0, false, false, {T3}}}), id_of(A));
+    CHECK(r.entry == 1 && tags_are(r, {T3}));
+    r = run(L, item({prop, {A, kPrimary, kIsGrounded, true, false, {T3}}}), id_of(A));
+    CHECK(r.entry == 1 && tags_are(r, {T3}));
+    r = run(L, item({prop}), id_of(A));  // the only entry for the sequence: it
+    CHECK(r.entry == 0 && tags_are(r, {T2}));
+    kab::tags::Layout no_sit = L;  // not in the reflection: the list's order
+    no_sit.sit = -1;
+    CHECK(run(no_sit, item({prop, {A, kPrimary, 0, false, false, {T3}}}), id_of(A)).entry == 0);
     // the entry by the baked sequenceId (another GUID's hash would not match)
     const auto by_id = item({{C, kPrimary, 0, false, false, {T3}, 0xABCDEF01u}});
     CHECK(tags_are(run(L, by_id, 0xABCDEF01u), {T3}) && tags_are(run(L, by_id, id_of(C)), {T3}));
@@ -376,6 +402,13 @@ static void test_follow_ups() {
     s6.add(LC1, {{{kPrimary, LC2}}});
     s6.all.push_back({PARRY, std::vector<uint8_t>(10, 0xFF)});
     CHECK(run(L, sword, id_of(LC2), &s6).how == How::FollowUp);
+    // the follow-up's press is a plain one: not the special interaction's entry of the same trigger before it
+    EntrySpec prop{G(0x90), kPrimary, 0, false, false, {G(0x91)}};
+    prop.sit = 5;
+    Seqs s7;
+    s7.add(LC1, {{{kPrimary, LC2}}});
+    r = run(L, item({prop, {LC1, kPrimary, kIsGrounded, false, false, {T1}}}), id_of(LC2), &s7);
+    CHECK(r.how == How::FollowUp && r.trigger == kPrimary && r.entry == 1 && tags_are(r, {T1}));
     // no follow-up part in the reflection: no search
     kab::tags::Layout nf = L;
     nf.follow = false;
@@ -413,6 +446,54 @@ static void test_ammunition() {
     kab::tags::Layout ne = L;
     ne.equip_tag = -1;
     CHECK(tags_are(run(ne, bow, id_of(SHOT), nullptr, &arrow), {ARROW, ARROW2}));
+}
+
+// The derivation cache (abilities.cpp used_item_tags: the items' bytes read at each call, their fingerprints checked).
+static void test_cache() {
+    kab::tags::Cache c;
+    kab::use::EntityTags t;
+    t.count = 1;
+    std::memset(t.tag[0], 0x7C, 16);
+    const kab::tags::Cache::Key k{1, 0, 2, -1};
+    bool changed = true;
+    CHECK(!c.find(k, 10, 0, &changed) && !changed);  // nothing yet
+    c.put(k, 10, 0, t);
+    const kab::use::EntityTags* got = c.find(k, 10, 0, &changed);
+    CHECK(got && got->count == 1 && got->tag[0][0] == 0x7C && !changed);
+    CHECK(!c.find(k, 11, 0, &changed) && changed);  // the item's bytes changed: derive again
+    CHECK(!c.find(k, 10, 5, &changed) && changed);  // the ammunition's
+    CHECK(!c.find(kab::tags::Cache::Key{1, 0, 2, 1}, 10, 0, &changed) && !changed);  // another preference: another key
+    c.put(k, 11, 0, kab::use::EntityTags{});  // derived again: the new answer replaces the old one
+    got = c.find(k, 11, 0);
+    CHECK(got && got->count == 0 && !c.find(k, 10, 0) && c.size() == 1);
+    for (uint32_t i = 0; i < kab::tags::Cache::kMax + 5; ++i) c.put(kab::tags::Cache::Key{100 + i, 0, 0, -1}, 1, 0, t);
+    CHECK(c.size() > 0 && c.size() <= kab::tags::Cache::kMax);  // a full cache starts again
+    c.clear();
+    CHECK(c.size() == 0);
+    const uint8_t a[4] = {1, 2, 3, 4}, b[4] = {1, 2, 3, 5};
+    CHECK(kab::tags::fingerprint(a, 4) == kab::tags::fingerprint(a, 4) && kab::tags::fingerprint(a, 4) != kab::tags::fingerprint(b, 4));
+    CHECK(kab::tags::fingerprint(a, 3) != kab::tags::fingerprint(a, 4));
+
+    // a live registry edit (items.ability: the staff's Primary entry plays another sequence now) is seen at the next call
+    kab::tags::Layout L;
+    char why[200];
+    kab::tags::resolve(&g_api_types, &L, why, sizeof why);
+    const Guid A = G(1), B = G(2), T1 = G(0x71);
+    const auto staff = item({{A, kPrimary, 0, false, false, {T1}}});
+    auto edited = staff;
+    put(edited, 2088, id_of(B));
+    std::memcpy(edited.data() + 2088 + 4, B.b, 16);
+    auto call = [&](const std::vector<uint8_t>& bytes, uint32_t seq) {  // used_item_tags' order
+        const kab::tags::Cache::Key key{7, 0, seq, -1};
+        const uint64_t fp = kab::tags::fingerprint(bytes.data(), bytes.size());
+        if (const kab::use::EntityTags* hit = c.find(key, fp, 0)) return *hit;
+        const kab::use::EntityTags tags = run(L, bytes, seq).tags;
+        c.put(key, fp, 0, tags);
+        return tags;
+    };
+    CHECK(call(staff, id_of(B)).count == 0 && call(staff, id_of(A)).count == 1);
+    CHECK(call(edited, id_of(B)).count == 1 && call(edited, id_of(A)).count == 0);
+    CHECK(call(staff, id_of(B)).count == 0);  // and back
 }
 
 // ----------------------------------------------------------------------------------- the game's own data ----
@@ -508,6 +589,7 @@ int main() {
     test_entries();
     test_follow_ups();
     test_ammunition();
+    test_cache();
     test_game_data();
     for (auto* t : g_types) delete t;
     g_types.clear();

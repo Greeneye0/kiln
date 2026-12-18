@@ -26,13 +26,18 @@
 // What Kiln does for a sequence played with a used item (item_use, sequence_play_used), players and NPCs alike, from the
 // data alone (no skill, no state: the call names the sequence, not an input):
 //  1. the entry: the used item's entry whose sequence is the one played (sequenceId, or FNV-1a of its sequence GUID).
-//     With ammunition the ammunition's entry first, then the weapon's (the ranged trigger's order). Of several, the
-//     least demanding (fewest requirement bits, required and forbidden skills) and the first on a tie: the plain attack
+//     With ammunition the ammunition's entry first, then the weapon's (the ranged trigger's order). Of several: an entry
+//     without a specialInteractionType first (the hand use's picker is called with none, 0xb78b2: a plain press), then
+//     the least demanding (fewest requirement bits, required and forbidden skills), then the first: the plain attack
 //     beside an airborne or skill variant of the same sequence. item_use ranks entries with trigger Primary first (it is
-//     a Primary use).
+//     a Primary use). The game's picker takes the most satisfied entry instead, which needs the actor's state; for a
+//     standing actor (grounded, with or without a target or skills) the two give the same tags on every item of server
+//     27410843 (4,386 items), so the difference is only an airborne or dodging actor's (docs/re/abilities.md).
 //  2. no entry for the sequence: a combo follow-up. The chains from the item's entries' sequences are searched breadth
 //     first (at most 8 links deep, 64 sequences read) for a SetActionOportunity whose followUp is the sequence; its
-//     trigger picks the entry (the least demanding entry with that trigger, ammunition first).
+//     trigger picks the entry (the same rank among the entries with that trigger, ammunition first). On server 27410843
+//     no follow-up is reached through two triggers whose entries carry different tags, so the search order never
+//     changes the answer there.
 //  3. the tags: with ammunition the weapon's equipment tag first, then the entry's combinedEntityTags (the ranged
 //     trigger's order); without, the entry's combinedEntityTags (the hand use's). Empty and repeated tags are skipped,
 //     8 at most (the game's 0x373b0 drops a ninth). No entry found: no tags (as before).
@@ -45,6 +50,8 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <map>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -78,6 +85,7 @@ struct Layout {
     // ItemSequence (elem bytes)
     uint32_t elem = 0, seq_id = 0, sequence = 0, trigger = 0, requirements = 0, required = 0, forbidden = 0;
     uint32_t tags = 0, tag_elem = 0;  // .combinedEntityTags (BlobArray<EntityTagReferenceEntry>), its element size
+    int64_t sit = -1;  // .specialInteractionType (1 byte); -1: not in the reflection (every entry ranks as a plain press)
     // the follow-up search: ActorSequenceResource.subSequences, ActorSubSequenceResource.events, SetActionOportunity
     uint32_t subs = 0, sub_elem = 0, events = 0, opp_type = 0, opp_size = 0, opp_trigger = 0, follow_up = 0;
     bool follow = false;  // the follow-up search's part resolved (without it: entries of the sequence itself only)
@@ -131,6 +139,9 @@ inline bool resolve(const KilnTypesApi* t, Layout* L, char* why, size_t cap) {
     if (tags < 0 || n != 8 || static_cast<uint64_t>(tags) + 8 > L->elem || L->tag_elem < 16)
         return std::snprintf(why, cap, "ItemSequence.combinedEntityTags is not in this build's reflection"), false;
     L->tags = static_cast<uint32_t>(tags);
+    // the entry's special interaction (a plain press has none): optional
+    const int64_t sit = use::field_path(t, IS, "specialInteractionType", &n);
+    L->sit = sit >= 0 && n == 1 && static_cast<uint64_t>(sit) + 1 <= L->elem ? sit : -1;
     // the weapon's equipment tag (the ranged trigger's first tag): optional
     const int64_t eq = use::field_path(t, "keen::ItemInfo", "equipment.itemSequencesEntityTag", &n);
     L->equip_tag = eq >= 0 && n == 16 && static_cast<uint64_t>(eq) + 16 <= item.type_size ? eq : -1;
@@ -186,6 +197,7 @@ struct Entry {
     uint32_t id = 0;     // sequenceId
     Guid sequence;
     uint16_t trigger = 0, requirements = 0;
+    uint8_t sit = 0;                           // specialInteractionType (0: none, a plain press)
     bool required = false, forbidden = false;  // a requiredSkill / forbiddenSkill is set
     std::vector<Guid> tags;                    // combinedEntityTags
     // how much the entry asks of the actor: its requirement bits and skill gates
@@ -208,7 +220,8 @@ inline bool entries(const uint8_t* d, size_t n, const Layout& L, std::vector<Ent
         Guid rs, fs;
         if (!detail::rd(d, n, e + L.seq_id, &x.id) || !detail::guid(d, n, e + L.sequence, &x.sequence) ||
             !detail::rd(d, n, e + L.trigger, &x.trigger) || !detail::rd(d, n, e + L.requirements, &x.requirements) ||
-            !detail::guid(d, n, e + L.required, &rs) || !detail::guid(d, n, e + L.forbidden, &fs))
+            !detail::guid(d, n, e + L.required, &rs) || !detail::guid(d, n, e + L.forbidden, &fs) ||
+            (L.sit >= 0 && !detail::rd(d, n, e + static_cast<size_t>(L.sit), &x.sit)))
             return false;
         x.required = !rs.empty(), x.forbidden = !fs.empty();
         size_t ts = 0;
@@ -231,11 +244,14 @@ inline Guid equipment_tag(const uint8_t* d, size_t n, const Layout& L) {
     return g;
 }
 
-// The best of the entries `match` accepts: `prefer`'s trigger first (-1: none), then the least demanding, then the first.
+// The best of the entries `match` accepts: `prefer`'s trigger first (-1: none), then one without a special interaction
+// (the hand use's plain press), then the least demanding, then the first.
 template <class Match>
 inline const Entry* best(const std::vector<Entry>& es, int32_t prefer, Match match) {
     const Entry* b = nullptr;
-    auto rank = [&](const Entry& e) { return std::make_pair(prefer >= 0 && e.trigger != prefer ? 1u : 0u, e.demand()); };
+    auto rank = [&](const Entry& e) {
+        return std::make_tuple(prefer >= 0 && e.trigger != prefer ? 1u : 0u, e.sit != 0 ? 1u : 0u, e.demand());
+    };
     for (const Entry& e : es)
         if (match(e) && (!b || rank(e) < rank(*b))) b = &e;
     return b;
@@ -362,5 +378,43 @@ inline Result derive(const Layout& L, const uint8_t* used, size_t used_n, const 
     for (const Guid& g : e->tags) add(&r.tags, g);
     return r;
 }
+
+// 64-bit FNV-1a of an item's bytes, its length mixed in: how the cache below sees that an item changed since its
+// derivation. kiln.assets has no change event for a resource, and an item's sequence entries can change while a world
+// runs (a kiln.content live registry edit such as items.ability, a loaded scalar write, a new layer).
+inline uint64_t fingerprint(const uint8_t* p, size_t n) {
+    uint64_t h = 0xCBF29CE484222325ull;
+    for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 0x100000001B3ull;
+    return (h ^ static_cast<uint64_t>(n)) * 0x100000001B3ull;
+}
+
+// Derivations by (used item, ammunition, sequence, preference), each good while both items' bytes have the fingerprints
+// it was derived from. One thread (abilities.cpp: the tick thread); abilities.cpp also clears it when a server world
+// stops, as the sequences a follow-up search read are not fingerprinted.
+class Cache {
+public:
+    static constexpr size_t kMax = 4096;  // a full cache starts again
+    using Key = std::tuple<uint32_t, uint32_t, uint32_t, int32_t>;
+    // The tags derived for these bytes; null when there are none (*changed: the key was derived from other bytes).
+    const use::EntityTags* find(const Key& k, uint64_t used_fp, uint64_t ammo_fp, bool* changed = nullptr) const {
+        const auto it = map_.find(k);
+        const bool same = it != map_.end() && it->second.used_fp == used_fp && it->second.ammo_fp == ammo_fp;
+        if (changed) *changed = it != map_.end() && !same;
+        return same ? &it->second.tags : nullptr;
+    }
+    void put(const Key& k, uint64_t used_fp, uint64_t ammo_fp, const use::EntityTags& tags) {
+        if (map_.size() >= kMax && !map_.count(k)) map_.clear();
+        map_.insert_or_assign(k, Slot{used_fp, ammo_fp, tags});
+    }
+    void clear() { map_.clear(); }
+    size_t size() const { return map_.size(); }
+
+private:
+    struct Slot {
+        uint64_t used_fp = 0, ammo_fp = 0;
+        use::EntityTags tags;
+    };
+    std::map<Key, Slot> map_;
+};
 
 }  // namespace kab::tags

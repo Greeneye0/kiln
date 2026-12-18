@@ -191,6 +191,7 @@ constexpr int64_t kRetireWaitNs = 2'000'000;
 int64_t now_ns() { return 0; }
 void SwitchToThread() { std::this_thread::yield(); }
 void holds_clear() {}
+void tags_world_stopped() {}  // kiln#339 (events_test checks when on_world calls it)
 void recount_pending() {}
 
 // kiln.assets' reference of a program a mod registers (abilities.cpp declare_program_ref, INT3): what the retry tells it
