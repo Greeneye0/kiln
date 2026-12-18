@@ -17,7 +17,8 @@
 //   never called). Kiln's own question is shown before the mods' waiting ones (the player's own click). The returned
 //   request's Withdraw() takes the question away without an answer (the page that asked went away).
 //   Ready-made questions (Kiln's own words, localized): ConfirmQuestion.ResetSettings(ownerName, hidden = 0),
-//   ConfirmQuestion.DisableMod(modName), ConfirmQuestion.RemoveMod(modName); or new ConfirmQuestion(title, body, safe, act, tone).
+//   ConfirmQuestion.ClearPlacement(ownerName), ConfirmQuestion.DisableMod(modName), ConfirmQuestion.RemoveMod(modName);
+//   or new ConfirmQuestion(title, body, safe, act, tone).
 //   Example (Settings "Reset to defaults"):
 //     if (ui.ActionButton(KilnText.T(...), UiButtonKind.Secondary))
 //         ConfirmPanel.Ask(ConfirmQuestion.ResetSettings(owner.Name), reset => { if (reset) ResetOwner(owner); });
@@ -56,6 +57,14 @@ internal sealed record ConfirmQuestion(string Title, string Body, string Safe, s
         KilnText.T("shell.confirm.reset.title", ("owner", ownerName)),
         KilnText.T("shell.confirm.reset.body", ("owner", ownerName)) + (hidden > 0 ? " " + KilnText.Plural("shell.confirm.reset.hidden", hidden) : ""),
         KilnText.T("shell.confirm.reset.safe"), KilnText.T("shell.confirm.reset.act"));
+
+    /// <summary>Settings' "Clear UI placement" for a mod's form: what ui-placement.json holds for it goes (its windows and
+    /// screens), so they open at their defaults again. Destructive: the entries are gone, though a remembered window or
+    /// screen remembers its new place again as soon as it is drawn.</summary>
+    public static ConfirmQuestion ClearPlacement(string ownerName) => new(
+        KilnText.T("shell.confirm.placement.title", ("owner", ownerName)),
+        KilnText.T("shell.confirm.placement.body", ("owner", ownerName)),
+        KilnText.T("shell.confirm.placement.safe"), KilnText.T("shell.confirm.placement.act"));
 
     /// <summary>Mods: turning a mod off.</summary>
     public static ConfirmQuestion DisableMod(string modName) => new(

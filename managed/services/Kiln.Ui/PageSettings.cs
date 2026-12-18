@@ -11,8 +11,9 @@
 //    Apply button), a search box under the name (Ctrl+F, Y / Triangle) that leaves the matching ones under their own captions
 //    (the mod's own pages and notes hide while it has a term; cleared, the form is where it was, or at the match the player
 //    went to), the mod's own pages (Ui.AddConfigPage, drawn by the mod) and action rows (Ui.AddSettingsActions), Undo (the
-//    owner's last change) and Reset to defaults (asked first, with the number of settings the search hides; kept locked
-//    values, undoable) pinned under it, and the inspector beside it (SettingsInspector.cs) explaining the field focused or
+//    owner's last change), Reset to defaults (asked first, with the number of settings the search hides; kept locked
+//    values, undoable) and, for a mod Kiln remembers a window or screen of, Clear UI placement (asked first too:
+//    UiPlacements.RemoveMod) pinned under it, and the inspector beside it (SettingsInspector.cs) explaining the field focused or
 //    pointed at.
 // Back leaves the form for the directory with the owner's row focused again (the shell's focus memory). Where kiln.ui has no
 // game-look widgets (an older kiln-ui.dll) today's Settings page is drawn instead. The model is SettingsForm.cs, the sources
@@ -105,6 +106,8 @@ internal sealed partial class PageSettings : IKilnPage
     private (IReadOnlyList<SettingField>? Of, string Term, IReadOnlyList<SettingField> Fields, Dictionary<string, string>? Names) _shown = (null, "", [], null);
     private readonly SettingsSearch _search = new();
     private Action? _confirmReset;  // the reset the bar's question waits to run (null: no question)
+    // the clear-placement the bar's question waits to run (null: no question): the owner's name for its words, what to run
+    private (string Owner, Action OnYes)? _confirmPlacement;
     private readonly Dictionary<string, OwnerViewState> _ownerState = new(StringComparer.Ordinal);
     private readonly List<string> _ownerOrder = [];
     private readonly HashSet<string> _seenThisSession = new(StringComparer.Ordinal);
@@ -220,6 +223,7 @@ internal sealed partial class PageSettings : IKilnPage
         ClearTransientChoice();
         _route = "";
         _confirmReset = null;
+        _confirmPlacement = null;
         _query = "";
         _formTerm = "";
         _carried = null;
@@ -362,6 +366,7 @@ internal sealed partial class PageSettings : IKilnPage
             _form = null;
             _route = ctx.Route;
             _confirmReset = null;
+            _confirmPlacement = null;
             _lastFocus = _lastHover = null;
             ClearTransientChoice();
             _inspector.ReleasePreviews();
@@ -440,6 +445,7 @@ internal sealed partial class PageSettings : IKilnPage
         _pendingScroll = null;
         _enteringForm = false;
         _confirmReset = null;
+        _confirmPlacement = null;
         ClearTransientChoice();
         _form = null;
         _owners = null;
@@ -451,9 +457,10 @@ internal sealed partial class PageSettings : IKilnPage
 
     public bool Back(ShellPageContext ctx)
     {
-        if (_confirmReset is not null)
+        if (_confirmReset is not null || _confirmPlacement is not null)
         {
-            _confirmReset = null;  // the safe choice: keep the settings
+            _confirmReset = null;      // the safe choice: keep the settings
+            _confirmPlacement = null;  // the safe choice: keep the placement
             return true;
         }
         // where the focus is (a field, the inspector's controls) is no level of its own: Back never just moves the focus
@@ -478,6 +485,7 @@ internal sealed partial class PageSettings : IKilnPage
         {
             _carried = null;
             _confirmReset = null;
+            _confirmPlacement = null;
             if (ctx.Route.Length > 0) ctx.PopToRoot();
             return true;
         }
@@ -488,6 +496,7 @@ internal sealed partial class PageSettings : IKilnPage
         {
             ForgetOwner(id);
             _confirmReset = null;
+            _confirmPlacement = null;
             if (ctx.Route.Length > 0) ctx.PopToRoot();  // an owner that is gone (or never was): the directory, not a stale form
             return false;
         }
@@ -498,6 +507,7 @@ internal sealed partial class PageSettings : IKilnPage
             return true;
         }
         _confirmReset = null;
+        _confirmPlacement = null;
         using (ctx.Nav.BatchNavigation())
         {
             if (ctx.Route.Length > 0) ctx.PopToRoot();
@@ -1560,7 +1570,8 @@ internal sealed partial class PageSettings : IKilnPage
         return y;
     }
 
-    // The bar under the form: Undo and Reset to defaults, or the reset's question (keep is focused first).
+    // The bar under the form: Undo, Reset to defaults and (a mod's form, with something remembered for it) Clear UI
+    // placement, or the question one of them waits on (keep is focused first).
     private void Bar(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, float px, float pr, float barY)
     {
         var s = ctx.Scale;
@@ -1594,6 +1605,23 @@ internal sealed partial class PageSettings : IKilnPage
                     GameTextStyle.UiSecondary, pr - 30 * s - q.ScreenX), GameTextStyle.UiSecondary, UiToken.Warn);
             return;
         }
+        if (_confirmPlacement is { } cp)
+        {
+            if (ui.ActionButton(KilnText.T("settingspage.placement.keep"), UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, DefaultFocus = true }))
+                _confirmPlacement = null;
+            ui.SameLine(0, 10 * s);
+            if (ui.ActionButton(KilnText.T("settingspage.placement.confirm"), UiButtonKind.DestructivePlain, new UiWidgetOptions { Compact = true }))
+            {
+                _confirmPlacement = null;
+                cp.OnYes();
+            }
+            ui.SameLine(0, 18 * s);
+            var q = ui.Cursor;
+            SettingsDraw.Text(ui, t, q.ScreenX, barY + 34 * s,
+                SettingsDraw.Fit(ui, KilnText.T("settingspage.placement.ask", ("owner", cp.Owner)), GameTextStyle.UiSecondary, pr - 30 * s - q.ScreenX),
+                GameTextStyle.UiSecondary, UiToken.Sub);
+            return;
+        }
         if (ui.ActionButton(KilnText.T("settingspage.undo"), UiButtonKind.Secondary,
                 new UiWidgetOptions { Compact = true, Disabled = !_editor.History.CanUndo(owner.Id) && !_editor.HoldingAny }))
         {
@@ -1611,6 +1639,19 @@ internal sealed partial class PageSettings : IKilnPage
                 if (SettingsOwners.Source(id) is { } src) _editor.Reset(_target, id, src.Owner().Fields, ctx.NowMs);
                 _owners = null;
             }, SettingsDirectory.HiddenBy(plan, _formTerm));
+        }
+        // Clear UI placement: a mod's form only, only while Kiln remembers a window or screen of it (nothing to clear, no
+        // button — not a permanently disabled one). Never a delete straight from the click: it asks first (AskClearPlacement).
+        if (owner.Kind == SettingsOwnerKind.Mod && owner.ModId is { } mod && UiPlacements.HasEntries(mod))
+        {
+            ui.SameLine(0, 10 * s);
+            if (ui.ActionButton(KilnText.T("settingspage.placement.button"), UiButtonKind.Secondary, new UiWidgetOptions { Compact = true }))
+                AskClearPlacement(owner.Name, () =>
+                {
+                    UiPlacements.RemoveMod(mod);
+                    UiPlacements.Flush();  // written at once, as a mod's unload writes (the debounce would do it a moment later)
+                    _owners = null;
+                });
         }
         if (ConfigScreens.Waiting)
         {
@@ -1630,8 +1671,20 @@ internal sealed partial class PageSettings : IKilnPage
         _confirmReset = onYes;
     }
 
+    /// <summary>Clear UI placement asks first too (no delete path without asking — the reset's pattern; DESIGN.md: focus
+    /// starts on keeping): Kiln's confirmation in the shell (ConfirmPanel, plate 11); without one to ask in (ConfirmPanel.Ask
+    /// null: no Kiln surface, or Kiln's own questions full) the question in the form's bar, as the reset's.</summary>
+    internal void AskClearPlacement(string ownerName, Action onYes)
+    {
+        if (ConfirmPanel.Ask(ConfirmQuestion.ClearPlacement(ownerName), yes => { if (yes) onYes(); }) is not null) return;
+        _confirmPlacement = (ownerName, onYes);
+    }
+
     /// <summary>Tests: the form's bar asks the reset question (the fallback of <see cref="AskReset"/>).</summary>
     internal bool AsksResetInBar => _confirmReset is not null;
+
+    /// <summary>Tests: the form's bar asks the clear-placement question (the fallback of <see cref="AskClearPlacement"/>).</summary>
+    internal bool AsksPlacementInBar => _confirmPlacement is not null;
 }
 
 /// <summary>Drawing helpers of the Settings page: text in a token's colour, measuring, fitting and wrapping.</summary>

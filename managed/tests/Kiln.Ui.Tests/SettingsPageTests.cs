@@ -1230,7 +1230,7 @@ public sealed unsafe class BackOrderTests : IDisposable
 }
 
 /// <summary>Reset to defaults asks Kiln's confirmation in the shell (plate 11's words); the form's bar asks only where no Kiln
-/// surface is open.</summary>
+/// surface is open. Clear UI placement asks the same way (no delete path without asking).</summary>
 [Collection(UiSerial.Name)]
 public sealed class ResetAsksTests : IDisposable
 {
@@ -1277,6 +1277,35 @@ public sealed class ResetAsksTests : IDisposable
         page.AskReset("Flame Altars", () => reset++);
         Assert.True(page.AsksResetInBar);
         Assert.Equal(0, reset);
+    }
+
+    [Fact]
+    public void ClearPlacementAsksInTheShellAndRunsOnlyOnTheAction()
+    {
+        ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
+        var page = new PageSettings();
+        var cleared = 0;
+        page.AskClearPlacement("Flame Altars", () => cleared++);
+        Assert.False(page.AsksPlacementInBar);
+        Assert.Equal("Clear Flame Altars's UI placement?", ConfirmPanel.Current!.Question.Title);
+        Assert.Equal(("Keep placement", "Clear placement", ConfirmTone.Destructive),
+            (ConfirmPanel.Current.Question.Safe, ConfirmPanel.Current.Question.Act, ConfirmPanel.Current.Question.Tone));
+        ConfirmPanel.Choose(false);
+        Assert.Equal(0, cleared);
+        page.AskClearPlacement("Flame Altars", () => cleared++);
+        Assert.NotNull(ConfirmPanel.Current);  // the panel shows it (as its frame does), then the player answers
+        ConfirmPanel.Choose(true);
+        Assert.Equal(1, cleared);
+    }
+
+    [Fact]
+    public void WithoutAKilnSurfaceTheFormsBarAsksThePlacementQuestion()
+    {
+        var page = new PageSettings();
+        var cleared = 0;
+        page.AskClearPlacement("Flame Altars", () => cleared++);
+        Assert.True(page.AsksPlacementInBar);
+        Assert.Equal(0, cleared);
     }
 }
 
@@ -1395,6 +1424,8 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         ThemeNative.ResetForTests();
         WidgetsNative.ResetForTests();
         ConfirmPanel.ResetForTests();
+        UiPlacements.ResetForTests();
+        UiPlacements.Debounce = TimeSpan.FromHours(1);  // the tests flush themselves
         _ui.Frame.Number = 9000;
 
         _focusFieldId = _hoverFieldId = _lastFocusedWidgetId = null;
@@ -1479,6 +1510,7 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
     public void Dispose()
     {
         ConfirmPanel.ResetForTests();
+        UiPlacements.ResetForTests();
         KilnPaths.Root = _previousRoot;
         KilnPaths.Config = _previousConfig!;
         Backend.Current = _previous;
@@ -2014,6 +2046,42 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         DrawFrame(page, ctx, 216);
         Assert.False(page.Editor.History.CanUndo(LongMod));
         Assert.Equal(0f, _bodyScrollY, 1);
+    }
+
+    [Fact]
+    public void The_clear_placement_button_shows_only_with_entries_asks_first_and_clears_only_that_mod()
+    {
+        var (page, ctx, _, _) = OpenChestForm();
+        Frames(page, ctx, 2);
+        // nothing remembered for the mod: no button (not a disabled one)
+        Assert.DoesNotContain("Clear UI placement", DrawnButtons);
+        UiPlacements.Put(LongMod, window: true, "Spell list", new UiPlacements.Entry(0.5f, 0.5f, 300, 200));
+        UiPlacements.Put("other-mod", window: false, "Atlas", new UiPlacements.Entry(0.2f, 0.2f, 100, 100));
+        Frames(page, ctx, 1);
+        Assert.Contains("Clear UI placement", DrawnButtons);
+
+        // the click never deletes straight: Kiln's question comes first, and the safe choice keeps everything
+        ConfirmPanel.Observe(ConfirmHost.Shell, shellOpen: true);
+        _clickButton = "Clear UI placement";
+        Frames(page, ctx, 1);
+        Assert.Null(_clickButton);  // the button was drawn and clicked
+        Assert.Equal("Clear The Worst Map Mod's UI placement?", ConfirmPanel.Current!.Question.Title);
+        ConfirmPanel.Choose(false);
+        Assert.NotNull(UiPlacements.Get(LongMod, window: true, "Spell list"));
+
+        // on the action: the mod's entries go (windows and screens), the file is written at once, the other mod stays
+        _clickButton = "Clear UI placement";
+        Frames(page, ctx, 1);
+        Assert.Equal("Clear placement", ConfirmPanel.Current!.Question.Act);
+        ConfirmPanel.Choose(true);
+        Assert.Null(UiPlacements.Get(LongMod, window: true, "Spell list"));
+        Assert.NotNull(UiPlacements.Get("other-mod", window: false, "Atlas"));
+        var file = File.ReadAllText(Path.Combine(_root, "profile-a", "ui-placement.json"));
+        Assert.DoesNotContain(LongMod, file, StringComparison.Ordinal);
+        Assert.Contains("other-mod", file, StringComparison.Ordinal);
+        // and with nothing left to clear, the button is gone again
+        Frames(page, ctx, 1);
+        Assert.DoesNotContain("Clear UI placement", DrawnButtons);
     }
 
     [Fact]

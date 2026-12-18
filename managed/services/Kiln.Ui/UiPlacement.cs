@@ -471,7 +471,9 @@ internal sealed class UiPlacer
 /// <summary>ui-placement.json: the placements of remembering screens and windows, per mod and id, in the config folder
 /// beside keybinds.json. Read once (on the thread that creates the first remembering screen or window), written on a
 /// worker a moment after a change and at once when a mod unloads (a whole new file put in place, so a crash mid-write
-/// leaves the old one; a write that fails is tried again by the next flush). A file that is no JSON is kept aside as
+/// leaves the old one; a write that fails is tried again by the next flush). A mod's form in Settings can clear what Kiln
+/// remembers for it (<see cref="RemoveMod"/>, after asking; <see cref="HasEntries"/> says whether there is anything to
+/// clear). A file that is no JSON is kept aside as
 /// ui-placement.json.bad with a warning; an entry that is no placement is skipped. A file of a newer format (a newer
 /// Kiln's, a higher version) is read for what this one understands and never written over that start.</summary>
 internal static class UiPlacements
@@ -549,6 +551,45 @@ internal static class UiPlacements
         {
             LoadLocked();
             _entries[(mod, window, id)] = entry;
+            _dirty = true;
+            if (_scheduled) return;
+            _scheduled = true;
+        }
+        var wait = Debounce;
+        _ = Task.Run(async () =>
+        {
+            if (wait > TimeSpan.Zero) await Task.Delay(wait).ConfigureAwait(false);
+            Flush();
+        });
+    }
+
+    /// <summary>Whether the mod has anything remembered (a screen or a window): the Settings page shows a mod's "Clear UI
+    /// placement" button only then (nothing to clear, no button). Any thread.</summary>
+    public static bool HasEntries(string mod)
+    {
+        lock (Lock)
+        {
+            LoadLocked();
+            foreach (var (k, _) in _entries)
+                if (string.Equals(k.Mod, mod, StringComparison.Ordinal)) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Forgets every placement the mod remembers — its screens and its windows: the entries go, the file is written
+    /// a moment after (as a change's write; a caller that wants it at once calls <see cref="Flush"/>). The store reads live, so
+    /// the next appearance of a cleared screen or window is at its options' place; one that is open keeps its place and is
+    /// remembered again from there (the next frame saves what is on screen) — "remember again from now on". Any thread.</summary>
+    public static void RemoveMod(string mod)
+    {
+        lock (Lock)
+        {
+            LoadLocked();
+            List<(string Mod, bool Window, string Id)> gone = [];
+            foreach (var k in _entries.Keys)
+                if (string.Equals(k.Mod, mod, StringComparison.Ordinal)) gone.Add(k);
+            if (gone.Count == 0) return;  // nothing remembered: no write
+            foreach (var k in gone) _entries.Remove(k);
             _dirty = true;
             if (_scheduled) return;
             _scheduled = true;

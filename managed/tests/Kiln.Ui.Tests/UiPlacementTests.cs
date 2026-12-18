@@ -501,6 +501,58 @@ public sealed unsafe class UiPlacementTests : IDisposable
     }
 
     [Fact]
+    public void RemoveMod_forgets_one_mod_s_entries_and_leaves_the_other_mod_s()
+    {
+        // the Settings page's "Clear UI placement": every entry of the mod (screens and windows) goes, the file is written
+        Write("""
+        {"mods": {
+          "grimoire": {"screens": {"x": {"x": 0.1, "y": 0.5, "width": 100, "height": 100}},
+                       "windows": {"y": {"x": 0.9, "y": 0.5, "width": 100, "height": 100}}},
+          "betterspells": {"screens": {"x": {"x": 0.5, "y": 0.5, "width": 100, "height": 100}}}}}
+        """);
+        Assert.True(UiPlacements.HasEntries("grimoire"));
+        Assert.True(UiPlacements.HasEntries("betterspells"));
+        UiPlacements.RemoveMod("grimoire");
+        Assert.Null(UiPlacements.Get("grimoire", window: false, "x"));
+        Assert.Null(UiPlacements.Get("grimoire", window: true, "y"));
+        Assert.NotNull(UiPlacements.Get("betterspells", window: false, "x"));
+        Assert.False(UiPlacements.HasEntries("grimoire"));
+        Assert.False(UiPlacements.HasEntries("a-mod-that-never-saved"));
+        UiPlacements.Flush();
+        var mods = JsonNode.Parse(File.ReadAllText(PlacementFile))!["mods"]!.AsObject();
+        Assert.Equal(["betterspells"], mods.Select(p => p.Key));
+    }
+
+    [Fact]
+    public void After_RemoveMod_a_remembering_screen_opens_at_its_options_again_and_is_remembered_from_there()
+    {
+        // the store reads live: the next appearance is not pinned by what was cleared
+        Write("""{"mods": {"grimoire": {"screens": {"Grimoire": {"x": 0.25, "y": 0.5, "width": 600, "height": 400}}}}}""");
+        UiPlacements.RemoveMod("grimoire");
+        var s = Screen(new UiScreenOptions { DimBackground = false, Resizable = true, RememberPlacement = true, Position = (0.75f, 0.5f) });
+        s.Open();
+        var (pos, size) = FrameScreens();
+        Assert.Equal((1440f, 540f, Appearing, 0.5f, 0.5f), pos);  // the option's place
+        Assert.Equal((720f, 520f, Appearing), size);               // the option's size
+        // a screen that stays open keeps its place and is remembered again from there ("remember again from now on")
+        _rect = (100, 200, 600, 400);
+        FrameScreens();
+        UiPlacements.Flush();
+        Assert.NotNull(UiPlacements.Get("grimoire", window: false, "Grimoire"));
+    }
+
+    [Fact]
+    public void RemoveMod_of_a_mod_that_remembers_nothing_leaves_the_file_alone()
+    {
+        Write("""{"mods": {"betterspells": {"screens": {"x": {"x": 0.5, "y": 0.5, "width": 100, "height": 100}}}}}""");
+        UiPlacements.RemoveMod("grimoire");
+        UiPlacements.Flush();
+        var text = File.ReadAllText(PlacementFile);
+        Assert.Contains("betterspells", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("grimoire", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_missing_file_remembers_nothing_and_is_written_on_the_first_change()
     {
         Assert.False(File.Exists(PlacementFile));
