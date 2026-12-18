@@ -168,6 +168,7 @@ pub const NAMES: &[&str] = &[
     "editor_open_backups",
     "editor_storage_read",
     "editor_return_storage",
+    "editor_look_write",
     "server_list",
     "server_get",
     "server_create",

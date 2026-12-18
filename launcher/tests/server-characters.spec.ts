@@ -315,3 +315,60 @@ test("profile mod data cannot silently round an imported integer", async ({ page
   await upload(page).click();
   await expect.poll(() => file(page, starter)).toMatchObject({ revision: 2, parts: { modData: "reset" } });
 });
+
+test("appearance: the creator's tiles write names a server reads, over a capture or the player's own look", async ({ page }) => {
+  const look = (field: string) => dialog(page).locator(`.ke-look-section[data-look-field="${field}"]`);
+  const tile = (field: string, name: string | RegExp) => look(field).getByRole("button", { name, exact: typeof name === "string" });
+  await open(page);
+  await button(page, "Customize fresh").click();
+  await useRule(page, "Appearance", "Set");
+  // no capture: every part starts as the player's own, and the profile needs one name at least
+  await expect(dialog(page).getByText("Pick at least one part, or capture a character first.")).toBeVisible();
+  await expect(upload(page)).toBeDisabled();
+  await expect(tile("preset", "Player's own")).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog(page).getByRole("textbox")).toHaveCount(0);
+  await tile("preset", "Preset 07").click();
+  // the preset decides the rest now; a style whose name repeats is offered once (the server's Find takes the first)
+  await expect(tile("skin", "From the preset")).toHaveAttribute("aria-pressed", "true");
+  await expect(look("hair").getByRole("button", { name: /Pony Bun/ })).toHaveCount(1);
+  await expect(look("hair").locator(".ke-look-tile.ghost")).toHaveCount(1);
+  await look("skin").getByRole("button").nth(3).click();
+  if (process.env.KILN_LOOK_SHOTS) await dialog(page).screenshot({ path: `${process.env.KILN_LOOK_SHOTS}/appearance-profile.png` });
+  await tile("beard", "None").click();
+  await tile("hair", "08 · Mohawk Bun").click();
+  await expect(upload(page)).toBeEnabled();
+  await upload(page).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect.poll(() => file(page, starter)).toMatchObject({ parts: { appearance: { set: {
+    preset: "Preset 07", skin: "Skin 03", beard: "none", hair: "Hair: Mohawk Bun" } } } });
+  const set = ((await file(page, starter)) as { parts: { appearance: { set: Record<string, string> } } }).parts.appearance.set;
+  expect(Object.keys(set).sort()).toEqual(["beard", "hair", "preset", "skin"]);
+  // a preset tile takes the other names out; "as it is" takes one name out
+  await select(page, "Default profile").selectOption("starter-1");
+  await button(page, "Edit profile").click();
+  await dialog(page).getByRole("button", { name: "Appearance", exact: true }).click();
+  await expect(tile("preset", "Preset 07")).toHaveAttribute("aria-pressed", "true");
+  await tile("skin", "From the preset").click();
+  await tile("preset", "Preset 02").click();
+  await expect(tile("hair", "From the preset")).toHaveAttribute("aria-pressed", "true");
+  await upload(page).click();
+  await expect.poll(() => file(page, starter)).toMatchObject({ revision: 2, parts: { appearance: { set: { preset: "Preset 02" } } } });
+  const again = ((await file(page, starter)) as { parts: { appearance: { set: Record<string, string> } } }).parts.appearance.set;
+  expect(again).toEqual({ preset: "Preset 02" });
+});
+
+test("appearance over a capture keeps the captured bytes and adds only the picked names", async ({ page }) => {
+  const look = (field: string) => dialog(page).locator(`.ke-look-section[data-look-field="${field}"]`);
+  await open(page);
+  await captureLocal(page, "character0.ksd");
+  await useRule(page, "Quests", "Keep");
+  await dialog(page).getByRole("switch", { name: /I have reviewed/ }).press("Space");
+  await dialog(page).getByRole("button", { name: "Appearance", exact: true }).click();
+  // Aldric was made from Preset 01 (male): the capture shows dimly behind "As captured"
+  await expect(look("preset").getByRole("button", { name: "As captured", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(look("preset").getByRole("button", { name: "Preset 01", exact: true })).toHaveClass(/ghost/);
+  await expect(look("body").getByRole("button", { name: "Male", exact: true })).toHaveClass(/ghost/);
+  await look("body").getByRole("button", { name: "Female", exact: true }).click();
+  await upload(page).click();
+  await expect.poll(() => file(page, starter)).toMatchObject({ parts: { appearance: { set: { data: expect.any(String), body: "female" } } } });
+});
