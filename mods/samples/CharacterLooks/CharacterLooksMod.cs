@@ -5,10 +5,15 @@
 //   /look skin <#rrggbb>     a skin tint of any colour, over the game's skin colour; /look skin off ends it
 //   /look hair <#rrggbb>     a hair and beard colour of any colour; /look hair off ends it
 //   /look lock               the barber's changes to your look are undone until /look lock again
+//   /look height 1.2         your body drawn 1.2 times as tall (and wide); /look width 0.9 and /look labels 1 change one
+//                            part of it, /look size off is the game's size again
 // What to take from it: Appearance.Of and Appearance.Set read and write the look every player sees, and CharacterCatalog
 // turns names into the game's ids. A tint of any colour is not part of the look: it is a visual override (VisualSlot.Skin,
 // VisualSlot.Hair) that lasts while the mod holds it, here until the player leaves or the server stops. Every change of a
 // look comes through CharacterLookChangingEvent first, the barber's too: a handler can edit it or cancel it.
+// A body shape (CharacterBody, BodyShape) is part of the look too, kept in Kiln's look layer: Kiln clients draw it, with
+// the worn gear, held items and nameplate following; players without Kiln see the game's size. Collision, step height
+// and the camera stay the game's size for now.
 using System.Globalization;
 using Kiln;
 
@@ -22,14 +27,16 @@ public sealed class CharacterLooksMod : Mod
     public override void OnLoad() =>
         Log.Info($"character-looks: tints {(Visuals.ColorsAvailable ? "available" : $"not available ({Capabilities.Why(Visuals.ColorsCapability)})")}");
 
-    [Command("look", Description = "your look: no argument shows it; preset <name>, skin <#rrggbb|off>, hair <#rrggbb|off>, or lock")]
+    [Command("look", Description = "your look: no argument shows it; preset <name>, skin <#rrggbb|off>, hair <#rrggbb|off>, " +
+                                   "height|width|labels <factor>, size off, or lock")]
     private void Look(CommandContext c, string? what = null, [Greedy] string? value = null)
     {
         if (!c.Source.IsPlayer) throw new CommandException("/look changes the look of the player who types it");
         var me = c.Source.Player;
         // Null until the player's character is in the world (a moment after they join).
         var look = Appearance.Of(me) ?? throw new CommandException("your look can't be read yet: try again in a moment");
-        switch (what?.ToLowerInvariant())
+        var part = what?.ToLowerInvariant();
+        switch (part)
         {
             case null:
                 c.Reply(look.DisplayName);
@@ -51,13 +58,32 @@ public sealed class CharacterLooksMod : Mod
                 // game's hair colour nearest to it (CharacterCatalog.Nearest), so very bright or dark picks come out close.
                 Tint(c, me, value, VisualSlot.Hair, VisualSlot.Beard);
                 break;
+            case "height" or "width" or "labels":
+                // Any factor above 0 (Kiln sets no range: a server that wants one edits CharacterLookChangingEvent's Look).
+                // Width and labels follow the height until they are given; "off" lets them follow it again.
+                var off = part != "height" && string.Equals(value, "off", StringComparison.OrdinalIgnoreCase);
+                var factor = Factor(value);
+                if (!off && factor is null) throw new CommandException($"/look {part} <factor>, for example 1.2 (1 is the game's size)");
+                var shape = part switch
+                {
+                    "height" => look.Shape with { Height = factor!.Value },
+                    "width" => look.Shape with { Width = factor },
+                    _ => look.Shape with { Labels = factor },
+                };
+                c.Reply(CharacterBody.Set(me, shape) ? $"your size: {shape.DisplayName} (drawn on Kiln clients)" : "the change was refused");
+                break;
+            case "size":
+                if (!string.Equals(value, "off", StringComparison.OrdinalIgnoreCase)) throw new CommandException("/look size off");
+                c.Reply(CharacterBody.Reset(me) ? "the game's size again" : "the change was refused");
+                break;
             case "lock":
                 var locked = _locked.Add(me);
                 if (!locked) _locked.Remove(me);
                 c.Reply(locked ? "your look is locked: the barber's changes are undone" : "your look is unlocked");
                 break;
             default:
-                throw new CommandException("/look, /look preset <name>, /look skin <#rrggbb|off>, /look hair <#rrggbb|off> or /look lock");
+                throw new CommandException("/look, /look preset <name>, /look skin <#rrggbb|off>, /look hair <#rrggbb|off>, " +
+                                           "/look height|width|labels <factor>, /look size off or /look lock");
         }
     }
 
@@ -80,6 +106,9 @@ public sealed class CharacterLooksMod : Mod
             ? $"skin tinted {value}"
             : $"hair coloured {value} (drawn with the gradient of {CharacterCatalog.Nearest(CharacterColorKind.Hair, color)?.DisplayName})");
     }
+
+    private static float? Factor(string? text) =>
+        float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) && float.IsFinite(f) && f > 0f ? f : null;
 
     private static Color? Parse(string? text)
     {
