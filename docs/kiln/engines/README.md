@@ -653,8 +653,9 @@ Such pairs come back as `engineManaged` next to `clashes` (`foreign_clashes`, at
 gets one `clashes` line per new set (`left to greeneye: Air Time + Town Portals (ui/PortalList) (start of ...)`, its
 places by symbol or RVA, at most 16 pairs and 4,096 characters). The Mods page's **Hidden clash
 warnings** dialog lists them read-only under "Left to their engine"; the menu item counts hidden and left-to-engine pairs
-together. A mod that stops saying so (or changes engine) warns again at the next start. The check is generic: another
-engine needs only a reader for its own manifest.
+together. A mod that stops saying so warns again as soon as the launcher next reads its changed `mod.json` (no new start
+needed: the manifest is read again whenever the file changes); one that changes engine, at the next start. The check is
+generic: another engine needs only a reader for its own manifest.
 
 **Limits.** It sees the last start only, and only patches that were still in the code when kiln-core wrote the map
 (`codePatches`: after the boot, again at a world and on changes). Two mods writing the very same bytes leave one row,

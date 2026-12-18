@@ -191,7 +191,8 @@ under **Hidden clash warnings > Left to their engine**, only when every one of t
   and `"dll"` anywhere in the file) as with a JSON reader: put them at the top, outside any nested object or comment,
   once each.
 
-If either mod stops saying so, the pair warns again at the next start. To check what Kiln saw, the launcher log has a
+If either mod stops saying so, the pair warns again as soon as the launcher next reads the changed `mod.json` (no new
+start needed). To check what Kiln saw, the launcher log has a
 `clashes` line (`left to greeneye: Air Time + Town Portals (...)`) for each start with such pairs.
 
 ## When Greeneye Loader is installed too
