@@ -429,6 +429,102 @@
           "pattern": "8B 83 {build/heap.pool_count:d32} FF C0 89 83 ?? ?? 00 00 3B 83 {build/heap.peak_pools:d32} 76 06 89 83 ?? ?? 00 00 48 8B 8B {build/heap.committed:d32} 48 03 CD 48 89 8B ?? ?? 00 00 48 3B 8B {build/heap.peak_committed:d32} 76 07 48 89 8B ?? ?? 00 00 48 01 AB {build/heap.capacity:d32}"
         }
       ]
+    },
+    "build/FogJobPush": {
+      "comment": "void (VoxelWorld* world, const i32 min[3], const i32 size[3], const u64 mask[4]): queues one Shroud-removal job (a box and the 256-bit set of fog voxel ids it clears) on the fog VoxelWorld's job queue at world + fogq.jobs, a SmallVector of fogjob.size-byte jobs with 16 inline slots and no allocator (+0x20 = 0), so a 17th job before VoxelWorld::update frees a slot is dropped (grow at +0x18 fails). Its only callers are the hosted server step's base-zone Shroud lift sync (one push per BuildZoneSystem zone, no 16 cap). kiln.build observes it and keeps a job the game dropped (docs/re/build.md §19). Two codegens: 27410447/27410843 (dedups queued jobs contained in the new box) and the earlier pinned builds, client 26430625..27234833 and server 26430253..27235125 (dedups one equal box); same signature, job layout and drop.",
+      "find": [
+        {
+          "pattern": "48 8B C4 4C 89 48 20 4C 89 40 18 55 41 55 41 56 41 57 48 8D 68 A1 48 81 EC 88 00 00 00 48 89 58 08 4C 8D B1 {build/fogq.jobs:d32} 48 8B 99 ?? ?? ?? ?? 4D 8B F9"
+        },
+        {
+          "pattern": "48 8B C4 4C 89 48 20 55 53 57 41 56 41 57 48 8B EC 48 83 EC 60 48 89 70 08 45 33 D2 48 8B B1 ?? ?? ?? ?? 4D 8B F1 4D 8B F8 48 8B FA 48 8B D9"
+        }
+      ]
+    },
+    "@build/FogJobPush.queue": {
+      "comment": "FogJobPush's append: count + 1 checked against the queue's capacity (queue + fogq.capacity), the grow callback at queue + 0x18 called only when it is set (else the job is dropped), then count += 1 and the job at data + old count * 0x48 (data at queue + 0, count at queue + fogq.count). Register encodings are wildcards (r14 on 27410447/27410843, rbx before).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/FogJobPush",
+            "size": 768
+          },
+          "pattern": "?? 3B ?? {build/fogq.capacity:d8} 76 20 ?? 8B ?? 18 48 85 C0 0F 84"
+        },
+        {
+          "scope": {
+            "symbol": "build/FogJobPush",
+            "size": 768
+          },
+          "pattern": "?? 8B ?? {build/fogq.count:d8} 48 8D 41 01 ?? 89 ?? {build/fogq.count:d8} 48 8D 0C C9 ?? 8B ?? 4C 8D 0C C8 4D 85 C9 0F 84"
+        }
+      ]
+    },
+    "@build/FogJobPush.job": {
+      "comment": "FogJobPush's writes of the new job (r9): min at +0 (12 bytes), max = min + size at job + fogjob.max (12 bytes), the chunk cursor at +0x18..+0x20, and the 32-byte fog id mask at job + fogjob.mask",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/FogJobPush",
+            "size": 768
+          },
+          "pattern": "41 89 49 {build/fogjob.max:d8} 48 8B 4D ?? 48 8B 45 ?? 48 C1 E8 20 48 C1 E9 20 03 C8"
+        },
+        {
+          "scope": {
+            "symbol": "build/FogJobPush",
+            "size": 768
+          },
+          "pattern": "41 0F 11 41 {build/fogjob.mask:d8} 41 0F 11 49 38"
+        }
+      ]
+    },
+    "build/VoxelWorldUpdate": {
+      "comment": "void (VoxelWorld* world): the VoxelWorld's per-step update (the server step calls it for the solid and the fog world every 10 ms). Near its end it drains the job queue at world + fogq.jobs for 10 ms: each finished job is swapped with the last and count -= 1. kiln.build's Before hook puts jobs the queue dropped back while it has free slots (docs/re/build.md §19).",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 53 56 57 41 55 48 8D A8 28 F3 FF FF 48 81 EC B0 0D 00 00 48 8B B9 ?? ?? ?? ?? 33 D2 8B 99 ?? ?? ?? ?? 0F 57 C0"
+        }
+      ]
+    },
+    "@build/VoxelWorldUpdate.jobs": {
+      "comment": "VoxelWorldUpdate's drain (rsi = world): the job at [world + fogq.jobs] + i * fogjob.size handed to the job step, the index advanced by fogjob.size",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/VoxelWorldUpdate",
+            "size": 4352
+          },
+          "pattern": "48 8B 96 {build/fogq.jobs:d32} 4C 8B C3 48 03 D7 48 8B CE E8 ?? ?? ?? ?? 84 C0 74 ?? 48 8B 96"
+        },
+        {
+          "scope": {
+            "symbol": "build/VoxelWorldUpdate",
+            "size": 4352
+          },
+          "pattern": "49 FF C6 48 83 C7 {build/fogjob.size:d8} 4C 3B B6"
+        }
+      ]
+    },
+    "build/VoxelWorldDestroy": {
+      "comment": "void (VoxelWorld* world): tears a VoxelWorld down and frees it through its allocator; it empties the job queue first (resize to 0, then the grow callback and allocator at +0x18/+0x20 cleared). The server world's teardown calls it for the solid and the fog world. kiln.build's Before hook forgets the jobs it kept for this world (docs/re/build.md §19).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 41 56 48 83 EC 30 4C 8B B1 ?? ?? ?? ?? 48 8B D9 4D 85 F6 0F 84"
+        }
+      ]
+    },
+    "@build/VoxelWorldDestroy.jobs": {
+      "comment": "VoxelWorldDestroy's resize of the job queue at world + fogq.jobs to 0, then its callback and allocator cleared",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/VoxelWorldDestroy",
+            "size": 768
+          },
+          "pattern": "48 8D 8B {build/fogq.jobs:d32} 45 33 C0 33 D2 E8 ?? ?? ?? ?? 48 8D 8B ?? ?? ?? ?? 48 C7 83 ?? ?? ?? ?? 00 00 00 00 48 C7 83"
+        }
+      ]
     }
   },
   "constants": {
@@ -593,6 +689,24 @@
     },
     "build/heap.capacity": {
       "min_votes": 1
+    },
+    "build/fogq.jobs": {
+      "min_votes": 2
+    },
+    "build/fogq.count": {
+      "min_votes": 2
+    },
+    "build/fogq.capacity": {
+      "min_votes": 1
+    },
+    "build/fogjob.size": {
+      "min_votes": 1
+    },
+    "build/fogjob.max": {
+      "min_votes": 1
+    },
+    "build/fogjob.mask": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -715,6 +829,25 @@
         "build/heap.committed",
         "build/heap.peak_committed",
         "build/heap.capacity"
+      ]
+    },
+    "build.fog_job_overflow": {
+      "symbols": [
+        "build/FogJobPush",
+        "@build/FogJobPush.queue",
+        "@build/FogJobPush.job",
+        "build/VoxelWorldUpdate",
+        "@build/VoxelWorldUpdate.jobs",
+        "build/VoxelWorldDestroy",
+        "@build/VoxelWorldDestroy.jobs"
+      ],
+      "constants": [
+        "build/fogq.jobs",
+        "build/fogq.count",
+        "build/fogq.capacity",
+        "build/fogjob.size",
+        "build/fogjob.max",
+        "build/fogjob.mask"
       ]
     }
   }

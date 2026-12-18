@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.35, stable
+- Version: 0.1.36, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -634,6 +634,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.tlsfAddPool` | Add TLSF Pool | both | any | internal | call | `build.voxel_store_dynamic` | `build/TlsfAddPool` | - |
 | `build.tlsfFree` | Free TLSF Block | both | any | internal | call | `build.voxel_store_dynamic` | `build/TlsfFree` | - |
 | `build.allocatorGetStats` | Get Allocator Stats | both | any | internal | call | `build.voxel_store_dynamic` | `build/AllocatorGetStats` | - |
+| `build.fogJobPush` | Queue Shroud Removal Job | both | any | internal | call, observe | `build.fog_job_overflow` | `build/FogJobPush` | - |
+| `build.voxelWorldUpdate` | Update Voxel World | both | any | internal | before | `build.fog_job_overflow` | `build/VoxelWorldUpdate` | - |
+| `build.voxelWorldDestroy` | Destroy Voxel World | both | any | internal | before | `build.fog_job_overflow` | `build/VoxelWorldDestroy` | - |
 
 ## Signatures and taps
 
@@ -7476,5 +7479,35 @@ Copies the 88-byte AllocatorStats snapshot out of an Allocator instance (native/
 - Symbol: `build/AllocatorGetStats` (both, any, win64)
 - Stability: internal; capability: `build.voxel_store_dynamic`
 - Parameters: alloc: opaquePtr (rcx), outStats: opaquePtr (rdx)
+- Returns: `void`
+
+### `build.fogJobPush`
+
+Queues one Shroud-removal job (a box and the fog voxel ids it clears) on a VoxelWorld's 16-slot job queue; the game drops the job when the queue is full (native/services/build/fog_jobs.cpp).
+
+- Stable id: `0x0036026d`
+- Symbol: `build/FogJobPush` (both, any, win64)
+- Stability: internal; capability: `build.fog_job_overflow`
+- Parameters: voxelWorld: opaquePtr (rcx), boxMin: constOpaquePtr (rdx), boxSize: constOpaquePtr (r8), idMask: constOpaquePtr (r9)
+- Returns: `void`
+
+### `build.voxelWorldUpdate`
+
+Runs a VoxelWorld's per-step update, which drains its Shroud-removal job queue for 10 ms (native/services/build/fog_jobs.cpp).
+
+- Stable id: `0x0036026e`
+- Symbol: `build/VoxelWorldUpdate` (both, any, win64)
+- Stability: internal; capability: `build.fog_job_overflow`
+- Parameters: voxelWorld: opaquePtr (rcx)
+- Returns: `void`
+
+### `build.voxelWorldDestroy`
+
+Tears a VoxelWorld down and frees it, emptying its job queue first (native/services/build/fog_jobs.cpp).
+
+- Stable id: `0x0036026f`
+- Symbol: `build/VoxelWorldDestroy` (both, any, win64)
+- Stability: internal; capability: `build.fog_job_overflow`
+- Parameters: voxelWorld: opaquePtr (rcx)
 - Returns: `void`
 
