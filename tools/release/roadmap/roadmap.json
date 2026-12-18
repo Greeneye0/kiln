@@ -1,6 +1,36 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.13",
+      "date": "2026-12-18",
+      "title": "UAL cooked-model fix, repeating Doctor popup fix and #340 scrollbar flicker",
+      "summary": "Reasserts kiln-assets import hooks and loads Ultimate ASI Loader after Kiln so cooked mod models stay visible, breaks repeating Launcher Doctor clean-copy popups and Steam verify loops while remembering Play anyway per fingerprint, and fixes scrollbar flicker in in-game Settings (#340).",
+      "patch": true,
+      "features": [
+        {
+          "title": "Cooked mod models with Ultimate ASI Loader",
+          "text": "Safely reasserts kiln-assets import hooks when another DLL puts Windows' own functions back, loads Ultimate ASI Loader after Kiln by default for both [chain] and [profile] entries, and fixes the diagnostic warning when the container was never opened. Thanks to Mercelin.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Repeating Launcher Doctor clean-copy popup and Verify loop",
+          "text": "Aligns the pre-Play quick check with the full Doctor page on version-tag backup hashes, switches repeated Steam verify mismatches to tailored per-loader steps across all 11 languages, and remembers Play anyway per finding fingerprint until files change. Thanks to Oryx593.",
+          "area": "launcher",
+          "kind": "fix",
+          "gamePending": false
+        },
+        {
+          "title": "In-game Settings scrollbar flicker (#340)",
+          "text": "Reserves the scrollbar gutter when sizing Settings Details preview images and form swatch/item tile rows so small vertical overflows no longer toggle the scrollbar every frame. Thanks to Greeneye.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": false
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.12",
       "date": "2026-12-18",
       "title": "Hearth Dusk launcher refresh and >16-altar Shroud fix",
@@ -7882,38 +7912,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.13",
-      "status": "next",
-      "title": "UAL cooked-model fix, repeating Doctor popup fix and #340 scrollbar flicker",
-      "summary": "Reasserts kiln-assets import hooks and loads Ultimate ASI Loader after Kiln so cooked mod models stay visible, breaks repeating Launcher Doctor clean-copy popups and Steam verify loops while remembering Play anyway per fingerprint, and fixes scrollbar flicker in in-game Settings (#340).",
-      "patch": true,
-      "features": [
-        {
-          "title": "Cooked mod models with Ultimate ASI Loader",
-          "text": "Safely reasserts kiln-assets import hooks when another DLL puts Windows' own functions back, loads Ultimate ASI Loader after Kiln by default for both [chain] and [profile] entries, and fixes the diagnostic warning when the container was never opened. Thanks to Mercelin.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Repeating Launcher Doctor clean-copy popup and Verify loop",
-          "text": "Aligns the pre-Play quick check with the full Doctor page on version-tag backup hashes, switches repeated Steam verify mismatches to tailored per-loader steps across all 11 languages, and remembers Play anyway per finding fingerprint until files change. Thanks to Oryx593.",
-          "area": "launcher",
-          "kind": "fix",
-          "gamePending": false
-        },
-        {
-          "title": "In-game Settings scrollbar flicker (#340)",
-          "text": "Reserves the scrollbar gutter when sizing Settings Details preview images and form swatch/item tile rows so small vertical overflows no longer toggle the scrollbar every frame. Thanks to Greeneye.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": false
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "Nexus catalog back",
