@@ -314,6 +314,9 @@ mod tests {
         assert_eq!(sha256(&p).unwrap(), crate::hash::sha256_hex(b"bbbb"));
         // rewritten in place, same size, mtime set back
         let k2 = FileKey::of(&p).unwrap();
+        // the change time comes from the system clock's tick (NTFS: up to ~16 ms), so a rewrite within the tick of the last
+        // change keeps it: wait past one, or the key cannot move (a win1 run failed here, 0.2.0-dev.33.17 review)
+        std::thread::sleep(std::time::Duration::from_millis(50));
         std::fs::write(&p, b"cccc").unwrap();
         std::fs::File::options().write(true).open(&p).unwrap().set_modified(t).unwrap();
         let k3 = FileKey::of(&p).unwrap();
