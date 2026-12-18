@@ -145,11 +145,20 @@ void voxel_save_reset_plan() noexcept;    // clears per-pass plan only (keeps se
 void voxel_save_world_closed() noexcept;  // clears plan (all threads) and session compaction cache on world stop (thread-safe)
 void voxel_save_begin(const void* list, const void* zones) noexcept;
 // ---- dynamic uncapped Solid VoxelStore expansion (voxel_store_dynamic.cpp) ----
-void voxel_store_dynamic_install();  // kiln_plugin_main: hook Solid VoxelStore create/destroy/budget before any world loads
+void voxel_store_dynamic_install();  // kiln_plugin_main: hook Solid/Fog VoxelStore create/destroy/budget before any world loads
 KilnResult voxel_store_stats_snapshot(KilnBuildVoxelStoreStats* out);  // any thread
+// The Fog store whose TlsfAllocator is at alloc grows when it fills (0.2.0-dev.33.17); any thread.
+bool voxel_store_dynamic_grows_fog(void* alloc) noexcept;
 // ---- Shroud-removal jobs past the fog VoxelWorld's 16-slot queue (fog_jobs.cpp, docs/re/build.md §19) ----
 void fog_jobs_install();               // kiln_plugin_main: hook FogJobPush, VoxelWorldUpdate, VoxelWorldDestroy
 void fog_jobs_world_closed() noexcept; // world stop: forget every kept job
+// The lab debug channel (debug.cpp; tick thread): the fog world, its queue and its store, and the solid store; the
+// FogVoxelMapping table at +levels_off (the fog id levels the lift's mask is made of: +0x60 on 27410447 / 27410843,
+// docs/re/build.md §19); a lift job of one's own: a cube of `side` metres around (x, y, z) clearing the ids of levels
+// 1..max_level, pushed through the game's FogJobPush (Kiln's own observer sees it).
+void fog_debug_store();
+void fog_debug_levels(int64_t levels_off);
+void fog_debug_push(double x, double y, double z, double side, int max_level, int64_t levels_off);
 void terrain_budget_reset();
 bool terrain_budget_reserve(uint32_t read, uint32_t write);
 void terrain_budget_charge(double ms);

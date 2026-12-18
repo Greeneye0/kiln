@@ -397,6 +397,11 @@ int main() {
         CHECK(raised.size() == 1 && raised[0].find("up to 20 Flame Altars (from Flame level 3)") != std::string::npos &&
                   raised[0].find("limits.maxAltars 16, the game's own") != std::string::npos && raised[0].find("raise limits.maxAltars too") != std::string::npos,
               "a table above the game's 16 without the cap raised is said: " + (raised.empty() ? std::string("(none)") : raised[0]));
+        // KR-TC92: a mod that answers the altar check itself (More Flame Altars' limits/AltarLimit hook) hooks after this
+        // note; it must not claim flatly that those levels allow 16
+        CHECK(raised.size() == 1 && raised[0].find("Unless a mod answers that check itself (a hook on limits/AltarLimit") != std::string::npos &&
+                  raised[0].find("): those levels allow") == std::string::npos,
+              "the note leaves room for a mod's own altar check: " + (raised.empty() ? std::string("(none)") : raised[0]));
         CHECK(lm::altar_notes({table({1, 2, 4, 20, 20}), cap(20)}, 16).empty(), "both raised: nothing to say");
         CHECK(lm::altar_notes({table({1, 2, 4, 16, 16})}, 16).empty(), "a table at the game's 16: nothing to say");
         const auto lowered = lm::altar_notes({table({1, 2, 8}), cap(4)}, 16);

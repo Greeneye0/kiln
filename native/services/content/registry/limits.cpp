@@ -240,10 +240,13 @@ std::vector<std::string> altar_notes(const std::vector<stage::BootOutcome>& outc
         if (n > most) most = n, from = level;
     }
     if (most <= cap) return {};
+    // A mod may answer the altar check itself (a hook on limits/AltarLimit, as More Flame Altars does): this runs at the
+    // registry stage, before mods load and hook, so the note cannot know and says "unless" (KR-TC92: it read as wrong).
     const std::string c = std::to_string(cap);
     return {"registry: balance.altarsPerFlameLevel gives up to " + std::to_string(most) + " Flame Altars (from Flame level " + std::to_string(from) +
             "), above the " + c + " the game's altar check allows at any level (limits.maxAltars " + c +
-            (raised ? "" : ", the game's own") + "): those levels allow " + c + ". The two are apart on purpose (more than the game's " +
+            (raised ? "" : ", the game's own") + "). Unless a mod answers that check itself (a hook on limits/AltarLimit: kiln.log's \"hooks: "
+            "... limits/AltarLimit\" line names it), those levels allow " + c + ". The two are apart on purpose (more than the game's " +
             std::to_string(game_cap > 0 ? game_cap : cap) + " is its own choice): raise limits.maxAltars too to allow more"};
 }
 

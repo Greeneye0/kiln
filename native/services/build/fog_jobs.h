@@ -319,4 +319,106 @@ private:
     size_t max_;
 };
 
+// ---- The fog VoxelWorld's store (0.2.0-dev.33.17, KR-TC92; docs/re/build.md §19) ----
+// The jobs clear fog by writing into the fog VoxelWorld's store ([fog world + build/world.store] + build/vstore.alloc): a
+// 20 MiB TLSF arena the 33.10 expansion left at its stock size. A write it cannot hold is dropped without a word
+// (VoxelStore::insert, docs/re/build.md §17). Since 33.17 the expansion grows it too (unless "fogStoreDynamic" is off,
+// or the store was not one it could take over); the 90% warning is for an arena that cannot grow. kiln.build reads the
+// arena's AllocatorStats (build/AllocatorGetStats) and says how full it is, and how many jobs the lift had: after a
+// lift's jobs drain (the world load's push-all, with the arena's peak), once a minute while they run (when the numbers
+// moved), and a warning once per fog world past 90% and once when an allocation went to the game's fallback heap (only
+// allocations that may fall back do: an insert's allocation may not, so a write the full arena refused is not counted
+// anywhere). The watch rides the fog queue fix's hooks, so "fogJobOverflow": false switches it off too.
+
+// What AllocatorGetStats says of the arena, in bytes.
+struct StoreUse {
+    uint64_t used = 0, peak = 0, capacity = 0, fallback = 0;
+    uint32_t allocations = 0, fallback_allocations = 0;
+    bool grows = false;  // Kiln grows this arena when it fills (voxel_store_dynamic, "fogStoreDynamic"): no 90% warning
+
+    // Whole percent of the capacity in use, rounded down; 0 while the capacity is unknown.
+    uint32_t percent() const noexcept {
+        if (!capacity) return 0;
+        const long double p = static_cast<long double>(used) * 100.0L / static_cast<long double>(capacity);
+        return p >= 999.0L ? 999u : static_cast<uint32_t>(p);
+    }
+    // At least 90% of the capacity in use.
+    bool high() const noexcept { return capacity && used >= capacity - capacity / 10; }
+    bool operator==(const StoreUse&) const = default;
+};
+
+// What one look at the arena asks the caller to say.
+struct StoreSay {
+    enum class Line : uint8_t { None, Drained, Running };
+    Line line = Line::None;     // an info line: the jobs drained, or still run
+    uint64_t jobs = 0;          // with a line: jobs the game pushed in this lift so far
+    bool quiet = false;         // with a line: past kLinesLogged in this process, say it at debug level
+    bool warn_high = false;     // the first look at 90% or more for this fog world
+    bool warn_fallback = false; // the first look with allocations in the game's fallback heap for this fog world
+};
+
+// When to look at the arena and what to say. One fog world's update thread drives it (StoreWatch is not locked).
+// pushed: the game's Shroud lift jobs so far in this process (a running count; Kiln's own re-queues are not in it). A
+// lift is the jobs from the first push after an idle look to the next idle look: the world load's push-all, an altar
+// placed or grown, a zone change a mod makes. Its line says how many jobs it had, so a change that lifts nothing shows
+// as no line at all.
+class StoreWatch {
+public:
+    static constexpr uint64_t kLookMs = 1000;      // while jobs run: a look a second at most (the 90% warning)
+    static constexpr uint64_t kRunningMs = 60000;  // while jobs run: an info line a minute at most
+    static constexpr uint32_t kLinesLogged = 64;   // info lines a process; later ones at debug level
+
+    // Should the caller look at the arena in this update? busy: the world has jobs queued or kept.
+    bool due(bool busy, uint64_t now_ms, uint64_t pushed) const noexcept {
+        return busy != busy_ || pushed != pushed_ || (busy && now_ms - last_look_ms_ >= kLookMs);
+    }
+
+    // The look due() asked for: what to say.
+    StoreSay see(bool busy, uint64_t now_ms, const StoreUse& u, uint64_t pushed) noexcept {
+        StoreSay s;
+        const bool started = !busy_ && (busy || pushed != pushed_);  // pushes since the last (idle) look
+        if (started) lift_from_ = pushed_;
+        if (busy && !busy_) {
+            last_line_ms_ = now_ms;  // the first running line comes a minute into the jobs
+            said_ = u;
+        } else if (busy && now_ms - last_line_ms_ >= kRunningMs) {
+            last_line_ms_ = now_ms;
+            if (!(u == said_)) s.line = StoreSay::Line::Running;  // jobs that wait for terrain move nothing: no line
+        } else if (!busy && (busy_ || started)) {
+            s.line = StoreSay::Line::Drained;  // also a lift whose jobs all ran between two looks
+        }
+        if (s.line != StoreSay::Line::None) {
+            said_ = u;
+            s.jobs = pushed - lift_from_;
+            s.quiet = lines_ >= kLinesLogged;
+            if (!s.quiet) ++lines_;
+        }
+        if (u.high() && !u.grows && !warned_high_) warned_high_ = s.warn_high = true;
+        if ((u.fallback_allocations || u.fallback) && !warned_fallback_) warned_fallback_ = s.warn_fallback = true;
+        busy_ = busy;
+        pushed_ = pushed;
+        last_look_ms_ = now_ms;
+        return s;
+    }
+
+    // The fog world is gone (destroyed, or the server world stopped): the next one starts idle, with its own warnings.
+    // The push count runs on (the new world's first pushes may already be in it).
+    void forget() noexcept {
+        busy_ = false;
+        said_ = {};
+        warned_high_ = warned_fallback_ = false;
+        lift_from_ = pushed_;
+    }
+
+    bool busy() const noexcept { return busy_; }
+
+private:
+    bool busy_ = false;
+    uint64_t last_look_ms_ = 0, last_line_ms_ = 0;
+    uint64_t pushed_ = 0, lift_from_ = 0;
+    StoreUse said_{};
+    uint32_t lines_ = 0;
+    bool warned_high_ = false, warned_fallback_ = false;
+};
+
 }  // namespace kb::fogjobs
