@@ -842,6 +842,15 @@
       "graves": "Tumbas",
       "aPlayer": "Un jugador",
       "noDeaths": "No hay muertes registradas.",
+      "showGraves": "Mostrar tumbas en el mapa",
+      "clearGraves": "Borrar tumbas",
+      "clearGravesTitle": "¿Borrar las tumbas?",
+      "clearGravesBody": {
+        "one": "Esto quita {count} tumba del mapa de este servidor. Las lápidas del juego no se tocan. No se puede deshacer. Los puntos de ruta y el resto del historial se quedan, y las muertes nuevas se siguen mostrando.",
+        "other": "Esto quita {count} tumbas del mapa de este servidor. Las lápidas del juego no se tocan. No se puede deshacer. Los puntos de ruta y el resto del historial se quedan, y las muertes nuevas se siguen mostrando."
+      },
+      "gravesCleared": "Tumbas borradas",
+      "gravesClearedNone": "No hay tumbas nuevas desde que se borraron.",
       "livingEnemies": "Enemigos vivos",
       "off": "desactivado",
       "showEnemies": "Mostrar enemigos a menos de 80 m de cada jugador (consulta al servidor cada 5 s)",

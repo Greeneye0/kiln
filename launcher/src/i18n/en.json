@@ -997,6 +997,15 @@
       "graves": "Graves",
       "aPlayer": "A player",
       "noDeaths": "No deaths recorded.",
+      "showGraves": "Show graves on the map",
+      "clearGraves": "Clear graves",
+      "clearGravesTitle": "Clear the graves?",
+      "clearGravesBody": {
+        "one": "This removes {count} grave from this server's map. Tombstones in the game are not touched. You can't undo this. Waypoints and the rest of the history stay, and new deaths still show.",
+        "other": "This removes {count} graves from this server's map. Tombstones in the game are not touched. You can't undo this. Waypoints and the rest of the history stay, and new deaths still show."
+      },
+      "gravesCleared": "Graves cleared",
+      "gravesClearedNone": "No new graves since they were cleared.",
       "livingEnemies": "Living enemies",
       "off": "off",
       "showEnemies": "Show enemies within 80 m of each player (asks the server every 5 s)",

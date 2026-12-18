@@ -839,6 +839,15 @@
       "graves": "墓碑",
       "aPlayer": "一位玩家",
       "noDeaths": "没有死亡记录。",
+      "showGraves": "在地图上显示墓碑",
+      "clearGraves": "清除墓碑",
+      "clearGravesTitle": "要清除墓碑吗？",
+      "clearGravesBody": {
+        "one": "将从此服务器的地图上移除 {count} 个墓碑。游戏中的墓碑及其中的物品不受影响。此操作无法撤销。路标和其他历史记录会保留，新的死亡仍会显示。",
+        "other": "将从此服务器的地图上移除 {count} 个墓碑。游戏中的墓碑及其中的物品不受影响。此操作无法撤销。路标和其他历史记录会保留，新的死亡仍会显示。"
+      },
+      "gravesCleared": "已清除墓碑",
+      "gravesClearedNone": "清除后没有新的墓碑。",
       "livingEnemies": "存活的敌人",
       "off": "关",
       "showEnemies": "显示每位玩家周围 80 米内的敌人（每 5 秒向服务器查询一次）",
