@@ -16,8 +16,8 @@ import { toKilnError } from "../../api/commands";
 import { copyText } from "./ServerFolder";
 import {
   MIN_PASSWORD, PRESETS, ROLES, auditArgsText, auditNewestFirst, can, ck, controlCall, controlProblem, controlDownload, controlModsAddLibrary, controlSetPassword, controlTask, controlUploadOp, controlUserAdd,
-  fullRetrying, generatePassword, isFull, isLocked, modOrder, settingsChanges, tokenNameOk, userNameOk, whenFull, whyKey,
-  type ControlRole, type HostAudit, type HostBackup, type HostMod, type HostRemoved, type HostSettings, type HostStatus, type HostTask, type HostToken, type HostUser,
+  fullRetrying, generatePassword, hostBackups, hostMods, hostRemoved, isFull, isLocked, modOrder, settingsChanges, tokenNameOk, userNameOk, whenFull, whyKey,
+  type ControlRole, type HostAudit, type HostBackup, type HostMod, type HostSettings, type HostStatus, type HostTask, type HostToken, type HostUser,
 } from "./controlApi";
 
 /** A command's failure with the plain words first (no answer, the port's wait, busy, a clash, signed out), then the
@@ -112,8 +112,8 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
   const t = useT();
   const qc = useQueryClient();
   const may = can(status.control.role);
-  const mods = useQuery({ queryKey: ck.mods(id), queryFn: () => controlCall<HostMod[]>(id, "host.mods"), ...whenFull });
-  const removed = useQuery({ queryKey: ck.removed(id), queryFn: () => controlCall<HostRemoved[]>(id, "host.mods_removed"), ...whenFull, enabled: may.operate });
+  const mods = useQuery({ queryKey: ck.mods(id), queryFn: () => hostMods(id), ...whenFull });
+  const removed = useQuery({ queryKey: ck.removed(id), queryFn: () => hostRemoved(id), ...whenFull, enabled: may.operate });
   const [busy, setBusy] = useState<string | null>(null);
   const [removing, setRemoving] = useState<HostMod | null>(null);
   const [library, setLibrary] = useState(false);
@@ -200,7 +200,7 @@ export function BackupsCard({ id, name, status }: { id: string; name: string; st
   const t = useT();
   const qc = useQueryClient();
   const may = can(status.control.role);
-  const q = useQuery({ queryKey: ck.backups(id), queryFn: () => controlCall<HostBackup[]>(id, "host.backups"), ...whenFull });
+  const q = useQuery({ queryKey: ck.backups(id), queryFn: () => hostBackups(id), ...whenFull });
   const [busy, setBusy] = useState<string | null>(null);
   const [restore, setRestore] = useState<HostBackup | null>(null);
   const [drop, setDrop] = useState<HostBackup | null>(null);

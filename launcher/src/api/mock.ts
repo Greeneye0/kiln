@@ -2011,7 +2011,8 @@ const controlRun = (id: string, c: ControlMockServer, op: string, args: Record<s
         : ["[Session] world 'Island B' loaded", "[Session] player joined", "[Session] player joined"];
       return { file, lines, size: lines.join("\n").length };
     }
-    case "host.mods": return c.mods.map((m) => ({ ...m }));
+    // list ops answer objects, as the port does (control::server::host): {mods}, {removed}, {backups}
+    case "host.mods": return { mods: c.mods.map((m) => ({ ...m })) };
     case "host.mods_remove": {
       const m = mod();
       if (!m.changeable) reject("refused", `${S(m.name)} belongs to the host (${S(m.origin)}): it cannot be removed here.`, { portCode: "refused", why: m.why ?? m.origin });
@@ -2020,7 +2021,7 @@ const controlRun = (id: string, c: ControlMockServer, op: string, args: Record<s
       return { ok: true, changed: true, restart: true };
     }
     case "host.mods_set_enabled": { const m = mod(); m.enabled = !!args.on; return { ok: true, changed: true, restart: true }; }
-    case "host.mods_removed": return c.removed.map((r) => ({ ...r }));
+    case "host.mods_removed": return { removed: c.removed.map((r) => ({ ...r })) };
     case "host.mods_put_back": {
       const r = c.removed.find((x) => x.name === args.name) ?? reject("not_found", `Nothing named ${S(args.name)} to put back.`);
       c.removed = c.removed.filter((x) => x !== r);
@@ -2034,7 +2035,7 @@ const controlRun = (id: string, c: ControlMockServer, op: string, args: Record<s
       c.settings[path] = args.value;
       return { ok: true };
     }
-    case "host.backups": return c.backups.map((b) => ({ ...b }));
+    case "host.backups": return { backups: c.backups.map((b) => ({ ...b })) };
     case "host.backup_delete": c.backups = c.backups.filter((b) => b.name !== args.name); return { ok: true };
     // the daemon's own answers are wrapped (control::server::core_op)
     case "host.users": return { users: c.users.map((u) => ({ ...u })) };
