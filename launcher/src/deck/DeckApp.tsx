@@ -8,7 +8,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "re
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAppInfo, useBackendEvents, useDistribution, useNexusEnabled } from "../api/hooks";
+import { useAppInfo, useBackendEvents, useDistribution, useNexusEnabled, useWindowActive } from "../api/hooks";
 import type { UpdateStatus } from "../api/commands";
 import { useTaskFeed, Lockup, Mark, stopMotion } from "../ui";
 import { useAutoDetect } from "../shell/firstRun";
@@ -20,6 +20,8 @@ import { startWords } from "../shell/startProgress";
 import { QuitDialog } from "./dialogs";
 import { DeckFire, deckFire, wakeDeckFire } from "./Fire";
 import { focusable, focusFirst, move } from "./focus";
+import { createFocusRing, KEEP_FOCUS_OBSERVE, ringMode, type FocusRing } from "./focusRing";
+import { flashGlyph, inactive, pillPlace, pressButton, pressDown, refuse, slideFor, tabSlide, type Held, type SlideAsk } from "./deckMotion";
 import { Glyph, useGlyphStyle } from "./glyphs";
 import { isDir, nativeReaderOff, nativeReaderOn, useDeckInput, usePads, type Press } from "./input";
 import { topLayer, useInertBelowTop, useLayers, type DeckAction } from "./layers";
@@ -151,7 +153,8 @@ function useKeepFocus(root: React.RefObject<HTMLDivElement | null>) {
       const a = document.activeElement;
       if (!a || a === document.body || !a.isConnected) schedule();
     });
-    if (root.current) mo.observe(root.current, { childList: true, subtree: true });
+    // nodes only: the running game's clock (ElapsedClock) changes its text in place, characterData, and schedules nothing
+    if (root.current) mo.observe(root.current, KEEP_FOCUS_OBSERVE);
     document.addEventListener("focusout", onOut);
     window.addEventListener("focus", schedule);
     schedule();
@@ -162,6 +165,19 @@ function useKeepFocus(root: React.RefObject<HTMLDivElement | null>) {
       window.removeEventListener("focus", schedule);
     };
   }, [root, stackLen, pathname]);
+}
+
+/** Hearth Dusk's traveling focus ring (focusRing.ts) while `on`: the ring element `ring` follows the focus inside
+ *  `root`; a new route makes it appear in place rather than travel from the last screen. */
+function useFocusRing(root: React.RefObject<HTMLDivElement | null>, ring: React.RefObject<HTMLDivElement | null>, on: boolean, path: string) {
+  const ctl = useRef<FocusRing | null>(null);
+  useEffect(() => {
+    if (!on || !root.current || !ring.current) return;
+    const r = createFocusRing(root.current, ring.current);
+    ctl.current = r;
+    return () => { r.dispose(); ctl.current = null; };
+  }, [on, root, ring]);
+  useEffect(() => { ctl.current?.routeChanged(); }, [path]);
 }
 
 /** The focused control's word for A ("Play", "Turn off"), or null when nothing is focused. */
@@ -244,13 +260,25 @@ export default function DeckApp() {
   if (asked.current?.tab === tab) asked.current = null;
   const routeTab = TABS.find((x) => x.to === normPath(loc.pathname)) ?? tabs[Math.max(0, tab)] ?? TABS[0];
   useEffect(() => { document.title = t("deck.app.docTitle", { tab: tabLabel(routeTab, newLook) }); }, [routeTab, newLook, t]);
+  // (33.12 Round 3) L1/R1 slide the next screen in from the side of the shoulder pressed (deckMotion.ts slideFor): the
+  // slide lasts while that screen is up, and any other way there (B, the Start menu) gets none
+  const slideAsk = useRef<SlideAsk | null>(null);
+  const slid = slideFor(slideAsk.current, normPath(loc.pathname));
+  slideAsk.current = slid.ask;
 
-  const goTab = (i: number) => { if (i >= 0 && i < tabs.length && (i !== tabRef.current || normPath(pathRef.current) !== tabs[i].to)) nav(tabs[i].to); };
+  const goTab = (i: number) => {
+    if (i >= 0 && i < tabs.length && (i !== tabRef.current || normPath(pathRef.current) !== tabs[i].to)) {
+      const slide = tabSlide(tabRef.current, i);
+      slideAsk.current = slide ? { from: normPath(pathRef.current), to: tabs[i].to, slide } : null;
+      nav(tabs[i].to);
+    }
+  };
   const stepTab = (d: number) => {
     const from = asked.current && performance.now() - asked.current.at < 1500 ? asked.current.tab : tabRef.current;
     const i = from < 0 ? (d > 0 ? 0 : tabs.length - 1) : from + d;
     if (i < 0 || i >= tabs.length) return;
     asked.current = { tab: i, at: performance.now() };
+    slideAsk.current = { from: normPath(pathRef.current), to: tabs[i].to, slide: d > 0 ? "next" : "prev" };
     nav(tabs[i].to);
   };
   const back = () => {
@@ -262,10 +290,29 @@ export default function DeckApp() {
       nav(newLookRef.current && (p === "/deck/add" || p === "/deck/catalog") ? "/deck/mods" : "/deck");
     }
   };
+  // (33.12 Round 3) A / X / Y feel pressed: the control sinks while the button is down and its hint glyph flashes; an
+  // action that is off shakes the control and dims its glyph (deckMotion.ts)
+  const held = useRef<Partial<Record<Press["button"], Held>>>({});
+  const letGo = (b: Press["button"]) => { held.current[b]?.release(); delete held.current[b]; };
+  const feel = (b: Press["button"], el: HTMLElement | null) => {
+    letGo(b);
+    const h = pressDown(el);
+    if (h) held.current[b] = h;
+    flashGlyph(root.current, b);
+  };
+  const focusedIn = (): HTMLElement | null => {
+    const a = document.activeElement;
+    return a instanceof HTMLElement && a !== root.current && !!root.current?.contains(a) && !a.closest("[data-deck-skip]") ? a : null;
+  };
   const runAction = (b: Press["button"]): boolean => {
     const act = topLayer()?.actions.find((a) => a.button === b);
     if (!act) return false;
-    if (!act.disabled) act.run();
+    if (act.disabled) {
+      refuse(focusedIn() ?? root.current?.querySelector<HTMLElement>(`.deck-hints [data-hint="${b}"]`), root.current, b);
+      return true;
+    }
+    if (pressButton(b)) feel(b, focusedIn());
+    act.run();
     return true;
   };
 
@@ -274,6 +321,7 @@ export default function DeckApp() {
     const scope = top?.el.current ?? root.current;
     if (!scope) return;
     if (!p.pressed) {
+      if (pressButton(p.button)) letGo(p.button);
       if (p.button === "a" && holding.current) { holding.current.dispatchEvent(new CustomEvent("deck-hold", { detail: false })); holding.current = null; }
       return;
     }
@@ -283,7 +331,11 @@ export default function DeckApp() {
       case "a": {
         const el = document.activeElement as HTMLElement | null;
         if (!el || !scope.contains(el) || el === scope || !focusable(el)) { focusFirst(scope); return; }
-        if (el.hasAttribute("data-deck-hold")) { holding.current = el; el.dispatchEvent(new CustomEvent("deck-hold", { detail: true })); return; }
+        // parked (aria-disabled: Play while the game starts, a profile that cannot load mid-game): it shakes; its own
+        // click still runs (some say why they wait)
+        if (inactive(el)) { refuse(el, root.current, "a"); el.click(); return; }
+        if (el.hasAttribute("data-deck-hold")) { feel("a", el); holding.current = el; el.dispatchEvent(new CustomEvent("deck-hold", { detail: true })); return; }
+        feel("a", el);
         el.click();
         return;
       }
@@ -297,6 +349,13 @@ export default function DeckApp() {
 
   const ctl = usePlayControlSource();
   const [flat] = useState(flatDrawing);
+  const render = info.data?.render?.mode === "software" ? "software" : flat ? "flat" : undefined;
+  // nothing decorative moves while the window is in the background (deck.css guards, focusRing.ts deckMotionAllowed)
+  const windowActive = useWindowActive((s) => s.active);
+  // Hearth Dusk's traveling focus ring; software/flat drawing keeps the plain outline and has no ring element
+  const ringOn = ringMode(newLook, render) === "ring";
+  const ringRef = useRef<HTMLDivElement>(null);
+  useFocusRing(root, ringRef, ringOn, normPath(loc.pathname));
   const lastScrollAt = useRef(0);
   useDeckInput({
     press,
@@ -314,11 +373,12 @@ export default function DeckApp() {
 
   return (
     <PlayControlProvider value={ctl}>
-    <div ref={root} className="deck" data-deck-root="" data-look={newLook ? "new" : undefined} data-render={info.data?.render?.mode === "software" ? "software" : flat ? "flat" : undefined} data-game-active={gameActive ? "1" : undefined}>
+    <div ref={root} className="deck" data-deck-root="" data-look={newLook ? "new" : undefined} data-render={render} data-game-active={gameActive ? "1" : undefined}
+      data-window-blurred={windowActive ? undefined : "1"} data-focus-ring={ringOn ? "" : undefined}>
       {fireNow && <DeckFire root={root} key="fire" enabled />}
       <div className="deck-glow" aria-hidden />
       <TopBar tab={tab} tabs={tabs} goTab={goTab} stepTab={stepTab} newLook={newLook} />
-      <main className="deck-main">
+      <main className="deck-main" data-slide={newLook && slid.slide ? slid.slide : undefined}>
         <Routes>
           <Route index element={<Home />} />
           <Route path="mods" element={<Mods />} />
@@ -342,6 +402,7 @@ export default function DeckApp() {
       <DeckMcpConfirmHost />
       <DeckToaster />
       <DeckDataFolderNotice />
+      {ringOn && <div ref={ringRef} className="deck-focus-ring" aria-hidden />}
     </div>
     </PlayControlProvider>
   );
@@ -361,27 +422,46 @@ function TopBar({ tab, tabs, goTab, stepTab, newLook }: { tab: number; tabs: rea
   deckFire.game = ctl.running && !ctl.starting;
   deckFire.heat = !ctl.game ? "unlit" : v.phase === "updating" ? "low" : ctl.starting ? "flare" : ctl.running ? (v.word === "safeIdle" ? "low" : "embers") : "idle";
   useEffect(() => wakeDeckFire());
-  // the gold diamond slides under the current tab (both Classic and New Look capsule)
+  // the gold diamond slides under the current tab (both Classic and New Look capsule); in Hearth Dusk the capsule's pill
+  // slides behind it too (33.12 Round 3: deck.css .deck-tab-pill, 260 ms). Only a tab change travels: the first layout,
+  // a resize, the fonts arriving, a badge widening a tab and coming back from no tab jump (data-snap).
   const nav = useRef<HTMLElement>(null);
+  const placed = useRef<string | null>(null);
+  const placedTab = useRef<number | null>(null);
   useLayoutEffect(() => {
-    const place = () => {
-      const b = nav.current?.querySelector<HTMLElement>(".deck-tab.on");
-      if (b && nav.current && nav.current.scrollWidth > nav.current.clientWidth) {
-        b.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const moved = placedTab.current !== null && placedTab.current >= 0 && placedTab.current !== tab;
+    placedTab.current = tab;
+    const place = (travel: boolean) => {
+      const n = nav.current;
+      if (!n) return;
+      const b = n.querySelector<HTMLElement>(".deck-tab.on");
+      if (b && n.scrollWidth > n.clientWidth) b.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const p = b ? pillPlace({ left: n.getBoundingClientRect().left, clientLeft: n.clientLeft, scrollLeft: n.scrollLeft }, b.getBoundingClientRect()) : null;
+      const key = p ? `${p.x.toFixed(1)}:${p.w.toFixed(1)}` : "off";
+      if (key === placed.current) return;
+      const snap = !travel || placed.current === null || placed.current === "off";
+      placed.current = key;
+      if (snap) n.setAttribute("data-snap", "");
+      n.style.setProperty("--dx", p ? `${p.dx.toFixed(1)}px` : "-40px");
+      if (p) {
+        n.style.setProperty("--px", `${p.x.toFixed(1)}px`);
+        n.style.setProperty("--pw", `${p.w.toFixed(1)}px`);
       }
-      if (b && nav.current) {
-        const nr = nav.current.getBoundingClientRect();
-        const br = b.getBoundingClientRect();
-        const dx = br.left - nr.left + nav.current.scrollLeft + br.width / 2;
-        nav.current.style.setProperty("--dx", `${dx.toFixed(1)}px`);
-      } else {
-        nav.current?.style.setProperty("--dx", "-40px");
+      n.setAttribute("data-pill", p ? "on" : "off");
+      if (snap) {
+        void n.offsetWidth; // the jump lands before the transition comes back
+        n.removeAttribute("data-snap");
       }
     };
-    place();
-    window.addEventListener("resize", place);
-    document.fonts?.ready.then(place).catch(() => {});
-    return () => window.removeEventListener("resize", place);
+    place(moved);
+    // after every resize listener (useScale sets the root font in its own) and whenever the strip's size changes
+    let timer = 0;
+    const onResize = () => { clearTimeout(timer); timer = window.setTimeout(() => place(false), 0); };
+    window.addEventListener("resize", onResize);
+    const ro = typeof ResizeObserver === "function" && nav.current ? new ResizeObserver(() => place(false)) : null;
+    if (ro && nav.current) ro.observe(nav.current);
+    document.fonts?.ready.then(() => place(false)).catch(() => {});
+    return () => { clearTimeout(timer); window.removeEventListener("resize", onResize); ro?.disconnect(); };
   }, [tab, tabs, newLook]);
   const showState = !newLook || ctl.starting || ctl.running || tone === "warn";
   return (
@@ -392,6 +472,7 @@ function TopBar({ tab, tabs, goTab, stepTab, newLook }: { tab: number; tabs: rea
       <div className="deck-tabs-shell" data-deck-skip="">
         <button type="button" tabIndex={-1} className="deck-tab-glyph" aria-label={t("deck.app.previousTab")} onClick={() => stepTab(-1)}><Glyph button="lb" style={style} size={1.6} /></button>
         <nav ref={nav} className="deck-tabs" aria-label={t("deck.app.tabsAria")}>
+          {newLook && <span className="deck-tab-pill" aria-hidden />}
           {tabs.map((x, i) => (
             <button key={x.to} type="button" tabIndex={-1} className={"deck-tab" + (i === tab ? " on" : "")} aria-current={i === tab ? "page" : undefined} onClick={() => goTab(i)}>{tabLabel(x, newLook)}{x.to === "/deck/community" && <NavCount />}</button>
           ))}
