@@ -8,6 +8,7 @@ use kiln_manage::bundle::{self, RuntimeBundle};
 use kiln_manage::game::{GameInstall, GameKind};
 use kiln_manage::install::{self, InstallOptions, InstallReceipt, InstallState};
 use kiln_manage::manifest::RunSide;
+use kiln_manage::paths::DataDirs;
 use kiln_manage::pe::{self, ProxyClass};
 use kiln_manage::task::Progress;
 use kiln_manage::{Error, ErrorCode};
@@ -195,6 +196,39 @@ pub(crate) fn check_applied(g: &GameInstall, version: &str, receipt: &InstallRec
     Ok(())
 }
 
+/// How long Install, Roll back and Uninstall wait for the game's lock (a start with mods or a cook holds it): as a cook
+/// waits for it (`kiln_manage::cook::cook_due`).
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// The refusal while the game was started through Kiln within `cook::AFTER_START` (KR-4CX3).
+pub(crate) const JUST_STARTED: &str =
+    "The game was just started and may still be loading Kiln's files. Close it if it is running, wait two minutes, then try again.";
+
+/// KR-4CX3: Install, Roll back and Uninstall refuse the game as the cook does (`kiln_manage::cook::cook_due`): while it
+/// runs, when the process list cannot be read (`state::refuse_running` fails closed), and within `cook::AFTER_START`
+/// of a start through Kiln (Steam may still be starting it). Looked at again under the game's lock
+/// (`kiln_manage::state::lock_game`): a start with mods holds it until Steam was asked and writes its last start
+/// meanwhile, so a start that was underway is seen. The lock is let go before the work: `install::install_report` takes
+/// it itself without waiting (and would find it held by this very task), and `install::uninstall_report` removes Kiln's
+/// files around its lock file; both look at the process list again themselves (`install::refuse_busy`).
+fn refuse_game_busy(d: &DataDirs, g: &GameInstall, stop: &dyn Fn() -> bool) -> Result<(), Error> {
+    refuse_game_busy_with(&g.path, stop, &|| crate::state::refuse_running(g),
+        &|| kiln_manage::launch::started_within(d, g, kiln_manage::cook::AFTER_START))
+}
+
+/// [`refuse_game_busy`] with its two looks given (tests: a process scan that fails, a start just now).
+fn refuse_game_busy_with(game_dir: &std::path::Path, stop: &dyn Fn() -> bool, running: &dyn Fn() -> Result<(), Error>,
+                         just_started: &dyn Fn() -> bool) -> Result<(), Error> {
+    running()?;
+    // None: no Kiln in this game yet (a first install), so no start with mods or cook to wait for
+    let held = kiln_manage::state::lock_game(game_dir, LOCK_WAIT, stop)?;
+    running()?;
+    if just_started() {
+        return Err(Error::new(ErrorCode::GameRunning, JUST_STARTED));
+    }
+    drop(held);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn runtime_install(app: AppHandle, game_id: String, version: String, options: InstallOptions) -> Result<TaskId, Error> {
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
@@ -208,8 +242,8 @@ pub async fn runtime_install(app: AppHandle, game_id: String, version: String, o
     let title = format!("Install Kiln {}", b.kiln);
     let a = app.clone();
     Ok(spawn_task(&app, "runtime_install", title, move |p| {
-        crate::state::refuse_running(&g)?;
         let d = dirs()?;
+        refuse_game_busy(&d, &g, &|| p.canceled())?;
         let mut options = options;
         options.installer = options.installer.or_else(|| installer(&b.version));
         let r = install::install_report(&d, &g, &b.file, &options, p);
@@ -229,8 +263,9 @@ pub async fn runtime_uninstall(app: AppHandle, game_id: String) -> Result<TaskId
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
     let a = app.clone();
     Ok(spawn_task(&app, "runtime_uninstall", "Uninstall Kiln".into(), move |p| {
-        crate::state::refuse_running(&g)?;
-        let r = install::uninstall_report(&dirs()?, &g, p);
+        let d = dirs()?;
+        refuse_game_busy(&d, &g, &|| p.canceled())?;
+        let r = install::uninstall_report(&d, &g, p);
         after_change(&a, &game_id);
         let r = r?;
         // Keep structured retained paths/reasons in the task result, not only a transient progress line.
@@ -254,9 +289,9 @@ pub async fn runtime_rollback(app: AppHandle, game_id: String, version: String) 
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
     let a = app.clone();
     Ok(spawn_task(&app, "runtime_rollback", format!("Roll back to {version}"), move |p| {
-        crate::state::refuse_running(&g)?;
-        // install::rollback, with the launcher as the receipt's installer
         let d = dirs()?;
+        refuse_game_busy(&d, &g, &|| p.canceled())?;
+        // install::rollback, with the launcher as the receipt's installer
         let b = bundle::find(&d, &version)?;
         // the player's parts carry over by install::resolve_components (an older bundle without some of them leaves
         // them out instead of failing; their opt-outs stay recorded)
@@ -302,5 +337,91 @@ mod tests {
         assert!(!install::installed_by_test_build(&r(installer_name("0.2.0-dev", None))));
         // this test binary is no test build
         assert_eq!(installer("any-runtime").as_deref(), Some(concat!("kiln-launcher ", env!("CARGO_PKG_VERSION"))));
+    }
+
+    // ---- KR-4CX3: the running-game guard of Install, Roll back and Uninstall, as the cook's ----
+
+    struct Tmp(std::path::PathBuf);
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    /// A client folder with Kiln in it (`kiln/`: the game's lock is taken there), and the launcher's data folder.
+    fn kiln_game(tag: &str) -> (Tmp, DataDirs, GameInstall) {
+        let t = Tmp(std::env::temp_dir().join(format!("kl-runtime-guard-{tag}-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&t.0);
+        let game = t.0.join("game");
+        std::fs::create_dir_all(game.join("kiln")).unwrap();
+        std::fs::write(game.join("enshrouded.exe"), b"MZ").unwrap();
+        let g = GameInstall {
+            id: format!("guard-{tag}"), kind: GameKind::Client, path: game, exe: "enshrouded.exe".into(), app_id: kiln_manage::CLIENT_APP_ID,
+            library: None, platform: kiln_manage::game::Platform::Proton, prefix: None, build_id: None, exe_sha256: None, steam_flavor: None,
+            path_mode: kiln_manage::game::PathMode::Copy, source: "manual".into(),
+        };
+        let d = DataDirs::at(t.0.join("data"));
+        (t, d, g)
+    }
+    /// The game's last start through Kiln (`kiln_manage::launch`'s `<data>/installs/<id>.launch.json`), `ago` back.
+    fn started(d: &DataDirs, g: &GameInstall, ago: std::time::Duration) {
+        let f = d.installs().join(format!("{}.launch.json", g.id));
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, b"{}").unwrap();
+        std::fs::File::options().write(true).open(&f).unwrap().set_modified(std::time::SystemTime::now() - ago).unwrap();
+    }
+    /// The game's lock is free again (what the installer then takes itself, without waiting).
+    fn lock_free(g: &GameInstall) -> bool {
+        kiln_manage::state::lock_game(&g.path, std::time::Duration::ZERO, &|| false).is_ok()
+    }
+
+    #[test]
+    fn a_failing_process_scan_refuses_install_rollback_and_uninstall() {
+        let (_t, _d, g) = kiln_game("scan");
+        let scan_fails = || crate::state::refuse_scan(Err(Error::new(ErrorCode::Io, "CreateToolhelp32Snapshot failed")));
+        let e = refuse_game_busy_with(&g.path, &|| false, &scan_fails, &|| false).unwrap_err();
+        assert_eq!(e.code, ErrorCode::GameRunning, "{e:?}");
+        assert_eq!(e.message, crate::state::SCAN_FAILED);
+        assert!(lock_free(&g), "refused before the lock: nothing held");
+        // the scan fails only once the lock is held (a start was underway): refused too, and the lock let go
+        let looks = std::cell::Cell::new(0);
+        let second_fails = || { looks.set(looks.get() + 1); if looks.get() == 1 { Ok(()) } else { scan_fails() } };
+        let e = refuse_game_busy_with(&g.path, &|| false, &second_fails, &|| false).unwrap_err();
+        assert_eq!((e.code, looks.get()), (ErrorCode::GameRunning, 2), "looked again under the lock: {e:?}");
+        assert!(lock_free(&g));
+        // the game found running under the lock
+        let looks = std::cell::Cell::new(0);
+        let runs_then = || { looks.set(looks.get() + 1); crate::state::refuse_scan(Ok(looks.get() > 1)) };
+        let e = refuse_game_busy_with(&g.path, &|| false, &runs_then, &|| false).unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::GameRunning, "Close the game first."));
+    }
+
+    #[test]
+    fn a_start_within_after_start_refuses_and_the_lock_is_let_go_for_the_installer() {
+        let (_t, d, g) = kiln_game("started");
+        // no start on record (and the game not running: this folder's exe never ran): allowed, the lock free again so
+        // install_report / uninstall_report can take it without waiting
+        refuse_game_busy(&d, &g, &|| false).unwrap();
+        assert!(lock_free(&g));
+        started(&d, &g, std::time::Duration::from_secs(5));
+        let e = refuse_game_busy(&d, &g, &|| false).unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::GameRunning, JUST_STARTED));
+        assert!(lock_free(&g), "a refusal lets the lock go too");
+        started(&d, &g, kiln_manage::cook::AFTER_START + std::time::Duration::from_secs(30));
+        refuse_game_busy(&d, &g, &|| false).unwrap();
+        // a first install: no Kiln in the folder yet, so no lock to take; the checks still run
+        std::fs::remove_dir_all(g.path.join("kiln")).unwrap();
+        started(&d, &g, std::time::Duration::ZERO);
+        assert_eq!(refuse_game_busy(&d, &g, &|| false).unwrap_err().message, JUST_STARTED);
+    }
+
+    #[test]
+    fn a_held_game_lock_is_waited_for_and_a_cancel_ends_the_wait() {
+        let (_t, d, g) = kiln_game("held");
+        let held = kiln_manage::state::lock_game(&g.path, std::time::Duration::ZERO, &|| false).unwrap().expect("a game with Kiln");
+        // a start or a cook holds the lock: the task's Cancel ends the wait at once (no hang, no deadlock)
+        let e = refuse_game_busy(&d, &g, &|| true).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Canceled, "{e:?}");
+        drop(held);
+        refuse_game_busy(&d, &g, &|| false).unwrap();
     }
 }

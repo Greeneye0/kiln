@@ -403,17 +403,39 @@ fn launch_options(install: &GameInstall, roots: &[kiln_manage::steam::SteamRoot]
     info
 }
 
-/// Refuses while the game runs (activation, install, restore).
+/// What [`refuse_running`] says when the process list could not be read (KR-4CX3).
+pub const SCAN_FAILED: &str = "Kiln couldn't check whether the game is still running. Close it, then try again.";
+
+/// Refuses while the game runs (activation, install, restore). Fails closed, as the cook does
+/// (`kiln_manage::cook::cook_due`): a process list that cannot be read refuses too (KR-4CX3: a runtime went in beside a
+/// game that had just hung, which nothing had checked).
 pub fn refuse_running(install: &GameInstall) -> Result<(), Error> {
-    if kiln_manage::proc::find_game(install).ok().flatten().is_some() {
-        return Err(Error::new(ErrorCode::GameRunning, "Close the game first."));
+    refuse_scan(kiln_manage::proc::find_game(install).map(|p| p.is_some()))
+}
+
+/// [`refuse_running`]'s answer to one look at the process list: Ok only when it was read and the game is not in it.
+pub(crate) fn refuse_scan(running: kiln_manage::Result<bool>) -> Result<(), Error> {
+    match running {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(Error::new(ErrorCode::GameRunning, "Close the game first.")),
+        Err(e) => Err(Error::new(ErrorCode::GameRunning, SCAN_FAILED).with_detail(serde_json::json!({ "scan": e.message }))),
     }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuse_running_fails_closed_when_the_process_list_cannot_be_read() {
+        assert!(refuse_scan(Ok(false)).is_ok());
+        let e = refuse_scan(Ok(true)).unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::GameRunning, "Close the game first."));
+        // KR-4CX3: a scan error is a refusal in plain words, never "not running"
+        let e = refuse_scan(Err(Error::new(ErrorCode::Io, "CreateToolhelp32Snapshot: access denied"))).unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::GameRunning, SCAN_FAILED));
+        assert_eq!(e.detail, Some(serde_json::json!({ "scan": "CreateToolhelp32Snapshot: access denied" })), "the cause kept for the log");
+    }
     use kiln_manage::game::{GameKind, PathMode, Platform};
     use kiln_manage::steam::{SteamFlavor, SteamRoot};
     use std::path::Path;

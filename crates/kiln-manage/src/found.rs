@@ -99,6 +99,12 @@ pub struct FoundMod {
     /// Kiln; installing the part replaces it with this Kiln's and keeps it in the install's backup. The part's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part_copy: Option<String>,
+    /// (0.2.0-dev.33.12, kiln#317) A Kiln mod's validated `settingsFor` (its `kiln.mod.json`, read by the Library's own
+    /// reader with the Library's rules: one declaration naming one other mod by engine and id, else none and
+    /// [`crate::manifest::SETTINGS_WARNING`]). The launcher shows it inside its gameplay mod's row when exactly one of
+    /// each is in the game folder or the profile; never matched by name.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "settingsFor")]
+    pub settings_for: Option<crate::manifest::SettingsFor>,
 }
 
 impl FoundMod {
@@ -400,7 +406,26 @@ struct Ctx<'a> {
 }
 
 fn found(name: String, path: String, state: FoundState, reason: String) -> FoundMod {
-    FoundMod { kind: None, name, id: None, version: None, path, state, via: None, reason, fix: None, profile_mod: None, part_copy: None }
+    FoundMod { kind: None, name, id: None, version: None, path, state, via: None, reason, fix: None, profile_mod: None, part_copy: None, settings_for: None }
+}
+
+/// A found Kiln mod's `settingsFor` (kiln#317), as the Library reads it for its own copies (`library::list`): a folder's
+/// `kiln.mod.json` re-read by [`crate::manifest::read_kiln`] only when it names the key (most mods do not, and the scan
+/// stays cheap), a `.kiln` package's manifest. Only for the id detection gave it, and only a valid declaration.
+fn settings_for(abs: &Path, id: Option<&str>) -> Option<crate::manifest::SettingsFor> {
+    let id = id?;
+    let man = if abs.is_dir() {
+        let text = std::fs::read_to_string(abs.join(crate::manifest::KILN_MANIFEST)).ok()?;
+        if !text.contains("settingsFor") {
+            return None;
+        }
+        crate::manifest::read_kiln(abs).ok()?
+    } else if crate::mod_package::is_package(abs) {
+        crate::mod_package::manifest(abs).ok()?
+    } else {
+        return None;
+    };
+    man.settings_for.filter(|_| man.id == id)
 }
 
 fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_dir: bool, is_zip: bool) -> Option<FoundMod> {
@@ -422,7 +447,8 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_dir: bool, is_zi
     let kind = ModKind::of_detect(d.kind);
     let name = d.name.clone().filter(|n| !n.trim().is_empty()).or_else(|| d.id.clone()).unwrap_or_else(|| shown.clone());
     let version = d.version.clone().filter(|v| !v.is_empty() && v != "0.0.0");
-    let mut m = FoundMod { kind, name, id: d.id.clone(), version, path, state: FoundState::Off, via: None, reason: String::new(), fix: None, profile_mod: None, part_copy: None };
+    let mut m = FoundMod { kind, name, id: d.id.clone(), version, path, state: FoundState::Off, via: None, reason: String::new(), fix: None, profile_mod: None, part_copy: None,
+        settings_for: if kind == Some(ModKind::Kiln) { settings_for(abs, d.id.as_deref()) } else { None } };
     let Some(kind) = kind else {
         let importable = d.items.iter().filter(|i| i.kind.importable()).count();
         if d.kind == DetectKind::Unknown && importable > 0 {
