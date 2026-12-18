@@ -262,16 +262,27 @@ internal static class LoadOrder
     }
 
     /// <summary>Checks player join load order per link group with per-<see cref="StableFingerprint"/> scoping for
-    /// cross-group look-alikes. When checks 1–3 pass and every live item of each cross-group look-alike fingerprint has
-    /// exact identical <c>(Durability, DurabilityMax, Fuel, FuelMax)</c>, swapping those cross-group look-alikes cannot
-    /// change <see cref="InstanceMatcher.SameAsWitness"/> for any witness and cannot affect unrelated single-group
-    /// fingerprints; returns <c>true</c> and reports the cross-group fingerprints in <paramref name="crossGroupLookAlikes"/>
-    /// so <see cref="InstanceMatcher.Match"/> keeps rule 1 and <see cref="InstanceMatcher.PossibleFiles"/> narrowing off for
-    /// them. If any cross-group look-alike has differing durability or fuel across live items, fails the whole holder
-    /// (<c>false</c>) to prevent witness-aliasing swaps.</summary>
+    /// cross-group look-alikes. When checks 1–3 pass, an unseen reordering that still passes them can only exchange
+    /// look-alikes between the links of one zone (<see cref="LinkZone"/>). Where, in every zone, a cross-group look-alike
+    /// fingerprint's live items all have exactly identical <c>(Durability, DurabilityMax, Fuel, FuelMax)</c> or sit in one
+    /// link, such a reordering cannot change <see cref="InstanceMatcher.SameAsWitness"/> for any witness and cannot affect
+    /// unrelated fingerprints; returns <c>true</c> and reports the cross-group fingerprints in
+    /// <paramref name="crossGroupLookAlikes"/> so <see cref="InstanceMatcher.Match"/> keeps rule 1 and
+    /// <see cref="InstanceMatcher.PossibleFiles"/> narrowing off for them. If look-alikes with differing durability or
+    /// fuel sit in two links of one zone, fails the whole holder (<c>false</c>) to prevent witness-aliasing swaps; in the
+    /// character's own zone only when <paramref name="saved"/> is not given or one of its states could alias
+    /// (<see cref="SavedStateCouldAlias"/>). (Before 0.2.0-dev.33.16 any differing durability or fuel failed it: two lamps
+    /// with different fuel in the backpack and in Kiln player storage, or a lit torch in a worn link and a spare one in the
+    /// backpack, turned rule 1 off for unrelated twin rings.)</summary>
+    /// <param name="saved">The lists of the holder's saved states (its witnesses, settled or not). Given, look-alikes with
+    /// differing durability or fuel in two of the character's links fail the holder only when one of these states could be
+    /// what the inventory looks like after an unseen reordering of them; null: they always fail it.</param>
+    /// <param name="byPart">The holder has records of one part only (a selective character reset,
+    /// <c>MatchRetainedPart</c>): its states are also compared by the backpack alone and by the links alone.</param>
     public static bool AsMadeByLinks(IReadOnlyList<(int Slot, uint Id, InstanceFields Fields)> items, out string why,
         out IReadOnlySet<StableFingerprint> crossGroupLookAlikes,
-        IReadOnlyDictionary<int, EntityId>? storageHolders = null)
+        IReadOnlyDictionary<int, EntityId>? storageHolders = null,
+        IEnumerable<IReadOnlyList<WitnessEntry>>? saved = null, bool byPart = false)
     {
         if (items.Count == 0)
         {
@@ -284,49 +295,56 @@ internal static class LoadOrder
             crossGroupLookAlikes = EmptyCrossGroup;
             return false;
         }
-        // 4. cross-group look-alikes: scope per StableFingerprint only when every live item of that fingerprint has
-        // exact identical (Durability, DurabilityMax, Fuel, FuelMax) — exact integer equality, never fuzzy RatioTolerance,
-        // so swapping them across links is strictly invariant under SameFull/SameAsWitness for every witness.
+        // 4. cross-group look-alikes, per StableFingerprint. An unseen reordering that still passes checks 1-3 moves items
+        // only between the links of one zone (LinkZone). In each zone the fingerprint's items must either sit in one link
+        // or all have exactly identical (Durability, DurabilityMax, Fuel, FuelMax): exact integer equality, never the fuzzy
+        // RatioTolerance, so no such reordering can change SameFull/SameAsWitness for any witness. Then the fingerprint is
+        // only kept out of rule 1 for its own records. Otherwise (a worn sword in a worn link and a fresh one in the
+        // backpack) a swap could make the inventory look like another saved state, and the whole holder fails, unless in
+        // the character's zone no saved state holds those look-alikes in another arrangement of the durability and fuel
+        // they have now (SavedStateCouldAlias): then no unseen swap of them can make the inventory look like a state it is
+        // not, and again only their own records lose rule 1 (a lit torch in a worn link and a spare in the backpack).
         HashSet<StableFingerprint>? crossGroup = null;
         List<string>? crossNotes = null;
+        List<IReadOnlyList<WitnessEntry>>? states = null;
         foreach (var same in items.GroupBy(i => i.Fields.Stable))
         {
-            var firstGroup = int.MinValue;
-            var secondGroup = int.MinValue;
-            InstanceFields first = default;
-            var diffFields = false;
-            foreach (var item in same)
-            {
-                var g = LinkGroup(item.Slot);
-                if (firstGroup == int.MinValue)
+            var where = same.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
+            if (where.Length < 2) continue;
+            var firstFields = same.First().Fields;
+            var wearDiffers = same.Any(i => !SameWear(i.Fields, firstFields));
+            var notAliasing = false;
+            if (wearDiffers)
+                foreach (var zone in same.GroupBy(i => LinkZone(LinkGroup(i.Slot), storageHolders)))
                 {
-                    firstGroup = g;
-                    first = item.Fields;
+                    var zoneGroups = zone.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
+                    var zoneFirst = zone.First().Fields;
+                    if (zoneGroups.Length < 2 || zone.All(i => SameWear(i.Fields, zoneFirst))) continue;
+                    var aliasing = -1;
+                    if (zone.Key == CharacterZone && saved is not null)
+                    {
+                        states ??= saved.ToList();
+                        aliasing = SavedStateCouldAlias(zone.Select(i => (i.Slot, i.Fields)).ToArray(), states, byPart);
+                        if (aliasing < 0)
+                        {
+                            notAliasing = true;
+                            continue;
+                        }
+                    }
+                    why = $"look-alikes {same.Key} with differing durability/fuel in {GroupName(zoneGroups[0])} and {GroupName(zoneGroups[1])} " +
+                          $"(slots {FormatSlots(same.Select(x => x.Slot))}): a swap between links could change which saved state matches" +
+                          $"{(aliasing >= 0 ? $" (saved state {aliasing + 1} of {states!.Count} has them in another arrangement)" : "")}; ids by link: {runs}";
+                    crossGroupLookAlikes = EmptyCrossGroup;
+                    return false;
                 }
-                else
-                {
-                    if (g != firstGroup && secondGroup == int.MinValue) secondGroup = g;
-                    var f = item.Fields;
-                    if (f.Durability != first.Durability || f.DurabilityMax != first.DurabilityMax ||
-                        f.Fuel != first.Fuel || f.FuelMax != first.FuelMax)
-                        diffFields = true;
-                }
-            }
-            if (secondGroup == int.MinValue) continue;
-            if (diffFields)
-            {
-                why = $"look-alikes {same.Key} with differing durability/fuel in {GroupName(firstGroup)} and {GroupName(secondGroup)} " +
-                      $"(slots {FormatSlots(same.Select(x => x.Slot))}): a swap between links could change which saved state matches; ids by link: {runs}";
-                crossGroupLookAlikes = EmptyCrossGroup;
-                return false;
-            }
             crossGroup ??= [];
             crossGroup.Add(same.Key);
             if ((crossNotes?.Count ?? 0) < MaxCrossNotes)
             {
-                var where = same.Select(i => LinkGroup(i.Slot)).Distinct().ToArray();
                 crossNotes ??= [];
-                crossNotes.Add($"{same.Key} in {FormatGroups(where)} (slots {FormatSlots(same.Select(x => x.Slot))})");
+                crossNotes.Add($"{same.Key} in {FormatGroups(where)} (slots {FormatSlots(same.Select(x => x.Slot))}" +
+                               $"{(notAliasing ? "; durability/fuel differ between the character's links, in an arrangement no saved state has otherwise"
+                                   : wearDiffers ? "; durability/fuel differ only where the ids rule out a swap" : "")})");
             }
         }
         crossGroupLookAlikes = crossGroup is null ? EmptyCrossGroup : crossGroup;
@@ -338,6 +356,102 @@ internal static class LoadOrder
             var detail = extra > 0 ? $"{string.Join("; ", crossNotes)}; and {extra} more" : string.Join("; ", crossNotes);
             why = $"entity ids ascend in slot order within each link, one link after the other (cross-link look-alikes excluded from slot match: {detail}): {runs}";
         }
+        return true;
+    }
+
+    /// <summary>Exactly the same wear: durability and fuel, current and maximum (exact integer equality).</summary>
+    private static bool SameWear(in InstanceFields a, in InstanceFields b) =>
+        a.Durability == b.Durability && a.DurabilityMax == b.DurabilityMax && a.Fuel == b.Fuel && a.FuelMax == b.FuelMax;
+
+    /// <summary>The zone of a player's link group: the links an unseen reordering that passes checks 1-3
+    /// (<see cref="CheckLinkOrder"/>) may exchange items between. The character's own links (the backpack, worn and nested
+    /// links) are one zone: their runs may come in any order. Kiln player storage is another, since every storage item's
+    /// id must be above every character item's (3b), and the slots of each part are fixed, so the character's slots keep
+    /// exactly the lowest ids. With the storage holders known, each holder's links are a zone of their own: their ids
+    /// must lie after that holder and before the next one (3b), so no item passes from one holder's run to another's.</summary>
+    internal static long LinkZone(int group, IReadOnlyDictionary<int, EntityId>? storageHolders) =>
+        !IsStorageGroup(group) ? CharacterZone
+        : storageHolders is not null && storageHolders.TryGetValue(group, out var holder) && !holder.IsNone ? holder.Value
+        : -1;
+
+    /// <summary>The <see cref="LinkZone"/> of the character's own links (the backpack, worn and nested links).</summary>
+    internal const long CharacterZone = -2;
+
+    /// <summary>Whether an unseen reordering of these look-alikes between the character's links could make the inventory
+    /// look like one of the holder's saved states while the character came back as another, or as none Kiln saw
+    /// (witness aliasing): the index of the first state that holds a look-alike in each of their slots with durability and
+    /// fuel that the items now have in another arrangement (an injective pairing under
+    /// <see cref="InstanceMatcher.SameFull"/>, not slot by slot), or -1 when none does.</summary>
+    /// <remarks>Only such a reordering is in question here: the items keep their slots' stable fingerprints, so only their
+    /// durability and fuel trade places, and only between these slots. Every comparison of a player's list with a state
+    /// (<see cref="InstanceMatcher.Vouched"/>, <see cref="InstanceMatcher.PossibleFiles"/>: all of it, the character's part,
+    /// the observable part) takes in all of the character's links, so a state these slots disagree with cannot match any
+    /// reordering of them, and one they agree with slot by slot matches the inventory now as much as the reordering.
+    /// <c>MatchRetainedPart</c> compares the backpack alone and the links alone (<paramref name="byPart"/>): then each part
+    /// of these slots is paired on its own, with the durability and fuel of any of them. Kiln player storage is never in
+    /// question: an unseen reordering cannot move an item between it and the character (<see cref="LinkZone"/>).</remarks>
+    internal static int SavedStateCouldAlias((int Slot, InstanceFields Fields)[] now, IReadOnlyList<IReadOnlyList<WitnessEntry>> saved, bool byPart)
+    {
+        var parts = new List<int[]> { Enumerable.Range(0, now.Length).ToArray() };
+        if (byPart)
+        {
+            var backpack = Enumerable.Range(0, now.Length).Where(i => LinkGroup(now[i].Slot) < 0).ToArray();
+            if (backpack.Length > 0 && backpack.Length < now.Length)
+            {
+                parts.Add(backpack);
+                parts.Add(Enumerable.Range(0, now.Length).Where(i => LinkGroup(now[i].Slot) >= 0).ToArray());
+            }
+        }
+        for (var s = 0; s < saved.Count; s++)
+        {
+            Dictionary<int, InstanceFields>? at = null;
+            foreach (var part in parts)
+            {
+                at ??= saved[s].GroupBy(e => e.Slot).ToDictionary(g => g.Key, g => g.First().Fields);
+                var then = new InstanceFields[part.Length];
+                var differs = false;
+                var holds = true;
+                for (var i = 0; i < part.Length; i++)
+                {
+                    var slot = now[part[i]];
+                    if (!at.TryGetValue(slot.Slot, out var f) || f.Stable != slot.Fields.Stable)
+                    {
+                        holds = false;
+                        break;
+                    }
+                    then[i] = f;
+                    if (!InstanceMatcher.SameFull(f, slot.Fields)) differs = true;
+                }
+                if (holds && differs && PairsInto(then, now))
+                    return s;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>Whether each of <paramref name="then"/> pairs with its own item of <paramref name="now"/> of the same full
+    /// fingerprint (<see cref="InstanceMatcher.SameFull"/>).</summary>
+    private static bool PairsInto(InstanceFields[] then, (int Slot, InstanceFields Fields)[] now)
+    {
+        var owner = new int[now.Length];
+        Array.Fill(owner, -1);
+        bool Pair(int t, bool[] seen)
+        {
+            for (var n = 0; n < now.Length; n++)
+            {
+                if (seen[n] || !InstanceMatcher.SameFull(then[t], now[n].Fields)) continue;
+                seen[n] = true;
+                if (owner[n] < 0 || Pair(owner[n], seen))
+                {
+                    owner[n] = t;
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (var t = 0; t < then.Length; t++)
+            if (!Pair(t, new bool[now.Length]))
+                return false;
         return true;
     }
 
@@ -863,7 +977,9 @@ internal static class InstanceMatcher
     /// <param name="activeStorageGroups">For a player backed by <see cref="StorageInstanceWorld"/>: the Kiln storage
     /// link groups that have a live holder right now (null when storage bands are not tracked separately).</param>
     /// <param name="crossGroupLookAlikes">Optional set of <see cref="StableFingerprint"/>s that appeared in two or more
-    /// distinct link groups in <see cref="LoadOrder.AsMadeByLinks"/> with exact identical durability/fuel: for records
+    /// distinct link groups in <see cref="LoadOrder.AsMadeByLinks"/> where no unseen swap can exchange differing
+    /// durability/fuel (identical within each <see cref="LoadOrder.LinkZone"/>, or one link per zone), or where such a swap
+    /// cannot make the inventory look like a saved state it is not (<see cref="LoadOrder.SavedStateCouldAlias"/>): for records
     /// matching these fingerprints, rule 1 is disabled and <see cref="PossibleFiles"/> treats <paramref name="asMade"/> as
     /// <c>false</c>, while unrelated single-group fingerprints keep rule 1.</param>
     public static MatchOutcome[] Match(IReadOnlyList<MatchRecord> records, IReadOnlyDictionary<uint, Witness> witnesses,

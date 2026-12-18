@@ -305,4 +305,61 @@ public sealed class InstanceClaimTests : IDisposable
         Assert.False(noSlot.Ok);
         Assert.True(Commands.Execute(CommandSource.ForSteamId(76561198000000001, "Guest"), $"/instances discard {parked[1].RecordId}").Denied);
     }
+
+    [Fact]
+    public void TheAdminCommandPointsAtClaimForARecordIdAndSaysWhatARecordIdIs()
+    {
+        // RuinousRaccoon's 33.15 report: "/instances baaa3fb121d1c0d3 1 23" (claim left out) and claims with other record
+        // ids answered only "no player or entity" or "no parked record"
+        _ = typeof(Commands).Assembly;
+        Commands.Unregister(InstanceCommand.Name);
+        InstanceCommand.ResetForTests();
+        Assert.True(InstanceCommand.TryRegister(final: true));
+        SetAside();
+        var id = _h.Parked()[0].RecordId;
+        var holder = _h.World.HolderAt(ChestTemplate, A);
+        const string usage = "usage: /instances [player|entity] | claim <record> <player|holder entity> <flat slot> | discard <record>";
+
+        var noClaim = Commands.Execute(CommandSource.Console, $"/instances {id} {holder.Value} 6");
+        Assert.False(noClaim.Ok);
+        Assert.Contains($"no player or entity '{id}'", noClaim.Error);
+        Assert.Contains(usage, noClaim.Error);
+        Assert.Contains($"did you mean: /instances claim {id} {holder.Value} 6?", noClaim.Error);
+        Assert.Contains("did you mean: /instances claim baaa3fb121d1c0d3 1 23?",
+            Commands.Execute(CommandSource.Console, "/instances baaa3fb121d1c0d3 1 23").Error);
+        Assert.Contains($"did you mean: /instances claim {id} <player|holder entity> <flat slot>?",
+            Commands.Execute(CommandSource.Console, $"/instances {id}").Error);
+        var nobody = Commands.Execute(CommandSource.Console, "/instances nobody-here");
+        Assert.Contains(usage, nobody.Error);
+        Assert.DoesNotContain("did you mean", nobody.Error);
+
+        var badClaim = Commands.Execute(CommandSource.Console, $"/instances claim not-a-record {holder.Value} 6");
+        Assert.False(badClaim.Ok);
+        Assert.Contains("no parked record 'not-a-record': record ids are 16 hex characters; /instances lists them", badClaim.Error);
+        var badDiscard = Commands.Execute(CommandSource.Console, "/instances discard 0000000000000000");
+        Assert.False(badDiscard.Ok);
+        Assert.Contains("record ids are 16 hex characters; /instances lists them", badDiscard.Error);
+        Assert.Equal(2, _h.Parked().Count);                       // nothing claimed or dropped by the mistakes
+    }
+
+    [Fact]
+    public void TheListingNamesEachRecordsItemNextToItsIdWhenItsNameIsKnown()
+    {
+        SetAside();
+        var before = InstanceStore.ItemNameOf;
+        try
+        {
+            InstanceStore.ItemNameOf = item => item == Rec.Sword ? "Old Sword" : null;
+            var named = Store.Instances.Listing();
+            Assert.Equal(2, named.Count(l => l.TrimStart().StartsWith("set aside") && l.Contains($"item {Rec.Sword} (Old Sword):")));
+            Assert.Equal("0x41a90002", InstanceStore.ItemText(Rec.Ring));                 // no name known: the id alone
+            InstanceStore.ItemNameOf = _ => "";
+            var plain = Store.Instances.Listing();
+            Assert.Equal(2, plain.Count(l => l.TrimStart().StartsWith("set aside") && l.Contains($"item {Rec.Sword}:")));
+        }
+        finally
+        {
+            InstanceStore.ItemNameOf = before;
+        }
+    }
 }

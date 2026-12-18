@@ -331,21 +331,25 @@ public sealed class InstanceMatcherPropertyTests(ITestOutputHelper output)
                 joinWitnessRuns++;
                 var diffCrossAtJoin1 = false;
                 var identicalCrossPairs = new List<(int A, int B)>();
+                static bool SameWear(InstanceFields a, InstanceFields b) =>
+                    a.Durability == b.Durability && a.DurabilityMax == b.DurabilityMax && a.Fuel == b.Fuel && a.FuelMax == b.FuelMax;
                 foreach (var same in state.GroupBy(kv => kv.Value.Fields.Stable))
                 {
                     var itemsOfFp = same.ToArray();
                     if (itemsOfFp.Select(kv => LoadOrder.LinkGroup(kv.Key)).Distinct().Count() <= 1) continue;
-                    var first = itemsOfFp[0].Value.Fields;
-                    if (itemsOfFp.Any(kv => kv.Value.Fields.Durability != first.Durability ||
-                                            kv.Value.Fields.DurabilityMax != first.DurabilityMax ||
-                                            kv.Value.Fields.Fuel != first.Fuel ||
-                                            kv.Value.Fields.FuelMax != first.FuelMax))
+                    // As production's join witness (Settled = AsMadeByLinks): differing wear matters only between the
+                    // links of one zone (the character's links; player storage is a zone of its own).
+                    if (itemsOfFp.GroupBy(kv => LoadOrder.LinkZone(LoadOrder.LinkGroup(kv.Key), null))
+                        .Any(z => z.Select(kv => LoadOrder.LinkGroup(kv.Key)).Distinct().Count() > 1 &&
+                                  z.Any(kv => !SameWear(kv.Value.Fields, z.First().Value.Fields))))
                         diffCrossAtJoin1 = true;
                     else
                     {
-                        var g0 = LoadOrder.LinkGroup(itemsOfFp[0].Key);
-                        var other = itemsOfFp.First(kv => LoadOrder.LinkGroup(kv.Key) != g0);
-                        identicalCrossPairs.Add((itemsOfFp[0].Key, other.Key));
+                        var pair = (from left in itemsOfFp
+                                    from right in itemsOfFp
+                                    where LoadOrder.LinkGroup(left.Key) < LoadOrder.LinkGroup(right.Key) && SameWear(left.Value.Fields, right.Value.Fields)
+                                    select ((int A, int B)?)(left.Key, right.Key)).FirstOrDefault();
+                        if (pair is { } identicalPair) identicalCrossPairs.Add(identicalPair);
                     }
                 }
                 if (diffCrossAtJoin1) save1Settled = false;

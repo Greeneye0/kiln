@@ -1769,6 +1769,179 @@ public sealed class InstanceMatcherTests
     }
 
     [Fact]
+    public void LookAlikesWithDifferingFuelInTheBackpackAndPlayerStorageKeepTheHolderAsMade()
+    {
+        // RuinousRaccoon's 33.15 log (0.2.0-dev.33.16): "look-alikes 0x9f5a3ad0 level 1 with differing durability/fuel in the
+        // backpack and storage 0 (slots 2, 1024)" turned rule 1 off for the whole character, twin rings with it. No
+        // reordering that passes checks 1-3 moves an item between the character's links and player storage: every storage
+        // id is above every character id, and each part's slots are fixed.
+        var lowLamp = Rec.Of(Rec.Can, level: 1, fuel: 20, fuelMax: 100);
+        var highLamp = Rec.Of(Rec.Can, level: 1, fuel: 80, fuelMax: 100);
+        List<(int Slot, uint Id, InstanceFields Fields)> items =
+        [
+            (266, 12555u, Ring),
+            (267, 12556u, Ring),
+            (2, 12557u, lowLamp),
+            (1024, 12962u, highLamp),
+        ];
+        var holders = new Dictionary<int, EntityId> { [LoadOrder.LinkGroup(1024)] = new(12960) };
+        Assert.True(LoadOrder.AsMadeByLinks(items, out var why, out var cross, holders), why);
+        Assert.Contains(lowLamp.Stable, cross);                                           // rule 1 stays off for the lamps only
+        Assert.DoesNotContain(Ring.Stable, cross);
+        Assert.Contains("durability/fuel differ only where the ids rule out a swap", why);
+        Assert.True(LoadOrder.AsMadeByLinks(items, out why, out cross), why);             // the holder map unknown: same zones
+        Assert.Contains(lowLamp.Stable, cross);
+
+        // A third lamp in a worn link: two links of the character's own zone with differing fuel still fail the holder.
+        List<(int Slot, uint Id, InstanceFields Fields)> inTwoCharacterLinks = [.. items, (257, 12554u, highLamp)];
+        Assert.False(LoadOrder.AsMadeByLinks(inTwoCharacterLinks, out why, out cross, holders));
+        Assert.Contains("differing durability/fuel", why);
+        Assert.Empty(cross);
+
+        // Two player-storage holders: each holder's ids lie between it and the next one, so their links are zones of their
+        // own; with the holders unknown both are one storage zone, and differing fuel fails the holder.
+        List<(int Slot, uint Id, InstanceFields Fields)> twoStorages =
+        [
+            (266, 12555u, Ring),
+            (267, 12556u, Ring),
+            (1024, 12962u, lowLamp),
+            (1152, 13402u, highLamp),
+        ];
+        var twoHolders = new Dictionary<int, EntityId>
+        {
+            [LoadOrder.LinkGroup(1024)] = new(12960),
+            [LoadOrder.LinkGroup(1152)] = new(13400),
+        };
+        Assert.True(LoadOrder.AsMadeByLinks(twoStorages, out why, out cross, twoHolders), why);
+        Assert.Contains(lowLamp.Stable, cross);
+        Assert.False(LoadOrder.AsMadeByLinks(twoStorages, out why, out _));
+        Assert.Contains("differing durability/fuel", why);
+
+        Assert.Equal(-2, LoadOrder.LinkZone(LoadOrder.LinkGroup(2), twoHolders));
+        Assert.Equal(LoadOrder.LinkZone(LoadOrder.LinkGroup(256), null), LoadOrder.LinkZone(LoadOrder.LinkGroup(2), null));
+        Assert.Equal(12960, LoadOrder.LinkZone(LoadOrder.LinkGroup(1024), twoHolders));
+        Assert.Equal(13400, LoadOrder.LinkZone(LoadOrder.LinkGroup(1152), twoHolders));
+        Assert.Equal(-1, LoadOrder.LinkZone(LoadOrder.LinkGroup(1152), null));
+    }
+
+    private static WitnessEntry[] Entries(params (int Slot, InstanceFields Fields)[] list) =>
+        list.Select(x => new WitnessEntry(x.Slot, x.Fields)).ToArray();
+
+    [Fact]
+    public void TorchesWithDifferentFuelInTwoCharacterLinksFailTheHolderOnlyWhenASavedStateHasThemInAnotherArrangement()
+    {
+        // 0.2.0-dev.33.16 review: a lit torch in a worn link and a spare in the backpack, no data on either, turned rule 1
+        // off for the whole character, twin rings included. Their fuel decides which saved state the inventory looks like,
+        // so the look-alikes' own lack of records does not make them harmless; but an unseen swap of them can only make the
+        // inventory look like a state that holds them in another arrangement of the fuel they have now.
+        var lit = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0, fuel: 60, fuelMax: 100);
+        var spare = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0, fuel: 100, fuelMax: 100);
+        var nearlyLit = lit with { Fuel = 600, FuelMax = 1000 + 1 };                 // within RatioTolerance of lit
+        List<(int Slot, uint Id, InstanceFields Fields)> join =
+        [
+            (256, 500u, lit),       // worn link 0
+            (266, 501u, Ring),      // worn link 1 (twin ring #1)
+            (267, 502u, Ring),      // worn link 1 (twin ring #2)
+            (10, 503u, spare),      // the backpack
+        ];
+        var fullBoth = Entries((256, spare), (266, Ring), (267, Ring), (10, spare)); // both full: before the torch was lit
+        var asNow = Entries((256, lit), (266, Ring), (267, Ring), (10, spare));
+        var swapped = Entries((256, spare), (266, Ring), (267, Ring), (10, lit));
+        var nearlySwapped = Entries((256, spare), (266, Ring), (267, Ring), (10, nearlyLit));
+        var moved = Entries((256, lit), (266, Ring), (267, Ring), (11, spare));    // a look-alike's slot differs
+
+        Assert.False(LoadOrder.AsMadeByLinks(join, out var why, out var cross));      // no states given: the old rule
+        Assert.Contains("differing durability/fuel", why);
+
+        Assert.True(LoadOrder.AsMadeByLinks(join, out why, out cross, null, [fullBoth, asNow, moved]), why);
+        Assert.Contains(lit.Stable, cross);                                           // the torches' own records lose rule 1
+        Assert.DoesNotContain(Ring.Stable, cross);                                    // the rings keep it
+        Assert.Contains("in an arrangement no saved state has otherwise", why);
+        Assert.True(LoadOrder.AsMadeByLinks(join, out why, out _, null, []), why);    // no state at all
+
+        Assert.False(LoadOrder.AsMadeByLinks(join, out why, out cross, null, [asNow, swapped]));
+        Assert.Contains("saved state 2 of 2 has them in another arrangement", why);
+        Assert.Empty(cross);
+        Assert.False(LoadOrder.AsMadeByLinks(join, out _, out _, null, [nearlySwapped]));  // the matcher's tolerance counts
+
+        // a selective character reset compares the links alone: there, the full torch of fullBoth is the spare's fuel now
+        Assert.False(LoadOrder.AsMadeByLinks(join, out why, out _, null, [fullBoth], byPart: true));
+        Assert.Contains("saved state 1 of 1", why);
+        Assert.True(LoadOrder.AsMadeByLinks(join, out why, out _, null, [asNow, moved], byPart: true), why);
+
+        // with the rings matched: they attach by rule 1, the torches would not
+        var outcomes = InstanceMatcher.Match([R(266, Ring, seen: 2), R(267, Ring, seen: 2)],
+            new Dictionary<uint, Witness> { [1] = new(fullBoth, true), [2] = new(asNow, true) },
+            join.Select(x => I(x.Slot, x.Fields)).ToArray(), null, asMade: true, world: false, crossGroupLookAlikes: cross);
+        Assert.Equal((MatchKind.AttachExact, 1), (outcomes[0].Kind, outcomes[0].Item));
+        Assert.Equal((MatchKind.AttachExact, 2), (outcomes[1].Kind, outcomes[1].Item));
+
+        // Kiln player storage with its holders unknown is one zone of several links: not relaxed by saved states
+        List<(int Slot, uint Id, InstanceFields Fields)> inStorage =
+        [
+            (266, 501u, Ring),
+            (267, 502u, Ring),
+            (1024, 600u, lit),
+            (1152, 601u, spare),
+        ];
+        Assert.False(LoadOrder.AsMadeByLinks(inStorage, out why, out _, null, [Entries((266, Ring), (267, Ring), (1024, lit), (1152, spare))]));
+        Assert.Contains("differing durability/fuel", why);
+    }
+
+    [Fact]
+    public void AnUnseenSwapOfLookAlikesBetweenCharacterLinksNeverGivesTwinRingsTheRecordsOfAnotherSavedState()
+    {
+        // Seeded: saved states that hold three torches of one kind in a worn link, another worn link and the backpack with
+        // fuel from a few values, and twin rings swapped between some states. The client comes back as one of them; between
+        // its load and the match the torches are reordered unseen. Whenever the holder still counts as made as loaded, every
+        // ring record attached goes to the slot its ring had in the state the client came back as.
+        var rng = new Random(331_6);
+        int[] slots = [256, 264, 10];                       // worn link 0, worn link 1 (beside the rings), the backpack
+        int[] fuels = [40, 70, 100];
+        int checkedJoins = 0, keptRule1 = 0;
+        for (var round = 0; round < 400; round++)
+        {
+            var count = rng.Next(2, 5);
+            var states = new Dictionary<uint, Witness>();
+            var ringA = new Dictionary<uint, int>();
+            for (uint s = 1; s <= count; s++)
+            {
+                var flip = rng.Next(2) == 0;
+                ringA[s] = flip ? 267 : 266;
+                var entries = slots.Select(slot => (slot, Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0,
+                    fuel: fuels[rng.Next(fuels.Length)], fuelMax: 100))).ToList();
+                entries.Add((266, Ring));
+                entries.Add((267, Ring));
+                states[s] = new Witness(Entries([.. entries]), true, s);
+            }
+            uint latest = (uint)count;
+            MatchRecord Record(Func<uint, int> slotAt) =>
+                new(slotAt(latest), Ring.Stable, latest, Alt: states.Keys.Where(s => s != latest).Select(s => (s, slotAt(s))).ToArray());
+            MatchRecord[] records = [Record(s => ringA[s]), Record(s => ringA[s] == 266 ? 267 : 266)];
+
+            var back = (uint)rng.Next(1, count + 1);        // the state the client came back as
+            var loaded = states[back].Entries.ToDictionary(e => e.Slot, e => e.Fields);
+            var order = slots.OrderBy(_ => rng.Next()).ToArray();
+            var now = new Dictionary<int, InstanceFields>(loaded);
+            for (var i = 0; i < slots.Length; i++) now[slots[i]] = loaded[order[i]];   // the unseen reordering (maybe none)
+            uint id = 100;
+            var items = now.OrderBy(kv => kv.Key >= 256 ? 0 : 1).ThenBy(kv => kv.Key)       // worn links first, then the backpack
+                .Select(kv => (kv.Key, id++, kv.Value)).ToList();
+            checkedJoins++;
+            if (!LoadOrder.AsMadeByLinks(items, out _, out var cross, null, states.Values.Select(w => w.Entries))) continue;
+            keptRule1++;
+            var outcomes = InstanceMatcher.Match(records, states, items.Select(x => I(x.Item1, x.Item3)).ToArray(), null,
+                asMade: true, world: false, crossGroupLookAlikes: cross);
+            int[] truth = [ringA[back], ringA[back] == 266 ? 267 : 266];
+            for (var r = 0; r < 2; r++)
+                if (outcomes[r].Attached)
+                    Assert.True(items[outcomes[r].Item].Item1 == truth[r],
+                        $"round {round}: ring record {r} attached to slot {items[outcomes[r].Item].Item1}, came back in slot {truth[r]}");
+        }
+        Assert.True(keptRule1 > 0 && keptRule1 < checkedJoins, $"{keptRule1} of {checkedJoins} joins kept rule 1");
+    }
+
+    [Fact]
     public void CrossLinkPossibleFilesTreatsExcludedFingerprintAsNotAsMadeAndJoinWitnessAsUnsettled()
     {
         var consumable = Rec.Of(Rec.Can, level: 1, durability: 0, durabilityMax: 0);

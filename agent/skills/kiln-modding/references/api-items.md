@@ -130,7 +130,8 @@ sword.Get(_kills).Count++;                          //   InventorySlot.Ref, give
 - When Kiln is not sure which of two identical items a value belongs to, it sets the value aside, never on another item.
   Identical items swapped where Kiln did not see it (another world, an offline edit) trade their data.
 - `Persist.Carried` throws `KilnUnavailableException("saves.instance_data.carried")`: not in this release. Plain stacks
-  have no item entity. 256 records per holder per mod, 64 KB per value, waiting records dropped after 3 sessions.
+  have no item entity. 256 records per holder per mod, 64 KB per value; waiting records are never dropped for missed
+  sessions (since 0.2.0-dev.33.16; claim or discard them: `InstanceData.Claim` / `Discard`, `/instances`).
 - dev.27+: `InstanceData.Claim(parked, item)` puts a set-aside value on an item you name, `InstanceData.Discard(parked)`
   drops it (also from a handler of the item data events; admins: `/instances claim|discard`).
 - dev.27+ **values in players' games:** `new InstanceKeyOptions { Sync = InstanceSync.Holder }` (or `Nearby`, with

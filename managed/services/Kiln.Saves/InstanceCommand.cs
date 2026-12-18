@@ -11,6 +11,12 @@ namespace Kiln;
 internal static class InstanceCommand
 {
     internal const string Name = "instances";
+
+    /// <summary>The command's arguments, as registered and as every usage error repeats them.</summary>
+    internal const string UsageText = "[player|entity] | claim <record> <player|holder entity> <flat slot> | discard <record>";
+
+    /// <summary>What every "no parked record" error adds: what a record id looks like and where to find one.</summary>
+    internal const string RecordIdHint = "record ids are 16 hex characters; /instances lists them";
     private static bool _registered, _gaveUp, _tickAdded, _warned;
     private static IDisposable? _tick;
     private static PropertyInfo? _args;
@@ -66,7 +72,7 @@ internal static class InstanceCommand
             ModContext.CurrentMod = null;  // Kiln's command, not the calling mod's: it stays when that mod unloads
             try
             {
-                register.Invoke(null, [Name, handler, admin, "[player|entity] | claim <record> <player|holder entity> <flat slot> | discard <record>",
+                register.Invoke(null, [Name, handler, admin, UsageText,
                     "instance data: what is attached to items, what waits and what is set aside, per mod; put a parked record on an item, or drop it",
                     Array.Empty<string>()]);
             }
@@ -130,7 +136,7 @@ internal static class InstanceCommand
                 if (!key.IsNone) character = key;
             }
             else
-                throw (Exception)Activator.CreateInstance(_commandException!, $"no player or entity '{a}'; usage: /{Name} [player|entity]")!;
+                throw Usage(NotFoundText(args));
         }
         IReadOnlyList<string> lines;
         if (!SavesRuntime.Ensure()) lines = ["kiln.saves is not loaded"];
@@ -146,6 +152,22 @@ internal static class InstanceCommand
 
     private static Exception Usage(string text) => (Exception)Activator.CreateInstance(_commandException!, text)!;
 
+    /// <summary>The error for "/instances &lt;x&gt; ..." when x is no player or entity: the full usage, and when x looks like a
+    /// record id (16 hex characters: "/instances baaa3fb121d1c0d3 1 23", the word claim left out) the command it most
+    /// likely meant.</summary>
+    internal static string NotFoundText(IReadOnlyList<string> args)
+    {
+        var a = args[0];
+        var text = $"no player or entity '{a}'; usage: /{Name} {UsageText}";
+        if (!LooksLikeRecordId(a)) return text;
+        var target = args.Count > 1 ? args[1] : "<player|holder entity>";
+        var slot = args.Count > 2 ? args[2] : "<flat slot>";
+        return $"{text}; did you mean: /{Name} claim {a} {target} {slot}?";
+    }
+
+    /// <summary>A record id's shape: 16 hex characters (8 random bytes).</summary>
+    internal static bool LooksLikeRecordId(string text) => text.Length == 16 && text.All(char.IsAsciiHexDigit);
+
     /// <summary>/instances claim &lt;record&gt; &lt;player|holder entity&gt; &lt;flat slot&gt; and /instances discard &lt;record&gt;:
     /// every mod's values of the record (an admin acts for all of them).</summary>
     internal static IReadOnlyList<string> ClaimOrDiscard(IReadOnlyList<string> args)
@@ -156,7 +178,7 @@ internal static class InstanceCommand
         if (!SavesRuntime.Ensure()) return ["kiln.saves is not loaded"];
         var store = SavesRuntime.Store.Instances;
         if (store.FindRecord(args[1]) is not { } found)
-            throw Usage($"no parked record '{args[1]}' (/{Name} lists them)");
+            throw Usage($"no parked record '{args[1]}': {RecordIdHint}");
         var by = "an admin (/instances)";
         if (!claim)
         {

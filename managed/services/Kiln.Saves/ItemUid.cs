@@ -323,7 +323,7 @@ public sealed class ItemUidParkedEvent : KilnEvent
 }
 
 /// <summary>An item id no longer goes with an item: the item was destroyed (<see cref="InstanceLossReason.Destroyed"/>),
-/// its record was not found in 3 sessions (<see cref="InstanceLossReason.Unmatched"/>), dropped over the cap
+/// its record could not wait for its item (<see cref="InstanceLossReason.Unmatched"/>), dropped over the cap
 /// (<see cref="InstanceLossReason.Capped"/>) or by an admin or a mod (<see cref="InstanceLossReason.Discarded"/>:
 /// <c>/instances discard</c>, <see cref="InstanceData.DiscardUid"/>): gone for good, never on another item. Or it was set
 /// aside because it was not certain which item it belongs to (<see cref="InstanceLossReason.Ambiguous"/>): kept, never put on

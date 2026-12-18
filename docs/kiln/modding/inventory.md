@@ -442,8 +442,10 @@ level, perks, gem, dye) and the holder's whole list of items. After a load or a 
   discards it: `InstanceData.Claim` / `Discard`). Since 0.2.0-dev.32.18 a save that could not read a player's inventory
   sets aside only the records whose item it did not read there either, and the records an earlier Kiln set aside, or
   saved, after a single-player quit come back by themselves when certain ([saves.md](../services/saves.md#players-which-file-comes-back));
-- a record whose item is not there waits, and is dropped after 3 sessions (`Unmatched`). A player's records wait for
-  the character's next join.
+- a record whose item is not there waits, its missed sessions counted (`SessionsMissed`, "missed" in `/instances`),
+  until the item comes back or a mod or an admin claims or discards it; Kiln never drops it for missed sessions (since
+  0.2.0-dev.33.16; before, after 3 sessions, `Unmatched`). Only the cap of 256 records per holder and mod pushes the
+  oldest out (`Capped`). A player's records wait for the character's next join.
 
 **The one case nobody can detect:** two items with equal save records swapped while no Kiln was watching (in another
 world without Kiln, or edited offline), with nothing else in the holder changed; or an item taken away while no Kiln

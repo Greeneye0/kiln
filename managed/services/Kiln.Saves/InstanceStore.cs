@@ -228,6 +228,10 @@ internal sealed class HolderEntry
     public bool LegacyCrowded;
     public uint LastWitness;
 
+    /// <summary>A load (until <see cref="InstanceStore.OnLoaded"/>): a saved holder object of this key without a holder-level
+    /// aside was read, so the holder-level flags come from such objects only (B1, 0.2.0-dev.33.16).</summary>
+    public bool AbsorbedClean;
+
     /// <summary>A world holder: searches in a row that found no free entity of its template within reach, and the tick
     /// pass it is looked for again (session memory; <see cref="InstanceStore.ResolveBackoffPasses"/>).</summary>
     public int ResolveMisses;
@@ -265,10 +269,19 @@ internal sealed partial class InstanceStore
     internal const int Format = 1;
     internal const int MaxRecordsPerHolderPerMod = 256;
     internal const int MaxValueBytes = 64 * 1024;
-    internal const int MaxMissedSessions = 3;
 
-    /// <summary>World holders are looked for this long after a load (10 minutes at 25 steps a second, as EntityData).</summary>
-    internal const ulong MatchWindowSteps = 15000;
+    /// <summary>A world holder not found this long after a load counts one missed session (found later, that is undone).
+    /// Wall-clock time, as EntityData's window: a window counted in steps assumed 25 steps a second and ended after about
+    /// 4.3 minutes on a server, which runs about 58 (a player's log, 0.2.0-dev.33.15). Since 0.2.0-dev.33.16 missed
+    /// sessions are only counted and listed: no record is ever dropped for them (an admin drops one nobody wants with
+    /// /instances discard).</summary>
+    internal static readonly TimeSpan MatchWindow = TimeSpan.FromMinutes(10);
+
+    /// <summary>The monotonic clock of the match window.</summary>
+    internal static TimeSpan SystemClock() => TimeSpan.FromMilliseconds(Environment.TickCount64);
+
+    /// <summary>The match window's clock: <see cref="SystemClock"/>; tests set their own, so no test waits.</summary>
+    internal Func<TimeSpan> Clock { get; set; } = SystemClock;
 
     /// <summary>A player's item that is gone: destroyed if the player is still in game this many steps later.</summary>
     internal const ulong LeaveWindowSteps = 50;
@@ -318,7 +331,7 @@ internal sealed partial class InstanceStore
     private bool _playerGenerationTrusted = true;
     private int _session;
     private bool _matching, _windowCounted;
-    private ulong _windowEnd;
+    private TimeSpan? _windowEnd;
     private int _resolveCursor;
     private ulong _resolvePass;
     private long _visualsVersion;
@@ -420,7 +433,7 @@ internal sealed partial class InstanceStore
         _loadedMatch = DataMatch.None;
         _playerGenerationTrusted = true;
         _matching = _windowCounted = false;
-        _windowEnd = 0;
+        _windowEnd = null;
         // the world holders' turn order and back-off passes are this world's: the next one starts at its first holder
         _resolveCursor = 0;
         _resolvePass = 0;
@@ -432,6 +445,7 @@ internal sealed partial class InstanceStore
     {
         Clear();
         _keys.Clear();
+        Clock = SystemClock;
     }
 
     // ------------------------------------------------------------------------------------------------ keys ----
@@ -951,7 +965,8 @@ internal sealed partial class InstanceStore
         }
         // Gone together with its world holder (owner 11-29: the holder's area unloaded, or the holder was taken down with its
         // items; the holder goes one step before its items): not destroyed. The record waits with the holder, as after a load:
-        // the all-session holder search attaches it when the holder streams in again, 3 sessions without it drop it.
+        // the all-session holder search attaches it when the holder streams in again; sessions without it are counted, never
+        // a reason to drop it (0.2.0-dev.33.16).
         if (live.Holder.Kind == HolderKind.World && HolderLeft(live))
         {
             ParkWithHolder(live);
@@ -978,14 +993,25 @@ internal sealed partial class InstanceStore
 
     /// <summary>An item that left the game with its world holder: its record waits in the holder's entry (unbound: the holder
     /// entity is gone), with the item's newest observation there, so the holder's next match finds it.</summary>
+    /// <remarks>An item no save has read in this holder yet (put there after the last autosave, and its area unloaded
+    /// before the next) has no observation: when the holder comes back, its record is set aside
+    /// (<see cref="InstanceMatcher.NoListReason"/>), to be claimed with /instances claim. That stays so (B7, checked for
+    /// 0.2.0-dev.33.16): the holder entity goes one step before its items, so when the first of them goes the holder's
+    /// list can no longer be read, and an older list or one put together from the items Kiln follows (only those with
+    /// data) cannot show a look-alike without data that stood beside it then; rule 2 without that could give the item's
+    /// data to the look-alike.</remarks>
     private void ParkWithHolder(LiveItem live)
     {
         var key = HolderKey.Of(live.Holder);
+        // An entry of this spot set aside in an earlier session (not certain which entity it was) never traps an item that
+        // was on the holder in this one (B1, 0.2.0-dev.33.16): an entry not set aside comes first, and one set aside is
+        // looked for again (ReopenAside). Its earlier records stay aside, each by its own flag.
         var entry = _byEntity.TryGetValue(live.Place.Holder.Value, out var bound) && bound.Key.Kind == HolderKind.World && bound.Key.Template == key.Template
             ? bound
-            : _holders.FirstOrDefault(x => x.Key.Same(key));
+            : _holders.FirstOrDefault(x => x.Key.Same(key) && x.Aside is null) ?? _holders.FirstOrDefault(x => x.Key.Same(key));
         if (entry is null) _holders.Add(entry = new HolderEntry { Key = key, Name = live.Holder.Name });
         if (entry.IsBound) Unbind(entry);
+        ReopenAside(entry, $"item {live.Ref} that carries data left the game with it");
         var (seen, slot, alt) = Observe(live, entry);
         var r = new SavedRecord
         {
@@ -1064,13 +1090,14 @@ internal sealed partial class InstanceStore
 
     // ------------------------------------------------------------------------------------------- the tick ----
 
-    /// <summary>A world load: holders are looked for from now on (world holders for <see cref="MatchWindowSteps"/>).</summary>
+    /// <summary>A world load: holders are looked for from now on (a world holder not found within <see cref="MatchWindow"/>
+    /// counts a missed session).</summary>
     public void StartMatching()
     {
         _session++;
         _matching = true;
         _windowCounted = false;
-        _windowEnd = 0;
+        _windowEnd = null;
         _resolveCursor = 0;  // a world load starts the holders' turn order at the first one (never reset within a session)
         foreach (var h in _holders)
         {
@@ -1103,14 +1130,15 @@ internal sealed partial class InstanceStore
         {
             w.Require();
             var step = w.Step;
-            if (_matching && _windowEnd == 0) _windowEnd = step + MatchWindowSteps;
+            var now = Clock();
+            if (_matching && _windowEnd is null) _windowEnd = now + MatchWindow;
             var players = w.PlayersInGame();
             ResolvePending(step, players);
             CheckBound(w, players);
             JoinPlayers(w, players);
             // World holders are looked for all session; the window only decides when one not found yet counts as missed.
             if (_matching) ResolveWorldHolders(w);
-            if (_matching && step >= _windowEnd && !_windowCounted) CountMissedHolders();
+            if (_matching && now >= _windowEnd && !_windowCounted) CountMissedHolders();
             PruneDeparted();
         }
         catch (KilnUnavailableException)
@@ -1520,7 +1548,7 @@ internal sealed partial class InstanceStore
             h.Aside = null;
             Bind(h, free[0]);
             h.Name ??= candId.Name;
-            RunMatch(w, h, legacyItems);
+            RunMatch(w, h, legacyItems, reEvaluated: true);
             if (hadAside)
                 SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: static holder {h.Describe} re-evaluated under {radiusText} m radius and bound to entity {free[0]}");
             return true;
@@ -1547,7 +1575,10 @@ internal sealed partial class InstanceStore
             SetHolderAside(h, reason);
             return;
         }
-        // Already set aside in an earlier session: stays aside, unannounced, and not checked again.
+        // Already set aside in an earlier session: stays aside, unannounced to mods, and not checked again. The log says it
+        // (B2, 0.2.0-dev.33.16), so a support log shows the re-evaluation's outcome for this stand too.
+        SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: static holder {h.Describe} re-evaluated under {HolderKey.StaticRadius.ToString(System.Globalization.CultureInfo.InvariantCulture)} m " +
+                                        $"radius: still set aside ({reason}); {h.Records.Count} record(s) stay aside (/instances claim puts one on an item)");
         h.Aside = InstanceMatcher.RetriedStaticPrefix + reason;
         foreach (var r in h.Records)
         {
@@ -1586,6 +1617,10 @@ internal sealed partial class InstanceStore
         }
     }
 
+    /// <summary>The end of the match window: a world holder not found yet counts one missed session (found later, that is
+    /// undone), and its records keep waiting. Since 0.2.0-dev.33.16 no record is dropped for missed sessions: a holder in a
+    /// base nobody visits for a while (a mannequin, a stand) keeps its items' data until it streams in again, a mod or an
+    /// admin claims or discards the records, or the holder's cap pushes the oldest out.</summary>
     private void CountMissedHolders()
     {
         _windowCounted = true;
@@ -1594,19 +1629,20 @@ internal sealed partial class InstanceStore
             if (h.MissCounted || h.FindUnavailable) continue;
             h.MissCounted = true;
             h.Missed++;
-            if (h.Missed >= MaxMissedSessions)
-            {
-                foreach (var r in h.Records)
-                    Lost(r.Values, r.Fields.Item, ItemInstanceRef.None, InstanceLossReason.Unmatched,
-                        $"its holder {h.Describe} was not found in {MaxMissedSessions} sessions");
-                _holders.Remove(h);
-                continue;
-            }
             foreach (var r in h.Records.Where(r => !r.Aside)) Parked(h, r, InstanceParkReason.HolderAway);
         }
-        var waiting = _holders.Count(h => h.Key.Kind == HolderKind.World && !h.IsBound && h.Records.Count > 0);
+        // A holder set aside (not certain which entity it is) is not looked for, so it is not "not found": told apart.
+        var unbound = _holders.Where(h => h.Key.Kind == HolderKind.World && !h.IsBound && h.Records.Count > 0).ToArray();
+        var waiting = unbound.Count(h => h.Aside is null);
+        var aside = unbound.Length - waiting;
+        var minutes = MatchWindow.TotalMinutes.ToString("F0", System.Globalization.CultureInfo.InvariantCulture);
         if (waiting > 0)
-            SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: instance data: {waiting} world holder(s) not found after the match window (kept, up to {MaxMissedSessions} sessions)");
+            SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: instance data: {waiting} world holder(s) not found within {minutes} minutes of the load; " +
+                                            "their records keep waiting for them (/instances lists them, /instances discard drops one)" +
+                                            (aside > 0 ? $"; {aside} other holder(s) with records set aside" : ""));
+        else if (aside > 0)
+            SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: instance data: every world holder with waiting records was found; {aside} holder(s) " +
+                                            "with records set aside (/instances lists them)");
     }
 
     private void Bind(HolderEntry h, EntityId entity, ulong visit = 0)
@@ -1627,6 +1663,21 @@ internal sealed partial class InstanceStore
         h.Matched = false;
     }
 
+    /// <summary>A world holder set aside in an earlier session (not certain which entity it was) gets looked for again,
+    /// because a live entity of its template stands at its spot or records wait in it (B1, 0.2.0-dev.33.16): only the
+    /// holder's own aside goes. Its records set aside stay so, each by its own flag; a crowded holder is set aside again
+    /// at its next match (<see cref="TryResolve"/>), so records saved while another entity stood beside it never attach.</summary>
+    private void ReopenAside(HolderEntry h, string why)
+    {
+        if (h.Key.Kind != HolderKind.World || h.Aside is null) return;
+        SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: instance data of holder {h.Describe} was set aside ({h.Aside}); {why}: it is " +
+                                        $"looked for again ({h.Records.Count(r => r.Aside)} record(s) set aside stay so, " +
+                                        $"{h.Records.Count(r => !r.Aside)} wait)");
+        h.Aside = null;
+        h.ResolveMisses = 0;
+        h.ResolveNext = 0;
+    }
+
     private void SetHolderAside(HolderEntry h, string reason)
     {
         h.Aside = reason;
@@ -1641,12 +1692,16 @@ internal sealed partial class InstanceStore
     }
 
     /// <summary>Runs the matcher over a holder that was just found and acts on its decisions.</summary>
-    private bool RunMatch(IInstanceWorld w, HolderEntry h, IReadOnlyList<InstanceItem> items, Dictionary<int, EntityId>? storageHolders = null)
+    /// <param name="reEvaluated">A static holder set aside for the old 0.5 m radius, checked again under
+    /// <see cref="HolderKey.StaticRadius"/> and bound now: its summary is logged at Info (B2, 0.2.0-dev.33.16), so a support
+    /// log shows whether its records attached, waited or stayed aside.</param>
+    private bool RunMatch(IInstanceWorld w, HolderEntry h, IReadOnlyList<InstanceItem> items, Dictionary<int, EntityId>? storageHolders = null,
+        bool reEvaluated = false)
     {
         BeginPass();
         try
         {
-            return RunMatchPass(w, h, items, storageHolders);
+            return RunMatchPass(w, h, items, storageHolders, reEvaluated);
         }
         finally
         {
@@ -1654,7 +1709,8 @@ internal sealed partial class InstanceStore
         }
     }
 
-    private bool RunMatchPass(IInstanceWorld w, HolderEntry h, IReadOnlyList<InstanceItem> items, Dictionary<int, EntityId>? storageHolders = null)
+    private bool RunMatchPass(IInstanceWorld w, HolderEntry h, IReadOnlyList<InstanceItem> items, Dictionary<int, EntityId>? storageHolders,
+        bool reEvaluated)
     {
         h.Matched = true;
         var recs = h.Records.ToArray();
@@ -1676,11 +1732,14 @@ internal sealed partial class InstanceStore
             loadSlots = gw.Entries.Select(e => e.Slot).ToList();
         }
         var activeStorageGroups = storageHolders is null ? null : (IReadOnlySet<int>)storageHolders.Keys.ToHashSet();
-        // A player's character loader does not make the items in flat-slot order (worn gear first): checked per link.
+        // A player's character loader does not make the items in flat-slot order (worn gear first): checked per link. Its
+        // saved states say whether look-alikes with differing durability or fuel in two of the character's links could
+        // make the inventory look like one of them after an unseen swap (0.2.0-dev.33.16).
         string order;
         IReadOnlySet<StableFingerprint>? crossGroupLookAlikes = null;
         var asMade = h.Key.Kind == HolderKind.Player
-            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, i.Fields)).ToList(), out order, out crossGroupLookAlikes, storageHolders)
+            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, i.Fields)).ToList(), out order, out crossGroupLookAlikes, storageHolders,
+                h.Witness.Values.Select(x => x.Entries), byPart: recs.Any(r => r.PartOnly))
             : LoadOrder.AsMade(h.Bound, h.Key.Kind == HolderKind.World, items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value)).ToList(),
                 made, loadSlots, out order);
         // A client's character file can be newer than a restored world, including an invisible swap of twins.
@@ -1723,24 +1782,23 @@ internal sealed partial class InstanceStore
                         r.MissSession = _session;
                         r.Missed++;
                     }
-                    if (r.Missed >= MaxMissedSessions && !storageParked)
-                    {
-                        h.Records.Remove(r);
-                        Lost(r.Values, r.Fields.Item, ItemInstanceRef.None, InstanceLossReason.Unmatched,
-                            $"{h.Describe} slot {r.Slot}: no item fit it in {MaxMissedSessions} sessions ({o.Reason})");
-                        break;
-                    }
+                    // Counted and listed, never dropped for it (0.2.0-dev.33.16): it waits for its item until a mod or an
+                    // admin claims or discards it, or the holder's cap pushes the oldest out.
                     if (r.Since == 0) r.Since = _owner.Generation;
                     parked++;
                     Parked(h, r, InstanceParkReason.NoCandidate);
                     break;
             }
         }
-        // A player's join with records says how the loader made the items (the runs by link), so a real join shows it.
+        // A player's join with records says how the loader made the items (the runs by link), so a real join shows it; so
+        // does a world holder re-evaluated under the 0.05 m radius, or one with records checked once more (B2).
         var player = h.Key.Kind == HolderKind.Player;
-        SavesRuntime.Log(aside > 0 ? LogLevel.Warn : player && recs.Length > 0 ? LogLevel.Info : LogLevel.Debug,
+        var rechecked = input.Count(i => i.Retry);
+        SavesRuntime.Log(aside > 0 ? LogLevel.Warn : (player && recs.Length > 0) || reEvaluated || rechecked > 0 ? LogLevel.Info : LogLevel.Debug,
             $"Kiln.Saves: instance data of {h.Describe} (entity {h.Bound}): {attached} attached, {parked} waiting, {aside} set aside" +
             $"{(retried > 0 ? $", {retried} set aside earlier still aside after a check" : "")}" +
+            $"{(reEvaluated ? $" (re-evaluated under the {HolderKey.StaticRadius.ToString(System.Globalization.CultureInfo.InvariantCulture)} m static radius)" : "")}" +
+            $"{(rechecked > 0 ? $" ({rechecked} record(s) set aside by an earlier Kiln checked once more)" : "")}" +
             $"{(trusted is not null ? $" (generation {trusted} is the world file's own)" : "")}" +
             $"{(asMade ? player ? $"; as loaded: {order}" : "" : $"; not as loaded: {order}")}");
         return asMade;
@@ -1976,24 +2034,40 @@ internal sealed partial class InstanceStore
                 parsedWitnesses.Add((g, new Witness(entries, settled, order)));
             }
         }
+        var aside = o["aside"]?.GetValue<string>();
         var h = _holders.FirstOrDefault(x => x.Key.Same(key));
         if (h is null) _holders.Add(h = new HolderEntry { Key = key });
         h.Name ??= ho["name"]?.GetValue<string>();
         h.Missed = Math.Max(h.Missed, o["missed"]?.GetValue<int>() ?? 0);
-        if (crowded)
+        // Two saved objects of one world holder key: the same holder in several mods' bundles (same flags), or, written by
+        // Kiln before 0.2.0-dev.33.16, an entry set aside in an earlier session beside a second entry of the same spot that a
+        // live entity was bound to (B1). The holder-level aside and crowding then come from the objects not set aside: the
+        // set-aside one's records stay aside by their own state, and no longer take the newer ones' items with them.
+        if (key.Kind == HolderKind.World && aside is null && !h.AbsorbedClean)
         {
-            h.Crowded = true;
-            if (crowdRadius is { } cr)
-            {
-                h.CrowdRadius = h.CrowdRadius is { } prev ? Math.Min(prev, cr) : cr;
-                h.LegacyCrowded = false;
-            }
-            else if (!key.Mobile && h.CrowdRadius is null)
-            {
-                h.LegacyCrowded = true;
-            }
+            h.AbsorbedClean = true;
+            h.Aside = null;
+            h.Crowded = false;
+            h.CrowdRadius = null;
+            h.LegacyCrowded = false;
         }
-        h.Aside ??= o["aside"]?.GetValue<string>();
+        if (!h.AbsorbedClean || aside is null)
+        {
+            if (crowded)
+            {
+                h.Crowded = true;
+                if (crowdRadius is { } cr)
+                {
+                    h.CrowdRadius = h.CrowdRadius is { } prev ? Math.Min(prev, cr) : cr;
+                    h.LegacyCrowded = false;
+                }
+                else if (!key.Mobile && h.CrowdRadius is null)
+                {
+                    h.LegacyCrowded = true;
+                }
+            }
+            h.Aside ??= aside;
+        }
         h.LastWitness = Math.Max(h.LastWitness, o["last"]?.GetValue<uint>() ?? 0);
         h.Joins = Math.Max(h.Joins, o["joins"]?.GetValue<uint>() ?? 0);
         if (parsedWitnesses is not null)
@@ -2084,7 +2158,16 @@ internal sealed partial class InstanceStore
         _loadedGeneration = generation;
         _loadedMatch = match;
         _playerGenerationTrusted = match is DataMatch.Exact or DataMatch.Staged && _owner.Root is not null && !newerOnDisk;
-        foreach (var h in _holders) ApplyCap(h, null);
+        foreach (var h in _holders)
+        {
+            h.AbsorbedClean = false;
+            // A record waiting in a holder set aside: an item that left the game with its holder was parked in the holder's
+            // set-aside entry by Kiln before 0.2.0-dev.33.16, and was never looked for again (B1). The holder is looked for
+            // again; its records set aside stay so.
+            if (h.Key.Kind == HolderKind.World && h.Aside is not null && h.Records.Any(r => !r.Aside))
+                ReopenAside(h, "records wait in it");
+            ApplyCap(h, null);
+        }
     }
 
     // ----------------------------------------------------------------------------------------------- stage ----
@@ -2643,8 +2726,8 @@ internal sealed partial class InstanceStore
         return o;
     }
 
-    /// <summary>The bound entry of a holder entity, or a new one bound to it. A bound entry whose key no longer fits (its id
-    /// is another entity now) lets go first.</summary>
+    /// <summary>The bound entry of a holder entity, or an unbound one of its key, or a new one, bound to it. A bound entry
+    /// whose key no longer fits (its id is another entity now) lets go first.</summary>
     private HolderEntry EntryForWrite(EntityId holder, HolderKey key, string? name, ulong visit)
     {
         if (_byEntity.TryGetValue(holder.Value, out var h))
@@ -2664,6 +2747,20 @@ internal sealed partial class InstanceStore
             if (c.IsBound) Unbind(c);
             Bind(c, holder, visit);
             return c;
+        }
+        // An unbound entry of this spot (not found yet, or set aside in an earlier session) is this entity's (B1,
+        // 0.2.0-dev.33.16). A second entry of the same key split the holder's records in two, and the next load merged them
+        // with the old entry's holder-level aside: items put on a stand with an old set-aside record never attached again.
+        // Its records keep their own state: set-aside ones stay aside, waiting ones are matched at the next load (by rule 2:
+        // this save did not read them). Whether another entity stands beside it is this staging's own crowding check.
+        if (key.Kind == HolderKind.World &&
+            _holders.Where(x => !x.IsBound && x.Key.Kind == HolderKind.World && x.Key.Same(key)).OrderBy(x => x.Aside is null ? 0 : 1).FirstOrDefault() is { } waiting)
+        {
+            ReopenAside(waiting, $"entity {holder} stands there now with items that carry data");
+            waiting.Key = key;
+            waiting.Name ??= name;
+            Bind(waiting, holder, visit);
+            return waiting;
         }
         h = new HolderEntry { Key = key, Name = name };
         _holders.Add(h);
@@ -2699,6 +2796,26 @@ internal sealed partial class InstanceStore
 
     // --------------------------------------------------------------------------------------------- listing ----
 
+    /// <summary>The players' name of an item for the listing, or null when only a name made from its id is known. Tests set
+    /// their own.</summary>
+    internal static Func<ItemId, string?> ItemNameOf { get; set; } = KnownItemName;
+
+    private static string? KnownItemName(ItemId item)
+    {
+        try
+        {
+            return ItemNames.Known(item.Value, null)?.Name;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException or
+                                       TypeInitializationException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;  // the id alone, as before
+        }
+    }
+
+    /// <summary>An item in the listing: its id, and its name next to it when one is known ("0x9f5a3ad0 (Iron Boots)").</summary>
+    internal static string ItemText(ItemId item) => ItemNameOf(item) is { Length: > 0 } name ? $"{item} ({name})" : item.ToString();
+
     /// <summary>What the admin command shows: per mod, what is attached, waiting and set aside, and values that did not fit.
     /// <paramref name="entity"/> (a holder or an item entity) and <paramref name="character"/> narrow it.</summary>
     internal IReadOnlyList<string> Listing(EntityId? entity = null, CharacterKey? character = null)
@@ -2731,7 +2848,7 @@ internal sealed partial class InstanceStore
                 {
                     if (!r.Values.ByMod.TryGetValue(mod, out var keys) || keys.Count == 0) continue;
                     if (!Wanted(h.Key, h.Bound, EntityId.None)) continue;
-                    section.Add($"  {(r.Aside ? "set aside" : "waiting  ")} record {r.Id} {h.Describe}{(h.IsBound ? $" (entity {h.Bound})" : "")} slot {r.Slot} item {r.Fields.Item}: " +
+                    section.Add($"  {(r.Aside ? "set aside" : "waiting  ")} record {r.Id} {h.Describe}{(h.IsBound ? $" (entity {h.Bound})" : "")} slot {r.Slot} item {ItemText(r.Fields.Item)}: " +
                                 $"{(r.Reason.Length > 0 ? r.Reason : "not matched yet")}" +
                                 $"{(h.Missed > 0 ? $"; holder missed {h.Missed} session(s)" : "")}{(r.Missed > 0 ? $"; missed {r.Missed} session(s)" : "")} [{KeysText(mod, keys, session: false)}]");
                 }

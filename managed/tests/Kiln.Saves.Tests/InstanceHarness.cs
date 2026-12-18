@@ -37,6 +37,9 @@ internal sealed class InstanceHarness : IDisposable
     private readonly List<IDisposable> _subscriptions = [];
     private readonly int _stateBefore;
 
+    /// <summary>The match window's clock (InstanceStore.Clock): it moves only when a test moves it.</summary>
+    public TimeSpan Now { get; set; } = TimeSpan.FromHours(1);
+
     public static WorldStore Store => SavesRuntime.Store;
 
     public InstanceHarness(string worldId = "instances-unit")
@@ -49,6 +52,7 @@ internal sealed class InstanceHarness : IDisposable
         OpenFolder(Root, worldId);
         World = new FakeInstanceWorld();
         Store.Instances.World = World;
+        Store.Instances.Clock = () => Now;
         Store.Instances.StartMatching();
         Kills = Declare<Kills>("kills");
         _subscriptions.Add(Kiln.Events.On<InstanceDataRestoredEvent>(Events.Add));
@@ -146,10 +150,11 @@ internal sealed class InstanceHarness : IDisposable
 
     public void Tick() => Store.Instances.Tick();
 
-    /// <summary>Past the 10-minute window of world holders.</summary>
+    /// <summary>Past the 10-minute window of world holders (wall clock: the fake clock moves, nobody waits).</summary>
     public void EndWindow()
     {
-        World.Step += InstanceStore.MatchWindowSteps + 1;
+        Now += InstanceStore.MatchWindow + TimeSpan.FromSeconds(1);
+        World.Step += 1;
         Store.Instances.Tick();
     }
 
