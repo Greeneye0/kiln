@@ -8959,7 +8959,7 @@
         "loaderMove": "将 {files} 也移出游戏文件夹。",
         "loaderChain": "在 kiln/chain.ini 中关闭 {files}。",
         "loaderEmfChain": "在 dinput8-chain.ini 中关闭 {files}。",
-        "loaderModified": "移开修改版 EML 加载器（{modifiedEml}）也会停止其内置功能。"
+        "loaderModified": "移开修改版 EML 加载器也会停止其内置功能：{modifiedEml}。"
       },
       "kiln-update": "更新 Kiln Launcher：更新会带来这些模组所需的较新 Kiln。",
       "mixed-components": {

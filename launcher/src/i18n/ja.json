@@ -8369,7 +8369,7 @@
         "loaderMove": "{files} もゲームフォルダの外へ移動します。",
         "loaderChain": "kiln/chain.ini で {files} を無効にします。",
         "loaderEmfChain": "dinput8-chain.ini で {files} を無効にします。",
-        "loaderModified": "改造版 EML ローダー（{modifiedEml}）を移動すると、その組み込み機能も止まります。"
+        "loaderModified": "改造版 EML ローダーを移動すると、その組み込み機能も止まります: {modifiedEml}。"
       },
       "kiln-update": "Kiln Launcher を更新します。更新すると、これらの Mod に必要な新しい Kiln が入ります。",
       "mixed-components": {
