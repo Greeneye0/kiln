@@ -122,19 +122,22 @@ internal static class ModLooks
     private static readonly Dictionary<uint, ModPreset> PresetById = new();
     private static readonly Dictionary<uint, ModStyle> StyleById = new();
     private static readonly List<uint> ColorOrder = [], PresetOrder = [], StyleOrder = [];
+    /// <summary>Each mod's place among the mods, from its first registration (mod load order): a mod that reloads keeps it.</summary>
+    private static readonly Dictionary<string, int> ModRank = new(StringComparer.Ordinal);
     private static int _version;
 
     /// <summary>Changes with every registration and removal (the catalog's lists and the drawn looks follow it).</summary>
     internal static int Version => Volatile.Read(ref _version);
 
-    internal static void Register(ModColor c) => Put(ColorById, ColorOrder, c.Id, c);
-    internal static void Register(ModPreset p) => Put(PresetById, PresetOrder, p.Id, p);
-    internal static void Register(ModStyle s) => Put(StyleById, StyleOrder, s.Item, s);
+    internal static void Register(ModColor c) => Put(ColorById, ColorOrder, c.Id, c, c.Mod);
+    internal static void Register(ModPreset p) => Put(PresetById, PresetOrder, p.Id, p, p.Mod);
+    internal static void Register(ModStyle s) => Put(StyleById, StyleOrder, s.Item, s, s.Mod);
 
-    private static void Put<T>(Dictionary<uint, T> map, List<uint> order, uint id, T value)
+    private static void Put<T>(Dictionary<uint, T> map, List<uint> order, uint id, T value, string mod)
     {
         lock (Gate)
         {
+            ModRank.TryAdd(mod, ModRank.Count);
             if (!map.ContainsKey(id)) order.Add(id);
             map[id] = value;
             Interlocked.Increment(ref _version);
@@ -170,6 +173,7 @@ internal static class ModLooks
             ColorOrder.Clear();
             PresetOrder.Clear();
             StyleOrder.Clear();
+            ModRank.Clear();
             Interlocked.Increment(ref _version);
         }
     }
@@ -192,12 +196,14 @@ internal static class ModLooks
         lock (Gate) return StyleById.GetValueOrDefault(item);
     }
 
-    /// <summary>The registered content in registration order (mod load order, then each mod's blocks in order).</summary>
+    /// <summary>The registered content in mod load order (each mod's place from its first registration, kept when it
+    /// reloads), then each mod's blocks in the order it defines them.</summary>
     internal static (ModColor[] Colors, ModPreset[] Presets, ModStyle[] Styles, int Version) Snapshot()
     {
         lock (Gate)
-            return ([.. ColorOrder.Select(i => ColorById[i])], [.. PresetOrder.Select(i => PresetById[i])],
-                [.. StyleOrder.Select(i => StyleById[i])], _version);
+            return ([.. ColorOrder.Select(i => ColorById[i]).OrderBy(c => ModRank[c.Mod])],
+                [.. PresetOrder.Select(i => PresetById[i]).OrderBy(p => ModRank[p.Mod])],
+                [.. StyleOrder.Select(i => StyleById[i]).OrderBy(s => ModRank[s.Mod])], _version);
     }
 
     /// <summary>The game colour a mod colour's bytes take: its Base, else the game's colour of the kind closest to it (hair

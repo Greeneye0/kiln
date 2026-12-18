@@ -122,6 +122,22 @@ public sealed class ModLooksTests : IDisposable
     }
 
     [Fact]
+    public void A_mod_that_reloads_keeps_its_place_among_the_mods_in_the_catalog()
+    {
+        RegisterRaces();
+        ModLooks.Register(new ModColor("later", "pale", 0x0e0e0e30, "Pale", CharacterColorKind.Skin, GreyRgb, GreyRgb,
+            CharacterColorRef.None, LookUnlock.Always));
+        string[] Order() => [.. CharacterCatalog.SkinColors.Where(c => c.IsMod).Select(c => $"{c.Mod}:{c.Block}")];
+        Assert.Equal(["races:ember-skin", "later:pale"], Order());
+
+        // races reloads (Kiln.Blocks forgets a mod's blocks, then defines them again): it stays first, as at load
+        ModLooks.Forget("races");
+        Assert.Equal(["later:pale"], Order());
+        RegisterRaces();
+        Assert.Equal(["races:ember-skin", "later:pale"], Order());
+    }
+
+    [Fact]
     public void Find_takes_a_mods_block_name_with_or_without_the_mod_and_names_name_mod_ids()
     {
         RegisterRaces();
