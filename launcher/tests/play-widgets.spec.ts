@@ -37,6 +37,8 @@ async function setFeed(page: Page, feed: Feed | null, meta?: { lastError?: strin
 }
 
 const widgets = (page: Page) => page.getByTestId("play-widgets");
+/** What the mock's app_open_url opened (the system browser in the real launcher). */
+const opened = (page: Page) => page.evaluate(() => (window as unknown as { __kilnMock: { opened: () => string[] } }).__kilnMock.opened());
 const current = (page: Page) => widgets(page).locator(".k-pw-slide[data-on]");
 
 /** The slot sits wholly above the arch's drawn crown (its frame's outer ring starts 4% down the frame, as
@@ -78,8 +80,7 @@ test("without a widgets key: the release on the player's channel, then the world
   await shot(page, "play-widgets-news");
   // What's new opens the notes in the system browser
   await current(page).getByRole("button", { name: "What's new" }).click();
-  const opened = await page.evaluate(() => (window as unknown as { __kilnMock: { opened: () => string[] } }).__kilnMock.opened());
-  expect(opened).toContain("https://frostdev.io/kiln/announcements/dev-33-17");
+  await expect.poll(() => opened(page)).toContain("https://frostdev.io/kiln/announcements/dev-33-17");
   // the dots pick a slide, arrow keys move between them; Saves opens Saves
   const dots = widgets(page).locator(".k-pw-dot");
   await expect(dots).toHaveCount(2);
@@ -128,8 +129,7 @@ test("the feed's widgets: its order, its cards, its targets, and it turns by its
   await current(page).getByRole("button", { name: "Details" }).click();
   await page.mouse.move(2, 2);
   await page.locator("body").evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  const opened = await page.evaluate(() => (window as unknown as { __kilnMock: { opened: () => string[] } }).__kilnMock.opened());
-  expect(opened).toContain("https://frostdev.io/kiln");
+  await expect.poll(() => opened(page)).toContain("https://frostdev.io/kiln");
   test.skip(!(await page.evaluate(() => document.hasFocus())), "the page has no focus in this browser (rotation waits for it)");
   // it turns by itself every rotateSeconds, with the live region off while it turns
   await expect(widgets(page).locator(".k-pw-track")).toHaveAttribute("aria-live", "off");
