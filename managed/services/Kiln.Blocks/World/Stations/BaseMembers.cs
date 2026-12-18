@@ -492,7 +492,7 @@ internal static class BaseMembersCore
     internal static BaseBuildCheck Check(Player player, BaseInfo b)
     {
         var membership = Store.Of(b);
-        var name = b.Name is { Length: > 0 } n ? n : b.Altars.Count > 0 ? DerivedName(b.Altars[0].Id) : DerivedName(b.Id);
+        var name = b.DisplayName;
         BaseBuildCheck Answer(BaseBuildAnswer a, string why) => new(a, b, membership, why, name);
         if (!player.PermissionsKnown)
             return Answer(BaseBuildAnswer.GroupRightUnknown, "the player's user group rights cannot be read on this server: refused, not guessed");

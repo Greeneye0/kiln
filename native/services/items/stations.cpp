@@ -43,6 +43,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -121,12 +122,17 @@ using namespace stations;
 // 0.2.0-dev.32.15: why a fill refuses when the op record captures did not resolve (transaction_layout.h)
 constexpr const char* kNoOpLayout = "station fills are off on this build: the inventory op record's layout did not resolve";
 constexpr const char* kProgram = "kiln_items_stations";
-constexpr uint32_t kMaxPending = 1024;
+// 0.2.0-dev.33.17: no fixed caps on what the world holds or what mods ask for. The action queue, the opted-in output
+// stations and the scans of the world's stations and altars all grow (before: 1024 waiting actions, 4096 opted-in
+// stations, 4096 stations and 64 altars in the whole world). What stays bounded is cost per step, not count: the program
+// runs kPerStep actions a step and answers DROPPED for one it did not run within kTimeoutSteps.
 constexpr uint32_t kPerStep = 16;
 constexpr uint64_t kTimeoutSteps = 250;      // ~10 s: a request the program did not run is answered DROPPED
 constexpr uint64_t kScanEvery = 32;          // steps between scans of the world's stations and altars
-constexpr uint32_t kMaxStations = 4096;
-constexpr uint32_t kMaxAltars = 64;
+// Not a game limit or a policy: the game's base lists grow (DynamicArrays with a grow function, docs/re/stations.md §1.2).
+// A count read from the game's memory above this is no real base's (it would be more entities than a world holds): the
+// layout was misread, and Kiln refuses the read instead of copying that many entities.
+constexpr uint64_t kImplausibleList = 1u << 20;
 constexpr uint64_t kAfterCraftMaxSteps = 24 * 60 * 60;  // ~1 h of steps: a stop waiting for a cycle's end gives up
 constexpr uint32_t kRecipeVecInline = KILN_STATIONS_MAX_INPUTS;
 
@@ -278,7 +284,7 @@ struct Callback {
     void* user;
 };
 std::vector<Req> g_incoming;  // submitted, SELECT not checked yet (g_mu)
-std::vector<Req> g_ready;     // the program takes them (g_mu)
+std::deque<Req> g_ready;      // the program takes them, the oldest first (g_mu; a deque: the program takes from the front)
 std::vector<Req> g_after;     // STOP after craft, waiting for the cycle's end (program thread only, under g_mu)
 std::vector<KilnStationResult> g_done;  // g_mu
 std::unordered_map<uint64_t, Callback> g_callbacks;  // g_mu
@@ -298,8 +304,7 @@ std::unordered_map<KilnEntity, Wrote> g_wrote;
 // once grown): a STOP waiting for the cycle's end takes them as the cycle's start, not as a new cycle (after_craft_due)
 std::vector<std::pair<KilnEntity, int64_t>> g_moved_starts;
 
-// ---- station outputs as crafting stock: the opted-in stations (g_mu), this session's ----
-constexpr uint32_t kMaxSources = 4096;
+// ---- station outputs as crafting stock: the opted-in stations (g_mu), this session's; any number (since 0.2.0-dev.33.17) ----
 CraftSourceRegistry g_registered;
 std::vector<KilnEntity> g_sources;  // sorted, unique
 
@@ -316,13 +321,14 @@ bool g_scanned = false;
 std::atomic<bool> g_scanned_any{false};  // status(): the first scan is done (any thread)
 std::atomic<uint32_t> g_station_count{0};  // status(): stations at the last scan (any thread)
 std::vector<KilnEntity> g_stations;  // the last scan (tick thread)
+std::vector<KilnEntity> g_station_buf;  // scan_stations' find buffer, grown to the world's stations (tick thread)
 uint64_t g_stations_step = 0;
-struct Altar {
-    KilnEntity e;
-    KilnBaseId id;
-    int32_t base;
-};
-std::vector<Altar> g_altars;  // tick thread
+// The last scan of the world's altars (tick thread): every altar, in Kiln's altar order (stations_logic.h altar_before),
+// and each base record's id from them. Since 0.2.0-dev.33.17 (before: at most 64 altars in the whole world, in the
+// entity map's order, so past 64 the altars found and the bases' ids could change from load to load).
+std::vector<ScannedAltar> g_altars;
+std::vector<KilnEntity> g_altar_buf;  // scan_altars' find buffer
+KilnBaseId g_base_ids[KILN_STATIONS_MAX_BASES] = {};
 uint64_t g_altars_step = 0;
 uint32_t g_bases_sig = 0;      // a fingerprint of the base records, for BASES events
 uint32_t g_bases_version = 0;  // raised when it changes
@@ -423,7 +429,7 @@ void read_bases_impl(void* p) {
             b.max[k] = rd<float>(s, G.aabb_y - 4 + 0x10 + off + 4 * k);
         }
         b.zone_mask = rd<uint32_t>(s, G.aabb_y + G.zone_mask_rel + off);
-        if (b.a_n > kMaxStations || b.b_n > kMaxStations || (b.a_n && !b.a_ptr) || (b.b_n && !b.b_ptr)) return;
+        if (b.a_n > kImplausibleList || b.b_n > kImplausibleList || (b.a_n && !b.a_ptr) || (b.b_n && !b.b_ptr)) return;
     }
     o->ok = true;
 }
@@ -459,26 +465,32 @@ bool position_of(KilnEntity e, KilnVec3* out) {
     return g_w && g_w->position(e, out) == KILN_OK;
 }
 
+// Every altar of the world (the one template with BaseIdComponent), at most every kScanEvery steps, off the per-step
+// paths: watch_pre's scan (with the stations' scan, every 32 steps while a watch is on, and after a base rebuild) and the
+// base reads (base_at, base_of, base_at_position, base_altars, station_read), which reuse a scan younger than 32 steps.
+// Cost per scan: one kiln.world find (one pass over the entity map, 0.43 ms measured for 2,800 entities), then per altar
+// one component read, one position read and the game's BaseAtPosition (a walk of at most 16 base boxes), and one sort.
+// Reasoned, not measured: ~500 altars is about 1 ms once per 32 steps (~1.3 s); a world of 1,000 about 2 ms.
 void scan_altars(uint64_t step, void* sys) {
     if (step != 0 && g_altars_step != 0 && step - g_altars_step < kScanEvery && step >= g_altars_step) return;
     g_altars_step = step ? step : 1;
     g_altars.clear();
-    if (!g_w) return;
-    KilnEntity ids[kMaxAltars];
-    uint32_t n = 0;
-    if (g_w->find(H_BASE_ID, ids, kMaxAltars, &n) != KILN_OK && n == 0) return;
-    n = std::min(n, kMaxAltars);
-    for (uint32_t i = 0; i < n; ++i) {
-        uint32_t size = 0;
-        const auto* c = static_cast<const uint8_t*>(g_w->component(ids[i], H_BASE_ID, &size));
-        if (!c || size < 16) continue;
-        Altar a{};
-        a.e = ids[i];
-        std::memcpy(a.id.guid, c, 16);
-        KilnVec3 p{};
-        a.base = position_of(ids[i], &p) ? base_index_at(sys, p) : -1;
-        g_altars.push_back(a);
-    }
+    if (g_w)
+        scan_altar_rows(
+            &g_altar_buf, [](KilnEntity* out, uint32_t cap, uint32_t* n) { return g_w->find(H_BASE_ID, out, cap, n); },
+            [](KilnEntity e, KilnBaseId* id) {
+                uint32_t size = 0;
+                const void* c = g_w->component(e, H_BASE_ID, &size);
+                if (!c || size < 16) return false;
+                std::memcpy(id->guid, c, 16);
+                return true;
+            },
+            [sys](KilnEntity e) {
+                KilnVec3 p{};
+                return position_of(e, &p) ? base_index_at(sys, p) : -1;
+            },
+            &g_altars);
+    base_ids_of(g_altars, g_base_ids);
 }
 
 void fill_base(const RawBases& rb, uint32_t i, KilnStationBase* out) {
@@ -487,19 +499,9 @@ void fill_base(const RawBases& rb, uint32_t i, KilnStationBase* out) {
     out->size = size;
     out->index = i;
     const RawBase& b = rb.r[i];
-    KilnBaseId ids[kMaxAltars];
-    uint32_t n = 0;
-    for (const Altar& a : g_altars) {
-        if (a.base != static_cast<int32_t>(i) || n >= kMaxAltars) continue;
-        ids[n++] = a.id;
-        if (out->altar_count < KILN_STATIONS_MAX_ALTARS) {
-            out->altars[out->altar_count] = a.e;
-            out->altar_ids[out->altar_count] = a.id;
-        }
-        ++out->altar_count;
-    }
-    out->altar_count = std::min<uint32_t>(out->altar_count, KILN_STATIONS_MAX_ALTARS);
-    out->id = smallest_id(ids, n);
+    // the first 16 altars in Kiln's altar order (every altar: base_altars); the id from all of them
+    fill_base_altars(g_altars, static_cast<int32_t>(i), out);
+    out->id = i < KILN_STATIONS_MAX_BASES ? g_base_ids[i] : KilnBaseId{};
     out->storage_count = static_cast<uint32_t>(b.a_n);
     out->water_count = static_cast<uint32_t>(b.b_n);
     for (uint32_t m = b.zone_mask; m; m &= m - 1) ++out->zone_count;
@@ -754,13 +756,9 @@ uint64_t base_water(const RawBases& rb, int32_t base, void* attributes) {
     }
     return sum;
 }
-// The id of base `index` from the altars of the last scan (zero: none).
+// The id of base `index` from the altars of the last scan (zero: none): the smallest id of all its altars.
 KilnBaseId base_id_of(int32_t index) {
-    KilnBaseId ids[kMaxAltars];
-    uint32_t n = 0;
-    for (const Altar& a : g_altars)
-        if (a.base == index && n < kMaxAltars) ids[n++] = a.id;
-    return smallest_id(ids, n);
+    return index >= 0 && index < static_cast<int32_t>(KILN_STATIONS_MAX_BASES) ? g_base_ids[index] : KilnBaseId{};
 }
 
 int64_t scaled(int64_t dur_ns) {
@@ -4130,13 +4128,13 @@ void push_event(const KilnStationEvent& ev) {
     g_ring.push(ev);
 }
 
-// The stations of the world (a scan of the entity map through kiln.world), at most every kScanEvery steps.
+// The stations of the world (a scan of the entity map through kiln.world), at most every kScanEvery steps: every one
+// (since 0.2.0-dev.33.17; before, at most 4096).
 void scan_stations(uint64_t step, void* sys, bool events) {
     g_stations_step = step ? step : 1;
-    std::vector<KilnEntity> ids(kMaxStations);
-    uint32_t n = 0;
-    if (!g_w || (g_w->find(H_FACTORY, ids.data(), kMaxStations, &n) != KILN_OK && n == 0)) n = 0;
-    ids.resize(std::min(n, kMaxStations));
+    const uint32_t n =
+        g_w ? find_all(&g_station_buf, [](KilnEntity* out, uint32_t cap, uint32_t* c) { return g_w->find(H_FACTORY, out, cap, c); }) : 0;
+    std::vector<KilnEntity> ids(g_station_buf.begin(), g_station_buf.begin() + n);
     for (auto& [e, k] : g_known) k.fresh = false;
     for (KilnEntity e : ids) {
         FsBytes fs{};
@@ -4175,9 +4173,9 @@ void scan_stations(uint64_t step, void* sys, bool events) {
             ++it;
         }
     }
-    g_stations = ids;
-    g_scanned = true;
     g_station_count.store(static_cast<uint32_t>(ids.size()), std::memory_order_relaxed);
+    g_stations = std::move(ids);
+    g_scanned = true;
     g_scanned_any.store(true, std::memory_order_relaxed);
 }
 
@@ -4326,6 +4324,21 @@ KilnResult KILN_CALL t_base_of(KilnEntity e, KilnStationBase* out) {
     return t_base_at_position(&p, out);
 }
 
+// 0.2.0-dev.33.17: every altar of base `index` (KilnStationBase lists the first 16), in Kiln's altar order: the same scan
+// and order as base_at's, so its first 16 are base_at's altars and altar_ids.
+KilnResult KILN_CALL t_base_altars(uint32_t index, KilnStationAltar* out, uint32_t capacity, uint32_t* out_count) {
+    if (!out_count || (capacity && !out)) return KILN_ERR_INVALID_ARGUMENT;
+    *out_count = 0;
+    if (KilnResult g = read_gate(); g != KILN_OK) return g;
+    RawBases rb{};
+    if (!read_bases(&rb)) return KILN_ERR_UNAVAILABLE;
+    if (index >= rb.count) return KILN_ERR_NOT_FOUND;
+    scan_altars(current_step(), rb.sys);
+    const uint32_t n = base_altar_rows(g_altars, static_cast<int32_t>(index), out, capacity);
+    *out_count = n;
+    return n > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
 KilnResult list_out(const std::vector<KilnEntity>& v, KilnEntity* out, uint32_t capacity, uint32_t* out_count) {
     *out_count = static_cast<uint32_t>(v.size());
     const uint32_t n = std::min<uint32_t>(capacity, *out_count);
@@ -4466,7 +4479,7 @@ KilnResult KILN_CALL t_station_read(KilnEntity e, KilnStation* out) {
     }
     {
         std::lock_guard lock(g_mu);
-        auto waits = [&](const std::vector<Req>& l) {
+        auto waits = [&](const auto& l) {
             return std::any_of(l.begin(), l.end(), [&](const Req& q) {
                 return q.r.station == e && q.r.action == KILN_STATION_STOP && (q.r.flags & KILN_STATION_AFTER_CRAFT);
             });
@@ -4747,7 +4760,6 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnStationRequest* r, Kiln
     q.submitted = current_step();
     {
         std::lock_guard lock(g_mu);
-        if (g_incoming.size() + g_ready.size() + g_after.size() >= kMaxPending) return KILN_ERR_BUFFER_TOO_SMALL;
         g_incoming.push_back(q);
         if (done) g_callbacks.emplace(q.ticket, Callback{done, user});
         g_pending_n.store(static_cast<uint32_t>(g_ready.size() + g_after.size() + g_incoming.size()), std::memory_order_release);
@@ -4765,7 +4777,6 @@ KilnResult KILN_CALL t_set_output_source(KilnEntity station, uint32_t on) {
     const auto it = std::lower_bound(g_sources.begin(), g_sources.end(), station);
     const bool there = it != g_sources.end() && *it == station;
     if (on && !there) {
-        if (g_sources.size() >= kMaxSources) return KILN_ERR_BUFFER_TOO_SMALL;
         g_sources.insert(it, station);
     } else if (!on && there) {
         g_sources.erase(it);
@@ -4803,7 +4814,6 @@ KilnResult KILN_CALL t_collect(KilnOwner owner, const KilnStationCollect* c, Kil
     q.submitted = current_step();
     {
         std::lock_guard lock(g_mu);
-        if (g_incoming.size() + g_ready.size() + g_after.size() >= kMaxPending) return KILN_ERR_BUFFER_TOO_SMALL;
         g_incoming.push_back(q);
         if (done) g_callbacks.emplace(q.ticket, Callback{done, user});
         g_pending_n.store(static_cast<uint32_t>(g_ready.size() + g_after.size() + g_incoming.size()), std::memory_order_release);
@@ -6595,6 +6605,7 @@ const KilnStationsApi kTable = {
     &t_respec_sources,   // respec-apis (0.2.0-dev.32.11)
     &t_set_gem_stock,    // GitHub #210
     &t_set_altar_stock,  // GitHub #211
+    &t_base_altars,      // 0.2.0-dev.33.17: every altar of a base
 };
 
 bool sym(const char* name, uintptr_t* out) {
@@ -7689,19 +7700,16 @@ void stations_pre(uint64_t step) {
         for (auto& r : refused) g_done.push_back(r);
         const int state = g_state.load();
         const bool off = g_off.load() || state == KILN_ITEMS_PROGRAM_NONE;
-        for (auto i = g_ready.begin(); i != g_ready.end();) {
-            const bool stale = step > i->submitted + kTimeoutSteps;
-            if (off || stale) {
-                KilnStationResult res = result_base(*i);
+        // one pass (no fixed queue size since 0.2.0-dev.33.17: erasing one at a time would be quadratic)
+        drop_if(
+            &g_ready, [&](const Req& q) { return off || step > q.submitted + kTimeoutSteps; },
+            [&](const Req& q) {
+                KilnStationResult res = result_base(q);
                 finish(&res, off ? KILN_STATION_UNAVAILABLE : KILN_STATION_DROPPED,
                        off ? "kiln.stations' actions went off" : "kiln_items_stations did not run it within 10 s");
                 res.step = step;
                 g_done.push_back(res);
-                i = g_ready.erase(i);
-                continue;
-            }
-            ++i;
-        }
+            });
         if (off) {  // the program no longer runs: the stops waiting for a cycle's end are answered too
             for (const Req& q : take_if(&g_after, [](const Req&) { return true; })) {
                 KilnStationResult res = result_base(q);
@@ -7719,14 +7727,17 @@ void stations_pre(uint64_t step) {
 void stations_world_closed() {
     {
         std::lock_guard lock(g_mu);
-        for (auto* list : {&g_incoming, &g_ready, &g_after}) {
-            for (const Req& q : *list) {
+        auto drop_all = [](auto& list) {
+            for (const Req& q : list) {
                 KilnStationResult res = result_base(q);
                 finish(&res, KILN_STATION_DROPPED, "the server world closed");
                 g_done.push_back(res);
             }
-            list->clear();
-        }
+            list.clear();
+        };
+        drop_all(g_incoming);
+        drop_all(g_ready);
+        drop_all(g_after);
         g_pending_n.store(0, std::memory_order_release);
         g_wrote.clear();
         g_ring.clear();
@@ -7757,6 +7768,7 @@ void stations_world_closed() {
     g_known.clear();
     g_stations.clear();
     g_altars.clear();
+    for (KilnBaseId& id : g_base_ids) id = KilnBaseId{};
     g_scanned = false;
     g_scanned_any.store(false);
     g_station_count.store(0);

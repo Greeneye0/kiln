@@ -1027,18 +1027,28 @@ struct Req {
     uint64_t waiting_since = 0;
     uint8_t last_state = 0xff;  // the state seen the step before (a resume from Paused moves the start)
 };
-// Removes the requests of `list` that match and returns them, in order.
-template <class P>
-std::vector<Req> take_if(std::vector<Req>* list, P pred) {
-    std::vector<Req> out;
-    for (auto i = list->begin(); i != list->end();) {
+// Removes the entries of `list` (a std::vector or std::deque) that match, handing each to gone(entry) in order; the rest
+// keep their order. One pass, whatever the list's length: since 0.2.0-dev.33.17 the action queue has no fixed size, and
+// erasing one entry at a time (each erase moving the rest, a Req is about 900 bytes) would be quadratic.
+template <class List, class P, class Gone>
+void drop_if(List* list, P pred, Gone gone) {
+    auto keep = list->begin();
+    for (auto i = list->begin(); i != list->end(); ++i) {
         if (pred(*i)) {
-            out.push_back(*i);
-            i = list->erase(i);
-        } else {
-            ++i;
+            gone(*i);
+            continue;
         }
+        if (keep != i) *keep = std::move(*i);
+        ++keep;
     }
+    list->erase(keep, list->end());
+}
+
+// Removes the requests of `list` that match and returns them, in order.
+template <class List, class P>
+std::vector<Req> take_if(List* list, P pred) {
+    std::vector<Req> out;
+    drop_if(list, pred, [&](const Req& q) { out.push_back(q); });
     return out;
 }
 
@@ -1139,6 +1149,108 @@ inline KilnBaseId smallest_id(const KilnBaseId* ids, uint32_t n) {
         have = true;
     }
     return best;
+}
+
+// ---- the world's altars (0.2.0-dev.33.17: every altar, in one fixed order) ----
+// One flame altar as the scan finds it: its entity, its own id (BaseIdComponent.baseId, kept in the save) and the base
+// record the game's position lookup puts it in (-1: none).
+struct ScannedAltar {
+    KilnEntity e = 0;
+    KilnBaseId id{};
+    int32_t base = -1;
+};
+
+inline bool id_is_zero(const KilnBaseId& id) {
+    static const KilnBaseId zero{};
+    return std::memcmp(id.guid, zero.guid, 16) == 0;
+}
+
+// Kiln's altar order: by the altar's own id (16 bytes compared in memory order, as smallest_id), the altars the game has
+// given no id yet (all zero) last; equal ids by entity. The ids are kept in the save, so the same world lists its altars in
+// the same order every load, whatever order the game's entity map hands them out in; and the first altar of a base with
+// an id is the one whose id is the base's id.
+inline bool altar_before(const ScannedAltar& a, const ScannedAltar& b) {
+    const bool az = id_is_zero(a.id), bz = id_is_zero(b.id);
+    if (az != bz) return bz;  // the one with an id first
+    const int c = az ? 0 : std::memcmp(a.id.guid, b.id.guid, 16);
+    return c != 0 ? c < 0 : a.e < b.e;
+}
+
+// Every entity `find` lists, into *buf (grown to what find says it needs: no fixed limit; kept between calls so a scan
+// allocates nothing once it has grown). find(out, capacity, &count) is kiln.world's find for one component: count =
+// how many there are, KILN_ERR_BUFFER_TOO_SMALL with the first `capacity` written when they do not fit. Returns how many
+// of *buf are filled; 0 when find answers anything else (no such component in this world, no world).
+template <class Find>
+uint32_t find_all(std::vector<KilnEntity>* buf, Find find) {
+    if (buf->size() < 64) buf->resize(64);
+    for (int round = 0;; ++round) {
+        const uint32_t cap = static_cast<uint32_t>(buf->size());
+        uint32_t n = 0;
+        const KilnResult rc = find(buf->data(), cap, &n);
+        if (rc == KILN_OK) return std::min(n, cap);
+        if (rc != KILN_ERR_BUFFER_TOO_SMALL) return 0;
+        // still growing after 4 rounds (never on the tick thread, where the world holds still between two finds): the
+        // first `cap`, which this find wrote (not the grown buffer's unwritten tail)
+        if (n <= cap || round == 3) return std::min(n, cap);
+        buf->resize(static_cast<size_t>(n) + n / 4 + 16);  // the world can gain a few before the next call
+    }
+}
+
+// One scan of the world's altars: every entity `find` lists that has a readable id (id_of(e, &id): false when its
+// BaseIdComponent cannot be read), with its base (base_of(e): the record index, -1 none), in Kiln's altar order. *out is
+// replaced; *buf is find_all's buffer. Nothing is capped: a world with 1,000 altars lists 1,000.
+template <class Find, class IdOf, class BaseOf>
+void scan_altar_rows(std::vector<KilnEntity>* buf, Find find, IdOf id_of, BaseOf base_of, std::vector<ScannedAltar>* out) {
+    out->clear();
+    const uint32_t n = find_all(buf, find);
+    for (uint32_t i = 0; i < n; ++i) {
+        ScannedAltar a{};
+        a.e = (*buf)[i];
+        if (!id_of(a.e, &a.id)) continue;
+        a.base = base_of(a.e);
+        out->push_back(a);
+    }
+    std::sort(out->begin(), out->end(), altar_before);
+}
+
+// Each base record's id from one scan: the smallest non-zero id of its altars (smallest_id's rule), zero for a record no
+// altar was found in. KILN_STATIONS_MAX_BASES is the game's own limit (its records array, u8 index 0..15).
+inline void base_ids_of(const std::vector<ScannedAltar>& altars, KilnBaseId (&out)[KILN_STATIONS_MAX_BASES]) {
+    for (KilnBaseId& id : out) id = KilnBaseId{};
+    bool have[KILN_STATIONS_MAX_BASES] = {};
+    for (const ScannedAltar& a : altars) {
+        if (a.base < 0 || a.base >= static_cast<int32_t>(KILN_STATIONS_MAX_BASES) || id_is_zero(a.id)) continue;
+        KilnBaseId& best = out[a.base];
+        if (!have[a.base] || std::memcmp(a.id.guid, best.guid, 16) < 0) best = a.id;
+        have[a.base] = true;
+    }
+}
+
+// base_altars' rows: every altar of base record `index`, in the scan's order (Kiln's altar order when the scan was
+// scan_altar_rows'); the first `capacity` into out. Returns how many there are (more than capacity: the caller answers
+// KILN_ERR_BUFFER_TOO_SMALL).
+inline uint32_t base_altar_rows(const std::vector<ScannedAltar>& altars, int32_t index, KilnStationAltar* out, uint32_t capacity) {
+    uint32_t n = 0;
+    for (const ScannedAltar& a : altars) {
+        if (a.base != index) continue;
+        if (n < capacity && out) out[n] = KilnStationAltar{a.e, a.id};
+        ++n;
+    }
+    return n;
+}
+
+// KilnStationBase's altar fields from base `index`'s altars: the first KILN_STATIONS_MAX_ALTARS in the scan's order, and
+// altar_count, at most KILN_STATIONS_MAX_ALTARS as it always was (the arrays' size: a caller loops altar_count over them).
+// Every altar: base_altars (since 0.2.0-dev.33.17).
+inline void fill_base_altars(const std::vector<ScannedAltar>& altars, int32_t index, KilnStationBase* out) {
+    out->altar_count = 0;
+    for (const ScannedAltar& a : altars) {
+        if (a.base != index) continue;
+        if (out->altar_count >= KILN_STATIONS_MAX_ALTARS) break;
+        out->altars[out->altar_count] = a.e;
+        out->altar_ids[out->altar_count] = a.id;
+        ++out->altar_count;
+    }
 }
 
 // ---- the state diff behind the events ----

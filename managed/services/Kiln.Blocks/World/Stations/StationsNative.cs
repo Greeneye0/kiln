@@ -12,6 +12,8 @@ internal static unsafe class StationsNative
     public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5;
     // result statuses (KilnStationResult.status) the managed side looks at
     public const int StLocked = 9, StUnavailable = 11, StDropped = 12, StTimedOut = 13, StCanceled = 15;
+    /// <summary>MaxAltars: the altars <see cref="Base"/> lists (KILN_STATIONS_MAX_ALTARS), the first 16 in Kiln's altar order;
+    /// <see cref="Table.BaseAltars"/> lists every one (0.2.0-dev.33.17).</summary>
     public const int MaxBases = 16, MaxAltars = 16, MaxInputs = 32, MaxOutputs = 8, MaxChanges = 32, MaxKeep = 64, MaxChests = 64;
 
     // actions
@@ -69,6 +71,14 @@ internal static unsafe class StationsNative
         public uint StorageCount, WaterCount, ZoneCount, StationCount, Version;
         public Vec3 Min, Max;
         public fixed uint Reserved[4];
+    }
+
+    /// <summary>KilnStationAltar (base_altars, 0.2.0-dev.33.17, 20 bytes): one flame altar of a base.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Altar
+    {
+        public uint Entity;
+        public BaseId Id;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -250,6 +260,8 @@ internal static unsafe class StationsNative
         public delegate* unmanaged[Cdecl]<uint, Stack*, uint, int> SetGemStock;
         // ---- Flame Altar and Flame upgrades from linked sources (GitHub #211). Header.Size tells whether it is here. ----
         public delegate* unmanaged[Cdecl]<uint, Stack*, uint, int> SetAltarStock;
+        // ---- every altar of a base (0.2.0-dev.33.17). Header.Size tells whether it is here. ----
+        public delegate* unmanaged[Cdecl]<uint, Altar*, uint, uint*, int> BaseAltars;
     }
 
     /// <summary>KilnRespecPayInfo (respec-apis, 32 bytes).</summary>
@@ -357,6 +369,8 @@ internal static unsafe class StationsNative
     public static readonly int TableGems = TableRespecSources + sizeof(nint);
     /// <summary>The table size through <see cref="Table.SetAltarStock"/>: Flame Altar and Flame upgrades from linked sources (GitHub #211).</summary>
     public static readonly int TableAltar = TableGems + sizeof(nint);
+    /// <summary>The table size through <see cref="Table.BaseAltars"/>: every altar of a base (0.2.0-dev.33.17).</summary>
+    public static readonly int TableBaseAltars = TableAltar + sizeof(nint);
     /// <summary>The plan's size before 0.2.0-dev.29.17 (no <see cref="Plan.Outputs"/>).</summary>
     public static readonly int PlanV1 = sizeof(Plan) - 3 * MaxInputs * sizeof(uint);
     /// <summary>The plan's size with outputs and without <see cref="Plan.Chests"/>.</summary>

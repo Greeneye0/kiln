@@ -5,8 +5,11 @@
 namespace Kiln;
 
 /// <summary>A base's id: the GUID the game gives a flame altar (its <c>BaseIdComponent</c>, kept in the save). A base
-/// made of several overlapping altar zones takes the smallest of its altars' ids (the 16 bytes compared in memory
-/// order), so the id changes when an overlapping altar is added or removed. Since 0.2.0-dev.29.14.</summary>
+/// made of several overlapping altar zones takes the smallest of all its altars' ids (the 16 bytes compared in memory
+/// order; an altar the game has given no id yet does not count), so the id changes when an overlapping altar is added or
+/// removed, and only then: the same world gives its bases the same ids every load, however many altars it has (since
+/// 0.2.0-dev.33.17; before, Kiln found at most 64 altars in the whole world, and past that a base's id could change from
+/// load to load). Since 0.2.0-dev.29.14.</summary>
 /// <param name="Value">The GUID.</param>
 public readonly record struct BaseId(Guid Value)
 {
@@ -25,8 +28,11 @@ public readonly record struct BaseId(Guid Value)
 /// ordinary chests are never in it) and its water sources (wells and barrels holding water). Since 0.2.0-dev.29.14.</summary>
 /// <param name="Id">The base's id (see <see cref="BaseId"/>).</param>
 /// <param name="Index">The game's record index this session (0..15): it changes when the bases are rebuilt.</param>
-/// <param name="Altars">The flame altars whose zones make the base (more than one when their zones overlap), each with its
-/// own id: keep per-base data by these (one of them stays when an overlapping altar comes or goes).</param>
+/// <param name="Altars">Every flame altar whose zone is part of the base (more than one when their zones overlap), each with
+/// its own id: keep per-base data by these (one of them stays when an overlapping altar comes or goes). In Kiln's altar
+/// order: by their own ids, so the same world lists them in the same order every load, and the first is the altar whose id
+/// is the base's <paramref name="Id"/> (altars the game has given no id yet come last). Since 0.2.0-dev.33.17 every altar,
+/// however many; before, at most 16, in no fixed order.</param>
 /// <param name="Min">The corner of the base's box with the smallest coordinates.</param>
 /// <param name="Max">The opposite corner.</param>
 /// <param name="StorageCount">Crafting-stock containers the game lists for the base now.</param>
@@ -36,8 +42,8 @@ public readonly record struct BaseId(Guid Value)
 public sealed record BaseInfo(BaseId Id, int Index, IReadOnlyList<BaseAltar> Altars, WorldPosition Min, WorldPosition Max,
     int StorageCount, int WaterCount, int ZoneCount, int StationCount)
 {
-    /// <summary>The name a player gave the base's (first) flame altar; null when none. Read when asked (one read of the
-    /// altar), on the tick thread.</summary>
+    /// <summary>The name a player gave the base's first flame altar (the one whose id is the base's, since 0.2.0-dev.33.17);
+    /// null when none. Read when asked (one read of the altar), on the tick thread.</summary>
     public string? Name
     {
         get
@@ -47,6 +53,12 @@ public sealed record BaseInfo(BaseId Id, int Index, IReadOnlyList<BaseAltar> Alt
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { return null; }
         }
     }
+
+    /// <summary>What players call the base, never null or empty: <see cref="Name"/> when a player named its first altar, else
+    /// a name made from the base's id ("Flame Altar base 0b0c0d0e"), the same name <see cref="BaseBuildCheck.DisplayName"/>
+    /// gives. Read when asked (one read of the altar), on the tick thread. Since 0.2.0-dev.33.17.</summary>
+    public string DisplayName =>
+        Name is { Length: > 0 } n ? n : BaseMembersCore.DerivedName(Altars.Count > 0 && !Altars[0].Id.IsNone ? Altars[0].Id : Id);
 
     /// <summary>Whether <paramref name="p"/> lies in the base's box (the game also checks the altar zones inside it:
     /// <see cref="Bases.At"/> answers exactly).</summary>
@@ -61,7 +73,34 @@ public sealed record BaseInfo(BaseId Id, int Index, IReadOnlyList<BaseAltar> Alt
 /// the altar; it never changes). Since 0.2.0-dev.29.14.</summary>
 /// <param name="Entity">The altar's entity this session.</param>
 /// <param name="Id">The altar's own id: the GUID the game keeps in the save. It never changes.</param>
-public readonly record struct BaseAltar(EntityId Entity, BaseId Id);
+public readonly record struct BaseAltar(EntityId Entity, BaseId Id)
+{
+    /// <summary>The altar's name, never null or empty: the name a player gave it with the Rename button (read when asked, on
+    /// the tick thread, as <see cref="Items.ContainerName"/>), else one made from its id ("Flame Altar 0b0c0d0e"; "Flame
+    /// Altar #1234" by its entity while the game has given it no id). Since 0.2.0-dev.33.17.</summary>
+    public string DisplayName
+    {
+        get
+        {
+            if (!Entity.IsNone)
+                try
+                {
+                    if (Items.ContainerName(Entity) is { Length: > 0 } n) return n;
+                }
+                catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException or ArgumentException) { }
+            return Id.IsNone ? "Flame Altar #" + Entity.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "Flame Altar " + Id.Value.ToString("N")[..8];
+        }
+    }
+
+    // ToString stays "BaseAltar { Entity = ..., Id = ... }" as before DisplayName: a record prints its readable properties,
+    // and DisplayName reads the game (the altar's name, tick thread), which ToString must not.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("Entity = ").Append(Entity.ToString()).Append(", Id = ").Append(Id.ToString());
+        return true;
+    }
+}
 
 /// <summary>A base whose id changed when the game rebuilt its bases: an overlapping altar came or went
 /// (<see cref="BasesChangedEvent.Changed"/>). Old and new share at least one altar.</summary>
@@ -420,7 +459,8 @@ public enum StationActionStatus
     Dropped = 12,
     /// <summary>Stop after the current craft: the cycle did not end within about an hour of steps; nothing was written.</summary>
     TimedOut = 13,
-    /// <summary>Not taken: 1024 actions are waiting. Try again in a step.</summary>
+    /// <summary>Not taken: the action queue was full. Try again in a step. Since 0.2.0-dev.33.17 the queue has no fixed size
+    /// and this no longer comes (before, 1024 waiting actions filled it).</summary>
     QueueFull = 14,
     /// <summary>Stop after the current craft: withdrawn before it was written, by a later <see cref="Stations.Resume"/>,
     /// <see cref="Stations.Select"/> or <see cref="Stations.Stop"/> now on the station that passed its checks (that call's

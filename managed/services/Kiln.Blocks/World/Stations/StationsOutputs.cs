@@ -37,7 +37,8 @@ public static partial class Stations
     /// loaded); false when it holds for this session only (an entity the save does not keep, or kiln.saves is off).
     /// Opting out returns true when nothing is left kept.</returns>
     /// <exception cref="ArgumentException">The entity is none, or no production station.</exception>
-    /// <exception cref="InvalidOperationException">Not on the tick thread; or 4096 stations are opted in already.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread; or, on a Kiln before 0.2.0-dev.33.17, 4096 stations
+    /// were opted in already (any number since).</exception>
     /// <exception cref="KilnUnavailableException"><c>stations.output_sources</c> is off, or no server world here.</exception>
     [ServerOnly, TickThreadOnly, RequiresCapability(OutputSourcesCapability)]
     public static bool SetOutputSource(EntityId station, bool on = true)
@@ -46,7 +47,7 @@ public static partial class Stations
         if (station.IsNone) throw new ArgumentException("no station", nameof(station));
         if (on && !IsStation(station)) throw new ArgumentException($"entity {station} is no production station", nameof(station));
         var rc = StationsCore.Backend.SetOutputSource(station.Value, on);
-        if (rc == StationsNative.BufferTooSmall) throw new InvalidOperationException("Stations.SetOutputSource: 4096 stations are opted in already");
+        if (rc == StationsNative.BufferTooSmall) throw new InvalidOperationException("Stations.SetOutputSource: kiln.stations has no room for more opted-in stations");
         if (rc != StationsNative.Ok)
             throw new KilnUnavailableException(OutputSourcesCapability, $"Stations.SetOutputSource: {StationsCore.WhyOff(StationsCore.Backend.Status())}");
         StationsCore.StartPump();

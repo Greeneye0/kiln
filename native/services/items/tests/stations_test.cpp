@@ -5,12 +5,18 @@
 #include "../stations_logic.h"
 #include "../station_water.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
 #include <cstdio>
 #include <cstring>
+#include <deque>
+#include <random>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 using namespace kitems::stations;
 
@@ -58,6 +64,257 @@ int game_fill(const std::vector<InputNow>& in, uint32_t n, std::vector<uint32_t>
     }
     return 0;
 }
+
+// ---- the world's altars (0.2.0-dev.33.17) ----
+// A fake world for the altar scan: kiln.world's find on BaseIdComponent (its capacity rule: the count, the first `capacity`
+// written, KILN_ERR_BUFFER_TOO_SMALL when they do not fit) listing `listing` in that order, each altar's id and the base the
+// game's position lookup puts it in.
+struct FakeAltars {
+    std::vector<KilnEntity> listing;
+    std::unordered_map<KilnEntity, KilnBaseId> ids;
+    std::unordered_map<KilnEntity, int32_t> bases;
+    std::unordered_set<KilnEntity> unreadable;
+    KilnResult answer = KILN_OK;  // anything else: find fails with it
+    int finds = 0;
+
+    KilnResult find(KilnEntity* out, uint32_t cap, uint32_t* n) {
+        ++finds;
+        if (answer != KILN_OK) {
+            *n = 0;
+            return answer;
+        }
+        *n = static_cast<uint32_t>(listing.size());
+        for (uint32_t i = 0; i < cap && i < listing.size(); ++i) out[i] = listing[i];
+        return listing.size() > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+    }
+    void scan(std::vector<KilnEntity>* buf, std::vector<ScannedAltar>* out) {
+        scan_altar_rows(
+            buf, [this](KilnEntity* o, uint32_t c, uint32_t* n) { return find(o, c, n); },
+            [this](KilnEntity e, KilnBaseId* id) {
+                if (unreadable.count(e)) return false;
+                *id = ids.at(e);
+                return true;
+            },
+            [this](KilnEntity e) {
+                const auto it = bases.find(e);
+                return it == bases.end() ? -1 : it->second;
+            },
+            out);
+    }
+    void add(KilnEntity e, const KilnBaseId& id, int32_t base) {
+        listing.push_back(e);
+        ids[e] = id;
+        bases[e] = base;
+    }
+};
+
+// A distinct, non-zero, scrambled id for `seed` (seed in the last 4 bytes keeps ids distinct; the first 12 vary, so id
+// order is unrelated to seed or entity order).
+KilnBaseId gid(uint32_t seed) {
+    KilnBaseId id{};
+    uint64_t x = (static_cast<uint64_t>(seed) + 1) * 0x9E3779B97F4A7C15ull;
+    for (int i = 0; i < 12; ++i) {
+        x ^= x >> 31;
+        x *= 0xBF58476D1CE4E5B9ull;
+        id.guid[i] = static_cast<uint8_t>(x >> 40);
+    }
+    std::memcpy(id.guid + 12, &seed, 4);
+    id.guid[15] |= 0x80;  // never all zero
+    return id;
+}
+
+bool same_id(const KilnBaseId& a, const KilnBaseId& b) { return std::memcmp(a.guid, b.guid, 16) == 0; }
+
+bool same_rows(const std::vector<ScannedAltar>& a, const std::vector<ScannedAltar>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (a[i].e != b[i].e || a[i].base != b[i].base || !same_id(a[i].id, b[i].id)) return false;
+    return true;
+}
+
+bool in_order(const std::vector<ScannedAltar>& v) {
+    for (size_t i = 1; i < v.size(); ++i)
+        if (!altar_before(v[i - 1], v[i])) return false;
+    return true;
+}
+
+// The smallest non-zero id of base `index`'s altars, counted by hand.
+KilnBaseId expected_base_id(const FakeAltars& w, int32_t index) {
+    std::vector<KilnBaseId> mine;
+    for (KilnEntity e : w.listing)
+        if (w.bases.at(e) == index && !w.unreadable.count(e)) mine.push_back(w.ids.at(e));
+    return smallest_id(mine.data(), static_cast<uint32_t>(mine.size()));
+}
+
+void shuffle(std::vector<KilnEntity>* v, uint32_t seed) {
+    std::mt19937 rng(seed);
+    std::shuffle(v->begin(), v->end(), rng);
+}
+
+void altar_scan_tests() {
+    // ---- no 64-altar cap: 65, 200 and 1,000 altars over the 16 base records (and some in no base) ----
+    for (const uint32_t total : {65u, 200u, 1000u}) {
+        FakeAltars w;
+        for (uint32_t i = 0; i < total; ++i) w.add(2000 + i, gid(i), i % 7 == 6 ? -1 : static_cast<int32_t>(i % 16));
+        std::vector<KilnEntity> buf;
+        std::vector<ScannedAltar> rows;
+        w.scan(&buf, &rows);
+        CHECK(rows.size() == total);  // every altar (before 0.2.0-dev.33.17: 64)
+        CHECK(buf.size() >= total && w.finds == 2);  // the 64-entry first try, then grown once to what find said
+        CHECK(in_order(rows));
+        KilnBaseId ids16[KILN_STATIONS_MAX_BASES];
+        base_ids_of(rows, ids16);
+        for (int32_t b = 0; b < static_cast<int32_t>(KILN_STATIONS_MAX_BASES); ++b)
+            CHECK(same_id(ids16[b], expected_base_id(w, b)));  // the smallest id of ALL the base's altars
+        // a second scan reuses the grown buffer: one find, no growth
+        const size_t grown = buf.size();
+        w.scan(&buf, &rows);
+        CHECK(rows.size() == total && w.finds == 3 && buf.size() == grown);
+    }
+
+    // ---- the same order every load: two scans of the same world, listed by the game in two different orders ----
+    {
+        FakeAltars w;
+        for (uint32_t i = 0; i < 500; ++i) w.add(5000 + i, gid(77 + i), static_cast<int32_t>((i * 5) % 16));
+        FakeAltars again = w;  // the world loaded again: same altars and ids, new entity order from the game
+        shuffle(&w.listing, 1);
+        shuffle(&again.listing, 2);
+        CHECK(w.listing != again.listing);
+        std::vector<KilnEntity> b1, b2;
+        std::vector<ScannedAltar> r1, r2;
+        w.scan(&b1, &r1);
+        again.scan(&b2, &r2);
+        CHECK(r1.size() == 500 && same_rows(r1, r2));
+        KilnBaseId i1[KILN_STATIONS_MAX_BASES], i2[KILN_STATIONS_MAX_BASES];
+        base_ids_of(r1, i1);
+        base_ids_of(r2, i2);
+        for (uint32_t b = 0; b < KILN_STATIONS_MAX_BASES; ++b) CHECK(same_id(i1[b], i2[b]));
+        // and KilnStationBase's first 16 of each base are the same 16, in the same order
+        for (int32_t b = 0; b < static_cast<int32_t>(KILN_STATIONS_MAX_BASES); ++b) {
+            KilnStationBase x{}, y{};
+            fill_base_altars(r1, b, &x);
+            fill_base_altars(r2, b, &y);
+            CHECK(x.altar_count == y.altar_count && std::memcmp(x.altars, y.altars, sizeof x.altars) == 0 &&
+                  std::memcmp(x.altar_ids, y.altar_ids, sizeof x.altar_ids) == 0);
+        }
+    }
+
+    // ---- a base's id does not change because the world has more altars ----
+    {
+        FakeAltars small;
+        small.add(10, gid(900), 3);
+        small.add(11, gid(901), 3);
+        small.add(12, gid(902), 3);
+        const KilnBaseId want = expected_base_id(small, 3);
+        for (const uint32_t others : {0u, 64u, 1000u}) {
+            FakeAltars w;
+            // the other bases' altars come first in the game's listing (what pushed a base out of the old 64)
+            for (uint32_t i = 0; i < others; ++i) w.add(3000 + i, gid(i), static_cast<int32_t>(i % 3));
+            for (KilnEntity e : small.listing) w.add(e, small.ids[e], 3);
+            std::vector<KilnEntity> buf;
+            std::vector<ScannedAltar> rows;
+            w.scan(&buf, &rows);
+            KilnBaseId ids16[KILN_STATIONS_MAX_BASES];
+            base_ids_of(rows, ids16);
+            CHECK(same_id(ids16[3], want));
+            KilnStationAltar a[4]{};
+            CHECK(base_altar_rows(rows, 3, a, 4) == 3 && same_id(a[0].id, want));  // its first altar holds the base's id
+        }
+    }
+
+    // ---- a base of 17 and of 40 altars through base_altars; KilnStationBase's 16 unchanged ----
+    for (const uint32_t big : {17u, 40u}) {
+        FakeAltars w;
+        for (uint32_t i = 0; i < big; ++i) w.add(7000 + i, gid(300 + i), 5);
+        for (uint32_t i = 0; i < 30; ++i) w.add(8000 + i, gid(600 + i), i % 2 ? 4 : 6);  // neighbours
+        w.add(9000, gid(999), 5);
+        w.add(9001, gid(998), 5);
+        const uint32_t n = big + 2;
+        shuffle(&w.listing, big);
+        std::vector<KilnEntity> buf;
+        std::vector<ScannedAltar> rows;
+        w.scan(&buf, &rows);
+
+        std::vector<KilnStationAltar> all(64);
+        CHECK(base_altar_rows(rows, 5, all.data(), 64) == n);  // every altar of the base
+        all.resize(n);
+        CHECK(base_altar_rows(rows, 5, nullptr, 0) == n);       // count only
+        KilnStationAltar first[16]{};
+        CHECK(base_altar_rows(rows, 5, first, 16) == n);        // more than fit: the caller answers BUFFER_TOO_SMALL
+        CHECK(std::memcmp(first, all.data(), sizeof first) == 0);  // ... with the first 16 written
+        bool ours = true, sorted = true;
+        for (uint32_t i = 0; i < n; ++i) {
+            ours = ours && w.bases.at(all[i].entity) == 5;
+            if (i) sorted = sorted && std::memcmp(all[i - 1].id.guid, all[i].id.guid, 16) < 0;
+        }
+        CHECK(ours && sorted);
+        KilnBaseId ids16[KILN_STATIONS_MAX_BASES];
+        base_ids_of(rows, ids16);
+        CHECK(same_id(ids16[5], expected_base_id(w, 5)) && same_id(all[0].id, ids16[5]));
+
+        // the old 16: altar_count stays at most 16, the arrays hold the first 16 of base_altars, in its order
+        KilnStationBase b{};
+        b.size = sizeof b;
+        fill_base_altars(rows, 5, &b);
+        CHECK(b.altar_count == KILN_STATIONS_MAX_ALTARS);
+        bool match = true;
+        for (uint32_t i = 0; i < KILN_STATIONS_MAX_ALTARS; ++i)
+            match = match && b.altars[i] == all[i].entity && same_id(b.altar_ids[i], all[i].id);
+        CHECK(match);
+    }
+
+    // ---- a small base: the 16 field as it always was; zero ids last and never the base's id; unreadable altars skipped ----
+    {
+        FakeAltars w;
+        w.add(41, KilnBaseId{}, 2);  // the game gave it no id yet
+        w.add(40, gid(1), 2);
+        w.add(42, gid(2), 2);
+        w.add(43, gid(3), 2);
+        w.unreadable.insert(43);     // its BaseIdComponent could not be read
+        w.add(50, KilnBaseId{}, 9);  // a base whose only altar has no id
+        std::vector<KilnEntity> buf;
+        std::vector<ScannedAltar> rows;
+        w.scan(&buf, &rows);
+        CHECK(rows.size() == 4 && rows.back().e == 50 && rows[rows.size() - 2].e == 41);  // no-id altars last, by entity
+        KilnStationBase b{};
+        fill_base_altars(rows, 2, &b);
+        CHECK(b.altar_count == 3 && b.altars[2] == 41 && id_is_zero(b.altar_ids[2]) && b.altars[3] == 0);
+        KilnBaseId ids16[KILN_STATIONS_MAX_BASES];
+        base_ids_of(rows, ids16);
+        CHECK(same_id(ids16[2], expected_base_id(w, 2)) && id_is_zero(ids16[9]));
+        KilnStationBase nine{};
+        fill_base_altars(rows, 9, &nine);
+        CHECK(nine.altar_count == 1 && nine.altars[0] == 50);  // listed, though it gives the base no id
+    }
+
+    // ---- a listing that keeps growing (never on the tick thread): 4 finds, then the entities the last find wrote ----
+    {
+        int finds = 0;
+        uint32_t total = 100;
+        std::vector<KilnEntity> buf;
+        const uint32_t got = find_all(&buf, [&](KilnEntity* out, uint32_t cap, uint32_t* n) {
+            ++finds;
+            total += 1000;  // more every call than the last growth allowed for
+            *n = total;
+            for (uint32_t i = 0; i < cap && i < total; ++i) out[i] = 1 + i;
+            return total > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+        });
+        bool written = got > 0 && got <= buf.size();  // every entity counted was written by a find (no zero tail)
+        for (uint32_t i = 0; written && i < got; ++i) written = buf[i] == 1 + i;
+        CHECK(finds == 4 && written && got < total);
+    }
+
+    // ---- find fails: no altars (no such component here, the wrong thread) ----
+    for (const KilnResult rc : {KILN_ERR_NOT_FOUND, KILN_ERR_WRONG_THREAD, KILN_ERR_UNAVAILABLE}) {
+        FakeAltars w;
+        w.add(1, gid(1), 0);
+        w.answer = rc;
+        std::vector<KilnEntity> buf;
+        std::vector<ScannedAltar> rows{ScannedAltar{}};
+        w.scan(&buf, &rows);
+        CHECK(rows.empty());
+    }
+}
 }  // namespace
 
 int main() {
@@ -83,7 +340,7 @@ int main() {
     static_assert(sizeof(KilnStationEvent) == 112 && offsetof(KilnStationEvent, by) == 64 && offsetof(KilnStationEvent, position) == 72 &&
                   offsetof(KilnStationEvent, base) == 96);
     static_assert(sizeof(KilnStationsStatus) == 188);
-    static_assert(sizeof(KilnStationsApi) == 8 + 45 * 8 && offsetof(KilnStationsApi, set_output_source) == 8 + 21 * 8 &&
+    static_assert(sizeof(KilnStationsApi) == 8 + 46 * 8 && offsetof(KilnStationsApi, set_output_source) == 8 + 21 * 8 &&
                   offsetof(KilnStationsApi, max_chests) == 8 + 23 * 8 && offsetof(KilnStationsApi, collect) == 8 + 24 * 8 &&
                   offsetof(KilnStationsApi, base_stock_with_stations) == 8 + 25 * 8 &&
                   offsetof(KilnStationsApi, set_craft_stock) == 8 + 26 * 8 && offsetof(KilnStationsApi, craft_items) == 8 + 27 * 8 &&
@@ -110,9 +367,13 @@ int main() {
                   KILN_RESPEC_SOURCE_BAG == 1 && KILN_RESPEC_SOURCE_BASE_CHEST == 2 && KILN_RESPEC_SOURCE_LINK == 3);
     // GitHub #210 / #211: set_gem_stock and set_altar_stock after respec_sources
     static_assert(offsetof(KilnStationsApi, set_gem_stock) == 352 && offsetof(KilnStationsApi, set_altar_stock) == 360 &&
-                  sizeof(KilnStationsApi) == 368 && KILN_CRAFT_SOURCE_GEMS == 16 && KILN_CRAFT_SOURCE_ALTAR == 32 &&
+                  KILN_CRAFT_SOURCE_GEMS == 16 && KILN_CRAFT_SOURCE_ALTAR == 32 &&
                   KILN_CRAFT_SOURCE_STOCK_GEMS == 32 && KILN_CRAFT_SOURCE_STOCK_ALTAR == 64 &&
                   KILN_STATIONS_MAX_GEM_STOCK == 1024 && KILN_STATIONS_MAX_ALTAR_STOCK == 1024);
+    // 0.2.0-dev.33.17: base_altars after set_altar_stock, its 20-byte rows; KilnStationBase unchanged
+    static_assert(offsetof(KilnStationsApi, base_altars) == 368 && sizeof(KilnStationsApi) == 376 &&
+                  sizeof(KilnStationAltar) == 20 && offsetof(KilnStationAltar, id) == 4 && KILN_STATIONS_MAX_ALTARS == 16 &&
+                  sizeof(KilnStationBase) == 432 && offsetof(KilnStationBase, altar_count) == 24 && offsetof(KilnStationBase, altars) == 28);
     // 0.2.0-dev.32.37: the table did not grow; KilnStation.left_ns where reserved[2..3] were, KilnStationRequest.time_left_ns
     // where reserved[1..2] were
     static_assert(offsetof(KilnStation, flags) == 180 && offsetof(KilnStation, reserved) == 184 && offsetof(KilnStation, left_ns) == 192 &&
@@ -559,6 +820,32 @@ int main() {
         auto all = take_if(&after, [](const Req&) { return true; });
         CHECK(all.size() == 1 && after.empty());
     }
+    // ---- 0.2.0-dev.33.17: the queue has no fixed size: one pass drops many, in order, from a vector or a deque ----
+    {
+        std::deque<Req> ready(20000);
+        for (uint32_t i = 0; i < ready.size(); ++i) {
+            ready[i].ticket = i + 1;
+            ready[i].submitted = i < 15000 ? 1 : 300;  // the first 15,000 are stale at step 260
+        }
+        std::vector<uint64_t> dropped;
+        drop_if(&ready, [](const Req& q) { return 260 > q.submitted + 250; }, [&](const Req& q) { dropped.push_back(q.ticket); });
+        bool ordered = dropped.size() == 15000 && ready.size() == 5000;
+        for (uint32_t i = 0; ordered && i < dropped.size(); ++i) ordered = dropped[i] == i + 1;
+        for (uint32_t i = 0; ordered && i < ready.size(); ++i) ordered = ready[i].ticket == 15001 + i;
+        CHECK(ordered);
+        // every other one, from the middle out: the rest keep their order
+        drop_if(&ready, [](const Req& q) { return q.ticket % 2 == 0; }, [](const Req&) {});
+        bool kept = ready.size() == 2500;
+        for (uint32_t i = 0; kept && i < ready.size(); ++i) kept = ready[i].ticket == 15001 + 2 * i;
+        CHECK(kept);
+        std::vector<Req> after(5000);
+        for (uint32_t i = 0; i < after.size(); ++i) after[i].r.station = i % 3 ? 7 : 8;
+        auto mine = take_if(&after, [](const Req& q) { return q.r.station == 8; });
+        CHECK(mine.size() == 1667 && after.size() == 3333 &&
+              std::all_of(after.begin(), after.end(), [](const Req& q) { return q.r.station == 7; }));
+        drop_if(&ready, [](const Req&) { return true; }, [](const Req&) {});
+        CHECK(ready.empty());
+    }
 
     // ---- one step's requests: withdrawals in order, after the action passed ----
     {
@@ -657,6 +944,8 @@ int main() {
     CHECK(m.guid[0] == 0x10 && m.guid[15] == 7);
     KilnBaseId none = smallest_id(ids + 2, 1);
     CHECK(none.guid[0] == 0 && none.guid[15] == 0);
+
+    altar_scan_tests();
 
     // ---- the state diff and the ring ----
     Snap a{}, b{};

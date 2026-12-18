@@ -125,13 +125,37 @@ game's `inventory_actions` writes the component from a player's input) has not b
 `FindRoomFor` and `CollectToBase` use only those containers.
 
 **Base identity.** `BaseId` is the GUID the game gave a flame altar (its `BaseIdComponent`, kept in the save). A base made
-of several overlapping altar zones takes the smallest of its altars' ids, so the id of a base **changes when an
-overlapping altar is added or removed**. `BaseInfo.Altars` lists every altar (up to 16) as `BaseAltar(Entity, Id)`: the
-entity of this session and the altar's own id, which never changes. Keep per-base data by an altar's id (in `WorldData`):
+of several overlapping altar zones takes the smallest of all its altars' ids (the 16 bytes compared in memory order; an
+altar the game has given no id yet does not count), so the id of a base **changes when an overlapping altar is added or
+removed**, and only then. `BaseInfo.Altars` lists every altar of the base as `BaseAltar(Entity, Id)`: the entity of this
+session and the altar's own id, which never changes. Keep per-base data by an altar's id (in `WorldData`):
 `EntityData` cannot hold it, because the lab found `EntityData.IsPersistent(altar)` false (it is true for stations and
 Magic chests). When the bases are rebuilt, `BasesChangedEvent` says which ids were added, removed, or changed (old and new
 share an altar: carry your data over). `BaseInfo.Index` is the game's record index this session and changes with every
 rebuild.
+
+**Every altar, in one order (since 0.2.0-dev.33.17).** Kiln finds every flame altar of the world, however many: before, it
+found at most 64 in the whole world (in the order the game's entity map handed them out), so on a server with more, which
+altars were found could change from load to load, a base's id and altar list with them, and a base none of whose altars
+was found had no id. Kiln's altar order is by the altars' own ids (altars the game has given no id yet come last): the
+same world lists the same altars in the same order and gives its bases the same ids every load, and a base's first altar
+is the one whose id is the base's. `BaseInfo.Altars` holds them all (before, at most 16); `BaseInfo.Name` reads the name
+of that first altar. `BaseInfo.DisplayName` and `BaseAltar.DisplayName` (since 0.2.0-dev.33.17) are never null or empty:
+the name a player gave the altar, else one made from the id ("Flame Altar base 0b0c0d0e", "Flame Altar 0b0c0d0e"); both
+read the altar's name when asked, on the tick thread. The scan of the world's altars runs at most every 32 steps (with the
+stations' scan while a watch is on, or when a base is read), off the per-step paths: one pass over the entity map, then a
+component read, a position read and the game's base lookup per altar, about 1 ms for 500 altars (reasoned from the
+measured entity-map pass, not measured itself).
+
+A base id a mod saved with an older Kiln: in a world of at most 64 altars it is the same id now. In a bigger world it can
+differ once after the update, but it was always the own id of one of that base's altars, so a saved id found among
+`BaseInfo.Altars` (`BaseAltar.Id`) names that base. Data kept by an altar's id, as above, needs nothing. Kiln's own saved
+data (base members, opted-in output stations) is kept by altar id or by entity, not by a base's id.
+
+Native callers: `KilnStationBase` keeps its 16 `altars`/`altar_ids` (now the base's first 16 in Kiln's altar order;
+`altar_count` is still at most 16), and the table's `base_altars(index, rows, capacity, &count)` (since 0.2.0-dev.33.17,
+after `set_altar_stock`; check `header.size`) lists every one as 20-byte `KilnStationAltar {entity, id}` rows, in the same
+order: its first 16 are the record's. `KILN_ERR_BUFFER_TOO_SMALL` gives the count, with the first `capacity` written.
 
 ## Base members and who may build (since 0.2.0-dev.32.16)
 The game keeps no owner of a base ([admin-protect.md](../../re/admin-protect.md)): what a player may do in any base is
@@ -590,7 +614,8 @@ survive a restart **only if the mod re-registers them**; save the links in the m
 The native registration is also bound to the player login handle: a new player reusing the same entity slot cannot inherit it.
 Mods should dispose links when a player leaves and re-register for the new player session. A registration for the
 player's new login also frees that player's links from earlier logins (they can no longer pay), so a mod that only
-re-registers cannot exhaust the shared 4096-registration limit; their old handles then dispose as no-ops.
+re-registers does not pile up dead links; their old handles then dispose as no-ops. There is no limit on how many
+registrations Kiln holds (since 0.2.0-dev.33.17; before, 4096 for all mods together).
 
 | Capability | Side and refusal |
 | --- | --- |
@@ -1296,7 +1321,7 @@ and `StateAfter` are null where nothing was read.
 | `Unavailable` | the capability went off after the call |
 | `Dropped` | not run: the world closed, or the program did not run it in time |
 | `TimedOut` | a stop after the current craft waited about an hour; nothing written |
-| `QueueFull` | not taken: 1024 actions are waiting |
+| `QueueFull` | not taken: the action queue was full (since 0.2.0-dev.33.17 it has no fixed size; before, 1024 waiting actions filled it) |
 | `Canceled` | a stop after the current craft was withdrawn; nothing written |
 
 Exceptions are for mistakes: a station that is `EntityId.None`, `Crafts` outside 1..1000, more than 64 reserves, choices
@@ -1497,7 +1522,10 @@ unavailable here: ...` or `linked craft preview stands down: ...` means a check 
 - Server world only (dedicated server, hosting client). A joined client has none; it has the read-only
   `ClientStations` (since 0.2.0-dev.31.13).
 - The game's own stock is Magic chests and refilling plants. Ordinary chests are used when a fill names them, or when a mod registers a player crafting source.
-- At most 1024 actions wait at once; 16 a step run.
+- Any number of actions may wait (since 0.2.0-dev.33.17; before, 1024): 16 a step run, and one not run within about 10 s
+  is answered `Dropped`. Any number of stations may be opted in as output sources (before, 4096), mods may register any
+  number of crafting sources (before, 4096 together), and the scans find every station and every altar of the world
+  (before, 4096 stations and 64 altars).
 - A cycle's time: a client's share done and its count of loaded crafts after the cycle in progress use the world's speed;
   `StationCycleStartedEvent` is one step late.
 - `StopWhen.Now` loses the running cycle's progress (the game's rule); `AfterCurrentCraft` keeps it, but is not saved.

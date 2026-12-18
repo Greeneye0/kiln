@@ -7964,6 +7964,10 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationBase, min) == 368);
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationBase, max) == 392);
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationBase, reserved) == 416);
+    assert!(core::mem::size_of::<crate::services::kiln_stations::KilnStationAltar>() == 20);
+    assert!(core::mem::align_of::<crate::services::kiln_stations::KilnStationAltar>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationAltar, entity) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationAltar, id) == 4);
     assert!(core::mem::size_of::<crate::services::kiln_stations::KilnStation>() == 200);
     assert!(core::mem::align_of::<crate::services::kiln_stations::KilnStation>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStation, size) == 0);
@@ -8151,7 +8155,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnRespecPayInfo, links) == 11);
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnRespecPayInfo, base) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnRespecPayInfo, reserved) == 16);
-    assert!(core::mem::size_of::<crate::services::kiln_stations::KilnStationsApi>() == 368);
+    assert!(core::mem::size_of::<crate::services::kiln_stations::KilnStationsApi>() == 376);
     assert!(core::mem::align_of::<crate::services::kiln_stations::KilnStationsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationsApi, status) == 8);
@@ -8199,6 +8203,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationsApi, respec_sources) == 344);
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationsApi, set_gem_stock) == 352);
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationsApi, set_altar_stock) == 360);
+    assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationsApi, base_altars) == 368);
     assert!(core::mem::size_of::<crate::services::kiln_stations::KilnStationCollect>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_stations::KilnStationCollect>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_stations::KilnStationCollect, size) == 0);

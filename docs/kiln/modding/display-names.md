@@ -237,6 +237,7 @@ item.
 | `VoxelMaterial` | `Label` (an item's name), derived from `Name` ("Terrain Stone", "Cell 12") |
 | `StationInfo`, `ClientStationInfo` | the station item's name or the workshop's text, derived from `StationInfo.Template`, "Workshop 1a2b3c4d" |
 | `StationRecipe` | the first output's name or the recipe's text, derived from `Name` |
+| `BaseInfo`, `BaseAltar` (since 0.2.0-dev.33.17) | the name a player gave the altar with Rename (`BaseInfo`: its first altar, `Name`), derived from the id ("Flame Altar base 0b0c0d0e", "Flame Altar 0b0c0d0e"; "Flame Altar #1234" by entity for an altar the game has given no id yet) |
 | `GemInfo` | a game gem's item name, a mod gem's name, derived from `Name` |
 | `SelectedEntity` | a player's name, Kiln's catalog, derived from `TemplateName` |
 | `PlacedProp`, `SchematicProp` | the name of the item it gives back, its template's `DisplayName`, derived from the template name |
