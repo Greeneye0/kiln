@@ -7868,7 +7868,7 @@
       },
       "about": {
         "hosted": "Le ShroudForge livré avec Kiln.",
-        "installed": "Le ShroudForge du dossier shroudforge du jeu.",
+        "installed": "Le ShroudForge du dossier shroudforge du jeu, en 1.8.4 ou antérieure. Avec la 1.8.5 ou plus récente, c'est le ShroudForge fourni avec Kiln qui tourne.",
         "kiln": "Kiln exécute lui-même les mods ShroudForge. Un mod qu'il ne peut pas exécuter en entier est ignoré, avec la raison, avant de jouer."
       },
       "none": "aucun ShroudForge",

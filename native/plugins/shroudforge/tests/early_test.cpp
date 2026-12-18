@@ -11,9 +11,21 @@ int main() {
     assert(order[0] == "KILN-EML.DLL" && order[1] == "kiln-emf.dll");
     assert(ksf::supported_version("1.7.8") && ksf::supported_version("1.7.9"));
     assert(ksf::supported_version("1.8.0") && ksf::supported_version("1.8.1") && ksf::supported_version("1.8.2"));
-    assert(!ksf::supported_version("") && !ksf::supported_version("1.7.7") && !ksf::supported_version("1.8.3") &&
+    assert(ksf::supported_version("1.8.3") && ksf::supported_version("1.8.4") && ksf::supported_version("1.8.5"));
+    assert(!ksf::supported_version("") && !ksf::supported_version("1.7.7") && !ksf::supported_version("1.8.6") &&
            !ksf::supported_version("1.9.0") && !ksf::supported_version("1.8.1-dev.44571709069") &&
-           !ksf::supported_version("1.8.2-dev.46718503453"));
+           !ksf::supported_version("1.8.5-dev.49863122129"));
+    // 1.8.5 links the runtime into ShroudForge's dbghelp.dll: an installed copy of it or newer is never driven (Kiln's
+    // bundled 1.8.5 build keeps the two DLLs)
+    assert(!ksf::runtime_in_dbghelp("") && !ksf::runtime_in_dbghelp("1.8.4") && !ksf::runtime_in_dbghelp("1.7.9") &&
+           !ksf::runtime_in_dbghelp("0.9.9") && !ksf::runtime_in_dbghelp("1.8") && !ksf::runtime_in_dbghelp("v1.8.5") &&
+           !ksf::runtime_in_dbghelp("1.8.x") && !ksf::runtime_in_dbghelp("1.8.0000000005"));
+    assert(ksf::runtime_in_dbghelp("1.8.5") && ksf::runtime_in_dbghelp("1.8.6") && ksf::runtime_in_dbghelp("1.9.0") &&
+           ksf::runtime_in_dbghelp("2.0.0") && ksf::runtime_in_dbghelp("1.8.5-dev.49863122129") &&
+           ksf::runtime_in_dbghelp("1.10.0") && ksf::runtime_in_dbghelp("1.8.10"));
+    assert(ksf::installed_runtime_supported("1.7.8") && ksf::installed_runtime_supported("1.8.4") &&
+           !ksf::installed_runtime_supported("1.8.5") && !ksf::installed_runtime_supported("1.8.6") &&
+           !ksf::installed_runtime_supported(""));
     assert(ksf::supported_abi(12) && !ksf::supported_abi(11));
     std::vector<uint8_t> b(1024);
     auto w = [&](size_t at, uint32_t v, size_t n = 4) { std::memcpy(b.data() + at, &v, n); };
