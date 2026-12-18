@@ -8,11 +8,13 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 
+#pragma warning disable KILNX002  // MapCanvasShape, MapCanvasView.Shape (0.2.0-dev.33.18): Kiln's own use
+
 namespace Kiln;
 
 internal static unsafe class MapCanvasNative
 {
-    public const uint Hidden = 1, AllScreens = 2;
+    public const uint Hidden = 1, AllScreens = 2, Round = 4;  // Round: since 0.2.0-dev.33.18 (kiln#329)
     // kiln-game-value: not a game value: kiln.map v5's own state codes (KILN_MAP_CANVAS_OFF/WAITING/DRAWN/SKIPPED in kiln_map.h), never the game's
     public const uint StateOff = 0, StateWaiting = 1, StateDrawn = 2, StateSkipped = 3;
     // kiln-game-value: not a game value: kiln.map v5's own pan-limit state codes (KILN_MAP_PAN_* in kiln_map.h), never the game's
@@ -264,7 +266,7 @@ internal static unsafe class MapCanvasRuntime
                 canvas.MarkGone();
                 return canvas;
             case MapNative.InvalidArgument:
-                throw new ArgumentException("kiln.map refused the canvas's view", nameof(view));
+                throw new ArgumentException(Refused(view), nameof(view));
             case MapNative.Unavailable:
                 canvas.Dormant = Available(out var off) ? "kiln.map refused to create this canvas" : off;
                 return canvas;
@@ -288,7 +290,7 @@ internal static unsafe class MapCanvasRuntime
             d.DisplayName = new NativeStr { Ptr = p, Len = (nuint)name.Length };
             rc = t->CanvasUpdate(canvas.Handle, &d);
         }
-        if (rc == MapNative.InvalidArgument) throw new ArgumentException("kiln.map refused the canvas's view", nameof(view));
+        if (rc == MapNative.InvalidArgument) throw new ArgumentException(Refused(view), nameof(view));
         if (rc != MapNative.Ok)
             throw new InvalidOperationException($"map canvas '{view.DisplayName}': update answered {rc}");
     }
@@ -309,6 +311,12 @@ internal static unsafe class MapCanvasRuntime
             MapCalls.Log(LogLevel.Warn, $"ending map canvas '{canvas.DisplayName}' answered {rc}");
     }
 
+    // A native refusal of a view the checks here passed: a round canvas on a core older than 0.2.0-dev.33.18 (it does not
+    // know KILN_MAP_CANVAS_ROUND), else the native checks.
+    private static string Refused(MapCanvasView view) => view.Shape == MapCanvasShape.Round
+        ? "kiln.map refused the canvas's view: a round canvas needs Kiln 0.2.0-dev.33.18 or later"
+        : "kiln.map refused the canvas's view";
+
     // the desc without its name (the caller pins `name` and points DisplayName at it)
     private static MapCanvasNative.Desc DescOf(MapCanvasView view, out byte[] name)
     {
@@ -316,7 +324,8 @@ internal static unsafe class MapCanvasRuntime
         return new MapCanvasNative.Desc
         {
             Size = (uint)sizeof(MapCanvasNative.Desc),
-            Flags = (view.Visible ? 0u : MapCanvasNative.Hidden) | (view.AllScreens ? MapCanvasNative.AllScreens : 0u),
+            Flags = (view.Visible ? 0u : MapCanvasNative.Hidden) | (view.AllScreens ? MapCanvasNative.AllScreens : 0u) |
+                    (view.Shape == MapCanvasShape.Round ? MapCanvasNative.Round : 0u),
             World = MapCanvasNative.BoundsOf(view.World),
             ClipX = view.Clip.X, ClipY = view.Clip.Y, ClipWidth = view.Clip.Width, ClipHeight = view.Clip.Height,
         };

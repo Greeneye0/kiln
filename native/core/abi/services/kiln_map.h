@@ -411,7 +411,16 @@ typedef struct KilnMapLayerInfo {
 enum {
     KILN_MAP_CANVAS_HIDDEN = 1u,       /* kept, not drawn */
     KILN_MAP_CANVAS_ALL_SCREENS = 2u,  /* also while a HUD screen is open (inventory, map, menu...); default: the play HUD only */
+    KILN_MAP_CANVAS_ROUND = 4u,        /* since 0.2.0-dev.33.18 (kiln#329): cut to the ellipse inscribed in the rectangle (a
+                                          circle when it is square) instead of the rectangle. Same centre, scale and
+                                          projection. The game's UI scissor only cuts rectangles, so the map is drawn
+                                          once per piece of a stepped outline (up to KILN_MAP_CANVAS_ROUND_PIECES
+                                          pieces, each a full map draw cut to its piece): the edge is within
+                                          KILN_MAP_CANVAS_ROUND_EDGE UI units of the true ellipse (a frame ring that
+                                          wide hides the steps). An older core refuses the flag (INVALID_ARGUMENT). */
 };
+#define KILN_MAP_CANVAS_ROUND_PIECES 25u /* 1 inscribed rectangle + 4 caps of up to 6 strips */
+#define KILN_MAP_CANVAS_ROUND_EDGE 4.0f  /* UI units: no strip of a cap is taller than this, unless 6 strips do not cover it */
 /* KilnMapCanvasInfo.state (canvas_info) */
 enum {
     KILN_MAP_CANVAS_OFF = 0u,      /* not drawn and will not be: reason says why (feature off, faulted, a server) */

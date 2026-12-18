@@ -44,7 +44,7 @@ inline bool name_of(const KilnStr& s, std::string* out) {
     return true;
 }
 
-constexpr uint32_t kKnownFlags = KILN_MAP_CANVAS_HIDDEN | KILN_MAP_CANVAS_ALL_SCREENS;
+constexpr uint32_t kKnownFlags = KILN_MAP_CANVAS_HIDDEN | KILN_MAP_CANVAS_ALL_SCREENS | KILN_MAP_CANVAS_ROUND;
 
 // A canvas description as canvas_create / canvas_update take it (the name copied into *name).
 inline bool desc_ok(const KilnMapCanvasDesc* d, std::string* name) {
@@ -112,6 +112,47 @@ inline uint64_t fnv1a64(const char* s, size_t n) {
         h *= 0x100000001b3ull;
     }
     return h;
+}
+
+// KILN_MAP_CANVAS_ROUND (0.2.0-dev.33.18, kiln#329): the ellipse inscribed in `clip` (x, y, width, height; a circle
+// when square) as disjoint rectangles, because the game's UI scissor only cuts rectangles. The ellipse's inscribed
+// rectangle (half-axes a/sqrt 2, b/sqrt 2) first, then four caps (top, bottom, left, right) of n strips each, n the
+// fewest strips no taller than KILN_MAP_CANVAS_ROUND_EDGE units (1..6). Strip k of a cap covers the normalised band
+// [t_k, t_k+1] of [1/sqrt 2, 1] across the ellipse's chord at the band's middle. The pieces never overlap (the map's
+// fog is translucent: an overlap would draw it twice), share exact edges (no gap between neighbours) and lie inside
+// `clip`. Returns how many pieces it wrote (1 + 4n), 0 for a clip without area.
+constexpr int kRoundPieces = static_cast<int>(KILN_MAP_CANVAS_ROUND_PIECES);
+constexpr int kRoundStrips = (kRoundPieces - 1) / 4;
+inline int round_pieces(const float clip[4], float out[][4]) {
+    for (int i = 0; i < 4; ++i)
+        if (!std::isfinite(clip[i])) return 0;
+    if (!(clip[2] > 0) || !(clip[3] > 0)) return 0;
+    const double a = 0.5 * clip[2], b = 0.5 * clip[3];
+    const double cx = clip[0] + a, cy = clip[1] + b;
+    const double k = 1.0 / std::sqrt(2.0);
+    const double depth = std::fmax(a, b) * (1.0 - k);  // the taller cap's depth, UI units
+    int n = static_cast<int>(std::ceil(depth / static_cast<double>(KILN_MAP_CANVAS_ROUND_EDGE)));
+    n = n < 1 ? 1 : n > kRoundStrips ? kRoundStrips : n;
+    auto put = [&](int i, double x0, double y0, double x1, double y1) {
+        out[i][0] = static_cast<float>(x0);
+        out[i][1] = static_cast<float>(y0);
+        out[i][2] = static_cast<float>(x1) - static_cast<float>(x0);  // from the rounded edges: neighbours share them
+        out[i][3] = static_cast<float>(y1) - static_cast<float>(y0);
+    };
+    put(0, cx - a * k, cy - b * k, cx + a * k, cy + b * k);
+    int i = 1;
+    for (int s = 0; s < n; ++s) {
+        // the band's edges; the outermost is exactly 1 (the clip's own edge)
+        const double t0 = s == 0 ? k : k + (1.0 - k) * s / n;
+        const double t1 = s + 1 == n ? 1.0 : k + (1.0 - k) * (s + 1) / n;
+        const double tm = 0.5 * (t0 + t1);
+        const double u = std::sqrt(std::fmax(0.0, 1.0 - tm * tm));  // the chord's half-width there (<= k)
+        put(i++, cx - a * u, cy - b * t1, cx + a * u, cy - b * t0);  // top
+        put(i++, cx - a * u, cy + b * t0, cx + a * u, cy + b * t1);  // bottom
+        put(i++, cx - a * t1, cy - b * u, cx - a * t0, cy + b * u);  // left
+        put(i++, cx + a * t0, cy - b * u, cx + a * t1, cy + b * u);  // right
+    }
+    return i;
 }
 
 // Does the canvas's rectangle meet the UI canvas (0, 0, width, height)? Unknown canvas size (0): assume it does.

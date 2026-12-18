@@ -1,1 +1,7 @@
 #nullable enable
+[KILNX002]const Kiln.MapCanvas.RoundPieces = 25 -> int
+[KILNX002]Kiln.MapCanvasShape
+[KILNX002]Kiln.MapCanvasShape.Rectangle = 0 -> Kiln.MapCanvasShape
+[KILNX002]Kiln.MapCanvasShape.Round = 1 -> Kiln.MapCanvasShape
+[KILNX002]Kiln.MapCanvasView.Shape.get -> Kiln.MapCanvasShape
+[KILNX002]Kiln.MapCanvasView.Shape.init -> void
