@@ -22,6 +22,8 @@ namespace Kiln;
 internal static partial class CreativeMenu
 {
     private static readonly UiKit Kit = new();
+    // the menu's sliders: - / + buttons at the track's ends, one step each, repeating while held (0.2.0-dev.33.18)
+    private static readonly UiWidgetOptions Nudge = new() { NudgeButtons = true };
 
     // Pixels the page laid out (at the kit's scale, Ui.Scale) as kiln.ui.widgets units: at the widgets' own scale here
     // (UiWindowChrome.WidgetScale: the window's in the game look, the game's in Kiln's ember look or a theme), so a panel
@@ -1030,7 +1032,7 @@ internal static partial class CreativeMenu
             {
                 float level = _level;
                 ui.PlaceNextWidget(x0, y, x1, y + ch);
-                if (ui.ValueSlider("##creative.level", ref level, lo, hi, 1, "%.0f")) _level = (int)MathF.Round(level);
+                if (ui.ValueSlider("##creative.level", ref level, lo, hi, 1, "%.0f", Nudge)) _level = (int)MathF.Round(level);
                 y += ch + k.U(6);
             }
             if (_journey) y += Para(k, x0, y, w, T("creative.item.journey_level"), 19, UiToken.Muted) + k.U(6);
@@ -1041,7 +1043,7 @@ internal static partial class CreativeMenu
             y = k.Divider(x0, x1, y, T("creative.item.upgrades"));
             float up = _upgrades;
             ui.PlaceNextWidget(x0, y, x1, y + ch);
-            if (ui.ValueSlider("##creative.upgrades", ref up, 0, 5, 1, "%.0f")) _upgrades = (int)MathF.Round(up);
+            if (ui.ValueSlider("##creative.upgrades", ref up, 0, 5, 1, "%.0f", Nudge)) _upgrades = (int)MathF.Round(up);
             ui.Tooltip(T("creative.item.upgrades_tip"));
             y += ch + k.U(8);
             if (it.Category == ItemCategory.Weapons)
@@ -1061,7 +1063,7 @@ internal static partial class CreativeMenu
             y = qb + k.U(10);
             float count = _count;
             ui.PlaceNextWidget(x0, y, x1, y + ch);
-            if (ui.ValueSlider("##creative.count", ref count, 1, max, 1, "%.0f")) _count = (int)MathF.Round(count);
+            if (ui.ValueSlider("##creative.count", ref count, 1, max, 1, "%.0f", Nudge)) _count = (int)MathF.Round(count);
             y += ch + k.U(8);
         }
         return y;
@@ -1332,7 +1334,7 @@ internal static partial class CreativeMenu
         var value = _boostEditing && usable ? _boostDrag : (float)Math.Min(CreativeBoost.Want, Math.Max(1, b.Cap));
         ui.PlaceNextWidget(x0, y, x1, y + ch);
         var changed = ui.ValueSlider("##creative.boost.strength", ref value, 1, max, 1, T("creative.boost.format"),
-            new UiWidgetOptions { Disabled = !usable });
+            new UiWidgetOptions { Disabled = !usable, NudgeButtons = true });
         var st = ui.LastWidget;
         if (!usable)
         {
@@ -1531,7 +1533,7 @@ internal static partial class CreativeMenu
         y = k.Divider(x0, x1, bottom + k.U(6), T("creative.time.hour"), Time.Format(hour + quarter / 4.0));
         var ch = k.U(k.Tokens.Metric(UiMetric.ControlHeight));
         ui.PlaceNextWidget(x0, y, x1, y + ch);
-        if (ui.ValueSlider("##creative.hour", ref hour, 0, 23, 1, "%02.0f")) hour = MathF.Round(Math.Clamp(hour, 0, 23));
+        if (ui.ValueSlider("##creative.hour", ref hour, 0, 23, 1, "%02.0f", Nudge)) hour = MathF.Round(Math.Clamp(hour, 0, 23));
         y += ch + k.U(8);
         var (q, qb) = ChipRow(k, "##creative.minutes", MinuteChips, quarter, x0, x1, y);
         if (q >= 0) quarter = q;

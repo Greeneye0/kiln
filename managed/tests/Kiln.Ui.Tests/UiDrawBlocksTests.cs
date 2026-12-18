@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // UiDraw's calls over kiln.ui.blocks (UiDrawBlocks.cs, 0.2.0-dev.31; review S8): BeginControlledTab, SetNextItemOpen,
 // LastItemState and TextField on a fake kiln.ui.blocks table (the flag mapping, the capacity, a value that does not fit or
-// holds a NUL shown read-only and never written back), their fallbacks on a Kiln without the table, and the table's layout.
+// holds a NUL shown read-only and never written back), ItemActive and RepeatButton (button_ex, 0.2.0-dev.33.18), their
+// fallbacks on a Kiln without the table or with an older one, the lookup by the v1 size, and the table's layout.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -22,6 +23,8 @@ public sealed unsafe class UiDrawBlocksTests : IDisposable
     private static readonly List<(string Text, nuint Capacity, uint Flags, float W, float H)> Fields = [];
     private static uint _state;
     private static Func<string, string>? _type;
+    private static readonly List<(string Label, float W, float H, uint Flags)> Buttons = [];
+    private static bool _buttonPressed;
 
     public UiDrawBlocksTests()
     {
@@ -35,10 +38,14 @@ public sealed unsafe class UiDrawBlocksTests : IDisposable
         _state = 0;
         _type = null;
         _inputFlags = 0;
+        Buttons.Clear();
+        _buttonPressed = false;
     }
 
     public void Dispose()
     {
+        FakeUiTable.Other.Remove("kiln.ui.blocks");
+        FakeUiTable.Click = null;
         UiNative.ResetForTests();
         FakeUiTable.Type = null;
         if (_table != null) NativeMemory.Free(_table);
@@ -76,6 +83,13 @@ public sealed unsafe class UiDrawBlocksTests : IDisposable
     private static uint InputFlags() => _inputFlags;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte ButtonEx(NativeStr label, float w, float h, uint flags)
+    {
+        Buttons.Add((label.ToString(), w, h, flags));
+        return _buttonPressed ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte InputTextEx(NativeStr label, byte* buf, nuint cap, uint flags, float w, float h)
     {
         var len = 0;
@@ -93,9 +107,13 @@ public sealed unsafe class UiDrawBlocksTests : IDisposable
     [Fact]
     public void The_table_is_the_headers_layout()
     {
-        Assert.Equal(48, sizeof(UiNative.BlocksTable));  // input_flags appended (0.2.0-dev.31.33); a 40-byte v1 table still loads
+        // input_flags appended in 0.2.0-dev.31.33, button_ex in 0.2.0-dev.33.18; a 40-byte v1 table still loads
+        Assert.Equal(56, sizeof(UiNative.BlocksTable));
         Assert.Equal(40u, UiNative.BlocksV1Size);
+        Assert.Equal(48u, UiNative.BlocksInputFlagsSize);
+        Assert.Equal(56u, UiNative.BlocksButtonExSize);
         Assert.Equal(40, (int)Marshal.OffsetOf<UiNative.BlocksTable>(nameof(UiNative.BlocksTable.InputFlags)));
+        Assert.Equal(48, (int)Marshal.OffsetOf<UiNative.BlocksTable>(nameof(UiNative.BlocksTable.ButtonEx)));
         Assert.Equal(8, (int)Marshal.OffsetOf<UiNative.BlocksTable>(nameof(UiNative.BlocksTable.BeginTabItemEx)));
         Assert.Equal(16, (int)Marshal.OffsetOf<UiNative.BlocksTable>(nameof(UiNative.BlocksTable.SetNextItemOpen)));
         Assert.Equal(24, (int)Marshal.OffsetOf<UiNative.BlocksTable>(nameof(UiNative.BlocksTable.ItemState)));
@@ -208,5 +226,77 @@ public sealed unsafe class UiDrawBlocksTests : IDisposable
         Assert.False(_ui.TextField("##v", ref fixed_, 32, UiTextFieldFlags.ReadOnly));
         Assert.Equal("fixed", fixed_);
         Assert.Empty(Fields);
+    }
+
+    [Fact]
+    public void Older_tables_are_found_by_their_v1_size_and_their_later_slots_checked_on_their_own()
+    {
+        // Services.Get refuses a table smaller than the type asked for: the lookup asks for the v1 slots only
+        foreach (var (size, inputFlags, buttonEx) in new[] { (40u, false, false), (48u, true, false), (56u, true, true) })
+        {
+            if (_table != null) NativeMemory.Free(_table);
+            _table = (UiNative.BlocksTable*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.BlocksTable));
+            _table->Header = new ServiceHeader { Size = size, Version = 1 };
+            _table->ItemState = &ItemState;
+            if (size >= 48) _table->InputFlags = &InputFlags;
+            if (size >= 56) _table->ButtonEx = &ButtonEx;
+            FakeUiTable.Other["kiln.ui.blocks"] = (nint)_table;
+            UiNative.ResetForTests();
+            Assert.True(_ui.HasBlockWidgets);
+            Assert.Equal(inputFlags, UiNative.BlocksHasInputFlags);
+            Assert.Equal(buttonEx, UiNative.BlocksHasButtonEx);
+        }
+        // a table smaller than v1 is not used
+        _table->Header.Size = 32;
+        UiNative.ResetForTests();
+        Assert.False(_ui.HasBlockWidgets);
+    }
+
+    [Fact]
+    public void A_repeat_button_asks_button_ex_to_repeat_and_is_a_plain_button_on_an_older_Kiln()
+    {
+        InstallBlocks();
+        _table->ButtonEx = &ButtonEx;
+        // a 0.2.0-dev.31.33 .. 33.17 table (48 bytes): the slot past its end is never read, the plain button draws
+        _table->Header.Size = UiNative.BlocksInputFlagsSize;
+        FakeUiTable.Click = "+";
+        Assert.True(_ui.RepeatButton("+##count", 30, 0));
+        Assert.Empty(Buttons);
+        // with button_ex: KUI_BUTTON_REPEAT and the size as given; its answer is the call's
+        _table->Header.Size = UiNative.BlocksButtonExSize;
+        _buttonPressed = true;
+        Assert.True(_ui.RepeatButton("+##count", 30, 24));
+        Assert.Equal(("+##count", 30f, 24f, 1u), Buttons[^1]);
+        _buttonPressed = false;
+        Assert.False(_ui.RepeatButton("-##count"));
+        Assert.Equal(("-##count", 0f, 0f, 1u), Buttons[^1]);
+        Assert.Throws<ArgumentNullException>(() => _ui.RepeatButton(null!));
+        // an empty slot: the plain button
+        _table->ButtonEx = null;
+        Buttons.Clear();
+        FakeUiTable.Click = "-";
+        Assert.True(_ui.RepeatButton("-##count"));
+        Assert.Empty(Buttons);
+        // no kiln.ui.blocks at all: the plain button
+        UiNative.SetBlocksForTests(null);
+        FakeUiTable.Click = "+";
+        Assert.True(_ui.RepeatButton("+##count"));
+        Assert.False(_ui.RepeatButton("+##count"));  // the fake clicks once
+    }
+
+    [Fact]
+    public void Item_active_is_the_item_states_active_bit()
+    {
+        InstallBlocks();
+        _state = 0;
+        Assert.False(_ui.ItemActive);
+        _state = 1;  // KUI_ITEM_ACTIVE: a button held, a slider dragged, a field typed in
+        Assert.True(_ui.ItemActive);
+        _state = 2 | 4 | 8;  // let go this frame, edited: not active
+        Assert.False(_ui.ItemActive);
+        _state = 1 | 8;
+        Assert.True(_ui.ItemActive);
+        UiNative.SetBlocksForTests(null);
+        Assert.False(_ui.ItemActive);
     }
 }

@@ -119,9 +119,12 @@ public sealed unsafe partial class UiDraw
     /// A button in the game's look: the gold-trimmed stone for the main action (<see cref="UiButtonKind.Primary"/>), the
     /// plain stone, or the red ones for destructive actions. True on the frame it is activated (a click released over it, or
     /// A / Enter while focused). <see cref="UiWidgetOptions.Width"/> in UI units: 0 fits the label (at least 170 units),
-    /// negative fills the line. The label follows Dear ImGui's id rules ("Remove##mod42"). Experimental (KILNX033).
+    /// negative fills the line. With <see cref="UiWidgetOptions.Repeat"/> it answers true at the press and again while held
+    /// (a - / + stepper; since 0.2.0-dev.33.18). The label follows Dear ImGui's id rules ("Remove##mod42"). Experimental
+    /// (KILNX033).
     /// </summary>
     /// <example><c>if (ui.ActionButton("Remove", UiButtonKind.Destructive, new() { Disabled = busy })) AskFirst();</c></example>
+    /// <example><c>if (ui.ActionButton("+##count", UiButtonKind.Secondary, new() { Repeat = true, Width = 48 })) count++;</c></example>
     [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool ActionButton(string label, UiButtonKind kind = UiButtonKind.Primary, UiWidgetOptions options = default)
     {
@@ -182,8 +185,11 @@ public sealed unsafe partial class UiDraw
     /// second conversion, '*', a length modifier, a NUL) is never handed to the C runtime: the step's digits show instead,
     /// so a format read from a config file or typed by a player is safe to pass. A drag is one gesture (<see cref="LastWidget"/>:
     /// <see cref="UiWidgetState.GestureBegin"/> ... <see cref="UiWidgetState.GestureEnd"/>, one Undo step); left / right and
-    /// the d-pad move one step, LT / RT held ten. Rest the pointer on a slider before turning the wheel. Once adjusting,
-    /// moving within the slider keeps the wheel on it. Click the value (or A / Enter) to type a number. Enter
+    /// the d-pad move one step, LT / RT held ten. The mouse wheel steps it once the pointer has rested on it (scrolling the
+    /// page past a slider never changes it); after a notch stepped it, it keeps the wheel however fast it turns while the
+    /// pointer stays on it or within a few units of it, until a second passes without a notch (since 0.2.0-dev.33.18).
+    /// <see cref="UiWidgetOptions.NudgeButtons"/> adds - / + buttons at the track's ends, one step each, repeating while
+    /// held. Click the value (or A / Enter) to type a number. Enter
     /// commits (<see cref="UiWidgetState.Submitted"/>, clamped and snapped), Esc / B cancels. To send the value once, when the
     /// player is done (a drag or a held key let go, a typed value, a wheel notch), read <see cref="UiWidgetState.Committed"/>
     /// of <see cref="LastWidget"/> after it (since 0.2.0-dev.32.24). A non-linear track: the <see cref="UiSliderScale"/>
