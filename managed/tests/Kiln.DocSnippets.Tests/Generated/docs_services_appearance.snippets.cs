@@ -13,7 +13,7 @@ namespace DocSnippets.docs_services_appearance_1
     {
         public async Task Run()
         {
-#line 22 "docs/kiln/services/appearance.md"
+#line 23 "docs/kiln/services/appearance.md"
 var look = Appearance.Of(player.Entity);            // null until the character is set up
 if (look is not null)
     Log.Info(look.DisplayName);                     // "Preset 07 (Female), Skin 03, Hair: Pony Bun, Hair Colour 12"
@@ -33,7 +33,7 @@ namespace DocSnippets.docs_services_appearance_2
     {
         public async Task Run()
         {
-#line 42 "docs/kiln/services/appearance.md"
+#line 43 "docs/kiln/services/appearance.md"
 var hero = CharacterCatalog.FindPreset("Preset 07")!;
 Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(hero.Id));
 #line default
@@ -45,7 +45,7 @@ namespace DocSnippets.docs_services_appearance_3
 {
     public sealed partial class Snippet : Mod
     {
-#line 74 "docs/kiln/services/appearance.md"
+#line 86 "docs/kiln/services/appearance.md"
 [Subscribe]
 void OnLook(CharacterLookChangingEvent e)
 {

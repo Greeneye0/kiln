@@ -258,6 +258,7 @@ Five slots for the character's own body, beside the equipment slots. They layer 
 | `VisualSlot.Skin`, `EyeBrows`, `Eyes` | `VisualOverride.Recolor` with the colour in `Color0` (no item, hiding, dye or flags) | `visuals.colors` on the server; `visuals.body_colors` to draw on a client |
 | `VisualSlot.Hair`, `Beard` | `VisualOverride.Show` with a hairstyle or beard item (a `LookItemRef` of `CharacterCatalog`, or a mod hair block's item), `Hide` for none | `visuals.body` |
 | `VisualSlot.Hair`, `Beard` | `Recolor` with any colour in `Color0`, or `VisualOverride.HairColor(slot, colour)` with one of the game's hair colours | `visuals.colors` on the server; `visuals.hair_colors` to draw on a client |
+| `VisualSlot.BodyHead`, `BodyEyeBrow`, `BodyNeck`, `BodyCollar`, `BodyChest`, `BodyWaist`, `BodyCrotch`, `BodyUpperArms`, `BodyLowerArms`, `BodyHands`, `BodyUpperLegs`, `BodyLowerLegs`, `BodyFeet` | `VisualOverride.Show` (pass `VisualOverrideFlags.ApplyWhenEmpty` to add a part into an empty slot such as `BodyEyeBrow`), `Hide` to suppress the preset's part, or `Clear` (no colours, dye or `PreserveAnimationSets`) | `visuals.body_parts` (`Visuals.BodyPartsAvailable`) |
 
 ```csharp
 if (Visuals.Available && Visuals.ColorsAvailable)
@@ -279,17 +280,23 @@ if (Visuals.Available && Visuals.BodyAvailable)
   that has one, the colour to the best entry with colours that doesn't hide, so one mod's recolour (or a try-on colour)
   colours another mod's hairstyle instead of putting the character's own back. A style entry with colours of its own
   wins both; a hidden slot has no colour. `Effective` reports the result.
-- **Kiln's look overlay** draws a character's mod hairstyle or beard ([Appearance](appearance.md)) as a base-layer entry of
-  Kiln's own, on a bald or beardless character too (`ApplyWhenEmpty`): any mod's `Hair` or `Beard` item or hiding wins
-  over it, and any mod's recolour colours it.
+- **Kiln's look overlay** draws a character's mod hairstyle, mod beard, or custom body parts (`CharacterLook.Parts`,
+  [Appearance](appearance.md)) as base-layer entries of Kiln's own (with `ApplyWhenEmpty` so empty slots such as
+  `BodyEyeBrow` or a bald head draw too): any mod's `Visuals.Set` or `SetLocalPreview` override wins over it, and any
+  mod's hair/beard recolour colours it.
+- **Armour hiding rules match the game.** Body-part overrides apply inside `ResolveEquipmentVisuals` before the 24-slot
+  `hideMask` and `blendShapeMask` recomputation loop, so wearing a chestpiece, helmet, gloves or boots hides underlying
+  custom body parts just as it hides vanilla body parts, and a custom body part's own `Hides` / `Fits` flags participate
+  in mask computation as well.
 - **Not drawn yet**: the inventory and character creator previews still show the saved look's colours; body slots are
-  drawn in the world only.
+  drawn in the world only (local `SetLocalPreview` on body-part slots rides `ResolveEquipmentVisuals`).
 - **Players without Kiln** see the character's saved look.
 
 How it works: `visuals.bodyEquipmentWorker` (the client job that draws a character's body) has two Kiln taps. `bodyColors`
 (after the worker's three colour lookups) writes the winning skin, eyebrow and eye colours into its frame;
 `hairGradient` (after `visuals.gradientLookup` for the hair or beard slot) returns the gradient texture of the colour
-preset the winning entry names. Hairstyle and beard items go through the equipment hook as armour does. RE:
+preset the winning entry names. Hairstyle, beard, and the 13 humanoid body-part items go through the equipment hook
+(`ResolveEquipmentVisuals`) as armour does. RE:
 [character-editor-body.md](../../re/character-editor-body.md) section 2.
 
 ## Held-weapon mesh glow (since 0.2.0-dev.33.10)
@@ -301,19 +308,20 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 - **Priority & local preview**: Higher `WeaponGlow.Priority` wins across mods; `Visuals.SetLocalHeldGlowPreview` / `Visuals.ClearLocalHeldGlowPreview` provide client-only preview on the local player; `Visuals.EffectiveHeldGlow` and `Visuals.HeldGlowChanged` expose effective state and changes.
 - See [Held-weapon mesh glow](../modding/held-weapon-glow.md) for a complete elemental enchantment example and client configuration notes.
 
-## Replication (`kiln:visuals` v1, `kiln:visuals2`, `kiln:visuals3`)
+## Replication (`kiln:visuals` v1, `kiln:visuals2`, `kiln:visuals3`, `kiln:visuals4`)
 
 - Opened automatically at startup by `VisualsStartup` as `Network.Channel("kiln:visuals", "1", required: false)`, and
   since 0.2.0-dev.32.35 `Network.Channel("kiln:visuals2", "1", required: false)` beside it.
 - A peer with `kiln:visuals2` gets every frame in format 2 (format 1 with `KEEP` entries and 12 colour bytes after each
   entry that has `COLORS`) on that channel only. A peer with only `kiln:visuals` (Kiln before 0.2.0-dev.32.35) gets format
   1 frames: `KEEP` entries become "no override", colours are dropped. A format 1 frame is held to format 1's rules
-  (no `KEEP`, no colours), whichever channel it came on. A new client's join snapshot comes from `kiln:visuals2`'s Ready
-  only.
+  (no `KEEP`, no colours), whichever channel it came on. A new client's join snapshot comes from the newest channel the
+  peer negotiates only.
 - A client whose kiln.visuals has no v2 table (a mismatched native core) applies format 2 frames without the colours.
-- Since 0.2.0-dev.33 `Network.Channel("kiln:visuals3", "1", required: false)` carries format 3: format 2 with the body
-  slots and a 16-bit slot mask in snapshots. A peer gets every frame in the newest format it has; a peer without
-  `kiln:visuals3` gets format 2 or 1 frames without the body slots.
+- Since 0.2.0-dev.33 `Network.Channel("kiln:visuals3", "1", required: false)` carries format 3 (the 5 body slots with a
+  16-bit slot mask), and `Network.Channel("kiln:visuals4", "1", required: false)` carries format 4 (all 26 slots
+  including `VisualSlot.BodyHead`..`VisualSlot.BodyFeet` with a 32-bit slot mask). A peer gets every frame in the newest
+  format it negotiates; peers on older formats receive downgraded frames with unsupported slots omitted.
 - When a Kiln client becomes ready, the server pushes a compact binary full snapshot (chunked when large; a static 4-byte reset frame when empty).
 - Subsequent winning changes broadcast compact binary deltas (or `ClearEntity` when an entity has no active overrides left).
 - In hosted single-player or co-op games (`Client.IsHosting`), the host client shares the same native `kiln.visuals` table as the server and is skipped during broadcasts so sync entries are never duplicated.
@@ -330,6 +338,7 @@ Use `Visuals.SetHeldGlow` and `Visuals.ClearHeldGlow` with `WeaponGlow` (`Visual
 | `visuals.sync` | `Visuals.SyncCapability` | Client and server | `kiln:visuals` v1 synchronization available (`kiln.visuals` and `kiln.net`) |
 | `visuals.colors` | `Visuals.ColorsCapability` | Client and server | Since 0.2.0-dev.32.35: kiln.visuals v2 with its equipment hook in and `ItemInfo`'s colour fields found in the type data (`Visuals.ColorsAvailable`). Lowered when the managed side finds no v2 table. Per-item colours also need `saves.instance_data` |
 | `visuals.body` | `Visuals.BodyCapability` | Client and server | Character looks (KILNX037): hairstyle and beard items and hiding (`VisualSlot.Hair`, `Beard`; `Visuals.BodyAvailable`) |
+| `visuals.body_parts` | `Visuals.BodyPartsCapability` | Client and server | Character looks (KILNX037): humanoid body-part overrides and hiding (`VisualSlot.BodyHead`..`VisualSlot.BodyFeet`; `Visuals.BodyPartsAvailable`) |
 | `visuals.body_colors` | `Visuals.BodyColorsCapability` | Client | Character looks (KILNX037): skin, eyebrow and eye colours drawn (`bodyColors` tap). Off on a server (wrong side): the colours are kept and sent |
 | `visuals.hair_colors` | `Visuals.HairColorsCapability` | Client | Character looks (KILNX037): hair and beard colours drawn (`hairGradient` tap, `visuals.gradientLookup`). Off on a server, as `visuals.body_colors` |
 | `visuals.held_glow` | `Visuals.HeldGlowCapability` | Client and server | Since 0.2.0-dev.33.10: held-weapon mesh glows (`Visuals.HeldGlowAvailable`). Active on dedicated servers (replication over `kiln:visuals_glow` v1) and on Kiln clients when `ui.mesh_glow` is active |
