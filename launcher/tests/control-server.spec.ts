@@ -102,6 +102,14 @@ test("Stop takes a picked countdown and holds the server; Start clears the hold"
   await expect(page.getByTestId("control-admin")).toBeVisible();
 });
 
+test("backups: the port's {backups} answer lists, newest first", async ({ page }) => {
+  await link(page);
+  const card = page.getByTestId("control-backups");
+  await expect(card.getByTestId("control-backup-2026-12-13T09-30-00-update.tar.zst")).toBeVisible();
+  await expect(card.getByTestId("control-backup-2026-12-12T03-00-00-auto.tar.zst")).toBeVisible();
+  await expect(card.locator("[data-testid^='control-backup-20']").first()).toHaveAttribute("data-testid", "control-backup-2026-12-13T09-30-00-update.tar.zst");
+});
+
 test("mods: the host's own are locked and say why; one switched off, removed and put back", async ({ page }) => {
   await link(page);
   const mods = page.getByTestId("control-mods");
