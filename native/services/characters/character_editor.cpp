@@ -603,18 +603,17 @@ void hk_game_ui_frame_after(gf::ui::gameUiFrame::AfterEvent&) {
     pump_image_uploads();
 }
 
-void hk_barber_page_before(gf::ui::barberPage::BeforeEvent&) { t_page.in_barber = true; }
+void hk_barber_page_before(gf::ui::barberPage::BeforeEvent&) {
+    t_page.in_barber = true;
+    t_page.draft = nullptr;  // set again by the CustomizationPage this barber frame draws (never a stale creator draft)
+}
 
 void hk_barber_page_after(gf::ui::barberPage::AfterEvent& ev) {
     t_page.in_barber = false;
     if (ev.unwinding()) return;
-    // Draft B is already captured via CustomizationPage(mode=0); mark barber frame alive even if CustomizationPage skipped.
-    if (t_page.draft) {
-        uint8_t b[KILN_CHAR_EDITOR_SETUP_BYTES]{};
-        if (seh_read(b, reinterpret_cast<uintptr_t>(t_page.draft) + static_cast<uintptr_t>(g_l.draft_shown), sizeof(b))) {
-            g_core.on_barber_page(b, g_ui_frame.load(std::memory_order_relaxed));
-        }
-    }
+    // The nested CustomizationPage(mode 0) already reported this frame's draft. When the barber drew no page this frame
+    // (a prompt over it), keep an open barber alive without reading any draft.
+    if (!t_page.draft) g_core.keep_barber_alive(g_ui_frame.load(std::memory_order_relaxed));
 }
 
 void hk_push_update_before(gf::ui::pushCustomizationUpdate::BeforeEvent& ev) {

@@ -245,6 +245,8 @@ public:
                            std::string_view name);
     void on_creator_cancel(uint16_t slot, const uint8_t guid[16], bool has_guid);
     void on_barber_page(const uint8_t draft_b[44], uint64_t ui_frame);
+    // The barber page ran without drawing its customization page: an open barber stays open (no-op otherwise).
+    void keep_barber_alive(uint64_t ui_frame);
     void on_barber_apply(const uint8_t draft_b[44]);
     void on_customization_page(uint32_t mode, const uint8_t draft_b[44], std::string_view name, uint32_t current_tab,
                                uint64_t ui_frame);

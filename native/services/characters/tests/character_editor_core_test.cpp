@@ -257,7 +257,12 @@ void test_lifecycle_and_preview_auto_clear() {
     core.on_barber_apply(setup);
     core.on_ui_frame_tick(101);
     assert(core.current_mode() == KILN_CHAR_EDITOR_MODE_BARBER);
-    core.on_ui_frame_tick(103);  // 3 frames gone -> closed (applied)
+    core.keep_barber_alive(102);  // a barber frame without its page (prompt over it) keeps it open
+    core.on_ui_frame_tick(104);
+    assert(core.current_mode() == KILN_CHAR_EDITOR_MODE_BARBER);
+    core.on_ui_frame_tick(105);  // 3 frames gone -> closed (applied)
+    assert(core.current_mode() == KILN_CHAR_EDITOR_MODE_NONE);
+    core.keep_barber_alive(106);  // never opens a closed barber
     assert(core.current_mode() == KILN_CHAR_EDITOR_MODE_NONE);
     // Editor layer cleared, Visuals layer preserved for in-world!
     const EffectivePreview rem = core.effective_preview();

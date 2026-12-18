@@ -576,6 +576,11 @@ void Core::on_barber_page(const uint8_t draft_b[44], uint64_t ui_frame) {
     }
 }
 
+void Core::keep_barber_alive(uint64_t ui_frame) {
+    std::lock_guard lk(mu_);
+    if (mode_ == KILN_CHAR_EDITOR_MODE_BARBER) last_frame_seen_ = ui_frame;
+}
+
 void Core::on_barber_apply(const uint8_t draft_b[44]) {
     std::lock_guard lk(mu_);
     if (mode_ != KILN_CHAR_EDITOR_MODE_BARBER) return;
