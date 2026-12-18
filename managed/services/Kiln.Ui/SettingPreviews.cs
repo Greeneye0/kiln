@@ -209,6 +209,20 @@ internal static class SettingPreviewLayout
     public const float MaxPanelHeightShare = 0.36f;
     public const float MaxUpscale = 2f;
 
+    /// <summary>The scroll bar's gutter (units) the inspector's column gives up while the panel scrolls.</summary>
+    public const float ScrollGutterUnits = 14f;
+
+    /// <summary>The width a preview is fitted to in an inspector column <paramref name="columnWidthPx"/> wide without a scroll
+    /// bar: the scroll bar's gutter is always left out, so the preview's size never depends on whether the panel scrolls.
+    /// (kiln#340: a preview fitted to the column grew when the bar went and shrank when it came; when that crossed the
+    /// view's height the bar came and went every frame. The text beside it still narrows with the bar: narrower text only
+    /// gets taller, so with the preview fixed the panel's height cannot fall back under the view once the bar shows.)</summary>
+    public static float FitWidth(float columnWidthPx, float scale)
+    {
+        var s = float.IsFinite(scale) && scale > 0f ? scale : 1f;
+        return columnWidthPx - ScrollGutterUnits * s;
+    }
+
     /// <summary>Fits a <paramref name="frameWidth"/> x <paramref name="frameHeight"/> frame into
     /// <paramref name="maxWidthPx"/> and a bounded share of <paramref name="panelHeightPx"/> without distortion.</summary>
     public static (float Width, float Height) Fit(int frameWidth, int frameHeight, float maxWidthPx, float panelHeightPx, float scale)

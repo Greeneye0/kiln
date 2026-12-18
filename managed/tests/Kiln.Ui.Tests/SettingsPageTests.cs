@@ -1295,6 +1295,8 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
     private static float _bodyScrollY;
     private static float _bodyScrollMaxY = 1600f;
     private static float _bodyWindowH = 400f;
+    private static float _bodyWindowW = 860f;
+    private static int _slotTiles;  // the form's tiles drawn this frame (item slots; a swatch is one with its colour)
     private static float _lastCursorY;
     private static bool _inBodyChild;
     private static float? _pendingImGuiScrollTarget;
@@ -1352,6 +1354,13 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static nint Zero() => 0;
 
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static uint ItemSlot(NativeStr id, ulong image, uint rarity, uint flags, NativeStr error)
+    {
+        if (_inBodyChild) _slotTiles++;
+        return 0;
+    }
+
     private sealed class FakeOwnerSource(string id, string name, Func<IReadOnlyList<SettingField>> fields, SettingsOwnerKind kind = SettingsOwnerKind.Mod)
         : ISettingsSource
     {
@@ -1389,6 +1398,7 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         _table->Toggle = &Toggle;
         _table->Button = &Button;
         _table->Search = &SearchBox;
+        _table->ItemSlot = &ItemSlot;
         FakeUiTable.Other[WidgetsNative.Service] = (nint)_table;
         Backend.Current = new FakeUiTable.Backend();
         UiNative.ResetForTests();
@@ -1403,6 +1413,8 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         _bodyScrollY = 0f;
         _bodyScrollMaxY = 1600f;
         _bodyWindowH = 400f;
+        _bodyWindowW = 860f;
+        _slotTiles = 0;
         _lastCursorY = 0f;
         _inBodyChild = false;
         _pendingImGuiScrollTarget = null;
@@ -1457,9 +1469,9 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
             }
             c.WindowX = 376;
             c.WindowY = 291;
-            c.WindowWidth = 860;
+            c.WindowWidth = _bodyWindowW;
             c.WindowHeight = _bodyWindowH;
-            c.AvailWidth = 860;
+            c.AvailWidth = _bodyWindowW;
             c.AvailHeight = _bodyWindowH;
             c.X = 0;
             c.Y = 0;
@@ -1505,6 +1517,7 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
     {
         _ui.Frame.Number++;
         _lastToggleBits = 0;
+        _slotTiles = 0;
         DrawnFieldIds.Clear();
         DrawnButtons.Clear();
         ctx.Scale = scale;
@@ -2041,6 +2054,72 @@ public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
         Assert.Equal(fields[12].Key, page.Inspected);
         Assert.Equal(fields[12].Key, page.SavedOwnerState(LongMod)!.Value.Inspected);
         Assert.Equal(420f, page.SavedOwnerState(LongMod)!.Value.ScrollUnits, 1);
+    }
+
+    // kiln#340, the form's side: a colour setting of 18 swatches in a body 815 wide at scale 1 (rows 791 units wide without the
+    // scroll bar, 775 with it): 9 swatches a line fit the first (two lines), only 8 the second (three: the drop-down). Laid out
+    // leaving the bar's gutter either way (PageSettings.ScrollGutter), the row is the same picker whether or not the form
+    // scrolls, and the bar, once it comes, stays (before: two lines of tiles without the bar and a drop-down with it, so the
+    // bar came and went every frame while that row crossed the view's height).
+    [Fact]
+    public void Form_340_tiles_keep_their_lines_whether_or_not_the_form_scrolls()
+    {
+        var colour = new SettingField
+        {
+            Key = LongMod + "/trail", Label = "Trail colour", Kind = SettingControl.Choice, Visual = SettingVisual.Swatches,
+            Value = "O0", Default = "O0",
+            Choices = [.. Enumerable.Range(0, 18).Select(i => new SettingChoice("O" + i, "O" + i) { Swatch = new Color(1, 2, 3) })],
+        };
+        var fields = MakeFields(3);
+        fields.Add(colour);
+        var src = new FakeOwnerSource(LongMod, "Worst Map Controls", () => fields);
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Content = new PageRect(356, 154, 1492, 804) };
+        var page = new PageSettings { SourceOf = id => id == LongMod ? src : null };
+        Assert.True(page.Open("owner:" + LongMod, ctx));
+        _bodyWindowW = 815f;
+        _bodyWindowH = 2000f;
+        var endY = 0f;
+        FakeUiTable.OnSetCursorPos = (_, y) =>
+        {
+            if (_inBodyChild) endY = Math.Max(endY, y);
+        };
+        var now = 100.0;
+        (int Tiles, float ContentHeight) Frame(float scrollMaxY)
+        {
+            _bodyScrollMaxY = scrollMaxY;
+            endY = 0f;
+            DrawFrame(page, ctx, now += 16);
+            return (_slotTiles, endY + 16f);  // the region's content ends with a 16-unit item
+        }
+        for (var i = 0; i < 3; i++) Frame(0f);  // the form settles (its first focus)
+        var still = Frame(0f);
+        var scrolled = Frame(5f);
+        Assert.Equal(0, still.Tiles);  // 8 a line with the gutter left out: three lines, so the drop-down
+        Assert.Equal(still, scrolled);  // the same picker and the same height either way
+
+        // as Dear ImGui does: a frame's scroll range is the last frame's content less the view (3 pixels shorter than it)
+        var viewH = still.ContentHeight - 3f;
+        _bodyWindowH = viewH;
+        var scrollMax = 0f;
+        var bars = "";
+        for (var frame = 0; frame < 12; frame++)
+        {
+            var (_, contentH) = Frame(scrollMax);
+            bars += scrollMax > 0f ? '|' : '.';
+            scrollMax = Math.Max(0f, contentH - viewH);
+        }
+        Assert.Equal("." + new string('|', 11), bars);
+
+        // a form 15 units wider fits 9 a line with the gutter left out: two lines of tiles, with the bar or without it
+        _bodyWindowW = 830f;
+        _bodyWindowH = 2000f;
+        for (var i = 0; i < 2; i++) Frame(0f);
+        var wideStill = Frame(0f);
+        var wideScrolled = Frame(5f);
+        Assert.Equal(18, wideStill.Tiles);
+        Assert.Equal(wideStill, wideScrolled);
     }
 
     private sealed class RecordingTarget(Action onSet) : ISettingsTarget
