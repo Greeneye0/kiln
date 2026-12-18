@@ -8,6 +8,12 @@
 //   /look lock               the barber's changes to your look are undone until /look lock again
 // Client creator & barber: adds a native "Looks" tab with colour swatches, quick preset tiles, a tint strength slider,
 // a new-proportions toggle, and a reset button driving 3D draft preview and live draft edits.
+// What to take from it: Appearance.Of and Appearance.Set read and write the look every player sees, and CharacterCatalog
+// turns names into the game's ids. A tint of any colour is not part of the look: it is a visual override (VisualSlot.Skin,
+// VisualSlot.Hair) that lasts while the mod holds it, here until the player leaves or the server stops. Every change of a
+// look comes through CharacterLookChangingEvent first, the barber's too: a handler can edit it or cancel it. In the
+// creator and barber, CharacterEditor.SetPreview only shows a look on the model, while CharacterEditor.SetDraft changes
+// the draft the player will apply; the tab is set again after each callback to show the new selection.
 using System.Globalization;
 using Kiln;
 
