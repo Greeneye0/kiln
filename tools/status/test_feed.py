@@ -344,6 +344,13 @@ class WidgetsCliTests(unittest.TestCase):
         self.assertIn("at most 32", self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--kicker", "x" * 33))
         self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--channels", "nightly")
         self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--expires-at", "2026-12-22")
+        # dates the launcher reads (RFC 3339 with seconds and a zone), versions its parser keeps (at most 64 bytes)
+        for odd in ("2026-12-22T00:00Z", "2026-12-22 00:00:00Z"):
+            self.assertIn("RFC 3339", self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--starts-at", odd))
+        self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--starts-at", "2026-12-22t00:00:00z")
+        self.ok("widgets", "add-card", f, "--id", "c", "--title", "T", "--starts-at", "2026-12-22T00:00:00.5+01:00")
+        self.ok("widgets", "remove", f, "--id", "c")
+        self.assertIn("64 bytes", self.fails("widgets", "add-card", f, "--id", "c", "--title", "T", "--min-version", "\u00e9" * 33))
         self.assertIn("later than", self.fails("widgets", "add-card", f, "--id", "c", "--title", "T",
                                                "--starts-at", "2026-12-22T00:00:00Z", "--expires-at", "2026-12-21T00:00:00Z"))
         self.assertIn("built-in", self.fails("widgets", "add-card", f, "--id", "news", "--title", "T"))

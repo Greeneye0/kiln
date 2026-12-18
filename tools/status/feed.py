@@ -59,6 +59,9 @@ DEFAULT_ROTATE_SECONDS = 8
 WIDGET_TEXT_MAX = {"kicker": 32, "title": 80, "body": 200, "actionLabel": 32}
 HEADLINE_MAX = 160
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
+# a slide's dates: what the launcher's parser (kiln_manage::util::parse_rfc3339) and its WebView's Date.parse both read
+RFC3339_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$", re.ASCII)
+VERSION_FIELD_MAX = 64
 
 
 class FeedError(Exception):
@@ -369,8 +372,8 @@ def widgets_problems(widgets: Any) -> list[str]:
                 problems.append(f"{prefix}.{list_key} must only contain {allowed}")
         for str_key in ("minVersion", "maxVersion"):
             val = sl.get(str_key)
-            if val is not None and (not isinstance(val, str) or not val.strip() or len(val) > 64):
-                problems.append(f"{prefix}.{str_key} must be a version string (at most 64 characters) or null")
+            if val is not None and (not isinstance(val, str) or not val.strip() or len(val.strip().encode("utf-8")) > VERSION_FIELD_MAX):
+                problems.append(f"{prefix}.{str_key} must be a version string (at most {VERSION_FIELD_MAX} bytes) or null")
         parsed_ts: dict[str, datetime] = {}
         for ts_key in ("startsAt", "expiresAt"):
             val = sl.get(ts_key)
@@ -378,6 +381,9 @@ def widgets_problems(widgets: Any) -> list[str]:
                 continue
             if not isinstance(val, str):
                 problems.append(f"{prefix}.{ts_key} must be a string or null")
+                continue
+            if not RFC3339_RE.fullmatch(val):
+                problems.append(f"{prefix}.{ts_key} must be RFC 3339 with seconds and a zone, like 2026-12-24T18:00:00Z (got {val!r})")
                 continue
             try:
                 parsed_ts[ts_key] = parse_iso_timestamp(val, f"{prefix}.{ts_key}")

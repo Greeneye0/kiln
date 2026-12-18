@@ -403,7 +403,19 @@ pub fn parse_slide(raw: &serde_json::Value) -> Option<WidgetSlide> {
     {
         return None;
     }
-    let version = |key: &str| str_field(obj, key).map(str::trim).filter(|s| !s.is_empty() && s.len() <= VERSION_FIELD_MAX).map(String::from);
+    // a version gate that can't be read skips the slide (like a bad date or only unknown channels): dropping the gate
+    // instead would show the slide to every version
+    let version = |key: &str| -> Result<Option<String>, ()> {
+        match obj.get(key) {
+            None | Some(serde_json::Value::Null) => Ok(None),
+            Some(serde_json::Value::String(s)) if !s.trim().is_empty() && s.trim().len() <= VERSION_FIELD_MAX => {
+                Ok(Some(s.trim().to_string()))
+            }
+            Some(_) => Err(()),
+        }
+    };
+    let min_version = version("minVersion").ok()?;
+    let max_version = version("maxVersion").ok()?;
     let mut slide = WidgetSlide {
         id: id.to_string(),
         kind,
@@ -414,8 +426,8 @@ pub fn parse_slide(raw: &serde_json::Value) -> Option<WidgetSlide> {
         action_url: None,
         channels,
         distributions,
-        min_version: version("minVersion"),
-        max_version: version("maxVersion"),
+        min_version,
+        max_version,
         starts_at,
         expires_at,
     };
@@ -2030,9 +2042,18 @@ mod tests {
         assert!(base(serde_json::json!({ "distributions": ["steam"] })).is_none());
         assert!(base(serde_json::json!({ "channels": "dev" })).is_none(), "a non-list target is not 'everyone'");
         assert_eq!(base(serde_json::json!({ "channels": [], "distributions": null })).unwrap().channels, Vec::<String>::new());
-        // versions: trimmed strings, empty or oversize ignored (the UI compares them like the notices do)
-        let s = base(serde_json::json!({ "minVersion": " 0.2.0-dev.33.17 ", "maxVersion": "x".repeat(65) })).unwrap();
+        // versions: trimmed strings (the UI compares them like the notices do); one that can't be read skips the slide
+        // rather than dropping the gate (which would show it to every version)
+        let s = base(serde_json::json!({ "minVersion": " 0.2.0-dev.33.17 ", "maxVersion": null })).unwrap();
         assert_eq!((s.min_version.as_deref(), s.max_version), (Some("0.2.0-dev.33.17"), None));
+        for bad in [
+            serde_json::json!({ "maxVersion": "x".repeat(65) }),
+            serde_json::json!({ "minVersion": "  " }),
+            serde_json::json!({ "minVersion": 33 }),
+            serde_json::json!({ "maxVersion": "é".repeat(33) }),
+        ] {
+            assert!(base(bad.clone()).is_none(), "{bad}");
+        }
         // dates: RFC 3339 with a zone, the end after the start; anything else skips the slide (never shown forever)
         let s = base(serde_json::json!({ "startsAt": "2026-12-19T00:00:00Z", "expiresAt": "2026-12-22T00:00:00+01:00" })).unwrap();
         assert_eq!(s.expires_at.as_deref(), Some("2026-12-22T00:00:00+01:00"));
