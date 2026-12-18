@@ -1186,7 +1186,10 @@ bool value_fits(const Value& v, const FieldSpec& f, std::string* why, bool eleme
             return true;
         default:
             if (element || v.kind != Value::List) return *why = f.name + ": a list is expected", false;
-            if (f.max_items && v.list.size() > f.max_items) return *why = f.name + ": at most " + std::to_string(f.max_items) + " values", false;
+            if (f.max_items && v.list.size() > f.max_items)
+                return *why = f.name + ": at most " + std::to_string(f.max_items) + " values, not " + std::to_string(v.list.size()), false;
+            if (v.list.size() < f.min_items)
+                return *why = f.name + ": at least " + std::to_string(f.min_items) + (f.min_items == 1 ? " value" : " values") + ", not " + std::to_string(v.list.size()), false;
             for (const Value& x : v.list)
                 if (!value_fits(x, f, why, true)) return false;
             return true;
@@ -1594,6 +1597,39 @@ void refuse_unsafe_item_removals(Ctx& c, State& s) {
                                 reason, "", ref.registry, ref.id, ""});
         if (auto* entry = s.entry(ref.registry, ref.id)) { entry->removed = false; entry->removed_by.clear(); }
         std::erase(c.out.removed, ref); c.out.removals.erase(removal);
+    }
+}
+
+// A list that holds at least min_items values (difficultyUi's sliders, 0.2.0-dev.33.17: an empty slider draws nothing and its keys
+// read a value from past the list) is held to it as every stage left it, not after each edit, so a clear and the appends that
+// fill it again (C#'s Clear() then Append()) still compose. A list that ends shorter loses its last Kiln edits, newest first, until
+// it holds enough again (or none is left: then the game's list stays), each refused and named; old paths are never refused here.
+void refuse_short_lists(Ctx& c, State& s) {
+    for (auto it = s.fields.begin(); it != s.fields.end();) {
+        FieldOutcome& fo = it->second;
+        const FieldRef& fr = it->first;
+        const RegistrySpec* reg = c.schema.registry(fr.registry);
+        const FieldSpec* f = reg && !is_raw_field(fr.field) ? reg->field(fr.field) : nullptr;
+        const auto shorter = [&] { return fo.result.kind == Value::List && fo.result.list.size() < f->min_items; };
+        if (!f || !f->min_items || !shorter()) { ++it; continue; }
+        const size_t left = fo.result.list.size();
+        std::set<std::string> dropped_mods;
+        while (shorter() && !fo.chain.empty() && fo.chain.back().kind == WriterKind::Registry && !fo.chain.back().mod.empty()) {
+            const ChainRow r = std::move(fo.chain.back());
+            fo.chain.pop_back();
+            fo.result = evaluate(fo.chain, fo.base, *f);
+            dropped_mods.insert(r.mod);
+            c.out.refused.push_back({r.mod, r.source, r.stage, r.n,
+                                     fr.registry + "." + f->name + " would be left with " + std::to_string(left) + (left == 1 ? " value" : " values") +
+                                         "; it holds at least " + std::to_string(f->min_items) + "; this edit was not applied",
+                                     "", fr.registry, fr.id, f->name});
+        }
+        if (dropped_mods.empty()) { ++it; continue; }
+        resummarize(fo);
+        const auto last = std::find_if(fo.chain.rbegin(), fo.chain.rend(), [](const ChainRow& r) { return r.kind != WriterKind::ArchiveWriter; });
+        fo.winner = last == fo.chain.rend() ? std::string() : last->who;
+        std::erase_if(c.out.lines, [&](const Line& l) { return l.field == fr && (dropped_mods.count(l.winner) || dropped_mods.count(l.loser)); });
+        it = last == fo.chain.rend() ? s.fields.erase(it) : std::next(it);
     }
 }
 
@@ -2133,6 +2169,7 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
     }
     c.generation = 0;
     if (!previous) refuse_unsafe_item_removals(c, s);
+    refuse_short_lists(c, s);
     check_references(c, s, prepared != nullptr);
     // 0.2.0-dev.33.3 F: the game entries' own texts as every stage left them (a removed entry shows none)
     for (const EntryRef& ref : c.game_text_refs)

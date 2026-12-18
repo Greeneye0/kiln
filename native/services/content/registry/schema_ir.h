@@ -91,6 +91,8 @@ inline Schema generated_schema() {
             if (f.has_min) x.min = f.min;
             if (f.has_max) x.max = f.max;
             x.max_items = f.max_items;
+            for (const gen::ListMin& m : gen::kListMins)  // the schema's minItems (0.2.0-dev.33.17), a short table
+                if (m.id == f.id) x.min_items = m.min_items;
             x.enum_values = split_names(f.values);
             x.ref = f.ref;
             x.optional = f.optional;

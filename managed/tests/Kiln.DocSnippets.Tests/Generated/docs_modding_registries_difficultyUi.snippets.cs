@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_difficultyUi_1
 {
-#line 83 "docs/kiln/modding/registries/difficultyUi.md"
+#line 91 "docs/kiln/modding/registries/difficultyUi.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart)]
 public sealed class FinerSliders : Mod
 {

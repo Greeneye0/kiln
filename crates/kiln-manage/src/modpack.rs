@@ -170,7 +170,8 @@ fn mod_id_ok(id: &str) -> bool {
 
 // ================================================================================================= server side
 
-/// A mod in a server folder that players need (manifest `clients: "mod"`, not switched off with `.disabled`).
+/// A mod in a server folder that players need (manifest `clients: "mod"`, stated or by default, not switched off with
+/// `.disabled`; a Kiln mod of side `client` only when it states it: [`crate::manifest::KilnManifest::players_clients`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientMod {
     pub kind: ModKind,
@@ -243,7 +244,7 @@ pub(crate) fn collect_client_mods(server_dir: &Path) -> Result<Vec<ClientMod>> {
             }
             let m = match kind {
                 ModKind::Kiln => match crate::manifest::read_kiln(&dir) {
-                    Ok(m) if m.clients == Clients::Mod && !failed.contains(&m.id) => ClientMod { kind, id: m.id, version: m.version, name: Some(m.name), side: m.side, dir },
+                    Ok(m) if m.players_clients() == Clients::Mod && !failed.contains(&m.id) => ClientMod { kind, id: m.id, version: m.version, name: Some(m.name), side: m.side, dir },
                     _ => continue,
                 },
                 _ => match crate::manifest::read_native(&dir) {
@@ -263,7 +264,7 @@ pub(crate) fn collect_client_mods(server_dir: &Path) -> Result<Vec<ClientMod>> {
     packages.sort();
     for dir in packages {
         if let Ok(m) = crate::mod_package::manifest(&dir) {
-            if m.clients == Clients::Mod && !failed.contains(&m.id) && !folder_ids.contains(&m.id) {
+            if m.players_clients() == Clients::Mod && !failed.contains(&m.id) && !folder_ids.contains(&m.id) {
                 out.push(ClientMod { kind: ModKind::Kiln, id: m.id, version: m.version, name: Some(m.name), side: m.side, dir });
             }
         }
@@ -1260,6 +1261,24 @@ mod tests {
             pack.mods = vec![packed(kind, "some-mod", "1.0.0", h('a'))];
             assert!(check_against(&pack, &[need(kind, "some-mod", "1.0.0", h('b'))]).is_err(), "{kind:?}");
         }
+    }
+
+    /// 0.2.0-dev.33.17: a side `client` Kiln mod that does not state `clients` changes its player's own game only, so players
+    /// never need it (Kiln.Network's Advertise.PlayersNeed is the same rule); one that states `"clients": "mod"` they do
+    #[test]
+    fn a_client_mod_is_one_players_need_only_when_it_says_so() {
+        let s = server();
+        let put = |id: &str, extra: &str| {
+            let d = s.join("kiln/mods").join(id);
+            std::fs::create_dir_all(&d).unwrap();
+            let text = format!(r#"{{"id":"{id}","name":"x","version":"0.1.0","apiVersion":"0.2","side":"client"{extra}}}"#);
+            std::fs::write(d.join("kiln.mod.json"), text).unwrap();
+        };
+        put("fine-sliders", "");
+        put("hud-only", r#","clients":"mod""#);
+        put("hud-none", r#","clients":"none""#);
+        let ids: Vec<String> = client_mods(&s).unwrap().into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["hud-only", "isle-icons", "fps"]);
     }
 
     #[test]

@@ -330,6 +330,33 @@ void difficulty_ui_lists() {
                   got == nlohmann::json::array({5.0, 10.0}),
               "difficultyUi.dayTime: a shorter list: " + got.dump());
     }
+    // 0.2.0-dev.33.17: a list longer than the field's maxItems (32: the menu's copy cannot grow past it and the game closes), or
+    // shorter than its minItems (1), is never written, whatever path brought it; 32 and 1 are
+    {
+        std::vector<float> s33, s32;
+        for (int i = 0; i < 33; ++i) s33.push_back(1.0f + float(i));
+        s32.assign(s33.begin(), s33.begin() + 32);
+        std::vector<uint8_t> copy = base;
+        const auto out = write("dayTime", floats(s33), "client", &copy);
+        check(out.size() == 1 && !out[0].ok && out[0].why == "dayTime: at most 32 values, not 33" && copy == base,
+              "difficultyUi.dayTime: 33 steps not written: " + (out.empty() ? std::string() : out[0].why));
+        const auto out32 = write("dayTime", floats(s32), "client", &copy);
+        nlohmann::json got;
+        std::string why;
+        check(out32.size() == 1 && out32[0].ok &&
+                  model::bytes_member(copy.data(), copy.size(), type, "difficultySettings.settingValues.dayTime.steps", &got, &why) && got.size() == 32,
+              "difficultyUi.dayTime: 32 steps written: " + got.dump() + " " + why);        // and an empty list (minItems 1: an empty slider draws nothing and its keys read a step past the list) never; one step is
+        std::vector<uint8_t> none = base;
+        const auto out0 = write("dayTime", floats({}), "client", &none);
+        check(out0.size() == 1 && !out0[0].ok && out0[0].why == "dayTime: at least 1 value, not 0" && none == base,
+              "difficultyUi.dayTime: an empty list not written: " + (out0.empty() ? std::string() : out0[0].why));
+        std::vector<uint8_t> one = base;
+        const auto out1 = write("dayTime", floats({30}), "client", &one);
+        check(out1.size() == 1 && out1[0].ok &&
+                  model::bytes_member(one.data(), one.size(), type, "difficultySettings.settingValues.dayTime.steps", &got, &why) &&
+                  got == nlohmann::json::array({30.0}),
+              "difficultyUi.dayTime: one step written: " + got.dump() + " " + why);
+    }
     // the server never writes a client-only field, even when one reached its plan: skipped with the reason, the bytes unchanged
     {
         std::vector<uint8_t> copy = base;

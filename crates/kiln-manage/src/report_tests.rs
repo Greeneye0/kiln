@@ -3912,8 +3912,41 @@ fn beastmaster() -> serde_json::Value {
         {"id": "emf_beastmaster_wilds", "version": "1.1.0"}])
 }
 
-const ALLOCATOR_LOG: &str = "[E 00:00:09,618] [ecss] Could not find component 6b1adfa8 when loading template Benchmark\n\
+const ALLOCATOR_LOG: &str = "[I 00:00:09,477] [game_server] Switching state from Initialize to Load after 187.45 ms\n\
+    [I 00:00:09,525] [ecss] Programs: 816\n\
+    [E 00:00:09,618] [ecss] Could not find component 6b1adfa8 when loading template Benchmark\n\
     [X 00:00:09,625] No allocator set in BaseDynamicArray\n";
+
+/// 0.2.0-dev.33.17 (HTR 12-18): the same fatal when it does not come while the game sets up its game data never names
+/// ShroudForge's startup mods, even with a pass on record: right after the world settings' Detailed Settings opened (a slider
+/// of more than 32 steps), or anywhere else (a world, after its game data was set up).
+#[test]
+fn the_allocator_fatal_names_startup_mods_only_while_the_game_data_is_set_up() {
+    let f = Fx::healthy("allocator-fatal-menu");
+    applied_pass(&f, "enshrouded", 1_794_308_414, beastmaster());
+    let none = |r: &Report| !r.findings.iter().any(|x| x.id == "allocator-fatal-startup-mods") && !r.summary.contains("emf_beastmaster");
+    // HTR's log: the menu, no world loading
+    f.w("enshrouded.log", "[I 00:00:53,441] [GameUi] Entered PreGame\n\
+        [I 00:01:06,562] [GameUi] PreGame: Go to SessionStarter\n\
+        [I 00:01:08,845] [GameUi] Open World Inspector Edit Pane\n\
+        [I 00:01:10,747] [GameUi] Open Difficulty Detailed Settings\n\
+        [X 00:01:10,747] No allocator set in BaseDynamicArray\n");
+    let r = build(&f.input());
+    assert!(none(&r), "{:#?}\n{}", r.findings, r.summary);
+    assert!(r.summary.contains("right after the world settings' Detailed Settings opened: a settings slider with more than 32 steps"), "{}", r.summary);
+    // a world that had finished loading its game data
+    f.w("enshrouded.log", format!("{ALLOCATOR_LOG}[I 00:00:50,102] [game_server] Switching state from Load to LoadEcsScene after 42.99 s\n\
+        [X 00:01:40,907] No allocator set in BaseDynamicArray\n").replacen("[X 00:00:09,625] No allocator set in BaseDynamicArray\n", "", 1));
+    let r = build(&f.input());
+    assert!(none(&r), "{:#?}\n{}", r.findings, r.summary);
+    assert!(r.summary.contains("not while the game set up its game data, so ShroudForge's startup mods are not named"), "{}", r.summary);
+    // a joined player's game: no game server state at all
+    f.w("enshrouded.log", "[I 00:01:36,208] -------------- Session ----------------\n[X 00:01:40,907] No allocator set in BaseDynamicArray\n");
+    assert!(none(&build(&f.input())));
+    // the same pass with the fatal while the game data is set up: named (the_allocator_fatal_names_the_startup_mods_of_the_last_pass)
+    f.w("enshrouded.log", ALLOCATOR_LOG);
+    assert!(!none(&build(&f.input())));
+}
 
 /// K3: the game's "No allocator set in BaseDynamicArray" while ShroudForge's last startup pass had written startup mods
 /// into the game data is a warning that names them and the test to run; never a finding without such a pass or without

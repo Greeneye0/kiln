@@ -1156,6 +1156,7 @@ fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
         entry_type: None,
         side: n.side,
         clients: n.clients.unwrap_or(crate::manifest::Clients::default_for(n.side)),
+        clients_stated: n.clients.is_some(),
         authors: Vec::new(),
         description: String::new(),
         license: None,

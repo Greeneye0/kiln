@@ -7,8 +7,16 @@ or changes its settings (`enemyDamage` is the enemy damage slider: 0.25, 0.5, 0.
 - A list is the whole slider: `"field": "enemyDamage", "list": {"replace": [0.5, 1, 2, 4]}` gives the slider those four steps, in
   that order. The menu shows them in the order you write them; several of the game's own lists run from high to low
   (`playerHealth`: 4 down to 0.25), so keep the order you want players to see. One step: `"field": "enemyDamage[2]", "op": 0.8`.
-- A list may be **longer or shorter** than the game's: `{"append": [3]}`, `{"remove": [0.25]}` and `{"clear": true}` work as on
-  every list of plain values ([README](README.md#registry-only-packs-choosing-clients), "Lists").
+- A list may be **longer or shorter** than the game's, **1 to 32 steps**: `{"append": [3]}`, `{"remove": [0.25]}` and
+  `{"clear": true}` work as on every list of plain values ([README](README.md#registry-only-packs-choosing-clients), "Lists").
+  The menu copies each list into 32 places that cannot grow, and the game closes to the desktop ("No allocator set in
+  BaseDynamicArray") when Detailed Settings opens with a longer one; an empty list draws no slider, and its keys then pick a
+  value from past the list. Since 0.2.0-dev.33.17 (schema 0.2.0) Kiln refuses an edit that would make a list longer, with one
+  kiln.log line naming the mod, the field, the length and the limit
+  (`registry: refused <mod> <file> #<n> (alter): difficultyUi.enemyDamage holds at most 32 values, not 166`), and the slider keeps
+  its list; `kiln lint` says it too. An empty replace is refused the same way; a clear is taken, as the appends after it may fill
+  the list again, and if the list is still empty when every mod is done Kiln refuses the edits that emptied it (`... would be
+  left with 0 values; it holds at least 1`). The limit is each list's on its own: all 27 lists may hold 32 steps.
 - `dayTime`, `nightTime` and `starvingTime` are in **minutes**, as the menu shows them (`dayTime`: 2 to 60). The other lists are
   the factors the menu shows (or, for `flameLevelFogRemoval`, Flame levels 1 to 11).
 - The steps change what the menu **offers**. They do not change a world's settings, the bounds the game clamps a Custom world's
@@ -64,7 +72,8 @@ A menu with finer enemy damage steps and longer days to choose from:
 ```
 
 A pack of these edits alone is a look each player chooses for their own game: give it `"side": "client"`. The server needs
-nothing.
+nothing, and neither do the players who join a world it changes: a `side: client` mod that does not state `clients` is not one
+players need (since 0.2.0-dev.33.17; before, a hosted world asked joining players for it).
 
 ## In multiplayer
 
@@ -79,6 +88,10 @@ informational line in kiln.log and registry.json `skipped`, never a refusal) and
 - Not checked in a real game yet: the native tests write the lists into a copy of the menu's data with Kiln's real boot writer
   (in place and longer or shorter), and Kiln's offline client proof, run with the release, reads, writes and reverts each list on a copy of the client's
   own data; a player's menu showing the new steps has not been seen.
-- The menu copies the steps when it builds its settings section; a list of no steps, or of many, has not been tried in the game.
+- The menu copies the steps when it builds its settings section, into 32 places: a longer list closed the game (seen in a real game,
+  0.2.0-dev.33.16, client 27410447; the limit is proven from the code of every mapped build, docs/re/world-settings.md), so Kiln
+  refuses it. From the same code: a slider of one step is drawn in the middle with nothing to step to; one of no steps draws
+  nothing, and its keys read a value from past the list, so Kiln refuses an empty list too. Neither has been tried in the game:
+  give a slider 2 to 32.
 - `durability` and `worldRefreshTime` have no known reader on this build: their edits are refused.
 - The menu's preset descriptions and comparisons are copies of their own, not in this registry.

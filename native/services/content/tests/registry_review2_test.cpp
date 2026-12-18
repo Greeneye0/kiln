@@ -302,9 +302,22 @@ int main() {
         std::string v1024 = "[";
         for (int i = 0; i < 1024; ++i) v1024 += std::string(i ? "," : "") + std::to_string(i % 10);
         v1024 += "]";
-        const Batch over = batch(s, "a", "alter", R"([{"registry": "items", "select": {"id": "*"}, "field": "ys", "list": {"append": )" + v1024 + "}}]");
+        // 0.2.0-dev.33.17: an append of more values than the field holds at all is refused by the IR reader, once, before any entry
+        const Parsed over = parse(s, "a", "alter", R"([{"registry": "items", "select": {"id": "*"}, "field": "ys", "list": {"append": )" + v1024 + "}}]");
+        CHECK(over.b.edits.empty() && over.refused.size() == 1 && over.refused[0].reason == "items.ys holds at most 32 values, not 1024 appended",
+              "an append longer than the field's maxItems is refused when it is read, naming the field, its length and the limit");
+        // one that comes as an edit (a code batch is not read from JSON): refused when it composes, at its first entry
+        ModInput code;
+        code.id = "a";
+        code.code = [](Stage st, const View&, Batch* out) {
+            if (st != Stage::Alter) return;
+            Edit e;
+            e.registry = "items", e.select.id = "*", e.field = "ys", e.list = ListOp::Append;
+            for (int i = 0; i < 1024; ++i) e.list_values.push_back(Value::integer(i % 10));
+            out->edits.push_back(e);
+        };
         const auto t0 = std::chrono::steady_clock::now();
-        const Result r4 = compose(s, b, {}, {mod("a", {over})});
+        const Result r4 = compose(s, b, {}, {code});
         const double over_ms = ms_since(t0);
         std::printf("registry-review2-test: one 1,024-value append over 4,268 entries (maxItems 32) refused in %.1f ms\n", over_ms);
         CHECK(r4.refused.size() == 1 && r4.fields.empty() && over_ms < 200, "a too-long append over a glob is refused at its first entry without copying it per entry");

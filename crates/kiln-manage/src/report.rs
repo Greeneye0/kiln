@@ -2594,7 +2594,15 @@ pub const SF_FOLDER_SUMMARY_MAX: usize = 16;
 /// None when there is no such folder. A link in its place is one line and is not followed, nor is a link inside it.
 fn shroudforge_folder(game: &Path) -> Option<Vec<String>> {
     let dir = crate::sf_paths::ci_child(game, "shroudforge");
-    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "shroudforge".into());
+    let asked = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "shroudforge".into());
+    // the folder's name as the game folder holds it: on Windows ci_child keeps the name it was asked for (Windows finds any
+    // case of it), which listed a `ShroudForge` folder as `shroudforge/`
+    let name = if cfg!(windows) {
+        std::fs::read_dir(game).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned())
+            .find(|n| n.to_lowercase() == asked.to_lowercase()).unwrap_or(asked)
+    } else {
+        asked
+    };
     let md = match std::fs::symlink_metadata(&dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => return Some(vec![format!("?  {:>10}  -  {name}/ (could not be read: {e})", "-")]),
@@ -6011,14 +6019,17 @@ fn sf_report_versions(cx: &mut Ctx, game: &Path, root: &str) -> Vec<(crate::shro
 /// the zip keeps the whole log up to [`GAME_LOG_MAX`], or head + tail beyond that ([`Ctx::add_game_log`]).
 const GAME_LOG_SCAN_MAX: u64 = 4 << 20;
 
-/// The game's fatal while it sets up its game data (its template infos, after the data files loaded and before a save
-/// is read). Report somamint-1206: every start whose game data held three EML packs' changes stopped there.
+/// The game's fatal when one of its arrays that keeps its first values in place, with no allocator, is asked to grow past
+/// them. Report somamint-1206: every start whose game data held three EML packs' changes stopped there while it set up its
+/// game data (its game server's `Load` state: template infos, after the data files loaded and before a save is read).
+/// HTR 12-18 (0.2.0-dev.33.17): the same fatal in the menu, when the world settings' Detailed Settings opened with a slider
+/// of more than 32 steps, with no game data being set up ([`allocator_when`]).
 const ALLOCATOR_FATAL: &str = "No allocator set in BaseDynamicArray";
 
 /// (0.2.0-dev.32.24, bugs-1206) The game's own logs: their tails go into the zip, and a log that stopped with
-/// [`ALLOCATOR_FATAL`] while ShroudForge's last startup pass had written startup mods into that side's game data
-/// ([`crate::sf_startup::applied`]) is the warning `allocator-fatal-startup-mods`; with no such pass, a line in "The last
-/// start". In Kiln's interpreter mode ShroudForge's record is not read (as for `sf-startup-failed`).
+/// [`ALLOCATOR_FATAL`] while the game set up its game data and ShroudForge's last startup pass had written startup mods into
+/// that side's game data ([`crate::sf_startup::applied`]) is the warning `allocator-fatal-startup-mods`; otherwise a line in
+/// "The last start" ([`allocator_fatal`]). In Kiln's interpreter mode ShroudForge's record is not read (as for `sf-startup-failed`).
 /// The state files that say what the last start did, read before the game's log ([`add_early_files`]).
 const EARLY_STATE: [&str; 4] = ["boot.json", "mods.json", "native.json", "progress.json"];
 /// registry.json goes in with them when it is at most this large on disk (HTR's, 12-08: 925 KB, so it waits).
@@ -6096,15 +6107,45 @@ fn check_game_logs(cx: &mut Ctx, ls: &mut String, game: &Path, logs: &[GameLog; 
     }
 }
 
-/// None: `log` (the game log `name`) has no [`ALLOCATOR_FATAL`]. Ok: the finding's sentence, naming the mods of `pass`.
-/// Err: the neutral line for "The last start" (no pass wrote startup mods into this side's game data).
-fn allocator_fatal(log: &str, name: &str, pass: Option<&crate::sf_startup::SfAppliedPass>) -> Option<std::result::Result<String, String>> {
-    if !log.lines().any(|l| l.contains(ALLOCATOR_FATAL)) {
-        return None;
+/// What the game was doing when its log stopped with [`ALLOCATOR_FATAL`] (0.2.0-dev.33.17), from the lines before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AllocatorWhen {
+    /// Its game server's last state was `Load`: it was setting up its game data, which ShroudForge's startup mods change.
+    Load,
+    /// The line before it is the world settings' Detailed Settings opening: the menu copies each slider's steps into 32
+    /// places that cannot grow (docs/re/world-settings.md), so a slider of more than 32 steps stops the game there.
+    DetailedSettings,
+    /// Anything else (in the menu, in a world): nothing in the log ties it to the game data.
+    Other,
+}
+
+fn allocator_when(before: &[&str]) -> AllocatorWhen {
+    if before.iter().rev().find(|l| !l.trim().is_empty()).is_some_and(|l| l.contains("[GameUi] Open Difficulty Detailed Settings")) {
+        return AllocatorWhen::DetailedSettings;
     }
+    let state = before.iter().rev().find_map(|l| l.split_once("[game_server] Switching state from ").and_then(|(_, r)| r.split_once(" to ")))
+        .and_then(|(_, to)| to.split_whitespace().next());
+    if state == Some("Load") { AllocatorWhen::Load } else { AllocatorWhen::Other }
+}
+
+/// None: `log` (the game log `name`) has no [`ALLOCATOR_FATAL`]. Ok: the finding's sentence, naming the mods of `pass`, only
+/// when the log shows the game setting up its game data then ([`AllocatorWhen::Load`]; 0.2.0-dev.33.17: HTR's Detailed
+/// Settings stop named 13 startup mods that had nothing to do with it). Err: the neutral line for "The last start".
+fn allocator_fatal(log: &str, name: &str, pass: Option<&crate::sf_startup::SfAppliedPass>) -> Option<std::result::Result<String, String>> {
+    let lines: Vec<&str> = log.lines().collect();
+    let at = lines.iter().position(|l| l.contains(ALLOCATOR_FATAL))?;
     let file = name.rsplit('/').next().unwrap_or(name);
-    let Some(p) = pass else {
-        return Some(Err(format!("Game log:      {file} has the game's fatal \"{ALLOCATOR_FATAL}\"; no ShroudForge startup pass on record wrote startup mods into this game data")));
+    let p = match (pass, allocator_when(&lines[..at])) {
+        (_, AllocatorWhen::DetailedSettings) => return Some(Err(format!(
+            "Game log:      {file} has the game's fatal \"{ALLOCATOR_FATAL}\" right after the world settings' Detailed Settings opened: \
+             a settings slider with more than 32 steps does this (a mod's difficultyUi list, which Kiln refuses since 0.2.0-dev.33.17 \
+             with a kiln.log line, or a game-data mod that lengthens the menu's steps)"))),
+        (None, _) => return Some(Err(format!(
+            "Game log:      {file} has the game's fatal \"{ALLOCATOR_FATAL}\"; no ShroudForge startup pass on record wrote startup mods into this game data"))),
+        (Some(_), AllocatorWhen::Other) => return Some(Err(format!(
+            "Game log:      {file} has the game's fatal \"{ALLOCATOR_FATAL}\", not while the game set up its game data, so ShroudForge's \
+             startup mods are not named"))),
+        (Some(p), AllocatorWhen::Load) => p,
     };
     let when = p.at.as_deref().map(|t| format!(" ({t})")).unwrap_or_default();
     let (which, test) = if p.mods.len() == 1 {

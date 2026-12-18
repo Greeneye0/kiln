@@ -45,6 +45,16 @@ impl Clients {
     }
 }
 
+impl KilnManifest {
+    /// What joining players need of this mod (a server's modpack, the launcher's "Players need"): its `clients`, except a
+    /// side `client` mod that does not state `clients` needs nothing on their games: it changes this player's own game only
+    /// (a world settings menu's steps, a HUD of its own). One that players should get states `"clients": "mod"`. Since
+    /// 0.2.0-dev.33.17; Kiln.Network's Advertise.PlayersNeed is the same rule (the server's required[]).
+    pub fn players_clients(&self) -> Clients {
+        if self.side == Side::Client && !self.clients_stated { Clients::None } else { self.clients }
+    }
+}
+
 /// Library / profile kinds (`library/<kind>/`, profile.json `mods.<kind>`). The first four are Kiln's own; the rest
 /// hold mods made for other engines, run by Kiln's plugin or placed for an external host (XHL-Core) (docs/kiln/engines.md, "Library kinds").
 /// Every engine kind has a Library importer (engine_mods::IMPORTED); Ember's mods are held but don't run yet (Ember has
@@ -777,7 +787,13 @@ pub struct KilnManifest {
     pub entry_assembly: String,
     pub entry_type: Option<String>,
     pub side: Side,
+    /// `clients` as stated, or the default from `side` (Clients::default_for); what players need of the mod is
+    /// [`KilnManifest::players_clients`].
     pub clients: Clients,
+    /// Whether kiln.mod.json states `clients` itself (not the default from `side`). Never serialized: what a manifest says
+    /// stays as it was written ([`KilnManifest::players_clients`] reads it).
+    #[serde(skip)]
+    pub clients_stated: bool,
     pub authors: Vec<String>,
     pub description: String,
     pub license: Option<String>,
@@ -1078,7 +1094,9 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
         "both" => Side::Both,
         s => return Err(bad(format!("side '{s}' must be server, client or both"))),
     };
-    let clients = match str_of(&root, "clients")?.as_deref() {
+    let stated_clients = str_of(&root, "clients")?;
+    let clients_stated = stated_clients.is_some();
+    let clients = match stated_clients.as_deref() {
         None => Clients::default_for(side),
         Some("none") => Clients::None,
         Some("kiln") => Clients::Kiln,
@@ -1200,6 +1218,7 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
         entry_type,
         side,
         clients,
+        clients_stated,
         authors,
         description,
         license,
@@ -1774,6 +1793,24 @@ mod tests {
 
     /// `"built"` (0.2.0-dev.32.17): the UTC time Kiln.Sdk built the mod; a value that is not one is ignored with a
     /// warning (Manifest.cs has the same text), never a reason to refuse the mod.
+    /// 0.2.0-dev.33.17: what players need of a mod is its `clients`, except a side client mod that does not state it (it
+    /// changes its player's own game only); `clients` itself keeps the default from `side`
+    #[test]
+    fn players_need_a_client_mod_only_when_it_says_so() {
+        let of = |extra: &str| {
+            let m = parse_kiln(&format!(r#"{{"id": "m", "version": "1.0.0", "apiVersion": "0.2"{extra}}}"#)).unwrap();
+            (m.clients, m.clients_stated, m.players_clients())
+        };
+        assert_eq!(of(r#", "side": "client""#), (Clients::Mod, false, Clients::None));
+        assert_eq!(of(r#", "side": "client", "clients": "mod""#), (Clients::Mod, true, Clients::Mod));
+        assert_eq!(of(r#", "side": "client", "clients": "kiln""#), (Clients::Kiln, true, Clients::Kiln));
+        assert_eq!(of(r#", "side": "both""#), (Clients::Mod, false, Clients::Mod));
+        assert_eq!(of(""), (Clients::None, false, Clients::None));
+        // never serialized: a manifest written back says what it said
+        let m = parse_kiln(r#"{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "side": "client", "clients": "mod"}"#).unwrap();
+        assert!(serde_json::to_value(&m).unwrap().get("clientsStated").is_none());
+    }
+
     #[test]
     fn built_is_read_and_a_bad_one_only_warns() {
         let m = parse_kiln(r#"{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "built": "2026-12-01T08:25:00Z"}"#).unwrap();

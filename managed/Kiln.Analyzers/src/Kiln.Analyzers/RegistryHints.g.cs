@@ -16,7 +16,7 @@ internal static class RegistryHints
         ("creatures", "0.1.3"),
         ("difficulty", "0.1.1"),
         ("difficultyPresets", "0.1.0"),
-        ("difficultyUi", "0.1.0"),
+        ("difficultyUi", "0.2.0"),
         ("drops", "0.1.0"),
         ("fog", "0.1.0"),
         ("impacts", "0.1.1"),

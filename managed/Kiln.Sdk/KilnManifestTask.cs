@@ -393,7 +393,11 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
             if (Icon.Trim().Length > 0) w.WriteString("icon", Icon.Trim().Replace('\\', '/'));
             w.WriteString("apiVersion", ApiVersion);
             w.WriteString("side", Side.Length > 0 ? Side : "server");
-            var clients = Clients.Trim().Length > 0 ? Clients.Trim() : ClientsNeeded() ?? ClientsFallback.Trim();
+            // what the code and data ask players for (ClientsNeeded, the blocks fallback) is about a mod that runs where they join;
+            // a side client mod changes its own player's game only, so it says "clients" only when its author sets KilnClients
+            // (0.2.0-dev.33.17: Kiln.Network advertises a client mod as one players need only when it states clients "mod")
+            var clients = Clients.Trim().Length > 0 ? Clients.Trim()
+                : Side.Trim() == "client" ? "" : ClientsNeeded() ?? ClientsFallback.Trim();
             if (clients.Length > 0) w.WriteString("clients", clients);
             w.WriteString("entryAssembly", EntryAssembly);
             if (EntryType.Length > 0) w.WriteString("entryType", EntryType);

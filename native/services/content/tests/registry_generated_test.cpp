@@ -111,7 +111,7 @@ int main() {
         // abilities 0.1.1 since round 2 (J1b's sound, visual effect, camera shake and noise moments, R2c's length), buffs 0.1.1
         // since round 2 (magnitude, tick.interval) and 0.1.2 since R2d (configs, the raw map), items 0.1.3 (gem, buff, bonus,
         // restore) and 0.1.4 (the amounts of the buffs items apply) since J1c and 0.1.5 since TM2 (bonus.fellDamage), impacts 0.1.1
-        // since J1c (radius, gravity), skills
+        // since J1c (radius, gravity), difficultyUi 0.2.0 since dev.33.17 (its lists hold at most 32 steps: the first breaking step), skills
         // 0.1.1 since R3c (amount, amountPerLevel, links), difficulty 0.1.1 since dev.32's bounds that reach their value type's own
         // limits (owner 2026-11-27), the others 0.1.0; dev.32's skills, stations, buffs, abilities and storage take no raw game
         // paths (raw: refused), and limits are Kiln's hooks (no raw game path)
@@ -124,7 +124,8 @@ int main() {
         // storage 0.1.2 (loot.slots.min and .max: the random loot a chest or loot container gives, and the read-only
         // loot.slotsCap: the container's slot count); creatures 0.1.3 (the same read-only loot.slotsCap)
         CHECK(r.version == (n == "items" ? "0.1.11" : n == "balance" ? "0.1.5" : n == "creatures" ? "0.1.3" : n == "buffs" || n == "skills" || n == "storage" ? "0.1.2"
-                            : n == "knowledge" ? "0.1.1" : n == "abilities" ? "0.1.4" : n == "impacts" || n == "difficulty" || n == "perks" ? "0.1.1" : "0.1.0") &&
+                            : n == "knowledge" ? "0.1.1" : n == "abilities" ? "0.1.4" : n == "impacts" || n == "difficulty" || n == "perks" ? "0.1.1"
+                            : n == "difficultyUi" ? "0.2.0" : "0.1.0") &&
               r.raw == (n != "knowledge" && n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
                         n != "terrainMaterials"));
     }
@@ -467,6 +468,132 @@ int main() {
         size_t over = 0, on = 0;
         for (const Line& l : x.lines) over += l.kind == LineKind::Overridden, on += l.kind == LineKind::ComposedOn;
         CHECK(over == 1 && on == 0);
+    }
+
+    // ---- difficultyUi 0.2.0 (0.2.0-dev.33.17, HadToRegister's report): the world settings menu copies each slider's steps into a
+    // list of 32 places that cannot grow, and the game closes to the desktop ("No allocator set in BaseDynamicArray") when Detailed
+    // Settings opens with a longer one (docs/re/world-settings.md). Every list holds at most 32: a longer list, by replace, by
+    // "op" or {"set": ...}, is refused with the mod, the field, its length and the limit in kiln.log's line; 32 is taken; an
+    // append past 32 is refused when it composes. The other edits of the same file still apply.
+    {
+        const RegistrySpec* ui = s.registry("difficultyUi");
+        CHECK(ui && ui->version == "0.2.0" && ui->fields.size() == 29);
+        size_t capped = 0;
+        if (ui)
+            for (const auto& [name, f] : ui->fields) capped += f.type == FieldType::List && f.max_items == 32;
+        CHECK(capped == 29);
+        auto steps = [](size_t n, double from) {
+            json a = json::array();
+            for (size_t i = 0; i < n; ++i) a.push_back(from + 0.01 * double(i));
+            return a.dump();
+        };
+        auto edit = [](const char* field, const std::string& how) {
+            return std::string(R"({"registry": "difficultyUi", "select": "game:difficulty_ui", "field": ")") + field + R"(", )" + how + "}";
+        };
+        std::vector<Refusal> rf;
+        const Batch b = batch(s, "fine-difficulty-sliders", "alter",
+                              "[" + edit("enemyDamage", R"("list": {"replace": )" + steps(166, 0.25) + "}") + ", " +
+                                  edit("dayTime", R"("list": {"replace": )" + steps(32, 1) + "}") + ", " +
+                                  edit("nightTime", R"("op": )" + steps(33, 1)) + ", " +
+                                  edit("bossDamage", R"("op": {"set": )" + steps(40, 1) + "}") + ", " +
+                                  edit("enemyHealth", R"("list": {"append": )" + steps(33, 3) + "}") + "]",
+                              &rf);
+        CHECK(b.edits.size() == 1 && b.edits[0].field == "dayTime" && b.edits[0].list_values.size() == 32);
+        CHECK(rf.size() == 4);
+        CHECK(refused_with(rf, 0, "difficultyUi.enemyDamage holds at most 32 values, not 166"));
+        CHECK(refused_with(rf, 2, "nightTime: at most 32 values, not 33"));
+        CHECK(refused_with(rf, 3, "bossDamage: at most 32 values, not 40"));
+        CHECK(refused_with(rf, 4, "difficultyUi.enemyHealth holds at most 32 values, not 33 appended"));  // more than any list of it holds
+        Result shown;
+        shown.refused = rf;
+        const auto lines = report_log(shown);
+        CHECK(!lines.empty() && lines[0] == "registry: refused fine-difficulty-sliders content/fine-difficulty-sliders.json #0 (alter): "
+                                             "difficultyUi.enemyDamage holds at most 32 values, not 166");
+        // an append that would make the game's list (here 30 steps) longer than 32: refused when it composes; 2 more fit
+        BaseModel bm;
+        BaseModel::Entry e;
+        e.id = "game:difficulty_ui";
+        std::vector<Value> thirty;
+        for (int i = 0; i < 30; ++i) thirty.push_back(Value::number(0.5 + 0.05 * i));
+        for (const auto& [name, f] : ui->fields) e.fields[name] = Value::of_list(thirty);
+        bm.registries["difficultyUi"] = {e};
+        std::vector<Refusal> rf2;
+        ModInput m;
+        m.id = "more-steps";
+        m.batches.push_back(batch(s, "more-steps", "alter",
+                                  "[" + edit("enemyDamage", R"("list": {"append": )" + steps(3, 9) + "}") + ", " +
+                                      edit("enemyHealth", R"("list": {"append": )" + steps(2, 9) + "}") + "]",
+                                  &rf2));
+        CHECK(rf2.empty());
+        const Result x = compose(s, bm, {}, {m});
+        const FieldOutcome* dmg = field(x, "difficultyUi", "game:difficulty_ui", "enemyDamage");
+        const FieldOutcome* hp = field(x, "difficultyUi", "game:difficulty_ui", "enemyHealth");
+        CHECK(hp && hp->result.list.size() == 32);
+        CHECK(!dmg || dmg->result.list.size() == 30);
+        bool said = false;
+        for (const Refusal& r : x.refused) said = said || (r.mod == "more-steps" && r.reason.find("enemyDamage would hold 33 values; it holds at most 32") != std::string::npos);
+        CHECK(said);
+
+        // and at least 1 (minItems, 0.2.0-dev.33.17 review: an empty slider draws nothing and its keys read a step past the list,
+        // docs/re/world-settings.md): an empty replace, "op" [] or {"set": []} is refused when it is read; a clear is read, and a
+        // list that is still empty after every stage loses the edits that emptied it, newest first (a clear and the appends
+        // that fill it again are one change, as C#'s Clear() then Append() makes it); one step is taken
+        size_t floored = 0;
+        for (const auto& [name, f] : ui->fields) floored += f.min_items == 1;
+        CHECK(floored == 29);
+        std::vector<Refusal> rf3;
+        ModInput emptied;
+        emptied.id = "empty-steps";
+        emptied.batches.push_back(batch(s, "empty-steps", "alter",
+                                        "[" + edit("enemyDamage", R"("list": "clear")") + ", " + edit("enemyHealth", R"("list": {"clear": true})") + ", " +
+                                            edit("enemyStamina", R"("list": {"replace": []})") + ", " + edit("bossHealth", R"("op": [])") + ", " +
+                                            edit("bossDamage", R"("op": {"set": []})") + ", " + edit("dayTime", R"("list": {"replace": [30]})") + ", " +
+                                            edit("nightTime", R"("list": "clear")") + ", " + edit("nightTime", R"("list": {"append": [5, 10]})") + "]",
+                                        &rf3));
+        const Batch& empty = emptied.batches[0];
+        CHECK(empty.edits.size() == 5 && empty.edits[2].field == "dayTime" && empty.edits[2].list_values.size() == 1);
+        CHECK(rf3.size() == 3);
+        CHECK(refused_with(rf3, 2, "difficultyUi.enemyStamina holds at least 1 value, not 0"));
+        CHECK(refused_with(rf3, 3, "bossHealth: at least 1 value, not 0"));
+        CHECK(refused_with(rf3, 4, "bossDamage: at least 1 value, not 0"));
+        const Result z = compose(s, bm, {}, {emptied});
+        auto size_of = [](const Result& r, const char* f) {
+            const FieldOutcome* o = field(r, "difficultyUi", "game:difficulty_ui", f);
+            return o ? o->result.list.size() : size_t{30};  // untouched: the game's 30
+        };
+        CHECK(size_of(z, "enemyDamage") == 30 && size_of(z, "enemyHealth") == 30);  // the clears are refused: the game's lists stay
+        CHECK(size_of(z, "dayTime") == 1 && size_of(z, "nightTime") == 2);           // one step; a clear and its appends compose
+        size_t left = 0;
+        for (const Refusal& r : z.refused)
+            left += r.mod == "empty-steps" && r.reason.find("would be left with 0 values; it holds at least 1; this edit was not applied") != std::string::npos;
+        CHECK(left == 2 && refused_with(z.refused, 0, "difficultyUi.enemyDamage would be left with 0 values") &&
+              refused_with(z.refused, 1, "difficultyUi.enemyHealth would be left with 0 values"));
+        // another mod's list stays when a later one would empty it: only the later edit is refused
+        ModInput first, later;
+        first.id = "two-steps";
+        first.code = [](Stage st, const View&, Batch* out) {
+            if (st != Stage::Alter) return;
+            Edit e;
+            e.registry = "difficultyUi", e.select.id = "game:difficulty_ui", e.field = "enemyStamina", e.list = ListOp::Replace;
+            e.list_values = {Value::number(1), Value::number(2)};
+            out->edits.push_back(e);
+        };
+        later.id = "no-steps";  // a code batch (never read from JSON): its clear meets the floor when the stages are done
+        later.code = [](Stage st, const View&, Batch* out) {
+            if (st != Stage::Alter) return;
+            Edit e;
+            e.registry = "difficultyUi", e.select.id = "game:difficulty_ui", e.field = "enemyStamina", e.list = ListOp::Clear;
+            out->edits.push_back(e);
+        };
+        const Result y = compose(s, bm, {}, {first, later});
+        const FieldOutcome* st = field(y, "difficultyUi", "game:difficulty_ui", "enemyStamina");
+        CHECK(st && st->result.list.size() == 2 && st->winner == "two-steps" && st->chain.size() == 1);
+        bool kept = false;
+        for (const Refusal& r : y.refused) kept = kept || (r.mod == "no-steps" && r.reason.find("enemyStamina would be left with 0 values; it holds at least 1") != std::string::npos);
+        CHECK(kept);
+        // alone, the same clear leaves the game's list
+        const Result y2 = compose(s, bm, {}, {later});
+        CHECK(size_of(y2, "enemyStamina") == 30);
     }
     std::printf("registry-generated-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

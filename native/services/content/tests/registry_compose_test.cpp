@@ -301,8 +301,17 @@ int main() {
                                             mod("b", {batch(s, "b", "alter", R"([{"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "field": "perks", "list": {"append": ["game:perk_b"]}}])")})});
         const Value v = result(r, "items", "game:weapon_t1_sword", "perks");
         CHECK(v.list.size() == 2 && v.list[0].t == "game:perk_a" && v.list[1].t == "game:perk_b", "both mods' appends are kept, in load order");
-        const Result full = compose(s, b, {}, {mod("a", {batch(s, "a", "alter", R"([{"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "field": "perks", "list": {"append": ["game:p1", "game:p2", "game:p3", "game:p4"]}}])")})});
-        CHECK(full.refused.size() == 1, "a list over its size is refused");
+        // an append over the list's size on top of the list below is refused when it composes (0.2.0-dev.33.17: an append of
+        // more values than the list holds at all is refused already when it is read)
+        const Result full = compose(s, b, {}, {mod("a", {batch(s, "a", "alter", R"([{"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "field": "perks", "list": {"append": ["game:p1", "game:p2"]}}])")}),
+                                               mod("b", {batch(s, "b", "alter", R"([{"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "field": "perks", "list": {"append": ["game:p3", "game:p4"]}}])")})});
+        CHECK(full.refused.size() == 1 && full.refused[0].mod == "b" && full.refused[0].reason.find("perks would hold 4 values; it holds at most 3") != std::string::npos &&
+                  result(full, "items", "game:weapon_t1_sword", "perks").list.size() == 2,
+              "a list over its size is refused");
+        std::vector<Refusal> read;
+        const Batch four = batch(s, "a", "alter", R"([{"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "field": "perks", "list": {"append": ["game:p1", "game:p2", "game:p3", "game:p4"]}}])", &read);
+        CHECK(four.edits.empty() && read.size() == 1 && read[0].reason.find("items.perks holds at most 3 values, not 4 appended") != std::string::npos,
+              "an append of more than the list holds is refused when it is read");
         const Result cl = compose(s, b, {}, {mod("a", {batch(s, "a", "alter", R"([{"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "field": "perks", "list": {"append": ["game:p1"]}}])")}),
                                              mod("b", {batch(s, "b", "alter", R"([{"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "field": "perks", "list": {"clear": true}}])")}),
                                              mod("c", {batch(s, "c", "alter", R"([{"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "field": "perks", "list": {"remove": ["game:none"]}}])")})});

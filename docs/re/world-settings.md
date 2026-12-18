@@ -387,6 +387,48 @@ Each cited instruction adds the exact option’s steps-header offset before deco
 
 **Proven:** the remaining 11 `settingValues` members are booleans, not step arrays: `tombstoneMode`, `randomSpawnerAmount`, `aggroPoolAmount`, `enableDurability`, `enableStarvingDebuff`, `pacifyAllEnemies`, `weatherFrequency`, `enableGliderTurbulences`, `tamingStartleRepercussion`, `cursesSetting`, and `fishingDifficulty`.
 
+#### The menu's copy holds 32 steps (0.2.0-dev.33.17)
+
+HadToRegister's game closed to the desktop ("No allocator set in BaseDynamicArray") right after `[GameUi] Open Difficulty Detailed
+Settings`, with a data pack whose lists held 59 to 217 steps (client 27410447, Kiln 33.16). The cause, from the code (client
+27410447, `enshrouded.exe` SHA-256 `189a2b13...8478`, svn 1326332; static reads only):
+
+- **Proven:** on this build `difficultySettings` is at **`+0x13a78`** of `keen::FbUiBundle` (size `0x14690`), so an option's steps
+  header is at **`0x13a7c + 12k`**. The 27 readers are in four section functions: A **`0xbaf3c0`** (enemy and boss lists), B
+  **`0xc77460`** (XP, player, diving, body heat), C **`0xc938c0`** (production, growth, upgrade, recycling, mining, drops) and D
+  **`0xceb430`** (shroud, day, night, food, starving, flame level). `durability` and `worldRefreshTime` still have no reader.
+- **Proven:** each reader copies the list into a slider config of its own, built in place (A to C inline; D inline and through the
+  constructor **`0xb2aae0`**): a dynamic array at config `+0x78`: data `+0x78` (pointing at its inline storage `+0xa0`), count
+  `+0x80`, capacity `+0x88` = **32**, grow callback `+0x90` = **`0x391110`**, allocator word `+0x98` = **0**.
+- **Proven:** the copy helper **`0xda5510`** (was `0xd8b6e0` on 26430625) sets the count to 0, and when the list holds more than the
+  capacity calls the grow callback with no "may fail" flag (`r8 = 0`; no callback: the "Cannot increase slice capacity" stop at
+  `0xda55fd`), then copies the floats and stores the count.
+- **Proven:** the grow callback **`0x391110`** (a leaf) doubles the capacity until the list fits and tail-jumps to the array's resize
+  **`0x39c8f0`**. Its inline storage is 32 floats (`cmp r14, 0x20` / `mov edx, 0x20` / `lea [rcx+0x28]`); past it, it takes the
+  allocator word (`[rcx+0x20] & ~1`), and with 0 and no "may fail" flag jumps to **`0x39ca7a`**: `lea` of "No allocator set in
+  BaseDynamicArray", error `0x2a`, a fatal stop (`int3`).
+- **Proven:** the copies made later (the config's copy constructor `0xb2a950`, `0xb42770`, `0xd9a6b0`) are the same array, 32
+  inline places, the source's allocator word. A list of at most 32 steps never grows anywhere on this path.
+
+So the limit is **32 steps per list, each list on its own** (no limit on all lists together); 33 or more crashes when Detailed
+Settings opens. The game's own lists hold at most 17 (bossDamage). **Proven on every client build Kiln maps difficultyUi on**
+(26430625, 27054636, 27063612, 27093864, 27234833, 27410447; and 26404966, which has no regmap record) by
+`native/services/content/tests/difficulty_ui_steps_sigdb_test.py`, which finds this chain on each build from its reflection and
+code (no fixed addresses). Kiln 0.2.0-dev.33.17 holds difficultyUi's lists to it (schema 0.2.0, `maxItems` 32, `minItems` 1): a
+longer or empty list is refused with one kiln.log line, and the slider keeps the list below.
+
+**Not done (inferred unsound):** giving the array an allocator so longer lists work. The config is copied (`0xb2a950`, `0xb42770`)
+and freed through that word in code Kiln does not own, with no runtime proof of the allocator's lifetime; Kiln's altar UI guard
+(`altar_ui_guard.cpp`) refuses past the same kind of inline storage rather than adding one.
+
+**Proven (static, 27410447):** the slider (`0xcb71b0`, called by the item function `0xadd130` with the config at item `+0xce0`)
+guards one step: it divides by count-1 only after `comiss xmm14, xmm10` / `jbe` at `0xcb7d40` (count-1 above 0), so a list of one
+step is drawn with nothing to step to. It does not guard no steps: the find-index loop (`0xcb7a1d`) is skipped, and the "next
+step" key test at `0xcb7b4d` compares index 0 with count-1 unsigned (`dec rax` / `cmp r15, rax` / `jae`), which for count 0 is
+the largest value, so a focused slider's right key (keyboard or gamepad) reads `steps[1]`, a float past the list in the inline
+storage, into the setting. Kiln 0.2.0-dev.33.17 refuses an edit that would leave a list empty (schema `minItems` 1, kiln.log line).
+**Unproven:** either shape in a game. Lists of 2 to 32 steps are the shape the game itself uses.
+
 #### UI units and separate preset copies
 
 The `dayTime`, `nightTime` and `starvingTime` step lists use **minutes** in the menu, not the seconds exposed by the settings API or the signed nanoseconds in the settings block. Their readers are the D-function sites in the table above; the explicit day/night conversion sites are cited after it. Other step lists keep their stored float units (factors, or flame levels). Ordering is data: do not sort the descending lists.

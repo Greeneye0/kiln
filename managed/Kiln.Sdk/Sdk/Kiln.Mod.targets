@@ -9,7 +9,8 @@
       Authors, Description, PackageLicenseExpression (license), PackageProjectUrl (url)
       KilnApiVersion     Kiln API the mod needs (default: the SDK's, e.g. 0.2 = "0.2 or a later 0.x")
       KilnSide           server (default) | client | both
-      KilnClients        what joining players need: none | kiln | mod (default from the side: server none, else mod)
+      KilnClients        what joining players need: none | kiln | mod (default from the side: server none, both mod; a client
+                         mod: nothing unless it says so, since 0.2.0-dev.33.17)
       KilnEntryType      full name of the Mod subclass (default: the only public one)
       KilnBoot           true | required: the mod has boot content (Mod.OnBoot; "boot" in kiln.mod.json); required: a failure of
                          it stops the start (default: none)

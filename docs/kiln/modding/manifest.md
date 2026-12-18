@@ -429,6 +429,11 @@ for a mod without boot content.
 | `mod` | this mod on the client: the server's modpack delivers it (checked by its `kdh1` hash) | icons, retextures, models, client code |
 
 Without the key: `side: "server"` means `none`, `client` and `both` mean `mod`. Every value is valid with every side.
+What players are asked for is the exception: a `side: "client"` mod that does not state `clients` changes only its own player's
+game (a HUD, a menu's steps), so a server or a hosted world never lists it as one players need, and its modpack leaves it out
+(since 0.2.0-dev.33.17; before, a hosted world asked joining players for it). A client mod that players should get states
+`"clients": "mod"`. Kiln.Sdk writes `clients` for a `side: client` mod only from `<KilnClients>`, never from what the code or data
+ask for.
 The loader itself does not act on it; `Kiln.Network` (REJECT/WELCOME `required[]`) and the launcher (modpacks) do.
 A loaded mod that states `kiln` or `mod` itself makes the server refuse vanilla clients, unless `network.json` has
 `modSync: off`. A value that only comes from the `side` default doesn't, because many `both` mods work with vanilla
