@@ -1269,7 +1269,7 @@ AllowNull (4, on the call or the heap) or NoFallback (2); any other call that do
 (`0x8c3187`, `[tlsf] alloc: '%s' is out of memory!`, then `0x8a7680`, a write through a null pointer). **Every client's
 Fallback heap is 512 MiB (0x20000000 bytes), with no setting or command-line option for it.** On 27410447
 `configureParameters` (`0x84f0a0`) writes 0x20000000 to `[rbx + 0xa8]` at `0x84f1c2` with no branch before it (the
-`--use-kfc` check's answer goes elsewhere); `mem_init` (`0x90ffa0`) reads it at `[rdi + 0xb0]` (`0x91009d`), maps the
+`--use-kfc` check's answer is not used); `mem_init` (`0x90ffa0`) reads it at `[rdi + 0xb0]` (`0x91009d`), maps the
 `GF_Fallback` block (preferred base 0x40000000000, MEM_RESERVE|MEM_COMMIT, else anywhere) and makes `"Fallback"` on it
 with flags 2, NoFallback (`0x8c5120`, pointer at `[0x20441d8]`). Write / read on the six clients: 26430625
 `0x8487e2`/`0x90957d`, 27054636 `0x84e9c2`/`0x90fbad`, 27063612 `0x84e972`/`0x90fb1d`, 27093864 `0x84ea82`/`0x90fc1d`,
