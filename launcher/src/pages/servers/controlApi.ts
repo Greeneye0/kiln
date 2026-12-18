@@ -107,13 +107,18 @@ export interface HostMod {
   bytes?: number | null;
 }
 
-/** One of `host.mods_removed`: a removed mod that can be put back. */
+/** One of `host.mods_removed`: a removed mod that can be put back. Two kinds (control::server::host): the host's mods
+ *  folder's (Docker's `.kiln-removed`: `name` `<stamp>/<source>`, `unit` the source, `at` the compact stamp
+ *  `20261214T000000Z`), and the server's own mod backups (`name` the backup, `at` RFC 3339, `what` remove or replace,
+ *  `mods` the mods in it). */
 export interface HostRemoved {
   /** what `host.mods_put_back` takes */
   name: string;
   unit?: string | null;
   at?: string | null;
-  origin?: ModOrigin | null;
+  from?: "folder" | "server" | null;
+  what?: string | null;
+  mods?: { unit?: string | null; id?: string | null; name?: string | null; version?: string | null }[] | null;
 }
 
 /** One of `host.backups` */
@@ -218,6 +223,35 @@ export const controlTrust = (serverId: ServerId, pin: string, secret: string | n
   callX<ControlTrusted>("control_trust", { serverId, pin, secret, remember });
 /** One op, its `data` (host.* and Kiln.Admin's). */
 export const controlCall = <T = unknown>(serverId: ServerId, op: string, args: Record<string, unknown> = {}) => callX<T>("control_call", { serverId, op, args });
+/** The port's list ops answer an object holding the list, never a bare list (crates/kiln-manage control::server:
+ *  host/mod.rs and its backends, core_op): the op and the key of its list. unit/control-server.test.ts checks that the
+ *  browser mock answers each one this way. */
+export const HOST_LISTS = {
+  "host.mods": "mods",
+  "host.mods_removed": "removed",
+  "host.backups": "backups",
+  "host.users": "users",
+  "host.tokens": "tokens",
+  "host.audit": "entries",
+} as const;
+export type HostListOp = keyof typeof HOST_LISTS;
+
+/** The list in a list op's answer (`HOST_LISTS`). No list there: none (`[]`); anything else under the key, or an answer
+ *  that is no object: an error the card shows, never an empty list. */
+export function hostListOf<T>(op: HostListOp, data: unknown): T[] {
+  const key = HOST_LISTS[op];
+  if (data != null && typeof data === "object" && !Array.isArray(data)) {
+    const list = (data as Record<string, unknown>)[key];
+    if (Array.isArray(list)) return list as T[];
+    if (list == null) return [];
+  }
+  throw new Error(`The server answered ${op} in a shape this launcher does not read (no "${key}" list).`);
+}
+export const hostList = <T>(serverId: ServerId, op: HostListOp, args: Record<string, unknown> = {}) =>
+  controlCall<unknown>(serverId, op, args).then((d) => hostListOf<T>(op, d));
+export const hostMods = (serverId: ServerId) => hostList<HostMod>(serverId, "host.mods");
+export const hostRemoved = (serverId: ServerId) => hostList<HostRemoved>(serverId, "host.mods_removed");
+export const hostBackups = (serverId: ServerId) => hostList<HostBackup>(serverId, "host.backups");
 /** Task: one op; one that answers `{task}` is followed to its end. Result: HostTask (or the op's data). */
 export const controlTask = (serverId: ServerId, op: string, args: Record<string, unknown>, title: string) =>
   callX<TaskId>("control_task", { serverId, op, args, title });
@@ -500,6 +534,33 @@ export function userNameOk(n: string): boolean {
 export function tokenNameOk(n: string): boolean {
   // eslint-disable-next-line no-control-regex
   return n.trim().length > 0 && [...n].length <= 64 && !/[\u0000-\u001f\u007f-\u009f]/.test(n);
+}
+
+/** A removed mod as the put-back list names it: the mods in a server's mod backup, else the host folder's source
+ *  (`kiln/old-maps`), else its name. */
+export function removedLabel(r: HostRemoved): string {
+  const mods = (r.mods ?? []).map((m) => m.name || m.id).filter((n): n is string => !!n);
+  return mods.length ? mods.join(", ") : r.unit || r.name;
+}
+
+/** When a mod was removed, as RFC 3339: the host folder's compact stamp (`20261214T093000Z`, `-2` for a second one
+ *  that second) is turned into one; anything else as it came. */
+export function removedAt(r: HostRemoved): string | null {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z(?:-\d+)?$/.exec(r.at ?? "");
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : r.at ?? null;
+}
+
+/** What a host task's record tells the player: a held or failed task its `message` (the why); a done one what its
+ *  result says (`message`, else its `notes`), never the line of its last stage ("checking for updates", "making a
+ *  backup"), which the port leaves in `message` when a task ends (control::server::tasks). */
+export function taskSaid(r: HostTask | null | undefined): string | null {
+  if (!r) return null;
+  if (r.state !== "done") return r.message || null;
+  const res = (r.result ?? null) as { message?: unknown; notes?: unknown } | null;
+  if (typeof res?.message === "string" && res.message.trim()) return res.message;
+  const all: unknown = res?.notes;
+  const notes = Array.isArray(all) ? all.filter((n): n is string => typeof n === "string" && !!n.trim()) : [];
+  return notes.length ? notes.join(" ") : null;
 }
 
 /** The last exit as text ("exit 1", "exit 75 (restart)"), or null. */

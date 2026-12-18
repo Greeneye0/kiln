@@ -16,8 +16,8 @@ import { toKilnError } from "../../api/commands";
 import { copyText } from "./ServerFolder";
 import {
   MIN_PASSWORD, PRESETS, ROLES, auditArgsText, auditNewestFirst, can, ck, controlCall, controlProblem, controlDownload, controlModsAddLibrary, controlSetPassword, controlTask, controlUploadOp, controlUserAdd,
-  fullRetrying, generatePassword, isFull, isLocked, modOrder, settingsChanges, tokenNameOk, userNameOk, whenFull, whyKey,
-  type ControlRole, type HostAudit, type HostBackup, type HostMod, type HostRemoved, type HostSettings, type HostStatus, type HostTask, type HostToken, type HostUser,
+  fullRetrying, generatePassword, hostBackups, hostList, hostMods, hostRemoved, isFull, isLocked, modOrder, removedAt, removedLabel, settingsChanges, taskSaid, tokenNameOk, userNameOk, whenFull, whyKey,
+  type ControlRole, type HostAudit, type HostBackup, type HostMod, type HostSettings, type HostStatus, type HostTask, type HostToken, type HostUser,
 } from "./controlApi";
 
 /** A command's failure with the plain words first (no answer, the port's wait, busy, a clash, signed out), then the
@@ -62,8 +62,8 @@ export async function controlRunTask<R>(start: () => Promise<string>, opts: { do
 export async function hostTask(id: string, op: string, args: Record<string, unknown>, title: string, done: string, failed: string): Promise<HostTask | null> {
   try {
     const r = await controlRunTask<HostTask>(() => controlTask(id, op, args, title), { failed });
-    if (r?.state === "held") toast.info(title, r.message ?? undefined);
-    else toast.ok(done, r?.message ?? undefined);
+    if (r?.state === "held") toast.info(title, taskSaid(r) ?? undefined);
+    else toast.ok(done, taskSaid(r) ?? undefined);
     return r;
   } catch {
     return null;
@@ -112,8 +112,8 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
   const t = useT();
   const qc = useQueryClient();
   const may = can(status.control.role);
-  const mods = useQuery({ queryKey: ck.mods(id), queryFn: () => controlCall<HostMod[]>(id, "host.mods"), ...whenFull });
-  const removed = useQuery({ queryKey: ck.removed(id), queryFn: () => controlCall<HostRemoved[]>(id, "host.mods_removed"), ...whenFull, enabled: may.operate });
+  const mods = useQuery({ queryKey: ck.mods(id), queryFn: () => hostMods(id), ...whenFull });
+  const removed = useQuery({ queryKey: ck.removed(id), queryFn: () => hostRemoved(id), ...whenFull, enabled: may.operate });
   const [busy, setBusy] = useState<string | null>(null);
   const [removing, setRemoving] = useState<HostMod | null>(null);
   const [library, setLibrary] = useState(false);
@@ -180,9 +180,9 @@ export function ModsCard({ id, name, status, onRestart }: { id: string; name: st
           <ul className="k-control-list" data-testid="control-removed">
             {(removed.data ?? []).map((r) => (
               <li key={`${r.name}-${r.at ?? ""}`}>
-                <span><strong>{r.name}</strong> {r.at && <span className="k-hint">{t("servers.control.mods.removedAt", { when: fmtAgo(r.at) })}</span>}</span>
+                <span><strong>{removedLabel(r)}</strong> {r.at && <span className="k-hint">{t("servers.control.mods.removedAt", { when: fmtAgo(removedAt(r)) })}</span>}</span>
                 <span className="k-spacer" />
-                <Button size="s" onClick={() => { setPutBack(false); void op(`put:${r.name}`, "host.mods_put_back", { name: r.name }, t("servers.control.mods.putBackDone", { name: r.name })); }}
+                <Button size="s" onClick={() => { setPutBack(false); void op(`put:${r.name}`, "host.mods_put_back", { name: r.name }, t("servers.control.mods.putBackDone", { name: removedLabel(r) })); }}
                   data-testid={`control-putback-${r.name}`}>{t("servers.control.mods.putBackOne")}</Button>
               </li>
             ))}
@@ -200,7 +200,7 @@ export function BackupsCard({ id, name, status }: { id: string; name: string; st
   const t = useT();
   const qc = useQueryClient();
   const may = can(status.control.role);
-  const q = useQuery({ queryKey: ck.backups(id), queryFn: () => controlCall<HostBackup[]>(id, "host.backups"), ...whenFull });
+  const q = useQuery({ queryKey: ck.backups(id), queryFn: () => hostBackups(id), ...whenFull });
   const [busy, setBusy] = useState<string | null>(null);
   const [restore, setRestore] = useState<HostBackup | null>(null);
   const [drop, setDrop] = useState<HostBackup | null>(null);
@@ -374,11 +374,11 @@ export function AccessCard({ id, status, pin, address }: { id: string; status: H
   const t = useT();
   const qc = useQueryClient();
   // the daemon serves these itself, wrapped: {users}, {tokens}, {entries}
-  const users = useQuery({ queryKey: ck.users(id), queryFn: async () => (await controlCall<{ users: HostUser[] }>(id, "host.users")).users ?? [], ...whenFull });
-  const tokens = useQuery({ queryKey: ck.tokens(id), queryFn: async () => (await controlCall<{ tokens: HostToken[] }>(id, "host.tokens")).tokens ?? [], ...whenFull });
+  const users = useQuery({ queryKey: ck.users(id), queryFn: () => hostList<HostUser>(id, "host.users"), ...whenFull });
+  const tokens = useQuery({ queryKey: ck.tokens(id), queryFn: () => hostList<HostToken>(id, "host.tokens"), ...whenFull });
   const [audit, setAudit] = useState(false);
   // newest first by time: a line the port held back is written later with its own, older time
-  const log = useQuery({ queryKey: ck.audit(id), queryFn: async () => auditNewestFirst((await controlCall<{ entries: HostAudit[] }>(id, "host.audit", { limit: 50 })).entries ?? []), ...whenFull, enabled: audit });
+  const log = useQuery({ queryKey: ck.audit(id), queryFn: async () => auditNewestFirst(await hostList<HostAudit>(id, "host.audit", { limit: 50 })), ...whenFull, enabled: audit });
   const [adding, setAdding] = useState<"user" | "token" | null>(null);
   const [newName, setNewName] = useState("");
   const [newRole, setNewRole] = useState<ControlRole>("operator");

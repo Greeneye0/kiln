@@ -842,6 +842,15 @@
       "graves": "Gräber",
       "aPlayer": "Ein Spieler",
       "noDeaths": "Keine Tode verzeichnet.",
+      "showGraves": "Gräber auf der Karte zeigen",
+      "clearGraves": "Gräber entfernen",
+      "clearGravesTitle": "Gräber entfernen?",
+      "clearGravesBody": {
+        "one": "Das entfernt {count} Grab von der Karte dieses Servers. Grabsteine im Spiel bleiben unberührt. Das lässt sich nicht rückgängig machen. Wegpunkte und der übrige Verlauf bleiben, und neue Tode werden weiter angezeigt.",
+        "other": "Das entfernt {count} Gräber von der Karte dieses Servers. Grabsteine im Spiel bleiben unberührt. Das lässt sich nicht rückgängig machen. Wegpunkte und der übrige Verlauf bleiben, und neue Tode werden weiter angezeigt."
+      },
+      "gravesCleared": "Gräber entfernt",
+      "gravesClearedNone": "Keine neuen Gräber, seit sie entfernt wurden.",
       "livingEnemies": "Lebende Gegner",
       "off": "aus",
       "showEnemies": "Gegner im Umkreis von 80 m um jeden Spieler zeigen (fragt den Server alle 5 s)",
@@ -3346,6 +3355,7 @@
         "heldText": "Er bleibt gestoppt, auch wenn sein Container neu startet, bis jemand ihn startet.",
         "game": "Spiel",
         "gameUp": "Läuft, Build {build}, {players} online",
+        "gameUpNoCount": "Läuft, Build {build}",
         "gameDown": "Läuft nicht",
         "kiln": "Kiln",
         "image": "Image",

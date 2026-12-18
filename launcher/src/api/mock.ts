@@ -1947,24 +1947,30 @@ const controlFresh = (): Omit<ControlMockServer, "spec" | "secret"> => ({
     { unit: "kiln/mods/pack-lights", id: "pack-lights", name: "Pack Lights", version: "2.0.1", kind: "kiln", enabled: true, origin: "modpack", changeable: false, sha256: hex("pl"), bytes: 120_330 },
     { unit: "kiln/mods/kilnwarden", id: "kilnwarden", name: "Kilnwarden", version: "0.3.0", kind: "kiln", enabled: true, origin: "kilnwarden", changeable: false, sha256: hex("kw"), bytes: 2_310_442 },
   ],
-  removed: [{ name: "old-maps", unit: "kiln/mods/old-maps", at: "2026-12-10T19:02:00Z", origin: "folder" }],
+  // as the port lists them (control::server::host): the host folder's (/data/mods/.kiln-removed/<stamp>/<source>, put
+  // back by that name, `at` the compact stamp) and the server's own mod backups (`at` RFC 3339, the mods in it)
+  removed: [
+    { name: "island-b-20261211T081500Z", at: "2026-12-11T08:15:00Z", what: "remove", mods: [{ unit: "kiln/mods/night-owl", id: "night-owl", name: "Night Owl", version: "0.4.0" }], from: "server" },
+    { name: "20261210T190200Z/kiln/old-maps", unit: "kiln/old-maps", at: "20261210T190200Z", from: "folder" },
+  ],
+  // the image's archives: enshrouded-kiln-<stamp>[-reason].tar.zst, newest first
   backups: [
-    { name: "2026-12-12T03-00-00-auto.tar.zst", at: "2026-12-12T03:00:00Z", reason: "nightly", gameBuild: "21204180", kiln: "0.2.0-dev.33.1", bytes: 412_000_000, sha256: hex("b1") },
-    { name: "2026-12-13T09-30-00-update.tar.zst", at: "2026-12-13T09:30:00Z", reason: "before update", gameBuild: "21204180", kiln: "0.2.0-dev.33.1", bytes: 415_200_000, sha256: hex("b2") },
+    { name: "enshrouded-kiln-20261213T093000Z-update.tar.zst", at: "2026-12-13T09:30:00Z", reason: "update", gameBuild: "21204180", kiln: "0.2.0-dev.33.1", bytes: 415_200_000, sha256: hex("b2") },
+    { name: "enshrouded-kiln-20261212T030000Z-auto.tar.zst", at: "2026-12-12T03:00:00Z", reason: "auto", gameBuild: "21204180", kiln: "0.2.0-dev.33.1", bytes: 412_000_000, sha256: hex("b1") },
   ],
   settings: { name: "Island B", saveDirectory: "./savegame", logDirectory: "./logs", ip: "0.0.0.0", queryPort: 15637, slotCount: 8, gameSettingsPreset: "Default", enableVoiceChat: false, enableTextChat: true },
   locked: ["queryPort", "name"],
   users: [{ name: "owner", role: "owner", origin: "set", created: "2026-12-01T10:00:00Z", changed: "2026-12-01T10:05:00Z" }, { name: "friend", role: "operator", origin: "set", created: "2026-12-02T10:00:00Z", changed: "2026-12-02T10:00:00Z" }],
   tokens: [{ id: "a1b2c3", name: "uptime-check", role: "viewer", created: "2026-12-05T10:00:00Z", lastUsed: "2026-12-13T09:00:00Z" }],
   audit: [
-    { at: "2026-12-13T09:30:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "host.update", args: { dryRun: false }, ok: true, code: null },
+    { at: "2026-12-13T09:30:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "host.update", args: { dryRun: false }, ok: true, code: null, ms: 41 },
     // the port writes failed sign-ins at most one a second; the next login line counts the ones left out
-    { at: "2026-12-13T09:40:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "login", args: {}, ok: true, code: null, suppressed: 12 },
+    { at: "2026-12-13T09:40:00Z", user: "owner", role: "owner", ip: "203.0.113.20", op: "login", args: {}, ok: true, code: null, ms: 0, suppressed: 12 },
     // one caller's refusals at most one a second: a held-back line is written later with its own, older time, and
     // counts that caller's others (`unlisted`); args come cut (strings "…", arrays "… n more", objects "…": n)
-    { at: "2026-12-13T09:35:00Z", user: "friend", role: "operator", ip: "198.51.100.7", op: "host.backup_delete", ok: false, code: "forbidden", unlisted: 7,
+    { at: "2026-12-13T09:35:00Z", user: "friend", role: "operator", ip: "198.51.100.7", op: "host.backup_delete", ok: false, code: "forbidden", ms: 0, unlisted: 7,
       args: { name: `${"x".repeat(256)}…`, also: [...Array.from({ length: 32 }, (_, i) => `b${i}`), "… 8 more"], "…": 3 } },
-    { at: "2026-12-13T09:33:00Z", user: "friend", role: "operator", ip: "198.51.100.7", op: "host.config_put", ok: false, code: "invalid_argument", args: { bytes: 912_345 } },
+    { at: "2026-12-13T09:33:00Z", user: "friend", role: "operator", ip: "198.51.100.7", op: "host.config_put", ok: false, code: "invalid_argument", ms: 3, args: { bytes: 912_345 } },
   ],
 });
 const controlOf = (a: Record<string, unknown>) => controlMock.get(S(a.serverId)) ?? reject("not_found", `No control-port server '${S(a.serverId)}'.`);
@@ -1972,10 +1978,13 @@ const controlStatusOf = (c: ControlMockServer) => {
   const up = c.state === "running";
   return {
     kind: c.kind, state: c.state, since: c.since, held: c.held, heldBy: c.heldBy,
-    game: { up, build: up ? "21204180" : null, kiln: up ? "0.2.0-dev.33.2" : null, players: up ? 2 : null },
+    // the port does not count players (control::server::host: game.players is null)
+    game: { up, build: up ? "21204180" : null, kiln: up ? "0.2.0-dev.33.2" : null, players: null },
     image: c.kind === "docker" ? { tag: "0.2.0-dev.33.2", kiln: "0.2.0-dev.33.2" } : null,
+    task: null, stage: null, message: null,
+    // Docker's manager keeps the exit code
+    lastExit: c.held ? 0 : null,
     control: { version: "0.2.0-dev.33.2", user: S(c.spec.user), role: controlRole(S(c.spec.user)) },
-    lastExit: c.held ? { code: 0, at: c.since, reason: "stopped" } : null,
   };
 };
 /** The list's state for a control server, as the backend's health probe gives it. */
@@ -2011,44 +2020,72 @@ const controlRun = (id: string, c: ControlMockServer, op: string, args: Record<s
         : ["[Session] world 'Island B' loaded", "[Session] player joined", "[Session] player joined"];
       return { file, lines, size: lines.join("\n").length };
     }
-    case "host.mods": return c.mods.map((m) => ({ ...m }));
+    // list ops answer objects, as the port does (control::server::host): {mods}, {removed}, {backups}
+    case "host.mods": return { mods: c.mods.map((m) => ({ ...m })) };
+    // a host folder's mod changes through the image's manager (its mods_change answer); the server's own through
+    // kiln-manage's local mod code (control::server::host::local)
     case "host.mods_remove": {
       const m = mod();
       if (!m.changeable) reject("refused", `${S(m.name)} belongs to the host (${S(m.origin)}): it cannot be removed here.`, { portCode: "refused", why: m.why ?? m.origin });
       c.mods = c.mods.filter((x) => x !== m);
-      c.removed.push({ name: S(m.id), unit: m.unit, at: now(), origin: m.origin });
-      return { ok: true, changed: true, restart: true };
+      if (m.origin === "folder") {
+        const stamp = controlStamp();
+        const src = `kiln/${S(m.id)}`;
+        c.removed.unshift({ name: `${stamp}/${src}`, unit: src, at: stamp, from: "folder" });
+        return { ok: true, action: "remove", changed: true, synced: true, why: null, dest: m.unit, removed: `${stamp}/${src}`, message: CONTROL_NEXT_START };
+      }
+      const gone = { unit: m.unit, id: m.id, name: m.name, version: m.version };
+      const backup = `${id}-${controlStamp()}`;
+      c.removed.unshift({ name: backup, at: now(), what: "remove", mods: [gone], from: "server" });
+      return { removed: [gone], backup, unloaded: [], nextStart: [], notes: [] };
     }
-    case "host.mods_set_enabled": { const m = mod(); m.enabled = !!args.on; return { ok: true, changed: true, restart: true }; }
-    case "host.mods_removed": return c.removed.map((r) => ({ ...r }));
+    case "host.mods_set_enabled": {
+      const m = mod();
+      const on = !!args.on;
+      if (m.enabled === on) return { unit: m.unit, enabled: on, changed: false };
+      m.enabled = on;
+      return m.origin === "folder"
+        ? { ok: true, action: on ? "enable" : "disable", changed: true, synced: true, why: null, dest: m.unit, message: CONTROL_NEXT_START }
+        : { unit: m.unit, enabled: on, nextStart: true };
+    }
+    case "host.mods_removed": return { removed: c.removed.map((r) => clone(r)) };
     case "host.mods_put_back": {
-      const r = c.removed.find((x) => x.name === args.name) ?? reject("not_found", `Nothing named ${S(args.name)} to put back.`);
+      const r = c.removed.find((x) => x.name === args.name) ?? reject("not_found", `Nothing named ${S(args.name)} to put back.`, { portCode: "not_found", status: 404 });
       c.removed = c.removed.filter((x) => x !== r);
-      c.mods.push({ unit: r.unit, id: r.name, name: r.name, version: "1.0.0", kind: "kiln", enabled: true, origin: r.origin ?? "folder", changeable: true, sha256: hex(S(r.name)), bytes: 10_000 });
-      return { ok: true, changed: true, restart: true };
+      if (r.from === "folder") {
+        const mid = S(r.unit).split("/").pop() ?? S(r.unit);
+        c.mods.push({ unit: `kiln/mods/${mid}`, id: mid, name: mid, version: "1.0.0", kind: "kiln", enabled: true, origin: "folder", changeable: true, sha256: hex(mid), bytes: 10_000 });
+        return { ok: true, action: "put_back", changed: true, synced: true, why: null, src: r.name, dest: `kiln/mods/${mid}`, message: CONTROL_NEXT_START };
+      }
+      const back = (r.mods ?? []) as Record<string, unknown>[];
+      for (const m of back) c.mods.push({ ...m, kind: "kiln", enabled: true, origin: "server", changeable: true, sha256: hex(S(m.id)), bytes: 10_000 });
+      return { restored: back.map((m) => ({ ...m })), canceled: [], loaded: [], notes: [] };
     }
     case "host.settings_get": return { settings: { ...c.settings }, locked: [...c.locked], mode: "merge" };
     case "host.settings_set": {
       const path = S(args.path);
       if (c.locked.some((l) => l === path || path.startsWith(`${l}.`))) reject("refused", `${path} is set by the host's environment.`, { portCode: "locked" });
+      const changed = JSON.stringify(c.settings[path]) !== JSON.stringify(args.value) ? [path] : [];
       c.settings[path] = args.value;
-      return { ok: true };
+      return { changed, written: changed.length ? ["server"] : [], nextStart: c.state === "running" };
     }
-    case "host.backups": return c.backups.map((b) => ({ ...b }));
-    case "host.backup_delete": c.backups = c.backups.filter((b) => b.name !== args.name); return { ok: true };
+    case "host.backups": return { backups: c.backups.map((b) => ({ ...b })) };
+    case "host.backup_delete":
+      if (!c.backups.some((b) => b.name === args.name)) reject("not_found", `no backup "${S(args.name)}"`, { portCode: "not_found", status: 404 });
+      c.backups = c.backups.filter((b) => b.name !== args.name); return { deleted: S(args.name) };
     // the daemon's own answers are wrapped (control::server::core_op)
     case "host.users": return { users: c.users.map((u) => ({ ...u })) };
     case "host.user_remove":
       if (args.name === c.spec.user) reject("refused", "You cannot remove the login you are signed in with.", { portCode: "refused" });
-      c.users = c.users.filter((u) => u.name !== args.name); return { ok: true };
+      c.users = c.users.filter((u) => u.name !== args.name); return { removed: S(args.name) };
     case "host.tokens": return { tokens: c.tokens.map((x) => ({ ...x })) };
     case "host.token_add": {
       if (c.tokens.some((x) => x.name === S(args.name))) reject("conflict", `A token named ${S(args.name)} exists already.`, { portCode: "conflict", status: 409 });
       const t = { id: hex(S(args.name) + c.tokens.length).slice(0, 6), name: S(args.name), role: S(args.role), created: now(), lastUsed: null };
       c.tokens.push(t);
-      return { ...t, token: `kct_${t.id}_${hex(t.id + "secret").slice(0, 43)}` };
+      return { token: `kct_${t.id}_${hex(t.id + "secret").slice(0, 43)}`, id: t.id, name: t.name, role: t.role, created: t.created };
     }
-    case "host.token_remove": c.tokens = c.tokens.filter((x) => x.id !== args.id); return { ok: true };
+    case "host.token_remove": c.tokens = c.tokens.filter((x) => x.id !== args.id); return { removed: S(args.id) };
     case "host.audit": return { entries: c.audit.map((x) => ({ ...x })) };
     case "status": case "players": case "ping":
       if (c.state !== "running") reject("admin_unavailable", "The game is not running.", { portCode: "game_down" });
@@ -2056,16 +2093,35 @@ const controlRun = (id: string, c: ControlMockServer, op: string, args: Record<s
     default: return reject("op_failed", `unknown op '${op}'`, { portCode: "unknown_op" });
   }
 };
+/** A host task's last stage and its line, as the port leaves them on the record when the task ends
+ *  (control::server::host: `t.stage(...)`); `up`: the game was up when the task began. */
+const CONTROL_LAST_STAGE: Record<string, (a: Record<string, unknown>, up: boolean) => [string, string]> = {
+  "host.start": () => ["starting", "starting the server"],
+  "host.stop": () => ["stopping", "saving the world and stopping"],
+  "host.restart": (_a, up) => (up ? ["starting", "the server is starting again"] : ["restarting", "stopping and starting the server"]),
+  "host.update": (a) => ["update", a.dryRun ? "checking for updates" : "updating Kiln and the game"],
+  "host.backup_create": () => ["backup", "making a backup"],
+  "host.backup_restore": () => ["restore", "safety backup, stop, restore, start"],
+  "host.mods_add": (a) => ["add", `adding ${S(a.name)}`],
+};
+/** A host task's record as `host.task_get` answers it once the task ended (control::server::tasks): `kind` the op,
+ *  `message` the last stage's line (a held task's: why), `result` the op's own answer. */
 const controlTaskOf = (id: string, c: ControlMockServer, op: string, args: Record<string, unknown>, finish: () => unknown) => {
-  const by = `${S(c.spec.user)} (launcher)`;
+  const by = `${S(c.spec.user)} (control port)`;
   const started = now();
   const role = controlRole(S(c.spec.user));
   if (role === "viewer") reject("permission", `The login ${S(c.spec.user)} (viewer) may not use ${op}.`, { portCode: "forbidden" });
   controlCalls.push({ id, op, args: clone(args) });
-  const result = finish();
-  return { id: `task-${controlCalls.length}`, kind: op.replace(/^host\./, ""), state: (result as { held?: boolean } | null)?.held ? "held" : "done", stage: "done", progress: 1,
-    message: (result as { message?: string } | null)?.message ?? "Done", result, by, started, ended: now() };
+  const up = c.state === "running";
+  const result = (finish() ?? null) as Record<string, unknown> | null;
+  const [stage, line] = CONTROL_LAST_STAGE[op]?.(args, up) ?? ["done", ""];
+  const held = result?.held === true || result?.action === "held";
+  return { id: `task-${controlCalls.length}`, kind: op, state: held ? "held" : "done", stage, progress: held ? 0.1 : 1,
+    message: held ? S(result?.message) || "the update is held" : line, result, error: null, by, started, ended: now() };
 };
+/** The image's compact stamp (`20261218T093000Z`) of now. */
+const controlStamp = () => `${now().replace(/[-:]/g, "").replace(/\.\d+/, "").slice(0, 15)}Z`;
+const CONTROL_NEXT_START = "Takes effect at the next start of the server";
 const controlRecordName = (base: string) => {
   const b = base.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "control";
   let id = b;
@@ -3862,16 +3918,24 @@ const handlers: Record<string, Handler> = {
     const steps = op === "host.stop" ? ["Telling the players", "The world saves", "Stopped and held"] : op === "host.update" ? ["Backing up", "SteamCMD", "Kiln", "Starting"] : [S(a.title)];
     return startTask("control_task", S(a.title), steps, () => controlTaskOf(id, c, op, args, () => {
       switch (op) {
-        case "host.start": c.state = "running"; c.held = false; c.heldBy = null; c.since = now(); break;
-        case "host.stop": c.state = "stopped"; c.held = true; c.heldBy = `${S(c.spec.user)} (launcher)`; c.since = now(); break;
-        case "host.restart": c.state = "running"; c.held = false; c.since = now(); break;
-        case "host.update": if (args.dryRun) return { message: "Kiln 0.2.0-dev.33.2 and game build 21204180 are current." }; c.state = "running"; return { message: "Updated: nothing new for the game; Kiln is current." };
-        case "host.backup_create": c.backups.push({ name: `${now().slice(0, 19).replace(/:/g, "-")}-launcher.tar.zst`, at: now(), reason: S(args.reason) || "launcher", gameBuild: "21204180", kiln: "0.2.0-dev.33.2", bytes: 416_000_000, sha256: hex(now()) }); break;
-        case "host.backup_restore": if (!c.backups.some((b) => b.name === args.name)) reject("not_found", `No backup ${S(args.name)}.`); c.state = "running"; break;
-        default: reject("op_failed", `unknown op '${op}'`, { portCode: "unknown_op" });
+        case "host.start": c.state = "running"; c.held = false; c.heldBy = null; c.since = now(); controlShow(id, c); return { ok: true, message: "Server started" };
+        case "host.stop": c.state = "stopped"; c.held = true; c.heldBy = `${S(c.spec.user)} (control port)`; c.since = now(); controlShow(id, c); return { ok: true, held: true, message: "Server stopped" };
+        case "host.restart": { const up = c.state === "running"; c.state = "running"; c.held = false; c.since = now(); controlShow(id, c); return up ? { restarted: true, request: { ok: true } } : { ok: true, message: "Server restarted" }; }
+        // the manager's update plan: no message, its notes say what it found
+        case "host.update": {
+          const plan = { ok: true, localGameBuild: "21204180", remoteGameBuild: "21204180", installedKilnVersion: "0.2.0-dev.33.2", targetKilnVersion: "0.2.0-dev.33.2" };
+          if (args.dryRun) return { ...plan, action: "none", notes: ["Kiln 0.2.0-dev.33.2 and game build 21204180 are current."] };
+          c.state = "running"; controlShow(id, c);
+          return { ...plan, action: "none", notes: ["Nothing new for the game; Kiln is current."] };
+        }
+        case "host.backup_create": {
+          const b = { name: `enshrouded-kiln-${controlStamp()}-${S(args.reason) || "manual"}.tar.zst`, at: now(), reason: S(args.reason) || "manual", gameBuild: "21204180", kiln: "0.2.0-dev.33.2", bytes: 416_000_000, sha256: hex(now()) };
+          c.backups.unshift(b);
+          return { ok: true, backup: { name: b.name, bytes: b.bytes, sha256: b.sha256 } };
+        }
+        case "host.backup_restore": if (!c.backups.some((b) => b.name === args.name)) reject("not_found", `no backup "${S(args.name)}"`, { portCode: "not_found", status: 404 }); c.state = "running"; controlShow(id, c); return { ok: true, restored: S(args.name) };
+        default: return reject("op_failed", `unknown op '${op}'`, { portCode: "unknown_op" });
       }
-      controlShow(id, c);
-      return { state: c.state };
     }), 120);
   },
   control_upload_op: (a) => {
@@ -3880,16 +3944,28 @@ const handlers: Record<string, Handler> = {
     controlLogin(c.spec, c.secret);
     const op = S(a.op);
     const file = S(a.path).split(/[\\/]/).pop() ?? "upload";
-    return startTask("control_upload_op", S(a.title), [`Sending ${file}`, op], () => controlTaskOf(id, c, op, (a.args ?? {}) as Record<string, unknown>, () => {
-      if (controlCut) reject("auth_failed", "signed out", { portCode: "auth_required", status: 401, upload: "signedOut" });
-      if (op === "host.mods_add") {
+    // the backend sends the file's own name with the upload (control.rs upload_then)
+    const args = { name: file, ...((a.args ?? {}) as Record<string, unknown>) };
+    return startTask("control_upload_op", S(a.title), [`Sending ${file}`, op], () => {
+      if (op === "host.mods_add") return controlTaskOf(id, c, op, args, () => {
+        if (controlCut) reject("auth_failed", "signed out", { portCode: "auth_required", status: 401, upload: "signedOut" });
         const mid = file.replace(/\.(kiln|zip|dll)$/i, "");
         c.mods.push({ unit: `kiln/mods/${mid}`, id: mid, name: mid, version: "1.0.0", kind: "kiln", enabled: true, origin: "folder", changeable: true, sha256: hex(mid), bytes: 20_000 });
-        return { changed: true, restart: true };
+        // the image's manager put it into /data/mods (its mods_change answer)
+        return { ok: true, action: "put", changed: true, synced: true, why: null, src: file, dest: `kiln/mods/${mid}`, message: CONTROL_NEXT_START, nextStart: true };
+      });
+      if (op === "host.backup_import") {
+        // answered at once, no task: the archive checked and listed (control::server::host::docker::import_backup)
+        if (controlRole(S(c.spec.user)) === "viewer") reject("permission", `The login ${S(c.spec.user)} (viewer) may not use ${op}.`, { portCode: "forbidden" });
+        controlCalls.push({ id, op, args: clone(args) });
+        if (controlCut) reject("auth_failed", "signed out", { portCode: "auth_required", status: 401, upload: "signedOut" });
+        const name = /^enshrouded-kiln-[A-Za-z0-9._-]+\.tar\.(zst|gz)$/.test(file) && !c.backups.some((x) => x.name === file) ? file : `enshrouded-kiln-${controlStamp()}-import.tar.zst`;
+        const bk = { name, at: now(), reason: "import", gameBuild: null, kiln: null, bytes: 400_000_000, sha256: hex(file) };
+        c.backups.unshift(bk);
+        return { backup: { name, bytes: bk.bytes, sha256: bk.sha256, paths: ["savegame"] } };
       }
-      if (op === "host.backup_import") { c.backups.push({ name: file, at: now(), reason: "imported", gameBuild: null, kiln: null, bytes: 400_000_000, sha256: hex(file) }); return { changed: true }; }
-      return reject("op_failed", `unknown op '${op}'`);
-    }), 120);
+      return reject("op_failed", `unknown op '${op}'`, { portCode: "unknown_op" });
+    }, 120);
   },
   control_mods_add_library: (a) => {
     const id = S(a.serverId);
@@ -3900,7 +3976,7 @@ const handlers: Record<string, Handler> = {
       if (controlCut) reject("auth_failed", "signed out", { portCode: "auth_required", status: 401, upload: "signedOut" });
       c.mods = c.mods.filter((m) => m.id !== e.id);
       c.mods.push({ unit: `kiln/mods/${e.id}`, id: e.id, name: e.id, version: e.version, kind: e.kind, enabled: true, origin: "folder", changeable: true, sha256: hex(e.id), bytes: 30_000 });
-      return { changed: true, restart: true };
+      return { ok: true, action: "put", changed: true, synced: true, why: null, src: e.id, dest: `kiln/mods/${e.id}`, message: CONTROL_NEXT_START, nextStart: true };
     })), 120);
   },
   control_download: (a) => {

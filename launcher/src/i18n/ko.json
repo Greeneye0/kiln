@@ -839,6 +839,15 @@
       "graves": "무덤",
       "aPlayer": "어떤 플레이어",
       "noDeaths": "기록된 죽음이 없습니다.",
+      "showGraves": "지도에 무덤 표시",
+      "clearGraves": "무덤 지우기",
+      "clearGravesTitle": "무덤을 지울까요?",
+      "clearGravesBody": {
+        "one": "이 서버 지도에서 무덤 {count}개를 지웁니다. 게임 속 묘비는 그대로입니다. 되돌릴 수 없습니다. 웨이포인트와 나머지 기록은 남고, 새로운 죽음은 계속 표시됩니다.",
+        "other": "이 서버 지도에서 무덤 {count}개를 지웁니다. 게임 속 묘비는 그대로입니다. 되돌릴 수 없습니다. 웨이포인트와 나머지 기록은 남고, 새로운 죽음은 계속 표시됩니다."
+      },
+      "gravesCleared": "무덤을 지웠습니다",
+      "gravesClearedNone": "지운 뒤로 새 무덤이 없습니다.",
       "livingEnemies": "살아 있는 적",
       "off": "꺼짐",
       "showEnemies": "각 플레이어 주변 80 m의 적 표시 (5초마다 서버에 요청)",
@@ -3293,6 +3302,7 @@
         "heldText": "컨테이너가 재시작되어도 누군가 시작할 때까지 중지된 상태로 있습니다.",
         "game": "게임",
         "gameUp": "실행 중, 빌드 {build}, {players}명 온라인",
+        "gameUpNoCount": "실행 중, 빌드 {build}",
         "gameDown": "실행 중이 아님",
         "kiln": "Kiln",
         "image": "이미지",

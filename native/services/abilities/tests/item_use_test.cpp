@@ -76,7 +76,7 @@ static KilnResult KILN_CALL f_type_enum(const KilnType* type, uint32_t i, KilnSt
 }
 
 static KilnTypesApi g_types_api;
-static FakeType *g_item_id_field_owner, *g_state_flag, *g_trigger_enum, *g_slot_id, *g_runtime_id, *g_context;
+static FakeType *g_item_id_field_owner, *g_state_flag, *g_trigger_enum, *g_slot_id, *g_runtime_id, *g_context, *g_tag_array;
 
 // This build's shapes, as the server's reflection has them (docs/re/player-state.md, docs/re/abilities.md section 4).
 static void build_types() {
@@ -87,20 +87,26 @@ static void build_types() {
     g_types_api.type_field = &f_type_field;
     g_types_api.type_enum = &f_type_enum;
     auto* u8 = add_type("keen::uint8", KILN_TYPE_U8, 1);
+    auto* u16 = add_type("keen::uint16", KILN_TYPE_U16, 2);
     auto* u32 = add_type("keen::uint32", KILN_TYPE_U32, 4);
     auto* u64 = add_type("keen::uint64", KILN_TYPE_U64, 8);
     auto* item_id = add_type("keen::ItemId", KILN_TYPE_TYPEDEF, 4, u32);
     g_slot_id = add_type("keen::InventorySlotId", KILN_TYPE_STRUCT, 8);
     g_slot_id->fields = {{"inventoryId", u32, 0}, {"slotIndex", u8, 4}};
     auto* iii = add_type("keen::ItemInstanceInfo", KILN_TYPE_STRUCT, 20);
-    iii->fields = {{"slotId", g_slot_id, 0}, {"itemId", item_id, 8}, {"pide", u32, 12}};
+    auto* entity_id = add_type("keen::ecs::EntityId", KILN_TYPE_STRUCT, 4);
+    entity_id->fields = {{"id", u32, 0}};
+    auto* state_mask = add_type("keen::ItemStateMask", KILN_TYPE_TYPEDEF, 2, u16);
+    iii->fields = {{"slotId", g_slot_id, 0}, {"itemId", item_id, 8}, {"pide", entity_id, 12}, {"stateMask", state_mask, 0x10}};
     g_item_id_field_owner = iii;
     auto* seq_id = add_type("keen::actor::SequenceResourceId", KILN_TYPE_TYPEDEF, 4, u32);
     g_runtime_id = add_type("keen::actor::SequenceRuntimeId", KILN_TYPE_STRUCT, 24);
     g_runtime_id->fields = {{"sequenceId", seq_id, 0}, {"triggerTime", u64, 8}, {"actorEntityId", u32, 0x10}, {"callIndex", u8, 0x14}};
     auto* ctx = add_type("keen::actor::ActionSequenceTriggerContext", KILN_TYPE_STRUCT, 0x170);
+    auto* tag_entry = add_type("keen::ecs::EntityTagReferenceEntry", KILN_TYPE_STRUCT, 16);
+    g_tag_array = add_type("keen::StaticArray<keen::ecs::EntityTagReferenceEntry,8>", KILN_TYPE_STATIC_ARRAY, 128, tag_entry);
     ctx->fields = {{"sequenceRuntimeId", g_runtime_id, 0}, {"triggerType", u32, 0x18}, {"costItem", iii, 0x1C},
-                   {"usedItem", iii, 0x30}, {"usedAmmunition", iii, 0x44}};
+                   {"usedItem", iii, 0x30}, {"usedAmmunition", iii, 0x44}, {"entityTags", g_tag_array, 0xEC}};
     g_context = ctx;
     auto* ctx_td = add_type("keen::actor::TriggerContextAlias", KILN_TYPE_TYPEDEF, 0x170, ctx);
     auto* ai = add_type("keen::ecs::ActorInput", KILN_TYPE_STRUCT, 0x1C8);
@@ -180,6 +186,33 @@ static void test_resolve() {
     CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.ok() && L.ammo_slot == -1 && L.ammo_item == -1 &&
           L.cost_slot == 8 + 0x1C);
     g_context->fields = ctx_fields;
+    // kiln#339 (0.2.0-dev.33.17): the item instances' pide and stateMask, and the entity tags, each optional
+    CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why));
+    CHECK(L.used_pide == 8 + 0x30 + 12 && L.used_state == 8 + 0x30 + 0x10);
+    CHECK(L.cost_pide == 8 + 0x1C + 12 && L.cost_state == 8 + 0x1C + 0x10);
+    CHECK(L.ammo_pide == 8 + 0x44 + 12 && L.ammo_state == 8 + 0x44 + 0x10);
+    CHECK(L.tags == 8 + 0xEC && L.tag_slots == 8);
+    {
+        auto iii_fields = g_item_id_field_owner->fields;
+        g_item_id_field_owner->fields.pop_back();  // no stateMask
+        CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.ok() && L.used_state == -1 && L.used_pide == 8 + 0x30 + 12);
+        g_item_id_field_owner->fields.pop_back();  // no pide either
+        CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.ok() && L.used_pide == -1 && L.cost_pide == -1 &&
+              L.ammo_pide == -1);
+        g_item_id_field_owner->fields = iii_fields;
+        g_context->fields.pop_back();  // no entityTags
+        CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.ok() && L.tags == -1 && L.tag_slots == 0);
+        g_context->fields = ctx_fields;
+        g_tag_array->size = 120;  // not whole tags
+        CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.tags == -1);
+        g_tag_array->size = 16 * 9;  // more than the game's 8 (and past the context's end)
+        CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.tags == -1);
+        g_tag_array->size = 128;
+        g_context->fields.back().offset = 0x170 - 64;  // runs past the context's end
+        CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.tags == -1);
+        g_context->fields = ctx_fields;
+        CHECK(kab::use::resolve(&g_types_api, &L, why, sizeof why) && L.tags == 8 + 0xEC);
+    }
     CHECK(kab::use::field_path(&g_types_api, "keen::ecs::ActorInput", "triggerContext.nothing", nullptr) == -1);
     CHECK(kab::use::field_path(&g_types_api, "keen::NoSuchType", "a", nullptr) == -1);
     CHECK(kab::use::enum_value(&g_types_api, "keen::actor::StateFlag", "NoSuchFlag") == -1);
@@ -258,7 +291,10 @@ static void test_request() {
     std::memcpy(&slot, ai + 0x38, 8);
     std::memcpy(&item, ai + 0x40, 4);
     CHECK(slot == KILN_SLOT_ID(100, 2) && item == 0x1234);
-    CHECK(ai[0x37] == 0xEE && ai[0x44] == 0xEE);
+    CHECK(ai[0x37] == 0xEE && ai[0x4A] == 0xEE);  // before the slot and after the instance (since 0.2.0-dev.33.17 the
+    uint32_t pide0 = 0xFFFFFFFF;                     // pide is written too: 0 for a stack item, as the trigger cleared it)
+    std::memcpy(&pide0, ai + 0x44, 4);
+    CHECK(pide0 == 0);
     CHECK(ai[0x24] == 0xEE && ai[0x2c] == 0xEE);  // no cost item asked: costItem untouched
     // with the cost item: the same slot and item at triggerContext.costItem, the hand use's 0x36b60
     kab::use::write_used(ai, L, KILN_SLOT_ID(100, 3), 0x5678, true);
@@ -268,7 +304,44 @@ static void test_request() {
     std::memcpy(&slot, ai + 0x38, 8);
     std::memcpy(&item, ai + 0x40, 4);
     CHECK(slot == KILN_SLOT_ID(100, 3) && item == 0x5678);
-    CHECK(ai[0x23] == 0xEE && ai[0x30] == 0xEE);  // costItem.pide and what is before it untouched
+    CHECK(ai[0x23] == 0xEE);  // what is before costItem untouched
+    {
+        // kiln#339: the instance as the game copies it, pide and stateMask beside the slot and the item (cost too)
+        uint32_t pide = 0;
+        uint16_t state = 0;
+        std::memcpy(&pide, ai + 0x44, 4);
+        std::memcpy(&state, ai + 0x48, 2);
+        CHECK(pide == 0 && state == 0);  // a stack item (no entity): 0, as the trigger's clear left it
+        kab::use::write_used(ai, L, KILN_SLOT_ID(100, 3), 0x5678, true, 0x4242, 0x0105);
+        std::memcpy(&pide, ai + 0x44, 4);
+        std::memcpy(&state, ai + 0x48, 2);
+        CHECK(pide == 0x4242 && state == 0x0105);
+        std::memcpy(&pide, ai + 0x30, 4);
+        std::memcpy(&state, ai + 0x34, 2);
+        CHECK(pide == 0x4242 && state == 0x0105);  // costItem's
+        CHECK(ai[0x4A] == 0xEE && ai[0x4B] == 0xEE);  // the padding after stateMask (and the ammunition) untouched
+        kab::use::write_ammo(ai, L, KILN_SLOT_ID(100, 4), 0x9999, 0x77, 0x3);
+        std::memcpy(&pide, ai + 0x58, 4);
+        std::memcpy(&state, ai + 0x5C, 2);
+        CHECK(pide == 0x77 && state == 0x3);
+        // the tags in order into the context's entityTags, nothing past the count
+        kab::use::EntityTags t;
+        t.count = 2;
+        std::memset(t.tag[0], 0x11, 16);
+        std::memset(t.tag[1], 0x22, 16);
+        kab::use::write_tags(ai, L, t);
+        CHECK(ai[0xF4] == 0x11 && ai[0xF4 + 15] == 0x11 && ai[0x104] == 0x22 && ai[0x104 + 15] == 0x22 && ai[0x114] == 0xEE);
+        CHECK(ai[0xF3] == 0xEE);
+        Layout no_tags = L;
+        no_tags.tags = -1;
+        std::memset(t.tag[0], 0x33, 16);
+        kab::use::write_tags(ai, no_tags, t);
+        CHECK(ai[0xF4] == 0x11);  // no field: nothing written
+        t.count = 9;  // never past the field
+        for (auto& g : t.tag) std::memset(g, 0x44, 16);
+        kab::use::write_tags(ai, L, t);
+        CHECK(ai[0xF4 + 127] == 0x44 && ai[0xF4 + 128] == 0xEE);
+    }
     // abort_trigger clears the whole context, as actor_clear_input does, and nothing around it
     kab::use::abort_trigger(ai, L);
     bool cleared = true;
@@ -381,6 +454,16 @@ static KilnResult KILN_CALL f_read(KilnEntity e, KilnItemsInventory* info, KilnI
     return KILN_OK;
 }
 
+// abilities.cpp's used_item_tags (item_tags.h reads the item's data; tests/item_tags_test.cpp tests that): what it was
+// asked, and what it answers
+struct TagCall { uint32_t used, ammo, sequence; int32_t prefer; };
+static std::vector<TagCall> g_tag_calls;
+static kab::use::EntityTags g_tag_answer;
+static kab::use::EntityTags used_item_tags(uint32_t used, uint32_t ammo, uint32_t sequence, int32_t prefer) {
+    g_tag_calls.push_back({used, ammo, sequence, prefer});
+    return g_tag_answer;
+}
+
 #include "item_use_under_test.h"
 
 constexpr uint32_t kPlayer = 7, kMushroom = 0x1234, kSeq = 0xabc;
@@ -417,6 +500,8 @@ static void reset_world() {
     g_sequence_keys = {{kSeq, 1}, {0xbbb, 1}};
     g_types_here = g_items_here = true;
     g_use_state = 0;  // resolved again
+    g_tag_calls.clear();
+    g_tag_answer = kab::use::EntityTags{};
 }
 
 static KilnItemUse req(uint64_t slot = kSlot, uint32_t item = kMushroom, uint32_t seq = kSeq) {
@@ -466,6 +551,39 @@ static void test_service() {
         std::memcpy(&slot, ai + 0x24, 8);
         std::memcpy(&item, ai + 0x2c, 4);
         CHECK(slot == 0 && item == 0);
+    }
+
+    CHECK(g_tag_calls.size() == 1 && g_tag_calls[0].used == kMushroom && g_tag_calls[0].ammo == 0 &&
+          g_tag_calls[0].sequence == kSeq && g_tag_calls[0].prefer == 1 /* Primary */);
+
+    // kiln#339: a gear item (its own entity, a level in its ItemState): the whole instance and the item's entity tags
+    reset_world();
+    g_slots[2].pide = 0x4242;
+    g_slots[2].state = 0x0105;
+    g_tag_answer.count = 1;
+    std::memset(g_tag_answer.tag[0], 0x7C, 16);
+    u = req();
+    CHECK(t_item_use(&u) == KILN_OK && u.status == KILN_ITEM_USE_STARTED && g_triggers.size() == 1);
+    {
+        const uint8_t* ai = g_comps[{kActorInput, kPlayer}].data();
+        uint32_t pide;
+        uint16_t state;
+        std::memcpy(&pide, ai + 0x44, 4);
+        std::memcpy(&state, ai + 0x48, 2);
+        CHECK(pide == 0x4242 && state == 0x0105);
+        CHECK(ai[0xF4] == 0x7C && ai[0xF4 + 15] == 0x7C && ai[0x104] == 0);  // one tag, the rest as the trigger cleared it
+        std::memcpy(&pide, ai + 0x30, 4);
+        CHECK(pide == 0);  // no cost item asked: costItem stays clear
+    }
+    reset_world();
+    g_slots[2].pide = 0x4242;
+    u = req();
+    u.flags = KILN_ITEM_USE_COST_ITEM;
+    CHECK(t_item_use(&u) == KILN_OK && u.status == KILN_ITEM_USE_STARTED);
+    {
+        uint32_t pide;
+        std::memcpy(&pide, g_comps[{kActorInput, kPlayer}].data() + 0x30, 4);
+        CHECK(pide == 0x4242);  // costItem.pide too (the game's 0x379e0 copies the same instance)
     }
 
     // #118: a repair kit's use, KILN_ITEM_USE_COST_ITEM: the slot and the item as costItem too, which PayUsageCost reads
@@ -531,7 +649,7 @@ static void test_service() {
         c.setup();
         KilnItemUse r = c.r;
         const KilnResult rc = t_item_use(&r);
-        if (rc != KILN_OK || r.status != c.status || !g_triggers.empty()) {
+        if (rc != KILN_OK || r.status != c.status || !g_triggers.empty() || !g_tag_calls.empty()) {
             ++g_fail;
             std::printf("FAIL %s: rc %d status %u triggers %zu\n", c.name, rc, r.status, g_triggers.size());
         }
@@ -681,6 +799,36 @@ static void test_sequence_use() {
     read_item(villager_ai() + 8 + 0x1C, &slot, &item);
     CHECK(slot == 0 && item == 0);  // no cost item without the flag
     CHECK(g_seq_holds.empty());
+    CHECK(g_tag_calls.size() == 1 && g_tag_calls[0].used == kBow && g_tag_calls[0].ammo == kArrow &&
+          g_tag_calls[0].sequence == kShot && g_tag_calls[0].prefer == -1);
+
+    // kiln#339: the bow's own entity and state, the arrows' (a stack: none), and the tags the items' data gives
+    villager_world();
+    g_slots[0].pide = 0x5151;
+    g_slots[0].state = 0x0009;
+    g_tag_answer.count = 2;
+    std::memset(g_tag_answer.tag[0], 0x84, 16);
+    std::memset(g_tag_answer.tag[1], 0x5F, 16);
+    u = shot();
+    CHECK(t_sequence_play_used(&u) == KILN_OK && u.status == KILN_ITEM_USE_STARTED);
+    {
+        const uint8_t* ai = villager_ai();
+        uint32_t pide;
+        uint16_t state;
+        std::memcpy(&pide, ai + 8 + 0x30 + 12, 4);
+        std::memcpy(&state, ai + 8 + 0x30 + 0x10, 2);
+        CHECK(pide == 0x5151 && state == 0x0009);
+        std::memcpy(&pide, ai + 8 + 0x44 + 12, 4);
+        CHECK(pide == 0);
+        CHECK(ai[0xF4] == 0x84 && ai[0x104] == 0x5F && ai[0x114] == 0);
+    }
+    // a staff cast without ammunition: the tags are asked for the staff alone
+    villager_world();
+    u = shot(0);
+    CHECK(t_sequence_play_used(&u) == KILN_OK && u.status == KILN_ITEM_USE_STARTED);
+    CHECK(g_tag_calls.size() == 1 && g_tag_calls[0].ammo == 0);
+    // no tags derived: the context's tags stay as the trigger cleared them (as before 0.2.0-dev.33.17)
+    CHECK(villager_ai()[0xF4] == 0 && villager_ai()[0xF4 + 127] == 0);
 
     // the cost item too; no ammunition without its flag (a staff cast: only the staff)
     villager_world();
@@ -719,7 +867,7 @@ static void test_sequence_use() {
         c.setup();
         const std::vector<uint8_t> before = g_comps.count({kActorInput, kVillager}) ? g_comps[{kActorInput, kVillager}] : std::vector<uint8_t>{};
         u = shot();
-        CHECK(t_sequence_play_used(&u) == KILN_OK && u.status == c.status && g_triggers.empty());
+        CHECK(t_sequence_play_used(&u) == KILN_OK && u.status == c.status && g_triggers.empty() && g_tag_calls.empty());
         if (!before.empty()) CHECK((g_comps[{kActorInput, kVillager}] == before));
     }
     // the ammunition is not checked without its flag

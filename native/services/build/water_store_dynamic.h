@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
-// gate: binder worldState (pure policy and the testable alloc/free routing for growing the water simulation's TLSF heap)
+// gate: binder worldState (pure policy and the testable alloc/free routing for growing the water heaps: the world's and a player's display)
 // The server's water simulation lives in one fixed TLSF heap, "WaterData_Server" (190 MiB on every pinned build, made by
-// build/WaterHeapCreate; docs/re/world.md "The water store"). The World Capacity "Water" row is that heap's fill. Kiln
-// grows it with the same add-pool engine, registry and dispatch vtable as the Solid and Fog VoxelStores
-// (voxel_store_dynamic.h, store_growth.h; StoreKind::Water), with two differences this header holds:
+// build/WaterHeapCreate; docs/re/world.md "The water store"). The World Capacity "Water" row is that heap's fill. Each
+// player's game (a joined player's, and the host's own in a hosted game) keeps the water the server sends it in its own
+// fixed TLSF heap, "WaterData_Client" (40 MiB on every pinned client build, made by build/WaterDisplayCreate). Kiln grows
+// both with the same add-pool engine, registry and dispatch vtable as the Solid and Fog VoxelStores
+// (voxel_store_dynamic.h, store_growth.h; StoreKind::Water, the side telling them apart: Server for the world's heap,
+// Client for a display heap), with two differences this header holds:
 //   - The water heap is made with allocator flags 0 (no AllowNull), so the game's own answer to a full heap is a choice
 //     per call: its Fallback heap, null for a caller that passed AllowNull, or its own fatal out-of-memory error. When
 //     Kiln cannot grow, the call goes back to the game unchanged (water_alloc_impl), so a full heap behaves exactly
@@ -25,28 +28,44 @@ namespace kb::wstore_dyn {
 using vstore_dyn::kMiB;
 
 // kiln-game-value: kept: the water heap's TLSF name ("WaterData_Server", 16 bytes, S:0x8a093a / C:0x1138d7a on
-// 27410843 / 27410447). A player's game makes a separate fixed 40 MiB "WaterData_Client" display heap (C:0x1137570 on
-// 27410447, not through WaterHeapCreate) for the water chunks the server sends it; Kiln does not grow that one (see
-// client_water_full below).
+// 27410843 / 27410447).
 inline constexpr std::string_view kServerHeapName = "WaterData_Server";
 
-// kiln-game-value: kept: the game's own log lines when a player's water display memory is full (the same text on all six
-// pinned client builds; C:0x1e14740 / 0x1e14550 on 27410447, both through the game's logger). The server sends a player
-// every water chunk it holds, nearest first (docs/re/world.md "Which water a player is sent"), so a server whose water
-// heap grew can send more than that fixed heap holds: the player's game then skips those chunks and that water does not
-// show for that player. The server's water is not touched.
+// kiln-game-value: kept: a player's water display heap's TLSF name ("WaterData_Client", 16 bytes, C:0x1e14518 on
+// 27410447). build/WaterDisplayCreate (C:0x1137570 on 27410447) makes it when the game connects to a world, hosting or
+// not: the display object's own TlsfAllocator at +0, build/water.display_size (40 MiB on all six pinned client builds),
+// allocator flags 0, with the game's 6 MiB buffer for water messages and its message queue carved out of it. The server
+// sends a player every water chunk it holds, nearest first (docs/re/world.md "Which water a player is sent"), so a server
+// whose water heap grew can send more than 40 MiB holds. Without growth a full display heap answers per call (docs/re/world.md
+// "A player's water display memory"): a flowing chunk's columns (its bulk) and the chunk map's growth ask with AllowNull,
+// get null, and the game drops that chunk with its own line (that water does not show); the small fixed-size chunk records
+// ask with flags 8 (zero-fill, no AllowNull) and take the game's Fallback heap, then its fatal out-of-memory error.
+// Since 0.2.0-dev.33.17 Kiln grows it as it grows the world's.
+inline constexpr std::string_view kDisplayHeapName = "WaterData_Client";
+
+// kiln-game-value: kept: the game's own log lines when a player's water display memory or its message buffer is full (the
+// same text on all six pinned client builds, through the game's logger; C: addresses on 27410447). A full display heap
+// reaches two "[client][water]" lines, both on AllowNull calls: a flowing chunk's columns (0x1e14610) and the chunk map's
+// growth (0x1e14670). The flowing chunk's record line (0x1e145b0, matched by the same prefix) and "Failed to allocate new
+// Client Chunk" (0x1e14740) sit on the null branches of flags-8 calls: kept in case a game update adds AllowNull there.
+// The message line is 0x1e14550.
 inline constexpr std::string_view kClientChunkFullLine = "[Client][Water] Failed to allocate new Client Chunk";
+inline constexpr std::string_view kClientFlowChunkFullLine = "[client][water] Cannot allocate WaterflowChunk";
+inline constexpr std::string_view kClientChunkMapFullLine = "[client][water] Cannot insert WaterflowChunk into Map";
 inline constexpr std::string_view kClientMessageFullLine = "[Client][Water] Declined Message. Message data allocator is full";
 
 enum class ClientWaterFull : uint8_t {
     None = 0,
-    Chunk = 1,    // the 40 MiB display heap refused a new chunk
-    Message = 2,  // the message buffer carved out of it refused a chunk message
+    Chunk = 1,    // the display heap refused water: a chunk, its columns, or the chunk map's growth
+    Message = 2,  // the fixed 6 MiB buffer for water messages waiting to be applied (carved out of it) refused one
 };
 
-// Which of the two lines a game log line is (kiln.log's one-time client warning).
+// Which of the game's lines a game log line is (kiln.log's one-time client warning).
 inline ClientWaterFull client_water_full(std::string_view line) noexcept {
-    if (line.find(kClientChunkFullLine) != std::string_view::npos) return ClientWaterFull::Chunk;
+    if (line.find(kClientFlowChunkFullLine) != std::string_view::npos ||
+        line.find(kClientChunkMapFullLine) != std::string_view::npos ||
+        line.find(kClientChunkFullLine) != std::string_view::npos)
+        return ClientWaterFull::Chunk;
     if (line.find(kClientMessageFullLine) != std::string_view::npos) return ClientWaterFull::Message;
     return ClientWaterFull::None;
 }
@@ -82,10 +101,60 @@ inline vstore_dyn::Config engine_config(const WaterConfig& w) noexcept {
     return c;
 }
 
+// The engine's Config for a player's display heap: the same switch ("waterStoreDynamic"), the same steps and OS headroom
+// guard, and no cap. The display holds what the server sends: a cap there would only bring back the game's own answer to
+// a full heap (its Fallback heap, then its out-of-memory error). "waterStoreMaxMiB" caps the world's heap, which is what
+// the server sends from.
+inline vstore_dyn::Config display_engine_config(const WaterConfig& w) noexcept {
+    vstore_dyn::Config c{};
+    c.enabled = w.enabled;
+    c.max_bytes = 0;
+    return c;
+}
+
 // Is this TLSF the water simulation's own heap? Its primary is the stock size the create call passed (build/water.heap_size)
 // and its name is "WaterData_Server". Anything else (the client's display heap, a changed game) is left alone.
 inline bool is_server_water_heap(uint64_t primary_size, uint64_t stock_size, std::string_view name) noexcept {
     return stock_size != 0 && primary_size == stock_size && name == kServerHeapName;
+}
+
+// Is this TLSF a player's water display heap? Its primary is build/water.display_size and its name "WaterData_Client".
+inline bool is_display_water_heap(uint64_t primary_size, uint64_t stock_size, std::string_view name) noexcept {
+    return stock_size != 0 && primary_size == stock_size && name == kDisplayHeapName;
+}
+
+// ---- a player's display heap: when kiln.log says the game's "full" line once ----
+
+// The display growth's state in this game (set at install, then by each attach).
+enum class DisplayGrowth : uint8_t {
+    On = 0,           // the last display heap was attached: Kiln grows it
+    OffByConfig = 1,  // "waterStoreDynamic": false
+    Unmapped = 2,     // this game build: build.water_display_dynamic, its size or its gate function did not resolve
+    Unavailable = 3,  // the shared registry, the hook or the last attach failed (its own line said why)
+};
+
+// What kiln.log says once when the game logs one of its lines (or nothing). A chunk line (ClientWaterFull::Chunk) comes only
+// when the display heap gave a null, so with growth on it means Kiln could not grow it; the message buffer is a fixed 6 MiB
+// block inside the heap that Kiln never grows. Either way the line is said only where growth did not help.
+enum class DisplayNote : uint8_t {
+    None = 0,
+    GrowthOff = 1,       // the chunk line, growth off by kiln/config/build.json
+    Unmapped = 2,        // the chunk line on a game build Kiln cannot grow it on
+    ReserveReached = 3,  // the chunk line after Kiln stopped at the OS free-memory reserve
+    CouldNotGrow = 4,    // the chunk line, growth on but this heap could not be grown (attach or pool failure)
+    MessageBuffer = 5,   // the message line: the game's fixed buffer for water messages was full
+};
+
+inline DisplayNote display_full_note(ClientWaterFull what, DisplayGrowth growth, bool reserve_reached) noexcept {
+    switch (what) {
+        case ClientWaterFull::None: return DisplayNote::None;
+        case ClientWaterFull::Message: return DisplayNote::MessageBuffer;
+        case ClientWaterFull::Chunk: break;
+    }
+    if (growth == DisplayGrowth::OffByConfig) return DisplayNote::GrowthOff;
+    if (growth == DisplayGrowth::Unmapped) return DisplayNote::Unmapped;
+    if (growth == DisplayGrowth::On && reserve_reached) return DisplayNote::ReserveReached;
+    return DisplayNote::CouldNotGrow;
 }
 
 // The game's Water fraction (build/WaterUsedBudget): (used(heap) - capacity(sub)) / (capacity(heap) - capacity(sub)), the

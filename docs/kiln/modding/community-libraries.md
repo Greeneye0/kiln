@@ -138,8 +138,9 @@ for updating that mapping when the game changes.
 
 ### Package the provider
 
-Only a provider using an adapter needs the `Hooks` service. For `Attach`, declare
-`"advanced": true` in the [manifest](../../../managed/tests/LibraryFixtures/OrchardEngine/kiln.mod.json).
+A provider that uses `Attach` or `Create` needs the `Hooks` service. Consumers that use only
+the typed contract can leave it out. Omit `advanced` and `native` in new manifests.
+Enable `AllowUnsafeBlocks` for the classes generated from your sigdb files.
 In the [provider project](../../../managed/tests/LibraryFixtures/OrchardEngine/OrchardEngine.csproj),
 request the service and copy the mapping into the mod folder. For a server provider, put these
 elements inside `<Project>`.
@@ -147,6 +148,7 @@ elements inside `<Project>`.
 ```xml
 <PropertyGroup>
   <KilnServices>Hooks</KilnServices>
+  <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 </PropertyGroup>
 <ItemGroup>
   <None Update="sigdb/server.json" CopyToOutputDirectory="PreserveNewest" />

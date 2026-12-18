@@ -641,7 +641,7 @@ inline CallResult<void*> invoke_for_test(void* out16, void* knowledge, void* que
 namespace quests::localQueryEval {
 
 inline constexpr const char* kId = "quests.localQueryEval";
-inline constexpr uint32_t kStableId = 0x00360272u;
+inline constexpr uint32_t kStableId = 0x00360273u;
 inline constexpr const char* kSymbol = "quests/LocalQueryEval";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;
@@ -712,7 +712,7 @@ inline CallResult<void*> invoke_for_test(void* out16, void* knowledge, void* que
 namespace quests::localKnowledgeVersion {
 
 inline constexpr const char* kId = "quests.localKnowledgeVersion";
-inline constexpr uint32_t kStableId = 0x00360273u;
+inline constexpr uint32_t kStableId = 0x00360274u;
 inline constexpr const char* kSymbol = "quests/LocalKnowledgeVersion";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_CLIENT_MAIN;

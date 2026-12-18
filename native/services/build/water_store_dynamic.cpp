@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder worldState (kiln.build's growth of the water simulation's fixed 190 MiB TLSF heap, and its lab debug commands)
+// gate: binder worldState (kiln.build's growth of the water heaps: the world's 190 MiB and a player's 40 MiB display; lab debug commands)
 // The World Capacity "Water" row is the fill of one TLSF heap, "WaterData_Server" (190 MiB on every pinned build), which
 // the server's water simulation lives in (docs/re/world.md "The water store"). Above 0.9 the game trims its water
 // chunks; at the end it fails water adds, base water saves and loads, then takes its Fallback heap or its fatal
@@ -12,8 +12,16 @@
 //   - The registry's TlsfAllocator::destroy hooks release the pools and put the game's vtable back.
 //   - The WaterUsedBudget After-hook answers the fill over the room the heap can still reach, so the meter and the
 //     game's own trim above 0.9 follow the grown heap.
-//   - On a player's game (hosting or not), one kiln.log line when the game says its own fixed 40 MiB water display
-//     heap is full: Kiln does not grow that heap, and a grown server can send a player more water than it holds.
+//   - A player's own water display heap ("WaterData_Client", 40 MiB on every pinned client build) grows the same way:
+//     the WaterDisplayCreate After-hook attaches it (StoreSide::Client, the same steps and OS headroom guard, no cap) on
+//     a joined player's game and on the host's own game in a hosted world. The server sends each player all of its
+//     water, so a grown server can send more than 40 MiB holds. The game's own answer to a full display heap: it drops
+//     the chunks whose columns do not fit (that water does not show), puts the small chunk records in its Fallback heap,
+//     and stops with its fatal out-of-memory error when that is full too (docs/re/world.md "A player's water display
+//     memory").
+//   - kiln.log says once, in plain words, when growth could not help a player's display (growth off, the free-memory
+//     reserve reached, a game build Kiln cannot grow it on) or the game's own fixed 6 MiB buffer for water messages was
+//     full (Kiln never grows that one).
 // Lock order as the registry's: g_reg_mu -> slot.grow_mu -> [self + tlsf.spinlock].
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -56,6 +64,13 @@ WaterConfig g_wcfg{};
 Config g_cfg{};
 std::atomic<bool> g_active{false};
 
+// A player's display heap (the client exe only; written in plugin main before the hook is subscribed).
+Config g_dcfg{};             // display_engine_config: waterStoreDynamic, no cap
+uint64_t g_display_size = 0;  // build/water.display_size (40 MiB on every pinned client build)
+std::atomic<bool> g_display_active{false};
+std::atomic<DisplayGrowth> g_display_growth{DisplayGrowth::Unavailable};
+std::atomic<bool> g_display_reserve{false};  // a display heap's growth stopped at the OS free-memory reserve
+
 const Offsets& off() noexcept { return store_growth_offsets(); }
 
 // Per slot, beside the engine's state: what the logs and the debug channel need.
@@ -73,11 +88,34 @@ KilnHandle g_tick = 0;
 
 SlotNotes& notes_of(const InstanceSlot& st) noexcept { return g_notes[store_growth_index(st)]; }
 
+// A player's display heap (StoreSide::Client) rather than the world's (StoreSide::Server).
+bool is_display(const InstanceSlot& st) noexcept { return st.side.load(std::memory_order_acquire) == StoreSide::Client; }
+const char* prefix_of(const InstanceSlot& st) noexcept { return is_display(st) ? "water display" : "water store"; }
+
 // The heap is the world's: a dedicated server's, or the game client's that hosts the world (the exe's identity, known
 // from the start, unlike the session state while a world is still being made).
 const char* host_label() noexcept {
     if (!g_api || !g_api->side) return "unknown host";
     return g_api->side() == KILN_SIDE_SERVER ? "dedicated" : "hosted";
+}
+
+// A display heap's game: "hosting" when this process also runs the world (its world heap is open here, or the session
+// says so; a hosted world makes its heap before its host's own game connects), else "joined".
+const char* display_label() noexcept {
+    for (size_t i = 0; i < kMaxTrackedInstances; ++i) {
+        InstanceSlot& slot = store_growth_slot(i);
+        SlotPin pin;
+        void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
+        if (pin.acquire(slot, alloc) && slot.kind == StoreKind::Water &&
+            slot.side.load(std::memory_order_acquire) == StoreSide::Server)
+            return "hosting";
+    }
+    if (g_api && g_api->size >= offsetof(KilnApi, session) + sizeof(g_api->session) && g_api->session) {
+        KilnSessionInfo s{};
+        s.size = sizeof s;
+        if (g_api->session(&s) == KILN_OK && s.state == KILN_SESSION_HOST) return "hosting";
+    }
+    return "joined";
 }
 
 const char* deny_text(const ExpandOutcome& r) noexcept {
@@ -90,6 +128,48 @@ const char* deny_text(const ExpandOutcome& r) noexcept {
         case PoolDeny::FrozenOrDestroying: return "heap frozen or closing";
         default: return "the call still failed after growing";
     }
+}
+
+// ---- a player's display: the plain lines, once until the game restarts ----
+// Said only where Kiln's growth did not help (display_full_note): growth off, an unmapped game build, the free-memory
+// reserve, a heap Kiln could not grow, or the game's own fixed 6 MiB message buffer (never grown).
+std::atomic<bool> g_display_full_said{false};
+std::atomic<bool> g_message_full_said{false};
+
+void say_display_note(DisplayNote note, const char* detail = nullptr) noexcept {
+    if (note == DisplayNote::None) return;
+    if (note == DisplayNote::MessageBuffer) {
+        if (g_message_full_said.exchange(true, std::memory_order_acq_rel)) return;
+        KB_W("water display: this game skipped some water updates from the server: the game's own 6 MiB buffer for them "
+             "was full (its line \"Declined Message. Message data allocator is full\"). Kiln does not grow that buffer, so "
+             "some water may not show here until it changes or you rejoin (said once until the game restarts)");
+        return;
+    }
+    if (g_display_full_said.exchange(true, std::memory_order_acq_rel)) return;
+    const char* why = "Kiln could not grow it";
+    const char* advice = "The server's owner can cap the server's water with \"waterStoreMaxMiB\" in kiln/config/build.json.";
+    switch (note) {
+        case DisplayNote::GrowthOff:
+            why = "Kiln's growth of it is off (\"waterStoreDynamic\": false in kiln/config/build.json)";
+            advice = "Set \"waterStoreDynamic\" back to true, or ask the server's owner to cap the server's water with "
+                     "\"waterStoreMaxMiB\".";
+            break;
+        case DisplayNote::Unmapped:
+            why = "Kiln cannot grow it on this game build";
+            advice = "Update Kiln, or ask the server's owner to cap the server's water with \"waterStoreMaxMiB\".";
+            break;
+        case DisplayNote::ReserveReached:
+            why = "Kiln stopped growing it to keep this PC's free-memory reserve";
+            advice = "Closing other programs gives it room; the server's owner can also cap the server's water with "
+                     "\"waterStoreMaxMiB\".";
+            break;
+        default:
+            break;
+    }
+    KB_W("water display: this game's water display memory is full and %s%s%s%s. The game now answers as it does without "
+         "Kiln: some water may not show here, the game keeps small pieces in its own spare memory, and if that spare memory "
+         "runs out too the game stops with an out-of-memory error. %s (said once until the game restarts)",
+         why, detail ? " (" : "", detail ? detail : "", detail ? ")" : "", advice);
 }
 
 // The engine's Ops for the water heap: the registry's, plus the line before the game answers a call Kiln could not
@@ -106,17 +186,24 @@ struct WaterOps {
     void cannot_grow(InstanceSlot& st, const ExpandOutcome& r, size_t size) noexcept {
         notes_of(st).game_answers.fetch_add(1, std::memory_order_relaxed);
         if (size == 0 || r.deny == PoolDeny::FrozenOrDestroying) return;
+        const bool display = is_display(st);
+        if (display && r.deny == PoolDeny::OsHeadroomExhausted) g_display_reserve.store(true, std::memory_order_release);
         {
             std::lock_guard<std::mutex> lock(st.grow_mu);
             const uint64_t now = GetTickCount64();
             if (st.last_exhausted_log_ms != 0 && (now - st.last_exhausted_log_ms) < kCannotGrowLogIntervalMs) return;
             st.last_exhausted_log_ms = now;
         }
-        KB_W("water store: full and Kiln could not grow it (%s; request %zu B, %u pool(s) added, %llu MiB added, osAvail "
-             "%llu MiB); the game answers as without Kiln (its Fallback heap, no water, or its out-of-memory error)",
-             deny_text(r), size, st.extra_pool_count.load(std::memory_order_relaxed),
+        KB_W("%s: full and Kiln could not grow it (%s; request %zu B, %u pool(s) added, %llu MiB added, osAvail "
+             "%llu MiB); the game answers as without Kiln (%s)",
+             prefix_of(st), deny_text(r), size, st.extra_pool_count.load(std::memory_order_relaxed),
              static_cast<unsigned long long>(st.extra_pool_bytes.load(std::memory_order_relaxed) >> 20),
-             static_cast<unsigned long long>(r.os_avail_phys >> 20));
+             static_cast<unsigned long long>(r.os_avail_phys >> 20),
+             display ? "that water not shown, or its Fallback heap, then its out-of-memory error"
+                     : "its Fallback heap, no water, or its out-of-memory error");
+        if (display)
+            say_display_note(r.deny == PoolDeny::OsHeadroomExhausted ? DisplayNote::ReserveReached : DisplayNote::CouldNotGrow,
+                             r.deny == PoolDeny::OsHeadroomExhausted ? nullptr : deny_text(r));
     }
 };
 
@@ -192,6 +279,47 @@ void on_water_heap_create_after(gf::build::waterHeapCreate::AfterEvent& ev) {
     KB_W("water store: not growing this world's water (%s)", why ? why : "unknown");
 }
 
+// ---- WaterDisplayCreate (After): attach a player's display heap (a joined player's game, or the host's own) ----
+// The game's object holds its TlsfAllocator at +0 (C:0x1137570 on 27410447); its teardown ends in
+// TlsfAllocator::destroy, where the registry releases the pools and puts the game's vtable back.
+void on_water_display_create_after(gf::build::waterDisplayCreate::AfterEvent& ev) {
+    if (!g_display_active.load(std::memory_order_acquire) || ev.unwinding() || ev.cancelled()) return;
+    void* alloc = ev.result();
+    if (!alloc) return;
+    uint64_t primary_size = 0;
+    (void)seh_copy(&primary_size, static_cast<const uint8_t*>(alloc) + off().tlsf_primary_size, sizeof(primary_size));
+    const HeapName name = heap_name(alloc);
+    if (!is_display_water_heap(primary_size, g_display_size, name.view())) {
+        KB_W("water display: not growing this game's water display memory (heap \"%s\" of %llu MiB, expected \"%.*s\" of "
+             "%llu MiB)",
+             name.text, static_cast<unsigned long long>(primary_size >> 20), static_cast<int>(kDisplayHeapName.size()),
+             kDisplayHeapName.data(), static_cast<unsigned long long>(g_display_size >> 20));
+        g_display_growth.store(DisplayGrowth::Unavailable, std::memory_order_release);
+        return;
+    }
+    const char* why = nullptr;
+    switch (store_growth_attach(alloc, alloc, StoreKind::Water, StoreSide::Client, g_display_size)) {
+        case StoreAttach::Attached: {
+            // Info the first time in a run; each later connect at debug (a joined player reconnects often).
+            static std::atomic<bool> said{false};
+            const int level = said.exchange(true, std::memory_order_acq_rel) ? KILN_LOG_DEBUG : KILN_LOG_INFO;
+            logf(level, "water display: Kiln grows this game's water display memory when it fills (%s, stock %llu MiB)",
+                 display_label(), static_cast<unsigned long long>(g_display_size >> 20));
+            g_display_growth.store(DisplayGrowth::On, std::memory_order_release);
+            return;
+        }
+        case StoreAttach::Tracked:
+            return;
+        case StoreAttach::BadState: why = "unexpected heap state"; break;
+        case StoreAttach::BadVtable: why = "its allocator's vtable is not the expected 5 slots"; break;
+        case StoreAttach::VtableMismatch: why = "another allocator vtable than the grown stores'"; break;
+        case StoreAttach::Full: why = "the registry of grown heaps is full"; break;
+        case StoreAttach::WriteFailed: why = "could not set its allocator"; break;
+    }
+    g_display_growth.store(DisplayGrowth::Unavailable, std::memory_order_release);
+    KB_W("water display: not growing this game's water display memory (%s)", why ? why : "unknown");
+}
+
 // ---- WaterUsedBudget (After): the meter and the game's own trim follow the grown heap ----
 void on_water_used_budget_after(gf::build::waterUsedBudget::AfterEvent& ev) {
     if (ev.unwinding() || ev.cancelled() || !ev.simulation) return;
@@ -200,7 +328,7 @@ void on_water_used_budget_after(gf::build::waterUsedBudget::AfterEvent& ev) {
         return;
     SlotPin pin;
     InstanceSlot* st = store_growth_pin(alloc, pin);
-    if (!st || st->kind != StoreKind::Water) return;
+    if (!st || st->kind != StoreKind::Water || is_display(*st)) return;
     const AllocatorStatsSnapshot stats = snapshot_stats(alloc, off(), &store_growth_yield);
     const OsMemBudget os = store_growth_os_budget(kMeterBudgetCacheMs);
     const float ratio = water_meter_ratio(stats.used_bytes, stats.total_capacity_bytes, sub_capacity(ev.simulation),
@@ -220,7 +348,7 @@ void KILN_CALL on_tick(const KilnTickInfo* tick, void*) {
         InstanceSlot& slot = store_growth_slot(i);
         SlotPin pin;
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
-        if (!pin.acquire(slot, alloc) || slot.kind != StoreKind::Water) continue;
+        if (!pin.acquire(slot, alloc) || slot.kind != StoreKind::Water || is_display(slot)) continue;
         SlotNotes& notes = g_notes[i];
         void* sim = notes.sim.load(std::memory_order_acquire);
         if (notes.load_logged.load(std::memory_order_relaxed) || !sim || !world_running()) continue;
@@ -274,29 +402,26 @@ bool resolve_water_offsets() noexcept {
     return ok && g_woff.valid();
 }
 
-// ---- a player's own water display memory (the game's fixed 40 MiB "WaterData_Client"; Kiln does not grow it) ----
-// The game logs a line for each water chunk its full display heap refuses; kiln.log says once (until the game
-// restarts) what that means. Kiln's log thread (the game's log mirror), on the game client only: a dedicated server has
-// no display heap.
-std::atomic<bool> g_client_full_said{false};
+// ---- a player's own water display memory: the game's lines Kiln's growth could not prevent ----
+// The game logs a line when its display heap gives a null (a flowing chunk's columns or the chunk map's growth, both
+// AllowNull: the game drops that chunk) and when its fixed 6 MiB message buffer is full. kiln.log says once (until the
+// game restarts) what that means for this game's state (display_full_note). Kiln's log thread (the game's log mirror), on
+// the game client only: a dedicated server has no display heap.
 KilnHandle g_client_log = 0;
 
 void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
-    if (g_client_full_said.load(std::memory_order_relaxed) || !text.ptr) return;
+    if (!text.ptr || (g_display_full_said.load(std::memory_order_relaxed) && g_message_full_said.load(std::memory_order_relaxed)))
+        return;
     const ClientWaterFull what = client_water_full(std::string_view(text.ptr, text.len));
-    if (what == ClientWaterFull::None || g_client_full_said.exchange(true, std::memory_order_acq_rel)) return;
-    KB_W("water store: this game's own water display memory is full (the game's fixed 40 MiB \"WaterData_Client\" %s); "
-         "some of the server's water does not show here until the game frees room, and the server's water is not "
-         "touched. If it keeps happening, the server's water may have grown past what players' games can show: the "
-         "server's owner can cap it with \"waterStoreMaxMiB\" in kiln/config/build.json (said once until the game "
-         "restarts)",
-         what == ClientWaterFull::Chunk ? "refused a new water chunk" : "refused a water chunk message");
+    if (what == ClientWaterFull::None) return;
+    say_display_note(display_full_note(what, g_display_growth.load(std::memory_order_acquire),
+                                       g_display_reserve.load(std::memory_order_acquire)));
 }
 
 void client_watch_install() noexcept {
     if (!g_api || !g_api->side || g_api->side() == KILN_SIDE_SERVER || !g_api->subscribe_log) return;
     if (g_api->subscribe_log(g_owner, &on_game_log, nullptr, &g_client_log) != KILN_OK)
-        KB_I("water store: the game's log is not readable here, so a full water display memory is not reported");
+        KB_I("water display: the game's log is not readable here, so a full water display memory is not reported");
 }
 
 // ---- lab debug channel (debug.cpp) ----
@@ -319,31 +444,51 @@ struct Ballast {
 };
 Ballast g_ballast;  // tick thread only
 
-// The first open water heap, pinned. Each slot is looked at under a pin of its own: a SlotPin holds one slot, so a
-// Solid or Fog slot pinned on the way must not keep the caller's (it would refuse every later slot).
+// The first open world water heap, pinned (never a player's display heap). Each slot is looked at under a pin of its
+// own: a SlotPin holds one slot, so a Solid, Fog or display slot pinned on the way must not keep the caller's (it would
+// refuse every later slot).
 InstanceSlot* pin_water(SlotPin& pin) noexcept {
+    auto world_water = [](const InstanceSlot& slot) noexcept { return slot.kind == StoreKind::Water && !is_display(slot); };
     for (size_t i = 0; i < kMaxTrackedInstances; ++i) {
         InstanceSlot& slot = store_growth_slot(i);
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
         bool water = false;
         {
             SlotPin probe;
-            water = probe.acquire(slot, alloc) && slot.kind == StoreKind::Water;
+            water = probe.acquire(slot, alloc) && world_water(slot);
         }
-        if (water && pin.acquire(slot, alloc)) return slot.kind == StoreKind::Water ? &slot : nullptr;
+        if (water && pin.acquire(slot, alloc)) return world_water(slot) ? &slot : nullptr;
     }
     return nullptr;
 }
 
 void debug_store() {
-    KB_I("build debug: water store %s, cap %llu MiB, %s", g_active.load() ? "growth on" : "growth off",
-         static_cast<unsigned long long>(g_cfg.max_bytes >> 20), host_label());
+    static constexpr const char* kGrowth[] = {"growth on", "growth off by config", "growth off (unmapped build)",
+                                              "growth unavailable"};
+    KB_I("build debug: water store %s, cap %llu MiB, %s; water display %s%s", g_active.load() ? "growth on" : "growth off",
+         static_cast<unsigned long long>(g_cfg.max_bytes >> 20), host_label(),
+         g_api && g_api->side && g_api->side() == KILN_SIDE_SERVER
+             ? "none (dedicated)"
+             : kGrowth[std::min<size_t>(static_cast<size_t>(g_display_growth.load()), 3)],
+         g_display_reserve.load() ? ", reserve reached" : "");
     for (size_t i = 0; i < kMaxTrackedInstances; ++i) {
         InstanceSlot& slot = store_growth_slot(i);
         SlotPin pin;
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
         if (!pin.acquire(slot, alloc) || slot.kind != StoreKind::Water) continue;
         const SlotNotes& notes = g_notes[i];
+        if (is_display(slot)) {
+            const AllocatorStatsSnapshot s = snapshot_stats(alloc, off(), &store_growth_yield);
+            KB_I("build debug: water display heap %p (%s) used %llu KiB of %llu KiB (stock %llu KiB), live %u, pools %u "
+                 "(+%u Kiln, %llu MiB), fallback %llu KiB in %u, game answers %u",
+                 alloc, display_label(), static_cast<unsigned long long>(s.used_bytes >> 10),
+                 static_cast<unsigned long long>(s.total_capacity_bytes >> 10),
+                 static_cast<unsigned long long>(slot.primary_size >> 10), s.live_alloc_count, s.pool_count,
+                 slot.extra_pool_count.load(), static_cast<unsigned long long>(slot.extra_pool_bytes.load() >> 20),
+                 static_cast<unsigned long long>(s.fallback_used_bytes >> 10), s.fallback_live_count,
+                 notes.game_answers.load());
+            continue;
+        }
         const AllocatorStatsSnapshot s = snapshot_stats(alloc, off(), &store_growth_yield);
         void* sim = notes.sim.load(std::memory_order_acquire);
         const uint64_t sub = sub_capacity(sim);
@@ -442,11 +587,12 @@ void debug_fill(double x, double y, double z, uint32_t units, double radius, int
 // ---- the shared vtable's Water slots (store_growth.h) ----
 void* water_store_alloc(InstanceSlot& st, void* self, size_t size, size_t align, uint8_t flags, uint8_t tag) noexcept {
     WaterOps ops{};
-    const WaterAllocOutcome r = water_alloc_impl(st, self, size, align, flags, tag, off(), g_cfg, ops);
+    const bool display = is_display(st);
+    const WaterAllocOutcome r = water_alloc_impl(st, self, size, align, flags, tag, off(), display ? g_dcfg : g_cfg, ops);
     if (r.engine.expanded) {
         const AllocatorStatsSnapshot stats = snapshot_stats(self, off(), &store_growth_yield);
-        KB_I("water store: grew (%s, %u pool(s) added, +%llu MiB, capacity %llu MiB, used %llu MiB, osAvail %llu MiB)",
-             host_label(), st.extra_pool_count.load(std::memory_order_relaxed),
+        KB_I("%s: grew (%s, %u pool(s) added, +%llu MiB, capacity %llu MiB, used %llu MiB, osAvail %llu MiB)",
+             prefix_of(st), display ? display_label() : host_label(), st.extra_pool_count.load(std::memory_order_relaxed),
              static_cast<unsigned long long>(r.engine.added_bytes >> 20),
              static_cast<unsigned long long>(stats.total_capacity_bytes >> 20),
              static_cast<unsigned long long>(stats.used_bytes >> 20),
@@ -459,8 +605,14 @@ void* water_store_alloc(InstanceSlot& st, void* self, size_t size, size_t align,
         const bool fallback = route_free(reinterpret_cast<uintptr_t>(r.ptr), st.primary_base, st.primary_size,
                                          st.extra_pools_head) == FreeRoute::Game;
         release_tlsf_spinlock(word);
-        if (fallback && !notes_of(st).fallback_warned.exchange(true, std::memory_order_acq_rel))
-            KB_W("water store: the game's Fallback heap holds water memory now (request %zu B)", size);
+        if (fallback && !notes_of(st).fallback_warned.exchange(true, std::memory_order_acq_rel)) {
+            if (display)
+                KB_W("water display: the game's Fallback heap holds water display memory now (request %zu B); when that "
+                     "fills too, the game stops with its out-of-memory error",
+                     size);
+            else
+                KB_W("water store: the game's Fallback heap holds water memory now (request %zu B)", size);
+        }
     }
     return r.ptr;
 }
@@ -482,6 +634,14 @@ uint32_t water_store_closing(size_t index) noexcept {
 }
 
 void water_store_closed(const DestroyOutcome& out, uint32_t game_answers) noexcept {
+    if (out.side == StoreSide::Client) {
+        // A player's display heap closes on every disconnect: said at info only when Kiln had grown it.
+        logf(out.released_pools || game_answers ? KILN_LOG_INFO : KILN_LOG_DEBUG,
+             "water display: closed, released %zu pool(s) (%llu MiB)%s", out.released_pools,
+             static_cast<unsigned long long>(out.released_bytes >> 20),
+             game_answers ? "; the game answered some calls itself (Kiln could not grow)" : "");
+        return;
+    }
     KB_I("water store: world closed, released %zu pool(s) (%llu MiB)%s", out.released_pools,
          static_cast<unsigned long long>(out.released_bytes >> 20),
          game_answers ? "; the game answered some calls itself (Kiln could not grow)" : "");
@@ -506,71 +666,139 @@ bool water_store_debug(const std::string& cmd, std::istringstream& in) {
     return true;
 }
 
+namespace {
+
+// The world's water heap (a dedicated server's, or the client's that hosts the world).
+void world_install(const RawWaterConfig& raw) {
+    if (!raw.enabled) {
+        KB_I("water store: growth off by kiln/config/build.json (waterStoreDynamic)");
+        return;
+    }
+    if (!g_api || !g_api->feature || !g_api->feature(kstr("build.water_store_dynamic"))) {
+        KB_W("water store: growth off (sigdb feature build.water_store_dynamic unavailable)");
+        return;
+    }
+    if (!resolve_water_offsets()) {
+        KB_W("water store: growth off (sigdb water offsets missing)");
+        return;
+    }
+    // The registry's TlsfAllocator offsets and destroy hooks (shared with the Solid and Fog stores' growth).
+    const char* why = nullptr;
+    if (!store_growth_install(&why)) {
+        KB_W("water store: growth off (%s)", why ? why : "grown heaps unavailable");
+        return;
+    }
+    g_wcfg = normalize_water_config(true, raw.max_mib, static_cast<uint64_t>(g_woff.heap_size));
+    g_cfg = engine_config(g_wcfg);
+    if (!gf::build::waterHeapCreate::is_resolved() || !gf::build::waterUsedBudget::is_resolved()) {
+        KB_W("water store: growth off (a gate function is unresolved)");
+        return;
+    }
+    auto sub_create = gf::build::waterHeapCreate::after(
+        g_owner,
+        [](gf::build::waterHeapCreate::AfterEvent& ev) {
+            try {
+                on_water_heap_create_after(ev);
+            } catch (...) {
+            }
+        },
+        0, 0, "build/WaterHeapCreate");
+    if (!sub_create) {
+        KB_W("water store: growth off (could not hook build/WaterHeapCreate)");
+        return;
+    }
+    auto sub_budget = gf::build::waterUsedBudget::after(
+        g_owner,
+        [](gf::build::waterUsedBudget::AfterEvent& ev) {
+            try {
+                on_water_used_budget_after(ev);
+            } catch (...) {
+            }
+        },
+        0, 0, "build/WaterUsedBudget");
+    if (!sub_budget) {
+        KB_W("water store: growth off (could not hook build/WaterUsedBudget)");
+        return;
+    }
+    (void)sub_create.detach();
+    (void)sub_budget.detach();
+    if (g_api->subscribe_tick) (void)g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_tick, nullptr, &g_tick);
+    g_active.store(true, std::memory_order_release);
+    if (g_cfg.max_bytes == 0)
+        KB_I("water store: growth on (uncapped; OS headroom guard active)");
+    else
+        KB_I("water store: growth on (cap %llu MiB)", static_cast<unsigned long long>(g_cfg.max_bytes >> 20));
+}
+
+// A player's water display heap: the game client only (joined, or hosting: the host's own game has one too). The same
+// switch as the world's heap; "waterStoreMaxMiB" does not apply (display_engine_config).
+void display_install(const RawWaterConfig& raw) {
+    if (!g_api || !g_api->side || g_api->side() == KILN_SIDE_SERVER) return;  // a dedicated server shows no water
+    if (!raw.enabled) {
+        g_display_growth.store(DisplayGrowth::OffByConfig, std::memory_order_release);
+        KB_I("water display: growth off by kiln/config/build.json (waterStoreDynamic)");
+        return;
+    }
+    int64_t size = 0;
+    if (!g_api->feature || !g_api->feature(kstr("build.water_display_dynamic")) || !g_api->constant ||
+        g_api->constant(kstr("build/water.display_size"), &size) != KILN_OK || size <= 0 ||
+        !gf::build::waterDisplayCreate::is_resolved()) {
+        g_display_growth.store(DisplayGrowth::Unmapped, std::memory_order_release);
+        KB_W("water display: growth off on this game build (sigdb feature build.water_display_dynamic unavailable); this "
+             "game keeps its own fixed water display memory");
+        return;
+    }
+    const char* why = nullptr;
+    if (!store_growth_install(&why)) {
+        g_display_growth.store(DisplayGrowth::Unavailable, std::memory_order_release);
+        KB_W("water display: growth off (%s)", why ? why : "grown heaps unavailable");
+        return;
+    }
+    g_display_size = static_cast<uint64_t>(size);
+    WaterConfig w{};
+    w.enabled = true;
+    g_dcfg = display_engine_config(w);
+    auto sub = gf::build::waterDisplayCreate::after(
+        g_owner,
+        [](gf::build::waterDisplayCreate::AfterEvent& ev) {
+            try {
+                on_water_display_create_after(ev);
+            } catch (...) {
+            }
+        },
+        0, 0, "build/WaterDisplayCreate");
+    if (!sub) {
+        g_display_growth.store(DisplayGrowth::Unavailable, std::memory_order_release);
+        KB_W("water display: growth off (could not hook build/WaterDisplayCreate)");
+        return;
+    }
+    (void)sub.detach();
+    g_display_growth.store(DisplayGrowth::On, std::memory_order_release);
+    g_display_active.store(true, std::memory_order_release);
+    KB_I("water display: growth on (stock %llu MiB; uncapped; OS headroom guard active)",
+         static_cast<unsigned long long>(g_display_size >> 20));
+}
+
+}  // namespace
+
 void water_store_dynamic_install() {
+    // A player's game: one plain kiln.log line where Kiln's growth could not help its water display memory.
+    client_watch_install();
+    RawWaterConfig raw{};
     try {
-        // A player's game, whatever the server does: one kiln.log line when its own water display memory is full.
-        client_watch_install();
-        const RawWaterConfig raw = load_config();
-        if (!raw.enabled) {
-            KB_I("water store: growth off by kiln/config/build.json (waterStoreDynamic)");
-            return;
-        }
-        if (!g_api || !g_api->feature || !g_api->feature(kstr("build.water_store_dynamic"))) {
-            KB_W("water store: growth off (sigdb feature build.water_store_dynamic unavailable)");
-            return;
-        }
-        if (!resolve_water_offsets()) {
-            KB_W("water store: growth off (sigdb water offsets missing)");
-            return;
-        }
-        // The registry's TlsfAllocator offsets and destroy hooks (shared with the Solid and Fog stores' growth).
-        const char* why = nullptr;
-        if (!store_growth_install(&why)) {
-            KB_W("water store: growth off (%s)", why ? why : "grown heaps unavailable");
-            return;
-        }
-        g_wcfg = normalize_water_config(true, raw.max_mib, static_cast<uint64_t>(g_woff.heap_size));
-        g_cfg = engine_config(g_wcfg);
-        if (!gf::build::waterHeapCreate::is_resolved() || !gf::build::waterUsedBudget::is_resolved()) {
-            KB_W("water store: growth off (a gate function is unresolved)");
-            return;
-        }
-        auto sub_create = gf::build::waterHeapCreate::after(
-            g_owner,
-            [](gf::build::waterHeapCreate::AfterEvent& ev) {
-                try {
-                    on_water_heap_create_after(ev);
-                } catch (...) {
-                }
-            },
-            0, 0, "build/WaterHeapCreate");
-        if (!sub_create) {
-            KB_W("water store: growth off (could not hook build/WaterHeapCreate)");
-            return;
-        }
-        auto sub_budget = gf::build::waterUsedBudget::after(
-            g_owner,
-            [](gf::build::waterUsedBudget::AfterEvent& ev) {
-                try {
-                    on_water_used_budget_after(ev);
-                } catch (...) {
-                }
-            },
-            0, 0, "build/WaterUsedBudget");
-        if (!sub_budget) {
-            KB_W("water store: growth off (could not hook build/WaterUsedBudget)");
-            return;
-        }
-        (void)sub_create.detach();
-        (void)sub_budget.detach();
-        if (g_api->subscribe_tick) (void)g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_tick, nullptr, &g_tick);
-        g_active.store(true, std::memory_order_release);
-        if (g_cfg.max_bytes == 0)
-            KB_I("water store: growth on (uncapped; OS headroom guard active)");
-        else
-            KB_I("water store: growth on (cap %llu MiB)", static_cast<unsigned long long>(g_cfg.max_bytes >> 20));
+        raw = load_config();
+    } catch (...) {
+    }
+    try {
+        world_install(raw);
     } catch (...) {
         KB_W("water store: growth off (unexpected exception during install)");
+    }
+    try {
+        display_install(raw);
+    } catch (...) {
+        g_display_growth.store(DisplayGrowth::Unavailable, std::memory_order_release);
+        KB_W("water display: growth off (unexpected exception during install)");
     }
 }
 

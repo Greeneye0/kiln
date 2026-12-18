@@ -20,6 +20,7 @@
 #include <fstream>
 #include <thread>
 #include <map>
+#include <tuple>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -36,6 +37,7 @@
 #include "kiln_api.h"
 #include "impact_watch.h"
 #include "item_use.h"
+#include "item_tags.h"
 #include "buff_item.h"
 #include "services/kiln_caps.h"
 #include "sequence_layout.h"
@@ -2253,6 +2255,7 @@ void check_layout() {
 
 void holds_pre(uintptr_t world);  // held sequences (below, with sequence_play)
 void holds_clear();
+void tags_world_stopped();  // a used item's entity tags (below, with item_use): the caches go at the next call
 void buff_item_caps();
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
@@ -2397,6 +2400,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         }
         g_batch.clear();
         holds_clear();
+        tags_world_stopped();
         g_ecs.store(nullptr, std::memory_order_release);  // the next world gets a view of its own
         g_ecs_state.store(KILN_NATIVE_ECS_PENDING);
         g_ecs_reason.store(KILN_NATIVE_ECS_REASON_NONE);
@@ -3501,6 +3505,120 @@ KilnResult KILN_CALL t_sequence_play(KilnEntity e, uint32_t sequence, uint32_t t
     return KILN_OK;
 }
 
+// ---- the entity tags of a used item's trigger (since 0.2.0-dev.33.17, kiln#339; item_tags.h) ----
+// item_use and sequence_play_used give their trigger the entity tags the game's own triggers give it: the used item's
+// sequence entry's combinedEntityTags (with ammunition the weapon's equipment tag first, the ammunition's entry before
+// the weapon's), read from the items' ItemInfo and the sequences' events through kiln.assets, layouts from kiln.types.
+// Without them an attack's hit events, which require the item's tag, never run (kiln#339). One derivation per item,
+// ammunition, sequence and trigger preference, logged once. The items' bytes are read at every call and the derivation
+// is made again when they changed (a live registry edit of an item's sequence entries is seen at the next call: kiln.assets
+// has no change event for a resource). The sequences a combo follow-up search reads are kept for the world: a server
+// world's stop clears everything (seen on the tick thread at the next call).
+kab::tags::Layout g_tag_layout;  // tick thread (as everything below)
+int g_tag_state = 0;             // 0 not resolved yet, 1 on, -1 off for this process (logged once)
+std::unordered_map<uint32_t, KilnAssetKey> g_tag_item_keys;  // item id -> its ItemInfo resource
+struct TagOpportunities {
+    bool ok = false;
+    std::vector<kab::tags::Opportunity> ops;
+};
+std::unordered_map<uint32_t, TagOpportunities> g_tag_opportunities;  // sequence id -> its SetActionOportunity events
+kab::tags::Cache g_tag_cache;
+std::atomic<uint32_t> g_tag_epoch{0};  // moved by a server world's stop (its own thread)
+uint32_t g_tag_epoch_seen = 0;         // the epoch the caches above belong to
+
+void tags_world_stopped() { g_tag_epoch.fetch_add(1, std::memory_order_acq_rel); }
+
+bool tags_ready() {
+    if (g_tag_state != 0) return g_tag_state > 0;
+    char why[200] = {};
+    const auto* types = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, 1));
+    if (types && types->header.size < sizeof(KilnTypesApi)) types = nullptr;
+    bool ok = false;
+    if (!g_assets || !g_assets->resource_list || !g_assets->resource_read) std::snprintf(why, sizeof why, "kiln.assets is not here");
+    else ok = kab::tags::resolve(types, &g_tag_layout, why, sizeof why);
+    g_tag_state = ok ? 1 : -1;
+    if (ok)
+        logi("kiln.abilities: a used item's trigger gets its item's entity tags (ItemInfo.sequences +0x%x, %u-byte entries, "
+             "combinedEntityTags +0x%x; the weapon's equipment tag %s; combo follow-ups %s)",
+             g_tag_layout.sequences, g_tag_layout.elem, g_tag_layout.tags, g_tag_layout.equip_tag < 0 ? "not in the reflection" : "on",
+             g_tag_layout.follow ? "searched" : "not searched (no SetActionOportunity in the reflection)");
+    else
+        logw("kiln.abilities: a used item's trigger gets no entity tags: %s", why);
+    return ok;
+}
+
+bool tag_resource(const KilnAssetKey& key, std::vector<uint8_t>* out) {
+    size_t len = 0;
+    g_assets->resource_read(&key, nullptr, 0, &len);
+    if (!len || len > (8u << 20)) return false;
+    out->resize(len);
+    return g_assets->resource_read(&key, out->data(), out->size(), &len) == KILN_OK && len == out->size();
+}
+
+// An item's ItemInfo bytes. The list of items is read at the first call, and again for an item it did not have (one
+// added since).
+bool tag_item(uint32_t item, std::vector<uint8_t>* out) {
+    auto it = g_tag_item_keys.find(item);
+    if (it == g_tag_item_keys.end()) {
+        size_t n = 0;
+        g_assets->resource_list(g_tag_layout.item_type, nullptr, 0, &n);
+        std::vector<KilnAssetKey> keys(n + 16);
+        size_t got = 0;
+        if (g_assets->resource_list(g_tag_layout.item_type, keys.data(), keys.size(), &got) == KILN_OK)
+            for (size_t i = 0; i < std::min(got, keys.size()); ++i)
+                if (keys[i].part == 0) g_tag_item_keys[kab::tags::fnv1a(keys[i].guid, 16)] = keys[i];
+        it = g_tag_item_keys.find(item);
+    }
+    return it != g_tag_item_keys.end() && tag_resource(it->second, out);
+}
+
+bool tag_opportunities(const kab::tags::Guid& g, std::vector<kab::tags::Opportunity>* out) {
+    const uint32_t id = kab::tags::fnv1a(g.b, 16);
+    auto c = g_tag_opportunities.find(id);
+    if (c == g_tag_opportunities.end()) {
+        TagOpportunities t;
+        std::vector<uint8_t> bytes;
+        const KilnAssetKey* key = sequence_key(id);
+        t.ok = key && tag_resource(*key, &bytes) && kab::tags::opportunities(bytes.data(), bytes.size(), g_tag_layout, &t.ops);
+        c = g_tag_opportunities.emplace(id, std::move(t)).first;
+    }
+    *out = c->second.ops;
+    return c->second.ok;
+}
+
+// The entity tags of `used` playing `sequence` with `ammo` (0: none) as its ammunition; prefer: the trigger whose entries
+// rank first (item_use: Primary; -1: none). None when the tags are off or nothing in the item's data plays the sequence.
+kab::use::EntityTags used_item_tags(uint32_t used, uint32_t ammo, uint32_t sequence, int32_t prefer) {
+    if (!tags_ready()) return {};
+    if (const uint32_t epoch = g_tag_epoch.load(std::memory_order_acquire); epoch != g_tag_epoch_seen) {
+        g_tag_cache.clear();  // a server world stopped since: the next one's sequences are read again
+        g_tag_opportunities.clear();
+        g_tag_epoch_seen = epoch;
+    }
+    std::vector<uint8_t> ub, ab;
+    const bool have_used = tag_item(used, &ub);
+    const bool have_ammo = ammo && tag_item(ammo, &ab);  // an ammunition kiln.assets does not have: the weapon alone
+    const kab::tags::Cache::Key key{used, ammo, sequence, prefer};
+    const uint64_t ufp = have_used ? kab::tags::fingerprint(ub.data(), ub.size()) : 0;
+    const uint64_t afp = have_ammo ? kab::tags::fingerprint(ab.data(), ab.size()) : 0;
+    bool changed = false;
+    if (const kab::use::EntityTags* c = g_tag_cache.find(key, ufp, afp, &changed)) return *c;
+    kab::tags::Result r;
+    if (have_used)
+        r = kab::tags::derive(g_tag_layout, ub.data(), ub.size(), have_ammo ? ab.data() : nullptr, ab.size(), sequence, prefer,
+                              &tag_opportunities);
+    else
+        r.how = kab::tags::How::Unreadable;
+    g_tag_cache.put(key, ufp, afp, r.tags);
+    char trig[32] = "";
+    if (r.trigger >= 0) std::snprintf(trig, sizeof trig, ", trigger %d", r.trigger);
+    logi("kiln.abilities: item 0x%08x%s playing sequence 0x%08x: %u entity tag%s from %s (entry %u%s)%s", used,
+         ammo ? (have_ammo ? " with its ammunition" : " (its ammunition's data could not be read)") : "", sequence,
+         r.tags.count, r.tags.count == 1 ? "" : "s", kab::tags::how_name(r.how), r.entry, trig,
+         changed ? "; derived again, the item's data changed" : "");
+    return r.tags;
+}
+
 // ---- item_use (since 0.2.0-dev.30.3; item_use.h, docs/kiln/services/abilities.md "Using an item") ----
 // An item used from a player's slot the way the game does it for a hand use: TriggerSequence with the item's own
 // sequence and trigger Primary, then the slot and the item into the trigger context's used item, which the sequence's
@@ -3521,7 +3639,7 @@ bool use_ready() {
     if (!g_use_items || !g_use_items->read) std::snprintf(why, sizeof why, "kiln.items is not here");
     else ok = kab::use::resolve(types, &g_use, why, sizeof why);
     g_use_state = ok ? 1 : -1;
-    if (ok)
+    if (ok) {
         logi("kiln.abilities: item_use on (used item at ActorInput+0x%llx/+0x%llx, pending trigger +0x%llx, context +0x%llx "
              "(%u bytes), Actor.currentState +0x%llx, sequenceRuntimeId +0x%llx, trigger Primary %lld, cost item %s0x%llx)",
              static_cast<unsigned long long>(g_use.used_slot), static_cast<unsigned long long>(g_use.used_item),
@@ -3529,8 +3647,13 @@ bool use_ready() {
              static_cast<unsigned long long>(g_use.state), static_cast<unsigned long long>(g_use.running),
              static_cast<long long>(g_use.primary), g_use.cost_slot < 0 ? "not in the reflection " : "+",
              static_cast<unsigned long long>(g_use.cost_slot < 0 ? 0 : g_use.cost_slot));
-    else
+        // since 0.2.0-dev.33.17 (kiln#339)
+        logi("kiln.abilities: a used item's instance (pide, stateMask) %s; its entity tags %s",
+             g_use.used_pide < 0 ? "is not in the reflection" : "is written",
+             g_use.tags < 0 ? "are not in the reflection" : "are written");
+    } else {
         logw("kiln.abilities: item_use is off: %s", why);
+    }
     return ok;
 }
 
@@ -3538,9 +3661,10 @@ bool use_ready() {
 // server's spawn path reads one without a check): the component was just written by the game through the same pointer
 // and its size checked against the offsets, so the write is not expected to fault; it is guarded all the same, and a
 // trigger that did not get its item (or a TriggerSequence that faulted half way) is taken back (guarded_abort).
-bool guarded_used(void* ai, uint64_t slot, uint32_t item, bool cost) {
+bool guarded_used(void* ai, uint64_t slot, uint32_t item, bool cost, uint32_t pide, uint16_t state, const kab::use::EntityTags& tags) {
     __try {
-        kab::use::write_used(static_cast<uint8_t*>(ai), g_use, slot, item, cost);
+        kab::use::write_used(static_cast<uint8_t*>(ai), g_use, slot, item, cost, pide, state);
+        kab::use::write_tags(static_cast<uint8_t*>(ai), g_use, tags);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -3607,6 +3731,8 @@ KilnResult KILN_CALL t_item_use(KilnItemUse* u) {
                 f.own_slot = true;
                 f.item = slots[i].item;
                 f.count = slots[i].count;
+                f.pide = slots[i].pide;
+                f.item_state = slots[i].state;
                 break;
             }
     } else if (rr != KILN_ERR_NOT_FOUND) {
@@ -3619,18 +3745,20 @@ KilnResult KILN_CALL t_item_use(KilnItemUse* u) {
     u->status = kab::use::verdict(f, g_use);
     if (u->status != KILN_ITEM_USE_STARTED) return KILN_OK;
 
+    // the item's entity tags for the sequence (since 0.2.0-dev.33.17, kiln#339), read before the trigger
+    const kab::use::EntityTags tags = used_item_tags(u->item, 0, u->sequence, static_cast<int32_t>(g_use.primary));
     const int64_t now = ecs_now(world);
     if (!trigger_sequence(ai, e, u->sequence, now, static_cast<uint16_t>(g_use.primary)))
         return use_failed(ai, e, u->sequence, "TriggerSequence faulted");
-    if (!guarded_used(ai, u->slot, u->item, cost))
+    if (!guarded_used(ai, u->slot, u->item, cost, f.pide, f.item_state, tags))
         return use_failed(ai, e, u->sequence, "writing the used item faulted after the trigger");
     // a new sequence replaces a held one (sequence_play's rule); the game's consumables have no keep-alive gates
     g_seq_holds.erase(std::remove_if(g_seq_holds.begin(), g_seq_holds.end(), [&](const SeqHold& h) { return h.entity == e; }),
                       g_seq_holds.end());
     u->trigger_time = now;
-    logi("kiln.abilities: item 0x%08x used from slot %u:%u by %u (sequence 0x%08x, %u in the stack, time %lld%s)", u->item,
-         KILN_SLOT_INVENTORY(u->slot), KILN_SLOT_INDEX(u->slot), e, u->sequence, f.count, static_cast<long long>(now),
-         cost ? ", also the cost item" : "");
+    logi("kiln.abilities: item 0x%08x used from slot %u:%u by %u (sequence 0x%08x, %u in the stack, item entity %u, %u entity "
+         "tag%s, time %lld%s)", u->item, KILN_SLOT_INVENTORY(u->slot), KILN_SLOT_INDEX(u->slot), e, u->sequence, f.count, f.pide,
+         tags.count, tags.count == 1 ? "" : "s", static_cast<long long>(now), cost ? ", also the cost item" : "");
     return KILN_OK;
 }
 
@@ -3640,10 +3768,12 @@ KilnResult KILN_CALL t_item_use(KilnItemUse* u) {
 // TriggerSequence, and the used item, the cost item (flag) and the ammunition into the trigger context, guarded, a fault
 // taking the trigger back. The game's consume path then finds real items (and a slot emptied since is a clean failure of
 // its own removal: no spawn). Holds as sequence_play.
-bool guarded_used_ammo(void* ai, const KilnSequenceUse* u, bool cost, bool ammo) {
+bool guarded_used_ammo(void* ai, const KilnSequenceUse* u, bool cost, bool ammo, const kab::use::ActorFacts& f,
+                       const kab::use::EntityTags& tags) {
     __try {
-        kab::use::write_used(static_cast<uint8_t*>(ai), g_use, u->used_slot, u->used_item, cost);
-        if (ammo) kab::use::write_ammo(static_cast<uint8_t*>(ai), g_use, u->ammo_slot, u->ammo_item);
+        kab::use::write_used(static_cast<uint8_t*>(ai), g_use, u->used_slot, u->used_item, cost, f.used.pide, f.used.item_state);
+        if (ammo) kab::use::write_ammo(static_cast<uint8_t*>(ai), g_use, u->ammo_slot, u->ammo_item, f.ammo.pide, f.ammo.item_state);
+        kab::use::write_tags(static_cast<uint8_t*>(ai), g_use, tags);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -3686,8 +3816,12 @@ KilnResult KILN_CALL t_sequence_play_used(KilnSequenceUse* u) {
     const KilnResult rr = g_use_items->read(e, &info, slots, KILN_ITEMS_MAX_INVENTORIES * 8, &n);
     if (rr == KILN_OK || rr == KILN_ERR_BUFFER_TOO_SMALL) {
         for (uint32_t i = 0; i < n; ++i) {
-            if (slots[i].slot == u->used_slot) f.used.own_slot = true, f.used.item = slots[i].item, f.used.count = slots[i].count;
-            if (ammo && slots[i].slot == u->ammo_slot) f.ammo.own_slot = true, f.ammo.item = slots[i].item, f.ammo.count = slots[i].count;
+            if (slots[i].slot == u->used_slot)
+                f.used.own_slot = true, f.used.item = slots[i].item, f.used.count = slots[i].count, f.used.pide = slots[i].pide,
+                f.used.item_state = slots[i].state;
+            if (ammo && slots[i].slot == u->ammo_slot)
+                f.ammo.own_slot = true, f.ammo.item = slots[i].item, f.ammo.count = slots[i].count, f.ammo.pide = slots[i].pide,
+                f.ammo.item_state = slots[i].state;
         }
     } else if (rr != KILN_ERR_NOT_FOUND) {
         return rr;  // kiln.items off or not on its thread: the slots cannot be checked
@@ -3700,11 +3834,13 @@ KilnResult KILN_CALL t_sequence_play_used(KilnSequenceUse* u) {
     u->status = kab::use::actor_verdict(f, g_use);
     if (u->status != KILN_ITEM_USE_STARTED) return KILN_OK;
 
+    // the item's entity tags for the sequence (since 0.2.0-dev.33.17, kiln#339), read before the trigger
+    const kab::use::EntityTags tags = used_item_tags(u->used_item, ammo ? u->ammo_item : 0, u->sequence, -1);
     const int64_t now = ecs_now(world);
     std::shared_ptr<const HoldSeq> spec = hold ? hold_spec(u->sequence) : nullptr;
     if (!trigger_sequence(ai, e, u->sequence, now, static_cast<uint16_t>(trigger)))
         return use_failed(ai, e, u->sequence, "sequence_play_used: TriggerSequence faulted");
-    if (!guarded_used_ammo(ai, u, cost, ammo))
+    if (!guarded_used_ammo(ai, u, cost, ammo, f, tags))
         return use_failed(ai, e, u->sequence, "sequence_play_used: writing the used item or ammunition faulted after the trigger");
     g_seq_holds.erase(std::remove_if(g_seq_holds.begin(), g_seq_holds.end(), [&](const SeqHold& h) { return h.entity == e; }),
                       g_seq_holds.end());
@@ -3718,9 +3854,10 @@ KilnResult KILN_CALL t_sequence_play_used(KilnSequenceUse* u) {
         c_holds.fetch_add(1);
     }
     u->trigger_time = now;
-    logi("kiln.abilities: sequence 0x%08x triggered on %u with item 0x%08x from slot %u:%u%s (trigger %u, time %lld%s)",
-         u->sequence, e, u->used_item, KILN_SLOT_INVENTORY(u->used_slot), KILN_SLOT_INDEX(u->used_slot),
-         ammo ? " and its ammunition" : "", trigger, static_cast<long long>(now), cost ? ", also the cost item" : "");
+    logi("kiln.abilities: sequence 0x%08x triggered on %u with item 0x%08x from slot %u:%u%s (item entity %u, %u entity tag%s, "
+         "trigger %u, time %lld%s)", u->sequence, e, u->used_item, KILN_SLOT_INVENTORY(u->used_slot), KILN_SLOT_INDEX(u->used_slot),
+         ammo ? " and its ammunition" : "", f.used.pide, tags.count, tags.count == 1 ? "" : "s", trigger, static_cast<long long>(now),
+         cost ? ", also the cost item" : "");
     return KILN_OK;
 }
 

@@ -54,10 +54,10 @@ inline constexpr uint32_t kVanillaEnvelopeChunks = 30000u;
 inline constexpr uint32_t kVanillaEnvelopeEarlyChunks = 25000u;
 inline constexpr uint64_t kVanillaEnvelopePhysicalBytes = 32ULL * kMiB;
 
-// A hosted game holds five tracked stores at once (server and client, Solid and Fog, and the server's water heap since
-// 0.2.0-dev.33.17), and a world switch can hold the next world's five before the last world's close frees theirs. A store
-// past this many is left at its stock size, so keep room to spare (twice that): a lookup stops at its own slot (taken
-// lowest first), so unused slots cost the hot path nothing.
+// A hosted game holds six tracked stores at once (server and client, Solid and Fog, plus since 0.2.0-dev.33.17 the
+// server's water heap and the host's own water display heap), and a world switch can hold the next world's six before
+// the last world's close frees theirs. A store past this many is left at its stock size, so keep room to spare: a lookup
+// stops at its own slot (taken lowest first), so unused slots cost the hot path nothing.
 inline constexpr size_t kMaxTrackedInstances = 20;
 
 // Which grown heap an allocator is. Solid and Fog are the world state's two VoxelStores, told apart by their stock

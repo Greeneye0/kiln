@@ -8934,7 +8934,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.38",
+      "version": "0.1.39",
       "since": "0.1.0",
       "history": [
         {
@@ -9053,6 +9053,9 @@
         },
         {
           "version": "0.1.38"
+        },
+        {
+          "version": "0.1.39"
         }
       ],
       "fields": {
@@ -25773,9 +25776,30 @@
           "stackArgs": 0,
           "tapMasks": []
         },
-        "quests.localQueryEval": {
+        "build.waterDisplayCreate": {
           "id": 626,
           "since": "0.1.38",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "build/WaterDisplayCreate",
+          "modes": [
+            "observe",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "parent:opaquePtr@rcx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "quests.localQueryEval": {
+          "id": 627,
+          "since": "0.1.39",
           "kind": "function",
           "side": "client",
           "stability": "service",
@@ -25797,8 +25821,8 @@
           "tapMasks": []
         },
         "quests.localKnowledgeVersion": {
-          "id": 627,
-          "since": "0.1.38",
+          "id": 628,
+          "since": "0.1.39",
           "kind": "function",
           "side": "client",
           "stability": "service",

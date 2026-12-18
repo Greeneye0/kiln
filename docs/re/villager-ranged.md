@@ -98,12 +98,16 @@ the spawn events; `consume` off leaves an empty-template spawn with no item whos
 clients; and a per-run "skip these events" switch is a hook inside the sequence event dispatcher on both exes that only a
 lab run can prove. A follow-up.
 
-**Open [hyp]:** the spawn events carry `requiredEntityTag` (`5f69ab04-2623-4a34-9765-cc521a918944` and
-`b6e99650-1a6f-4566-8584-5e97e303b15f` on the consuming ones, `deef773c-c9cd-4db7-96bb-37d7d62a221e` on one that does not
-consume). villager-moves.md: a tagged spawn lands only on an entity carrying the item sequence tag
-(`keen::ItemSequence.sequenceEntityTag`), which the player's weapon sets while its sequences play; a villager may not carry
-it, and then the arrow is not spawned even with a real bow and arrows (whether an arrow is still taken then is part of
-the same check). The real-client check says which.
+**The spawn tags, settled statically (0.2.0-dev.33.17, kiln#339; server 27410843) [static] [data]:** the spawn events carry
+`requiredEntityTag` (`5f69ab04-2623-4a34-9765-cc521a918944` and `b6e99650-1a6f-4566-8584-5e97e303b15f` on the consuming
+ones, `deef773c-c9cd-4db7-96bb-37d7d62a221e` on one that does not consume). They are checked against the trigger
+context's `entityTags`, not against tags the entity carries: the game's ranged trigger (`0xd9960`) puts there the
+weapon's equipment tag and the combinedEntityTags of the entry it picks, **the ammunition's first** (`0x210f10`), and the
+three tags are the arrows' own (their `sequences[0]`, Primary → `ca6fdde3`: 19 physical, 14 special and 11 magic arrow
+items). The bow's own tag (`8494414e-…`) gates only sounds and overlays. Since 0.2.0-dev.33.17 `sequence_play_used`
+writes the same tags from the items' data (docs/re/abilities.md "The entity tags of an item's trigger"), so a villager's
+shot with a bow and bone arrows gets `8494414e-…` and `5f69ab04-…`. **Open [rt]:** an arrow actually spawned and hitting
+from a villager's shot; a lab or real-client run shows it.
 
 ## 6. Usage costs on an actor that is not a player
 

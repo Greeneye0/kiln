@@ -2,9 +2,9 @@
   <!--
     Kiln.Sigs: typed hooks and calls of a mod's own game functions (docs/kiln/services/hooks.md "Typed hooks"). Every `sig`
     descriptor of the mod's sigdb fragment (sigdb/server.json and sigdb/client.json in the project folder) becomes a class
-    <root>.<Area>.<Name> with Detour, Call and Invoke, internal to the mod (the area is the part of the symbol before its
-    first '/': the mod id). The core's ten descriptors are Kiln.Sigs itself (KilnServices "Sigs"). Imported by Sdk.targets
-    after Kiln.Mod.targets.
+    <root>.<Area>.<Name> with Detour and Call, internal to the mod. Descriptors that allow direct calls also get Invoke.
+    The area is the mod id before the first '/'. The core descriptors come from Kiln.Sigs (KilnServices "Sigs").
+    Imported by Sdk.targets after Kiln.Mod.targets.
 
     Properties (all optional):
       KilnSigs           false: no generator

@@ -1,6 +1,7 @@
 // MapView: the admin map: a Leaflet map built on the Enshrouded Interactive Map (MIT, Nicolas Ferreira;
 // licenses/Enshrouded-Interactive-Map-LICENSE.txt) with the side panel (markers, find & filter, live), the search box, the context menus and the live overlays: players
-// from the state pushes, waypoints and graves (launcher history), protection zones (zones_list, editable from the map
+// from the state pushes, waypoints and graves (launcher history; graves are a layer of their own, switched on or off per
+// server and cleared with "Clear graves", 0.2.0-dev.33.17), protection zones (zones_list, editable from the map
 // with zones_add / zones_remove: "New zone here…" with a radius handle to drag; on Kilnwarden a box too, with a handle
 // on each side and corner, 0.2.0-dev.32.3), Flame Altars and their build zones
 // (altars_list, 0.2.0-dev.31.32), enemies near players, routes; teleports to any spot, the signed-in user's own player
@@ -13,7 +14,7 @@ import { adminHost, callAdmin, useAdminCall, useAdminQuery, useAdminState, useHa
 import { formatLocale, rich, t as tr, useT } from "../../i18n";
 import { assetsRoot, prettyTemplate } from "../catalog";
 import { playerName, useServerId } from "../common";
-import { deleteWaypoint, saveWaypoint, useHistory } from "../history";
+import { clearGraves, deleteWaypoint, gravesShown, saveWaypoint, setGravesShown, shownGraves, useHistory, type Grave } from "../history";
 import type { EnemiesResult, Zone } from "../types";
 import { Banner, Button, TextInput, confirm, toastError, toastOk, agoS } from "../ui";
 import { ACTIONS, actionLabel, DEFAULT_DENY, presetFields, useMapFocus, useMapZoneEdit, useZoneDraft, zoneArgs, zoneBoxOf, zoneLook, zoneSizeText, zoneSummary, type ZoneForm, type ZoneKind, type ZoneLook, type ZoneRow } from "../zones";
@@ -181,6 +182,9 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   const st = useAdminState();
   const hist = useHistory(id);
   const players = useMemo(() => (st.state?.players ?? []).filter((p) => p.pos), [st.state]);
+  // the Graves layer (per server, with the server's history): the graves since the last "Clear graves", drawn while on
+  const graves = useMemo(() => shownGraves(hist), [hist.graves, hist.gravesClearedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gravesOn = gravesShown(hist);
   const [ui, setUiState] = useState<MapUi>(loadUi);
   const [readability, setReadability] = useState(loadReadability);
   const readabilityRef = useRef(readability);
@@ -322,7 +326,8 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   // the team colour on a player's dot is Kilnwarden's (catalog.ts "protect")
   useEffect(() => { eng.current?.setPlayers(protectOn ? players : players.map((p) => (p.team ? { ...p, team: undefined } : p))); }, [players, assets, protectOn]);
   useEffect(() => { if (eng.current) eng.current.follow = ui.follow; }, [ui.follow, assets]);
-  useEffect(() => { eng.current?.setWorld(hist.waypoints, hist.graves); }, [hist.waypoints, hist.graves, assets]);
+  useEffect(() => { eng.current?.setWaypoints(hist.waypoints); }, [hist.waypoints, assets]);
+  useEffect(() => { eng.current?.setGraves(gravesOn ? graves : []); }, [graves, gravesOn, assets]);
   // a box zone (its own or a base's) is drawn as its box, in the Kiln Launcher too
   useEffect(() => { eng.current?.setZones((zones.data ?? []).map((z) => ({ ...z, box: zoneBoxOf(z as ZoneRow), ...(zoneKinds ? { look: zoneLook(z as ZoneRow) } : {}) }))); }, [zones.data, zoneKinds, assets]);
   useEffect(() => { eng.current?.setDraft(zoneDraft); }, [zoneDraft, assets]);
@@ -416,6 +421,12 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       toastOk(t("admin.players.savedWaypoint", { name }));
       closeMenu();
     }} /> });
+  };
+  // "Clear graves": asks first (it cannot be undone); the waypoints and the rest of the history stay
+  const askClearGraves = async () => {
+    if (!(await confirm({ title: t("admin.map.clearGravesTitle"), body: <p>{t("admin.map.clearGravesBody", { count: graves.length })}</p>, ok: t("admin.map.clearGraves"), danger: true }))) return;
+    clearGraves(id, !!st.state);
+    toastOk(t("admin.map.gravesCleared"));
   };
   const placeForm = (pos: Spot, point: { x: number; y: number }) => {
     setMenu({ title: t("kwDeck.map.savePlace"), sub: posTxt(pos), point, items: [], form: <WaypointForm initial="" onCancel={closeMenu} onSave={async (name) => {
@@ -652,7 +663,8 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
           {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
           {ui.tab === "find" ? <FindPanel F={F} missing={findMissing} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
           {ui.tab === "live" ? (
-            <LivePanel players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints} graves={hist.graves} zones={zones.data ?? []} zoneKinds={zoneKinds} ui={ui} setUi={setUi}
+            <LivePanel players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints}
+              graves={graves} gravesOn={gravesOn} gravesCleared={hist.gravesClearedAt != null} onShowGraves={(on) => setGravesShown(id, on)} onClearGraves={() => void askClearGraves()} zones={zones.data ?? []} zoneKinds={zoneKinds} ui={ui} setUi={setUi}
               places={hasPlaces ? placesQ.data ?? [] : null} altars={altars} altarGroups={altarsByBase} showBox={(b) => eng.current?.fitBox(b)}
               altarCount={hasAltars && altarsQ.data ? altarsCount(altarsQ.data) : null} altarLine={altarLine} hideAltars={altarsOff}
               enemies={enemies.length} enemyErr={enemyErr} hasEnemies={hasEnemies} routeFrom={ra?.name ?? (route?.from.kind === "point" ? route.from.name : undefined)}
@@ -998,8 +1010,10 @@ function FindPanel({ F, missing, ui, findQ, setFindQ, toggle, addAll, dropsBy, c
   );
 }
 
-function LivePanel({ players, connected, reason, waypoints, graves, zones, zoneKinds, places, altars, altarGroups: groups, showBox, altarCount, altarLine, hideAltars, ui, setUi, enemies, enemyErr, hasEnemies, routeFrom, go, follow }: {
-  players: AdminPlayer[]; connected: boolean; reason?: string; waypoints: { name: string; pos: AdminPos }[]; graves: { key: string; name: string | null; pos: AdminPos; at: number }[];
+function LivePanel({ players, connected, reason, waypoints, graves, gravesOn, gravesCleared, onShowGraves, onClearGraves, zones, zoneKinds, places, altars, altarGroups: groups, showBox, altarCount, altarLine, hideAltars, ui, setUi, enemies, enemyErr, hasEnemies, routeFrom, go, follow }: {
+  players: AdminPlayer[]; connected: boolean; reason?: string; waypoints: { name: string; pos: AdminPos }[];
+  /** the graves since the last clear; `gravesOn`: the Graves layer is drawn; `gravesCleared`: they were cleared once */
+  graves: Grave[]; gravesOn: boolean; gravesCleared: boolean; onShowGraves: (on: boolean) => void; onClearGraves: () => void;
   zones: Zone[]; zoneKinds: boolean; places: Place[] | null; altars: AltarShape[]; altarGroups: AltarGroup[]; showBox: (box: MapBox) => void; altarCount: string | null; altarLine: string | null; hideAltars: boolean; ui: MapUi; setUi: (p: Partial<MapUi>) => void; enemies: number; enemyErr: string; hasEnemies: boolean; routeFrom?: string;
   go: (x: number, z: number) => void; follow: (e: number) => void;
 }) {
@@ -1072,12 +1086,14 @@ function LivePanel({ players, connected, reason, waypoints, graves, zones, zoneK
             <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => go(w.pos.x, w.pos.z)}>{t("common.show")}</Button></span></div>
         )) : <p className="ka-map-muted">{t("admin.map.waypointsEmpty")}</p>}
       </section>
-      <section className="ka-map-group">
-        <h3><span>{t("admin.map.graves")}</span><small>{graves.length}</small></h3>
-        {graves.length ? [...graves].reverse().slice(0, 12).map((g) => (
+      <section className="ka-map-group" data-testid="map-graves">
+        <h3><span>{t("admin.map.graves")}</span><small>{gravesOn ? graves.length : t("admin.map.off")}</small></h3>
+        <label className="ka-map-inline"><input type="checkbox" checked={gravesOn} onChange={(e) => onShowGraves(e.target.checked)} /> {t("admin.map.showGraves")}</label>
+        {gravesOn ? (graves.length ? [...graves].reverse().slice(0, 12).map((g) => (
           <div key={g.key} className="ka-map-lrow"><i className="ka-dot" style={{ background: "#b9a7d6" }} /><b>{g.name ?? t("admin.map.aPlayer")}</b><small>{agoS(g.at)}</small>
             <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => go(g.pos.x, g.pos.z)}>{t("common.show")}</Button></span></div>
-        )) : <p className="ka-map-muted">{t("admin.map.noDeaths")}</p>}
+        )) : <p className="ka-map-muted">{gravesCleared ? t("admin.map.gravesClearedNone") : t("admin.map.noDeaths")}</p>) : null}
+        {graves.length ? <Button size="s" onClick={onClearGraves}>{t("admin.map.clearGraves")}</Button> : null}
       </section>
       <section className="ka-map-group">
         <h3><span>{t("admin.map.livingEnemies")}</span><small>{ui.enemies ? enemies : t("admin.map.off")}</small></h3>

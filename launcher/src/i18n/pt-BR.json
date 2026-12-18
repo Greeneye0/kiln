@@ -842,6 +842,15 @@
       "graves": "Túmulos",
       "aPlayer": "Um jogador",
       "noDeaths": "Nenhuma morte registrada.",
+      "showGraves": "Mostrar túmulos no mapa",
+      "clearGraves": "Limpar túmulos",
+      "clearGravesTitle": "Limpar os túmulos?",
+      "clearGravesBody": {
+        "one": "Isso remove {count} túmulo do mapa deste servidor. As lápides no jogo não são afetadas. Não dá para desfazer. Os pontos de referência e o resto do histórico ficam, e novas mortes continuam aparecendo.",
+        "other": "Isso remove {count} túmulos do mapa deste servidor. As lápides no jogo não são afetadas. Não dá para desfazer. Os pontos de referência e o resto do histórico ficam, e novas mortes continuam aparecendo."
+      },
+      "gravesCleared": "Túmulos limpos",
+      "gravesClearedNone": "Nenhum túmulo novo desde a limpeza.",
       "livingEnemies": "Inimigos vivos",
       "off": "desativado",
       "showEnemies": "Mostrar inimigos a até 80 m de cada jogador (pergunta ao servidor a cada 5 s)",
@@ -3346,6 +3355,7 @@
         "heldText": "Ele continua parado, mesmo se o contêiner reiniciar, até alguém iniciá-lo.",
         "game": "Jogo",
         "gameUp": "Em execução, build {build}, {players} online",
+        "gameUpNoCount": "Em execução, build {build}",
         "gameDown": "Não está em execução",
         "kiln": "Kiln",
         "image": "Imagem",

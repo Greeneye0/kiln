@@ -40,6 +40,15 @@ export interface ServerHistory {
   waypoints: Waypoint[];
   /** enemy template guid -> the admin's label for it */
   enemyLabels: Record<string, string>;
+  /** The map's Graves layer is off for this server (the map's Live tab, "Show graves on the map"). */
+  gravesHidden?: boolean;
+  /** "Clear graves" (unix seconds): the graves recorded up to then are gone from the map and the lists (shownGraves).
+   *  They stay in `graves` (still the last 200), so the server's last 50 deaths, which every push sends again, are known
+   *  and never come back as new graves; a death after the clear shows. Waypoints and the rest stay. */
+  gravesClearedAt?: number;
+  /** The clear came before any push from the server in this session: the deaths the next push lists (the server's last
+   *  50) happened before the clear, so they are recorded as cleared. */
+  gravesClearPending?: boolean;
 }
 
 const empty = (): ServerHistory => ({ players: {}, deaths: [], graves: [], waypoints: [], enemyLabels: {} });
@@ -133,15 +142,21 @@ export function record(id: ServerId, st: AdminState) {
         changed = true;
       }
     }
-    // graves from the health-polling deaths (older Kiln.Admin without kiln.combat): clock is server seconds
+    // graves from the health-polling deaths (older Kiln.Admin without kiln.combat): clock is server seconds. After a
+    // "Clear graves" made before this push (gravesClearPending), the deaths it lists are as old as the clear; any other
+    // grave recorded after a clear counts as after it (in the clear's own millisecond, or with the clock set back)
+    const pending = h.gravesClearPending === true;
+    const cleared = clearedAt(h);
+    const at = cleared === null ? now : pending ? cleared : Math.max(now, cleared + 0.001);
     let graves = h.graves;
     for (const d of st.deaths ?? []) {
       const key = `${d.entity}|${Math.round(d.clock * 10)}`;
       if (graves.some((g) => g.key === key) || !d.pos) continue;
       const name = (st.players ?? []).find((p) => p.entity === d.entity)?.name ?? null;
-      graves = [...graves, { key, entity: d.entity, name, pos: d.pos, at: now }].slice(-200);
+      graves = [...graves, { key, entity: d.entity, name, pos: d.pos, at }].slice(-200);
       changed = true;
     }
+    if (pending) return { ...h, players, deaths, graves, gravesClearPending: undefined };
     return changed ? { ...h, players, deaths, graves } : null;
   });
 }
@@ -166,6 +181,39 @@ export function saveWaypoint(id: ServerId, name: string, pos: AdminPos): string 
 
 export function deleteWaypoint(id: ServerId, name: string) {
   update(id, (h) => ({ ...h, waypoints: h.waypoints.filter((w) => w.name !== name) }));
+}
+
+// ---------------------------------------------------------------- graves (the map's Graves layer)
+
+/** When the graves were last cleared (unix seconds), or null. */
+function clearedAt(h: ServerHistory): number | null {
+  const c = h.gravesClearedAt;
+  return typeof c === "number" && Number.isFinite(c) ? c : null;
+}
+
+/** The graves the map and the pages show: the ones recorded after the last "Clear graves" (all of them before one). */
+export function shownGraves(h: ServerHistory): Grave[] {
+  const c = clearedAt(h);
+  return c === null ? h.graves : h.graves.filter((g) => g.at > c);
+}
+
+/** Whether the map draws this server's graves (its Graves layer; on until switched off). */
+export const gravesShown = (h: ServerHistory) => h.gravesHidden !== true;
+
+/** The map's Graves layer on or off for this server, remembered with its history. */
+export function setGravesShown(id: ServerId, on: boolean) {
+  update(id, (h) => (gravesShown(h) === on ? null : { ...h, gravesHidden: on ? undefined : true }));
+}
+
+/** "Clear graves": every grave recorded so far leaves the map and the lists for good (it cannot be undone); waypoints,
+ *  the death list and the rest stay, and a death after this shows. `live`: this session has had a push from the server
+ *  (so the deaths it lists are recorded); without one, the deaths of the next push count as cleared too. */
+export function clearGraves(id: ServerId, live: boolean) {
+  update(id, (h) => {
+    // now, or later than every grave recorded so far, whatever the clock did (a grave is stamped after an earlier clear)
+    const at = h.graves.reduce((m, g) => (Number.isFinite(g.at) && g.at > m ? g.at : m), Math.max(Date.now() / 1000, clearedAt(h) ?? 0));
+    return { ...h, gravesClearedAt: at, gravesClearPending: live ? undefined : true };
+  });
 }
 
 export function labelEnemy(id: ServerId, guid: string, label: string) {

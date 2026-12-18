@@ -1,0 +1,68 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/build.json",
+  "comment": "The game client's own water display heap (0.2.0-dev.33.17): extends server.d/build.json with build/WaterDisplayCreate and the feature build.water_display_dynamic. Only the client exe calls it: a joined player's game and the host's own game in a hosted world both make this heap when they connect (\"[Client][Water] Begin creation\" in the game log; docs/re/world.md \"A player's water display memory\"). The server exe carries a copy with no caller.",
+  "symbols": {
+    "build/WaterDisplayCreate": {
+      "comment": "ClientWater* (Allocator* parent): makes a player's water display object (0xbc8 bytes from parent) when the game connects to a world (the client session's only call, \"[Client][Water] Begin creation\"). The object starts with its own TlsfAllocator (the 5-slot TlsfAllocator vtable at +0) over a TLSF heap \"WaterData_Client\" of build/water.display_size (40 MiB on every pinned client build, allocator flags 0: no AllowNull), then carves a 6 MiB message buffer, a 0xbfff4-byte table and the message queue out of it. A full heap answers per call: a flowing chunk's columns and the chunk map's growth ask with AllowNull (the game drops that chunk: the water does not show), the small chunk records with flags 8 (zero-fill, no AllowNull: the game's Fallback heap, then its fatal out-of-memory error). The display's teardown (the object's TlsfAllocator, build/TlsfAllocatorDestroy, then parent free) runs when the game leaves the world. kiln.build's After-hook grows the heap (0.2.0-dev.33.17; docs/re/world.md \"A player's water display memory\"). Same bytes on all 6 pinned client builds.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 40 48 8B 01 41 B1 08 BA C8 0B 00 00 C6 44 24 20 00 41 B8 08 00 00 00 48 8B D9 FF 50 08 45 33 F6 48 85 C0 75 05 41 8B F6 EB 0B 48 8B C8 E8 ?? ?? ?? ?? 48 8B F0 48 8D 05 ?? ?? ?? ?? 44 88 B6 A0 03 00 00"
+        }
+      ]
+    },
+    "@build/WaterDisplayCreate.fields": {
+      "comment": "WaterDisplayCreate's TLSF create: rcx = the object itself (its TlsfAllocator is at +0; a build that moves it fails this pattern and keeps the stock heap), parent in rdx, size build/water.display_size (0x2800000), flags 0 (xor r9d, r9d), the name {\"WaterData_Client\", 16} on the stack; the same TLSF create as WaterHeapCreate's.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterDisplayCreate",
+            "size": 160
+          },
+          "pattern": "48 89 44 24 30 45 33 C9 48 8D 44 24 30 48 C7 44 24 38 10 00 00 00 41 B8 {build/water.display_size:d32} 48 89 44 24 20 48 8B D3 48 8B CE E8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "build/water.display_size": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "build.water_display_dynamic": {
+      "symbols": [
+        "build/WaterDisplayCreate",
+        "@build/WaterDisplayCreate.fields",
+        "build/TlsfAllocatorDestroy",
+        "build/TlsfAddPool",
+        "build/TlsfFree",
+        "build/AllocatorGetStats",
+        "build/TlsfAllocatorFreeInternal",
+        "build/TlsfAllocatorAllocInternal",
+        "build/TlsfHeapAddPool"
+      ],
+      "constants": [
+        "build/water.display_size",
+        "build/tlsf.heap",
+        "build/tlsf.parent_alloc",
+        "build/tlsf.spinlock",
+        "build/tlsf.primary_ptr",
+        "build/tlsf.primary_size",
+        "build/tlsf.control",
+        "build/tlsf.stats_live_count",
+        "build/tlsf.stats_used",
+        "build/tlsf.is_frozen",
+        "build/tlsf.flags",
+        "build/heap.name_ptr",
+        "build/heap.name_len",
+        "build/heap.pool_count",
+        "build/heap.peak_pools",
+        "build/heap.committed",
+        "build/heap.peak_committed",
+        "build/heap.capacity"
+      ]
+    }
+  }
+}

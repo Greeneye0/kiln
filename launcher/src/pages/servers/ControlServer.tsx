@@ -23,16 +23,17 @@ import { ControlLinkDialog, PinCard } from "./ControlLink";
 import { AccessCard, BackupsCard, FullNote, ModsCard, PasswordDialog, SettingsCard, controlFailure, hostTask } from "./ControlCards";
 import {
   COUNTDOWNS, LOG_LINES, can, ck, controlCall, controlGet, controlProblem, controlSecret, controlTrust, fullRetrying, hostStateWord, lastExitText, logFiles,
-  needsSecret, pinChangeOf, whenFull, type HostLog, type HostLogFile, type HostStatus, type HostTask,
+  needsSecret, pinChangeOf, taskSaid, whenFull, type HostLog, type HostLogFile, type HostStatus, type HostTask,
 } from "./controlApi";
 
 /** The admin pages a control-port server has (every server page under admin/, in the sections' order). */
 export const CONTROL_ADMIN_PAGES = SERVER_SECTIONS.flatMap((s) => s.tabs).filter((x) => x.to.startsWith("admin/"));
 
-/** Start/Stop/Restart's dialog: a countdown picked (none, 30 s ... 5 min), an optional notice for the players. */
-function CountdownDialog({ kind, name, players, onGo, onCancel }: { kind: "stop" | "restart"; name: string; players: number; onGo: (seconds: number, message: string) => void; onCancel: () => void }) {
+/** Start/Stop/Restart's dialog: a countdown picked (none, 30 s ... 5 min), an optional notice for the players.
+ *  `players`: online now; null: not known (the port does not count them yet), so a minute by default as with players. */
+function CountdownDialog({ kind, name, players, onGo, onCancel }: { kind: "stop" | "restart"; name: string; players: number | null; onGo: (seconds: number, message: string) => void; onCancel: () => void }) {
   const t = useT();
-  const [seconds, setSeconds] = useState<number>(players > 0 ? 60 : 0);
+  const [seconds, setSeconds] = useState<number>(players === 0 ? 0 : 60);
   const [message, setMessage] = useState("");
   const label = (s: number) => (s === 0 ? t("servers.control.countdown.now") : s < 60 ? t("servers.control.countdown.seconds", { s }) : t("servers.control.countdown.minutes", { m: s / 60 }));
   return (
@@ -41,7 +42,7 @@ function CountdownDialog({ kind, name, players, onGo, onCancel }: { kind: "stop"
         <Button variant={kind === "stop" ? "danger" : "primary"} onClick={() => onGo(seconds, message.trim())} data-testid="control-countdown-go">{t(`servers.control.panel.${kind}`)}</Button></>}>
       <div className="k-stack" data-testid="control-countdown">
         <p>{kind === "stop" ? t("servers.control.countdown.stopText") : t("servers.control.countdown.restartText")}</p>
-        <Field label={t("servers.control.countdown.when")} hint={players > 0 ? t("servers.control.countdown.players", { count: players }) : undefined}>
+        <Field label={t("servers.control.countdown.when")} hint={players != null && players > 0 ? t("servers.control.countdown.players", { count: players }) : undefined}>
           <Segmented<string> aria-label={t("servers.control.countdown.when")} value={String(seconds)} onChange={(v) => setSeconds(Number(v))}
             options={COUNTDOWNS.map((s) => ({ id: String(s), label: label(s) }))} />
         </Field>
@@ -147,7 +148,7 @@ function UpdatesCard({ id, name, status }: { id: string; name: string; status: H
       </div>}>
       <p className="k-hint">{t("servers.control.update.how")}</p>
       {said && <Banner tone={said.state === "held" ? "warn" : said.state === "failed" ? "err" : "ok"} title={t(`servers.control.update.result.${said.state}`)}>
-        <span data-testid="control-update-said">{said.message ?? ""}</span>
+        <span data-testid="control-update-said">{taskSaid(said) ?? ""}</span>
       </Banner>}
     </Card>
   );
@@ -211,7 +212,8 @@ export default function ControlServer({ id }: { id: string }) {
   const problem = err && !secret && !changed ? controlProblem(err) : null;
   const base = `/servers/${encodeURIComponent(id)}`;
   const running = status?.state === "running";
-  const players = status?.game.players ?? 0;
+  // nobody is online while the game is down; up, the port may not know how many are (null)
+  const players = status?.game.up ? status.game.players ?? null : 0;
   const exit = lastExitText(status?.lastExit);
   return (
     <div className="k-page k-page-fill k-server" data-testid="control-server">
@@ -260,7 +262,8 @@ export default function ControlServer({ id }: { id: string }) {
                 {status.held && <span data-testid="control-held">{t("servers.control.panel.heldBy", { by: status.heldBy ?? "?" })}</span>}</p>
               {status.held && <p className="k-hint">{t("servers.control.panel.heldText")}</p>}
               <KeyValue rows={[
-                [t("servers.control.panel.game"), status.game.up ? t("servers.control.panel.gameUp", { build: status.game.build ?? "?", players: status.game.players ?? 0 }) : t("servers.control.panel.gameDown")],
+                [t("servers.control.panel.game"), status.game.up ? (status.game.players == null ? t("servers.control.panel.gameUpNoCount", { build: status.game.build ?? "?" })
+                  : t("servers.control.panel.gameUp", { build: status.game.build ?? "?", players: status.game.players })) : t("servers.control.panel.gameDown")],
                 [t("servers.control.panel.kiln"), <span key="k" className="k-mono">{status.game.kiln ?? status.image?.kiln ?? "-"}</span>],
                 status.kind === "docker" && [t("servers.control.panel.image"), <span key="i" className="k-mono">{status.image?.tag ?? "-"}</span>],
                 [t("servers.control.panel.host"), t(`servers.control.panel.kind.${status.kind}`)],

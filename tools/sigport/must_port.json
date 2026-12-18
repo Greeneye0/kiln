@@ -37,6 +37,10 @@
     {
       "name": "build.water_store_dynamic", "section": "features", "sides": ["server", "client"], "level": "warn",
       "why": "kiln.build: without the water heap's growth, a world whose water fills the game's 190 MiB \"WaterData_Server\" heap gets the game's own answer: past 90% on the World Capacity \"Water\" row it trims water chunks, and at the end water adds, base water saves and loads fail (docs/re/world.md \"The water store\")"
+    },
+    {
+      "name": "build.water_display_dynamic", "section": "features", "sides": ["client"], "level": "warn",
+      "why": "kiln.build: without the growth of a player's 40 MiB water display heap \"WaterData_Client\", a player on a server whose water grew past it gets the game's own answer: water that does not show, the small pieces in its Fallback heap, then its fatal out-of-memory error; kiln.log says so once (docs/re/world.md \"A player's water display memory\")"
     }
   ]
 }
