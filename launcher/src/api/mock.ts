@@ -2937,6 +2937,7 @@ const handlers: Record<string, Handler> = {
     return { format: 1, keep: { ...adminKept }, lowered: {} };
   },
   // mods in the game folder Kiln did not put there (kiln_manage::found)
+  found_icons: () => ({}),
   found_scan: (a) => foundScan(S(a.gameId), profiles.get(S(a.profileId)) ?? reject("not_found", `No profile '${S(a.profileId)}'.`)),
   // where each mod of the profile is installed in the game (kiln_manage::mod_folder): what "Open folder" opens
   mod_folders: (a) => modFolders(S(a.gameId), profiles.get(S(a.profileId)) ?? reject("not_found", `No profile '${S(a.profileId)}'.`)),

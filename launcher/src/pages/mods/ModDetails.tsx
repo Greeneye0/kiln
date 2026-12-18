@@ -186,11 +186,11 @@ export function ModDetails({
           // and a screen reader meet, never two toggles for one action
           <button {...iconSwitchProps({ on: actions.toggle.on, name: displayTitle, onChange: () => actions.toggle!.onClick(), t })}
             ref={medal} aria-hidden tabIndex={-1} data-testid="mod-details-medallion">
-            <ModIcon kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} />
+            <ModIcon kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} folderIcon={row.folderIcon} />
             <span className="k-mod-switch-mark" aria-hidden />
           </button>
         ) : (
-          <ModIcon kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} />
+          <ModIcon kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} folderIcon={row.folderIcon} />
         )}
         <div className="k-mod-detail-titlewrap">
           <h3 className="k-mod-detail-title" id={titleId}>{displayTitle}</h3>

@@ -27,6 +27,17 @@ MyMod/
 A mod that is one bare DLL has nowhere to keep an icon: ship the DLL in a folder (or a zip) with its `mod-icon.png`
 beside it. The launcher keeps the file when it adds the mod to its Library.
 
+## Optional launcher artwork
+
+To use different artwork in the launcher, put **`launcher-icon.png`** beside the manifest in the mod root.
+Include it in the same place in your zip or `.kiln` package. No manifest edit is needed. With Kiln.Sdk, put
+`launcher-icon.png` beside the `.csproj` file: it is copied into the mod and packed into its `.kiln`.
+
+The launcher checks this file first for mods in its Library and for mod folders it finds in the game folder. If it
+is missing or fails the PNG checks, the launcher tries the manifest icon, then `mod-icon.png`, then the engine
+emblem. The in-game Mods and Settings pages continue to use their shared icon. Both files follow the image
+guidelines below.
+
 ## The picture
 
 - **256 x 256 px PNG, sRGB, transparent background** (straight alpha, 8 bits a channel).

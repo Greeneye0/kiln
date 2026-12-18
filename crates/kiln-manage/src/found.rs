@@ -799,6 +799,25 @@ pub fn scan_ids(dirs: &DataDirs, install: &GameInstall, profile_id: &str) -> Res
     Ok(scan(dirs, install, &p))
 }
 
+/// The launcher's art of each mod folder a fresh [`scan`] lists, by its path (mod_icons::read_found: launcher-icon.png
+/// first, no links). Kept out of the regularly polled scan report; the batch holds at most 16 MiB of PNG bytes even when a
+/// game has hundreds of mods: an icon larger than what is left is left out, and smaller ones after it still fit.
+pub fn launcher_icons(dirs: &DataDirs, install: &GameInstall, profile: &Profile) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let mut remaining = 16 * 1024 * 1024usize;
+    let mut icons = std::collections::BTreeMap::new();
+    for m in scan(dirs, install, profile).mods {
+        let Some(kind) = m.kind else { continue };
+        let folder = install.path.join(&m.path);
+        if !folder.is_dir() { continue; }
+        if let Some(png) = crate::mod_icons::read_found(kind.as_str(), &folder) {
+            if png.len() > remaining { continue; }
+            remaining -= png.len();
+            icons.insert(m.path, png);
+        }
+    }
+    icons
+}
+
 // ---- add ----
 
 /// The found entry's host path; refuses a path that is not one [`scan`] lists now.

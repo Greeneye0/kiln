@@ -2902,6 +2902,7 @@ export interface FoundReport {
   unreadable: { path: string; reason: string }[];
   truncated: boolean;
 }
+export const foundIcons = (gameId: GameId, profileId: ProfileId) => call<Record<string, string>>("found_icons", { gameId, profileId });
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
@@ -3807,7 +3808,7 @@ export const COMMANDS = [
   "nexus_account", "nexus_sign_in", "nexus_sign_out", "nexus_search", "nexus_mod", "nexus_installed", "nexus_download", "nexus_links", "nexus_link_install", "nexus_link_dismiss", "nexus_handler_status", "nexus_handler_set",
   "engine_settings_get", "engine_settings_set", "engine_status", "engine_own_folders", "engine_adopt_folder", "engine_config_default", "engine_config_restore", "eml_backup", "eml_restore", "eml_data_plan", "eml_data_apply", "eml_data_undo", "eml_data_latest",
   "chain_view", "chain_set_late", "shroudlink_notice", "foreign_clashes", "foreign_clash_ack", "foreign_clash_unack", "foreign_clash_ack_clear", "mod_age",
-  "found_scan", "found_add", "mod_folders",
+  "found_scan", "found_icons", "found_add", "mod_folders",
   "doctor_scan", "doctor_repair", "doctor_undo", "doctor_quick", "doctor_servers", "doctor_server_repair",
   "doctor_admin_scan", "doctor_admin_repair", "doctor_admin_undo", "doctor_admin_choice",
   "cook_plan", "cook_run", "boot_snapshot_run",

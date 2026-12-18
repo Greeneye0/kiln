@@ -99,9 +99,12 @@
   <!-- The mod's icon (docs/kiln/modding/mod-icons.md): a mod-icon.png beside the project file is copied into the mod folder,
        where Kiln's menus and the launcher find it by its name (256 x 256 sRGB, the silhouette inside the middle 214 x 214 px).
        KilnIcon names another PNG instead, as a path relative to the project folder that is also its path in the mod folder:
-       it is written into kiln.mod.json as "icon" and copied too. -->
+       it is written into kiln.mod.json as "icon" and copied too. A launcher-icon.png beside the project file (launcher-only
+       art, kiln#345: the launcher shows it before the icon; the game never reads it) is copied the same way, so KilnPack
+       and kiln pack ship it in the .kiln. -->
   <ItemGroup>
     <None Update="mod-icon.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="launcher-icon.png" CopyToOutputDirectory="PreserveNewest" />
     <None Update="$(KilnIcon)" CopyToOutputDirectory="PreserveNewest" Condition="'$(KilnIcon)' != ''" />
   </ItemGroup>
 

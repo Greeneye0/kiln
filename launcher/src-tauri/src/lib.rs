@@ -378,6 +378,7 @@ pub fn run() {
             commands::compat::foreign_clash_ack_clear,
             commands::compat::mod_age,
             commands::found::found_scan,
+            commands::found::found_icons,
             commands::found::found_add,
             commands::found::mod_folders,
             commands::doctor::doctor_scan,

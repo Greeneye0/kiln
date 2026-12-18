@@ -25,7 +25,7 @@ pub async fn library_icon(entry: LibraryRef) -> Result<Option<String>, Error> {
 }
 
 /// Standard base64 with padding (RFC 4648), for a data URL.
-fn base64(bytes: &[u8]) -> String {
+pub(super) fn base64(bytes: &[u8]) -> String {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for c in bytes.chunks(3) {

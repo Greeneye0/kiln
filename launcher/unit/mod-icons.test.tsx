@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToString } from "react-dom/server";
 import { EMBLEMS, ModIcon, emblemOf, iconRef } from "../src/shell/modIcons";
+import { buildRows } from "../src/shell/mods";
 import type { LibraryEntry } from "../src/api/commands";
 
 test("each engine has its emblem family; every other engine (and none) the compass rose", () => {
@@ -41,7 +42,7 @@ test("a row asks the icon of the profile's version, else the Library's newest; n
   expect(iconRef(null, lib, null)).toBeNull();
 });
 
-test("until its own icon is read (and for a game-folder mod) a row shows its engine's emblem, hidden from readers", () => {
+test("until its own icon is read (or when none is available) a row shows its engine's emblem, hidden from readers", () => {
   const html = (kind: Parameters<typeof ModIcon>[0]["kind"]) => renderToString(
     <QueryClientProvider client={new QueryClient()}><ModIcon kind={kind} entry={null} /></QueryClientProvider>);
   const shroudforge = html("shroudforge");
@@ -51,4 +52,20 @@ test("until its own icon is read (and for a game-folder mod) a row shows its eng
   expect(shroudforge).toContain('aria-hidden="true"');
   expect(shroudforge).toContain('alt=""');
   expect(html(null)).toContain(`src="${EMBLEMS.other}"`);
+});
+
+test("a game-folder row can show its own art without a Library entry", () => {
+  const icon = "data:image/png;base64,Zm9v";
+  const path = "greeneye/map";
+  const [row] = buildRows({
+    library: [], profile: null, preview: null, launch: null, retained: [], xhlHost: null,
+    found: [{ kind: "greeneye", id: "map", name: "Map", version: "1", path, state: "loads", reason: "" }],
+    foundIcons: { [path]: icon },
+  });
+  const html = renderToString(<QueryClientProvider client={new QueryClient()}>
+    <ModIcon kind={row.kind} entry={iconRef(row.kind, row.lib, row.entry)} folderIcon={row.folderIcon} />
+  </QueryClientProvider>);
+  expect(html).toContain(`src="${icon}"`);
+  expect(html).not.toContain("data-default");
+  expect(html).toContain('aria-hidden="true"');
 });

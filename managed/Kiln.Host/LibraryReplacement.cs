@@ -201,8 +201,10 @@ internal sealed partial class ModManager
                 _options.Side == ManifestSide.Server && _options.Observations is not null))) &&
         // The SDK includes this root menu icon by convention. Unlike an
         // arbitrary manifest icon path, it cannot name a game asset folder.
+        // launcher-icon.png (kiln#345) is the launcher's own art at the root:
+        // the game never reads it, so it cannot change what a reload restores.
         package.Names.All(file => file == Manifest.FileName || file == m.EntryAssembly
-            || file == "mod-icon.png"
+            || file == "mod-icon.png" || file == "launcher-icon.png"
             || candidate.LibraryImage.Functions is not null && file is "gameFunctions.json" or "sigdb/server.json"
             || file.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
             || file.EndsWith(".md", StringComparison.OrdinalIgnoreCase));

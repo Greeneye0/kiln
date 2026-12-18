@@ -199,6 +199,23 @@ pub(crate) fn read_files(_: &Path, _: &dyn Fn(&str) -> bool) -> Result<Vec<(Stri
     Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support"))
 }
 
+/// One small file entry of a package (`name` exactly), read straight from it: None when there is none, it is a folder or a
+/// link, it says it is over `max` bytes, or it does not hold the size it says. Nothing is extracted (launcher-icon.png:
+/// mod_icons::read_package).
+#[cfg(feature = "zip")]
+pub(crate) fn small_entry(path: &Path, name: &str, max: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+    let entry = zip.by_name(name).ok()?;
+    let size = entry.size();
+    if entry.is_dir() || entry.is_symlink() || size > max { return None; }
+    let mut bytes = Vec::with_capacity(size as usize);
+    entry.take(size + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 == size).then_some(bytes)
+}
+#[cfg(not(feature = "zip"))]
+pub(crate) fn small_entry(_: &Path, _: &str, _: u64) -> Option<Vec<u8>> { None }
+
 /// Whether a file entry of a package (its name as the package holds it) is something to cook: a recipe
 /// (`<folder>/cook.json`) or blocks (`blocks/<name>.json`), as `cook::has_recipe` says of a folder.
 fn cook_input(name: &str) -> bool {
@@ -440,6 +457,8 @@ pub fn stage(path: &Path, parent: &Path) -> Result<crate::library::TempDir> {
     let file = filename(&parsed.id);
     crate::bundle::safe_rel_path(&file)?;
     if crate::modpack::pack::windows_device(&file) { return Err(Error::invalid("package id is a reserved file name")); }
+    // launcher-icon.png stays in the package (mod_icons::read_package): a mirror would change the wrapper's hash, which
+    // every launcher version must stage the same (wrapper_content_hash).
     for name in parsed.icon.as_deref().into_iter().filter(|n| *n != crate::mod_icons::CONVENTION).chain(Some(crate::mod_icons::CONVENTION)) {
         if let Ok(mut entry) = zip.by_name(name) {
             if entry.size() > crate::mod_icons::MAX_BYTES || entry.is_dir() { continue; }

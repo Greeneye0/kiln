@@ -9,9 +9,11 @@ public sealed partial class LibraryIntegrationTests
     // The SDK includes the conventional menu icon in a new library's archive.
     // Only that exact package entry is presentation metadata. A manifest must
     // not be able to turn an unrelated content file into safe-to-reload input.
+    // The root launcher-icon.png (kiln#345) is launcher-only art the game never reads.
     [Theory]
     [InlineData("mod-icon.png", false, true)]
     [InlineData("mod-icon.png", true, true)]
+    [InlineData("launcher-icon.png", false, true)]
     [InlineData("other.png", false, false)]
     [InlineData("icons/mod-icon.png", false, false)]
     [InlineData("assets/mod-icon.png", true, false)]
