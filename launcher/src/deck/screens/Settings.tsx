@@ -36,7 +36,8 @@ import { folderNotesCount } from "../../shell/notices";
 import { languageName, languages, t, useT } from "../../i18n";
 import { applyLanguage } from "../../i18n/LanguageSync";
 import { DeckCommunityRow } from "../../community/parts";
-import { setNewLook, setNewLookWebgl, useNewLook } from "../../shell/newLook";
+import { hearthMotionOf, setHearthMotion, useNewLook } from "../../shell/newLook";
+import { LookPicker } from "../../components/LookPicker";
 
 const MODES: { id: UiMode }[] = [{ id: "auto" }, { id: "deck" }, { id: "desktop" }];
 const GLYPHS: { id: GlyphPref }[] = [{ id: "auto" }, { id: "deck" }, { id: "xbox" }];
@@ -162,18 +163,21 @@ export default function Settings() {
       sub={mode === "auto" ? (d?.detected ? t("deck.settings.deckOnDevice") : t("deck.settings.desktopOnDevice")) : undefined}
       onClick={() => void saveUiMode(qc, (cur) => next(MODES, cur))} />
   );
+  // (0.2.0-dev.33.12) the look: the same two cards as the desktop's Settings (components/LookPicker.tsx), A picks
   const newLookRow = (
-    <Row id="set-new-look" title={t("newLook.settingLabel")} a={t("deck.shared.change")} disabled={!settings.data}
-      sub={<span className="deck-wrap">{t("newLook.settingHint")}</span>}
-      end={<Word tone={newLook ? "ember" : "idle"}>{newLook ? t("deck.shared.on") : t("deck.shared.off")}</Word>}
-      onClick={() => void setNewLook(qc, !newLook)} />
+    <div className="deck-look" data-testid="deck-look">
+      <h3 className="deck-look-head">{t("newLook.look.label")}</h3>
+      <LookPicker variant="deck" />
+    </div>
   );
+  // Hearth Dusk's motion is CSS ("Animated hearth", never WebGL: it works without the GPU too); Classic's is the WebGL fire
+  const hearthOn = hearthMotionOf(settings.data);
   const fireRow = newLook ? (
     <Row id="set-fire" title={t("newLook.webglLabel")} a={t("deck.shared.change")}
-      sub={info.data?.noWebgl ? (info.data.render?.mode === "software" ? t("deck.settings.fireSoftware") : t("deck.settings.fireNoWebgl")) : <span className="deck-wrap">{t("newLook.webglHint")}</span>}
-      disabled={!!info.data?.noWebgl || !settings.data}
-      end={<Word tone={!info.data?.noWebgl && settings.data?.newLookWebgl === true ? "ember" : "idle"}>{!info.data?.noWebgl && settings.data?.newLookWebgl === true ? t("deck.shared.on") : t("deck.shared.off")}</Word>}
-      onClick={() => void setNewLookWebgl(qc, !settings.data?.newLookWebgl)} />
+      sub={<span className="deck-wrap">{t("newLook.webglHint")}</span>}
+      disabled={!settings.data}
+      end={<Word tone={hearthOn ? "ember" : "idle"}>{hearthOn ? t("deck.shared.on") : t("deck.shared.off")}</Word>}
+      onClick={() => void setHearthMotion(qc, !hearthOn)} />
   ) : (
     <Row id="set-fire" title={t("deck.settings.fire")} a={t("deck.shared.change")} sub={info.data?.noWebgl ? (info.data.render?.mode === "software" ? t("deck.settings.fireSoftware") : t("deck.settings.fireNoWebgl")) : undefined}
       disabled={!!info.data?.noWebgl || !settings.data}

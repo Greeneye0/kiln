@@ -1,18 +1,31 @@
-import { useId } from "react";
+import { Fragment, memo, useId } from "react";
 import type { Heat } from "../shell/Stage";
 
 // Keep the sparks in the same place as the launch state changes. The small
 // brighter flecks are concentrated at the mouth, leaving the crown dark.
-const embers = (() => {
+// Each spark's numbers are worked out once here; its opacity sits on its own fills (fill-opacity), not on a group:
+// a group's opacity makes the renderer paint it into a layer of its own first, 98 of them per repaint, which software
+// renderers (WebKitGTK without the GPU, CPU-only test runners) pay for in full.
+export const KILN_ARCH_EMBERS = (() => {
   let seed = 840;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   return Array.from({ length: 98 }, () => {
     const y = 105 + Math.sqrt(rand()) * 245;
     const x = 240 + (rand() - .5) * Math.min(315, y * 1.75);
     const radius = .35 + rand() ** 4 * 1.25;
-    return { x, y, radius, opacity: .18 + rand() * .78 };
+    const opacity = .18 + rand() * .78;
+    return {
+      cx: x.toFixed(1), cy: y.toFixed(1), at: `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(22)`,
+      glow: radius > 1 ? (radius * 7).toFixed(2) : null, rx: (radius * .75).toFixed(2), ry: (radius * 1.5).toFixed(2),
+      hot: radius > 1.15, opacity: Number(opacity.toFixed(3)),
+    };
   });
 })();
+
+/** The stone's grain: a 64×64 noise tile baked once (1.8 KB PNG). It replaces a live `feTurbulence` filter, which the
+ *  renderer re-ran over the whole arch on every repaint (any glow, ember or heat change): the costliest thing the
+ *  launcher drew without the GPU (33.12 brief B2). */
+export const KILN_ARCH_GRAIN = "data:image/png;base64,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";
 
 export interface KilnArchProps {
   heat?: Heat;
@@ -20,8 +33,9 @@ export interface KilnArchProps {
 }
 
 /** The same hearth on desktop and Deck. Its lip meets the launch control.
- * The metal, engraved dial and stone texture are static even during launch. */
-export function KilnArch({ heat = "idle", className }: KilnArchProps) {
+ * The metal, engraved dial and stone texture are static even during launch. Memoized: the Play page renders often (its
+ * status, timers, the list), the hearth only changes with its heat. */
+export const KilnArch = memo(function KilnArch({ heat = "idle", className }: KilnArchProps) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const paint = (name: string) => `url(#${id}-${name})`;
   const lit = heat !== "unlit";
@@ -59,9 +73,9 @@ export function KilnArch({ heat = "idle", className }: KilnArchProps) {
           <stop stopColor="#ff7820" stopOpacity=".35" />
           <stop offset="1" stopColor="#ff5c18" stopOpacity="0" />
         </radialGradient>
-        <filter id={id + "-grain"}>
-          <feTurbulence type="fractalNoise" baseFrequency=".62" numOctaves="2" stitchTiles="stitch" />
-        </filter>
+        <pattern id={id + "-grain"} width="32" height="32" patternUnits="userSpaceOnUse">
+          <image href={KILN_ARCH_GRAIN} width="32" height="32" preserveAspectRatio="none" />
+        </pattern>
       </defs>
 
       <g fill="none" stroke={paint("bevel")}>
@@ -86,16 +100,16 @@ export function KilnArch({ heat = "idle", className }: KilnArchProps) {
           <path d={arch(162)} fill={paint("light")} />
           <ellipse cx="240" cy="356" rx="236" ry="85" fill={paint("coal")} />
           <g className="k-d6-arch-embers">
-            {embers.map(({ x, y, radius, opacity }, i) => (
-              <g key={i} opacity={opacity} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(22)`}>
-                {radius > 1 && <circle r={radius * 7} fill={paint("coal")} />}
-                <ellipse rx={radius * .75} ry={radius * 1.5} fill={radius > 1.15 ? "#ffcf76" : "#ff8e32"} />
-              </g>
+            {KILN_ARCH_EMBERS.map((e, i) => (
+              <Fragment key={i}>
+                {e.glow && <circle cx={e.cx} cy={e.cy} r={e.glow} fill={paint("coal")} fillOpacity={e.opacity} />}
+                <ellipse transform={e.at} rx={e.rx} ry={e.ry} fill={e.hot ? "#ffcf76" : "#ff8e32"} fillOpacity={e.opacity} />
+              </Fragment>
             ))}
           </g>
         </g>
       )}
-      <rect className="k-d6-arch-grain" width="480" height="350" filter={paint("grain")} opacity=".064" />
+      <rect className="k-d6-arch-grain" width="480" height="350" fill={paint("grain")} opacity=".05" />
 
       {/* Kiln's diamond, suspended inside its arch. */}
       <g transform="translate(240 181)" className="k-d6-arch-stone">
@@ -112,4 +126,4 @@ export function KilnArch({ heat = "idle", className }: KilnArchProps) {
       </g>
     </svg>
   );
-}
+});

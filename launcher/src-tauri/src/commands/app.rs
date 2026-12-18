@@ -90,11 +90,22 @@ pub struct LauncherSettings {
     /// The fire on Play (WebGL). Off: the plain Play button (Settings, Appearance).
     #[serde(default = "yes")]
     pub animated_fire: bool,
-    /// Opt-in "Try the new look" redesign (Settings, Appearance). Off by default; left out while off.
+    /// (0.2.0-dev.33.12) The look the player picked (Settings > General > Look; the Play page's one-time welcome card):
+    /// `Some(true)` Hearth Dusk, `Some(false)` Classic Hearth (written, so the choice survives a release that changes
+    /// the default), absent: never chose, the release's default (`NEW_LOOK_DEFAULT` in launcher/src/shell/newLook.ts).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_look: Option<bool>,
+    /// (0.2.0-dev.33.12) "Animated hearth" (Settings > General > Look, Hearth Dusk only): the gentle CSS motion around the
+    /// hearth, never WebGL (it stops while a game starts or runs). Absent: on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hearth_motion: Option<bool>,
+    /// (0.2.0-dev.33.12) The Play page's "Kiln has a new look." card was answered (Keep it / Use Classic). Left out while
+    /// not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub new_look: bool,
-    /// Optional WebGL fire inside the new look (Settings, Appearance). Off by default; left out while off.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_look_intro_seen: bool,
+    /// The Hearth Dusk preview's WebGL fire switch (unreleased; testers' files may carry it): read only, so `true` turns
+    /// into `hearthMotion` on (`migrate_look`), and never written again. Hearth Dusk draws no WebGL.
+    #[serde(default, skip_serializing)]
     pub new_look_webgl: bool,
     /// A dropped mod goes into the game's active profile (import, add, apply: `library_add`); off: it is only imported
     /// into the library (Settings, Launcher).
@@ -187,7 +198,9 @@ impl Default for LauncherSettings {
             update_check: true,
             update_channel: None,
             animated_fire: true,
-            new_look: false,
+            new_look: None,
+            hearth_motion: None,
+            new_look_intro_seen: false,
             new_look_webgl: false,
             add_to_active_profile: true,
             ui_mode: None,
@@ -205,6 +218,19 @@ impl Default for LauncherSettings {
             mcp_enabled: false,
             nav_tabs: Default::default(),
         }
+    }
+}
+
+impl LauncherSettings {
+    /// The Hearth Dusk preview's `newLookWebgl: true` reads as "Animated hearth" on when the player has not chosen that
+    /// yet. The old switch is then dropped (it is never written: Hearth Dusk draws no WebGL; Classic's fire is
+    /// `animatedFire`).
+    pub fn migrate_look(mut self) -> Self {
+        if self.new_look_webgl && self.hearth_motion.is_none() {
+            self.hearth_motion = Some(true);
+        }
+        self.new_look_webgl = false;
+        self
     }
 }
 
@@ -604,7 +630,7 @@ pub async fn app_desktop_set(on: bool) -> Result<crate::desktop::DesktopInfo, Er
 
 #[tauri::command]
 pub async fn app_settings_get() -> Result<LauncherSettings, Error> {
-    crate::state::blocking(crate::state::read_settings).await
+    crate::state::blocking(|| crate::state::read_settings().map(LauncherSettings::migrate_look)).await
 }
 
 /// The SteamCMD location of a settings save: checked (never run) and kept as the program's own path (a folder becomes
@@ -635,7 +661,8 @@ pub async fn app_settings_set(app: AppHandle, settings: LauncherSettings) -> Res
 }
 
 /// `app_settings_set`'s checks and the write (the tray apart).
-pub async fn save_settings(mut settings: LauncherSettings) -> Result<LauncherSettings, Error> {
+pub async fn save_settings(settings: LauncherSettings) -> Result<LauncherSettings, Error> {
+    let mut settings = settings.migrate_look();
     if settings.saves_keep == 0 || settings.saves_keep > 100 {
         return Err(Error::invalid("Keep between 1 and 100 save backups."));
     }
@@ -1570,21 +1597,50 @@ mod locale_tests {
     }
 
     #[test]
-    fn new_look_settings_are_opt_in_and_omitted_while_off() {
+    fn new_look_is_omitted_while_unset_and_an_explicit_false_is_kept() {
+        // never chose: nothing is written, so the release's default (Hearth Dusk) applies
         let def = LauncherSettings::default();
         assert!(def.animated_fire);
-        assert!(!def.new_look && !def.new_look_webgl);
+        assert_eq!((def.new_look, def.hearth_motion, def.new_look_intro_seen), (None, None, false));
         let raw = serde_json::to_value(&def).unwrap();
-        assert!(raw.get("newLook").is_none());
-        assert!(raw.get("newLookWebgl").is_none());
-
+        for key in ["newLook", "hearthMotion", "newLookIntroSeen", "newLookWebgl"] {
+            assert!(raw.get(key).is_none(), "{key} is left out while unset");
+        }
         let old: LauncherSettings = serde_json::from_str(r#"{"savesKeep": 3}"#).unwrap();
-        assert!(old.animated_fire && !old.new_look && !old.new_look_webgl);
+        assert!(old.animated_fire && old.new_look.is_none() && old.hearth_motion.is_none() && !old.new_look_intro_seen);
+        let null: LauncherSettings = serde_json::from_str(r#"{"newLook": null, "hearthMotion": null}"#).unwrap();
+        assert_eq!((null.new_look, null.hearth_motion), (None, None));
 
-        let on: LauncherSettings = serde_json::from_str(r#"{"newLook": true, "newLookWebgl": true}"#).unwrap();
-        assert!(on.new_look && on.new_look_webgl);
-        let serialized = serde_json::to_value(&on).unwrap();
-        assert_eq!(serialized["newLook"], serde_json::json!(true));
-        assert_eq!(serialized["newLookWebgl"], serde_json::json!(true));
+        // an explicit Classic is written and read back as Classic (a bool left out while false could not say it)
+        let classic: LauncherSettings = serde_json::from_str(r#"{"newLook": false}"#).unwrap();
+        assert_eq!(classic.new_look, Some(false));
+        let back = serde_json::to_value(&classic).unwrap();
+        assert_eq!(back["newLook"], serde_json::json!(false));
+        let again: LauncherSettings = serde_json::from_value(back).unwrap();
+        assert_eq!(again.new_look, Some(false));
+
+        // an explicit Hearth Dusk, motion off and the welcome card answered
+        let hd: LauncherSettings = serde_json::from_str(r#"{"newLook": true, "hearthMotion": false, "newLookIntroSeen": true}"#).unwrap();
+        let v = serde_json::to_value(&hd).unwrap();
+        assert_eq!((&v["newLook"], &v["hearthMotion"], &v["newLookIntroSeen"]), (&serde_json::json!(true), &serde_json::json!(false), &serde_json::json!(true)));
+    }
+
+    #[test]
+    fn the_preview_webgl_switch_becomes_animated_hearth_and_is_never_written() {
+        // a tester's file from the Hearth Dusk preview: WebGL on reads as Animated hearth on
+        let preview: LauncherSettings = serde_json::from_str(r#"{"newLook": true, "newLookWebgl": true}"#).unwrap();
+        assert!(preview.new_look_webgl);
+        assert!(serde_json::to_value(&preview).unwrap().get("newLookWebgl").is_none(), "read only, never written");
+        let m = preview.migrate_look();
+        assert_eq!((m.new_look, m.hearth_motion, m.new_look_webgl), (Some(true), Some(true), false));
+        let v = serde_json::to_value(&m).unwrap();
+        assert_eq!(v["hearthMotion"], serde_json::json!(true));
+        assert!(v.get("newLookWebgl").is_none());
+        // a choice the player made since wins over the old switch
+        let chose: LauncherSettings = serde_json::from_str(r#"{"newLookWebgl": true, "hearthMotion": false}"#).unwrap();
+        assert_eq!(chose.migrate_look().hearth_motion, Some(false));
+        // WebGL off (or absent) leaves Animated hearth to its default
+        let off: LauncherSettings = serde_json::from_str(r#"{"newLookWebgl": false}"#).unwrap();
+        assert_eq!(off.migrate_look().hearth_motion, None);
     }
 }

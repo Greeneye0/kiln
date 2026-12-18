@@ -8,6 +8,7 @@ import { choiceOf } from "../../components/upscalerStatus";
 import { uiModeOf } from "../../deck/mode";
 import { languageName, useLanguage, useT } from "../../i18n";
 import { useNexusAccount } from "../../shell/catalogInstall";
+import { hearthMotionOf, useNewLook } from "../../shell/newLook";
 import type { SectionId } from "./model";
 import { fpsCapOf } from "./searchIndex";
 
@@ -30,10 +31,13 @@ export function useSummaries(values: unknown): Summaries {
   const account = useNexusAccount();
 
   const language = languageName(lang);
-  const newLook = s.data?.newLook === true;
-  const fire = !info.data?.noWebgl && (newLook ? s.data?.newLookWebgl === true : s.data?.animatedFire !== false);
+  // the look and its motion: Hearth Dusk's animated hearth (CSS, no WebGL), Classic's WebGL fire
+  const newLook = useNewLook();
+  const motion = newLook ? (hearthMotionOf(s.data) ? t("newLook.summaryHearthOn") : t("newLook.summaryHearthOff"))
+    : !info.data?.noWebgl && s.data?.animatedFire !== false ? t("settings.summary.fireOn") : t("settings.summary.fireOff");
   const mode = uiModeOf(s.data);
-  const general = [language, ...(newLook ? [t("newLook.summaryOn")] : []), fire ? t("settings.summary.fireOn") : t("settings.summary.fireOff"), t(`settings.summary.deck.${mode}`)].join(" · ");
+  // Classic's line is the one it always was; Hearth Dusk names itself
+  const general = [language, ...(newLook ? [t("newLook.look.dusk")] : []), motion, t(`settings.summary.deck.${mode}`)].join(" · ");
 
   const loadedId = active.data?.profileId ?? null;
   const loaded = loadedId ? profiles.data?.find((p) => p.id === loadedId) : null;
