@@ -33,6 +33,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -46,6 +47,7 @@
 #include "game_functions/build.g.h"
 #include "internal.h"
 #include "nlohmann/json.hpp"
+#include "services/kiln_net.h"
 #include "services/kiln_queries.h"
 #include "store_growth.h"
 #include "water_store_dynamic.h"
@@ -56,6 +58,17 @@ namespace gf = kiln::gate::functions;
 using namespace kb::vstore_dyn;
 using namespace kb::wstore_dyn;
 
+static_assert(kPeerNone == KILN_NET_PEER_NONE);
+static_assert(kPeerServer == KILN_NET_PEER_SERVER);
+static_assert(kPeerLabBit == KILN_NET_PEER_LAB);
+static_assert(kPeerTransportGame == KILN_NET_TRANSPORT_GAME);
+static_assert(kPeerHasPlayer == KILN_NET_PEER_HAS_PLAYER);
+static_assert(kPeerProved == KILN_NET_PEER_PROVED);
+static_assert(kPeerHeld == KILN_NET_PEER_HELD);
+static_assert(kPeerRefused == KILN_NET_PEER_REFUSED);
+static_assert(kPeerEnding == KILN_NET_PEER_ENDING);
+static_assert(kPeerBlocked == KILN_NET_PEER_BLOCKED);
+
 constexpr uint64_t kMeterBudgetCacheMs = 2000ULL;
 constexpr uint64_t kCannotGrowLogIntervalMs = 10000ULL;
 
@@ -63,6 +76,12 @@ WaterOffsets g_woff{};
 WaterConfig g_wcfg{};
 Config g_cfg{};
 std::atomic<bool> g_active{false};
+std::atomic<bool> g_vanilla_in_world{false};   // at least one non-Kiln player is in the world (state 3)
+std::atomic<uint32_t> g_vanilla_count{0};      // last polled count of non-Kiln players in the world
+std::atomic<bool> g_vanilla_net_warned{false}; // once-per-run warning when kiln.net server role is unavailable
+
+bool vanilla_cap_active() noexcept { return g_wcfg.cap_for_vanilla && g_vanilla_in_world.load(std::memory_order_acquire); }
+InstanceSlot* pin_water(SlotPin& pin) noexcept;
 
 // A player's display heap (the client exe only; written in plugin main before the hook is subscribed).
 Config g_dcfg{};             // display_engine_config: waterStoreDynamic, no cap
@@ -118,12 +137,14 @@ const char* display_label() noexcept {
     return "joined";
 }
 
-const char* deny_text(const ExpandOutcome& r) noexcept {
+const char* deny_text(const ExpandOutcome& r, bool vanilla_cap = false) noexcept {
     if (r.virtual_alloc_failed) return "VirtualAlloc failed";
     if (r.tlsf_add_pool_failed) return "tlsf_add_pool failed";
     switch (r.deny) {
         case PoolDeny::RequestTooLarge: return "one allocation above the 4 GiB a TLSF pool holds";
-        case PoolDeny::CapReached: return "waterStoreMaxMiB reached";
+        case PoolDeny::CapReached:
+            return vanilla_cap ? "held at the game's own size while a player without Kiln is in the world (waterStoreCapForVanilla)"
+                               : "waterStoreMaxMiB reached";
         case PoolDeny::OsHeadroomExhausted: return "OS memory headroom used up";
         case PoolDeny::FrozenOrDestroying: return "heap frozen or closing";
         default: return "the call still failed after growing";
@@ -176,6 +197,7 @@ void say_display_note(DisplayNote note, const char* detail = nullptr) noexcept {
 // grow for (water_alloc_impl): rate-limited, and never for a nested call (its outer frame holds grow_mu).
 struct WaterOps {
     StoreOps base{};
+    bool vanilla_cap = false;
     OsMemBudget query_os_budget() noexcept { return base.query_os_budget(); }
     void* virtual_alloc(uint64_t bytes) noexcept { return base.virtual_alloc(bytes); }
     void virtual_free(void* mem) noexcept { base.virtual_free(mem); }
@@ -194,16 +216,17 @@ struct WaterOps {
             if (st.last_exhausted_log_ms != 0 && (now - st.last_exhausted_log_ms) < kCannotGrowLogIntervalMs) return;
             st.last_exhausted_log_ms = now;
         }
+        const char* why = deny_text(r, !display && vanilla_cap);
         KB_W("%s: full and Kiln could not grow it (%s; request %zu B, %u pool(s) added, %llu MiB added, osAvail "
              "%llu MiB); the game answers as without Kiln (%s)",
-             prefix_of(st), deny_text(r), size, st.extra_pool_count.load(std::memory_order_relaxed),
+             prefix_of(st), why, size, st.extra_pool_count.load(std::memory_order_relaxed),
              static_cast<unsigned long long>(st.extra_pool_bytes.load(std::memory_order_relaxed) >> 20),
              static_cast<unsigned long long>(r.os_avail_phys >> 20),
              display ? "that water not shown, or its Fallback heap, then its out-of-memory error"
                      : "its Fallback heap, no water, or its out-of-memory error");
         if (display)
             say_display_note(r.deny == PoolDeny::OsHeadroomExhausted ? DisplayNote::ReserveReached : DisplayNote::CouldNotGrow,
-                             r.deny == PoolDeny::OsHeadroomExhausted ? nullptr : deny_text(r));
+                             r.deny == PoolDeny::OsHeadroomExhausted ? nullptr : why);
     }
 };
 
@@ -331,8 +354,8 @@ void on_water_used_budget_after(gf::build::waterUsedBudget::AfterEvent& ev) {
     if (!st || st->kind != StoreKind::Water || is_display(*st)) return;
     const AllocatorStatsSnapshot stats = snapshot_stats(alloc, off(), &store_growth_yield);
     const OsMemBudget os = store_growth_os_budget(kMeterBudgetCacheMs);
-    const float ratio = water_meter_ratio(stats.used_bytes, stats.total_capacity_bytes, sub_capacity(ev.simulation),
-                                          os.safe_headroom, g_cfg.max_bytes);
+    const float ratio = effective_water_meter_ratio(stats.used_bytes, stats.total_capacity_bytes, sub_capacity(ev.simulation),
+                                                    os.safe_headroom, g_cfg.max_bytes, st->primary_size, vanilla_cap_active());
     SlotNotes& notes = notes_of(*st);
     notes.sim.store(ev.simulation, std::memory_order_release);
     notes.last_game_ratio.store(ev.result(), std::memory_order_relaxed);
@@ -341,9 +364,90 @@ void on_water_used_budget_after(gf::build::waterUsedBudget::AfterEvent& ev) {
     maybe_warn_past_stock(*st, stats);
 }
 
-// The used/capacity line once a world is running (tick thread, every 64 steps until said).
+// Polls kiln.net on the tick thread (only when waterStoreCapForVanilla is true and a world water heap is open) to detect
+// remote non-Kiln players currently in the world (player record state 3, where water replication is active).
+void poll_vanilla_peers() noexcept {
+    SlotPin pin;
+    InstanceSlot* st = pin_water(pin);
+    if (!st) {
+        g_vanilla_count.store(0, std::memory_order_relaxed);
+        g_vanilla_in_world.store(false, std::memory_order_release);
+        return;
+    }
+    const auto* net = g_api && g_api->service
+                          ? static_cast<const KilnNetApi*>(g_api->service(kstr(KILN_NET_SERVICE), KILN_NET_VERSION))
+                          : nullptr;
+    bool net_ok = net && net->header.size >= offsetof(KilnNetApi, peers) + sizeof(net->peers) && net->peers;
+    if (net_ok && net->status) {
+        KilnNetStatus nst{};
+        nst.size = sizeof nst;
+        if (net->status(&nst) == KILN_OK && (nst.roles & KILN_NET_ROLE_SERVER) == 0) net_ok = false;
+    }
+    if (!net_ok) {
+        if (world_running() && !g_vanilla_net_warned.exchange(true, std::memory_order_acq_rel)) {
+            KB_W("water store: waterStoreCapForVanilla is on, but kiln.net cannot list this world's players, so Kiln "
+                 "cannot tell who plays without Kiln: the water heap grows as usual");
+        }
+        g_vanilla_count.store(0, std::memory_order_relaxed);
+        g_vanilla_in_world.store(false, std::memory_order_release);
+        return;
+    }
+    std::array<KilnNetPeerInfo, 32> buf{};
+    uint32_t total = 0;
+    KilnResult rc = net->peers(buf.data(), static_cast<uint32_t>(buf.size()), &total);
+    const KilnNetPeerInfo* list = buf.data();
+    uint32_t n = std::min<uint32_t>(total, static_cast<uint32_t>(buf.size()));
+    std::vector<KilnNetPeerInfo> big;
+    if (rc == KILN_ERR_BUFFER_TOO_SMALL && total > buf.size()) {
+        try {
+            big.resize(total);
+        } catch (...) {
+            return;
+        }
+        uint32_t total2 = 0;
+        rc = net->peers(big.data(), total, &total2);
+        list = big.data();
+        n = std::min<uint32_t>(total2, total);
+    }
+    if (rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) return;
+    uint32_t vanilla = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        const PeerSnapshot snap{list[i].peer, list[i].transport, list[i].flags, list[i].record_state};
+        if (is_vanilla_in_world(snap)) ++vanilla;
+    }
+    g_vanilla_count.store(vanilla, std::memory_order_relaxed);
+    const bool now = vanilla > 0;
+    const bool prev = g_vanilla_in_world.exchange(now, std::memory_order_acq_rel);
+    if (now && !prev) {
+        const uint32_t pools = st->extra_pool_count.load(std::memory_order_relaxed);
+        if (pools == 0) {
+            KB_I("water store: %u player(s) without Kiln in the world: the water heap stays at the game's own %llu MiB "
+                 "until none is left, as on a server without Kiln (waterStoreCapForVanilla)",
+                 vanilla, static_cast<unsigned long long>(st->primary_size >> 20));
+        } else {
+            void* alloc = st->alloc_ptr.load(std::memory_order_acquire);
+            const AllocatorStatsSnapshot stats = alloc ? snapshot_stats(alloc, off(), &store_growth_yield)
+                                                       : AllocatorStatsSnapshot{};
+            KB_W("water store: %u player(s) without Kiln joined after the water heap had grown to %llu MiB (%llu MiB used, "
+                 "%u pool(s)): it grows no more while they are in, and the Water row counts against the game's own %llu "
+                 "MiB again, so the game puts far water to sleep and the row can read full. The water already there is "
+                 "still sent to them; the added memory stays until the world closes (waterStoreCapForVanilla)",
+                 vanilla, static_cast<unsigned long long>(stats.total_capacity_bytes >> 20),
+                 static_cast<unsigned long long>(stats.used_bytes >> 20), pools,
+                 static_cast<unsigned long long>(st->primary_size >> 20));
+        }
+    } else if (!now && prev) {
+        KB_I("water store: no player without Kiln is in the world now: the water heap grows again when it fills "
+             "(waterStoreCapForVanilla)");
+    }
+}
+
+// The used/capacity line once a world is running (tick thread, every 64 steps until said) and vanilla-cap peer polling
+// (every 8 steps when waterStoreCapForVanilla is true).
 void KILN_CALL on_tick(const KilnTickInfo* tick, void*) {
-    if (!tick || (tick->step & 63) != 0) return;
+    if (!tick) return;
+    if (g_wcfg.cap_for_vanilla && (tick->step & 7) == 0) poll_vanilla_peers();
+    if ((tick->step & 63) != 0) return;
     for (size_t i = 0; i < kMaxTrackedInstances; ++i) {
         InstanceSlot& slot = store_growth_slot(i);
         SlotPin pin;
@@ -364,15 +468,17 @@ void KILN_CALL on_tick(const KilnTickInfo* tick, void*) {
     }
 }
 
-// kiln/config/build.json's two fields, as written ("waterStoreMaxMiB" in MiB; normalize_water_config at install).
+// kiln/config/build.json's water fields, as written ("waterStoreMaxMiB" in MiB; normalize_water_config at install).
 struct RawWaterConfig {
     bool enabled = true;
     uint64_t max_mib = 0;
+    bool cap_for_vanilla = false;
 };
 
 RawWaterConfig load_config() {
     bool enabled = true;
     uint64_t max_mib = 0;
+    bool cap_for_vanilla = false;
     char path[1024];
     size_t len = 0;
     if (g_api && g_api->path && g_api->path(KILN_PATH_CONFIG, path, sizeof(path), &len) == KILN_OK && len < sizeof(path)) {
@@ -384,10 +490,12 @@ RawWaterConfig load_config() {
                     enabled = doc["waterStoreDynamic"].get<bool>();
                 if (doc.contains("waterStoreMaxMiB") && doc["waterStoreMaxMiB"].is_number())
                     max_mib = max_mib_from_json(doc["waterStoreMaxMiB"].get<double>());
+                if (doc.contains("waterStoreCapForVanilla") && doc["waterStoreCapForVanilla"].is_boolean())
+                    cap_for_vanilla = doc["waterStoreCapForVanilla"].get<bool>();
             }
         }
     }
-    return RawWaterConfig{enabled, max_mib};
+    return RawWaterConfig{enabled, max_mib, cap_for_vanilla};
 }
 
 bool resolve_water_offsets() noexcept {
@@ -465,8 +573,14 @@ InstanceSlot* pin_water(SlotPin& pin) noexcept {
 void debug_store() {
     static constexpr const char* kGrowth[] = {"growth on", "growth off by config", "growth off (unmapped build)",
                                               "growth unavailable"};
-    KB_I("build debug: water store %s, cap %llu MiB, %s; water display %s%s", g_active.load() ? "growth on" : "growth off",
-         static_cast<unsigned long long>(g_cfg.max_bytes >> 20), host_label(),
+    // The vanilla-cap part only when waterStoreCapForVanilla is on: with it off the line is the one before the switch.
+    char vanilla_note[96] = "";
+    if (g_wcfg.cap_for_vanilla)
+        std::snprintf(vanilla_note, sizeof vanilla_note, ", waterStoreCapForVanilla %s (%u player(s) without Kiln)",
+                      vanilla_cap_active() ? "holding at stock" : "on", g_vanilla_count.load(std::memory_order_relaxed));
+    KB_I("build debug: water store %s, cap %llu MiB%s, %s; water display %s%s",
+         g_active.load() ? "growth on" : "growth off", static_cast<unsigned long long>(g_cfg.max_bytes >> 20),
+         vanilla_note, host_label(),
          g_api && g_api->side && g_api->side() == KILN_SIDE_SERVER
              ? "none (dedicated)"
              : kGrowth[std::min<size_t>(static_cast<size_t>(g_display_growth.load()), 3)],
@@ -588,7 +702,11 @@ void debug_fill(double x, double y, double z, uint32_t units, double radius, int
 void* water_store_alloc(InstanceSlot& st, void* self, size_t size, size_t align, uint8_t flags, uint8_t tag) noexcept {
     WaterOps ops{};
     const bool display = is_display(st);
-    const WaterAllocOutcome r = water_alloc_impl(st, self, size, align, flags, tag, off(), display ? g_dcfg : g_cfg, ops);
+    const bool vcap = !display && vanilla_cap_active();
+    ops.vanilla_cap = vcap && (g_cfg.max_bytes == 0 || g_cfg.max_bytes > st.primary_size);
+    // With the switch off (or no player without Kiln in the world) this is the same g_cfg as before the switch existed.
+    const Config cfg = display ? g_dcfg : vcap ? effective_world_config(g_wcfg, st.primary_size, true) : g_cfg;
+    const WaterAllocOutcome r = water_alloc_impl(st, self, size, align, flags, tag, off(), cfg, ops);
     if (r.engine.expanded) {
         const AllocatorStatsSnapshot stats = snapshot_stats(self, off(), &store_growth_yield);
         KB_I("%s: grew (%s, %u pool(s) added, +%llu MiB, capacity %llu MiB, used %llu MiB, osAvail %llu MiB)",
@@ -642,6 +760,8 @@ void water_store_closed(const DestroyOutcome& out, uint32_t game_answers) noexce
              game_answers ? "; the game answered some calls itself (Kiln could not grow)" : "");
         return;
     }
+    g_vanilla_count.store(0, std::memory_order_relaxed);
+    g_vanilla_in_world.store(false, std::memory_order_release);
     KB_I("water store: world closed, released %zu pool(s) (%llu MiB)%s", out.released_pools,
          static_cast<unsigned long long>(out.released_bytes >> 20),
          game_answers ? "; the game answered some calls itself (Kiln could not grow)" : "");
@@ -688,7 +808,14 @@ void world_install(const RawWaterConfig& raw) {
         KB_W("water store: growth off (%s)", why ? why : "grown heaps unavailable");
         return;
     }
-    g_wcfg = normalize_water_config(true, raw.max_mib, static_cast<uint64_t>(g_woff.heap_size));
+    g_wcfg = normalize_water_config(true, raw.max_mib, static_cast<uint64_t>(g_woff.heap_size), raw.cap_for_vanilla);
+    // kiln.net names a peer's player and its in-world state only from the game's player records (net.players): without
+    // them no peer ever counts as a player without Kiln, so the switch could never act. Said once; set before any hook.
+    if (g_wcfg.cap_for_vanilla && !(g_api->feature && g_api->feature(kstr("net.players")))) {
+        KB_W("water store: waterStoreCapForVanilla is on, but Kiln cannot read this game build's player list (net.players), "
+             "so it cannot tell who plays without Kiln: the water heap grows as usual");
+        g_wcfg.cap_for_vanilla = false;
+    }
     g_cfg = engine_config(g_wcfg);
     if (!gf::build::waterHeapCreate::is_resolved() || !gf::build::waterUsedBudget::is_resolved()) {
         KB_W("water store: growth off (a gate function is unresolved)");
@@ -723,11 +850,17 @@ void world_install(const RawWaterConfig& raw) {
     (void)sub_create.detach();
     (void)sub_budget.detach();
     if (g_api->subscribe_tick) (void)g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_tick, nullptr, &g_tick);
+    if (g_wcfg.cap_for_vanilla && g_tick == 0)
+        KB_W("water store: waterStoreCapForVanilla is on, but Kiln could not get a tick to watch who is in the world: the "
+             "water heap grows as usual");
     g_active.store(true, std::memory_order_release);
+    const char* vanilla_note =
+        g_wcfg.cap_for_vanilla ? "; waterStoreCapForVanilla: held at the game's own size while a player without Kiln is in the world"
+                               : "";
     if (g_cfg.max_bytes == 0)
-        KB_I("water store: growth on (uncapped; OS headroom guard active)");
+        KB_I("water store: growth on (uncapped; OS headroom guard active%s)", vanilla_note);
     else
-        KB_I("water store: growth on (cap %llu MiB)", static_cast<unsigned long long>(g_cfg.max_bytes >> 20));
+        KB_I("water store: growth on (cap %llu MiB%s)", static_cast<unsigned long long>(g_cfg.max_bytes >> 20), vanilla_note);
 }
 
 // A player's water display heap: the game client only (joined, or hosting: the host's own game has one too). The same

@@ -71,8 +71,9 @@ inline ClientWaterFull client_water_full(std::string_view line) noexcept {
 }
 
 struct WaterConfig {
-    bool enabled = true;     // kiln/config/build.json "waterStoreDynamic" (default true)
-    uint64_t max_bytes = 0;  // "waterStoreMaxMiB": 0 = uncapped (the OS headroom guard only); else at least the stock heap
+    bool enabled = true;          // kiln/config/build.json "waterStoreDynamic" (default true)
+    uint64_t max_bytes = 0;       // "waterStoreMaxMiB": 0 = uncapped (the OS headroom guard only); else at least the stock heap
+    bool cap_for_vanilla = false; // "waterStoreCapForVanilla" (default false): hold the server heap at stock while a non-Kiln player is in the world
 };
 
 // "waterStoreMaxMiB" as written in build.json (a JSON number) to whole MiB: a fraction is cut off; 0, a negative number,
@@ -82,10 +83,12 @@ inline uint64_t max_mib_from_json(double raw) noexcept {
     return static_cast<uint64_t>(raw);
 }
 
-// Normalises the two build.json fields; a non-zero cap below the stock heap is raised to it (a cap never shrinks it).
-inline WaterConfig normalize_water_config(bool enabled, uint64_t max_mib, uint64_t stock_bytes) noexcept {
+// Normalises the build.json fields; a non-zero cap below the stock heap is raised to it (a cap never shrinks it).
+inline WaterConfig normalize_water_config(bool enabled, uint64_t max_mib, uint64_t stock_bytes,
+                                          bool cap_for_vanilla = false) noexcept {
     WaterConfig cfg{};
     cfg.enabled = enabled;
+    cfg.cap_for_vanilla = cap_for_vanilla;
     if (max_mib == 0) return cfg;
     constexpr uint64_t kMaxSafeMiB = UINT64_MAX >> 20;
     if (max_mib >= kMaxSafeMiB) return cfg;  // effectively uncapped
@@ -99,6 +102,59 @@ inline vstore_dyn::Config engine_config(const WaterConfig& w) noexcept {
     c.enabled = w.enabled;
     c.max_bytes = w.max_bytes;
     return c;
+}
+
+// The engine's Config for the world's water heap with the optional vanilla-player cap applied: while cap_for_vanilla is
+// on and at least one non-Kiln player is in the world, growth stops at the stock heap size (190 MiB). Never used for a
+// player's display heap (display_engine_config).
+inline vstore_dyn::Config effective_world_config(const WaterConfig& w, uint64_t stock_bytes,
+                                                 bool vanilla_in_world) noexcept {
+    vstore_dyn::Config c = engine_config(w);
+    if (w.cap_for_vanilla && vanilla_in_world && stock_bytes > 0) c.max_bytes = stock_bytes;
+    return c;
+}
+
+// ---- non-Kiln (vanilla) player detection (mirrors kiln_net.h constants so this header stays game/ABI-free) ----
+inline constexpr uint32_t kPeerNone = 0u;
+inline constexpr uint32_t kPeerServer = 0xFFFFFFFFu;
+inline constexpr uint32_t kPeerLabBit = 0x80000000u;
+inline constexpr uint32_t kPeerTransportGame = 1u;
+inline constexpr uint32_t kPeerHasPlayer = 0x01u;
+inline constexpr uint32_t kPeerProved = 0x04u;
+inline constexpr uint32_t kPeerHeld = 0x08u;
+inline constexpr uint32_t kPeerRefused = 0x20u;
+inline constexpr uint32_t kPeerEnding = 0x40u;
+inline constexpr uint32_t kPeerBlocked = 0x80u;
+inline constexpr uint32_t kPeerStateInGame = 3u;  // game activates water replication slot only at player record state 3
+
+struct PeerSnapshot {
+    uint32_t peer = 0;
+    uint32_t transport = 0;
+    uint32_t flags = 0;
+    uint32_t record_state = 0;
+};
+
+// True when this peer is a remote player without Kiln currently in the world (receiving water replication). Excludes
+// proved Kiln peers, the local machine (host's own client, peer & 0x7F == 0), KILN_NET_PEER_SERVER, lab peers, peers
+// still loading/waiting or leaving (record_state != 3), and peers held/refused/ending/blocked by the gate.
+inline bool is_vanilla_in_world(const PeerSnapshot& p) noexcept {
+    if (p.peer == kPeerNone || p.peer == kPeerServer) return false;
+    if ((p.peer & kPeerLabBit) != 0) return false;
+    if (p.transport != kPeerTransportGame) return false;
+    if ((p.peer & 0x7Fu) == 0) return false;
+    if ((p.flags & kPeerHasPlayer) == 0) return false;
+    if ((p.flags & kPeerProved) != 0) return false;
+    if ((p.flags & (kPeerHeld | kPeerRefused | kPeerEnding | kPeerBlocked)) != 0) return false;
+    return p.record_state == kPeerStateInGame;
+}
+
+inline uint32_t count_vanilla_in_world(const PeerSnapshot* peers, size_t count) noexcept {
+    if (!peers) return 0;
+    uint32_t n = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (is_vanilla_in_world(peers[i])) ++n;
+    }
+    return n;
 }
 
 // The engine's Config for a player's display heap: the same switch ("waterStoreDynamic"), the same steps and OS headroom
@@ -178,6 +234,17 @@ inline double game_water_ratio(uint64_t used_bytes, uint64_t capacity_bytes, uin
     const uint64_t num = used_bytes > sub_capacity_bytes ? used_bytes - sub_capacity_bytes : 0;
     const uint64_t den = capacity_bytes > sub_capacity_bytes ? capacity_bytes - sub_capacity_bytes : 0;
     return den ? static_cast<double>(num) / static_cast<double>(den) : 1.0;
+}
+
+// The meter ratio returned to WaterUsedBudget: normal grown-heap ratio unless vanilla_cap_active is true, in which case
+// the ratio is computed against the stock heap size (190 MiB) with 0 headroom — even if pools were added earlier — so
+// the game's 90% trim packs far active chunks back toward the stock limit while a player without Kiln is in the world.
+inline float effective_water_meter_ratio(uint64_t used_bytes, uint64_t capacity_bytes, uint64_t sub_capacity_bytes,
+                                         uint64_t os_safe_headroom, uint64_t configured_max_bytes, uint64_t stock_bytes,
+                                         bool vanilla_cap_active) noexcept {
+    if (vanilla_cap_active && stock_bytes > 0)
+        return water_meter_ratio(used_bytes, stock_bytes, sub_capacity_bytes, 0, stock_bytes);
+    return water_meter_ratio(used_bytes, capacity_bytes, sub_capacity_bytes, os_safe_headroom, configured_max_bytes);
 }
 
 // Offsets of the water handle and simulation (sigdb build/water.*; synthetic in host tests).
