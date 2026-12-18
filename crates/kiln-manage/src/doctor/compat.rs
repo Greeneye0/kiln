@@ -123,8 +123,10 @@ fn unique_programs(entries: &[CompatEntry]) -> Vec<String> {
     out
 }
 
-fn elevation_only(flags: &[String]) -> bool {
-    !flags.is_empty() && flags.iter().all(|f| cl::elevation_layer(f))
+/// Every flag makes Windows run the program itself as administrator (`RUNASADMIN`, `RUNASHIGHEST`), so the "run as an
+/// administrator" words fit. `ELEVATECREATEPROCESS` only elevates what the program starts: it gets the general words.
+fn run_as_admin_only(flags: &[String]) -> bool {
+    !flags.is_empty() && flags.iter().all(|f| f.eq_ignore_ascii_case("RUNASADMIN") || f.eq_ignore_ascii_case("RUNASHIGHEST"))
 }
 
 fn user_finding(entries: &[CompatEntry]) -> DoctorFinding {
@@ -132,7 +134,7 @@ fn user_finding(entries: &[CompatEntry]) -> DoctorFinding {
     let flags = cl::unique_breaking_flags(entries.iter().map(|e| e.before_text.as_str()));
     let progs_str = progs.join(", ");
     let flags_str = flags.join(", ");
-    let admin_only = elevation_only(&flags);
+    let admin_only = run_as_admin_only(&flags);
     let reason = if admin_only { "admin" } else { "compat" };
 
     let (title, text) = if admin_only {
@@ -213,7 +215,7 @@ fn all_users_finding(entries: &[CompatEntry]) -> DoctorFinding {
     let flags = cl::unique_breaking_flags(entries.iter().map(|e| e.before_text.as_str()));
     let progs_str = progs.join(", ");
     let flags_str = flags.join(", ");
-    let admin_only = elevation_only(&flags);
+    let admin_only = run_as_admin_only(&flags);
     let reason = if admin_only { "allUsersAdmin" } else { "allUsersCompat" };
 
     let (title, text) = if admin_only {
@@ -610,7 +612,7 @@ mod tests {
 
         let scan = scan_with_compat(&fx.input(), Some(&CompatRegistries { hkcu: &hkcu, hklm: None, launcher: None }));
         let finding = scan.findings.iter().find(|f| f.id == "compat-layers").unwrap();
-        assert_eq!(finding.args["reason"], "admin", "elevation layers only");
+        assert_eq!(finding.args["reason"], "compat", "ELEVATECREATEPROCESS does not run the game as administrator");
         let token = finding.fix.as_ref().unwrap().token.clone();
 
         // 1. Value changed after preview -> refused before any write
@@ -656,6 +658,16 @@ mod tests {
             after: None,
         }];
         assert_eq!(validate_backup(&fx.install, None, &forged).unwrap_err().code, ErrorCode::Conflict);
+    }
+
+    #[test]
+    fn run_as_administrator_words_only_for_runasadmin_and_runashighest() {
+        let f = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(run_as_admin_only(&f(&["RUNASADMIN"])));
+        assert!(run_as_admin_only(&f(&["runasadmin", "RunAsHighest"])));
+        assert!(!run_as_admin_only(&f(&["ELEVATECREATEPROCESS"])));
+        assert!(!run_as_admin_only(&f(&["RUNASADMIN", "WIN8RTM"])));
+        assert!(!run_as_admin_only(&[]));
     }
 
     /// A Windows game folder that need not exist: [`check`] reads only the registry.
