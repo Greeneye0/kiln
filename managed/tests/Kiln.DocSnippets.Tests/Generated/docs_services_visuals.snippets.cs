@@ -183,7 +183,7 @@ namespace DocSnippets.docs_services_visuals_6
     {
         public async Task Run()
         {
-#line 264 "docs/kiln/services/visuals.md"
+#line 265 "docs/kiln/services/visuals.md"
 if (Visuals.Available && Visuals.ColorsAvailable)
 {
     Visuals.Set(player, VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(new Color(60, 125, 217))));
