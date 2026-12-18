@@ -360,6 +360,15 @@ printf MIT > "$2/_deps/zydis-src/dependencies/zycore/LICENSE"
             self.assertEqual((fork / 'build/ui/modloader/index.html').read_text(), 'fresh')
             self.assertEqual((out / 'shroudforge/version.json').stat().st_mtime, 1234567890)
             self.assertIn('a' * 40, (out / 'shroudforge/SOURCE.txt').read_text())
+            if 'CMAKE_HOME_DIRECTORY' in (fork / 'kiln/build.sh').read_text():
+                # kfc-runtime's CMake folder in OUT: one another checkout made is started again (CMake refuses it),
+                # this checkout's own is kept
+                for home, kept in (('/elsewhere/kiln/native', False), (str(fork / 'kiln/native'), True)):
+                    write(out / 'native/CMakeCache.txt', f'CMAKE_HOME_DIRECTORY:INTERNAL={home}\n')
+                    write(out / 'native/earlier', 'an earlier configure')
+                    rebuilt = run('bash', str(fork / 'kiln/build.sh'), str(out), env=env)
+                    self.assertEqual(rebuilt.returncode, 0, rebuilt.stderr.decode())
+                    self.assertEqual((out / 'native/earlier').exists(), kept, home)
             before = (out / 'shroudforge/shroudforge-runtime.dll').read_bytes()
             env['SF_TEST_FAIL'] = 'cargo'
             self.assertNotEqual(run('bash', str(fork / 'kiln/build.sh'), str(out), env=env).returncode, 0)

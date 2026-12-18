@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
     env.pop('DISPLAY', None)
     MISSING = object()  # menu_key: no toggleKey in ShroudForge's config (None writes a JSON null)
     only = os.environ.get('KILN_SF_ONLY', '')  # run only the cases whose name starts with this
-    def case(name, installed='good', bundled='good', early=False, fault=False, linked_layout=False, linked_game=False, busy=False, reservation=None, extra_env=None, verify=None, lock_dir=False, helper=False, menu_off=False, self_hosted=False, menu_key=MISSING, runtime='runtime', versions=None, use_installed=None, game_proxies=False, expect_source=None, failed=None):
+    def case(name, installed='good', bundled='good', early=False, fault=False, linked_layout=False, linked_game=False, busy=False, reservation=None, extra_env=None, verify=None, lock_dir=False, helper=False, menu_off=False, self_hosted=False, menu_key=MISSING, runtime='runtime', versions=None, use_installed=None, game_proxies=False, expect_source=None, failed=None, failed_mode='failed'):
         if only and not name.startswith(only):
             return
         game = root / name
@@ -117,7 +117,7 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
         if failed is not None:
             # no runtime may start: Kiln says why in kiln.log and in the status, and loads nothing of ShroudForge's
             calls = log.read_text().splitlines() if log.exists() else []
-            assert status['mode'] == 'failed' and 'prepare' not in calls, (name, status, calls)
+            assert status['mode'] == failed_mode and 'prepare' not in calls, (name, status, calls)
             assert failed in status['reason'], (name, status)
             if verify:
                 verify(status, calls, result.stdout.decode(errors='replace'))
@@ -189,6 +189,13 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
     # no bundled runtime at all: the reason names the leftover
     case('installed-185-alone', versions=v185, bundled='missing', use_installed=False,
          failed=in_dbghelp + " (its shroudforge-runtime.dll is left from an older ShroudForge)")
+    # 1.8.5 as it installs (no shroudforge-runtime.dll) without Kiln's bundled runtime: installed, but nothing to host,
+    # and the reason says so instead of "ShroudForge not installed"
+    case('installed-185-only', versions=v185, installed='missing', bundled='missing', use_installed=True,
+         failed="no ShroudForge runtime to host: Kiln's bundled ShroudForge runtime is not installed "
+                "(kiln/plugins/shroudforge/), and " + in_dbghelp, failed_mode='not-installed',
+         verify=said_once("no ShroudForge runtime to host: Kiln's bundled ShroudForge runtime is not installed "
+                          "(kiln/plugins/shroudforge/), and " + in_dbghelp))
     # 1.8.3 and 1.8.4 still ship shroudforge-runtime.dll: an installed one runs when chosen
     case('installed-184-chosen', versions={'shroudforge': '1.8.4', 'kiln/plugins/shroudforge': '1.8.5'}, use_installed=True,
          expect_source='installed')

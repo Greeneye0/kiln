@@ -1161,6 +1161,16 @@ void KILN_CALL on_ready(void*) {
         return finish("off", why);
     }
     if (!bundled.present && !installed.present) {
+        // an installed ShroudForge 1.8.5 or newer has no shroudforge-runtime.dll (its runtime is in its dbghelp.dll,
+        // contract.h runtime_in_dbghelp): it is installed, but not a runtime Kiln can host (0.2.0-dev.33.18)
+        if (runtime_in_dbghelp(installed.version)) {
+            const std::string why = "Kiln's bundled ShroudForge runtime is not installed (kiln/plugins/shroudforge/), and "
+                                    "the installed ShroudForge " + installed.version + " keeps its runtime inside its "
+                                    "own dbghelp.dll, which Kiln can't drive";
+            logf(KILN_LOG_INFO, "no ShroudForge runtime to host: %s", why.c_str());
+            if (g_play_once) play_once_not_run("no ShroudForge runtime Kiln can host is installed");
+            return finish("not-installed", "no ShroudForge runtime to host: " + why);
+        }
         logf(KILN_LOG_INFO, "no ShroudForge runtime: neither Kiln's bundled one (kiln/plugins/shroudforge/) nor an "
                             "installed ShroudForge (shroudforge/): nothing to host");
         if (g_play_once) play_once_not_run("no ShroudForge runtime is installed");
