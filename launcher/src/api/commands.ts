@@ -3968,6 +3968,8 @@ export interface KilnEvents {
    *  window went into the tray or came back (shell/pageHidden.ts: WebView2 is not told it is hidden). */
   "kiln://tray": { kind: "open" | "play" | "check" | "hidden" | "shown"; target?: NotifyTarget };
   "kiln://datapack-link": { count: number };
+  /** "Install with Kiln" links for one .kiln mod wait in `mod_links` (commands/mod_link.rs). */
+  "kiln://mod-link": { count: number };
   /** Live status feed updates (status_feed.rs): new release metadata, pack index updates, or announcements. */
   "kiln://status-feed": StatusFeedSnapshot;
   /** (0.2.0-dev.32.35) A destructive MCP tool asks the player ("ask"), or its question is no longer open ("gone"). */
@@ -4589,6 +4591,46 @@ export const datapackLinks = () => call<string[]>("datapack_links");
 export const datapackPreview = (link: string) => call<DatapackPreview>("datapack_preview", { link });
 export const datapackTarget = (gameId: GameId, id: string) => call<DatapackTarget>("datapack_target", { gameId, id });
 export const datapackAdd = (gameId: GameId, link: string, target: DatapackTarget) => call<TaskId>("datapack_add", { gameId, link, target });
+
+/** A kiln://mod link before anything is downloaded (commands/mod_link.rs, kiln_manage::install_link). */
+export interface ModLinkInfo {
+  link: string;
+  /** The address without its query. */
+  address: string;
+  host: string;
+  siteKnown: boolean;
+  /** The SHA-256 the link pins. */
+  sha256: string | null;
+  /** `<data>/mod-links.json`: any public https site, or only the listed ones. */
+  sites: "any" | "listed";
+  /** The site rules let this link download. */
+  allowed: boolean;
+}
+/** A link's download, checked and waiting for the player's answer (kiln_manage::install_link::Fetched). */
+export interface ModLinkFetched {
+  id: string;
+  link: string;
+  address: string;
+  linkHost: string;
+  /** The host that sent the file (another one after a redirect). */
+  fileHost: string;
+  hops: string[];
+  linkSiteKnown: boolean;
+  fileSiteKnown: boolean;
+  size: number;
+  sha256: string;
+  /** The link named this SHA-256 and the file has it. */
+  pinned: boolean;
+  /** What the package's own manifest says (nothing here is verified). */
+  mod: { id: string; name: string; version: string; authors: string[]; description: string; code: boolean; side: "server" | "client" | "both"; apiVersion: string; requires: string[]; url: string | null };
+}
+export const modLinks = () => call<string[]>("mod_links");
+export const modLinkInfo = (link: string) => call<ModLinkInfo>("mod_link_info", { link });
+/** The player's "Download and check": a task whose result is a `ModLinkFetched`. */
+export const modLinkFetch = (link: string) => call<TaskId>("mod_link_fetch", { link });
+/** The reviewed file's path for `libraryAdd`, once it still has the SHA-256 the review showed. */
+export const modLinkReady = (id: string, sha256: string) => call<string>("mod_link_ready", { id, sha256 });
+export const modLinkDiscard = (id: string) => call<null>("mod_link_discard", { id });
 /** Asked once at start: a code the download carried, else whether a pack page's download left a pack waiting (then
  *  the UI looks at the clipboard once, through crucibleClipboard). */
 export const crucibleResume = () => call<CrucibleResume>("crucible_resume");
