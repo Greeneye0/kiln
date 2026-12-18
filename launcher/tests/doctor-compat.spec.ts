@@ -20,7 +20,7 @@ test("HKCU compatibility layers: Cancel leaves them alone, Fix clears them, and 
   const list = page.getByTestId("doctor-findings");
   const card = list.locator('[data-finding="compat-layers"]');
   await expect(card).toContainText("Windows is set to run shroudforge.exe, kiln-launcher.exe as an administrator");
-  await expect(card).toContainText("RUNASADMIN");
+  await expect(card).toContainText("can't start a program set this way (Windows error 740)");
 
   // Cancel changes nothing
   await card.getByRole("button", { name: /^Fix: / }).click();
@@ -62,8 +62,11 @@ test("HKLM all-users compatibility layers: explains admin needed, shows manual s
   const list = page.getByTestId("doctor-findings");
   const allUsers = list.locator('[data-finding="compat-layers-all-users"]');
   await expect(allUsers).toContainText("Windows compatibility settings are on for enshrouded.exe, shroudforge.exe (all users)");
-  await expect(allUsers).toContainText("needs administrator rights");
+  await expect(allUsers).toContainText("only an administrator can change them");
+  await expect(allUsers).toContainText("All users have RUNASADMIN, WIN8RTM set for enshrouded.exe, shroudforge.exe.");
   await expect(allUsers.locator(".k-doctor-steps li")).toHaveCount(2);
+  await expect(allUsers.locator(".k-doctor-steps li").first()).toHaveText("Click Fix under Windows settings below. Windows asks for an administrator's yes once, and Undo puts it back.");
+  await expect(allUsers.locator(".k-doctor-steps li").nth(1)).toContainText("Or change it by hand (enshrouded.exe, shroudforge.exe): right-click the program");
   await expect(allUsers).toContainText("Change settings for all users");
 
   // Review in Windows settings focuses the elevated Fix button without running UAC silently

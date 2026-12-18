@@ -8611,15 +8611,13 @@
       },
       "compat-layers": {
         "title": "Des paramètres de compatibilité Windows sont actifs pour {programs}",
-        "text": "Votre compte Windows a {flags} défini pour {programs}. L'exécution en tant qu'administrateur ou dans un ancien mode de compatibilité peut bloquer le démarrage des utilitaires (erreur Windows 740) ou empêcher Kiln de se charger. La réparation efface ces réglages pour votre compte ; les réglages d'affichage restent et Annuler les remet.",
+        "text": "Votre compte Windows a {flags} défini pour {programs}. Ces réglages peuvent empêcher les fenêtres de ShroudForge de s'ouvrir (erreur Windows 740) ou empêcher Kiln de se charger. La réparation les désactive pour votre compte seulement ; les réglages d'affichage restent. Annuler les remet.",
         "adminTitle": "Windows est réglé pour exécuter {programs} en tant qu'administrateur",
-        "admin": "Votre compte Windows a {flags} défini pour {programs}. Un jeu lancé sans droits d'administrateur ne peut pas démarrer un programme réglé ainsi (erreur Windows 740), ce qui peut casser les fenêtres et raccourcis de ShroudForge ou empêcher Kiln de se charger. La réparation efface ces réglages pour votre compte ; les réglages d'affichage restent et Annuler les remet.",
-        "compatTitle": "Des paramètres de compatibilité Windows sont actifs pour {programs}",
-        "compat": "Votre compte Windows a {flags} défini pour {programs}. L'exécution en tant qu'administrateur ou dans un ancien mode de compatibilité peut bloquer le démarrage des utilitaires (erreur Windows 740) ou empêcher Kiln de se charger. La réparation efface ces réglages pour votre compte ; les réglages d'affichage restent et Annuler les remet.",
+        "admin": "Un jeu lancé sans droits d'administrateur ne peut pas démarrer un programme réglé ainsi (erreur Windows 740) : les fenêtres et raccourcis de ShroudForge peuvent ne pas s'ouvrir, ou Kiln ne pas se charger. La réparation désactive ce réglage pour votre compte seulement ; les réglages d'affichage restent. Annuler le remet.",
         "allUsersAdminTitle": "Windows exécute {programs} en tant qu'administrateur pour tous les utilisateurs",
-        "allUsersAdmin": "Les paramètres de compatibilité Windows pour tous les utilisateurs (HKLM) ont {flags} défini pour {programs}. Les modifier demande des droits d'administrateur, donc Kiln ne les change jamais silencieusement. Vous pouvez les effacer en une étape (avec Annuler) dans Paramètres Windows ci-dessous, ou le faire vous-même.",
+        "allUsersAdmin": "Un jeu lancé sans droits d'administrateur ne peut pas démarrer un programme réglé ainsi (erreur Windows 740). Ce réglage vaut pour tous les utilisateurs : seul un administrateur peut le changer.",
         "allUsersCompatTitle": "Des paramètres de compatibilité Windows sont actifs pour {programs} (tous les utilisateurs)",
-        "allUsersCompat": "Les paramètres de compatibilité Windows pour tous les utilisateurs (HKLM) ont {flags} défini pour {programs}. Les modifier demande des droits d'administrateur, donc Kiln ne les change jamais silencieusement. Vous pouvez les effacer en une étape (avec Annuler) dans Paramètres Windows ci-dessous, ou le faire vous-même."
+        "allUsersCompat": "Tous les utilisateurs ont {flags} défini pour {programs}. Ces réglages peuvent empêcher les fenêtres de ShroudForge de s'ouvrir (erreur Windows 740) ou empêcher Kiln de se charger. Ils valent pour tous les utilisateurs : seul un administrateur peut les changer."
       }
     },
     "steps": {
@@ -8647,7 +8645,7 @@
       },
       "runtime-in-library": "Si certaines de ces DLL d'exécution ont été ajoutées à un profil, retirez-les d'abord du profil.\nFermez Enshrouded, puis ouvrez Paramètres > Mods et profils > Bibliothèque et cliquez sur Nettoyer pour supprimer les copies inutilisées.",
       "voxel-store": "Fermez les applications gourmandes en mémoire (navigateurs, autres jeux) avant de charger de grands mondes afin que Kiln dispose de suffisamment de RAM libre.\nSi vous avez défini un plafond manuel, ouvrez {config} et augmentez {setting} (ou définissez-le sur 0 pour utiliser automatiquement la RAM disponible).",
-      "compat-layers": "Pour les effacer en une étape avec Annuler, utilisez Réparer dans Paramètres Windows plus bas sur cette page (Windows demandera une fois les droits d'administrateur).\nOu faites-le vous-même : clic droit sur {programs}, ouvrez Propriétés > Compatibilité, cliquez sur « Modifier les paramètres pour tous les utilisateurs », puis décochez « Exécuter ce programme en tant qu'administrateur » et tout mode de compatibilité."
+      "compat-layers": "Cliquez sur Réparer dans Paramètres de Windows, plus bas. Windows demande une fois l’accord d’un administrateur, et Annuler remet tout.\nOu faites-le vous-même ({programs}) : clic droit sur le programme, ouvrez Propriétés > Compatibilité, cliquez sur « Modifier les paramètres pour tous les utilisateurs », puis décochez « Exécuter ce programme en tant qu'administrateur » et tout mode de compatibilité."
     },
     "change": {
       "move": "Déplace {file} dans les sauvegardes de Kiln Doctor.",
@@ -8823,7 +8821,7 @@
         "title": "Le jeu s'exécute dans un mode de compatibilité pour tous les utilisateurs",
         "titlePrograms": "Paramètres de compatibilité Windows pour {programs} (tous les utilisateurs)",
         "text": "Les paramètres de compatibilité de Windows pour le jeu (pour tous les utilisateurs) indiquent : {flags}. Un mode de compatibilité ou « Exécuter en tant qu'administrateur » peut empêcher Kiln de se charger. La réparation les efface ; les réglages d'affichage restent.",
-        "textPrograms": "Les paramètres de compatibilité Windows pour {programs} (pour tous les utilisateurs) indiquent : {flags}. L'exécution en tant qu'administrateur ou dans un mode de compatibilité peut bloquer le démarrage des utilitaires (erreur Windows 740) ou empêcher Kiln de se charger. La réparation les efface ; les réglages d'affichage restent.",
+        "textPrograms": "Les paramètres de compatibilité de Windows pour {programs} (pour tous les utilisateurs) indiquent : {flags}. Ces réglages peuvent empêcher les fenêtres de ShroudForge de s'ouvrir (erreur Windows 740) ou empêcher Kiln de se charger. La réparation les efface ; les réglages d'affichage restent.",
         "done": "Le mode de compatibilité du jeu a été effacé"
       },
       "knowndlls-dinput8": {

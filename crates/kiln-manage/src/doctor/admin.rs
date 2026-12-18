@@ -995,9 +995,9 @@ fn finding_words(a: Action, entries: &[Entry]) -> (crate::report::Level, String,
                 (
                     format!("Windows compatibility settings are on for {progs_str} (all users)."),
                     format!(
-                        "Windows' compatibility settings for {progs_str} (all users) say: {flags_str}. Running as administrator or in a \
-                         compatibility mode can break helper starts (Windows error 740) or stop Kiln from loading. The fix clears those; \
-                         display settings stay. Undo puts them back."
+                        "Windows' compatibility settings for {progs_str} (for all users) say: {flags_str}. Settings like these can stop \
+                         ShroudForge's windows from opening (Windows error 740) or stop Kiln from loading. The fix clears those; display \
+                         settings stay. Undo puts them back."
                     ),
                 )
             };

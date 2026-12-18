@@ -8611,15 +8611,13 @@
       },
       "compat-layers": {
         "title": "Hay opciones de compatibilidad de Windows activas para {programs}",
-        "text": "Tu cuenta de Windows tiene {flags} configurado para {programs}. Ejecutar como administrador o en un modo de compatibilidad antiguo puede impedir que se inicien los ayudantes (error de Windows 740) o que Kiln se cargue. La reparación borra esos ajustes para tu cuenta; los ajustes de pantalla se quedan y Deshacer los devuelve.",
+        "text": "Tu cuenta de Windows tiene {flags} configurado para {programs}. Estos ajustes pueden impedir que se abran las ventanas de ShroudForge (error de Windows 740) o que Kiln se cargue. La reparación los desactiva solo para tu cuenta; los ajustes de pantalla se quedan. Deshacer los devuelve.",
         "adminTitle": "Windows está configurado para ejecutar {programs} como administrador",
-        "admin": "Tu cuenta de Windows tiene {flags} configurado para {programs}. Un juego sin permisos de administrador no puede iniciar un programa configurado así (error de Windows 740), lo que rompe las ventanas y atajos de ShroudForge o impide que Kiln se cargue. La reparación borra esos ajustes para tu cuenta; los ajustes de pantalla se quedan y Deshacer los devuelve.",
-        "compatTitle": "Hay opciones de compatibilidad de Windows activas para {programs}",
-        "compat": "Tu cuenta de Windows tiene {flags} configurado para {programs}. Ejecutar como administrador o en un modo de compatibilidad antiguo puede impedir que se inicien los ayudantes (error de Windows 740) o que Kiln se cargue. La reparación borra esos ajustes para tu cuenta; los ajustes de pantalla se quedan y Deshacer los devuelve.",
+        "admin": "Un juego sin permisos de administrador no puede iniciar un programa configurado así (error de Windows 740), así que puede que las ventanas y atajos de ShroudForge no se abran o que Kiln no se cargue. La reparación lo desactiva solo para tu cuenta; los ajustes de pantalla se quedan. Deshacer lo devuelve.",
         "allUsersAdminTitle": "Windows ejecuta {programs} como administrador para todos los usuarios",
-        "allUsersAdmin": "La configuración de compatibilidad de Windows para todos los usuarios (HKLM) tiene {flags} para {programs}. Cambiarla requiere permisos de administrador, así que Kiln nunca la cambia en silencio. Puedes borrarla en un paso con Deshacer en Configuración de Windows abajo, o cambiarla tú mismo.",
+        "allUsersAdmin": "Un juego sin permisos de administrador no puede iniciar un programa configurado así (error de Windows 740). Este ajuste es para todos los usuarios, así que solo un administrador puede cambiarlo.",
         "allUsersCompatTitle": "Hay opciones de compatibilidad de Windows activas para {programs} (todos los usuarios)",
-        "allUsersCompat": "La configuración de compatibilidad de Windows para todos los usuarios (HKLM) tiene {flags} para {programs}. Cambiarla requiere permisos de administrador, así que Kiln nunca la cambia en silencio. Puedes borrarla en un paso con Deshacer en Configuración de Windows abajo, o cambiarla tú mismo."
+        "allUsersCompat": "Todos los usuarios tienen {flags} configurado para {programs}. Estos ajustes pueden impedir que se abran las ventanas de ShroudForge (error de Windows 740) o que Kiln se cargue. Son para todos los usuarios, así que solo un administrador puede cambiarlos."
       }
     },
     "steps": {
@@ -8647,7 +8645,7 @@
       },
       "runtime-in-library": "Si alguna de esas DLL del entorno de ejecución se añadió a un perfil, quítala primero del perfil.\nCierra Enshrouded, luego abre Configuración > Mods y perfiles > Biblioteca y haz clic en Limpiar para quitar las copias sin usar.",
       "voxel-store": "Cierra aplicaciones que consuman mucha memoria (como navegadores u otros juegos) antes de cargar mundos grandes para que Kiln tenga suficiente RAM libre.\nSi configuraste un límite manual, abre {config} y sube {setting} (o ponlo en 0 para usar automáticamente la RAM disponible).",
-      "compat-layers": "Para borrarlos en un solo paso con Deshacer, usa Reparar en Configuración de Windows más abajo en esta página (Windows pedirá permisos de administrador una vez).\nO cámbialo manualmente: haz clic derecho en {programs}, abre Propiedades > Compatibilidad, pulsa «Cambiar la configuración para todos los usuarios» y desmarca «Ejecutar este programa como administrador» y cualquier modo de compatibilidad."
+      "compat-layers": "Pulsa Reparar en Configuración de Windows, más abajo. Windows pide una vez el sí de un administrador, y Deshacer lo devuelve.\nO cámbialo a mano ({programs}): haz clic derecho en el programa, abre Propiedades > Compatibilidad, pulsa «Cambiar la configuración para todos los usuarios» y desmarca «Ejecutar este programa como administrador» y cualquier modo de compatibilidad."
     },
     "change": {
       "move": "Mueve {file} a las copias de seguridad de Kiln Doctor.",
@@ -8823,7 +8821,7 @@
         "title": "El juego se ejecuta en un modo de compatibilidad para todos los usuarios",
         "titlePrograms": "Configuración de compatibilidad de Windows para {programs} (todos los usuarios)",
         "text": "La configuración de compatibilidad de Windows para el juego (para todos los usuarios) dice: {flags}. Un modo de compatibilidad o «ejecutar como administrador» puede impedir que Kiln se cargue. La reparación los borra; los ajustes de pantalla se quedan.",
-        "textPrograms": "La configuración de compatibilidad de Windows para {programs} (para todos los usuarios) dice: {flags}. Ejecutar como administrador o en un modo de compatibilidad puede impedir que se inicien los ayudantes (error de Windows 740) o que Kiln se cargue. La reparación los borra; los ajustes de pantalla se quedan.",
+        "textPrograms": "La configuración de compatibilidad de Windows para {programs} (para todos los usuarios) dice: {flags}. Estos ajustes pueden impedir que se abran las ventanas de ShroudForge (error de Windows 740) o que Kiln se cargue. La reparación los borra; los ajustes de pantalla se quedan.",
         "done": "Se borró el modo de compatibilidad del juego"
       },
       "knowndlls-dinput8": {

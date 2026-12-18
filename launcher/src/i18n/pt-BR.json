@@ -8611,15 +8611,13 @@
       },
       "compat-layers": {
         "title": "Há configurações de compatibilidade do Windows ativas para {programs}",
-        "text": "Sua conta do Windows tem {flags} definido para {programs}. Executar como administrador ou em um modo de compatibilidade antigo pode quebrar a abertura dos auxiliares (erro 740 do Windows) ou impedir o Kiln de carregar. O reparo limpa essas configurações da sua conta; as configurações de vídeo ficam e Desfazer coloca tudo de volta.",
+        "text": "Sua conta do Windows tem {flags} definido para {programs}. Configurações assim podem impedir que as janelas do ShroudForge abram (erro 740 do Windows) ou que o Kiln carregue. O reparo as desativa só para a sua conta; as configurações de vídeo ficam. Desfazer as coloca de volta.",
         "adminTitle": "O Windows está configurado para executar {programs} como administrador",
-        "admin": "Sua conta do Windows tem {flags} definido para {programs}. Um jogo rodando sem privilégios de administrador não consegue iniciar um programa configurado assim (erro 740 do Windows), o que quebra as janelas e atalhos do ShroudForge ou impede o Kiln de carregar. O reparo limpa essas configurações da sua conta; as configurações de vídeo ficam e Desfazer coloca tudo de volta.",
-        "compatTitle": "Há configurações de compatibilidade do Windows ativas para {programs}",
-        "compat": "Sua conta do Windows tem {flags} definido para {programs}. Executar como administrador ou em um modo de compatibilidade antigo pode quebrar a abertura dos auxiliares (erro 740 do Windows) ou impedir o Kiln de carregar. O reparo limpa essas configurações da sua conta; as configurações de vídeo ficam e Desfazer coloca tudo de volta.",
+        "admin": "Um jogo rodando sem privilégios de administrador não consegue iniciar um programa configurado assim (erro 740 do Windows), então as janelas e atalhos do ShroudForge podem não abrir, ou o Kiln pode não carregar. O reparo desativa isso só para a sua conta; as configurações de vídeo ficam. Desfazer coloca de volta.",
         "allUsersAdminTitle": "O Windows executa {programs} como administrador para todos os usuários",
-        "allUsersAdmin": "As configurações de compatibilidade do Windows para todos os usuários (HKLM) têm {flags} para {programs}. Mudar configurações de todos os usuários precisa de privilégios de administrador, então o Kiln nunca muda silenciosamente. Você pode limpá-las em um passo com Desfazer em Configurações do Windows abaixo, ou mudar por conta própria.",
+        "allUsersAdmin": "Um jogo rodando sem privilégios de administrador não consegue iniciar um programa configurado assim (erro 740 do Windows). Essa configuração vale para todos os usuários, então só um administrador pode mudá-la.",
         "allUsersCompatTitle": "Há configurações de compatibilidade do Windows ativas para {programs} (todos os usuários)",
-        "allUsersCompat": "As configurações de compatibilidade do Windows para todos os usuários (HKLM) têm {flags} para {programs}. Mudar configurações de todos os usuários precisa de privilégios de administrador, então o Kiln nunca muda silenciosamente. Você pode limpá-las em um passo com Desfazer em Configurações do Windows abaixo, ou mudar por conta própria."
+        "allUsersCompat": "Todos os usuários têm {flags} definido para {programs}. Configurações assim podem impedir que as janelas do ShroudForge abram (erro 740 do Windows) ou que o Kiln carregue. Elas valem para todos os usuários, então só um administrador pode mudá-las."
       }
     },
     "steps": {
@@ -8647,7 +8645,7 @@
       },
       "runtime-in-library": "Se alguma dessas DLLs de runtime foi adicionada a um perfil, remova-a primeiro do perfil.\nFeche o Enshrouded, abra Configurações > Mods e perfis > Biblioteca e clique em Limpar para remover as cópias sem uso.",
       "voxel-store": "Feche aplicativos que consomem muita memória (como navegadores ou outros jogos) antes de carregar mundos grandes para o Kiln ter RAM livre suficiente.\nSe você definiu um teto manual, abra {config} e aumente {setting} (ou defina como 0 para usar a RAM disponível automaticamente).",
-      "compat-layers": "Para limpar isso em um passo com Desfazer, use Corrigir em Configurações do Windows abaixo nesta página (o Windows pede permissão de administrador uma vez).\nOu mude manualmente: clique com o botão direito em {programs}, abra Propriedades > Compatibilidade, clique em “Alterar configurações de todos os usuários” e desmarque “Executar este programa como administrador” e qualquer modo de compatibilidade."
+      "compat-layers": "Clique em Reparar em Configurações do Windows, mais abaixo. O Windows pede uma vez o sim de um administrador, e Desfazer coloca tudo de volta.\nOu mude manualmente ({programs}): clique com o botão direito no programa, abra Propriedades > Compatibilidade, clique em “Alterar configurações de todos os usuários” e desmarque “Executar este programa como administrador” e qualquer modo de compatibilidade."
     },
     "change": {
       "move": "Move {file} para os backups do Kiln Doctor.",
@@ -8823,7 +8821,7 @@
         "title": "O jogo roda em um modo de compatibilidade para todos os usuários",
         "titlePrograms": "Configurações de compatibilidade do Windows para {programs} (todos os usuários)",
         "text": "As configurações de compatibilidade do Windows para o jogo (para todos os usuários) dizem: {flags}. Um modo de compatibilidade ou “executar como administrador” pode impedir o Kiln de carregar. O reparo limpa isso; as configurações de vídeo ficam.",
-        "textPrograms": "As configurações de compatibilidade do Windows para {programs} (para todos os usuários) dizem: {flags}. Executar como administrador ou em modo de compatibilidade pode quebrar a abertura dos auxiliares (erro 740 do Windows) ou impedir o Kiln de carregar. O reparo limpa isso; as configurações de vídeo ficam.",
+        "textPrograms": "As configurações de compatibilidade do Windows para {programs} (para todos os usuários) dizem: {flags}. Configurações assim podem impedir que as janelas do ShroudForge abram (erro 740 do Windows) ou que o Kiln carregue. O reparo limpa isso; as configurações de vídeo ficam.",
         "done": "Limpou o modo de compatibilidade do jogo"
       },
       "knowndlls-dinput8": {

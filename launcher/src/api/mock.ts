@@ -2259,7 +2259,7 @@ function doctorFindings(gameId: string): DoctorFinding[] {
     all.push({
       id: "compat-layers", check: "compat-layers", level: "warning",
       title: "Windows is set to run shroudforge.exe, kiln-launcher.exe as an administrator.",
-      text: "Your Windows account has RUNASADMIN set for shroudforge.exe, kiln-launcher.exe.",
+      text: "A game that runs without administrator rights can't start a program set this way (Windows error 740), so ShroudForge's windows and shortcuts may not open, or Kiln may not load. The fix turns this off for your account only; display settings stay. Undo puts it back.",
       args: { programs: "shroudforge.exe, kiln-launcher.exe", flags: "RUNASADMIN", count: "2", scope: "user", reason: "admin" },
       fix: {
         kind: "doctor", action: "compat-layers",
@@ -2278,13 +2278,13 @@ function doctorFindings(gameId: string): DoctorFinding[] {
       all.push({
         id: "compat-layers-all-users", check: "compat-layers", level: "warning",
         title: "Windows compatibility settings are on for enshrouded.exe, shroudforge.exe (all users).",
-        text: "Windows' all-users compatibility settings (HKLM) have RUNASADMIN, WIN8RTM set for enshrouded.exe, shroudforge.exe. Changing all-users settings needs administrator rights.",
+        text: "All users have RUNASADMIN, WIN8RTM set for enshrouded.exe, shroudforge.exe. Settings like these can stop ShroudForge's windows from opening (Windows error 740) or stop Kiln from loading. They are for all users, so only an administrator can change them.",
         args: { programs: "enshrouded.exe, shroudforge.exe", flags: "RUNASADMIN, WIN8RTM", count: "2", scope: "allUsers", reason: "allUsersCompat" },
         fix: {
           kind: "advice", changes: [], lines: [], undo: false, gameClosed: false, token: "mock-cl-hklm-1",
           steps: [
-            "To clear these in one step with Undo, use Fix in Windows settings below on this page (Windows will ask for administrator rights once).",
-            "Or change it yourself: right-click enshrouded.exe, shroudforge.exe, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode.",
+            "Click Fix under Windows settings below. Windows asks for an administrator's yes once, and Undo puts it back.",
+            "Or change it by hand (enshrouded.exe, shroudforge.exe): right-click the program, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode.",
           ],
         },
       });

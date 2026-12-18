@@ -9001,15 +9001,13 @@
       },
       "compat-layers": {
         "title": "{programs} 启用了 Windows 兼容性设置",
-        "text": "你的 Windows 账户为 {programs} 设置了 {flags}。以管理员身份运行或旧版 Windows 兼容模式会导致辅助程序启动失败（Windows 错误 740）或阻止 Kiln 加载。修复会清除当前账户的这些设置；显示设置会保留，且可撤销恢复。",
+        "text": "你的 Windows 账户为 {programs} 设置了 {flags}。这类设置可能导致 ShroudForge 的窗口无法打开（Windows 错误 740）或 Kiln 无法加载。修复只会为你的账户关闭这些设置；显示设置会保留，撤销可恢复。",
         "adminTitle": "Windows 已设置为以管理员身份运行 {programs}",
-        "admin": "你的 Windows 账户为 {programs} 设置了 {flags}。未以管理员权限运行的游戏无法启动这样设置的程序（Windows 错误 740），会导致 ShroudForge 的窗口和快捷键失效或阻止 Kiln 加载。修复会清除当前账户的这些设置；显示设置会保留，且可撤销恢复。",
-        "compatTitle": "{programs} 启用了 Windows 兼容性设置",
-        "compat": "你的 Windows 账户为 {programs} 设置了 {flags}。以管理员身份运行或旧版 Windows 兼容模式会导致辅助程序启动失败（Windows 错误 740）或阻止 Kiln 加载。修复会清除当前账户的这些设置；显示设置会保留，且可撤销恢复。",
+        "admin": "未以管理员权限运行的游戏无法启动这样设置的程序（Windows 错误 740），因此 ShroudForge 的窗口和快捷键可能打不开，或 Kiln 无法加载。修复只会为你的账户关闭此设置；显示设置会保留，撤销可恢复。",
         "allUsersAdminTitle": "Windows 已为所有用户设置为以管理员身份运行 {programs}",
-        "allUsersAdmin": "Windows 所有用户的兼容性设置（HKLM）为 {programs} 设置了 {flags}。修改所有用户设置需要管理员权限，因此 Kiln 绝不会静默更改。你可以在下方“Windows 设置”中一步清除（支持撤销），或自行修改。",
+        "allUsersAdmin": "未以管理员权限运行的游戏无法启动这样设置的程序（Windows 错误 740）。此设置适用于所有用户，只有管理员才能更改。",
         "allUsersCompatTitle": "{programs} 启用了 Windows 兼容性设置（所有用户）",
-        "allUsersCompat": "Windows 所有用户的兼容性设置（HKLM）为 {programs} 设置了 {flags}。修改所有用户设置需要管理员权限，因此 Kiln 绝不会静默更改。你可以在下方“Windows 设置”中一步清除（支持撤销），或自行修改。"
+        "allUsersCompat": "所有用户都为 {programs} 设置了 {flags}。这类设置可能导致 ShroudForge 的窗口无法打开（Windows 错误 740）或 Kiln 无法加载。这些设置适用于所有用户，只有管理员才能更改。"
       }
     },
     "steps": {
@@ -9037,7 +9035,7 @@
       },
       "runtime-in-library": "如果这些运行时 DLL 中有被添加到配置方案的，请先将其从配置方案中移除。\n关闭 Enshrouded，然后打开 设置 > 模组与配置方案 > 模组库，点击「清理」移除未使用的副本。",
       "voxel-store": "在加载大型世界前，关闭占用大量内存的程序（如浏览器或其他游戏），确保 Kiln 拥有足够的可用内存。\n如果你设置了手动上限，请打开 {config} 并调高 {setting}（或设为 0 以按系统可用内存自动扩展）。",
-      "compat-layers": "如需一步清除并支持撤销，请点击本页下方“Windows 设置”中的“修复”（Windows 会请求一次管理员权限）。\n或自行修改：右键点击 {programs}，打开属性 > 兼容性，点击“更改所有用户的设置”，取消勾选“以管理员身份运行此程序”和任何兼容模式。"
+      "compat-layers": "点击下方“Windows 设置”中的“修复”。Windows 会请求一次管理员确认，撤销可恢复。\n或自行修改（{programs}）：右键点击该程序，打开属性 > 兼容性，点击“更改所有用户的设置”，取消勾选“以管理员身份运行此程序”和任何兼容模式。"
     },
     "change": {
       "move": "把 {file} 移到 Kiln Doctor 的备份中。",
@@ -9209,7 +9207,7 @@
         "title": "游戏正以兼容模式运行（对所有用户）",
         "titlePrograms": "{programs} 的 Windows 兼容性设置（所有用户）",
         "text": "Windows 为游戏（对所有用户）设置的兼容性选项是：{flags}。兼容模式或“以管理员身份运行”可能让 Kiln 无法加载。修复会清除这些选项；显示设置会保留。",
-        "textPrograms": "Windows 为 {programs}（所有用户）设置的兼容性选项是：{flags}。以管理员身份运行或兼容模式可能导致辅助程序启动失败（Windows 错误 740）或让 Kiln 无法加载。修复会清除这些选项；显示设置会保留。",
+        "textPrograms": "Windows 为 {programs}（所有用户）设置的兼容性选项是：{flags}。这类设置可能导致 ShroudForge 的窗口无法打开（Windows 错误 740）或 Kiln 无法加载。修复会清除这些选项；显示设置会保留。",
         "done": "已清除游戏的兼容模式"
       },
       "knowndlls-dinput8": {

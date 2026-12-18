@@ -140,20 +140,18 @@ fn user_finding(entries: &[CompatEntry]) -> DoctorFinding {
     let (title, text) = if admin_only {
         (
             format!("Windows is set to run {progs_str} as an administrator."),
-            format!(
-                "Your Windows account has {flags_str} set for {progs_str}. A game running without administrator rights \
-                 can't start a program set that way (Windows error 740), which can break ShroudForge's windows and \
-                 shortcuts or stop Kiln from loading. The fix clears those settings for your account; display settings \
-                 stay, and Undo puts them back."
-            ),
+            "A game that runs without administrator rights can't start a program set this way (Windows error 740), so \
+             ShroudForge's windows and shortcuts may not open, or Kiln may not load. The fix turns this off for your \
+             account only; display settings stay. Undo puts it back."
+                .to_string(),
         )
     } else {
         (
             format!("Windows compatibility settings are on for {progs_str}."),
             format!(
-                "Your Windows account has {flags_str} set for {progs_str}. Running as administrator or in an older \
-                 Windows compatibility mode can break helper starts (Windows error 740) or stop Kiln from loading. The \
-                 fix clears those settings for your account; display settings stay, and Undo puts them back."
+                "Your Windows account has {flags_str} set for {progs_str}. Settings like these can stop ShroudForge's \
+                 windows from opening (Windows error 740) or stop Kiln from loading. The fix turns them off for your \
+                 account only; display settings stay. Undo puts them back."
             ),
         )
     };
@@ -221,31 +219,28 @@ fn all_users_finding(entries: &[CompatEntry]) -> DoctorFinding {
     let (title, text) = if admin_only {
         (
             format!("Windows is set to run {progs_str} as an administrator for all users."),
-            format!(
-                "Windows' all-users compatibility settings (HKLM) have {flags_str} set for {progs_str}. Changing \
-                 all-users settings needs administrator rights, so Kiln never changes them silently. You can clear them \
-                 in one step with Undo in Windows settings below, or change them yourself."
-            ),
+            "A game that runs without administrator rights can't start a program set this way (Windows error 740). This \
+             setting is for all users, so only an administrator can change it."
+                .to_string(),
         )
     } else {
         (
             format!("Windows compatibility settings are on for {progs_str} (all users)."),
             format!(
-                "Windows' all-users compatibility settings (HKLM) have {flags_str} set for {progs_str}. Changing \
-                 all-users settings needs administrator rights, so Kiln never changes them silently. You can clear them \
-                 in one step with Undo in Windows settings below, or change them yourself."
+                "All users have {flags_str} set for {progs_str}. Settings like these can stop ShroudForge's windows from \
+                 opening (Windows error 740) or stop Kiln from loading. They are for all users, so only an administrator \
+                 can change them."
             ),
         )
     };
 
-    let mut steps = vec![
-        "To clear these in one step with Undo, use Fix in Windows settings below on this page (Windows will ask for administrator rights once).".to_string(),
+    let steps = vec![
+        "Click Fix under Windows settings below. Windows asks for an administrator's yes once, and Undo puts it back.".to_string(),
+        format!(
+            "Or change it by hand ({progs_str}): right-click the program, open Properties > Compatibility, click \"Change \
+             settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode."
+        ),
     ];
-    for prog in &progs {
-        steps.push(format!(
-            "Or change it yourself: right-click {prog}, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode."
-        ));
-    }
 
     let args = BTreeMap::from([
         ("programs".into(), progs_str),
