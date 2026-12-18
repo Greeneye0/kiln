@@ -59,8 +59,9 @@ internal sealed record ConfirmQuestion(string Title, string Body, string Safe, s
         KilnText.T("shell.confirm.reset.safe"), KilnText.T("shell.confirm.reset.act"));
 
     /// <summary>Settings' "Clear UI placement" for a mod's form: what ui-placement.json holds for it goes (its windows and
-    /// screens), so they open at their defaults again. The mod's windows and screens that are open go back to their defaults
-    /// on the next frame and are not remembered again until the player moves one (UiEngine.ClearPlacementOfOpen).</summary>
+    /// screens), so they open at their defaults again. The mod's remembering windows and screens go back to their defaults on
+    /// the next frame they draw (the open ones at once, the closed ones at their next open) and are not remembered again
+    /// until the player moves one (UiEngine.ClearPlacementOfMod).</summary>
     public static ConfirmQuestion ClearPlacement(string ownerName) => new(
         KilnText.T("shell.confirm.placement.title", ("owner", ownerName)),
         KilnText.T("shell.confirm.placement.body", ("owner", ownerName)),

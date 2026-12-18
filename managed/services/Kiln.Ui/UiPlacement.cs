@@ -11,8 +11,12 @@
 // its own minimum size and any size constraints on top (CalcWindowSizeAfterConstraint in Begin).
 //
 // Precedence per frame: an explicit MoveTo / Resize (Always, that frame only), then the remembered placement, then the
-// options (screens on appearance, windows on first use). Pivot placement also reads kiln.ui's optional window_state
-// to skip hidden measurement frames and yield to a player drag or resize.
+// options (screens and remembering windows whenever they appear, other windows on first use; an AutoResize window's size
+// on first use). Settings' "Clear UI placement" (UiPlacements.RemoveMod + UiEngine.ClearPlacementOfMod) sends a mod's
+// remembering screens and windows, open or closed, back to their options (a window without a Position: the viewport's
+// centre) on the next frame each draws, and holds the save until the player moves or resizes one. Pivot placement and
+// that hold also read kiln.ui's optional window_state to skip hidden measurement frames and yield to a player drag or
+// resize.
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -134,10 +138,10 @@ internal sealed class UiPlacer
     private (float W, float H)? _size;
     private UiPlacement? _placement;
     private bool _appearing = true;
-    // "Clear UI placement" cleared this window's or screen's remembered placement while it was open (ClearRemembered):
-    // _resetting puts it back at its options' place and size on the next frame (Always); _holdSave keeps Drawn from
-    // remembering it again until the player moves or resizes it (_holdArming records the baseline on the first frame
-    // after the snap-back, _holdBaseline is that rect).
+    // "Clear UI placement" cleared this window's or screen's remembered placement (ClearRemembered, open or closed):
+    // _resetting puts it back at its options' place and size on the next frame it draws (Always); _holdSave keeps Drawn from
+    // remembering it again until the player moves or resizes it (_holdArming records the baseline on the first visible
+    // frame after the snap-back, and again after a one-time correction into the viewport; _holdBaseline is that rect).
     private bool _resetting, _holdSave, _holdArming;
     private (float X, float Y, float W, float H)? _holdBaseline;
     // render thread only: the rect drawn last, in pixels
@@ -242,10 +246,11 @@ internal sealed class UiPlacer
         }
     }
 
-    /// <summary>The mod's remembered placements were cleared (Settings' "Clear UI placement") while this window or screen is
-    /// open: the next frame puts it back at its options' place and size (Always, that frame only), and it is not remembered
-    /// again until the player moves or resizes it (Drawn holds the save, so the redraw behind the settings menu does not put
-    /// the cleared place straight back). Any thread.</summary>
+    /// <summary>The mod's remembered placements were cleared (Settings' "Clear UI placement"): the next frame this window or
+    /// screen draws (now when it is open, its next open when it is closed) puts it back at its options' place and size
+    /// (Always, that frame only; a window without a Position: the viewport's centre), and it is not remembered again until
+    /// the player moves or resizes it (Drawn holds the save, so the redraw behind the settings menu does not put the cleared
+    /// place straight back, and a closed one is not pinned by imgui.ini's place either). Any thread.</summary>
     internal void ClearRemembered()
     {
         lock (_lock)
@@ -318,8 +323,9 @@ internal sealed class UiPlacer
     internal bool WaitForViewport(in UiViewport vp, UiWindowOptions o) =>
         !vp.Valid && (Id != null && RememberPivot != null || o.Position != null && o.FirstUsePivot != null);
 
-    /// <summary>A window's frame: its FirstUseEver options as before, the remembered placement whenever it appears, the
-    /// waiting calls over both.</summary>
+    /// <summary>A window's frame: its options (a window that does not remember: FirstUseEver, as before; a remembering one:
+    /// whenever it appears, so a cleared one is not pinned by imgui.ini; an AutoResize window's size: FirstUseEver), the
+    /// remembered placement whenever it appears, the waiting calls over all of them.</summary>
     public UiPlan PlanWindow(in UiViewport vp, UiWindowOptions o, bool playerPlacing = false)
     {
         var (move, size, appearing, resetting) = Take();
@@ -329,10 +335,11 @@ internal sealed class UiPlacer
         if (appearing) _clamp = ClampPhase.None;
         // a remembering window's options size applies whenever it appears (not FirstUseEver: imgui.ini already holds this
         // window's id, so FirstUseEver would be skipped and a cleared window would reopen at the size it was left at);
-        // "Clear UI placement" while it was open forces the options' size back now (Always), an AutoResize window keeps its
-        // content's size
+        // "Clear UI placement" forces the options' size back on its next frame (Always). An AutoResize window's size is its
+        // content's: its options' size stays a first-use hint (FirstUseEver), never forced back on an appearance or a clear
+        // (that would flash it at the options' size for a frame, and move a centre-pivot window by half the difference)
         if (o.Width > 0 || o.Height > 0) plan = plan.WithSize(o.Width * s, o.Height * s,
-            resetting && !o.AutoResize ? UiPlan.Always : Id is null ? UiPlan.FirstUseEver : UiPlan.Appearing);
+            resetting && !o.AutoResize ? UiPlan.Always : (Id is null || o.AutoResize) ? UiPlan.FirstUseEver : UiPlan.Appearing);
         (float W, float H)? known = _last is { } l ? (l.W, l.H) : plan.HasSize && o.Width > 0 && o.Height > 0 ? (plan.W, plan.H) : null;
         var remembered = Remembered;
         if (remembered is { } saved && !o.AutoResize)
@@ -377,9 +384,13 @@ internal sealed class UiPlacer
             }
             // as the size above: a remembering window's options place applies on appearance, so a cleared window reopens at
             // its options' place instead of the spot imgui.ini last saved it at (FirstUseEver would be skipped there);
-            // "Clear UI placement" while it was open forces the options' place back now (Always)
+            // "Clear UI placement" forces the options' place back on its next frame (Always)
             else plan = plan.WithPos(p.X * vp.Width, p.Y * vp.Height, resetting ? UiPlan.Always : Id is null ? UiPlan.FirstUseEver : UiPlan.Appearing);
         }
+        // "Clear UI placement" on a window without a Position: imgui.ini would keep the spot the player dragged it to, so it
+        // goes to Kiln's default instead, the viewport's centre (as a screen without one), on its next frame (Always)
+        else if (resetting && Id is not null)
+            plan = plan.WithPos(vp.Width / 2, vp.Height / 2, UiPlan.Always, 0.5f, 0.5f);
         var effective = size is null && !appearing && _last is { } last ? (last.W, last.H) : known;
         if (ClampReady && _last is { } drawn && vp.Valid)
         {
@@ -441,11 +452,16 @@ internal sealed class UiPlacer
     /// window was not visible (collapsed, hidden) or has no rect keeps the last one. A remembering screen or window keeps
     /// the rect in ui-placement.json when it moved by half a pixel or more. <paramref name="keepPosition"/>: the place came
     /// from a dock (window docking), not the player or the mod: only the size is remembered, the remembered position stays
-    /// (nothing is written while nothing is remembered yet).</summary>
-    public void Drawn(in UiViewport vp, float x, float y, float w, float h, bool visible, bool keepPosition = false)
+    /// (nothing is written while nothing is remembered yet). <paramref name="autoResize"/>: the window sizes itself to its
+    /// content (<see cref="UiWindowOptions.AutoResize"/>), so only a move ends the hold after "Clear UI placement".</summary>
+    public void Drawn(in UiViewport vp, float x, float y, float w, float h, bool visible, bool keepPosition = false, bool autoResize = false)
     {
         if (!visible || !vp.Valid || !(w > 0 && h > 0) || !float.IsFinite(x + y + w + h)) return;
-        if (_clamp == ClampPhase.Measuring || (_last is null && RememberPivot != null))
+        bool arming;
+        lock (_lock) arming = _holdSave && _holdArming;
+        // the hold's baseline is the rect the player sees: never a hidden measurement frame's (an appearing AutoResize window
+        // is placed by its pivot only once ImGui knows its size)
+        if (_clamp == ClampPhase.Measuring || (_last is null && RememberPivot != null) || arming)
         {
             // Current root, before the mod's body opens any children. Older UIs have no hidden bit.
             if (UiNative.ReadWindowState("") is { } state && (state.Flags & WindowHidden) != 0) return;
@@ -455,9 +471,11 @@ internal sealed class UiPlacer
         var p = UiPlacement.FromPixels(vp, x, y, w, h);
         lock (_lock) _placement = p;
         if (Id is not { } id) return;
-        // "Clear UI placement" while this was open: the snap-back frame records the baseline it went back to, and nothing is
+        // "Clear UI placement": the first visible frame after the snap-back records the baseline it went back to (again on the
+        // frame after, when a one-time correction into the viewport may still move it: ClampPhase.Ready), and nothing is
         // remembered again until the player moves or resizes it away from that baseline (the redraw behind the settings menu
-        // must not put the cleared place straight back). Once moved, it is remembered from there as usual.
+        // must not put the cleared place straight back). An AutoResize window's size follows its content, not the player:
+        // only its place counts. Once moved, it is remembered from there as usual.
         bool skipSave = false;
         lock (_lock)
         {
@@ -465,13 +483,13 @@ internal sealed class UiPlacer
             {
                 if (_holdArming)
                 {
-                    _holdArming = false;
+                    if (_clamp != ClampPhase.Ready) _holdArming = false;
                     _holdBaseline = (x, y, w, h);
                     skipSave = true;
                 }
                 else if (_holdBaseline is { } b &&
                          MathF.Abs(x - b.X) < 0.5f && MathF.Abs(y - b.Y) < 0.5f &&
-                         MathF.Abs(w - b.W) < 0.5f && MathF.Abs(h - b.H) < 0.5f)
+                         (autoResize || (MathF.Abs(w - b.W) < 0.5f && MathF.Abs(h - b.H) < 0.5f)))
                     skipSave = true;  // still where it snapped back to: the player has not touched it
                 else
                     _holdSave = false;  // moved or resized: remember from here on
@@ -634,8 +652,8 @@ internal static class UiPlacements
     /// a moment after (as a change's write; a caller that wants it at once calls <see cref="Flush"/>). The store reads live, so
     /// the next appearance of a cleared screen or window is at its options' place. RemoveMod only drops the entries: a screen or
     /// window open at this moment is drawn again and remembered from there. Settings' "Clear UI placement" pairs this with
-    /// <see cref="UiEngine.ClearPlacementOfOpen"/>, which sends the open ones back to their options' place and holds the save
-    /// until the player moves one. Any thread.</summary>
+    /// <see cref="UiEngine.ClearPlacementOfMod"/>, which sends the mod's screens and windows (open now, or at their next open)
+    /// back to their options' place and holds the save until the player moves one. Any thread.</summary>
     public static void RemoveMod(string mod)
     {
         lock (Lock)

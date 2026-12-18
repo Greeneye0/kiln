@@ -259,8 +259,11 @@ player put it (GitHub issue 146). The same units as `UiWindowOptions.Position` a
   the next open starts from the remembered placement or the options again (call it in `Opened` to keep it). On a removed
   screen or window, and on a `FullScreen` screen, the calls do nothing (bad values still throw).
 - **Precedence.** An explicit `MoveTo` / `Resize` wins over the remembered placement, which wins over the options
-  (`Position`, `Width`, `Height`). A remembered placement is applied whenever the screen or window appears; a window's
-  options still apply with `FirstUseEver`, as before, while nothing is remembered.
+  (`Position`, `Width`, `Height`). A remembered placement is applied whenever the screen or window appears. While nothing
+  is remembered, a screen's options and a remembering window's options apply whenever it appears (since
+  0.2.0-dev.33.14; before, a remembering window's options applied with `FirstUseEver`, so imgui.ini's place won once it had
+  one); an `AutoResize` window's `Width` and `Height` still apply only the first time (its size is its content's), and a
+  window that does not remember keeps `FirstUseEver`, as before.
 - **Kept on the screen.** Kiln keeps the whole rect inside the current viewport when it places by a position (the option,
   a remembered placement, `MoveTo`; a window whose size is not known yet: its pivot point), and caps a size from
   `Resize` or a remembered placement at the viewport, so a screen saved on a bigger monitor or at another resolution
@@ -280,6 +283,11 @@ player put it (GitHub issue 146). The same units as `UiWindowOptions.Position` a
   last one). A file Kiln cannot read (locked by another program, no permission) is left as it is for that game start,
   with a warning; so is a file a newer Kiln wrote (a higher `version`, after going back from a beta), whose placements
   Kiln still uses as far as it reads them. Delete an entry, or the file, to forget it.
+- **Clear UI placement** (since 0.2.0-dev.33.14): a player clears what Kiln remembers for one mod from that mod's form in
+  Kiln's Settings (the button shows only while something is remembered, and asks first). Every remembering screen and
+  window of the mod, open or closed, goes back to its options on the next frame it draws (a window without `Position`:
+  the viewport's centre), and is not remembered again until the player moves or resizes it (an `AutoResize` window: moves
+  it), so the cleared place does not come straight back.
 
 Grimoire (F3) opening beside Better Spells (Shift+F3) when both are loaded:
 ```csharp
@@ -1105,7 +1113,9 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
   Read state the mod keeps (copies, snapshots). Act through `Client.Post` (client world) or `Context.Scheduler.Post`
   (server world, when hosting).
 - `Width`, `Height` and `Position` place a window the first time it shows (ImGui's `FirstUseEver`); since
-  0.2.0-dev.31.11 `MoveTo` / `Resize` move it later and `RememberPlacement` keeps where the player left it
+  0.2.0-dev.31.11 `MoveTo` / `Resize` move it later and `RememberPlacement` keeps where the player left it (a remembering
+  window's options apply each time it appears while nothing is remembered, since 0.2.0-dev.33.14, so the player's Clear UI
+  placement in its Kiln settings brings it back to them)
   ([Placing screens and windows](#placing-screens-and-windows-since-020-dev3111-mod-api-0220)).
 - A window belongs to its mod and goes away when the mod unloads. A draw that throws 5 times closes the window.
 - **The game's look** (since 0.2.0-dev.32.2): a window or screen of a mod built for mod API 0.2.35 or later, in the

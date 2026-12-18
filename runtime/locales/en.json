@@ -312,7 +312,7 @@
       },
       "placement": {
         "title": "Clear UI placement for {owner}?",
-        "body": "Forget where {owner}'s windows and screens were left? They open at their default place and size again, and Kiln remembers a new place as soon as you move one.",
+        "body": "Kiln forgets where the windows and screens of {owner} were left. They open at their default place and size again, and Kiln remembers a new place as soon as you move one.",
         "safe": "Keep placement",
         "act": "Clear placement"
       },
@@ -855,7 +855,7 @@
     },
     "placement": {
       "button": "Clear UI placement",
-      "ask": "Forget where {owner}'s windows and screens were left?",
+      "ask": "Clear remembered window positions for {owner}?",
       "keep": "Keep placement",
       "confirm": "Clear placement"
     },

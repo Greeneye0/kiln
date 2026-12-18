@@ -125,6 +125,11 @@ Open one to change its settings:
 
 - **Changes apply as you make them.** There is no Apply button. **Undo** takes back your last change there.
   **Reset to defaults** asks first (the safe choice, **Keep settings**, is focused) and can be undone too.
+- **Clear UI placement** (since 0.2.0-dev.33.14; a mod's settings, only while Kiln remembers where one of its windows or
+  screens was left): asks first (the safe choice, **Keep placement**, is focused), then forgets those places. The mod's
+  windows and screens go back to their default place and size, the open ones at once and the closed ones when they next
+  open, and Kiln remembers a new place as soon as you move one. On a narrow screen (1280 x 720 at a large Kiln size) the
+  button sits on a second row under **Undo**.
 - **Search inside a mod's settings** (since 0.2.0-dev.33.7): the box under the mod's name shows only the settings whose
   name, heading or raw name has what you type (any case, part of a word is enough), each under its own heading; a setting
   found by its raw name alone shows that name under its own. Clear the box to see them all again, where you were, or at the

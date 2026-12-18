@@ -237,16 +237,20 @@ internal static unsafe partial class UiEngine
     }
 
     /// <summary>Settings' "Clear UI placement" ran for a mod (its remembered placements are gone, <see
-    /// cref="UiPlacements.RemoveMod"/>): every window or screen of it that is open now goes back to its options' place and
-    /// size on the next frame and is not remembered again until the player moves or resizes it
-    /// (<see cref="UiPlacer.ClearRemembered"/>), so the redraw behind the settings menu does not put the cleared place
-    /// straight back. Any thread.</summary>
-    internal static void ClearPlacementOfOpen(string mod)
+    /// cref="UiPlacements.RemoveMod"/>): every remembering window or screen of it, open or closed, goes back to its options'
+    /// place and size (a window without a Position: the viewport's centre) on the next frame it draws (now for an open one,
+    /// at its next open for a closed one) and is not remembered again until the player moves or resizes it
+    /// (<see cref="UiPlacer.ClearRemembered"/>), so neither the redraw behind the settings menu nor imgui.ini's place puts the
+    /// cleared place straight back. Screens and windows that do not remember are left alone (nothing of them was kept).
+    /// Any thread.</summary>
+    internal static void ClearPlacementOfMod(string mod)
     {
         foreach (var w in Windows)
-            if (!w.Disposed && w.Open && w.OwnerId == mod) w.Placer.ClearRemembered();
-        foreach (var s in OpenScreens())
-            if (s.Owner?.Info.Id == mod) s.Placer.ClearRemembered();
+            if (!w.Disposed && w.Placer.Id is not null && w.Placer.Mod == mod) w.Placer.ClearRemembered();
+        UiScreen[] ss;
+        lock (Lock) ss = _screens;
+        foreach (var s in ss)
+            if (!s.Disposed && s.Placer.Id is not null && s.Placer.Mod == mod) s.Placer.ClearRemembered();
     }
 
     internal static void TrackPreview(UiCharacterPreview preview)
@@ -868,8 +872,9 @@ internal static unsafe partial class UiEngine
             ui.RestoreLooks(looks);
             return;
         }
-        // the options on first use (FirstUseEver), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs),
-        // then its dock: placed beside the window it docks to, or its group kept inside the viewport (UiDock.cs)
+        // the options (on first use, FirstUseEver; a remembering window's whenever it appears, and once more after "Clear UI
+        // placement"), a remembered placement when it appears, MoveTo / Resize once (UiPlacement.cs), then its dock: placed
+        // beside the window it docks to, or its group kept inside the viewport (UiDock.cs)
         // NewFrame has already applied the player's drag. A pending correction must yield to it or a held grip.
         var playerPlacing = w.Placer.ClampReady && UiDocking.Live(w) is { Moving: true } or { Resizing: true };
         var plan = w.Placer.PlanWindow(vp, o, playerPlacing);
@@ -892,7 +897,7 @@ internal static unsafe partial class UiEngine
         }
         else shown = ui.BeginWindow(titles.Key, ref open, flags);
         var (rx, ry, rw, rh) = ui.WindowRect;
-        w.Placer.Drawn(vp, rx, ry, rw, rh, shown, dock?.KeepsPosition(w) ?? false);
+        w.Placer.Drawn(vp, rx, ry, rw, rh, shown, dock?.KeepsPosition(w) ?? false, o.AutoResize);
         dock?.Drawn(w, rx, ry, rw, rh);
         if (shown)
         {
