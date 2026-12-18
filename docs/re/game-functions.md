@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.36, stable
+- Version: 0.1.37, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -637,6 +637,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.fogJobPush` | Queue Shroud Removal Job | both | any | internal | call, observe | `build.fog_job_overflow` | `build/FogJobPush` | - |
 | `build.voxelWorldUpdate` | Update Voxel World | both | any | internal | before | `build.fog_job_overflow` | `build/VoxelWorldUpdate` | - |
 | `build.voxelWorldDestroy` | Destroy Voxel World | both | any | internal | before | `build.fog_job_overflow` | `build/VoxelWorldDestroy` | - |
+| `visuals.bodyEquipmentWorker` | Draw Character Body | client | jobWorker | internal | taps only | `visuals.body_colors` | `body/EquipmentWorker` | bodyColors, hairGradient |
+| `visuals.gradientLookup` | Colour Gradient Lookup | client | any | internal | call | `visuals.hair_colors` | `body/GradientLookup` | - |
 
 ## Signatures and taps
 
@@ -7510,4 +7512,29 @@ Tears a VoxelWorld down and frees it, emptying its job queue first (native/servi
 - Stability: internal; capability: `build.fog_job_overflow`
 - Parameters: voxelWorld: opaquePtr (rcx)
 - Returns: `void`
+
+### `visuals.bodyEquipmentWorker`
+
+The world's per-character render worker: looks up the character's skin, eyebrow and eye colours and its hair and beard gradient and binds them to the body's model instances (native/services/visuals, character looks).
+
+- Stable id: `0x00360270`
+- Symbol: `body/EquipmentWorker` (client, jobWorker, win64)
+- Stability: internal; capability: `visuals.body_colors`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `bodyColors` | `looks/BodyColorsTap` | observe (mutates memory) | yes | `visuals.body_colors` | block:opaquePtr (r15), frame:opaquePtr (rbp), stack:opaquePtr (rsp) | - |
+| `hairGradient` | `looks/HairGradientTap` | modify | yes | `visuals.hair_colors` | block:opaquePtr (r15), stack:opaquePtr (rsp), texture:u32 (eax) | texture:u32 (eax) |
+
+### `visuals.gradientLookup`
+
+Looks up the gradient texture of a hair or beard colour preset in the client's ColorGradientRegistry (0 when the colour has none).
+
+- Stable id: `0x00360271`
+- Symbol: `body/GradientLookup` (client, any, win64)
+- Stability: internal; capability: `visuals.hair_colors`
+- Parameters: registry: constOpaquePtr (rcx), colorId: u32 (edx)
+- Returns: `u32`
 

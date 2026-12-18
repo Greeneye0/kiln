@@ -64,9 +64,9 @@
     }
   },
   "declared": {
-    "symbols": 2437,
-    "constants": 2668,
-    "features": 518
+    "symbols": 2439,
+    "constants": 2674,
+    "features": 520
   },
   "features": {
     "abilities.attributes": true,
@@ -560,9 +560,11 @@
     "vfx.move": true,
     "vfx.play": true,
     "visuals.attachment_draw": true,
+    "visuals.body_colors": true,
     "visuals.colors_preview": true,
     "visuals.equipment": true,
     "visuals.glider": true,
+    "visuals.hair_colors": true,
     "weather.sample": true,
     "world.component_bits": true,
     "world.dead_check": true,
@@ -1120,6 +1122,8 @@
     "locks/LockPaid": "0x2aae03",
     "locks/client.LockRowCount": "0xc0266c",
     "locks/client.UiLockCountRet": "0x2bf4d8",
+    "looks/BodyColorsTap": "0x38e6c1",
+    "looks/HairGradientTap": "0x38eb73",
     "map/FitBase": "0x1547e74",
     "map/FogTexelScale": "0x1406f64",
     "markers/Clear": "0x3079e0",
@@ -2990,6 +2994,12 @@
     "locks/paid.left": "0x58",
     "locks/paid.result": "0x50",
     "locks/paid.tx": "0x1f0",
+    "looks/worker.eye_local": "0x4c",
+    "looks/worker.eyebrow_local": "0x48",
+    "looks/worker.gradients": "0x70",
+    "looks/worker.setup": "0x20",
+    "looks/worker.skin_local": "0x608",
+    "looks/worker.slot_local": "0x30",
     "map/cache.dirty": "0xc1b4",
     "map/cache.dirty_value": "0x1",
     "map/canvas.active_command": "0x35214",
@@ -5558,6 +5568,27 @@
         "characters.customization_action": "static",
         "characters.preset_lookup": "static",
         "ui.character_editor": "static"
+      }
+    },
+    "character-looks": {
+      "level": "static",
+      "date": "2026-12-18",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "looks/BodyColorsTap": "static",
+        "looks/HairGradientTap": "static"
+      },
+      "constants": {
+        "looks/worker.eye_local": "static",
+        "looks/worker.eyebrow_local": "static",
+        "looks/worker.gradients": "static",
+        "looks/worker.setup": "static",
+        "looks/worker.skin_local": "static",
+        "looks/worker.slot_local": "static"
+      },
+      "features": {
+        "visuals.body_colors": "static",
+        "visuals.hair_colors": "static"
       }
     },
     "character-preview": {

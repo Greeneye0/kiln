@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -24097,6 +24097,108 @@
       ],
       "returns": "void",
       "notes": "Before-hook forgets the Shroud-removal jobs Kiln kept for this world, so a later world at the same address never gets them."
+    },
+    {
+      "id": "visuals.bodyEquipmentWorker",
+      "displayName": "Draw Character Body",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "body/EquipmentWorker",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "visuals.body_colors",
+      "doc": "The world's per-character render worker: looks up the character's skin, eyebrow and eye colours and its hair and beard gradient and binds them to the body's model instances (native/services/visuals, character looks).",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "bodyColors",
+          "symbol": "looks/BodyColorsTap",
+          "mode": "observe",
+          "checked": true,
+          "reads": [
+            {
+              "name": "block",
+              "reg": "r15",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "frame",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "stack",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            }
+          ],
+          "capability": "visuals.body_colors",
+          "notes": "After the worker's three colour preset lookups: writes the winning skin, eyebrow and eye colours of the row's entity into the worker's frame (rbp + looks/worker.skin_local, rsp + looks/worker.eyebrow_local and looks/worker.eye_local); every body slot takes them from there. No register writes.",
+          "mutatesMemory": true
+        },
+        {
+          "name": "hairGradient",
+          "symbol": "looks/HairGradientTap",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "block",
+              "reg": "r15",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "stack",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "texture",
+              "reg": "eax",
+              "type": "u32"
+            }
+          ],
+          "writes": [
+            {
+              "name": "texture",
+              "reg": "eax",
+              "type": "u32"
+            }
+          ],
+          "capability": "visuals.hair_colors",
+          "notes": "After body/GradientLookup in the hair and beard branch: eax is the gradient texture the worker binds next. Replaced with the texture of the colour preset the row's winning hair or beard entry names (the slot index is at rsp + looks/worker.slot_local)."
+        }
+      ]
+    },
+    {
+      "id": "visuals.gradientLookup",
+      "displayName": "Colour Gradient Lookup",
+      "side": "client",
+      "thread": "any",
+      "symbol": "body/GradientLookup",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "visuals.hair_colors",
+      "doc": "Looks up the gradient texture of a hair or beard colour preset in the client's ColorGradientRegistry (0 when the colour has none).",
+      "params": [
+        {
+          "name": "registry",
+          "type": "constOpaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "colorId",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "u32",
+      "notes": "Read-only map lookup; kiln.visuals calls it from the hairGradient tap with the registry the worker itself passed."
     }
   ]
 }

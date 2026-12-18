@@ -8872,7 +8872,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.36",
+      "version": "0.1.37",
       "since": "0.1.0",
       "history": [
         {
@@ -8985,6 +8985,9 @@
         },
         {
           "version": "0.1.36"
+        },
+        {
+          "version": "0.1.37"
         }
       ],
       "fields": {
@@ -25658,6 +25661,71 @@
             "voxelWorld:opaquePtr@rcx"
           ],
           "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "visuals.bodyEquipmentWorker": {
+          "id": 624,
+          "since": "0.1.37",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/EquipmentWorker",
+          "modes": [],
+          "taps": [
+            "bodyColors",
+            "hairGradient"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "bodyColors",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "block:opaquePtr@r15",
+                "frame:opaquePtr@rbp",
+                "stack:opaquePtr@rsp"
+              ],
+              "writes": []
+            },
+            {
+              "name": "hairGradient",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "block:opaquePtr@r15",
+                "stack:opaquePtr@rsp",
+                "texture:u32@eax"
+              ],
+              "writes": [
+                "texture:u32@eax"
+              ]
+            }
+          ]
+        },
+        "visuals.gradientLookup": {
+          "id": 625,
+          "since": "0.1.37",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/GradientLookup",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "registry:constOpaquePtr@rcx",
+            "colorId:u32@edx"
+          ],
+          "returns": "u32",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

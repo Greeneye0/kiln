@@ -1852,6 +1852,228 @@ void test_preview_colors() {
     CHECK_EQ(g_alloc_count.load(), 0u);
 }
 
+// Body slots (since 0.2.0-dev.33): validation, the arming counts, hair and beard through the equipment hook, and the render
+// worker's two taps over a fake parameter block and frame.
+struct FakeWorkerBlock {
+    const void* ctx = nullptr;        // [r15]: the program context world/CurrentEntityId takes
+    uint8_t     pad0[24]{};
+    const void* setup = nullptr;      // [r15 + worker_setup_off]: CharacterSetup*
+    uint8_t     pad1[8]{};
+    const void* gradients = nullptr;  // [r15 + worker_gradients_off]: ColorGradientRegistry*
+};
+struct FakeWorkerRbp {
+    uint8_t  pad[16]{};
+    uint32_t skin = 0;                // [rbp + worker_skin_local]
+};
+struct FakeWorkerRsp {
+    uint8_t  pad[8]{};
+    uint64_t slot = 0;                // [rsp + worker_slot_local] (low byte)
+    uint32_t eyebrow = 0;             // [rsp + worker_eyebrow_local]
+    uint32_t eye = 0;                 // [rsp + worker_eye_local]
+};
+
+std::unordered_map<uint32_t, uint32_t> g_fake_gradients;  // colour preset id -> texture handle
+
+uint32_t host_gradient_lookup(const void* registry, uint32_t color_id, void*) {
+    if (!registry) return 0;
+    auto it = g_fake_gradients.find(color_id);
+    return it != g_fake_gradients.end() ? it->second : 0u;
+}
+
+void test_body_slots() {
+    kvis::Store store;
+    const KilnOwner owner = 11;
+    const uint32_t player = 700, other = 701;
+    const KilnVisualColors skin_c = make_colors(0xff2f0e06u, 0, 0);
+
+    // Validation: skin, eyebrows and eyes take KEEP (with colours) only, without item or dye flags.
+    KilnVisualOverride skin_item = make_ov(player, KILN_VISUAL_SKIN, KILN_VISUAL_ITEM, 12);
+    CHECK_EQ(store.set(owner, &skin_item), KILN_ERR_INVALID_ARGUMENT);
+    KilnVisualOverride skin_hide = make_ov(player, KILN_VISUAL_EYES, KILN_VISUAL_HIDE);
+    CHECK_EQ(store.set(owner, &skin_hide), KILN_ERR_INVALID_ARGUMENT);
+    for (uint32_t bad_flag : {static_cast<uint32_t>(KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY),
+                              static_cast<uint32_t>(KILN_VISUAL_FLAG_OVERRIDE_DYE),
+                              static_cast<uint32_t>(KILN_VISUAL_FLAG_CLEAR_DYE),
+                              static_cast<uint32_t>(KILN_VISUAL_FLAG_PRESERVE_ANIM_SETS)}) {
+        KilnVisualOverride ov = make_ov(player, KILN_VISUAL_SKIN, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS | bad_flag);
+        CHECK_EQ(store.set_ex(owner, &ov, &skin_c), KILN_ERR_INVALID_ARGUMENT);
+    }
+    // Hair and beard: items, hiding and colours; no dye or animation-set flags.
+    KilnVisualOverride hair_dye = make_ov(player, KILN_VISUAL_HAIR, KILN_VISUAL_ITEM, 5, 901, KILN_VISUAL_FLAG_OVERRIDE_DYE);
+    CHECK_EQ(store.set(owner, &hair_dye), KILN_ERR_INVALID_ARGUMENT);
+    KilnVisualOverride hair_anim = make_ov(player, KILN_VISUAL_BEARD, KILN_VISUAL_ITEM, 5, 0, KILN_VISUAL_FLAG_PRESERVE_ANIM_SETS);
+    CHECK_EQ(store.set(owner, &hair_anim), KILN_ERR_INVALID_ARGUMENT);
+    KilnVisualOverride past_end = make_ov(player, KILN_VISUAL_SLOT_COUNT, KILN_VISUAL_KEEP);
+    CHECK_EQ(store.set(owner, &past_end), KILN_ERR_INVALID_ARGUMENT);
+    uint32_t ents = 9, entries = 9;
+    store.get_counts(&ents, &entries);
+    CHECK_EQ(entries, 0u);
+
+    // The arming counts: colours count only with KILN_VISUAL_FLAG_COLORS; a hair colour only with a gradient id (color1).
+    KilnVisualOverride skin = make_ov(player, KILN_VISUAL_SKIN, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS);
+    CHECK_EQ(store.set_ex(owner, &skin, &skin_c), KILN_OK);
+    CHECK_EQ(store.body_color_entities(), 1u);
+    CHECK_EQ(store.hair_color_entities(), 0u);
+    KilnVisualOverride hair_own = make_ov(player, KILN_VISUAL_HAIR, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS);
+    const KilnVisualColors no_gradient = make_colors(0xff00ffffu, 0, 0);
+    CHECK_EQ(store.set_ex(owner, &hair_own, &no_gradient), KILN_OK);
+    CHECK_EQ(store.hair_color_entities(), 0u);
+    const KilnVisualColors gold = make_colors(0xff00d7ffu, 0x23bb889cu, 0);
+    CHECK_EQ(store.set_ex(owner, &hair_own, &gold), KILN_OK);
+    CHECK_EQ(store.hair_color_entities(), 1u);
+    KilnVisualOverride beard_hide = make_ov(other, KILN_VISUAL_BEARD, KILN_VISUAL_HIDE);
+    CHECK_EQ(store.set(owner, &beard_hide), KILN_OK);
+    CHECK_EQ(store.hair_color_entities(), 1u);  // hiding is the equipment hook's, not a gradient
+    KilnVisualOverride eyebrow_plain = make_ov(other, KILN_VISUAL_EYEBROWS, KILN_VISUAL_KEEP);
+    CHECK_EQ(store.set(owner, &eyebrow_plain), KILN_OK);
+    CHECK_EQ(store.body_color_entities(), 1u);  // KEEP without colours changes nothing
+
+    // The worker's frame.
+    FakeWorld world;
+    int ctx_player = 1, ctx_other = 2, ctx_nobody = 3, setup = 4, registry = 5;
+    world.ctx_entities[&ctx_player] = player;
+    world.ctx_entities[&ctx_other] = other;
+    world.ctx_entities[&ctx_nobody] = 999;
+    const kvis::BodyTapOps ops{host_copy_in, host_copy_out, host_current_entity_id, host_gradient_lookup, &world};
+    kvis::VisualLayout layout = make_test_layout();
+    layout.worker_setup_off = static_cast<uint32_t>(offsetof(FakeWorkerBlock, setup));
+    layout.worker_gradients_off = static_cast<uint32_t>(offsetof(FakeWorkerBlock, gradients));
+    layout.worker_skin_local = static_cast<uint32_t>(offsetof(FakeWorkerRbp, skin));
+    layout.worker_eyebrow_local = static_cast<uint32_t>(offsetof(FakeWorkerRsp, eyebrow));
+    layout.worker_eye_local = static_cast<uint32_t>(offsetof(FakeWorkerRsp, eye));
+    layout.worker_slot_local = static_cast<uint32_t>(offsetof(FakeWorkerRsp, slot));
+    layout.worker_hair_slot = 1;
+    layout.worker_beard_slot = 3;
+    FakeWorkerBlock block{&ctx_player, {}, &setup, {}, &registry};
+    FakeWorkerRbp rbp{};
+    FakeWorkerRsp rsp{};
+    const auto at = [](const void* p) { return reinterpret_cast<uintptr_t>(p); };
+    auto reset_frame = [&] {
+        rbp.skin = 0x11111111u;
+        rsp.eyebrow = 0x22222222u;
+        rsp.eye = 0x33333333u;
+    };
+
+    // Not resolved: nothing.
+    reset_frame();
+    CHECK_EQ(store.apply_body_colors(layout, ops, at(&block), at(&rbp), at(&rsp)), 0u);
+    CHECK_EQ(rbp.skin, 0x11111111u);
+    layout.body_colors_valid = true;
+    layout.hair_colors_valid = true;
+
+    // The player's skin goes in; eyebrows and eyes stay the game's.
+    CHECK_EQ(store.apply_body_colors(layout, ops, at(&block), at(&rbp), at(&rsp)), 1u);
+    CHECK_EQ(rbp.skin, skin_c.color0);
+    CHECK_EQ(rsp.eyebrow, 0x22222222u);
+    CHECK_EQ(rsp.eye, 0x33333333u);
+
+    // Eyes too, at a higher priority from another owner; the lower one loses.
+    KilnVisualOverride eyes = make_ov(player, KILN_VISUAL_EYES, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS, 10);
+    const KilnVisualColors blue_eyes = make_colors(0xffff8000u, 0, 0);
+    CHECK_EQ(store.set_ex(owner + 1, &eyes, &blue_eyes), KILN_OK);
+    KilnVisualOverride eyes_low = make_ov(player, KILN_VISUAL_EYES, KILN_VISUAL_KEEP, 0, 0, KILN_VISUAL_FLAG_COLORS, -10);
+    const KilnVisualColors red_eyes = make_colors(0xff0000ffu, 0, 0);
+    CHECK_EQ(store.set_ex(owner, &eyes_low, &red_eyes), KILN_OK);
+    reset_frame();
+    CHECK_EQ(store.apply_body_colors(layout, ops, at(&block), at(&rbp), at(&rsp)), 5u);
+    CHECK_EQ(rsp.eye, blue_eyes.color0);
+
+    // A row without a CharacterSetup (the game's own white), another entity, an unknown one, unreadable memory: untouched.
+    reset_frame();
+    block.setup = nullptr;
+    CHECK_EQ(store.apply_body_colors(layout, ops, at(&block), at(&rbp), at(&rsp)), 0u);
+    block.setup = &setup;
+    block.ctx = &ctx_other;
+    CHECK_EQ(store.apply_body_colors(layout, ops, at(&block), at(&rbp), at(&rsp)), 0u);
+    block.ctx = &ctx_nobody;
+    CHECK_EQ(store.apply_body_colors(layout, ops, at(&block), at(&rbp), at(&rsp)), 0u);
+    block.ctx = &ctx_player;
+    world.fail_mem = true;
+    CHECK_EQ(store.apply_body_colors(layout, ops, at(&block), at(&rbp), at(&rsp)), 0u);
+    world.fail_mem = false;
+    CHECK_EQ(rbp.skin, 0x11111111u);
+    CHECK_EQ(rsp.eye, 0x33333333u);
+
+    // The gradient: the hair slot takes the entry's colour preset's texture; the beard (no entry) and other slots keep theirs.
+    g_fake_gradients.clear();
+    g_fake_gradients[0x23bb889cu] = 77;
+    uint32_t handle = 5;
+    rsp.slot = 0xabcdef00u | 1u;  // only the low byte is the slot
+    CHECK(store.apply_hair_gradient(layout, ops, at(&block), at(&rsp), &handle));
+    CHECK_EQ(handle, 77u);
+    handle = 5;
+    rsp.slot = 3;
+    CHECK(!store.apply_hair_gradient(layout, ops, at(&block), at(&rsp), &handle));
+    rsp.slot = 7;
+    CHECK(!store.apply_hair_gradient(layout, ops, at(&block), at(&rsp), &handle));
+    CHECK_EQ(handle, 5u);
+    // A colour without a gradient on this client: the character's own stays.
+    const KilnVisualColors plain = make_colors(0xff00ffffu, 0x1234u, 0);
+    CHECK_EQ(store.set_ex(owner, &hair_own, &plain), KILN_OK);
+    rsp.slot = 1;
+    CHECK(!store.apply_hair_gradient(layout, ops, at(&block), at(&rsp), &handle));
+    CHECK_EQ(handle, 5u);
+    // No registry in the block: nothing.
+    CHECK_EQ(store.set_ex(owner, &hair_own, &gold), KILN_OK);
+    block.gradients = nullptr;
+    CHECK(!store.apply_hair_gradient(layout, ops, at(&block), at(&rsp), &handle));
+    block.gradients = &registry;
+    layout.hair_colors_valid = false;
+    CHECK(!store.apply_hair_gradient(layout, ops, at(&block), at(&rsp), &handle));
+    layout.hair_colors_valid = true;
+    CHECK(store.apply_hair_gradient(layout, ops, at(&block), at(&rsp), &handle));
+    CHECK_EQ(handle, 77u);
+
+    // Hair and beard items through the equipment hook (VisualEquippedItems 1 and 3 in this layout).
+    FakeItemInfo bald{}, pony{}, beard_full{};
+    bald.item_id = 60;
+    pony.item_id = 61;
+    beard_full.item_id = 62;
+    for (const FakeItemInfo* p : {&bald, &pony, &beard_full}) world.items[p->item_id] = p;
+    world.base_slots[1].item_id = bald.item_id;
+    world.base_slots[1].item_info = &bald;
+    world.base_slots[3].item_id = beard_full.item_id;
+    world.base_slots[3].item_info = &beard_full;
+    int dummy_reg = 6;
+    kvis::VisualMemOps mem{host_copy_in, host_copy_out, host_current_entity_id, host_item_registry_find, &world};
+    kvis::GameVisualSlot out_buf[24]{};
+    kvis::GameVisualSpan span{out_buf, 24};
+    uint32_t hide_mask = 0, blend_mask = 0;
+
+    // The player has only colours: the equipment hook passes it by.
+    FakeResolveParams params{&ctx_player, &dummy_reg};
+    store.apply_equipment_visuals(layout, mem, &span, &hide_mask, &blend_mask, &params, fake_orig_resolve, &world);
+    CHECK_EQ(out_buf[1].item_info, &bald);
+    KilnVisualOverride hair_item = make_ov(player, KILN_VISUAL_HAIR, KILN_VISUAL_ITEM, pony.item_id, 0, KILN_VISUAL_FLAG_COLORS);
+    CHECK_EQ(store.set_ex(owner, &hair_item, &gold), KILN_OK);
+    CHECK_EQ(store.hair_color_entities(), 1u);
+    // Not resolved (body_items_valid off): the game's hair stays.
+    store.apply_equipment_visuals(layout, mem, &span, &hide_mask, &blend_mask, &params, fake_orig_resolve, &world);
+    CHECK_EQ(out_buf[1].item_info, &bald);
+    layout.body_items_valid = true;
+    layout.body_slot_indices[0] = 1;
+    layout.body_slot_indices[1] = 3;
+    store.apply_equipment_visuals(layout, mem, &span, &hide_mask, &blend_mask, &params, fake_orig_resolve, &world);
+    CHECK_EQ(out_buf[1].item_id, pony.item_id);
+    CHECK_EQ(out_buf[1].item_info, &pony);
+    CHECK_EQ(out_buf[3].item_info, &beard_full);
+    // The other entity's beard is hidden.
+    params.ctx = &ctx_other;
+    store.apply_equipment_visuals(layout, mem, &span, &hide_mask, &blend_mask, &params, fake_orig_resolve, &world);
+    CHECK_EQ(out_buf[1].item_info, &bald);
+    CHECK_EQ(out_buf[3].item_id, 0u);
+    CHECK_EQ(out_buf[3].item_info, nullptr);
+
+    // Clearing drops the counts (the taps disarm).
+    CHECK_EQ(store.clear_slot(owner, player, KILN_VISUAL_HAIR, 0), KILN_OK);
+    CHECK_EQ(store.hair_color_entities(), 0u);
+    CHECK_EQ(store.clear_slot(owner, player, KILN_VISUAL_SKIN, 0), KILN_OK);
+    CHECK_EQ(store.body_color_entities(), 1u);  // the eyes still have colours
+    CHECK_EQ(store.clear_slot(owner + 1, player, KILN_VISUAL_EYES, 0), KILN_OK);
+    CHECK_EQ(store.clear_slot(owner, player, KILN_VISUAL_EYES, 0), KILN_OK);
+    CHECK_EQ(store.body_color_entities(), 0u);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1868,6 +2090,7 @@ int main(int argc, char** argv) {
         test_color_copy_cap();
         test_color_copy_reclaim_clock_order();
         test_preview_colors();
+        test_body_slots();
     }
     test_concurrent_rcu_reads_and_writes();
     if (g_failures > 0) {

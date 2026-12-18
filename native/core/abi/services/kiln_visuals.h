@@ -7,6 +7,10 @@
  * attachment children (weapons, lanterns) for Kiln.Visuals' CreatureAttachments.
  * At 120 bytes v2 also exposes timed client visibility for independent creature models.
  * At 128 bytes v2 adds local model bounds for portable prop and item previews.
+ * Since 0.2.0-dev.33 (char-1a-look; version still 2, the table unchanged): the body slots KILN_VISUAL_SKIN ..
+ * KILN_VISUAL_BEARD (8..12) for a character's look. A core without them refuses slot 8 and up (KILN_ERR_INVALID_ARGUMENT):
+ * check the capability rows visuals.body (hair and beard items), visuals.body_colors (skin, eyebrow and eye colours) and
+ * visuals.hair_colors (hair and beard colour gradients) before using them.
  *
  * Results:
  *   KILN_OK                    request applied or queried successfully.
@@ -41,7 +45,19 @@ enum KilnVisualSlot {
     KILN_VISUAL_SHIELD      = 5, /* VisualEquippedItems::Shield (22) */
     KILN_VISUAL_MAIN_HAND   = 6, /* VisualEquippedItems::MainHand (23) */
     KILN_VISUAL_GLIDER      = 7, /* actor_spawn_entity equipment.placedEntity (EquipmentSlotType::Glider) */
-    KILN_VISUAL_SLOT_COUNT  = 8
+    /* Since 0.2.0-dev.33: a character's body. Skin, eyebrows and eyes take KILN_VISUAL_KEEP with KILN_VISUAL_FLAG_COLORS
+     * only (colour = color0, a keen::Color as the game's colour presets give it; color1/color2 ignored): every body slot
+     * the game draws (VisualEquippedItems 0..14) gets them, as it gets the character's colour presets. Hair and beard take
+     * ITEM (a hairstyle or beard item; with KILN_VISUAL_FLAG_APPLY_WHEN_EMPTY also on a character with none), HIDE, and
+     * KEEP or ITEM with KILN_VISUAL_FLAG_COLORS: then color1 is the ColorPresetId whose gradient texture the hair or beard is
+     * drawn with (0: the character's own), color0 the colour asked for (informational), color2 0. Client draw only: the
+     * game's bytes (CharacterSetup) stay as they are. */
+    KILN_VISUAL_SKIN        = 8,  /* VisualEquippedItems 0..14: the skin colour (CharacterSetup.skinColor's) */
+    KILN_VISUAL_EYEBROWS    = 9,  /* the eyebrow colour (CharacterSetup.eyeBrowColor's) */
+    KILN_VISUAL_EYES        = 10, /* the eye colour (CharacterSetup.eyeColor's) */
+    KILN_VISUAL_HAIR        = 11, /* VisualEquippedItems BodyPart_Hair (1) and its gradient */
+    KILN_VISUAL_BEARD       = 12, /* VisualEquippedItems BodyPart_Beard (3) and its gradient */
+    KILN_VISUAL_SLOT_COUNT  = 13
 };
 
 enum KilnVisualMode {
