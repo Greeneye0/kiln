@@ -212,7 +212,7 @@ enum: None, Exact, Staged, Older
 - `Mod { get; } -> string` — The mod id the value belongs to.
 - `Removed { get; } -> bool` — True for Remove; false for Set.
 
-## InstanceDataLostEvent — A record no longer goes with an item: the item was destroyed, it was not found in 3 sessions, the holder was over the cap, or it was set aside because it was not...
+## InstanceDataLostEvent — A record no longer goes with an item: the item was destroyed, the holder was over the cap, a mod or an admin discarded it, or it was set aside because it was not...
 - `Detail { get; } -> string` — What happened, in words.
 - `Item { get; } -> ItemId` — The item type.
 - `Keys { get; } -> IReadOnlyList<string>` — The names of the mod's keys that were lost or set aside.
@@ -294,7 +294,7 @@ enum: Set, Removed, Moved, Gone
 - `RecordId { get; } -> string` — The record's id.
 - `Uid { get; } -> ItemUid` — The id that was to go on the item.
 
-## ItemUidLostEvent `0.2.54` — An item id no longer goes with an item: the item was destroyed (`InstanceLossReason.Destroyed`), its record was not found in 3 sessions...
+## ItemUidLostEvent `0.2.54` — An item id no longer goes with an item: the item was destroyed (`InstanceLossReason.Destroyed`), its record could not wait for its item...
 - `Detail { get; } -> string` — What happened, in words.
 - `Item { get; } -> ItemId` — The item type.
 - `LastRef { get; } -> ItemInstanceRef` — The item as it was in this session (a destroyed item), `ItemInstanceRef.None` for a saved record.
