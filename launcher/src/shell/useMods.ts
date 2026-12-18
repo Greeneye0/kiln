@@ -2,7 +2,7 @@
 // client preview, the game folder's mods, the last start's failures, and the switches, which edit the loaded profile
 // through its save queue (pages/profiles/useProfileEdit.ts). The backend writes the game's profile.json again after each
 // save where the profile is loaded (profile_save), so the next Play, and Steam's own Play button, use it.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import * as api from "../api/commands";
 import type { GameInstall, ModSet, Profile } from "../api/commands";
@@ -189,11 +189,14 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
     [lib.data],
   );
   const foundRefs = useMemo(() => (found.data?.mods ?? []).map((m) => ({ kind: m.kind, path: m.path })), [found.data]);
+  // game-folder mods' own art: a refreshed found list keeps the art it has until the new batch is read (no flash to
+  // emblems); never another game's art, whose folders may have the same paths
   const icons = useQuery({
     queryKey: ["found_icons", gameId, pid, foundRefs],
     queryFn: () => api.foundIcons(gameId!, pid!),
     enabled: !!gameId && !!pid && installed && foundRefs.length > 0,
     staleTime: 30_000, retry: false,
+    placeholderData: (previous, query) => (query?.queryKey[1] === gameId ? keepPreviousData(previous) : undefined),
   });
   const age = useQuery({
     queryKey: ["mod_age", gameId, libSig, foundRefs, status.data?.steamBuild ?? null, status.data?.build?.sha256 ?? null],

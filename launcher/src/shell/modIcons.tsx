@@ -1,7 +1,8 @@
 // Mod icons (docs/kiln/modding/mod-icons.md): the picture next to a mod in the main list. A Library entry's own icon
-// (library_icon: its manifest's, else mod-icon.png in its folder) when it has one, else the default emblem of its engine:
-// Kiln's own art in ../assets/mod-icons/ (Kiln.Ui embeds the same files for the in-game menus). The families follow
-// kiln_manage::mod_icons::Emblem::of_kind and Kiln.Ui's ModIcons.EmblemOf.
+// (library_icon: launcher-icon.png, then its manifest's, else mod-icon.png) when it has one, else a game-folder mod's own
+// art (found_icons, read in the same order), else the default emblem of its engine: Kiln's own art in ../assets/mod-icons/
+// (Kiln.Ui embeds the same files for the in-game menus). The families follow kiln_manage::mod_icons::Emblem::of_kind and
+// Kiln.Ui's ModIcons.EmblemOf.
 import { useQuery } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { LibraryEntry, LibraryRef, ModKind, ProfileMod } from "../api/commands";
@@ -39,8 +40,8 @@ export function iconRef(kind: ModKind | null, lib: LibraryEntry | null, entry: P
   return v ? { kind, id: lib.id, version: v.version, hash: v.hash } : null;
 }
 
-/** The picture of a mod row: its Library entry's own icon once read, else its engine's emblem (also while it is read, and
- *  for a profile entry whose files are gone). */
+/** The picture of a mod row: its Library entry's own icon once read, else `folderIcon` (the art found_icons read in its
+ *  game-folder mod's folder), else its engine's emblem (also while it is read, and for a profile entry whose files are gone). */
 export function ModIcon({ kind, entry, folderIcon }: { kind: ModKind | null; entry: LibraryRef | null; folderIcon?: string }) {
   const own = useQuery({
     queryKey: ["library_icon", entry?.kind, entry?.id, entry?.version, entry?.hash],
@@ -49,7 +50,7 @@ export function ModIcon({ kind, entry, folderIcon }: { kind: ModKind | null; ent
     staleTime: Infinity,
     retry: false,
   });
-  const icon = entry ? own.data : folderIcon;
+  const icon = own.data ?? folderIcon;
   const src = icon ?? EMBLEMS[emblemOf(kind)];
   return <img className="k-mod-icon" src={src} alt="" aria-hidden draggable={false} data-default={icon ? undefined : emblemOf(kind)} />;
 }

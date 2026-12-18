@@ -41,6 +41,7 @@ export interface ModRow {
   lib: LibraryEntry | null;
   /** A mod in the game folder that the launcher did not place. */
   found: FoundMod | null;
+  /** A game-folder mod's own art (found_icons: launcher-icon.png, then its icon), a PNG data URL; absent: none or not read yet. */
   folderIcon?: string;
   note: ModNote | null;
   /** On, and it will not run in this game: why, in a few words (the count's exceptions). */
@@ -84,6 +85,7 @@ export interface ModInputs {
   preview: ResolvePreview | null;
   /** found_scan of the loaded profile. */
   found: FoundMod[];
+  /** found_icons of the loaded profile: PNG data URLs by FoundMod.path (a mod without art is left out). */
   foundIcons?: Record<string, string>;
   /** launch_state: the last start's mods.json and native.json. */
   launch: BootState | null;

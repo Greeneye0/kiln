@@ -92,9 +92,10 @@ fn package_updates_replace_the_profile_copy_and_preserve_settings_and_data() {
         exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into() };
     let package = s.0.join("pack-test.kiln");
     let icon = include_bytes!("../../../launcher/src/assets/mod-icons/default-other.png");
+    // 1.2.4 adds launcher-only art (kiln#345)
+    let custom = include_bytes!("../../../launcher/src/assets/mod-icons/default-kiln.png");
     for version in ["1.2.3", "1.2.4"] {
         let manifest = String::from_utf8(MANIFEST.to_vec()).unwrap().replace("1.2.3", version);
-        let custom = include_bytes!("../../../launcher/src/assets/mod-icons/default-kiln.png");
         let mut files = vec![("kiln.mod.json", manifest.as_bytes()), ("Mod.dll", version.as_bytes()), ("icons/mod.png", icon.as_slice())];
         if version == "1.2.4" { files.push(("launcher-icon.png", custom)); }
         zip(&package, &files);
@@ -109,6 +110,17 @@ fn package_updates_replace_the_profile_copy_and_preserve_settings_and_data() {
         let m = &p.mods.kiln[0];
         let reference = library::LibraryRef { kind: kiln_manage::manifest::ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
         assert_eq!(library::icon_of(&d, &reference).unwrap().unwrap(), if version == "1.2.4" { custom.as_slice() } else { icon.as_slice() });
+        // launcher-icon.png is read from the package, never mirrored into the wrapper: with or without it, the wrapper holds
+        // what a launcher that does not know the file stages (the manifest, its declared icon, the package), so the
+        // Library hash of this very .kiln is the same for every launcher version (mod_package::wrapper_content_hash)
+        let wrapper = library::path_of(&d, &reference).unwrap();
+        assert!(!wrapper.join("launcher-icon.png").exists());
+        let older = s.0.join(format!("older-launcher-{version}"));
+        std::fs::create_dir_all(older.join("icons")).unwrap();
+        std::fs::write(older.join("kiln.mod.json"), manifest.as_bytes()).unwrap();
+        std::fs::write(older.join("icons/mod.png"), icon).unwrap();
+        std::fs::copy(&package, older.join("pack-test.kiln")).unwrap();
+        assert_eq!(kiln_manage::hash::mod_identity(&older).unwrap(), reference.hash, "{version}");
         assert_eq!(m.hash, reference.hash); // profile selections remain storage refs
         assert_eq!(f.mods.kiln[0].hash, library::record(&d, &reference).unwrap().content_hash);
         let direct = profile::render(&d, &p, &install, PathMode::Native).unwrap();

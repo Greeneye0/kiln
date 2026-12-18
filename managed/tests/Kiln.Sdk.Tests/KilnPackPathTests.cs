@@ -15,7 +15,13 @@ public sealed class KilnPackPathTests
 
     /// <summary>A mod project in <c>&lt;root&gt;/mod</c> with a built output folder (relative OutDir, as Microsoft.NET.Sdk sets
     /// it), packed from <c>&lt;root&gt;/elsewhere</c> by its absolute path. Returns every zip under the root afterwards.</summary>
-    private static (int Code, string Output, string Mod, string Elsewhere, string[] Zips) Pack(string root, params string[] args)
+    private static (int Code, string Output, string Mod, string Elsewhere, string[] Zips) Pack(string root, params string[] args) =>
+        PackWith(root, "", "<Target Name=\"Build\" />", args);
+
+    /// <summary><see cref="Pack"/> with <paramref name="items"/> before the SDK's targets and <paramref name="build"/> as the
+    /// stub's Build target.</summary>
+    private static (int Code, string Output, string Mod, string Elsewhere, string[] Zips) PackWith(string root, string items, string build,
+        params string[] args)
     {
         var mod = Path.Combine(root, "mod");
         var elsewhere = Path.Combine(root, "elsewhere");
@@ -40,8 +46,9 @@ public sealed class KilnPackPathTests
                 <KilnWrites>false</KilnWrites>
                 <KilnPrograms>false</KilnPrograms>
               </PropertyGroup>
+              {items}
               <Import Project="{Targets}" />
-              <Target Name="Build" />
+              {build}
               <Target Name="KilnManifest">
                 <PropertyGroup>
                   <KilnResolvedModId>pack-stub</KilnResolvedModId>
@@ -122,6 +129,28 @@ public sealed class KilnPackPathTests
                 "-getProperty:KilnPackageOutputPath");
             Assert.True(propCode == 0, propOutput);
             Assert.Equal(expected, Path.GetFullPath(Path.Combine(propOutput.Trim(), "pack-stub-1.2.3.kiln")));
+        });
+    }
+
+    [Fact]
+    public void A_launcher_icon_beside_the_project_is_packed_with_the_menu_icon()
+    {
+        InRoot(root =>
+        {
+            var mod = Directory.CreateDirectory(Path.Combine(root, "mod")).FullName;
+            foreach (var name in new[] { "mod-icon.png", "launcher-icon.png", "other.png" })
+                File.WriteAllText(Path.Combine(mod, name), name);
+            // Microsoft.NET.Sdk's default None items and its copy of the ones marked CopyToOutputDirectory, for the stub
+            var (code, output, _, _, zips) = PackWith(root, """<ItemGroup><None Include="*.png" /></ItemGroup>""",
+                """<Target Name="Build"><Copy SourceFiles="@(None)" DestinationFolder="$(OutDir)" Condition="'%(None.CopyToOutputDirectory)' != ''" /></Target>""");
+            Assert.True(code == 0, output);
+            using var zip = ZipFile.OpenRead(Assert.Single(zips));
+            var names = zip.Entries.Select(e => e.FullName.Replace('\\', '/')).ToArray();
+            Assert.Contains("mod-icon.png", names);
+            Assert.Contains("launcher-icon.png", names);  // launcher-only art (kiln#345) ships in the .kiln
+            Assert.DoesNotContain("other.png", names);
+            using var art = new StreamReader(zip.GetEntry("launcher-icon.png")!.Open());
+            Assert.Equal("launcher-icon.png", art.ReadToEnd());
         });
     }
 

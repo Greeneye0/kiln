@@ -4553,16 +4553,19 @@ pub fn path_of(dirs: &DataDirs, r: &LibraryRef) -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// A library entry's launcher icon (launcher override, then its manifest icon or `mod-icon.png`) as PNG
-/// bytes; None when it has none Kiln can show (the launcher then shows its engine's default emblem). A plugin, one DLL,
-/// has none.
+/// A library entry's launcher icon (crate::mod_icons: `launcher-icon.png`, then the file its manifest names, else
+/// `mod-icon.png`; a `.kiln`'s `launcher-icon.png` read from the package itself) as PNG bytes; None when it has none Kiln
+/// can show (the launcher then shows its engine's default emblem). A plugin, one DLL, has none.
 pub fn icon_of(dirs: &DataDirs, r: &LibraryRef) -> Result<Option<Vec<u8>>> {
     if r.kind == ModKind::Plugin {
         return Ok(None);
     }
     let dir = path_of(dirs, r)?;
-    if r.kind == ModKind::Kiln && !record(dirs, r).is_ok_and(|rec| crate::mod_package::payload(&rec).is_none()) {
-        return Ok(crate::mod_icons::read_package_mirror(&dir));
+    if r.kind == ModKind::Kiln {
+        let rec = record(dirs, r);
+        if !rec.as_ref().is_ok_and(|rec| crate::mod_package::payload(rec).is_none()) {
+            return Ok(crate::mod_icons::read_package(&dir, rec.as_ref().ok().and_then(crate::mod_package::payload)));
+        }
     }
     Ok(crate::mod_icons::read_launcher(r.kind.as_str(), &dir))
 }

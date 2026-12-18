@@ -19,6 +19,12 @@
 //! starts with a PNG header of at most [`MAX_EDGE`] px a side. Anything else shows the emblem: a mod never loses its row
 //! or its loading for its icon. kiln lint checks the rest of the spec (256 x 256, sRGB, alpha: KL506).
 //!
+//! The launcher alone looks at one more file first: [`LAUNCHER_ICON`] (`launcher-icon.png`, kiln#345) at the root of the
+//! mod's folder or package, art for the launcher's lists only, with the same checks; Kiln.Ui and the game never read it.
+//! [`read_launcher`] reads it for a Library folder, [`read_package`] from a Library `.kiln` itself (never mirrored into its
+//! wrapper, whose hash stays what every launcher stages) and [`read_found`] for a mod folder found in the game folder,
+//! where no file or folder may be a link (the loaders follow none there: found::scan).
+//!
 //! One rule is the game's alone: Kiln.Ui also refuses a PNG whose IDAT data inflates past what a picture of its size can
 //! hold (ModIcons.InflatesWithinSize), because the overlay decodes it with stb_image, whose zlib output grows as the data
 //! asks. The launcher reads no pixels here: its WebView decodes into a buffer the header's size bounds.
@@ -28,7 +34,8 @@ use std::path::{Path, PathBuf};
 
 /// The file name of a mod's icon in every framework: `mod-icon.png` at the root of the mod's folder.
 pub const CONVENTION: &str = "mod-icon.png";
-/// Optional launcher-only art. The in-game Mods and Settings pages still share the regular icon.
+/// Optional launcher-only art at the root of a mod's folder or package (kiln#345): the launcher shows it before the mod's
+/// own icon; Kiln's in-game Mods and Settings pages keep the shared one.
 pub const LAUNCHER_ICON: &str = "launcher-icon.png";
 
 /// The icon's side in px (DESIGN: a 256 x 256 sRGB PNG with straight alpha).
@@ -192,9 +199,29 @@ pub fn read(kind: &str, folder: &Path) -> Option<Vec<u8>> {
     read_file(kind, folder).map(|(_, b)| b)
 }
 
-/// A launcher override has the same size and PNG limits as the shared icon.
+/// The launcher's picture of a Library folder: its [`LAUNCHER_ICON`] when it can be shown, else [`read`]'s icon. The same
+/// size and PNG checks as the shared icon.
 pub fn read_launcher(kind: &str, folder: &Path) -> Option<Vec<u8>> {
     readable(&folder.join(LAUNCHER_ICON)).or_else(|| read(kind, folder))
+}
+
+/// [`read_launcher`] for a mod folder found in the game folder (found::launcher_icons): the folder and each file it
+/// reads must not be links, as [`read_package_mirror`] asks of a Library wrapper (the game's loaders follow no links
+/// there, found::scan).
+pub fn read_found(kind: &str, folder: &Path) -> Option<Vec<u8>> {
+    let plain = |file: &Path| crate::engine_mods::refuse_symlink_path(folder, file).is_ok();
+    if !plain(folder) { return None; }
+    std::iter::once(folder.join(LAUNCHER_ICON)).chain(resolve(kind, folder).candidates)
+        .filter(|file| plain(file)).find_map(|file| readable(&file))
+}
+
+/// The launcher's picture of a Library `.kiln` (its wrapper `folder`, the package file `package` in it): the package's own
+/// [`LAUNCHER_ICON`] read straight from the ZIP (bounded by [`MAX_BYTES`]), else [`read_package_mirror`]'s icon.
+pub(crate) fn read_package(folder: &Path, package: Option<&str>) -> Option<Vec<u8>> {
+    let plain = |file: &Path| crate::engine_mods::refuse_symlink_path(folder, file).is_ok();
+    package.filter(|_| plain(folder)).map(|name| folder.join(name)).filter(|file| plain(file) && file.is_file())
+        .and_then(|file| crate::mod_package::small_entry(&file, LAUNCHER_ICON, MAX_BYTES)).and_then(checked)
+        .or_else(|| read_package_mirror(folder))
 }
 
 // Package metadata lives beside the ZIP in a Library wrapper. Its manifest and display copies are not a folder mod.
@@ -202,7 +229,7 @@ pub(crate) fn read_package_mirror(folder: &Path) -> Option<Vec<u8>> {
     let plain = |file: &Path| crate::engine_mods::refuse_symlink_path(folder, file).is_ok();
     if !plain(folder) { return None; }
     let declared = plain(&folder.join(crate::manifest::KILN_MANIFEST)).then(|| declared_path("kiln", folder)).flatten();
-    std::iter::once(LAUNCHER_ICON).chain(declared.as_deref()).chain([CONVENTION]).map(|name| folder.join(name))
+    declared.as_deref().into_iter().chain([CONVENTION]).map(|name| folder.join(name))
         .filter(|file| plain(file)).find_map(|file| readable(&file))
 }
 
@@ -216,6 +243,11 @@ fn readable(file: &Path) -> Option<Vec<u8>> {
     }
     let mut data = Vec::new();
     input.take(MAX_BYTES + 1).read_to_end(&mut data).ok()?;
+    checked(data)
+}
+
+/// Bytes an icon may be: at most [`MAX_BYTES`], a PNG of at most [`MAX_EDGE`] px a side.
+fn checked(data: Vec<u8>) -> Option<Vec<u8>> {
     if data.len() as u64 > MAX_BYTES { return None; }
     let h = png_header(&data)?;
     (h.width <= MAX_EDGE && h.height <= MAX_EDGE).then_some(data)
@@ -370,6 +402,35 @@ pub(crate) mod tests {
         std::fs::remove_file(dir.join("icon.png")).unwrap();
         std::os::unix::fs::symlink(dir.join("real.png"), dir.join("icon.png")).unwrap();
         assert!(read("kiln", &dir).is_some());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_found_mod_folder_shows_no_linked_art() {
+        let base = std::env::temp_dir().join(format!("km-mod-icons-found-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (outside, dir) = (base.join("outside.png"), base.join("mod"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (art, shared) = (header(128, 128, 6, &[]), header(256, 256, 6, &[]));
+        std::fs::write(&outside, &art).unwrap();
+        std::fs::write(dir.join(CONVENTION), &shared).unwrap();
+        // a linked launcher-icon.png is passed over for the plain mod-icon.png; a Library folder still follows it
+        std::os::unix::fs::symlink(&outside, dir.join(LAUNCHER_ICON)).unwrap();
+        assert_eq!(read_found("greeneye", &dir), Some(shared.clone()));
+        assert_eq!(read_launcher("greeneye", &dir), Some(art.clone()));
+        // a linked mod-icon.png too: nothing to show
+        std::fs::remove_file(dir.join(CONVENTION)).unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join(CONVENTION)).unwrap();
+        assert_eq!(read_found("greeneye", &dir), None);
+        // plain files in a linked mod folder: nothing either
+        std::fs::remove_file(dir.join(LAUNCHER_ICON)).unwrap();
+        std::fs::remove_file(dir.join(CONVENTION)).unwrap();
+        std::fs::write(dir.join(LAUNCHER_ICON), &art).unwrap();
+        assert_eq!(read_found("greeneye", &dir), Some(art.clone()));
+        let linked = base.join("linked");
+        std::os::unix::fs::symlink(&dir, &linked).unwrap();
+        assert_eq!(read_found("greeneye", &linked), None);
         let _ = std::fs::remove_dir_all(&base);
     }
 
