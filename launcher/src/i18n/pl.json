@@ -5864,6 +5864,13 @@
   },
   "engineStatus": {
     "steppedAside": "ustąpił",
+    "emlAside": {
+      "shroudforge": "obsługiwane przez ShroudForge",
+      "eml": "obsługiwane przez własny loader EML",
+      "another": "obsługiwane przez inny loader",
+      "sfFailed": "nie wczytano: błąd ShroudForge",
+      "sfFailedText": "Przebieg startowy ShroudForge nie powiódł się przy ostatnim starcie, więc mody EML, które uruchamia, też się nie wczytały: ich zmian nie ma w danych gry. Wiersz ShroudForge podaje przyczynę."
+    },
     "waitingAbi": "czeka na ABI Embera",
     "running": "działa",
     "idle": "bezczynny",

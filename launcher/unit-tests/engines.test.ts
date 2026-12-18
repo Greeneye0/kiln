@@ -129,7 +129,8 @@ test("the engines view says to keep one EML loader when kiln-eml found two", () 
     state: { format: 1, phase: "aside", aside: `${reason}. C:\\S\\dinput8_eml.dll is loaded: EML's own loader patched the game files this start`,
       reason, loaders: ["C:\\S\\dinput8_eml.dll", "C:\\S\\dbghelp_x.dll"], mods: [] } };
   const html = render(s);
-  expect(html).toContain("aside");
+  // who runs the EML mods, not kiln-eml's raw phase word (KR-9ADC, unit/eml-aside-status.test.tsx)
+  expect(html).toContain('<span class="k-word-sm k-tone-info">handled by EML&#x27;s own loader</span>');
   expect(html).toContain("Keep one and remove the others");
   expect(html).toMatch(/<span class="k-tone-warn" data-eml-loaders="2">two EML loaders in this process/);
   const one: EngineStatus = { ...s, state: { format: 1, phase: "aside", aside: "C:\\S\\dbghelp.dll is loaded", loaders: ["C:\\S\\dbghelp.dll"], mods: [] } };

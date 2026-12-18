@@ -4871,6 +4871,13 @@
   },
   "engineStatus": {
     "steppedAside": "由其他加载器接管",
+    "emlAside": {
+      "shroudforge": "由 ShroudForge 运行",
+      "eml": "由 EML 独立加载器运行",
+      "another": "由其他加载器运行",
+      "sfFailed": "未加载：ShroudForge 失败",
+      "sfFailedText": "ShroudForge 上次启动时处理模组失败，因此它运行的 EML 模组也没有加载：它们的更改不在游戏数据中。原因见 ShroudForge 那一行。"
+    },
     "waitingAbi": "等待 Ember 发布 ABI",
     "running": "运行中",
     "idle": "空闲",

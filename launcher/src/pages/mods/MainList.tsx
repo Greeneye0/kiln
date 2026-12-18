@@ -1223,9 +1223,11 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                     options={[{ value: "", label: t("mods.list.everyKind") }, ...kinds.map((k) => ({ value: k, label: KIND_SHORT[k] }))]} />
                 </label>
               )}
+              {/* (33.16 HTR) the card's call to action: ember-filled (newLook.css .k-d6-add) */}
               <button
                 type="button"
-                className={"k-d6-tool-btn" + (detailMod ? " icon" : "")}
+                className={"k-d6-tool-btn k-d6-add" + (detailMod ? " icon" : "")}
+                data-testid="mods-add"
                 aria-label={t("mods.list.addMods")}
                 disabled={!api.isTauri() && !nexus}
                 title={api.isTauri() ? t("mods.list.addModsHint") : nexus ? t("mods.list.catalog") : t("mods.list.needsDesktop")}
@@ -1287,7 +1289,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               {BAR_ORDER.filter((l) => inline.includes(l)).map((l) => <span key={l} className="k-mods-act" data-link={l}>{barLink(l)}</span>)}
               <FolderNotesButton gameId={game.id} />
               <RecentAddsButton />
-              <button type="button" className="k-link" disabled={!api.isTauri()} title={api.isTauri() ? t("mods.list.addModsHint") : t("mods.list.needsDesktop")} onClick={() => void pick()}>{t("mods.list.addMods")}</button>
+              {/* (33.16 HTR) the bar's call to action, in ember (base.css .k-mods-add): a link still, as a button's padding
+                  would push Load order into More at 1024 (HadToRegister 12-02) */}
+              <button type="button" className="k-link k-mods-add" data-testid="mods-add" disabled={!api.isTauri()} title={api.isTauri() ? t("mods.list.addModsHint") : t("mods.list.needsDesktop")} onClick={() => void pick()}>{t("mods.list.addMods")}</button>
               {moreItems.length > 0 && <Menu label={moreName} icon={<><MoreHorizontal /><MoreDot inMenu={inMenu.length} /></>} buttonClass="k-mods-more" size="s" items={moreItems} />}
             </div>
             <div ref={measureEl} className="k-mods-measure" aria-hidden="true">

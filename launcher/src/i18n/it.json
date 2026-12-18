@@ -5668,6 +5668,13 @@
   },
   "engineStatus": {
     "steppedAside": "si è fatto da parte",
+    "emlAside": {
+      "shroudforge": "gestito da ShroudForge",
+      "eml": "gestito dal loader proprio di EML",
+      "another": "gestito da un altro loader",
+      "sfFailed": "non caricato: ShroudForge non riuscito",
+      "sfFailedText": "La fase di avvio di ShroudForge è fallita all'ultimo avvio, quindi nemmeno le mod EML che esegue sono state caricate: le loro modifiche non sono nei dati del gioco. La riga di ShroudForge spiega perché."
+    },
     "waitingAbi": "in attesa dell'ABI di Ember",
     "running": "in esecuzione",
     "idle": "inattivo",

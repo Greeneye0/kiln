@@ -204,6 +204,69 @@ describe("Hearth Dusk contrast (WCAG AA)", () => {
     expect(danger[1]).toBeCloseTo(6.49, 1);
   });
 
+  it("Add on the mods card (33.16 HTR): its dark words keep 4.5:1 on every ember stop, at rest, hovered and pressed", () => {
+    // the fill names the ember tokens, so a stop is a token's colour or one written out
+    const stopsOf = (value: string): RGBA[] => [...value.matchAll(/var\((--[\w-]+)\)|#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g)]
+      .map((m) => (m[1] ? token(m[1]) : parseColor(m[0]))).filter((c): c is RGBA => !!c);
+    const ADD = ':root[data-look="new"] .k-d6-tool-btn.k-d6-add';
+    // at rest and hovered (the tool buttons' own hover turns words ivory: Add's keeps them dark; a press is hovered too)
+    expect(decl(NEW_LOOK, ADD, "color")).toBe("var(--k-text-on-ember)");
+    expect(decl(NEW_LOOK, ADD + ":hover:not(:disabled)", "color")).toBe("var(--k-text-on-ember)");
+    const ink = token("--k-text-on-ember");
+    const seen: Record<string, number[]> = {};
+    for (const [name, state] of [["rest", ""], ["hover", ":hover:not(:disabled)"], ["active", ":active:not(:disabled)"]]) {
+      const stops = stopsOf(decl(NEW_LOOK, ADD + state, "background"));
+      expect(stops.length, name).toBeGreaterThan(0);
+      seen[name] = stops.map((s) => contrast(ink, over(s, BG0)));
+    }
+    const fails = Object.entries(seen).flatMap(([name, rs]) => rs.filter((r) => r < 4.5).map((r) => `${name}: ${r.toFixed(2)}:1`));
+    expect(fails).toEqual([]);
+    // newLook.css's numbers: 8.65:1 on --k-ember-400, 6.66:1 on --k-ember-500; ivory words there would be 2.0:1
+    expect(seen.rest[0]).toBeCloseTo(8.65, 1);
+    expect(seen.rest[1]).toBeCloseTo(6.66, 1);
+    expect(contrast(parseColor("#fff7eb")!, token("--k-ember-400"))).toBeLessThan(4.5);
+    // the keyboard's ring is the launcher's gold (3:1 on every surface, checked below)
+    expect(decl(NEW_LOOK, ADD + ":focus-visible", "outline")).toContain("var(--k-gold-400)");
+    // Classic's Add mods: an ember link (base.css), its words 7.5:1 and more on every Classic surface, hovered brighter
+    const BASE_CSS = read("../src/theme/base.css");
+    const classic = (name: string) => parseColor(base.get(name) ?? "")!;
+    expect(decl(BASE_CSS, ".k-mods-bar .k-link.k-mods-add", "color")).toBe("var(--k-ember-400)");
+    expect(decl(BASE_CSS, ".k-mods-bar .k-link.k-mods-add:hover:not(:disabled)", "color")).toBe("var(--k-ember-300)");
+    const low = Math.min(...["--k-bg-0", "--k-bg-1", "--k-bg-2", "--k-bg-3", "--k-well"].map((s) => contrast(classic("--k-ember-400"), classic(s))));
+    expect(low).toBeCloseTo(7.49, 1);
+    // the festive season's accent (festive.css on .k-app, to 7 January) deepens --k-ember-400/500 in both looks: Add's dark
+    // words keep 4.5:1 on every stop of every state there too (5.38:1 at the lowest), and so does Classic's ember link
+    const fest = customProps(read("../src/theme/festive.css"), '.k-app[data-theme="festive"]');
+    const festive = (look: Map<string, string>, name: string) => parseColor(fest.get(name) ?? look.get(name) ?? "")!;
+    const festFails: string[] = [];
+    let festLow = Infinity;
+    for (const [name, state] of [["rest", ""], ["hover", ":hover:not(:disabled)"], ["active", ":active:not(:disabled)"]]) {
+      const stops = [...decl(NEW_LOOK, ADD + state, "background").matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]);
+      expect(stops.length, name).toBeGreaterThan(0);
+      for (const stop of stops) {
+        const r = contrast(ink, festive(dusk, stop));
+        festLow = Math.min(festLow, r);
+        if (r < 4.5) festFails.push(`${name} ${stop}: ${r.toFixed(2)}:1`);
+      }
+    }
+    expect(festFails).toEqual([]);
+    expect(festLow).toBeCloseTo(5.38, 1);
+    const festClassic = Math.min(...["--k-bg-0", "--k-bg-1", "--k-bg-2", "--k-bg-3", "--k-well"].map((s) => contrast(festive(base, "--k-ember-400"), festive(base, s))));
+    expect(festClassic).toBeGreaterThanOrEqual(4.5);
+    // switched off (a browser with neither the file picker nor Nexus): the quiet tool button, no ember, its ivory words
+    // dimmed like the other tool buttons' (0.45) and still 3:1 and more on the card (a dim ember would be 2.2:1)
+    const OFF = ADD + ":disabled";
+    expect(decl(NEW_LOOK, OFF, "background")).not.toContain("--k-ember");
+    expect(decl(NEW_LOOK, OFF, "color")).toBe(decl(NEW_LOOK, ".k-d6-tool-btn", "color"));
+    const dim = Number(decl(NEW_LOOK, ".k-d6-tool-btn:disabled", "opacity"));
+    expect(dim).toBe(0.45);
+    const words = parseColor(decl(NEW_LOOK, OFF, "color"))!;
+    const fills = colorsIn(decl(NEW_LOOK, OFF, "background"));
+    const offLow = Math.min(...Object.entries(SURFACES).filter(([k]) => k.startsWith("hearth card")).flatMap(([, card]) =>
+      fills.map((f) => contrast(over([...words.slice(0, 3), dim] as RGBA, card), over([...over(f, card).slice(0, 3), dim] as RGBA, card)))));
+    expect(offLow).toBeGreaterThanOrEqual(3);
+  });
+
   it("text on ember fills (--k-text-on-ember) keeps 4.5:1", () => {
     for (const fill of ["--k-ember-300", "--k-ember-400", "--k-ember-500", "--k-gold-300", "--k-gold-400"]) {
       expect(contrast(token("--k-text-on-ember"), token(fill)), fill).toBeGreaterThanOrEqual(4.5);

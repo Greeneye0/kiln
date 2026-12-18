@@ -4474,6 +4474,13 @@
   },
   "engineStatus": {
     "steppedAside": "effacé",
+    "emlAside": {
+      "shroudforge": "géré par ShroudForge",
+      "eml": "géré par le chargeur propre d'EML",
+      "another": "géré par un autre chargeur",
+      "sfFailed": "non chargé : échec de ShroudForge",
+      "sfFailedText": "La passe de démarrage de ShroudForge a échoué à son dernier démarrage, donc les mods EML qu'il exécute n'ont pas été chargés non plus : leurs modifications ne sont pas dans les données du jeu. La ligne de ShroudForge dit pourquoi."
+    },
     "waitingAbi": "en attente de l'ABI d'Ember",
     "running": "en marche",
     "idle": "inactif",
