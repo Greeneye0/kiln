@@ -1110,6 +1110,11 @@ Reports: more than 16 Flame Altar bases (MFA, XHL, `maxAltars`; KR-J8C6 35 altar
   4.03 MiB at once); all three are non-fatal and silent, so the write is dropped and counted nowhere. The lift then
   does nothing for every later zone, including a new altar's. A world load pushes every zone again (above),
   and the lifted fog is not saved, so a world past the arena hits it again at each load.
+  A new altar on a full arena, measured the same way (12 such jobs, arena at 19,099 KiB, then at each of 4 new
+  Shroud spots a 74.8 m push, MFA's tier-1 box, followed by a 239 m push, the tier-4 box): neither push cleared any
+  sampled point (a 3×3 grid within 25 m and a 24-point ring at 70-100 m, 4 heights each), and the arena's use
+  and allocation count did not move. With Kiln's growth (below) the same test cleared the whole inner grid
+  at the 74.8 m push and the whole ring at the 239 m push (2 spots with Shroud; the third had none).
   The lift's mask is the same for those jobs as for the ones that cleared (ids with levels 1..Flame level), so this
   is not the level rule.
 - **Kiln (`build.voxel_store_dynamic`, `native/services/build/voxel_store_dynamic.{h,cpp}`, 0.2.0-dev.33.17).** The
