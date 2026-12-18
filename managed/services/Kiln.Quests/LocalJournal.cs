@@ -4,6 +4,8 @@
 // local_unwatch; native/services/quests/local_journal.cpp). Read-only. docs/kiln/services/knowledge.md
 // "The journal on a joined client".
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
@@ -182,11 +184,14 @@ public static unsafe class LocalJournal
     /// watches of up to <see cref="MaxQueries"/> queries each. Throws <see cref="ArgumentException"/> for no queries, too
     /// many, an id of 0 or a type / comparison none of the enums' names; <see cref="InvalidOperationException"/> when the
     /// mod holds 64 watches (or all mods 65536 queries) or is unloading; <see cref="KilnUnavailableException"/> when
-    /// kiln.knowledge is missing, older than 0.2.0-dev.33.18, or its reads faulted.</summary>
+    /// kiln.knowledge is missing, older than 0.2.0-dev.33.18, or its reads faulted. The watch belongs to the calling mod
+    /// also when called from the mod's own thread or task, so it ends when that mod unloads.</summary>
     [AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static LocalJournalWatch Watch(IEnumerable<KnowledgeQuery> queries, KnowledgeMode mode = KnowledgeMode.Shared,
         string? displayName = null)
     {
+        var caller = Assembly.GetCallingAssembly();
         ArgumentNullException.ThrowIfNull(queries);
         var list = queries.ToArray();
         if (list.Length == 0 || list.Length > MaxQueries)
@@ -209,10 +214,13 @@ public static unsafe class LocalJournal
         }
         var native = new KnowledgeNative.Query[list.Length];
         for (var i = 0; i < list.Length; i++) native[i] = KnowledgeNative.ToNative(list[i]);
+        // the owner its watches end with: the mod whose callback runs here, else the calling code's mod (a mod's own
+        // thread or task: ModAttribution)
+        var owner = (ModContext.CurrentMod ?? ModAttribution.Calling("LocalJournal.Watch", caller))?.Owner ?? 0;
         ulong id = 0;
         int rc;
         fixed (KnowledgeNative.Query* p = native)
-            rc = t->LocalWatch(Services.CallerOwner, p, (uint)native.Length, (uint)mode, &id);
+            rc = t->LocalWatch(owner, p, (uint)native.Length, (uint)mode, &id);
         var name = string.IsNullOrWhiteSpace(displayName) ? $"Journal watch ({list.Length} queries)" : displayName!;
         return rc switch
         {
