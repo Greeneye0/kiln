@@ -1725,7 +1725,9 @@ edits: the fork's `kiln/UPSTREAM-PATCHES.md` and `kiln/README.md` ("Merging upst
   launcher's Runtime page lists the missing `dinput8.dll` (`kiln_manage::install::missing_files`) and its Repair puts it
   back. Since 0.2.0-dev.33.18, when ShroudForge's recycle bin (`shroudforge/recycle-bin/*/manifest.json`, entry
   `"Removed legacy ShroudForge DLLs"`) shows ShroudForge's Updater moved Kiln's `dinput8.dll`, the Runtime page names
-  ShroudForge's Updater instead of blaming an antivirus. The bundled runtime used to ask that Updater
+  ShroudForge's Updater instead of blaming an antivirus. Proof is an entry newer than Kiln's last install or Repair whose
+  `files` list holds `dinput8.dll` with the install receipt's SHA-256; `restorePaths` alone (the Updater asked for the
+  file but did not find it) or a missing hash is no proof. The bundled runtime used to ask that Updater
   for its post-install steps at every start, so with those steps still pending (the Updater's own run right after the
   install failed or was put off) the game start waited for the Updater, the Updater for the game, and once the game was
   ended `dinput8.dll` could go. Since 0.2.0-dev.33.18 (fork `d5a1d895`) the runtime's start does not ask an Updater
