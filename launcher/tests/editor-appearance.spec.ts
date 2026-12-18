@@ -40,6 +40,29 @@ const lookOnDisk = (page: Page, file: string) => page.evaluate(async (file) => {
   return look.readLook(pc.payload, pc.head.readUInt32LE(10));
 }, file);
 
+const fileOnDisk = (page: Page, file: string) => page.evaluate((file) => (window as unknown as W).__kilnMockEditor.save(file), file);
+/** The byte positions in which two copies of a save differ outside the look: the player_character block's look bytes
+ *  (S2BH head 14 bytes, then the 38 bytes of a revision-5 look) and that block's hash in the directory may change;
+ *  every other byte of the file (header, directory, other blocks, the rest of the character) must be the same. */
+function outsideTheLook(before: number[], after: number[]) {
+  const b = Buffer.from(before), a = Buffer.from(after);
+  expect(a.length).toBe(b.length);
+  const dir = b.readUInt32LE(0x28) + 40;
+  let look = [-1, -1], hash = -1;
+  for (let i = 0; i < b.readUInt32LE(0x2c); i++) {
+    const e = dir + 20 * i, at = e + b.readUInt32LE(e);
+    if (b.toString("utf8", at, at + b.readUInt32LE(e + 4)) !== "player_character") continue;
+    const off = b.readUInt32LE(e + 8);
+    expect(b.readUInt32LE(off + 10)).toBe(5);
+    look = [off + 14, off + 14 + 38];
+    hash = e + 16;
+  }
+  expect(hash).toBeGreaterThan(0);
+  const changed = [...a.keys()].filter((i) => a[i] !== b[i]);
+  expect(changed.length).toBeGreaterThan(0);
+  return changed.filter((i) => !(i >= look[0] && i < look[1]) && !(i >= hash && i < hash + 4));
+}
+
 async function switchTo(page: Page, name: string) {
   await page.locator(".ke-who-btn").click();
   await page.locator('[role="option"]').filter({ hasText: name }).click();
@@ -50,6 +73,7 @@ test("the creator's choices as tiles: a swatch, a preset and a style are written
   await open(page);
   await tab(page).click();
   await expect(page.getByRole("textbox")).toHaveCount(0);
+  const fileBefore = await fileOnDisk(page, "character0.ksd");
   for (const f of ["body", "preset", "skin", "hair", "hairColor", "beard", "beardColor", "eyeBrows", "eyes", "voice"]) await expect(section(page, f)).toBeVisible();
   await expect(tile(page, "preset", "Preset 01")).toHaveAttribute("aria-pressed", "true");
   await expect(tile(page, "body", "Male")).toHaveAttribute("aria-pressed", "true");
@@ -76,7 +100,8 @@ test("the creator's choices as tiles: a swatch, a preset and a style are written
   await save(page).click();
   await expect(save(page)).toBeDisabled();
   expect(await lookOnDisk(page, "character0.ksd")).toEqual(want);
-  // the rest of the character is untouched
+  // the rest of the save is untouched, byte for byte
+  expect(outsideTheLook(fileBefore, await fileOnDisk(page, "character0.ksd"))).toEqual([]);
   const after = await model(page);
   expect(after.main).toEqual(before.main);
   expect(after.level).toBe(before.level);
@@ -91,6 +116,7 @@ test("a mod's look from Kiln's layer shows, and picking a game look takes it off
   await expect(page.getByRole("button", { name: "Remove mod looks" })).toBeVisible();
   await shot(page, "layer");
   const sidecarBefore = await page.evaluate(() => (window as unknown as W).__kilnMockEditor.sidecar("character1.ksd"));
+  const fileBefore = await fileOnDisk(page, "character1.ksd");
   expect(JSON.parse(sidecarBefore!).mods["kiln-looks"].look.Hair).toBe(0x7f00beef);
   await tile(page, "hair", /Bun$/).first().click();
   await expect(section(page, "hair").locator(".ke-look-mod")).toHaveCount(0);
@@ -104,6 +130,7 @@ test("a mod's look from Kiln's layer shows, and picking a game look takes it off
   expect(sidecar.mods["kiln-looks"]).toBeUndefined();
   expect(sidecar.mods["other-mod"]).toEqual({ keep: 1 });
   expect((await lookOnDisk(page, "character1.ksd")).hair).toBe((await model(page)).look.hair);
+  expect(outsideTheLook(fileBefore, await fileOnDisk(page, "character1.ksd"))).toEqual([]);
   await expect(page.getByRole("button", { name: "Remove mod looks" })).toHaveCount(0);
 });
 
