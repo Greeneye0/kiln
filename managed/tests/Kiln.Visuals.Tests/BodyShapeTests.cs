@@ -307,6 +307,28 @@ public sealed class BodyShapeTests : IDisposable
     }
 
     [Fact]
+    public void A_snapshot_before_the_client_world_belongs_to_the_world_it_enters()
+    {
+        _host.IsServer = false;
+        _host.IsClient = true;
+        _host.ClientWorldSession = 0;                            // the channel is ready while the world still loads
+        Assert.True(BodyShapeSync.OnFrame(true, BodyShapeWire.MsgSnapshot, BodyShapeWire.EncodeSnapshot(Rows, 4096)[0]));
+        BodyShapeSync.ClientTick();                              // still loading: kept
+        Assert.Equal(2, BodyShapeSync.ClientShapes.Count);
+        _host.ClientWorldSession = 7;                            // in game: the snapshot is this world's
+        BodyShapeSync.ClientTick();
+        BodyShapeSync.ClientTick();
+        Assert.Equal(2, BodyShapeSync.ClientShapes.Count);
+        var calls = _host.NativeCalls.Count;
+        _host.ClientWorldSession = 8;                            // another world without a disconnect: dropped
+        BodyShapeSync.ClientTick();
+        Assert.Empty(BodyShapeSync.ClientShapes);
+        Assert.Equal(calls + 1, _host.NativeCalls.Count);
+        Assert.True(_host.NativeCalls[^1].Replace);
+        Assert.Empty(_host.NativeCalls[^1].Rows);
+    }
+
+    [Fact]
     public void An_older_native_core_is_said_a_few_times_and_nothing_breaks()
     {
         _host.IsClient = true;

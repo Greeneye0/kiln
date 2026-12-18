@@ -321,7 +321,9 @@ internal static unsafe class BodyShapeSync
         }
     }
 
-    /// <summary>A joined client: a new client world or a disconnect drops what the server sent (the next server sends its own).</summary>
+    /// <summary>A joined client: a new client world or a disconnect drops what the server sent (the next server sends its own).
+    /// Frames that came before the client world was in game (the snapshot at join) belong to the first world it enters, as
+    /// kiln:visuals' client pump takes them.</summary>
     internal static void ClientTick()
     {
         bool drop;
@@ -329,7 +331,12 @@ internal static unsafe class BodyShapeSync
         {
             if (Received.Count == 0 && _clientSession == 0) return;
             var now = _host.ClientWorldSession;
-            drop = _clientSession != 0 && now != _clientSession;
+            if (_clientSession == 0)
+            {
+                if (now != 0) _clientSession = now;
+                return;
+            }
+            drop = now != _clientSession;
             if (drop)
             {
                 Received.Clear();
