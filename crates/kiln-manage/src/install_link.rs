@@ -243,9 +243,17 @@ impl Sites {
         match std::fs::read(&p) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Sites::default()),
             Err(e) => Err(crate::util::io_at(&p, "reading")(e)),
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| {
-                Error::invalid(format!("{} cannot be read ({e}). Fix it or remove it, then open the link again.", p.display()))
-            }),
+            Ok(bytes) => {
+                let broken = |why: String| {
+                    Error::invalid(format!("{} cannot be read ({why}). Fix it or remove it, then open the link again.", p.display()))
+                };
+                // An object only: serde would also take a JSON array as the fields in order.
+                let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| broken(e.to_string()))?;
+                if !value.is_object() {
+                    return Err(broken("it is not a JSON object".into()));
+                }
+                serde_json::from_value(value).map_err(|e| broken(e.to_string()))
+            }
         }
     }
 
