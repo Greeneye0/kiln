@@ -42,7 +42,7 @@ struct Layout {
 
 constexpr size_t kMaxJobSize = 0x100;
 // Jobs kept per world at most: the lift sync pushes one job per zone and a job replaces the kept jobs its box holds,
-// so this only bounds a runaway caller (4096 * sizeof(Job) = 224 KiB).
+// so this only bounds a runaway caller (4096 * sizeof(Job) = 224 KiB, plus the deque's blocks).
 constexpr size_t kMaxKeptPerWorld = 4096;
 
 // What FogJobPush takes: the box (min, size) and the fog voxel ids to clear in it.
@@ -69,6 +69,13 @@ inline bool holds(const Job& outer, const Job& inner) noexcept {
     for (int a = 0; a < 3; ++a)
         if (inner.min[a] < outer.min[a] || imax[a] > omax[a]) return false;
     return true;
+}
+
+// Does running `outer` do all `inner` does: its box holds inner's box and its ids hold inner's ids?
+inline bool covers(const Job& outer, const Job& inner) noexcept {
+    for (int i = 0; i < 4; ++i)
+        if ((outer.mask[i] & inner.mask[i]) != inner.mask[i]) return false;
+    return holds(outer, inner);
 }
 
 // Is the job the game wrote at `entry` (layout.job_size bytes) this job? Its min, max and ids; the cursor is the game's.
@@ -139,8 +146,9 @@ Push try_push(const Layout& l, uintptr_t world, const Job& j, Read&& read, Call&
 }
 
 struct NoteResult {
-    bool kept = false;          // the game dropped the job and Kiln keeps it
-    bool lost = false;          // dropped, and this world already keeps kMaxKeptPerWorld jobs
+    bool kept = false;          // Kiln keeps the job: the game dropped it, or it is `shadowed`
+    bool shadowed = false;      // the game queued it, but a kept job's box holds it and not all its ids: kept too
+    bool lost = false;          // to keep, and this world already keeps kMaxKeptPerWorld jobs
     size_t superseded = 0;      // kept jobs the new job's box holds, forgotten (the game's dedup)
 };
 
@@ -164,6 +172,10 @@ public:
     explicit Store(size_t max_per_world = kMaxKeptPerWorld) : max_(max_per_world ? max_per_world : 1) {}
 
     // After the game's push of `j` on `world`: forget the kept jobs j's box holds; keep j when the game dropped it.
+    // A j the game queued is kept too when a kept job's box holds it but its ids do not hold j's: that older job's push,
+    // later, would take j out of the game's queue (FogJobPush's dedup on 27410447 / 27410843) although the game queued j
+    // after it, so j goes back after it (at worst j runs twice: a job only clears fog ids). With the ids held, the older
+    // job does all j does. docs/re/build.md §19.
     NoteResult note(uintptr_t world, const Job& j, bool dropped) {
         NoteResult r;
         std::lock_guard lock(mu_);
@@ -176,6 +188,14 @@ public:
             if (r.superseded) {
                 pending_.fetch_sub(r.superseded, std::memory_order_acq_rel);
                 totals_.superseded += r.superseded;
+            }
+            if (!dropped) {
+                for (const Job& k : q) {
+                    if (holds(k, j) && !covers(k, j)) {
+                        r.shadowed = dropped = true;
+                        break;
+                    }
+                }
             }
             if (q.empty() && !dropped) {
                 worlds_.erase(it);

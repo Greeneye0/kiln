@@ -1038,34 +1038,49 @@ Reports: more than 16 Flame Altar bases (MFA, XHL, `maxAltars`; KR-J8C6 35 altar
 - **A job, `0x48` bytes, POD** (the game moves it with `movups`/`memmove`): `+0x00 i32 min[3]`, `+0x0c i32 max[3]`
   (min + size), `+0x18..+0x20 i32 cursor[3]` (`(min - 12) & ~7`, advanced by 8 as the job steps through chunks),
   `+0x24` padding, `+0x28 u64 mask[4]` (256 fog voxel ids to clear: bit `b` is `[job + (b >> 6) * 8 + 0x28] >> (b & 63)`).
-- **`build/FogJobPush`** (`C:0x10f3830`, `S:0x85a7d0`): `void (VoxelWorld*, const i32 min[3], const i32 size[3],
-  const u64 mask[4])`. It first removes every queued job whose box the new box holds (`entry.min >= min` and
-  `entry.max <= min + size` on each axis, signed; memmove), then appends: when count + 1 > capacity it calls the grow
-  callback, and when that is null or fails the job is **dropped** silently. The earlier pinned builds (`C:0x10f3670` on
-  27234833, `S:0x85a680` on 27235125) have other codegen with the same signature, layout and drop, but remove only one
-  queued job with an equal box. Either way, after the call, "the new job is the queue's last entry" holds exactly when it was
-  appended: a dropped push removed nothing, so no queued entry equals it.
+- **`build/FogJobPush`** (`C:0x10f3830`, `S:0x85a7d0`):
+  `void (VoxelWorld*, const i32 min[3], const i32 size[3], const u64 mask[4])`. It first removes every queued job whose
+  box the new box holds (`entry.min >= min` and `entry.max <= min + size` on each axis, signed; memmove; the mask is not
+  compared), then appends: when count + 1 > capacity it calls the grow callback (asked for 32 slots, soft-fail flag
+  set), whose resize returns false with the queue untouched when the allocator is null, and the job is **dropped**
+  silently. It never skips the new job for a queued box that holds it. The earlier pinned builds (`C:0x10f3670` on
+  27234833, `S:0x85a680` on 27235125) have other codegen with the same signature, layout and drop, but remove only the
+  first queued job with an equal box. Either way the removal comes first, so a push that removed a job always has room,
+  and after the call "the new job is the queue's last entry" holds exactly when it was appended: a dropped push removed
+  nothing, so no queued entry has its box.
 - **Who pushes.** Only the base-zone Shroud lift sync (`C:0xee04b0`, pushes at `0xee06f8`/`0xee0ba3`; `S:0x978d00`,
-  `0x978f48`/`0x9793f3`). Its context holds the BuildZoneSystem (`[world + 0x1790]`) and the fog VoxelWorld. It pushes one job
-  per zone for every zone when the flame level or a zone flag changes, and one for each new zone. It is called
-  by the server step (`C:0xe809f0` at `0xe81197`; `S:0x7c6770` at `0x7c6f8f`), which also calls
+  `0x978f48`/`0x9793f3`). Its context holds the BuildZoneSystem (`[world + 0x1790]`) and the fog VoxelWorld. It pushes
+  one job per zone for every zone when the flame level or a zone flag changes, and one for each new zone. The mask is
+  the same for every job of one call: each fog voxel id whose level (`C:0xaa4cb0`, `S:0xa364b0`) is set and at most the
+  flame level, so a higher flame level gives a superset. Below the level threshold, and for a removed zone, it instead
+  restores the Shroud in the zone's box (`C:0x10eca50`, `S:0x853820`, a chunk invalidation that leaves the job queue
+  alone). It is called by the server step (`C:0xe809f0` at `0xe81197`; `S:0x7c6770` at `0x7c6f8f`), which also calls
   **`build/VoxelWorldUpdate`** (`C:0x10f52d0`, `S:0x85c300`) for the solid (`[world + 0x1778]`) and the fog
   (`[world + 0x1780]`) VoxelWorld every 10 ms (`C:0xe80ab2`/`0xe80abe`, `S:0x7c683b`/`0x7c6847`). So push, update and
   lift run on one thread. The update drains the queue near its end (`C:0x10f61c3..0x10f629c`, `S:0x85d1f3`): a 10 ms
-  budget, the job step `C:0x10f6970(world, job, deadline)`, a finished job swapped with the last and count - 1.
-  With more than 16 zones the lift pushes them all in one step before any update, so jobs 17 and up are dropped, and a
-  later level change re-pushes them all and drops them again.
-- **`build/VoxelWorldDestroy`** (`C:0x10da020`, `S:0x840ba0`): resizes the queue to 0, clears `+0x18`/`+0x20`, frees
-  the world. The server world teardown calls it for both worlds (`C:0xe722e2`/`0xe722fa`, `S:0x7b7902`/`0x7b791a`).
-  `C:0x10d2c20` is an unreferenced twin.
-- **Kiln (`build.fog_job_overflow`, `native/services/build/fog_jobs.{h,cpp}`).** Kiln keeps the jobs the game drops and does
-  not write game memory (option A). FogJobPush is observed (innermost, read-only): when the new job is not the queue's
-  last entry the game dropped it, and Kiln keeps it per VoxelWorld (at most 4096), first dropping the kept jobs whose box
-  it holds (the game's dedup). Before each VoxelWorldUpdate the kept jobs go back, oldest first, through the game's own
-  FogJobPush (unhooked), only while count < capacity. A job that does not end up last although a slot was free switches
-  the fix off for the session. VoxelWorldDestroy (Before) and the world stop drop kept jobs. Rejected: giving the queue
-  the world's allocator (option B: its lifetime and the tag semantics are unproven) and a bigger inline array (the
-  struct is the game's).
+  budget, the job step `C:0x10f6970(world, job, deadline)`, a finished job swapped with the last and count - 1. With
+  more than 16 zones the lift pushes them all in one step before any update, so jobs 17 and up are dropped, and a later
+  level change re-pushes them all and drops them again.
+- **`build/VoxelWorldDestroy`** (`C:0x10da020`, `S:0x840ba0`): resizes the queue to 0, clears `+0x18`/`+0x20`, frees the
+  world. The server world teardown calls it for both worlds (`C:0xe722e2`/`0xe722fa`, `S:0x7b7902`/`0x7b791a`).
+  `C:0x10d2c20` is an unreferenced twin. The client also updates (`C:0x853944`, `0x886c04`/`0x886c15`) and destroys
+  (`C:0x854fec`/`0x855004`, `0x8555c3`/`0x8555db`) its own VoxelWorlds; no push reaches them, so Kiln keeps nothing for
+  them.
+- **Kiln (`build.fog_job_overflow`, `native/services/build/fog_jobs.{h,cpp}`).** Kiln keeps the jobs the game drops and
+  does not write game memory (option A). FogJobPush is observed (innermost, read-only): when the new job is not the
+  queue's last entry the game dropped it, and Kiln keeps it per VoxelWorld (at most 4096), first dropping the kept jobs
+  whose box it holds (the game's dedup). Before each VoxelWorldUpdate the kept jobs go back, oldest first, through the
+  game's own FogJobPush (unhooked), only while count < capacity. With a free slot the append always fits and nothing
+  makes the game skip the job, so a job that does not end up last switches the fix off for the session. A job the game
+  queued is kept too when a kept job's box holds it but its ids do not hold all of the new job's (nested zones): that
+  older job's push would otherwise take it out of the queue, so it goes back after it (at worst it runs twice; a job
+  only clears fog ids, so jobs commute). The lift sync gives one mask per call and re-pushes every zone when the level
+  changes, so a newer job holds an older one of its zone, box and ids; that is also why Kiln's containment dedup is safe
+  on the earlier builds. VoxelWorldDestroy (Before) and the world stop drop kept jobs. Known limit: a zone removed while
+  its job is still kept gets the Shroud restored (above), and the kept job can then clear it again; the game has the
+  same race for a job still queued, Kiln only widens the window while the queue drains. Rejected: giving the queue the
+  world's allocator (option B: its lifetime and the tag semantics are unproven) and a bigger inline array (the struct is
+  the game's).
 - **Verified RVAs (11/11 builds unique; `tests/fog_jobs_sigdb_test.py`):**
 
 | Build | `FogJobPush` | `VoxelWorldUpdate` | `VoxelWorldDestroy` | VoxelWorld init |

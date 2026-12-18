@@ -1100,17 +1100,17 @@
         {
           "symbol": "build/VoxelWorldDestroy",
           "mode": "observe",
-          "at": "native/services/build/fog_jobs.cpp:148"
+          "at": "native/services/build/fog_jobs.cpp:149"
         },
         {
           "symbol": "build/VoxelWorldUpdate",
           "mode": "steer",
-          "at": "native/services/build/fog_jobs.cpp:150"
+          "at": "native/services/build/fog_jobs.cpp:151"
         },
         {
           "symbol": "build/FogJobPush",
           "mode": "observe",
-          "at": "native/services/build/fog_jobs.cpp:154"
+          "at": "native/services/build/fog_jobs.cpp:155"
         }
       ],
       "writes": [
@@ -1128,14 +1128,14 @@
             "build/fogjob.max",
             "build/fogjob.mask"
           ],
-          "at": "native/services/build/fog_jobs.cpp:71-97"
+          "at": "native/services/build/fog_jobs.cpp:72-98"
         }
       ],
       "evidence": [
         "sigdb/symbols/server.d/build.json:433-530",
-        "native/services/build/fog_jobs.h:113-139",
-        "native/services/build/fog_jobs.cpp:52-104",
-        "docs/re/build.md:1027-1076"
+        "native/services/build/fog_jobs.h:120-146",
+        "native/services/build/fog_jobs.cpp:52-105",
+        "docs/re/build.md:1027-1091"
       ],
       "confidence": "checked",
       "note": "Default on (kiln/config/build.json fogJobOverflow: true): nothing changes while the queue never fills. Off with one warning when the feature, a constant or a hook is missing; off for the session when the game's push does not take a job back into a free slot."

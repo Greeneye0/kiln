@@ -184,6 +184,11 @@ void test_layout_and_predicates() {
     CHECK(!holds(outer, box(10, 10, 10, 91, 90, 90)));
     CHECK(!holds(outer, box(-1, 0, 0, 10, 10, 10)));
     CHECK(holds(box(-500, -20, -500, 1000, 40, 1000), box(-10, -10, -10, 5, 5, 5)));
+    // covers: the box held and every id too
+    CHECK(covers(outer, box(10, 10, 10, 90, 90, 90, 0x1fe)));
+    CHECK(covers(outer, box(10, 10, 10, 90, 90, 90, 0x0e)));
+    CHECK(!covers(outer, box(10, 10, 10, 90, 90, 90, 0x201)));
+    CHECK(!covers(outer, box(10, 10, 10, 91, 90, 90, 0x0e)));
     // 32-bit sums like the game's add (no UB on wrap)
     CHECK(add32(0x7fffffff, 1) == static_cast<int32_t>(0x80000000u));
     const Job wrap = box(0x7ffffff0, 0, 0, 0x20, 1, 1);
@@ -381,6 +386,57 @@ void test_dedup() {
         CHECK(last.size() == 35);
         for (const auto& [_, ids] : last) CHECK(ids == 0x3e);
         CHECK(s.pending() == 0);
+    }
+    for (const Codegen c : {Codegen::Contained, Codegen::Equal}) {
+        // h) nested zones: kept K (dropped) holds a newer N the game queued into a freed slot, and K lacks some of N's
+        //    ids. K's push, later, takes N out of the queue (Contained) although the game queued N after K: N is kept
+        //    too and goes back after K, so N's ids still run.
+        Model m(c);
+        Store s;
+        for (const auto& j : altars(16)) hooked_push(m, s, j);
+        const Job k = box(100000, 0, 0, 1000, 500, 1000, 0x0e), n = box(100100, 10, 100, 100, 100, 100, 0x3e);
+        CHECK(hooked_push(m, s, k).kept);
+        m.game_update(2);
+        const NoteResult r = hooked_push(m, s, n);
+        CHECK(m.count() == 15 && m.job_at(14) == n);  // the game queued N
+        CHECK(r.kept && r.shadowed && !r.lost && r.superseded == 0);
+        const auto kept = s.snapshot(m.world());
+        CHECK(kept.size() == 2 && kept[0] == k && kept[1] == n);
+        // the next update: K goes back while N is still queued
+        const RefillResult first = before_update(m, s);
+        CHECK(!first.failed);
+        if (c == Codegen::Contained) {
+            CHECK(first.requeued == 2 && first.left == 0);  // K's push took N out; N went back after it
+            CHECK(m.count() == 16 && m.job_at(14) == k && m.job_at(15) == n);
+        } else {
+            CHECK(first.requeued == 1 && first.left == 1);  // the equal-box push kept N; the queue is full again
+        }
+        int frames = 0;
+        while ((m.count() || s.pending()) && ++frames < 10000) {
+            CHECK(!before_update(m, s).failed);
+            m.game_update(2);
+        }
+        CHECK(std::count(m.processed.begin(), m.processed.end(), k) == 1);
+        CHECK(std::count(m.processed.begin(), m.processed.end(), n) >= 1);  // N's ids ran (K lacks 0x30)
+        CHECK(s.pending() == 0 && s.worlds() == 0);
+        const Totals t = s.totals();
+        CHECK(t.kept == 2 && t.kept == t.requeued + t.superseded + t.forgotten);
+    }
+    {
+        // i) not shadowed: a job no kept box holds, and one a kept job covers (box and ids: K's push does all it does,
+        //    the lift sync's case, one mask per call)
+        Model m;
+        Store s;
+        for (const auto& j : altars(16)) hooked_push(m, s, j);
+        const Job k = box(100000, 0, 0, 1000, 500, 1000, 0x0e);
+        CHECK(hooked_push(m, s, k).kept);
+        m.game_update(3);
+        const NoteResult free_job = hooked_push(m, s, box(200000, 0, 0, 10, 10, 10));
+        CHECK(!free_job.kept && !free_job.shadowed);
+        const Job covered = box(100500, 10, 500, 50, 50, 50, 0x0e);
+        const NoteResult cov = hooked_push(m, s, covered);
+        CHECK(!cov.kept && !cov.shadowed && m.job_at(m.count() - 1) == covered);
+        CHECK(s.kept(m.world()) == 1 && s.totals().kept == 1);
     }
 }
 

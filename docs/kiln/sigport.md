@@ -163,6 +163,10 @@ and its save or load wrapper. Recheck the column height and control bit count in
 captures behind dynamic uncapped Solid `VoxelStore` expansion (since 0.2.0-dev.33.10). Without it
 Kiln falls back cleanly to vanilla's fixed 38 MiB arena and 32,768-chunk map, so oversized worlds
 can drop blocks or smear client textures ([dynamic VoxelStore expansion](../re/build.md#18-dynamic-uncapped-solid-voxelstore-expansion-and-client-mip-smearing-3310)).
+`build.fog_job_overflow` (feature, both sides, `warn`) resolves the fog job queue's push, update and teardown and its
+layout (since 0.2.0-dev.33). Without it kiln.build warns at start and the game's 16-slot fog job queue drops the
+Shroud removal jobs past the 16th, so with more than 16 Flame Altar bases the Shroud stays over some of them
+([the fog job queue](../re/build.md#19-the-fog-voxelworlds-16-slot-job-queue-and-the-shroud-over-flame-altar-bases-past-the-16th-dev33)).
 
 | Where | What fails (a `fail` name) | A `warn` name |
 |---|---|---|

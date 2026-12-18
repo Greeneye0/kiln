@@ -50,7 +50,8 @@ void switch_off(const char* why) noexcept {
 }
 
 void on_push(const gf::build::fogJobPush::Event& ev) noexcept {
-    if (!g_active.load(std::memory_order_acquire)) return;
+    // A cancelled push never ran: its job is not the game's to keep.
+    if (ev.cancelled() || !g_active.load(std::memory_order_acquire)) return;
     const auto world = reinterpret_cast<uintptr_t>(ev.voxelWorld);
     fj::Job j;
     if (!world || !seh_copy(j.min.data(), ev.boxMin, sizeof j.min) || !seh_copy(j.size.data(), ev.boxSize, sizeof j.size) ||

@@ -965,6 +965,19 @@ still applies before compaction.
 To turn this off, set `"compactBaseTerrain": false` in the host's `kiln/config/build.json` (or the active
 profile's config directory) and restart. The optional gate is `build.voxel_save`. Water saves are independent.
 
+### The Shroud over more than 16 Flame Altar bases
+
+The host lifts the Shroud over each base with one removal job per altar zone, and the game's fog job queue holds only
+16. With more altars (for example with a mod that raises the altar limit) the game dropped the jobs past the 16th, so the
+base check said "Flame protected area" while the Shroud over some bases stayed. Kiln now keeps each job the game drops
+and queues it again as soon as the queue has room, oldest first, through the game's own function. Nothing changes while
+a world has 16 bases or fewer. With many bases the last ones clear a little later than the first; `kiln.log` notes how
+many jobs Kiln kept and when the last one went back.
+
+To turn it off, set `"fogJobOverflow": false` in the host's `kiln/config/build.json` and restart. The optional gate is
+`build.fog_job_overflow`; without it, or when the game's queue does not take a job back, Kiln warns once in `kiln.log`
+and leaves the game's behaviour as it was ([RE notes](../../re/build.md) §19).
+
 ### Dynamic Solid VoxelStore expansion (since 0.2.0-dev.33.10)
 
 Vanilla Enshrouded gives Solid `VoxelWorld` a fixed 38 MiB `"Terraforming"` TLSF arena and an initial 32,768-chunk

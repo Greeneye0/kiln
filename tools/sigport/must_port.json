@@ -29,6 +29,10 @@
     {
       "name": "build.voxel_store_dynamic", "section": "features", "sides": ["server", "client"], "level": "warn",
       "why": "kiln.build: without dynamic Solid VoxelStore expansion, worlds over vanilla's 38 MiB / 32,768-chunk envelope silently drop blocks and client coarse mip chunks (hall-of-mirrors texture smearing; docs/re/build.md §18)"
+    },
+    {
+      "name": "build.fog_job_overflow", "section": "features", "sides": ["server", "client"], "level": "warn",
+      "why": "kiln.build: without the fog job queue overflow fix, kiln.build warns at start (kiln.log) and a world with more than 16 Flame Altar bases keeps the Shroud over some of them although the base check says \"Flame protected area\": the game's 16-slot fog job queue drops the Shroud removal jobs past the 16th (KR-J8C6, KR-CF53; docs/re/build.md §19)"
     }
   ]
 }
