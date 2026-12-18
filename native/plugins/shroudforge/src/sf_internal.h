@@ -33,6 +33,13 @@ void start_helper_processes(const std::filesystem::path& root, bool server, cons
 const char* helper_menu();  // helper | kiln | off | server | unavailable; also notices an exited helper
 std::string helper_menu_key(const std::filesystem::path& root);
 void stop_helper_processes();
+// __COMPAT_LAYER=RunAsInvoker in this process while ShroudForge's runtime starts its own keyboard helper (around
+// shroudforge_create, on the worker), then the old value back (processes.cpp says why that is harmless; elevation.h).
+void invoker_environment_begin();
+void invoker_environment_end();
+// ShroudForge's own [sf] line said its keyboard helper needs administrator rights (error 740): one kiln.log line on what
+// to untick, once per process.
+void say_helper_needs_elevation(const std::filesystem::path& root);
 
 // Engine hooks through kiln.hooks (host_hooks.cpp, kfc_host.h): the table kfc-runtime.dll accepts through
 // KfcRuntimeSetHost, or null when kiln.hooks v2 is not available to this plugin.
@@ -63,8 +70,14 @@ struct KeySource {
 KeySource key_feed_start(const KilnApi* api, KilnOwner owner, HMODULE runtime, const std::filesystem::path& game, bool server,
                          bool plugin_step_later);
 // The plugin step's on_ready (boot thread; the worker may run): a waiting feed subscribes to kiln.ui v5 now. True with the
-// final word in *out ("kiln" or "none"); false when there was nothing to attach or the teardown came first.
+// final word in *out ("kiln" or "none"); false when there was nothing to attach or the teardown came first. A standby
+// feed takes over here when shroudforge_create has returned and the helper is not running (true, "kiln").
 bool key_feed_attach(const KilnApi* api, KilnOwner owner, KeySource* out);
+// The worker, right after shroudforge_create returned a runtime: a standby feed (key_feed.cpp: "helper" at the early
+// on_ready) whose plugin step has come asks begin now, and takes over when ShroudForge's own helper is not running. True
+// with the final word ("kiln") in *out when it took over; false otherwise (the helper keeps the key state, or the plugin
+// step has not come yet and asks itself in key_feed_attach).
+bool key_feed_created(KeySource* out);
 // A record export faulted and forwarding stopped for the session. Lock-free: the status writer can report it
 // even if the boot thread is still publishing its attach result; no status allocation or file I/O on the window thread.
 bool key_feed_faulted();

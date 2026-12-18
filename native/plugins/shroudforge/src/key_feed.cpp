@@ -24,7 +24,15 @@
 //     before the attach; the game window does not exist yet.
 //   - not yet, shroudforge.exe installed: no begin. begin gives up the helper for the session (end does not bring it
 //     back) and kiln.ui may not come (a kiln-ui.dll that did not load or is older, policy "any" on a new game build):
-//     the helper keeps the key state ("helper").
+//     the helper keeps the key state ("helper"). Standby (0.2.0-dev.33.17, MrIngramm: the helper failed with error 740
+//     at every start, and no shortcut fired): once kiln.ui is there at the plugin step and shroudforge_create has
+//     returned (the runtime starts the helper in there and waits for its first answer, or its failure), Kiln asks begin.
+//     0: the helper runs and keeps the key state. 1: it is not running (it could not start: 740, an antivirus, a broken
+//     exe; or no mod with a shortcut has loaded, and the runtime starts none from now on), and Kiln passes the records
+//     from then on ("kiln"). input_host.h asks for begin before shroudforge_create; the runtime takes it later too
+//     (begin after end is its documented case; the shortcut queries read the same state either way, and a helper that
+//     answers after it stops itself on its next line). Whichever of the plugin step's attach and the worker's
+//     key_feed_created comes second asks, holding nothing, under the same rules as the attach below.
 //   - not yet, and kiln.hooks not served: a safe idle start, which has no plugin step: no begin ("none" or "helper").
 //
 // Threads and locks: records come on the game's window thread. It takes g_mu for one forwarded record, and the
@@ -75,6 +83,13 @@ bool g_waiting = false;           // begun at the early on_ready, the plugin ste
 // a kiln.ui that could not remove the subscription) would otherwise keep taking the lock ahead of the worker's end.
 std::atomic<bool> g_stopping{false};
 std::atomic<bool> g_faulted{false};  // the status writer observes this without taking the window callback's lock
+// Standby: "helper" at the early on_ready with all seven exports there (g_fn set, no export called yet); Kiln takes over
+// when the helper is not running (above). g_standby: still undecided; g_created: shroudforge_create has returned;
+// g_standby_ui/owner: what the plugin step found (null until it came). All g_mu.
+bool g_standby = false;
+bool g_created = false;
+const KilnUiApi* g_standby_ui = nullptr;
+KilnOwner g_standby_owner = 0;
 bool g_raw_keys = false;          // the window has given a raw keyboard record (g_mu)
 bool g_raw_buttons = false;       // ...a raw mouse button record (g_mu)
 bool g_print_screen = false;      // a press of Print Screen was passed and its release not yet (g_mu)
@@ -191,6 +206,53 @@ const KilnUiApi* window_input(const KilnApi* api) {
 
 constexpr char kNoHelper[] = ", and no shroudforge.exe is installed: ShroudForge mods' shortcuts do not fire";
 
+// Standby's decision (above), holding nothing: subscribe with forwarding shut, then version and begin under g_mu unless
+// the teardown has begun. The final word when Kiln took over; otherwise the helper keeps the key state and the status
+// stays as key_feed_start said.
+bool take_over(const KilnUiApi* ui, KilnOwner owner, KeySource* out) {
+    KilnHandle sub = 0;
+    if (ui->subscribe_window_input(owner, &on_window_input, nullptr, &sub) != KILN_OK || !sub) {
+        logf(KILN_LOG_INFO, "ShroudForge mod shortcuts: kiln.ui refused the window input subscription at Kiln's plugin "
+                            "step; ShroudForge's own helper keeps the key state");
+        return false;
+    }
+    uint32_t version = 0, took = 0;
+    bool versioned = false, answered = false, began = false;
+    {
+        std::lock_guard lock(g_mu);
+        if (!g_stopping.load(std::memory_order_acquire)) {
+            versioned = guarded_value(g_fn.version, &version) && version == kFeedVersion;
+            answered = versioned && guarded_value(g_fn.begin, &took);
+            if (answered && took == 1) {
+                g_raw_keys = g_raw_buttons = g_print_screen = false;
+                g_ui = ui;
+                g_sub = sub;
+                g_begun = g_live = true;
+                began = true;
+            }
+        }
+    }
+    if (began) {
+        *out = {"kiln", "ShroudForge's own keyboard helper (shroudforge.exe --keyboard-input) was not running once its "
+                        "runtime had started (it could not start: see the [sf] lines; or no mod with a shortcut had "
+                        "loaded), so Kiln passes the game window's key, mouse button and focus records to the runtime "
+                        "instead (host key feed v1, from Kiln's plugin step on); this is not a check that a mod's "
+                        "shortcut fires"};
+        return true;
+    }
+    ui->unsubscribe(sub);
+    if (answered && took != 0)
+        logf(KILN_LOG_WARN, "ShroudForge mod shortcuts: the runtime's host key feed answered begin with %u; ShroudForge's "
+                            "own helper keeps the key state", took);
+    else if (!answered && versioned)
+        logf(KILN_LOG_WARN, "ShroudForge mod shortcuts: the runtime's host key feed faulted in begin; ShroudForge's own "
+                            "helper keeps the key state");
+    else if (!versioned && !g_stopping.load(std::memory_order_acquire))
+        logf(KILN_LOG_INFO, "ShroudForge mod shortcuts: this runtime's host key feed is version %u, Kiln knows version "
+                            "%u; ShroudForge's own helper keeps the key state", version, kFeedVersion);
+    return false;
+}
+
 }  // namespace
 
 KeySource key_feed_start(const KilnApi* api, KilnOwner owner, HMODULE runtime, const std::filesystem::path& game,
@@ -225,10 +287,20 @@ KeySource key_feed_start(const KilnApi* api, KilnOwner owner, HMODULE runtime, c
         if (!kiln::hooks_v2(api))
             return without("this start has no Kiln plugin step (safe idle: kiln.hooks is not served to early plugins), so "
                            "kiln.ui v5 (the game window's input records) does not come");
-        if (helper)
-            return without("kiln.ui v5 (the game window's input records) comes only at Kiln's plugin step, after "
-                           "ShroudForge's runtime starts, and a begun feed cannot hand the key state back to the helper "
-                           "if it does not come");
+        if (helper) {
+            std::lock_guard lock(g_mu);
+            g_fn = fn;
+            g_standby = true;
+            g_created = false;
+            g_standby_ui = nullptr;
+            g_stopping.store(false, std::memory_order_release);
+            KeySource kept = without("kiln.ui v5 (the game window's input records) comes only at Kiln's plugin step, "
+                                     "after ShroudForge's runtime starts, and a begun feed cannot hand the key state back "
+                                     "to the helper if it does not come");
+            kept.reason += "; if the helper is not running once the runtime has started, Kiln passes the game window's "
+                           "records from its plugin step on instead";
+            return kept;
+        }
     }
     uint32_t version = 0;
     if (!guarded_value(fn.version, &version) || version != kFeedVersion)
@@ -267,9 +339,28 @@ KeySource key_feed_start(const KilnApi* api, KilnOwner owner, HMODULE runtime, c
 }
 
 bool key_feed_attach(const KilnApi* api, KilnOwner owner, KeySource* out) {
+    bool standby = false;
     {
         std::lock_guard lock(g_mu);
-        if (!g_waiting || g_stopping.load(std::memory_order_acquire)) return false;
+        if (g_stopping.load(std::memory_order_acquire)) return false;
+        standby = g_standby;
+        if (!g_waiting && !standby) return false;
+    }
+    if (standby) {
+        const KilnUiApi* ui = window_input(api);
+        {
+            std::lock_guard lock(g_mu);
+            if (!g_standby || g_stopping.load(std::memory_order_acquire)) return false;
+            if (!ui) {  // no kiln.ui after all: the helper keeps the key state, as key_feed_start said
+                g_standby = false;
+                return false;
+            }
+            g_standby_ui = ui;
+            g_standby_owner = owner;
+            if (!g_created) return false;  // the worker decides once shroudforge_create returns (key_feed_created)
+            g_standby = false;
+        }
+        return take_over(ui, owner, out);
     }
     const KilnUiApi* ui = window_input(api);
     KilnHandle sub = 0;
@@ -305,6 +396,20 @@ bool key_feed_attach(const KilnApi* api, KilnOwner owner, KeySource* out) {
     return true;
 }
 
+bool key_feed_created(KeySource* out) {
+    const KilnUiApi* ui = nullptr;
+    KilnOwner owner = 0;
+    {
+        std::lock_guard lock(g_mu);
+        g_created = true;
+        if (!g_standby || !g_standby_ui || g_stopping.load(std::memory_order_acquire)) return false;
+        g_standby = false;
+        ui = g_standby_ui;
+        owner = g_standby_owner;
+    }
+    return take_over(ui, owner, out);
+}
+
 bool key_feed_faulted() { return g_faulted.load(std::memory_order_acquire); }
 
 bool key_feed_stop(KeySource* out) {
@@ -326,6 +431,7 @@ bool key_feed_stop(KeySource* out) {
     std::lock_guard lock(g_mu);
     const bool waited = g_waiting;
     g_waiting = false;
+    g_standby = false;  // undecided: the helper had the key state, and keeps it to the end
     if (waited)
         *out = {"none", std::string("ShroudForge's runtime stopped before Kiln's plugin step attached its host key feed: no "
                                     "key records were passed") + kNoHelper};
