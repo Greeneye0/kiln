@@ -1,6 +1,29 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.14",
+      "date": "2026-12-18",
+      "title": "Clear UI placement in Settings and launcher-only / game-folder mod icons",
+      "summary": "Adds a confirmation-guarded Clear UI placement button to mod Settings forms with responsive bar wrapping (#342), plus optional launcher-icon.png artwork and real mod icons for game-folder mods across Desktop and Steam Deck (#345).",
+      "patch": true,
+      "features": [
+        {
+          "title": "Clear UI placement in a mod's Settings form (#342)",
+          "text": "Adds a Clear UI placement button to mod Settings forms when remembered placements exist in ui-placement.json, snapping open windows and screens back to defaults after confirmation while wrapping cleanly at 1280x720 / 150%. Contributed by netjunk (crypticjunk).",
+          "area": "core",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Launcher-only icons and artwork for game-folder mods (#345)",
+          "text": "Supports optional launcher-icon.png beside manifests and Kiln.Sdk projects (keeping .kiln wrapper hashes and hot-reload compatible) and displays real mod artwork for discovered game-folder mods across Desktop and Steam Deck. Contributed by Greeneye0.",
+          "area": "launcher",
+          "kind": "new",
+          "gamePending": false
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.13",
       "date": "2026-12-18",
       "title": "UAL cooked-model fix, repeating Doctor popup fix and #340 scrollbar flicker",
@@ -7912,31 +7935,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.14",
-      "status": "next",
-      "title": "Clear UI placement in Settings and launcher-only / game-folder mod icons",
-      "summary": "Adds a confirmation-guarded Clear UI placement button to mod Settings forms with responsive bar wrapping (#342), plus optional launcher-icon.png artwork and real mod icons for game-folder mods across Desktop and Steam Deck (#345).",
-      "patch": true,
-      "features": [
-        {
-          "title": "Clear UI placement in a mod's Settings form (#342)",
-          "text": "Adds a Clear UI placement button to mod Settings forms when remembered placements exist in ui-placement.json, snapping open windows and screens back to defaults after confirmation while wrapping cleanly at 1280x720 / 150%. Contributed by netjunk (crypticjunk).",
-          "area": "core",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Launcher-only icons and artwork for game-folder mods (#345)",
-          "text": "Supports optional launcher-icon.png beside manifests and Kiln.Sdk projects (keeping .kiln wrapper hashes and hot-reload compatible) and displays real mod artwork for discovered game-folder mods across Desktop and Steam Deck. Contributed by Greeneye0.",
-          "area": "launcher",
-          "kind": "new",
-          "gamePending": false
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "Nexus catalog back",
