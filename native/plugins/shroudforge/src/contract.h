@@ -13,11 +13,12 @@ inline bool supported_abi(uint32_t abi) { return abi == 12; }
 
 // From 1.8.5 ShroudForge links its runtime and its native runtime into one DLL in the game folder, its dbghelp.dll
 // (upstream 517c9b2a, 96a666ee), which exports the native runtime's KfcRuntime* functions but none of the shroudforge_*
-// bootstrap functions; loading that DLL starts ShroudForge's own loader. Kiln's bundled build of the fork keeps the two DLLs (the fork's kiln/build.sh), so 1.8.5 is supported
-// bundled, but an installed ShroudForge of 1.8.5 or newer has no runtime Kiln can drive: a shroudforge-runtime.dll in
-// its shroudforge/ folder is left from an older release (its Updater moves such files aside only when its own update
-// records prove it installed them). True for a version.json version of 1.8.5 or newer (a suffix such as -dev.1 counts
-// with its number); false for an older one and for one that does not start with MAJOR.MINOR.PATCH.
+// bootstrap functions; loading that DLL starts ShroudForge's own loader. Kiln's bundled build of the fork keeps the two
+// DLLs (the fork's kiln/build.sh), so 1.8.5 is supported bundled, but an installed ShroudForge of 1.8.5 or newer has no
+// runtime Kiln can drive: a shroudforge-runtime.dll in its shroudforge/ folder is left from an older release (its
+// Updater moves such files aside only when its own update records prove it installed them). True for a version.json
+// version of 1.8.5 or newer (a suffix such as -dev.1 counts with its number); false for an older one and for one that
+// does not start with MAJOR.MINOR.PATCH.
 inline bool runtime_in_dbghelp(std::string_view version) {
     uint32_t part[3] = {};
     size_t i = 0;
