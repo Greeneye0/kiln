@@ -2291,7 +2291,9 @@ mod tests {
                 std::fs::write(install.path.join("xinput9_1_0.dll"), &ual_dll).unwrap();
                 ("asi-pack".to_string(), crate::game_files::UAL_CHAIN_LINE.to_string())
             } else {
-                let lib = t.0.join("lib/native/ual/1.0.0+abc");
+                // one component at a time: chain.ini holds the path with the platform's separator, which "lib/native/..." joined
+                // on Windows would not have between its own parts
+                let lib = t.0.join("lib").join("native").join("ual").join("1.0.0+abc");
                 std::fs::create_dir_all(&lib).unwrap();
                 std::fs::write(lib.join("dinput8.dll"), &ual_dll).unwrap();
                 ("ual".to_string(), crate::winpath::to_game(&lib.join("dinput8.dll"), &install).unwrap())
