@@ -163,7 +163,10 @@ struct PageTls {
     bool in_tab_bar = false;
     std::vector<TabBarEntryRaw> tab_bar_entries;
     std::vector<std::string> tab_bar_labels;
-    std::deque<std::string> text_ring;  // keeps GameText strings alive across frames
+    // Text handed to the game's UI (tab labels, row text) by pointer: kept for this page frame and the next, so a
+    // string stays valid however many a tab draws and until the frame that used it has been rendered.
+    std::deque<std::string> text_cur;
+    std::deque<std::string> text_prev;
 };
 thread_local PageTls t_page;
 
@@ -369,10 +372,8 @@ uint64_t pack_f2(float a, float b) {
 }
 
 const char* keep_ui_text(std::string_view s, uint64_t* out_len, uint64_t* out_hash) {
-    constexpr size_t kRingMax = 512;
-    while (t_page.text_ring.size() >= kRingMax) t_page.text_ring.pop_front();
-    t_page.text_ring.emplace_back(s);
-    const std::string& kept = t_page.text_ring.back();
+    t_page.text_cur.emplace_back(s);  // deque: earlier elements never move
+    const std::string& kept = t_page.text_cur.back();
     if (out_len) *out_len = kept.size();
     if (out_hash) *out_hash = fnv1a64(kept);
     return kept.c_str();
@@ -632,6 +633,8 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.reset = ev.reset;
     t_page.tabs_data = 0;
     t_page.tab_count = kVanillaTabCount;
+    t_page.text_prev.swap(t_page.text_cur);  // last frame's text stays alive one more frame
+    t_page.text_cur.clear();
 
     // Apply any pending mod SetDraft right before the page draws so draft A & B are up to date for this frame!
     uint8_t new_setup[KILN_CHAR_EDITOR_SETUP_BYTES]{};
