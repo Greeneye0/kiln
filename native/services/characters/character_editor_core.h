@@ -215,15 +215,20 @@ public:
     // ---- API methods (any thread) ----
     KilnResult set_tab(KilnOwner owner, const KilnCharEditorTab* tab);
     KilnResult remove_tab(KilnOwner owner, uint64_t tab_id);
-    KilnResult clear_owner(KilnOwner owner);
-    void mark_owner_revoked(KilnOwner owner);
+    // Both drop the owner's images; their native image pool keys are appended to released_pool_keys (the bridge
+    // releases them from the pool).
+    KilnResult clear_owner(KilnOwner owner, std::vector<uint64_t>* released_pool_keys = nullptr);
+    void mark_owner_revoked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys = nullptr);
 
     KilnResult set_preview(KilnOwner owner, uint32_t layer, const KilnCharEditorPreview* preview);
     KilnResult set_draft(const uint8_t* setup44);
 
+    // Re-supplying a key gives it a fresh pool key; the old one comes back in out_replaced_pool_key (0 if none).
     KilnResult supply_image(KilnOwner owner, uint64_t key, uint32_t width, uint32_t height, const uint8_t* rgba8,
-                            uint32_t stride, uint64_t* out_pool_key = nullptr);
+                            uint32_t stride, uint64_t* out_pool_key = nullptr, uint64_t* out_replaced_pool_key = nullptr);
     KilnResult release_image(KilnOwner owner, uint64_t key, uint64_t* out_pool_key = nullptr);
+    // True when take_pending_image_uploads(current_epoch) would return something (cheap per-frame check).
+    bool has_pending_image_uploads(uint32_t current_epoch);
     std::vector<ImageAsset> take_pending_image_uploads(uint32_t current_epoch);
     uint64_t lookup_image_pool_key(KilnOwner owner, uint64_t key);
     void note_image_epoch_moved(uint32_t new_epoch);
@@ -295,6 +300,8 @@ private:
     std::vector<TabDef> sorted_tabs_for_mode_locked(uint32_t mode) const;
     std::vector<SlotAssignment> compute_slots_locked(uint32_t mode) const;
     void render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::vector<KilnCharEditorEvent>& out_events);
+
+    void erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys);
 
     std::mutex mu_;
     std::vector<KilnOwner> revoked_;

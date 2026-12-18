@@ -299,10 +299,31 @@ const KilnNativeImageApi* ensure_image_pool() {
     return g_img_pool ? g_nimg : nullptr;
 }
 
+// Releases pool keys the core dropped (re-supplied, cleared or retired images). No pool yet: nothing was uploaded.
+void release_pool_keys(const uint64_t* keys, size_t n) {
+    if (n == 0) return;
+    const KilnNativeImageApi* nimg = nullptr;
+    KilnHandle pool = 0;
+    {
+        std::lock_guard lk(g_img_mu);
+        nimg = g_nimg;
+        pool = g_img_pool;
+    }
+    if (!nimg || !nimg->release || !pool) return;
+    for (size_t i = 0; i < n; ++i) {
+        if (keys[i]) nimg->release(pool, keys[i]);
+    }
+}
+
 void pump_image_uploads() {
+    uint32_t cur_epoch = 0;
+    {
+        std::lock_guard lk(g_img_mu);
+        cur_epoch = g_img_epoch;
+    }
+    if (!g_core.has_pending_image_uploads(cur_epoch)) return;  // every UI frame: no pool is made before an image is
     const KilnNativeImageApi* nimg = ensure_image_pool();
     if (!nimg || !nimg->supply) return;
-    uint32_t cur_epoch = 0;
     KilnHandle pool = 0;
     {
         std::lock_guard lk(g_img_mu);
@@ -1032,7 +1053,9 @@ void hk_preview_gradient_tap(gf::preview::update::tap_hairGradient::ModifyEvent&
 // ---- Owner retirement ----
 void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
-    g_core.mark_owner_revoked(owner);
+    std::vector<uint64_t> released;
+    g_core.mark_owner_revoked(owner, &released);
+    release_pool_keys(released.data(), released.size());
 }
 
 // ---- Service C ABI table ----
@@ -1055,7 +1078,12 @@ KilnResult KILN_CALL api_state(KilnCharEditorState* out) {
 
 KilnResult KILN_CALL api_set_tab(KilnOwner owner, const KilnCharEditorTab* tab) { return g_core.set_tab(owner, tab); }
 KilnResult KILN_CALL api_remove_tab(KilnOwner owner, uint64_t tab_id) { return g_core.remove_tab(owner, tab_id); }
-KilnResult KILN_CALL api_clear_owner(KilnOwner owner) { return g_core.clear_owner(owner); }
+KilnResult KILN_CALL api_clear_owner(KilnOwner owner) {
+    std::vector<uint64_t> released;
+    const KilnResult rc = g_core.clear_owner(owner, &released);
+    release_pool_keys(released.data(), released.size());
+    return rc;
+}
 KilnResult KILN_CALL api_set_preview(KilnOwner owner, uint32_t layer, const KilnCharEditorPreview* preview) {
     return g_core.set_preview(owner, layer, preview);
 }
@@ -1063,26 +1091,19 @@ KilnResult KILN_CALL api_set_draft(const uint8_t* setup44) { return g_core.set_d
 
 KilnResult KILN_CALL api_supply_image(KilnOwner owner, uint64_t key, uint32_t width, uint32_t height, const uint8_t* rgba8,
                                       uint32_t stride) {
-    uint64_t pool_key = 0;
-    const KilnResult rc = g_core.supply_image(owner, key, width, height, rgba8, stride, &pool_key);
-    if (rc == KILN_OK) pump_image_uploads();
+    uint64_t pool_key = 0, replaced = 0;
+    const KilnResult rc = g_core.supply_image(owner, key, width, height, rgba8, stride, &pool_key, &replaced);
+    if (rc == KILN_OK) {
+        release_pool_keys(&replaced, 1);
+        pump_image_uploads();
+    }
     return rc;
 }
 
 KilnResult KILN_CALL api_release_image(KilnOwner owner, uint64_t key) {
     uint64_t pool_key = 0;
     const KilnResult rc = g_core.release_image(owner, key, &pool_key);
-    if (rc == KILN_OK && pool_key != 0) {
-        const KilnNativeImageApi* nimg = ensure_image_pool();
-        if (nimg && nimg->release) {
-            KilnHandle pool = 0;
-            {
-                std::lock_guard lk(g_img_mu);
-                pool = g_img_pool;
-            }
-            if (pool) nimg->release(pool, pool_key);
-        }
-    }
+    if (rc == KILN_OK) release_pool_keys(&pool_key, 1);
     return rc;
 }
 

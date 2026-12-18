@@ -95,15 +95,24 @@ std::string format_slider_value(float v, float step) {
 
 Core::Core() = default;
 
-void Core::mark_owner_revoked(KilnOwner owner) {
-    if (!owner) return;
-    std::lock_guard lk(mu_);
-    if (std::find(revoked_.begin(), revoked_.end(), owner) == revoked_.end()) revoked_.push_back(owner);
+void Core::erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys) {
     tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(), [owner](const TabDef& t) { return t.owner == owner; }), tabs_.end());
     previews_.erase(std::remove_if(previews_.begin(), previews_.end(), [owner](const PreviewEntry& p) { return p.owner == owner; }),
                     previews_.end());
+    if (released_pool_keys) {
+        for (const auto& a : images_) {
+            if (a.owner == owner && a.pool_key) released_pool_keys->push_back(a.pool_key);
+        }
+    }
     images_.erase(std::remove_if(images_.begin(), images_.end(), [owner](const ImageAsset& a) { return a.owner == owner; }),
                   images_.end());
+}
+
+void Core::mark_owner_revoked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys) {
+    if (!owner) return;
+    std::lock_guard lk(mu_);
+    if (std::find(revoked_.begin(), revoked_.end(), owner) == revoked_.end()) revoked_.push_back(owner);
+    erase_owner_locked(owner, released_pool_keys);
 }
 
 KilnResult Core::set_tab(KilnOwner owner, const KilnCharEditorTab* tab) {
@@ -179,14 +188,10 @@ KilnResult Core::remove_tab(KilnOwner owner, uint64_t tab_id) {
     return KILN_OK;
 }
 
-KilnResult Core::clear_owner(KilnOwner owner) {
+KilnResult Core::clear_owner(KilnOwner owner, std::vector<uint64_t>* released_pool_keys) {
     if (!owner) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lk(mu_);
-    tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(), [owner](const TabDef& t) { return t.owner == owner; }), tabs_.end());
-    previews_.erase(std::remove_if(previews_.begin(), previews_.end(), [owner](const PreviewEntry& p) { return p.owner == owner; }),
-                    previews_.end());
-    images_.erase(std::remove_if(images_.begin(), images_.end(), [owner](const ImageAsset& a) { return a.owner == owner; }),
-                  images_.end());
+    erase_owner_locked(owner, released_pool_keys);
     return KILN_OK;
 }
 
@@ -221,7 +226,8 @@ KilnResult Core::set_draft(const uint8_t* setup44) {
 }
 
 KilnResult Core::supply_image(KilnOwner owner, uint64_t key, uint32_t width, uint32_t height, const uint8_t* rgba8,
-                              uint32_t stride, uint64_t* out_pool_key) {
+                              uint32_t stride, uint64_t* out_pool_key, uint64_t* out_replaced_pool_key) {
+    if (out_replaced_pool_key) *out_replaced_pool_key = 0;
     if (!owner || key == 0 || !rgba8 || width == 0 || height == 0 || width > kMaxImageDim || height > kMaxImageDim)
         return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t row_bytes = width * 4u;
@@ -252,6 +258,7 @@ KilnResult Core::supply_image(KilnOwner owner, uint64_t key, uint32_t width, uin
         existing->height = height;
         existing->rgba8 = std::move(pixels);
         existing->needs_supply = true;
+        if (out_replaced_pool_key) *out_replaced_pool_key = existing->pool_key;
         existing->pool_key = next_pool_key_++;  // fresh pool key because native_image keys are immutable
         if (out_pool_key) *out_pool_key = existing->pool_key;
         return KILN_OK;
@@ -282,6 +289,13 @@ KilnResult Core::release_image(KilnOwner owner, uint64_t key, uint64_t* out_pool
     if (out_pool_key) *out_pool_key = it->pool_key;
     images_.erase(it);
     return KILN_OK;
+}
+
+bool Core::has_pending_image_uploads(uint32_t current_epoch) {
+    std::lock_guard lk(mu_);
+    if (images_.empty()) return false;
+    if (current_epoch != image_epoch_) return true;
+    return std::any_of(images_.begin(), images_.end(), [](const ImageAsset& a) { return a.needs_supply; });
 }
 
 std::vector<ImageAsset> Core::take_pending_image_uploads(uint32_t current_epoch) {

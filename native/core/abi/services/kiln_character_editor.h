@@ -103,7 +103,7 @@ enum {
     KILN_CHAR_EDITOR_AVAIL_HOOKS = 1u << 0,
     KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS = 1u << 1,
     KILN_CHAR_EDITOR_AVAIL_PREVIEW = 1u << 2,
-    KILN_CHAR_EDITOR_AVAIL_IMAGES = 1u << 3,
+    KILN_CHAR_EDITOR_AVAIL_IMAGES = 1u << 3, /* the native image pool exists: made when the first image is supplied */
 };
 
 /* Event kinds polled via poll_events */

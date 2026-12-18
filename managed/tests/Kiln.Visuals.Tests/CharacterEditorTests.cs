@@ -18,7 +18,6 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public bool HooksAvailable { get; set; } = true;
         public bool NativeTabsAvailable { get; set; } = true;
         public bool PreviewAvailable { get; set; } = true;
-        public bool ImagesAvailable { get; set; } = true;
         public bool IsDedicatedServer { get; set; }
         public bool IsHosting { get; set; }
         public EntityId LocalPlayer { get; set; } = EntityId.None;
@@ -47,8 +46,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             state.Mode = Mode;
             state.Available = (HooksAvailable ? CharacterEditorNative.AvailHooks : 0u) |
                               (NativeTabsAvailable ? CharacterEditorNative.AvailNativeTabs : 0u) |
-                              (PreviewAvailable ? CharacterEditorNative.AvailPreview : 0u) |
-                              (ImagesAvailable ? CharacterEditorNative.AvailImages : 0u);
+                              (PreviewAvailable ? CharacterEditorNative.AvailPreview : 0u);
             if (CharacterGuid != Guid.Empty)
             {
                 state.HasGuid = 1;

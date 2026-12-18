@@ -16,7 +16,6 @@ internal interface ICharacterEditorHost
     bool HooksAvailable { get; }
     bool NativeTabsAvailable { get; }
     bool PreviewAvailable { get; }
-    bool ImagesAvailable { get; }
     bool IsDedicatedServer { get; }
     bool IsHosting { get; }
     EntityId LocalPlayer { get; }
@@ -61,7 +60,6 @@ internal static unsafe class CharacterEditorRuntime
         public bool HooksAvailable => ReadAvailBit(CharacterEditorNative.AvailHooks);
         public bool NativeTabsAvailable => ReadAvailBit(CharacterEditorNative.AvailNativeTabs);
         public bool PreviewAvailable => ReadAvailBit(CharacterEditorNative.AvailPreview);
-        public bool ImagesAvailable => ReadAvailBit(CharacterEditorNative.AvailImages);
 
         public bool IsDedicatedServer => Client.Available && !Client.IsClient;
         public bool IsHosting => Client.Available && Client.IsHosting;
@@ -616,8 +614,9 @@ internal static unsafe class CharacterEditorRuntime
             rows[rowKey] = binding;
         }
 
-        // Upload any new RGBA images for this owner before registering the tab so draw resolves them promptly.
-        if (neededImages.Count > 0 && _host.ImagesAvailable)
+        // Hand any new RGBA images for this owner to native before registering the tab. Native keeps the pixels and
+        // uploads them once its image pool exists (made for the first image), so this never waits for the pool.
+        if (neededImages.Count > 0)
         {
             foreach (var (imgKey, img) in neededImages)
             {

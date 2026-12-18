@@ -295,7 +295,22 @@ void test_owner_retirement_and_images() {
     t.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
     t.title = ks("Temp");
     assert(core.set_tab(10, &t) == KILN_OK);
-    core.mark_owner_revoked(10);
+    // Re-supplying a key moves it to a fresh pool key and hands back the old one for release.
+    uint64_t pk2 = 0, replaced = 0;
+    assert(core.supply_image(10, 1, 2, 2, px, 8, &pk2, &replaced) == KILN_OK && pk2 != pk1 && replaced == pk1);
+    assert(core.has_pending_image_uploads(2));
+    assert(core.take_pending_image_uploads(2).size() == 1 && !core.has_pending_image_uploads(2));
+    assert(core.has_pending_image_uploads(3));  // the pool's images moved: everything goes again
+    // clear_owner hands back every pool key the owner held.
+    uint64_t pk3 = 0;
+    assert(core.supply_image(11, 7, 2, 2, px, 8, &pk3) == KILN_OK);
+    std::vector<uint64_t> released;
+    assert(core.clear_owner(11, &released) == KILN_OK && released.size() == 1 && released[0] == pk3);
+    assert(core.lookup_image_pool_key(11, 7) == 0);
+    released.clear();
+    core.mark_owner_revoked(10, &released);
+    assert(released.size() == 1 && released[0] == pk2);
+    assert(!core.has_pending_image_uploads(4));  // nothing held, nothing to upload
     assert(!core.has_tabs_for_mode(KILN_CHAR_EDITOR_MODE_CREATOR));
     assert(core.lookup_image_pool_key(10, 1) == 0);
     assert(core.set_tab(10, &t) == KILN_ERR_REVOKED);
