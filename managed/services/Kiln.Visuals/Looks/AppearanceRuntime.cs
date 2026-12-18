@@ -36,7 +36,9 @@ internal sealed class LookOverlayValue
     public uint Eyes { get; set; }
 
     /// <summary>Custom body-part overrides for the 13 non-Hair/non-Beard slots keyed by <see cref="BodyPartSlot"/> name
-    /// (value 0 hides the slot; non-zero draws that item on Kiln clients). Null when empty so existing saves stay identical.</summary>
+    /// (value 0 hides the slot; non-zero draws that item on Kiln clients). Null when empty, and then not written, so an
+    /// overlay without parts saves exactly as before.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, uint>? Parts { get; set; }
 
     internal bool IsEmpty => Body is null && Preset == 0 && Voice == 0 && Hair == 0 && Beard == 0 && HairColor == 0 && BeardColor == 0 &&

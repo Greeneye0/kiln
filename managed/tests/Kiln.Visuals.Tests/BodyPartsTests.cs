@@ -401,6 +401,13 @@ public sealed class BodyPartsTests : IDisposable
         Assert.True(ov.TryGetPart(BodyPartSlot.EyeBrow, out var browVal) && browVal == ModBrow);
         Assert.True(ov.TryGetPart(BodyPartSlot.Hands, out var handsVal) && handsVal == 0u);
 
+        // As saved: the parts by slot name, read back the same; an overlay without parts writes no Parts at all (as
+        // overlays were saved before body parts).
+        var json = System.Text.Json.JsonSerializer.Serialize(ov);
+        Assert.Contains("\"Parts\":{", json);
+        Assert.True(System.Text.Json.JsonSerializer.Deserialize<LookOverlayValue>(json)!.SameAs(ov));
+        Assert.DoesNotContain("Parts", System.Text.Json.JsonSerializer.Serialize(new LookOverlayValue { Hair = 5 }));
+
         // DrawPart calls reflect Show for Chest & EyeBrow, Hide for Hands.
         Assert.Contains((P.Value, VisualSlot.BodyChest, LookPartDraw.Show(ModChest)), _lookHost.PartDraws);
         Assert.Contains((P.Value, VisualSlot.BodyEyeBrow, LookPartDraw.Show(ModBrow)), _lookHost.PartDraws);
