@@ -131,9 +131,14 @@ export function layerLabel(t, catalog, field, value) {
 export const PROFILE_FIELDS = ['body', 'preset', 'voice', 'hair', 'beard', 'hairColor', 'beardColor', 'skin', 'eyeBrows', 'eyes'];
 const COLOUR_WORD = { skin: 'Skin', hair: 'Hair Colour', eyes: 'Eye Colour', eyebrows: 'Eyebrow Colour' };
 
+/** Kiln.Saves' CheckName: a profile name may not be a number or start with 0x. */
+const checkName = (name) => !!name && name === name.trim() && !/^0x/i.test(name) && !/^[+-]?[0-9]+$/.test(name);
+
 /** The name a profile gives `value` (CharacterCatalog's display names): "female", "Preset 07", "Voice 04", "Skin 03",
- *  "Hair Colour 05", "Hair: Pony Bun", "none". null: no name a server reads as this value (a villager's preset, or a
- *  style whose derived name an earlier style of its list has too: the server's Find takes the first). */
+ *  "Hair Colour 05", "Hair: Pony Bun", "none". A style whose name an earlier style of its list has too (four "Pony
+ *  Bun"s: FindStyle takes the first by name) is named by its item id in hex, "910b2b2d", which FindStyle also reads and
+ *  CheckName lets through when it is not all digits. null: no name a server reads as this value (a villager's preset,
+ *  or a repeated style whose id is all digits). */
 export function profileName(catalog, field, value) {
   if (field === 'body') return value === 0 ? 'female' : value === 1 ? 'male' : null;
   if ((field === 'hair' || field === 'beard') && value === 0) return 'none';
@@ -143,9 +148,10 @@ export function profileName(catalog, field, value) {
     case 'preset': return `Preset ${two(e.n)}`;
     case 'voice': return `Voice ${two(e.n)}`;
     case 'hair': case 'beard': {
-      if (!e.name) return null;
-      const first = catalog.listOf(field).find((x) => x.name?.toLowerCase() === e.name.toLowerCase());
-      return first === e ? e.name : null;
+      const first = e.name && catalog.listOf(field).find((x) => x.name?.toLowerCase() === e.name.toLowerCase());
+      if (first === e) return e.name;
+      const hex = hexId(e.id);
+      return checkName(hex) ? hex : null;
     }
     default: return `${COLOUR_WORD[FIELD_LIST[field]]} ${two(e.n)}`;
   }
@@ -154,9 +160,8 @@ export function profileName(catalog, field, value) {
 /** What a server makes of a profile's name (Kiln.Saves CheckName, then CharacterCatalog.Find*): the value, or null (the
  *  server refuses the profile, or this launcher's table lacks the name). */
 export function resolveProfileName(catalog, field, name) {
-  if (typeof name !== 'string') return null;
-  const key = name.trim();
-  if (!key || key !== name || /^0x/i.test(key) || /^[0-9]+$/.test(key)) return null;
+  if (typeof name !== 'string' || !checkName(name)) return null;
+  const key = name;
   if (field === 'body') return /^female$/i.test(key) ? 0 : /^male$/i.test(key) ? 1 : null;
   if ((field === 'hair' || field === 'beard') && /^none$/i.test(key)) return 0;
   const list = catalog.listOf(field);

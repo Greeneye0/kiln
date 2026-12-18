@@ -2,6 +2,8 @@
 // same bytes as crates/kiln-manage/src/saves/editor_look.rs), Kiln's look layer, the game's lists and their rules
 // (kiln/looks.js), and the names a server profile writes.
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 // @ts-ignore: shared browser codec
 import * as L from "../src/editor/shared/character-look.mjs";
 // @ts-ignore
@@ -120,28 +122,29 @@ test("profile names are the ones a server reads back to the same look", () => {
   expect(K.profileName(c, "hairColor", look().hairColor)).toMatch(/^Hair Colour \d\d$/);
   expect(K.profileName(c, "eyes", look().eyes)).toMatch(/^Eye Colour \d\d$/);
   expect(K.profileName(c, "eyeBrows", look().eyeBrows)).toMatch(/^Eyebrow Colour \d\d$/);
-  // repeated style names: only the first of each (the server's Find takes it)
+  // repeated style names (four "Pony Bun"s): the first by name, the others by their item id in hex (FindStyle takes the
+  // first of a name; it also reads an id, which CheckName lets through when it is not all digits)
   const buns = c.listOf("hair").filter((h: { name: string }) => h.name === "Hair: Pony Bun");
   expect(buns).toHaveLength(4);
   expect(K.profileName(c, "hair", buns[0].id)).toBe("Hair: Pony Bun");
-  expect(K.profileName(c, "hair", buns[1].id)).toBeNull();
+  expect(K.profileName(c, "hair", buns[1].id)).toBe(K.hexId(buns[1].id));
   const npc = c.lists.presets.find((p: { n: number }) => p.n === 0);
   expect(K.profileName(c, "preset", npc.id)).toBeNull();
-  let named = 0;
+  // every choice of the pickers has a name, and the names are the fixture's: Kiln.Saves.Tests reads the same file through
+  // the server's own codec (CheckName) and ProfileLooks (CharacterCatalog.Find*), so a name the server would not read
+  // back to the same look fails there
+  const rows: { field: string; id: string; name: string }[] = [];
   for (const field of K.PROFILE_FIELDS) {
     const list = field === "body" ? [{ id: 0 }, { id: 1 }] : field === "preset" ? c.creatorPresets : c.listOf(field);
     for (const e of list) {
       const name = K.profileName(c, field, e.id);
-      if (name == null) continue;
-      named++;
-      // what Kiln.Saves accepts (CheckName) and CharacterCatalog.Find resolves
-      expect(name).toBe(name.trim());
-      expect(name).not.toMatch(/^0x/i);
-      expect(name).not.toMatch(/^[0-9]+$/);
+      expect(name).not.toBeNull();
       expect(K.resolveProfileName(c, field, name)).toBe(e.id);
+      rows.push({ field, id: K.hexId(e.id), name });
     }
   }
-  expect(named).toBe(2 + 25 + 10 + 35 + 10 + 23 + 23 + 15 + 8 + 15);
+  expect(rows).toHaveLength(2 + 25 + 10 + 40 + 14 + 23 + 23 + 15 + 8 + 15);
+  expect(rows).toEqual(JSON.parse(readFileSync(join(import.meta.dir, "fixtures/profile-look-names.json"), "utf8")));
   // hand-written names a server also takes, and ones it refuses
   expect(K.resolveProfileName(c, "hair", "pony bun")).toBe(buns[0].id);
   expect(K.resolveProfileName(c, "preset", "preset 01")).toBe(PRESET_01);

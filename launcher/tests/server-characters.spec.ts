@@ -328,19 +328,24 @@ test("appearance: the creator's tiles write names a server reads, over a capture
   await expect(tile("preset", "Player's own")).toHaveAttribute("aria-pressed", "true");
   await expect(dialog(page).getByRole("textbox")).toHaveCount(0);
   await tile("preset", "Preset 07").click();
-  // the preset decides the rest now; a style whose name repeats is offered once (the server's Find takes the first)
+  // the preset decides the rest now; every style is offered, also each of the four "Pony Bun"s
   await expect(tile("skin", "From the preset")).toHaveAttribute("aria-pressed", "true");
-  await expect(look("hair").getByRole("button", { name: /Pony Bun/ })).toHaveCount(1);
+  await expect(look("hair").getByRole("button", { name: /Pony Bun/ })).toHaveCount(4);
   await expect(look("hair").locator(".ke-look-tile.ghost")).toHaveCount(1);
   await look("skin").getByRole("button").nth(3).click();
   if (process.env.KILN_LOOK_SHOTS) await dialog(page).screenshot({ path: `${process.env.KILN_LOOK_SHOTS}/appearance-profile.png` });
   await tile("beard", "None").click();
   await tile("hair", "08 · Mohawk Bun").click();
+  await expect(tile("hair", "08 · Mohawk Bun")).toHaveAttribute("aria-pressed", "true");
+  // a later "Pony Bun" is written by its item id (FindStyle takes the first of a name, and reads ids too)
+  await tile("hair", "05 · Pony Bun").click();
+  await expect(tile("hair", "05 · Pony Bun")).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog(page).getByText(/Names this launcher doesn't know/)).toHaveCount(0);
   await expect(upload(page)).toBeEnabled();
   await upload(page).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect.poll(() => file(page, starter)).toMatchObject({ parts: { appearance: { set: {
-    preset: "Preset 07", skin: "Skin 03", beard: "none", hair: "Hair: Mohawk Bun" } } } });
+    preset: "Preset 07", skin: "Skin 03", beard: "none", hair: "910b2b2d" } } } });
   const set = ((await file(page, starter)) as { parts: { appearance: { set: Record<string, string> } } }).parts.appearance.set;
   expect(Object.keys(set).sort()).toEqual(["beard", "hair", "preset", "skin"]);
   // a preset tile takes the other names out; "as it is" takes one name out

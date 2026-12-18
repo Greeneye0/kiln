@@ -111,8 +111,10 @@ choose a race by preset and keep the rest of what the player made. Only the game
 The launcher's server character profile editor sets these by tiles (Servers > Characters > a profile > Appearance >
 Set): a preset tile, colour swatches, hairstyle and beard tiles, body type and voice, each with an "as it is" tile that
 leaves the field to the capture, the preset or the player. It writes the names above (styles by their full name, "Hair:
-Pony Bun"). Kiln's style names repeat for five hairstyles and four beards (four "Pony Bun"s); `FindStyle` takes the
-first, so the editor offers only the first of each.
+Pony Bun"). Kiln's style names repeat for five hairstyles and four beards (four "Pony Bun"s) and `FindStyle` takes the
+first of a name, so the editor names each later one by its item id in hex without `0x` ("910b2b2d"), which `FindStyle`
+also reads: every style can be picked. (A repeated style whose id is all digits would have no name a server takes; no
+such style exists today.)
 
 ## In the launcher's save editor
 
