@@ -13,6 +13,9 @@ internal static unsafe class VisualsCaps
     public const string Sync = Visuals.SyncCapability;
     public const string Colors = Visuals.ColorsCapability;
     public const string HeldGlow = Visuals.HeldGlowCapability;
+    public const string Body = Visuals.BodyCapability;
+    public const string BodyColors = Visuals.BodyColorsCapability;
+    public const string HairColors = Visuals.HairColorsCapability;
 
     internal static readonly ServiceCapRows Rows = new(Service, Report, everySteps: 300);
 
@@ -28,6 +31,7 @@ internal static unsafe class VisualsCaps
         if (capability == Sync && VisualsRuntime.IsSyncAvailable()) return;
         if (capability == Colors && VisualsRuntime.IsColorsAvailable()) return;
         if (capability == HeldGlow && HeldGlowOn) return;
+        if (capability == Body && VisualsRuntime.IsBodyAvailable()) return;
         throw ServiceCaps.Unavailable(capability);
     }
 
@@ -43,7 +47,8 @@ internal static unsafe class VisualsCaps
         var here = VisualsNative.T != null;
         if (!here)
         {
-            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, CreatureAttachments.ListCapability,
+            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyColors, HairColors,
+                CreatureAttachments.ListCapability,
                 CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref");
         }
         else if (VisualsNative.T2 == null)

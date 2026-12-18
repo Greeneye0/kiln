@@ -177,3 +177,16 @@
 [KILNX037]static readonly Kiln.CharacterPresetRef.None -> Kiln.CharacterPresetRef
 [KILNX037]static readonly Kiln.LookItemRef.None -> Kiln.LookItemRef
 [KILNX037]static readonly Kiln.VoicePackRef.None -> Kiln.VoicePackRef
+[KILNX037]static Kiln.CharacterCatalog.Nearest(Kiln.CharacterColorKind kind, Kiln.Color color) -> Kiln.CharacterColorInfo?
+[KILNX037]const Kiln.Visuals.BodyCapability = "visuals.body" -> string!
+[KILNX037]const Kiln.Visuals.BodyColorsCapability = "visuals.body_colors" -> string!
+[KILNX037]const Kiln.Visuals.HairColorsCapability = "visuals.hair_colors" -> string!
+[KILNX037]Kiln.VisualOverride.GradientColor.get -> Kiln.CharacterColorRef
+[KILNX037]Kiln.VisualOverride.GradientColor.init -> void
+[KILNX037]static Kiln.VisualOverride.HairColor(Kiln.VisualSlot slot, Kiln.CharacterColorRef color, int priority = 0) -> Kiln.VisualOverride
+[KILNX037]Kiln.VisualSlot.Skin = 8 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.EyeBrows = 9 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.Eyes = 10 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.Hair = 11 -> Kiln.VisualSlot
+[KILNX037]Kiln.VisualSlot.Beard = 12 -> Kiln.VisualSlot
+[KILNX037]static Kiln.Visuals.BodyAvailable.get -> bool

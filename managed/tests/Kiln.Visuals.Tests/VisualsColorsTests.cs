@@ -307,8 +307,8 @@ public sealed class VisualsColorsTests : IDisposable
         Assert.False(VisualsWire.TryDecodeDelta(keepV2.AsSpan(0, keepV2.Length - 4), VisualsWire.MaxMessageBytes, out _));
         byte[] hideColors = [2, 0, 1, 0, 10, 0, 0, 0, (byte)VisualSlot.Head, (byte)VisualsNative.ModeHide, (byte)VisualsNative.FlagColors];
         Assert.False(VisualsWire.TryDecodeDelta(hideColors, VisualsWire.MaxMessageBytes, out _));
-        byte[] version3 = [3, 0, 1, 0, 10, 0, 0, 0, (byte)VisualSlot.Head, (byte)VisualsNative.ModeHide, 0];
-        Assert.False(VisualsWire.TryDecodeDelta(version3, VisualsWire.MaxMessageBytes, out _));
+        byte[] version4 = [4, 0, 1, 0, 10, 0, 0, 0, (byte)VisualSlot.Head, (byte)VisualsNative.ModeHide, 0];
+        Assert.False(VisualsWire.TryDecodeDelta(version4, VisualsWire.MaxMessageBytes, out _));
     }
 
     // ---- try-on ----

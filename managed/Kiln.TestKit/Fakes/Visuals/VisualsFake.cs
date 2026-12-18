@@ -44,7 +44,8 @@ internal sealed unsafe class VisualsFake : IKitFake
             _table = t;
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
-        FakeTables.Features([Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.ColorsCapability, Visuals.HeldGlowCapability]);
+        FakeTables.Features([Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.ColorsCapability, Visuals.HeldGlowCapability,
+            Visuals.BodyCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability]);
     }
 
     public void Start(KilnHarness harness)
@@ -77,13 +78,15 @@ internal sealed unsafe class VisualsFake : IKitFake
     public void AddCoverage(List<CoverageRow> rows) => rows.Add(new CoverageRow(
         "Visuals",
         CoverageKind.RecordingFake,
-        [VisualsNative.Service, Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.SyncCapability, Visuals.ColorsCapability, Visuals.HeldGlowCapability],
+        [VisualsNative.Service, Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.SyncCapability, Visuals.ColorsCapability,
+            Visuals.HeldGlowCapability, Visuals.BodyCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability],
         "Kiln.Visuals' own code on the kit's kiln.visuals v2 table. Models per-owner priority layering, deterministic " +
         "owner tie-breaking, client local preview precedence over normal overrides, the base layer under every other " +
         "entry, Show/Hide/Recolor/Clear/ClearAll, dye, colour and behaviour flags, Effective queries, EffectiveChanged " +
-        "events, and automatic mod-unload cleanup. Capabilities visuals.equipment, visuals.glider and visuals.colors can " +
-        "be toggled off per test. Not modelled: game binary hooks (ResolveEquipmentVisuals, ResolveSpawnEntityRequest), " +
-        "the ItemInfo colour copies, rendered 3D meshes, hide/blend masks, per-item colours (they need kiln.saves' instance " +
+        "events, and automatic mod-unload cleanup, and the body slots' rules (skin, eyebrow and eye colours; hair and beard " +
+        "items, hiding and colours). Capabilities visuals.equipment, visuals.glider, visuals.colors and visuals.body can " +
+        "be toggled off per test. Not modelled: game binary hooks (ResolveEquipmentVisuals, ResolveSpawnEntityRequest, the " +
+        "character render worker's colour and gradient taps), the ItemInfo colour copies, rendered 3D meshes, hide/blend masks, per-item colours (they need kiln.saves' instance " +
         "data and kiln.items' worn items), or remote client transport frames."));
 
     internal static void PruneRevokedLocked(KilnHarness harness, VisualsFakeState state)
@@ -133,6 +136,16 @@ internal sealed unsafe class VisualsFake : IKitFake
             if (entry->Slot == (uint)VisualSlot.Glider) return false;
             if (entry->Mode is not (VisualsNative.ModeItem or VisualsNative.ModeKeep)) return false;
         }
+        if (VisualsNative.IsBodyColorSlot(entry->Slot))
+        {
+            if (entry->Mode is not (VisualsNative.ModeKeep or VisualsNative.ModeNone)) return false;
+            const uint itemFlags = VisualsNative.FlagApplyWhenEmpty | VisualsNative.FlagOverrideDye | VisualsNative.FlagClearDye |
+                                   VisualsNative.FlagPreserveAnimSets;
+            if ((entry->Flags & itemFlags) != 0) return false;
+        }
+        if (VisualsNative.IsBodyStyleSlot(entry->Slot) &&
+            (entry->Flags & (VisualsNative.FlagPreserveAnimSets | VisualsNative.FlagOverrideDye | VisualsNative.FlagClearDye)) != 0)
+            return false;
         return true;
     }
 

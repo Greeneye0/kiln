@@ -275,6 +275,38 @@ public static class CharacterCatalog
         Find(kind == CharacterColorKind.Unknown ? AllColors : Load().Colors(kind), name, static c => c.DisplayName,
             c => kind == CharacterColorKind.Unknown ? 0 : c.Number, static c => c.Id.Value);
 
+    /// <summary>The colour of a creator's list whose swatch (<see cref="CharacterColorInfo.Swatch"/>) is closest to
+    /// <paramref name="color"/> (alpha ignored; ties go to the earlier one). Hair colours without a gradient are skipped
+    /// (the game cannot draw them). Kiln draws a free hair or beard colour (<see cref="VisualSlot.Hair"/>) with this one's
+    /// gradient. Null when the list is empty.</summary>
+    /// <param name="kind">The list (<see cref="CharacterColorKind.Unknown"/>: every colour).</param>
+    /// <param name="color">The colour asked for.</param>
+    public static CharacterColorInfo? Nearest(CharacterColorKind kind, Color color)
+    {
+        var list = kind == CharacterColorKind.Unknown ? AllColors : Load().Colors(kind);
+        CharacterColorInfo? best = null;
+        var bestDistance = long.MaxValue;
+        foreach (var c in list)
+        {
+            if (kind == CharacterColorKind.Hair && c.Gradient == Guid.Empty) continue;
+            var d = ColorDistance(c.Swatch, color);
+            if (d < bestDistance)
+            {
+                best = c;
+                bestDistance = d;
+            }
+        }
+        return best;
+    }
+
+    // "Redmean" weighted RGB distance (squared, x512): cheap and closer to what the eye sees than plain RGB.
+    internal static long ColorDistance(Color a, Color b)
+    {
+        long rm = (a.R + b.R) / 2;
+        long dr = a.R - b.R, dg = a.G - b.G, db = a.B - b.B;
+        return ((512 + rm) * dr * dr) + (1024 * dg * dg) + ((767 - rm) * db * db);
+    }
+
     /// <summary>A voice by name ("Voice 04", any case), number or id in hex. Null when nothing matches.</summary>
     /// <param name="name">The name, number or id.</param>
     public static VoicePackInfo? FindVoice(string name) => Find(Voices, name, static v => v.DisplayName, static v => v.Number, static v => v.Id.Value);

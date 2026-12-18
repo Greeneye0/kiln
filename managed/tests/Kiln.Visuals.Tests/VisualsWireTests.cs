@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Binary wire codec and hardening tests for the internal kiln:visuals v1 protocol.
+// Binary wire codec and hardening tests for the internal kiln:visuals v1 protocol (format 3, body slots: VisualsBodySlotsTests).
 using System.Buffers.Binary;
 using Kiln;
 using Xunit;
@@ -131,10 +131,10 @@ public sealed class VisualsWireTests
         Assert.False(VisualsWire.TryDecodeDelta([1, 0, 1], VisualsWire.MaxMessageBytes, out _));
         Assert.False(VisualsWire.TryDecodeClearEntity([1, 0, 1], VisualsWire.MaxMessageBytes, out _));
 
-        // Bad format version (1 is kiln:visuals', 2 kiln:visuals2's)
-        Assert.False(VisualsWire.TryDecodeSnapshot([3, 1, 0, 0], VisualsWire.MaxMessageBytes, out _, out _));
-        Assert.False(VisualsWire.TryDecodeDelta([3, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0], VisualsWire.MaxMessageBytes, out _));
-        Assert.False(VisualsWire.TryDecodeClearEntity([3, 0, 1, 0, 1, 0, 0, 0], VisualsWire.MaxMessageBytes, out _));
+        // Bad format version (1 is kiln:visuals', 2 kiln:visuals2's, 3 kiln:visuals3's)
+        Assert.False(VisualsWire.TryDecodeSnapshot([4, 1, 0, 0], VisualsWire.MaxMessageBytes, out _, out _));
+        Assert.False(VisualsWire.TryDecodeDelta([4, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0], VisualsWire.MaxMessageBytes, out _));
+        Assert.False(VisualsWire.TryDecodeClearEntity([4, 0, 1, 0, 1, 0, 0, 0], VisualsWire.MaxMessageBytes, out _));
         Assert.False(VisualsWire.TryDecodeSnapshot([0, 1, 0, 0], VisualsWire.MaxMessageBytes, out _, out _));
 
         // Bad snapshot flags / reserved byte

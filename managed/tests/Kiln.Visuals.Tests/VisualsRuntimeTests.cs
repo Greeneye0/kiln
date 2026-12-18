@@ -46,23 +46,37 @@ public sealed class VisualsRuntimeTests : IDisposable
         public List<(ushort MessageId, byte[] Body)> BroadcastMessages { get; } = [];
         /// <summary>Format 2 frames (kiln:visuals2 peers).</summary>
         public List<(ushort MessageId, byte[] Body)> BroadcastMessagesV2 { get; } = [];
+        /// <summary>Format 3 frames (kiln:visuals3 peers: body slots).</summary>
+        public List<(ushort MessageId, byte[] Body)> BroadcastMessagesV3 { get; } = [];
         public Dictionary<object, byte> PeerVersions { get; } = new();
         public bool V1Peers { get; set; } = true;
         public bool V2Peers { get; set; } = true;
+        public bool V3Peers { get; set; }
+        public bool BodyAvailable { get; set; } = true;
         public List<string> Logs { get; } = [];
 
         public int EntryCount => _entries.Count;
         public bool WorldExists(EntityId entity) => AliveEntities.Contains(entity.Value);
         public ulong CreateSyncOwner() => _nextSyncOwner++;
         public byte PeerWireVersion(object peer) => PeerVersions.TryGetValue(peer, out var v) ? v : VisualsWire.FormatVersion;
-        public bool HasReadyPeers(byte wireVersion) => wireVersion == VisualsWire.FormatVersionV2 ? V2Peers : V1Peers;
+        public bool HasReadyPeers(byte wireVersion) => wireVersion switch
+        {
+            VisualsWire.FormatVersionV3 => V3Peers,
+            VisualsWire.FormatVersionV2 => V2Peers,
+            _ => V1Peers,
+        };
         public void SendToPeer(object peer, byte wireVersion, ushort messageId, ReadOnlySpan<byte> body)
         {
             PeerMessages.Add((peer, messageId, body.ToArray()));
             PeerMessageVersions.Add(wireVersion);
         }
         public void BroadcastToReadyNonHostPeers(byte wireVersion, ushort messageId, ReadOnlySpan<byte> body) =>
-            (wireVersion == VisualsWire.FormatVersionV2 ? BroadcastMessagesV2 : BroadcastMessages).Add((messageId, body.ToArray()));
+            (wireVersion switch
+            {
+                VisualsWire.FormatVersionV3 => BroadcastMessagesV3,
+                VisualsWire.FormatVersionV2 => BroadcastMessagesV2,
+                _ => BroadcastMessages,
+            }).Add((messageId, body.ToArray()));
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
 
         private static bool WinsOver(ulong ownerA, in VisualsNative.OverrideEntry a, ulong ownerB, in VisualsNative.OverrideEntry b)

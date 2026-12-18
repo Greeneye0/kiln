@@ -51,7 +51,8 @@ public sealed unsafe class VisualsAbiTests
 
         Assert.Equal("kiln.visuals", VisualsNative.Service);
         Assert.Equal(1u, VisualsNative.Version);  // the minimum managed asks for: v1 cores still serve everything but colours
-        Assert.Equal(8, VisualsNative.SlotCount);
+        Assert.Equal(13, VisualsNative.SlotCount);
+        Assert.Equal(8, VisualsNative.LegacySlotCount);
 
         static int EnumVal(string text, string name)
         {
@@ -68,6 +69,11 @@ public sealed unsafe class VisualsAbiTests
         Assert.Equal((int)VisualSlot.Shield, EnumVal(header, "KILN_VISUAL_SHIELD"));
         Assert.Equal((int)VisualSlot.MainHand, EnumVal(header, "KILN_VISUAL_MAIN_HAND"));
         Assert.Equal((int)VisualSlot.Glider, EnumVal(header, "KILN_VISUAL_GLIDER"));
+        Assert.Equal((int)VisualSlot.Skin, EnumVal(header, "KILN_VISUAL_SKIN"));
+        Assert.Equal((int)VisualSlot.EyeBrows, EnumVal(header, "KILN_VISUAL_EYEBROWS"));
+        Assert.Equal((int)VisualSlot.Eyes, EnumVal(header, "KILN_VISUAL_EYES"));
+        Assert.Equal((int)VisualSlot.Hair, EnumVal(header, "KILN_VISUAL_HAIR"));
+        Assert.Equal((int)VisualSlot.Beard, EnumVal(header, "KILN_VISUAL_BEARD"));
         Assert.Equal(VisualsNative.SlotCount, EnumVal(header, "KILN_VISUAL_SLOT_COUNT"));
 
         Assert.Equal((int)VisualsNative.ModeNone, EnumVal(header, "KILN_VISUAL_NONE"));

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Public value types for Kiln.Visuals: visual slots, override flags, tint colours, and the immutable VisualOverride record
 // struct.
+using System.Diagnostics.CodeAnalysis;
+
 namespace Kiln;
 
-/// <summary>Equipment or glider slot targeted by a visual override (<see cref="Visuals"/>). Since 0.2.0-dev.32.30.</summary>
+/// <summary>Equipment, glider or body slot targeted by a visual override (<see cref="Visuals"/>). Since 0.2.0-dev.32.30;
+/// the body slots (<see cref="Skin"/> to <see cref="Beard"/>) since 0.2.0-dev.33 (experimental).</summary>
 public enum VisualSlot
 {
     /// <summary>Head armour slot (<c>Armour_Head</c>).</summary>
@@ -29,6 +32,33 @@ public enum VisualSlot
 
     /// <summary>Glider visual spawned when gliding (mapped natively to the glider equipment slot).</summary>
     Glider = 7, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal (kiln_visuals.h)
+
+    /// <summary>The character's skin colour: <see cref="VisualOverride.Recolor"/> with the colour in
+    /// <see cref="VisualColors.Color0"/> (no item, not hidden). Every body part the game draws takes it, as it takes the
+    /// character's own skin colour. Kiln clients draw it in the world (<see cref="Visuals.BodyColorsCapability"/>); the
+    /// character's saved look does not change. Since 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    Skin = 8, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal (kiln_visuals.h)
+
+    /// <summary>The eyebrow colour, as <see cref="Skin"/>. Since 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    EyeBrows = 9, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The eye colour, as <see cref="Skin"/>. Since 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    Eyes = 10, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The hairstyle: <see cref="VisualOverride.Show"/> with a hairstyle item (a
+    /// <see cref="LookItemRef"/>, or a mod's hair block's item), <see cref="VisualOverride.Hide"/> for none, or
+    /// <see cref="VisualOverride.Recolor"/> for the hair colour (<see cref="VisualColors.Color0"/>; Kiln draws it with the
+    /// game's hair colour closest to it). Items and hiding need <see cref="Visuals.BodyCapability"/>, colours
+    /// <see cref="Visuals.HairColorsCapability"/> on the client. No dye. Since 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    Hair = 11, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The beard, as <see cref="Hair"/>. Since 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    Beard = 12, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
 }
 
 /// <summary>Behaviour modifiers for a <see cref="VisualOverride"/>. Since 0.2.0-dev.32.30.</summary>
@@ -86,6 +116,33 @@ public readonly record struct VisualOverride(
     /// world; players without Kiln, the game's equipment screen and <c>UiCharacterPreview</c> show the slot's dye
     /// (<see cref="Dye"/>, else the worn one). Since 0.2.0-dev.32.35.</summary>
     public VisualColors? Colors { get; init; }
+
+    /// <summary>For <see cref="VisualSlot.Hair"/> and <see cref="VisualSlot.Beard"/> with <see cref="Colors"/>: the game's
+    /// hair colour whose gradient draws the hair (a <see cref="CharacterCatalog.HairColors"/> entry).
+    /// <see cref="CharacterColorRef.None"/> (the default) takes the one closest to <see cref="VisualColors.Color0"/>
+    /// (<see cref="CharacterCatalog.Nearest"/>). Ignored on other slots. Since 0.2.0-dev.33 (experimental).</summary>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    public CharacterColorRef GradientColor { get; init; }
+
+    /// <summary>Creates a hair or beard colour override with one of the game's hair colours: drawn with its gradient, as the
+    /// barber draws it. Since 0.2.0-dev.33 (experimental).</summary>
+    /// <param name="slot"><see cref="VisualSlot.Hair"/> or <see cref="VisualSlot.Beard"/>.</param>
+    /// <param name="color">A hair colour (<see cref="CharacterCatalog.HairColors"/>).</param>
+    /// <param name="priority">Layer priority across mods; higher wins (default 0).</param>
+    /// <returns>A <see cref="VisualOverride"/> that recolours the hair or beard.</returns>
+    [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="slot"/> is not <see cref="VisualSlot.Hair"/> or
+    /// <see cref="VisualSlot.Beard"/>.</exception>
+    public static VisualOverride HairColor(VisualSlot slot, CharacterColorRef color, int priority = 0)
+    {
+        if (slot is not (VisualSlot.Hair or VisualSlot.Beard))
+            throw new ArgumentOutOfRangeException(nameof(slot), slot, "HairColor takes VisualSlot.Hair or VisualSlot.Beard");
+        return new(slot, null, false, null, VisualOverrideFlags.None, priority)
+        {
+            Colors = VisualColors.All(CharacterCatalog.Color(color)?.Swatch ?? default),
+            GradientColor = color,
+        };
+    }
 
     /// <summary>Creates an override that keeps whatever the entity wears in <paramref name="slot"/> and draws it with
     /// <paramref name="colors"/> instead of its dye's colours. An empty slot stays empty. Since 0.2.0-dev.32.35.</summary>
