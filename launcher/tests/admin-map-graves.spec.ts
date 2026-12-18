@@ -40,7 +40,7 @@ async function clearAll(page: Page, count: number) {
     await section(page).getByRole("button", { name: "Clear graves", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Clear the graves?", exact: true });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText(`This removes ${count} graves from this server's map. You can't undo this. Waypoints and the rest of the history stay, and new deaths still show.`);
+    await expect(dialog).toContainText(`This removes ${count} graves from this server's map. Tombstones in the game are not touched. You can't undo this. Waypoints and the rest of the history stay, and new deaths still show.`);
     return dialog;
   };
   let dialog = await ask();

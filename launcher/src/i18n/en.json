@@ -1001,8 +1001,8 @@
       "clearGraves": "Clear graves",
       "clearGravesTitle": "Clear the graves?",
       "clearGravesBody": {
-        "one": "This removes {count} grave from this server's map. You can't undo this. Waypoints and the rest of the history stay, and new deaths still show.",
-        "other": "This removes {count} graves from this server's map. You can't undo this. Waypoints and the rest of the history stay, and new deaths still show."
+        "one": "This removes {count} grave from this server's map. Tombstones in the game are not touched. You can't undo this. Waypoints and the rest of the history stay, and new deaths still show.",
+        "other": "This removes {count} graves from this server's map. Tombstones in the game are not touched. You can't undo this. Waypoints and the rest of the history stay, and new deaths still show."
       },
       "gravesCleared": "Graves cleared",
       "gravesClearedNone": "No new graves since they were cleared.",

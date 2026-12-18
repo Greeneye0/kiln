@@ -1189,10 +1189,10 @@
       "clearGraves": "Wyczyść groby",
       "clearGravesTitle": "Wyczyścić groby?",
       "clearGravesBody": {
-        "one": "To usunie {count} grób z mapy tego serwera. Nie da się tego cofnąć. Punkty trasy i reszta historii zostają, a nowe śmierci nadal będą widoczne.",
-        "few": "To usunie {count} groby z mapy tego serwera. Nie da się tego cofnąć. Punkty trasy i reszta historii zostają, a nowe śmierci nadal będą widoczne.",
-        "many": "To usunie {count} grobów z mapy tego serwera. Nie da się tego cofnąć. Punkty trasy i reszta historii zostają, a nowe śmierci nadal będą widoczne.",
-        "other": "To usunie {count} grobu z mapy tego serwera. Nie da się tego cofnąć. Punkty trasy i reszta historii zostają, a nowe śmierci nadal będą widoczne."
+        "one": "To usunie {count} grób z mapy tego serwera. Nagrobki w grze pozostają nietknięte. Nie da się tego cofnąć. Punkty trasy i reszta historii zostają, a nowe śmierci nadal będą widoczne.",
+        "few": "To usunie {count} groby z mapy tego serwera. Nagrobki w grze pozostają nietknięte. Nie da się tego cofnąć. Punkty trasy i reszta historii zostają, a nowe śmierci nadal będą widoczne.",
+        "many": "To usunie {count} grobów z mapy tego serwera. Nagrobki w grze pozostają nietknięte. Nie da się tego cofnąć. Punkty trasy i reszta historii zostają, a nowe śmierci nadal będą widoczne.",
+        "other": "To usunie {count} grobu z mapy tego serwera. Nagrobki w grze pozostają nietknięte. Nie da się tego cofnąć. Punkty trasy i reszta historii zostają, a nowe śmierci nadal będą widoczne."
       },
       "gravesCleared": "Groby wyczyszczone",
       "gravesClearedNone": "Brak nowych grobów od wyczyszczenia.",

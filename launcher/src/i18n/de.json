@@ -846,8 +846,8 @@
       "clearGraves": "Gräber entfernen",
       "clearGravesTitle": "Gräber entfernen?",
       "clearGravesBody": {
-        "one": "Das entfernt {count} Grab von der Karte dieses Servers. Das lässt sich nicht rückgängig machen. Wegpunkte und der übrige Verlauf bleiben, und neue Tode werden weiter angezeigt.",
-        "other": "Das entfernt {count} Gräber von der Karte dieses Servers. Das lässt sich nicht rückgängig machen. Wegpunkte und der übrige Verlauf bleiben, und neue Tode werden weiter angezeigt."
+        "one": "Das entfernt {count} Grab von der Karte dieses Servers. Grabsteine im Spiel bleiben unberührt. Das lässt sich nicht rückgängig machen. Wegpunkte und der übrige Verlauf bleiben, und neue Tode werden weiter angezeigt.",
+        "other": "Das entfernt {count} Gräber von der Karte dieses Servers. Grabsteine im Spiel bleiben unberührt. Das lässt sich nicht rückgängig machen. Wegpunkte und der übrige Verlauf bleiben, und neue Tode werden weiter angezeigt."
       },
       "gravesCleared": "Gräber entfernt",
       "gravesClearedNone": "Keine neuen Gräber, seit sie entfernt wurden.",

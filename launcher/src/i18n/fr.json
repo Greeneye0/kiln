@@ -846,8 +846,8 @@
       "clearGraves": "Effacer les tombes",
       "clearGravesTitle": "Effacer les tombes ?",
       "clearGravesBody": {
-        "one": "Cela retire {count} tombe de la carte de ce serveur. Impossible d’annuler. Les balises et le reste de l’historique restent, et les nouvelles morts s’affichent toujours.",
-        "other": "Cela retire {count} tombes de la carte de ce serveur. Impossible d’annuler. Les balises et le reste de l’historique restent, et les nouvelles morts s’affichent toujours."
+        "one": "Cela retire {count} tombe de la carte de ce serveur. Les tombes dans le jeu et leur contenu ne sont pas touchés. Impossible d’annuler. Les balises et le reste de l’historique restent, et les nouvelles morts s’affichent toujours.",
+        "other": "Cela retire {count} tombes de la carte de ce serveur. Les tombes dans le jeu et leur contenu ne sont pas touchés. Impossible d’annuler. Les balises et le reste de l’historique restent, et les nouvelles morts s’affichent toujours."
       },
       "gravesCleared": "Tombes effacées",
       "gravesClearedNone": "Aucune nouvelle tombe depuis qu’elles ont été effacées.",

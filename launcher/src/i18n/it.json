@@ -1023,8 +1023,8 @@
       "clearGraves": "Cancella le tombe",
       "clearGravesTitle": "Cancellare le tombe?",
       "clearGravesBody": {
-        "one": "Rimuove {count} tomba dalla mappa di questo server. Non si può annullare. I waypoint e il resto della cronologia restano, e le nuove morti continuano a comparire.",
-        "other": "Rimuove {count} tombe dalla mappa di questo server. Non si può annullare. I waypoint e il resto della cronologia restano, e le nuove morti continuano a comparire."
+        "one": "Rimuove {count} tomba dalla mappa di questo server. Le lapidi nel gioco non vengono toccate. Non si può annullare. I waypoint e il resto della cronologia restano, e le nuove morti continuano a comparire.",
+        "other": "Rimuove {count} tombe dalla mappa di questo server. Le lapidi nel gioco non vengono toccate. Non si può annullare. I waypoint e il resto della cronologia restano, e le nuove morti continuano a comparire."
       },
       "gravesCleared": "Tombe cancellate",
       "gravesClearedNone": "Nessuna nuova tomba da quando sono state cancellate.",

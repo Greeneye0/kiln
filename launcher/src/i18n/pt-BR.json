@@ -846,8 +846,8 @@
       "clearGraves": "Limpar túmulos",
       "clearGravesTitle": "Limpar os túmulos?",
       "clearGravesBody": {
-        "one": "Isso remove {count} túmulo do mapa deste servidor. Não dá para desfazer. Os pontos de referência e o resto do histórico ficam, e novas mortes continuam aparecendo.",
-        "other": "Isso remove {count} túmulos do mapa deste servidor. Não dá para desfazer. Os pontos de referência e o resto do histórico ficam, e novas mortes continuam aparecendo."
+        "one": "Isso remove {count} túmulo do mapa deste servidor. As lápides no jogo não são afetadas. Não dá para desfazer. Os pontos de referência e o resto do histórico ficam, e novas mortes continuam aparecendo.",
+        "other": "Isso remove {count} túmulos do mapa deste servidor. As lápides no jogo não são afetadas. Não dá para desfazer. Os pontos de referência e o resto do histórico ficam, e novas mortes continuam aparecendo."
       },
       "gravesCleared": "Túmulos limpos",
       "gravesClearedNone": "Nenhum túmulo novo desde a limpeza.",
