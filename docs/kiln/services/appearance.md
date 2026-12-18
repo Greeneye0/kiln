@@ -136,8 +136,11 @@ What part 1 does **not** change, by design (part 2 plugs into the same fields, n
 - The game's transform, colliders and hit volumes, step height, the camera and eye height: a 2x character still walks
   through a 1x door and is hit where a 1x one is. Server rules see the game's size.
 - Players without Kiln, and a Kiln client whose kiln.visuals is older than this one: the game's size (the client logs it).
-- Mounted riders and creatures: only what has a look is shaped (players; a villager through its look).
-- The inventory and creator previews: they draw at the game's size (body tints and mod styles do show there, below).
+- Mounted riders and creatures: only what has a look is shaped (players; a villager through its look). A rider that a
+  mount carries by `EntityAttachment` takes the mount's whole transform on the client, so it may draw at the mount's
+  size while carried (not seen in a client).
+- Previews draw at the game's size. The equipment screen's paper doll and `Ui.CreateCharacterPreview` do show body tints
+  and mod styles ([Not yet](#not-yet)); the creator's and the character select screen's previews show the saved look.
 - Animation: the same clips play on the scaled body; feet may slide a little at large factors.
 
 `CharacterBody.DrawnCapability` (`visuals.body_scale`) and `CharacterBody.LabelsCapability` (`visuals.body_labels`) are
