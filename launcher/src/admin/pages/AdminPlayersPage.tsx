@@ -12,7 +12,7 @@ import { ItemPicker, RarityChoice } from "../pick/ItemPicker";
 import { Name, itemLabel, useGameNames } from "../pick/names";
 import { OfflineNote } from "../ConnectionBar";
 import { hostHasFeature, useHostOp } from "../catalog";
-import { knownPlayers, saveWaypoint, useHistory } from "../history";
+import { knownPlayers, saveWaypoint, shownGraves, useHistory } from "../history";
 import { activityOf, seenRows } from "../sessions";
 import type { GiveResult, HealthResult, InventoryResult, ItemHit, PermissionsModel } from "../types";
 import {
@@ -155,11 +155,13 @@ function TeleportRow({ p, players }: { p: AdminPlayer; players: AdminPlayer[] })
   const tpp = useAdminCall("teleport_to_player");
   const has = useHasOp("teleport");
   const others = players.filter((q) => q.entity !== p.entity);
+  // the graves since the map's last "Clear graves" (shown or not on the map: its Graves layer only hides them there)
+  const graves = shownGraves(hist);
   const options = [
     { value: "", label: t("admin.players.teleportTo") },
     ...others.map((q) => ({ value: `player:${q.entity}`, label: t("admin.players.tpPlayer", { name: playerName(q) }) })),
     ...hist.waypoints.map((w) => ({ value: `waypoint:${w.name}`, label: t("admin.players.tpWaypoint", { name: w.name }) })),
-    ...hist.graves.slice(-15).reverse().map((g) => ({ value: `grave:${g.key}`, label: t("admin.players.tpGrave", { name: g.name ?? t("admin.common.someone"), ago: agoS(g.at) }) })),
+    ...graves.slice(-15).reverse().map((g) => ({ value: `grave:${g.key}`, label: t("admin.players.tpGrave", { name: g.name ?? t("admin.common.someone"), ago: agoS(g.at) }) })),
     { value: "coords", label: t("admin.players.tpCoords") },
   ];
   const go = () => {
@@ -176,7 +178,7 @@ function TeleportRow({ p, players }: { p: AdminPlayer; players: AdminPlayer[] })
       pos = r.pos;
     } else if (target.startsWith("waypoint:")) pos = hist.waypoints.find((w) => w.name === target.slice(9))?.pos ?? null;
     else if (target.startsWith("grave:")) {
-      const g = hist.graves.find((x) => x.key === target.slice(6));
+      const g = graves.find((x) => x.key === target.slice(6));
       pos = g ? { ...g.pos, y: g.pos.y + 1 } : null;
     }
     if (!pos) return toastError({ message: t("admin.players.unknownTarget") });

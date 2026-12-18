@@ -1,7 +1,7 @@
 // The admin map's Leaflet side, built on the Enshrouded Interactive Map by Nicolas Ferreira (MIT;
 // licenses/Enshrouded-Interactive-Map-LICENSE.txt): the base tiles and the WebGL relief, marker
 // categories and place names, the item/creature finder, and the live overlays (players gliding between pushes,
-// waypoints, graves, protection zones (circles, boxes as boxes) and a zone's draft (a sphere with its radius handle, or
+// waypoints, graves (a layer of their own, which the page can switch off), protection zones (circles, boxes as boxes) and a zone's draft (a sphere with its radius handle, or
 // a box with a handle on each side and corner, and one to move it), Flame Altars and their build zones,
 // enemies near players, a route line). The React page (AdminMapPage) owns the
 // side panel and the menus; the engine calls back with what was clicked.
@@ -311,6 +311,7 @@ export class MapEngine {
   private boxDragging: Grip | null = null;
   private boxAnim = 0;
   private worldLayer: L.LayerGroup;
+  private graveLayer: L.LayerGroup;
   private players = new Map<number, PlayerMk>();
   private raf = 0;
   private routeLine: L.Polyline | null = null;
@@ -358,6 +359,7 @@ export class MapEngine {
     this.altarLayer = L.layerGroup().addTo(map);
     this.zoneLayer = L.layerGroup().addTo(map);
     this.draftLayer = L.layerGroup().addTo(map);
+    this.graveLayer = L.layerGroup().addTo(map);
     this.worldLayer = L.layerGroup().addTo(map);
     this.live = L.layerGroup().addTo(map);
     this.enemyLayer = L.layerGroup().addTo(map);
@@ -779,7 +781,8 @@ export class MapEngine {
     }
   }
 
-  setWorld(waypoints: { name: string; pos: AdminPos }[], graves: { key: string; name: string | null; pos: AdminPos; at: number }[]) {
+  /** The admin's waypoints (the launcher's history of the server). */
+  setWaypoints(waypoints: { name: string; pos: AdminPos }[]) {
     this.worldLayer.clearLayers();
     for (const w of waypoints) {
       const mk = L.marker(this.toLL(w.pos.x, w.pos.z), {
@@ -790,11 +793,16 @@ export class MapEngine {
       mk.on("click", open);
       mk.on("contextmenu", open);
     }
+  }
+
+  /** The Graves layer: a grave where a player died (the page passes none while the layer is off, or after a clear). */
+  setGraves(graves: { key: string; name: string | null; pos: AdminPos; at: number }[]) {
+    this.graveLayer.clearLayers();
     for (const g of graves) {
       const mk = L.marker(this.toLL(g.pos.x, g.pos.z), {
         pane: "live", zIndexOffset: 7000, keyboard: false,
         icon: L.divIcon({ className: "ka-grave", iconSize: [22, 22], iconAnchor: [11, 11], html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21V9a5 5 0 0 1 10 0v12z" /><path d="M12 9v6M9.5 11.5h5" /></svg>' }),
-      }).bindTooltip(() => tip(g.name != null ? tr("admin.map.graveOf", { name: g.name }) : tr("admin.map.graveSomeone"), "", `<em>${esc(posTxt(g.pos))}</em>`), { direction: "top", offset: [0, -10], className: "ka-tip" }).addTo(this.worldLayer);
+      }).bindTooltip(() => tip(g.name != null ? tr("admin.map.graveOf", { name: g.name }) : tr("admin.map.graveSomeone"), "", `<em>${esc(posTxt(g.pos))}</em>`), { direction: "top", offset: [0, -10], className: "ka-tip" }).addTo(this.graveLayer);
       const open = (e: L.LeafletMouseEvent) => { this.stop(e); this.cb.menu({ kind: "grave", ...g }, this.point(e)); };
       mk.on("click", open);
       mk.on("contextmenu", open);

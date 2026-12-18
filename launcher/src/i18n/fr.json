@@ -842,6 +842,15 @@
       "graves": "Tombes",
       "aPlayer": "Un joueur",
       "noDeaths": "Aucune mort enregistrée.",
+      "showGraves": "Afficher les tombes sur la carte",
+      "clearGraves": "Effacer les tombes",
+      "clearGravesTitle": "Effacer les tombes ?",
+      "clearGravesBody": {
+        "one": "Cela retire {count} tombe de la carte de ce serveur. Impossible d’annuler. Les balises et le reste de l’historique restent, et les nouvelles morts s’affichent toujours.",
+        "other": "Cela retire {count} tombes de la carte de ce serveur. Impossible d’annuler. Les balises et le reste de l’historique restent, et les nouvelles morts s’affichent toujours."
+      },
+      "gravesCleared": "Tombes effacées",
+      "gravesClearedNone": "Aucune nouvelle tombe depuis qu’elles ont été effacées.",
       "livingEnemies": "Ennemis vivants",
       "off": "désactivé",
       "showEnemies": "Afficher les ennemis à moins de 80 m de chaque joueur (interroge le serveur toutes les 5 s)",

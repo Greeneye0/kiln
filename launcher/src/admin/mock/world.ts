@@ -78,6 +78,9 @@ export class MockWorld {
   }
   nextEntity = 90000;
   combatDeaths: Any[];
+  /** Kiln.Admin's health-polling deaths (state.deaths, its last 50): the map's graves. None unless a test adds them
+   *  (the admin map's Graves layer, tests/admin-map-graves.spec.ts). */
+  graveDeaths: { entity: number; pos: { x: number; y: number; z: number }; clock: number }[] = [];
   log: string[] = [];
   /** the data topics this server offers besides state and log (installStats: "tally") */
   topics: string[] = [];
@@ -151,7 +154,7 @@ export class MockWorld {
   }
 
   state(): AdminState {
-    const st: AdminState = { clock: +(this.step / 24.5).toFixed(2), kiln: this.kiln, ready: true, players: this.playerList(), deaths: [], spawned: this.spawnedCount };
+    const st: AdminState = { clock: +(this.step / 24.5).toFixed(2), kiln: this.kiln, ready: true, players: this.playerList(), deaths: clone(this.graveDeaths.slice(-50)), spawned: this.spawnedCount };
     if (this.combatDeaths.length) st.combatDeaths = clone(this.combatDeaths.slice(-50));
     st.mods = {
       loaded: this.mods.filter((m) => m.state === "Loaded").length,
