@@ -27,6 +27,15 @@ internal interface IServerCharacterLooks
 
     // The 38 creator bytes: current (38 bytes) with the named preset, then each named part, applied.
     byte[] Apply(AppearanceNames names, byte[] current);
+
+    // The same for a character: the bytes keep the game's own looks, and a mod's look named (a preset, colour or hairstyle
+    // block) goes into Kiln's look overlay, which `overlay` writes into the character's carried data once that is in place
+    // (after the profile's mod data). Null: nothing to write.
+    byte[] Apply(CharacterKey key, AppearanceNames names, byte[] current, out Action? overlay)
+    {
+        overlay = null;
+        return Apply(names, current);
+    }
 }
 
 // A typed appearance: names from the look catalog; null leaves that part as it is.
@@ -112,9 +121,13 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
     }
 
     // Names apply over the data, or over the character's own appearance (what keep would keep) when there is no data.
-    private byte[] AppearanceOf(AppearanceValue value, byte[] original) => value.Names() is { } names
-        ? LookCatalog.Apply(names, value.Data ?? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance)
-        : value.Data ?? throw new InvalidDataException("Appearance needs data or at least one name.");
+    private byte[] AppearanceOf(CharacterKey key, AppearanceValue value, byte[] original, out Action? overlay)
+    {
+        overlay = null;
+        return value.Names() is { } names
+            ? LookCatalog.Apply(key, names, value.Data ?? ServerCharacterWire.Read(original, p => p == CharacterPart.Appearance).Appearance, out overlay)
+            : value.Data ?? throw new InvalidDataException("Appearance needs data or at least one name.");
+    }
 
     private static long Hunger(BuffValue value) => long.Parse(value.Hunger, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
 
@@ -215,7 +228,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         }
         catch (Exception e) { return new(null, rules.Keys.Select(part => Error(part, e)).ToList()); }
 
-        Action? commit = null;
+        Action? commit = null, lookOverlay = null;
         uint? scene = null;
         ItemNames? items = null;
         foreach (var (part, rule) in rules)
@@ -244,7 +257,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
                         target.Equipment = set ? EquipmentOf(Read<EquipmentValue>(rule), items ??= new(Catalog())) : input.Equipment;
                         break;
                     case CharacterPart.Appearance:
-                        target.Appearance = set ? AppearanceOf(Read<AppearanceValue>(rule), original) : input.Appearance;
+                        target.Appearance = set ? AppearanceOf(key, Read<AppearanceValue>(rule), original, out lookOverlay) : input.Appearance;
                         break;
                     case CharacterPart.Buffs:
                         if (set)
@@ -301,7 +314,7 @@ internal sealed partial class ServerCharacterCodec : IServerCharacterCodec
         }
         return results.Values.Any(r => r.Status != CharacterPartStatus.Applied)
             ? new(null, [.. results.Values])
-            : new(target.Write(), [.. results.Values], commit, scene);
+            : new(target.Write(), [.. results.Values], commit, scene, lookOverlay);
     }
 
     // The dedicated server may select a spawn before the client is asked for the character body.
