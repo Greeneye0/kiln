@@ -622,6 +622,32 @@ test.describe("notices", () => {
     await expect(notice).not.toContainText("an old error");
   });
 
+  // (0.2.0-dev.33.12, HTR O1) the Deck's Close all: from three lasting notices on (the one on screen too), Y closes
+  // every one of them as OK would (each counts as seen), never their buttons; the bar's short toasts are not among them
+  test("three lasting notices: Y closes all of them; two have no Close all", async ({ page }) => {
+    await openDeck(page);
+    const push = (from: number, n: number) => page.evaluate(async ([from, n]) => {
+      const { toast } = await import("/src/ui/Toast.tsx");
+      const w = window as unknown as { __closed?: number[]; __undo?: number };
+      w.__closed ??= [];
+      w.__undo ??= 0;
+      for (let i = from; i < from + n; i++)
+        toast.info(`Kept folder ${i}`, `mods/Mod-${i}: may still run`, { ms: 0, onClosed: () => w.__closed!.push(i), actions: [{ label: "Undo", onClick: () => { w.__undo!++; } }] });
+    }, [from, n] as const);
+    const notice = page.locator('[data-deck-dialog="notice"]');
+    await push(0, 2);
+    await expect(notice).toContainText("Kept folder 0");
+    await expect(notice.getByRole("button", { name: /Close all/ })).toHaveCount(0);
+    await push(2, 1);
+    await expect(notice.getByRole("button", { name: "Close all (3)" })).toBeVisible();
+    await page.evaluate(async () => { (await import("/src/ui/Toast.tsx")).toast.ok("Saved a thing"); });
+    await pad(page, "y");
+    await expect(notice).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __closed: number[] }).__closed)).toEqual([0, 1, 2]);
+    expect(await page.evaluate(() => (window as unknown as { __undo: number }).__undo)).toBe(0);
+    expect(await page.evaluate(async () => (await import("/src/ui/Toast.tsx")).useToasts.getState().items.map((i) => i.title))).toEqual(["Saved a thing"]);
+  });
+
   test("an error that waits behind the two the bar shows gets its six seconds when it is drawn", async ({ page }) => {
     await openDeck(page);
     await page.clock.install();

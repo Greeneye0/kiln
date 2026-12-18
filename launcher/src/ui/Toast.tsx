@@ -7,11 +7,17 @@
 // `close` is the player closing a notice (its close button or one of its buttons; the Deck's notice dialog): its
 // `onClosed` runs then, with those of the notices it took in (the same text pushed again, the ones folded into it).
 // Rendering a notice, or the window going away, never runs it.
+// (0.2.0-dev.33.12, HTR O1) From CLOSE_ALL_FROM cards on, a "Close all" tray comes out from behind the stack (it sits in
+// a fixed dock above the stack's scroller, so it is never clipped); it closes every card shown at that moment the way
+// their close buttons do (`closeAll`), never running a card's own buttons (Undo, Details). A card the player closed, or
+// that ran out, leaves (160 ms) before the stack closes up behind it (FLIP, 200 ms); reduced motion: at once.
+// (O3) A card with a detail puts its buttons on a row under the text, so the title has the toast's whole width.
 import { X } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { toKilnError, type PlacementCleanup } from "../api/shared";
 import { t, useT } from "../i18n";
+import { prefersReducedMotion } from "./motion";
 
 export type ToastKind = "ok" | "err" | "info";
 export interface ToastAction {
@@ -36,6 +42,10 @@ export interface ToastItem {
   onClosed?: () => void;
   /** What the notice says, as keys (shell/notices.ts: game and sentence): `openLines` tells what is open now. */
   lines?: string[];
+  /** (33.12) Sentences of a text `detail` that say the same whichever card says them (a package's "not needed" loader
+   *  note): a newer card saying one too takes it from the older cards, so a batch of adds says it once, in the newest.
+   *  Never a warning: those stay with the card they are about. */
+  shared?: string[];
 }
 export interface ToastOptions {
   actions?: ToastAction[];
@@ -45,17 +55,63 @@ export interface ToastOptions {
   onClosed?: () => void;
   /** Its keys (see ToastItem.lines). */
   lines?: string[];
+  /** Sentences of its detail that newer cards may take over (see ToastItem.shared). */
+  shared?: string[];
 }
 
 interface ToastStore {
   items: ToastItem[];
+  /** The last Close all: how many notices it closed (the Toaster says so to a screen reader), counted up per Close all. */
+  closedAll: { count: number; seq: number } | null;
   push: (t: Omit<ToastItem, "id" | "persistent" | "count" | "folded">, ms?: number) => number;
   dismiss: (id: number) => void;
   close: (id: number) => void;
+  /** (33.12, HTR O1) Closes these cards (ids taken when the player asked: `closableIds`) the way `close` does, in one
+   *  update: every one's `onClosed` runs, a fold's notices' too, top to bottom. Never a card's buttons (Undo, Details).
+   *  A card pushed later is not among them and stays. -> how many notices it closed. */
+  closeAll: (ids: number[]) => number;
 }
 
 /** Persistent notices shown one by one; the older ones fold into one "N earlier notices" item. */
 const MAX_PERSISTENT = 8;
+
+/** (33.12, HTR O1) The Close all tray shows from this many cards in the stack on (each card counts one, the "N earlier
+ *  notices" fold too). HTR said "a certain amount"; the front desk confirms 2 or 3 with him. */
+export const CLOSE_ALL_FROM = 3;
+/** How long a card takes to leave (ui.css .k-toast-gone). */
+export const TOAST_EXIT_MS = 160;
+/** Close all: the cards leave top first, this far apart, all of them started within CLOSE_ALL_SPREAD (8 cards: 28 ms). */
+const CLOSE_ALL_STAGGER = 28;
+const CLOSE_ALL_SPREAD = 196;
+/** The stack closing up behind a card that left (and the tray riding along). */
+const FLIP_MS = 200;
+const FLIP_EASE = "cubic-bezier(.22, 1, .36, 1)";
+
+/** The gap between two cards leaving in one Close all of `n` cards (ms). */
+export const closeAllStagger = (n: number) => (n > 1 ? Math.min(CLOSE_ALL_STAGGER, CLOSE_ALL_SPREAD / (n - 1)) : 0);
+
+/** What a Close all of `items` (the store's top-level cards) closes: every card shown now, errors and short-lived ones
+ *  too, in stack order (top first). */
+export function closableIds(items: readonly Pick<ToastItem, "id">[]): number[] {
+  return items.map((i) => i.id);
+}
+
+/** How many notices `items` hold: a fold counts each notice in it. */
+export function noticeCount(items: readonly Pick<ToastItem, "folded">[]): number {
+  return items.reduce((n, i) => n + (i.folded?.length || 1), 0);
+}
+
+/** Cards the player closed (or that ran out) leave with an animation (the Toaster reads this): id -> when it starts
+ *  leaving (ms after the close) and its batch (one Close all is one batch). Folds, repeats and a cleared store vanish at
+ *  once, as before. Entries older than a few seconds go (the Deck draws no stack, so nothing else removes them). */
+const leaving = new Map<number, { delay: number; batch: number; at: number }>();
+let batches = 0;
+function markLeaving(ids: number[], stagger = 0) {
+  const now = Date.now();
+  for (const [id, l] of leaving) if (now - l.at > 5000) leaving.delete(id);
+  const batch = ++batches;
+  ids.forEach((id, i) => leaving.set(id, { delay: Math.round(i * stagger), batch, at: now }));
+}
 
 /** A title or detail as text, when it is plain text (only those can be compared; anything else is never "the same"). */
 const plain = (n: ReactNode): string | null => (n == null || n === false ? "" : typeof n === "string" || typeof n === "number" ? String(n) : null);
@@ -94,6 +150,18 @@ const fold = (folded: ToastItem[], id: number): ToastItem => ({
   title: t("ui.toast.earlier", { count: folded.length }), detail: <Earlier items={folded} />,
 });
 
+/** `i` without the shared sentences a newer card says (ToastItem.shared): a text detail loses them, and is gone when
+ *  nothing else was in it. */
+function unsay(i: ToastItem, said: readonly string[]): ToastItem {
+  const gone = i.shared?.filter((x) => said.includes(x));
+  if (!gone?.length || typeof i.detail !== "string") return i;
+  let detail = i.detail;
+  for (const x of gone) detail = detail.split(x).join(" ");
+  detail = detail.replace(/\s+/g, " ").trim();
+  const shared = i.shared!.filter((x) => !said.includes(x));
+  return { ...i, detail: detail || undefined, shared: shared.length ? shared : undefined };
+}
+
 /** `items` without the notices `drop` matches, top level or folded (a fold left empty goes); `found`: what went. */
 function without(items: ToastItem[], drop: (i: ToastItem) => boolean, found: ToastItem[] = []): ToastItem[] {
   return items.flatMap((i) => {
@@ -115,6 +183,7 @@ function without(items: ToastItem[], drop: (i: ToastItem) => boolean, found: Toa
 let seq = 0;
 export const useToasts = create<ToastStore>((set, get) => ({
   items: [],
+  closedAll: null,
   push: (next, ms) => {
     const id = ++seq;
     const life = ms ?? (next.kind === "err" ? 0 : next.actions?.length ? 8000 : 2600);
@@ -122,6 +191,9 @@ export const useToasts = create<ToastStore>((set, get) => ({
     // the same persistent notice again: one copy, the newest, that counts how often it came
     const repeats: ToastItem[] = [];
     let items = persistent ? without(get().items, (i) => !!i.persistent && !i.folded && same(i, next), repeats) : get().items;
+    // a note this card says too goes from the older cards (once per batch, in the newest)
+    const said = typeof next.detail === "string" ? (next.shared ?? []).filter((x) => (next.detail as string).includes(x)) : [];
+    if (said.length) items = items.map((i) => unsay(i, said));
     const count = repeats.reduce((n, i) => n + (i.count ?? 1), 1);
     // the new copy takes in what the ones it replaces would have done when closed, and what they said
     const closers = [...repeats.map((r) => r.onClosed), next.onClosed].filter((f): f is () => void => !!f);
@@ -141,13 +213,36 @@ export const useToasts = create<ToastStore>((set, get) => ({
     if (life > 0) setTimeout(() => get().dismiss(id), life);
     return id;
   },
-  dismiss: (id) => set({ items: without(get().items, (i) => i.id === id) }),
+  dismiss: (id) => {
+    if (get().items.some((i) => i.id === id)) markLeaving([id]);
+    set({ items: without(get().items, (i) => i.id === id) });
+  },
   close: (id) => {
     const found: ToastItem[] = [];
+    if (get().items.some((i) => i.id === id)) markLeaving([id]);
     set({ items: without(get().items, (i) => i.id === id, found) });
     for (const f of found) for (const n of [f, ...(f.folded ?? [])]) n.onClosed?.();
   },
+  closeAll: (ids) => {
+    const want = new Set(ids);
+    const before = get().items;
+    const found: ToastItem[] = [];
+    const items = without(before, (i) => want.has(i.id), found);
+    if (!found.length) return 0;
+    const top = before.filter((i) => want.has(i.id)).map((i) => i.id);
+    markLeaving(top, closeAllStagger(top.length));
+    const count = noticeCount(found);
+    set({ items, closedAll: { count, seq: (get().closedAll?.seq ?? 0) + 1 } });
+    for (const f of found) for (const n of [f, ...(f.folded ?? [])]) n.onClosed?.();
+    return count;
+  },
 }));
+
+/** Closes every card shown now (the Close all tray, the Deck's Y, the command palette). -> how many notices it closed. */
+export function closeAllToasts(): number {
+  const s = useToasts.getState();
+  return s.closeAll(closableIds(s.items));
+}
 
 /** The keys (ToastItem.lines) of every notice open now, folded ones too. */
 export function openLines(): Set<string> {
@@ -156,8 +251,8 @@ export function openLines(): Set<string> {
 
 /** Imperative toasts. `error` takes anything a command rejects with (KilnError) and shows its message. */
 export const toast = {
-  ok: (title: ReactNode, detail?: ReactNode, o: ToastOptions = {}) => useToasts.getState().push({ kind: "ok", title, detail, actions: o.actions, onClosed: o.onClosed, lines: o.lines }, o.ms),
-  info: (title: ReactNode, detail?: ReactNode, o: ToastOptions = {}) => useToasts.getState().push({ kind: "info", title, detail, actions: o.actions, onClosed: o.onClosed, lines: o.lines }, o.ms),
+  ok: (title: ReactNode, detail?: ReactNode, o: ToastOptions = {}) => useToasts.getState().push({ kind: "ok", title, detail, actions: o.actions, onClosed: o.onClosed, lines: o.lines, shared: o.shared }, o.ms),
+  info: (title: ReactNode, detail?: ReactNode, o: ToastOptions = {}) => useToasts.getState().push({ kind: "info", title, detail, actions: o.actions, onClosed: o.onClosed, lines: o.lines, shared: o.shared }, o.ms),
   error: (e: unknown, title?: ReactNode) => {
     const k = toKilnError(e);
     return useToasts.getState().push({ kind: "err", title: title ?? k.message, detail: title ? k.message : k.code !== "internal" ? k.code : undefined });
@@ -176,8 +271,9 @@ export function notifyPlacementCleanup(report: PlacementCleanup | null | undefin
 }
 
 /** A toast's detail: its first lines (ui.css caps the height), and "Show all" when there is more, which opens all
- *  of it (scrolling inside the toast when even that is long). */
-function Detail({ children }: { children: ReactNode }) {
+ *  of it (scrolling inside the toast when even that is long). `foot`: the card's buttons, on the row under it (O3),
+ *  beside "Show all". */
+function Detail({ children, foot }: { children: ReactNode; foot?: ReactNode }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
@@ -186,43 +282,183 @@ function Detail({ children }: { children: ReactNode }) {
     const el = ref.current;
     if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1);
   }, [children, open]);
+  const more = long || open;
   return (
     <>
       <div ref={ref} className="k-toast-detail" data-open={open ? "" : undefined} data-cut={long && !open ? "" : undefined}>{children}</div>
-      {(long || open) && (
-        <button type="button" className="k-link k-toast-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("ui.toast.showLess") : t("ui.toast.showAll")}</button>
+      {(more || !!foot) && (
+        <div className="k-toast-foot">
+          {more && <button type="button" className="k-link k-toast-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("ui.toast.showLess") : t("ui.toast.showAll")}</button>}
+          {foot}
+        </div>
       )}
     </>
   );
 }
 
+/** A card of the stack, or (`gone`) one leaving it: then it is only a picture of what it said, out of reach of the
+ *  keyboard, pointer and screen readers, without the classes that find a live card (.k-toast, .k-toast-<kind>). */
+function ToastCard({ item, gone, close }: { item: ToastItem; gone?: { delay: number }; close: (id: number) => void }) {
+  const t = useT();
+  const actions = !!item.actions?.length && (
+    <div className="k-toast-actions">
+      {item.actions.map((a) => (
+        <button key={a.label} type="button" className="k-btn k-btn-s" onClick={() => { close(item.id); a.onClick(); }}>{a.label}</button>
+      ))}
+    </div>
+  );
+  // (O3) with a detail, the buttons go on their own row under it: the title gets the card's whole width
+  const below = !!item.detail;
+  const live = gone ? { className: "k-toast-gone", "data-leaving": "", "aria-hidden": true, inert: "", style: { ["--k-leave-delay" as string]: `${gone.delay}ms` } }
+    : { className: `k-toast k-toast-${item.kind}`, role: item.kind === "err" ? "alert" : "status" };
+  return (
+    <div {...(live as Record<string, unknown>)} data-kind={item.kind} data-toast-id={item.id}>
+      <div className="k-toast-body">
+        <div className="k-toast-title">{item.title}{times(item)}</div>
+        {item.detail && <Detail foot={below ? actions : undefined}>{item.detail}</Detail>}
+      </div>
+      {!below && actions}
+      <button type="button" className="k-toast-close" aria-label={t("common.dismiss")} title={t("common.dismiss")} onClick={() => close(item.id)}><X size={14} /></button>
+    </div>
+  );
+}
+
+/** One row the Toaster draws: a card of the store, or one that left it and is still leaving (`gone`). */
+interface Row { item: ToastItem; gone?: { delay: number; batch: number } }
+
+/** The rows to draw for `items`: the store's cards in its order, and each card that left it to leave (marked by
+ *  close/dismiss/closeAll, and `animate`) where it was, before the card that followed it. */
+function rowsFor(prev: Row[], items: ToastItem[], animate: boolean): Row[] {
+  const live = new Set(items.map((i) => i.id));
+  const rows: Row[] = items.map((item) => ({ item }));
+  if (!animate) return rows;
+  prev.forEach((r, i) => {
+    if (live.has(r.item.id)) return;
+    const l = r.gone ?? leaving.get(r.item.id);
+    if (!l) return;
+    const anchor = prev.slice(i + 1).find((n) => live.has(n.item.id));
+    const at = anchor ? rows.findIndex((x) => !x.gone && x.item.id === anchor.item.id) : rows.length;
+    rows.splice(at < 0 ? rows.length : at, 0, { item: r.item, gone: { delay: l.delay, batch: l.batch } });
+  });
+  return rows;
+}
+
 export function Toaster() {
   const t = useT();
-  const { items, close } = useToasts();
+  const { items, close, closedAll } = useToasts();
+  const reduced = prefersReducedMotion();
+  // the rows drawn: the store's cards plus the ones still leaving (kept with the items they were made from)
+  const [view, setView] = useState<{ items: ToastItem[]; rows: Row[] }>(() => ({ items, rows: items.map((item) => ({ item })) }));
+  let rows = view.rows;
+  if (view.items !== items) {
+    rows = rowsFor(view.rows, items, !reduced);
+    setView({ items, rows });
+  }
+  const dock = useRef<HTMLDivElement>(null);
   // the newest is at the bottom: keep it in view when the stack is taller than the window
   const box = useRef<HTMLDivElement>(null);
   const newest = items.reduce((n, i) => Math.max(n, i.id), 0);
   useLayoutEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [newest]);
+
+  // a batch of leaving cards goes when its last one has left; then the cards that stay close up (FLIP) and the tray
+  // rides along
+  const timers = useRef(new Map<number, number>());
+  const flipFrom = useRef<Map<Element, number> | null>(null);
+  useEffect(() => {
+    for (const r of rows) {
+      if (!r.gone || timers.current.has(r.gone.batch)) continue;
+      const batch = r.gone.batch;
+      const last = Math.max(...rows.filter((x) => x.gone?.batch === batch).map((x) => x.gone!.delay));
+      timers.current.set(batch, window.setTimeout(() => {
+        timers.current.delete(batch);
+        const from = new Map<Element, number>();
+        dock.current?.querySelectorAll(".k-toast, .k-toast-tray").forEach((el) => from.set(el, el.getBoundingClientRect().top));
+        flipFrom.current = from;
+        for (const [id, l] of leaving) if (l.batch === batch) leaving.delete(id);
+        setView((v) => ({ items: v.items, rows: v.rows.filter((x) => x.gone?.batch !== batch) }));
+      }, last + TOAST_EXIT_MS));
+    }
+  }, [rows]);
+  useEffect(() => () => {
+    for (const id of timers.current.values()) clearTimeout(id);
+    timers.current.clear();
+  }, []);
+  useLayoutEffect(() => {
+    const from = flipFrom.current;
+    flipFrom.current = null;
+    if (!from || prefersReducedMotion()) return;
+    for (const [el, top] of from) {
+      if (!el.isConnected || typeof (el as HTMLElement).animate !== "function") continue;
+      const dy = top - el.getBoundingClientRect().top;
+      // `translate`, not `transform`: it adds to a card's entrance and the tray's own slide instead of replacing them
+      if (Math.abs(dy) >= 0.5) el.animate([{ translate: `0 ${dy}px` }, { translate: "0 0" }], { duration: FLIP_MS, easing: FLIP_EASE });
+    }
+  });
+
+  // (HTR O1) the Close all tray: out from CLOSE_ALL_FROM cards on, and while a Close all's cards are still leaving
+  const [closing, setClosing] = useState(false);
+  const closingTimer = useRef(0);
+  useEffect(() => () => clearTimeout(closingTimer.current), []);
+  const out = items.length >= CLOSE_ALL_FROM;
+  const shown = out || closing;
+  const shownCount = useRef(0);
+  if (out) shownCount.current = noticeCount(items);
+  const count = shownCount.current;
+
+  // focus: where it was before it came into the stack, to go back there when the stack it was in goes
+  const prior = useRef<HTMLElement | null>(null);
+  const onFocus = (e: FocusEvent<HTMLDivElement>) => {
+    const from = e.relatedTarget as HTMLElement | null;
+    if (!from || !dock.current?.contains(from)) prior.current = from;
+  };
+  const closeAllNow = () => {
+    const ids = closableIds(useToasts.getState().items);
+    if (!ids.length) return;
+    const inside = !!dock.current?.contains(document.activeElement);
+    if (!prefersReducedMotion()) {
+      // the tray goes back in as the last card starts to leave
+      clearTimeout(closingTimer.current);
+      setClosing(true);
+      closingTimer.current = window.setTimeout(() => setClosing(false), Math.round(closeAllStagger(ids.length) * (ids.length - 1)));
+    }
+    useToasts.getState().closeAll(ids);
+    if (!inside) return;
+    const back = prior.current;
+    if (back?.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true });
+    else {
+      const main = document.querySelector<HTMLElement>('main [tabindex="-1"]');
+      if (main) main.focus({ preventScroll: true });
+      else (document.activeElement as HTMLElement | null)?.blur?.();
+    }
+  };
+
+  // "Closed 5 notices", said once to a screen reader (not for a Close all from before this toaster was drawn)
+  const [said, setSaid] = useState("");
+  const seenSeq = useRef(closedAll?.seq ?? 0);
+  useEffect(() => {
+    if (!closedAll || closedAll.seq === seenSeq.current) return;
+    seenSeq.current = closedAll.seq;
+    setSaid(t("ui.toast.closedAll", { count: closedAll.count }));
+    const id = window.setTimeout(() => setSaid(""), 4000);
+    return () => clearTimeout(id);
+  }, [closedAll, t]);
+
+  const hidden = shown ? {} : { "aria-hidden": true, inert: "", tabIndex: -1 };
   return (
-    <div ref={box} className="k-toasts" aria-live="polite">
-      {items.map((item) => (
-        <div key={item.id} className={`k-toast k-toast-${item.kind}`} role={item.kind === "err" ? "alert" : "status"}>
-          <div className="k-toast-body">
-            <div className="k-toast-title">{item.title}{times(item)}</div>
-            {item.detail && <Detail>{item.detail}</Detail>}
-          </div>
-          {!!item.actions?.length && (
-            <div className="k-toast-actions">
-              {item.actions.map((a) => (
-                <button key={a.label} type="button" className="k-btn k-btn-s" onClick={() => { close(item.id); a.onClick(); }}>{a.label}</button>
-              ))}
-            </div>
-          )}
-          <button type="button" className="k-toast-close" aria-label={t("common.dismiss")} title={t("common.dismiss")} onClick={() => close(item.id)}><X size={14} /></button>
-        </div>
-      ))}
+    <div ref={dock} className="k-toast-dock" onFocus={onFocus}>
+      <button type="button" className="k-toast-tray" data-shown={shown ? "" : undefined} {...(hidden as Record<string, unknown>)}
+        aria-label={t("ui.toast.closeAllAria", { count })} title={t("ui.toast.closeAllAria", { count })} onClick={closeAllNow}>
+        <span className="k-toast-tray-glint" aria-hidden="true" />
+        <X size={14} className="k-toast-tray-x" aria-hidden="true" />
+        <span className="k-toast-tray-label">{t("ui.toast.closeAll")}</span>
+        <span key={count} className="k-toast-tray-count">{count}</span>
+      </button>
+      <div ref={box} className="k-toasts" aria-live="polite">
+        {rows.map((r) => <ToastCard key={r.item.id} item={r.item} gone={r.gone} close={close} />)}
+      </div>
+      <div className="k-sr-only" aria-live="polite">{said}</div>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { createPortal } from "react-dom";
 import { useToasts } from "../ui";
 import { useCoverPage } from "../ui/Modal";
-import type { ToastItem } from "../ui/Toast";
+import { CLOSE_ALL_FROM, closableIds, noticeCount, type ToastItem } from "../ui/Toast";
 import { candidates, focusEl, focusFirst, focusable } from "./focus";
 import { useLayer, type DeckAction } from "./layers";
 import { rich, useT } from "../i18n";
@@ -270,10 +270,13 @@ export function HoldButton({ children, onConfirm, disabled, id }: { children: Re
  *  closed.
  *  The six seconds are only for an error that was drawn in the bar and fits it. One that waits behind the two the bar
  *  shows has not been seen yet and waits its turn; one folded into the earlier notices stays with them until the
- *  player closes them (it may have been folded before it was ever drawn or measured, so nothing is known of it). */
+ *  player closes them (it may have been folded before it was ever drawn or measured, so nothing is known of it).
+ *  (0.2.0-dev.33.12, HTR O1) From CLOSE_ALL_FROM lasting notices on (the one on screen too), Y "Close all (N)" closes
+ *  every one of them as their OK would (the store's closeAll: each one's `onClosed`, never its buttons); the bar's
+ *  short-lived toasts are not among them. */
 export function DeckToaster() {
   const t = useT();
-  const { items, dismiss, close } = useToasts();
+  const { items, dismiss, close, closeAll } = useToasts();
   // what BarToast found of each error it drew, by toast id (an id is never used twice): the part that did not fit the
   // bar, or that it fits. An error that was never drawn is not in here.
   const [measured, setMeasured] = useState<ReadonlyMap<number, Fit>>(() => new Map());
@@ -299,6 +302,11 @@ export function DeckToaster() {
   const lasting = (x: (typeof items)[number]) => !!x.folded || (!!x.persistent && (x.kind !== "err" || !!x.actions?.length)) || long(x.id);
   const notice = items.find(lasting);
   const bar = items.filter((x) => !lasting(x));
+  const queued = items.filter(lasting);
+  const many = queued.length >= CLOSE_ALL_FROM;
+  // the ids when Y is pressed, not when the dialog was drawn: a notice that comes later stays
+  const closeQueued = () => closeAll(closableIds(useToasts.getState().items.filter(lasting)));
+  const closeAllLabel = t("ui.toast.closeAllCount", { count: noticeCount(queued) });
   const times = notice && (notice.count ?? 1) > 1 ? notice.count! : 0;
   // a long error whose title is the long text: the dialog's heading stays short, and the text is in the body, which scrolls
   const titled = notice && (measured.get(notice.id) === "title" || (notice.kind === "err" && !!notice.actions?.length));
@@ -316,9 +324,11 @@ export function DeckToaster() {
             : typeof notice.title === "string" ? t("deck.ui.titleTimes", { title: notice.title, count: times })
             : rich("deck.ui.titleTimes", { title: <>{notice.title}</>, count: times })}
           onClose={() => close(notice.id)} backLabel={t("common.close")}
+          actions={many ? [{ button: "y", label: closeAllLabel, run: closeQueued }] : undefined}
           buttons={<>
             {notice.actions?.map((a, i) => <DeckButton key={a.label} primary={i === 0} onClick={() => { close(notice.id); a.onClick(); }}>{a.label}</DeckButton>)}
             <DeckButton primary={!notice.actions?.length} onClick={() => close(notice.id)}>{t("common.ok")}</DeckButton>
+            {many && <DeckButton id="notice-close-all" onClick={closeQueued}>{closeAllLabel}</DeckButton>}
           </>}>
           {(titled || notice.detail) && (
             <div className="deck-scroll" data-deck-notice="" data-kind={notice.kind} style={{ overflowWrap: "anywhere" }}>

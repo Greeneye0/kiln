@@ -138,3 +138,60 @@ test("sweeping an older rollback copy still lets Undo restore the kept version",
   await expect(page.locator(".k-toast").filter({ hasText: "Undone" })).toBeVisible();
   await expect(page.locator(".k-toast").filter({ hasText: "mod stays updated" })).toHaveCount(0);
 });
+
+// (0.2.0-dev.33.12, HTR O2) HTR's screenshot: "Updated The Worst Map Mod and The Worst Map Mod - Optional Kiln
+// Settings", 4 lines. The list shows the pair as one entry since 33.9 (#317), so the toast names the mod once and says
+// "And its Kiln settings."; Undo says the same. A loader note several adds share is said once, in the newest toast.
+test("a mod added with its Kiln settings is named once, and so is its Undo", async ({ page }) => {
+  await page.goto("/?look=classic&companions=1#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  const NOTE = "Greeneye's own loader is in this package: not needed, Kiln runs Greeneye mods";
+  /** The next drop adds `game` (a Greeneye mod) and its Kiln settings companion `ctl`, both new in the profile. */
+  const plan = (id: string, game: [string, string], ctl: [string, string]) => page.evaluate(async ({ id, game, ctl, NOTE }) => {
+    const api = await import("/src/api/commands.ts");
+    const { useTasks } = await import("/src/ui/TaskProgress.tsx");
+    const lib = await api.libraryList(null);
+    const mod = (kind: string, [mid, name]: [string, string]) => {
+      const v = lib.find((e) => e.kind === kind && e.id === mid)!.versions[0];
+      return { kind, id: mid, version: v.version, hash: v.hash, name };
+    };
+    const added = [mod("greeneye", game), mod("kiln", ctl)];
+    const profile = await api.profileGet("ember-run");
+    // what Undo leaves: the profile without the two
+    const prior = structuredClone(profile);
+    for (const m of added) prior.mods[m.kind as "kiln"] = prior.mods[m.kind as "kiln"].filter((x) => x.id !== m.id);
+    const result = {
+      import: { imported: [], existing: [], skipped: [], notes: [{ path: `${game[0]}.zip`, text: NOTE }], names: {} },
+      profileId: profile.id, profileName: profile.name, created: false, added, already: [],
+      changes: added.map((m) => ({ kind: m.kind, before: null, after: { id: m.id, version: m.version, hash: m.hash, enabled: true } })),
+      applied: true, running: false, activation: null, missing: [], modpacks: [], resumed: false, libraryOnly: null, notices: [],
+    };
+    const mock = (window as unknown as { __kilnMock: { planCommand: (name: string, plan: unknown) => void } }).__kilnMock;
+    mock.planCommand("library_add", { result: id });
+    mock.planCommand("profile_revert", { result: prior });
+    useTasks.getState().upsert({ id, kind: "library_add", title: "Add", state: "done", progress: 1, message: null,
+      started: "2026-12-17T00:00:00Z", finished: "2026-12-17T00:00:01Z", result });
+  }, { id, game, ctl, NOTE });
+  await plan("pair-add-1", ["unlock-map-markers", "The Worst Map Mod"], ["worst-map-controls", "The Worst Map Mod - Optional Kiln Settings"]);
+  await drop(page, "the-worst-map-mod-2.0.0.zip");
+  const map = toastWith(page, "Added The Worst Map Mod");
+  await expect(map).toBeVisible({ timeout: 8000 });
+  await expect(map.locator(".k-toast-title")).toHaveText("Added The Worst Map Mod");
+  await expect(map.locator(".k-toast-detail")).toContainText("And its Kiln settings.");
+  await expect(map.locator(".k-toast-detail")).toContainText(NOTE);
+  await expect(page.locator(".k-toast-title", { hasText: "Optional Kiln Settings" })).toHaveCount(0);
+  // a second add with the same loader note: said once, in the newest toast
+  await plan("pair-add-2", ["radiance", "Radiance"], ["radiance-controls", "Radiance - Optional Kiln Settings"]);
+  await drop(page, "radiance-1.0.0.zip");
+  const rad = toastWith(page, "Added Radiance");
+  await expect(rad).toBeVisible({ timeout: 8000 });
+  await expect(rad.locator(".k-toast-detail")).toContainText(NOTE);
+  await expect(map.locator(".k-toast-detail")).not.toContainText(NOTE);
+  await expect(map.locator(".k-toast-detail")).toContainText("And its Kiln settings.");
+  // Undo names the mod once too
+  await rad.getByRole("button", { name: "Undo" }).click();
+  const undone = toastWith(page, "Removed Radiance");
+  await expect(undone).toBeVisible({ timeout: 5000 });
+  await expect(undone.locator(".k-toast-title")).toHaveText("Removed Radiance");
+  await expect(undone).toContainText("And its Kiln settings.");
+});

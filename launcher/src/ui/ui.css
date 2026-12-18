@@ -382,17 +382,29 @@
 
 /* ---------------------------------------------------------------- toasts: bottom left */
 /* a notice never takes the screen: the stack is at most 60% of the window (it scrolls), a detail shows 4 lines until
-   "Show all" (Toast.tsx Detail), and an opened one scrolls inside its toast past 40% of the window */
-.k-toasts { position: fixed; left: 48px; bottom: 24px; z-index: 60; display: flex; flex-direction: column; gap: 8px; width: min(420px, calc(100vw - 96px)); max-height: min(calc(100dvh - 48px), 60dvh); overflow-y: auto; pointer-events: none; }
-.k-toast { flex-shrink: 0; pointer-events: auto; display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px 11px 16px; border-radius: var(--k-radius-m);
-  background: var(--k-bg-2); box-shadow: inset 0 0 0 1px var(--k-line-strong), 0 18px 40px rgba(0, 0, 0, .6); animation: k-toast .42s var(--k-spring) backwards; }
+   "Show all" (Toast.tsx Detail), and an opened one scrolls inside its toast past 40% of the window.
+   (33.12, HTR O1) The dock holds the place; in it the Close all tray (first, behind the stack in z, outside the stack's
+   scroller so it is never cut off) and the stack. The tray's lower 14 px tuck behind the top card; hidden, all of it is. */
+.k-toast-dock { position: fixed; left: 48px; bottom: 24px; z-index: 60; width: min(420px, calc(100vw - 96px)); display: flex; flex-direction: column; align-items: stretch; pointer-events: none; }
+.k-toasts { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 8px; max-height: min(calc(100dvh - 48px - 34px), 60dvh); overflow-y: auto; pointer-events: none; }
+.k-toast, .k-toast-gone { flex-shrink: 0; pointer-events: auto; display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px 11px 16px; border-radius: var(--k-radius-m);
+  background: var(--k-bg-2); box-shadow: inset 0 0 0 1px var(--k-line-strong), 0 18px 40px rgba(0, 0, 0, .6); }
+.k-toast { animation: k-toast .42s var(--k-spring) backwards; }
+/* a new error shakes once, twice ±3 px, as it lands (`translate`, so it adds to the entrance's transform) */
+.k-toast-err { animation: k-toast .42s var(--k-spring) backwards, k-toast-shake .24s ease-in-out .18s; }
+/* a card leaving (Toast.tsx ToastCard `gone`): left and out, then the stack closes up behind it */
+.k-toast-gone { pointer-events: none; animation: k-toast-out .16s cubic-bezier(.4, 0, 1, 1) var(--k-leave-delay, 0ms) forwards; }
 .k-toast-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .k-toast-title { font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; font-size: 18px; color: var(--k-text-0); overflow-wrap: anywhere; }
-.k-toast-err .k-toast-title { color: var(--k-err); }
+:is(.k-toast-err, .k-toast-gone[data-kind="err"]) .k-toast-title { color: var(--k-err); }
 .k-toast-detail { color: var(--k-text-2); font-size: 15.5px; line-height: 1.4; overflow-wrap: anywhere; max-height: calc(4 * 1.4em); overflow: hidden; }
 .k-toast-detail[data-cut] { -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent); mask-image: linear-gradient(to bottom, #000 60%, transparent); }
 .k-toast-detail[data-open] { max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
 .k-toast-more { align-self: flex-start; margin-top: 2px; font-size: 14.5px; }
+/* (O3) under a detail: "Show all" on the left, the card's buttons on the right, 8 px below the text */
+.k-toast-foot { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+.k-toast-foot > .k-toast-actions { margin: 7px 0 0 auto; align-self: auto; }
+.k-toast-foot > .k-toast-more { margin-right: auto; }
 .k-toast-earlier { margin-top: 6px; }
 .k-toast-earlier-title { color: var(--k-text-0); }
 .k-toast-earlier[data-kind="err"] .k-toast-earlier-title { color: var(--k-err); }
@@ -400,6 +412,32 @@
 .k-toast-close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--k-text-2); cursor: pointer; }
 .k-toast-close:hover { color: var(--k-text-0); background: var(--k-warm-2); }
 @keyframes k-toast { from { transform: translateY(16px); opacity: 0; } }
+@keyframes k-toast-out { to { transform: translateX(-20px); opacity: 0; } }
+@keyframes k-toast-shake { 0%, 100% { translate: 0; } 12.5%, 62.5% { translate: -3px 0; } 37.5%, 87.5% { translate: 3px 0; } }
+
+/* the Close all tray: one step darker than the cards, so it reads as behind them; out, 30 px show above the top card.
+   Out: a 280 ms spring, 60 ms after the card that made it come out began to land; in: 180 ms, then not there at all. */
+.k-toast-tray { position: relative; z-index: 0; align-self: flex-end; margin: 0 12px -14px 0; height: 44px; padding: 0 14px 14px; box-sizing: border-box;
+  display: inline-flex; align-items: center; gap: 7px; border: 0; border-radius: var(--k-radius-m) var(--k-radius-m) 0 0; cursor: pointer; pointer-events: auto;
+  background: var(--k-bg-1); color: var(--k-text-1); box-shadow: inset 0 0 0 1px var(--k-line-strong), 0 -6px 18px rgba(0, 0, 0, .45);
+  font-family: var(--k-font-label); font-weight: 500; font-size: 15px; letter-spacing: .02em; line-height: 1; white-space: nowrap;
+  transform: translateY(calc(100% - 14px)); opacity: 0; visibility: hidden;
+  transition: transform .18s ease-in, opacity .18s ease-in, visibility 0s linear .18s, color .14s, box-shadow .14s; }
+.k-toast-tray[data-shown] { transform: none; opacity: 1; visibility: visible;
+  transition: transform .28s cubic-bezier(.22, 1.36, .36, 1) .06s, opacity .12s linear .06s, visibility 0s linear 0s, color .14s, box-shadow .14s; }
+.k-toast-tray-x { flex: none; transition: color .14s; }
+.k-toast-tray-label { padding-bottom: 1px; }
+.k-toast-tray-count { min-width: 20px; height: 18px; padding: 0 6px; box-sizing: border-box; display: inline-grid; place-items: center; border-radius: 9px;
+  background: var(--k-bg-3); color: var(--k-text-0); font-family: var(--k-font-ui); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0;
+  animation: k-toast-tick .16s ease-out; }
+.k-toast-tray-glint { display: none; }
+.k-toast-tray:hover { color: var(--k-text-0); box-shadow: inset 0 0 0 1px rgba(255, 152, 78, .45), 0 -6px 18px rgba(0, 0, 0, .45); }
+.k-toast-tray:hover .k-toast-tray-x { color: var(--k-ember-300); }
+.k-toast-tray:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; color: var(--k-text-0); }
+.k-toast-tray[data-shown]:active { transform: scale(.97); transition-duration: .06s; transition-delay: 0s; }
+@keyframes k-toast-tick { from { transform: scale(1.18); } }
+/* reduced motion: the tray is simply there or not (the kill switch below stops its transitions), and never moves */
+@media (prefers-reduced-motion: reduce) { .k-toast-tray[data-shown]:active { transform: none; } }
 
 /* ---------------------------------------------------------------- steps (the step track: progress in steps)
    One slim channel per step, cut from the start bar's well (base.css .k-start-bar). Every state differs by shape as well as
