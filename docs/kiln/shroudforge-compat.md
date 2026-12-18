@@ -758,10 +758,14 @@ sets in the process only while `shroudforge_create` runs and restores after (unt
 `Command`; the written reason is in `processes.cpp`, a scope guard in `plugin.cpp` closes the window on every path).
 Proven on Windows 11 (26300, UAC on) with a limited token: a program with an HKCU or HKLM `RUNASADMIN` layer or a
 `requireAdministrator` manifest fails with 740 from CreateProcess and starts, unelevated, with that variable, given
-either way. If a helper still fails with 740 (say, with the compatibility engine switched off by policy), kiln.log says
-what it means and what to untick once per start, and a short line for each later helper; the support report lists the
-values (`compat-run-as-admin`) and the standby feed (section 5.6) gives mod shortcuts the game's keys. Kiln Doctor
-does not repair these settings yet (a follow-up: remove `RUNASADMIN` from the player's own HKCU value).
+either way; and Kiln's own built `kiln-shroudforge.dll` in its test host (a stand-in runtime that starts
+`shroudforge.exe --keyboard-input` inside `shroudforge_create` as the runtime does), with the fixture's `shroudforge.exe`
+set to run as administrator for the account, started both windows and that keyboard helper, and the value was back to
+none after the call (dev33/out/b3317-sf-elevation/review-win). Not yet seen with ShroudForge's real runtime or in a
+game. If a helper still fails with 740, kiln.log says what it means and what to untick once per start, and a
+short line for each later helper; the support report lists the values (`compat-run-as-admin`) and the standby feed
+(section 5.6) gives mod shortcuts the game's keys. Kiln Doctor does not repair these settings yet (a follow-up: remove
+`RUNASADMIN` from the player's own HKCU value).
 
 **SF's key helper is a different path.** `shroudforge.input.is_keybind_down` and `was_keybind_pressed` (for mods
 with a `control: "keybind"` setting) take key state from a hidden child,
