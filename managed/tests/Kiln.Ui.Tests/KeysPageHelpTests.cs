@@ -919,6 +919,111 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
     }
 
     [Fact]
+    public void Long_conflict_owners_leave_room_for_actions_and_keycaps()
+    {
+        var name = "Storage " + new string('W', 150);
+        var map = Register("map." + Guid.NewGuid().ToString("N"), "F6", "Map search", "Map");
+        Register("find." + Guid.NewGuid().ToString("N"), "F6", "Find item", name);
+        var page = new PageKeys();
+        var (_, info, _, _, _) = Draw(page, "##kiln.keys." + map.Id + ".k");
+        var owner = Assert.Single(info.Where(t => t.Text.StartsWith("Storage ", StringComparison.Ordinal)));
+        Assert.NotEqual(name, owner.Text);
+        Assert.Contains(info, t => t.Text == "Find item");
+        Assert.Contains(info, t => t.Text == "F6");
+    }
+
+    [Fact]
+    public void Inspector_identifies_both_mods_even_when_their_actions_have_the_same_name()
+    {
+        var map = Register("map." + Guid.NewGuid().ToString("N"), "Shift+F", "Search", "The Worst Map Mod");
+        Register("find." + Guid.NewGuid().ToString("N"), "Shift+F", "Search", "Find - Base Storage Search");
+        var page = new PageKeys();
+        page.SearchForTests("Worst Map");
+        var (_, info, _, _, _) = Draw(page, "##kiln.keys." + map.Id + ".k");
+        Assert.Contains(info, t => t.Text == "The Worst Map Mod");
+        Assert.Contains(info, t => t.Text == "Find - Base Storage Search");
+        Assert.Equal(2, info.Count(t => t.Text == "Search" && t.Style == (uint)GameTextStyle.UiControl));
+    }
+
+    [Fact]
+    public void Too_many_clashes_to_stack_keep_owner_and_action_on_one_42_unit_line()
+    {
+        // twelve actions on one key: owners over their actions would not all fit, so each row keeps the inspector's 42 units
+        // (the room HelpLines saves for a clash) with the owner beside the action, and as many rows show as before owners
+        KeyBinding? first = null;
+        for (var i = 1; i <= 12; i++)
+        {
+            var b = Register($"many.{i:D2}." + Guid.NewGuid().ToString("N"), "F6", $"Clash {i:D2}", $"Owner {i:D2}");
+            first ??= b;
+        }
+        var page = new PageKeys();
+        var (_, info, _, _, scale) = Draw(page, "##kiln.keys." + first!.Id + ".k");
+        var actions = info.Where(t => t.Style == (uint)GameTextStyle.UiControl && t.Text.StartsWith("Clash ", StringComparison.Ordinal))
+            .OrderBy(t => t.Y).ToList();
+        var owners = info.Where(t => t.Style == (uint)GameTextStyle.UiSecondary && t.Text.StartsWith("Owner ", StringComparison.Ordinal))
+            .OrderBy(t => t.Y).ToList();
+        Assert.InRange(actions.Count, 2, 11);
+        Assert.Equal(actions.Count, owners.Count);
+        for (var i = 0; i < actions.Count; i++)
+        {
+            Assert.True(owners[i].X < actions[i].X, $"row {i}: owner '{owners[i].Text}' is not beside '{actions[i].Text}'");
+            if (i > 0) Assert.Equal(42 * scale, actions[i].Y - actions[i - 1].Y, 0.5f);
+        }
+    }
+
+    [Fact]
+    public void A_cut_conflict_row_shows_owner_and_action_whole_on_hover_in_the_texts_language()
+    {
+        var drag = (UiNative.TableDrag*)NativeMemory.AllocZeroed((nuint)sizeof(UiNative.TableDrag));
+        try
+        {
+            KilnText.Directory = Path.Combine(RepoRoot(), "runtime", "locales");
+            KilnText.Configure("fr");
+            var name = "Storage " + new string('W', 150);
+            var map = Register("map." + Guid.NewGuid().ToString("N"), "F6", "Map search", "Map");
+            Register("find." + Guid.NewGuid().ToString("N"), "F6", "Find item", name);
+            var page = new PageKeys();
+            var cell = "##kiln.keys." + map.Id + ".k";
+            var (_, info, _, _, _) = Draw(page, cell);
+            var owner = Assert.Single(info.Where(t => t.Text.StartsWith("Storage ", StringComparison.Ordinal)));
+            Assert.NotEqual(name, owner.Text);
+
+            drag->PointerFn = &FakePointer;
+            UiNative.DragOverride = drag;
+            _pointer = new UiNative.Pointer { Flags = UiNative.PointerValid, X = owner.X + 2, Y = owner.Y + 2 };
+            var (book, hovered, _, _, _) = Draw(page, cell);
+            // French puts a space before the colon (fr.json "{owner} : {action}"): the tip is the locale's, not a fixed ": "
+            Assert.Contains(book.Concat(hovered), t => t.Text == name + " : Find item");
+        }
+        finally
+        {
+            UiNative.DragOverride = null;
+            NativeMemory.Free(drag);
+            _pointer = default;
+            KilnText.ResetForTests();
+        }
+    }
+
+    private static UiNative.Pointer _pointer;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte FakePointer(UiNative.Pointer* p)
+    {
+        if (p->Size < (uint)sizeof(UiNative.Pointer)) return 0;
+        var size = p->Size;
+        *p = _pointer;
+        p->Size = size;
+        return 1;
+    }
+
+    private static string RepoRoot([CallerFilePath] string source = "")
+    {
+        var d = Path.GetDirectoryName(source);
+        while (d is not null && !File.Exists(Path.Combine(d, "VERSION"))) d = Path.GetDirectoryName(d);
+        return d ?? throw new InvalidOperationException("no repository above " + source);
+    }
+
+    [Fact]
     public void Long_help_preserves_owner_default_guidance_raw_id_clashes_and_buttons_and_ellipsizes_or_omits_first()
     {
         var b = Register("help.clash.a." + Guid.NewGuid().ToString("N"), "F6", "Highlight nearby", "Worst Map Mod");

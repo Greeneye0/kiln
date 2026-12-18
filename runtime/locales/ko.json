@@ -706,6 +706,7 @@
     "search": "모드 이름으로 검색",
     "no_match": "검색과 일치하는 모드가 없습니다.",
     "shared_with": "함께 사용 중: {owner}: {action}",
+    "owner_action": "{owner}: {action}",
     "shared_more": {
       "other": "함께 사용 중: {owner}: {action} (+{count}개 더)"
     },

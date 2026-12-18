@@ -733,6 +733,7 @@
     "search": "Поиск по названию мода",
     "no_match": "Ни один мод не подходит под запрос.",
     "shared_with": "Совпадает с {owner}: {action}",
+    "owner_action": "{owner}: {action}",
     "shared_more": {
       "one": "Совпадает с {owner}: {action} (+ещё {count})",
       "few": "Совпадает с {owner}: {action} (+ещё {count})",
