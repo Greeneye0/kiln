@@ -87,7 +87,9 @@ test("/settings opens the section last shown in this run; More opens the rest of
 
 test("search: hits by section with counts, a change in place, Open in, Enter jumps and flushes the row, Esc clears", async ({ page }) => {
   await open(page, "/settings");
-  // Ctrl+F finds the box
+  // Ctrl+F finds the box. Settings is a lazy route, so the splash can go before its key listener is in; under a loaded
+  // runner the press landed first and was lost
+  await expect(heading(page)).toHaveText("General");
   await page.keyboard.press("Control+f");
   await expect(box(page)).toBeFocused();
   await page.keyboard.type("upscaler");
