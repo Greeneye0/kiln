@@ -2849,3 +2849,119 @@ mod emf_content {
         assert_eq!(std::fs::read(game.join(INI)).unwrap(), b"[content]\r\n[backup]\r\non_start=1\r\n");
     }
 }
+
+#[test]
+fn detects_dinput8_moved_to_shroudforge_recycle_bin_and_ignores_unrelated_entries() {
+    let t = tmp("sf-recycle-dinput8");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("Enshrouded");
+    put(&game, "enshrouded.exe", b"MZ fake game");
+    let inst = client(&game);
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let b = bundle::import(&dirs, &b).unwrap().file;
+    install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+
+    let st = install::status(&dirs, &inst).unwrap();
+    let receipt = st.receipt.as_ref().unwrap();
+    let dinput8_sha = receipt.files.iter().find(|f| f.path == "dinput8.dll").unwrap().sha256.clone();
+    let installed_ts = kiln_manage::util::parse_rfc3339(&receipt.installed).unwrap() as u64;
+    assert!(!st.dinput8_recycled_by_shroudforge);
+
+    let write_manifest = |id: &str, reason: &str, created_at: u64, path: &str, sha: &str| {
+        let json = serde_json::json!({
+            "schemaVersion": 1,
+            "id": id,
+            "reason": reason,
+            "createdAt": created_at,
+            "expiresAt": created_at + 2_592_000,
+            "files": [{ "path": path, "size": 128, "sha256": sha }],
+            "restorePaths": [path],
+            "restoreRootFiles": true,
+        });
+        put(
+            &game,
+            &format!("shroudforge/recycle-bin/{id}/manifest.json"),
+            serde_json::to_vec(&json).unwrap().as_slice(),
+        );
+    };
+
+    // Matching entry while dinput8.dll is STILL present -> false
+    write_manifest(
+        "legacy-shroudforge-dlls-1",
+        install::SF_LEGACY_DLLS_REASON,
+        installed_ts + 60,
+        "dinput8.dll",
+        &dinput8_sha,
+    );
+    assert!(!install::status(&dirs, &inst).unwrap().dinput8_recycled_by_shroudforge);
+
+    // Delete dinput8.dll -> now true and serialized in camelCase
+    std::fs::remove_file(game.join("dinput8.dll")).unwrap();
+    let st = install::status(&dirs, &inst).unwrap();
+    assert_eq!(st.missing_files, ["dinput8.dll"]);
+    assert!(st.dinput8_recycled_by_shroudforge);
+    let json = serde_json::to_value(&st).unwrap();
+    assert_eq!(json["dinput8RecycledByShroudforge"], serde_json::json!(true));
+    // Older JSON without the field still deserializes as false
+    let mut old = json.clone();
+    old.as_object_mut().unwrap().remove("dinput8RecycledByShroudforge");
+    assert!(!serde_json::from_value::<install::InstallState>(old).unwrap().dinput8_recycled_by_shroudforge);
+
+    // Repair puts dinput8.dll back -> flag clears
+    install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let st = install::status(&dirs, &inst).unwrap();
+    assert!(st.missing_files.is_empty());
+    assert!(!st.dinput8_recycled_by_shroudforge);
+
+    // Negative cases: wrong reason, wrong sha256 (SF's own old DLL), and stale timestamp (before install)
+    std::fs::remove_dir_all(game.join("shroudforge/recycle-bin")).unwrap();
+    std::fs::remove_file(game.join("dinput8.dll")).unwrap();
+    write_manifest("system-update-1", "System update", installed_ts + 120, "dinput8.dll", &dinput8_sha);
+    write_manifest(
+        "legacy-shroudforge-dlls-wrong-sha",
+        install::SF_LEGACY_DLLS_REASON,
+        installed_ts + 120,
+        "dinput8.dll",
+        &"0".repeat(64),
+    );
+    write_manifest(
+        "legacy-shroudforge-dlls-stale",
+        install::SF_LEGACY_DLLS_REASON,
+        installed_ts.saturating_sub(3600),
+        "dinput8.dll",
+        &dinput8_sha,
+    );
+    write_manifest(
+        "legacy-shroudforge-dlls-other-file",
+        install::SF_LEGACY_DLLS_REASON,
+        installed_ts + 120,
+        "winmm.dll",
+        &dinput8_sha,
+    );
+    // No stored hash: no proof that the file was Kiln's
+    write_manifest("legacy-shroudforge-dlls-no-sha", install::SF_LEGACY_DLLS_REASON, installed_ts + 120, "dinput8.dll", "");
+    // The Updater asked for dinput8.dll but found nothing to move: restorePaths lists it, files does not
+    let asked_only = serde_json::json!({
+        "schemaVersion": 1,
+        "id": "legacy-shroudforge-dlls-asked-only",
+        "reason": install::SF_LEGACY_DLLS_REASON,
+        "createdAt": installed_ts + 120,
+        "expiresAt": installed_ts + 120 + 2_592_000,
+        "files": [],
+        "restorePaths": ["dinput8.dll"],
+        "restoreRootFiles": true,
+    });
+    put(
+        &game,
+        "shroudforge/recycle-bin/legacy-shroudforge-dlls-asked-only/manifest.json",
+        serde_json::to_vec(&asked_only).unwrap().as_slice(),
+    );
+    assert!(
+        !install::status(&dirs, &inst).unwrap().dinput8_recycled_by_shroudforge,
+        "unrelated/stale/unproven recycle-bin entries must not hide a possible antivirus removal"
+    );
+
+    // Control: one proven entry among them (Kiln's hash, after the last install) is enough
+    write_manifest("legacy-shroudforge-dlls-2", install::SF_LEGACY_DLLS_REASON, installed_ts + 180, "dinput8.dll", &dinput8_sha);
+    assert!(install::status(&dirs, &inst).unwrap().dinput8_recycled_by_shroudforge);
+}

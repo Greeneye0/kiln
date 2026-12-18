@@ -7,8 +7,10 @@
 //!   subkeys for this game's exe): Windows starts that program instead of the game. Removed.
 //! - `ifeo-verifier`: Application Verifier on the same keys (`VerifierDlls`, and the verifier bit 0x100 of
 //!   `GlobalFlag`; its other bits stay). Removed.
-//! - `appcompat-layer`: the all-users compatibility layer of this game's exe (`HKLM\...\AppCompatFlags\Layers`, the value
-//!   named by the exe's full path): its compatibility modes and "run as administrator" go, display settings stay.
+//! - `appcompat-layer`: all-users compatibility layers (`HKLM\...\AppCompatFlags\Layers`) for the game's exes
+//!   (`enshrouded.exe`, `enshrouded_server.exe`), `<game>\shroudforge\shroudforge.exe`, and `kiln-launcher.exe`:
+//!   elevation layers (`RUNASADMIN`, `RUNASHIGHEST`, `ELEVATECREATEPROCESS`) and Windows compatibility modes go;
+//!   display settings and custom flags stay.
 //! - `knowndlls-dinput8` (**lowers a Windows protection**): a `KnownDLLs` entry for `dinput8.dll`. Removed (Windows'
 //!   default list has no such entry); takes effect after a restart.
 //! - `mitigation-prefer-system32` (**lowers a Windows protection**): exploit protection's "Prefer System32 images" in
@@ -273,12 +275,38 @@ impl Entry {
 
 /// `path` is a full local Windows path whose file is the game's exe (`C:\...\enshrouded.exe`, `\\?\C:\...`).
 pub fn is_game_exe_path(path: &str) -> bool {
-    let p = path.strip_prefix(r"\\?\").unwrap_or(path);
-    let b = p.as_bytes();
-    let local = b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/');
-    let file = p.rsplit(['\\', '/']).next().unwrap_or("");
-    local && file.eq_ignore_ascii_case(GAME_EXE) && !p.chars().any(char::is_control) && p.len() <= 1024
-        && p[3..].split(['\\', '/']).all(|part| !part.is_empty() && !part.ends_with(['.', ' ']) && !part.contains([':', '"', '<', '>', '|', '?', '*']))
+    crate::compat_layers::is_valid_local_windows_path(path)
+        && crate::compat_layers::program(path).eq_ignore_ascii_case(GAME_EXE)
+}
+
+/// `path` is a full local Windows path to `enshrouded.exe` or `enshrouded_server.exe`.
+pub fn is_supported_game_exe(path: &str) -> bool {
+    crate::compat_layers::is_valid_local_windows_path(path)
+        && crate::compat_layers::GAME_EXES
+            .iter()
+            .any(|exe| crate::compat_layers::program(path).eq_ignore_ascii_case(exe))
+}
+
+fn game_dir_of(exe: &str) -> Option<std::path::PathBuf> {
+    let stripped = exe.strip_prefix(r"\\?\").unwrap_or(exe);
+    let idx = stripped.rfind(['\\', '/'])?;
+    if idx < 2 {
+        return None;
+    }
+    Some(std::path::PathBuf::from(&stripped[..idx]))
+}
+
+/// Second guard for `HKLM\...\AppCompatFlags\Layers` value names: only local Windows paths to the game's exes,
+/// `shroudforge\shroudforge.exe`, or `kiln-launcher.exe`.
+fn is_allowed_layer_target(path: &str) -> bool {
+    if !crate::compat_layers::is_valid_local_windows_path(path) {
+        return false;
+    }
+    let p = crate::compat_layers::norm(path);
+    let file = p.rsplit('\\').next().unwrap_or("");
+    crate::compat_layers::GAME_EXES.iter().any(|exe| file == *exe)
+        || file == crate::compat_layers::LAUNCHER_EXE
+        || p.ends_with(&format!(r"\{}", crate::compat_layers::SHROUDFORGE_REL))
 }
 
 /// Two Windows paths name the same file (case and separators ignored, `\\?\` dropped).
@@ -342,38 +370,23 @@ fn with_mitigation_bits(d: &RegData, bits: u64) -> Option<RegData> {
     }
 }
 
-/// Only remove known compatibility modes and the elevation flag. Unknown/custom flags stay.
-fn compatibility_mode(flag: &str) -> bool {
-    matches!(flag.to_ascii_uppercase().as_str(),
-        "RUNASADMIN" | "WIN95" | "WIN98" | "WINNT4SP5" | "WIN2000" | "WINXPSP2" | "WINXPSP3" |
-        "WINSRV03SP1" | "WINSRV08SP1" | "VISTARTM" | "VISTASP1" | "VISTASP2" | "WIN7RTM" | "WIN8RTM")
-}
-
-/// A layer value's flags (the `~` and `$` markers left out).
+/// A layer value's flags (markers left out).
 pub fn layer_flags(value: &str) -> Vec<String> {
-    value.split_whitespace().filter(|w| *w != "~" && *w != "$").map(str::to_string).collect()
-}
-
-/// The layer value without known compatibility modes or RUNASADMIN (None: nothing left, the value goes).
-fn layer_without_modes(value: &str) -> Option<String> {
-    let mut out: Vec<&str> = Vec::new();
-    let mut kept = false;
-    for w in value.split_whitespace() {
-        if w == "~" || w == "$" {
-            out.push(w);
-        } else if !compatibility_mode(w) {
-            out.push(w);
-            kept = true;
-        }
-    }
-    kept.then(|| out.join(" "))
+    crate::compat_layers::layer_flags(value)
 }
 
 /// The values action `a` would change now, each with what it becomes. The helper and the scan both use this: nothing
 /// outside these places is ever a candidate.
 pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Result<Vec<Entry>> {
     let mut out = Vec::new();
-    if !is_game_exe_path(exe) { return Err(Error::invalid("Expected a local path to enshrouded.exe.")); }
+    let exe_ok = if a == Action::AppcompatLayer {
+        is_supported_game_exe(exe)
+    } else {
+        is_game_exe_path(exe)
+    };
+    if !exe_ok {
+        return Err(Error::invalid("Expected a local path to enshrouded.exe."));
+    }
     let entry = |key: &str, name: &str, data: RegData, after: Option<RegData>| Entry { key: key.to_string(), name: name.to_string(), data, after };
     match a {
         Action::IfeoDebugger => {
@@ -401,17 +414,25 @@ pub fn candidates(reg: &dyn Registry, a: Action, exe: &str) -> Result<Vec<Entry>
             }
         }
         Action::AppcompatLayer => {
+            let Some(game_dir) = game_dir_of(exe) else {
+                return Err(Error::invalid("Expected a local path to enshrouded.exe."));
+            };
             for (name, d) in reg.values(LAYERS)? {
-                let Some(v) = d.string() else { continue };
-                if !same_path(&name, exe) || !is_game_exe_path(&name) {
+                if !crate::compat_layers::is_valid_local_windows_path(&name)
+                    || !crate::compat_layers::is_doctor_target(&name, &game_dir, "", None)
+                {
                     continue;
                 }
-                if layer_flags(v).iter().all(|f| !compatibility_mode(f)) {
-                    continue; // display settings only: nothing that stops Kiln
+                if crate::compat_layers::value_text(&d).is_none_or(|s| s.contains('\0')) {
+                    continue; // not text, or text with a NUL inside: allowed() refuses to write such data back
                 }
-                let after = layer_without_modes(v).map(|s| if matches!(d, RegData::ExpandSz(_)) { RegData::ExpandSz(s) } else { RegData::Sz(s) });
+                let Some(after) = crate::compat_layers::after_reg_data(&d) else {
+                    continue; // display settings only: nothing that breaks starts or stops Kiln
+                };
                 out.push(entry(LAYERS, &name, d, after));
             }
+            out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+            out.truncate(16);
         }
         Action::KnowndllsDinput8 => {
             for (name, d) in reg.values(KNOWN_DLLS)? {
@@ -456,7 +477,8 @@ pub fn allowed(key: &str, name: &str, data: Option<&RegData>) -> bool {
         };
     }
     if key.eq_ignore_ascii_case(LAYERS) {
-        return is_game_exe_path(name) && text(data);
+        let layer_text = data.is_none_or(|d| crate::compat_layers::value_text(d).is_some_and(|s| !s.contains('\0')));
+        return is_allowed_layer_target(name) && layer_text;
     }
     if key.eq_ignore_ascii_case(KNOWN_DLLS) {
         return (name.eq_ignore_ascii_case("dinput8") || name.eq_ignore_ascii_case("dinput8.dll"))
@@ -527,7 +549,12 @@ impl Plan {
         }
         match (f.op.as_str(), f.action, f.exe, f.expect, f.record) {
             ("apply", Some(action), Some(exe), Some(expect), None) => {
-                if !is_game_exe_path(&exe) {
+                let exe_ok = if action == Action::AppcompatLayer {
+                    is_supported_game_exe(&exe)
+                } else {
+                    is_game_exe_path(&exe)
+                };
+                if !exe_ok {
                     return Err(bad("the game's exe path"));
                 }
                 if expect.is_empty() || expect.len() > 16 || !expect.iter().all(|h| is_hex(h, 64)) {
@@ -591,16 +618,23 @@ impl UndoRecord {
     }
 
     fn valid(&self, reg: &dyn Registry) -> bool {
-        if !is_game_exe_path(&self.exe) || !(1..=16).contains(&self.changes.len()) {
+        let exe_ok = if self.action == Action::AppcompatLayer {
+            is_supported_game_exe(&self.exe)
+        } else {
+            is_game_exe_path(&self.exe)
+        };
+        if !exe_ok || !(1..=16).contains(&self.changes.len()) {
             return false;
         }
         // Recompute the allowlisted transition on a private snapshot of the old values.
         // Only filters that still target this executable qualify.
         let mut before = Fake::default();
-        let Ok(keys) = ifeo_keys(reg, &self.exe) else { return false };
-        for key in keys.iter().skip(1) {
-            before.put(IFEO, "UseFilter", RegData::Dword(1));
-            before.put(key, "FilterFullPath", RegData::Sz(self.exe.clone()));
+        if is_game_exe_path(&self.exe) {
+            let Ok(keys) = ifeo_keys(reg, &self.exe) else { return false };
+            for key in keys.iter().skip(1) {
+                before.put(IFEO, "UseFilter", RegData::Dword(1));
+                before.put(key, "FilterFullPath", RegData::Sz(self.exe.clone()));
+            }
         }
         for c in &self.changes {
             if !allowed(&c.key, &c.name, Some(&c.before)) || !allowed(&c.key, &c.name, c.after.as_ref()) {
@@ -609,8 +643,34 @@ impl UndoRecord {
             before.put(&c.key, &c.name, c.before.clone());
         }
         let Ok(expected) = candidates(&before, self.action, &self.exe) else { return false };
-        expected.len() == self.changes.len() && expected.iter().all(|e| self.changes.iter().any(|c|
-            c.key.to_lowercase() == e.key.to_lowercase() && c.name == e.name && c.before == e.data && c.after == e.after))
+        let current = expected.len() == self.changes.len() && expected.iter().all(|e| self.changes.iter().any(|c|
+            c.key.to_lowercase() == e.key.to_lowercase() && c.name == e.name && c.before == e.data && c.after == e.after));
+        current || (self.action == Action::AppcompatLayer && self.legacy_layer_record())
+    }
+
+    /// A record from a helper before 0.2.0-dev.33.18, which cleared one value only (this game's `enshrouded.exe`) with
+    /// a narrower rule: RUNASADMIN and the compatibility modes went, RUNASHIGHEST and ELEVATECREATEPROCESS stayed, and
+    /// only `~` and `$` counted as markers. Its exact transition is still allowed, so an Undo made before an update
+    /// still works.
+    fn legacy_layer_record(&self) -> bool {
+        const MODES: [&str; 14] = [
+            "RUNASADMIN", "WIN95", "WIN98", "WINNT4SP5", "WIN2000", "WINXPSP2", "WINXPSP3", "WINSRV03SP1", "WINSRV08SP1",
+            "VISTARTM", "VISTASP1", "VISTASP2", "WIN7RTM", "WIN8RTM",
+        ];
+        let [c] = self.changes.as_slice() else { return false };
+        if !is_game_exe_path(&self.exe) || !c.key.eq_ignore_ascii_case(LAYERS) || !is_game_exe_path(&c.name) || !same_path(&c.name, &self.exe) {
+            return false;
+        }
+        let Some(v) = c.before.string() else { return false };
+        let marker = |w: &str| w == "~" || w == "$";
+        let mode = |w: &str| MODES.iter().any(|m| m.eq_ignore_ascii_case(w));
+        if !v.split_whitespace().any(|w| !marker(w) && mode(w)) {
+            return false;
+        }
+        let kept: Vec<&str> = v.split_whitespace().filter(|w| marker(w) || !mode(w)).collect();
+        let after = kept.iter().any(|w| !marker(w)).then(|| kept.join(" "))
+            .map(|s| if matches!(c.before, RegData::ExpandSz(_)) { RegData::ExpandSz(s) } else { RegData::Sz(s) });
+        c.after == after
     }
 }
 
@@ -909,13 +969,39 @@ fn finding_words(a: Action, entries: &[Entry]) -> (crate::report::Level, String,
             "Application Verifier is a developer tool. It loads its own checks into the game, which can stop Kiln from \
              loading. The fix switches it off for enshrouded.exe only. Undo switches it on again.".into(), args),
         Action::AppcompatLayer => {
-            let flags: Vec<String> = entries.iter().flat_map(|e| e.data.string().map(layer_flags).unwrap_or_default()).collect();
-            let gone: Vec<&String> = flags.iter().filter(|f| compatibility_mode(f)).collect();
-            args.insert("flags".into(), gone.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
-            (Level::Warning, "The game is set to run in a compatibility mode for all users.".into(), format!(
-                "Windows' compatibility settings for this game's exe (all users) say: {}. A compatibility mode or \"run as \
-                 administrator\" can stop Kiln from loading. The fix clears those; display settings stay. Undo puts them back.",
-                gone.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")), args)
+            let texts: Vec<String> = entries.iter().filter_map(|e| crate::compat_layers::value_text(&e.data)).collect();
+            let gone = crate::compat_layers::unique_breaking_flags(texts.iter().map(String::as_str));
+            let mut progs: Vec<&str> = Vec::new();
+            for e in entries {
+                let p = crate::compat_layers::program(&e.name);
+                if !progs.iter().any(|existing| existing.eq_ignore_ascii_case(p)) {
+                    progs.push(p);
+                }
+            }
+            let flags_str = gone.join(", ");
+            let progs_str = progs.join(", ");
+            args.insert("flags".into(), flags_str.clone());
+            args.insert("programs".into(), progs_str.clone());
+            let only_client_exe = progs.len() == 1 && progs[0].eq_ignore_ascii_case(GAME_EXE);
+            let (title, text) = if only_client_exe {
+                (
+                    "The game is set to run in a compatibility mode for all users.".into(),
+                    format!(
+                        "Windows' compatibility settings for this game's exe (all users) say: {flags_str}. A compatibility mode or \"run as \
+                         administrator\" can stop Kiln from loading. The fix clears those; display settings stay. Undo puts them back."
+                    ),
+                )
+            } else {
+                (
+                    format!("Windows compatibility settings are on for {progs_str} (all users)."),
+                    format!(
+                        "Windows' compatibility settings for {progs_str} (for all users) say: {flags_str}. Settings like these can stop \
+                         ShroudForge's windows from opening (Windows error 740) or stop Kiln from loading. The fix clears those; display \
+                         settings stay. Undo puts them back."
+                    ),
+                )
+            };
+            (Level::Warning, title, text, args)
         }
         Action::KnowndllsDinput8 => (Level::Problem, "Windows always loads its own dinput8.dll, so the game never loads Kiln.".into(),
             "KnownDLLs is a Windows protection: DLLs on its list always load from Windows' own folder, never from a program's \
@@ -931,8 +1017,14 @@ fn finding_words(a: Action, entries: &[Entry]) -> (crate::report::Level, String,
 
 /// The Windows settings that stop this game (`exe`: its full path) from loading Kiln. Reads only.
 pub fn scan(reg: &dyn Registry, exe: &str, choices: &Choices) -> Result<AdminScan> {
+    if !is_supported_game_exe(exe) {
+        return Err(Error::invalid("Expected a local path to enshrouded.exe."));
+    }
     let mut findings = Vec::new();
     for a in ACTIONS {
+        if a != Action::AppcompatLayer && !is_game_exe_path(exe) {
+            continue;
+        }
         let entries = candidates(reg, a, exe)?;
         if entries.is_empty() {
             continue;

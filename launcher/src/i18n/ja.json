@@ -3885,6 +3885,10 @@
     "filesMissingAntivirus": {
       "other": "ウイルス対策ソフトが削除した可能性があります。"
     },
+    "filesMissingSfUpdater": "ShroudForge の Updater が dinput8.dll をごみ箱に移動しました。",
+    "filesMissingAntivirusOthers": {
+      "other": "ほかのファイルはウイルス対策ソフトが削除した可能性があります。"
+    },
     "filesMissingRepair": {
       "other": "「修復」で元に戻せます。"
     },
@@ -8283,6 +8287,7 @@
     "fixAria": "修復: {title}",
     "openRuntime": "「ランタイム」を開く",
     "openPlay": "「プレイ」を開く",
+    "openWindowsSettings": "Windows の設定で確認",
     "blocked": "今はできません: {why}",
     "skippedLabel": "Kiln Doctor が確認できなかったもの",
     "finding": {
@@ -8406,6 +8411,16 @@
         "worldsNote": "対象のローカルセーブ: {worlds}。",
         "cappedTitle": "建築メモリの拡張が上限に達しました",
         "capped": "前回のプレイ中に建築用メモリを拡張できませんでした。RAM の空き容量と {config} の上限設定 {setting} を確認してください。手動で設定した {setting} の値が小さすぎる可能性があります。"
+      },
+      "compat-layers": {
+        "title": "{programs} に Windows の互換性設定が有効になっています",
+        "text": "お使いの Windows アカウントで {programs} に {flags} が設定されています。こうした設定があると、ShroudForge のウィンドウが開かなくなったり（Windows エラー 740）、Kiln が読み込まれなくなったりします。修復はお使いのアカウントだけでこれらをオフにします。画面表示の設定は残り、元に戻すで復元できます。",
+        "adminTitle": "Windows が {programs} を管理者として実行する設定になっています",
+        "admin": "管理者権限なしで起動したゲームは、このように設定されたプログラムを起動できません（Windows エラー 740）。そのため ShroudForge のウィンドウやショートカットが開かなかったり、Kiln が読み込まれなかったりします。修復はお使いのアカウントだけでこの設定をオフにします。画面表示の設定は残り、元に戻すで復元できます。",
+        "allUsersAdminTitle": "Windows がすべてのユーザーに対して {programs} を管理者として実行する設定になっています",
+        "allUsersAdmin": "管理者権限なしで起動したゲームは、このように設定されたプログラムを起動できません（Windows エラー 740）。この設定はすべてのユーザー向けなので、変更できるのは管理者だけです。",
+        "allUsersCompatTitle": "{programs} に Windows の互換性設定が有効になっています（すべてのユーザー）",
+        "allUsersCompat": "すべてのユーザー向けに {programs} に {flags} が設定されています。こうした設定があると、ShroudForge のウィンドウが開かなくなったり（Windows エラー 740）、Kiln が読み込まれなくなったりします。すべてのユーザー向けの設定なので、変更できるのは管理者だけです。"
       }
     },
     "steps": {
@@ -8432,7 +8447,8 @@
         "shroudforgeOffServer": "サーバーの mods/ から {mods} の手動配置フォルダーを削除します。\n「Mod を追加」から追加して Kiln に有効なコピーを配置させ、サーバーを再起動します。"
       },
       "runtime-in-library": "これらのランタイム DLL のいずれかがプロファイルに追加されている場合は、先にプロファイルから削除してください。\nEnshrouded を終了し、設定 > Mod とプロファイル > ライブラリ で「整理」をクリックして未使用のコピーを削除します。",
-      "voxel-store": "大きなワールドを読み込む前に、ブラウザや他のゲームなどメモリを多く使うアプリを閉じて空き RAM を確保してください。\n手動上限を設定している場合は {config} を開き、{setting} を増やすか 0 に設定してシステム RAM に合わせて自動拡張させてください。"
+      "voxel-store": "大きなワールドを読み込む前に、ブラウザや他のゲームなどメモリを多く使うアプリを閉じて空き RAM を確保してください。\n手動上限を設定している場合は {config} を開き、{setting} を増やすか 0 に設定してシステム RAM に合わせて自動拡張させてください。",
+      "compat-layers": "下の「Windows の設定」で「修復」をクリックします。Windows が一度だけ管理者の承認を求めます。元に戻すで復元できます。\n手動で変更する場合（{programs}）：プログラムを右クリックし、プロパティ > 互換性 > 「すべてのユーザーの設定を変更」を開いて、「管理者としてこのプログラムを実行する」と互換モードのチェックを外してください。"
     },
     "change": {
       "move": "{file} を Kiln Doctor のバックアップに移します。",
@@ -8474,6 +8490,7 @@
       "steam-verify": "Steam にゲームファイルの確認を頼みました",
       "set-aside-loader": "別のローダーを退避しました",
       "chain-off": "チェーンロード行をオフにしました",
+      "compat-layers": "Windows の互換性設定を消去しました",
       "steamcmd-validate": "SteamCMD がサーバーのファイルを確認しました"
     },
     "history": {
@@ -8601,7 +8618,9 @@
       },
       "appcompat-layer": {
         "title": "ゲームがすべてのユーザーで互換モードで動いています",
+        "titlePrograms": "{programs} の Windows 互換性設定（すべてのユーザー）",
         "text": "ゲーム用の Windows の互換性設定（すべてのユーザー）は次のとおりです: {flags}。互換モードや「管理者として実行」は、Kiln が読み込まれなくなる原因になることがあります。修復ではこれらを消去します。画面表示の設定は残ります。",
+        "textPrograms": "{programs} 用の Windows の互換性設定（すべてのユーザー）は次のとおりです: {flags}。こうした設定があると、ShroudForge のウィンドウが開かなくなったり（Windows エラー 740）、Kiln が読み込まれなくなったりします。修復ではこれらを消去します。画面表示の設定は残ります。",
         "done": "ゲームの互換モードを消去しました"
       },
       "knowndlls-dinput8": {
@@ -8656,6 +8675,7 @@
       "doctor_steam_verify": "Steam にゲームファイルの確認を頼みますか？",
       "doctor_set_aside": "{loader} 独自のローダーを退避しますか？",
       "doctor_chain_off": "見つからないファイルを指すチェーンロード行をオフにしますか？",
+      "doctor_compat_layers": "このアカウントの Windows 互換性設定を消去しますか？",
       "doctor_undo": "{when} の Kiln Doctor の修復を元に戻しますか？"
     },
     "line": {
@@ -8688,7 +8708,10 @@
       "doctorOnlyThere": "これらの Mod は、ライブラリに追加するまで動かなくなります: {names}",
       "doctorUndo": "Doctor ページの「元に戻す」で戻せます。",
       "doctorPutBack": "{file} をゲームフォルダーに戻します。",
-      "doctorChainBack": "kiln/chain.ini の {line} 行を再びオンにします。"
+      "doctorChainBack": "kiln/chain.ini の {line} 行を再びオンにします。",
+      "doctorRegChange": "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers の {name} を {from} から {to} に変更します。",
+      "doctorRegRemove": "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers から {name}（{value}）を削除します。",
+      "doctorRegPutBack": "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers に {name} を戻します: {value}。"
     }
   },
   "voxelGuard": {

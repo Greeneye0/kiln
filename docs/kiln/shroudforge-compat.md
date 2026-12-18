@@ -773,8 +773,11 @@ set to run as administrator for the account, started both windows and that keybo
 none after the call (dev33/out/b3317-sf-elevation/review-win). Not yet seen with ShroudForge's real runtime or in a
 game. If a helper still fails with 740, kiln.log says what it means and what to untick once per start, and a
 short line for each later helper; the support report lists the values (`compat-run-as-admin`) and the standby feed
-(section 5.6) gives mod shortcuts the game's keys. Kiln Doctor does not repair these settings yet (a follow-up: remove
-`RUNASADMIN` from the player's own HKCU value).
+(section 5.6) gives mod shortcuts the game's keys. Since 0.2.0-dev.33.18, Kiln Doctor (`compat-layers`) detects
+`RUNASADMIN` (and other breaking compatibility layers) on the game's exes, `shroudforge\shroudforge.exe` and
+`kiln-launcher.exe` in HKCU and HKLM: it clears the player's own HKCU layers after confirmation with Undo, and for
+all-users HKLM values explains that administrator rights are needed and offers either the single elevated fix in
+**Windows settings** (with Undo) or manual steps.
 
 **SF's key helper is a different path.** `shroudforge.input.is_keybind_down` and `was_keybind_pressed` (for mods
 with a `control: "keybind"` setting) take key state from a hidden child,
@@ -1720,7 +1723,11 @@ edits: the fork's `kiln/UPSTREAM-PATCHES.md` and `kiln/README.md` ("Merging upst
   ShroudForge: if an older ShroudForge's record lists its own `dinput8.dll`, the `dinput8.dll` there (Kiln's loader)
   goes to ShroudForge's recycle bin and Kiln does not start until it is put back. Kiln can't stop that program; the
   launcher's Runtime page lists the missing `dinput8.dll` (`kiln_manage::install::missing_files`) and its Repair puts it
-  back, though its hint names an antivirus as the likely cause. The bundled runtime used to ask that Updater
+  back. Since 0.2.0-dev.33.18, when ShroudForge's recycle bin (`shroudforge/recycle-bin/*/manifest.json`, entry
+  `"Removed legacy ShroudForge DLLs"`) shows ShroudForge's Updater moved Kiln's `dinput8.dll`, the Runtime page names
+  ShroudForge's Updater instead of blaming an antivirus. Proof is an entry newer than Kiln's last install or Repair whose
+  `files` list holds `dinput8.dll` with the install receipt's SHA-256; `restorePaths` alone (the Updater asked for the
+  file but did not find it) or a missing hash is no proof. The bundled runtime used to ask that Updater
   for its post-install steps at every start, so with those steps still pending (the Updater's own run right after the
   install failed or was put off) the game start waited for the Updater, the Updater for the game, and once the game was
   ended `dinput8.dll` could go. Since 0.2.0-dev.33.17 (fork `d5a1d895`) the runtime's start does not ask an Updater

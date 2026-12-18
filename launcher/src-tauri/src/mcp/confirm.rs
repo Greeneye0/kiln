@@ -142,6 +142,7 @@ pub const EN: &[(&str, &str)] = &[
     ("title.doctor_steam_verify", "Ask Steam to check the game's files?"),
     ("title.doctor_set_aside", "Set {loader}'s own loader aside?"),
     ("title.doctor_chain_off", "Switch off chain-load lines to missing files?"),
+    ("title.doctor_compat_layers", "Clear Windows compatibility settings for this account?"),
     ("title.doctor_undo", "Undo Kiln Doctor's repair from {when}?"),
     ("line.game", "Game: {path}"),
     ("line.from", "From: {path}"),
@@ -173,6 +174,9 @@ pub const EN: &[(&str, &str)] = &[
     ("line.doctorUndo", "Undo on the Doctor page puts it back."),
     ("line.doctorPutBack", "Puts {file} back in the game folder."),
     ("line.doctorChainBack", "Switches {line} back on in kiln/chain.ini."),
+    ("line.doctorRegChange", "Changes {name} in HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers from {from} to {to}."),
+    ("line.doctorRegRemove", "Removes {name} ({value}) from HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers."),
+    ("line.doctorRegPutBack", "Puts back {name} in HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers: {value}."),
 ];
 
 /// `key` in English with its values; the key itself when the table has none.

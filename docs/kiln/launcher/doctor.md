@@ -26,6 +26,13 @@ protection only when the player chooses that item on its own.
 | `unlisted-mods` | Mods in the game folder that the profile does not load | Open Play to review and add them |
 | `kiln-update-needed` | Profile mods need a newer Kiln | Open Runtime to review the update, or follow the launcher update instructions |
 | `steam-prefers-system32` | Steam on Windows runs with “prefer System32 images” enabled | Exit Steam, restart it and try Play again |
+| `compat-layers` | Per-user (`HKCU\...\AppCompatFlags\Layers`) breaking compatibility layers (`RUNASADMIN`, `RUNASHIGHEST`, `ELEVATECREATEPROCESS`, older Windows modes) on the game's exes, `shroudforge\shroudforge.exe`, `kiln-launcher.exe` or the running launcher's own exe | Clear those layers for this account (display settings stay; a value left with only markers such as `~` goes); Undo puts the exact original values back |
+| `compat-layers-all-users` | All-users (`HKLM\...\AppCompatFlags\Layers`) breaking compatibility layers: exactly the values the `appcompat-layer` fix in **Windows settings** changes (the launcher only as `kiln-launcher.exe`) | Advice, never changed here: **Fix** under **Windows settings** (one administrator prompt, with Undo), or untick by hand under “Change settings for all users” |
+
+Both compatibility checks read the registry's 64-bit view, where Windows' Compatibility tab writes. Values a 32-bit
+program wrote under `WOW6432Node` are not read. The "run as an administrator" words are used only when every flag is
+`RUNASADMIN` or `RUNASHIGHEST`; `ELEVATECREATEPROCESS` (which only elevates what a program starts) gets the general
+compatibility words.
 
 When the selected `kiln-greeneye.dll` is missing, `kiln-files` names affected mods. The quick check looks
 for the file and the full scan also checks its hash. If it disappears again, check whether antivirus quarantined it.
@@ -267,7 +274,7 @@ against the preview, and verifies both the Undo record and every write. Exit cod
 |---|---|---|---|---|
 | `ifeo-debugger` | `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\enshrouded.exe` `Debugger` (and `UseFilter` subkeys whose `FilterFullPath` is this game's exe) | Removes the value | No | Writes the old value back |
 | `ifeo-verifier` | Same keys: `VerifierDlls`, `GlobalFlag` bit 0x100 | Removes `VerifierDlls`; clears bit 0x100 (the value goes when nothing is left) | No | Old values back |
-| `appcompat-layer` | `SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`, the value named by this game's exe path | Removes compatibility modes and RUNASADMIN; other flags stay | No | Old string back |
+| `appcompat-layer` | `SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`, values named by the game's exes (`enshrouded.exe`, `enshrouded_server.exe`), `<game>\shroudforge\shroudforge.exe` or `kiln-launcher.exe` | Removes elevation layers (`RUNASADMIN`, `RUNASHIGHEST`, `ELEVATECREATEPROCESS`) and compatibility modes; display and other flags stay | No | Old values back (a record from a helper before 0.2.0-dev.33.18, which cleared only `enshrouded.exe`'s value and kept `RUNASHIGHEST` and `ELEVATECREATEPROCESS`, is checked against that older rule) |
 | `knowndlls-dinput8` | `SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs`, `DINPUT8` or `dinput8.dll` with data `dinput8.dll` | Removes it (Windows' default; takes effect after a restart) | **Yes**, for every program | The value back |
 | `mitigation-prefer-system32` | IFEO `enshrouded.exe` `MitigationOptions` (QWORD or binary) with "Prefer System32 images" always on | Clears those two bits; other mitigations stay | **Yes**, for `enshrouded.exe` only | Old data back |
 
@@ -301,5 +308,4 @@ the prompt names a program the player installed, with the same trust as the laun
 ## Later
 
 From the catalog's later list: the overlay start guard, the Proton DLL override, a mod-crash bisect and Crucible pack
-repair. Not covered yet: per-user (HKCU) compatibility layers, the system-wide exploit protection setting, and
-servers on rented or remote hosts.
+repair. Not covered yet: the system-wide exploit protection setting, and servers on rented or remote hosts.

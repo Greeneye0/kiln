@@ -66,6 +66,12 @@ export function doctorWords(t: TFunction, f: DoctorFinding): { title: string; te
     const worldsNote = f.args.worlds && hasKey(`${base}.worldsNote`) ? t(`${base}.worldsNote`, args) : "";
     return { title, text: [text, worldsNote].filter(Boolean).join(" ") };
   }
+  if (f.check === "compat-layers") {
+    const reason = f.args.reason;
+    const rTitle = reason && hasKey(`${base}.${reason}Title`) ? t(`${base}.${reason}Title`, args) : title;
+    const rText = reason && hasKey(`${base}.${reason}`) ? t(`${base}.${reason}`, args) : text;
+    return { title: rTitle, text: rText };
+  }
   if (f.check !== "game-data") return { title, text };
   const { reason, backupFile } = f.args;
   const mods = f.args.mods ? t(`${base}.affectedMods`, args) : "";

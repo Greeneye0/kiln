@@ -347,3 +347,124 @@ fn a_partial_registry_read_is_neither_clean_nor_authority_to_change_a_subset() {
         assert_eq!(r.writes, 0);
     }
 }
+
+#[test]
+fn appcompat_layer_covers_shroudforge_launcher_and_server_with_undo_and_allowlist() {
+    let sf = r"C:\Program Files (x86)\Steam\steamapps\common\Enshrouded\shroudforge\shroudforge.exe";
+    let srv = r"C:\Program Files (x86)\Steam\steamapps\common\Enshrouded\enshrouded_server.exe";
+    let launcher = r"C:\Users\player\AppData\Local\Kiln Launcher\kiln-launcher.exe";
+    let other_game = r"D:\Other\Enshrouded\shroudforge\shroudforge.exe";
+    let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+
+    let mut r = Fake::default();
+    r.put(LAYERS, sf, RegData::Sz("~ HIGHDPIAWARE RUNASADMIN".into()));
+    r.put(LAYERS, launcher, RegData::Other { kind: 1, bytes: utf16("~ RUNASHIGHEST") });
+    r.put(LAYERS, srv, RegData::Sz("$ ~ ELEVATECREATEPROCESS".into()));
+    r.put(LAYERS, other_game, RegData::Sz("~ RUNASADMIN".into()));
+    r.put(LAYERS, r"C:\Windows\notepad.exe", RegData::Sz("~ RUNASADMIN".into()));
+    let original = r.keys.clone();
+
+    let s = scan(&r, EXE, &Choices::default()).unwrap();
+    assert_eq!(ids(&s), ["appcompat-layer"]);
+    let f = &s.findings[0];
+    assert_eq!(f.entries.len(), 3, "game dir's shroudforge, server, and launcher; never other game copy or notepad");
+    assert_eq!(f.args["programs"], "enshrouded_server.exe, shroudforge.exe, kiln-launcher.exe");
+    assert_eq!(f.args["flags"], "ELEVATECREATEPROCESS, RUNASADMIN, RUNASHIGHEST");
+    assert!(f.title.contains("shroudforge.exe"), "{}", f.title);
+
+    // Apply + Undo round-trips every entry including NUL-less REG_SZ Other
+    let (exit, why, id) = apply(&mut r, "appcompat-layer");
+    assert_eq!(exit, Exit::Done, "{why}");
+    assert_eq!(r.value(LAYERS, sf).unwrap(), Some(RegData::Sz("~ HIGHDPIAWARE".into())));
+    assert_eq!(r.value(LAYERS, launcher).unwrap(), None);
+    assert_eq!(r.value(LAYERS, srv).unwrap(), None);
+    assert_eq!(r.value(LAYERS, other_game).unwrap(), Some(RegData::Sz("~ RUNASADMIN".into())), "other copy untouched");
+    assert!(scan(&r, EXE, &Choices::default()).unwrap().findings.is_empty());
+
+    assert_eq!(run_plan(&undo_plan(&r, &id), &mut r, NOW).0, Exit::Done);
+    assert_eq!(r.keys, original, "exact original bytes (including NUL-less Other) restored");
+
+    // Allowlist guard checks
+    assert!(allowed(LAYERS, sf, None));
+    assert!(allowed(LAYERS, launcher, None));
+    assert!(allowed(LAYERS, srv, None));
+    assert!(!allowed(LAYERS, r"C:\Other\shroudforge.exe", None), "must be inside shroudforge\\");
+    assert!(!allowed(LAYERS, r"\\server\share\kiln-launcher.exe", None), "no UNC");
+
+    // Server exe scan checks appcompat-layer without erroring on client-only IFEO actions
+    let mut rs = Fake::default();
+    rs.put(LAYERS, srv, RegData::Sz("~ RUNASADMIN".into()));
+    let ss = scan(&rs, srv, &Choices::default()).unwrap();
+    assert_eq!(ids(&ss), ["appcompat-layer"]);
+    let f = &ss.findings[0];
+    let req = request_id();
+    let plan = plan_for(&ss, "appcompat-layer", &f.token, srv, &req).unwrap();
+    assert_eq!(run_plan(&plan.to_bytes(), &mut rs, NOW).0, Exit::Done);
+    assert_eq!(rs.value(LAYERS, srv).unwrap(), None);
+    assert_eq!(run_plan(&undo_plan(&rs, &req), &mut rs, NOW).0, Exit::Done);
+    assert_eq!(rs.value(LAYERS, srv).unwrap(), Some(RegData::Sz("~ RUNASADMIN".into())));
+}
+
+/// Undo records written by the helper before 0.2.0-dev.33.18 (one value, the narrower rule: RUNASHIGHEST and `#`
+/// stayed) are still undone exactly; a forged record that only looks old is still refused.
+#[test]
+fn appcompat_layer_undo_records_from_older_helpers_still_undo() {
+    let legacy = |id: &str, before: RegData, after: Option<RegData>| UndoRecord {
+        format: 1,
+        id: id.into(),
+        action: Action::AppcompatLayer,
+        at: NOW.into(),
+        exe: EXE.into(),
+        changes: vec![Kept { key: LAYERS.into(), name: EXE.into(), before, after }],
+    };
+    let store = |r: &mut Fake, rec: &UndoRecord| {
+        r.put(&record_key(&rec.id), "record", RegData::Sz(serde_json::to_string(rec).unwrap()));
+    };
+
+    // RUNASHIGHEST stayed under the old rule; the new one would take it too
+    let id = "0123456789abcdef0123456789abcdef";
+    let mut r = Fake::default();
+    r.put(LAYERS, EXE, RegData::Sz("~ RUNASHIGHEST".into()));
+    let rec = legacy(id, RegData::Sz("~ RUNASADMIN RUNASHIGHEST".into()), Some(RegData::Sz("~ RUNASHIGHEST".into())));
+    store(&mut r, &rec);
+    assert!(rec.valid(&r));
+    assert_eq!(run_plan(&undo_plan(&r, id), &mut r, NOW).0, Exit::Done);
+    assert_eq!(r.value(LAYERS, EXE).unwrap(), Some(RegData::Sz("~ RUNASADMIN RUNASHIGHEST".into())));
+
+    // `#` was a flag to the old rule, so the value stayed as `#`
+    let id = "fedcba9876543210fedcba9876543210";
+    let mut r = Fake::default();
+    r.put(LAYERS, EXE, RegData::Sz("#".into()));
+    let rec = legacy(id, RegData::Sz("# WIN8RTM".into()), Some(RegData::Sz("#".into())));
+    store(&mut r, &rec);
+    assert_eq!(run_plan(&undo_plan(&r, id), &mut r, NOW).0, Exit::Done);
+    assert_eq!(r.value(LAYERS, EXE).unwrap(), Some(RegData::Sz("# WIN8RTM".into())));
+
+    // Neither rule allows these: a different "before" than the transition, another program, two values
+    let bad = [
+        legacy(id, RegData::Sz("~ HIGHDPIAWARE".into()), Some(RegData::Sz("~ RUNASADMIN".into()))),
+        UndoRecord { changes: vec![Kept { key: LAYERS.into(), name: r"C:\Other\app.exe".into(), before: RegData::Sz("~ RUNASADMIN".into()), after: None }], ..legacy(id, RegData::Sz(String::new()), None) },
+        UndoRecord {
+            changes: vec![
+                Kept { key: LAYERS.into(), name: EXE.into(), before: RegData::Sz("~ RUNASADMIN RUNASHIGHEST".into()), after: Some(RegData::Sz("~ RUNASHIGHEST".into())) },
+                Kept { key: LAYERS.into(), name: EXE.to_uppercase(), before: RegData::Sz("~ WIN7RTM".into()), after: None },
+            ],
+            ..legacy(id, RegData::Sz(String::new()), None)
+        },
+    ];
+    for rec in bad {
+        assert!(!rec.valid(&Fake::default()), "{rec:?}");
+    }
+}
+
+/// A layer value with a NUL inside is never offered: allowed() would refuse to write it back, so the helper could only
+/// fail after the preview.
+#[test]
+fn appcompat_layer_skips_text_with_a_nul_inside() {
+    let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+    let mut r = Fake::default();
+    r.put(LAYERS, EXE, RegData::Other { kind: 1, bytes: utf16("~ RUNASADMIN \0X") });
+    assert!(candidates(&r, Action::AppcompatLayer, EXE).unwrap().is_empty());
+    r.put(LAYERS, EXE, RegData::Other { kind: 1, bytes: utf16("~ RUNASADMIN") });
+    assert_eq!(candidates(&r, Action::AppcompatLayer, EXE).unwrap().len(), 1, "a NUL-less value without a NUL inside is fine");
+}

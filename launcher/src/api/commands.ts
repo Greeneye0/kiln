@@ -602,6 +602,9 @@ export interface InstallState {
   /** (29.18) The files of `modified` that are not in the game folder at all: deleted, or removed or quarantined by an
    *  antivirus. A reinstall of the installed bundle (Runtime's Repair) puts them back. Absent from older backends. */
   missingFiles?: string[];
+  /** (0.2.0-dev.33.18) True when `dinput8.dll` is in `missingFiles` and ShroudForge's recycle bin shows ShroudForge's
+   *  Updater moved it ("Removed legacy ShroudForge DLLs"). Absent/false otherwise. */
+  dinput8RecycledByShroudforge?: boolean;
   /** A file the installer cannot safely replace yet, with the reason. */
   repairBlocked?: string;
   upgradeAvailable: string | null;
@@ -2958,13 +2961,14 @@ export const foundIcons = (gameId: GameId, profileId: ProfileId) => call<Record<
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "compat-layers";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
-/** One change a fix makes, for its confirm. Paths are game-relative, '/' separated ("" = the game folder). */
+/** One change a fix makes, for its confirm. Paths are game-relative, '/' separated ("" = the game folder); for
+ *  registry-value, path is the HKCU AppCompatFlags\Layers value name, line is the current value, to is the new value (absent = removed). */
 export interface DoctorChange {
-  op: "move" | "restore-eml" | "switch-off" | "steam-verify" | "install";
+  op: "move" | "restore-eml" | "switch-off" | "steam-verify" | "install" | "registry-value";
   path: string;
   to?: string;
   size?: number;
@@ -2972,7 +2976,7 @@ export interface DoctorChange {
 }
 export interface DoctorFix {
   kind: DoctorFixKind;
-  /** kind doctor: "repair-eml" | "steam-verify" | "set-aside-loader" | "chain-off". */
+  /** kind doctor: "repair-eml" | "steam-verify" | "set-aside-loader" | "chain-off" | "compat-layers". */
   action?: string;
   changes: DoctorChange[];
   /** The changes in English, one line each. */
@@ -3038,8 +3042,12 @@ export interface DoctorScan {
 export const doctorScan = (gameId: GameId) => call<DoctorScan>("doctor_scan", { gameId });
 export const doctorRepair = (gameId: GameId, findingId: string, token: string) => call<DoctorRecord>("doctor_repair", { gameId, findingId, token });
 export const doctorUndo = (gameId: GameId, recordId: string) => call<DoctorRecord>("doctor_undo", { gameId, recordId });
-/** A Doctor record can be undone: a Doctor repair that moved a file or changed chain.ini, not undone yet. */
-export const doctorCanUndo = (r: DoctorRecord) => r.state === "done" && (r.action === "chain-off" || r.action === "set-aside-loader") && ((r.files?.length ?? 0) > 0 || r.changes.some((c) => c.op === "switch-off"));
+/** A Doctor record can be undone: a Doctor repair that moved a file, changed chain.ini, or cleared HKCU compatibility layers, not undone yet. */
+export const doctorCanUndo = (r: DoctorRecord) =>
+  r.state === "done" && (
+    ((r.action === "chain-off" || r.action === "set-aside-loader") && ((r.files?.length ?? 0) > 0 || r.changes.some((c) => c.op === "switch-off")))
+    || (r.action === "compat-layers" && r.changes.some((c) => c.op === "registry-value"))
+  );
 /** (0.2.0-dev.33, kiln_manage::doctor::quick) The quick check before Play: sizes, loaders, chain.ini, Kiln's files. */
 export interface DoctorQuick {
   gameId: GameId;

@@ -4262,6 +4262,10 @@
     "filesMissingAntivirus": {
       "other": "这些文件可能已被杀毒软件移除。"
     },
+    "filesMissingSfUpdater": "ShroudForge 的更新程序已将 dinput8.dll 移至其回收站。",
+    "filesMissingAntivirusOthers": {
+      "other": "其他文件可能已被杀毒软件移除。"
+    },
     "filesMissingRepair": {
       "other": "点击「修复」可补回缺失的文件。"
     },
@@ -8873,6 +8877,7 @@
     "fixAria": "修复：{title}",
     "openRuntime": "打开「运行时」",
     "openPlay": "打开「开始游戏」",
+    "openWindowsSettings": "在 Windows 设置中查看",
     "blocked": "暂时不能操作：{why}",
     "skippedLabel": "Kiln Doctor 无法检查的内容",
     "finding": {
@@ -8996,6 +9001,16 @@
         "worldsNote": "受影响的本地存档：{worlds}。",
         "cappedTitle": "建筑内存扩展已达上限",
         "capped": "上次游戏时，Kiln 未能为建筑分配更多内存。请检查可用内存和 {config} 中的 {setting} 上限。如果手动设置了 {setting}，请确认其值是否过低。"
+      },
+      "compat-layers": {
+        "title": "{programs} 启用了 Windows 兼容性设置",
+        "text": "你的 Windows 账户为 {programs} 设置了 {flags}。这类设置可能导致 ShroudForge 的窗口无法打开（Windows 错误 740）或 Kiln 无法加载。修复只会为你的账户关闭这些设置；显示设置会保留，撤销可恢复。",
+        "adminTitle": "Windows 已设置为以管理员身份运行 {programs}",
+        "admin": "未以管理员权限运行的游戏无法启动这样设置的程序（Windows 错误 740），因此 ShroudForge 的窗口和快捷键可能打不开，或 Kiln 无法加载。修复只会为你的账户关闭此设置；显示设置会保留，撤销可恢复。",
+        "allUsersAdminTitle": "Windows 已为所有用户设置为以管理员身份运行 {programs}",
+        "allUsersAdmin": "未以管理员权限运行的游戏无法启动这样设置的程序（Windows 错误 740）。此设置适用于所有用户，只有管理员才能更改。",
+        "allUsersCompatTitle": "{programs} 启用了 Windows 兼容性设置（所有用户）",
+        "allUsersCompat": "所有用户都为 {programs} 设置了 {flags}。这类设置可能导致 ShroudForge 的窗口无法打开（Windows 错误 740）或 Kiln 无法加载。这些设置适用于所有用户，只有管理员才能更改。"
       }
     },
     "steps": {
@@ -9022,7 +9037,8 @@
         "shroudforgeOffServer": "从服务器的 mods/ 中移除 {mods} 的手动目录。\n通过「添加模组」添加该模组，让 Kiln 放置自己开启的副本，然后重启服务器。"
       },
       "runtime-in-library": "如果这些运行时 DLL 中有被添加到配置方案的，请先将其从配置方案中移除。\n关闭 Enshrouded，然后打开 设置 > 模组与配置方案 > 模组库，点击「清理」移除未使用的副本。",
-      "voxel-store": "在加载大型世界前，关闭占用大量内存的程序（如浏览器或其他游戏），确保 Kiln 拥有足够的可用内存。\n如果你设置了手动上限，请打开 {config} 并调高 {setting}（或设为 0 以按系统可用内存自动扩展）。"
+      "voxel-store": "在加载大型世界前，关闭占用大量内存的程序（如浏览器或其他游戏），确保 Kiln 拥有足够的可用内存。\n如果你设置了手动上限，请打开 {config} 并调高 {setting}（或设为 0 以按系统可用内存自动扩展）。",
+      "compat-layers": "点击下方“Windows 设置”中的“修复”。Windows 会请求一次管理员确认，撤销可恢复。\n或自行修改（{programs}）：右键点击该程序，打开属性 > 兼容性，点击“更改所有用户的设置”，取消勾选“以管理员身份运行此程序”和任何兼容模式。"
     },
     "change": {
       "move": "把 {file} 移到 Kiln Doctor 的备份中。",
@@ -9064,6 +9080,7 @@
       "steam-verify": "已请 Steam 检查游戏文件",
       "set-aside-loader": "已移开另一个加载器",
       "chain-off": "已关闭一条链式加载行",
+      "compat-layers": "已清除 Windows 兼容性设置",
       "steamcmd-validate": "SteamCMD 已检查服务器的文件"
     },
     "history": {
@@ -9191,7 +9208,9 @@
       },
       "appcompat-layer": {
         "title": "游戏正以兼容模式运行（对所有用户）",
+        "titlePrograms": "{programs} 的 Windows 兼容性设置（所有用户）",
         "text": "Windows 为游戏（对所有用户）设置的兼容性选项是：{flags}。兼容模式或“以管理员身份运行”可能让 Kiln 无法加载。修复会清除这些选项；显示设置会保留。",
+        "textPrograms": "Windows 为 {programs}（所有用户）设置的兼容性选项是：{flags}。这类设置可能导致 ShroudForge 的窗口无法打开（Windows 错误 740）或 Kiln 无法加载。修复会清除这些选项；显示设置会保留。",
         "done": "已清除游戏的兼容模式"
       },
       "knowndlls-dinput8": {
@@ -9246,6 +9265,7 @@
       "doctor_steam_verify": "让 Steam 检查游戏文件吗？",
       "doctor_set_aside": "把 {loader} 自带的加载器移开吗？",
       "doctor_chain_off": "关闭指向缺失文件的链式加载行吗？",
+      "doctor_compat_layers": "要清除此账户的 Windows 兼容性设置吗？",
       "doctor_undo": "撤销 {when} 的 Kiln Doctor 修复吗？"
     },
     "line": {
@@ -9278,7 +9298,10 @@
       "doctorOnlyThere": "这些模组在你把它们加入模组库之前不会运行：{names}",
       "doctorUndo": "在 Doctor 页面点撤销即可放回。",
       "doctorPutBack": "把 {file} 放回游戏文件夹。",
-      "doctorChainBack": "重新启用 kiln/chain.ini 中的 {line} 这一行。"
+      "doctorChainBack": "重新启用 kiln/chain.ini 中的 {line} 这一行。",
+      "doctorRegChange": "把 HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers 中的 {name} 从 {from} 改为 {to}。",
+      "doctorRegRemove": "从 HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers 中移除 {name}（{value}）。",
+      "doctorRegPutBack": "把 {name} 放回 HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers：{value}。"
     }
   },
   "voxelGuard": {

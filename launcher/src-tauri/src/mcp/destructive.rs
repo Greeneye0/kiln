@@ -79,13 +79,13 @@ pub fn tools() -> Vec<ToolDef> {
         destructive("doctor_repair", "Run a Kiln Doctor repair",
             "Runs the repair Kiln Doctor offers for one finding of doctor_scan (a fix of kind \"doctor\"), as the Doctor page's Fix: \
              repair-eml restores one verified file and keeps its old copy, steam-verify asks Steam to check the game's files, set-aside-loader moves another loader's own loader into Kiln Doctor's \
-             backups, chain-off switches off chain-load lines to missing DLLs. The launcher's question lists each change. Refused while \
+             backups, chain-off switches off chain-load lines to missing DLLs, compat-layers clears breaking per-user Windows compatibility layers (HKCU). The launcher's question lists each change. Refused while \
              the game runs or Steam updates it. Undo: doctor_undo. Needs confirm: true and the player's Yes in the launcher.",
             json!({"game_id": st("The game (status)."), "finding_id": st("The finding's id (doctor_scan).")}),
             &["game_id", "finding_id"], "doctor_repair", (|c, a| Box::pin(doctor_repair(c, a)), |a| Box::pin(ask_doctor_repair(a)))),
         destructive("doctor_undo", "Undo a Kiln Doctor repair",
             "Puts back what one of Kiln Doctor's repairs changed (a record of doctor_scan's history that can be undone), as the Doctor \
-             page's Undo: only while the files are still as the repair left them. Needs confirm: true and the player's Yes in the launcher.",
+             page's Undo: only while the files (or, for compat-layers, the Windows settings) are still as the repair left them. Needs confirm: true and the player's Yes in the launcher.",
             json!({"game_id": st("The game (status)."), "record_id": st("The repair's id (doctor_scan's history).")}),
             &["game_id", "record_id"], "doctor_undo", (|c, a| Box::pin(doctor_undo(c, a)), |a| Box::pin(ask_doctor_undo(a)))),
     ]
@@ -269,6 +269,7 @@ async fn ask_doctor_repair(a: Value) -> Result<Question, Error> {
         Some("steam-verify") => "doctor_steam_verify",
         Some("repair-eml") => "doctor_repair_eml",
         Some("set-aside-loader") => "doctor_set_aside",
+        Some("compat-layers") => "doctor_compat_layers",
         _ => "doctor_chain_off",
     };
     let loader = f.args.get("loader").cloned().unwrap_or_default();
@@ -282,6 +283,17 @@ async fn ask_doctor_repair(a: Value) -> Result<Question, Error> {
             ChangeOp::SwitchOff => q.line("doctorSwitchOff", &[("line", doctor_name(c.line.as_deref().unwrap_or_default())?)]),
             ChangeOp::SteamVerify => q.line("doctorSteam", &[]),
             ChangeOp::Install => q,
+            ChangeOp::RegistryValue => match c.to.as_deref() {
+                Some(to) => q.line("doctorRegChange", &[
+                    ("name", doctor_name(&c.path)?),
+                    ("from", doctor_name(c.line.as_deref().unwrap_or_default())?),
+                    ("to", doctor_name(to)?),
+                ]),
+                None => q.line("doctorRegRemove", &[
+                    ("name", doctor_name(&c.path)?),
+                    ("value", doctor_name(c.line.as_deref().unwrap_or_default())?),
+                ]),
+            },
         };
     }
     if let Some(names) = f.args.get("onlyThere").filter(|n| !n.is_empty()) {
@@ -320,6 +332,12 @@ async fn ask_doctor_undo(a: Value) -> Result<Question, Error> {
     }
     for change in rec.changes.iter().filter(|c| c.op == kiln_manage::doctor::ChangeOp::SwitchOff) {
         q = q.line("doctorChainBack", &[("line", doctor_name(change.line.as_deref().unwrap_or_default())?)]);
+    }
+    for change in rec.changes.iter().filter(|c| c.op == kiln_manage::doctor::ChangeOp::RegistryValue) {
+        q = q.line("doctorRegPutBack", &[
+            ("name", doctor_name(&change.path)?),
+            ("value", doctor_name(change.line.as_deref().unwrap_or_default())?),
+        ]);
     }
     Ok(q)
 }

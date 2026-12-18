@@ -3954,6 +3954,11 @@
       "one": "Um antivírus pode tê-lo removido.",
       "other": "Um antivírus pode tê-los removido."
     },
+    "filesMissingSfUpdater": "O Updater do ShroudForge moveu dinput8.dll para a lixeira dele.",
+    "filesMissingAntivirusOthers": {
+      "one": "Um antivírus pode ter removido o outro arquivo.",
+      "other": "Um antivírus pode ter removido os outros arquivos."
+    },
     "filesMissingRepair": {
       "one": "Reparar o coloca de volta.",
       "other": "Reparar os coloca de volta."
@@ -8477,6 +8482,7 @@
     "fixAria": "Reparar: {title}",
     "openRuntime": "Abrir Runtime",
     "openPlay": "Abrir Jogar",
+    "openWindowsSettings": "Ver nas configurações do Windows",
     "blocked": "Agora não: {why}",
     "skippedLabel": "O que o Kiln Doctor não conseguiu verificar",
     "finding": {
@@ -8606,6 +8612,16 @@
         "worldsNote": "Saves locais afetados: {worlds}.",
         "cappedTitle": "A expansão da memória de construção atingiu o limite",
         "capped": "Na última sessão, o Kiln não conseguiu ampliar a memória para construções. Confira a RAM disponível e o limite {setting} em {config}. Se você ajustou {setting} manualmente, o valor pode estar baixo demais."
+      },
+      "compat-layers": {
+        "title": "Há configurações de compatibilidade do Windows ativas para {programs}",
+        "text": "Sua conta do Windows tem {flags} definido para {programs}. Configurações assim podem impedir que as janelas do ShroudForge abram (erro 740 do Windows) ou que o Kiln carregue. O reparo as desativa só para a sua conta; as configurações de vídeo ficam. Desfazer as coloca de volta.",
+        "adminTitle": "O Windows está configurado para executar {programs} como administrador",
+        "admin": "Um jogo rodando sem privilégios de administrador não consegue iniciar um programa configurado assim (erro 740 do Windows), então as janelas e atalhos do ShroudForge podem não abrir, ou o Kiln pode não carregar. O reparo desativa isso só para a sua conta; as configurações de vídeo ficam. Desfazer coloca de volta.",
+        "allUsersAdminTitle": "O Windows executa {programs} como administrador para todos os usuários",
+        "allUsersAdmin": "Um jogo rodando sem privilégios de administrador não consegue iniciar um programa configurado assim (erro 740 do Windows). Essa configuração vale para todos os usuários, então só um administrador pode mudá-la.",
+        "allUsersCompatTitle": "Há configurações de compatibilidade do Windows ativas para {programs} (todos os usuários)",
+        "allUsersCompat": "Todos os usuários têm {flags} definido para {programs}. Configurações assim podem impedir que as janelas do ShroudForge abram (erro 740 do Windows) ou que o Kiln carregue. Elas valem para todos os usuários, então só um administrador pode mudá-las."
       }
     },
     "steps": {
@@ -8632,7 +8648,8 @@
         "shroudforgeOffServer": "Remova a pasta colocada manualmente de {mods} de mods/ no servidor.\nAdicione o mod por “Adicionar mods” para que o Kiln coloque sua própria cópia ativada e reinicie o servidor."
       },
       "runtime-in-library": "Se alguma dessas DLLs de runtime foi adicionada a um perfil, remova-a primeiro do perfil.\nFeche o Enshrouded, abra Configurações > Mods e perfis > Biblioteca e clique em Limpar para remover as cópias sem uso.",
-      "voxel-store": "Feche aplicativos que consomem muita memória (como navegadores ou outros jogos) antes de carregar mundos grandes para o Kiln ter RAM livre suficiente.\nSe você definiu um teto manual, abra {config} e aumente {setting} (ou defina como 0 para usar a RAM disponível automaticamente)."
+      "voxel-store": "Feche aplicativos que consomem muita memória (como navegadores ou outros jogos) antes de carregar mundos grandes para o Kiln ter RAM livre suficiente.\nSe você definiu um teto manual, abra {config} e aumente {setting} (ou defina como 0 para usar a RAM disponível automaticamente).",
+      "compat-layers": "Clique em Reparar em Configurações do Windows, mais abaixo. O Windows pede uma vez o sim de um administrador, e Desfazer coloca tudo de volta.\nOu mude manualmente ({programs}): clique com o botão direito no programa, abra Propriedades > Compatibilidade, clique em “Alterar configurações de todos os usuários” e desmarque “Executar este programa como administrador” e qualquer modo de compatibilidade."
     },
     "change": {
       "move": "Move {file} para os backups do Kiln Doctor.",
@@ -8674,6 +8691,7 @@
       "steam-verify": "Pediu ao Steam para verificar os arquivos do jogo",
       "set-aside-loader": "Deixou outro carregador de lado",
       "chain-off": "Desligou uma linha de carregamento em cadeia",
+      "compat-layers": "Limpou as configurações de compatibilidade do Windows",
       "steamcmd-validate": "O SteamCMD verificou os arquivos de um servidor"
     },
     "history": {
@@ -8805,7 +8823,9 @@
       },
       "appcompat-layer": {
         "title": "O jogo roda em um modo de compatibilidade para todos os usuários",
+        "titlePrograms": "Configurações de compatibilidade do Windows para {programs} (todos os usuários)",
         "text": "As configurações de compatibilidade do Windows para o jogo (para todos os usuários) dizem: {flags}. Um modo de compatibilidade ou “executar como administrador” pode impedir o Kiln de carregar. O reparo limpa isso; as configurações de vídeo ficam.",
+        "textPrograms": "As configurações de compatibilidade do Windows para {programs} (para todos os usuários) dizem: {flags}. Configurações assim podem impedir que as janelas do ShroudForge abram (erro 740 do Windows) ou que o Kiln carregue. O reparo limpa isso; as configurações de vídeo ficam.",
         "done": "Limpou o modo de compatibilidade do jogo"
       },
       "knowndlls-dinput8": {
@@ -8860,6 +8880,7 @@
       "doctor_steam_verify": "Pedir ao Steam para verificar os arquivos do jogo?",
       "doctor_set_aside": "Deixar de lado o carregador próprio do {loader}?",
       "doctor_chain_off": "Desligar as linhas de carregamento em cadeia de arquivos que faltam?",
+      "doctor_compat_layers": "Limpar as configurações de compatibilidade do Windows para esta conta?",
       "doctor_undo": "Desfazer o reparo do Kiln Doctor de {when}?"
     },
     "line": {
@@ -8892,7 +8913,10 @@
       "doctorOnlyThere": "Estes mods param de rodar até você adicioná-los na Biblioteca: {names}",
       "doctorUndo": "Desfazer na página Doctor coloca de volta.",
       "doctorPutBack": "Coloca {file} de volta na pasta do jogo.",
-      "doctorChainBack": "Reativa a linha {line} em kiln/chain.ini."
+      "doctorChainBack": "Reativa a linha {line} em kiln/chain.ini.",
+      "doctorRegChange": "Muda {name} em HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers de {from} para {to}.",
+      "doctorRegRemove": "Remove {name} ({value}) de HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers.",
+      "doctorRegPutBack": "Coloca {name} de volta em HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers: {value}."
     }
   },
   "voxelGuard": {

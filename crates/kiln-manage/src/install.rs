@@ -197,6 +197,12 @@ pub struct InstallState {
     /// bundle puts them back. Empty from older backends.
     #[serde(default)]
     pub missing_files: Vec<String>,
+    /// (0.2.0-dev.33.18) True when `dinput8.dll` is in [`missing_files`](Self::missing_files) and ShroudForge's
+    /// recycle bin (`shroudforge/recycle-bin/<entry>/manifest.json`, reason `"Removed legacy ShroudForge DLLs"`)
+    /// shows ShroudForge's Updater moved Kiln's loader there. Runtime names ShroudForge's Updater instead of blaming
+    /// an antivirus.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dinput8_recycled_by_shroudforge: bool,
     /// A file the same bundle cannot safely restore yet, with the installer's reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repair_blocked: Option<String>,
@@ -397,6 +403,119 @@ pub fn missing_files(game_dir: &Path, modified: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// ShroudForge 1.8.5+ Updater's recycle-bin reason when `migration.legacy-shroudforge-dlls` removes root DLLs.
+pub const SF_LEGACY_DLLS_REASON: &str = "Removed legacy ShroudForge DLLs";
+
+/// The part of a ShroudForge recycle-bin `manifest.json` the hint reads (fork `modules/updater/recycle_bin.rs`
+/// `EntryManifest`). Only `files` counts as proof: `restorePaths` lists every path the Updater asked for, also one it
+/// did not find and so never moved.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SfRecycleManifest {
+    #[serde(default)]
+    reason: String,
+    #[serde(default)]
+    created_at: Option<u64>,
+    #[serde(default)]
+    files: Vec<SfRecycleFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SfRecycleFile {
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    sha256: String,
+}
+
+fn find_dir_ci(parent: &Path, wanted: &str) -> Option<PathBuf> {
+    let direct = parent.join(wanted);
+    if std::fs::symlink_metadata(&direct).is_ok_and(|m| m.is_dir()) {
+        return Some(direct);
+    }
+    let rd = std::fs::read_dir(parent).ok()?;
+    for entry in rd.take(256).flatten() {
+        if entry.file_name().to_string_lossy().eq_ignore_ascii_case(wanted) {
+            let p = entry.path();
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn is_proxy_rel(path: &str) -> bool {
+    path.replace('\\', "/").trim_start_matches("./").eq_ignore_ascii_case(PROXY)
+}
+
+/// True when `dinput8.dll` is in `missing_files` and ShroudForge's recycle bin (`<game>/shroudforge/recycle-bin/*/manifest.json`)
+/// has a `"Removed legacy ShroudForge DLLs"` entry that stored Kiln's own `dinput8.dll`: its SHA-256 equals the install
+/// receipt's. No receipt hash or no stored hash means no proof, so no hint. An entry older than Kiln's last install or
+/// Repair is left out, so it does not hide a later antivirus deletion. Bounded reads; symlinks are refused.
+pub fn dinput8_recycled_by_shroudforge(
+    game_dir: &Path,
+    receipt: Option<&InstallReceipt>,
+    missing_files: &[String],
+) -> bool {
+    if !missing_files.iter().any(|p| p.eq_ignore_ascii_case(PROXY)) {
+        return false;
+    }
+    let Some(receipt_sha) = receipt
+        .and_then(|r| r.files.iter().find(|f| f.path.eq_ignore_ascii_case(PROXY)))
+        .map(|f| f.sha256.as_str())
+        .filter(|s| !s.is_empty())
+    else {
+        return false;
+    };
+    let Some(sf_dir) = find_dir_ci(game_dir, "shroudforge") else { return false };
+    let Some(recycle_dir) = find_dir_ci(&sf_dir, "recycle-bin") else { return false };
+
+    let receipt_ts = receipt.and_then(|r| {
+        r.updated
+            .as_deref()
+            .or(Some(r.installed.as_str()))
+            .and_then(crate::util::parse_rfc3339)
+    });
+
+    let Ok(rd) = std::fs::read_dir(&recycle_dir) else { return false };
+    for entry in rd.take(256).flatten() {
+        let dir = entry.path();
+        if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        let manifest_path = dir.join("manifest.json");
+        let Ok(meta) = std::fs::symlink_metadata(&manifest_path) else { continue };
+        if !meta.is_file() || meta.len() > 256 * 1024 {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&manifest_path) else { continue };
+        let Ok(manifest) = serde_json::from_slice::<SfRecycleManifest>(
+            bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes),
+        ) else {
+            continue;
+        };
+        if manifest.reason != SF_LEGACY_DLLS_REASON {
+            continue;
+        }
+        if let (Some(created), Some(installed_at)) = (manifest.created_at, receipt_ts) {
+            let Ok(created_i64) = i64::try_from(created) else { continue };
+            if created_i64 < installed_at.saturating_sub(5) {
+                continue;
+            }
+        }
+        if manifest
+            .files
+            .iter()
+            .any(|f| is_proxy_rel(&f.path) && !f.sha256.is_empty() && f.sha256.eq_ignore_ascii_case(receipt_sha))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     let receipt = read_receipt(&install.path)?;
     let proxy_disk = find_proxy_on_disk(&install.path);
@@ -417,6 +536,8 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     };
     let modified = receipt.as_ref().map(|r| modified_files(&install.path, r)).unwrap_or_default();
     let missing_files = missing_files(&install.path, &modified);
+    let dinput8_recycled_by_shroudforge =
+        dinput8_recycled_by_shroudforge(&install.path, receipt.as_ref(), &missing_files);
     let collision_block = match &proxy_disk {
         ProxyOnDisk::Collision(names) => Some(format!(
             "two files match one Windows proxy slot ({}); remove or move the extra copy before repairing",
@@ -487,7 +608,7 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     });
     crate::filecache::flush();
     let core_version = core_version(&install.path, receipt.as_ref(), &modified);
-    Ok(InstallState { installed: receipt.is_some(), greeneye, greeneye_can_apply, receipt, proxy, modified, missing_files, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version })
+    Ok(InstallState { installed: receipt.is_some(), greeneye, greeneye_can_apply, receipt, proxy, modified, missing_files, dinput8_recycled_by_shroudforge, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version })
 }
 
 /// The components `requested` (None: defaults) for `side`, with everything they require.
