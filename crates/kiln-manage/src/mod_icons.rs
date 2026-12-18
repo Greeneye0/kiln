@@ -434,6 +434,78 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_found_mod_folder_reads_no_icon_through_a_linked_subfolder() {
+        let base = std::env::temp_dir().join(format!("km-mod-icons-found-subfolder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (outside, dir) = (base.join("outside"), base.join("mod"));
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let (art, shared) = (header(128, 128, 6, &[]), header(256, 256, 6, &[]));
+        std::fs::write(outside.join("icon.png"), &art).unwrap();
+        std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"m","version":"1.0.0","apiVersion":"0.2","icon":"assets/icon.png"}"#).unwrap();
+        std::fs::write(dir.join(CONVENTION), &shared).unwrap();
+        // the manifest's icon through a linked assets/ folder is passed over for the plain mod-icon.png (every part of the
+        // path below the mod folder is looked at); a Library folder still follows it
+        std::os::unix::fs::symlink(&outside, dir.join("assets")).unwrap();
+        assert_eq!(read_found("kiln", &dir), Some(shared.clone()));
+        assert_eq!(read_launcher("kiln", &dir), Some(art.clone()));
+        // the same file in a real assets/ folder is the icon
+        std::fs::remove_file(dir.join("assets")).unwrap();
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("assets/icon.png"), &art).unwrap();
+        assert_eq!(read_found("kiln", &dir), Some(art));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn a_package_launcher_icon_that_cannot_be_shown_falls_back_to_the_wrapper_icon() {
+        enum Art<'a> { File(&'a [u8]), Folder, Link }
+        // the wrapper's p.kiln with `art` as its root launcher-icon.png (None: no such entry) -> what the launcher shows
+        fn shown(dir: &std::path::Path, art: Option<Art<'_>>) -> Option<Vec<u8>> {
+            use std::io::Write;
+            let options = zip::write::SimpleFileOptions::default();
+            let mut z = zip::ZipWriter::new(std::fs::File::create(dir.join("p.kiln")).unwrap());
+            z.start_file(crate::manifest::KILN_MANIFEST, options).unwrap();
+            z.write_all(br#"{"id":"p","version":"1.0.0","apiVersion":"0.2"}"#).unwrap();
+            match art {
+                Some(Art::File(bytes)) => {
+                    z.start_file(LAUNCHER_ICON, options).unwrap();
+                    z.write_all(bytes).unwrap();
+                }
+                Some(Art::Folder) => z.add_directory(LAUNCHER_ICON, options).unwrap(),
+                Some(Art::Link) => z.add_symlink(LAUNCHER_ICON, "../outside.png", options).unwrap(),
+                None => {}
+            }
+            z.finish().unwrap();
+            read_package(dir, Some("p.kiln"))
+        }
+        let dir = std::env::temp_dir().join(format!("km-mod-icons-package-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (art, shared) = (header(128, 128, 6, &[]), header(256, 256, 6, &[]));
+        std::fs::write(dir.join(CONVENTION), &shared).unwrap();
+        assert_eq!(shown(&dir, Some(Art::File(&art))), Some(art.clone()));
+        assert_eq!(shown(&dir, None), Some(shared.clone()));
+        // art the launcher cannot show (not a PNG, too large a side, over MAX_BYTES, a folder, a link) leaves the wrapper's
+        // own icon: never an error, never no icon
+        let mut big = art.clone();
+        big.resize(MAX_BYTES as usize + 1, 0);
+        for bad in [b"bad".to_vec(), header(MAX_EDGE + 1, 64, 6, &[]), big] {
+            assert_eq!(shown(&dir, Some(Art::File(&bad))), Some(shared.clone()), "{} bytes", bad.len());
+        }
+        assert_eq!(shown(&dir, Some(Art::Folder)), Some(shared.clone()));
+        assert_eq!(shown(&dir, Some(Art::Link)), Some(shared.clone()));
+        // no package, a missing one, or one that is not a ZIP: the wrapper's icon too
+        assert_eq!(read_package(&dir, None), Some(shared.clone()));
+        assert_eq!(read_package(&dir, Some("missing.kiln")), Some(shared.clone()));
+        std::fs::write(dir.join("p.kiln"), b"not a zip").unwrap();
+        assert_eq!(read_package(&dir, Some("p.kiln")), Some(shared));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn foreign_manifests_take_any_safe_name() {
         for (json, want) in [
