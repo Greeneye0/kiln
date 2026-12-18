@@ -1,0 +1,10 @@
+{
+  "id": "character-looks",
+  "name": "Character looks sample",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "license": "MIT",
+  "entryAssembly": "CharacterLooks.dll",
+  "side": "server",
+  "description": "/look shows your look by name, /look preset 7 gives you a game preset, /look skin #3c7dd9 and /look hair #ff4fa0 tint any colour, /look lock refuses the barber's changes. Shows Kiln's character look calls."
+}
