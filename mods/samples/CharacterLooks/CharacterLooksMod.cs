@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Character looks: a character's look read, changed by name, tinted and watched (docs/kiln/services/appearance.md).
 //   /look                    your look by name: preset, body, skin, hairstyle and the colours
-//   /look preset <name>      one of the game's presets ("Preset 07" or "7"), applied as the creator's preset tile applies it
+//   /look preset <name>      a preset: the game's ("Preset 07" or "7") or a mod's ("tiefling", "character-looks:elf"),
+//                            applied as the creator's preset tile applies it
+//   /look races              the mods' presets by group, with the sample's own data (blocks/races.json)
 //   /look skin <#rrggbb>     a skin tint of any colour, over the game's skin colour; /look skin off ends it
 //   /look hair <#rrggbb>     a hair and beard colour of any colour; /look hair off ends it
 //   /look lock               the barber's changes to your look are undone until /look lock again
 // What to take from it: Appearance.Of and Appearance.Set read and write the look every player sees, and CharacterCatalog
 // turns names into the game's ids. A tint of any colour is not part of the look: it is a visual override (VisualSlot.Skin,
 // VisualSlot.Hair) that lasts while the mod holds it, here until the player leaves or the server stops. Every change of a
-// look comes through CharacterLookChangingEvent first, the barber's too: a handler can edit it or cancel it.
+// look comes through CharacterLookChangingEvent first, the barber's too: a handler can edit it or cancel it. A mod's looks in
+// data (blocks/races.json: colours, presets, a hairstyle) are listed by CharacterCatalog after the game's and named like them;
+// Kiln keeps them in its look overlay, and players without Kiln see each one's vanilla base.
 using System.Globalization;
 using Kiln;
 
@@ -22,7 +26,7 @@ public sealed class CharacterLooksMod : Mod
     public override void OnLoad() =>
         Log.Info($"character-looks: tints {(Visuals.ColorsAvailable ? "available" : $"not available ({Capabilities.Why(Visuals.ColorsCapability)})")}");
 
-    [Command("look", Description = "your look: no argument shows it; preset <name>, skin <#rrggbb|off>, hair <#rrggbb|off>, or lock")]
+    [Command("look", Description = "your look: no argument shows it; preset <name>, races, skin <#rrggbb|off>, hair <#rrggbb|off>, or lock")]
     private void Look(CommandContext c, string? what = null, [Greedy] string? value = null)
     {
         if (!c.Source.IsPlayer) throw new CommandException("/look changes the look of the player who types it");
@@ -37,17 +41,25 @@ public sealed class CharacterLooksMod : Mod
                         $"{look.Eyes.DisplayName}; {look.EyeBrows.DisplayName}");
                 break;
             case "preset":
-                // FindPreset takes the name, the creator's number or the id. An unknown name is answered with the choices.
+                // FindPreset takes the name, the creator's number, the id or a mod's block name. An unknown name is answered
+                // with the choices.
                 var preset = CharacterCatalog.FindPreset(value ?? "") ?? throw new CommandException(
-                    $"no preset named '{value}': one of {string.Join(", ", CharacterCatalog.Presets.Where(p => p.Offered).Select(p => p.Number))}");
+                    $"no preset named '{value}': one of {string.Join(", ", CharacterCatalog.Presets.Where(p => p.Offered || p.IsMod).Select(p => p.IsMod ? p.Block! : p.Number.ToString(CultureInfo.InvariantCulture)))}");
                 // Set says no when a handler of CharacterLookChangingEvent (another mod's, or this one's lock) canceled it.
-                c.Reply(Appearance.Set(me, look.WithPreset(preset.Id)) ? $"you are now {preset.DisplayName} ({preset.Body})" : "the change was refused");
+                // A mod's preset gives the look its fields; Kiln splits off what the game's bytes can't hold.
+                c.Reply(Appearance.Set(me, look.WithPreset(preset.Id)) ? $"you are now {preset.DisplayName} ({preset.Body}){Traits(preset)}" : "the change was refused");
+                break;
+            case "races":
+                // The mods' presets, by the group each mod gives them ("Race" is this sample's word, not Kiln's).
+                var groups = CharacterCatalog.Presets.Where(p => p.IsMod).GroupBy(p => p.Group ?? "(no group)").ToList();
+                if (groups.Count == 0) c.Reply("no mod presets are loaded");
+                foreach (var g in groups) c.Reply($"{g.Key}: {string.Join(", ", g.Select(p => $"{p.DisplayName} ({p.Block})"))}");
                 break;
             case "skin":
                 Tint(c, me, value, VisualSlot.Skin);
                 break;
             case "hair":
-                // The game draws hair through a colour gradient. Kiln draws a free hair colour with the gradient of the
+                // The game draws hair through a colour gradient image. A free hair colour is drawn with the gradient of the
                 // game's hair colour nearest to it (CharacterCatalog.Nearest), so very bright or dark picks come out close.
                 Tint(c, me, value, VisualSlot.Hair, VisualSlot.Beard);
                 break;
@@ -57,9 +69,14 @@ public sealed class CharacterLooksMod : Mod
                 c.Reply(locked ? "your look is locked: the barber's changes are undone" : "your look is unlocked");
                 break;
             default:
-                throw new CommandException("/look, /look preset <name>, /look skin <#rrggbb|off>, /look hair <#rrggbb|off> or /look lock");
+                throw new CommandException("/look, /look preset <name>, /look races, /look skin <#rrggbb|off>, /look hair <#rrggbb|off> or /look lock");
         }
     }
+
+    // A preset's own data (blocks/races.json "data"): the mod reads what it put there, here a darkvision range.
+    private static string Traits(CharacterPresetInfo preset) =>
+        preset.Data is { ValueKind: System.Text.Json.JsonValueKind.Object } d && d.TryGetProperty("darkvision", out var dv)
+            ? $"; darkvision {dv}" : "";
 
     private static void Tint(CommandContext c, EntityId me, string? value, params VisualSlot[] slots)
     {

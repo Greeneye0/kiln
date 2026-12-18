@@ -6,5 +6,5 @@
   "license": "MIT",
   "entryAssembly": "CharacterLooks.dll",
   "side": "server",
-  "description": "/look shows your look by name, /look preset 7 gives you a game preset, /look skin #3c7dd9 and /look hair #ff4fa0 tint any colour, /look lock refuses the barber's changes. Shows Kiln's character look calls."
+  "description": "/look shows your look by name, /look preset 7 gives you a game preset, /look races lists the sample's race presets (/look preset tiefling), /look skin #3c7dd9 and /look hair #ff4fa0 tint any colour, /look lock refuses the barber's changes. Shows Kiln's character look calls and mod looks in data (blocks/races.json)."
 }
