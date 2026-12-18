@@ -153,12 +153,28 @@ Before 33.17 kiln.spawn passed none, so its creatures dropped nothing (HadToRegi
 pack adds; Kiln Auto Loot left them too).
 
 Since 0.2.0-dev.33.17 a spawn of a template that carries both `RandomLoot` and `RandomLootContainer` (read from the
-template's component bits with the catalog) gets the same component, with the node of the **nearest loaded entity that
-has one** within 256 m: a placed spawner, chest or creature (`SceneLootNodeId`), or a creature a spawner made
-(`RandomLootContainer.parentNodeId`). That is the node a natural spawn at that spot carries.
-- One read of the world (kiln.world `find` of both components, then `component` and `position`) is kept for 5 s within one
-  server world, so a pack's adds share it. A read kiln.world refuses (for example inside a system-hook callback) is not
-  kept, and that spawn goes without a node.
+template's component bits with the catalog) gets the same component, with the node the game itself hands to creatures
+there: that of the **nearest loaded placed spawner** (its `SceneLootNodeId`, on an entity with `DynamicRandomSpawner`,
+`TriggerSpawner` or `DynamicWhiteboxRandomSpawner`) **or entity a spawner or creature made** (its
+`RandomLootContainer.parentNodeId`, no `SceneLootNodeId`), within 256 m. That is the node a natural spawn at that spot
+carries.
+- **Never a chest's node** (nor a barrel's, a placed creature's or its corpse's: anything else with a `SceneLootNodeId`).
+  A node carries more than the area: the world deals its special items (`SceneRandomLootResource.specialItems`, 660 on
+  server 27410843) to random nodes among each item's candidates as the area loads, and every container that carries
+  such a node places them when it fills, without clearing them ([content.md 8.4c](../../re/content.md)). A chest's node
+  belongs to one container; lent to kiln.spawn creatures, each corpse would get another copy of the chest's special
+  items. A spawner's node already goes to every creature that spawner makes, so a kiln.spawn creature that takes it is one
+  more of those.
+- What the node decides: the world table of that node (`lootContainer[node].lootSettingsIndex`) applies first and its
+  loot tags (groups 1 to 3; group 3 is the tier) replace the creature's label tags of the same group, so the area picks
+  the tier and region groups. The kind of loot stays the creature's: its own drop table (`DefaultInventory`) and
+  `RandomLoot.defaultLabels`. 5 of the 699 world tables also set rarity weights or a level offset.
+- One read of the world (kiln.world `find` of `SceneLootNodeId` and of `RandomLootContainer`, then `component` and
+  `position`) is kept for 5 s within one server world, so a pack's adds share it. A read kiln.world refuses (for example
+  inside a system-hook callback) is not kept, and that spawn goes without a node.
+- Nothing lending a node within 256 m (a cleared area, a player base far from spawners): the spawn goes as before
+  33.17, without one, and its loot may be empty; `kiln.log` says so (below). The nearest node wins, so the 256 m radius
+  only decides between a node from farther away (possibly another area's tier) and none.
 - The labels stay the template's: with `RandomLoot` the fill takes them from `RandomLoot.defaultLabels`, so
   `defaultLabelsId` 0 is what the spawners pass too. A template with only one of the two components gets nothing (a tame
   fish, a loot pickup): no component is added to a template that lacks it.
@@ -167,7 +183,8 @@ has one** within 256 m: a placed spawner, chest or creature (`SceneLootNodeId`),
 - The layouts come from kiln.types (`RandomLootContainer` 12 bytes, `parentNodeId` +4; `SceneLootNodeId.id` +0). A build
   whose reflection lacks them spawns as before, with one `kiln.log` warning.
 - `kiln.log`: each spawn line names the node (`(loot node 0x00026ad4)`); a spawn with no node near says `no loot node
-  within 256 m of (x, y, z)` (the 1st, 2nd, 4th, ... time).
+  within 256 m of (x, y, z) for <template> (no spawner or spawner-made creature with one is loaded there): it spawns
+  without one, as before 0.2.0-dev.33.17, and its loot may be empty` (the 1st, 2nd, 4th, ... time).
 - Only the creation changes: entities spawned before 33.17 keep node 0.
 - Tested on the host (`tests/loot_node_test.cpp`; `gate_spawn_test.cpp` `test_loot_node`: the component reaching the
   engine's create through the real spawn.cpp); not yet with such a creature killed and looted in a game.

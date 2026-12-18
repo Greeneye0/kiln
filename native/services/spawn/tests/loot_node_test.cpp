@@ -2,7 +2,9 @@
 // kiln.spawn's loot node (loot_node.h; since 0.2.0-dev.33.17): the layout from a fake kiln.types shaped like the
 // reflection of server 27235125 / client 27410447 (RandomLootContainer 12 bytes, parentNodeId +4 of typedef
 // keen::LootContainerId -> keen::HashKey32; SceneLootNodeId 4 bytes, id +0), the game's node rule (SceneLootNodeId.id,
-// else parentNodeId), the nearest pick, the bytes the game's spawners pass, and the per-world cache. Host only: no game.
+// else parentNodeId), which entities lend their node (a placed spawner or what a spawner made; never a chest: review
+// 33.17, the world's special items), the nearest pick, the bytes the game's spawners pass, and the per-world cache. Host
+// only: no game.
 // The spawn path itself (the component reaching the engine's create) is in gate_spawn_test.cpp. Run by tests/run.sh.
 #include <cmath>
 #include <cstdint>
@@ -119,12 +121,41 @@ void test_node_of() {
     check(node_of(L, &scene, 8, cont, 16) == 0, "components of another size than the build's are not read");
 }
 
+constexpr uint32_t fnv(const char* s) {
+    uint32_t h = 0x811c9dc5u;
+    while (*s) h = (h ^ static_cast<uint8_t>(*s++)) * 0x01000193u;
+    return h;
+}
+static_assert(kSpawnerHashes[0] == fnv("keen::ecs::DynamicRandomSpawner") && kSpawnerHashes[1] == fnv("keen::ecs::TriggerSpawner") &&
+              kSpawnerHashes[2] == fnv("keen::ecs::DynamicWhiteboxRandomSpawner"));
+
+void test_lent_node() {
+    const Layout L = real();
+    const uint8_t made[12] = {1, 0, 0, 0, 0xd4, 0x6a, 0x02, 0, 9, 9, 9, 9};  // a spawner's creature: parent 0x00026ad4
+    const uint8_t own[12] = {0, 0, 0, 0, 0x11, 0x11, 0x01, 0, 0, 0, 0, 0};   // a corpse transform_to_loot gave its own node
+    const uint8_t none[12] = {};
+    const uint32_t scene = 0x22222, zero = 0;
+    check(lent_node(L, &scene, 4, nullptr, 0, true) == 0x22222u, "a placed spawner lends its SceneLootNodeId (what its creatures get)");
+    check(lent_node(L, nullptr, 0, made, 12, false) == 0x26ad4u, "a creature a spawner made lends its parentNodeId");
+    check(lent_node(L, &scene, 4, nullptr, 0, false) == 0, "a chest's SceneLootNodeId is never lent (its special items would be copied)");
+    check(lent_node(L, &scene, 4, own, 12, false) == 0,
+          "nor a placed creature's or its corpse's (SceneLootNodeId, RandomLootContainer with the same node)");
+    check(lent_node(L, nullptr, 0, none, 12, false) == 0, "a creature with node 0 lends none");
+    check(lent_node(L, &zero, 4, nullptr, 0, true) == 0, "a spawner whose node is 0 lends none");
+    check(lent_node(L, nullptr, 0, made, 12, true) == 0, "a spawner without a SceneLootNodeId lends none");
+    check(lent_node(L, &scene, 8, nullptr, 0, true) == 0 && lent_node(L, nullptr, 0, made, 16, false) == 0,
+          "components of another size than the build's are not read");
+    check(is_spawner_hash(0xc7555611u) && is_spawner_hash(0x2c8e0433u) && is_spawner_hash(0xb14988abu) &&
+              !is_spawner_hash(0x688d481au) && !is_spawner_hash(0x061dda01u),
+          "the spawners' own components (DynamicRandomSpawner, TriggerSpawner, DynamicWhiteboxRandomSpawner) mark a spawner");
+}
+
 void test_nearest() {
     const std::vector<Candidate> c = {
         {12, 20, 30, 0x26ad4},    // a natural hound 2 m away
         {10, 20, 30, 0},          // node 0 never counts, even at distance 0
-        {100, 20, 30, 0x11111},   // a chest 90 m away
-        {400, 20, 30, 0x22222},   // a spawner 390 m away
+        {100, 20, 30, 0x11111},   // a spawner 90 m away
+        {400, 20, 30, 0x22222},   // another spawner 390 m away
     };
     check(nearest(c.data(), c.size(), 10, 20, 30, kRadius) == 0x26ad4u, "the nearest node wins; node 0 is skipped");
     check(nearest(c.data(), c.size(), 100, 20, 31, kRadius) == 0x11111u, "another spot: its own nearest");
@@ -175,6 +206,7 @@ void test_area() {
 int main() {
     test_resolve();
     test_node_of();
+    test_lent_node();
     test_nearest();
     test_fill_and_caller();
     test_area();

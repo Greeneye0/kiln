@@ -13,11 +13,22 @@
 // spawner's SceneLootNodeId (0xec3f2..0xec41d) and spawns the creature with RandomLootContainer {spawnedLootVersion 0,
 // parentNodeId = that node, defaultLabelsId 0} (pushed at 0xec927); trigger_spawner, multi_trigger_box_spawner and
 // whitebox_random_spawner do the same through 0xe2b80 (0xe2d7a); a creature's own spawns copy its node (actor spawn
-// builder 0x423e0). kiln.spawn has no spawner, so it gives the same component with the node of the nearest loaded
-// entity that has one (a placed spawner, chest or creature, or a creature its spawner made): what a natural spawn at that
-// spot carries. Only for templates that roll random loot (RandomLoot and RandomLootContainer both in the template; the
-// labels then come from RandomLoot, so defaultLabelsId 0 is the spawners' own value), and never when the caller passes
-// RandomLootContainer or SceneLootNodeId itself (SpawnOptions.Components: the mod's value wins, as for every component).
+// builder 0x423e0). kiln.spawn has no spawner, so it gives the same component with the node the game itself hands to
+// creatures nearby: that of the nearest loaded placed spawner, or of the nearest entity a spawner or creature made (its
+// RandomLootContainer.parentNodeId). Only for templates that roll random loot (RandomLoot and RandomLootContainer both in
+// the template; the labels then come from RandomLoot, so defaultLabelsId 0 is the spawners' own value), and never when
+// the caller passes RandomLootContainer or SceneLootNodeId itself (SpawnOptions.Components: the mod's value wins, as for
+// every component).
+//
+// Never the node of a chest or other placed entity (review, 33.17): the node also carries the world's special items.
+// The loot system deals each SceneRandomLootResource.specialItems entry (660 on server 27410843, `amount` copies over
+// its lootContainerCandidates: 10,704 of the 62,156 nodes) to random candidate nodes as its area loads (server f0d824be
+// 0x16aae0..0x16adbc: per copy the node's ImportantLootContainerFillInfo gets the item and the node's loot version goes
+// up), and every container that carries such a node places those items when it fills (0x16ae30: 0x16ae81..0x16afd8;
+// the single-slot roll 0x16d0f5 too); nothing clears them. A chest's node is a one-off container's, so each corpse that
+// borrowed it would get another copy of the chest's special items. A spawner's node already goes to every creature the
+// spawner makes (and random_spawner checks whether its node holds special items, 0x104c12), so a kiln.spawn creature
+// that takes it is one more of those.
 //
 // Pure: no game calls. spawn.cpp reads the world (kiln.world find, component, position) and the reflection (kiln.types).
 #pragma once
@@ -101,6 +112,38 @@ inline uint32_t node_of(const Layout& L, const void* scene, uint32_t scene_size,
         return v;
     }
     return 0;
+}
+
+// The per-entity components the game's spawners write (FNV-1a 32 of the names, as the reflection hashes them; on server
+// f0d824be and 27410843 and client 27410447): random_spawner's DynamicRandomSpawner, trigger_spawner's TriggerSpawner and
+// whitebox_random_spawner's DynamicWhiteboxRandomSpawner; each of those programs reads the spawner's own SceneLootNodeId
+// (sigdb/programs). An entity with one of them and a SceneLootNodeId is a placed spawner.
+constexpr uint32_t kSpawnerHashes[] = {0xc7555611u /* DynamicRandomSpawner */, 0x2c8e0433u /* TriggerSpawner */,
+                                       0xb14988abu /* DynamicWhiteboxRandomSpawner */};
+inline bool is_spawner_hash(uint32_t h) {
+    for (uint32_t s : kSpawnerHashes)
+        if (h == s) return true;
+    return false;
+}
+
+// The node a loaded entity lends a kiln.spawn creature: only one the game itself hands to the creatures it spawns.
+// - a placed spawner (`spawner`: it carries one of kSpawnerHashes): its SceneLootNodeId.id;
+// - an entity a spawner or creature made (RandomLootContainer and no SceneLootNodeId): its parentNodeId;
+// - anything else that carries a SceneLootNodeId (a chest, a barrel, a placed creature or its corpse): 0, never lent. Its
+//   node is its own, and the special items the world deals to that node would come out of every corpse that borrowed it
+//   (see the top of this file).
+// 0 = lends none. A component of another size than the build's is not read.
+inline uint32_t lent_node(const Layout& L, const void* scene, uint32_t scene_size, const void* container,
+                          uint32_t container_size, bool spawner) {
+    uint32_t v = 0;
+    if (scene) {
+        if (!spawner || scene_size != L.scene_size) return 0;
+        std::memcpy(&v, static_cast<const uint8_t*>(scene) + L.scene_id, 4);
+        return v;
+    }
+    if (spawner || !container || container_size != L.container_size) return 0;
+    std::memcpy(&v, static_cast<const uint8_t*>(container) + L.parent, 4);
+    return v;
 }
 
 struct Candidate {
